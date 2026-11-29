@@ -6,7 +6,10 @@
 
 ## 미출시
 
-- **Valkey 9.2.1:** `valkey-cache` 이미지(이미지 태그, Quadlet `VALKEY_IMAGE`, `build-all.sh` upstream digest `3ad5a213…`)와 시험 fixture를 `valkey:9.2.1-alpine3.24`로 올렸습니다. 9.2.1은 9.2.0의 TLS 인증서 로딩 회귀와 IO thread·forkless save 충돌을 고칩니다. 9.2부터 `ZRANGEBYSCORE`·`ZCOUNT`는 `(`만 있는 점수 경계를 거부하지만, 명령 허용 스크립트는 항상 숫자를 붙인 `(<cutoff>`를 씁니다. `valkey-cache`는 `appendonly no`·`save ""`이므로 다음 배포의 컨테이너 재생성은 메모리 상태를 비웁니다. 이번 변경은 배포하지 않습니다.
+## r1.2.27 - 2026-11-29
+
+- **Valkey 9.2.1:** `valkey-cache` 이미지(이미지 태그, Quadlet `VALKEY_IMAGE`, `build-all.sh` upstream digest `3ad5a213…`)와 시험 fixture를 `valkey:9.2.1-alpine3.24`로 올렸습니다. 9.2.1은 9.2.0의 TLS 인증서 로딩 회귀와 IO thread·forkless save 충돌을 고칩니다. 9.2부터 `ZRANGEBYSCORE`·`ZCOUNT`는 `(`만 있는 점수 경계를 거부하지만, 명령 허용 스크립트는 항상 숫자를 붙인 `(<cutoff>`를 씁니다. `valkey-cache`는 `appendonly no`·`save ""`인 휘발 캐시라 컨테이너를 다시 만들면 메모리 상태가 비워집니다. 같은 알림의 재발송은 PostgreSQL `alarm_dispatch_deliveries`의 `UNIQUE (dedupe_key)`가 막습니다.
+- **릴리스:** 루트 VERSION 1.2.27. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 빌드하지 않고, host `compose.env`의 `VALKEY_IMAGE`와 `valkey-cache` unit만 교체합니다.
 
 ## r1.2.26 - 2026-11-28
 
@@ -19,8 +22,3 @@
 
 - **일정 변경 알림 카드의 형광펜 표시:** 일정 변경 알림은 머리말만 "일정이 변경되었습니다"라고 알려 어떤 일정이 바뀌었는지 카드에서 알 수 없었습니다. 이제 변경 알림으로 보내는 카드에서, 알린 게시물과 보낸 뒤 함께 `sent`로 닫히는 대기 변경 알림의 게시물이 바꾼 칸(시각·날짜·취소·휴방·추가·내용 변경, 숨겨진 칸을 묶은 "외 N건" 포함)의 제목 아래에 반투명 노란 밑줄을 그립니다. 머리말 문구, `!스케쥴` 카드, 새 일정표 알림 카드는 그대로이며, 표시한 카드는 메모리·공유 카드 캐시에 넣지 않습니다. 텍스트 파일 대체에는 표시가 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.25, hololive-api 1.2.18. alarm-worker는 바뀌지 않아 다시 빌드하지 않고 API만 교체합니다.
-
-## r1.2.24 - 2026-11-28
-
-- **handoff 실패 발송의 관리자 취소·격리:** Iris가 요청을 받은 뒤 handoff가 실패한 DLQ(`handoff_failed`)와 확인되지 않은 격리(`handoff_unconfirmed`)에는 `sent_at`이 남습니다. 관리자 `settle`이 이 표식을 이미 보낸 발송으로 보고 409를 돌려줘, 이런 행은 보존 기간 180일이 지날 때까지 발송 실패 건수에 남았습니다. 이제 `sent_at`이 있어도 `dlq`·`quarantined` 묶음을 취소하거나 격리할 수 있습니다. `sent_at`은 보존되므로 수동 재처리 차단은 그대로이고, 상태가 `sent`인 묶음과 이미 취소된 묶음은 계속 거절합니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.24, hololive-api 1.2.17, hololive-alarm-worker 1.0.15(배포 트리 revision과 같은 label의 image가 필요해 다시 빌드함).
