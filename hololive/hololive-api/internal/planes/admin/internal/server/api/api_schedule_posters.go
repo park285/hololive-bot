@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
@@ -23,12 +24,19 @@ var (
 	errInvalidSchedulePosterRequest = errors.New("invalid schedule poster request body")
 	schedulePosterDatePattern       = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 	schedulePosterZone              = time.FixedZone("JST", 9*60*60)
+	schedulePosterChannelPattern    = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
+	schedulePosterPostURLPattern    = regexp.MustCompile(`^https://[\x21-\x7E]+$`)
+	schedulePosterBase64Pattern     = regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$`)
 )
 
 const (
 	schedulePosterTimeout = 5 * time.Second
 	schedulePosterMaxBody = 4 << 10
 	schedulePosterListMax = 50
+
+	schedulePosterUploadMaxBody  = 1 << 20
+	schedulePosterUploadMaxImage = 750_000
+	schedulePosterPostURLMax     = 2048
 )
 
 type SchedulePosterCollector interface {
@@ -145,6 +153,12 @@ type schedulePosterRevisionRequest struct {
 
 type schedulePosterPostRequest struct {
 	PostID string `json:"postId"`
+}
+
+type schedulePosterUploadRequest struct {
+	ChannelID string `json:"channelId"`
+	PostURL   string `json:"postUrl"`
+	Image     string `json:"image"`
 }
 
 type schedulePosterWeekRequest struct {
@@ -356,14 +370,22 @@ func (h *SchedulePosterHandler) respondStoreError(c *gin.Context, action string,
 	case errors.Is(err, scheduleposter.ErrNotFound):
 		sharedserver.RespondError(c, http.StatusNotFound, "schedule poster not found", nil)
 	case errors.Is(err, scheduleposter.ErrRevisionConflict):
-		sharedserver.RespondError(c, http.StatusConflict, "schedule poster changed; refresh before retrying", gin.H{"code": "revision_conflict"})
+		respondSchedulePosterConflict(c, "schedule poster changed; refresh before retrying", "revision_conflict")
 	case errors.Is(err, scheduleposter.ErrInvalidState):
-		sharedserver.RespondError(c, http.StatusConflict, "schedule poster state does not allow this change", gin.H{"code": "invalid_state"})
+		respondSchedulePosterConflict(c, "schedule poster state does not allow this change", "invalid_state")
+	case errors.Is(err, scheduleposter.ErrUnknownMember):
+		respondSchedulePosterConflict(c, "schedule poster member not found", "unknown_member")
+	case errors.Is(err, scheduleposter.ErrUnsupportedImage):
+		respondSchedulePosterConflict(c, "schedule poster image must be JPEG, PNG or WebP", "unsupported_image")
 	case errors.Is(err, scheduleposter.ErrInvalidWeek):
-		sharedserver.RespondError(c, http.StatusConflict, "week must span at most 7 days within 7 days of the post", gin.H{"code": "invalid_week"})
+		respondSchedulePosterConflict(c, "week must span at most 7 days within 7 days of the post", "invalid_week")
 	default:
 		sharedserver.RespondInternalError(h.logger, c, "schedule poster operation failed", action, err)
 	}
+}
+
+func respondSchedulePosterConflict(c *gin.Context, message, code string) {
+	sharedserver.RespondError(c, http.StatusConflict, message, gin.H{"code": code})
 }
 
 func (h *SchedulePosterHandler) GetSchedulePosterSummary(c *gin.Context) {
@@ -589,6 +611,56 @@ func (h *SchedulePosterHandler) CollectSchedulePosters(c *gin.Context) {
 	}
 
 	ginjson.Respond(c, http.StatusOK, gin.H{"queued": h.collector.RequestCollect()})
+}
+
+func (h *SchedulePosterHandler) UploadSchedulePoster(c *gin.Context) {
+	if !h.ready(c) {
+		return
+	}
+
+	var request schedulePosterUploadRequest
+
+	if !decodeSchedulePosterBody(c, &request, schedulePosterUploadMaxBody) {
+		return
+	}
+
+	data, ok := request.image()
+	if !ok {
+		sharedserver.RespondError(c, http.StatusBadRequest, "invalid schedule poster request body", nil)
+
+		return
+	}
+
+	image, err := scheduleposter.SniffImage(data)
+	if err != nil {
+		h.respondStoreError(c, "upload schedule poster", err)
+
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), schedulePosterTimeout)
+	defer cancel()
+
+	id, created, err := h.store.InsertManual(ctx, scheduleposter.ManualUpload{ChannelID: request.ChannelID, PostURL: request.PostURL, Image: image})
+	if err != nil {
+		h.respondStoreError(c, "upload schedule poster", err)
+
+		return
+	}
+
+	ginjson.Respond(c, http.StatusOK, gin.H{"id": strconv.FormatInt(id, 10), "created": created})
+}
+
+func (r *schedulePosterUploadRequest) image() ([]byte, bool) {
+	if !schedulePosterChannelPattern.MatchString(r.ChannelID) ||
+		len(r.PostURL) > schedulePosterPostURLMax || !schedulePosterPostURLPattern.MatchString(r.PostURL) ||
+		len(r.Image) > base64.StdEncoding.EncodedLen(schedulePosterUploadMaxImage) || !schedulePosterBase64Pattern.MatchString(r.Image) {
+		return nil, false
+	}
+
+	data, err := base64.StdEncoding.DecodeString(r.Image)
+
+	return data, err == nil
 }
 
 func (h *SchedulePosterHandler) RejectSchedulePoster(c *gin.Context) {

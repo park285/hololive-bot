@@ -31,6 +31,7 @@ var (
 	insertCommunityCandidatesSQL = mustSQL("insert_community_candidates.sql")
 	insertNoticeSQL              = mustSQL("insert_notice.sql")
 	insertRowsSQL                = mustSQL("insert_rows.sql")
+	insertManualSQL              = mustSQL("insert_manual.sql")
 	insertThumbnailCandidatesSQL = mustSQL("insert_thumbnail_candidates.sql")
 	listSQL                      = mustSQL("list.sql")
 	lockChannelConfirmSQL        = mustSQL("lock_channel_confirm.sql")

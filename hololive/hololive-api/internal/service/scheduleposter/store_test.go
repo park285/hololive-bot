@@ -809,3 +809,57 @@ func TestStoreRetention(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 }
+
+func TestStoreInsertManualHandsOverAndConfirms(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	store := newStore(t)
+	upload := scheduleposter.ManualUpload{
+		ChannelID: sophiaChannel,
+		PostURL:   "https://www.youtube.com/live/2e5j7Ni80As?t=8410",
+		Image:     scheduleposter.Image{MIME: "image/png", Data: []byte("\x89PNG\r\n\x1a\nmanual")},
+	}
+
+	_, _, err := store.InsertManual(ctx, scheduleposter.ManualUpload{ChannelID: "UCaaaaaaaaaaaaaaaaaaaaaa", PostURL: upload.PostURL, Image: upload.Image})
+	require.ErrorIs(t, err, scheduleposter.ErrUnknownMember)
+
+	_, _, err = store.InsertManual(ctx, scheduleposter.ManualUpload{ChannelID: sophiaChannel, PostURL: "http://example.com/poster", Image: upload.Image})
+	require.Error(t, err)
+
+	id, created, err := store.InsertManual(ctx, upload)
+	require.NoError(t, err)
+	require.True(t, created)
+
+	again, created, err := store.InsertManual(ctx, upload)
+	require.NoError(t, err)
+	require.False(t, created)
+	require.Equal(t, id, again)
+
+	unreviewed, err := store.UnreviewedCandidates(ctx, 100)
+	require.NoError(t, err)
+	require.Empty(t, unreviewed)
+
+	pending, err := store.List(ctx, scheduleposter.ReviewPending, 100)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, id, pending[0].ID)
+	require.Equal(t, upload.PostURL, pending[0].PostURL)
+	require.Empty(t, pending[0].ImageURL)
+
+	image, stored, err := store.Image(ctx, id)
+	require.NoError(t, err)
+	require.True(t, stored)
+	require.Equal(t, upload.Image, image)
+
+	start := pending[0].PostedAt.In(time.FixedZone("JST", 9*60*60))
+	weekStart := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
+
+	_, err = store.Confirm(ctx, id, pending[0].Revision, weekStart, weekStart.AddDate(0, 0, 6))
+	require.NoError(t, err)
+
+	poster, err := store.Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, scheduleposter.ReviewConfirmed, poster.ReviewStatus)
+	require.Equal(t, scheduleposter.RowsPending, poster.RowsStatus)
+}

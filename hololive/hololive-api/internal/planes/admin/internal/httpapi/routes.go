@@ -52,6 +52,7 @@ func registerSchedulePosterRoutes(holoAPI *gin.RouterGroup, handler *api.Schedul
 	holoAPI.PATCH("/members/:id/schedule-card-template", handler.MemberScheduleCardTemplate)
 	holoAPI.GET("/schedule-posters/summary", handler.GetSchedulePosterSummary)
 	holoAPI.POST("/schedule-posters/collect", handler.CollectSchedulePosters)
+	holoAPI.POST("/schedule-posters/uploads", handler.UploadSchedulePoster)
 	holoAPI.GET("/schedule-posters/memo", handler.GetSchedulePosterMemo)
 	holoAPI.POST("/schedule-posters/memo", handler.SaveSchedulePosterMemo)
 	holoAPI.GET("/schedule-posters", handler.GetSchedulePosters)

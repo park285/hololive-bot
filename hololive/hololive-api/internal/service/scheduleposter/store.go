@@ -61,6 +61,7 @@ var (
 	ErrRevisionConflict = errors.New("schedule poster revision conflict")
 	ErrInvalidState     = errors.New("schedule poster state does not allow this change")
 	ErrInvalidWeek      = errors.New("schedule poster week is out of range")
+	ErrUnknownMember    = errors.New("schedule poster member not found")
 )
 
 type Candidate struct {
@@ -218,6 +219,31 @@ func (s *Store) InsertThumbnailCandidates(ctx context.Context, candidates []Thum
 	}
 
 	return tag.RowsAffected(), nil
+}
+
+type ManualUpload struct {
+	ChannelID string
+	PostURL   string
+	Image     Image
+}
+
+func (s *Store) InsertManual(ctx context.Context, upload ManualUpload) (int64, bool, error) {
+	var (
+		id      *int64
+		created bool
+	)
+
+	err := pgxdb.QueryRow(ctx, s.pool, insertManualSQL, upload.ChannelID, upload.PostURL, upload.Image.Data, upload.Image.MIME).
+		Scan(&id, &created)
+	if err != nil {
+		return 0, false, fmt.Errorf("insert manual schedule poster: %w", err)
+	}
+
+	if id == nil {
+		return 0, false, ErrUnknownMember
+	}
+
+	return *id, created, nil
 }
 
 func (s *Store) UnreviewedCandidates(ctx context.Context, limit int) ([]ReviewCandidate, error) {

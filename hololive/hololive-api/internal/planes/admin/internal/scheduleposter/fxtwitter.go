@@ -14,6 +14,8 @@ import (
 
 	"github.com/park285/shared-go/v2/pkg/httputil"
 	"github.com/park285/shared-go/v2/pkg/netguard"
+
+	posterstore "github.com/kapu/hololive-api/internal/service/scheduleposter"
 )
 
 const (
@@ -174,12 +176,12 @@ func httpsHost(raw string) (string, bool) {
 }
 
 func sniffSource(body []byte) (source, error) {
-	switch mediaType := http.DetectContentType(body); mediaType {
-	case "image/jpeg", "image/png", "image/webp":
-		return source{MIME: mediaType, Data: body}, nil
-	default:
-		return source{}, fmt.Errorf("poster image content type %q is not allowed", mediaType)
+	image, err := posterstore.SniffImage(body)
+	if err != nil {
+		return source{}, fmt.Errorf("poster image: %w", err)
 	}
+
+	return source(image), nil
 }
 
 func (c *fxClient) get(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
