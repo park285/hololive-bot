@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **의존성 갱신:** hololive-api의 `shared-go/sqlite`를 v1.0.3으로 올렸습니다(적체 중 inbox claim이 head마다 pending 인덱스를 훑지 않게 한 수정). 간접 의존성 `gorilla/websocket`은 v1.5.3의 GO-2026-6278(WebSocket mask key를 약한 난수로 만듦)이 고쳐진 커밋 `v1.5.4-0.20240701034025-d67f41855da4`로 고정했습니다. 정식 수정 tag는 아직 없고, `google.golang.org/genai`를 거쳐 들어오며 코드가 취약 함수를 호출하지는 않습니다. po-sandbox npm lockfile의 전이 의존성(`lru-cache` 11.5.4, `tldts` 7.6.3)을 갱신했습니다. Fallback delta: none.
+
 ## r1.2.30 - 2026-11-30
 
 - **확정 일정 포스터 주별 목록:** 관리 API `GET /api/holo/schedule-posters`가 `status=confirmed`와 함께 선택 query `weekStart`(JST 날짜)를 받습니다. 주 범위가 그 날짜부터 7일과 겹치는 확정본을 주 시작일, 채널 ID, id 순으로 100건까지 돌려주며(`queries/list_week.sql`), `weekStart`가 없으면 지금처럼 상태별 최근 50건입니다. 관리 API 계약에 query가 추가되고 `SchedulePosterList.posters`의 `maxItems`가 100으로 늘었습니다. 옛 hololive-api는 `weekStart`가 든 요청을 400으로 거절하므로 hololive-api를 먼저 배포한 뒤 iris-console gateway와 Android 앱을 배포합니다. Fallback delta: none.
