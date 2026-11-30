@@ -13,6 +13,9 @@ const fakePodman = `set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_PODMAN_LOG"
 case "$1" in
   build)
+    ctx="${*: -1}"
+    printf '%s\n' "$ctx" > "$FAKE_PODMAN_STATE/context.dir"
+    (cd "$ctx" && find . -type f | sort) > "$FAKE_PODMAN_STATE/context.list"
     tag='' revision=''
     while (($#)); do
       case "$1" in
@@ -212,5 +215,37 @@ func TestBuildRefusesBeforeInvokingPodman(t *testing.T) {
 				t.Errorf("%s invoked podman: %q", tc.name, calls)
 			}
 		})
+	}
+}
+
+func TestBuildContextHoldsOnlyRepositoryFiles(t *testing.T) {
+	t.Parallel()
+
+	f := newBuildFixture(t)
+	harness.Write(t, filepath.Join(f.repo, ".git", "info", "exclude"), "host-mount/\n")
+	harness.Write(t, filepath.Join(f.repo, "host-mount", "cache", "blob"), "")
+
+	r, calls := f.build(t, "", "hololive-api")
+	harness.Succeeds(t, "build", r)
+
+	ctx := strings.TrimSpace(harness.Read(t, filepath.Join(f.state, "context.dir")))
+	if ctx == f.repo {
+		t.Fatalf("build context is the checkout itself: %q", ctx)
+	}
+
+	if !strings.Contains(strings.Join(withPrefix(calls, "build "), "\n"), "--build-arg REVISION="+f.head+" ") {
+		t.Errorf("ignored host content made the build lose its revision: %q", calls)
+	}
+
+	listing := "\n" + harness.Read(t, filepath.Join(f.state, "context.list"))
+
+	for _, want := range []string{"./build-all.sh", "./hololive/hololive-api/VERSION", "./scripts/deploy/lib/source-revision.sh"} {
+		if !strings.Contains(listing, "\n"+want+"\n") {
+			t.Errorf("build context lacks %s:%s", want, listing)
+		}
+	}
+
+	if strings.Contains(listing, "host-mount") {
+		t.Errorf("build context carries ignored checkout content:%s", listing)
 	}
 }
