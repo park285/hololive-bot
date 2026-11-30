@@ -1,6 +1,7 @@
 package adminruntime
 
 import (
+	"encoding/base64"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -1109,6 +1110,107 @@ func requirePosterRows(t *testing.T, serve adminTestServe, path, status, rowsErr
 	require.Equal(t, rowsError, got.RowsError)
 	require.Equal(t, new(extractedAt.Format(time.RFC3339)), got.RowsExtractedAt)
 	require.Equal(t, count, got.RowsCount)
+}
+
+func TestSchedulePosterUploadMatchesAdminOpenAPI(t *testing.T) {
+	spec := loadAdminOpenAPI(t)
+	serve, _, pool := newAdminTestRouter(t, &recordingIrisRooms{})
+
+	const (
+		uploads   = "/api/holo/schedule-posters/uploads"
+		base      = "/api/holo/schedule-posters"
+		itemRoute = base + "/{id}"
+		channel   = "UCROQtXcp2loQEmvpe5rhJzQ"
+		postURL   = "https://www.youtube.com/live/2e5j7Ni80As?t=8410"
+	)
+
+	upload := func(channelID, url, image string) string {
+		return fmt.Sprintf(`{"channelId":%q,"postUrl":%q,"image":%q}`, channelID, url, image)
+	}
+
+	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nmanual poster"))
+	tooLarge := strings.Repeat("A", 1_000_004)
+
+	largest := make([]byte, 750_000)
+	copy(largest, "\x89PNG\r\n\x1a\n")
+
+	escaped := "https://" + strings.Repeat(`"`, 2048-len("https://"))
+	full := upload(channel, escaped, base64.StdEncoding.EncodeToString(largest))
+
+	require.Greater(t, len(full), 1_000_000+2*2040)
+
+	accepted := serve(http.MethodPost, uploads, full)
+	require.Equal(t, http.StatusOK, accepted.Code, accepted.Body.String())
+
+	spec.runSteps(t, serve, pool, []schedulePosterStep{
+		{http.MethodPost, uploads, uploads, `{"channelId":"` + channel + `","postUrl":"` + postURL + `"}`, http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, postURL, "abc"), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, postURL, tooLarge), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, "http://example.com/a", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, "https://example.com/a b", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload("UC1", postURL, png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, `{"channelId":"` + channel + `","postUrl":"` + postURL + `","image":"` + png + `","note":"x"}`, http.StatusBadRequest, "", ""},
+		{
+			http.MethodPost, uploads, uploads, upload("UCaaaaaaaaaaaaaaaaaaaaaa", postURL, png), http.StatusConflict, "",
+			`{"error":"schedule poster member not found","code":"unknown_member"}`,
+		},
+		{
+			http.MethodPost, uploads, uploads, upload(channel, postURL, base64.StdEncoding.EncodeToString([]byte("<html>"))), http.StatusConflict, "",
+			`{"error":"schedule poster image must be JPEG, PNG or WebP","code":"unsupported_image"}`,
+		},
+	})
+}
+
+func TestSchedulePosterUploadHandsOverAMatchingPoster(t *testing.T) {
+	spec := loadAdminOpenAPI(t)
+	serve, _, pool := newAdminTestRouter(t, &recordingIrisRooms{})
+
+	const (
+		uploads   = "/api/holo/schedule-posters/uploads"
+		base      = "/api/holo/schedule-posters"
+		itemRoute = base + "/{id}"
+		channel   = "UCROQtXcp2loQEmvpe5rhJzQ"
+		postURL   = "https://www.youtube.com/live/2e5j7Ni80As?t=8410"
+	)
+
+	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nmanual poster"))
+	body := fmt.Sprintf(`{"channelId":%q,"postUrl":%q,"image":%q}`, channel, postURL, png)
+
+	var first struct {
+		ID      string `json:"id"`
+		Created bool   `json:"created"`
+	}
+
+	created := serve(http.MethodPost, uploads, body)
+	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+	spec.assertRequest(t, http.MethodPost, uploads, body, true)
+	spec.assertResponse(t, http.MethodPost, uploads, created)
+	require.NoError(t, jsonv2.Unmarshal(created.Body.Bytes(), &first))
+	require.True(t, first.Created)
+
+	poster := base + "/" + first.ID
+
+	spec.runSteps(t, serve, pool, []schedulePosterStep{
+		{http.MethodPost, uploads, uploads, body, http.StatusOK, "", `{"id":"` + first.ID + `","created":false}`},
+		{http.MethodGet, base + "?status=pending_review", base, "", http.StatusOK, "", ""},
+		{http.MethodGet, poster, itemRoute, "", http.StatusOK, "", ""},
+		{http.MethodGet, poster + "/image", itemRoute + "/image", "", http.StatusOK, "", ""},
+	})
+
+	detail := serve(http.MethodGet, poster, "")
+
+	var got struct {
+		ChannelID    string `json:"channelId"`
+		PostURL      string `json:"postUrl"`
+		ImageURL     string `json:"imageUrl"`
+		ReviewStatus string `json:"reviewStatus"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal(detail.Body.Bytes(), &got))
+	require.Equal(t, channel, got.ChannelID)
+	require.Equal(t, postURL, got.PostURL)
+	require.Empty(t, got.ImageURL)
+	require.Equal(t, "pending_review", got.ReviewStatus)
 }
 
 func TestSchedulePosterCollectMatchesAdminOpenAPI(t *testing.T) {

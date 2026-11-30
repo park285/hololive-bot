@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/park285/shared-go/postgres/pgxdb"
@@ -12,6 +13,17 @@ import (
 type Image struct {
 	MIME string
 	Data []byte
+}
+
+var ErrUnsupportedImage = errors.New("schedule poster image must be JPEG, PNG or WebP")
+
+func SniffImage(data []byte) (Image, error) {
+	switch mediaType := http.DetectContentType(data); mediaType {
+	case "image/jpeg", "image/png", "image/webp":
+		return Image{MIME: mediaType, Data: data}, nil
+	default:
+		return Image{}, fmt.Errorf("%w: content type %q", ErrUnsupportedImage, mediaType)
+	}
 }
 
 func (s *Store) Image(ctx context.Context, id int64) (Image, bool, error) {
