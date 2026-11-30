@@ -267,6 +267,16 @@
             "schema": {
               "$ref": "#/components/schemas/SchedulePosterReviewStatus"
             }
+          },
+          {
+            "in": "query",
+            "name": "weekStart",
+            "required": false,
+            "description": "status=confirmed와 함께만 받습니다. 주 범위가 이 날짜(JST)부터 7일과 겹치는 확정본을 주 시작일, 채널 ID, id 순으로 100건까지 돌려줍니다. 없으면 상태별 목록을 만든 시각 내림차순으로 50건까지 돌려줍니다. 다른 상태와 함께 오거나 날짜가 아니면 400입니다.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
           }
         ],
         "responses": {
@@ -1441,7 +1451,7 @@
         "properties": {
           "posters": {
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 100,
             "items": {
               "$ref": "#/components/schemas/SchedulePoster"
             }

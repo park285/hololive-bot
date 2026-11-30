@@ -876,3 +876,59 @@ func TestStoreInsertManualHandsOverAndConfirms(t *testing.T) {
 		require.Equal(t, source, stored.PostURL)
 	}
 }
+
+func TestStoreListWeekReturnsConfirmedPostersOverlappingTheWeek(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := dbtest.NewPool(t)
+	store, err := scheduleposter.NewStore(pool)
+	require.NoError(t, err)
+
+	monday := date(t, "2026-11-09")
+	startOffsets := map[int64]int{201: -7, 202: -1, 203: 0, 204: 6, 205: 7, 206: 0}
+
+	candidates := make([]scheduleposter.Candidate, 0, len(startOffsets)+1)
+
+	for id := int64(201); id <= 207; id++ {
+		candidates = append(candidates, candidate(id, testPostedAt))
+	}
+
+	_, err = store.InsertCandidates(ctx, candidates, false)
+	require.NoError(t, err)
+
+	for id, offset := range startOffsets {
+		status := scheduleposter.ReviewConfirmed
+
+		if id == 206 {
+			status = scheduleposter.ReviewRejected
+		}
+
+		start := monday.AddDate(0, 0, offset)
+
+		_, err = pool.Exec(ctx, `UPDATE schedule_posters SET review_status = $2, week_start = $3, week_end = $4 WHERE id = $1`,
+			id, string(status), start, start.AddDate(0, 0, 6))
+		require.NoError(t, err)
+	}
+
+	ids := func(posters []scheduleposter.Poster) []int64 {
+		out := make([]int64, 0, len(posters))
+		for i := range posters {
+			out = append(out, posters[i].ID)
+		}
+
+		return out
+	}
+
+	listed, err := store.ListWeek(ctx, monday, 10)
+	require.NoError(t, err)
+	require.Equal(t, []int64{202, 203, 204}, ids(listed))
+
+	limited, err := store.ListWeek(ctx, monday, 2)
+	require.NoError(t, err)
+	require.Equal(t, []int64{202, 203}, ids(limited))
+
+	empty, err := store.ListWeek(ctx, monday.AddDate(0, 0, 14), 10)
+	require.NoError(t, err)
+	require.Empty(t, empty)
+}

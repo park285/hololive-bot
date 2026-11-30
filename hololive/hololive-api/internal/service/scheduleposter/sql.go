@@ -34,6 +34,7 @@ var (
 	insertManualSQL              = mustSQL("insert_manual.sql")
 	insertThumbnailCandidatesSQL = mustSQL("insert_thumbnail_candidates.sql")
 	listSQL                      = mustSQL("list.sql")
+	listWeekSQL                  = mustSQL("list_week.sql")
 	lockChannelConfirmSQL        = mustSQL("lock_channel_confirm.sql")
 	lockUnreviewedCandidateSQL   = mustSQL("lock_unreviewed_candidate.sql")
 	memoSQL                      = mustSQL("memo.sql")

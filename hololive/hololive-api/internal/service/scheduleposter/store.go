@@ -377,6 +377,20 @@ func (s *Store) List(ctx context.Context, status ReviewStatus, limit int) ([]Pos
 	return posters, nil
 }
 
+func (s *Store) ListWeek(ctx context.Context, weekStart time.Time, limit int) ([]Poster, error) {
+	rows, err := pgxdb.Query(ctx, s.pool, listWeekSQL, weekStart, min(max(limit, 1), maxListLimit))
+	if err != nil {
+		return nil, fmt.Errorf("list schedule posters by week: %w", err)
+	}
+
+	posters, err := pgx.CollectRows(rows, scanPoster)
+	if err != nil {
+		return nil, fmt.Errorf("list schedule posters by week: %w", err)
+	}
+
+	return posters, nil
+}
+
 func (s *Store) Get(ctx context.Context, id int64) (Poster, error) {
 	rows, err := pgxdb.Query(ctx, s.pool, getSQL, id)
 	if err != nil {
