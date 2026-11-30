@@ -13,3 +13,4 @@
 013 013_epoch4_source_observation_vocabulary_text_retire.sql
 014 014_epoch4_bot_plane_postgres_retire.sql
 015 015_epoch4_schedule_poster_manual_source.sql
+016 016_epoch4_schedule_poster_manual_text_source.sql

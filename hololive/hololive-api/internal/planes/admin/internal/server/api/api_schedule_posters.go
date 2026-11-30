@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
@@ -25,7 +26,7 @@ var (
 	schedulePosterDatePattern       = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 	schedulePosterZone              = time.FixedZone("JST", 9*60*60)
 	schedulePosterChannelPattern    = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
-	schedulePosterPostURLPattern    = regexp.MustCompile(`^https://[\x21-\x7E]+$`)
+	schedulePosterPostURLPattern    = regexp.MustCompile(`^[^\x00-\x20\x7F](?:[^\x00-\x1F\x7F]*[^\x00-\x20\x7F])?$`)
 	schedulePosterBase64Pattern     = regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$`)
 )
 
@@ -653,7 +654,7 @@ func (h *SchedulePosterHandler) UploadSchedulePoster(c *gin.Context) {
 
 func (r *schedulePosterUploadRequest) image() ([]byte, bool) {
 	if !schedulePosterChannelPattern.MatchString(r.ChannelID) ||
-		len(r.PostURL) > schedulePosterPostURLMax || !schedulePosterPostURLPattern.MatchString(r.PostURL) ||
+		utf8.RuneCountInString(r.PostURL) > schedulePosterPostURLMax || !schedulePosterPostURLPattern.MatchString(r.PostURL) ||
 		len(r.Image) > base64.StdEncoding.EncodedLen(schedulePosterUploadMaxImage) || !schedulePosterBase64Pattern.MatchString(r.Image) {
 		return nil, false
 	}

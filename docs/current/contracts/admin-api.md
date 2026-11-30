@@ -35,7 +35,7 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
   200건과 나머지 상태의 글 최근 50건이라 최대 250건입니다. 관리자 그림 업로드는 원본 주소가 없는 포스터를 검토 대기로
   만들고 `{"id","created"}`를 돌려줍니다. 같은 멤버의 같은 그림은 같은 id라 `created:false`이며, 형식이 아닌 그림은 409
   `unsupported_image`, 멤버 목록에 없는 채널은 409 `unknown_member`입니다. 업로드한 포스터의 `imageUrl`은 빈 문자열이고
-  `postUrl`은 올릴 때 적은 https 주소라, 이 두 필드의 응답 pattern이 넓어졌습니다. 이 revision은 gateway와 Android 앱을 먼저 배포한 뒤
+  `postUrl`은 올릴 때 적은 출처 글(2048자 이하, 앞뒤 공백과 제어 문자 없음)이라 주소가 아닐 수 있으며, 이 두 필드의 응답 pattern이 넓어졌습니다. 이 revision은 gateway와 Android 앱을 먼저 배포한 뒤
   hololive-api를 배포합니다. 옛 gateway는 업로드한 포스터가 든 목록을 502로 거절합니다. 철회와 되살리기는 확정본 포스터에만 되고(아니면 409
   `invalid_state`), 되살린 글은 다음 변경 감지 주기에 다시 대응합니다. 상태 조건과 409 `code`는 [admin-api.openapi.json](admin-api.openapi.json)의 schema 설명을 따릅니다.
 

@@ -1280,8 +1280,8 @@
           "postUrl": {
             "type": "string",
             "maxLength": 2048,
-            "pattern": "^https://[\\x21-\\x7E]+$",
-            "description": "원본 게시물 주소입니다. 수집한 포스터는 https://x.com/i/status/<번호>, https://www.youtube.com/post/<ID>, https://www.youtube.com/watch?v=<영상 ID> 가운데 하나이고, 관리자가 올린 포스터는 올릴 때 적은 https 주소입니다."
+            "pattern": "^[^\\x00-\\x20\\x7F](?:[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F])?$",
+            "description": "원본 게시물 주소입니다. 수집한 포스터는 https://x.com/i/status/<번호>, https://www.youtube.com/post/<ID>, https://www.youtube.com/watch?v=<영상 ID> 가운데 하나이고, 관리자가 올린 포스터는 올릴 때 적은 출처 글(주소일 수도, 아닐 수도 있음)입니다."
           },
           "imageUrl": {
             "type": "string",
@@ -2261,8 +2261,8 @@
           "postUrl": {
             "type": "string",
             "maxLength": 2048,
-            "pattern": "^https://[\\x21-\\x7E]+$",
-            "description": "그림을 본 곳의 주소입니다(예: 방송 영상의 시각 지정 주소). 공백 없는 https 주소만 받습니다."
+            "pattern": "^[^\\x00-\\x20\\x7F](?:[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F])?$",
+            "description": "그림을 본 곳을 적은 글입니다(예: 방송 영상의 시각 지정 주소, \"소피아 방송 2:20:10\"). 2048자 이하이고 앞뒤 공백과 제어 문자는 받지 않습니다."
           },
           "image": {
             "type": "string",

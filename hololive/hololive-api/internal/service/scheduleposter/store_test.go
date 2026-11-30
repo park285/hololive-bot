@@ -824,8 +824,10 @@ func TestStoreInsertManualHandsOverAndConfirms(t *testing.T) {
 	_, _, err := store.InsertManual(ctx, scheduleposter.ManualUpload{ChannelID: "UCaaaaaaaaaaaaaaaaaaaaaa", PostURL: upload.PostURL, Image: upload.Image})
 	require.ErrorIs(t, err, scheduleposter.ErrUnknownMember)
 
-	_, _, err = store.InsertManual(ctx, scheduleposter.ManualUpload{ChannelID: sophiaChannel, PostURL: "http://example.com/poster", Image: upload.Image})
-	require.Error(t, err)
+	for _, source := range []string{"", " ", " 소피아 방송", "소피아 방송 ", "소피아\n방송", "소피아\t방송", "소피아\x7f방송", strings.Repeat("가", 2049)} {
+		_, _, err = store.InsertManual(ctx, scheduleposter.ManualUpload{ChannelID: sophiaChannel, PostURL: source, Image: upload.Image})
+		require.Error(t, err, "%q", source)
+	}
 
 	id, created, err := store.InsertManual(ctx, upload)
 	require.NoError(t, err)
@@ -862,4 +864,15 @@ func TestStoreInsertManualHandsOverAndConfirms(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, scheduleposter.ReviewConfirmed, poster.ReviewStatus)
 	require.Equal(t, scheduleposter.RowsPending, poster.RowsStatus)
+
+	for _, source := range []string{"소피아 방송 2:20:10", "http://example.com/poster", "😀", strings.Repeat("가", 2048)} {
+		image := scheduleposter.Image{MIME: "image/png", Data: []byte("\x89PNG\r\n\x1a\n" + source)}
+		textID, created, err := store.InsertManual(ctx, scheduleposter.ManualUpload{ChannelID: sophiaChannel, PostURL: source, Image: image})
+		require.NoError(t, err, "%q", source)
+		require.True(t, created)
+
+		stored, err := store.Get(ctx, textID)
+		require.NoError(t, err)
+		require.Equal(t, source, stored.PostURL)
+	}
 }
