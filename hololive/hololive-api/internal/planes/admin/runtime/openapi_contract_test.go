@@ -1129,15 +1129,16 @@ func TestSchedulePosterUploadMatchesAdminOpenAPI(t *testing.T) {
 	}
 
 	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nmanual poster"))
+	text := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\ntext source"))
 	tooLarge := strings.Repeat("A", 1_000_004)
 
 	largest := make([]byte, 750_000)
 	copy(largest, "\x89PNG\r\n\x1a\n")
 
-	escaped := "https://" + strings.Repeat(`"`, 2048-len("https://"))
-	full := upload(channel, escaped, base64.StdEncoding.EncodeToString(largest))
+	escaped := strings.Repeat(`\ud83d\ude00`, 2048)
+	full := `{"channelId":"` + channel + `","postUrl":"` + escaped + `","image":"` + base64.StdEncoding.EncodeToString(largest) + `"}`
 
-	require.Greater(t, len(full), 1_000_000+2*2040)
+	require.Greater(t, len(full), 1_000_000+12*2048)
 
 	accepted := serve(http.MethodPost, uploads, full)
 	require.Equal(t, http.StatusOK, accepted.Code, accepted.Body.String())
@@ -1146,8 +1147,15 @@ func TestSchedulePosterUploadMatchesAdminOpenAPI(t *testing.T) {
 		{http.MethodPost, uploads, uploads, `{"channelId":"` + channel + `","postUrl":"` + postURL + `"}`, http.StatusBadRequest, "", ""},
 		{http.MethodPost, uploads, uploads, upload(channel, postURL, "abc"), http.StatusBadRequest, "", ""},
 		{http.MethodPost, uploads, uploads, upload(channel, postURL, tooLarge), http.StatusBadRequest, "", ""},
-		{http.MethodPost, uploads, uploads, upload(channel, "http://example.com/a", png), http.StatusBadRequest, "", ""},
-		{http.MethodPost, uploads, uploads, upload(channel, "https://example.com/a b", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, "", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, " ", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, " 소피아 방송", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, "소피아 방송 ", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, "소피아\n방송", png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, `{"channelId":"` + channel + `","postUrl":"소피아\u007f방송","image":"` + png + `"}`, http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, strings.Repeat("가", 2049), png), http.StatusBadRequest, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, "소피아 방송 2:20:10", png), http.StatusOK, "", ""},
+		{http.MethodPost, uploads, uploads, upload(channel, strings.Repeat("가", 2048), text), http.StatusOK, "", ""},
 		{http.MethodPost, uploads, uploads, upload("UC1", postURL, png), http.StatusBadRequest, "", ""},
 		{http.MethodPost, uploads, uploads, `{"channelId":"` + channel + `","postUrl":"` + postURL + `","image":"` + png + `","note":"x"}`, http.StatusBadRequest, "", ""},
 		{
