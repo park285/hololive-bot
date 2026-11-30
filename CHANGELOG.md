@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **빌드 context 격리:** `build-all.sh`가 checkout 디렉터리 대신, Git이 추적하거나 무시하지 않는 파일만 담은 임시 디렉터리를 podman build context로 넘깁니다. checkout 아래에 호스트 bind mount(빌드 캐시 등)가 있으면 rootless podman이 context overlay를 만들지 못해(`overlayfs: failed to clone lowerpath`) 빌드가 시작 전에 멈췄습니다. Git 무시 대상 파일은 더 이상 context에 들어가지 않습니다. Fallback delta: none.
+
 ## r1.2.31 - 2026-11-30
 
 - **의존성 갱신:** hololive-api의 `shared-go/sqlite`를 v1.0.3으로 올렸습니다(적체 중 inbox claim이 head마다 pending 인덱스를 훑지 않게 한 수정). 간접 의존성 `gorilla/websocket`은 v1.5.3의 GO-2026-6278(WebSocket mask key를 약한 난수로 만듦)이 고쳐진 커밋 `v1.5.4-0.20240701034025-d67f41855da4`로 고정했습니다. 정식 수정 tag는 아직 없고, `google.golang.org/genai`를 거쳐 들어오며 코드가 취약 함수를 호출하지는 않습니다. po-sandbox npm lockfile의 전이 의존성(`lru-cache` 11.5.4, `tldts` 7.6.3)을 갱신했습니다. Fallback delta: none.

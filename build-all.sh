@@ -198,13 +198,24 @@ build_service() {
 
     local version="${HOLO_API_VERSION}"
     [[ "${service}" != hololive-alarm-worker ]] || version="${HOLO_ALARM_WORKER_VERSION}"
-    args+=(--build-arg "VERSION=${version}" --file "${DOCKERFILE_BY_SERVICE[$service]}" .)
+    args+=(--build-arg "VERSION=${version}" --file "${BUILD_CONTEXT}/${DOCKERFILE_BY_SERVICE[$service]}" "${BUILD_CONTEXT}")
     echo "[BUILD] ${service} -> ${image}"
     podman "${args[@]}"
     if [[ "${REVISION}" != unknown ]]; then
         deploy_verify_object_revision podman image "${image}" "${REVISION}"
     fi
 }
+
+BUILD_CONTEXT="$(mktemp -d "${TMPDIR:-/tmp}/hololive-build-context.XXXXXX")"
+trap 'rm -rf -- "${BUILD_CONTEXT}"' EXIT
+git -C "${REPO_ROOT}" ls-files -z --cached --others --exclude-standard |
+    while IFS= read -r -d '' path; do
+        if [[ -e "${path}" || -L "${path}" ]]; then
+            printf '%s\0' "${path}"
+        fi
+    done |
+    tar -C "${REPO_ROOT}" --null --files-from=- --create --file=- |
+    tar -C "${BUILD_CONTEXT}" --extract --file=-
 
 echo "[INFO] BUILD_PLATFORM=${BUILD_PLATFORM:-host}"
 echo "[INFO] HOLO_API_VERSION=${HOLO_API_VERSION}"
