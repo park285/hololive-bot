@@ -6,7 +6,10 @@
 
 ## 미출시
 
+## r1.2.31 - 2026-11-30
+
 - **의존성 갱신:** hololive-api의 `shared-go/sqlite`를 v1.0.3으로 올렸습니다(적체 중 inbox claim이 head마다 pending 인덱스를 훑지 않게 한 수정). 간접 의존성 `gorilla/websocket`은 v1.5.3의 GO-2026-6278(WebSocket mask key를 약한 난수로 만듦)이 고쳐진 커밋 `v1.5.4-0.20240701034025-d67f41855da4`로 고정했습니다. 정식 수정 tag는 아직 없고, `google.golang.org/genai`를 거쳐 들어오며 코드가 취약 함수를 호출하지는 않습니다. po-sandbox npm lockfile의 전이 의존성(`lru-cache` 11.5.4, `tldts` 7.6.3)을 갱신했습니다. Fallback delta: none.
+- **릴리스:** 루트 VERSION 1.2.31, hololive-api 1.2.23. migration이 없습니다. hololive-api는 다시 빌드해 단일 서비스 배포 helper로 교체합니다. po-sandbox lockfile이 바뀌어 collector c와 PO issuer는 `po-central-cutover.sh c`로, 그 뒤 iris-seoul collector b는 `po-central-cutover.sh b`로 다시 배포합니다. hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
 
 ## r1.2.30 - 2026-11-30
 
@@ -17,8 +20,3 @@
 
 - **일정 포스터 업로드 출처를 글로 받음:** 관리자 업로드의 `postUrl`은 이제 https 주소가 아니어도 됩니다. 2048자(문자 수) 이하이고 앞뒤 공백과 제어 문자가 없는 글(예: "소피아 방송 2:20:10")이면 받습니다. 길이는 바이트가 아니라 문자 수로 셉니다. epoch 4 migration 016이 `chk_schedule_posters_source`의 `manual` 조건을 같은 규칙으로 바꾸고, `contracts/016`이 그 head를 검사합니다. 관리 API 계약의 업로드 요청과 `SchedulePoster.postUrl` 응답 pattern이 넓어졌으므로 iris-console gateway와 Android 앱을 먼저 배포한 뒤 hololive-api를 배포합니다. 주소가 아닌 출처가 하나라도 저장되면 이전 gateway generation은 그 포스터가 든 목록을 502로 거절합니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.29, hololive-api 1.2.21, hololive-alarm-worker 1.0.18. migration 016이 있어 「대기 migration 적용 창」으로 API와 alarm-worker를 함께 교체합니다. alarm-worker 코드는 바뀌지 않았지만 창의 `--quiesce`·`--resume`이 배포 트리와 같은 revision의 후보를 요구하므로 다시 빌드합니다. collector와 PO issuer는 다시 배포하지 않고 창 동안 멈췄다가 실행 중이던 release 그대로 다시 띄웁니다.
-
-## r1.2.28 - 2026-11-30
-
-- **일정 포스터 관리자 업로드:** 수집기가 받지 못한 주간 일정 포스터(방송 화면에만 나온 일정표 등)를 관리 API `POST /api/holo/schedule-posters/uploads`로 올립니다. 본문은 채널 ID, 출처 https 주소, 원본 750,000바이트 이하 그림의 base64입니다(공용 서버의 요청 본문 한도 1MiB 안). 그림 형식은 수집과 같은 내용 판정(JPEG·PNG·WebP)을 쓰고, 후보는 자동 검토 없이 바로 관리자 검토 대기가 됩니다. 같은 멤버의 같은 그림은 같은 id로 합쳐 `created:false`를 돌려줍니다. 새 출처 `manual`을 받도록 epoch 4 migration 015가 `chk_schedule_posters_source`를 바꾸고, `contracts/015`가 그 head를 검사합니다. 관리 API 계약의 `SchedulePoster.postUrl`·`imageUrl` pattern이 넓어졌으므로 iris-console gateway와 Android 앱을 먼저 배포한 뒤 hololive-api를 배포합니다. migration 015는 정비 창에서 적용합니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.28, hololive-api 1.2.20, hololive-alarm-worker 1.0.17. migration 015가 있어 「대기 migration 적용 창」으로 API와 alarm-worker를 함께 교체합니다. alarm-worker 코드는 바뀌지 않았지만 창의 `--quiesce`·`--resume`이 배포 트리와 같은 revision의 후보를 요구하므로 다시 빌드합니다. collector와 PO issuer는 다시 배포하지 않고 창 동안 멈췄다가 실행 중이던 release 그대로 다시 띄웁니다.
