@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **확정 일정 포스터 주별 목록:** 관리 API `GET /api/holo/schedule-posters`가 `status=confirmed`와 함께 선택 query `weekStart`(JST 날짜)를 받습니다. 주 범위가 그 날짜부터 7일과 겹치는 확정본을 주 시작일, 채널 ID, id 순으로 100건까지 돌려주며(`queries/list_week.sql`), `weekStart`가 없으면 지금처럼 상태별 최근 50건입니다. 관리 API 계약에 query가 추가되고 `SchedulePosterList.posters`의 `maxItems`가 100으로 늘었습니다. 옛 hololive-api는 `weekStart`가 든 요청을 400으로 거절하므로 hololive-api를 먼저 배포한 뒤 iris-console gateway와 Android 앱을 배포합니다. Fallback delta: none.
+
 ## r1.2.29 - 2026-11-30
 
 - **일정 포스터 업로드 출처를 글로 받음:** 관리자 업로드의 `postUrl`은 이제 https 주소가 아니어도 됩니다. 2048자(문자 수) 이하이고 앞뒤 공백과 제어 문자가 없는 글(예: "소피아 방송 2:20:10")이면 받습니다. 길이는 바이트가 아니라 문자 수로 셉니다. epoch 4 migration 016이 `chk_schedule_posters_source`의 `manual` 조건을 같은 규칙으로 바꾸고, `contracts/016`이 그 head를 검사합니다. 관리 API 계약의 업로드 요청과 `SchedulePoster.postUrl` 응답 pattern이 넓어졌으므로 iris-console gateway와 Android 앱을 먼저 배포한 뒤 hololive-api를 배포합니다. 주소가 아닌 출처가 하나라도 저장되면 이전 gateway generation은 그 포스터가 든 목록을 502로 거절합니다. Fallback delta: none.

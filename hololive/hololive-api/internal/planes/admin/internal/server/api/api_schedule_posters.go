@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"time"
@@ -34,6 +33,7 @@ const (
 	schedulePosterTimeout = 5 * time.Second
 	schedulePosterMaxBody = 4 << 10
 	schedulePosterListMax = 50
+	schedulePosterWeekMax = 100
 
 	schedulePosterUploadMaxBody  = 1 << 20
 	schedulePosterUploadMaxImage = 750_000
@@ -411,38 +411,6 @@ func (h *SchedulePosterHandler) GetSchedulePosterSummary(c *gin.Context) {
 	}
 
 	ginjson.Respond(c, http.StatusOK, gin.H{"pendingCount": summary.PendingCount, "latestCandidateId": latest})
-}
-
-func (h *SchedulePosterHandler) GetSchedulePosters(c *gin.Context) {
-	if !h.ready(c) {
-		return
-	}
-
-	query, err := url.ParseQuery(c.Request.URL.RawQuery)
-	status := scheduleposter.ReviewStatus(query.Get("status"))
-
-	if err != nil || len(query) != 1 || len(query["status"]) != 1 || !status.Valid() {
-		sharedserver.RespondError(c, http.StatusBadRequest, "status must be one review status", nil)
-
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(c.Request.Context(), schedulePosterTimeout)
-	defer cancel()
-
-	posters, err := h.store.List(ctx, status, schedulePosterListMax)
-	if err != nil {
-		h.respondStoreError(c, "list schedule posters", err)
-
-		return
-	}
-
-	items := make([]schedulePosterResponse, 0, len(posters))
-	for i := range posters {
-		items = append(items, newSchedulePosterResponse(&posters[i]))
-	}
-
-	ginjson.Respond(c, http.StatusOK, gin.H{"posters": items})
 }
 
 func (h *SchedulePosterHandler) GetSchedulePoster(c *gin.Context) {
