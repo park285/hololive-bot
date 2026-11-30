@@ -6,7 +6,10 @@
 
 ## 미출시
 
+## r1.2.28 - 2026-11-30
+
 - **일정 포스터 관리자 업로드:** 수집기가 받지 못한 주간 일정 포스터(방송 화면에만 나온 일정표 등)를 관리 API `POST /api/holo/schedule-posters/uploads`로 올립니다. 본문은 채널 ID, 출처 https 주소, 원본 750,000바이트 이하 그림의 base64입니다(공용 서버의 요청 본문 한도 1MiB 안). 그림 형식은 수집과 같은 내용 판정(JPEG·PNG·WebP)을 쓰고, 후보는 자동 검토 없이 바로 관리자 검토 대기가 됩니다. 같은 멤버의 같은 그림은 같은 id로 합쳐 `created:false`를 돌려줍니다. 새 출처 `manual`을 받도록 epoch 4 migration 015가 `chk_schedule_posters_source`를 바꾸고, `contracts/015`가 그 head를 검사합니다. 관리 API 계약의 `SchedulePoster.postUrl`·`imageUrl` pattern이 넓어졌으므로 iris-console gateway와 Android 앱을 먼저 배포한 뒤 hololive-api를 배포합니다. migration 015는 정비 창에서 적용합니다. Fallback delta: none.
+- **릴리스:** 루트 VERSION 1.2.28, hololive-api 1.2.20, hololive-alarm-worker 1.0.17. migration 015가 있어 「대기 migration 적용 창」으로 API와 alarm-worker를 함께 교체합니다. alarm-worker 코드는 바뀌지 않았지만 창의 `--quiesce`·`--resume`이 배포 트리와 같은 revision의 후보를 요구하므로 다시 빌드합니다. collector와 PO issuer는 다시 배포하지 않고 창 동안 멈췄다가 실행 중이던 release 그대로 다시 띄웁니다.
 
 ## r1.2.27 - 2026-11-29
 
@@ -19,8 +22,3 @@
 - **SQLite 통계 갱신:** hololive-api의 `shared-go/sqlite`를 v1.0.2(`36a1225`)로 올렸습니다. bot plane 상태 DB를 열 때, 마이그레이션 뒤, 그리고 한 시간마다 `PRAGMA optimize`가 통계를 만들고 갱신합니다. 대표 행을 넣은 시험 DB에서 durability 쿼리의 계획은 바뀌지 않았습니다. pending 행이 없을 때 분석한 통계로 계획해도 durability 쿼리 53개는 적체 상태에서 새로 분석한 통계와 계획이 같습니다. security workflow가 받는 shared-go 고정 commit도 `sqlite/v1.0.2`(`36a1225`)로 올렸습니다. 검사 내용은 바뀌지 않습니다. Fallback delta: none.
 - **의존성 최신화:** Go 5개 모듈의 `quic-go` v0.66.0, `miniredis/v2` v2.41.0, `moby/sys/user` v0.5.1, `cloud.google.com/go/auth` v0.24.5, `google.golang.org/api` v0.317.0과 간접 의존성, youtubejs의 `@types/node` 26.6.11과 eventgrade·po-sandbox·youtubejs lockfile을 올렸습니다. ingress nginx는 1.31.10(이미지 태그, Quadlet `NGINX_IMAGE`, `build-all.sh` upstream digest)입니다. distroless `static-debian13` 기반 이미지와 PostgreSQL 19.0-alpine(운영 `holo-postgres` upstream 포함) digest는 같은 태그의 현재 index로 바꿨습니다. CI의 `actions/setup-python`은 v7.1.0 커밋으로 맞췄습니다. Valkey 9.1.3과 PostgreSQL 19.0 버전은 계약 고정값이라 그대로 둡니다. Go 모듈과 distroless 기반 이미지는 이번 hololive-api·alarm-worker image에 들어갑니다. nginx·PostgreSQL 실행 image는 host `compose.env`의 identity가 정하므로 이번 배포로 바뀌지 않습니다.
 - **릴리스:** 루트 VERSION 1.2.26, hololive-api 1.2.19, hololive-alarm-worker 1.0.16. 두 image 모두 의존성과 기반 이미지가 바뀌어 다시 빌드합니다. collector와 PO issuer는 이번에 다시 배포하지 않습니다.
-
-## r1.2.25 - 2026-11-28
-
-- **일정 변경 알림 카드의 형광펜 표시:** 일정 변경 알림은 머리말만 "일정이 변경되었습니다"라고 알려 어떤 일정이 바뀌었는지 카드에서 알 수 없었습니다. 이제 변경 알림으로 보내는 카드에서, 알린 게시물과 보낸 뒤 함께 `sent`로 닫히는 대기 변경 알림의 게시물이 바꾼 칸(시각·날짜·취소·휴방·추가·내용 변경, 숨겨진 칸을 묶은 "외 N건" 포함)의 제목 아래에 반투명 노란 밑줄을 그립니다. 머리말 문구, `!스케쥴` 카드, 새 일정표 알림 카드는 그대로이며, 표시한 카드는 메모리·공유 카드 캐시에 넣지 않습니다. 텍스트 파일 대체에는 표시가 없습니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.25, hololive-api 1.2.18. alarm-worker는 바뀌지 않아 다시 빌드하지 않고 API만 교체합니다.
