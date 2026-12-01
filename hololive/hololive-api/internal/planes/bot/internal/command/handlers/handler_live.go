@@ -47,6 +47,15 @@ func (c *LiveCommand) Execute(ctx context.Context, cmdCtx *botcommand.CommandCon
 }
 
 func (c *LiveCommand) executeMemberLive(ctx context.Context, cmdCtx *botcommand.CommandContext, memberName string) error {
+	group, err := c.Deps().Matcher.FindGroup(ctx, memberName)
+	if err != nil {
+		return fmt.Errorf("find group: %w", err)
+	}
+
+	if len(group.Members) > 0 {
+		return c.sendLiveQuery(ctx, cmdCtx.Room, livequery.Request{Scope: livequery.Member, ChannelIDs: group.ChannelIDs(), Limit: livequery.MaxItems}, group.Name)
+	}
+
 	channel, err := handlercore.FindActiveMemberWithCandidatesOrError(ctx, c.Deps(), cmdCtx.Room, memberName, "라이브")
 	if memberLookupHandled(err) {
 		return nil
@@ -68,14 +77,14 @@ func (c *LiveCommand) executeMemberLive(ctx context.Context, cmdCtx *botcommand.
 }
 
 func (c *LiveCommand) sendMemberLiveStreams(ctx context.Context, room string, channel *domain.Channel) error {
-	return c.sendLiveQuery(ctx, room, livequery.Request{Scope: livequery.Member, ChannelID: channel.ID, MemberName: channel.Name, Limit: livequery.MaxItems})
+	return c.sendLiveQuery(ctx, room, livequery.Request{Scope: livequery.Member, ChannelIDs: []string{channel.ID}, MemberName: channel.Name, Limit: livequery.MaxItems}, channel.Name)
 }
 
 func (c *LiveCommand) executeAllLive(ctx context.Context, cmdCtx *botcommand.CommandContext) error {
-	return c.sendLiveQuery(ctx, cmdCtx.Room, livequery.Request{Scope: livequery.All, Limit: livequery.MaxItems})
+	return c.sendLiveQuery(ctx, cmdCtx.Room, livequery.Request{Scope: livequery.All, Limit: livequery.MaxItems}, "")
 }
 
-func (c *LiveCommand) sendLiveQuery(ctx context.Context, room string, request livequery.Request) error {
+func (c *LiveCommand) sendLiveQuery(ctx context.Context, room string, request livequery.Request, label string) error {
 	result, err := c.Deps().LiveQuery.Query(ctx, request)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -133,7 +142,7 @@ func (c *LiveCommand) sendLiveQuery(ctx context.Context, room string, request li
 		return nil
 	}
 
-	if err := c.Deps().SendMessage(ctx, room, c.Deps().Formatter.LiveQuery(ctx, result, request.MemberName, collab)); err != nil {
+	if err := c.Deps().SendMessage(ctx, room, c.Deps().Formatter.LiveQuery(ctx, result, label, collab)); err != nil {
 		return fmt.Errorf("send live query result: %w", err)
 	}
 

@@ -202,9 +202,10 @@ func (r *pgBroadcastHistoryRepository) listEndedBroadcastPage(
 	pageLimit int,
 ) ([]handlercore.BroadcastHistoryEntry, error) {
 	topicFilter := broadcastHistorySQLTopicFilter(query.TopicID)
+	statement, channels := broadcastHistoryPageSQL(query.ChannelIDs)
 
-	rows, err := pgxdb.Query(ctx, r.pool, broadcastHistoryPageSQL(query.ChannelID),
-		query.ChannelID,
+	rows, err := pgxdb.Query(ctx, r.pool, statement,
+		channels,
 		since,
 		cursorAt,
 		cursorVideoID,
@@ -268,12 +269,15 @@ func (r *pgBroadcastHistoryRepository) GetEndedBroadcast(ctx context.Context, qu
 	return &entry, nil
 }
 
-func broadcastHistoryPageSQL(channelID string) pgxdb.Statement {
-	if channelID == "" {
-		return broadcastHistoryAllChannelsPageSQL
+func broadcastHistoryPageSQL(channelIDs []string) (pgxdb.Statement, any) {
+	switch len(channelIDs) {
+	case 0:
+		return broadcastHistoryAllChannelsPageSQL, ""
+	case 1:
+		return broadcastHistoryChannelPageSQL, channelIDs[0]
+	default:
+		return broadcastHistoryChannelsPageSQL, channelIDs
 	}
-
-	return broadcastHistoryChannelPageSQL
 }
 
 type broadcastHistoryScanner interface {

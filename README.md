@@ -14,6 +14,8 @@
 
 궤도 카드는 하루 방송을 시간순으로 묶고 1~8장의 PNG를 한 앨범으로 보냅니다. 이미지 예산(8장·개별 20 MiB·합계 30 MiB·공유 작업 12초)을 넘거나 명령의 남은 시간 중 ¾ 안에 이미지를 준비하지 못한 경우, 또는 참가자·태그를 생략해야 하는 편성은 전체 일정을 `schedule.txt` 하나로 보냅니다. `!일정`은 별도의 일정 조회 명령입니다.
 
+`!스케쥴 아소비`처럼 그룹 이름을 쓰면 그 그룹의 졸업하지 않은 멤버 카드를 차례로 보냅니다. `!라이브`·`!예정`·`!일정`·`!방송이력`·`!방송시간`도 그룹 이름을 받습니다. 받는 이름과 응답 모양은 [그룹 조회](docs/current/services/hololive-api.md#그룹-조회)에 있습니다.
+
 ## 시스템 아키텍처 (Architecture Overview)
 
 본 플랫폼은 Go 기반으로 구현된 **3개의 독립된 애플리케이션 런타임 서비스**(`hololive-api`, `alarm-worker`, `collector`)로 구성됩니다. 중앙 호스트의 `hololive-api`, `alarm-worker`, collector `c`는 rootful Podman Quadlet([deploy/quadlet](deploy/quadlet/README.md))으로, Seoul collector `b`는 iris-seoul rootful Podman Quadlet([deploy/podman/iris-seoul](deploy/podman/iris-seoul/README.md))으로 실행합니다. Osaka collector `a`와 Osaka2 collector `d`는 host-native systemd로 실행합니다. `hololive-api`는 bot/admin plane과 YouTube consume plane을 단일 프로세스에서 호스팅합니다.

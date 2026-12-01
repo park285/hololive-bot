@@ -16,7 +16,7 @@ const (
 
 type Request struct {
 	Scope      Scope
-	ChannelID  string
+	ChannelIDs []string
 	MemberName string
 	Limit      int
 }

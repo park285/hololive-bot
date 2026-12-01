@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,7 +38,7 @@ func (r *Repository) Query(ctx context.Context, request Request) (Result, error)
 		snapshots       []channelSnapshot
 	)
 
-	if err := pgxdb.QueryRow(queryCtx, r.db, snapshotSQL, request.Scope == All, request.ChannelID, request.Limit+1, maxChannels+1).Scan(&result.AsOf, &channels, &items); err != nil {
+	if err := pgxdb.QueryRow(queryCtx, r.db, snapshotSQL, request.Scope == All, request.ChannelIDs, request.Limit+1, maxChannels+1).Scan(&result.AsOf, &channels, &items); err != nil {
 		return Result{}, fmt.Errorf("read live query snapshot: %w", err)
 	}
 
@@ -70,12 +71,12 @@ func validateRequest(request Request) error {
 
 	switch request.Scope {
 	case All:
-		if request.ChannelID != "" {
+		if len(request.ChannelIDs) != 0 {
 			return errors.New("all live query must not specify a channel")
 		}
 	case Member:
-		if strings.TrimSpace(request.ChannelID) == "" {
-			return errors.New("member live query requires a resolved channel")
+		if len(request.ChannelIDs) == 0 || slices.ContainsFunc(request.ChannelIDs, func(id string) bool { return strings.TrimSpace(id) == "" }) {
+			return errors.New("member live query requires resolved channels")
 		}
 	default:
 		return errors.New("live query scope is invalid")
@@ -86,7 +87,7 @@ func validateRequest(request Request) error {
 
 func finishResult(result *Result, request Request) {
 	if len(result.Channels) == 0 {
-		result.Channels = []Channel{{ChannelID: request.ChannelID, Reason: InvalidTarget}}
+		result.Channels = invalidTargets(request.ChannelIDs)
 	}
 
 	covered := 0
@@ -114,4 +115,17 @@ func finishResult(result *Result, request Request) {
 			result.Items[i].ChannelName = request.MemberName
 		}
 	}
+}
+
+func invalidTargets(channelIDs []string) []Channel {
+	if len(channelIDs) == 0 {
+		return []Channel{{Reason: InvalidTarget}}
+	}
+
+	channels := make([]Channel, len(channelIDs))
+	for i, id := range channelIDs {
+		channels[i] = Channel{ChannelID: id, Reason: InvalidTarget}
+	}
+
+	return channels
 }

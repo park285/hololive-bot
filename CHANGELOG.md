@@ -6,6 +6,11 @@
 
 ## 미출시
 
+## r1.2.34 - 2026-12-01
+
+- **그룹 일괄 조회:** `!스케쥴`·`!라이브`·`!예정`·`!일정`·`!방송이력`·`!방송시간`이 멤버 이름 자리에 그룹 이름(`members.units` 값이나 `아소비`·`리글로스`·`holox`·`3기생` 같은 별칭)을 받아 그 그룹의 졸업하지 않은 멤버 전체를 조회합니다. `!라이브`·`!예정`·`!방송이력`·`!방송시간`은 한 응답으로 보내고, `!방송시간`은 줄마다 멤버 이름을 붙입니다. `!스케쥴`·`!일정`은 결과가 있는 멤버마다 한 응답씩 보냅니다. 유닛 이름을 이름이나 별칭으로 가진 유닛 공식 채널도 그룹에 들어갑니다. 그룹 이름을 멤버 이름보다 먼저 해석하므로 이 명령들에서 `아소비`·`리글로스`·`플로우글로우`·`플글`은 유닛 공식 채널 하나가 아니라 공식 채널과 멤버 전체를 가리킵니다. `!알람`과 멤버 정보는 바뀌지 않습니다. 도움말(`CMD_HELP`)은 migration이 필요해 아직 그룹 사용법을 담지 않습니다. migration이 없습니다. Fallback delta: none.
+- **릴리스:** 루트 VERSION 1.2.34, hololive-api 1.2.26. migration이 없습니다. hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector와 PO issuer는 바뀌지 않아 다시 배포하지 않습니다.
+
 ## r1.2.33 - 2026-12-01
 
 - **주석 금지 검사와 formal 게이트 정본 동기화:** ast-grep에 `no-hidden-comments-kotlin` 규칙을 더했습니다. Kotlin 파서가 구문 노드로 만들지 않는 블록 주석과 KDoc(앞에 다른 코드가 있을 때 `enum`·`annotation`·`expect`·`actual`·`external`·`abstract`로 시작하는 선언 바로 앞)도 이제 검사에 걸리며, 여러 줄 문자열 안의 `/*`는 걸리지 않습니다. `scripts/ci/verify-tools.sh formal`은 `verification/tla/<Model>/`의 `<Model>.cfg`만이 아니라 그 폴더의 모든 `.cfg`로 TLC를 실행합니다.
@@ -20,7 +25,3 @@
 - **빌드 context 격리:** `build-all.sh`가 checkout 디렉터리 대신, Git이 추적하거나 무시하지 않는 파일만 담은 임시 디렉터리를 podman build context로 넘깁니다. checkout 아래에 호스트 bind mount(빌드 캐시 등)가 있으면 rootless podman이 context overlay를 만들지 못해(`overlayfs: failed to clone lowerpath`) 빌드가 시작 전에 멈췄습니다. Git 무시 대상 파일은 더 이상 context에 들어가지 않습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.32, hololive-api 1.2.24. migration이 없습니다. YouTube.js helper가 바뀌어 collector c와 PO issuer는 `po-central-cutover.sh c`로, 그 뒤 iris-seoul collector b는 `po-central-cutover.sh b`로 다시 배포합니다. r1.2.20에 머물러 있던 kapu collector d는 `kapu-d-cutover.py`로, Osaka collector a는 `ap-host-native-deploy.sh osaka --apply`로 함께 올립니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
 
-## r1.2.31 - 2026-11-30
-
-- **의존성 갱신:** hololive-api의 `shared-go/sqlite`를 v1.0.3으로 올렸습니다(적체 중 inbox claim이 head마다 pending 인덱스를 훑지 않게 한 수정). 간접 의존성 `gorilla/websocket`은 v1.5.3의 GO-2026-6278(WebSocket mask key를 약한 난수로 만듦)이 고쳐진 커밋 `v1.5.4-0.20240701034025-d67f41855da4`로 고정했습니다. 정식 수정 tag는 아직 없고, `google.golang.org/genai`를 거쳐 들어오며 코드가 취약 함수를 호출하지는 않습니다. po-sandbox npm lockfile의 전이 의존성(`lru-cache` 11.5.4, `tldts` 7.6.3)을 갱신했습니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.31, hololive-api 1.2.23. migration이 없습니다. hololive-api는 다시 빌드해 단일 서비스 배포 helper로 교체합니다. po-sandbox lockfile이 바뀌어 collector c와 PO issuer는 `po-central-cutover.sh c`로, 그 뒤 iris-seoul collector b는 `po-central-cutover.sh b`로 다시 배포합니다. hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.

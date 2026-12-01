@@ -7,7 +7,7 @@ WITH clock AS MATERIALIZED (
                       ORDER BY COALESCE(NULLIF(short_korean_name, ''), NULLIF(korean_name, ''), NULLIF(english_name, ''), channel_id)) AS channel_name
     FROM members
     WHERE is_graduated = false AND btrim(channel_id) <> ''
-      AND (($1 AND (org = 'Hololive' OR org = '')) OR (NOT $1 AND channel_id = $2))
+      AND (($1 AND (org = 'Hololive' OR org = '')) OR (NOT $1 AND channel_id = ANY($2::text[])))
     GROUP BY channel_id
     ORDER BY channel_id
     LIMIT $4

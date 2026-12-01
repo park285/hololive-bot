@@ -62,7 +62,7 @@ func TestBroadcastTimeCommandQueriesMemberPeriod(t *testing.T) {
 		after := time.Now().AddDate(0, 0, -tc.wantDays).Add(2 * time.Second)
 
 		require.Equal(t, 1, repo.listCalls)
-		require.Equal(t, testChannelMiko, repo.listQuery.ChannelID)
+		require.Equal(t, []string{testChannelMiko}, repo.listQuery.ChannelIDs)
 		require.Equal(t, broadcastTimeMaxEntries, repo.listQuery.Limit)
 		require.Empty(t, repo.listQuery.Type)
 		require.True(t, !repo.listQuery.Since.Before(before) && !repo.listQuery.Since.After(after), repo.listQuery.Since)

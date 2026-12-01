@@ -374,3 +374,85 @@ func TestSchedulePosterFileFailureDoesNotSendAnImage(t *testing.T) {
 		t.Fatalf("err=%v, replies=%+v", err, replies)
 	}
 }
+
+type memberPosterStub struct {
+	found   map[int]bool
+	err     error
+	members []int
+}
+
+func (s *memberPosterStub) PublishedMemberRows(_ context.Context, memberID int, _ string, _ time.Time) (scheduleposter.PublishedSchedule, cardtemplate.ID, bool, error) {
+	s.members = append(s.members, memberID)
+
+	return publishedMikoSchedule(), cardtemplate.Classic, s.found[memberID], s.err
+}
+
+type memberCardStub struct{}
+
+func (memberCardStub) RenderScheduleCards(_ context.Context, member *domain.Member, _ scheduleposter.PublishedSchedule, _ cardtemplate.ID) ([][]byte, error) {
+	return [][]byte{[]byte(member.Name)}, nil
+}
+
+func (memberCardStub) RenderScheduleChangeCards(context.Context, *domain.Member, scheduleposter.PublishedSchedule, cardtemplate.ID, []int64) ([][]byte, error) {
+	return nil, errors.New("change cards are not rendered by the command")
+}
+
+func asobiGroupDeps(t *testing.T, posters handlercore.SchedulePosterReader, replies *posterReplies) *handlercore.Dependencies {
+	t.Helper()
+
+	deps := schedulePosterDeps(t, posters, memberCardStub{}, replies, nil)
+
+	deps.Matcher = asobiGroupMatcher()
+
+	return deps
+}
+
+func TestSchedulePosterCommandSendsEveryGroupMemberCardInOrder(t *testing.T) {
+	posters := &memberPosterStub{found: map[int]bool{61: true, 62: true}}
+	replies := &posterReplies{}
+
+	if err := executeSchedulePoster(t, asobiGroupDeps(t, posters, replies), botcommand.SchedulePosterParams{Member: asobiQuery}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(posters.members, []int{27, 61, 62}) {
+		t.Fatalf("poster lookups = %v, want active group members by ID", posters.members)
+	}
+
+	got := make([]string, 0, len(replies.images))
+	for _, image := range replies.images {
+		got = append(got, string(image))
+	}
+
+	if !slices.Equal(got, []string{"Hyakuto Kyoko", "Achichi Mela"}) || !slices.Equal(replies.batchSizes, []int{1, 1}) || len(replies.messages) != 0 {
+		t.Fatalf("cards = %v, batches = %v, messages = %q; want one card per member with a poster", got, replies.batchSizes, replies.messages)
+	}
+}
+
+func TestSchedulePosterCommandAnswersGroupWithoutPostersOnce(t *testing.T) {
+	replies := &posterReplies{}
+	deps := asobiGroupDeps(t, &memberPosterStub{}, replies)
+
+	deps.Formatter = newSeededTestFormatter(t)
+
+	if err := executeSchedulePoster(t, deps, botcommand.SchedulePosterParams{Member: "아소비대"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(replies.images) != 0 || !slices.Equal(replies.messages, []string{"이번 주 일정표가 아직 없습니다."}) {
+		t.Fatalf("replies = %+v, want one not-found message", replies)
+	}
+}
+
+func TestSchedulePosterCommandSendsNoGroupCardWhenALookupFails(t *testing.T) {
+	posters := &memberPosterStub{found: map[int]bool{61: true}, err: errors.New("db down")}
+	replies := &posterReplies{}
+
+	if err := executeSchedulePoster(t, asobiGroupDeps(t, posters, replies), botcommand.SchedulePosterParams{Member: asobiQuery}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(replies.images) != 0 || !slices.Equal(replies.errors, []string{messaging.ErrSchedulePosterQueryFailed}) {
+		t.Fatalf("replies = %+v, want only the query failure", replies)
+	}
+}

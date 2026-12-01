@@ -46,30 +46,57 @@ func (c *SchedulePosterCommand) Execute(ctx context.Context, cmdCtx *botcommand.
 		return c.replyError(ctx, room, messaging.ErrSchedulePosterNeedMemberName)
 	}
 
-	member, err := handlercore.FindActiveMemberProfile(ctx, c.Deps(), room, params.Member, "스케쥴")
-	if memberLookupHandled(err) {
-		return nil
-	}
-
+	group, err := c.Deps().Matcher.FindGroup(ctx, params.Member)
 	if err != nil {
-		return fmt.Errorf("find member: %w", err)
+		return fmt.Errorf("find group: %w", err)
 	}
 
-	if member == nil {
-		return nil
+	members := group.Members
+	if len(members) == 0 {
+		member, err := handlercore.FindActiveMemberProfile(ctx, c.Deps(), room, params.Member, "스케쥴")
+		if memberLookupHandled(err) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("find member: %w", err)
+		}
+
+		if member == nil {
+			return nil
+		}
+
+		members = []*domain.Member{member}
 	}
 
+	return c.replySchedules(ctx, room, members)
+}
+
+type memberSchedule struct {
+	member   *domain.Member
+	schedule scheduleposter.PublishedSchedule
+	template cardtemplate.ID
+}
+
+func (c *SchedulePosterCommand) replySchedules(ctx context.Context, room string, members []*domain.Member) error {
 	now := c.now().In(schedulePosterZone)
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	published := make([]memberSchedule, 0, len(members))
 
-	schedule, template, found, err := c.Deps().SchedulePosters.PublishedMemberRows(ctx, member.ID, member.ChannelID, day)
-	if err != nil {
-		c.Deps().Logger.Error("Failed to load schedule poster", slog.String("channel_id", member.ChannelID), slog.Any("error", err))
+	for _, member := range members {
+		schedule, template, found, err := c.Deps().SchedulePosters.PublishedMemberRows(ctx, member.ID, member.ChannelID, day)
+		if err != nil {
+			c.Deps().Logger.Error("Failed to load schedule poster", slog.String("channel_id", member.ChannelID), slog.Any("error", err))
 
-		return c.replyError(ctx, room, messaging.ErrSchedulePosterQueryFailed)
+			return c.replyError(ctx, room, messaging.ErrSchedulePosterQueryFailed)
+		}
+
+		if found {
+			published = append(published, memberSchedule{member: member, schedule: schedule, template: template})
+		}
 	}
 
-	if !found {
+	if len(published) == 0 {
 		text := c.Deps().Formatter.SchedulePosterNotFound()
 		if text == "" {
 			return errors.New("send schedule poster not found: message_strings misc/schedule_poster_not_found has no text")
@@ -78,7 +105,14 @@ func (c *SchedulePosterCommand) Execute(ctx context.Context, cmdCtx *botcommand.
 		return c.reply(ctx, room, text)
 	}
 
-	return c.replySchedule(ctx, room, member, schedule, template)
+	for i := range published {
+		item := &published[i]
+		if err := c.replySchedule(ctx, room, item.member, item.schedule, item.template); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (c *SchedulePosterCommand) replySchedule(ctx context.Context, room string, member *domain.Member, schedule scheduleposter.PublishedSchedule, template cardtemplate.ID) error {

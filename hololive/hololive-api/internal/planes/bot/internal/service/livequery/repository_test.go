@@ -13,6 +13,8 @@ import (
 	dbtest "github.com/kapu/hololive-dbtest"
 )
 
+const liveQueryChannel = "UC_live_query"
+
 func queryFixture(tb testing.TB) (*Repository, *pgxpool.Pool) {
 	tb.Helper()
 
@@ -234,15 +236,27 @@ func TestRepositoryScopeSharedChannelAndLimit(t *testing.T) {
 		require.Equal(t, "Query Member / Second Name", result.Items[0].ChannelName)
 	}
 
-	result, err := repo.Query(t.Context(), Request{Scope: Member, ChannelID: "UC_other_query", MemberName: "Resolved Member", Limit: 1})
+	result, err := repo.Query(t.Context(), Request{Scope: Member, ChannelIDs: []string{"UC_other_query"}, MemberName: "Resolved Member", Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, result.Items, 1)
 	require.Equal(t, "otherquery01", result.Items[0].VideoID)
 	require.Equal(t, "Resolved Member", result.Items[0].ChannelName)
 	require.Equal(t, Partial, result.Status)
+
+	result, err = repo.Query(t.Context(), Request{Scope: Member, ChannelIDs: []string{liveQueryChannel, "UC_other_query"}, Limit: MaxItems})
+	require.NoError(t, err)
+	require.Len(t, result.Channels, 2)
+	require.Equal(t, Partial, result.Status)
+
+	names := make(map[string]string, len(result.Items))
+	for _, item := range result.Items {
+		names[item.VideoID] = item.ChannelName
+	}
+
+	require.Equal(t, map[string]string{"livequery01": "Query Member / Second Name", "livequery02": "Query Member / Second Name", "otherquery01": "Other Member"}, names)
 	execFixture(t, pool, `UPDATE members SET is_graduated=true,status='graduated' WHERE channel_id='UC_other_query'`)
 
-	result, err = repo.Query(t.Context(), Request{Scope: Member, ChannelID: "UC_other_query", Limit: 1})
+	result, err = repo.Query(t.Context(), Request{Scope: Member, ChannelIDs: []string{"UC_other_query"}, Limit: 1})
 	require.NoError(t, err)
 	require.Equal(t, Unavailable, result.Status)
 	require.Equal(t, InvalidTarget, result.Channels[0].Reason)
@@ -297,7 +311,7 @@ SELECT 'limit-'||g,'UC_live_query','LIVE','Stream '||g,now(),'observed' FROM gen
 INSERT INTO youtube_live_reconciliation_heads(video_id,status,last_live_positive_at,last_live_positive_seen_at)
 SELECT video_id,'LIVE',now(),now() FROM youtube_live_sessions WHERE channel_id='UC_live_query';`)
 
-	result, err := repo.Query(t.Context(), Request{Scope: Member, ChannelID: "UC_live_query", Limit: MaxItems})
+	result, err := repo.Query(t.Context(), Request{Scope: Member, ChannelIDs: []string{"UC_live_query"}, Limit: MaxItems})
 	require.NoError(t, err)
 	require.Equal(t, Complete, result.Status)
 	require.Len(t, result.Items, MaxItems)
@@ -305,7 +319,7 @@ SELECT video_id,'LIVE',now(),now() FROM youtube_live_sessions WHERE channel_id='
 
 	execFixture(t, pool, `DELETE FROM youtube_live_reconciliation_heads WHERE video_id='limit-101';DELETE FROM youtube_live_sessions WHERE video_id='limit-101';`)
 
-	result, err = repo.Query(t.Context(), Request{Scope: Member, ChannelID: "UC_live_query", Limit: MaxItems})
+	result, err = repo.Query(t.Context(), Request{Scope: Member, ChannelIDs: []string{"UC_live_query"}, Limit: MaxItems})
 	require.NoError(t, err)
 	require.Len(t, result.Items, MaxItems)
 	require.False(t, result.Truncated)
@@ -355,7 +369,7 @@ func TestRepositoryAvailabilityEvidenceBoundaries(t *testing.T) {
 				execFixture(t, pool, tc.sql)
 			}
 
-			for _, request := range []Request{{Scope: All, Limit: MaxItems}, {Scope: Member, ChannelID: "UC_live_query", Limit: MaxItems}} {
+			for _, request := range []Request{{Scope: All, Limit: MaxItems}, {Scope: Member, ChannelIDs: []string{"UC_live_query"}, Limit: MaxItems}} {
 				result, err := repo.Query(t.Context(), request)
 				require.NoError(t, err)
 				require.Equal(t, tc.status, result.Status)

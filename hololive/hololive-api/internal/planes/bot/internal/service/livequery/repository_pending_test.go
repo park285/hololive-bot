@@ -87,7 +87,9 @@ func endedPendingDiagnosticCases() []endedPendingDiagnosticCase {
 
 	ended := Diagnostics{EndedPendingEnds: 1}
 	all := Request{Scope: All, Limit: MaxItems}
-	member := func(channelID string) Request { return Request{Scope: Member, ChannelID: channelID, Limit: MaxItems} }
+	member := func(channelID string) Request {
+		return Request{Scope: Member, ChannelIDs: []string{channelID}, Limit: MaxItems}
+	}
 
 	return []endedPendingDiagnosticCase{
 		{

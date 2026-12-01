@@ -12,6 +12,8 @@ import (
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/adapter/messaging"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/botcommand"
 	handlercore "github.com/kapu/hololive-api/internal/planes/bot/internal/command/handlers/handlercore"
+	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/matcher"
+	"github.com/kapu/hololive-shared/pkg/domain"
 )
 
 type ScheduleCommand struct {
@@ -52,6 +54,15 @@ func (c *ScheduleCommand) Execute(ctx context.Context, cmdCtx *botcommand.Comman
 }
 
 func (c *ScheduleCommand) executeMemberSchedule(ctx context.Context, room, memberName string, days int) error {
+	group, err := c.Deps().Matcher.FindGroup(ctx, memberName)
+	if err != nil {
+		return fmt.Errorf("find group: %w", err)
+	}
+
+	if len(group.Members) > 0 {
+		return c.executeGroupSchedule(ctx, room, group, days)
+	}
+
 	channel, err := handlercore.FindActiveMemberWithCandidatesOrError(ctx, c.Deps(), room, memberName, "일정")
 
 	if memberLookupHandled(err) {
@@ -70,26 +81,12 @@ func (c *ScheduleCommand) executeMemberSchedule(ctx context.Context, room, membe
 
 	streams, err := c.Deps().Holodex.GetChannelSchedule(ctx, channel.ID, hours, true)
 	if err != nil {
-		if sendErr := c.Deps().SendError(ctx, room, messaging.ErrScheduleQueryFailed); sendErr != nil {
-			return fmt.Errorf("send error: %w", sendErr)
-		}
-
-		return nil
+		return c.replyQueryFailed(ctx, room)
 	}
 
 	streams, err = withCollabMembers(ctx, c.Deps().CollabMembers, streams)
 	if err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("collab members query canceled: %w", ctx.Err())
-		}
-
-		c.Deps().Logger.Error("Failed to resolve schedule collab members", slog.Any("error", err))
-
-		if sendErr := c.Deps().SendError(ctx, room, messaging.ErrScheduleQueryFailed); sendErr != nil {
-			return fmt.Errorf("send error: %w", sendErr)
-		}
-
-		return nil
+		return c.replyCollabFailure(ctx, room, err)
 	}
 
 	message := c.Deps().Formatter.ChannelSchedule(ctx, channel, streams, days)
@@ -99,6 +96,60 @@ func (c *ScheduleCommand) executeMemberSchedule(ctx context.Context, room, membe
 	}
 
 	return nil
+}
+
+func (c *ScheduleCommand) executeGroupSchedule(ctx context.Context, room string, group matcher.Group, days int) error {
+	messages := make([]string, 0, len(group.Members))
+
+	for _, member := range group.Members {
+		streams, err := c.Deps().Holodex.GetChannelSchedule(ctx, member.ChannelID, days*24, true)
+		if err != nil {
+			return c.replyQueryFailed(ctx, room)
+		}
+
+		if len(streams) == 0 {
+			continue
+		}
+
+		streams, err = withCollabMembers(ctx, c.Deps().CollabMembers, streams)
+		if err != nil {
+			return c.replyCollabFailure(ctx, room, err)
+		}
+
+		channel := &domain.Channel{ID: member.ChannelID, Name: member.DisplayName(), Org: &member.Org}
+
+		messages = append(messages, c.Deps().Formatter.ChannelSchedule(ctx, channel, streams, days))
+	}
+
+	if len(messages) == 0 {
+		messages = append(messages, c.Deps().Formatter.ChannelSchedule(ctx, &domain.Channel{Name: group.Name}, nil, days))
+	}
+
+	for _, message := range messages {
+		if err := c.Deps().SendMessage(ctx, room, message); err != nil {
+			return fmt.Errorf("send message: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (c *ScheduleCommand) replyQueryFailed(ctx context.Context, room string) error {
+	if err := c.Deps().SendError(ctx, room, messaging.ErrScheduleQueryFailed); err != nil {
+		return fmt.Errorf("send error: %w", err)
+	}
+
+	return nil
+}
+
+func (c *ScheduleCommand) replyCollabFailure(ctx context.Context, room string, cause error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("collab members query canceled: %w", ctx.Err())
+	}
+
+	c.Deps().Logger.Error("Failed to resolve schedule collab members", slog.Any("error", cause))
+
+	return c.replyQueryFailed(ctx, room)
 }
 
 func clampScheduleDays(days int) int {

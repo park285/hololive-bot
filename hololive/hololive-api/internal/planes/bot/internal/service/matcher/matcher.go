@@ -36,6 +36,7 @@ type snapshotEntry struct {
 	candidate  *matchCandidate
 	nameNorm   string
 	aliasNorms []string
+	units      []string
 }
 
 type matcherSnapshot struct {

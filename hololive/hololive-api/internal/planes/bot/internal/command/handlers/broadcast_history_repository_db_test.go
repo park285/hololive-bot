@@ -4,6 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,14 +42,16 @@ func TestPgBroadcastHistoryRepositoryPagesAcrossSortTimeFallbacks(t *testing.T) 
 	repo := &pgBroadcastHistoryRepository{pool: pool}
 
 	for name, tc := range map[string]struct {
-		channelID string
-		want      []string
+		channelIDs []string
+		want       []string
 	}{
-		"all channels": {want: []string{"v-ended", "v-tie-b", "v-tie-a", "v-started", "v-scheduled", "v-other", "v-last-seen"}},
-		"one channel":  {channelID: historyPagingChannel, want: []string{"v-ended", "v-tie-b", "v-tie-a", "v-started", "v-scheduled", "v-last-seen"}},
+		"all channels":   {want: []string{"v-ended", "v-tie-b", "v-tie-a", "v-started", "v-scheduled", "v-other", "v-last-seen"}},
+		"one channel":    {channelIDs: []string{historyPagingChannel}, want: []string{"v-ended", "v-tie-b", "v-tie-a", "v-started", "v-scheduled", "v-last-seen"}},
+		"group channels": {channelIDs: []string{historyPagingChannel, historyOtherChannel}, want: []string{"v-ended", "v-tie-b", "v-tie-a", "v-started", "v-scheduled", "v-other", "v-last-seen"}},
+		"other channel":  {channelIDs: []string{historyOtherChannel}, want: []string{"v-other"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			query := &handlercore.BroadcastHistoryQuery{ChannelID: tc.channelID}
+			query := &handlercore.BroadcastHistoryQuery{ChannelIDs: tc.channelIDs}
 
 			var (
 				got           []string
@@ -75,15 +78,15 @@ func TestPgBroadcastHistoryRepositoryPagesAcrossSortTimeFallbacks(t *testing.T) 
 			}
 
 			require.Equal(t, tc.want, got)
-			requireHistoryListHead(t, repo, tc.channelID, since, tc.want[:3])
+			requireHistoryListHead(t, repo, tc.channelIDs, since, tc.want[:min(3, len(tc.want))])
 		})
 	}
 }
 
-func requireHistoryListHead(t *testing.T, repo *pgBroadcastHistoryRepository, channelID string, since time.Time, want []string) {
+func requireHistoryListHead(t *testing.T, repo *pgBroadcastHistoryRepository, channelIDs []string, since time.Time, want []string) {
 	t.Helper()
 
-	result, err := repo.ListEndedBroadcasts(t.Context(), &handlercore.BroadcastHistoryQuery{ChannelID: channelID, Limit: len(want), Since: since})
+	result, err := repo.ListEndedBroadcasts(t.Context(), &handlercore.BroadcastHistoryQuery{ChannelIDs: channelIDs, Limit: len(want), Since: since})
 	require.NoError(t, err)
 	require.False(t, result.Truncated)
 	require.Equal(t, want, historyVideoIDs(result.Entries))
@@ -125,29 +128,33 @@ func TestBroadcastHistoryPageReadsSortIndexInsteadOfEndedHistory(t *testing.T) {
 	cursorAt := now.Add(-time.Hour)
 
 	for name, tc := range map[string]struct {
-		channelID string
-		cursorAt  *time.Time
-		wantIndex string
+		channelIDs []string
+		cursorAt   *time.Time
+		wantIndex  string
 	}{
 		"all channels first page": {wantIndex: "idx_yls_ended_history_sort"},
 		"all channels next page":  {cursorAt: &cursorAt, wantIndex: "idx_yls_ended_history_sort"},
-		"one channel first page":  {channelID: "plan-channel-7", wantIndex: "idx_yls_ended_channel_history_sort"},
-		"one channel next page":   {channelID: "plan-channel-7", cursorAt: &cursorAt, wantIndex: "idx_yls_ended_channel_history_sort"},
+		"one channel first page":  {channelIDs: []string{"plan-channel-7"}, wantIndex: "idx_yls_ended_channel_history_sort"},
+		"one channel next page":   {channelIDs: []string{"plan-channel-7"}, cursorAt: &cursorAt, wantIndex: "idx_yls_ended_channel_history_sort"},
+		"group first page":        {channelIDs: []string{"plan-channel-7", "plan-channel-8", "plan-channel-9"}, wantIndex: "idx_yls_ended_history_sort"},
+		"group next page":         {channelIDs: []string{"plan-channel-7", "plan-channel-8", "plan-channel-9"}, cursorAt: &cursorAt, wantIndex: "idx_yls_ended_history_sort"},
 	} {
 		for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
-				stats := explainHistoryPage(t, pool, mode, tc.channelID, since, tc.cursorAt)
-
+				stats := explainHistoryPage(t, pool, mode, tc.channelIDs, since, tc.cursorAt)
 				require.False(t, stats.seqScan, "history page sequentially scanned youtube_live_sessions")
 				require.Contains(t, stats.indexes, tc.wantIndex)
-				require.LessOrEqual(t, stats.examined, float64(historyPlanPageSize),
-					"history page examined sessions outside one page")
+
+				if len(tc.channelIDs) <= 1 {
+					require.LessOrEqual(t, stats.examined, float64(historyPlanPageSize),
+						"history page examined sessions outside one page")
+				}
 			})
 		}
 	}
 }
 
-func explainHistoryPage(t *testing.T, pool *pgxpool.Pool, mode, channelID string, since time.Time, cursorAt *time.Time) historyPlanStats {
+func explainHistoryPage(t *testing.T, pool *pgxpool.Pool, mode string, channelIDs []string, since time.Time, cursorAt *time.Time) historyPlanStats {
 	t.Helper()
 
 	ctx := t.Context()
@@ -163,9 +170,16 @@ func explainHistoryPage(t *testing.T, pool *pgxpool.Pool, mode, channelID string
 		cursor = "'" + cursorAt.Format(time.RFC3339) + "'"
 	}
 
+	page, channels := broadcastHistoryPageSQL(channelIDs)
+	channelType, channelLiteral := "text", fmt.Sprintf("'%s'", channels)
+
+	if ids, ok := channels.([]string); ok {
+		channelType, channelLiteral = "text[]", "'{"+strings.Join(ids, ",")+"}'"
+	}
+
 	for _, statement := range []string{
 		"SET plan_cache_mode = " + mode,
-		"PREPARE history_page_plan(text, timestamptz, timestamptz, text, text, integer) AS " + broadcastHistoryPageSQL(channelID).SQL(),
+		"PREPARE history_page_plan(" + channelType + ", timestamptz, timestamptz, text, text, integer) AS " + page.SQL(),
 	} {
 		_, err = conn.Exec(ctx, statement)
 		require.NoError(t, err)
@@ -178,8 +192,8 @@ func explainHistoryPage(t *testing.T, pool *pgxpool.Pool, mode, channelID string
 
 	var raw []byte
 
-	err = conn.QueryRow(ctx, fmt.Sprintf("EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE history_page_plan('%s', '%s', %s, '', '', %d)",
-		channelID, since.Format(time.RFC3339), cursor, historyPlanPageSize)).Scan(&raw)
+	err = conn.QueryRow(ctx, fmt.Sprintf("EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE history_page_plan(%s, '%s', %s, '', '', %d)",
+		channelLiteral, since.Format(time.RFC3339), cursor, historyPlanPageSize)).Scan(&raw)
 	require.NoError(t, err)
 
 	var plans []struct {
@@ -268,7 +282,7 @@ func TestPgBroadcastHistoryRepositoryReadsTimeEvidence(t *testing.T) {
 	require.NoError(t, err)
 
 	repo := &pgBroadcastHistoryRepository{pool: pool}
-	query := &handlercore.BroadcastHistoryQuery{ChannelID: historyPagingChannel}
+	query := &handlercore.BroadcastHistoryQuery{ChannelIDs: []string{historyPagingChannel}}
 
 	page, err := repo.listEndedBroadcastPage(t.Context(), query, new(base.Add(-time.Hour)), nil, "", 10)
 	require.NoError(t, err)
