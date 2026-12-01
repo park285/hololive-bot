@@ -3,6 +3,10 @@ package scheduleposter
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	posterstore "github.com/kapu/hololive-api/internal/service/scheduleposter"
+	"github.com/kapu/hololive-shared/pkg/domain"
 )
 
 const (
@@ -102,6 +107,12 @@ func (c *collectedPosts) take(page *statusPage, target Target, schedule *posters
 			texts = append(texts, quote.Text)
 		}
 
+		if photo, ok := item.firstPhoto(); ok && posterTextPattern.MatchString(item.Text) {
+			if host, ok := httpsHost(photo); ok && host == imageHost {
+				body = withPhoto(body, photo)
+			}
+		}
+
 		c.seen[id] = true
 		c.posts = append(c.posts, posterstore.Post{ID: id, PostedAt: postedAt, Body: body})
 		c.videos[id] = linkedVideos(texts...)
@@ -148,4 +159,141 @@ func withQuote(body string, quote *quotedStatus) string {
 	}
 
 	return body + header + cleanPostText(quote.Text, room)
+}
+
+func withPhoto(body, photo string) string {
+	line := posterstore.AttachedPhotoHead + cleanPostText(photo, posterstore.MaxPostChars)
+	if utf8.RuneCountInString(body)+utf8.RuneCountInString(line) > posterstore.MaxPostChars {
+		return body
+	}
+
+	return body + line
+}
+
+func splitPostPhoto(body string) (string, string) {
+	text, photo := posterstore.SplitAttachedPhoto(body)
+	if photo == "" {
+		return body, ""
+	}
+
+	if host, ok := httpsHost(photo); !ok || host != imageHost {
+		return body, ""
+	}
+
+	return text, photo
+}
+
+func (s *Service) judgeWeeklyPoster(
+	ctx context.Context, schedule *posterstore.PublishedSchedule, post *posterstore.Post, body, photoURL string,
+	prior []posterstore.Change, members []*domain.Member,
+) ([]posterstore.Change, bool, error) {
+	if photoURL == "" || s.judge == nil || s.rowModel == nil || s.sources == nil {
+		return nil, false, nil
+	}
+
+	posterBlock, sameWeek, err := s.extractChangePosterBlock(ctx, schedule, post, photoURL, members)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if !sameWeek {
+		return nil, post.Kind == postKindWeekly, nil
+	}
+
+	if posterBlock == "" {
+		return nil, true, nil
+	}
+
+	prompt := buildPosterMatchPrompt(*post, body, posterBlock, schedule.WeekStart, schedule.WeekEnd,
+		matchRows(posterstore.ApplyChanges(schedule.Rows, prior)))
+
+	items, err := s.matchItems(ctx, schedule.PosterID, prompt)
+	if err != nil {
+		return nil, false, err
+	}
+
+	judgePost := *post
+
+	judgePost.Body = posterJudgeBody(body, posterBlock)
+
+	return judgeItems(judgePost, schedule.WeekStart, schedule.WeekEnd, schedule.Rows, prior, items), true, nil
+}
+
+func (s *Service) extractChangePosterBlock(
+	ctx context.Context, schedule *posterstore.PublishedSchedule, post *posterstore.Post, photoURL string, members []*domain.Member,
+) (string, bool, error) {
+	original, err := s.sources.image(ctx, photoURL)
+	if err != nil {
+		return "", false, fmt.Errorf("%w: fetch weekly poster photo: %w", errChangeOutcomeUnknown, err)
+	}
+
+	scores, spent, err := s.judge.judge(ctx, original)
+	s.logUsage(schedule.PosterID, stageDecision, spent)
+
+	if err != nil {
+		return "", false, mapPosterReviewError("judge weekly poster photo", err)
+	}
+
+	if scores.lowest() < confirmFrom {
+		return "", false, nil
+	}
+
+	period, spent, err := s.judge.readPeriod(ctx, original)
+	s.logUsage(schedule.PosterID, stagePeriod, spent)
+
+	if err != nil {
+		return "", false, mapPosterReviewError("read weekly poster period", err)
+	}
+
+	if !matchesWeekPeriod(period, postedDate(post.PostedAt), schedule.WeekStart, schedule.WeekEnd) {
+		return "", false, nil
+	}
+
+	extracted, _, err := s.extractPosterRows(
+		ctx, schedule.PosterID, original, buildExtractPrompt(schedule.WeekStart, schedule.WeekEnd, nameTableMembers(members)),
+	)
+	if errors.Is(err, errUnsupportedZone) {
+		s.logger.Info("Schedule poster weekly diff skipped",
+			slog.Int64("post_id", post.ID), slog.Int64("poster_id", schedule.PosterID), slog.String("reason", reasonUnsupportedZone))
+
+		return "", true, nil
+	}
+
+	if err != nil {
+		if vertexServiceFailure(err) {
+			return "", false, fmt.Errorf("%w: extract weekly poster rows: %w", errChangeServiceFailed, err)
+		}
+
+		return "", false, fmt.Errorf("%w: extract weekly poster rows: %w", errChangeOutcomeUnknown, err)
+	}
+
+	if slices.ContainsFunc(extracted, func(row extractedRow) bool { return zoneKey(row.TZ) != jstZoneKey }) {
+		s.logger.Info("Schedule poster weekly diff skipped",
+			slog.Int64("post_id", post.ID), slog.Int64("poster_id", schedule.PosterID), slog.String("reason", reasonUnsupportedZone))
+
+		return "", true, nil
+	}
+
+	block := formatExtractedPosterRows(
+		extracted, schedule.WeekStart, schedule.WeekEnd, later(postedDate(post.PostedAt), schedule.WeekStart), post.PostedAt.In(jst).Format(matchClockLayout),
+	)
+
+	return block, true, nil
+}
+
+func matchesWeekPeriod(period printedPeriod, posted, weekStart, weekEnd time.Time) bool {
+	start, end, err := period.week(posted)
+
+	return err == nil && start.Equal(weekStart) && end.Equal(weekEnd)
+}
+
+func mapPosterReviewError(action string, err error) error {
+	switch {
+	case errors.Is(err, errReviewUnavailable):
+		return fmt.Errorf("%w: %s: %w", errChangeServiceFailed, action, err)
+	case errors.Is(err, errUnjudgeable):
+		return &postFaultError{reason: reasonBadAnswer, err: err}
+	default:
+		return fmt.Errorf("%w: %s: %w", errChangeOutcomeUnknown, action, err)
+	}
 }

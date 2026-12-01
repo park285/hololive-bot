@@ -35,9 +35,11 @@ var postDecisionQuestions = map[string]decisions.Question{
 	),
 }
 
+const postKindWeekly = "weekly"
+
 var (
-	postKinds      = []string{"announce", "change", "cancel", "weekly", "other"}
-	unrelatedKinds = []string{"weekly", "other"}
+	postKinds      = []string{"announce", "change", "cancel", postKindWeekly, "other"}
+	unrelatedKinds = []string{postKindWeekly, "other"}
 )
 
 type postAnswers struct {
@@ -83,10 +85,10 @@ func (j *geminiJudge) classifyPost(ctx context.Context, body string) (postAnswer
 	return postAnswer{ScheduleInfo: *score, Kind: *choice}, spent, nil
 }
 
-func (a postAnswer) decision(scheduleInfoMin float64) posterstore.PostDecision {
+func (a postAnswer) decision(scheduleInfoMin float64, hasPosterPhoto bool) posterstore.PostDecision {
 	status := posterstore.PostNotRelevant
 
-	if a.ScheduleInfo >= scheduleInfoMin && !slices.Contains(unrelatedKinds, a.Kind) {
+	if a.ScheduleInfo >= scheduleInfoMin && (!slices.Contains(unrelatedKinds, a.Kind) || a.Kind == postKindWeekly && hasPosterPhoto) {
 		status = posterstore.PostRelevant
 	}
 

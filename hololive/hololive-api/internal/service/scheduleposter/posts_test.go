@@ -837,3 +837,36 @@ func TestStoreRowExtractionFollowsTheDayShiftedWeekEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, pending, "민 범위도 끝나면 뽑지 않는다")
 }
+
+func TestSplitAttachedPhotoAndPosterPostsExcerpt(t *testing.T) {
+	t.Parallel()
+
+	const photoURL = "https://pbs.twimg.com/media/HYbdfvobcAAVSD0.jpg?name=orig"
+
+	text, got := scheduleposter.SplitAttachedPhoto("週間スケジュール" + scheduleposter.AttachedPhotoHead + photoURL)
+	require.Equal(t, "週間スケジュール", text)
+	require.Equal(t, photoURL, got)
+
+	withStream := "週間スケジュール" + scheduleposter.AttachedPhotoHead + photoURL + "\n\nOfficial schedule entry (this streamer is the host):\nStart: 2026-11-11 20:00 JST"
+
+	text, got = scheduleposter.SplitAttachedPhoto(withStream)
+	require.Equal(t, "週間スケジュール\n\nOfficial schedule entry (this streamer is the host):\nStart: 2026-11-11 20:00 JST", text)
+	require.Equal(t, photoURL, got)
+
+	plain, got := scheduleposter.SplitAttachedPhoto("週間スケジュール" + scheduleposter.AttachedPhotoHead + "not a url")
+	require.Equal(t, "週間スケジュール"+scheduleposter.AttachedPhotoHead+"not a url", plain)
+	require.Empty(t, got)
+
+	ctx := t.Context()
+	store, _, _, _ := newChangesStore(t)
+
+	body := "🌟週間スケジュール🌟" + scheduleposter.AttachedPhotoHead + photoURL
+	inserted, err := store.InsertPosts(ctx, 101, []scheduleposter.Post{{ID: 901, PostedAt: jstAt(11, 12, 0), Body: body}})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, inserted)
+
+	posts, err := store.PosterPosts(ctx, 101)
+	require.NoError(t, err)
+	require.Len(t, posts, 1)
+	require.Equal(t, "🌟週間スケジュール🌟", posts[0].TextExcerpt)
+}

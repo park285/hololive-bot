@@ -254,17 +254,21 @@ func TestPostAnswerDecisionCombinesScoreAndKind(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		answer postAnswer
-		want   posterstore.PostStatus
+		answer         postAnswer
+		hasPosterPhoto bool
+		want           posterstore.PostStatus
 	}{
-		{postAnswer{ScheduleInfo: 0.7, Kind: "announce"}, posterstore.PostRelevant},
-		{postAnswer{ScheduleInfo: 0.99, Kind: "change"}, posterstore.PostRelevant},
-		{postAnswer{ScheduleInfo: 0.8, Kind: "cancel"}, posterstore.PostRelevant},
-		{postAnswer{ScheduleInfo: 0.69, Kind: "change"}, posterstore.PostNotRelevant},
-		{postAnswer{ScheduleInfo: 0.95, Kind: "other"}, posterstore.PostNotRelevant},
-		{postAnswer{ScheduleInfo: 0.95, Kind: "weekly"}, posterstore.PostNotRelevant},
+		{postAnswer{ScheduleInfo: 0.7, Kind: "announce"}, false, posterstore.PostRelevant},
+		{postAnswer{ScheduleInfo: 0.99, Kind: "change"}, false, posterstore.PostRelevant},
+		{postAnswer{ScheduleInfo: 0.8, Kind: "cancel"}, false, posterstore.PostRelevant},
+		{postAnswer{ScheduleInfo: 0.69, Kind: "change"}, false, posterstore.PostNotRelevant},
+		{postAnswer{ScheduleInfo: 0.95, Kind: "other"}, false, posterstore.PostNotRelevant},
+		{postAnswer{ScheduleInfo: 0.95, Kind: "other"}, true, posterstore.PostNotRelevant},
+		{postAnswer{ScheduleInfo: 0.95, Kind: "weekly"}, false, posterstore.PostNotRelevant},
+		{postAnswer{ScheduleInfo: 0.85, Kind: "weekly"}, true, posterstore.PostRelevant},
+		{postAnswer{ScheduleInfo: 0.69, Kind: "weekly"}, true, posterstore.PostNotRelevant},
 	} {
 		require.Equal(t, posterstore.PostDecision{Status: tc.want, ScheduleInfo: tc.answer.ScheduleInfo, Kind: tc.answer.Kind},
-			tc.answer.decision(0.7), "%+v", tc.answer)
+			tc.answer.decision(0.7, tc.hasPosterPhoto), "%+v photo=%v", tc.answer, tc.hasPosterPhoto)
 	}
 }

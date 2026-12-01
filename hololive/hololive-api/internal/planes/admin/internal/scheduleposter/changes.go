@@ -370,7 +370,9 @@ func (s *Service) decidePost(
 		s.changeLoop.judging[key] = firstTried
 	}
 
-	answer, spent, err := s.classifier.classifyPost(ctx, post.Body)
+	body, photoURL := splitPostPhoto(post.Body)
+
+	answer, spent, err := s.classifier.classifyPost(ctx, body)
 	s.logUsage(schedule.PosterID, stageChangeDecision, spent)
 
 	if ctx.Err() != nil {
@@ -389,7 +391,7 @@ func (s *Service) decidePost(
 
 		decision = posterstore.PostDecision{Status: posterstore.PostJudgeFailed, Reason: reason}
 	} else {
-		decision = answer.decision(s.config.Translation.Rows.Decide.ScheduleInfoMin)
+		decision = answer.decision(s.config.Translation.Rows.Decide.ScheduleInfoMin, photoURL != "")
 	}
 
 	recorded, err := s.changes.RecordDecision(ctx, target.ChannelID, post.ID, decision)
@@ -404,6 +406,7 @@ func (s *Service) decidePost(
 	}
 
 	post.Status = decision.Status
+	post.Kind = decision.Kind
 	postsTotal.WithLabelValues(string(decision.Status)).Inc()
 
 	s.logger.Info("Schedule poster post judged",
@@ -496,13 +499,19 @@ func (s *Service) computeMatch(
 		return done, fmt.Errorf("load members for schedule poster changes: %w", err)
 	}
 
-	postCtx, cancel := context.WithTimeout(ctx, changePostBudget)
+	budget := changePostBudget
+
+	if _, photoURL := splitPostPhoto(post.Body); photoURL != "" {
+		budget = max(changePostBudget, s.config.Translation.Rows.Extract.timeout()+2*time.Minute)
+	}
+
+	postCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
 	if done.progress == matchNone {
 		var changes []posterstore.Change
 
-		changes, err = s.judgeChanges(postCtx, schedule, post, prior)
+		changes, err = s.judgeChanges(postCtx, schedule, post, prior, members)
 		if err == nil {
 			done = matchDone{progress: matchJudged, prior: prior, result: posterstore.MatchResult{Status: posterstore.PostMatched, Changes: changes}}
 		}
@@ -532,16 +541,26 @@ func (s *Service) computeMatch(
 }
 
 func (s *Service) judgeChanges(
-	ctx context.Context, schedule *posterstore.PublishedSchedule, post *posterstore.Post, prior []posterstore.Change,
+	ctx context.Context, schedule *posterstore.PublishedSchedule, post *posterstore.Post, prior []posterstore.Change, members []*domain.Member,
 ) ([]posterstore.Change, error) {
-	prompt := buildMatchPrompt(*post, schedule.WeekStart, schedule.WeekEnd, matchRows(posterstore.ApplyChanges(schedule.Rows, prior)))
+	body, photoURL := splitPostPhoto(post.Body)
+
+	if changes, handled, err := s.judgeWeeklyPoster(ctx, schedule, post, body, photoURL, prior, members); err != nil || handled {
+		return changes, err
+	}
+
+	textPost := *post
+
+	textPost.Body = body
+
+	prompt := buildMatchPrompt(textPost, schedule.WeekStart, schedule.WeekEnd, matchRows(posterstore.ApplyChanges(schedule.Rows, prior)))
 
 	items, err := s.matchItems(ctx, schedule.PosterID, prompt)
 	if err != nil {
 		return nil, err
 	}
 
-	return judgeItems(*post, schedule.WeekStart, schedule.WeekEnd, schedule.Rows, prior, items), nil
+	return judgeItems(textPost, schedule.WeekStart, schedule.WeekEnd, schedule.Rows, prior, items), nil
 }
 
 func (s *Service) finishChanges(

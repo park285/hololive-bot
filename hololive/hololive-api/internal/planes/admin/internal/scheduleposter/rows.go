@@ -248,13 +248,19 @@ func (s *Service) extractRows(
 		defer cancel()
 	}
 
+	return s.extractPosterRows(ctx, item.ID, original, prompt)
+}
+
+func (s *Service) extractPosterRows(
+	ctx context.Context, posterID int64, original source, prompt string,
+) ([]extractedRow, []posterstore.Row, error) {
 	runs := make([][]extractedRow, extractRuns)
 	errs := make([]error, extractRuns)
 
 	var wg sync.WaitGroup
 
 	for run := range extractRuns {
-		wg.Go(func() { runs[run], errs[run] = s.extractOnce(ctx, item, original, prompt) })
+		wg.Go(func() { runs[run], errs[run] = s.extractOnce(ctx, posterID, original, prompt) })
 	}
 
 	wg.Wait()
@@ -284,10 +290,10 @@ func (s *Service) extractRows(
 	return rows, base, nil
 }
 
-func (s *Service) extractOnce(ctx context.Context, item posterstore.PendingRows, original source, prompt string) ([]extractedRow, error) {
+func (s *Service) extractOnce(ctx context.Context, posterID int64, original source, prompt string) ([]extractedRow, error) {
 	var rows []extractedRow
 
-	options := s.retryOptions(item.ID, stageRowsExtract)
+	options := s.retryOptions(posterID, stageRowsExtract)
 
 	options.ShouldRetry = func(err error) bool {
 		return !errors.Is(err, errUnsupportedZone) && retryableTranslationError(err)
@@ -295,7 +301,7 @@ func (s *Service) extractOnce(ctx context.Context, item posterstore.PendingRows,
 
 	err := retry.WithRetry(ctx, options, func(ctx context.Context) error {
 		extracted, spent, err := s.rowModel.extractRows(ctx, original, prompt)
-		s.logUsage(item.ID, stageRowsExtract, spent)
+		s.logUsage(posterID, stageRowsExtract, spent)
 
 		if err != nil {
 			return err
