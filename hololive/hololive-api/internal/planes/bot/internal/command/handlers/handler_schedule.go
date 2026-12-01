@@ -101,7 +101,7 @@ func (c *ScheduleCommand) executeMemberSchedule(ctx context.Context, room, membe
 }
 
 func (c *ScheduleCommand) executeGroupSchedule(ctx context.Context, room string, group matcher.Group, days int) error {
-	schedules := make([]formatter.ChannelStreams, 0, len(group.Members))
+	schedule := formatter.GroupSchedule{Name: group.Name, Days: days}
 
 	for _, member := range group.Members {
 		streams, err := c.Deps().Holodex.GetChannelSchedule(ctx, member.ChannelID, days*24, true)
@@ -110,6 +110,8 @@ func (c *ScheduleCommand) executeGroupSchedule(ctx context.Context, room string,
 		}
 
 		if len(streams) == 0 {
+			schedule.Idle = append(schedule.Idle, member.DisplayName())
+
 			continue
 		}
 
@@ -118,15 +120,13 @@ func (c *ScheduleCommand) executeGroupSchedule(ctx context.Context, room string,
 			return c.replyCollabFailure(ctx, room, err)
 		}
 
-		channel := &domain.Channel{ID: member.ChannelID, Name: member.DisplayName(), Org: &member.Org}
-
-		schedules = append(schedules, formatter.ChannelStreams{Channel: channel, Streams: streams})
+		schedule.Members = append(schedule.Members, formatter.MemberStreams{Name: member.DisplayName(), Streams: streams})
 	}
 
 	messages := []string{c.Deps().Formatter.ChannelSchedule(ctx, &domain.Channel{Name: group.Name}, nil, days)}
 
-	if len(schedules) > 0 {
-		messages = c.Deps().Formatter.ChannelSchedules(ctx, schedules, days, transport.MaxMessageChars)
+	if len(schedule.Members) > 0 {
+		messages = c.Deps().Formatter.GroupSchedule(ctx, schedule, transport.MaxMessageChars)
 	}
 
 	for _, message := range messages {

@@ -150,9 +150,14 @@ func TestScheduleCommandBundlesGroupMembersWithStreams(t *testing.T) {
 		t.Fatalf("calls = %v, replies = %+v, want one bundled message", holodex.calls, replies)
 	}
 
-	kyoko, mela := strings.Index(replies.messages[0], "쿄코 일정"), strings.Index(replies.messages[0], "메라 일정")
-	if kyoko < 0 || mela < kyoko {
-		t.Fatalf("message = %q, want every member section in ID order", replies.messages[0])
+	message := replies.messages[0]
+	if !strings.HasPrefix(message, "📅 "+asobiUnit+" 그룹 일정 · 2개 · 7일 이내") || !strings.HasSuffix(message, "예정 없음: "+asobiQuery) {
+		t.Fatalf("message = %q, want a group heading and the members without streams", message)
+	}
+
+	kyoko, mela := strings.Index(message, "쿄코 · 1개"), strings.Index(message, "메라 · 1개")
+	if kyoko < 0 || mela < kyoko || strings.Count(message, "📅") != 1 {
+		t.Fatalf("message = %q, want member subsections in ID order under one heading", message)
 	}
 
 	holodex.streams, holodex.calls, replies.messages = nil, nil, nil

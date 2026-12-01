@@ -100,15 +100,18 @@ func (f *ResponseFormatter) writeBroadcastHistoryEntry(ctx context.Context, b *s
 }
 
 func writeBroadcastHistoryTitle(b *strings.Builder, broadcastType, title string) {
-	title = broadcastHistoryDisplayTitle(broadcastType, title)
-	if title != "" {
-		title = strings.Join(strings.Fields(strings.ReplaceAll(title, kakaotext.ZeroWidthSpace, "")), " ")
-		if utf8.RuneCountInString(title) > 64 {
-			title = stringutil.TruncateString(title, 61)
-		}
-
-		fmt.Fprintf(b, "%s\n", kakaotext.MarkdownLiteral(title))
+	if title = displayTitle(broadcastHistoryDisplayTitle(broadcastType, title)); title != "" {
+		fmt.Fprintf(b, "%s\n", title)
 	}
+}
+
+func displayTitle(title string) string {
+	title = strings.Join(strings.Fields(strings.ReplaceAll(title, kakaotext.ZeroWidthSpace, "")), " ")
+	if utf8.RuneCountInString(title) > 64 {
+		title = stringutil.TruncateString(title, 61)
+	}
+
+	return kakaotext.MarkdownLiteral(title)
 }
 
 func broadcastHistoryDisplayLine(value string) string {
