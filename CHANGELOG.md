@@ -7,6 +7,7 @@
 ## 미출시
 
 - **주석 금지 검사와 formal 게이트 정본 동기화:** ast-grep에 `no-hidden-comments-kotlin` 규칙을 더했습니다. Kotlin 파서가 구문 노드로 만들지 않는 블록 주석과 KDoc(앞에 다른 코드가 있을 때 `enum`·`annotation`·`expect`·`actual`·`external`·`abstract`로 시작하는 선언 바로 앞)도 이제 검사에 걸리며, 여러 줄 문자열 안의 `/*`는 걸리지 않습니다. `scripts/ci/verify-tools.sh formal`은 `verification/tla/<Model>/`의 `<Model>.cfg`만이 아니라 그 폴더의 모든 `.cfg`로 TLC를 실행합니다.
+- **형식 검증:** 답장 outbox의 발송·handoff 정산 펜싱, 같은 방의 순서, 자동 재발송 한도와 기한을 검사하는 TLA+ 모델 `ReplyOutbox`를 더했습니다. `AlarmDispatchClaim`·`CollectionJobLease`·`JSONNameOrder`의 동기화 커밋도 옮겼습니다.
 
 ## r1.2.32 - 2026-12-01
 

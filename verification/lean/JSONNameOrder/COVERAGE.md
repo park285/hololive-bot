@@ -36,4 +36,4 @@ go test -run '^FuzzCanonicalNameUTF16Order$' ./pkg/contracts/sourceobservation
 go test -run '^$' -fuzz '^FuzzCanonicalNameUTF16Order$' -fuzztime=5s -parallel=2 ./pkg/contracts/sourceobservation
 ```
 
-동기화 커밋: e85f952921e60e2a0f2f183d1e8e65c081f0ffb5
+동기화 커밋: fd0bed001127a8d4f2e75aa8fa1560ae30e9021f
