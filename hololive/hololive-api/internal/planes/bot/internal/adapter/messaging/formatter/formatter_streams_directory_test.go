@@ -2,9 +2,11 @@ package formatter
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,6 +96,52 @@ func TestStreamListFormattersCapRenderedViews(t *testing.T) {
 	schedule := formatter.ChannelSchedule(t.Context(), &domain.Channel{Name: "channel"}, streams, 7)
 	assert.Contains(t, schedule, "schedule count=105")
 	assert.Equal(t, streamListDisplayLimit, strings.Count(schedule, "S title"))
+}
+
+func TestChannelSchedulesSplitsAtMemberSectionsWithinTheLimit(t *testing.T) {
+	t.Parallel()
+
+	renderer := setupFormatterTestRenderer(t, map[domain.TemplateKey]string{
+		domain.TemplateKeyCmdChannelSchedule: "{{.ChannelName}}\n{{range .Streams}}S {{.Title}}\n{{end}}",
+	})
+	formatter := NewResponseFormatter("!", renderer)
+	names := []string{"first", "second", "third"}
+
+	schedules := make([]ChannelStreams, len(names))
+	for i, name := range names {
+		schedules[i] = ChannelStreams{
+			Channel: &domain.Channel{Name: name},
+			Streams: []*domain.Stream{{ID: name, Title: strings.Repeat("가", 40)}},
+		}
+	}
+
+	bundled := formatter.ChannelSchedules(t.Context(), schedules, 7, math.MaxInt)
+	require.Len(t, bundled, 1)
+	assert.Equal(t, names, sectionHeads(bundled))
+
+	limit := utf8.RuneCountInString(bundled[0]) - 1
+	split := formatter.ChannelSchedules(t.Context(), schedules, 7, limit)
+
+	require.Len(t, split, 2)
+	assert.Equal(t, names, sectionHeads(split))
+
+	for _, message := range split {
+		assert.LessOrEqual(t, utf8.RuneCountInString(message), limit)
+	}
+}
+
+func sectionHeads(messages []string) []string {
+	var heads []string
+
+	for _, message := range messages {
+		for line := range strings.Lines(message) {
+			if line = strings.Trim(line, "\n\u200b"); line != "" && !strings.HasPrefix(line, "S ") {
+				heads = append(heads, line)
+			}
+		}
+	}
+
+	return heads
 }
 
 func TestStreamHelpers(t *testing.T) {

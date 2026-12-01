@@ -23,6 +23,7 @@ const (
 	asobiQuery   = "아소비"
 	kyokoChannel = "ch-kyoko"
 	melaChannel  = "ch-mela"
+	melaName     = "Achichi Mela"
 )
 
 var asobiChannelIDs = []string{"ch-asobi", kyokoChannel, melaChannel}
@@ -32,7 +33,7 @@ func asobiGroupMatcher() *matcher.Matcher {
 
 	return matcher.NewMatcher(newContextAwareMemberProvider([]*domain.Member{
 		{ID: 27, ChannelID: "ch-asobi", Name: asobiUnit, ShortKoreanName: asobiQuery, Aliases: &domain.Aliases{Ko: []string{asobiQuery}}, Units: unit},
-		{ID: 62, ChannelID: melaChannel, Name: "Achichi Mela", ShortKoreanName: "메라", Units: unit},
+		{ID: 62, ChannelID: melaChannel, Name: melaName, ShortKoreanName: "메라", Units: unit},
 		{ID: 61, ChannelID: kyokoChannel, Name: "Hyakuto Kyoko", ShortKoreanName: "쿄코", Units: unit},
 		{ID: 63, ChannelID: "ch-gone", Name: "Graduated", IsGraduated: true, Units: unit},
 		{ID: 37, ChannelID: testChannelMiko, Name: "Miko", NameKo: "사쿠라 미코", ShortKoreanName: "미코"},
@@ -130,7 +131,7 @@ func TestUpcomingCommandListsOnlyGroupStreams(t *testing.T) {
 	}
 }
 
-func TestScheduleCommandSendsEachGroupMemberWithStreams(t *testing.T) {
+func TestScheduleCommandBundlesGroupMembersWithStreams(t *testing.T) {
 	holodex := &channelScheduleStub{streams: map[string][]*domain.Stream{
 		melaChannel:  {{ID: "v-mela", ChannelID: melaChannel, Title: "메라 일정"}},
 		kyokoChannel: {{ID: "v-kyoko", ChannelID: kyokoChannel, Title: "쿄코 일정"}},
@@ -145,9 +146,13 @@ func TestScheduleCommandSendsEachGroupMemberWithStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !slices.Equal(holodex.calls, asobiChannelIDs) || len(replies.messages) != 2 ||
-		!strings.Contains(replies.messages[0], "쿄코 일정") || !strings.Contains(replies.messages[1], "메라 일정") {
-		t.Fatalf("calls = %v, replies = %+v, want one message per member with streams", holodex.calls, replies)
+	if !slices.Equal(holodex.calls, asobiChannelIDs) || len(replies.messages) != 1 {
+		t.Fatalf("calls = %v, replies = %+v, want one bundled message", holodex.calls, replies)
+	}
+
+	kyoko, mela := strings.Index(replies.messages[0], "쿄코 일정"), strings.Index(replies.messages[0], "메라 일정")
+	if kyoko < 0 || mela < kyoko {
+		t.Fatalf("message = %q, want every member section in ID order", replies.messages[0])
 	}
 
 	holodex.streams, holodex.calls, replies.messages = nil, nil, nil
