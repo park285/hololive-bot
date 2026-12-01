@@ -216,10 +216,6 @@ func writeFinalizeApplications(ctx context.Context, tx dbx.Tx, observation *Obse
 		return errors.New("finalize source observation: application count exceeds 1000")
 	}
 
-	if len(applications) == 0 {
-		return nil
-	}
-
 	count := len(applications)
 	values := make([]string, 3*count)
 	kinds := values[:count:count]

@@ -59,13 +59,26 @@ func startUnresolvable(t *testing.T) *unresolvableFixture {
 func (f *unresolvableFixture) checkVideo(t *testing.T, delta time.Duration, reason contract.LiveCheckUnknownReason, decision string) {
 	t.Helper()
 
+	assertApplicationDecision(t, f.pool, f.observeVideo(t, delta, reason), liveSessionEntityKind, decision)
+}
+
+func (f *unresolvableFixture) checkRepeatedVideo(t *testing.T, delta time.Duration, reason contract.LiveCheckUnknownReason) {
+	t.Helper()
+
+	assertRepeatObservation(t, f.pool, f.observeVideo(t, delta, reason))
+}
+
+func (f *unresolvableFixture) observeVideo(t *testing.T, delta time.Duration, reason contract.LiveCheckUnknownReason) int64 {
+	t.Helper()
+
 	if delta > 0 {
 		f.videoProof = advanceLease(t.Context(), t, f.pool, &f.videoProof, delta)
 	}
 
 	id := publishLiveCheck(t.Context(), t, f.publisher, videoLiveCheckEnvelope(t, &f.videoProof, identityMissingVideoCheck(reason)))
 	consumeLiveChecks(t.Context(), t, f.consumer)
-	assertApplicationDecision(t, f.pool, id, liveSessionEntityKind, decision)
+
+	return id
 }
 
 func (f *unresolvableFixture) channelNegative(t *testing.T) {
@@ -96,7 +109,7 @@ func TestVideoLifecycleUnresolvableVideoRetainsInsideGraceOrWithoutFreshChannelN
 
 	f.channelNegative(t)
 	f.checkVideo(t, time.Minute, contract.LiveCheckReasonIdentityMissing, "UNRESOLVABLE_RETAINED")
-	f.checkVideo(t, 10*time.Minute, contract.LiveCheckReasonIdentityMissing, "UNRESOLVABLE_RETAINED")
+	f.checkRepeatedVideo(t, 10*time.Minute, contract.LiveCheckReasonIdentityMissing)
 
 	if since := loadUnresolvableSince(t, f.pool); since == nil || !since.Equal(firstAt) || liveSessionStatus(t, f.pool) != testStatusLive {
 		t.Fatalf("retained identity_missing: since=%v status=%s, want LIVE tracked since %s", since, liveSessionStatus(t, f.pool), firstAt)
@@ -251,7 +264,7 @@ func TestVideoLifecycleUnresolvableVideoRequiresConfirmedChannelNegative(t *test
 			f.checkVideo(t, 0, contract.LiveCheckReasonIdentityMissing, "UNRESOLVABLE_TRACKED")
 			f.checkVideo(t, 10*time.Minute, contract.LiveCheckReasonIdentityMissing, "UNRESOLVABLE_RETAINED")
 			f.channelCheck(t, tc.payload)
-			f.checkVideo(t, time.Minute, contract.LiveCheckReasonIdentityMissing, "UNRESOLVABLE_RETAINED")
+			f.checkRepeatedVideo(t, time.Minute, contract.LiveCheckReasonIdentityMissing)
 
 			if status := liveSessionStatus(t, f.pool); status != testStatusLive {
 				t.Fatalf("%s channel check ended session: status=%s", tc.name, status)

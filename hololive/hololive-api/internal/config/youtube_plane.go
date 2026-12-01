@@ -34,6 +34,7 @@ type YouTubePlaneRetentionConfig struct {
 	ScheduleSnapshotAge   time.Duration
 	ChannelLiveCheckAge   time.Duration
 	VideoLiveCheckAge     time.Duration
+	RepeatObservationAge  time.Duration
 }
 
 type YouTubePlaneTargetProjectionConfig struct {

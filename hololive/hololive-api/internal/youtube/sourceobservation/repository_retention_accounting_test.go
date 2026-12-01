@@ -125,13 +125,19 @@ func TestRetentionBacklogDoesNotClaimEmptyBeyondProtectedScanLimit(t *testing.T)
 func evidenceRetentionPart(t *testing.T, result RetentionResult) RetentionResult {
 	t.Helper()
 
+	return retentionTablePart(t, result, "source_observations")
+}
+
+func retentionTablePart(t *testing.T, result RetentionResult, table string) RetentionResult {
+	t.Helper()
+
 	for _, part := range result.ByTable {
-		if part.Table == "source_observations" {
+		if part.Table == table {
 			return part
 		}
 	}
 
-	t.Fatalf("missing source_observations retention table in %+v", result)
+	t.Fatalf("missing %s retention table in %+v", table, result)
 
 	return RetentionResult{}
 }

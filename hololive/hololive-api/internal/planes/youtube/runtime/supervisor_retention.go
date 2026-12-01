@@ -154,6 +154,7 @@ func planeRetentionConfig(cfg *apiconfig.YouTubePlaneRetentionConfig) sourceobse
 		LiveAbsenceSlotAge:    cfg.LiveAbsenceSlotAge,
 		ContentAbsenceSlotAge: cfg.ContentAbsenceSlotAge,
 		CheckpointHistoryAge:  cfg.CheckpointHistoryAge,
+		RepeatObservationAge:  cfg.RepeatObservationAge,
 		EvidenceAgeByKind:     evidenceRetentionAges(cfg),
 		BatchSize:             cfg.BatchSize,
 	}
@@ -185,7 +186,7 @@ func addEvidenceRetentionAge(
 }
 
 func recordRetentionTick(result sourceobservation.RetentionResult, err error) {
-	youtubeRetentionBacklogAgeSeconds.DeleteLabelValues("source_observations")
+	youtubeRetentionBacklogAgeSeconds.DeleteLabelValues(sourceRetentionTable)
 
 	for _, part := range retentionParts(result) {
 		recordRetentionPart(part)
@@ -220,8 +221,10 @@ func recordRetentionPart(part sourceobservation.RetentionResult) {
 		youtubeRetentionDeletedTotal.WithLabelValues(table).Add(float64(part.Deleted))
 	}
 
-	youtubeRetentionSourceScannedTotal.Add(float64(part.Scanned))
-	youtubeRetentionSourceTraversalsTotal.Add(float64(part.Traversals))
+	if table == sourceRetentionTable {
+		youtubeRetentionSourceScannedTotal.Add(float64(part.Scanned))
+		youtubeRetentionSourceTraversalsTotal.Add(float64(part.Traversals))
+	}
 
 	if part.BacklogKnown {
 		youtubeRetentionBacklogAgeSeconds.WithLabelValues(table).Set(part.BacklogAge.Seconds())

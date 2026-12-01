@@ -161,8 +161,8 @@ eager freeze나 parallel vacuum 설정은 실제 동결·인덱스 정리 비용
 
 `schedule_observed_at`을 payload 밖으로 옮기거나 양자화하려면 6시간 신선도 판정의 의미를 먼저 보존해야 한다.
 collector와 API의 schema version, 경계 시각, 오래된 스케줄·재생 처리 시험을 함께 변경한다.
-applications를 상태 변화 때만 기록하는 안은 감사·replay 요구를 결정한 뒤 추진한다.
-REPLAY·RAW_RETAINED·변화 없는 APPLIED를 지우는 정책을 저장 공간 개선만으로 결정하지 않는다.
+2026-12-01 사용자 결정으로 직전 관측과 payload·결정 집합이 같은 반복 관측은 `community_window` 외의 applications를 쓰지 않고, 커뮤니티·영상·쇼츠·라이브 스냅샷·live check kind에서는 1일 뒤 지운다(migration 017).
+변화 시점·최신 관측·보존 보호 대상은 kind별 기간을 유지하며, 계약은 수렴 계약 문서 §11 finalize 8단계와 §12.2를 따른다.
 
 REPACK은 유입과 보존 구조를 개선한 뒤 살아 있는 데이터 크기를 다시 측정하고 검토한다.
 장기 트랜잭션의 xmin 유지, queue·outbox vacuum 지연, 추가 작업 공간과 취소·복구 절차를 별도로 평가한다.

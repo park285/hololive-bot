@@ -140,13 +140,15 @@ func TestPlaneRetentionConfigIncludesDependentRetention(t *testing.T) {
 		LiveAbsenceSlotAge:    30 * 24 * time.Hour,
 		ContentAbsenceSlotAge: 14 * 24 * time.Hour,
 		CheckpointHistoryAge:  7 * 24 * time.Hour,
+		RepeatObservationAge:  24 * time.Hour,
 		BatchSize:             1000,
 	}
 	got := planeRetentionConfig(&cfg)
 
 	if got.LiveAbsenceSlotAge != cfg.LiveAbsenceSlotAge ||
 		got.ContentAbsenceSlotAge != cfg.ContentAbsenceSlotAge ||
-		got.CheckpointHistoryAge != cfg.CheckpointHistoryAge {
+		got.CheckpointHistoryAge != cfg.CheckpointHistoryAge ||
+		got.RepeatObservationAge != cfg.RepeatObservationAge {
 		t.Fatalf("dependent retention config = %#v", got)
 	}
 }
