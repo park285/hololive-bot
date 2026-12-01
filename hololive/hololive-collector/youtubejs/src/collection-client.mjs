@@ -22,12 +22,12 @@ export function createCollectionClient(client) {
         throwIfAborted();
         const endpoint = new YTNodes.NavigationEndpoint({ browseEndpoint: { browseId: channelId } });
         let response = await endpoint.call(client.actions);
-        let parsed = readUpstream(() => Parser.parseResponse(response.data));
+        let parsed = readUpstream(() => Parser.parseResponse(withoutSelectedTabContent(response.data, "featured")));
         let navigate = parsed.on_response_received_actions?.[0];
         while (navigate?.type === "navigateAction" && "endpoint" in navigate) {
           throwIfAborted();
           response = await navigate.endpoint.call(client.actions);
-          parsed = readUpstream(() => Parser.parseResponse(response.data));
+          parsed = readUpstream(() => Parser.parseResponse(withoutSelectedTabContent(response.data, "featured")));
           navigate = parsed.on_response_received_actions?.[0];
         }
         throwIfAborted();
@@ -83,7 +83,7 @@ class CollectionChannel extends YT.Channel {
         const endpoint = new YTNodes.NavigationEndpoint(target.endpoint);
         const response = await endpoint.call(this.actions);
         raw = response.data;
-        readUpstream(() => Parser.parseResponse(raw));
+        readUpstream(() => Parser.parseResponse(withoutSelectedTabContent(raw)));
       }
       throwIfAborted();
       const selected = inspectRawTab(raw, source.channelId, tab, true);
@@ -159,6 +159,24 @@ async function loadContinuation(feed) {
   });
 }
 
+function withoutSelectedTabContent(raw, onlyTab) {
+  const columns = recordOf(recordOf(raw?.contents)?.twoColumnBrowseResultsRenderer);
+  if (!Array.isArray(columns?.tabs)) return raw;
+  const tabs = columns.tabs.map(entry => {
+    if (!isRecord(entry)) return entry;
+    const shell = { ...entry };
+    for (const key of ["tabRenderer", "expandableTabRenderer"]) {
+      const renderer = entry[key];
+      if (isRecord(renderer) && renderer.selected === true && (onlyTab === undefined || rendererRoute(renderer)?.tab === onlyTab)) {
+        const { content, ...rest } = renderer;
+        shell[key] = rest;
+      }
+    }
+    return shell;
+  });
+  return { ...raw, contents: { ...raw.contents, twoColumnBrowseResultsRenderer: { ...columns, tabs } } };
+}
+
 /** @param {Record<string, unknown>} selected */
 function bodyRowCount(selected) {
   const content = recordOf(selected.content);
@@ -203,9 +221,7 @@ function inspectRawTab(raw, channelId, tab, loaded = false) {
     if (!isRecord(renderer) || (renderer.selected !== undefined && typeof renderer.selected !== "boolean")) {
       throw drift("channel tab list is not recognized");
     }
-    const endpoint = recordOf(renderer.endpoint);
-    const route = routeOf(recordOf(recordOf(endpoint?.commandMetadata)?.webCommandMetadata)?.url);
-    return { renderer, route, browseId: recordOf(endpoint?.browseEndpoint)?.browseId };
+    return { renderer, route: rendererRoute(renderer), browseId: recordOf(recordOf(renderer.endpoint)?.browseEndpoint)?.browseId };
   });
   if (entries.filter(entry => entry.renderer.selected === true).length > 1) {
     throw drift("requested channel tab is not selected uniquely");
@@ -257,6 +273,10 @@ function leafRowsOf(contents) {
     }
   }
   return rows;
+}
+
+function rendererRoute(renderer) {
+  return routeOf(recordOf(recordOf(recordOf(renderer.endpoint)?.commandMetadata)?.webCommandMetadata)?.url);
 }
 
 /** @param {unknown} value */
