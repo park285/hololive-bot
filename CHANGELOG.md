@@ -6,6 +6,11 @@
 
 ## 미출시
 
+## r1.2.35 - 2026-12-01
+
+- **그룹 응답 묶음 발송:** r1.2.34의 그룹 `!스케쥴`·`!일정`은 멤버마다 응답을 따로 보냈습니다. 이제 `!스케쥴 <그룹>`은 카드를 모두 그린 뒤 멤버 ID 순으로 한 앨범에 담아 보내고, 앨범 한도(8장·합계 30 MiB)를 넘을 때만 멤버 단위로 앨범을 나눕니다. 텍스트 파일로 대신하는 멤버의 일정은 `schedule.txt` 하나로 모아 앨범 뒤에 보냅니다. 카드 하나라도 그리지 못하면 아무것도 보내지 않습니다. `!일정 <그룹>`은 기존 `CMD_CHANNEL_SCHEDULE` 템플릿으로 멤버별 구간을 만들어 한 메시지로 보내고, Iris 한 메시지 한도(16,000자)를 넘을 때만 멤버 구간 단위로 나눕니다. migration이 없습니다. Fallback delta: none.
+- **릴리스:** 루트 VERSION 1.2.35, hololive-api 1.2.27. migration이 없습니다. hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector와 PO issuer는 바뀌지 않아 다시 배포하지 않습니다.
+
 ## r1.2.34 - 2026-12-01
 
 - **그룹 일괄 조회:** `!스케쥴`·`!라이브`·`!예정`·`!일정`·`!방송이력`·`!방송시간`이 멤버 이름 자리에 그룹 이름(`members.units` 값이나 `아소비`·`리글로스`·`holox`·`3기생` 같은 별칭)을 받아 그 그룹의 졸업하지 않은 멤버 전체를 조회합니다. `!라이브`·`!예정`·`!방송이력`·`!방송시간`은 한 응답으로 보내고, `!방송시간`은 줄마다 멤버 이름을 붙입니다. `!스케쥴`·`!일정`은 결과가 있는 멤버마다 한 응답씩 보냅니다. 유닛 이름을 이름이나 별칭으로 가진 유닛 공식 채널도 그룹에 들어갑니다. 그룹 이름을 멤버 이름보다 먼저 해석하므로 이 명령들에서 `아소비`·`리글로스`·`플로우글로우`·`플글`은 유닛 공식 채널 하나가 아니라 공식 채널과 멤버 전체를 가리킵니다. `!알람`과 멤버 정보는 바뀌지 않습니다. 도움말(`CMD_HELP`)은 migration이 필요해 아직 그룹 사용법을 담지 않습니다. migration이 없습니다. Fallback delta: none.
@@ -17,11 +22,4 @@
 - **형식 검증:** 답장 outbox의 발송·handoff 정산 펜싱, 같은 방의 순서, 자동 재발송 한도와 기한을 검사하는 TLA+ 모델 `ReplyOutbox`를 더했습니다. `AlarmDispatchClaim`·`CollectionJobLease`·`JSONNameOrder`의 동기화 커밋도 옮겼습니다.
 - **반복 관측 압축:** 직전 관측과 payload·`schedule_observed_at`·completeness·continuity·`source_event_at`·contract generation·결정 집합이 모두 같은 관측을 반복 관측으로 판정합니다(직전 값은 `source_observation_repeat_heads`). 반복 관측은 `source_observation_applications`에 `community_window` 결정만 남깁니다. 커뮤니티·영상·쇼츠·라이브 스냅샷·live check의 반복 관측은 `source_observation_repeats`에 표시되고, 보존 tick의 마지막 단계가 `YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS`(기본 1일, `hololive-api.container`가 `compose.env` 값을 넘기며 값이 없으면 기본값) 뒤에 지우고, 삭제량은 `hololive_youtube_plane_retention_deleted_total{table="source_observation_repeats"}`로 봅니다. schedule·채널 프로필·사진의 반복 관측, 변화 시점, subject별 최신 관측, 기존 보존 보호 대상과 커뮤니티 subject head는 kind별 기간(live check 2일, 그 밖 7~30일)을 유지합니다. 반복 관측이 지워지면 `SET NULL` FK를 가진 audit 행의 observation id도 그만큼 일찍 비워집니다. 정본 상태와 알림 판단은 바뀌지 않습니다. 반복 판정은 처리 완료 순서를 따르므로, 재시도로 늦게 처리된 관측이 있으면 그 subject의 관측 하나가 반복으로 잘못 기록될 수 있습니다. 2026-11-30 운영 표본에서 관측의 약 84%, applications 행의 약 80%가 반복이었으므로 행 수가 크게 줄 것으로 예상하지만 이는 추정입니다. payload는 변화 시점 관측과 최신 관측이 같은 행을 계속 참조하므로 거의 줄지 않습니다. 효과는 배포 뒤 기존 관측이 kind별 기간을 지나는 약 7일에 걸쳐 나타나며, 비운 공간은 표 안에서 재사용될 뿐이어서 디스크 파일은 그 뒤 `source_observations`·applications를 REPACK해야 줄어듭니다. migration 017이 표 3개와 `delete_source_observation_repeat_window` 함수를 추가하며, migration은 승인된 정비 창에서 hololive-api 배포보다 먼저 적용합니다. 기존 관측은 반복으로 소급 표시하지 않습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.33, hololive-api 1.2.25, hololive-alarm-worker 1.0.19. migration 017이 있어 「대기 migration 적용 창」으로 API와 alarm-worker를 함께 교체합니다. alarm-worker 코드는 바뀌지 않았지만 창의 `--quiesce`·`--resume`이 배포 트리와 같은 revision의 후보를 요구하므로 다시 빌드합니다. collector와 PO issuer는 다시 배포하지 않고 창 동안 멈췄다가 실행 중이던 release 그대로 다시 띄웁니다.
-
-## r1.2.32 - 2026-12-01
-
-- **탭 수집의 중복 파싱 제거:** YouTube.js helper는 요청한 탭 페이지를 받으면 파서 진단을 위해 페이지 전체를 파싱하고, 이어서 선택된 탭 본문만 다시 파싱했습니다. 이제 진단용 파싱에서 선택된 탭 본문을 빼므로 그 본문은 투영 파싱에서 한 번만 파싱됩니다. 성공한 수집의 결과와 진단이 닿는 노드는 같습니다. 선택된 탭 본문과 페이지의 다른 부분이 동시에 깨진 드문 경우에는 먼저 보고되는 오류가 달라질 수 있습니다. 실제 채널 응답을 재생한 측정에서 streams·videos 수집 한 건의 helper CPU가 약 6~7% 줄었고 community는 차이가 없었습니다. collector를 다시 배포하면 적용되며 migration은 없습니다. Fallback delta: none.
-- **채널 홈 본문 파싱 생략:** YouTube.js helper는 채널·커뮤니티·콘텐츠 수집마다 채널 홈 응답(실측 0.8~1.9 MB)을 받아 전체를 파싱했습니다. 이제 선택된 Home(`featured`) 탭 본문은 수집 대상이 아니므로 파싱하지 않습니다. 홈 응답의 header·metadata·탭 목록·alerts와, about처럼 다른 탭이 선택된 응답의 본문은 그대로 파싱합니다. 이에 따라 Home 본문의 파서 오류로 수집 전체가 `parser_drift`로 실패하던 경우가 없어지고, 그 영역의 파서 변화도 더 이상 보고되지 않습니다. Home 본문의 파서 오류와 ERROR alert가 함께 있으면 보고되는 오류가 `collection_failed`로 바뀝니다. 실제 채널 응답을 운영 RPC 비율로 재생한 측정에서 helper CPU가 약 16% 줄었고 RPC 결과는 같았습니다. collector를 다시 배포하면 적용되며 migration은 없습니다. Fallback delta: none.
-- **빌드 context 격리:** `build-all.sh`가 checkout 디렉터리 대신, Git이 추적하거나 무시하지 않는 파일만 담은 임시 디렉터리를 podman build context로 넘깁니다. checkout 아래에 호스트 bind mount(빌드 캐시 등)가 있으면 rootless podman이 context overlay를 만들지 못해(`overlayfs: failed to clone lowerpath`) 빌드가 시작 전에 멈췄습니다. Git 무시 대상 파일은 더 이상 context에 들어가지 않습니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.32, hololive-api 1.2.24. migration이 없습니다. YouTube.js helper가 바뀌어 collector c와 PO issuer는 `po-central-cutover.sh c`로, 그 뒤 iris-seoul collector b는 `po-central-cutover.sh b`로 다시 배포합니다. r1.2.20에 머물러 있던 kapu collector d는 `kapu-d-cutover.py`로, Osaka collector a는 `ap-host-native-deploy.sh osaka --apply`로 함께 올립니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
 

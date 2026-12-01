@@ -61,6 +61,8 @@ func (t *CommandTransport) WithReplyFormat(ctx context.Context, room string) con
 	return messageformatter.WithReplyFormat(ctx, format)
 }
 
+const MaxMessageChars = 16_000
+
 func (t *CommandTransport) SendMessage(ctx context.Context, room, message string) error {
 	if t == nil {
 		return errors.New("send message: transport is not configured")

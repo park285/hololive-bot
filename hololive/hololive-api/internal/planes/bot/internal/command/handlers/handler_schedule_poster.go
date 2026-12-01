@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/adapter/messaging"
@@ -105,23 +107,69 @@ func (c *SchedulePosterCommand) replySchedules(ctx context.Context, room string,
 		return c.reply(ctx, room, text)
 	}
 
+	replies := make([]scheduleReply, 0, len(published))
+
 	for i := range published {
 		item := &published[i]
-		if err := c.replySchedule(ctx, room, item.member, item.schedule, item.template); err != nil {
+
+		reply, err := renderScheduleReply(ctx, c.Deps(), item.member, &item.schedule, item.template, nil)
+		if err != nil {
+			return err
+		}
+
+		replies = append(replies, reply)
+	}
+
+	return sendScheduleReplies(ctx, c.Deps(), room, replies)
+}
+
+func sendScheduleReplies(ctx context.Context, deps *handlercore.Dependencies, room string, replies []scheduleReply) error {
+	var texts []string
+
+	albums := make([][][]byte, 0, len(replies))
+
+	for i := range replies {
+		if replies[i].text != "" {
+			texts = append(texts, replies[i].text)
+
+			continue
+		}
+
+		albums = appendScheduleAlbum(albums, replies[i].cards)
+	}
+
+	for _, cards := range albums {
+		if err := sendScheduleReply(ctx, deps, room, scheduleReply{cards: cards}); err != nil {
 			return err
 		}
 	}
 
-	return nil
-}
-
-func (c *SchedulePosterCommand) replySchedule(ctx context.Context, room string, member *domain.Member, schedule scheduleposter.PublishedSchedule, template cardtemplate.ID) error {
-	reply, err := renderScheduleReply(ctx, c.Deps(), member, &schedule, template, nil)
-	if err != nil {
-		return err
+	if len(texts) == 0 {
+		return nil
 	}
 
-	return sendScheduleReply(ctx, c.Deps(), room, reply)
+	return sendScheduleReply(ctx, deps, room, scheduleReply{text: strings.Join(texts, "\n\n")})
+}
+
+func appendScheduleAlbum(albums [][][]byte, cards [][]byte) [][][]byte {
+	last := len(albums) - 1
+	if last >= 0 && fitsScheduleAlbum(slices.Concat(albums[last], cards)) {
+		albums[last] = append(albums[last], cards...)
+
+		return albums
+	}
+
+	return append(albums, slices.Clip(cards))
+}
+
+func fitsScheduleAlbum(pages [][]byte) bool {
+	total := 0
+
+	for _, page := range pages {
+		total += len(page)
+	}
+
+	return len(pages) <= schedulecard.MaxPages && total <= schedulecard.MaxAlbumBytes
 }
 
 type scheduleReply struct {

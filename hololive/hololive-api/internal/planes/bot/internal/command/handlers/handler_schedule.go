@@ -10,6 +10,8 @@ import (
 	"github.com/park285/shared-go/core/stringutil"
 
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/adapter/messaging"
+	"github.com/kapu/hololive-api/internal/planes/bot/internal/adapter/messaging/formatter"
+	"github.com/kapu/hololive-api/internal/planes/bot/internal/bot/orchestration/transport"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/botcommand"
 	handlercore "github.com/kapu/hololive-api/internal/planes/bot/internal/command/handlers/handlercore"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/matcher"
@@ -99,7 +101,7 @@ func (c *ScheduleCommand) executeMemberSchedule(ctx context.Context, room, membe
 }
 
 func (c *ScheduleCommand) executeGroupSchedule(ctx context.Context, room string, group matcher.Group, days int) error {
-	messages := make([]string, 0, len(group.Members))
+	schedules := make([]formatter.ChannelStreams, 0, len(group.Members))
 
 	for _, member := range group.Members {
 		streams, err := c.Deps().Holodex.GetChannelSchedule(ctx, member.ChannelID, days*24, true)
@@ -118,11 +120,13 @@ func (c *ScheduleCommand) executeGroupSchedule(ctx context.Context, room string,
 
 		channel := &domain.Channel{ID: member.ChannelID, Name: member.DisplayName(), Org: &member.Org}
 
-		messages = append(messages, c.Deps().Formatter.ChannelSchedule(ctx, channel, streams, days))
+		schedules = append(schedules, formatter.ChannelStreams{Channel: channel, Streams: streams})
 	}
 
-	if len(messages) == 0 {
-		messages = append(messages, c.Deps().Formatter.ChannelSchedule(ctx, &domain.Channel{Name: group.Name}, nil, days))
+	messages := []string{c.Deps().Formatter.ChannelSchedule(ctx, &domain.Channel{Name: group.Name}, nil, days)}
+
+	if len(schedules) > 0 {
+		messages = c.Deps().Formatter.ChannelSchedules(ctx, schedules, days, transport.MaxMessageChars)
 	}
 
 	for _, message := range messages {

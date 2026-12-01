@@ -70,6 +70,7 @@ func (s *scheduleCardStub) RenderScheduleChangeCards(_ context.Context, member *
 }
 
 type posterReplies struct {
+	sends        []string
 	messages     []string
 	errors       []string
 	images       [][]byte
@@ -99,6 +100,7 @@ func schedulePosterDeps(t *testing.T, posters handlercore.SchedulePosterReader, 
 			}
 
 			replies.files = append(replies.files, text)
+			replies.sends = append(replies.sends, "file")
 
 			return imageErr
 		},
@@ -107,6 +109,7 @@ func schedulePosterDeps(t *testing.T, posters handlercore.SchedulePosterReader, 
 
 			replies.images = append(replies.images, images...)
 			replies.batchSizes = append(replies.batchSizes, len(images))
+			replies.sends = append(replies.sends, "images")
 			replies.contentTypes = append(replies.contentTypes, contentType)
 
 			return imageErr
@@ -387,10 +390,22 @@ func (s *memberPosterStub) PublishedMemberRows(_ context.Context, memberID int, 
 	return publishedMikoSchedule(), cardtemplate.Classic, s.found[memberID], s.err
 }
 
-type memberCardStub struct{}
+type memberCardStub struct {
+	pages int
+	errs  map[string]error
+}
 
-func (memberCardStub) RenderScheduleCards(_ context.Context, member *domain.Member, _ scheduleposter.PublishedSchedule, _ cardtemplate.ID) ([][]byte, error) {
-	return [][]byte{[]byte(member.Name)}, nil
+func (s memberCardStub) RenderScheduleCards(_ context.Context, member *domain.Member, _ scheduleposter.PublishedSchedule, _ cardtemplate.ID) ([][]byte, error) {
+	if err := s.errs[member.Name]; err != nil {
+		return nil, err
+	}
+
+	pages := make([][]byte, max(s.pages, 1))
+	for i := range pages {
+		pages[i] = []byte(member.Name)
+	}
+
+	return pages, nil
 }
 
 func (memberCardStub) RenderScheduleChangeCards(context.Context, *domain.Member, scheduleposter.PublishedSchedule, cardtemplate.ID, []int64) ([][]byte, error) {
@@ -400,14 +415,20 @@ func (memberCardStub) RenderScheduleChangeCards(context.Context, *domain.Member,
 func asobiGroupDeps(t *testing.T, posters handlercore.SchedulePosterReader, replies *posterReplies) *handlercore.Dependencies {
 	t.Helper()
 
-	deps := schedulePosterDeps(t, posters, memberCardStub{}, replies, nil)
+	return asobiGroupCardDeps(t, posters, memberCardStub{}, replies)
+}
+
+func asobiGroupCardDeps(t *testing.T, posters handlercore.SchedulePosterReader, cards memberCardStub, replies *posterReplies) *handlercore.Dependencies {
+	t.Helper()
+
+	deps := schedulePosterDeps(t, posters, cards, replies, nil)
 
 	deps.Matcher = asobiGroupMatcher()
 
 	return deps
 }
 
-func TestSchedulePosterCommandSendsEveryGroupMemberCardInOrder(t *testing.T) {
+func TestSchedulePosterCommandSendsGroupCardsAsOneAlbum(t *testing.T) {
 	posters := &memberPosterStub{found: map[int]bool{61: true, 62: true}}
 	replies := &posterReplies{}
 
@@ -424,8 +445,51 @@ func TestSchedulePosterCommandSendsEveryGroupMemberCardInOrder(t *testing.T) {
 		got = append(got, string(image))
 	}
 
-	if !slices.Equal(got, []string{"Hyakuto Kyoko", "Achichi Mela"}) || !slices.Equal(replies.batchSizes, []int{1, 1}) || len(replies.messages) != 0 {
-		t.Fatalf("cards = %v, batches = %v, messages = %q; want one card per member with a poster", got, replies.batchSizes, replies.messages)
+	if !slices.Equal(got, []string{"Hyakuto Kyoko", melaName}) || !slices.Equal(replies.batchSizes, []int{2}) || len(replies.messages) != 0 {
+		t.Fatalf("cards = %v, batches = %v, messages = %q; want every member card in one album", got, replies.batchSizes, replies.messages)
+	}
+}
+
+func TestSchedulePosterCommandSplitsGroupAlbumsAtTheAlbumLimit(t *testing.T) {
+	posters := &memberPosterStub{found: map[int]bool{27: true, 61: true, 62: true}}
+	replies := &posterReplies{}
+
+	if err := executeSchedulePoster(t, asobiGroupCardDeps(t, posters, memberCardStub{pages: 3}, replies), botcommand.SchedulePosterParams{Member: asobiQuery}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(replies.batchSizes, []int{6, 3}) || len(replies.images) != 9 || string(replies.images[8]) != melaName {
+		t.Fatalf("batches = %v, images = %d; want members kept whole within %d-page albums", replies.batchSizes, len(replies.images), schedulecard.MaxPages)
+	}
+}
+
+func TestSchedulePosterCommandSendsNothingWhenAGroupCardFails(t *testing.T) {
+	posters := &memberPosterStub{found: map[int]bool{27: true, 61: true, 62: true}}
+	replies := &posterReplies{}
+	cards := memberCardStub{errs: map[string]error{melaName: errors.New("render failed")}}
+
+	err := executeSchedulePoster(t, asobiGroupCardDeps(t, posters, cards, replies), botcommand.SchedulePosterParams{Member: asobiQuery})
+	if err == nil || len(replies.sends) != 0 || len(replies.messages) != 0 {
+		t.Fatalf("err = %v, sends = %v, messages = %q; want a command error before any send", err, replies.sends, replies.messages)
+	}
+}
+
+func TestSchedulePosterCommandSendsGroupTextFallbacksAsOneFileAfterTheAlbum(t *testing.T) {
+	posters := &memberPosterStub{found: map[int]bool{27: true, 61: true, 62: true}}
+	replies := &posterReplies{}
+	cards := memberCardStub{errs: map[string]error{asobiUnit: schedulecard.ErrRenderBudget, melaName: schedulecard.ErrRenderBudget}}
+
+	if err := executeSchedulePoster(t, asobiGroupCardDeps(t, posters, cards, replies), botcommand.SchedulePosterParams{Member: asobiQuery}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(replies.sends, []string{"images", "file"}) || len(replies.images) != 1 || string(replies.images[0]) != "Hyakuto Kyoko" {
+		t.Fatalf("sends = %v, images = %d; want the card album then one schedule file", replies.sends, len(replies.images))
+	}
+
+	asobi, mela := strings.Index(replies.files[0], asobiQuery), strings.Index(replies.files[0], "메라")
+	if asobi < 0 || mela < asobi {
+		t.Fatalf("file = %q, want every text fallback member in ID order", replies.files[0])
 	}
 }
 
