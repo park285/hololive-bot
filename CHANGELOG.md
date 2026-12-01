@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **탭 수집의 중복 파싱 제거:** YouTube.js helper는 요청한 탭 페이지를 받으면 파서 진단을 위해 페이지 전체를 파싱하고, 이어서 선택된 탭 본문만 다시 파싱했습니다. 이제 진단용 파싱에서 선택된 탭 본문을 빼므로 그 본문은 투영 파싱에서 한 번만 파싱됩니다. 성공한 수집의 결과와 진단이 닿는 노드는 같습니다. 선택된 탭 본문과 페이지의 다른 부분이 동시에 깨진 드문 경우에는 먼저 보고되는 오류가 달라질 수 있습니다. 실제 채널 응답을 재생한 측정에서 streams·videos 수집 한 건의 helper CPU가 약 6~7% 줄었고 community는 차이가 없었습니다. collector를 다시 배포하면 적용되며 migration은 없습니다. Fallback delta: none.
+- **채널 홈 본문 파싱 생략:** YouTube.js helper는 채널·커뮤니티·콘텐츠 수집마다 채널 홈 응답(실측 0.8~1.9 MB)을 받아 전체를 파싱했습니다. 이제 선택된 Home(`featured`) 탭 본문은 수집 대상이 아니므로 파싱하지 않습니다. 홈 응답의 header·metadata·탭 목록·alerts와, about처럼 다른 탭이 선택된 응답의 본문은 그대로 파싱합니다. 이에 따라 Home 본문의 파서 오류로 수집 전체가 `parser_drift`로 실패하던 경우가 없어지고, 그 영역의 파서 변화도 더 이상 보고되지 않습니다. Home 본문의 파서 오류와 ERROR alert가 함께 있으면 보고되는 오류가 `collection_failed`로 바뀝니다. 실제 채널 응답을 운영 RPC 비율로 재생한 측정에서 helper CPU가 약 16% 줄었고 RPC 결과는 같았습니다. collector를 다시 배포하면 적용되며 migration은 없습니다. Fallback delta: none.
 - **빌드 context 격리:** `build-all.sh`가 checkout 디렉터리 대신, Git이 추적하거나 무시하지 않는 파일만 담은 임시 디렉터리를 podman build context로 넘깁니다. checkout 아래에 호스트 bind mount(빌드 캐시 등)가 있으면 rootless podman이 context overlay를 만들지 못해(`overlayfs: failed to clone lowerpath`) 빌드가 시작 전에 멈췄습니다. Git 무시 대상 파일은 더 이상 context에 들어가지 않습니다. Fallback delta: none.
 
 ## r1.2.31 - 2026-11-30

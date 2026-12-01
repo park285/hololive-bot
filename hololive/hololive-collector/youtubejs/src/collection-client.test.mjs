@@ -220,6 +220,31 @@ for (const scenario of scenarios) {
     }
   });
 
+  test(`${scenario.tab} rejects loaded parser failures in the selected tab, an expandable tab and outside the tab list`, async () => {
+    const malformed = rowNode(scenario.tab, "malformed", true);
+    const loadedTabs = (rows = [rowNode(scenario.tab)]) => [tabNode("featured"), tabNode(scenario.tab, true, rows)];
+    const selectedRow = page(loadedTabs([malformed]));
+    const outsideTabs = { ...page(loadedTabs()), header: malformed };
+    const secondaryColumn = page(loadedTabs());
+    secondaryColumn.contents.twoColumnBrowseResultsRenderer.secondaryContents = body([malformed]);
+    const expandableTab = page([...loadedTabs(), { expandableTabRenderer: tabNode("search", false, [malformed]).tabRenderer }]);
+    for (const loaded of [selectedRow, outsideTabs, secondaryColumn, expandableTab]) {
+      await rejectsDrift(scenario, [initial(scenario.tab), loaded]);
+    }
+  });
+
+  test(`${scenario.tab} collects past a malformed home body but not a malformed home header or other selected tab`, async () => {
+    const malformed = rowNode(scenario.tab, "malformed", true);
+    const loaded = page([tabNode("featured"), tabNode(scenario.tab, true, [rowNode(scenario.tab)])]);
+    const { client, requests } = await localClient([page([tabNode("featured", true, [malformed]), tabNode(scenario.tab)]), loaded]);
+    const result = await collect(scenario, client);
+    assert.equal(result[scenario.rows].length, 1);
+    assert.equal(requests.length, 2);
+    await rejectsDrift(scenario, [{ ...initial(scenario.tab), header: malformed }]);
+    const other = scenario.tab === "videos" ? "shorts" : "videos";
+    await rejectsDrift(scenario, [page([tabNode("featured"), tabNode(other, true, [rowNode(other, "malformed", true)]), tabNode(scenario.tab)])]);
+  });
+
   test(`${scenario.tab} retains initial navigate chains and does not follow loaded redirects`, async () => {
     const { client, requests } = await localClient([
       navigate("first-hop"), navigate("second-hop"), initial(scenario.tab), page([tabNode(scenario.tab, true)]),
