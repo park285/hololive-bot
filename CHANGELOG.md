@@ -6,9 +6,12 @@
 
 ## 미출시
 
+## r1.2.33 - 2026-12-01
+
 - **주석 금지 검사와 formal 게이트 정본 동기화:** ast-grep에 `no-hidden-comments-kotlin` 규칙을 더했습니다. Kotlin 파서가 구문 노드로 만들지 않는 블록 주석과 KDoc(앞에 다른 코드가 있을 때 `enum`·`annotation`·`expect`·`actual`·`external`·`abstract`로 시작하는 선언 바로 앞)도 이제 검사에 걸리며, 여러 줄 문자열 안의 `/*`는 걸리지 않습니다. `scripts/ci/verify-tools.sh formal`은 `verification/tla/<Model>/`의 `<Model>.cfg`만이 아니라 그 폴더의 모든 `.cfg`로 TLC를 실행합니다.
 - **형식 검증:** 답장 outbox의 발송·handoff 정산 펜싱, 같은 방의 순서, 자동 재발송 한도와 기한을 검사하는 TLA+ 모델 `ReplyOutbox`를 더했습니다. `AlarmDispatchClaim`·`CollectionJobLease`·`JSONNameOrder`의 동기화 커밋도 옮겼습니다.
 - **반복 관측 압축:** 직전 관측과 payload·`schedule_observed_at`·completeness·continuity·`source_event_at`·contract generation·결정 집합이 모두 같은 관측을 반복 관측으로 판정합니다(직전 값은 `source_observation_repeat_heads`). 반복 관측은 `source_observation_applications`에 `community_window` 결정만 남깁니다. 커뮤니티·영상·쇼츠·라이브 스냅샷·live check의 반복 관측은 `source_observation_repeats`에 표시되고, 보존 tick의 마지막 단계가 `YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS`(기본 1일, `hololive-api.container`가 `compose.env` 값을 넘기며 값이 없으면 기본값) 뒤에 지우고, 삭제량은 `hololive_youtube_plane_retention_deleted_total{table="source_observation_repeats"}`로 봅니다. schedule·채널 프로필·사진의 반복 관측, 변화 시점, subject별 최신 관측, 기존 보존 보호 대상과 커뮤니티 subject head는 kind별 기간(live check 2일, 그 밖 7~30일)을 유지합니다. 반복 관측이 지워지면 `SET NULL` FK를 가진 audit 행의 observation id도 그만큼 일찍 비워집니다. 정본 상태와 알림 판단은 바뀌지 않습니다. 반복 판정은 처리 완료 순서를 따르므로, 재시도로 늦게 처리된 관측이 있으면 그 subject의 관측 하나가 반복으로 잘못 기록될 수 있습니다. 2026-11-30 운영 표본에서 관측의 약 84%, applications 행의 약 80%가 반복이었으므로 행 수가 크게 줄 것으로 예상하지만 이는 추정입니다. payload는 변화 시점 관측과 최신 관측이 같은 행을 계속 참조하므로 거의 줄지 않습니다. 효과는 배포 뒤 기존 관측이 kind별 기간을 지나는 약 7일에 걸쳐 나타나며, 비운 공간은 표 안에서 재사용될 뿐이어서 디스크 파일은 그 뒤 `source_observations`·applications를 REPACK해야 줄어듭니다. migration 017이 표 3개와 `delete_source_observation_repeat_window` 함수를 추가하며, migration은 승인된 정비 창에서 hololive-api 배포보다 먼저 적용합니다. 기존 관측은 반복으로 소급 표시하지 않습니다. Fallback delta: none.
+- **릴리스:** 루트 VERSION 1.2.33, hololive-api 1.2.25, hololive-alarm-worker 1.0.19. migration 017이 있어 「대기 migration 적용 창」으로 API와 alarm-worker를 함께 교체합니다. alarm-worker 코드는 바뀌지 않았지만 창의 `--quiesce`·`--resume`이 배포 트리와 같은 revision의 후보를 요구하므로 다시 빌드합니다. collector와 PO issuer는 다시 배포하지 않고 창 동안 멈췄다가 실행 중이던 release 그대로 다시 띄웁니다.
 
 ## r1.2.32 - 2026-12-01
 
@@ -21,8 +24,3 @@
 
 - **의존성 갱신:** hololive-api의 `shared-go/sqlite`를 v1.0.3으로 올렸습니다(적체 중 inbox claim이 head마다 pending 인덱스를 훑지 않게 한 수정). 간접 의존성 `gorilla/websocket`은 v1.5.3의 GO-2026-6278(WebSocket mask key를 약한 난수로 만듦)이 고쳐진 커밋 `v1.5.4-0.20240701034025-d67f41855da4`로 고정했습니다. 정식 수정 tag는 아직 없고, `google.golang.org/genai`를 거쳐 들어오며 코드가 취약 함수를 호출하지는 않습니다. po-sandbox npm lockfile의 전이 의존성(`lru-cache` 11.5.4, `tldts` 7.6.3)을 갱신했습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.31, hololive-api 1.2.23. migration이 없습니다. hololive-api는 다시 빌드해 단일 서비스 배포 helper로 교체합니다. po-sandbox lockfile이 바뀌어 collector c와 PO issuer는 `po-central-cutover.sh c`로, 그 뒤 iris-seoul collector b는 `po-central-cutover.sh b`로 다시 배포합니다. hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
-
-## r1.2.30 - 2026-11-30
-
-- **확정 일정 포스터 주별 목록:** 관리 API `GET /api/holo/schedule-posters`가 `status=confirmed`와 함께 선택 query `weekStart`(JST 날짜)를 받습니다. 주 범위가 그 날짜부터 7일과 겹치는 확정본을 주 시작일, 채널 ID, id 순으로 100건까지 돌려주며(`queries/list_week.sql`), `weekStart`가 없으면 지금처럼 상태별 최근 50건입니다. 관리 API 계약에 query가 추가되고 `SchedulePosterList.posters`의 `maxItems`가 100으로 늘었습니다. 옛 hololive-api는 `weekStart`가 든 요청을 400으로 거절하므로 hololive-api를 먼저 배포한 뒤 iris-console gateway와 Android 앱을 배포합니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.30, hololive-api 1.2.22. migration이 없어 hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector, PO issuer는 바뀌지 않아 다시 배포하지 않습니다.
