@@ -1,6 +1,6 @@
 # 알람 발송: 오래된 선점 조회가 완료 행을 되살리는 경합
 
-동기화 커밋: 5a3bb90c9a72c7249e95dc937dd88f7f08f7d97b
+동기화 커밋: fd0bed001127a8d4f2e75aa8fa1560ae30e9021f
 
 epoch 4 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유일성, 상태 제약을 보존한다. `ClaimDue`의 최종 UPDATE는 대상 delivery의 최신 상태가 `pending`·`retry`인지 다시 검사한다. 이 검사로 다중 소비자 사이의 오래된 스냅샷 경합(H1)을 막는다. 같은 UPDATE는 스냅샷 뒤 행 버전(`xmin`)이 바뀐 행을 DB 시각 기준으로 due일 때만 선점한다. 기본 설정은 다섯 속성을 모두 검사하며 1,830개 생성, 650개 고유, 대기 0으로 통과한다.
 
@@ -51,3 +51,5 @@ TLC_WORKERS=2 bash /home/kapu/work/iris-stack/tools/lint/verify-tools.sh tlc "$m
 단위 1개, 멤버 1개, 서로 다른 소비자 2명이며 각자 한 번만 `ClaimDue`를 호출한다. 요청·방·attempt·멤버십은 고정하고 `next_attempt_at`은 처음에 due이고 회수가 그 시각으로 다시 예약한다. DB 시각 0~2, TTL과 격리 간격은 각각 1틱이다. 같은 요청과 소유자의 읽기만 수행하는 준비 단계는 발송 진입 직전 성공하는 경우로 투영했다. 단위 행을 선점한 구간을 별도 모델링하며, 나머지 쓰기는 최종 조건 검사·갱신 효과로 표현한다. 읽기 fence 미스·시간 초과·프로세스 중단의 무변화는 대기로도 표현할 수 있다. 이 모델은 모든 PostgreSQL 실행 계획이나 고립 수준의 시뮬레이터가 아니다.
 
 `sent`는 Iris 요청 수락 정산이지 방 도착 확인이 아니다. `sending` 도중 중단하면 격리할 수 있으므로 무조건적인 최소 한 번 전달도 약속하지 않는다. 여러 멤버의 부분 성공, 재발급·handoff, 사용자에게 보인 메시지 수와 공급자 멱등성은 검증하지 않았다. 특히 `internal/egress/youtubedispatch/store/queries/{transition_claim_pending,delivery_ready_predicate}.sql`은 다른 `youtube_notification_delivery` 테이블의 `row_version`·상태 판정·delivery 자체 행 잠금을 사용하는 별도 경로다. 이 발견이나 통과 결과를 그 코드에 일반화하면 안 된다.
+
+봇 계정이 없는 방의 처리(`D/queries/handoff_room_not_joined.sql`, `D/queries/insert_delivery_batch.sql`의 `kakao_room_delivery_pauses` 조회)는 delivery를 `cancelled`로 끝낸다. `D/queries/claim_due.sql`은 `pending`·`retry`만 선점하므로 이 행은 `sent`와 같이 다시 선점되지 않는다. handoff 정산 자체는 위와 같이 모델 밖이다.
