@@ -78,7 +78,7 @@ func (s *Store) PendingPosts(ctx context.Context, schedule PublishedSchedule, li
 			rowsAt   *time.Time
 		)
 
-		scanErr := row.Scan(&post.ID, &post.PostedAt, &post.Body, &post.Status, &post.CreatedAt, &posterID, &rowsAt)
+		scanErr := row.Scan(&post.ID, &post.PostedAt, &post.Body, &post.Status, &post.Kind, &post.CreatedAt, &posterID, &rowsAt)
 		if posterID != nil && rowsAt != nil {
 			post.MatchedPosterID, post.MatchedRowsAt = *posterID, *rowsAt
 		}

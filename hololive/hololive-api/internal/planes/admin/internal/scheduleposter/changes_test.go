@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -171,7 +172,8 @@ func (f *fakeChangeStore) InsertPosts(_ context.Context, posterID int64, posts [
 
 	var inserted int64
 
-	for _, post := range posts {
+	for i := range posts {
+		post := posts[i]
 		if f.findFor(posterID, post.ID) == nil {
 			post.Status, post.CreatedAt = posterstore.PostUnjudged, f.now
 			f.posts = append(f.posts, &ledgerPost{Post: post, poster: posterID})
@@ -197,7 +199,7 @@ func (f *fakeChangeStore) RecordDecision(_ context.Context, channelID string, po
 	}
 
 	f.decisions[postID] = decision
-	post.Status, post.reason = decision.Status, decision.Reason
+	post.Status, post.Kind, post.reason = decision.Status, decision.Kind, decision.Reason
 
 	return true, nil
 }
@@ -328,13 +330,33 @@ func (f *fakeMatcher) matchPost(_ context.Context, prompt string) ([]matchItem, 
 }
 
 type fakeChangeTranslator struct {
-	out     []translatedRow
-	err     error
-	prompts []string
+	mu             sync.Mutex
+	extract        []extractedRow
+	extractErr     error
+	extractCalls   int
+	extractPrompts []string
+	out            []translatedRow
+	err            error
+	prompts        []string
 }
 
-func (*fakeChangeTranslator) extractRows(context.Context, source, string) ([]extractedRow, usage, error) {
-	return nil, usage{}, errors.New("unexpected row extraction")
+func (f *fakeChangeTranslator) extractRows(_ context.Context, _ source, prompt string) ([]extractedRow, usage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.extractCalls++
+
+	f.extractPrompts = append(f.extractPrompts, prompt)
+
+	if f.extractErr != nil {
+		return nil, usage{}, f.extractErr
+	}
+
+	if f.extract == nil {
+		return nil, usage{}, errors.New("unexpected row extraction")
+	}
+
+	return f.extract, fakeUsage, nil
 }
 
 func (f *fakeChangeTranslator) translateRows(_ context.Context, prompt string) ([]translatedRow, usage, error) {
@@ -346,6 +368,8 @@ func (f *fakeChangeTranslator) translateRows(_ context.Context, prompt string) (
 type fakeStatuses struct {
 	pages   map[string]statusPage
 	errs    map[string]error
+	images  map[string]source
+	imgErrs map[string]error
 	cursors []string
 }
 
@@ -363,7 +387,15 @@ func (f *fakeStatuses) statuses(_ context.Context, userID, cursor string) (statu
 	return f.pages[cursor], nil
 }
 
-func (*fakeStatuses) image(context.Context, string) (source, error) {
+func (f *fakeStatuses) image(_ context.Context, rawURL string) (source, error) {
+	if err := f.imgErrs[rawURL]; err != nil {
+		return source{}, err
+	}
+
+	if img, ok := f.images[rawURL]; ok {
+		return img, nil
+	}
+
 	return source{}, errors.New("unexpected image fetch")
 }
 
@@ -1440,4 +1472,180 @@ func TestDetectChangesCountsPostsAndCycles(t *testing.T) {
 	f.tickStoreError(t)
 
 	require.Equal(t, []float64{0, 0, 0, 0, 0, 1}, delta(before), "판별 단계의 저장소 오류도 같다")
+}
+
+func photoStatus(id int64, postedAt time.Time, text, photoURL string) status {
+	item := xStatus(id, postedAt, text)
+
+	item.Media = jsontext.Value(`{"photos":[{"url":"` + photoURL + `"}]}`)
+
+	return item
+}
+
+func midWeekPosterFixture(photoURL, tweetText string) (*changeFixture, *fakeJudge) {
+	item := photoStatus(201, at("2026-11-10 14:10"), tweetText, photoURL)
+	f := newChangeFixture(item)
+
+	f.store.schedule.Rows = []posterstore.Row{
+		{Ordinal: 1, Day: utcDate(nov9), Start: "20:30", Status: posterstore.RowPlanned, SourceText: "セリフ読み ホロドリ配信", TitleKo: "대사 읽기 홀로도리 방송"},
+		{Ordinal: 2, Day: utcDate("2026-11-10"), Start: "09:00", Status: posterstore.RowPlanned, SourceText: "朝活", TitleKo: "아침 방송"},
+		{Ordinal: 3, Day: utcDate(chatDate), Start: "20:30", Status: posterstore.RowPlanned, SourceText: "??? 同時視聴 / with アソビ★まわり隊！", TitleKo: "??? 동시시청"},
+		{Ordinal: 4, Day: utcDate("2026-11-14"), Status: posterstore.RowTentative, SourceText: "夜 / ???", TitleKo: "???"},
+	}
+	f.sources.images = map[string]source{photoURL: {MIME: mimeJPEG, Data: []byte("weekly-img")}}
+
+	judge := &fakeJudge{
+		scores:  map[string]posterScores{"weekly-img": certain},
+		periods: map[string]printedPeriod{"weekly-img": thisWeek},
+	}
+
+	f.service.judge = judge
+	f.classifier.kinds = map[string]string{tweetText: postKindWeekly}
+	f.translator.extract = []extractedRow{
+		{Date: nov9, Start: new("20:30"), Status: posterstore.RowPlanned, Text: "ホロドリ セリフ読み配信"},
+		{Date: "2026-11-10", Start: new("09:00"), Status: posterstore.RowPlanned, Text: "朝活雑談"},
+		{Date: chatDate, Start: new("19:00"), Status: posterstore.RowPlanned, Text: "??? 同時視聴 with アソビ★まわり隊！"},
+		{Date: "2026-11-14", Start: new("21:00"), Status: posterstore.RowPlanned, Text: "Poly Bridge3"},
+	}
+	f.matcher.items = map[string][]matchItem{
+		tweetText: {
+			{Row: new(3), Date: chatDate, Start: new("19:00"), Status: posterstore.RowPlanned, Evidence: "2026-11-12 19:00 (planned) ??? 同時視聴 with アソビ★まわり隊！"},
+			{Row: new(4), Date: "2026-11-14", Start: new("21:00"), Status: posterstore.RowPlanned, Text: "Poly Bridge3", Evidence: "2026-11-14 21:00 (planned) Poly Bridge3"},
+		},
+	}
+	f.translator.out = []translatedRow{{Index: 1, TitleKo: "Poly Bridge 3"}}
+
+	return f, judge
+}
+
+func TestDetectChangesExtractsAndAppliesMidWeekWeeklyPosterDiff(t *testing.T) {
+	t.Parallel()
+
+	const (
+		photoURL  = "https://pbs.twimg.com/media/HYbdfvobcAAVSD0.jpg?name=orig"
+		tweetText = "🌟週間スケジュール🌟\n11/9(月) ～ 11/15(日)"
+	)
+
+	f, judge := midWeekPosterFixture(photoURL, tweetText)
+
+	f.tick(t)
+
+	require.Equal(t, []string{tweetText}, f.classifier.calls, "분류기에는 첨부 사진 줄을 뺀 본문만 넘긴다")
+	require.Equal(t, []string{"weekly-img"}, judge.judged)
+	require.Equal(t, []string{"weekly-img"}, judge.read)
+	require.Equal(t, extractRuns, f.translator.extractCalls)
+	require.Len(t, f.matcher.prompts, 1)
+
+	_, updatedSection, found := strings.CutLast(f.matcher.prompts[0], "Updated weekly schedule poster rows:\n")
+	require.True(t, found)
+	require.NotContains(t, updatedSection, nov9, "지난 날 행은 대조 입력에서 뺀다")
+	require.NotContains(t, updatedSection, "2026-11-10 09:00", "게시 시각보다 이른 당일 방송도 대조 입력에서 뺀다")
+	require.NotContains(t, f.matcher.prompts[0], photoURL)
+	require.Len(t, f.translator.prompts, 1)
+	require.Contains(t, f.translator.prompts[0], "Poly Bridge3")
+	require.Len(t, f.store.matches, 1)
+	require.Equal(t, posterstore.PostMatched, f.store.matches[0].result.Status)
+	require.Len(t, f.store.matches[0].result.Changes, 2)
+
+	first, second := f.store.matches[0].result.Changes[0], f.store.matches[0].result.Changes[1]
+	require.Equal(t, posterstore.ChangeTimeChanged, first.Kind)
+	require.Equal(t, 3, first.Slot)
+	require.Equal(t, new("19:00"), first.Start)
+	require.Empty(t, first.TitleKo)
+
+	require.Equal(t, posterstore.ChangeConfirmed, second.Kind)
+	require.Equal(t, 4, second.Slot)
+	require.Equal(t, new("21:00"), second.Start)
+	require.Equal(t, "Poly Bridge 3", second.TitleKo)
+}
+
+func TestDetectChangesSkipsNextWeekPosterPostedMidWeek(t *testing.T) {
+	t.Parallel()
+
+	const (
+		photoURL  = "https://pbs.twimg.com/media/nextweek.jpg?name=orig"
+		tweetText = "来週のスケジュール！ 11/16〜11/22"
+	)
+
+	item := photoStatus(202, at("2026-11-14 20:00"), tweetText, photoURL)
+	f := newChangeFixture(item)
+
+	f.sources.images = map[string]source{photoURL: {MIME: mimeJPEG, Data: []byte("next-week-img")}}
+
+	judge := &fakeJudge{
+		scores: map[string]posterScores{"next-week-img": certain},
+		periods: map[string]printedPeriod{
+			"next-week-img": {FirstMonth: 11, FirstDay: 16, FirstWeekday: 1, LastMonth: 11, LastDay: 22, LastWeekday: 7},
+		},
+	}
+
+	f.service.judge = judge
+	f.classifier.kinds = map[string]string{tweetText: postKindWeekly}
+
+	f.tick(t)
+
+	require.Equal(t, []string{"next-week-img"}, judge.judged)
+	require.Equal(t, []string{"next-week-img"}, judge.read)
+	require.Zero(t, f.translator.extractCalls, "다른 주 포스터는 행 추출을 부르지 않는다")
+	require.Empty(t, f.matcher.prompts)
+	require.Len(t, f.store.matches, 1)
+	require.Equal(t, posterstore.PostMatched, f.store.matches[0].result.Status)
+	require.Empty(t, f.store.matches[0].result.Changes)
+}
+
+func TestDetectChangesFallsBackToTextMatchWhenPhotoIsNotAWeeklyPoster(t *testing.T) {
+	t.Parallel()
+
+	const (
+		photoURL  = "https://pbs.twimg.com/media/thumb.jpg?name=orig"
+		tweetText = "今週の配信は21:30からに変更！"
+	)
+
+	item := photoStatus(203, at("2026-11-11 15:00"), tweetText, photoURL)
+	f := newChangeFixture(item)
+
+	f.sources.images = map[string]source{photoURL: {MIME: mimeJPEG, Data: []byte("thumb-img")}}
+
+	judge := &fakeJudge{
+		scores: map[string]posterScores{"thumb-img": {schedule: 0.2, oneWeek: 0.1, oneStreamer: 0.9}},
+	}
+
+	f.service.judge = judge
+	f.classifier.kinds = map[string]string{tweetText: "change"}
+	f.matcher.items = map[string][]matchItem{
+		tweetText: {{Row: new(1), Date: chatDate, Start: new("21:30"), Status: posterstore.RowPlanned, Evidence: "21:30からに変更"}},
+	}
+
+	f.tick(t)
+
+	require.Equal(t, []string{"thumb-img"}, judge.judged)
+	require.Empty(t, judge.read)
+	require.Zero(t, f.translator.extractCalls)
+	require.Len(t, f.matcher.prompts, 1)
+	require.True(t, strings.HasPrefix(f.matcher.prompts[0], matchPromptTemplate), "주간 포스터가 아니면 일반 텍스트 대응 지시문을 쓴다")
+	require.NotContains(t, f.matcher.prompts[0], photoURL)
+	require.Len(t, f.store.matches, 1)
+	require.Len(t, f.store.matches[0].result.Changes, 1)
+	require.Equal(t, posterstore.ChangeTimeChanged, f.store.matches[0].result.Changes[0].Kind)
+}
+
+func TestDetectChangesPausesOnWeeklyPosterReviewServiceError(t *testing.T) {
+	t.Parallel()
+
+	const (
+		photoURL  = "https://pbs.twimg.com/media/retry.jpg?name=orig"
+		tweetText = "週間スケジュール 11/9〜11/15"
+	)
+
+	item := photoStatus(204, at("2026-11-10 14:00"), tweetText, photoURL)
+	f := newChangeFixture(item)
+
+	f.sources.images = map[string]source{photoURL: {MIME: mimeJPEG, Data: []byte("retry-img")}}
+	f.service.judge = &fakeJudge{errs: map[string]error{"retry-img": fmt.Errorf("%w: HTTP 429", errReviewUnavailable)}}
+	f.classifier.kinds = map[string]string{tweetText: postKindWeekly}
+
+	f.tick(t)
+
+	require.Equal(t, posterstore.PostRelevant, f.store.status(204), "서비스 오류면 글을 닫지 않고 다음 주기에 다시 시도한다")
+	require.Empty(t, f.store.matches)
 }

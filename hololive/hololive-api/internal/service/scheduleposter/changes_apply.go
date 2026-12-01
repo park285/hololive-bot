@@ -68,6 +68,7 @@ const (
 	MaxPostChars       = 4000
 	MaxChangeItems     = 20
 	MaxChangeTextChars = 500
+	AttachedPhotoHead  = "\n\nAttached photo: "
 )
 
 const (
@@ -81,9 +82,34 @@ type Post struct {
 	PostedAt        time.Time
 	Body            string
 	Status          PostStatus
+	Kind            string
 	CreatedAt       time.Time
 	MatchedPosterID int64
 	MatchedRowsAt   time.Time
+}
+
+func SplitAttachedPhoto(body string) (string, string) {
+	before, after, ok := strings.CutLast(body, AttachedPhotoHead)
+	if !ok {
+		return body, ""
+	}
+
+	line, rest, hasRest := strings.Cut(after, "\n")
+
+	photo := strings.TrimSpace(line)
+	if photo == "" || strings.ContainsAny(photo, " \t\r") {
+		return body, ""
+	}
+
+	if !hasRest {
+		return before, photo
+	}
+
+	if rest = strings.TrimPrefix(rest, "\n"); rest == "" {
+		return before, photo
+	}
+
+	return before + "\n\n" + rest, photo
 }
 
 type PostDecision struct {

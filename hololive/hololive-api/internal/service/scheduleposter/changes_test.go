@@ -53,8 +53,8 @@ func pendingPostIDs(t *testing.T, store *scheduleposter.Store, schedule schedule
 	require.NoError(t, err)
 
 	ids := make([]int64, 0, len(posts))
-	for _, item := range posts {
-		ids = append(ids, item.ID)
+	for i := range posts {
+		ids = append(ids, posts[i].ID)
 	}
 
 	return ids
