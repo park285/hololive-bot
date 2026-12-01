@@ -3,10 +3,8 @@ package formatter
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/park285/shared-go/core/stringutil"
 
@@ -154,40 +152,6 @@ func (f *ResponseFormatter) ChannelSchedule(ctx context.Context, channel *domain
 	data := f.channelScheduleTemplateData(ctx, channel, streams, days)
 
 	return f.renderResponse(ctx, domain.TemplateKeyCmdChannelSchedule, data, data.ChannelName != "" && templateview.ShouldFoldItems(len(data.Streams)))
-}
-
-type ChannelStreams struct {
-	Channel *domain.Channel
-	Streams []*domain.Stream
-}
-
-func (f *ResponseFormatter) ChannelSchedules(ctx context.Context, schedules []ChannelStreams, days, maxChars int) []string {
-	var (
-		messages []string
-		shown    int
-	)
-
-	sections := make([]string, 0, len(schedules))
-
-	for i := range schedules {
-		data := f.channelScheduleTemplateData(ctx, schedules[i].Channel, schedules[i].Streams, days)
-		section := f.renderResponse(ctx, domain.TemplateKeyCmdChannelSchedule, data, false)
-
-		if len(sections) > 0 && utf8.RuneCountInString(f.channelSchedulesMessage(append(slices.Clip(sections), section), shown+len(data.Streams))) > maxChars {
-			messages = append(messages, f.channelSchedulesMessage(sections, shown))
-			sections, shown = sections[:0], 0
-		}
-
-		sections = append(sections, section)
-
-		shown += len(data.Streams)
-	}
-
-	return append(messages, f.channelSchedulesMessage(sections, shown))
-}
-
-func (f *ResponseFormatter) channelSchedulesMessage(sections []string, shown int) string {
-	return f.foldSeeMore(strings.Join(sections, "\n\n"), templateview.ShouldFoldItems(shown))
 }
 
 func (f *ResponseFormatter) channelScheduleTemplateData(ctx context.Context, channel *domain.Channel, streams []*domain.Stream, days int) channelScheduleTemplateData {
