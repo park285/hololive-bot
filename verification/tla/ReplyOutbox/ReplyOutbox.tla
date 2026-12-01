@@ -12,15 +12,16 @@ Ready == {"pending", "retryable", "unknown"}
 InFlight == {"submitting", "accepted"}
 Statuses == Active \cup {"handoff_completed", "dead", "conflict", "manual_review", "discarded"}
 DispatchResults == {"accepted", "unknown", "invalid", "retryable", "fatal"}
-IrisStates == {"completed", "failed", "pending", "unknown"}
+IrisStates == {"none", "pending", "completed", "failed"}
+Verdicts == {"none", "completed", "failed"}
 NoSub == [row |-> 1, ph |-> "free", att |-> 0, res |-> "none"]
 NoChk == [row |-> 1, ph |-> "free", fresh |-> FALSE, req |-> 0, att |-> 0, grants |-> 0, hexp |-> FALSE]
 
-VARIABLES st, tok, att, grants, req, expired, sub, chk, granted, staleSubmit, staleCheck, lateClaim
+VARIABLES st, tok, att, grants, req, expired, sub, chk, iris, granted, holding, verdict, attAtHorizon
 
-vars == <<st, tok, att, grants, req, expired, sub, chk, granted, staleSubmit, staleCheck, lateClaim>>
+vars == <<st, tok, att, grants, req, expired, sub, chk, iris, granted, holding, verdict, attAtHorizon>>
 rowVars == <<st, tok, att, grants, req>>
-ghostVars == <<granted, staleSubmit, staleCheck, lateClaim>>
+ghostVars == <<granted, holding, verdict, attAtHorizon>>
 
 Init ==
     /\ st = [r \in Rows |-> "pending"]
@@ -31,10 +32,11 @@ Init ==
     /\ expired = [r \in Rows |-> FALSE]
     /\ sub = [t \in Tokens |-> NoSub]
     /\ chk = [c \in Checks |-> NoChk]
+    /\ iris = [q \in Tokens |-> "none"]
     /\ granted = [r \in Rows |-> FALSE]
-    /\ staleSubmit = FALSE
-    /\ staleCheck = FALSE
-    /\ lateClaim = FALSE
+    /\ holding = [t \in Tokens |-> FALSE]
+    /\ verdict = [r \in Rows |-> "none"]
+    /\ attAtHorizon = [r \in Rows |-> 0]
 
 Eligible(r) == st[r] \in Ready /\ \A p \in Rows : p < r => st[p] \notin PredecessorBlocking
 
@@ -48,7 +50,7 @@ ClaimSafetyReview(r) ==
     /\ st' = [st EXCEPT ![r] = "manual_review"]
     /\ tok' = [tok EXCEPT ![r] = 0]
     /\ chk' = Touched(r)
-    /\ UNCHANGED <<att, grants, req, expired, sub, ghostVars>>
+    /\ UNCHANGED <<att, grants, req, expired, sub, iris, ghostVars>>
 
 Claim(t, r) ==
     /\ sub[t].ph = "free"
@@ -59,43 +61,48 @@ Claim(t, r) ==
     /\ att' = [att EXCEPT ![r] = @ + 1]
     /\ chk' = Touched(r)
     /\ sub' = [sub EXCEPT ![t] = [row |-> r, ph |-> "sending", att |-> att[r] + 1, res |-> "none"]]
-    /\ lateClaim' = (lateClaim \/ expired[r])
-    /\ UNCHANGED <<grants, req, expired, granted, staleSubmit, staleCheck>>
+    /\ holding' = [holding EXCEPT ![t] = TRUE]
+    /\ UNCHANGED <<grants, req, expired, iris, granted, verdict, attAtHorizon>>
 
 Dispatch(t) ==
     /\ sub[t].ph = "sending"
     /\ \E res \in DispatchResults : sub' = [sub EXCEPT ![t].ph = "result", ![t].res = res]
-    /\ UNCHANGED <<rowVars, expired, chk, ghostVars>>
+    /\ UNCHANGED <<rowVars, expired, chk, iris, ghostVars>>
 
 DispatchStatus(res, a) ==
     CASE res = "accepted" -> "accepted"
       [] res = "unknown" -> IF a >= MaxAttempts THEN "manual_review" ELSE "unknown"
       [] res = "invalid" -> "manual_review"
-      [] res = "permanent" -> "conflict"
       [] res = "retryable" -> IF a >= MaxAttempts THEN "dead" ELSE "retryable"
       [] OTHER -> "dead"
 
 SettleSubmit(t) ==
     LET r == sub[t].row
         status == DispatchStatus(sub[t].res, sub[t].att)
+        reuse == req[r] # 0 /\ iris[req[r]] \in {"pending", "completed"}
     IN
     /\ sub[t].ph = "result"
     /\ sub' = [sub EXCEPT ![t].ph = "done"]
+    /\ holding' = [holding EXCEPT ![t] = FALSE]
     /\ IF tok[r] = t /\ st[r] = "submitting"
           THEN /\ st' = [st EXCEPT ![r] = status]
                /\ tok' = [tok EXCEPT ![r] = 0]
                /\ chk' = Touched(r)
-               /\ req' = IF status = "accepted" THEN [req EXCEPT ![r] = t] ELSE req
-               /\ staleSubmit' = (staleSubmit \/ tok[r] # t)
-          ELSE UNCHANGED <<st, tok, chk, req, staleSubmit>>
-    /\ UNCHANGED <<att, grants, expired, granted, staleCheck, lateClaim>>
+               /\ IF status = "accepted" /\ ~reuse
+                     THEN /\ req' = [req EXCEPT ![r] = t]
+                          /\ iris' = [iris EXCEPT ![t] = "pending"]
+                          /\ verdict' = [verdict EXCEPT ![r] = "none"]
+                     ELSE UNCHANGED <<req, iris, verdict>>
+          ELSE UNCHANGED <<st, tok, chk, req, iris, verdict>>
+    /\ UNCHANGED <<att, grants, expired, granted, attAtHorizon>>
 
 ReclaimExpired(r) ==
     /\ st[r] = "submitting"
     /\ st' = [st EXCEPT ![r] = IF ~expired[r] /\ att[r] < MaxAttempts + grants[r] THEN "pending" ELSE "manual_review"]
     /\ tok' = [tok EXCEPT ![r] = 0]
     /\ chk' = Touched(r)
-    /\ UNCHANGED <<att, grants, req, expired, sub, ghostVars>>
+    /\ holding' = [holding EXCEPT ![tok[r]] = FALSE]
+    /\ UNCHANGED <<att, grants, req, expired, sub, iris, granted, verdict, attAtHorizon>>
 
 HandoffClaim(c, r) ==
     /\ chk[c].ph = "free"
@@ -105,13 +112,12 @@ HandoffClaim(c, r) ==
                     THEN [row |-> r, ph |-> "checking", fresh |-> TRUE, req |-> req[r],
                           att |-> att[r], grants |-> grants[r], hexp |-> expired[r]]
                     ELSE Touched(r)[d]]
-    /\ UNCHANGED <<st, tok, att, grants, req, expired, sub, ghostVars>>
+    /\ UNCHANGED <<st, tok, att, grants, req, expired, sub, iris, ghostVars>>
 
-HandoffDecision(k, iris) ==
-    CASE iris = "completed" -> "handoff_completed"
-      [] iris = "room_not_joined" -> "dead"
-      [] iris = "failed" -> IF ~k.hexp /\ k.att < MaxAttempts + k.grants THEN "retryable" ELSE "dead"
-      [] iris = "pending" -> "reschedule"
+HandoffDecision(k, obs) ==
+    CASE obs = "completed" -> "handoff_completed"
+      [] obs = "failed" -> IF ~k.hexp /\ k.att < MaxAttempts + k.grants THEN "retryable" ELSE "dead"
+      [] obs = "pending" -> "reschedule"
       [] OTHER -> "manual_review"
 
 HandoffSettle(c) ==
@@ -119,15 +125,15 @@ HandoffSettle(c) ==
         r == k.row
     IN
     /\ k.ph = "checking"
-    /\ \E iris \in IrisStates :
-          LET decision == HandoffDecision(k, iris) IN
+    /\ \E obs \in {iris[k.req], "unknown"} :
+          LET decision == HandoffDecision(k, obs) IN
           IF st[r] = "accepted" /\ tok[r] = 0 /\ k.fresh /\ req[r] = k.req
              THEN /\ st' = IF decision = "reschedule" THEN st ELSE [st EXCEPT ![r] = decision]
                   /\ chk' = [d \in Checks |-> IF d = c THEN [chk[c] EXCEPT !.ph = "done"] ELSE Touched(r)[d]]
-                  /\ staleCheck' = (staleCheck \/ req[r] # k.req)
+                  /\ verdict' = IF obs \in {"completed", "failed"} THEN [verdict EXCEPT ![r] = obs] ELSE verdict
              ELSE /\ chk' = [chk EXCEPT ![c].ph = "done"]
-                  /\ UNCHANGED <<st, staleCheck>>
-    /\ UNCHANGED <<tok, att, grants, req, expired, sub, granted, staleSubmit, lateClaim>>
+                  /\ UNCHANGED <<st, verdict>>
+    /\ UNCHANGED <<tok, att, grants, req, expired, sub, iris, granted, holding, attAtHorizon>>
 
 GrantReplay(r) ==
     /\ st[r] = "manual_review"
@@ -137,18 +143,24 @@ GrantReplay(r) ==
     /\ grants' = [grants EXCEPT ![r] = @ + 1]
     /\ chk' = Touched(r)
     /\ granted' = [granted EXCEPT ![r] = TRUE]
-    /\ UNCHANGED <<att, req, expired, sub, staleSubmit, staleCheck, lateClaim>>
+    /\ UNCHANGED <<att, req, expired, sub, iris, holding, verdict, attAtHorizon>>
 
 HorizonPasses(r) ==
     /\ att[r] >= 1
     /\ ~expired[r]
     /\ expired' = [expired EXCEPT ![r] = TRUE]
-    /\ UNCHANGED <<rowVars, sub, chk, ghostVars>>
+    /\ attAtHorizon' = [attAtHorizon EXCEPT ![r] = att[r]]
+    /\ UNCHANGED <<rowVars, sub, chk, iris, granted, holding, verdict>>
+
+IrisFinishes(q) ==
+    /\ iris[q] = "pending"
+    /\ \E s \in {"completed", "failed"} : iris' = [iris EXCEPT ![q] = s]
+    /\ UNCHANGED <<rowVars, expired, sub, chk, ghostVars>>
 
 Next ==
     \/ \E r \in Rows : ClaimSafetyReview(r) \/ ReclaimExpired(r) \/ GrantReplay(r) \/ HorizonPasses(r)
     \/ \E t \in Tokens, r \in Rows : Claim(t, r)
-    \/ \E t \in Tokens : Dispatch(t) \/ SettleSubmit(t)
+    \/ \E t \in Tokens : Dispatch(t) \/ SettleSubmit(t) \/ IrisFinishes(t)
     \/ \E c \in Checks, r \in Rows : HandoffClaim(c, r)
     \/ \E c \in Checks : HandoffSettle(c)
 
@@ -163,17 +175,22 @@ TypeOK ==
     /\ expired \in [Rows -> BOOLEAN]
     /\ \A t \in Tokens : sub[t].row \in Rows /\ sub[t].ph \in {"free", "sending", "result", "done"}
     /\ \A c \in Checks : chk[c].row \in Rows /\ chk[c].ph \in {"free", "checking", "done"} /\ chk[c].fresh \in BOOLEAN
+    /\ iris \in [Tokens -> IrisStates]
     /\ granted \in [Rows -> BOOLEAN]
-    /\ staleSubmit \in BOOLEAN /\ staleCheck \in BOOLEAN /\ lateClaim \in BOOLEAN
+    /\ holding \in [Tokens -> BOOLEAN]
+    /\ verdict \in [Rows -> Verdicts]
+    /\ attAtHorizon \in [Rows -> 0..3]
 
-SubmitSettlementFenced == ~staleSubmit
+ClaimHolderKeepsRow ==
+    \A t \in Tokens : holding[t] => st[sub[t].row] = "submitting" /\ tok[sub[t].row] = t
 
-HandoffSettlementFenced == ~staleCheck
+HandoffVerdictMatchesIris ==
+    \A r \in Rows : verdict[r] # "none" => iris[req[r]] = verdict[r]
 
 RoomOrder ==
     \A p, r \in Rows : (p < r /\ st[r] \in InFlight /\ st[p] \in Active) => granted[p]
 
 AttemptsBounded == \A r \in Rows : att[r] <= MaxAttempts + grants[r]
 
-NoClaimAfterHorizon == ~lateClaim
+NoAttemptAfterHorizon == \A r \in Rows : expired[r] => att[r] = attAtHorizon[r]
 ====
