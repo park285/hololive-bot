@@ -37,6 +37,7 @@ func defaultYouTubePlaneRetentionConfig() YouTubePlaneRetentionConfig {
 		ScheduleSnapshotAge:   14 * youtubePlaneRetentionDay,
 		ChannelLiveCheckAge:   2 * youtubePlaneRetentionDay,
 		VideoLiveCheckAge:     2 * youtubePlaneRetentionDay,
+		RepeatObservationAge:  youtubePlaneRetentionDay,
 	}
 }
 
@@ -90,6 +91,7 @@ func youtubePlaneRetentionAgeEnvs(retention *YouTubePlaneRetentionConfig) []yout
 		{"YOUTUBE_PLANE_RETENTION_SCHEDULE_SNAPSHOT_DAYS", &retention.ScheduleSnapshotAge},
 		{"YOUTUBE_PLANE_RETENTION_CHANNEL_LIVE_CHECK_DAYS", &retention.ChannelLiveCheckAge},
 		{"YOUTUBE_PLANE_RETENTION_VIDEO_LIVE_CHECK_DAYS", &retention.VideoLiveCheckAge},
+		{"YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS", &retention.RepeatObservationAge},
 	}
 }
 
@@ -154,6 +156,7 @@ func validateRetentionAges(cfg *YouTubePlaneRetentionConfig) error {
 		{"schedule snapshot", cfg.ScheduleSnapshotAge},
 		{"channel live check", cfg.ChannelLiveCheckAge},
 		{"video live check", cfg.VideoLiveCheckAge},
+		{"repeat observation", cfg.RepeatObservationAge},
 	}
 	for _, item := range ages {
 		if err := validateRetentionAge(item.name, item.age); err != nil {

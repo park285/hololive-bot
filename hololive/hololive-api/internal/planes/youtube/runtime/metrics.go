@@ -81,6 +81,7 @@ const (
 	projectionRetentionTargetsTable     = "youtube_collection_targets"
 	projectionRetentionGenerationsTable = "youtube_collection_projection_generations"
 	retentionUnknownTable               = "none"
+	sourceRetentionTable                = "source_observations"
 )
 
 var youtubeRetentionTables = slices.Concat(sourceobservation.RetentionTables(), []string{

@@ -227,6 +227,7 @@ func setYouTubePlaneRetentionOverrideEnv(t *testing.T) {
 	t.Setenv("YOUTUBE_PLANE_RETENTION_SCHEDULE_SNAPSHOT_DAYS", "36")
 	t.Setenv("YOUTUBE_PLANE_RETENTION_CHANNEL_LIVE_CHECK_DAYS", "37")
 	t.Setenv("YOUTUBE_PLANE_RETENTION_VIDEO_LIVE_CHECK_DAYS", "38")
+	t.Setenv("YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS", "3")
 }
 
 func assertRetentionOverrideAuditAges(t *testing.T, retention YouTubePlaneRetentionConfig) {
@@ -254,6 +255,10 @@ func assertRetentionOverrideAuditAges(t *testing.T, retention YouTubePlaneRetent
 
 	if retention.ProjectionRetiredAge != 45*24*time.Hour {
 		t.Fatalf("projection retired age = %s", retention.ProjectionRetiredAge)
+	}
+
+	if retention.RepeatObservationAge != 3*24*time.Hour {
+		t.Fatalf("repeat observation age = %s", retention.RepeatObservationAge)
 	}
 }
 

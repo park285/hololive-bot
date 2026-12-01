@@ -24,6 +24,7 @@ type RetentionConfig struct {
 	LiveAbsenceSlotAge    time.Duration
 	ContentAbsenceSlotAge time.Duration
 	CheckpointHistoryAge  time.Duration
+	RepeatObservationAge  time.Duration
 	BatchSize             int
 }
 
@@ -56,7 +57,8 @@ func (c RetentionConfig) Validate() error {
 
 func (c RetentionConfig) hasNegativeAge() bool {
 	return c.QueueProcessedAge < 0 || c.QueueDLQAge < 0 || c.CollisionAge < 0 ||
-		c.LiveAbsenceSlotAge < 0 || c.ContentAbsenceSlotAge < 0 || c.CheckpointHistoryAge < 0
+		c.LiveAbsenceSlotAge < 0 || c.ContentAbsenceSlotAge < 0 || c.CheckpointHistoryAge < 0 ||
+		c.RepeatObservationAge < 0
 }
 
 func validateEvidenceAges(ages map[contract.ObservationKind]time.Duration) error {
@@ -131,7 +133,7 @@ func (r *Repository) retentionSteps(
 	cfg RetentionConfig,
 	now time.Time,
 ) []retentionStep {
-	return append([]retentionStep{
+	steps := append([]retentionStep{
 		{
 			table: "source_observation_queue",
 			age:   minPositiveDuration(cfg.QueueProcessedAge, cfg.QueueDLQAge),
@@ -175,6 +177,12 @@ func (r *Repository) retentionSteps(
 			},
 		},
 	}, r.auditRetentionSteps(ctx, cfg, now)...)
+
+	return append(steps, retentionStep{
+		table: "source_observation_repeats",
+		age:   cfg.RepeatObservationAge,
+		run:   func() (RetentionResult, error) { return r.deleteRepeatWindows(ctx, cfg, now) },
+	})
 }
 
 func (r *Repository) auditRetentionSteps(
@@ -300,6 +308,23 @@ func (r *Repository) deleteEvidenceWindows(ctx context.Context, cfg RetentionCon
 		return RetentionResult{}, nil
 	}
 
+	return runRetentionWindows(ctx, func() (evidenceWindow, error) {
+		return r.deleteRetentionWindow(ctx, repositoryRetentionDeleteEvidenceWindowSQL, kinds, cutoffs, cfg.BatchSize)
+	})
+}
+
+func (r *Repository) deleteRepeatWindows(ctx context.Context, cfg RetentionConfig, now time.Time) (RetentionResult, error) {
+	cutoff, ok := cutoffOrNil(now, cfg.RepeatObservationAge)
+	if !ok {
+		return RetentionResult{}, nil
+	}
+
+	return runRetentionWindows(ctx, func() (evidenceWindow, error) {
+		return r.deleteRetentionWindow(ctx, repositoryRetentionDeleteRepeatWindowSQL, cutoff, cfg.BatchSize)
+	})
+}
+
+func runRetentionWindows(ctx context.Context, deleteWindow func() (evidenceWindow, error)) (RetentionResult, error) {
 	deadline, bounded := ctx.Deadline()
 	budgetEnd := time.Now().Add(time.Until(deadline) / 2)
 
@@ -315,7 +340,7 @@ func (r *Repository) deleteEvidenceWindows(ctx context.Context, cfg RetentionCon
 
 		started := time.Now()
 
-		part, err := r.deleteEvidenceWindow(ctx, kinds, cutoffs, cfg.BatchSize)
+		part, err := deleteWindow()
 		if err != nil {
 			return out, err
 		}
@@ -345,19 +370,19 @@ type evidenceWindow struct {
 	traversalCompleted bool
 }
 
-func (r *Repository) deleteEvidenceWindow(ctx context.Context, kinds []string, cutoffs []time.Time, limit int) (evidenceWindow, error) {
+func (r *Repository) deleteRetentionWindow(ctx context.Context, query pgxdb.Statement, args ...any) (evidenceWindow, error) {
 	out, err := dbx.InPgxTxWithResult(ctx, r.pool, func(tx dbx.Tx) (evidenceWindow, error) {
 		var window evidenceWindow
 
-		if err := pgxdb.QueryRow(ctx, tx, repositoryRetentionDeleteEvidenceWindowSQL, kinds, cutoffs, limit).
+		if err := pgxdb.QueryRow(ctx, tx, query, args...).
 			Scan(&window.deleted, &window.passed, &window.traversalCompleted); err != nil {
-			return evidenceWindow{}, fmt.Errorf("delete source observation evidence: %w", err)
+			return evidenceWindow{}, fmt.Errorf("delete source observation retention window: %w", err)
 		}
 
 		return window, nil
 	})
 	if err != nil {
-		return evidenceWindow{}, fmt.Errorf("delete evidence transaction: %w", err)
+		return evidenceWindow{}, fmt.Errorf("delete retention window transaction: %w", err)
 	}
 
 	return out, nil

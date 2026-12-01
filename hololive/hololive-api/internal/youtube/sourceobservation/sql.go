@@ -90,6 +90,7 @@ var (
 	repositoryRetentionDeleteLiveAbsenceSlotsSQL    = mustSQL("repository_retention_delete_live_absence_slots.sql")
 	repositoryRetentionDeletePayloadsSQL            = mustSQL("repository_retention_delete_payloads.sql")
 	repositoryRetentionDeletePhotoVariantsSQL       = mustSQL("repository_retention_delete_photo_variants.sql")
+	repositoryRetentionDeleteRepeatWindowSQL        = mustSQL("repository_retention_delete_repeat_window.sql")
 	repositoryRetentionDeleteProfileEvidenceSQL     = mustSQL("repository_retention_delete_profile_evidence.sql")
 	repositoryRetentionDeleteProvenancesSQL         = mustSQL("repository_retention_delete_provenances.sql")
 	repositoryRetryExhaustedSQL                     = mustSQL("repository_retry_exhausted.sql")

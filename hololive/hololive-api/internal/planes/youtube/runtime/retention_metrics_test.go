@@ -54,12 +54,19 @@ func TestRetentionMetricsCountCommittedSourceWindowsOfFailedTick(t *testing.T) {
 	beforeDeleted, beforeFailures := testutil.ToFloat64(deleted), testutil.ToFloat64(failures)
 	beforeScanned, beforeTraversals := testutil.ToFloat64(youtubeRetentionSourceScannedTotal), testutil.ToFloat64(youtubeRetentionSourceTraversalsTotal)
 
+	repeats := youtubeRetentionDeletedTotal.WithLabelValues("source_observation_repeats")
+	beforeRepeats := testutil.ToFloat64(repeats)
+
 	recordRetentionTick(sourceobservation.RetentionResult{
-		Table: table, FailedTable: table, Deleted: 2,
-		ByTable: []sourceobservation.RetentionResult{{Table: table, Deleted: 2, Scanned: 1500, Traversals: 1}},
+		Table: table, FailedTable: table, Deleted: 7,
+		ByTable: []sourceobservation.RetentionResult{
+			{Table: table, Deleted: 2, Scanned: 1500, Traversals: 1},
+			{Table: "source_observation_repeats", Deleted: 5, Scanned: 700, Traversals: 1},
+		},
 	}, errors.New("later window failed"))
 
 	require.InDelta(t, beforeDeleted+2, testutil.ToFloat64(deleted), 0)
+	require.InDelta(t, beforeRepeats+5, testutil.ToFloat64(repeats), 0)
 	require.InDelta(t, beforeFailures+1, testutil.ToFloat64(failures), 0)
 	require.InDelta(t, beforeScanned+1500, testutil.ToFloat64(youtubeRetentionSourceScannedTotal), 0)
 	require.InDelta(t, beforeTraversals+1, testutil.ToFloat64(youtubeRetentionSourceTraversalsTotal), 0)

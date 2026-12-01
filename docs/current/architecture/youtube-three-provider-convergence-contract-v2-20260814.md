@@ -1415,7 +1415,7 @@ transaction 순서는 다음과 같다.
 5. canonical/provenance row를 필요한 최소 범위로 lock한다.
 6. reducer를 실행한다.
 7. canonical state와 notification intent를 멱등 key로 write한다.
-8. 정본 상태를 바꾼 결정만 `source_observation_applications`에 insert한다. 값이 같은 더 새 영상 관측, 바뀐 것이 없는 `REPLAY`, 채널 프로필·사진의 `RAW_RETAINED`는 남기지 않는다. `youtube_live_session` 결정은 보존 보호의 최신 근거이므로 모두 남긴다. 어떤 결정도 남지 않은 관측도 `PROCESSED`가 된다.
+8. 정본 상태를 바꾼 결정만 `source_observation_applications`에 insert한다. 값이 같은 더 새 영상 관측, 바뀐 것이 없는 `REPLAY`, 채널 프로필·사진의 `RAW_RETAINED`는 남기지 않는다. 같은 단계에서 provider·kind·subject·scope별 직전 관측 head(`source_observation_repeat_heads`)를 갱신한다. head보다 새 관측의 payload, `schedule_observed_at`, completeness, continuity, `source_event_at`, contract generation과 결정 집합(entity kind·key·decision)이 모두 head와 같으면 반복 관측으로 보고 `community_window` 결정만 남긴다. 커뮤니티·영상·쇼츠·라이브 스냅샷·채널/영상 live check의 반복 관측은 §12.2 압축 대상으로 `source_observation_repeats`에도 기록한다. 커뮤니티 알림 준비 판정이 head 관측의 이 행을 읽기 때문이다. head보다 오래된 관측은 head를 바꾸지 않고 반복으로 보지 않는다. `youtube_live_session_application_heads`는 반복 여부와 관계없이 모든 `youtube_live_session` 결정으로 갱신한다. 반복 판정은 처리 완료 순서를 따르므로, 가운데 관측이 재시도로 늦게 처리되면 그 뒤 관측이 반복으로 기록될 수 있다. 결정 이름이 같으면 정본 시계만 갱신한 결정과 상태를 바꾼 결정을 구분하지 않는다. 어떤 결정도 남지 않은 관측도 `PROCESSED`가 된다.
 9. queue를 `PROCESSED`로 전환한다.
 10. consumer offset을 upsert한다.
 11. commit한다.
@@ -1453,6 +1453,7 @@ type RetentionConfig struct {
 - FK가 `SET NULL`인 audit row는 identity/hash를 자체 보존한 뒤 evidence 삭제를 허용한다. FK가 `RESTRICT`인 row가 남아 있으면 audit retention을 먼저 적용한다.
 - queue terminal row를 먼저 정리하고 queue 행이 없는 evidence만 정리한다.
 - CURRENT/STAGING projection generation과 ACTIVE collection lease가 소유한 원본, LIVE/UPCOMING 세션의 최신 application 원본(세션별 observation id가 가장 큰 것)과 pending-end 원본은 보호한다. 몇 주씩 UPCOMING으로 남는 세션이 스냅샷마다 받은 과거 application까지 보호하면 보관 기간이 무력해지므로 최신 근거만 남긴다(2026-11-02, migration 361).
+- 커뮤니티·영상·쇼츠·라이브 스냅샷·채널/영상 live check의 반복 관측(§11 finalize 8단계)은 kind별 기간 대신 `YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS`(기본 1일) 뒤에 지운다. schedule·채널 프로필·사진의 반복 관측은 application을 남기지 않지만 원본은 kind별 기간(14·30일)을 유지한다. 보존 tick의 마지막 단계에서 `delete_source_observation_repeat_window`가 `source_observation_repeats`를 observation id 순으로 커서를 저장하며 훑고, 위 보호 대상과 반복 판정 head, 커뮤니티 subject head(`source_observation_subject_heads`)가 가리키는 관측은 남긴다. 변화 시점의 관측은 반복으로 기록되지 않으므로 kind별 기간까지 남는다. head는 원본 삭제와 함께 CASCADE로 지워지며, head를 잃은 subject의 다음 관측은 반복으로 보지 않는다. 반복 관측 삭제로 `SET NULL` FK의 audit row(콘텐츠 부재 slot, 채널 live check 기록 등)는 kind별 기간보다 일찍 observation id를 잃고 hash와 시각만 남긴다. 삭제량은 `deleted_total{table="source_observation_repeats"}`로 세고, 반복 관측 순회는 원본 scanned·traversals 지표에 넣지 않는다.
 - deletion count, duration, error와 backlog age를 metric으로 노출한다.
 
 ### 12.3 Replay(삭제)
