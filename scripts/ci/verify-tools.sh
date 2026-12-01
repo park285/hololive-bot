@@ -19,7 +19,7 @@ Usage: verify-tools.sh <command> [args...]
   tla2tools-path            print the pinned tla2tools.jar path
   tlc SPEC.tla [CONFIG.cfg] run TLC on one model (default config: SPEC with .cfg)
   lake [args...]            run Lake under the pinned elan
-  formal                    run verification/tla/<Model>/<Model>.{tla,cfg}; lake build --wfail and the axiom audit in verification/lean/<Project>
+  formal                    run verification/tla/<Model>/<Model>.tla with each .cfg there; lake build --wfail and the axiom audit in verification/lean/<Project>
 EOF
   exit 2
 }
@@ -242,7 +242,7 @@ lean_modules() {
 }
 
 run_formal() {
-  local model name project modules=() ran=0 status=0
+  local model name config project modules=() ran=0 status=0
   for model in "$REPO_ROOT"/verification/tla/*/; do
     [[ -d "$model" ]] || continue
     name="$(basename -- "$model")"
@@ -252,8 +252,10 @@ run_formal() {
       continue
     fi
     ran=1
-    printf 'verify-tools: TLC %s%s.tla\n' "${model#"$REPO_ROOT"/}" "$name"
-    run_tlc "$model$name.tla" "$model$name.cfg" || status=1
+    for config in "$model"*.cfg; do
+      printf 'verify-tools: TLC %s%s.tla %s\n' "${model#"$REPO_ROOT"/}" "$name" "${config##*/}"
+      run_tlc "$model$name.tla" "$config" || status=1
+    done
   done
   for project in "$REPO_ROOT"/verification/lean/*/; do
     [[ -d "$project" ]] || continue
