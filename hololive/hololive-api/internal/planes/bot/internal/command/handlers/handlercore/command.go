@@ -75,11 +75,11 @@ type ScheduleCardRenderer interface {
 }
 
 type BroadcastHistoryQuery struct {
-	ChannelID string
-	Type      string
-	TopicID   string
-	Limit     int
-	Since     time.Time
+	ChannelIDs []string
+	Type       string
+	TopicID    string
+	Limit      int
+	Since      time.Time
 }
 
 type BroadcastThumbnailQuery struct {

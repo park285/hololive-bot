@@ -153,6 +153,7 @@ func (mm *Matcher) snapshotEntryFromMember(member *domain.Member) *snapshotEntry
 		candidate:  candidate,
 		nameNorm:   normalizeMatcherTerm(member.Name),
 		aliasNorms: make([]string, 0, len(member.GetAllAliases())+2),
+		units:      member.Units,
 	}
 	for _, alias := range member.GetAllAliases() {
 		if aliasNorm := normalizeMatcherTerm(alias); aliasNorm != "" {

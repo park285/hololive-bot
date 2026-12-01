@@ -141,6 +141,18 @@ func (c *BroadcastHistoryCommand) applyBroadcastHistoryMember(ctx context.Contex
 		return nil
 	}
 
+	group, err := c.Deps().Matcher.FindGroup(ctx, memberName)
+	if err != nil {
+		return fmt.Errorf("find group: %w", err)
+	}
+
+	if len(group.Members) > 0 {
+		query.ChannelIDs = group.ChannelIDs()
+		filter.MemberName = group.Name
+
+		return nil
+	}
+
 	channel, err := handlercore.FindActiveMemberWithCandidatesOrError(ctx, c.Deps(), cmdCtx.Room, memberName, "방송 이력")
 	if memberLookupHandled(err) {
 		return errBroadcastHistoryHandled
@@ -154,7 +166,7 @@ func (c *BroadcastHistoryCommand) applyBroadcastHistoryMember(ctx context.Contex
 		return errBroadcastHistoryHandled
 	}
 
-	query.ChannelID = channel.ID
+	query.ChannelIDs = []string{channel.ID}
 	filter.MemberName = channel.Name
 
 	return nil

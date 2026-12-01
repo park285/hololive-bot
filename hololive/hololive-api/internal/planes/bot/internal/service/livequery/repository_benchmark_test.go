@@ -42,7 +42,7 @@ func BenchmarkRepositoryUnobservedPending(b *testing.B) {
 		benchmarkRepositoryRead(b, repo, pool, Request{Scope: All, Limit: MaxItems}, 74, 74)
 	})
 	b.Run("member", func(b *testing.B) {
-		benchmarkRepositoryRead(b, repo, pool, Request{Scope: Member, ChannelID: "channel-0", Limit: MaxItems}, 1, 1)
+		benchmarkRepositoryRead(b, repo, pool, Request{Scope: Member, ChannelIDs: []string{"channel-0"}, Limit: MaxItems}, 1, 1)
 	})
 }
 
@@ -72,7 +72,7 @@ func benchmarkRepositoryRead(b *testing.B, repo *Repository, pool *pgxpool.Pool,
 
 	var raw []byte
 
-	require.NoError(b, pool.QueryRow(b.Context(), "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+snapshotSQL.SQL(), request.Scope == All, request.ChannelID, request.Limit+1, maxChannels+1).Scan(&raw))
+	require.NoError(b, pool.QueryRow(b.Context(), "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+snapshotSQL.SQL(), request.Scope == All, request.ChannelIDs, request.Limit+1, maxChannels+1).Scan(&raw))
 
 	var plans []struct {
 		ExecutionTime float64 `json:"Execution Time"`

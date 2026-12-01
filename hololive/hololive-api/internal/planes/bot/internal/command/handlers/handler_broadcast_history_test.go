@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -221,8 +222,8 @@ func TestBroadcastHistoryCommandMemberAliasAndTypeQuery(t *testing.T) {
 		t.Fatalf("ListEndedBroadcasts calls = %d, want 1", repo.listCalls)
 	}
 
-	if repo.listQuery.ChannelID != testChannelMiko {
-		t.Fatalf("ChannelID = %q, want ch-miko", repo.listQuery.ChannelID)
+	if !slices.Equal(repo.listQuery.ChannelIDs, []string{testChannelMiko}) {
+		t.Fatalf("ChannelIDs = %q, want ch-miko", repo.listQuery.ChannelIDs)
 	}
 
 	if repo.listQuery.Type != string(broadcasttype.Game) {
@@ -457,9 +458,9 @@ func TestPgBroadcastHistoryRepositoryDeduplicatesSharedChannelMembers(t *testing
 	repo := &pgBroadcastHistoryRepository{pool: pool}
 
 	result, err := repo.ListEndedBroadcasts(ctx, &handlercore.BroadcastHistoryQuery{
-		ChannelID: channelID,
-		Limit:     10,
-		Since:     endedAt.Add(-time.Hour),
+		ChannelIDs: []string{channelID},
+		Limit:      10,
+		Since:      endedAt.Add(-time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("ListEndedBroadcasts() error = %v", err)

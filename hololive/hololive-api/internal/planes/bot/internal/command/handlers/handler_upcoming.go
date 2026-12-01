@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/adapter/messaging"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/botcommand"
@@ -79,6 +80,19 @@ func normalizeUpcomingDisplayLimit(displayLimit int, showAll bool) int {
 }
 
 func (c *UpcomingCommand) executeMemberUpcoming(ctx context.Context, roomID, memberName string, hours int) error {
+	group, err := c.Deps().Matcher.FindGroup(ctx, memberName)
+	if err != nil {
+		return fmt.Errorf("find group: %w", err)
+	}
+
+	if len(group.Members) > 0 {
+		if err = c.sendChannelsUpcomingStreams(ctx, roomID, group.Name, group.ChannelIDs(), hours); err != nil {
+			return fmt.Errorf("send group upcoming streams: %w", err)
+		}
+
+		return nil
+	}
+
 	channel, err := handlercore.FindActiveMemberWithCandidatesOrError(ctx, c.Deps(), roomID, memberName, "예정")
 	if memberLookupHandled(err) {
 		return nil
@@ -92,14 +106,14 @@ func (c *UpcomingCommand) executeMemberUpcoming(ctx context.Context, roomID, mem
 		return nil
 	}
 
-	if err := c.sendMemberUpcomingStreams(ctx, roomID, channel, hours); err != nil {
+	if err := c.sendChannelsUpcomingStreams(ctx, roomID, channel.Name, []string{channel.ID}, hours); err != nil {
 		return fmt.Errorf("send member upcoming streams: %w", err)
 	}
 
 	return nil
 }
 
-func (c *UpcomingCommand) sendMemberUpcomingStreams(ctx context.Context, roomID string, channel *domain.Channel, hours int) error {
+func (c *UpcomingCommand) sendChannelsUpcomingStreams(ctx context.Context, roomID, name string, channelIDs []string, hours int) error {
 	streams, err := c.Deps().Holodex.GetUpcomingStreams(ctx, hours)
 	if err != nil {
 		if sendErr := c.Deps().SendError(ctx, roomID, messaging.ErrUpcomingStreamQueryFailed); sendErr != nil {
@@ -113,13 +127,13 @@ func (c *UpcomingCommand) sendMemberUpcomingStreams(ctx context.Context, roomID 
 		streams = []*domain.Stream{}
 	}
 
-	memberStreams, err := c.withMemberDisplayNames(ctx, filterUpcomingStreamsByChannel(streams, channel.ID))
+	memberStreams, err := c.withMemberDisplayNames(ctx, filterUpcomingStreamsByChannel(streams, channelIDs))
 	if err != nil {
 		return c.replyDisplayNameFailure(ctx, roomID, err)
 	}
 
 	if len(memberStreams) == 0 {
-		if err := c.Deps().SendMessage(ctx, roomID, c.Deps().Formatter.FormatMemberNoUpcoming(ctx, channel.Name, hours)); err != nil {
+		if err := c.Deps().SendMessage(ctx, roomID, c.Deps().Formatter.FormatMemberNoUpcoming(ctx, name, hours)); err != nil {
 			return fmt.Errorf("send message: %w", err)
 		}
 
@@ -135,14 +149,14 @@ func (c *UpcomingCommand) sendMemberUpcomingStreams(ctx context.Context, roomID 
 	return nil
 }
 
-func filterUpcomingStreamsByChannel(streams []*domain.Stream, channelID string) []*domain.Stream {
+func filterUpcomingStreamsByChannel(streams []*domain.Stream, channelIDs []string) []*domain.Stream {
 	memberStreams := make([]*domain.Stream, 0, len(streams))
 	for _, stream := range streams {
 		if stream == nil {
 			continue
 		}
 
-		if stream.ChannelID == channelID {
+		if slices.Contains(channelIDs, stream.ChannelID) {
 			memberStreams = append(memberStreams, stream)
 		}
 	}

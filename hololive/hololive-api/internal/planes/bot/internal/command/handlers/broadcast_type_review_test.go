@@ -117,7 +117,7 @@ func TestPgBroadcastHistoryRepositoryReviewedClassification(t *testing.T) {
 	require.Equal(t, reviewedTalkTitle, entry.Title)
 
 	result, err := repo.ListEndedBroadcasts(ctx, &handlercore.BroadcastHistoryQuery{
-		ChannelID: reviewedTalkChannelID, Type: string(broadcasttype.Talk), Limit: 1,
+		ChannelIDs: []string{reviewedTalkChannelID}, Type: string(broadcasttype.Talk), Limit: 1,
 	})
 	require.NoError(t, err)
 	require.Len(t, result.Entries, 1)
@@ -182,12 +182,12 @@ func TestPgBroadcastHistoryRepositoryDecisionClassification(t *testing.T) {
 		require.Equal(t, string(want), entry.BroadcastType, videoID)
 	}
 
-	result, err := repo.ListEndedBroadcasts(ctx, &handlercore.BroadcastHistoryQuery{ChannelID: channelID, Type: string(broadcasttype.Talk), Limit: 5})
+	result, err := repo.ListEndedBroadcasts(ctx, &handlercore.BroadcastHistoryQuery{ChannelIDs: []string{channelID}, Type: string(broadcasttype.Talk), Limit: 5})
 	require.NoError(t, err)
 	require.Len(t, result.Entries, 1)
 	require.Equal(t, "decided0001", result.Entries[0].VideoID)
 
-	result, err = repo.ListEndedBroadcasts(ctx, &handlercore.BroadcastHistoryQuery{ChannelID: channelID, Type: string(broadcasttype.Membership), Limit: 5})
+	result, err = repo.ListEndedBroadcasts(ctx, &handlercore.BroadcastHistoryQuery{ChannelIDs: []string{channelID}, Type: string(broadcasttype.Membership), Limit: 5})
 	require.NoError(t, err)
 	require.Len(t, result.Entries, 2)
 	require.Equal(t, "members0001", result.Entries[0].VideoID)

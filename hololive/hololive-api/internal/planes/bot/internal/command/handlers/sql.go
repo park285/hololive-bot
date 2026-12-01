@@ -19,4 +19,5 @@ var (
 var (
 	broadcastHistoryAllChannelsPageSQL = broadcastHistoryListPageTemplateSQL.WithToken("{{channelPredicate}}", `$1::text = ''`)
 	broadcastHistoryChannelPageSQL     = broadcastHistoryListPageTemplateSQL.WithToken("{{channelPredicate}}", `s.channel_id = $1`)
+	broadcastHistoryChannelsPageSQL    = broadcastHistoryListPageTemplateSQL.WithToken("{{channelPredicate}}", `s.channel_id = ANY($1::text[])`)
 )

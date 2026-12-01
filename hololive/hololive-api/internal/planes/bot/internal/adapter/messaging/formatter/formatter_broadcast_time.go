@@ -13,11 +13,12 @@ import (
 )
 
 type BroadcastTimeSummary struct {
-	MemberName string
-	Days       int
-	Entries    []BroadcastHistoryEntry
-	Partial    bool
-	Now        time.Time
+	MemberName  string
+	ShowMembers bool
+	Days        int
+	Entries     []BroadcastHistoryEntry
+	Partial     bool
+	Now         time.Time
 }
 
 const broadcastTimePartialNotice = "조회 한도에 도달해 최근 방송 일부만 합산했습니다."
@@ -57,6 +58,11 @@ func (f *ResponseFormatter) BroadcastTime(ctx context.Context, summary *Broadcas
 	for i := range summary.Entries {
 		if !richText {
 			fmt.Fprintf(&b, "%d · ", i+1)
+		}
+
+		if summary.ShowMembers {
+			b.WriteString(broadcastHistoryDisplayLine(summary.Entries[i].MemberName))
+			b.WriteString(" · ")
 		}
 
 		b.WriteString(broadcastTimeSpan(ctx, f, &summary.Entries[i], summary.Now))
