@@ -276,7 +276,7 @@ func TestStoreLoadsLocalPackconDataWhenPresent(t *testing.T) {
 		t.Fatalf("Catalog(packcon) error = %v", err)
 	}
 
-	if summary.TotalCount != 120 || summary.KeyCount != 105 || len(summary.Categories) != 9 {
+	if summary.TotalCount != 127 || summary.KeyCount != 112 || len(summary.Categories) != 9 {
 		t.Fatalf("unexpected packcon counts: total=%d keys=%d categories=%d", summary.TotalCount, summary.KeyCount, len(summary.Categories))
 	}
 
@@ -286,8 +286,19 @@ func TestStoreLoadsLocalPackconDataWhenPresent(t *testing.T) {
 			t.Fatalf("Select(%q) error = %v", query, err)
 		}
 
-		if img.ContentType != "image/jpeg" || len(img.Data) == 0 {
-			t.Fatalf("Select(%q) returned invalid image", query)
+		if (img.ContentType != "image/jpeg" && img.ContentType != "image/png") || len(img.Data) == 0 {
+			t.Fatalf("Select(%q) returned invalid image: ct=%q len=%d", query, img.ContentType, len(img.Data))
+		}
+	}
+
+	for _, query := range []string{"킥킥", "일찍", "엄마", "법규", "여우", "어머니", "도치"} {
+		img, err := store.Select(t.Context(), PackPackcon, "room-test", query)
+		if err != nil {
+			t.Fatalf("Select(%q) error = %v", query, err)
+		}
+
+		if img.ContentType != "image/png" || len(img.Data) == 0 {
+			t.Fatalf("Select(%q) returned invalid png: ct=%q len=%d", query, img.ContentType, len(img.Data))
 		}
 	}
 }

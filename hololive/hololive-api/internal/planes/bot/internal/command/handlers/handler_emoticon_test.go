@@ -299,3 +299,83 @@ func TestEmoticonCommand_PropagatesCanceledContextAndTruncatesUnknownQuery(t *te
 		t.Fatalf("unexpected truncated unknown query reply: %q", sent)
 	}
 }
+
+func newRateLimitTestEmoticonCommand(sentMessages *[]string, sentImages *int) *EmoticonCommand {
+	summary := sampleEmoticonSummary()
+	svc := &stubEmoticonService{
+		selectFn: func(_ context.Context, _, _, query string) (emoticon.SelectedImage, error) {
+			if query == "없는키" {
+				return emoticon.SelectedImage{}, emoticon.ErrNotFound
+			}
+
+			return emoticon.SelectedImage{
+				Pack:        emoticon.PackPackcon,
+				Command:     "팩콘",
+				Category:    "욕설",
+				Key:         "썰스",
+				ContentType: "image/jpeg",
+				Data:        []byte{0xff, 0xd8, 0xff, 0xd9},
+			}, nil
+		},
+		catalogFn: func(context.Context, string) (emoticon.CatalogSummary, error) {
+			return summary, nil
+		},
+		categoryKeysFn: func(context.Context, string, string) (emoticon.CategorySummary, bool, error) {
+			return emoticon.CategorySummary{}, false, nil
+		},
+	}
+
+	return NewEmoticonCommand(&handlercore.Dependencies{
+		Logger:    slog.New(slog.DiscardHandler),
+		Emoticons: svc,
+		SendMessage: func(_ context.Context, _, message string) error {
+			*sentMessages = append(*sentMessages, message)
+
+			return nil
+		},
+		SendError: func(context.Context, string, string) error { return nil },
+		SendImage: func(context.Context, string, []byte) error {
+			*sentImages++
+
+			return nil
+		},
+	})
+}
+
+func TestEmoticonCommand_RateLimitsPerUserImageSendsOnly(t *testing.T) {
+	var (
+		sentMessages []string
+		sentImages   int
+	)
+
+	cmd := newRateLimitTestEmoticonCommand(&sentMessages, &sentImages)
+	user1 := &botcommand.CommandContext{Room: testEmoticonRoom, UserID: "u-1"}
+	user2 := &botcommand.CommandContext{Room: testEmoticonRoom, UserID: "u-2"}
+
+	for _, query := range []string{"목록", "없는키", "썰스", "썰스", "썰스"} {
+		if err := cmd.Execute(t.Context(), user1, botcommand.EmoticonParams{Pack: emoticon.PackPackcon, Query: query}); err != nil {
+			t.Fatalf("Execute(u-1 %q) error = %v", query, err)
+		}
+	}
+
+	if sentImages != 2 {
+		t.Fatalf("u-1 sentImages = %d, want 2", sentImages)
+	}
+
+	if len(sentMessages) == 0 {
+		t.Fatal("expected rate limit message")
+	}
+
+	lastMsg := sentMessages[len(sentMessages)-1]
+	if !strings.Contains(lastMsg, "1분에 2장까지 보낼 수 있습니다") {
+		t.Fatalf("unexpected rate limit message: %q", lastMsg)
+	}
+
+	if err := cmd.Execute(t.Context(), user2, botcommand.EmoticonParams{Pack: emoticon.PackPackcon, Query: "썰스"}); err != nil {
+		t.Fatalf("Execute(u-2) error = %v", err)
+	}
+
+	if sentImages != 3 {
+		t.Fatalf("different user should not be blocked, got sentImages=%d", sentImages)
+	}
+}

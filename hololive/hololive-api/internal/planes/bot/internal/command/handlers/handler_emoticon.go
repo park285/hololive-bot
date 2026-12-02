@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/bot/orchestration/transport"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/botcommand"
@@ -18,10 +19,15 @@ const maxUnknownQueryRunes = 24
 
 type EmoticonCommand struct {
 	handlercore.BaseCommand
+
+	rateLimiter *emoticon.UserRateLimiter
 }
 
 func NewEmoticonCommand(deps *handlercore.Dependencies) *EmoticonCommand {
-	return &EmoticonCommand{BaseCommand: handlercore.NewBaseCommand(deps)}
+	return &EmoticonCommand{
+		BaseCommand: handlercore.NewBaseCommand(deps),
+		rateLimiter: emoticon.NewUserRateLimiter(emoticon.DefaultUserRateLimit, emoticon.DefaultUserRateWindow),
+	}
 }
 
 func (*EmoticonCommand) Name() string {
@@ -71,13 +77,21 @@ func (c *EmoticonCommand) Execute(ctx context.Context, cmdCtx *botcommand.Comman
 		lookup = query + " " + subArg
 	}
 
-	return c.replyImage(ctx, cmdCtx.Room, pack, lookup)
+	return c.replyImage(ctx, cmdCtx, pack, lookup)
 }
 
-func (c *EmoticonCommand) replyImage(ctx context.Context, room, pack, query string) error {
+func (c *EmoticonCommand) replyImage(ctx context.Context, cmdCtx *botcommand.CommandContext, pack, query string) error {
+	room := cmdCtx.Room
+
 	selected, err := c.Deps().Emoticons.Select(ctx, pack, room, query)
 	if err != nil {
 		return c.handleSelectError(ctx, room, pack, query, err)
+	}
+
+	if allowed, retryAfter := c.rateLimiter.Allow(room, cmdCtx.UserID); !allowed {
+		waitSec := max(1, int((retryAfter+time.Second-1)/time.Second))
+
+		return c.replyText(ctx, room, fmt.Sprintf("%s은 1분에 %d장까지 보낼 수 있습니다. (%d초 후 다시 시도해 주세요)", selected.Command, emoticon.DefaultUserRateLimit, waitSec))
 	}
 
 	imgCtx := transport.WithImageContentType(ctx, selected.ContentType)
