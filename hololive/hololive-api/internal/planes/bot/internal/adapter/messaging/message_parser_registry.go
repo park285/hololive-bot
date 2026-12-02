@@ -25,5 +25,6 @@ func defaultCommandParsers(ma *MessageAdapter) []CommandParser {
 		}),
 		commandParserFunc(ma.tryMemberInfoCommand),
 		commandParserFunc(ma.tryCelebrationCalendarCommand),
+		commandParserFunc(ma.tryEmoticonCommand),
 	}
 }
