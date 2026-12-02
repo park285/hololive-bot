@@ -28,6 +28,7 @@ func BuildBotDependencies(
 	return &orchestration.Dependencies{
 		BotSelfUser:           appConfig.Bot.SelfUser,
 		IrisBaseURL:           appConfig.Iris.BaseURL,
+		EmoticonDir:           appConfig.EmoticonDir,
 		CalendarEntryCacheTTL: appConfig.Bot.CalendarEntryCacheTTL,
 		Logger:                logger,
 		Client:                irisClient,

@@ -237,3 +237,5 @@ scripts/export-closeout-packet.sh
 # Build outputs
 
 .worktrees/
+data/emoticons/
+
