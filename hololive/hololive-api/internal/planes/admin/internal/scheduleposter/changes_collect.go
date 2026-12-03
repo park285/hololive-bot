@@ -28,12 +28,13 @@ const (
 )
 
 type collectedPosts struct {
-	posts   []posterstore.Post
-	videos  map[int64][]string
-	author  string
-	seen    map[int64]bool
-	newest  time.Time
-	reached bool
+	posts    []posterstore.Post
+	videos   map[int64][]string
+	mentions map[int64][]guestMention
+	author   string
+	seen     map[int64]bool
+	newest   time.Time
+	reached  bool
 }
 
 type collectMark struct {

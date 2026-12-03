@@ -49,10 +49,11 @@ const (
 )
 
 type changeLoopState struct {
-	collected map[string]collectMark
-	judging   map[judgeKey]time.Time
-	matches   map[matchKey]matchEntry
-	mentions  map[string]map[int64]posterstore.Post
+	collected      map[string]collectMark
+	judging        map[judgeKey]time.Time
+	matches        map[matchKey]matchEntry
+	mentions       map[string]map[int64]posterstore.Post
+	stagedMentions map[judgeKey][]guestMention
 }
 
 type judgeKey struct {
@@ -113,7 +114,7 @@ func (s *Service) detectChanges(ctx context.Context) error {
 	if s.changeLoop.collected == nil {
 		s.changeLoop = changeLoopState{
 			collected: map[string]collectMark{}, judging: map[judgeKey]time.Time{}, matches: map[matchKey]matchEntry{},
-			mentions: map[string]map[int64]posterstore.Post{},
+			mentions: map[string]map[int64]posterstore.Post{}, stagedMentions: map[judgeKey][]guestMention{},
 		}
 	}
 
@@ -218,19 +219,17 @@ func (s *Service) processPosts(
 
 		pending = pending[1:]
 
-		if post.Status == posterstore.PostUnjudged {
-			outcome, err := s.decidePost(ctx, target, &schedule, post)
-			if err != nil {
-				return modelStage(pauseDecision, err), err
-			}
+		outcome, err := s.preparePost(ctx, target, &schedule, post)
+		if err != nil {
+			return modelStage(pauseDecision, err), err
+		}
 
-			if outcome == postStop {
-				return "", nil
-			}
+		if outcome == postStop {
+			return "", nil
+		}
 
-			if outcome == postNext {
-				continue
-			}
+		if outcome == postNext {
+			continue
 		}
 
 		if schedule.RowsPending {
@@ -312,6 +311,14 @@ func (s *Service) storePosts(ctx context.Context, target Target, schedule *poste
 		}
 	}
 
+	if fetched {
+		s.changeLoop.stageMentions(target.ChannelID, collected.mentions)
+
+		for i := range schedule.Changes {
+			s.changeLoop.promoteMentions(target.ChannelID, schedule.Changes[i].PostID)
+		}
+	}
+
 	switch {
 	case !fetched:
 	case collected.reached:
@@ -354,9 +361,25 @@ func (s *Service) fetchPosts(
 		return collectedPosts{}, false, err
 	}
 
-	s.changeLoop.keepMentions(mentions)
+	collected.mentions = mentions
 
 	return collected, true, nil
+}
+
+func (s *Service) preparePost(
+	ctx context.Context, target Target, schedule *posterstore.PublishedSchedule, post *posterstore.Post,
+) (postOutcome, error) {
+	if post.Status == posterstore.PostUnjudged {
+		return s.decidePost(ctx, target, schedule, post)
+	}
+
+	switch post.Status {
+	case posterstore.PostRelevant, posterstore.PostMatched, posterstore.PostMatchFailed:
+		s.changeLoop.promoteMentions(target.ChannelID, post.ID)
+	case posterstore.PostUnjudged, posterstore.PostNotRelevant, posterstore.PostJudgeFailed, posterstore.PostRevoked:
+	}
+
+	return postMatch, nil
 }
 
 func (s *Service) decidePost(
@@ -414,8 +437,12 @@ func (s *Service) decidePost(
 		slog.Float64("schedule_info", decision.ScheduleInfo), slog.String("kind", decision.Kind), slog.String("reason", decision.Reason))
 
 	if decision.Status == posterstore.PostRelevant {
+		s.changeLoop.promoteMentions(target.ChannelID, post.ID)
+
 		return postMatch, nil
 	}
+
+	s.changeLoop.discardMentions(target.ChannelID, post.ID)
 
 	return postNext, nil
 }
@@ -680,12 +707,18 @@ func (s *Service) logPostFailure(
 func (s *Service) logMatched(
 	post *posterstore.Post, schedule *posterstore.PublishedSchedule, recorded bool, changes []posterstore.Change, report translationReport,
 ) {
+	kindCounts := make(map[string]int, len(changes))
+	reasonCounts := map[string]int{}
 	reasons := 0
 	warnings, doubts := 0, 0
 
 	for i := range changes {
+		kindCounts[string(changes[i].Kind)]++
+
 		if changes[i].Reason != "" {
 			reasons++
+
+			reasonCounts[changes[i].Reason]++
 		}
 
 		warnings += len(changes[i].Warnings)
@@ -697,6 +730,18 @@ func (s *Service) logMatched(
 
 	s.logger.Info("Schedule poster post matched",
 		slog.Int64("post_id", post.ID), slog.Int64("poster_id", schedule.PosterID), slog.Bool("recorded", recorded),
-		slog.Group("kinds", slog.Int("count", len(changes))), slog.Group("reasons", slog.Int("count", reasons)), slog.Int("translated", report.translated),
+		countGroup("kinds", len(changes), kindCounts), countGroup("reasons", reasons, reasonCounts), slog.Int("translated", report.translated),
 		slog.Bool("translation_failed", report.failed), slog.Int("warnings", warnings), slog.Int("doubts", doubts))
+}
+
+func countGroup(name string, total int, counts map[string]int) slog.Attr {
+	attrs := make([]slog.Attr, 0, len(counts)+1)
+
+	attrs = append(attrs, slog.Int("count", total))
+
+	for _, key := range slices.Sorted(maps.Keys(counts)) {
+		attrs = append(attrs, slog.Int(key, counts[key]))
+	}
+
+	return slog.GroupAttrs(name, attrs...)
 }

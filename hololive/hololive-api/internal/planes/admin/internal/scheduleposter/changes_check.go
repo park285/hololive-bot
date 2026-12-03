@@ -183,14 +183,20 @@ func (j *itemJudge) checkTime(item *matchItem, candidate *matchCandidate) string
 		return rejectPastTime
 	}
 
-	if kind == posterstore.ChangeContentChanged && j.staleQuote(item, &j.base[candidate.target]) {
+	if j.staleQuote(kind, item, candidate) {
 		return rejectPastTime
 	}
 
 	return ""
 }
 
-func (j *itemJudge) staleQuote(item *matchItem, slot *posterstore.Slot) bool {
+func (j *itemJudge) staleQuote(kind posterstore.ChangeKind, item *matchItem, candidate *matchCandidate) bool {
+	if candidate.target < 0 || kind != posterstore.ChangeContentChanged && !slices.Contains(momentKinds, kind) {
+		return false
+	}
+
+	slot := &j.base[candidate.target]
+
 	return slot.Start != "" && clockStamp(slot.Day, slot.Start) < j.posted && !strings.Contains(j.own, dropSpaces(item.Evidence))
 }
 

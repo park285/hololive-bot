@@ -510,7 +510,7 @@ func TestDetectChangesJudgesEachPostOnceAndMatchesOncePerBundle(t *testing.T) {
 	chat := posterstore.Post{ID: 103, PostedAt: at("2026-11-11 15:00"), Body: "今日もありがとう"}
 	f := newChangeFixture(postStatus(chat), postStatus(postB), postStatus(postA))
 
-	f.classifier.kinds = map[string]string{chat.Body: "other"}
+	f.classifier.kinds = map[string]string{chat.Body: postKindOther}
 
 	f.tick(t)
 	f.tick(t)
@@ -1438,7 +1438,7 @@ func TestDetectChangesCountsPostsAndCycles(t *testing.T) {
 	chat := posterstore.Post{ID: 103, PostedAt: at("2026-11-11 15:00"), Body: "今日もありがとう"}
 	f := newChangeFixture(postStatus(chat), postStatus(postA))
 
-	f.classifier.kinds = map[string]string{chat.Body: "other"}
+	f.classifier.kinds = map[string]string{chat.Body: postKindOther}
 
 	before := counts()
 
@@ -1648,4 +1648,18 @@ func TestDetectChangesPausesOnWeeklyPosterReviewServiceError(t *testing.T) {
 
 	require.Equal(t, posterstore.PostRelevant, f.store.status(204), "서비스 오류면 글을 닫지 않고 다음 주기에 다시 시도한다")
 	require.Empty(t, f.store.matches)
+}
+
+func TestCountGroupIncludesTotalAndSortedBreakdown(t *testing.T) {
+	t.Parallel()
+
+	attr := countGroup("kinds", 3, map[string]int{"time_changed": 1, "same": 2})
+
+	require.Equal(t, "kinds", attr.Key)
+	require.Equal(t, slog.KindGroup, attr.Value.Kind())
+	require.Equal(t, []slog.Attr{
+		slog.Int("count", 3),
+		slog.Int("same", 2),
+		slog.Int("time_changed", 1),
+	}, attr.Value.Group())
 }
