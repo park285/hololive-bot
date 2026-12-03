@@ -40,23 +40,23 @@ func buildAdminHandlers(
 	}
 
 	domains, err := server.NewDomainHandlers(server.Deps{
-		Logger:          logger,
-		Activity:        activity.NewActivityLogger(logger),
-		Repository:      infra.MemberRepository,
-		MemberCache:     infra.MemberCache,
-		Holodex:         deps.Holodex,
-		Alarm:           alarmClient,
-		RoomNames:       alarmClient,
-		ACL:             deps.ACL,
-		Settings:        adminSettings.service,
-		Applier:         adminSettings.applier,
-		Iris:            deps.IrisRooms,
-		DeliveryPauses:  deliveryPauses,
-		DispatchOps:     dispatchOps,
-		XSpaceSessions:  xSpaceSessions,
-		SchedulePosters: schedulePosters,
-
+		Logger:                  logger,
+		Activity:                activity.NewActivityLogger(logger),
+		Repository:              infra.MemberRepository,
+		MemberCache:             infra.MemberCache,
+		Holodex:                 deps.Holodex,
+		Alarm:                   alarmClient,
+		RoomNames:               alarmClient,
+		ACL:                     deps.ACL,
+		Settings:                adminSettings.service,
+		Applier:                 adminSettings.applier,
+		Iris:                    deps.IrisRooms,
+		DeliveryPauses:          deliveryPauses,
+		DispatchOps:             dispatchOps,
+		XSpaceSessions:          xSpaceSessions,
+		SchedulePosters:         schedulePosters,
 		SchedulePosterCollector: collector,
+		OnCardDataChanged:       deps.OnCardDataChanged,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build admin domain handlers: %w", err)

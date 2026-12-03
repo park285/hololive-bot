@@ -10,7 +10,6 @@ import (
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/adapter/messaging/formatter"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/botcommand"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/collabmembers"
-	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/emoticon"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/livequery"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/matcher"
 	"github.com/kapu/hololive-api/internal/service/scheduleposter"
@@ -136,12 +135,6 @@ type CollabMemberReader interface {
 	DisplayNames(ctx context.Context, videos []collabmembers.Video) (map[string][]string, error)
 }
 
-type EmoticonService interface {
-	Select(ctx context.Context, pack, room, query string) (emoticon.SelectedImage, error)
-	Catalog(ctx context.Context, pack string) (emoticon.CatalogSummary, error)
-	CategoryKeys(ctx context.Context, pack, categoryQuery string) (emoticon.CategorySummary, bool, error)
-}
-
 type Dependencies struct {
 	Holodex             domain.StreamProvider
 	LiveQuery           livequery.Reader
@@ -155,7 +148,6 @@ type Dependencies struct {
 	HelpImageProvider   HelpImageProvider
 	SchedulePosters     SchedulePosterReader
 	ScheduleCards       ScheduleCardRenderer
-	Emoticons           EmoticonService
 	SendMessage         func(ctx context.Context, room, message string) error
 	SendImage           func(ctx context.Context, room string, imageData []byte) error
 	SendTextFile        func(ctx context.Context, room, fileName, text string) error

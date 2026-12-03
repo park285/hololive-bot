@@ -88,6 +88,12 @@ func (r *BotRuntime) startBot(runCtx context.Context, errCh chan<- error) {
 			r.Bot.RunScheduleNotices(runCtx)
 		})
 	})
+
+	r.tasksWG.Go(func() {
+		panicguard.Run(r.Logger, panicscope.BackgroundTask, "bot-card-prerender", func() {
+			r.Bot.RunCardPrerender(runCtx)
+		})
+	})
 }
 
 func (r *BotRuntime) recordBackgroundError(ctx context.Context, errCh chan<- error, err error) {

@@ -21,12 +21,34 @@ const (
 )
 
 type Service struct {
-	photos  photoSource
-	members memberPhotoStore
-	logger  *slog.Logger
+	photos      photoSource
+	members     memberPhotoStore
+	memberCache memberCacheRefresher
+	logger      *slog.Logger
 
-	syncInterval   time.Duration
-	staleThreshold time.Duration
+	syncInterval    time.Duration
+	staleThreshold  time.Duration
+	onPhotosUpdated func()
+}
+
+type memberCacheRefresher interface {
+	Refresh(ctx context.Context) error
+}
+
+func (s *Service) SetMemberCache(cache memberCacheRefresher) {
+	if s == nil {
+		return
+	}
+
+	s.memberCache = cache
+}
+
+func (s *Service) SetOnPhotosUpdated(fn func()) {
+	if s == nil {
+		return
+	}
+
+	s.onPhotosUpdated = fn
 }
 
 type photoSource interface {
@@ -135,6 +157,20 @@ func (s *Service) doSync(ctx context.Context) error {
 		slog.Int("failed", failCount),
 		slog.Int("total", len(channelIDs)),
 	)
+
+	if successCount == 0 {
+		return nil
+	}
+
+	if s.memberCache != nil {
+		if err := s.memberCache.Refresh(ctx); err != nil {
+			s.logger.WarnContext(ctx, "Failed to refresh member cache after photo sync", slog.Any("error", err))
+		}
+	}
+
+	if s.onPhotosUpdated != nil {
+		s.onPhotosUpdated()
+	}
 
 	return nil
 }

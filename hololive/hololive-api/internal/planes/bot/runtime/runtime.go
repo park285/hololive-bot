@@ -110,3 +110,11 @@ func (r *BotRuntime) Close() {
 		r.logError("bot runtime close failed", err)
 	}
 }
+
+func (r *BotRuntime) TriggerCardPrerender() {
+	if r == nil || r.Bot == nil {
+		return
+	}
+
+	r.Bot.TriggerCardPrerender()
+}

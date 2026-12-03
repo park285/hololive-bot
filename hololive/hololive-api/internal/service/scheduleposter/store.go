@@ -123,7 +123,8 @@ type Summary struct {
 }
 
 type Store struct {
-	pool *pgxpool.Pool
+	pool      *pgxpool.Pool
+	onChanged func()
 }
 
 func NewStore(pool *pgxpool.Pool) (*Store, error) {
@@ -132,6 +133,20 @@ func NewStore(pool *pgxpool.Pool) (*Store, error) {
 	}
 
 	return &Store{pool: pool}, nil
+}
+
+func (s *Store) SetOnChanged(fn func()) {
+	if s == nil {
+		return
+	}
+
+	s.onChanged = fn
+}
+
+func (s *Store) notifyChanged() {
+	if s != nil && s.onChanged != nil {
+		s.onChanged()
+	}
 }
 
 func ValidateWeek(start, end time.Time) error {
@@ -451,6 +466,8 @@ func (s *Store) UpdateWeek(ctx context.Context, id, expectedRevision int64, week
 		return 0, fmt.Errorf("update schedule poster week: %w", err)
 	}
 
+	s.notifyChanged()
+
 	return revision, nil
 }
 
@@ -551,6 +568,8 @@ func (s *Store) Reject(ctx context.Context, id, expectedRevision int64) (int64, 
 	if err != nil {
 		return 0, fmt.Errorf("reject schedule poster: %w", err)
 	}
+
+	s.notifyChanged()
 
 	return revision, nil
 }

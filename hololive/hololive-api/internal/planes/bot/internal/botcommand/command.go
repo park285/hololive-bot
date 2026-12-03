@@ -19,7 +19,6 @@ const (
 	CommandBroadcastHistory   CommandType = "broadcast_history"
 	CommandBroadcastThumbnail CommandType = "broadcast_thumbnail"
 	CommandBroadcastTime      CommandType = "broadcast_time"
-	CommandEmoticon           CommandType = "emoticon"
 	CommandUnknown            CommandType = "unknown"
 )
 

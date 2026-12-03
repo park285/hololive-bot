@@ -205,6 +205,10 @@ func (s *Store) RecordRows(ctx context.Context, item PendingRows, rows []Row, da
 		return false, fmt.Errorf("record schedule poster rows: %w", err)
 	}
 
+	if recorded {
+		s.notifyChanged()
+	}
+
 	return recorded, nil
 }
 

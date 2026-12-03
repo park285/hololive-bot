@@ -22,11 +22,12 @@ type calendarRenderCall struct {
 }
 
 type calendarPagePlan struct {
-	kind            calendarPageKind
-	isBday          bool
-	themeID         string
-	entries         []domain.CalendarEntry
-	globalTruncated bool
+	kind             calendarPageKind
+	isBday           bool
+	themeID          string
+	entries          []domain.CalendarEntry
+	globalTruncated  bool
+	prefetchedPhotos *calendarPhotoFetchResult
 }
 
 func (r *CalendarCardRenderer) renderCoalesced(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) ([][]byte, error) {

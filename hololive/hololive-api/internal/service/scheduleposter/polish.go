@@ -113,6 +113,8 @@ func (s *Store) PolishSlot(ctx context.Context, posterID int64, seen time.Time, 
 		return fmt.Errorf("polish schedule poster slot: %w", err)
 	}
 
+	s.notifyChanged()
+
 	return nil
 }
 

@@ -44,6 +44,7 @@ type Bot struct {
 	lifecycle             *lifecycle.BotLifecycle
 	rooms                 *kakaoroom.Catalog
 	scheduleNotices       *command.SchedulePosterNotifier
+	cardPrerender         *command.CardPrerenderer
 }
 
 func NewBot(deps *Dependencies) (*Bot, error) {
@@ -116,6 +117,15 @@ func (b *Bot) initializeCommands(deps *Dependencies, calendarFinder handlercore.
 		return fmt.Errorf("initialize schedule poster notifier: %w", err)
 	}
 
+	b.cardPrerender = command.NewCardPrerenderer(
+		calendarFinder,
+		b.calendarImageRenderer,
+		deps.MembersData,
+		schedulePosters,
+		b.scheduleCardRenderer,
+		b.logger,
+	)
+
 	b.commandExecutor = orchcmd.NewCommandRouter(registry, b.logger, b.sendMessage, b.messageStrings, b.cache)
 	b.logger.Info("Commands initialized", slog.Int("count", registry.Count()))
 
@@ -132,6 +142,18 @@ func (b *Bot) Start(ctx context.Context) error {
 
 func (b *Bot) RunScheduleNotices(ctx context.Context) {
 	b.scheduleNotices.Run(ctx)
+}
+
+func (b *Bot) RunCardPrerender(ctx context.Context) {
+	b.cardPrerender.Run(ctx)
+}
+
+func (b *Bot) TriggerCardPrerender() {
+	if b == nil || b.cardPrerender == nil {
+		return
+	}
+
+	b.cardPrerender.Trigger()
 }
 
 func (b *Bot) Shutdown(ctx context.Context) error {

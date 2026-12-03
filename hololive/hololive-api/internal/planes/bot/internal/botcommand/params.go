@@ -65,12 +65,6 @@ type CalendarParams struct {
 	MonthOffset int
 }
 
-type EmoticonParams struct {
-	Pack   string
-	Query  string
-	SubArg string
-}
-
 func (NoParams) commandParams()                 {}
 func (LiveParams) commandParams()               {}
 func (UpcomingParams) commandParams()           {}
@@ -83,4 +77,3 @@ func (AlarmParams) commandParams()              {}
 func (EventGradeParams) commandParams()         {}
 func (MemberInfoParams) commandParams()         {}
 func (CalendarParams) commandParams()           {}
-func (EmoticonParams) commandParams()           {}

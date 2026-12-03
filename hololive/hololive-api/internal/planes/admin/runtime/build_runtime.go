@@ -38,9 +38,10 @@ type IrisRoomLister interface {
 }
 
 type Dependencies struct {
-	ACL       *acl.Service
-	Holodex   *holodexprovider.Service
-	IrisRooms IrisRoomLister
+	ACL               *acl.Service
+	Holodex           *holodexprovider.Service
+	IrisRooms         IrisRoomLister
+	OnCardDataChanged func()
 }
 
 func BuildAdminAPIRuntime(ctx context.Context, appConfig *apiconfig.AdminPlaneConfig, infra *sharedmodules.InfraModule, deps Dependencies, logger *slog.Logger) (_ *AdminAPIRuntime, retErr error) {
@@ -92,6 +93,10 @@ func BuildAdminAPIRuntime(ctx context.Context, appConfig *apiconfig.AdminPlaneCo
 		return nil, err
 	}
 
+	if deps.OnCardDataChanged != nil {
+		schedulePosters.SetOnChanged(deps.OnCardDataChanged)
+	}
+
 	domains, err := buildAdminHandlers(infra, deps, alarmClient, adminSettings, xSpaceSessions, schedulePosters,
 		schedulePosterCollector(schedulePosterService), logger)
 	if err != nil {
@@ -103,7 +108,7 @@ func BuildAdminAPIRuntime(ctx context.Context, appConfig *apiconfig.AdminPlaneCo
 		return nil, fmt.Errorf("build admin APIHTTP runtime: %w", err)
 	}
 
-	attachAdminBackgroundTasks(runtime, appConfig.Ingestion.PhotoSyncEnabled, deps.Holodex, infra, schedulePosterService, logger)
+	attachAdminBackgroundTasks(runtime, appConfig.Ingestion.PhotoSyncEnabled, deps.Holodex, infra, schedulePosterService, deps.OnCardDataChanged, logger)
 
 	return runtime, nil
 }
@@ -122,10 +127,20 @@ func attachAdminBackgroundTasks(
 	holodex *holodexprovider.Service,
 	infra *sharedmodules.InfraModule,
 	schedulePoster *posterservice.Service,
+	onCardDataChanged func(),
 	logger *slog.Logger,
 ) {
 	if photoSyncEnabled {
-		runtime.PhotoSync = photosync.New(holodex, infra.Postgres.GetPool(), logger)
+		photoSync := photosync.New(holodex, infra.Postgres.GetPool(), logger)
+		if infra.MemberCache != nil {
+			photoSync.SetMemberCache(infra.MemberCache)
+		}
+
+		if onCardDataChanged != nil {
+			photoSync.SetOnPhotosUpdated(onCardDataChanged)
+		}
+
+		runtime.PhotoSync = photoSync
 	}
 
 	if schedulePoster != nil {

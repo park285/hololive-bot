@@ -32,7 +32,6 @@ type BotPlaneConfig struct {
 	APIWorkerProfile           *APIWorkerProfile
 	AlarmServiceURL            string
 	BroadcastTypeGeminiKeyFile string
-	EmoticonDir                string
 }
 
 type WebhookConfig struct {
@@ -115,7 +114,6 @@ func loadBotPlaneConfig() (*BotPlaneConfig, error) {
 		AlarmServiceURL:  sharedenv.String("ALARM_INTERNAL_URL", ""),
 
 		BroadcastTypeGeminiKeyFile: sharedenv.StringRaw("BROADCAST_TYPE_GEMINI_API_KEY_FILE", ""),
-		EmoticonDir:                sharedenv.String("EMOTICON_DIR", ""),
 	}
 
 	return config, nil

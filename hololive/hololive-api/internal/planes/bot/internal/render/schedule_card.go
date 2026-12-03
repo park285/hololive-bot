@@ -28,7 +28,7 @@ import (
 
 const (
 	scheduleCardFormat       = schedulecard.Format3x4
-	scheduleCardCacheLimit   = 32
+	scheduleCardCacheLimit   = 64
 	scheduleCardCacheVersion = "v4"
 	scheduleCardCacheTTL     = 7 * 24 * time.Hour
 )
@@ -168,6 +168,19 @@ func (r *ScheduleCardRenderer) render(ctx context.Context, member *domain.Member
 	}
 
 	variant := r.variants.pick(member.ChannelID, schedulecard.Variants(member.ChannelID, r.format, template))
+
+	return r.renderVariant(ctx, member, schedule, template, variant, highlight, nil)
+}
+
+func (r *ScheduleCardRenderer) renderVariant(
+	ctx context.Context,
+	member *domain.Member,
+	schedule scheduleposter.PublishedSchedule,
+	template cardtemplate.ID,
+	variant string,
+	highlight []int64,
+	prefetchedPhotos *calendarPhotoFetchResult,
+) ([][]byte, error) {
 	key := newScheduleCardKey(member, &schedule, r.format, template, variant)
 
 	key.highlight = highlightKey(highlight)
@@ -187,7 +200,7 @@ func (r *ScheduleCardRenderer) render(ctx context.Context, member *domain.Member
 		err := panicguard.RunE(slog.Default(), panicscope.BackgroundTask, "schedule-card-render", func() error {
 			var renderErr error
 
-			pages, renderErr = r.renderAndStore(workCtx, key, member, schedule, highlight)
+			pages, renderErr = r.renderAndStore(workCtx, key, member, schedule, highlight, prefetchedPhotos)
 
 			if renderErr != nil && errors.Is(renderErr, context.DeadlineExceeded) && workCtx.Err() != nil {
 				return context.Cause(workCtx)
@@ -254,7 +267,7 @@ func scheduleWorkContext(parent context.Context, template cardtemplate.ID) (cont
 }
 
 func (r *ScheduleCardRenderer) renderAndStore(ctx context.Context, key scheduleCardKey, member *domain.Member, schedule scheduleposter.PublishedSchedule,
-	highlight []int64,
+	highlight []int64, prefetchedPhotos *calendarPhotoFetchResult,
 ) ([][]byte, error) {
 	if pages, ok := r.cachedPages(key); ok {
 		return pages, nil
@@ -268,15 +281,36 @@ func (r *ScheduleCardRenderer) renderAndStore(ctx context.Context, key scheduleC
 		}
 	}
 
-	var photoURLs []string
+	return r.drawAndStoreVariant(ctx, key, member, schedule, highlight, prefetchedPhotos, cacheable)
+}
 
-	if member.Photo != "" {
-		photoURLs = []string{member.Photo}
-	}
+func (r *ScheduleCardRenderer) drawAndStoreVariant(
+	ctx context.Context,
+	key scheduleCardKey,
+	member *domain.Member,
+	schedule scheduleposter.PublishedSchedule,
+	highlight []int64,
+	prefetchedPhotos *calendarPhotoFetchResult,
+	cacheable bool,
+) ([][]byte, error) {
+	var (
+		photos calendarPhotoFetchResult
+		err    error
+	)
 
-	photos, err := fetchPhotos(ctx, photoURLs, false)
-	if err != nil {
-		return nil, fmt.Errorf("fetch schedule card photo: %w", err)
+	if prefetchedPhotos != nil {
+		photos = *prefetchedPhotos
+	} else {
+		var photoURLs []string
+
+		if member.Photo != "" {
+			photoURLs = []string{member.Photo}
+		}
+
+		photos, err = fetchPhotos(ctx, photoURLs, false)
+		if err != nil {
+			return nil, fmt.Errorf("fetch schedule card photo: %w", err)
+		}
 	}
 
 	photo := photos.photos[member.Photo]
