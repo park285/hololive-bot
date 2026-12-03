@@ -16,7 +16,7 @@ import (
 	"github.com/kapu/hololive-shared/pkg/timeutil"
 )
 
-const calendarCardContentType = "image/png"
+const calendarCardContentType = "image/jpeg"
 
 type CalendarCommand struct {
 	handlercore.BaseCommand

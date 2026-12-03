@@ -39,6 +39,8 @@ func (s *Store) SetMemberCardTemplate(ctx context.Context, memberID int, expecte
 		return ErrInvalidCardTemplate
 	}
 
+	changed := false
+
 	err := dbx.InPgxTxOptions(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		locked, err := pgxdb.Exec(ctx, tx, lockTemplateMemberSQL, memberID)
 		if err != nil {
@@ -66,10 +68,16 @@ func (s *Store) SetMemberCardTemplate(ctx context.Context, memberID int, expecte
 			return fmt.Errorf("write member schedule card template: %w", err)
 		}
 
+		changed = true
+
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("set member schedule card template: %w", err)
+	}
+
+	if changed {
+		s.notifyChanged()
 	}
 
 	return nil

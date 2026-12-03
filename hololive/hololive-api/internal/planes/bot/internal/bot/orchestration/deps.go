@@ -36,7 +36,6 @@ type BotCache interface {
 type Dependencies struct {
 	BotSelfUser           string
 	IrisBaseURL           string
-	EmoticonDir           string
 	CalendarEntryCacheTTL time.Duration
 	Logger                *slog.Logger
 	Client                BotIrisClient

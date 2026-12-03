@@ -50,10 +50,6 @@ func TestCommandInitView_ToCommandDependencies(t *testing.T) {
 	if deps.SendMessage == nil || deps.SendImage == nil || deps.SendImages == nil || deps.SendError == nil {
 		t.Fatal("send function mappings must not be nil")
 	}
-
-	if deps.Emoticons == nil {
-		t.Fatal("emoticons store mapping must not be nil")
-	}
 }
 
 func TestCommandInitView_AssemblesCommands(t *testing.T) {
@@ -85,7 +81,6 @@ func TestCommandInitView_AssemblesCommands(t *testing.T) {
 		"broadcast_thumbnail",
 		"broadcast_time",
 		"calendar",
-		"emoticon",
 	}
 	if !slices.Equal(gotNames, wantNames) {
 		t.Fatalf("command names = %v, want %v", gotNames, wantNames)

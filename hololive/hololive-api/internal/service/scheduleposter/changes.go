@@ -178,6 +178,10 @@ func (s *Store) RecordMatch(ctx context.Context, schedule PublishedSchedule, pos
 		return false, fmt.Errorf("record schedule poster match: %w", err)
 	}
 
+	if recorded {
+		s.notifyChanged()
+	}
+
 	return recorded, nil
 }
 
@@ -271,6 +275,8 @@ func (s *Store) RevokePost(ctx context.Context, posterID, postID int64) error {
 		return fmt.Errorf("revoke schedule poster post: %w", err)
 	}
 
+	s.notifyChanged()
+
 	return nil
 }
 
@@ -281,6 +287,8 @@ func (s *Store) RestorePost(ctx context.Context, posterID, postID int64) error {
 	if err != nil {
 		return fmt.Errorf("restore schedule poster post: %w", err)
 	}
+
+	s.notifyChanged()
 
 	return nil
 }

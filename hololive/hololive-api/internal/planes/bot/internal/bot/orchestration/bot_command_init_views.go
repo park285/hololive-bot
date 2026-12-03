@@ -14,7 +14,6 @@ import (
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/command/handlers/info"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/render"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/collabmembers"
-	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/emoticon"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/livequery"
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/matcher"
 	"github.com/kapu/hololive-shared/pkg/domain"
@@ -38,7 +37,6 @@ type commandInitView struct {
 	memberRepository      handlercore.CelebrationCalendarFinder
 	calendarImageRenderer handlercore.CalendarImageRenderer
 	scheduleCards         handlercore.ScheduleCardRenderer
-	emoticonDir           string
 }
 
 func (b *Bot) commandInitView(deps *Dependencies, calendarFinder handlercore.CelebrationCalendarFinder, schedulePosters handlercore.SchedulePosterReader) commandInitView {
@@ -60,7 +58,6 @@ func (b *Bot) commandInitView(deps *Dependencies, calendarFinder handlercore.Cel
 		memberRepository:      calendarFinder,
 		calendarImageRenderer: b.calendarImageRenderer,
 		scheduleCards:         b.scheduleCardRenderer,
-		emoticonDir:           deps.EmoticonDir,
 	}
 }
 
@@ -78,7 +75,6 @@ func (v *commandInitView) toCommandDependencies() *handlercore.Dependencies {
 		HelpImageProvider:   render.NewHelpCardProvider(),
 		SchedulePosters:     v.schedulePosters,
 		ScheduleCards:       v.scheduleCards,
-		Emoticons:           emoticon.NewStore(v.emoticonDir),
 		SendMessage:         v.sendMessage,
 		SendImage:           v.sendImage,
 		SendTextFile:        v.sendTextFile,
@@ -116,6 +112,5 @@ func (v *commandInitView) buildCommands(deps *handlercore.Dependencies) []checke
 		checked(handlers.NewBroadcastThumbnailCommand(deps)),
 		checked(handlers.NewBroadcastTimeCommand(deps)),
 		checked(handlers.NewCalendarCommand(deps, v.memberRepository, v.calendarImageRenderer)),
-		checked(handlers.NewEmoticonCommand(deps)),
 	}
 }

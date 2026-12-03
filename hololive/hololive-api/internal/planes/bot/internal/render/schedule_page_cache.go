@@ -68,7 +68,7 @@ func decodeSchedulePages(body []byte) ([][]byte, bool) {
 
 		body = body[8:]
 
-		if size > uint64(len(body)) || !isPNGData(body[:size]) {
+		if size > uint64(len(body)) || !isCardImageData(body[:size]) {
 			return nil, false
 		}
 

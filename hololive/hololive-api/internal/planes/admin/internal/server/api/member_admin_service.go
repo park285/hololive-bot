@@ -26,10 +26,19 @@ type MemberAdminService struct {
 	cache      memberAdminCache
 	activity   SettingsActivityLogger
 	logger     *slog.Logger
+	onChanged  func()
 }
 
 func NewMemberAdminService(repository *member.Repository, cache memberAdminCache, activity SettingsActivityLogger, logger *slog.Logger) *MemberAdminService {
 	return &MemberAdminService{repository: repository, cache: cache, activity: activity, logger: loggerOrDefault(logger)}
+}
+
+func (s *MemberAdminService) SetOnChanged(fn func()) {
+	if s == nil {
+		return
+	}
+
+	s.onChanged = fn
 }
 
 func (s *MemberAdminService) create(ctx context.Context, m *domain.Member) (MemberMutationResult, error) {
@@ -99,6 +108,10 @@ func (s *MemberAdminService) committed(ctx context.Context, id int, replayed boo
 	result.CacheSynced = err == nil
 	if err != nil {
 		s.logger.Warn("Member saved but cache synchronization failed", slog.Int("member_id", id), slog.Any("error", err))
+	}
+
+	if !replayed && alias == "" && s.onChanged != nil {
+		s.onChanged()
 	}
 
 	return result

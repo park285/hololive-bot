@@ -213,3 +213,91 @@ func TestDetectChangesMatchesARejudgedPostFromItsNewBody(t *testing.T) {
 	require.Len(t, f.matcher.prompts, 2, "본문이 늘어 다시 판별한 글은 앞서 계산해 둔 대응을 쓰지 않는다")
 	require.True(t, strings.HasSuffix(f.matcher.prompts[1], stored.Body))
 }
+
+func TestDetectChangesDoesNotShareNotRelevantPostsWithOtherGuests(t *testing.T) {
+	t.Parallel()
+
+	f := newCollabFixture(collabAnnouncement())
+	ownBody := collabAnswer + "\n\nQuoted post by 風真いろは🍃 at 2026-11-11 09:30 JST:\n📢明日19時\nhttps://youtube.com/live/" + collabVideo +
+		"?feature=share\n\n" + guestEntry + "\nChannel: 風真いろは\nWith: 風真いろは, 熱千めら, 外部ゲスト"
+
+	f.classifier.kinds = map[string]string{ownBody: postKindOther}
+
+	f.tick(t)
+
+	own := f.store.findFor(changeSchedule().PosterID, 301)
+	require.NotNil(t, own)
+	require.Equal(t, posterstore.PostNotRelevant, own.Status)
+	require.Nil(t, f.store.findFor(melaPoster, 301), "글쓴이 글이 일정 관련이 아니면 다른 출연자에게 전파하지 않는다")
+	require.Empty(t, f.service.changeLoop.mentions)
+	require.Empty(t, f.service.changeLoop.stagedMentions)
+}
+
+func TestDetectChangesPromotesStagedGuestMentionsAfterDelayedDecision(t *testing.T) {
+	t.Parallel()
+
+	f := newCollabFixture(collabAnnouncement())
+	ownBody := collabAnswer + "\n\nQuoted post by 風真いろは🍃 at 2026-11-11 09:30 JST:\n📢明日19時\nhttps://youtube.com/live/" + collabVideo +
+		"?feature=share\n\n" + guestEntry + "\nChannel: 風真いろは\nWith: 風真いろは, 熱千めら, 外部ゲスト"
+
+	f.classifier.errs = map[string]error{ownBody: errChangeOutcomeUnknown}
+
+	f.tick(t)
+	require.Nil(t, f.store.findFor(melaPoster, 301), "판별 전에는 다른 출연자에게 전파하지 않는다")
+	require.Empty(t, f.service.changeLoop.mentions)
+
+	delete(f.classifier.errs, ownBody)
+
+	f.sources.pages = map[string]statusPage{"": statusesPage("")}
+	f.tick(t)
+
+	require.NotNil(t, f.store.findFor(melaPoster, 301), "뒤 주기에 판별을 통과하면 보류해 둔 전파를 다른 출연자에게 넘긴다")
+	require.Empty(t, f.service.changeLoop.stagedMentions)
+}
+
+func TestDetectChangesDoesNotStageGuestMentionsWhenInsertFails(t *testing.T) {
+	t.Parallel()
+
+	f := newCollabFixture(collabAnnouncement())
+
+	f.store.insertErr = errors.New("db write failed")
+
+	f.tickStoreError(t)
+	require.Empty(t, f.service.changeLoop.stagedMentions, "원글 저장에 실패하면 게스트 전파도 스테이징하지 않는다")
+
+	f.store.insertErr = nil
+	f.store.streams = nil
+	f.tick(t)
+
+	require.Nil(t, f.store.findFor(melaPoster, 301), "다음 주기에 방송이 목록에서 빠졌으면 이전 실패 주기의 전파가 남지 않는다")
+}
+
+func TestDetectChangesRestoresGuestMentionsForAlreadyMatchedPostAfterRestart(t *testing.T) {
+	t.Parallel()
+
+	f := newCollabFixture(collabAnnouncement())
+
+	f.service.config.Targets = []Target{{ChannelID: mela.ChannelID}, {XUserID: changeUser, ChannelID: sophiaChannel}}
+	f.matcher.items = map[string][]matchItem{
+		collabAnswer + "\n\nQuoted post by 風真いろは🍃 at 2026-11-11 09:30 JST:\n📢明日19時\nhttps://youtube.com/live/" + collabVideo +
+			"?feature=share\n\n" + guestEntry + "\nChannel: 風真いろは\nWith: 風真いろは, 熱千めら, 外部ゲスト": {
+			{Row: new(1), Date: chatDate, Start: new("19:00"), Status: posterstore.RowPlanned, Text: "", Evidence: "Start: 2026-11-12 19:00 JST"},
+		},
+	}
+
+	f.tick(t)
+	require.Nil(t, f.store.findFor(melaPoster, 301))
+
+	f.service.changeLoop = changeLoopState{}
+	f.tick(t)
+	require.Nil(t, f.store.findFor(melaPoster, 301))
+
+	f.tick(t)
+	require.NotNil(t, f.store.findFor(melaPoster, 301), "재기동 뒤 이미 대응한 원글을 다시 읽으면 게스트 전파가 복원된다")
+
+	f.sources.pages = map[string]statusPage{"": statusesPage("")}
+	f.clock = f.clock.Add(lookback + 1)
+	f.tick(t)
+	require.Empty(t, f.service.changeLoop.mentions)
+	require.Empty(t, f.service.changeLoop.stagedMentions)
+}

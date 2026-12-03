@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"image/png"
+	"image/jpeg"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -81,9 +81,9 @@ func assertCalendarAlbumBounds(t *testing.T, album [][]byte) {
 	t.Helper()
 
 	for _, page := range album {
-		img, err := png.Decode(bytes.NewReader(page))
-		if err != nil {
-			t.Fatalf("png.Decode() error = %v", err)
+		img, err := jpeg.Decode(bytes.NewReader(page))
+		if err != nil || img == nil {
+			t.Fatalf("jpeg.Decode() = %v, %v", img, err)
 		}
 
 		if img.Bounds().Dx() != calendarOutputWidth || img.Bounds().Dy() > calendarOutputHeight {

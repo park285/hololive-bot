@@ -127,9 +127,10 @@ func botPlaneDependencies(infra *apiInfrastructure) botruntime2.Dependencies {
 
 func adminPlaneDependencies(infra *apiInfrastructure, bot *botruntime2.BotRuntime) adminruntime.Dependencies {
 	return adminruntime.Dependencies{
-		ACL:       infra.acl,
-		Holodex:   infra.holodex,
-		IrisRooms: bot.IrisRooms,
+		ACL:               infra.acl,
+		Holodex:           infra.holodex,
+		IrisRooms:         bot.IrisRooms,
+		OnCardDataChanged: bot.TriggerCardPrerender,
 	}
 }
 

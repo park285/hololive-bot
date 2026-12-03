@@ -392,6 +392,52 @@ func TestJudgeItemsLeavesAStartedStreamToThePostsOwnWords(t *testing.T) {
 	require.Equal(t, want, got, "이미 시작한 방송의 내용은 글쓴이 본인의 말로만 바꾸고, 인용한 지난 안내로는 바꾸지 않는다")
 }
 
+func TestJudgeItemsRejectsTimeChangeOfStartedStreamFromOfficialEntry(t *testing.T) {
+	t.Parallel()
+
+	const posted = "2026-11-13 20:01"
+
+	guestPost := posterstore.Post{
+		ID: judgePostID, PostedAt: at(posted),
+		Body: "Post by 霧島なぎ about a stream this streamer joins.\n\n" +
+			"Official schedule entry (this streamer is a guest):\nStart: 2026-11-13 20:10 JST\nTitle: コラボ",
+	}
+
+	got := judgeItems(guestPost, utcDate("2026-11-09"), utcDate("2026-11-15"), judgeRows(), nil, []matchItem{
+		citing(item(new(2), "2026-11-13", new("20:10"), posterstore.RowPlanned, ""), "Start: 2026-11-13 20:10 JST"),
+	})
+	require.Equal(t, []posterstore.Change{{
+		PostID: judgePostID, Item: 1, PostedAt: at(posted), Kind: posterstore.ChangeRejected, Reason: rejectPastTime, Slot: 2,
+	}}, got, "이미 예정 시각이 지난 칸은 공식 일정 블록만으로 시각을 바꾸지 않는다")
+
+	ownPost := posterstore.Post{
+		ID: judgePostID, PostedAt: at(posted),
+		Body: "ごめん20:15からに変更します！\n\nOfficial schedule entry (this streamer is the host):\nStart: 2026-11-13 20:10 JST",
+	}
+
+	gotOwn := judgeItems(ownPost, utcDate("2026-11-09"), utcDate("2026-11-15"), judgeRows(), nil, []matchItem{
+		citing(item(new(2), "2026-11-13", new("20:15"), posterstore.RowPlanned, ""), "20:15からに変更します"),
+	})
+	wantOwn := timeChanged(1, 2, "20:15")
+
+	wantOwn.PostedAt = at(posted)
+	require.Equal(t, []posterstore.Change{wantOwn}, gotOwn, "글쓴이 본인이 직접 말한 지연은 반영한다")
+
+	beforeStart := posterstore.Post{
+		ID: judgePostID, PostedAt: at("2026-11-13 15:00"),
+		Body: "Post by 霧島なぎ about a stream this streamer joins.\n\n" +
+			"Official schedule entry (this streamer is a guest):\nStart: 2026-11-13 21:00 JST\nTitle: コラボ",
+	}
+
+	gotBefore := judgeItems(beforeStart, utcDate("2026-11-09"), utcDate("2026-11-15"), judgeRows(), nil, []matchItem{
+		citing(item(new(2), "2026-11-13", new("21:00"), posterstore.RowPlanned, ""), "Start: 2026-11-13 21:00 JST"),
+	})
+	wantBefore := timeChanged(1, 2, "21:00")
+
+	wantBefore.PostedAt = at("2026-11-13 15:00")
+	require.Equal(t, []posterstore.Change{wantBefore}, gotBefore, "아직 시작 전인 칸은 공식 일정 블록으로 시각 변경을 반영한다")
+}
+
 func TestJudgeItemsChecksCollisionsWhenRestoringACalledOffSlot(t *testing.T) {
 	t.Parallel()
 

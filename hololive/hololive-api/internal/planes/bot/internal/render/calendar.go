@@ -214,9 +214,18 @@ func (r *CalendarCardRenderer) storeRenderedAlbum(ctx context.Context, cacheKey 
 }
 
 func (r *CalendarCardRenderer) renderSingleCalendarPage(ctx context.Context, month, year int, plan calendarPagePlan) (renderedCalendarAlbum, error) {
-	photoResult, err := fetchMemberPhotos(ctx, plan.entries)
-	if err != nil {
-		return renderedCalendarAlbum{}, fmt.Errorf("fetch member photos: %w", err)
+	var (
+		photoResult calendarPhotoFetchResult
+		err         error
+	)
+
+	if plan.prefetchedPhotos != nil {
+		photoResult = *plan.prefetchedPhotos
+	} else {
+		photoResult, err = fetchMemberPhotos(ctx, plan.entries)
+		if err != nil {
+			return renderedCalendarAlbum{}, fmt.Errorf("fetch member photos: %w", err)
+		}
 	}
 
 	if plan.globalTruncated {

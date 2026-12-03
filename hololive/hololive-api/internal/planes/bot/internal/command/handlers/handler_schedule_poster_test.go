@@ -152,7 +152,7 @@ func TestSchedulePosterCommandSendsRenderedCardAsPNG(t *testing.T) {
 		t.Fatalf("Execute returned error: %v", err)
 	}
 
-	if len(replies.messages) != 0 || len(replies.images) != 1 || string(replies.images[0]) != "card" || replies.contentTypes[0] != "image/png" {
+	if len(replies.messages) != 0 || len(replies.images) != 1 || string(replies.images[0]) != "card" || replies.contentTypes[0] != "image/jpeg" {
 		t.Fatalf("replies = %+v, want the rendered PNG card only", replies)
 	}
 
@@ -286,7 +286,7 @@ func TestSchedulePosterCommandSwitchesMemberTemplateAndSendsPagesInOrder(t *test
 		batches  []int
 		mime     []string
 	}{
-		{"기존", cardtemplate.Classic, 1, []int{1}, []string{"image/png"}},
+		{"기존", cardtemplate.Classic, 1, []int{1}, []string{"image/jpeg"}},
 		{"궤도", cardtemplate.Orbit, 8, []int{8}, []string{""}},
 	} {
 		cards := &scheduleCardStub{}

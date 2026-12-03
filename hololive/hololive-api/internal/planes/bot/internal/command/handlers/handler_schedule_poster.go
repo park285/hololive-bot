@@ -21,7 +21,7 @@ import (
 
 var schedulePosterZone = time.FixedZone("JST", 9*60*60)
 
-const scheduleCardContentType = "image/png"
+const scheduleCardContentType = "image/jpeg"
 
 type SchedulePosterCommand struct {
 	handlercore.BaseCommand

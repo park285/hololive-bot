@@ -4,7 +4,7 @@ package render
 
 import (
 	"bytes"
-	"image/png"
+	"image/jpeg"
 	"testing"
 
 	"github.com/kapu/hololive-shared/pkg/domain"
@@ -49,9 +49,9 @@ func TestCalendarCardRenderer_RenderCalendarImages_WithEntries(t *testing.T) {
 	for _, data := range pages {
 		assertValidPNG(t, data)
 
-		img, decErr := png.Decode(bytes.NewReader(data))
-		if decErr != nil {
-			t.Fatalf("png.Decode() error = %v", decErr)
+		img, decErr := jpeg.Decode(bytes.NewReader(data))
+		if decErr != nil || img == nil {
+			t.Fatalf("jpeg.Decode() = %v, %v", img, decErr)
 		}
 
 		bounds := img.Bounds()
@@ -81,9 +81,9 @@ func TestCalendarCardRenderer_RenderCalendarImages_UsesTransportFriendlyCanvas(t
 		t.Fatalf("len(pages) = %d, want 1", len(pages))
 	}
 
-	img, decErr := png.Decode(bytes.NewReader(pages[0]))
-	if decErr != nil {
-		t.Fatalf("png.Decode() error = %v", decErr)
+	img, decErr := jpeg.Decode(bytes.NewReader(pages[0]))
+	if decErr != nil || img == nil {
+		t.Fatalf("jpeg.Decode() = %v, %v", img, decErr)
 	}
 
 	if got, want := img.Bounds().Dx(), calendarOutputWidth; got != want {
@@ -134,9 +134,9 @@ func TestCalendarCardRenderer_CompactsBusyMonthIntoSingleImage(t *testing.T) {
 		t.Fatalf("len(pages) = %d, want 1", len(pages))
 	}
 
-	img, decErr := png.Decode(bytes.NewReader(pages[0]))
-	if decErr != nil {
-		t.Fatalf("png.Decode() error = %v", decErr)
+	img, decErr := jpeg.Decode(bytes.NewReader(pages[0]))
+	if decErr != nil || img == nil {
+		t.Fatalf("jpeg.Decode() = %v, %v", img, decErr)
 	}
 
 	if img.Bounds().Dx() != calendarOutputWidth {

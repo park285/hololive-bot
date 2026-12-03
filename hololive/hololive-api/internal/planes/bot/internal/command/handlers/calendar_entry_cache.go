@@ -114,6 +114,25 @@ func (f *cachedCelebrationCalendarFinder) FindMembersWithCelebrationsInMonth(
 	return cloneCalendarEntries(entries), nil
 }
 
+func (f *cachedCelebrationCalendarFinder) RefreshMembersWithCelebrationsInMonth(
+	ctx context.Context,
+	month, referenceYear int,
+) ([]domain.CalendarEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("refresh calendar entries: %w", err)
+	}
+
+	entries, err := f.base.FindMembersWithCelebrationsInMonth(ctx, month, referenceYear)
+	if err != nil {
+		return nil, fmt.Errorf("refresh members with celebrations in month: %w", err)
+	}
+
+	cloned := cloneCalendarEntries(entries)
+	f.writeSnapshot(ctx, calendarEntriesCacheKey(month, referenceYear), cloned)
+
+	return cloned, nil
+}
+
 func (f *cachedCelebrationCalendarFinder) loadEntriesSnapshot(ctx context.Context, key string, month, referenceYear int) ([]domain.CalendarEntry, error) {
 	if entries, ok := f.readSnapshot(ctx, key); ok {
 		return entries, nil

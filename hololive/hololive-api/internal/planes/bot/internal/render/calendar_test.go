@@ -116,7 +116,7 @@ func TestCalendarCardRenderer_CoalescesConcurrentColdRenders(t *testing.T) {
 				<-start
 
 				pages, err := renderer.RenderCalendarImagesWithTheme(t.Context(), 6, 2026, CalendarThemePrismDaylight, entries)
-				if err == nil && (len(pages) != 1 || !isPNGData(pages[0])) {
+				if err == nil && (len(pages) != 1 || !isJPEGData(pages[0])) {
 					err = errors.New("render returned invalid PNG")
 				}
 
@@ -407,8 +407,8 @@ func assertValidPNG(t *testing.T, data []byte) {
 		t.Fatal("image data is empty")
 	}
 
-	if !bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G'}) {
-		t.Fatal("data is not a valid PNG")
+	if !isJPEGData(data) {
+		t.Fatal("data is not a valid JPEG")
 	}
 }
 

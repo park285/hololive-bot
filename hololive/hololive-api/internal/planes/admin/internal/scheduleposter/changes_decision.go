@@ -25,21 +25,25 @@ var postDecisionQuestions = map[string]decisions.Question{
 	"kind": geminidecision.ChoiceQuestion(
 		"The input is a social media post written by a VTuber. What kind of stream schedule message is this post?",
 		map[string]string{
-			"announce": "Announces the date, start time, or planned content of a specific upcoming stream or collaboration.",
-			"change":   "Changes the start time, date, content, or tentative status of a previously planned stream.",
-			"cancel":   "Cancels, postpones, or announces a day off from streaming.",
-			"weekly":   "Presents a weekly schedule covering multiple days.",
-			"other": "Anything outside these categories, including greetings, going-live-now posts, merch or video promotions, " +
-				"and casual chat.",
+			"announce": "Announces the date, start time, or planned content of a specific upcoming stream or collaboration, " +
+				"including stream alerts or waiting-room link posts that state a scheduled start time.",
+			"change": "Changes the start time, date, content, or tentative status of a previously planned stream.",
+			"cancel": "Cancels, postpones, or announces a day off from streaming.",
+			"weekly": "Presents a weekly schedule covering multiple days.",
+			"other": "Anything outside these categories, including greetings, going-live-right-now link drops without a scheduled " +
+				"start time, merch or video promotions, and casual chat.",
 		},
 	),
 }
 
-const postKindWeekly = "weekly"
+const (
+	postKindWeekly = "weekly"
+	postKindOther  = "other"
+)
 
 var (
-	postKinds      = []string{"announce", "change", "cancel", postKindWeekly, "other"}
-	unrelatedKinds = []string{postKindWeekly, "other"}
+	postKinds      = []string{"announce", "change", "cancel", postKindWeekly, postKindOther}
+	unrelatedKinds = []string{postKindWeekly, postKindOther}
 )
 
 type postAnswers struct {

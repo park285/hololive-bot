@@ -95,10 +95,15 @@ func oneLine(text string, limit int) string {
 	return strings.Join(strings.Fields(cleanPostText(text, limit)), " ")
 }
 
+type guestMention struct {
+	channelID string
+	post      posterstore.Post
+}
+
 func (s *Service) attachStreams(
 	ctx context.Context, target Target, collected *collectedPosts, roster *changeRoster,
-) (map[string][]posterstore.Post, error) {
-	mentions := map[string][]posterstore.Post{}
+) (map[int64][]guestMention, error) {
+	mentions := map[int64][]guestMention{}
 
 	streams, err := s.linkedStreams(ctx, collected)
 	if err != nil {
@@ -124,8 +129,11 @@ func (s *Service) attachStreams(
 			case channelID != target.ChannelID:
 				body := "Post by " + cmp.Or(collected.author, "another streamer") + " about a stream this streamer joins.\n\n" + text
 
-				mentions[channelID] = append(mentions[channelID], posterstore.Post{
-					ID: post.ID, PostedAt: post.PostedAt, Body: cleanPostText(body, posterstore.MaxPostChars),
+				mentions[post.ID] = append(mentions[post.ID], guestMention{
+					channelID: channelID,
+					post: posterstore.Post{
+						ID: post.ID, PostedAt: post.PostedAt, Body: cleanPostText(body, posterstore.MaxPostChars),
+					},
 				})
 			case utf8.RuneCountInString(post.Body)+2+utf8.RuneCountInString(text) <= posterstore.MaxPostChars:
 				post.Body += "\n\n" + text
@@ -196,16 +204,34 @@ func (s *Service) streamAudience(stream *posterstore.OfficialStream, target Targ
 	return audience
 }
 
-func (c *changeLoopState) keepMentions(mentions map[string][]posterstore.Post) {
-	for channelID, posts := range mentions {
-		if c.mentions[channelID] == nil {
-			c.mentions[channelID] = map[int64]posterstore.Post{}
+func (c *changeLoopState) stageMentions(channelID string, mentions map[int64][]guestMention) {
+	for postID, items := range mentions {
+		if len(items) == 0 {
+			continue
 		}
 
-		for i := range posts {
-			c.mentions[channelID][posts[i].ID] = posts[i]
-		}
+		c.stagedMentions[judgeKey{channelID: channelID, postID: postID}] = items
 	}
+}
+
+func (c *changeLoopState) promoteMentions(channelID string, postID int64) {
+	key := judgeKey{channelID: channelID, postID: postID}
+
+	items := c.stagedMentions[key]
+	delete(c.stagedMentions, key)
+
+	for i := range items {
+		mention := items[i]
+		if c.mentions[mention.channelID] == nil {
+			c.mentions[mention.channelID] = map[int64]posterstore.Post{}
+		}
+
+		c.mentions[mention.channelID][mention.post.ID] = mention.post
+	}
+}
+
+func (c *changeLoopState) discardMentions(channelID string, postID int64) {
+	delete(c.stagedMentions, judgeKey{channelID: channelID, postID: postID})
 }
 
 func (c *changeLoopState) dropMentionsBefore(cutoff time.Time) {
@@ -216,6 +242,10 @@ func (c *changeLoopState) dropMentionsBefore(cutoff time.Time) {
 			delete(c.mentions, channelID)
 		}
 	}
+
+	maps.DeleteFunc(c.stagedMentions, func(_ judgeKey, items []guestMention) bool {
+		return len(items) == 0 || items[0].post.PostedAt.Before(cutoff)
+	})
 }
 
 func (c *changeLoopState) mentionsFor(channelID string) []posterstore.Post {
