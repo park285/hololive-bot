@@ -28,8 +28,8 @@ import (
 
 const (
 	scheduleCardFormat       = schedulecard.Format3x4
-	scheduleCardCacheLimit   = 64
-	scheduleCardCacheVersion = "v5"
+	scheduleCardCacheLimit   = 128
+	scheduleCardCacheVersion = "v6"
 	scheduleCardCacheTTL     = 7 * 24 * time.Hour
 )
 

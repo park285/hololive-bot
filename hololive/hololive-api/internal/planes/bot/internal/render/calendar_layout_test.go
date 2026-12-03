@@ -9,7 +9,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/kapu/hololive-api/internal/planes/bot/internal/render/schedulecard"
+	"github.com/kapu/hololive-api/internal/service/scheduleposter/cardtemplate"
 	"github.com/kapu/hololive-shared/pkg/domain"
 )
 
@@ -86,8 +89,8 @@ func assertCalendarAlbumBounds(t *testing.T, album [][]byte) {
 			t.Fatalf("jpeg.Decode() = %v, %v", img, err)
 		}
 
-		if img.Bounds().Dx() != calendarOutputWidth || img.Bounds().Dy() > calendarOutputHeight {
-			t.Errorf("bounds = %v, want %dx(<=%d)", img.Bounds(), calendarOutputWidth, calendarOutputHeight)
+		if img.Bounds().Dx() != calendarOutputWidth || img.Bounds().Dy() != calendarOutputHeight {
+			t.Errorf("bounds = %v, want %dx%d", img.Bounds(), calendarOutputWidth, calendarOutputHeight)
 		}
 	}
 }
@@ -279,5 +282,53 @@ func TestCalCircularSafeRadius_DetectsWhiteCornerMatte(t *testing.T) {
 	hasMatte, safeR := calCircularSafeRadius(img)
 	if !hasMatte || safeR < 38 || safeR > 47 {
 		t.Fatalf("calCircularSafeRadius() = (%v, %v), want (true, ~44)", hasMatte, safeR)
+	}
+}
+
+func TestCalendarAndScheduleCardsShareUnified3x4Resolution(t *testing.T) {
+	t.Parallel()
+
+	calRenderer := NewCalendarCardRenderer()
+
+	calPages, err := calRenderer.RenderCalendarImagesWithTheme(t.Context(), 11, 2026, CalendarThemeShirokamiRisograph, []domain.CalendarEntry{
+		{Kind: domain.CelebrationKindBirthday, Day: 7, Member: &domain.Member{ShortKoreanName: "제타"}},
+	})
+	if err != nil || len(calPages) != 1 {
+		t.Fatalf("RenderCalendarImagesWithTheme() len=%d, err=%v", len(calPages), err)
+	}
+
+	calCfg, err := jpeg.DecodeConfig(bytes.NewReader(calPages[0]))
+	if err != nil {
+		t.Fatalf("calendar jpeg.DecodeConfig() error = %v", err)
+	}
+
+	wkStart := time.Date(2026, time.November, 9, 0, 0, 0, 0, time.UTC)
+
+	schedPages, err := schedulecard.RenderPages(t.Context(), schedulecard.Card{
+		ChannelID:   "UC-unified-ratio",
+		MemberName:  "제타",
+		WeekStart:   wkStart,
+		WeekEnd:     wkStart.AddDate(0, 0, 6),
+		ExtractedAt: wkStart,
+		Items: []schedulecard.Item{
+			{Day: wkStart, Start: "20:00", Status: schedulecard.StatusPlanned, Title: "잡담 방송"},
+		},
+	}, scheduleCardFormat, cardtemplate.Classic)
+	if err != nil || len(schedPages) != 1 {
+		t.Fatalf("schedulecard.RenderPages() len=%d, err=%v", len(schedPages), err)
+	}
+
+	schedCfg, err := jpeg.DecodeConfig(bytes.NewReader(schedPages[0]))
+	if err != nil {
+		t.Fatalf("schedulecard jpeg.DecodeConfig() error = %v", err)
+	}
+
+	if calCfg.Width != schedCfg.Width || calCfg.Height != schedCfg.Height {
+		t.Fatalf("calendar=%dx%d, schedule=%dx%d; want identical 3:4 dimensions",
+			calCfg.Width, calCfg.Height, schedCfg.Width, schedCfg.Height)
+	}
+
+	if calCfg.Width*4 != calCfg.Height*3 {
+		t.Fatalf("dimensions %dx%d are not 3:4", calCfg.Width, calCfg.Height)
 	}
 }

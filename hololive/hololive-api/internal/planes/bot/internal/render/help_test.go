@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"context"
+	"image/png"
 	"testing"
 )
 
@@ -59,6 +60,15 @@ func TestApprovedHelpCardsMatchCatalogMetadata(t *testing.T) {
 		card := approvedHelpCards[index]
 		if card.id != wantID || card.asset == "" || card.sha256 == "" {
 			t.Fatalf("approved help card %d metadata = %#v", index, card)
+		}
+
+		cfg, err := png.DecodeConfig(bytes.NewReader(card.data))
+		if err != nil {
+			t.Fatalf("approved help card %q is not valid PNG: %v", card.id, err)
+		}
+
+		if cfg.Width != helpCardWidth || cfg.Height != helpCardHeight {
+			t.Fatalf("approved help card %q size = %dx%d, want %dx%d", card.id, cfg.Width, cfg.Height, helpCardWidth, helpCardHeight)
 		}
 	}
 }

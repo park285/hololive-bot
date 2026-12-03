@@ -288,14 +288,28 @@ func (c *canvas) FillLinear(s shape, x0, y0, x1, y1 float64, stops ...stop) {
 		return
 	}
 
+	var lut [256]color.RGBA
+
+	for i := range lut {
+		lut[i] = gradAt(stops, float64(i)/255.0)
+	}
+
 	g := image.NewRGBA(r)
+	x0s, y0s := x0*c.s, y0*c.s
 	dx, dy := (x1-x0)*c.s, (y1-y0)*c.s
 	den := max(dx*dx+dy*dy, 1e-9)
+	tStep := dx / den
+	startDX := float64(r.Min.X) - x0s
 
 	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			t := ((float64(x)-x0*c.s)*dx + (float64(y)-y0*c.s)*dy) / den
-			g.SetRGBA(x, y, gradAt(stops, t))
+		t0 := (startDX*dx + (float64(y)-y0s)*dy) / den
+		row := g.Pix[(y-r.Min.Y)*g.Stride:]
+
+		for x := range r.Dx() {
+			col := lut[max(0, min(255, int((t0+float64(x)*tStep)*255.0+0.5)))]
+			off := x * 4
+
+			row[off], row[off+1], row[off+2], row[off+3] = col.R, col.G, col.B, col.A
 		}
 	}
 
@@ -446,6 +460,7 @@ func (c *canvas) Shadow(s shape, dx, dy, blur float64, col color.RGBA) {
 
 func boxBlur(m *image.Alpha, rad int) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
+	div := 2*rad + 1
 	tmp := make([]uint8, max(w, h))
 
 	pass := func(n, start, step int) {
@@ -457,7 +472,7 @@ func boxBlur(m *image.Alpha, rad int) {
 			}
 
 			for i := range n {
-				tmp[i] = uint8(float64(sum) / float64(2*rad+1))
+				tmp[i] = uint8(min(max(sum/div, 0), 255))
 
 				sum += int(m.Pix[start+min(i+rad+1, n-1)*step]) - int(m.Pix[start+max(i-rad, 0)*step])
 			}

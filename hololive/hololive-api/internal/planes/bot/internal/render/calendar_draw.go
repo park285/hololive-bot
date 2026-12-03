@@ -15,7 +15,7 @@ import (
 
 const (
 	calGridPadX    = 40.0
-	calGridCellW   = 128.0
+	calGridCellW   = 136.0
 	calGridCellGap = 8.0
 	calSupersample = 2.0
 )
@@ -175,8 +175,63 @@ func computeCalBoardLayout(year, month int, byDay map[int][]calEntry, totalEntri
 
 	lay.updateHeight(totalEntries)
 	tightenCalBoardLayout(&lay, totalEntries)
+	expandCalBoardLayout(&lay, totalEntries)
 
 	return lay
+}
+
+func expandCalBoardLayout(lay *calBoardLayout, totalEntries int) {
+	if lay.totalH >= calendarOutputHeight {
+		lay.totalH = calendarOutputHeight
+
+		return
+	}
+
+	slack := float64(calendarOutputHeight - lay.totalH)
+	if lay.weeks > 0 && slack > 0 {
+		maxRowH := 236.0
+
+		if lay.weeks <= 4 {
+			maxRowH = 280.0
+		}
+
+		room := float64(lay.weeks) * max(0, maxRowH-lay.rowH)
+		addPerRow := math.Floor(min(slack, room) / float64(lay.weeks))
+
+		if addPerRow > 0 {
+			lay.rowH += addPerRow
+			lay.updateHeight(totalEntries)
+		}
+	}
+
+	slack = float64(calendarOutputHeight - lay.totalH)
+	if len(lay.multiDays) > 0 && slack > 0 {
+		room := float64(len(lay.multiDays)) * max(0, 184.0-lay.detailCardH)
+		addCard := math.Floor(min(slack, room) / float64(len(lay.multiDays)))
+
+		if addCard > 0 {
+			lay.detailCardH += addCard
+			lay.updateHeight(totalEntries)
+		}
+	}
+
+	slack = float64(calendarOutputHeight - lay.totalH)
+	if slack > 0 {
+		headAdd := math.Floor(min(slack*0.28, 18.0))
+		gapAdd := math.Floor(min((slack-headAdd)*0.35, 14.0))
+		gridGapAdd := math.Floor(min((slack-headAdd-gapAdd)*0.35, 10.0))
+
+		lay.headTop += headAdd
+		lay.horizonGap += gapAdd
+		lay.gridTopGap += gridGapAdd
+		lay.updateHeight(totalEntries)
+	}
+
+	if diff := float64(calendarOutputHeight - lay.totalH); diff > 0 {
+		lay.footH += diff
+	}
+
+	lay.totalH = calendarOutputHeight
 }
 
 func tightenCalBoardLayout(lay *calBoardLayout, totalEntries int) {
