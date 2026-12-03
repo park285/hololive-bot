@@ -12,28 +12,29 @@ import (
 
 const (
 	calPosterBoardX = 20.0
-	calPosterBoardW = 984.0
+	calPosterBoardW = 1040.0
 	calPosterGridX  = 36.0
-	calPosterColW   = 136.0
-	calPosterGridW  = 952.0
+	calPosterColW   = 144.0
+	calPosterGridW  = 1008.0
 	calPosterObiH   = 7.0
 )
 
 type calPosterLayout struct {
-	boardTop   float64
-	mastH      float64
-	dowH       float64
-	rowH       float64
-	extraIdxH  float64
-	rosterRowH float64
-	boardBot   float64
-	outerBot   float64
-	weeks      int
-	firstWD    int
-	daysInM    int
-	trailing   int
-	multiDays  []int
-	totalH     int
+	boardTop    float64
+	mastH       float64
+	dowH        float64
+	rowH        float64
+	extraIdxH   float64
+	extraIdxPad float64
+	rosterRowH  float64
+	boardBot    float64
+	outerBot    float64
+	weeks       int
+	firstWD     int
+	daysInM     int
+	trailing    int
+	multiDays   []int
+	totalH      int
 }
 
 func (l *calPosterLayout) recompute(hasEntries bool, colophonCount int) {
@@ -41,7 +42,7 @@ func (l *calPosterLayout) recompute(hasEntries bool, colophonCount int) {
 	if hasEntries && l.trailing < 3 {
 		rows := min(5, max(2, (colophonCount+2)/3))
 
-		l.extraIdxH = max(104.0, 38.0+float64(rows)*24.0+14.0)
+		l.extraIdxH = max(104.0, 38.0+float64(rows)*24.0+14.0) + l.extraIdxPad
 	}
 
 	rosterTotal := float64(len(l.multiDays)) * l.rosterRowH
@@ -81,8 +82,60 @@ func computePosterLayout(year, month int, byDay map[int][]calEntry, hasEntries b
 
 	lay.recompute(hasEntries, colophonCount)
 	tightenPosterLayout(&lay, hasEntries, colophonCount)
+	expandPosterLayout(&lay, hasEntries, colophonCount)
 
 	return lay
+}
+
+func expandPosterLayout(lay *calPosterLayout, hasEntries bool, colophonCount int) {
+	if lay.totalH >= calendarOutputHeight {
+		lay.totalH = calendarOutputHeight
+
+		return
+	}
+
+	slack := float64(calendarOutputHeight - lay.totalH)
+	if lay.weeks > 0 && slack > 0 {
+		maxRowH := 236.0
+
+		if lay.weeks <= 4 {
+			maxRowH = 296.0
+		}
+
+		room := float64(lay.weeks) * max(0, maxRowH-lay.rowH)
+		addPerRow := math.Floor(min(slack, room) / float64(lay.weeks))
+
+		if addPerRow > 0 {
+			lay.rowH += addPerRow
+			lay.recompute(hasEntries, colophonCount)
+		}
+	}
+
+	slack = float64(calendarOutputHeight - lay.totalH)
+	if len(lay.multiDays) > 0 && slack > 0 {
+		room := float64(len(lay.multiDays)) * max(0, 176.0-lay.rosterRowH)
+		addRoster := math.Floor(min(slack, room) / float64(len(lay.multiDays)))
+
+		if addRoster > 0 {
+			lay.rosterRowH += addRoster
+			lay.recompute(hasEntries, colophonCount)
+		}
+	}
+
+	slack = float64(calendarOutputHeight - lay.totalH)
+	if lay.extraIdxH > 0 && slack > 0 {
+		addIdx := math.Floor(min(slack, 44.0))
+		if addIdx > 0 {
+			lay.extraIdxPad += addIdx
+			lay.recompute(hasEntries, colophonCount)
+		}
+	}
+
+	if diff := float64(calendarOutputHeight - lay.totalH); diff > 0 {
+		lay.boardBot += diff
+	}
+
+	lay.totalH = calendarOutputHeight
 }
 
 func tightenPosterLayout(lay *calPosterLayout, hasEntries bool, colophonCount int) {

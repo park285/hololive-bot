@@ -1,15 +1,21 @@
 package handlers
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/command/handlers/handlercore"
 )
+
+const testHeaderContentType = "Content-Type"
 
 type thumbnailRoundTripper func(*http.Request) (*http.Response, error)
 
@@ -98,14 +104,14 @@ func TestYouTubeThumbnailDownloaderFallsBack(t *testing.T) {
 		if strings.HasSuffix(req.URL.Path, "/sddefault.jpg") {
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": []string{testContentTypeJPEG}},
+				Header:     http.Header{testHeaderContentType: []string{testContentTypeJPEG}},
 				Body:       io.NopCloser(strings.NewReader("jpeg")),
 			}, nil
 		}
 
 		return &http.Response{
 			StatusCode: http.StatusNotFound,
-			Header:     http.Header{"Content-Type": []string{"text/plain"}},
+			Header:     http.Header{testHeaderContentType: []string{"text/plain"}},
 			Body:       io.NopCloser(strings.NewReader("not found")),
 		}, nil
 	})}
@@ -132,7 +138,7 @@ func TestYouTubeThumbnailDownloaderReportsNotFoundOnlyWhenEveryCandidateIs404(t 
 		client := &http.Client{Transport: thumbnailRoundTripper(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode: status(req.URL.Path),
-				Header:     http.Header{"Content-Type": []string{"text/plain"}},
+				Header:     http.Header{testHeaderContentType: []string{"text/plain"}},
 				Body:       io.NopCloser(strings.NewReader("error")),
 			}, nil
 		})}
@@ -247,7 +253,7 @@ func TestYouTubeThumbnailDownloaderClosesEveryResponseBody(t *testing.T) {
 			client := &http.Client{Transport: thumbnailRoundTripper(func(*http.Request) (*http.Response, error) {
 				return &http.Response{
 					StatusCode: tt.statusCode,
-					Header:     http.Header{"Content-Type": []string{tt.contentType}},
+					Header:     http.Header{testHeaderContentType: []string{tt.contentType}},
 					Body:       body,
 				}, nil
 			})}
@@ -273,4 +279,94 @@ func (zeroReader) Read(p []byte) (int, error) {
 	}
 
 	return len(p), nil
+}
+
+func newBlockingThumbnailClient(requests *atomic.Int32, started chan struct{}, release <-chan struct{}) *http.Client {
+	return &http.Client{Transport: thumbnailRoundTripper(func(*http.Request) (*http.Response, error) {
+		requests.Add(1)
+
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+
+		<-release
+
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{testHeaderContentType: []string{testContentTypeJPEG}},
+			Body:       io.NopCloser(strings.NewReader("jpeg-payload")),
+		}, nil
+	})}
+}
+
+func TestYouTubeThumbnailDownloaderCachesAndCoalescesSuccess(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	downloader := NewYouTubeThumbnailDownloader(newBlockingThumbnailClient(&requests, started, release))
+	entry := &handlercore.BroadcastHistoryEntry{VideoID: testVideoID}
+
+	var (
+		wg      sync.WaitGroup
+		results [2][]byte
+		types   [2]string
+		errs    [2]error
+	)
+
+	for i := range results {
+		wg.Go(func() {
+			results[i], types[i], errs[i] = downloader.Download(t.Context(), entry)
+		})
+	}
+
+	<-started
+	close(release)
+	wg.Wait()
+
+	for i := range results {
+		if errs[i] != nil || string(results[i]) != "jpeg-payload" || types[i] != testContentTypeJPEG {
+			t.Fatalf("concurrent Download[%d]() = (%q, %q, %v)", i, string(results[i]), types[i], errs[i])
+		}
+	}
+
+	results[0][0] ^= 0xff
+
+	cached, ct, err := downloader.Download(t.Context(), entry)
+	if err != nil || !bytes.Equal(cached, []byte("jpeg-payload")) || ct != testContentTypeJPEG {
+		t.Fatalf("cached Download() = (%q, %q, %v)", string(cached), ct, err)
+	}
+
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("total requests = %d, want 1", got)
+	}
+}
+
+func TestBroadcastThumbnailCacheExpiresAndEvictsByBytes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 4, 0, 0, 0, 0, time.UTC)
+	cache := newBroadcastThumbnailCache(4, 10, time.Minute)
+
+	cache.now = func() time.Time { return now }
+
+	cache.put("a", []byte("123456"), testContentTypeJPEG)
+	cache.put("b", []byte("abcdef"), testContentTypeJPEG)
+
+	if _, _, ok := cache.get("a"); ok {
+		t.Fatal("expected oldest entry to be evicted when byte budget exceeded")
+	}
+
+	if got, ct, ok := cache.get("b"); !ok || string(got) != "abcdef" || ct != testContentTypeJPEG {
+		t.Fatalf("cache.get(b) = (%q, %q, %v)", string(got), ct, ok)
+	}
+
+	now = now.Add(time.Minute)
+
+	if _, _, ok := cache.get("b"); ok {
+		t.Fatal("expected expired entry to miss")
+	}
 }

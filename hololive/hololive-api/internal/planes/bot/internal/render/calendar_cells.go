@@ -121,7 +121,7 @@ func drawSingleMemberStage(c *calCanvas, cb calBox, plateTop, scale float64, e c
 
 	stageTop := cb.Y + 26.5*scale
 	stageCY := (stageTop + plateTop) / 2
-	r := min(36.5*scale, (plateTop-stageTop)/2-7.0)
+	r := min(39.0*scale, (plateTop-stageTop)/2-7.0)
 	drawHeroPortrait(c, cb.cx(), stageCY, r, e, mp)
 
 	nt := calText{Size: 16.5 * scale, Face: calFaceXBold, Track: -0.3}

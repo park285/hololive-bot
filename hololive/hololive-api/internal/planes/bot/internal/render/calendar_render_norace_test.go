@@ -59,8 +59,8 @@ func TestCalendarCardRenderer_RenderCalendarImages_WithEntries(t *testing.T) {
 			t.Errorf("width = %d, want %d", bounds.Dx(), calendarOutputWidth)
 		}
 
-		if bounds.Dy() > calendarOutputHeight {
-			t.Errorf("height = %d, want <= %d", bounds.Dy(), calendarOutputHeight)
+		if bounds.Dy() != calendarOutputHeight {
+			t.Errorf("height = %d, want %d", bounds.Dy(), calendarOutputHeight)
 		}
 	}
 }
@@ -88,6 +88,10 @@ func TestCalendarCardRenderer_RenderCalendarImages_UsesTransportFriendlyCanvas(t
 
 	if got, want := img.Bounds().Dx(), calendarOutputWidth; got != want {
 		t.Fatalf("output width = %d, want %d (kakao display width)", got, want)
+	}
+
+	if got, want := img.Bounds().Dy(), calendarOutputHeight; got != want {
+		t.Fatalf("output height = %d, want %d (unified 3:4 card height)", got, want)
 	}
 }
 
@@ -143,8 +147,8 @@ func TestCalendarCardRenderer_CompactsBusyMonthIntoSingleImage(t *testing.T) {
 		t.Errorf("width = %d, want %d", img.Bounds().Dx(), calendarOutputWidth)
 	}
 
-	if img.Bounds().Dy() > calendarOutputHeight {
-		t.Errorf("height %d exceeds single-image budget %d", img.Bounds().Dy(), calendarOutputHeight)
+	if img.Bounds().Dy() != calendarOutputHeight {
+		t.Errorf("height = %d, want %d", img.Bounds().Dy(), calendarOutputHeight)
 	}
 }
 

@@ -8,10 +8,14 @@ import (
 	"slices"
 	"sync"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/service/sharedcache"
 	"github.com/kapu/hololive-shared/pkg/domain"
 	"github.com/kapu/hololive-shared/pkg/service/messagestrings"
 )
+
+var calendarDrawSem = semaphore.NewWeighted(1)
 
 type CalendarCardRenderer struct {
 	cache       *imageCache[calendarCacheKey]
@@ -247,7 +251,7 @@ func (r *CalendarCardRenderer) renderSingleCalendarPage(ctx context.Context, mon
 
 	spec := r.buildSinglePageSpec(ctx, month, year, plan, photoResult)
 
-	data, renderErr := renderCalendarPagePNG(fs, spec)
+	data, renderErr := renderCalendarPageSerialized(ctx, fs, spec)
 	if renderErr != nil {
 		return renderedCalendarAlbum{}, fmt.Errorf("render page: %w", renderErr)
 	}
@@ -260,6 +264,16 @@ func (r *CalendarCardRenderer) renderSingleCalendarPage(ctx context.Context, mon
 		pages:       [][]byte{data},
 		cachePolicy: photoResult.cachePolicy,
 	}, nil
+}
+
+func renderCalendarPageSerialized(ctx context.Context, fs *calFontSet, spec calPageSpec) ([]byte, error) {
+	if err := calendarDrawSem.Acquire(ctx, 1); err != nil {
+		return nil, fmt.Errorf("acquire calendar render lock: %w", err)
+	}
+
+	defer calendarDrawSem.Release(1)
+
+	return renderCalendarPagePNG(fs, spec)
 }
 
 func (r *CalendarCardRenderer) buildSinglePageSpec(ctx context.Context, month, year int, plan calendarPagePlan, photoResult calendarPhotoFetchResult) calPageSpec {

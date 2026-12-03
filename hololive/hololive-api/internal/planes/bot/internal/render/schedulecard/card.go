@@ -154,7 +154,10 @@ func RenderPages(ctx context.Context, card Card, format Format, template cardtem
 	}
 }
 
-const scheduleCardJPEGQuality = 90
+const (
+	scheduleCardJPEGQuality    = 85
+	scheduleCardJPEGBufferHint = 128 << 10
+)
 
 type cardImageBuffer struct {
 	buf   []byte
@@ -176,7 +179,10 @@ func encodeCard(ctx context.Context, img *image.RGBA, limit int) ([]byte, error)
 		return nil, err
 	}
 
-	buf := cardImageBuffer{limit: limit}
+	buf := cardImageBuffer{
+		buf:   make([]byte, 0, max(0, min(limit, scheduleCardJPEGBufferHint))),
+		limit: limit,
+	}
 
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: scheduleCardJPEGQuality}); err != nil {
 		return nil, fmt.Errorf("encode schedule card jpeg: %w", err)
