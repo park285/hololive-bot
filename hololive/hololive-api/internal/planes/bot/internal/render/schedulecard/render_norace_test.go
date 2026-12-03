@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/png"
+	"image/jpeg"
 	"strings"
 	"testing"
 
@@ -17,9 +17,9 @@ import (
 func decodeCard(t *testing.T, raw []byte, f Format) image.Image {
 	t.Helper()
 
-	img, err := png.Decode(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatalf("png.Decode() error = %v", err)
+	img, err := jpeg.Decode(bytes.NewReader(raw))
+	if err != nil || img == nil {
+		t.Fatalf("jpeg.Decode() = %v, %v", img, err)
 	}
 
 	w, h, _ := f.size()

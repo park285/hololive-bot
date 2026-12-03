@@ -12,7 +12,10 @@ import (
 
 const sharedPNGCacheMaxBytes = 8 << 20
 
-var pngSignature = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+var (
+	pngSignature  = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	jpegSignature = []byte{0xff, 0xd8, 0xff}
+)
 
 type sharedRenderCache struct {
 	store sharedcache.Store
@@ -59,4 +62,12 @@ func (c sharedRenderCache) logFailure(ctx context.Context, operation, key string
 
 func isPNGData(data []byte) bool {
 	return bytes.HasPrefix(data, pngSignature)
+}
+
+func isJPEGData(data []byte) bool {
+	return bytes.HasPrefix(data, jpegSignature)
+}
+
+func isCardImageData(data []byte) bool {
+	return isJPEGData(data) || isPNGData(data)
 }

@@ -159,7 +159,7 @@ func renderFlatPosterPagePNG(fs *calFontSet, spec calPageSpec, byDay map[int][]c
 	c.StrokeInsetRect(tb, 1.5, p.strongLine)
 	c.StrokeInsetRect(bd, 1.5, p.boardBorder)
 
-	return c.EncodePNG(calendarOutputWidth, lay.totalH)
+	return c.EncodeJPEG(calendarOutputWidth, lay.totalH)
 }
 
 func drawPosterMasthead(c *calCanvas, spec calPageSpec, activeDays int, topY, mastH float64, p calPosterPalette) {

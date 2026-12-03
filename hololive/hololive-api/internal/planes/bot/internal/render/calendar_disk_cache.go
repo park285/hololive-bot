@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	calendarImageCacheVersion = "v7"
+	calendarImageCacheVersion = "v8"
 	calendarImageCacheTTL     = 7 * 24 * time.Hour
 )
 

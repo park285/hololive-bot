@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/png"
+	"image/jpeg"
 	"time"
 
 	"golang.org/x/sync/semaphore"
@@ -154,12 +154,14 @@ func RenderPages(ctx context.Context, card Card, format Format, template cardtem
 	}
 }
 
-type pngBuffer struct {
+const scheduleCardJPEGQuality = 90
+
+type cardImageBuffer struct {
 	buf   []byte
 	limit int
 }
 
-func (b *pngBuffer) Write(data []byte) (int, error) {
+func (b *cardImageBuffer) Write(data []byte) (int, error) {
 	if len(data) > b.limit-len(b.buf) {
 		return 0, ErrRenderBudget
 	}
@@ -174,10 +176,10 @@ func encodeCard(ctx context.Context, img *image.RGBA, limit int) ([]byte, error)
 		return nil, err
 	}
 
-	buf := pngBuffer{limit: limit}
+	buf := cardImageBuffer{limit: limit}
 
-	if err := png.Encode(&buf, img); err != nil {
-		return nil, fmt.Errorf("encode schedule card png: %w", err)
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: scheduleCardJPEGQuality}); err != nil {
+		return nil, fmt.Errorf("encode schedule card jpeg: %w", err)
 	}
 
 	if err := context.Cause(ctx); err != nil {

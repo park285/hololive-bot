@@ -100,7 +100,7 @@ func TestPrewarmCalendarImagesPopulatesValkeyAndSkipsOnRepeat(t *testing.T) {
 
 	for range len(calendarThemePool) + 2 {
 		pages, renderErr := coldRenderer.RenderCalendarImagesContext(t.Context(), 12, 2026, entries)
-		if renderErr != nil || len(pages) != 1 || !isPNGData(pages[0]) {
+		if renderErr != nil || len(pages) != 1 || !isJPEGData(pages[0]) {
 			t.Fatalf("RenderCalendarImagesContext() after warm = len(%d), err=%v", len(pages), renderErr)
 		}
 	}

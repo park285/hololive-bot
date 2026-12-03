@@ -244,7 +244,7 @@ func renderCalendarPagePNG(fs *calFontSet, spec calPageSpec) ([]byte, error) {
 
 	drawCalendarPageFooter(c, spec, lay, th)
 
-	return c.EncodePNG(calendarOutputWidth, lay.totalH)
+	return c.EncodeJPEG(calendarOutputWidth, lay.totalH)
 }
 
 func drawCalendarPageHeader(c *calCanvas, spec calPageSpec, lay calBoardLayout, th calTheme) {

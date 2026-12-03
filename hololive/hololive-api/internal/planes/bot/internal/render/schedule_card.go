@@ -29,7 +29,7 @@ import (
 const (
 	scheduleCardFormat       = schedulecard.Format3x4
 	scheduleCardCacheLimit   = 64
-	scheduleCardCacheVersion = "v4"
+	scheduleCardCacheVersion = "v5"
 	scheduleCardCacheTTL     = 7 * 24 * time.Hour
 )
 
@@ -364,8 +364,8 @@ func (r *ScheduleCardRenderer) sharedPages(ctx context.Context, key scheduleCard
 }
 
 func validateScheduleAlbum(pages [][]byte) error {
-	if len(pages) == 0 || slices.ContainsFunc(pages, func(page []byte) bool { return !isPNGData(page) }) {
-		return errors.New("draw schedule card: missing PNG page")
+	if len(pages) == 0 || slices.ContainsFunc(pages, func(page []byte) bool { return !isCardImageData(page) }) {
+		return errors.New("draw schedule card: missing image page")
 	}
 
 	if len(pages) > schedulecard.MaxPages {

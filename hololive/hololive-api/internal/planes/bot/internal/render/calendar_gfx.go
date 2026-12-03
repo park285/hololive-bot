@@ -6,7 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/png"
+	"image/jpeg"
 	"math"
 
 	xdraw "golang.org/x/image/draw"
@@ -685,14 +685,16 @@ func (c *calCanvas) textMid(t calText, s string, x, y float64, al calAlign, col 
 	c.Fill(c.textShape(t, s, x, y+c.f.mid(t), al), col)
 }
 
-func (c *calCanvas) EncodePNG(outW, outH int) ([]byte, error) {
+const calendarJPEGQuality = 90
+
+func (c *calCanvas) EncodeJPEG(outW, outH int) ([]byte, error) {
 	dst := image.NewRGBA(image.Rect(0, 0, outW, outH))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), c.img, c.img.Bounds(), xdraw.Src, nil)
 
 	var buf bytes.Buffer
 
-	if err := png.Encode(&buf, dst); err != nil {
-		return nil, fmt.Errorf("encode calendar png: %w", err)
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: calendarJPEGQuality}); err != nil {
+		return nil, fmt.Errorf("encode calendar jpeg: %w", err)
 	}
 
 	return buf.Bytes(), nil
