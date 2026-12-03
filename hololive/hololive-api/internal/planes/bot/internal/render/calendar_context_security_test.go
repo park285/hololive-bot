@@ -227,7 +227,7 @@ func TestCalendarCardRendererGlobalPhotoFetchTruncationDoesNotPopulateCaches(t *
 		t.Fatal("globally truncated render was stored in memory cache")
 	}
 
-	if _, _, ok := renderer.sharedCachedAlbum(t.Context(), cacheKey); ok {
+	if _, ok := renderer.sharedCachedAlbum(t.Context(), cacheKey); ok {
 		t.Fatal("globally truncated render was stored in shared cache")
 	}
 
@@ -324,7 +324,7 @@ func TestCalendarCardRendererOrdinaryPhotoFetchFailureStillPopulatesMemoryCache(
 		t.Fatal("ordinary photo fetch failure was not stored in memory cache")
 	}
 
-	if _, _, ok := renderer.sharedCachedAlbum(t.Context(), cacheKey); ok {
+	if _, ok := renderer.sharedCachedAlbum(t.Context(), cacheKey); ok {
 		t.Fatal("ordinary photo fetch failure was stored in shared cache")
 	}
 

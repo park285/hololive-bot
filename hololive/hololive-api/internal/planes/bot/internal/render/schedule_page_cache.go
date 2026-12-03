@@ -8,27 +8,51 @@ import (
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/render/schedulecard"
 )
 
+func (r *ScheduleCardRenderer) hasCachedPages(key scheduleCardKey) bool {
+	if r == nil || r.cache == nil {
+		return false
+	}
+
+	return r.cache.has(key)
+}
+
+func (r *ScheduleCardRenderer) hasCachedPagesQuiet(key scheduleCardKey) bool {
+	if r == nil || r.cache == nil {
+		return false
+	}
+
+	return r.cache.hasQuiet(key)
+}
+
 func (r *ScheduleCardRenderer) cachedPages(key scheduleCardKey) ([][]byte, bool) {
-	body, ok := r.cache.get(key)
-	if !ok {
+	if r == nil || r.cache == nil {
 		return nil, false
 	}
 
-	return decodeSchedulePages(body)
+	return r.cache.getPages(key)
 }
 
-func encodeSchedulePages(hash [sha256.Size]byte, pages [][]byte) []byte {
+func schedulePagesEncodedSize(pages [][]byte) (int, bool) {
 	if len(pages) == 0 || len(pages) > schedulecard.MaxPages {
-		return nil
+		return 0, false
 	}
 
-	size := len(hash) + 16 + 8*len(pages)
+	size := sha256.Size + 16 + 8*len(pages)
 	for _, page := range pages {
 		if len(page) > sharedPNGCacheMaxBytes-size {
-			return nil
+			return 0, false
 		}
 
 		size += len(page)
+	}
+
+	return size, true
+}
+
+func encodeSchedulePages(hash [sha256.Size]byte, pages [][]byte) []byte {
+	size, ok := schedulePagesEncodedSize(pages)
+	if !ok {
+		return nil
 	}
 
 	record := make([]byte, 0, size)

@@ -142,7 +142,7 @@ func TestCalendarCardRendererRenderCalendarImagesDoesNotShareCacheBlockedPhotoFa
 	}
 
 	cacheKey := newCalendarCacheKey(6, 2026, CalendarThemePrismDaylight, entries)
-	if _, _, ok := r.sharedCachedAlbum(t.Context(), cacheKey); ok {
+	if _, ok := r.sharedCachedAlbum(t.Context(), cacheKey); ok {
 		t.Fatal("blocked photo fallback was stored in shared cache")
 	}
 
@@ -150,7 +150,7 @@ func TestCalendarCardRendererRenderCalendarImagesDoesNotShareCacheBlockedPhotoFa
 		t.Fatalf("shared cache keys = %v, want none", keys)
 	}
 
-	if _, _, ok := NewCalendarCardRenderer(WithCalendarImageCache(store)).sharedCachedAlbum(t.Context(), cacheKey); ok {
+	if _, ok := NewCalendarCardRenderer(WithCalendarImageCache(store)).sharedCachedAlbum(t.Context(), cacheKey); ok {
 		t.Fatal("blocked photo fallback was served from shared cache")
 	}
 }

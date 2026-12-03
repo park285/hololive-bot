@@ -13,4 +13,4 @@ WITH target AS (
     WHERE d.post_id = target.post_id AND d.channel_id = target.channel_id AND target.review_status = 'confirmed' AND target.status = 'revoked'
     RETURNING d.post_id
 )
-SELECT (SELECT review_status FROM schedule_posters WHERE id = $1), (SELECT status FROM target), EXISTS (SELECT 1 FROM restored)
+SELECT (SELECT review_status FROM schedule_posters WHERE id = $1), (SELECT status FROM target), EXISTS (SELECT 1 FROM restored), (SELECT channel_id FROM target)

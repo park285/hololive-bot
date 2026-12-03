@@ -77,7 +77,7 @@ func (s *Store) SetMemberCardTemplate(ctx context.Context, memberID int, expecte
 	}
 
 	if changed {
-		s.notifyChanged()
+		s.notifyChanged(ChangeTarget{MemberID: memberID})
 	}
 
 	return nil

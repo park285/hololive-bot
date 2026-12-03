@@ -1,18 +1,19 @@
 package render
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"io"
-	"slices"
 	"sync"
 
 	"github.com/kapu/hololive-shared/pkg/domain"
 )
 
-const calendarImageCacheLimit = 64
+const (
+	calendarImageCacheLimit    = 64
+	calendarImageCacheMaxBytes = 32 << 20
+)
 
 type calendarPageKind string
 
@@ -30,59 +31,326 @@ type calendarCacheKey struct {
 	entriesHash string
 }
 
+type calendarMonthScope struct {
+	year  int
+	month int
+}
+
+type imageCacheEntry[K comparable] struct {
+	key        K
+	pages      [][]byte
+	sizeBytes  int
+	generation uint64
+	prev       *imageCacheEntry[K]
+	next       *imageCacheEntry[K]
+}
+
+type ImageCacheStats struct {
+	Hits           uint64
+	Misses         uint64
+	EvictionsCount uint64
+	EvictionsBytes uint64
+	StaleSkips     uint64
+	Entries        int
+	Bytes          int
+}
+
+func (s ImageCacheStats) HitRatio() float64 {
+	total := s.Hits + s.Misses
+	if total == 0 {
+		return 0
+	}
+
+	return float64(s.Hits) / float64(total)
+}
+
 type imageCache[K comparable] struct {
-	mu    sync.Mutex
-	limit int
-	data  map[K][]byte
-	order []K
+	mu             sync.Mutex
+	name           string
+	limit          int
+	maxBytes       int
+	totalBytes     int
+	entries        map[K]*imageCacheEntry[K]
+	head           *imageCacheEntry[K]
+	tail           *imageCacheEntry[K]
+	hits           uint64
+	misses         uint64
+	evictionsCount uint64
+	evictionsBytes uint64
+	staleSkips     uint64
 }
 
-func newImageCache[K comparable](limit int) *imageCache[K] {
-	return &imageCache[K]{limit: limit, data: make(map[K][]byte)}
+func newImageCache[K comparable](limit, maxBytes int, name string) *imageCache[K] {
+	return &imageCache[K]{
+		name:     name,
+		limit:    limit,
+		maxBytes: maxBytes,
+		entries:  make(map[K]*imageCacheEntry[K]),
+	}
 }
 
-func (c *imageCache[K]) get(key K) ([]byte, bool) {
-	data, ok := c.getImmutable(key)
+func pagesByteSize(pages [][]byte) int {
+	total := 0
 
-	return bytes.Clone(data), ok
+	for _, page := range pages {
+		total += len(page)
+	}
+
+	return total
 }
 
-func (c *imageCache[K]) getImmutable(key K) ([]byte, bool) {
+func (c *imageCache[K]) has(key K) bool {
+	return c.hasMode(key, true)
+}
+
+func (c *imageCache[K]) hasQuiet(key K) bool {
+	return c.hasMode(key, false)
+}
+
+func (c *imageCache[K]) hasMode(key K, track bool) bool {
+	if c == nil {
+		return false
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	data, ok := c.data[key]
+	entry, ok := c.entries[key]
+	if !ok {
+		if track {
+			c.misses++
+			recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultMiss)
+		}
+
+		return false
+	}
+
+	c.moveToFront(entry)
+
+	if track {
+		c.hits++
+		recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultHit)
+	}
+
+	return true
+}
+
+func (c *imageCache[K]) getPages(key K) ([][]byte, bool) {
+	pages, ok := c.getRawPagesMode(key, true)
 	if !ok {
 		return nil, false
 	}
 
-	c.touch(key)
-
-	return data, true
+	return cloneSchedulePages(pages), true
 }
 
-func (c *imageCache[K]) putImmutable(key K, data []byte) {
+func (c *imageCache[K]) getRawPagesQuiet(key K) ([][]byte, bool) {
+	return c.getRawPagesMode(key, false)
+}
+
+func (c *imageCache[K]) getRawPagesMode(key K, track bool) ([][]byte, bool) {
+	if c == nil {
+		return nil, false
+	}
+
+	c.mu.Lock()
+
+	entry, ok := c.entries[key]
+	if !ok {
+		if track {
+			c.misses++
+		}
+
+		c.mu.Unlock()
+
+		if track {
+			recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultMiss)
+		}
+
+		return nil, false
+	}
+
+	c.moveToFront(entry)
+
+	pages := entry.pages
+
+	if track {
+		c.hits++
+	}
+
+	c.mu.Unlock()
+
+	if track {
+		recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultHit)
+	}
+
+	return pages, true
+}
+
+func (c *imageCache[K]) putPages(key K, pages [][]byte, generation uint64) bool {
+	if c == nil || len(pages) == 0 || c.limit <= 0 {
+		return false
+	}
+
+	size := pagesByteSize(pages)
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if _, ok := c.data[key]; ok {
-		c.touch(key)
-	} else {
-		c.order = append(c.order, key)
+	if existing, ok := c.entries[key]; ok {
+		return c.updateEntryLocked(existing, pages, size, generation)
 	}
 
-	c.data[key] = data
-	for len(c.order) > c.limit {
-		delete(c.data, c.order[0])
+	if c.maxBytes > 0 && size > c.maxBytes {
+		return false
+	}
 
-		c.order = slices.Delete(c.order, 0, 1)
+	entry := &imageCacheEntry[K]{
+		key:        key,
+		pages:      pages,
+		sizeBytes:  size,
+		generation: generation,
+	}
+
+	c.entries[key] = entry
+	c.pushFront(entry)
+
+	c.totalBytes += size
+	c.evictOverflow()
+	recordRenderCacheState(c.name, len(c.entries), c.totalBytes)
+
+	return true
+}
+
+func (c *imageCache[K]) updateEntryLocked(existing *imageCacheEntry[K], pages [][]byte, size int, generation uint64) bool {
+	if existing.generation > generation {
+		c.staleSkips++
+		recordRenderStaleSkip(c.name)
+
+		return false
+	}
+
+	if c.maxBytes > 0 && size > c.maxBytes {
+		c.removeEntry(existing)
+		recordRenderCacheState(c.name, len(c.entries), c.totalBytes)
+
+		return false
+	}
+
+	c.totalBytes -= existing.sizeBytes
+
+	existing.pages = pages
+	existing.sizeBytes = size
+	existing.generation = generation
+
+	c.totalBytes += size
+	c.moveToFront(existing)
+	c.evictOverflow()
+	recordRenderCacheState(c.name, len(c.entries), c.totalBytes)
+
+	return true
+}
+
+func (c *imageCache[K]) stats() ImageCacheStats {
+	if c == nil {
+		return ImageCacheStats{}
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return ImageCacheStats{
+		Hits:           c.hits,
+		Misses:         c.misses,
+		EvictionsCount: c.evictionsCount,
+		EvictionsBytes: c.evictionsBytes,
+		StaleSkips:     c.staleSkips,
+		Entries:        len(c.entries),
+		Bytes:          c.totalBytes,
 	}
 }
 
-func (c *imageCache[K]) touch(key K) {
-	if i := slices.Index(c.order, key); i >= 0 {
-		c.order = append(slices.Delete(c.order, i, i+1), key)
+func (c *imageCache[K]) pushFront(entry *imageCacheEntry[K]) {
+	entry.prev = nil
+	entry.next = c.head
+
+	if c.head != nil {
+		c.head.prev = entry
+	} else {
+		c.tail = entry
 	}
+
+	c.head = entry
+}
+
+func (c *imageCache[K]) moveToFront(entry *imageCacheEntry[K]) {
+	if entry == c.head {
+		return
+	}
+
+	c.unlink(entry)
+	c.pushFront(entry)
+}
+
+func (c *imageCache[K]) unlink(entry *imageCacheEntry[K]) {
+	if entry.prev != nil {
+		entry.prev.next = entry.next
+	} else {
+		c.head = entry.next
+	}
+
+	if entry.next != nil {
+		entry.next.prev = entry.prev
+	} else {
+		c.tail = entry.prev
+	}
+
+	entry.prev = nil
+	entry.next = nil
+}
+
+func (c *imageCache[K]) removeEntry(entry *imageCacheEntry[K]) {
+	c.unlink(entry)
+	delete(c.entries, entry.key)
+
+	c.totalBytes -= entry.sizeBytes
+}
+
+func (c *imageCache[K]) evictOverflow() {
+	for c.tail != nil {
+		overCount := c.limit > 0 && len(c.entries) > c.limit
+		overBytes := c.maxBytes > 0 && c.totalBytes > c.maxBytes
+
+		if !overCount && !overBytes {
+			return
+		}
+
+		c.removeEntry(c.tail)
+
+		if overBytes {
+			c.evictionsBytes++
+			recordRenderCacheEviction(c.name, renderEvictionBytes)
+		} else {
+			c.evictionsCount++
+			recordRenderCacheEviction(c.name, renderEvictionCount)
+		}
+	}
+}
+
+func (r *CalendarCardRenderer) hasCachedAlbum(key calendarCacheKey) bool {
+	if r == nil || r.cache == nil {
+		return false
+	}
+
+	return r.cache.has(key)
+}
+
+func (r *CalendarCardRenderer) hasCachedAlbumQuiet(key calendarCacheKey) bool {
+	if r == nil || r.cache == nil {
+		return false
+	}
+
+	return r.cache.hasQuiet(key)
 }
 
 func (r *CalendarCardRenderer) cachedAlbum(key calendarCacheKey) ([][]byte, bool) {
@@ -90,17 +358,7 @@ func (r *CalendarCardRenderer) cachedAlbum(key calendarCacheKey) ([][]byte, bool
 		return nil, false
 	}
 
-	body, ok := r.cache.getImmutable(key)
-	if !ok {
-		return nil, false
-	}
-
-	pages, valid := decodeSchedulePages(body)
-	if !valid {
-		return nil, false
-	}
-
-	return cloneSchedulePages(pages), true
+	return r.cache.getPages(key)
 }
 
 func newCalendarCacheKey(month, year int, theme string, entries []domain.CalendarEntry) calendarCacheKey {

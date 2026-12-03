@@ -107,42 +107,44 @@ func (r *CalendarCardRenderer) prewarmCalendarKind(
 		}
 
 		item := &items[i]
-		if _, ok := r.cachedAlbum(item.key); ok {
+		if r.hasCachedAlbumQuiet(item.key) {
 			continue
 		}
 
 		plan := item.plan
 
 		plan.prefetchedPhotos = &photoResult
+		plan.skipSharedRead = true
 
-		rendered, renderErr := r.renderSingleCalendarPage(ctx, month, year, plan)
+		rendered, renderErr := r.prewarmCoalesced(ctx, item.key, month, year, plan)
 		if renderErr != nil {
 			return warmed, fmt.Errorf("prewarm calendar page (%s/%s): %w", kind, plan.themeID, renderErr)
 		}
 
-		if err := ctx.Err(); err != nil {
-			return warmed, fmt.Errorf("prewarm calendar images: %w", err)
+		if rendered {
+			warmed++
 		}
-
-		r.storeRenderedAlbum(ctx, item.key, rendered)
-
-		warmed++
 	}
 
 	return warmed, nil
 }
 
 func (r *CalendarCardRenderer) isCalendarPageWarm(ctx context.Context, cacheKey calendarCacheKey) bool {
-	if _, ok := r.cachedAlbum(cacheKey); ok {
+	if r.hasCachedAlbum(cacheKey) {
 		return true
 	}
 
-	_, raw, ok := r.sharedCachedAlbum(ctx, cacheKey)
+	scope := calendarMonthScope{year: cacheKey.year, month: cacheKey.month}
+	startGen := r.gen.current(scope)
+
+	pages, ok := r.sharedCachedAlbumPages(ctx, cacheKey)
 	if !ok {
 		return false
 	}
 
-	r.cache.putImmutable(cacheKey, raw)
+	if !r.gen.isStale(scope, startGen) {
+		r.cache.putPages(cacheKey, pages, startGen)
+	}
 
 	return true
 }

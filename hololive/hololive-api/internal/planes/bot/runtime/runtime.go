@@ -118,3 +118,35 @@ func (r *BotRuntime) TriggerCardPrerender() {
 
 	r.Bot.TriggerCardPrerender()
 }
+
+func (r *BotRuntime) MarkScheduleChannelDirty(channelID string) {
+	if r == nil || r.Bot == nil {
+		return
+	}
+
+	r.Bot.MarkScheduleChannelDirty(channelID)
+}
+
+func (r *BotRuntime) MarkScheduleMemberDirty(memberID int) {
+	if r == nil || r.Bot == nil {
+		return
+	}
+
+	r.Bot.MarkScheduleMemberDirty(memberID)
+}
+
+func (r *BotRuntime) MarkMemberProfileDirty(memberID int, channelIDs ...string) {
+	if r == nil || r.Bot == nil {
+		return
+	}
+
+	r.Bot.MarkMemberProfileDirty(memberID, channelIDs...)
+}
+
+func (r *BotRuntime) MarkCalendarMonthDirty(year, month int) {
+	if r == nil || r.Bot == nil {
+		return
+	}
+
+	r.Bot.MarkCalendarMonthDirty(year, month)
+}

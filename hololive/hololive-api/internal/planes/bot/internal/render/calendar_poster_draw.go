@@ -176,6 +176,8 @@ func renderFlatPosterPagePNG(fs *calFontSet, spec calPageSpec, byDay map[int][]c
 	lay := computePosterLayout(spec.year, spec.month, byDay, hasEntries, len(colophonLines))
 
 	c := newCalCanvas(calendarOutputWidth, lay.totalH, calSupersample, fs)
+	defer c.release()
+
 	draw.Draw(c.img, c.img.Bounds(), image.NewUniform(p.outerCanvas), image.Point{}, draw.Src)
 
 	rosterTotal := float64(len(lay.multiDays)) * lay.rosterRowH

@@ -122,9 +122,14 @@ type Summary struct {
 	LatestCandidateID int64
 }
 
+type ChangeTarget struct {
+	ChannelID string
+	MemberID  int
+}
+
 type Store struct {
 	pool      *pgxpool.Pool
-	onChanged func()
+	onChanged func(ChangeTarget)
 }
 
 func NewStore(pool *pgxpool.Pool) (*Store, error) {
@@ -135,7 +140,7 @@ func NewStore(pool *pgxpool.Pool) (*Store, error) {
 	return &Store{pool: pool}, nil
 }
 
-func (s *Store) SetOnChanged(fn func()) {
+func (s *Store) SetOnChanged(fn func(ChangeTarget)) {
 	if s == nil {
 		return
 	}
@@ -143,9 +148,9 @@ func (s *Store) SetOnChanged(fn func()) {
 	s.onChanged = fn
 }
 
-func (s *Store) notifyChanged() {
+func (s *Store) notifyChanged(target ChangeTarget) {
 	if s != nil && s.onChanged != nil {
-		s.onChanged()
+		s.onChanged(target)
 	}
 }
 
@@ -307,7 +312,7 @@ func (s *Store) AutoConfirm(ctx context.Context, id, expectedRevision int64, wee
 		revision int64
 	)
 
-	err := s.withChannelLock(ctx, id, func(tx pgx.Tx) error {
+	err := s.withChannelLock(ctx, id, func(tx pgx.Tx, _ string) error {
 		if err := lockUnreviewed(ctx, tx, id); err != nil {
 			return err
 		}
@@ -431,7 +436,7 @@ func (s *Store) Confirm(ctx context.Context, id, expectedRevision int64, weekSta
 
 	var revision int64
 
-	err := s.withChannelLock(ctx, id, func(tx pgx.Tx) error {
+	err := s.withChannelLock(ctx, id, func(tx pgx.Tx, _ string) error {
 		var err error
 
 		revision, err = changeWeek(ctx, tx, confirmSQL, id, expectedRevision, weekStart, weekEnd, ReviewerAdmin)
@@ -450,10 +455,15 @@ func (s *Store) UpdateWeek(ctx context.Context, id, expectedRevision int64, week
 		return 0, err
 	}
 
-	var revision int64
+	var (
+		revision  int64
+		channelID string
+	)
 
-	err := s.withChannelLock(ctx, id, func(tx pgx.Tx) error {
+	err := s.withChannelLock(ctx, id, func(tx pgx.Tx, lockedChannelID string) error {
 		var err error
+
+		channelID = lockedChannelID
 
 		revision, err = changeWeek(ctx, tx, updateWeekSQL, id, expectedRevision, weekStart, weekEnd)
 		if err != nil {
@@ -466,18 +476,19 @@ func (s *Store) UpdateWeek(ctx context.Context, id, expectedRevision int64, week
 		return 0, fmt.Errorf("update schedule poster week: %w", err)
 	}
 
-	s.notifyChanged()
+	s.notifyChanged(ChangeTarget{ChannelID: channelID})
 
 	return revision, nil
 }
 
-func (s *Store) withChannelLock(ctx context.Context, id int64, fn func(tx pgx.Tx) error) error {
+func (s *Store) withChannelLock(ctx context.Context, id int64, fn func(tx pgx.Tx, channelID string) error) error {
 	err := dbx.InPgxTxOptions(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if err := lockChannelConfirm(ctx, tx, id); err != nil {
+		channelID, err := lockChannelConfirmChannel(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 
-		return fn(tx)
+		return fn(tx, channelID)
 	})
 	if err != nil {
 		return fmt.Errorf("run under schedule poster channel lock: %w", err)
@@ -489,7 +500,7 @@ func (s *Store) withChannelLock(ctx context.Context, id int64, fn func(tx pgx.Tx
 func (s *Store) AutoReject(ctx context.Context, id, expectedRevision int64) (int64, error) {
 	var revision int64
 
-	err := s.withChannelLock(ctx, id, func(tx pgx.Tx) error {
+	err := s.withChannelLock(ctx, id, func(tx pgx.Tx, _ string) error {
 		if err := lockUnreviewed(ctx, tx, id); err != nil {
 			return err
 		}
@@ -525,11 +536,27 @@ func lockUnreviewed(ctx context.Context, tx pgx.Tx, id int64) error {
 }
 
 func lockChannelConfirm(ctx context.Context, tx pgx.Tx, id int64) error {
-	if _, err := pgxdb.Exec(ctx, tx, lockChannelConfirmSQL, id); err != nil {
-		return fmt.Errorf("lock schedule poster channel: %w", err)
+	_, err := lockChannelConfirmChannel(ctx, tx, id)
+
+	return err
+}
+
+func lockChannelConfirmChannel(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
+	var (
+		channelID string
+		locked    any
+	)
+
+	err := pgxdb.QueryRow(ctx, tx, lockChannelConfirmSQL, id).Scan(&channelID, &locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
 	}
 
-	return nil
+	if err != nil {
+		return "", fmt.Errorf("lock schedule poster channel: %w", err)
+	}
+
+	return channelID, nil
 }
 
 func changeWeek(
@@ -556,11 +583,15 @@ func changeWeek(
 }
 
 func (s *Store) Reject(ctx context.Context, id, expectedRevision int64) (int64, error) {
-	var revision int64
+	var (
+		revision  int64
+		channelID string
+	)
 
-	err := s.withChannelLock(ctx, id, func(tx pgx.Tx) error {
+	err := s.withChannelLock(ctx, id, func(tx pgx.Tx, lockedChannelID string) error {
 		var err error
 
+		channelID = lockedChannelID
 		revision, err = reject(ctx, tx, id, expectedRevision, ReviewerAdmin)
 
 		return err
@@ -569,7 +600,7 @@ func (s *Store) Reject(ctx context.Context, id, expectedRevision int64) (int64, 
 		return 0, fmt.Errorf("reject schedule poster: %w", err)
 	}
 
-	s.notifyChanged()
+	s.notifyChanged(ChangeTarget{ChannelID: channelID})
 
 	return revision, nil
 }

@@ -1,6 +1,7 @@
 package schedulecard
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -123,9 +124,12 @@ func renderClassic(ctx context.Context, card Card, format Format) ([]byte, error
 		return nil, err
 	}
 
-	img := paint(fs, th, v, w, h)
+	scratch := acquireSchedScratch()
+	defer releaseSchedScratch(scratch)
 
-	return encodeCard(ctx, img, MaxPageBytes)
+	img := paintWithScratch(fs, th, v, w, h, scratch)
+
+	return encodeCard(ctx, img, MaxPageBytes, scratch)
 }
 
 func RenderPages(ctx context.Context, card Card, format Format, template cardtemplate.ID) ([][]byte, error) {
@@ -174,13 +178,14 @@ func (b *cardImageBuffer) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func encodeCard(ctx context.Context, img *image.RGBA, limit int) ([]byte, error) {
+func encodeCard(ctx context.Context, img *image.RGBA, limit int, scratch *schedRenderScratch) ([]byte, error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
 	}
 
+	hint := max(0, min(limit, scheduleCardJPEGBufferHint))
 	buf := cardImageBuffer{
-		buf:   make([]byte, 0, max(0, min(limit, scheduleCardJPEGBufferHint))),
+		buf:   scratch.jpegScratch(hint),
 		limit: limit,
 	}
 
@@ -192,11 +197,15 @@ func encodeCard(ctx context.Context, img *image.RGBA, limit int) ([]byte, error)
 		return nil, err
 	}
 
-	return buf.buf, nil
+	if scratch != nil && cap(buf.buf) <= schedScratchMaxJPEGBytes {
+		scratch.jpegBuf = buf.buf[:0]
+	}
+
+	return bytes.Clone(buf.buf), nil
 }
 
-func paint(fs *fontSet, th theme, v view, w, h int) *image.RGBA {
-	c := newCanvas(w, h, supersample, fs)
+func paintWithScratch(fs *fontSet, th theme, v view, w, h int, scratch *schedRenderScratch) *image.RGBA {
+	c := newCanvasWithScratch(w, h, supersample, fs, scratch)
 	th(c, v)
 
 	return c.Downscale(w, h)

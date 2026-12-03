@@ -3,7 +3,6 @@ package schedulecard
 import (
 	"context"
 	"fmt"
-	"image"
 
 	xdraw "golang.org/x/image/draw"
 
@@ -42,10 +41,14 @@ func renderOrbitPages(ctx context.Context, card Card, format Format) ([][]byte, 
 		return nil, cause
 	}
 
+	scratch := acquireSchedScratch()
+	defer releaseSchedScratch(scratch)
+
 	w, h, _ := format.size()
-	c := newCanvas(w, h, supersample, fs)
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	scaler := xdraw.CatmullRom.NewScaler(w, h, c.img.Bounds().Dx(), c.img.Bounds().Dy())
+	c := newCanvasWithScratch(w, h, supersample, fs, scratch)
+	dst := scratch.downscaleImage(w, h)
+	srcBounds := c.img.Bounds()
+	scaler := schedDownscaleScaler(w, h, srcBounds.Dx(), srcBounds.Dy())
 	out := make([][]byte, len(pages))
 
 	remaining := MaxAlbumBytes
@@ -55,10 +58,14 @@ func renderOrbitPages(ctx context.Context, card Card, format Format) ([][]byte, 
 			return nil, cause
 		}
 
-		paintOrbitPage(c, v, page, i+1, len(pages))
-		scaler.Scale(dst, dst.Bounds(), c.img, c.img.Bounds(), xdraw.Src, nil)
+		if i > 0 {
+			clear(c.img.Pix)
+		}
 
-		out[i], err = encodeCard(ctx, dst, min(remaining, MaxPageBytes))
+		paintOrbitPage(c, v, page, i+1, len(pages))
+		scaler.Scale(dst, dst.Bounds(), c.img, srcBounds, xdraw.Src, nil)
+
+		out[i], err = encodeCard(ctx, dst, min(remaining, MaxPageBytes), scratch)
 		if err != nil {
 			return nil, err
 		}

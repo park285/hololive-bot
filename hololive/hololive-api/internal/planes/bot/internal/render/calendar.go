@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"golang.org/x/sync/semaphore"
 
@@ -19,6 +20,7 @@ var calendarDrawSem = semaphore.NewWeighted(1)
 
 type CalendarCardRenderer struct {
 	cache       *imageCache[calendarCacheKey]
+	gen         *renderGeneration[calendarMonthScope]
 	renderMu    sync.Mutex
 	inflight    map[calendarCacheKey]*calendarRenderCall
 	sharedCache sharedRenderCache
@@ -52,7 +54,8 @@ func WithCalendarStrings(store *messagestrings.Store) CalendarCardRendererOption
 
 func NewCalendarCardRenderer(options ...CalendarCardRendererOption) *CalendarCardRenderer {
 	r := &CalendarCardRenderer{
-		cache:    newImageCache[calendarCacheKey](calendarImageCacheLimit),
+		cache:    newImageCache[calendarCacheKey](calendarImageCacheLimit, calendarImageCacheMaxBytes, renderCacheCalendar),
+		gen:      newRenderGeneration[calendarMonthScope](),
 		variants: newVariantPicker(),
 	}
 
@@ -63,6 +66,30 @@ func NewCalendarCardRenderer(options ...CalendarCardRendererOption) *CalendarCar
 	}
 
 	return r
+}
+
+func (r *CalendarCardRenderer) AdvanceMonthGeneration(year, month int) uint64 {
+	if r == nil || r.gen == nil {
+		return 0
+	}
+
+	return r.gen.advanceScope(calendarMonthScope{year: year, month: month})
+}
+
+func (r *CalendarCardRenderer) AdvanceAllGenerations() uint64 {
+	if r == nil || r.gen == nil {
+		return 0
+	}
+
+	return r.gen.advanceAll()
+}
+
+func (r *CalendarCardRenderer) CacheStats() ImageCacheStats {
+	if r == nil || r.cache == nil {
+		return ImageCacheStats{}
+	}
+
+	return r.cache.stats()
 }
 
 func (r *CalendarCardRenderer) RenderCalendarImagesContext(ctx context.Context, month, year int, entries []domain.CalendarEntry) ([][]byte, error) {
@@ -140,9 +167,12 @@ func (r *CalendarCardRenderer) renderPlannedPages(ctx context.Context, month, ye
 	out := make([][]byte, 0, len(plans))
 
 	for _, plan := range plans {
+		startedAt := time.Now()
 		cacheKey := newCalendarPageCacheKey(month, year, plan.kind, plan.themeID, plan.entries)
 
 		if cached, ok := r.cachedAlbum(cacheKey); ok && len(cached) > 0 {
+			recordRenderDuration(renderCacheCalendar, renderPathRequest, renderOutcomeHit, time.Since(startedAt))
+
 			out = append(out, cached[0])
 
 			continue
@@ -167,54 +197,101 @@ func normalizeCalendarTheme(themeID string) string {
 	return CalendarThemePrismDaylight
 }
 
-func (r *CalendarCardRenderer) renderCalendarPageOnce(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) ([][]byte, error) {
+func (r *CalendarCardRenderer) renderCalendarPageOnce(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) (calendarRenderOutcomeResult, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("calendar album render attempt: %w", err)
+		return calendarRenderOutcomeResult{}, fmt.Errorf("calendar album render attempt: %w", err)
 	}
 
-	if pages, ok := r.cachedAlbum(cacheKey); ok {
-		return pages, nil
+	if pages, ok := r.cache.getRawPagesQuiet(cacheKey); ok {
+		return calendarRenderOutcomeResult{pages: pages}, nil
 	}
 
-	if pages, raw, ok := r.sharedCachedAlbum(ctx, cacheKey); ok {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("after shared album cache read: %w", err)
+	scope := calendarMonthScope{year: year, month: month}
+	startGen := r.gen.current(scope)
+
+	if !plan.skipSharedRead {
+		pages, hit, sharedErr := r.loadSharedCalendarPages(ctx, cacheKey, scope, startGen)
+		if sharedErr != nil {
+			return calendarRenderOutcomeResult{}, sharedErr
 		}
 
-		r.cache.putImmutable(cacheKey, raw)
-
-		return pages, nil
+		if hit {
+			return calendarRenderOutcomeResult{pages: pages}, nil
+		}
 	}
 
 	rendered, err := r.renderSingleCalendarPage(ctx, month, year, plan)
 	if err != nil {
-		return nil, fmt.Errorf("render calendar album: %w", err)
+		return calendarRenderOutcomeResult{}, fmt.Errorf("render calendar album: %w", err)
 	}
 
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("after calendar album render: %w", err)
+		return calendarRenderOutcomeResult{}, fmt.Errorf("after calendar album render: %w", err)
 	}
 
-	r.storeRenderedAlbum(ctx, cacheKey, rendered)
+	stored := r.storeRenderedAlbum(ctx, cacheKey, rendered, startGen)
 
-	return rendered.pages, nil
+	return calendarRenderOutcomeResult{pages: rendered.pages, rendered: true, stored: stored}, nil
 }
 
-func (r *CalendarCardRenderer) storeRenderedAlbum(ctx context.Context, cacheKey calendarCacheKey, rendered renderedCalendarAlbum) {
-	hash := sha256.Sum256([]byte(cacheKey.entriesHash))
-	record := encodeSchedulePages(hash, rendered.pages)
-
-	if record == nil {
-		return
+func (r *CalendarCardRenderer) loadSharedCalendarPages(
+	ctx context.Context,
+	cacheKey calendarCacheKey,
+	scope calendarMonthScope,
+	startGen uint64,
+) ([][]byte, bool, error) {
+	pages, ok := r.sharedCachedAlbumPages(ctx, cacheKey)
+	if !ok {
+		return nil, false, nil
 	}
 
-	if rendered.cachePolicy.memoryCacheable {
-		r.cache.putImmutable(cacheKey, record[len(hash):])
+	if err := ctx.Err(); err != nil {
+		return nil, false, fmt.Errorf("after shared album cache read: %w", err)
 	}
 
-	if rendered.cachePolicy.diskCacheable {
-		r.storeSharedCachedAlbum(ctx, cacheKey, rendered.pages)
+	if !r.gen.isStale(scope, startGen) {
+		r.cache.putPages(cacheKey, pages, startGen)
 	}
+
+	return pages, true, nil
+}
+
+func (r *CalendarCardRenderer) storeRenderedAlbum(ctx context.Context, cacheKey calendarCacheKey, rendered renderedCalendarAlbum, startGen uint64) bool {
+	if _, ok := schedulePagesEncodedSize(rendered.pages); !ok {
+		return false
+	}
+
+	if !rendered.cachePolicy.memoryCacheable && !rendered.cachePolicy.diskCacheable {
+		return false
+	}
+
+	scope := calendarMonthScope{year: cacheKey.year, month: cacheKey.month}
+	sharedKey := calendarAlbumCacheKey(cacheKey)
+
+	var record []byte
+
+	if rendered.cachePolicy.diskCacheable && r.sharedCache.store != nil {
+		hash := sha256.Sum256([]byte(cacheKey.entriesHash))
+
+		record = encodeSchedulePages(hash, rendered.pages)
+	}
+
+	committed := r.gen.commitShared(scope, sharedKey, startGen, 0, func() {
+		if rendered.cachePolicy.memoryCacheable {
+			r.cache.putPages(cacheKey, rendered.pages, startGen)
+		}
+
+		if record != nil {
+			r.sharedCache.write(ctx, sharedKey, record)
+		}
+	})
+	if !committed {
+		recordRenderStaleSkip(renderCacheCalendar)
+
+		return false
+	}
+
+	return true
 }
 
 func (r *CalendarCardRenderer) renderSingleCalendarPage(ctx context.Context, month, year int, plan calendarPagePlan) (renderedCalendarAlbum, error) {

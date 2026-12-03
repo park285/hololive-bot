@@ -9,3 +9,4 @@ WHERE d.post_id = $1 AND d.status IN ('relevant', 'matched', 'match_failed') AND
         AND /* fragment:post_window */
 
   )
+RETURNING d.channel_id
