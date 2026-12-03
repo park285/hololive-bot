@@ -1,7 +1,6 @@
 package render
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -53,7 +52,7 @@ func (r *ScheduleCardRenderer) collectUncachedScheduleVariants(
 		}
 
 		key := newScheduleCardKey(member, schedule, r.format, template, variant)
-		if r.isScheduleCardWarm(ctx, key) {
+		if r.isScheduleCardWarm(ctx, key, member.ChannelID) {
 			continue
 		}
 
@@ -93,19 +92,8 @@ func (r *ScheduleCardRenderer) prewarmScheduleVariants(
 		}
 
 		key := newScheduleCardKey(member, schedule, r.format, template, variant)
-		if _, ok := r.cachedPages(key); ok {
-			continue
-		}
 
-		workCtx, cancel := scheduleWorkContext(ctx, template)
-		_, drawErr := r.drawAndStoreVariant(workCtx, key, member, *schedule, nil, &photos, true)
-
-		if drawErr != nil && errors.Is(drawErr, context.DeadlineExceeded) && workCtx.Err() != nil {
-			drawErr = context.Cause(workCtx)
-		}
-
-		cancel()
-
+		_, rendered, drawErr := r.renderVariantFlight(ctx, key, member, *schedule, nil, &photos, false, true)
 		if drawErr != nil {
 			if errors.Is(drawErr, schedulecard.ErrRenderBudget) {
 				return warmed, nil
@@ -114,30 +102,21 @@ func (r *ScheduleCardRenderer) prewarmScheduleVariants(
 			return warmed, fmt.Errorf("prewarm schedule card variant %q: %w", variant, drawErr)
 		}
 
-		warmed++
+		if rendered {
+			warmed++
+		}
 	}
 
 	return warmed, nil
 }
 
-func (r *ScheduleCardRenderer) isScheduleCardWarm(ctx context.Context, key scheduleCardKey) bool {
-	if _, ok := r.cachedPages(key); ok {
+func (r *ScheduleCardRenderer) isScheduleCardWarm(ctx context.Context, key scheduleCardKey, channelID string) bool {
+	if r.hasCachedPages(key) {
 		return true
 	}
 
-	sharedKey, hash := key.shared()
-	record, ok := r.shared.read(ctx, sharedKey)
+	startGen := r.gen.current(channelID)
+	_, ok := r.sharedPagesRaw(ctx, key, channelID, startGen)
 
-	if !ok || len(record) <= len(hash) || !bytes.Equal(record[:len(hash)], hash[:]) {
-		return false
-	}
-
-	body := record[len(hash):]
-	if _, valid := decodeSchedulePages(body); !valid {
-		return false
-	}
-
-	r.cache.putImmutable(key, body)
-
-	return true
+	return ok
 }

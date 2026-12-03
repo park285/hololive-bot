@@ -28,7 +28,7 @@ type Service struct {
 
 	syncInterval    time.Duration
 	staleThreshold  time.Duration
-	onPhotosUpdated func()
+	onPhotosUpdated func([]string)
 }
 
 type memberCacheRefresher interface {
@@ -43,7 +43,7 @@ func (s *Service) SetMemberCache(cache memberCacheRefresher) {
 	s.memberCache = cache
 }
 
-func (s *Service) SetOnPhotosUpdated(fn func()) {
+func (s *Service) SetOnPhotosUpdated(fn func([]string)) {
 	if s == nil {
 		return
 	}
@@ -151,14 +151,14 @@ func (s *Service) doSync(ctx context.Context) error {
 		return fmt.Errorf("fetch hololive channel photos: %w", err)
 	}
 
-	successCount, failCount := s.updateMemberPhotos(ctx, channelIDs, photos)
+	updatedChannelIDs, failCount := s.updateMemberPhotos(ctx, channelIDs, photos)
 	s.logger.Info("Photo sync completed",
-		slog.Int("success", successCount),
+		slog.Int("success", len(updatedChannelIDs)),
 		slog.Int("failed", failCount),
 		slog.Int("total", len(channelIDs)),
 	)
 
-	if successCount == 0 {
+	if len(updatedChannelIDs) == 0 {
 		return nil
 	}
 
@@ -169,14 +169,14 @@ func (s *Service) doSync(ctx context.Context) error {
 	}
 
 	if s.onPhotosUpdated != nil {
-		s.onPhotosUpdated()
+		s.onPhotosUpdated(updatedChannelIDs)
 	}
 
 	return nil
 }
 
-func (s *Service) updateMemberPhotos(ctx context.Context, channelIDs []string, photos map[string]string) (int, int) {
-	successCount := 0
+func (s *Service) updateMemberPhotos(ctx context.Context, channelIDs []string, photos map[string]string) ([]string, int) {
+	updated := make([]string, 0, len(channelIDs))
 	failCount := 0
 
 	for _, channelID := range channelIDs {
@@ -200,10 +200,10 @@ func (s *Service) updateMemberPhotos(ctx context.Context, channelIDs []string, p
 			continue
 		}
 
-		successCount++
+		updated = append(updated, channelID)
 	}
 
-	return successCount, failCount
+	return updated, failCount
 }
 
 var photoSizeSuffixes = []string{"=s88", "=s240", "=s800", "=s176", "=s68"}

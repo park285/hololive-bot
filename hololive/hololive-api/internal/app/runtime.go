@@ -127,10 +127,23 @@ func botPlaneDependencies(infra *apiInfrastructure) botruntime2.Dependencies {
 
 func adminPlaneDependencies(infra *apiInfrastructure, bot *botruntime2.BotRuntime) adminruntime.Dependencies {
 	return adminruntime.Dependencies{
-		ACL:               infra.acl,
-		Holodex:           infra.holodex,
-		IrisRooms:         bot.IrisRooms,
-		OnCardDataChanged: bot.TriggerCardPrerender,
+		ACL:       infra.acl,
+		Holodex:   infra.holodex,
+		IrisRooms: bot.IrisRooms,
+		OnCardDataChanged: func(change adminruntime.CardDataChange) {
+			switch {
+			case change.All:
+				bot.TriggerCardPrerender()
+			case change.ProfileMemberID > 0 || len(change.ProfileChannelIDs) > 0:
+				bot.MarkMemberProfileDirty(change.ProfileMemberID, change.ProfileChannelIDs...)
+			case change.ScheduleChannelID != "":
+				bot.MarkScheduleChannelDirty(change.ScheduleChannelID)
+			case change.ScheduleMemberID > 0:
+				bot.MarkScheduleMemberDirty(change.ScheduleMemberID)
+			default:
+				bot.TriggerCardPrerender()
+			}
+		},
 	}
 }
 

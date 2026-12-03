@@ -3,7 +3,6 @@ package render
 import (
 	"bytes"
 	"fmt"
-	"image"
 	"image/jpeg"
 
 	xdraw "golang.org/x/image/draw"
@@ -27,16 +26,27 @@ func newCalendarMetrics(_ float64) calendarMetrics {
 }
 
 func (c *calCanvas) EncodeJPEG(outW, outH int) ([]byte, error) {
-	dst := image.NewRGBA(image.Rect(0, 0, outW, outH))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), c.img, c.img.Bounds(), xdraw.Src, nil)
+	dst := c.scratch.downscaleImage(outW, outH)
+	srcBounds := c.img.Bounds()
+	scaler := calDownscaleScaler(outW, outH, srcBounds.Dx(), srcBounds.Dy())
+	scaler.Scale(dst, dst.Bounds(), c.img, srcBounds, xdraw.Src, nil)
 
-	var buf bytes.Buffer
+	var buf *bytes.Buffer
 
-	buf.Grow(calendarJPEGBufferHint)
+	if c.scratch != nil {
+		buf = &c.scratch.jpegBuf
+		buf.Reset()
+	} else {
+		buf = &bytes.Buffer{}
+	}
 
-	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: calendarJPEGQuality}); err != nil {
+	if buf.Cap() < calendarJPEGBufferHint {
+		buf.Grow(calendarJPEGBufferHint)
+	}
+
+	if err := jpeg.Encode(buf, dst, &jpeg.Options{Quality: calendarJPEGQuality}); err != nil {
 		return nil, fmt.Errorf("encode calendar jpeg: %w", err)
 	}
 
-	return buf.Bytes(), nil
+	return bytes.Clone(buf.Bytes()), nil
 }

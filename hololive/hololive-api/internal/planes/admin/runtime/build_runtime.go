@@ -37,11 +37,19 @@ type IrisRoomLister interface {
 	GetRooms(ctx context.Context) (*iris.RoomListResponse, error)
 }
 
+type CardDataChange struct {
+	All               bool
+	ScheduleChannelID string
+	ScheduleMemberID  int
+	ProfileMemberID   int
+	ProfileChannelIDs []string
+}
+
 type Dependencies struct {
 	ACL               *acl.Service
 	Holodex           *holodexprovider.Service
 	IrisRooms         IrisRoomLister
-	OnCardDataChanged func()
+	OnCardDataChanged func(CardDataChange)
 }
 
 func BuildAdminAPIRuntime(ctx context.Context, appConfig *apiconfig.AdminPlaneConfig, infra *sharedmodules.InfraModule, deps Dependencies, logger *slog.Logger) (_ *AdminAPIRuntime, retErr error) {
@@ -93,9 +101,7 @@ func BuildAdminAPIRuntime(ctx context.Context, appConfig *apiconfig.AdminPlaneCo
 		return nil, err
 	}
 
-	if deps.OnCardDataChanged != nil {
-		schedulePosters.SetOnChanged(deps.OnCardDataChanged)
-	}
+	wireSchedulePosterChangeHook(schedulePosters, deps.OnCardDataChanged)
 
 	domains, err := buildAdminHandlers(infra, deps, alarmClient, adminSettings, xSpaceSessions, schedulePosters,
 		schedulePosterCollector(schedulePosterService), logger)
@@ -113,6 +119,25 @@ func BuildAdminAPIRuntime(ctx context.Context, appConfig *apiconfig.AdminPlaneCo
 	return runtime, nil
 }
 
+func wireSchedulePosterChangeHook(store *scheduleposter.Store, onChanged func(CardDataChange)) {
+	if store == nil || onChanged == nil {
+		return
+	}
+
+	store.SetOnChanged(func(target scheduleposter.ChangeTarget) {
+		if target.ChannelID == "" && target.MemberID <= 0 {
+			onChanged(CardDataChange{All: true})
+
+			return
+		}
+
+		onChanged(CardDataChange{
+			ScheduleChannelID: target.ChannelID,
+			ScheduleMemberID:  target.MemberID,
+		})
+	})
+}
+
 func schedulePosterCollector(service *posterservice.Service) server.SchedulePosterCollector {
 	if service == nil {
 		return nil
@@ -127,7 +152,7 @@ func attachAdminBackgroundTasks(
 	holodex *holodexprovider.Service,
 	infra *sharedmodules.InfraModule,
 	schedulePoster *posterservice.Service,
-	onCardDataChanged func(),
+	onCardDataChanged func(CardDataChange),
 	logger *slog.Logger,
 ) {
 	if photoSyncEnabled {
@@ -137,7 +162,9 @@ func attachAdminBackgroundTasks(
 		}
 
 		if onCardDataChanged != nil {
-			photoSync.SetOnPhotosUpdated(onCardDataChanged)
+			photoSync.SetOnPhotosUpdated(func(channelIDs []string) {
+				onCardDataChanged(CardDataChange{ProfileChannelIDs: channelIDs})
+			})
 		}
 
 		runtime.PhotoSync = photoSync

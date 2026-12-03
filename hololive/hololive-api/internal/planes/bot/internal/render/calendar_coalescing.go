@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"time"
 
 	"github.com/park285/shared-go/v2/pkg/panicguard"
 
@@ -13,12 +14,20 @@ import (
 	"github.com/kapu/hololive-shared/pkg/panicscope"
 )
 
+type calendarRenderOutcomeResult struct {
+	pages    [][]byte
+	rendered bool
+	stored   bool
+}
+
 type calendarRenderCall struct {
-	done    chan struct{}
-	pages   [][]byte
-	err     error
-	cancel  context.CancelFunc
-	waiters int
+	done     chan struct{}
+	pages    [][]byte
+	rendered bool
+	stored   bool
+	err      error
+	cancel   context.CancelFunc
+	waiters  int
 }
 
 type calendarPagePlan struct {
@@ -28,56 +37,126 @@ type calendarPagePlan struct {
 	entries          []domain.CalendarEntry
 	globalTruncated  bool
 	prefetchedPhotos *calendarPhotoFetchResult
+	skipSharedRead   bool
 }
 
 func (r *CalendarCardRenderer) renderCoalesced(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) ([][]byte, error) {
-	call := r.acquireCalendarRenderCall(ctx, cacheKey, month, year, plan)
+	startedAt := time.Now()
+	call, shared := r.acquireCalendarRenderCall(ctx, cacheKey, month, year, plan)
 
-	out, err := r.awaitCalendarRenderCall(ctx, cacheKey, call)
+	res, err := r.awaitCalendarRenderCallMode(ctx, cacheKey, call, true)
 	if err != nil {
+		recordRenderDuration(renderCacheCalendar, renderPathRequest, renderOutcomeError, time.Since(startedAt))
+
 		return nil, fmt.Errorf("await calendar render call: %w", err)
 	}
 
-	return out, nil
+	outcome := calendarRenderOutcome(shared, res.rendered)
+	recordRenderDuration(renderCacheCalendar, renderPathRequest, outcome, time.Since(startedAt))
+
+	return res.pages, nil
 }
 
-func (r *CalendarCardRenderer) acquireCalendarRenderCall(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) *calendarRenderCall {
+func (r *CalendarCardRenderer) prewarmCoalesced(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) (bool, error) {
+	startedAt := time.Now()
+	call, shared := r.acquireCalendarRenderCall(ctx, cacheKey, month, year, plan)
+
+	res, err := r.awaitCalendarRenderCallMode(ctx, cacheKey, call, false)
+	if err != nil {
+		recordRenderDuration(renderCacheCalendar, renderPathPrewarm, renderOutcomeError, time.Since(startedAt))
+
+		return false, fmt.Errorf("await calendar prewarm call: %w", err)
+	}
+
+	outcome := calendarRenderOutcome(shared, res.rendered)
+	recordRenderDuration(renderCacheCalendar, renderPathPrewarm, outcome, time.Since(startedAt))
+
+	return res.stored && !shared, nil
+}
+
+func calendarRenderOutcome(shared, rendered bool) string {
+	if shared {
+		return renderOutcomeCoalesced
+	}
+
+	if rendered {
+		return renderOutcomeRendered
+	}
+
+	return renderOutcomeHit
+}
+
+func (r *CalendarCardRenderer) acquireCalendarRenderCall(
+	ctx context.Context,
+	cacheKey calendarCacheKey,
+	month, year int,
+	plan calendarPagePlan,
+) (*calendarRenderCall, bool) {
 	r.renderMu.Lock()
 	defer r.renderMu.Unlock()
 
 	call := r.inflight[cacheKey]
+	shared := call != nil
+
 	if call == nil {
 		call = r.startCalendarRenderCall(ctx, cacheKey, month, year, plan)
 	}
 
 	call.waiters++
 
-	return call
+	return call, shared
 }
 
 func (r *CalendarCardRenderer) awaitCalendarRenderCall(ctx context.Context, cacheKey calendarCacheKey, call *calendarRenderCall) ([][]byte, error) {
+	res, err := r.awaitCalendarRenderCallMode(ctx, cacheKey, call, true)
+
+	return res.pages, err
+}
+
+func (r *CalendarCardRenderer) awaitCalendarRenderCallMode(
+	ctx context.Context,
+	cacheKey calendarCacheKey,
+	call *calendarRenderCall,
+	needPages bool,
+) (calendarRenderOutcomeResult, error) {
+	if call == nil {
+		return calendarRenderOutcomeResult{}, errors.New("await calendar render: missing call")
+	}
+
 	select {
 	case <-call.done:
-		out, err := completedCalendarRenderPages(call)
+		out, err := completedCalendarRenderPages(call, needPages)
 		if err != nil {
-			return nil, fmt.Errorf("completed calendar render pages: %w", err)
+			return calendarRenderOutcomeResult{}, fmt.Errorf("completed calendar render pages: %w", err)
 		}
 
-		return out, nil
+		return calendarRenderOutcomeResult{
+			pages:    out,
+			rendered: call.rendered,
+			stored:   call.stored,
+		}, nil
 	case <-ctx.Done():
 		r.cancelCalendarRenderWaiter(cacheKey, call)
 
-		return nil, fmt.Errorf("await calendar render: %w", ctx.Err())
+		return calendarRenderOutcomeResult{}, fmt.Errorf("await calendar render: %w", ctx.Err())
 	}
 }
 
-func completedCalendarRenderPages(call *calendarRenderCall) ([][]byte, error) {
+func completedCalendarRenderPages(call *calendarRenderCall, needPages bool) ([][]byte, error) {
+	if call == nil {
+		return nil, errors.New("await calendar render: missing call")
+	}
+
 	if call.err != nil {
 		return nil, call.err
 	}
 
 	if len(call.pages) == 0 {
 		return nil, errors.New("await calendar render: missing image pages")
+	}
+
+	if !needPages {
+		return nil, nil
 	}
 
 	return cloneSchedulePages(call.pages), nil
@@ -106,8 +185,8 @@ func (r *CalendarCardRenderer) startCalendarRenderCall(ctx context.Context, cach
 
 func (r *CalendarCardRenderer) runCalendarRenderCall(ctx context.Context, call *calendarRenderCall, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) {
 	var (
-		pages [][]byte
-		err   error
+		res calendarRenderOutcomeResult
+		err error
 	)
 
 	defer func() {
@@ -123,16 +202,22 @@ func (r *CalendarCardRenderer) runCalendarRenderCall(ctx context.Context, call *
 			delete(r.inflight, cacheKey)
 		}
 
-		call.pages = cloneSchedulePages(pages)
+		call.pages = res.pages
+		call.rendered = res.rendered
+		call.stored = res.stored
 		call.err = err
 		close(call.done)
 		r.renderMu.Unlock()
 	}()
 
-	pages, err = r.renderCalendarPageOnce(ctx, cacheKey, month, year, plan)
+	res, err = r.renderCalendarPageOnce(ctx, cacheKey, month, year, plan)
 }
 
 func (r *CalendarCardRenderer) cancelCalendarRenderWaiter(cacheKey calendarCacheKey, call *calendarRenderCall) {
+	if call == nil {
+		return
+	}
+
 	r.renderMu.Lock()
 	defer r.renderMu.Unlock()
 

@@ -15,6 +15,11 @@ import (
 	"github.com/kapu/hololive-shared/pkg/domain"
 )
 
+const (
+	testPrerenderChannelActive1 = "UCactive1"
+	testPrerenderChannelActive2 = "UCactive2"
+)
+
 type stubCalendarFinder struct {
 	mu    sync.Mutex
 	calls [][2]int
@@ -51,9 +56,14 @@ type stubMemberProvider struct {
 	domain.MemberDataProvider
 
 	members []*domain.Member
+	err     error
 }
 
 func (p *stubMemberProvider) LoadAllMembers(_ context.Context) ([]*domain.Member, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+
 	return p.members, nil
 }
 
@@ -107,15 +117,15 @@ func TestCardPrerendererCoversAdjacentMonthsAndActiveMembers(t *testing.T) {
 	calRenderer := &stubCalendarPrewarmer{}
 	members := &stubMemberProvider{
 		members: []*domain.Member{
-			{ID: 1, ChannelID: "UCactive1", Name: "Active1"},
+			{ID: 1, ChannelID: testPrerenderChannelActive1, Name: "Active1"},
 			{ID: 2, ChannelID: "UCgraduated", Name: "Graduated", IsGraduated: true},
-			{ID: 3, ChannelID: "UCactive2", Name: "Active2"},
+			{ID: 3, ChannelID: testPrerenderChannelActive2, Name: "Active2"},
 		},
 	}
 	posters := &stubSchedulePosterReader{
 		byChannel: map[string]scheduleposter.PublishedSchedule{
-			"UCactive1":   {PosterID: 10},
-			"UCgraduated": {PosterID: 20},
+			testPrerenderChannelActive1: {PosterID: 10},
+			"UCgraduated":               {PosterID: 20},
 		},
 	}
 	schedRenderer := &stubSchedulePrewarmer{}
@@ -136,8 +146,8 @@ func TestCardPrerendererCoversAdjacentMonthsAndActiveMembers(t *testing.T) {
 		t.Fatalf("calendar prerender months = %v, want %v", calRenderer.calls, wantMonths)
 	}
 
-	if !slices.Equal(schedRenderer.channels, []string{"UCactive1"}) {
-		t.Fatalf("schedule prerender channels = %v, want [UCactive1]", schedRenderer.channels)
+	if !slices.Equal(schedRenderer.channels, []string{testPrerenderChannelActive1}) {
+		t.Fatalf("schedule prerender channels = %v, want [%s]", schedRenderer.channels, testPrerenderChannelActive1)
 	}
 }
 
@@ -232,5 +242,202 @@ func TestCardPrerendererPrefersCalendarRefresherAndContinuesAfterPartialError(t 
 	wantRendered := [][2]int{{2026, 12}, {2026, 11}}
 	if !slices.Equal(calRenderer.calls, wantRendered) {
 		t.Fatalf("rendered months = %v, want %v", calRenderer.calls, wantRendered)
+	}
+}
+
+type stubGenCalendarPrewarmer struct {
+	stubCalendarPrewarmer
+
+	genSeq        atomic.Uint64
+	monthGenCalls [][2]int
+	allGenCalls   int
+}
+
+func (r *stubGenCalendarPrewarmer) AdvanceMonthGeneration(year, month int) uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.monthGenCalls = append(r.monthGenCalls, [2]int{year, month})
+
+	return r.genSeq.Add(1)
+}
+
+func (r *stubGenCalendarPrewarmer) AdvanceAllGenerations() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.allGenCalls++
+
+	return r.genSeq.Add(1)
+}
+
+type stubGenSchedulePrewarmer struct {
+	stubSchedulePrewarmer
+
+	genSeq          atomic.Uint64
+	channelGenCalls []string
+	allGenCalls     int
+}
+
+func (r *stubGenSchedulePrewarmer) AdvanceChannelGeneration(channelID string) uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.channelGenCalls = append(r.channelGenCalls, channelID)
+
+	return r.genSeq.Add(1)
+}
+
+func (r *stubGenSchedulePrewarmer) AdvanceAllGenerations() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.allGenCalls++
+
+	return r.genSeq.Add(1)
+}
+
+func newDirtyTestPrerenderer() (*CardPrerenderer, *stubGenCalendarPrewarmer, *stubGenSchedulePrewarmer, *stubMemberProvider) {
+	finder := &stubCalendarFinder{}
+	calRenderer := &stubGenCalendarPrewarmer{}
+	members := &stubMemberProvider{
+		members: []*domain.Member{
+			{ID: 1, ChannelID: testPrerenderChannelActive1, Name: "Active1"},
+			{ID: 2, ChannelID: testPrerenderChannelActive2, Name: "Active2"},
+		},
+	}
+	posters := &stubSchedulePosterReader{
+		byChannel: map[string]scheduleposter.PublishedSchedule{
+			testPrerenderChannelActive1: {PosterID: 10},
+			testPrerenderChannelActive2: {PosterID: 20},
+		},
+	}
+	schedRenderer := &stubGenSchedulePrewarmer{}
+
+	prerenderer := NewCardPrerenderer(finder, calRenderer, members, posters, schedRenderer, slog.New(slog.DiscardHandler))
+
+	prerenderer.now = func() time.Time {
+		return time.Date(2026, time.December, 3, 18, 0, 0, 0, time.FixedZone("KST", 9*60*60))
+	}
+
+	return prerenderer, calRenderer, schedRenderer, members
+}
+
+func TestCardPrerendererDirtySetOnlyRefreshesChangedChannel(t *testing.T) {
+	prerenderer, calRenderer, schedRenderer, _ := newDirtyTestPrerenderer()
+
+	calWarmed, schedWarmed := prerenderer.RunOnce(t.Context())
+	if calWarmed != 3 || schedWarmed != 4 {
+		t.Fatalf("initial RunOnce() = (%d, %d), want (3, 4)", calWarmed, schedWarmed)
+	}
+
+	calRenderer.calls = nil
+	schedRenderer.channels = nil
+
+	if c, s := prerenderer.RunOnce(t.Context()); c != 0 || s != 0 {
+		t.Fatalf("empty dirty RunOnce() = (%d, %d), want (0, 0)", c, s)
+	}
+
+	prerenderer.MarkScheduleChannelDirty(testPrerenderChannelActive2)
+
+	calWarmed, schedWarmed = prerenderer.RunOnce(t.Context())
+	if calWarmed != 0 || schedWarmed != 2 {
+		t.Fatalf("channel dirty RunOnce() = (%d, %d), want (0, 2)", calWarmed, schedWarmed)
+	}
+
+	if len(calRenderer.calls) != 0 || !slices.Equal(schedRenderer.channels, []string{testPrerenderChannelActive2}) {
+		t.Fatalf("calls: cal=%v sched=%v", calRenderer.calls, schedRenderer.channels)
+	}
+
+	if !slices.Equal(schedRenderer.channelGenCalls, []string{testPrerenderChannelActive2}) {
+		t.Fatalf("schedule channelGenCalls = %v", schedRenderer.channelGenCalls)
+	}
+}
+
+func TestCardPrerendererDirtySetOnlyRefreshesChangedMonthAndRequeuesOnMemberError(t *testing.T) {
+	prerenderer, calRenderer, schedRenderer, members := newDirtyTestPrerenderer()
+
+	prerenderer.RunOnce(t.Context())
+
+	calRenderer.calls = nil
+	schedRenderer.channels = nil
+
+	prerenderer.MarkCalendarMonthDirty(2026, 12)
+
+	calWarmed, schedWarmed := prerenderer.RunOnce(t.Context())
+	if calWarmed != 1 || schedWarmed != 0 {
+		t.Fatalf("month dirty RunOnce() = (%d, %d), want (1, 0)", calWarmed, schedWarmed)
+	}
+
+	if !slices.Equal(calRenderer.calls, [][2]int{{2026, 12}}) || !slices.Equal(calRenderer.monthGenCalls, [][2]int{{2026, 12}}) {
+		t.Fatalf("calendar dirty mismatch: calls=%v gen=%v", calRenderer.calls, calRenderer.monthGenCalls)
+	}
+
+	members.err = errors.New("db unavailable")
+
+	prerenderer.MarkScheduleMemberDirty(1)
+	prerenderer.RunOnce(t.Context())
+
+	members.err = nil
+
+	_, schedWarmed = prerenderer.RunOnce(t.Context())
+	if schedWarmed != 2 || !slices.Equal(schedRenderer.channels, []string{testPrerenderChannelActive1}) {
+		t.Fatalf("requeued member dirty RunOnce() = %d channels=%v, want 2 [%s]", schedWarmed, schedRenderer.channels, testPrerenderChannelActive1)
+	}
+}
+
+func TestCardPrerendererProfileDirtyRefreshesMemberAndCelebrationMonthsOnly(t *testing.T) {
+	decBday := time.Date(2000, time.December, 15, 0, 0, 0, 0, time.UTC)
+	mayDebut := time.Date(2020, time.May, 1, 0, 0, 0, 0, time.UTC)
+	novBday := time.Date(2000, time.November, 20, 0, 0, 0, 0, time.UTC)
+
+	finder := &stubCalendarFinder{}
+	calRenderer := &stubGenCalendarPrewarmer{}
+	members := &stubMemberProvider{
+		members: []*domain.Member{
+			{ID: 1, ChannelID: "UCdec", Name: "DecMember", Birthday: &decBday, DebutDate: &mayDebut},
+			{ID: 2, ChannelID: "UCnov", Name: "NovGrad", Birthday: &novBday, IsGraduated: true},
+			{ID: 3, ChannelID: "UCother", Name: "OtherMember"},
+		},
+	}
+	posters := &stubSchedulePosterReader{
+		byChannel: map[string]scheduleposter.PublishedSchedule{
+			"UCdec":   {PosterID: 10},
+			"UCnov":   {PosterID: 20},
+			"UCother": {PosterID: 30},
+		},
+	}
+	schedRenderer := &stubGenSchedulePrewarmer{}
+
+	prerenderer := NewCardPrerenderer(finder, calRenderer, members, posters, schedRenderer, slog.New(slog.DiscardHandler))
+
+	prerenderer.now = func() time.Time {
+		return time.Date(2026, time.December, 3, 18, 0, 0, 0, time.FixedZone("KST", 9*60*60))
+	}
+
+	prerenderer.RunOnce(t.Context())
+
+	calRenderer.calls = nil
+	schedRenderer.channels = nil
+
+	prerenderer.MarkMemberProfileDirty(1)
+
+	calWarmed, schedWarmed := prerenderer.RunOnce(t.Context())
+	if calWarmed != 1 || schedWarmed != 2 {
+		t.Fatalf("profile dirty RunOnce() = (%d, %d), want (1, 2)", calWarmed, schedWarmed)
+	}
+
+	if !slices.Equal(calRenderer.calls, [][2]int{{2026, 12}}) || !slices.Equal(schedRenderer.channels, []string{"UCdec"}) {
+		t.Fatalf("profile dirty mismatch: cal=%v sched=%v", calRenderer.calls, schedRenderer.channels)
+	}
+
+	calRenderer.calls = nil
+	schedRenderer.channels = nil
+
+	prerenderer.MarkMemberProfileDirty(2)
+
+	calWarmed, schedWarmed = prerenderer.RunOnce(t.Context())
+	if calWarmed != 1 || schedWarmed != 0 || !slices.Equal(calRenderer.calls, [][2]int{{2026, 11}}) {
+		t.Fatalf("graduated profile dirty = (%d, %d) cal=%v, want (1, 0) [[2026 11]]", calWarmed, schedWarmed, calRenderer.calls)
 	}
 }

@@ -65,7 +65,7 @@ type Deps struct {
 	XSpaceSessions          *xspaces.Store
 	SchedulePosters         *scheduleposter.Store
 	SchedulePosterCollector SchedulePosterCollector
-	OnCardDataChanged       func()
+	OnMemberChanged         func(int)
 }
 
 type DomainHandlers struct {
@@ -131,8 +131,8 @@ func newMemberHandler(deps Deps) *MemberHandler {
 	}
 
 	svc := NewMemberAdminService(deps.Repository, cache, deps.activityLog(), deps.Logger)
-	if deps.OnCardDataChanged != nil {
-		svc.SetOnChanged(deps.OnCardDataChanged)
+	if deps.OnMemberChanged != nil {
+		svc.SetOnChanged(deps.OnMemberChanged)
 	}
 
 	return NewMemberHandler(deps.Repository, svc, deps.Logger)

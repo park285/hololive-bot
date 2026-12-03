@@ -183,11 +183,12 @@ func mix(a, b color.RGBA, t float64) color.RGBA {
 }
 
 type canvas struct {
-	img  *image.RGBA
-	z    *vector.Rasterizer
-	s    float64
-	f    *fontSet
-	w, h float64
+	img     *image.RGBA
+	z       *vector.Rasterizer
+	scratch *schedRenderScratch
+	s       float64
+	f       *fontSet
+	w, h    float64
 }
 
 func newCanvas(w, h int, s float64, f *fontSet) *canvas {
@@ -195,6 +196,21 @@ func newCanvas(w, h int, s float64, f *fontSet) *canvas {
 		img: image.NewRGBA(image.Rect(0, 0, int(float64(w)*s), int(float64(h)*s))),
 		z:   &vector.Rasterizer{},
 		s:   s, f: f, w: float64(w), h: float64(h),
+	}
+}
+
+func newCanvasWithScratch(w, h int, s float64, f *fontSet, scratch *schedRenderScratch) *canvas {
+	z := &vector.Rasterizer{}
+
+	if scratch != nil && scratch.rasterizer != nil {
+		z = scratch.rasterizer
+	}
+
+	return &canvas{
+		img:     scratch.canvasImage(int(float64(w)*s), int(float64(h)*s)),
+		z:       z,
+		scratch: scratch,
+		s:       s, f: f, w: float64(w), h: float64(h),
 	}
 }
 
@@ -245,7 +261,10 @@ func (c *canvas) Fill(s shape, col color.RGBA) {
 		return
 	}
 
-	c.raster(s, r).Draw(c.img, r, image.NewUniform(col), image.Point{})
+	z := c.raster(s, r)
+
+	z.DrawOp = draw.Over
+	z.Draw(c.img, r, image.NewUniform(col), image.Point{})
 }
 
 func (c *canvas) Mask(s shape, pad float64) (*image.Alpha, image.Rectangle) {
@@ -255,6 +274,21 @@ func (c *canvas) Mask(s shape, pad float64) (*image.Alpha, image.Rectangle) {
 	}
 
 	m := image.NewAlpha(r)
+	z := c.raster(s, r)
+
+	z.DrawOp = draw.Src
+	z.Draw(m, r, image.Opaque, image.Point{})
+
+	return m, r
+}
+
+func (c *canvas) leafMask(s shape, pad float64) (*image.Alpha, image.Rectangle) {
+	r := c.devRect(s, pad)
+	if r.Empty() {
+		return nil, r
+	}
+
+	m := c.scratch.leafAlpha(r, false)
 	z := c.raster(s, r)
 
 	z.DrawOp = draw.Src
@@ -283,8 +317,12 @@ func gradAt(stops []stop, t float64) color.RGBA {
 }
 
 func (c *canvas) FillLinear(s shape, x0, y0, x1, y1 float64, stops ...stop) {
-	r := c.devRect(s, 0)
-	if r.Empty() || len(stops) == 0 {
+	if len(stops) == 0 {
+		return
+	}
+
+	m, r := c.leafMask(s, 0)
+	if m == nil {
 		return
 	}
 
@@ -294,7 +332,7 @@ func (c *canvas) FillLinear(s shape, x0, y0, x1, y1 float64, stops ...stop) {
 		lut[i] = gradAt(stops, float64(i)/255.0)
 	}
 
-	g := image.NewRGBA(r)
+	g := c.scratch.leafRGBA(r, false)
 	x0s, y0s := x0*c.s, y0*c.s
 	dx, dy := (x1-x0)*c.s, (y1-y0)*c.s
 	den := max(dx*dx+dy*dy, 1e-9)
@@ -313,7 +351,7 @@ func (c *canvas) FillLinear(s shape, x0, y0, x1, y1 float64, stops ...stop) {
 		}
 	}
 
-	c.raster(s, r).Draw(c.img, r, g, r.Min)
+	draw.DrawMask(c.img, r, g, r.Min, m, r.Min, draw.Over)
 }
 
 func (c *canvas) Glow(cx, cy, radius float64, v uint32, alpha float64) {
@@ -322,7 +360,7 @@ func (c *canvas) Glow(cx, cy, radius float64, v uint32, alpha float64) {
 		return
 	}
 
-	m := image.NewAlpha(r)
+	m := c.scratch.leafAlpha(r, true)
 
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {
@@ -449,19 +487,22 @@ func dash(s shape, on, off float64) shape {
 }
 
 func (c *canvas) Shadow(s shape, dx, dy, blur float64, col color.RGBA) {
-	m, r := c.Mask(xf(s, move(dx, dy)), blur*2)
+	m, r := c.leafMask(xf(s, move(dx, dy)), blur*2)
 	if m == nil {
 		return
 	}
 
-	boxBlur(m, max(1, int(blur*c.s/2)))
+	boxBlur(m, max(1, int(blur*c.s/2)), c.scratch.blurScratch(max(r.Dx(), r.Dy())))
 	draw.DrawMask(c.img, r, image.NewUniform(col), image.Point{}, m, r.Min, draw.Over)
 }
 
-func boxBlur(m *image.Alpha, rad int) {
+func boxBlur(m *image.Alpha, rad int, tmp []uint8) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	div := 2*rad + 1
-	tmp := make([]uint8, max(w, h))
+
+	if len(tmp) < max(w, h) {
+		tmp = make([]uint8, max(w, h))
+	}
 
 	pass := func(n, start, step int) {
 		for range 3 {
@@ -498,7 +539,7 @@ func (c *canvas) Clip(s shape, opacity float64, fn func(l *canvas)) {
 		return
 	}
 
-	l := &canvas{img: image.NewRGBA(r), z: c.z, s: c.s, f: c.f, w: c.w, h: c.h}
+	l := &canvas{img: image.NewRGBA(r), z: c.z, scratch: c.scratch, s: c.s, f: c.f, w: c.w, h: c.h}
 	fn(l)
 
 	if opacity < 1 {
@@ -511,7 +552,7 @@ func (c *canvas) Clip(s shape, opacity float64, fn func(l *canvas)) {
 }
 
 func (c *canvas) Photo(src image.Image, clip shape, b box, angle float64) {
-	m, r := c.Mask(clip, 0)
+	m, r := c.leafMask(clip, 0)
 	if m == nil || src == nil {
 		return
 	}
@@ -525,13 +566,13 @@ func (c *canvas) Photo(src image.Image, clip shape, b box, angle float64) {
 	cs, sn := math.Cos(angle)*k, math.Sin(angle)*k
 	aff := f64.Aff3{cs, -sn, cx - (cs*scx - sn*scy), sn, cs, cy - (sn*scx + cs*scy)}
 
-	l := image.NewRGBA(r)
+	l := c.scratch.leafRGBA(r, true)
 	xdraw.CatmullRom.Transform(l, aff, src, sb, xdraw.Src, nil)
 	draw.DrawMask(c.img, r, l, r.Min, m, r.Min, draw.Over)
 }
 
 func (c *canvas) Vignette(clip shape, cx, cy, r0, r1 float64, v uint32, alpha float64) {
-	m, r := c.Mask(clip, 0)
+	m, r := c.leafMask(clip, 0)
 	if m == nil {
 		return
 	}
@@ -571,8 +612,10 @@ func (c *canvas) Medallion(photo image.Image, cx, cy, r, angle float64, tint uin
 }
 
 func (c *canvas) Downscale(w, h int) *image.RGBA {
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), c.img, c.img.Bounds(), xdraw.Src, nil)
+	dst := c.scratch.downscaleImage(w, h)
+	srcBounds := c.img.Bounds()
+	scaler := schedDownscaleScaler(w, h, srcBounds.Dx(), srcBounds.Dy())
+	scaler.Scale(dst, dst.Bounds(), c.img, srcBounds, xdraw.Src, nil)
 
 	return dst
 }

@@ -68,6 +68,8 @@ func (s *Store) PolishSlot(ctx context.Context, posterID int64, seen time.Time, 
 		return fmt.Errorf("polish schedule poster slot: %w", err)
 	}
 
+	var updatedChannelID string
+
 	err := dbx.InPgxTxOptions(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var (
 			schedule           PosterSchedule
@@ -107,13 +109,15 @@ func (s *Store) PolishSlot(ctx context.Context, posterID int64, seen time.Time, 
 			return ErrRevisionConflict
 		}
 
+		updatedChannelID = channelID
+
 		return polish(ctx, tx, posterID, &slots[i], korean)
 	})
 	if err != nil {
 		return fmt.Errorf("polish schedule poster slot: %w", err)
 	}
 
-	s.notifyChanged()
+	s.notifyChanged(ChangeTarget{ChannelID: updatedChannelID})
 
 	return nil
 }

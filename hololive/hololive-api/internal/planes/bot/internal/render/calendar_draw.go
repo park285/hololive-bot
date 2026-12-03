@@ -284,6 +284,8 @@ func renderCalendarPagePNG(fs *calFontSet, spec calPageSpec) ([]byte, error) {
 	lay := computeCalBoardLayout(spec.year, spec.month, byDay, len(spec.entries))
 	c := newCalCanvas(calendarOutputWidth, lay.totalH, calSupersample, fs)
 
+	defer c.release()
+
 	paintCalendarBackdrop(c, th)
 	drawCalendarPageHeader(c, spec, lay, th)
 	drawCalendarWeekdays(c, lay, th)

@@ -14,26 +14,41 @@ const (
 	calendarImageCacheTTL     = 7 * 24 * time.Hour
 )
 
-func (r *CalendarCardRenderer) sharedCachedAlbum(ctx context.Context, key calendarCacheKey) ([][]byte, []byte, bool) {
-	if r == nil {
-		return nil, nil, false
+func (r *CalendarCardRenderer) sharedCachedAlbum(ctx context.Context, key calendarCacheKey) ([][]byte, bool) {
+	pages, ok := r.sharedCachedAlbumPages(ctx, key)
+	if !ok {
+		return nil, false
+	}
+
+	return cloneSchedulePages(pages), true
+}
+
+func (r *CalendarCardRenderer) sharedCachedAlbumPages(ctx context.Context, key calendarCacheKey) ([][]byte, bool) {
+	if r == nil || r.sharedCache.store == nil {
+		return nil, false
 	}
 
 	hash := sha256.Sum256([]byte(key.entriesHash))
 	record, ok := r.sharedCache.read(ctx, calendarAlbumCacheKey(key))
 
 	if !ok || len(record) <= len(hash) || !bytes.Equal(record[:len(hash)], hash[:]) {
-		return nil, nil, false
+		recordRenderCacheLookup(renderCacheCalendar, renderCacheTierShared, renderCacheResultMiss)
+
+		return nil, false
 	}
 
 	body := record[len(hash):]
 	pages, valid := decodeSchedulePages(body)
 
 	if !valid {
-		return nil, nil, false
+		recordRenderCacheLookup(renderCacheCalendar, renderCacheTierShared, renderCacheResultMiss)
+
+		return nil, false
 	}
 
-	return cloneSchedulePages(pages), body, true
+	recordRenderCacheLookup(renderCacheCalendar, renderCacheTierShared, renderCacheResultHit)
+
+	return pages, true
 }
 
 func (r *CalendarCardRenderer) storeSharedCachedAlbum(ctx context.Context, key calendarCacheKey, pages [][]byte) {

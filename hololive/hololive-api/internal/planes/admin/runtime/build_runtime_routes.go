@@ -56,7 +56,11 @@ func buildAdminHandlers(
 		XSpaceSessions:          xSpaceSessions,
 		SchedulePosters:         schedulePosters,
 		SchedulePosterCollector: collector,
-		OnCardDataChanged:       deps.OnCardDataChanged,
+		OnMemberChanged: func(memberID int) {
+			if deps.OnCardDataChanged != nil {
+				deps.OnCardDataChanged(CardDataChange{ProfileMemberID: memberID})
+			}
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build admin domain handlers: %w", err)

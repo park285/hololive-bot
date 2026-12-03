@@ -156,6 +156,38 @@ func (b *Bot) TriggerCardPrerender() {
 	b.cardPrerender.Trigger()
 }
 
+func (b *Bot) MarkScheduleChannelDirty(channelID string) {
+	if b == nil || b.cardPrerender == nil {
+		return
+	}
+
+	b.cardPrerender.MarkScheduleChannelDirty(channelID)
+}
+
+func (b *Bot) MarkScheduleMemberDirty(memberID int) {
+	if b == nil || b.cardPrerender == nil {
+		return
+	}
+
+	b.cardPrerender.MarkScheduleMemberDirty(memberID)
+}
+
+func (b *Bot) MarkMemberProfileDirty(memberID int, channelIDs ...string) {
+	if b == nil || b.cardPrerender == nil {
+		return
+	}
+
+	b.cardPrerender.MarkMemberProfileDirty(memberID, channelIDs...)
+}
+
+func (b *Bot) MarkCalendarMonthDirty(year, month int) {
+	if b == nil || b.cardPrerender == nil {
+		return
+	}
+
+	b.cardPrerender.MarkCalendarMonthDirty(year, month)
+}
+
 func (b *Bot) Shutdown(ctx context.Context) error {
 	if err := b.lifecycle.Shutdown(ctx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)

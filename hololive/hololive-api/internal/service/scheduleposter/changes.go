@@ -134,40 +134,18 @@ func (s *Store) RecordMatch(ctx context.Context, schedule PublishedSchedule, pos
 	}
 
 	recorded := false
+	matchedChannelID := ""
 
 	err = dbx.InPgxTxOptions(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		tag, markErr := pgxdb.Exec(ctx, tx, recordMatchSQL, post.ID, schedule.PosterID, schedule.ExtractedAt, result.Status, result.Reason,
-			post.Status, readPosterID, readRowsAt)
-		if markErr != nil {
-			return fmt.Errorf("mark post matched: %w", markErr)
+		channelID, ok, markErr := markPostMatched(ctx, tx, schedule, post, result, readPosterID, readRowsAt)
+		if markErr != nil || !ok {
+			return markErr
 		}
 
-		if tag.RowsAffected() != 1 {
-			return nil
-		}
+		matchedChannelID = channelID
 
-		if _, deleteErr := pgxdb.Exec(ctx, tx, deleteChangesSQL, post.ID, schedule.PosterID); deleteErr != nil {
-			return fmt.Errorf("delete changes: %w", deleteErr)
-		}
-
-		if payload != "" {
-			if _, insertErr := pgxdb.Exec(ctx, tx, insertChangesSQL, post.ID, schedule.PosterID, payload); insertErr != nil {
-				return fmt.Errorf("insert changes: %w", insertErr)
-			}
-		}
-
-		applied := slices.ContainsFunc(result.Changes, func(change Change) bool { return change.Kind.Applied() })
-
-		if applied {
-			if _, requeueErr := pgxdb.Exec(ctx, tx, requeueLaterPostsSQL, post.ID, schedule.PosterID, schedule.ExtractedAt); requeueErr != nil {
-				return fmt.Errorf("requeue later posts: %w", requeueErr)
-			}
-		}
-
-		if applied && result.Status == PostMatched {
-			if noticeErr := insertNotice(ctx, tx, NoticeChanged, schedule.PosterID, &post.ID); noticeErr != nil {
-				return noticeErr
-			}
+		if replaceErr := replacePostChanges(ctx, tx, post.ID, schedule.PosterID, schedule.ExtractedAt, payload, result); replaceErr != nil {
+			return replaceErr
 		}
 
 		recorded = true
@@ -179,10 +157,62 @@ func (s *Store) RecordMatch(ctx context.Context, schedule PublishedSchedule, pos
 	}
 
 	if recorded {
-		s.notifyChanged()
+		s.notifyChanged(ChangeTarget{ChannelID: matchedChannelID})
 	}
 
 	return recorded, nil
+}
+
+func markPostMatched(
+	ctx context.Context,
+	tx pgx.Tx,
+	schedule PublishedSchedule,
+	post Post,
+	result MatchResult,
+	readPosterID *int64,
+	readRowsAt *time.Time,
+) (string, bool, error) {
+	var channelID string
+
+	err := pgxdb.QueryRow(ctx, tx, recordMatchSQL, post.ID, schedule.PosterID, schedule.ExtractedAt, result.Status, result.Reason,
+		post.Status, readPosterID, readRowsAt).Scan(&channelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+
+	if err != nil {
+		return "", false, fmt.Errorf("mark post matched: %w", err)
+	}
+
+	return channelID, true, nil
+}
+
+func replacePostChanges(ctx context.Context, tx pgx.Tx, postID, posterID int64, extractedAt time.Time, payload string, result MatchResult) error {
+	if _, deleteErr := pgxdb.Exec(ctx, tx, deleteChangesSQL, postID, posterID); deleteErr != nil {
+		return fmt.Errorf("delete changes: %w", deleteErr)
+	}
+
+	if payload != "" {
+		if _, insertErr := pgxdb.Exec(ctx, tx, insertChangesSQL, postID, posterID, payload); insertErr != nil {
+			return fmt.Errorf("insert changes: %w", insertErr)
+		}
+	}
+
+	applied := slices.ContainsFunc(result.Changes, func(change Change) bool { return change.Kind.Applied() })
+
+	if applied {
+		if _, requeueErr := pgxdb.Exec(ctx, tx, requeueLaterPostsSQL, postID, posterID, extractedAt); requeueErr != nil {
+			return fmt.Errorf("requeue later posts: %w", requeueErr)
+		}
+	}
+
+	if applied && result.Status == PostMatched {
+		if noticeErr := insertNotice(ctx, tx, NoticeChanged, posterID, &postID); noticeErr != nil {
+			return noticeErr
+		}
+	}
+
+	return nil
 }
 
 type changeRecord struct {
@@ -260,8 +290,13 @@ func (s *Store) PurgePosts(ctx context.Context, before time.Time, limit int) (in
 }
 
 func (s *Store) RevokePost(ctx context.Context, posterID, postID int64) error {
+	var channelID string
+
 	err := dbx.InPgxTxOptions(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if err := setPostState(ctx, tx, revokePostSQL, posterID, postID); err != nil {
+		var err error
+
+		channelID, err = setPostState(ctx, tx, revokePostSQL, posterID, postID)
+		if err != nil {
 			return err
 		}
 
@@ -275,47 +310,58 @@ func (s *Store) RevokePost(ctx context.Context, posterID, postID int64) error {
 		return fmt.Errorf("revoke schedule poster post: %w", err)
 	}
 
-	s.notifyChanged()
+	s.notifyChanged(ChangeTarget{ChannelID: channelID})
 
 	return nil
 }
 
 func (s *Store) RestorePost(ctx context.Context, posterID, postID int64) error {
+	var channelID string
+
 	err := dbx.InPgxTxOptions(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		return setPostState(ctx, tx, restorePostSQL, posterID, postID)
+		var err error
+
+		channelID, err = setPostState(ctx, tx, restorePostSQL, posterID, postID)
+
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("restore schedule poster post: %w", err)
 	}
 
-	s.notifyChanged()
+	s.notifyChanged(ChangeTarget{ChannelID: channelID})
 
 	return nil
 }
 
-func setPostState(ctx context.Context, tx pgx.Tx, query pgxdb.Statement, posterID, postID int64) error {
+func setPostState(ctx context.Context, tx pgx.Tx, query pgxdb.Statement, posterID, postID int64) (string, error) {
 	var (
-		review  *ReviewStatus
-		status  *string
-		changed bool
+		review    *ReviewStatus
+		status    *string
+		changed   bool
+		channelID *string
 	)
 
-	if err := pgxdb.QueryRow(ctx, tx, query, posterID, postID).Scan(&review, &status, &changed); err != nil {
-		return fmt.Errorf("set post state: %w", err)
+	if err := pgxdb.QueryRow(ctx, tx, query, posterID, postID).Scan(&review, &status, &changed, &channelID); err != nil {
+		return "", fmt.Errorf("set post state: %w", err)
 	}
 
 	switch {
 	case review == nil:
-		return ErrNotFound
+		return "", ErrNotFound
 	case *review != ReviewConfirmed:
-		return ErrInvalidState
+		return "", ErrInvalidState
 	case status == nil:
-		return ErrNotFound
+		return "", ErrNotFound
 	case !changed:
-		return ErrInvalidState
+		return "", ErrInvalidState
 	}
 
-	return nil
+	if channelID == nil {
+		return "", nil
+	}
+
+	return *channelID, nil
 }
 
 type PosterPost struct {

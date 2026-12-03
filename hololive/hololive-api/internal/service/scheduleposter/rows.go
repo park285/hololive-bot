@@ -206,7 +206,7 @@ func (s *Store) RecordRows(ctx context.Context, item PendingRows, rows []Row, da
 	}
 
 	if recorded {
-		s.notifyChanged()
+		s.notifyChanged(ChangeTarget{ChannelID: item.ChannelID})
 	}
 
 	return recorded, nil

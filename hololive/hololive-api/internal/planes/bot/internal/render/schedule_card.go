@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/park285/shared-go/v2/pkg/panicguard"
@@ -27,10 +28,11 @@ import (
 )
 
 const (
-	scheduleCardFormat       = schedulecard.Format3x4
-	scheduleCardCacheLimit   = 128
-	scheduleCardCacheVersion = "v6"
-	scheduleCardCacheTTL     = 7 * 24 * time.Hour
+	scheduleCardFormat        = schedulecard.Format3x4
+	scheduleCardCacheLimit    = 128
+	scheduleCardCacheMaxBytes = 64 << 20
+	scheduleCardCacheVersion  = "v6"
+	scheduleCardCacheTTL      = 7 * 24 * time.Hour
 )
 
 type scheduleCardKey struct {
@@ -60,6 +62,10 @@ func (k scheduleCardKey) shared() (string, [sha256.Size]byte) {
 	return fmt.Sprintf("bot:schedule:card:%s:%d:%s:%s:%s", scheduleCardCacheVersion, k.posterID, k.format, k.template, k.variant), sha256.Sum256([]byte(k.String()))
 }
 
+func (k scheduleCardKey) contentVersion() int64 {
+	return max(k.extractedAtNS, k.changedAtNS, k.editedAtNS)
+}
+
 func newScheduleCardKey(member *domain.Member, schedule *scheduleposter.PublishedSchedule, format schedulecard.Format, template cardtemplate.ID, variant string) scheduleCardKey {
 	key := scheduleCardKey{
 		posterID: schedule.PosterID, extractedAtNS: schedule.ExtractedAt.UnixNano(), changes: len(schedule.Changes), format: format,
@@ -83,9 +89,16 @@ func newScheduleCardKey(member *domain.Member, schedule *scheduleposter.Publishe
 	return key
 }
 
+type scheduleFlightResult struct {
+	pages    [][]byte
+	rendered bool
+	stored   bool
+}
+
 type ScheduleCardRenderer struct {
 	format   schedulecard.Format
 	cache    *imageCache[scheduleCardKey]
+	gen      *renderGeneration[string]
 	shared   sharedRenderCache
 	flights  singleflight.Group
 	variants *variantPicker
@@ -135,7 +148,49 @@ func newScheduleCardSharedCache(store sharedcache.Store) sharedRenderCache {
 }
 
 func newScheduleCardRenderer(format schedulecard.Format, cacheLimit int, draw func(context.Context, schedulecard.Card, schedulecard.Format, cardtemplate.ID) ([][]byte, error)) *ScheduleCardRenderer {
-	return &ScheduleCardRenderer{format: format, cache: newImageCache[scheduleCardKey](cacheLimit), variants: newVariantPicker(), draw: draw}
+	return newScheduleCardRendererWithBudget(format, cacheLimit, scheduleCardCacheMaxBytes, draw)
+}
+
+func newScheduleCardRendererWithBudget(
+	format schedulecard.Format,
+	cacheLimit, cacheMaxBytes int,
+	draw func(context.Context, schedulecard.Card, schedulecard.Format, cardtemplate.ID) ([][]byte, error),
+) *ScheduleCardRenderer {
+	return &ScheduleCardRenderer{
+		format:   format,
+		cache:    newImageCache[scheduleCardKey](cacheLimit, cacheMaxBytes, renderCacheSchedule),
+		gen:      newRenderGeneration[string](),
+		variants: newVariantPicker(),
+		draw:     draw,
+	}
+}
+
+func (r *ScheduleCardRenderer) AdvanceChannelGeneration(channelID string) uint64 {
+	if r == nil || r.gen == nil {
+		return 0
+	}
+
+	if channelID == "" {
+		return r.gen.advanceAll()
+	}
+
+	return r.gen.advanceScope(channelID)
+}
+
+func (r *ScheduleCardRenderer) AdvanceAllGenerations() uint64 {
+	if r == nil || r.gen == nil {
+		return 0
+	}
+
+	return r.gen.advanceAll()
+}
+
+func (r *ScheduleCardRenderer) CacheStats() ImageCacheStats {
+	if r == nil || r.cache == nil {
+		return ImageCacheStats{}
+	}
+
+	return r.cache.stats()
 }
 
 func (r *ScheduleCardRenderer) RenderScheduleCards(ctx context.Context, member *domain.Member, schedule scheduleposter.PublishedSchedule, template cardtemplate.ID) ([][]byte, error) {
@@ -185,22 +240,54 @@ func (r *ScheduleCardRenderer) renderVariant(
 
 	key.highlight = highlightKey(highlight)
 
-	if pages, ok := r.cachedPages(key); ok {
-		return pages, nil
+	pages, _, err := r.renderVariantFlight(ctx, key, member, schedule, highlight, prefetchedPhotos, true, false)
+
+	return pages, err
+}
+
+func (r *ScheduleCardRenderer) renderVariantFlight(
+	ctx context.Context,
+	key scheduleCardKey,
+	member *domain.Member,
+	schedule scheduleposter.PublishedSchedule,
+	highlight []int64,
+	prefetchedPhotos *calendarPhotoFetchResult,
+	needPages, skipSharedRead bool,
+) ([][]byte, bool, error) {
+	startedAt := time.Now()
+	path := renderPathRequest
+
+	if !needPages {
+		path = renderPathPrewarm
+
+		if r.hasCachedPagesQuiet(key) {
+			recordRenderDuration(renderCacheSchedule, path, renderOutcomeHit, time.Since(startedAt))
+
+			return nil, false, nil
+		}
+	} else if pages, ok := r.cachedPages(key); ok {
+		recordRenderDuration(renderCacheSchedule, path, renderOutcomeHit, time.Since(startedAt))
+
+		return pages, false, nil
 	}
 
 	parent := context.WithoutCancel(ctx)
+	flightKey := key.String()
 
-	resultCh := r.flights.DoChan(key.String(), func() (any, error) {
-		workCtx, cancel := scheduleWorkContext(parent, template)
+	var isLeader atomic.Bool
+
+	resultCh := r.flights.DoChan(flightKey, func() (any, error) {
+		isLeader.Store(true)
+
+		workCtx, cancel := scheduleWorkContext(parent, key.template)
 		defer cancel()
 
-		var pages [][]byte
+		var res scheduleFlightResult
 
 		err := panicguard.RunE(slog.Default(), panicscope.BackgroundTask, "schedule-card-render", func() error {
 			var renderErr error
 
-			pages, renderErr = r.renderAndStore(workCtx, key, member, schedule, highlight, prefetchedPhotos)
+			res, renderErr = r.renderAndStore(workCtx, key, member, schedule, highlight, prefetchedPhotos, skipSharedRead)
 
 			if renderErr != nil && errors.Is(renderErr, context.DeadlineExceeded) && workCtx.Err() != nil {
 				return context.Cause(workCtx)
@@ -212,13 +299,24 @@ func (r *ScheduleCardRenderer) renderVariant(
 			return nil, fmt.Errorf("run shared schedule card render: %w", err)
 		}
 
-		return pages, nil
+		return res, nil
 	})
 
-	return waitSchedulePages(ctx, template, resultCh)
+	res, err := waitSchedulePages(ctx, key.template, resultCh, needPages)
+	if err != nil {
+		recordRenderDuration(renderCacheSchedule, path, renderOutcomeError, time.Since(startedAt))
+
+		return nil, false, err
+	}
+
+	coalesced := !isLeader.Load()
+	outcome := calendarRenderOutcome(coalesced, res.rendered)
+	recordRenderDuration(renderCacheSchedule, path, outcome, time.Since(startedAt))
+
+	return res.pages, res.stored && !coalesced, nil
 }
 
-func waitSchedulePages(ctx context.Context, template cardtemplate.ID, resultCh <-chan singleflight.Result) ([][]byte, error) {
+func waitSchedulePages(ctx context.Context, template cardtemplate.ID, resultCh <-chan singleflight.Result, needPages bool) (scheduleFlightResult, error) {
 	waitCtx := ctx
 	if deadline, ok := ctx.Deadline(); ok && template == cardtemplate.Orbit {
 		var cancel context.CancelFunc
@@ -232,28 +330,32 @@ func waitSchedulePages(ctx context.Context, template cardtemplate.ID, resultCh <
 
 	select {
 	case <-waitCtx.Done():
-		return nil, fmt.Errorf("wait for schedule card: %w", context.Cause(waitCtx))
+		return scheduleFlightResult{}, fmt.Errorf("wait for schedule card: %w", context.Cause(waitCtx))
 	case result = <-resultCh:
 	}
 
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return scheduleFlightResult{}, err
 	}
 
 	if result.Err != nil {
-		return nil, fmt.Errorf("render schedule card: %w", result.Err)
+		return scheduleFlightResult{}, fmt.Errorf("render schedule card: %w", result.Err)
 	}
 
-	pages, ok := result.Val.([][]byte)
-	if !ok || len(pages) == 0 {
-		return nil, errors.New("render schedule card: missing pages")
+	res, ok := result.Val.(scheduleFlightResult)
+	if !ok || len(res.pages) == 0 {
+		return scheduleFlightResult{}, errors.New("render schedule card: missing pages")
 	}
 
-	if result.Shared {
-		return cloneSchedulePages(pages), nil
+	if !needPages {
+		res.pages = nil
+
+		return res, nil
 	}
 
-	return pages, nil
+	res.pages = cloneSchedulePages(res.pages)
+
+	return res, nil
 }
 
 func scheduleWorkContext(parent context.Context, template cardtemplate.ID) (context.Context, context.CancelFunc) {
@@ -267,21 +369,22 @@ func scheduleWorkContext(parent context.Context, template cardtemplate.ID) (cont
 }
 
 func (r *ScheduleCardRenderer) renderAndStore(ctx context.Context, key scheduleCardKey, member *domain.Member, schedule scheduleposter.PublishedSchedule,
-	highlight []int64, prefetchedPhotos *calendarPhotoFetchResult,
-) ([][]byte, error) {
-	if pages, ok := r.cachedPages(key); ok {
-		return pages, nil
+	highlight []int64, prefetchedPhotos *calendarPhotoFetchResult, skipSharedRead bool,
+) (scheduleFlightResult, error) {
+	if pages, ok := r.cache.getRawPagesQuiet(key); ok {
+		return scheduleFlightResult{pages: pages}, nil
 	}
 
+	startGen := r.gen.current(member.ChannelID)
 	cacheable := len(highlight) == 0
 
-	if cacheable {
-		if pages, ok := r.sharedPages(ctx, key); ok {
-			return pages, nil
+	if cacheable && !skipSharedRead {
+		if pages, ok := r.sharedPagesRaw(ctx, key, member.ChannelID, startGen); ok {
+			return scheduleFlightResult{pages: pages}, nil
 		}
 	}
 
-	return r.drawAndStoreVariant(ctx, key, member, schedule, highlight, prefetchedPhotos, cacheable)
+	return r.drawAndStoreVariant(ctx, key, member, schedule, highlight, prefetchedPhotos, cacheable, startGen)
 }
 
 func (r *ScheduleCardRenderer) drawAndStoreVariant(
@@ -292,62 +395,99 @@ func (r *ScheduleCardRenderer) drawAndStoreVariant(
 	highlight []int64,
 	prefetchedPhotos *calendarPhotoFetchResult,
 	cacheable bool,
-) ([][]byte, error) {
-	var (
-		photos calendarPhotoFetchResult
-		err    error
-	)
-
-	if prefetchedPhotos != nil {
-		photos = *prefetchedPhotos
-	} else {
-		var photoURLs []string
-
-		if member.Photo != "" {
-			photoURLs = []string{member.Photo}
-		}
-
-		photos, err = fetchPhotos(ctx, photoURLs, false)
-		if err != nil {
-			return nil, fmt.Errorf("fetch schedule card photo: %w", err)
-		}
+	startGen uint64,
+) (scheduleFlightResult, error) {
+	photos, err := resolveSchedulePhotos(ctx, member, prefetchedPhotos)
+	if err != nil {
+		return scheduleFlightResult{}, err
 	}
 
 	photo := photos.photos[member.Photo]
-
 	card := newScheduleCard(member, schedule, photo, highlight)
 
 	card.Variant = key.variant
 
 	if key.template == cardtemplate.Orbit && len(card.Items) > schedulecard.MaxItems {
-		return nil, schedulecard.ErrRenderBudget
+		return scheduleFlightResult{}, schedulecard.ErrRenderBudget
 	}
 
 	pages, err := r.draw(ctx, card, r.format, key.template)
 	if err != nil {
-		return nil, fmt.Errorf("draw schedule card: %w", err)
+		return scheduleFlightResult{}, fmt.Errorf("draw schedule card: %w", err)
 	}
 
 	if err := validateScheduleAlbum(pages); err != nil {
-		return nil, err
+		return scheduleFlightResult{}, err
 	}
 
-	if cacheable && photos.cachePolicy.memoryCacheable && (member.Photo == "" || photo != nil) {
-		sharedKey, hash := key.shared()
-		if record := encodeSchedulePages(hash, pages); record != nil {
-			r.cache.putImmutable(key, record[len(hash):])
-			r.shared.write(ctx, sharedKey, record)
-		}
+	if !cacheable || !photos.cachePolicy.memoryCacheable || (member.Photo != "" && photo == nil) {
+		return scheduleFlightResult{pages: pages, rendered: true}, nil
 	}
 
-	return pages, nil
+	stored := r.storeScheduleVariant(ctx, key, member.ChannelID, pages, startGen)
+
+	return scheduleFlightResult{pages: pages, rendered: true, stored: stored}, nil
 }
 
-func (r *ScheduleCardRenderer) sharedPages(ctx context.Context, key scheduleCardKey) ([][]byte, bool) {
+func resolveSchedulePhotos(ctx context.Context, member *domain.Member, prefetchedPhotos *calendarPhotoFetchResult) (calendarPhotoFetchResult, error) {
+	if prefetchedPhotos != nil {
+		return *prefetchedPhotos, nil
+	}
+
+	var photoURLs []string
+
+	if member.Photo != "" {
+		photoURLs = []string{member.Photo}
+	}
+
+	photos, err := fetchPhotos(ctx, photoURLs, false)
+	if err != nil {
+		return calendarPhotoFetchResult{}, fmt.Errorf("fetch schedule card photo: %w", err)
+	}
+
+	return photos, nil
+}
+
+func (r *ScheduleCardRenderer) storeScheduleVariant(ctx context.Context, key scheduleCardKey, channelID string, pages [][]byte, startGen uint64) bool {
+	if _, ok := schedulePagesEncodedSize(pages); !ok {
+		return false
+	}
+
+	sharedKey, hash := key.shared()
+
+	var record []byte
+
+	if r.shared.store != nil {
+		record = encodeSchedulePages(hash, pages)
+	}
+
+	committed := r.gen.commitShared(channelID, sharedKey, startGen, key.contentVersion(), func() {
+		r.cache.putPages(key, pages, startGen)
+
+		if record != nil {
+			r.shared.write(ctx, sharedKey, record)
+		}
+	})
+	if !committed {
+		recordRenderStaleSkip(renderCacheSchedule)
+
+		return false
+	}
+
+	return true
+}
+
+func (r *ScheduleCardRenderer) sharedPagesRaw(ctx context.Context, key scheduleCardKey, channelID string, startGen uint64) ([][]byte, bool) {
+	if r.shared.store == nil {
+		return nil, false
+	}
+
 	sharedKey, hash := key.shared()
 
 	record, ok := r.shared.read(ctx, sharedKey)
 	if !ok || len(record) <= len(hash) || !bytes.Equal(record[:len(hash)], hash[:]) {
+		recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, renderCacheResultMiss)
+
 		return nil, false
 	}
 
@@ -355,12 +495,18 @@ func (r *ScheduleCardRenderer) sharedPages(ctx context.Context, key scheduleCard
 
 	pages, valid := decodeSchedulePages(body)
 	if !valid {
+		recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, renderCacheResultMiss)
+
 		return nil, false
 	}
 
-	r.cache.putImmutable(key, body)
+	recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, renderCacheResultHit)
 
-	return cloneSchedulePages(pages), true
+	if !r.gen.isStale(channelID, startGen) {
+		r.cache.putPages(key, pages, startGen)
+	}
+
+	return pages, true
 }
 
 func validateScheduleAlbum(pages [][]byte) error {

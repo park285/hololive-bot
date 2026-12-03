@@ -26,14 +26,14 @@ type MemberAdminService struct {
 	cache      memberAdminCache
 	activity   SettingsActivityLogger
 	logger     *slog.Logger
-	onChanged  func()
+	onChanged  func(int)
 }
 
 func NewMemberAdminService(repository *member.Repository, cache memberAdminCache, activity SettingsActivityLogger, logger *slog.Logger) *MemberAdminService {
 	return &MemberAdminService{repository: repository, cache: cache, activity: activity, logger: loggerOrDefault(logger)}
 }
 
-func (s *MemberAdminService) SetOnChanged(fn func()) {
+func (s *MemberAdminService) SetOnChanged(fn func(int)) {
 	if s == nil {
 		return
 	}
@@ -111,7 +111,7 @@ func (s *MemberAdminService) committed(ctx context.Context, id int, replayed boo
 	}
 
 	if !replayed && alias == "" && s.onChanged != nil {
-		s.onChanged()
+		s.onChanged(id)
 	}
 
 	return result

@@ -194,15 +194,15 @@ func TestSharedCachedAlbum_ReplacesStaleMonthHash(t *testing.T) {
 	r.storeSharedCachedAlbum(t.Context(), otherMonth, pages)
 	r.storeSharedCachedAlbum(t.Context(), fresh, pages)
 
-	if _, _, ok := r.sharedCachedAlbum(t.Context(), old); ok {
+	if _, ok := r.sharedCachedAlbum(t.Context(), old); ok {
 		t.Fatal("stale same-month hash should be replaced")
 	}
 
-	if got, _, ok := r.sharedCachedAlbum(t.Context(), fresh); !ok || !slices.EqualFunc(got, pages, bytes.Equal) {
+	if got, ok := r.sharedCachedAlbum(t.Context(), fresh); !ok || !slices.EqualFunc(got, pages, bytes.Equal) {
 		t.Fatalf("latest same-month hash should remain, got ok=%v", ok)
 	}
 
-	if _, _, ok := r.sharedCachedAlbum(t.Context(), otherMonth); !ok {
+	if _, ok := r.sharedCachedAlbum(t.Context(), otherMonth); !ok {
 		t.Fatal("other-month entry must not be replaced")
 	}
 
@@ -212,7 +212,7 @@ func TestSharedCachedAlbum_ReplacesStaleMonthHash(t *testing.T) {
 
 	mini.SetError("valkey unavailable")
 
-	if _, _, ok := r.sharedCachedAlbum(t.Context(), fresh); ok {
+	if _, ok := r.sharedCachedAlbum(t.Context(), fresh); ok {
 		t.Fatal("shared cache error should be a miss")
 	}
 }
@@ -235,7 +235,7 @@ func TestSharedCache_ConcurrentCrossHashStoreServesValidDataOrMiss(t *testing.T)
 			for range 40 {
 				r.storeSharedCachedAlbum(t.Context(), key, pages)
 
-				got, _, ok := r.sharedCachedAlbum(t.Context(), key)
+				got, ok := r.sharedCachedAlbum(t.Context(), key)
 				if ok && !slices.EqualFunc(got, pages, bytes.Equal) {
 					t.Errorf("corrupt data for hash %s", key.entriesHash[:4])
 

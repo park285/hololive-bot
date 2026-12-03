@@ -14,4 +14,4 @@ WITH target AS (
       AND target.status IN ('relevant', 'matched', 'match_failed')
     RETURNING d.post_id
 )
-SELECT (SELECT review_status FROM schedule_posters WHERE id = $1), (SELECT status FROM target), EXISTS (SELECT 1 FROM revoked)
+SELECT (SELECT review_status FROM schedule_posters WHERE id = $1), (SELECT status FROM target), EXISTS (SELECT 1 FROM revoked), (SELECT channel_id FROM target)
