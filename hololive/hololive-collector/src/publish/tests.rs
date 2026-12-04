@@ -11,6 +11,7 @@ use time::macros::datetime;
 use super::{Error, MAX_PUBLISH_BATCH_BYTES, Prepared};
 use crate::collection::{EnvelopeSpec, RunOutput, envelope};
 
+mod publisher;
 mod repository;
 
 const CHANNEL: &str = "UC_publish_a";

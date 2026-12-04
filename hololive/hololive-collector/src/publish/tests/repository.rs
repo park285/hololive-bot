@@ -8,7 +8,8 @@ use hololive_shared::postgres::{Pool, Querier, Statement, ToSql};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
-use super::{Page, community_page};
+pub(super) use super::Page;
+use super::community_page;
 use crate::collection::{DeferCollectionInput, RetryBounds, RetrySchedule, Revoked, RunOutput};
 use crate::collection::{EnvelopeSpec, JobKind, envelope};
 use crate::joblease::JobSpec;
@@ -76,13 +77,13 @@ const FAIL_QUEUE_INSERTS: [Statement; 2] = [
     ),
 ];
 
-struct Publishing {
-    fixture: Fixture,
-    proof: LeaseProof,
+pub(super) struct Publishing {
+    pub(super) fixture: Fixture,
+    pub(super) proof: LeaseProof,
     repository: Repository,
 }
 
-async fn publishing() -> Publishing {
+pub(super) async fn publishing() -> Publishing {
     publishing_as("collector-a").await
 }
 
@@ -102,7 +103,7 @@ async fn publishing_on(fixture: Fixture, spec: &JobSpec, owner: &str) -> Publish
         .await
         .expect("acquire");
     let proof = lease.proof().clone();
-    let repository = Repository::new(fixture.pool.clone());
+    let repository = Repository::new(fixture.pool.clone(), BUDGET);
     Publishing {
         fixture,
         proof,
@@ -132,7 +133,7 @@ impl Publishing {
         self.repository.publish(&prepared, terminal, BUDGET).await
     }
 
-    fn page(&self, page: &Page<'_>) -> Envelope {
+    pub(super) fn page(&self, page: &Page<'_>) -> Envelope {
         community_page(&self.proof, CHANNEL_A, 1, page)
     }
 
@@ -162,7 +163,7 @@ impl Publishing {
         [row.get(0), row.get(1), row.get(2), row.get(3)]
     }
 
-    async fn slot(&self) -> (String, Option<String>) {
+    pub(super) async fn slot(&self) -> (String, Option<String>) {
         let row = self
             .fixture
             .pool
@@ -263,7 +264,7 @@ async fn a_collision_is_audited_and_completes_with_a_durable_diagnostic() {
 type Precedence = (&'static [Breaker], Revoked, bool);
 
 #[derive(Clone, Copy, Debug)]
-enum Breaker {
+pub(super) enum Breaker {
     Fence,
     Projection,
     Subject,
@@ -272,7 +273,7 @@ enum Breaker {
 }
 
 impl Publishing {
-    async fn break_guard(&self, breaker: Breaker) {
+    pub(super) async fn break_guard(&self, breaker: Breaker) {
         let pool = &self.fixture.pool;
         let generation = &self.proof.projection_generation;
         match breaker {
@@ -531,7 +532,7 @@ async fn the_collector_session_role_can_publish_and_audit_collisions() {
         .database()
         .open_session_pool("hololive_collector_d")
         .await;
-    let repository = Repository::new(session);
+    let repository = Repository::new(session, BUDGET);
     let first = publishing.page(&Page {
         post: Some("a"),
         ..Page::default()
@@ -640,4 +641,8 @@ async fn a_global_bundle_checks_every_published_target() {
         "{error}"
     );
     assert_eq!(publishing.counts().await, [1, 1, 1, 0]);
+}
+
+pub(super) async fn counts(publishing: &Publishing) -> [i64; 4] {
+    publishing.counts().await
 }

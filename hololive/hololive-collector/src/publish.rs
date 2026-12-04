@@ -1,4 +1,5 @@
 mod prepare;
+mod publisher;
 mod repository;
 
 use std::fmt;
@@ -10,6 +11,7 @@ use crate::collection::Revoked;
 use crate::joblease;
 
 pub use prepare::{MAX_PUBLISH_BATCH_BYTES, Prepared};
+pub use publisher::{Publisher, PublisherConfig};
 pub use repository::{Outcome, PublishResult, Published, Repository, Terminal};
 
 #[derive(Debug)]

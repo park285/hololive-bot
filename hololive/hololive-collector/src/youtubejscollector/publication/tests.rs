@@ -28,3 +28,41 @@ fn classification_matches_the_go_recording() {
     }
     assert_eq!(count, 19);
 }
+
+#[tokio::test]
+async fn a_marshalled_cursor_survives_postgres_jsonb_storage() {
+    use hololive_shared::postgres::{Json, Querier, Statement};
+    use serde_json::value::RawValue;
+
+    const STORE: Statement = Statement::asset("SELECT $1::jsonb");
+    let attempted = super::now().expect("now");
+    let cursor = super::Cursor {
+        version: super::CURSOR_VERSION,
+        scheduled_for: attempted,
+        head_video_id: "video-head".to_owned(),
+        next_position: 3,
+        entries: vec![super::Entry {
+            video_id: "video-1".to_owned(),
+            attempted_at: attempted,
+            publication: None,
+        }],
+    };
+    let raw = super::marshal(cursor).expect("marshal");
+    let database = hololive_dbtest::TestDatabase::new().await;
+    let pool = database.open_pool().await;
+    let parsed: &RawValue = serde_json::from_str(&raw).expect("raw");
+    let row = pool
+        .acquire()
+        .await
+        .expect("lease")
+        .query_one(&STORE, &[&Json(parsed)])
+        .await
+        .expect("store");
+    let Json(stored): Json<Box<RawValue>> = row.get(0);
+    assert_ne!(stored.get(), raw);
+    let loaded = super::load(Some(stored.get())).expect("load");
+    assert_eq!(loaded.scheduled_for, Some(attempted));
+    assert_eq!(loaded.head_video_id, "video-head");
+    assert_eq!(loaded.next_position, 3);
+    assert!(loaded.entries.contains_key("video-1"));
+}

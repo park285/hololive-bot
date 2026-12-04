@@ -81,11 +81,12 @@ pub enum Terminal<'a> {
 #[derive(Clone)]
 pub struct Repository {
     pool: Pool,
+    db_timeout: Duration,
 }
 
 impl Repository {
-    pub const fn new(pool: Pool) -> Self {
-        Self { pool }
+    pub const fn new(pool: Pool, db_timeout: Duration) -> Self {
+        Self { pool, db_timeout }
     }
 
     pub async fn publish(
@@ -115,7 +116,7 @@ impl Repository {
         if subject.trim().is_empty() || subject.trim() != subject || subject.len() > 256 {
             return Err(Error::Invalid("subject key is outside bounds".to_owned()));
         }
-        let lease = self.pool.acquire().await.map_err(db(operation))?;
+        let lease = connect_ordinary(&self.pool, self.db_timeout).await?;
         let row = lease
             .query_opt(
                 &LATEST_CURSOR,
@@ -129,6 +130,16 @@ impl Repository {
         };
         Ok(cursor.map(|Json(raw)| raw.get().to_owned()))
     }
+}
+
+pub(super) async fn connect_ordinary(pool: &Pool, budget: Duration) -> Result<Lease, Error> {
+    let deadline = Instant::now() + budget;
+    let mut lease = timeout_at(deadline.into(), pool.acquire())
+        .await
+        .map_err(|_| Error::Timeout("acquire database connection"))?
+        .map_err(db("acquire database connection"))?;
+    lease.set_deadline(deadline);
+    Ok(lease)
 }
 
 async fn connect(pool: &Pool, budget: Duration) -> Result<Lease, Error> {
