@@ -6,6 +6,7 @@ pub mod officialcollector;
 pub mod pobroker;
 pub mod providerhttp;
 pub mod youtubejs;
+pub mod youtubejscollector;
 
 #[cfg(test)]
 mod testkit;

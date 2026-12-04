@@ -13,6 +13,8 @@ pub use control::{HealthResponse, HelperSocket, Limits, ProofStatus};
 pub use helper::{CloseError, Helper, StartError};
 pub use limiter::RateLimiter;
 pub use metrics::RpcMetrics;
+#[cfg(test)]
+pub(crate) use protocol::decode_success;
 pub use protocol::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelPhotoVariant, ChannelProfileItem,
     ChannelRequest, ChannelResult, CommunityPost, CommunityRequest, CommunityResult,

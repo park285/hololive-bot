@@ -1,0 +1,71 @@
+use std::future::Future;
+
+use crate::collecterr::CollectError;
+use crate::youtubejs::{
+    ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelRequest, ChannelResult,
+    CommunityRequest, CommunityResult, Rpc, VideoLiveCheckRequest, VideoLiveCheckResult,
+};
+
+pub trait CommunityClient: Send + Sync {
+    fn fetch_community(
+        &self,
+        request: &CommunityRequest,
+    ) -> impl Future<Output = Result<CommunityResult, CollectError>> + Send;
+}
+
+pub trait ChannelClient: Send + Sync {
+    fn fetch_channel(
+        &self,
+        request: &ChannelRequest,
+    ) -> impl Future<Output = Result<ChannelResult, CollectError>> + Send;
+}
+
+pub trait ChannelLiveCheckClient: Send + Sync {
+    fn fetch_channel_live_check(
+        &self,
+        request: &ChannelLiveCheckRequest,
+    ) -> impl Future<Output = Result<ChannelLiveCheckResult, CollectError>> + Send;
+}
+
+pub trait VideoLiveCheckClient: Send + Sync {
+    fn fetch_video_live_check(
+        &self,
+        request: &VideoLiveCheckRequest,
+    ) -> impl Future<Output = Result<VideoLiveCheckResult, CollectError>> + Send;
+}
+
+impl CommunityClient for Rpc {
+    fn fetch_community(
+        &self,
+        request: &CommunityRequest,
+    ) -> impl Future<Output = Result<CommunityResult, CollectError>> + Send {
+        Self::fetch_community(self, request)
+    }
+}
+
+impl ChannelClient for Rpc {
+    fn fetch_channel(
+        &self,
+        request: &ChannelRequest,
+    ) -> impl Future<Output = Result<ChannelResult, CollectError>> + Send {
+        Self::fetch_channel(self, request)
+    }
+}
+
+impl ChannelLiveCheckClient for Rpc {
+    fn fetch_channel_live_check(
+        &self,
+        request: &ChannelLiveCheckRequest,
+    ) -> impl Future<Output = Result<ChannelLiveCheckResult, CollectError>> + Send {
+        Self::fetch_channel_live_check(self, request)
+    }
+}
+
+impl VideoLiveCheckClient for Rpc {
+    fn fetch_video_live_check(
+        &self,
+        request: &VideoLiveCheckRequest,
+    ) -> impl Future<Output = Result<VideoLiveCheckResult, CollectError>> + Send {
+        Self::fetch_video_live_check(self, request)
+    }
+}
