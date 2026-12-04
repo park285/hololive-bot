@@ -692,7 +692,7 @@ verify_collector() {
   [[ "$expected" =~ ^[0-9a-f]{40}$ ]] || return 1
   actual_id="$(image_id "$image")" || return 1
   po_image_id_matches "$actual_id" "$(cat "$id_file")" || return 1
-  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["source_revision"] == sys.argv[2] and m["go"]["goarch"] == "arm64" and m.get("image_id",sys.argv[3]) == sys.argv[3]' "$reviewed" "$expected" "$actual_id"
+  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["source_revision"] == sys.argv[2] and (m.get("architecture") or m.get("go",{}).get("goarch")) == "arm64" and m.get("image_id",sys.argv[3]) == sys.argv[3]' "$reviewed" "$expected" "$actual_id"
   actual_arch="$(podman image inspect -f '{{.Os}}/{{.Architecture}}' "$image")"
   actual_revision="$(image_label "$image" revision)"
   [[ "$actual_arch" == linux/arm64 && "$actual_revision" == "$expected" ]]
@@ -1105,7 +1105,7 @@ old_revision="$(image_label "$collector" revision)"
 printf '%s\n' "$old_image_id" > "$backup/collector-prechange.image-id"
 python3 - "$old_revision" "$old_image_id" "$(image_label "$collector" version)" "$backup/collector-prechange-manifest.json" <<'PY'
 import json, sys
-json.dump({'schema_version': 1, 'source_revision': sys.argv[1], 'go': {'goarch': 'arm64'}, 'image_id': sys.argv[2], 'version': sys.argv[3]}, open(sys.argv[4], 'w'))
+json.dump({'schema_version': 2, 'source_revision': sys.argv[1], 'architecture': 'arm64', 'image_id': sys.argv[2], 'version': sys.argv[3]}, open(sys.argv[4], 'w'))
 PY
 verify_collector "$collector" "$backup/collector-prechange-manifest.json" "$old_revision" "$backup/collector-prechange.image-id"
 if [[ "$mode" == quiesce && "$staged_pair" == false ]]; then

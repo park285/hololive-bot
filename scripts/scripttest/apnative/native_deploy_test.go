@@ -77,7 +77,7 @@ const nativeRevisionsScript = `(
   cp "$ROOT_DIR"/scripts/deploy/lib/{hololive-collector.service,hololive-youtube-po.service,hololive-youtube-po.socket} "$product/scripts/deploy/lib/"
   cp "$ROOT_DIR/scripts/ci/postgres-capacity-policy.tsv" "$product/scripts/ci/"
   cp "$ROOT_DIR/scripts/deploy/lib/collector-slots.tsv" "$product/scripts/deploy/lib/"
-  sed -e 's/^AP_GOAMD64=.*/AP_GOAMD64=v1/' -e 's/^AP_SSH_HOST=.*/AP_SSH_HOST=fixture-ap/' \
+  sed -e 's/^AP_TARGET_CPU=.*/AP_TARGET_CPU=x86-64/' -e 's/^AP_SSH_HOST=.*/AP_SSH_HOST=fixture-ap/' \
     "$ROOT_DIR/scripts/deploy/ap-hosts/osaka.conf" >"$product/scripts/deploy/ap-hosts/osaka.conf"
   for checkout in "$tool" "$product"; do
     git -C "$checkout" init -q
@@ -171,14 +171,14 @@ const nativeApplyOrderScript = `(
   cp "$DEPLOY" "$product/scripts/deploy/"
   cp "$ROOT_DIR/deploy/topology/hosts.conf" "$product/deploy/topology/"
   cp "$ROOT_DIR/scripts/ci/postgres-capacity-policy.tsv" "$product/scripts/ci/"
-  sed -e 's/^AP_GOAMD64=.*/AP_GOAMD64=v1/' -e 's/^AP_SSH_HOST=.*/AP_SSH_HOST=fixture-ap/' \
+  sed -e 's/^AP_TARGET_CPU=.*/AP_TARGET_CPU=x86-64/' -e 's/^AP_SSH_HOST=.*/AP_SSH_HOST=fixture-ap/' \
     "$ROOT_DIR/scripts/deploy/ap-hosts/osaka.conf" >"$product/scripts/deploy/ap-hosts/osaka.conf"
   for observer in scripts/logs/ap-host-native-status.sh scripts/deploy/ap-completion-check.sh; do
     printf '#!/usr/bin/env bash\nprintf "observer %%s\\n" "${0##*/}" >>"$OBSERVED"\n[[ ! -e "$OBSERVED.fail" ]]\n' >"$tool/$observer"
     chmod +x "$tool/$observer"
   done
-  printf '#!/bin/sh\nmkdir -p "$2/bin"\n: >"$2/bin/hololive-collector"\n' >"$product/scripts/build/build-hololive-collector-go.sh"
-  printf '#!/bin/sh\n' >"$product/scripts/build/check-hololive-collector-go-artifact.sh"
+  printf '#!/bin/sh\nmkdir -p "$2/bin"\n: >"$2/bin/hololive-collector"\n' >"$product/scripts/build/build-hololive-collector.sh"
+  printf '#!/bin/sh\n' >"$product/scripts/build/check-hololive-collector-artifact.sh"
   printf '#!/bin/sh\nmkdir -p "$4" && cd "$4" && touch rootfs.tar rootfs.tar.sha256 rootfs-manifest.json revision architecture version\n' \
     >"$product/scripts/build/build-po-sandbox-artifact.sh"
   chmod +x "$product/scripts/build/build-po-sandbox-artifact.sh"
@@ -326,7 +326,7 @@ if (
   ssh() {
     cat >/dev/null
     case "${!#}" in
-      *' -- v3') return 0 ;;
+      *' -- x86-64-v3') return 0 ;;
       *' apply-origin '*)
         hostname() { echo osaka1; }
         sudo() { shift; "$@"; }

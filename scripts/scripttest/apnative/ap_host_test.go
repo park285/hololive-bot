@@ -16,6 +16,7 @@ AP_RUNTIME_MODE=native
 AP_APPROVE_DEPLOY_VAR=I_APPROVE_OSAKA_ACTIVE_ACTIVE_DEPLOY
 AP_APPROVE_ROLLBACK_VAR=I_APPROVE_OSAKA_ACTIVE_ACTIVE_ROLLBACK
 AP_BACKUP_PREFIX=osaka-active-active
+AP_GLIBC_MAX=2.39
 `
 
 type apHostFixture struct {
@@ -62,30 +63,33 @@ func TestAPHostLoadBuildsOneBoundedTransport(t *testing.T) {
 	t.Parallel()
 
 	f := newAPHostFixture(t)
-	r := f.load(t, f.root, "osaka", `printf '%s\n' "$AP_SSH_USER" "${AP_SSH[*]}" "$AP_GOAMD64" "$(ap_rsync_rsh)" "$(ap_rsync_target ./payload/)"`)
+	r := f.load(t, f.root, "osaka", `printf '%s\n' "$AP_SSH_USER" "${AP_SSH[*]}" "$AP_TARGET_CPU" "$(ap_rsync_rsh)" "$(ap_rsync_target ./payload/)"`)
 	harness.Succeeds(t, "load osaka", r)
 
-	want := []string{"ubuntu", "ssh " + f.sshOptions() + " ubuntu@unreachable.invalid", "v1", "ssh " + f.sshOptions(), "ubuntu@unreachable.invalid:./payload/"}
+	want := []string{"ubuntu", "ssh " + f.sshOptions() + " ubuntu@unreachable.invalid", "x86-64", "ssh " + f.sshOptions(), "ubuntu@unreachable.invalid:./payload/"}
 	if got := strings.Split(strings.TrimSpace(r.Stdout), "\n"); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("transport:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
-func TestAPHostLoadValidatesGOAMD64(t *testing.T) {
+func TestAPHostLoadValidatesTargetCPUAndGlibc(t *testing.T) {
 	t.Parallel()
 
 	f := newAPHostFixture(t)
-	f.conf(t, "osaka", osakaConf+"AP_GOAMD64=v3\n")
+	f.conf(t, "osaka", osakaConf+"AP_TARGET_CPU=x86-64-v3\n")
 
-	r := f.load(t, f.root, "osaka", `printf '%s' "$AP_GOAMD64"`)
-	harness.Succeeds(t, "v3", r)
+	r := f.load(t, f.root, "osaka", `printf '%s %s' "$AP_TARGET_CPU" "$AP_GLIBC_MAX"`)
+	harness.Succeeds(t, "x86-64-v3", r)
 
-	if r.Stdout != "v3" {
-		t.Errorf("AP_GOAMD64 = %q, want v3", r.Stdout)
+	if r.Stdout != "x86-64-v3 2.39" {
+		t.Errorf("target = %q, want x86-64-v3 2.39", r.Stdout)
 	}
 
-	f.conf(t, "osaka", osakaConf+"AP_GOAMD64=v9\n")
-	harness.Fails(t, "unsupported GOAMD64", f.load(t, f.root, "osaka", ""))
+	f.conf(t, "osaka", osakaConf+"AP_TARGET_CPU=v3\n")
+	harness.Fails(t, "unsupported target CPU", f.load(t, f.root, "osaka", ""))
+
+	f.conf(t, "osaka", strings.Replace(osakaConf, "AP_GLIBC_MAX=2.39\n", "", 1))
+	harness.Fails(t, "missing glibc ceiling", f.load(t, f.root, "osaka", ""))
 }
 
 func TestAPHostLoadRejectsInvalidConfs(t *testing.T) {

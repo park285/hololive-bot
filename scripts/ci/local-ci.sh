@@ -111,6 +111,21 @@ run_database_steps() (
     check_integration_tests
 )
 
+build_collector_artifact() {
+    local out revision version status=0
+    out="$(mktemp -d)"
+    revision="$(git -C "${ROOT_DIR}" rev-parse --verify 'HEAD^{commit}')"
+    version="${HOLO_BOT_VERSION:-$(git -C "${ROOT_DIR}" rev-parse --short=12 HEAD)}"
+    sh "${ROOT_DIR}/scripts/build/build-hololive-collector.sh" --output-dir "${out}" \
+        --version "${version}" --revision "${revision}" \
+        --target x86_64-unknown-linux-gnu --target-cpu x86-64 &&
+        sh "${ROOT_DIR}/scripts/build/check-hololive-collector-artifact.sh" "${out}" \
+            --version "${version}" --revision "${revision}" \
+            --target x86_64-unknown-linux-gnu --target-cpu x86-64 || status=$?
+    rm -rf "${out}"
+    return "${status}"
+}
+
 run_local_ci() {
     local run_collector_js="$1" collector_in_scope=false package
     configure_go_packages
@@ -141,7 +156,7 @@ run_local_ci() {
     if [[ "${collector_in_scope}" == true || "${run_collector_js}" == true ]]; then
         run_step "collector YouTube.js dependencies" bash scripts/ci/public-pr-collector-helper-install.sh
     fi
-    run_step "collector production build" bash scripts/ci/public-pr-go-gate.sh hololive/hololive-collector build-prod
+    run_step "collector production build" build_collector_artifact
     run_step "X Spaces helper tests" bash scripts/ci/public-pr-x-spaces-helper-gate.sh
     run_step "production Go workspace gate" ./scripts/ci/check-production-go-workspace.sh
     run_step "PostgreSQL capacity gate" ./scripts/ci/check-postgres-capacity.sh

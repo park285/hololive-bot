@@ -81,12 +81,13 @@ scripttest_packages_for() {
             echo quadlet ;;
     esac
     case "$1" in
-        scripts/build/build-hololive-collector-go.sh|scripts/build/check-hololive-collector-go-artifact.sh|\
-        scripts/ci/public-pr-go-gate.sh|scripts/ci/python-runtime.sh|scripts/ci/python-runner.sh|.python-version)
+        scripts/build/build-hololive-collector.sh|scripts/build/check-hololive-collector-artifact.sh|\
+        scripts/ci/python-runtime.sh|scripts/ci/python-runner.sh|.python-version|rust-toolchain.toml)
             echo collectorartifact ;;
     esac
     case "$1" in
         hololive/hololive-collector/Dockerfile|hololive/hololive-collector/Dockerfile.dockerignore|\
+        scripts/build/cross-toolchain.sh|scripts/build/runtime-root.sh|\
         hololive/hololive-collector/Dockerfile.po-sandbox|hololive/hololive-collector/Dockerfile.po-sandbox.dockerignore|\
         hololive/hololive-alarm-worker/Dockerfile|hololive/hololive-alarm-worker/Dockerfile.dockerignore|\
         hololive/hololive-collector/po-sandbox/package.json|hololive/hololive-collector/po-sandbox/package-lock.json|\
