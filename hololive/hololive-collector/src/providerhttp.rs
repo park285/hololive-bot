@@ -2,6 +2,7 @@
 mod tests;
 
 mod media;
+pub(crate) use media::allowed_json;
 mod response;
 mod status;
 mod url;

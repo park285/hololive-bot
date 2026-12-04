@@ -1,16 +1,20 @@
+mod control;
 mod failure;
 mod limiter;
 mod protocol;
+mod rpc;
+mod transport;
 
-pub use failure::{HelperFailure, helper_status_error};
+pub use control::{HealthResponse, HelperSocket, Limits, ProofStatus};
 pub use limiter::RateLimiter;
 pub use protocol::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelPhotoVariant, ChannelProfileItem,
     ChannelRequest, ChannelResult, CommunityPost, CommunityRequest, CommunityResult,
     CommunityThumbnail, ContentItem, ContentKind, ContentRequest, ContentResult, Endpoint,
     LiveSessionItem, Pagination, PaginationError, Prepared, Success, TerminationReason,
-    UnavailableLiveSession, VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
+    UnavailableLiveSession, VideoLiveCheckRequest, VideoLiveCheckResult,
 };
+pub use rpc::Rpc;
 
 pub const PROTOCOL_VERSION: i16 = 1;
 pub const CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS: u8 = 32;

@@ -93,7 +93,7 @@ fn parameters_valid(mut text: &str) -> bool {
     }
 }
 
-pub(super) fn allowed_json(header: &str) -> bool {
+pub fn allowed_json(header: &str) -> bool {
     let (base, parameters) = header
         .find(';')
         .map_or((header, ""), |at| header.split_at(at));
