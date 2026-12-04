@@ -1,0 +1,218 @@
+use std::future::{Future, ready};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use tokio_util::sync::CancellationToken;
+
+use super::test_config;
+use crate::collection::Revoked;
+use crate::joblease::{Config, Error, Joined, LeaseControl, ReleaseReason, RunOutcome, run};
+
+const NEVER: Duration = Duration::from_secs(5);
+
+struct Fake {
+    renew: Renewal,
+    renew_delay: Duration,
+    renews: AtomicUsize,
+    releases: Mutex<Vec<ReleaseReason>>,
+}
+
+impl Fake {
+    const fn new(renew: Renewal) -> Self {
+        Self {
+            renew,
+            renew_delay: Duration::ZERO,
+            renews: AtomicUsize::new(0),
+            releases: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn releases(&self) -> Vec<ReleaseReason> {
+        self.releases.lock().expect("releases").clone()
+    }
+}
+
+impl LeaseControl for Fake {
+    fn renew(&self) -> impl Future<Output = Result<(), Error>> + Send {
+        self.renews.fetch_add(1, Ordering::SeqCst);
+        let outcome = self.renew.outcome();
+        let delay = self.renew_delay;
+        async move {
+            tokio::time::sleep(delay).await;
+            outcome
+        }
+    }
+
+    fn release(&self, reason: ReleaseReason) -> impl Future<Output = Result<(), Error>> + Send {
+        self.releases.lock().expect("releases").push(reason);
+        ready(Ok(()))
+    }
+}
+
+fn config() -> Config {
+    Config {
+        renew_interval: Duration::from_millis(20),
+        cleanup_timeout: Duration::from_millis(200),
+        ..test_config()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Renewal {
+    Renewed,
+    TimedOut,
+    FenceLost,
+    ProjectionStale,
+}
+
+impl Renewal {
+    const fn outcome(self) -> Result<(), Error> {
+        match self {
+            Self::Renewed => Ok(()),
+            Self::TimedOut => Err(Error::Timeout("renew collection job lease")),
+            Self::FenceLost => Err(Error::Revoked(Revoked::FenceLost)),
+            Self::ProjectionStale => Err(Error::Revoked(Revoked::ProjectionStale)),
+        }
+    }
+}
+
+async fn cooperative(
+    token: CancellationToken,
+    answer: Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    token.cancelled().await;
+    answer
+}
+
+#[tokio::test]
+async fn a_callback_result_finishes_the_run_while_renewals_succeed() {
+    let lease = Fake::new(Renewal::Renewed);
+    let shutdown = CancellationToken::new();
+    let done = run(&config(), &lease, &shutdown, |_| async {
+        tokio::time::sleep(Duration::from_millis(70)).await;
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(done.outcome, RunOutcome::CallbackCompleted);
+    assert!(lease.renews.load(Ordering::SeqCst) >= 1);
+    let failed = run(&config(), &lease, &shutdown, |_| async { Err("boom") }).await;
+    assert_eq!(failed.outcome, RunOutcome::CallbackFailed);
+    assert!(matches!(failed.callback, Joined::Returned(Err("boom"))));
+    let panicked = run(&config(), &lease, &shutdown, |_| async {
+        assert!(std::hint::black_box(false), "collector bug");
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(panicked.outcome, RunOutcome::CallbackFailed);
+    assert!(matches!(panicked.callback, Joined::Panicked));
+    assert_eq!(lease.releases(), []);
+}
+
+#[tokio::test]
+async fn a_renew_failure_cancels_the_callback_and_releases_the_lease() {
+    let lease = Fake::new(Renewal::TimedOut);
+    let shutdown = CancellationToken::new();
+    let result = run(&config(), &lease, &shutdown, |token| {
+        cooperative(token, Err("cancelled"))
+    })
+    .await;
+    assert_eq!(result.outcome, RunOutcome::ReleasedAfterRenewFailure);
+    assert!(matches!(result.renew, Some(Error::Timeout(_))));
+    assert!(matches!(
+        result.callback,
+        Joined::Returned(Err("cancelled"))
+    ));
+    assert_eq!(lease.releases(), [ReleaseReason::RenewFailed]);
+}
+
+#[tokio::test]
+async fn cleanup_bounds_the_join_of_a_callback_that_ignores_cancellation() {
+    let lease = Fake::new(Renewal::TimedOut);
+    let shutdown = CancellationToken::new();
+    let started = Instant::now();
+    let result = run(&config(), &lease, &shutdown, |_| async {
+        tokio::time::sleep(NEVER).await;
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(result.outcome, RunOutcome::CleanupTimedOut);
+    assert!(matches!(result.callback, Joined::TimedOut));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(lease.releases(), [ReleaseReason::RenewFailed]);
+}
+
+#[tokio::test]
+async fn a_lost_fence_stops_the_callback_without_releasing() {
+    let lease = Fake::new(Renewal::FenceLost);
+    let shutdown = CancellationToken::new();
+    let result = run(&config(), &lease, &shutdown, |token| {
+        cooperative(token, Err("cancelled"))
+    })
+    .await;
+    assert_eq!(result.outcome, RunOutcome::FenceLost);
+    assert_eq!(lease.releases(), []);
+    let mut slow = Fake::new(Renewal::FenceLost);
+    slow.renew_delay = Duration::from_millis(60);
+    let buffered = run(&config(), &slow, &shutdown, |_| async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(buffered.outcome, RunOutcome::CallbackCompleted);
+    assert_eq!(slow.releases(), []);
+}
+
+#[tokio::test]
+async fn a_superseded_lease_is_released_only_after_a_failed_callback_joins() {
+    let lease = Fake::new(Renewal::ProjectionStale);
+    let shutdown = CancellationToken::new();
+    let finished = run(&config(), &lease, &shutdown, |token| {
+        cooperative(token, Ok(()))
+    })
+    .await;
+    assert_eq!(finished.outcome, RunOutcome::CallbackCompleted);
+    assert_eq!(lease.releases(), []);
+    let failed = run(&config(), &lease, &shutdown, |token| {
+        cooperative(token, Err("cancelled"))
+    })
+    .await;
+    assert_eq!(failed.outcome, RunOutcome::ReleasedAfterSuperseded);
+    assert_eq!(lease.releases(), [ReleaseReason::Superseded]);
+}
+
+#[tokio::test]
+async fn shutdown_releases_before_the_bounded_join() {
+    let lease = Fake::new(Renewal::Renewed);
+    let shutdown = CancellationToken::new();
+    let cancel = shutdown.clone();
+    let stopped = run(&config(), &lease, &shutdown, |token| async move {
+        cancel.cancel();
+        cooperative(token, Err("cancelled")).await
+    })
+    .await;
+    assert_eq!(stopped.outcome, RunOutcome::ReleasedAfterParentCancel);
+    assert_eq!(lease.releases(), [ReleaseReason::Shutdown]);
+    let stubborn = Fake::new(Renewal::Renewed);
+    let hung = run(&config(), &stubborn, &shutdown, |_| async {
+        tokio::time::sleep(NEVER).await;
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(hung.outcome, RunOutcome::CleanupTimedOut);
+    assert_eq!(stubborn.releases(), [ReleaseReason::Shutdown]);
+}
+
+#[tokio::test]
+async fn a_callback_that_succeeds_as_shutdown_begins_counts_as_completed() {
+    let lease = Fake::new(Renewal::Renewed);
+    let shutdown = CancellationToken::new();
+    let cancel = shutdown.clone();
+    let result = run(&config(), &lease, &shutdown, |_| async move {
+        cancel.cancel();
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(result.outcome, RunOutcome::CallbackCompleted);
+    assert!(result.release.is_none());
+}

@@ -1,4 +1,5 @@
 mod repository;
+mod run;
 mod targets;
 
 use std::fmt;
@@ -13,6 +14,7 @@ use crate::collection::{JobClass, JobContract, JobKind, JobMembership, Revoked};
 pub use repository::{
     JobLease, Repository, complete_lease, complete_lease_with_error, defer_lease, verify_membership,
 };
+pub use run::{Joined, LeaseControl, RunOutcome, RunResult, run};
 pub use targets::{CandidatePage, CandidateRequest};
 
 pub const MAX_ACQUISITION_BATCH: usize = 100;
