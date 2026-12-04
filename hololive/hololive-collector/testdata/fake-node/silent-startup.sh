@@ -1,2 +1,2 @@
 #!/bin/sh
-IFS= read -r stop
+IFS= read -r _

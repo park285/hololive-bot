@@ -1,4 +1,4 @@
 #!/bin/sh
 printf '%s\n' '{"type":"loaded"}'
-IFS= read -r request
+IFS= read -r _
 exit 3

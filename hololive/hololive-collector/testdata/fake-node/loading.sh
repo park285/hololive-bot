@@ -1,5 +1,5 @@
 #!/bin/sh
 for gate do :; done
-IFS= read -r release < "$gate"
+IFS= read -r _ < "$gate"
 printf '%s\n' '{"type":"loaded"}'
-IFS= read -r stop
+IFS= read -r _
