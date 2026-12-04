@@ -170,6 +170,11 @@ jobs:
           rustup toolchain install
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
 
+      - name: Setup Node for the youtube.js helper tests
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.13.1"
+
       - name: Rust workspace gate
         run: bash scripts/ci/rust-gate.sh
 
