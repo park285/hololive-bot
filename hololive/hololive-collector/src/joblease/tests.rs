@@ -1,6 +1,6 @@
 mod lease;
 mod run;
-mod support;
+pub mod support;
 mod targets;
 
 use std::time::Duration;
@@ -41,7 +41,7 @@ struct Row {
     nanos: u64,
 }
 
-pub(super) fn test_config() -> Config {
+pub fn test_config() -> Config {
     Config {
         lease_ttl: Duration::from_secs(90),
         renew_interval: Duration::from_secs(20),

@@ -7,53 +7,59 @@ use super::test_config;
 use crate::collection::JobKind;
 use crate::joblease::{JobSpec, Repository};
 
-pub(super) const INSERT_PROJECTION: Statement = Statement::asset(include_str!(
+pub const INSERT_PROJECTION: Statement = Statement::asset(include_str!(
     "../../../internal/runtime/joblease/testqueries/insert_projection.sql"
 ));
-pub(super) const INSERT_TARGET: Statement = Statement::asset(include_str!(
+pub const INSERT_TARGET: Statement = Statement::asset(include_str!(
     "../../../internal/runtime/joblease/testqueries/insert_target.sql"
 ));
-pub(super) const EXPIRE_LEASE: Statement = Statement::asset(include_str!(
+pub const EXPIRE_LEASE: Statement = Statement::asset(include_str!(
     "../../../internal/runtime/joblease/testqueries/expire_lease.sql"
 ));
-pub(super) const EXPIRE_PROJECTION: Statement = Statement::asset(include_str!(
+pub const EXPIRE_PROJECTION: Statement = Statement::asset(include_str!(
     "../../../internal/runtime/joblease/testqueries/expire_projection.sql"
 ));
-pub(super) const MAKE_RETRY_DUE: Statement = Statement::asset(include_str!(
+pub const MAKE_RETRY_DUE: Statement = Statement::asset(include_str!(
     "../../../internal/runtime/joblease/testqueries/make_retry_due.sql"
 ));
-pub(super) const ACTIVE_LEASE_COUNT: Statement = Statement::asset(include_str!(
+pub const ACTIVE_LEASE_COUNT: Statement = Statement::asset(include_str!(
     "../../../internal/runtime/joblease/testqueries/active_lease_count.sql"
 ));
-pub(super) const DEFERRED_STATE: Statement = Statement::asset(include_str!(
+pub const DEFERRED_STATE: Statement = Statement::asset(include_str!(
     "../../../internal/runtime/joblease/testqueries/lease_deferred_state.sql"
 ));
-pub(super) const DISABLE_TARGETS: Statement = Statement::asset(
+pub const DISABLE_TARGETS: Statement = Statement::asset(
     "UPDATE youtube_collection_targets SET enabled = FALSE WHERE projection_generation = $1",
 );
-pub(super) const LEASE_ROW: Statement = Statement::asset(
+pub const LEASE_ROW: Statement = Statement::asset(
     "SELECT fence_epoch, slot_state, next_due_at, scheduled_for, last_error_code, last_failure_code,
             last_failure_class, last_failure_detail, last_failure_at IS NOT NULL
      FROM youtube_collection_job_leases WHERE job_key = $1",
 );
-pub(super) const RENAME_SUBJECT: Statement = Statement::asset(
+pub const RENAME_SUBJECT: Statement = Statement::asset(
     "UPDATE youtube_collection_job_leases SET subject_key = $2 WHERE job_key = $1",
 );
-pub(super) const HOLD_ROW: Statement =
+pub const HOLD_ROW: Statement =
     Statement::asset("SELECT 1 FROM youtube_collection_job_leases WHERE job_key = $1 FOR UPDATE");
-pub(super) const DATABASE_NOW: Statement = Statement::asset("SELECT clock_timestamp()");
+pub const DATABASE_NOW: Statement = Statement::asset("SELECT clock_timestamp()");
 
-pub(super) const CHANNEL_A: &str = "channel:a";
-pub(super) const SCHEDULE: &str = "global:hololive-schedule";
+pub const CHANNEL_A: &str = "channel:a";
+pub const SCHEDULE: &str = "global:hololive-schedule";
 
-pub(super) struct Fixture {
-    _database: TestDatabase,
-    pub(super) pool: Pool,
-    pub(super) repository: Repository,
-    pub(super) generation: i64,
+pub struct Fixture {
+    database: TestDatabase,
+    pub pool: Pool,
+    pub repository: Repository,
+    pub generation: i64,
 }
 
-pub(super) async fn fixture(targets: &[(&str, &str)]) -> Fixture {
+impl Fixture {
+    pub const fn database(&self) -> &TestDatabase {
+        &self.database
+    }
+}
+
+pub async fn fixture(targets: &[(&str, &str)]) -> Fixture {
     let targets: Vec<Target<'_>> = targets
         .iter()
         .map(|(subject, kind)| Target {
@@ -66,27 +72,27 @@ pub(super) async fn fixture(targets: &[(&str, &str)]) -> Fixture {
     fixture_with(&targets).await
 }
 
-pub(super) struct Target<'a> {
-    pub(super) subject: &'a str,
-    pub(super) kind: &'a str,
-    pub(super) interval_ms: i64,
-    pub(super) enabled: bool,
+pub struct Target<'a> {
+    pub subject: &'a str,
+    pub kind: &'a str,
+    pub interval_ms: i64,
+    pub enabled: bool,
 }
 
-pub(super) async fn fixture_with(targets: &[Target<'_>]) -> Fixture {
+pub async fn fixture_with(targets: &[Target<'_>]) -> Fixture {
     let database = TestDatabase::new().await;
     let pool = database.open_pool().await;
     let generation = seed(&pool, targets).await;
     let repository = Repository::new(pool.clone(), test_config()).expect("repository");
     Fixture {
-        _database: database,
+        database,
         pool,
         repository,
         generation,
     }
 }
 
-pub(super) async fn seed(pool: &Pool, targets: &[Target<'_>]) -> i64 {
+pub async fn seed(pool: &Pool, targets: &[Target<'_>]) -> i64 {
     let lease = pool.acquire().await.expect("lease");
     let count = i32::try_from(targets.len()).expect("count");
     let generation: i64 = lease
@@ -112,7 +118,7 @@ pub(super) async fn seed(pool: &Pool, targets: &[Target<'_>]) -> i64 {
     generation
 }
 
-pub(super) async fn exec(pool: &Pool, statement: &Statement, key: &str) {
+pub async fn exec(pool: &Pool, statement: &Statement, key: &str) {
     pool.acquire()
         .await
         .expect("lease")
@@ -121,10 +127,10 @@ pub(super) async fn exec(pool: &Pool, statement: &Statement, key: &str) {
         .expect("statement");
 }
 
-pub(super) fn community() -> JobSpec {
+pub fn community() -> JobSpec {
     JobSpec::new(JobKind::CommunityCollect, CHANNEL_A, Duration::from_mins(1)).expect("spec")
 }
 
-pub(super) fn official() -> JobSpec {
+pub fn official() -> JobSpec {
     JobSpec::new(JobKind::OfficialSchedule, SCHEDULE, Duration::from_mins(1)).expect("spec")
 }

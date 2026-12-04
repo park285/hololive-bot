@@ -9,6 +9,7 @@ pub mod officialcollector;
 mod pgrow;
 pub mod pobroker;
 pub mod providerhttp;
+pub mod publish;
 pub mod youtubejs;
 pub mod youtubejscollector;
 

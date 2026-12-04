@@ -234,6 +234,11 @@ impl DurableTuple {
         FailureClass::Transient,
     ));
 
+    pub const OBSERVATION_COLLISION: Self = Self(tuple(
+        CollectionErrorCode::ObservationCollision,
+        FailureClass::DataContract,
+    ));
+
     pub fn new(code: CollectionErrorCode, class: FailureClass) -> Option<Self> {
         valid_durable_failure_tuple(code, class).then_some(Self(tuple(code, class)))
     }

@@ -296,4 +296,4 @@ pub fn release_jitter(proof: &LeaseProof, minimum: Duration, maximum: Duration) 
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
