@@ -18,6 +18,7 @@ use super::statement::Statement;
 use super::transport::Transport;
 
 const ROLLBACK_TIMEOUT: Duration = Duration::from_secs(5);
+const DISCARD_CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
 const STALE_PLAN: &str = "cached plan must not change result type";
 
 pub(super) struct Control {
@@ -48,6 +49,12 @@ impl Control {
         operation: impl Future<Output = Result<T, tokio_postgres::Error>>,
         deadline: Option<Instant>,
     ) -> Result<T, Error> {
+        if self.tainted.load(Ordering::Acquire) {
+            return Err(Error::Discarded);
+        }
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(Error::DeadlineExceeded);
+        }
         let armed = Armed {
             tainted: &self.tainted,
             armed: true,
@@ -78,7 +85,13 @@ impl Control {
             .await
             .ok();
         match tokio::time::timeout_at(grace, operation).await {
-            Ok(result) => result.map_err(Error::Db),
+            Ok(Err(error)) if error.code() == Some(&SqlState::QUERY_CANCELED) => {
+                Err(Error::Db(error))
+            }
+            Ok(result) => {
+                self.tainted.store(true, Ordering::Release);
+                result.map_err(Error::Db)
+            }
             Err(_) => Err(self.abandon()),
         }
     }
@@ -210,7 +223,9 @@ impl Drop for Lease {
             let transport = self.control.transport.clone();
             let token = self.control.token.clone();
             runtime.spawn(async move {
-                transport.cancel(&token).await.ok();
+                tokio::time::timeout(DISCARD_CANCEL_TIMEOUT, transport.cancel(&token))
+                    .await
+                    .ok();
                 drop(conn);
             });
         }

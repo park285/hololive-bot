@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 use super::support::{self, Proxy};
-use crate::postgres::{AcquirePolicy, Error, Pool, PoolMetricKind, Querier, Statement};
+use crate::postgres::{
+    AcquirePolicy, Endpoint, Error, Pool, PoolMetricKind, Querier, Statement, Tls,
+};
 
 const BACKEND: Statement = Statement::asset("SELECT pg_backend_pid()");
 
@@ -40,7 +42,7 @@ async fn a_half_open_idle_connection_cannot_stall_acquire() {
     let server = support::server();
     let (proxy, port) = Proxy::start((server.host.clone(), server.port)).await;
     let pool = Pool::open(
-        &server.config_at("127.0.0.1", port, crate::postgres::Tls::Disable),
+        &server.config_at("127.0.0.1", port, Tls::Disable),
         &support::options(),
     )
     .await
@@ -168,4 +170,57 @@ async fn metric_visitor_reports_every_series() {
     assert_eq!(seen, expected);
     assert!((support::metric(&pool, "max_conns", None) - 4.0).abs() < f64::EPSILON);
     assert!((support::metric(&pool, "empty_acquires_total", None) - 1.0).abs() < f64::EPSILON);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_against_a_silent_server_is_bounded() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            tokio::spawn(hold_silently(socket));
+        }
+    });
+    let server = support::server();
+    let mut options = support::options();
+    options.pool.min_conns = 2;
+    options.startup_ping_timeout = Duration::from_millis(500);
+    let modes = [
+        Tls::Disable,
+        Tls::VerifyFull {
+            root_cert: support::ca("ca.pem"),
+        },
+    ];
+    for tls in modes {
+        let started = Instant::now();
+        let failed = Pool::open(&server.config_at("localhost", port, tls), &options).await;
+        assert!(failed.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unix_socket_endpoints_connect_without_tls() {
+    let server = support::server();
+    let mut config = server.config();
+    config.endpoint = Endpoint::Socket {
+        directory: support::socket_dir(),
+        port: 5432,
+    };
+    let pool = Pool::open(&config, &support::options())
+        .await
+        .expect("open pool over the unix socket");
+    let lease = pool.acquire().await.expect("lease");
+    let row = lease
+        .query_one(&Statement::asset("SELECT inet_server_addr() IS NULL"), &[])
+        .await
+        .expect("socket session");
+    assert!(row.get::<_, bool>(0));
+}
+
+async fn hold_silently(socket: tokio::net::TcpStream) {
+    std::future::pending::<()>().await;
+    drop(socket);
 }

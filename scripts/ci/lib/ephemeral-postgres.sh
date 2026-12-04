@@ -4,6 +4,7 @@ set -euo pipefail
 DEFAULT_POSTGRES_TEST_IMAGE="docker.io/library/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
 POSTGRES_TEST_CONTAINER=""
 POSTGRES_TEST_TLS_DIR=""
+POSTGRES_TEST_SOCKET_DIR=""
 POSTGRES_TEST_USER="hololive_rusttest"
 
 cleanup_ephemeral_postgres() {
@@ -15,7 +16,11 @@ cleanup_ephemeral_postgres() {
     rm -rf -- "${POSTGRES_TEST_TLS_DIR}"
     POSTGRES_TEST_TLS_DIR=""
   fi
-  unset HOLOLIVE_TEST_POSTGRES_URL HOLOLIVE_TEST_POSTGRES_CA
+  if [[ -n "${POSTGRES_TEST_SOCKET_DIR}" ]]; then
+    rm -rf -- "${POSTGRES_TEST_SOCKET_DIR}"
+    POSTGRES_TEST_SOCKET_DIR=""
+  fi
+  unset HOLOLIVE_TEST_POSTGRES_URL HOLOLIVE_TEST_POSTGRES_CA HOLOLIVE_TEST_POSTGRES_SOCKET_DIR
 }
 
 issue_ephemeral_postgres_tls() {
@@ -76,6 +81,8 @@ start_ephemeral_postgres() {
 
   POSTGRES_TEST_TLS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-tls.XXXXXX")"
   issue_ephemeral_postgres_tls "${POSTGRES_TEST_TLS_DIR}"
+  POSTGRES_TEST_SOCKET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-socket.XXXXXX")"
+  chmod 0777 "${POSTGRES_TEST_SOCKET_DIR}"
 
   POSTGRES_TEST_CONTAINER="${container_prefix}-$$-${RANDOM}"
   echo "[rust] starting ephemeral postgres image=${image} container=${POSTGRES_TEST_CONTAINER}"
@@ -96,6 +103,7 @@ start_ephemeral_postgres() {
     --tmpfs /var/lib/postgresql \
     --shm-size 256m \
     --volume "${POSTGRES_TEST_TLS_DIR}:/tls-src:ro,Z" \
+    --volume "${POSTGRES_TEST_SOCKET_DIR}:/var/run/postgresql:Z" \
     -p 127.0.0.1::5432 \
     --entrypoint /bin/sh \
     "${image}" \
@@ -127,6 +135,7 @@ start_ephemeral_postgres() {
   fi
 
   export HOLOLIVE_TEST_POSTGRES_CA="${POSTGRES_TEST_TLS_DIR}/ca.pem"
+  export HOLOLIVE_TEST_POSTGRES_SOCKET_DIR="${POSTGRES_TEST_SOCKET_DIR}"
   export HOLOLIVE_TEST_POSTGRES_URL="postgresql://${POSTGRES_TEST_USER}:${password}@127.0.0.1:${port}/postgres?sslmode=disable"
   echo "[rust] postgres ready on 127.0.0.1:${port}"
 }

@@ -19,6 +19,13 @@ confidence-threshold = 0.8
 [bans]
 multiple-versions = "deny"
 wildcards = "allow"
+deny = [
+    { crate = "aws-lc-rs", reason = "ring is the only TLS crypto provider; rustls picks its provider from the single enabled feature" },
+    { crate = "aws-lc-sys", reason = "ring is the only TLS crypto provider" },
+    { crate = "openssl", reason = "ring is the only TLS crypto provider" },
+    { crate = "openssl-sys", reason = "ring is the only TLS crypto provider" },
+    { crate = "native-tls", reason = "ring is the only TLS crypto provider" },
+]
 skip = [
     { crate = "const-oid@0.9.6", reason = "tokio-postgres-rustls reads certificates through x509-cert 0.2 on const-oid 0.9 while postgres-protocol hashes with digest 0.11 on const-oid 0.10; remove when x509-cert moves" },
     { crate = "getrandom@0.2.17", reason = "ring remains on getrandom 0.2 while postgres-protocol uses rand 0.10 on getrandom 0.4" },

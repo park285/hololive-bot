@@ -44,6 +44,13 @@ pub fn server() -> Server {
     }
 }
 
+pub fn socket_dir() -> PathBuf {
+    PathBuf::from(
+        std::env::var("HOLOLIVE_TEST_POSTGRES_SOCKET_DIR")
+            .expect("HOLOLIVE_TEST_POSTGRES_SOCKET_DIR is required; run scripts/ci/rust-gate.sh"),
+    )
+}
+
 pub fn ca(name: &str) -> PathBuf {
     let ca = std::env::var("HOLOLIVE_TEST_POSTGRES_CA")
         .expect("HOLOLIVE_TEST_POSTGRES_CA is required; run scripts/ci/rust-gate.sh");

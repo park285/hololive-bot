@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::support;
-use crate::postgres::{Error, Lease, Pool, Querier, SqlState, Statement};
+use crate::postgres::{CancelPolicy, Error, Lease, Pool, Querier, SqlState, Statement};
 
 const SLEEP: Statement = Statement::asset("SELECT pg_sleep(5)");
 const BACKEND: Statement = Statement::asset("SELECT pg_backend_pid()");
@@ -106,4 +106,73 @@ async fn wait_until_gone(lease: &Lease, pid: i32) {
         assert!(Instant::now() < deadline, "backend {pid} still running");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_expired_deadline_never_sends_the_statement() {
+    let pool = single_connection_pool().await;
+    let mut lease = pool.acquire().await.expect("lease");
+    let pid = backend(&lease).await;
+    lease
+        .execute(
+            &Statement::asset("CREATE TEMP TABLE late_probe (id int)"),
+            &[],
+        )
+        .await
+        .expect("temp table");
+    lease.set_deadline(Instant::now());
+    let refused = lease
+        .execute(&Statement::asset("INSERT INTO late_probe VALUES (1)"), &[])
+        .await;
+    assert!(matches!(refused, Err(Error::DeadlineExceeded)));
+    lease.clear_deadline();
+    let rows: i64 = lease
+        .query_one(&Statement::asset("SELECT count(*) FROM late_probe"), &[])
+        .await
+        .expect("count")
+        .get(0);
+    assert_eq!(rows, 0);
+    assert_eq!(backend(&lease).await, pid);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancel_that_may_still_land_retires_the_lease() {
+    let mut options = support::options();
+    options.pool.max_conns = 1;
+    options.cancel = Some(CancelPolicy {
+        cancel_delay: Duration::from_millis(500),
+        deadline_delay: Duration::from_secs(1),
+    });
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    let mut lease = pool.acquire().await.expect("lease");
+    let pid = backend(&lease).await;
+    lease.set_deadline(Instant::now() + Duration::from_millis(100));
+    lease
+        .query(&Statement::asset("SELECT pg_sleep(0.3)"), &[])
+        .await
+        .expect("finished before the cancel arrived");
+    lease.clear_deadline();
+    assert!(matches!(
+        lease.query(&BACKEND, &[]).await,
+        Err(Error::Discarded)
+    ));
+    drop(lease);
+    let fresh = pool.acquire().await.expect("replacement");
+    assert_ne!(backend(&fresh).await, pid);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rollback_after_a_canceled_statement_reuses_the_connection() {
+    let pool = single_connection_pool().await;
+    let mut lease = pool.acquire().await.expect("lease");
+    let pid = backend(&lease).await;
+    lease.set_deadline(Instant::now() + Duration::from_millis(300));
+    let tx = lease.transaction().await.expect("begin");
+    let canceled = tx.query(&SLEEP, &[]).await.expect_err("deadline");
+    assert_eq!(canceled.code(), Some(&SqlState::QUERY_CANCELED));
+    tx.rollback().await.expect("rollback after cancel");
+    lease.clear_deadline();
+    assert_eq!(backend(&lease).await, pid);
 }

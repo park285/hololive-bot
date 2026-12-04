@@ -1,6 +1,6 @@
 use std::fmt;
 
-use deadpool::managed::PoolError;
+use deadpool::managed::{PoolError, TimeoutType};
 use tokio_postgres::error::SqlState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +91,9 @@ pub enum Error {
     Connect(tokio_postgres::Error),
     Db(tokio_postgres::Error),
     AcquireTimeout,
+    ConnectTimeout,
     StartupPingTimeout,
+    Discarded,
     DeadlineExceeded,
     PoolClosed,
 }
@@ -107,6 +109,7 @@ impl Error {
     pub(super) fn from_pool(error: PoolError<tokio_postgres::Error>) -> Self {
         match error {
             PoolError::Backend(error) => Self::Connect(error),
+            PoolError::Timeout(TimeoutType::Create) => Self::ConnectTimeout,
             PoolError::Timeout(_) => Self::AcquireTimeout,
             PoolError::Closed | PoolError::NoRuntimeSpecified | PoolError::PostCreateHook(_) => {
                 Self::PoolClosed
@@ -122,6 +125,10 @@ impl fmt::Display for Error {
             Self::Connect(error) => write!(f, "postgres: connect: {error}"),
             Self::Db(error) => write!(f, "postgres: {error}"),
             Self::AcquireTimeout => f.write_str("postgres: acquire timed out"),
+            Self::ConnectTimeout => f.write_str("postgres: connect timed out"),
+            Self::Discarded => {
+                f.write_str("postgres: connection was discarded after an interrupted operation")
+            }
             Self::StartupPingTimeout => f.write_str("postgres: startup ping timed out"),
             Self::DeadlineExceeded => f.write_str("postgres: operation deadline exceeded"),
             Self::PoolClosed => f.write_str("postgres: pool is closed"),
