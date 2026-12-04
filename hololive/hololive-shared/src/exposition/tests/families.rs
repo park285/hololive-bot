@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use workercontract::{MetricFamily, MetricSample, MetricType, MetricValue};
 
-use crate::exposition::{Families, Metric, Sources};
+use crate::exposition::{Families, Gather, Metric, Sources};
 use crate::logging::Stats;
 use crate::postgres::Pool;
 use crate::postgres::tests::support;
@@ -134,4 +136,33 @@ fn runtime_families_match_the_go_metrics_server_without_go_runtime_series() {
     }
     assert_eq!(kind, expected_kind);
     assert_eq!(help, expected_help);
+}
+
+#[tokio::test]
+async fn extra_gatherers_add_families_at_scrape_time() {
+    let scraped = Arc::new(AtomicU64::new(0));
+    let seen = Arc::clone(&scraped);
+    let extra: Gather = Arc::new(move |mut families: Families| {
+        let count = seen.fetch_add(1, Ordering::Relaxed) + 1;
+        Box::pin(async move {
+            families.add_count(
+                Metric::gauge(
+                    "hololive_test_scrapes",
+                    "Scrapes observed by the test gatherer.",
+                ),
+                &[],
+                count,
+            );
+            families
+        })
+    });
+    let exposition = Sources {
+        extra: vec![extra],
+        ..Sources::default()
+    }
+    .exposition();
+    let first = String::from_utf8(exposition().await).expect("utf-8");
+    let second = String::from_utf8(exposition().await).expect("utf-8");
+    assert!(first.contains("\nhololive_test_scrapes 1\n"), "{first}");
+    assert!(second.contains("\nhololive_test_scrapes 2\n"), "{second}");
 }

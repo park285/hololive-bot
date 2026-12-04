@@ -105,7 +105,7 @@ fn extra() -> Extra {
 
 fn metrics() -> Metrics {
     Metrics {
-        exposition: Arc::new(|| EXPOSITION.to_vec()),
+        exposition: Arc::new(|| Box::pin(async { EXPOSITION.to_vec() })),
         workers: None,
     }
 }

@@ -26,7 +26,8 @@ pub use self::serve::{Bound, Running};
 pub type Reply = http::Response<Bytes>;
 pub type ReplyFuture = Pin<Box<dyn Future<Output = Reply> + Send>>;
 pub type Responder = Arc<dyn Fn() -> ReplyFuture + Send + Sync>;
-pub type Exposition = Arc<dyn Fn() -> Vec<u8> + Send + Sync>;
+pub type ExpositionFuture = Pin<Box<dyn Future<Output = Vec<u8>> + Send>>;
+pub type Exposition = Arc<dyn Fn() -> ExpositionFuture + Send + Sync>;
 pub type Extra = Arc<dyn Fn(&Parts) -> Option<ReplyFuture> + Send + Sync>;
 
 const RUNTIME_SKIP_PATHS: [&str; 5] = [
@@ -163,10 +164,10 @@ impl Router {
 
     async fn builtin(&self, parts: &Parts) -> Option<Reply> {
         match parts.uri.path() {
-            "/metrics" => Some(
-                self.reject(&parts.headers)
-                    .unwrap_or_else(|| self.exposition(&parts.headers)),
-            ),
+            "/metrics" => Some(match self.reject(&parts.headers) {
+                Some(rejected) => rejected,
+                None => self.exposition(&parts.headers).await,
+            }),
             "/diagnostics/workers" if self.metrics.workers.is_some() => Some(
                 self.reject(&parts.headers)
                     .unwrap_or_else(|| self.workers()),
@@ -213,8 +214,9 @@ impl Router {
         }
     }
 
-    fn exposition(&self, headers: &HeaderMap) -> Reply {
-        reply::exposition((self.metrics.exposition)(), reply::accepts_gzip(headers))
+    async fn exposition(&self, headers: &HeaderMap) -> Reply {
+        let body = (self.metrics.exposition)().await;
+        reply::exposition(body, reply::accepts_gzip(headers))
     }
 
     fn workers(&self) -> Reply {

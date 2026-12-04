@@ -4,6 +4,8 @@ pub(crate) mod process;
 mod tests;
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -281,10 +283,14 @@ impl Families {
     }
 }
 
+pub type GatherFuture = Pin<Box<dyn Future<Output = Families> + Send>>;
+pub type Gather = Arc<dyn Fn(Families) -> GatherFuture + Send + Sync>;
+
 #[derive(Clone, Default)]
 pub struct Sources {
     pub pools: Vec<(String, Pool)>,
     pub workers: Option<Arc<Registry>>,
+    pub extra: Vec<Gather>,
 }
 
 impl Sources {
@@ -302,8 +308,20 @@ impl Sources {
         families
     }
 
+    pub async fn collect(&self) -> Families {
+        let mut families = self.gather();
+        for extra in &self.extra {
+            families = extra(families).await;
+        }
+        families
+    }
+
     pub fn exposition(self) -> Exposition {
-        Arc::new(move || self.gather().render())
+        let sources = Arc::new(self);
+        Arc::new(move || {
+            let sources = Arc::clone(&sources);
+            Box::pin(async move { sources.collect().await.render() })
+        })
     }
 
     pub fn metrics(self) -> Metrics {
