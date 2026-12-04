@@ -687,6 +687,7 @@ dependencies = [
  "postgres-protocol",
  "rcgen",
  "regex",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

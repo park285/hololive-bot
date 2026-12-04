@@ -5,8 +5,8 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
-use super::super::{Broker, ExitReason, ServeError};
-use super::{envelope, registered};
+use super::super::{Broker, ExitReason, GENERAL_SLOTS, ServeError};
+use super::{envelope, registered, retired};
 use crate::testkit::{Client, Exchange, Outgoing};
 
 struct Served {
@@ -178,4 +178,29 @@ async fn oversized_unread_body_closes_the_connection() {
         (400, Some("close"))
     );
     assert!(client.closed().await);
+}
+
+async fn settled(broker: &Broker, available: usize) {
+    timeout(Duration::from_secs(1), async {
+        while broker.inner.admission.available_permits() != available {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("admission slots settle");
+}
+
+#[tokio::test]
+async fn retirement_cancels_requests_that_are_still_being_handled() {
+    let (broker, mut client) = connection();
+    let head = "POST /v1/session HTTP/1.1\r\nHost: po-broker\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n{";
+    client
+        .write_raw(head.as_bytes())
+        .await
+        .expect("head written");
+    settled(&broker, GENERAL_SLOTS - 1).await;
+    retired(&broker).await;
+    let reply = client.receive(false).await.expect("reply");
+    assert_eq!(reply.status, 503);
+    settled(&broker, GENERAL_SLOTS).await;
 }

@@ -12,11 +12,12 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use rustix::io::Errno;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixListener;
+use tokio::task::JoinError;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::context::{CancelOnDrop, Ctx};
 use super::deadline::DeadlineIo;
-use super::reply::{ReplyBody, worker_failed};
+use super::reply::{Reply, ReplyBody, worker_failed};
 use super::{Broker, ExitReason, OPERATION_LIMIT, RetireError, StartupError};
 
 const IDLE_CONNECTION_LIMIT: Duration = Duration::from_secs(30);
@@ -145,17 +146,27 @@ impl Broker {
         let ctx = Ctx::with_timeout(OPERATION_LIMIT);
         let guard = CancelOnDrop::new(ctx.clone());
         let broker = self.clone();
-        let handler = tokio::spawn(async move { broker.handle(request, &ctx, started).await });
-        let reply = tokio::select! {
+        let mut handler = tokio::spawn(async move { broker.handle(request, &ctx, started).await });
+        tokio::select! {
             biased;
-            joined = handler => match joined {
-                Ok(reply) => reply,
-                Err(error) => std::panic::resume_unwind(error.into_panic()),
-            },
-            () = self.inner.closed.cancelled() => worker_failed(),
-        };
-        guard.disarm();
-        reply.into_response()
+            joined = &mut handler => {
+                guard.disarm();
+                settled(joined).into_response()
+            }
+            () = self.inner.closed.cancelled() => {
+                drop(guard);
+                handler.abort();
+                settled(handler.await).into_response()
+            }
+        }
+    }
+}
+
+fn settled(joined: Result<Reply, JoinError>) -> Reply {
+    match joined {
+        Ok(reply) => reply,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(_) => worker_failed(),
     }
 }
 

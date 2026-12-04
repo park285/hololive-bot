@@ -1,5 +1,5 @@
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hololive_shared::lifecycle::ignored;
 use signal_hook::consts::{SIGINT, SIGTERM};
@@ -8,28 +8,49 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::task::JoinHandle;
 
 use super::ExitReporter;
-use crate::pobroker::ExitReason;
+use crate::pobroker::{Broker, ExitReason};
 
-pub(super) fn watch(
-    reporter: Arc<ExitReporter>,
-    retired: impl Fn() -> Option<ExitReason> + Send + 'static,
-) -> io::Result<JoinHandle<()>> {
+pub(super) struct Watcher {
+    task: JoinHandle<()>,
+    raised: Arc<OnceLock<i32>>,
+}
+
+impl Watcher {
+    pub(super) fn finish(self) {
+        self.task.abort();
+        if let Some(&raised) = self.raised.get() {
+            reraise(raised);
+        }
+    }
+}
+
+pub(super) fn watch(reporter: Arc<ExitReporter>, broker: Broker) -> io::Result<Watcher> {
     let mut interrupt = if ignored(SIGINT)? {
         None
     } else {
         Some(signal(SignalKind::interrupt())?)
     };
     let mut terminate = signal(SignalKind::terminate())?;
-    Ok(tokio::spawn(async move {
-        let raised = tokio::select! {
-            _ = terminate.recv() => SIGTERM,
-            () = interrupted(interrupt.as_mut()) => SIGINT,
-        };
-        reporter.report(retired().unwrap_or(ExitReason::Signal));
-        if emulate_default_handler(raised).is_err() {
-            std::process::exit(1);
-        }
-    }))
+    let raised = Arc::new(OnceLock::new());
+    let recorded = Arc::clone(&raised);
+    let task = tokio::spawn(async move {
+        let first = received(&mut terminate, interrupt.as_mut()).await;
+        recorded.get_or_init(|| first);
+        let ((), second) = tokio::join!(
+            broker.retire(ExitReason::Signal),
+            received(&mut terminate, interrupt.as_mut()),
+        );
+        reporter.report(broker.exit_reason().unwrap_or(ExitReason::Signal));
+        reraise(second);
+    });
+    Ok(Watcher { task, raised })
+}
+
+async fn received(terminate: &mut Signal, interrupt: Option<&mut Signal>) -> i32 {
+    tokio::select! {
+        _ = terminate.recv() => SIGTERM,
+        () = interrupted(interrupt) => SIGINT,
+    }
 }
 
 async fn interrupted(interrupt: Option<&mut Signal>) {
@@ -38,5 +59,11 @@ async fn interrupted(interrupt: Option<&mut Signal>) {
             interrupt.recv().await;
         }
         None => std::future::pending().await,
+    }
+}
+
+fn reraise(raised: i32) {
+    if emulate_default_handler(raised).is_err() {
+        std::process::exit(1);
     }
 }
