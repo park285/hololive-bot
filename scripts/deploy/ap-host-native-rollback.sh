@@ -113,6 +113,7 @@ sudo -n install -m 0640 -o root -g root "$rollback_contract_dir/${host_env##*/}"
 sudo -n install -m 0644 -o root -g root "$rollback_contract_dir/${unit_file##*/}" "$unit_file"
 sudo -n ln -sfn "$previous_target" "$current"
 native_previous_link_restore "$slot_root/releases" "$previous" "$rollback_contract_dir/previous-before-cutover"
+native_disarm_failed_window /etc/systemd/system "$slot_root/releases" "$po_socket" "$po_service" "$unit"
 po_restore_previous "$previous_target"
 sudo -n systemd-analyze verify "$unit_file"
 sudo -n systemctl daemon-reload

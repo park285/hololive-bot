@@ -291,6 +291,8 @@ native a cutover·실패 복원(`ap-host-native-remote-apply.sh`)과 수동 roll
 
 native 배포는 root 소유 `/opt/hololive-bot/collector/cutover-recovery` guard를 원자적으로 선점하고 단계명·release·소유 shell/worker PID·종료 상태만 기록합니다. HUP/INT/TERM이 배포 shell에만 도착하면 실행 중 변경의 완료를 최대 5초 관찰합니다. worker의 정상 종료 상태와 완료 기록이 일치한 경계에서는 이전 runtime을 한 번 복원하고 129/130/143으로 끝납니다. 변경 명령이나 worker가 신호로 종료되거나 기록을 확인하지 못하면 `outcome_unknown`이며 자동 복원을 시작하지 않습니다. 복원 중 신호도 완료를 확인할 수 없으면 guard를 남깁니다. 최종 journal 조회·grep 실행 오류도 배포 실패이며 grep의 불일치 상태 1만 정상입니다.
 
+수동 rollback은 issuer를 다시 띄우기 전에 실패한 apply가 남긴 `90-native-window-<nonce>.conf` 링크를 지웁니다. 링크 대상이 `releases/<id>/native-observation/policy/<unit>.conf`인 것만 지우고, 지운 링크를 출력합니다. 다른 대상이나 일반 파일이면 지우지 않고 rollback을 멈춥니다. `outcome_unknown`으로 끝난 apply는 이 링크를 남기며, 링크의 `ConditionPathExists`가 이전 issuer의 기동을 건너뛰게 만듭니다.
+
 guard가 남으면 새 배포와 수동 rollback `--apply` 모두 거절합니다. 준비 중 실패와 복원 실패도 guard를 보존하며 rollback `--dry-run`은 기존 payload 진단에 사용할 수 있습니다. 운영 변경 승인을 받은 뒤 기록의 worker와 자식 process group, 잔존 systemd job 및 collector/issuer 상태를 확인하고 변경 완료 여부를 확정하십시오. PID는 재사용될 수 있으므로 PID 숫자만으로 다른 프로세스를 종료하지 않습니다. 5초 뒤 worker group에 TERM을 전달해도 신호를 무시하는 클라이언트나 daemon 작업의 종료를 보장하지 않습니다. 복구가 확정된 뒤에만 guard를 해제하고 필요한 rollback/fix-forward를 적용합니다. 새 release와 `previous`의 rollback 자료는 이 확인이 끝날 때까지 보존합니다.
 
 ### Osaka a: 원점 수용

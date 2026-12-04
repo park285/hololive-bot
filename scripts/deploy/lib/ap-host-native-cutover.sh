@@ -22,6 +22,37 @@ native_cutover_claim() {
   native_claim_nonce="$nonce"
 }
 
+native_disarm_failed_window() {
+  local system="$1" releases="$2"
+  shift 2
+  sudo -n python3 -I -B - "$system" "$releases" "$@" <<'PY'
+import os, re, sys
+from pathlib import Path
+system, releases, units = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:]
+removed = []
+for unit in units:
+    directory = system / (unit + '.d')
+    if not directory.is_dir():
+        continue
+    for entry in sorted(directory.iterdir()):
+        if not re.fullmatch(r'90-native-window-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.conf', entry.name):
+            continue
+        target = Path(os.readlink(entry)) if entry.is_symlink() else None
+        if (target is None or target.parent.parent.parent.parent != releases or
+                target.parts[-3:] != ('native-observation', 'policy', unit + '.conf')):
+            sys.exit(f'refusing to remove unexpected window drop-in: {entry}')
+        entry.unlink()
+        removed.append(f'{entry} -> {target}')
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+for line in removed:
+    print('disarmed failed window drop-in: ' + line)
+PY
+}
+
 native_cutover_signal() {
   native_signal_status="$1"
   if [[ "${native_phase_active:-false}" != true && "${native_restoring:-false}" != true ]]; then
