@@ -5,7 +5,7 @@ use hololive_shared::rfc3339::Timestamp;
 
 use super::drift;
 use crate::collecterr::CollectError;
-use crate::youtubejs::{ChannelResult, CommunityPost, LiveSessionItem};
+use crate::youtubejs::{ChannelResult, CommunityPost, ContentItem, LiveSessionItem};
 
 const MAX_UNAVAILABLE_LIVE_SESSIONS: usize = 32;
 const ACCESS_RESTRICTED: &str = "access_restricted";
@@ -94,4 +94,16 @@ pub(super) fn community_rows(
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| drift("youtube.js community response contains a null row"))
+}
+
+pub(super) fn content_identity(
+    channel_id: &str,
+    items: &[ContentItem],
+) -> Result<(), CollectError> {
+    if items.iter().any(|item| item.channel_id != channel_id) {
+        return Err(drift(
+            "youtube.js content response identity does not match request",
+        ));
+    }
+    Ok(())
 }

@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 
+use tokio::time::Instant;
+
 use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, LIVE_SNAPSHOT_METADATA_CONTRACT_GENERATION,
     LIVE_SNAPSHOT_QUERY_CONTRACT_GENERATION, LeaseProof, ObservationKind as Kind, Provider,
@@ -73,7 +75,10 @@ pub struct RunPlan {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RunInput(RunPlan);
+pub struct RunInput {
+    plan: RunPlan,
+    deadline: Option<Instant>,
+}
 
 const INVALID_RUN_INPUT: &str = "collection run input is invalid";
 
@@ -98,31 +103,44 @@ impl RunInput {
             return Err(invariant("collection run subject does not match"));
         }
         plan.targets.validate_requested(job.requested_kinds())?;
-        Ok(Self(plan))
+        Ok(Self {
+            plan,
+            deadline: None,
+        })
+    }
+
+    #[must_use]
+    pub const fn with_deadline(mut self, deadline: Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
+    }
+
+    pub const fn deadline(&self) -> Option<Instant> {
+        self.deadline
     }
 
     pub const fn job(&self) -> &'static JobContract {
-        self.0.job.contract()
+        self.plan.job.contract()
     }
 
     pub fn subject(&self) -> &str {
-        &self.0.subject
+        &self.plan.subject
     }
 
     pub const fn lease(&self) -> &LeaseProof {
-        &self.0.lease
+        &self.plan.lease
     }
 
     pub const fn max_pages(&self) -> usize {
-        self.0.max_pages
+        self.plan.max_pages
     }
 
     pub const fn max_success_response_bytes(&self) -> usize {
-        self.0.max_success_response_bytes
+        self.plan.max_success_response_bytes
     }
 
     pub fn generation(&self, kind: Kind) -> Result<i64, CollectError> {
-        self.0.contracts.generation(kind)
+        self.plan.contracts.generation(kind)
     }
 
     pub fn require_live_snapshot_metadata_generation(&self) -> Result<(), CollectError> {
@@ -149,14 +167,14 @@ impl RunInput {
         if !self.job().emits(kind) {
             return Err(invariant("runner requested non-emission kind"));
         }
-        self.0.targets.allows(kind, subject)
+        self.plan.targets.allows(kind, subject)
     }
 
     pub fn roster(&self, kind: Kind) -> Result<&[String], CollectError> {
         if !self.job().uses_roster(kind) {
             return Err(invariant("runner requested non-roster kind"));
         }
-        self.0.targets.roster(kind)
+        self.plan.targets.roster(kind)
     }
 }
 

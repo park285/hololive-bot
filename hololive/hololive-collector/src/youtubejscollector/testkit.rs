@@ -54,22 +54,44 @@ pub fn rows() -> impl Iterator<Item = Row> {
         .map(|line| serde_json::from_str(line).expect("golden row"))
 }
 
-fn generation(kind: Kind, live: i64) -> i64 {
-    match kind {
-        Kind::VideoLiveCheck => VIDEO_LIFECYCLE_CONTRACT_GENERATION,
-        Kind::VideoList => VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION,
-        Kind::LiveSnapshot if live != 0 => live,
-        Kind::LiveSnapshot => LIVE_SNAPSHOT_QUERY_CONTRACT_GENERATION,
-        _ => 1,
+#[derive(Clone, Copy, Default)]
+pub struct Generations {
+    pub live: i64,
+    pub video_list: i64,
+}
+
+impl Generations {
+    const fn of(self, kind: Kind) -> i64 {
+        match kind {
+            Kind::VideoLiveCheck => VIDEO_LIFECYCLE_CONTRACT_GENERATION,
+            Kind::VideoList if self.video_list != 0 => self.video_list,
+            Kind::VideoList => VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION,
+            Kind::LiveSnapshot if self.live != 0 => self.live,
+            Kind::LiveSnapshot => LIVE_SNAPSHOT_QUERY_CONTRACT_GENERATION,
+            _ => 1,
+        }
     }
 }
 
 pub fn input(job: JobKind, subject: &str, live: i64, disabled: &[String]) -> RunInput {
+    let generations = Generations {
+        live,
+        video_list: 0,
+    };
+    input_with(job, subject, generations, disabled)
+}
+
+pub fn input_with(
+    job: JobKind,
+    subject: &str,
+    generations: Generations,
+    disabled: &[String],
+) -> RunInput {
     let contract = job.contract();
     let values = contract
         .emissions()
         .iter()
-        .map(|&kind| (kind, generation(kind, live)))
+        .map(|&kind| (kind, generations.of(kind)))
         .collect();
     let enabled: BTreeMap<Kind, bool> = contract
         .requested_kinds()
@@ -112,7 +134,7 @@ const REQUEST_FIELDS: [&str; 7] = [
     "scheduled_for",
 ];
 
-fn wire<E: Endpoint>(request: &E) -> Value {
+pub fn wire<E: Endpoint>(request: &E) -> Value {
     let limit = request.requested_limit().map_or(0, NonZeroU64::get);
     let Value::Object(encoded) = serde_json::from_slice(&request.encode(limit)).expect("wire")
     else {

@@ -1,19 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hololive_shared::contracts::sourceobservation::{
-    ChannelLiveCheckCoverageV1, ChannelLiveCheckOutcome, ChannelLiveCheckV1,
+    ChannelListCoverageV1, ChannelLiveCheckCoverageV1, ChannelLiveCheckOutcome, ChannelLiveCheckV1,
     ChannelPhotoCoverageV1, ChannelPhotoV1, ChannelProfileCoverageV1, ChannelProfileV1,
     CommunityPageCoverageV1, CommunityPayloadV1, CommunityPostV1, FieldValue,
     GlobalChannelCoverageV1, LiveCheckUnknownReason, LiveFiltersV1, LiveSessionV1,
-    LiveSnapshotQueryV1, LiveSnapshotV1, PhotoVariantV1, Thumbnail, VideoAvailability,
-    VideoAvailabilityMethod, VideoLiveCheckCoverageV1, VideoLiveCheckV1,
+    LiveSnapshotQueryV1, LiveSnapshotV1, PhotoVariantV1, ShortsListCoverageV1, ShortsListV1,
+    Thumbnail, VideoAvailability, VideoAvailabilityMethod, VideoListItemV1, VideoListV1,
+    VideoLiveCheckCoverageV1, VideoLiveCheckV1, VideoPublicationStatus, VideoPublicationV1,
 };
 use hololive_shared::rfc3339::Timestamp;
 
 use super::MAX_RESULTS_PER_PAGE;
 use crate::youtubejs::{
     ChannelLiveCheckResult, ChannelPhotoVariant, ChannelProfileItem, CommunityPost,
-    CommunityThumbnail, LiveSessionItem, Pagination, VideoLiveCheckResult,
+    CommunityThumbnail, ContentItem, LiveSessionItem, Pagination, VideoLiveCheckResult,
 };
 
 fn thumbnails(values: Vec<CommunityThumbnail>) -> Vec<Thumbnail> {
@@ -241,5 +242,71 @@ pub(super) fn failed_video_live_check(subject: &str) -> VideoLiveCheckV1 {
             video_id: subject.to_owned(),
         },
         ..VideoLiveCheckV1::default()
+    }
+}
+
+fn list_items(channel_id: &str, items: Vec<ContentItem>) -> impl Iterator<Item = VideoListItemV1> {
+    items.into_iter().map(move |item| VideoListItemV1 {
+        video_id: item.video_id,
+        channel_id: channel_id.to_owned(),
+        title: item.title,
+        ..VideoListItemV1::default()
+    })
+}
+
+const fn with_publication(
+    mut video: VideoListItemV1,
+    publication: Option<VideoPublicationV1>,
+) -> VideoListItemV1 {
+    let Some(publication) = publication else {
+        return video;
+    };
+    match publication.status {
+        Some(VideoPublicationStatus::Published) => video.published_at = publication.published_at,
+        Some(VideoPublicationStatus::UpcomingPremiere) => {
+            video.scheduled_for = publication.scheduled_for;
+            video.is_premiere = Some(true);
+        }
+        Some(VideoPublicationStatus::Unresolved) | None => {}
+    }
+    video.publication = Some(publication);
+    video
+}
+
+pub(super) fn video_list(
+    channel_id: &str,
+    items: Vec<ContentItem>,
+    publications: Vec<Option<VideoPublicationV1>>,
+    page: Pagination,
+) -> VideoListV1 {
+    VideoListV1 {
+        channel_id: channel_id.to_owned(),
+        videos: list_items(channel_id, items)
+            .zip(publications)
+            .map(|(video, publication)| with_publication(video, publication))
+            .collect(),
+        coverage: ChannelListCoverageV1 {
+            channel_id: channel_id.to_owned(),
+            max_results: i64::from(MAX_RESULTS_PER_PAGE),
+            exhausted: page.exhausted,
+            ..ChannelListCoverageV1::default()
+        },
+    }
+}
+
+pub(super) fn shorts_list(
+    channel_id: &str,
+    items: Vec<ContentItem>,
+    page: Pagination,
+) -> ShortsListV1 {
+    ShortsListV1 {
+        channel_id: channel_id.to_owned(),
+        videos: list_items(channel_id, items).collect(),
+        coverage: ShortsListCoverageV1 {
+            channel_id: channel_id.to_owned(),
+            max_results: i64::from(MAX_RESULTS_PER_PAGE),
+            exhausted: page.exhausted,
+            ..ShortsListCoverageV1::default()
+        },
     }
 }

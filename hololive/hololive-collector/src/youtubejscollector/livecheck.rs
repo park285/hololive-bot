@@ -32,7 +32,7 @@ impl<C> VideoLiveCheckRunner<C> {
     }
 }
 
-const fn request_failed(error: &CollectError) -> bool {
+pub(super) const fn request_failed(error: &CollectError) -> bool {
     error.is_unclassified()
         || matches!(
             error.class(),
@@ -45,7 +45,11 @@ const fn request_failed(error: &CollectError) -> bool {
         )
 }
 
-fn same_subject(field: &str, requested: &str, returned: &str) -> Result<(), CollectError> {
+pub(super) fn same_subject(
+    field: &str,
+    requested: &str,
+    returned: &str,
+) -> Result<(), CollectError> {
     if requested == returned {
         Ok(())
     } else {

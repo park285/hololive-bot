@@ -1,8 +1,10 @@
 mod channel;
 mod client;
 mod community;
+mod content;
 mod livecheck;
 mod mapper;
+mod publication;
 mod validation;
 
 use std::num::NonZeroU64;
@@ -18,9 +20,14 @@ use crate::collection::{EnvelopeSpec, RunInput, envelope};
 use crate::youtubejs::Pagination;
 
 pub use channel::{ChannelLiveRunner, ChannelMetadataRunner};
-pub use client::{ChannelClient, ChannelLiveCheckClient, CommunityClient, VideoLiveCheckClient};
+pub use client::{
+    ChannelClient, ChannelLiveCheckClient, CommunityClient, ContentClient, CursorReader,
+    VideoLiveCheckClient,
+};
 pub use community::CommunityRunner;
+pub use content::ContentRunner;
 pub use livecheck::{ChannelLiveCheckRunner, VideoLiveCheckRunner};
+pub use publication::CONTENT_PUBLICATION_MAX_CALLS;
 
 const MAX_RESULTS_PER_PAGE: u32 = 10;
 
@@ -80,6 +87,6 @@ fn emit<T: Serialize>(
 }
 
 #[cfg(test)]
-mod testkit;
+pub(crate) mod testkit;
 #[cfg(test)]
 mod tests;
