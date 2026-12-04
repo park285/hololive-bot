@@ -1,6 +1,7 @@
 mod access;
 mod client;
 mod reply;
+mod serve;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +21,7 @@ use crate::panicguard;
 
 pub use self::client::Trust;
 pub use self::reply::{error, json, not_found, raw_json};
+pub use self::serve::{Bound, Running};
 
 pub type Reply = http::Response<Bytes>;
 pub type ReplyFuture = Pin<Box<dyn Future<Output = Reply> + Send>>;

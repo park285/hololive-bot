@@ -1,0 +1,216 @@
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use http::request::Parts;
+use http::{Method, Request, StatusCode};
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+    KeyUsagePurpose,
+};
+use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::Instant;
+
+use crate::exposition::Sources;
+use crate::health::Health;
+use crate::httpserver::serve::resolve;
+use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
+use crate::settings::ServerSettings;
+
+const KEY: &str = "fixture-key";
+
+struct Identity {
+    _directory: TempDir,
+    authority: String,
+    settings: ServerSettings,
+}
+
+fn identity(metrics_addr: &str) -> Identity {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let ca_key = KeyPair::generate().expect("ca key");
+    let mut ca = CertificateParams::new(Vec::<String>::new()).expect("ca params");
+    ca.distinguished_name
+        .push(DnType::CommonName, "fixture h3 ca");
+    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+    let authority = ca.self_signed(&ca_key).expect("ca certificate").pem();
+    let issuer = Issuer::new(ca, ca_key);
+    let mut leaf = CertificateParams::new(vec!["localhost".to_owned()]).expect("leaf params");
+    leaf.is_ca = IsCa::ExplicitNoCa;
+    leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    let leaf_key = KeyPair::generate().expect("leaf key");
+    let certificate = leaf
+        .signed_by(&leaf_key, &issuer)
+        .expect("leaf certificate");
+    let cert_file = write(directory.path(), "server.crt", &certificate.pem());
+    let key_file = write(directory.path(), "server.key", &leaf_key.serialize_pem());
+    Identity {
+        _directory: directory,
+        authority,
+        settings: ServerSettings {
+            port: 0,
+            api_key: KEY.to_owned(),
+            http_transports: vec!["h3".to_owned()],
+            h3_addr: "127.0.0.1:0".to_owned(),
+            h3_cert_file: cert_file,
+            h3_key_file: key_file,
+            short_link_addr: String::new(),
+            metrics_addr: metrics_addr.to_owned(),
+            pprof_addr: String::new(),
+        },
+    }
+}
+
+fn write(directory: &Path, name: &str, contents: &str) -> String {
+    let path = directory.join(name);
+    std::fs::write(&path, contents).expect("write pem");
+    path.to_string_lossy().into_owned()
+}
+
+fn slow() -> Extra {
+    Arc::new(|parts: &Parts| -> Option<ReplyFuture> {
+        (parts.uri.path() == "/slow").then(|| -> ReplyFuture {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                crate::httpserver::not_found()
+            })
+        })
+    })
+}
+
+fn bound(identity: &Identity) -> Bound {
+    let metrics = Sources::default().metrics();
+    let router = Router::runtime(
+        Arc::new(Health::new("fixture")),
+        metrics.clone(),
+        RuntimeRoutes {
+            api_key: KEY.to_owned(),
+            extra: Some(slow()),
+            ..RuntimeRoutes::default()
+        },
+    );
+    Bound::bind(&identity.settings, router, metrics).expect("bind servers")
+}
+
+fn client(identity: &Identity, address: SocketAddr) -> iris_h3::Client {
+    let roots = iris_h3::parse_roots(identity.authority.as_bytes()).expect("roots");
+    let config =
+        iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK).expect("client config");
+    iris_h3::Client::new(
+        config,
+        iris_h3::ClientOptions {
+            host: address.ip().to_string(),
+            port: address.port(),
+            server_name: "localhost".to_owned(),
+            guard: None,
+            handshake_timeout: Some(Duration::from_secs(5)),
+        },
+    )
+}
+
+async fn get(client: &iris_h3::Client, path: &str) -> (StatusCode, http::HeaderMap, Vec<u8>) {
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri(format!("https://localhost{path}"))
+        .body(())
+        .expect("request");
+    let mut response = client.send(&request, &[] as &[Bytes]).await.expect("send");
+    let mut body = Vec::new();
+    while let Some(chunk) = response.body.next().await.expect("body") {
+        body.extend_from_slice(&chunk);
+    }
+    (response.head.status, response.head.headers, body)
+}
+
+async fn tcp_get(address: SocketAddr, path: &str, key: Option<&str>) -> String {
+    let mut stream = TcpStream::connect(address).await.expect("connect metrics");
+    let auth = key.map_or_else(String::new, |key| format!("X-API-Key: {key}\r\n"));
+    let request =
+        format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n{auth}Connection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await.expect("read reply");
+    reply
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_servers_answer_over_h3_and_tcp_then_drain() {
+    let identity = identity("127.0.0.1:0");
+    let bound = bound(&identity);
+    let (h3, metrics) = (bound.h3_addr(), bound.metrics_addr().expect("metrics addr"));
+    let running = bound.start();
+    let client = client(&identity, h3);
+    let (status, headers, body) = get(&client, "/health").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["x-frame-options"], "DENY");
+    let health: serde_json::Value = serde_json::from_slice(&body).expect("health json");
+    assert_eq!(health["version"], "fixture");
+    let (status, _, _) = get(&client, "/metrics").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let open = tcp_get(metrics, "/metrics", Some(KEY)).await;
+    assert!(open.starts_with("HTTP/1.1 200 OK\r\n"), "{open}");
+    assert!(
+        open.contains("iris_stack_logging_stdout_dropped_total 0\n"),
+        "{open}"
+    );
+    let denied = tcp_get(metrics, "/metrics", None).await;
+    assert!(
+        denied.starts_with("HTTP/1.1 401 Unauthorized\r\n"),
+        "{denied}"
+    );
+    client.close().await;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    running.shutdown(deadline).await.expect("graceful shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_reports_requests_still_running_at_the_deadline() {
+    let identity = identity("");
+    let bound = bound(&identity);
+    assert_eq!(bound.metrics_addr(), None);
+    let h3 = bound.h3_addr();
+    let running = bound.start();
+    let client = Arc::new(client(&identity, h3));
+    let pending = {
+        let client = Arc::clone(&client);
+        tokio::spawn(async move { get(&client, "/slow").await })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let failure = running.shutdown(deadline).await.expect_err("busy shutdown");
+    assert_eq!(
+        failure.to_string(),
+        "HTTP/3 server shutdown failed: context deadline exceeded"
+    );
+    pending.abort();
+}
+
+#[test]
+fn unsupported_or_invalid_settings_fail_before_serving() {
+    let mut identity = identity("");
+    identity.settings.pprof_addr = "127.0.0.1:6060".to_owned();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let _entered = runtime.enter();
+    let metrics = Sources::default().metrics();
+    let router = || Router::metrics("127.0.0.1:0", KEY, metrics.clone());
+    let pprof = Bound::bind(&identity.settings, router(), metrics.clone()).err();
+    assert_eq!(
+        pprof.map(|failure| failure.to_string()).as_deref(),
+        Some("HOLOLIVE_PPROF_ADDR is not supported by the Rust runtime; unset it")
+    );
+    identity.settings.pprof_addr.clear();
+    identity.settings.h3_cert_file.clear();
+    assert!(Bound::bind(&identity.settings, router(), metrics.clone()).is_err());
+    assert_eq!(resolve(":9100").expect("port only").port(), 9100);
+    assert!(resolve(":http").is_err());
+}
