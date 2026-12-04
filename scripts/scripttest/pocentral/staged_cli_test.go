@@ -97,7 +97,7 @@ func newStagedCLI(t *testing.T) *stagedCLI {
 		harness.Write(t, filepath.Join(s.archive, name), name)
 		harness.Write(t, filepath.Join(s.archive, name+".sha256"), sums(t, s.archive, name))
 		harness.Write(t, filepath.Join(s.archive, p[0]+"image-id"), newID+"\n")
-		harness.Write(t, filepath.Join(s.archive, p[1]), `{"source_revision": "`+newRevision+`", "architecture": "arm64", "go": {"goarch": "arm64"}}`)
+		harness.Write(t, filepath.Join(s.archive, p[1]), `{"source_revision": "`+newRevision+`", "architecture": "arm64"}`)
 	}
 
 	s.reseal()
