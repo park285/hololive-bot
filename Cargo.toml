@@ -2,6 +2,9 @@
 members = ["hololive/hololive-shared", "hololive/hololive-dbtest"]
 resolver = "3"
 
+[workspace.dependencies]
+serde_json = "1.0.154"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
