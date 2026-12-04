@@ -3,7 +3,6 @@ use std::io;
 use std::net::{Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use http_body_util::Full;
@@ -13,6 +12,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use iris_h3::{DEFAULT_RELOAD_INTERVAL, RequestBody, Server, ServerOptions};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -28,6 +28,7 @@ const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 const ACCEPT_BACKOFF_FLOOR: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_CEILING: Duration = Duration::from_secs(1);
 const DEADLINE_EXCEEDED: &str = "context deadline exceeded";
+const IDLE_CLOSE_GRACE: Duration = Duration::from_secs(1);
 
 pub struct Bound {
     h3: Server,
@@ -121,29 +122,29 @@ impl Running {
 
 struct H3Task {
     stop: CancellationToken,
-    active: Arc<AtomicUsize>,
+    active: Arc<watch::Sender<usize>>,
     task: JoinHandle<()>,
 }
 
-struct Active(Arc<AtomicUsize>);
+struct Active(Arc<watch::Sender<usize>>);
 
 impl Active {
-    fn enter(count: &Arc<AtomicUsize>) -> Self {
-        count.fetch_add(1, Ordering::AcqRel);
+    fn enter(count: &Arc<watch::Sender<usize>>) -> Self {
+        count.send_modify(|active| *active += 1);
         Self(Arc::clone(count))
     }
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.0.send_modify(|active| *active -= 1);
     }
 }
 
 impl H3Task {
     fn spawn(server: Server, router: Arc<Router>) -> Self {
         let stop = CancellationToken::new();
-        let active = Arc::new(AtomicUsize::new(0));
+        let active = Arc::new(watch::Sender::new(0));
         let count = Arc::clone(&active);
         let handler = move |request: http::Request<RequestBody>| {
             let router = Arc::clone(&router);
@@ -160,13 +161,17 @@ impl H3Task {
 
     async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
         self.stop.cancel();
-        if tokio::time::timeout_at(deadline, &mut self.task)
-            .await
-            .is_ok()
-        {
-            return Ok(());
+        let mut active = self.active.subscribe();
+        let idle = async {
+            let _ = active.wait_for(|requests| *requests == 0).await;
+            tokio::time::sleep(IDLE_CLOSE_GRACE).await;
+        };
+        tokio::select! {
+            _ = &mut self.task => return Ok(()),
+            () = idle => {}
+            () = tokio::time::sleep_until(deadline) => {}
         }
-        let busy = self.active.load(Ordering::Acquire) > 0;
+        let busy = *self.active.borrow() > 0;
         self.task.abort();
         let _ = self.task.await;
         if busy {

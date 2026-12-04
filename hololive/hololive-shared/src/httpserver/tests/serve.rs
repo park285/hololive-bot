@@ -212,6 +212,47 @@ async fn idle_connections_do_not_fail_a_shutdown_past_its_deadline() {
         .expect("idle shutdown");
 }
 
+fn vanished_client(identity: &Identity, h3: SocketAddr) -> iris_h3::Client {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("client runtime");
+    let client = runtime.block_on(async {
+        let client = client(identity, h3);
+        let (status, _, _) = get(&client, "/health").await;
+        assert_eq!(status, StatusCode::OK);
+        client
+    });
+    drop(runtime);
+    client
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_vanished_idle_client_does_not_hold_shutdown_until_the_deadline() {
+    let identity = identity("");
+    let bound = bound(&identity, &Arc::new(Notify::new()));
+    let h3 = bound.h3_addr();
+    let running = bound.start();
+    let identity = Arc::new(identity);
+    let client = {
+        let identity = Arc::clone(&identity);
+        tokio::task::spawn_blocking(move || vanished_client(&identity, h3))
+            .await
+            .expect("client thread")
+    };
+    let started = Instant::now();
+    running
+        .shutdown(started + Duration::from_secs(5))
+        .await
+        .expect("idle shutdown");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+    drop(client);
+}
+
 #[test]
 fn unsupported_or_invalid_settings_fail_before_serving() {
     let mut identity = identity("");
