@@ -292,6 +292,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-api"
+version = "0.1.0"
+dependencies = [
+ "hololive-dbtest",
+ "hololive-shared",
+ "tokio",
+]
+
+[[package]]
 name = "hololive-dbtest"
 version = "0.1.0"
 dependencies = [

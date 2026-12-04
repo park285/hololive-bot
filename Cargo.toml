@@ -1,9 +1,10 @@
 [workspace]
-members = ["hololive/hololive-shared", "hololive/hololive-dbtest"]
+members = ["hololive/hololive-shared", "hololive/hololive-dbtest", "hololive/hololive-api"]
 resolver = "3"
 
 [workspace.dependencies]
 hololive-shared = { path = "hololive/hololive-shared" }
+hololive-dbtest = { path = "hololive/hololive-dbtest" }
 base64 = "0.23.1"
 hmac = "0.13.0"
 stringprep = "0.1.5"

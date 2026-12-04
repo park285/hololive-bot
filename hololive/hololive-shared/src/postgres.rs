@@ -17,7 +17,7 @@ pub use pool::Pool;
 pub use scram::{StoredVerifierError, scram_equivalent, scram_verifier, scram_verifier_matches};
 pub use statement::{Fragment, Statement, Template};
 pub use tokio_postgres::error::SqlState;
-pub use tokio_postgres::types::ToSql;
+pub use tokio_postgres::types::{FromSql, ToSql};
 pub use tokio_postgres::{IsolationLevel, Row};
 
 #[cfg(test)]
