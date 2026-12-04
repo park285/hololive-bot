@@ -94,10 +94,13 @@ fn request_ids_are_reused_only_when_safe() {
 }
 
 #[test]
-fn json_replies_escape_html_and_line_separators_like_go() {
-    let reply = json(StatusCode::OK, &["<a & b>", "x\u{2028}y\u{2029}z\u{e2}"]);
+fn json_replies_escape_only_html_like_go_jsonv2() {
+    let reply = json(
+        StatusCode::OK,
+        &["<a & b>", "x\u{2028}y\u{2029}z\u{8}\u{c}\u{7f}"],
+    );
     assert_eq!(
         reply.body().as_ref(),
-        "[\"\\u003ca \\u0026 b\\u003e\",\"x\\u2028y\\u2029z\u{e2}\"]".as_bytes()
+        "[\"\\u003ca \\u0026 b\\u003e\",\"x\u{2028}y\u{2029}z\\b\\f\u{7f}\"]".as_bytes()
     );
 }

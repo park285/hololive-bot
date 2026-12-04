@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
 
@@ -9,6 +10,7 @@ const INVALID: Invalid = Invalid;
 
 type Parsed<T> = Result<T, Invalid>;
 type Branch<'a, F> = fn(&mut Reader<'a, F>) -> Parsed<Node>;
+type Member<'a> = (Cow<'a, str>, Node);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Invalid;
@@ -32,15 +34,20 @@ pub enum Node {
 }
 
 pub fn validate(text: &str) -> Result<(), Invalid> {
-    parse(text, |_| Some(String::new())).map(drop)
+    read(text, false, |_| Some(String::new())).map(drop)
 }
 
 pub fn parse<F: Fn(&str) -> Option<String>>(text: &str, number: F) -> Result<Node, Invalid> {
+    read(text, true, number)
+}
+
+fn read<F: Fn(&str) -> Option<String>>(text: &str, keep: bool, number: F) -> Parsed<Node> {
     let mut reader = Reader {
         text,
         bytes: text.as_bytes(),
         position: 0,
         depth: 0,
+        keep,
         number,
     };
     let node = reader.value()?;
@@ -57,6 +64,7 @@ struct Reader<'a, F> {
     bytes: &'a [u8],
     position: usize,
     depth: usize,
+    keep: bool,
     number: F,
 }
 
@@ -99,7 +107,7 @@ impl<'a, F: Fn(&str) -> Option<String>> Reader<'a, F> {
             b'n' => self.literal("null", Node::Null),
             b't' => self.literal("true", Node::Bool(true)),
             b'f' => self.literal("false", Node::Bool(false)),
-            b'"' => self.string().map(Node::String),
+            b'"' => self.text_value(),
             b'[' => self.nested(Self::array),
             b'{' => self.nested(Self::object),
             b'-' | b'0'..=b'9' => self.number(),
@@ -114,6 +122,15 @@ impl<'a, F: Fn(&str) -> Option<String>> Reader<'a, F> {
         }
         self.position += word.len();
         Ok(node)
+    }
+
+    fn text_value(&mut self) -> Parsed<Node> {
+        let text = self.string()?;
+        Ok(if self.keep {
+            Node::String(text.into_owned())
+        } else {
+            Node::Null
+        })
     }
 
     fn nested(&mut self, read: Branch<'a, F>) -> Parsed<Node> {
@@ -147,7 +164,10 @@ impl<'a, F: Fn(&str) -> Option<String>> Reader<'a, F> {
             return Ok(Node::Array(items));
         }
         loop {
-            items.push(self.value()?);
+            let item = self.value()?;
+            if self.keep {
+                items.push(item);
+            }
             if self.separated(b']')? {
                 return Ok(Node::Array(items));
             }
@@ -161,14 +181,17 @@ impl<'a, F: Fn(&str) -> Option<String>> Reader<'a, F> {
             return Ok(Node::Object(members));
         }
         loop {
-            members.push(self.member(&mut names)?);
+            let (name, value) = self.member(&mut names)?;
+            if self.keep {
+                members.push((name.into_owned(), value));
+            }
             if self.separated(b'}')? {
                 return Ok(Node::Object(members));
             }
         }
     }
 
-    fn member(&mut self, names: &mut HashSet<String>) -> Parsed<(String, Node)> {
+    fn member(&mut self, names: &mut HashSet<Cow<'a, str>>) -> Parsed<Member<'a>> {
         self.whitespace();
         if self.peek() != Some(b'"') {
             return Err(INVALID);
@@ -207,28 +230,50 @@ impl<'a, F: Fn(&str) -> Option<String>> Reader<'a, F> {
                 return Err(INVALID);
             }
         }
+        if !self.keep {
+            return Ok(Node::Null);
+        }
         let lexeme = self.text.get(start..self.position).ok_or(INVALID)?;
         (self.number)(lexeme).map(Node::Number).ok_or(INVALID)
     }
 
-    fn string(&mut self) -> Parsed<String> {
+    fn string(&mut self) -> Parsed<Cow<'a, str>> {
         self.position += 1;
-        let mut output = String::new();
-        let mut start = self.position;
+        let start = self.position;
         loop {
             match self.next()? {
+                b'"' => return self.slice(start, 1).map(Cow::Borrowed),
+                b'\\' => return self.escaped(start).map(Cow::Owned),
+                0x00..=0x1F => return Err(INVALID),
+                _ => {}
+            }
+        }
+    }
+
+    fn escaped(&mut self, mut start: usize) -> Parsed<String> {
+        let mut output = String::new();
+        let mut byte = b'\\';
+        loop {
+            match byte {
                 b'"' => break,
                 b'\\' => {
-                    output.push_str(self.text.get(start..self.position - 1).ok_or(INVALID)?);
+                    output.push_str(self.slice(start, 1)?);
                     output.push(self.escape()?);
                     start = self.position;
                 }
                 0x00..=0x1F => return Err(INVALID),
                 _ => {}
             }
+            byte = self.next()?;
         }
-        output.push_str(self.text.get(start..self.position - 1).ok_or(INVALID)?);
+        output.push_str(self.slice(start, 1)?);
         Ok(output)
+    }
+
+    fn slice(&self, start: usize, trailing: usize) -> Parsed<&'a str> {
+        self.text
+            .get(start..self.position - trailing)
+            .ok_or(INVALID)
     }
 
     fn escape(&mut self) -> Parsed<char> {

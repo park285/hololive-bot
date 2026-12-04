@@ -165,28 +165,17 @@ fn gzipped(body: &[u8]) -> Vec<u8> {
 }
 
 fn escape_html(raw: Vec<u8>) -> Vec<u8> {
-    let separators = raw
-        .windows(3)
-        .any(|window| matches!(window, [0xE2, 0x80, 0xA8 | 0xA9]));
-    if !separators && !raw.iter().any(|byte| matches!(byte, b'<' | b'>' | b'&')) {
+    if !raw.iter().any(|byte| matches!(byte, b'<' | b'>' | b'&')) {
         return raw;
     }
     let mut escaped = Vec::with_capacity(raw.len() + 16);
-    let mut index = 0;
-    while let Some(&byte) = raw.get(index) {
-        match (byte, raw.get(index + 1..index + 3)) {
-            (0xE2, Some([0x80, 0xA8])) => escaped.extend_from_slice(b"\\u2028"),
-            (0xE2, Some([0x80, 0xA9])) => escaped.extend_from_slice(b"\\u2029"),
-            (b'<', _) => escaped.extend_from_slice(b"\\u003c"),
-            (b'>', _) => escaped.extend_from_slice(b"\\u003e"),
-            (b'&', _) => escaped.extend_from_slice(b"\\u0026"),
-            (other, _) => {
-                escaped.push(other);
-                index += 1;
-                continue;
-            }
+    for byte in raw {
+        match byte {
+            b'<' => escaped.extend_from_slice(b"\\u003c"),
+            b'>' => escaped.extend_from_slice(b"\\u003e"),
+            b'&' => escaped.extend_from_slice(b"\\u0026"),
+            other => escaped.push(other),
         }
-        index += if byte == 0xE2 { 3 } else { 1 };
     }
     escaped
 }
