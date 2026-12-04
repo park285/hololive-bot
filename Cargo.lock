@@ -383,7 +383,7 @@ dependencies = [
 [[package]]
 name = "envutil"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
+source = "git+https://github.com/park285/shared-rs.git?rev=17f61fce266cd6ec062f32cf04e8fda7e5f29d05#17f61fce266cd6ec062f32cf04e8fda7e5f29d05"
 dependencies = [
  "rustix",
 ]
@@ -588,7 +588,7 @@ dependencies = [
 [[package]]
 name = "healthprobe"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
+source = "git+https://github.com/park285/shared-rs.git?rev=17f61fce266cd6ec062f32cf04e8fda7e5f29d05#17f61fce266cd6ec062f32cf04e8fda7e5f29d05"
 dependencies = [
  "bytes",
  "envutil",
@@ -754,7 +754,7 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 [[package]]
 name = "httputil"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
+source = "git+https://github.com/park285/shared-rs.git?rev=17f61fce266cd6ec062f32cf04e8fda7e5f29d05#17f61fce266cd6ec062f32cf04e8fda7e5f29d05"
 dependencies = [
  "bytes",
  "http-body",
@@ -944,7 +944,7 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 [[package]]
 name = "iris-h3"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
+source = "git+https://github.com/park285/shared-rs.git?rev=17f61fce266cd6ec062f32cf04e8fda7e5f29d05#17f61fce266cd6ec062f32cf04e8fda7e5f29d05"
 dependencies = [
  "bytes",
  "h3",
@@ -1029,7 +1029,7 @@ dependencies = [
 [[package]]
 name = "jsonv"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
+source = "git+https://github.com/park285/shared-rs.git?rev=17f61fce266cd6ec062f32cf04e8fda7e5f29d05#17f61fce266cd6ec062f32cf04e8fda7e5f29d05"
 
 [[package]]
 name = "lazy_static"
@@ -2588,7 +2588,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "workercontract"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
+source = "git+https://github.com/park285/shared-rs.git?rev=17f61fce266cd6ec062f32cf04e8fda7e5f29d05#17f61fce266cd6ec062f32cf04e8fda7e5f29d05"
 dependencies = [
  "bytes",
  "envutil",

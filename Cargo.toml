@@ -8,11 +8,11 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-envutil = { git = "https://github.com/park285/shared-rs.git", rev = "90aa71022a5563faad9d4cada454508f89973e1f" }
-workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "90aa71022a5563faad9d4cada454508f89973e1f" }
-iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "90aa71022a5563faad9d4cada454508f89973e1f" }
-healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "90aa71022a5563faad9d4cada454508f89973e1f" }
-httputil = { git = "https://github.com/park285/shared-rs.git", rev = "90aa71022a5563faad9d4cada454508f89973e1f" }
+envutil = { git = "https://github.com/park285/shared-rs.git", rev = "17f61fce266cd6ec062f32cf04e8fda7e5f29d05" }
+workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "17f61fce266cd6ec062f32cf04e8fda7e5f29d05" }
+iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "17f61fce266cd6ec062f32cf04e8fda7e5f29d05" }
+healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "17f61fce266cd6ec062f32cf04e8fda7e5f29d05" }
+httputil = { git = "https://github.com/park285/shared-rs.git", rev = "17f61fce266cd6ec062f32cf04e8fda7e5f29d05" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 base64 = "0.23.1"
