@@ -20,7 +20,7 @@ fn main() -> ExitCode {
     };
     ExitCode::from(collector::run(
         &invocation,
-        &mut io::stdout().lock(),
-        &mut io::stderr().lock(),
+        &mut io::stdout(),
+        &mut io::stderr(),
     ))
 }
