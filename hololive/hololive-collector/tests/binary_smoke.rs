@@ -121,11 +121,11 @@ mod smoke {
         }
     }
 
-    fn scrape(ports: &Ports) -> String {
+    fn get(ports: &Ports, path: &str, key: &str) -> String {
         let mut stream = TcpStream::connect(("127.0.0.1", ports.metrics)).expect("metrics");
         write!(
             stream,
-            "GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nx-api-key: {METRICS_KEY}\r\nConnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nx-api-key: {key}\r\nConnection: close\r\n\r\n"
         )
         .expect("request");
         let mut response = String::new();
@@ -155,6 +155,25 @@ mod smoke {
             .join("\n")
     }
 
+    fn assert_workers(ports: &Ports) {
+        let workers = get(ports, "/diagnostics/workers", METRICS_KEY);
+        assert!(workers.starts_with("HTTP/1.1 200"), "{workers}");
+        assert!(
+            workers.contains("content-type: application/json\r\n"),
+            "{workers}"
+        );
+        assert!(
+            workers.contains(r#""role":"collector","#) && workers.contains(r#""complete":true"#),
+            "{workers}"
+        );
+        let denied = get(ports, "/diagnostics/workers", "wrong-key");
+        assert!(denied.starts_with("HTTP/1.1 403"), "{denied}");
+        assert_eq!(
+            denied.lines().next(),
+            get(ports, "/metrics", "wrong-key").lines().next()
+        );
+    }
+
     #[test]
     fn the_binary_serves_readiness_and_metrics_and_stops_on_sigterm() {
         let dir = TempDir::new().expect("dir");
@@ -162,7 +181,8 @@ mod smoke {
         let ports = free_ports();
         let mut running = Running(spawn(dir.path(), &ports));
         await_ready(&mut running.0, dir.path(), &ports);
-        let metrics = scrape(&ports);
+        let metrics = get(&ports, "/metrics", METRICS_KEY);
+        assert_workers(&ports);
         assert!(metrics.starts_with("HTTP/1.1 200"), "{metrics}");
         assert!(
             metrics.contains("iris_stack_worker_admissions_total"),
