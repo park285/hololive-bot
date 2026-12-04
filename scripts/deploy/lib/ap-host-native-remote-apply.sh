@@ -112,7 +112,7 @@ case "$window_action" in
     native_same_window_baseline "$profile_digest" "$(native_file_digest "$payload/${unit_file##*/}")" "$issuer_digest" "$(native_file_digest "$payload/$po_socket")" >&2
     ;;
   recover)
-    [[ $# == 10 && "${10}" =~ ^[0-9a-f-]{36}$ && ! -e "$payload" && ! -L "$payload" ]]
+    [[ $# == 10 && "${10}" =~ ^[0-9a-f-]{36}$ ]]
     exec 3>&1 >&2
     native_recover "${10}"
     exit ;;

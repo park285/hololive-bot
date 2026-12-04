@@ -129,3 +129,20 @@ func TestRecoverStopsWithAnUnknownOutcomeWhenTheIssuerStaysDown(t *testing.T) {
 		t.Fatal("the new window must be blocked")
 	}
 }
+
+func TestRecoverDispatchLeavesTheEarlierStagingAlone(t *testing.T) {
+	t.Parallel()
+
+	e := newCutoverEnv(t)
+	dispatch := "window_action=recover\nset -- p r s 1 t 2 3 v recover cbf41431-6942-4bc8-8f08-3329284d31ac\n" +
+		"native_recover() { [[ \"$1\" == cbf41431-6942-4bc8-8f08-3329284d31ac ]]; touch \"$CASE/recovered\"; }\n" + e.originDispatch
+	dir, r := e.windowCase(t, normalMode, dispatch)
+
+	if r.ExitCode != 0 || !exists(filepath.Join(dir, "recovered")) {
+		t.Fatalf("recovery does not read the staging left by the failed apply and must not refuse it: %s", r)
+	}
+
+	if !exists(filepath.Join(dir, "payload")) {
+		t.Fatal("recovery must leave the earlier staging in place")
+	}
+}
