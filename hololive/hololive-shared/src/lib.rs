@@ -1,5 +1,6 @@
 pub mod database;
 pub mod entrypoint;
+pub mod exposition;
 pub mod failure;
 pub mod godur;
 pub mod goflag;

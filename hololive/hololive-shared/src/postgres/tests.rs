@@ -3,7 +3,7 @@ mod live;
 mod pool;
 mod scram;
 mod statement;
-mod support;
+pub mod support;
 mod tls;
 
 use std::path::PathBuf;

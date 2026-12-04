@@ -21,4 +21,4 @@ pub use tokio_postgres::types::{FromSql, ToSql};
 pub use tokio_postgres::{IsolationLevel, Row};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
