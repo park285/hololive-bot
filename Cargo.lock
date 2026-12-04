@@ -628,6 +628,7 @@ dependencies = [
  "bytes",
  "flate2",
  "healthprobe",
+ "hololive-dbtest",
  "hololive-shared",
  "http",
  "http-body-util",
@@ -647,6 +648,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-util",
+ "tracing",
  "uuid",
 ]
 
@@ -1308,6 +1310,8 @@ dependencies = [
  "bytes",
  "fallible-iterator",
  "postgres-protocol",
+ "serde_core",
+ "serde_json",
 ]
 
 [[package]]
