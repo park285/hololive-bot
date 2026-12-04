@@ -13,6 +13,7 @@ path = "src/lib.rs"
 
 [dependencies]
 envutil.workspace = true
+healthprobe.workspace = true
 hololive-shared.workspace = true
 tokio = { workspace = true, features = ["macros", "signal"] }
 tracing.workspace = true

@@ -43,8 +43,12 @@ allow-build-scripts = [
     { name = "getrandom" },
     { name = "httparse" },
     { name = "libc" },
+    { name = "num-traits" },
+    { name = "oid-registry" },
     { name = "parking_lot_core" },
     { name = "proc-macro2" },
+    { name = "quinn" },
+    { name = "quinn-udp" },
     { name = "quote" },
     { name = "ring" },
     { name = "rustix" },
@@ -53,6 +57,7 @@ allow-build-scripts = [
     { name = "serde_core" },
     { name = "serde_json" },
     { name = "signal-hook" },
+    { name = "thiserror" },
     { name = "zmij" },
 ]
 

@@ -11,6 +11,7 @@ name = "hololive_collector"
 path = "src/lib.rs"
 
 [dependencies]
+healthprobe.workspace = true
 hololive-shared.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client", "http1", "server"] }
