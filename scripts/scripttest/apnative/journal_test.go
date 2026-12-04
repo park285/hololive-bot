@@ -14,8 +14,9 @@ import (
 func TestNativeJournalReadsOnlyFilesThatCanHoldTheWindow(t *testing.T) {
 	t.Parallel()
 
-	since := time.Date(2026, 12, 4, 18, 30, 0, 0, time.UTC)
+	since := time.Date(2026, time.December, 4, 18, 30, 0, 0, time.UTC)
 	dir := t.TempDir()
+
 	for name, modified := range map[string]time.Time{
 		"system.journal":    since.Add(-24 * time.Hour),
 		"user-1001.journal": since.Add(-24 * time.Hour),
@@ -27,6 +28,7 @@ func TestNativeJournalReadsOnlyFilesThatCanHoldTheWindow(t *testing.T) {
 	} {
 		path := filepath.Join(dir, name)
 		harness.Write(t, path, "")
+
 		if err := os.Chtimes(path, modified, modified); err != nil {
 			t.Fatalf("set mtime of %s: %v", name, err)
 		}
@@ -41,7 +43,9 @@ native_journal_files "$1" "$2"
 	}
 
 	got := strings.Fields(r.Stdout)
+
 	slices.Sort(got)
+
 	want := []string{
 		"--file=" + filepath.Join(dir, "system.journal"),
 		"--file=" + filepath.Join(dir, "system@b-0000000000000002-0000000000000002.journal"),
