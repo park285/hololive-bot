@@ -2,7 +2,6 @@
 mod tests;
 
 mod media;
-mod object;
 mod response;
 mod status;
 mod url;
@@ -22,7 +21,6 @@ use tokio::sync::Semaphore;
 
 use crate::collecterr::{self, CollectError};
 
-pub(crate) use object::Object;
 pub use url::BaseUrl;
 
 pub trait Fetch: Send + Sync {

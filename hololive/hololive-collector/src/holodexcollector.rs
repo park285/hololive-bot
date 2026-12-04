@@ -50,6 +50,16 @@ impl HolodexClient {
         })
     }
 
+    fn request<'a>(&self, secrets: &'a [&'a str]) -> Result<JsonRequest<'a>, CollectError> {
+        Ok(JsonRequest {
+            action: "request holodex live",
+            url: self.endpoint(),
+            headers: self.headers()?,
+            secrets,
+            max_body: self.max_body,
+        })
+    }
+
     fn endpoint(&self) -> Url {
         let mut url = self.base.join(&["live"]);
         url.query_pairs_mut()
@@ -75,16 +85,8 @@ impl HolodexClient {
 
 impl Fetch for HolodexClient {
     async fn fetch(&self) -> Result<Bytes, CollectError> {
-        let headers = self.headers()?;
         let secrets = [self.api_key.as_str()];
-        let request = JsonRequest {
-            action: "request holodex live",
-            url: self.endpoint(),
-            headers,
-            secrets: &secrets,
-            max_body: self.max_body,
-        };
-        self.http.get_json(request).await
+        self.http.get_json(self.request(&secrets)?).await
     }
 }
 

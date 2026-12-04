@@ -6,12 +6,12 @@ use hololive_shared::contracts::sourceobservation::{
     ScheduleCoverageV1, ScheduleItemV1, ScheduleSnapshotV1, normalize_https_url,
 };
 use hololive_shared::rfc3339::Timestamp;
+use hololive_shared::strictjson;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::collecterr::CollectError;
 use crate::collection::SCHEDULE_SUBJECT;
-use crate::providerhttp::Object;
 
 const AVATAR: &str = "avatar";
 const LIVE: &str = "LIVE";
@@ -20,24 +20,24 @@ const STATUSES: [(&str, &str); 3] = [("live", LIVE), ("upcoming", "UPCOMING"), (
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct RowWire {
-    id: Option<String>,
-    title: Option<String>,
-    topic_id: Option<String>,
-    thumbnail: Option<String>,
-    channel_id: Option<String>,
-    status: Option<String>,
-    start_scheduled: Option<String>,
-    start_actual: Option<String>,
-    end_actual: Option<String>,
-    channel: Option<Object<ChannelWire>>,
+    id: String,
+    title: String,
+    topic_id: String,
+    thumbnail: String,
+    channel_id: String,
+    status: String,
+    start_scheduled: String,
+    start_actual: String,
+    end_actual: String,
+    channel: ChannelWire,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct ChannelWire {
-    id: Option<String>,
-    photo: Option<String>,
-    name: Option<String>,
+    id: String,
+    photo: String,
+    name: String,
 }
 
 struct InvalidTime;
@@ -87,42 +87,35 @@ pub fn parse_live_rows(body: &[u8]) -> Result<Vec<LiveRow>, CollectError> {
 }
 
 fn parse_row(raw: &RawValue) -> Option<LiveRow> {
-    let wire = serde_json::from_str::<Object<RowWire>>(raw.get())
-        .ok()?
-        .into_inner();
-    let id = trimmed(wire.id);
-    let status = live_status(wire.status.as_deref().unwrap_or_default())?;
-    let channel = wire.channel.map_or_default(Object::into_inner);
-    let channel_id = channel_identity(trimmed(wire.channel_id), trimmed(channel.id))?;
+    let wire: RowWire = strictjson::decode(raw.get().as_bytes()).ok()?;
+    let id = wire.id.trim().to_owned();
+    let status = live_status(&wire.status)?;
+    let channel = wire.channel;
+    let channel_id = channel_identity(
+        wire.channel_id.trim().to_owned(),
+        channel.id.trim().to_owned(),
+    )?;
     Some(LiveRow {
         id: (!id.is_empty()).then_some(id)?,
         channel_id,
         status,
-        title: trimmed(wire.title),
-        topic_id: trimmed(wire.topic_id),
-        thumbnail_url: https(wire.thumbnail.as_deref()).unwrap_or_default(),
-        photo_url: https(channel.photo.as_deref()),
-        channel_name: trimmed(channel.name),
-        scheduled: instant(wire.start_scheduled).ok()?,
-        started: instant(wire.start_actual).ok()?,
-        ended: instant(wire.end_actual).ok()?,
+        title: wire.title.trim().to_owned(),
+        topic_id: wire.topic_id.trim().to_owned(),
+        thumbnail_url: normalize_https_url(&wire.thumbnail).unwrap_or_default(),
+        photo_url: normalize_https_url(&channel.photo),
+        channel_name: channel.name.trim().to_owned(),
+        scheduled: instant(&wire.start_scheduled).ok()?,
+        started: instant(&wire.start_actual).ok()?,
+        ended: instant(&wire.end_actual).ok()?,
     })
 }
 
-fn trimmed(value: Option<String>) -> String {
-    value.map_or_default(|text| text.trim().to_owned())
-}
-
-fn https(value: Option<&str>) -> Option<String> {
-    value.and_then(normalize_https_url)
-}
-
-fn instant(value: Option<String>) -> Result<Option<Timestamp>, InvalidTime> {
-    let text = trimmed(value);
+fn instant(value: &str) -> Result<Option<Timestamp>, InvalidTime> {
+    let text = value.trim();
     if text.is_empty() {
         return Ok(None);
     }
-    Timestamp::parse(&text)
+    Timestamp::parse(text)
         .map(|at| Some(at.utc()))
         .ok_or(InvalidTime)
 }

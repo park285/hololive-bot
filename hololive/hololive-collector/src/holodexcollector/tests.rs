@@ -8,10 +8,12 @@ use crate::testkit::{Collect, Fixed, check_collect, http_client, observed, run_i
 const GOLDEN: &str = include_str!("testdata/go.jsonl");
 const MAX_URL_BYTES: usize = 2048;
 const BASE: &str = "https://holodex.net/api/v2";
-const INTENDED: [(&str, &str); 3] = [
+const INTENDED: [(&str, &str); 5] = [
     ("holodex_live", "array shapes"),
     ("holodex_metadata", "array shapes"),
     ("holodex_live", "padded id"),
+    ("holodex_live", "lenient times"),
+    ("holodex_schedule", "lenient times"),
 ];
 
 #[derive(Deserialize)]
@@ -77,7 +79,7 @@ async fn collect_results_match_go() {
         check_collect(&row, runner.collect(&run_input(runner.job(), 2)).await);
         checked += 1;
     }
-    assert_eq!(checked, 42);
+    assert_eq!(checked, 43);
 }
 
 #[test]
@@ -143,6 +145,13 @@ fn runners_report_their_jobs() {
     );
 }
 
+fn assert_live_headers(headers: &http::HeaderMap) {
+    assert_eq!(headers["x-apikey"], "key");
+    assert!(headers["x-apikey"].is_sensitive());
+    assert_eq!(headers["accept"], "application/json");
+    assert_eq!(headers["user-agent"], "HololiveBot/1.0");
+}
+
 #[test]
 fn client_builds_the_live_request() {
     let client =
@@ -151,11 +160,13 @@ fn client_builds_the_live_request() {
         client.endpoint().as_str(),
         "https://holodex.net/api/v2/live?org=Hololive&status=live%2Cupcoming"
     );
-    let headers = client.headers().expect("headers");
-    assert_eq!(headers["x-apikey"], "key");
-    assert!(headers["x-apikey"].is_sensitive());
-    assert_eq!(headers["accept"], "application/json");
-    assert_eq!(headers["user-agent"], "HololiveBot/1.0");
+    let secrets = ["key"];
+    let request = client.request(&secrets).expect("request");
+    assert_eq!(request.action, "request holodex live");
+    assert_eq!(request.url, client.endpoint());
+    assert_eq!(request.secrets, ["key"]);
+    assert_eq!(request.max_body, 64);
+    assert_live_headers(&request.headers);
 }
 
 #[test]
@@ -194,5 +205,23 @@ async fn reordered_rows_publish_identical_payloads() {
             payloads(job, &reversed).await,
             "{job}"
         );
+    }
+}
+
+#[tokio::test]
+async fn lenient_go_timestamps_drop_only_their_rows() {
+    let body = golden_body("holodex_live", "lenient times");
+    for job in ["holodex_live", "holodex_schedule"] {
+        let payloads = payloads(job, &body).await;
+        assert_eq!(payloads.len(), 1, "{job}");
+        assert!(
+            payloads[0].contains(r#""video_id":"t5""#),
+            "{}",
+            payloads[0]
+        );
+        for dropped in ["t1", "t2", "t3", "t4"] {
+            let id = format!(r#""video_id":"{dropped}""#);
+            assert!(!payloads[0].contains(&id), "{job} kept {dropped}");
+        }
     }
 }

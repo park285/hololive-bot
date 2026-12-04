@@ -5,49 +5,48 @@ use hololive_shared::contracts::sourceobservation::{
     MAX_SCHEDULE_COLLABO_TALENT_NAMES, ScheduleCoverageV1, ScheduleItemV1, ScheduleSnapshotV1,
 };
 use hololive_shared::rfc3339::Timestamp;
+use hololive_shared::strictjson;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
 
 use crate::collecterr::CollectError;
 use crate::collection::SCHEDULE_SUBJECT;
-use crate::providerhttp::Object;
 
 const MAX_VIDEO_ID_BYTES: usize = 128;
 const JST_SECONDS: i32 = 9 * 60 * 60;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Root<'a> {
-    #[serde(rename = "dateGroupList", borrow)]
-    date_group_list: Option<&'a RawValue>,
+struct Root {
+    #[serde(rename = "dateGroupList")]
+    date_group_list: Option<Box<RawValue>>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Group<'a> {
-    #[serde(rename = "videoList", borrow)]
-    video_list: Option<&'a RawValue>,
+struct Group {
+    #[serde(rename = "videoList")]
+    video_list: Option<Box<RawValue>>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct RowWire {
-    datetime: Option<String>,
-    is_live: Option<bool>,
-    url: Option<String>,
-    title: Option<String>,
-    name: Option<String>,
-    talent: Option<Object<Talent>>,
-    collabo_talents: Option<Talents>,
+    datetime: String,
+    is_live: bool,
+    url: String,
+    title: String,
+    name: String,
+    talent: Talent,
+    collabo_talents: Vec<Talent>,
 }
-
-type Talents = Vec<Option<Object<Talent>>>;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Talent {
-    name: Option<String>,
+    name: String,
 }
 
 fn drift(message: &str) -> CollectError {
@@ -62,17 +61,21 @@ fn decode<'a, T: Deserialize<'a>>(text: &'a str, context: &str) -> Result<T, Col
     serde_json::from_str(text).map_err(|error| drift(&format!("{context}: {error}")))
 }
 
+fn decode_object<T: DeserializeOwned>(text: &str, context: &str) -> Result<T, CollectError> {
+    strictjson::decode(text.as_bytes()).map_err(|error| drift(&format!("{context}: {error}")))
+}
+
 pub fn parse_schedule_snapshot(body: &[u8]) -> Result<ScheduleSnapshotV1, CollectError> {
     let text = std::str::from_utf8(body.trim_ascii())
         .ok()
         .filter(|text| text.starts_with('{'))
         .ok_or_else(|| drift("official schedule response is not a JSON object"))?;
-    let root: Object<Root<'_>> = decode(text, "decode official schedule")?;
+    let root: Root = decode_object(text, "decode official schedule")?;
     let groups = root
-        .into_inner()
         .date_group_list
         .ok_or_else(|| drift("official schedule dateGroupList is missing"))?;
-    let groups: Vec<&RawValue> = decode(groups.get(), "decode official schedule dateGroupList")?;
+    let groups: Vec<Box<RawValue>> =
+        decode(groups.get(), "decode official schedule dateGroupList")?;
     Ok(ScheduleSnapshotV1 {
         group_key: SCHEDULE_SUBJECT.to_owned(),
         items: schedule_items(&groups)?,
@@ -83,7 +86,7 @@ pub fn parse_schedule_snapshot(body: &[u8]) -> Result<ScheduleSnapshotV1, Collec
     })
 }
 
-fn schedule_items(groups: &[&RawValue]) -> Result<Vec<ScheduleItemV1>, CollectError> {
+fn schedule_items(groups: &[Box<RawValue>]) -> Result<Vec<ScheduleItemV1>, CollectError> {
     let mut items = Vec::new();
     let mut seen = BTreeSet::new();
     let (mut total, mut valid) = (0_usize, 0_usize);
@@ -103,44 +106,36 @@ fn schedule_items(groups: &[&RawValue]) -> Result<Vec<ScheduleItemV1>, CollectEr
     Ok(items)
 }
 
-fn group_rows(group: &RawValue, index: usize) -> Result<Vec<&RawValue>, CollectError> {
-    let group: Object<Group<'_>> = decode(
+fn group_rows(group: &RawValue, index: usize) -> Result<Vec<Box<RawValue>>, CollectError> {
+    let group: Group = decode_object(
         group.get(),
         &format!("decode official schedule group {index}"),
     )?;
     let rows = group
-        .into_inner()
         .video_list
         .ok_or_else(|| drift("official schedule videoList is missing"))?;
     decode(rows.get(), "decode official schedule videoList")
 }
 
 fn parse_row(raw: &RawValue) -> Option<ScheduleItemV1> {
-    let row = serde_json::from_str::<Object<RowWire>>(raw.get())
-        .ok()?
-        .into_inner();
-    let video_id = video_id(row.url.as_deref().unwrap_or_default())?;
-    let scheduled_at = jst(row.datetime.as_deref().unwrap_or_default().trim())?;
-    let name = trimmed(row.name);
-    let talent = trimmed(row.talent.and_then(|talent| talent.into_inner().name));
-    let title = [trimmed(row.title), name.clone(), talent.clone()]
+    let row: RowWire = strictjson::decode(raw.get().as_bytes()).ok()?;
+    let video_id = video_id(&row.url)?;
+    let scheduled_at = jst(row.datetime.trim())?;
+    let name = row.name.trim().to_owned();
+    let talent = row.talent.name.trim().to_owned();
+    let title = [row.title.trim().to_owned(), name.clone(), talent.clone()]
         .into_iter()
         .find(|title| !title.is_empty())?;
-    let collabo_talent_names =
-        collabo_names(row.collabo_talents.unwrap_or_default(), [&name, &talent])?;
+    let collabo_talent_names = collabo_names(row.collabo_talents, [&name, &talent])?;
     Some(ScheduleItemV1 {
         external_id: video_id.clone(),
         video_id,
         title,
         scheduled_at,
-        is_live: row.is_live.unwrap_or_default(),
+        is_live: row.is_live,
         collabo_talent_names,
         ..ScheduleItemV1::default()
     })
-}
-
-fn trimmed(value: Option<String>) -> String {
-    value.map_or_default(|text| text.trim().to_owned())
 }
 
 fn fold(name: &str) -> String {
@@ -153,7 +148,7 @@ fn fold(name: &str) -> String {
         .collect()
 }
 
-fn collabo_names(talents: Talents, hosts: [&str; 2]) -> Option<Vec<String>> {
+fn collabo_names(talents: Vec<Talent>, hosts: [&str; 2]) -> Option<Vec<String>> {
     let skipped: BTreeSet<String> = hosts
         .into_iter()
         .map(fold)
@@ -161,11 +156,7 @@ fn collabo_names(talents: Talents, hosts: [&str; 2]) -> Option<Vec<String>> {
         .collect();
     let mut seen = BTreeSet::new();
     let mut names = Vec::new();
-    for name in talents
-        .into_iter()
-        .flatten()
-        .filter_map(|talent| talent.into_inner().name)
-    {
+    for name in talents.into_iter().map(|talent| talent.name) {
         let name = name.trim();
         if name.len() > MAX_SCHEDULE_COLLABO_TALENT_NAME_BYTES {
             return None;
