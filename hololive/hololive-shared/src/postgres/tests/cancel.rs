@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use super::support;
-use crate::postgres::{CancelPolicy, Error, Lease, Pool, Querier, SqlState, Statement};
+use super::support::{self, Proxy};
+use crate::postgres::{CancelPolicy, Error, Lease, Pool, Querier, SqlState, Statement, Tls};
 
 const SLEEP: Statement = Statement::asset("SELECT pg_sleep(5)");
 const BACKEND: Statement = Statement::asset("SELECT pg_backend_pid()");
@@ -136,7 +136,7 @@ async fn an_expired_deadline_never_sends_the_statement() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_cancel_that_may_still_land_retires_the_lease() {
+async fn a_query_finishing_inside_the_cancel_delay_keeps_the_lease() {
     let mut options = support::options();
     options.pool.max_conns = 1;
     options.cancel = Some(CancelPolicy {
@@ -148,19 +148,42 @@ async fn a_cancel_that_may_still_land_retires_the_lease() {
         .expect("open pool");
     let mut lease = pool.acquire().await.expect("lease");
     let pid = backend(&lease).await;
-    lease.set_deadline(Instant::now() + Duration::from_millis(100));
+    let started = Instant::now();
+    lease.set_deadline(started + Duration::from_millis(100));
     lease
         .query(&Statement::asset("SELECT pg_sleep(0.3)"), &[])
         .await
-        .expect("finished before the cancel arrived");
+        .expect("finished inside the cancel delay");
+    assert!(started.elapsed() < Duration::from_millis(500));
+    lease.clear_deadline();
+    assert_eq!(backend(&lease).await, pid);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancel_that_may_still_land_retires_the_lease() {
+    let server = support::server();
+    let (proxy, port) = Proxy::start((server.host.clone(), server.port)).await;
+    let mut options = support::options();
+    options.pool.max_conns = 1;
+    options.cancel = Some(CancelPolicy {
+        cancel_delay: Duration::ZERO,
+        deadline_delay: Duration::from_secs(2),
+    });
+    let pool = Pool::open(&server.config_at("127.0.0.1", port, Tls::Disable), &options)
+        .await
+        .expect("open pool through proxy");
+    let mut lease = pool.acquire().await.expect("lease");
+    proxy.swallow_new();
+    lease.set_deadline(Instant::now() + Duration::from_millis(100));
+    lease
+        .query(&Statement::asset("SELECT pg_sleep(0.5)"), &[])
+        .await
+        .expect("finished although a cancel was sent");
     lease.clear_deadline();
     assert!(matches!(
         lease.query(&BACKEND, &[]).await,
         Err(Error::Discarded)
     ));
-    drop(lease);
-    let fresh = pool.acquire().await.expect("replacement");
-    assert_ne!(backend(&fresh).await, pid);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

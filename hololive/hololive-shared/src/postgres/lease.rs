@@ -80,7 +80,10 @@ impl Control {
             return Err(self.abandon());
         };
         let grace = (deadline + policy.deadline_delay).into();
-        tokio::time::sleep_until((deadline + policy.cancel_delay).into()).await;
+        let delayed = (deadline + policy.cancel_delay).into();
+        if let Ok(result) = tokio::time::timeout_at(delayed, operation.as_mut()).await {
+            return result.map_err(Error::Db);
+        }
         tokio::time::timeout_at(grace, self.transport.cancel(&self.token))
             .await
             .ok();

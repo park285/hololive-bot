@@ -116,6 +116,7 @@ struct Registry(Mutex<Vec<Arc<AtomicBool>>>);
 #[derive(Clone, Default)]
 pub struct Proxy {
     frozen: Arc<Registry>,
+    swallow: Arc<AtomicBool>,
 }
 
 impl Proxy {
@@ -123,19 +124,31 @@ impl Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind proxy");
         let port = listener.local_addr().expect("proxy address").port();
         let proxy = Self::default();
-        let registry = Arc::clone(&proxy.frozen);
+        let routes = proxy.clone();
         tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
-                let flag = Arc::new(AtomicBool::new(false));
-                registry
-                    .0
-                    .lock()
-                    .expect("proxy registry")
-                    .push(Arc::clone(&flag));
-                tokio::spawn(relay(client, target.clone(), flag));
+                routes.route(client, target.clone());
             }
         });
         (proxy, port)
+    }
+
+    fn route(&self, client: TcpStream, target: (String, u16)) {
+        if self.swallow.load(Ordering::Acquire) {
+            tokio::spawn(discard(client));
+            return;
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        self.frozen
+            .0
+            .lock()
+            .expect("proxy registry")
+            .push(Arc::clone(&flag));
+        tokio::spawn(relay(client, target, flag));
+    }
+
+    pub fn swallow_new(&self) {
+        self.swallow.store(true, Ordering::Release);
     }
 
     pub fn freeze_existing(&self) {
@@ -143,6 +156,11 @@ impl Proxy {
             flag.store(true, Ordering::Release);
         }
     }
+}
+
+async fn discard(mut client: TcpStream) {
+    let mut buffer = [0_u8; 512];
+    while matches!(client.read(&mut buffer).await, Ok(read) if read > 0) {}
 }
 
 async fn relay(client: TcpStream, target: (String, u16), frozen: Arc<AtomicBool>) {
