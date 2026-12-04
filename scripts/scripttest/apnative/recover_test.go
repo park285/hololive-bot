@@ -35,6 +35,9 @@ native_apply_verify_collector() { [[ -f "live-$unit" && ! -f "down-$unit" ]]; }
 `
 
 const recoverAndAccept = `
+unset -f normalize_runtime_payload_permissions native_same_window_origin native_same_window_stop native_same_window_stop_phase \
+  native_same_window_recoverable native_same_window_restore_state native_same_window_restore native_same_window_issuer \
+  restore_native_after_failed_cutover native_cutover_failed arm_native_cutover_restore
 native_recover "$failed" 3>"$CASE/recover.out"
 window_nonce="$(cat "$CASE/recover.out")"
 native_apply_close_observation
