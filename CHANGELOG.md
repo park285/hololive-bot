@@ -6,6 +6,11 @@
 
 ## 미출시
 
+## r1.2.47 - 2026-12-05
+
+- **collector 배포 도구가 Rust 세대를 받게 고침:** osaka native `--apply`는 호스트 env에서 release 경로 줄만 바꿀 수 있는데 r1.2.46이 Go 전용 줄(`GOMEMLIMIT`, `GOGC`, `GIN_MODE`)을 빼서 기준선 검사가 osaka 교체를 거부했습니다. 이 줄을 되돌렸습니다(Rust는 읽지 않음). 중앙 c의 `verify-pair`·`quiesce-verified`와 b staged 경로의 manifest 검사가 `go.goarch`만 읽어 Rust 세대를 거부하던 것도 `architecture`를 읽게 고쳤습니다. Rust 공용 PostgreSQL 단일 접속(엔드포인트 점검)은 풀린 주소를 차례로 TCP 연결해 처음 닿은 주소로 한 번만 인증하고, 로그 파일 동일성 판정은 파일 종류까지 비교합니다. migration이 없습니다. Fallback delta: none.
+- **릴리스:** 루트 VERSION 1.2.47, hololive-api 1.2.39. migration이 없습니다. osaka a(`ap-host-native-deploy.sh osaka --apply`)와 kapu d(`kapu-d-cutover.py`)를 이 릴리스의 Rust collector로 교체합니다. 중앙 c와 b는 r1.2.46 Rust 세대로 이미 교체했고 다시 배포하지 않습니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
+
 ## r1.2.46 - 2026-12-05
 
 - **collector와 PO broker를 Rust로 전환:** `hololive-collector`(수집 런타임, `healthcheck`, `hololive-collector-wrapper` 대상 바이너리)와 PO sandbox의 `po-broker`를 Rust 크레이트(`hololive-collector`, `hololive-shared`)로 옮겼습니다. DB 스키마, SQL, 리스·세대 트랜잭션 경계, 자문 잠금 키, 역할명, `hololive_*` 지표 이름, 환경 변수, 진단·준비 응답 형식은 Go와 같습니다. 이미지는 scratch 위에 고정 digest distroless 단계의 glibc 파일과 CA 번들만 얹고 `cargo auditable`로 빌드해 최종 이미지 스캔이 크레이트 목록을 읽습니다. native 산출물 manifest는 schema 2(`architecture`, `rust`)로 바뀌고 바이너리마다 Cargo.lock 해시와 패키지 식별을 ELF 섹션에 담으며, osaka 배포는 `AP_TARGET_CPU`·`AP_GLIBC_MAX`로 CPU 수준과 glibc 상한을 검사합니다. 종료 시 요청이 없는 유휴 HTTP/3 연결은 1초 유예 뒤 끊어 종료 마감을 넘기지 않습니다. migration이 없습니다. Fallback delta: none.
@@ -25,8 +30,3 @@
 
 - **`!달력`·`!스케쥴` 3:4(1080×1440) 비율 통일 및 이미지 최적화:** `!달력` 7개 테마 전체의 출력을 `!스케쥴`과 동일한 `1080×1440`(3:4 고정)으로 통일(4~6주 월별 적응형 확장·축소 레이아웃)하고, 두 카드의 JPEG 품질을 Q85(`128 KiB` 사전 버퍼)로 최적화하며 Valkey 캐시 버전을 달력 `v9`·스케줄 `v6`로 갱신했습니다. `ScheduleCardRenderer` 로컬 캐시 상한을 `128`로 늘려 사전 렌더 LRU 스래싱을 줄였고, 달력 렌더링 세마포어 직렬화 및 `FillLinear` LUT·`boxBlur` 정수 연산 최적화를 적용했습니다. `!도움말` 정적 카드 3장을 `1448×1086` 해상도를 유지한 8-bit 인덱스 팔레트 PNG(256색, `2,641 KB→172 KB`, 93.5% 절감)로 최적화하고, `!방송이력 썸네일` 다운로더에 성공 응답 전용 인메모리 LRU+TTL 캐시(`64`건/`16 MiB`/1시간)와 `singleflight` 동시 요청 병합을 추가했습니다. migration이 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.43, hololive-api 1.2.35. migration이 없습니다. hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector와 PO issuer는 바뀌지 않아 다시 배포하지 않습니다.
-
-## r1.2.42 - 2026-12-03
-
-- **`!달력`·`!스케쥴` 카드 JPEG(Q90) 전환 및 캐시 버전 갱신:** 불투명 카드 이미지인 `!달력`(캐시 `v8`)과 `!스케쥴`(캐시 `v5`) 출력을 PNG에서 `JPEG(Q90)`로 전환하고 단일 이미지 발송 MIME 타입을 `image/jpeg`로 맞춰, Valkey 캐시·Iris 전송 용량과 Waydroid KakaoTalk 이미지 디코딩·업로드 부하를 줄였습니다. migration이 없습니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.42, hololive-api 1.2.34. migration이 없습니다. hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector와 PO issuer는 바뀌지 않아 다시 배포하지 않습니다.
