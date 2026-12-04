@@ -35,7 +35,6 @@
 !hololive/hololive-collector/po-sandbox/src/*.mjs
 !scripts/build/
 !scripts/build/cross-toolchain.sh
-!scripts/build/runtime-root.sh
 
 **/*.go
 **/*.test.mjs

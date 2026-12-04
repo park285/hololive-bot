@@ -11,8 +11,6 @@ RUN chmod -R u=rwX,go=rX ./src && rm -f ./src/*.test.mjs
 
 FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS node-runtime
 
-FROM --platform=$TARGETPLATFORM gcr.io/distroless/cc-debian13@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44 AS glibc-runtime
-
 FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS broker-build
 ARG TARGETARCH
 ARG BUILDARCH
@@ -20,10 +18,7 @@ ARG CARGO_AUDITABLE_VERSION=0.7.8
 WORKDIR /workspace/hololive-bot
 COPY --link rust-toolchain.toml ./
 COPY --link scripts/build/cross-toolchain.sh /usr/local/bin/cross-toolchain
-COPY --link scripts/build/runtime-root.sh /usr/local/bin/runtime-root
-RUN cross-toolchain "$TARGETARCH" "$BUILDARCH" /usr/local/share/hololive/target.env
-COPY --from=glibc-runtime --link / /glibc-source/
-RUN runtime-root /glibc-source /runtime-root "$TARGETARCH" && rm -rf /glibc-source
+RUN cross-toolchain "$TARGETARCH" "$BUILDARCH" /usr/local/share/hololive/target.env musl
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo install --locked --version "$CARGO_AUDITABLE_VERSION" cargo-auditable
 COPY --link Cargo.toml Cargo.lock ./
@@ -43,8 +38,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     install -D -m 0755 "target/${CARGO_BUILD_TARGET}/release/po-broker" /po-broker
 RUN mkdir -p /issuer/rootfs/run/hololive-youtube-po /issuer/rootfs/tmp /issuer/rootfs/root /issuer/rootfs/var/tmp && \
     chmod 0770 /issuer/rootfs/run/hololive-youtube-po && chmod 1777 /issuer/rootfs/tmp && \
-    printf 'issuer:x:65532:1000:issuer:/tmp:/sbin/nologin\n' >/runtime-root/etc/passwd && \
-    printf 'issuer:x:1000:\n' >/runtime-root/etc/group
+    printf 'issuer:x:65532:1000:issuer:/tmp:/sbin/nologin\n' >/issuer/passwd && \
+    printf 'issuer:x:1000:\n' >/issuer/group
 
 FROM scratch
 ARG REVISION=unknown
@@ -53,7 +48,8 @@ LABEL org.opencontainers.image.title="hololive-youtube-po-sandbox" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.source="https://github.com/park285/hololive-bot"
-COPY --from=broker-build --link /runtime-root/ /
+COPY --from=broker-build --link /issuer/passwd /etc/passwd
+COPY --from=broker-build --link /issuer/group /etc/group
 COPY --from=node-runtime --link /lib/ld-musl-*.so.1 /lib/
 COPY --from=node-runtime --link /usr/lib/libgcc_s.so.1 /usr/lib/
 COPY --from=node-runtime --link /usr/lib/libstdc++.so.6* /usr/lib/

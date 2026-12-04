@@ -2,20 +2,23 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: cross-toolchain <target-arch> <build-arch> <env-file>" >&2
+  echo "usage: cross-toolchain <target-arch> <build-arch> <env-file> [gnu|musl]" >&2
   exit 2
 }
 
-(( $# == 3 )) || usage
+(( $# == 3 || $# == 4 )) || usage
 target_arch=$1
 build_arch=$2
 env_file=$3
+abi=${4:-gnu}
+[[ $abi == gnu || $abi == musl ]] || usage
 
 case "$target_arch" in
   amd64) triple=x86_64-unknown-linux-gnu gnu=x86_64-linux-gnu compiler=gcc-x86-64-linux-gnu libc=libc6-dev-amd64-cross ;;
   arm64) triple=aarch64-unknown-linux-gnu gnu=aarch64-linux-gnu compiler=gcc-aarch64-linux-gnu libc=libc6-dev-arm64-cross ;;
   *) echo "cross-toolchain: unsupported target architecture: ${target_arch}" >&2; exit 1 ;;
 esac
+triple=${triple%-gnu}-${abi}
 
 channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
 installed=$(rustc --version | cut -d ' ' -f 2)

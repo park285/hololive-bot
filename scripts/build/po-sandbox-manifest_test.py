@@ -97,5 +97,48 @@ class ImageIdentityTests(unittest.TestCase):
                 self.assertFalse(self.matches(recorded, expected))
 
 
+def elf(program_types):
+    header = bytearray(64)
+    header[:6] = b"\x7fELF\x02\x01"
+    header[0x20:0x28] = (64).to_bytes(8, "little")
+    header[0x36:0x38] = (56).to_bytes(2, "little")
+    header[0x38:0x3A] = len(program_types).to_bytes(2, "little")
+    for program_type in program_types:
+        header += program_type.to_bytes(4, "little") + bytes(52)
+    return bytes(header)
+
+
+class RootfsManifestTests(unittest.TestCase):
+    def create(self, broker):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "rootfs"
+            for name in ("app/bin/po-broker", "usr/local/bin/node", "app/po-sandbox/src/worker.mjs",
+                         "app/po-sandbox/package.json", "app/po-sandbox/package-lock.json"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(b"")
+            (root / "app/bin/po-broker").write_bytes(broker)
+            (root / "run/hololive-youtube-po").mkdir(parents=True)
+            (root / "run/hololive-youtube-po").chmod(0o770)
+            (root / "tmp").mkdir()
+            (root / "tmp").chmod(0o1777)
+            return subprocess.run([sys.executable, "-B", str(MANIFEST), "create", str(root),
+                                   str(Path(directory) / "rootfs-manifest.json"), REVISION, "amd64"],
+                                  capture_output=True, text=True, timeout=10)
+
+    def test_static_broker_is_accepted(self):
+        result = self.create(elf([6, 1, 1, 7]))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_broker_with_a_program_interpreter_is_rejected(self):
+        result = self.create(elf([6, 3, 1, 2]))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("statically linked", result.stderr)
+
+    def test_broker_that_is_not_an_elf_executable_is_rejected(self):
+        result = self.create(b"#!/bin/sh\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ELF", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
