@@ -12,11 +12,17 @@ name = "hololive_api"
 path = "src/lib.rs"
 
 [dependencies]
+envutil.workspace = true
 hololive-shared.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "signal"] }
+tracing.workspace = true
+
+[features]
+deployment-only = []
 
 [dev-dependencies]
 hololive-dbtest.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]

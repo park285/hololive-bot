@@ -147,7 +147,7 @@ impl Fragment for Quoted {
     }
 }
 
-pub trait Fragment {
+pub trait Fragment: Sync {
     fn text(&self) -> &str;
 }
 
