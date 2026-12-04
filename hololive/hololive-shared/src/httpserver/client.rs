@@ -1,7 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use http::HeaderMap;
-use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use super::{Reply, reply};
@@ -101,7 +100,9 @@ pub(super) fn authorize(expected: &str, headers: &HeaderMap) -> Option<Reply> {
             "API key required",
         ));
     }
-    if bool::from(provided.ct_eq(expected.as_bytes())) {
+    if std::str::from_utf8(provided)
+        .is_ok_and(|provided| httputil::constant_time_eq(provided, expected))
+    {
         return None;
     }
     Some(reply::error(

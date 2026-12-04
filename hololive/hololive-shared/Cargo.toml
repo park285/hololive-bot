@@ -24,6 +24,7 @@ getrandom.workspace = true
 hmac.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+httputil.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
 iris-h3.workspace = true

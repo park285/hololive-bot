@@ -12,6 +12,7 @@ envutil = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de
 workercontract = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
 iris-h3 = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
 healthprobe = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
+httputil = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 base64 = "0.23.1"
