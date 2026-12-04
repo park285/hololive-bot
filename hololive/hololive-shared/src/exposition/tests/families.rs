@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use workercontract::{MetricFamily, MetricSample, MetricType, MetricValue};
 
-use crate::exposition::{Families, Metric};
+use crate::exposition::{Families, Metric, Sources};
 use crate::logging::Stats;
 use crate::postgres::Pool;
 use crate::postgres::tests::support;
@@ -108,4 +108,30 @@ async fn pools_share_families_under_their_pool_label() {
     assert!(text.contains("# TYPE hololive_db_pool_conns gauge\n"));
     assert!(text.contains("# TYPE hololive_db_pool_new_conns_total counter\n"));
     pool.close();
+}
+
+const GO_FAMILIES: &str = include_str!("../testdata/go_families.jsonl");
+
+fn declared(text: &str, prefix: &str) -> BTreeMap<String, String> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix(prefix))
+        .filter_map(|rest| rest.split_once(' '))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
+#[test]
+fn runtime_families_match_the_go_metrics_server_without_go_runtime_series() {
+    let text = String::from_utf8(Sources::default().gather().render()).expect("utf-8");
+    let (help, kind) = (declared(&text, "# HELP "), declared(&text, "# TYPE "));
+    let mut expected_help = BTreeMap::new();
+    let mut expected_kind = BTreeMap::new();
+    for line in GO_FAMILIES.lines() {
+        let row: serde_json::Value = serde_json::from_str(line).expect("golden row");
+        let name = row["name"].as_str().expect("name").to_owned();
+        expected_help.insert(name.clone(), row["help"].as_str().expect("help").to_owned());
+        expected_kind.insert(name, row["type"].as_str().expect("type").to_owned());
+    }
+    assert_eq!(kind, expected_kind);
+    assert_eq!(help, expected_help);
 }

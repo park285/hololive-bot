@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +13,7 @@ use rcgen::{
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::exposition::Sources;
@@ -55,7 +56,7 @@ fn identity(metrics_addr: &str) -> Identity {
             port: 0,
             api_key: KEY.to_owned(),
             http_transports: vec!["h3".to_owned()],
-            h3_addr: "127.0.0.1:0".to_owned(),
+            h3_addr: ":0".to_owned(),
             h3_cert_file: cert_file,
             h3_key_file: key_file,
             short_link_addr: String::new(),
@@ -71,10 +72,12 @@ fn write(directory: &Path, name: &str, contents: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn slow() -> Extra {
-    Arc::new(|parts: &Parts| -> Option<ReplyFuture> {
+fn slow(entered: Arc<Notify>) -> Extra {
+    Arc::new(move |parts: &Parts| -> Option<ReplyFuture> {
+        let entered = Arc::clone(&entered);
         (parts.uri.path() == "/slow").then(|| -> ReplyFuture {
-            Box::pin(async {
+            Box::pin(async move {
+                entered.notify_one();
                 tokio::time::sleep(Duration::from_secs(30)).await;
                 crate::httpserver::not_found()
             })
@@ -82,21 +85,22 @@ fn slow() -> Extra {
     })
 }
 
-fn bound(identity: &Identity) -> Bound {
+fn bound(identity: &Identity, entered: &Arc<Notify>) -> Bound {
     let metrics = Sources::default().metrics();
     let router = Router::runtime(
         Arc::new(Health::new("fixture")),
         metrics.clone(),
         RuntimeRoutes {
             api_key: KEY.to_owned(),
-            extra: Some(slow()),
+            extra: Some(slow(Arc::clone(entered))),
             ..RuntimeRoutes::default()
         },
     );
     Bound::bind(&identity.settings, router, metrics).expect("bind servers")
 }
 
-fn client(identity: &Identity, address: SocketAddr) -> iris_h3::Client {
+fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, bound.port()));
     let roots = iris_h3::parse_roots(identity.authority.as_bytes()).expect("roots");
     let config =
         iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK).expect("client config");
@@ -143,7 +147,7 @@ async fn tcp_get(address: SocketAddr, path: &str, key: Option<&str>) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runtime_servers_answer_over_h3_and_tcp_then_drain() {
     let identity = identity("127.0.0.1:0");
-    let bound = bound(&identity);
+    let bound = bound(&identity, &Arc::new(Notify::new()));
     let (h3, metrics) = (bound.h3_addr(), bound.metrics_addr().expect("metrics addr"));
     let running = bound.start();
     let client = client(&identity, h3);
@@ -173,7 +177,8 @@ async fn runtime_servers_answer_over_h3_and_tcp_then_drain() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_reports_requests_still_running_at_the_deadline() {
     let identity = identity("");
-    let bound = bound(&identity);
+    let entered = Arc::new(Notify::new());
+    let bound = bound(&identity, &entered);
     assert_eq!(bound.metrics_addr(), None);
     let h3 = bound.h3_addr();
     let running = bound.start();
@@ -182,7 +187,7 @@ async fn shutdown_reports_requests_still_running_at_the_deadline() {
         let client = Arc::clone(&client);
         tokio::spawn(async move { get(&client, "/slow").await })
     };
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    entered.notified().await;
     let deadline = Instant::now() + Duration::from_millis(300);
     let failure = running.shutdown(deadline).await.expect_err("busy shutdown");
     assert_eq!(
@@ -190,6 +195,21 @@ async fn shutdown_reports_requests_still_running_at_the_deadline() {
         "HTTP/3 server shutdown failed: context deadline exceeded"
     );
     pending.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn idle_connections_do_not_fail_a_shutdown_past_its_deadline() {
+    let identity = identity("");
+    let bound = bound(&identity, &Arc::new(Notify::new()));
+    let h3 = bound.h3_addr();
+    let running = bound.start();
+    let client = client(&identity, h3);
+    let (status, _, _) = get(&client, "/health").await;
+    assert_eq!(status, StatusCode::OK);
+    running
+        .shutdown(Instant::now())
+        .await
+        .expect("idle shutdown");
 }
 
 #[test]
