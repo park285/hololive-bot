@@ -20,6 +20,7 @@ regex = "1.13.2"
 time = "0.3.55"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 hmac = "0.13.0"
+http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.0", default-features = false }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }

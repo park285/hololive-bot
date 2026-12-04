@@ -589,6 +589,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.3",
  "hmac",
+ "http",
  "jsonv",
  "postgres-protocol",
  "regex",

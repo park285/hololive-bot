@@ -1,9 +1,9 @@
+mod golden;
+
 use envutil::Env;
 
 use crate::postgres::Password;
-use crate::settings::{
-    LoggingSettings, PostgresSettings, SslModeError, validate_postgres_ssl_mode,
-};
+use crate::settings::{LoggingSettings, PostgresSettings};
 
 fn env(vars: &[(&str, &str)]) -> Env {
     Env::from_vars(vars.iter().copied())
@@ -67,36 +67,6 @@ fn every_invalid_key_is_reported_without_its_value() {
     assert!(message.starts_with("load postgres config: "));
     assert!(message.contains("POSTGRES_PORT"));
     assert!(!message.contains("s3cr3t-value"));
-}
-
-#[test]
-fn ssl_modes_follow_the_runtime_policy() {
-    for mode in [
-        "disable",
-        "allow",
-        "prefer",
-        "require",
-        "verify-ca",
-        "verify-full",
-    ] {
-        assert_eq!(validate_postgres_ssl_mode("development", mode), Ok(()));
-    }
-    assert_eq!(
-        validate_postgres_ssl_mode(" Production ", " VERIFY-FULL "),
-        Ok(())
-    );
-    assert_eq!(
-        validate_postgres_ssl_mode("production", " "),
-        Err(SslModeError::Required)
-    );
-    assert_eq!(
-        validate_postgres_ssl_mode("development", "invalid").map_err(|error| error.to_string()),
-        Err("invalid POSTGRES_SSLMODE: invalid".to_owned())
-    );
-    assert_eq!(
-        validate_postgres_ssl_mode("production", "require").map_err(|error| error.to_string()),
-        Err("POSTGRES_SSLMODE=require is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT".to_owned())
-    );
 }
 
 #[test]

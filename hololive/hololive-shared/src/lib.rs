@@ -1,8 +1,11 @@
 pub mod database;
+pub mod failure;
+pub mod godur;
 pub mod goflag;
 pub mod logging;
 pub mod migration;
 pub mod postgres;
 pub mod privacylog;
+pub mod runtimepolicy;
 pub mod settings;
 pub mod sqlsplit;

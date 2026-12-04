@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::fmt;
+use std::num::IntErrorKind;
 
 use envutil::Env;
 
@@ -12,6 +13,9 @@ pub struct Strict<'a> {
 pub enum EnvError {
     Invalid(envutil::Error),
     NotUtf8(String),
+    Int64 { key: String, cause: &'static str },
+    Duration { key: String, cause: &'static str },
+    DurationRange(String),
 }
 
 impl fmt::Display for EnvError {
@@ -19,8 +23,73 @@ impl fmt::Display for EnvError {
         match self {
             Self::Invalid(source) => source.fmt(f),
             Self::NotUtf8(key) => write!(f, "envutil: env {key} is not valid UTF-8"),
+            Self::Int64 { key, cause } => write!(f, "envutil: invalid int64 env {key} ({cause})"),
+            Self::Duration { key, cause } => {
+                write!(
+                    f,
+                    "read int64 env: envutil: invalid int64 env {key} ({cause})"
+                )
+            }
+            Self::DurationRange(key) => write!(
+                f,
+                "parse environment variable {key} as duration: value is out of range"
+            ),
         }
     }
+}
+
+impl std::error::Error for EnvError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Seconds,
+    Millis,
+}
+
+impl Unit {
+    const fn nanos(self) -> i64 {
+        match self {
+            Self::Seconds => 1_000_000_000,
+            Self::Millis => 1_000_000,
+        }
+    }
+}
+
+pub fn int64(env: &Env, key: &str, default: i64) -> Result<i64, EnvError> {
+    parse_int64(env, key, default).map_err(|cause| EnvError::Int64 {
+        key: key.to_owned(),
+        cause,
+    })
+}
+
+pub fn strict_duration_unit(
+    env: &Env,
+    key: &str,
+    default: time::Duration,
+    unit: Unit,
+) -> Result<time::Duration, EnvError> {
+    let fallback =
+        i64::try_from(default.whole_nanoseconds() / i128::from(unit.nanos())).unwrap_or(i64::MAX);
+    let value = parse_int64(env, key, fallback).map_err(|cause| EnvError::Duration {
+        key: key.to_owned(),
+        cause,
+    })?;
+    if value > i64::MAX / unit.nanos() || value < i64::MIN / unit.nanos() {
+        return Err(EnvError::DurationRange(key.to_owned()));
+    }
+    Ok(time::Duration::nanoseconds(value * unit.nanos()))
+}
+
+fn parse_int64(env: &Env, key: &str, default: i64) -> Result<i64, &'static str> {
+    let text = env.string(key, "").map_err(|_| "not valid UTF-8")?;
+    if text.is_empty() {
+        return Ok(default);
+    }
+    text.parse()
+        .map_err(|error: std::num::ParseIntError| match error.kind() {
+            IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => "value out of range",
+            _ => "invalid syntax",
+        })
 }
 
 impl<'a> Strict<'a> {
@@ -50,6 +119,21 @@ impl<'a> Strict<'a> {
 
     pub fn int(&mut self, key: &str, default: i64) -> i64 {
         let value = self.env.int(key, default).map_err(EnvError::Invalid);
+        self.keep(value)
+    }
+
+    pub fn int64(&mut self, key: &str, default: i64) -> i64 {
+        let value = int64(self.env, key, default);
+        self.keep(value)
+    }
+
+    pub fn seconds(&mut self, key: &str, default: time::Duration) -> time::Duration {
+        let value = strict_duration_unit(self.env, key, default, Unit::Seconds);
+        self.keep(value)
+    }
+
+    pub fn millis(&mut self, key: &str, default: time::Duration) -> time::Duration {
+        let value = strict_duration_unit(self.env, key, default, Unit::Millis);
         self.keep(value)
     }
 
