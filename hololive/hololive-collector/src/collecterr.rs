@@ -146,6 +146,13 @@ impl CollectError {
         }
     }
 
+    pub fn describe(source: &(dyn StdError + 'static)) -> Self {
+        Self {
+            kind: classify_chain(source),
+            cause: Cause::Message(chain_text(source)),
+        }
+    }
+
     pub fn classify(source: impl Into<BoxError>) -> Self {
         match source.into().downcast::<Self>() {
             Ok(typed) => *typed,

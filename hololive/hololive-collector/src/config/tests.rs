@@ -56,7 +56,7 @@ fn env_with(overrides: &[(&str, &str)]) -> Env {
     Env::from_vars(vars)
 }
 
-fn fixture_config() -> Config {
+pub fn fixture_config() -> Config {
     let (_, policy) = load_profile(&env_with(&[])).expect("profile fixture");
     let limits = super::EnvLimits::from_env(&Env::from_vars::<&str, &str>([])).expect("limits");
     Config {
