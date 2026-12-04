@@ -18,6 +18,7 @@ pub enum ConfigError {
     QueryExecModeInvalid,
     QueryExecModeUnsupported(&'static str),
     RuntimeParamInvalid,
+    StartupOptionsInvalid,
     MaxConnsRequired,
     MinConnsAboveMax { min: usize, max: usize },
     DurationsRequired,
@@ -43,6 +44,9 @@ impl ConfigError {
             }
             Self::RuntimeParamInvalid => {
                 "postgres: runtime parameter names must be ASCII identifiers and values must not hold NUL"
+            }
+            Self::StartupOptionsInvalid => {
+                "postgres: startup options accept only -c name=value and --name=value settings"
             }
             Self::MaxConnsRequired => "postgres: pool requires positive max conns",
             Self::DurationsRequired => {

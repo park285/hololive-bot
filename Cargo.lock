@@ -304,12 +304,16 @@ dependencies = [
 name = "hololive-shared"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "deadpool",
  "deadpool-postgres",
+ "hmac",
  "postgres-protocol",
  "rustls",
  "serde_json",
  "sha2",
+ "stringprep",
+ "subtle",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",

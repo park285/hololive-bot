@@ -61,3 +61,41 @@ fn statement_asset_rejects_placeholders() {
 fn empty_asset_panics() {
     let _ = Statement::asset(" \n\t");
 }
+
+#[test]
+fn positional_templates_fill_each_verb_once_without_rescanning_values() {
+    let template = Template::asset("GRANT %s TO %s CONNECTION LIMIT %d\n");
+    let values: [&dyn crate::postgres::Fragment; 3] = [
+        &Template::asset("\"a%s{{b}}\""),
+        &Template::asset("\"role\""),
+        &Template::asset("7"),
+    ];
+    let statement = template.with_positional(&values);
+    assert_eq!(
+        statement.sql(),
+        "GRANT \"a%s{{b}}\" TO \"role\" CONNECTION LIMIT 7"
+    );
+    assert_eq!(
+        Template::asset("SELECT 1").with_positional(&[]).sql(),
+        "SELECT 1"
+    );
+}
+
+#[test]
+#[should_panic(expected = "SQL template has more verbs than values")]
+fn positional_templates_reject_missing_values() {
+    let _ = Template::asset("GRANT %s TO %s").with_positional(&[&Template::asset("a")]);
+}
+
+#[test]
+#[should_panic(expected = "SQL template has fewer verbs than values")]
+fn positional_templates_reject_extra_values() {
+    let _ = Template::asset("DROP ROLE %s")
+        .with_positional(&[&Template::asset("a"), &Template::asset("b")]);
+}
+
+#[test]
+#[should_panic(expected = "unsupported verb in SQL template")]
+fn positional_templates_reject_unknown_verbs() {
+    let _ = Template::asset("SELECT %q").with_positional(&[&Template::asset("a")]);
+}

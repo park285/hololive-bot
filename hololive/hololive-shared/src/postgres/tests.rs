@@ -184,6 +184,63 @@ fn runtime_params_become_escaped_startup_options() {
 }
 
 #[test]
+fn startup_options_become_runtime_params() {
+    let params = RuntimeParams::default()
+        .with_startup_options(
+            r"  -c default_transaction_read_only=on -csearch_path=decoy,public --statement-timeout=5s -c application_name=a\ b\\c ",
+        )
+        .expect("libpq option forms");
+    let expected = RuntimeParams::default()
+        .set("default_transaction_read_only", "on")
+        .and_then(|params| params.set("search_path", "decoy,public"))
+        .and_then(|params| params.set("statement_timeout", "5s"))
+        .and_then(|params| params.set("application_name", r"a b\c"))
+        .expect("expected params");
+    assert_eq!(params, expected);
+    assert_eq!(
+        RuntimeParams::default().with_startup_options(" \t"),
+        Ok(RuntimeParams::default())
+    );
+    for malformed in ["-c", "-x name=value", "name=value", "-c name"] {
+        assert_eq!(
+            RuntimeParams::default().with_startup_options(malformed),
+            Err(ConfigError::StartupOptionsInvalid),
+            "{malformed}"
+        );
+    }
+    for invalid_name in ["--=value", r"-c bad\ name=1"] {
+        assert_eq!(
+            RuntimeParams::default().with_startup_options(invalid_name),
+            Err(ConfigError::RuntimeParamInvalid),
+            "{invalid_name}"
+        );
+    }
+}
+
+#[test]
+fn rendered_startup_options_parse_back_to_the_same_params() {
+    let values = [
+        "plain",
+        "two words",
+        r"back\slash",
+        "tab\tnew\nline",
+        " edge ",
+        "=equals=",
+        "-c",
+    ];
+    for value in values {
+        let params = RuntimeParams::default()
+            .set("search_path", value)
+            .and_then(|params| params.set("work_mem", "64kB"))
+            .expect("valid params");
+        let reparsed = RuntimeParams::default()
+            .with_startup_options(&params.options())
+            .expect("rendered options parse");
+        assert_eq!(reparsed, params, "{value:?}");
+    }
+}
+
+#[test]
 fn debug_output_never_reveals_the_password() {
     let config = sample_config(Tls::Disable);
     let rendered = format!("{config:?}");

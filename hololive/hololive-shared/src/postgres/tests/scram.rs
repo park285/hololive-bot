@@ -4,7 +4,8 @@ use tokio_postgres::NoTls;
 
 use super::support;
 use crate::postgres::{
-    ConfigError, Error, Password, Pool, Querier, SqlState, Statement, scram_verifier,
+    ConfigError, Error, Password, Pool, Querier, SqlState, Statement, StoredVerifierError,
+    scram_equivalent, scram_verifier, scram_verifier_matches,
 };
 
 #[test]
@@ -99,4 +100,112 @@ async fn server_authenticates_a_role_created_from_the_verifier() {
         .batch_execute(&format!("DROP ROLE {role}"))
         .await
         .expect("drop role");
+}
+
+#[test]
+fn equivalent_passwords_follow_saslprep() {
+    assert!(scram_equivalent(
+        "isolated equivalent",
+        "isolated\u{a0}equivalent"
+    ));
+    assert!(scram_equivalent("same", "same"));
+    assert!(!scram_equivalent("same", "Same"));
+    assert!(scram_equivalent("ctl\u{7}raw", "ctl\u{7}raw"));
+}
+
+#[test]
+fn stored_verifiers_reject_malformed_or_unbounded_input() {
+    let verifier = scram_verifier("fixture authentication phrase").expect("verifier");
+    assert_eq!(
+        scram_verifier_matches("fixture authentication phrase", &verifier),
+        Ok(true)
+    );
+    assert_eq!(scram_verifier_matches("other phrase", &verifier), Ok(false));
+    assert_eq!(scram_verifier_matches("x", "md5abcdef"), Ok(false));
+    assert_eq!(scram_verifier_matches("x", ""), Ok(false));
+    let cut = verifier.rfind(':').expect("server key separator");
+    let tampered = [&verifier[..=cut], &"A".repeat(43), "="].concat();
+    assert_eq!(
+        scram_verifier_matches("fixture authentication phrase", &tampered),
+        Ok(false)
+    );
+    let excessive = verifier.replacen("$4096:", "$10000001:", 1);
+    assert_eq!(
+        scram_verifier_matches("fixture authentication phrase", &excessive),
+        Err(StoredVerifierError::Iterations)
+    );
+}
+
+#[test]
+fn stored_verifier_fields_are_validated() {
+    let verifier = scram_verifier("fixture authentication phrase").expect("verifier");
+    let cases = [
+        (
+            "SCRAM-SHA-256$4096:c2FsdA==",
+            StoredVerifierError::Malformed,
+        ),
+        ("SCRAM-SHA-256$4096$a:b", StoredVerifierError::Malformed),
+        (
+            "SCRAM-SHA-256$0:c2FsdA==$a:b",
+            StoredVerifierError::Iterations,
+        ),
+        (
+            "SCRAM-SHA-256$-1:c2FsdA==$a:b",
+            StoredVerifierError::Iterations,
+        ),
+        ("SCRAM-SHA-256$4096:$a:b", StoredVerifierError::Salt),
+        ("SCRAM-SHA-256$4096:!!$a:b", StoredVerifierError::Salt),
+        (
+            "SCRAM-SHA-256$4096:c2FsdA==$c2hvcnQ=:b",
+            StoredVerifierError::StoredKey,
+        ),
+    ];
+    for (verifier, expected) in cases {
+        assert_eq!(
+            scram_verifier_matches("x", verifier),
+            Err(expected),
+            "{verifier}"
+        );
+    }
+    let stored_end = verifier.rfind(':').expect("stored key end");
+    let short_server = [&verifier[..=stored_end], "c2hvcnQ="].concat();
+    assert_eq!(
+        scram_verifier_matches("x", &short_server),
+        Err(StoredVerifierError::ServerKey)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stored_verifiers_match_server_generated_ones() {
+    let admin = admin().await;
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let role = format!("scram_match_{nanos}");
+    let password = "server generated phrase";
+    admin
+        .batch_execute(&format!(
+            "SET scram_iterations = 5003; SET password_encryption = 'scram-sha-256'; CREATE ROLE {role} PASSWORD '{password}'"
+        ))
+        .await
+        .expect("create role");
+    let stored: String = admin
+        .query_one(
+            "SELECT rolpassword FROM pg_authid WHERE rolname = $1",
+            &[&role],
+        )
+        .await
+        .expect("stored verifier")
+        .get(0);
+    admin
+        .batch_execute(&format!("DROP ROLE {role}"))
+        .await
+        .expect("drop role");
+    assert!(stored.starts_with("SCRAM-SHA-256$5003:"), "{stored}");
+    assert_eq!(scram_verifier_matches(password, &stored), Ok(true));
+    assert_eq!(
+        scram_verifier_matches("server generated phrasE", &stored),
+        Ok(false)
+    );
 }

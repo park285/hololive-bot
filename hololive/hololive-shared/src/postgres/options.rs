@@ -66,6 +66,27 @@ impl RuntimeParams {
         Ok(self)
     }
 
+    pub fn with_startup_options(mut self, raw: &str) -> Result<Self, ConfigError> {
+        let mut tokens = startup_tokens(raw).into_iter();
+        while let Some(token) = tokens.next() {
+            let inline = token.strip_prefix("--").or_else(|| {
+                token
+                    .strip_prefix("-c")
+                    .filter(|setting| !setting.is_empty())
+            });
+            let setting = match inline {
+                Some(setting) => setting.to_owned(),
+                None if token == "-c" => tokens.next().ok_or(ConfigError::StartupOptionsInvalid)?,
+                None => return Err(ConfigError::StartupOptionsInvalid),
+            };
+            let (name, value) = setting
+                .split_once('=')
+                .ok_or(ConfigError::StartupOptionsInvalid)?;
+            self = self.set(&name.replace('-', "_"), value)?;
+        }
+        Ok(self)
+    }
+
     pub(super) fn options(&self) -> String {
         let mut options = String::new();
         for (name, value) in self
@@ -93,6 +114,27 @@ impl RuntimeParams {
             config.options(&options);
         }
     }
+}
+
+fn startup_tokens(raw: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut characters = raw.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => current.extend(characters.next()),
+            space if space.is_ascii_whitespace() => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            other => current.push(other),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
 }
 
 fn push_escaped(options: &mut String, value: &str) {

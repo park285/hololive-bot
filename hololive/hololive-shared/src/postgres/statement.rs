@@ -44,6 +44,36 @@ impl Template {
         self.replace(placeholder, token)
     }
 
+    pub fn with_positional(&self, values: &[&dyn Fragment]) -> Statement {
+        assert!(
+            !has_placeholder(self.0.as_bytes()),
+            "named placeholder in positional SQL template"
+        );
+        let capacity = self.0.len() + values.iter().map(|value| value.text().len()).sum::<usize>();
+        let mut filled = String::with_capacity(capacity);
+        let mut values = values.iter();
+        let mut rest: &str = &self.0;
+        while let Some(index) = rest.find('%') {
+            let (head, verb) = rest.split_at(index);
+            assert!(
+                matches!(verb.as_bytes().get(1), Some(b's' | b'd')),
+                "unsupported verb in SQL template"
+            );
+            let value = values
+                .next()
+                .expect("SQL template has more verbs than values");
+            filled.push_str(head);
+            filled.push_str(value.text());
+            rest = &verb[2..];
+        }
+        assert!(
+            values.next().is_none(),
+            "SQL template has fewer verbs than values"
+        );
+        filled.push_str(rest);
+        Statement(Cow::Owned(filled))
+    }
+
     pub fn finish(self) -> Statement {
         assert!(
             !has_placeholder(self.0.as_bytes()),

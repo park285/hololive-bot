@@ -11,11 +11,15 @@ name = "hololive_shared"
 path = "src/lib.rs"
 
 [dependencies]
+base64.workspace = true
 deadpool.workspace = true
 deadpool-postgres.workspace = true
+hmac.workspace = true
 postgres-protocol.workspace = true
 rustls.workspace = true
 sha2.workspace = true
+stringprep.workspace = true
+subtle.workspace = true
 tokio.workspace = true
 tokio-postgres.workspace = true
 tokio-postgres-rustls.workspace = true

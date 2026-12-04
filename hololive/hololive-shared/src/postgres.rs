@@ -14,7 +14,7 @@ pub use lease::{Lease, Querier, Target, Tx, TxOptions};
 pub use metrics::{PoolMetric, PoolMetricKind};
 pub use options::{AcquirePolicy, CancelPolicy, Options, PoolOptions, RuntimeParams};
 pub use pool::Pool;
-pub use scram::scram_verifier;
+pub use scram::{StoredVerifierError, scram_equivalent, scram_verifier, scram_verifier_matches};
 pub use statement::{Fragment, Statement, Template};
 pub use tokio_postgres::error::SqlState;
 pub use tokio_postgres::types::ToSql;
