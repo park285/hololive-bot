@@ -215,6 +215,38 @@ impl FailureClass {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DurableTuple(FailureTuple);
+
+impl DurableTuple {
+    pub const INTERNAL: Self = Self(tuple(
+        CollectionErrorCode::InternalInvariant,
+        FailureClass::Internal,
+    ));
+
+    pub const COLLECTION_TIMEOUT: Self = Self(tuple(
+        CollectionErrorCode::CollectionTimeout,
+        FailureClass::Timeout,
+    ));
+
+    pub const COLLECTION_TRANSIENT: Self = Self(tuple(
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+    ));
+
+    pub fn new(code: CollectionErrorCode, class: FailureClass) -> Option<Self> {
+        valid_durable_failure_tuple(code, class).then_some(Self(tuple(code, class)))
+    }
+
+    pub const fn code(self) -> CollectionErrorCode {
+        self.0.code
+    }
+
+    pub const fn class(self) -> FailureClass {
+        self.0.class
+    }
+}
+
 pub fn valid_durable_failure_tuple(code: CollectionErrorCode, class: FailureClass) -> bool {
     let candidate = tuple(code, class);
     DEFER_FAILURE_TUPLES.contains(&candidate) || COMPLETE_ERROR_FAILURE_TUPLES.contains(&candidate)
@@ -285,6 +317,25 @@ impl FailureDiagnostic {
             class,
             detail: detail.to_owned(),
         })
+    }
+
+    pub fn storable(tuple: DurableTuple, detail: &str) -> Self {
+        let cleaned = detail.replace('\0', "\u{FFFD}");
+        let mut cut = cleaned.len().min(MAX_FAILURE_DETAIL_BYTES);
+        while !cleaned.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let trimmed = cleaned[..cut].trim();
+        let detail = if trimmed.is_empty() {
+            tuple.code().as_str()
+        } else {
+            trimmed
+        };
+        Self {
+            code: tuple.code(),
+            class: tuple.class(),
+            detail: detail.to_owned(),
+        }
     }
 
     pub const fn code(&self) -> CollectionErrorCode {

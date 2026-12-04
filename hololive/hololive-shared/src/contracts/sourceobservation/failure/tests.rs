@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 
 use super::{
-    COMPLETE_ERROR_FAILURE_TUPLES, CollectionErrorCode, DEFER_FAILURE_TUPLES, FailureClass,
-    FailureDiagnostic, FailureError, RELEASABLE_COLLECTION_ERROR_CODES, TerminalTransition,
+    COMPLETE_ERROR_FAILURE_TUPLES, CollectionErrorCode, DEFER_FAILURE_TUPLES, DurableTuple,
+    FailureClass, FailureDiagnostic, FailureError, RELEASABLE_COLLECTION_ERROR_CODES,
+    TerminalTransition,
 };
 
 const GOLDEN: &str = include_str!("testdata/go.jsonl");
@@ -232,5 +233,29 @@ fn transitions_follow_the_code_partition() {
             "validate failure diagnostic: code \"observation_collision\" is not deferable"
                 .to_owned()
         )
+    );
+}
+
+#[test]
+fn storable_diagnostics_keep_the_durable_tuple() {
+    let tuple = DurableTuple::new(
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+    )
+    .expect("durable");
+    let nul = FailureDiagnostic::storable(tuple, " nul\0inside ");
+    assert_eq!(
+        (nul.code(), nul.detail()),
+        (CollectionErrorCode::CollectionFailed, "nul\u{FFFD}inside")
+    );
+    assert_eq!(
+        FailureDiagnostic::storable(tuple, "  ").detail(),
+        "collection_failed"
+    );
+    let long = FailureDiagnostic::storable(tuple, &format!("a{}", "가".repeat(700)));
+    assert_eq!(long.detail().len(), 2047);
+    assert_eq!(
+        DurableTuple::new(CollectionErrorCode::CollectionFailed, FailureClass::Timeout),
+        None
     );
 }

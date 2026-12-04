@@ -27,8 +27,8 @@ pub use coverage::{
 pub use envelope::Envelope;
 pub use error::ObservationError;
 pub use failure::{
-    COMPLETE_ERROR_FAILURE_TUPLES, CollectionErrorCode, DEFER_FAILURE_TUPLES, FailureClass,
-    FailureDiagnostic, FailureError, FailureTuple, RELEASABLE_COLLECTION_ERROR_CODES,
+    COMPLETE_ERROR_FAILURE_TUPLES, CollectionErrorCode, DEFER_FAILURE_TUPLES, DurableTuple,
+    FailureClass, FailureDiagnostic, FailureError, FailureTuple, RELEASABLE_COLLECTION_ERROR_CODES,
     TerminalTransition, valid_durable_failure_tuple,
 };
 pub use lists::{
