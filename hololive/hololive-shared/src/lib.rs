@@ -8,6 +8,7 @@ pub mod goflag;
 pub mod health;
 pub mod httpclientmetrics;
 pub mod httpserver;
+pub mod jsonsyntax;
 pub mod lifecycle;
 pub mod logging;
 pub mod migration;

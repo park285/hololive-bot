@@ -5,49 +5,26 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use jsonv::{Member, Object, Value};
+use serde::Serialize;
 
 use crate::godur;
 
 const DEFAULT_VERSION: &str = "dev";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Component {
     pub ready: bool,
     pub degraded: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Response {
     pub status: &'static str,
     pub version: String,
     pub uptime: String,
     pub goroutines: usize,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub components: BTreeMap<String, Component>,
-}
-
-impl Response {
-    pub fn to_json(&self) -> Value {
-        let mut members = vec![
-            Member::new("status", Value::String(self.status.to_owned())),
-            Member::new("version", Value::String(self.version.clone())),
-            Member::new("uptime", Value::String(self.uptime.clone())),
-            Member::new("goroutines", Value::Uint(self.goroutines as u64)),
-        ];
-        if !self.components.is_empty() {
-            let components = self.components.iter().map(|(name, component)| {
-                Member::new(
-                    name.clone(),
-                    Object::with([
-                        Member::new("ready", Value::Bool(component.ready)),
-                        Member::new("degraded", Value::Bool(component.degraded)),
-                    ]),
-                )
-            });
-            members.push(Member::new("components", Object::with(components)));
-        }
-        Value::Object(Object::with(members))
-    }
 }
 
 pub struct Health {

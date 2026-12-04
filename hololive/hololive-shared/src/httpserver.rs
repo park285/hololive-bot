@@ -186,7 +186,7 @@ impl Router {
             return None;
         };
         let reply = match (path, ready, internal_ready) {
-            ("/health", _, _) => json(StatusCode::OK, &health.response().to_json()),
+            ("/health", _, _) => json(StatusCode::OK, &health.response()),
             ("/ready", Some(ready), _) => ready().await,
             ("/ready", None, _) => {
                 let (response, ready) = health.readiness();
@@ -195,7 +195,7 @@ impl Router {
                 } else {
                     StatusCode::SERVICE_UNAVAILABLE
                 };
-                json(status, &response.to_json())
+                json(status, &response)
             }
             ("/internal/ready", _, Some(internal)) => match self.reject(headers) {
                 Some(rejected) => rejected,

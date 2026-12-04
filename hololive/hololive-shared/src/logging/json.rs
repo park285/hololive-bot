@@ -59,7 +59,7 @@ pub(super) fn float(out: &mut Vec<u8>, value: f64) {
         });
         return;
     }
-    if let Some(text) = jsonv::format_float(value) {
+    if let Some(text) = super::float::shortest(value) {
         out.extend_from_slice(text.as_bytes());
         return;
     }

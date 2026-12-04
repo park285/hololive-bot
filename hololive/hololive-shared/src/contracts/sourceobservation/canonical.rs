@@ -4,7 +4,7 @@ mod tests;
 use std::error::Error;
 use std::fmt;
 
-use jsonv::{Invalid, Member, Number, Object, Value};
+use crate::jsonsyntax::{self, Node};
 
 pub const CANONICAL_JSON_PROFILE_V1: &str = "source-observation-canonical-json-v1";
 pub const MAX_PAYLOAD_BYTES: usize = 1 << 20;
@@ -46,12 +46,7 @@ pub fn canonicalize_json(raw: &[u8]) -> Result<String, CanonicalError> {
         return Err(CanonicalError::TooLarge);
     }
     let text = std::str::from_utf8(raw).map_err(|_| CanonicalError::Invalid)?;
-    let value = jsonv::parse_numbers(text, |number| {
-        canonical_number(number.as_str())
-            .map(|canonical| Value::Number(Number::new(canonical)))
-            .ok_or(Invalid)
-    })
-    .map_err(|Invalid| CanonicalError::Invalid)?;
+    let value = jsonsyntax::parse(text, canonical_number).map_err(|_| CanonicalError::Invalid)?;
     let mut canonical = String::with_capacity(raw.len());
     write_value(&mut canonical, &value);
     if canonical.len() > MAX_PAYLOAD_BYTES {
@@ -60,16 +55,13 @@ pub fn canonicalize_json(raw: &[u8]) -> Result<String, CanonicalError> {
     Ok(canonical)
 }
 
-fn write_value(out: &mut String, value: &Value) {
+fn write_value(out: &mut String, value: &Node) {
     match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
-        Value::String(text) => write_string(out, text),
-        Value::Number(number) => out.push_str(number.as_str()),
-        Value::Int(number) => out.push_str(&number.to_string()),
-        Value::Uint(number) => out.push_str(&number.to_string()),
-        Value::Float(number) => out.push_str(&jsonv::format_float(*number).unwrap_or_default()),
-        Value::Array(items) => {
+        Node::Null => out.push_str("null"),
+        Node::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
+        Node::String(text) => write_string(out, text),
+        Node::Number(number) => out.push_str(number),
+        Node::Array(items) => {
             out.push('[');
             for (index, item) in items.iter().enumerate() {
                 if index > 0 {
@@ -79,21 +71,21 @@ fn write_value(out: &mut String, value: &Value) {
             }
             out.push(']');
         }
-        Value::Object(object) => write_object(out, object),
+        Node::Object(members) => write_object(out, members),
     }
 }
 
-fn write_object(out: &mut String, object: &Object) {
-    let mut members: Vec<&Member> = object.members().iter().collect();
-    members.sort_by(|left, right| left.name.encode_utf16().cmp(right.name.encode_utf16()));
+fn write_object(out: &mut String, members: &[(String, Node)]) {
+    let mut sorted: Vec<&(String, Node)> = members.iter().collect();
+    sorted.sort_by(|left, right| left.0.encode_utf16().cmp(right.0.encode_utf16()));
     out.push('{');
-    for (index, member) in members.into_iter().enumerate() {
+    for (index, (name, value)) in sorted.into_iter().enumerate() {
         if index > 0 {
             out.push(',');
         }
-        write_string(out, &member.name);
+        write_string(out, name);
         out.push(':');
-        write_value(out, &member.value);
+        write_value(out, value);
     }
     out.push('}');
 }

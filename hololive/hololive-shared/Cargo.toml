@@ -28,7 +28,6 @@ httputil.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
 iris-h3.workspace = true
-jsonv.workspace = true
 postgres-protocol.workspace = true
 regex.workspace = true
 rustls.workspace = true

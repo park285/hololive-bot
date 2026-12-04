@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use flate2::read::GzDecoder;
 use http::request::Parts;
 use http::{Method, Request, StatusCode};
-use jsonv::{Member, Object};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::health::Health;
@@ -93,14 +93,20 @@ fn extra() -> Extra {
             }
             "/escape" => Some(fixed(crate::httpserver::json(
                 StatusCode::BAD_REQUEST,
-                &jsonv::Value::Object(Object::with([
-                    Member::new("error", jsonv::Value::String("<a & b>".to_owned())),
-                    Member::new("detail", jsonv::Value::String("x".to_owned())),
-                ])),
+                &Escaped {
+                    error: "<a & b>",
+                    detail: "x",
+                },
             ))),
             _ => None,
         }
     })
+}
+
+#[derive(Serialize)]
+struct Escaped {
+    error: &'static str,
+    detail: &'static str,
 }
 
 fn metrics() -> Metrics {

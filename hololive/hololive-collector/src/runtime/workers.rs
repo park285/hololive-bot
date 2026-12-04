@@ -4,8 +4,8 @@ use std::time::SystemTime;
 use hololive_shared::failure::Failure;
 use tokio::time::Instant;
 use workercontract::{
-    Counters, LoadedProfile, ProfileFileChecker, QueueBackend, QueueScope, QueueSnapshot,
-    QueueValues, Registration, Registry, RegistryBuilder, Totals,
+    Counters, LoadedProfile, ProfileFileChecker, QueueSnapshot, QueueTarget, QueueValues,
+    Registration, Registry, RegistryBuilder, Totals,
 };
 
 use super::{CandidateSource, Scheduler};
@@ -54,8 +54,7 @@ fn registration<S: CandidateSource>(
 ) -> Registration {
     let mut registration = Registration {
         worker_id: WORKER_COLLECTION.to_owned(),
-        queue_backend: QueueBackend::Memory,
-        queue_scope: QueueScope::Process,
+        queue_target: QueueTarget::Memory,
         per_job_deadline_validated,
         executor: None,
         queue: None,

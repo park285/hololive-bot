@@ -109,7 +109,7 @@ fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
         iris_h3::ClientOptions {
             host: address.ip().to_string(),
             port: address.port(),
-            server_name: "localhost".to_owned(),
+            server_name: Some("localhost".to_owned()),
             guard: None,
             handshake_timeout: Some(Duration::from_secs(5)),
         },

@@ -383,7 +383,7 @@ dependencies = [
 [[package]]
 name = "envutil"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
+source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
 dependencies = [
  "rustix",
 ]
@@ -588,11 +588,13 @@ dependencies = [
 [[package]]
 name = "healthprobe"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
+source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
 dependencies = [
  "bytes",
+ "envutil",
  "http",
  "http-body-util",
+ "httputil",
  "hyper",
  "hyper-util",
  "iris-h3",
@@ -636,7 +638,6 @@ dependencies = [
  "httputil",
  "hyper",
  "hyper-util",
- "jsonv",
  "listenfd",
  "rcgen",
  "reqwest",
@@ -683,7 +684,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "iris-h3",
- "jsonv",
  "postgres-protocol",
  "rcgen",
  "regex",
@@ -754,7 +754,7 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 [[package]]
 name = "httputil"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
+source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
 dependencies = [
  "bytes",
  "http-body",
@@ -944,15 +944,15 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 [[package]]
 name = "iris-h3"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
+source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
 dependencies = [
- "base64ct",
  "bytes",
  "h3",
  "h3-quinn",
  "http",
  "http-body",
  "quinn",
+ "rustix",
  "rustls",
  "rustls-pki-types",
  "tokio",
@@ -1029,7 +1029,7 @@ dependencies = [
 [[package]]
 name = "jsonv"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
+source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
 
 [[package]]
 name = "lazy_static"
@@ -2588,9 +2588,10 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "workercontract"
 version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
+source = "git+https://github.com/park285/shared-rs.git?rev=90aa71022a5563faad9d4cada454508f89973e1f#90aa71022a5563faad9d4cada454508f89973e1f"
 dependencies = [
  "bytes",
+ "envutil",
  "http",
  "jsonv",
  "ring",

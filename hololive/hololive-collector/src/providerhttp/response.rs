@@ -146,5 +146,5 @@ where
 }
 
 pub(super) fn single_json_document(data: &[u8]) -> bool {
-    std::str::from_utf8(data).is_ok_and(|text| jsonv::validate(text).is_ok())
+    std::str::from_utf8(data).is_ok_and(|text| hololive_shared::jsonsyntax::validate(text).is_ok())
 }

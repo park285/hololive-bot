@@ -1,6 +1,7 @@
 mod archive;
 mod backup;
 mod file;
+mod float;
 mod json;
 mod layer;
 mod maintenance;

@@ -5,8 +5,7 @@ use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{join_worker_profile_problems, positive_value_problems};
 use serde::{Deserialize, Serialize};
 use workercontract::{
-    CapacityMode, DurationMode, Identity, LoadedProfile, ProfileLookup, WorkerProfile, WorkerShape,
-    shape_problems,
+    CapacityMode, DurationMode, Identity, LoadedProfile, WorkerProfile, WorkerShape, shape_problems,
 };
 
 use super::collector::WorkerPolicy;
@@ -82,9 +81,9 @@ impl CollectionSettings {
     }
 }
 
-pub fn load(lookup: &ProfileLookup<'_>) -> Result<(LoadedProfile, WorkerPolicy), Failure> {
+pub fn load(env: &envutil::Env) -> Result<(LoadedProfile, WorkerPolicy), Failure> {
     let loaded =
-        workercontract::load_profile_from(IDENTITY, lookup).context("load stack worker profile")?;
+        workercontract::load_profile_from(IDENTITY, env).context("load stack worker profile")?;
     let policy = decode(&loaded)?;
     Ok((loaded, policy))
 }

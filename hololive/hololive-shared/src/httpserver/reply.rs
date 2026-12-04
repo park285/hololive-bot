@@ -5,7 +5,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use http::header::{CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, HeaderValue, VARY};
 use http::{HeaderMap, StatusCode};
-use jsonv::{Member, Object, Value};
+use serde::Serialize;
 
 use super::Reply;
 
@@ -38,8 +38,21 @@ fn build(status: StatusCode, content_type: Option<&'static str>, body: Vec<u8>) 
     reply
 }
 
-pub fn json(status: StatusCode, value: &Value) -> Reply {
-    build(status, Some(JSON), escape_html(jsonv::must_marshal(value)))
+pub fn json<T: Serialize + ?Sized>(status: StatusCode, value: &T) -> Reply {
+    match serde_json::to_vec(value) {
+        Ok(body) => build(status, Some(JSON), escape_html(body)),
+        Err(error) => {
+            tracing::error!(%error, "encode JSON reply");
+            internal_error()
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct ErrorBody<'a> {
+    error: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    message: &'a str,
 }
 
 pub fn raw_json(status: StatusCode, body: Vec<u8>) -> Reply {
@@ -47,11 +60,13 @@ pub fn raw_json(status: StatusCode, body: Vec<u8>) -> Reply {
 }
 
 pub fn error(status: StatusCode, code: &str, message: &str) -> Reply {
-    let mut members = vec![Member::new("error", Value::String(code.to_owned()))];
-    if !message.is_empty() {
-        members.push(Member::new("message", Value::String(message.to_owned())));
-    }
-    json(status, &Value::Object(Object::with(members)))
+    json(
+        status,
+        &ErrorBody {
+            error: code,
+            message,
+        },
+    )
 }
 
 pub fn not_found() -> Reply {
@@ -150,17 +165,28 @@ fn gzipped(body: &[u8]) -> Vec<u8> {
 }
 
 fn escape_html(raw: Vec<u8>) -> Vec<u8> {
-    if !raw.iter().any(|byte| matches!(byte, b'<' | b'>' | b'&')) {
+    let separators = raw
+        .windows(3)
+        .any(|window| matches!(window, [0xE2, 0x80, 0xA8 | 0xA9]));
+    if !separators && !raw.iter().any(|byte| matches!(byte, b'<' | b'>' | b'&')) {
         return raw;
     }
     let mut escaped = Vec::with_capacity(raw.len() + 16);
-    for byte in raw {
-        match byte {
-            b'<' => escaped.extend_from_slice(b"\\u003c"),
-            b'>' => escaped.extend_from_slice(b"\\u003e"),
-            b'&' => escaped.extend_from_slice(b"\\u0026"),
-            other => escaped.push(other),
+    let mut index = 0;
+    while let Some(&byte) = raw.get(index) {
+        match (byte, raw.get(index + 1..index + 3)) {
+            (0xE2, Some([0x80, 0xA8])) => escaped.extend_from_slice(b"\\u2028"),
+            (0xE2, Some([0x80, 0xA9])) => escaped.extend_from_slice(b"\\u2029"),
+            (b'<', _) => escaped.extend_from_slice(b"\\u003c"),
+            (b'>', _) => escaped.extend_from_slice(b"\\u003e"),
+            (b'&', _) => escaped.extend_from_slice(b"\\u0026"),
+            (other, _) => {
+                escaped.push(other);
+                index += 1;
+                continue;
+            }
         }
+        index += if byte == 0xE2 { 3 } else { 1 };
     }
     escaped
 }

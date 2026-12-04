@@ -9,7 +9,7 @@ fn responses_follow_the_go_health_shape() {
     let response = health.response();
     assert_eq!(response.status, "ok");
     assert_eq!(
-        String::from_utf8(jsonv::must_marshal(&response.to_json())).expect("utf-8"),
+        serde_json::to_string(&response).expect("health response encodes"),
         "{\"status\":\"ok\",\"version\":\"dev\",\"uptime\":\"0s\",\"goroutines\":0}"
     );
 }
@@ -36,7 +36,7 @@ fn readiness_turns_not_ready_when_any_component_is_not_ready() {
     assert!(!ready);
     assert_eq!(response.status, "not_ready");
     assert_eq!(
-        String::from_utf8(jsonv::must_marshal(&response.to_json())).expect("utf-8"),
+        serde_json::to_string(&response).expect("health response encodes"),
         "{\"status\":\"not_ready\",\"version\":\"v1.2.3\",\"uptime\":\"0s\",\"goroutines\":0,\"components\":{\"alpha\":{\"ready\":false,\"degraded\":true},\"youtube\":{\"ready\":true,\"degraded\":false}}}"
     );
     health.remove_component("alpha");

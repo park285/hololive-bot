@@ -50,7 +50,7 @@ pub struct RuntimeConfig {
 }
 
 pub fn load_profile(env: &Env) -> Result<(LoadedProfile, WorkerPolicy), Failure> {
-    profile::load(&|key| env.var_os(key)).context("load collector worker profile")
+    profile::load(env).context("load collector worker profile")
 }
 
 impl RuntimeConfig {
