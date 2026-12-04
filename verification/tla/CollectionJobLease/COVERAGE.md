@@ -1,8 +1,8 @@
 # YouTube 수집 작업: 같은 슬롯을 다시 시작해도 되는 때
 
-동기화 커밋: fd0bed001127a8d4f2e75aa8fa1560ae30e9021f
+동기화 커밋: 6bb1286f488805fec5c759ad6e16391e466e86c8
 
-epoch 4 기준선에서도 `job_key` PK, `fence_epoch`와 슬롯 제약, 만료 전 owner 교체를 막는 트리거가 유지된다. 운영 DB의 행과 epoch을 재초기화하지 않는다. #838과 동일한 tree의 출시 검사에서 정상 모델은 6,890개 생성·2,243개 고유·대기 0·깊이 11이었다. 모델과 lease 전이 SQL이 바뀌지 않아 아래 네 음성 대조의 기존 결과를 재사용했다. collector 경로 개명과 `pgxdb.Statement` 이관(#875) 뒤에도 lease SQL 본문은 같고, 정상 모델은 같은 6,890개 생성·2,243개 고유로 통과했다.
+epoch 4 기준선에서도 `job_key` PK, `fence_epoch`와 슬롯 제약, 만료 전 owner 교체를 막는 트리거가 유지된다. 운영 DB의 행과 epoch을 재초기화하지 않는다. #838과 동일한 tree의 출시 검사에서 정상 모델은 6,890개 생성·2,243개 고유·대기 0·깊이 11이었다. 모델과 lease 전이 SQL이 바뀌지 않아 아래 네 음성 대조의 기존 결과를 재사용했다. collector 경로 개명과 `pgxdb.Statement` 이관(#875) 뒤에도 lease SQL 본문은 같고, 정상 모델은 같은 6,890개 생성·2,243개 고유로 통과했다. Rust 이식(6bb1286f4)은 같은 SQL 파일을 `include_str!`로 읽고 트랜잭션 경계를 유지하므로 모델은 바뀌지 않았으며, 다시 돌린 결과도 6,890개 생성·2,243개 고유·깊이 11이었다.
 
 여러 AP가 하나의 `job_key`를 순회한다. 작업을 빼앗긴 AP가 뒤늦게 반환하거나 같은 인스턴스 이름으로 재획득할 수 있으므로, 작업자의 이름과 현재 실행 권한은 같지 않다. 이 검사는 실제 네트워크 호출 수가 아니라 **DB가 인정한 권한과 슬롯 완료 경계**를 검사한다.
 
@@ -14,15 +14,15 @@ epoch 4 기준선에서도 `job_key` PK, `fence_epoch`와 슬롯 제약, 만료 
 
 ## 코드와 원자적 단계
 
-경로 기준: `hololive/hololive-collector/internal/runtime/joblease/`. 한 행의 성공한 전이만 관찰한다. `Acquire`, `Renew`, `CompleteCurrent`에서 표현한 효과는 트랜잭션이 보유한 행 잠금 아래의 최종 갱신이다. 그 앞의 SQL을 서로 독립적으로 재정렬하거나 외부 콜백까지 같은 단계로 취급하지 않는다.
+경로 기준: Go는 `hololive/hololive-collector/internal/runtime/joblease/`, Rust는 `hololive/hololive-collector/src/joblease/repository.rs`이며 둘 다 같은 `queries/`를 실행한다. 한 행의 성공한 전이만 관찰한다. `Acquire`, `Renew`, `CompleteCurrent`에서 표현한 효과는 트랜잭션이 보유한 행 잠금 아래의 최종 갱신이다. 그 앞의 SQL을 서로 독립적으로 재정렬하거나 외부 콜백까지 같은 단계로 취급하지 않는다.
 
 | 단계 | 원본 |
 |---|---|
-| `Acquire` | `repository.go`의 `Repository.Acquire` → `acquireTx` → `acquireLeaseProof`, `queries/repository_lease_acquire.sql.tpl`의 기존 행 `candidate`/`updated`. 잠기지 않은 due 행만 획득하며 epoch을 증가시킨다. IDLE은 현재 시각을 실효 due 기준의 `date_bin`으로 내림한다. 만료·지연 재획득은 기존 슬롯을 보존한다. |
-| `Renew` | `repository.go`의 `JobLease.renewTx`, `queries/{lock_active_lease,lease_membership_query,renew_tx}.sql`. 행 잠금 뒤 최종 `lease_expires_at > clock.now_at` 판정과 TTL 연장이다. |
-| `CompleteCurrent` | `repository_complete.go`의 `completeCurrentTx`/`CompleteLease`, `queries/complete_current_lease.sql`. 소유권을 비우고 `scheduled_for + poll_interval`로 정상 슬롯을 전진시킨다. |
-| `Defer` | `repository.go`의 `DeferLease`와 `queries/defer.sql`. 잠긴 행의 DB 시각으로 만료를 검사하고 DEFERRED 및 `retry_not_before`를 기록한다. 여기서는 유효한 입력이 2틱 뒤를 선택한다. |
-| `Release` | `repository.go`의 `JobLease.Release`, `queries/release.sql`. 보통 반환은 1틱으로 고정한 jitter를 적용한다. |
+| `Acquire` | Go `repository.go`의 `Repository.Acquire` → `acquireTx` → `acquireLeaseProof`, Rust `Repository::acquire` → `acquire_tx` → `initialize`, `queries/repository_lease_acquire.sql.tpl`의 기존 행 `candidate`/`updated`. 잠기지 않은 due 행만 획득하며 epoch을 증가시킨다. IDLE은 현재 시각을 실효 due 기준의 `date_bin`으로 내림한다. 만료·지연 재획득은 기존 슬롯을 보존한다. |
+| `Renew` | Go `repository.go`의 `JobLease.renewTx`, Rust `JobLease::renew_tx`, `queries/{lock_active_lease,lease_membership_query,renew_tx}.sql`. 행 잠금 뒤 최종 `lease_expires_at > clock.now_at` 판정과 TTL 연장이다. |
+| `CompleteCurrent` | Go `repository_complete.go`의 `completeCurrentTx`/`CompleteLease`, Rust `JobLease::complete_tx`/`complete_lease`, `queries/complete_current_lease.sql`. 소유권을 비우고 `scheduled_for + poll_interval`로 정상 슬롯을 전진시킨다. |
+| `Defer` | Go `repository.go`의 `DeferLease`, Rust `defer_lease`와 `queries/defer.sql`. 잠긴 행의 DB 시각으로 만료를 검사하고 DEFERRED 및 `retry_not_before`를 기록한다. 여기서는 유효한 입력이 2틱 뒤를 선택한다. |
+| `Release` | Go `repository.go`의 `JobLease.Release`, Rust `JobLease::release`, `queries/release.sql`. 보통 반환은 1틱으로 고정한 jitter를 적용한다. |
 | `ReleaseSuperseded` | 같은 메서드의 별도 문장 `queries/repository_lease_release_superseded.sql`. 지연을 두지 않고 IDLE로 돌리되 완료로 기록하지 않는다. |
 | `ClockTick` | DB 시각이 한 단위 흐른다. 정확히 만료된 시각에는 갱신·종료는 거부하고 획득은 허용한다. 실패한 시도, 잠금 건너뛰기, 롤백은 행에 효과가 없다. |
 
