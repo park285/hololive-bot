@@ -17,6 +17,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/kapu/hololive-api/internal/planes/bot/internal/render/schedulecard"
 	"github.com/kapu/hololive-api/internal/service/scheduleposter"
 	"github.com/kapu/hololive-api/internal/service/scheduleposter/cardtemplate"
@@ -530,4 +532,136 @@ func TestRenderCacheHitRatioAndP99Latency(t *testing.T) {
 	if p99 > 50*time.Millisecond {
 		t.Fatalf("warm cache P99 latency = %s, want <= 50ms", p99)
 	}
+}
+
+func TestCalendarImageCacheTTLIsThirtyDays(t *testing.T) {
+	t.Parallel()
+
+	if calendarImageCacheTTL != 30*24*time.Hour {
+		t.Fatalf("calendarImageCacheTTL = %s, want %s", calendarImageCacheTTL, 30*24*time.Hour)
+	}
+}
+
+type renderCacheLookupCounts struct {
+	prewarmMemMiss    float64
+	prewarmSharedMiss float64
+	prewarmMemHit     float64
+	reqMemHit         float64
+	reqMemMiss        float64
+	reqSharedMiss     float64
+}
+
+func snapshotRenderCacheLookups(cache string) renderCacheLookupCounts {
+	counter := func(tier, path, result string) float64 {
+		return testutil.ToFloat64(botRenderCacheRequestsTotal.WithLabelValues(cache, tier, path, result))
+	}
+
+	return renderCacheLookupCounts{
+		prewarmMemMiss:    counter(renderCacheTierMemory, renderPathPrewarm, renderCacheResultMiss),
+		prewarmSharedMiss: counter(renderCacheTierShared, renderPathPrewarm, renderCacheResultMiss),
+		prewarmMemHit:     counter(renderCacheTierMemory, renderPathPrewarm, renderCacheResultHit),
+		reqMemHit:         counter(renderCacheTierMemory, renderPathRequest, renderCacheResultHit),
+		reqMemMiss:        counter(renderCacheTierMemory, renderPathRequest, renderCacheResultMiss),
+		reqSharedMiss:     counter(renderCacheTierShared, renderPathRequest, renderCacheResultMiss),
+	}
+}
+
+func assertRenderCacheLookupDeltas(t *testing.T, cache string, before, want renderCacheLookupCounts) {
+	t.Helper()
+
+	after := snapshotRenderCacheLookups(cache)
+	got := renderCacheLookupCounts{
+		prewarmMemMiss:    after.prewarmMemMiss - before.prewarmMemMiss,
+		prewarmSharedMiss: after.prewarmSharedMiss - before.prewarmSharedMiss,
+		prewarmMemHit:     after.prewarmMemHit - before.prewarmMemHit,
+		reqMemHit:         after.reqMemHit - before.reqMemHit,
+		reqMemMiss:        after.reqMemMiss - before.reqMemMiss,
+		reqSharedMiss:     after.reqSharedMiss - before.reqSharedMiss,
+	}
+
+	if got != want {
+		t.Fatalf("%s lookup deltas = %+v, want %+v", cache, got, want)
+	}
+}
+
+func TestRenderCacheRequestsMetricSeparatesRequestAndPrewarmPaths(t *testing.T) {
+	store := newMemorySharedCacheStore()
+	renderer := newScheduleCardRenderer(schedulecard.Format3x4, 16, func(_ context.Context, _ schedulecard.Card, _ schedulecard.Format, _ cardtemplate.ID) ([][]byte, error) {
+		return [][]byte{makeTestPNGBytes(64, 'M')}, nil
+	})
+
+	renderer.shared = newScheduleCardSharedCache(store)
+
+	member := scheduleCardMember()
+	schedWarm := scheduleCardSchedule(901)
+	schedColdReq := scheduleCardSchedule(902)
+	before := snapshotRenderCacheLookups(renderCacheSchedule)
+
+	if warmed, err := renderer.PrewarmScheduleCards(t.Context(), member, schedWarm, cardtemplate.Orbit); err != nil || warmed != 1 {
+		t.Fatalf("cold PrewarmScheduleCards = (%d, %v), want (1, nil)", warmed, err)
+	}
+
+	if warmed, err := renderer.PrewarmScheduleCards(t.Context(), member, schedWarm, cardtemplate.Orbit); err != nil || warmed != 0 {
+		t.Fatalf("warm PrewarmScheduleCards = (%d, %v), want (0, nil)", warmed, err)
+	}
+
+	if pages, err := renderer.RenderScheduleCards(t.Context(), member, schedWarm, cardtemplate.Orbit); err != nil || len(pages) != 1 {
+		t.Fatalf("warm RenderScheduleCards = (%d, %v), want (1, nil)", len(pages), err)
+	}
+
+	if pages, err := renderer.RenderScheduleCards(t.Context(), member, schedColdReq, cardtemplate.Orbit); err != nil || len(pages) != 1 {
+		t.Fatalf("cold RenderScheduleCards = (%d, %v), want (1, nil)", len(pages), err)
+	}
+
+	assertRenderCacheLookupDeltas(t, renderCacheSchedule, before, renderCacheLookupCounts{
+		prewarmMemMiss:    1,
+		prewarmSharedMiss: 1,
+		prewarmMemHit:     1,
+		reqMemHit:         1,
+		reqMemMiss:        1,
+		reqSharedMiss:     1,
+	})
+}
+
+func TestCalendarRenderCacheRequestsMetricSeparatesRequestAndPrewarmPaths(t *testing.T) {
+	previous := photoClient
+
+	t.Cleanup(func() { photoClient = previous })
+
+	photoClient = newCalendarPhotoTestClient(calendarPhotoRoundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		return makeValidPhotoResponse(t), nil
+	}))
+
+	store := newMemorySharedCacheStore()
+	renderer := NewCalendarCardRenderer(WithCalendarImageCache(store))
+	entriesWarm := calendarGenerationEntries("Cal Warm", "달력웜", "https://yt3.googleusercontent.com/cal-warm")
+	entriesCold := calendarGenerationEntries("Cal Cold", "달력콜드", "https://yt3.googleusercontent.com/cal-cold")
+	before := snapshotRenderCacheLookups(renderCacheCalendar)
+
+	if warmed, err := renderer.PrewarmCalendarImages(t.Context(), 12, 2026, entriesWarm); err != nil || warmed != len(calendarThemePool) {
+		t.Fatalf("cold PrewarmCalendarImages = (%d, %v), want (%d, nil)", warmed, err, len(calendarThemePool))
+	}
+
+	if warmed, err := renderer.PrewarmCalendarImages(t.Context(), 12, 2026, entriesWarm); err != nil || warmed != 0 {
+		t.Fatalf("warm PrewarmCalendarImages = (%d, %v), want (0, nil)", warmed, err)
+	}
+
+	if pages, err := renderer.RenderCalendarImagesWithTheme(t.Context(), 12, 2026, CalendarThemePrismDaylight, entriesWarm); err != nil || len(pages) != 1 {
+		t.Fatalf("warm RenderCalendarImagesWithTheme = (%d, %v), want (1, nil)", len(pages), err)
+	}
+
+	if pages, err := renderer.RenderCalendarImagesWithTheme(t.Context(), 12, 2026, CalendarThemePrismDaylight, entriesCold); err != nil || len(pages) != 1 {
+		t.Fatalf("cold RenderCalendarImagesWithTheme = (%d, %v), want (1, nil)", len(pages), err)
+	}
+
+	wantPool := float64(len(calendarThemePool))
+
+	assertRenderCacheLookupDeltas(t, renderCacheCalendar, before, renderCacheLookupCounts{
+		prewarmMemMiss:    wantPool,
+		prewarmSharedMiss: wantPool,
+		prewarmMemHit:     wantPool,
+		reqMemHit:         1,
+		reqMemMiss:        1,
+		reqSharedMiss:     1,
+	})
 }

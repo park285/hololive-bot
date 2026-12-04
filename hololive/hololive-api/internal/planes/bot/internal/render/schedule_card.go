@@ -287,7 +287,7 @@ func (r *ScheduleCardRenderer) renderVariantFlight(
 		err := panicguard.RunE(slog.Default(), panicscope.BackgroundTask, "schedule-card-render", func() error {
 			var renderErr error
 
-			res, renderErr = r.renderAndStore(workCtx, key, member, schedule, highlight, prefetchedPhotos, skipSharedRead)
+			res, renderErr = r.renderAndStore(workCtx, key, member, schedule, highlight, prefetchedPhotos, skipSharedRead, path)
 
 			if renderErr != nil && errors.Is(renderErr, context.DeadlineExceeded) && workCtx.Err() != nil {
 				return context.Cause(workCtx)
@@ -369,7 +369,7 @@ func scheduleWorkContext(parent context.Context, template cardtemplate.ID) (cont
 }
 
 func (r *ScheduleCardRenderer) renderAndStore(ctx context.Context, key scheduleCardKey, member *domain.Member, schedule scheduleposter.PublishedSchedule,
-	highlight []int64, prefetchedPhotos *calendarPhotoFetchResult, skipSharedRead bool,
+	highlight []int64, prefetchedPhotos *calendarPhotoFetchResult, skipSharedRead bool, path string,
 ) (scheduleFlightResult, error) {
 	if pages, ok := r.cache.getRawPagesQuiet(key); ok {
 		return scheduleFlightResult{pages: pages}, nil
@@ -379,7 +379,7 @@ func (r *ScheduleCardRenderer) renderAndStore(ctx context.Context, key scheduleC
 	cacheable := len(highlight) == 0
 
 	if cacheable && !skipSharedRead {
-		if pages, ok := r.sharedPagesRaw(ctx, key, member.ChannelID, startGen); ok {
+		if pages, ok := r.sharedPagesRaw(ctx, key, member.ChannelID, startGen, path); ok {
 			return scheduleFlightResult{pages: pages}, nil
 		}
 	}
@@ -477,7 +477,7 @@ func (r *ScheduleCardRenderer) storeScheduleVariant(ctx context.Context, key sch
 	return true
 }
 
-func (r *ScheduleCardRenderer) sharedPagesRaw(ctx context.Context, key scheduleCardKey, channelID string, startGen uint64) ([][]byte, bool) {
+func (r *ScheduleCardRenderer) sharedPagesRaw(ctx context.Context, key scheduleCardKey, channelID string, startGen uint64, path string) ([][]byte, bool) {
 	if r.shared.store == nil {
 		return nil, false
 	}
@@ -486,7 +486,7 @@ func (r *ScheduleCardRenderer) sharedPagesRaw(ctx context.Context, key scheduleC
 
 	record, ok := r.shared.read(ctx, sharedKey)
 	if !ok || len(record) <= len(hash) || !bytes.Equal(record[:len(hash)], hash[:]) {
-		recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, renderCacheResultMiss)
+		recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, path, renderCacheResultMiss)
 
 		return nil, false
 	}
@@ -495,12 +495,12 @@ func (r *ScheduleCardRenderer) sharedPagesRaw(ctx context.Context, key scheduleC
 
 	pages, valid := decodeSchedulePages(body)
 	if !valid {
-		recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, renderCacheResultMiss)
+		recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, path, renderCacheResultMiss)
 
 		return nil, false
 	}
 
-	recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, renderCacheResultHit)
+	recordRenderCacheLookup(renderCacheSchedule, renderCacheTierShared, path, renderCacheResultHit)
 
 	if !r.gen.isStale(channelID, startGen) {
 		r.cache.putPages(key, pages, startGen)

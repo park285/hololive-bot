@@ -100,14 +100,18 @@ func pagesByteSize(pages [][]byte) int {
 }
 
 func (c *imageCache[K]) has(key K) bool {
-	return c.hasMode(key, true)
+	return c.hasMode(key, true, renderPathRequest)
+}
+
+func (c *imageCache[K]) hasForPath(key K, path string) bool {
+	return c.hasMode(key, true, path)
 }
 
 func (c *imageCache[K]) hasQuiet(key K) bool {
-	return c.hasMode(key, false)
+	return c.hasMode(key, false, "")
 }
 
-func (c *imageCache[K]) hasMode(key K, track bool) bool {
+func (c *imageCache[K]) hasMode(key K, track bool, path string) bool {
 	if c == nil {
 		return false
 	}
@@ -119,7 +123,7 @@ func (c *imageCache[K]) hasMode(key K, track bool) bool {
 	if !ok {
 		if track {
 			c.misses++
-			recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultMiss)
+			recordRenderCacheLookup(c.name, renderCacheTierMemory, path, renderCacheResultMiss)
 		}
 
 		return false
@@ -129,14 +133,18 @@ func (c *imageCache[K]) hasMode(key K, track bool) bool {
 
 	if track {
 		c.hits++
-		recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultHit)
+		recordRenderCacheLookup(c.name, renderCacheTierMemory, path, renderCacheResultHit)
 	}
 
 	return true
 }
 
 func (c *imageCache[K]) getPages(key K) ([][]byte, bool) {
-	pages, ok := c.getRawPagesMode(key, true)
+	return c.getPagesForPath(key, renderPathRequest)
+}
+
+func (c *imageCache[K]) getPagesForPath(key K, path string) ([][]byte, bool) {
+	pages, ok := c.getRawPagesMode(key, true, path)
 	if !ok {
 		return nil, false
 	}
@@ -145,10 +153,10 @@ func (c *imageCache[K]) getPages(key K) ([][]byte, bool) {
 }
 
 func (c *imageCache[K]) getRawPagesQuiet(key K) ([][]byte, bool) {
-	return c.getRawPagesMode(key, false)
+	return c.getRawPagesMode(key, false, "")
 }
 
-func (c *imageCache[K]) getRawPagesMode(key K, track bool) ([][]byte, bool) {
+func (c *imageCache[K]) getRawPagesMode(key K, track bool, path string) ([][]byte, bool) {
 	if c == nil {
 		return nil, false
 	}
@@ -164,7 +172,7 @@ func (c *imageCache[K]) getRawPagesMode(key K, track bool) ([][]byte, bool) {
 		c.mu.Unlock()
 
 		if track {
-			recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultMiss)
+			recordRenderCacheLookup(c.name, renderCacheTierMemory, path, renderCacheResultMiss)
 		}
 
 		return nil, false
@@ -181,7 +189,7 @@ func (c *imageCache[K]) getRawPagesMode(key K, track bool) ([][]byte, bool) {
 	c.mu.Unlock()
 
 	if track {
-		recordRenderCacheLookup(c.name, renderCacheTierMemory, renderCacheResultHit)
+		recordRenderCacheLookup(c.name, renderCacheTierMemory, path, renderCacheResultHit)
 	}
 
 	return pages, true
@@ -342,7 +350,7 @@ func (r *CalendarCardRenderer) hasCachedAlbum(key calendarCacheKey) bool {
 		return false
 	}
 
-	return r.cache.has(key)
+	return r.cache.hasForPath(key, renderPathPrewarm)
 }
 
 func (r *CalendarCardRenderer) hasCachedAlbumQuiet(key calendarCacheKey) bool {

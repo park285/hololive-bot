@@ -210,7 +210,7 @@ func (r *CalendarCardRenderer) renderCalendarPageOnce(ctx context.Context, cache
 	startGen := r.gen.current(scope)
 
 	if !plan.skipSharedRead {
-		pages, hit, sharedErr := r.loadSharedCalendarPages(ctx, cacheKey, scope, startGen)
+		pages, hit, sharedErr := r.loadSharedCalendarPages(ctx, cacheKey, scope, startGen, plan.lookupPath())
 		if sharedErr != nil {
 			return calendarRenderOutcomeResult{}, sharedErr
 		}
@@ -239,8 +239,9 @@ func (r *CalendarCardRenderer) loadSharedCalendarPages(
 	cacheKey calendarCacheKey,
 	scope calendarMonthScope,
 	startGen uint64,
+	path string,
 ) ([][]byte, bool, error) {
-	pages, ok := r.sharedCachedAlbumPages(ctx, cacheKey)
+	pages, ok := r.sharedCachedAlbumPages(ctx, cacheKey, path)
 	if !ok {
 		return nil, false, nil
 	}
