@@ -4,6 +4,7 @@ payload_name="$1"
 release_id="$2"
 service="$3"
 port="$4"
+# shellcheck disable=SC2034
 change_started_at="$5"
 required_udp_buffer="$6"
 swapfile_size_mib="$7"
@@ -110,6 +111,11 @@ case "$window_action" in
     issuer_digest="$(native_file_digest "$payload/$po_service")"
     native_same_window_baseline "$profile_digest" "$(native_file_digest "$payload/${unit_file##*/}")" "$issuer_digest" "$(native_file_digest "$payload/$po_socket")" >&2
     ;;
+  recover)
+    [[ $# == 10 && "${10}" =~ ^[0-9a-f-]{36}$ && ! -e "$payload" && ! -L "$payload" ]]
+    exec 3>&1 >&2
+    native_recover "${10}"
+    exit ;;
   apply-accepted)
     [[ $# == 10 ]]
     # shellcheck disable=SC2034
@@ -230,14 +236,6 @@ native_same_window_origin() {
   sudo -n test ! -e "$native_recovery_dir/outcome" || return 1
   native_window_boot | sudo -n cmp -s - "$window/boot" || return 1
   printf '%s\n' "$apply_origin_pin" "$release_dir" "$window_digest" "$native_claim_nonce" | sudo -n cmp -s - "$window/pins"
-}
-
-native_same_window_terminal() {
-  local n
-  for n in "${window_units[@]}"; do
-    native_window_terminal "$n" || return 1
-    [[ "$(native_window_prop "$n" LoadState)" == loaded && "$(native_window_prop "$n" UnitFileState)" == disabled ]] || return 1
-  done
 }
 
 native_same_window_stop() {
@@ -443,55 +441,6 @@ native_cutover_run daemon-reload sudo -n systemctl daemon-reload
 native_cutover_run collector-enable sudo -n systemctl enable "$unit"
 native_window_terminal "$unit"
 native_cutover_run collector-restart sudo -n systemctl --job-mode=fail start "$unit"
-
-since_epoch="$(date -u -d "$change_started_at" +%s)"
-for _ in $(seq 1 30); do
-  active_state="$(systemctl show "$unit" -p ActiveState --value)"
-  [[ "$active_state" == active ]] && break
-  sleep 2
-done
-[[ "$active_state" == active ]]
-active_enter="$(systemctl show "$unit" -p ActiveEnterTimestamp --value)"
-active_epoch="$(date -u -d "$active_enter" +%s)"
-[[ "$active_epoch" -ge "$since_epoch" ]]
-
-systemctl show "$unit" -p ActiveState -p SubState -p ExecMainPID -p MemoryCurrent -p NRestarts -p ActiveEnterTimestamp
-printf 'net.core.rmem_max=%s\n' "$(sysctl -n net.core.rmem_max)"
-printf 'net.core.wmem_max=%s\n' "$(sysctl -n net.core.wmem_max)"
-
-ready="$(collector_readiness_poll 90 2 collector_readiness_fetch)"
-printf '%s\n' "$ready"
-collector_readiness_validate "$ready"
-sudo -n -u hololive env \
-  HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt \
-  HEALTHCHECK_SERVER_NAME=127.0.0.1 \
-  "$release_dir/bin/healthcheck" "https://127.0.0.1:${port}/health"
-[[ "$(readlink -f "$current_link")" == "$release_dir" ]]
-sudo -n python3 "$release_dir/bin/worker-profile-pair.py" verify-native "$service" "$release_dir" "$unit"
-[[ "$(systemctl show "$unit" -p NRestarts --value)" == 0 ]]
-[[ "$(systemctl show "$unit" -p SubState --value)" == running ]]
-po_since="${change_started_at/T/ }"
-po_require_running_without_failure "${po_since%Z} UTC"
-
-native_post_cutover_log_check() {
-local journal_since journal_output grep_status=0
-journal_since="${change_started_at/T/ }"
-journal_since="${journal_since%Z} UTC"
-if ! journal_output="$(native_journal "$journal_since" -u "$unit" --no-pager)"; then
-  echo "failed to read post-cutover logs for $unit" >&2
-  false
-fi
-grep -E 'PostgreSQL|Valkey|active_active|ERR|panic|permission denied|x509|no such file' <<<"$journal_output" >/dev/null || grep_status=$?
-(( grep_status <= 1 )) || return "$grep_status"
-grep_status=0
-if grep -E 'ERR|panic|permission denied|x509|no such file' <<<"$journal_output" >/dev/null; then
-  echo 'collector journal contains a startup error' >&2
-  return 1
-else
-  grep_status=$?
-fi
-(( grep_status == 1 )) || return "$grep_status"
-}
-native_post_cutover_log_check
+native_apply_verify_collector
 native_apply_await_observation >&3
 trap - ERR HUP INT TERM

@@ -62,8 +62,9 @@ done < "$REPO_ROOT/deploy/topology/hosts.conf"
 [[ -n "$AP_POSTGRES_HOST" ]] || { echo 'topology central address missing' >&2; exit 1; }
 case "$MODE" in
   --dry-run|--apply|--prepare-profile) [[ $# -le 2 ]] || exit 2 ;;
+  --recover) [[ $# == 3 && "$3" =~ ^[0-9a-f-]{36}$ && -n "${RELEASE_ID:-}" ]] || exit 2 ;;
   *)
-    echo "Usage: $0 <ap-host> [--dry-run|--apply|--prepare-profile]" >&2
+    echo "Usage: $0 <ap-host> [--dry-run|--apply|--prepare-profile] | RELEASE_ID=<current-release> $0 osaka --recover <failed-claim>" >&2
     exit 2
     ;;
 esac
@@ -236,6 +237,40 @@ apply_remote() {
     ap_remote_bash "$payload_name" "$release_id" "$service" "$port" "${change_started_at:-}" "$AP_REQUIRED_UDP_BUFFER_BYTES" "$AP_SWAPFILE_SIZE_MIB" "$native_revision" "$1" "${window_args[@]}"
 }
 
+remote_now() {
+  ap_remote_bash <<'REMOTE'
+date -u +%Y-%m-%dT%H:%M:%SZ
+REMOTE
+}
+
+observe_and_accept() {
+  local observer status
+  for observer in "$tool_root/scripts/logs/ap-host-native-status.sh" "$tool_root/scripts/deploy/ap-completion-check.sh"; do
+    REPO_ROOT="$REPO_ROOT" CHANGE_STARTED_AT="$change_started_at" "$observer" "$AP_NAME" || {
+      status=$?
+      echo 'native post-cutover observation failed; current state unconfirmed; no automatic change' >&2
+      exit "$status"
+    }
+  done
+  apply_remote apply-accepted
+}
+
+if [[ "$MODE" == --recover ]]; then
+  change_started_at="$(remote_now)"
+  window_args=("$3")
+  nonce="$(apply_remote recover)" || {
+    status=$?
+    if (( status == 255 )); then
+      echo 'native recovery outcome unknown after transport loss; do not retry or release a guard' >&2
+    fi
+    exit "$status"
+  }
+  [[ "$nonce" =~ ^[0-9a-f-]{36}$ ]]
+  window_args=("$nonce")
+  observe_and_accept
+  exit
+fi
+
 window_args=()
 if [[ "$MODE" == --apply ]]; then
   window_args+=("$(write_host_env /dev/stdout | stream_sha256)")
@@ -272,10 +307,7 @@ mkdir -m 0700 -- "$HOME/$1"
 REMOTE
 
 rsync -ai --delete "$artifact_dir/" -e "$RSYNC_RSH" "$(ap_rsync_target "./$payload_name/")"
-change_started_at="$(ap_remote_bash <<'REMOTE'
-date -u +%Y-%m-%dT%H:%M:%SZ
-REMOTE
-)"
+change_started_at="$(remote_now)"
 
 apply_cutover() {
   local nonce
@@ -291,11 +323,4 @@ apply_cutover || {
   exit "$status"
 }
 
-for observer in "$tool_root/scripts/logs/ap-host-native-status.sh" "$tool_root/scripts/deploy/ap-completion-check.sh"; do
-  REPO_ROOT="$REPO_ROOT" CHANGE_STARTED_AT="$change_started_at" "$observer" "$AP_NAME" || {
-    status=$?
-    echo 'native post-cutover observation failed; current state unconfirmed; no automatic change' >&2
-    exit "$status"
-  }
-done
-apply_remote apply-accepted
+observe_and_accept

@@ -64,7 +64,7 @@ func newCutoverEnv(t *testing.T) cutoverEnv {
 		helper:         helper,
 		endpointLibs:   libs,
 		functions:      sourceBetween(t, source, "native_same_window_origin()", "\narm_native_cutover_restore\n"),
-		logCheck:       sourceBetween(t, source, "native_post_cutover_log_check()", "\nnative_post_cutover_log_check\n"),
+		logCheck:       ". \"" + harness.Path(t, "scripts/deploy/lib/ap-host-native-window.sh") + "\"\n",
 		gate:           sourceBetween(t, source, gateStart, "\nsudo -n systemd-analyze verify \"$unit_file\"\n"),
 		originDispatch: sourceBetween(t, source, "native_same_window_baseline()", "\nnormalize_runtime_payload_permissions()"),
 		slotPreamble:   preamble,
