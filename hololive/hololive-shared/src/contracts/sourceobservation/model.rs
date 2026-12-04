@@ -105,6 +105,16 @@ pub enum Continuity {
     NotApplicable,
 }
 
+impl Continuity {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Contiguous => "CONTIGUOUS",
+            Self::GapUnresolved => "GAP_UNRESOLVED",
+            Self::NotApplicable => "NOT_APPLICABLE",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Status {

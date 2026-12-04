@@ -2,8 +2,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{
-    CollectionErrorCode, Completeness, Continuity, Envelope, FailureClass, LeaseProof,
-    ObservationKind as Kind, Provider,
+    CollectionErrorCode, Envelope, FailureClass, LeaseProof, ObservationKind as Kind, Provider,
 };
 use hololive_shared::rfc3339::Timestamp;
 use time::macros::datetime;
@@ -42,27 +41,7 @@ fn input() -> RunInput {
 }
 
 fn observed(input: &RunInput, kind: Kind) -> Envelope {
-    let lease = input.lease().clone();
-    Envelope {
-        provider: Provider::YouTubeJs,
-        observation_kind: kind,
-        subject_key: SUBJECT.to_owned(),
-        observation_key: String::new(),
-        schema_version: 1,
-        contract_generation: 2,
-        scheduled_for: lease.scheduled_for,
-        observed_at: lease.scheduled_for,
-        source_event_at: None,
-        scope_sha256: String::new(),
-        completeness: Completeness::Complete,
-        continuity: Continuity::Contiguous,
-        payload: "{}".to_owned(),
-        schedule_observed_at: BTreeMap::new(),
-        payload_sha256: String::new(),
-        evidence_sha256: String::new(),
-        collector_instance: lease.owner_instance.clone(),
-        lease,
-    }
+    super::observation(Provider::YouTubeJs, kind, SUBJECT, input.lease())
 }
 
 fn complete(observations: Vec<Envelope>) -> CollectResult {
