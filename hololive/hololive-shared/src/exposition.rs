@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use workercontract::{MetricFamily, MetricType, Registry};
 
+use crate::httpclientmetrics::Recorder;
 use crate::httpserver::{Exposition, Metrics};
 use crate::logging;
 use crate::postgres::{Pool, PoolMetricKind};
@@ -54,12 +55,27 @@ impl<'a> Metric<'a> {
             kind: Kind::Gauge,
         }
     }
+
+    pub const fn histogram(name: &'a str, help: &'a str) -> Self {
+        Self {
+            name,
+            help,
+            kind: Kind::Histogram,
+        }
+    }
+}
+
+pub struct Histogram<'a> {
+    pub buckets: &'a [(f64, u64)],
+    pub sum: f64,
+    pub count: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Counter,
     Gauge,
+    Histogram,
 }
 
 impl Kind {
@@ -67,6 +83,7 @@ impl Kind {
         match self {
             Self::Counter => "counter",
             Self::Gauge => "gauge",
+            Self::Histogram => "histogram",
         }
     }
 }
@@ -85,20 +102,57 @@ impl Families {
         self.add_text(metric, labels, &format_float(value));
     }
 
-    fn add_text(&mut self, metric: Metric<'_>, labels: &[(&str, &str)], value: &str) {
-        let family = self
-            .0
+    pub fn add_count(&mut self, metric: Metric<'_>, labels: &[(&str, &str)], value: u64) {
+        self.add_text(metric, labels, &value.to_string());
+    }
+
+    pub fn histogram(
+        &mut self,
+        metric: Metric<'_>,
+        labels: &[(&str, &str)],
+        histogram: &Histogram<'_>,
+    ) {
+        let family = self.family(metric);
+        let base = label_text(labels);
+        let open = base
+            .strip_suffix('}')
+            .map_or_else(|| "{".to_owned(), |open| format!("{open},"));
+        for (bound, count) in histogram
+            .buckets
+            .iter()
+            .copied()
+            .chain([(f64::INFINITY, histogram.count)])
+        {
+            let le = format_float(bound);
+            family
+                .samples
+                .push(format!("{}_bucket{open}le=\"{le}\"}} {count}", metric.name));
+        }
+        let sum = format_float(histogram.sum);
+        family
+            .samples
+            .push(format!("{}_sum{base} {sum}", metric.name));
+        family
+            .samples
+            .push(format!("{}_count{base} {}", metric.name, histogram.count));
+    }
+
+    fn family(&mut self, metric: Metric<'_>) -> &mut Family {
+        self.0
             .entry(metric.name.to_owned())
             .or_insert_with(|| Family {
                 help: metric.help.to_owned(),
                 kind: metric.kind,
                 samples: Vec::new(),
-            });
+            })
+    }
+
+    fn add_text(&mut self, metric: Metric<'_>, labels: &[(&str, &str)], value: &str) {
         let mut line = metric.name.to_owned();
         line.push_str(&label_text(labels));
         line.push(' ');
         line.push_str(value);
-        family.samples.push(line);
+        self.family(metric).samples.push(line);
     }
 
     pub fn pool(&mut self, name: &str, pool: &Pool) {
@@ -196,6 +250,7 @@ impl Sources {
             families.pool(name, pool);
         }
         families.logging(logging::stats());
+        Recorder::global().export(&mut families);
         families.process();
         if let Some(registry) = &self.workers {
             families.workers(&registry.metrics(SystemTime::now()));

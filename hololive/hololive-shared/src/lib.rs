@@ -6,6 +6,7 @@ pub mod failure;
 pub mod godur;
 pub mod goflag;
 pub mod health;
+pub mod httpclientmetrics;
 pub mod httpserver;
 pub mod lifecycle;
 pub mod logging;
