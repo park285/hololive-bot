@@ -3,11 +3,13 @@ use std::time::{Duration, Instant};
 use hololive_shared::migration::{LockConfig, LockError, ReleaseError, with_advisory_lock};
 use hololive_shared::postgres::{Lease, Querier, Statement};
 
+use super::backend;
 use crate::TestDatabase;
 
 const KEY: i64 = 0x484F_4C4F_5445_5354;
 const TRY: Statement = Statement::asset("SELECT pg_try_advisory_lock($1)");
 const UNLOCK: Statement = Statement::asset("SELECT pg_advisory_unlock($1)");
+const ALIVE: Statement = Statement::asset("SELECT count(*) FROM pg_stat_activity WHERE pid = $1");
 
 async fn free(other: &Lease) -> bool {
     let acquired: bool = other.query_one(&TRY, &[&KEY]).await.expect("try").get(0);
@@ -73,6 +75,7 @@ async fn contention_times_out_and_waits_for_the_holder() {
     };
     let busy = with_advisory_lock(&mut lease, short, async |_: &mut Lease| Ok::<_, ()>(())).await;
     assert!(matches!(busy, Err(LockError::Busy(_))));
+    assert!(lease.retires_on_release());
     let holder = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
         other.query_one(&UNLOCK, &[&KEY]).await.expect("unlock");
@@ -107,24 +110,38 @@ async fn a_dropped_body_retires_the_session_that_holds_the_lock() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_panicking_body_still_releases_the_lock() {
+async fn a_panicking_body_closes_the_session_that_holds_the_lock() {
     let database = TestDatabase::blank().await;
     let (mut lease, other) = leases(&database).await;
+    let pid = backend(&lease).await;
     let task = tokio::spawn(async move {
         with_advisory_lock(
             &mut lease,
             LockConfig::new(KEY),
-            async |held: &mut Lease| {
-                assert!(held.retires_on_release(), "lock body probe");
-                Ok::<_, ()>(())
-            },
+            async |_: &mut Lease| -> Result<(), ()> { std::panic::panic_any("lock body probe") },
         )
         .await
         .ok();
-        assert!(lease.retires_on_release(), "lock body probe");
     });
     assert!(task.await.is_err());
+    wait_gone(&other, pid).await;
     wait_free(&other).await;
+}
+
+async fn wait_gone(other: &Lease, pid: i32) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let alive: i64 = other
+            .query_one(&ALIVE, &[&pid])
+            .await
+            .expect("activity")
+            .get(0);
+        if alive == 0 {
+            return;
+        }
+        assert!(Instant::now() < deadline, "backend {pid} still running");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

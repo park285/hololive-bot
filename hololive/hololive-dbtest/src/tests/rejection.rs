@@ -109,14 +109,13 @@ async fn a_committed_baseline_with_a_satisfied_contract_applies() {
 async fn contracts_must_be_a_single_statement() {
     let (database, result) = apply_scratch(
         "BEGIN; CREATE TABLE public.probe(id int); COMMIT;",
-        "SELECT true); SELECT (true",
+        "true), false); SELECT coalesce((true",
     )
     .await;
-    let error = result.expect_err("multi-statement contract");
+    let error = result.expect_err("multi-statement contract").to_string();
     assert!(
-        error
-            .to_string()
-            .starts_with(&format!("inspect physical contract for {BASELINE}")),
+        error.starts_with(&format!("inspect physical contract for {BASELINE}"))
+            && error.contains("cannot insert multiple commands into a prepared statement"),
         "{error}"
     );
     assert_clean(&database).await;
