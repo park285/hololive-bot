@@ -149,9 +149,8 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
         let joined = join(self.handle, deadline).await;
         match joined {
             Joined::TimedOut => result(RunOutcome::CleanupTimedOut, joined, None, release),
-            Joined::Returned(Ok(())) => {
-                let release = release.filter(|error| error.revoked() != Some(Revoked::FenceLost));
-                result(RunOutcome::CallbackCompleted, joined, None, release)
+            Joined::Returned(Ok(())) if fence_lost(release.as_ref()) => {
+                result(RunOutcome::CallbackCompleted, joined, None, None)
             }
             _ => result(RunOutcome::ReleasedAfterParentCancel, joined, None, release),
         }
@@ -242,13 +241,19 @@ async fn release(
 async fn release_superseded(lease: &impl LeaseControl, deadline: Instant) -> Option<Error> {
     release(lease, ReleaseReason::Superseded, deadline)
         .await
-        .filter(|error| error.revoked() != Some(Revoked::FenceLost))
+        .filter(|error| !fence_lost(Some(error)))
 }
 
-async fn join<E>(handle: JoinHandle<Result<(), E>>, deadline: Instant) -> Joined<E> {
-    timeout_at(deadline.into(), handle)
-        .await
-        .map_or(Joined::TimedOut, joined_from)
+fn fence_lost(error: Option<&Error>) -> bool {
+    error.and_then(Error::revoked) == Some(Revoked::FenceLost)
+}
+
+async fn join<E>(mut handle: JoinHandle<Result<(), E>>, deadline: Instant) -> Joined<E> {
+    if let Ok(joined) = timeout_at(deadline.into(), &mut handle).await {
+        return joined_from(joined);
+    }
+    handle.abort();
+    Joined::TimedOut
 }
 
 fn joined_from<E>(joined: Result<Result<(), E>, tokio::task::JoinError>) -> Joined<E> {
