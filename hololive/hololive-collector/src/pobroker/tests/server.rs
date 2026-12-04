@@ -1,0 +1,143 @@
+use std::time::Duration;
+
+use tokio::io::{DuplexStream, duplex};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep, timeout};
+
+use super::super::{Broker, ExitReason, ServeError};
+use super::{envelope, registered};
+use crate::testkit::{Client, Exchange};
+
+struct Served {
+    broker: Broker,
+    socket: std::path::PathBuf,
+    task: JoinHandle<Result<(), ServeError>>,
+    _dir: tempfile::TempDir,
+}
+
+fn serve_keepalive() -> Served {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("worker.sock");
+    let listener = UnixListener::bind(&socket).expect("listener binds");
+    let broker = super::broker("keepalive");
+    let serving = broker.clone();
+    let served =
+        tokio::spawn(async move { serving.serve(listener, Duration::from_secs(30)).await });
+    Served {
+        broker,
+        socket,
+        task: served,
+        _dir: dir,
+    }
+}
+
+async fn dial(socket: &std::path::Path) -> Client<UnixStream> {
+    Client::new(UnixStream::connect(socket).await.expect("client connects"))
+}
+
+async fn health<S>(client: &mut Client<S>) -> Exchange
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let exchange = client
+        .json("GET", "/health", "")
+        .await
+        .expect("health exchange");
+    assert_eq!(exchange.status, 200);
+    assert_eq!(exchange.header("connection"), None);
+    exchange
+}
+
+async fn finished(served: JoinHandle<Result<(), ServeError>>) {
+    let served = timeout(Duration::from_secs(5), served)
+        .await
+        .expect("broker stopped serving");
+    served
+        .expect("serve task completes")
+        .expect("serve succeeds");
+}
+
+#[tokio::test]
+async fn serve_keeps_connections_until_retirement_closes_them() {
+    let served = serve_keepalive();
+    let mut active = dial(&served.socket).await;
+    let mut idle = dial(&served.socket).await;
+    health(&mut active).await;
+    health(&mut active).await;
+    health(&mut idle).await;
+    let close = envelope(&served.broker, "");
+    let closed = active
+        .json("DELETE", "/v1/session", &close)
+        .await
+        .expect("close exchange");
+    assert_eq!(closed.status, 200);
+    assert_eq!(closed.header("connection"), None);
+    assert_eq!(closed.header("transfer-encoding"), None);
+    assert_eq!(
+        closed.header("content-length"),
+        Some(closed.body.len().to_string().as_str())
+    );
+    assert!(
+        timeout(Duration::from_secs(1), idle.closed())
+            .await
+            .expect("idle connection closed")
+    );
+    finished(served.task).await;
+    assert_eq!(served.broker.exit_reason(), Some(ExitReason::SessionClosed));
+}
+
+#[tokio::test]
+async fn loaded_worker_exit_records_worker_exited() {
+    let served = serve_keepalive();
+    let mut client = dial(&served.socket).await;
+    health(&mut client).await;
+    registered(&served.broker).release().await;
+    finished(served.task).await;
+    assert_eq!(served.broker.exit_reason(), Some(ExitReason::WorkerExited));
+}
+
+fn connection() -> (Broker, Client<DuplexStream>) {
+    let broker = Broker::new("revision", "unused", "unused");
+    let (client, server) = duplex(64 << 10);
+    tokio::spawn(broker.clone().connection(server));
+    (broker, Client::new(client))
+}
+
+async fn closed_after<S>(client: &mut Client<S>) -> Duration
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let started = Instant::now();
+    assert!(client.closed().await);
+    Instant::now() - started
+}
+
+#[tokio::test(start_paused = true)]
+async fn serve_keeps_idle_connection_past_client_stall_window() {
+    let (_broker, mut client) = connection();
+    health(&mut client).await;
+    sleep(Duration::from_millis(2500)).await;
+    health(&mut client).await;
+    assert_eq!(closed_after(&mut client).await, Duration::from_secs(30));
+}
+
+#[tokio::test(start_paused = true)]
+async fn request_heads_must_arrive_within_two_seconds() {
+    let (_broker, mut silent) = connection();
+    assert_eq!(closed_after(&mut silent).await, Duration::from_secs(2));
+    let (_broker, mut partial) = connection();
+    partial
+        .write_raw(b"GET /health HTTP/1.1\r\n")
+        .await
+        .expect("partial head");
+    assert_eq!(closed_after(&mut partial).await, Duration::from_secs(2));
+    let (_broker, mut reused) = connection();
+    health(&mut reused).await;
+    sleep(Duration::from_secs(10)).await;
+    reused
+        .write_raw(b"GET /health HTTP/1.1\r\n")
+        .await
+        .expect("partial head");
+    assert_eq!(closed_after(&mut reused).await, Duration::from_secs(2));
+}

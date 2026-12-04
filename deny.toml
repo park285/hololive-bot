@@ -41,6 +41,7 @@ executables = "deny"
 interpreted = "deny"
 allow-build-scripts = [
     { name = "getrandom" },
+    { name = "httparse" },
     { name = "libc" },
     { name = "parking_lot_core" },
     { name = "proc-macro2" },
@@ -48,8 +49,10 @@ allow-build-scripts = [
     { name = "ring" },
     { name = "rustix" },
     { name = "rustls" },
+    { name = "serde" },
     { name = "serde_core" },
     { name = "serde_json" },
+    { name = "signal-hook" },
     { name = "zmij" },
 ]
 
