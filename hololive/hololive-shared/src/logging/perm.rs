@@ -166,7 +166,7 @@ fn create_file(path: &Path) -> Result<(), PermError> {
 }
 
 pub(super) fn same_file(left: &Metadata, right: &Metadata) -> bool {
-    left.dev() == right.dev() && left.ino() == right.ino()
+    left.dev() == right.dev() && left.ino() == right.ino() && left.file_type() == right.file_type()
 }
 
 pub(super) fn set_mode(path: &Path, observed: &Metadata, want: u32) -> Result<(), PermError> {
