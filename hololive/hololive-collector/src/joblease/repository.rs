@@ -369,6 +369,7 @@ pub(super) async fn finish<T>(
     }
 }
 
+#[derive(Clone)]
 pub struct JobLease {
     pub(super) repository: Repository,
     pub(super) spec: JobSpec,
@@ -414,7 +415,7 @@ impl JobLease {
         let budget = self.repository.0.config.db_timeout;
         let mut lease = self
             .repository
-            .connect(Lane::Ordinary, budget, COMPLETE_OPERATION)
+            .connect(Lane::Control, budget, COMPLETE_OPERATION)
             .await?;
         let tx = lease
             .transaction()

@@ -181,6 +181,10 @@ impl CollectError {
         self.kind.retry
     }
 
+    pub fn is_invalid_tuple(&self) -> bool {
+        matches!(&self.cause, Cause::Source(source) if source.is::<InvalidTuple>())
+    }
+
     pub const fn is_unclassified(&self) -> bool {
         self.kind.unclassified
     }

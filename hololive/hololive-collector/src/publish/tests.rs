@@ -33,12 +33,12 @@ pub(super) fn community(lease: &LeaseProof, subject: &str, generation: i64) -> E
 }
 
 #[derive(Default)]
-pub(super) struct Page<'a> {
-    pub(super) post: Option<&'a str>,
-    pub(super) max_results: Option<i64>,
+pub struct Page<'a> {
+    pub post: Option<&'a str>,
+    pub max_results: Option<i64>,
 }
 
-pub(super) fn community_page(
+pub fn community_page(
     lease: &LeaseProof,
     subject: &str,
     generation: i64,

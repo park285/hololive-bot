@@ -1,0 +1,345 @@
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use hololive_shared::contracts::sourceobservation::{
+    CollectionErrorCode, FailureClass, ObservationKind as Kind,
+};
+use hololive_shared::exposition::Families;
+use hololive_shared::postgres::{Pool, Querier};
+use time::OffsetDateTime;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use crate::collecterr::{CollectError, RetryHint};
+use crate::collection::{CollectResult, JobKind, RetryBounds, RunInput, RunOutput};
+use crate::joblease::tests::support::{
+    CHANNEL_A, DATABASE_NOW, DEFERRED_STATE, DISABLE_TARGETS, Fixture, LEASE_ROW, community,
+    fixture,
+};
+use crate::publish::tests::{Page, community_page};
+use crate::publish::{Publisher, PublisherConfig};
+use crate::runtime::{
+    CollectFuture, Collector, ExecutionProfile, Executor, FatalPhase, Inflight, Observers, Parts,
+    ProfileInput, Registry, Settings,
+};
+
+const OWNER: &str = "collector-a:00112233445566778899aabbccddeeff";
+const BUDGET: Duration = Duration::from_secs(5);
+
+type Outcome = fn(&RunInput) -> Result<CollectResult, CollectError>;
+type Script = Box<dyn for<'a> Fn(&'a RunInput) -> CollectFuture<'a> + Send + Sync>;
+
+struct Scripted {
+    job: JobKind,
+    script: Script,
+}
+
+impl Collector for Scripted {
+    fn job(&self) -> JobKind {
+        self.job
+    }
+
+    fn collect<'a>(&'a self, input: &'a RunInput) -> CollectFuture<'a> {
+        (self.script)(input)
+    }
+}
+
+fn unused() -> Script {
+    Box::new(|_| Box::pin(async { Err(CollectError::unclassified("unused runner")) }))
+}
+
+fn registry(script: Script) -> Registry {
+    let mut runners: Vec<Arc<dyn Collector>> = JobKind::ALL
+        .into_iter()
+        .filter(|job| *job != JobKind::CommunityCollect)
+        .map(|job| {
+            Arc::new(Scripted {
+                job,
+                script: unused(),
+            }) as Arc<dyn Collector>
+        })
+        .collect();
+    runners.push(Arc::new(Scripted {
+        job: JobKind::CommunityCollect,
+        script,
+    }));
+    Registry::new(runners, |_| {
+        ExecutionProfile::new(ProfileInput {
+            max_calls: 1,
+            request_timeout: Duration::from_secs(2),
+            rate_interval: Duration::ZERO,
+            inflight: 1,
+            overhead: Duration::from_secs(1),
+        })
+    })
+    .expect("registry")
+}
+
+fn settings() -> Settings {
+    Settings {
+        db_timeout: BUDGET,
+        admission_timeout: Duration::from_secs(1),
+        publish_timeout: BUDGET,
+        cleanup_timeout: BUDGET,
+        queue_max_age: Duration::from_mins(1),
+        max_pages: 1,
+        max_success_response_bytes: 1 << 20,
+        max_target_roster_rows: 100,
+        retry: RetryBounds::new(Duration::from_secs(30), Duration::from_mins(15)).expect("retry"),
+    }
+}
+
+struct Harness {
+    fixture: Fixture,
+    executor: Arc<Executor>,
+}
+
+async fn harness(script: impl FnOnce(Pool) -> Script) -> Harness {
+    let fixture = fixture(&[(CHANNEL_A, "community_page")]).await;
+    let parts = Parts {
+        repository: fixture.repository.clone(),
+        registry: registry(script(fixture.pool.clone())),
+        publisher: Publisher::new(
+            fixture.pool.clone(),
+            PublisherConfig {
+                db_timeout: BUDGET,
+                publish_timeout: BUDGET,
+            },
+        ),
+        owner: OWNER.to_owned(),
+        settings: settings(),
+        inflight: Inflight {
+            holodex: 1,
+            official: 1,
+            youtubejs: 1,
+        },
+    };
+    Harness {
+        fixture,
+        executor: Arc::new(Executor::new(parts, Observers::default())),
+    }
+}
+
+impl Harness {
+    async fn run(&self) {
+        self.run_until(&CancellationToken::new()).await;
+    }
+
+    async fn run_until(&self, shutdown: &CancellationToken) {
+        let job = self
+            .executor
+            .admit(community(), Instant::now())
+            .expect("admit");
+        self.executor.run(job, shutdown).await;
+    }
+
+    async fn row(&self) -> (String, Option<String>, Option<String>) {
+        let key = community().key().to_owned();
+        let row = self
+            .fixture
+            .pool
+            .acquire()
+            .await
+            .expect("lease")
+            .query_one(&LEASE_ROW, &[&key])
+            .await
+            .expect("row");
+        (row.get(1), row.get(5), row.get(6))
+    }
+
+    fn exposition(&self) -> String {
+        let mut families = Families::default();
+        self.executor
+            .observers()
+            .metrics
+            .export(&mut families, OffsetDateTime::now_utc());
+        String::from_utf8(families.render()).expect("utf-8")
+    }
+
+    fn fatal(&self) -> Option<FatalPhase> {
+        self.executor
+            .observers()
+            .fatal
+            .first()
+            .map(|fatal| fatal.phase)
+    }
+}
+
+fn returning(result: Outcome) -> impl FnOnce(Pool) -> Script {
+    move |_| Box::new(move |input| Box::pin(std::future::ready(result(input))))
+}
+
+fn page(input: &RunInput, generation_offset: i64) -> Result<CollectResult, CollectError> {
+    let generation = input.generation(Kind::CommunityPage)? + generation_offset;
+    let page = Page {
+        post: Some("post-1"),
+        ..Page::default()
+    };
+    let envelope = community_page(input.lease(), CHANNEL_A, generation, &page);
+    let output = RunOutput::with_cursors(vec![envelope], vec![String::new()], Duration::ZERO)?;
+    Ok(CollectResult::complete(output))
+}
+
+fn disabling(pool: Pool) -> Script {
+    Box::new(move |input| Box::pin(disable_then_page(pool.clone(), input)))
+}
+
+async fn disable_then_page(pool: Pool, input: &RunInput) -> Result<CollectResult, CollectError> {
+    let generation = input.lease().projection_generation;
+    let lease = pool.acquire().await.expect("lease");
+    lease
+        .execute(&DISABLE_TARGETS, &[&generation])
+        .await
+        .expect("disable");
+    page(input, 0)
+}
+
+fn failing(code: CollectionErrorCode, class: FailureClass) -> CollectError {
+    CollectError::new(code, class, "scripted failure")
+}
+
+#[tokio::test]
+async fn an_empty_complete_result_completes_the_slot_without_publishing() {
+    let harness = harness(returning(|_| {
+        Ok(CollectResult::complete(RunOutput::default()))
+    }))
+    .await;
+    harness.run().await;
+    assert_eq!(harness.row().await.0, "IDLE");
+    let text = harness.exposition();
+    assert!(text.contains(r#"youtube_observation_publish_total{kind="community_collect",outcome="empty",provider="youtubejs"} 1"#), "{text}");
+    assert!(text.contains(r#"youtube_collection_attempts_total{kind="community_collect",provider="youtubejs",result="success"} 1"#), "{text}");
+    assert!(
+        harness
+            .executor
+            .observers()
+            .readiness
+            .snapshot()
+            .collection_success
+    );
+    assert_eq!(harness.fatal(), None);
+}
+
+#[tokio::test]
+async fn a_published_page_records_outcomes_and_handoff_candidates() {
+    let harness = harness(returning(|input| page(input, 0))).await;
+    harness.run().await;
+    assert_eq!(harness.row().await.0, "IDLE");
+    let text = harness.exposition();
+    assert!(text.contains(r#"youtube_observation_publish_total{kind="community_page",outcome="inserted",provider="youtubejs"} 1"#), "{text}");
+    assert!(text.contains(r#"youtube_collection_lease_acquire_total{kind="community_collect",provider="youtubejs",result="acquired"} 1"#), "{text}");
+    let snapshot = harness.executor.observers().readiness.snapshot();
+    assert_eq!(snapshot.candidates.len(), 1);
+    assert_eq!(harness.fatal(), None);
+}
+
+#[tokio::test]
+async fn ordinary_failures_defer_with_their_tuple() {
+    let harness = harness(returning(|_| {
+        Err(failing(
+            CollectionErrorCode::CollectionFailed,
+            FailureClass::Transient,
+        ))
+    }))
+    .await;
+    harness.run().await;
+    let (state, code, class) = harness.row().await;
+    assert_eq!(
+        (state.as_str(), code.as_deref(), class.as_deref()),
+        ("DEFERRED", Some("collection_failed"), Some("TRANSIENT"))
+    );
+    assert_eq!(harness.fatal(), None);
+}
+
+#[tokio::test]
+async fn provider_cooldowns_persist_beyond_the_retry_maximum() {
+    let harness = harness(returning(|_| {
+        Err(
+            failing(CollectionErrorCode::Cooldown, FailureClass::Cooldown)
+                .with_retry(RetryHint::parse_retry_after("3600")),
+        )
+    }))
+    .await;
+    harness.run().await;
+    let lease = harness.fixture.pool.acquire().await.expect("lease");
+    let key = community().key().to_owned();
+    let row = lease
+        .query_one(&DEFERRED_STATE, &[&key])
+        .await
+        .expect("state");
+    let now: SystemTime = lease
+        .query_one(&DATABASE_NOW, &[])
+        .await
+        .expect("now")
+        .get(0);
+    let retry: Option<SystemTime> = row.get(1);
+    assert_eq!(row.get::<_, String>(0), "DEFERRED");
+    assert!(retry.expect("retry_not_before") > now + Duration::from_mins(15));
+    assert_eq!(harness.fatal(), None);
+}
+
+#[tokio::test]
+async fn result_validation_failures_defer_to_the_maximum_and_are_fatal() {
+    let harness = harness(returning(|input| page(input, 1))).await;
+    harness.run().await;
+    let (state, code, class) = harness.row().await;
+    assert_eq!(
+        (state.as_str(), code.as_deref(), class.as_deref()),
+        (
+            "DEFERRED",
+            Some("collection_internal_invariant"),
+            Some("INTERNAL")
+        )
+    );
+    assert_eq!(harness.fatal(), Some(FatalPhase::ResultValidation));
+}
+
+#[tokio::test]
+async fn protocol_failures_and_runner_panics_defer_and_are_fatal() {
+    let protocol = harness(returning(|_| {
+        Err(failing(
+            CollectionErrorCode::HelperProtocolMismatch,
+            FailureClass::Protocol,
+        ))
+    }))
+    .await;
+    protocol.run().await;
+    assert_eq!(protocol.row().await.0, "DEFERRED");
+    assert_eq!(protocol.fatal(), Some(FatalPhase::Collection));
+    let panicking =
+        harness(|_| Box::new(|_| Box::pin(async { panic!("scripted runner bug") }))).await;
+    panicking.run().await;
+    let (state, code, _) = panicking.row().await;
+    assert_eq!(
+        (state.as_str(), code.as_deref()),
+        ("DEFERRED", Some("collection_internal_invariant"))
+    );
+    assert_eq!(panicking.fatal(), Some(FatalPhase::Collection));
+}
+
+#[tokio::test]
+async fn targets_disabled_during_collection_release_the_slot_as_superseded() {
+    let harness = harness(disabling).await;
+    harness.run().await;
+    let text = harness.exposition();
+    assert!(text.contains(r#"result="superseded""#), "{text}");
+    assert_ne!(harness.row().await.0, "ACTIVE");
+    assert_eq!(harness.fatal(), None);
+}
+
+#[tokio::test]
+async fn shutdown_releases_a_running_job_without_recording_a_failure() {
+    let harness = harness(|_| Box::new(|_| Box::pin(std::future::pending()))).await;
+    let shutdown = CancellationToken::new();
+    let trigger = shutdown.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        trigger.cancel();
+    });
+    harness.run_until(&shutdown).await;
+    let (state, code, class) = harness.row().await;
+    assert_eq!((state.as_str(), code, class), ("DEFERRED", None, None));
+    let text = harness.exposition();
+    assert!(text.contains(r#"result="canceled""#), "{text}");
+    assert_eq!(harness.fatal(), None);
+}

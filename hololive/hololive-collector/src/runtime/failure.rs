@@ -1,6 +1,9 @@
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use std::sync::OnceLock;
+
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
+use tokio_util::sync::CancellationToken;
 
 use crate::collecterr::{CollectError, RetryHintKind};
 use crate::collection::{RetryBounds, RetrySchedule, Revoked};
@@ -45,6 +48,14 @@ impl RunError {
         }
     }
 
+    fn invalid_tuple(&self) -> bool {
+        match self {
+            Self::Collect(error) | Self::Validation(error) => error.is_invalid_tuple(),
+            Self::Lease { error, .. } => lease_invalid_tuple(error),
+            Self::Publish(_) | Self::Cancelled => false,
+        }
+    }
+
     const fn phase(&self) -> LeasePhase {
         match self {
             Self::Lease { phase, .. } => *phase,
@@ -72,6 +83,22 @@ pub fn lease_cause(error: &joblease::Error) -> CollectError {
         ),
         _ => CollectError::describe(error),
     }
+}
+
+fn lease_invalid_tuple(error: &joblease::Error) -> bool {
+    match error {
+        joblease::Error::Collect(error) | joblease::Error::CandidateContract(error) => {
+            error.is_invalid_tuple()
+        }
+        joblease::Error::Rollback { cause, .. } => lease_invalid_tuple(cause),
+        _ => false,
+    }
+}
+
+pub fn invalid_tuple(result: &RunResult<RunError>) -> bool {
+    let callback =
+        matches!(&result.callback, Joined::Returned(Err(error)) if error.invalid_tuple());
+    callback || lease_errors(result).any(lease_invalid_tuple)
 }
 
 fn cancelled() -> CollectError {
@@ -128,6 +155,51 @@ impl FatalPhase {
             Self::Collection => "collection",
             Self::LeaseSupervision => "lease_supervision",
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fatal {
+    pub phase: FatalPhase,
+    pub detail: String,
+}
+
+impl std::fmt::Display for Fatal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "collector scheduler fatal in {}: {}",
+            self.phase.as_str(),
+            self.detail
+        )
+    }
+}
+
+impl std::error::Error for Fatal {}
+
+#[derive(Default)]
+pub struct FatalSink {
+    first: OnceLock<Fatal>,
+    raised: CancellationToken,
+}
+
+impl FatalSink {
+    pub fn report(&self, phase: FatalPhase, cause: &CollectError) {
+        let fatal = Fatal {
+            phase,
+            detail: cause.diagnostic().detail().to_owned(),
+        };
+        if self.first.set(fatal).is_ok() {
+            self.raised.cancel();
+        }
+    }
+
+    pub fn first(&self) -> Option<&Fatal> {
+        self.first.get()
+    }
+
+    pub const fn raised(&self) -> &CancellationToken {
+        &self.raised
     }
 }
 
@@ -206,7 +278,7 @@ pub fn decide_lease_run(result: &RunResult<RunError>) -> LeaseDecision {
     }
 }
 
-fn fatal_evidence(result: &RunResult<RunError>) -> bool {
+pub fn fatal_evidence(result: &RunResult<RunError>) -> bool {
     let callback = match &result.callback {
         Joined::Returned(Err(error)) => is_fatal(&error.cause()),
         Joined::Panicked => true,
