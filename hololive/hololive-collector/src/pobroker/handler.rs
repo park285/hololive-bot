@@ -3,6 +3,7 @@ use std::error::Error;
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Body as HttpBody;
 use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, TRANSFER_ENCODING};
+use hyper::http::request::Parts;
 use hyper::{Method, Request, StatusCode};
 use serde::Serialize;
 use tokio::sync::SemaphorePermit;
@@ -12,6 +13,8 @@ use super::context::Ctx;
 use super::reply::{Reply, invalid_request, worker_failed, worker_timeout};
 use super::request::{Body, Route};
 use super::{Broker, ExitReason, PROTOCOL_VERSION, REQUEST_LIMIT, State};
+
+const DISCARD_LIMIT: usize = 256 << 10;
 
 #[derive(Serialize)]
 struct Health<'a> {
@@ -34,20 +37,40 @@ impl Broker {
         B: HttpBody,
         B::Error: Into<Box<dyn Error + Send + Sync>>,
     {
-        let health = request.method() == Method::GET && request.uri().path() == "/health";
+        let (parts, body) = request.into_parts();
+        let mut incoming = (parts, Some(body));
+        let reply = self.route(&mut incoming, ctx, started).await;
+        let drained = match incoming.1 {
+            Some(body) => discard(body, ctx).await,
+            None => true,
+        };
+        if drained { reply } else { reply.closing() }
+    }
+
+    async fn route<B>(
+        &self,
+        (parts, unread): &mut (Parts, Option<B>),
+        ctx: &Ctx,
+        started: Instant,
+    ) -> Reply
+    where
+        B: HttpBody,
+        B::Error: Into<Box<dyn Error + Send + Sync>>,
+    {
+        let health = parts.method == Method::GET && parts.uri.path() == "/health";
         let Some(_slot) = self.admit(health) else {
             return Reply::failure(StatusCode::SERVICE_UNAVAILABLE, "busy");
         };
-        if request.uri().query().is_some_and(|query| !query.is_empty()) {
+        if parts.uri.query().is_some_and(|query| !query.is_empty()) {
             return invalid_request();
         }
         if health {
-            return self.health(request.headers());
+            return self.health(&parts.headers);
         }
-        let Some(route) = Route::find(request.method(), request.uri().path()) else {
+        let Some(route) = Route::find(&parts.method, parts.uri.path()) else {
             return invalid_request();
         };
-        match read_body(request, ctx, route).await {
+        match read_body(&parts.headers, unread, ctx, route).await {
             Ok(body) => self.admitted(ctx, body, started).await,
             Err(reply) => reply,
         }
@@ -142,21 +165,43 @@ fn content_length(headers: &HeaderMap) -> Option<u64> {
         .and_then(|value| value.parse().ok())
 }
 
-async fn read_body<B>(request: Request<B>, ctx: &Ctx, route: Route) -> Result<Body, Reply>
+async fn discard<B>(body: B, ctx: &Ctx) -> bool
 where
     B: HttpBody,
     B::Error: Into<Box<dyn Error + Send + Sync>>,
 {
-    let headers = request.headers();
+    if body.is_end_stream() {
+        return true;
+    }
+    tokio::select! {
+        biased;
+        drained = Limited::new(body, DISCARD_LIMIT).collect() => drained.is_ok(),
+        _ = ctx.done() => false,
+    }
+}
+
+async fn read_body<B>(
+    headers: &HeaderMap,
+    unread: &mut Option<B>,
+    ctx: &Ctx,
+    route: Route,
+) -> Result<Body, Reply>
+where
+    B: HttpBody,
+    B::Error: Into<Box<dyn Error + Send + Sync>>,
+{
     let json = headers
         .get(CONTENT_TYPE)
         .is_some_and(|value| value.as_bytes() == b"application/json");
     if !json || content_length(headers).is_some_and(|length| length > REQUEST_LIMIT as u64) {
         return Err(invalid_request());
     }
+    let Some(body) = unread.take() else {
+        return Err(invalid_request());
+    };
     let collected = tokio::select! {
         biased;
-        collected = Limited::new(request.into_body(), REQUEST_LIMIT).collect() => {
+        collected = Limited::new(body, REQUEST_LIMIT).collect() => {
             collected.ok().map(http_body_util::Collected::to_bytes)
         }
         _ = ctx.done() => None,

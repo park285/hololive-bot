@@ -4,7 +4,7 @@ use std::task::{Context, Poll};
 
 use hyper::body::{Body, Bytes, Frame, SizeHint};
 use hyper::header::{
-    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HeaderValue, X_CONTENT_TYPE_OPTIONS,
+    CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HeaderValue, X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::{Response, StatusCode};
 use serde::Serialize;
@@ -44,6 +44,7 @@ pub(super) struct Reply {
     body: Bytes,
     retire: RetireTrigger,
     lost: RetireTrigger,
+    close: bool,
 }
 
 impl Reply {
@@ -68,6 +69,7 @@ impl Reply {
             body: Bytes::from(body),
             retire: RetireTrigger::disarmed(),
             lost: RetireTrigger::disarmed(),
+            close: false,
         }
     }
 
@@ -78,6 +80,11 @@ impl Reply {
 
     pub(super) fn retire_if_lost(mut self, trigger: RetireTrigger) -> Self {
         self.lost = trigger;
+        self
+    }
+
+    pub(super) const fn closing(mut self) -> Self {
+        self.close = true;
         self
     }
 
@@ -104,6 +111,9 @@ impl Reply {
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
         headers.insert(CONTENT_LENGTH, HeaderValue::from(length));
+        if self.close {
+            headers.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
         response
     }
 }

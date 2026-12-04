@@ -7,7 +7,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::super::{Broker, ExitReason, ServeError};
 use super::{envelope, registered};
-use crate::testkit::{Client, Exchange};
+use crate::testkit::{Client, Exchange, Outgoing};
 
 struct Served {
     broker: Broker,
@@ -140,4 +140,42 @@ async fn request_heads_must_arrive_within_two_seconds() {
         .await
         .expect("partial head");
     assert_eq!(closed_after(&mut reused).await, Duration::from_secs(2));
+}
+
+#[tokio::test]
+async fn late_body_of_rejected_request_is_drained_and_connection_kept() {
+    let (_broker, mut client) = connection();
+    let head = "POST /v1/session HTTP/1.1\r\nHost: po-broker\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n\r\n";
+    client
+        .write_raw(head.as_bytes())
+        .await
+        .expect("head written");
+    sleep(Duration::from_millis(50)).await;
+    client.write_raw(b"body").await.expect("body written");
+    let rejected = client.receive(false).await.expect("rejection");
+    assert_eq!(
+        (rejected.status, rejected.header("connection")),
+        (400, None)
+    );
+    health(&mut client).await;
+}
+
+#[tokio::test]
+async fn oversized_unread_body_closes_the_connection() {
+    let (_broker, mut client) = connection();
+    let body = vec![b'x'; 300 << 10];
+    let rejected = client
+        .send(Outgoing {
+            method: "POST",
+            path: "/v1/session",
+            content_type: Some("text/plain"),
+            body: Some(&body),
+        })
+        .await
+        .expect("rejection");
+    assert_eq!(
+        (rejected.status, rejected.header("connection")),
+        (400, Some("close"))
+    );
+    assert!(client.closed().await);
 }

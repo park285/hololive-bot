@@ -1,14 +1,15 @@
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 
 use rustix::process::{Pid, Signal, kill_process};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use super::super::signals::{ignored, watch};
 use super::super::{ExitReporter, Stderr, block_on};
-use super::strings;
+use super::{CHILD_LIMIT, strings, wait_bounded};
 
 const HELPER: &str = "PO_BROKER_SIGNAL_HELPER";
 const READY: &str = "po-broker-signal-helper-ready";
@@ -53,16 +54,23 @@ fn dies_by(script: &str, send: &[Signal]) -> (Option<i32>, String) {
         .spawn()
         .expect("helper starts");
     let stdout = child.stdout.take().expect("helper stdout");
-    let ready = BufReader::new(stdout)
-        .lines()
-        .map_while(Result::ok)
-        .any(|line| line.ends_with(READY));
-    assert!(ready, "helper never became ready");
+    let (ready, became_ready) = mpsc::channel();
+    thread::spawn(move || {
+        let found = BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+            .any(|line| line.ends_with(READY));
+        ready.send(found).ok();
+    });
+    if became_ready.recv_timeout(CHILD_LIMIT) != Ok(true) {
+        child.kill().expect("unready helper is killed");
+        panic!("helper never became ready");
+    }
     let pid = Pid::from_raw(i32::try_from(child.id()).expect("pid fits")).expect("pid is positive");
     for &sig in send {
         kill_process(pid, sig).expect("signal delivered");
     }
-    let status = child.wait().expect("helper exits");
+    let status = wait_bounded(&mut child);
     let mut stderr = String::new();
     child
         .stderr

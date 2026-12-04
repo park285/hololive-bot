@@ -1,25 +1,25 @@
+use std::path::Path;
 use std::time::Duration;
 
-use tokio::net::UnixListener;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::time::sleep;
 
 use super::super::REVISION;
-use super::strings;
+use super::{capture, strings};
 use crate::pobroker::Broker;
 use crate::testkit::{Client, fake_node};
 
-async fn healthcheck(socket: &std::path::Path) -> u8 {
-    let args = strings(&["-healthcheck", "-socket", &socket.to_string_lossy()]);
-    for _ in 0..100 {
-        let args = args.clone();
-        let exit = tokio::task::spawn_blocking(move || super::capture(&args).exit)
-            .await
-            .expect("healthcheck runs");
-        if exit == 0 {
-            return exit;
+async fn healthy(socket: &Path) -> Client<UnixStream> {
+    for _ in 0..200 {
+        if let Ok(stream) = UnixStream::connect(socket).await {
+            let mut client = Client::new(stream);
+            let health = client.json("GET", "/health", "").await.expect("health");
+            assert_eq!(health.status, 200);
+            return client;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        sleep(Duration::from_millis(25)).await;
     }
-    1
+    panic!("broker never listened on {}", socket.display());
 }
 
 async fn status(revision: &str) -> u8 {
@@ -30,21 +30,23 @@ async fn status(revision: &str) -> u8 {
     let serving = broker.clone();
     let served =
         tokio::spawn(async move { serving.serve(listener, Duration::from_secs(30)).await });
-    let exit = healthcheck(&socket).await;
+    let mut client = healthy(&socket).await;
+    let args = strings(&["-healthcheck", "-socket", &socket.to_string_lossy()]);
+    let exit = tokio::task::spawn_blocking(move || capture(&args))
+        .await
+        .expect("healthcheck runs");
     let close = format!(
         r#"{{"protocol_version":2,"generation":"{}"}}"#,
         broker.generation()
     );
-    let stream = tokio::net::UnixStream::connect(&socket)
-        .await
-        .expect("client connects");
-    let closed = Client::new(stream)
+    let closed = client
         .json("DELETE", "/v1/session", &close)
         .await
         .expect("session closes");
     assert_eq!(closed.status, 200);
     served.await.expect("serve task").expect("serve succeeds");
-    exit
+    assert_eq!((exit.stdout.as_str(), exit.stderr.as_str()), ("", ""));
+    exit.exit
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::thread;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -7,7 +6,7 @@ use serde_json::Value;
 use tokio::net::UnixStream;
 use tokio::time::sleep;
 
-use super::{Captured, capture, mask_generation, strings};
+use super::{Captured, Spawned, concrete, mask_generation, strings};
 use crate::testkit::{Client, Outgoing, fake_node};
 
 const GOLDEN: &str = include_str!("../../../../testdata/po_broker.jsonl");
@@ -52,32 +51,34 @@ fn records() -> Vec<Record> {
         .collect()
 }
 
+fn replay_args(args: &[String]) -> Captured {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut captured = Spawned::new(&concrete(args, dir.path())).finish();
+    captured.stderr = mask_generation(&captured.stderr);
+    captured
+}
+
 #[test]
 fn arguments_and_early_failures_match_the_go_command() {
     let mut checked = 0;
     for record in records() {
-        let Record::Args {
+        if let Record::Args {
             args,
             exit,
             stdout,
             stderr,
         } = record
-        else {
-            continue;
-        };
-        let Captured {
-            exit: got,
-            stdout: out,
-            stderr: err,
-        } = capture(&args);
-        assert_eq!(
-            (got, out, mask_generation(&err)),
-            (exit, stdout, stderr),
-            "{args:?}"
-        );
-        checked += 1;
+        {
+            let expected = Captured {
+                exit,
+                stdout,
+                stderr,
+            };
+            assert_eq!(replay_args(&args), expected, "{args:?}");
+            checked += 1;
+        }
     }
-    assert!(checked > 50);
+    assert!(checked > 60);
 }
 
 async fn wait_for(socket: &Path) -> Client<UnixStream> {
@@ -138,7 +139,7 @@ async fn http_exchanges_match_the_go_broker() {
         "-worker",
         "unused",
     ]);
-    let command = thread::spawn(move || capture(&args));
+    let command = Spawned::new(&args);
     let mut client = wait_for(&socket).await;
     let generation = client
         .json("GET", "/health", "")
@@ -156,7 +157,7 @@ async fn http_exchanges_match_the_go_broker() {
             Record::Args { .. } => {}
         }
     }
-    let captured = tokio::task::spawn_blocking(move || command.join().expect("command thread"))
+    let captured = tokio::task::spawn_blocking(move || command.finish())
         .await
         .expect("command finishes");
     let ending = ending.expect("golden has an exit record");

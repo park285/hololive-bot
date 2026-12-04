@@ -7,7 +7,9 @@ use super::super::listener::bind;
 async fn stale_socket_is_replaced_and_restricted_to_the_group() {
     let dir = tempfile::tempdir().expect("tempdir");
     let socket = dir.path().join("worker.sock");
-    drop(StdUnixListener::bind(&socket).expect("stale listener binds"));
+    let stale = tokio::net::UnixSocket::new_stream().expect("socket opens");
+    stale.bind(&socket).expect("stale socket binds");
+    drop(stale);
     let listener = bind(&socket.to_string_lossy())
         .await
         .expect("stale socket is replaced");

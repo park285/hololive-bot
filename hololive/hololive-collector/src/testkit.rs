@@ -3,11 +3,10 @@ use std::io;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
+pub const FAKE_NODE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/fake-node");
+
 pub fn fake_node(name: &str) -> String {
-    format!(
-        "{}/testdata/fake-node/{name}.sh",
-        env!("CARGO_MANIFEST_DIR")
-    )
+    format!("{FAKE_NODE_DIR}/{name}.sh")
 }
 
 #[derive(Debug)]
