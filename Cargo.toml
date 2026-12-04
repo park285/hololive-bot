@@ -18,7 +18,7 @@ tracing = "0.1.44"
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = "symbols"
+strip = "debuginfo"
 
 [workspace.package]
 edition = "2024"

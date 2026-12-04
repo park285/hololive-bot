@@ -4,6 +4,9 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
 [advisories]
 ignore = []
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
 
 [licenses]
 allow = [
@@ -18,7 +21,8 @@ confidence-threshold = 0.8
 
 [bans]
 multiple-versions = "deny"
-wildcards = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
 deny = [
     { crate = "aws-lc-rs", reason = "ring is the only TLS crypto provider; rustls picks its provider from the single enabled feature" },
     { crate = "aws-lc-sys", reason = "ring is the only TLS crypto provider" },
@@ -31,6 +35,26 @@ skip = [
     { crate = "getrandom@0.2.17", reason = "ring remains on getrandom 0.2 while postgres-protocol uses rand 0.10 on getrandom 0.4" },
     { crate = "syn@2.0.119", reason = "der_derive under x509-cert remains on syn 2 while the serde macro stack uses syn 3; remove when those chains converge" },
 ]
+
+[bans.build]
+executables = "deny"
+interpreted = "deny"
+allow-build-scripts = [
+    { name = "getrandom" },
+    { name = "libc" },
+    { name = "parking_lot_core" },
+    { name = "proc-macro2" },
+    { name = "quote" },
+    { name = "ring" },
+    { name = "rustls" },
+    { name = "serde_core" },
+    { name = "serde_json" },
+    { name = "zmij" },
+]
+
+[[bans.build.bypass]]
+name = "ring"
+allow-globs = ["crypto/**/*.pl"]
 
 [sources]
 unknown-registry = "deny"
