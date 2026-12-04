@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+
 use super::testkit::{Fake, Observed, Row, input, rows};
 use super::{
     ChannelLiveCheckRunner, ChannelLiveRunner, ChannelMetadataRunner, CommunityRunner,
@@ -7,7 +9,7 @@ use crate::collecterr::CollectError;
 use crate::collection::{CollectResult, JobKind, JobRunner, RunInput};
 use crate::testkit::check_collect;
 
-async fn run(job: JobKind, fake: Fake, input: &RunInput) -> Result<CollectResult, CollectError> {
+async fn run(job: JobKind, fake: &Fake, input: &RunInput) -> Result<CollectResult, CollectError> {
     match job {
         JobKind::CommunityCollect => CommunityRunner::new(fake).collect(input).await,
         JobKind::YoutubejsChannelMetadata => ChannelMetadataRunner::new(fake).collect(input).await,
@@ -42,8 +44,15 @@ async fn replay(row: Row) {
     let fake = Fake {
         body: row.collect.body.clone(),
         fail: row.fail.clone(),
+        requests: Mutex::default(),
     };
-    let got = run(job, fake, &input).await;
+    let got = run(job, &fake, &input).await;
+    let requests = fake.requests.into_inner().expect("requests");
+    assert_eq!(
+        requests, row.requests,
+        "{} {}",
+        row.collect.job, row.collect.case
+    );
     if let (Ok(result), Some(want)) = (&got, &row.observed) {
         assert_eq!(
             &observed(result),

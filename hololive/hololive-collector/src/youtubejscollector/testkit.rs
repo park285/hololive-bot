@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
+use std::num::NonZeroU64;
+use std::sync::Mutex;
 
 use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, LIVE_SNAPSHOT_QUERY_CONTRACT_GENERATION, LeaseProof,
@@ -8,13 +10,15 @@ use hololive_shared::contracts::sourceobservation::{
 };
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use crate::collecterr::CollectError;
 use crate::collection::{ContractSnapshot, JobKind, RunInput, RunPlan, TargetSnapshot};
 use crate::testkit::Collect;
 use crate::youtubejs::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelRequest, ChannelResult,
-    CommunityRequest, CommunityResult, VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
+    CommunityRequest, CommunityResult, Endpoint, VideoLiveCheckRequest, VideoLiveCheckResult,
+    decode_success,
 };
 use crate::youtubejscollector::{
     ChannelClient, ChannelLiveCheckClient, CommunityClient, VideoLiveCheckClient,
@@ -41,6 +45,7 @@ pub struct Row {
     pub disabled: Option<Vec<String>>,
     pub fail: Option<Fail>,
     pub observed: Option<Vec<Observed>>,
+    pub requests: Vec<Value>,
 }
 
 pub fn rows() -> impl Iterator<Item = Row> {
@@ -94,6 +99,32 @@ pub fn input(job: JobKind, subject: &str, live: i64, disabled: &[String]) -> Run
 pub struct Fake {
     pub body: String,
     pub fail: Option<Fail>,
+    pub requests: Mutex<Vec<Value>>,
+}
+
+const REQUEST_FIELDS: [&str; 7] = [
+    "channel_id",
+    "video_id",
+    "kind",
+    "max_results",
+    "max_pages",
+    "max_success_response_bytes",
+    "scheduled_for",
+];
+
+fn wire<E: Endpoint>(request: &E) -> Value {
+    let limit = request.requested_limit().map_or(0, NonZeroU64::get);
+    let Value::Object(encoded) = serde_json::from_slice(&request.encode(limit)).expect("wire")
+    else {
+        panic!("wire request is not an object");
+    };
+    let mut fields: Map<String, Value> = encoded
+        .into_iter()
+        .filter(|(key, _)| REQUEST_FIELDS.contains(&key.as_str()))
+        .collect();
+    let path = E::PATH.strip_prefix("/v1/").expect("path");
+    fields.insert("path".to_owned(), Value::from(path));
+    Value::Object(fields)
 }
 
 fn failure(fail: &Fail) -> CollectError {
@@ -109,7 +140,8 @@ fn failure(fail: &Fail) -> CollectError {
 }
 
 impl Fake {
-    fn answer<T: crate::youtubejs::Success>(&self) -> Result<T, CollectError> {
+    fn answer<E: Endpoint>(&self, request: &E) -> Result<E::Success, CollectError> {
+        self.requests.lock().expect("requests").push(wire(request));
         self.fail.as_ref().map_or_else(
             || decode_success(self.body.as_bytes()),
             |fail| Err(failure(fail)),
@@ -117,38 +149,38 @@ impl Fake {
     }
 }
 
-impl CommunityClient for Fake {
+impl CommunityClient for &Fake {
     fn fetch_community(
         &self,
-        _: &CommunityRequest,
+        request: &CommunityRequest,
     ) -> impl Future<Output = Result<CommunityResult, CollectError>> + Send {
-        ready(self.answer())
+        ready(self.answer(request))
     }
 }
 
-impl ChannelClient for Fake {
+impl ChannelClient for &Fake {
     fn fetch_channel(
         &self,
-        _: &ChannelRequest,
+        request: &ChannelRequest,
     ) -> impl Future<Output = Result<ChannelResult, CollectError>> + Send {
-        ready(self.answer())
+        ready(self.answer(request))
     }
 }
 
-impl ChannelLiveCheckClient for Fake {
+impl ChannelLiveCheckClient for &Fake {
     fn fetch_channel_live_check(
         &self,
-        _: &ChannelLiveCheckRequest,
+        request: &ChannelLiveCheckRequest,
     ) -> impl Future<Output = Result<ChannelLiveCheckResult, CollectError>> + Send {
-        ready(self.answer())
+        ready(self.answer(request))
     }
 }
 
-impl VideoLiveCheckClient for Fake {
+impl VideoLiveCheckClient for &Fake {
     fn fetch_video_live_check(
         &self,
-        _: &VideoLiveCheckRequest,
+        request: &VideoLiveCheckRequest,
     ) -> impl Future<Output = Result<VideoLiveCheckResult, CollectError>> + Send {
-        ready(self.answer())
+        ready(self.answer(request))
     }
 }

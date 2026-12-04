@@ -6,7 +6,7 @@ use hololive_shared::contracts::sourceobservation::{
 
 use super::client::ChannelClient;
 use super::validation::{live_identity, live_schedules, unavailable_sessions};
-use super::{Quality, drift, emit, mapper, pagination_of};
+use super::{Quality, drift, emit, mapper, page_limits, pagination_of};
 use crate::collecterr::CollectError;
 use crate::collection::{CollectResult, JobKind, JobRunner, RunInput, with_schedule_observations};
 use crate::youtubejs::{ChannelRequest, ChannelResult};
@@ -34,8 +34,9 @@ impl<C> ChannelLiveRunner<C> {
 async fn fetch_page<C: ChannelClient>(
     client: &C,
     input: &RunInput,
-    request: ChannelRequest,
+    mut request: ChannelRequest,
 ) -> Result<(ChannelResult, Quality), CollectError> {
+    request.max_success_response_bytes = page_limits(input).1;
     let live = request.schedule_budget() > 0;
     let result = client.fetch_channel(&request).await?;
     live_identity(input.subject(), &result.live_sessions)?;
