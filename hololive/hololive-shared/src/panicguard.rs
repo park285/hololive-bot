@@ -46,13 +46,14 @@ impl fmt::Display for Recovered {
 
 impl std::error::Error for Recovered {}
 
-pub fn guard_sync<T>(name: &str, body: impl FnOnce() -> T) -> Result<T, Recovered> {
-    install_hook();
-    guarded(|| panic::catch_unwind(AssertUnwindSafe(body)))
-        .map_err(|payload| recovered(name, payload.as_ref()))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Caught {
+    pub message: String,
+    pub kind: &'static str,
+    pub stack: String,
 }
 
-pub async fn guard<F: Future>(name: &str, future: F) -> Result<F::Output, Recovered> {
+pub async fn catch<F: Future>(future: F) -> Result<F::Output, Caught> {
     install_hook();
     let mut future = pin!(future);
     let outcome = poll_fn(|context| {
@@ -63,7 +64,17 @@ pub async fn guard<F: Future>(name: &str, future: F) -> Result<F::Output, Recove
         }
     })
     .await;
-    outcome.map_err(|payload: Payload| recovered(name, payload.as_ref()))
+    outcome.map_err(|payload: Payload| caught(payload.as_ref()))
+}
+
+pub fn guard_sync<T>(name: &str, body: impl FnOnce() -> T) -> Result<T, Recovered> {
+    install_hook();
+    guarded(|| panic::catch_unwind(AssertUnwindSafe(body)))
+        .map_err(|payload| report(name, caught(payload.as_ref())))
+}
+
+pub async fn guard<F: Future>(name: &str, future: F) -> Result<F::Output, Recovered> {
+    catch(future).await.map_err(|caught| report(name, caught))
 }
 
 fn install_hook() {
@@ -87,23 +98,30 @@ fn guarded<R>(body: impl FnOnce() -> R) -> R {
     result
 }
 
-fn recovered(name: &str, payload: &(dyn Any + Send)) -> Recovered {
-    let message = payload
+fn caught(payload: &(dyn Any + Send)) -> Caught {
+    let text = payload
         .downcast_ref::<&str>()
         .map(|text| (*text).to_owned())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "Box<dyn Any>".to_owned());
+        .or_else(|| payload.downcast_ref::<String>().cloned());
     let stack = STACK
         .with(|slot| slot.borrow_mut().take())
         .unwrap_or_default();
+    Caught {
+        kind: if text.is_some() { "string" } else { "unknown" },
+        message: text.unwrap_or_else(|| "Box<dyn Any>".to_owned()),
+        stack,
+    }
+}
+
+fn report(name: &str, caught: Caught) -> Recovered {
     tracing::error!(
         guard = name,
-        panic = message.as_str(),
-        stack = stack.as_str(),
+        panic = caught.message.as_str(),
+        stack = caught.stack.as_str(),
         "{BACKGROUND_TASK_MESSAGE}"
     );
     Recovered {
         name: name.to_owned(),
-        panic: message,
+        panic: caught.message,
     }
 }

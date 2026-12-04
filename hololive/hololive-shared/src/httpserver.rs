@@ -1,0 +1,233 @@
+mod access;
+mod client;
+mod reply;
+#[cfg(test)]
+mod tests;
+
+use std::future::Future;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
+use bytes::Bytes;
+use http::request::Parts;
+use http::{HeaderMap, Method, Request, StatusCode};
+use workercontract::Registry;
+
+use crate::health::Health;
+use crate::panicguard;
+
+pub use self::client::Trust;
+pub use self::reply::{error, json, not_found, raw_json};
+
+pub type Reply = http::Response<Bytes>;
+pub type ReplyFuture = Pin<Box<dyn Future<Output = Reply> + Send>>;
+pub type Responder = Arc<dyn Fn() -> ReplyFuture + Send + Sync>;
+pub type Exposition = Arc<dyn Fn() -> Vec<u8> + Send + Sync>;
+pub type Extra = Arc<dyn Fn(&Parts) -> Option<ReplyFuture> + Send + Sync>;
+
+const RUNTIME_SKIP_PATHS: [&str; 5] = [
+    "/health",
+    "/ready",
+    "/internal/ready",
+    "/metrics",
+    "/__observability/*",
+];
+
+#[derive(Clone)]
+pub struct Metrics {
+    pub exposition: Exposition,
+    pub workers: Option<Arc<Registry>>,
+}
+
+#[derive(Clone, Default)]
+pub struct RuntimeRoutes {
+    pub api_key: String,
+    pub gzip: bool,
+    pub skip_log_paths: Vec<String>,
+    pub ready: Option<Responder>,
+    pub internal_ready: Option<Responder>,
+    pub extra: Option<Extra>,
+    pub trust: Trust,
+}
+
+enum Gate {
+    Key(String),
+    Open,
+    Closed,
+}
+
+enum Surface {
+    Runtime {
+        health: Arc<Health>,
+        ready: Option<Responder>,
+        internal_ready: Option<Responder>,
+    },
+    Metrics,
+}
+
+pub struct Router {
+    surface: Surface,
+    metrics: Metrics,
+    gate: Gate,
+    skip: access::Skip,
+    gzip: bool,
+    trust: Trust,
+    extra: Option<Extra>,
+}
+
+impl Router {
+    pub fn runtime(health: Arc<Health>, metrics: Metrics, routes: RuntimeRoutes) -> Self {
+        let key = routes.api_key.trim().to_owned();
+        let internal_ready = routes.internal_ready.filter(|_| !key.is_empty());
+        let mut skip: Vec<String> = RUNTIME_SKIP_PATHS.map(str::to_owned).to_vec();
+        skip.extend(routes.skip_log_paths);
+        Self {
+            surface: Surface::Runtime {
+                health,
+                ready: routes.ready,
+                internal_ready,
+            },
+            metrics,
+            gate: Gate::Key(key),
+            skip: access::Skip::new(&skip),
+            gzip: routes.gzip,
+            trust: routes.trust,
+            extra: routes.extra,
+        }
+    }
+
+    pub fn metrics(listen: &str, metrics_key: &str, metrics: Metrics) -> Self {
+        let gate = if !metrics_key.is_empty() {
+            Gate::Key(metrics_key.trim().to_owned())
+        } else if client::is_loopback_listen(listen) {
+            Gate::Open
+        } else {
+            Gate::Closed
+        };
+        Self {
+            surface: Surface::Metrics,
+            metrics,
+            gate,
+            skip: access::Skip::new(&["/metrics".to_owned()]),
+            gzip: false,
+            trust: Trust::default(),
+            extra: None,
+        }
+    }
+
+    pub async fn respond<B>(&self, request: Request<B>, peer: Option<SocketAddr>) -> Reply {
+        let started = Instant::now();
+        let (parts, _) = request.into_parts();
+        let id = client::request_id(&parts.headers);
+        let ip = self.trust.client_ip(&parts.headers, peer);
+        let Ok(mut reply) = panicguard::catch(self.dispatch(&parts))
+            .await
+            .map_err(|caught| access::panicked(&parts, &ip, &id, &caught))
+        else {
+            let mut reply = reply::internal_error();
+            reply::secure(reply.headers_mut(), &id);
+            return reply;
+        };
+        reply::secure(reply.headers_mut(), &id);
+        if self.gzip {
+            reply::gzip(&parts.headers, &mut reply);
+        }
+        if !self.skip.matches(parts.uri.path()) {
+            access::completed(&access::Entry {
+                parts: &parts,
+                status: reply.status(),
+                ip: &ip,
+                peer,
+                id: &id,
+                elapsed: started.elapsed(),
+            });
+        }
+        reply
+    }
+
+    async fn dispatch(&self, parts: &Parts) -> Reply {
+        if parts.method == Method::GET
+            && let Some(reply) = self.builtin(parts).await
+        {
+            return reply;
+        }
+        match self.extra.as_ref().and_then(|extra| extra(parts)) {
+            Some(reply) => reply.await,
+            None => not_found(),
+        }
+    }
+
+    async fn builtin(&self, parts: &Parts) -> Option<Reply> {
+        match parts.uri.path() {
+            "/metrics" => Some(
+                self.reject(&parts.headers)
+                    .unwrap_or_else(|| self.exposition(&parts.headers)),
+            ),
+            "/diagnostics/workers" if self.metrics.workers.is_some() => Some(
+                self.reject(&parts.headers)
+                    .unwrap_or_else(|| self.workers()),
+            ),
+            path => self.runtime_route(path, &parts.headers).await,
+        }
+    }
+
+    async fn runtime_route(&self, path: &str, headers: &HeaderMap) -> Option<Reply> {
+        let Surface::Runtime {
+            health,
+            ready,
+            internal_ready,
+        } = &self.surface
+        else {
+            return None;
+        };
+        let reply = match (path, ready, internal_ready) {
+            ("/health", _, _) => json(StatusCode::OK, &health.response().to_json()),
+            ("/ready", Some(ready), _) => ready().await,
+            ("/ready", None, _) => {
+                let (response, ready) = health.readiness();
+                let status = if ready {
+                    StatusCode::OK
+                } else {
+                    StatusCode::SERVICE_UNAVAILABLE
+                };
+                json(status, &response.to_json())
+            }
+            ("/internal/ready", _, Some(internal)) => match self.reject(headers) {
+                Some(rejected) => rejected,
+                None => internal().await,
+            },
+            _ => return None,
+        };
+        Some(reply)
+    }
+
+    fn reject(&self, headers: &HeaderMap) -> Option<Reply> {
+        match &self.gate {
+            Gate::Open => None,
+            Gate::Closed => Some(reply::status(StatusCode::FORBIDDEN)),
+            Gate::Key(expected) => client::authorize(expected, headers),
+        }
+    }
+
+    fn exposition(&self, headers: &HeaderMap) -> Reply {
+        reply::exposition((self.metrics.exposition)(), reply::accepts_gzip(headers))
+    }
+
+    fn workers(&self) -> Reply {
+        let Some(registry) = &self.metrics.workers else {
+            return not_found();
+        };
+        let envelope = registry.diagnostics(SystemTime::now());
+        let status = if envelope.complete {
+            StatusCode::OK
+        } else {
+            StatusCode::SERVICE_UNAVAILABLE
+        };
+        serde_json::to_vec(&envelope).map_or_else(
+            |_| reply::plain_error(StatusCode::INTERNAL_SERVER_ERROR),
+            |body| raw_json(status, body),
+        )
+    }
+}

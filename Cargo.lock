@@ -583,6 +583,7 @@ name = "hololive-shared"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "bytes",
  "deadpool",
  "deadpool-postgres",
  "envutil",
@@ -608,6 +609,8 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "uuid",
+ "workercontract",
 ]
 
 [[package]]
@@ -1948,6 +1951,21 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workercontract"
+version = "0.1.0"
+source = "git+https://github.com/park285/iris-client-go.git?rev=d5d49a24cc5e800bce2521c652288d510be79c32#d5d49a24cc5e800bce2521c652288d510be79c32"
+dependencies = [
+ "bytes",
+ "http",
+ "jsonv",
+ "ring",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "x509-cert"
