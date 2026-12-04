@@ -82,6 +82,7 @@ pub fn options(max_conns: usize) -> Options {
             deadline_delay: Duration::from_secs(1),
         }),
         acquire: None,
+        after_connect: None,
     }
 }
 

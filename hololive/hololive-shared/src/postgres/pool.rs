@@ -14,6 +14,7 @@ use super::config::Config;
 use super::lease::{Control, Lease};
 use super::metrics::{Counters, PoolMetric};
 use super::options::{CancelPolicy, Options};
+use super::statement::Statement;
 use super::transport::Transport;
 
 const PING_AFTER_IDLE: Duration = Duration::from_secs(1);
@@ -24,6 +25,7 @@ pub(super) struct Connector {
     counters: Arc<Counters>,
     lifetime: Duration,
     jitter: Duration,
+    after_connect: Option<Statement>,
 }
 
 pub(super) struct PgConn {
@@ -39,6 +41,9 @@ impl managed::Manager for Connector {
     async fn create(&self) -> Result<PgConn, tokio_postgres::Error> {
         let _connecting = self.counters.connecting();
         let (client, task) = self.transport.connect(&self.config).await?;
+        if let Some(statement) = &self.after_connect {
+            client.batch_execute(statement.sql()).await?;
+        }
         let now = Instant::now();
         Ok(PgConn {
             client: ClientWrapper::new(client, task),
@@ -184,6 +189,7 @@ fn prepare(config: &Config, options: &Options) -> Result<Shared, Error> {
         counters: Arc::clone(&counters),
         lifetime: options.pool.max_lifetime,
         jitter: options.pool.lifetime_jitter,
+        after_connect: options.after_connect.clone(),
     };
     let timeouts = Timeouts {
         wait: None,

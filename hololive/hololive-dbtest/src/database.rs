@@ -2,13 +2,17 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_shared::postgres::{self, Config, Lease, Password, Pool, Querier, Quoted};
+use hololive_shared::postgres::{self, Config, Lease, Password, Pool, Querier, Quoted, Template};
 
 use crate::migrations::{Error, apply_migrations, db};
 use crate::{server, template};
 
 const TEST_CONNS: usize = 4;
 const DROP_TIMEOUT: Duration = Duration::from_secs(30);
+
+const SESSION_AUTHORIZATION: Template = Template::asset("SET SESSION AUTHORIZATION {{role}}");
+const SESSION_GRANTS: Template =
+    Template::asset(include_str!("queries/collector_session_grants.sql.tpl"));
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -69,6 +73,25 @@ impl TestDatabase {
         config.user = user.to_owned();
         config.password = Some(Password::new(password));
         Pool::open(&config, &server::options(1)).await
+    }
+
+    pub async fn open_session_pool(&self, role: &str) -> Pool {
+        let grants = SESSION_GRANTS.fill("{{role}}", &Quoted::identifier(role));
+        let lease = self
+            .pool
+            .acquire()
+            .await
+            .unwrap_or_else(|error| panic!("dbtest: acquire for session grants: {error}"));
+        lease
+            .batch_execute(grants.sql())
+            .await
+            .unwrap_or_else(|error| panic!("dbtest: grant session role {role}: {error}"));
+        let mut options = server::options(TEST_CONNS);
+        options.after_connect =
+            Some(SESSION_AUTHORIZATION.fill("{{role}}", &Quoted::identifier(role)));
+        Pool::open(&self.config(), &options)
+            .await
+            .unwrap_or_else(|error| panic!("dbtest: open session pool {role}: {error}"))
     }
 
     async fn create(template: Option<&str>) -> Self {

@@ -283,6 +283,7 @@ fn options_without_cancel_or_acquire_policies_are_valid() {
     let options = Options {
         cancel: None,
         acquire: None,
+        after_connect: None,
         ..support::options()
     };
     assert_eq!(options.validate(), Ok(()));

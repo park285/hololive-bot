@@ -227,6 +227,7 @@ impl Route {
             runtime_params: params,
             cancel: None,
             acquire: None,
+            after_connect: None,
         };
         Ok((config, options))
     }

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::ConfigError;
+use super::statement::Statement;
 use crate::sqlsplit::is_space;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +163,7 @@ pub struct Options {
     pub runtime_params: RuntimeParams,
     pub cancel: Option<CancelPolicy>,
     pub acquire: Option<AcquirePolicy>,
+    pub after_connect: Option<Statement>,
 }
 
 impl Options {

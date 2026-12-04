@@ -70,3 +70,22 @@ async fn ledger_ensure_creates_the_compatible_table_idempotently() {
         .get(0);
     assert_eq!(columns, "filename:text,applied_at:timestamp with time zone");
 }
+
+const SESSION_USER: Statement = Statement::asset("SELECT session_user::text");
+const LEASES: Statement =
+    Statement::asset("SELECT count(*) FROM public.event_grade_collection_leases");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_pool_runs_as_the_role_with_schema_grants() {
+    let database = TestDatabase::new().await;
+    let pool = database.open_session_pool("hololive_collector_c").await;
+    let lease = pool.acquire().await.expect("session lease");
+    let user: String = lease
+        .query_one(&SESSION_USER, &[])
+        .await
+        .expect("session user")
+        .get(0);
+    assert_eq!(user, "hololive_collector_c");
+    let count: i64 = lease.query_one(&LEASES, &[]).await.expect("grants").get(0);
+    assert_eq!(count, 0);
+}

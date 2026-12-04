@@ -154,6 +154,7 @@ pub fn maintenance_options(
         runtime_params: RuntimeParams::default(),
         cancel: None,
         acquire: None,
+        after_connect: None,
     };
     Ok((config, options))
 }
