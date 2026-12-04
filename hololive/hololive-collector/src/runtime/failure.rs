@@ -36,6 +36,7 @@ pub enum RunError {
     },
     Publish(publish::Error),
     Validation(CollectError),
+    Panicked,
     Cancelled,
 }
 
@@ -44,15 +45,19 @@ impl RunError {
         match self {
             Self::Lease { error, .. } => error.revoked(),
             Self::Publish(error) => error.revoked(),
-            Self::Collect(_) | Self::Validation(_) | Self::Cancelled => None,
+            Self::Collect(_) | Self::Validation(_) | Self::Panicked | Self::Cancelled => None,
         }
+    }
+
+    pub const fn panicked(&self) -> bool {
+        matches!(self, Self::Panicked)
     }
 
     fn invalid_tuple(&self) -> bool {
         match self {
             Self::Collect(error) | Self::Validation(error) => error.is_invalid_tuple(),
             Self::Lease { error, .. } => lease_invalid_tuple(error),
-            Self::Publish(_) | Self::Cancelled => false,
+            Self::Publish(_) | Self::Panicked | Self::Cancelled => false,
         }
     }
 
@@ -60,7 +65,9 @@ impl RunError {
         match self {
             Self::Lease { phase, .. } => *phase,
             Self::Publish(_) => LeasePhase::Publish,
-            Self::Collect(_) | Self::Validation(_) | Self::Cancelled => LeasePhase::Collect,
+            Self::Collect(_) | Self::Validation(_) | Self::Panicked | Self::Cancelled => {
+                LeasePhase::Collect
+            }
         }
     }
 
@@ -69,6 +76,7 @@ impl RunError {
             Self::Collect(error) | Self::Validation(error) => CollectError::describe(error),
             Self::Lease { error, .. } => lease_cause(error),
             Self::Publish(error) => error.collect_error(),
+            Self::Panicked => panicked(),
             Self::Cancelled => cancelled(),
         }
     }

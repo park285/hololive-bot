@@ -196,8 +196,13 @@ impl Executor {
 
     fn record_attempt(&self, job: JobKind, result: &RunResult<RunError>, elapsed: Duration) {
         let label = attempt(result);
-        let outcome = match (label, &result.callback) {
-            (_, Joined::Panicked) => AttemptOutcome::Panic,
+        let panicked = match &result.callback {
+            Joined::Panicked => true,
+            Joined::Returned(Err(error)) => error.panicked(),
+            Joined::Returned(Ok(())) | Joined::TimedOut => false,
+        };
+        let outcome = match (label, panicked) {
+            (_, true) => AttemptOutcome::Panic,
             (Attempt::Success, _) => AttemptOutcome::Success,
             (Attempt::Timeout, _) => AttemptOutcome::Timeout,
             (Attempt::Canceled | Attempt::Superseded, _) => AttemptOutcome::Canceled,

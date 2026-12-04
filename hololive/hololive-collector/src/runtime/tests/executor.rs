@@ -2,16 +2,21 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{
-    CollectionErrorCode, FailureClass, ObservationKind as Kind,
+    ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, Completeness, Continuity,
+    FailureClass, ObservationKind as Kind, Provider,
 };
 use hololive_shared::exposition::Families;
 use hololive_shared::postgres::{Pool, Querier};
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+use workercontract::AttemptTotals;
 
 use crate::collecterr::{CollectError, RetryHint};
-use crate::collection::{CollectResult, JobKind, RetryBounds, RunInput, RunOutput};
+use crate::collection::{
+    CollectResult, EnvelopeSpec, JobKind, RetryBounds, RunInput, RunOutput, envelope,
+};
+use crate::joblease::JobSpec;
 use crate::joblease::tests::support::{
     CHANNEL_A, DATABASE_NOW, DEFERRED_STATE, DISABLE_TARGETS, Fixture, LEASE_ROW, community,
     fixture,
@@ -48,10 +53,10 @@ fn unused() -> Script {
     Box::new(|_| Box::pin(async { Err(CollectError::unclassified("unused runner")) }))
 }
 
-fn registry(script: Script) -> Registry {
+fn registry(scripted: JobKind, script: Script) -> Registry {
     let mut runners: Vec<Arc<dyn Collector>> = JobKind::ALL
         .into_iter()
-        .filter(|job| *job != JobKind::CommunityCollect)
+        .filter(|job| *job != scripted)
         .map(|job| {
             Arc::new(Scripted {
                 job,
@@ -60,7 +65,7 @@ fn registry(script: Script) -> Registry {
         })
         .collect();
     runners.push(Arc::new(Scripted {
-        job: JobKind::CommunityCollect,
+        job: scripted,
         script,
     }));
     Registry::new(runners, |_| {
@@ -92,13 +97,22 @@ fn settings() -> Settings {
 struct Harness {
     fixture: Fixture,
     executor: Arc<Executor>,
+    spec: JobSpec,
 }
 
 async fn harness(script: impl FnOnce(Pool) -> Script) -> Harness {
-    let fixture = fixture(&[(CHANNEL_A, "community_page")]).await;
+    harness_for(&[(CHANNEL_A, "community_page")], community(), script).await
+}
+
+async fn harness_for(
+    targets: &[(&str, &str)],
+    spec: JobSpec,
+    script: impl FnOnce(Pool) -> Script,
+) -> Harness {
+    let fixture = fixture(targets).await;
     let parts = Parts {
         repository: fixture.repository.clone(),
-        registry: registry(script(fixture.pool.clone())),
+        registry: registry(spec.kind(), script(fixture.pool.clone())),
         publisher: Publisher::new(
             fixture.pool.clone(),
             PublisherConfig {
@@ -117,6 +131,7 @@ async fn harness(script: impl FnOnce(Pool) -> Script) -> Harness {
     Harness {
         fixture,
         executor: Arc::new(Executor::new(parts, Observers::default())),
+        spec,
     }
 }
 
@@ -128,13 +143,13 @@ impl Harness {
     async fn run_until(&self, shutdown: &CancellationToken) {
         let job = self
             .executor
-            .admit(community(), Instant::now())
+            .admit(self.spec.clone(), Instant::now())
             .expect("admit");
         self.executor.run(job, shutdown).await;
     }
 
     async fn row(&self) -> (String, Option<String>, Option<String>) {
-        let key = community().key().to_owned();
+        let key = self.spec.key().to_owned();
         let row = self
             .fixture
             .pool
@@ -154,6 +169,10 @@ impl Harness {
             .metrics
             .export(&mut families, OffsetDateTime::now_utc());
         String::from_utf8(families.render()).expect("utf-8")
+    }
+
+    fn attempts(&self) -> AttemptTotals {
+        self.executor.observers().totals.snapshot().attempts
     }
 
     fn fatal(&self) -> Option<FatalPhase> {
@@ -178,6 +197,32 @@ fn page(input: &RunInput, generation_offset: i64) -> Result<CollectResult, Colle
     let envelope = community_page(input.lease(), CHANNEL_A, generation, &page);
     let output = RunOutput::with_cursors(vec![envelope], vec![String::new()], Duration::ZERO)?;
     Ok(CollectResult::complete(output))
+}
+
+fn photo_with_failed_profile(input: &RunInput) -> Result<CollectResult, CollectError> {
+    let spec = EnvelopeSpec {
+        provider: Provider::YouTubeJs,
+        kind: Kind::ChannelPhoto,
+        subject: CHANNEL_A,
+        generation: input.generation(Kind::ChannelPhoto)?,
+        lease: input.lease(),
+        completeness: Completeness::Complete,
+        continuity: Continuity::NotApplicable,
+    };
+    let payload = ChannelPhotoV1 {
+        channel_id: CHANNEL_A.to_owned(),
+        variants: Vec::new(),
+        coverage: ChannelPhotoCoverageV1 {
+            channel_id: CHANNEL_A.to_owned(),
+            variants: vec!["avatar".to_owned()],
+        },
+    };
+    let output = RunOutput::new(vec![envelope(&spec, &payload)?], Duration::ZERO)?;
+    let cause = failing(
+        CollectionErrorCode::CollectionTimeout,
+        FailureClass::Timeout,
+    );
+    CollectResult::partial(output, cause, &[Kind::ChannelProfile])
 }
 
 fn disabling(pool: Pool) -> Script {
@@ -230,6 +275,29 @@ async fn a_published_page_records_outcomes_and_handoff_candidates() {
     assert!(text.contains(r#"youtube_collection_lease_acquire_total{kind="community_collect",provider="youtubejs",result="acquired"} 1"#), "{text}");
     let snapshot = harness.executor.observers().readiness.snapshot();
     assert_eq!(snapshot.candidates.len(), 1);
+    assert_eq!(harness.fatal(), None);
+}
+
+#[tokio::test]
+async fn a_partial_result_publishes_what_it_has_and_defers_the_rest() {
+    let spec = JobSpec::new(
+        JobKind::YoutubejsChannelMetadata,
+        CHANNEL_A,
+        Duration::from_mins(1),
+    )
+    .expect("spec");
+    let targets = [(CHANNEL_A, "channel_photo"), (CHANNEL_A, "channel_profile")];
+    let harness = harness_for(&targets, spec, returning(photo_with_failed_profile)).await;
+    harness.run().await;
+    let (state, code, class) = harness.row().await;
+    assert_eq!(
+        (state.as_str(), code.as_deref(), class.as_deref()),
+        ("DEFERRED", Some("collection_timeout"), Some("TIMEOUT"))
+    );
+    let text = harness.exposition();
+    assert!(text.contains(r#"youtube_observation_publish_total{kind="channel_photo",outcome="inserted",provider="youtubejs"} 1"#), "{text}");
+    assert!(text.contains(r#"result="success""#), "{text}");
+    assert_eq!(harness.attempts().success, 1);
     assert_eq!(harness.fatal(), None);
 }
 
@@ -315,6 +383,7 @@ async fn protocol_failures_and_runner_panics_defer_and_are_fatal() {
         ("DEFERRED", Some("collection_internal_invariant"))
     );
     assert_eq!(panicking.fatal(), Some(FatalPhase::Collection));
+    assert_eq!(panicking.attempts().panic, 1);
 }
 
 #[tokio::test]

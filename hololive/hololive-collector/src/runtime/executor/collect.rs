@@ -88,11 +88,7 @@ async fn collect(
     ));
     match timeout_at(deadline, task).await {
         Err(_) => Err(RunError::Collect(timed_out("collect deadline exceeded"))),
-        Ok(Err(_)) => Err(RunError::Collect(CollectError::new(
-            CollectionErrorCode::InternalInvariant,
-            FailureClass::Internal,
-            "collection runner panicked",
-        ))),
+        Ok(Err(_)) => Err(RunError::Panicked),
         Ok(Ok(Err(error))) => Err(RunError::Collect(error)),
         Ok(Ok(Ok(result))) => Ok((input, result)),
     }
