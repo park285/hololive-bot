@@ -7,13 +7,23 @@ ignore = []
 
 [licenses]
 allow = [
+    "MIT",
     "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
 ]
 confidence-threshold = 0.8
 
 [bans]
 multiple-versions = "deny"
 wildcards = "allow"
+skip = [
+    { crate = "const-oid@0.9.6", reason = "tokio-postgres-rustls reads certificates through x509-cert 0.2 on const-oid 0.9 while postgres-protocol hashes with digest 0.11 on const-oid 0.10; remove when x509-cert moves" },
+    { crate = "getrandom@0.2.17", reason = "ring remains on getrandom 0.2 while postgres-protocol uses rand 0.10 on getrandom 0.4" },
+    { crate = "syn@2.0.119", reason = "der_derive under x509-cert remains on syn 2 while the serde macro stack uses syn 3; remove when those chains converge" },
+]
 
 [sources]
 unknown-registry = "deny"

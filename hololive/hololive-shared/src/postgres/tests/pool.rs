@@ -1,0 +1,171 @@
+use std::time::{Duration, Instant};
+
+use super::support::{self, Proxy};
+use crate::postgres::{AcquirePolicy, Error, Pool, PoolMetricKind, Querier, Statement};
+
+const BACKEND: Statement = Statement::asset("SELECT pg_backend_pid()");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ordinary_acquires_leave_reserved_capacity_for_control() {
+    let mut options = support::options();
+    options.pool.max_conns = 2;
+    options.acquire = Some(AcquirePolicy {
+        reserved_conns: 1,
+        timeout: Duration::from_millis(300),
+    });
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    let ordinary = pool.acquire().await.expect("ordinary");
+    let started = Instant::now();
+    assert!(matches!(pool.acquire().await, Err(Error::AcquireTimeout)));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    let control = pool.acquire_control().await.expect("control lane");
+    assert!(matches!(
+        pool.acquire_control().await,
+        Err(Error::AcquireTimeout)
+    ));
+    assert!((support::metric(&pool, "canceled_acquires_total", None) - 2.0).abs() < f64::EPSILON);
+    drop(ordinary);
+    let next = pool
+        .acquire()
+        .await
+        .expect("permit returned with the lease");
+    drop((next, control));
+    assert!((support::metric(&pool, "acquires_total", None) - 4.0).abs() < f64::EPSILON);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_half_open_idle_connection_cannot_stall_acquire() {
+    let server = support::server();
+    let (proxy, port) = Proxy::start((server.host.clone(), server.port)).await;
+    let pool = Pool::open(
+        &server.config_at("127.0.0.1", port, crate::postgres::Tls::Disable),
+        &support::options(),
+    )
+    .await
+    .expect("open pool through proxy");
+    let first: i32 = pool
+        .acquire()
+        .await
+        .expect("lease")
+        .query_one(&BACKEND, &[])
+        .await
+        .expect("pid")
+        .get(0);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    proxy.freeze_existing();
+    let started = Instant::now();
+    let lease = pool.acquire().await.expect("replacement connection");
+    let elapsed = started.elapsed();
+    let second: i32 = lease.query_one(&BACKEND, &[]).await.expect("pid").get(0);
+    assert_ne!(first, second);
+    assert!(elapsed < Duration::from_secs(3), "acquire took {elapsed:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expired_connections_are_replaced_and_counted() {
+    let mut options = support::options();
+    options.pool.max_lifetime = Duration::from_millis(200);
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    let first: i32 = pool
+        .acquire()
+        .await
+        .expect("lease")
+        .query_one(&BACKEND, &[])
+        .await
+        .expect("pid")
+        .get(0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let second: i32 = pool
+        .acquire()
+        .await
+        .expect("lease")
+        .query_one(&BACKEND, &[])
+        .await
+        .expect("pid")
+        .get(0);
+    assert_ne!(first, second);
+    assert!(support::metric(&pool, "max_lifetime_destroy_total", None) >= 1.0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn maintenance_trims_idle_connections_down_to_min_conns() {
+    let mut options = support::options();
+    options.pool.min_conns = 1;
+    options.pool.max_conns = 3;
+    options.pool.max_idle = Duration::from_millis(200);
+    options.pool.health_check_period = Duration::from_millis(100);
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    let leases = Box::pin(futures_three(&pool)).await;
+    drop(leases);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let total = support::metric(&pool, "conns", Some("idle"))
+        + support::metric(&pool, "conns", Some("acquired"));
+    assert!(
+        (total - 1.0).abs() < f64::EPSILON,
+        "pool kept {total} connections"
+    );
+    assert!(support::metric(&pool, "max_idle_destroy_total", None) >= 2.0);
+    assert!(support::metric(&pool, "new_conns_total", None) >= 3.0);
+}
+
+async fn futures_three(pool: &Pool) -> Vec<crate::postgres::Lease> {
+    let (a, b, c) = tokio::join!(pool.acquire(), pool.acquire(), pool.acquire());
+    vec![a.expect("first"), b.expect("second"), c.expect("third")]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn min_conns_are_opened_in_the_background() {
+    let mut options = support::options();
+    options.pool.min_conns = 3;
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if support::metric(&pool, "conns", Some("idle")) >= 3.0 {
+            return;
+        }
+        assert!(Instant::now() < deadline, "min conns never opened");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn metric_visitor_reports_every_series() {
+    let pool = Pool::open(&support::server().config(), &support::options())
+        .await
+        .expect("open pool");
+    let mut seen = Vec::new();
+    pool.visit_metrics(|metric| seen.push((metric.suffix, metric.state, metric.kind)));
+    let expected = [
+        ("acquires_total", None, PoolMetricKind::Counter),
+        (
+            "acquire_duration_seconds_total",
+            None,
+            PoolMetricKind::Counter,
+        ),
+        ("empty_acquires_total", None, PoolMetricKind::Counter),
+        (
+            "empty_acquire_wait_seconds_total",
+            None,
+            PoolMetricKind::Counter,
+        ),
+        ("canceled_acquires_total", None, PoolMetricKind::Counter),
+        ("conns", Some("acquired"), PoolMetricKind::Gauge),
+        ("conns", Some("idle"), PoolMetricKind::Gauge),
+        ("conns", Some("constructing"), PoolMetricKind::Gauge),
+        ("max_conns", None, PoolMetricKind::Gauge),
+        ("new_conns_total", None, PoolMetricKind::Counter),
+        ("max_lifetime_destroy_total", None, PoolMetricKind::Counter),
+        ("max_idle_destroy_total", None, PoolMetricKind::Counter),
+    ];
+    assert_eq!(seen, expected);
+    assert!((support::metric(&pool, "max_conns", None) - 4.0).abs() < f64::EPSILON);
+    assert!((support::metric(&pool, "empty_acquires_total", None) - 1.0).abs() < f64::EPSILON);
+}

@@ -3,6 +3,7 @@ set -euo pipefail
 
 DEFAULT_POSTGRES_TEST_IMAGE="docker.io/library/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
 POSTGRES_TEST_CONTAINER=""
+POSTGRES_TEST_TLS_DIR=""
 POSTGRES_TEST_USER="hololive_rusttest"
 
 cleanup_ephemeral_postgres() {
@@ -10,7 +11,28 @@ cleanup_ephemeral_postgres() {
     podman rm --force --volumes "${POSTGRES_TEST_CONTAINER}" >/dev/null 2>&1 || true
     POSTGRES_TEST_CONTAINER=""
   fi
-  unset HOLOLIVE_TEST_POSTGRES_URL
+  if [[ -n "${POSTGRES_TEST_TLS_DIR}" ]]; then
+    rm -rf -- "${POSTGRES_TEST_TLS_DIR}"
+    POSTGRES_TEST_TLS_DIR=""
+  fi
+  unset HOLOLIVE_TEST_POSTGRES_URL HOLOLIVE_TEST_POSTGRES_CA
+}
+
+issue_ephemeral_postgres_tls() {
+  local dir="$1"
+  local name
+  for name in ca other-ca; do
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+      -subj "/CN=hololive rusttest ${name}" -keyout "${dir}/${name}.key" -out "${dir}/${name}.pem" \
+      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" >/dev/null 2>&1
+  done
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+    -subj "/CN=localhost" -keyout "${dir}/server.key" -out "${dir}/server.csr" >/dev/null 2>&1
+  printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" \
+    "extendedKeyUsage=serverAuth" "subjectAltName=DNS:localhost" >"${dir}/server.ext"
+  openssl x509 -req -in "${dir}/server.csr" -CA "${dir}/ca.pem" -CAkey "${dir}/ca.key" \
+    -CAcreateserial -days 2 -extfile "${dir}/server.ext" -out "${dir}/server.pem" >/dev/null 2>&1
+  rm -f -- "${dir}/ca.key" "${dir}/other-ca.key" "${dir}/server.csr" "${dir}/server.ext" "${dir}/ca.srl"
 }
 
 ephemeral_postgres_trap_exit() {
@@ -52,6 +74,9 @@ start_ephemeral_postgres() {
     exit 1
   }
 
+  POSTGRES_TEST_TLS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-tls.XXXXXX")"
+  issue_ephemeral_postgres_tls "${POSTGRES_TEST_TLS_DIR}"
+
   POSTGRES_TEST_CONTAINER="${container_prefix}-$$-${RANDOM}"
   echo "[rust] starting ephemeral postgres image=${image} container=${POSTGRES_TEST_CONTAINER}"
   local platform
@@ -70,8 +95,12 @@ start_ephemeral_postgres() {
     --env POSTGRES_INITDB_ARGS \
     --tmpfs /var/lib/postgresql \
     --shm-size 256m \
+    --volume "${POSTGRES_TEST_TLS_DIR}:/tls-src:ro,Z" \
     -p 127.0.0.1::5432 \
+    --entrypoint /bin/sh \
     "${image}" \
+    -c 'mkdir -p /tls && cp /tls-src/server.pem /tls-src/server.key /tls/ && chown -R postgres:postgres /tls && chmod 0600 /tls/server.key && exec docker-entrypoint.sh postgres "$@"' sh \
+    -c ssl=on -c ssl_cert_file=/tls/server.pem -c ssl_key_file=/tls/server.key \
     -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
 
   local deadline=$((SECONDS + ready_timeout))
@@ -97,6 +126,7 @@ start_ephemeral_postgres() {
     exit 1
   fi
 
+  export HOLOLIVE_TEST_POSTGRES_CA="${POSTGRES_TEST_TLS_DIR}/ca.pem"
   export HOLOLIVE_TEST_POSTGRES_URL="postgresql://${POSTGRES_TEST_USER}:${password}@127.0.0.1:${port}/postgres?sslmode=disable"
   echo "[rust] postgres ready on 127.0.0.1:${port}"
 }

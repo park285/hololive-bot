@@ -27,6 +27,8 @@ Rust 작업공간(저장소 루트 `Cargo.toml`, Go 모듈과 같은 디렉터�
 `cargo fmt --check`, `cargo-clippy-gate.py`(패키지별 기본 기능과 전체 기능, 경고 0, `.rs` 파일 800줄 한도),
 일회용 PostgreSQL에 대한 `cargo test --workspace --locked` 순서입니다. PostgreSQL은 고정 이미지를 rootless Podman으로
 127.0.0.1 임의 포트에 띄우고, 실행마다 만든 비밀번호를 출력하지 않으며, 종료·중단 때 컨테이너를 지웁니다.
+서버는 실행마다 만든 일회용 CA로 서명한 `localhost` 인증서로 TLS를 켜고, 시험은 `HOLOLIVE_TEST_POSTGRES_URL`과
+`HOLOLIVE_TEST_POSTGRES_CA`로 접속 정보와 CA를 받습니다. 인증서 디렉터리도 종료 때 지웁니다.
 `--audit`은 `cargo audit`과 `cargo deny`를 실행합니다. pre-push는 Rust 입력이나 `hololive/`가 바뀌면 게이트를,
 의존성 점검 단계에서 `--audit`을 실행하고, 원격 `rust` job도 같은 스크립트를 실행하며 `fast-gate`가 그 결과를 요구합니다.
 
