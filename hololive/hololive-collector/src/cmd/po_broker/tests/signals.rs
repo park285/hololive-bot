@@ -7,7 +7,9 @@ use std::thread;
 use rustix::process::{Pid, Signal, kill_process};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
-use super::super::signals::{ignored, watch};
+use hololive_shared::lifecycle::ignored;
+
+use super::super::signals::watch;
 use super::super::{ExitReporter, Stderr, block_on};
 use super::{CHILD_LIMIT, strings, wait_bounded};
 

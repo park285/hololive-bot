@@ -23,11 +23,12 @@ jsonv.workspace = true
 postgres-protocol.workspace = true
 regex.workspace = true
 rustls.workspace = true
+signal-hook.workspace = true
 sha2.workspace = true
 stringprep.workspace = true
 subtle.workspace = true
 time.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tokio-postgres.workspace = true
 tokio-postgres-rustls.workspace = true
 tokio-util.workspace = true
@@ -39,7 +40,7 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 time = { workspace = true, features = ["macros"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true
