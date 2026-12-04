@@ -8,12 +8,10 @@ use http::header::{CONTENT_TYPE, HOST};
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::client::conn::http1;
-use hyper_util::rt::TokioIo;
-use tokio::net::UnixStream;
 
 use super::failure::protocol_mismatch;
 use crate::collecterr::{self, CollectError};
+use crate::helperproc::{self, ExchangeError};
 use crate::providerhttp::allowed_json;
 
 const CONTROL_BODY_LIMIT: u64 = 8 << 10;
@@ -105,26 +103,17 @@ impl UnixHttp {
         exchange: Exchange<'_>,
         sent: impl FnOnce() + Send,
     ) -> Result<Reply, CollectError> {
-        let stream = UnixStream::connect(&self.socket)
-            .await
-            .map_err(|error| transport("youtube.js helper", &error))?;
-        let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
-            .await
-            .map_err(|error| transport("youtube.js helper", &error))?;
-        sent();
         let reading = exchange.reading;
         let request = request(exchange)?;
-        let reply = async {
-            let response = sender
-                .send_request(request)
-                .await
-                .map_err(|error| transport("youtube.js helper", &error))?;
-            read(response, reading).await
-        };
-        tokio::select! {
-            reply = reply => reply,
-            Err(error) = connection => Err(transport("youtube.js helper", &error)),
-        }
+        helperproc::exchange(&self.socket, request, sent, |response| {
+            read(response, reading)
+        })
+        .await
+        .map_err(|failure| match failure {
+            ExchangeError::Connect(error) => transport("youtube.js helper", &error),
+            ExchangeError::Http(error) => transport("youtube.js helper", &error),
+            ExchangeError::Read(error) => error,
+        })
     }
 }
 

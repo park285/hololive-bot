@@ -1,6 +1,7 @@
 pub mod cmd;
 pub mod collecterr;
 pub mod collection;
+mod helperproc;
 pub mod holodexcollector;
 pub mod officialcollector;
 pub mod pobroker;

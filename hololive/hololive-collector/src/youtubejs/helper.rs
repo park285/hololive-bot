@@ -1,24 +1,17 @@
 use std::ffi::OsString;
 use std::fmt;
-use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use hololive_shared::exposition::Families;
-use rustix::fd::OwnedFd;
-use rustix::io::Errno;
-use rustix::process::{Pid, PidfdFlags, Signal, geteuid, pidfd_open, pidfd_send_signal};
-use tokio::net::UnixStream;
-use tokio::process::{Child, Command};
+use rustix::process::Signal;
+use tokio::process::Command;
 use tokio::sync::OnceCell;
 use tokio::time::{sleep, timeout};
-use tokio_util::sync::CancellationToken;
 
 use super::PROTOCOL_VERSION;
 use super::config::{Config, Resolved, helper_env, invalid};
@@ -26,14 +19,60 @@ use super::control::{HealthResponse, HelperSocket};
 use super::metrics::export_proof;
 use super::rpc::Rpc;
 use crate::collecterr::CollectError;
+use crate::helperproc::{Process, RuntimeDir, RuntimeError, socket_ready};
 
 const MAX_OLD_SPACE_MIB: u32 = 192;
-const MAX_SOCKET_PATH_BYTES: usize = 100;
 const RUNTIME_DIR_PREFIX: &str = "youtubejs-helper-";
-const RUNTIME_DIR_SUFFIX_BYTES: usize = 12;
 const SOCKET_NAME: &str = "helper.sock";
 const SOCKET_POLL: Duration = Duration::from_millis(20);
-const REAP_GRACE: Duration = Duration::from_secs(1);
+const LABEL: &str = "youtube.js helper";
+
+fn runtime(base: &Path) -> Result<RuntimeDir, CollectError> {
+    RuntimeDir::create(base, RUNTIME_DIR_PREFIX, SOCKET_NAME).map_err(|error| match error {
+        RuntimeError::SocketPathTooLong | RuntimeError::Symlink => invalid(error.describe(LABEL)),
+        RuntimeError::Create(_) | RuntimeError::Resolve(_) => {
+            CollectError::unclassified(error.describe(LABEL))
+        }
+    })
+}
+
+fn spawn(
+    resolved: &Resolved,
+    socket: &Path,
+    extra: &[&str],
+    env: Vec<(OsString, OsString)>,
+) -> Result<Process, CollectError> {
+    let child = Command::new(&resolved.node)
+        .arg(format!("--max-old-space-size={MAX_OLD_SPACE_MIB}"))
+        .arg(&resolved.script)
+        .arg("--socket")
+        .arg(socket)
+        .args(["--protocol-version", &PROTOCOL_VERSION.to_string()])
+        .arg("--request-read-timeout-ms")
+        .arg(resolved.request_timeout.as_millis().to_string())
+        .args(extra)
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::null())
+        .stdout(io::stderr())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| {
+            CollectError::unclassified(format!("start youtube.js helper process: {error}"))
+        })?;
+    Process::watch(child).map_err(|error| {
+        CollectError::unclassified(format!("watch youtube.js helper process: {error}"))
+    })
+}
+
+fn failure(process: &Process) -> Option<String> {
+    match process.status()? {
+        Ok(status) if status.success() => None,
+        Ok(status) => Some(format!("youtube.js helper {status}")),
+        Err(error) => Some(format!("wait youtube.js helper: {error}")),
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CloseError {
@@ -109,154 +148,6 @@ impl std::error::Error for StartError {
 }
 
 #[derive(Debug)]
-struct RuntimeDir {
-    path: PathBuf,
-}
-
-impl RuntimeDir {
-    fn create(base: &Path) -> Result<Self, CollectError> {
-        let length = base.as_os_str().len()
-            + RUNTIME_DIR_PREFIX.len()
-            + RUNTIME_DIR_SUFFIX_BYTES
-            + SOCKET_NAME.len()
-            + 2;
-        if length > MAX_SOCKET_PATH_BYTES {
-            return Err(invalid(format!(
-                "socket path exceeds {MAX_SOCKET_PATH_BYTES} bytes"
-            )));
-        }
-        let path = Self::make(base).map_err(|error| {
-            CollectError::unclassified(format!("create youtube.js helper runtime: {error}"))
-        })?;
-        let dir = Self { path };
-        let resolved = fs::canonicalize(&dir.path).map_err(|error| {
-            CollectError::unclassified(format!("resolve youtube.js helper runtime: {error}"))
-        })?;
-        if resolved != dir.path {
-            return Err(invalid("runtime dir must not be a symlink"));
-        }
-        Ok(dir)
-    }
-
-    fn make(base: &Path) -> io::Result<PathBuf> {
-        loop {
-            let suffix = uuid::Uuid::new_v4().simple().to_string();
-            let path = base.join(format!(
-                "{RUNTIME_DIR_PREFIX}{}",
-                &suffix[..RUNTIME_DIR_SUFFIX_BYTES]
-            ));
-            match DirBuilder::new().mode(0o700).create(&path) {
-                Ok(()) => {
-                    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
-                    return Ok(path);
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-
-    fn socket(&self) -> PathBuf {
-        self.path.join(SOCKET_NAME)
-    }
-
-    fn remove(&self) -> io::Result<()> {
-        match fs::remove_dir_all(&self.path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
-    }
-}
-
-impl Drop for RuntimeDir {
-    fn drop(&mut self) {
-        drop(self.remove());
-    }
-}
-
-#[derive(Debug)]
-struct Process {
-    #[cfg(test)]
-    pid: Pid,
-    pidfd: OwnedFd,
-    exited: CancellationToken,
-    status: Arc<OnceLock<io::Result<ExitStatus>>>,
-}
-
-impl Process {
-    fn spawn(
-        resolved: &Resolved,
-        socket: &Path,
-        extra: &[&str],
-        env: Vec<(OsString, OsString)>,
-    ) -> Result<Self, CollectError> {
-        let child = Command::new(&resolved.node)
-            .arg(format!("--max-old-space-size={MAX_OLD_SPACE_MIB}"))
-            .arg(&resolved.script)
-            .arg("--socket")
-            .arg(socket)
-            .args(["--protocol-version", &PROTOCOL_VERSION.to_string()])
-            .arg("--request-read-timeout-ms")
-            .arg(resolved.request_timeout.as_millis().to_string())
-            .args(extra)
-            .env_clear()
-            .envs(env)
-            .stdin(Stdio::null())
-            .stdout(io::stderr())
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|error| {
-                CollectError::unclassified(format!("start youtube.js helper process: {error}"))
-            })?;
-        Self::watch(child).map_err(|error| {
-            CollectError::unclassified(format!("watch youtube.js helper process: {error}"))
-        })
-    }
-
-    fn watch(mut child: Child) -> io::Result<Self> {
-        let pid = child
-            .id()
-            .and_then(|id| i32::try_from(id).ok())
-            .and_then(Pid::from_raw)
-            .ok_or_else(|| io::Error::other("helper has no process id"))?;
-        let pidfd = pidfd_open(pid, PidfdFlags::empty())?;
-        let exited = CancellationToken::new();
-        let status = Arc::new(OnceLock::new());
-        let (token, slot) = (exited.clone(), Arc::clone(&status));
-        tokio::spawn(async move {
-            drop(slot.set(child.wait().await));
-            token.cancel();
-        });
-        Ok(Self {
-            #[cfg(test)]
-            pid,
-            pidfd,
-            exited,
-            status,
-        })
-    }
-
-    fn signal(&self, signal: Signal) -> Result<(), String> {
-        if self.exited.is_cancelled() {
-            return Ok(());
-        }
-        match pidfd_send_signal(&self.pidfd, signal) {
-            Err(errno) if errno != Errno::SRCH => Err(format!("stop youtube.js helper: {errno}")),
-            _ => Ok(()),
-        }
-    }
-
-    fn failure(&self) -> Option<String> {
-        match self.status.get()? {
-            Ok(status) if status.success() => None,
-            Ok(status) => Some(format!("youtube.js helper {status}")),
-            Err(error) => Some(format!("wait youtube.js helper: {error}")),
-        }
-    }
-}
-
-#[derive(Debug)]
 pub struct Helper {
     process: Process,
     runtime: RuntimeDir,
@@ -274,9 +165,9 @@ impl Helper {
 
     async fn launch(config: &Config, extra: &[&str]) -> Result<(Self, Rpc), StartError> {
         let resolved = config.resolve()?;
-        let runtime = RuntimeDir::create(&resolved.base)?;
+        let runtime = runtime(&resolved.base)?;
         let socket = runtime.socket();
-        let process = Process::spawn(&resolved, &socket, extra, helper_env(std::env::vars_os()))?;
+        let process = spawn(&resolved, &socket, extra, helper_env(std::env::vars_os()))?;
         let helper = Self {
             process,
             runtime,
@@ -318,13 +209,16 @@ impl Helper {
     async fn ready(&self, socket: &Path, resolved: &Resolved) -> Result<(), CollectError> {
         loop {
             tokio::select! {
-                () = self.process.exited.cancelled() => {
-                    let reason = self.process.failure().unwrap_or_else(|| "youtube.js helper exited".to_owned());
+                () = self.process.done() => {
+                    let reason = failure(&self.process).unwrap_or_else(|| "youtube.js helper exited".to_owned());
                     return Err(CollectError::unclassified(format!("youtube.js helper exited before ready: {reason}")));
                 }
                 () = sleep(SOCKET_POLL) => {}
             }
-            if socket_ready(socket).await? {
+            if socket_ready(socket)
+                .await
+                .map_err(|error| CollectError::unclassified(error.describe(LABEL)))?
+            {
                 break;
             }
         }
@@ -353,15 +247,15 @@ impl Helper {
     }
 
     pub fn exited(&self) -> bool {
-        self.process.exited.is_cancelled()
+        self.process.exited()
     }
 
     pub async fn done(&self) {
-        self.process.exited.cancelled().await;
+        self.process.done().await;
     }
 
     pub fn exit_status(&self) -> Option<ExitStatus> {
-        self.process.status.get()?.as_ref().ok().copied()
+        self.process.status()?.as_ref().ok().copied()
     }
 
     #[cfg(test)]
@@ -381,20 +275,21 @@ impl Helper {
     }
 
     async fn shutdown(&self, report_exit: bool) -> Result<(), CloseError> {
-        let mut error = CloseError::default();
-        error
-            .failures
-            .extend(self.process.signal(Signal::TERM).err());
-        if timeout(self.shutdown_timeout, self.done()).await.is_ok() {
-            error
-                .failures
-                .extend(self.process.failure().filter(|_| report_exit));
-        } else {
+        let stopped = self.process.stop(self.shutdown_timeout).await;
+        let mut error = CloseError {
+            failures: stopped
+                .signal_failures
+                .iter()
+                .map(|errno| format!("stop youtube.js helper: {errno}"))
+                .collect(),
+            cleanup_timed_out: stopped.reap_timed_out,
+        };
+        if stopped.forced {
             self.forced_kills.fetch_add(1, Ordering::Relaxed);
+        } else {
             error
                 .failures
-                .extend(self.process.signal(Signal::KILL).err());
-            error.cleanup_timed_out = timeout(REAP_GRACE, self.done()).await.is_err();
+                .extend(failure(&self.process).filter(|_| report_exit));
         }
         if let Err(remove) = self.runtime.remove() {
             error
@@ -408,54 +303,8 @@ impl Helper {
 impl Drop for Helper {
     fn drop(&mut self) {
         if !self.closed.initialized() {
-            drop(self.process.signal(Signal::KILL));
+            self.process.signal(Signal::KILL).unwrap_or_default();
         }
-    }
-}
-
-fn socket_error(message: impl Into<String>) -> CollectError {
-    CollectError::unclassified(message)
-}
-
-fn verify_socket(metadata: &fs::Metadata) -> Result<(), CollectError> {
-    if !metadata.file_type().is_socket() {
-        return Err(socket_error("youtube.js helper path is not a unix socket"));
-    }
-    if metadata.mode() & 0o077 != 0 {
-        return Err(socket_error(
-            "youtube.js helper socket permits group or other access",
-        ));
-    }
-    if metadata.uid() != geteuid().as_raw() {
-        return Err(socket_error("youtube.js helper socket owner mismatch"));
-    }
-    Ok(())
-}
-
-fn starting(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-    )
-}
-
-async fn socket_ready(socket: &Path) -> Result<bool, CollectError> {
-    let metadata = match fs::symlink_metadata(socket) {
-        Ok(metadata) => metadata,
-        Err(error) if starting(&error) => return Ok(false),
-        Err(error) => {
-            return Err(socket_error(format!(
-                "inspect youtube.js helper socket: {error}"
-            )));
-        }
-    };
-    verify_socket(&metadata)?;
-    match UnixStream::connect(socket).await {
-        Ok(_) => Ok(true),
-        Err(error) if starting(&error) => Ok(false),
-        Err(error) => Err(socket_error(format!(
-            "connect youtube.js helper socket: {error}"
-        ))),
     }
 }
 
