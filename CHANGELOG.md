@@ -6,6 +6,9 @@
 
 ## 미출시
 
+- **native rollback이 실패한 apply의 issuer 창 링크를 지움:** `outcome_unknown`으로 끝난 osaka apply는 issuer drop-in에 nonce 창 링크를 남기고, 그 `ConditionPathExists` 때문에 rollback이 되살린 이전 issuer가 기동되지 않았습니다. rollback은 issuer를 다시 띄우기 전에 `releases/<id>/native-observation/policy/<unit>.conf`를 가리키는 nonce 링크만 지우고, 다른 대상이면 멈춥니다. migration이 없습니다. Fallback delta: none.
+- **shared-rs f183ab11 고정과 HTTP/3 종료 우회 제거:** iris-h3가 GOAWAY 뒤 유휴 연결을 1초 뒤 직접 닫으므로 hololive-shared의 1초 유휴 유예 대기를 지웠습니다. 마감에 진행 중 요청이 남았는지 가르는 계수는 유지합니다. migration이 없습니다. Fallback delta: none.
+
 ## r1.2.48 - 2026-12-05
 
 - **issuer의 `po-broker`를 musl 정적 바이너리로 빌드:** r1.2.46·r1.2.47의 Rust `po-broker`는 glibc에 링크되어 스레드를 만들 때 `clone3`를 불렀습니다. osaka native issuer 유닛은 `SystemCallFilter`로 `clone3`를 막아 SIGSYS로 죽이므로 r1.2.47의 osaka a 전환이 issuer 기동에서 멈췄습니다(Go broker는 `clone`만 씀). 이제 `po-broker`를 `*-unknown-linux-musl` 정적 바이너리로 만들고, issuer rootfs에는 이전 Go 세대처럼 `passwd`·`group`만 더하며 glibc를 넣지 않습니다. rootfs manifest 생성·검증은 동적 링크(`PT_INTERP`) broker를 거부합니다. 유닛 내용과 seccomp 정책은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
