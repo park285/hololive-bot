@@ -36,6 +36,20 @@ def inventory(root):
     return dict(sorted(entries.items()))
 
 
+def require_static(path):
+    header = path.read_bytes()
+    if header[:4] != b"\x7fELF" or header[4] != 2 or header[5] != 1:
+        raise ValueError("po-broker must be a 64-bit little-endian ELF executable")
+    offset = int.from_bytes(header[0x20:0x28], "little")
+    size = int.from_bytes(header[0x36:0x38], "little")
+    count = int.from_bytes(header[0x38:0x3A], "little")
+    pt_interp = 3
+    if any(int.from_bytes(header[offset + i * size:offset + i * size + 4], "little") == pt_interp
+           for i in range(count)):
+        raise ValueError("po-broker must be statically linked: the native issuer unit kills clone3, "
+                         "which a dynamic libc calls to create threads")
+
+
 def verify_socket_owner(archive):
     with tarfile.open(archive) as payload:
         entries = [entry for entry in payload
@@ -86,6 +100,7 @@ def main():
         raise ValueError("socket directory must have mode 0770")
     if files["tmp"] != {"type": "directory", "mode": 0o1777}:
         raise ValueError("issuer temporary directory must have mode 1777")
+    require_static(root / "app/bin/po-broker")
     if action == "create":
         if manifest.exists():
             raise ValueError("refusing to overwrite immutable issuer manifest")
