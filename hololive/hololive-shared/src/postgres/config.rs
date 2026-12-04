@@ -23,6 +23,10 @@ impl Password {
     pub(super) fn expose(&self) -> &str {
         &self.0
     }
+
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl fmt::Debug for Password {

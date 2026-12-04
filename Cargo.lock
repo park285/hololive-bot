@@ -337,6 +337,7 @@ dependencies = [
 name = "hololive-dbtest"
 version = "0.1.0"
 dependencies = [
+ "envutil",
  "hololive-shared",
  "tokio",
  "tokio-postgres",
@@ -349,6 +350,7 @@ dependencies = [
  "base64",
  "deadpool",
  "deadpool-postgres",
+ "envutil",
  "hmac",
  "postgres-protocol",
  "rustls",
