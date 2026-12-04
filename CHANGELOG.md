@@ -8,7 +8,7 @@
 
 ## r1.2.47 - 2026-12-05
 
-- **collector 배포 도구가 Rust 세대를 받게 고침:** osaka native `--apply`는 호스트 env에서 release 경로 줄만 바꿀 수 있는데 r1.2.46이 Go 전용 줄(`GOMEMLIMIT`, `GOGC`, `GIN_MODE`)을 빼서 기준선 검사가 osaka 교체를 거부했습니다. 이 줄을 되돌렸습니다(Rust는 읽지 않음). 중앙 c의 `verify-pair`·`quiesce-verified`와 b staged 경로의 manifest 검사가 `go.goarch`만 읽어 Rust 세대를 거부하던 것도 `architecture`를 읽게 고쳤습니다. Rust 공용 PostgreSQL 단일 접속(엔드포인트 점검)은 풀린 주소를 차례로 TCP 연결해 처음 닿은 주소로 한 번만 인증하고, 로그 파일 동일성 판정은 파일 종류까지 비교합니다. migration이 없습니다. Fallback delta: none.
+- **collector 배포 도구가 Rust 세대를 받게 고침:** osaka native `--apply`는 호스트 env에서 release 경로 줄만 바꿀 수 있는데 r1.2.46이 Go 전용 줄(`GOMEMLIMIT`, `GOGC`, `GIN_MODE`)을 빼서 기준선 검사가 osaka 교체를 거부했습니다. 이 줄을 되돌렸습니다(Rust는 읽지 않음). 중앙 c의 `verify-pair`·`quiesce-verified`와 b staged 경로의 manifest 검사가 `go.goarch`만 읽어 Rust 세대를 거부하던 것도 `architecture`를 읽게 고쳤습니다. migration이 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.47, hololive-api 1.2.39. migration이 없습니다. osaka a(`ap-host-native-deploy.sh osaka --apply`)와 kapu d(`kapu-d-cutover.py`)를 이 릴리스의 Rust collector로 교체합니다. 중앙 c와 b는 r1.2.46 Rust 세대로 이미 교체했고 다시 배포하지 않습니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
 
 ## r1.2.46 - 2026-12-05
