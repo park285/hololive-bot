@@ -3,12 +3,14 @@ mod community;
 mod coverage;
 mod envelope;
 mod error;
+mod failure;
 mod lists;
 mod live;
 mod livecheck;
 mod model;
 mod payload;
 mod profile;
+mod relation;
 mod schedule;
 mod text;
 mod url;
@@ -24,6 +26,11 @@ pub use coverage::{
 };
 pub use envelope::Envelope;
 pub use error::ObservationError;
+pub use failure::{
+    COMPLETE_ERROR_FAILURE_TUPLES, CollectionErrorCode, DEFER_FAILURE_TUPLES, FailureClass,
+    FailureDiagnostic, FailureError, FailureTuple, RELEASABLE_COLLECTION_ERROR_CODES,
+    TerminalTransition, valid_durable_failure_tuple,
+};
 pub use lists::{
     ShortsListV1, VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION, VideoListItemV1, VideoListV1,
     VideoPublicationStatus, VideoPublicationV1,
@@ -45,6 +52,7 @@ pub use model::{
 };
 pub use payload::marshal_payload_v1;
 pub use profile::{ChannelPhotoV1, ChannelProfileV1, FieldValue, PhotoVariantV1};
+pub use relation::{AbsenceCapability, CoverageRelation};
 pub use schedule::{
     MAX_SCHEDULE_COLLABO_TALENT_NAME_BYTES, MAX_SCHEDULE_COLLABO_TALENT_NAMES, ScheduleItemV1,
     ScheduleSnapshotV1,

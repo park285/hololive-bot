@@ -11,12 +11,9 @@ pub const DEFAULT_MAX_SOURCE_EVENT_FUTURE_SKEW: Duration = Duration::from_mins(5
 pub const MAX_SOURCE_EVENT_FUTURE_SKEW: Duration = Duration::from_mins(15);
 pub const MAX_PROJECTION_TARGET_COUNT: usize = 10_000;
 
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
-    #[default]
     Holodex,
     #[serde(rename = "youtubejs")]
     YouTubeJs,
@@ -33,12 +30,9 @@ impl Provider {
     }
 }
 
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationKind {
-    #[default]
     CommunityPage,
     VideoList,
     ShortsList,
@@ -82,10 +76,9 @@ impl ObservationKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Completeness {
-    #[default]
     Complete,
     Partial,
     Unknown,
@@ -101,10 +94,9 @@ impl Completeness {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Continuity {
-    #[default]
     Contiguous,
     GapUnresolved,
     NotApplicable,
