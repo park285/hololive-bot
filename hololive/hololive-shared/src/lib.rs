@@ -13,3 +13,5 @@ pub mod privacylog;
 pub mod runtimepolicy;
 pub mod settings;
 pub mod sqlsplit;
+#[cfg(any(test, feature = "testing"))]
+pub mod testdb;

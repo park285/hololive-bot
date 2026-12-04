@@ -11,7 +11,7 @@ name = "hololive_dbtest"
 path = "src/lib.rs"
 
 [dependencies]
-hololive-shared.workspace = true
+hololive-shared = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["net"] }
 tokio-postgres.workspace = true
 

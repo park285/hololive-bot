@@ -10,6 +10,9 @@ publish.workspace = true
 name = "hololive_shared"
 path = "src/lib.rs"
 
+[features]
+testing = []
+
 [dependencies]
 base64.workspace = true
 deadpool.workspace = true

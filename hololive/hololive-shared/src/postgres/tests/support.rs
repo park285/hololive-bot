@@ -23,9 +23,8 @@ pub struct Server {
 }
 
 pub fn server() -> Server {
-    let url = std::env::var("HOLOLIVE_TEST_POSTGRES_URL")
-        .expect("HOLOLIVE_TEST_POSTGRES_URL is required; run scripts/ci/rust-gate.sh");
-    let parsed = tokio_postgres::Config::from_str(&url).expect("valid test database url");
+    let parsed =
+        tokio_postgres::Config::from_str(crate::testdb::url()).expect("valid test database url");
     let Some(Host::Tcp(host)) = parsed.get_hosts().first() else {
         panic!("test database url must name a TCP host");
     };

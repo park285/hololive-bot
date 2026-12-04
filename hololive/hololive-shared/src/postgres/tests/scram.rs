@@ -43,8 +43,7 @@ fn verifier_rejects_passwords_clients_may_normalize_differently() {
 }
 
 async fn admin() -> tokio_postgres::Client {
-    let url = std::env::var("HOLOLIVE_TEST_POSTGRES_URL").expect("test database url");
-    let (admin, connection) = tokio_postgres::connect(&url, NoTls)
+    let (admin, connection) = tokio_postgres::connect(crate::testdb::url(), NoTls)
         .await
         .expect("admin connection");
     tokio::spawn(connection);

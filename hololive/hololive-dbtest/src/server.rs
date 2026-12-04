@@ -9,7 +9,9 @@ use hololive_shared::postgres::{
 use tokio::sync::OnceCell;
 use tokio_postgres::config::Host;
 
-const URL_ENV: &str = "HOLOLIVE_TEST_POSTGRES_URL";
+use hololive_shared::testdb::{self, URL_ENV};
+
+const FIXTURE_DATABASE: &str = "postgres";
 const FIXTURE_ROLES: Statement = Statement::asset(include_str!("queries/fixture_roles.sql"));
 
 pub struct Server {
@@ -26,9 +28,7 @@ pub fn server() -> &'static Server {
 }
 
 fn parse() -> Server {
-    let url = std::env::var(URL_ENV)
-        .unwrap_or_else(|_| panic!("dbtest: {URL_ENV} is required; run scripts/ci/rust-gate.sh"));
-    let parsed = tokio_postgres::Config::from_str(&url)
+    let parsed = tokio_postgres::Config::from_str(testdb::url())
         .unwrap_or_else(|_| panic!("dbtest: {URL_ENV} is not a valid PostgreSQL URL"));
     let Some(Host::Tcp(host)) = parsed.get_hosts().first() else {
         panic!("dbtest: {URL_ENV} must name a TCP host");
@@ -94,7 +94,8 @@ pub async fn provision_roles() {
     static ROLES: OnceCell<()> = OnceCell::const_new();
     ROLES
         .get_or_try_init(|| async {
-            let admin = admin().await?;
+            let server = server();
+            let admin = Pool::open(&server.config(FIXTURE_DATABASE), &options(1)).await?;
             let lease = admin.acquire().await?;
             lease.batch_execute(FIXTURE_ROLES.sql()).await
         })

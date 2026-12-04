@@ -21,6 +21,7 @@ cleanup_ephemeral_postgres() {
     POSTGRES_TEST_SOCKET_DIR=""
   fi
   unset HOLOLIVE_TEST_POSTGRES_URL HOLOLIVE_TEST_POSTGRES_CA HOLOLIVE_TEST_POSTGRES_SOCKET_DIR
+  unset HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL
 }
 
 issue_ephemeral_postgres_tls() {
@@ -134,6 +135,18 @@ start_ephemeral_postgres() {
     exit 1
   fi
 
+  local owner_token
+  owner_token="$(openssl rand -hex 16)"
+  [[ "${owner_token}" =~ ^[0-9a-f]{32}$ ]] || {
+    echo "[rust] failed to generate ephemeral postgres ownership token" >&2
+    exit 1
+  }
+  PGPASSWORD="${password}" podman exec --env PGPASSWORD "${POSTGRES_TEST_CONTAINER}" \
+    psql --host 127.0.0.1 --username "${POSTGRES_TEST_USER}" --dbname postgres --quiet -v ON_ERROR_STOP=1 \
+    --command "CREATE TABLE ci_ephemeral_sentinel (token text NOT NULL); INSERT INTO ci_ephemeral_sentinel (token) VALUES ('${owner_token}');" >/dev/null
+
+  export HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN="${owner_token}"
+  unset HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL
   export HOLOLIVE_TEST_POSTGRES_CA="${POSTGRES_TEST_TLS_DIR}/ca.pem"
   export HOLOLIVE_TEST_POSTGRES_SOCKET_DIR="${POSTGRES_TEST_SOCKET_DIR}"
   export HOLOLIVE_TEST_POSTGRES_URL="postgresql://${POSTGRES_TEST_USER}:${password}@127.0.0.1:${port}/postgres?sslmode=disable"
