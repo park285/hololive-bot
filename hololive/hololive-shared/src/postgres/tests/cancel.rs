@@ -199,3 +199,37 @@ async fn rollback_after_a_canceled_statement_reuses_the_connection() {
     lease.clear_deadline();
     assert_eq!(backend(&lease).await, pid);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_waits_for_abandoned_queries_to_be_canceled_on_the_server() {
+    const LONG_SLEEP: Statement = Statement::asset("SELECT pg_sleep(30)");
+    const ACTIVE: Statement = Statement::asset(
+        "SELECT count(*) FROM pg_stat_activity WHERE pid = $1 AND state = 'active'",
+    );
+    let pool = single_connection_pool().await;
+    let observer = single_connection_pool().await;
+    let watcher = observer.acquire().await.expect("observer");
+    let lease = pool.acquire().await.expect("lease");
+    let pid = backend(&lease).await;
+    let abandoned =
+        tokio::time::timeout(Duration::from_millis(200), lease.query(&LONG_SLEEP, &[])).await;
+    assert!(abandoned.is_err());
+    drop(lease);
+    assert!(pool.shutdown(Duration::from_secs(8)).await);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let active: i64 = watcher
+            .query_one(&ACTIVE, &[&pid])
+            .await
+            .expect("activity")
+            .get(0);
+        if active == 0 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "abandoned query kept running after shutdown"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

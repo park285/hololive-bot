@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::ConfigError;
+use crate::sqlsplit::is_space;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PoolOptions {
@@ -67,7 +68,7 @@ impl RuntimeParams {
     }
 
     pub fn with_startup_options(mut self, raw: &str) -> Result<Self, ConfigError> {
-        let mut tokens = startup_tokens(raw).into_iter();
+        let mut tokens = startup_tokens(raw)?.into_iter();
         while let Some(token) = tokens.next() {
             let inline = token.strip_prefix("--").or_else(|| {
                 token
@@ -116,14 +117,18 @@ impl RuntimeParams {
     }
 }
 
-fn startup_tokens(raw: &str) -> Vec<String> {
+fn startup_tokens(raw: &str) -> Result<Vec<String>, ConfigError> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut characters = raw.chars();
     while let Some(character) = characters.next() {
         match character {
-            '\\' => current.extend(characters.next()),
-            space if space.is_ascii_whitespace() => {
+            '\\' => current.push(
+                characters
+                    .next()
+                    .ok_or(ConfigError::StartupOptionsInvalid)?,
+            ),
+            space if separates_options(space) => {
                 if !current.is_empty() {
                     tokens.push(std::mem::take(&mut current));
                 }
@@ -134,12 +139,16 @@ fn startup_tokens(raw: &str) -> Vec<String> {
     if !current.is_empty() {
         tokens.push(current);
     }
-    tokens
+    Ok(tokens)
+}
+
+fn separates_options(character: char) -> bool {
+    u8::try_from(character).is_ok_and(is_space)
 }
 
 fn push_escaped(options: &mut String, value: &str) {
     for character in value.chars() {
-        if character == '\\' || character.is_ascii_whitespace() {
+        if character == '\\' || separates_options(character) {
             options.push('\\');
         }
         options.push(character);

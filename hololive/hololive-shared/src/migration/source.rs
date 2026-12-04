@@ -195,9 +195,7 @@ impl File {
         prepare_session(tx).await?;
         let contract = self.contract.trim();
         let predicate = contract.strip_suffix(';').unwrap_or(contract);
-        let statement = PHYSICAL_CONTRACT
-            .with("{{predicate}}", &Predicate(predicate))
-            .finish();
+        let statement = PHYSICAL_CONTRACT.fill("{{predicate}}", &Predicate(predicate));
         let inspect = |source| Error::InspectContract {
             file: self.name.clone(),
             source,

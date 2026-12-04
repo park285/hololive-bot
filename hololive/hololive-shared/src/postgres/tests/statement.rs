@@ -1,4 +1,4 @@
-use crate::postgres::{Statement, Template};
+use crate::postgres::{Fragment, Quoted, Statement, Template};
 
 #[test]
 fn assets_are_trimmed_and_templates_resolve_every_placeholder() {
@@ -65,7 +65,7 @@ fn empty_asset_panics() {
 #[test]
 fn positional_templates_fill_each_verb_once_without_rescanning_values() {
     let template = Template::asset("GRANT %s TO %s CONNECTION LIMIT %d\n");
-    let values: [&dyn crate::postgres::Fragment; 3] = [
+    let values: [&dyn Fragment; 3] = [
         &Template::asset("\"a%s{{b}}\""),
         &Template::asset("\"role\""),
         &Template::asset("7"),
@@ -98,4 +98,55 @@ fn positional_templates_reject_extra_values() {
 #[should_panic(expected = "unsupported verb in SQL template")]
 fn positional_templates_reject_unknown_verbs() {
     let _ = Template::asset("SELECT %q").with_positional(&[&Template::asset("a")]);
+}
+
+#[test]
+fn quoted_fragments_escape_identifiers_and_literals() {
+    let cases = [
+        (Quoted::literal(""), "''"),
+        (Quoted::literal("secret"), "'secret'"),
+        (Quoted::literal("pa'ss"), "'pa''ss'"),
+        (Quoted::literal("a'b'c"), "'a''b''c'"),
+        (Quoted::identifier("plain"), "\"plain\""),
+        (Quoted::identifier("scraper\"group"), "\"scraper\"\"group\""),
+        (Quoted::identifier("nul\0name"), "\"nulname\""),
+        (Quoted::integer(-7), "-7"),
+    ];
+    for (quoted, expected) in cases {
+        assert_eq!(quoted.text(), expected);
+        assert_eq!(quoted.to_string(), expected);
+    }
+}
+
+#[test]
+#[should_panic(expected = "NUL in SQL literal")]
+fn quoted_literals_reject_nul() {
+    let _ = Quoted::literal("a\0b");
+}
+
+#[test]
+fn positional_templates_keep_escaped_percent_signs() {
+    let filled = Template::asset("SELECT '%%' || %s, 7 %% %d")
+        .with_positional(&[&Quoted::literal("a"), &Quoted::integer(3)]);
+    assert_eq!(filled.sql(), "SELECT '%' || 'a', 7 % 3");
+}
+
+#[test]
+fn filled_values_are_never_rescanned_for_placeholders() {
+    let predicate = Quoted::literal("{{1,2},{3,4}}");
+    let filled = Template::asset("SELECT coalesce(({{predicate}}), false)")
+        .fill("{{predicate}}", &predicate);
+    assert_eq!(filled.sql(), "SELECT coalesce(('{{1,2},{3,4}}'), false)");
+}
+
+#[test]
+#[should_panic(expected = "unresolved placeholder in SQL template")]
+fn fill_requires_the_last_placeholder() {
+    let _ = Template::asset("SELECT {{a}}, {{b}}").fill("{{a}}", &Quoted::integer(1));
+}
+
+#[test]
+#[should_panic(expected = "malformed placeholder")]
+fn empty_placeholders_are_rejected() {
+    let _ = Template::asset("SELECT 1").with_token("", "x");
 }

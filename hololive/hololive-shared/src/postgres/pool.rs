@@ -7,6 +7,7 @@ use deadpool::Runtime;
 use deadpool::managed::{self, Metrics, QueueMode, RecycleError, RecycleResult, Timeouts};
 use deadpool_postgres::ClientWrapper;
 use tokio::sync::Semaphore;
+use tokio_util::task::TaskTracker;
 
 use super::Error;
 use super::config::Config;
@@ -86,6 +87,7 @@ struct Shared {
     counters: Arc<Counters>,
     cancel: Option<CancelPolicy>,
     transport: Transport,
+    discards: TaskTracker,
     min_conns: usize,
     max_idle: Duration,
 }
@@ -152,6 +154,14 @@ impl Pool {
         self.shared.pool.close();
     }
 
+    pub async fn shutdown(&self, limit: Duration) -> bool {
+        self.close();
+        self.shared.discards.close();
+        tokio::time::timeout(limit, self.shared.discards.wait())
+            .await
+            .is_ok()
+    }
+
     pub fn visit_metrics(&self, emit: impl FnMut(PoolMetric)) {
         self.shared.counters.visit(self.shared.pool.status(), emit);
     }
@@ -202,6 +212,7 @@ fn prepare(config: &Config, options: &Options) -> Result<Shared, Error> {
         counters,
         cancel: options.cancel,
         transport,
+        discards: TaskTracker::new(),
         min_conns: options.pool.min_conns,
         max_idle: options.pool.max_idle,
     })
@@ -235,6 +246,7 @@ impl Shared {
             self.cancel,
             self.transport.clone(),
             object.client.cancel_token(),
+            self.discards.clone(),
         );
         Ok(Lease::new(object, permit, control))
     }

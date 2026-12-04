@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_shared::postgres::{self, Config, Lease, Password, Pool, Querier};
+use hololive_shared::postgres::{self, Config, Lease, Password, Pool, Querier, Quoted};
 
 use crate::migrations::{Error, apply_migrations, db};
 use crate::{server, template};
@@ -77,7 +77,8 @@ impl TestDatabase {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
         let name = format!(
-            "test_{nanos}_{}",
+            "test_{}_{nanos}_{}",
+            std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1
         );
         create_database(&name, template)
@@ -139,10 +140,10 @@ async fn create_database(name: &str, template: Option<&str>) -> Result<(), Error
     let statement = match template {
         Some(template) => format!(
             "CREATE DATABASE {} TEMPLATE {}",
-            quote_ident(name),
-            quote_ident(template)
+            Quoted::identifier(name),
+            Quoted::identifier(template)
         ),
-        None => format!("CREATE DATABASE {}", quote_ident(name)),
+        None => format!("CREATE DATABASE {}", Quoted::identifier(name)),
     };
     lease
         .batch_execute(&statement)
@@ -163,12 +164,8 @@ pub async fn drop_database(lease: &Lease, name: &str) -> Result<(), Error> {
     lease
         .batch_execute(&format!(
             "DROP DATABASE IF EXISTS {} WITH (FORCE)",
-            quote_ident(name)
+            Quoted::identifier(name)
         ))
         .await
         .map_err(db("drop database with force"))
-}
-
-pub fn quote_ident(ident: &str) -> String {
-    format!("\"{}\"", ident.replace('"', "\"\""))
 }

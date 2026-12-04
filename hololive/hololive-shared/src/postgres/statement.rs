@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Statement(Cow<'static, str>);
@@ -38,6 +39,16 @@ impl Template {
         self.replace(placeholder, fragment.text())
     }
 
+    pub fn fill(&self, placeholder: &str, fragment: &impl Fragment) -> Statement {
+        assert!(
+            !has_placeholder(self.0.replace(placeholder, "").as_bytes()),
+            "unresolved placeholder in SQL template"
+        );
+        Statement(Cow::Owned(
+            self.replace(placeholder, fragment.text()).0.into_owned(),
+        ))
+    }
+
     #[must_use]
     pub fn with_token(&self, placeholder: &str, token: &'static str) -> Self {
         assert!(!token.is_empty(), "empty token for {placeholder}");
@@ -55,15 +66,17 @@ impl Template {
         let mut rest: &str = &self.0;
         while let Some(index) = rest.find('%') {
             let (head, verb) = rest.split_at(index);
-            assert!(
-                matches!(verb.as_bytes().get(1), Some(b's' | b'd')),
-                "unsupported verb in SQL template"
-            );
-            let value = values
-                .next()
-                .expect("SQL template has more verbs than values");
             filled.push_str(head);
-            filled.push_str(value.text());
+            match verb.as_bytes().get(1) {
+                Some(b'%') => filled.push('%'),
+                Some(b's' | b'd') => filled.push_str(
+                    values
+                        .next()
+                        .expect("SQL template has more verbs than values")
+                        .text(),
+                ),
+                _ => panic!("unsupported verb in SQL template"),
+            }
             rest = &verb[2..];
         }
         assert!(
@@ -84,10 +97,53 @@ impl Template {
 
     fn replace(&self, placeholder: &str, value: &str) -> Self {
         assert!(
+            is_placeholder(placeholder),
+            "malformed placeholder {placeholder:?}"
+        );
+        assert!(
             self.0.contains(placeholder),
             "placeholder {placeholder} not found"
         );
         Self(Cow::Owned(self.0.replace(placeholder, value)))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quoted(String);
+
+impl Quoted {
+    pub fn identifier(name: &str) -> Self {
+        let mut quoted = String::with_capacity(name.len() + 2);
+        quoted.push('"');
+        for character in name.chars().filter(|character| *character != '\0') {
+            if character == '"' {
+                quoted.push('"');
+            }
+            quoted.push(character);
+        }
+        quoted.push('"');
+        Self(quoted)
+    }
+
+    pub fn literal(value: &str) -> Self {
+        assert!(!value.contains('\0'), "NUL in SQL literal");
+        Self(format!("'{}'", value.replace('\'', "''")))
+    }
+
+    pub fn integer(value: i64) -> Self {
+        Self(value.to_string())
+    }
+}
+
+impl fmt::Display for Quoted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Fragment for Quoted {
+    fn text(&self) -> &str {
+        &self.0
     }
 }
 
@@ -105,6 +161,17 @@ impl Fragment for Template {
     fn text(&self) -> &str {
         &self.0
     }
+}
+
+fn is_placeholder(text: &str) -> bool {
+    text.strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        })
 }
 
 const fn has_placeholder(bytes: &[u8]) -> bool {

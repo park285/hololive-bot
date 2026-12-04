@@ -10,7 +10,7 @@ use subtle::ConstantTimeEq;
 use super::ConfigError;
 
 const SCRAM_PREFIX: &str = "SCRAM-SHA-256$";
-const MAX_STORED_ITERATIONS: u32 = 10_000_000;
+const MAX_STORED_ITERATIONS: u32 = 100_000;
 const KEY_LEN: usize = 32;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -27,7 +27,10 @@ pub fn scram_verifier(password: &str) -> Result<String, ConfigError> {
 }
 
 pub fn scram_equivalent(left: &str, right: &str) -> bool {
-    prepared(left) == prepared(right)
+    prepared(left)
+        .as_bytes()
+        .ct_eq(prepared(right).as_bytes())
+        .into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,9 +73,9 @@ impl StoredVerifier {
             .ok_or(StoredVerifierError::Malformed)?;
         let (stored_key, server_key) =
             keys.split_once(':').ok_or(StoredVerifierError::Malformed)?;
-        let iterations = iterations
-            .parse::<u32>()
-            .ok()
+        let iterations = Some(iterations)
+            .filter(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|digits| digits.parse::<u32>().ok())
             .filter(|count| (1..=MAX_STORED_ITERATIONS).contains(count))
             .ok_or(StoredVerifierError::Iterations)?;
         Ok(Self {

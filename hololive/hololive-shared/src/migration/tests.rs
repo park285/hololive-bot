@@ -219,7 +219,8 @@ fn ledger_tables_are_validated_and_quoted() {
     );
     assert!(LedgerTable::parse("ledger_2").is_ok());
     assert_eq!(LedgerTable::parse("  "), Err(LedgerTableError::Empty));
-    for bad in ["public.", "2ledger", "a\"b", "a b", "a-b"] {
+    let long = "l".repeat(64);
+    for bad in ["public.", "2ledger", "a\"b", "a b", "a-b", long.as_str()] {
         assert!(
             matches!(
                 LedgerTable::parse(bad),
@@ -228,6 +229,15 @@ fn ledger_tables_are_validated_and_quoted() {
             "{bad}"
         );
     }
+}
+
+#[test]
+fn ledger_tables_name_at_most_three_parts() {
+    assert!(LedgerTable::parse("hololive.public.schema_migrations").is_ok());
+    assert_eq!(
+        LedgerTable::parse("a.b.c.d"),
+        Err(LedgerTableError::TooManyParts("a.b.c.d".to_owned()))
+    );
 }
 
 #[test]

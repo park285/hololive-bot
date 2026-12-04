@@ -87,35 +87,34 @@ enum Control {
 
 impl Control {
     fn classify(statement: &str) -> Result<Self, SplitError> {
-        let mut fields = Fields::new(statement);
-        let Some(first) = fields.next().transpose()? else {
+        let mut tokens = Fields::tokens(statement);
+        let Some(first) = tokens.next().transpose()? else {
             return Ok(Self::Statement);
         };
-        let keyword = leading_letters(first);
-        if keyword.eq_ignore_ascii_case("PREPARE") {
+        if first.eq_ignore_ascii_case("PREPARE") {
             return Err(SplitError::TopLevelPrepare);
         }
         if !CONTROL_KEYWORDS
             .iter()
-            .any(|known| keyword.eq_ignore_ascii_case(known))
+            .any(|known| first.eq_ignore_ascii_case(known))
         {
             return Ok(Self::Statement);
         }
         let mut words = vec![first.to_ascii_uppercase()];
-        for field in fields {
-            words.push(field?.to_ascii_uppercase());
+        for token in tokens {
+            words.push(token?.to_ascii_uppercase());
         }
-        Self::from_words(&words)
+        Self::from_words(&words, statement)
     }
 
-    fn from_words(words: &[String]) -> Result<Self, SplitError> {
+    fn from_words(words: &[String], statement: &str) -> Result<Self, SplitError> {
         let rest: Vec<&str> = words[1..].iter().map(String::as_str).collect();
         match (words[0].as_str(), rest.as_slice()) {
             ("SET", ["CONSTRAINTS", "ALL", ..]) => Err(SplitError::ConstraintsAll),
-            ("BEGIN", tail) | ("START", ["TRANSACTION", tail @ ..]) => {
-                Self::bare(Self::Begin, tail, words)
-            }
-            ("COMMIT" | "END", tail) => Self::bare(Self::Commit, tail, words),
+            ("BEGIN", tail) => Self::bare(Self::Begin, tail, statement),
+            ("START", ["TRANSACTION"]) => Ok(Self::Begin),
+            ("START", ["TRANSACTION", ..]) => Err(unsupported_form(statement)),
+            ("COMMIT" | "END", tail) => Self::bare(Self::Commit, tail, statement),
             (keyword @ ("ROLLBACK" | "SAVEPOINT" | "RELEASE" | "ABORT"), _) => {
                 Err(SplitError::UnsupportedControl(keyword.to_owned()))
             }
@@ -123,24 +122,23 @@ impl Control {
         }
     }
 
-    fn bare(control: Self, tail: &[&str], words: &[String]) -> Result<Self, SplitError> {
-        if tail
-            .iter()
-            .all(|word| matches!(*word, "WORK" | "TRANSACTION"))
-        {
+    fn bare(control: Self, tail: &[&str], statement: &str) -> Result<Self, SplitError> {
+        if matches!(tail, [] | ["WORK" | "TRANSACTION"]) {
             Ok(control)
         } else {
-            Err(SplitError::UnsupportedControlForm(words.join(" ")))
+            Err(unsupported_form(statement))
         }
     }
 }
 
-fn leading_letters(field: &str) -> &str {
-    let end = field
-        .bytes()
-        .position(|byte| !byte.is_ascii_alphabetic())
-        .unwrap_or(field.len());
-    &field[..end]
+fn unsupported_form(statement: &str) -> SplitError {
+    let shown: Result<Vec<String>, SplitError> = Fields::merged(statement)
+        .map(|field| field.map(str::to_ascii_uppercase))
+        .collect();
+    shown.map_or_else(
+        |error| error,
+        |fields| SplitError::UnsupportedControlForm(fields.join(" ")),
+    )
 }
 
 fn mentions_concurrently(statement: &str) -> Result<bool, SplitError> {
@@ -158,13 +156,23 @@ fn mentions_concurrently(statement: &str) -> Result<bool, SplitError> {
 struct Fields<'a> {
     statement: &'a str,
     lexer: Lexer<'a>,
+    merge: bool,
 }
 
 impl<'a> Fields<'a> {
-    const fn new(statement: &'a str) -> Self {
+    const fn tokens(statement: &'a str) -> Self {
         Self {
             statement,
             lexer: Lexer::new(statement),
+            merge: false,
+        }
+    }
+
+    const fn merged(statement: &'a str) -> Self {
+        Self {
+            statement,
+            lexer: Lexer::new(statement),
+            merge: true,
         }
     }
 }
@@ -185,8 +193,12 @@ impl<'a> Iterator for Fields<'a> {
             if separates && span.is_some() {
                 return span.map(field);
             }
-            if !separates {
-                span = Some((span.map_or(piece.start, |(start, _)| start), piece.end));
+            if separates {
+                continue;
+            }
+            span = Some((span.map_or(piece.start, |(start, _)| start), piece.end));
+            if !self.merge {
+                return span.map(field);
             }
         }
         span.map(field)

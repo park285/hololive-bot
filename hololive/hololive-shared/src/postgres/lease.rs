@@ -10,6 +10,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{CancelToken, IsolationLevel, Row};
+use tokio_util::task::TaskTracker;
 
 use super::Error;
 use super::options::CancelPolicy;
@@ -27,6 +28,7 @@ pub(super) struct Control {
     cancel: Option<CancelPolicy>,
     transport: Transport,
     token: CancelToken,
+    discards: TaskTracker,
 }
 
 impl Control {
@@ -34,6 +36,7 @@ impl Control {
         cancel: Option<CancelPolicy>,
         transport: Transport,
         token: CancelToken,
+        discards: TaskTracker,
     ) -> Self {
         Self {
             tainted: AtomicBool::new(false),
@@ -41,6 +44,7 @@ impl Control {
             cancel,
             transport,
             token,
+            discards,
         }
     }
 
@@ -128,6 +132,7 @@ pub struct Lease {
     object: Option<Object<Connector>>,
     control: Control,
     retire: bool,
+    retirement_pins: usize,
     _permit: Option<OwnedSemaphorePermit>,
 }
 
@@ -156,6 +161,7 @@ impl Lease {
             object: Some(object),
             control,
             retire: false,
+            retirement_pins: 0,
             _permit: permit,
         }
     }
@@ -172,12 +178,20 @@ impl Lease {
         self.control.deadline
     }
 
-    pub const fn set_retire_on_release(&mut self, retire: bool) {
-        self.retire = retire;
+    pub const fn retire_on_release(&mut self) {
+        self.retire = true;
     }
 
     pub const fn retires_on_release(&self) -> bool {
-        self.retire
+        self.retire || self.retirement_pins > 0
+    }
+
+    pub(crate) const fn pin_retirement(&mut self) {
+        self.retirement_pins += 1;
+    }
+
+    pub(crate) const fn unpin_retirement(&mut self) {
+        self.retirement_pins = self.retirement_pins.saturating_sub(1);
     }
 
     pub fn discard(self) {
@@ -232,7 +246,7 @@ impl Drop for Lease {
             return;
         };
         let tainted = *self.control.tainted.get_mut();
-        if !tainted && !self.retire {
+        if !tainted && !self.retires_on_release() {
             object.released_at = Instant::now();
             return;
         }
@@ -244,12 +258,12 @@ impl Drop for Lease {
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let transport = self.control.transport.clone();
             let token = self.control.token.clone();
-            runtime.spawn(async move {
+            runtime.spawn(self.control.discards.track_future(async move {
                 tokio::time::timeout(DISCARD_CANCEL_TIMEOUT, transport.cancel(&token))
                     .await
                     .ok();
                 drop(conn);
-            });
+            }));
         }
     }
 }

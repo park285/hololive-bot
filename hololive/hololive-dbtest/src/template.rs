@@ -1,10 +1,10 @@
 use std::time::{Duration, Instant};
 
 use hololive_shared::migration::{File, LockConfig, sha256_hex, with_advisory_lock};
-use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
+use hololive_shared::postgres::{Lease, Pool, Querier, Quoted, Statement};
 use tokio::sync::OnceCell;
 
-use crate::database::{drop_database, quote_ident};
+use crate::database::drop_database;
 use crate::migrations::{Error, db, install, migrations_dir, read_migrations};
 use crate::server;
 
@@ -38,6 +38,7 @@ pub fn fingerprint(files: &[File]) -> String {
 }
 
 async fn build() -> Result<String, Error> {
+    server::provision_roles().await;
     let files = read_migrations(&migrations_dir())?;
     let fingerprint = fingerprint(&files);
     let name = format!("dbtest_role_template_{}", &fingerprint[..16]);
@@ -77,12 +78,16 @@ async fn build_locked(
         .await
         .map_err(db("inspect migration template"))?
         .and_then(|row| row.get(0));
-    if current.as_deref() == Some(marker.as_str()) {
-        return Ok(());
+    if current.as_deref() != Some(marker.as_str()) {
+        rebuild(lease, name, &marker, files).await?;
     }
+    close_connections(lease, name).await
+}
+
+async fn rebuild(lease: &Lease, name: &str, marker: &str, files: &[File]) -> Result<(), Error> {
     drop_database(lease, name).await?;
     lease
-        .batch_execute(&format!("CREATE DATABASE {}", quote_ident(name)))
+        .batch_execute(&format!("CREATE DATABASE {}", Quoted::identifier(name)))
         .await
         .map_err(db("create migration template"))?;
     if let Err(error) = migrate_template(lease, name, files).await {
@@ -97,10 +102,20 @@ async fn build_locked(
     lease
         .batch_execute(&format!(
             "COMMENT ON DATABASE {} IS '{marker}'",
-            quote_ident(name)
+            Quoted::identifier(name)
         ))
         .await
         .map_err(db("mark migration template complete"))
+}
+
+async fn close_connections(lease: &Lease, name: &str) -> Result<(), Error> {
+    lease
+        .batch_execute(&format!(
+            "ALTER DATABASE {} WITH ALLOW_CONNECTIONS false",
+            Quoted::identifier(name)
+        ))
+        .await
+        .map_err(db("close migration template to connections"))
 }
 
 async fn migrate_template(lease: &Lease, name: &str, files: &[File]) -> Result<(), Error> {

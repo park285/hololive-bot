@@ -27,7 +27,7 @@ impl SessionSettings {
             let Some(value) = value.filter(|value| !value.is_zero()) else {
                 continue;
             };
-            lease.set_retire_on_release(true);
+            lease.retire_on_release();
             lease
                 .query_one(statement, &[&milliseconds(value)])
                 .await

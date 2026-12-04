@@ -18,7 +18,7 @@ pub(super) struct Piece {
     pub(super) end: usize,
 }
 
-pub(super) const fn is_space(byte: u8) -> bool {
+pub const fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 

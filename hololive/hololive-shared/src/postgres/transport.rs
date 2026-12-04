@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::path::Path;
 
 use rustls::pki_types::CertificateDer;
@@ -32,21 +33,11 @@ impl Transport {
         match self {
             Self::Plain => {
                 let (client, connection) = config.connect(NoTls).await?;
-                Ok((
-                    client,
-                    tokio::spawn(async move {
-                        connection.await.ok();
-                    }),
-                ))
+                Ok((client, drive(connection)))
             }
             Self::Rustls(tls) => {
                 let (client, connection) = config.connect(tls.clone()).await?;
-                Ok((
-                    client,
-                    tokio::spawn(async move {
-                        connection.await.ok();
-                    }),
-                ))
+                Ok((client, drive(connection)))
             }
         }
     }
@@ -57,6 +48,16 @@ impl Transport {
             Self::Rustls(tls) => token.cancel_query(tls.clone()).await,
         }
     }
+}
+
+fn drive(
+    connection: impl Future<Output = Result<(), tokio_postgres::Error>> + Send + 'static,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        if let Err(error) = connection.await {
+            tracing::debug!(error = %error, "postgres connection closed with an error");
+        }
+    })
 }
 
 fn client_config(root_cert: &Path) -> Result<ClientConfig, ConfigError> {

@@ -55,7 +55,7 @@ async fn eventually_drained(migrator: &Pool) {
 async fn drained_guard(db: &TestDatabase) -> (Pool, Lease) {
     let pool = db.open_pool().await;
     let mut lease = pool.acquire().await.expect("guard lease");
-    lease.set_retire_on_release(true);
+    lease.retire_on_release();
     lease
         .query_one(&DRAINED_NAME, &[])
         .await

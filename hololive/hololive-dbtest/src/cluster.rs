@@ -25,7 +25,7 @@ pub async fn cluster_lock(name: &str) -> ClusterLock {
         .acquire()
         .await
         .unwrap_or_else(|error| panic!("dbtest: acquire cluster lock {name}: {error}"));
-    lease.set_retire_on_release(true);
+    lease.retire_on_release();
     lease
         .query_one(&LOCK, &[&name])
         .await

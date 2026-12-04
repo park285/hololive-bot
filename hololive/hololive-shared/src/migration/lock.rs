@@ -81,7 +81,11 @@ impl<T: fmt::Debug, E: std::error::Error + 'static> std::error::Error for LockEr
                 error: ReleaseError::Db(source),
                 ..
             } => Some(source),
-            Self::Body(source) => Some(source),
+            Self::Body(source)
+            | Self::Release {
+                outcome: Err(source),
+                error: ReleaseError::NotHeld,
+            } => Some(source),
             Self::Busy(_) | Self::Release { .. } => None,
         }
     }
@@ -92,8 +96,7 @@ pub async fn with_advisory_lock<T, E>(
     config: LockConfig,
     body: impl AsyncFnOnce(&mut Lease) -> Result<T, E>,
 ) -> Result<T, LockError<T, E>> {
-    let retired = lease.retires_on_release();
-    lease.set_retire_on_release(true);
+    lease.pin_retirement();
     match tokio::time::timeout(config.acquire, acquire(lease, config)).await {
         Err(_) => return Err(LockError::Busy(config.acquire)),
         Ok(Err(error)) => return Err(LockError::Acquire(error)),
@@ -102,7 +105,7 @@ pub async fn with_advisory_lock<T, E>(
     let outcome = body(lease).await;
     match release(lease, config).await {
         Ok(()) => {
-            lease.set_retire_on_release(retired);
+            lease.unpin_retirement();
             outcome.map_err(LockError::Body)
         }
         Err(error) => Err(LockError::Release { outcome, error }),

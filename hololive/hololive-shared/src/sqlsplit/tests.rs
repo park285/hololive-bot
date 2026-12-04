@@ -239,3 +239,57 @@ fn concurrently_inside_identifiers_is_not_the_keyword() {
         [segment(true, &["SELECT x$concurrently, \"CONCURRENTLY\""])]
     );
 }
+
+#[test]
+fn control_keywords_glued_to_quoted_identifiers_are_still_control() {
+    let cases = [
+        (
+            "BEGIN;\nSAVEPOINT\"sp1\";\nCOMMIT;",
+            SplitError::UnsupportedControl("SAVEPOINT".to_owned()),
+        ),
+        (
+            "BEGIN;\nRELEASE\"sp1\";\nCOMMIT;",
+            SplitError::UnsupportedControl("RELEASE".to_owned()),
+        ),
+        (
+            "PREPARE\"q\"(int) AS SELECT $1;",
+            SplitError::TopLevelPrepare,
+        ),
+    ];
+    for (sql, want) in cases {
+        assert_eq!(segments(sql), Err(want), "{sql}");
+    }
+}
+
+#[test]
+fn bare_controls_accept_at_most_one_noise_word() {
+    let cases = [
+        ("BEGIN WORK WORK;\nSELECT 1;\nCOMMIT;", "BEGIN WORK WORK"),
+        (
+            "BEGIN WORK TRANSACTION;\nSELECT 1;\nCOMMIT;",
+            "BEGIN WORK TRANSACTION",
+        ),
+        ("BEGIN;\nSELECT 1;\nCOMMIT WORK WORK;", "COMMIT WORK WORK"),
+        (
+            "START TRANSACTION WORK;\nSELECT 1;\nCOMMIT;",
+            "START TRANSACTION WORK",
+        ),
+    ];
+    for (sql, form) in cases {
+        assert_eq!(
+            segments(sql),
+            Err(SplitError::UnsupportedControlForm(form.to_owned())),
+            "{sql}"
+        );
+    }
+    for sql in [
+        "BEGIN WORK;\nSELECT 1;\nEND TRANSACTION;",
+        "START TRANSACTION;\nSELECT 1;\nCOMMIT WORK;",
+    ] {
+        assert_eq!(
+            segments(sql),
+            Ok(vec![segment(true, &["SELECT 1"])]),
+            "{sql}"
+        );
+    }
+}

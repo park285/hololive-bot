@@ -209,3 +209,16 @@ async fn stored_verifiers_match_server_generated_ones() {
         Ok(false)
     );
 }
+
+#[test]
+fn stored_iterations_are_plain_digits_within_the_client_bound() {
+    let verifier = scram_verifier("fixture authentication phrase").expect("verifier");
+    for iterations in ["+4096", "100001", "04096 ", " 4096"] {
+        let changed = verifier.replacen("$4096:", &["$", iterations, ":"].concat(), 1);
+        assert_eq!(
+            scram_verifier_matches("fixture authentication phrase", &changed),
+            Err(StoredVerifierError::Iterations),
+            "{iterations}"
+        );
+    }
+}

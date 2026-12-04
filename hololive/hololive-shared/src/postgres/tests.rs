@@ -287,3 +287,30 @@ fn options_without_cancel_or_acquire_policies_are_valid() {
     };
     assert_eq!(options.validate(), Ok(()));
 }
+
+#[test]
+fn startup_options_split_and_escape_every_c_isspace_byte() {
+    let vertical_tab = RuntimeParams::default()
+        .set("search_path", "public\x0b-c\x0bwork_mem=1GB")
+        .expect("value");
+    assert_eq!(
+        vertical_tab.options(),
+        "-c search_path=public\\\x0b-c\\\x0bwork_mem=1GB"
+    );
+    assert_eq!(
+        RuntimeParams::default().with_startup_options(&vertical_tab.options()),
+        Ok(vertical_tab)
+    );
+    let split = RuntimeParams::default()
+        .with_startup_options("-c lock_timeout=1s\x0b-c statement_timeout=2s")
+        .expect("vertical tab separates options");
+    let expected = RuntimeParams::default()
+        .set("lock_timeout", "1s")
+        .and_then(|params| params.set("statement_timeout", "2s"))
+        .expect("expected");
+    assert_eq!(split, expected);
+    assert_eq!(
+        RuntimeParams::default().with_startup_options(r"-c lock_timeout=1s\"),
+        Err(ConfigError::StartupOptionsInvalid)
+    );
+}

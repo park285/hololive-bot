@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use hololive_shared::migration::{LockConfig, LockError, ReleaseError, with_advisory_lock};
+use hololive_shared::migration::{
+    LockConfig, LockError, ReleaseError, SessionSettings, with_advisory_lock,
+};
 use hololive_shared::postgres::{Lease, Querier, Statement};
 
 use super::backend;
@@ -168,10 +170,31 @@ async fn a_lock_lost_inside_the_body_reports_the_outcome_and_retires() {
 async fn an_earlier_retirement_survives_a_clean_release() {
     let database = TestDatabase::blank().await;
     let (mut lease, _other) = leases(&database).await;
-    lease.set_retire_on_release(true);
+    lease.retire_on_release();
     with_advisory_lock(&mut lease, LockConfig::new(KEY), async |_: &mut Lease| {
         Ok::<_, ()>(())
     })
+    .await
+    .expect("lock");
+    assert!(lease.retires_on_release());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_settings_applied_inside_the_lock_still_retire_the_connection() {
+    let database = TestDatabase::blank().await;
+    let (mut lease, _other) = leases(&database).await;
+    with_advisory_lock(
+        &mut lease,
+        LockConfig::new(KEY),
+        async |lease: &mut Lease| {
+            SessionSettings {
+                lock_timeout: None,
+                statement_timeout: Some(Duration::from_secs(1)),
+            }
+            .apply(lease)
+            .await
+        },
+    )
     .await
     .expect("lock");
     assert!(lease.retires_on_release());

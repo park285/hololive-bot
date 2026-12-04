@@ -6,7 +6,8 @@ mod tests;
 use std::fmt;
 
 pub use control::{Segment, segments};
-use lexer::{Kind, Lexer, is_space};
+pub(crate) use lexer::is_space;
+use lexer::{Kind, Lexer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Construct {
