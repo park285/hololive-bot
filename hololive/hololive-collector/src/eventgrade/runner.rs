@@ -5,7 +5,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use hololive_shared::contracts::eventgrade::{
     BOARD_KIND_SCORE, CatalogObservation, CutoffObservation,
 };
-use hololive_shared::postgres::{self, FromSql, Json, Pool, Querier, Row, Statement, ToSql};
+use hololive_shared::postgres::{self, Json, Pool, Querier, Row, Statement, ToSql};
+
+use crate::pgrow::column;
 use hololive_shared::rfc3339::Timestamp;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -334,10 +336,6 @@ impl CutoffLease {
             },
         })
     }
-}
-
-fn column<'a, T: FromSql<'a>>(row: &'a Row, index: usize) -> Result<T, postgres::Error> {
-    row.try_get(index).map_err(postgres::Error::Db)
 }
 
 pub(super) fn catalog_body(region: &str, response: CatalogResponse) -> Option<CatalogObservation> {
