@@ -116,7 +116,7 @@ func (r *ScheduleCardRenderer) isScheduleCardWarm(ctx context.Context, key sched
 	}
 
 	startGen := r.gen.current(channelID)
-	_, ok := r.sharedPagesRaw(ctx, key, channelID, startGen)
+	_, ok := r.sharedPagesRaw(ctx, key, channelID, startGen, renderPathPrewarm)
 
 	return ok
 }

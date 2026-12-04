@@ -38,6 +38,15 @@ type calendarPagePlan struct {
 	globalTruncated  bool
 	prefetchedPhotos *calendarPhotoFetchResult
 	skipSharedRead   bool
+	path             string
+}
+
+func (p calendarPagePlan) lookupPath() string {
+	if p.path != "" {
+		return p.path
+	}
+
+	return renderPathRequest
 }
 
 func (r *CalendarCardRenderer) renderCoalesced(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) ([][]byte, error) {
@@ -59,6 +68,9 @@ func (r *CalendarCardRenderer) renderCoalesced(ctx context.Context, cacheKey cal
 
 func (r *CalendarCardRenderer) prewarmCoalesced(ctx context.Context, cacheKey calendarCacheKey, month, year int, plan calendarPagePlan) (bool, error) {
 	startedAt := time.Now()
+
+	plan.path = renderPathPrewarm
+
 	call, shared := r.acquireCalendarRenderCall(ctx, cacheKey, month, year, plan)
 
 	res, err := r.awaitCalendarRenderCallMode(ctx, cacheKey, call, false)

@@ -6,6 +6,11 @@
 
 ## 미출시
 
+## r1.2.45 - 2026-12-04
+
+- **`!달력` 이미지 캐시 TTL 30일 상향 및 캐시 조회 `path` 라벨 분리:** 월간 달력 이미지 Valkey 캐시(`bot:calendar:album:v9:...`) TTL을 7일에서 30일로 늘려(달력 데이터 스냅샷 TTL과 항목 해시 검증은 유지) 월 내 변동이 적은 달력 이미지의 공유 캐시 유지 기간을 확보했습니다. 또한 `bot_render_cache_requests_total`에 `path` 라벨(`request`, `prewarm`)을 추가해 달력·스케줄 카드의 실제 사용자 요청 캐시 적중률과 사전 렌더링 워밍 검사 miss를 분리 관측할 수 있게 했습니다. migration이 없습니다. Fallback delta: none.
+- **릴리스:** 루트 VERSION 1.2.45, hololive-api 1.2.37. migration이 없습니다. hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector와 PO issuer는 바뀌지 않아 다시 배포하지 않습니다.
+
 ## r1.2.44 - 2026-12-04
 
 - **`!달력`·`!스케쥴` 사전 렌더링 Dirty Set, 바이트 제한 O(1) LRU, singleflight 통합 및 버퍼·일관성 최적화:** `CardPrerenderer`에 변경된 멤버·채널·달력 월만 선택 갱신하는 Dirty Set을 도입하고(`scheduleposter`·`photosync`·`MemberAdminService` 변경 대상 전파 및 멤버 조회 실패 시 dirty set 재적재), 인메모리 이미지 캐시를 HashMap + 이중 연결 리스트 기반 O(1) LRU와 항목 수·총 바이트 제한(달력 64건/32 MiB, 스케줄 128건/64 MiB)으로 전환했습니다. 일반 요청과 사전 렌더링의 singleflight 경로를 통합하고(`CalendarCardRenderer`·`ScheduleCardRenderer`), 메모리 캐시에 검증된 페이지를 직접 보관해 워밍 검사의 이미지 복사·레코드 파싱을 제거(0 B/op, 0 allocs/op)했으며 flight 내부 quiet 조회·`skipSharedRead`로 miss 중복 집계와 Valkey 중복 `GET`을 없앴습니다. 범위별 세대 번호와 64-stripe 커밋 직렬화로 구버전 렌더의 메모리·Valkey 지연 덮어쓰기를 차단하고, 프로파일링 결과에 따라 `FillLinear` 마스크 합성 전환, `CatmullRom` 스케일러 캐싱 및 `sync.Pool` 기반 캔버스·스크래치 버퍼 재사용으로 콜드 렌더 할당량과 객체 수를 크게 줄였습니다. 캐시 적중률·지연 시간(`bot_render_cache_*`, `bot_render_duration_seconds`, `bot_prerender_dirty_items_total`) Prometheus 지표와 벤치마크를 추가했습니다. migration이 없습니다. Fallback delta: none.
@@ -15,8 +20,3 @@
 
 - **`!달력`·`!스케쥴` 3:4(1080×1440) 비율 통일 및 이미지 최적화:** `!달력` 7개 테마 전체의 출력을 `!스케쥴`과 동일한 `1080×1440`(3:4 고정)으로 통일(4~6주 월별 적응형 확장·축소 레이아웃)하고, 두 카드의 JPEG 품질을 Q85(`128 KiB` 사전 버퍼)로 최적화하며 Valkey 캐시 버전을 달력 `v9`·스케줄 `v6`로 갱신했습니다. `ScheduleCardRenderer` 로컬 캐시 상한을 `128`로 늘려 사전 렌더 LRU 스래싱을 줄였고, 달력 렌더링 세마포어 직렬화 및 `FillLinear` LUT·`boxBlur` 정수 연산 최적화를 적용했습니다. `!도움말` 정적 카드 3장을 `1448×1086` 해상도를 유지한 8-bit 인덱스 팔레트 PNG(256색, `2,641 KB→172 KB`, 93.5% 절감)로 최적화하고, `!방송이력 썸네일` 다운로더에 성공 응답 전용 인메모리 LRU+TTL 캐시(`64`건/`16 MiB`/1시간)와 `singleflight` 동시 요청 병합을 추가했습니다. migration이 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.43, hololive-api 1.2.35. migration이 없습니다. hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector와 PO issuer는 바뀌지 않아 다시 배포하지 않습니다.
-
-## r1.2.42 - 2026-12-03
-
-- **`!달력`·`!스케쥴` 카드 JPEG(Q90) 전환 및 캐시 버전 갱신:** 불투명 카드 이미지인 `!달력`(캐시 `v8`)과 `!스케쥴`(캐시 `v5`) 출력을 PNG에서 `JPEG(Q90)`로 전환하고 단일 이미지 발송 MIME 타입을 `image/jpeg`로 맞춰, Valkey 캐시·Iris 전송 용량과 Waydroid KakaoTalk 이미지 디코딩·업로드 부하를 줄였습니다. migration이 없습니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.42, hololive-api 1.2.34. migration이 없습니다. hololive-api만 다시 빌드해 단일 서비스 배포 helper로 교체합니다. hololive-alarm-worker, collector와 PO issuer는 바뀌지 않아 다시 배포하지 않습니다.

@@ -13,7 +13,7 @@ func (r *ScheduleCardRenderer) hasCachedPages(key scheduleCardKey) bool {
 		return false
 	}
 
-	return r.cache.has(key)
+	return r.cache.hasForPath(key, renderPathPrewarm)
 }
 
 func (r *ScheduleCardRenderer) hasCachedPagesQuiet(key scheduleCardKey) bool {
