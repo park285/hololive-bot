@@ -86,6 +86,15 @@ impl Spawned {
     }
 }
 
+impl Drop for Spawned {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            self.child.kill().ok();
+            self.child.wait().ok();
+        }
+    }
+}
+
 fn wait_bounded(child: &mut Child) -> ExitStatus {
     let deadline = Instant::now() + CHILD_LIMIT;
     while Instant::now() < deadline {
