@@ -161,14 +161,9 @@ impl H3Task {
 
     async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
         self.stop.cancel();
-        let mut active = self.active.subscribe();
-        let idle = async {
-            let _ = active.wait_for(|requests| *requests == 0).await;
-            tokio::time::sleep(IDLE_CLOSE_GRACE).await;
-        };
         tokio::select! {
             _ = &mut self.task => return Ok(()),
-            () = idle => {}
+            () = settled(self.active.subscribe(), IDLE_CLOSE_GRACE) => {}
             () = tokio::time::sleep_until(deadline) => {}
         }
         let busy = *self.active.borrow() > 0;
@@ -180,6 +175,20 @@ impl H3Task {
             )))
         } else {
             Ok(())
+        }
+    }
+}
+
+pub(super) async fn settled(mut active: watch::Receiver<usize>, grace: Duration) {
+    loop {
+        if active.wait_for(|requests| *requests == 0).await.is_err() {
+            return;
+        }
+        if !matches!(
+            tokio::time::timeout(grace, active.changed()).await,
+            Ok(Ok(()))
+        ) {
+            return;
         }
     }
 }
