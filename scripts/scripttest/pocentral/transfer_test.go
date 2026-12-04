@@ -117,7 +117,7 @@ func TestVerifiedPairTransferStagesExactlyThePayloadAndSealedPair(t *testing.T) 
 		harness.Write(t, filepath.Join(pair, p[0]+"image.tar"), p[0]+"image")
 		harness.Write(t, filepath.Join(pair, p[0]+"image.tar.sha256"), sums(t, pair, p[0]+"image.tar"))
 		harness.Write(t, filepath.Join(pair, p[0]+"image-id"), newID+"\n")
-		harness.Write(t, filepath.Join(pair, p[1]), `{"source_revision": "`+newRevision+`", "architecture": "arm64", "go": {"goarch": "arm64"}}`)
+		harness.Write(t, filepath.Join(pair, p[1]), `{"source_revision": "`+newRevision+`", "architecture": "arm64"}`)
 	}
 
 	harness.Write(t, filepath.Join(pair, "source-files.sha256"), sums(t, tool, payload...))
