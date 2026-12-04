@@ -7,6 +7,7 @@ mod retry;
 mod scheduler;
 mod tracker;
 mod validation;
+mod workers;
 
 use std::collections::BTreeMap;
 

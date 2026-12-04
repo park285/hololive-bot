@@ -124,10 +124,9 @@ impl Executor {
         &self.settings
     }
 
-    pub fn admit(&self, spec: JobSpec, now: Instant) -> Option<Job> {
-        let registered = self.registry.lookup(spec.kind())?.clone();
+    fn budget(&self, registered: &Registered) -> Option<Duration> {
         let settings = &self.settings;
-        let budget = [
+        [
             settings.admission_timeout,
             settings.db_timeout,
             settings.db_timeout,
@@ -135,8 +134,30 @@ impl Executor {
             settings.publish_timeout.max(settings.db_timeout),
         ]
         .into_iter()
-        .try_fold(settings.db_timeout, Duration::checked_add)?;
-        let deadline = now.checked_add(settings.queue_max_age.checked_add(budget)?)?;
+        .try_fold(settings.db_timeout, Duration::checked_add)
+    }
+
+    fn lifetime(&self, registered: &Registered) -> Option<Duration> {
+        self.settings
+            .queue_max_age
+            .checked_add(self.budget(registered)?)
+    }
+
+    pub fn admission_bounded(&self, now: Instant) -> bool {
+        let runners = self.registry.runners();
+        !runners.is_empty()
+            && runners.iter().all(|registered| {
+                self.lifetime(registered)
+                    .and_then(|lifetime| now.checked_add(lifetime))
+                    .is_some()
+            })
+    }
+
+    pub fn admit(&self, spec: JobSpec, now: Instant) -> Option<Job> {
+        let registered = self.registry.lookup(spec.kind())?.clone();
+        let settings = &self.settings;
+        let budget = self.budget(&registered)?;
+        let deadline = now.checked_add(self.lifetime(&registered)?)?;
         Some(Job {
             spec,
             registered,

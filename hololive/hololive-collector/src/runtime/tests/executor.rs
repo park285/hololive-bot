@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{
     ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, Completeness, Continuity,
-    FailureClass, ObservationKind as Kind, Provider,
+    FailureClass, ObservationKind as Kind, Provider, Status,
 };
 use hololive_shared::exposition::Families;
 use hololive_shared::postgres::{Pool, Querier};
@@ -23,6 +23,7 @@ use crate::joblease::tests::support::{
 };
 use crate::publish::tests::{Page, community_page};
 use crate::publish::{Publisher, PublisherConfig};
+use crate::runtime::readiness::{PENDING_QUEUE_CAP, PostgresQueue, QueueStore};
 use crate::runtime::{
     CollectFuture, Collector, ExecutionProfile, Executor, FatalPhase, Inflight, Observers, Parts,
     ProfileInput, Registry, Settings,
@@ -80,7 +81,7 @@ fn registry(scripted: JobKind, script: Script) -> Registry {
     .expect("registry")
 }
 
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     Settings {
         db_timeout: BUDGET,
         admission_timeout: Duration::from_secs(1),
@@ -130,6 +131,14 @@ pub(super) fn completing_registry() -> Registry {
 }
 
 pub(super) fn executor_for(fixture: &Fixture, registry: Registry) -> Arc<Executor> {
+    executor_with(fixture, registry, settings())
+}
+
+pub(super) fn executor_with(
+    fixture: &Fixture,
+    registry: Registry,
+    settings: Settings,
+) -> Arc<Executor> {
     let parts = Parts {
         repository: fixture.repository.clone(),
         registry,
@@ -141,7 +150,7 @@ pub(super) fn executor_for(fixture: &Fixture, registry: Registry) -> Arc<Executo
             },
         ),
         owner: OWNER.to_owned(),
-        settings: settings(),
+        settings,
         inflight: Inflight {
             holodex: 1,
             official: 1,
@@ -292,6 +301,25 @@ async fn a_published_page_records_outcomes_and_handoff_candidates() {
     let snapshot = harness.executor.observers().readiness.snapshot();
     assert_eq!(snapshot.candidates.len(), 1);
     assert_eq!(harness.fatal(), None);
+}
+
+#[tokio::test]
+async fn published_observations_are_visible_to_the_readiness_queue_probe() {
+    let harness = harness(returning(|input| page(input, 0))).await;
+    harness.run().await;
+    let candidates = harness.executor.observers().readiness.snapshot().candidates;
+    let queue = PostgresQueue::new(harness.fixture.pool.clone());
+    let mut ids = candidates.clone();
+    ids.push(i64::MAX);
+    let rows = queue.handoff(&ids).await.expect("handoff");
+    assert_eq!(
+        rows,
+        [(candidates[0], Some(Status::Pending)), (i64::MAX, None)]
+    );
+    let pending = queue.pending(PENDING_QUEUE_CAP).await.expect("pending");
+    assert_eq!((pending.value, pending.capped), (1, false));
+    let capped = queue.pending(1).await.expect("capped");
+    assert_eq!((capped.value, capped.capped), (1, false));
 }
 
 #[tokio::test]

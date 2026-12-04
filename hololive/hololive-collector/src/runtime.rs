@@ -5,10 +5,12 @@ mod executor;
 mod failure;
 mod metrics;
 mod profile;
+pub mod readiness;
 mod registry;
 mod scheduler;
 mod tracker;
 mod validation;
+mod workers;
 
 pub use executor::{Executor, Inflight, Job, Observers, Parts, Settings};
 pub use failure::{
@@ -23,5 +25,6 @@ pub use registry::{CollectFuture, Collector, Registered, Registry, RegistryError
 pub use scheduler::{
     CandidateSource, Scheduler, SchedulerConfig, SchedulerSnapshot, SchedulerState,
 };
-pub use tracker::{HandoffState, MAX_HANDOFF_CANDIDATES, Snapshot, Tracker};
+pub use tracker::{HandoffRow, HandoffState, MAX_HANDOFF_CANDIDATES, Snapshot, Tracker};
 pub use validation::validate_result;
+pub use workers::{Workers, workers};

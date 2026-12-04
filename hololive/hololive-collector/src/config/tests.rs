@@ -6,7 +6,7 @@ use hololive_shared::failure::render;
 use hololive_shared::postgres::Password;
 use hololive_shared::settings::{LoggingSettings, PostgresSettings, ServerSettings};
 use tempfile::TempDir;
-use workercontract::PROFILE_FILE_ENV;
+use workercontract::{LoadedProfile, PROFILE_FILE_ENV};
 
 use super::{
     Config, Ownership, Provider, RuntimeConfig, WORKER_COLLECTION, decode_profile, load_profile,
@@ -64,6 +64,17 @@ pub fn fixture_config() -> Config {
         policy,
         limits,
     }
+}
+
+pub fn fixture_profile() -> LoadedProfile {
+    load_profile(&env_with(&[])).expect("profile fixture").0
+}
+
+pub fn profile_with(dir: &TempDir, old: &str, replacement: &str) -> LoadedProfile {
+    let path = mutated_profile(dir, old, replacement);
+    load_profile(&env_with(&[(PROFILE_FILE_ENV, &path)]))
+        .expect("mutated profile")
+        .0
 }
 
 fn mutated_profile(dir: &TempDir, old: &str, replacement: &str) -> String {

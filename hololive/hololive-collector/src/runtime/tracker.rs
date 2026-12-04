@@ -2,13 +2,16 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
 
+use serde::Serialize;
+
 use crate::collecterr::CollectError;
 
 pub const MAX_HANDOFF_CANDIDATES: usize = 32;
 
 pub type HandoffRow = (i64, Option<Status>);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum HandoffState {
     None,
     Pending,
