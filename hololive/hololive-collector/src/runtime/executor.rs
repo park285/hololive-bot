@@ -73,6 +73,8 @@ struct Acquired {
 pub struct Job {
     spec: JobSpec,
     registered: Registered,
+    enqueued: Instant,
+    max_age: Duration,
     budget: Duration,
     deadline: Instant,
 }
@@ -80,6 +82,14 @@ pub struct Job {
 impl Job {
     pub const fn spec(&self) -> &JobSpec {
         &self.spec
+    }
+
+    pub fn age(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.enqueued)
+    }
+
+    pub fn is_stale(&self, now: Instant) -> bool {
+        self.age(now) > self.max_age
     }
 
     pub fn execution_deadline(&self, started: Instant) -> Instant {
@@ -130,6 +140,8 @@ impl Executor {
         Some(Job {
             spec,
             registered,
+            enqueued: now,
+            max_age: settings.queue_max_age,
             budget,
             deadline,
         })

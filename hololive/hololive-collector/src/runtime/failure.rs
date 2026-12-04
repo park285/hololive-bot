@@ -154,6 +154,7 @@ pub enum FatalPhase {
     ResultValidation,
     Collection,
     LeaseSupervision,
+    Scheduler,
 }
 
 impl FatalPhase {
@@ -162,6 +163,7 @@ impl FatalPhase {
             Self::ResultValidation => "result_validation",
             Self::Collection => "collection",
             Self::LeaseSupervision => "lease_supervision",
+            Self::Scheduler => "scheduler",
         }
     }
 }

@@ -6,6 +6,7 @@ mod failure;
 mod metrics;
 mod profile;
 mod registry;
+mod scheduler;
 mod tracker;
 mod validation;
 
@@ -19,5 +20,8 @@ pub use failure::{
 pub use metrics::{Acquire, Enqueue, Metrics, PublishOutcome};
 pub use profile::{ExecutionProfile, ProfileError, ProfileInput, profile_input};
 pub use registry::{CollectFuture, Collector, Registered, Registry, RegistryError};
+pub use scheduler::{
+    CandidateSource, Scheduler, SchedulerConfig, SchedulerSnapshot, SchedulerState,
+};
 pub use tracker::{HandoffState, MAX_HANDOFF_CANDIDATES, Snapshot, Tracker};
 pub use validation::validate_result;

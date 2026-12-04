@@ -110,9 +110,29 @@ async fn harness_for(
     script: impl FnOnce(Pool) -> Script,
 ) -> Harness {
     let fixture = fixture(targets).await;
+    let registry = registry(spec.kind(), script(fixture.pool.clone()));
+    Harness {
+        executor: executor_for(&fixture, registry),
+        fixture,
+        spec,
+    }
+}
+
+pub(super) fn idle_registry() -> Registry {
+    registry(JobKind::CommunityCollect, unused())
+}
+
+pub(super) fn completing_registry() -> Registry {
+    registry(
+        JobKind::CommunityCollect,
+        Box::new(|_| Box::pin(async { Ok(CollectResult::complete(RunOutput::default())) })),
+    )
+}
+
+pub(super) fn executor_for(fixture: &Fixture, registry: Registry) -> Arc<Executor> {
     let parts = Parts {
         repository: fixture.repository.clone(),
-        registry: registry(spec.kind(), script(fixture.pool.clone())),
+        registry,
         publisher: Publisher::new(
             fixture.pool.clone(),
             PublisherConfig {
@@ -128,11 +148,7 @@ async fn harness_for(
             youtubejs: 1,
         },
     };
-    Harness {
-        fixture,
-        executor: Arc::new(Executor::new(parts, Observers::default())),
-        spec,
-    }
+    Arc::new(Executor::new(parts, Observers::default()))
 }
 
 impl Harness {

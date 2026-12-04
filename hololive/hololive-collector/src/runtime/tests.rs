@@ -4,6 +4,7 @@ mod metrics;
 mod profile;
 mod registry;
 mod retry;
+mod scheduler;
 mod tracker;
 mod validation;
 
