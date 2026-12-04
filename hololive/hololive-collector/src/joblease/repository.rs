@@ -64,7 +64,7 @@ const DEFER_OPERATION: &str = "defer collection job lease";
 const RELEASE_OPERATION: &str = "release collection job lease";
 
 #[derive(Clone, Copy)]
-enum Lane {
+pub(super) enum Lane {
     Ordinary,
     Control,
 }
@@ -94,7 +94,7 @@ impl Repository {
         &self.0.config
     }
 
-    async fn connect(
+    pub(super) async fn connect(
         &self,
         lane: Lane,
         budget: Duration,
@@ -320,7 +320,7 @@ impl Identity {
     }
 }
 
-async fn lock_projection_guard(q: &impl Querier) -> Result<Option<i64>, Error> {
+pub(super) async fn lock_projection_guard(q: &impl Querier) -> Result<Option<i64>, Error> {
     let operation = "lock current collection projection";
     let row = q
         .query_opt(&LOCK_PROJECTION_GUARD, &[])
@@ -348,7 +348,7 @@ async fn initialize(tx: &Tx<'_>, proof: &LeaseProof, ttl: i64) -> Result<Timesta
     timestamp(column(&row, 0).map_err(Error::db(operation))?)
 }
 
-async fn finish<T>(
+pub(super) async fn finish<T>(
     tx: Tx<'_>,
     result: Result<T, Error>,
     operation: &'static str,
@@ -370,9 +370,9 @@ async fn finish<T>(
 }
 
 pub struct JobLease {
-    repository: Repository,
-    spec: JobSpec,
-    proof: LeaseProof,
+    pub(super) repository: Repository,
+    pub(super) spec: JobSpec,
+    pub(super) proof: LeaseProof,
 }
 
 impl JobLease {
@@ -593,7 +593,7 @@ pub async fn defer_lease(
         .ok_or(Error::Revoked(Revoked::FenceLost))
 }
 
-fn timestamp(at: SystemTime) -> Result<Timestamp, Error> {
+pub(super) fn timestamp(at: SystemTime) -> Result<Timestamp, Error> {
     Timestamp::new(OffsetDateTime::from(at))
         .map(Timestamp::utc)
         .ok_or(Error::InvalidJob(

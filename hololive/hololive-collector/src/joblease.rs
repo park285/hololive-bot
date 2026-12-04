@@ -1,4 +1,5 @@
 mod repository;
+mod targets;
 
 use std::fmt;
 use std::time::Duration;
@@ -6,11 +7,13 @@ use std::time::Duration;
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, LeaseProof};
 use hololive_shared::postgres;
 
+use crate::collecterr::CollectError;
 use crate::collection::{JobClass, JobContract, JobKind, JobMembership, Revoked};
 
 pub use repository::{
     JobLease, Repository, complete_lease, complete_lease_with_error, defer_lease, verify_membership,
 };
+pub use targets::{CandidatePage, CandidateRequest};
 
 pub const MAX_ACQUISITION_BATCH: usize = 100;
 pub const MAX_QUEUE_CAPACITY: usize = 10_000;
@@ -25,6 +28,8 @@ pub enum Error {
     NotAcquired,
     Revoked(Revoked),
     Timeout(&'static str),
+    CandidateContract(CollectError),
+    Collect(CollectError),
     Db {
         operation: &'static str,
         source: postgres::Error,
@@ -62,6 +67,10 @@ impl fmt::Display for Error {
             Self::NotAcquired => formatter.write_str("collection job was not acquired"),
             Self::Revoked(revoked) => revoked.fmt(formatter),
             Self::Timeout(operation) => write!(formatter, "{operation}: timed out"),
+            Self::CandidateContract(error) => {
+                write!(formatter, "candidate contract is invalid: {error}")
+            }
+            Self::Collect(error) => error.fmt(formatter),
             Self::Db { operation, source } => write!(formatter, "{operation}: {source}"),
             Self::Rollback { cause, rollback } => {
                 write!(formatter, "{cause}; roll back: {rollback}")
@@ -74,6 +83,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Revoked(revoked) => Some(revoked),
+            Self::CandidateContract(error) | Self::Collect(error) => Some(error),
             Self::Db { source, .. } => Some(source),
             Self::Rollback { cause, .. } => Some(cause.as_ref()),
             _ => None,

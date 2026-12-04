@@ -4,113 +4,19 @@ use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, FailureDiagnostic,
 };
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_shared::postgres::{Pool, Querier};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
+use super::support::{
+    ACTIVE_LEASE_COUNT, CHANNEL_A, DATABASE_NOW, DEFERRED_STATE, DISABLE_TARGETS, EXPIRE_LEASE,
+    EXPIRE_PROJECTION, HOLD_ROW, LEASE_ROW, MAKE_RETRY_DUE, RENAME_SUBJECT, SCHEDULE, Target,
+    community, exec, fixture, official, seed,
+};
 use super::test_config;
 use crate::collecterr::sanitize_detail;
-use crate::collection::{DeferCollectionInput, JobKind, RetryBounds, RetrySchedule, Revoked};
-use crate::joblease::{
-    Error, JobLease, JobSpec, ReleaseReason, Repository, complete_lease_with_error,
-};
-
-const INSERT_PROJECTION: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/insert_projection.sql"
-));
-const INSERT_TARGET: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/insert_target.sql"
-));
-const EXPIRE_LEASE: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/expire_lease.sql"
-));
-const EXPIRE_PROJECTION: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/expire_projection.sql"
-));
-const MAKE_RETRY_DUE: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/make_retry_due.sql"
-));
-const ACTIVE_LEASE_COUNT: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/active_lease_count.sql"
-));
-const DEFERRED_STATE: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/lease_deferred_state.sql"
-));
-const DISABLE_TARGETS: Statement = Statement::asset(
-    "UPDATE youtube_collection_targets SET enabled = FALSE WHERE projection_generation = $1",
-);
-const LEASE_ROW: Statement = Statement::asset(
-    "SELECT fence_epoch, slot_state, next_due_at, scheduled_for, last_error_code, last_failure_code,
-            last_failure_class, last_failure_detail, last_failure_at IS NOT NULL
-     FROM youtube_collection_job_leases WHERE job_key = $1",
-);
-const RENAME_SUBJECT: Statement = Statement::asset(
-    "UPDATE youtube_collection_job_leases SET subject_key = $2 WHERE job_key = $1",
-);
-const HOLD_ROW: Statement =
-    Statement::asset("SELECT 1 FROM youtube_collection_job_leases WHERE job_key = $1 FOR UPDATE");
-const DATABASE_NOW: Statement = Statement::asset("SELECT clock_timestamp()");
-
-const CHANNEL_A: &str = "channel:a";
-const SCHEDULE: &str = "global:hololive-schedule";
-
-struct Fixture {
-    _database: TestDatabase,
-    pool: Pool,
-    repository: Repository,
-    generation: i64,
-}
-
-async fn fixture(targets: &[(&str, &str)]) -> Fixture {
-    let database = TestDatabase::new().await;
-    let pool = database.open_pool().await;
-    let generation = seed(&pool, targets).await;
-    let repository = Repository::new(pool.clone(), test_config()).expect("repository");
-    Fixture {
-        _database: database,
-        pool,
-        repository,
-        generation,
-    }
-}
-
-async fn seed(pool: &Pool, targets: &[(&str, &str)]) -> i64 {
-    let lease = pool.acquire().await.expect("lease");
-    let count = i32::try_from(targets.len()).expect("count");
-    let generation: i64 = lease
-        .query_one(&INSERT_PROJECTION, &[&count])
-        .await
-        .expect("projection")
-        .get(0);
-    let interval: i64 = 60_000;
-    for (subject, kind) in targets {
-        lease
-            .execute(
-                &INSERT_TARGET,
-                &[&generation, subject, kind, &interval, &true],
-            )
-            .await
-            .expect("target");
-    }
-    generation
-}
-
-async fn exec(pool: &Pool, statement: &Statement, key: &str) {
-    pool.acquire()
-        .await
-        .expect("lease")
-        .execute(statement, &[&key])
-        .await
-        .expect("statement");
-}
-
-fn community() -> JobSpec {
-    JobSpec::new(JobKind::CommunityCollect, CHANNEL_A, Duration::from_mins(1)).expect("spec")
-}
-
-fn official() -> JobSpec {
-    JobSpec::new(JobKind::OfficialSchedule, SCHEDULE, Duration::from_mins(1)).expect("spec")
-}
+use crate::collection::{DeferCollectionInput, RetryBounds, RetrySchedule, Revoked};
+use crate::joblease::{Error, JobLease, ReleaseReason, Repository, complete_lease_with_error};
 
 fn revoked(result: Result<(), Error>) -> Option<Revoked> {
     result.err().and_then(|error| error.revoked())
@@ -534,7 +440,16 @@ async fn completion_fails_closed_after_target_disable_or_projection_expiry() {
 async fn the_collector_session_role_runs_every_transition() {
     let database = TestDatabase::new().await;
     let admin = database.open_pool().await;
-    seed(&admin, &[(CHANNEL_A, "community_page")]).await;
+    seed(
+        &admin,
+        &[Target {
+            subject: CHANNEL_A,
+            kind: "community_page",
+            interval_ms: 60_000,
+            enabled: true,
+        }],
+    )
+    .await;
     let session = database.open_session_pool("hololive_collector_d").await;
     let repository = Repository::new(session, test_config()).expect("repository");
     let spec = community();
