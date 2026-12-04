@@ -25,6 +25,41 @@ fn structs_require_objects_at_any_depth() {
     assert!(decode::<Outer>(br#"{"inner":null,"list":[["a",[1]]]}"#).is_err());
 }
 
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+struct Zeroes {
+    flag: bool,
+    count: i32,
+    ratio: f64,
+    text: String,
+    items: Vec<i64>,
+    nested: Sample,
+    maybe: Option<i64>,
+}
+
+#[test]
+fn null_members_and_elements_become_go_zero_values() {
+    let decoded: Zeroes = decode(
+        br#"{"flag":null,"count":null,"ratio":null,"text":null,"items":[1,null],"nested":null,"maybe":null}"#,
+    )
+    .expect("nulls");
+    let expected = Zeroes {
+        items: vec![1, 0],
+        ..Zeroes::default()
+    };
+    assert_eq!(decoded, expected);
+    assert!(decode::<Zeroes>(br#"{"nested":[]}"#).is_err());
+    assert!(decode::<Zeroes>(br#"{"count":"1"}"#).is_err());
+    assert!(decode::<Zeroes>(br#"{"count":1.5}"#).is_err());
+    assert!(decode::<Zeroes>(br#"{"count":4294967296}"#).is_err());
+    assert_eq!(
+        decode::<Zeroes>(br#"{"count":-0}"#)
+            .expect("negative zero")
+            .count,
+        0
+    );
+}
+
 #[test]
 fn json_text_follows_go_jsontext_verdicts() {
     let accepted: [&[u8]; 3] = [

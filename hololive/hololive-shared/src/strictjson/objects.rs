@@ -1,5 +1,6 @@
-use std::fmt;
+use std::{fmt, iter};
 
+use serde::de::value::{MapDeserializer, SeqDeserializer};
 use serde::de::{
     self, DeserializeSeed, Deserializer, EnumAccess, MapAccess, SeqAccess, Unexpected,
     VariantAccess, Visitor,
@@ -7,9 +8,20 @@ use serde::de::{
 
 pub struct Objects<D>(pub D);
 
+#[derive(Clone, Copy)]
+enum Zero {
+    Bool,
+    Integer,
+    Float,
+    Text,
+    Elements,
+    Members,
+}
+
 struct Shape<V> {
     visitor: V,
     object: bool,
+    zero: Option<Zero>,
 }
 
 impl<V> Shape<V> {
@@ -17,6 +29,7 @@ impl<V> Shape<V> {
         Self {
             visitor,
             object: false,
+            zero: None,
         }
     }
 
@@ -24,6 +37,15 @@ impl<V> Shape<V> {
         Self {
             visitor,
             object: true,
+            zero: None,
+        }
+    }
+
+    const fn zeroed(visitor: V, zero: Zero) -> Self {
+        Self {
+            visitor,
+            object: matches!(zero, Zero::Members),
+            zero: Some(zero),
         }
     }
 }
@@ -33,6 +55,16 @@ struct Entries<A>(A);
 struct Seeded<S>(S);
 struct Variants<A>(A);
 struct Variant<A>(A);
+
+macro_rules! zeroed_deserialize {
+    ($($method:ident => $zero:ident),* $(,)?) => {
+        $(
+            fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+                self.0.deserialize_any(Shape::zeroed(visitor, Zero::$zero))
+            }
+        )*
+    };
+}
 
 macro_rules! forward_deserialize {
     ($($method:ident),* $(,)?) => {
@@ -47,30 +79,33 @@ macro_rules! forward_deserialize {
 impl<'de, D: Deserializer<'de>> Deserializer<'de> for Objects<D> {
     type Error = D::Error;
 
+    zeroed_deserialize!(
+        deserialize_bool => Bool,
+        deserialize_i8 => Integer,
+        deserialize_i16 => Integer,
+        deserialize_i32 => Integer,
+        deserialize_i64 => Integer,
+        deserialize_i128 => Integer,
+        deserialize_u8 => Integer,
+        deserialize_u16 => Integer,
+        deserialize_u32 => Integer,
+        deserialize_u64 => Integer,
+        deserialize_u128 => Integer,
+        deserialize_f32 => Float,
+        deserialize_f64 => Float,
+        deserialize_str => Text,
+        deserialize_string => Text,
+        deserialize_seq => Elements,
+        deserialize_map => Members,
+    );
+
     forward_deserialize!(
         deserialize_any,
-        deserialize_bool,
-        deserialize_i8,
-        deserialize_i16,
-        deserialize_i32,
-        deserialize_i64,
-        deserialize_i128,
-        deserialize_u8,
-        deserialize_u16,
-        deserialize_u32,
-        deserialize_u64,
-        deserialize_u128,
-        deserialize_f32,
-        deserialize_f64,
         deserialize_char,
-        deserialize_str,
-        deserialize_string,
         deserialize_bytes,
         deserialize_byte_buf,
         deserialize_option,
         deserialize_unit,
-        deserialize_seq,
-        deserialize_map,
         deserialize_identifier,
         deserialize_ignored_any,
     );
@@ -111,12 +146,12 @@ impl<'de, D: Deserializer<'de>> Deserializer<'de> for Objects<D> {
 
     fn deserialize_struct<V: Visitor<'de>>(
         self,
-        name: &'static str,
-        fields: &'static [&'static str],
+        _name: &'static str,
+        _fields: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, Self::Error> {
         self.0
-            .deserialize_struct(name, fields, Shape::object(visitor))
+            .deserialize_any(Shape::zeroed(visitor, Zero::Members))
     }
 
     fn deserialize_enum<V: Visitor<'de>>(
@@ -163,7 +198,6 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for Shape<V> {
         visit_u64(u64),
         visit_u128(u128),
         visit_f32(f32),
-        visit_f64(f64),
         visit_char(char),
         visit_str(&str),
         visit_borrowed_str(&'de str),
@@ -177,8 +211,26 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for Shape<V> {
         self.visitor.visit_none()
     }
 
+    fn visit_f64<E: de::Error>(self, value: f64) -> Result<Self::Value, E> {
+        if matches!(self.zero, Some(Zero::Integer)) && value == 0.0 {
+            return self.visitor.visit_u64(0);
+        }
+        self.visitor.visit_f64(value)
+    }
+
     fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-        self.visitor.visit_unit()
+        match self.zero {
+            None => self.visitor.visit_unit(),
+            Some(Zero::Bool) => self.visitor.visit_bool(false),
+            Some(Zero::Integer | Zero::Float) => self.visitor.visit_u64(0),
+            Some(Zero::Text) => self.visitor.visit_str(""),
+            Some(Zero::Elements) => self
+                .visitor
+                .visit_seq(SeqDeserializer::<_, E>::new(iter::empty::<()>())),
+            Some(Zero::Members) => self
+                .visitor
+                .visit_map(MapDeserializer::<_, E>::new(iter::empty::<((), ())>())),
+        }
     }
 
     fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {

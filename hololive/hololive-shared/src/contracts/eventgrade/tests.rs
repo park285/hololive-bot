@@ -1,14 +1,7 @@
 use serde::Deserialize;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 
 use super::{CatalogObservation, CutoffObservation, Rank, Score};
-
-const NULLS_GO_TREATS_AS_ZERO: [&str; 3] = [
-    r#"{"chapters":null}"#,
-    r#"{"chapters":[{"starts_at":null}]}"#,
-    r#"{"ranks":null}"#,
-];
 
 #[derive(Deserialize)]
 struct Row {
@@ -17,9 +10,8 @@ struct Row {
     output: Option<String>,
 }
 
-fn round_trip<T: DeserializeOwned + Serialize>(input: &str) -> Option<String> {
-    let value = crate::strictjson::decode::<T>(input.as_bytes()).ok()?;
-    Some(serde_json::to_string(&value).expect("encode observation"))
+fn encode<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).expect("encode observation")
 }
 
 #[test]
@@ -28,17 +20,17 @@ fn observations_round_trip_like_go_json_v2() {
         .lines()
         .map(|line| serde_json::from_str::<Row>(line).expect("golden row"));
     for row in rows {
+        let input = row.input.as_bytes();
         let encoded = match row.kind.as_str() {
-            "catalog" => round_trip::<CatalogObservation>(&row.input),
-            "cutoff" => round_trip::<CutoffObservation>(&row.input),
+            "catalog" => CatalogObservation::decode(input)
+                .ok()
+                .map(|value| encode(&value)),
+            "cutoff" => CutoffObservation::decode(input)
+                .ok()
+                .map(|value| encode(&value)),
             other => panic!("unknown kind {other}"),
         };
-        if NULLS_GO_TREATS_AS_ZERO.contains(&row.input.as_str()) {
-            assert!(row.output.is_some(), "{}", row.input);
-            assert_eq!(encoded, None, "{}", row.input);
-        } else {
-            assert_eq!(encoded, row.output, "{}", row.input);
-        }
+        assert_eq!(encoded, row.output, "{}", row.input);
     }
 }
 
@@ -48,10 +40,7 @@ fn scores_are_quoted_integers() {
         rank: 3,
         score: Some(Score(-42)),
     };
-    assert_eq!(
-        serde_json::to_string(&rank).expect("encode rank"),
-        r#"{"rank":3,"score":"-42"}"#
-    );
+    assert_eq!(encode(&rank), r#"{"rank":3,"score":"-42"}"#);
     let decoded: Rank = serde_json::from_str(r#"{"rank":3,"score":"-0"}"#).expect("negative zero");
     assert_eq!(decoded.score, Some(Score(0)));
 }

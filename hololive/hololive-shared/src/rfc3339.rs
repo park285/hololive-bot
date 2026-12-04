@@ -70,7 +70,9 @@ impl Serialize for Timestamp {
 
 impl<'de> Deserialize<'de> for Timestamp {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
+        let Some(text) = Option::<String>::deserialize(deserializer)? else {
+            return Ok(Self::default());
+        };
         Self::parse(&text)
             .ok_or_else(|| D::Error::custom(format!("invalid RFC 3339 timestamp {text:?}")))
     }

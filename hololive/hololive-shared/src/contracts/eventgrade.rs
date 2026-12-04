@@ -49,6 +49,12 @@ pub struct CatalogObservation {
     pub quarantine_missing: bool,
 }
 
+impl CatalogObservation {
+    pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        crate::strictjson::decode(bytes)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CutoffObservation {
@@ -58,6 +64,12 @@ pub struct CutoffObservation {
     #[serde(rename = "final")]
     pub is_final: Option<bool>,
     pub ranks: Vec<Rank>,
+}
+
+impl CutoffObservation {
+    pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        crate::strictjson::decode(bytes)
+    }
 }
 
 impl Serialize for Score {
