@@ -210,7 +210,7 @@ sudo() {
     esac ;;
     install) mkdir -p -- "${!#}" ;;
     sync) return 0 ;;
-    awk|sed|grep|python3|systemd-run|journalctl|systemctl|bash|sh|mkdir|tee|touch|sha256sum|ln|cmp|cat|readlink|rm|mv) "$@" ;;
+    awk|sed|grep|python3|systemd-run|journalctl|systemctl|bash|sh|mkdir|tee|touch|sha256sum|ln|cmp|cat|readlink|rm|mv|stat) "$@" ;;
     *) return 91 ;;
   esac
 }

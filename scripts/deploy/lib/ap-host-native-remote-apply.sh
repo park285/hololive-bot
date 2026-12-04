@@ -261,8 +261,8 @@ native_same_window_stop() {
       [[ "$(native_window_live_generation "$n")" == "$id" ]]
       since="@$EPOCHREALTIME"
       sudo -n systemctl --job-mode=fail stop "$n"
-      sudo -n journalctl --boot --quiet --no-pager --grep='\bcollector_stopped\b' -o json \
-        --output-fields=_SYSTEMD_INVOCATION_ID --since="$since" "_SYSTEMD_UNIT=$n" "_SYSTEMD_INVOCATION_ID=$id" |
+      native_journal "$since" --boot --quiet --no-pager --grep='\bcollector_stopped\b' -o json \
+        --output-fields=_SYSTEMD_INVOCATION_ID "_SYSTEMD_UNIT=$n" "_SYSTEMD_INVOCATION_ID=$id" |
         python3 -I -B -c 'import json,sys; assert json.load(sys.stdin)["_SYSTEMD_INVOCATION_ID"] == sys.argv[1]' "$id"
     fi
     native_window_stop_receipt "$n" "$id" "$since" | sudo -n tee "$window/$n.stopped" >/dev/null
@@ -477,7 +477,7 @@ native_post_cutover_log_check() {
 local journal_since journal_output grep_status=0
 journal_since="${change_started_at/T/ }"
 journal_since="${journal_since%Z} UTC"
-if ! journal_output="$(journalctl -u "$unit" --since "$journal_since" --no-pager)"; then
+if ! journal_output="$(native_journal "$journal_since" -u "$unit" --no-pager)"; then
   echo "failed to read post-cutover logs for $unit" >&2
   false
 fi

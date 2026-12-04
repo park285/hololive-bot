@@ -444,7 +444,7 @@ native_window_verify_original() {
 
 native_window_stop_receipt() {
   local n="$1" id="$2" since="$3" record
-  record="$(sudo -n journalctl --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,JOB_ID,JOB_RESULT --since="$since" \
+  record="$(native_journal "$since" --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,JOB_ID,JOB_RESULT \
     _PID=1 "UNIT=$n" "INVOCATION_ID=$id" JOB_TYPE=stop JOB_RESULT=done MESSAGE_ID=9d1aaa27d60140bd96365438aad20286)" || return 1
   python3 -I -B -c 'import json,sys; r=json.load(sys.stdin); j=r["JOB_ID"]; assert r["INVOCATION_ID"]==sys.argv[1] and r["JOB_RESULT"]=="done" and j.isdecimal() and int(j)>0' "$id" <<< "$record" &&
     printf '%s\n' "$record"
@@ -462,7 +462,7 @@ native_window_issuer_chain() (
   local boot="$1" job="$2" first="$3" since="$4" current="$5" restarts="$6" lease
   [[ "$since" =~ ^@[0-9]+([.][0-9]+)?$ && "$restarts" == 0 ]] || return 1
   lease="$(native_window_permit rotation)"
-  sudo -n journalctl --boot="$boot" --since="$since" --lines=4096 --quiet --no-pager -o json \
+  native_journal "$since" --boot="$boot" --lines=4096 --quiet --no-pager -o json \
     --output-fields=_BOOT_ID,_PID,UNIT,INVOCATION_ID,MESSAGE_ID,JOB_ID,JOB_TYPE,JOB_RESULT,EXIT_CODE,EXIT_STATUS \
     _PID=1 "UNIT=$po_service" | sudo -n python3 -I -B -c '
 from pathlib import Path
@@ -561,8 +561,8 @@ native_window_start_receipt() {
   local n="$1" boot="$2" since="$3" job="${4:-}" record
   local -a filter=()
   if [[ -n "$job" ]]; then filter=("JOB_ID=$job"); fi
-  record="$(sudo -n journalctl --boot="$boot" --quiet --no-pager -o json --output-fields=_BOOT_ID,INVOCATION_ID,JOB_ID \
-    --since="$since" _PID=1 "UNIT=$n" "${filter[@]}" JOB_TYPE=start JOB_RESULT=done MESSAGE_ID=39f53479d3a045ac8e11786248231fbf)" || return 1
+  record="$(native_journal "$since" --boot="$boot" --quiet --no-pager -o json --output-fields=_BOOT_ID,INVOCATION_ID,JOB_ID \
+    _PID=1 "UNIT=$n" "${filter[@]}" JOB_TYPE=start JOB_RESULT=done MESSAGE_ID=39f53479d3a045ac8e11786248231fbf)" || return 1
   python3 -I -B -c 'import json,re,sys; r=json.load(sys.stdin); i=r["INVOCATION_ID"]; j=r["JOB_ID"]; assert r["_BOOT_ID"]==sys.argv[1] and (not sys.argv[2] or j==sys.argv[2]) and re.fullmatch("[0-9a-f]{32}",i) and int(i,16) and re.fullmatch("[1-9][0-9]*",j); print(sys.argv[1],j,i)' "$boot" "$job" <<< "$record"
 }
 
@@ -589,7 +589,7 @@ native_window_start() {
     return 1
   fi
   sudo -n test ! -e "$permit"
-  transaction="$(sudo -n journalctl --boot="$boot" --quiet --no-pager --since="$since" -o cat "_SYSTEMD_UNIT=$client_unit")"
+  transaction="$(native_journal "$since" --boot="$boot" --quiet --no-pager -o cat "_SYSTEMD_UNIT=$client_unit")"
   while IFS= read -r line; do
     [[ "$line" == 'Enqueued anchor job '* ]] || continue
     [[ -z "$job" && "$line" =~ ^Enqueued\ anchor\ job\ ([1-9][0-9]*)\ (.*)/start\.$ && "${BASH_REMATCH[2]}" == "$n" ]] || return 1
@@ -681,9 +681,9 @@ native_window_socket_trip() {
   local receipt
   receipt="$(sudo -n cat "$window/$po_socket.started")" || return 1
   [[ "$receipt" =~ ^[0-9a-f]{32}[[:blank:]][1-9][0-9]*[[:blank:]]([0-9a-f]{32})$ ]] || return 1
-  local id="${BASH_REMATCH[1]}" record
-  record="$(sudo -n journalctl --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,UNIT_RESULT \
-    --since="@$(sudo -n stat -c %Y "$window/$po_socket.started")" \
+  local id="${BASH_REMATCH[1]}" record since
+  since="@$(sudo -n stat -c %Y "$window/$po_socket.started")" || return 1
+  record="$(native_journal "$since" --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,UNIT_RESULT \
     _PID=1 "UNIT=$po_socket" "INVOCATION_ID=$id" UNIT_RESULT=trigger-limit-hit MESSAGE_ID=d9b373ed55a64feb8242e02dbe79a49c)" || return 1
   python3 -I -B -c 'import json,sys; r=json.loads(sys.stdin.readline()); assert r["INVOCATION_ID"]==sys.argv[1] and r["UNIT_RESULT"]=="trigger-limit-hit"' "$id" <<< "$record"
 }

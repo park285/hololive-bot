@@ -122,7 +122,7 @@ if [[ -n "$change_started_at" ]]; then
 else
   journal_since="10 minutes ago"
 fi
-if ! journal_output="$(journalctl -u "$unit" --since "$journal_since" --no-pager)"; then
+if ! journal_output="$(native_journal "$journal_since" -u "$unit" --no-pager)"; then
   echo "failed to read completion logs for $unit" >&2
   exit 1
 fi

@@ -768,7 +768,7 @@ func TestPostCutoverLogCheckTreatsGrepErrorsAsFailures(t *testing.T) {
 	t.Parallel()
 
 	e := newCutoverEnv(t)
-	prefix := e.logCheck + "\nunit=test.service change_started_at=2026-10-03T00:00:00Z\njournalctl() { printf 'ordinary startup\\n'; }\n"
+	prefix := e.logCheck + "\nunit=test.service change_started_at=2026-10-03T00:00:00Z\nnative_journal() { printf 'ordinary startup\\n'; }\n"
 
 	for code := range 3 {
 		r := harness.Bash(t, harness.Cmd{Script: prefix + `grep() { return "$LOG_STATUS"; }` + "\nnative_post_cutover_log_check\n", Env: []string{"LOG_STATUS=" + strconv.Itoa(code)}})

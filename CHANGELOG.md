@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **osaka native 배포의 저널 조회가 호스트 디스크를 포화시키던 문제:** 배포 창 관찰 루프는 2초마다 `journalctl`로 issuer 기동 이력과 기동·정지 기록을 읽었습니다. osaka(RAM 949MB, 저널 1.9GB, `read_ahead_kb=4096`)에서는 이 조회 한 번이 디스크에서 400MB~1GB를 읽어, 배포 내내 30~50MB/s 읽기가 이어지고 페이지 캐시가 밀려났습니다. 그 결과 전환 직후 issuer의 첫 mint가 8초 제한을 넘겼고(Go·Rust 세대 모두), r1.2.48에서는 재기동한 issuer가 90초 기동 마감을 넘겨 창이 `outcome_unknown`으로 끝났습니다. AP native 도구(배포 창, 원격 apply, completion check, 상태 스크립트)는 이제 `--since` 시각 이후 기록을 담을 수 있는 저널 파일(활성 파일과 그 시각 5분 전 이후에 수정된 보관 파일)만 `--file`로 읽습니다. osaka 실측에서 같은 조회가 13~38초·418MB~1.1GB에서 3초·2MB로 줄었고 결과는 같습니다. 상태 스크립트의 기본 조회 시작값 `10m`은 journalctl이 해석하지 못해 최근 신호가 늘 비어 있었으므로 `10 minutes ago`로 바꿨습니다. migration이 없습니다. Fallback delta: none.
+
 - **native rollback이 실패한 apply의 issuer 창 링크를 지움:** `outcome_unknown`으로 끝난 osaka apply는 issuer drop-in에 nonce 창 링크를 남기고, 그 `ConditionPathExists` 때문에 rollback이 되살린 이전 issuer가 기동되지 않았습니다. rollback은 issuer를 다시 띄우기 전에 `releases/<id>/native-observation/policy/<unit>.conf`를 가리키는 nonce 링크만 지우고, 다른 대상이면 멈춥니다. migration이 없습니다. Fallback delta: none.
 - **shared-rs f183ab11 고정과 HTTP/3 종료 우회 제거:** iris-h3가 GOAWAY 뒤 유휴 연결을 1초 뒤 직접 닫으므로 hololive-shared의 1초 유휴 유예 대기를 지웠습니다. 마감에 진행 중 요청이 남았는지 가르는 계수는 유지합니다. migration이 없습니다. Fallback delta: none.
 
