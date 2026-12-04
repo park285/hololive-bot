@@ -1,6 +1,8 @@
 use std::io;
+use std::net::SocketAddr;
 use std::time::Duration;
 
+use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 use tokio_postgres::Client;
 use tokio_postgres::config::ChannelBinding;
@@ -23,24 +25,15 @@ impl Direct {
         let transport = Transport::new(&config.tls)?;
         let mut client_config = config.client_config(params, connect_timeout);
         client_config.channel_binding(ChannelBinding::Require);
-        if let Endpoint::Tcp { host, port } = &config.endpoint {
-            let address = tokio::time::timeout(
-                connect_timeout,
-                tokio::net::lookup_host((host.as_str(), *port)),
-            )
-            .await
-            .map_err(|_| Error::ConnectTimeout)?
-            .map_err(Error::Resolve)?
-            .next()
-            .ok_or_else(|| {
-                Error::Resolve(io::Error::new(io::ErrorKind::NotFound, "no addresses"))
-            })?;
-            client_config.hostaddr(address.ip());
+        let (client, driver) = if let Endpoint::Tcp { host, port } = &config.endpoint {
+            let stream = tokio::time::timeout(connect_timeout, dial(host, *port))
+                .await
+                .map_err(|_| Error::ConnectTimeout)??;
+            transport.connect_stream(&client_config, host, stream).await
+        } else {
+            transport.connect(&client_config).await
         }
-        let (client, driver) = transport
-            .connect(&client_config)
-            .await
-            .map_err(Error::Connect)?;
+        .map_err(Error::Connect)?;
         Ok(Self { client, driver })
     }
 
@@ -52,4 +45,30 @@ impl Direct {
         drop(self.client);
         let _ = self.driver.await;
     }
+}
+
+async fn dial(host: &str, port: u16) -> Result<TcpStream, Error> {
+    let addresses = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(Error::Resolve)?;
+    dial_any(addresses).await
+}
+
+pub(super) async fn dial_any(
+    addresses: impl IntoIterator<Item = SocketAddr>,
+) -> Result<TcpStream, Error> {
+    let mut refused = None;
+    for address in addresses {
+        match TcpStream::connect(address).await {
+            Ok(stream) => {
+                stream.set_nodelay(true).map_err(Error::Dial)?;
+                return Ok(stream);
+            }
+            Err(error) => refused = Some(error),
+        }
+    }
+    Err(refused.map_or_else(
+        || Error::Resolve(io::Error::new(io::ErrorKind::NotFound, "no addresses")),
+        Error::Dial,
+    ))
 }

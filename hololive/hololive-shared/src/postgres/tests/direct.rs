@@ -1,6 +1,10 @@
+use std::net::SocketAddr;
 use std::time::Duration;
 
+use tokio::net::TcpListener;
+
 use super::support;
+use crate::postgres::direct::dial_any;
 use crate::postgres::{Direct, Error, RuntimeParams, Tls};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -48,4 +52,34 @@ async fn a_direct_connection_refuses_authentication_without_channel_binding() {
     assert!(matches!(error, Error::Connect(_)), "{error}");
     assert!(error.to_string().contains("channel binding"), "{error}");
     assert!(!error.to_string().contains(&server.password));
+}
+
+async fn refused_address() -> SocketAddr {
+    TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind")
+        .local_addr()
+        .expect("address")
+}
+
+#[tokio::test]
+async fn dialing_skips_refused_addresses_and_keeps_the_first_reachable_one() {
+    let refused = refused_address().await;
+    let first = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let second = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let target = first.local_addr().expect("address");
+    let stream = dial_any([refused, target, second.local_addr().expect("address")])
+        .await
+        .expect("reachable address");
+    assert_eq!(stream.peer_addr().expect("peer"), target);
+}
+
+#[tokio::test]
+async fn dialing_reports_the_refusal_when_no_address_answers() {
+    let refused = refused_address().await;
+    assert!(matches!(dial_any([refused]).await, Err(Error::Dial(_))));
+    assert!(matches!(
+        dial_any(std::iter::empty()).await,
+        Err(Error::Resolve(_))
+    ));
 }

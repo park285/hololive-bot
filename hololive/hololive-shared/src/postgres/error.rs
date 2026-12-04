@@ -94,6 +94,7 @@ pub enum Error {
     Config(ConfigError),
     Connect(tokio_postgres::Error),
     Resolve(std::io::Error),
+    Dial(std::io::Error),
     Db(tokio_postgres::Error),
     AcquireTimeout,
     ConnectTimeout,
@@ -132,6 +133,7 @@ impl fmt::Display for Error {
                 describe(f, error)
             }
             Self::Resolve(error) => write!(f, "postgres: resolve host: {error}"),
+            Self::Dial(error) => write!(f, "postgres: dial: {error}"),
             Self::Db(error) => {
                 f.write_str("postgres: ")?;
                 describe(f, error)
@@ -170,7 +172,7 @@ impl std::error::Error for Error {
         match self {
             Self::Config(error) => Some(error),
             Self::Connect(error) | Self::Db(error) => Some(error),
-            Self::Resolve(error) => Some(error),
+            Self::Resolve(error) | Self::Dial(error) => Some(error),
             _ => None,
         }
     }

@@ -4,7 +4,9 @@ use std::path::Path;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 use rustls::{ClientConfig, RootCertStore};
+use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
+use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{CancelToken, Client, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -37,6 +39,26 @@ impl Transport {
             }
             Self::Rustls(tls) => {
                 let (client, connection) = config.connect(tls.clone()).await?;
+                Ok((client, drive(connection)))
+            }
+        }
+    }
+
+    pub(super) async fn connect_stream(
+        &self,
+        config: &tokio_postgres::Config,
+        host: &str,
+        stream: TcpStream,
+    ) -> Result<(Client, JoinHandle<()>), tokio_postgres::Error> {
+        match self {
+            Self::Plain => {
+                let (client, connection) = config.connect_raw(stream, NoTls).await?;
+                Ok((client, drive(connection)))
+            }
+            Self::Rustls(tls) => {
+                let Ok(connect) =
+                    MakeTlsConnect::<TcpStream>::make_tls_connect(&mut tls.clone(), host);
+                let (client, connection) = config.connect_raw(stream, connect).await?;
                 Ok((client, drive(connection)))
             }
         }

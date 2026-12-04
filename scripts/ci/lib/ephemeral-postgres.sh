@@ -17,7 +17,7 @@ cleanup_ephemeral_postgres() {
     POSTGRES_TEST_TLS_DIR=""
   fi
   if [[ -n "${POSTGRES_TEST_SOCKET_DIR}" ]]; then
-    rm -rf -- "${POSTGRES_TEST_SOCKET_DIR}"
+    podman unshare rm -rf -- "${POSTGRES_TEST_SOCKET_DIR}"
     POSTGRES_TEST_SOCKET_DIR=""
   fi
   unset HOLOLIVE_TEST_POSTGRES_URL HOLOLIVE_TEST_POSTGRES_CA HOLOLIVE_TEST_POSTGRES_SOCKET_DIR
