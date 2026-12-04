@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -166,9 +169,12 @@ impl ObservationClock {
         {
             return false;
         }
+        let Ok(skew) = time::Duration::try_from(max_future_skew) else {
+            return false;
+        };
         self.received_at
             .get()
-            .checked_add(time::Duration::try_from(max_future_skew).unwrap_or(time::Duration::MAX))
+            .checked_add(skew)
             .is_none_or(|limit| source_event_at.get() <= limit)
     }
 

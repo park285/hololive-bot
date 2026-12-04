@@ -254,3 +254,37 @@ fn envelopes_match_go() {
         failures.join("\n")
     );
 }
+
+fn base(name: &str) -> Envelope {
+    CORPUS
+        .lines()
+        .map(|line| serde_json::from_str::<Case>(line).expect("corpus row"))
+        .find(|case| case.name == name)
+        .expect("base case")
+        .envelope
+        .envelope()
+}
+
+#[test]
+fn oversized_raw_payload_is_too_large() {
+    let mut envelope = base("community/base");
+    envelope.payload = format!("{{\"pad\":\"{}\"}}", "a".repeat(1 << 20));
+    assert!(matches!(
+        envelope.prepare(),
+        Err(ObservationError::PayloadTooLarge(_))
+    ));
+}
+
+#[test]
+fn shorts_list_over_one_thousand_videos_is_rejected() {
+    let mut envelope = base("shorts/base");
+    let videos: Vec<String> = (0..1001)
+        .map(|index| format!("{{\"video_id\":\"s{index}\",\"channel_id\":\"UC1\",\"title\":\"\"}}"))
+        .collect();
+    envelope.payload = format!(
+        "{{\"channel_id\":\"UC1\",\"videos\":[{}],\"coverage\":{{\"channel_id\":\"UC1\",\"max_results\":30,\"exhausted\":true}}}}",
+        videos.join(",")
+    );
+    let error = envelope.prepare().expect_err("1001 videos");
+    assert_eq!(error.message(), "video count exceeds 1000");
+}

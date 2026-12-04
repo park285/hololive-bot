@@ -1,9 +1,65 @@
 use std::collections::BTreeSet;
 
+use serde::Deserialize;
+
 use super::{
     COMPLETE_ERROR_FAILURE_TUPLES, CollectionErrorCode, DEFER_FAILURE_TUPLES, FailureClass,
     FailureDiagnostic, FailureError, RELEASABLE_COLLECTION_ERROR_CODES, TerminalTransition,
 };
+
+const GOLDEN: &str = include_str!("testdata/go.jsonl");
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tuple {
+    #[serde(rename = "Code")]
+    code: String,
+    #[serde(rename = "Class")]
+    class: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Vocabulary {
+    #[serde(rename = "defer")]
+    deferred: Vec<Tuple>,
+    complete: Vec<Tuple>,
+    releasable: Vec<String>,
+}
+
+fn pairs(tuples: &[super::FailureTuple]) -> Vec<(String, String)> {
+    tuples
+        .iter()
+        .map(|tuple| {
+            (
+                tuple.code.as_str().to_owned(),
+                tuple.class.as_str().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn golden_pairs(tuples: Vec<Tuple>) -> Vec<(String, String)> {
+    tuples
+        .into_iter()
+        .map(|tuple| (tuple.code, tuple.class))
+        .collect()
+}
+
+#[test]
+fn vocabulary_matches_go() {
+    let golden: Vocabulary = serde_json::from_str(GOLDEN.trim()).expect("vocabulary");
+    assert_eq!(pairs(&DEFER_FAILURE_TUPLES), golden_pairs(golden.deferred));
+    assert_eq!(
+        pairs(&COMPLETE_ERROR_FAILURE_TUPLES),
+        golden_pairs(golden.complete)
+    );
+    let releasable: Vec<String> = RELEASABLE_COLLECTION_ERROR_CODES
+        .iter()
+        .map(|code| code.as_str().to_owned())
+        .collect();
+    assert_eq!(releasable, golden.releasable);
+}
 
 fn sorted(values: impl IntoIterator<Item = String>) -> bool {
     let values: Vec<String> = values.into_iter().collect();

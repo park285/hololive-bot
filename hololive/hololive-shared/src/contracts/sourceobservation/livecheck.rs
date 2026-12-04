@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::error::{Checked, reject};
