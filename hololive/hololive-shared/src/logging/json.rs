@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::time::SystemTime;
 
 use time::{OffsetDateTime, UtcOffset};
@@ -76,36 +75,5 @@ pub(super) fn float(out: &mut Vec<u8>, value: f64) {
 }
 
 pub(super) fn timestamp(at: SystemTime, offset: UtcOffset) -> String {
-    let moment = OffsetDateTime::from(at).to_offset(offset);
-    let mut text = String::with_capacity(35);
-    write!(
-        text,
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-        moment.year(),
-        u8::from(moment.month()),
-        moment.day(),
-        moment.hour(),
-        moment.minute(),
-        moment.second()
-    )
-    .expect("write to string");
-    let nanos = moment.nanosecond();
-    if nanos != 0 {
-        let digits = format!("{nanos:09}");
-        text.push('.');
-        text.push_str(digits.trim_end_matches('0'));
-    }
-    if offset.is_utc() {
-        text.push('Z');
-    } else {
-        let sign = if offset.is_negative() { '-' } else { '+' };
-        write!(
-            text,
-            "{sign}{:02}:{:02}",
-            offset.whole_hours().unsigned_abs(),
-            offset.minutes_past_hour().unsigned_abs()
-        )
-        .expect("write to string");
-    }
-    text
+    crate::rfc3339::format(OffsetDateTime::from(at).to_offset(offset))
 }
