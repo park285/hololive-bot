@@ -141,23 +141,23 @@ async fn verify(direct: &mut Direct, role: &str) -> Result<(), CheckError> {
         .start()
         .await
         .map_err(|_| CheckError::Transaction)?;
-    let proof = verify_session(&tx, role).await;
+    let proof = session_verified(&tx, role).await.and_then(|verified| {
+        if verified {
+            Ok(())
+        } else {
+            Err(CheckError::Identity)
+        }
+    });
     let rollback = tx.rollback().await.map_err(|_| CheckError::Rollback);
     proof.and(rollback)
 }
 
-async fn verify_session(tx: &Transaction<'_>, role: &str) -> Result<(), CheckError> {
+pub(super) async fn session_verified(tx: &Transaction<'_>, role: &str) -> Result<bool, CheckError> {
     tx.batch_execute(SESSION_LIMITS.sql())
         .await
         .map_err(|_| CheckError::Limits)?;
-    let verified = tx
-        .query_one(VERIFY_SESSION.sql(), &[&role])
+    tx.query_one(VERIFY_SESSION.sql(), &[&role])
         .await
         .and_then(|row| row.try_get::<_, bool>(0))
-        .map_err(|_| CheckError::Identity)?;
-    if verified {
-        Ok(())
-    } else {
-        Err(CheckError::Identity)
-    }
+        .map_err(|_| CheckError::Identity)
 }

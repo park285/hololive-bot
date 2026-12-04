@@ -21,6 +21,17 @@ mod smoke {
     const STOP_WITHIN: Duration = Duration::from_secs(15);
     const POLL: Duration = Duration::from_millis(200);
 
+    struct Running(Child);
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            if matches!(self.0.try_wait(), Ok(None)) {
+                self.0.kill().ok();
+                self.0.wait().ok();
+            }
+        }
+    }
+
     struct Ports {
         h3: u16,
         metrics: u16,
@@ -149,15 +160,15 @@ mod smoke {
         let dir = TempDir::new().expect("dir");
         fixtures(dir.path());
         let ports = free_ports();
-        let mut child = spawn(dir.path(), &ports);
-        await_ready(&mut child, dir.path(), &ports);
+        let mut running = Running(spawn(dir.path(), &ports));
+        await_ready(&mut running.0, dir.path(), &ports);
         let metrics = scrape(&ports);
         assert!(metrics.starts_with("HTTP/1.1 200"), "{metrics}");
         assert!(
             metrics.contains("iris_stack_worker_admissions_total"),
             "{metrics}"
         );
-        let status = terminate(&mut child);
+        let status = terminate(&mut running.0);
         let logs = output(dir.path());
         assert!(status.success(), "{status:?}\n{logs}");
         for event in [

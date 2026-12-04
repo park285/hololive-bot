@@ -1,11 +1,12 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use envutil::Env;
-use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::{Endpoint, Password, Tls};
+use hololive_dbtest::{TestDatabase, cluster_lock};
+use hololive_shared::postgres::{Config, Direct, Endpoint, Password, Querier, RuntimeParams, Tls};
 use hololive_shared::settings::PostgresSettings;
 
-use super::super::endpoint::{CheckError, allowed, prove, settings};
+use super::super::endpoint::{CheckError, allowed, prove, session_verified, settings};
 
 type Fixture = (&'static str, &'static str, &'static str, &'static str, i64);
 
@@ -123,29 +124,76 @@ fn settings_reject_unknown_collectors_and_libpq_overrides() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_session_outside_the_collector_identity_fails_the_backend_check() {
-    let database = TestDatabase::blank().await;
-    let mut config = database.config();
+fn tls(mut config: Config, database: &str) -> Config {
     let Endpoint::Tcp { port, .. } = config.endpoint else {
         panic!("the test server listens on TCP");
     };
+    let ca = std::env::var("HOLOLIVE_TEST_POSTGRES_CA")
+        .expect("HOLOLIVE_TEST_POSTGRES_CA is required; run scripts/ci/rust-gate.sh");
     config.endpoint = Endpoint::Tcp {
         host: "localhost".to_owned(),
         port,
     };
-    let ca = std::env::var("HOLOLIVE_TEST_POSTGRES_CA")
-        .expect("HOLOLIVE_TEST_POSTGRES_CA is required; run scripts/ci/rust-gate.sh");
     config.tls = Tls::VerifyFull {
         root_cert: PathBuf::from(ca).with_file_name("ca.pem"),
     };
+    database.clone_into(&mut config.database);
+    config
+}
+
+async fn verified(config: &Config, role: &str) -> Result<bool, CheckError> {
+    let params = RuntimeParams::default()
+        .set("application_name", "hololive-endpoint-test")
+        .expect("params");
+    let mut direct = Direct::connect(config, &params, Duration::from_secs(5))
+        .await
+        .expect("direct connection");
+    let tx = direct
+        .client()
+        .build_transaction()
+        .read_only(true)
+        .start()
+        .await
+        .expect("read-only transaction");
+    let verified = session_verified(&tx, role).await;
+    tx.rollback().await.expect("rollback");
+    direct.close().await;
+    verified
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_outside_the_collector_identity_evaluates_to_false() {
+    let database = TestDatabase::blank().await;
+    let config = tls(database.config(), database.name());
+    assert_eq!(verified(&config, "hololive_collector_c").await, Ok(false));
     assert_eq!(
         prove(&config, "hololive_collector_c").await,
         Err(CheckError::Identity)
     );
-    config.tls = Tls::Disable;
+    let mut plaintext = config;
+    plaintext.tls = Tls::Disable;
     assert_eq!(
-        prove(&config, "hololive_collector_c").await,
+        prove(&plaintext, "hololive_collector_c").await,
         Err(CheckError::Connect)
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tls13_read_only_session_in_the_hololive_database_passes() {
+    let _lock = cluster_lock("hololive-collector-endpoint-check").await;
+    let database = TestDatabase::blank().await;
+    let lease = database.pool().acquire().await.expect("admin lease");
+    lease
+        .batch_execute("CREATE DATABASE hololive")
+        .await
+        .expect("the test cluster must not already hold a hololive database");
+    let config = tls(database.config(), "hololive");
+    let role = config.user.clone();
+    let outcome = prove(&config, &role).await;
+    let probe = verified(&config, &role).await;
+    lease
+        .batch_execute("DROP DATABASE hololive WITH (FORCE)")
+        .await
+        .expect("drop hololive database");
+    assert_eq!((outcome, probe), (Ok(()), Ok(true)));
 }
