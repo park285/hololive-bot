@@ -164,7 +164,11 @@ impl fmt::Display for SslModeError {
 
 impl std::error::Error for SslModeError {}
 
-pub fn validate_postgres_ssl_mode(environment: &str, ssl_mode: &str) -> Result<(), SslModeError> {
+pub fn validate_postgres_ssl_mode(
+    environment: &str,
+    ssl_mode: &str,
+    socket_path: &str,
+) -> Result<(), SslModeError> {
     let mode = ssl_mode.trim().to_lowercase();
     if mode.is_empty() {
         return Err(SslModeError::Required);
@@ -172,7 +176,8 @@ pub fn validate_postgres_ssl_mode(environment: &str, ssl_mode: &str) -> Result<(
     if !KNOWN_SSL_MODES.contains(&mode.as_str()) {
         return Err(SslModeError::Invalid(ssl_mode.to_owned()));
     }
-    if is_production(environment) && mode != POSTGRES_SSL_MODE_VERIFY_FULL {
+    let socket_without_tls = !socket_path.is_empty() && mode == "disable";
+    if is_production(environment) && mode != POSTGRES_SSL_MODE_VERIFY_FULL && !socket_without_tls {
         return Err(SslModeError::Insecure(ssl_mode.to_owned()));
     }
     Ok(())

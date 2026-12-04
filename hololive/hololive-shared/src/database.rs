@@ -221,7 +221,12 @@ fn config(settings: &PostgresSettings) -> Result<Config, DatabaseError> {
         "" => DEFAULT_SSL_MODE,
         mode => mode,
     };
-    let tls = Tls::parse(mode, &settings.ssl_root_cert).map_err(DatabaseError::Invalid)?;
+    let tls = match Tls::parse(mode, &settings.ssl_root_cert) {
+        Ok(_) | Err(ConfigError::RootCertRequired) if !settings.socket_path.is_empty() => {
+            Tls::Disable
+        }
+        parsed => parsed.map_err(DatabaseError::Invalid)?,
+    };
     QueryExecMode::parse(&settings.query_exec_mode).map_err(DatabaseError::Invalid)?;
     let config = Config {
         endpoint,

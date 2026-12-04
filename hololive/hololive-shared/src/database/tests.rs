@@ -155,6 +155,14 @@ fn endpoints_ports_and_unsupported_environment_are_checked() {
         }
     );
     assert_eq!(config.tls, Tls::Disable);
+    socket.ssl_mode = "verify-full".to_owned();
+    let (config, _) = maintenance_options(&socket, &vars).expect("socket ignores sslmode");
+    assert_eq!(config.tls, Tls::Disable);
+    socket.ssl_mode = "invalid".to_owned();
+    assert!(matches!(
+        maintenance_options(&socket, &vars),
+        Err(DatabaseError::Invalid(_))
+    ));
 }
 
 #[test]

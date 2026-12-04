@@ -34,23 +34,35 @@ fn ssl_modes_follow_the_runtime_policy() {
         "verify-ca",
         "verify-full",
     ] {
-        assert_eq!(validate_postgres_ssl_mode("development", mode), Ok(()));
+        assert_eq!(validate_postgres_ssl_mode("development", mode, ""), Ok(()));
     }
     assert_eq!(
-        validate_postgres_ssl_mode(" Production ", " VERIFY-FULL "),
+        validate_postgres_ssl_mode(" Production ", " VERIFY-FULL ", ""),
         Ok(())
     );
     assert_eq!(
-        validate_postgres_ssl_mode("production", " "),
+        validate_postgres_ssl_mode("production", " ", ""),
         Err(SslModeError::Required)
     );
     assert_eq!(
-        validate_postgres_ssl_mode("development", "invalid").map_err(|error| error.to_string()),
+        validate_postgres_ssl_mode("development", "invalid", "").map_err(|error| error.to_string()),
         Err("invalid POSTGRES_SSLMODE: invalid".to_owned())
     );
     assert_eq!(
-        validate_postgres_ssl_mode("production", "require").map_err(|error| error.to_string()),
+        validate_postgres_ssl_mode("production", "require", "").map_err(|error| error.to_string()),
         Err("POSTGRES_SSLMODE=require is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT".to_owned())
+    );
+}
+
+#[test]
+fn production_unix_sockets_may_disable_tls() {
+    assert_eq!(
+        validate_postgres_ssl_mode("production", "disable", "/run/postgresql"),
+        Ok(())
+    );
+    assert_eq!(
+        validate_postgres_ssl_mode("production", "require", "/run/postgresql"),
+        Err(SslModeError::Insecure("require".to_owned()))
     );
 }
 

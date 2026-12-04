@@ -116,6 +116,7 @@ fn replay_policy(row: &Value) -> Value {
         "ssl" => error_text(runtimepolicy::validate_postgres_ssl_mode(
             &text(row, "environment"),
             &text(row, "mode"),
+            "",
         )),
         "base_url" => error_text(runtimepolicy::validate_official_schedule_base_url(&text(
             row, "value",
