@@ -12,11 +12,18 @@ path = "src/lib.rs"
 
 [dependencies]
 healthprobe.workspace = true
+http.workspace = true
+bytes.workspace = true
 hololive-shared.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client", "http1", "server"] }
 hyper-util.workspace = true
+httputil.workspace = true
+jsonv.workspace = true
 listenfd.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -27,6 +34,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "fs", "process", "rt-multi-thread", "signal", "test-util"] }
 

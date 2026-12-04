@@ -129,6 +129,8 @@ fn foreign_errors_classify_like_go() {
         socket_deadline.code(),
         CollectionErrorCode::InternalInvariant
     );
+    let nested = io::Error::other(io::Error::from(io::ErrorKind::ConnectionRefused));
+    assert!(!CollectError::classify(nested).is_unclassified());
     let unknown = CollectError::classify("boom");
     assert!(unknown.is_unclassified());
     assert_eq!(unknown.to_string(), "boom");
@@ -154,7 +156,7 @@ struct Context(CollectError);
 
 impl std::fmt::Display for Context {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "request holodex live: {}", self.0)
+        formatter.write_str("request holodex live")
     }
 }
 
@@ -178,12 +180,42 @@ fn typed_errors_survive_wrapping_and_retry_hints() {
         (wrapped.code(), wrapped.retry()),
         (CollectionErrorCode::Cooldown, hint)
     );
-    assert_eq!(wrapped.to_string(), "request holodex live: slow down");
+    assert_eq!(
+        wrapped.diagnostic().detail(),
+        "request holodex live: slow down"
+    );
     let direct = CollectError::new(CollectionErrorCode::Cooldown, FailureClass::Cooldown, "x");
     assert_eq!(
         CollectError::classify(direct).code(),
         CollectionErrorCode::Cooldown
     );
+}
+
+#[test]
+fn redaction_replaces_the_whole_chain_and_keeps_the_kind() {
+    let source = io::Error::new(io::ErrorKind::ConnectionReset, "reset by key=secret");
+    let typed = CollectError::wrap(
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+        Context(CollectError::classify(source)),
+    );
+    let hint = RetryHint::after(Duration::from_secs(1)).expect("aligned");
+    let redacted = typed
+        .with_retry(hint)
+        .redacted(|text| text.replace("secret", "[redacted]"));
+    assert_eq!(
+        redacted.to_string(),
+        "request holodex live: reset by key=[redacted]"
+    );
+    assert!(std::error::Error::source(&redacted).is_none());
+    assert_eq!(
+        (redacted.code(), redacted.retry()),
+        (CollectionErrorCode::CollectionFailed, hint)
+    );
+    let unclassified =
+        CollectError::unclassified("tls secret").redacted(|text| text.replace("secret", "x"));
+    assert!(unclassified.is_unclassified());
+    assert_eq!(unclassified.diagnostic().detail(), "tls x");
 }
 
 #[test]

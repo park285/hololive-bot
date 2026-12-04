@@ -99,7 +99,7 @@ impl Cause {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Message(_) => None,
-            Self::Source(source) => Some(source.as_ref()),
+            Self::Source(source) => source.source(),
         }
     }
 }
@@ -139,6 +139,13 @@ impl CollectError {
         }
     }
 
+    pub fn unclassified(message: impl Into<String>) -> Self {
+        Self {
+            kind: Kind::UNCLASSIFIED,
+            cause: Cause::Message(message.into()),
+        }
+    }
+
     pub fn classify(source: impl Into<BoxError>) -> Self {
         match source.into().downcast::<Self>() {
             Ok(typed) => *typed,
@@ -172,7 +179,16 @@ impl CollectError {
     }
 
     pub fn diagnostic(&self) -> FailureDiagnostic {
-        FailureDiagnostic::storable(self.kind.tuple, &sanitize_detail(&self.to_string()))
+        FailureDiagnostic::storable(self.kind.tuple, &sanitize_detail(&chain_text(self)))
+    }
+
+    #[must_use]
+    pub fn redacted(self, redact: impl FnOnce(&str) -> String) -> Self {
+        let text = redact(&chain_text(&self));
+        Self {
+            kind: self.kind,
+            cause: Cause::Message(text),
+        }
     }
 }
 
@@ -188,10 +204,29 @@ impl StdError for CollectError {
     }
 }
 
-fn chain<'a>(
+pub fn chain_text(error: &(dyn StdError + 'static)) -> String {
+    let mut text = error.to_string();
+    for source in std::iter::successors(error.source(), |&current| current.source()) {
+        text.push_str(": ");
+        text.push_str(&source.to_string());
+    }
+    text
+}
+
+pub fn is_transient(error: &(dyn StdError + 'static)) -> bool {
+    chain(error).any(transient)
+}
+
+pub fn chain<'a>(
     error: &'a (dyn StdError + 'static),
 ) -> impl Iterator<Item = &'a (dyn StdError + 'static)> {
-    std::iter::successors(Some(error), |&current| current.source())
+    std::iter::successors(Some(error), |&current| {
+        current
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::get_ref)
+            .map(|inner| inner as &(dyn StdError + 'static))
+            .or_else(|| current.source())
+    })
 }
 
 fn classify_chain(error: &(dyn StdError + 'static)) -> Kind {
