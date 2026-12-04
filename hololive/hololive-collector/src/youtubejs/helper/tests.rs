@@ -243,3 +243,56 @@ async fn dropped_helpers_are_killed_and_removed() {
     assert!(abandoned.is_err());
     assert_clean(base.path());
 }
+
+const PROOF: &str = "# HELP youtubejs_helper_health_scrape_success Whether the YouTube.js helper /health response was read and decoded at scrape time.
+# TYPE youtubejs_helper_health_scrape_success gauge
+youtubejs_helper_health_scrape_success 1
+# HELP youtubejs_po_proof_attached_total PO tokens the helper attached to player requests since helper start.
+# TYPE youtubejs_po_proof_attached_total counter
+youtubejs_po_proof_attached_total 5
+# HELP youtubejs_po_proof_bootstrap_attempts_total PO issuer bootstrap attempts since helper start.
+# TYPE youtubejs_po_proof_bootstrap_attempts_total counter
+youtubejs_po_proof_bootstrap_attempts_total 3
+# HELP youtubejs_po_proof_bootstrap_successes_total Successful PO issuer bootstraps since helper start.
+# TYPE youtubejs_po_proof_bootstrap_successes_total counter
+youtubejs_po_proof_bootstrap_successes_total 1
+# HELP youtubejs_po_proof_last_error Last PO issuance error code reported by the helper; absent when cleared.
+# TYPE youtubejs_po_proof_last_error gauge
+youtubejs_po_proof_last_error{code=\"challenge_structure\"} 1
+# HELP youtubejs_po_proof_minted_total PO tokens minted since helper start.
+# TYPE youtubejs_po_proof_minted_total counter
+youtubejs_po_proof_minted_total 2
+# HELP youtubejs_po_proof_state Current PO issuance state reported by the helper; NONE means no issuance controller exists yet.
+# TYPE youtubejs_po_proof_state gauge
+youtubejs_po_proof_state{state=\"NONE\"} 0
+youtubejs_po_proof_state{state=\"COLD\"} 0
+youtubejs_po_proof_state{state=\"WARMING\"} 0
+youtubejs_po_proof_state{state=\"READY\"} 0
+youtubejs_po_proof_state{state=\"UNAVAILABLE\"} 1
+youtubejs_po_proof_state{state=\"EXPIRED\"} 0
+youtubejs_po_proof_state{state=\"STOPPED\"} 0
+# HELP youtubejs_po_proof_upstream_requests_total Upstream requests made by PO issuance since helper start.
+# TYPE youtubejs_po_proof_upstream_requests_total counter
+youtubejs_po_proof_upstream_requests_total 4
+";
+
+async fn proof(helper: &Helper) -> String {
+    let mut families = hololive_shared::exposition::Families::default();
+    helper.export_proof(&mut families).await;
+    String::from_utf8(families.render()).expect("utf8")
+}
+
+#[tokio::test]
+async fn proof_metrics_follow_the_helper_health() {
+    let base = base();
+    let helper = start(base.path(), "proof-unavailable")
+        .await
+        .expect("start");
+    assert_eq!(proof(&helper).await, PROOF);
+    helper.close().await.expect("close");
+    assert_eq!(
+        proof(&helper).await,
+        "# HELP youtubejs_helper_health_scrape_success Whether the YouTube.js helper /health response was read and decoded at scrape time.\n# TYPE youtubejs_helper_health_scrape_success gauge\nyoutubejs_helper_health_scrape_success 0\n"
+    );
+    assert_clean(base.path());
+}

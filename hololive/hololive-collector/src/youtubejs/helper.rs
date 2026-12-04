@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_shared::exposition::Families;
 use rustix::fd::OwnedFd;
 use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, Signal, geteuid, pidfd_open, pidfd_send_signal};
@@ -22,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 use super::PROTOCOL_VERSION;
 use super::config::{Config, Resolved, helper_env, invalid};
 use super::control::{HealthResponse, HelperSocket};
+use super::metrics::export_proof;
 use super::rpc::Rpc;
 use crate::collecterr::CollectError;
 
@@ -339,6 +341,15 @@ impl Helper {
             ));
         }
         self.socket.health(self.max_inflight).await
+    }
+
+    pub async fn export_proof(&self, families: &mut Families) {
+        let health = if self.exited() {
+            None
+        } else {
+            self.socket.read_health().await.ok()
+        };
+        export_proof(families, health.as_ref());
     }
 
     pub fn exited(&self) -> bool {

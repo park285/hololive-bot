@@ -3,6 +3,7 @@ mod control;
 mod failure;
 mod helper;
 mod limiter;
+mod metrics;
 mod protocol;
 mod rpc;
 mod transport;
@@ -11,6 +12,7 @@ pub use config::Config;
 pub use control::{HealthResponse, HelperSocket, Limits, ProofStatus};
 pub use helper::{CloseError, Helper, StartError};
 pub use limiter::RateLimiter;
+pub use metrics::RpcMetrics;
 pub use protocol::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelPhotoVariant, ChannelProfileItem,
     ChannelRequest, ChannelResult, CommunityPost, CommunityRequest, CommunityResult,

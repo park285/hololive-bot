@@ -5,9 +5,10 @@ use http::Method;
 
 use super::failure::{HelperFailure, helper_status_error, protocol_mismatch};
 use super::limiter::RateLimiter;
+use super::metrics::{Phase, RpcMetrics, Timed};
 use super::protocol::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelRequest, ChannelResult,
-    CommunityRequest, CommunityResult, ContentRequest, ContentResult, Endpoint,
+    CommunityRequest, CommunityResult, ContentRequest, ContentResult, Endpoint, Prepared,
     VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
 };
 use super::transport::{Exchange, Reading, UnixHttp};
@@ -18,6 +19,7 @@ pub struct Rpc {
     http: UnixHttp,
     limiter: Option<Arc<RateLimiter>>,
     body_limit: u64,
+    metrics: Option<Arc<RpcMetrics>>,
 }
 
 struct Debt<'a> {
@@ -70,7 +72,20 @@ impl Rpc {
             http,
             limiter,
             body_limit,
+            metrics: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Arc<RpcMetrics>) -> Self {
+        self.metrics = Some(metrics);
+        self
+    }
+
+    fn timed(&self, operation: &'static str, phase: Phase) -> Option<Timed<'_>> {
+        self.metrics
+            .as_deref()
+            .map(|metrics| metrics.begin(operation, phase))
     }
 
     pub async fn fetch_community(
@@ -142,9 +157,27 @@ impl Rpc {
         sent: impl FnOnce() + Send,
     ) -> Result<E::Success, HelperFailure> {
         let prepared = request.prepare(self.body_limit).map_err(untrusted)?;
+        let operation = E::PATH.strip_prefix("/v1/").unwrap_or(E::PATH);
+        let waiting = self.timed(operation, Phase::RateLimit);
         if let Some(limiter) = &self.limiter {
             limiter.wait().await;
         }
+        if let Some(waiting) = waiting {
+            waiting.finish(Ok(&()));
+        }
+        let running = self.timed(operation, Phase::Helper);
+        let result = self.call::<E>(prepared, sent).await;
+        if let Some(running) = running {
+            running.finish(result.as_ref().map_err(|failure| &failure.error));
+        }
+        result
+    }
+
+    async fn call<E: Endpoint>(
+        &self,
+        prepared: Prepared,
+        sent: impl FnOnce() + Send,
+    ) -> Result<E::Success, HelperFailure> {
         let exchange = Exchange {
             method: Method::POST,
             path: E::PATH,

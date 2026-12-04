@@ -149,6 +149,12 @@ impl HelperSocket {
     }
 
     pub async fn health(&self, max_inflight: u16) -> Result<HealthResponse, CollectError> {
+        let response = self.read_health().await?;
+        response.validate(max_inflight)?;
+        Ok(response)
+    }
+
+    pub(super) async fn read_health(&self) -> Result<HealthResponse, CollectError> {
         let exchange = Exchange {
             method: Method::GET,
             path: "/health",
@@ -162,7 +168,6 @@ impl HelperSocket {
         let response: HealthResponse = strictjson::decode(&reply.body).map_err(|error| {
             protocol_mismatch(format!("decode youtube.js helper health: {error}"))
         })?;
-        response.validate(max_inflight)?;
         Ok(response)
     }
 }

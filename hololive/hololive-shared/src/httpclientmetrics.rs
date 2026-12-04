@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use http::{Method, Response};
 
-use crate::exposition::{Families, Histogram, Metric};
+use crate::exposition::{Families, Metric, Observations};
 
 const TRANSPORT_ERROR: &str = "error";
 const BUCKETS: [f64; 9] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0];
@@ -21,25 +21,6 @@ const DURATION: Metric<'static> = Metric::histogram(
 );
 
 static GLOBAL: LazyLock<Arc<Recorder>> = LazyLock::new(Arc::default);
-
-#[derive(Default)]
-struct Observations {
-    buckets: [u64; BUCKETS.len()],
-    sum: f64,
-    count: u64,
-}
-
-impl Observations {
-    fn observe(&mut self, seconds: f64) {
-        for (bound, bucket) in BUCKETS.iter().zip(&mut self.buckets) {
-            if seconds <= *bound {
-                *bucket += 1;
-            }
-        }
-        self.sum += seconds;
-        self.count += 1;
-    }
-}
 
 #[derive(Clone, Copy)]
 struct Call<'a> {
@@ -80,7 +61,7 @@ impl Recorder {
         state
             .durations
             .entry((call.client.to_owned(), call.method.to_owned()))
-            .or_default()
+            .or_insert_with(|| Observations::new(&BUCKETS))
             .observe(elapsed.as_secs_f64());
     }
 
@@ -95,14 +76,8 @@ impl Recorder {
             families.add_count(REQUESTS, &labels, *count);
         }
         for ((client, method), observed) in &state.durations {
-            let buckets: Vec<(f64, u64)> = BUCKETS.into_iter().zip(observed.buckets).collect();
-            let histogram = Histogram {
-                buckets: &buckets,
-                sum: observed.sum,
-                count: observed.count,
-            };
             let labels = [("client", client.as_str()), ("method", method)];
-            families.histogram(DURATION, &labels, &histogram);
+            observed.export(families, DURATION, &labels);
         }
     }
 }

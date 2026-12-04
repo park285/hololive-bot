@@ -71,6 +71,50 @@ pub struct Histogram<'a> {
     pub count: u64,
 }
 
+#[derive(Clone, Debug)]
+pub struct Observations {
+    bounds: &'static [f64],
+    buckets: Vec<u64>,
+    sum: f64,
+    count: u64,
+}
+
+impl Observations {
+    pub fn new(bounds: &'static [f64]) -> Self {
+        Self {
+            bounds,
+            buckets: vec![0; bounds.len()],
+            sum: 0.0,
+            count: 0,
+        }
+    }
+
+    pub fn observe(&mut self, value: f64) {
+        for (bound, bucket) in self.bounds.iter().zip(&mut self.buckets) {
+            if value <= *bound {
+                *bucket += 1;
+            }
+        }
+        self.sum += value;
+        self.count += 1;
+    }
+
+    pub fn export(&self, families: &mut Families, metric: Metric<'_>, labels: &[(&str, &str)]) {
+        let buckets: Vec<(f64, u64)> = self
+            .bounds
+            .iter()
+            .copied()
+            .zip(self.buckets.iter().copied())
+            .collect();
+        let histogram = Histogram {
+            buckets: &buckets,
+            sum: self.sum,
+            count: self.count,
+        };
+        families.histogram(metric, labels, &histogram);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Counter,
