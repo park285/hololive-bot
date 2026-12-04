@@ -328,7 +328,7 @@ dependencies = [
 [[package]]
 name = "envutil"
 version = "0.1.0"
-source = "git+https://github.com/park285/iris-client-go.git?rev=f0c3de2ec6c36030a0c525906d89503cfe5b3bb2#f0c3de2ec6c36030a0c525906d89503cfe5b3bb2"
+source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
 dependencies = [
  "rustix",
 ]
@@ -524,7 +524,7 @@ dependencies = [
 [[package]]
 name = "healthprobe"
 version = "0.1.0"
-source = "git+https://github.com/park285/iris-client-go.git?rev=f0c3de2ec6c36030a0c525906d89503cfe5b3bb2#f0c3de2ec6c36030a0c525906d89503cfe5b3bb2"
+source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
 dependencies = [
  "bytes",
  "http",
@@ -676,7 +676,7 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 [[package]]
 name = "httputil"
 version = "0.1.0"
-source = "git+https://github.com/park285/iris-client-go.git?rev=f0c3de2ec6c36030a0c525906d89503cfe5b3bb2#f0c3de2ec6c36030a0c525906d89503cfe5b3bb2"
+source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
 dependencies = [
  "bytes",
  "http-body",
@@ -731,7 +731,7 @@ dependencies = [
 [[package]]
 name = "iris-h3"
 version = "0.1.0"
-source = "git+https://github.com/park285/iris-client-go.git?rev=f0c3de2ec6c36030a0c525906d89503cfe5b3bb2#f0c3de2ec6c36030a0c525906d89503cfe5b3bb2"
+source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
 dependencies = [
  "base64ct",
  "bytes",
@@ -767,7 +767,7 @@ dependencies = [
 [[package]]
 name = "jsonv"
 version = "0.1.0"
-source = "git+https://github.com/park285/iris-client-go.git?rev=f0c3de2ec6c36030a0c525906d89503cfe5b3bb2#f0c3de2ec6c36030a0c525906d89503cfe5b3bb2"
+source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
 
 [[package]]
 name = "lazy_static"
@@ -2006,7 +2006,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "workercontract"
 version = "0.1.0"
-source = "git+https://github.com/park285/iris-client-go.git?rev=f0c3de2ec6c36030a0c525906d89503cfe5b3bb2#f0c3de2ec6c36030a0c525906d89503cfe5b3bb2"
+source = "git+https://github.com/park285/shared-rs.git?rev=c703cf4fb7693847aa2d81074d955f023ea8d9d8#c703cf4fb7693847aa2d81074d955f023ea8d9d8"
 dependencies = [
  "bytes",
  "http",

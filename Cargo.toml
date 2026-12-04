@@ -8,18 +8,18 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-envutil = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
-workercontract = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
-iris-h3 = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
-healthprobe = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
-httputil = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
+envutil = { git = "https://github.com/park285/shared-rs.git", rev = "c703cf4fb7693847aa2d81074d955f023ea8d9d8" }
+workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "c703cf4fb7693847aa2d81074d955f023ea8d9d8" }
+iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "c703cf4fb7693847aa2d81074d955f023ea8d9d8" }
+healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "c703cf4fb7693847aa2d81074d955f023ea8d9d8" }
+httputil = { git = "https://github.com/park285/shared-rs.git", rev = "c703cf4fb7693847aa2d81074d955f023ea8d9d8" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 base64 = "0.23.1"
 bytes = "1.12.2"
 flate2 = "1.1.11"
 getrandom = "0.4.3"
-jsonv = { git = "https://github.com/park285/iris-client-go.git", rev = "f0c3de2ec6c36030a0c525906d89503cfe5b3bb2" }
+jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "c703cf4fb7693847aa2d81074d955f023ea8d9d8" }
 regex = "1.13.2"
 time = "0.3.55"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
