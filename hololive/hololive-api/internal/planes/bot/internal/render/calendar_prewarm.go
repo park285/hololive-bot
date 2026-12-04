@@ -137,7 +137,7 @@ func (r *CalendarCardRenderer) isCalendarPageWarm(ctx context.Context, cacheKey 
 	scope := calendarMonthScope{year: cacheKey.year, month: cacheKey.month}
 	startGen := r.gen.current(scope)
 
-	pages, ok := r.sharedCachedAlbumPages(ctx, cacheKey)
+	pages, ok := r.sharedCachedAlbumPages(ctx, cacheKey, renderPathPrewarm)
 	if !ok {
 		return false
 	}

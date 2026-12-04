@@ -34,8 +34,8 @@ const (
 var (
 	botRenderCacheRequestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "bot_render_cache_requests_total",
-		Help: "Total bot card render cache lookups by cache, tier, and result.",
-	}, []string{renderLabelCache, "tier", "result"})
+		Help: "Total bot card render cache lookups by cache, tier, path, and result.",
+	}, []string{renderLabelCache, "tier", "path", "result"})
 
 	botRenderCacheEntries = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "bot_render_cache_entries",
@@ -64,12 +64,16 @@ var (
 	}, []string{"kind", "path", "outcome"})
 )
 
-func recordRenderCacheLookup(cache, tier, result string) {
+func recordRenderCacheLookup(cache, tier, path, result string) {
 	if cache == "" {
 		return
 	}
 
-	botRenderCacheRequestsTotal.WithLabelValues(cache, tier, result).Inc()
+	if path == "" {
+		path = renderPathRequest
+	}
+
+	botRenderCacheRequestsTotal.WithLabelValues(cache, tier, path, result).Inc()
 }
 
 func recordRenderCacheState(cache string, entries, bytes int) {
