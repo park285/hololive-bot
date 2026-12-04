@@ -1,0 +1,9 @@
+{"completeness":"COMPLETE","continuity":"CONTIGUOUS","eligible":true}
+{"completeness":"COMPLETE","continuity":"GAP_UNRESOLVED","eligible":false}
+{"completeness":"COMPLETE","continuity":"NOT_APPLICABLE","eligible":true}
+{"completeness":"PARTIAL","continuity":"CONTIGUOUS","eligible":false}
+{"completeness":"PARTIAL","continuity":"GAP_UNRESOLVED","eligible":false}
+{"completeness":"PARTIAL","continuity":"NOT_APPLICABLE","eligible":false}
+{"completeness":"UNKNOWN","continuity":"CONTIGUOUS","eligible":false}
+{"completeness":"UNKNOWN","continuity":"GAP_UNRESOLVED","eligible":false}
+{"completeness":"UNKNOWN","continuity":"NOT_APPLICABLE","eligible":false}

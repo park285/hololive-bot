@@ -23,6 +23,18 @@ Go 파일·함수 크기는 golangci-lint의 `revive` `file-length-limit`(비테
 `funlen`(함수 120줄)이 검사합니다. 복잡도는 설정된 린터가 맡으며 별도 구조 예산 검사는 없습니다.
 staticcheck도 golangci-lint에 포함된 판본으로 한 번만 실행하며 별도 staticcheck 실행은 두지 않습니다.
 
+Rust 작업공간(저장소 루트 `Cargo.toml`, Go 모듈과 같은 디렉터리의 크레이트)은 `scripts/ci/rust-gate.sh`가 검사합니다.
+`cargo fmt --check`, `cargo-clippy-gate.py`(패키지별 기본 기능과 전체 기능, 경고 0, `.rs` 파일 800줄 한도),
+일회용 PostgreSQL에 대한 `cargo test --workspace --locked` 순서입니다. PostgreSQL은 고정 이미지를 rootless Podman으로
+127.0.0.1 임의 포트에 띄우고, 실행마다 만든 비밀번호를 출력하지 않으며, 종료·중단 때 컨테이너를 지웁니다.
+서버는 실행마다 만든 일회용 CA로 서명한 `localhost` 인증서로 TLS를 켜고, 시험은 `HOLOLIVE_TEST_POSTGRES_URL`과
+`HOLOLIVE_TEST_POSTGRES_CA`로 접속 정보와 CA를, `HOLOLIVE_TEST_POSTGRES_SOCKET_DIR`로 유닉스 소켓 디렉터리를 받습니다.
+인증서와 소켓 디렉터리도 종료 때 지웁니다. 게이트는 서버의 `postgres` DB에 `ci_ephemeral_sentinel` 토큰을 심고
+`HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN`으로 넘깁니다. 시험은 이 토큰이 맞을 때만 역할과 DB를 만들고 지우며, 토큰 없이
+다른 서버를 쓰려면 전용 일회용 서버라는 뜻으로 `HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL=true`를 줘야 합니다.
+`--audit`은 `cargo audit`과 `cargo deny`를 실행합니다. pre-push는 Rust 입력이나 `hololive/`가 바뀌면 게이트를,
+의존성 점검 단계에서 `--audit`을 실행하고, 원격 `rust` job도 같은 스크립트를 실행하며 `fast-gate`가 그 결과를 요구합니다.
+
 로컬 제품 Go 검증과 PR matrix는 race 시험을 실행합니다. 변경 범위에 선택된 제품 모듈의 `GOWORK=off` vet는 게시된 의존성을, workspace의 golangci-lint·NilAway는 형제 checkout을 검사하므로 둘을 유지합니다. 표준 라이브러리만 사용하는 스크립트 시험 모듈은 별도 canonical vet를 반복하지 않고 기본 `go test` vet로 검사합니다.
 `go-test-nonrace.sh`는 일반 빌드에만 포함된 시험 파일이 있는 패키지에서 Go에 등록된 Test·Example·Fuzz를 비교합니다. 양쪽에 서로 다른 전용 파일이 있으면 같은 이름도 의미가 다를 수 있으므로 해당 패키지는 일반 모드로 전부 실행합니다.
 collector의 CGO 비활성 전체 시험과 race 전체 시험은 유지합니다. 제품 패키지의 파일 구성이 같아도 표준 라이브러리나 외부 의존성에서 선택되는 CGO·race 구현은 다를 수 있으므로 두 실행을 같은 검사로 취급하지 않습니다. CGO 비활성 시험의 JSON 결과에서 실패·panic·예상 밖 skip을 검사하며 운영 바이너리의 CGO 비활성 빌드도 유지합니다.
@@ -43,12 +55,13 @@ Go 판본은 `go.work`가, 외부 소스는 workflow의 checkout SHA가 정합�
 | 검사 | 스크립트 | 실패 조건 |
 |---|---|---|
 | native 실행 권한 | golangci-lint `depguard` `hololive-native-exec` 규칙(iris-stack `tools/lint/golangci.template.yml`) | hololive-api나 shared template 실행기의 비시험 파일이 `os/exec`·`plugin`을 import함 |
-| SQL 안전 정책 | `check-sql-ownership.sh`·`.py` | 런타임 DDL, wildcard projection, 불완전 쿼리, lease·조회 시계 위반 또는 재관측 INSERT의 기존 발송 상태 덮어쓰기 |
+| SQL 안전 정책 | `check-sql-ownership.sh`·`.py`(Go·Rust 비시험 소스의 문자열 리터럴과 SQL 파일) | 런타임 DDL, wildcard projection, 불완전 쿼리, lease·조회 시계 위반 또는 재관측 INSERT의 기존 발송 상태 덮어쓰기 |
 | 네트워크 경계 | `check-topology-parity.sh` | 호스트 주소와 방화벽·DB·ingress·중앙 Quadlet·collector Podman unit 설정 불일치 |
 | 비밀 유출 | `check-tracked-local-artifacts.sh`·`scripts/refactor/grep-sensitive-logs.sh` | 비밀·운영 산출물 추적 또는 인증 값·응답 원문 로깅 |
 | 의존성 정책 | `scripts/ci/check-production-go-workspace.sh`·`check-recurring-security-scan-contract.sh`·`check-go-image-vex.jq` | 비고정 외부 모듈, 운영 이미지 스캔 목록 누락 또는 부정확한 VEX 면제 |
 | DB 용량 | `scripts/ci/check-postgres-capacity.sh`(예산 산식은 배포 preflight와 같은 `scripts/deploy/lib/postgres-capacity.sh`) | pool·예약 connection과 PostgreSQL 용량 불일치 |
 | 빌드·시험 | `scripts/ci/check-gofmt.sh`·`check-go-test-json.py` | 포맷 위반 또는 실패·panic·예상 밖 skip |
+| Rust 작업공간 | `scripts/ci/rust-gate.sh`·`cargo-clippy-gate.py` | 포맷 위반, Clippy 경고, 800줄 넘는 `.rs` 파일, 시험 실패, 취약점·라이선스·중복 의존성 위반 |
 
 import 위치·심볼 이름만 고정하던 shared-go·notification egress 소유권 검사는 제거했습니다.
 Go `internal` 경계와 실제 발송·저장 동작 시험을 유지하며, 제거한 이름을 찾는 별도 검사는 두지 않습니다.

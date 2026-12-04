@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 usage() {
-  echo "usage: $0 <module> <tidy|vet|race|test-prod|build-prod>" >&2
+  echo "usage: $0 <module> <tidy|vet|race|test-prod>" >&2
   exit 2
 }
 
@@ -23,7 +23,7 @@ case "${module}" in
 esac
 
 case "${stage}" in
-  tidy|vet|race|test-prod|build-prod)
+  tidy|vet|race|test-prod)
     ;;
   *)
     echo "unsupported public PR stage: ${stage}" >&2
@@ -31,9 +31,9 @@ case "${stage}" in
     ;;
 esac
 
-if [[ "${stage}" == "test-prod" || "${stage}" == "build-prod" ]]; then
+if [[ "${stage}" == "test-prod" ]]; then
   if [[ "${module}" != "hololive/hololive-collector" ]]; then
-    echo "test-prod and build-prod are only valid for hololive/hololive-collector" >&2
+    echo "test-prod is only valid for hololive/hololive-collector" >&2
     exit 2
   fi
   . "${SCRIPT_DIR}/python-runtime.sh"
@@ -119,37 +119,5 @@ case "${stage}" in
       tail -n 400 "${jsonl}" >&2
       exit 1
     fi
-    ;;
-  build-prod)
-    export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-mod=readonly"
-    if [[ -n "${RUNNER_TEMP:-}" ]]; then
-      [[ "${RUNNER_TEMP}" == /* ]] || {
-        echo "RUNNER_TEMP must be an absolute path" >&2
-        exit 1
-      }
-      work_root="${RUNNER_TEMP}"
-      mkdir -p "${work_root}"
-    else
-      work_root="$(mktemp -d)"
-      trap 'rm -rf "${work_root}"' EXIT
-    fi
-    out_dir="${work_root}/collector-build-prod"
-    mkdir -p "${out_dir}"
-    revision="$(git -C "${ROOT_DIR}" rev-parse --verify 'HEAD^{commit}')"
-    version="${HOLO_BOT_VERSION:-$(git -C "${ROOT_DIR}" rev-parse --short=12 HEAD)}"
-    echo "[public-pr] module=${module} build-hololive-collector-go.sh version=${version} revision=${revision}"
-    sh "${ROOT_DIR}/scripts/build/build-hololive-collector-go.sh" \
-      --output-dir "${out_dir}" \
-      --version "${version}" \
-      --revision "${revision}" \
-      --goos linux \
-      --goarch amd64 \
-      --goamd64 v1
-    sh "${ROOT_DIR}/scripts/build/check-hololive-collector-go-artifact.sh" "${out_dir}" \
-      --version "${version}" \
-      --revision "${revision}" \
-      --goos linux \
-      --goarch amd64 \
-      --goamd64 v1
     ;;
 esac

@@ -139,6 +139,11 @@ run_content_gates() {
   bash scripts/ci/verify-tools.sh scan
   echo "[pre-push] formal verification (TLC, Lean)"
   bash scripts/ci/verify-tools.sh formal
+  if inputs_changed Cargo.toml Cargo.lock clippy.toml rustfmt.toml rust-toolchain.toml deny.toml hololive \
+    scripts/ci/rust-gate.sh scripts/ci/lib/ephemeral-postgres.sh scripts/ci/cargo-clippy-gate.py; then
+    echo "[pre-push] Rust workspace (fmt, clippy, tests against ephemeral PostgreSQL)"
+    bash scripts/ci/rust-gate.sh
+  fi
 
   if inputs_changed deploy/quadlet; then
     QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
@@ -169,6 +174,8 @@ run_dependency_hygiene() {
     echo "[pre-push] dependency hygiene: ${module}"
     (cd "${module}" && GOWORK=off "${govulncheck_bin}" ./...)
   done
+  echo "[pre-push] dependency hygiene: Rust workspace"
+  bash scripts/ci/rust-gate.sh --audit
 }
 
 echo "════════════════════════════════════════"

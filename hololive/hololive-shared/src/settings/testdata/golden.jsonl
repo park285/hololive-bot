@@ -1,0 +1,326 @@
+{"err":null,"fn":"required_positive_int","ok":7,"value":null}
+{"err":null,"fn":"required_seconds","ok":2000000000,"value":null}
+{"err":null,"fn":"required_millis","ok":1500000000,"value":null}
+{"err":null,"fn":"strict_seconds","ok":90000000000,"value":null}
+{"err":null,"fn":"strict_millis","ok":1500000000,"value":null}
+{"err":null,"fn":"strict_int","ok":3,"value":null}
+{"err":"CFGREC_VALUE must be a positive integer","fn":"required_positive_int","ok":0,"value":""}
+{"err":"CFGREC_VALUE must be a positive duration","fn":"required_seconds","ok":0,"value":""}
+{"err":"CFGREC_VALUE must be a positive duration","fn":"required_millis","ok":0,"value":""}
+{"err":null,"fn":"strict_seconds","ok":90000000000,"value":""}
+{"err":null,"fn":"strict_millis","ok":1500000000,"value":""}
+{"err":null,"fn":"strict_int","ok":3,"value":""}
+{"err":"CFGREC_VALUE must be a positive integer","fn":"required_positive_int","ok":0,"value":" "}
+{"err":"CFGREC_VALUE must be a positive duration","fn":"required_seconds","ok":0,"value":" "}
+{"err":"CFGREC_VALUE must be a positive duration","fn":"required_millis","ok":0,"value":" "}
+{"err":null,"fn":"strict_seconds","ok":90000000000,"value":" "}
+{"err":null,"fn":"strict_millis","ok":1500000000,"value":" "}
+{"err":null,"fn":"strict_int","ok":3,"value":" "}
+{"err":"read int env: envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"required_positive_int","ok":0,"value":"abc"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_seconds","ok":0,"value":"abc"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_millis","ok":0,"value":"abc"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_seconds","ok":0,"value":"abc"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_millis","ok":0,"value":"abc"}
+{"err":"envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"strict_int","ok":0,"value":"abc"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_positive_int","ok":0,"value":"0"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_seconds","ok":0,"value":"0"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_millis","ok":0,"value":"0"}
+{"err":null,"fn":"strict_seconds","ok":0,"value":"0"}
+{"err":null,"fn":"strict_millis","ok":0,"value":"0"}
+{"err":null,"fn":"strict_int","ok":0,"value":"0"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_positive_int","ok":0,"value":"-1"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_seconds","ok":0,"value":"-1"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_millis","ok":0,"value":"-1"}
+{"err":null,"fn":"strict_seconds","ok":-1000000000,"value":"-1"}
+{"err":null,"fn":"strict_millis","ok":-1000000,"value":"-1"}
+{"err":null,"fn":"strict_int","ok":-1,"value":"-1"}
+{"err":null,"fn":"required_positive_int","ok":5,"value":"5"}
+{"err":null,"fn":"required_seconds","ok":5000000000,"value":"5"}
+{"err":null,"fn":"required_millis","ok":5000000,"value":"5"}
+{"err":null,"fn":"strict_seconds","ok":5000000000,"value":"5"}
+{"err":null,"fn":"strict_millis","ok":5000000,"value":"5"}
+{"err":null,"fn":"strict_int","ok":5,"value":"5"}
+{"err":null,"fn":"required_positive_int","ok":5,"value":"+5"}
+{"err":null,"fn":"required_seconds","ok":5000000000,"value":"+5"}
+{"err":null,"fn":"required_millis","ok":5000000,"value":"+5"}
+{"err":null,"fn":"strict_seconds","ok":5000000000,"value":"+5"}
+{"err":null,"fn":"strict_millis","ok":5000000,"value":"+5"}
+{"err":null,"fn":"strict_int","ok":5,"value":"+5"}
+{"err":null,"fn":"required_positive_int","ok":7,"value":"007"}
+{"err":null,"fn":"required_seconds","ok":7000000000,"value":"007"}
+{"err":null,"fn":"required_millis","ok":7000000,"value":"007"}
+{"err":null,"fn":"strict_seconds","ok":7000000000,"value":"007"}
+{"err":null,"fn":"strict_millis","ok":7000000,"value":"007"}
+{"err":null,"fn":"strict_int","ok":7,"value":"007"}
+{"err":null,"fn":"required_positive_int","ok":12,"value":" 12 "}
+{"err":null,"fn":"required_seconds","ok":12000000000,"value":" 12 "}
+{"err":null,"fn":"required_millis","ok":12000000,"value":" 12 "}
+{"err":null,"fn":"strict_seconds","ok":12000000000,"value":" 12 "}
+{"err":null,"fn":"strict_millis","ok":12000000,"value":" 12 "}
+{"err":null,"fn":"strict_int","ok":12,"value":" 12 "}
+{"err":"read int env: envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"required_positive_int","ok":0,"value":"5_0"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_seconds","ok":0,"value":"5_0"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_millis","ok":0,"value":"5_0"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_seconds","ok":0,"value":"5_0"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_millis","ok":0,"value":"5_0"}
+{"err":"envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"strict_int","ok":0,"value":"5_0"}
+{"err":"read int env: envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"required_positive_int","ok":0,"value":"0x10"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_seconds","ok":0,"value":"0x10"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_millis","ok":0,"value":"0x10"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_seconds","ok":0,"value":"0x10"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_millis","ok":0,"value":"0x10"}
+{"err":"envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"strict_int","ok":0,"value":"0x10"}
+{"err":"read int env: envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"required_positive_int","ok":0,"value":"1e3"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_seconds","ok":0,"value":"1e3"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"required_millis","ok":0,"value":"1e3"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_seconds","ok":0,"value":"1e3"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (invalid syntax)","fn":"strict_millis","ok":0,"value":"1e3"}
+{"err":"envutil: invalid int env CFGREC_VALUE (invalid syntax)","fn":"strict_int","ok":0,"value":"1e3"}
+{"err":null,"fn":"required_positive_int","ok":9223372036,"value":"9223372036"}
+{"err":null,"fn":"required_seconds","ok":9223372036000000000,"value":"9223372036"}
+{"err":null,"fn":"required_millis","ok":9223372036000000,"value":"9223372036"}
+{"err":null,"fn":"strict_seconds","ok":9223372036000000000,"value":"9223372036"}
+{"err":null,"fn":"strict_millis","ok":9223372036000000,"value":"9223372036"}
+{"err":null,"fn":"strict_int","ok":9223372036,"value":"9223372036"}
+{"err":null,"fn":"required_positive_int","ok":9223372037,"value":"9223372037"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_seconds","ok":0,"value":"9223372037"}
+{"err":null,"fn":"required_millis","ok":9223372037000000,"value":"9223372037"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_seconds","ok":0,"value":"9223372037"}
+{"err":null,"fn":"strict_millis","ok":9223372037000000,"value":"9223372037"}
+{"err":null,"fn":"strict_int","ok":9223372037,"value":"9223372037"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_positive_int","ok":0,"value":"-9223372036"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_seconds","ok":0,"value":"-9223372036"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_millis","ok":0,"value":"-9223372036"}
+{"err":null,"fn":"strict_seconds","ok":-9223372036000000000,"value":"-9223372036"}
+{"err":null,"fn":"strict_millis","ok":-9223372036000000,"value":"-9223372036"}
+{"err":null,"fn":"strict_int","ok":-9223372036,"value":"-9223372036"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_positive_int","ok":0,"value":"-9223372037"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_seconds","ok":0,"value":"-9223372037"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_millis","ok":0,"value":"-9223372037"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_seconds","ok":0,"value":"-9223372037"}
+{"err":null,"fn":"strict_millis","ok":-9223372037000000,"value":"-9223372037"}
+{"err":null,"fn":"strict_int","ok":-9223372037,"value":"-9223372037"}
+{"err":null,"fn":"required_positive_int","ok":9223372036854,"value":"9223372036854"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_seconds","ok":0,"value":"9223372036854"}
+{"err":null,"fn":"required_millis","ok":9223372036854000000,"value":"9223372036854"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_seconds","ok":0,"value":"9223372036854"}
+{"err":null,"fn":"strict_millis","ok":9223372036854000000,"value":"9223372036854"}
+{"err":null,"fn":"strict_int","ok":9223372036854,"value":"9223372036854"}
+{"err":null,"fn":"required_positive_int","ok":9223372036855,"value":"9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_seconds","ok":0,"value":"9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_millis","ok":0,"value":"9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_seconds","ok":0,"value":"9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_millis","ok":0,"value":"9223372036855"}
+{"err":null,"fn":"strict_int","ok":9223372036855,"value":"9223372036855"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_positive_int","ok":0,"value":"-9223372036854"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_seconds","ok":0,"value":"-9223372036854"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_millis","ok":0,"value":"-9223372036854"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_seconds","ok":0,"value":"-9223372036854"}
+{"err":null,"fn":"strict_millis","ok":-9223372036854000000,"value":"-9223372036854"}
+{"err":null,"fn":"strict_int","ok":-9223372036854,"value":"-9223372036854"}
+{"err":"CFGREC_VALUE must be positive","fn":"required_positive_int","ok":0,"value":"-9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_seconds","ok":0,"value":"-9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_millis","ok":0,"value":"-9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_seconds","ok":0,"value":"-9223372036855"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_millis","ok":0,"value":"-9223372036855"}
+{"err":null,"fn":"strict_int","ok":-9223372036855,"value":"-9223372036855"}
+{"err":null,"fn":"required_positive_int","ok":9223372036854775807,"value":"9223372036854775807"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_seconds","ok":0,"value":"9223372036854775807"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"required_millis","ok":0,"value":"9223372036854775807"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_seconds","ok":0,"value":"9223372036854775807"}
+{"err":"parse environment variable CFGREC_VALUE as duration: value is out of range","fn":"strict_millis","ok":0,"value":"9223372036854775807"}
+{"err":null,"fn":"strict_int","ok":9223372036854775807,"value":"9223372036854775807"}
+{"err":"read int env: envutil: invalid int env CFGREC_VALUE (value out of range)","fn":"required_positive_int","ok":0,"value":"9223372036854775808"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"required_seconds","ok":0,"value":"9223372036854775808"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"required_millis","ok":0,"value":"9223372036854775808"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"strict_seconds","ok":0,"value":"9223372036854775808"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"strict_millis","ok":0,"value":"9223372036854775808"}
+{"err":"envutil: invalid int env CFGREC_VALUE (value out of range)","fn":"strict_int","ok":0,"value":"9223372036854775808"}
+{"err":"read int env: envutil: invalid int env CFGREC_VALUE (value out of range)","fn":"required_positive_int","ok":0,"value":"-9223372036854775809"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"required_seconds","ok":0,"value":"-9223372036854775809"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"required_millis","ok":0,"value":"-9223372036854775809"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"strict_seconds","ok":0,"value":"-9223372036854775809"}
+{"err":"read int64 env: envutil: invalid int64 env CFGREC_VALUE (value out of range)","fn":"strict_millis","ok":0,"value":"-9223372036854775809"}
+{"err":"envutil: invalid int env CFGREC_VALUE (value out of range)","fn":"strict_int","ok":0,"value":"-9223372036854775809"}
+{"env":{},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":":30001","h3_cert_file":"","h3_key_file":"","http_transports":["h3"],"metrics_addr":"","port":30001,"pprof_addr":"","short_link_addr":""},"validate":"validate H3 transport files: HOLOLIVE_H3_CERT_FILE is required when h3 transport is enabled"}
+{"env":{"SERVER_PORT":"abc"},"err":"load server config: envutil: invalid int env SERVER_PORT (invalid syntax)","fn":"server"}
+{"env":{"HOLOLIVE_HTTP_TRANSPORTS":"grpc","SERVER_PORT":"abc"},"err":"load server config: envutil: invalid int env SERVER_PORT (invalid syntax)","fn":"server"}
+{"env":{"HOLOLIVE_H3_CERT_FILE":" /c.pem ","HOLOLIVE_H3_KEY_FILE":"/k.pem","SERVER_PORT":"4000"},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":":4000","h3_cert_file":"/c.pem","h3_key_file":"/k.pem","http_transports":["h3"],"metrics_addr":"","port":4000,"pprof_addr":"","short_link_addr":""},"validate":null}
+{"env":{"HOLOLIVE_H3_CERT_FILE":"/c","HOLOLIVE_H3_KEY_FILE":"/k","HOLOLIVE_HTTP_TRANSPORTS":"h3,grpc"},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":":30001","h3_cert_file":"/c","h3_key_file":"/k","http_transports":["h3","grpc"],"metrics_addr":"","port":30001,"pprof_addr":"","short_link_addr":""},"validate":"validate server HTTP transport names: unsupported HOLOLIVE_HTTP_TRANSPORTS value: grpc"}
+{"env":{"HOLOLIVE_H3_CERT_FILE":"/c","HOLOLIVE_H3_KEY_FILE":"/k","HOLOLIVE_HTTP_TRANSPORTS":" QUIC , "},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":":30001","h3_cert_file":"/c","h3_key_file":"/k","http_transports":["QUIC"],"metrics_addr":"","port":30001,"pprof_addr":"","short_link_addr":""},"validate":null}
+{"env":{"HOLOLIVE_H3_CERT_FILE":"/c","HOLOLIVE_HTTP_TRANSPORTS":","},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":":30001","h3_cert_file":"/c","h3_key_file":"","http_transports":[],"metrics_addr":"","port":30001,"pprof_addr":"","short_link_addr":""},"validate":"validate H3 transport files: HOLOLIVE_H3_KEY_FILE is required when h3 transport is enabled"}
+{"env":{"HOLOLIVE_H3_ADDR":" ","HOLOLIVE_H3_CERT_FILE":"/c","HOLOLIVE_H3_KEY_FILE":"/k","HOLOLIVE_HTTP_TRANSPORTS":"HTTP/3"},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":":30001","h3_cert_file":"/c","h3_key_file":"/k","http_transports":["HTTP/3"],"metrics_addr":"","port":30001,"pprof_addr":"","short_link_addr":""},"validate":null}
+{"env":{"HOLOLIVE_H3_ADDR":"127.0.0.1:1","HOLOLIVE_H3_CERT_FILE":"/c","HOLOLIVE_HTTP_TRANSPORTS":"http3"},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":"127.0.0.1:1","h3_cert_file":"/c","h3_key_file":"","http_transports":["http3"],"metrics_addr":"","port":30001,"pprof_addr":"","short_link_addr":""},"validate":"validate H3 transport files: HOLOLIVE_H3_KEY_FILE is required when h3 transport is enabled"}
+{"env":{"HOLOLIVE_METRICS_ADDR":" :9100 ","HOLOLIVE_PPROF_ADDR":"127.0.0.1:6060","HOLOLIVE_SHORT_LINK_ADDR":" :8080"},"err":null,"fn":"server","ok":{"api_key":"fixture-key","h3_addr":":30001","h3_cert_file":"","h3_key_file":"","http_transports":["h3"],"metrics_addr":":9100","port":30001,"pprof_addr":"127.0.0.1:6060","short_link_addr":":8080"},"validate":"validate H3 transport files: HOLOLIVE_H3_CERT_FILE is required when h3 transport is enabled"}
+{"egress":"","err":null,"fn":"egress","scheduler":""}
+{"egress":"","err":null,"fn":"egress","scheduler":"off"}
+{"egress":"","err":null,"fn":"egress","scheduler":"OFF"}
+{"egress":"","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=owner","fn":"egress","scheduler":"owner"}
+{"egress":"","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=Owner","fn":"egress","scheduler":"Owner"}
+{"egress":"","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=producer","fn":"egress","scheduler":"producer"}
+{"egress":"","err":"collector must not run the alarm scheduler role; NOTIFICATION_SCHEDULER_ROLE=worker is reserved for alarm-worker","fn":"egress","scheduler":"worker"}
+{"egress":"","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=sideways","fn":"egress","scheduler":"sideways"}
+{"egress":"","err":"unsupported NOTIFICATION_SCHEDULER_ROLE= off","fn":"egress","scheduler":" off"}
+{"err":"collector production requires NOTIFICATION_EGRESS_ROLE=off","fn":"require_role","value":""}
+{"egress":"off","err":null,"fn":"egress","scheduler":""}
+{"egress":"off","err":null,"fn":"egress","scheduler":"off"}
+{"egress":"off","err":null,"fn":"egress","scheduler":"OFF"}
+{"egress":"off","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=owner","fn":"egress","scheduler":"owner"}
+{"egress":"off","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=Owner","fn":"egress","scheduler":"Owner"}
+{"egress":"off","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=producer","fn":"egress","scheduler":"producer"}
+{"egress":"off","err":"collector must not run the alarm scheduler role; NOTIFICATION_SCHEDULER_ROLE=worker is reserved for alarm-worker","fn":"egress","scheduler":"worker"}
+{"egress":"off","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=sideways","fn":"egress","scheduler":"sideways"}
+{"egress":"off","err":"unsupported NOTIFICATION_SCHEDULER_ROLE= off","fn":"egress","scheduler":" off"}
+{"err":null,"fn":"require_role","value":"off"}
+{"egress":"OFF","err":null,"fn":"egress","scheduler":""}
+{"egress":"OFF","err":null,"fn":"egress","scheduler":"off"}
+{"egress":"OFF","err":null,"fn":"egress","scheduler":"OFF"}
+{"egress":"OFF","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=owner","fn":"egress","scheduler":"owner"}
+{"egress":"OFF","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=Owner","fn":"egress","scheduler":"Owner"}
+{"egress":"OFF","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=producer","fn":"egress","scheduler":"producer"}
+{"egress":"OFF","err":"collector must not run the alarm scheduler role; NOTIFICATION_SCHEDULER_ROLE=worker is reserved for alarm-worker","fn":"egress","scheduler":"worker"}
+{"egress":"OFF","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=sideways","fn":"egress","scheduler":"sideways"}
+{"egress":"OFF","err":"unsupported NOTIFICATION_SCHEDULER_ROLE= off","fn":"egress","scheduler":" off"}
+{"err":null,"fn":"require_role","value":"OFF"}
+{"egress":"owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":""}
+{"egress":"owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":"off"}
+{"egress":"owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":"OFF"}
+{"egress":"owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=owner","fn":"egress","scheduler":"owner"}
+{"egress":"owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=Owner","fn":"egress","scheduler":"Owner"}
+{"egress":"owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=producer","fn":"egress","scheduler":"producer"}
+{"egress":"owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":"worker"}
+{"egress":"owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=sideways","fn":"egress","scheduler":"sideways"}
+{"egress":"owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE= off","fn":"egress","scheduler":" off"}
+{"err":"collector production requires NOTIFICATION_EGRESS_ROLE=off","fn":"require_role","value":"owner"}
+{"egress":"Owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":""}
+{"egress":"Owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":"off"}
+{"egress":"Owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":"OFF"}
+{"egress":"Owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=owner","fn":"egress","scheduler":"owner"}
+{"egress":"Owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=Owner","fn":"egress","scheduler":"Owner"}
+{"egress":"Owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=producer","fn":"egress","scheduler":"producer"}
+{"egress":"Owner","err":"collector must not own proactive notification egress; NOTIFICATION_EGRESS_ROLE=owner is reserved for alarm-worker","fn":"egress","scheduler":"worker"}
+{"egress":"Owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=sideways","fn":"egress","scheduler":"sideways"}
+{"egress":"Owner","err":"unsupported NOTIFICATION_SCHEDULER_ROLE= off","fn":"egress","scheduler":" off"}
+{"err":"collector production requires NOTIFICATION_EGRESS_ROLE=off","fn":"require_role","value":"Owner"}
+{"egress":"producer","err":null,"fn":"egress","scheduler":""}
+{"egress":"producer","err":null,"fn":"egress","scheduler":"off"}
+{"egress":"producer","err":null,"fn":"egress","scheduler":"OFF"}
+{"egress":"producer","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=owner","fn":"egress","scheduler":"owner"}
+{"egress":"producer","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=Owner","fn":"egress","scheduler":"Owner"}
+{"egress":"producer","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=producer","fn":"egress","scheduler":"producer"}
+{"egress":"producer","err":"collector must not run the alarm scheduler role; NOTIFICATION_SCHEDULER_ROLE=worker is reserved for alarm-worker","fn":"egress","scheduler":"worker"}
+{"egress":"producer","err":"unsupported NOTIFICATION_SCHEDULER_ROLE=sideways","fn":"egress","scheduler":"sideways"}
+{"egress":"producer","err":"unsupported NOTIFICATION_SCHEDULER_ROLE= off","fn":"egress","scheduler":" off"}
+{"err":"collector production requires NOTIFICATION_EGRESS_ROLE=off","fn":"require_role","value":"producer"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":""}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":"off"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":"OFF"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":"owner"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":"Owner"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":"producer"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":"worker"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":"sideways"}
+{"egress":"worker","err":"unsupported NOTIFICATION_EGRESS_ROLE=worker","fn":"egress","scheduler":" off"}
+{"err":"collector production requires NOTIFICATION_EGRESS_ROLE=off","fn":"require_role","value":"worker"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":""}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":"off"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":"OFF"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":"owner"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":"Owner"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":"producer"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":"worker"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":"sideways"}
+{"egress":"sideways","err":"unsupported NOTIFICATION_EGRESS_ROLE=sideways","fn":"egress","scheduler":" off"}
+{"err":"collector production requires NOTIFICATION_EGRESS_ROLE=off","fn":"require_role","value":"sideways"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":""}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":"off"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":"OFF"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":"owner"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":"Owner"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":"producer"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":"worker"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":"sideways"}
+{"egress":" off","err":"unsupported NOTIFICATION_EGRESS_ROLE= off","fn":"egress","scheduler":" off"}
+{"err":"collector production requires NOTIFICATION_EGRESS_ROLE=off","fn":"require_role","value":" off"}
+{"environment":"","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":""}
+{"environment":"","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":" "}
+{"environment":"","err":null,"fn":"ssl","mode":"disable"}
+{"environment":"","err":null,"fn":"ssl","mode":"allow"}
+{"environment":"","err":null,"fn":"ssl","mode":"prefer"}
+{"environment":"","err":null,"fn":"ssl","mode":"require"}
+{"environment":"","err":null,"fn":"ssl","mode":"verify-ca"}
+{"environment":"","err":null,"fn":"ssl","mode":"verify-full"}
+{"environment":"","err":null,"fn":"ssl","mode":" Verify-Full "}
+{"environment":"","err":"invalid POSTGRES_SSLMODE: bogus","fn":"ssl","mode":"bogus"}
+{"environment":"development","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":""}
+{"environment":"development","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":" "}
+{"environment":"development","err":null,"fn":"ssl","mode":"disable"}
+{"environment":"development","err":null,"fn":"ssl","mode":"allow"}
+{"environment":"development","err":null,"fn":"ssl","mode":"prefer"}
+{"environment":"development","err":null,"fn":"ssl","mode":"require"}
+{"environment":"development","err":null,"fn":"ssl","mode":"verify-ca"}
+{"environment":"development","err":null,"fn":"ssl","mode":"verify-full"}
+{"environment":"development","err":null,"fn":"ssl","mode":" Verify-Full "}
+{"environment":"development","err":"invalid POSTGRES_SSLMODE: bogus","fn":"ssl","mode":"bogus"}
+{"environment":"production","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":""}
+{"environment":"production","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":" "}
+{"environment":"production","err":"POSTGRES_SSLMODE=disable is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"disable"}
+{"environment":"production","err":"POSTGRES_SSLMODE=allow is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"allow"}
+{"environment":"production","err":"POSTGRES_SSLMODE=prefer is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"prefer"}
+{"environment":"production","err":"POSTGRES_SSLMODE=require is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"require"}
+{"environment":"production","err":"POSTGRES_SSLMODE=verify-ca is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"verify-ca"}
+{"environment":"production","err":null,"fn":"ssl","mode":"verify-full"}
+{"environment":"production","err":null,"fn":"ssl","mode":" Verify-Full "}
+{"environment":"production","err":"invalid POSTGRES_SSLMODE: bogus","fn":"ssl","mode":"bogus"}
+{"environment":" PRODUCTION ","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":""}
+{"environment":" PRODUCTION ","err":"POSTGRES_SSLMODE is required","fn":"ssl","mode":" "}
+{"environment":" PRODUCTION ","err":"POSTGRES_SSLMODE=disable is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"disable"}
+{"environment":" PRODUCTION ","err":"POSTGRES_SSLMODE=allow is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"allow"}
+{"environment":" PRODUCTION ","err":"POSTGRES_SSLMODE=prefer is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"prefer"}
+{"environment":" PRODUCTION ","err":"POSTGRES_SSLMODE=require is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"require"}
+{"environment":" PRODUCTION ","err":"POSTGRES_SSLMODE=verify-ca is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT","fn":"ssl","mode":"verify-ca"}
+{"environment":" PRODUCTION ","err":null,"fn":"ssl","mode":"verify-full"}
+{"environment":" PRODUCTION ","err":null,"fn":"ssl","mode":" Verify-Full "}
+{"environment":" PRODUCTION ","err":"invalid POSTGRES_SSLMODE: bogus","fn":"ssl","mode":"bogus"}
+{"err":null,"fn":"base_url","value":"https://schedule.hololive.tv"}
+{"err":null,"fn":"base_url","value":" https://schedule.example/ "}
+{"err":null,"fn":"base_url","value":"HTTPS://Schedule.Example"}
+{"err":null,"fn":"base_url","value":"https://schedule.example:8443"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must be an HTTPS origin","fn":"base_url","value":"http://schedule.example"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must be an HTTPS origin","fn":"base_url","value":""}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must be an HTTPS origin","fn":"base_url","value":"schedule.example"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must be an HTTPS origin","fn":"base_url","value":"https:schedule.example"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must be an HTTPS origin","fn":"base_url","value":"https://"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must be an HTTPS origin","fn":"base_url","value":"https:///path"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must not contain userinfo or path","fn":"base_url","value":"https://user@schedule.example"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must not contain userinfo or path","fn":"base_url","value":"https://user:pw@schedule.example"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must not contain userinfo or path","fn":"base_url","value":"https://schedule.example/api"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must not contain userinfo or path","fn":"base_url","value":"https://schedule.example//"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must not contain query or fragment","fn":"base_url","value":"https://schedule.example?mode=x"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must not contain query or fragment","fn":"base_url","value":"https://schedule.example/#frag"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must not contain userinfo or path","fn":"base_url","value":"https://schedule.example/api?x=1"}
+{"err":"OFFICIAL_SCHEDULE_BASE_URL must be an HTTPS origin","fn":"base_url","value":"ftp://schedule.example"}
+{"err":"HOLODEX_API_KEY is required","fn":"holodex_key","value":""}
+{"err":"HOLODEX_API_KEY is required","fn":"holodex_key","value":" "}
+{"err":null,"fn":"holodex_key","value":"fixture"}
+{"fn":"duration","nanos":0,"text":"0s"}
+{"fn":"duration","nanos":1,"text":"1ns"}
+{"fn":"duration","nanos":999,"text":"999ns"}
+{"fn":"duration","nanos":1000,"text":"1µs"}
+{"fn":"duration","nanos":1500,"text":"1.5µs"}
+{"fn":"duration","nanos":999999,"text":"999.999µs"}
+{"fn":"duration","nanos":1000000,"text":"1ms"}
+{"fn":"duration","nanos":1250000,"text":"1.25ms"}
+{"fn":"duration","nanos":100000000,"text":"100ms"}
+{"fn":"duration","nanos":999999999,"text":"999.999999ms"}
+{"fn":"duration","nanos":1000000000,"text":"1s"}
+{"fn":"duration","nanos":1500000000,"text":"1.5s"}
+{"fn":"duration","nanos":59999999999,"text":"59.999999999s"}
+{"fn":"duration","nanos":60000000000,"text":"1m0s"}
+{"fn":"duration","nanos":61000000001,"text":"1m1.000000001s"}
+{"fn":"duration","nanos":600000000000,"text":"10m0s"}
+{"fn":"duration","nanos":3599999999999,"text":"59m59.999999999s"}
+{"fn":"duration","nanos":3600000000000,"text":"1h0m0s"}
+{"fn":"duration","nanos":3661000000000,"text":"1h1m1s"}
+{"fn":"duration","nanos":90061000000001,"text":"25h1m1.000000001s"}
+{"fn":"duration","nanos":9223372036854775807,"text":"2562047h47m16.854775807s"}

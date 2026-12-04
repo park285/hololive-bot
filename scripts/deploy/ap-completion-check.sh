@@ -71,7 +71,7 @@ if [[ "$po_expected_presence" == present ]]; then
   systemctl is-active --quiet "$po_socket"
   po_issuer_active
   po_wait_ready "$current_link"
-  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert (m["source_revision"],m["version"],m["go"]["goarch"]) == (open(sys.argv[2]).read().strip(),open(sys.argv[3]).read().strip(),"amd64")' \
+  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert (m["source_revision"],m["version"],m.get("architecture") or m.get("go",{}).get("goarch")) == (open(sys.argv[2]).read().strip(),open(sys.argv[3]).read().strip(),"amd64")' \
     "$current_link/manifest.json" "$current_link/po-sandbox/revision" "$current_link/po-sandbox/version"
 else
   [[ "$(sudo -n cat "$current_link/rollback-contract/po-unit-presence")" == absent ]]

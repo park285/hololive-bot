@@ -1,0 +1,310 @@
+mod cycle;
+mod discovery;
+mod polls;
+mod queue;
+mod streaks;
+#[cfg(test)]
+mod tests;
+
+use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use tokio::task::JoinSet;
+use tokio::time::{Instant, timeout};
+use tokio_util::sync::CancellationToken;
+use workercontract::{AdmissionResult, DiscardReason};
+
+use self::polls::Polls;
+use self::queue::Queue;
+use self::streaks::Streaks;
+use super::{Enqueue, Executor, FatalPhase};
+use crate::collecterr::CollectError;
+use crate::collection::JobKind;
+use crate::joblease::{self, CandidatePage, CandidateRequest, JobSpec};
+
+pub trait CandidateSource: Send + Sync + 'static {
+    fn current_generation(&self) -> impl Future<Output = Result<i64, joblease::Error>> + Send;
+
+    fn candidates(
+        &self,
+        request: &CandidateRequest<'_>,
+    ) -> impl Future<Output = Result<CandidatePage, joblease::Error>> + Send;
+}
+
+impl CandidateSource for joblease::Repository {
+    fn current_generation(&self) -> impl Future<Output = Result<i64, joblease::Error>> + Send {
+        self.current_projection_generation()
+    }
+
+    fn candidates(
+        &self,
+        request: &CandidateRequest<'_>,
+    ) -> impl Future<Output = Result<CandidatePage, joblease::Error>> + Send {
+        self.candidates_for_projection(request)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SchedulerConfig {
+    pub workers: usize,
+    pub queue_capacity: usize,
+    pub acquisition_batch: usize,
+    pub poll_cadence: Duration,
+    pub db_timeout: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchedulerState {
+    New,
+    Running,
+    Stopping,
+    Stopped,
+}
+
+impl SchedulerState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::New => "NEW",
+            Self::Running => "RUNNING",
+            Self::Stopping => "STOPPING",
+            Self::Stopped => "STOPPED",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SchedulerSnapshot {
+    pub state: SchedulerState,
+    pub queue_depth: usize,
+    pub queue_capacity: usize,
+    pub discovered: usize,
+    pub queue_full: bool,
+    pub discovery_truncated: bool,
+    pub oldest_queue_age: Duration,
+}
+
+struct Lifecycle {
+    state: SchedulerState,
+    run: CancellationToken,
+    done: CancellationToken,
+}
+
+#[derive(Default)]
+struct Discovery {
+    polls: Polls,
+    streaks: Streaks,
+    cursor: usize,
+    discovered: usize,
+    queue_full: bool,
+    truncated: bool,
+}
+
+pub struct Scheduler<S = joblease::Repository> {
+    executor: Arc<Executor>,
+    source: S,
+    config: SchedulerConfig,
+    queue: Queue,
+    lifecycle: Mutex<Lifecycle>,
+    discovery: Mutex<Discovery>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn invariant(message: &str) -> CollectError {
+    CollectError::new(
+        CollectionErrorCode::InternalInvariant,
+        FailureClass::Internal,
+        message,
+    )
+}
+
+impl<S: CandidateSource> Scheduler<S> {
+    pub fn new(executor: Arc<Executor>, source: S, config: SchedulerConfig) -> Self {
+        Self {
+            executor,
+            source,
+            queue: Queue::new(config.queue_capacity),
+            config,
+            lifecycle: Mutex::new(Lifecycle {
+                state: SchedulerState::New,
+                run: CancellationToken::new(),
+                done: CancellationToken::new(),
+            }),
+            discovery: Mutex::default(),
+        }
+    }
+
+    pub const fn executor(&self) -> &Arc<Executor> {
+        &self.executor
+    }
+
+    pub fn start(self: &Arc<Self>, parent: &CancellationToken) -> Result<(), CollectError> {
+        let mut lifecycle = lock(&self.lifecycle);
+        if lifecycle.state != SchedulerState::New {
+            return Err(invariant("start lease scheduler: instance is not NEW"));
+        }
+        let run = parent.child_token();
+        lifecycle.state = SchedulerState::Running;
+        lifecycle.run = run.clone();
+        let done = lifecycle.done.clone();
+        drop(lifecycle);
+        let observers = self.executor.observers();
+        observers.tracker.start_workers(self.config.workers as u64);
+        let mut tasks = JoinSet::new();
+        for _ in 0..self.config.workers {
+            tasks.spawn(Arc::clone(self).work(run.clone()));
+        }
+        tasks.spawn(Arc::clone(self).discover(run.clone()));
+        tasks.spawn(Arc::clone(self).watch_fatal(run));
+        tokio::spawn(Arc::clone(self).join(tasks, done));
+        Ok(())
+    }
+
+    pub async fn stop(&self, wait: Duration) -> Result<(), CollectError> {
+        let done = {
+            let mut lifecycle = lock(&self.lifecycle);
+            match lifecycle.state {
+                SchedulerState::New => {
+                    lifecycle.state = SchedulerState::Stopped;
+                    return Ok(());
+                }
+                SchedulerState::Stopped => return Ok(()),
+                SchedulerState::Running => {
+                    lifecycle.state = SchedulerState::Stopping;
+                    lifecycle.run.cancel();
+                }
+                SchedulerState::Stopping => {}
+            }
+            lifecycle.done.clone()
+        };
+        timeout(wait, done.cancelled()).await.map_err(|_| {
+            CollectError::new(
+                CollectionErrorCode::CollectionTimeout,
+                FailureClass::Timeout,
+                "stop lease scheduler: deadline exceeded",
+            )
+        })
+    }
+
+    pub fn snapshot(&self) -> SchedulerSnapshot {
+        let state = lock(&self.lifecycle).state;
+        let (queue_depth, oldest_queue_age) = self.queue.depth(Instant::now());
+        let discovery = lock(&self.discovery);
+        SchedulerSnapshot {
+            state,
+            queue_depth,
+            queue_capacity: self.queue.capacity(),
+            discovered: discovery.discovered,
+            queue_full: discovery.queue_full,
+            discovery_truncated: discovery.truncated,
+            oldest_queue_age,
+        }
+    }
+
+    fn halt(&self) {
+        let mut lifecycle = lock(&self.lifecycle);
+        if lifecycle.state == SchedulerState::Running {
+            lifecycle.state = SchedulerState::Stopping;
+        }
+        lifecycle.run.cancel();
+    }
+
+    async fn watch_fatal(self: Arc<Self>, run: CancellationToken) {
+        let raised = self.executor.observers().fatal.raised().clone();
+        tokio::select! {
+            () = raised.cancelled() => self.halt(),
+            () = run.cancelled() => {}
+        }
+    }
+
+    async fn join(self: Arc<Self>, mut tasks: JoinSet<()>, done: CancellationToken) {
+        while let Some(joined) = tasks.join_next().await {
+            if joined.is_err_and(|error| error.is_panic()) {
+                self.report_fatal(&invariant("collector scheduler task panicked"));
+            }
+        }
+        let observers = self.executor.observers();
+        observers.tracker.stop_workers(self.config.workers as u64);
+        for _ in 0..self.queue.drain() {
+            observers.totals.record_discard(DiscardReason::Shutdown);
+        }
+        lock(&self.lifecycle).state = SchedulerState::Stopped;
+        done.cancel();
+    }
+
+    fn report_fatal(&self, cause: &CollectError) {
+        self.executor
+            .observers()
+            .fatal
+            .report(FatalPhase::Scheduler, cause);
+        self.halt();
+    }
+
+    async fn work(self: Arc<Self>, stop: CancellationToken) {
+        while let Some(job) = self.queue.next(&stop).await {
+            let _exit = Exit {
+                scheduler: &self,
+                key: job.spec().key().to_owned(),
+                kind: job.spec().kind(),
+            };
+            let totals = &self.executor.observers().totals;
+            if stop.is_cancelled() {
+                totals.record_discard(DiscardReason::Shutdown);
+                continue;
+            }
+            let age = job.age(Instant::now());
+            if job.is_stale(Instant::now()) {
+                totals.record_discard(DiscardReason::Stale);
+                tracing::warn!(
+                    job_key = job.spec().key(),
+                    queue_age = ?age,
+                    max_age = ?self.executor.settings().queue_max_age,
+                    "discarded stale queued collection job before lease acquisition"
+                );
+                continue;
+            }
+            self.executor.run(job, &stop).await;
+        }
+    }
+
+    pub(in crate::runtime) fn enqueue(&self, spec: &JobSpec, stop: &CancellationToken) -> Enqueue {
+        let result = if stop.is_cancelled() {
+            Enqueue::Canceled
+        } else {
+            self.executor
+                .admit(spec.clone(), Instant::now())
+                .map_or(Enqueue::Invalid, |job| self.queue.offer(job))
+        };
+        let observers = self.executor.observers();
+        observers.metrics.enqueue(result);
+        observers.totals.record_admission(match result {
+            Enqueue::Accepted => AdmissionResult::Accepted,
+            Enqueue::Deduped => AdmissionResult::Duplicate,
+            Enqueue::Full | Enqueue::Canceled | Enqueue::Invalid => AdmissionResult::Rejected,
+        });
+        if result == Enqueue::Full {
+            tracing::warn!(
+                queue_capacity = self.queue.capacity(),
+                "collector local queue is full"
+            );
+        }
+        result
+    }
+}
+
+struct Exit<'a, S: CandidateSource> {
+    scheduler: &'a Scheduler<S>,
+    key: String,
+    kind: JobKind,
+}
+
+impl<S: CandidateSource> Drop for Exit<'_, S> {
+    fn drop(&mut self) {
+        self.scheduler.queue.leave(&self.key);
+        lock(&self.scheduler.discovery).polls.invalidate(self.kind);
+    }
+}

@@ -268,7 +268,7 @@ build_local_pair() {
   podman rm "$collector_id" >/dev/null
   python3 - "$local_stage/collector-manifest.json" "$local_stage/collector-binary" "$revision" <<'PY'
 import hashlib, json, sys
-m=json.load(open(sys.argv[1])); assert m['source_revision'] == sys.argv[3] and m['go']['goarch'] == 'arm64'
+m=json.load(open(sys.argv[1])); assert m['source_revision'] == sys.argv[3] and m['architecture'] == 'arm64'
 assert hashlib.sha256(open(sys.argv[2], 'rb').read()).hexdigest() == m['files']['bin/hololive-collector']
 PY
   podman save --format docker-archive --output "$local_stage/collector-image.tar" "$collector_image"

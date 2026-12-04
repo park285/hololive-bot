@@ -1,0 +1,46 @@
+[package]
+name = "hololive-collector"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hololive_collector"
+path = "src/lib.rs"
+
+[dependencies]
+healthprobe.workspace = true
+http.workspace = true
+bytes.workspace = true
+envutil.workspace = true
+hololive-shared.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1", "server"] }
+hyper-util.workspace = true
+httputil.workspace = true
+listenfd.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
+rustix = { workspace = true, features = ["fs", "process"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+signal-hook.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+workercontract.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+hololive-dbtest.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "fs", "process", "rt-multi-thread", "signal", "test-util"] }
+
+[lints]
+workspace = true

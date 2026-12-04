@@ -37,7 +37,8 @@ ap_host_load() {
     AP_APPROVE_DEPLOY_VAR=""
     AP_APPROVE_ROLLBACK_VAR=""
     AP_BACKUP_PREFIX=""
-    AP_GOAMD64=""
+    AP_TARGET_CPU=""
+    AP_GLIBC_MAX=""
 
     # shellcheck disable=SC1090
     . "$conf"
@@ -60,14 +61,18 @@ ap_host_load() {
             return 2
             ;;
     esac
-    AP_GOAMD64="${AP_GOAMD64:-v1}"
-    case "${AP_GOAMD64}" in
-        v1|v2|v3|v4) ;;
+    AP_TARGET_CPU="${AP_TARGET_CPU:-x86-64}"
+    case "${AP_TARGET_CPU}" in
+        x86-64|x86-64-v2|x86-64-v3|x86-64-v4) ;;
         *)
-            echo "AP_GOAMD64 must be v1, v2, v3 or v4 in $conf" >&2
+            echo "AP_TARGET_CPU must be x86-64, x86-64-v2, x86-64-v3 or x86-64-v4 in $conf" >&2
             return 2
             ;;
     esac
+    if [[ ! "${AP_GLIBC_MAX}" =~ ^2\.[0-9]+$ ]]; then
+        echo "AP_GLIBC_MAX must name the host glibc as 2.N in $conf" >&2
+        return 2
+    fi
     local slots_file="$repo_root/scripts/deploy/lib/collector-slots.tsv" slot
     # shellcheck source=scripts/deploy/lib/collector-slots.sh
     . "$(dirname "${BASH_SOURCE[0]}")/collector-slots.sh"

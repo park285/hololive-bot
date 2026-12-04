@@ -1,0 +1,8 @@
+{"identity":false,"outcome":"LIVE_VIDEO","negative":false}
+{"identity":false,"outcome":"UPCOMING_VIDEO","negative":false}
+{"identity":false,"outcome":"CHANNEL_PAGE","negative":false}
+{"identity":false,"outcome":"UNKNOWN","negative":false}
+{"identity":true,"outcome":"LIVE_VIDEO","negative":false}
+{"identity":true,"outcome":"UPCOMING_VIDEO","negative":true}
+{"identity":true,"outcome":"CHANNEL_PAGE","negative":true}
+{"identity":true,"outcome":"UNKNOWN","negative":false}

@@ -164,6 +164,72 @@ def iter_go_literals(source: str):
         i += 1
 
 
+RUST_CHAR_LITERAL_RE = re.compile(r"'(?:\\(?:u\{[0-9A-Fa-f]{1,6}\}|x[0-9A-Fa-f]{2}|.)|[^'\\\n])'")
+RUST_RAW_STRING_RE = re.compile(r'b?r(#*)"')
+
+
+def skip_rust_block_comment(source: str, i: int) -> int:
+    depth = 0
+    n = len(source)
+    while i < n:
+        if source.startswith("/*", i):
+            depth += 1
+            i += 2
+        elif source.startswith("*/", i):
+            depth -= 1
+            i += 2
+            if depth == 0:
+                return i
+        else:
+            i += 1
+    return n
+
+
+def iter_rust_literals(source: str):
+    i = 0
+    n = len(source)
+    while i < n:
+        if source.startswith("//", i):
+            end = source.find("\n", i)
+            i = n if end < 0 else end + 1
+            continue
+        if source.startswith("/*", i):
+            i = skip_rust_block_comment(source, i)
+            continue
+        identifier_before = i > 0 and (source[i - 1].isalnum() or source[i - 1] == "_")
+        raw = None if identifier_before else RUST_RAW_STRING_RE.match(source, i)
+        if raw:
+            terminator = '"' + raw.group(1)
+            start = raw.end()
+            end = source.find(terminator, start)
+            if end < 0:
+                break
+            yield i, source[start:end]
+            i = end + len(terminator)
+            continue
+        ch = source[i]
+        if ch == "'":
+            char_literal = RUST_CHAR_LITERAL_RE.match(source, i)
+            i = char_literal.end() if char_literal else i + 1
+            continue
+        if ch == '"':
+            start = i
+            i += 1
+            value: list[str] = []
+            while i < n and source[i] != '"':
+                step = 2 if source[i] == "\\" else 1
+                value.append(source[i : i + step])
+                i += step
+            yield start, "".join(value)
+            i += 1
+            continue
+        i += 1
+
+
+def rust_test_source(path: Path) -> bool:
+    return path.name == "tests.rs" or "tests" in path.relative_to(ROOT).parts
+
+
 def scan_files(roots: tuple[Path, ...]):
     for root in roots:
         for directory, dirs, files in root.walk():
@@ -177,7 +243,8 @@ def scan_files(roots: tuple[Path, ...]):
 def source_files() -> list[Path]:
     return [
         path for path in scan_files(SCAN_ROOTS)
-        if path.suffix == ".go" and not path.name.endswith("_test.go")
+        if (path.suffix == ".go" and not path.name.endswith("_test.go"))
+        or (path.suffix == ".rs" and not rust_test_source(path))
     ]
 
 
@@ -194,6 +261,7 @@ def migration_command_asset(path: Path) -> bool:
         (
             "hololive/hololive-api/cmd/db-migrate/queries/",
             "hololive/hololive-api/internal/migrationrunner/queries/",
+            "hololive/hololive-shared/src/migration/queries/",
         )
     )
 
@@ -346,7 +414,8 @@ def check_source_literals() -> list[Finding]:
     findings: list[Finding] = []
     for path in source_files():
         source = path.read_text(encoding="utf-8")
-        for start, value in iter_go_literals(source):
+        literals = iter_rust_literals(source) if path.suffix == ".rs" else iter_go_literals(source)
+        for start, value in literals:
             match = SQL_KEYWORD_RE.search(value)
             if not match:
                 continue

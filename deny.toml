@@ -1,0 +1,78 @@
+[graph]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[advisories]
+ignore = []
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "aws-lc-rs", reason = "ring is the only TLS crypto provider; rustls picks its provider from the single enabled feature" },
+    { crate = "aws-lc-sys", reason = "ring is the only TLS crypto provider" },
+    { crate = "openssl", reason = "ring is the only TLS crypto provider" },
+    { crate = "openssl-sys", reason = "ring is the only TLS crypto provider" },
+    { crate = "native-tls", reason = "ring is the only TLS crypto provider" },
+]
+skip = [
+    { crate = "const-oid@0.9.6", reason = "tokio-postgres-rustls reads certificates through x509-cert 0.2 on const-oid 0.9 while postgres-protocol hashes with digest 0.11 on const-oid 0.10; remove when x509-cert moves" },
+    { crate = "getrandom@0.2.17", reason = "ring remains on getrandom 0.2 while postgres-protocol uses rand 0.10 on getrandom 0.4" },
+    { crate = "synstructure@0.13.2", reason = "asn1-rs-derive under iris-h3's x509-parser remains on synstructure 0.13 while url's yoke-derive uses 0.14; remove when asn1-rs moves" },
+    { crate = "syn@2.0.119", reason = "der_derive under x509-cert remains on syn 2 while the serde macro stack uses syn 3; remove when those chains converge" },
+]
+
+[bans.build]
+executables = "deny"
+interpreted = "deny"
+allow-build-scripts = [
+    { name = "crc32fast" },
+    { name = "getrandom" },
+    { name = "httparse" },
+    { name = "icu_normalizer_data" },
+    { name = "icu_properties_data" },
+    { name = "libc" },
+    { name = "num-traits" },
+    { name = "oid-registry" },
+    { name = "parking_lot_core" },
+    { name = "proc-macro2" },
+    { name = "quinn" },
+    { name = "quinn-udp" },
+    { name = "quote" },
+    { name = "ring" },
+    { name = "rustix" },
+    { name = "rustls" },
+    { name = "serde" },
+    { name = "serde_core" },
+    { name = "serde_json" },
+    { name = "signal-hook" },
+    { name = "thiserror" },
+    { name = "zmij" },
+]
+
+[[bans.build.bypass]]
+name = "ring"
+allow-globs = ["crypto/**/*.pl"]
+
+[bans.std-replacements]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/park285/shared-rs"]

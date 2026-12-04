@@ -124,6 +124,7 @@ jobs:
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
           podman unshare unshare --mount true
           command -v rsync
+          rustup toolchain install
           sudo install -d -m 0755 /etc/stack-secrets /etc/nftables.d
 
       - name: Shell syntax
@@ -144,10 +145,44 @@ jobs:
             exit 1
           fi
 
+  rust:
+    name: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout hololive-bot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Python for the clippy gate
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: .python-version
+
+      - name: Provision Rust gate prerequisites
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.13.7
+          bash scripts/ci/python-runner.sh --print-interpreter
+          rustup toolchain install
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+
+      - name: Setup Node for the youtube.js helper tests
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.13.1"
+
+      - name: Rust workspace gate
+        run: bash scripts/ci/rust-gate.sh
+
   fast-gate:
     name: fast-gate
     if: always()
-    needs: [go-modules, script-tests]
+    needs: [go-modules, script-tests, rust]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -155,6 +190,8 @@ jobs:
         env:
           GO_MODULES_RESULT: ${{ needs.go-modules.result }}
           SCRIPT_TESTS_RESULT: ${{ needs.script-tests.result }}
+          RUST_RESULT: ${{ needs.rust.result }}
         run: |
           test "${GO_MODULES_RESULT}" = "success"
           test "${SCRIPT_TESTS_RESULT}" = "success"
+          test "${RUST_RESULT}" = "success"

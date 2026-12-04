@@ -29,10 +29,6 @@ build-portable:
 	mkdir -p bin
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/$(BINARY_NAME) ./cmd/runtime/$(BINARY_NAME)
 
-.PHONY: build-prod
-build-prod:
-	$(ROOT)/scripts/ci/public-pr-go-gate.sh hololive/hololive-collector build-prod
-
 .PHONY: clean
 clean:
 	rm -rf bin/ coverage.out coverage.html

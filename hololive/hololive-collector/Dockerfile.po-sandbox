@@ -1,12 +1,9 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-ARG GO_VERSION=1.27.4
 ARG ALPINE_VERSION=3.24
 ARG NODE_VERSION=26.13.1
 
 FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS package-build
 WORKDIR /app/po-sandbox
-# checkout umask와 무관하게 runtime uid 65532가 읽도록 context 파일 모드를 정규화한다.
-# 기호 COPY --chmod는 BuildKit 전용이라 CONTAINER_CLI=podman(buildah)에서도 같은 결과가 나오도록 RUN chmod로 맞춘다.
 COPY hololive/hololive-collector/po-sandbox/package.json hololive/hololive-collector/po-sandbox/package-lock.json ./
 RUN chmod u=rwX,go=rX package.json package-lock.json && npm exec --yes --package=corepack@0.36.0 -- corepack npm ci --omit=dev --no-audit --no-fund --ignore-scripts
 COPY hololive/hololive-collector/po-sandbox/src ./src
@@ -14,30 +11,40 @@ RUN chmod -R u=rwX,go=rX ./src && rm -f ./src/*.test.mjs
 
 FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS node-runtime
 
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:${GO_VERSION}-alpine${ALPINE_VERSION}@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS broker-build
-ARG TARGETOS
+FROM --platform=$TARGETPLATFORM gcr.io/distroless/cc-debian13@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44 AS glibc-runtime
+
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS broker-build
 ARG TARGETARCH
+ARG BUILDARCH
+ARG CARGO_AUDITABLE_VERSION=0.7.8
+WORKDIR /workspace/hololive-bot
+COPY --link rust-toolchain.toml ./
+COPY --link scripts/build/cross-toolchain.sh /usr/local/bin/cross-toolchain
+COPY --link scripts/build/runtime-root.sh /usr/local/bin/runtime-root
+RUN cross-toolchain "$TARGETARCH" "$BUILDARCH" /usr/local/share/hololive/target.env
+COPY --from=glibc-runtime --link / /glibc-source/
+RUN runtime-root /glibc-source /runtime-root "$TARGETARCH" && rm -rf /glibc-source
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    cargo install --locked --version "$CARGO_AUDITABLE_VERSION" cargo-auditable
+COPY --link Cargo.toml Cargo.lock ./
+COPY --link hololive/hololive-shared ./hololive/hololive-shared
+COPY --link hololive/hololive-dbtest ./hololive/hololive-dbtest
+COPY --link hololive/hololive-api ./hololive/hololive-api
+COPY --link hololive/hololive-collector ./hololive/hololive-collector
 ARG REVISION=unknown
 ARG VERSION
-ENV GOWORK=off \
-    GOPROXY=https://proxy.golang.org
 RUN if [ "${REVISION}" != "unknown" ]; then test "${#REVISION}" -eq 40 && case "${REVISION}" in *[!0-9a-f]*) exit 1;; esac; fi
-WORKDIR /workspace/hololive-bot/hololive/hololive-collector
-COPY hololive/hololive-dbtest/go.mod hololive/hololive-dbtest/go.sum ../hololive-dbtest/
-COPY hololive/hololive-shared/go.mod hololive/hololive-shared/go.sum ../hololive-shared/
-COPY hololive/hololive-collector/go.mod hololive/hololive-collector/go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY hololive/hololive-shared ../hololive-shared
-COPY hololive/hololive-collector ./
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH}" \
-    go build -trimpath -buildvcs=false -ldflags="-s -w -X main.revision=${REVISION} -X main.version=${VERSION}" \
-    -o /po-broker ./cmd/po-broker
-# systemd의 격리 mountpoint를 미리 넣어 기동 뒤에도 rootfs manifest를 보존한다.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/workspace/hololive-bot/target,sharing=locked \
+    . /usr/local/share/hololive/target.env && \
+    HOLOLIVE_BUILD_VERSION="${VERSION}" HOLOLIVE_BUILD_REVISION="${REVISION}" \
+      cargo auditable build --locked --release -p hololive-collector --bin po-broker && \
+    install -D -m 0755 "target/${CARGO_BUILD_TARGET}/release/po-broker" /po-broker
 RUN mkdir -p /issuer/rootfs/run/hololive-youtube-po /issuer/rootfs/tmp /issuer/rootfs/root /issuer/rootfs/var/tmp && \
     chmod 0770 /issuer/rootfs/run/hololive-youtube-po && chmod 1777 /issuer/rootfs/tmp && \
-    printf 'issuer:x:65532:1000:issuer:/tmp:/sbin/nologin\n' >/issuer/passwd && \
-    printf 'issuer:x:1000:\n' >/issuer/group
+    printf 'issuer:x:65532:1000:issuer:/tmp:/sbin/nologin\n' >/runtime-root/etc/passwd && \
+    printf 'issuer:x:1000:\n' >/runtime-root/etc/group
 
 FROM scratch
 ARG REVISION=unknown
@@ -46,8 +53,7 @@ LABEL org.opencontainers.image.title="hololive-youtube-po-sandbox" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.source="https://github.com/park285/hololive-bot"
-COPY --from=broker-build --link /issuer/passwd /etc/passwd
-COPY --from=broker-build --link /issuer/group /etc/group
+COPY --from=broker-build --link /runtime-root/ /
 COPY --from=node-runtime --link /lib/ld-musl-*.so.1 /lib/
 COPY --from=node-runtime --link /usr/lib/libgcc_s.so.1 /usr/lib/
 COPY --from=node-runtime --link /usr/lib/libstdc++.so.6* /usr/lib/
@@ -55,8 +61,7 @@ COPY --from=node-runtime --link /usr/lib/libatomic.so.1* /usr/lib/
 COPY --from=node-runtime --link /usr/local/bin/node /usr/local/bin/node
 COPY --from=broker-build --link --chmod=0755 /po-broker /app/bin/po-broker
 COPY --from=package-build --link /app/po-sandbox /app/po-sandbox
-# 부모를 복사해 디렉터리 권한과 /tmp sticky bit를 그대로 보존한다.
-COPY --from=broker-build --link --chown=65532:1000 /issuer/rootfs/ /
+COPY --from=broker-build --chown=65532:1000 /issuer/rootfs/ /
 USER 65532:1000
 ENV HOME=/tmp TMPDIR=/tmp TZ=UTC LANG=C
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

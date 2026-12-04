@@ -118,16 +118,15 @@ release_id="${RELEASE_ID:-$(date -u +%Y%m%dT%H%M%SZ)-${native_revision:0:12}-$AP
 artifact_dir="${ARTIFACT_DIR:-$REPO_ROOT/artifacts/ap-host-native/$release_id}"
 native_release_id_validate "$release_id"
 
-if [[ "$AP_GOAMD64" != v1 ]]; then
-  if ! ap_remote_bash "$AP_GOAMD64" <<'REMOTE'
-/lib64/ld-linux-x86-64.so.2 --help | grep -Fq "x86-64-$1 (supported"
+if [[ "$AP_TARGET_CPU" != x86-64 ]]; then
+  if ! ap_remote_bash "$AP_TARGET_CPU" <<'REMOTE'
+/lib64/ld-linux-x86-64.so.2 --help | grep -Fq "$1 (supported"
 REMOTE
   then
-    echo "Refusing native AP deploy for $AP_NAME: host CPU does not report x86-64-$AP_GOAMD64 support" >&2
+    echo "Refusing native AP deploy for $AP_NAME: host CPU does not report $AP_TARGET_CPU support" >&2
     exit 2
   fi
 fi
-
 service="${AP_SERVICES[0]}"
 port="${AP_PORTS[0]}"
 payload_name=".hololive-host-native-${AP_NAME}-${release_id}"
@@ -165,9 +164,6 @@ write_host_env() {
     printf 'POSTGRES_POOL_MIN_CONNS=2\n'
     printf 'POSTGRES_POOL_MAX_CONNS=%s\n' "$AP_POSTGRES_POOL_MAX_CONNS"
     printf 'POSTGRES_SOCKET_PATH=\n'
-    printf 'GOMEMLIMIT=384MiB\n'
-    printf 'GOGC=100\n'
-    printf 'GIN_MODE=release\n'
     printf 'LOG_DIR=/var/log/hololive-bot\n'
     printf 'LOG_LEVEL=info\n'
   } > "$dest"
@@ -189,9 +185,9 @@ build_native_payload() {
     compose-env.sh postgres-endpoint.sh worker-profile-pair.py; do
     cp "$REPO_ROOT/scripts/deploy/lib/$helper" "$artifact_dir/bin/"
   done
-  sh "$REPO_ROOT/scripts/build/build-hololive-collector-go.sh" \
+  sh "$REPO_ROOT/scripts/build/build-hololive-collector.sh" \
     --output-dir "$artifact_dir" --version "$version" --revision "$native_revision" \
-    --goos linux --goarch amd64 --goamd64 "$AP_GOAMD64"
+    --target x86_64-unknown-linux-gnu --target-cpu "$AP_TARGET_CPU"
   verify_native_collector
   local issuer_artifact="$artifact_dir/po-sandbox-build"
   "$REPO_ROOT/scripts/build/build-po-sandbox-artifact.sh" amd64 "$native_revision" "$version" "$issuer_artifact" rootfs
@@ -219,8 +215,9 @@ build_native_payload() {
 }
 
 verify_native_collector() {
-  sh "$REPO_ROOT/scripts/build/check-hololive-collector-go-artifact.sh" "$artifact_dir" \
-    --version "$version" --revision "$native_revision" --goos linux --goarch amd64 --goamd64 "$AP_GOAMD64"
+  sh "$REPO_ROOT/scripts/build/check-hololive-collector-artifact.sh" "$artifact_dir" \
+    --version "$version" --revision "$native_revision" \
+    --target x86_64-unknown-linux-gnu --target-cpu "$AP_TARGET_CPU" --glibc-max "$AP_GLIBC_MAX"
 }
 
 apply_remote() {
