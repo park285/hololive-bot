@@ -1,6 +1,7 @@
 pub mod cmd;
 pub mod collecterr;
 pub mod collection;
+pub mod config;
 pub mod eventgrade;
 mod helperproc;
 pub mod holodexcollector;

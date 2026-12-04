@@ -14,6 +14,7 @@ path = "src/lib.rs"
 healthprobe.workspace = true
 http.workspace = true
 bytes.workspace = true
+envutil.workspace = true
 hololive-shared.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client", "http1", "server"] }
@@ -33,6 +34,7 @@ tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+workercontract.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

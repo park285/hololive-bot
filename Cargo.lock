@@ -626,6 +626,7 @@ name = "hololive-collector"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "envutil",
  "flate2",
  "healthprobe",
  "hololive-dbtest",
@@ -650,6 +651,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "workercontract",
 ]
 
 [[package]]

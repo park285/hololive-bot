@@ -29,6 +29,10 @@ impl Password {
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    pub fn is_blank(&self) -> bool {
+        self.0.trim().is_empty()
+    }
 }
 
 impl fmt::Debug for Password {
