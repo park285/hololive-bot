@@ -1,7 +1,9 @@
 use envutil::Env;
 
 use crate::postgres::Password;
-use crate::settings::{PostgresSettings, SslModeError, validate_postgres_ssl_mode};
+use crate::settings::{
+    LoggingSettings, PostgresSettings, SslModeError, validate_postgres_ssl_mode,
+};
 
 fn env(vars: &[(&str, &str)]) -> Env {
     Env::from_vars(vars.iter().copied())
@@ -94,5 +96,35 @@ fn ssl_modes_follow_the_runtime_policy() {
     assert_eq!(
         validate_postgres_ssl_mode("production", "require").map_err(|error| error.to_string()),
         Err("POSTGRES_SSLMODE=require is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT".to_owned())
+    );
+}
+
+#[test]
+fn logging_defaults_follow_the_go_loader() {
+    let settings = LoggingSettings::from_env(&env(&[])).expect("defaults");
+    assert_eq!(
+        settings,
+        LoggingSettings {
+            level: "info".to_owned(),
+            dir: String::new(),
+            max_size_mb: 5,
+            max_backups: 5,
+            max_age_days: 30,
+            compress: true,
+        }
+    );
+}
+
+#[test]
+fn logging_errors_name_every_invalid_key() {
+    let error = LoggingSettings::from_env(&env(&[
+        ("LOG_MAX_SIZE_MB", "big"),
+        ("LOG_MAX_AGE_DAYS", "1.5"),
+        ("LOG_COMPRESS", "maybe"),
+    ]))
+    .expect_err("malformed logging input");
+    assert_eq!(
+        error.to_string(),
+        "load logging config: envutil: invalid int env LOG_MAX_SIZE_MB (invalid syntax)\nenvutil: invalid int env LOG_MAX_AGE_DAYS (invalid syntax)\nenvutil: invalid bool env LOG_COMPRESS (invalid syntax)"
     );
 }

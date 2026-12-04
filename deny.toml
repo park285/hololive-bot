@@ -40,6 +40,7 @@ skip = [
 executables = "deny"
 interpreted = "deny"
 allow-build-scripts = [
+    { name = "crc32fast" },
     { name = "getrandom" },
     { name = "httparse" },
     { name = "libc" },

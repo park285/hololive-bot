@@ -1,8 +1,10 @@
+mod logging;
 mod postgres;
 mod strict;
 #[cfg(test)]
 mod tests;
 
+pub use logging::LoggingSettings;
 pub use postgres::{PostgresSettings, SslModeError, validate_postgres_ssl_mode};
 pub use strict::{EnvError, EnvErrors, LoadError, Strict};
 

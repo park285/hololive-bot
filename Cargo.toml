@@ -13,6 +13,12 @@ healthprobe = { git = "https://github.com/park285/iris-client-go.git", rev = "d5
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 base64 = "0.23.1"
+flate2 = "1.1.11"
+getrandom = "0.4.3"
+jsonv = { git = "https://github.com/park285/iris-client-go.git", rev = "d5d49a24cc5e800bce2521c652288d510be79c32" }
+regex = "1.13.2"
+time = "0.3.55"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 hmac = "0.13.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.0", default-features = false }
