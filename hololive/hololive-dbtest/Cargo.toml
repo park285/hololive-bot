@@ -10,5 +10,13 @@ publish.workspace = true
 name = "hololive_dbtest"
 path = "src/lib.rs"
 
+[dependencies]
+hololive-shared.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-postgres.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+
 [lints]
 workspace = true

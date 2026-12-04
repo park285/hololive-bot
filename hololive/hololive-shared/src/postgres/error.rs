@@ -122,8 +122,14 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config(error) => error.fmt(f),
-            Self::Connect(error) => write!(f, "postgres: connect: {error}"),
-            Self::Db(error) => write!(f, "postgres: {error}"),
+            Self::Connect(error) => {
+                f.write_str("postgres: connect: ")?;
+                describe(f, error)
+            }
+            Self::Db(error) => {
+                f.write_str("postgres: ")?;
+                describe(f, error)
+            }
             Self::AcquireTimeout => f.write_str("postgres: acquire timed out"),
             Self::ConnectTimeout => f.write_str("postgres: connect timed out"),
             Self::Discarded => {
@@ -133,6 +139,23 @@ impl fmt::Display for Error {
             Self::DeadlineExceeded => f.write_str("postgres: operation deadline exceeded"),
             Self::PoolClosed => f.write_str("postgres: pool is closed"),
         }
+    }
+}
+
+fn describe(f: &mut fmt::Formatter<'_>, error: &tokio_postgres::Error) -> fmt::Result {
+    if let Some(db) = error.as_db_error() {
+        return write!(
+            f,
+            "{}: {} (SQLSTATE {})",
+            db.severity(),
+            db.message(),
+            db.code().code()
+        );
+    }
+    fmt::Display::fmt(error, f)?;
+    match std::error::Error::source(error) {
+        Some(cause) => write!(f, ": {cause}"),
+        None => Ok(()),
     }
 }
 

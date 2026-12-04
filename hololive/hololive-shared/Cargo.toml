@@ -15,6 +15,7 @@ deadpool.workspace = true
 deadpool-postgres.workspace = true
 postgres-protocol.workspace = true
 rustls.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tokio-postgres.workspace = true
 tokio-postgres-rustls.workspace = true

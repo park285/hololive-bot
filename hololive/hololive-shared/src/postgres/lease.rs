@@ -127,6 +127,7 @@ impl Drop for Armed<'_> {
 pub struct Lease {
     object: Option<Object<Connector>>,
     control: Control,
+    retire: bool,
     _permit: Option<OwnedSemaphorePermit>,
 }
 
@@ -154,6 +155,7 @@ impl Lease {
         Self {
             object: Some(object),
             control,
+            retire: false,
             _permit: permit,
         }
     }
@@ -164,6 +166,18 @@ impl Lease {
 
     pub const fn clear_deadline(&mut self) {
         self.control.deadline = None;
+    }
+
+    pub const fn deadline(&self) -> Option<Instant> {
+        self.control.deadline
+    }
+
+    pub const fn set_retire_on_release(&mut self, retire: bool) {
+        self.retire = retire;
+    }
+
+    pub const fn retires_on_release(&self) -> bool {
+        self.retire
     }
 
     pub fn discard(self) {
@@ -217,11 +231,16 @@ impl Drop for Lease {
         let Some(mut object) = self.object.take() else {
             return;
         };
-        if !*self.control.tainted.get_mut() {
+        let tainted = *self.control.tainted.get_mut();
+        if !tainted && !self.retire {
             object.released_at = Instant::now();
             return;
         }
         let conn = Object::take(object);
+        if !tainted {
+            drop(conn);
+            return;
+        }
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let transport = self.control.transport.clone();
             let token = self.control.token.clone();
@@ -303,6 +322,14 @@ pub trait Querier: Sync {
         params: &[&(dyn ToSql + Sync)],
     ) -> impl Future<Output = Result<Option<Row>, Error>> + Send {
         async move { self.target().query_opt(statement, params).await }
+    }
+
+    fn batch_execute(&self, sql: &str) -> impl Future<Output = Result<(), Error>> + Send {
+        async move { self.target().batch_execute(sql).await }
+    }
+
+    fn query_one_unprepared(&self, sql: &str) -> impl Future<Output = Result<Row, Error>> + Send {
+        async move { self.target().query_one_unprepared(sql).await }
     }
 }
 
@@ -393,6 +420,26 @@ impl Target<'_> {
             }
         };
         self.finish(statement, operation).await
+    }
+
+    async fn batch_execute(&self, sql: &str) -> Result<(), Error> {
+        let operation = async {
+            match self.session {
+                Session::Client(client) => client.batch_execute(sql).await,
+                Session::Tx(txn) => txn.batch_execute(sql).await,
+            }
+        };
+        self.control.run(operation, self.control.deadline).await
+    }
+
+    async fn query_one_unprepared(&self, sql: &str) -> Result<Row, Error> {
+        let operation = async {
+            match self.session {
+                Session::Client(client) => client.query_typed_one(sql, &[]).await,
+                Session::Tx(txn) => txn.query_typed_one(sql, &[]).await,
+            }
+        };
+        self.control.run(operation, self.control.deadline).await
     }
 
     async fn finish<T>(

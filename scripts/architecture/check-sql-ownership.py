@@ -261,6 +261,7 @@ def migration_command_asset(path: Path) -> bool:
         (
             "hololive/hololive-api/cmd/db-migrate/queries/",
             "hololive/hololive-api/internal/migrationrunner/queries/",
+            "hololive/hololive-shared/src/migration/queries/",
         )
     )
 

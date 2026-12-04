@@ -294,6 +294,11 @@ dependencies = [
 [[package]]
 name = "hololive-dbtest"
 version = "0.1.0"
+dependencies = [
+ "hololive-shared",
+ "tokio",
+ "tokio-postgres",
+]
 
 [[package]]
 name = "hololive-shared"
@@ -304,6 +309,7 @@ dependencies = [
  "postgres-protocol",
  "rustls",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",
