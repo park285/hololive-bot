@@ -6,7 +6,7 @@
 
 ## 미출시
 
-## r1.2.46 - 2026-12-04
+## r1.2.46 - 2026-12-05
 
 - **collector와 PO broker를 Rust로 전환:** `hololive-collector`(수집 런타임, `healthcheck`, `hololive-collector-wrapper` 대상 바이너리)와 PO sandbox의 `po-broker`를 Rust 크레이트(`hololive-collector`, `hololive-shared`)로 옮겼습니다. DB 스키마, SQL, 리스·세대 트랜잭션 경계, 자문 잠금 키, 역할명, `hololive_*` 지표 이름, 환경 변수, 진단·준비 응답 형식은 Go와 같습니다. 이미지는 scratch 위에 고정 digest distroless 단계의 glibc 파일과 CA 번들만 얹고 `cargo auditable`로 빌드해 최종 이미지 스캔이 크레이트 목록을 읽습니다. native 산출물 manifest는 schema 2(`architecture`, `rust`)로 바뀌고 바이너리마다 Cargo.lock 해시와 패키지 식별을 ELF 섹션에 담으며, osaka 배포는 `AP_TARGET_CPU`·`AP_GLIBC_MAX`로 CPU 수준과 glibc 상한을 검사합니다. 종료 시 요청이 없는 유휴 HTTP/3 연결은 1초 유예 뒤 끊어 종료 마감을 넘기지 않습니다. migration이 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.46, hololive-api 1.2.38. migration이 없습니다. collector c와 PO issuer를 `po-central-cutover.sh c`로 먼저 교체하고, 같은 릴리스로 b(`po-central-cutover.sh b`), osaka a(`ap-host-native-deploy.sh osaka`), kapu d(`kapu-d-cutover.py`)를 차례로 교체합니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다. 롤백은 각 도구가 보존한 이전 Go 세대로 되돌립니다.
