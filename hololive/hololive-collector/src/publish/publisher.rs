@@ -120,7 +120,9 @@ impl CursorReader for Publisher {
         self.repository
             .latest_checkpoint_cursor(provider, kind, subject)
             .await
-            .map_err(|error| error.collect_error())
+            .map_err(|error| {
+                CollectError::unclassified(format!("latest checkpoint cursor: {error}"))
+            })
     }
 }
 
@@ -131,7 +133,7 @@ impl Error {
                 CollectionErrorCode::ResponseTooLarge,
                 FailureClass::ResourceLimit,
             ),
-            Self::Invalid(_) | Self::Envelope { .. } | Self::InvalidResult(_) => (
+            Self::Invalid(_) | Self::Envelope { .. } => (
                 CollectionErrorCode::InternalInvariant,
                 FailureClass::Internal,
             ),

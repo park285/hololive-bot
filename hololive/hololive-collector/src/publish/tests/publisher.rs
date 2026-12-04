@@ -34,8 +34,8 @@ fn publish_failures_keep_their_classification_and_revocation() {
         ),
         (
             Error::InvalidResult("invalid set result"),
-            CollectionErrorCode::InternalInvariant,
-            FailureClass::Internal,
+            CollectionErrorCode::PublishRejected,
+            FailureClass::Transient,
         ),
         (
             Error::StaleContract,

@@ -526,7 +526,7 @@ async fn the_latest_checkpoint_cursor_is_the_stored_object() {
 
 #[tokio::test]
 async fn the_collector_session_role_can_publish_and_audit_collisions() {
-    let publishing = publishing_as("collector-d").await;
+    let publishing = publishing_as("collector-d:00112233445566778899aabbccddeeff").await;
     let session = publishing
         .fixture
         .database()
