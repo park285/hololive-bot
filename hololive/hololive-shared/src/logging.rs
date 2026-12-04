@@ -27,7 +27,7 @@ use tracing::subscriber::SetGlobalDefaultError;
 use tracing_subscriber::Registry;
 use tracing_subscriber::layer::{Layered, SubscriberExt};
 
-use crate::settings::LoggingSettings;
+use crate::settings::{LogLevel, LoggingSettings};
 use file::{FileLane, Settings};
 use layer::Lanes;
 use maintenance::{Plan, Trigger};
@@ -219,7 +219,7 @@ impl Builder {
             clock: self.clock,
             offset,
         };
-        let max = max_level(&self.config.level);
+        let max = max_level(self.config.level);
         let dir = self.config.dir.trim().to_owned();
         if dir.is_empty() {
             let layer = JsonLayer {
@@ -369,12 +369,12 @@ fn clean(path: &Path) -> PathBuf {
     parts.iter().collect()
 }
 
-fn max_level(level: &str) -> Level {
-    match level.trim().to_lowercase().as_str() {
-        "debug" => Level::DEBUG,
-        "warn" | "warning" => Level::WARN,
-        "error" => Level::ERROR,
-        _ => Level::INFO,
+const fn max_level(level: LogLevel) -> Level {
+    match level {
+        LogLevel::Debug => Level::DEBUG,
+        LogLevel::Info => Level::INFO,
+        LogLevel::Warn => Level::WARN,
+        LogLevel::Error => Level::ERROR,
     }
 }
 

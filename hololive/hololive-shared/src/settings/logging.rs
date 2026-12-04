@@ -2,9 +2,30 @@ use envutil::Env;
 
 use super::{LoadError, Strict};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LogLevel {
+    Debug,
+    #[default]
+    Info,
+    Warn,
+    Error,
+}
+
+impl LogLevel {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "debug" => Some(Self::Debug),
+            "info" => Some(Self::Info),
+            "warn" | "warning" => Some(Self::Warn),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoggingSettings {
-    pub level: String,
+    pub level: LogLevel,
     pub dir: String,
     pub max_size_mb: i64,
     pub max_backups: i64,
@@ -16,7 +37,7 @@ impl LoggingSettings {
     pub fn from_env(env: &Env) -> Result<Self, LoadError> {
         let mut strict = Strict::new(env);
         let settings = Self {
-            level: strict.string("LOG_LEVEL", "info"),
+            level: strict.choice("LOG_LEVEL", "info", LogLevel::parse),
             dir: strict.string("LOG_DIR", ""),
             max_size_mb: strict.int("LOG_MAX_SIZE_MB", 5),
             max_backups: strict.int("LOG_MAX_BACKUPS", 5),

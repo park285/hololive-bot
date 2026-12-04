@@ -5,7 +5,7 @@ use tracing::subscriber::with_default;
 
 use super::{guard, guard_sync};
 use crate::logging::Builder;
-use crate::settings::LoggingSettings;
+use crate::settings::{LogLevel, LoggingSettings};
 
 static CALLSITE: Mutex<()> = Mutex::new(());
 
@@ -44,7 +44,7 @@ impl Write for Sink {
 
 fn console() -> LoggingSettings {
     LoggingSettings {
-        level: "info".to_owned(),
+        level: LogLevel::Info,
         dir: String::new(),
         max_size_mb: 5,
         max_backups: 5,

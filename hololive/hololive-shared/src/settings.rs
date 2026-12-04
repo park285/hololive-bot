@@ -10,7 +10,7 @@ mod tests;
 pub use envload::{
     comma_separated, dot_env, required_millis, required_positive_int, required_seconds,
 };
-pub use logging::LoggingSettings;
+pub use logging::{LogLevel, LoggingSettings};
 pub use postgres::PostgresSettings;
 pub use providers::{
     HOLODEX_DEFAULT_BASE_URL, HOLODEX_DEFAULT_TIMEOUT, OFFICIAL_SCHEDULE_DEFAULT_BASE_URL,

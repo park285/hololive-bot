@@ -16,6 +16,7 @@ pub enum EnvError {
     Int64 { key: String, cause: &'static str },
     Duration { key: String, cause: &'static str },
     DurationRange(String),
+    Choice { key: String, value: String },
 }
 
 impl fmt::Display for EnvError {
@@ -29,6 +30,9 @@ impl fmt::Display for EnvError {
                     f,
                     "read int64 env: envutil: invalid int64 env {key} ({cause})"
                 )
+            }
+            Self::Choice { key, value } => {
+                write!(f, "envutil: unsupported env {key} value {value:?}")
             }
             Self::DurationRange(key) => write!(
                 f,
@@ -134,6 +138,25 @@ impl<'a> Strict<'a> {
 
     pub fn millis(&mut self, key: &str, default: time::Duration) -> time::Duration {
         let value = strict_duration_unit(self.env, key, default, Unit::Millis);
+        self.keep(value)
+    }
+
+    pub fn choice<T: Default>(
+        &mut self,
+        key: &str,
+        default: &str,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> T {
+        let value = self
+            .env
+            .string(key, default)
+            .map_err(EnvError::Invalid)
+            .and_then(|text| {
+                parse(&text).ok_or_else(|| EnvError::Choice {
+                    key: key.to_owned(),
+                    value: text,
+                })
+            });
         self.keep(value)
     }
 

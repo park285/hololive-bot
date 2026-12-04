@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::UtcOffset;
 
 use super::{Builder, Guard, Subscriber, lock};
-use crate::settings::LoggingSettings;
+use crate::settings::{LogLevel, LoggingSettings};
 
 pub(super) const FILE: &str = "bot.log";
 pub(super) const START: Duration = Duration::from_secs(1_700_000_000);
@@ -38,7 +38,7 @@ pub(super) fn clock() -> SystemTime {
 
 pub(super) fn config(dir: &Path) -> LoggingSettings {
     LoggingSettings {
-        level: "debug".to_owned(),
+        level: LogLevel::Debug,
         dir: dir.display().to_string(),
         max_size_mb: 100,
         max_backups: 5,

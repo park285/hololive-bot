@@ -2,7 +2,7 @@ use std::io;
 
 use super::{CHECK_WORKER_PROFILE_FLAG, file_logger, report, worker_profile_check};
 use crate::failure::{Context, Failure, render};
-use crate::settings::LoggingSettings;
+use crate::settings::{LogLevel, LoggingSettings};
 
 fn args(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -77,7 +77,7 @@ fn bootstrap_reports_redact_credentials() {
 #[test]
 fn logger_failures_carry_the_go_chain() {
     let settings = LoggingSettings {
-        level: "info".to_owned(),
+        level: LogLevel::Info,
         dir: "/nonexistent-log-dir-for-test".to_owned(),
         max_size_mb: 0,
         max_backups: 5,

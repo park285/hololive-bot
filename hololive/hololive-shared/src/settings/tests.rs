@@ -3,7 +3,7 @@ mod golden;
 use envutil::Env;
 
 use crate::postgres::Password;
-use crate::settings::{LoggingSettings, PostgresSettings};
+use crate::settings::{LogLevel, LoggingSettings, PostgresSettings};
 
 fn env(vars: &[(&str, &str)]) -> Env {
     Env::from_vars(vars.iter().copied())
@@ -75,13 +75,31 @@ fn logging_defaults_follow_the_go_loader() {
     assert_eq!(
         settings,
         LoggingSettings {
-            level: "info".to_owned(),
+            level: LogLevel::Info,
             dir: String::new(),
             max_size_mb: 5,
             max_backups: 5,
             max_age_days: 30,
             compress: true,
         }
+    );
+}
+
+#[test]
+fn log_level_accepts_known_names_and_rejects_typos() {
+    for (text, level) in [
+        ("DEBUG", LogLevel::Debug),
+        (" warning ", LogLevel::Warn),
+        ("error", LogLevel::Error),
+        ("", LogLevel::Info),
+    ] {
+        let settings = LoggingSettings::from_env(&env(&[("LOG_LEVEL", text)])).expect(text);
+        assert_eq!(settings.level, level, "{text:?}");
+    }
+    let error = LoggingSettings::from_env(&env(&[("LOG_LEVEL", "infoo")])).expect_err("typo");
+    assert_eq!(
+        error.to_string(),
+        "load logging config: envutil: unsupported env LOG_LEVEL value \"infoo\""
     );
 }
 

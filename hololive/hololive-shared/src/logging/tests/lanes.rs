@@ -26,7 +26,7 @@ fn startup_line_names_the_lanes_and_respects_the_level() {
     assert!(file_lines(&path)[0].contains("\"source\":\"src/logging.rs:"));
     let quiet = tempfile::tempdir().expect("tempdir");
     let mut warn = config(quiet.path());
-    warn.level = " WARNING ".to_owned();
+    warn.level = crate::settings::LogLevel::Warn;
     let (subscriber, guard) = start(&warn, &Sink::default());
     tracing::subscriber::with_default(subscriber, || {
         tracing::info!("hidden");

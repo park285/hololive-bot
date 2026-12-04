@@ -59,7 +59,7 @@ impl Write for Sink {
 
 fn settings() -> LoggingSettings {
     LoggingSettings {
-        level: "debug".to_owned(),
+        level: crate::settings::LogLevel::Debug,
         dir: String::new(),
         max_size_mb: 5,
         max_backups: 5,
