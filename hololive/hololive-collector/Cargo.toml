@@ -26,7 +26,7 @@ rustls.workspace = true
 rustls-platform-verifier.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 signal-hook.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "signal"] }

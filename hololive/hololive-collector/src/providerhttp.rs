@@ -2,11 +2,13 @@
 mod tests;
 
 mod media;
+mod object;
 mod response;
 mod status;
 mod url;
 
 use std::error::Error as StdError;
+use std::future::Future;
 use std::io;
 use std::time::Duration;
 
@@ -20,7 +22,12 @@ use tokio::sync::Semaphore;
 
 use crate::collecterr::{self, CollectError};
 
+pub(crate) use object::Object;
 pub use url::BaseUrl;
+
+pub trait Fetch: Send + Sync {
+    fn fetch(&self) -> impl Future<Output = Result<Bytes, CollectError>> + Send;
+}
 
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 
@@ -145,7 +152,7 @@ fn tls_config() -> Result<rustls::ClientConfig, CollectError> {
         .map_err(|error| configuration(&format!("load provider TLS trust roots: {error}")))
 }
 
-fn configuration(message: &str) -> CollectError {
+pub(crate) fn configuration(message: &str) -> CollectError {
     CollectError::new(
         CollectionErrorCode::Configuration,
         FailureClass::Configuration,

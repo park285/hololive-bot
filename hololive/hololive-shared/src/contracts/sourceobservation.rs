@@ -58,3 +58,4 @@ pub use schedule::{
     ScheduleSnapshotV1,
 };
 pub use text::{sha256_hex, valid_sha256_hex};
+pub use url::{HttpsUrl, normalize_https_url};
