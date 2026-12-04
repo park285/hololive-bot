@@ -166,13 +166,15 @@ impl Body {
 
     pub fn reply(&self, content_type: &'static str) -> Reply {
         let mut reply = http::Response::new(Bytes::new());
+        let Ok(encoded) = serde_json::to_vec(self) else {
+            *reply.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+            return reply;
+        };
         *reply.status_mut() = self.http_status();
-        if let Ok(encoded) = serde_json::to_vec(self) {
-            *reply.body_mut() = Bytes::from(encoded);
-            reply
-                .headers_mut()
-                .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
-        }
+        *reply.body_mut() = Bytes::from(encoded);
+        reply
+            .headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
         reply
     }
 }

@@ -1,0 +1,276 @@
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use envutil::Env;
+use hololive_shared::contracts::sourceobservation::Provider;
+use hololive_shared::database::{self, DatabaseError, RuntimePool};
+use hololive_shared::failure::{Context, Failure};
+use hololive_shared::postgres::{self, Pool};
+use tokio::time::{Instant, sleep_until, timeout_at};
+
+use crate::config::{Config, RuntimeConfig};
+use crate::eventgrade;
+use crate::holodexcollector::HolodexClient;
+use crate::officialcollector::OfficialClient;
+use crate::providerhttp::{ProviderHttpClient, TransportConfig};
+use crate::youtubejs::{self, DEFAULT_REQUEST_BODY_LIMIT, Helper, RateLimiter, Rpc, RpcMetrics};
+
+pub const EVENT_GRADE_SCRIPT: &str = "/app/eventgrade/server.mjs";
+pub const DATABASE_POOL: RuntimePool<'static> = RuntimePool {
+    name: "collector",
+    reserved_conns: 1,
+};
+const DATABASE_WAIT_LIMIT: Duration = Duration::from_secs(90);
+pub const DATABASE_RETRY: Duration = Duration::from_secs(5);
+const PROVIDER_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const PROVIDER_HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+const PROVIDER_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+const PROVIDER_MAX_IDLE: usize = 8;
+
+pub struct Infrastructure {
+    pub pool: Pool,
+    pub helper: Arc<Helper>,
+    pub rpc: Arc<Rpc>,
+    pub rpc_metrics: Arc<RpcMetrics>,
+    pub holodex: Arc<HolodexClient>,
+    pub official: Arc<OfficialClient>,
+    pub event_grade: Option<Arc<eventgrade::Helper>>,
+}
+
+pub struct DatabaseWait {
+    pub enabled: bool,
+    pub deadline: Instant,
+    pub retry: Duration,
+}
+
+impl Infrastructure {
+    pub async fn open(
+        config: &RuntimeConfig,
+        env: &Env,
+        wait: &DatabaseWait,
+    ) -> Result<Self, Failure> {
+        let pool = open_database(config, env, wait).await?;
+        let collector = &config.collector;
+        let (helper, rpc, rpc_metrics) = match start_helper(collector).await {
+            Ok(started) => started,
+            Err(error) => {
+                pool.close();
+                return Err(error);
+            }
+        };
+        let partial = Partial { pool, helper };
+        let clients = match provider_clients(config) {
+            Ok(clients) => clients,
+            Err(error) => return Err(partial.abandon(error, wait.deadline).await),
+        };
+        let event_grade = match open_event_grade(&partial.pool, collector).await {
+            Ok(event_grade) => event_grade,
+            Err(error) => return Err(partial.abandon(error, wait.deadline).await),
+        };
+        Ok(Self {
+            pool: partial.pool,
+            helper: partial.helper,
+            rpc,
+            rpc_metrics,
+            holodex: clients.0,
+            official: clients.1,
+            event_grade,
+        })
+    }
+
+    pub async fn close(&self, deadline: Instant) -> Result<(), Failure> {
+        let helper = self
+            .helper
+            .close()
+            .await
+            .context("close youtube.js helper")
+            .err();
+        let event_grade = match &self.event_grade {
+            Some(event_grade) => event_grade
+                .close()
+                .await
+                .context("close event grade helper")
+                .err(),
+            None => None,
+        };
+        let pool = close_pool(&self.pool, deadline).await.err();
+        Failure::join([helper, event_grade, pool].into_iter().flatten()).map_or(Ok(()), Err)
+    }
+}
+
+struct Partial {
+    pool: Pool,
+    helper: Arc<Helper>,
+}
+
+impl Partial {
+    async fn abandon(self, error: Failure, deadline: Instant) -> Failure {
+        let cleanup = [
+            self.helper
+                .close()
+                .await
+                .context("close youtube.js helper")
+                .err(),
+            close_pool(&self.pool, deadline).await.err(),
+        ];
+        Failure::join(std::iter::once(error).chain(cleanup.into_iter().flatten()))
+            .unwrap_or_else(|| Failure::new("build collector infra"))
+    }
+}
+
+async fn close_pool(pool: &Pool, deadline: Instant) -> Result<(), Failure> {
+    if pool
+        .shutdown(deadline.saturating_duration_since(Instant::now()))
+        .await
+    {
+        Ok(())
+    } else {
+        Err(Failure::new(
+            "close collector database: discards did not finish",
+        ))
+    }
+}
+
+pub async fn open_database(
+    config: &RuntimeConfig,
+    env: &Env,
+    wait: &DatabaseWait,
+) -> Result<Pool, Failure> {
+    if wait.enabled && wait.deadline.saturating_duration_since(Instant::now()) > DATABASE_WAIT_LIMIT
+    {
+        return Err(Failure::new(
+            "database startup wait requires a deadline of at most 90s",
+        ));
+    }
+    loop {
+        let opened = timeout_at(
+            wait.deadline,
+            database::open_runtime(&config.postgres, DATABASE_POOL, env),
+        )
+        .await
+        .map_err(|_| Failure::new("initialize collector database: startup deadline exceeded"))?;
+        let error = match opened {
+            Ok(pool) => return Ok(pool),
+            Err(error) if wait.enabled && timed_out(&error) => error,
+            Err(error) => return Err(Failure::wrap("initialize collector database", error)),
+        };
+        tracing::warn!(
+            reason = "connection_deadline",
+            "collector_database_startup_wait"
+        );
+        let retry = Instant::now() + wait.retry;
+        if retry >= wait.deadline {
+            sleep_until(wait.deadline).await;
+            return Err(Failure::wrap(
+                "initialize collector database: startup deadline exceeded",
+                error,
+            ));
+        }
+        sleep_until(retry).await;
+    }
+}
+
+const fn timed_out(error: &DatabaseError) -> bool {
+    matches!(
+        error,
+        DatabaseError::Pool(
+            postgres::Error::ConnectTimeout
+                | postgres::Error::StartupPingTimeout
+                | postgres::Error::AcquireTimeout
+                | postgres::Error::DeadlineExceeded
+        )
+    )
+}
+
+type Started = (Arc<Helper>, Arc<Rpc>, Arc<RpcMetrics>);
+
+pub async fn start_helper(collector: &Config) -> Result<Started, Failure> {
+    let limits = &collector.limits;
+    let max_inflight = u16::try_from(collector.policy.youtubejs_max_inflight)
+        .map_err(|_| Failure::new("youtube.js max inflight exceeds the helper limit"))?;
+    let config = youtubejs::Config {
+        node_path: limits.youtubejs_node_path.clone().into(),
+        script_path: limits.youtubejs_script_path.clone().into(),
+        runtime_base_dir: None,
+        startup_timeout: limits.youtubejs_startup_timeout,
+        request_timeout: limits.youtubejs_request_timeout,
+        health_timeout: limits.helper_health_timeout,
+        shutdown_timeout: limits.youtubejs_shutdown_timeout,
+        request_body_limit: DEFAULT_REQUEST_BODY_LIMIT,
+        response_body_limit: limits.max_success_response_bytes as u64,
+        max_inflight,
+        limiter: Some(Arc::new(RateLimiter::new(limits.request_interval))),
+    };
+    let (helper, rpc) = Helper::start(&config)
+        .await
+        .map_err(|error| Failure::new(error.to_string()))?;
+    let metrics = RpcMetrics::new(limits.request_interval);
+    let rpc = rpc.with_metrics(Arc::clone(&metrics));
+    Ok((Arc::new(helper), Arc::new(rpc), metrics))
+}
+
+pub fn transport(
+    provider: Provider,
+    request_timeout: Duration,
+    max_conns: usize,
+) -> TransportConfig {
+    TransportConfig {
+        provider,
+        request_timeout,
+        connect_timeout: PROVIDER_CONNECT_TIMEOUT,
+        response_header_timeout: PROVIDER_HEADER_TIMEOUT.min(request_timeout),
+        idle_timeout: PROVIDER_IDLE_TIMEOUT,
+        max_conns,
+        max_idle_conns: max_conns.min(PROVIDER_MAX_IDLE),
+    }
+}
+
+type Clients = (Arc<HolodexClient>, Arc<OfficialClient>);
+
+fn provider_clients(config: &RuntimeConfig) -> Result<Clients, Failure> {
+    let collector = &config.collector;
+    let max_body = collector.limits.max_success_response_bytes as u64;
+    let holodex_http = ProviderHttpClient::new(&transport(
+        Provider::Holodex,
+        config.holodex.timeout,
+        collector.policy.holodex_max_inflight,
+    ))
+    .context("build holodex HTTP client")?;
+    let holodex = HolodexClient::new(
+        holodex_http,
+        &config.holodex.base_url,
+        &config.holodex.api_key,
+        max_body,
+    )
+    .context("build holodex collector client")?;
+    let official_http = ProviderHttpClient::new(&transport(
+        Provider::HololiveOfficial,
+        config.official_schedule.timeout,
+        collector.policy.official_max_inflight,
+    ))
+    .context("build official HTTP client")?;
+    let official = OfficialClient::new(official_http, &config.official_schedule.base_url, max_body)
+        .context("build official schedule collector client")?;
+    Ok((Arc::new(holodex), Arc::new(official)))
+}
+
+async fn open_event_grade(
+    pool: &Pool,
+    collector: &Config,
+) -> Result<Option<Arc<eventgrade::Helper>>, Failure> {
+    if !collector.policy.event_grade_enabled {
+        return Ok(None);
+    }
+    eventgrade::verify_session(pool)
+        .await
+        .context("verify event grade session")?;
+    let helper = eventgrade::Helper::open(
+        Path::new(&collector.limits.youtubejs_node_path),
+        Path::new(EVENT_GRADE_SCRIPT),
+        Path::new(&collector.limits.event_grade_secret_file),
+    )
+    .await
+    .context("open event grade helper")?;
+    Ok(Some(Arc::new(helper)))
+}

@@ -10,6 +10,7 @@ mod url;
 use std::error::Error as StdError;
 use std::future::Future;
 use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -26,6 +27,12 @@ pub use url::BaseUrl;
 
 pub trait Fetch: Send + Sync {
     fn fetch(&self) -> impl Future<Output = Result<Bytes, CollectError>> + Send;
+}
+
+impl<T: Fetch> Fetch for Arc<T> {
+    fn fetch(&self) -> impl Future<Output = Result<Bytes, CollectError>> + Send {
+        T::fetch(self)
+    }
 }
 
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);

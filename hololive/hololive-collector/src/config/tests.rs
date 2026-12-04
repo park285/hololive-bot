@@ -85,7 +85,7 @@ fn mutated_profile(dir: &TempDir, old: &str, replacement: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn production(dir: &Path) -> RuntimeConfig {
+pub fn production(dir: &Path) -> RuntimeConfig {
     let cert = dir.join("postgres-ca.pem");
     std::fs::write(&cert, "test-ca\n").expect("ca");
     let env = env_with(&[]);

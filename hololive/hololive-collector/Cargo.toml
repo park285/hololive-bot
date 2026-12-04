@@ -39,6 +39,7 @@ workercontract.workspace = true
 [dev-dependencies]
 flate2.workspace = true
 hololive-dbtest.workspace = true
+rcgen.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "fs", "process", "rt-multi-thread", "signal", "test-util"] }
 
