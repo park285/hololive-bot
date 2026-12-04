@@ -1,4 +1,5 @@
 mod config;
+mod direct;
 mod error;
 mod lease;
 mod metrics;
@@ -9,6 +10,7 @@ mod statement;
 mod transport;
 
 pub use config::{Config, Endpoint, Password, QueryExecMode, Tls};
+pub use direct::Direct;
 pub use error::{ConfigError, Error};
 pub use lease::{Lease, Querier, Target, Tx, TxOptions};
 pub use metrics::{PoolMetric, PoolMetricKind};
@@ -18,7 +20,7 @@ pub use scram::{StoredVerifierError, scram_equivalent, scram_verifier, scram_ver
 pub use statement::{Fragment, Quoted, Statement, Template};
 pub use tokio_postgres::error::SqlState;
 pub use tokio_postgres::types::{FromSql, Json, ToSql};
-pub use tokio_postgres::{IsolationLevel, Row};
+pub use tokio_postgres::{Client, IsolationLevel, Row, Transaction};
 
 #[cfg(test)]
 pub(crate) mod tests;

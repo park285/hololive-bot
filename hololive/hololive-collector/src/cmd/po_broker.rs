@@ -13,16 +13,8 @@ use std::time::Duration;
 use hololive_shared::goflag::{self, FlagError, Kind};
 use serde::Serialize;
 
+use super::{REVISION, VERSION};
 use crate::pobroker::{Broker, ExitReason, StartupError};
-
-pub const REVISION: &str = match option_env!("HOLOLIVE_BUILD_REVISION") {
-    Some(revision) => revision,
-    None => "unknown",
-};
-pub const VERSION: &str = match option_env!("HOLOLIVE_BUILD_VERSION") {
-    Some(version) => version,
-    None => "dev",
-};
 
 pub type Stderr = Arc<Mutex<dyn Write + Send>>;
 

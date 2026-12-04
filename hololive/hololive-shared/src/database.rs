@@ -202,7 +202,7 @@ fn reject_unsupported(env: &Env) -> Result<(), DatabaseError> {
         .map_or(Ok(()), |key| Err(DatabaseError::Unsupported(key)))
 }
 
-fn config(settings: &PostgresSettings) -> Result<Config, DatabaseError> {
+pub fn config(settings: &PostgresSettings) -> Result<Config, DatabaseError> {
     let port = u16::try_from(settings.port)
         .ok()
         .filter(|port| *port != 0)

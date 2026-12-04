@@ -4,8 +4,8 @@ use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::sleep;
 
-use super::super::REVISION;
 use super::{capture, strings};
+use crate::cmd::REVISION;
 use crate::pobroker::Broker;
 use crate::testkit::{Client, fake_node};
 
