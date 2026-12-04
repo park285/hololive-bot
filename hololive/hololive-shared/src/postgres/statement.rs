@@ -163,24 +163,44 @@ impl Fragment for Template {
     }
 }
 
+const MARKERS: [(&str, &str); 2] = [("{{", "}}"), ("/* fragment:", " */")];
+
 fn is_placeholder(text: &str) -> bool {
-    text.strip_prefix("{{")
-        .and_then(|rest| rest.strip_suffix("}}"))
-        .is_some_and(|name| {
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        })
+    MARKERS.iter().any(|(open, close)| {
+        text.strip_prefix(open)
+            .and_then(|rest| rest.strip_suffix(close))
+            .is_some_and(|name| {
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            })
+    })
 }
 
 const fn has_placeholder(bytes: &[u8]) -> bool {
-    let mut index = 1;
+    let mut index = 0;
     while index < bytes.len() {
-        if bytes[index - 1] == b'{' && bytes[index] == b'{' {
+        if opens_marker(bytes, index, MARKERS[0].0.as_bytes())
+            || opens_marker(bytes, index, MARKERS[1].0.as_bytes())
+        {
             return true;
         }
         index += 1;
     }
     false
+}
+
+const fn opens_marker(bytes: &[u8], at: usize, marker: &[u8]) -> bool {
+    if bytes.len() - at < marker.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < marker.len() {
+        if bytes[at + index] != marker[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
 }

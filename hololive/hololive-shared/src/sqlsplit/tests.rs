@@ -232,6 +232,28 @@ fn segments_reject_unreplayable_control() {
 }
 
 #[test]
+fn control_after_vertical_tab_or_form_feed_is_still_control() {
+    let cases = [
+        (
+            "BEGIN;\nSELECT 1;\n\x0cROLLBACK;",
+            SplitError::UnsupportedControl("ROLLBACK".to_owned()),
+        ),
+        (
+            "BEGIN;\n\x0bSAVEPOINT sp1;\nCOMMIT;",
+            SplitError::UnsupportedControl("SAVEPOINT".to_owned()),
+        ),
+        ("\x0cBEGIN;\nSELECT 1;", SplitError::MissingCommit),
+        (
+            "BEGIN;\n\x0b\x0cSET CONSTRAINTS ALL DEFERRED;\nCOMMIT;",
+            SplitError::ConstraintsAll,
+        ),
+    ];
+    for (sql, want) in cases {
+        assert_eq!(segments(sql), Err(want), "{sql:?}");
+    }
+}
+
+#[test]
 fn concurrently_inside_identifiers_is_not_the_keyword() {
     let sql = "BEGIN;\nSELECT x$concurrently, \"CONCURRENTLY\";\nCOMMIT;";
     assert_eq!(

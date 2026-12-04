@@ -57,6 +57,36 @@ fn statement_asset_rejects_placeholders() {
 }
 
 #[test]
+fn fragment_markers_from_shared_sql_are_placeholders() {
+    let template = Template::asset(
+        "SELECT id FROM outbox WHERE /* fragment:ready_predicate */ AND claimed_at IS NULL",
+    );
+    let filled = template
+        .with(
+            "/* fragment:ready_predicate */",
+            &Template::asset("due_at <= $1"),
+        )
+        .finish();
+    assert_eq!(
+        filled.sql(),
+        "SELECT id FROM outbox WHERE due_at <= $1 AND claimed_at IS NULL"
+    );
+}
+
+#[test]
+#[should_panic(expected = "unresolved placeholder in SQL template")]
+fn unfilled_fragment_marker_panics() {
+    let _ = Template::asset("UPDATE outbox SET state = 'done' WHERE /* fragment:handoff_fence */")
+        .finish();
+}
+
+#[test]
+#[should_panic(expected = "unresolved placeholder in SQL asset")]
+fn statement_asset_rejects_fragment_markers() {
+    let _ = Statement::asset("DELETE FROM outbox WHERE /* fragment:ready_predicate */");
+}
+
+#[test]
 #[should_panic(expected = "empty SQL asset")]
 fn empty_asset_panics() {
     let _ = Statement::asset(" \n\t");

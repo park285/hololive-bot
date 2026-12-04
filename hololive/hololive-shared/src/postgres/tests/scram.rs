@@ -155,6 +155,12 @@ fn stored_verifier_fields_are_validated() {
         ("SCRAM-SHA-256$4096:$a:b", StoredVerifierError::Salt),
         ("SCRAM-SHA-256$4096:!!$a:b", StoredVerifierError::Salt),
         (
+            "SCRAM-SHA-256$4096:c2Fs\ndA==$a:b",
+            StoredVerifierError::Salt,
+        ),
+        ("SCRAM-SHA-256$4096:QR==$a:b", StoredVerifierError::Salt),
+        ("SCRAM-SHA-256$4096:c2FsdA$a:b", StoredVerifierError::Salt),
+        (
             "SCRAM-SHA-256$4096:c2FsdA==$c2hvcnQ=:b",
             StoredVerifierError::StoredKey,
         ),

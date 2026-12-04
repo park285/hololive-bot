@@ -7,7 +7,9 @@ use tokio_postgres::config::SslMode;
 use super::ConfigError;
 use super::options::RuntimeParams;
 
-const TCP_KEEPALIVE_IDLE: Duration = Duration::from_mins(5);
+const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(15);
+const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+const TCP_KEEPALIVE_RETRIES: u32 = 9;
 const UNSUPPORTED_SSL_MODES: [&str; 4] = ["allow", "prefer", "require", "verify-ca"];
 const UNSUPPORTED_EXEC_MODES: [&str; 4] =
     ["cache_describe", "describe_exec", "exec", "simple_protocol"];
@@ -148,7 +150,10 @@ impl Config {
             Tls::VerifyFull { .. } => SslMode::Require,
         });
         config.connect_timeout(connect_timeout);
-        config.keepalives_idle(TCP_KEEPALIVE_IDLE);
+        config
+            .keepalives_idle(TCP_KEEPALIVE_IDLE)
+            .keepalives_interval(TCP_KEEPALIVE_INTERVAL)
+            .keepalives_retries(TCP_KEEPALIVE_RETRIES);
         params.apply(&mut config);
         config
     }
