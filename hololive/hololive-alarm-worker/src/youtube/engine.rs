@@ -6,9 +6,10 @@ use hololive_shared::exposition::Families;
 use hololive_shared::iris::Sender;
 use hololive_shared::kakaoroom::RoomLister;
 use hololive_shared::postgres::Pool;
-use tokio::task::JoinSet;
+use tokio::task::{JoinError, JoinSet};
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
+use workercontract::{Counters, ExecutorTracker};
 
 use crate::config::YouTubeDeliveryPolicy;
 use crate::handoff::{Reconciler, ReplyStatus};
@@ -26,7 +27,7 @@ mod sweep;
 mod wakeup;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use classify::{SendFailure, Verdict};
 pub use format::{FormatError, Formatter, Message};
@@ -223,6 +224,21 @@ struct Inner<K, L> {
     formatter: Formatter,
     metrics: Arc<Metrics>,
     config: Config,
+    instrumentation: Instrumentation,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Instrumentation {
+    pub tracker: ExecutorTracker,
+    pub counters: Arc<Counters>,
+}
+
+pub struct Parts<K, L> {
+    pub pool: Pool,
+    pub kv: Arc<K>,
+    pub sender: Sender<L>,
+    pub config: Config,
+    pub instrumentation: Instrumentation,
 }
 
 pub struct Engine<K, L> {
@@ -234,6 +250,14 @@ impl<K, L> Clone for Engine<K, L> {
         Self {
             inner: Arc::clone(&self.inner),
         }
+    }
+}
+
+fn surface(joined: Result<(), JoinError>) {
+    match joined {
+        Ok(()) => {}
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(error) => tracing::error!(%error, "YouTube delivery background loop failed"),
     }
 }
 
@@ -251,12 +275,14 @@ fn ticker(period: Duration) -> tokio::time::Interval {
 }
 
 impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
-    pub async fn new(
-        pool: Pool,
-        kv: Arc<K>,
-        sender: Sender<L>,
-        config: Config,
-    ) -> Result<Self, EngineError> {
+    pub async fn new(parts: Parts<K, L>) -> Result<Self, EngineError> {
+        let Parts {
+            pool,
+            kv,
+            sender,
+            config,
+            instrumentation,
+        } = parts;
         config.validate()?;
         let store = Store::new(pool.clone(), config.store()).map_err(EngineError::Store)?;
         let formatter = Formatter::load(pool).await.map_err(EngineError::Format)?;
@@ -268,6 +294,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
                 formatter,
                 metrics: Arc::new(Metrics::default()),
                 config,
+                instrumentation,
             }),
         })
     }
@@ -304,6 +331,21 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
     }
 
     pub async fn run(&self, shutdown: &CancellationToken) {
+        let mut loops = self.background(shutdown);
+        let dispatch = self.dispatch_loop(shutdown);
+        tokio::pin!(dispatch);
+        loop {
+            tokio::select! {
+                () = &mut dispatch => break,
+                Some(joined) = loops.join_next() => surface(joined),
+            }
+        }
+        while let Some(joined) = loops.join_next().await {
+            surface(joined);
+        }
+    }
+
+    fn background(&self, shutdown: &CancellationToken) -> JoinSet<()> {
         let mut loops = JoinSet::new();
         let engine = self.clone();
         let token = shutdown.clone();
@@ -318,12 +360,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             let token = shutdown.clone();
             loops.spawn(async move { engine.revive_loop(&token).await });
         }
-        self.dispatch_loop(shutdown).await;
-        while let Some(joined) = loops.join_next().await {
-            if let Err(error) = joined {
-                tracing::error!(%error, "YouTube delivery background loop failed");
-            }
-        }
+        loops
     }
 
     async fn dispatch_loop(&self, shutdown: &CancellationToken) {

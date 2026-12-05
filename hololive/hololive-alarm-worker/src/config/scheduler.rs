@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::alarmtiming::persisted_target_minutes;
+use hololive_shared::alarmtiming::{Targets, persisted_target_minutes};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::settings::Strict;
 
@@ -18,7 +18,7 @@ const SETTINGS_FILE: &str = "settings.json";
 pub struct Scheduler {
     pub check_interval: Duration,
     pub settings_file: PathBuf,
-    pub target_minutes: Vec<u16>,
+    pub target_minutes: Targets,
 }
 
 impl Scheduler {

@@ -190,7 +190,7 @@ fn persisted_settings_override_the_configured_minutes() {
             ("SETTINGS_DIR", &dir),
             ("NOTIFICATION_ADVANCE_MINUTES", "2"),
         ])
-        .map(|config| config.scheduler.target_minutes)
+        .map(|config| config.scheduler.target_minutes.as_slice().to_vec())
         .map_err(|error| render(&error));
         match (want, got) {
             (Ok(want), Ok(got)) => assert_eq!(got, want, "{content}"),
@@ -214,7 +214,7 @@ fn configured_minutes_apply_when_no_settings_file_exists() {
     ];
     for (raw, want) in cases {
         let config = load(&[("NOTIFICATION_ADVANCE_MINUTES", raw)]).expect(raw);
-        assert_eq!(config.scheduler.target_minutes, want, "{raw}");
+        assert_eq!(config.scheduler.target_minutes.as_slice(), want, "{raw}");
     }
 }
 
