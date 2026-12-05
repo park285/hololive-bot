@@ -11,7 +11,7 @@ Module and runtime inventory for the `hololive-bot` workspace.
 | `hololive-alarm-worker` | Go 1.27 | `hololive/hololive-alarm-worker/` | Alarm checker, dispatch queue consumer, and proactive egress worker | 30007 |
 | `hololive-api` | Go 1.27 | `hololive/hololive-api/` | Unified runtime hosting bot/admin planes and the YouTube consume plane | 30001/30006 |
 | `hololive-dbtest` | Go 1.27 | `hololive/hololive-dbtest/` | PostgreSQL testcontainers harness and production migration replay support | - |
-| `hololive-collector` | Go 1.27 + collector-owned YouTube.js helper | `hololive/hololive-collector/` | AP-fleet collector: Holodex / Official / YouTube.js fetch, normalize, collection lease, checkpoint, and observation Publish. No canonical tables, no notification outbox, no egress | 30005/30015/30025/30015(kapu) |
+| `hololive-collector` | Rust + collector-owned YouTube.js helper | `hololive/hololive-collector/` | AP-fleet collector: Holodex / Official / YouTube.js fetch, normalize, collection lease, checkpoint, and observation Publish. No canonical tables, no notification outbox, no egress | 30005/30015/30025/30015(kapu) |
 | `hololive-shared` | Go 1.27 | `hololive/hololive-shared/` | Shared Go library (hololive domain, contracts, shared services) | - |
 | `shared-go` | Go 1.27 | `../shared-go/` (iris-stack submodule) | Shared Go utilities | - |
 | `iris-console` | Rust gateway + Android Kotlin | `../iris-console/` (iris-stack submodule) | Unified Iris/ChatBotGo/Hololive app source with account scopes; this technology inventory does not assert deployment completion. Host control API `iris-admin` belongs to Iris | 8878 (loopback) |
@@ -109,7 +109,7 @@ not a parallel MQ configuration type.
 - Keep service docs and runbook links valid for all 3 runtime rows.
 - Keep contract docs aligned with `hololive/hololive-shared/pkg/contracts/*`.
 - Run `./scripts/architecture/ci-boundary-gate.sh` for architecture-wide changes.
-- Architecture: Go single-language runtime (3 app runtimes: hololive-api + alarm-worker + collector AP fleet). `hololive-api` hosts the bot/admin/YouTube planes in one process; bot and admin listen on ports 30001/30006.
+- Architecture: 3 app runtimes (hololive-api and alarm-worker in Go, collector AP fleet in Rust; the Rust conversion of the other two is in progress). `hololive-api` hosts the bot/admin/YouTube planes in one process; bot and admin listen on ports 30001/30006.
 - Central startup uses the Quadlet units in `deploy/quadlet/hololive-bot/` and starts `hololive-api`, `hololive-alarm-worker`, fleet member `c` (`hololive-collector-c`, 30025), its isolated issuer and central infra; unhealthy containers are stopped gracefully by `HealthOnFailure=stop` (StopSignal and StopTimeout) and restarted by systemd (collector and issuer excepted). Runtime hosts use verified images with no builds, following the release runbook; `hololive-api` and `hololive-alarm-worker` are replaced only through `scripts/deploy/quadlet-redeploy-service.sh`.
 - iris-seoul `b` uses `deploy/podman/iris-seoul/` units with no central service interpolation or dependencies. Osaka `a` runs only as a native systemd unit and kapu `d` as a Quadlet; neither has a Compose overlay. [Deployment Baseline](DEPLOYMENT_BASELINE.md) distinguishes the prepared layout from actual host acceptance.
 - Retired runtime names: `hololive-alarm`, `hololive-scraper`, `rust-dispatcher`, `hololive-admin`, `hololive-rs`, `youtube-producer`.
