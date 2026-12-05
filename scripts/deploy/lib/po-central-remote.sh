@@ -244,13 +244,8 @@ container_absent() {
   [[ "$exists" == 1 ]] || { echo "container absence unconfirmed for $1 (status=$exists)" >&2; return 1; }
 }
 
-stopped_issuer_crashed_on_old_revision() {
-  local crashing_on_container_stop=08b79ee628434afcf41bfb6eb54387a24c55e656
-  [[ "$1" == 139 && "${old_po_revision-}" == "$crashing_on_container_stop" ]]
-}
-
 require_stopped_unit() {
-  local unit="$1" state invocation job cid status
+  local unit="$1" state invocation job cid
   [[ -f "$hold/$unit.stop-cid" && ! -L "$hold/$unit.stop-cid" ]] || return 1
   cid="$(<"$hold/$unit.stop-cid")"
   [[ "$cid" =~ ^[0-9a-f]{64}$ ]] || return 1
@@ -262,12 +257,11 @@ require_stopped_unit() {
   if [[ "$state" != inactive ]]; then
     [[ "$unit" == "$issuer_unit" && "$state" == failed && -s "$hold/issuer-stop.invocation" ]] || return 1
     invocation="$(<"$hold/issuer-stop.invocation")"
-    status="$(systemctl show -p ExecMainStatus --value "$unit")" || return 1
     [[ "$invocation" =~ ^[0-9a-f]{32}$ &&
        "$(systemctl show -p InvocationID --value "$unit")" == "$invocation" &&
        "$(systemctl show -p Result --value "$unit")" == exit-code &&
-       "$(systemctl show -p ExecMainCode --value "$unit")" == 1 ]] || return 1
-    [[ "$status" == 143 ]] || stopped_issuer_crashed_on_old_revision "$status" || return 1
+       "$(systemctl show -p ExecMainCode --value "$unit")" == 1 &&
+       "$(systemctl show -p ExecMainStatus --value "$unit")" == 143 ]] || return 1
   fi
   container_absent "$cid" && container_absent "${unit%.service}"
 }
@@ -366,11 +360,9 @@ stop_guarded_unit() {
           -v 'observed[InvocationID]' && ( -z "${observed[InvocationID]}" || "${observed[InvocationID]}" == "$invocation" ) &&
           ( "${observed[ExecMainCode]-}" == 1 || "${observed[ExecMainCode]-}" == 0 ) && "${observed[ExecMainStatus]-}" == 0 ]]; then
       accepted=true
-    elif [[ "$unit" == "$issuer_unit" && "${observed[ActiveState]}" == failed &&
+    elif [[ "$unit" == "$issuer_unit" && "$exit_status" == 143 && "${observed[ActiveState]}" == failed &&
             "${observed[InvocationID]-}" == "$invocation" && "${observed[ExecMainCode]-}" == 1 &&
-            "${observed[Result]-}" == exit-code && "${observed[ExecMainStatus]-}" == "$exit_status" ]] &&
-         { [[ "$exit_status" == 143 ]] ||
-           { [[ "$phase" == initial ]] && stopped_issuer_crashed_on_old_revision "$exit_status"; }; }; then
+            "${observed[Result]-}" == exit-code && "${observed[ExecMainStatus]-}" == 143 ]]; then
       accepted=true
     fi
   fi
