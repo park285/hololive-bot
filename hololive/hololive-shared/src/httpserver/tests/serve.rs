@@ -23,7 +23,6 @@ use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
 use crate::settings::ServerSettings;
 
 const KEY: &str = "fixture-key";
-const DRAIN: Duration = Duration::from_secs(5);
 
 struct Identity {
     _directory: TempDir,
@@ -97,7 +96,7 @@ fn bound(identity: &Identity, entered: &Arc<Notify>) -> Bound {
             ..RuntimeRoutes::default()
         },
     );
-    Bound::bind(&identity.settings, router, metrics, DRAIN).expect("bind servers")
+    Bound::bind(&identity.settings, router, metrics).expect("bind servers")
 }
 
 fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
@@ -256,7 +255,7 @@ fn vanished_client(identity: &Identity, h3: SocketAddr) -> iris_h3::Client {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_vanished_idle_client_does_not_hold_shutdown_until_the_deadline() {
+async fn a_vanished_client_with_unconfirmed_delivery_does_not_fail_shutdown() {
     let identity = identity("");
     let bound = bound(&identity, &Arc::new(Notify::new()));
     let h3 = bound.h3_addr();
@@ -268,15 +267,11 @@ async fn a_vanished_idle_client_does_not_hold_shutdown_until_the_deadline() {
             .await
             .expect("client thread")
     };
-    let started = Instant::now();
-    running
-        .shutdown(started + Duration::from_secs(5))
-        .await
-        .expect("idle shutdown");
+    let deadline = Instant::now() + Duration::from_millis(500);
+    running.shutdown(deadline).await.expect("idle shutdown");
     assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "{:?}",
-        started.elapsed()
+        Instant::now() < deadline + Duration::from_secs(2),
+        "shutdown overran its deadline"
     );
     drop(client);
 }
@@ -292,14 +287,14 @@ fn unsupported_or_invalid_settings_fail_before_serving() {
     let _entered = runtime.enter();
     let metrics = Sources::default().metrics();
     let router = || Router::metrics("127.0.0.1:0", KEY, metrics.clone());
-    let pprof = Bound::bind(&identity.settings, router(), metrics.clone(), DRAIN).err();
+    let pprof = Bound::bind(&identity.settings, router(), metrics.clone()).err();
     assert_eq!(
         pprof.map(|failure| failure.to_string()).as_deref(),
         Some("HOLOLIVE_PPROF_ADDR is not supported by the Rust runtime; unset it")
     );
     identity.settings.pprof_addr.clear();
     identity.settings.h3_cert_file.clear();
-    assert!(Bound::bind(&identity.settings, router(), metrics.clone(), DRAIN).is_err());
+    assert!(Bound::bind(&identity.settings, router(), metrics.clone()).is_err());
     assert_eq!(resolve(":9100").expect("port only").port(), 9100);
     assert!(resolve(":http").is_err());
 }

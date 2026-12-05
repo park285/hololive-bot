@@ -108,8 +108,9 @@ pub(super) fn settings(
         return Err(CheckError::UnexpectedLibpqEnv);
     }
     let instance = env
-        .string(INSTANCE_ENV, "")
-        .map_err(|_| CheckError::Settings)?;
+        .get(INSTANCE_ENV)
+        .map_err(|_| CheckError::Settings)?
+        .unwrap_or_default();
     let db = PostgresSettings::endpoint_from_env(env).map_err(|_| CheckError::Settings)?;
     let role = postgres_collector_role_user(&instance)
         .filter(|_| allowed(&instance, &db))

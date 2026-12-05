@@ -85,10 +85,9 @@ pub fn strict_duration_unit(
 }
 
 fn parse_int64(env: &Env, key: &str, default: i64) -> Result<i64, &'static str> {
-    let text = env.string(key, "").map_err(|_| "not valid UTF-8")?;
-    if text.is_empty() {
+    let Some(text) = env.get(key).map_err(|_| "not valid UTF-8")? else {
         return Ok(default);
-    }
+    };
     text.parse()
         .map_err(|error: std::num::ParseIntError| match error.kind() {
             IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => "value out of range",
@@ -105,7 +104,11 @@ impl<'a> Strict<'a> {
     }
 
     pub fn string(&mut self, key: &str, default: &str) -> String {
-        let value = self.env.string(key, default).map_err(EnvError::Invalid);
+        let value = self
+            .env
+            .get(key)
+            .map(|value| value.unwrap_or_else(|| default.to_owned()))
+            .map_err(EnvError::Invalid);
         self.keep(value)
     }
 
@@ -122,7 +125,11 @@ impl<'a> Strict<'a> {
     }
 
     pub fn int(&mut self, key: &str, default: i64) -> i64 {
-        let value = self.env.int(key, default).map_err(EnvError::Invalid);
+        let value = self
+            .env
+            .int(key)
+            .map(|value| value.unwrap_or(default))
+            .map_err(EnvError::Invalid);
         self.keep(value)
     }
 
@@ -149,7 +156,8 @@ impl<'a> Strict<'a> {
     ) -> T {
         let value = self
             .env
-            .string(key, default)
+            .get(key)
+            .map(|value| value.unwrap_or_else(|| default.to_owned()))
             .map_err(EnvError::Invalid)
             .and_then(|text| {
                 parse(&text).ok_or_else(|| EnvError::Choice {
@@ -161,7 +169,11 @@ impl<'a> Strict<'a> {
     }
 
     pub fn bool(&mut self, key: &str, default: bool) -> bool {
-        let value = self.env.bool(key, default).map_err(EnvError::Invalid);
+        let value = self
+            .env
+            .bool(key)
+            .map(|value| value.unwrap_or(default))
+            .map_err(EnvError::Invalid);
         self.keep(value)
     }
 

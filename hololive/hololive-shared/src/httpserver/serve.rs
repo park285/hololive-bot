@@ -10,9 +10,9 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use iris_h3::{DEFAULT_RELOAD_INTERVAL, RequestBody, Server, ServerOptions};
+use iris_h3::{DEFAULT_RELOAD_INTERVAL, Drained, RequestBody, Server, ServerOptions};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -46,7 +46,6 @@ impl Bound {
         server: &ServerSettings,
         router: Router,
         metrics: Metrics,
-        drain_timeout: Duration,
     ) -> Result<Self, Failure> {
         validate_server_transports(server)?;
         if !server.pprof_addr.trim().is_empty() {
@@ -59,8 +58,9 @@ impl Bound {
             cert_file: PathBuf::from(&server.h3_cert_file),
             key_file: PathBuf::from(&server.h3_key_file),
             reload_interval: DEFAULT_RELOAD_INTERVAL,
+            header_read_timeout: READ_HEADER_TIMEOUT,
             body_read_timeout: Some(BODY_READ_TIMEOUT),
-            drain_timeout,
+            max_connections: None,
         })
         .context("H3 server")?;
         let h3_addr = h3.local_addr().context("H3 server: local address")?;
@@ -121,59 +121,30 @@ impl Running {
 }
 
 struct H3Task {
-    stop: CancellationToken,
-    active: Arc<watch::Sender<usize>>,
-    task: JoinHandle<()>,
-}
-
-struct Active(Arc<watch::Sender<usize>>);
-
-impl Active {
-    fn enter(count: &Arc<watch::Sender<usize>>) -> Self {
-        count.send_modify(|active| *active += 1);
-        Self(Arc::clone(count))
-    }
-}
-
-impl Drop for Active {
-    fn drop(&mut self) {
-        self.0.send_modify(|active| *active -= 1);
-    }
+    stop: oneshot::Sender<Instant>,
+    task: JoinHandle<Drained>,
 }
 
 impl H3Task {
     fn spawn(server: Server, router: Arc<Router>) -> Self {
-        let stop = CancellationToken::new();
-        let active = Arc::new(watch::Sender::new(0));
-        let count = Arc::clone(&active);
+        let (stop, deadline) = oneshot::channel();
         let handler = move |request: http::Request<RequestBody>| {
             let router = Arc::clone(&router);
-            let active = Active::enter(&count);
-            async move {
-                let _active = active;
-                router.respond(request, None).await
-            }
+            async move { router.respond(request, None).await }
         };
-        let shutdown = stop.clone().cancelled_owned();
+        let shutdown = async move { deadline.await.unwrap_or_else(|_| Instant::now()) };
         let task = tokio::spawn(server.serve(handler, shutdown));
-        Self { stop, active, task }
+        Self { stop, task }
     }
 
-    async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
-        self.stop.cancel();
-        tokio::select! {
-            _ = &mut self.task => return Ok(()),
-            () = tokio::time::sleep_until(deadline) => {}
-        }
-        let busy = *self.active.borrow() > 0;
-        self.task.abort();
-        let _ = self.task.await;
-        if busy {
-            Err(Failure::new(format!(
+    async fn shutdown(self, deadline: Instant) -> Result<(), Failure> {
+        let _ = self.stop.send(deadline);
+        match self.task.await {
+            Ok(Drained::Complete | Drained::Forced { requests: 0, .. }) => Ok(()),
+            Ok(Drained::Forced { .. }) => Err(Failure::new(format!(
                 "HTTP/3 server shutdown failed: {DEADLINE_EXCEEDED}"
-            )))
-        } else {
-            Ok(())
+            ))),
+            Err(error) => Err(Failure::new(format!("HTTP/3 server task failed: {error}"))),
         }
     }
 }

@@ -26,9 +26,10 @@ pub fn required_positive_int(env: &Env, key: &str, fallback: i64) -> Result<i64,
         return Err(Failure::new(format!("{key} must be a positive integer")));
     }
     let value = env
-        .int(key, fallback)
+        .int(key)
         .map_err(EnvError::Invalid)
-        .context("read int env")?;
+        .context("read int env")?
+        .unwrap_or(fallback);
     if value <= 0 {
         return Err(Failure::new(format!("{key} must be positive")));
     }

@@ -7,6 +7,8 @@
 ## 미출시
 
 - **중앙 c·b 교체에서 r1.2.46 issuer exit 139 예외를 지움:** r1.2.50에서 c·b의 quiesce가 처음 멈추는 옛 issuer가 r1.2.46(`08b79ee6`)일 때만 exit 139를 정지로 인정하게 했습니다. c·b가 r1.2.51로 바뀌어 그 세대가 더 이상 돌지 않으므로 예외를 지웠습니다. 이제 issuer 정지는 다시 exit 143만 인정합니다. migration이 없습니다. Fallback delta: r1.2.50의 revision 한정 예외를 제거했습니다.
+- **po-broker를 TLS 의존이 없는 별도 패키지로 나눔:** issuer 이미지의 `po-broker`는 이제 `hololive-po-broker` 패키지에서 빌드하며, collector 패키지의 TLS·HTTP 클라이언트 의존을 끌어오지 않습니다. po-broker 동작, 명령행, 종료 상태, 로그 줄은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
+- **TLS 암호 공급자를 aws-lc-rs로 바꿈:** collector의 PostgreSQL TLS, provider HTTP 클라이언트, HTTP/3 서버와 healthcheck가 ring 대신 aws-lc-rs를 씁니다. shared-rs를 `0d5179a`로 올려 HTTP/3 키 교환이 하이브리드 양자내성 `X25519MLKEM768`을 먼저 쓰고, 지원하지 않는 상대와는 기존 곡선으로 연결합니다. 빌드 대상 의존 그래프에 ring이 없고, po-broker에는 aws-lc가 들어가지 않습니다. HTTP/3 서버는 요청 헤더를 5초 안에 다 받지 못한 스트림을 끊고, 종료 때 보낸 응답을 상대가 확인할 때까지 마감 안에서 기다립니다. 마감까지 끝나지 않은 요청이 있을 때만 종료 실패로 봅니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.51 - 2026-12-05
 

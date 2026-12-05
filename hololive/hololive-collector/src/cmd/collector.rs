@@ -145,12 +145,12 @@ fn load(env: &Env) -> Result<RuntimeConfig, Failure> {
 }
 
 fn log_file_name(env: &Env) -> Result<String, Failure> {
-    let name = env
-        .string(LOG_FILE_ENV, "")
-        .context("read COLLECTOR_LOG_FILE_NAME")?;
-    if name.is_empty() {
+    let Some(name) = env
+        .get(LOG_FILE_ENV)
+        .context("read COLLECTOR_LOG_FILE_NAME")?
+    else {
         return Ok(DEFAULT_LOG_FILE.to_owned());
-    }
+    };
     if name.contains(['/', '\\']) {
         return Err(Failure::new(
             "COLLECTOR_LOG_FILE_NAME must be a file name without path separators",

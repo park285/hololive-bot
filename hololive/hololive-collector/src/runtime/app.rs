@@ -306,8 +306,7 @@ fn serve(
             ..RuntimeRoutes::default()
         },
     );
-    let bound = Bound::bind(&config.server, router, metrics, SHUTDOWN_TIMEOUT)
-        .context("runtime HTTP servers")?;
+    let bound = Bound::bind(&config.server, router, metrics).context("runtime HTTP servers")?;
     Ok(Runtime {
         bound,
         checker: served.workers.checker,
