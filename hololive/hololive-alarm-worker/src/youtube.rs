@@ -1,57 +1,11 @@
 use std::fmt::{self, Write as _};
 
-use hololive_shared::contracts::alarm::AlarmKind;
-
 pub mod contentid;
 pub mod fence;
 pub mod lifecycle;
 pub mod payload;
 pub mod resolver;
 pub mod store;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum OutboxKind {
-    CommunityPost,
-    LiveStream,
-    NewShort,
-    NewVideo,
-}
-
-impl OutboxKind {
-    pub const ALL: [Self; 4] = [
-        Self::CommunityPost,
-        Self::LiveStream,
-        Self::NewShort,
-        Self::NewVideo,
-    ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::CommunityPost => "COMMUNITY_POST",
-            Self::LiveStream => "LIVE_STREAM",
-            Self::NewShort => "NEW_SHORT",
-            Self::NewVideo => "NEW_VIDEO",
-        }
-    }
-
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.label() == label)
-    }
-
-    pub const fn alarm_kind(self) -> AlarmKind {
-        match self {
-            Self::NewVideo | Self::LiveStream => AlarmKind::Live,
-            Self::NewShort => AlarmKind::Shorts,
-            Self::CommunityPost => AlarmKind::Community,
-        }
-    }
-}
-
-impl fmt::Display for OutboxKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.label())
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeliveryStatus {

@@ -1,7 +1,9 @@
+use hololive_shared::contracts::youtube::OutboxKind::{
+    CommunityPost, LiveStream, NewShort, NewVideo,
+};
 use time::macros::datetime;
 
 use super::{LiveCatchup, deliverable, marker_suppresses};
-use crate::youtube::OutboxKind::{CommunityPost, LiveStream, NewShort, NewVideo};
 
 #[test]
 fn deliverable_payloads_need_their_kind_specific_fields() {

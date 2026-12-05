@@ -7,7 +7,7 @@ pub mod subscription;
 #[cfg(test)]
 mod tests;
 
-pub use kind::AlarmKind;
+pub use kind::{AlarmKind, CelebrationKind};
 
 pub const EVENT_GRADE_PATH: &str = "/internal/alarm/event-grade";
 pub const EVENT_GRADE_BODY_LIMIT: u64 = 1024;

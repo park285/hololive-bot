@@ -2,9 +2,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::time::{Duration, SystemTime};
 
+use hololive_shared::contracts::youtube::OutboxKind;
+
 use super::contentid::LogicalKey;
 use super::lifecycle::{RowSnapshot, canonical};
-use super::{DeliveryStatus, LedgerStatus, OutboxKind};
+use super::{DeliveryStatus, LedgerStatus};
 
 #[cfg(test)]
 mod tests;

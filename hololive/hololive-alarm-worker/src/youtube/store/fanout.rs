@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 
+use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{Querier, Row, Statement};
 
 use super::apply::RETRY_LIMIT;
@@ -8,7 +9,7 @@ use super::{
     ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Outbox, Store, StoreError, column,
     millis, parsed, truncated,
 };
-use crate::youtube::{OutboxKind, OutboxStatus};
+use crate::youtube::OutboxStatus;
 
 const CLAIM: Statement = Statement::asset(include_str!("../queries/fanout_claim.sql"));
 const INSERT_CHILDREN: Statement =

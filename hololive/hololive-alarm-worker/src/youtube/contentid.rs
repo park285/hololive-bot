@@ -1,9 +1,10 @@
 use std::fmt;
 
+use hololive_shared::contracts::youtube::OutboxKind;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use super::{OutboxKind, hex};
+use super::hex;
 
 #[cfg(test)]
 mod tests;

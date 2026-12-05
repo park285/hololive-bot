@@ -1,10 +1,10 @@
 use std::time::Duration;
 
+use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::rfc3339::Timestamp;
 use serde::{Deserialize, Deserializer};
 use time::OffsetDateTime;
 
-use super::OutboxKind;
 use crate::keys::Event;
 
 #[cfg(test)]

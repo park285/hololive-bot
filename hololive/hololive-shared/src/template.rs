@@ -11,10 +11,10 @@ mod tests;
 pub use context::{
     AlarmAdded, AlarmCleared, AlarmDispatch, AlarmDispatchGroup, AlarmList, AlarmListEntry,
     AlarmRemoved, AmbiguousCandidate, AmbiguousMember, Calendar, CalendarDay, CalendarEntry,
-    Celebration, CelebrationKind, ChannelSchedule, Context, DirectoryEntry, DirectoryGroup, Help,
-    LiveStream, LiveStreams, MemberDirectory, MemberLookup, MemberNoUpcoming, OutboxGroup,
-    OutboxGroupItem, OutboxKind, OutboxPost, Profile, ProfileLink, ProfileRow, ScheduleEntry,
-    UpcomingStream, UpcomingStreams, XSpaceStarted,
+    Celebration, ChannelSchedule, Context, DirectoryEntry, DirectoryGroup, Help, LiveStream,
+    LiveStreams, MemberDirectory, MemberLookup, MemberNoUpcoming, OutboxGroup, OutboxGroupItem,
+    OutboxPost, Profile, ProfileLink, ProfileRow, ScheduleEntry, UpcomingStream, UpcomingStreams,
+    XSpaceStarted,
 };
 pub use convert::{ConvertError, Problem, convert};
 pub use engine::{Invalid, RenderError, validate};

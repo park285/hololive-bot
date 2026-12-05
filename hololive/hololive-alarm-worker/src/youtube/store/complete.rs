@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
+use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{Querier, Statement};
 
 use super::apply::{Attempted, Plan, Transition, apply_rows};
@@ -10,9 +11,9 @@ use super::{
     ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Store, StoreError, column, millis,
     parsed,
 };
+use crate::youtube::LedgerStatus;
 use crate::youtube::contentid::logical_id;
 use crate::youtube::lifecycle::canonical;
-use crate::youtube::{LedgerStatus, OutboxKind};
 
 const ADMIT_LOCK: Statement = Statement::asset(include_str!("../queries/handoff_admit_lock.sql"));
 const ADMIT: Statement = Statement::asset(include_str!("../queries/handoff_admit.sql"));

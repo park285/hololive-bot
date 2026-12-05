@@ -1,5 +1,8 @@
+use hololive_shared::contracts::youtube::OutboxKind::{
+    self, CommunityPost, LiveStream, NewShort, NewVideo,
+};
+
 use super::LogicalKey;
-use crate::youtube::OutboxKind::{self, CommunityPost, LiveStream, NewShort, NewVideo};
 
 type Expected = Result<(&'static str, &'static str, &'static str), &'static str>;
 type Vector = (

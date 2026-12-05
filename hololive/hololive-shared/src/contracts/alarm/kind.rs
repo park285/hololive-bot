@@ -41,3 +41,27 @@ impl AlarmKind {
         matches!(self, Self::Live | Self::Community | Self::Shorts)
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CelebrationKind {
+    #[default]
+    Birthday,
+    Anniversary,
+}
+
+impl CelebrationKind {
+    pub const fn alarm(self) -> AlarmKind {
+        match self {
+            Self::Birthday => AlarmKind::Birthday,
+            Self::Anniversary => AlarmKind::Anniversary,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Birthday => "birthday",
+            Self::Anniversary => "anniversary",
+        }
+    }
+}

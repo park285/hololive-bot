@@ -5,27 +5,11 @@ use minijinja::value::{Serde, ValueKind};
 use serde::{Deserialize, Serialize};
 
 use super::TemplateKey;
+use crate::contracts::alarm::CelebrationKind;
+use crate::contracts::youtube::OutboxKind;
 
 pub trait Context: Serialize + Default {
     const KEYS: &'static [TemplateKey];
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum OutboxKind {
-    #[default]
-    NewVideo,
-    NewShort,
-    LiveStream,
-    CommunityPost,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CelebrationKind {
-    #[default]
-    Birthday,
-    Anniversary,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

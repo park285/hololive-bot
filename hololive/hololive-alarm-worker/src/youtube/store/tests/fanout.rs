@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::Statement;
 
 use super::{Fixture, ROOM};
-use crate::youtube::OutboxKind;
 use crate::youtube::store::{ApplyOutcome, Audience, FanoutTargets, Outbox, StoreError};
 
 const PAUSE: Statement = Statement::asset(

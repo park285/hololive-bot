@@ -1,11 +1,12 @@
 use std::fmt;
 use std::time::Instant;
 
+use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement};
 use time::{Date, Duration, Month, OffsetDateTime, Time, UtcOffset};
 use tokio_util::sync::CancellationToken;
 
-use crate::dispatch::payload::{Celebration, CelebrationKind, DeliveryContext, Event};
+use crate::dispatch::payload::{Celebration, DeliveryContext, Event};
 use crate::ledger::{Delivery, PublishCounts, PublishError, Store};
 
 #[cfg(test)]

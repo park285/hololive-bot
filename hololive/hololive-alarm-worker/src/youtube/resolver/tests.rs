@@ -1,12 +1,13 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hololive_shared::contracts::youtube::OutboxKind::LiveStream;
+
 use super::{
     DeliverySnapshot, InvariantReason, LedgerEvidence, Outcome, Owned, Resolution, ResolutionKind,
     Resolver,
 };
 use crate::youtube::DeliveryStatus::{self, Failed, Pending, Quarantined, Sending, Sent};
 use crate::youtube::LedgerStatus;
-use crate::youtube::OutboxKind::LiveStream;
 use crate::youtube::contentid::LogicalKey;
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(120);

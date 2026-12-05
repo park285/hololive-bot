@@ -8,7 +8,9 @@ use super::{
     Member, Schedule, birthday_ordinal, celebrate, celebrations, due, first_run_at, kst,
     next_run_at,
 };
-use crate::dispatch::payload::{Celebration, CelebrationKind};
+use hololive_shared::contracts::alarm::CelebrationKind;
+
+use crate::dispatch::payload::Celebration;
 use crate::ledger::Store;
 
 fn day(year: i32, month: Month, day: u8) -> Date {

@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
+use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::Statement;
 
 use super::{Fixture, HANDOFF, ROOM, SET_STATUS, admission, started};
-use crate::youtube::OutboxKind;
 use crate::youtube::store::{
     AGGREGATE_FAILED_ERROR, ApplyOutcome, CleanupCursor, CleanupGuard, HandoffClaim,
     HandoffFailure, HandoffReason, StoreError,

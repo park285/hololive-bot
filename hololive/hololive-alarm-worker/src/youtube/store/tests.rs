@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use hololive_dbtest::TestDatabase;
+use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{Pool, Querier, Statement, ToSql};
 
 use super::{
@@ -9,7 +10,7 @@ use super::{
 };
 use crate::youtube::fence::Reason;
 use crate::youtube::lifecycle::Failure;
-use crate::youtube::{DeliveryStatus, LedgerStatus, OutboxKind};
+use crate::youtube::{DeliveryStatus, LedgerStatus};
 
 mod fanout;
 mod handoff;

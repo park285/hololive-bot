@@ -1,6 +1,6 @@
 use std::fmt;
 
-use hololive_shared::contracts::alarm::AlarmKind;
+use hololive_shared::contracts::alarm::{AlarmKind, CelebrationKind};
 use hololive_shared::rfc3339::Timestamp;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -87,29 +87,6 @@ impl Broadcast {
 
     pub fn is_live_catchup(&self) -> bool {
         self.minutes_until > 0 && self.is_starting()
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CelebrationKind {
-    Birthday,
-    Anniversary,
-}
-
-impl CelebrationKind {
-    pub const fn alarm(self) -> AlarmKind {
-        match self {
-            Self::Birthday => AlarmKind::Birthday,
-            Self::Anniversary => AlarmKind::Anniversary,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Birthday => "birthday",
-            Self::Anniversary => "anniversary",
-        }
     }
 }
 
