@@ -81,9 +81,6 @@ Environment=COLLECTOR_YOUTUBEJS_SHUTDOWN_TIMEOUT_SECONDS=${COLLECTOR_YOUTUBEJS_S
 Environment=COLLECTOR_MAX_PAGES=${COLLECTOR_MAX_PAGES}
 Environment=COLLECTOR_MAX_SUCCESS_RESPONSE_BYTES=${COLLECTOR_MAX_SUCCESS_RESPONSE_BYTES}
 Environment=COLLECTOR_MAX_TARGET_ROSTER_ROWS=${COLLECTOR_MAX_TARGET_ROSTER_ROWS}
-Environment=GOGC=100
-Environment=GOMEMLIMIT=320MiB
-Environment=GIN_MODE=release
 Environment=LOG_DIR=/app/logs
 EnvironmentFile=/run/hololive-bot/quadlet-env/hololive-collector-c.env
 HealthCmd=["./bin/healthcheck","https://127.0.0.1:30025/ready"]

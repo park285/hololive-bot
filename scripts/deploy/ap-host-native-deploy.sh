@@ -165,9 +165,6 @@ write_host_env() {
     printf 'POSTGRES_POOL_MIN_CONNS=2\n'
     printf 'POSTGRES_POOL_MAX_CONNS=%s\n' "$AP_POSTGRES_POOL_MAX_CONNS"
     printf 'POSTGRES_SOCKET_PATH=\n'
-    printf 'GOMEMLIMIT=384MiB\n'
-    printf 'GOGC=100\n'
-    printf 'GIN_MODE=release\n'
     printf 'LOG_DIR=/var/log/hololive-bot\n'
     printf 'LOG_LEVEL=info\n'
   } > "$dest"

@@ -34,7 +34,6 @@ Environment=STACK_WORKER_PROFILE_FILE=/run/hololive-bot/worker-profile-release/p
 Environment=STACK_WORKER_PROFILE_SOURCE_FILE=/run/hololive-bot/worker-profiles/collector-d.json
 Environment=COLLECTOR_YOUTUBEJS_REQUEST_TIMEOUT_SECONDS=30
 Environment=POSTGRES_QUERY_EXEC_MODE=cache_statement
-Environment=GIN_MODE=release
 Environment=LOG_LEVEL=info
 Environment=POSTGRES_DB=hololive
 Environment=POSTGRES_USER=hololive_collector_d
@@ -43,7 +42,6 @@ Environment=HOLOLIVE_HTTP_TRANSPORTS=h3
 Environment=COLLECTOR_YOUTUBEJS_STARTUP_TIMEOUT_SECONDS=30
 Environment=POSTGRES_SSLROOTCERT=/run/hololive-bot/certs/postgres-ca.pem
 Environment=COLLECTOR_READINESS_TIMEOUT_SECONDS=2
-Environment=GOMEMLIMIT=640MiB
 Environment=LOG_MAX_AGE_DAYS=30
 Environment=COLLECTOR_LOG_FILE_NAME=collector-d.log
 Environment=HOLOLIVE_H3_KEY_FILE=/run/hololive-bot/certs/hololive-h3.key
@@ -54,7 +52,6 @@ Environment=COLLECTOR_MAX_PAGES=1
 Environment=LOG_DIR=/app/logs
 Environment=NOTIFICATION_EGRESS_ROLE=off
 Environment=COLLECTOR_MAX_SUCCESS_RESPONSE_BYTES=1048576
-Environment=GOGC=100
 Environment=LOG_MAX_SIZE_MB=5
 Environment=LOG_MAX_BACKUPS=5
 Environment=HEALTHCHECK_SERVER_NAME=100.100.1.3

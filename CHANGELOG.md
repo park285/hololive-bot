@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **collector 실행 환경에서 Go 런타임 변수를 지움:** 중앙 c, seoul b, kapu d의 collector 유닛과 osaka a의 호스트 env에서 `GOGC`·`GOMEMLIMIT`·`GIN_MODE`를 지웠습니다. 네 슬롯의 collector는 Rust라 이 변수를 읽지 않으므로 동작은 바뀌지 않습니다. osaka `--apply`는 호스트 env를 바꿀 때 이전 release의 env에서 `STACK_WORKER_PROFILE_FILE=` 줄을 새 release 경로로 바꾸고, 이 세 변수의 줄만 추가로 걷어 냅니다. 그 밖의 줄이 다르면 이전처럼 교체를 거절하고, 복원은 이전 env를 그대로 되돌립니다. migration이 없습니다. Fallback delta: none.
+
 ## r1.2.52 - 2026-12-05
 
 - **중앙 c·b 교체에서 r1.2.46 issuer exit 139 예외를 지움:** r1.2.50에서 c·b의 quiesce가 처음 멈추는 옛 issuer가 r1.2.46(`08b79ee6`)일 때만 exit 139를 정지로 인정하게 했습니다. c·b가 r1.2.51로 바뀌어 그 세대가 더 이상 돌지 않으므로 예외를 지웠습니다. 이제 issuer 정지는 다시 exit 143만 인정합니다. migration이 없습니다. Fallback delta: r1.2.50의 revision 한정 예외를 제거했습니다.
