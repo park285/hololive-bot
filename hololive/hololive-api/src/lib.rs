@@ -1,8 +1,11 @@
 pub mod acl;
 pub mod activity;
+pub mod bot;
 pub mod db_migrate;
 pub mod gemini;
 pub mod migration_runner;
 pub mod migrations;
+pub mod officialidentity;
 pub mod scheduleposter;
+pub mod templateview;
 pub mod youtube;

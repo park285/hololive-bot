@@ -1,0 +1,1639 @@
+[
+  {
+    "prefix": "!",
+    "input": "",
+    "type": "unknown",
+    "params": null,
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "   ",
+    "type": "unknown",
+    "params": null,
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "안녕",
+    "type": "unknown",
+    "params": null,
+    "raw": "안녕"
+  },
+  {
+    "prefix": "!",
+    "input": "!",
+    "type": "unknown",
+    "params": null,
+    "raw": "!"
+  },
+  {
+    "prefix": "!",
+    "input": "!  ",
+    "type": "unknown",
+    "params": null,
+    "raw": "!"
+  },
+  {
+    "prefix": "!",
+    "input": "​﻿  !라이브",
+    "type": "live",
+    "params": {
+      "Member": ""
+    },
+    "raw": "!라이브"
+  },
+  {
+    "prefix": "!",
+    "input": "!라이브",
+    "type": "live",
+    "params": {
+      "Member": ""
+    },
+    "raw": "!라이브"
+  },
+  {
+    "prefix": "!",
+    "input": "!LIVE 페코라",
+    "type": "live",
+    "params": {
+      "Member": "페코라"
+    },
+    "raw": "!LIVE 페코라"
+  },
+  {
+    "prefix": "!",
+    "input": "!라이브  사쿠라   미코 ",
+    "type": "live",
+    "params": {
+      "Member": "사쿠라 미코"
+    },
+    "raw": "!라이브  사쿠라   미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송중 미코",
+    "type": "live",
+    "params": {
+      "Member": "미코"
+    },
+    "raw": "!방송중 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!생방송",
+    "type": "live",
+    "params": {
+      "Member": ""
+    },
+    "raw": "!생방송"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정",
+    "type": "upcoming",
+    "params": {
+      "Member": "",
+      "Limit": 0,
+      "All": false
+    },
+    "raw": "!예정"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 미코",
+    "type": "upcoming",
+    "params": {
+      "Member": "미코",
+      "Limit": 0,
+      "All": false
+    },
+    "raw": "!예정 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 5",
+    "type": "upcoming",
+    "params": {
+      "Member": "",
+      "Limit": 5,
+      "All": false
+    },
+    "raw": "!예정 5"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 미코 5 3",
+    "type": "upcoming",
+    "params": {
+      "Member": "미코 3",
+      "Limit": 5,
+      "All": false
+    },
+    "raw": "!예정 미코 5 3"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 전체",
+    "type": "upcoming",
+    "params": {
+      "Member": "",
+      "Limit": 0,
+      "All": true
+    },
+    "raw": "!예정 전체"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 ALL 10 미코",
+    "type": "upcoming",
+    "params": {
+      "Member": "미코",
+      "Limit": 0,
+      "All": true
+    },
+    "raw": "!예정 ALL 10 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 0 미코",
+    "type": "upcoming",
+    "params": {
+      "Member": "0 미코",
+      "Limit": 0,
+      "All": false
+    },
+    "raw": "!예정 0 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 -3",
+    "type": "upcoming",
+    "params": {
+      "Member": "-3",
+      "Limit": 0,
+      "All": false
+    },
+    "raw": "!예정 -3"
+  },
+  {
+    "prefix": "!",
+    "input": "!예정 +4",
+    "type": "upcoming",
+    "params": {
+      "Member": "",
+      "Limit": 4,
+      "All": false
+    },
+    "raw": "!예정 +4"
+  },
+  {
+    "prefix": "!",
+    "input": "!upcoming 99999999999999999999",
+    "type": "upcoming",
+    "params": {
+      "Member": "99999999999999999999",
+      "Limit": 0,
+      "All": false
+    },
+    "raw": "!upcoming 99999999999999999999"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정",
+    "type": "schedule",
+    "params": {
+      "Member": "",
+      "Days": 0,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정 미코",
+    "type": "schedule",
+    "params": {
+      "Member": "미코",
+      "Days": 7,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정 미코 3",
+    "type": "schedule",
+    "params": {
+      "Member": "미코",
+      "Days": 3,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 미코 3"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정 미코 0",
+    "type": "schedule",
+    "params": {
+      "Member": "미코",
+      "Days": 1,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 미코 0"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정 미코 100",
+    "type": "schedule",
+    "params": {
+      "Member": "미코",
+      "Days": 30,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 미코 100"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정 미코 abc",
+    "type": "schedule",
+    "params": {
+      "Member": "미코",
+      "Days": 7,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 미코 abc"
+  },
+  {
+    "prefix": "!",
+    "input": "!schedule 페코라 -5 x",
+    "type": "schedule",
+    "params": {
+      "Member": "페코라",
+      "Days": 1,
+      "RawCommand": "schedule"
+    },
+    "raw": "!schedule 페코라 -5 x"
+  },
+  {
+    "prefix": "!",
+    "input": "!멤버",
+    "type": "member_info",
+    "params": {
+      "Query": ""
+    },
+    "raw": "!멤버"
+  },
+  {
+    "prefix": "!",
+    "input": "!멤버 미코",
+    "type": "schedule",
+    "params": {
+      "Member": "미코",
+      "Days": 7,
+      "RawCommand": "멤버"
+    },
+    "raw": "!멤버 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!member",
+    "type": "member_info",
+    "params": {
+      "Query": ""
+    },
+    "raw": "!member"
+  },
+  {
+    "prefix": "!",
+    "input": "!MEMBER 페코라 10",
+    "type": "schedule",
+    "params": {
+      "Member": "페코라",
+      "Days": 10,
+      "RawCommand": "member"
+    },
+    "raw": "!MEMBER 페코라 10"
+  },
+  {
+    "prefix": "!",
+    "input": "!스케쥴",
+    "type": "schedule_poster",
+    "params": {
+      "Member": ""
+    },
+    "raw": "!스케쥴"
+  },
+  {
+    "prefix": "!",
+    "input": "!스케쥴 미코 페코",
+    "type": "schedule_poster",
+    "params": {
+      "Member": "미코 페코"
+    },
+    "raw": "!스케쥴 미코 페코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 미코",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "미코",
+      "Type": "",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 미코 7",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "미코",
+      "Type": "",
+      "Topic": "",
+      "Days": 7,
+      "Limit": 0
+    },
+    "raw": "!방송이력 미코 7"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 미코 7일 5",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "미코",
+      "Type": "",
+      "Topic": "",
+      "Days": 7,
+      "Limit": 5
+    },
+    "raw": "!방송이력 미코 7일 5"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 5 7days",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 7,
+      "Limit": 5
+    },
+    "raw": "!방송이력 5 7days"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 최근 노래",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "노래",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 최근 노래"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 전체 미코",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "미코",
+      "Type": "",
+      "Topic": "",
+      "Days": 365,
+      "Limit": 0
+    },
+    "raw": "!방송이력 전체 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 type:게임 미코",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "미코",
+      "Type": "게임",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 type:게임 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 타입: 노래 미코",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "미코",
+      "Type": "노래",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 타입: 노래 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 member:사쿠라 미코 7일",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "사쿠라 미코",
+      "Type": "",
+      "Topic": "",
+      "Days": 7,
+      "Limit": 0
+    },
+    "raw": "!방송이력 member:사쿠라 미코 7일"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 멤버= 사쿠라 미코 노래",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "사쿠라 미코",
+      "Type": "노래",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 멤버= 사쿠라 미코 노래"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 days:30 limit:5 topic:minecraft",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "minecraft",
+      "Days": 30,
+      "Limit": 5
+    },
+    "raw": "!방송이력 days:30 limit:5 topic:minecraft"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 기간=2주 개수=x",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 기간=2주 개수=x"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 #ASMR",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "#ASMR",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 #ASMR"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 ＡＳＭＲ 미코",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "미코",
+      "Type": "ＡＳＭＲ",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 ＡＳＭＲ 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 foo:bar 미코",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "foo:bar 미코",
+      "Type": "",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 foo:bar 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 7DAY",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 7,
+      "Limit": 0
+    },
+    "raw": "!방송이력 7DAY"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 3 5",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 3,
+      "Limit": 5
+    },
+    "raw": "!방송이력 3 5"
+  },
+  {
+    "prefix": "!",
+    "input": "!history miko 1day 2",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "miko",
+      "Type": "",
+      "Topic": "",
+      "Days": 1,
+      "Limit": 2
+    },
+    "raw": "!history miko 1day 2"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 member: 7일",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 7,
+      "Limit": 0
+    },
+    "raw": "!방송이력 member: 7일"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 topic:",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 topic:"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 type: 최근",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "최근",
+      "Topic": "",
+      "Days": 0,
+      "Limit": 0
+    },
+    "raw": "!방송이력 type: 최근"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 일:10 3",
+    "type": "broadcast_history",
+    "params": {
+      "Member": "",
+      "Type": "",
+      "Topic": "",
+      "Days": 10,
+      "Limit": 3
+    },
+    "raw": "!방송이력 일:10 3"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 썸네일 abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!방송이력 썸네일 abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송이력 thumbnail https://youtu.be/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!방송이력 thumbnail https://youtu.be/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": ""
+    },
+    "raw": "!썸네일"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://www.youtube.com/watch?v=abcdefghijk\u0026t=1",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://www.youtube.com/watch?v=abcdefghijk\u0026t=1"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/shorts/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/shorts/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://m.youtube.com/live/abcdefghijk?feature=share",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://m.youtube.com/live/abcdefghijk?feature=share"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://music.youtube.com/watch?v=abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://music.youtube.com/watch?v=abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://WWW.YouTube.COM/embed/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://WWW.YouTube.COM/embed/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com:443/v/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com:443/v/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://user@youtu.be/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://user@youtu.be/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtu.be/abcdefghij",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtu.be/abcdefghij"
+    },
+    "raw": "!썸네일 https://youtu.be/abcdefghij"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtu.be/abcdefghijk/extra",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtu.be/abcdefghijk/extra"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtu.be/",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtu.be/"
+    },
+    "raw": "!썸네일 https://youtu.be/"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://example.com/watch?v=abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://example.com/watch?v=abcdefghijk"
+    },
+    "raw": "!썸네일 https://example.com/watch?v=abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 youtube.com/watch?v=abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "youtube.com/watch?v=abcdefghijk"
+    },
+    "raw": "!썸네일 youtube.com/watch?v=abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch?v=abc%2Ddefghij",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abc-defghij"
+    },
+    "raw": "!썸네일 https://youtube.com/watch?v=abc%2Ddefghij"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch?x=1\u0026v=abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/watch?x=1\u0026v=abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch?v=abcdefghijk;x=1",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtube.com/watch?v=abcdefghijk;x=1"
+    },
+    "raw": "!썸네일 https://youtube.com/watch?v=abcdefghijk;x=1"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch?v=%zz",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtube.com/watch?v=%zz"
+    },
+    "raw": "!썸네일 https://youtube.com/watch?v=%zz"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch#v=abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtube.com/watch#v=abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/watch#v=abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/%zz/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtube.com/%zz/abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/%zz/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtu.be:abc/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtu.be:abc/abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtu.be:abc/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtu.be/abcdefghijk#%zz",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtu.be/abcdefghijk#%zz"
+    },
+    "raw": "!썸네일 https://youtu.be/abcdefghijk#%zz"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtu.be/abcdefghijk?si=x",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtu.be/abcdefghijk?si=x"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 HTTPS://youtu.be/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 HTTPS://youtu.be/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 1https://youtu.be/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "1https://youtu.be/abcdefghijk"
+    },
+    "raw": "!썸네일 1https://youtu.be/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch?v=abcdefghij%21",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtube.com/watch?v=abcdefghij%21"
+    },
+    "raw": "!썸네일 https://youtube.com/watch?v=abcdefghij%21"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/shorts/abc!efghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://youtube.com/shorts/abc!efghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/shorts/abc!efghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://ü@youtu.be/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://ü@youtu.be/abcdefghijk"
+    },
+    "raw": "!썸네일 https://ü@youtu.be/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtu.be/abcd%65fghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtu.be/abcd%65fghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://you%74u.be/abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "https://you%74u.be/abcdefghijk"
+    },
+    "raw": "!썸네일 https://you%74u.be/abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com//watch?v=abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com//watch?v=abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch/?v=abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/watch/?v=abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch?v=abcdefghijk\u0026v=zzzzzzzzzzz",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/watch?v=abcdefghijk\u0026v=zzzzzzzzzzz"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일 https://youtube.com/watch?v=+abcdefghijk",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abcdefghijk"
+    },
+    "raw": "!썸네일 https://youtube.com/watch?v=+abcdefghijk"
+  },
+  {
+    "prefix": "!",
+    "input": "!썸네일다운로드 abc def",
+    "type": "broadcast_thumbnail",
+    "params": {
+      "VideoID": "abc"
+    },
+    "raw": "!썸네일다운로드 abc def"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송시간",
+    "type": "broadcast_time",
+    "params": {
+      "Member": "",
+      "Days": 0
+    },
+    "raw": "!방송시간"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송시간 미코",
+    "type": "broadcast_time",
+    "params": {
+      "Member": "미코",
+      "Days": 0
+    },
+    "raw": "!방송시간 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송시간 미코 30일",
+    "type": "broadcast_time",
+    "params": {
+      "Member": "미코",
+      "Days": 30
+    },
+    "raw": "!방송시간 미코 30일"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송시간 7days 사쿠라 미코",
+    "type": "broadcast_time",
+    "params": {
+      "Member": "사쿠라 미코",
+      "Days": 7
+    },
+    "raw": "!방송시간 7days 사쿠라 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!방송시간 미코 7 3일",
+    "type": "broadcast_time",
+    "params": {
+      "Member": "미코 7",
+      "Days": 3
+    },
+    "raw": "!방송시간 미코 7 3일"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람",
+    "type": "alarm_list",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 추가 미코",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": ""
+    },
+    "raw": "!알람 추가 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 추가 사쿠라 미코 방송",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "사쿠라 미코",
+      "Type": "방송"
+    },
+    "raw": "!알람 추가 사쿠라 미코 방송"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 추가 방송",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "방송",
+      "Type": ""
+    },
+    "raw": "!알람 추가 방송"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 설정 미코 쇼츠",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": "쇼츠"
+    },
+    "raw": "!알람 설정 미코 쇼츠"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 add 미코 LIVE",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": "방송"
+    },
+    "raw": "!알람 add 미코 LIVE"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 제거 미코 커뮤니티",
+    "type": "alarm_remove",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": "커뮤니티"
+    },
+    "raw": "!알람 제거 미코 커뮤니티"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 del 미코 all",
+    "type": "alarm_remove",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": "전체"
+    },
+    "raw": "!알람 del 미코 all"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 목록",
+    "type": "alarm_list",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람 목록"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 list",
+    "type": "alarm_list",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람 list"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 초기화",
+    "type": "alarm_clear",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람 초기화"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 reset",
+    "type": "alarm_clear",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람 reset"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 미코",
+    "type": "alarm_invalid",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!알림 삭제 미코 전체",
+    "type": "alarm_remove",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": "전체"
+    },
+    "raw": "!알림 삭제 미코 전체"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람설정 미코",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": ""
+    },
+    "raw": "!알람설정 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!알림추가 미코 라이브",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": "방송"
+    },
+    "raw": "!알림추가 미코 라이브"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람목록",
+    "type": "alarm_list",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람목록"
+  },
+  {
+    "prefix": "!",
+    "input": "!알림리스트",
+    "type": "alarm_list",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알림리스트"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람해제 미코",
+    "type": "alarm_remove",
+    "params": {
+      "Action": "",
+      "Member": "미코",
+      "Type": ""
+    },
+    "raw": "!알람해제 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람초기화",
+    "type": "alarm_clear",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람초기화"
+  },
+  {
+    "prefix": "!",
+    "input": "!알림리셋 x",
+    "type": "alarm_clear",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알림리셋 x"
+  },
+  {
+    "prefix": "!",
+    "input": "!alarm SHOW",
+    "type": "alarm_list",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!alarm SHOW"
+  },
+  {
+    "prefix": "!",
+    "input": "!알림설정",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알림설정"
+  },
+  {
+    "prefix": "!",
+    "input": "!알람 추가",
+    "type": "alarm_add",
+    "params": {
+      "Action": "",
+      "Member": "",
+      "Type": ""
+    },
+    "raw": "!알람 추가"
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 1000",
+    "type": "event_grade",
+    "params": {
+      "Score": 1000,
+      "Region": "jp"
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 1,000,000 us",
+    "type": "event_grade",
+    "params": {
+      "Score": 1000000,
+      "Region": "us"
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 1,00 jp",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 0",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 12345 글로벌",
+    "type": "event_grade",
+    "params": {
+      "Score": 12345,
+      "Region": "as"
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 12345 아시아",
+    "type": "event_grade",
+    "params": {
+      "Score": 12345,
+      "Region": "as"
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 12345 AS",
+    "type": "event_grade",
+    "params": {
+      "Score": 12345,
+      "Region": "as"
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 12345 kr",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 1 2 3",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 99999999999999999999",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 １２３",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 00012",
+    "type": "event_grade",
+    "params": {
+      "Score": 12,
+      "Region": "jp"
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 1234567890123456789012345",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!이벤트등급 12345678901234567890123456",
+    "type": "event_grade",
+    "params": {
+      "Score": 0,
+      "Region": ""
+    },
+    "raw": ""
+  },
+  {
+    "prefix": "!",
+    "input": "!도움말",
+    "type": "help",
+    "params": {},
+    "raw": "!도움말"
+  },
+  {
+    "prefix": "!",
+    "input": "!HELP me",
+    "type": "help",
+    "params": {},
+    "raw": "!HELP me"
+  },
+  {
+    "prefix": "!",
+    "input": "!명령어",
+    "type": "help",
+    "params": {},
+    "raw": "!명령어"
+  },
+  {
+    "prefix": "!",
+    "input": "!commands",
+    "type": "help",
+    "params": {},
+    "raw": "!commands"
+  },
+  {
+    "prefix": "!",
+    "input": "!프로필",
+    "type": "member_info",
+    "params": {
+      "Query": ""
+    },
+    "raw": "!프로필"
+  },
+  {
+    "prefix": "!",
+    "input": "!프로필 미코",
+    "type": "member_info",
+    "params": {
+      "Query": "미코"
+    },
+    "raw": "!프로필 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!info  사쿠라 미코",
+    "type": "member_info",
+    "params": {
+      "Query": "사쿠라 미코"
+    },
+    "raw": "!info  사쿠라 미코"
+  },
+  {
+    "prefix": "!",
+    "input": "!달력",
+    "type": "calendar",
+    "params": {
+      "Month": 0,
+      "MonthOffset": 0
+    },
+    "raw": "!달력"
+  },
+  {
+    "prefix": "!",
+    "input": "!달력 다음달",
+    "type": "calendar",
+    "params": {
+      "Month": 0,
+      "MonthOffset": 1
+    },
+    "raw": "!달력 다음달"
+  },
+  {
+    "prefix": "!",
+    "input": "!달력 저번달",
+    "type": "calendar",
+    "params": {
+      "Month": 0,
+      "MonthOffset": -1
+    },
+    "raw": "!달력 저번달"
+  },
+  {
+    "prefix": "!",
+    "input": "!달력 3",
+    "type": "calendar",
+    "params": {
+      "Month": 3,
+      "MonthOffset": 0
+    },
+    "raw": "!달력 3"
+  },
+  {
+    "prefix": "!",
+    "input": "!달력 13",
+    "type": "calendar",
+    "params": {
+      "Month": 0,
+      "MonthOffset": 0
+    },
+    "raw": "!달력 13"
+  },
+  {
+    "prefix": "!",
+    "input": "!달력 0",
+    "type": "calendar",
+    "params": {
+      "Month": 0,
+      "MonthOffset": 0
+    },
+    "raw": "!달력 0"
+  },
+  {
+    "prefix": "!",
+    "input": "!달력 +3",
+    "type": "calendar",
+    "params": {
+      "Month": 3,
+      "MonthOffset": 0
+    },
+    "raw": "!달력 +3"
+  },
+  {
+    "prefix": "!",
+    "input": "!기념일 12",
+    "type": "calendar",
+    "params": {
+      "Month": 12,
+      "MonthOffset": 0
+    },
+    "raw": "!기념일 12"
+  },
+  {
+    "prefix": "!",
+    "input": "!calendar x",
+    "type": "calendar",
+    "params": {
+      "Month": 0,
+      "MonthOffset": 0
+    },
+    "raw": "!calendar x"
+  },
+  {
+    "prefix": "!",
+    "input": "!모름",
+    "type": "unknown",
+    "params": null,
+    "raw": "!모름"
+  },
+  {
+    "prefix": "!",
+    "input": "!!라이브",
+    "type": "unknown",
+    "params": null,
+    "raw": "!!라이브"
+  },
+  {
+    "prefix": "!",
+    "input": "#라이브",
+    "type": "unknown",
+    "params": null,
+    "raw": "#라이브"
+  },
+  {
+    "prefix": "!",
+    "input": "! 라이브 미코",
+    "type": "live",
+    "params": {
+      "Member": "미코"
+    },
+    "raw": "! 라이브 미코"
+  },
+  {
+    "prefix": "  #  ",
+    "input": "!라이브",
+    "type": "unknown",
+    "params": null,
+    "raw": "!라이브"
+  },
+  {
+    "prefix": "  #  ",
+    "input": "#라이브",
+    "type": "live",
+    "params": {
+      "Member": ""
+    },
+    "raw": "#라이브"
+  },
+  {
+    "prefix": "",
+    "input": "!라이브",
+    "type": "live",
+    "params": {
+      "Member": ""
+    },
+    "raw": "!라이브"
+  },
+  {
+    "prefix": "",
+    "input": "#라이브",
+    "type": "unknown",
+    "params": null,
+    "raw": "#라이브"
+  }
+]
