@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **Rust 이미지 빌드가 다른 소스 트리의 낡은 컴파일 결과를 쓰지 않음:** collector와 issuer 이미지 빌드는 cargo `target` 캐시를 빌드 사이에 공유합니다. cargo는 소스 수정 시각이 캐시보다 이르면 다시 컴파일하지 않고, 이미지에 복사한 소스는 원본 수정 시각을 유지합니다. 그래서 수정 시각이 이른 트리를 나중에 빌드하면 직전에 빌드한 다른 트리의 workspace crate가 그대로 들어갈 수 있었습니다. 빌드 확인 중 바뀐 함수를 찾지 못하는 컴파일 오류로 드러났습니다. 이제 빌드 직전에 workspace 소스의 수정 시각을 갱신해 workspace crate를 항상 다시 컴파일합니다. 외부 의존성 캐시는 그대로 씁니다. 배포한 r1.2.50 이미지는 checkout 뒤 같은 캐시에 다른 트리를 빌드한 적이 없어 해당되지 않습니다. migration이 없습니다. Fallback delta: none.
 - **collector가 컨테이너에서 두 번째 정지 신호를 받아도 `128+신호`로 끝남:** collector의 공용 종료 처리(`hololive_shared::lifecycle`)는 종료를 시작한 뒤 두 번째 SIGTERM·SIGINT를 받으면 그 신호로 스스로 죽습니다. 컨테이너 PID 1에서는 r1.2.50 이전 po-broker와 같은 이유로 exit 139로 끝났습니다. 이제 po-broker와 같은 함수를 써서 PID 1이면 `128+신호`로 끝납니다. 첫 신호의 정상 종료(exit 0)는 그대로입니다. migration이 없습니다. Fallback delta: none.
 - **collector 아티팩트의 glibc 요구 버전을 2.39 이하로 고정:** `build-hololive-collector.sh`가 만든 `hololive-collector`나 `healthcheck`가 GLIBC 2.39보다 새 버전을 요구하면 빌드를 실패시킵니다. 이미지 빌드는 Debian trixie(glibc 2.41) 환경이고 local-ci 빌드도 상한을 보지 않아, 지금까지는 우연히 2.39 이하였습니다(r1.2.49 이미지: collector 2.39, healthcheck 2.34). 이미지·local-ci·AP native 빌드가 모두 이 스크립트를 거치므로 같은 상한이 걸리며, Iris host 도구·iris-console gateway의 상한과 같습니다. AP native 배포의 호스트별 `--glibc-max` 검사는 그대로입니다. migration이 없습니다. Fallback delta: none.
 
