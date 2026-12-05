@@ -146,8 +146,7 @@ configure_go_packages() {
             hololive/hololive-api/*/queries/*|hololive/hololive-collector/*/queries/*|\
             deploy/quadlet/hololive-bot/*|scripts/maintenance/queries/*)
                 selected[hololive/hololive-dbtest]=1 ;;
-            scripts/ci/public-pr-collector-helper-install.sh|scripts/ci/public-pr-go-gate.sh|\
-            scripts/ci/check-go-test-json.py|scripts/ci/collector-test-skip-allowlist.txt)
+            scripts/ci/public-pr-collector-helper-install.sh|scripts/ci/public-pr-go-gate.sh)
                 selected[hololive/hololive-collector]=1 ;;
         esac
         for module in "${GO_PRODUCT_MODULES[@]}"; do

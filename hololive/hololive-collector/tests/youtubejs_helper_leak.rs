@@ -9,7 +9,7 @@ mod leak {
 
     const FIXTURE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/internal/runtime/youtubejs/testdata/fixture-helper.mjs"
+        "/src/youtubejs/testdata/fixture-helper.mjs"
     );
     const WARMUP: usize = 10;
     const CYCLES: usize = 100;

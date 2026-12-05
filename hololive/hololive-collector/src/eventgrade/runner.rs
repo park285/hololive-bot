@@ -24,21 +24,11 @@ const CUTOFFS_PER_CYCLE: i32 = 3;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const REGIONS: [&str; 3] = ["jp", "us", "as"];
 
-const CLAIM_CATALOG: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/eventgrade/queries/claim_catalog.sql"
-));
-const CLAIM_CUTOFFS: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/eventgrade/queries/claim_cutoffs.sql"
-));
-const PUBLISH: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/eventgrade/queries/publish.sql"
-));
-const RELEASE: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/eventgrade/queries/release.sql"
-));
-const SESSION_USER: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/eventgrade/queries/session_user.sql"
-));
+const CLAIM_CATALOG: Statement = Statement::asset(include_str!("queries/claim_catalog.sql"));
+const CLAIM_CUTOFFS: Statement = Statement::asset(include_str!("queries/claim_cutoffs.sql"));
+const PUBLISH: Statement = Statement::asset(include_str!("queries/publish.sql"));
+const RELEASE: Statement = Statement::asset(include_str!("queries/release.sql"));
+const SESSION_USER: Statement = Statement::asset(include_str!("queries/session_user.sql"));
 
 pub trait GameClient: Sync {
     fn catalog(

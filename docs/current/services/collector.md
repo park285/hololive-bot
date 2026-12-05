@@ -15,9 +15,9 @@
 
 ## Role
 
-순수 job 계약·target snapshot·수집 입력/결과·retry 값은 `hololive/hololive-collector/internal/runtime/collection`이 소유하며 SQL adapter에 의존하지 않습니다. Lease 전이·membership 판정 SQL은 `joblease`, observation publish/checkpoint SQL은 `sourceobservation`이 소유합니다. 발행의 lease terminal(완료·충돌 완료·PARTIAL defer)은 `sourceobservation`이 고르고, 발행 트랜잭션 안에서 `joblease`의 전이 함수로 실행합니다. 공용 envelope·canonical JSON·hash·lease 값은 shared `pkg/contracts/sourceobservation`, consume·canonical/replay/retention과 private reducer는 API `internal/youtube/`에 있습니다. YouTube.js pagination은 `youtubejscollector`, RPC DTO와 로컬 요청 pacing은 `youtubejs`가 소유합니다.
+collector는 Rust 크레이트 `hololive/hololive-collector`(`src/`)입니다. 순수 job 계약·target snapshot·수집 입력/결과·retry 값은 `src/collection`이 소유하며 SQL adapter에 의존하지 않습니다. Lease 전이·membership 판정은 `src/joblease`, observation publish/checkpoint는 `src/publish`가 소유하고, 두 쪽 SQL은 Go 시절 경로 `internal/runtime/{joblease,sourceobservation}/queries`를 그대로 `include_str!`로 읽습니다. 발행의 lease terminal(완료·충돌 완료·PARTIAL defer)은 `src/publish`가 고르고, 발행 트랜잭션 안에서 `joblease`의 전이 함수로 실행합니다. 공용 envelope·canonical JSON·hash·lease 값은 hololive-shared의 Go `pkg/contracts/sourceobservation`과 Rust `src/contracts/sourceobservation`, consume·canonical/replay/retention과 private reducer는 API `internal/youtube/`에 있습니다. YouTube.js pagination은 `src/youtubejscollector`, RPC DTO와 로컬 요청 pacing은 `src/youtubejs`가 소유합니다. Go `internal/runtime/{collecterr,collection,joblease,sourceobservation}`과 `testkit/sourceobservation`은 hololive-api 교차 시험이 실제 publisher를 부르는 용도로만 남아 있습니다.
 
-`collectorruntime/scheduler_decision.go`는 callback 오류와 lease 감독 결과로 행동·fatal 보고 여부를 순수 판정하고, executor는 release·defer·로그·지표를 실행합니다. callback 합류 전에는 수집 결과를 읽지 않으며, 감독 결과와 join된 fatal 근거의 우선순위를 유지합니다.
+`src/runtime/failure.rs`의 `decide_failure`·`decide_lease_run`은 callback 오류와 lease 감독 결과로 행동·fatal 보고 여부를 순수 판정하고, executor는 release·defer·로그·지표를 실행합니다. callback 합류 전에는 수집 결과를 읽지 않으며, 감독 결과와 join된 fatal 근거의 우선순위를 유지합니다.
 
 YouTube.js의 `rpc-execution.mjs`는 공통 실행·오류 응답·인코딩 후 byte 상한을, `rpc-errors.mjs`와 `rpc-validation-primitives.mjs`는 오류 타입과 공통 검증을 소유합니다. collection과 live-check의 요청·응답 검증은 각각 `rpc-collection-validation.mjs`, `rpc-live-check-validation.mjs`에 있습니다. wire 필드·실패 tuple·retry hint·엄격한 unknown-field 검증은 같은 계약입니다.
 

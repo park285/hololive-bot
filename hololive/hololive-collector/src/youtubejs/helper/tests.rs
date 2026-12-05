@@ -8,7 +8,7 @@ use crate::youtubejs::{Config, DEFAULT_REQUEST_BODY_LIMIT, DEFAULT_RESPONSE_BODY
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/internal/runtime/youtubejs/testdata/fixture-helper.mjs"
+    "/src/youtubejs/testdata/fixture-helper.mjs"
 );
 
 fn node() -> PathBuf {

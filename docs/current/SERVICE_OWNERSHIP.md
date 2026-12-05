@@ -38,13 +38,13 @@
 - Observation publisher와 consumer는 서로 import하지 않으며 같은 테이블을 각자의 DB role 권한으로 다룹니다. 실제 발행·소비 교차 시험은 collector module-root testkit을 사용합니다. 테스트 소비가 있다는 이유로 단일 runtime의 실행 구현을 shared에 남기지 않습니다.
 - YouTube outbox formatter의 `MemberNameSource`는 메시지마다 PostgreSQL 표시명 정본을 조회합니다. Valkey 이름 cache를 정본으로 사용하지 않으며, 조회 오류와 성공한 빈 결과는 [alarm 계약](contracts/alarm.md)의 서로 다른 경로를 따릅니다.
 
-YouTube dispatcher와 수집 실행처럼 단일 owner로 확정된 코드는 각각 `hololive-alarm-worker/internal/egress/youtubedispatch`와 `hololive-collector/internal/runtime/collectorruntime`이 소유합니다. public package 잔류는 구현 ownership을 공유한다는 뜻이 아니며, 새 single-owner 실행 구현을 `hololive-shared/pkg`에 추가할 근거로 사용할 수 없습니다.
+YouTube dispatcher와 수집 실행처럼 단일 owner로 확정된 코드는 각각 `hololive-alarm-worker/internal/egress/youtubedispatch`와 Rust `hololive-collector/src/runtime`이 소유합니다. public package 잔류는 구현 ownership을 공유한다는 뜻이 아니며, 새 single-owner 실행 구현을 `hololive-shared/pkg`에 추가할 근거로 사용할 수 없습니다.
 
 ## Validation
 
 ```bash
-go test ./hololive/hololive-api/internal/config ./hololive/hololive-alarm-worker/internal/config \
-  ./hololive/hololive-collector/internal/config
+go test ./hololive/hololive-api/internal/config ./hololive/hololive-alarm-worker/internal/config
+cargo test --locked -p hololive-collector config::
 go test ./hololive/hololive-api/internal/youtube/sourceobservation \
   ./hololive/hololive-collector/internal/runtime/sourceobservation \
   ./hololive/hololive-alarm-worker/internal/service/alarm/dispatchoutbox

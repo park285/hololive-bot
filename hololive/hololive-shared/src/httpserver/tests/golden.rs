@@ -31,10 +31,10 @@ const HEADERS: [&str; 9] = [
 ];
 
 #[derive(Clone, Default)]
-struct Sink(Arc<Mutex<Vec<u8>>>);
+pub(super) struct Sink(Arc<Mutex<Vec<u8>>>);
 
 impl Sink {
-    fn take(&self) -> Vec<Value> {
+    pub(super) fn take(&self) -> Vec<Value> {
         let bytes = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
         String::from_utf8(bytes)
             .expect("utf-8 log")
@@ -58,7 +58,7 @@ impl Write for Sink {
     }
 }
 
-fn settings() -> LoggingSettings {
+pub(super) fn settings() -> LoggingSettings {
     LoggingSettings {
         level: crate::settings::LogLevel::Debug,
         dir: String::new(),

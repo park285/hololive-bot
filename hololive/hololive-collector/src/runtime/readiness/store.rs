@@ -6,12 +6,10 @@ use super::QueueStore;
 use crate::collecterr::CollectError;
 use crate::runtime::{HandoffRow, MAX_HANDOFF_CANDIDATES};
 
-const HANDOFF_STATUS: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/collectorruntime/queries/observation_handoff_status.sql"
-));
-const PENDING_COUNT: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/collectorruntime/queries/pending_observation_count.sql"
-));
+const HANDOFF_STATUS: Statement =
+    Statement::asset(include_str!("queries/observation_handoff_status.sql"));
+const PENDING_COUNT: Statement =
+    Statement::asset(include_str!("queries/pending_observation_count.sql"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundedCount {
