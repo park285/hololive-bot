@@ -141,7 +141,7 @@ impl XSpace {
         format!("https://x.com/i/spaces/{}", self.space_id)
     }
 
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         identifier(&self.space_id, 64, |c| c.is_ascii_alphanumeric())
             && identifier(&self.creator_id, 20, |c| c.is_ascii_digit())
             && identifier(&self.channel_id, 64, |c| {

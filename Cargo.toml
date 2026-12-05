@@ -24,6 +24,7 @@ logging = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"
 flate2 = "1.1.11"

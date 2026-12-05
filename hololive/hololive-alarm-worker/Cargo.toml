@@ -19,10 +19,11 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process"] }
 tokio-util.workspace = true
 tracing.workspace = true
 workercontract.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 bytes.workspace = true

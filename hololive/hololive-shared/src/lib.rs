@@ -27,3 +27,4 @@ pub mod testdb;
 #[cfg(any(test, feature = "testing"))]
 pub mod testvalkey;
 pub mod valkey;
+pub mod xspaces;

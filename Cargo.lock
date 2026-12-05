@@ -778,6 +778,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "workercontract",
+ "zeroize",
 ]
 
 [[package]]
@@ -871,6 +872,7 @@ dependencies = [
 name = "hololive-shared"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64",
  "bytes",
  "deadpool",
