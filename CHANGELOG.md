@@ -14,6 +14,7 @@
 - **collector가 종료 중 두 번째 종료 신호에 곧바로 끝남:** 첫 SIGTERM·SIGINT 뒤 종료 정리(최대 30초)가 끝나기 전에 두 번째 신호가 와도, 정리가 끝난 뒤에야 그 신호를 처리했습니다. 이제 두 번째 신호를 받으면 정리를 기다리지 않고 그 신호로 끝납니다. 실행 오류로 정리가 시작됐을 때도 그 사이 받은 두 번째 신호로 끝납니다. 이전에는 이 경우 정리가 끝날 때까지 신호에 반응하지 않았습니다. migration이 없습니다. Fallback delta: none.
 - **collector·youtube-po 이미지가 다시 빌드됨:** Rust 작업 공간에 `hololive-alarm-worker` 크레이트를 더한 뒤 collector와 po-sandbox 이미지 빌드 문맥에 그 크레이트가 빠져 Cargo가 작업 공간을 읽지 못했습니다. 두 Dockerfile과 dockerignore가 이 크레이트의 `Cargo.toml`과 `src/`를 넣습니다. 이미지 내용과 실행 동작은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
 - **collector 외부 API 요청을 HTTP/1.1로 고정하고 scheduler 종료 대기에 상한을 둠:** Holodex·공식 사이트 요청은 TLS 협상에서 `http/1.1`만 제안하고 HTTP/1.1만 씁니다. 이전에는 아무 프로토콜도 제안하지 않아 우연히 HTTP/1.1이었으므로, 빌드에 HTTP/2 지원이 함께 묶여도 바뀌지 않게 했습니다. scheduler 종료가 기한을 넘겨 worker를 중단한 뒤에도 중단이 끝나기를 끝없이 기다릴 수 있었습니다. 이제 중단 뒤 1초까지만 기다리고, 그 안에 끝나지 않으면 남은 작업 수를 담은 종료 실패로 보고합니다. scheduler는 이때 `STOPPING` 상태로 남습니다. migration이 없습니다. Fallback delta: none.
+- **event grade 등록이 10초 안에 끝나고 1024바이트 넘는 본문을 더 읽지 않음:** alarm-worker의 `POST /internal/alarm/event-grade`는 DB 연결 대기와 등록 쿼리를 합쳐 10초 안에 끝내고, 넘기면 쿼리를 취소한 뒤 503 `event_grade_unavailable`로 답합니다. 10초는 Go 호출자(alarm HTTP 클라이언트)의 요청 제한 시간과 같습니다. 공용 Rust 라우터는 이제 경로마다 본문 상한을 정할 수 있고(기본 1 MiB), 이 경로는 1024바이트를 넘는 순간 읽기를 멈추고 이전처럼 400 `invalid_event_grade`로 답합니다. 본문을 읽다가 끊기거나 시간이 지나면 Go처럼 400 `invalid_event_grade`로 답하되, 경고 로그를 따로 남깁니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.52 - 2026-12-05
 

@@ -19,7 +19,7 @@ use tokio::time::Instant;
 use crate::exposition::Sources;
 use crate::health::Health;
 use crate::httpserver::serve::{MAX_METRICS_CONNECTIONS, resolve};
-use crate::httpserver::{Bound, Extra, Handler, ReplyFuture, Router, RuntimeRoutes};
+use crate::httpserver::{Bound, Extra, Handler, ReplyFuture, Route, Router, RuntimeRoutes};
 use crate::secret::Secret;
 use crate::settings::ServerSettings;
 
@@ -77,9 +77,12 @@ fn write(directory: &Path, name: &str, contents: &str) -> String {
 }
 
 fn slow(entered: Arc<Notify>) -> Extra {
-    Arc::new(move |parts: &Parts| -> Option<Handler> {
+    Arc::new(move |parts: &Parts| -> Option<Route> {
         let entered = Arc::clone(&entered);
-        (parts.uri.path() == "/slow").then(|| -> Handler { Box::new(|_| stall(entered)) })
+        (parts.uri.path() == "/slow").then(|| -> Route {
+            let stalled: Handler = Box::new(|_| stall(entered));
+            Route::new(stalled)
+        })
     })
 }
 

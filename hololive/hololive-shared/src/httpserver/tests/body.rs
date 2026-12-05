@@ -1,5 +1,6 @@
 use std::io;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
@@ -11,24 +12,31 @@ use hyper::body::{Body, Frame};
 
 use crate::health::Health;
 use crate::httpserver::{
-    Extra, Handler, MAX_BODY_BYTES, Metrics, Payload, ReplyFuture, Router, RuntimeRoutes,
+    Extra, Handler, MAX_BODY_BYTES, Metrics, Payload, ReplyFuture, Route, Router, RuntimeRoutes,
 };
+
+const SMALL_LIMIT: u64 = 16;
 
 type Seen = Arc<Mutex<Vec<Payload>>>;
 
 fn recording(seen: &Seen) -> Extra {
     let seen = Arc::clone(seen);
-    Arc::new(move |parts: &Parts| -> Option<Handler> {
-        if parts.uri.path() != "/echo" {
-            return None;
+    Arc::new(move |parts: &Parts| -> Option<Route> {
+        let route = Route::new(record(Arc::clone(&seen)));
+        match parts.uri.path() {
+            "/echo" => Some(route),
+            "/small" => Some(route.with_body_limit(SMALL_LIMIT)),
+            _ => None,
         }
-        let seen = Arc::clone(&seen);
-        Some(Box::new(move |payload: Payload| -> ReplyFuture {
-            seen.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(payload);
-            Box::pin(async { crate::httpserver::json(StatusCode::OK, &"seen") })
-        }))
+    })
+}
+
+fn record(seen: Seen) -> Handler {
+    Box::new(move |payload: Payload| -> ReplyFuture {
+        seen.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(payload);
+        Box::pin(async { crate::httpserver::json(StatusCode::OK, &"seen") })
     })
 }
 
@@ -132,13 +140,53 @@ async fn unmatched_paths_never_reach_a_handler() {
     assert_eq!(taken(&seen), Vec::<Payload>::new());
 }
 
-#[test]
-fn route_limits_reject_bodies_that_the_shared_limit_admits() {
-    let at = Payload::Read(Bytes::from(vec![b' '; 1024]));
-    let over = Payload::Read(Bytes::from(vec![b' '; 1025]));
+struct Endless {
+    chunk: usize,
+    pulled: Arc<AtomicUsize>,
+}
 
-    assert_eq!(at.within(1024).map(|bytes| bytes.len()), Some(1024));
-    assert_eq!(over.within(1024), None);
-    assert_eq!(Payload::TooLarge.within(1024), None);
-    assert_eq!(Payload::Failed.within(1024), None);
+impl Body for Endless {
+    type Data = Bytes;
+    type Error = io::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, io::Error>>> {
+        self.pulled.fetch_add(self.chunk, Ordering::Relaxed);
+        Poll::Ready(Some(Ok(Frame::data(Bytes::from(vec![b' '; self.chunk])))))
+    }
+}
+
+#[tokio::test]
+async fn route_body_limits_stop_reading_at_the_route_limit() {
+    let seen = Seen::default();
+    let router = router(&seen);
+    let limit = usize::try_from(SMALL_LIMIT).expect("limit fits usize");
+    let pulled = Arc::new(AtomicUsize::new(0));
+    let endless = Endless {
+        chunk: 4,
+        pulled: Arc::clone(&pulled),
+    };
+
+    let statuses = [
+        send(
+            &router,
+            Method::POST,
+            "/small",
+            Full::new(Bytes::from(vec![b'x'; limit])),
+        )
+        .await,
+        send(&router, Method::POST, "/small", endless).await,
+    ];
+
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::OK]);
+    assert_eq!(
+        taken(&seen),
+        [
+            Payload::Read(Bytes::from(vec![b'x'; limit])),
+            Payload::TooLarge
+        ]
+    );
+    assert_eq!(pulled.load(Ordering::Relaxed), limit + 4);
 }

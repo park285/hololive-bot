@@ -1,5 +1,6 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use hololive_dbtest::TestDatabase;
@@ -8,17 +9,27 @@ use hololive_shared::contracts::alarm::{
 };
 use hololive_shared::health::Health;
 use hololive_shared::httpserver::{Metrics, Router, RuntimeRoutes};
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_shared::postgres::{self, Pool, Querier, Statement};
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::secret::Secret;
+use http::request::Builder;
 use http::{Method, Request, StatusCode};
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full};
 use time::OffsetDateTime;
 
-use super::{Register, RegisterError, RegisterFuture, Repository, routes};
+use super::{
+    REGISTER_DEADLINE, Register, RegisterError, RegisterFuture, Repository, routes, until,
+};
 
 const KEY: &str = "test-key";
 const VALID: &str = r#"{"region":"jp","score":1,"room_id":"1","user_id":"2"}"#;
+const INVALID: &str =
+    r#"{"success":false,"error":"invalid_event_grade","message":"invalid event grade request"}"#;
+const UNAVAILABLE: &str =
+    r#"{"success":false,"error":"event_grade_unavailable","message":"registration unavailable"}"#;
+const LOCK_CATALOG: Statement =
+    Statement::asset("SELECT 1 FROM event_grade_catalogs WHERE region=$1 FOR UPDATE");
+
 const CATALOG: Statement = Statement::asset(
     "INSERT INTO event_grade_catalogs(region,observed_at) VALUES ($1,$2)
      ON CONFLICT (region) DO UPDATE SET observed_at = EXCLUDED.observed_at",
@@ -75,7 +86,20 @@ impl Register for Fake {
     }
 }
 
-fn router(key: &str, grades: Arc<Fake>) -> Router {
+struct Stalled;
+
+impl Register for Stalled {
+    fn register(&self, _: EventGradeRequest) -> RegisterFuture<'_> {
+        Box::pin(async {
+            let never = std::future::pending::<Result<EventGradeResponse, postgres::Error>>();
+            until(Instant::now() + REGISTER_DEADLINE, never)
+                .await
+                .map_err(RegisterError::Db)
+        })
+    }
+}
+
+fn router<R: Register + 'static>(key: &str, grades: Arc<R>) -> Router {
     let metrics = Metrics {
         exposition: Arc::new(|| Box::pin(async { Vec::new() })),
         workers: None,
@@ -91,19 +115,61 @@ fn router(key: &str, grades: Arc<Fake>) -> Router {
     )
 }
 
-async fn post(router: &Router, key: &str, body: impl Into<Bytes>) -> (StatusCode, String) {
-    let mut request = Request::builder()
+fn request(key: &str) -> Builder {
+    let request = Request::builder()
         .method(Method::POST)
         .uri(EVENT_GRADE_PATH)
         .header("content-type", "application/json");
-    if !key.is_empty() {
-        request = request.header("x-api-key", key);
+    if key.is_empty() {
+        request
+    } else {
+        request.header("x-api-key", key)
     }
+}
+
+async fn post(router: &Router, key: &str, body: impl Into<Bytes>) -> (StatusCode, String) {
     let reply = router
-        .respond(request.body(Full::new(body.into())).expect("request"), None)
+        .respond(
+            request(key).body(Full::new(body.into())).expect("request"),
+            None,
+        )
         .await;
     let text = String::from_utf8(reply.body().to_vec()).expect("utf-8 body");
     (reply.status(), text)
+}
+
+#[tokio::test]
+async fn event_grade_rejects_a_declared_oversized_body_without_reading_it() {
+    let grades = Fake::new(Outcome::Unavailable);
+    let router = router(KEY, Arc::clone(&grades));
+    let pulled = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&pulled);
+    let body = Full::new(Bytes::from(vec![b' '; 1 << 20])).inspect_frame(move |frame| {
+        counted.fetch_add(frame.data_ref().map_or(0, Bytes::len), Ordering::Relaxed);
+    });
+
+    let reply = router
+        .respond(request(KEY).body(body).expect("request"), None)
+        .await;
+
+    assert_eq!(reply.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(reply.body().as_ref(), INVALID.as_bytes());
+    assert_eq!(pulled.load(Ordering::Relaxed), 0);
+    assert_eq!(grades.seen(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn registration_past_its_deadline_is_reported_unavailable() {
+    let router = router(KEY, Arc::new(Stalled));
+    let started = tokio::time::Instant::now();
+
+    let reply = post(&router, KEY, VALID).await;
+
+    assert_eq!(
+        reply,
+        (StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE.to_owned())
+    );
+    assert!(started.elapsed() >= REGISTER_DEADLINE);
 }
 
 #[tokio::test]
@@ -134,7 +200,6 @@ async fn event_grade_rejects_bodies_go_rejects_without_registering() {
     let grades = Fake::new(Outcome::Unavailable);
     let router = router(KEY, Arc::clone(&grades));
     let padded = format!("{}{VALID}", " ".repeat(1025));
-    let invalid = r#"{"success":false,"error":"invalid_event_grade","message":"invalid event grade request"}"#;
 
     for body in [
         r#"{"region":"global","score":1,"room_id":"1","user_id":"2"}"#.to_owned(),
@@ -143,7 +208,7 @@ async fn event_grade_rejects_bodies_go_rejects_without_registering() {
     ] {
         assert_eq!(
             post(&router, KEY, body.clone()).await,
-            (StatusCode::BAD_REQUEST, invalid.to_owned()),
+            (StatusCode::BAD_REQUEST, INVALID.to_owned()),
             "{body}"
         );
     }
@@ -165,10 +230,7 @@ async fn event_grade_separates_unavailable_from_registration_failure() {
     );
     assert_eq!(
         post(&router(KEY, Arc::clone(&failed)), KEY, VALID).await,
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            r#"{"success":false,"error":"event_grade_unavailable","message":"registration unavailable"}"#.to_owned()
-        )
+        (StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE.to_owned())
     );
     let expected = EventGradeRequest::decode(VALID.as_bytes()).expect("valid");
     assert_eq!(unavailable.seen(), std::slice::from_ref(&expected));
@@ -262,4 +324,37 @@ async fn registration_pins_only_the_fresh_active_chapter_and_updates_the_score()
     assert_eq!(requests(&pool, "jp").await, (1, 91, "active".to_owned()));
     assert_eq!(other_region, unavailable(GradeRegion::As));
     assert_eq!(emptied, unavailable(GradeRegion::Jp));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn registration_blocked_past_its_deadline_answers_unavailable_without_storing() {
+    let db = TestDatabase::new().await;
+    let pool = db.open_pool().await;
+    let now = whole_seconds_now();
+    store_catalog(
+        &pool,
+        "jp",
+        now,
+        &[("active", now + Duration::from_secs(3600))],
+    )
+    .await;
+    let repository = Repository {
+        pool: pool.clone(),
+        deadline: Duration::from_millis(300),
+    };
+    let router = router(KEY, Arc::new(repository));
+    let mut holder = pool.acquire().await.expect("lease");
+    let lock = holder.transaction().await.expect("transaction");
+    lock.execute(&LOCK_CATALOG, &[&"jp"]).await.expect("lock");
+
+    let reply = tokio::time::timeout(Duration::from_secs(5), post(&router, KEY, VALID))
+        .await
+        .expect("registration bounded by its deadline");
+    lock.rollback().await.expect("rollback");
+
+    assert_eq!(
+        reply,
+        (StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE.to_owned())
+    );
+    assert_eq!(requests(&pool, "jp").await, (0, 0, String::new()));
 }
