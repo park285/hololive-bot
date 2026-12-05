@@ -10,6 +10,7 @@ use bytes::Bytes;
 use hololive_shared::contracts::sourceobservation::{
     Completeness, Continuity, Envelope, ObservationKind as Kind, Provider,
 };
+use hololive_shared::secret::Secret;
 use http::header::{ACCEPT, USER_AGENT};
 use http::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Url;
@@ -28,7 +29,7 @@ const AGENT: &str = "HololiveBot/1.0";
 pub struct HolodexClient {
     http: ProviderHttpClient,
     base: BaseUrl,
-    api_key: String,
+    api_key: Secret,
     max_body: u64,
 }
 
@@ -45,7 +46,7 @@ impl HolodexClient {
         Ok(Self {
             http,
             base: BaseUrl::holodex(base_url)?,
-            api_key: api_key.trim().to_owned(),
+            api_key: Secret::new(api_key.trim()),
             max_body,
         })
     }
@@ -72,7 +73,7 @@ impl HolodexClient {
         if self.api_key.is_empty() {
             return Err(configuration("holodex api key is not configured"));
         }
-        let mut key = HeaderValue::from_str(&self.api_key)
+        let mut key = HeaderValue::from_str(self.api_key.expose())
             .map_err(|_| configuration("holodex api key is not a valid header value"))?;
         key.set_sensitive(true);
         let mut headers = HeaderMap::new();
@@ -85,7 +86,7 @@ impl HolodexClient {
 
 impl Fetch for HolodexClient {
     async fn fetch(&self) -> Result<Bytes, CollectError> {
-        let secrets = [self.api_key.as_str()];
+        let secrets = [self.api_key.expose()];
         self.http.get_json(self.request(&secrets)?).await
     }
 }

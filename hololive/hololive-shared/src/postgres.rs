@@ -9,7 +9,7 @@ mod scram;
 mod statement;
 mod transport;
 
-pub use config::{Config, Endpoint, Password, QueryExecMode, Tls};
+pub use config::{Config, Endpoint, QueryExecMode, Tls};
 pub use direct::Direct;
 pub use error::{ConfigError, Error};
 pub use lease::{Lease, Querier, Target, Tx, TxOptions};

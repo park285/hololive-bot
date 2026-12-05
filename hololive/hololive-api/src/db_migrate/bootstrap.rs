@@ -5,6 +5,7 @@ use hololive_shared::postgres::{
     self, ConfigError, Lease, Pool, Querier, Quoted, Statement, StoredVerifierError, Template, Tx,
     scram_equivalent, scram_verifier, scram_verifier_matches,
 };
+use hololive_shared::secret::Secret;
 
 use super::Pools;
 use super::connection::{self, ConnectionError, Login, raw, raw_or};
@@ -95,7 +96,7 @@ pub(super) const LOGIN_ROLES: [LoginRole; 6] = [
 
 pub(super) struct Credential {
     pub(super) role: LoginRole,
-    pub(super) password: String,
+    pub(super) password: Secret,
 }
 
 #[derive(Debug)]
@@ -156,16 +157,16 @@ fn step(action: &'static str) -> impl FnOnce(postgres::Error) -> BootstrapError 
     move |source| BootstrapError::Step(action, source)
 }
 
-pub(super) fn admin_password(env: &Env) -> Result<Option<String>, ConnectionError> {
-    let password = raw(env, ADMIN_PASSWORD)?;
-    Ok((!password.trim().is_empty()).then_some(password))
+pub(super) fn admin_password(env: &Env) -> Result<Option<Secret>, ConnectionError> {
+    let password = Secret::new(raw(env, ADMIN_PASSWORD)?);
+    Ok((!password.is_blank()).then_some(password))
 }
 
 pub(super) async fn configure(env: &Env, pools: &Pools) -> Result<(), BootstrapError> {
     let Some(password) = admin_password(env)? else {
         return Ok(());
     };
-    let credentials = credentials(env, &password)?;
+    let credentials = credentials(env, password.expose())?;
     let database = connection::database(env)?;
     let login = Login {
         user: raw_or(env, "POSTGRES_ADMIN_USER", DEFAULT_ADMIN)?,
@@ -185,18 +186,18 @@ pub(super) async fn configure(env: &Env, pools: &Pools) -> Result<(), BootstrapE
 pub(super) fn credentials(env: &Env, admin: &str) -> Result<Vec<Credential>, BootstrapError> {
     let mut credentials: Vec<Credential> = Vec::with_capacity(LOGIN_ROLES.len());
     for role in LOGIN_ROLES {
-        let password = raw(env, role.env)?;
-        if password.trim().is_empty() {
+        let password = Secret::new(raw(env, role.env)?);
+        if password.is_blank() {
             return Err(BootstrapError::PasswordRequired(role.env));
         }
-        scram_verifier(&password)
+        scram_verifier(password.expose())
             .map_err(|source| BootstrapError::PasswordIncompatible(role.env, source))?;
-        if scram_equivalent(&password, admin) {
+        if scram_equivalent(password.expose(), admin) {
             return Err(BootstrapError::SharedWithAdmin(role.env));
         }
         if let Some(previous) = credentials
             .iter()
-            .find(|previous| scram_equivalent(&previous.password, &password))
+            .find(|previous| scram_equivalent(previous.password.expose(), password.expose()))
         {
             return Err(BootstrapError::Shared(previous.role.env, role.env));
         }
@@ -326,7 +327,7 @@ async fn verifier(
     credential: &Credential,
     exists: bool,
 ) -> Result<String, BootstrapError> {
-    let fresh = scram_verifier(&credential.password)
+    let fresh = scram_verifier(credential.password.expose())
         .map_err(|source| BootstrapError::PasswordIncompatible(credential.role.env, source))?;
     if !exists {
         return Ok(fresh);
@@ -342,8 +343,8 @@ async fn verifier(
     Ok(fresh)
 }
 
-async fn stored_matches(password: String, verifier: String) -> Result<bool, BootstrapError> {
-    tokio::task::spawn_blocking(move || scram_verifier_matches(&password, &verifier))
+async fn stored_matches(password: Secret, verifier: String) -> Result<bool, BootstrapError> {
+    tokio::task::spawn_blocking(move || scram_verifier_matches(password.expose(), &verifier))
         .await
         .expect("SCRAM comparison task completes")
         .map_err(BootstrapError::Compare)

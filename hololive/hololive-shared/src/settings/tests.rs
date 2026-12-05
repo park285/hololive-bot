@@ -2,7 +2,7 @@ mod golden;
 
 use envutil::Env;
 
-use crate::postgres::Password;
+use crate::secret::Secret;
 use crate::settings::{LogLevel, LoggingSettings, PostgresSettings};
 
 fn env(vars: &[(&str, &str)]) -> Env {
@@ -23,7 +23,7 @@ fn postgres_defaults_follow_the_go_loader() {
             port: 5432,
             socket_path: String::new(),
             user: "hololive_runtime".to_owned(),
-            password: Password::new(""),
+            password: Secret::new(""),
             database: "hololive".to_owned(),
             ssl_mode: "verify-full".to_owned(),
             ssl_root_cert: "/run/postgresql/root.crt".to_owned(),
@@ -39,7 +39,7 @@ fn postgres_password_is_read_without_trimming() {
     let settings =
         PostgresSettings::endpoint_from_env(&env(&[("POSTGRES_PASSWORD", " padded-fixture ")]))
             .expect("settings");
-    assert_eq!(settings.password, Password::new(" padded-fixture "));
+    assert_eq!(settings.password, Secret::new(" padded-fixture "));
 }
 
 #[test]

@@ -4,6 +4,7 @@ use envutil::Env;
 use serde_json::{Value, json};
 
 use crate::failure::render;
+use crate::secret::Secret;
 use crate::settings::{
     ServerSettings, Strict, required_millis, required_positive_int, required_seconds,
     validate_server_transports,
@@ -80,13 +81,13 @@ fn replay_server(row: &Value) -> Value {
         .expect("env")
         .iter()
         .map(|(key, value)| (key.clone(), value.as_str().expect("env value").to_owned()));
-    match ServerSettings::from_env(&Env::from_vars(vars), "fixture-key".to_owned()) {
+    match ServerSettings::from_env(&Env::from_vars(vars), Secret::new("fixture-key")) {
         Err(error) => json!({"err": error.to_string()}),
         Ok(server) => json!({
             "err": null,
             "validate": validate_server_transports(&server).err().map(|error| render(&error)),
             "ok": {
-                "port": server.port, "api_key": server.api_key,
+                "port": server.port, "api_key": server.api_key.expose(),
                 "http_transports": server.http_transports, "h3_addr": server.h3_addr,
                 "h3_cert_file": server.h3_cert_file, "h3_key_file": server.h3_key_file,
                 "short_link_addr": server.short_link_addr, "metrics_addr": server.metrics_addr,

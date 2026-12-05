@@ -5,7 +5,8 @@ use envutil::Env;
 use crate::database::{
     DatabaseError, RuntimePool, maintenance_options, open_runtime, preflight, runtime_options,
 };
-use crate::postgres::{AcquirePolicy, CancelPolicy, Endpoint, Password, RuntimeParams, Tls};
+use crate::postgres::{AcquirePolicy, CancelPolicy, Endpoint, RuntimeParams, Tls};
+use crate::secret::Secret;
 use crate::settings::PostgresSettings;
 
 const BOT: RuntimePool<'static> = RuntimePool {
@@ -19,7 +20,7 @@ fn settings(min: i64, max: i64) -> PostgresSettings {
         port: 1,
         socket_path: String::new(),
         user: "preflight_user".to_owned(),
-        password: Password::new(""),
+        password: Secret::new(""),
         database: "preflight_db".to_owned(),
         ssl_mode: "disable".to_owned(),
         ssl_root_cert: String::new(),

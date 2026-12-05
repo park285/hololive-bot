@@ -1,6 +1,7 @@
 use envutil::Env;
 use hololive_shared::database::{RuntimePool, open_maintenance, open_runtime};
-use hololive_shared::postgres::{Endpoint, Password, Querier, Statement};
+use hololive_shared::postgres::{Endpoint, Querier, Statement};
+use hololive_shared::secret::Secret;
 use hololive_shared::settings::PostgresSettings;
 
 use crate::TestDatabase;
@@ -19,7 +20,7 @@ fn settings(database: &TestDatabase) -> PostgresSettings {
         port: i64::from(port),
         socket_path: String::new(),
         user: config.user,
-        password: config.password.unwrap_or_else(|| Password::new("")),
+        password: config.password.unwrap_or_else(|| Secret::new("")),
         database: config.database,
         ssl_mode: "disable".to_owned(),
         ssl_root_cert: String::new(),

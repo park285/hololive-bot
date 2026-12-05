@@ -18,6 +18,7 @@ use workercontract::Registry;
 
 use crate::health::Health;
 use crate::panicguard;
+use crate::secret::Secret;
 
 pub use self::client::Trust;
 pub use self::reply::{error, json, not_found, raw_json};
@@ -46,7 +47,7 @@ pub struct Metrics {
 
 #[derive(Clone, Default)]
 pub struct RuntimeRoutes {
-    pub api_key: String,
+    pub api_key: Secret,
     pub gzip: bool,
     pub skip_log_paths: Vec<String>,
     pub ready: Option<Responder>,
@@ -56,7 +57,7 @@ pub struct RuntimeRoutes {
 }
 
 enum Gate {
-    Key(String),
+    Key(Secret),
     Open,
     Closed,
 }
@@ -82,7 +83,7 @@ pub struct Router {
 
 impl Router {
     pub fn runtime(health: Arc<Health>, metrics: Metrics, routes: RuntimeRoutes) -> Self {
-        let key = routes.api_key.trim().to_owned();
+        let key = Secret::new(routes.api_key.expose().trim());
         let internal_ready = routes.internal_ready.filter(|_| !key.is_empty());
         let mut skip: Vec<String> = RUNTIME_SKIP_PATHS.map(str::to_owned).to_vec();
         skip.extend(routes.skip_log_paths);
@@ -103,7 +104,7 @@ impl Router {
 
     pub fn metrics(listen: &str, metrics_key: &str, metrics: Metrics) -> Self {
         let gate = if !metrics_key.is_empty() {
-            Gate::Key(metrics_key.trim().to_owned())
+            Gate::Key(Secret::new(metrics_key.trim()))
         } else if client::is_loopback_listen(listen) {
             Gate::Open
         } else {
@@ -210,7 +211,7 @@ impl Router {
         match &self.gate {
             Gate::Open => None,
             Gate::Closed => Some(reply::status(StatusCode::FORBIDDEN)),
-            Gate::Key(expected) => client::authorize(expected, headers),
+            Gate::Key(expected) => client::authorize(expected.expose(), headers),
         }
     }
 

@@ -71,7 +71,7 @@ impl Bound {
             let listener = bind_tcp(listen).context("metrics server: listen")?;
             Some(MetricsListener {
                 listener,
-                router: Arc::new(Router::metrics(listen, &server.api_key, metrics)),
+                router: Arc::new(Router::metrics(listen, server.api_key.expose(), metrics)),
             })
         };
         Ok(Self {

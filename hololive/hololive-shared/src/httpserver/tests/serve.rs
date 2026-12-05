@@ -20,6 +20,7 @@ use crate::exposition::Sources;
 use crate::health::Health;
 use crate::httpserver::serve::{MAX_METRICS_CONNECTIONS, resolve};
 use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
+use crate::secret::Secret;
 use crate::settings::ServerSettings;
 
 const KEY: &str = "fixture-key";
@@ -54,7 +55,7 @@ fn identity(metrics_addr: &str) -> Identity {
         authority,
         settings: ServerSettings {
             port: 0,
-            api_key: KEY.to_owned(),
+            api_key: Secret::new(KEY),
             http_transports: vec!["h3".to_owned()],
             h3_addr: ":0".to_owned(),
             h3_cert_file: cert_file,
@@ -91,7 +92,7 @@ fn bound(identity: &Identity, entered: &Arc<Notify>) -> Bound {
         Arc::new(Health::new("fixture")),
         metrics.clone(),
         RuntimeRoutes {
-            api_key: KEY.to_owned(),
+            api_key: Secret::new(KEY),
             extra: Some(slow(Arc::clone(entered))),
             ..RuntimeRoutes::default()
         },

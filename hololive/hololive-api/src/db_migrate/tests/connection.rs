@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use hololive_shared::postgres::{ConfigError, Endpoint, Tls};
+use hololive_shared::secret::Secret;
 
 use super::env;
 use crate::db_migrate::ConnectionError;
@@ -184,7 +185,7 @@ fn the_admin_session_hides_credentials_from_server_logs() {
         &env(&[SOCKET[1], SOCKET[2], ("PGAPPNAME", "ignored")]),
         Login {
             user: "postgres_admin".to_owned(),
-            password: "admin-sentinel".to_owned(),
+            password: Secret::new("admin-sentinel"),
             database: "hololive".to_owned(),
         },
     )

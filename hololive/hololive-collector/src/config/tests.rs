@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use envutil::Env;
 use hololive_shared::failure::render;
-use hololive_shared::postgres::Password;
+use hololive_shared::secret::Secret;
 use hololive_shared::settings::{LoggingSettings, PostgresSettings, ServerSettings};
 use tempfile::TempDir;
 use workercontract::{LoadedProfile, PROFILE_FILE_ENV};
@@ -94,7 +94,7 @@ pub fn production(dir: &Path) -> RuntimeConfig {
         environment: "production".to_owned(),
         server: ServerSettings {
             port: 30025,
-            api_key: "test-metrics-key".to_owned(),
+            api_key: Secret::new("test-metrics-key"),
             http_transports: vec!["h3".to_owned()],
             h3_addr: ":30025".to_owned(),
             h3_cert_file: "/run/hololive-bot/certs/hololive-h3.crt".to_owned(),
@@ -106,7 +106,7 @@ pub fn production(dir: &Path) -> RuntimeConfig {
         logging: LoggingSettings::from_env(&env).expect("logging"),
         postgres: PostgresSettings {
             user: "hololive_collector_c".to_owned(),
-            password: Password::new("x"),
+            password: Secret::new("x"),
             ssl_mode: "verify-full".to_owned(),
             ssl_root_cert: cert.to_string_lossy().into_owned(),
             pool_min_conns: 0,
@@ -122,12 +122,12 @@ pub fn production(dir: &Path) -> RuntimeConfig {
         collector: fixture_config(),
         holodex: Provider {
             base_url: hololive_shared::settings::HOLODEX_DEFAULT_BASE_URL.to_owned(),
-            api_key: "x".to_owned(),
+            api_key: Secret::new("x"),
             timeout: hololive_shared::settings::HOLODEX_DEFAULT_TIMEOUT,
         },
         official_schedule: Provider {
             base_url: hololive_shared::settings::OFFICIAL_SCHEDULE_DEFAULT_BASE_URL.to_owned(),
-            api_key: String::new(),
+            api_key: Secret::default(),
             timeout: hololive_shared::settings::OFFICIAL_SCHEDULE_DEFAULT_TIMEOUT,
         },
     }
@@ -146,7 +146,7 @@ fn the_loader_reads_a_collector_without_cache_iris_or_admin_settings() {
     let config = RuntimeConfig::load(&env_with(&leftovers)).expect("load");
     assert_eq!(config.postgres.user, "hololive_collector_c");
     assert_eq!(config.collector.instance_id, INSTANCE_C);
-    assert_eq!(config.server.api_key, "collector-metrics-key");
+    assert_eq!(config.server.api_key.expose(), "collector-metrics-key");
     assert!(
         config.profile.profile().workers[WORKER_COLLECTION]
             .executor
@@ -438,7 +438,7 @@ fn production_validation_names_the_broken_ownership_or_server_setting() {
         ),
         (|c| c.server.port = 0, "SERVER_PORT"),
         (|c| c.server.port = 65_536, "SERVER_PORT"),
-        (|c| c.server.api_key = String::new(), "METRICS_API_KEY"),
+        (|c| c.server.api_key = Secret::default(), "METRICS_API_KEY"),
         (
             |c| c.server.h3_cert_file = String::new(),
             "HOLOLIVE_H3_CERT_FILE",
@@ -455,7 +455,7 @@ fn production_validation_names_the_broken_dependency_setting() {
             "POSTGRES_USER=hololive_collector_c",
         ),
         (
-            |c| c.postgres.password = Password::new(" "),
+            |c| c.postgres.password = Secret::new(" "),
             "POSTGRES_PASSWORD",
         ),
         (
@@ -471,7 +471,7 @@ fn production_validation_names_the_broken_dependency_setting() {
             "POSTGRES_SSLROOTCERT is not readable",
         ),
         (|c| c.postgres.pool_max_conns = 1, "POSTGRES_POOL_MAX_CONNS"),
-        (|c| c.holodex.api_key = String::new(), "HOLODEX_API_KEY"),
+        (|c| c.holodex.api_key = Secret::default(), "HOLODEX_API_KEY"),
         (
             |c| c.holodex.timeout = Duration::ZERO,
             "HOLODEX_TIMEOUT_SECONDS must be positive",

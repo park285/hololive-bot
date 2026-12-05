@@ -3,9 +3,10 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use hololive_shared::postgres::{
-    self, CancelPolicy, Config, Endpoint, Options, Password, Pool, PoolOptions, Querier,
-    RuntimeParams, Statement, Tls,
+    self, CancelPolicy, Config, Endpoint, Options, Pool, PoolOptions, Querier, RuntimeParams,
+    Statement, Tls,
 };
+use hololive_shared::secret::Secret;
 use tokio::sync::OnceCell;
 use tokio_postgres::config::Host;
 
@@ -57,7 +58,7 @@ impl Server {
                 port: self.port,
             },
             user: self.user.clone(),
-            password: Some(Password::new(self.password.clone())),
+            password: Some(Secret::new(self.password.clone())),
             database: database.to_owned(),
             tls: Tls::Disable,
         }

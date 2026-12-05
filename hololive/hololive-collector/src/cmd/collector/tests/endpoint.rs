@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use envutil::Env;
 use hololive_dbtest::{TestDatabase, cluster_lock};
-use hololive_shared::postgres::{Config, Direct, Endpoint, Password, Querier, RuntimeParams, Tls};
+use hololive_shared::postgres::{Config, Direct, Endpoint, Querier, RuntimeParams, Tls};
+use hololive_shared::secret::Secret;
 use hololive_shared::settings::PostgresSettings;
 
 use super::super::endpoint::{CheckError, allowed, prove, session_verified, settings};
@@ -51,7 +52,7 @@ const MUTATIONS: [(&str, Mutation); 9] = [
     ("socket", |db| {
         "/run/postgresql".clone_into(&mut db.socket_path);
     }),
-    ("password", |db| db.password = Password::new("")),
+    ("password", |db| db.password = Secret::new("")),
     ("tls", |db| "require".clone_into(&mut db.ssl_mode)),
     ("ca", |db| "system".clone_into(&mut db.ssl_root_cert)),
     ("protocol", |db| {
@@ -65,7 +66,7 @@ fn settings_for(user: &str, host: &str, ca: &str, port: i64) -> PostgresSettings
         port,
         socket_path: String::new(),
         user: user.to_owned(),
-        password: Password::new("fixture"),
+        password: Secret::new("fixture"),
         database: "hololive".to_owned(),
         ssl_mode: "verify-full".to_owned(),
         ssl_root_cert: ca.to_owned(),

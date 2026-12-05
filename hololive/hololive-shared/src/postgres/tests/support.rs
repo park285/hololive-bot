@@ -10,9 +10,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_postgres::config::Host;
 
 use crate::postgres::{
-    CancelPolicy, Config, Endpoint, Options, Password, Pool, PoolMetric, PoolOptions,
-    RuntimeParams, Tls,
+    CancelPolicy, Config, Endpoint, Options, Pool, PoolMetric, PoolOptions, RuntimeParams, Tls,
 };
+use crate::secret::Secret;
 
 pub struct Server {
     pub host: String,
@@ -68,7 +68,7 @@ impl Server {
                 port,
             },
             user: self.user.clone(),
-            password: Some(Password::new(self.password.clone())),
+            password: Some(Secret::new(self.password.clone())),
             database: self.database.clone(),
             tls,
         }
