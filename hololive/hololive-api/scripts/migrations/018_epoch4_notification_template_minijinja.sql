@@ -43,7 +43,8 @@ DECLARE
     converted integer := 0;
 BEGIN
     FOR item IN
-        SELECT * FROM (VALUES
+        SELECT source.template_key, source.channel_id, source.format_variant, source.go_sha256, source.body
+        FROM (VALUES
         ('ALARM_DISPATCH_NOTIFICATION', NULL::character varying, 'plain', 'dd35f6f3510ee6367b2eb1043ce28a0d0d1ceea23822f2539a7c280ea7db066b', $tpl${% if is_starting %}🔴 {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif is_scheduled %}⏰ {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}⏰ {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전{% endif %}
 {%- if title|trim %}
 {{ "\u200b" }}{{ title|displayline|truncate(64)|mdsafe }}

@@ -9,7 +9,8 @@ DECLARE
     target record;
 BEGIN
     FOR item IN
-        SELECT * FROM (VALUES
+        SELECT source.template_key, source.channel_id, source.format_variant, source.minijinja_sha256
+        FROM (VALUES
         ('ALARM_DISPATCH_NOTIFICATION', NULL::character varying, 'plain', 'f1eaa9f6b7e2a7c879cab115ad9e91d01ddad6ccc9fef150dc3e784a36d492a3'),
         ('ALARM_DISPATCH_NOTIFICATION', NULL::character varying, 'richtext', '2a2b14990c33c8b3f1944e9eb9b22a6a1ce583b5e9e48e9b59661208b01ef05e'),
         ('ALARM_DISPATCH_NOTIFICATION_GROUP', NULL::character varying, 'plain', '56cdbf709f6ec8064a01804511ee467d9a30984c1ab2994bee3d22bd256f1014'),
