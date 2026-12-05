@@ -10,7 +10,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use iris_h3::{DEFAULT_RELOAD_INTERVAL, Drained, RequestBody, Server, ServerOptions};
+use iris_h3::{DEFAULT_RELOAD_INTERVAL, Drained, RemoteAddr, RequestBody, Server, ServerOptions};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::task::JoinHandle;
@@ -130,7 +130,11 @@ impl H3Task {
         let (stop, deadline) = oneshot::channel();
         let handler = move |request: http::Request<RequestBody>| {
             let router = Arc::clone(&router);
-            async move { router.respond(request, None).await }
+            let peer = request
+                .extensions()
+                .get::<RemoteAddr>()
+                .map(|remote| remote.0);
+            async move { router.respond(request, peer).await }
         };
         let shutdown = async move { deadline.await.unwrap_or_else(|_| Instant::now()) };
         let task = tokio::spawn(server.serve(handler, shutdown));

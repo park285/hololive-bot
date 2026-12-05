@@ -23,6 +23,9 @@ use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
 use crate::secret::Secret;
 use crate::settings::ServerSettings;
 
+use super::golden::{Sink, settings};
+use logging::Builder;
+
 const KEY: &str = "fixture-key";
 
 struct Identity {
@@ -297,6 +300,38 @@ async fn a_vanished_client_with_unconfirmed_delivery_does_not_fail_shutdown() {
         "shutdown overran its deadline"
     );
     drop(client);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn h3_access_logs_carry_the_peer_address() {
+    let sink = Sink::default();
+    let (subscriber, _guard) = Builder::new(&settings().config("bot.log"))
+        .stdout(sink.clone())
+        .build()
+        .expect("logger");
+    let _default = tracing::subscriber::set_default(subscriber);
+    let identity = identity("");
+    let bound = bound(&identity, &Arc::new(Notify::new()));
+    let h3 = bound.h3_addr();
+    let running = bound.start();
+    let client = client(&identity, h3);
+    let (status, _, _) = get(&client, "/missing").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    client.close().await;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    running.shutdown(deadline).await.expect("graceful shutdown");
+    let records = sink.take();
+    let access = records
+        .iter()
+        .find(|record| record["path"] == "/missing")
+        .unwrap_or_else(|| panic!("no /missing access log in {records:?}"));
+    assert_eq!(access["ip"], "127.0.0.1");
+    let remote: SocketAddr = access["remote_addr"]
+        .as_str()
+        .expect("remote address")
+        .parse()
+        .expect("socket address");
+    assert_eq!(remote.ip(), Ipv4Addr::LOCALHOST);
 }
 
 #[test]

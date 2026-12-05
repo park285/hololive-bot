@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 
-use jsonv::{Invalid, Member, Scalar, Visit};
+use jsonv::{Member, Rejected, Scalar, Visit};
 
 use crate::strictjson::GO_SYNTAX;
 
@@ -74,12 +74,12 @@ struct Tree;
 impl<'a> Visit<'a> for Tree {
     type Value = Node<'a>;
 
-    fn scalar(&mut self, scalar: Scalar<'a>) -> Result<Node<'a>, Invalid> {
+    fn scalar(&mut self, scalar: Scalar<'a>) -> Result<Node<'a>, Rejected> {
         Ok(match scalar {
             Scalar::Null => Node::Null,
             Scalar::Bool(flag) => Node::Bool(flag),
             Scalar::String(text) => Node::String(text),
-            Scalar::Number(lexeme) => Node::Number(canonical_number(lexeme).ok_or(Invalid)?),
+            Scalar::Number(lexeme) => Node::Number(canonical_number(lexeme).ok_or(Rejected)?),
         })
     }
 
