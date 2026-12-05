@@ -7,12 +7,12 @@ use time::OffsetDateTime;
 mod tests;
 
 const NOTIFIED: &str = "notified:";
-const CLAIM: &str = "notified:claim:";
+pub(crate) const CLAIM: &str = "notified:claim:";
 const LOGICAL_CLAIM: &str = "notified:claim:event:";
 const UPCOMING: &str = "notified:upcoming:event:";
-const ROOM_TRANSITION: &str = "notified:schedule:transition:room:";
+pub(crate) const ROOM_TRANSITION: &str = "notified:schedule:transition:room:";
 const SCHEDULE_INDEX: &str = "notified:schedule:index:";
-const SCHEDULE_TRANSITION: &str = "notified:schedule:transition:event:";
+pub(crate) const SCHEDULE_TRANSITION: &str = "notified:schedule:transition:event:";
 const UNTITLED: &str = "untitled";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,0 +1,160 @@
+use std::collections::HashSet;
+use std::time::Duration;
+
+use hololive_shared::postgres::{Querier, Statement};
+
+use super::support::{Fixture, LEASE, broadcast, delivery, simple};
+use crate::ledger::Status;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drain_leases_due_deliveries_oldest_first_and_decodes_them() {
+    let fixture = Fixture::new().await;
+    fixture
+        .publish(&[
+            simple("room-a", "v1"),
+            simple("room-b", "v1"),
+            simple("room-c", "v1"),
+        ])
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries
+             SET next_attempt_at = now() - CASE room_id WHEN 'room-c' THEN interval '3 minutes'
+                                                        WHEN 'room-a' THEN interval '2 minutes'
+                                                        ELSE interval '1 minute' END",
+            &[],
+        )
+        .await;
+    let worker = fixture.store.worker("worker-a");
+    let first = worker.drain(2, LEASE).await.expect("drain");
+    let rooms: Vec<&str> = first
+        .leased
+        .iter()
+        .map(|leased| leased.delivery.room_id.as_str())
+        .collect();
+    assert_eq!(rooms, ["room-c", "room-a"]);
+    assert_eq!(first.leased[0].event, broadcast("v1", 5, "title"));
+    assert_eq!(first.leased[0].context.users, ["user-1"]);
+    assert_eq!(
+        fixture.status(first.leased[0].delivery.claim.id).await,
+        "leased"
+    );
+    let second = worker.drain(2, LEASE).await.expect("drain");
+    assert_eq!(second.leased.len(), 1);
+    assert_eq!(worker.drain(2, LEASE).await.expect("drain").leased.len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_drains_never_lease_the_same_delivery() {
+    let fixture = Fixture::new().await;
+    let deliveries: Vec<_> = (0..8)
+        .map(|index| simple(&format!("room-{index}"), "v1"))
+        .collect();
+    fixture.publish(&deliveries).await;
+    let (one, two) = (fixture.store.worker("one"), fixture.store.worker("two"));
+    let (left, right) = tokio::join!(one.drain(4, LEASE), two.drain(4, LEASE));
+    let mut seen = HashSet::new();
+    for leased in left
+        .expect("left")
+        .leased
+        .iter()
+        .chain(&right.expect("right").leased)
+    {
+        assert!(seen.insert(leased.delivery.claim.id), "leased twice");
+    }
+    let rest = one.drain(8, LEASE).await.expect("rest");
+    seen.extend(rest.leased.iter().map(|leased| leased.delivery.claim.id));
+    assert_eq!(seen.len(), 8);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn future_retries_are_not_claimed_until_due() {
+    let fixture = Fixture::new().await;
+    fixture.publish(&[simple("room-a", "v1")]).await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET status = 'retry', next_attempt_at = now() + interval '1 hour'",
+            &[],
+        )
+        .await;
+    let worker = fixture.store.worker("worker-a");
+    assert_eq!(fixture.drain(&worker).await.leased.len(), 0);
+    assert_eq!(fixture.store.ready().await.expect("ready").depth, 0);
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET next_attempt_at = now() - interval '10 seconds'",
+            &[],
+        )
+        .await;
+    let ready = fixture.store.ready().await.expect("ready");
+    assert_eq!(ready.depth, 1);
+    assert!(ready.oldest >= Duration::from_secs(9));
+    assert_eq!(fixture.drain(&worker).await.leased.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_undecodable_delivery_moves_to_dlq_and_releases_its_claim_keys() {
+    let fixture = Fixture::new().await;
+    fixture
+        .publish(&[
+            delivery(
+                "room-a",
+                broadcast("v1", 5, "title"),
+                &["notified:claim:room-a:v1:0:live", "other:key"],
+            ),
+            simple("room-b", "v1"),
+        ])
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET delivery_context = '{\"users\": 5}'
+             WHERE room_id = 'room-a'",
+            &[],
+        )
+        .await;
+    let drained = fixture.drain(&fixture.store.worker("worker-a")).await;
+    assert_eq!(drained.leased.len(), 1);
+    assert_eq!(drained.rejected.len(), 1);
+    let rejected = &drained.rejected[0];
+    assert_eq!(rejected.error.code(), "payload");
+    assert!(
+        rejected
+            .error
+            .message()
+            .starts_with("invalid delivery context: ")
+    );
+    assert_eq!(drained.release, ["notified:claim:room-a:v1:0:live"]);
+    assert_eq!(fixture.status(rejected.claim.id).await, Status::Dlq.label());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drain_skips_a_send_unit_locked_by_another_session() {
+    let fixture = Fixture::new().await;
+    fixture
+        .publish(&[simple("room-a", "v1"), simple("room-b", "v1")])
+        .await;
+    let mut lease = fixture.admin().acquire().await.expect("admin lease");
+    let tx = lease.transaction().await.expect("begin");
+    tx.query(
+        &Statement::asset(
+            "SELECT id FROM alarm_dispatch_send_units WHERE room_id = 'room-a' FOR UPDATE",
+        ),
+        &[],
+    )
+    .await
+    .expect("lock unit");
+    let worker = fixture.store.worker("worker-a");
+    let skipped = tokio::time::timeout(Duration::from_secs(5), worker.drain(10, LEASE))
+        .await
+        .expect("drain must not wait for the locked unit")
+        .expect("drain");
+    let rooms: Vec<&str> = skipped
+        .leased
+        .iter()
+        .map(|leased| leased.delivery.room_id.as_str())
+        .collect();
+    assert_eq!(rooms, ["room-b"]);
+    tx.rollback().await.expect("unlock");
+    let rest = fixture.drain(&worker).await;
+    assert_eq!(rest.leased[0].delivery.room_id, "room-a");
+}
