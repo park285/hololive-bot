@@ -53,6 +53,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
+rustix = { workspace = true, features = ["process"] }
 tempfile.workspace = true
 time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
