@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use super::decode;
+use super::{GO_SYNTAX, decode};
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -89,5 +89,27 @@ fn json_text_follows_go_jsontext_verdicts() {
             "{}",
             String::from_utf8_lossy(input)
         );
+    }
+}
+
+fn nested(depth: usize) -> String {
+    format!(
+        "{}{}0{}{}",
+        "{\"a\":[".repeat(depth / 2),
+        "[".repeat(depth % 2),
+        "]".repeat(depth % 2),
+        "]}".repeat(depth / 2)
+    )
+}
+
+#[test]
+fn go_syntax_allows_128_levels_and_numbers_without_a_range_limit() {
+    assert_eq!(GO_SYNTAX.validate(&nested(128)), Ok(()));
+    assert!(GO_SYNTAX.validate(&nested(129)).is_err());
+    for accepted in ["1e400", "-1e400", &"9".repeat(400), "-0.5e-3", "1E+2"] {
+        assert_eq!(GO_SYNTAX.validate(accepted), Ok(()), "{accepted}");
+    }
+    for rejected in ["01", "1.", ".5", "1e", "+1", "NaN", "Infinity"] {
+        assert!(GO_SYNTAX.validate(rejected).is_err(), "{rejected}");
     }
 }

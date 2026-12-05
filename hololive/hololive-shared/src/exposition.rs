@@ -13,7 +13,6 @@ use workercontract::{MetricFamily, MetricType, Registry};
 
 use crate::httpclientmetrics::Recorder;
 use crate::httpserver::{Exposition, Metrics};
-use crate::logging;
 use crate::postgres::{Pool, PoolMetricKind};
 
 pub use self::float::format_float;
@@ -232,10 +231,6 @@ impl Families {
         }
     }
 
-    pub fn process(&mut self) {
-        process::Snapshot::read().record(self);
-    }
-
     pub fn workers(&mut self, families: &[MetricFamily]) {
         for family in families {
             let kind = match family.kind {
@@ -294,14 +289,14 @@ pub struct Sources {
 }
 
 impl Sources {
-    pub fn gather(&self) -> Families {
+    fn gather(&self, process: &process::Snapshot) -> Families {
         let mut families = Families::default();
         for (name, pool) in &self.pools {
             families.pool(name, pool);
         }
         families.logging(logging::stats());
         Recorder::global().export(&mut families);
-        families.process();
+        process.record(&mut families);
         if let Some(registry) = &self.workers {
             families.workers(&registry.metrics(SystemTime::now()));
         }
@@ -309,7 +304,8 @@ impl Sources {
     }
 
     pub async fn collect(&self) -> Families {
-        let mut families = self.gather();
+        let process = process::Snapshot::load().await;
+        let mut families = self.gather(&process);
         for extra in &self.extra {
             families = extra(families).await;
         }

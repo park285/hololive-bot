@@ -4,8 +4,9 @@ mod tests;
 use std::error::Error;
 use std::io::Write;
 
+use logging::{Guard, redact_diagnostic};
+
 use crate::failure::{Context, Failure, render};
-use crate::logging::{self, Guard, redact_diagnostic};
 use crate::settings::LoggingSettings;
 
 pub const CHECK_WORKER_PROFILE_FLAG: &str = "--check-worker-profile";
@@ -37,7 +38,7 @@ pub fn worker_profile_check(
 }
 
 pub fn file_logger(settings: &LoggingSettings, file_name: &str) -> Result<Guard, Failure> {
-    logging::install(settings, file_name).context("enable file logging")
+    logging::install(&settings.config(file_name)).context("enable file logging")
 }
 
 pub fn report(stderr: &mut impl Write, message: &str, error: &(dyn Error + 'static)) -> u8 {

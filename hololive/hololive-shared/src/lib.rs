@@ -4,13 +4,10 @@ pub mod entrypoint;
 pub mod exposition;
 pub mod failure;
 pub mod godur;
-pub mod goflag;
 pub mod health;
 pub mod httpclientmetrics;
 pub mod httpserver;
-pub mod jsonsyntax;
 pub mod lifecycle;
-pub mod logging;
 pub mod migration;
 pub mod panicguard;
 pub mod postgres;
@@ -22,4 +19,3 @@ pub mod sqlsplit;
 pub mod strictjson;
 #[cfg(any(test, feature = "testing"))]
 pub mod testdb;
-pub mod yttimestamp;

@@ -86,8 +86,7 @@ fn logger_failures_carry_the_go_chain() {
     };
     let error = file_logger(&settings, "collector.log")
         .context("logger hook")
-        .err()
-        .expect("invalid size");
+        .expect_err("invalid size");
     assert_eq!(
         render(&error),
         "logger hook: enable file logging: logging: enable file logging with stdout: invalid log config: size=0 backups=5 age_days=30"

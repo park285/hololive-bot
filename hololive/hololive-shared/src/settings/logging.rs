@@ -1,6 +1,14 @@
+use std::path::PathBuf;
+
 use envutil::Env;
 
 use super::{LoadError, Strict};
+use crate::privacylog::LOGGER_PRIVACY_KEYS;
+
+const POLICY: ::logging::Policy = ::logging::Policy {
+    privacy_keys: &LOGGER_PRIVACY_KEYS,
+    dotted_groups: true,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LogLevel {
@@ -30,6 +38,15 @@ impl LogLevel {
             _ => None,
         }
     }
+
+    const fn level(self) -> ::logging::LogLevel {
+        match self {
+            Self::Debug => ::logging::LogLevel::Debug,
+            Self::Info => ::logging::LogLevel::Info,
+            Self::Warn => ::logging::LogLevel::Warn,
+            Self::Error => ::logging::LogLevel::Error,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,4 +73,22 @@ impl LoggingSettings {
         strict.finish("load logging config")?;
         Ok(settings)
     }
+
+    pub fn config(&self, file: &str) -> ::logging::Config {
+        let dir = self.dir.trim();
+        ::logging::Config {
+            level: self.level.level(),
+            dir: (!dir.is_empty()).then(|| PathBuf::from(dir)),
+            file: file.to_owned(),
+            max_size_mb: limit(self.max_size_mb),
+            max_backups: limit(self.max_backups),
+            max_age_days: limit(self.max_age_days),
+            compress: self.compress,
+            policy: POLICY,
+        }
+    }
+}
+
+fn limit(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
 }

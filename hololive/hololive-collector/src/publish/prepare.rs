@@ -5,7 +5,6 @@ use hololive_shared::contracts::sourceobservation::{
     ObservationKind, Provider,
 };
 use hololive_shared::rfc3339::Timestamp;
-use hololive_shared::strictjson;
 use serde::Serialize;
 use serde_json::value::{RawValue, to_raw_value};
 
@@ -235,13 +234,12 @@ fn checkpoint_key(observation: &Envelope) -> (Provider, ObservationKind, &str, &
 }
 
 fn object_cursor(cursor: &str, index: usize) -> Result<&RawValue, Error> {
-    let unique: Result<serde_json::Map<String, serde_json::Value>, _> =
-        strictjson::decode(cursor.as_bytes());
-    let object =
-        serde_json::from_str::<serde_json::Value>(cursor).is_ok_and(|value| value.is_object());
-    let raw: Result<&RawValue, _> = serde_json::from_str(cursor);
-    match (unique, raw) {
-        (Ok(_), Ok(raw)) if object => Ok(raw),
+    let object = jsonv::validate(cursor).is_ok()
+        && cursor
+            .trim_start_matches([' ', '\t', '\n', '\r'])
+            .starts_with('{');
+    match serde_json::from_str::<&RawValue>(cursor) {
+        Ok(raw) if object => Ok(raw),
         _ => Err(Error::invalid(format!(
             "checkpoint {index} cursor must be an object"
         ))),

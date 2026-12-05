@@ -210,7 +210,7 @@ impl Executor {
 
     async fn run_acquired(self: &Arc<Self>, acquired: Acquired, shutdown: &CancellationToken) {
         let started = Instant::now();
-        let attempt_id = self.observers.tracker.begin_attempt(started.into_std());
+        let attempt = self.observers.tracker.begin_attempt(started.into_std());
         let executor = Arc::clone(self);
         let callback = acquired.clone();
         let config = *self.repository.config();
@@ -221,7 +221,7 @@ impl Executor {
             move |child| async move { executor.collect_and_publish(&callback, &child).await },
         )
         .await;
-        self.observers.tracker.end_attempt(attempt_id);
+        drop(attempt);
         let job = acquired.registered.job();
         self.record_attempt(job, &result, started.elapsed());
         self.settle(&acquired.lease, &result, shutdown).await;

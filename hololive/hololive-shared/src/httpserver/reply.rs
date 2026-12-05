@@ -8,6 +8,7 @@ use http::{HeaderMap, StatusCode};
 use serde::Serialize;
 
 use super::Reply;
+use crate::panicguard;
 
 const JSON: &str = "application/json; charset=utf-8";
 const RAW_JSON: &str = "application/json";
@@ -95,19 +96,19 @@ pub(super) fn internal_error() -> Reply {
     )
 }
 
-pub(super) fn exposition(body: Vec<u8>, compress: bool) -> Reply {
+pub(super) async fn exposition(body: Vec<u8>, compress: bool) -> Reply {
     let mut reply = build(StatusCode::OK, Some(METRICS), Vec::new());
     reply
         .headers_mut()
         .insert(VARY, HeaderValue::from_static("Accept, Accept-Encoding"));
-    if compress {
+    let mut body = Bytes::from(body);
+    if compress && let Some(compressed) = gzipped(body.clone()).await {
         reply
             .headers_mut()
             .insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-        *reply.body_mut() = Bytes::from(gzipped(&body));
-    } else {
-        *reply.body_mut() = Bytes::from(body);
+        body = compressed;
     }
+    *reply.body_mut() = body;
     reply
 }
 
@@ -141,27 +142,33 @@ fn rejects(parameter: &str) -> bool {
         .is_some_and(|weight| weight <= 0.0)
 }
 
-pub(super) fn gzip(request: &HeaderMap, reply: &mut Reply) {
+pub(super) async fn gzip(request: &HeaderMap, reply: &mut Reply) {
     if !accepts_gzip(request) || reply.headers().contains_key(CONTENT_ENCODING) {
         return;
     }
-    let compressed = gzipped(reply.body());
+    let Some(compressed) = gzipped(reply.body().clone()).await else {
+        return;
+    };
     let headers = reply.headers_mut();
     headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
     headers.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
     headers.remove(CONTENT_LENGTH);
-    *reply.body_mut() = Bytes::from(compressed);
+    *reply.body_mut() = compressed;
 }
 
-fn gzipped(body: &[u8]) -> Vec<u8> {
-    let mut encoder = GzEncoder::new(
-        Vec::with_capacity(body.len() / 2 + 32),
-        Compression::default(),
-    );
-    encoder
-        .write_all(body)
-        .and_then(|()| encoder.finish())
-        .expect("writing gzip into memory cannot fail")
+async fn gzipped(body: Bytes) -> Option<Bytes> {
+    panicguard::offload(move || {
+        let mut encoder = GzEncoder::new(
+            Vec::with_capacity(body.len() / 2 + 32),
+            Compression::default(),
+        );
+        encoder
+            .write_all(&body)
+            .and_then(|()| encoder.finish())
+            .expect("writing gzip into memory cannot fail")
+    })
+    .await
+    .map(Bytes::from)
 }
 
 fn escape_html(raw: Vec<u8>) -> Vec<u8> {

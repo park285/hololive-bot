@@ -9,7 +9,7 @@ use tokio::time::sleep;
 use super::{Captured, Spawned, concrete, mask_generation, strings};
 use crate::testkit::{Client, Outgoing, fake_node};
 
-const GOLDEN: &str = include_str!("../../../../testdata/po_broker.jsonl");
+const GOLDEN: &str = include_str!("../../testdata/po_broker.jsonl");
 const GENERATION: &str = "{{generation}}";
 const HEADERS: [&str; 6] = [
     "Content-Type",

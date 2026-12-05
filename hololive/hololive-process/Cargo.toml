@@ -1,0 +1,17 @@
+[package]
+name = "hololive-process"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hololive_process"
+path = "src/lib.rs"
+
+[dependencies]
+signal-hook.workspace = true
+
+[lints]
+workspace = true

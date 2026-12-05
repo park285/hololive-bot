@@ -24,15 +24,13 @@ multiple-versions = "deny"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
-    { crate = "aws-lc-rs", reason = "ring is the only TLS crypto provider; rustls picks its provider from the single enabled feature" },
-    { crate = "aws-lc-sys", reason = "ring is the only TLS crypto provider" },
-    { crate = "openssl", reason = "ring is the only TLS crypto provider" },
-    { crate = "openssl-sys", reason = "ring is the only TLS crypto provider" },
-    { crate = "native-tls", reason = "ring is the only TLS crypto provider" },
+    { crate = "ring", reason = "aws-lc-rs is the only TLS crypto provider; rustls picks its provider from the single enabled feature" },
+    { crate = "openssl", reason = "aws-lc-rs is the only TLS crypto provider" },
+    { crate = "openssl-sys", reason = "aws-lc-rs is the only TLS crypto provider" },
+    { crate = "native-tls", reason = "aws-lc-rs is the only TLS crypto provider" },
 ]
 skip = [
     { crate = "const-oid@0.9.6", reason = "tokio-postgres-rustls reads certificates through x509-cert 0.2 on const-oid 0.9 while postgres-protocol hashes with digest 0.11 on const-oid 0.10; remove when x509-cert moves" },
-    { crate = "getrandom@0.2.17", reason = "ring remains on getrandom 0.2 while postgres-protocol uses rand 0.10 on getrandom 0.4" },
     { crate = "synstructure@0.13.2", reason = "asn1-rs-derive under iris-h3's x509-parser remains on synstructure 0.13 while url's yoke-derive uses 0.14; remove when asn1-rs moves" },
     { crate = "syn@2.0.119", reason = "der_derive under x509-cert remains on syn 2 while the serde macro stack uses syn 3; remove when those chains converge" },
 ]
@@ -41,6 +39,8 @@ skip = [
 executables = "deny"
 interpreted = "deny"
 allow-build-scripts = [
+    { name = "aws-lc-rs" },
+    { name = "aws-lc-sys" },
     { name = "crc32fast" },
     { name = "getrandom" },
     { name = "httparse" },
@@ -54,7 +54,6 @@ allow-build-scripts = [
     { name = "quinn" },
     { name = "quinn-udp" },
     { name = "quote" },
-    { name = "ring" },
     { name = "rustix" },
     { name = "rustls" },
     { name = "serde" },
@@ -66,8 +65,12 @@ allow-build-scripts = [
 ]
 
 [[bans.build.bypass]]
-name = "ring"
-allow-globs = ["crypto/**/*.pl"]
+name = "aws-lc-rs"
+allow-globs = ["scripts/*.sh", "util/*.rs"]
+
+[[bans.build.bypass]]
+name = "aws-lc-sys"
+allow-globs = ["aws-lc/crypto/**/*.pl", "builder/prebuilt-nasm.sh"]
 
 [bans.std-replacements]
 

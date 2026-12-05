@@ -34,10 +34,12 @@ RUN runtime-root /glibc-source /runtime-root "$TARGETARCH" && rm -rf /glibc-sour
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo install --locked --version "$CARGO_AUDITABLE_VERSION" cargo-auditable
 COPY --link Cargo.toml Cargo.lock ./
+COPY --link hololive/hololive-process ./hololive/hololive-process
 COPY --link hololive/hololive-shared ./hololive/hololive-shared
 COPY --link hololive/hololive-dbtest ./hololive/hololive-dbtest
 COPY --link hololive/hololive-api ./hololive/hololive-api
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
+COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 COPY --link scripts/build/build-hololive-collector.sh ./scripts/build/build-hololive-collector.sh
 ARG VERSION=dev
 ARG REVISION=unknown

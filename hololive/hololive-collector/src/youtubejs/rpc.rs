@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use hololive_shared::yttimestamp;
 use http::Method;
 
 use super::failure::{HelperFailure, helper_status_error, protocol_mismatch};
@@ -13,6 +12,7 @@ use super::protocol::{
 };
 use super::transport::{Exchange, Reading, UnixHttp};
 use crate::collecterr::CollectError;
+use crate::yttimestamp;
 
 #[derive(Debug)]
 pub struct Rpc {

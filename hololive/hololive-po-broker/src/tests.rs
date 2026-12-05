@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::{Stderr, run};
 
 const COMMAND_HELPER: &str = "PO_BROKER_COMMAND_HELPER";
-const COMMAND_HELPER_TEST: &str = "cmd::po_broker::tests::command_helper";
+const COMMAND_HELPER_TEST: &str = "tests::command_helper";
 const CHILD_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]

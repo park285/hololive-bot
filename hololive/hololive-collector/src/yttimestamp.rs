@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::rfc3339::Timestamp;
+use hololive_shared::rfc3339::Timestamp;
 
 #[cfg(test)]
 mod tests;

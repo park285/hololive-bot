@@ -135,7 +135,7 @@ impl Router {
         };
         reply::secure(reply.headers_mut(), &id);
         if self.gzip {
-            reply::gzip(&parts.headers, &mut reply);
+            reply::gzip(&parts.headers, &mut reply).await;
         }
         if !self.skip.matches(parts.uri.path()) {
             access::completed(&access::Entry {
@@ -216,7 +216,7 @@ impl Router {
 
     async fn exposition(&self, headers: &HeaderMap) -> Reply {
         let body = (self.metrics.exposition)().await;
-        reply::exposition(body, reply::accepts_gzip(headers))
+        reply::exposition(body, reply::accepts_gzip(headers)).await
     }
 
     fn workers(&self) -> Reply {
