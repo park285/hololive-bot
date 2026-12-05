@@ -13,6 +13,7 @@ const TEMPLATE_LOCK_KEY: Statement =
     Statement::asset(include_str!("queries/template_lock_key.sql"));
 const DATABASE_SESSIONS: Statement =
     Statement::asset(include_str!("queries/database_sessions.sql"));
+const RUNTIME_DEFAULT_PRIVILEGES: &str = include_str!("queries/runtime_default_privileges.sql");
 const LOCK_WAIT: Duration = Duration::from_mins(5);
 const DISCONNECT_WAIT: Duration = Duration::from_secs(10);
 
@@ -26,15 +27,19 @@ pub async fn template() -> String {
 }
 
 pub fn fingerprint(files: &[File]) -> String {
-    sha256_hex(files.iter().flat_map(|file| {
-        [
-            file.checksum.as_bytes(),
-            file.name.as_bytes(),
-            b"\0".as_slice(),
-            file.contract.as_bytes(),
-            b"\0".as_slice(),
-        ]
-    }))
+    sha256_hex(
+        std::iter::once(RUNTIME_DEFAULT_PRIVILEGES.as_bytes()).chain(files.iter().flat_map(
+            |file| {
+                [
+                    file.checksum.as_bytes(),
+                    file.name.as_bytes(),
+                    b"\0".as_slice(),
+                    file.contract.as_bytes(),
+                    b"\0".as_slice(),
+                ]
+            },
+        )),
+    )
 }
 
 async fn build() -> Result<String, Error> {
@@ -122,11 +127,24 @@ async fn migrate_template(lease: &Lease, name: &str, files: &[File]) -> Result<(
     let pool = Pool::open(&server::server().config(name), &server::options(1))
         .await
         .map_err(db("connect migration template"))?;
-    let applied = install(&pool, files).await;
+    let applied = grant_runtime_defaults(&pool).await;
+    let applied = match applied {
+        Ok(()) => install(&pool, files).await,
+        Err(error) => Err(error),
+    };
     pool.close();
     drop(pool);
     applied?;
     wait_disconnected(lease, name).await
+}
+
+async fn grant_runtime_defaults(pool: &Pool) -> Result<(), Error> {
+    pool.acquire()
+        .await
+        .map_err(db("acquire migration template"))?
+        .batch_execute(RUNTIME_DEFAULT_PRIVILEGES)
+        .await
+        .map_err(db("grant runtime default privileges"))
 }
 
 async fn wait_disconnected(lease: &Lease, name: &str) -> Result<(), Error> {

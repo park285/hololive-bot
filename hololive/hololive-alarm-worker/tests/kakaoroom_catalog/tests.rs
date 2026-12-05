@@ -68,7 +68,7 @@ async fn observed_rooms_survive_a_new_catalog() {
     let db = TestDatabase::new().await;
     let lease = db.pool().acquire().await.expect("lease");
     lease.execute(&PAUSE, &[&"room-1"]).await.expect("pause");
-    let catalog = Catalog::new(db.pool().clone(), None::<Listed>);
+    let catalog = Catalog::new(db.open_role_pool(RUNTIME).await, None::<Listed>);
     catalog.observe(" room-1 ", "OM", " 123 ").await;
     assert_eq!(paused(db.pool(), "room-1").await, 0);
     assert_eq!(
