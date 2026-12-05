@@ -1,0 +1,1 @@
+{"notification":{"alarm_type":"ANNIVERSARY","channel":{"id":"UC_test","name":"Test"},"stream":null,"minutes_until":0},"source_kind":"celebration","celebration":{"kind":"anniversary","member_id":101,"member_name":"Test","channel_id":"UC_test","photo":"https://p/m.jpg","ordinal":3,"years":3,"date":"2026-05-26"},"version":1}
