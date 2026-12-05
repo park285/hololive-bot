@@ -785,13 +785,28 @@ dependencies = [
 name = "hololive-api"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
  "envutil",
  "healthprobe",
  "hololive-dbtest",
  "hololive-process",
+ "hololive-render",
  "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "regex",
+ "reqwest",
+ "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
+ "time",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -867,6 +882,10 @@ dependencies = [
  "gotext",
  "signal-hook",
 ]
+
+[[package]]
+name = "hololive-render"
+version = "0.1.0"
 
 [[package]]
 name = "hololive-shared"
@@ -1623,6 +1642,7 @@ dependencies = [
  "postgres-protocol",
  "serde_core",
  "serde_json",
+ "time",
 ]
 
 [[package]]
