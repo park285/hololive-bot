@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 
 use super::{Invalid, Removal, RoomLabel, Store, StoreError, Subscription, channel_id, room_id};
-use crate::advance::Targets;
+use hololive_shared::alarmtiming::Targets;
 
 pub struct Subscriptions {
     store: Store,

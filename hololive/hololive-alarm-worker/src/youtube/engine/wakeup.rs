@@ -1,12 +1,13 @@
 use std::time::Duration;
 
+use hololive_shared::valkey::YOUTUBE_DELIVERY;
 use tokio_util::sync::CancellationToken;
 
 use super::metrics::{Metrics, WakeupResult};
 use crate::kv::Kv;
 
-pub const QUEUE: &str = "youtube:delivery:wakeup";
-pub const CHANNEL: &str = "youtube_delivery";
+pub const QUEUE: &str = YOUTUBE_DELIVERY.queue;
+pub const CHANNEL: &str = YOUTUBE_DELIVERY.name;
 const INITIAL_BACKOFF: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

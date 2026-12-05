@@ -8,8 +8,9 @@ use super::apply::apply_rows;
 use super::claim::StartedOperation;
 use super::failure::failure_transitions;
 use super::{Delivery, Store, StoreError, column, parsed, sorted_unique};
+use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::Failure;
-use crate::youtube::{DeliveryStatus, hex};
+use hololive_shared::youtube::hex;
 
 const INSERT: Statement = Statement::asset(include_str!("../queries/send_request_insert.sql"));
 const GET: Statement = Statement::asset(include_str!("../queries/send_request_get.sql"));

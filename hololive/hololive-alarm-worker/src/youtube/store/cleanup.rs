@@ -7,9 +7,9 @@ use hololive_shared::postgres::{Querier, Row, Statement};
 use super::groups::{Requested, member_key};
 use super::ledger::{LedgerRecord, load_ledger};
 use super::{Delivery, Member, Store, StoreError, column, parsed};
-use crate::youtube::contentid::LogicalKey;
 use crate::youtube::lifecycle::canonical;
 use crate::youtube::{DeliveryStatus, LedgerStatus, OutboxStatus};
+use hololive_shared::youtube::contentid::LogicalKey;
 
 const CANDIDATES: Statement =
     Statement::asset(include_str!("../queries/transition_cleanup_candidates.sql"));

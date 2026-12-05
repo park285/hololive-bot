@@ -6,11 +6,11 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::{Checker, Parts, Settings, first_aligned, lookback, next_delay, repeat};
-use crate::advance::Targets;
 use crate::checker::policy::Policy;
 use crate::checker::testing::{Alarm, Database, FakeHolodex, TestKv, at, upcoming};
 use crate::checker::{Clock, Error};
 use crate::ledger;
+use hololive_shared::alarmtiming::Targets;
 
 #[test]
 fn the_first_run_waits_for_the_next_aligned_boundary_like_go() {

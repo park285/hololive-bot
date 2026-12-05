@@ -11,7 +11,6 @@ use super::{
 };
 use crate::dispatch::identity::outbox_request_id;
 use crate::kv::Kv;
-use crate::youtube::contentid::LogicalKey;
 use crate::youtube::engine::audit::{self, Mode};
 use crate::youtube::engine::classify::{
     REASON_FORMAT, REASON_MESSAGE, REASON_PRE_SEND_CLAIM, REASON_REQUEST, SendFailure,
@@ -24,6 +23,7 @@ use crate::youtube::store::{
     ApplyError, ApplyOutcome, ApplyResult, Delivery, FailureCause, FrozenRequest, MAX_GENERATION,
     Outbox, RequestDraft, StartedOperation,
 };
+use hololive_shared::youtube::contentid::LogicalKey;
 
 mod outcome;
 

@@ -1,13 +1,9 @@
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
-
-use hololive_shared::postgres::{self, Pool, Querier, Row, Statement};
+use hololive_shared::messagestrings::{
+    self, MISC_ALARM_NO_STREAM, MISC_ALARM_NO_TITLE, MISC_VTUBER_FALLBACK, MessageStrings,
+};
+use hololive_shared::postgres::Pool;
 
 use super::Error;
-
-const LOAD: Statement = Statement::asset(include_str!("queries/load_message_strings.sql"));
-const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
-const NAMESPACE: &str = "misc";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Strings {
@@ -18,36 +14,18 @@ pub struct Strings {
 
 impl Strings {
     pub async fn load(pool: &Pool) -> Result<Self, Error> {
-        let lease = pool
-            .acquire_until(Instant::now() + LOAD_TIMEOUT)
-            .await
-            .map_err(Error::Query)?;
-        let rows = lease.query(&LOAD, &[]).await.map_err(Error::Query)?;
-        let mut misc = HashMap::new();
-        for row in &rows {
-            let (namespace, key, value) = entry(row)?;
-            if namespace == NAMESPACE {
-                misc.insert(key, value);
-            }
-        }
+        let loaded = MessageStrings::load(pool).await.map_err(Error::Strings)?;
+        Self::from_store(&loaded)
+    }
+
+    pub fn from_store(loaded: &MessageStrings) -> Result<Self, Error> {
+        loaded
+            .validate(&messagestrings::ALARM_WORKER_EGRESS)
+            .map_err(Error::Strings)?;
         Ok(Self {
-            vtuber_fallback: take(&mut misc, "vtuber_fallback")?,
-            alarm_no_title: take(&mut misc, "alarm_no_title")?,
-            alarm_no_stream: take(&mut misc, "alarm_no_stream")?,
+            vtuber_fallback: loaded.text(MISC_VTUBER_FALLBACK).to_owned(),
+            alarm_no_title: loaded.text(MISC_ALARM_NO_TITLE).to_owned(),
+            alarm_no_stream: loaded.text(MISC_ALARM_NO_STREAM).to_owned(),
         })
     }
-}
-
-type Entry = (String, String, String);
-
-fn entry(row: &Row) -> Result<Entry, Error> {
-    let column = |index| {
-        row.try_get::<_, String>(index)
-            .map_err(|error| Error::Query(postgres::Error::Db(error)))
-    };
-    Ok((column(0)?, column(1)?, column(2)?))
-}
-
-fn take(misc: &mut HashMap<String, String>, key: &'static str) -> Result<String, Error> {
-    misc.remove(key).ok_or(Error::MissingString(key))
 }

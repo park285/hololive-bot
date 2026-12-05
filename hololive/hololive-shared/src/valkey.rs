@@ -1,6 +1,7 @@
 mod deadline;
 mod kv;
 mod queue;
+mod signal;
 mod window;
 
 #[cfg(test)]
@@ -18,6 +19,7 @@ use crate::secret::Secret;
 
 pub use deadline::SharedDeadline;
 pub use queue::Queue;
+pub use signal::{Channel, Signal, Signaler, YOUTUBE_DELIVERY};
 pub use window::SlidingWindow;
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);

@@ -4,7 +4,6 @@ use std::time::SystemTime;
 use hololive_shared::postgres::{Querier, Statement};
 
 use super::{HandoffClaim, REQUEST_LOCK, miss_outcome};
-use crate::youtube::contentid::LogicalKey;
 use crate::youtube::fence::{self, FenceMiss, Observation};
 use crate::youtube::lifecycle::Due;
 use crate::youtube::store::aggregate::{lock_parents, sync_aggregates};
@@ -17,6 +16,7 @@ use crate::youtube::store::{
     ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Member, Store, StoreError,
 };
 use crate::youtube::{DeliveryStatus, LedgerStatus};
+use hololive_shared::youtube::contentid::LogicalKey;
 
 const MEMBERS: Statement = Statement::asset(include_str!("../../queries/handoff_members.sql"));
 const DELETE_SENT: Statement =

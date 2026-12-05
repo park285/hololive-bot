@@ -13,13 +13,12 @@ use crate::dispatch::payload::{
 };
 
 mod error;
-mod members;
 mod strings;
 #[cfg(test)]
 mod tests;
 
 pub use error::Error;
-pub use members::Members;
+pub use hololive_shared::member::Members;
 pub use strings::Strings;
 
 const MEMBER_NAME_MISSING: Metric<'static> = Metric::counter(

@@ -4,9 +4,9 @@ use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::youtube::OutboxKind;
 
-use super::contentid::LogicalKey;
 use super::lifecycle::{RowSnapshot, canonical};
 use super::{DeliveryStatus, LedgerStatus};
+use hololive_shared::youtube::contentid::LogicalKey;
 
 #[cfg(test)]
 mod tests;
@@ -41,7 +41,9 @@ impl DeliverySnapshot {
         }
     }
 
-    pub fn logical_key(&self) -> Result<LogicalKey, super::contentid::IdentityError> {
+    pub fn logical_key(
+        &self,
+    ) -> Result<LogicalKey, hololive_shared::youtube::contentid::IdentityError> {
         LogicalKey::for_delivery(self.kind, &self.content_id, &self.payload, &self.room_id)
     }
 

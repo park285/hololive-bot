@@ -5,11 +5,11 @@ use std::time::{Duration, Instant, SystemTime};
 use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{self, FromSql, Lease, Pool, Row, Statement, Template};
 
-use super::contentid::IdentityError;
 use super::fence::FenceMiss;
 use super::lifecycle::{DecisionError, RetryPolicy};
 use super::resolver::{InvariantReason, Resolver};
 use super::{DeliveryStatus, OutboxStatus};
+use hololive_shared::youtube::contentid::IdentityError;
 
 mod aggregate;
 mod apply;

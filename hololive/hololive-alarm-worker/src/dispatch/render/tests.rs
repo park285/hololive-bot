@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::iris::Prepared;
+use hololive_shared::messagestrings;
 use hololive_shared::postgres::{Json, Pool, Querier, Statement};
 use serde::Deserialize;
 use serde_json::json;
@@ -143,7 +144,7 @@ async fn a_missing_message_string_refuses_to_load() {
         .await
         .expect_err("missing misc/alarm_no_title");
     assert!(
-        matches!(error, Error::MissingString("alarm_no_title")),
+        matches!(&error, Error::Strings(messagestrings::Error::Missing(missing)) if missing == &["misc/alarm_no_title"]),
         "{error}"
     );
 }

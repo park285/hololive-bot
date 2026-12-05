@@ -1,6 +1,6 @@
 use std::fmt;
 
-use hololive_shared::contracts::youtube::OutboxKind;
+use crate::contracts::youtube::OutboxKind;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 

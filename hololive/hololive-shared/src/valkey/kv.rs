@@ -8,6 +8,14 @@ fn millis(ttl: Duration) -> u64 {
 }
 
 impl Valkey {
+    pub async fn ping(&self) -> Result<(), Error> {
+        redis::cmd("PING")
+            .query_async::<String>(&mut self.connection())
+            .await
+            .map(drop)
+            .map_err(command("ping"))
+    }
+
     pub async fn set_nx(&self, key: &str, value: &str, ttl: Duration) -> Result<bool, Error> {
         let reply: Option<String> = redis::cmd("SET")
             .arg(key)

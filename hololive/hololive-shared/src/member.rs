@@ -1,14 +1,37 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt;
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{self, FromSql, Pool, Querier, Row, Statement};
+use crate::postgres::{self, FromSql, Pool, Querier, Row, Statement};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::Error;
-
-const ALL_MEMBERS: Statement = Statement::asset(include_str!("queries/get_all_members.sql"));
+const ALL_MEMBERS: Statement = Statement::asset(include_str!("member/queries/get_all_members.sql"));
 const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug)]
+pub enum Error {
+    Query(postgres::Error),
+    Aliases(serde_json::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Query(_) => f.write_str("load members"),
+            Self::Aliases(_) => f.write_str("decode member aliases"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Query(error) => Some(error),
+            Self::Aliases(error) => Some(error),
+        }
+    }
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]

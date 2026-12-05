@@ -1,13 +1,13 @@
 use std::fmt;
 
-use hololive_shared::postgres;
 use hololive_shared::template::{self, Format, TemplateKey};
+use hololive_shared::{member, messagestrings, postgres};
 
 #[derive(Debug)]
 pub enum Error {
     Query(postgres::Error),
-    MissingString(&'static str),
-    Aliases(serde_json::Error),
+    Strings(messagestrings::Error),
+    Members(member::Error),
     Anniversary(i64),
     Empty,
     Render {
@@ -20,7 +20,9 @@ pub enum Error {
 impl Error {
     pub fn database(&self) -> Option<&postgres::Error> {
         match self {
-            Self::Query(error) => Some(error),
+            Self::Query(error)
+            | Self::Strings(messagestrings::Error::Query(error))
+            | Self::Members(member::Error::Query(error)) => Some(error),
             Self::Render {
                 source: template::Error::Query(error),
                 ..
@@ -34,8 +36,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Query(error) => write!(f, "load alarm dispatch render data: {error}"),
-            Self::MissingString(key) => write!(f, "message string misc/{key} is missing"),
-            Self::Aliases(error) => write!(f, "decode member aliases: {error}"),
+            Self::Strings(error) => write!(f, "alarm dispatch message strings: {error}"),
+            Self::Members(error) => write!(f, "alarm dispatch members: {error}"),
             Self::Anniversary(years) => write!(
                 f,
                 "render celebration: anniversary years must be positive, got {years}"
@@ -60,8 +62,15 @@ impl std::error::Error for Error {
         match self {
             Self::Query(error) => Some(error),
             Self::Render { source, .. } => Some(source),
-            Self::Aliases(error) => Some(error),
-            Self::MissingString(_) | Self::Anniversary(_) | Self::Empty => None,
+            Self::Strings(error) => Some(error),
+            Self::Members(error) => Some(error),
+            Self::Anniversary(_) | Self::Empty => None,
         }
+    }
+}
+
+impl From<member::Error> for Error {
+    fn from(error: member::Error) -> Self {
+        Self::Members(error)
     }
 }

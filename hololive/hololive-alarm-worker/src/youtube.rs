@@ -1,6 +1,5 @@
-use std::fmt::{self, Write as _};
+use std::fmt;
 
-pub mod contentid;
 pub mod engine;
 pub mod fence;
 pub mod lifecycle;
@@ -89,13 +88,4 @@ impl OutboxStatus {
             .into_iter()
             .find(|status| status.label() == label)
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
-            write!(text, "{byte:02x}").expect("write to string");
-            text
-        })
 }

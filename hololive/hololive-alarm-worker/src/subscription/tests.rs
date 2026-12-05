@@ -16,7 +16,7 @@ use http_body_util::Full;
 use tokio::sync::watch;
 
 use super::{Invalid, Removal, RoomLabel, Store, Subscription, Subscriptions, routes};
-use crate::advance::Targets;
+use hololive_shared::alarmtiming::Targets;
 
 const ROLE: &str = "hololive_alarm_worker";
 const KEY: &str = "test-key";
