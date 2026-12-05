@@ -1,7 +1,7 @@
 use std::io;
 use std::sync::{Arc, OnceLock};
 
-use hololive_shared::lifecycle::{ignored, reraise};
+use hololive_process::signal::{ignored, reraise};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::task::JoinHandle;
@@ -9,13 +9,13 @@ use tokio::task::JoinHandle;
 use super::ExitReporter;
 use crate::pobroker::{Broker, ExitReason};
 
-pub(super) struct Watcher {
+pub struct Watcher {
     task: JoinHandle<()>,
     raised: Arc<OnceLock<i32>>,
 }
 
 impl Watcher {
-    pub(super) fn finish(self) {
+    pub fn finish(self) {
         self.task.abort();
         if let Some(&raised) = self.raised.get() {
             reraise(raised);
@@ -23,7 +23,7 @@ impl Watcher {
     }
 }
 
-pub(super) fn watch(reporter: Arc<ExitReporter>, broker: Broker) -> io::Result<Watcher> {
+pub fn watch(reporter: Arc<ExitReporter>, broker: Broker) -> io::Result<Watcher> {
     let mut interrupt = if ignored(SIGINT)? {
         None
     } else {

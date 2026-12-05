@@ -28,7 +28,7 @@ struct Health {
     revision: Option<String>,
 }
 
-pub(super) async fn check(socket: &str, revision: &str) -> bool {
+pub async fn check(socket: &str, revision: &str) -> bool {
     matches!(
         timeout(CHECK_TIMEOUT, probe(socket)).await,
         Ok(Some(health)) if valid(&health, revision)

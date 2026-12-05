@@ -1,9 +1,11 @@
 [workspace]
 members = [
+    "hololive/hololive-process",
     "hololive/hololive-shared",
     "hololive/hololive-dbtest",
     "hololive/hololive-api",
     "hololive/hololive-collector",
+    "hololive/hololive-po-broker",
 ]
 resolver = "3"
 
@@ -13,6 +15,7 @@ workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "f183
 iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "f183ab113d3f41fff02b1e4ac229714f48ea74cc" }
 healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "f183ab113d3f41fff02b1e4ac229714f48ea74cc" }
 httputil = { git = "https://github.com/park285/shared-rs.git", rev = "f183ab113d3f41fff02b1e4ac229714f48ea74cc" }
+hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 base64 = "0.23.1"

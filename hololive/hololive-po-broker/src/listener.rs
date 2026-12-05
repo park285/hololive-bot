@@ -13,7 +13,7 @@ const INHERITED_FD: i32 = 3;
 const SOCKET_MODE: u32 = 0o660;
 const PROBE_TIMEOUT: Duration = Duration::from_millis(200);
 
-pub(super) fn take_inherited() -> io::Result<StdUnixListener> {
+pub fn take_inherited() -> io::Result<StdUnixListener> {
     let listener = ListenFd::from_env()
         .take_unix_listener(0)?
         .ok_or_else(|| io::Error::other("invalid inherited listener descriptor"))?;
@@ -23,13 +23,13 @@ pub(super) fn take_inherited() -> io::Result<StdUnixListener> {
     Ok(listener)
 }
 
-pub(super) fn inherited(listener: io::Result<StdUnixListener>) -> io::Result<UnixListener> {
+pub fn inherited(listener: io::Result<StdUnixListener>) -> io::Result<UnixListener> {
     let listener = listener?;
     listener.set_nonblocking(true)?;
     UnixListener::from_std(listener)
 }
 
-pub(super) async fn bind(socket: &str) -> io::Result<UnixListener> {
+pub async fn bind(socket: &str) -> io::Result<UnixListener> {
     remove_stale(socket).await?;
     let listener = UnixListener::bind(socket)?;
     fs::set_permissions(socket, Permissions::from_mode(SOCKET_MODE))?;
@@ -55,6 +55,6 @@ async fn remove_stale(socket: &str) -> io::Result<()> {
     }
 }
 
-pub(super) fn unlink(socket: &str) {
+pub fn unlink(socket: &str) {
     let _ = fs::remove_file(socket);
 }

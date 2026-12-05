@@ -1,7 +1,10 @@
 mod health;
 mod listener;
+pub mod pobroker;
 mod signals;
 
+#[cfg(test)]
+mod testkit;
 #[cfg(test)]
 mod tests;
 
@@ -10,11 +13,19 @@ use std::os::unix::net::UnixListener as StdUnixListener;
 use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::goflag::{self, FlagError, Kind};
+use hololive_process::goflag::{self, FlagError, Kind};
 use serde::Serialize;
 
-use super::{REVISION, VERSION};
 use crate::pobroker::{Broker, ExitReason, StartupError};
+
+pub const REVISION: &str = match option_env!("HOLOLIVE_BUILD_REVISION") {
+    Some(revision) => revision,
+    None => "unknown",
+};
+pub const VERSION: &str = match option_env!("HOLOLIVE_BUILD_VERSION") {
+    Some(version) => version,
+    None => "dev",
+};
 
 pub type Stderr = Arc<Mutex<dyn Write + Send>>;
 

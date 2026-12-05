@@ -4,6 +4,10 @@
 !Cargo.lock
 !rust-toolchain.toml
 !hololive/
+!hololive/hololive-process/
+!hololive/hololive-process/Cargo.toml
+!hololive/hololive-process/src/
+!hololive/hololive-process/src/**
 !hololive/hololive-shared/
 !hololive/hololive-shared/Cargo.toml
 !hololive/hololive-shared/src/
@@ -32,6 +36,10 @@
 !hololive/hololive-collector/youtubejs/**
 !hololive/hololive-collector/eventgrade/
 !hololive/hololive-collector/eventgrade/server.mjs
+!hololive/hololive-po-broker/
+!hololive/hololive-po-broker/Cargo.toml
+!hololive/hololive-po-broker/src/
+!hololive/hololive-po-broker/src/**
 !scripts/build/
 !scripts/build/cross-toolchain.sh
 !scripts/build/runtime-root.sh

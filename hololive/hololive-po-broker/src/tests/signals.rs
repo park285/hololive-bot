@@ -9,14 +9,14 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
-use hololive_shared::lifecycle::ignored;
+use hololive_process::signal::ignored;
 
 use super::super::{Stderr, run};
 use super::{CHILD_LIMIT, mask_generation, strings, wait_bounded};
 use crate::testkit::fake_node;
 
 const HELPER: &str = "PO_BROKER_SIGNAL_HELPER";
-const HELPER_TEST: &str = "cmd::po_broker::tests::signals::signal_helper";
+const HELPER_TEST: &str = "tests::signals::signal_helper";
 const LINE: &str = "po-broker exit reason=signal generation={{generation}}\n";
 const PLAIN: &str = r#"exec "$0" "$@""#;
 const IGNORING_SIGINT: &str = r#"trap '' INT; exec "$0" "$@""#;

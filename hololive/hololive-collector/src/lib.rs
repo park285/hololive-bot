@@ -8,7 +8,6 @@ pub mod holodexcollector;
 pub mod joblease;
 pub mod officialcollector;
 mod pgrow;
-pub mod pobroker;
 pub mod providerhttp;
 pub mod publish;
 pub mod runtime;

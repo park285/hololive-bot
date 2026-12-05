@@ -617,6 +617,7 @@ dependencies = [
  "envutil",
  "healthprobe",
  "hololive-dbtest",
+ "hololive-process",
  "hololive-shared",
  "serde_json",
  "tokio",
@@ -632,13 +633,13 @@ dependencies = [
  "flate2",
  "healthprobe",
  "hololive-dbtest",
+ "hololive-process",
  "hololive-shared",
  "http",
  "http-body-util",
  "httputil",
  "hyper",
  "hyper-util",
- "listenfd",
  "rcgen",
  "reqwest",
  "rustix",
@@ -646,7 +647,6 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
- "signal-hook",
  "tempfile",
  "time",
  "tokio",
@@ -668,6 +668,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-po-broker"
+version = "0.1.0"
+dependencies = [
+ "hololive-process",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "listenfd",
+ "rustix",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "hololive-process"
+version = "0.1.0"
+dependencies = [
+ "signal-hook",
+]
+
+[[package]]
 name = "hololive-shared"
 version = "0.1.0"
 dependencies = [
@@ -679,6 +705,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.3",
  "hmac",
+ "hololive-process",
  "http",
  "http-body-util",
  "httputil",

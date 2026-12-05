@@ -19,6 +19,7 @@ bytes.workspace = true
 deadpool.workspace = true
 deadpool-postgres.workspace = true
 envutil.workspace = true
+hololive-process.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 hmac.workspace = true

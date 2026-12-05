@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use hololive_shared::goflag::{self, FlagError, Kind};
+use hololive_process::goflag::{self, FlagError, Kind};
 
 use crate::migration_runner::{MAX_STATEMENT_TIMEOUT, Mode};
 

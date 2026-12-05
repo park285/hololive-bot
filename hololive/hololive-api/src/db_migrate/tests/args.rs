@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::db_migrate::{ArgsError, Invocation, parse};
 use crate::migration_runner::Mode;
-use hololive_shared::goflag::parse_duration as parse_go_duration;
+use hololive_process::goflag::parse_duration as parse_go_duration;
 
 fn argv(args: &[&str]) -> Vec<String> {
     args.iter().map(|arg| (*arg).to_owned()).collect()
