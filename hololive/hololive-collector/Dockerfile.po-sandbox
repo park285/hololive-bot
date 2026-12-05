@@ -32,6 +32,7 @@ RUN if [ "${REVISION}" != "unknown" ]; then test "${#REVISION}" -eq 40 && case "
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/workspace/hololive-bot/target,sharing=locked \
+    find hololive -type f -exec touch -- {} + && \
     . /usr/local/share/hololive/target.env && \
     HOLOLIVE_BUILD_VERSION="${VERSION}" HOLOLIVE_BUILD_REVISION="${REVISION}" \
       cargo auditable build --locked --release -p hololive-collector --bin po-broker && \

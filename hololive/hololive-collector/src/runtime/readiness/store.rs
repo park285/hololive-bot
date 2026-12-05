@@ -1,5 +1,6 @@
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
+use tokio::time::{Instant, timeout_at};
 
 use super::QueueStore;
 use crate::collecterr::CollectError;
@@ -48,18 +49,27 @@ impl PostgresQueue {
         Self(pool)
     }
 
-    async fn load_handoff(&self, ids: &[i64]) -> Result<Vec<HandoffRow>, CollectError> {
+    async fn lease(&self, deadline: Instant) -> Result<Lease, CollectError> {
+        let mut lease = timeout_at(deadline, self.0.acquire_control())
+            .await
+            .map_err(|_| CollectError::unclassified("readiness query: deadline exceeded"))?
+            .map_err(|error| CollectError::describe(&error))?;
+        lease.set_deadline(deadline.into_std());
+        Ok(lease)
+    }
+
+    async fn load_handoff(
+        &self,
+        ids: &[i64],
+        deadline: Instant,
+    ) -> Result<Vec<HandoffRow>, CollectError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
         if ids.len() > MAX_HANDOFF_CANDIDATES {
             return Err(invariant("handoff status request exceeds candidate cap"));
         }
-        let lease = self
-            .0
-            .acquire()
-            .await
-            .map_err(|error| CollectError::describe(&error))?;
+        let lease = self.lease(deadline).await?;
         let rows = lease
             .query(&HANDOFF_STATUS, &[&ids])
             .await
@@ -80,16 +90,16 @@ impl PostgresQueue {
             .collect()
     }
 
-    async fn count_pending(&self, cap: usize) -> Result<BoundedCount, CollectError> {
+    async fn count_pending(
+        &self,
+        cap: usize,
+        deadline: Instant,
+    ) -> Result<BoundedCount, CollectError> {
         let limit = i32::try_from(cap)
             .ok()
             .filter(|limit| *limit >= 1)
             .ok_or_else(|| invariant("pending queue cap is invalid"))?;
-        let lease = self
-            .0
-            .acquire()
-            .await
-            .map_err(|error| CollectError::describe(&error))?;
+        let lease = self.lease(deadline).await?;
         let row = lease
             .query_one(&PENDING_COUNT, &[&limit])
             .await
@@ -112,14 +122,16 @@ impl QueueStore for PostgresQueue {
     fn handoff(
         &self,
         ids: &[i64],
+        deadline: Instant,
     ) -> impl Future<Output = Result<Vec<HandoffRow>, CollectError>> + Send {
-        self.load_handoff(ids)
+        self.load_handoff(ids, deadline)
     }
 
     fn pending(
         &self,
         cap: usize,
+        deadline: Instant,
     ) -> impl Future<Output = Result<BoundedCount, CollectError>> + Send {
-        self.count_pending(cap)
+        self.count_pending(cap, deadline)
     }
 }

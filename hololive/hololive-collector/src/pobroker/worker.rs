@@ -159,23 +159,41 @@ impl Worker {
         let group = child
             .id()
             .and_then(|id| i32::try_from(id).ok())
-            .and_then(Pid::from_raw)
-            .ok_or_else(|| io::Error::other("worker has no process id"))?;
+            .and_then(Pid::from_raw);
+        let adopted = group
+            .ok_or_else(|| io::Error::other("worker has no process id"))
+            .and_then(|group| Self::adopt(&mut child, group));
+        let worker = match adopted {
+            Ok(worker) => worker,
+            Err(error) => {
+                if let Some(group) = group {
+                    kill_process_group(group, Signal::KILL).ok();
+                }
+                child.start_kill().ok();
+                return Err(error);
+            }
+        };
+        tokio::spawn(reap(
+            child,
+            worker.exited.clone(),
+            Arc::clone(&worker.reaped),
+        ));
+        Ok(Arc::new(worker))
+    }
+
+    fn adopt(child: &mut Child, group: Pid) -> io::Result<Self> {
         let leader = pidfd_open(group, PidfdFlags::empty())?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(io::Error::other("worker pipes are missing"));
         };
-        let exited = CancellationToken::new();
-        let reaped = Arc::new(Mutex::new(None));
-        tokio::spawn(reap(child, exited.clone(), Arc::clone(&reaped)));
-        Ok(Arc::new(Self {
+        Ok(Self {
             group,
             leader,
             stdin: tokio::sync::Mutex::new(Some(stdin)),
             stdout: tokio::sync::Mutex::new(BufReader::with_capacity(READ_BUFFER, stdout)),
-            exited,
-            reaped,
-        }))
+            exited: CancellationToken::new(),
+            reaped: Arc::default(),
+        })
     }
 
     pub(super) fn has_exited(&self) -> bool {
@@ -234,7 +252,7 @@ impl Worker {
 
     pub(super) async fn stop(&self) -> Result<(), StopError> {
         let mut error = StopError::default();
-        if let Err(errno) = kill_process_group(self.group, Signal::KILL)
+        if let Err(errno) = self.kill_group()
             && errno != Errno::SRCH
         {
             error
@@ -261,6 +279,19 @@ impl Worker {
             error.failures.push(format!("kill worker leader: {errno}"));
         }
         error.into_result()
+    }
+
+    fn kill_group(&self) -> Result<(), Errno> {
+        if self.has_exited() {
+            return Ok(());
+        }
+        kill_process_group(self.group, Signal::KILL)
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.kill_group().ok();
     }
 }
 

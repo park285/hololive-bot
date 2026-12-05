@@ -17,7 +17,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, Signal, geteuid, pidfd_open, pidfd_send_signal};
 use tokio::net::UnixStream;
 use tokio::process::Child;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 
 const MAX_SOCKET_PATH_BYTES: usize = 100;
@@ -183,6 +183,14 @@ impl Process {
         }
         stopped
     }
+}
+
+pub fn grace_before(deadline: Instant, configured: Duration) -> Duration {
+    configured.min(
+        deadline
+            .saturating_duration_since(Instant::now())
+            .saturating_sub(REAP_GRACE),
+    )
 }
 
 #[derive(Debug)]

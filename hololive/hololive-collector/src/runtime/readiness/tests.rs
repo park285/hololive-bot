@@ -62,6 +62,7 @@ impl QueueStore for Arc<Store> {
     fn handoff(
         &self,
         _ids: &[i64],
+        _deadline: Instant,
     ) -> impl Future<Output = Result<Vec<HandoffRow>, CollectError>> + Send {
         self.handoff_calls.fetch_add(1, Ordering::Relaxed);
         let rows = self
@@ -76,6 +77,7 @@ impl QueueStore for Arc<Store> {
     fn pending(
         &self,
         _cap: usize,
+        _deadline: Instant,
     ) -> impl Future<Output = Result<BoundedCount, CollectError>> + Send {
         let count = if self.pending_fails {
             Err(CollectError::unclassified("pending query failed"))

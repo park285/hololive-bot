@@ -254,3 +254,37 @@ async fn a_callback_that_finishes_after_shutdown_is_completed_only_when_the_leas
     assert_eq!(unreleased.outcome, RunOutcome::ReleasedAfterParentCancel);
     assert!(matches!(unreleased.release, Some(Error::Timeout(_))));
 }
+
+#[tokio::test]
+async fn a_lost_fence_from_the_callbacks_own_commit_counts_as_completed() {
+    let lease = Fake::new(Renewal::FenceLost);
+    let shutdown = CancellationToken::new();
+    let result = run(&config(), &lease, &shutdown, |_| async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(result.outcome, RunOutcome::CallbackCompleted);
+    assert!(matches!(result.callback, Joined::Returned(Ok(()))));
+    assert!(matches!(
+        result.renew,
+        Some(Error::Revoked(Revoked::FenceLost))
+    ));
+    assert_eq!(lease.releases(), []);
+}
+
+#[tokio::test]
+async fn a_timed_out_callback_is_gone_when_the_run_returns() {
+    let lease = Fake::new(Renewal::TimedOut);
+    let shutdown = CancellationToken::new();
+    let held = Arc::new(());
+    let captured = Arc::clone(&held);
+    let result = run(&config(), &lease, &shutdown, |_| async move {
+        tokio::time::sleep(NEVER).await;
+        drop(captured);
+        Ok::<(), &str>(())
+    })
+    .await;
+    assert_eq!(result.outcome, RunOutcome::CleanupTimedOut);
+    assert_eq!(Arc::strong_count(&held), 1);
+}

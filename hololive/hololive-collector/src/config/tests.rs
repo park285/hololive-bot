@@ -419,7 +419,7 @@ fn assert_rejections(cases: &[(RuntimeMutation, &str)]) {
 
 #[test]
 fn production_validation_names_the_broken_ownership_or_server_setting() {
-    let cases: [(RuntimeMutation, &str); 7] = [
+    let cases: [(RuntimeMutation, &str); 8] = [
         (
             |c| c.ownership.runtime_allowed = false,
             "COLLECTOR_RUNTIME_ALLOWED",
@@ -437,6 +437,7 @@ fn production_validation_names_the_broken_ownership_or_server_setting() {
             "COLLECTOR_INSTANCE_ID",
         ),
         (|c| c.server.port = 0, "SERVER_PORT"),
+        (|c| c.server.port = 65_536, "SERVER_PORT"),
         (|c| c.server.api_key = String::new(), "METRICS_API_KEY"),
         (
             |c| c.server.h3_cert_file = String::new(),
@@ -501,4 +502,14 @@ fn the_idle_zero_pool_policy_is_kept() {
     let config = production(dir.path());
     config.validate().expect("valid");
     assert_eq!(config.postgres.pool_min_conns, 0);
+}
+
+#[test]
+fn production_unix_socket_postgres_needs_no_tls_root_cert() {
+    let dir = TempDir::new().expect("dir");
+    let mut config = production(dir.path());
+    config.postgres.socket_path = dir.path().to_string_lossy().into_owned();
+    config.postgres.ssl_mode = "disable".to_owned();
+    config.postgres.ssl_root_cert = String::new();
+    config.validate().expect("socket endpoint without TLS");
 }

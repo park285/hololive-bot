@@ -125,6 +125,7 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
         tokio::select! {
             biased;
             () = self.shutdown.cancelled() => Event::Cancelled,
+            joined = &mut self.handle => Event::Finished(joined_from(joined)),
             renewed = self.lease.renew() => renewed.map_or_else(Event::RenewFailed, |()| Event::Tick),
         }
     }
@@ -181,7 +182,7 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
         let deadline = self.cleanup_deadline();
         let joined = join(self.handle, deadline).await;
         let outcome = match (&joined, finished) {
-            (_, true) => completion(&joined),
+            (Joined::Returned(Ok(())), _) | (_, true) => completion(&joined),
             (Joined::TimedOut, false) => RunOutcome::CleanupTimedOut,
             (_, false) => RunOutcome::FenceLost,
         };
@@ -253,7 +254,10 @@ async fn join<E>(mut handle: JoinHandle<Result<(), E>>, deadline: Instant) -> Jo
         return joined_from(joined);
     }
     handle.abort();
-    Joined::TimedOut
+    match handle.await {
+        Err(error) if error.is_cancelled() => Joined::TimedOut,
+        joined => joined_from(joined),
+    }
 }
 
 fn joined_from<E>(joined: Result<Result<(), E>, tokio::task::JoinError>) -> Joined<E> {

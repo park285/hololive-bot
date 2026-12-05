@@ -37,6 +37,116 @@ async fn ordinary_acquires_leave_reserved_capacity_for_control() {
     assert!((support::metric(&pool, "acquires_total", None) - 4.0).abs() < f64::EPSILON);
 }
 
+fn reserved_lane_options(timeout: Duration) -> crate::postgres::Options {
+    let mut options = support::options();
+    options.pool.max_conns = 2;
+    options.acquire = Some(AcquirePolicy {
+        reserved_conns: 1,
+        timeout,
+    });
+    options
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_the_pool_wakes_ordinary_lane_waiters() {
+    let pool = Pool::open(
+        &support::server().config(),
+        &reserved_lane_options(Duration::from_secs(10)),
+    )
+    .await
+    .expect("open pool");
+    let held = pool.acquire().await.expect("ordinary");
+    let waiter = tokio::spawn({
+        let pool = pool.clone();
+        async move { pool.acquire().await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let started = Instant::now();
+    pool.close();
+    let outcome = waiter.await.expect("waiter task");
+    assert!(matches!(outcome, Err(Error::PoolClosed)), "{outcome:?}");
+    assert!(started.elapsed() < Duration::from_secs(1));
+    drop(held);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waiting_on_a_saturated_ordinary_lane_counts_as_an_empty_acquire() {
+    let pool = Pool::open(
+        &support::server().config(),
+        &reserved_lane_options(Duration::from_secs(5)),
+    )
+    .await
+    .expect("open pool");
+    let ordinary = pool.acquire().await.expect("ordinary");
+    drop(pool.acquire_control().await.expect("control"));
+    let before = support::metric(&pool, "empty_acquires_total", None);
+    let waiter = tokio::spawn({
+        let pool = pool.clone();
+        async move { pool.acquire().await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(ordinary);
+    drop(
+        waiter
+            .await
+            .expect("waiter task")
+            .expect("ordinary after release"),
+    );
+    let after = support::metric(&pool, "empty_acquires_total", None);
+    assert!(
+        (after - before - 1.0).abs() < f64::EPSILON,
+        "{before} -> {after}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn topping_up_min_conns_leaves_idle_connections_available() {
+    let mut options = support::options();
+    options.pool.min_conns = 3;
+    options.after_connect = Some(Statement::asset("SELECT pg_sleep(1)"));
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let started = Instant::now();
+    let lease = pool.acquire().await.expect("idle connection");
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "acquire took {elapsed:?}"
+    );
+    drop(lease);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_abandoned_lease_keeps_its_slot_until_the_connection_is_dropped() {
+    let server = support::server();
+    let (proxy, port) = Proxy::start((server.host.clone(), server.port)).await;
+    let mut options = support::options();
+    options.pool.max_conns = 1;
+    options.cancel = None;
+    let tls = Tls::VerifyFull {
+        root_cert: support::ca("ca.pem"),
+    };
+    let pool = Pool::open(&server.config_at("localhost", port, tls), &options)
+        .await
+        .expect("open pool through proxy");
+    let mut lease = pool.acquire().await.expect("lease");
+    lease.set_deadline(Instant::now() + Duration::from_millis(100));
+    assert!(matches!(
+        lease
+            .query(&Statement::asset("SELECT pg_sleep(5)"), &[])
+            .await,
+        Err(Error::DeadlineExceeded)
+    ));
+    proxy.swallow_new();
+    drop(lease);
+    assert!((support::metric(&pool, "conns", Some("acquired")) - 1.0).abs() < f64::EPSILON);
+    let blocked = tokio::time::timeout(Duration::from_millis(300), pool.acquire()).await;
+    assert!(blocked.is_err());
+    assert!((support::metric(&pool, "new_conns_total", None) - 1.0).abs() < f64::EPSILON);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_half_open_idle_connection_cannot_stall_acquire() {
     let server = support::server();

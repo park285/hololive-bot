@@ -46,6 +46,7 @@ RUN if [ "${REVISION}" != "unknown" ]; then test "${#REVISION}" -eq 40 && case "
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/workspace/hololive-bot/target,sharing=locked \
+    find hololive -type f -exec touch -- {} + && \
     . /usr/local/share/hololive/target.env && \
     cpu="${TARGET_CPU}" && \
     if [ -z "${cpu}" ]; then case "${CARGO_BUILD_TARGET}" in x86_64-*) cpu=x86-64 ;; *) cpu=generic ;; esac; fi && \

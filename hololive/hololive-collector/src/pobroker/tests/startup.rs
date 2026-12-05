@@ -186,3 +186,32 @@ async fn cancellation_after_worker_start_before_registration() {
     ctx.cancel();
     assert_eq!(unregistered(&ctx).await, "unclassified");
 }
+
+#[tokio::test]
+async fn dropping_an_unstopped_worker_kills_its_process_group() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let record = dir.path().join("worker.pid");
+    let worker = Worker::start(
+        &Ctx::with_timeout(OPERATION_LIMIT),
+        &fake_node("recording"),
+        &record.to_string_lossy(),
+    )
+    .expect("worker starts");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let group = loop {
+        if let Some(pid) = std::fs::read_to_string(&record)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "worker never recorded its pid");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    drop(worker);
+    while rustix::process::test_kill_process_group(group).is_ok() {
+        assert!(Instant::now() < deadline, "worker process group survived");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}

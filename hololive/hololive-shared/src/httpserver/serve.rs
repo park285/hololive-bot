@@ -12,7 +12,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use iris_h3::{DEFAULT_RELOAD_INTERVAL, RequestBody, Server, ServerOptions};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -20,13 +20,13 @@ use tokio_util::task::TaskTracker;
 
 use super::{Metrics, Router};
 use crate::failure::{Context, Failure};
-use crate::lifecycle::DEFAULT_SHUTDOWN_TIMEOUT;
 use crate::settings::{ServerSettings, validate_server_transports};
 
 const READ_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 const ACCEPT_BACKOFF_FLOOR: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_CEILING: Duration = Duration::from_secs(1);
+pub(super) const MAX_METRICS_CONNECTIONS: usize = 64;
 const DEADLINE_EXCEEDED: &str = "context deadline exceeded";
 
 pub struct Bound {
@@ -46,6 +46,7 @@ impl Bound {
         server: &ServerSettings,
         router: Router,
         metrics: Metrics,
+        drain_timeout: Duration,
     ) -> Result<Self, Failure> {
         validate_server_transports(server)?;
         if !server.pprof_addr.trim().is_empty() {
@@ -59,7 +60,7 @@ impl Bound {
             key_file: PathBuf::from(&server.h3_key_file),
             reload_interval: DEFAULT_RELOAD_INTERVAL,
             body_read_timeout: Some(BODY_READ_TIMEOUT),
-            drain_timeout: DEFAULT_SHUTDOWN_TIMEOUT,
+            drain_timeout,
         })
         .context("H3 server")?;
         let h3_addr = h3.local_addr().context("H3 server: local address")?;
@@ -187,7 +188,13 @@ impl Listening {
     fn spawn(listener: TcpListener, router: Arc<Router>) -> Self {
         let stop = CancellationToken::new();
         let connections = TaskTracker::new();
-        let accept = tokio::spawn(accept(listener, router, stop.clone(), connections.clone()));
+        let serving = Serving {
+            router,
+            stop: stop.clone(),
+            connections: connections.clone(),
+            slots: Arc::new(Semaphore::new(MAX_METRICS_CONNECTIONS)),
+        };
+        let accept = tokio::spawn(accept(listener, serving));
         Self {
             stop,
             connections,
@@ -209,23 +216,47 @@ impl Listening {
     }
 }
 
-async fn accept(
-    listener: TcpListener,
+struct Serving {
     router: Arc<Router>,
     stop: CancellationToken,
     connections: TaskTracker,
-) {
-    let mut backoff = ACCEPT_BACKOFF_FLOOR;
-    loop {
-        let accepted = tokio::select! {
+    slots: Arc<Semaphore>,
+}
+
+impl Serving {
+    async fn slot(&self) -> Option<OwnedSemaphorePermit> {
+        tokio::select! {
             biased;
-            () = stop.cancelled() => return,
-            accepted = listener.accept() => accepted,
+            () = self.stop.cancelled() => None,
+            slot = Arc::clone(&self.slots).acquire_owned() => slot.ok(),
+        }
+    }
+
+    async fn next(&self, listener: &TcpListener) -> Option<io::Result<(TcpStream, SocketAddr)>> {
+        tokio::select! {
+            biased;
+            () = self.stop.cancelled() => None,
+            accepted = listener.accept() => Some(accepted),
+        }
+    }
+
+    fn serve(&self, accepted: (TcpStream, SocketAddr), slot: OwnedSemaphorePermit) {
+        let router = Arc::clone(&self.router);
+        self.connections
+            .spawn(connection(accepted, router, self.stop.clone(), slot));
+    }
+}
+
+async fn accept(listener: TcpListener, serving: Serving) {
+    let mut backoff = ACCEPT_BACKOFF_FLOOR;
+    while let Some(slot) = serving.slot().await {
+        let Some(accepted) = serving.next(&listener).await else {
+            return;
         };
         match accepted {
-            Ok((stream, peer)) => {
+            Ok(accepted) => {
                 backoff = ACCEPT_BACKOFF_FLOOR;
-                connections.spawn(connection(stream, peer, Arc::clone(&router), stop.clone()));
+                serving.serve(accepted, slot);
             }
             Err(error) => {
                 tracing::warn!(
@@ -241,10 +272,10 @@ async fn accept(
 }
 
 async fn connection(
-    stream: TcpStream,
-    peer: SocketAddr,
+    (stream, peer): (TcpStream, SocketAddr),
     router: Arc<Router>,
     stop: CancellationToken,
+    _slot: OwnedSemaphorePermit,
 ) {
     let service = service_fn(move |request: http::Request<Incoming>| {
         let router = Arc::clone(&router);

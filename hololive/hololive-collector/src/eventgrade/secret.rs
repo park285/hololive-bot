@@ -6,10 +6,12 @@ use std::path::Path;
 use hololive_shared::strictjson;
 use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, Zeroizing};
 
 use super::helper::HelperError;
 
-pub const MAX_SECRET_BYTES: u64 = 16384;
+pub const MAX_SECRET_LEN: usize = 16 << 10;
+pub const MAX_SECRET_BYTES: u64 = MAX_SECRET_LEN as u64;
 const APP_VERSION_BYTES: usize = 128;
 const API_SECRET_BYTES: usize = 512;
 const CREDENTIAL_BYTES: usize = 2048;
@@ -31,11 +33,24 @@ struct Credentials {
     asia: String,
 }
 
+impl Drop for GameConfig {
+    fn drop(&mut self) {
+        self.app_version.zeroize();
+        self.api_secret.zeroize();
+    }
+}
+
+impl Drop for Credentials {
+    fn drop(&mut self) {
+        self.jp.zeroize();
+        self.us.zeroize();
+        self.asia.zeroize();
+    }
+}
+
 pub fn read(path: &Path) -> Result<GameConfig, HelperError> {
-    let mut raw = read_private(path)?;
-    let decoded = strictjson::decode::<GameConfig>(&raw);
-    raw.fill(0);
-    let secret = decoded.map_err(|_| HelperError::SecretDocument)?;
+    let raw = read_private(path)?;
+    let secret = strictjson::decode::<GameConfig>(&raw).map_err(|_| HelperError::SecretDocument)?;
     if secret.valid() {
         Ok(secret)
     } else {
@@ -43,7 +58,7 @@ pub fn read(path: &Path) -> Result<GameConfig, HelperError> {
     }
 }
 
-fn read_private(path: &Path) -> Result<Vec<u8>, HelperError> {
+fn read_private(path: &Path) -> Result<Zeroizing<Vec<u8>>, HelperError> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let file = File::from(
         rustix::fs::open(path, flags, Mode::empty()).map_err(|_| HelperError::SecretUnavailable)?,
@@ -53,10 +68,9 @@ fn read_private(path: &Path) -> Result<Vec<u8>, HelperError> {
     if !metadata.is_file() || !matches!(mode, 0o400 | 0o440) || metadata.len() > MAX_SECRET_BYTES {
         return Err(HelperError::SecretNotPrivate);
     }
-    let mut raw = Vec::new();
+    let mut raw = Zeroizing::new(Vec::with_capacity(MAX_SECRET_LEN + 1));
     let read = file.take(MAX_SECRET_BYTES + 1).read_to_end(&mut raw);
-    if read.is_err() || raw.len() as u64 > MAX_SECRET_BYTES {
-        raw.fill(0);
+    if read.is_err() || raw.len() > MAX_SECRET_LEN {
         return Err(HelperError::SecretDocument);
     }
     Ok(raw)

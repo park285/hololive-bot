@@ -116,6 +116,10 @@ command -v "${objcopy_bin}" >/dev/null 2>&1 || {
   echo "${objcopy_bin} is required" >&2
   exit 1
 }
+command -v readelf >/dev/null 2>&1 || {
+  echo "readelf is required" >&2
+  exit 1
+}
 
 tmp_dir=$(mktemp -d)
 trap 'rm -rf "${tmp_dir}"' EXIT
@@ -150,6 +154,21 @@ for pair in "hololive-collector:collector" "hololive-collector-healthcheck:healt
     --add-section ".hololive.bin=${tmp_dir}/${pair##*:}.identity" \
     --set-section-flags .hololive.bin=noload,readonly \
     "${release_dir}/${pair%%:*}" "${tmp_dir}/${pair##*:}"
+done
+
+glibc_max=2.39
+for name in collector healthcheck; do
+  needs=$(readelf -V --wide "${tmp_dir}/${name}")
+  newest=$(printf '%s\n' "${needs}" | sed -n 's/.*Name: GLIBC_\([0-9.]*\).*/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+  [ -n "${newest}" ] || {
+    echo "${name} declares no GLIBC version needs" >&2
+    exit 1
+  }
+  highest=$(printf '%s\n%s\n' "${newest}" "${glibc_max}" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+  [ "${highest}" = "${glibc_max}" ] || {
+    echo "${name} needs GLIBC_${newest} above ${glibc_max}" >&2
+    exit 1
+  }
 done
 
 install_file() {

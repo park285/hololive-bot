@@ -47,6 +47,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 workercontract.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
