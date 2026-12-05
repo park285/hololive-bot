@@ -24,6 +24,10 @@
 !hololive/hololive-api/src/**
 !hololive/hololive-api/internal/
 !hololive/hololive-api/internal/**
+!hololive/hololive-alarm-worker/
+!hololive/hololive-alarm-worker/Cargo.toml
+!hololive/hololive-alarm-worker/src/
+!hololive/hololive-alarm-worker/src/**
 !hololive/hololive-collector/
 !hololive/hololive-collector/Cargo.toml
 !hololive/hololive-collector/src/
