@@ -1,0 +1,46 @@
+use std::time::Duration;
+
+use iris_client::webhook::{BoxError, SetOnceNonceStore};
+use sha2::{Digest, Sha256};
+use sqlitedb::rusqlite::params;
+
+use super::error::{Error, Invalid, Operation, TxError};
+use super::{Store, sql};
+
+pub const WEBHOOK_NONCE_REPLAY_WINDOW: Duration = Duration::from_mins(10);
+
+#[derive(Clone, Debug)]
+pub struct WebhookNonceStore {
+    store: Store,
+}
+
+impl WebhookNonceStore {
+    pub const fn new(store: Store) -> Self {
+        Self { store }
+    }
+
+    pub async fn is_duplicate(&self, key: &str, ttl: Duration) -> Result<bool, Error> {
+        if ttl != WEBHOOK_NONCE_REPLAY_WINDOW {
+            return Err(Invalid::NonceWindow(ttl).into());
+        }
+        let ttl_ms = i64::try_from(ttl.as_millis()).map_err(|_| Invalid::NonceWindow(ttl))?;
+        let digest = Sha256::digest(key.as_bytes()).to_vec();
+        self.store
+            .write(move |tx, now| {
+                let reserved =
+                    tx.execute(sql::WEBHOOK_NONCE_RESERVE, params![digest, now, ttl_ms])? == 1;
+                tx.execute(sql::WEBHOOK_NONCE_PRUNE, [now])?;
+                Ok::<_, TxError>(!reserved)
+            })
+            .await
+            .map_err(|source| Error::write(Operation::CheckNonce, None, source))
+    }
+}
+
+impl SetOnceNonceStore for WebhookNonceStore {
+    async fn is_duplicate(&self, key: &str, ttl: Duration) -> Result<bool, BoxError> {
+        Self::is_duplicate(self, key, ttl)
+            .await
+            .map_err(BoxError::from)
+    }
+}

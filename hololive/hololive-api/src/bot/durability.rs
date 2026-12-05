@@ -1,0 +1,224 @@
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use envutil::Env;
+use sqlitedb::rusqlite::{self, Connection, Transaction};
+use sqlitedb::{Db, Migration, Options, WriteError};
+use time::OffsetDateTime;
+
+mod commands;
+mod error;
+mod identity;
+mod inbox;
+mod ledger;
+mod nonce;
+mod outbox;
+mod sql;
+#[cfg(test)]
+mod tests;
+
+pub use commands::{
+    CommandExecutionRepository, CommandExecutionState, CommandExecutionStatus, CommandOutcome,
+};
+pub use error::{Error, Invalid, Operation, StorePathError};
+pub use identity::{MESSAGE_IDENTITY_PREFIX, message_identity};
+pub use inbox::{
+    InboxClaim, InboxFailure, InboxMessage, InboxReclaim, InboxRelease, InboxReleaseOutcome,
+    InboxRepository,
+};
+pub use ledger::{DurableLedgerMaintenance, DurableLedgerRepository};
+pub use nonce::{WEBHOOK_NONCE_REPLAY_WINDOW, WebhookNonceStore};
+pub use outbox::{
+    HandoffStatus, MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow, OperatorDecision,
+    ReplyAcceptance, ReplyHandoffClaim, ReplyHandoffSettlement, ReplyInsertOutcome,
+    ReplyOutboxClaim, ReplyOutboxEntry, ReplyOutboxManualReviewStats, ReplyOutboxReclaim,
+    ReplyOutboxRepository, ReplyOutboxSettlement, ReplyPolicy, SubmitStatus,
+};
+pub use sqlitedb::{Priority, WriteOptions};
+
+use error::ReadError;
+pub(crate) use error::TxError;
+
+pub const STORE_PATH_ENV: &str = "BOT_DURABLE_STORE_PATH";
+
+const READ_CONNECTIONS: usize = 4;
+const CONNECTION_MAX_IDLE: Duration = Duration::from_secs(30);
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const JOURNAL_SIZE_LIMIT: i64 = 64 << 20;
+const CHECKPOINT_INTERVAL: Duration = Duration::from_mins(5);
+const MIGRATION_NAME: &str = "0001_bot_plane.sql";
+const MIGRATION_SQL: &str = include_str!("durability/migrations/0001_bot_plane.sql");
+
+type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadyQueueSnapshot {
+    pub depth: u64,
+    pub oldest_age: Duration,
+}
+
+#[derive(Clone)]
+pub struct Store {
+    db: Arc<Db>,
+    clock: Clock,
+    write: WriteOptions,
+}
+
+impl fmt::Debug for Store {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Store")
+            .field("db", &self.db)
+            .field("write", &self.write)
+            .finish_non_exhaustive()
+    }
+}
+
+pub const fn store_options(path: PathBuf) -> Options {
+    Options {
+        path,
+        read_connections: READ_CONNECTIONS,
+        connection_max_idle: CONNECTION_MAX_IDLE,
+        busy_timeout: BUSY_TIMEOUT,
+        journal_size_limit: JOURNAL_SIZE_LIMIT,
+        checkpoint_interval: CHECKPOINT_INTERVAL,
+    }
+}
+
+pub fn store_path(env: &Env) -> Result<PathBuf, StorePathError> {
+    let path = env
+        .get(STORE_PATH_ENV)
+        .map_err(StorePathError::Env)?
+        .unwrap_or_default();
+    if is_clean_absolute(Path::new(&path)) {
+        Ok(PathBuf::from(path))
+    } else {
+        Err(StorePathError::NotCleanAbsolute(path))
+    }
+}
+
+fn is_clean_absolute(path: &Path) -> bool {
+    path.is_absolute()
+        && !path
+            .components()
+            .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
+        && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str()
+}
+
+impl Store {
+    pub async fn open(path: PathBuf) -> Result<Self, Error> {
+        let db = Db::open(store_options(path))
+            .await
+            .map_err(|source| Error::store(Operation::OpenStore, source))?;
+        let migrations = vec![Migration::from_static(MIGRATION_NAME, MIGRATION_SQL)];
+        if let Err(source) = db.migrate(migrations).await {
+            if let Err(error) = db.close().await {
+                tracing::warn!(%error, "durability: close store after a failed migration");
+            }
+            return Err(Error::store(Operation::MigrateStore, source));
+        }
+        Ok(Self::new(db))
+    }
+
+    pub async fn attach(path: PathBuf) -> Result<Self, Error> {
+        let db = Db::attach(store_options(path))
+            .await
+            .map_err(|source| Error::store(Operation::AttachStore, source))?;
+        Ok(Self::new(db))
+    }
+
+    fn new(db: Db) -> Self {
+        Self {
+            db: Arc::new(db),
+            clock: Arc::new(OffsetDateTime::now_utc),
+            write: WriteOptions::default(),
+        }
+    }
+
+    pub async fn close(&self) -> Result<(), Error> {
+        self.db
+            .close()
+            .await
+            .map_err(|source| Error::store(Operation::CloseStore, source))
+    }
+
+    pub async fn ping(&self) -> Result<(), Error> {
+        self.db
+            .read(|connection| {
+                connection
+                    .query_row(sql::PING, [], |row| row.get::<_, i64>(0))
+                    .map_err(ReadError::from)
+            })
+            .await
+            .map(drop)
+            .map_err(|source| Error::read(Operation::PingStore, None, source))
+    }
+
+    #[must_use]
+    pub fn with_clock(&self, clock: impl Fn() -> OffsetDateTime + Send + Sync + 'static) -> Self {
+        Self {
+            clock: Arc::new(clock),
+            ..self.clone()
+        }
+    }
+
+    #[must_use]
+    pub fn with_write(&self, write: WriteOptions) -> Self {
+        Self {
+            write,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) async fn write<T, F>(&self, apply: F) -> Result<T, WriteError<TxError>>
+    where
+        F: FnOnce(&Transaction<'_>, i64) -> Result<T, TxError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let clock = Arc::clone(&self.clock);
+        self.db
+            .write(self.write, move |transaction| {
+                apply(transaction, unix_millis(clock()))
+            })
+            .await
+    }
+
+    pub(crate) async fn read<T, F>(&self, read: F) -> Result<T, ReadError>
+    where
+        F: FnOnce(&Connection, i64) -> Result<T, rusqlite::Error> + Send + 'static,
+        T: Send + 'static,
+    {
+        let now = self.now_ms();
+        self.db
+            .read(move |connection| read(connection, now).map_err(ReadError::from))
+            .await
+    }
+
+    pub(crate) fn now_ms(&self) -> i64 {
+        unix_millis((self.clock)())
+    }
+}
+
+fn unix_millis(at: OffsetDateTime) -> i64 {
+    i64::try_from(at.unix_timestamp_nanos().div_euclid(1_000_000)).unwrap_or(i64::MAX)
+}
+
+fn timestamp(column: usize, ms: i64) -> Result<OffsetDateTime, rusqlite::Error> {
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            column,
+            rusqlite::types::Type::Integer,
+            Box::new(error),
+        )
+    })
+}
+
+fn millis_duration(ms: i64) -> Duration {
+    Duration::from_millis(u64::try_from(ms).unwrap_or(0))
+}
+
+fn count(affected: usize) -> u64 {
+    u64::try_from(affected).unwrap_or(u64::MAX)
+}

@@ -22,6 +22,7 @@ httputil = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3
 jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
 kakaoformat = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
 logging = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
+sqlitedb = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }

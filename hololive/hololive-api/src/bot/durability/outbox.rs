@@ -1,0 +1,377 @@
+use std::num::NonZeroU32;
+use std::time::Duration;
+
+use hololive_shared::youtube::hex;
+use sha2::{Digest, Sha256};
+use sqlitedb::WriteError;
+use sqlitedb::rusqlite::types::Value;
+use sqlitedb::rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
+
+use super::error::{Error, Invalid, Operation, TxError};
+use super::identity::{self, LAST_ERROR_BYTES};
+use super::{ReadyQueueSnapshot, Store, millis_duration, sql};
+
+mod handoff;
+mod operator;
+pub(super) mod reclaim;
+
+pub use handoff::{HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement};
+pub use operator::{MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow, OperatorDecision};
+pub use reclaim::ReplyOutboxReclaim;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyInsertOutcome {
+    Inserted,
+    AlreadyRecorded,
+    PayloadDiverged,
+}
+
+impl ReplyInsertOutcome {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Inserted => "inserted",
+            Self::AlreadyRecorded => "already_recorded",
+            Self::PayloadDiverged => "payload_diverged",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubmitStatus {
+    RetryablePreDispatch,
+    OutcomeUnknown,
+    Dead,
+    PermanentConflict,
+    ManualReview,
+}
+
+impl SubmitStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::RetryablePreDispatch => "retryable_pre_dispatch",
+            Self::OutcomeUnknown => "outcome_unknown",
+            Self::Dead => "dead",
+            Self::PermanentConflict => "permanent_conflict",
+            Self::ManualReview => "manual_review",
+        }
+    }
+
+    const fn statement(self) -> &'static str {
+        match self {
+            Self::RetryablePreDispatch | Self::OutcomeUnknown => sql::REPLY_OUTBOX_SETTLE_RETRY,
+            Self::Dead | Self::PermanentConflict => sql::REPLY_OUTBOX_SETTLE_TERMINAL,
+            Self::ManualReview => sql::REPLY_OUTBOX_SETTLE,
+        }
+    }
+
+    const fn retries(self) -> bool {
+        matches!(self, Self::RetryablePreDispatch | Self::OutcomeUnknown)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyPolicy {
+    max_attempts: NonZeroU32,
+    replay_horizon_ms: i64,
+}
+
+impl ReplyPolicy {
+    pub fn new(
+        max_attempts: NonZeroU32,
+        automatic_replay_horizon: Duration,
+    ) -> Result<Self, Invalid> {
+        Ok(Self {
+            max_attempts,
+            replay_horizon_ms: identity::millis(
+                "automatic replay horizon",
+                automatic_replay_horizon,
+            )?,
+        })
+    }
+
+    pub const fn max_attempts(self) -> NonZeroU32 {
+        self.max_attempts
+    }
+
+    pub fn automatic_replay_horizon(self) -> Duration {
+        millis_duration(self.replay_horizon_ms)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplyOutboxEntry {
+    pub message_id: String,
+    pub phase: String,
+    pub ordinal: u64,
+    pub room_id: String,
+    pub payload: String,
+    pub client_request_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplyOutboxClaim {
+    pub id: i64,
+    pub message_id: String,
+    pub phase: String,
+    pub ordinal: u64,
+    pub room_id: String,
+    pub payload: String,
+    pub client_request_id: String,
+    pub attempts: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyOutboxSettlement<'a> {
+    pub id: i64,
+    pub claim_token: &'a str,
+    pub status: SubmitStatus,
+    pub last_error: &'a str,
+    pub retry_after: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyAcceptance<'a> {
+    pub id: i64,
+    pub claim_token: &'a str,
+    pub iris_request_id: &'a str,
+    pub first_check: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyOutboxManualReviewStats {
+    pub backlog: u64,
+    pub oldest_age: Duration,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReplyOutboxRepository {
+    store: Store,
+    policy: ReplyPolicy,
+}
+
+struct Normalized {
+    entry: ReplyOutboxEntry,
+    ordinal: i64,
+    payload_hash: String,
+}
+
+impl ReplyOutboxRepository {
+    pub const fn new(store: Store, policy: ReplyPolicy) -> Self {
+        Self { store, policy }
+    }
+
+    pub const fn policy(&self) -> ReplyPolicy {
+        self.policy
+    }
+
+    pub async fn ready_snapshot(&self) -> Result<ReadyQueueSnapshot, Error> {
+        let policy = self.policy;
+        self.store
+            .read(move |connection, now| {
+                connection.query_row(
+                    &sql::REPLY_OUTBOX_READY_SNAPSHOT,
+                    params![now, policy.max_attempts.get(), policy.replay_horizon_ms],
+                    |row| {
+                        Ok(ReadyQueueSnapshot {
+                            depth: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                            oldest_age: millis_duration(row.get(1)?),
+                        })
+                    },
+                )
+            })
+            .await
+            .map_err(|source| Error::read(Operation::SnapshotReplies, None, source))
+    }
+
+    pub async fn insert(&self, entry: &ReplyOutboxEntry) -> Result<ReplyInsertOutcome, Error> {
+        let normalized = normalize(entry)?;
+        let message_id = normalized.entry.message_id.clone();
+        self.store
+            .write(move |tx, now| insert_tx(tx, &normalized, now))
+            .await
+            .map_err(|source| Error::write(Operation::InsertReply, Some(&message_id), source))
+    }
+
+    pub async fn claim(
+        &self,
+        claim_token: &str,
+        lease: Duration,
+    ) -> Result<Option<ReplyOutboxClaim>, Error> {
+        let token = identity::claim_token(claim_token)?.to_owned();
+        let lease_ms = identity::millis("lease duration", lease)?;
+        let policy = self.policy;
+        self.store
+            .write(move |tx, now| claim_tx(tx, policy, &token, [now, lease_ms]))
+            .await
+            .map_err(|source| Error::write(Operation::ClaimReply, None, source))
+    }
+
+    pub async fn settle(&self, settlement: &ReplyOutboxSettlement<'_>) -> Result<bool, Error> {
+        let token = identity::claim_token(settlement.claim_token)?.to_owned();
+        let status = settlement.status;
+        let mut args: Vec<Value> = vec![
+            settlement.id.into(),
+            token.into(),
+            status.as_str().to_owned().into(),
+            identity::clamp_column_text(settlement.last_error, LAST_ERROR_BYTES).into(),
+        ];
+        let retry_ms = status
+            .retries()
+            .then(|| identity::retry_millis("retry delay", settlement.retry_after))
+            .transpose()?;
+        self.exec_one(status.statement(), move |now| {
+            args.push(now.into());
+            args.extend(retry_ms.map(Value::from));
+            args
+        })
+        .await
+        .map_err(|source| Error::write(Operation::SettleReply, None, source))
+    }
+
+    pub async fn settle_accepted(&self, acceptance: &ReplyAcceptance<'_>) -> Result<bool, Error> {
+        let token = identity::claim_token(acceptance.claim_token)?.to_owned();
+        let request_id =
+            identity::required("iris request id", acceptance.iris_request_id)?.to_owned();
+        let first_check_ms = identity::millis("first handoff check delay", acceptance.first_check)?;
+        let id = acceptance.id;
+        self.exec_one(sql::REPLY_OUTBOX_SETTLE_ACCEPTED, move |now| {
+            vec![
+                id.into(),
+                token.into(),
+                request_id.into(),
+                now.into(),
+                first_check_ms.into(),
+            ]
+        })
+        .await
+        .map_err(|source| Error::write(Operation::SettleReplyAccepted, None, source))
+    }
+
+    pub async fn manual_review_stats(&self) -> Result<ReplyOutboxManualReviewStats, Error> {
+        self.store
+            .read(|connection, now| {
+                connection.query_row(sql::REPLY_OUTBOX_MANUAL_REVIEW_STATS, [now], |row| {
+                    Ok(ReplyOutboxManualReviewStats {
+                        backlog: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                        oldest_age: millis_duration(row.get(1)?),
+                    })
+                })
+            })
+            .await
+            .map_err(|source| Error::read(Operation::ObserveManualReview, None, source))
+    }
+
+    async fn exec_one(
+        &self,
+        statement: &'static str,
+        args: impl FnOnce(i64) -> Vec<Value> + Send + 'static,
+    ) -> Result<bool, WriteError<TxError>> {
+        self.store
+            .write(move |tx, now| {
+                tx.execute(statement, params_from_iter(args(now)))
+                    .map(|affected| affected == 1)
+                    .map_err(TxError::from)
+            })
+            .await
+    }
+}
+
+fn normalize(entry: &ReplyOutboxEntry) -> Result<Normalized, Invalid> {
+    let message_id = identity::message_id(&entry.message_id)?;
+    let phase = identity::phase(&entry.phase)?.to_owned();
+    let room_id = identity::room_id(&entry.room_id)?.to_owned();
+    let client_request_id = identity::client_request_id(&entry.client_request_id)?.to_owned();
+    let ordinal = i64::try_from(entry.ordinal).map_err(|_| Invalid::OrdinalOutOfRange)?;
+    let payload = identity::payload(&entry.payload)?.to_owned();
+    let payload_hash = hex(&Sha256::digest(payload.as_bytes()));
+    Ok(Normalized {
+        entry: ReplyOutboxEntry {
+            message_id,
+            phase,
+            ordinal: entry.ordinal,
+            room_id,
+            payload,
+            client_request_id,
+        },
+        ordinal,
+        payload_hash,
+    })
+}
+
+fn insert_tx(
+    tx: &Transaction<'_>,
+    normalized: &Normalized,
+    now: i64,
+) -> Result<ReplyInsertOutcome, TxError> {
+    let entry = &normalized.entry;
+    let inserted = tx
+        .prepare_cached(sql::REPLY_OUTBOX_INSERT)?
+        .execute(params![
+            entry.message_id,
+            entry.phase,
+            normalized.ordinal,
+            entry.room_id,
+            entry.payload,
+            normalized.payload_hash,
+            entry.client_request_id,
+            now
+        ])?;
+    if inserted == 1 {
+        return Ok(ReplyInsertOutcome::Inserted);
+    }
+    let (recorded_hash, recorded_request_id) = tx.query_row(
+        sql::REPLY_OUTBOX_CONFLICT,
+        params![entry.message_id, entry.phase, normalized.ordinal],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    if recorded_hash == normalized.payload_hash && recorded_request_id == entry.client_request_id {
+        Ok(ReplyInsertOutcome::AlreadyRecorded)
+    } else {
+        Ok(ReplyInsertOutcome::PayloadDiverged)
+    }
+}
+
+fn claim_tx(
+    tx: &Transaction<'_>,
+    policy: ReplyPolicy,
+    token: &str,
+    [now, lease_ms]: [i64; 2],
+) -> Result<Option<ReplyOutboxClaim>, TxError> {
+    let candidate = tx
+        .query_row(
+            &sql::REPLY_OUTBOX_CLAIM_CANDIDATE,
+            params![now, policy.max_attempts.get(), policy.replay_horizon_ms],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+        )
+        .optional()?;
+    let Some((id, safety_expired)) = candidate else {
+        return Ok(None);
+    };
+    if safety_expired {
+        tx.execute(sql::REPLY_OUTBOX_CLAIM_SAFETY_REVIEW, params![id, now])?;
+        return Ok(None);
+    }
+    let claim = tx.query_row(
+        sql::REPLY_OUTBOX_CLAIM,
+        params![id, token, now, lease_ms],
+        |row| {
+            Ok(ReplyOutboxClaim {
+                id: row.get(0)?,
+                message_id: row.get(1)?,
+                phase: row.get(2)?,
+                ordinal: u64::try_from(row.get::<_, i64>(3)?).map_err(|error| {
+                    sqlitedb::rusqlite::Error::FromSqlConversionFailure(
+                        3,
+                        sqlitedb::rusqlite::types::Type::Integer,
+                        Box::new(error),
+                    )
+                })?,
+                room_id: row.get(4)?,
+                payload: row.get(5)?,
+                client_request_id: row.get(6)?,
+                attempts: row.get(7)?,
+            })
+        },
+    )?;
+    Ok(Some(claim))
+}
