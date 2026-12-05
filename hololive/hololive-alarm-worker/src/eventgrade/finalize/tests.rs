@@ -1,10 +1,11 @@
 use hololive_shared::contracts::alarm::GradeRegion;
 use time::Duration;
 
-use super::{Pending, Rejection, decide, pending, settle};
+use super::{Pending, Rejection, decide, pending, publish, settle};
 use crate::dispatch::payload::{EventGrade, Outcome, Region};
 use crate::eventgrade::consume;
 use crate::eventgrade::testsupport::{Fixture, LADDER, catalog, chapter, cutoff, now};
+use crate::ledger::Store;
 
 const IN_FLIGHT: &str = "INSERT INTO event_grade_collection_leases(job_key,region,kind,event_id,chapter_id,fence_epoch,owner_instance,claimed_at,lease_expires_at)
      VALUES ('cutoff:test','jp','cutoff',$1,$2,1,'collector-c:test',statement_timestamp(),statement_timestamp()+interval '1 minute')";
@@ -170,4 +171,39 @@ async fn decisions_defer_while_a_cutoff_lease_is_in_flight() {
     fixture.exec(RELEASE, &[]).await;
     assert!(decided(&fixture, GradeRegion::Jp).await);
     assert_eq!(fixture.outcome(id).await.0, "unavailable");
+}
+
+#[tokio::test]
+async fn decisions_publish_once_and_a_lost_receipt_republishes_as_a_duplicate() {
+    let fixture = Fixture::new().await;
+    let expired = chapter("expired", now() - Duration::hours(26));
+    fixture
+        .catalog(now(), &catalog(std::slice::from_ref(&expired)))
+        .await;
+    consumed(&fixture).await;
+    let id = fixture.request("1", 34, &expired).await;
+    assert!(decided(&fixture, GradeRegion::Jp).await);
+    let ledger = Store::new(fixture.worker.clone());
+    let first = publish(&fixture.worker, &ledger).await.expect("publish");
+    assert_eq!((first.settled, first.failures.len()), (1, 0));
+    assert_eq!(
+        fixture.outcome(id).await,
+        ("unavailable".to_owned(), true, String::new())
+    );
+    fixture
+        .exec("UPDATE event_grade_requests SET published_at = NULL", &[])
+        .await;
+    let again = publish(&fixture.worker, &ledger).await.expect("republish");
+    assert_eq!((again.settled, again.failures.len()), (1, 0));
+    let deliveries = fixture
+        .count(
+            "SELECT count(*) FROM alarm_dispatch_deliveries WHERE room_id = $1",
+            &[&"room-1"],
+        )
+        .await;
+    assert_eq!(deliveries, 1);
+    let nothing = publish(&fixture.worker, &ledger)
+        .await
+        .expect("nothing pending");
+    assert_eq!((nothing.settled, nothing.failures.len()), (0, 0));
 }

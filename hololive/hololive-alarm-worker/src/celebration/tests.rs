@@ -5,9 +5,11 @@ use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
 const MIDNIGHT: Time = Time::MIDNIGHT;
 
 use super::{
-    Member, Schedule, birthday_ordinal, celebrations, due, first_run_at, kst, next_run_at,
+    Member, Schedule, birthday_ordinal, celebrate, celebrations, due, first_run_at, kst,
+    next_run_at,
 };
 use crate::dispatch::payload::{Celebration, CelebrationKind};
+use crate::ledger::Store;
 
 fn day(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("calendar date")
@@ -182,4 +184,26 @@ async fn due_reads_active_members_and_every_subscribed_room() {
     );
     assert_eq!(found.celebrations[1].channel_id, "");
     assert_eq!(found.celebrations[1].photo, "p.jpg");
+}
+
+#[tokio::test]
+async fn celebrations_publish_one_delivery_per_member_and_room_once() {
+    let db = TestDatabase::new().await;
+    let admin = db.open_pool().await;
+    let lease = admin.acquire().await.expect("admin lease");
+    lease.execute(&SEED, &[]).await.expect("seed members");
+    lease.execute(&ROOM, &[]).await.expect("seed rooms");
+    let pool = db.open_role_pool("hololive_alarm_worker").await;
+    let ledger = Store::new(pool.clone());
+    let on = day(2026, Month::September, 1);
+    let first = celebrate(&pool, &ledger, on).await.expect("celebrate");
+    assert_eq!((first.inserted_events, first.inserted_deliveries), (2, 4));
+    let again = celebrate(&pool, &ledger, on)
+        .await
+        .expect("celebrate again");
+    assert_eq!((again.inserted_deliveries, again.duplicate_events), (0, 2));
+    let quiet = celebrate(&pool, &ledger, day(2026, Month::March, 3))
+        .await
+        .expect("no celebrations");
+    assert_eq!(quiet.requested_deliveries, 0);
 }

@@ -3,8 +3,10 @@ use std::time::Instant;
 
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement};
 use time::{Date, Duration, Month, OffsetDateTime, Time, UtcOffset};
+use tokio_util::sync::CancellationToken;
 
-use crate::dispatch::payload::{Celebration, CelebrationKind};
+use crate::dispatch::payload::{Celebration, CelebrationKind, DeliveryContext, Event};
+use crate::ledger::{Delivery, PublishCounts, PublishError, Store};
 
 #[cfg(test)]
 mod tests;
@@ -37,6 +39,7 @@ pub struct Due {
 pub enum Error {
     Db(postgres::Error),
     Date(String),
+    Publish(Box<PublishError>),
 }
 
 impl fmt::Display for Error {
@@ -44,6 +47,7 @@ impl fmt::Display for Error {
         match self {
             Self::Db(error) => write!(f, "celebration: {error}"),
             Self::Date(text) => write!(f, "celebration: unreadable member date {text:?}"),
+            Self::Publish(error) => write!(f, "celebration: {error}"),
         }
     }
 }
@@ -52,6 +56,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Db(error) => Some(error),
+            Self::Publish(error) => Some(error.as_ref()),
             Self::Date(_) => None,
         }
     }
@@ -222,4 +227,67 @@ fn parse_date(raw: &str) -> Option<Date> {
     let month = Month::try_from(parts.next()?.parse::<u8>().ok()?).ok()?;
     let day = parts.next()?.parse().ok()?;
     Date::from_calendar_date(year, month, day).ok()
+}
+
+impl Due {
+    pub fn deliveries(&self) -> Vec<Delivery> {
+        self.celebrations
+            .iter()
+            .flat_map(|celebration| {
+                self.rooms.iter().map(|room| Delivery {
+                    room_id: room.clone(),
+                    event: Event::Celebration(celebration.clone()),
+                    context: DeliveryContext::default(),
+                    claim_keys: Vec::new(),
+                })
+            })
+            .collect()
+    }
+
+    fn members(&self, kind: CelebrationKind) -> usize {
+        self.celebrations
+            .iter()
+            .filter(|celebration| celebration.kind == kind)
+            .count()
+    }
+}
+
+pub async fn celebrate(pool: &Pool, ledger: &Store, on: Date) -> Result<PublishCounts, Error> {
+    let due = due(pool, on).await?;
+    let deliveries = due.deliveries();
+    if deliveries.is_empty() {
+        return Ok(PublishCounts::default());
+    }
+    let counts = ledger
+        .publish(&deliveries)
+        .await
+        .map_err(Error::Publish)?
+        .counts;
+    tracing::info!(
+        birthday_members = due.members(CelebrationKind::Birthday),
+        anniversary_members = due.members(CelebrationKind::Anniversary),
+        rooms = due.rooms.len(),
+        envelopes = deliveries.len(),
+        inserted_events = counts.inserted_events,
+        inserted_deliveries = counts.inserted_deliveries,
+        duplicate_events = counts.duplicate_events,
+        "celebration runner published"
+    );
+    Ok(counts)
+}
+
+pub async fn run(pool: Pool, ledger: Store, mut schedule: Schedule, token: CancellationToken) {
+    loop {
+        let now = OffsetDateTime::now_utc();
+        let at = schedule.next(now);
+        let wait = std::time::Duration::try_from(at - now).unwrap_or_default();
+        tokio::select! {
+            () = token.cancelled() => return,
+            () = tokio::time::sleep(wait) => {}
+        }
+        let on = at.to_offset(kst()).date();
+        if let Err(error) = celebrate(&pool, &ledger, on).await {
+            tracing::warn!(%error, "celebration runner failed");
+        }
+    }
 }

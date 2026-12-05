@@ -211,6 +211,15 @@ impl Fixture {
             .get(0)
     }
 
+    pub async fn count(&self, sql: &'static str, params: &[&(dyn ToSql + Sync)]) -> i64 {
+        let lease = self.admin.acquire().await.expect("admin lease");
+        lease
+            .query_one(&Statement::asset(sql), params)
+            .await
+            .expect("count")
+            .get(0)
+    }
+
     pub async fn outcome(&self, id: i64) -> (String, bool, String) {
         let lease = self.admin.acquire().await.expect("admin lease");
         let row = lease

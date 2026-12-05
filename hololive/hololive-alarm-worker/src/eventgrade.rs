@@ -17,14 +17,18 @@ use time::OffsetDateTime;
 mod consume;
 mod finalize;
 mod observation;
+mod runner;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod testsupport;
 
 pub use consume::{ApplyError, ConsumeError, Consumed, Stop, consume};
-pub use finalize::{FinalizeError, Pending, Rejection, decide, pending, settle};
+pub use finalize::{
+    FinalizeError, Pending, Published, Rejection, decide, pending, publish, settle,
+};
 pub use observation::Rejected;
+pub use runner::run;
 
 const REGISTER: Statement = Statement::asset(include_str!("eventgrade/queries/register.sql"));
 const REGISTER_DEADLINE: Duration = Duration::from_secs(10);

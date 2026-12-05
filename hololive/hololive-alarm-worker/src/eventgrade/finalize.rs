@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 use hololive_shared::contracts::alarm::GradeRegion;
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Tx};
 
-use crate::dispatch::payload::{EventGrade, Outcome, Region};
+use crate::dispatch::payload::{DeliveryContext, Event, EventGrade, Outcome, Region};
+use crate::ledger::{Delivery, PublishError, PublishOutcome, Receipt, Store};
 
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,9 @@ pub struct Pending {
 pub enum FinalizeError {
     Db(postgres::Error),
     Corrupt(&'static str, String),
+    Publish(Box<PublishError>),
+    Receipt(usize, &'static str),
+    Rejected(i64, Rejection),
 }
 
 impl fmt::Display for FinalizeError {
@@ -55,6 +59,15 @@ impl fmt::Display for FinalizeError {
                     "finalize event grades: stored {field} {text:?} is not recognized"
                 )
             }
+            Self::Publish(error) => write!(f, "publish event grade: {error}"),
+            Self::Receipt(ordinal, problem) => {
+                write!(f, "event grade receipt ordinal {ordinal}: {problem}")
+            }
+            Self::Rejected(request_id, rejection) => write!(
+                f,
+                "event grade request {request_id} dispatch {}",
+                rejection.as_str()
+            ),
         }
     }
 }
@@ -63,7 +76,8 @@ impl std::error::Error for FinalizeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Db(error) => Some(error),
-            Self::Corrupt(..) => None,
+            Self::Publish(error) => Some(error.as_ref()),
+            Self::Corrupt(..) | Self::Receipt(..) | Self::Rejected(..) => None,
         }
     }
 }
@@ -143,4 +157,83 @@ pub async fn settle(
         .execute(&SETTLE, &[&grade.request_id, &outcome, &rejection])
         .await?;
     Ok(settled == 1)
+}
+
+#[derive(Debug, Default)]
+pub struct Published {
+    pub settled: usize,
+    pub failures: Vec<FinalizeError>,
+}
+
+pub async fn publish(pool: &Pool, ledger: &Store) -> Result<Published, FinalizeError> {
+    let due = pending(pool).await?;
+    if due.is_empty() {
+        return Ok(Published::default());
+    }
+    let deliveries: Vec<Delivery> = due
+        .iter()
+        .map(|pending| Delivery {
+            room_id: pending.room.clone(),
+            event: Event::EventGrade(pending.grade),
+            context: DeliveryContext::default(),
+            claim_keys: Vec::new(),
+        })
+        .collect();
+    let (receipts, failure) = match ledger.publish(&deliveries).await {
+        Ok(publication) => (publication.receipts, None),
+        Err(error) if error.published.receipts.is_empty() => {
+            return Err(FinalizeError::Publish(error));
+        }
+        Err(mut error) => (std::mem::take(&mut error.published.receipts), Some(error)),
+    };
+    let mut published = settle_receipts(pool, &due, &receipts).await;
+    published
+        .failures
+        .extend(failure.map(FinalizeError::Publish));
+    Ok(published)
+}
+
+async fn settle_receipts(pool: &Pool, due: &[Pending], receipts: &[Receipt]) -> Published {
+    let mut published = Published::default();
+    let mut matched: Vec<Option<&Receipt>> = vec![None; due.len()];
+    for receipt in receipts {
+        match matched.get_mut(receipt.ordinal) {
+            None => published
+                .failures
+                .push(FinalizeError::Receipt(receipt.ordinal, "out of range")),
+            Some(Some(_)) => published
+                .failures
+                .push(FinalizeError::Receipt(receipt.ordinal, "duplicated")),
+            Some(slot) => *slot = Some(receipt),
+        }
+    }
+    for (ordinal, (pending, receipt)) in due.iter().zip(matched).enumerate() {
+        let Some(receipt) = receipt else {
+            published
+                .failures
+                .push(FinalizeError::Receipt(ordinal, "missing"));
+            continue;
+        };
+        let rejection = rejection(receipt.outcome);
+        match settle(pool, &pending.grade, rejection).await {
+            Ok(_) => published.settled += 1,
+            Err(error) => published.failures.push(FinalizeError::Db(error)),
+        }
+        if let Some(rejection) = rejection {
+            published
+                .failures
+                .push(FinalizeError::Rejected(pending.grade.request_id, rejection));
+        }
+    }
+    published
+}
+
+const fn rejection(outcome: PublishOutcome) -> Option<Rejection> {
+    match outcome {
+        PublishOutcome::Inserted
+        | PublishOutcome::DuplicateActive
+        | PublishOutcome::DuplicateSent => None,
+        PublishOutcome::RejectedCollision => Some(Rejection::Collision),
+        PublishOutcome::RejectedTerminal => Some(Rejection::Terminal),
+    }
 }

@@ -1,0 +1,79 @@
+use std::time::Duration;
+
+use hololive_shared::contracts::alarm::GradeRegion;
+use hololive_shared::postgres::Pool;
+use tokio::time::MissedTickBehavior;
+use tokio_util::sync::CancellationToken;
+
+use super::{FinalizeError, Published, consume, decide, publish};
+use crate::ledger::Store;
+
+const INTERVAL: Duration = Duration::from_secs(10);
+const BATCH: usize = 50;
+const REGIONS: [GradeRegion; 3] = [GradeRegion::Jp, GradeRegion::Us, GradeRegion::As];
+
+pub async fn run(pool: Pool, ledger: Store, token: CancellationToken) {
+    let mut ticks = tokio::time::interval(INTERVAL);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            () = token.cancelled() => return,
+            _ = ticks.tick() => {}
+        }
+        tokio::select! {
+            () = token.cancelled() => return,
+            () = tick(&pool, &ledger) => {}
+        }
+    }
+}
+
+async fn tick(pool: &Pool, ledger: &Store) {
+    let mut consumed = Vec::with_capacity(REGIONS.len());
+    for region in REGIONS {
+        if consume_region(pool, region).await {
+            consumed.push(region);
+        }
+    }
+    finalize(pool, ledger, consumed).await;
+}
+
+async fn finalize(pool: &Pool, ledger: &Store, consumed: Vec<GradeRegion>) {
+    for region in consumed {
+        if let Err(error) = decide(pool, region).await {
+            tracing::error!(region = region.code(), %error, "event grade decision failed");
+        }
+    }
+    report(publish(pool, ledger).await);
+}
+
+fn report(published: Result<Published, FinalizeError>) {
+    let failures = match published {
+        Ok(published) => published.failures,
+        Err(error) => vec![error],
+    };
+    for failure in failures {
+        tracing::error!(error = %failure, "event grade finalization failed");
+    }
+}
+
+async fn consume_region(pool: &Pool, region: GradeRegion) -> bool {
+    let consumed = match consume(pool, region, BATCH).await {
+        Ok(consumed) => consumed,
+        Err(error) => {
+            tracing::error!(region = region.code(), %error, "event grade consumption stopped");
+            return false;
+        }
+    };
+    if consumed.rejected > 0 {
+        tracing::warn!(
+            region = region.code(),
+            count = consumed.rejected,
+            "event grade observations rejected"
+        );
+    }
+    let Some(stop) = consumed.stopped else {
+        return true;
+    };
+    tracing::error!(region = region.code(), error = %stop, "event grade consumption stopped");
+    false
+}
