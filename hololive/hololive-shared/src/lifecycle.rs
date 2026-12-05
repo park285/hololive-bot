@@ -15,6 +15,8 @@ use tokio_util::sync::CancellationToken;
 use crate::failure::{Context, Failure, render};
 
 pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
+const NAMESPACE_INIT_PID: u32 = 1;
+const SIGNALED_EXIT_BASE: i32 = 128;
 
 #[derive(Clone, Debug)]
 pub struct Reporter(mpsc::Sender<Failure>);
@@ -60,10 +62,17 @@ impl Signals {
     fn escalate(mut self) {
         tokio::spawn(async move {
             let (raised, _) = self.next().await;
-            if emulate_default_handler(raised).is_err() {
-                std::process::exit(1);
-            }
+            reraise(raised);
         });
+    }
+}
+
+pub fn reraise(raised: i32) {
+    if std::process::id() == NAMESPACE_INIT_PID {
+        std::process::exit(SIGNALED_EXIT_BASE + raised);
+    }
+    if emulate_default_handler(raised).is_err() {
+        std::process::exit(1);
     }
 }
 

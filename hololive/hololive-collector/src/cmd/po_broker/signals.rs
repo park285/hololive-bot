@@ -1,17 +1,13 @@
 use std::io;
 use std::sync::{Arc, OnceLock};
 
-use hololive_shared::lifecycle::ignored;
+use hololive_shared::lifecycle::{ignored, reraise};
 use signal_hook::consts::{SIGINT, SIGTERM};
-use signal_hook::low_level::emulate_default_handler;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::task::JoinHandle;
 
 use super::ExitReporter;
 use crate::pobroker::{Broker, ExitReason};
-
-const NAMESPACE_INIT_PID: u32 = 1;
-const SIGNALED_EXIT_BASE: i32 = 128;
 
 pub(super) struct Watcher {
     task: JoinHandle<()>,
@@ -62,14 +58,5 @@ async fn interrupted(interrupt: Option<&mut Signal>) {
             interrupt.recv().await;
         }
         None => std::future::pending().await,
-    }
-}
-
-fn reraise(raised: i32) {
-    if std::process::id() == NAMESPACE_INIT_PID {
-        std::process::exit(SIGNALED_EXIT_BASE + raised);
-    }
-    if emulate_default_handler(raised).is_err() {
-        std::process::exit(1);
     }
 }

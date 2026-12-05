@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **collector가 컨테이너에서 두 번째 정지 신호를 받아도 `128+신호`로 끝남:** collector의 공용 종료 처리(`hololive_shared::lifecycle`)는 종료를 시작한 뒤 두 번째 SIGTERM·SIGINT를 받으면 그 신호로 스스로 죽습니다. 컨테이너 PID 1에서는 r1.2.50 이전 po-broker와 같은 이유로 exit 139로 끝났습니다. 이제 po-broker와 같은 함수를 써서 PID 1이면 `128+신호`로 끝납니다. 첫 신호의 정상 종료(exit 0)는 그대로입니다. migration이 없습니다. Fallback delta: none.
 - **collector 아티팩트의 glibc 요구 버전을 2.39 이하로 고정:** `build-hololive-collector.sh`가 만든 `hololive-collector`나 `healthcheck`가 GLIBC 2.39보다 새 버전을 요구하면 빌드를 실패시킵니다. 이미지 빌드는 Debian trixie(glibc 2.41) 환경이고 local-ci 빌드도 상한을 보지 않아, 지금까지는 우연히 2.39 이하였습니다(r1.2.49 이미지: collector 2.39, healthcheck 2.34). 이미지·local-ci·AP native 빌드가 모두 이 스크립트를 거치므로 같은 상한이 걸리며, Iris host 도구·iris-console gateway의 상한과 같습니다. AP native 배포의 호스트별 `--glibc-max` 검사는 그대로입니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.50 - 2026-12-05
