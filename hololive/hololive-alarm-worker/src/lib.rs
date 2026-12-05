@@ -1,5 +1,6 @@
 pub mod advance;
 pub mod celebration;
+pub mod checker;
 pub mod config;
 pub mod dispatch;
 pub mod eventgrade;

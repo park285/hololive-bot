@@ -1,0 +1,434 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use hololive_shared::privacylog::identifier_token;
+use time::OffsetDateTime;
+
+use super::dedup::{Dedup, Hashes};
+use super::policy::Policy;
+use super::publisher::Publisher;
+use super::{Clock, Error, concurrently, ensure_scheduled, is_upcoming};
+use crate::dispatch::payload::{DeliveryContext, Event, Stream};
+use crate::keys::{self, Category};
+use crate::kv::Kv;
+use crate::ledger::{Delivery, Notification, Publication, PublishOutcome};
+
+#[cfg(test)]
+mod tests;
+
+const PREPARE_CONCURRENCY: usize = 8;
+const MAX_ROOM_BYTES: usize = 100;
+const MAX_STREAM_BYTES: usize = 64;
+const MAX_CHANNEL_BYTES: usize = 64;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SendResult {
+    pub sent: usize,
+    pub skipped: usize,
+    pub failed: usize,
+}
+
+#[derive(Clone, Debug)]
+struct Claimed {
+    notification: Notification,
+    stream_id: String,
+    start: OffsetDateTime,
+    claim_keys: Vec<String>,
+}
+
+#[derive(Debug)]
+enum Prepared {
+    Skipped,
+    Failed(Error),
+    Claimed(Box<Claimed>),
+}
+
+struct Batch {
+    claimed: Vec<Claimed>,
+    result: SendResult,
+    errors: Vec<Error>,
+}
+
+struct Resolved {
+    notification: Notification,
+    stream_id: String,
+    channel_id: String,
+    start: OffsetDateTime,
+}
+
+pub struct Notifier<K> {
+    dedup: Dedup<K>,
+    publisher: Publisher,
+    clock: Clock,
+}
+
+fn resolve(mut notification: Notification, now: OffsetDateTime) -> Option<Resolved> {
+    let stream = ensure_scheduled(notification.broadcast.stream.as_ref()?, now);
+    let start = stream
+        .start_scheduled
+        .filter(|start| !start.is_zero())?
+        .get();
+    if is_upcoming(&stream) && start <= now {
+        return None;
+    }
+    let stream_id = stream.id.trim().to_owned();
+    let channel_id = resolved_channel(&stream).to_owned();
+    if stream_id.is_empty() || channel_id.is_empty() {
+        return None;
+    }
+    notification.broadcast.stream = Some(stream);
+    Some(Resolved {
+        notification,
+        stream_id,
+        channel_id,
+        start,
+    })
+}
+
+fn resolved_channel(stream: &Stream) -> &str {
+    let channel = stream.channel_id.trim();
+    match &stream.channel {
+        Some(fallback) if channel.is_empty() => fallback.id.trim(),
+        _ => channel,
+    }
+}
+
+const fn identity(field: &'static str, problem: &'static str) -> Error {
+    Error::Identity { field, problem }
+}
+
+fn identifier(field: &'static str, value: &str, limit: usize) -> Result<(), Error> {
+    if value.trim().is_empty() {
+        return Err(identity(field, "is empty"));
+    }
+    if value.trim() != value {
+        return Err(identity(field, "has surrounding whitespace"));
+    }
+    if value.len() > limit {
+        return Err(identity(field, "is too long"));
+    }
+    Ok(())
+}
+
+fn validate(notification: &Notification) -> Result<(), Error> {
+    identifier("room id", &notification.room_id, MAX_ROOM_BYTES)?;
+    let broadcast = &notification.broadcast;
+    let stream = broadcast
+        .stream
+        .as_ref()
+        .ok_or(identity("stream", "is nil"))?;
+    identifier("stream id", &stream.id, MAX_STREAM_BYTES)?;
+    let candidates = [
+        broadcast
+            .channel
+            .as_ref()
+            .map(|channel| channel.id.as_str()),
+        Some(stream.channel_id.as_str()),
+        stream.channel.as_ref().map(|channel| channel.id.as_str()),
+    ];
+    let mut resolved = "";
+    for candidate in candidates.into_iter().flatten().map(str::trim) {
+        if !candidate.is_empty() && !resolved.is_empty() && candidate != resolved {
+            return Err(identity("channel ids", "disagree"));
+        }
+        if !candidate.is_empty() {
+            resolved = candidate;
+        }
+    }
+    identifier("channel id", resolved, MAX_CHANNEL_BYTES)
+}
+
+fn pair_keys(resolved: &Resolved, policy: &Policy) -> (String, String) {
+    let broadcast = &resolved.notification.broadcast;
+    let (category, scheduled) = if broadcast.is_live_catchup() {
+        (Category::LiveCatchup, None)
+    } else {
+        (
+            Category::before_start(policy.minutes(), broadcast.minutes_until),
+            Some(resolved.start),
+        )
+    };
+    let room = resolved.notification.room_id.as_str();
+    let notify = keys::claim(room, &resolved.stream_id, scheduled, category);
+    let stream = broadcast.stream.as_ref();
+    let logical = keys::Event {
+        room_id: room,
+        channel_id: &resolved.channel_id,
+        stream_id: stream.map_or("", |stream| stream.id.as_str()),
+        title: stream.map_or("", |stream| stream.title.as_str()),
+    }
+    .claim(scheduled, category);
+    (notify, logical)
+}
+
+async fn claim<K: Kv + Hashes>(
+    dedup: &Dedup<K>,
+    resolved: &Resolved,
+    policy: &Policy,
+) -> Result<Option<Vec<String>>, Error> {
+    let (notify, logical) = pair_keys(resolved, policy);
+    if !dedup.claim_pair(&notify, &logical).await? {
+        return Ok(None);
+    }
+    let pair = vec![notify, logical];
+    match schedule_claim(dedup, resolved).await {
+        Ok(Some(schedule)) => Ok(Some([pair, schedule].concat())),
+        outcome => {
+            dedup
+                .release(
+                    &pair,
+                    "failed to release claims after schedule change dedup skip",
+                )
+                .await;
+            outcome.map(|_| None)
+        }
+    }
+}
+
+async fn schedule_claim<K: Kv + Hashes>(
+    dedup: &Dedup<K>,
+    resolved: &Resolved,
+) -> Result<Option<Vec<String>>, Error> {
+    let broadcast = &resolved.notification.broadcast;
+    let Some(stream) = broadcast
+        .stream
+        .as_ref()
+        .filter(|_| !broadcast.schedule_change_message.trim().is_empty())
+    else {
+        return Ok(Some(Vec::new()));
+    };
+    let event = keys::Event {
+        room_id: &resolved.notification.room_id,
+        channel_id: &resolved.channel_id,
+        stream_id: &stream.id,
+        title: &stream.title,
+    };
+    Ok(dedup
+        .claim_schedule_change(
+            event,
+            resolved.start,
+            &broadcast.schedule_change_previous_start,
+        )
+        .await?)
+}
+
+async fn prepare<K: Kv + Hashes>(
+    dedup: Dedup<K>,
+    policy: Arc<Policy>,
+    notification: Notification,
+    now: OffsetDateTime,
+) -> Prepared {
+    let Some(resolved) = resolve(notification, now) else {
+        return Prepared::Skipped;
+    };
+    if let Err(error) = validate(&resolved.notification) {
+        return Prepared::Failed(error);
+    }
+    match claim(&dedup, &resolved, &policy).await {
+        Ok(Some(claim_keys)) => Prepared::Claimed(Box::new(Claimed {
+            notification: resolved.notification,
+            stream_id: resolved.stream_id,
+            start: resolved.start,
+            claim_keys,
+        })),
+        Ok(None) => Prepared::Skipped,
+        Err(error) => Prepared::Failed(error),
+    }
+}
+
+fn delivery(item: &Claimed) -> Delivery {
+    Delivery {
+        room_id: item.notification.room_id.clone(),
+        event: Event::Broadcast(Box::new(item.notification.broadcast.clone())),
+        context: DeliveryContext {
+            users: item.notification.users.clone(),
+        },
+        claim_keys: item.claim_keys.clone(),
+    }
+}
+
+fn expired(item: &Claimed, now: OffsetDateTime) -> bool {
+    item.notification
+        .broadcast
+        .stream
+        .as_ref()
+        .is_some_and(|stream| is_upcoming(stream) && item.start <= now)
+}
+
+fn receipts(published: &Publication, items: usize) -> HashMap<usize, PublishOutcome> {
+    published
+        .receipts
+        .iter()
+        .filter(|receipt| receipt.ordinal < items)
+        .map(|receipt| (receipt.ordinal, receipt.outcome))
+        .collect()
+}
+
+impl<K: Kv + Hashes> Notifier<K> {
+    pub const fn new(dedup: Dedup<K>, publisher: Publisher, clock: Clock) -> Self {
+        Self {
+            dedup,
+            publisher,
+            clock,
+        }
+    }
+
+    pub async fn send(
+        &self,
+        notifications: Vec<Notification>,
+        policy: &Policy,
+    ) -> (SendResult, Option<Error>) {
+        let Batch {
+            claimed,
+            mut result,
+            mut errors,
+        } = self.prepare_all(notifications, policy).await;
+        let now = self.clock.now();
+        let (expired, active): (Vec<Claimed>, Vec<Claimed>) =
+            claimed.into_iter().partition(|item| expired(item, now));
+        result.skipped += expired.len();
+        if !active.is_empty() {
+            let published = self.publish(&active).await;
+            result.sent += published.0;
+            if let Some(error) = published.1 {
+                result.failed += active.len() - published.0;
+                errors.push(error);
+            }
+        }
+        let expired_keys: Vec<String> = expired
+            .into_iter()
+            .flat_map(|item| item.claim_keys)
+            .collect();
+        self.dedup
+            .release(&expired_keys, "failed to release expired upcoming claims")
+            .await;
+        (result, Error::join(errors))
+    }
+
+    async fn prepare_all(&self, notifications: Vec<Notification>, policy: &Policy) -> Batch {
+        let now = self.clock.now();
+        let policy = Arc::new(policy.clone());
+        let dedup = &self.dedup;
+        let prepared = concurrently(PREPARE_CONCURRENCY, notifications, |notification| {
+            let route = (notification.room_id.clone(), stream_label(&notification));
+            let task = prepare(dedup.clone(), Arc::clone(&policy), notification, now);
+            async move { Ok::<_, std::convert::Infallible>((route, task.await)) }
+        })
+        .await
+        .unwrap_or_else(|never| match never {});
+        let mut batch = Batch {
+            claimed: Vec::with_capacity(prepared.len()),
+            result: SendResult::default(),
+            errors: Vec::new(),
+        };
+        for ((room, stream), outcome) in prepared {
+            match outcome {
+                Prepared::Claimed(item) => batch.claimed.push(*item),
+                Prepared::Skipped => batch.result.skipped += 1,
+                Prepared::Failed(error) => {
+                    batch.result.failed += 1;
+                    tracing::warn!(room = %identifier_token(&room), stream_id = %stream, %error, "Alarm notification send failed");
+                    batch.errors.push(error);
+                }
+            }
+        }
+        batch
+    }
+
+    async fn publish(&self, items: &[Claimed]) -> (usize, Option<Error>) {
+        let deliveries: Vec<Delivery> = items.iter().map(delivery).collect();
+        let (published, mut error) = match self.publisher.publish(&deliveries).await {
+            Ok(published) => (published, None),
+            Err(mut failed) => (
+                std::mem::take(&mut failed.published),
+                Some(Error::Publish(failed)),
+            ),
+        };
+        let outcomes = receipts(&published, items.len());
+        let mut marked = Marked::new();
+        let mut accepted = 0;
+        for (index, item) in items.iter().enumerate() {
+            if self.settle(item, outcomes.get(&index), &mut marked).await {
+                accepted += 1;
+            }
+        }
+        if accepted != items.len() && error.is_none() {
+            error = Some(Error::NotAccepted);
+        }
+        (accepted, error)
+    }
+
+    async fn settle(
+        &self,
+        item: &Claimed,
+        outcome: Option<&PublishOutcome>,
+        marked: &mut Marked,
+    ) -> bool {
+        match outcome {
+            Some(outcome) if outcome.accepted() => {
+                self.mark(item, marked).await;
+                true
+            }
+            Some(PublishOutcome::RejectedTerminal) => false,
+            _ => {
+                self.dedup
+                    .release(
+                        &item.claim_keys,
+                        "failed to release unaccepted publish claims",
+                    )
+                    .await;
+                false
+            }
+        }
+    }
+
+    async fn mark(&self, item: &Claimed, marked: &mut Marked) {
+        let broadcast = &item.notification.broadcast;
+        let minutes = broadcast.minutes_until;
+        if first_mark(marked, item, minutes)
+            && let Err(error) = self
+                .dedup
+                .mark_notified(&item.stream_id, item.start, minutes)
+                .await
+        {
+            tracing::warn!(stream_id = %item.stream_id, minutes_until = minutes, %error, "Failed to mark as notified after publish (non-fatal)");
+        }
+        let Some(stream) = broadcast.stream.as_ref() else {
+            return;
+        };
+        let channel_id = resolved_channel(stream);
+        let event = keys::Event {
+            room_id: &item.notification.room_id,
+            channel_id,
+            stream_id: &stream.id,
+            title: &stream.title,
+        };
+        if let Err(error) = self
+            .dedup
+            .mark_upcoming(event, item.start, self.clock.now())
+            .await
+        {
+            tracing::warn!(room = %identifier_token(&item.notification.room_id), channel_id, %error, "Failed to mark upcoming event notified after publish (non-fatal)");
+        }
+    }
+}
+
+type Marked = HashMap<String, (OffsetDateTime, HashSet<i64>)>;
+
+fn first_mark(marked: &mut Marked, item: &Claimed, minutes: i64) -> bool {
+    let entry = marked
+        .entry(item.stream_id.clone())
+        .or_insert_with(|| (item.start, HashSet::new()));
+    if entry.0 != item.start {
+        *entry = (item.start, HashSet::new());
+    }
+    entry.1.insert(minutes)
+}
+
+fn stream_label(notification: &Notification) -> String {
+    notification
+        .broadcast
+        .stream
+        .as_ref()
+        .map_or_else(String::new, |stream| stream.id.clone())
+}
