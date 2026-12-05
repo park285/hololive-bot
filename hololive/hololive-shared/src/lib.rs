@@ -4,6 +4,7 @@ pub mod entrypoint;
 pub mod exposition;
 pub mod failure;
 pub mod health;
+pub mod holodex;
 pub mod httpclientmetrics;
 pub mod httpserver;
 pub mod lifecycle;
