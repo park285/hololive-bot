@@ -101,8 +101,8 @@ impl RuntimeConfig {
     }
 
     fn validate_server(&self) -> Result<(), Failure> {
-        if self.server.port <= 0 {
-            return Err(Failure::new("SERVER_PORT is required"));
+        if !(1..=i64::from(u16::MAX)).contains(&self.server.port) {
+            return Err(Failure::new("SERVER_PORT must be between 1 and 65535"));
         }
         hololive_shared::settings::validate_server_transports(&self.server)
             .context("validate server transports")?;
@@ -165,6 +165,9 @@ impl RuntimeConfig {
             return Err(Failure::new(format!(
                 "{RUNTIME_COLLECTOR} production requires POSTGRES_PASSWORD"
             )));
+        }
+        if !postgres.socket_path.is_empty() {
+            return Ok(());
         }
         readable_root_cert(&postgres.ssl_root_cert)
             .context("validate readable postgres SSL root cert")

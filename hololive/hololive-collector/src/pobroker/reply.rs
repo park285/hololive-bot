@@ -1,5 +1,7 @@
 use std::convert::Infallible;
+use std::mem;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
 use hyper::body::{Body, Bytes, Frame, SizeHint};
@@ -94,13 +96,14 @@ impl Reply {
         (self.status, self.body)
     }
 
-    pub(super) fn into_response(self) -> Response<ReplyBody> {
+    pub(super) fn into_response(self, delivery: &Arc<Delivery>) -> Response<ReplyBody> {
         let length = self.body.len();
         let mut response = Response::new(ReplyBody {
             data: Some(self.body),
             length,
             _retire: self.retire,
             lost: self.lost,
+            delivery: Arc::clone(delivery),
         });
         *response.status_mut() = self.status;
         let headers = response.headers_mut();
@@ -118,11 +121,33 @@ impl Reply {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Delivery(Mutex<Vec<RetireTrigger>>);
+
+impl Delivery {
+    fn hold(&self, trigger: RetireTrigger) {
+        if trigger.is_armed() {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(trigger);
+        }
+    }
+
+    pub(super) fn confirm(&self) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for mut trigger in held.drain(..) {
+            trigger.disarm();
+        }
+    }
+}
+
 pub struct ReplyBody {
     data: Option<Bytes>,
     length: usize,
     _retire: RetireTrigger,
     lost: RetireTrigger,
+    delivery: Arc<Delivery>,
 }
 
 impl Body for ReplyBody {
@@ -135,7 +160,8 @@ impl Body for ReplyBody {
     ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
         let this = self.get_mut();
         let frame = this.data.take().map(|data| {
-            this.lost.disarm();
+            let lost = mem::replace(&mut this.lost, RetireTrigger::disarmed());
+            this.delivery.hold(lost);
             Ok(Frame::data(data))
         });
         Poll::Ready(frame)

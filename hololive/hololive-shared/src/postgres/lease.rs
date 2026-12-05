@@ -133,7 +133,7 @@ pub struct Lease {
     control: Control,
     retire: bool,
     retirement_pins: usize,
-    _permit: Option<OwnedSemaphorePermit>,
+    permit: Option<OwnedSemaphorePermit>,
 }
 
 impl fmt::Debug for Lease {
@@ -162,7 +162,7 @@ impl Lease {
             control,
             retire: false,
             retirement_pins: 0,
-            _permit: permit,
+            permit,
         }
     }
 
@@ -250,21 +250,23 @@ impl Drop for Lease {
             object.released_at = Instant::now();
             return;
         }
-        let conn = Object::take(object);
-        if !tainted {
-            drop(conn);
-            return;
-        }
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            let transport = self.control.transport.clone();
-            let token = self.control.token.clone();
-            runtime.spawn(self.control.discards.track_future(async move {
-                tokio::time::timeout(DISCARD_CANCEL_TIMEOUT, transport.cancel(&token))
-                    .await
-                    .ok();
-                drop(conn);
-            }));
-        }
+        let runtime = match tokio::runtime::Handle::try_current() {
+            Ok(runtime) if tainted => runtime,
+            _ => {
+                drop(Object::take(object));
+                return;
+            }
+        };
+        let transport = self.control.transport.clone();
+        let token = self.control.token.clone();
+        let permit = self.permit.take();
+        runtime.spawn(self.control.discards.track_future(async move {
+            tokio::time::timeout(DISCARD_CANCEL_TIMEOUT, transport.cancel(&token))
+                .await
+                .ok();
+            drop(Object::take(object));
+            drop(permit);
+        }));
     }
 }
 
@@ -287,9 +289,14 @@ impl Tx<'_> {
     }
 
     pub async fn rollback(self) -> Result<(), Error> {
-        self.control
+        let result = self
+            .control
             .run(self.txn.rollback(), Some(Instant::now() + ROLLBACK_TIMEOUT))
-            .await
+            .await;
+        if result.is_err() {
+            self.control.tainted.store(true, Ordering::Release);
+        }
+        result
     }
 }
 

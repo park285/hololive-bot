@@ -7,8 +7,8 @@ use super::{Reply, reply};
 
 const API_KEY: &str = "x-api-key";
 const MAX_REQUEST_ID: usize = 128;
-const CLOUDFLARE_CLIENT: &str = "cf-connecting-ip";
-const FORWARDED_HEADERS: [&str; 2] = ["x-forwarded-for", "x-real-ip"];
+const FORWARDED_FOR: &str = "x-forwarded-for";
+const REAL_IP: &str = "x-real-ip";
 const TRUSTED_PROXIES: [IpAddr; 2] = [
     IpAddr::V4(Ipv4Addr::LOCALHOST),
     IpAddr::V6(Ipv6Addr::LOCALHOST),
@@ -39,23 +39,32 @@ impl Trust {
 }
 
 fn forwarded_client(headers: &HeaderMap) -> Option<String> {
-    if let Some(client) = header(headers, CLOUDFLARE_CLIENT).filter(|value| !value.is_empty()) {
-        return Some(client);
-    }
-    FORWARDED_HEADERS
-        .iter()
-        .find_map(|name| header(headers, name).and_then(|value| rightmost_untrusted(&value)))
+    forwarded_chain(headers)
+        .or_else(|| real_ip(headers))
+        .map(|ip| ip.to_string())
 }
 
-fn rightmost_untrusted(chain: &str) -> Option<String> {
-    let hops: Vec<&str> = chain.split(',').map(str::trim).collect();
+fn forwarded_chain(headers: &HeaderMap) -> Option<IpAddr> {
+    let mut hops = Vec::new();
+    for value in headers.get_all(FORWARDED_FOR) {
+        hops.extend(value.to_str().ok()?.split(',').map(str::trim));
+    }
     for (index, hop) in hops.iter().enumerate().rev() {
         let ip: IpAddr = hop.parse().ok()?;
         if index == 0 || !TRUSTED_PROXIES.contains(&ip) {
-            return Some((*hop).to_owned());
+            return Some(ip);
         }
     }
     None
+}
+
+fn real_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    let mut values = headers.get_all(REAL_IP).iter();
+    let value = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    value.to_str().ok()?.trim().parse().ok()
 }
 
 pub(super) fn header(headers: &HeaderMap, name: &str) -> Option<String> {

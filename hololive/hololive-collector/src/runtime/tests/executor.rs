@@ -6,7 +6,9 @@ use hololive_shared::contracts::sourceobservation::{
     FailureClass, ObservationKind as Kind, Provider, Status,
 };
 use hololive_shared::exposition::Families;
-use hololive_shared::postgres::{Pool, Querier};
+use hololive_shared::postgres::{
+    AcquirePolicy, Options, Pool, PoolOptions, Querier, RuntimeParams,
+};
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -309,17 +311,63 @@ async fn published_observations_are_visible_to_the_readiness_queue_probe() {
     harness.run().await;
     let candidates = harness.executor.observers().readiness.snapshot().candidates;
     let queue = PostgresQueue::new(harness.fixture.pool.clone());
+    let deadline = Instant::now() + Duration::from_secs(5);
     let mut ids = candidates.clone();
     ids.push(i64::MAX);
-    let rows = queue.handoff(&ids).await.expect("handoff");
+    let rows = queue.handoff(&ids, deadline).await.expect("handoff");
     assert_eq!(
         rows,
         [(candidates[0], Some(Status::Pending)), (i64::MAX, None)]
     );
-    let pending = queue.pending(PENDING_QUEUE_CAP).await.expect("pending");
+    let pending = queue
+        .pending(PENDING_QUEUE_CAP, deadline)
+        .await
+        .expect("pending");
     assert_eq!((pending.value, pending.capped), (1, false));
-    let capped = queue.pending(1).await.expect("capped");
+    let capped = queue.pending(1, deadline).await.expect("capped");
     assert_eq!((capped.value, capped.capped), (1, false));
+}
+
+#[tokio::test]
+async fn the_readiness_queue_probe_uses_the_control_lane_within_its_deadline() {
+    let fixture = fixture(&[]).await;
+    let options = Options {
+        pool: PoolOptions {
+            min_conns: 0,
+            max_conns: 2,
+            max_lifetime: Duration::from_hours(1),
+            lifetime_jitter: Duration::ZERO,
+            max_idle: Duration::from_mins(30),
+            health_check_period: Duration::from_mins(1),
+            acquire_ping_timeout: Duration::from_secs(1),
+        },
+        startup_ping_timeout: Duration::from_secs(5),
+        runtime_params: RuntimeParams::default(),
+        cancel: None,
+        acquire: Some(AcquirePolicy {
+            reserved_conns: 1,
+            timeout: Duration::from_secs(30),
+        }),
+        after_connect: None,
+    };
+    let pool = Pool::open(&fixture.database().config(), &options)
+        .await
+        .expect("pool with a reserved control lane");
+    let ordinary = pool.acquire().await.expect("ordinary lane");
+    let queue = PostgresQueue::new(pool.clone());
+    let pending = queue
+        .pending(PENDING_QUEUE_CAP, Instant::now() + Duration::from_secs(5))
+        .await
+        .expect("pending through the control lane");
+    assert_eq!((pending.value, pending.capped), (0, false));
+    let control = pool.acquire_control().await.expect("control lane");
+    let started = Instant::now();
+    let exhausted = queue
+        .pending(PENDING_QUEUE_CAP, started + Duration::from_millis(200))
+        .await;
+    assert!(exhausted.is_err());
+    assert!(started.elapsed() < Duration::from_secs(1));
+    drop((ordinary, control));
 }
 
 #[tokio::test]

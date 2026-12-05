@@ -2,12 +2,13 @@ use std::convert::Infallible;
 use std::fmt;
 use std::io;
 use std::pin::pin;
+use std::sync::Arc;
 use std::time::Duration;
 
+use hyper::Request;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper::{Request, Response};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rustix::io::Errno;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -17,7 +18,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::context::{CancelOnDrop, Ctx};
 use super::deadline::DeadlineIo;
-use super::reply::{Reply, ReplyBody, worker_failed};
+use super::reply::{Delivery, Reply, worker_failed};
+use super::retirement::Cause;
 use super::{Broker, ExitReason, OPERATION_LIMIT, RetireError, StartupError};
 
 const IDLE_CONNECTION_LIMIT: Duration = Duration::from_secs(30);
@@ -120,10 +122,16 @@ impl Broker {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
+        let delivery = Arc::new(Delivery::default());
         let broker = self.clone();
+        let replies = Arc::clone(&delivery);
         let service = service_fn(move |request| {
             let broker = broker.clone();
-            async move { Ok::<_, Infallible>(broker.respond(request).await) }
+            let replies = Arc::clone(&replies);
+            async move {
+                let reply = broker.respond(request).await;
+                Ok::<_, Infallible>(reply.into_response(&replies))
+            }
         });
         let mut builder = http1::Builder::new();
         builder
@@ -131,8 +139,8 @@ impl Broker {
             .header_read_timeout(IDLE_CONNECTION_LIMIT)
             .max_buf_size(MAX_HEAD_BUFFER)
             .title_case_headers(true);
-        let mut connection =
-            pin!(builder.serve_connection(TokioIo::new(DeadlineIo::new(stream)), service));
+        let io = TokioIo::new(DeadlineIo::new(stream, delivery));
+        let mut connection = pin!(builder.serve_connection(io, service));
         tokio::select! {
             _ = connection.as_mut() => return,
             () = self.inner.closed.cancelled() => {}
@@ -141,7 +149,7 @@ impl Broker {
         let _ = timeout(OPERATION_LIMIT, connection).await;
     }
 
-    async fn respond(self, request: Request<Incoming>) -> Response<ReplyBody> {
+    async fn respond(self, request: Request<Incoming>) -> Reply {
         let started = Instant::now();
         let ctx = Ctx::with_timeout(OPERATION_LIMIT);
         let guard = CancelOnDrop::new(ctx.clone());
@@ -151,22 +159,22 @@ impl Broker {
             biased;
             joined = &mut handler => {
                 guard.disarm();
-                settled(joined).into_response()
+                self.settled(joined)
             }
             () = self.inner.closed.cancelled() => {
                 drop(guard);
                 handler.abort();
-                settled(handler.await).into_response()
+                self.settled(handler.await)
             }
         }
     }
-}
 
-fn settled(joined: Result<Reply, JoinError>) -> Reply {
-    match joined {
-        Ok(reply) => reply,
-        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-        Err(_) => worker_failed(),
+    fn settled(&self, joined: Result<Reply, JoinError>) -> Reply {
+        match joined {
+            Ok(reply) => reply,
+            Err(error) if error.is_panic() => self.worker_failure(Cause::Worker),
+            Err(_) => worker_failed(),
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 use std::io;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -7,6 +8,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, Sleep, sleep_until};
 
 use super::OPERATION_LIMIT;
+use super::reply::Delivery;
 
 const HEADER_LIMIT: Duration = Duration::from_secs(2);
 
@@ -27,15 +29,17 @@ pub(super) struct DeadlineIo<S> {
     stream: S,
     phase: Phase,
     timer: Pin<Box<Sleep>>,
+    delivery: Arc<Delivery>,
 }
 
 impl<S> DeadlineIo<S> {
-    pub(super) fn new(stream: S) -> Self {
+    pub(super) fn new(stream: S, delivery: Arc<Delivery>) -> Self {
         let now = Instant::now();
         Self {
             stream,
             phase: head(now),
             timer: Box::pin(sleep_until(now + HEADER_LIMIT)),
+            delivery,
         }
     }
 
@@ -180,7 +184,12 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for DeadlineIo<S> {
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+        let this = self.get_mut();
+        let flushed = Pin::new(&mut this.stream).poll_flush(cx);
+        if matches!(flushed, Poll::Ready(Ok(()))) {
+            this.delivery.confirm();
+        }
+        flushed
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

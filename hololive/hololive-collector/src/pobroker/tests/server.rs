@@ -204,3 +204,59 @@ async fn retirement_cancels_requests_that_are_still_being_handled() {
     assert_eq!(reply.status, 503);
     settled(&broker, GENERAL_SLOTS).await;
 }
+
+struct Unwritable(DuplexStream);
+
+impl tokio::io::AsyncRead for Unwritable {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().0).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for Unwritable {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        _data: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn a_success_reply_the_socket_refuses_retires_as_response_failed() {
+    let broker = super::loaded("phase").await;
+    let worker = registered(&broker);
+    let (client, server) = duplex(64 << 10);
+    tokio::spawn(broker.clone().connection(Unwritable(server)));
+    let body = super::session(&broker);
+    let request = format!(
+        "POST /v1/session HTTP/1.1\r\nHost: po-broker\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut client = Client::new(client);
+    client
+        .write_raw(request.as_bytes())
+        .await
+        .expect("request written");
+    super::reaped(&worker).await;
+    assert_eq!(broker.exit_reason(), Some(ExitReason::ResponseFailed));
+}

@@ -46,7 +46,7 @@
 {"shape":"redact","redact":["password: raw","password: ***REDACTED***"]}
 {"shape":"redact","redact":["{\"api_key\":\"x\"}","{\"api_key\":***REDACTED***}"]}
 {"shape":"redact","redact":["url=https://x.test?token=secret123&Bearer foo.bar","url=https://x.test?token=***REDACTED***&Bearer ***REDACTED***"]}
-{"shape":"redact","redact":["host=db;password=p4ssw0rd;db=app","host=db;password=***REDACTED***"]}
+{"shape":"redact","redact":["host=db;password=placeholder;db=app","host=db;password=***REDACTED***"]}
 {"shape":"redact","redact":["https://x.test?key=visible&api_key=secret","https://x.test?key=***REDACTED***&api_key=***REDACTED***"]}
 {"shape":"redact","redact":["api_key=secret","api_key=***REDACTED***"]}
 {"shape":"redact","redact":["connecting host=db;password=topsecret;sslmode=require","connecting host=db;password=***REDACTED***"]}

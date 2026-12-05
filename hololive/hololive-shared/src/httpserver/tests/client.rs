@@ -1,4 +1,4 @@
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, HeaderValue, StatusCode};
 
 use crate::httpserver::Trust;
 use crate::httpserver::client::{device, request_id, truncate};
@@ -8,7 +8,10 @@ use crate::httpserver::reply::accepts_gzip;
 fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
     let mut map = HeaderMap::new();
     for (name, value) in pairs {
-        map.append(*name, value.parse().expect("header value"));
+        map.append(
+            *name,
+            HeaderValue::from_bytes(value.as_bytes()).expect("header value"),
+        );
     }
     map
 }
@@ -26,14 +29,30 @@ fn forwarded_addresses_are_trusted_only_from_loopback_proxies() {
         "127.0.0.1"
     );
     let cloudflare = headers(&[("cf-connecting-ip", "203.0.113.9")]);
-    assert_eq!(trust.client_ip(&cloudflare, proxy), "203.0.113.9");
-    assert_eq!(trust.client_ip(&cloudflare, outside), "192.0.2.1");
+    assert_eq!(trust.client_ip(&cloudflare, proxy), "127.0.0.1");
     let broken = headers(&[
         ("x-forwarded-for", "not-an-ip"),
         ("x-real-ip", "198.51.100.8"),
     ]);
     assert_eq!(trust.client_ip(&broken, proxy), "198.51.100.8");
     assert_eq!(trust.client_ip(&HeaderMap::new(), None), "");
+}
+
+#[test]
+fn split_forwarded_headers_are_read_as_one_chain() {
+    let proxy = "127.0.0.1:5000".parse().ok();
+    let trust = Trust::LoopbackProxies;
+    let appended = headers(&[
+        ("x-forwarded-for", "203.0.113.5"),
+        ("x-forwarded-for", "198.51.100.7, 127.0.0.1"),
+    ]);
+    assert_eq!(trust.client_ip(&appended, proxy), "198.51.100.7");
+    let doubled = headers(&[("x-real-ip", "203.0.113.5"), ("x-real-ip", "198.51.100.7")]);
+    assert_eq!(trust.client_ip(&doubled, proxy), "127.0.0.1");
+    let padded = headers(&[("x-real-ip", " 2001:DB8::1 ")]);
+    assert_eq!(trust.client_ip(&padded, proxy), "2001:db8::1");
+    let forged = headers(&[("x-real-ip", "203.0.113.5é")]);
+    assert_eq!(trust.client_ip(&forged, proxy), "127.0.0.1");
 }
 
 #[test]

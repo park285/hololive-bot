@@ -6,6 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 use super::ConfigError;
 
@@ -88,9 +89,9 @@ impl StoredVerifier {
 
     fn matches(&self, password: &str) -> bool {
         let salted = salted_password(prepared(password).as_bytes(), &self.salt, self.iterations);
-        let client_key = keyed(&salted, b"Client Key");
-        let stored_key = Sha256::digest(client_key);
-        let server_key = keyed(&salted, b"Server Key");
+        let client_key = keyed(salted.as_slice(), b"Client Key");
+        let stored_key = Sha256::digest(client_key.as_slice());
+        let server_key = keyed(salted.as_slice(), b"Server Key");
         let stored = self.stored_key.as_slice().ct_eq(stored_key.as_slice());
         let server = self.server_key.as_slice().ct_eq(server_key.as_slice());
         (stored & server).into()
@@ -104,8 +105,12 @@ pub fn scram_verifier_matches(password: &str, verifier: &str) -> Result<bool, St
     Ok(StoredVerifier::parse(encoded)?.matches(password))
 }
 
-fn prepared(password: &str) -> Cow<'_, str> {
-    stringprep::saslprep(password).unwrap_or(Cow::Borrowed(password))
+fn prepared(password: &str) -> Zeroizing<String> {
+    Zeroizing::new(
+        stringprep::saslprep(password)
+            .unwrap_or(Cow::Borrowed(password))
+            .into_owned(),
+    )
 }
 
 fn decode(text: &str, len: Option<usize>) -> Option<Vec<u8>> {
@@ -114,27 +119,27 @@ fn decode(text: &str, len: Option<usize>) -> Option<Vec<u8>> {
     fits.then_some(bytes)
 }
 
-fn keyed(key: &[u8], message: &[u8]) -> [u8; KEY_LEN] {
+fn keyed(key: &[u8], message: &[u8]) -> Zeroizing<[u8; KEY_LEN]> {
     let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts keys of any length");
     mac.update(message);
-    mac.finalize().into_bytes().into()
+    Zeroizing::new(mac.finalize().into_bytes().into())
 }
 
-fn salted_password(password: &[u8], salt: &[u8], iterations: u32) -> [u8; KEY_LEN] {
+fn salted_password(password: &[u8], salt: &[u8], iterations: u32) -> Zeroizing<[u8; KEY_LEN]> {
     let keyed_password =
         HmacSha256::new_from_slice(password).expect("HMAC accepts keys of any length");
     let mut first = keyed_password.clone();
     first.update(salt);
     first.update(&1_u32.to_be_bytes());
-    let mut block: [u8; KEY_LEN] = first.finalize().into_bytes().into();
-    let mut output = block;
+    let mut block: Zeroizing<[u8; KEY_LEN]> = Zeroizing::new(first.finalize().into_bytes().into());
+    let mut output = block.clone();
     for _ in 1..iterations {
         let mut next = keyed_password.clone();
-        next.update(&block);
-        block = next.finalize().into_bytes().into();
+        next.update(block.as_slice());
+        *block = next.finalize().into_bytes().into();
         output
             .iter_mut()
-            .zip(block)
+            .zip(block.iter())
             .for_each(|(out, byte)| *out ^= byte);
     }
     output

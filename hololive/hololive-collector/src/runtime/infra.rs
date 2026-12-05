@@ -80,22 +80,26 @@ impl Infrastructure {
     }
 
     pub async fn close(&self, deadline: Instant) -> Result<(), Failure> {
-        let helper = self
-            .helper
-            .close()
-            .await
-            .context("close youtube.js helper")
-            .err();
-        let event_grade = match &self.event_grade {
-            Some(event_grade) => event_grade
-                .close()
+        let helper = async {
+            self.helper
+                .close_before(deadline)
                 .await
-                .context("close event grade helper")
-                .err(),
-            None => None,
+                .context("close youtube.js helper")
+                .err()
         };
-        let pool = close_pool(&self.pool, deadline).await.err();
-        Failure::join([helper, event_grade, pool].into_iter().flatten()).map_or(Ok(()), Err)
+        let event_grade = async {
+            match &self.event_grade {
+                Some(event_grade) => event_grade
+                    .close_before(deadline)
+                    .await
+                    .context("close event grade helper")
+                    .err(),
+                None => None,
+            }
+        };
+        let pool = async { close_pool(&self.pool, deadline).await.err() };
+        let closed = <[Option<Failure>; 3]>::from(tokio::join!(helper, event_grade, pool));
+        Failure::join(closed.into_iter().flatten()).map_or(Ok(()), Err)
     }
 }
 

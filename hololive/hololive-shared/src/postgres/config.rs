@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio_postgres::config::SslMode;
+use zeroize::Zeroizing;
 
 use super::ConfigError;
 use super::options::RuntimeParams;
@@ -15,18 +16,18 @@ const UNSUPPORTED_EXEC_MODES: [&str; 4] =
     ["cache_describe", "describe_exec", "exec", "simple_protocol"];
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct Password(String);
+pub struct Password(Zeroizing<String>);
 
 impl Password {
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self(Zeroizing::new(value.into()))
     }
 
     pub(super) fn expose(&self) -> &str {
         &self.0
     }
 
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 

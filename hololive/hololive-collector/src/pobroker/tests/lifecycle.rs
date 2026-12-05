@@ -165,3 +165,10 @@ async fn racing_retirements_record_exactly_one_reason() {
     broker.retire(ExitReason::Signal).await;
     assert_eq!(broker.exit_reason(), Some(first));
 }
+
+#[test]
+fn a_lost_reply_dropped_outside_the_runtime_still_marks_retirement() {
+    let broker = Broker::new("revision", "unused", "unused");
+    drop(broker.response_lost_trigger());
+    assert_eq!(broker.exit_reason(), Some(ExitReason::ResponseFailed));
+}

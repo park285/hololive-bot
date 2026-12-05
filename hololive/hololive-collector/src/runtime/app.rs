@@ -36,6 +36,7 @@ use crate::youtubejscollector::{
 };
 
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
+const INFRA_CLOSE_RESERVE: Duration = Duration::from_secs(4);
 const RUNTIME_ALLOWED_ENV: &str = "COLLECTOR_RUNTIME_ALLOWED";
 
 struct Collection {
@@ -305,7 +306,8 @@ fn serve(
             ..RuntimeRoutes::default()
         },
     );
-    let bound = Bound::bind(&config.server, router, metrics).context("runtime HTTP servers")?;
+    let bound = Bound::bind(&config.server, router, metrics, SHUTDOWN_TIMEOUT)
+        .context("runtime HTTP servers")?;
     Ok(Runtime {
         bound,
         checker: served.workers.checker,
@@ -484,12 +486,20 @@ async fn shutdown(
     running: Slot,
     tasks: TaskTracker,
 ) -> Result<(), Failure> {
-    let scheduler = match &collection {
-        Some(collection) => stop_scheduler(collection, deadline).await,
-        None => None,
+    let drained_by = deadline
+        .checked_sub(INFRA_CLOSE_RESERVE)
+        .unwrap_or(deadline);
+    let scheduler = async {
+        match &collection {
+            Some(collection) => stop_scheduler(collection, drained_by).await,
+            None => None,
+        }
     };
-    let servers = stop_servers(&running, deadline).await;
-    let background = stop_tasks(&tasks, deadline).await;
+    let (scheduler, servers, background) = tokio::join!(
+        scheduler,
+        stop_servers(&running, drained_by),
+        stop_tasks(&tasks, drained_by)
+    );
     let infra = match &collection {
         Some(collection) => collection
             .infra

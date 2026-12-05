@@ -11,7 +11,7 @@ use hololive_shared::exposition::Families;
 use rustix::process::Signal;
 use tokio::process::Command;
 use tokio::sync::OnceCell;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use super::PROTOCOL_VERSION;
 use super::config::{Config, Resolved, helper_env, invalid};
@@ -19,7 +19,7 @@ use super::control::{HealthResponse, HelperSocket};
 use super::metrics::export_proof;
 use super::rpc::Rpc;
 use crate::collecterr::CollectError;
-use crate::helperproc::{Process, RuntimeDir, RuntimeError, socket_ready};
+use crate::helperproc::{Process, RuntimeDir, RuntimeError, grace_before, socket_ready};
 
 const MAX_OLD_SPACE_MIB: u32 = 192;
 const RUNTIME_DIR_PREFIX: &str = "youtubejs-helper-";
@@ -198,7 +198,7 @@ impl Helper {
         let reported = helper.exited();
         let cleanup = helper
             .closed
-            .get_or_init(|| helper.shutdown(!reported))
+            .get_or_init(|| helper.shutdown(helper.shutdown_timeout, !reported))
             .await;
         Err(StartError {
             error,
@@ -268,14 +268,23 @@ impl Helper {
     }
 
     pub async fn close(&self) -> Result<(), CloseError> {
+        self.close_within(self.shutdown_timeout).await
+    }
+
+    pub async fn close_before(&self, deadline: Instant) -> Result<(), CloseError> {
+        self.close_within(grace_before(deadline, self.shutdown_timeout))
+            .await
+    }
+
+    async fn close_within(&self, grace: Duration) -> Result<(), CloseError> {
         self.closed
-            .get_or_init(|| self.shutdown(true))
+            .get_or_init(|| self.shutdown(grace, true))
             .await
             .clone()
     }
 
-    async fn shutdown(&self, report_exit: bool) -> Result<(), CloseError> {
-        let stopped = self.process.stop(self.shutdown_timeout).await;
+    async fn shutdown(&self, grace: Duration, report_exit: bool) -> Result<(), CloseError> {
+        let stopped = self.process.stop(grace).await;
         let mut error = CloseError {
             failures: stopped
                 .signal_failures

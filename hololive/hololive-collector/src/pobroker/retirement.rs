@@ -56,12 +56,20 @@ impl RetireTrigger {
     pub(super) fn disarm(&mut self) {
         self.0 = None;
     }
+
+    pub(super) const fn is_armed(&self) -> bool {
+        self.0.is_some()
+    }
 }
 
 impl Drop for RetireTrigger {
     fn drop(&mut self) {
-        if let Some((broker, reason)) = self.0.take() {
-            tokio::spawn(async move { broker.retire(reason).await });
+        let Some((broker, reason)) = self.0.take() else {
+            return;
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn(async move { broker.retire(reason).await })),
+            Err(_) => broker.lock().mark_retiring(reason),
         }
     }
 }

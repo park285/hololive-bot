@@ -14,15 +14,16 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::process::Command;
 use tokio::sync::OnceCell;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
+use zeroize::Zeroizing;
 
 use super::runner::GameClient;
-use super::secret::{self, GameConfig, MAX_SECRET_BYTES};
+use super::secret::{self, GameConfig, MAX_SECRET_LEN};
 use super::wire::{
     AckRequest, Bootstrap, BorderQuery, BorderRequest, BorderResponse, CatalogResponse,
     PROTOCOL_VERSION, RegionRequest, Status,
 };
-use crate::helperproc::{self, ExchangeError, Process, RuntimeDir, socket_ready};
+use crate::helperproc::{self, ExchangeError, Process, RuntimeDir, grace_before, socket_ready};
 
 const RUNTIME_PREFIX: &str = "grade-";
 const SOCKET_NAME: &str = "rpc.sock";
@@ -188,11 +189,23 @@ impl Helper {
     }
 
     pub async fn close(&self) -> Result<(), HelperError> {
-        self.closed.get_or_init(|| self.shutdown()).await.clone()
+        self.close_within(SHUTDOWN_GRACE).await
     }
 
-    async fn shutdown(&self) -> Result<(), HelperError> {
-        let stopped = self.process.stop(SHUTDOWN_GRACE).await;
+    pub async fn close_before(&self, deadline: Instant) -> Result<(), HelperError> {
+        self.close_within(grace_before(deadline, SHUTDOWN_GRACE))
+            .await
+    }
+
+    async fn close_within(&self, grace: Duration) -> Result<(), HelperError> {
+        self.closed
+            .get_or_init(|| self.shutdown(grace))
+            .await
+            .clone()
+    }
+
+    async fn shutdown(&self, grace: Duration) -> Result<(), HelperError> {
+        let stopped = self.process.stop(grace).await;
         let mut failures: Vec<String> = stopped
             .signal_failures
             .iter()
@@ -257,8 +270,9 @@ pub(super) async fn call<T: DeserializeOwned>(
     path: &str,
     request: &(impl Serialize + Sync),
 ) -> Result<T, HelperError> {
-    let body = serde_json::to_vec(request).map_err(|_| HelperError::RequestInvalid)?;
-    if body.len() as u64 > MAX_SECRET_BYTES {
+    let mut body = Zeroizing::new(Vec::with_capacity(MAX_SECRET_LEN));
+    serde_json::to_writer(&mut *body, request).map_err(|_| HelperError::RequestInvalid)?;
+    if body.len() > MAX_SECRET_LEN {
         return Err(HelperError::RequestInvalid);
     }
     let request = Request::builder()
@@ -266,7 +280,7 @@ pub(super) async fn call<T: DeserializeOwned>(
         .uri(path)
         .header(HOST, HOST_NAME)
         .header(CONTENT_TYPE, "application/json")
-        .body(Full::new(Bytes::from(body)))
+        .body(Full::new(Bytes::from_owner(body)))
         .map_err(|_| HelperError::RequestInvalid)?;
     let exchange = helperproc::exchange(socket, request, || (), read);
     let body = match timeout(CALL_TIMEOUT, exchange).await {

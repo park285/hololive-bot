@@ -56,11 +56,13 @@ pub trait QueueStore: Send + Sync {
     fn handoff(
         &self,
         ids: &[i64],
+        deadline: Instant,
     ) -> impl Future<Output = Result<Vec<HandoffRow>, CollectError>> + Send;
 
     fn pending(
         &self,
         cap: usize,
+        deadline: Instant,
     ) -> impl Future<Output = Result<BoundedCount, CollectError>> + Send;
 }
 
@@ -240,12 +242,11 @@ impl<V: SchedulerView, H: HelperHealth, Q: QueueStore> Probe<V, H, Q> {
     }
 
     async fn queue_counted(&self, body: &mut Body, deadline: Instant) -> bool {
-        let counted = timeout_at(
-            limit(deadline, self.db_timeout),
-            self.store.pending(PENDING_QUEUE_CAP),
-        )
-        .await;
-        let Ok(Ok(count)) = counted else {
+        let counted = self
+            .store
+            .pending(PENDING_QUEUE_CAP, limit(deadline, self.db_timeout))
+            .await;
+        let Ok(count) = counted else {
             return false;
         };
         body.pending = Pending {
@@ -288,14 +289,10 @@ impl<V: SchedulerView, H: HelperHealth, Q: QueueStore> Probe<V, H, Q> {
         if snapshot.candidates.is_empty() {
             return Ok(HandoffState::None);
         }
-        let rows = timeout_at(
-            limit(deadline, self.db_timeout),
-            self.store.handoff(&snapshot.candidates),
-        )
-        .await
-        .map_err(|_| {
-            CollectError::unclassified("load observation handoff status: deadline exceeded")
-        })??;
+        let rows = self
+            .store
+            .handoff(&snapshot.candidates, limit(deadline, self.db_timeout))
+            .await?;
         self.tracker.apply_handoff(&snapshot.candidates, &rows)
     }
 }

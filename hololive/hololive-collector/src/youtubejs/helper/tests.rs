@@ -125,6 +125,22 @@ async fn helpers_ignoring_term_are_killed() {
 }
 
 #[tokio::test]
+async fn closing_before_a_deadline_cuts_the_term_grace_short() {
+    let base = base();
+    let mut config = config(base.path());
+    config.shutdown_timeout = Duration::from_secs(30);
+    let (helper, _) = Helper::launch(&config, &["--mode", "ignore-term"])
+        .await
+        .expect("start");
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
+    helper.close_before(deadline).await.expect("close");
+    assert!(tokio::time::Instant::now() <= deadline);
+    assert_eq!(helper.forced_kills(), 1);
+    assert!(helper.exited());
+    assert_clean(base.path());
+}
+
+#[tokio::test]
 async fn close_reports_a_failing_exit_status() {
     let base = base();
     let helper = start(base.path(), "exit-error-on-term")

@@ -18,11 +18,12 @@ use tokio::time::Instant;
 
 use crate::exposition::Sources;
 use crate::health::Health;
-use crate::httpserver::serve::resolve;
+use crate::httpserver::serve::{MAX_METRICS_CONNECTIONS, resolve};
 use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
 use crate::settings::ServerSettings;
 
 const KEY: &str = "fixture-key";
+const DRAIN: Duration = Duration::from_secs(5);
 
 struct Identity {
     _directory: TempDir,
@@ -96,7 +97,7 @@ fn bound(identity: &Identity, entered: &Arc<Notify>) -> Bound {
             ..RuntimeRoutes::default()
         },
     );
-    Bound::bind(&identity.settings, router, metrics).expect("bind servers")
+    Bound::bind(&identity.settings, router, metrics, DRAIN).expect("bind servers")
 }
 
 fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
@@ -170,6 +171,33 @@ async fn runtime_servers_answer_over_h3_and_tcp_then_drain() {
         "{denied}"
     );
     client.close().await;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    running.shutdown(deadline).await.expect("graceful shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn metrics_connections_beyond_the_cap_wait_for_a_free_slot() {
+    let identity = identity("127.0.0.1:0");
+    let bound = bound(&identity, &Arc::new(Notify::new()));
+    let metrics = bound.metrics_addr().expect("metrics addr");
+    let running = bound.start();
+    let mut held = Vec::with_capacity(MAX_METRICS_CONNECTIONS);
+    for _ in 0..MAX_METRICS_CONNECTIONS {
+        held.push(TcpStream::connect(metrics).await.expect("connect metrics"));
+    }
+    let waiting = tokio::spawn(tcp_get(metrics, "/metrics", Some(KEY)));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !waiting.is_finished(),
+        "a connection past the cap was served"
+    );
+    drop(held.pop());
+    let reply = tokio::time::timeout(Duration::from_secs(4), waiting)
+        .await
+        .expect("served once a slot frees")
+        .expect("request task");
+    assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
+    drop(held);
     let deadline = Instant::now() + Duration::from_secs(5);
     running.shutdown(deadline).await.expect("graceful shutdown");
 }
@@ -264,14 +292,14 @@ fn unsupported_or_invalid_settings_fail_before_serving() {
     let _entered = runtime.enter();
     let metrics = Sources::default().metrics();
     let router = || Router::metrics("127.0.0.1:0", KEY, metrics.clone());
-    let pprof = Bound::bind(&identity.settings, router(), metrics.clone()).err();
+    let pprof = Bound::bind(&identity.settings, router(), metrics.clone(), DRAIN).err();
     assert_eq!(
         pprof.map(|failure| failure.to_string()).as_deref(),
         Some("HOLOLIVE_PPROF_ADDR is not supported by the Rust runtime; unset it")
     );
     identity.settings.pprof_addr.clear();
     identity.settings.h3_cert_file.clear();
-    assert!(Bound::bind(&identity.settings, router(), metrics.clone()).is_err());
+    assert!(Bound::bind(&identity.settings, router(), metrics.clone(), DRAIN).is_err());
     assert_eq!(resolve(":9100").expect("port only").port(), 9100);
     assert!(resolve(":http").is_err());
 }

@@ -1,6 +1,8 @@
 use std::fmt;
+use std::future::{Future, poll_fn};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Weak};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use deadpool::Runtime;
@@ -157,6 +159,9 @@ impl Pool {
 
     pub fn close(&self) {
         self.shared.pool.close();
+        if let Some(ordinary) = &self.shared.ordinary {
+            ordinary.close();
+        }
     }
 
     pub async fn shutdown(&self, limit: Duration) -> bool {
@@ -226,7 +231,7 @@ fn prepare(config: &Config, options: &Options) -> Result<Shared, Error> {
 
 impl Shared {
     async fn acquire(&self, lane: Lane) -> Result<Lease, Error> {
-        let attempt = self.counters.attempt(self.pool.status().available == 0);
+        let attempt = self.counters.attempt(self.exhausted(lane));
         let leased = match self.acquire_timeout {
             Some(limit) => tokio::time::timeout(limit, self.checkout(lane))
                 .await
@@ -235,6 +240,14 @@ impl Shared {
         };
         attempt.settle(leased.as_ref().err());
         leased
+    }
+
+    fn exhausted(&self, lane: Lane) -> bool {
+        let idle = self.pool.status().available > 0;
+        match (lane, &self.ordinary) {
+            (Lane::Ordinary, Some(permits)) => !idle || permits.available_permits() == 0,
+            _ => !idle,
+        }
     }
 
     async fn checkout(&self, lane: Lane) -> Result<Lease, Error> {
@@ -285,21 +298,38 @@ impl Shared {
     }
 
     async fn top_up(&self) {
+        let status = self.pool.status();
+        let missing = self.min_conns.saturating_sub(status.size);
+        if missing == 0 {
+            return;
+        }
         let immediate = Timeouts {
             wait: Some(Duration::ZERO),
             ..self.pool.timeouts()
         };
-        let mut held = Vec::with_capacity(self.min_conns);
-        while self.pool.status().size < self.min_conns {
-            match self.pool.timeout_get(&immediate).await {
-                Ok(object) => held.push(object),
-                Err(_) => break,
+        let mut checkouts: Vec<_> = (0..status.available + missing)
+            .map(|_| Box::pin(self.pool.timeout_get(&immediate)))
+            .collect();
+        poll_fn(|cx| {
+            let mut settled = Vec::new();
+            checkouts.retain_mut(|checkout| match checkout.as_mut().poll(cx) {
+                Poll::Ready(object) => {
+                    settled.extend(object.ok());
+                    false
+                }
+                Poll::Pending => true,
+            });
+            let now = Instant::now();
+            for mut object in settled {
+                object.released_at = now;
             }
-        }
-        let now = Instant::now();
-        for object in &mut held {
-            object.released_at = now;
-        }
+            if checkouts.is_empty() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
     }
 }
 

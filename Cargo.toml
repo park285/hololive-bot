@@ -49,6 +49,7 @@ tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
 tokio-postgres-rustls = { version = "0.14.0", default-features = false, features = ["ring"] }
 tracing = "0.1.44"
 uuid = { version = "1.29.3", features = ["v4"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [profile.release]
 lto = "thin"
