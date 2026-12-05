@@ -87,6 +87,10 @@ impl TestDatabase {
             .batch_execute(grants.sql())
             .await
             .unwrap_or_else(|error| panic!("dbtest: grant session role {role}: {error}"));
+        self.open_role_pool(role).await
+    }
+
+    pub async fn open_role_pool(&self, role: &str) -> Pool {
         let mut options = server::options(TEST_CONNS);
         options.after_connect =
             Some(SESSION_AUTHORIZATION.fill("{{role}}", &Quoted::identifier(role)));

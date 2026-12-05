@@ -1,0 +1,43 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AlarmKind {
+    Live,
+    Community,
+    Shorts,
+    Birthday,
+    Anniversary,
+    EventGrade,
+}
+
+impl AlarmKind {
+    pub const ALL: [Self; 6] = [
+        Self::Live,
+        Self::Community,
+        Self::Shorts,
+        Self::Birthday,
+        Self::Anniversary,
+        Self::EventGrade,
+    ];
+    pub const SUBSCRIBABLE: [Self; 3] = [Self::Live, Self::Community, Self::Shorts];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Live => "LIVE",
+            Self::Community => "COMMUNITY",
+            Self::Shorts => "SHORTS",
+            Self::Birthday => "BIRTHDAY",
+            Self::Anniversary => "ANNIVERSARY",
+            Self::EventGrade => "EVENT_GRADE",
+        }
+    }
+
+    pub fn parse(label: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.label() == label)
+    }
+
+    pub const fn subscribable(self) -> bool {
+        matches!(self, Self::Live | Self::Community | Self::Shorts)
+    }
+}

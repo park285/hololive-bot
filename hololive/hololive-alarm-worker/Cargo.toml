@@ -13,6 +13,8 @@ path = "src/lib.rs"
 [dependencies]
 hololive-shared.workspace = true
 http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -21,8 +23,7 @@ tracing.workspace = true
 bytes.workspace = true
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
-serde_json.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

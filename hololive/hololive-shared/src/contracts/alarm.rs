@@ -2,8 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::rfc3339::Timestamp;
 
+mod kind;
+pub mod subscription;
 #[cfg(test)]
 mod tests;
+
+pub use kind::AlarmKind;
 
 pub const EVENT_GRADE_PATH: &str = "/internal/alarm/event-grade";
 pub const EVENT_GRADE_BODY_LIMIT: u64 = 1024;

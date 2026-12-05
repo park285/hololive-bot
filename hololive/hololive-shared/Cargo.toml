@@ -22,6 +22,7 @@ envutil.workspace = true
 gotext.workspace = true
 hololive-process.workspace = true
 logging.workspace = true
+percent-encoding.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 hmac.workspace = true

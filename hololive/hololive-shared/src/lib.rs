@@ -8,6 +8,7 @@ pub mod holodex;
 pub mod httpclientmetrics;
 pub mod httpserver;
 pub mod lifecycle;
+pub mod mekparkhost;
 pub mod migration;
 pub mod panicguard;
 pub mod postgres;
