@@ -34,6 +34,8 @@ hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
 iris-h3.workspace = true
 jsonv.workspace = true
+kakaoformat.workspace = true
+minijinja.workspace = true
 postgres-protocol.workspace = true
 redis.workspace = true
 reqwest.workspace = true

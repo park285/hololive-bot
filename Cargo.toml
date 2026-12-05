@@ -18,6 +18,7 @@ iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a
 healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 httputil = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
+kakaoformat = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 logging = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
@@ -36,6 +37,7 @@ httpdate = "1.0.3"
 hyper = { version = "1.13.0", default-features = false }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 listenfd = "1.0.2"
+minijinja = "3.1.0"
 stringprep = "0.1.5"
 subtle = "2.6.1"
 tempfile = "3.27.0"

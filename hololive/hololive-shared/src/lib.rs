@@ -19,6 +19,7 @@ pub mod secret;
 pub mod settings;
 pub mod sqlsplit;
 pub mod strictjson;
+pub mod template;
 #[cfg(any(test, feature = "testing"))]
 pub mod testdb;
 #[cfg(any(test, feature = "testing"))]
