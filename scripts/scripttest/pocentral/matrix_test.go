@@ -19,27 +19,29 @@ import (
 )
 
 const (
-	scSuccess         = "success"
-	scSubstitution    = "substitution_failure"
-	scActivation      = "activation_failure"
-	scCandidateCheck  = "candidate_check_failure"
-	scDatabaseQuery   = "database_query_failure"
-	scRollbackCross   = "rollback_cross"
-	scForeignGuard    = "foreign_guard"
-	scCollected143    = "collected_143"
-	scErrorLogSeal    = "error_log_seal_failure"
-	scOtherInvocation = "other_invocation"
-	scErrorLog        = "error_log"
-	scForeignHold     = "foreign_hold"
-	opRollback        = "rollback"
-	stOld             = "old"
-	stNew             = "new"
-	stTrue            = "true"
-	stFalse           = "false"
-	heldStart         = "systemctl --show-transaction start "
-	guardedHold       = "guarded-stop-v1\n"
-	unconfirmed       = "[OUTCOME] unconfirmed:"
-	otherPooler       = "other-pooler"
+	scSuccess          = "success"
+	scSubstitution     = "substitution_failure"
+	scActivation       = "activation_failure"
+	scCandidateCheck   = "candidate_check_failure"
+	scDatabaseQuery    = "database_query_failure"
+	scRollbackCross    = "rollback_cross"
+	scForeignGuard     = "foreign_guard"
+	scCollected143     = "collected_143"
+	scErrorLogSeal     = "error_log_seal_failure"
+	scOtherInvocation  = "other_invocation"
+	scErrorLog         = "error_log"
+	scForeignHold      = "foreign_hold"
+	scCrashedOldIssuer = "crashed_old_issuer"
+	scIssuer139        = "issuer_139"
+	opRollback         = "rollback"
+	stOld              = "old"
+	stNew              = "new"
+	stTrue             = "true"
+	stFalse            = "false"
+	heldStart          = "systemctl --show-transaction start "
+	guardedHold        = "guarded-stop-v1\n"
+	unconfirmed        = "[OUTCOME] unconfirmed:"
+	otherPooler        = "other-pooler"
 )
 
 var mutations = []string{
@@ -111,7 +113,7 @@ var (
 		"collector_143", "guard_failure", "guard_check_failure", scForeignGuard, "stop_control_pid", "blank_receipt",
 		scCollected143, "died_duplicate", "died_other_cid", "died_stale", "stop_terminal_invocation", "stop_leftover_id",
 		"signal_TERM", scErrorLogSeal, "rollback_issuer_failure", "arm_collector_profile",
-		"other_exit", scOtherInvocation, "leftover_container", "inventory_unavailable",
+		"other_exit", scOtherInvocation, "leftover_container", "inventory_unavailable", scCrashedOldIssuer, scIssuer139,
 		"load_collector_replaced", "load_collector_restarted", "load_issuer_invocation", "load_issuer_image",
 		"load_issuer_restarted", "load_issuer_unhealthy", "load_issuer_socket", "stop_other_invocation", "stop_missing_job",
 		"stop_stale_job",
@@ -540,12 +542,20 @@ func collectorImage(m *matrixCase) string { return m.env.slots["c"]["collector_i
 
 func issuerImage(m *matrixCase) string { return m.env.slots["c"]["issuer_image"] }
 
+func (m *matrixCase) oldRevision() string {
+	if strings.HasSuffix(m.name, scCrashedOldIssuer) {
+		return crashingIssuer
+	}
+
+	return oldRevision
+}
+
 func (m *matrixCase) setupOrigin() {
 	m.active = m.p("po-" + m.slot + ".card-active")
 	m.priorBackup = filepath.Join(filepath.Dir(m.backup), "card-po-"+m.slot+"-20261002T000000Z")
 	m.mkdir(m.priorBackup)
 
-	m.originPair = m.dirPair(m.priorBackup, oldRevision, oldID)
+	m.originPair = m.dirPair(m.priorBackup, m.oldRevision(), oldID)
 
 	if m.stagedPair {
 		m.wr(m.active, m.originPair)
@@ -586,7 +596,7 @@ func (m *matrixCase) setupOrigin() {
 	m.livePO = m.p("po-current-" + m.slot)
 
 	if m.name != "missing_receipt" && !m.issuerAbsent {
-		revision, id := oldRevision, oldID
+		revision, id := m.oldRevision(), oldID
 
 		if m.initial() == stNew {
 			revision, id = newRevision, newID

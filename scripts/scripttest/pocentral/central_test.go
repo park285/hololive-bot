@@ -19,6 +19,7 @@ import (
 
 const (
 	oldRevision       = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	crashingIssuer    = "08b79ee628434afcf41bfb6eb54387a24c55e656"
 	newRevision       = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	change            = "20261003T000000Z"
 	runTimeout        = 60 * time.Second

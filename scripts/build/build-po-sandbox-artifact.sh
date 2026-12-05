@@ -24,11 +24,33 @@ mkdir -p "$output"
 output="$(cd "$output" && pwd)"
 working="$(mktemp -d)"
 container=''
+probe=''
 cleanup() {
   [[ -z "$container" ]] || podman rm "$container" >/dev/null
+  if [[ -n "$probe" ]]; then
+    podman rm --force --ignore "$probe" >/dev/null
+    podman volume rm "$probe" >/dev/null
+  fi
   rm -rf "$working"
 }
 trap cleanup EXIT
+
+probe_stop_as_container_init() {
+  local name="hololive-po-stop-probe-$$" deadline status
+  podman volume create "$name" >/dev/null
+  probe="$name"
+  podman run --detach --name "$name" --network none --read-only --tmpfs /tmp \
+    --user 65532:1000 --volume "$name:/run/hololive-youtube-po:U" \
+    "$image" --socket /run/hololive-youtube-po/worker.sock >/dev/null
+  deadline=$((SECONDS + 120))
+  until podman exec "$name" /app/bin/po-broker --healthcheck --socket /run/hololive-youtube-po/worker.sock >/dev/null 2>&1; do
+    (( SECONDS < deadline )) || { echo 'issuer stop probe never became healthy' >&2; exit 1; }
+    sleep 1
+  done
+  podman stop --time 60 "$name" >/dev/null
+  status="$(podman inspect -f '{{.State.ExitCode}}' "$name")"
+  [[ "$status" == 143 ]] || { echo "issuer stopped as container init exited $status, want 143" >&2; exit 1; }
+}
 
 podman build --platform "linux/$arch" --format docker \
   --tag "$image" \
@@ -40,6 +62,7 @@ actual_arch="$(podman image inspect -f '{{.Os}}/{{.Architecture}}' "$image")"
 [[ "$actual_revision" == "$revision" && "$actual_arch" == "linux/$arch" ]] || {
   echo 'issuer image revision/architecture mismatch' >&2; exit 1;
 }
+probe_stop_as_container_init
 container="$(podman create "$image")"
 mkdir -p "$working/rootfs"
 podman export "$container" --output "$output/rootfs.tar"

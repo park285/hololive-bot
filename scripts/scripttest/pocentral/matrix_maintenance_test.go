@@ -23,7 +23,7 @@ var failQuiesce = []string{
 	"mask_failure", "stop_failure", "stop_other_invocation", "stop_missing_job", "stop_stale_job",
 	"stop_peer_restarted", "mask_race", "guard_failure", "guard_check_failure", scForeignGuard, "arm_collector_profile",
 	"stop_control_pid", "collector_143", scCollected143, "died_duplicate", "died_other_cid", "died_stale",
-	"stop_terminal_invocation", "stop_leftover_id",
+	"stop_terminal_invocation", "stop_leftover_id", scIssuer139,
 }
 
 func (m *matrixCase) runMaintenance() {
@@ -37,8 +37,16 @@ func (m *matrixCase) runMaintenance() {
 
 	m.wr(m.p("source.profile"), "reviewed candidate profile\n")
 
+	switch s.scenario {
+	case scCrashedOldIssuer:
+		m.wr(m.p("old.revision"), crashingIssuer)
+		m.wr(m.p("issuer.stop-exit"), "139")
+	case scIssuer139:
+		m.wr(m.p("issuer.stop-exit"), "139")
+	}
+
 	if m.slot == "c" {
-		m.wr(filepath.Join(m.current, ".source-revision"), oldRevision)
+		m.wr(filepath.Join(m.current, ".source-revision"), m.oldRevision())
 	}
 
 	if s.refusedBeforeSnapshot() {
@@ -205,7 +213,7 @@ func (s *maintenanceRun) refusedQuiesce(r harness.Result) bool {
 
 var incompleteStops = []string{
 	"stop_other_invocation", "stop_missing_job", "stop_stale_job", "stop_peer_restarted", "mask_race",
-	"collector_143", scCollected143, "died_duplicate", "died_stale", "died_other_cid", "stop_terminal_invocation",
+	"collector_143", scCollected143, "died_duplicate", "died_stale", "died_other_cid", "stop_terminal_invocation", scIssuer139,
 }
 
 func (s *maintenanceRun) requireIncompleteStop(r harness.Result) {
