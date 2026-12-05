@@ -1,8 +1,7 @@
 use std::ffi::OsString;
 use std::fmt;
-use std::num::IntErrorKind;
 
-use envutil::Env;
+use envutil::{Cause, Env};
 
 pub struct Strict<'a> {
     env: &'a Env,
@@ -85,14 +84,15 @@ pub fn strict_duration_unit(
 }
 
 fn parse_int64(env: &Env, key: &str, default: i64) -> Result<i64, &'static str> {
-    let Some(text) = env.get(key).map_err(|_| "not valid UTF-8")? else {
-        return Ok(default);
-    };
-    text.parse()
-        .map_err(|error: std::num::ParseIntError| match error.kind() {
-            IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => "value out of range",
-            _ => "invalid syntax",
-        })
+    match env.int64(key) {
+        Ok(value) => Ok(value.unwrap_or(default)),
+        Err(envutil::Error::Invalid {
+            cause: Cause::Range,
+            ..
+        }) => Err("value out of range"),
+        Err(envutil::Error::Invalid { .. }) => Err("invalid syntax"),
+        Err(_) => Err("not valid UTF-8"),
+    }
 }
 
 impl<'a> Strict<'a> {

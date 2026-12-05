@@ -1,15 +1,17 @@
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use bytes::Bytes;
 use flate2::read::GzDecoder;
 use http::request::Parts;
 use http::{Method, Request, StatusCode};
+use http_body_util::Empty;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::health::Health;
 use crate::httpserver::{
-    Extra, Metrics, Reply, ReplyFuture, Responder, Router, RuntimeRoutes, raw_json,
+    Extra, Handler, Metrics, Reply, ReplyFuture, Responder, Router, RuntimeRoutes, raw_json,
 };
 use crate::secret::Secret;
 use crate::settings::LoggingSettings;
@@ -73,19 +75,21 @@ fn ready() -> Responder {
     Arc::new(|| -> ReplyFuture { Box::pin(async { raw_json(StatusCode::OK, READY.to_vec()) }) })
 }
 
-fn fixed(reply: Reply) -> ReplyFuture {
-    Box::pin(async move { reply })
+fn fixed(reply: Reply) -> Handler {
+    Box::new(move |_| -> ReplyFuture { Box::pin(async move { reply }) })
 }
 
 fn extra() -> Extra {
-    Arc::new(|parts: &Parts| -> Option<ReplyFuture> {
+    Arc::new(|parts: &Parts| -> Option<Handler> {
         if parts.method != Method::GET {
             return None;
         }
         match parts.uri.path() {
-            "/boom" => Some(Box::pin(async { panic!("fixture panic") })),
+            "/boom" => Some(Box::new(|_| -> ReplyFuture {
+                Box::pin(async { panic!("fixture panic") })
+            })),
             "/plain" => {
-                let mut reply = Reply::new(bytes::Bytes::from_static(b"ok"));
+                let mut reply = Reply::new(Bytes::from_static(b"ok"));
                 reply.headers_mut().insert(
                     http::header::CONTENT_TYPE,
                     http::HeaderValue::from_static("text/plain; charset=utf-8"),
@@ -148,7 +152,7 @@ fn router(name: &str) -> Router {
     }
 }
 
-fn request(row: &Value) -> Request<()> {
+fn request(row: &Value) -> Request<Empty<Bytes>> {
     let mut builder = Request::builder()
         .method(row["method"].as_str().expect("method"))
         .uri(row["path"].as_str().expect("path"));
@@ -157,7 +161,7 @@ fn request(row: &Value) -> Request<()> {
             builder = builder.header(name, value.as_str().expect("header"));
         }
     }
-    builder.body(()).expect("request")
+    builder.body(Empty::new()).expect("request")
 }
 
 fn header_map(reply: &Reply, sent_id: Option<&str>) -> Map<String, Value> {

@@ -101,7 +101,7 @@ impl Options {
             "worker" => text.clone_into(&mut self.worker),
             "startup-timeout" => {
                 let (negative, timeout) = goflag::parse_duration(text).ok_or(Invalid)?;
-                self.negative_timeout = negative && !timeout.is_zero();
+                self.negative_timeout = negative;
                 self.startup_timeout = timeout;
             }
             "version" => self.show_version = switch(value)?,

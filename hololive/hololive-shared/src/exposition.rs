@@ -1,4 +1,3 @@
-mod float;
 pub(crate) mod process;
 #[cfg(test)]
 mod tests;
@@ -14,8 +13,6 @@ use workercontract::{MetricFamily, MetricType, Registry};
 use crate::httpclientmetrics::Recorder;
 use crate::httpserver::{Exposition, Metrics};
 use crate::postgres::{Pool, PoolMetricKind};
-
-pub use self::float::format_float;
 
 const POOL_PREFIX: &str = "hololive_db_pool_";
 const LOGGING: [Metric<'static>; 3] = [
@@ -144,7 +141,7 @@ pub struct Families(BTreeMap<String, Family>);
 
 impl Families {
     pub fn add(&mut self, metric: Metric<'_>, labels: &[(&str, &str)], value: f64) {
-        self.add_text(metric, labels, &format_float(value));
+        self.add_text(metric, labels, &gotext::float::format_g(value));
     }
 
     pub fn add_count(&mut self, metric: Metric<'_>, labels: &[(&str, &str)], value: u64) {
@@ -168,12 +165,12 @@ impl Families {
             .copied()
             .chain([(f64::INFINITY, histogram.count)])
         {
-            let le = format_float(bound);
+            let le = gotext::float::format_g(bound);
             family
                 .samples
                 .push(format!("{}_bucket{open}le=\"{le}\"}} {count}", metric.name));
         }
-        let sum = format_float(histogram.sum);
+        let sum = gotext::float::format_g(histogram.sum);
         family
             .samples
             .push(format!("{}_sum{base} {sum}", metric.name));

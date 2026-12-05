@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::godur;
-
 const DEFAULT_VERSION: &str = "dev";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -97,5 +95,5 @@ fn alive_tasks() -> usize {
 
 pub fn round_to_second(elapsed: Duration) -> String {
     let seconds = (elapsed + Duration::from_millis(500)).as_secs();
-    godur::format(Duration::from_secs(seconds))
+    gotext::duration::format(Duration::from_secs(seconds))
 }

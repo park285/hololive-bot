@@ -115,7 +115,7 @@ impl Flags {
             let value = value.unwrap_or_default();
             let (negative, timeout) =
                 goflag::parse_duration(value).ok_or_else(|| bad_value(name, value))?;
-            self.negative_timeout = negative && !timeout.is_zero();
+            self.negative_timeout = negative;
             self.statement_timeout = Some(timeout);
             return Ok(());
         }

@@ -11,7 +11,6 @@ use hololive_process::goflag::{self, FlagError, Kind};
 use hololive_shared::database::{self, RuntimePool};
 use hololive_shared::entrypoint;
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::godur;
 use hololive_shared::health::Health;
 use tokio::time::{Instant, timeout_at};
 
@@ -76,7 +75,7 @@ impl Startup {
             }
             let (sign, timeout) =
                 goflag::parse_duration(value.unwrap_or_default()).ok_or(Invalid)?;
-            negative = sign && !timeout.is_zero();
+            negative = sign;
             startup.timeout = timeout;
             Ok::<(), Invalid>(())
         })
@@ -211,7 +210,7 @@ async fn build(
         .unwrap_or_else(|_| {
             Err(Failure::new(format!(
                 "collector runtime build exceeded the {} startup timeout",
-                godur::format(startup.timeout)
+                gotext::duration::format(startup.timeout)
             )))
         })
 }
