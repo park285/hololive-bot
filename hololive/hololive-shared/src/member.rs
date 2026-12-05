@@ -5,9 +5,14 @@ use std::time::{Duration, Instant};
 use crate::postgres::{self, FromSql, Pool, Querier, Row, Statement};
 use serde::Deserialize;
 use serde_json::Value;
+use time::Date;
+
+#[cfg(test)]
+mod tests;
 
 const ALL_MEMBERS: Statement = Statement::asset(include_str!("member/queries/get_all_members.sql"));
 const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_ORG: &str = "Hololive";
 
 #[derive(Debug)]
 pub enum Error {
@@ -33,22 +38,39 @@ impl std::error::Error for Error {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
-struct Aliases {
-    ko: Vec<String>,
-    ja: Vec<String>,
+pub struct Aliases {
+    pub ko: Vec<String>,
+    pub ja: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Member {
-    id: i32,
-    channel_id: String,
-    english_name: String,
-    japanese_name: String,
-    korean_name: String,
-    short_korean_name: String,
-    aliases: Vec<String>,
+impl Aliases {
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.ko.iter().chain(&self.ja).map(String::as_str)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Member {
+    pub id: i32,
+    pub channel_id: String,
+    pub name: String,
+    pub name_ja: String,
+    pub name_ko: String,
+    pub short_korean_name: String,
+    pub aliases: Aliases,
+    pub is_graduated: bool,
+    pub photo: String,
+    pub units: Vec<String>,
+    pub official_url: String,
+    pub org: String,
+    pub suborg: String,
+    pub sync_source: String,
+    pub chzzk_channel_id: String,
+    pub twitch_user_id: String,
+    pub birthday: Option<Date>,
+    pub debut_date: Option<Date>,
 }
 
 impl Member {
@@ -58,23 +80,67 @@ impl Member {
         Ok(Self {
             id: column(row, 0)?,
             channel_id: optional(row, 2)?,
-            english_name: column(row, 3)?,
-            japanese_name: optional(row, 4)?,
-            korean_name: optional(row, 5)?,
+            name: column(row, 3)?,
+            name_ja: optional(row, 4)?,
+            name_ko: optional(row, 5)?,
             short_korean_name: optional(row, 6)?,
-            aliases: aliases.ko.into_iter().chain(aliases.ja).collect(),
+            is_graduated: column(row, 8)?,
+            aliases,
+            photo: optional(row, 10)?,
+            org: column(row, 11)?,
+            suborg: optional(row, 12)?,
+            sync_source: column(row, 13)?,
+            twitch_user_id: optional(row, 14)?,
+            birthday: column(row, 15)?,
+            debut_date: column(row, 16)?,
+            official_url: optional(row, 17)?,
+            units: column(row, 18)?,
+            chzzk_channel_id: optional(row, 19)?,
         })
     }
 
-    fn names(&self) -> impl Iterator<Item = &str> {
+    pub fn display_name(&self) -> &str {
+        [&self.short_korean_name, &self.name_ko, &self.name]
+            .into_iter()
+            .find(|name| !name.is_empty())
+            .map_or("", String::as_str)
+    }
+
+    pub fn org(&self) -> &str {
+        if self.org.is_empty() {
+            DEFAULT_ORG
+        } else {
+            &self.org
+        }
+    }
+
+    pub fn qualified_name(&self) -> String {
+        format!("{} ({})", self.name, self.org())
+    }
+
+    pub fn identities(&self) -> impl Iterator<Item = &str> {
         [
-            self.english_name.as_str(),
-            &self.japanese_name,
-            &self.korean_name,
+            self.name.as_str(),
+            &self.name_ja,
+            &self.name_ko,
             &self.short_korean_name,
         ]
         .into_iter()
-        .chain(self.aliases.iter().map(String::as_str))
+        .chain(self.aliases.iter())
+    }
+
+    pub fn collab_label(member: Option<&Self>, official_name: &str) -> String {
+        member.map_or_else(
+            || official_name.to_owned(),
+            |member| {
+                first_non_empty([
+                    member.short_korean_name.as_str(),
+                    &member.name_ko,
+                    &member.name,
+                    official_name,
+                ])
+            },
+        )
     }
 }
 
@@ -87,7 +153,7 @@ fn optional(row: &Row, index: usize) -> Result<String, Error> {
     Ok(column::<Option<String>>(row, index)?.unwrap_or_default())
 }
 
-fn normalize(name: &str) -> String {
+pub fn normalize(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
@@ -100,53 +166,72 @@ fn first_non_empty<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
         .to_owned()
 }
 
+pub async fn load_all(pool: &Pool) -> Result<Vec<Member>, Error> {
+    let lease = pool
+        .acquire_until(Instant::now() + LOAD_TIMEOUT)
+        .await
+        .map_err(Error::Query)?;
+    let rows = lease.query(&ALL_MEMBERS, &[]).await.map_err(Error::Query)?;
+    rows.iter().map(Member::read).collect()
+}
+
+fn add_identities(identities: &mut HashMap<String, BTreeSet<String>>, member: &Member) {
+    for name in member.identities() {
+        let normalized = normalize(name);
+        if !normalized.is_empty() {
+            identities
+                .entry(normalized)
+                .or_default()
+                .insert(member.channel_id.clone());
+        }
+    }
+}
+
 #[derive(Debug, Default)]
-struct Roster {
-    by_channel: HashMap<String, Member>,
+pub struct Roster {
+    members: Vec<Member>,
+    by_channel: HashMap<String, usize>,
     identities: HashMap<String, BTreeSet<String>>,
 }
 
 impl Roster {
-    async fn load(pool: &Pool) -> Result<Self, Error> {
-        let lease = pool
-            .acquire_until(Instant::now() + LOAD_TIMEOUT)
-            .await
-            .map_err(Error::Query)?;
-        let rows = lease.query(&ALL_MEMBERS, &[]).await.map_err(Error::Query)?;
-        let mut roster = Self::default();
-        for row in &rows {
-            roster.add(Member::read(row)?);
-        }
-        Ok(roster)
-    }
-
-    fn add(&mut self, member: Member) {
-        if member.channel_id.is_empty() {
-            return;
-        }
-        for name in member.names() {
-            let normalized = normalize(name);
-            if !normalized.is_empty() {
-                self.identities
-                    .entry(normalized)
-                    .or_default()
-                    .insert(member.channel_id.clone());
+    pub fn new(members: Vec<Member>) -> Self {
+        let mut by_channel: HashMap<String, usize> = HashMap::new();
+        let mut identities = HashMap::new();
+        for (index, member) in members.iter().enumerate() {
+            if member.channel_id.is_empty() {
+                continue;
+            }
+            add_identities(&mut identities, member);
+            let representative = by_channel
+                .get(&member.channel_id)
+                .is_none_or(|&kept| member.id < members[kept].id);
+            if representative {
+                by_channel.insert(member.channel_id.clone(), index);
             }
         }
-        let representative = self
-            .by_channel
-            .get(&member.channel_id)
-            .is_none_or(|kept| member.id < kept.id);
-        if representative {
-            self.by_channel.insert(member.channel_id.clone(), member);
+        Self {
+            members,
+            by_channel,
+            identities,
         }
     }
 
-    fn find(&self, channel_id: &str) -> Option<&Member> {
-        self.by_channel.get(channel_id)
+    pub async fn load(pool: &Pool) -> Result<Self, Error> {
+        Ok(Self::new(load_all(pool).await?))
     }
 
-    fn resolve(&self, name: &str) -> Option<&str> {
+    pub fn members(&self) -> &[Member] {
+        &self.members
+    }
+
+    pub fn find(&self, channel_id: &str) -> Option<&Member> {
+        self.by_channel
+            .get(channel_id)
+            .and_then(|&index| self.members.get(index))
+    }
+
+    pub fn resolve(&self, name: &str) -> Option<&str> {
         let channels = self.identities.get(&normalize(name))?;
         let mut only = channels.iter();
         match (only.next(), only.next()) {
@@ -160,17 +245,22 @@ impl Roster {
         if channel_id == Some(host_channel_id) {
             return None;
         }
-        Some(
-            match channel_id.and_then(|channel_id| self.find(channel_id)) {
-                Some(member) => first_non_empty([
-                    member.short_korean_name.as_str(),
-                    &member.korean_name,
-                    &member.english_name,
-                    name,
-                ]),
-                None => name.to_owned(),
-            },
-        )
+        Some(Member::collab_label(
+            channel_id.and_then(|channel_id| self.find(channel_id)),
+            name,
+        ))
+    }
+
+    pub fn collab_names(&self, names: &[String], host_channel_id: &str) -> Vec<String> {
+        let host_channel_id = host_channel_id.trim();
+        let mut seen = HashSet::new();
+        names
+            .iter()
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+            .filter_map(|name| self.collab_name(name, host_channel_id))
+            .filter(|label| !label.is_empty() && seen.insert(label.clone()))
+            .collect()
     }
 }
 
@@ -202,7 +292,7 @@ impl Members {
             .await?
             .find(channel_id)
             .map_or_else(String::new, |member| {
-                first_non_empty([member.short_korean_name.as_str(), &member.korean_name])
+                first_non_empty([member.short_korean_name.as_str(), &member.name_ko])
             }))
     }
 
@@ -211,15 +301,6 @@ impl Members {
         names: &[String],
         host_channel_id: &str,
     ) -> Result<Vec<String>, Error> {
-        let roster = self.roster().await?;
-        let host_channel_id = host_channel_id.trim();
-        let mut seen = HashSet::new();
-        Ok(names
-            .iter()
-            .map(|name| name.trim())
-            .filter(|name| !name.is_empty())
-            .filter_map(|name| roster.collab_name(name, host_channel_id))
-            .filter(|label| !label.is_empty() && seen.insert(label.clone()))
-            .collect())
+        Ok(self.roster().await?.collab_names(names, host_channel_id))
     }
 }
