@@ -1,6 +1,6 @@
 use std::pin::{Pin, pin};
 
-use bytes::{Buf, Bytes, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
 use http::header::{CONTENT_ENCODING, CONTENT_TYPE, RETRY_AFTER};
 use http::{HeaderMap, Response, StatusCode};
@@ -42,15 +42,15 @@ fn body_error(action: &str, error: impl Into<BoxError>) -> CollectError {
     transport_error(action, error.as_ref())
 }
 
-async fn next_data<B>(body: &mut Pin<&mut B>) -> Option<Result<Bytes, B::Error>>
+async fn next_data<B>(body: &mut Pin<&mut B>) -> Option<Result<B::Data, B::Error>>
 where
     B: Body,
 {
     loop {
         match body.frame().await? {
             Ok(frame) => {
-                if let Ok(mut data) = frame.into_data() {
-                    return Some(Ok(data.copy_to_bytes(data.remaining())));
+                if let Ok(data) = frame.into_data() {
+                    return Some(Ok(data));
                 }
             }
             Err(error) => return Some(Err(error)),
@@ -63,14 +63,16 @@ where
     B: Body,
 {
     let mut collected = BytesMut::new();
-    while collected.len() <= limit {
+    while collected.len() < limit {
         match next_data(body).await {
-            Some(Ok(data)) => collected.extend_from_slice(&data),
+            Some(Ok(data)) => {
+                let wanted = data.remaining().min(limit - collected.len());
+                collected.put(data.take(wanted));
+            }
             Some(Err(error)) => return Err(error),
             None => break,
         }
     }
-    collected.truncate(limit);
     Ok(collected.freeze())
 }
 
@@ -81,7 +83,7 @@ where
     let mut drained = 0;
     while drained < MAX_DRAIN_BYTES {
         match next_data(body).await {
-            Some(Ok(data)) => drained += data.len(),
+            Some(Ok(data)) => drained += data.remaining(),
             Some(Err(_)) | None => return,
         }
     }
