@@ -4,12 +4,12 @@ use envutil::Env;
 use serde_json::{Value, json};
 
 use crate::failure::render;
+use crate::runtimepolicy;
 use crate::secret::Secret;
 use crate::settings::{
     ServerSettings, Strict, required_millis, required_positive_int, required_seconds,
     validate_server_transports,
 };
-use crate::{godur, runtimepolicy};
 
 const GOLDEN: &str = include_str!("../testdata/golden.jsonl");
 const KEY: &str = "CFGREC_VALUE";
@@ -133,7 +133,7 @@ fn replay(row: &Value) -> Value {
         "egress" | "require_role" | "ssl" | "base_url" | "holodex_key" => replay_policy(row),
         "duration" => {
             let nanos = row["nanos"].as_u64().expect("nanos");
-            json!({"text": godur::format(Duration::from_nanos(nanos))})
+            json!({"text": gotext::duration::format(Duration::from_nanos(nanos))})
         }
         _ => replay_env(row),
     }

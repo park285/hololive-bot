@@ -663,6 +663,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-alarm-worker"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-dbtest",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "hololive-api"
 version = "0.1.0"
 dependencies = [
@@ -683,6 +698,7 @@ dependencies = [
  "bytes",
  "envutil",
  "flate2",
+ "gotext",
  "healthprobe",
  "hololive-dbtest",
  "hololive-process",
@@ -744,6 +760,7 @@ dependencies = [
 name = "hololive-process"
 version = "0.1.0"
 dependencies = [
+ "gotext",
  "signal-hook",
 ]
 
@@ -758,6 +775,7 @@ dependencies = [
  "envutil",
  "flate2",
  "getrandom 0.4.3",
+ "gotext",
  "hmac",
  "hololive-process",
  "http",

@@ -4,18 +4,6 @@ mod tests;
 use std::fmt;
 use std::time::Duration;
 
-const NANOS_PER_UNIT: [(&str, u128); 8] = [
-    ("ns", 1),
-    ("us", 1_000),
-    ("\u{b5}s", 1_000),
-    ("\u{3bc}s", 1_000),
-    ("ms", 1_000_000),
-    ("s", 1_000_000_000),
-    ("m", 60_000_000_000),
-    ("h", 3_600_000_000_000),
-];
-const MAX_GO_DURATION_NANOS: u128 = i64::MAX.unsigned_abs() as u128;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Bool,
@@ -177,56 +165,6 @@ fn radix(digits: &str) -> (u32, &str) {
 }
 
 pub fn parse_duration(text: &str) -> Option<(bool, Duration)> {
-    let (negative, mut rest) = match text.as_bytes().first() {
-        Some(b'-') => (true, &text[1..]),
-        Some(b'+') => (false, &text[1..]),
-        _ => (false, text),
-    };
-    if rest == "0" {
-        return Some((negative, Duration::ZERO));
-    }
-    if rest.is_empty() {
-        return None;
-    }
-    let mut total: u128 = 0;
-    while !rest.is_empty() {
-        let number_end = rest
-            .find(|character: char| !character.is_ascii_digit() && character != '.')
-            .unwrap_or(rest.len());
-        let (number, tail) = rest.split_at(number_end);
-        let unit_end = tail
-            .find(|character: char| character.is_ascii_digit() || character == '.')
-            .unwrap_or(tail.len());
-        let (unit, next) = tail.split_at(unit_end);
-        total = total.checked_add(component_nanos(number, unit)?)?;
-        rest = next;
-    }
-    let nanos = u64::try_from(total)
-        .ok()
-        .filter(|_| total <= MAX_GO_DURATION_NANOS)?;
-    Some((negative, Duration::from_nanos(nanos)))
-}
-
-fn component_nanos(number: &str, unit: &str) -> Option<u128> {
-    let scale = NANOS_PER_UNIT
-        .iter()
-        .find_map(|(name, scale)| (*name == unit).then_some(*scale))?;
-    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
-    if (whole.is_empty() && fraction.is_empty())
-        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
-    }
-    let whole_nanos = if whole.is_empty() {
-        0
-    } else {
-        whole.parse::<u128>().ok()?.checked_mul(scale)?
-    };
-    let mut fraction_nanos: u128 = 0;
-    let mut divisor: u128 = 1;
-    for digit in fraction.bytes().take(18) {
-        fraction_nanos = fraction_nanos * 10 + u128::from(digit - b'0');
-        divisor *= 10;
-    }
-    whole_nanos.checked_add(fraction_nanos * scale / divisor)
+    let nanos = gotext::duration::parse(text)?;
+    Some((nanos < 0, Duration::from_nanos(nanos.unsigned_abs())))
 }

@@ -19,7 +19,7 @@ use tokio::time::Instant;
 use crate::exposition::Sources;
 use crate::health::Health;
 use crate::httpserver::serve::{MAX_METRICS_CONNECTIONS, resolve};
-use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
+use crate::httpserver::{Bound, Extra, Handler, ReplyFuture, Router, RuntimeRoutes};
 use crate::secret::Secret;
 use crate::settings::ServerSettings;
 
@@ -77,15 +77,17 @@ fn write(directory: &Path, name: &str, contents: &str) -> String {
 }
 
 fn slow(entered: Arc<Notify>) -> Extra {
-    Arc::new(move |parts: &Parts| -> Option<ReplyFuture> {
+    Arc::new(move |parts: &Parts| -> Option<Handler> {
         let entered = Arc::clone(&entered);
-        (parts.uri.path() == "/slow").then(|| -> ReplyFuture {
-            Box::pin(async move {
-                entered.notify_one();
-                tokio::time::sleep(Duration::from_secs(30)).await;
-                crate::httpserver::not_found()
-            })
-        })
+        (parts.uri.path() == "/slow").then(|| -> Handler { Box::new(|_| stall(entered)) })
+    })
+}
+
+fn stall(entered: Arc<Notify>) -> ReplyFuture {
+    Box::pin(async move {
+        entered.notify_one();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        crate::httpserver::not_found()
     })
 }
 
