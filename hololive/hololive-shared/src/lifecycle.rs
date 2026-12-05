@@ -8,7 +8,7 @@ use std::time::Duration;
 use hololive_process::signal::{ignored, reraise};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use tokio::signal::unix::{Signal, SignalKind, signal};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -56,13 +56,6 @@ impl Signals {
             () = interrupted(self.interrupt.as_mut()) => (SIGINT, "interrupt"),
         }
     }
-
-    fn escalate(mut self) {
-        tokio::spawn(async move {
-            let (raised, _) = self.next().await;
-            reraise(raised);
-        });
-    }
 }
 
 async fn interrupted(interrupt: Option<&mut Signal>) {
@@ -83,14 +76,26 @@ where
     Shutdown: FnOnce(Instant) -> Stopped,
     Stopped: Future<Output = Result<(), Failure>>,
 {
-    let mut signals = Signals::install().context("lifecycle: install signal handlers")?;
-    let outcome = run_until(options, async {
-        let (_, name) = signals.next().await;
-        name
+    let signals = Signals::install().context("lifecycle: install signal handlers")?;
+    let first = watch(signals);
+    run_until(options, async {
+        match first.await {
+            Ok(name) => name,
+            Err(_) => pending().await,
+        }
     })
-    .await;
-    signals.escalate();
-    outcome
+    .await
+}
+
+fn watch(mut signals: Signals) -> oneshot::Receiver<&'static str> {
+    let (first, received) = oneshot::channel();
+    tokio::spawn(async move {
+        let (_, name) = signals.next().await;
+        let _ = first.send(name);
+        let (raised, _) = signals.next().await;
+        reraise(raised);
+    });
+    received
 }
 
 pub async fn run_until<Start, OnSignal, Shutdown, Stopped>(
