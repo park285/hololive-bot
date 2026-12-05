@@ -288,3 +288,30 @@ async fn a_timed_out_callback_is_gone_when_the_run_returns() {
     assert_eq!(result.outcome, RunOutcome::CleanupTimedOut);
     assert_eq!(Arc::strong_count(&held), 1);
 }
+
+#[tokio::test]
+async fn dropping_the_run_aborts_its_callback() {
+    let lease = Fake::new(Renewal::Renewed);
+    let shutdown = CancellationToken::new();
+    let held = Arc::new(());
+    let captured = Arc::clone(&held);
+    let config = config();
+    let running = run(&config, &lease, &shutdown, |_| async move {
+        tokio::time::sleep(NEVER).await;
+        drop(captured);
+        Ok::<(), &str>(())
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), running)
+            .await
+            .is_err()
+    );
+    for _ in 0..10 {
+        if Arc::strong_count(&held) == 1 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(Arc::strong_count(&held), 1);
+    assert_eq!(lease.releases(), []);
+}
