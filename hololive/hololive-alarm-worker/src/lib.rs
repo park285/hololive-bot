@@ -5,6 +5,7 @@ pub mod dispatch;
 pub mod eventgrade;
 pub mod handoff;
 pub mod keys;
+pub mod kv;
 pub mod ledger;
 pub mod subscription;
 pub mod youtube;

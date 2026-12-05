@@ -1,39 +1,59 @@
 use std::fmt;
-use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hololive_shared::iris::Decision;
+use tokio::task::JoinError;
 
 use super::{Error, HandoffClaim, Store, StoredError};
 use crate::handoff::{Claims, Due, Ledger, LedgerError, Settlement};
+use crate::kv::{Kv, KvError};
 
 const MAX_ATTEMPTS: i32 = 3;
 const RETRY_STEP_SECONDS: u64 = 5;
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub trait Release: Send + Sync + 'static {
-    type Error: std::error::Error + Send + 'static;
-
-    fn release(&self, keys: Vec<String>) -> impl Future<Output = Result<(), Self::Error>> + Send;
-}
-
-pub struct Reconciled<R> {
+pub struct Reconciled<K> {
     store: Store,
-    release: R,
+    kv: Arc<K>,
 }
 
-impl<R> Reconciled<R> {
-    pub const fn new(store: Store, release: R) -> Self {
-        Self { store, release }
+impl<K> Reconciled<K> {
+    pub const fn new(store: Store, kv: Arc<K>) -> Self {
+        Self { store, kv }
+    }
+
+    fn store_until(&self, deadline: Instant) -> Store {
+        self.store
+            .clone()
+            .with_deadline(deadline.saturating_duration_since(Instant::now()))
     }
 }
 
 #[derive(Debug)]
-pub enum ReconcileError<E> {
-    Ledger(Error),
-    Unreleased(E),
+pub enum Unreleased {
+    Kv(KvError),
+    TimedOut,
+    Aborted(JoinError),
 }
 
-impl<E: fmt::Display> fmt::Display for ReconcileError<E> {
+impl fmt::Display for Unreleased {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Kv(error) => fmt::Display::fmt(error, f),
+            Self::TimedOut => write!(f, "release timed out after {RELEASE_TIMEOUT:?}"),
+            Self::Aborted(error) => write!(f, "release task ended: {error}"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ReconcileError {
+    Ledger(Error),
+    Unreleased(Unreleased),
+}
+
+impl fmt::Display for ReconcileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ledger(error) => fmt::Display::fmt(error, f),
@@ -45,22 +65,24 @@ impl<E: fmt::Display> fmt::Display for ReconcileError<E> {
     }
 }
 
-impl<E: std::error::Error + 'static> std::error::Error for ReconcileError<E> {
+impl std::error::Error for ReconcileError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Ledger(error) => Some(error),
-            Self::Unreleased(error) => Some(error),
+            Self::Unreleased(Unreleased::Kv(error)) => Some(error),
+            Self::Unreleased(Unreleased::Aborted(error)) => Some(error),
+            Self::Unreleased(Unreleased::TimedOut) => None,
         }
     }
 }
 
-impl<E: std::error::Error + Send + 'static> LedgerError for ReconcileError<E> {
+impl LedgerError for ReconcileError {
     fn rechecked(&self) -> bool {
         matches!(self, Self::Ledger(_))
     }
 }
 
-impl<E> From<Error> for ReconcileError<E> {
+impl From<Error> for ReconcileError {
     fn from(error: Error) -> Self {
         Self::Ledger(error)
     }
@@ -78,9 +100,20 @@ fn stored(decision: &Decision) -> StoredError {
     )
 }
 
-impl<R: Release> Ledger for Reconciled<R> {
+async fn release<K: Kv>(kv: Arc<K>, keys: Vec<String>) -> Result<(), Unreleased> {
+    let detached =
+        tokio::spawn(async move { tokio::time::timeout(RELEASE_TIMEOUT, kv.delete(&keys)).await });
+    match detached.await {
+        Ok(Ok(Ok(_))) => Ok(()),
+        Ok(Ok(Err(error))) => Err(Unreleased::Kv(error)),
+        Ok(Err(_)) => Err(Unreleased::TimedOut),
+        Err(error) => Err(Unreleased::Aborted(error)),
+    }
+}
+
+impl<K: Kv> Ledger for Reconciled<K> {
     type Claim = HandoffClaim;
-    type Error = ReconcileError<R::Error>;
+    type Error = ReconcileError;
 
     fn name(&self) -> &'static str {
         "alarm dispatch"
@@ -90,10 +123,13 @@ impl<R: Release> Ledger for Reconciled<R> {
         &self,
         limit: usize,
         soft_claim: Duration,
-        _deadline: Instant,
+        deadline: Instant,
     ) -> Claims<Self> {
         let limit = u32::try_from(limit).unwrap_or(u32::MAX);
-        Ok(self.store.claim_handoff_due(limit, soft_claim).await?)
+        Ok(self
+            .store_until(deadline)
+            .claim_handoff_due(limit, soft_claim)
+            .await?)
     }
 
     fn due(&self, claim: &HandoffClaim) -> Due {
@@ -113,7 +149,7 @@ impl<R: Release> Ledger for Reconciled<R> {
     ) -> Result<(), Self::Error> {
         let decision = settlement.decision;
         let error = stored(decision);
-        let store = &self.store;
+        let store = self.store_until(settlement.deadline);
         let settled = match decision {
             Decision::Complete => store.complete_handoff(claim).await,
             Decision::Reschedule => {
@@ -126,24 +162,15 @@ impl<R: Release> Ledger for Reconciled<R> {
                     .reissue_after_handoff(claim, retry_after(claim), &error)
                     .await
             }
-            Decision::Exhausted => return self.dead_letter(claim, &error).await,
+            Decision::Exhausted => {
+                let keys = store.dlq_after_handoff(claim, &error).await?;
+                return release(Arc::clone(&self.kv), keys)
+                    .await
+                    .map_err(ReconcileError::Unreleased);
+            }
             Decision::RoomNotJoined => store.room_not_joined_after_handoff(claim, &error).await,
             Decision::Quarantine { .. } => store.quarantine_after_handoff(claim, &error).await,
         };
         Ok(settled?)
-    }
-}
-
-impl<R: Release> Reconciled<R> {
-    async fn dead_letter(
-        &self,
-        claim: &HandoffClaim,
-        error: &StoredError,
-    ) -> Result<(), ReconcileError<R::Error>> {
-        let keys = self.store.dlq_after_handoff(claim, error).await?;
-        self.release
-            .release(keys)
-            .await
-            .map_err(ReconcileError::Unreleased)
     }
 }
