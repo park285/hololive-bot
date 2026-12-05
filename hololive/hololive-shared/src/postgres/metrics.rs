@@ -221,7 +221,8 @@ impl Drop for Attempt<'_> {
 }
 
 fn float(value: u64) -> f64 {
-    let high = (value >> 32) as u32;
-    let low = value as u32;
+    let [h0, h1, h2, h3, l0, l1, l2, l3] = value.to_be_bytes();
+    let high = u32::from_be_bytes([h0, h1, h2, h3]);
+    let low = u32::from_be_bytes([l0, l1, l2, l3]);
     f64::from(high).mul_add(4_294_967_296.0, f64::from(low))
 }
