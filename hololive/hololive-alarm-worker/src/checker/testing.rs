@@ -1,0 +1,297 @@
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use hololive_dbtest::TestDatabase;
+use hololive_shared::holodex;
+use hololive_shared::postgres::{Pool, Querier, Row, Statement, ToSql};
+use hololive_shared::rfc3339::Timestamp;
+use time::OffsetDateTime;
+
+use super::dedup::{Dedup, Hashes};
+use super::holodex::LiveSource;
+use super::metrics::Metrics;
+use super::scan::Shared;
+use super::sessions::Sessions;
+use super::targets::Subscribers;
+use crate::dispatch::payload::{Channel, Stream};
+use crate::kv::memory::MemoryKv;
+use crate::kv::{Kv, KvError};
+use crate::ledger::Store;
+
+type Hash = HashMap<String, String>;
+
+pub fn at(text: &str) -> OffsetDateTime {
+    Timestamp::parse(text).expect("fixture timestamp").get()
+}
+
+pub fn stream(id: &str, status: &str, start: OffsetDateTime) -> Stream {
+    let channel = Channel {
+        id: "UCchannel".to_owned(),
+        name: "Channel".to_owned(),
+        ..Channel::default()
+    };
+    Stream {
+        id: id.to_owned(),
+        title: format!("title {id}"),
+        channel_id: channel.id.clone(),
+        channel_name: channel.name.clone(),
+        status: status.to_owned(),
+        start_scheduled: Timestamp::new(start),
+        channel: Some(channel),
+        ..Stream::default()
+    }
+}
+
+pub fn upcoming(id: &str, start: OffsetDateTime) -> Stream {
+    stream(id, "upcoming", start)
+}
+
+#[derive(Default)]
+pub struct TestKv {
+    pub kv: MemoryKv,
+    hashes: Mutex<HashMap<String, Hash>>,
+    failing: AtomicBool,
+}
+
+impl TestKv {
+    pub fn fail(&self, failing: bool) {
+        self.kv.fail(failing);
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    pub fn hash(&self, key: &str) -> Hash {
+        self.lock().get(key).cloned().unwrap_or_default()
+    }
+
+    pub fn value(&self, key: &str) -> Option<String> {
+        self.kv.value(key)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Hash>> {
+        self.hashes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn check(&self) -> Result<(), KvError> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(KvError::new("test kv is failing"));
+        }
+        Ok(())
+    }
+}
+
+impl Kv for TestKv {
+    fn set_nx(
+        &self,
+        key: &str,
+        value: &str,
+        ttl: Duration,
+    ) -> impl Future<Output = Result<bool, KvError>> + Send {
+        self.kv.set_nx(key, value, ttl)
+    }
+
+    fn set(
+        &self,
+        key: &str,
+        value: &str,
+        ttl: Duration,
+    ) -> impl Future<Output = Result<(), KvError>> + Send {
+        self.kv.set(key, value, ttl)
+    }
+
+    fn get_many(
+        &self,
+        keys: &[String],
+    ) -> impl Future<Output = Result<Vec<Option<String>>, KvError>> + Send {
+        self.kv.get_many(keys)
+    }
+
+    fn delete(&self, keys: &[String]) -> impl Future<Output = Result<u64, KvError>> + Send {
+        if self.check().is_ok() {
+            let mut hashes = self.lock();
+            for key in keys {
+                hashes.remove(key);
+            }
+        }
+        self.kv.delete(keys)
+    }
+
+    fn pop_wait(
+        &self,
+        queue: &str,
+        timeout: Duration,
+    ) -> impl Future<Output = Result<Option<String>, KvError>> + Send {
+        self.kv.pop_wait(queue, timeout)
+    }
+}
+
+impl Hashes for TestKv {
+    fn hash_all(&self, keys: &[String]) -> impl Future<Output = Result<Vec<Hash>, KvError>> + Send {
+        std::future::ready(
+            self.check()
+                .map(|()| keys.iter().map(|key| self.hash(key)).collect()),
+        )
+    }
+
+    fn hash_merge(
+        &self,
+        key: &str,
+        fields: &[(String, String)],
+        _ttl: Duration,
+    ) -> impl Future<Output = Result<(), KvError>> + Send {
+        std::future::ready(self.check().map(|()| {
+            self.lock()
+                .entry(key.to_owned())
+                .or_default()
+                .extend(fields.iter().cloned());
+        }))
+    }
+}
+
+pub const ROLE: &str = "hololive_alarm_worker";
+pub const MEKPARK: &str = "UC3OH5FKQ3qtl4uRme_vZTgA";
+
+const SUBSCRIBE: Statement = Statement::asset(
+    "INSERT INTO alarms (room_id, user_id, channel_id, alarm_types, host_id, created_at)
+     VALUES ($1, 'user', $2, $3::text[]::alarm_type[], $4, now() + make_interval(secs => (SELECT count(*) FROM alarms)))",
+);
+
+#[derive(Clone, Copy)]
+pub struct Alarm<'a> {
+    pub room: &'a str,
+    pub channel: &'a str,
+    pub types: &'a [&'a str],
+    pub host: &'a str,
+}
+
+impl<'a> Alarm<'a> {
+    pub const fn live(room: &'a str, channel: &'a str) -> Self {
+        Self {
+            room,
+            channel,
+            types: &["LIVE"],
+            host: "",
+        }
+    }
+}
+
+pub struct Database {
+    pub db: TestDatabase,
+    pub pool: Pool,
+}
+
+impl Database {
+    pub async fn new() -> Self {
+        let db = TestDatabase::new().await;
+        let pool = db.open_role_pool(ROLE).await;
+        Self { db, pool }
+    }
+
+    pub async fn exec(&self, sql: &'static str, params: &[&(dyn ToSql + Sync)]) -> u64 {
+        self.db
+            .pool()
+            .acquire()
+            .await
+            .expect("admin lease")
+            .execute(&Statement::asset(sql), params)
+            .await
+            .unwrap_or_else(|error| panic!("admin execute {sql}: {error}"))
+    }
+
+    pub async fn rows(&self, sql: &'static str, params: &[&(dyn ToSql + Sync)]) -> Vec<Row> {
+        self.db
+            .pool()
+            .acquire()
+            .await
+            .expect("admin lease")
+            .query(&Statement::asset(sql), params)
+            .await
+            .unwrap_or_else(|error| panic!("admin query {sql}: {error}"))
+    }
+
+    pub async fn subscribe(&self, alarms: &[Alarm<'_>]) {
+        let lease = self.db.pool().acquire().await.expect("admin lease");
+        for alarm in alarms {
+            let types: Vec<String> = alarm.types.iter().map(|kind| (*kind).to_owned()).collect();
+            lease
+                .execute(
+                    &SUBSCRIBE,
+                    &[&alarm.room, &alarm.channel, &types, &alarm.host],
+                )
+                .await
+                .expect("subscribe room");
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct FakeHolodex {
+    streams: Mutex<Vec<Stream>>,
+    calls: Mutex<Vec<Vec<String>>>,
+    delay: Mutex<Duration>,
+    failing: AtomicBool,
+}
+
+fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl FakeHolodex {
+    pub fn set(&self, streams: Vec<Stream>) {
+        *guard(&self.streams) = streams;
+    }
+
+    pub fn delay(&self, delay: Duration) {
+        *guard(&self.delay) = delay;
+    }
+
+    pub fn fail(&self, failing: bool) {
+        self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    pub fn calls(&self) -> Vec<Vec<String>> {
+        guard(&self.calls).clone()
+    }
+}
+
+impl LiveSource for FakeHolodex {
+    fn live_status(
+        &self,
+        channels: &[String],
+    ) -> impl Future<Output = Result<Vec<Stream>, holodex::Error>> + Send {
+        guard(&self.calls).push(channels.to_vec());
+        let delay = *guard(&self.delay);
+        let outcome = if self.failing.load(Ordering::SeqCst) {
+            Err(holodex::Error::CircuitOpen)
+        } else {
+            Ok(guard(&self.streams).clone())
+        };
+        async move {
+            tokio::time::sleep(delay).await;
+            outcome
+        }
+    }
+}
+
+impl<T: LiveSource> LiveSource for Arc<T> {
+    fn live_status(
+        &self,
+        channels: &[String],
+    ) -> impl Future<Output = Result<Vec<Stream>, holodex::Error>> + Send {
+        T::live_status(self, channels)
+    }
+}
+
+pub fn shared(pool: &Pool, kv: Arc<TestKv>) -> Shared<TestKv> {
+    Shared {
+        dedup: Dedup::new(kv),
+        subscribers: Subscribers::new(pool.clone()),
+        sessions: Sessions::new(pool.clone()),
+        ledger: Store::new(pool.clone()),
+        metrics: Arc::new(Metrics::default()),
+        tiers: Mutex::default(),
+        unstaged: Mutex::default(),
+    }
+}

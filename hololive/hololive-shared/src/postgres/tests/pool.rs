@@ -37,6 +37,31 @@ async fn ordinary_acquires_leave_reserved_capacity_for_control() {
     assert!((support::metric(&pool, "acquires_total", None) - 4.0).abs() < f64::EPSILON);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acquire_until_bounds_the_wait_and_hands_the_deadline_to_the_lease() {
+    let mut options = support::options();
+    options.pool.max_conns = 1;
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    let held = pool.acquire().await.expect("held");
+    let started = Instant::now();
+    assert!(matches!(
+        pool.acquire_until(started + Duration::from_millis(300))
+            .await,
+        Err(Error::DeadlineExceeded)
+    ));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    drop(held);
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let lease = pool.acquire_until(deadline).await.expect("free slot");
+    tokio::time::sleep_until(deadline.into()).await;
+    assert!(matches!(
+        lease.query(&BACKEND, &[]).await,
+        Err(Error::DeadlineExceeded)
+    ));
+}
+
 fn reserved_lane_options(timeout: Duration) -> crate::postgres::Options {
     let mut options = support::options();
     options.pool.max_conns = 2;

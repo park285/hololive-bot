@@ -14,8 +14,21 @@ use http::request::Parts;
 use http::{Method, StatusCode};
 use time::OffsetDateTime;
 
+mod consume;
+mod finalize;
+mod observation;
+mod runner;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod testsupport;
+
+pub use consume::{ApplyError, ConsumeError, Consumed, Stop, consume};
+pub use finalize::{
+    FinalizeError, Pending, Published, Rejection, decide, pending, publish, settle,
+};
+pub use observation::Rejected;
+pub use runner::run;
 
 const REGISTER: Statement = Statement::asset(include_str!("eventgrade/queries/register.sql"));
 const REGISTER_DEADLINE: Duration = Duration::from_secs(10);
@@ -67,10 +80,9 @@ impl Repository {
     }
 
     async fn persist(&self, request: &EventGradeRequest) -> Result<Option<Row>, postgres::Error> {
-        let deadline = Instant::now() + self.deadline;
-        let mut lease = until(deadline, Box::pin(self.pool.acquire())).await?;
-        lease.set_deadline(deadline);
-        lease
+        self.pool
+            .acquire_until(Instant::now() + self.deadline)
+            .await?
             .query_opt(
                 &REGISTER,
                 &[
@@ -82,15 +94,6 @@ impl Repository {
             )
             .await
     }
-}
-
-async fn until<T>(
-    deadline: Instant,
-    acquire: impl Future<Output = Result<T, postgres::Error>>,
-) -> Result<T, postgres::Error> {
-    tokio::time::timeout_at(deadline.into(), acquire)
-        .await
-        .unwrap_or(Err(postgres::Error::DeadlineExceeded))
 }
 
 impl Register for Repository {

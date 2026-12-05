@@ -15,13 +15,16 @@ envutil = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a
 gotext = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
+iris-client = { git = "https://github.com/park285/iris-client-go.git", rev = "e9842814b86d46c062d85db4a5f4226dd0e900b9" }
 healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 httputil = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
+kakaoformat = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 logging = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"
 flate2 = "1.1.11"
@@ -33,15 +36,19 @@ hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
+icu_normalizer = "2.4.0"
 hyper = { version = "1.13.0", default-features = false }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 listenfd = "1.0.2"
+minijinja = { version = "3.1.0", features = ["serde", "fuel"] }
 stringprep = "0.1.5"
 subtle = "2.6.1"
 tempfile = "3.27.0"
 deadpool = { version = "0.13.1", default-features = false, features = ["managed", "rt_tokio_1"] }
 deadpool-postgres = { version = "0.15.0", default-features = false, features = ["rt_tokio_1"] }
+percent-encoding = "2.3.2"
 postgres-protocol = "0.6.13"
+regex = "1.13.2"
 rustix = { version = "1.1.6", default-features = false, features = ["std"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 rustls-platform-verifier = "0.7.1"

@@ -7,7 +7,10 @@ pub mod health;
 pub mod holodex;
 pub mod httpclientmetrics;
 pub mod httpserver;
+pub mod iris;
+pub mod kakaoroom;
 pub mod lifecycle;
+pub mod mekparkhost;
 pub mod migration;
 pub mod panicguard;
 pub mod postgres;
@@ -18,8 +21,10 @@ pub mod secret;
 pub mod settings;
 pub mod sqlsplit;
 pub mod strictjson;
+pub mod template;
 #[cfg(any(test, feature = "testing"))]
 pub mod testdb;
 #[cfg(any(test, feature = "testing"))]
 pub mod testvalkey;
 pub mod valkey;
+pub mod xspaces;

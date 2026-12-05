@@ -1,4 +1,6 @@
+mod cache;
 mod envload;
+mod iris;
 mod logging;
 mod postgres;
 mod providers;
@@ -8,9 +10,11 @@ mod strict;
 mod tests;
 
 pub use self::logging::{LogLevel, LoggingSettings};
+pub use cache::CacheSettings;
 pub use envload::{
     comma_separated, dot_env, required_millis, required_positive_int, required_seconds,
 };
+pub use iris::IrisSettings;
 pub use postgres::PostgresSettings;
 pub use providers::{
     HOLODEX_DEFAULT_BASE_URL, HOLODEX_DEFAULT_TIMEOUT, OFFICIAL_SCHEDULE_DEFAULT_BASE_URL,

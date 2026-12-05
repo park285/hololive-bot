@@ -1,0 +1,206 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use time::OffsetDateTime;
+use tokio::sync::Notify;
+
+use super::{Notifier, SendResult, validate};
+use crate::checker::dedup::Dedup;
+use crate::checker::policy::Policy;
+use crate::checker::testing::{Database, TestKv, at, stream, upcoming};
+use crate::checker::{Clock, Error};
+use crate::dispatch::payload::{Broadcast, Stream};
+use crate::keys::{self, Category};
+use crate::ledger::{Notification, Publisher, Store};
+
+const NOW: &str = "2026-05-24T10:00:00Z";
+const START: &str = "2026-05-24T10:05:00Z";
+
+fn notification(room: &str, stream: Stream, minutes: i64) -> Notification {
+    Notification {
+        room_id: room.to_owned(),
+        users: Vec::new(),
+        broadcast: Broadcast {
+            channel: stream.channel.clone(),
+            stream: Some(stream),
+            minutes_until: minutes,
+            ..Broadcast::default()
+        },
+    }
+}
+
+struct Harness {
+    database: Database,
+    kv: Arc<TestKv>,
+    wake: Arc<Notify>,
+}
+
+impl Harness {
+    async fn new() -> Self {
+        Self {
+            database: Database::new().await,
+            kv: Arc::new(TestKv::default()),
+            wake: Arc::new(Notify::new()),
+        }
+    }
+
+    fn notifier(&self, now: OffsetDateTime) -> Notifier<TestKv> {
+        let ledger = Store::new(self.database.pool.clone());
+        let publisher = Publisher::new(ledger, Arc::clone(&self.wake), 100);
+        Notifier::new(
+            Dedup::new(Arc::clone(&self.kv)),
+            publisher,
+            Clock::paused(now),
+        )
+    }
+
+    async fn claim_keys(&self) -> Vec<Vec<String>> {
+        self.database
+            .rows(
+                "SELECT claim_keys FROM alarm_dispatch_deliveries ORDER BY id",
+                &[],
+            )
+            .await
+            .iter()
+            .map(|row| row.get(0))
+            .collect()
+    }
+
+    async fn woken(&self) -> bool {
+        tokio::time::timeout(Duration::ZERO, self.wake.notified())
+            .await
+            .is_ok()
+    }
+}
+
+fn expected_keys(room: &str, video: &str) -> Vec<String> {
+    let start = at(START);
+    let category = Category::before_start(&[5, 3, 1], 5);
+    let event = keys::Event {
+        room_id: room,
+        channel_id: "UCchannel",
+        stream_id: video,
+        title: &format!("title {video}"),
+    };
+    vec![
+        keys::claim(room, video, Some(start), category),
+        event.claim(Some(start), category),
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claimed_notification_is_published_once_with_its_claim_keys() {
+    let harness = Harness::new().await;
+    let notifier = harness.notifier(at(NOW));
+    let policy = Policy::default();
+    let item = notification("room-a", upcoming("v1", at(START)), 5);
+    let (result, error) = notifier.send(vec![item.clone()], &policy).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(
+        result,
+        SendResult {
+            sent: 1,
+            skipped: 0,
+            failed: 0
+        }
+    );
+    assert!(harness.woken().await);
+    let claimed = expected_keys("room-a", "v1");
+    assert_eq!(harness.claim_keys().await, vec![claimed.clone()]);
+    for key in &claimed {
+        assert_eq!(harness.kv.value(key).as_deref(), Some("1"));
+    }
+    assert_eq!(
+        harness
+            .kv
+            .hash(&keys::notified("v1"))
+            .get("5")
+            .map(String::as_str),
+        Some("1")
+    );
+    let (again, error) = notifier.send(vec![item], &policy).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(
+        again,
+        SendResult {
+            sent: 0,
+            skipped: 1,
+            failed: 0
+        }
+    );
+    assert_eq!(harness.claim_keys().await.len(), 1);
+    assert!(!harness.woken().await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_checkers_racing_on_the_same_notification_publish_it_once() {
+    let harness = Harness::new().await;
+    let (first, second) = (harness.notifier(at(NOW)), harness.notifier(at(NOW)));
+    let policy = Policy::default();
+    let item = notification("room-a", upcoming("v1", at(START)), 5);
+    let ((left, left_error), (right, right_error)) = tokio::join!(
+        first.send(vec![item.clone()], &policy),
+        second.send(vec![item], &policy)
+    );
+    assert!(left_error.is_none() && right_error.is_none());
+    assert_eq!(
+        (left.sent + right.sent, left.skipped + right.skipped),
+        (1, 1)
+    );
+    assert_eq!(harness.claim_keys().await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn started_upcoming_and_invalid_notifications_are_not_published() {
+    let harness = Harness::new().await;
+    let notifier = harness.notifier(at(NOW));
+    let started = notification("room-a", upcoming("v-old", at("2026-05-24T09:59:00Z")), 5);
+    let blank_room = notification(" ", upcoming("v2", at(START)), 5);
+    let (result, error) = notifier
+        .send(vec![started, blank_room], &Policy::default())
+        .await;
+    assert_eq!(
+        result,
+        SendResult {
+            sent: 0,
+            skipped: 1,
+            failed: 1
+        }
+    );
+    assert!(
+        matches!(
+            error,
+            Some(Error::Identity {
+                field: "room id",
+                problem: "is empty"
+            })
+        ),
+        "{error:?}"
+    );
+    assert_eq!(harness.claim_keys().await, Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn validation_rejects_disagreeing_and_oversized_identities() {
+    let problem = |item: &Notification| match validate(item) {
+        Ok(()) => None,
+        Err(Error::Identity { field, problem }) => Some((field, problem)),
+        Err(other) => panic!("unexpected {other}"),
+    };
+    let mut item = notification("room-a", stream("v1", "live", at(START)), 5);
+    assert_eq!(problem(&item), None);
+    if let Some(channel) = item.broadcast.channel.as_mut() {
+        channel.id = "UCother".to_owned();
+    }
+    assert_eq!(problem(&item), Some(("channel ids", "disagree")));
+    let long = notification(&"r".repeat(101), upcoming("v1", at(START)), 5);
+    assert_eq!(problem(&long), Some(("room id", "is too long")));
+    let mut padded = notification("room-a", upcoming("v1", at(START)), 5);
+    if let Some(stream) = padded.broadcast.stream.as_mut() {
+        stream.id = " v1".to_owned();
+    }
+    assert_eq!(
+        problem(&padded),
+        Some(("stream id", "has surrounding whitespace"))
+    );
+}

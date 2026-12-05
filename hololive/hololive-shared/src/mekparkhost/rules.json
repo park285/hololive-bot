@@ -1,0 +1,84 @@
+{
+  "version": "2026-09-26.1",
+  "units": {
+    "unit-b": {
+      "channel_id": "UC3OH5FKQ3qtl4uRme_vZTgA"
+    },
+    "achrora": {
+      "channel_id": "UChpRPsAeSZn5DistGacR3iA"
+    }
+  },
+  "members": [
+    {
+      "id": "kiyosumi-lyra",
+      "unit": "unit-b",
+      "name": "라이라",
+      "full_name": "清澄ライラ",
+      "given_name": "ライラ"
+    },
+    {
+      "id": "reimei-mira",
+      "unit": "unit-b",
+      "name": "미라",
+      "full_name": "玲銘ミラ",
+      "given_name": "ミラ"
+    },
+    {
+      "id": "rumigaki-rirara",
+      "unit": "achrora",
+      "name": "리라라",
+      "full_name": "琉海垣りらら",
+      "given_name": "りらら",
+      "tags": [
+        "#りららだいびんぐ",
+        "#きりとりらら"
+      ]
+    },
+    {
+      "id": "sumishio-sayana",
+      "unit": "achrora",
+      "name": "사야나",
+      "full_name": "墨汐さやな",
+      "given_name": "さやな",
+      "tags": [
+        "#さやな時間",
+        "#さやなカット"
+      ],
+      "series_tokens": [
+        "あさやなストレッチ夏"
+      ]
+    },
+    {
+      "id": "yoinagi-neon",
+      "unit": "unit-b",
+      "name": "네온",
+      "full_name": "宵凪ネオン",
+      "given_name": "ネオン"
+    },
+    {
+      "id": "yuikawa-hinami",
+      "unit": "achrora",
+      "name": "히나미",
+      "full_name": "由比河ひなみ",
+      "given_name": "ひなみ",
+      "tags": [
+        "#ひなみ通信",
+        "#ぴよつまみ"
+      ]
+    }
+  ],
+  "roles": [
+    "視点",
+    "パート",
+    "の枠"
+  ],
+  "role_prefixes": [
+    "メン限"
+  ],
+  "pairs": [
+    {
+      "left": "rumigaki-rirara",
+      "right": "reimei-mira"
+    }
+  ]
+}

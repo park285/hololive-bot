@@ -4,20 +4,20 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS Workers, LastTick, LeaseTTL, StaleAfter
 VARIABLES clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet,
           pc, claimClock, unitLock, calls, invalidBegin, invalidSettlement,
-          version, nextAt, snapVersion, futureRetryClaimed
+          version, nextAt, snapVersion, futureRetryClaimed, invalidRelease
 
 vars == <<clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet,
           pc, claimClock, unitLock, calls, invalidBegin, invalidSettlement,
-          version, nextAt, snapVersion, futureRetryClaimed>>
+          version, nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
 
-rowVars == <<version, nextAt, snapVersion, futureRetryClaimed>>
+rowVars == <<version, nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
 
 Init == /\ clock = 0 /\ status = "retry" /\ lockedBy = "" /\ expiresAt = 0
         /\ sendingStartedAt = 0 /\ sentAtSet = FALSE
         /\ pc = [w \in Workers |-> "ready"] /\ claimClock = [w \in Workers |-> 0]
         /\ unitLock = "" /\ calls = {} /\ invalidBegin = FALSE /\ invalidSettlement = FALSE
         /\ version = 0 /\ nextAt = 0 /\ snapVersion = [w \in Workers |-> 0]
-        /\ futureRetryClaimed = FALSE
+        /\ futureRetryClaimed = FALSE /\ invalidRelease = FALSE
 
 ClockTick == /\ clock < LastTick /\ clock' = clock + 1
              /\ UNCHANGED <<status, lockedBy, expiresAt, sendingStartedAt, sentAtSet, pc,
@@ -29,7 +29,7 @@ ClaimSnapshot(w) == /\ pc[w] = "ready" /\ status \in {"pending", "retry"}
                     /\ snapVersion' = [snapVersion EXCEPT ![w] = version]
                     /\ UNCHANGED <<clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet,
                                    claimClock, unitLock, calls, invalidBegin, invalidSettlement>>
-                    /\ UNCHANGED <<version, nextAt, futureRetryClaimed>>
+                    /\ UNCHANGED <<version, nextAt, futureRetryClaimed, invalidRelease>>
 
 SampleClaimClock(w) == /\ pc[w] = "snapshot"
                        /\ claimClock' = [claimClock EXCEPT ![w] = clock]
@@ -59,7 +59,7 @@ ClaimDue(w) == /\ pc[w] = "picked" /\ unitLock = w /\ ClaimableAt(w)
                /\ version' = version + 1
                /\ futureRetryClaimed' = (futureRetryClaimed \/ (version # snapVersion[w] /\ nextAt > claimClock[w]))
                /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, claimClock, calls, invalidBegin, invalidSettlement>>
-               /\ UNCHANGED <<nextAt, snapVersion>>
+               /\ UNCHANGED <<nextAt, snapVersion, invalidRelease>>
 
 SkipUnclaimable(w) == /\ pc[w] = "picked" /\ unitLock = w /\ ~ClaimableAt(w)
                       /\ unitLock' = "" /\ pc' = [pc EXCEPT ![w] = "done"]
@@ -73,7 +73,7 @@ BeginSendRequest(w) == /\ pc[w] = "claimed" /\ unitLock = ""
                        /\ pc' = [pc EXCEPT ![w] = "authorized"]
                        /\ invalidBegin' = (lockedBy # w \/ expiresAt <= clock \/ status # "leased")
                        /\ UNCHANGED <<clock, lockedBy, sentAtSet, claimClock, unitLock, calls, invalidSettlement>>
-                       /\ version' = version + 1 /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed>>
+                       /\ version' = version + 1 /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
 
 SendPinnedRequest(w) == /\ pc[w] = "authorized" /\ calls' = calls \cup {w}
                         /\ pc' = [pc EXCEPT ![w] = "sentRequest"]
@@ -87,25 +87,35 @@ MarkSent(w) == /\ pc[w] = "sentRequest" /\ unitLock = ""
                /\ pc' = [pc EXCEPT ![w] = "done"]
                /\ invalidSettlement' = (lockedBy # w \/ status # "sending")
                /\ UNCHANGED <<clock, sendingStartedAt, claimClock, unitLock, calls, invalidBegin>>
-               /\ version' = version + 1 /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed>>
+               /\ version' = version + 1 /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
+
+ReleaseLeased(w) == /\ pc[w] = "claimed" /\ status = "leased" /\ lockedBy = w
+                    /\ status' = "retry" /\ lockedBy' = "" /\ expiresAt' = 0
+                    /\ nextAt' = clock /\ version' = version + 1
+                    /\ pc' = [pc EXCEPT ![w] = "done"]
+                    /\ invalidRelease' = (lockedBy # w \/ status # "leased")
+                    /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, claimClock, unitLock,
+                                   calls, invalidBegin, invalidSettlement>>
+                    /\ UNCHANGED <<snapVersion, futureRetryClaimed>>
 
 RecoverExpiredLeased == /\ unitLock = "" /\ status = "leased" /\ expiresAt < clock
                         /\ status' = "retry" /\ lockedBy' = "" /\ expiresAt' = 0
                         /\ nextAt' = clock /\ version' = version + 1
                         /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, pc, claimClock, unitLock,
                                        calls, invalidBegin, invalidSettlement>>
-                        /\ UNCHANGED <<snapVersion, futureRetryClaimed>>
+                        /\ UNCHANGED <<snapVersion, futureRetryClaimed, invalidRelease>>
 
 QuarantineStaleSending == /\ status = "sending" /\ clock > sendingStartedAt + StaleAfter
                           /\ status' = "quarantined" /\ lockedBy' = "" /\ expiresAt' = 0
                           /\ version' = version + 1
                           /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, pc, claimClock, unitLock,
                                          calls, invalidBegin, invalidSettlement>>
-                          /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed>>
+                          /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
 
 Next == \/ ClockTick \/ RecoverExpiredLeased \/ QuarantineStaleSending
         \/ \E w \in Workers : ClaimSnapshot(w) \/ SampleClaimClock(w) \/ LockSendUnit(w) \/ SkipLocked(w)
                               \/ ClaimDue(w) \/ SkipUnclaimable(w) \/ BeginSendRequest(w) \/ SendPinnedRequest(w) \/ MarkSent(w)
+                              \/ ReleaseLeased(w)
         \/ UNCHANGED vars
 
 Spec == Init /\ [][Next]_vars
@@ -114,4 +124,5 @@ SettlementNeedsSendingOwner == ~invalidSettlement
 SettledStaysSent == sentAtSet => status = "sent"
 AtMostOneTransportCall == Cardinality(calls) <= 1
 StaleClaimLeavesFutureRetry == ~futureRetryClaimed
+ReleaseNeedsLeaseOwner == ~invalidRelease
 ====

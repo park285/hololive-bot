@@ -261,3 +261,127 @@ fn deadline_ttls_round_to_the_nearest_millisecond_with_a_floor_of_one() {
         assert_eq!(remaining_millis(until, now), expected, "{ahead_micros:?}");
     }
 }
+
+fn int(value: &redis::Value) -> i64 {
+    match value {
+        redis::Value::Int(value) => *value,
+        other => panic!("expected integer reply, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn set_if_absent_claims_once_and_carries_its_ttl() {
+    let valkey = connect(5).await;
+    let key = unique("claim");
+    let missing = unique("missing");
+    assert!(
+        valkey
+            .set_nx(&key, "first", Duration::from_secs(30))
+            .await
+            .expect("claim")
+    );
+    assert!(
+        !valkey
+            .set_nx(&key, "second", Duration::from_secs(30))
+            .await
+            .expect("reclaim")
+    );
+    assert_eq!(
+        valkey
+            .get_many(&[key.clone(), missing])
+            .await
+            .expect("read"),
+        [Some("first".to_owned()), None]
+    );
+    let ttl = int(&raw(&valkey, &["PTTL", &key]).await);
+    assert!((1..=30_000).contains(&ttl), "{ttl}");
+}
+
+#[tokio::test]
+async fn set_overwrites_and_delete_counts_only_existing_keys() {
+    let valkey = connect(5).await;
+    let key = unique("value");
+    valkey
+        .set(&key, "old", Duration::from_secs(30))
+        .await
+        .expect("set");
+    valkey
+        .set(&key, "new", Duration::from_secs(30))
+        .await
+        .expect("overwrite");
+    assert_eq!(
+        valkey
+            .get_many(std::slice::from_ref(&key))
+            .await
+            .expect("read"),
+        [Some("new".to_owned())]
+    );
+    assert_eq!(
+        valkey
+            .delete(&[key.clone(), unique("absent")])
+            .await
+            .expect("delete"),
+        1
+    );
+    assert_eq!(valkey.get_many(&[key]).await.expect("reread"), [None]);
+    assert_eq!(valkey.delete(&[]).await.expect("empty delete"), 0);
+}
+
+#[tokio::test]
+async fn hashes_merge_fields_and_read_back_per_key() {
+    let valkey = connect(5).await;
+    let key = unique("hash");
+    let pair = |field: &str, value: &str| (field.to_owned(), value.to_owned());
+    valkey
+        .hash_merge(&key, &[pair("notified_at", "1")], Duration::from_secs(30))
+        .await
+        .expect("merge");
+    valkey
+        .hash_merge(
+            &key,
+            &[pair("stream_id", "v1"), pair("notified_at", "2")],
+            Duration::from_secs(30),
+        )
+        .await
+        .expect("merge again");
+    let hashes = valkey
+        .hash_all(&[key.clone(), unique("none")])
+        .await
+        .expect("read");
+    let expected: std::collections::HashMap<String, String> =
+        [pair("notified_at", "2"), pair("stream_id", "v1")]
+            .into_iter()
+            .collect();
+    assert_eq!(hashes, [expected, std::collections::HashMap::new()]);
+    let ttl = int(&raw(&valkey, &["PTTL", &key]).await);
+    assert!((1..=30_000).contains(&ttl), "{ttl}");
+}
+
+#[tokio::test]
+async fn queues_pop_the_oldest_push_or_time_out() {
+    let valkey = connect(5).await;
+    let queue = valkey.queue();
+    let name = unique("queue");
+    assert_eq!(
+        queue
+            .pop_wait(&name, Duration::from_millis(50))
+            .await
+            .expect("empty wait"),
+        None
+    );
+    raw(&valkey, &["LPUSH", &name, "first", "second"]).await;
+    assert_eq!(
+        queue
+            .pop_wait(&name, Duration::from_secs(1))
+            .await
+            .expect("pop"),
+        Some("first".to_owned())
+    );
+    assert_eq!(
+        queue
+            .pop_wait(&name, Duration::from_secs(1))
+            .await
+            .expect("pop again"),
+        Some("second".to_owned())
+    );
+}

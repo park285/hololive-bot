@@ -12,6 +12,11 @@ const INSERT_SETTING: Statement =
 const COUNT_SETTINGS: Statement = Statement::asset("SELECT count(*) FROM acl_settings");
 const RECEIPTS: Statement =
     Statement::asset("SELECT count(*) FROM hololive_dbtest_internal.schema_migrations");
+const PRIVILEGES: Statement = Statement::asset(
+    "SELECT has_table_privilege('hololive_runtime', 'kakao_rooms', 'INSERT, UPDATE, DELETE')
+        AND has_sequence_privilege('hololive_runtime', 'members_id_seq', 'USAGE')
+        AND NOT has_table_privilege('hololive_alarm_worker', 'kakao_room_delivery_pauses', 'DELETE')",
+);
 const ROLES: Statement = Statement::asset(
     "SELECT to_regrole('hololive_runtime') IS NOT NULL AND to_regrole('hololive_alarm_worker') IS NOT NULL AND to_regrole('hololive_scraper') IS NOT NULL",
 );
@@ -102,6 +107,18 @@ async fn new_databases_hold_the_migrated_schema() {
     assert_eq!(count, 1);
     let roles: bool = lease.query_one(&ROLES, &[]).await.expect("roles").get(0);
     assert!(roles, "fixture roles are missing from the template clone");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_runtime_role_gets_the_production_default_privileges() {
+    let database = TestDatabase::new().await;
+    let lease = database.pool().acquire().await.expect("lease");
+    let granted: bool = lease
+        .query_one(&PRIVILEGES, &[])
+        .await
+        .expect("privileges")
+        .get(0);
+    assert!(granted);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

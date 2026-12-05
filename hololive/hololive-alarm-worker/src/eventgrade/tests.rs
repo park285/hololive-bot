@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use hololive_dbtest::TestDatabase;
@@ -9,7 +9,7 @@ use hololive_shared::contracts::alarm::{
 };
 use hololive_shared::health::Health;
 use hololive_shared::httpserver::{Metrics, Router, RuntimeRoutes};
-use hololive_shared::postgres::{self, Pool, Querier, Statement};
+use hololive_shared::postgres::{Pool, Querier, Statement};
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::secret::Secret;
 use http::request::Builder;
@@ -17,9 +17,7 @@ use http::{Method, Request, StatusCode};
 use http_body_util::{BodyExt, Full};
 use time::OffsetDateTime;
 
-use super::{
-    REGISTER_DEADLINE, Register, RegisterError, RegisterFuture, Repository, routes, until,
-};
+use super::{Register, RegisterError, RegisterFuture, Repository, routes};
 
 const KEY: &str = "test-key";
 const VALID: &str = r#"{"region":"jp","score":1,"room_id":"1","user_id":"2"}"#;
@@ -86,19 +84,6 @@ impl Register for Fake {
     }
 }
 
-struct Stalled;
-
-impl Register for Stalled {
-    fn register(&self, _: EventGradeRequest) -> RegisterFuture<'_> {
-        Box::pin(async {
-            let never = std::future::pending::<Result<EventGradeResponse, postgres::Error>>();
-            until(Instant::now() + REGISTER_DEADLINE, never)
-                .await
-                .map_err(RegisterError::Db)
-        })
-    }
-}
-
 fn router<R: Register + 'static>(key: &str, grades: Arc<R>) -> Router {
     let metrics = Metrics {
         exposition: Arc::new(|| Box::pin(async { Vec::new() })),
@@ -156,20 +141,6 @@ async fn event_grade_rejects_a_declared_oversized_body_without_reading_it() {
     assert_eq!(reply.body().as_ref(), INVALID.as_bytes());
     assert_eq!(pulled.load(Ordering::Relaxed), 0);
     assert_eq!(grades.seen(), []);
-}
-
-#[tokio::test(start_paused = true)]
-async fn registration_past_its_deadline_is_reported_unavailable() {
-    let router = router(KEY, Arc::new(Stalled));
-    let started = tokio::time::Instant::now();
-
-    let reply = post(&router, KEY, VALID).await;
-
-    assert_eq!(
-        reply,
-        (StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE.to_owned())
-    );
-    assert!(started.elapsed() >= REGISTER_DEADLINE);
 }
 
 #[tokio::test]

@@ -1,0 +1,510 @@
+use std::time::Duration;
+
+use hololive_dbtest::TestDatabase;
+use hololive_shared::contracts::youtube::OutboxKind;
+use hololive_shared::postgres::{Pool, Querier, Statement, ToSql};
+
+use super::{
+    ApplyOutcome, Config, Delivery, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
+    RequestDraft, Route, Store, StoreError,
+};
+use crate::youtube::fence::Reason;
+use crate::youtube::lifecycle::Failure;
+use crate::youtube::{DeliveryStatus, LedgerStatus};
+
+mod fanout;
+mod handoff;
+
+const ROLE: &str = "hololive_alarm_worker";
+const OWNER: &str = "worker-a";
+const ROOM: &str = "room-1";
+const LOCK_TIMEOUT: Duration = Duration::from_mins(1);
+
+const OUTBOX: Statement = Statement::asset(
+    "INSERT INTO youtube_notification_outbox (kind, channel_id, content_id, payload, created_at)
+     VALUES ($1, 'UCchannel', $2, '{}'::jsonb, now() - $3::bigint * INTERVAL '1 millisecond')
+     RETURNING id",
+);
+const DELIVERY: Statement = Statement::asset(
+    "INSERT INTO youtube_notification_delivery (outbox_id, room_id) VALUES ($1, $2) RETURNING id",
+);
+const STATE: Statement = Statement::asset(
+    "SELECT status, row_version, locked_by, COALESCE(error, ''), send_request_id
+     FROM youtube_notification_delivery WHERE id = $1",
+);
+const BACKDATE_LOCK: Statement = Statement::asset(
+    "UPDATE youtube_notification_delivery
+     SET locked_at = locked_at - $2::bigint * INTERVAL '1 millisecond' WHERE id = $1",
+);
+const DELAY: Statement = Statement::asset(
+    "UPDATE youtube_notification_delivery SET next_attempt_at = now() + INTERVAL '1 hour' WHERE id = $1",
+);
+const SET_STATUS: Statement =
+    Statement::asset("UPDATE youtube_notification_delivery SET status = $2 WHERE id = $1");
+const CORRUPT_MESSAGE: Statement = Statement::asset(
+    "UPDATE youtube_notification_send_request SET message = message || '!' WHERE base_id = $1",
+);
+const HANDOFF: Statement = Statement::asset(
+    "SELECT handoff_request_id, generation, handoff_next_check_at IS NOT NULL
+     FROM youtube_notification_send_request WHERE base_id = $1",
+);
+
+#[derive(Debug, PartialEq, Eq)]
+struct State {
+    status: String,
+    row_version: i64,
+    locked_by: Option<String>,
+    error: String,
+    send_request_id: Option<String>,
+}
+
+fn config() -> Config {
+    Config {
+        owner: OWNER.to_owned(),
+        max_retries: 2,
+        retry_backoff: Duration::from_secs(1),
+        lock_timeout: LOCK_TIMEOUT,
+        claim_freshness: Duration::from_hours(1),
+        logical_group_limit: 8,
+    }
+}
+
+struct Fixture {
+    db: TestDatabase,
+    store: Store,
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let db = TestDatabase::new().await;
+        let store = Store::new(db.open_role_pool(ROLE).await, config()).expect("store");
+        Self { db, store }
+    }
+
+    fn admin(&self) -> &Pool {
+        self.db.pool()
+    }
+
+    async fn run(&self, statement: &Statement, params: &[&(dyn ToSql + Sync)]) -> u64 {
+        let lease = self.admin().acquire().await.expect("lease");
+        lease
+            .execute(statement, params)
+            .await
+            .expect("admin statement")
+    }
+
+    async fn outbox(&self, content_id: &str, age: Duration) -> i64 {
+        self.outbox_of(OutboxKind::NewVideo, content_id, age).await
+    }
+
+    async fn outbox_of(&self, kind: OutboxKind, content_id: &str, age: Duration) -> i64 {
+        let age = i64::try_from(age.as_millis()).expect("age");
+        let lease = self.admin().acquire().await.expect("lease");
+        lease
+            .query_one(&OUTBOX, &[&kind.label(), &content_id, &age])
+            .await
+            .expect("outbox")
+            .get(0)
+    }
+
+    async fn delivery(&self, outbox_id: i64, room: &str) -> i64 {
+        let lease = self.admin().acquire().await.expect("lease");
+        lease
+            .query_one(&DELIVERY, &[&outbox_id, &room])
+            .await
+            .expect("delivery")
+            .get(0)
+    }
+
+    async fn pending(&self, content_id: &str) -> i64 {
+        let outbox = self.outbox(content_id, Duration::ZERO).await;
+        self.delivery(outbox, ROOM).await
+    }
+
+    async fn scalar<T: for<'a> hololive_shared::postgres::FromSql<'a>>(
+        &self,
+        statement: &Statement,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> T {
+        let lease = self.admin().acquire().await.expect("lease");
+        lease
+            .query_one(statement, params)
+            .await
+            .expect("admin query")
+            .get(0)
+    }
+
+    async fn state(&self, id: i64) -> State {
+        let lease = self.admin().acquire().await.expect("lease");
+        let row = lease.query_one(&STATE, &[&id]).await.expect("state");
+        State {
+            status: row.get(0),
+            row_version: row.get(1),
+            locked_by: row.get(2),
+            error: row.get(3),
+            send_request_id: row.get(4),
+        }
+    }
+
+    async fn claim(&self) -> Vec<Delivery> {
+        self.store.claim_pending(16).await.expect("claim")
+    }
+
+    async fn prepared(&self) -> (Vec<Delivery>, Vec<super::Outbox>) {
+        let claimed = self.claim().await;
+        let outbox_ids: Vec<i64> = claimed.iter().map(|row| row.outbox_id).collect();
+        let outboxes = self
+            .store
+            .load_outboxes(&outbox_ids)
+            .await
+            .expect("outboxes");
+        let prepared = self
+            .store
+            .prepare_claimed(&claimed, &outboxes)
+            .await
+            .expect("prepare");
+        (prepared.active, outboxes)
+    }
+
+    async fn freeze(&self, rows: &[Delivery], base_id: &str) -> FrozenRequest {
+        let draft = RequestDraft {
+            base_id: base_id.to_owned(),
+            room_id: ROOM.to_owned(),
+            message: "hello".to_owned(),
+            route: Route::Text,
+            dedupe_keys: vec!["k".to_owned()],
+        };
+        self.store
+            .freeze_request(rows, draft)
+            .await
+            .expect("freeze")
+    }
+}
+
+fn ids(rows: &[Delivery]) -> Vec<i64> {
+    rows.iter().map(|row| row.id).collect()
+}
+
+fn sorted(mut ids: Vec<i64>) -> Vec<i64> {
+    ids.sort_unstable();
+    ids
+}
+
+fn fence_reason(error: &StoreError) -> Option<Reason> {
+    match error {
+        StoreError::Fence(miss) => miss.rows.first().map(|row| row.reason),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn claim_leases_due_rows_under_the_owner_and_bumps_the_version() {
+    let fx = Fixture::new().await;
+    let first = fx.pending("video-0001").await;
+    let delayed = fx.pending("video-0002").await;
+    fx.run(&DELAY, &[&delayed]).await;
+
+    let claimed = fx.claim().await;
+
+    assert_eq!(ids(&claimed), [first]);
+    assert_eq!(claimed[0].locked_by.as_deref(), Some(OWNER));
+    assert_eq!(claimed[0].row_version, 1);
+    assert!(claimed[0].locked_at.is_some());
+    assert_eq!(fx.claim().await, []);
+}
+
+#[tokio::test]
+async fn a_frozen_request_is_claimed_whole_and_only_through_its_minimum_member() {
+    let fx = Fixture::new().await;
+    let low = fx.pending("video-0001").await;
+    let high = fx.pending("video-0002").await;
+    let (active, _) = fx.prepared().await;
+    assert_eq!(sorted(ids(&active)), [low, high]);
+    let frozen = fx.freeze(&active, "base-request-1").await;
+    assert_eq!(frozen.member_ids, [low, high]);
+    fx.run(&BACKDATE_LOCK, &[&low, &2_000_000_i64]).await;
+    fx.run(&BACKDATE_LOCK, &[&high, &2_000_000_i64]).await;
+    fx.run(&DELAY, &[&low]).await;
+
+    assert_eq!(fx.claim().await, []);
+    assert_eq!(fx.store.claim_pending(1).await.expect("claim"), []);
+
+    fx.run(
+        &Statement::asset(
+            "UPDATE youtube_notification_delivery SET next_attempt_at = now() WHERE id = $1",
+        ),
+        &[&low],
+    )
+    .await;
+    assert_eq!(fx.store.claim_pending(1).await.expect("claim"), []);
+    assert_eq!(sorted(ids(&fx.claim().await)), [low, high]);
+}
+
+#[tokio::test]
+async fn transitions_are_fenced_by_status_owner_version_and_lease() {
+    let fx = Fixture::new().await;
+    fx.pending("video-0001").await;
+    let (active, _) = fx.prepared().await;
+    let row = active[0].clone();
+    let delay = Duration::from_secs(5);
+
+    let mut outdated = row.clone();
+    outdated.row_version += 1;
+    let miss = fx
+        .store
+        .defer_follower(&outdated, delay)
+        .await
+        .expect_err("stale version");
+    assert_eq!(miss.result.outcome, ApplyOutcome::Conflict);
+    assert_eq!(
+        fence_reason(&miss.error),
+        Some(Reason::VersionChanged),
+        "{}",
+        miss.error
+    );
+
+    let mut foreign = row.clone();
+    foreign.locked_by = Some("worker-b".to_owned());
+    let miss = fx
+        .store
+        .defer_follower(&foreign, delay)
+        .await
+        .expect_err("foreign owner");
+    assert_eq!(fence_reason(&miss.error), Some(Reason::OwnerChanged));
+
+    fx.run(&SET_STATUS, &[&row.id, &"FAILED"]).await;
+    let miss = fx
+        .store
+        .defer_follower(&row, delay)
+        .await
+        .expect_err("status");
+    assert_eq!(fence_reason(&miss.error), Some(Reason::StatusChanged));
+    fx.run(&SET_STATUS, &[&row.id, &"PENDING"]).await;
+
+    let applied = fx
+        .store
+        .defer_follower(&row, delay)
+        .await
+        .expect("deferred");
+    assert_eq!(applied.outcome, ApplyOutcome::Applied);
+    let state = fx.state(row.id).await;
+    assert_eq!(
+        (state.status.as_str(), state.row_version, state.locked_by),
+        ("PENDING", row.row_version + 1, None)
+    );
+}
+
+#[tokio::test]
+async fn an_expired_lease_fences_begin_sending() {
+    let fx = Fixture::new().await;
+    fx.pending("video-0001").await;
+    let (active, outboxes) = fx.prepared().await;
+    let row = active[0].clone();
+    let lease_ms = i64::try_from(LOCK_TIMEOUT.as_millis()).expect("ms") + 1_000;
+    fx.run(&BACKDATE_LOCK, &[&row.id, &lease_ms]).await;
+
+    let miss = fx
+        .store
+        .begin_sending(std::slice::from_ref(&row), &outboxes)
+        .await
+        .expect_err("expired lease");
+
+    assert_eq!(fence_reason(&miss.error), Some(Reason::LeaseExpired));
+    assert_eq!(fx.state(row.id).await.status, "PENDING");
+}
+
+async fn started(
+    fx: &Fixture,
+    content_id: &str,
+    base: &str,
+) -> (super::StartedOperation, FrozenRequest) {
+    fx.pending(content_id).await;
+    let (active, outboxes) = fx.prepared().await;
+    let frozen = fx.freeze(&active, base).await;
+    let started = fx
+        .store
+        .begin_sending(&active, &outboxes)
+        .await
+        .expect("begin");
+    (started.value, frozen)
+}
+
+fn admission(frozen: &FrozenRequest) -> HandoffAdmission {
+    HandoffAdmission {
+        base_id: frozen.base_id.clone(),
+        generation: frozen.generation,
+        iris_request_id: "iris-1".to_owned(),
+        horizon: Duration::from_mins(10),
+    }
+}
+
+#[tokio::test]
+async fn completing_a_send_records_the_ledger_and_admits_the_handoff() {
+    let fx = Fixture::new().await;
+    let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
+    let owner = operation.groups()[0].owner.clone();
+    assert_eq!(owner.status, DeliveryStatus::Sending);
+    assert_eq!(fx.state(owner.id).await.status, "SENDING");
+
+    let mut wrong = admission(&frozen);
+    wrong.generation = 1;
+    let miss = fx
+        .store
+        .complete_sent(&operation, &wrong)
+        .await
+        .expect_err("generation");
+    assert_eq!(miss.result.outcome, ApplyOutcome::Conflict);
+
+    let result = fx
+        .store
+        .complete_sent(&operation, &admission(&frozen))
+        .await
+        .expect("complete");
+    assert_eq!(result.outcome, ApplyOutcome::Applied);
+    let state = fx.state(owner.id).await;
+    assert_eq!((state.status.as_str(), state.locked_by), ("SENT", None));
+    let ledger = fx
+        .store
+        .ledger(&[operation.groups()[0].key.clone()])
+        .await
+        .expect("ledger");
+    let record: &LedgerRecord = ledger.values().next().expect("ledger row");
+    assert_eq!(record.status, LedgerStatus::Sent);
+    assert_eq!(record.source_delivery_id, Some(owner.id));
+    let lease = fx.admin().acquire().await.expect("lease");
+    let row = lease
+        .query_one(&HANDOFF, &[&frozen.base_id])
+        .await
+        .expect("handoff");
+    assert_eq!(row.get::<_, Option<String>>(0).as_deref(), Some("iris-1"));
+    assert!(row.get::<_, bool>(2));
+}
+
+#[tokio::test]
+async fn request_generations_stop_at_two_and_reissue_suffixes_the_base_id() {
+    let fx = Fixture::new().await;
+    let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
+    assert_eq!(frozen.client_request_id().expect("id"), "base-request-1");
+
+    let first = fx
+        .store
+        .advance_request_generation(&operation, frozen)
+        .await
+        .expect("advance");
+    assert_eq!(first.generation, 1);
+    assert_eq!(first.client_request_id().expect("id"), "base-request-1:r1");
+
+    let mut exhausted = first.clone();
+    exhausted.generation = 2;
+    assert_eq!(
+        exhausted.client_request_id().expect("id"),
+        "base-request-1:r2"
+    );
+    assert!(matches!(
+        fx.store
+            .advance_request_generation(&operation, exhausted)
+            .await,
+        Err(StoreError::GenerationExhausted)
+    ));
+    let mut beyond = first.clone();
+    beyond.generation = 3;
+    assert!(matches!(
+        beyond.client_request_id(),
+        Err(StoreError::GenerationExhausted)
+    ));
+    let owner = operation.groups()[0].owner.id;
+    let state = fx.state(owner).await;
+    assert_eq!(state.status, "PENDING");
+    assert_eq!(state.send_request_id.as_deref(), Some("base-request-1"));
+}
+
+#[tokio::test]
+async fn a_tampered_request_body_is_rejected_by_its_message_hash() {
+    let fx = Fixture::new().await;
+    let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
+    fx.run(&CORRUPT_MESSAGE, &[&frozen.base_id]).await;
+
+    let loaded = fx.store.load_frozen_requests(&operation.owner_ids()).await;
+
+    assert!(
+        matches!(loaded, Err(StoreError::MessageHashMismatch(base)) if base == "base-request-1")
+    );
+}
+
+#[tokio::test]
+async fn stale_sending_groups_are_quarantined_with_a_ledger_row() {
+    let fx = Fixture::new().await;
+    let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
+    let owner = operation.groups()[0].owner.id;
+    assert_eq!(
+        fx.store
+            .quarantine_stale(10)
+            .await
+            .expect("fresh")
+            .quarantined,
+        0
+    );
+
+    let lease_ms = i64::try_from(LOCK_TIMEOUT.as_millis()).expect("ms") + 1_000;
+    fx.run(&BACKDATE_LOCK, &[&owner, &lease_ms]).await;
+    let report = fx.store.quarantine_stale(10).await.expect("quarantine");
+
+    assert_eq!(report.quarantined, 1);
+    let state = fx.state(owner).await;
+    assert_eq!(
+        (state.status.as_str(), state.error.as_str()),
+        ("QUARANTINED", super::STALE_SENDING_REASON)
+    );
+    let ledger = fx
+        .store
+        .ledger(&[operation.groups()[0].key.clone()])
+        .await
+        .expect("ledger");
+    assert_eq!(
+        ledger.values().next().map(|row| row.status),
+        Some(LedgerStatus::Quarantined)
+    );
+}
+
+#[tokio::test]
+async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
+    let fx = Fixture::new().await;
+    let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
+    let owner = operation.groups()[0].owner.id;
+    let cause = FailureCause {
+        failure: Failure::Permanent,
+        reason: "provider_rejected",
+    };
+    let failed = fx
+        .store
+        .apply_started_failure(&operation, cause)
+        .await
+        .expect("fail");
+    assert_eq!(failed.outcome, ApplyOutcome::Applied);
+    assert_eq!(fx.state(owner).await.status, "FAILED");
+
+    let revived = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+    assert_eq!(revived.revived_deliveries, 1);
+    assert_eq!(fx.state(owner).await.status, "PENDING");
+
+    let old_outbox = fx.outbox("video-0002", Duration::from_hours(2)).await;
+    let old = fx.delivery(old_outbox, ROOM).await;
+    let expired = fx.store.expire_pending(0, 10).await.expect("expire");
+    assert_eq!(expired.stale_expired, 1);
+    let state = fx.state(old).await;
+    assert_eq!(
+        (state.status.as_str(), state.error.as_str()),
+        ("FAILED", super::EXPIRED_REASON)
+    );
+    let revived = fx
+        .store
+        .revive_failed(Duration::from_hours(3), 10)
+        .await
+        .expect("revive");
+    assert_eq!(revived.revived_deliveries, 0);
+    assert_eq!(fx.state(old).await.status, "FAILED");
+}
