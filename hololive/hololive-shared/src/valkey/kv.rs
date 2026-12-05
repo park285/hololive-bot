@@ -1,0 +1,93 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use super::{Error, Valkey, command};
+
+fn millis(ttl: Duration) -> u64 {
+    u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1)
+}
+
+impl Valkey {
+    pub async fn set_nx(&self, key: &str, value: &str, ttl: Duration) -> Result<bool, Error> {
+        let reply: Option<String> = redis::cmd("SET")
+            .arg(key)
+            .arg(value)
+            .arg("NX")
+            .arg("PX")
+            .arg(millis(ttl))
+            .query_async(&mut self.connection())
+            .await
+            .map_err(command("set if absent"))?;
+        Ok(reply.is_some())
+    }
+
+    pub async fn set(&self, key: &str, value: &str, ttl: Duration) -> Result<(), Error> {
+        redis::cmd("SET")
+            .arg(key)
+            .arg(value)
+            .arg("PX")
+            .arg(millis(ttl))
+            .query_async::<()>(&mut self.connection())
+            .await
+            .map_err(command("set"))
+    }
+
+    pub async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<String>>, Error> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        redis::cmd("MGET")
+            .arg(keys)
+            .query_async(&mut self.connection())
+            .await
+            .map_err(command("get many"))
+    }
+
+    pub async fn delete(&self, keys: &[String]) -> Result<u64, Error> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        redis::cmd("DEL")
+            .arg(keys)
+            .query_async(&mut self.connection())
+            .await
+            .map_err(command("delete"))
+    }
+
+    pub async fn hash_all(&self, keys: &[String]) -> Result<Vec<HashMap<String, String>>, Error> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut pipe = redis::pipe();
+        for key in keys {
+            pipe.cmd("HGETALL").arg(key);
+        }
+        pipe.query_async(&mut self.connection())
+            .await
+            .map_err(command("read hashes"))
+    }
+
+    pub async fn hash_merge(
+        &self,
+        key: &str,
+        fields: &[(String, String)],
+        ttl: Duration,
+    ) -> Result<(), Error> {
+        if fields.is_empty() {
+            return Ok(());
+        }
+        redis::pipe()
+            .atomic()
+            .cmd("HSET")
+            .arg(key)
+            .arg(fields)
+            .ignore()
+            .cmd("PEXPIRE")
+            .arg(key)
+            .arg(millis(ttl))
+            .ignore()
+            .query_async::<()>(&mut self.connection())
+            .await
+            .map_err(command("merge hash"))
+    }
+}

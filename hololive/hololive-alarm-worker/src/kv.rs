@@ -5,6 +5,9 @@ use std::time::Duration;
 
 #[cfg(test)]
 pub mod memory;
+mod valkey;
+
+pub use valkey::ValkeyKv;
 
 pub trait Kv: Send + Sync + 'static {
     fn set_nx(

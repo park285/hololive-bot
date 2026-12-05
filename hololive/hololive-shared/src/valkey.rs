@@ -1,4 +1,6 @@
 mod deadline;
+mod kv;
+mod queue;
 mod window;
 
 #[cfg(test)]
@@ -15,6 +17,7 @@ use crate::holodex::CoordinationError;
 use crate::secret::Secret;
 
 pub use deadline::SharedDeadline;
+pub use queue::Queue;
 pub use window::SlidingWindow;
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -85,6 +88,7 @@ pub(crate) const fn command(operation: &'static str) -> impl Fn(redis::RedisErro
 #[derive(Clone)]
 pub struct Valkey {
     connection: ConnectionManager,
+    client: redis::Client,
 }
 
 impl Valkey {
@@ -94,7 +98,7 @@ impl Valkey {
             .set_connection_timeout(Some(DIAL_TIMEOUT))
             .set_response_timeout(Some(RESPONSE_TIMEOUT));
         let ready = async {
-            let mut connection = ConnectionManager::new_with_config(client, manager)
+            let mut connection = ConnectionManager::new_with_config(client.clone(), manager)
                 .await
                 .map_err(Error::Connect)?;
             redis::cmd("PING")
@@ -107,11 +111,15 @@ impl Valkey {
             .await
             .map_err(|_| Error::NotReady)??;
         tracing::info!(method, db = config.db, "Cache store connected");
-        Ok(Self { connection })
+        Ok(Self { connection, client })
     }
 
     pub(crate) fn connection(&self) -> ConnectionManager {
         self.connection.clone()
+    }
+
+    pub fn queue(&self) -> Queue {
+        Queue::new(self.client.clone())
     }
 }
 
