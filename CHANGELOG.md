@@ -13,6 +13,7 @@
 - **collector 작업 lease 감독이 버려지면 수집 작업도 멈춤:** 종료 기한(약 6초) 안에 끝나지 않은 collector worker를 scheduler가 중단하면, lease 감독(`joblease::run`)이 띄운 수집 작업은 scheduler 밖으로 분리돼 남았습니다. 수집 작업은 종료 취소 신호를 보고 스스로 끝나지만, scheduler는 그 작업을 기다리지 않고 종료를 알려 DB pool이 먼저 닫힐 수 있었습니다. 이제 감독이 버려지면 수집 작업도 함께 중단합니다. 늦은 쓰기는 이전처럼 fence epoch가 막고, 반환하지 못한 lease는 TTL에 만료됩니다. migration이 없습니다. Fallback delta: none.
 - **collector가 종료 중 두 번째 종료 신호에 곧바로 끝남:** 첫 SIGTERM·SIGINT 뒤 종료 정리(최대 30초)가 끝나기 전에 두 번째 신호가 와도, 정리가 끝난 뒤에야 그 신호를 처리했습니다. 이제 두 번째 신호를 받으면 정리를 기다리지 않고 그 신호로 끝납니다. 실행 오류로 정리가 시작됐을 때도 그 사이 받은 두 번째 신호로 끝납니다. 이전에는 이 경우 정리가 끝날 때까지 신호에 반응하지 않았습니다. migration이 없습니다. Fallback delta: none.
 - **collector·youtube-po 이미지가 다시 빌드됨:** Rust 작업 공간에 `hololive-alarm-worker` 크레이트를 더한 뒤 collector와 po-sandbox 이미지 빌드 문맥에 그 크레이트가 빠져 Cargo가 작업 공간을 읽지 못했습니다. 두 Dockerfile과 dockerignore가 이 크레이트의 `Cargo.toml`과 `src/`를 넣습니다. 이미지 내용과 실행 동작은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
+- **collector 외부 API 요청을 HTTP/1.1로 고정하고 scheduler 종료 대기에 상한을 둠:** Holodex·공식 사이트 요청은 TLS 협상에서 `http/1.1`만 제안하고 HTTP/1.1만 씁니다. 이전에는 아무 프로토콜도 제안하지 않아 우연히 HTTP/1.1이었으므로, 빌드에 HTTP/2 지원이 함께 묶여도 바뀌지 않게 했습니다. scheduler 종료가 기한을 넘겨 worker를 중단한 뒤에도 중단이 끝나기를 끝없이 기다릴 수 있었습니다. 이제 중단 뒤 1초까지만 기다리고, 그 안에 끝나지 않으면 남은 작업 수를 담은 종료 실패로 보고합니다. scheduler는 이때 `STOPPING` 상태로 남습니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.52 - 2026-12-05
 
