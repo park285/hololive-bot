@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 use workercontract::{AdmissionResult, DiscardReason, Workers};
@@ -89,6 +89,7 @@ struct Lifecycle {
     state: SchedulerState,
     run: CancellationToken,
     done: CancellationToken,
+    tasks: Vec<AbortHandle>,
 }
 
 #[derive(Default)]
@@ -133,6 +134,7 @@ impl<S: CandidateSource> Scheduler<S> {
                 state: SchedulerState::New,
                 run: CancellationToken::new(),
                 done: CancellationToken::new(),
+                tasks: Vec::new(),
             }),
             discovery: Mutex::default(),
         }
@@ -150,17 +152,17 @@ impl<S: CandidateSource> Scheduler<S> {
         let run = parent.child_token();
         lifecycle.state = SchedulerState::Running;
         lifecycle.run = run.clone();
-        let done = lifecycle.done.clone();
-        drop(lifecycle);
         let observers = self.executor.observers();
         let workers = observers.tracker.start_workers(self.config.workers as u64);
         let mut tasks = JoinSet::new();
         for _ in 0..self.config.workers {
-            tasks.spawn(Arc::clone(self).work(run.clone()));
+            let task = tasks.spawn(Arc::clone(self).work(run.clone()));
+            lifecycle.tasks.push(task);
         }
-        tasks.spawn(Arc::clone(self).discover(run.clone()));
-        tasks.spawn(Arc::clone(self).watch_fatal(run));
-        tokio::spawn(Arc::clone(self).join(tasks, done, workers));
+        let discovery = tasks.spawn(Arc::clone(self).discover(run.clone()));
+        let fatal = tasks.spawn(Arc::clone(self).watch_fatal(run));
+        lifecycle.tasks.extend([discovery, fatal]);
+        tokio::spawn(Arc::clone(self).join(tasks, lifecycle.done.clone(), workers));
         Ok(())
     }
 
@@ -181,13 +183,19 @@ impl<S: CandidateSource> Scheduler<S> {
             }
             lifecycle.done.clone()
         };
-        timeout(wait, done.cancelled()).await.map_err(|_| {
-            CollectError::new(
-                CollectionErrorCode::CollectionTimeout,
-                FailureClass::Timeout,
-                "stop lease scheduler: deadline exceeded",
-            )
-        })
+        if timeout(wait, done.cancelled()).await.is_ok() {
+            return Ok(());
+        }
+        lock(&self.lifecycle)
+            .tasks
+            .iter()
+            .for_each(AbortHandle::abort);
+        done.cancelled().await;
+        Err(CollectError::new(
+            CollectionErrorCode::CollectionTimeout,
+            FailureClass::Timeout,
+            "stop lease scheduler: deadline exceeded",
+        ))
     }
 
     pub fn snapshot(&self) -> SchedulerSnapshot {

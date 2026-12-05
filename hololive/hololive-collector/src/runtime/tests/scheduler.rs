@@ -7,14 +7,17 @@ use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, ObservationKind as Kind,
 };
 use hololive_shared::exposition::Families;
+use hololive_shared::postgres::Querier;
 use time::OffsetDateTime;
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 
-use super::executor::{completing_registry, executor_for, idle_registry};
+use super::executor::{completing_registry, executor_for, idle_registry, pending_registry};
 use crate::collecterr::CollectError;
 use crate::collection::{JobKind, Revoked};
-use crate::joblease::tests::support::{CHANNEL_A, Fixture, community, fixture};
+use crate::joblease::tests::support::{
+    CHANNEL_A, Fixture, HOLD_ROW, LEASE_ROW, community, fixture,
+};
 use crate::joblease::{self, CandidatePage, CandidateRequest, JobSpec};
 use crate::runtime::{
     CandidateSource, Enqueue, FatalPhase, Scheduler, SchedulerConfig, SchedulerState,
@@ -291,4 +294,39 @@ async fn queued_jobs_turn_stale_only_after_their_maximum_age() {
     assert!(!at_limit.is_stale(now));
     assert!(past_limit.is_stale(now));
     assert_eq!(Kind::CommunityPage.as_str(), "community_page");
+}
+
+#[tokio::test]
+async fn a_stop_past_its_deadline_aborts_the_running_workers() {
+    let fixture = fixture(&[(CHANNEL_A, "community_page")]).await;
+    let executor = executor_for(&fixture, pending_registry());
+    let fake = Fake::new(|| Ok(1), HashMap::new());
+    let scheduler = Arc::new(Scheduler::new(executor, fake, config(1)));
+    let stop = CancellationToken::new();
+    let spec = community();
+    assert_eq!(scheduler.enqueue(&spec, &stop), Enqueue::Accepted);
+    scheduler.start(&stop).expect("start");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let conn = fixture.pool.acquire().await.expect("conn");
+        let row = conn
+            .query_opt(&LEASE_ROW, &[&spec.key()])
+            .await
+            .expect("row");
+        if row.is_some_and(|row| row.get::<_, String>(1) == "ACTIVE") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the job never became active");
+        sleep(Duration::from_millis(20)).await;
+    }
+    let mut holder = fixture.pool.acquire().await.expect("holder");
+    let tx = holder.transaction().await.expect("begin");
+    tx.query_one(&HOLD_ROW, &[&spec.key()])
+        .await
+        .expect("hold row");
+    let started = Instant::now();
+    assert!(scheduler.stop(Duration::from_millis(200)).await.is_err());
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(scheduler.snapshot().state, SchedulerState::Stopped);
+    tx.rollback().await.expect("rollback");
 }
