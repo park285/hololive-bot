@@ -7,6 +7,7 @@
 ## 미출시
 
 - **collector 실행 환경에서 Go 런타임 변수를 지움:** 중앙 c, seoul b, kapu d의 collector 유닛과 osaka a의 호스트 env에서 `GOGC`·`GOMEMLIMIT`·`GIN_MODE`를 지웠습니다. 네 슬롯의 collector는 Rust라 이 변수를 읽지 않으므로 동작은 바뀌지 않습니다. osaka `--apply`는 호스트 env를 바꿀 때 이전 release의 env에서 `STACK_WORKER_PROFILE_FILE=` 줄을 새 release 경로로 바꾸고, 이 세 변수의 줄만 추가로 걷어 냅니다. 그 밖의 줄이 다르면 이전처럼 교체를 거절하고, 복원은 이전 env를 그대로 되돌립니다. migration이 없습니다. Fallback delta: none.
+- **collector 작업 lease 감독이 버려지면 수집 작업도 멈춤:** 종료 기한(약 6초) 안에 끝나지 않은 collector worker를 scheduler가 중단하면, lease 감독(`joblease::run`)이 띄운 수집 작업은 scheduler 밖으로 분리돼 남았습니다. 수집 작업은 종료 취소 신호를 보고 스스로 끝나지만, scheduler는 그 작업을 기다리지 않고 종료를 알려 DB pool이 먼저 닫힐 수 있었습니다. 이제 감독이 버려지면 수집 작업도 함께 중단합니다. 늦은 쓰기는 이전처럼 fence epoch가 막고, 반환하지 못한 lease는 TTL에 만료됩니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.52 - 2026-12-05
 
