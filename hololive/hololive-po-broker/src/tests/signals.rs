@@ -148,3 +148,11 @@ fn inherited_ignored_interrupt_stays_ignored() {
         retired_by(SIGTERM)
     );
 }
+
+#[test]
+fn a_second_termination_exits_by_that_signal_after_stopping_the_worker() {
+    let ending = dies_by(PLAIN, "recording", &[Signal::TERM, Signal::TERM]);
+    assert_eq!(ending.signal, Some(SIGTERM));
+    assert_eq!(ending.stderr, LINE);
+    assert!(!ending.worker_alive);
+}
