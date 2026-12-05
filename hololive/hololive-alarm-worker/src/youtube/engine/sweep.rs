@@ -1,6 +1,7 @@
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::kakaoroom::RoomLister;
+use workercontract::DiscardReason;
 
 use super::Engine;
 use crate::kv::Kv;
@@ -121,6 +122,13 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         }
     }
 
+    fn discard_stale(&self, count: usize) {
+        let counters = &self.inner.instrumentation.counters;
+        for _ in 0..count {
+            counters.record_discard(DiscardReason::Stale);
+        }
+    }
+
     pub(super) async fn expire_pending(&self) {
         let inner = &self.inner;
         let mut cursor = 0;
@@ -136,6 +144,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
                     return;
                 }
             };
+            self.discard_stale(report.stale_expired);
             log_blocked(&report.blocked, "Blocked pending delivery expiry");
             if let Err(error) = self.project(&report.touched_outbox_ids).await {
                 tracing::warn!(%error, "Failed to project expired pending deliveries");

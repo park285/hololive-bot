@@ -10,7 +10,7 @@ mod strict;
 mod tests;
 
 pub use self::logging::{LogLevel, LoggingSettings};
-pub use cache::CacheSettings;
+pub use cache::{CacheSettings, PortOutOfRange};
 pub use envload::{
     comma_separated, dot_env, required_millis, required_positive_int, required_seconds,
 };

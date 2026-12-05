@@ -1,0 +1,97 @@
+#[cfg(test)]
+mod tests;
+
+use std::io::Write;
+use std::sync::Arc;
+use std::time::Duration;
+
+use envutil::Env;
+use hololive_shared::database;
+use hololive_shared::entrypoint;
+use hololive_shared::failure::{Context, Failure};
+use hololive_shared::health::Health;
+
+use super::VERSION;
+use crate::config::RuntimeConfig;
+use crate::runtime::{self, DATABASE_POOL, Infrastructure, RUNTIME_NAME, Runtime};
+
+const FAILURE: u8 = 1;
+const BUILD_TIMEOUT: Duration = Duration::from_secs(30);
+const LOG_FILE: &str = "alarm-worker.log";
+
+pub struct Invocation<'a> {
+    pub args: &'a [String],
+    pub env: &'a Env,
+}
+
+pub fn run(invocation: &Invocation<'_>, stderr: &mut impl Write) -> u8 {
+    let env = invocation.env;
+    if let Some(code) =
+        entrypoint::worker_profile_check(invocation.args, stderr, RUNTIME_NAME, || {
+            load(env).map(drop).context("load alarm worker profile")
+        })
+    {
+        return code;
+    }
+    match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime.block_on(bootstrap(env, stderr)),
+        Err(error) => entrypoint::report(stderr, "Failed to start async runtime", &error),
+    }
+}
+
+pub fn load(env: &Env) -> Result<RuntimeConfig, Failure> {
+    let config = RuntimeConfig::load(env).context("load alarm worker runtime config")?;
+    database::preflight(&config.postgres, DATABASE_POOL, env)
+        .context("preflight alarm worker database")?;
+    Ok(config)
+}
+
+async fn bootstrap(env: &Env, stderr: &mut impl Write) -> u8 {
+    let health = Arc::new(Health::new(VERSION));
+    let config = match load(env) {
+        Ok(config) => config,
+        Err(error) => return entrypoint::report(stderr, "Failed to load config", &error),
+    };
+    let _logger = match entrypoint::file_logger(&config.logging, LOG_FILE) {
+        Ok(guard) => guard,
+        Err(error) => return entrypoint::report(stderr, "Failed to initialize logger", &error),
+    };
+    tracing::info!(
+        version = VERSION,
+        log_level = config.logging.level.as_str(),
+        "Hololive Alarm Worker starting..."
+    );
+    let runtime = match build(env, &config, health).await {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            entrypoint::log_failure("Failed to assemble alarm worker runtime", &error);
+            return FAILURE;
+        }
+    };
+    match runtime.run().await {
+        Ok(()) => 0,
+        Err(error) => {
+            entrypoint::log_failure("Runtime stopped with error", &error);
+            FAILURE
+        }
+    }
+}
+
+async fn build(env: &Env, config: &RuntimeConfig, health: Arc<Health>) -> Result<Runtime, Failure> {
+    let assembled = async {
+        let infra = Infrastructure::open(config, env)
+            .await
+            .context("build alarm worker runtime: build infra module")?;
+        Box::pin(runtime::build(config, health, infra)).await
+    };
+    tokio::time::timeout(BUILD_TIMEOUT, assembled)
+        .await
+        .unwrap_or_else(|_| {
+            Err(Failure::new(
+                "alarm worker runtime build exceeded the 30s build timeout",
+            ))
+        })
+}

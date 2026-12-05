@@ -212,7 +212,7 @@ fn cache_and_retention_defaults_follow_the_go_loaders() {
 fn scheduler_defaults_follow_the_go_loaders() {
     let config = load(&[]).expect("default config");
     assert_eq!(config.scheduler.check_interval, Duration::from_mins(1));
-    assert_eq!(config.scheduler.target_minutes, [5, 3, 1]);
+    assert_eq!(config.scheduler.target_minutes.as_slice(), [5, 3, 1]);
     assert_eq!(
         config.scheduler.settings_file,
         Path::new(MISSING_SETTINGS_DIR).join("settings.json")

@@ -45,7 +45,7 @@ struct Stored {
     target_minutes: Option<Vec<i64>>,
 }
 
-pub fn persisted_target_minutes(path: &Path, configured: &[i64]) -> Result<Vec<u16>, Failure> {
+pub fn persisted_target_minutes(path: &Path, configured: &[i64]) -> Result<Targets, Failure> {
     let minutes = match std::fs::read(path) {
         Ok(bytes) => stored(&bytes)?,
         Err(error) if error.kind() == ErrorKind::NotFound => from_configured(configured),
@@ -57,7 +57,8 @@ pub fn persisted_target_minutes(path: &Path, configured: &[i64]) -> Result<Vec<u
             u16::try_from(minute)
                 .map_err(|_| Failure::new(format!("target minute {minute} exceeds 65535")))
         })
-        .collect()
+        .collect::<Result<Vec<u16>, Failure>>()
+        .map(Targets)
 }
 
 fn stored(bytes: &[u8]) -> Result<Vec<i64>, Failure> {
