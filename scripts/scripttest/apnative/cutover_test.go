@@ -645,8 +645,11 @@ func statIdentity(t *testing.T, path string) [4]int64 {
 	return [4]int64{int64(st.Mode), int64(st.Uid), int64(st.Gid), st.Mtim.Nano()}
 }
 
+const retiredGoRuntimeEnv = "GOGC=100\nGOMEMLIMIT=384MiB\nGIN_MODE=release\n"
+
 type releasePinFixture struct {
 	helper, field, name, key, live, old, next string
+	profile                                   bool
 }
 
 func (f releasePinFixture) pin(t *testing.T, action, expected string) int {
@@ -668,16 +671,22 @@ func newReleasePinFixture(t *testing.T, helper, field, name, key, tail string) (
 	f = releasePinFixture{
 		helper: helper, field: field, name: name, key: key,
 		live: filepath.Join(dir, name), old: filepath.Join(dir, "old"), next: filepath.Join(dir, "new-longer-id"),
+		profile: field == "profile",
 	}
-	prior = "BEFORE=yes\n" + key + f.old + tail + "\nAFTER=no"
+	prior = "BEFORE=yes\n" + retiredGoRuntimeEnv + key + f.old + tail + "\nAFTER=no"
 	candidate = strings.ReplaceAll(prior, f.old, f.next)
+
+	if f.profile {
+		candidate = strings.Replace(candidate, retiredGoRuntimeEnv, "", 1)
+	}
+
 	harness.Write(t, filepath.Join(f.old, name), prior)
 	harness.Write(t, filepath.Join(f.next, name), candidate)
 	harness.Write(t, f.live, prior)
 
 	mode := os.FileMode(0o644)
 
-	if field == "profile" {
+	if f.profile {
 		mode = 0o640
 	}
 
@@ -700,7 +709,12 @@ func (f releasePinFixture) requireRejectsUnpinned(t *testing.T, prior, candidate
 		t.Fatal("check must accept the pinned candidate without touching the live file")
 	}
 
-	for _, bad := range []string{candidate + "\n", candidate + "\n" + f.key + "other", strings.Replace(candidate, "BEFORE=yes", "BEFORE=no", 1)} {
+	bads := []string{candidate + "\n", candidate + "\n" + f.key + "other", strings.Replace(candidate, "BEFORE=yes", "BEFORE=no", 1)}
+	if f.profile {
+		bads = append(bads, strings.ReplaceAll(prior, f.old, f.next))
+	}
+
+	for _, bad := range bads {
 		harness.Write(t, filepath.Join(f.next, f.name), bad)
 
 		if f.pin(t, "apply", bad) == 0 || f.pin(t, "apply", candidate) == 0 || ctimeNs(t, f.live) != before || harness.Read(t, f.live) != prior {

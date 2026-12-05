@@ -39,9 +39,6 @@ EnvironmentFile=/etc/stack-secrets/hololive-bot/collector.env
 Environment=TZ=Asia/Seoul
 Environment=HOME=/tmp
 Environment=STACK_WORKER_PROFILE_FILE=/run/hololive-bot/worker-profiles/collector-b.json
-Environment=GIN_MODE=release
-Environment=GOGC=100
-Environment=GOMEMLIMIT=640MiB
 Environment=HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/hololive-h3.crt
 Environment=HEALTHCHECK_SERVER_NAME=100.100.1.3
 Environment=HOLOLIVE_H3_ADDR=:30015
