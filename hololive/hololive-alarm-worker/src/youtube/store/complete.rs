@@ -236,13 +236,15 @@ impl Store {
             )));
         }
         admission.validate().map_err(invalid)?;
-        let transitions = completion_transitions(operation).map_err(invalid)?;
+        let transitions = &completion_transitions(operation).map_err(invalid)?;
         let driven = self
-            .drive(&COMPLETE_PLAN, async || Attempted {
-                value: Some(()),
-                transitions: transitions.clone(),
-                rules: Vec::new(),
-                outcome: self.complete_once(operation, &transitions, admission).await,
+            .drive(&COMPLETE_PLAN, move || async move {
+                Attempted {
+                    value: Some(()),
+                    transitions: transitions.clone(),
+                    rules: Vec::new(),
+                    outcome: self.complete_once(operation, transitions, admission).await,
+                }
             })
             .await?;
         if !driven.adjudicated {

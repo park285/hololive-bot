@@ -298,7 +298,7 @@ impl Store {
             ));
         }
         let driven = self
-            .drive(&QUARANTINE_PLAN, async || {
+            .drive(&QUARANTINE_PLAN, move || async move {
                 self.quarantine_attempt(limit).await
             })
             .await?;
@@ -516,7 +516,7 @@ impl Store {
             return Err(conflict("limit must be positive"));
         }
         let driven = self
-            .drive(&REVIVE_PLAN, async || {
+            .drive(&REVIVE_PLAN, move || async move {
                 self.revive_attempt(policy, limit).await
             })
             .await?;

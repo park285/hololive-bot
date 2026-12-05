@@ -548,11 +548,11 @@ impl Store {
                 StoreError::Invalid("begin sending: rows are empty".to_owned()),
             ));
         }
-        let outboxes = by_id(outboxes.to_vec(), |outbox| outbox.id);
+        let outboxes = &by_id(outboxes.to_vec(), |outbox| outbox.id);
         let driven = self
-            .drive(&BEGIN_PLAN, async || {
+            .drive(&BEGIN_PLAN, move || async move {
                 let mut attempt = BeginAttempt::default();
-                let outcome = self.begin_once(rows, &outboxes, &mut attempt).await;
+                let outcome = self.begin_once(rows, outboxes, &mut attempt).await;
                 Attempted {
                     value: attempt.started,
                     transitions: attempt.transitions,

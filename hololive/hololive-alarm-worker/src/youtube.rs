@@ -1,6 +1,7 @@
 use std::fmt::{self, Write as _};
 
 pub mod contentid;
+pub mod engine;
 pub mod fence;
 pub mod lifecycle;
 pub mod payload;

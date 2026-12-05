@@ -1,8 +1,10 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::youtube::OutboxKind;
+use hololive_shared::contracts::youtube::{
+    Community, OutboxKind, Short, Video, VideoFields, decode,
+};
 use hololive_shared::rfc3339::Timestamp;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use time::OffsetDateTime;
 
 use crate::keys::Event;
@@ -11,103 +13,6 @@ use crate::keys::Event;
 mod tests;
 
 pub const LIVE_CATCHUP_SUPPRESS_WINDOW: Duration = Duration::from_mins(15);
-
-fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
-    deserializer: D,
-) -> Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct Thumbnail {
-    #[serde(deserialize_with = "nullable")]
-    pub url: String,
-    #[serde(deserialize_with = "nullable")]
-    pub width: i64,
-    #[serde(deserialize_with = "nullable")]
-    pub height: i64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct VideoFields {
-    #[serde(deserialize_with = "nullable")]
-    pub video_id: String,
-    #[serde(deserialize_with = "nullable")]
-    pub channel_id: String,
-    #[serde(deserialize_with = "nullable")]
-    pub title: String,
-    #[serde(deserialize_with = "nullable")]
-    pub thumbnail: Vec<Thumbnail>,
-    #[serde(deserialize_with = "nullable")]
-    pub duration: String,
-    #[serde(deserialize_with = "nullable")]
-    pub published_text: String,
-    pub published_at: Option<Timestamp>,
-    #[serde(deserialize_with = "nullable")]
-    pub is_short: bool,
-    #[serde(deserialize_with = "nullable")]
-    pub is_live_replay: bool,
-    #[serde(deserialize_with = "nullable")]
-    pub view_count: i64,
-    pub first_seen_at: Timestamp,
-    pub last_seen_at: Timestamp,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct Video {
-    #[serde(flatten)]
-    pub fields: VideoFields,
-    pub scheduled_start_at: Option<Timestamp>,
-    pub is_premiere: Option<bool>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct Short {
-    #[serde(flatten)]
-    pub fields: VideoFields,
-    #[serde(deserialize_with = "nullable")]
-    pub canonical_post_id: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct Community {
-    #[serde(deserialize_with = "nullable")]
-    pub post_id: String,
-    #[serde(deserialize_with = "nullable")]
-    pub channel_id: String,
-    #[serde(deserialize_with = "nullable")]
-    pub author_name: String,
-    #[serde(deserialize_with = "nullable")]
-    pub author_photo: Vec<Thumbnail>,
-    #[serde(deserialize_with = "nullable")]
-    pub content_text: String,
-    #[serde(deserialize_with = "nullable")]
-    pub published_text: String,
-    pub published_at: Option<Timestamp>,
-    #[serde(deserialize_with = "nullable")]
-    pub like_count: i64,
-    #[serde(deserialize_with = "nullable")]
-    pub comment_count: i64,
-    #[serde(deserialize_with = "nullable")]
-    pub images: Vec<Thumbnail>,
-    #[serde(deserialize_with = "nullable")]
-    pub attached_video: String,
-    pub first_seen_at: Timestamp,
-    pub last_seen_at: Timestamp,
-    #[serde(deserialize_with = "nullable")]
-    pub canonical_post_id: String,
-}
-
-fn decode<'a, T: Deserialize<'a> + Default>(payload: &'a str) -> Option<T> {
-    serde_json::from_str::<Option<T>>(payload)
-        .ok()
-        .map(Option::unwrap_or_default)
-}
 
 fn present(value: &str) -> bool {
     !value.trim().is_empty()
@@ -143,8 +48,7 @@ pub struct LiveCatchup {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Marker {
-    #[serde(deserialize_with = "nullable")]
-    notified_at: String,
+    notified_at: Option<String>,
 }
 
 impl LiveCatchup {
@@ -177,10 +81,31 @@ impl LiveCatchup {
     }
 }
 
-pub fn marker_suppresses(marker: &[u8], now: OffsetDateTime) -> bool {
-    let Ok(Some(marker)) = serde_json::from_slice::<Option<Marker>>(marker) else {
-        return false;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkerVerdict {
+    Suppressed,
+    Stale,
+    Unreadable,
+    InvalidTime,
+}
+
+pub fn marker_verdict(marker: &[u8], now: OffsetDateTime) -> MarkerVerdict {
+    let Ok(marker) = serde_json::from_slice::<Option<Marker>>(marker) else {
+        return MarkerVerdict::Unreadable;
     };
-    Timestamp::parse(&marker.notified_at)
-        .is_some_and(|notified| now - notified.get() <= LIVE_CATCHUP_SUPPRESS_WINDOW)
+    let notified = marker
+        .and_then(|marker| marker.notified_at)
+        .unwrap_or_default();
+    if notified.is_empty() {
+        return MarkerVerdict::Stale;
+    }
+    match Timestamp::parse(&notified) {
+        None => MarkerVerdict::InvalidTime,
+        Some(at) if now - at.get() <= LIVE_CATCHUP_SUPPRESS_WINDOW => MarkerVerdict::Suppressed,
+        Some(_) => MarkerVerdict::Stale,
+    }
+}
+
+pub fn marker_suppresses(marker: &[u8], now: OffsetDateTime) -> bool {
+    marker_verdict(marker, now) == MarkerVerdict::Suppressed
 }

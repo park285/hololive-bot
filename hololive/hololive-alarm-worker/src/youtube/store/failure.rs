@@ -197,7 +197,10 @@ impl Store {
 
     async fn apply_failure(&self, call: FailureCall<'_>) -> Result<ApplyResult, ApplyError> {
         let driven = self
-            .drive(&FAILURE_PLAN, async || self.failure_tx(call).await)
+            .drive(
+                &FAILURE_PLAN,
+                move || async move { self.failure_tx(call).await },
+            )
             .await?;
         Ok(driven.result)
     }

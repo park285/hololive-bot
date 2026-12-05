@@ -3,7 +3,7 @@ use hololive_shared::contracts::youtube::OutboxKind::{
 };
 use time::macros::datetime;
 
-use super::{LiveCatchup, deliverable, marker_suppresses};
+use super::{LiveCatchup, MarkerVerdict, deliverable, marker_suppresses, marker_verdict};
 
 #[test]
 fn deliverable_payloads_need_their_kind_specific_fields() {
@@ -102,4 +102,33 @@ fn a_recent_upcoming_marker_suppresses_the_live_catchup() {
     assert!(!marker_suppresses(br#"{"notified_at":"soon"}"#, now));
     assert!(!marker_suppresses(b"null", now));
     assert!(!marker_suppresses(b"garbage", now));
+}
+
+#[test]
+fn marker_verdicts_separate_unreadable_and_invalid_markers() {
+    let now = datetime!(2026-03-01 12:00:00 UTC);
+    let cases = [
+        (
+            &br#"{"notified_at":"2026-03-01T11:50:00Z"}"#[..],
+            MarkerVerdict::Suppressed,
+        ),
+        (
+            br#"{"notified_at":"2026-03-01T11:00:00Z"}"#,
+            MarkerVerdict::Stale,
+        ),
+        (br#"{"notified_at":null}"#, MarkerVerdict::Stale),
+        (b"{}", MarkerVerdict::Stale),
+        (b"null", MarkerVerdict::Stale),
+        (br#"{"notified_at":"soon"}"#, MarkerVerdict::InvalidTime),
+        (br#"{"notified_at":7}"#, MarkerVerdict::Unreadable),
+        (b"garbage", MarkerVerdict::Unreadable),
+    ];
+    for (marker, expected) in cases {
+        assert_eq!(
+            marker_verdict(marker, now),
+            expected,
+            "{}",
+            String::from_utf8_lossy(marker)
+        );
+    }
 }

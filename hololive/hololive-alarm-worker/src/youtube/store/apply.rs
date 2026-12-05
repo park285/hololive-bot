@@ -496,10 +496,10 @@ impl Store {
 }
 
 impl Store {
-    pub(super) async fn drive<T>(
+    pub(super) async fn drive<T, F: Future<Output = Attempted<T>> + Send>(
         &self,
         plan: &Plan,
-        mut run: impl AsyncFnMut() -> Attempted<T>,
+        mut run: impl FnMut() -> F,
     ) -> Result<Driven<T>, ApplyError> {
         let mut prior = None;
         for index in 0..=RETRY_LIMIT {
