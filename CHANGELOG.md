@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **collector 아티팩트의 glibc 요구 버전을 2.39 이하로 고정:** `build-hololive-collector.sh`가 만든 `hololive-collector`나 `healthcheck`가 GLIBC 2.39보다 새 버전을 요구하면 빌드를 실패시킵니다. 이미지 빌드는 Debian trixie(glibc 2.41) 환경이고 local-ci 빌드도 상한을 보지 않아, 지금까지는 우연히 2.39 이하였습니다(r1.2.49 이미지: collector 2.39, healthcheck 2.34). 이미지·local-ci·AP native 빌드가 모두 이 스크립트를 거치므로 같은 상한이 걸리며, Iris host 도구·iris-console gateway의 상한과 같습니다. AP native 배포의 호스트별 `--glibc-max` 검사는 그대로입니다. migration이 없습니다. Fallback delta: none.
+
 ## r1.2.50 - 2026-12-05
 
 - **컨테이너에서 po-broker가 정지 신호를 받으면 exit 143으로 끝남:** po-broker는 worker를 멈춘 뒤 받은 신호를 자기에게 다시 보내 죽습니다. 그런데 컨테이너에서는 po-broker가 PID 1이라 커널이 이 신호를 무시하고, 신호 라이브러리의 `abort()` 폴백이 SIGSEGV로 끝나 Podman이 exit 139를 기록했습니다(r1.2.46부터 같음). kapu d와 중앙 c·b의 교체 도구는 issuer 정지를 exit 0이나 143으로만 증명하므로, Rust issuer를 컨테이너로 띄운 슬롯은 다음 정지를 증명하지 못합니다. 이제 PID 1이면 퇴역을 마친 뒤 `128+신호`(SIGTERM이면 143)로 끝나며, Go broker가 컨테이너에서 남기던 143과 같습니다. native(osaka)는 지금처럼 같은 신호로 죽습니다. issuer 아티팩트 빌드는 이미지를 컨테이너 init으로 띄워 정지시키고, exit 143이 아니면 실패합니다. migration이 없습니다. Fallback delta: none.
