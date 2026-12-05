@@ -192,19 +192,9 @@ async fn bodies(pool: &Pool) -> Vec<(String, String)> {
         .collect()
 }
 
-async fn migrated() -> TestDatabase {
-    let db = TestDatabase::new().await;
-    assert!(
-        !backup_exists(db.pool()).await,
-        "dbtest head already includes 018"
-    );
-    apply(db.pool(), MIGRATION).await.expect("apply 018");
-    db
-}
-
 #[tokio::test]
 async fn migration_stores_converted_bodies_and_backs_up_the_go_originals() {
-    let db = migrated().await;
+    let db = TestDatabase::with_unlisted_migrations().await;
     let lease = db.pool().acquire().await.expect("admin lease");
     let rows = lease.query(&DEFAULT_BODIES, &[]).await.expect("bodies");
     let mut seeds = seeds();
@@ -254,7 +244,7 @@ fn vector_batch() -> (Vec<Request>, Vec<Expected>) {
 
 #[tokio::test]
 async fn every_reading_role_renders_the_go_outputs_from_the_migrated_rows() {
-    let db = migrated().await;
+    let db = TestDatabase::with_unlisted_migrations().await;
     let (requests, outputs) = vector_batch();
     for role in ROLES {
         let renderer = reader(&db, role).await;
@@ -269,7 +259,7 @@ async fn every_reading_role_renders_the_go_outputs_from_the_migrated_rows() {
 
 #[tokio::test]
 async fn channel_rows_override_the_default_for_their_channel_and_format_only() {
-    let db = migrated().await;
+    let db = TestDatabase::with_unlisted_migrations().await;
     write(db.pool(), &INSERT, Some(CHANNEL), "채널 {{ member_name }}").await;
     for role in ROLES {
         let renderer = reader(&db, role).await;
@@ -302,7 +292,7 @@ async fn channel_rows_override_the_default_for_their_channel_and_format_only() {
 
 #[tokio::test]
 async fn edits_and_deletions_are_seen_by_a_warm_renderer() {
-    let db = migrated().await;
+    let db = TestDatabase::with_unlisted_migrations().await;
     let renderer = reader(&db, ALARM_WORKER).await;
     let default = renderer
         .render(&not_found(CHANNEL, Format::Plain))
@@ -336,7 +326,7 @@ async fn edits_and_deletions_are_seen_by_a_warm_renderer() {
 
 #[tokio::test]
 async fn missing_and_invalid_templates_fail_per_request() {
-    let db = migrated().await;
+    let db = TestDatabase::with_unlisted_migrations().await;
     write(db.pool(), &INSERT, Some(CHANNEL), "{% if member_name %}").await;
     delete(db.pool(), None).await;
     let renderer = reader(&db, ALARM_WORKER).await;
@@ -471,7 +461,7 @@ async fn migration_refuses_unknown_bodies_and_extra_rows_atomically() {
 
 #[tokio::test]
 async fn revert_refuses_bodies_edited_after_the_migration() {
-    let db = migrated().await;
+    let db = TestDatabase::with_unlisted_migrations().await;
     let pool = db.pool();
     write(pool, &UPDATE, None, "{{ member_name }}").await;
     let edited = bodies(pool).await;
@@ -485,7 +475,7 @@ async fn revert_refuses_bodies_edited_after_the_migration() {
 
 #[tokio::test]
 async fn revert_restores_the_backed_up_go_bodies() {
-    let db = migrated().await;
+    let db = TestDatabase::with_unlisted_migrations().await;
     let pool = db.pool();
     apply(pool, REVERT).await.expect("revert");
     let lease = pool.acquire().await.expect("admin lease");

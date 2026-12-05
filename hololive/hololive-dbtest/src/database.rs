@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use hololive_shared::postgres::{self, Config, Lease, Pool, Querier, Quoted, Template};
 use hololive_shared::secret::Secret;
 
-use crate::migrations::{Error, apply_migrations, db};
+use crate::migrations::{Error, apply_migrations, apply_unlisted, db};
 use crate::{server, template};
 
 const TEST_CONNS: usize = 4;
@@ -34,6 +34,14 @@ impl TestDatabase {
     pub async fn new() -> Self {
         let template = template::template().await;
         Self::create(Some(&template)).await
+    }
+
+    pub async fn with_unlisted_migrations() -> Self {
+        let database = Self::new().await;
+        apply_unlisted(&database.pool)
+            .await
+            .unwrap_or_else(|error| panic!("dbtest: apply unlisted migrations: {error}"));
+        database
     }
 
     pub async fn blank() -> Self {
