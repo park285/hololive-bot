@@ -45,6 +45,7 @@ COLLECTOR_LEASE_QUERIES = "hololive/hololive-collector/internal/runtime/joblease
 ALARM_DISPATCH_QUERIES = "hololive/hololive-alarm-worker/internal/service/alarm/dispatchoutbox/queries"
 YOUTUBE_RUNTIME_QUERIES = "hololive/hololive-api/internal/planes/youtube/runtime/queries"
 YOUTUBE_DELIVERY_QUERIES = "hololive/hololive-alarm-worker/internal/egress/youtubedispatch/store/queries"
+CANONICAL_OUTBOX_QUERIES = "hololive/hololive-api/internal/youtube/canonicalwrite/queries/"
 CLOCK_QUERY_POLICIES = (
     (f"{COLLECTOR_LEASE_QUERIES}/repository_lease_*.sql", "clock_timestamp"),
     *((f"{COLLECTOR_LEASE_QUERIES}/{name}", "clock_timestamp") for name in (
@@ -490,7 +491,7 @@ def check_sql_clocks(path: Path, sql: str) -> list[Finding]:
 
 
 def check_outbox_insert(path: Path, sql: str) -> list[Finding]:
-    if not rel(path).startswith("hololive/hololive-api/internal/youtube/canonicalwrite/queries/"):
+    if not rel(path).startswith(CANONICAL_OUTBOX_QUERIES):
         return []
     code = " ".join(token.lower().strip('"') for _, token in iter_sql_code_tokens(sql))
     rewrite = re.search(
@@ -503,9 +504,25 @@ def check_outbox_insert(path: Path, sql: str) -> list[Finding]:
     return [Finding(path, 1, "canonical outbox insert rewrites an existing lifecycle row", excerpt(rewrite.group()))]
 
 
+def check_policy_coverage(paths: list[Path]) -> list[Finding]:
+    relatives = [path.relative_to(ROOT) for path in paths]
+    patterns = [pattern for pattern, _ in CLOCK_QUERY_POLICIES]
+    findings = [
+        Finding(ROOT / pattern, 1, "SQL clock policy matches no SQL asset", pattern)
+        for pattern in patterns
+        if not any(relative.match(pattern) for relative in relatives)
+    ]
+    if not any(rel(path).startswith(CANONICAL_OUTBOX_QUERIES) for path in paths):
+        findings.append(
+            Finding(ROOT / CANONICAL_OUTBOX_QUERIES, 1, "canonical outbox policy matches no SQL asset", "")
+        )
+    return findings
+
+
 def check_sql_assets() -> list[Finding]:
-    findings: list[Finding] = []
-    for path in sql_asset_files():
+    paths = sql_asset_files()
+    findings = check_policy_coverage(paths)
+    for path in paths:
         text = path.read_text(encoding="utf-8")
         if "queries" in path.relative_to(ROOT).parts and DDL_RE.search(text) and not migration_command_asset(path):
             findings.append(Finding(path, 1, "runtime query asset contains DDL/operator SQL", excerpt(text)))
