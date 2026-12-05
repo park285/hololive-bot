@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{
     Decision, DecisionError, Due, Failure, RetryPolicy, ReviveInput, RevivePolicy, Role,
-    RowMutation, RowSnapshot, Rule, canonical, evaluate_failure, evaluate_revive,
+    RowMutation, RowSnapshot, Rule, evaluate_failure, evaluate_revive,
 };
 use crate::youtube::DeliveryStatus::{self, Failed, Pending, Sending, Sent};
 
@@ -36,16 +36,6 @@ fn mutation(id: i64, status: DeliveryStatus, attempt_count: i32, due: Due) -> Ro
 
 fn retry() -> RetryPolicy {
     RetryPolicy::new(3, BACKOFF).expect("valid retry policy")
-}
-
-#[test]
-fn canonical_time_truncates_to_microseconds() {
-    let precise = UNIX_EPOCH + Duration::new(1_800_000_000, 123_456_789);
-    assert_eq!(
-        canonical(precise),
-        UNIX_EPOCH + Duration::new(1_800_000_000, 123_456_000)
-    );
-    assert_eq!(canonical(at(5)), at(5));
 }
 
 #[test]

@@ -3,19 +3,18 @@ use std::time::SystemTime;
 
 use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::privacylog::identifier_token;
-use hololive_shared::rfc3339;
-use time::OffsetDateTime;
 
 use super::Claimed;
 use crate::youtube::OutboxStatus;
 use crate::youtube::store::{Delivery, TerminalResult, Tracking};
 use hololive_shared::youtube::contentid::{self, Reason};
+use hololive_shared::youtube::timestamp;
+use hololive_shared::youtube::tracking::{Timing, timing};
 
 pub const DELIVERY_PATH: &str = "youtube_outbox_dispatcher";
 const TELEMETRY_SOURCE: &str = "outbox_final_result";
 const FINAL_RESULT: &str = "final_result";
 const FAILURE_REASON_CHARS: usize = 100;
-const LATENCY_EXCEEDED_MILLIS: i64 = 120_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -68,7 +67,7 @@ fn dedupe_value(kind: OutboxKind, content_id: &str) -> String {
 }
 
 fn stamp(at: SystemTime) -> String {
-    rfc3339::format(OffsetDateTime::from(at))
+    timestamp::format(at)
 }
 
 fn now() -> String {
@@ -175,34 +174,6 @@ pub fn result(claimed: &Claimed, mode: Mode, sent: Sent<'_>) {
         failure_reason = (!reason.is_empty()).then_some(reason.as_str()),
         "YouTube community/shorts delivery result"
     );
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Timing {
-    pub actual_published_at: Option<SystemTime>,
-    pub alarm_sent_at: Option<SystemTime>,
-    pub latency_millis: Option<i64>,
-    pub latency_exceeded: Option<bool>,
-}
-
-fn latency(published: SystemTime, sent: SystemTime) -> i64 {
-    let millis = |span: std::time::Duration| i64::try_from(span.as_millis()).unwrap_or(i64::MAX);
-    match sent.duration_since(published) {
-        Ok(ahead) => millis(ahead),
-        Err(behind) => -millis(behind.duration()),
-    }
-}
-
-pub fn timing(published: Option<SystemTime>, sent: Option<SystemTime>) -> Timing {
-    let latency_millis = published
-        .zip(sent)
-        .map(|(published, sent)| latency(published, sent));
-    Timing {
-        actual_published_at: published,
-        alarm_sent_at: sent,
-        latency_millis,
-        latency_exceeded: latency_millis.map(|millis| millis > LATENCY_EXCEEDED_MILLIS),
-    }
 }
 
 pub fn final_timing(result: &TerminalResult) -> Timing {
