@@ -57,6 +57,7 @@ zeroize.workspace = true
 [dev-dependencies]
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
 rcgen.workspace = true
+rustix = { workspace = true, features = ["process"] }
 tempfile.workspace = true
 time = { workspace = true, features = ["macros"] }
 tokio-rustls.workspace = true
