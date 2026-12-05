@@ -34,11 +34,13 @@ hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
 iris-client.workspace = true
 iris-h3.workspace = true
+icu_normalizer.workspace = true
 jsonv.workspace = true
 kakaoformat.workspace = true
 minijinja.workspace = true
 postgres-protocol.workspace = true
 redis.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
