@@ -12,6 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 envutil.workspace = true
+healthprobe.workspace = true
 hololive-shared.workspace = true
 http.workspace = true
 iris-client.workspace = true
@@ -19,7 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "process"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "signal"] }
 tokio-util.workspace = true
 tracing.workspace = true
 workercontract.workspace = true
@@ -28,8 +29,11 @@ zeroize.workspace = true
 [dev-dependencies]
 bytes.workspace = true
 hololive-dbtest.workspace = true
+hololive-shared = { workspace = true, features = ["testing"] }
 http-body-util.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }
+iris-h3.workspace = true
+rcgen.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 

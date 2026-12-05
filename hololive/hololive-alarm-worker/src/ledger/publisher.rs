@@ -82,6 +82,7 @@ pub struct Publisher {
     wake: Arc<Notify>,
     counters: Arc<Mutex<Counters>>,
     batch: usize,
+    wakeup: bool,
 }
 
 fn count(value: usize) -> u64 {
@@ -117,7 +118,14 @@ impl Publisher {
             wake,
             counters: Arc::default(),
             batch: batch.max(1),
+            wakeup: true,
         }
+    }
+
+    #[must_use]
+    pub const fn wakeup(mut self, enabled: bool) -> Self {
+        self.wakeup = enabled;
+        self
     }
 
     pub async fn publish(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {
@@ -131,9 +139,10 @@ impl Publisher {
             Err(error) => &error.published,
         };
         self.record(started.elapsed(), &published.counts);
-        if outcome
-            .as_ref()
-            .is_ok_and(|published| published.counts.inserted_deliveries > 0)
+        if self.wakeup
+            && outcome
+                .as_ref()
+                .is_ok_and(|published| published.counts.inserted_deliveries > 0)
         {
             self.wake.notify_one();
             self.lock().wakeups += 1;
