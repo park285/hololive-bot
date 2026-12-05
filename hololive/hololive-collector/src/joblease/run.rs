@@ -1,9 +1,9 @@
 use std::future::Future;
 use std::time::Instant;
 
-use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior, interval_at, timeout_at};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use super::{Config, Error, JobLease, ReleaseReason};
 use crate::collection::Revoked;
@@ -67,7 +67,7 @@ where
         lease,
         shutdown,
         child: child.clone(),
-        handle: tokio::spawn(callback(child)),
+        handle: AbortOnDropHandle::new(tokio::spawn(callback(child))),
     };
     supervisor.watch().await
 }
@@ -84,7 +84,7 @@ struct Supervisor<'a, L, E> {
     lease: &'a L,
     shutdown: &'a CancellationToken,
     child: CancellationToken,
-    handle: JoinHandle<Result<(), E>>,
+    handle: AbortOnDropHandle<Result<(), E>>,
 }
 
 impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
@@ -249,7 +249,7 @@ fn fence_lost(error: Option<&Error>) -> bool {
     error.and_then(Error::revoked) == Some(Revoked::FenceLost)
 }
 
-async fn join<E>(mut handle: JoinHandle<Result<(), E>>, deadline: Instant) -> Joined<E> {
+async fn join<E>(mut handle: AbortOnDropHandle<Result<(), E>>, deadline: Instant) -> Joined<E> {
     if let Ok(joined) = timeout_at(deadline.into(), &mut handle).await {
         return joined_from(joined);
     }
