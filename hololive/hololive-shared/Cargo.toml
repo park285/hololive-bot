@@ -27,13 +27,16 @@ getrandom.workspace = true
 hmac.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+httpdate.workspace = true
 httputil.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
 iris-h3.workspace = true
 jsonv.workspace = true
 postgres-protocol.workspace = true
+reqwest.workspace = true
 rustls.workspace = true
+rustls-platform-verifier.workspace = true
 rustix = { workspace = true, features = ["net"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -52,9 +55,11 @@ workercontract.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+hyper = { workspace = true, features = ["http1", "http2", "server"] }
 rcgen.workspace = true
 tempfile.workspace = true
 time = { workspace = true, features = ["macros"] }
+tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]
