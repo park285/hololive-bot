@@ -26,6 +26,7 @@ COPY --link hololive/hololive-process ./hololive/hololive-process
 COPY --link hololive/hololive-shared ./hololive/hololive-shared
 COPY --link hololive/hololive-dbtest ./hololive/hololive-dbtest
 COPY --link hololive/hololive-api ./hololive/hololive-api
+COPY --link hololive/hololive-alarm-worker ./hololive/hololive-alarm-worker
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 ARG REVISION=unknown

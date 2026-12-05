@@ -1,5 +1,6 @@
 mod cycle;
 mod polls;
+mod stop;
 mod streaks;
 
 use std::time::Duration;

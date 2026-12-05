@@ -123,6 +123,57 @@ fn invariant(message: &str) -> CollectError {
     )
 }
 
+const ABORT_SETTLE_LIMIT: Duration = Duration::from_secs(1);
+
+impl Lifecycle {
+    fn begin_stop(&mut self) -> Option<CancellationToken> {
+        match self.state {
+            SchedulerState::New => {
+                self.state = SchedulerState::Stopped;
+                return None;
+            }
+            SchedulerState::Stopped => return None,
+            SchedulerState::Running => {
+                self.state = SchedulerState::Stopping;
+                self.run.cancel();
+            }
+            SchedulerState::Stopping => {}
+        }
+        Some(self.done.clone())
+    }
+
+    fn abort(&self) {
+        self.tasks.iter().for_each(AbortHandle::abort);
+    }
+
+    fn unfinished(&self) -> usize {
+        self.tasks.iter().filter(|task| !task.is_finished()).count()
+    }
+}
+
+async fn stop_within(lifecycle: &Mutex<Lifecycle>, wait: Duration) -> Result<(), CollectError> {
+    let Some(done) = lock(lifecycle).begin_stop() else {
+        return Ok(());
+    };
+    if timeout(wait, done.cancelled()).await.is_ok() {
+        return Ok(());
+    }
+    lock(lifecycle).abort();
+    let message = if timeout(ABORT_SETTLE_LIMIT, done.cancelled()).await.is_ok() {
+        "stop lease scheduler: deadline exceeded".to_owned()
+    } else {
+        let unfinished = lock(lifecycle).unfinished();
+        format!(
+            "stop lease scheduler: deadline exceeded and aborted tasks did not settle within {ABORT_SETTLE_LIMIT:?} ({unfinished} still running)"
+        )
+    };
+    Err(CollectError::new(
+        CollectionErrorCode::CollectionTimeout,
+        FailureClass::Timeout,
+        message,
+    ))
+}
+
 impl<S: CandidateSource> Scheduler<S> {
     pub fn new(executor: Arc<Executor>, source: S, config: SchedulerConfig) -> Self {
         Self {
@@ -167,35 +218,7 @@ impl<S: CandidateSource> Scheduler<S> {
     }
 
     pub async fn stop(&self, wait: Duration) -> Result<(), CollectError> {
-        let done = {
-            let mut lifecycle = lock(&self.lifecycle);
-            match lifecycle.state {
-                SchedulerState::New => {
-                    lifecycle.state = SchedulerState::Stopped;
-                    return Ok(());
-                }
-                SchedulerState::Stopped => return Ok(()),
-                SchedulerState::Running => {
-                    lifecycle.state = SchedulerState::Stopping;
-                    lifecycle.run.cancel();
-                }
-                SchedulerState::Stopping => {}
-            }
-            lifecycle.done.clone()
-        };
-        if timeout(wait, done.cancelled()).await.is_ok() {
-            return Ok(());
-        }
-        lock(&self.lifecycle)
-            .tasks
-            .iter()
-            .for_each(AbortHandle::abort);
-        done.cancelled().await;
-        Err(CollectError::new(
-            CollectionErrorCode::CollectionTimeout,
-            FailureClass::Timeout,
-            "stop lease scheduler: deadline exceeded",
-        ))
+        stop_within(&self.lifecycle, wait).await
     }
 
     pub fn snapshot(&self) -> SchedulerSnapshot {

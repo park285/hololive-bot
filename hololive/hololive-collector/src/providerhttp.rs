@@ -36,6 +36,7 @@ impl<T: Fetch> Fetch for Arc<T> {
 }
 
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
+const HTTP1_ALPN: &[u8] = b"http/1.1";
 
 #[derive(Clone, Debug)]
 pub struct TransportConfig {
@@ -93,8 +94,17 @@ pub struct ProviderHttpClient {
 impl ProviderHttpClient {
     pub fn new(config: &TransportConfig) -> Result<Self, CollectError> {
         config.validate()?;
+        Self::with_tls(config, tls_config()?)
+    }
+
+    fn with_tls(
+        config: &TransportConfig,
+        mut tls: rustls::ClientConfig,
+    ) -> Result<Self, CollectError> {
+        tls.alpn_protocols = vec![HTTP1_ALPN.to_vec()];
         let http = reqwest::Client::builder()
-            .tls_backend_preconfigured(tls_config()?)
+            .tls_backend_preconfigured(tls)
+            .http1_only()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(config.connect_timeout)
             .pool_idle_timeout(config.idle_timeout)
