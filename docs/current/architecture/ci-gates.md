@@ -25,13 +25,16 @@ staticcheck도 golangci-lint에 포함된 판본으로 한 번만 실행하며 �
 
 Rust 작업공간(저장소 루트 `Cargo.toml`, Go 모듈과 같은 디렉터리의 크레이트)은 `scripts/ci/rust-gate.sh`가 검사합니다.
 `cargo fmt --check`, `cargo-clippy-gate.py`(패키지별 기본 기능과 전체 기능, 경고 0, `.rs` 파일 800줄 한도),
-일회용 PostgreSQL에 대한 `cargo test --workspace --locked` 순서입니다. PostgreSQL은 고정 이미지를 rootless Podman으로
+일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked` 순서입니다. PostgreSQL은 고정 이미지를 rootless Podman으로
 127.0.0.1 임의 포트에 띄우고, 실행마다 만든 비밀번호를 출력하지 않으며, 종료·중단 때 컨테이너를 지웁니다.
 서버는 실행마다 만든 일회용 CA로 서명한 `localhost` 인증서로 TLS를 켜고, 시험은 `HOLOLIVE_TEST_POSTGRES_URL`과
 `HOLOLIVE_TEST_POSTGRES_CA`로 접속 정보와 CA를, `HOLOLIVE_TEST_POSTGRES_SOCKET_DIR`로 유닉스 소켓 디렉터리를 받습니다.
 인증서와 소켓 디렉터리도 종료 때 지웁니다. 게이트는 서버의 `postgres` DB에 `ci_ephemeral_sentinel` 토큰을 심고
 `HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN`으로 넘깁니다. 시험은 이 토큰이 맞을 때만 역할과 DB를 만들고 지우며, 토큰 없이
 다른 서버를 쓰려면 전용 일회용 서버라는 뜻으로 `HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL=true`를 줘야 합니다.
+Valkey도 고정 이미지(`scripts/ci/local-ci-integration.sh`와 같은 판)를 127.0.0.1 임의 포트에 TLS 전용으로 띄우고,
+`default` 사용자를 끈 뒤 실행마다 만든 비밀번호의 ACL 사용자 하나만 둡니다. 시험은 `HOLOLIVE_TEST_VALKEY_HOST`·`_PORT`·
+`_CA`·`_USER`·`_PASSWORD`로 접속 정보를 받고, 컨테이너·인증서는 PostgreSQL과 함께 종료·중단 때 지웁니다.
 `--audit`은 `cargo audit`과 `cargo deny`를 실행합니다. pre-push는 Rust 입력이나 `hololive/`가 바뀌면 게이트를,
 의존성 점검 단계에서 `--audit`을 실행하고, 원격 `rust` job도 같은 스크립트를 실행하며 `fast-gate`가 그 결과를 요구합니다.
 

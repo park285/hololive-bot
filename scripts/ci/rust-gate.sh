@@ -24,9 +24,15 @@ cargo fmt --all -- --check
 echo "[rust] clippy gate"
 bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py .
 source scripts/ci/lib/ephemeral-postgres.sh
-trap ephemeral_postgres_trap_exit EXIT
-trap ephemeral_postgres_trap_int INT
-trap ephemeral_postgres_trap_term TERM
+source scripts/ci/lib/ephemeral-valkey.sh
+cleanup_ephemeral_services() {
+  cleanup_ephemeral_valkey
+  cleanup_ephemeral_postgres
+}
+trap '(( ${BASH_SUBSHELL:-0} > 0 )) || cleanup_ephemeral_services' EXIT
+trap 'cleanup_ephemeral_services; exit 130' INT
+trap 'cleanup_ephemeral_services; exit 143' TERM
 start_ephemeral_postgres "${POSTGRES_TEST_IMAGE:-}" "hololive-rusttest" "${POSTGRES_TEST_READY_TIMEOUT:-90}"
+start_ephemeral_valkey "${VALKEY_TEST_IMAGE:-}" "hololive-rusttest-valkey" "${VALKEY_TEST_READY_TIMEOUT:-60}"
 echo "[rust] cargo test"
 cargo test --workspace --locked

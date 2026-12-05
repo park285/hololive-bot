@@ -41,24 +41,6 @@ issue_ephemeral_postgres_tls() {
   rm -f -- "${dir}/ca.key" "${dir}/other-ca.key" "${dir}/server.csr" "${dir}/server.ext" "${dir}/ca.srl"
 }
 
-ephemeral_postgres_trap_exit() {
-  if (( ${BASH_SUBSHELL:-0} > 0 )); then
-    return
-  fi
-
-  cleanup_ephemeral_postgres
-}
-
-ephemeral_postgres_trap_int() {
-  cleanup_ephemeral_postgres
-  exit 130
-}
-
-ephemeral_postgres_trap_term() {
-  cleanup_ephemeral_postgres
-  exit 143
-}
-
 start_ephemeral_postgres() {
   local image="${1:-${DEFAULT_POSTGRES_TEST_IMAGE}}"
   local container_prefix="$2"
