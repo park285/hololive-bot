@@ -1,0 +1,1753 @@
+[
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "kind": "NEW_VIDEO",
+      "title": "마인크래프트 건축 배틀 #미코라이브",
+      "url": "https://youtu.be/video123xyz",
+      "content_text": "오늘 밤 10시에 방송합니다!\n많이 놀러오세요~",
+      "video_id": "video123xyz",
+      "post_id": "Ugk",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 사쿠라 미코 새 영상\n​마인크래프트 건축 배틀 \\#미코라이브\nhttps://youtu.be/video123xyz",
+    "richtext": "🔔 **사쿠라 미코** 새 영상\n마인크래프트 건축 배틀 \\#미코라이브\nhttps://youtu.be/video123xyz"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "kind": "NEW_VIDEO",
+      "title": "",
+      "url": "",
+      "content_text": "",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔  새 영상",
+    "richtext": "🔔  새 영상"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "markdown_long",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "kind": "NEW_VIDEO",
+      "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+      "url": "https://www.youtube.com/post/(1)",
+      "content_text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 새 영상\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\nhttps://www.youtube.com/post/(1)",
+    "richtext": "🔔 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 새 영상\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\nhttps://www.youtube.com/post/(1)"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "boundary",
+    "context": {
+      "member_name": "  미​코\t\r\n",
+      "kind": "LIVE_STREAM",
+      "title": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+      "url": "https://youtu.be/x",
+      "content_text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔴 미코 방송 시작\n​가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\nhttps://youtu.be/x",
+    "richtext": "🔴 **미코** 방송 시작\n가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\nhttps://youtu.be/x"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "whitespace_title",
+    "context": {
+      "member_name": "AZKi",
+      "kind": "NEW_VIDEO",
+      "title": "   \t ",
+      "url": "",
+      "content_text": "  \n ",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 AZKi 새 영상",
+    "richtext": "🔔 **AZKi** 새 영상"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "korean_bytes",
+    "context": {
+      "member_name": "호시마치 스이세이",
+      "kind": "NEW_VIDEO",
+      "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+      "url": "https://youtu.be/k",
+      "content_text": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 호시마치 스이세이 새 영상\n​홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k",
+    "richtext": "🔔 **호시마치 스이세이** 새 영상\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "kind": "NEW_SHORT",
+      "title": "마인크래프트 건축 배틀 #미코라이브",
+      "url": "https://youtu.be/video123xyz",
+      "content_text": "오늘 밤 10시에 방송합니다!\n많이 놀러오세요~",
+      "video_id": "video123xyz",
+      "post_id": "Ugk",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 사쿠라 미코 새 쇼츠\n​마인크래프트 건축 배틀 \\#미코라이브\nhttps://youtu.be/video123xyz",
+    "richtext": "🔔 **사쿠라 미코** 새 쇼츠\n마인크래프트 건축 배틀 \\#미코라이브\nhttps://youtu.be/video123xyz"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "kind": "NEW_SHORT",
+      "title": "",
+      "url": "",
+      "content_text": "",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔  새 쇼츠",
+    "richtext": "🔔  새 쇼츠"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "name": "markdown_long",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "kind": "NEW_VIDEO",
+      "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+      "url": "https://www.youtube.com/post/(1)",
+      "content_text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 새 쇼츠\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\nhttps://www.youtube.com/post/(1)",
+    "richtext": "🔔 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 새 쇼츠\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\nhttps://www.youtube.com/post/(1)"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "name": "boundary",
+    "context": {
+      "member_name": "  미​코\t\r\n",
+      "kind": "LIVE_STREAM",
+      "title": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+      "url": "https://youtu.be/x",
+      "content_text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 미코 새 쇼츠\n​가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\nhttps://youtu.be/x",
+    "richtext": "🔔 **미코** 새 쇼츠\n가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가\nhttps://youtu.be/x"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "name": "whitespace_title",
+    "context": {
+      "member_name": "AZKi",
+      "kind": "NEW_VIDEO",
+      "title": "   \t ",
+      "url": "",
+      "content_text": "  \n ",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 AZKi 새 쇼츠",
+    "richtext": "🔔 **AZKi** 새 쇼츠"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "name": "korean_bytes",
+    "context": {
+      "member_name": "호시마치 스이세이",
+      "kind": "NEW_VIDEO",
+      "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+      "url": "https://youtu.be/k",
+      "content_text": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 호시마치 스이세이 새 쇼츠\n​홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k",
+    "richtext": "🔔 **호시마치 스이세이** 새 쇼츠\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "kind": "COMMUNITY_POST",
+      "title": "마인크래프트 건축 배틀 #미코라이브",
+      "url": "https://youtu.be/video123xyz",
+      "content_text": "오늘 밤 10시에 방송합니다!\n많이 놀러오세요~",
+      "video_id": "video123xyz",
+      "post_id": "Ugk",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 사쿠라 미코 커뮤니티 글\n​오늘 밤 10시에 방송합니다! 많이 놀러오세요\\~\nhttps://youtu.be/video123xyz",
+    "richtext": "🔔 **사쿠라 미코** 커뮤니티 글\n오늘 밤 10시에 방송합니다! 많이 놀러오세요\\~\nhttps://youtu.be/video123xyz"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "kind": "COMMUNITY_POST",
+      "title": "",
+      "url": "",
+      "content_text": "",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔  커뮤니티 글",
+    "richtext": "🔔  커뮤니티 글"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "name": "markdown_long",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "kind": "NEW_VIDEO",
+      "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+      "url": "https://www.youtube.com/post/(1)",
+      "content_text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 커뮤니티 글\n​다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다...\nhttps://www.youtube.com/post/(1)",
+    "richtext": "🔔 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 커뮤니티 글\n다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다...\nhttps://www.youtube.com/post/(1)"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "name": "boundary",
+    "context": {
+      "member_name": "  미​코\t\r\n",
+      "kind": "LIVE_STREAM",
+      "title": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+      "url": "https://youtu.be/x",
+      "content_text": "라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 미코 커뮤니티 글\n​라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라\nhttps://youtu.be/x",
+    "richtext": "🔔 **미코** 커뮤니티 글\n라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라라\nhttps://youtu.be/x"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "name": "whitespace_title",
+    "context": {
+      "member_name": "AZKi",
+      "kind": "NEW_VIDEO",
+      "title": "   \t ",
+      "url": "",
+      "content_text": "  \n ",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 AZKi 커뮤니티 글",
+    "richtext": "🔔 **AZKi** 커뮤니티 글"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "name": "korean_bytes",
+    "context": {
+      "member_name": "호시마치 스이세이",
+      "kind": "NEW_VIDEO",
+      "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+      "url": "https://youtu.be/k",
+      "content_text": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 호시마치 스이세이 커뮤니티 글\n​홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k",
+    "richtext": "🔔 **호시마치 스이세이** 커뮤니티 글\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "premiere_upcoming",
+    "context": {
+      "member_name": "미코",
+      "kind": "NEW_VIDEO",
+      "title": "최초공개",
+      "url": "https://youtu.be/p",
+      "content_text": "",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": true,
+      "is_upcoming_premiere": true,
+      "minutes_until_premiere": 15
+    },
+    "plain": "🔔 미코 15분 후 공개 예정\n​최초공개\nhttps://youtu.be/p",
+    "richtext": "🔔 **미코** 15분 후 공개 예정\n최초공개\nhttps://youtu.be/p"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "premiere_now",
+    "context": {
+      "member_name": "미코",
+      "kind": "NEW_VIDEO",
+      "title": "최초공개",
+      "url": "https://youtu.be/p",
+      "content_text": "",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": true,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔔 미코 최초공개\n​최초공개\nhttps://youtu.be/p",
+    "richtext": "🔔 **미코** 최초공개\n최초공개\nhttps://youtu.be/p"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "name": "live",
+    "context": {
+      "member_name": "미코",
+      "kind": "LIVE_STREAM",
+      "title": "라이브",
+      "url": "https://youtu.be/l",
+      "content_text": "",
+      "video_id": "",
+      "post_id": "",
+      "is_premiere": false,
+      "is_upcoming_premiere": false,
+      "minutes_until_premiere": 0
+    },
+    "plain": "🔴 미코 방송 시작\n​라이브\nhttps://youtu.be/l",
+    "richtext": "🔴 **미코** 방송 시작\n라이브\nhttps://youtu.be/l"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "kind": "NEW_VIDEO",
+      "count": 2,
+      "items": [
+        {
+          "title": "건축 #1",
+          "content_text": "공지 1",
+          "url": "https://youtu.be/g1"
+        },
+        {
+          "title": "건축 #2",
+          "content_text": "공지 2",
+          "url": "https://youtu.be/g2"
+        }
+      ]
+    },
+    "plain": "🔔 사쿠라 미코 새 영상 · 2개\n\n1 · 건축 \\#1\nhttps://youtu.be/g1\n──────────\n2 · 건축 \\#2\nhttps://youtu.be/g2",
+    "richtext": "🔔 **사쿠라 미코** 새 영상 · 2개\n\n건축 \\#1\nhttps://youtu.be/g1\n──────────\n건축 \\#2\nhttps://youtu.be/g2"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "kind": "NEW_VIDEO",
+      "count": 0,
+      "items": []
+    },
+    "plain": "🔔  새 영상 · 0개",
+    "richtext": "🔔  새 영상 · 0개"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "name": "mismatch",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "kind": "NEW_VIDEO",
+      "count": 5,
+      "items": [
+        {
+          "title": "  ",
+          "content_text": " ",
+          "url": ""
+        },
+        {
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "content_text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+          "url": ""
+        },
+        {
+          "title": "",
+          "content_text": "",
+          "url": "https://youtu.be/u"
+        },
+        {
+          "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+          "content_text": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+          "url": "https://youtu.be/k"
+        }
+      ]
+    },
+    "plain": "🔔 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 새 영상 · 5개\n\n1 · 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n2 · 영상\nhttps://youtu.be/u\n──────────\n3 · 홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k\n\n전체 5개 중 3개 표시",
+    "richtext": "🔔 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 새 영상 · 5개\n\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n영상\nhttps://youtu.be/u\n──────────\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k\n\n전체 5개 중 3개 표시"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "name": "zero_count_items",
+    "context": {
+      "member_name": "AZKi",
+      "kind": "NEW_VIDEO",
+      "count": 0,
+      "items": [
+        {
+          "title": "x",
+          "content_text": "y",
+          "url": "https://youtu.be/z"
+        }
+      ]
+    },
+    "plain": "🔔 AZKi 새 영상 · 0개\n\n1 · x\nhttps://youtu.be/z\n\n전체 0개 중 1개 표시",
+    "richtext": "🔔 **AZKi** 새 영상 · 0개\n\nx\nhttps://youtu.be/z\n\n전체 0개 중 1개 표시"
+  },
+  {
+    "key": "OUTBOX_SHORTS_GROUP",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "kind": "NEW_SHORT",
+      "count": 2,
+      "items": [
+        {
+          "title": "건축 #1",
+          "content_text": "공지 1",
+          "url": "https://youtu.be/g1"
+        },
+        {
+          "title": "건축 #2",
+          "content_text": "공지 2",
+          "url": "https://youtu.be/g2"
+        }
+      ]
+    },
+    "plain": "🔔 사쿠라 미코 새 쇼츠 · 2개\n\n1 · 건축 \\#1\nhttps://youtu.be/g1\n──────────\n2 · 건축 \\#2\nhttps://youtu.be/g2",
+    "richtext": "🔔 **사쿠라 미코** 새 쇼츠 · 2개\n\n건축 \\#1\nhttps://youtu.be/g1\n──────────\n건축 \\#2\nhttps://youtu.be/g2"
+  },
+  {
+    "key": "OUTBOX_SHORTS_GROUP",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "kind": "NEW_SHORT",
+      "count": 0,
+      "items": []
+    },
+    "plain": "🔔  새 쇼츠 · 0개",
+    "richtext": "🔔  새 쇼츠 · 0개"
+  },
+  {
+    "key": "OUTBOX_SHORTS_GROUP",
+    "name": "mismatch",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "kind": "NEW_SHORT",
+      "count": 5,
+      "items": [
+        {
+          "title": "  ",
+          "content_text": " ",
+          "url": ""
+        },
+        {
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "content_text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+          "url": ""
+        },
+        {
+          "title": "",
+          "content_text": "",
+          "url": "https://youtu.be/u"
+        },
+        {
+          "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+          "content_text": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+          "url": "https://youtu.be/k"
+        }
+      ]
+    },
+    "plain": "🔔 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 새 쇼츠 · 5개\n\n1 · 나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n2 · 쇼츠\nhttps://youtu.be/u\n──────────\n3 · 홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k\n\n전체 5개 중 3개 표시",
+    "richtext": "🔔 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 새 쇼츠 · 5개\n\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n쇼츠\nhttps://youtu.be/u\n──────────\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k\n\n전체 5개 중 3개 표시"
+  },
+  {
+    "key": "OUTBOX_SHORTS_GROUP",
+    "name": "zero_count_items",
+    "context": {
+      "member_name": "AZKi",
+      "kind": "NEW_SHORT",
+      "count": 0,
+      "items": [
+        {
+          "title": "x",
+          "content_text": "y",
+          "url": "https://youtu.be/z"
+        }
+      ]
+    },
+    "plain": "🔔 AZKi 새 쇼츠 · 0개\n\n1 · x\nhttps://youtu.be/z\n\n전체 0개 중 1개 표시",
+    "richtext": "🔔 **AZKi** 새 쇼츠 · 0개\n\nx\nhttps://youtu.be/z\n\n전체 0개 중 1개 표시"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY_GROUP",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "kind": "COMMUNITY_POST",
+      "count": 2,
+      "items": [
+        {
+          "title": "건축 #1",
+          "content_text": "공지 1",
+          "url": "https://youtu.be/g1"
+        },
+        {
+          "title": "건축 #2",
+          "content_text": "공지 2",
+          "url": "https://youtu.be/g2"
+        }
+      ]
+    },
+    "plain": "🔔 사쿠라 미코 커뮤니티 글 · 2개\n\n1 · 공지 1\nhttps://youtu.be/g1\n──────────\n2 · 공지 2\nhttps://youtu.be/g2",
+    "richtext": "🔔 **사쿠라 미코** 커뮤니티 글 · 2개\n\n공지 1\nhttps://youtu.be/g1\n──────────\n공지 2\nhttps://youtu.be/g2"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY_GROUP",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "kind": "COMMUNITY_POST",
+      "count": 0,
+      "items": []
+    },
+    "plain": "🔔  커뮤니티 글 · 0개",
+    "richtext": "🔔  커뮤니티 글 · 0개"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY_GROUP",
+    "name": "mismatch",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "kind": "COMMUNITY_POST",
+      "count": 5,
+      "items": [
+        {
+          "title": "  ",
+          "content_text": " ",
+          "url": ""
+        },
+        {
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "content_text": "다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다",
+          "url": ""
+        },
+        {
+          "title": "",
+          "content_text": "",
+          "url": "https://youtu.be/u"
+        },
+        {
+          "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+          "content_text": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+          "url": "https://youtu.be/k"
+        }
+      ]
+    },
+    "plain": "🔔 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 커뮤니티 글 · 5개\n\n1 · 다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다...\n──────────\n2 · 커뮤니티 글\nhttps://youtu.be/u\n──────────\n3 · 홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k\n\n전체 5개 중 3개 표시",
+    "richtext": "🔔 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 커뮤니티 글 · 5개\n\n다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다다...\n──────────\n커뮤니티 글\nhttps://youtu.be/u\n──────────\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/k\n\n전체 5개 중 3개 표시"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY_GROUP",
+    "name": "zero_count_items",
+    "context": {
+      "member_name": "AZKi",
+      "kind": "COMMUNITY_POST",
+      "count": 0,
+      "items": [
+        {
+          "title": "x",
+          "content_text": "y",
+          "url": "https://youtu.be/z"
+        }
+      ]
+    },
+    "plain": "🔔 AZKi 커뮤니티 글 · 0개\n\n1 · y\nhttps://youtu.be/z\n\n전체 0개 중 1개 표시",
+    "richtext": "🔔 **AZKi** 커뮤니티 글 · 0개\n\ny\nhttps://youtu.be/z\n\n전체 0개 중 1개 표시"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "name": "live_kind",
+    "context": {
+      "member_name": "미코",
+      "kind": "LIVE_STREAM",
+      "count": 1,
+      "items": [
+        {
+          "title": "라이브",
+          "content_text": "",
+          "url": "https://youtu.be/l"
+        }
+      ]
+    },
+    "plain": "🔴 미코 방송 시작 · 1개\n\n1 · 라이브\nhttps://youtu.be/l",
+    "richtext": "🔴 **미코** 방송 시작 · 1개\n\n라이브\nhttps://youtu.be/l"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "name": "other_kind",
+    "context": {
+      "member_name": "미코",
+      "kind": "NEW_SHORT",
+      "count": 1,
+      "items": [
+        {
+          "title": "숏",
+          "content_text": "",
+          "url": "https://youtu.be/s"
+        }
+      ]
+    },
+    "plain": "🔔 미코 알림 · 1개\n\n1 · 숏\nhttps://youtu.be/s",
+    "richtext": "🔔 **미코** 알림 · 1개\n\n숏\nhttps://youtu.be/s"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "name": "before",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "title": "마인크래프트 건축",
+      "url": "https://youtu.be/stream123",
+      "collab_members": "",
+      "schedule_message": "",
+      "minutes_until": 5,
+      "is_starting": false,
+      "is_scheduled": false,
+      "is_premiere": false
+    },
+    "plain": "⏰ 사쿠라 미코 방송 5분 전\n​마인크래프트 건축\nhttps://youtu.be/stream123",
+    "richtext": "⏰ **사쿠라 미코** 방송 5분 전\n마인크래프트 건축\nhttps://youtu.be/stream123"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "name": "starting_premiere",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "title": "마인크래프트 건축",
+      "url": "https://youtu.be/stream123",
+      "collab_members": "스이세이, 스바루",
+      "schedule_message": "",
+      "minutes_until": 5,
+      "is_starting": true,
+      "is_scheduled": false,
+      "is_premiere": true
+    },
+    "plain": "🔴 사쿠라 미코 선행공개 시작\n​마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123",
+    "richtext": "🔴 **사쿠라 미코** 선행공개 시작\n마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "name": "scheduled",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "title": "마인크래프트 건축",
+      "url": "https://youtu.be/stream123",
+      "collab_members": "",
+      "schedule_message": "21:00 시작 예정\r\n    들여쓰기 줄\r두번째 *강조*\n#해시",
+      "minutes_until": 0,
+      "is_starting": false,
+      "is_scheduled": true,
+      "is_premiere": false
+    },
+    "plain": "⏰ 사쿠라 미코 방송 예정\n​마인크래프트 건축\n​21:00 시작 예정\n​&#32;   들여쓰기 줄\n​두번째 \\*강조\\*\n​\\#해시\nhttps://youtu.be/stream123",
+    "richtext": "⏰ **사쿠라 미코** 방송 예정\n마인크래프트 건축\n21:00 시작 예정\n&#32;   들여쓰기 줄\n두번째 \\*강조\\*\n\\#해시\nhttps://youtu.be/stream123"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "name": "untrusted_url",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+      "url": "https://youtu.be/abc(1)\n[x]",
+      "collab_members": "",
+      "schedule_message": "",
+      "minutes_until": 5,
+      "is_starting": false,
+      "is_scheduled": false,
+      "is_premiere": false
+    },
+    "plain": "⏰ 사쿠라 미코 방송 5분 전\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n​https://youtu.be/abc(1) \\[x\\]",
+    "richtext": "⏰ **사쿠라 미코** 방송 5분 전\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\nhttps://youtu.be/abc(1) \\[x\\]"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "name": "foreign_url",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "title": "   ",
+      "url": "https://evil.example/*x*_y",
+      "collab_members": "",
+      "schedule_message": "",
+      "minutes_until": 5,
+      "is_starting": false,
+      "is_scheduled": false,
+      "is_premiere": false
+    },
+    "plain": "⏰ \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 방송 5분 전\n​https://evil.example/\\*x\\*\\_y",
+    "richtext": "⏰ **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 방송 5분 전\nhttps://evil.example/\\*x\\*\\_y"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "title": "",
+      "url": "",
+      "collab_members": "",
+      "schedule_message": "",
+      "minutes_until": 0,
+      "is_starting": false,
+      "is_scheduled": false,
+      "is_premiere": false
+    },
+    "plain": "⏰  방송 0분 전",
+    "richtext": "⏰  방송 0분 전"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "name": "zero_minutes",
+    "context": {
+      "member_name": "미​코",
+      "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+      "url": "https://youtu.be/stream123",
+      "collab_members": "",
+      "schedule_message": "",
+      "minutes_until": 0,
+      "is_starting": false,
+      "is_scheduled": false,
+      "is_premiere": false
+    },
+    "plain": "⏰ 미코 방송 0분 전\n​홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/stream123",
+    "richtext": "⏰ **미코** 방송 0분 전\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막\nhttps://youtu.be/stream123"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+    "name": "basic",
+    "context": {
+      "minutes_until": 5,
+      "is_starting": false,
+      "all_premiere": false,
+      "entries": [
+        {
+          "member_name": "사쿠라 미코",
+          "title": "마인크래프트 건축",
+          "url": "https://youtu.be/stream123",
+          "collab_members": "스이세이, 스바루",
+          "schedule_message": "",
+          "minutes_until": 5,
+          "is_starting": false,
+          "is_scheduled": false,
+          "is_premiere": false
+        },
+        {
+          "member_name": "호시마치 스이세이",
+          "title": "노래 방송",
+          "url": "",
+          "collab_members": "",
+          "schedule_message": "21:00 시작 예정\r\n    둘째 줄",
+          "minutes_until": 0,
+          "is_starting": false,
+          "is_scheduled": true,
+          "is_premiere": true
+        }
+      ]
+    },
+    "plain": "⏰ 방송 5분 전 · 2개\n​사쿠라 미코 · 호시마치 스이세이\n\n1 · 사쿠라 미코 · 방송 5분 전\n​마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123\n──────────\n2 · 호시마치 스이세이 · 선행공개 예정\n​노래 방송\n​21:00 시작 예정\n​&#32;   둘째 줄",
+    "richtext": "⏰ **방송 5분 전** · 2개\n사쿠라 미코 · 호시마치 스이세이\n\n**사쿠라 미코** · 방송 5분 전\n마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123\n──────────\n**호시마치 스이세이** · 선행공개 예정\n노래 방송\n21:00 시작 예정\n&#32;   둘째 줄"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+    "name": "starting_all_premiere",
+    "context": {
+      "minutes_until": 0,
+      "is_starting": true,
+      "all_premiere": true,
+      "entries": [
+        {
+          "member_name": "",
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "url": "https://youtu.be/(x)",
+          "collab_members": "",
+          "schedule_message": "",
+          "minutes_until": 3,
+          "is_starting": true,
+          "is_scheduled": false,
+          "is_premiere": false
+        },
+        {
+          "member_name": "사쿠라 미코",
+          "title": "마인크래프트 건축",
+          "url": "https://youtu.be/stream123",
+          "collab_members": "스이세이, 스바루",
+          "schedule_message": "",
+          "minutes_until": 5,
+          "is_starting": false,
+          "is_scheduled": false,
+          "is_premiere": false
+        }
+      ]
+    },
+    "plain": "🔴 선행공개 시작 · 2개\n​사쿠라 미코\n\n1 · 방송 시작\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n​https://youtu.be/(x)\n──────────\n2 · 사쿠라 미코 · 방송 5분 전\n​마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123",
+    "richtext": "🔴 **선행공개 시작** · 2개\n사쿠라 미코\n\n방송 시작\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\nhttps://youtu.be/(x)\n──────────\n**사쿠라 미코** · 방송 5분 전\n마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+    "name": "blank_names",
+    "context": {
+      "minutes_until": 10,
+      "is_starting": false,
+      "all_premiere": false,
+      "entries": [
+        {
+          "member_name": "   ",
+          "title": "  ",
+          "url": "https://www.twitch.tv/x",
+          "collab_members": "",
+          "schedule_message": "",
+          "minutes_until": 0,
+          "is_starting": false,
+          "is_scheduled": false,
+          "is_premiere": false
+        },
+        {
+          "member_name": "",
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "url": "https://youtu.be/(x)",
+          "collab_members": "",
+          "schedule_message": "",
+          "minutes_until": 3,
+          "is_starting": true,
+          "is_scheduled": false,
+          "is_premiere": false
+        },
+        {
+          "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+          "title": "마인크래프트 건축",
+          "url": "https://youtu.be/stream123",
+          "collab_members": "스이세이, 스바루",
+          "schedule_message": "",
+          "minutes_until": 5,
+          "is_starting": false,
+          "is_scheduled": false,
+          "is_premiere": false
+        }
+      ]
+    },
+    "plain": "⏰ 방송 10분 전 · 3개\n​\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용\n\n1 · 방송 0분 전\nhttps://www.twitch.tv/x\n──────────\n2 · 방송 시작\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n​https://youtu.be/(x)\n──────────\n3 · \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 · 방송 5분 전\n​마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123",
+    "richtext": "⏰ **방송 10분 전** · 3개\n\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용\n\n방송 0분 전\nhttps://www.twitch.tv/x\n──────────\n방송 시작\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\nhttps://youtu.be/(x)\n──────────\n**\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** · 방송 5분 전\n마인크래프트 건축\n콜라보: 스이세이, 스바루\nhttps://youtu.be/stream123"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+    "name": "empty",
+    "context": {
+      "minutes_until": 0,
+      "is_starting": false,
+      "all_premiere": false,
+      "entries": []
+    },
+    "plain": "⏰ 방송 0분 전 · 0개",
+    "richtext": "⏰ **방송 0분 전** · 0개"
+  },
+  {
+    "key": "X_SPACE_STARTED",
+    "name": "basic",
+    "context": {
+      "member_name": "카자마 이로하",
+      "title": "가볍게 이야기해요",
+      "url": "https://x.com/i/spaces/1sample"
+    },
+    "plain": "🔴 카자마 이로하 스페이스 시작\n​가볍게 이야기해요\nhttps://x.com/i/spaces/1sample",
+    "richtext": "🔴 **카자마 이로하** 스페이스 시작\n가볍게 이야기해요\nhttps://x.com/i/spaces/1sample"
+  },
+  {
+    "key": "X_SPACE_STARTED",
+    "name": "edge",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+      "url": ""
+    },
+    "plain": "🔴 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 스페이스 시작\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...",
+    "richtext": "🔴 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 스페이스 시작\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나..."
+  },
+  {
+    "key": "X_SPACE_STARTED",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "title": "",
+      "url": ""
+    },
+    "plain": "🔴  스페이스 시작",
+    "richtext": "🔴  스페이스 시작"
+  },
+  {
+    "key": "CELEBRATION_BIRTHDAY",
+    "name": "basic",
+    "context": {
+      "kind": "birthday",
+      "member_id": 0,
+      "member_name": "시라카미 후부키",
+      "channel_id": "UCdn5BQ06XqgXoAxIhbqw5Rg",
+      "photo": "",
+      "ordinal": 2,
+      "years": 0,
+      "date": "2026-10-05"
+    },
+    "plain": "🎂 시라카미 후부키 2번째 생일 축하합니다!\nhttps://youtube.com/channel/UCdn5BQ06XqgXoAxIhbqw5Rg",
+    "richtext": "🎂 **시라카미 후부키** 2번째 생일 축하합니다!\nhttps://youtube.com/channel/UCdn5BQ06XqgXoAxIhbqw5Rg"
+  },
+  {
+    "key": "CELEBRATION_BIRTHDAY",
+    "name": "zero_ordinal",
+    "context": {
+      "kind": "birthday",
+      "member_id": 0,
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "channel_id": "",
+      "photo": "",
+      "ordinal": 0,
+      "years": 0,
+      "date": ""
+    },
+    "plain": "🎂 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 생일 축하합니다!",
+    "richtext": "🎂 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 생일 축하합니다!"
+  },
+  {
+    "key": "CELEBRATION_BIRTHDAY",
+    "name": "empty",
+    "context": {
+      "kind": "birthday",
+      "member_id": 0,
+      "member_name": "",
+      "channel_id": "",
+      "photo": "",
+      "ordinal": 0,
+      "years": 0,
+      "date": ""
+    },
+    "plain": "🎂  생일 축하합니다!",
+    "richtext": "🎂  생일 축하합니다!"
+  },
+  {
+    "key": "CELEBRATION_ANNIVERSARY",
+    "name": "basic",
+    "context": {
+      "kind": "anniversary",
+      "member_id": 0,
+      "member_name": "토키노 소라",
+      "channel_id": "UCp6993wxpyDPHUpavwDFqgg",
+      "photo": "",
+      "ordinal": 0,
+      "years": 7,
+      "date": ""
+    },
+    "plain": "🎉 토키노 소라 데뷔 7주년 축하합니다!\nhttps://youtube.com/channel/UCp6993wxpyDPHUpavwDFqgg",
+    "richtext": "🎉 **토키노 소라** 데뷔 7주년 축하합니다!\nhttps://youtube.com/channel/UCp6993wxpyDPHUpavwDFqgg"
+  },
+  {
+    "key": "CELEBRATION_ANNIVERSARY",
+    "name": "edge",
+    "context": {
+      "kind": "anniversary",
+      "member_id": 0,
+      "member_name": "미​코 ",
+      "channel_id": "",
+      "photo": "",
+      "ordinal": 0,
+      "years": 1,
+      "date": ""
+    },
+    "plain": "🎉 미코 데뷔 1주년 축하합니다!",
+    "richtext": "🎉 **미코** 데뷔 1주년 축하합니다!"
+  },
+  {
+    "key": "CMD_ALARM_ADDED",
+    "name": "added",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "added": true,
+      "prefix": "!"
+    },
+    "plain": "✅ 사쿠라 미코 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다.",
+    "richtext": "✅ **사쿠라 미코** 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다."
+  },
+  {
+    "key": "CMD_ALARM_ADDED",
+    "name": "exists",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "added": false,
+      "prefix": "!"
+    },
+    "plain": "ℹ️ \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 알람이 이미 설정되어 있습니다.",
+    "richtext": "ℹ️ **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** 알람이 이미 설정되어 있습니다."
+  },
+  {
+    "key": "CMD_ALARM_ADDED",
+    "name": "empty",
+    "context": {
+      "member_name": "",
+      "added": false,
+      "prefix": ""
+    },
+    "plain": "ℹ️  알람이 이미 설정되어 있습니다.",
+    "richtext": "ℹ️  알람이 이미 설정되어 있습니다."
+  },
+  {
+    "key": "CMD_ALARM_REMOVED",
+    "name": "removed",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "removed": true
+    },
+    "plain": "✅ 사쿠라 미코 알람을 해제했습니다.",
+    "richtext": "✅ **사쿠라 미코** 알람을 해제했습니다."
+  },
+  {
+    "key": "CMD_ALARM_REMOVED",
+    "name": "missing",
+    "context": {
+      "member_name": "  ",
+      "removed": false
+    },
+    "plain": "ℹ️  알람이 설정되어 있지 않습니다.",
+    "richtext": "ℹ️  알람이 설정되어 있지 않습니다."
+  },
+  {
+    "key": "CMD_ALARM_LIST",
+    "name": "basic",
+    "context": {
+      "count": 2,
+      "prefix": "!",
+      "alarms": [
+        {
+          "member_name": "사쿠라 미코",
+          "types_label": "라이브, 쇼츠"
+        },
+        {
+          "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+          "types_label": ""
+        }
+      ]
+    },
+    "plain": "🔔 설정된 알람 · 2개\n\n1 · 사쿠라 미코 (라이브, 쇼츠)\n2 · \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용",
+    "richtext": "🔔 **설정된 알람** · 2개\n\n· 사쿠라 미코 (라이브, 쇼츠)\n· \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용"
+  },
+  {
+    "key": "CMD_ALARM_LIST",
+    "name": "empty",
+    "context": {
+      "count": 0,
+      "prefix": "*!*",
+      "alarms": []
+    },
+    "plain": "🔔 설정된 알람이 없습니다.\n예) \\*!\\*알람 추가 페코라",
+    "richtext": "🔔 설정된 알람이 없습니다.\n예) \\*!\\*알람 추가 페코라"
+  },
+  {
+    "key": "CMD_ALARM_LIST",
+    "name": "count_without_alarms",
+    "context": {
+      "count": 3,
+      "prefix": "!",
+      "alarms": []
+    },
+    "plain": "🔔 설정된 알람 · 3개",
+    "richtext": "🔔 **설정된 알람** · 3개"
+  },
+  {
+    "key": "CMD_ALARM_CLEARED",
+    "name": "zero",
+    "context": {
+      "count": 0
+    },
+    "plain": "🔔 설정된 알람이 없습니다.",
+    "richtext": "🔔 설정된 알람이 없습니다."
+  },
+  {
+    "key": "CMD_ALARM_CLEARED",
+    "name": "some",
+    "context": {
+      "count": 5
+    },
+    "plain": "✅ 알람 5개를 모두 해제했습니다.",
+    "richtext": "✅ 알람 5개를 모두 해제했습니다."
+  },
+  {
+    "key": "CMD_AMBIGUOUS_MEMBER",
+    "name": "basic",
+    "context": {
+      "prefix": "!",
+      "command_example": "알람 추가",
+      "first_name": "사쿠라 미코 (Hololive)",
+      "candidates": [
+        {
+          "index": 1,
+          "name": "사쿠라 미코 (Hololive)"
+        },
+        {
+          "index": 2,
+          "name": "사쿠라 미코 (Nijisanji)"
+        }
+      ]
+    },
+    "plain": "같은 이름의 멤버가 여러 명 있습니다.\n1 · 사쿠라 미코 (Hololive)\n2 · 사쿠라 미코 (Nijisanji)\n\n예) !알람 추가 사쿠라 미코 (Hololive)",
+    "richtext": "같은 이름의 멤버가 여러 명 있습니다.\n· 사쿠라 미코 (Hololive)\n· 사쿠라 미코 (Nijisanji)\n\n예) !알람 추가 사쿠라 미코 (Hololive)"
+  },
+  {
+    "key": "CMD_AMBIGUOUS_MEMBER",
+    "name": "markdown",
+    "context": {
+      "prefix": "#",
+      "command_example": "정보",
+      "first_name": " *미코*\n",
+      "candidates": [
+        {
+          "index": 1,
+          "name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용"
+        }
+      ]
+    },
+    "plain": "같은 이름의 멤버가 여러 명 있습니다.\n1 · \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용\n\n예) \\#정보 \\*미코\\*",
+    "richtext": "같은 이름의 멤버가 여러 명 있습니다.\n· \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용\n\n예) \\#정보 \\*미코\\*"
+  },
+  {
+    "key": "CMD_AMBIGUOUS_MEMBER",
+    "name": "empty",
+    "context": {
+      "prefix": "",
+      "command_example": "",
+      "first_name": "",
+      "candidates": []
+    },
+    "plain": "같은 이름의 멤버가 여러 명 있습니다.\n\n예)  ",
+    "richtext": "같은 이름의 멤버가 여러 명 있습니다.\n\n예)  "
+  },
+  {
+    "key": "CMD_CALENDAR",
+    "name": "basic",
+    "context": {
+      "year": 2026,
+      "month": 6,
+      "count": 3,
+      "days": [
+        {
+          "month": 6,
+          "day": 10,
+          "entries": [
+            {
+              "name": "유키하나 라미",
+              "is_birthday": true,
+              "years": 0
+            },
+            {
+              "name": "유키하나 라미",
+              "is_birthday": false,
+              "years": 2
+            }
+          ]
+        },
+        {
+          "month": 6,
+          "day": 20,
+          "entries": [
+            {
+              "name": "시시로 보탄",
+              "is_birthday": true,
+              "years": 0
+            }
+          ]
+        }
+      ]
+    },
+    "plain": "📅 2026년 6월 기념일 · 3개\n\n[06/10]\n🎂 유키하나 라미 생일\n🎉 유키하나 라미 데뷔 2주년\n──────────\n[06/20]\n🎂 시시로 보탄 생일",
+    "richtext": "📅 **2026년 6월 기념일** · 3개\n\n**06/10**\n🎂 유키하나 라미 생일\n🎉 유키하나 라미 데뷔 2주년\n──────────\n**06/20**\n🎂 시시로 보탄 생일"
+  },
+  {
+    "key": "CMD_CALENDAR",
+    "name": "empty",
+    "context": {
+      "year": 2026,
+      "month": 1,
+      "count": 0,
+      "days": []
+    },
+    "plain": "📅 2026년 1월 등록된 기념일이 없습니다.",
+    "richtext": "📅 2026년 1월 등록된 기념일이 없습니다."
+  },
+  {
+    "key": "CMD_CALENDAR",
+    "name": "markdown",
+    "context": {
+      "year": 2026,
+      "month": 12,
+      "count": 1,
+      "days": [
+        {
+          "month": 12,
+          "day": 5,
+          "entries": [
+            {
+              "name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+              "is_birthday": false,
+              "years": 0
+            }
+          ]
+        },
+        {
+          "month": 12,
+          "day": 31,
+          "entries": []
+        }
+      ]
+    },
+    "plain": "📅 2026년 12월 기념일 · 1개\n\n[12/05]\n🎉 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 데뷔 0주년\n──────────\n[12/31]",
+    "richtext": "📅 **2026년 12월 기념일** · 1개\n\n**12/05**\n🎉 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 데뷔 0주년\n──────────\n**12/31**"
+  },
+  {
+    "key": "CMD_MEMBER_DIRECTORY",
+    "name": "basic",
+    "context": {
+      "total": 2,
+      "groups": [
+        {
+          "group_name": "JP 0기생",
+          "members": [
+            {
+              "primary": "토키노 소라",
+              "secondary": "Tokino Sora",
+              "show_both": true
+            },
+            {
+              "primary": "AZKi",
+              "secondary": "",
+              "show_both": false
+            }
+          ]
+        }
+      ]
+    },
+    "plain": "👤 멤버 목록 · 2명\n\n[JP 0기생]\n· 토키노 소라 (Tokino Sora)\n· AZKi",
+    "richtext": "👤 **멤버 목록** · 2명\n\n**JP 0기생**\n· 토키노 소라 (Tokino Sora)\n· AZKi"
+  },
+  {
+    "key": "CMD_MEMBER_DIRECTORY",
+    "name": "empty",
+    "context": {
+      "total": 0,
+      "groups": []
+    },
+    "plain": "👤 등록된 멤버가 없습니다.",
+    "richtext": "👤 등록된 멤버가 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_DIRECTORY",
+    "name": "edge",
+    "context": {
+      "total": 5,
+      "groups": [
+        {
+          "group_name": "  ",
+          "members": [
+            {
+              "primary": " ",
+              "secondary": "Only Secondary",
+              "show_both": true
+            },
+            {
+              "primary": "",
+              "secondary": "",
+              "show_both": false
+            },
+            {
+              "primary": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+              "secondary": "  ",
+              "show_both": true
+            }
+          ]
+        },
+        {
+          "group_name": "*EN*",
+          "members": []
+        }
+      ]
+    },
+    "plain": "👤 멤버 목록 · 5명\n\n[]\n·  (Only Secondary)\n· \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 ()\n──────────\n[\\*EN\\*]",
+    "richtext": "👤 **멤버 목록** · 5명\n\n\n· Only Secondary\n· \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용\n──────────\n**\\*EN\\***"
+  },
+  {
+    "key": "CMD_PROFILE",
+    "name": "basic",
+    "context": {
+      "names": [
+        "시라카미 후부키",
+        "Shirakami Fubuki",
+        "白上フブキ"
+      ],
+      "catchphrase": "",
+      "summary": "",
+      "highlights": [],
+      "data_rows": [
+        {
+          "label": "생일",
+          "value": "10월 5일",
+          "multiline": false
+        },
+        {
+          "label": "기수·유닛",
+          "value": "홀로라이브 1기생 / 홀로라이브 게이머즈",
+          "multiline": false
+        }
+      ],
+      "social_links": [
+        {
+          "label": "YouTube",
+          "url": "https://www.youtube.com/channel/UCdn5BQ06XqgXoAxIhbqw5Rg"
+        }
+      ],
+      "official_url": "https://hololive.hololivepro.com/talents/shirakami-fubuki"
+    },
+    "plain": "👤 시라카미 후부키\n별칭: Shirakami Fubuki / 白上フブキ\n\n[프로필]\n생일: 10월 5일\n기수·유닛: 홀로라이브 1기생 / 홀로라이브 게이머즈\n\n[링크]\nYouTube\nhttps://www.youtube.com/channel/UCdn5BQ06XqgXoAxIhbqw5Rg\n\n공식 프로필\nhttps://hololive.hololivepro.com/talents/shirakami-fubuki",
+    "richtext": "👤 **시라카미 후부키**\n별칭: Shirakami Fubuki / 白上フブキ\n\n**프로필**\n생일: 10월 5일\n기수·유닛: 홀로라이브 1기생 / 홀로라이브 게이머즈\n\n**링크**\nYouTube\nhttps://www.youtube.com/channel/UCdn5BQ06XqgXoAxIhbqw5Rg\n\n**공식 프로필**\nhttps://hololive.hololivepro.com/talents/shirakami-fubuki"
+  },
+  {
+    "key": "CMD_PROFILE",
+    "name": "empty",
+    "context": {
+      "names": [],
+      "catchphrase": "",
+      "summary": "",
+      "highlights": [],
+      "data_rows": [],
+      "social_links": [],
+      "official_url": ""
+    },
+    "plain": "👤 멤버 정보",
+    "richtext": "👤 **멤버 정보**"
+  },
+  {
+    "key": "CMD_PROFILE",
+    "name": "full",
+    "context": {
+      "names": [
+        "  ",
+        "*별칭*"
+      ],
+      "catchphrase": "코요테가 아니라 여우!",
+      "summary": "첫 줄\r\n    들여쓴 줄\n#태그 1. 항목",
+      "highlights": [
+        "하이*라이트*",
+        "  "
+      ],
+      "data_rows": [
+        {
+          "label": "소개",
+          "value": "여러\r\n줄\n  값",
+          "multiline": true
+        },
+        {
+          "label": "키",
+          "value": "155cm",
+          "multiline": false
+        }
+      ],
+      "social_links": [
+        {
+          "label": "X",
+          "url": "https://x.com/a"
+        },
+        {
+          "label": "*팬*",
+          "url": "https://b"
+        }
+      ],
+      "official_url": ""
+    },
+    "plain": "👤 \n별칭: \\*별칭\\*\n\"코요테가 아니라 여우!\"\n\n​첫 줄\n​&#32;   들여쓴 줄\n​\\#태그 1. 항목\n\n[하이라이트]\n· 하이\\*라이트\\*\n· \n\n[프로필]\n소개:\n​여러\n​줄\n​  값\n키: 155cm\n\n[링크]\nX\nhttps://x.com/a\n\n\\*팬\\*\nhttps://b",
+    "richtext": "👤 **멤버 정보**\n별칭: \\*별칭\\*\n*\"코요테가 아니라 여우!\"*\n\n첫 줄\n&#32;   들여쓴 줄\n\\#태그 1. 항목\n\n**하이라이트**\n· 하이\\*라이트\\*\n· \n\n**프로필**\n소개:\n여러\n줄\n  값\n키: 155cm\n\n**링크**\nX\nhttps://x.com/a\n\n\\*팬\\*\nhttps://b"
+  },
+  {
+    "key": "CMD_PROFILE",
+    "name": "single_name",
+    "context": {
+      "names": [
+        "미코"
+      ],
+      "catchphrase": "  ",
+      "summary": "",
+      "highlights": [],
+      "data_rows": [],
+      "social_links": [],
+      "official_url": ""
+    },
+    "plain": "👤 미코\n\"\"",
+    "richtext": "👤 **미코**"
+  },
+  {
+    "key": "CMD_HELP",
+    "name": "bang",
+    "context": {
+      "prefix": "!"
+    },
+    "plain": "홀로라이브 봇 명령어\n\n[방송]\n!라이브 - 방송 중 목록\n!라이브 [멤버명] - 멤버 라이브 확인\n!예정 - 예정 방송 목록\n!예정 [멤버명] - 멤버 예정 방송\n!멤버 [이름] - 일주일 이내 방송 일정\n!방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n!스케쥴 [멤버명] - 이번 주 일정 포스터\n\n[방송 이력]\n!방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n!방송이력 경마 30 - 최근 30일 경마\n!방송기록 페코라 게임 - 멤버·타입 필터\n!방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n!방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n[멤버]\n!멤버 - 전체 멤버 목록\n!정보 [멤버명] - 프로필 조회\n\n[알람]\n!알람 추가 [멤버명]\n!알람 제거 [멤버명]\n!알람 목록\n!알람 초기화\n\n[기념일]\n!기념일 - 이번 달 생일·주년\n!기념일 다음달 / 저번달\n\n[기타]\n!도움말 - 도움말",
+    "richtext": "**홀로라이브 봇 명령어**\n\n**방송**\n!라이브 - 방송 중 목록\n!라이브 [멤버명] - 멤버 라이브 확인\n!예정 - 예정 방송 목록\n!예정 [멤버명] - 멤버 예정 방송\n!멤버 [이름] - 일주일 이내 방송 일정\n!방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n!스케쥴 [멤버명] - 이번 주 일정 포스터\n\n**방송 이력**\n!방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n!방송이력 경마 30 - 최근 30일 경마\n!방송기록 페코라 게임 - 멤버·타입 필터\n!방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n!방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n**멤버**\n!멤버 - 전체 멤버 목록\n!정보 [멤버명] - 프로필 조회\n\n**알람**\n!알람 추가 [멤버명]\n!알람 제거 [멤버명]\n!알람 목록\n!알람 초기화\n\n**기념일**\n!기념일 - 이번 달 생일·주년\n!기념일 다음달 / 저번달\n\n**기타**\n!도움말 - 도움말"
+  },
+  {
+    "key": "CMD_HELP",
+    "name": "markdown_prefix",
+    "context": {
+      "prefix": "*"
+    },
+    "plain": "홀로라이브 봇 명령어\n\n[방송]\n\\*라이브 - 방송 중 목록\n\\*라이브 [멤버명] - 멤버 라이브 확인\n\\*예정 - 예정 방송 목록\n\\*예정 [멤버명] - 멤버 예정 방송\n\\*멤버 [이름] - 일주일 이내 방송 일정\n\\*방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n\\*스케쥴 [멤버명] - 이번 주 일정 포스터\n\n[방송 이력]\n\\*방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n\\*방송이력 경마 30 - 최근 30일 경마\n\\*방송기록 페코라 게임 - 멤버·타입 필터\n\\*방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n\\*방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n[멤버]\n\\*멤버 - 전체 멤버 목록\n\\*정보 [멤버명] - 프로필 조회\n\n[알람]\n\\*알람 추가 [멤버명]\n\\*알람 제거 [멤버명]\n\\*알람 목록\n\\*알람 초기화\n\n[기념일]\n\\*기념일 - 이번 달 생일·주년\n\\*기념일 다음달 / 저번달\n\n[기타]\n\\*도움말 - 도움말",
+    "richtext": "**홀로라이브 봇 명령어**\n\n**방송**\n\\*라이브 - 방송 중 목록\n\\*라이브 [멤버명] - 멤버 라이브 확인\n\\*예정 - 예정 방송 목록\n\\*예정 [멤버명] - 멤버 예정 방송\n\\*멤버 [이름] - 일주일 이내 방송 일정\n\\*방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n\\*스케쥴 [멤버명] - 이번 주 일정 포스터\n\n**방송 이력**\n\\*방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n\\*방송이력 경마 30 - 최근 30일 경마\n\\*방송기록 페코라 게임 - 멤버·타입 필터\n\\*방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n\\*방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n**멤버**\n\\*멤버 - 전체 멤버 목록\n\\*정보 [멤버명] - 프로필 조회\n\n**알람**\n\\*알람 추가 [멤버명]\n\\*알람 제거 [멤버명]\n\\*알람 목록\n\\*알람 초기화\n\n**기념일**\n\\*기념일 - 이번 달 생일·주년\n\\*기념일 다음달 / 저번달\n\n**기타**\n\\*도움말 - 도움말"
+  },
+  {
+    "key": "CMD_LIVE_STREAMS",
+    "name": "basic",
+    "context": {
+      "count": 2,
+      "streams": [
+        {
+          "channel_name": "사쿠라 미코",
+          "title": "마인크래프트 건축 배틀",
+          "url": "https://youtu.be/live123",
+          "elapsed": "1시간 23분째",
+          "collab_members": "스이세이, 스바루"
+        },
+        {
+          "channel_name": "오오조라 스바루",
+          "title": "잡담 방송",
+          "url": "https://youtu.be/live456",
+          "elapsed": "",
+          "collab_members": ""
+        }
+      ]
+    },
+    "plain": "🔴 방송 중 · 2개\n​사쿠라 미코 · 오오조라 스바루\n\n1 · 사쿠라 미코 · 1시간 23분째\n​마인크래프트 건축 배틀\n콜라보: 스이세이, 스바루\nhttps://youtu.be/live123\n──────────\n2 · 오오조라 스바루\n​잡담 방송\nhttps://youtu.be/live456",
+    "richtext": "🔴 **방송 중** · 2개\n사쿠라 미코 · 오오조라 스바루\n\n**사쿠라 미코** · 1시간 23분째\n마인크래프트 건축 배틀\n콜라보: 스이세이, 스바루\nhttps://youtu.be/live123\n──────────\n**오오조라 스바루**\n잡담 방송\nhttps://youtu.be/live456"
+  },
+  {
+    "key": "CMD_LIVE_STREAMS",
+    "name": "empty",
+    "context": {
+      "count": 0,
+      "streams": []
+    },
+    "plain": "현재 방송 중인 멤버가 없습니다.",
+    "richtext": "현재 방송 중인 멤버가 없습니다."
+  },
+  {
+    "key": "CMD_LIVE_STREAMS",
+    "name": "truncated_list",
+    "context": {
+      "count": 5,
+      "streams": [
+        {
+          "channel_name": "  ",
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "url": "",
+          "elapsed": "",
+          "collab_members": ""
+        },
+        {
+          "channel_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+          "title": "   ",
+          "url": "https://youtu.be/x",
+          "elapsed": "5분째",
+          "collab_members": ""
+        },
+        {
+          "channel_name": "AZKi",
+          "title": "홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+          "url": "",
+          "elapsed": "",
+          "collab_members": ""
+        }
+      ]
+    },
+    "plain": "🔴 방송 중 · 5개\n​\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 · AZKi\n전체 5개 중 3개 표시\n\n1 · \n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n2 · \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 · 5분째\nhttps://youtu.be/x\n──────────\n3 · AZKi\n​홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막",
+    "richtext": "🔴 **방송 중** · 5개\n\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 · AZKi\n전체 5개 중 3개 표시\n\n\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n**\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** · 5분째\nhttps://youtu.be/x\n──────────\n**AZKi**\n홀로라이브 마인크래프트 건축 배틀 대작전 시즌 이 개막"
+  },
+  {
+    "key": "CMD_UPCOMING_STREAMS",
+    "name": "basic",
+    "context": {
+      "count": 1,
+      "hours": 24,
+      "streams": [
+        {
+          "channel_name": "시라카미 후부키",
+          "title": "노래방 방송",
+          "time_info": "30분 후",
+          "url": "https://youtu.be/upcoming123",
+          "collab_members": "미코"
+        }
+      ]
+    },
+    "plain": "📅 예정 방송 · 1개 · 24시간 이내\n다음: 시라카미 후부키 · 30분 후\n\n1 · 시라카미 후부키 · 30분 후\n​노래방 방송\n콜라보: 미코\nhttps://youtu.be/upcoming123",
+    "richtext": "📅 **예정 방송** · 1개 · 24시간 이내\n다음: 시라카미 후부키 · 30분 후\n\n**시라카미 후부키** · 30분 후\n노래방 방송\n콜라보: 미코\nhttps://youtu.be/upcoming123"
+  },
+  {
+    "key": "CMD_UPCOMING_STREAMS",
+    "name": "empty",
+    "context": {
+      "count": 0,
+      "hours": 12,
+      "streams": []
+    },
+    "plain": "📅 12시간 이내 예정된 방송이 없습니다.",
+    "richtext": "📅 12시간 이내 예정된 방송이 없습니다."
+  },
+  {
+    "key": "CMD_UPCOMING_STREAMS",
+    "name": "edge",
+    "context": {
+      "count": 4,
+      "hours": 6,
+      "streams": [
+        {
+          "channel_name": "",
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "time_info": "*오늘* 22:00",
+          "url": "",
+          "collab_members": ""
+        },
+        {
+          "channel_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+          "title": "  ",
+          "time_info": "내일",
+          "url": "https://youtu.be/y",
+          "collab_members": ""
+        }
+      ]
+    },
+    "plain": "📅 예정 방송 · 4개 · 6시간 이내\n다음: \\*오늘\\* 22:00\n전체 4개 중 2개 표시\n\n1 · \\*오늘\\* 22:00\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n2 · \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용 · 내일\nhttps://youtu.be/y",
+    "richtext": "📅 **예정 방송** · 4개 · 6시간 이내\n다음: \\*오늘\\* 22:00\n전체 4개 중 2개 표시\n\n\\*오늘\\* 22:00\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n**\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용** · 내일\nhttps://youtu.be/y"
+  },
+  {
+    "key": "CMD_CHANNEL_SCHEDULE",
+    "name": "basic",
+    "context": {
+      "channel_name": "사쿠라 미코",
+      "days": 7,
+      "count": 2,
+      "streams": [
+        {
+          "is_live": true,
+          "title": "마인크래프트",
+          "time_info": "방송 중",
+          "url": "https://youtu.be/live123",
+          "collab_members": "스이세이"
+        },
+        {
+          "is_live": false,
+          "title": "게임 방송",
+          "time_info": "오늘 22:00",
+          "url": "https://youtu.be/upcoming456",
+          "collab_members": ""
+        }
+      ]
+    },
+    "plain": "📅 사쿠라 미코 일정 · 2개 · 7일 이내\n지금 방송 중\n\n1 · 🔴 방송 중\n​마인크래프트\n콜라보: 스이세이\nhttps://youtu.be/live123\n──────────\n2 · 오늘 22:00\n​게임 방송\nhttps://youtu.be/upcoming456",
+    "richtext": "📅 **사쿠라 미코** 일정 · 2개 · 7일 이내\n지금 방송 중\n\n🔴 **방송 중**\n마인크래프트\n콜라보: 스이세이\nhttps://youtu.be/live123\n──────────\n**오늘 22:00**\n게임 방송\nhttps://youtu.be/upcoming456"
+  },
+  {
+    "key": "CMD_CHANNEL_SCHEDULE",
+    "name": "no_channel",
+    "context": {
+      "channel_name": "",
+      "days": 7,
+      "count": 0,
+      "streams": []
+    },
+    "plain": "❌ 채널 정보를 찾을 수 없습니다.",
+    "richtext": "❌ 채널 정보를 찾을 수 없습니다."
+  },
+  {
+    "key": "CMD_CHANNEL_SCHEDULE",
+    "name": "blank_channel",
+    "context": {
+      "channel_name": "  ​ ",
+      "days": 7,
+      "count": 0,
+      "streams": []
+    },
+    "plain": "📅 : 7일 이내 예정된 방송이 없습니다.",
+    "richtext": "❌ 채널 정보를 찾을 수 없습니다."
+  },
+  {
+    "key": "CMD_CHANNEL_SCHEDULE",
+    "name": "empty",
+    "context": {
+      "channel_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용",
+      "days": 3,
+      "count": 0,
+      "streams": []
+    },
+    "plain": "📅 \\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용: 3일 이내 예정된 방송이 없습니다.",
+    "richtext": "📅 **\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용**: 3일 이내 예정된 방송이 없습니다."
+  },
+  {
+    "key": "CMD_CHANNEL_SCHEDULE",
+    "name": "edge",
+    "context": {
+      "channel_name": "미코",
+      "days": 7,
+      "count": 9,
+      "streams": [
+        {
+          "is_live": false,
+          "title": "나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나",
+          "time_info": "*내일*",
+          "url": "",
+          "collab_members": ""
+        },
+        {
+          "is_live": true,
+          "title": "  ",
+          "time_info": "",
+          "url": "",
+          "collab_members": ""
+        }
+      ]
+    },
+    "plain": "📅 미코 일정 · 9개 · 7일 이내\n다음: \\*내일\\*\n전체 9개 중 2개 표시\n\n1 · \\*내일\\*\n​나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n2 · 🔴 방송 중",
+    "richtext": "📅 **미코** 일정 · 9개 · 7일 이내\n다음: \\*내일\\*\n전체 9개 중 2개 표시\n\n**\\*내일\\***\n나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나나...\n──────────\n🔴 **방송 중**"
+  },
+  {
+    "key": "CMD_MEMBER_NOT_LIVE",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코"
+    },
+    "plain": "​사쿠라 미코: 현재 방송 중이 아닙니다.",
+    "richtext": "**사쿠라 미코**: 현재 방송 중이 아닙니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_LIVE",
+    "name": "markdown",
+    "context": {
+      "member_name": "*굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용"
+    },
+    "plain": "​\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용: 현재 방송 중이 아닙니다.",
+    "richtext": "**\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용**: 현재 방송 중이 아닙니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_LIVE",
+    "name": "empty",
+    "context": {
+      "member_name": ""
+    },
+    "plain": "​: 현재 방송 중이 아닙니다.",
+    "richtext": ": 현재 방송 중이 아닙니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_FOUND",
+    "name": "basic",
+    "context": {
+      "member_name": "없는멤버"
+    },
+    "plain": "❌ '없는멤버' 멤버를 찾을 수 없습니다.",
+    "richtext": "❌ '없는멤버' 멤버를 찾을 수 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_FOUND",
+    "name": "markdown",
+    "context": {
+      "member_name": " *굵게* _기울임_ [링크](https://x) `코드` #태그 ~취소~ |파이프| <b>태그</b> 1. 목록 > 인용 "
+    },
+    "plain": "❌ '\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용' 멤버를 찾을 수 없습니다.",
+    "richtext": "❌ '\\*굵게\\* \\_기울임\\_ \\[링크\\](https://x) \\`코드\\` \\#태그 \\~취소\\~ \\|파이프\\| \\<b>태그\\</b> 1. 목록 > 인용' 멤버를 찾을 수 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_NO_UPCOMING",
+    "name": "basic",
+    "context": {
+      "member_name": "사쿠라 미코",
+      "hours": 24
+    },
+    "plain": "📅 사쿠라 미코: 24시간 이내 예정된 방송이 없습니다.",
+    "richtext": "📅 **사쿠라 미코**: 24시간 이내 예정된 방송이 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_NO_UPCOMING",
+    "name": "zero",
+    "context": {
+      "member_name": "",
+      "hours": 0
+    },
+    "plain": "📅 : 0시간 이내 예정된 방송이 없습니다.",
+    "richtext": "📅 : 0시간 이내 예정된 방송이 없습니다."
+  }
+]

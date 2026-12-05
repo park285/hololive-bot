@@ -1,0 +1,418 @@
+[
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "format": "plain",
+    "go_sha256": "dd35f6f3510ee6367b2eb1043ce28a0d0d1ceea23822f2539a7c280ea7db066b",
+    "sha256": "f1eaa9f6b7e2a7c879cab115ad9e91d01ddad6ccc9fef150dc3e784a36d492a3",
+    "go_body": "{{if .IsStarting}}🔴 {{mdsafe (displayline .MemberName)}} {{if .IsPremiere}}선행공개{{else}}방송{{end}} 시작{{else if .IsScheduled}}⏰ {{mdsafe (displayline .MemberName)}} {{if .IsPremiere}}선행공개{{else}}방송{{end}} 예정{{else}}⏰ {{mdsafe (displayline .MemberName)}} {{if .IsPremiere}}선행공개{{else}}방송{{end}} {{.MinutesUntil}}분 전{{end}}\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .ScheduleMessage}}\n{{printf \"\\u200b\"}}{{replace (replace (mdsafe .ScheduleMessage) \"\\r\\n\" \"\\n\") \"\\n\" \"\\n\\u200b\"}}\n{{- end}}\n{{- if .URL}}\n{{with trustedlink .URL}}{{.}}{{else}}{{printf \"\\u200b\"}}{{mdsafe (replace (replace $.URL \"\\n\" \" \") \"\\r\" \" \")}}{{end}}\n{{- end}}",
+    "body": "{% if is_starting %}🔴 {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif is_scheduled %}⏰ {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}⏰ {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전{% endif %}\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if collab_members %}\n콜라보: {{ collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if schedule_message %}\n{{ \"\\u200b\" }}{{ schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- endif %}\n{%- if url %}\n{% with link = url|trustedlink %}{% if link %}{{ link }}{% else %}{{ \"\\u200b\" }}{{ url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION",
+    "format": "richtext",
+    "go_sha256": "5c81050b9fa101ea5a9bec28510d9127cc6c533a341953b98dc9a5a9d3c81527",
+    "sha256": "2a2b14990c33c8b3f1944e9eb9b22a6a1ce583b5e9e48e9b59661208b01ef05e",
+    "go_body": "{{if .IsStarting}}🔴 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} {{if .IsPremiere}}선행공개{{else}}방송{{end}} 시작{{else if .IsScheduled}}⏰ {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} {{if .IsPremiere}}선행공개{{else}}방송{{end}} 예정{{else}}⏰ {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} {{if .IsPremiere}}선행공개{{else}}방송{{end}} {{.MinutesUntil}}분 전{{end}}\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .ScheduleMessage}}\n{{replace (mdsafe .ScheduleMessage) \"\\r\\n\" \"\\n\"}}\n{{- end}}\n{{- if .URL}}\n{{with trustedlink .URL}}{{.}}{{else}}{{mdsafe (replace (replace $.URL \"\\n\" \" \") \"\\r\" \" \")}}{{end}}\n{{- end}}",
+    "body": "{% if is_starting %}🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {% if is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif is_scheduled %}⏰ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {% if is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}⏰ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {% if is_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전{% endif %}\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if collab_members %}\n콜라보: {{ collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if schedule_message %}\n{{ schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- endif %}\n{%- if url %}\n{% with link = url|trustedlink %}{% if link %}{{ link }}{% else %}{{ url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+    "format": "plain",
+    "go_sha256": "6303b8f0c30b9a1740e000d77ec0173a7f94c1333a689d65bcbd6e921f6cd15f",
+    "sha256": "56cdbf709f6ec8064a01804511ee467d9a30984c1ab2994bee3d22bd256f1014",
+    "go_body": "{{if .IsStarting}}🔴 {{if .AllPremiere}}선행공개{{else}}방송{{end}} 시작{{else}}⏰ {{if .AllPremiere}}선행공개{{else}}방송{{end}} {{.MinutesUntil}}분 전{{end}} · {{len .Entries}}개\n{{- $names := 0}}\n{{- range .Entries}}{{with displayline .MemberName}}{{if $names}} · {{else}}\n{{printf \"\\u200b\"}}{{end}}{{mdsafe .}}{{$names = add $names 1}}{{end}}{{end}}\n{{- range $i, $entry := .Entries}}\n{{if gt $i 0}}──────────{{end}}\n{{add $i 1}} · {{with displayline .MemberName}}{{mdsafe .}} · {{end}}{{if .IsStarting}}{{if .IsPremiere}}선행공개{{else}}방송{{end}} 시작{{else if .IsScheduled}}{{if .IsPremiere}}선행공개{{else}}방송{{end}} 예정{{else}}{{if .IsPremiere}}선행공개{{else}}방송{{end}} {{.MinutesUntil}}분 전{{end}}\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .ScheduleMessage}}\n{{printf \"\\u200b\"}}{{replace (replace (mdsafe .ScheduleMessage) \"\\r\\n\" \"\\n\") \"\\n\" \"\\n\\u200b\"}}\n{{- end}}\n{{- if .URL}}\n{{with trustedlink .URL}}{{.}}{{else}}{{printf \"\\u200b\"}}{{mdsafe (replace (replace $entry.URL \"\\n\" \" \") \"\\r\" \" \")}}{{end}}\n{{- end}}\n{{- end}}",
+    "body": "{% if is_starting %}🔴 {% if all_premiere %}선행공개{% else %}방송{% endif %} 시작{% else %}⏰ {% if all_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전{% endif %} · {{ entries|length }}개\n{%- set names = namespace(value=0) %}\n{%- for item in entries %}{% with line = item.member_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{{ \"\\u200b\" }}{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- for entry in entries %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {% with line = entry.member_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{% if entry.is_starting %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif entry.is_scheduled %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} {{ entry.minutes_until }}분 전{% endif %}\n{%- if entry.title|trim %}\n{{ \"\\u200b\" }}{{ entry.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if entry.collab_members %}\n콜라보: {{ entry.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if entry.schedule_message %}\n{{ \"\\u200b\" }}{{ entry.schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- endif %}\n{%- if entry.url %}\n{% with link = entry.url|trustedlink %}{% if link %}{{ link }}{% else %}{{ \"\\u200b\" }}{{ entry.url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}\n{%- endfor %}"
+  },
+  {
+    "key": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+    "format": "richtext",
+    "go_sha256": "a64b07b2f6a3ec2eb78e228dc3ad352390daaa24b757f2859f4b2de766ac9a55",
+    "sha256": "0fc0a31115c42d3e742786a97aaa269daf7c318448d04bdc36486f6e82003738",
+    "go_body": "{{if .IsStarting}}🔴 **{{if .AllPremiere}}선행공개{{else}}방송{{end}} 시작**{{else}}⏰ **{{if .AllPremiere}}선행공개{{else}}방송{{end}} {{.MinutesUntil}}분 전**{{end}} · {{len .Entries}}개\n{{- $names := 0}}\n{{- range .Entries}}{{with displayline .MemberName}}{{if $names}} · {{else}}\n{{end}}{{mdsafe .}}{{$names = add $names 1}}{{end}}{{end}}\n{{- range $i, $entry := .Entries}}\n{{if gt $i 0}}──────────{{end}}\n{{with displayline .MemberName}}**{{mdsafe .}}** · {{end}}{{if .IsStarting}}{{if .IsPremiere}}선행공개{{else}}방송{{end}} 시작{{else if .IsScheduled}}{{if .IsPremiere}}선행공개{{else}}방송{{end}} 예정{{else}}{{if .IsPremiere}}선행공개{{else}}방송{{end}} {{.MinutesUntil}}분 전{{end}}\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .ScheduleMessage}}\n{{replace (mdsafe .ScheduleMessage) \"\\r\\n\" \"\\n\"}}\n{{- end}}\n{{- if .URL}}\n{{with trustedlink .URL}}{{.}}{{else}}{{mdsafe (replace (replace $entry.URL \"\\n\" \" \") \"\\r\" \" \")}}{{end}}\n{{- end}}\n{{- end}}",
+    "body": "{% if is_starting %}🔴 **{% if all_premiere %}선행공개{% else %}방송{% endif %} 시작**{% else %}⏰ **{% if all_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전**{% endif %} · {{ entries|length }}개\n{%- set names = namespace(value=0) %}\n{%- for item in entries %}{% with line = item.member_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- for entry in entries %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = entry.member_name|displayline %}{% if line %}**{{ line|mdsafe }}** · {% endif %}{% endwith %}{% if entry.is_starting %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif entry.is_scheduled %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} {{ entry.minutes_until }}분 전{% endif %}\n{%- with line = entry.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if entry.collab_members %}\n콜라보: {{ entry.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if entry.schedule_message %}\n{{ entry.schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- endif %}\n{%- if entry.url %}\n{% with link = entry.url|trustedlink %}{% if link %}{{ link }}{% else %}{{ entry.url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}\n{%- endfor %}"
+  },
+  {
+    "key": "CELEBRATION_ANNIVERSARY",
+    "format": "plain",
+    "go_sha256": "1e9f8bd312b4ae03823313ef4c8a6e64a5268257264286bc103f4a03a1780fc8",
+    "sha256": "e54aa04a1c47d6b1ce6b7810ed89449c0ddc4ac971c0bc3d42183b93dd1a7227",
+    "go_body": "🎉 {{mdsafe (displayline .MemberName)}} 데뷔 {{.Years}}주년 축하합니다!{{if .ChannelID}}\nhttps://youtube.com/channel/{{.ChannelID}}{{end}}",
+    "body": "🎉 {{ member_name|displayline|mdsafe }} 데뷔 {{ years }}주년 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+  },
+  {
+    "key": "CELEBRATION_ANNIVERSARY",
+    "format": "richtext",
+    "go_sha256": "2c92359033da4f3acdba99cafdb2f508fc258579d427e7b24d819a176ca7e4f4",
+    "sha256": "4f2602b6a685a01a9592241f2f8295031aa1e5b5e67c458ff5d4662adcdfd591",
+    "go_body": "🎉 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 데뷔 {{.Years}}주년 축하합니다!{{if .ChannelID}}\nhttps://youtube.com/channel/{{.ChannelID}}{{end}}",
+    "body": "🎉 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 데뷔 {{ years }}주년 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+  },
+  {
+    "key": "CELEBRATION_BIRTHDAY",
+    "format": "plain",
+    "go_sha256": "e60421ae4aef1ff9be69e6df92277dd1f6a7a19c5174b04223e9cca0b491b890",
+    "sha256": "24e2da516d014f20e257d1526128731cddbf3a1f764342fba082081632deb9a1",
+    "go_body": "🎂 {{mdsafe (displayline .MemberName)}}{{if gt .Ordinal 0}} {{.Ordinal}}번째{{end}} 생일 축하합니다!{{if .ChannelID}}\nhttps://youtube.com/channel/{{.ChannelID}}{{end}}",
+    "body": "🎂 {{ member_name|displayline|mdsafe }}{% if ordinal > 0 %} {{ ordinal }}번째{% endif %} 생일 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+  },
+  {
+    "key": "CELEBRATION_BIRTHDAY",
+    "format": "richtext",
+    "go_sha256": "cb46183b0be19ddbd8b0de00c48b0b3ba19f465fabe7fed32d05451d19471868",
+    "sha256": "e94523eaaec185e54029d59028b00b9ace7c6097d14b8791475e30805c043a54",
+    "go_body": "🎂 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}}{{if gt .Ordinal 0}} {{.Ordinal}}번째{{end}} 생일 축하합니다!{{if .ChannelID}}\nhttps://youtube.com/channel/{{.ChannelID}}{{end}}",
+    "body": "🎂 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}{% if ordinal > 0 %} {{ ordinal }}번째{% endif %} 생일 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+  },
+  {
+    "key": "CMD_ALARM_ADDED",
+    "format": "plain",
+    "go_sha256": "26b5d242c4864a91fe5784913bd94565208579829ca91650c0e255eae72f67f3",
+    "sha256": "6febef88424e04c7aa24f91643c52d655509a61c64fdaaa3a53ea79659df20ec",
+    "go_body": "{{- if .Added -}}\n✅ {{mdsafe (displayline .MemberName)}} 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다.\n{{- else -}}\nℹ️ {{mdsafe (displayline .MemberName)}} 알람이 이미 설정되어 있습니다.\n{{- end -}}",
+    "body": "{%- if added -%}\n✅ {{ member_name|displayline|mdsafe }} 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다.\n{%- else -%}\nℹ️ {{ member_name|displayline|mdsafe }} 알람이 이미 설정되어 있습니다.\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_ALARM_ADDED",
+    "format": "richtext",
+    "go_sha256": "e18edc4d8efa0169f33b29377ff3779641d7b7810576fddad42d31ba10897d17",
+    "sha256": "d672f8e2e326634a7932738ec64257d0f3e34020a4fed01be08edf27d901f7fa",
+    "go_body": "{{- if .Added -}}\n✅ {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다.\n{{- else -}}\nℹ️ {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 알람이 이미 설정되어 있습니다.\n{{- end -}}",
+    "body": "{%- if added -%}\n✅ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다.\n{%- else -%}\nℹ️ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람이 이미 설정되어 있습니다.\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_ALARM_CLEARED",
+    "format": "plain",
+    "go_sha256": "365141cc252ee53103904f2d691ef66bdcd0d075fbf985ec1848a5a09f85fe9f",
+    "sha256": "99fa93cedd167009e5cb280f0dc446b4dc429ae84feed812fc4ff38b09f9ea36",
+    "go_body": "{{- if eq .Count 0 -}}\n🔔 설정된 알람이 없습니다.\n{{- else -}}\n✅ 알람 {{.Count}}개를 모두 해제했습니다.\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n{%- else -%}\n✅ 알람 {{ count }}개를 모두 해제했습니다.\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_ALARM_CLEARED",
+    "format": "richtext",
+    "go_sha256": "365141cc252ee53103904f2d691ef66bdcd0d075fbf985ec1848a5a09f85fe9f",
+    "sha256": "99fa93cedd167009e5cb280f0dc446b4dc429ae84feed812fc4ff38b09f9ea36",
+    "go_body": "{{- if eq .Count 0 -}}\n🔔 설정된 알람이 없습니다.\n{{- else -}}\n✅ 알람 {{.Count}}개를 모두 해제했습니다.\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n{%- else -%}\n✅ 알람 {{ count }}개를 모두 해제했습니다.\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_ALARM_LIST",
+    "format": "plain",
+    "go_sha256": "506c520df87feb0f891fa0790b8bb3e18b0c067c01a94ef7f182ce60ae35b558",
+    "sha256": "3a72d6a928b36eaf822cc780cc298b8ff955baff8dd12e225ca1e78c173a16b8",
+    "go_body": "{{- if eq .Count 0 -}}\n🔔 설정된 알람이 없습니다.\n예) {{mdescape .Prefix}}알람 추가 페코라\n{{- else -}}\n🔔 설정된 알람 · {{.Count}}개\n{{- range $i, $alarm := .Alarms}}\n{{if eq $i 0}}\n{{end}}{{add $i 1}} · {{mdsafe (displayline $alarm.MemberName)}}{{if $alarm.TypesLabel}} ({{mdsafe (displayline $alarm.TypesLabel)}}){{end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n예) {{ prefix|mdescape }}알람 추가 페코라\n{%- else -%}\n🔔 설정된 알람 · {{ count }}개\n{%- for alarm in alarms %}\n{% if loop.index0 == 0 %}\n{% endif %}{{ loop.index }} · {{ alarm.member_name|displayline|mdsafe }}{% if alarm.types_label %} ({{ alarm.types_label|displayline|mdsafe }}){% endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_ALARM_LIST",
+    "format": "richtext",
+    "go_sha256": "961ee99658b76f886cdba3372cb5a270048482327442918e06e6a59142ff5a92",
+    "sha256": "ab7a0c8aa47f5b54398beece876cc301ece0c210350c01c5fc1e024c7d766040",
+    "go_body": "{{- if eq .Count 0 -}}\n🔔 설정된 알람이 없습니다.\n예) {{mdescape .Prefix}}알람 추가 페코라\n{{- else -}}\n🔔 **설정된 알람** · {{.Count}}개\n{{- range $i, $alarm := .Alarms}}\n{{if eq $i 0}}\n{{end}}· {{mdsafe (displayline $alarm.MemberName)}}{{if $alarm.TypesLabel}} ({{mdsafe (displayline $alarm.TypesLabel)}}){{end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n예) {{ prefix|mdescape }}알람 추가 페코라\n{%- else -%}\n🔔 **설정된 알람** · {{ count }}개\n{%- for alarm in alarms %}\n{% if loop.index0 == 0 %}\n{% endif %}· {{ alarm.member_name|displayline|mdsafe }}{% if alarm.types_label %} ({{ alarm.types_label|displayline|mdsafe }}){% endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_ALARM_REMOVED",
+    "format": "plain",
+    "go_sha256": "a32a8f9df45e518f651bcb7c02fbaccc90280f69a107732711f7b6687569a27d",
+    "sha256": "d3be45aaab3ca5b0ef4da6a8e216373fbd1a9383cab6cb5f0b7a2668fcbeb50e",
+    "go_body": "{{- if .Removed -}}\n✅ {{mdsafe (displayline .MemberName)}} 알람을 해제했습니다.\n{{- else -}}\nℹ️ {{mdsafe (displayline .MemberName)}} 알람이 설정되어 있지 않습니다.\n{{- end -}}",
+    "body": "{%- if removed -%}\n✅ {{ member_name|displayline|mdsafe }} 알람을 해제했습니다.\n{%- else -%}\nℹ️ {{ member_name|displayline|mdsafe }} 알람이 설정되어 있지 않습니다.\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_ALARM_REMOVED",
+    "format": "richtext",
+    "go_sha256": "2393277d24bb736c00ba758ca9da74c5a407d06b048188ee1f7f0f15520c8ff2",
+    "sha256": "45a21cff1f712365bea677af939cb5c75991e43f3290d55cfb4d2ca949c4cd89",
+    "go_body": "{{- if .Removed -}}\n✅ {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 알람을 해제했습니다.\n{{- else -}}\nℹ️ {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 알람이 설정되어 있지 않습니다.\n{{- end -}}",
+    "body": "{%- if removed -%}\n✅ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람을 해제했습니다.\n{%- else -%}\nℹ️ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람이 설정되어 있지 않습니다.\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_AMBIGUOUS_MEMBER",
+    "format": "plain",
+    "go_sha256": "4781568475ad20a790edcc9179c5ee173e8a91a41f9f15810e0f9ec4188489b6",
+    "sha256": "c3b511f1fe0e1d0ab5c335a59942ec330c2e492d7d2605b48f9d64320ef0543c",
+    "go_body": "같은 이름의 멤버가 여러 명 있습니다.\n{{range .Candidates}}{{.Index}} · {{mdsafe (displayline .Name)}}\n{{end}}\n예) {{mdescape (printf \"%s%s %s\" .Prefix .CommandExample (displayline .FirstName))}}",
+    "body": "같은 이름의 멤버가 여러 명 있습니다.\n{% for item in candidates %}{{ item.index }} · {{ item.name|displayline|mdsafe }}\n{% endfor %}\n예) {{ \"%s%s %s\"|format(prefix, command_example, first_name|displayline)|mdescape }}"
+  },
+  {
+    "key": "CMD_AMBIGUOUS_MEMBER",
+    "format": "richtext",
+    "go_sha256": "e77c01cb5abed4b45bb6002b1aa34d98a25872181884390dc09baa614a2a37dc",
+    "sha256": "75655a37b5c2ee4db40acf3bce2567f8bed6520e7e1348ec4d38184b3125d1bf",
+    "go_body": "같은 이름의 멤버가 여러 명 있습니다.\n{{range .Candidates}}· {{mdsafe (displayline .Name)}}\n{{end}}\n예) {{mdescape (printf \"%s%s %s\" .Prefix .CommandExample (displayline .FirstName))}}",
+    "body": "같은 이름의 멤버가 여러 명 있습니다.\n{% for item in candidates %}· {{ item.name|displayline|mdsafe }}\n{% endfor %}\n예) {{ \"%s%s %s\"|format(prefix, command_example, first_name|displayline)|mdescape }}"
+  },
+  {
+    "key": "CMD_CALENDAR",
+    "format": "plain",
+    "go_sha256": "4585216d277bb73391ee3fd9882dc3aff1ae2671870d23ee4db2ef579c01adde",
+    "sha256": "87bedd1313ebda147ab062cfeb5d44b26dcfcc30864d1f2710b566486af702b0",
+    "go_body": "{{- if eq .Count 0 -}}\n📅 {{.Year}}년 {{.Month}}월 등록된 기념일이 없습니다.\n{{- else -}}\n📅 {{.Year}}년 {{.Month}}월 기념일 · {{.Count}}개\n{{- range $i, $day := .Days}}\n{{if gt $i 0}}──────────{{end}}\n[{{printf \"%02d/%02d\" .Month .Day}}]\n{{- range .Entries}}\n{{if .IsBirthday}}🎂 {{mdsafe (displayline .Name)}} 생일{{else}}🎉 {{mdsafe (displayline .Name)}} 데뷔 {{.Years}}주년{{end}}\n{{- end}}\n{{- end}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n📅 {{ year }}년 {{ month }}월 등록된 기념일이 없습니다.\n{%- else -%}\n📅 {{ year }}년 {{ month }}월 기념일 · {{ count }}개\n{%- for day2 in days %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n[{{ \"%02d/%02d\"|format(day2.month, day2.day) }}]\n{%- for item in day2.entries %}\n{% if item.is_birthday %}🎂 {{ item.name|displayline|mdsafe }} 생일{% else %}🎉 {{ item.name|displayline|mdsafe }} 데뷔 {{ item.years }}주년{% endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_CALENDAR",
+    "format": "richtext",
+    "go_sha256": "a4fa385a77b460e29c53e75dadf37b0b94b94c1dbc9906f14d089931bb178444",
+    "sha256": "719da71631cab7f6a32a6180945e9ea7dfd2b90017082fa6578a79891db68661",
+    "go_body": "{{- if eq .Count 0 -}}\n📅 {{.Year}}년 {{.Month}}월 등록된 기념일이 없습니다.\n{{- else -}}\n📅 **{{.Year}}년 {{.Month}}월 기념일** · {{.Count}}개\n{{- range $i, $day := .Days}}\n{{if gt $i 0}}──────────{{end}}\n**{{printf \"%02d/%02d\" .Month .Day}}**\n{{- range .Entries}}\n{{if .IsBirthday}}🎂 {{mdsafe (displayline .Name)}} 생일{{else}}🎉 {{mdsafe (displayline .Name)}} 데뷔 {{.Years}}주년{{end}}\n{{- end}}\n{{- end}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n📅 {{ year }}년 {{ month }}월 등록된 기념일이 없습니다.\n{%- else -%}\n📅 **{{ year }}년 {{ month }}월 기념일** · {{ count }}개\n{%- for day2 in days %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n**{{ \"%02d/%02d\"|format(day2.month, day2.day) }}**\n{%- for item in day2.entries %}\n{% if item.is_birthday %}🎂 {{ item.name|displayline|mdsafe }} 생일{% else %}🎉 {{ item.name|displayline|mdsafe }} 데뷔 {{ item.years }}주년{% endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_CHANNEL_SCHEDULE",
+    "format": "plain",
+    "go_sha256": "257a1ef075495982600a77784f142c6b0ab0d34a0480da68676804c4a3c2f9f6",
+    "sha256": "1f5fb9b6f441453c4e9f4d9fc539a03c0c1a3cfda08d831a8f612a75f9dede25",
+    "go_body": "{{- if not .ChannelName -}}\n❌ 채널 정보를 찾을 수 없습니다.\n{{- else if eq .Count 0 -}}\n📅 {{mdsafe (displayline .ChannelName)}}: {{.Days}}일 이내 예정된 방송이 없습니다.\n{{- else -}}\n📅 {{mdsafe (displayline .ChannelName)}} 일정 · {{.Count}}개 · {{.Days}}일 이내\n{{- range $i, $stream := .Streams}}{{if eq $i 0}}\n{{if .IsLive}}지금 방송 중{{else}}다음: {{mdsafe .TimeInfo}}{{end}}{{end}}{{end}}\n{{- if gt .Count (len .Streams)}}\n전체 {{.Count}}개 중 {{len .Streams}}개 표시\n{{- end}}\n{{- range $i, $stream := .Streams}}\n{{if gt $i 0}}──────────{{end}}\n{{add $i 1}} · {{if .IsLive}}🔴 방송 중{{else}}{{mdsafe .TimeInfo}}{{end}}\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if not channel_name -%}\n❌ 채널 정보를 찾을 수 없습니다.\n{%- elif count == 0 -%}\n📅 {{ channel_name|displayline|mdsafe }}: {{ days }}일 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 {{ channel_name|displayline|mdsafe }} 일정 · {{ count }}개 · {{ days }}일 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n{% if stream.is_live %}지금 방송 중{% else %}다음: {{ stream.time_info|mdsafe }}{% endif %}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {% if stream.is_live %}🔴 방송 중{% else %}{{ stream.time_info|mdsafe }}{% endif %}\n{%- if stream.title|trim %}\n{{ \"\\u200b\" }}{{ stream.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_CHANNEL_SCHEDULE",
+    "format": "richtext",
+    "go_sha256": "4d5bb825c0d9584ec54f05ad5a4a2409da871e18fa1f978d5cc9e53b990371ac",
+    "sha256": "9310e6e339378f0364de923929522a571fd4c1c03690687ffef65ad9a6d9936a",
+    "go_body": "{{- if not (displayline .ChannelName) -}}\n❌ 채널 정보를 찾을 수 없습니다.\n{{- else if eq .Count 0 -}}\n📅 {{with displayline .ChannelName}}**{{mdsafe .}}**{{end}}: {{.Days}}일 이내 예정된 방송이 없습니다.\n{{- else -}}\n📅 {{with displayline .ChannelName}}**{{mdsafe .}}**{{end}} 일정 · {{.Count}}개 · {{.Days}}일 이내\n{{- range $i, $stream := .Streams}}{{if eq $i 0}}\n{{if .IsLive}}지금 방송 중{{else}}다음: {{mdsafe .TimeInfo}}{{end}}{{end}}{{end}}\n{{- if gt .Count (len .Streams)}}\n전체 {{.Count}}개 중 {{len .Streams}}개 표시\n{{- end}}\n{{- range $i, $stream := .Streams}}\n{{if gt $i 0}}──────────{{end}}\n{{if .IsLive}}🔴 **방송 중**{{else}}**{{mdsafe .TimeInfo}}**{{end}}\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if not channel_name|displayline -%}\n❌ 채널 정보를 찾을 수 없습니다.\n{%- elif count == 0 -%}\n📅 {% with line = channel_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}: {{ days }}일 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 {% with line = channel_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 일정 · {{ count }}개 · {{ days }}일 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n{% if stream.is_live %}지금 방송 중{% else %}다음: {{ stream.time_info|mdsafe }}{% endif %}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% if stream.is_live %}🔴 **방송 중**{% else %}**{{ stream.time_info|mdsafe }}**{% endif %}\n{%- with line = stream.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_HELP",
+    "format": "plain",
+    "go_sha256": "f939e6fc2b9ab09426c901b9abc1e498ad9bd5791879760021730215d8403ef7",
+    "sha256": "1c6b1a0bb5c0ebff3d53a1318b39591fb402a9d7c9f7efd116d13db7611affb5",
+    "go_body": "홀로라이브 봇 명령어\n\n[방송]\n{{mdescape .Prefix}}라이브 - 방송 중 목록\n{{mdescape .Prefix}}라이브 [멤버명] - 멤버 라이브 확인\n{{mdescape .Prefix}}예정 - 예정 방송 목록\n{{mdescape .Prefix}}예정 [멤버명] - 멤버 예정 방송\n{{mdescape .Prefix}}멤버 [이름] - 일주일 이내 방송 일정\n{{mdescape .Prefix}}방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n{{mdescape .Prefix}}스케쥴 [멤버명] - 이번 주 일정 포스터\n\n[방송 이력]\n{{mdescape .Prefix}}방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n{{mdescape .Prefix}}방송이력 경마 30 - 최근 30일 경마\n{{mdescape .Prefix}}방송기록 페코라 게임 - 멤버·타입 필터\n{{mdescape .Prefix}}방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n{{mdescape .Prefix}}방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n[멤버]\n{{mdescape .Prefix}}멤버 - 전체 멤버 목록\n{{mdescape .Prefix}}정보 [멤버명] - 프로필 조회\n\n[알람]\n{{mdescape .Prefix}}알람 추가 [멤버명]\n{{mdescape .Prefix}}알람 제거 [멤버명]\n{{mdescape .Prefix}}알람 목록\n{{mdescape .Prefix}}알람 초기화\n\n[기념일]\n{{mdescape .Prefix}}기념일 - 이번 달 생일·주년\n{{mdescape .Prefix}}기념일 다음달 / 저번달\n\n[기타]\n{{mdescape .Prefix}}도움말 - 도움말",
+    "body": "홀로라이브 봇 명령어\n\n[방송]\n{{ prefix|mdescape }}라이브 - 방송 중 목록\n{{ prefix|mdescape }}라이브 [멤버명] - 멤버 라이브 확인\n{{ prefix|mdescape }}예정 - 예정 방송 목록\n{{ prefix|mdescape }}예정 [멤버명] - 멤버 예정 방송\n{{ prefix|mdescape }}멤버 [이름] - 일주일 이내 방송 일정\n{{ prefix|mdescape }}방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n{{ prefix|mdescape }}스케쥴 [멤버명] - 이번 주 일정 포스터\n\n[방송 이력]\n{{ prefix|mdescape }}방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n{{ prefix|mdescape }}방송이력 경마 30 - 최근 30일 경마\n{{ prefix|mdescape }}방송기록 페코라 게임 - 멤버·타입 필터\n{{ prefix|mdescape }}방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n{{ prefix|mdescape }}방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n[멤버]\n{{ prefix|mdescape }}멤버 - 전체 멤버 목록\n{{ prefix|mdescape }}정보 [멤버명] - 프로필 조회\n\n[알람]\n{{ prefix|mdescape }}알람 추가 [멤버명]\n{{ prefix|mdescape }}알람 제거 [멤버명]\n{{ prefix|mdescape }}알람 목록\n{{ prefix|mdescape }}알람 초기화\n\n[기념일]\n{{ prefix|mdescape }}기념일 - 이번 달 생일·주년\n{{ prefix|mdescape }}기념일 다음달 / 저번달\n\n[기타]\n{{ prefix|mdescape }}도움말 - 도움말"
+  },
+  {
+    "key": "CMD_HELP",
+    "format": "richtext",
+    "go_sha256": "e05566625942bde4d12a438a5304c26d001c30b95e147462232130034a1f8607",
+    "sha256": "e184897e5df8da05633cedbb13780d2714bd2e3f0ab7169a3c8d56f01fc2876b",
+    "go_body": "**홀로라이브 봇 명령어**\n\n**방송**\n{{mdescape .Prefix}}라이브 - 방송 중 목록\n{{mdescape .Prefix}}라이브 [멤버명] - 멤버 라이브 확인\n{{mdescape .Prefix}}예정 - 예정 방송 목록\n{{mdescape .Prefix}}예정 [멤버명] - 멤버 예정 방송\n{{mdescape .Prefix}}멤버 [이름] - 일주일 이내 방송 일정\n{{mdescape .Prefix}}방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n{{mdescape .Prefix}}스케쥴 [멤버명] - 이번 주 일정 포스터\n\n**방송 이력**\n{{mdescape .Prefix}}방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n{{mdescape .Prefix}}방송이력 경마 30 - 최근 30일 경마\n{{mdescape .Prefix}}방송기록 페코라 게임 - 멤버·타입 필터\n{{mdescape .Prefix}}방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n{{mdescape .Prefix}}방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n**멤버**\n{{mdescape .Prefix}}멤버 - 전체 멤버 목록\n{{mdescape .Prefix}}정보 [멤버명] - 프로필 조회\n\n**알람**\n{{mdescape .Prefix}}알람 추가 [멤버명]\n{{mdescape .Prefix}}알람 제거 [멤버명]\n{{mdescape .Prefix}}알람 목록\n{{mdescape .Prefix}}알람 초기화\n\n**기념일**\n{{mdescape .Prefix}}기념일 - 이번 달 생일·주년\n{{mdescape .Prefix}}기념일 다음달 / 저번달\n\n**기타**\n{{mdescape .Prefix}}도움말 - 도움말",
+    "body": "**홀로라이브 봇 명령어**\n\n**방송**\n{{ prefix|mdescape }}라이브 - 방송 중 목록\n{{ prefix|mdescape }}라이브 [멤버명] - 멤버 라이브 확인\n{{ prefix|mdescape }}예정 - 예정 방송 목록\n{{ prefix|mdescape }}예정 [멤버명] - 멤버 예정 방송\n{{ prefix|mdescape }}멤버 [이름] - 일주일 이내 방송 일정\n{{ prefix|mdescape }}방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n{{ prefix|mdescape }}스케쥴 [멤버명] - 이번 주 일정 포스터\n\n**방송 이력**\n{{ prefix|mdescape }}방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n{{ prefix|mdescape }}방송이력 경마 30 - 최근 30일 경마\n{{ prefix|mdescape }}방송기록 페코라 게임 - 멤버·타입 필터\n{{ prefix|mdescape }}방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n{{ prefix|mdescape }}방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n**멤버**\n{{ prefix|mdescape }}멤버 - 전체 멤버 목록\n{{ prefix|mdescape }}정보 [멤버명] - 프로필 조회\n\n**알람**\n{{ prefix|mdescape }}알람 추가 [멤버명]\n{{ prefix|mdescape }}알람 제거 [멤버명]\n{{ prefix|mdescape }}알람 목록\n{{ prefix|mdescape }}알람 초기화\n\n**기념일**\n{{ prefix|mdescape }}기념일 - 이번 달 생일·주년\n{{ prefix|mdescape }}기념일 다음달 / 저번달\n\n**기타**\n{{ prefix|mdescape }}도움말 - 도움말"
+  },
+  {
+    "key": "CMD_LIVE_STREAMS",
+    "format": "plain",
+    "go_sha256": "9d12295e059ea355e701919fa761a9d7d95c1275b938aba4328f820e4ec0fdfa",
+    "sha256": "b38a8522494181a75ce20c1cedb77a813f0ae3dfda5938dc4dc3a6e5d9bd3ea5",
+    "go_body": "{{- if eq .Count 0 -}}\n현재 방송 중인 멤버가 없습니다.\n{{- else -}}\n🔴 방송 중 · {{.Count}}개\n{{- $names := 0}}\n{{- range .Streams}}{{with displayline .ChannelName}}{{if $names}} · {{else}}\n{{printf \"\\u200b\"}}{{end}}{{mdsafe .}}{{$names = add $names 1}}{{end}}{{end}}\n{{- if gt .Count (len .Streams)}}\n전체 {{.Count}}개 중 {{len .Streams}}개 표시\n{{- end}}\n{{- range $i, $stream := .Streams}}\n{{if gt $i 0}}──────────{{end}}\n{{add $i 1}} · {{mdsafe (displayline .ChannelName)}}{{- if .Elapsed}} · {{.Elapsed}}{{- end}}\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n현재 방송 중인 멤버가 없습니다.\n{%- else -%}\n🔴 방송 중 · {{ count }}개\n{%- set names = namespace(value=0) %}\n{%- for item in streams %}{% with line = item.channel_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{{ \"\\u200b\" }}{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {{ stream.channel_name|displayline|mdsafe }}{%- if stream.elapsed %} · {{ stream.elapsed }}{%- endif %}\n{%- if stream.title|trim %}\n{{ \"\\u200b\" }}{{ stream.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_LIVE_STREAMS",
+    "format": "richtext",
+    "go_sha256": "d98a558398b5dd754fa4ba6ead4a6070f52667e10cc89966a7e5fb962d70e894",
+    "sha256": "f6002737fd7b431bd2cb113dbfbfa528571365fd72d0a3fda183f80ce1b1583d",
+    "go_body": "{{- if eq .Count 0 -}}\n현재 방송 중인 멤버가 없습니다.\n{{- else -}}\n🔴 **방송 중** · {{.Count}}개\n{{- $names := 0}}\n{{- range .Streams}}{{with displayline .ChannelName}}{{if $names}} · {{else}}\n{{end}}{{mdsafe .}}{{$names = add $names 1}}{{end}}{{end}}\n{{- if gt .Count (len .Streams)}}\n전체 {{.Count}}개 중 {{len .Streams}}개 표시\n{{- end}}\n{{- range $i, $stream := .Streams}}\n{{if gt $i 0}}──────────{{end}}\n{{with displayline .ChannelName}}**{{mdsafe .}}**{{end}}{{- if .Elapsed}} · {{.Elapsed}}{{- end}}\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n현재 방송 중인 멤버가 없습니다.\n{%- else -%}\n🔴 **방송 중** · {{ count }}개\n{%- set names = namespace(value=0) %}\n{%- for item in streams %}{% with line = item.channel_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = stream.channel_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}{%- if stream.elapsed %} · {{ stream.elapsed }}{%- endif %}\n{%- with line = stream.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_MEMBER_DIRECTORY",
+    "format": "plain",
+    "go_sha256": "b402447aa6a84014435f266f676e64c4188b215c171d4945de74b0ee266a31c0",
+    "sha256": "0243863589fda880f136b02adc21233402fb2287b43d4e712ca7710ef35c8497",
+    "go_body": "{{- if eq (len .Groups) 0 -}}\n👤 등록된 멤버가 없습니다.\n{{- else -}}\n👤 멤버 목록 · {{.Total}}명\n{{- range $i, $group := .Groups}}\n{{if gt $i 0}}──────────{{end}}\n[{{mdsafe (displayline .GroupName)}}]\n{{- range .Members}}\n{{- if or .Primary .Secondary}}\n· {{if .ShowBoth}}{{mdsafe (displayline .Primary)}} ({{mdsafe (displayline .Secondary)}}){{else if .Primary}}{{mdsafe (displayline .Primary)}}{{else if .Secondary}}{{mdsafe (displayline .Secondary)}}{{end}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- end -}}",
+    "body": "{%- if groups|length == 0 -%}\n👤 등록된 멤버가 없습니다.\n{%- else -%}\n👤 멤버 목록 · {{ total }}명\n{%- for group in groups %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n[{{ group.group_name|displayline|mdsafe }}]\n{%- for item in group.members %}\n{%- if item.primary or item.secondary %}\n· {% if item.show_both %}{{ item.primary|displayline|mdsafe }} ({{ item.secondary|displayline|mdsafe }}){% elif item.primary %}{{ item.primary|displayline|mdsafe }}{% elif item.secondary %}{{ item.secondary|displayline|mdsafe }}{% endif %}\n{%- endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_MEMBER_DIRECTORY",
+    "format": "richtext",
+    "go_sha256": "a0ff062cd3f6934f2416baebadd64382461d2586f4c7b2d3295997b253140e8a",
+    "sha256": "4a7a900c0a4e3f3e932ac8543427c512acd2c168703c1b6d2f538b28f95d611c",
+    "go_body": "{{- if eq (len .Groups) 0 -}}\n👤 등록된 멤버가 없습니다.\n{{- else -}}\n👤 **멤버 목록** · {{.Total}}명\n{{- range $i, $group := .Groups}}\n{{if gt $i 0}}──────────{{end}}\n{{with displayline .GroupName}}**{{mdsafe .}}**{{end}}\n{{- range .Members}}\n{{- if or (displayline .Primary) (displayline .Secondary)}}\n· {{if and .ShowBoth (displayline .Primary) (displayline .Secondary)}}{{mdsafe (displayline .Primary)}} ({{mdsafe (displayline .Secondary)}}){{else if displayline .Primary}}{{mdsafe (displayline .Primary)}}{{else if displayline .Secondary}}{{mdsafe (displayline .Secondary)}}{{end}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- end -}}",
+    "body": "{%- if groups|length == 0 -%}\n👤 등록된 멤버가 없습니다.\n{%- else -%}\n👤 **멤버 목록** · {{ total }}명\n{%- for group in groups %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = group.group_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}\n{%- for item in group.members %}\n{%- if item.primary|displayline or item.secondary|displayline %}\n· {% if item.show_both and item.primary|displayline and item.secondary|displayline %}{{ item.primary|displayline|mdsafe }} ({{ item.secondary|displayline|mdsafe }}){% elif item.primary|displayline %}{{ item.primary|displayline|mdsafe }}{% elif item.secondary|displayline %}{{ item.secondary|displayline|mdsafe }}{% endif %}\n{%- endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_MEMBER_NO_UPCOMING",
+    "format": "plain",
+    "go_sha256": "e56da0c5dbf0c06a55279b3c2c335bb693a033e240fa6511e45f2d078b3448bf",
+    "sha256": "655638b10c7d7b3db873e71f854c08bb264eb661df07c533584649f6f6b31a86",
+    "go_body": "📅 {{mdsafe (displayline .MemberName)}}: {{.Hours}}시간 이내 예정된 방송이 없습니다.",
+    "body": "📅 {{ member_name|displayline|mdsafe }}: {{ hours }}시간 이내 예정된 방송이 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_NO_UPCOMING",
+    "format": "richtext",
+    "go_sha256": "7cd80cc694e54bb4f987d7aae8e019e385e530defc8999c7a23d95c02a1aabaa",
+    "sha256": "fcf8c64d790fd9b578a0d192624e80d4cec6089d8bedb9f598b235ba97a5f95a",
+    "go_body": "📅 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}}: {{.Hours}}시간 이내 예정된 방송이 없습니다.",
+    "body": "📅 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}: {{ hours }}시간 이내 예정된 방송이 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_FOUND",
+    "format": "plain",
+    "go_sha256": "d4106a52011dc44685ca7cf59153fcc09b3db680217d014e1f953548c8b0d125",
+    "sha256": "7842240a313e9e90d954f04ee22c1da9ee9cbc0ad5143dd594d9dbf4bb3dc580",
+    "go_body": "❌ '{{mdsafe (displayline .MemberName)}}' 멤버를 찾을 수 없습니다.",
+    "body": "❌ '{{ member_name|displayline|mdsafe }}' 멤버를 찾을 수 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_FOUND",
+    "format": "richtext",
+    "go_sha256": "d4106a52011dc44685ca7cf59153fcc09b3db680217d014e1f953548c8b0d125",
+    "sha256": "7842240a313e9e90d954f04ee22c1da9ee9cbc0ad5143dd594d9dbf4bb3dc580",
+    "go_body": "❌ '{{mdsafe (displayline .MemberName)}}' 멤버를 찾을 수 없습니다.",
+    "body": "❌ '{{ member_name|displayline|mdsafe }}' 멤버를 찾을 수 없습니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_LIVE",
+    "format": "plain",
+    "go_sha256": "e99005a6814f8bf851bcd5ca4d284a3a2d6a73459e5e00c19f62034f04c67722",
+    "sha256": "62b678ca4165e688cc8e7b54c7a1fdeb2086bad044c3a6746c1558ac4ecc6038",
+    "go_body": "{{printf \"\\u200b\"}}{{mdsafe (displayline .MemberName)}}: 현재 방송 중이 아닙니다.",
+    "body": "{{ \"\\u200b\" }}{{ member_name|displayline|mdsafe }}: 현재 방송 중이 아닙니다."
+  },
+  {
+    "key": "CMD_MEMBER_NOT_LIVE",
+    "format": "richtext",
+    "go_sha256": "0a81284b1bef0bda6ce7b8dd08317c8b557208ac3e2040a5dc4cb4ec970e7b4f",
+    "sha256": "8649605db717fcca5952ca57f57e9a56242bea1c3f1dbdfe6e34b1ca34561396",
+    "go_body": "{{with displayline .MemberName}}**{{mdsafe .}}**{{end}}: 현재 방송 중이 아닙니다.",
+    "body": "{% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}: 현재 방송 중이 아닙니다."
+  },
+  {
+    "key": "CMD_PROFILE",
+    "format": "plain",
+    "go_sha256": "0693585529fa6f7ee2a1b5cecc18e7554ae26ba78a2291d1be9728f42d2e1cd7",
+    "sha256": "b8e895e557f344107070abbe77921931399f68fe9c3b97da2052e9a7edcb616a",
+    "go_body": "{{- if eq (len .Names) 0 -}}\n👤 멤버 정보\n{{- else -}}\n👤 {{mdsafe (displayline (index .Names 0))}}\n{{- if gt (len .Names) 1}}\n별칭: {{mdsafe (displayline (join (slice .Names 1) \" / \"))}}\n{{- end}}\n{{- end}}\n{{- if .Catchphrase}}\n\"{{mdsafe (displayline .Catchphrase)}}\"\n{{- end}}\n{{- if .Summary}}\n\n{{printf \"\\u200b\"}}{{replace (replace (mdsafe .Summary) \"\\r\\n\" \"\\n\") \"\\n\" \"\\n\\u200b\"}}\n{{- end}}\n{{- if .Highlights}}\n\n[하이라이트]\n{{- range .Highlights}}\n· {{mdsafe (displayline .)}}\n{{- end}}\n{{- end}}\n{{- if .DataRows}}\n\n[프로필]\n{{- range .DataRows}}\n{{- if .Multiline}}\n{{mdsafe (displayline .Label)}}:\n{{printf \"\\u200b\"}}{{replace (replace (mdsafe .Value) \"\\r\\n\" \"\\n\") \"\\n\" \"\\n\\u200b\"}}\n{{- else}}\n{{mdsafe (displayline .Label)}}: {{mdsafe (displayline .Value)}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if .SocialLinks}}\n\n[링크]\n{{- range $i, $link := .SocialLinks}}\n{{if gt $i 0}}\n{{end}}{{mdsafe (displayline .Label)}}\n{{.URL}}\n{{- end}}\n{{- end}}\n{{- if .OfficialURL}}\n\n공식 프로필\n{{.OfficialURL}}\n{{- end -}}",
+    "body": "{%- if names|length == 0 -%}\n👤 멤버 정보\n{%- else -%}\n👤 {{ names[0]|displayline|mdsafe }}\n{%- if names|length > 1 %}\n별칭: {{ names[1:]|join(\" / \")|displayline|mdsafe }}\n{%- endif %}\n{%- endif %}\n{%- if catchphrase %}\n\"{{ catchphrase|displayline|mdsafe }}\"\n{%- endif %}\n{%- if summary %}\n\n{{ \"\\u200b\" }}{{ summary|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- endif %}\n{%- if highlights %}\n\n[하이라이트]\n{%- for item in highlights %}\n· {{ item|displayline|mdsafe }}\n{%- endfor %}\n{%- endif %}\n{%- if data_rows %}\n\n[프로필]\n{%- for item in data_rows %}\n{%- if item.multiline %}\n{{ item.label|displayline|mdsafe }}:\n{{ \"\\u200b\" }}{{ item.value|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- else %}\n{{ item.label|displayline|mdsafe }}: {{ item.value|displayline|mdsafe }}\n{%- endif %}\n{%- endfor %}\n{%- endif %}\n{%- if social_links %}\n\n[링크]\n{%- for link in social_links %}\n{% if loop.index0 > 0 %}\n{% endif %}{{ link.label|displayline|mdsafe }}\n{{ link.url }}\n{%- endfor %}\n{%- endif %}\n{%- if official_url %}\n\n공식 프로필\n{{ official_url }}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_PROFILE",
+    "format": "richtext",
+    "go_sha256": "6fca0315639e7a4660b8d28bc8cf31db5317345cbab55c938c5b9261e55dba4e",
+    "sha256": "9933d4cf92dc073af2c5e210cd76011b5c415fe191732712a068e200ab3a9f42",
+    "go_body": "{{- if eq (len .Names) 0 -}}\n👤 **멤버 정보**\n{{- else -}}\n👤 {{with displayline (index .Names 0)}}**{{mdsafe .}}**{{else}}**멤버 정보**{{end}}\n{{- if gt (len .Names) 1}}\n별칭: {{mdsafe (displayline (join (slice .Names 1) \" / \"))}}\n{{- end}}\n{{- end}}\n{{- with displayline .Catchphrase}}\n*\"{{mdsafe .}}\"*\n{{- end}}\n{{- if .Summary}}\n\n{{replace (mdsafe .Summary) \"\\r\\n\" \"\\n\"}}\n{{- end}}\n{{- if .Highlights}}\n\n**하이라이트**\n{{- range .Highlights}}\n· {{mdsafe (displayline .)}}\n{{- end}}\n{{- end}}\n{{- if .DataRows}}\n\n**프로필**\n{{- range .DataRows}}\n{{- if .Multiline}}\n{{mdsafe (displayline .Label)}}:\n{{replace (mdsafe .Value) \"\\r\\n\" \"\\n\"}}\n{{- else}}\n{{mdsafe (displayline .Label)}}: {{mdsafe (displayline .Value)}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if .SocialLinks}}\n\n**링크**\n{{- range $i, $link := .SocialLinks}}\n{{if gt $i 0}}\n{{end}}{{mdsafe (displayline .Label)}}\n{{.URL}}\n{{- end}}\n{{- end}}\n{{- if .OfficialURL}}\n\n**공식 프로필**\n{{.OfficialURL}}\n{{- end -}}",
+    "body": "{%- if names|length == 0 -%}\n👤 **멤버 정보**\n{%- else -%}\n👤 {% with line = names[0]|displayline %}{% if line %}**{{ line|mdsafe }}**{% else %}**멤버 정보**{% endif %}{% endwith %}\n{%- if names|length > 1 %}\n별칭: {{ names[1:]|join(\" / \")|displayline|mdsafe }}\n{%- endif %}\n{%- endif %}\n{%- with line = catchphrase|displayline %}{% if line %}\n*\"{{ line|mdsafe }}\"*\n{%- endif %}{% endwith %}\n{%- if summary %}\n\n{{ summary|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- endif %}\n{%- if highlights %}\n\n**하이라이트**\n{%- for item in highlights %}\n· {{ item|displayline|mdsafe }}\n{%- endfor %}\n{%- endif %}\n{%- if data_rows %}\n\n**프로필**\n{%- for item in data_rows %}\n{%- if item.multiline %}\n{{ item.label|displayline|mdsafe }}:\n{{ item.value|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- else %}\n{{ item.label|displayline|mdsafe }}: {{ item.value|displayline|mdsafe }}\n{%- endif %}\n{%- endfor %}\n{%- endif %}\n{%- if social_links %}\n\n**링크**\n{%- for link in social_links %}\n{% if loop.index0 > 0 %}\n{% endif %}{{ link.label|displayline|mdsafe }}\n{{ link.url }}\n{%- endfor %}\n{%- endif %}\n{%- if official_url %}\n\n**공식 프로필**\n{{ official_url }}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_UPCOMING_STREAMS",
+    "format": "plain",
+    "go_sha256": "96f7d844304bc5c93843e9490d99ce603235ab02075527c382206581f14aac71",
+    "sha256": "52e8e552232bf8200e5291c3d26bccf55cfef39a029061a867b3e0ae84ae69eb",
+    "go_body": "{{- if eq .Count 0 -}}\n📅 {{.Hours}}시간 이내 예정된 방송이 없습니다.\n{{- else -}}\n📅 예정 방송 · {{.Count}}개 · {{.Hours}}시간 이내\n{{- range $i, $stream := .Streams}}{{if eq $i 0}}\n다음: {{with displayline .ChannelName}}{{mdsafe .}} · {{end}}{{mdsafe .TimeInfo}}{{end}}{{end}}\n{{- if gt .Count (len .Streams)}}\n전체 {{.Count}}개 중 {{len .Streams}}개 표시\n{{- end}}\n{{- range $i, $stream := .Streams}}\n{{if gt $i 0}}──────────{{end}}\n{{add $i 1}} · {{with displayline .ChannelName}}{{mdsafe .}} · {{end}}{{mdsafe .TimeInfo}}\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n📅 {{ hours }}시간 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 예정 방송 · {{ count }}개 · {{ hours }}시간 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n다음: {% with line = stream.channel_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {% with line = stream.channel_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}\n{%- if stream.title|trim %}\n{{ \"\\u200b\" }}{{ stream.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "CMD_UPCOMING_STREAMS",
+    "format": "richtext",
+    "go_sha256": "ae176a8b7aa735a0ff94dfa5fc13c2024f441139c43230757566761c437a299d",
+    "sha256": "4a270e27671237b04d55734bf426b472b3f1297494fb9b860c1d48f35190c171",
+    "go_body": "{{- if eq .Count 0 -}}\n📅 {{.Hours}}시간 이내 예정된 방송이 없습니다.\n{{- else -}}\n📅 **예정 방송** · {{.Count}}개 · {{.Hours}}시간 이내\n{{- range $i, $stream := .Streams}}{{if eq $i 0}}\n다음: {{with displayline .ChannelName}}{{mdsafe .}} · {{end}}{{mdsafe .TimeInfo}}{{end}}{{end}}\n{{- if gt .Count (len .Streams)}}\n전체 {{.Count}}개 중 {{len .Streams}}개 표시\n{{- end}}\n{{- range $i, $stream := .Streams}}\n{{if gt $i 0}}──────────{{end}}\n{{with displayline .ChannelName}}**{{mdsafe .}}** · {{end}}{{mdsafe .TimeInfo}}\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .CollabMembers}}\n콜라보: {{mdsafe (displayline .CollabMembers)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}\n{{- end -}}\n{{- end -}}",
+    "body": "{%- if count == 0 -%}\n📅 {{ hours }}시간 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 **예정 방송** · {{ count }}개 · {{ hours }}시간 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n다음: {% with line = stream.channel_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = stream.channel_name|displayline %}{% if line %}**{{ line|mdsafe }}** · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}\n{%- with line = stream.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "format": "plain",
+    "go_sha256": "4d98ae53fd0511697792afbb38485900037b82f4bee6eae33098a4be5cc44132",
+    "sha256": "9b6334b7fa94143c712955ee173b723b039b6b020063a17ca41fa605d6e4004c",
+    "go_body": "🔔 {{mdsafe (displayline .MemberName)}} 커뮤니티 글\n{{- if trim .ContentText}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 100 (displayline .ContentText))}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "🔔 {{ member_name|displayline|mdsafe }} 커뮤니티 글\n{%- if content_text|trim %}\n{{ \"\\u200b\" }}{{ content_text|displayline|truncate(100)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY",
+    "format": "richtext",
+    "go_sha256": "aa5bce4cc60cdfa06b15e810086570e782a95bf59fc857faa7e3bd5f8b372545",
+    "sha256": "c669bcb28275bc4443e05e14bc8b6cc416c8f509d88602c08537719716cf1c26",
+    "go_body": "🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 커뮤니티 글\n{{- with displayline .ContentText}}\n{{mdsafe (truncate 100 .)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 커뮤니티 글\n{%- with line = content_text|displayline %}{% if line %}\n{{ line|truncate(100)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY_GROUP",
+    "format": "plain",
+    "go_sha256": "89762d950e901fbe12dd42a86f5d266d991d91bff994733ca9df8499f5a976d7",
+    "sha256": "9f7504b0cd46d1f507e177f48e4988e5a585b09a8f67599acf672fa0d3953f3c",
+    "go_body": "🔔 {{mdsafe (displayline .MemberName)}} 커뮤니티 글 · {{.Count}}개\n{{- $n := 0}}\n{{- range $item := .Items}}\n{{- if or (trim $item.ContentText) $item.URL}}\n{{if gt $n 0}}──────────{{end}}\n{{$n = add $n 1 -}}\n{{$n}} · {{if trim $item.ContentText}}{{mdsafe (truncate 100 (displayline $item.ContentText))}}{{else}}커뮤니티 글{{end}}\n{{- if $item.URL}}\n{{$item.URL}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if ne $n .Count}}\n\n전체 {{.Count}}개 중 {{$n}}개 표시\n{{- end}}",
+    "body": "🔔 {{ member_name|displayline|mdsafe }} 커뮤니티 글 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.content_text|trim or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{{ n.value }} · {% if item.content_text|trim %}{{ item.content_text|displayline|truncate(100)|mdsafe }}{% else %}커뮤니티 글{% endif %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_COMMUNITY_GROUP",
+    "format": "richtext",
+    "go_sha256": "efbb166c6c4a60fc4e8066b54067791e6efc4722bf2c7e79eedbf220bbc2f400",
+    "sha256": "91cafa02c339eed4014c1fa4e9f09ea1bcbc7cbe021cd06dedc393bc86fa9c44",
+    "go_body": "🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 커뮤니티 글 · {{.Count}}개\n{{- $n := 0}}\n{{- range $item := .Items}}\n{{- if or (displayline $item.ContentText) $item.URL}}\n{{if gt $n 0}}──────────{{end}}\n{{$n = add $n 1 -}}\n{{with displayline $item.ContentText}}{{mdsafe (truncate 100 .)}}{{else}}커뮤니티 글{{end}}\n{{- if $item.URL}}\n{{$item.URL}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if ne $n .Count}}\n\n전체 {{.Count}}개 중 {{$n}}개 표시\n{{- end}}",
+    "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 커뮤니티 글 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.content_text|displayline or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{% with line = item.content_text|displayline %}{% if line %}{{ line|truncate(100)|mdsafe }}{% else %}커뮤니티 글{% endif %}{% endwith %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "format": "plain",
+    "go_sha256": "06fb4beb1abc421f30cc731fc867d17fcb2b6ac283cab1aed90a6f5a29a1fb85",
+    "sha256": "dff9649c3987539b0487b8b622d743eae3aa7a49a012bdbdc6049f5a73cba90e",
+    "go_body": "🔔 {{mdsafe (displayline .MemberName)}} 새 쇼츠\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "🔔 {{ member_name|displayline|mdsafe }} 새 쇼츠\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_SHORTS",
+    "format": "richtext",
+    "go_sha256": "38db386ab46be8f0baa9baffc9f699f1b865b13df6badda8766a47282c624fb2",
+    "sha256": "7d01356c6fe1e641fe1ee47d4ad3bb3178c9ca4f02df03102c39accaa27f10a6",
+    "go_body": "🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 새 쇼츠\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 쇼츠\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_SHORTS_GROUP",
+    "format": "plain",
+    "go_sha256": "c57b57b54dd29d3599806b62028c1a0a2af580acb19cf0fedc3a13ca078aaf89",
+    "sha256": "197858e12ac34966e0fa016d9c89eeed7feffb8f1a6890c5ea5a535061791835",
+    "go_body": "🔔 {{mdsafe (displayline .MemberName)}} 새 쇼츠 · {{.Count}}개\n{{- $n := 0}}\n{{- range $item := .Items}}\n{{- if or (trim $item.Title) $item.URL}}\n{{if gt $n 0}}──────────{{end}}\n{{$n = add $n 1 -}}\n{{$n}} · {{if trim $item.Title}}{{mdsafe (truncate 64 (displayline $item.Title))}}{{else}}쇼츠{{end}}\n{{- if $item.URL}}\n{{$item.URL}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if ne $n .Count}}\n\n전체 {{.Count}}개 중 {{$n}}개 표시\n{{- end}}",
+    "body": "🔔 {{ member_name|displayline|mdsafe }} 새 쇼츠 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|trim or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{{ n.value }} · {% if item.title|trim %}{{ item.title|displayline|truncate(64)|mdsafe }}{% else %}쇼츠{% endif %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_SHORTS_GROUP",
+    "format": "richtext",
+    "go_sha256": "4f76496ed56a8fbc8a0e29862d80c7ff06b4ce06f4face80df127946f4c3846d",
+    "sha256": "389313652b4d0f5f6dc540446186aee798cc8cf58f81e3f87e80f5bc577175f6",
+    "go_body": "🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 새 쇼츠 · {{.Count}}개\n{{- $n := 0}}\n{{- range $item := .Items}}\n{{- if or (displayline $item.Title) $item.URL}}\n{{if gt $n 0}}──────────{{end}}\n{{$n = add $n 1 -}}\n{{with displayline $item.Title}}{{mdsafe (truncate 64 .)}}{{else}}쇼츠{{end}}\n{{- if $item.URL}}\n{{$item.URL}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if ne $n .Count}}\n\n전체 {{.Count}}개 중 {{$n}}개 표시\n{{- end}}",
+    "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 쇼츠 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|displayline or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{% with line = item.title|displayline %}{% if line %}{{ line|truncate(64)|mdsafe }}{% else %}쇼츠{% endif %}{% endwith %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "format": "plain",
+    "go_sha256": "8cf9f13621837c8bf96e695ddc6ffa48021c4cef262250def438c3b65f033940",
+    "sha256": "862d4fd144ca588fbaa0cc5885f8fae874ea11a3a781230bcea3d875d5fd7bff",
+    "go_body": "{{if eq .Kind \"LIVE_STREAM\"}}🔴 {{mdsafe (displayline .MemberName)}} 방송 시작{{else if .IsUpcomingPremiere}}🔔 {{mdsafe (displayline .MemberName)}} {{.MinutesUntilPremiere}}분 후 공개 예정{{else if .IsPremiere}}🔔 {{mdsafe (displayline .MemberName)}} 최초공개{{else}}🔔 {{mdsafe (displayline .MemberName)}} 새 영상{{end}}\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {{ member_name|displayline|mdsafe }} 방송 시작{% elif is_upcoming_premiere %}🔔 {{ member_name|displayline|mdsafe }} {{ minutes_until_premiere }}분 후 공개 예정{% elif is_premiere %}🔔 {{ member_name|displayline|mdsafe }} 최초공개{% else %}🔔 {{ member_name|displayline|mdsafe }} 새 영상{% endif %}\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_VIDEO",
+    "format": "richtext",
+    "go_sha256": "18f9f6afe9068e89a710877029c95c2c870fbd96cff1ec3a3b0d593be06a1d20",
+    "sha256": "31dba47b322b2e5cc4b170e2fbdc8e58b158c43de2e8d1e903fb4470aba2291b",
+    "go_body": "{{if eq .Kind \"LIVE_STREAM\"}}🔴 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 방송 시작{{else if .IsUpcomingPremiere}}🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} {{.MinutesUntilPremiere}}분 후 공개 예정{{else if .IsPremiere}}🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 최초공개{{else}}🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 새 영상{{end}}\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 방송 시작{% elif is_upcoming_premiere %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {{ minutes_until_premiere }}분 후 공개 예정{% elif is_premiere %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 최초공개{% else %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 영상{% endif %}\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "format": "plain",
+    "go_sha256": "67e1906c059dd2306832a539395e80f2b7078c41360511c9f98ee94a3fdada11",
+    "sha256": "5bbc3cfd410a1f900191e340bb67f67ef95e4969d40730ad0b8f3368a8ad3a3c",
+    "go_body": "{{if eq .Kind \"LIVE_STREAM\"}}🔴 {{mdsafe (displayline .MemberName)}} 방송 시작{{else if eq .Kind \"NEW_VIDEO\"}}🔔 {{mdsafe (displayline .MemberName)}} 새 영상{{else}}🔔 {{mdsafe (displayline .MemberName)}} 알림{{end}} · {{.Count}}개\n{{- $n := 0}}\n{{- range $item := .Items}}\n{{- if or (trim $item.Title) $item.URL}}\n{{if gt $n 0}}──────────{{end}}\n{{$n = add $n 1 -}}\n{{$n}} · {{if trim $item.Title}}{{mdsafe (truncate 64 (displayline $item.Title))}}{{else}}영상{{end}}\n{{- if $item.URL}}\n{{$item.URL}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if ne $n .Count}}\n\n전체 {{.Count}}개 중 {{$n}}개 표시\n{{- end}}",
+    "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {{ member_name|displayline|mdsafe }} 방송 시작{% elif kind == \"NEW_VIDEO\" %}🔔 {{ member_name|displayline|mdsafe }} 새 영상{% else %}🔔 {{ member_name|displayline|mdsafe }} 알림{% endif %} · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|trim or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{{ n.value }} · {% if item.title|trim %}{{ item.title|displayline|truncate(64)|mdsafe }}{% else %}영상{% endif %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+  },
+  {
+    "key": "OUTBOX_VIDEO_GROUP",
+    "format": "richtext",
+    "go_sha256": "851716454ec077be8a0cbd183b9bdfcbc0e3811c9d3a08f9dc145d0a84380ebd",
+    "sha256": "0c2cfe7414ad442f39c1ae99ec3bedba1f6e5e758af9240950225b9cb8dd7f44",
+    "go_body": "{{if eq .Kind \"LIVE_STREAM\"}}🔴 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 방송 시작{{else if eq .Kind \"NEW_VIDEO\"}}🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 새 영상{{else}}🔔 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 알림{{end}} · {{.Count}}개\n{{- $n := 0}}\n{{- range $item := .Items}}\n{{- if or (displayline $item.Title) $item.URL}}\n{{if gt $n 0}}──────────{{end}}\n{{$n = add $n 1 -}}\n{{with displayline $item.Title}}{{mdsafe (truncate 64 .)}}{{else}}영상{{end}}\n{{- if $item.URL}}\n{{$item.URL}}\n{{- end}}\n{{- end}}\n{{- end}}\n{{- if ne $n .Count}}\n\n전체 {{.Count}}개 중 {{$n}}개 표시\n{{- end}}",
+    "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 방송 시작{% elif kind == \"NEW_VIDEO\" %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 영상{% else %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알림{% endif %} · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|displayline or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{% with line = item.title|displayline %}{% if line %}{{ line|truncate(64)|mdsafe }}{% else %}영상{% endif %}{% endwith %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+  },
+  {
+    "key": "X_SPACE_STARTED",
+    "format": "plain",
+    "go_sha256": "6ec765a59758d618f207ef7ee468aa2cc6016f2486195826b3d4ba46f3f01352",
+    "sha256": "43bdbb5e20352d2b496a8d87f6d35b231734c8a85ae0bbe8af02ae1118fad508",
+    "go_body": "🔴 {{mdsafe (displayline .MemberName)}} 스페이스 시작\n{{- if trim .Title}}\n{{printf \"\\u200b\"}}{{mdsafe (truncate 64 (displayline .Title))}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "🔴 {{ member_name|displayline|mdsafe }} 스페이스 시작\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  },
+  {
+    "key": "X_SPACE_STARTED",
+    "format": "richtext",
+    "go_sha256": "28a55936520ecd0c21a38dda96bb98e6d761be6c4511d1779d0b33df005a3cb8",
+    "sha256": "ac8c6a55661aa9c8e1874efd07752f3a895f16b278ced60eaad7cedfce24f741",
+    "go_body": "🔴 {{with displayline .MemberName}}**{{mdsafe .}}**{{end}} 스페이스 시작\n{{- with displayline .Title}}\n{{mdsafe (truncate 64 .)}}\n{{- end}}\n{{- if .URL}}\n{{.URL}}\n{{- end}}",
+    "body": "🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 스페이스 시작\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+  }
+]
