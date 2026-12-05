@@ -14,8 +14,17 @@ use http::request::Parts;
 use http::{Method, StatusCode};
 use time::OffsetDateTime;
 
+mod consume;
+mod finalize;
+mod observation;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod testsupport;
+
+pub use consume::{ApplyError, ConsumeError, Consumed, Stop, consume};
+pub use finalize::{FinalizeError, Pending, Rejection, decide, pending, settle};
+pub use observation::Rejected;
 
 const REGISTER: Statement = Statement::asset(include_str!("eventgrade/queries/register.sql"));
 const REGISTER_DEADLINE: Duration = Duration::from_secs(10);
