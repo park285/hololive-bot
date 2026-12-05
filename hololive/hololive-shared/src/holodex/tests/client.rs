@@ -30,6 +30,14 @@ fn client(server: &Server, config: Config, coordination: Option<Coordination>) -
     Client::new(config, &Secret::new(KEY), server.client_tls(), coordination).expect("client")
 }
 
+fn trusting_both(first: &Server, second: &Server) -> rustls::ClientConfig {
+    let mut roots = first.roots.clone();
+    roots.roots.extend(second.roots.roots.iter().cloned());
+    rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
 fn always(reply: Reply) -> Script {
     Arc::new(move |_| reply.clone())
 }
@@ -135,10 +143,54 @@ async fn rate_limit_exhaustion_reports_the_429() {
     let server = serve(H2, always(Reply::status(StatusCode::TOO_MANY_REQUESTS))).await;
     let client = client(&server, config(&server, 1), None);
 
-    let error = client.get("/users/live", &[]).await.expect_err("429");
+    let error = client
+        .get("/users/live", &[("channels", "UC1")])
+        .await
+        .expect_err("429");
 
     assert_eq!(error.status(), Some(StatusCode::TOO_MANY_REQUESTS));
+    assert!(!error.to_string().contains("channels"), "{error}");
     assert_eq!(server.seen().len(), 2);
+}
+
+#[tokio::test]
+async fn redirects_are_rejected_without_following_them() {
+    let server = serve(H2, always(Reply::status(StatusCode::OK))).await;
+    let target = format!("{}/elsewhere", server.base_url);
+    let redirecting = serve(
+        H2,
+        always(Reply {
+            headers: vec![("location", target)],
+            ..Reply::status(StatusCode::FOUND)
+        }),
+    )
+    .await;
+    let client = Client::new(
+        config(&redirecting, 3),
+        &Secret::new(KEY),
+        trusting_both(&redirecting, &server),
+        None,
+    )
+    .expect("client");
+
+    let error = client.get("/users/live", &[]).await.expect_err("302");
+
+    assert_eq!(error.status(), Some(StatusCode::FOUND));
+    assert_eq!(redirecting.seen().len(), 1);
+    assert!(server.seen().is_empty());
+}
+
+#[tokio::test]
+async fn oversized_responses_fail_without_a_retry() {
+    let server = serve(H2, always(Reply::json("[1,2,3]"))).await;
+    let mut config = config(&server, 3);
+    config.max_response_body_bytes = 4;
+    let client = client(&server, config, None);
+
+    let error = client.get("/users/live", &[]).await.expect_err("too large");
+
+    assert!(matches!(error, Error::Body(_)), "{error:?}");
+    assert_eq!(server.seen().len(), 1);
 }
 
 #[tokio::test]
@@ -260,6 +312,25 @@ async fn unavailable_shared_state_falls_back_to_local_state() {
 }
 
 #[tokio::test]
+async fn hung_shared_state_reads_fall_back_to_local_state_within_a_bound() {
+    let server = serve(H2, always(Reply::json("[]"))).await;
+    let shared = Fake::new(Vec::new());
+    shared.hang_reads();
+    let mut config = config(&server, 0);
+    config.distributed.enabled = true;
+    let client = client(&server, config, Some(shared.coordination()));
+    let before = metrics::count(Operation::CooldownRead);
+
+    tokio::time::timeout(Duration::from_secs(10), client.get("/users/live", &[]))
+        .await
+        .expect("bounded")
+        .expect("local state");
+
+    assert!(metrics::count(Operation::CooldownRead) > before);
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[tokio::test]
 async fn construction_rejects_invalid_configuration() {
     let server = serve(H2, always(Reply::json("[]"))).await;
     let mut no_slots = config(&server, 0);
@@ -268,8 +339,35 @@ async fn construction_rejects_invalid_configuration() {
     too_many.max_concurrent_requests = 1;
     let mut needs_shared = config(&server, 0);
     needs_shared.distributed.enabled = true;
+    let mut no_timeout = config(&server, 0);
+    no_timeout.timeout = Duration::ZERO;
+    let mut no_attempt_timeout = config(&server, 0);
+    no_attempt_timeout.per_attempt_timeout = Duration::ZERO;
+    let mut no_body = config(&server, 0);
+    no_body.max_response_body_bytes = 0;
+    let base = |base_url: String| Config {
+        base_url,
+        ..config(&server, 0)
+    };
+    let plaintext = base(server.base_url.replacen("https://", "http://", 1));
+    let credentials = base(
+        server
+            .base_url
+            .replacen("https://", "https://user:pass@", 1),
+    );
+    let query = base(format!("{}?key=1", server.base_url));
 
-    for config in [no_slots, too_many, needs_shared] {
+    for config in [
+        no_slots,
+        too_many,
+        needs_shared,
+        no_timeout,
+        no_attempt_timeout,
+        no_body,
+        plaintext,
+        credentials,
+        query,
+    ] {
         let built = Client::new(config, &Secret::new(KEY), server.client_tls(), None);
         assert!(matches!(built, Err(Error::Config(_))));
     }
@@ -299,6 +397,7 @@ struct FakeState {
     opened: Vec<String>,
     deadlines: Vec<(String, SystemTime)>,
     fail_reads: bool,
+    hang_reads: bool,
 }
 
 #[derive(Clone)]
@@ -342,6 +441,10 @@ impl Fake {
     fn fail_reads(&self) {
         self.state().fail_reads = true;
     }
+
+    fn hang_reads(&self) {
+        self.state().hang_reads = true;
+    }
 }
 
 impl Limiter for Fake {
@@ -377,6 +480,9 @@ impl SharedState for Fake {
 
     fn deadline<'a>(&'a self, key: &'a str) -> CoordinationFuture<'a, Option<SystemTime>> {
         let state = self.state();
+        if state.hang_reads {
+            return Box::pin(std::future::pending());
+        }
         let result = if state.fail_reads {
             Err(CoordinationError("valkey unavailable".into()))
         } else {

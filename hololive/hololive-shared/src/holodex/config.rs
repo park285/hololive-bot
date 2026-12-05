@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use reqwest::Url;
+
 use super::Error;
 
 pub const MAX_RETRY_ATTEMPTS: u32 = 9;
@@ -63,7 +65,37 @@ impl Config {
                 "Holodex.MaxRetryAttempts must be between 0 and {MAX_RETRY_ATTEMPTS}"
             )));
         }
-        Ok(())
+        for (name, zero) in [
+            ("Holodex.Timeout", self.timeout.is_zero()),
+            (
+                "Holodex.PerAttemptTimeout",
+                self.per_attempt_timeout.is_zero(),
+            ),
+            (
+                "Holodex.MaxResponseBodyBytes",
+                self.max_response_body_bytes == 0,
+            ),
+        ] {
+            if zero {
+                return Err(Error::Config(format!("{name} must be positive")));
+            }
+        }
+        self.endpoint().map(drop)
+    }
+
+    pub(super) fn endpoint(&self) -> Result<Url, Error> {
+        let invalid = |reason: &str| Error::Config(format!("Holodex base URL {reason}"));
+        let url = Url::parse(&self.base_url).map_err(|error| invalid(&error.to_string()))?;
+        if url.scheme() != "https" {
+            return Err(invalid("must use https"));
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(invalid("must not carry credentials"));
+        }
+        if url.query().is_some() || url.fragment().is_some() {
+            return Err(invalid("must not carry a query or fragment"));
+        }
+        Ok(url)
     }
 
     pub(super) fn attempt_timeout(&self) -> Duration {

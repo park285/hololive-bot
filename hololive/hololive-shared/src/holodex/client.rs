@@ -6,6 +6,7 @@ use bytes::Bytes;
 use http::header::{CONTENT_TYPE, HeaderValue, RETRY_AFTER, USER_AGENT};
 use http::{HeaderMap, HeaderName, Method, StatusCode};
 use reqwest::Url;
+use reqwest::redirect::Policy;
 use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 use tokio::time::{Instant, sleep, sleep_until, timeout_at};
@@ -22,7 +23,8 @@ const AGENT: &str =
 const MAX_TIMEOUT_RETRIES: u32 = 3;
 const RETRY_BASE: Duration = Duration::from_millis(500);
 const RETRY_JITTER_NANOS: u64 = 250_000_000;
-const SHARED_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+const SHARED_TIMEOUT: Duration = Duration::from_secs(1);
+const FAR_FUTURE: Duration = Duration::from_hours(24 * 365 * 30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 const PREVIEW_BYTES: usize = 256;
@@ -77,6 +79,7 @@ impl Retries {
 
 pub struct Client {
     http: reqwest::Client,
+    base: Url,
     headers: HeaderMap,
     config: Config,
     breaker: Breaker,
@@ -104,12 +107,12 @@ impl Client {
                     .to_owned(),
             ));
         }
-        Url::parse(&config.base_url)
-            .map_err(|error| Error::Config(format!("Holodex base URL: {error}")))?;
         tls.alpn_protocols = vec![b"h2".to_vec()];
         let http = reqwest::Client::builder()
             .tls_backend_preconfigured(tls)
             .http2_prior_knowledge()
+            .https_only(true)
+            .redirect(Policy::none())
             .connect_timeout(CONNECT_TIMEOUT)
             .pool_idle_timeout(config.idle_conn_timeout)
             .pool_max_idle_per_host(config.max_idle_conns_per_host)
@@ -118,6 +121,7 @@ impl Client {
             .map_err(|error| Error::Config(format!("build Holodex HTTP client: {error}")))?;
         Ok(Self {
             http,
+            base: config.endpoint()?,
             headers: headers(api_key)?,
             breaker: Breaker::new(FAILURE_THRESHOLD, RESET_TIMEOUT),
             cooldown: Mutex::new(None),
@@ -166,8 +170,13 @@ impl Client {
     }
 
     fn url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url, Error> {
-        let mut url = Url::parse(&format!("{}{path}", self.config.base_url))
-            .map_err(|error| Error::Config(format!("Holodex request URL: {error}")))?;
+        if !path.starts_with('/') {
+            return Err(Error::Config(format!(
+                "Holodex request path must start with '/': {path:?}"
+            )));
+        }
+        let mut url = self.base.clone();
+        url.set_path(&format!("{}{path}", self.base.path().trim_end_matches('/')));
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
@@ -193,7 +202,7 @@ impl Client {
 
     async fn exchange(&self, call: Call<'_>) -> Step {
         let Call { url, last, .. } = call;
-        let deadline = Instant::now() + self.config.attempt_timeout();
+        let deadline = later(self.config.attempt_timeout());
         let response = match self.send(url, deadline).await {
             Ok(response) => response,
             Err(error) => return self.network_failure(error, last).await,
@@ -210,6 +219,9 @@ impl Client {
         .await
         {
             Ok(Ok(body)) => body,
+            Ok(Err(error @ httputil::ReadError::TooLarge { .. })) => {
+                return Step::Done(Err(Error::Body(error.to_string())));
+            }
             Ok(Err(error)) => return Step::Retry(Some(Error::Body(error.to_string()))),
             Err(_) => return Step::Retry(Some(timed_out(url, "read response"))),
         };
@@ -247,13 +259,14 @@ impl Client {
 
     async fn classify(&self, status: StatusCode, body: Bytes, call: Call<'_>) -> Step {
         let Call { url, last, .. } = call;
+        let shown = without_query(url);
         let rejected = || Error::Status {
-            url: url.to_string(),
+            url: shown.clone(),
             status,
         };
         match status.as_u16() {
             429 => {
-                tracing::warn!(status = 429, url = %url, "Holodex rate limited, retrying");
+                tracing::warn!(status = 429, url = %shown, "Holodex rate limited, retrying");
                 if last {
                     Step::Done(Err(rejected()))
                 } else {
@@ -261,12 +274,12 @@ impl Client {
                 }
             }
             403 => {
-                tracing::error!(status = 403, url = %url, body_preview = preview(&body), "Holodex forbidden response");
+                tracing::error!(status = 403, url = %shown, body_preview = preview(&body), "Holodex forbidden response");
                 Step::Done(Err(rejected()))
             }
             500.. => self.server_error(status, last).await,
-            400.. => Step::Done(Err(rejected())),
-            _ => Step::Done(Ok(body)),
+            200..=299 => Step::Done(Ok(body)),
+            _ => Step::Done(Err(rejected())),
         }
     }
 
@@ -317,7 +330,7 @@ impl Client {
             self.wait_distributed(path).await?;
             self.merge_shared_cooldown().await;
             if self.cooldown_remaining().is_zero() {
-                *next = Instant::now() + self.config.request_delay;
+                *next = later(self.config.request_delay);
                 return Ok(());
             }
         }
@@ -341,9 +354,7 @@ impl Client {
         let bucket = self.config.bucket(path);
         let rate = &self.config.distributed;
         loop {
-            let decision = coordination
-                .limiter
-                .allow(&bucket, rate.limit, rate.window)
+            let decision = bounded(coordination.limiter.allow(&bucket, rate.limit, rate.window))
                 .await
                 .map_err(|error| {
                     Error::RateLimiter(format!("distributed rate limiter allow failed: {error}"))
@@ -401,11 +412,7 @@ impl Client {
         let Some(coordination) = &self.coordination else {
             return;
         };
-        match coordination
-            .state
-            .deadline(&self.config.cooldown_key())
-            .await
-        {
+        match bounded(coordination.state.deadline(&self.config.cooldown_key())).await {
             Ok(Some(until)) => self.extend_cooldown(instant_at(until)),
             Ok(None) => {}
             Err(error) => metrics::record(Operation::CooldownRead, &error),
@@ -416,11 +423,7 @@ impl Client {
         let Some(coordination) = &self.coordination else {
             return Duration::ZERO;
         };
-        match coordination
-            .state
-            .deadline(&self.config.circuit_key())
-            .await
-        {
+        match bounded(coordination.state.deadline(&self.config.circuit_key())).await {
             Ok(until) => until.map_or(Duration::ZERO, remaining_until),
             Err(error) => {
                 metrics::record(Operation::CircuitRead, &error);
@@ -445,10 +448,18 @@ impl Client {
     }
 }
 
+async fn bounded<T>(
+    read: impl Future<Output = Result<T, CoordinationError>>,
+) -> Result<T, CoordinationError> {
+    tokio::time::timeout(SHARED_TIMEOUT, read)
+        .await
+        .unwrap_or_else(|elapsed| Err(CoordinationError(Box::new(elapsed))))
+}
+
 async fn detached<T: Send + 'static>(
     write: impl Future<Output = Result<T, CoordinationError>> + Send + 'static,
 ) -> Result<T, CoordinationError> {
-    let task = tokio::spawn(tokio::time::timeout(SHARED_WRITE_TIMEOUT, write));
+    let task = tokio::spawn(tokio::time::timeout(SHARED_TIMEOUT, write));
     match task.await {
         Ok(Ok(result)) => result,
         Ok(Err(elapsed)) => Err(CoordinationError(Box::new(elapsed))),
@@ -481,7 +492,11 @@ fn remaining_until(until: SystemTime) -> Duration {
 }
 
 fn instant_at(until: SystemTime) -> Instant {
-    Instant::now() + remaining_until(until)
+    later(remaining_until(until))
+}
+
+fn later(after: Duration) -> Instant {
+    Instant::now() + after.min(FAR_FUTURE)
 }
 
 fn backoff(attempt: u32) -> Duration {
