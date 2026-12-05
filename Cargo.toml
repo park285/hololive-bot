@@ -6,11 +6,13 @@ members = [
     "hololive/hololive-api",
     "hololive/hololive-collector",
     "hololive/hololive-po-broker",
+    "hololive/hololive-alarm-worker",
 ]
 resolver = "3"
 
 [workspace.dependencies]
 envutil = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
+gotext = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
 healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }

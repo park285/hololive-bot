@@ -11,6 +11,7 @@ name = "hololive_process"
 path = "src/lib.rs"
 
 [dependencies]
+gotext.workspace = true
 signal-hook.workspace = true
 
 [lints]

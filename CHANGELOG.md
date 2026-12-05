@@ -7,6 +7,8 @@
 ## 미출시
 
 - **collector 실행 환경에서 Go 런타임 변수를 지움:** 중앙 c, seoul b, kapu d의 collector 유닛과 osaka a의 호스트 env에서 `GOGC`·`GOMEMLIMIT`·`GIN_MODE`를 지웠습니다. 네 슬롯의 collector는 Rust라 이 변수를 읽지 않으므로 동작은 바뀌지 않습니다. osaka `--apply`는 호스트 env를 바꿀 때 이전 release의 env에서 `STACK_WORKER_PROFILE_FILE=` 줄을 새 release 경로로 바꾸고, 이 세 변수의 줄만 추가로 걷어 냅니다. 그 밖의 줄이 다르면 이전처럼 교체를 거절하고, 복원은 이전 env를 그대로 되돌립니다. migration이 없습니다. Fallback delta: none.
+- **Rust 라우터가 요청 본문을 받고 alarm-worker event grade 등록 API를 Rust로 옮김:** 공용 Rust 라우터가 추가 경로 처리기에 요청 본문을 넘깁니다. 본문은 1 MiB까지 읽고, 넘거나 읽다가 끊긴 본문은 처리기에 그 사실만 전합니다. `internal`로 등록한 경로는 Go `APIKeyAuthMiddleware`와 같은 `X-API-Key` 검사(503·401·403 응답)를 통과해야 본문을 읽습니다. 새 `hololive-alarm-worker` Rust 크레이트가 `POST /internal/alarm/event-grade`를 Go와 같은 규칙으로 처리합니다. 1024바이트를 넘는 본문, 모르는 필드, 중복 필드, 잘못된 지역·점수·방·사용자 값은 400 `invalid_event_grade`, DB 실패는 503 `event_grade_unavailable`이고, 등록 SQL은 Go와 같습니다. Content-Type은 Go처럼 검사하지 않습니다. 이 크레이트는 아직 실행 파일이 없어 운영 alarm-worker는 Go 그대로입니다. migration이 없습니다. Fallback delta: none.
+- **Go 형식 텍스트 구현을 shared-rs로 합침:** collector와 공용 크레이트의 Go 기간 문자열 출력·해석과 지표 실수 출력이 shared-rs `gotext`를, 설정의 정수 환경 변수 해석이 `envutil`을 씁니다. 300만 개 무작위 입력으로 이전 구현과 비교해 출력이 같았습니다. 명령행 기간 해석은 두 가지가 달라집니다. 소수 단위 기간의 나노초 반올림이 Go `time.ParseDuration`과 같아져 이전 구현과 최대 1ns 다를 수 있고, Go처럼 `-9223372036854775808ns`를 받아들입니다. 음수 0 기간은 이전과 같이 음수로 보지 않습니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.52 - 2026-12-05
 

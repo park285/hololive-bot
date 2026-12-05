@@ -14,6 +14,8 @@ use std::time::{Instant, SystemTime};
 use bytes::Bytes;
 use http::request::Parts;
 use http::{HeaderMap, Method, Request, StatusCode};
+use httputil::ReadError;
+use hyper::body::Body;
 use workercontract::Registry;
 
 use crate::health::Health;
@@ -29,7 +31,34 @@ pub type ReplyFuture = Pin<Box<dyn Future<Output = Reply> + Send>>;
 pub type Responder = Arc<dyn Fn() -> ReplyFuture + Send + Sync>;
 pub type ExpositionFuture = Pin<Box<dyn Future<Output = Vec<u8>> + Send>>;
 pub type Exposition = Arc<dyn Fn() -> ExpositionFuture + Send + Sync>;
-pub type Extra = Arc<dyn Fn(&Parts) -> Option<ReplyFuture> + Send + Sync>;
+pub type Handler = Box<dyn FnOnce(Payload) -> ReplyFuture + Send>;
+pub type Extra = Arc<dyn Fn(&Parts) -> Option<Handler> + Send + Sync>;
+
+pub const MAX_BODY_BYTES: u64 = 1 << 20;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Payload {
+    Read(Bytes),
+    TooLarge,
+    Failed,
+}
+
+impl Payload {
+    async fn read<B: Body>(body: B) -> Self {
+        match httputil::read_limited(body, MAX_BODY_BYTES).await {
+            Ok(bytes) => Self::Read(bytes),
+            Err(ReadError::TooLarge { .. }) => Self::TooLarge,
+            Err(ReadError::Body(_)) => Self::Failed,
+        }
+    }
+
+    pub fn within(self, limit: usize) -> Option<Bytes> {
+        match self {
+            Self::Read(bytes) if bytes.len() <= limit => Some(bytes),
+            Self::Read(_) | Self::TooLarge | Self::Failed => None,
+        }
+    }
+}
 
 const RUNTIME_SKIP_PATHS: [&str; 5] = [
     "/health",
@@ -53,6 +82,7 @@ pub struct RuntimeRoutes {
     pub ready: Option<Responder>,
     pub internal_ready: Option<Responder>,
     pub extra: Option<Extra>,
+    pub internal: Option<Extra>,
     pub trust: Trust,
 }
 
@@ -79,6 +109,7 @@ pub struct Router {
     gzip: bool,
     trust: Trust,
     extra: Option<Extra>,
+    internal: Option<Extra>,
 }
 
 impl Router {
@@ -99,6 +130,7 @@ impl Router {
             gzip: routes.gzip,
             trust: routes.trust,
             extra: routes.extra,
+            internal: routes.internal,
         }
     }
 
@@ -118,15 +150,16 @@ impl Router {
             gzip: false,
             trust: Trust::default(),
             extra: None,
+            internal: None,
         }
     }
 
-    pub async fn respond<B>(&self, request: Request<B>, peer: Option<SocketAddr>) -> Reply {
+    pub async fn respond<B: Body>(&self, request: Request<B>, peer: Option<SocketAddr>) -> Reply {
         let started = Instant::now();
-        let (parts, _) = request.into_parts();
+        let (parts, body) = request.into_parts();
         let id = client::request_id(&parts.headers);
         let ip = self.trust.client_ip(&parts.headers, peer);
-        let Ok(mut reply) = panicguard::catch(self.dispatch(&parts))
+        let Ok(mut reply) = panicguard::catch(self.dispatch(&parts, body))
             .await
             .map_err(|caught| access::panicked(&parts, &ip, &id, &caught))
         else {
@@ -151,16 +184,26 @@ impl Router {
         reply
     }
 
-    async fn dispatch(&self, parts: &Parts) -> Reply {
+    async fn dispatch<B: Body>(&self, parts: &Parts, body: B) -> Reply {
         if parts.method == Method::GET
             && let Some(reply) = self.builtin(parts).await
         {
             return reply;
         }
-        match self.extra.as_ref().and_then(|extra| extra(parts)) {
-            Some(reply) => reply.await,
-            None => not_found(),
+        let Some((handler, guarded)) = self.route(parts) else {
+            return not_found();
+        };
+        if guarded && let Some(rejected) = self.reject(&parts.headers) {
+            return rejected;
         }
+        handler(Payload::read(body).await).await
+    }
+
+    fn route(&self, parts: &Parts) -> Option<(Handler, bool)> {
+        let find = |routes: &Option<Extra>| routes.as_ref().and_then(|routes| routes(parts));
+        find(&self.internal)
+            .map(|handler| (handler, true))
+            .or_else(|| find(&self.extra).map(|handler| (handler, false)))
     }
 
     async fn builtin(&self, parts: &Parts) -> Option<Reply> {
