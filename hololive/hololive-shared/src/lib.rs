@@ -7,6 +7,8 @@ pub mod health;
 pub mod holodex;
 pub mod httpclientmetrics;
 pub mod httpserver;
+pub mod iris;
+pub mod kakaoroom;
 pub mod lifecycle;
 pub mod mekparkhost;
 pub mod migration;

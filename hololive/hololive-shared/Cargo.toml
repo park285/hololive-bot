@@ -32,6 +32,7 @@ httpdate.workspace = true
 httputil.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
+iris-client.workspace = true
 iris-h3.workspace = true
 jsonv.workspace = true
 kakaoformat.workspace = true
@@ -60,6 +61,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
+iris-client = { workspace = true, features = ["test-support"] }
 rcgen.workspace = true
 rustix = { workspace = true, features = ["process"] }
 tempfile.workspace = true

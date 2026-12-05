@@ -882,6 +882,7 @@ dependencies = [
  "httputil",
  "hyper",
  "hyper-util",
+ "iris-client",
  "iris-h3",
  "jsonv",
  "kakaoformat",
@@ -1160,6 +1161,29 @@ name = "ipnet"
 version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
+
+[[package]]
+name = "iris-client"
+version = "0.1.0"
+source = "git+https://github.com/park285/iris-client-go.git?rev=e9842814b86d46c062d85db4a5f4226dd0e900b9#e9842814b86d46c062d85db4a5f4226dd0e900b9"
+dependencies = [
+ "aws-lc-rs",
+ "base64ct",
+ "bytes",
+ "http",
+ "http-body",
+ "http-body-util",
+ "httpdate",
+ "httputil",
+ "hyper",
+ "hyper-util",
+ "iris-h3",
+ "jsonv",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "iris-h3"
