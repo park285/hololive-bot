@@ -7,6 +7,7 @@
 ## 미출시
 
 - **컨테이너에서 po-broker가 정지 신호를 받으면 exit 143으로 끝남:** po-broker는 worker를 멈춘 뒤 받은 신호를 자기에게 다시 보내 죽습니다. 그런데 컨테이너에서는 po-broker가 PID 1이라 커널이 이 신호를 무시하고, 신호 라이브러리의 `abort()` 폴백이 SIGSEGV로 끝나 Podman이 exit 139를 기록했습니다(r1.2.46부터 같음). kapu d와 중앙 c·b의 교체 도구는 issuer 정지를 exit 0이나 143으로만 증명하므로, Rust issuer를 컨테이너로 띄운 슬롯은 다음 정지를 증명하지 못합니다. 이제 PID 1이면 퇴역을 마친 뒤 `128+신호`(SIGTERM이면 143)로 끝나며, Go broker가 컨테이너에서 남기던 143과 같습니다. native(osaka)는 지금처럼 같은 신호로 죽습니다. issuer 아티팩트 빌드는 이미지를 컨테이너 init으로 띄워 정지시키고, exit 143이 아니면 실패합니다. migration이 없습니다. Fallback delta: none.
+- **중앙 c·b 교체가 r1.2.46 issuer의 exit 139 정지를 옛 세대 정지로 인정:** c·b에서 도는 r1.2.46 issuer(`08b79ee6`)는 위 결함 때문에 정지하면 exit 139로 끝납니다. 그래서 다음 c·b 교체의 quiesce가 옛 issuer 정지를 증명하지 못하고 멈춥니다. 옛 바이너리는 바꿀 수 없으므로, quiesce가 처음 멈추는 옛 issuer의 revision이 정확히 `08b79ee628434afcf41bfb6eb54387a24c55e656`일 때만 같은 invocation의 `failed/exit-code/139`와 Podman exit 139를 정지로 인정합니다. 다른 revision의 139와 재차단·보호 단계의 139는 지금처럼 거부합니다. migration이 없습니다. Fallback delta: 옛 issuer 정지 판정에 이 revision 한정 예외를 더했고 `deploy/quadlet/README.md`에 적었습니다. c·b가 이 예외를 담은 릴리스 이후 세대로 바뀌면 지웁니다.
 
 ## r1.2.49 - 2026-12-05
 
