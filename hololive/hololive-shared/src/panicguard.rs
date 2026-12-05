@@ -77,6 +77,23 @@ pub async fn guard<F: Future>(name: &str, future: F) -> Result<F::Output, Recove
     catch(future).await.map_err(|caught| report(name, caught))
 }
 
+pub async fn offload<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    install_hook();
+    let outcome = tokio::task::spawn_blocking(move || {
+        guarded(|| panic::catch_unwind(AssertUnwindSafe(work)))
+            .map_err(|payload| (payload, STACK.with(|slot| slot.borrow_mut().take())))
+    })
+    .await
+    .ok()?;
+    match outcome {
+        Ok(value) => Some(value),
+        Err((payload, stack)) => {
+            STACK.with(|slot| *slot.borrow_mut() = stack);
+            panic::resume_unwind(payload)
+        }
+    }
+}
+
 fn install_hook() {
     HOOK.call_once(|| {
         let previous = panic::take_hook();

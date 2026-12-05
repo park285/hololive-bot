@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::{Families, Metric};
+use crate::panicguard;
 
 const USER_HZ: f64 = 100.0;
 const KIBIBYTE: u64 = 1024;
@@ -64,7 +65,11 @@ pub(super) struct Sources<'a> {
 }
 
 impl Snapshot {
-    pub(super) fn read() -> Self {
+    pub(super) async fn load() -> Self {
+        panicguard::offload(Self::read).await.unwrap_or_default()
+    }
+
+    fn read() -> Self {
         let read = |path: &str| fs::read_to_string(path).unwrap_or_default();
         let (stat, status, limits, netstat, system_stat) = (
             read("/proc/self/stat"),

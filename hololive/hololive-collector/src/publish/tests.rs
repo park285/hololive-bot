@@ -199,7 +199,15 @@ fn tampered_or_duplicate_observations_are_rejected() {
 #[test]
 fn cursors_must_be_bounded_json_objects() {
     let lease = lease();
-    for cursor in ["[]", "null", "\"x\"", r#"{"a": 1, "a": 2}"#, "{"] {
+    for cursor in [
+        "[]",
+        "null",
+        "\"x\"",
+        r#"{"a": 1, "a": 2}"#,
+        r#"{"a": {"b": 1, "b": 2}}"#,
+        r#"{"a": 1e400}"#,
+        "{",
+    ] {
         let error = rejected(prepare(vec![community(&lease, CHANNEL, 1)], &[cursor]));
         assert!(
             error.contains("checkpoint 0 cursor must be an object"),

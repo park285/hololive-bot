@@ -50,10 +50,10 @@ fn missing_proc_files_omit_their_series() {
     assert_eq!(families.render(), Vec::<u8>::new());
 }
 
-#[test]
-fn live_process_reports_every_go_process_family() {
+#[tokio::test]
+async fn live_process_reports_every_go_process_family() {
     let mut families = Families::default();
-    families.process();
+    Snapshot::load().await.record(&mut families);
     let text = String::from_utf8(families.render()).expect("utf-8");
     for name in [
         "process_cpu_seconds_total counter",

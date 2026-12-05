@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use logging::Stats;
 use workercontract::{MetricFamily, MetricSample, MetricType, MetricValue};
 
 use crate::exposition::{Families, Gather, Metric, Sources};
-use crate::logging::Stats;
 use crate::postgres::Pool;
 use crate::postgres::tests::support;
 
@@ -122,9 +122,9 @@ fn declared(text: &str, prefix: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-#[test]
-fn runtime_families_match_the_go_metrics_server_without_go_runtime_series() {
-    let text = String::from_utf8(Sources::default().gather().render()).expect("utf-8");
+#[tokio::test]
+async fn runtime_families_match_the_go_metrics_server_without_go_runtime_series() {
+    let text = String::from_utf8(Sources::default().collect().await.render()).expect("utf-8");
     let (help, kind) = (declared(&text, "# HELP "), declared(&text, "# TYPE "));
     let mut expected_help = BTreeMap::new();
     let mut expected_kind = BTreeMap::new();

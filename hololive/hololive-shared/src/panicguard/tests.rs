@@ -3,9 +3,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tracing::subscriber::with_default;
 
-use super::{guard, guard_sync};
-use crate::logging::Builder;
+use super::{catch, guard, guard_sync, offload};
 use crate::settings::{LogLevel, LoggingSettings};
+use logging::Builder;
 
 static CALLSITE: Mutex<()> = Mutex::new(());
 
@@ -57,7 +57,7 @@ fn console() -> LoggingSettings {
 fn recovered_panics_are_logged_with_the_go_contract() {
     let _serial = serial();
     let sink = Sink::default();
-    let (subscriber, _guard) = Builder::new(&console(), "bot.log")
+    let (subscriber, _guard) = Builder::new(&console().config("bot.log"))
         .stdout(sink.clone())
         .build()
         .expect("console logger");
@@ -108,4 +108,14 @@ fn futures_are_guarded_across_await_points() {
         error.to_string(),
         "panicguard: async-panic: recovered panic: late"
     );
+}
+
+#[tokio::test]
+async fn blocking_work_returns_its_value_and_panics_reach_the_awaiting_catch() {
+    assert_eq!(offload(|| 5).await, Some(5));
+    let caught = catch(offload(|| -> u8 { panic!("blocking boom") }))
+        .await
+        .expect_err("panic re-raised");
+    assert_eq!(caught.message, "blocking boom");
+    assert!(caught.stack.contains("panicguard"), "{}", caught.stack);
 }

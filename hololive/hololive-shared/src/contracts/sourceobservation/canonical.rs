@@ -1,10 +1,13 @@
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 
-use crate::jsonsyntax::{self, Node};
+use jsonv::{Invalid, Member, Scalar, Visit};
+
+use crate::strictjson::GO_SYNTAX;
 
 pub const CANONICAL_JSON_PROFILE_V1: &str = "source-observation-canonical-json-v1";
 pub const MAX_PAYLOAD_BYTES: usize = 1 << 20;
@@ -46,7 +49,9 @@ pub fn canonicalize_json(raw: &[u8]) -> Result<String, CanonicalError> {
         return Err(CanonicalError::TooLarge);
     }
     let text = std::str::from_utf8(raw).map_err(|_| CanonicalError::Invalid)?;
-    let value = jsonsyntax::parse(text, canonical_number).map_err(|_| CanonicalError::Invalid)?;
+    let value = GO_SYNTAX
+        .parse(text, &mut Tree)
+        .map_err(|_| CanonicalError::Invalid)?;
     let mut canonical = String::with_capacity(raw.len());
     write_value(&mut canonical, &value);
     if canonical.len() > MAX_PAYLOAD_BYTES {
@@ -55,7 +60,39 @@ pub fn canonicalize_json(raw: &[u8]) -> Result<String, CanonicalError> {
     Ok(canonical)
 }
 
-fn write_value(out: &mut String, value: &Node) {
+enum Node<'a> {
+    Null,
+    Bool(bool),
+    String(Cow<'a, str>),
+    Number(String),
+    Array(Vec<Self>),
+    Object(Vec<Member<'a, Self>>),
+}
+
+struct Tree;
+
+impl<'a> Visit<'a> for Tree {
+    type Value = Node<'a>;
+
+    fn scalar(&mut self, scalar: Scalar<'a>) -> Result<Node<'a>, Invalid> {
+        Ok(match scalar {
+            Scalar::Null => Node::Null,
+            Scalar::Bool(flag) => Node::Bool(flag),
+            Scalar::String(text) => Node::String(text),
+            Scalar::Number(lexeme) => Node::Number(canonical_number(lexeme).ok_or(Invalid)?),
+        })
+    }
+
+    fn array(&mut self, items: Vec<Node<'a>>) -> Node<'a> {
+        Node::Array(items)
+    }
+
+    fn object(&mut self, members: Vec<Member<'a, Node<'a>>>) -> Node<'a> {
+        Node::Object(members)
+    }
+}
+
+fn write_value(out: &mut String, value: &Node<'_>) {
     match value {
         Node::Null => out.push_str("null"),
         Node::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
@@ -75,8 +112,8 @@ fn write_value(out: &mut String, value: &Node) {
     }
 }
 
-fn write_object(out: &mut String, members: &[(String, Node)]) {
-    let mut sorted: Vec<&(String, Node)> = members.iter().collect();
+fn write_object(out: &mut String, members: &[Member<'_, Node<'_>>]) {
+    let mut sorted: Vec<&Member<'_, Node<'_>>> = members.iter().collect();
     sorted.sort_by(|left, right| left.0.encode_utf16().cmp(right.0.encode_utf16()));
     out.push('{');
     for (index, (name, value)) in sorted.into_iter().enumerate() {

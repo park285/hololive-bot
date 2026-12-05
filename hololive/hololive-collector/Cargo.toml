@@ -17,10 +17,12 @@ bytes.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true
 hololive-shared.workspace = true
+logging.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client", "http1", "server"] }
 hyper-util.workspace = true
 httputil.workspace = true
+jsonv.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true

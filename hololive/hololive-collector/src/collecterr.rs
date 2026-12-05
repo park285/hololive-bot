@@ -10,7 +10,7 @@ use std::io;
 use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, DurableTuple, FailureClass, FailureDiagnostic,
 };
-use hololive_shared::logging::redact_diagnostic;
+use logging::redact_diagnostic;
 
 pub use retry::{RetryHint, RetryHintKind};
 

@@ -11,8 +11,8 @@ use crate::health::Health;
 use crate::httpserver::{
     Extra, Metrics, Reply, ReplyFuture, Responder, Router, RuntimeRoutes, raw_json,
 };
-use crate::logging::Builder;
 use crate::settings::LoggingSettings;
+use logging::Builder;
 
 const GOLDEN: &str = include_str!("../testdata/router.jsonl");
 const READY: &[u8] = br#"{"status":"ready","runtime":"collector","pending_queue":null}"#;
@@ -317,7 +317,7 @@ fn replay(router: &Router, row: &Value, sink: &Sink) -> Value {
 #[test]
 fn router_matches_the_go_runtime_router() {
     let sink = Sink::default();
-    let (subscriber, _guard) = Builder::new(&settings(), "bot.log")
+    let (subscriber, _guard) = Builder::new(&settings().config("bot.log"))
         .stdout(sink.clone())
         .build()
         .expect("logger");

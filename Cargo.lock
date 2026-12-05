@@ -692,6 +692,8 @@ dependencies = [
  "httputil",
  "hyper",
  "hyper-util",
+ "jsonv",
+ "logging",
  "rcgen",
  "reqwest",
  "rustix",
@@ -764,9 +766,10 @@ dependencies = [
  "hyper",
  "hyper-util",
  "iris-h3",
+ "jsonv",
+ "logging",
  "postgres-protocol",
  "rcgen",
- "regex",
  "rustix",
  "rustls",
  "serde",
@@ -782,7 +785,6 @@ dependencies = [
  "tokio-postgres-rustls",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "uuid",
  "workercontract",
  "zeroize",
@@ -1181,6 +1183,19 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "logging"
+version = "0.1.0"
+source = "git+https://github.com/park285/shared-rs.git?rev=0d5179a7e39a3488e1323e93f2ece2f589777774#0d5179a7e39a3488e1323e93f2ece2f589777774"
+dependencies = [
+ "flate2",
+ "gotext",
+ "regex",
+ "time",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "lru-slab"
