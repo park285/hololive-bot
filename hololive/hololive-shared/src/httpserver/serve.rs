@@ -258,7 +258,8 @@ async fn connection(
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
-        .header_read_timeout(READ_HEADER_TIMEOUT);
+        .header_read_timeout(READ_HEADER_TIMEOUT)
+        .keep_alive(false);
     let connection = builder.serve_connection(TokioIo::new(stream), service);
     tokio::pin!(connection);
     tokio::select! {

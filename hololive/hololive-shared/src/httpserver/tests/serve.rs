@@ -203,6 +203,28 @@ async fn metrics_connections_beyond_the_cap_wait_for_a_free_slot() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_metrics_connection_closes_after_one_reply() {
+    let identity = identity("127.0.0.1:0");
+    let bound = bound(&identity, &Arc::new(Notify::new()));
+    let metrics = bound.metrics_addr().expect("metrics addr");
+    let running = bound.start();
+    let mut stream = TcpStream::connect(metrics).await.expect("connect metrics");
+    let request = format!("GET /metrics HTTP/1.1\r\nHost: localhost\r\nX-API-Key: {KEY}\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut reply = String::new();
+    tokio::time::timeout(Duration::from_secs(2), stream.read_to_string(&mut reply))
+        .await
+        .expect("the server closed the connection after replying")
+        .expect("read reply");
+    assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    running.shutdown(deadline).await.expect("graceful shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_reports_requests_still_running_at_the_deadline() {
     let identity = identity("");
     let entered = Arc::new(Notify::new());

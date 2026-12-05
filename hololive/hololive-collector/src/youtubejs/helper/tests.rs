@@ -312,3 +312,22 @@ async fn proof_metrics_follow_the_helper_health() {
     );
     assert_clean(base.path());
 }
+
+fn attached(text: &str) -> &str {
+    text.lines()
+        .find(|line| line.starts_with("youtubejs_po_proof_attached_total "))
+        .expect("attached counter")
+}
+
+#[tokio::test]
+async fn concurrent_scrapes_share_one_helper_health_read() {
+    let base = base();
+    let helper = start(base.path(), "counted-proof").await.expect("start");
+    let (first, second, third) = tokio::join!(proof(&helper), proof(&helper), proof(&helper));
+    assert_eq!(attached(&first), attached(&second));
+    assert_eq!(attached(&second), attached(&third));
+    let later = proof(&helper).await;
+    assert_ne!(attached(&later), attached(&first));
+    helper.close().await.expect("close");
+    assert_clean(base.path());
+}
