@@ -7,7 +7,7 @@ use time::{Date, Duration, Month, OffsetDateTime, Time, UtcOffset};
 use tokio_util::sync::CancellationToken;
 
 use crate::dispatch::payload::{Celebration, DeliveryContext, Event};
-use crate::ledger::{Delivery, PublishCounts, PublishError, Store};
+use crate::ledger::{Delivery, PublishCounts, PublishError, Publisher};
 
 #[cfg(test)]
 mod tests;
@@ -253,13 +253,17 @@ impl Due {
     }
 }
 
-pub async fn celebrate(pool: &Pool, ledger: &Store, on: Date) -> Result<PublishCounts, Error> {
+pub async fn celebrate(
+    pool: &Pool,
+    publisher: &Publisher,
+    on: Date,
+) -> Result<PublishCounts, Error> {
     let due = due(pool, on).await?;
     let deliveries = due.deliveries();
     if deliveries.is_empty() {
         return Ok(PublishCounts::default());
     }
-    let counts = ledger
+    let counts = publisher
         .publish(&deliveries)
         .await
         .map_err(Error::Publish)?
@@ -277,7 +281,12 @@ pub async fn celebrate(pool: &Pool, ledger: &Store, on: Date) -> Result<PublishC
     Ok(counts)
 }
 
-pub async fn run(pool: Pool, ledger: Store, mut schedule: Schedule, token: CancellationToken) {
+pub async fn run(
+    pool: Pool,
+    publisher: Publisher,
+    mut schedule: Schedule,
+    token: CancellationToken,
+) {
     loop {
         let now = OffsetDateTime::now_utc();
         let at = schedule.next(now);
@@ -287,7 +296,7 @@ pub async fn run(pool: Pool, ledger: Store, mut schedule: Schedule, token: Cance
             () = tokio::time::sleep(wait) => {}
         }
         let on = at.to_offset(kst()).date();
-        if let Err(error) = celebrate(&pool, &ledger, on).await {
+        if let Err(error) = celebrate(&pool, &publisher, on).await {
             tracing::warn!(%error, "celebration runner failed");
         }
     }

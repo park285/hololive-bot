@@ -19,7 +19,6 @@ mod holodex;
 mod metrics;
 mod notifier;
 mod policy;
-mod publisher;
 mod recovery;
 mod scan;
 mod scheduler;

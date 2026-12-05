@@ -11,7 +11,7 @@ use super::{
 use hololive_shared::contracts::alarm::CelebrationKind;
 
 use crate::dispatch::payload::Celebration;
-use crate::ledger::Store;
+use crate::ledger::{Publisher, Store};
 
 fn day(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("calendar date")
@@ -196,7 +196,7 @@ async fn celebrations_publish_one_delivery_per_member_and_room_once() {
     lease.execute(&SEED, &[]).await.expect("seed members");
     lease.execute(&ROOM, &[]).await.expect("seed rooms");
     let pool = db.open_role_pool("hololive_alarm_worker").await;
-    let ledger = Store::new(pool.clone());
+    let ledger = Publisher::new(Store::new(pool.clone()), std::sync::Arc::default(), 1000);
     let on = day(2026, Month::September, 1);
     let first = celebrate(&pool, &ledger, on).await.expect("celebrate");
     assert_eq!((first.inserted_events, first.inserted_deliveries), (2, 4));

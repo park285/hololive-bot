@@ -5,7 +5,7 @@ use super::{Pending, Rejection, decide, pending, publish, settle};
 use crate::dispatch::payload::{EventGrade, Outcome, Region};
 use crate::eventgrade::consume;
 use crate::eventgrade::testsupport::{Fixture, LADDER, catalog, chapter, cutoff, now};
-use crate::ledger::Store;
+use crate::ledger::{Publisher, Store};
 
 const IN_FLIGHT: &str = "INSERT INTO event_grade_collection_leases(job_key,region,kind,event_id,chapter_id,fence_epoch,owner_instance,claimed_at,lease_expires_at)
      VALUES ('cutoff:test','jp','cutoff',$1,$2,1,'collector-c:test',statement_timestamp(),statement_timestamp()+interval '1 minute')";
@@ -183,7 +183,11 @@ async fn decisions_publish_once_and_a_lost_receipt_republishes_as_a_duplicate() 
     consumed(&fixture).await;
     let id = fixture.request("1", 34, &expired).await;
     assert!(decided(&fixture, GradeRegion::Jp).await);
-    let ledger = Store::new(fixture.worker.clone());
+    let ledger = Publisher::new(
+        Store::new(fixture.worker.clone()),
+        std::sync::Arc::default(),
+        1000,
+    );
     let first = publish(&fixture.worker, &ledger).await.expect("publish");
     assert_eq!((first.settled, first.failures.len()), (1, 0));
     assert_eq!(

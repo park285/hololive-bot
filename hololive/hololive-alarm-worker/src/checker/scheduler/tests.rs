@@ -10,6 +10,7 @@ use crate::advance::Targets;
 use crate::checker::policy::Policy;
 use crate::checker::testing::{Alarm, Database, FakeHolodex, TestKv, at, upcoming};
 use crate::checker::{Clock, Error};
+use crate::ledger;
 
 #[test]
 fn the_first_run_waits_for_the_next_aligned_boundary_like_go() {
@@ -109,6 +110,7 @@ struct Harness {
     database: Database,
     holodex: Arc<FakeHolodex>,
     wake: Arc<Notify>,
+    publisher: ledger::Publisher,
 }
 
 impl Harness {
@@ -120,10 +122,17 @@ impl Harness {
                 Alarm::live("room-b", "UCchannel"),
             ])
             .await;
+        let wake = Arc::new(Notify::new());
+        let publisher = ledger::Publisher::new(
+            ledger::Store::new(database.pool.clone()),
+            Arc::clone(&wake),
+            100,
+        );
         Self {
             database,
             holodex: Arc::new(FakeHolodex::default()),
-            wake: Arc::new(Notify::new()),
+            wake,
+            publisher,
         }
     }
 
@@ -132,12 +141,11 @@ impl Harness {
             pool: self.database.pool.clone(),
             holodex: Arc::clone(&self.holodex),
             kv: Arc::new(TestKv::default()),
-            wake: Arc::clone(&self.wake),
+            publisher: self.publisher.clone(),
             targets: watch::channel(Targets::default()).1,
         };
         let settings = Settings {
             interval: Duration::from_mins(1),
-            batch: 100,
         };
         Checker::assemble(settings, parts, Clock::paused(now))
     }
@@ -181,6 +189,7 @@ async fn a_crossed_upcoming_bucket_is_published_once_per_room_and_wakes_the_runn
     assert_eq!(harness.deliveries().await, expected);
     let mut families = hololive_shared::exposition::Families::default();
     checker.export(&mut families);
+    harness.publisher.export(&mut families);
     let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
     assert!(
         rendered.contains("alarm_dispatch_publish_inserted_deliveries_total 2"),

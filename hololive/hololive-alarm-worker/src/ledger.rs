@@ -10,6 +10,7 @@ mod fence;
 mod handoff;
 mod maintenance;
 mod publish;
+mod publisher;
 mod reconcile;
 mod redact;
 mod request;
@@ -26,6 +27,7 @@ pub use maintenance::{Backlog, RETENTION_LOCK_KEY, Retention, Swept};
 pub use publish::{
     Delivery, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, PublishOutcome, Receipt,
 };
+pub use publisher::Publisher;
 pub(crate) use reconcile::release;
 pub use reconcile::{ReconcileError, Reconciled, Unreleased};
 pub use redact::StoredError;

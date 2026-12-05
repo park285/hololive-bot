@@ -6,11 +6,11 @@ use time::OffsetDateTime;
 
 use super::dedup::{Dedup, Hashes};
 use super::policy::Policy;
-use super::publisher::Publisher;
 use super::{Clock, Error, concurrently, ensure_scheduled, is_upcoming};
 use crate::dispatch::payload::{DeliveryContext, Event, Stream};
 use crate::keys::{self, Category};
 use crate::kv::Kv;
+use crate::ledger::Publisher;
 use crate::ledger::{Delivery, Notification, Publication, PublishOutcome};
 
 #[cfg(test)]

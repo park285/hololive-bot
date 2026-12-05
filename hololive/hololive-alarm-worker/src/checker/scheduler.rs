@@ -5,7 +5,7 @@ use std::time::Duration;
 use hololive_shared::exposition::Families;
 use hololive_shared::postgres::Pool;
 use time::OffsetDateTime;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use super::dedup::{Dedup, Hashes};
@@ -13,7 +13,6 @@ use super::holodex::LiveSource;
 use super::metrics::Metrics;
 use super::notifier::Notifier;
 use super::policy::Policy;
-use super::publisher::Publisher;
 use super::scan::{Scan, Shared};
 use super::sessions::Sessions;
 use super::targets::Subscribers;
@@ -43,14 +42,13 @@ pub struct Parts<S, K> {
     pub pool: Pool,
     pub holodex: S,
     pub kv: Arc<K>,
-    pub wake: Arc<Notify>,
+    pub publisher: ledger::Publisher,
     pub targets: watch::Receiver<Targets>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Settings {
     interval: Duration,
-    batch: usize,
 }
 
 impl Settings {
@@ -62,7 +60,6 @@ impl Settings {
             } else {
                 interval
             },
-            batch: config.max_deliveries_per_batch,
         }
     }
 }
@@ -167,21 +164,19 @@ impl<S: LiveSource, K: Kv + Hashes> Checker<S, K> {
 
     fn assemble(settings: Settings, parts: Parts<S, K>, clock: Clock) -> Self {
         let metrics = Arc::new(Metrics::default());
-        let ledger = ledger::Store::new(parts.pool.clone());
         let dedup = Dedup::new(parts.kv);
         let shared = Arc::new(Shared {
             dedup: dedup.clone(),
             subscribers: Subscribers::new(parts.pool.clone()),
+            ledger: ledger::Store::new(parts.pool.clone()),
             sessions: Sessions::new(parts.pool),
-            ledger: ledger.clone(),
             metrics: Arc::clone(&metrics),
             tiers: Mutex::default(),
             unstaged: Mutex::default(),
         });
-        let publisher = Publisher::new(ledger, parts.wake, Arc::clone(&metrics), settings.batch);
         Self {
             scan: Scan::new(parts.holodex, shared, lookback(settings.interval)),
-            notifier: Notifier::new(dedup, publisher, clock),
+            notifier: Notifier::new(dedup, parts.publisher, clock),
             targets: parts.targets,
             interval: settings.interval,
             metrics,

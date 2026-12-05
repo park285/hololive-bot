@@ -6,13 +6,13 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 use super::{FinalizeError, Published, consume, decide, publish};
-use crate::ledger::Store;
+use crate::ledger::Publisher;
 
 const INTERVAL: Duration = Duration::from_secs(10);
 const BATCH: usize = 50;
 const REGIONS: [GradeRegion; 3] = [GradeRegion::Jp, GradeRegion::Us, GradeRegion::As];
 
-pub async fn run(pool: Pool, ledger: Store, token: CancellationToken) {
+pub async fn run(pool: Pool, publisher: Publisher, token: CancellationToken) {
     let mut ticks = tokio::time::interval(INTERVAL);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
@@ -22,28 +22,28 @@ pub async fn run(pool: Pool, ledger: Store, token: CancellationToken) {
         }
         tokio::select! {
             () = token.cancelled() => return,
-            () = tick(&pool, &ledger) => {}
+            () = tick(&pool, &publisher) => {}
         }
     }
 }
 
-async fn tick(pool: &Pool, ledger: &Store) {
+async fn tick(pool: &Pool, publisher: &Publisher) {
     let mut consumed = Vec::with_capacity(REGIONS.len());
     for region in REGIONS {
         if consume_region(pool, region).await {
             consumed.push(region);
         }
     }
-    finalize(pool, ledger, consumed).await;
+    finalize(pool, publisher, consumed).await;
 }
 
-async fn finalize(pool: &Pool, ledger: &Store, consumed: Vec<GradeRegion>) {
+async fn finalize(pool: &Pool, publisher: &Publisher, consumed: Vec<GradeRegion>) {
     for region in consumed {
         if let Err(error) = decide(pool, region).await {
             tracing::error!(region = region.code(), %error, "event grade decision failed");
         }
     }
-    report(publish(pool, ledger).await);
+    report(publish(pool, publisher).await);
 }
 
 fn report(published: Result<Published, FinalizeError>) {

@@ -5,7 +5,7 @@ use hololive_shared::contracts::alarm::GradeRegion;
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Tx};
 
 use crate::dispatch::payload::{DeliveryContext, Event, EventGrade, Outcome, Region};
-use crate::ledger::{Delivery, PublishError, PublishOutcome, Receipt, Store};
+use crate::ledger::{Delivery, PublishError, PublishOutcome, Publisher, Receipt};
 
 #[cfg(test)]
 mod tests;
@@ -165,7 +165,7 @@ pub struct Published {
     pub failures: Vec<FinalizeError>,
 }
 
-pub async fn publish(pool: &Pool, ledger: &Store) -> Result<Published, FinalizeError> {
+pub async fn publish(pool: &Pool, ledger: &Publisher) -> Result<Published, FinalizeError> {
     let due = pending(pool).await?;
     if due.is_empty() {
         return Ok(Published::default());

@@ -1,5 +1,11 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use hololive_shared::exposition::Families;
+use tokio::sync::Notify;
+
 use super::support::{Fixture, broadcast, delivery, simple};
-use crate::ledger::{PublishOutcome, Status};
+use crate::ledger::{PublishOutcome, Publisher, Status};
 
 async fn outcome(fixture: &Fixture, room: &str, video: &str) -> (PublishOutcome, Option<Status>) {
     let published = fixture
@@ -123,4 +129,48 @@ async fn receipts_follow_input_order_across_chunks() {
     assert_eq!(ordinals, (0..1001).collect::<Vec<_>>());
     assert_eq!(published.counts.inserted_deliveries, 1001);
     assert_eq!(published.counts.inserted_events, 1);
+}
+
+async fn woken(wake: &Notify) -> bool {
+    tokio::time::timeout(Duration::ZERO, wake.notified())
+        .await
+        .is_ok()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_publisher_keeps_ordinals_across_chunks_and_wakes_only_on_inserts() {
+    let fixture = Fixture::new().await;
+    let wake = Arc::new(Notify::new());
+    let publisher = Publisher::new(fixture.store.clone(), Arc::clone(&wake), 1);
+    let deliveries = [simple("room-a", "v1"), simple("room-b", "v1")];
+    let first = publisher.publish(&deliveries).await.expect("publish");
+    let ordinals: Vec<usize> = first
+        .receipts
+        .iter()
+        .map(|receipt| receipt.ordinal)
+        .collect();
+    assert_eq!(ordinals, [0, 1]);
+    assert_eq!(first.counts.inserted_deliveries, 2);
+    assert!(woken(&wake).await);
+
+    let again = publisher.publish(&deliveries).await.expect("republish");
+    assert_eq!(again.counts.duplicate_deliveries, 2);
+    assert!(!woken(&wake).await);
+
+    let mut families = Families::default();
+    publisher.export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
+    for line in [
+        "alarm_dispatch_publish_requested_deliveries_total 4",
+        "alarm_dispatch_publish_inserted_deliveries_total 2",
+        "alarm_dispatch_publish_duplicate_deliveries_total 2",
+        "alarm_dispatch_publish_batch_duration_seconds_count 2",
+        "alarm_dispatch_wakeup_sent_total 1",
+        "alarm_dispatch_wakeup_suppressed_total 0",
+    ] {
+        assert!(
+            rendered.lines().any(|rendered| rendered == line),
+            "missing {line}\n{rendered}"
+        );
+    }
 }

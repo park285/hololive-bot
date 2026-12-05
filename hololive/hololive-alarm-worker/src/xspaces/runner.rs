@@ -31,7 +31,7 @@ pub struct Runner<C> {
     sessions: Sessions,
     starts: Starts,
     rooms: subscription::Store,
-    ledger: ledger::Store,
+    publisher: ledger::Publisher,
     collector: C,
 }
 
@@ -53,7 +53,11 @@ pub enum Error {
 }
 
 impl Runner<ProcessCollector> {
-    pub fn load(settings: &XSpaces, pool: Pool, ledger: ledger::Store) -> Result<Self, LoadError> {
+    pub fn load(
+        settings: &XSpaces,
+        pool: Pool,
+        publisher: ledger::Publisher,
+    ) -> Result<Self, LoadError> {
         let config = Config::load(&settings.config_file).map_err(LoadError::Config)?;
         let sessions = Sessions::load(pool.clone(), &settings.key_file).map_err(LoadError::Key)?;
         Ok(Self {
@@ -61,7 +65,7 @@ impl Runner<ProcessCollector> {
             sessions,
             starts: Starts::new(pool.clone()),
             rooms: subscription::Store::new(pool),
-            ledger,
+            publisher,
             collector: ProcessCollector::node(),
         })
     }
@@ -250,7 +254,7 @@ impl<C: Collector> Runner<C> {
             })
             .collect();
         let counts = self
-            .ledger
+            .publisher
             .publish(&deliveries)
             .await
             .map_err(Error::Publish)?

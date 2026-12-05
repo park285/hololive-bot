@@ -6,14 +6,12 @@ use tokio::sync::Notify;
 
 use super::{Notifier, SendResult, validate};
 use crate::checker::dedup::Dedup;
-use crate::checker::metrics::Metrics;
 use crate::checker::policy::Policy;
-use crate::checker::publisher::Publisher;
 use crate::checker::testing::{Database, TestKv, at, stream, upcoming};
 use crate::checker::{Clock, Error};
 use crate::dispatch::payload::{Broadcast, Stream};
 use crate::keys::{self, Category};
-use crate::ledger::{Notification, Store};
+use crate::ledger::{Notification, Publisher, Store};
 
 const NOW: &str = "2026-05-24T10:00:00Z";
 const START: &str = "2026-05-24T10:05:00Z";
@@ -48,12 +46,7 @@ impl Harness {
 
     fn notifier(&self, now: OffsetDateTime) -> Notifier<TestKv> {
         let ledger = Store::new(self.database.pool.clone());
-        let publisher = Publisher::new(
-            ledger,
-            Arc::clone(&self.wake),
-            Arc::new(Metrics::default()),
-            100,
-        );
+        let publisher = Publisher::new(ledger, Arc::clone(&self.wake), 100);
         Notifier::new(
             Dedup::new(Arc::clone(&self.kv)),
             publisher,

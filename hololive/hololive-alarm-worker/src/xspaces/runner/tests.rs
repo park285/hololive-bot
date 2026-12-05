@@ -134,7 +134,11 @@ fn runner(pool: &Pool, started_at: OffsetDateTime) -> Runner<Scripted> {
         sessions: sessions(pool, KEY),
         starts: Starts::new(pool.clone()),
         rooms: subscription::Store::new(pool.clone()),
-        ledger: ledger::Store::new(pool.clone()),
+        publisher: ledger::Publisher::new(
+            ledger::Store::new(pool.clone()),
+            std::sync::Arc::default(),
+            1000,
+        ),
         collector: Scripted {
             observations: Mutex::new(vec![observation]),
             ..Scripted::default()
