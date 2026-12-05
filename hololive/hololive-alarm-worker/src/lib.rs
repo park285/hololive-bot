@@ -2,6 +2,7 @@ pub mod advance;
 pub mod config;
 pub mod dispatch;
 pub mod eventgrade;
+pub mod handoff;
 pub mod keys;
 pub mod ledger;
 pub mod subscription;

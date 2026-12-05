@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use iris_client::ReplyStatusSnapshot;
 
-use super::{Check, Code, Decision, decide, next_step};
+use super::{Check, Code, Decision, Lookup, decide, next_step};
 use crate::iris::testiris::{Script, serve};
 
 const HORIZON: Duration = Duration::from_mins(30);
@@ -24,7 +24,7 @@ fn decide_snapshot(
 ) -> Decision {
     decide(&Check {
         request_id: "req-1",
-        status: Ok(status),
+        status: Lookup::Found(status),
         elapsed,
         horizon: HORIZON,
         generation,
@@ -168,6 +168,23 @@ fn query_cases() -> [(Script, Duration, Decision); 5] {
     ]
 }
 
+#[test]
+fn timed_out_queries_wait_until_the_horizon() {
+    let check = |elapsed| Check {
+        request_id: "req-1",
+        status: Lookup::TimedOut,
+        elapsed,
+        horizon: HORIZON,
+        generation: 0,
+        retry_budget_left: true,
+    };
+    assert_eq!(decide(&check(Duration::ZERO)), Decision::Reschedule);
+    assert_eq!(
+        decide(&check(HORIZON)),
+        unconfirmed("iris reply status query failed")
+    );
+}
+
 #[tokio::test]
 async fn status_query_failures_decide_from_the_iris_error() {
     for (script, elapsed, expected) in query_cases() {
@@ -176,7 +193,7 @@ async fn status_query_failures_decide_from_the_iris_error() {
         let error = status.as_ref().expect_err("scripted query failure");
         let decision = decide(&Check {
             request_id: "req-1",
-            status: Err(error),
+            status: Lookup::Failed(error),
             elapsed,
             horizon: HORIZON,
             generation: 0,

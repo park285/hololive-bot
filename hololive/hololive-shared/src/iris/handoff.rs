@@ -15,6 +15,7 @@ const STEPS: [Duration; 3] = [
     Duration::from_mins(5),
 ];
 const STATUS_NOT_FOUND: u16 = 404;
+const QUERY_FAILED: &str = "iris reply status query failed";
 
 pub fn next_step(elapsed: Duration) -> Duration {
     let mut offset = FIRST_CHECK_DELAY;
@@ -97,9 +98,29 @@ impl Decision {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Lookup<'a> {
+    Found(&'a ReplyStatusSnapshot),
+    Failed(&'a Error),
+    TimedOut,
+}
+
+impl Lookup<'_> {
+    pub fn failure(&self) -> Option<String> {
+        match self {
+            Self::Found(_) => None,
+            Self::Failed(error) => Some(error.http_error().map_or_else(
+                || QUERY_FAILED.to_owned(),
+                |failure| format!("{QUERY_FAILED} with http {}", failure.status),
+            )),
+            Self::TimedOut => Some(QUERY_FAILED.to_owned()),
+        }
+    }
+}
+
 pub struct Check<'a> {
     pub request_id: &'a str,
-    pub status: Result<&'a ReplyStatusSnapshot, &'a Error>,
+    pub status: Lookup<'a>,
     pub elapsed: Duration,
     pub horizon: Duration,
     pub generation: u32,
@@ -108,8 +129,9 @@ pub struct Check<'a> {
 
 pub fn decide(check: &Check<'_>) -> Decision {
     let snapshot = match check.status {
-        Ok(snapshot) => snapshot,
-        Err(error) => return queried(check, error),
+        Lookup::Found(snapshot) => snapshot,
+        Lookup::Failed(error) => return queried(check, error),
+        Lookup::TimedOut => return pending(check, QUERY_FAILED),
     };
     if snapshot.request_id != check.request_id {
         return Decision::quarantine(
@@ -153,7 +175,7 @@ fn queried(check: &Check<'_>, error: &Error) -> Decision {
             "iris reply status request id does not match",
         );
     }
-    pending(check, &query_error_detail(error))
+    pending(check, &check.status.failure().unwrap_or_default())
 }
 
 fn pending(check: &Check<'_>, last: &str) -> Decision {
@@ -164,16 +186,4 @@ fn pending(check: &Check<'_>, last: &str) -> Decision {
         );
     }
     Decision::Reschedule
-}
-
-pub fn query_error_detail(error: &Error) -> String {
-    error.http_error().map_or_else(
-        || "iris reply status query failed".to_owned(),
-        |failure| {
-            format!(
-                "iris reply status query failed with http {}",
-                failure.status
-            )
-        },
-    )
 }

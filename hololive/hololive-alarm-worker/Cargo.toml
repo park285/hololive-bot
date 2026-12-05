@@ -19,7 +19,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 time.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+tokio-util.workspace = true
 tracing.workspace = true
 workercontract.workspace = true
 
@@ -27,7 +28,7 @@ workercontract.workspace = true
 bytes.workspace = true
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true
