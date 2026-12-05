@@ -1,6 +1,6 @@
 # 알람 발송: 오래된 선점 조회가 완료 행을 되살리는 경합
 
-동기화 커밋: fd0bed001127a8d4f2e75aa8fa1560ae30e9021f
+동기화 커밋: 59c80541aa3a24fe30a9b71a959f95d1f9b023ae
 
 epoch 4 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유일성, 상태 제약을 보존한다. `ClaimDue`의 최종 UPDATE는 대상 delivery의 최신 상태가 `pending`·`retry`인지 다시 검사한다. 이 검사로 다중 소비자 사이의 오래된 스냅샷 경합(H1)을 막는다. 같은 UPDATE는 스냅샷 뒤 행 버전(`xmin`)이 바뀐 행을 DB 시각 기준으로 due일 때만 선점한다. 기본 설정은 여섯 속성을 모두 검사하며 3,148개 생성, 1,196개 고유, 대기 0으로 통과한다.
 
