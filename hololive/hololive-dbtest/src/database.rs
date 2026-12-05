@@ -2,7 +2,8 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_shared::postgres::{self, Config, Lease, Password, Pool, Querier, Quoted, Template};
+use hololive_shared::postgres::{self, Config, Lease, Pool, Querier, Quoted, Template};
+use hololive_shared::secret::Secret;
 
 use crate::migrations::{Error, apply_migrations, db};
 use crate::{server, template};
@@ -71,7 +72,7 @@ impl TestDatabase {
     pub async fn open_pool_as(&self, user: &str, password: &str) -> Result<Pool, postgres::Error> {
         let mut config = self.config();
         config.user = user.to_owned();
-        config.password = Some(Password::new(password));
+        config.password = Some(Secret::new(password));
         Pool::open(&config, &server::options(1)).await
     }
 

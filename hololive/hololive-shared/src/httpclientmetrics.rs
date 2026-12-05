@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use http::{Method, Response};
+use http::{Method, Response, StatusCode};
 
 use crate::exposition::{Families, Metric, Observations};
 
@@ -112,10 +112,7 @@ impl Client {
             status: None,
         };
         let result = request.await;
-        pending.status = result
-            .as_ref()
-            .ok()
-            .map(|response| response.status().as_u16());
+        pending.status = result.as_ref().ok().map(Response::status);
         result
     }
 }
@@ -124,18 +121,18 @@ struct Pending<'a> {
     client: &'a Client,
     method: &'a str,
     started: Instant,
-    status: Option<u16>,
+    status: Option<StatusCode>,
 }
 
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
-        let code = self
-            .status
-            .map_or_else(|| TRANSPORT_ERROR.to_owned(), |status| status.to_string());
         let call = Call {
             client: &self.client.name,
             method: self.method,
-            code: &code,
+            code: self
+                .status
+                .as_ref()
+                .map_or(TRANSPORT_ERROR, StatusCode::as_str),
         };
         self.client.recorder.record(call, self.started.elapsed());
     }

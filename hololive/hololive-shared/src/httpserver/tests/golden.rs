@@ -11,6 +11,7 @@ use crate::health::Health;
 use crate::httpserver::{
     Extra, Metrics, Reply, ReplyFuture, Responder, Router, RuntimeRoutes, raw_json,
 };
+use crate::secret::Secret;
 use crate::settings::LoggingSettings;
 use logging::Builder;
 
@@ -124,7 +125,7 @@ fn router(name: &str) -> Router {
     let key = || "fixture-key".to_owned();
     match name {
         "health_only_custom_ready" => runtime(RuntimeRoutes {
-            api_key: key(),
+            api_key: Secret::new(key()),
             gzip: true,
             ready: Some(ready()),
             internal_ready: Some(ready()),
@@ -132,11 +133,11 @@ fn router(name: &str) -> Router {
             ..RuntimeRoutes::default()
         }),
         "health_only_default" => runtime(RuntimeRoutes {
-            api_key: key(),
+            api_key: Secret::new(key()),
             ..RuntimeRoutes::default()
         }),
         "health_only_nokey" => runtime(RuntimeRoutes {
-            api_key: " ".to_owned(),
+            api_key: Secret::new(" "),
             internal_ready: Some(ready()),
             ..RuntimeRoutes::default()
         }),

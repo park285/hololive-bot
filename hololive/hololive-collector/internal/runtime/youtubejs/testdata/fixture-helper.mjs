@@ -27,10 +27,20 @@ if (args.mode === "ignore-term") {
   process.on("SIGINT", shutdown);
 }
 
+let healthReads = 0;
 const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") {
     if (args.mode === "reject-bootstrap") {
       writeJSON(res, 503, healthBody("UNCONFIGURED", 0));
+      return;
+    }
+    if (args.mode === "counted-proof") {
+      healthReads += 1;
+      const body = {
+        ...healthBody("READY", 4),
+        proof: { ...unavailableProof, attached_total: healthReads },
+      };
+      setTimeout(() => writeJSON(res, 200, body), 200);
       return;
     }
     writeJSON(res, 200, healthBody("READY", 4));

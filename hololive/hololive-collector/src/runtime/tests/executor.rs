@@ -132,6 +132,13 @@ pub(super) fn completing_registry() -> Registry {
     )
 }
 
+pub(super) fn pending_registry() -> Registry {
+    registry(
+        JobKind::CommunityCollect,
+        Box::new(|_| Box::pin(std::future::pending())),
+    )
+}
+
 pub(super) fn executor_for(fixture: &Fixture, registry: Registry) -> Arc<Executor> {
     executor_with(fixture, registry, settings())
 }

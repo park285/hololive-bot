@@ -31,6 +31,11 @@ const OBSERVATIONS: Statement =
 const HELD_CUTOFFS: Statement = Statement::asset(
     "SELECT count(*) FROM public.event_grade_collection_leases WHERE kind = 'cutoff' AND owner_instance IS NOT NULL",
 );
+const HELD_CATALOGS: Statement = Statement::asset(
+    "SELECT count(*) FROM public.event_grade_collection_leases WHERE kind = 'catalog' AND owner_instance IS NOT NULL",
+);
+const BLOCK_PUBLISH: Statement =
+    Statement::asset("LOCK TABLE public.event_grade_observations IN SHARE MODE");
 
 struct Fake {
     now: OffsetDateTime,
@@ -237,6 +242,40 @@ async fn shutdown_during_a_helper_call_releases_the_claim() {
         .expect("held")
         .get(0);
     assert_eq!(held, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_during_a_blocked_publish_releases_the_claim() {
+    let db = TestDatabase::new().await;
+    let game = Fake::new(&[]);
+    let runner = Runner::new(session(&db).await, &game, INSTANCE);
+    let mut holder = db.pool().acquire().await.expect("admin lease");
+    let tx = holder.transaction().await.expect("begin");
+    tx.execute(&BLOCK_PUBLISH, &[])
+        .await
+        .expect("block publish");
+    let shutdown = CancellationToken::new();
+    let trigger = shutdown.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        trigger.cancel();
+    });
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(3),
+        runner.collect_catalog("jp", &shutdown),
+    )
+    .await
+    .expect("shutdown ends the blocked publish");
+    assert!(matches!(outcome, Err(RunError::Cancelled)), "{outcome:?}");
+    tx.rollback().await.expect("rollback");
+    let lease = db.pool().acquire().await.expect("admin lease");
+    let held: i64 = lease
+        .query_one(&HELD_CATALOGS, &[])
+        .await
+        .expect("held")
+        .get(0);
+    assert_eq!(held, 0);
+    assert_eq!(observations(&db).await, Vec::<String>::new());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

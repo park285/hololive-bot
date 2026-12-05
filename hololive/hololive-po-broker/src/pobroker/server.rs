@@ -12,7 +12,8 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rustix::io::Errno;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::UnixListener;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinError;
 use tokio::time::{Instant, sleep, timeout};
 
@@ -26,6 +27,7 @@ const IDLE_CONNECTION_LIMIT: Duration = Duration::from_secs(30);
 const MAX_HEAD_BUFFER: usize = (8 << 10) + 4096;
 const ACCEPT_BACKOFF_START: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_LIMIT: Duration = Duration::from_secs(1);
+pub(super) const MAX_CONNECTIONS: usize = 64;
 
 #[derive(Debug)]
 pub enum ServeError {
@@ -95,19 +97,16 @@ impl Broker {
     }
 
     async fn accept_loop(&self, listener: &UnixListener) -> Option<io::Error> {
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let mut backoff = Duration::ZERO;
-        loop {
-            let accepted = tokio::select! {
-                biased;
-                () = self.inner.closed.cancelled() => return None,
-                accepted = listener.accept() => accepted,
-            };
+        while let Some(slot) = self.free_slot(&slots).await {
+            let accepted = self.next_stream(listener).await?;
             match accepted {
-                Ok((stream, _)) => {
+                Ok(stream) => {
                     backoff = Duration::ZERO;
                     self.inner
                         .connections
-                        .spawn(self.clone().connection(stream));
+                        .spawn(self.clone().holding(slot, stream));
                 }
                 Err(error) if temporary(&error) => {
                     backoff = (backoff * 2).clamp(ACCEPT_BACKOFF_START, ACCEPT_BACKOFF_LIMIT);
@@ -116,6 +115,28 @@ impl Broker {
                 Err(error) => return Some(error),
             }
         }
+        None
+    }
+
+    async fn free_slot(&self, slots: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
+        tokio::select! {
+            biased;
+            () = self.inner.closed.cancelled() => None,
+            slot = Arc::clone(slots).acquire_owned() => slot.ok(),
+        }
+    }
+
+    async fn next_stream(&self, listener: &UnixListener) -> Option<io::Result<UnixStream>> {
+        tokio::select! {
+            biased;
+            () = self.inner.closed.cancelled() => None,
+            accepted = listener.accept() => Some(accepted.map(|(stream, _)| stream)),
+        }
+    }
+
+    async fn holding(self, slot: OwnedSemaphorePermit, stream: UnixStream) {
+        self.connection(stream).await;
+        drop(slot);
     }
 
     pub(super) async fn connection<S>(self, stream: S)

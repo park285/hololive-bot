@@ -14,6 +14,7 @@ pub mod postgres;
 pub mod privacylog;
 pub mod rfc3339;
 pub mod runtimepolicy;
+pub mod secret;
 pub mod settings;
 pub mod sqlsplit;
 pub mod strictjson;

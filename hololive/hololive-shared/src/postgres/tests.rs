@@ -11,9 +11,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::{
-    AcquirePolicy, CancelPolicy, Config, ConfigError, Endpoint, Options, Password, Pool,
-    QueryExecMode, RuntimeParams, Tls,
+    AcquirePolicy, CancelPolicy, Config, ConfigError, Endpoint, Options, Pool, QueryExecMode,
+    RuntimeParams, Tls,
 };
+use crate::secret::Secret;
 
 fn sample_config(tls: Tls) -> Config {
     Config {
@@ -22,7 +23,7 @@ fn sample_config(tls: Tls) -> Config {
             port: 5432,
         },
         user: "hololive".to_owned(),
-        password: Some(Password::new("s3cret-value")),
+        password: Some(Secret::new("s3cret-value")),
         database: "hololive".to_owned(),
         tls,
     }
@@ -246,7 +247,7 @@ fn debug_output_never_reveals_the_password() {
     let config = sample_config(Tls::Disable);
     let rendered = format!("{config:?}");
     assert!(!rendered.contains("s3cret-value"));
-    assert!(rendered.contains("Password(***)"));
+    assert!(rendered.contains("Secret(***)"));
     let client = config.client_config(&RuntimeParams::default(), Duration::from_secs(1));
     assert!(!format!("{client:?}").contains("s3cret-value"));
 }

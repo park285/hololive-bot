@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use envutil::Env;
 use hololive_shared::postgres::{
-    Config, ConfigError, Endpoint, Options, Password, PoolOptions, RuntimeParams, Tls,
+    Config, ConfigError, Endpoint, Options, PoolOptions, RuntimeParams, Tls,
 };
+use hololive_shared::secret::Secret;
 
 const DEFAULT_HOST: &str = "postgres";
 const DEFAULT_PORT: &str = "5432";
@@ -124,8 +125,8 @@ pub(super) fn database(env: &Env) -> Result<String, ConnectionError> {
 }
 
 pub(super) fn migrator(env: &Env) -> Result<(Config, Options), ConnectionError> {
-    let password = raw(env, "PGPASSWORD")?;
-    if password.trim().is_empty() {
+    let password = Secret::new(raw(env, "PGPASSWORD")?);
+    if password.is_blank() {
         return Err(ConnectionError::PasswordRequired);
     }
     let route = Route::from_env(env)?;
@@ -144,7 +145,7 @@ pub(super) fn migrator(env: &Env) -> Result<(Config, Options), ConnectionError> 
 
 pub(super) struct Login {
     pub(super) user: String,
-    pub(super) password: String,
+    pub(super) password: Secret,
     pub(super) database: String,
 }
 
@@ -209,7 +210,7 @@ impl Route {
         let config = Config {
             endpoint: self.endpoint,
             user: login.user,
-            password: Some(Password::new(login.password)),
+            password: Some(login.password),
             database: login.database,
             tls: self.tls,
         };

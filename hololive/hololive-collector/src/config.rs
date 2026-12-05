@@ -12,6 +12,7 @@ use hololive_shared::runtimepolicy::{
     self, NOTIFICATION_EGRESS_ROLE_ENV, NOTIFICATION_EGRESS_ROLE_OFF,
     NOTIFICATION_SCHEDULER_ROLE_ENV, RUNTIME_COLLECTOR,
 };
+use hololive_shared::secret::Secret;
 use hololive_shared::settings::{
     HOLODEX_DEFAULT_BASE_URL, HOLODEX_DEFAULT_TIMEOUT, LoadError, LoggingSettings,
     OFFICIAL_SCHEDULE_DEFAULT_BASE_URL, OFFICIAL_SCHEDULE_DEFAULT_TIMEOUT, PostgresSettings,
@@ -32,7 +33,7 @@ pub struct Ownership {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provider {
     pub base_url: String,
-    pub api_key: String,
+    pub api_key: Secret,
     pub timeout: Duration,
 }
 
@@ -65,7 +66,7 @@ impl RuntimeConfig {
         let (instance_id, limits) = collector_env(env).context("load collector config")?;
         let ownership = ownership(env).context("load collector runtime ownership config")?;
         let mut strict = Strict::new(env);
-        let api_key = strict.string("METRICS_API_KEY", "");
+        let api_key = Secret::new(strict.string("METRICS_API_KEY", ""));
         let environment = strict.string("APP_ENV", runtimepolicy::ENVIRONMENT_PRODUCTION);
         loaded(strict.finish("load collector env"))?;
         let settings = Settings::load(env, api_key).context("load collector env")?;
@@ -106,7 +107,7 @@ impl RuntimeConfig {
         }
         hololive_shared::settings::validate_server_transports(&self.server)
             .context("validate server transports")?;
-        if self.production() && self.server.api_key.trim().is_empty() {
+        if self.production() && self.server.api_key.is_blank() {
             return Err(Failure::new("METRICS_API_KEY is required in production"))
                 .context("validate metrics API key");
         }
@@ -188,7 +189,7 @@ impl RuntimeConfig {
     }
 
     fn validate_providers(&self) -> Result<(), Failure> {
-        runtimepolicy::validate_holodex_api_key(&self.holodex.api_key)
+        runtimepolicy::validate_holodex_api_key(self.holodex.api_key.expose())
             .context("validate holodex API key")?;
         positive(
             self.holodex.timeout,
@@ -214,7 +215,7 @@ struct Settings {
 }
 
 impl Settings {
-    fn load(env: &Env, api_key: String) -> Result<Self, Failure> {
+    fn load(env: &Env, api_key: Secret) -> Result<Self, Failure> {
         let parts = (
             loaded(ServerSettings::from_env(env, api_key)),
             loaded(LoggingSettings::from_env(env)),
@@ -297,7 +298,7 @@ fn holodex(env: &Env) -> Result<Provider, Failure> {
     )
     .and_then(|mut provider| {
         let mut strict = Strict::new(env);
-        provider.api_key = strict.string("HOLODEX_API_KEY", "");
+        provider.api_key = Secret::new(strict.string("HOLODEX_API_KEY", ""));
         loaded(strict.finish("load holodex API key"))?;
         Ok(provider)
     })
@@ -331,7 +332,7 @@ fn provider(
     loaded(strict.finish("load provider base URL"))?;
     Ok(Provider {
         base_url,
-        api_key: String::new(),
+        api_key: Secret::default(),
         timeout: Duration::try_from(timeout).unwrap_or_default(),
     })
 }

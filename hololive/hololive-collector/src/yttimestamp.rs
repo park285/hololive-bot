@@ -98,8 +98,8 @@ fn numeric(bytes: &[u8]) -> (Option<Decoded>, usize) {
         index += 1;
         if let Some(digit) = char::from(byte).to_digit(radix) {
             value = value
-                .wrapping_mul(radix.cast_signed())
-                .wrapping_add(digit.cast_signed());
+                .saturating_mul(radix.cast_signed())
+                .saturating_add(digit.cast_signed());
             continue;
         }
         if byte != b';' {

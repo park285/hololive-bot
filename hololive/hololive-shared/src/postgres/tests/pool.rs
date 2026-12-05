@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use super::support::{self, Proxy};
 use crate::postgres::{
-    AcquirePolicy, Endpoint, Error, Pool, PoolMetricKind, Querier, Statement, Tls,
+    AcquirePolicy, Endpoint, Error, Pool, PoolMetricKind, Querier, RuntimeParams, Statement, Tls,
 };
 
 const BACKEND: Statement = Statement::asset("SELECT pg_backend_pid()");
@@ -246,6 +246,45 @@ async fn min_conns_are_opened_in_the_background() {
         assert!(Instant::now() < deadline, "min conns never opened");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+const TERMINATE_PEERS: Statement = Statement::asset(
+    "SELECT count(pg_terminate_backend(pid))::int8 FROM pg_stat_activity
+     WHERE application_name = 'hololive-refill-test' AND pid <> pg_backend_pid()",
+);
+
+async fn settles(pool: &Pool, idle: f64, opened: f64) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while support::metric(pool, "conns", Some("idle")) < idle
+        || support::metric(pool, "new_conns_total", None) < opened
+    {
+        assert!(Instant::now() < deadline, "pool never refilled");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn maintenance_refills_min_conns_beside_surviving_idle_connections() {
+    let mut options = support::options();
+    options.pool.min_conns = 3;
+    options.pool.health_check_period = Duration::from_millis(100);
+    options.runtime_params = RuntimeParams::default()
+        .set("application_name", "hololive-refill-test")
+        .expect("params");
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("open pool");
+    settles(&pool, 3.0, 3.0).await;
+    let terminated: i64 = pool
+        .acquire()
+        .await
+        .expect("lease")
+        .query_one(&TERMINATE_PEERS, &[])
+        .await
+        .expect("terminate")
+        .get(0);
+    assert_eq!(terminated, 2);
+    settles(&pool, 3.0, 5.0).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

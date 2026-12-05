@@ -244,7 +244,7 @@ fn provider_clients(config: &RuntimeConfig) -> Result<Clients, Failure> {
     let holodex = HolodexClient::new(
         holodex_http,
         &config.holodex.base_url,
-        &config.holodex.api_key,
+        config.holodex.api_key.expose(),
         max_body,
     )
     .context("build holodex collector client")?;

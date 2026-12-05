@@ -1,4 +1,5 @@
 use std::io;
+use std::pin::pin;
 use std::sync::{Arc, OnceLock};
 
 use hololive_process::signal::{ignored, reraise};
@@ -35,10 +36,18 @@ pub fn watch(reporter: Arc<ExitReporter>, broker: Broker) -> io::Result<Watcher>
     let task = tokio::spawn(async move {
         let first = received(&mut terminate, interrupt.as_mut()).await;
         recorded.get_or_init(|| first);
-        let ((), second) = tokio::join!(
-            broker.retire(ExitReason::Signal),
-            received(&mut terminate, interrupt.as_mut()),
-        );
+        let early = {
+            let mut retiring = pin!(broker.retire(ExitReason::Signal));
+            tokio::select! {
+                biased;
+                () = &mut retiring => None,
+                second = received(&mut terminate, interrupt.as_mut()) => Some(second),
+            }
+        };
+        let second = match early {
+            Some(second) => second,
+            None => received(&mut terminate, interrupt.as_mut()).await,
+        };
         reporter.report(broker.exit_reason().unwrap_or(ExitReason::Signal));
         reraise(second);
     });

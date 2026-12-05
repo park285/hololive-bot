@@ -20,6 +20,7 @@ use crate::exposition::Sources;
 use crate::health::Health;
 use crate::httpserver::serve::{MAX_METRICS_CONNECTIONS, resolve};
 use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
+use crate::secret::Secret;
 use crate::settings::ServerSettings;
 
 const KEY: &str = "fixture-key";
@@ -54,7 +55,7 @@ fn identity(metrics_addr: &str) -> Identity {
         authority,
         settings: ServerSettings {
             port: 0,
-            api_key: KEY.to_owned(),
+            api_key: Secret::new(KEY),
             http_transports: vec!["h3".to_owned()],
             h3_addr: ":0".to_owned(),
             h3_cert_file: cert_file,
@@ -91,7 +92,7 @@ fn bound(identity: &Identity, entered: &Arc<Notify>) -> Bound {
         Arc::new(Health::new("fixture")),
         metrics.clone(),
         RuntimeRoutes {
-            api_key: KEY.to_owned(),
+            api_key: Secret::new(KEY),
             extra: Some(slow(Arc::clone(entered))),
             ..RuntimeRoutes::default()
         },
@@ -197,6 +198,28 @@ async fn metrics_connections_beyond_the_cap_wait_for_a_free_slot() {
         .expect("request task");
     assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
     drop(held);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    running.shutdown(deadline).await.expect("graceful shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_metrics_connection_closes_after_one_reply() {
+    let identity = identity("127.0.0.1:0");
+    let bound = bound(&identity, &Arc::new(Notify::new()));
+    let metrics = bound.metrics_addr().expect("metrics addr");
+    let running = bound.start();
+    let mut stream = TcpStream::connect(metrics).await.expect("connect metrics");
+    let request = format!("GET /metrics HTTP/1.1\r\nHost: localhost\r\nX-API-Key: {KEY}\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut reply = String::new();
+    tokio::time::timeout(Duration::from_secs(2), stream.read_to_string(&mut reply))
+        .await
+        .expect("the server closed the connection after replying")
+        .expect("read reply");
+    assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
     let deadline = Instant::now() + Duration::from_secs(5);
     running.shutdown(deadline).await.expect("graceful shutdown");
 }

@@ -1,3 +1,5 @@
+use hololive_shared::secret::Secret;
+
 use super::env;
 use crate::db_migrate::bootstrap::{BootstrapError, LOGIN_ROLES, admin_password, credentials};
 
@@ -78,6 +80,6 @@ fn a_blank_admin_password_skips_the_bootstrap() {
     );
     assert_eq!(
         admin_password(&env(&[("POSTGRES_ADMIN_PASSWORD", " kept ")])).ok(),
-        Some(Some(" kept ".to_owned()))
+        Some(Some(Secret::new(" kept ")))
     );
 }

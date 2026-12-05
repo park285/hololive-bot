@@ -9,7 +9,8 @@ use tokio::time::timeout;
 use super::support;
 use crate::postgres::config::{TCP_KEEPALIVE_IDLE, TCP_KEEPALIVE_INTERVAL, TCP_KEEPALIVE_RETRIES};
 use crate::postgres::direct::dial_any;
-use crate::postgres::{Config, Direct, Endpoint, Error, Password, RuntimeParams, Tls};
+use crate::postgres::{Config, Direct, Endpoint, Error, RuntimeParams, Tls};
+use crate::secret::Secret;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -92,7 +93,7 @@ fn local_config(endpoint: Endpoint) -> Config {
     Config {
         endpoint,
         user: "hololive".to_owned(),
-        password: Some(Password::new("secret")),
+        password: Some(Secret::new("secret")),
         database: "hololive".to_owned(),
         tls: Tls::Disable,
     }

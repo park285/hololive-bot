@@ -9,7 +9,8 @@ use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::sourceobservation::Provider;
 use hololive_shared::failure::render;
 use hololive_shared::health::Health;
-use hololive_shared::postgres::{Endpoint, Password};
+use hololive_shared::postgres::Endpoint;
+use hololive_shared::secret::Secret;
 use hololive_shared::settings::PostgresSettings;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -65,7 +66,7 @@ fn postgres(database: &TestDatabase) -> PostgresSettings {
         port: i64::from(port),
         socket_path: String::new(),
         user: config.user,
-        password: config.password.unwrap_or_else(|| Password::new("")),
+        password: config.password.unwrap_or_else(|| Secret::new("")),
         database: config.database,
         ssl_mode: "disable".to_owned(),
         ssl_root_cert: String::new(),
@@ -95,7 +96,7 @@ fn runtime_config(dir: &Path) -> RuntimeConfig {
     config.server.h3_cert_file = cert;
     config.server.h3_key_file = key;
     config.server.metrics_addr = "127.0.0.1:0".to_owned();
-    config.server.api_key = METRICS_KEY.to_owned();
+    config.server.api_key = Secret::new(METRICS_KEY);
     config.collector.limits.youtubejs_node_path = node();
     config.collector.limits.youtubejs_script_path = FIXTURE_HELPER.to_owned();
     config
@@ -305,7 +306,7 @@ async fn a_startup_wait_does_not_retry_authentication_failures() {
     let dir = TempDir::new().expect("dir");
     let mut config = production(dir.path());
     config.postgres = postgres(&database);
-    config.postgres.password = Password::new("wrong-fixture-password");
+    config.postgres.password = Secret::new("wrong-fixture-password");
     let started = Instant::now();
     let Err(error) = open_database(&config, &env(), &wait(true, Duration::from_secs(20))).await
     else {

@@ -1,7 +1,7 @@
 use envutil::Env;
 
 use super::{LoadError, Strict};
-use crate::postgres::Password;
+use crate::secret::Secret;
 
 const DEFAULT_HOST: &str = "postgres";
 const DEFAULT_PORT: i64 = 5432;
@@ -18,7 +18,7 @@ pub struct PostgresSettings {
     pub port: i64,
     pub socket_path: String,
     pub user: String,
-    pub password: Password,
+    pub password: Secret,
     pub database: String,
     pub ssl_mode: String,
     pub ssl_root_cert: String,
@@ -35,7 +35,7 @@ impl PostgresSettings {
             port: strict.int("POSTGRES_PORT", DEFAULT_PORT),
             socket_path: strict.string("POSTGRES_SOCKET_PATH", ""),
             user: strict.string("POSTGRES_USER", DEFAULT_USER),
-            password: Password::new(strict.raw("POSTGRES_PASSWORD")),
+            password: Secret::new(strict.raw("POSTGRES_PASSWORD")),
             database: strict.string("POSTGRES_DB", DEFAULT_DATABASE),
             ssl_mode: strict.string("POSTGRES_SSLMODE", DEFAULT_SSL_MODE),
             ssl_root_cert: strict.string("POSTGRES_SSLROOTCERT", ""),

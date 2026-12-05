@@ -4,9 +4,10 @@ use tokio_postgres::NoTls;
 
 use super::support;
 use crate::postgres::{
-    ConfigError, Error, Password, Pool, Querier, SqlState, Statement, StoredVerifierError,
-    scram_equivalent, scram_verifier, scram_verifier_matches,
+    ConfigError, Error, Pool, Querier, SqlState, Statement, StoredVerifierError, scram_equivalent,
+    scram_verifier, scram_verifier_matches,
 };
+use crate::secret::Secret;
 
 #[test]
 fn verifier_has_postgres_layout_and_fresh_salt() {
@@ -76,7 +77,7 @@ async fn server_authenticates_a_role_created_from_the_verifier() {
     assert_eq!(stored, verifier);
     let mut config = server.config();
     config.user.clone_from(&role);
-    config.password = Some(Password::new(password));
+    config.password = Some(Secret::new(password));
     let pool = Pool::open(&config, &support::options())
         .await
         .expect("login with verifier");
@@ -88,7 +89,7 @@ async fn server_authenticates_a_role_created_from_the_verifier() {
     assert_eq!(row.get::<_, String>(0), role);
     drop(lease);
     pool.close();
-    config.password = Some(Password::new("wrong password"));
+    config.password = Some(Secret::new("wrong password"));
     let rejected = Pool::open(&config, &support::options())
         .await
         .expect_err("wrong password");

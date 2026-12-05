@@ -1,12 +1,11 @@
-use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio_postgres::config::SslMode;
-use zeroize::Zeroizing;
 
 use super::ConfigError;
 use super::options::RuntimeParams;
+use crate::secret::Secret;
 
 pub(super) const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(15);
 pub(super) const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
@@ -14,33 +13,6 @@ pub(super) const TCP_KEEPALIVE_RETRIES: u32 = 9;
 const UNSUPPORTED_SSL_MODES: [&str; 4] = ["allow", "prefer", "require", "verify-ca"];
 const UNSUPPORTED_EXEC_MODES: [&str; 4] =
     ["cache_describe", "describe_exec", "exec", "simple_protocol"];
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct Password(Zeroizing<String>);
-
-impl Password {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(Zeroizing::new(value.into()))
-    }
-
-    pub(super) fn expose(&self) -> &str {
-        &self.0
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn is_blank(&self) -> bool {
-        self.0.trim().is_empty()
-    }
-}
-
-impl fmt::Debug for Password {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Password(***)")
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Endpoint {
@@ -100,7 +72,7 @@ impl QueryExecMode {
 pub struct Config {
     pub endpoint: Endpoint,
     pub user: String,
-    pub password: Option<Password>,
+    pub password: Option<Secret>,
     pub database: String,
     pub tls: Tls,
 }

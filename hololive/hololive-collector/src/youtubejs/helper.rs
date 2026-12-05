@@ -10,7 +10,7 @@ use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, Failure
 use hololive_shared::exposition::Families;
 use rustix::process::Signal;
 use tokio::process::Command;
-use tokio::sync::OnceCell;
+use tokio::sync::{Mutex, OnceCell};
 use tokio::time::{Instant, sleep, timeout};
 
 use super::PROTOCOL_VERSION;
@@ -156,6 +156,13 @@ pub struct Helper {
     shutdown_timeout: Duration,
     forced_kills: AtomicU32,
     closed: OnceCell<Result<(), CloseError>>,
+    proof: Mutex<Option<ProofRead>>,
+}
+
+#[derive(Debug)]
+struct ProofRead {
+    at: Instant,
+    health: Option<HealthResponse>,
 }
 
 impl Helper {
@@ -176,6 +183,7 @@ impl Helper {
             shutdown_timeout: resolved.shutdown_timeout,
             forced_kills: AtomicU32::new(0),
             closed: OnceCell::new(),
+            proof: Mutex::new(None),
         };
         let ready = timeout(resolved.startup_timeout, helper.ready(&socket, &resolved)).await;
         let error = match ready {
@@ -238,12 +246,23 @@ impl Helper {
     }
 
     pub async fn export_proof(&self, families: &mut Families) {
-        let health = if self.exited() {
-            None
-        } else {
-            self.socket.read_health().await.ok()
-        };
-        export_proof(families, health.as_ref());
+        let arrived = Instant::now();
+        let mut proof = self.proof.lock().await;
+        if proof.as_ref().is_none_or(|read| read.at < arrived) {
+            let health = if self.exited() {
+                None
+            } else {
+                self.socket.read_health().await.ok()
+            };
+            *proof = Some(ProofRead {
+                at: Instant::now(),
+                health,
+            });
+        }
+        export_proof(
+            families,
+            proof.as_ref().and_then(|read| read.health.as_ref()),
+        );
     }
 
     pub fn exited(&self) -> bool {

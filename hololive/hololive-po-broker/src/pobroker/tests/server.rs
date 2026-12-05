@@ -5,6 +5,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
+use super::super::server::MAX_CONNECTIONS;
 use super::super::{Broker, ExitReason, GENERAL_SLOTS, ServeError};
 use super::{envelope, registered, retired};
 use crate::testkit::{Client, Exchange, Outgoing};
@@ -95,6 +96,33 @@ async fn loaded_worker_exit_records_worker_exited() {
     registered(&served.broker).release().await;
     finished(served.task).await;
     assert_eq!(served.broker.exit_reason(), Some(ExitReason::WorkerExited));
+}
+
+#[tokio::test]
+async fn connections_beyond_the_cap_wait_for_a_free_slot() {
+    let served = serve_keepalive();
+    let mut held = Vec::with_capacity(MAX_CONNECTIONS);
+    for _ in 0..MAX_CONNECTIONS {
+        let mut client = dial(&served.socket).await;
+        health(&mut client).await;
+        held.push(client);
+    }
+    let socket = served.socket.clone();
+    let mut waiting = tokio::spawn(async move {
+        let mut client = dial(&socket).await;
+        health(&mut client).await;
+    });
+    assert!(
+        timeout(Duration::from_millis(300), &mut waiting)
+            .await
+            .is_err(),
+        "a connection beyond the cap was served"
+    );
+    drop(held.pop());
+    timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("the waiting connection was served after a slot freed")
+        .expect("waiting client task");
 }
 
 fn connection() -> (Broker, Client<DuplexStream>) {

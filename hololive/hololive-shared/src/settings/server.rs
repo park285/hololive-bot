@@ -3,13 +3,14 @@ use envutil::Env;
 use super::envload::comma_separated;
 use super::{LoadError, Strict};
 use crate::failure::{Context, Failure};
+use crate::secret::Secret;
 
 const H3: &str = "h3";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerSettings {
     pub port: i64,
-    pub api_key: String,
+    pub api_key: Secret,
     pub http_transports: Vec<String>,
     pub h3_addr: String,
     pub h3_cert_file: String,
@@ -20,7 +21,7 @@ pub struct ServerSettings {
 }
 
 impl ServerSettings {
-    pub fn from_env(env: &Env, api_key: String) -> Result<Self, LoadError> {
+    pub fn from_env(env: &Env, api_key: Secret) -> Result<Self, LoadError> {
         let mut strict = Strict::new(env);
         let port = strict.int("SERVER_PORT", 30_001);
         let settings = Self {
