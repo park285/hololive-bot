@@ -67,7 +67,7 @@ impl Drop for RetireTrigger {
 }
 
 impl Broker {
-    pub(super) async fn retire(&self, reason: ExitReason) {
+    pub(crate) async fn retire(&self, reason: ExitReason) {
         self.inner
             .retired
             .get_or_init(|| self.retire_once(reason))

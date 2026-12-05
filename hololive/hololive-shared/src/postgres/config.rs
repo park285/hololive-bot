@@ -7,9 +7,9 @@ use tokio_postgres::config::SslMode;
 use super::ConfigError;
 use super::options::RuntimeParams;
 
-const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(15);
-const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
-const TCP_KEEPALIVE_RETRIES: u32 = 9;
+pub(super) const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(15);
+pub(super) const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+pub(super) const TCP_KEEPALIVE_RETRIES: u32 = 9;
 const UNSUPPORTED_SSL_MODES: [&str; 4] = ["allow", "prefer", "require", "verify-ca"];
 const UNSUPPORTED_EXEC_MODES: [&str; 4] =
     ["cache_describe", "describe_exec", "exec", "simple_protocol"];

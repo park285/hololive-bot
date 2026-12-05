@@ -1,78 +1,95 @@
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, Read};
 use std::os::unix::process::ExitStatusExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use hololive_shared::lifecycle::ignored;
 
-use super::super::signals::watch;
-use super::super::{ExitReporter, Stderr, block_on};
-use super::{CHILD_LIMIT, strings, wait_bounded};
+use super::super::{Stderr, run};
+use super::{CHILD_LIMIT, mask_generation, strings, wait_bounded};
+use crate::testkit::fake_node;
 
 const HELPER: &str = "PO_BROKER_SIGNAL_HELPER";
-const READY: &str = "po-broker-signal-helper-ready";
 const HELPER_TEST: &str = "cmd::po_broker::tests::signals::signal_helper";
-const LINE: &str = "po-broker exit reason=signal generation=generation\n";
+const LINE: &str = "po-broker exit reason=signal generation={{generation}}\n";
 const PLAIN: &str = r#"exec "$0" "$@""#;
 const IGNORING_SIGINT: &str = r#"trap '' INT; exec "$0" "$@""#;
 
 #[test]
 fn signal_helper() {
-    if std::env::var_os(HELPER).is_none() {
+    let Some(args) = std::env::var_os(HELPER) else {
         return;
-    }
+    };
+    let args: Vec<String> =
+        serde_json::from_str(&args.to_string_lossy()).expect("helper args parse");
     let stderr: Stderr = Arc::new(Mutex::new(io::stderr()));
-    let reporter = Arc::new(ExitReporter::new("generation", stderr));
-    block_on(async move {
-        let _watcher = watch(reporter, || None).expect("signal watch installs");
-        println!("{READY}");
-        std::future::pending::<()>().await;
-    });
+    let exit = run(&args, &mut io::stdout(), &stderr);
+    std::process::exit(i32::from(exit));
 }
 
-fn signal(name: Signal) -> i32 {
-    name.as_raw()
+#[derive(Debug, PartialEq, Eq)]
+struct Ending {
+    signal: Option<i32>,
+    stderr: String,
+    worker_alive: bool,
+    socket_left: bool,
 }
 
-fn dies_by(script: &str, send: &[Signal]) -> (Option<i32>, String) {
+fn recorded_worker(record: &Path) -> Pid {
+    let deadline = Instant::now() + CHILD_LIMIT;
+    while Instant::now() < deadline {
+        if let Some(pid) = std::fs::read_to_string(record)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+            .and_then(Pid::from_raw)
+        {
+            return pid;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("worker never recorded its pid");
+}
+
+fn dies_by(script: &str, node: &str, send: &[Signal]) -> Ending {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("worker.sock");
+    let record = dir.path().join("worker.pid");
+    let args = strings(&[
+        "-socket",
+        &socket.to_string_lossy(),
+        "-node",
+        &fake_node(node),
+        "-worker",
+        &record.to_string_lossy(),
+    ]);
     let helper = std::env::current_exe().expect("test binary path");
-    let mut args = strings(&["-c", script]);
-    args.push(helper.to_string_lossy().into_owned());
-    args.extend(strings(&[
-        "--exact",
-        HELPER_TEST,
-        "--nocapture",
-        "--test-threads=1",
-    ]));
+    let mut shell = strings(&["-c", script]);
+    shell.push(helper.to_string_lossy().into_owned());
+    shell.extend(strings(&["--exact", HELPER_TEST, "--test-threads=1", "-q"]));
     let mut child = Command::new("/bin/sh")
-        .args(&args)
-        .env(HELPER, "1")
-        .stdout(Stdio::piped())
+        .args(&shell)
+        .env(HELPER, serde_json::to_string(&args).expect("args encode"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .expect("helper starts");
-    let stdout = child.stdout.take().expect("helper stdout");
-    let (ready, became_ready) = mpsc::channel();
-    thread::spawn(move || {
-        let found = BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-            .any(|line| line.ends_with(READY));
-        ready.send(found).ok();
-    });
-    if became_ready.recv_timeout(CHILD_LIMIT) != Ok(true) {
-        child.kill().expect("unready helper is killed");
-        panic!("helper never became ready");
-    }
+    let worker = recorded_worker(&record);
     let pid = Pid::from_raw(i32::try_from(child.id()).expect("pid fits")).expect("pid is positive");
     for &sig in send {
         kill_process(pid, sig).expect("signal delivered");
     }
     let status = wait_bounded(&mut child);
+    let worker_alive = test_kill_process(worker).is_ok();
+    if worker_alive {
+        kill_process_group(worker, Signal::KILL).ok();
+    }
     let mut stderr = String::new();
     child
         .stderr
@@ -80,30 +97,54 @@ fn dies_by(script: &str, send: &[Signal]) -> (Option<i32>, String) {
         .expect("helper stderr")
         .read_to_string(&mut stderr)
         .expect("stderr read");
-    (status.signal(), stderr)
+    Ending {
+        signal: status.signal(),
+        stderr: mask_generation(&stderr),
+        worker_alive,
+        socket_left: socket.exists(),
+    }
+}
+
+fn retired_by(signal: i32) -> Ending {
+    Ending {
+        signal: Some(signal),
+        stderr: LINE.to_owned(),
+        worker_alive: false,
+        socket_left: false,
+    }
 }
 
 #[test]
-fn termination_is_recorded_and_reraised() {
+fn termination_stops_the_worker_then_is_reraised() {
     assert_eq!(
-        dies_by(PLAIN, &[Signal::TERM]),
-        (Some(SIGTERM), LINE.to_owned())
+        dies_by(PLAIN, "recording", &[Signal::TERM]),
+        retired_by(SIGTERM)
     );
 }
 
 #[test]
-fn interrupt_is_recorded_and_reraised() {
+fn termination_during_startup_stops_the_loading_worker() {
+    assert_eq!(
+        dies_by(PLAIN, "recording-silent", &[Signal::TERM]),
+        retired_by(SIGTERM)
+    );
+}
+
+#[test]
+fn interrupt_stops_the_worker_then_is_reraised() {
     if ignored(SIGINT).expect("signal mask readable") {
         return;
     }
     assert_eq!(
-        dies_by(PLAIN, &[Signal::INT]),
-        (Some(SIGINT), LINE.to_owned())
+        dies_by(PLAIN, "recording", &[Signal::INT]),
+        retired_by(SIGINT)
     );
 }
 
 #[test]
 fn inherited_ignored_interrupt_stays_ignored() {
-    let outcome = dies_by(IGNORING_SIGINT, &[Signal::INT, Signal::TERM]);
-    assert_eq!(outcome, (Some(signal(Signal::TERM)), LINE.to_owned()));
+    assert_eq!(
+        dies_by(IGNORING_SIGINT, "recording", &[Signal::INT, Signal::TERM]),
+        retired_by(SIGTERM)
+    );
 }

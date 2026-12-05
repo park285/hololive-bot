@@ -215,8 +215,7 @@ async fn serve(
 ) -> u8 {
     let broker = Broker::new(REVISION, &options.node, &options.worker);
     let reporter = Arc::new(ExitReporter::new(broker.generation(), Arc::clone(stderr)));
-    let retired = broker.clone();
-    let Ok(watcher) = signals::watch(Arc::clone(&reporter), move || retired.exit_reason()) else {
+    let Ok(watcher) = signals::watch(Arc::clone(&reporter), broker.clone()) else {
         return FAILURE;
     };
     let socket_mode = inherited.is_none();
@@ -226,7 +225,7 @@ async fn serve(
     };
     let Ok(listener) = listener else {
         reporter.report(ExitReason::ListenerFailed);
-        watcher.abort();
+        watcher.finish();
         return FAILURE;
     };
     let served = broker.serve(listener, options.startup_timeout).await;
@@ -238,9 +237,9 @@ async fn serve(
     if let Some(reason) = broker.exit_reason() {
         reporter.report(reason);
     }
-    watcher.abort();
     if socket_mode {
         listener::unlink(&options.socket);
     }
+    watcher.finish();
     if served.is_ok() { SUCCESS } else { FAILURE }
 }

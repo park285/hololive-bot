@@ -24,7 +24,7 @@ func (e cutoverEnv) windowCase(t *testing.T, fault, scenario string) (string, ha
 	dir := filepath.Join(t.TempDir(), "case")
 	libs := ""
 
-	for _, name := range []string{"ap-host-native-release-path.sh", "ap-host-native-window.sh", "ap-collector-readiness.sh"} {
+	for _, name := range []string{"ap-host-native-release-path.sh", "ap-host-native-po.sh", "ap-host-native-window.sh", "ap-collector-readiness.sh"} {
 		libs += `. "` + harness.Path(t, "scripts/deploy/lib/"+name) + "\"\n"
 	}
 

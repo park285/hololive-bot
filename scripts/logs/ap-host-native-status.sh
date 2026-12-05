@@ -4,7 +4,7 @@ set -euo pipefail
 tool_script="$(realpath -e -- "${BASH_SOURCE[0]}")"
 tool_root="$(cd "${tool_script%/*}/../.." && pwd -P)"
 REPO_ROOT="${REPO_ROOT:-$tool_root}"
-LOG_SINCE="${LOG_SINCE:-10m}"
+LOG_SINCE="${LOG_SINCE:-10 minutes ago}"
 
 . "$tool_root/scripts/deploy/lib/ap-host.sh"
 ap_host_load "$REPO_ROOT" "${1:-}"
@@ -19,6 +19,7 @@ port="${AP_PORTS[0]}"
 
 {
   printf '%s\n' "$AP_SLOT_PREAMBLE"
+  cat "$tool_root/scripts/deploy/lib/ap-host-native-po.sh"
   cat <<'REMOTE'
 set -euo pipefail
 service="$1"
@@ -57,7 +58,7 @@ fi
 
 echo
 echo "== recent signals =="
-journalctl -u "$unit" --since "$since" --no-pager 2>/dev/null |
+native_journal "$since" -u "$unit" --no-pager 2>/dev/null |
   grep -E 'PostgreSQL|Valkey|active_active|job_claim|ERR|panic|permission denied|x509|no such file' || true
 REMOTE
 } | ap_remote_bash "$service" "$port" "$LOG_SINCE"

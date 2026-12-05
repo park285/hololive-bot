@@ -28,7 +28,6 @@ const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 const ACCEPT_BACKOFF_FLOOR: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_CEILING: Duration = Duration::from_secs(1);
 const DEADLINE_EXCEEDED: &str = "context deadline exceeded";
-const IDLE_CLOSE_GRACE: Duration = Duration::from_secs(1);
 
 pub struct Bound {
     h3: Server,
@@ -163,7 +162,6 @@ impl H3Task {
         self.stop.cancel();
         tokio::select! {
             _ = &mut self.task => return Ok(()),
-            () = settled(self.active.subscribe(), IDLE_CLOSE_GRACE) => {}
             () = tokio::time::sleep_until(deadline) => {}
         }
         let busy = *self.active.borrow() > 0;
@@ -175,20 +173,6 @@ impl H3Task {
             )))
         } else {
             Ok(())
-        }
-    }
-}
-
-pub(super) async fn settled(mut active: watch::Receiver<usize>, grace: Duration) {
-    loop {
-        if active.wait_for(|requests| *requests == 0).await.is_err() {
-            return;
-        }
-        if !matches!(
-            tokio::time::timeout(grace, active.changed()).await,
-            Ok(Ok(()))
-        ) {
-            return;
         }
     }
 }

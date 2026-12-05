@@ -617,6 +617,12 @@ fi
 
 restore_payload="${tmp}/success/call-2.stdin"
 
+if awk '/^native_disarm_failed_window /{ d = NR } /^po_restore_previous /{ p = NR } END { exit !(d && p && d < p) }' "${restore_payload}"; then
+  pass "ap-host-native rollback disarms a failed apply window before restarting the issuer"
+else
+  record_fail "ap-host-native rollback must disarm a failed apply window before restarting the issuer"
+fi
+
 rollback_stop_step="$(awk '/^native_rollback_endpoint_validate "[$]previous_target" "[$]host_env"$/ { on = 1; next } on && /^sudo -n install / { exit } on' "${restore_payload}")"
 rollback_state="$(stop_case rollback "${running_units[@]}")"
 run_native_case "${rollback_state}" "set -euo pipefail; ${rollback_stop_step}"

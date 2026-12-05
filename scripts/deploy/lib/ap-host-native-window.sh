@@ -444,7 +444,7 @@ native_window_verify_original() {
 
 native_window_stop_receipt() {
   local n="$1" id="$2" since="$3" record
-  record="$(sudo -n journalctl --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,JOB_ID,JOB_RESULT --since="$since" \
+  record="$(native_journal "$since" --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,JOB_ID,JOB_RESULT \
     _PID=1 "UNIT=$n" "INVOCATION_ID=$id" JOB_TYPE=stop JOB_RESULT=done MESSAGE_ID=9d1aaa27d60140bd96365438aad20286)" || return 1
   python3 -I -B -c 'import json,sys; r=json.load(sys.stdin); j=r["JOB_ID"]; assert r["INVOCATION_ID"]==sys.argv[1] and r["JOB_RESULT"]=="done" and j.isdecimal() and int(j)>0' "$id" <<< "$record" &&
     printf '%s\n' "$record"
@@ -462,7 +462,7 @@ native_window_issuer_chain() (
   local boot="$1" job="$2" first="$3" since="$4" current="$5" restarts="$6" lease
   [[ "$since" =~ ^@[0-9]+([.][0-9]+)?$ && "$restarts" == 0 ]] || return 1
   lease="$(native_window_permit rotation)"
-  sudo -n journalctl --boot="$boot" --since="$since" --lines=4096 --quiet --no-pager -o json \
+  native_journal "$since" --boot="$boot" --lines=4096 --quiet --no-pager -o json \
     --output-fields=_BOOT_ID,_PID,UNIT,INVOCATION_ID,MESSAGE_ID,JOB_ID,JOB_TYPE,JOB_RESULT,EXIT_CODE,EXIT_STATUS \
     _PID=1 "UNIT=$po_service" | sudo -n python3 -I -B -c '
 from pathlib import Path
@@ -561,8 +561,8 @@ native_window_start_receipt() {
   local n="$1" boot="$2" since="$3" job="${4:-}" record
   local -a filter=()
   if [[ -n "$job" ]]; then filter=("JOB_ID=$job"); fi
-  record="$(sudo -n journalctl --boot="$boot" --quiet --no-pager -o json --output-fields=_BOOT_ID,INVOCATION_ID,JOB_ID \
-    --since="$since" _PID=1 "UNIT=$n" "${filter[@]}" JOB_TYPE=start JOB_RESULT=done MESSAGE_ID=39f53479d3a045ac8e11786248231fbf)" || return 1
+  record="$(native_journal "$since" --boot="$boot" --quiet --no-pager -o json --output-fields=_BOOT_ID,INVOCATION_ID,JOB_ID \
+    _PID=1 "UNIT=$n" "${filter[@]}" JOB_TYPE=start JOB_RESULT=done MESSAGE_ID=39f53479d3a045ac8e11786248231fbf)" || return 1
   python3 -I -B -c 'import json,re,sys; r=json.load(sys.stdin); i=r["INVOCATION_ID"]; j=r["JOB_ID"]; assert r["_BOOT_ID"]==sys.argv[1] and (not sys.argv[2] or j==sys.argv[2]) and re.fullmatch("[0-9a-f]{32}",i) and int(i,16) and re.fullmatch("[1-9][0-9]*",j); print(sys.argv[1],j,i)' "$boot" "$job" <<< "$record"
 }
 
@@ -589,7 +589,7 @@ native_window_start() {
     return 1
   fi
   sudo -n test ! -e "$permit"
-  transaction="$(sudo -n journalctl --boot="$boot" --quiet --no-pager --since="$since" -o cat "_SYSTEMD_UNIT=$client_unit")"
+  transaction="$(native_journal "$since" --boot="$boot" --quiet --no-pager -o cat "_SYSTEMD_UNIT=$client_unit")"
   while IFS= read -r line; do
     [[ "$line" == 'Enqueued anchor job '* ]] || continue
     [[ -z "$job" && "$line" =~ ^Enqueued\ anchor\ job\ ([1-9][0-9]*)\ (.*)/start\.$ && "${BASH_REMATCH[2]}" == "$n" ]] || return 1
@@ -681,9 +681,9 @@ native_window_socket_trip() {
   local receipt
   receipt="$(sudo -n cat "$window/$po_socket.started")" || return 1
   [[ "$receipt" =~ ^[0-9a-f]{32}[[:blank:]][1-9][0-9]*[[:blank:]]([0-9a-f]{32})$ ]] || return 1
-  local id="${BASH_REMATCH[1]}" record
-  record="$(sudo -n journalctl --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,UNIT_RESULT \
-    --since="@$(sudo -n stat -c %Y "$window/$po_socket.started")" \
+  local id="${BASH_REMATCH[1]}" record since
+  since="@$(sudo -n stat -c %Y "$window/$po_socket.started")" || return 1
+  record="$(native_journal "$since" --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,UNIT_RESULT \
     _PID=1 "UNIT=$po_socket" "INVOCATION_ID=$id" UNIT_RESULT=trigger-limit-hit MESSAGE_ID=d9b373ed55a64feb8242e02dbe79a49c)" || return 1
   python3 -I -B -c 'import json,sys; r=json.loads(sys.stdin.readline()); assert r["INVOCATION_ID"]==sys.argv[1] and r["UNIT_RESULT"]=="trigger-limit-hit"' "$id" <<< "$record"
 }
@@ -860,4 +860,206 @@ for path in (dest.parent, g.parent):
 PY
   if (( status == 75 )); then native_window_uncertain; fi
   return "$status"
+}
+
+native_same_window_terminal() {
+  local n
+  for n in "${window_units[@]}"; do
+    native_window_terminal "$n" || return 1
+    [[ "$(native_window_prop "$n" LoadState)" == loaded && "$(native_window_prop "$n" UnitFileState)" == disabled ]] || return 1
+  done
+}
+
+native_post_cutover_log_check() {
+  local journal_since journal_output grep_status=0
+  journal_since="${change_started_at:?}"
+  journal_since="${journal_since/T/ }"
+  journal_since="${journal_since%Z} UTC"
+  if ! journal_output="$(native_journal "$journal_since" -u "$unit" --no-pager)"; then
+    echo "failed to read post-cutover logs for $unit" >&2
+    false
+  fi
+  grep -E 'PostgreSQL|Valkey|active_active|ERR|panic|permission denied|x509|no such file' <<<"$journal_output" >/dev/null || grep_status=$?
+  (( grep_status <= 1 )) || return "$grep_status"
+  grep_status=0
+  if grep -E 'ERR|panic|permission denied|x509|no such file' <<<"$journal_output" >/dev/null; then
+    echo 'collector journal contains a startup error' >&2
+    return 1
+  else
+    grep_status=$?
+  fi
+  (( grep_status == 1 )) || return "$grep_status"
+}
+
+native_apply_verify_collector() {
+  local since_epoch active_state='' active_enter active_epoch ready po_since
+  since_epoch="$(date -u -d "${change_started_at:?}" +%s)"
+  for _ in $(seq 1 30); do
+    active_state="$(systemctl show "$unit" -p ActiveState --value)"
+    [[ "$active_state" == active ]] && break
+    sleep 2
+  done
+  [[ "$active_state" == active ]]
+  active_enter="$(systemctl show "$unit" -p ActiveEnterTimestamp --value)"
+  active_epoch="$(date -u -d "$active_enter" +%s)"
+  [[ "$active_epoch" -ge "$since_epoch" ]]
+
+  systemctl show "$unit" -p ActiveState -p SubState -p ExecMainPID -p MemoryCurrent -p NRestarts -p ActiveEnterTimestamp
+  printf 'net.core.rmem_max=%s\n' "$(sysctl -n net.core.rmem_max)"
+  printf 'net.core.wmem_max=%s\n' "$(sysctl -n net.core.wmem_max)"
+
+  ready="$(collector_readiness_poll 90 2 collector_readiness_fetch)"
+  printf '%s\n' "$ready"
+  collector_readiness_validate "$ready"
+  sudo -n -u hololive env \
+    HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt \
+    HEALTHCHECK_SERVER_NAME=127.0.0.1 \
+    "$release_dir/bin/healthcheck" "https://127.0.0.1:${port:?}/health"
+  [[ "$(readlink -f "$current_link")" == "$release_dir" ]]
+  sudo -n python3 "$release_dir/bin/worker-profile-pair.py" verify-native "$service" "$release_dir" "$unit"
+  [[ "$(systemctl show "$unit" -p NRestarts --value)" == 0 ]]
+  [[ "$(systemctl show "$unit" -p SubState --value)" == running ]]
+  po_since="${change_started_at/T/ }"
+  po_require_running_without_failure "${po_since%Z} UTC"
+  native_post_cutover_log_check
+}
+
+native_recover_guard() {
+  sudo -n python3 -I -B - "$native_recovery_dir" "$1" "$release_dir" <<'PY'
+from pathlib import Path
+import os, sys
+guard, nonce, release = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+assert guard.is_dir() and not guard.is_symlink(), 'recovery guard is missing'
+entries = list(guard.iterdir())
+assert {p.name for p in entries} == {'owner-pid', 'worker-pid', 'claim', 'release', 'step', 'terminal', 'outcome'}, \
+    'recovery guard does not hold a finished outcome_unknown attempt'
+assert all(p.is_file() and not p.is_symlink() for p in entries)
+value = lambda name: (guard / name).read_text()
+expected = [nonce + '\n', release + '\n', 'collector-restart\n', '0\n', 'outcome_unknown\n']
+assert [value(n) for n in ('claim', 'release', 'step', 'terminal', 'outcome')] == expected, \
+    'recovery guard is not the failed window of the current release after collector restart'
+for name in ('owner-pid', 'worker-pid'):
+    pid = value(name).strip()
+    assert pid.isdecimal() and int(pid) > 0 and not os.path.exists('/proc/' + pid), f'{name} {pid} may still run'
+PY
+}
+
+native_recover_verify() {
+  local failed="$1" n drop origin link="${unit_file%/*}/$po_service.d/90-native-window-$1.conf"
+  local -a drops
+  [[ "$(realpath -e "$current_link")" == "$release_dir" ]]
+  [[ "$(sudo -n cat "$release_dir/po-sandbox/revision")" == "${EXPECTED_REVISION:?}" ]]
+  native_recover_guard "$failed"
+  for n in accepted-window native-window "native-observation-failed-$failed"; do
+    sudo -n test ! -e "$release_dir/$n"
+    sudo -n test ! -L "$release_dir/$n"
+  done
+  sudo -n test -d "$window"
+  sudo -n test ! -L "$window"
+  for n in await-observation closing; do sudo -n test ! -e "$window/$n"; done
+  origin="$(sudo -n sed -n 1p "$window/pins")"
+  [[ "$(sudo -n sed -n '2p;4p' "$window/pins")" == "$release_dir"$'\n'"$failed" ]]
+  [[ "$(realpath -e "$previous_link")" == "$releases_root/${origin%% *}" ]]
+  sudo -n test -f "$releases_root/${origin%% *}/accepted-window"
+  sudo -n cmp -s "$host_env" "$release_dir/${host_env##*/}"
+  sudo -n cmp -s "$unit_file" "$release_dir/${unit_file##*/}"
+  sudo -n cmp -s "$po_unit_file" "$release_dir/$po_service"
+  sudo -n cmp -s "$po_socket_file" "$release_dir/$po_socket"
+  native_window_candidate_runtime "$unit"
+  native_window_live_generation "$unit" >/dev/null
+  [[ "$(native_window_prop "$unit" ControlPID)" == 0 && "$(native_window_prop "$unit" NRestarts)" == 0 ]]
+  collector_readiness_validate "$(collector_readiness_fetch)"
+  for n in "$po_socket" "$po_service"; do
+    [[ -z "$(native_window_prop "$n" Job)" && "$(native_window_prop "$n" ControlPID)" == 0 ]]
+    [[ "$(native_window_prop "$n" ActiveState)" == failed || "$(native_window_prop "$n" ActiveState)" == inactive ]]
+  done
+  [[ "$(native_window_prop "$po_service" MainPID)" == 0 ]]
+  for n in "${window_units[@]}"; do
+    [[ "$(native_window_prop "$n" NeedDaemonReload)" == no ]]
+    read -r -a drops <<< "$(native_window_prop "$n" DropInPaths)"
+    for drop in "${drops[@]}"; do
+      if [[ "$n" == "$po_service" && "$drop" == "$link" ]]; then
+        [[ "$(sudo -n readlink "$drop")" == "$window/policy/$po_service.conf" ]]
+      else
+        sudo -n test ! -L "$drop"
+        native_window_barrier_body "$n" permanent | sudo -n cmp -s - "$drop"
+      fi
+    done
+  done
+}
+
+native_recover_archive() {
+  local evidence="$release_dir/native-observation-failed-$1"
+  native_disarm_failed_window "${unit_file%/*}" "$releases_root" "$po_service"
+  sudo -n systemctl daemon-reload
+  sudo -n mv -T -- "$window" "$evidence"
+  sudo -n mv -T -- "$native_recovery_dir" "$evidence/guard"
+  sudo -n sync -f "$evidence"
+  printf 'failed window and guard kept in %s\n' "$evidence" >&2
+}
+
+native_recover_stop() {
+  local n id since
+  for n in "${window_units[@]}"; do
+    printf 'InvocationID=%s\nUnitFileState=%s\n' "$(native_window_prop "$n" InvocationID)" "$(native_window_prop "$n" UnitFileState)" |
+      sudo -n tee "$window/$n.before" >/dev/null
+  done
+  id="$(native_window_live_generation "$unit")"
+  since="@$EPOCHREALTIME"
+  sudo -n systemctl --job-mode=fail stop "$unit"
+  native_journal "$since" --boot --quiet --no-pager --grep='\bcollector_stopped\b' -o json \
+    --output-fields=_SYSTEMD_INVOCATION_ID "_SYSTEMD_UNIT=$unit" "_SYSTEMD_INVOCATION_ID=$id" |
+    python3 -I -B -c 'import json,sys; assert json.load(sys.stdin)["_SYSTEMD_INVOCATION_ID"] == sys.argv[1]' "$id"
+  native_window_stop_receipt "$unit" "$id" "$since" | sudo -n tee "$window/$unit.stopped" >/dev/null
+  for n in "$po_socket" "$po_service"; do
+    if [[ "$(native_window_prop "$n" ActiveState)" == failed ]]; then sudo -n systemctl reset-failed "$n"; fi
+  done
+  for n in "${window_units[@]}"; do
+    native_window_terminal "$n"
+    if sudo -n grep -Fxq UnitFileState=enabled "$window/$n.before"; then sudo -n systemctl disable "$n"; fi
+  done
+  native_same_window_terminal
+}
+
+native_recover_issuer() {
+  native_same_window_terminal
+  po_verify_units "$release_dir" "$po_unit_file" "$po_socket_file"
+  native_apply_start_issuer
+  po_wait_ready "$release_dir"
+  native_window_candidates "$po_socket" "$po_service"
+}
+
+native_recover_failed() {
+  local status="$1"
+  trap - ERR
+  sudo -n touch "$window/blocked"
+  native_cutover_unknown
+  exit "$status"
+}
+
+native_recover_signal() {
+  # shellcheck disable=SC2034
+  native_signal_status="$1"
+  if [[ "${native_phase_active:-false}" != true ]]; then native_recover_failed "$1"; fi
+}
+
+native_recover() {
+  native_recover_verify "$1"
+  native_recover_archive "$1"
+  native_cutover_claim "$release_dir"
+  sudo -n mkdir -m 0700 "$window"
+  native_window_boot | sudo -n tee "$window/boot" >/dev/null
+  apply_start_since="@$EPOCHREALTIME"
+  trap 'native_recover_failed $?' ERR
+  trap 'native_recover_signal 129' HUP
+  trap 'native_recover_signal 130' INT
+  trap 'native_recover_signal 143' TERM
+  native_cutover_run stop native_recover_stop
+  native_cutover_run issuer native_recover_issuer
+  native_cutover_run collector-enable sudo -n systemctl enable "$unit"
+  native_window_terminal "$unit"
+  native_cutover_run collector-restart sudo -n systemctl --job-mode=fail start "$unit"
+  native_apply_verify_collector
+  native_apply_await_observation >&3
+  trap - ERR HUP INT TERM
 }

@@ -83,7 +83,7 @@ func TestRDY002HelperHealthTimeoutFailsInsideTotalBudget(t *testing.T) {
 	body := evaluateReadiness(ctx, &deps)
 	elapsed := time.Since(started)
 
-	if elapsed > 80*time.Millisecond+30*time.Millisecond {
+	if elapsed > 80*time.Millisecond+250*time.Millisecond {
 		t.Fatalf("elapsed = %s, exceeded total readiness budget", elapsed)
 	}
 

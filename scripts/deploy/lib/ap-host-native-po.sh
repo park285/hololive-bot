@@ -4,6 +4,27 @@ po_socket="${po_service%.service}.socket"
 po_unit_file="/etc/systemd/system/$po_service"
 po_socket_file="/etc/systemd/system/$po_socket"
 
+native_journal_files() {
+  local since="$1" from mtime_lag=300
+  shift
+  from="$(date -d "$since" +%s)" || return 1
+  (( $# == 0 )) || find "$@" -maxdepth 1 -type f \( -name '*.journal' -o -name '*.journal~' \) \
+    \( ! -name '*@*' -o -newermt "@$((from - mtime_lag))" \) -printf '--file=%p\n'
+}
+
+native_journal() {
+  local since="$1" id dir selected
+  local -a dirs=() files=()
+  shift
+  id="$(cat /etc/machine-id)" || return 1
+  for dir in "/var/log/journal/$id" "/run/log/journal/$id"; do
+    if [[ -d "$dir" ]]; then dirs+=("$dir"); fi
+  done
+  selected="$(native_journal_files "$since" "${dirs[@]}")" || return 1
+  if [[ -n "$selected" ]]; then mapfile -t files <<<"$selected"; fi
+  sudo -n journalctl "${files[@]}" --since="$since" "$@"
+}
+
 po_health_ready() {
   sudo -n -u hololive "$1/po-sandbox/rootfs/app/bin/po-broker" --healthcheck --socket /run/hololive-youtube-po/worker.sock
 }
@@ -41,7 +62,7 @@ po_require_running_without_failure() {
   po_issuer_active || return "$?"
   [[ "$(systemctl show "$po_service" -p Result --value)" == success ]] || return 1
   [[ "$(systemctl show "$po_service" -p ExecMainStatus --value)" == 0 ]] || return 1
-  journal="$(journalctl -u "$po_service" --since "$since" --no-pager)" || return "$?"
+  journal="$(native_journal "$since" -u "$po_service" --no-pager)" || return "$?"
   grep -F 'Failed with result' <<<"$journal" >/dev/null || result=$?
   (( result == 1 ))
 }

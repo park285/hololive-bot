@@ -64,7 +64,7 @@ func newCutoverEnv(t *testing.T) cutoverEnv {
 		helper:         helper,
 		endpointLibs:   libs,
 		functions:      sourceBetween(t, source, "native_same_window_origin()", "\narm_native_cutover_restore\n"),
-		logCheck:       sourceBetween(t, source, "native_post_cutover_log_check()", "\nnative_post_cutover_log_check\n"),
+		logCheck:       ". \"" + harness.Path(t, "scripts/deploy/lib/ap-host-native-window.sh") + "\"\n",
 		gate:           sourceBetween(t, source, gateStart, "\nsudo -n systemd-analyze verify \"$unit_file\"\n"),
 		originDispatch: sourceBetween(t, source, "native_same_window_baseline()", "\nnormalize_runtime_payload_permissions()"),
 		slotPreamble:   preamble,
@@ -768,7 +768,7 @@ func TestPostCutoverLogCheckTreatsGrepErrorsAsFailures(t *testing.T) {
 	t.Parallel()
 
 	e := newCutoverEnv(t)
-	prefix := e.logCheck + "\nunit=test.service change_started_at=2026-10-03T00:00:00Z\njournalctl() { printf 'ordinary startup\\n'; }\n"
+	prefix := e.logCheck + "\nunit=test.service change_started_at=2026-10-03T00:00:00Z\nnative_journal() { printf 'ordinary startup\\n'; }\n"
 
 	for code := range 3 {
 		r := harness.Bash(t, harness.Cmd{Script: prefix + `grep() { return "$LOG_STATUS"; }` + "\nnative_post_cutover_log_check\n", Env: []string{"LOG_STATUS=" + strconv.Itoa(code)}})

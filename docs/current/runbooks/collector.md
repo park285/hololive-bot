@@ -291,6 +291,8 @@ native a cutover·실패 복원(`ap-host-native-remote-apply.sh`)과 수동 roll
 
 native 배포는 root 소유 `/opt/hololive-bot/collector/cutover-recovery` guard를 원자적으로 선점하고 단계명·release·소유 shell/worker PID·종료 상태만 기록합니다. HUP/INT/TERM이 배포 shell에만 도착하면 실행 중 변경의 완료를 최대 5초 관찰합니다. worker의 정상 종료 상태와 완료 기록이 일치한 경계에서는 이전 runtime을 한 번 복원하고 129/130/143으로 끝납니다. 변경 명령이나 worker가 신호로 종료되거나 기록을 확인하지 못하면 `outcome_unknown`이며 자동 복원을 시작하지 않습니다. 복원 중 신호도 완료를 확인할 수 없으면 guard를 남깁니다. 최종 journal 조회·grep 실행 오류도 배포 실패이며 grep의 불일치 상태 1만 정상입니다.
 
+수동 rollback은 issuer를 다시 띄우기 전에 실패한 apply가 남긴 `90-native-window-<nonce>.conf` 링크를 지웁니다. 링크 대상이 `releases/<id>/native-observation/policy/<unit>.conf`인 것만 지우고, 지운 링크를 출력합니다. 다른 대상이나 일반 파일이면 지우지 않고 rollback을 멈춥니다. `outcome_unknown`으로 끝난 apply는 이 링크를 남기며, 링크의 `ConditionPathExists`가 이전 issuer의 기동을 건너뛰게 만듭니다.
+
 guard가 남으면 새 배포와 수동 rollback `--apply` 모두 거절합니다. 준비 중 실패와 복원 실패도 guard를 보존하며 rollback `--dry-run`은 기존 payload 진단에 사용할 수 있습니다. 운영 변경 승인을 받은 뒤 기록의 worker와 자식 process group, 잔존 systemd job 및 collector/issuer 상태를 확인하고 변경 완료 여부를 확정하십시오. PID는 재사용될 수 있으므로 PID 숫자만으로 다른 프로세스를 종료하지 않습니다. 5초 뒤 worker group에 TERM을 전달해도 신호를 무시하는 클라이언트나 daemon 작업의 종료를 보장하지 않습니다. 복구가 확정된 뒤에만 guard를 해제하고 필요한 rollback/fix-forward를 적용합니다. 새 release와 `previous`의 rollback 자료는 이 확인이 끝날 때까지 보존합니다.
 
 ### Osaka a: 원점 수용
@@ -300,6 +302,8 @@ Osaka의 일반 `--apply`는 최초 설치 명령이 아닙니다. kapu 빌드·
 일반 배포도 새 socket·issuer·collector의 이번 부팅 및 기동 완료 job·invocation 영수증을 남깁니다. 두 외부 관찰이 성공한 뒤 같은 nonce·current·revision·실행 세대를 재확인한 경우에만 새 release에 `accepted-window`를 게시합니다. 관찰 실패나 인계 중단 시에는 새 창 수용을 추정하거나 marker를 복사·작성하지 않습니다. 이 release의 창은 W3이며, W3에서 수용되어 `100.100.1.8:5433`에 직접 TLS로 접속 중인 원점만 대상으로 합니다. 정지 전에 host env와 실행 중 프로세스의 endpoint를 `100.100.1.8:5433`과 대조하는 검사가 다른 endpoint의 원점을 거부합니다. 창 이름이 다른 도구와 제품 checkout을 함께 쓰면 `ap-host-native-deploy.sh`가 전송 전에 거부합니다.
 
 원격 staging에서 root 소유 후보로 복사한 직후에도 전체 payload를 확인합니다. kapu에서 방금 빌드한 digest와 같아야 합니다. `accepted-window`가 먼저 생겨도 복구 guard가 남으면 미수용입니다. 실제 영수증과 남은 허가 시간을 확인한 뒤 guard를 `accepted-guard`로 넘깁니다. 인계 중단 시 남은 영수증과 후보를 보존하고 자동으로 다시 시도하지 않습니다.
+
+collector 재기동 뒤 결과 불명으로 끝난 창은 `RELEASE_ID=<current release> I_APPROVE_OSAKA_ACTIVE_ACTIVE_DEPLOY=true ap-host-native-deploy.sh osaka --recover <실패한 claim>`으로만 다시 엽니다. 도구 checkout은 이 경로가 있는 revision이고, 제품 checkout(`REPO_ROOT`, `AP_NATIVE_PRODUCT_REVISION`)은 current release를 만든 revision이어야 합니다. 원격은 다음을 모두 확인한 뒤에만 바꿉니다. guard가 그 claim·current release·`collector-restart` 단계·종료 상태 0·`outcome_unknown`만 담고 기록된 owner·worker 프로세스가 없어야 합니다. 창에 관찰·수용 기록이 없고, `previous`가 창의 수용된 원점이어야 합니다. host env와 세 unit 파일이 release 사본과 같고, collector가 current 실행 파일로 준비 상태여야 합니다. issuer와 socket은 job 없이 실패 또는 비활성이고, drop-in은 영구 정책과 그 claim의 창 링크뿐이어야 합니다. 확인이 끝나면 창 링크를 해제하고, 실패한 창과 guard를 `releases/<id>/native-observation-failed-<claim>`으로 옮깁니다(삭제·수기 작성 없음). 그다음 새 guard로 collector를 정지하고 issuer·socket·collector를 같은 release로 다시 기동합니다. 일반 배포와 같은 두 외부 관찰과 수용 단계를 거쳐야 `accepted-window`가 생깁니다. 회복 도중 실패하면 되돌릴 원점이 없으므로 새 guard에 `outcome_unknown`을 남기고 창을 막은 채 멈춥니다.
 
 수용 단계는 릴리스 경로에 의존하지 않는 고정 파일 `/etc/systemd/system/<unit>.d/90-native-window-permanent.conf`를 설치하고 `daemon-reload`로 적재를 확인한 뒤에만 릴리스를 가리키는 `90-native-window-<nonce>.conf` symlink를 제거합니다. 퇴역 release의 기동 차단은 유지하면서 오래된 release 디렉터리 정리가 막히지 않습니다. 실패 시에는 이전 release의 marker와 drop-in을 삭제하지 않습니다.
 

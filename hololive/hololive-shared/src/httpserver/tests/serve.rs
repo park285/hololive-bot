@@ -18,7 +18,7 @@ use tokio::time::Instant;
 
 use crate::exposition::Sources;
 use crate::health::Health;
-use crate::httpserver::serve::{resolve, settled};
+use crate::httpserver::serve::resolve;
 use crate::httpserver::{Bound, Extra, ReplyFuture, Router, RuntimeRoutes};
 use crate::settings::ServerSettings;
 
@@ -251,20 +251,6 @@ async fn a_vanished_idle_client_does_not_hold_shutdown_until_the_deadline() {
         started.elapsed()
     );
     drop(client);
-}
-
-#[tokio::test(start_paused = true)]
-async fn idle_settling_restarts_when_a_request_arrives_during_the_grace() {
-    let (active, observed) = tokio::sync::watch::channel(0_usize);
-    let started = Instant::now();
-    let settling = tokio::spawn(settled(observed, Duration::from_secs(1)));
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    active.send_replace(1);
-    tokio::time::sleep(Duration::from_millis(900)).await;
-    assert!(!settling.is_finished());
-    active.send_replace(0);
-    settling.await.expect("settled");
-    assert_eq!(started.elapsed(), Duration::from_millis(2500));
 }
 
 #[test]
