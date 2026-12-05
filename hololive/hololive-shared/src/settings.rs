@@ -1,4 +1,6 @@
+mod cache;
 mod envload;
+mod iris;
 mod logging;
 mod postgres;
 mod providers;

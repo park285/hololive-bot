@@ -11,14 +11,17 @@ name = "hololive_alarm_worker"
 path = "src/lib.rs"
 
 [dependencies]
+envutil.workspace = true
 hololive-shared.workspace = true
 http.workspace = true
+iris-client.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+workercontract.workspace = true
 
 [dev-dependencies]
 bytes.workspace = true

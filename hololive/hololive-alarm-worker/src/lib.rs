@@ -1,4 +1,5 @@
 pub mod advance;
+pub mod config;
 pub mod dispatch;
 pub mod eventgrade;
 pub mod keys;
