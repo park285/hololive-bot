@@ -6,8 +6,11 @@
 
 ## 미출시
 
+## r1.2.50 - 2026-12-05
+
 - **컨테이너에서 po-broker가 정지 신호를 받으면 exit 143으로 끝남:** po-broker는 worker를 멈춘 뒤 받은 신호를 자기에게 다시 보내 죽습니다. 그런데 컨테이너에서는 po-broker가 PID 1이라 커널이 이 신호를 무시하고, 신호 라이브러리의 `abort()` 폴백이 SIGSEGV로 끝나 Podman이 exit 139를 기록했습니다(r1.2.46부터 같음). kapu d와 중앙 c·b의 교체 도구는 issuer 정지를 exit 0이나 143으로만 증명하므로, Rust issuer를 컨테이너로 띄운 슬롯은 다음 정지를 증명하지 못합니다. 이제 PID 1이면 퇴역을 마친 뒤 `128+신호`(SIGTERM이면 143)로 끝나며, Go broker가 컨테이너에서 남기던 143과 같습니다. native(osaka)는 지금처럼 같은 신호로 죽습니다. issuer 아티팩트 빌드는 이미지를 컨테이너 init으로 띄워 정지시키고, exit 143이 아니면 실패합니다. migration이 없습니다. Fallback delta: none.
 - **중앙 c·b 교체가 r1.2.46 issuer의 exit 139 정지를 옛 세대 정지로 인정:** c·b에서 도는 r1.2.46 issuer(`08b79ee6`)는 위 결함 때문에 정지하면 exit 139로 끝납니다. 그래서 다음 c·b 교체의 quiesce가 옛 issuer 정지를 증명하지 못하고 멈춥니다. 옛 바이너리는 바꿀 수 없으므로, quiesce가 처음 멈추는 옛 issuer의 revision이 정확히 `08b79ee628434afcf41bfb6eb54387a24c55e656`일 때만 같은 invocation의 `failed/exit-code/139`와 Podman exit 139를 정지로 인정합니다. 다른 revision의 139와 재차단·보호 단계의 139는 지금처럼 거부합니다. migration이 없습니다. Fallback delta: 옛 issuer 정지 판정에 이 revision 한정 예외를 더했고 `deploy/quadlet/README.md`에 적었습니다. c·b가 이 예외를 담은 릴리스 이후 세대로 바뀌면 지웁니다.
+- **릴리스:** 루트 VERSION 1.2.50, hololive-api 1.2.42. migration이 없습니다. r1.2.49의 issuer는 컨테이너에서 정지를 증명하지 못해 kapu d를 r1.2.49로 교체하지 않았습니다. kapu d(`kapu-d-cutover.py`)를 이 릴리스로 교체합니다. osaka a는 native라 이 결함과 무관하므로 r1.2.49로 둡니다. 중앙 c와 b는 r1.2.46 세대로 두고 다음 교체 때 이 릴리스 이후 세대로 바꿉니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
 
 ## r1.2.49 - 2026-12-05
 
@@ -24,8 +27,3 @@
 
 - **issuer의 `po-broker`를 musl 정적 바이너리로 빌드:** r1.2.46·r1.2.47의 Rust `po-broker`는 glibc에 링크되어 스레드를 만들 때 `clone3`를 불렀습니다. osaka native issuer 유닛은 `SystemCallFilter`로 `clone3`를 막아 SIGSYS로 죽이므로 r1.2.47의 osaka a 전환이 issuer 기동에서 멈췄습니다(Go broker는 `clone`만 씀). 이제 `po-broker`를 `*-unknown-linux-musl` 정적 바이너리로 만들고, issuer rootfs에는 이전 Go 세대처럼 `passwd`·`group`만 더하며 glibc를 넣지 않습니다. rootfs manifest 생성·검증은 동적 링크(`PT_INTERP`) broker를 거부합니다. 유닛 내용과 seccomp 정책은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.48, hololive-api 1.2.40. migration이 없습니다. r1.2.47은 osaka a와 kapu d를 교체하지 못했습니다. osaka a(`ap-host-native-deploy.sh osaka --apply`)와 kapu d(`kapu-d-cutover.py`)를 이 릴리스로 교체합니다. 중앙 c와 b의 issuer는 podman 기본 seccomp 아래에서 r1.2.46 세대로 정상 동작하므로 다시 배포하지 않습니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
-
-## r1.2.47 - 2026-12-05
-
-- **collector 배포 도구가 Rust 세대를 받게 고침:** osaka native `--apply`는 호스트 env에서 release 경로 줄만 바꿀 수 있는데 r1.2.46이 Go 전용 줄(`GOMEMLIMIT`, `GOGC`, `GIN_MODE`)을 빼서 기준선 검사가 osaka 교체를 거부했습니다. 이 줄을 되돌렸습니다(Rust는 읽지 않음). 중앙 c의 `verify-pair`·`quiesce-verified`와 b staged 경로의 manifest 검사가 `go.goarch`만 읽어 Rust 세대를 거부하던 것도 `architecture`를 읽게 고쳤습니다. migration이 없습니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.47, hololive-api 1.2.39. migration이 없습니다. osaka a(`ap-host-native-deploy.sh osaka --apply`)와 kapu d(`kapu-d-cutover.py`)를 이 릴리스의 Rust collector로 교체합니다. 중앙 c와 b는 r1.2.46 Rust 세대로 이미 교체했고 다시 배포하지 않습니다. hololive-api와 hololive-alarm-worker는 바뀌지 않아 다시 배포하지 않습니다.
