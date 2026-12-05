@@ -28,6 +28,7 @@ workercontract.workspace = true
 bytes.workspace = true
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 [lints]
