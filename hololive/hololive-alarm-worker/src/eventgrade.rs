@@ -1,13 +1,13 @@
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::contracts::alarm::{
     EVENT_GRADE_BODY_LIMIT, EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
     EventType, Window,
 };
-use hololive_shared::httpserver::{Extra, Handler, Payload, Reply, ReplyFuture, json};
+use hololive_shared::httpserver::{Extra, Handler, Payload, Reply, ReplyFuture, Route, json};
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement};
 use hololive_shared::rfc3339::Timestamp;
 use http::request::Parts;
@@ -18,6 +18,7 @@ use time::OffsetDateTime;
 mod tests;
 
 const REGISTER: Statement = Statement::asset(include_str!("eventgrade/queries/register.sql"));
+const REGISTER_DEADLINE: Duration = Duration::from_secs(10);
 
 pub type RegisterFuture<'a> =
     Pin<Box<dyn Future<Output = Result<EventGradeResponse, RegisterError>> + Send + 'a>>;
@@ -54,17 +55,22 @@ impl std::error::Error for RegisterError {
 
 pub struct Repository {
     pool: Pool,
+    deadline: Duration,
 }
 
 impl Repository {
     pub const fn new(pool: Pool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            deadline: REGISTER_DEADLINE,
+        }
     }
 
     async fn persist(&self, request: &EventGradeRequest) -> Result<Option<Row>, postgres::Error> {
-        self.pool
-            .acquire()
-            .await?
+        let deadline = Instant::now() + self.deadline;
+        let mut lease = until(deadline, Box::pin(self.pool.acquire())).await?;
+        lease.set_deadline(deadline);
+        lease
             .query_opt(
                 &REGISTER,
                 &[
@@ -76,6 +82,15 @@ impl Repository {
             )
             .await
     }
+}
+
+async fn until<T>(
+    deadline: Instant,
+    acquire: impl Future<Output = Result<T, postgres::Error>>,
+) -> Result<T, postgres::Error> {
+    tokio::time::timeout_at(deadline.into(), acquire)
+        .await
+        .unwrap_or(Err(postgres::Error::DeadlineExceeded))
 }
 
 impl Register for Repository {
@@ -115,9 +130,10 @@ fn instant(row: &Row, index: usize) -> Result<Timestamp, RegisterError> {
 }
 
 pub fn routes(grades: Arc<dyn Register>) -> Extra {
-    Arc::new(move |parts: &Parts| -> Option<Handler> {
-        (parts.method == Method::POST && parts.uri.path() == EVENT_GRADE_PATH)
-            .then(|| handler(Arc::clone(&grades)))
+    Arc::new(move |parts: &Parts| -> Option<Route> {
+        (parts.method == Method::POST && parts.uri.path() == EVENT_GRADE_PATH).then(|| {
+            Route::new(handler(Arc::clone(&grades))).with_body_limit(EVENT_GRADE_BODY_LIMIT)
+        })
     })
 }
 
@@ -125,11 +141,19 @@ fn handler(grades: Arc<dyn Register>) -> Handler {
     Box::new(move |payload| -> ReplyFuture { Box::pin(respond(grades, payload)) })
 }
 
+fn decode(payload: &Payload) -> Option<EventGradeRequest> {
+    match payload {
+        Payload::Read(body) => EventGradeRequest::decode(body),
+        Payload::TooLarge => None,
+        Payload::Failed => {
+            tracing::warn!("event grade request body read failed");
+            None
+        }
+    }
+}
+
 async fn respond(grades: Arc<dyn Register>, payload: Payload) -> Reply {
-    let Some(request) = payload
-        .within(EVENT_GRADE_BODY_LIMIT)
-        .and_then(|body| EventGradeRequest::decode(&body))
-    else {
+    let Some(request) = decode(&payload) else {
         return json(
             StatusCode::BAD_REQUEST,
             &Envelope::failure("invalid_event_grade", "invalid event grade request"),

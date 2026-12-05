@@ -32,7 +32,7 @@ pub type Responder = Arc<dyn Fn() -> ReplyFuture + Send + Sync>;
 pub type ExpositionFuture = Pin<Box<dyn Future<Output = Vec<u8>> + Send>>;
 pub type Exposition = Arc<dyn Fn() -> ExpositionFuture + Send + Sync>;
 pub type Handler = Box<dyn FnOnce(Payload) -> ReplyFuture + Send>;
-pub type Extra = Arc<dyn Fn(&Parts) -> Option<Handler> + Send + Sync>;
+pub type Extra = Arc<dyn Fn(&Parts) -> Option<Route> + Send + Sync>;
 
 pub const MAX_BODY_BYTES: u64 = 1 << 20;
 
@@ -44,19 +44,31 @@ pub enum Payload {
 }
 
 impl Payload {
-    async fn read<B: Body>(body: B) -> Self {
-        match httputil::read_limited(body, MAX_BODY_BYTES).await {
+    async fn read<B: Body>(body: B, limit: u64) -> Self {
+        match httputil::read_limited(body, limit).await {
             Ok(bytes) => Self::Read(bytes),
             Err(ReadError::TooLarge { .. }) => Self::TooLarge,
             Err(ReadError::Body(_)) => Self::Failed,
         }
     }
+}
 
-    pub fn within(self, limit: usize) -> Option<Bytes> {
-        match self {
-            Self::Read(bytes) if bytes.len() <= limit => Some(bytes),
-            Self::Read(_) | Self::TooLarge | Self::Failed => None,
+pub struct Route {
+    handler: Handler,
+    body_limit: u64,
+}
+
+impl Route {
+    pub fn new(handler: Handler) -> Self {
+        Self {
+            handler,
+            body_limit: MAX_BODY_BYTES,
         }
+    }
+
+    #[must_use]
+    pub fn with_body_limit(self, body_limit: u64) -> Self {
+        Self { body_limit, ..self }
     }
 }
 
@@ -190,20 +202,20 @@ impl Router {
         {
             return reply;
         }
-        let Some((handler, guarded)) = self.route(parts) else {
+        let Some((route, guarded)) = self.route(parts) else {
             return not_found();
         };
         if guarded && let Some(rejected) = self.reject(&parts.headers) {
             return rejected;
         }
-        handler(Payload::read(body).await).await
+        (route.handler)(Payload::read(body, route.body_limit).await).await
     }
 
-    fn route(&self, parts: &Parts) -> Option<(Handler, bool)> {
+    fn route(&self, parts: &Parts) -> Option<(Route, bool)> {
         let find = |routes: &Option<Extra>| routes.as_ref().and_then(|routes| routes(parts));
         find(&self.internal)
-            .map(|handler| (handler, true))
-            .or_else(|| find(&self.extra).map(|handler| (handler, false)))
+            .map(|route| (route, true))
+            .or_else(|| find(&self.extra).map(|route| (route, false)))
     }
 
     async fn builtin(&self, parts: &Parts) -> Option<Reply> {

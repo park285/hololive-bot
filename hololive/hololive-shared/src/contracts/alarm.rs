@@ -6,7 +6,7 @@ use crate::rfc3339::Timestamp;
 mod tests;
 
 pub const EVENT_GRADE_PATH: &str = "/internal/alarm/event-grade";
-pub const EVENT_GRADE_BODY_LIMIT: usize = 1024;
+pub const EVENT_GRADE_BODY_LIMIT: u64 = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

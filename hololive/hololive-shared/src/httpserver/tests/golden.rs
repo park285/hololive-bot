@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::health::Health;
 use crate::httpserver::{
-    Extra, Handler, Metrics, Reply, ReplyFuture, Responder, Router, RuntimeRoutes, raw_json,
+    Extra, Handler, Metrics, Reply, ReplyFuture, Responder, Route, Router, RuntimeRoutes, raw_json,
 };
 use crate::secret::Secret;
 use crate::settings::LoggingSettings;
@@ -80,32 +80,34 @@ fn fixed(reply: Reply) -> Handler {
 }
 
 fn extra() -> Extra {
-    Arc::new(|parts: &Parts| -> Option<Handler> {
-        if parts.method != Method::GET {
-            return None;
+    Arc::new(|parts: &Parts| -> Option<Route> { fixture(parts).map(Route::new) })
+}
+
+fn fixture(parts: &Parts) -> Option<Handler> {
+    if parts.method != Method::GET {
+        return None;
+    }
+    match parts.uri.path() {
+        "/boom" => Some(Box::new(|_| -> ReplyFuture {
+            Box::pin(async { panic!("fixture panic") })
+        })),
+        "/plain" => {
+            let mut reply = Reply::new(Bytes::from_static(b"ok"));
+            reply.headers_mut().insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("text/plain; charset=utf-8"),
+            );
+            Some(fixed(reply))
         }
-        match parts.uri.path() {
-            "/boom" => Some(Box::new(|_| -> ReplyFuture {
-                Box::pin(async { panic!("fixture panic") })
-            })),
-            "/plain" => {
-                let mut reply = Reply::new(Bytes::from_static(b"ok"));
-                reply.headers_mut().insert(
-                    http::header::CONTENT_TYPE,
-                    http::HeaderValue::from_static("text/plain; charset=utf-8"),
-                );
-                Some(fixed(reply))
-            }
-            "/escape" => Some(fixed(crate::httpserver::json(
-                StatusCode::BAD_REQUEST,
-                &Escaped {
-                    error: "<a & b>",
-                    detail: "x",
-                },
-            ))),
-            _ => None,
-        }
-    })
+        "/escape" => Some(fixed(crate::httpserver::json(
+            StatusCode::BAD_REQUEST,
+            &Escaped {
+                error: "<a & b>",
+                detail: "x",
+            },
+        ))),
+        _ => None,
+    }
 }
 
 #[derive(Serialize)]
