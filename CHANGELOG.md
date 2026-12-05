@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **컨테이너에서 po-broker가 정지 신호를 받으면 exit 143으로 끝남:** po-broker는 worker를 멈춘 뒤 받은 신호를 자기에게 다시 보내 죽습니다. 그런데 컨테이너에서는 po-broker가 PID 1이라 커널이 이 신호를 무시하고, 신호 라이브러리의 `abort()` 폴백이 SIGSEGV로 끝나 Podman이 exit 139를 기록했습니다(r1.2.46부터 같음). kapu d와 중앙 c·b의 교체 도구는 issuer 정지를 exit 0이나 143으로만 증명하므로, Rust issuer를 컨테이너로 띄운 슬롯은 다음 정지를 증명하지 못합니다. 이제 PID 1이면 퇴역을 마친 뒤 `128+신호`(SIGTERM이면 143)로 끝나며, Go broker가 컨테이너에서 남기던 143과 같습니다. native(osaka)는 지금처럼 같은 신호로 죽습니다. issuer 아티팩트 빌드는 이미지를 컨테이너 init으로 띄워 정지시키고, exit 143이 아니면 실패합니다. migration이 없습니다. Fallback delta: none.
+
 ## r1.2.49 - 2026-12-05
 
 - **osaka native 배포의 저널 조회가 호스트 디스크를 포화시키던 문제:** 배포 창 관찰 루프는 2초마다 `journalctl`로 issuer 기동 이력과 기동·정지 기록을 읽었습니다. osaka(RAM 949MB, 저널 1.9GB, `read_ahead_kb=4096`)에서는 이 조회 한 번이 디스크에서 400MB~1GB를 읽어, 배포 내내 30~50MB/s 읽기가 이어지고 페이지 캐시가 밀려났습니다. 그 결과 전환 직후 issuer의 첫 mint가 8초 제한을 넘겼고(Go·Rust 세대 모두), r1.2.48에서는 재기동한 issuer가 90초 기동 마감을 넘겨 창이 `outcome_unknown`으로 끝났습니다. osaka에서 같은 조회 부하 두 개를 걸고 issuer를 띄우면 Go·Rust broker 모두 기동에 64~172초가 걸렸고, 바뀐 조회로 같은 부하를 걸면 7~11초였습니다. AP native 도구(배포 창, 원격 apply, completion check, 상태 스크립트)는 이제 `--since` 시각 이후 기록을 담을 수 있는 저널 파일(활성 파일과 그 시각 5분 전 이후에 수정된 보관 파일)만 `--file`로 읽습니다. osaka 실측에서 같은 조회가 13~38초·418MB~1.1GB에서 3초·2MB로 줄었고 결과는 같습니다. 상태 스크립트의 기본 조회 시작값 `10m`은 journalctl이 해석하지 못해 최근 신호가 늘 비어 있었으므로 `10 minutes ago`로 바꿨습니다. migration이 없습니다. Fallback delta: none.

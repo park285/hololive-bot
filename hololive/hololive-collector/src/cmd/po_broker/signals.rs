@@ -10,6 +10,9 @@ use tokio::task::JoinHandle;
 use super::ExitReporter;
 use crate::pobroker::{Broker, ExitReason};
 
+const NAMESPACE_INIT_PID: u32 = 1;
+const SIGNALED_EXIT_BASE: i32 = 128;
+
 pub(super) struct Watcher {
     task: JoinHandle<()>,
     raised: Arc<OnceLock<i32>>,
@@ -63,6 +66,9 @@ async fn interrupted(interrupt: Option<&mut Signal>) {
 }
 
 fn reraise(raised: i32) {
+    if std::process::id() == NAMESPACE_INIT_PID {
+        std::process::exit(SIGNALED_EXIT_BASE + raised);
+    }
     if emulate_default_handler(raised).is_err() {
         std::process::exit(1);
     }
