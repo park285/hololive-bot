@@ -58,13 +58,13 @@ fixture의 `cases`는 input, expected canonical UTF-8 text와 lowercase SHA-256�
 
 | Owner | Source | Responsibility |
 |---|---|---|
-| Collector core | `hololive/hololive-collector/internal/runtime/collection` | SQL에 의존하지 않는 job·target snapshot·수집 입력/결과·retry 값 |
-| Collector storage | `hololive/hololive-collector/internal/runtime/{joblease,sourceobservation}` | collection lease, observation publish, checkpoint |
+| Collector core | `hololive/hololive-collector/src/collection` | SQL에 의존하지 않는 job·target snapshot·수집 입력/결과·retry 값 |
+| Collector storage | `hololive/hololive-collector/src/{joblease,publish}`, SQL은 `internal/runtime/{joblease,sourceobservation}/queries` | collection lease, observation publish, checkpoint |
 | API | `hololive/hololive-api/internal/youtube/{sourceobservation,canonicalwrite}` | claim/consume, transaction 전용 canonical persist, retention |
 | API private reducers | `hololive/hololive-api/internal/youtube/reconcile`, `internal/youtube/community` | content/live/viewer/schedule/profile/photo와 community 처리 |
 | Upcoming candidate facts | `hololive/hololive-api/internal/youtube/sourceobservation/upcoming_candidate_facts_test.go`, `hololive/hololive-alarm-worker/internal/service/alarm/dispatchoutbox/upcoming_candidates_test.go` | consumer가 남기는 관측 시각·Premiere 사실과, 그 행을 읽는 worker 후보 종료·일정 변경 판정 |
 
-교차 DB 시험은 collector의 `testkit/sourceobservation`으로 실제 publisher를 호출하고 API consumer를 같은 module 안에서 실행합니다. alarm-worker는 consumer가 쓴 canonical 행을 SQL로 세워 자기 판정만 시험합니다. private fault hook을 공개하거나 runtime alias를 남기는 방식은 사용하지 않습니다. 저장소 루트에서 다음 owner 시험을 실행합니다.
+교차 DB 시험은 collector의 Go `testkit/sourceobservation`으로 publisher를 호출하고 API consumer를 같은 module 안에서 실행합니다. 이 Go publisher는 Rust collector와 같은 `internal/runtime/sourceobservation/queries`를 실행하며, API가 Rust로 옮겨질 때 함께 정리합니다. alarm-worker는 consumer가 쓴 canonical 행을 SQL로 세워 자기 판정만 시험합니다. private fault hook을 공개하거나 runtime alias를 남기는 방식은 사용하지 않습니다. 저장소 루트에서 다음 owner 시험을 실행합니다.
 
 ```bash
 go test ./hololive/hololive-shared/pkg/contracts/sourceobservation \
@@ -75,4 +75,4 @@ go test ./hololive/hololive-shared/pkg/contracts/sourceobservation \
   ./hololive/hololive-alarm-worker/internal/service/alarm/dispatchoutbox
 ```
 
-현재 collector는 Go로 유지한다. TypeScript collector는 언어 선호 때문에 도입하지 않는다. YouTube.js의 8개 kind가 실제 활성화된 뒤 helper RPC call 수·latency·CPU 또는 failure amplification이 material bottleneck이라는 동일 workload evidence가 있을 때만 검토한다. 그 검토 전에 Go와 TypeScript 양쪽이 이 fixture를 통과해야 한다.
+collector는 r1.2.46부터 Rust로 운영한다(`cargo test -p hololive-collector`). TypeScript collector는 언어 선호 때문에 도입하지 않는다. YouTube.js의 8개 kind가 실제 활성화된 뒤 helper RPC call 수·latency·CPU 또는 failure amplification이 material bottleneck이라는 동일 workload evidence가 있을 때만 검토한다. 그 검토 전에 Rust와 TypeScript 양쪽이 이 fixture를 통과해야 한다.
