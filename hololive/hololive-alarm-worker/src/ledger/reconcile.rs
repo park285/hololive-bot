@@ -100,7 +100,7 @@ fn stored(decision: &Decision) -> StoredError {
     )
 }
 
-async fn release<K: Kv>(kv: Arc<K>, keys: Vec<String>) -> Result<(), Unreleased> {
+pub async fn release<K: Kv>(kv: Arc<K>, keys: Vec<String>) -> Result<(), Unreleased> {
     let detached =
         tokio::spawn(async move { tokio::time::timeout(RELEASE_TIMEOUT, kv.delete(&keys)).await });
     match detached.await {

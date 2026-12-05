@@ -1,7 +1,10 @@
 use std::fmt::Write as _;
 
 pub mod identity;
+pub mod maintenance;
 pub mod payload;
+pub mod render;
+pub mod runner;
 
 fn hex(bytes: &[u8]) -> String {
     bytes
