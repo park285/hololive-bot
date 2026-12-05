@@ -11,7 +11,7 @@ use crate::pgrow::column;
 use hololive_shared::rfc3339::Timestamp;
 use serde::Serialize;
 use time::OffsetDateTime;
-use tokio::time::{MissedTickBehavior, interval_at, timeout};
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
 
 use super::helper::HelperError;
@@ -21,7 +21,7 @@ pub const COLLECTOR_ROLE: &str = "hololive_collector_c";
 const CYCLE: Duration = Duration::from_mins(1);
 const LEASE_TTL_MS: i32 = 60_000;
 const CUTOFFS_PER_CYCLE: i32 = 3;
-const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
+const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const REGIONS: [&str; 3] = ["jp", "us", "as"];
 
 const CLAIM_CATALOG: Statement = Statement::asset(include_str!(
@@ -69,7 +69,7 @@ pub enum RunError {
     InvalidCatalog,
     InvalidCutoff(String),
     Publish(String, postgres::Error),
-    Release(String, Option<postgres::Error>),
+    Release(String, postgres::Error),
     Released {
         cause: Box<Self>,
         release: Box<Self>,
@@ -97,8 +97,7 @@ impl fmt::Display for RunError {
                 )
             }
             Self::Publish(job, error) => write!(formatter, "publish {job}: {error}"),
-            Self::Release(job, Some(error)) => write!(formatter, "release {job}: {error}"),
-            Self::Release(job, None) => write!(formatter, "release {job}: timed out"),
+            Self::Release(job, error) => write!(formatter, "release {job}: {error}"),
             Self::Released { cause, release } => write!(formatter, "{cause}; {release}"),
             Self::Many(errors) => {
                 let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -162,7 +161,7 @@ impl<G: GameClient> Runner<G> {
         shutdown: &CancellationToken,
         helper_done: impl Future<Output = ()>,
     ) -> Result<(), RunError> {
-        let mut ticks = interval_at(tokio::time::Instant::now() + CYCLE, CYCLE);
+        let mut ticks = interval_at(Instant::now() + CYCLE, CYCLE);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut helper_done = std::pin::pin!(helper_done);
         loop {
@@ -198,34 +197,49 @@ impl<G: GameClient> Runner<G> {
         region: &str,
         shutdown: &CancellationToken,
     ) -> Result<(), RunError> {
-        let row = query_opt(
-            &self.pool,
-            &CLAIM_CATALOG,
-            &[&region, &self.owner, &LEASE_TTL_MS],
-        )
-        .await
-        .map_err(RunError::Claim)?;
-        let Some(row) = row else {
+        let Some(claim) = self.claim_catalog(region, shutdown).await? else {
             return Ok(());
         };
-        let claim = Lease::from_row(&row).map_err(RunError::Claim)?;
         let started = now_millis();
-        let response = match cancellable(shutdown, self.game.catalog(region)).await {
-            Ok(response) => response,
-            Err(error) => return Err(self.release_after(&claim, error).await),
-        };
+        let response = cancellable(shutdown, self.game.catalog(region), RunError::Collect).await;
+        let response = self.settle(&claim, response).await?;
         let observed = now_millis();
-        let Some(body) = catalog_body(region, response) else {
-            return Err(self.release_after(&claim, RunError::InvalidCatalog).await);
-        };
-        self.publish(&claim, Window { started, observed }, &body)
-            .await?;
-        if !body.conflicts.is_empty()
-            && let Err(error) = self.game.acknowledge(region, &body.conflicts).await
+        let body = catalog_body(region, response).ok_or(RunError::InvalidCatalog);
+        let body = self.settle(&claim, body).await?;
+        let publish = self.publish(&claim, Window { started, observed }, &body);
+        let published = cancellable(shutdown, Box::pin(publish), |error| {
+            RunError::Publish(claim.job_key.clone(), error)
+        })
+        .await;
+        self.settle(&claim, published).await?;
+        self.acknowledge(region, &body.conflicts).await;
+        Ok(())
+    }
+
+    async fn acknowledge(&self, region: &str, conflicts: &[String]) {
+        if !conflicts.is_empty()
+            && let Err(error) = self.game.acknowledge(region, conflicts).await
         {
             tracing::warn!(region, %error, "Event grade quarantine acknowledgement failed");
         }
-        Ok(())
+    }
+
+    async fn claim_catalog(
+        &self,
+        region: &str,
+        shutdown: &CancellationToken,
+    ) -> Result<Option<Lease>, RunError> {
+        let params: [&(dyn ToSql + Sync); 3] = [&region, &self.owner, &LEASE_TTL_MS];
+        let row = cancellable(
+            shutdown,
+            Box::pin(query_opt(&self.pool, &CLAIM_CATALOG, &params)),
+            RunError::Claim,
+        )
+        .await?;
+        row.as_ref()
+            .map(Lease::from_row)
+            .transpose()
+            .map_err(RunError::Claim)
     }
 
     async fn collect_cutoffs(
@@ -233,13 +247,14 @@ impl<G: GameClient> Runner<G> {
         region: &str,
         shutdown: &CancellationToken,
     ) -> Result<(), RunError> {
-        let rows = query(
-            &self.pool,
-            &CLAIM_CUTOFFS,
-            &[&region, &self.owner, &LEASE_TTL_MS, &CUTOFFS_PER_CYCLE],
+        let params: [&(dyn ToSql + Sync); 4] =
+            [&region, &self.owner, &LEASE_TTL_MS, &CUTOFFS_PER_CYCLE];
+        let rows = cancellable(
+            shutdown,
+            Box::pin(query(&self.pool, &CLAIM_CUTOFFS, &params)),
+            RunError::Claim,
         )
-        .await
-        .map_err(RunError::Claim)?;
+        .await?;
         let mut claims = Vec::with_capacity(rows.len());
         for row in &rows {
             claims.push(CutoffLease::from_row(region, row).map_err(RunError::Claim)?);
@@ -262,15 +277,18 @@ impl<G: GameClient> Runner<G> {
         claim: &CutoffLease,
         shutdown: &CancellationToken,
     ) -> Result<(), RunError> {
-        let response = match cancellable(shutdown, self.game.border(&claim.query)).await {
-            Ok(response) => response,
-            Err(error) => return Err(self.release_after(&claim.lease, error).await),
-        };
-        let Some((window, body)) = cutoff_body(&claim.query, response) else {
-            let invalid = RunError::InvalidCutoff(claim.query.chapter_id.clone());
-            return Err(self.release_after(&claim.lease, invalid).await);
-        };
-        self.publish(&claim.lease, window, &body).await
+        let border = self.game.border(&claim.query);
+        let response = cancellable(shutdown, border, RunError::Collect).await;
+        let response = self.settle(&claim.lease, response).await?;
+        let cutoff = cutoff_body(&claim.query, response)
+            .ok_or_else(|| RunError::InvalidCutoff(claim.query.chapter_id.clone()));
+        let (window, body) = self.settle(&claim.lease, cutoff).await?;
+        let publish = self.publish(&claim.lease, window, &body);
+        let published = cancellable(shutdown, Box::pin(publish), |error| {
+            RunError::Publish(claim.lease.job_key.clone(), error)
+        })
+        .await;
+        self.settle(&claim.lease, published).await.map(drop)
     }
 
     async fn publish(
@@ -278,7 +296,7 @@ impl<G: GameClient> Runner<G> {
         claim: &Lease,
         window: Window,
         body: &(impl Serialize + Sync + fmt::Debug),
-    ) -> Result<(), RunError> {
+    ) -> Result<Row, postgres::Error> {
         let params: [&(dyn ToSql + Sync); 6] = [
             &claim.job_key,
             &self.owner,
@@ -287,26 +305,24 @@ impl<G: GameClient> Runner<G> {
             &window.observed,
             &Json(body),
         ];
-        match query_one(&self.pool, &PUBLISH, &params).await {
-            Ok(_) => Ok(()),
-            Err(error) => {
-                let failed = RunError::Publish(claim.job_key.clone(), error);
-                Err(self.release_after(claim, failed).await)
-            }
+        query_one(&self.pool, &PUBLISH, &params).await
+    }
+
+    async fn settle<T>(&self, claim: &Lease, outcome: Result<T, RunError>) -> Result<T, RunError> {
+        match outcome {
+            Ok(value) => Ok(value),
+            Err(cause) => Err(self.release_after(claim, cause).await),
         }
     }
 
     async fn release_after(&self, claim: &Lease, cause: RunError) -> RunError {
         let params: [&(dyn ToSql + Sync); 3] = [&claim.job_key, &self.owner, &claim.epoch];
-        let failure = match timeout(RELEASE_TIMEOUT, query_one(&self.pool, &RELEASE, &params)).await
-        {
-            Ok(Ok(_)) => return cause,
-            Ok(Err(error)) => RunError::Release(claim.job_key.clone(), Some(error)),
-            Err(_) => RunError::Release(claim.job_key.clone(), None),
-        };
-        RunError::Released {
-            cause: Box::new(cause),
-            release: Box::new(failure),
+        match query_one(&self.pool, &RELEASE, &params).await {
+            Ok(_) => cause,
+            Err(error) => RunError::Released {
+                cause: Box::new(cause),
+                release: Box::new(RunError::Release(claim.job_key.clone(), error)),
+            },
         }
     }
 }
@@ -379,14 +395,15 @@ pub(super) fn cutoff_body(
     Some((window, body))
 }
 
-async fn cancellable<T>(
+async fn cancellable<T, E>(
     shutdown: &CancellationToken,
-    call: impl Future<Output = Result<T, HelperError>>,
+    call: impl Future<Output = Result<T, E>>,
+    failed: impl FnOnce(E) -> RunError,
 ) -> Result<T, RunError> {
     tokio::select! {
         biased;
         () = shutdown.cancelled() => Err(RunError::Cancelled),
-        result = call => result.map_err(RunError::Collect),
+        result = call => result.map_err(failed),
     }
 }
 
@@ -401,12 +418,18 @@ fn now_millis() -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
 }
 
+async fn bounded(pool: &Pool) -> Result<postgres::Lease, postgres::Error> {
+    let mut lease = pool.acquire().await?;
+    lease.set_deadline(std::time::Instant::now() + QUERY_TIMEOUT);
+    Ok(lease)
+}
+
 async fn query_one(
     pool: &Pool,
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
 ) -> Result<Row, postgres::Error> {
-    pool.acquire().await?.query_one(statement, params).await
+    bounded(pool).await?.query_one(statement, params).await
 }
 
 async fn query_opt(
@@ -414,7 +437,7 @@ async fn query_opt(
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
 ) -> Result<Option<Row>, postgres::Error> {
-    pool.acquire().await?.query_opt(statement, params).await
+    bounded(pool).await?.query_opt(statement, params).await
 }
 
 async fn query(
@@ -422,7 +445,7 @@ async fn query(
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
 ) -> Result<Vec<Row>, postgres::Error> {
-    pool.acquire().await?.query(statement, params).await
+    bounded(pool).await?.query(statement, params).await
 }
 
 #[cfg(test)]
