@@ -103,9 +103,6 @@ run_database_steps() (
         if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
             run_step "Provision test PostgreSQL" provision_integration_test_database
         fi
-        if [[ "${collector_in_scope}" == true ]]; then
-            run_step "collector production default JSON tests" bash ./scripts/ci/public-pr-go-gate.sh hololive/hololive-collector test-prod
-        fi
         run_go_tests
     fi
     check_integration_tests

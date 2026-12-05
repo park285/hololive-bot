@@ -26,7 +26,7 @@ use crate::runtime::infra::{DatabaseWait, open_database, start_helper, transport
 const METRICS_KEY: &str = "test-metrics-key";
 const FIXTURE_HELPER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/internal/runtime/youtubejs/testdata/fixture-helper.mjs"
+    "/src/youtubejs/testdata/fixture-helper.mjs"
 );
 
 fn env() -> Env {

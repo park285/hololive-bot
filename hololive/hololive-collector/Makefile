@@ -1,8 +1,6 @@
 GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 GOLANGCI_CONFIG ?= ../../.golangci.yml
-BINARY_NAME ?= collector
-ROOT ?= $(abspath $(CURDIR)/../..)
 
 .PHONY: lint
 lint:
@@ -16,19 +14,10 @@ fmt:
 test:
 	$(GO) test ./...
 
-.PHONY: test-prod
-test-prod:
-	$(ROOT)/scripts/ci/public-pr-go-gate.sh hololive/hololive-collector test-prod
-
 .PHONY: test-youtubejs
 test-youtubejs:
 	cd youtubejs && npm test
 
-.PHONY: build-portable
-build-portable:
-	mkdir -p bin
-	CGO_ENABLED=0 $(GO) build -trimpath -o bin/$(BINARY_NAME) ./cmd/runtime/$(BINARY_NAME)
-
 .PHONY: clean
 clean:
-	rm -rf bin/ coverage.out coverage.html
+	rm -rf coverage.out coverage.html

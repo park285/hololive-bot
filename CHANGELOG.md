@@ -16,6 +16,7 @@
 - **스케줄러 정지가 마감을 넘기면 작업 태스크를 중단함:** collector 스케줄러가 정지 마감 안에 끝나지 않으면 worker·discovery 태스크를 abort하고 끝나기를 기다린 뒤 실패를 돌려줍니다. 이전에는 실패를 돌려준 뒤에도 worker가 남아 DB 풀·helper 정리와 겹쳤습니다. 중단된 수집 리스는 만료 뒤 다시 획득됩니다. migration이 없습니다. Fallback delta: none.
 - **event grade DB 호출이 종료에 반응하고 마감을 가짐:** 카탈로그·컷오프 claim과 publish는 종료 신호를 받으면 곧바로 끝나고, 이미 claim한 리스는 반환합니다. event grade의 모든 쿼리는 5초 마감을 쓰며, 넘기면 서버에 취소를 요청합니다. 이전에는 종료 중에도 publish가 잠금이 풀리거나 `statement_timeout`(30초)에 걸릴 때까지 기다렸습니다. migration이 없습니다. Fallback delta: none.
 - **YouTube 게시 시각의 숫자 문자 참조가 넘치면 거부함:** `&#…;`·`&#x…;` 값이 32비트 범위를 넘으면 Go처럼 값이 감겨 다른 문자가 되지 않고 U+FFFD가 되므로, 그런 게시 시각은 파싱하지 않습니다. Go 구현과 의도적으로 다른 동작입니다. migration이 없습니다. Fallback delta: none.
+- **Go collector 코드를 지움:** r1.2.46부터 네 슬롯이 Rust collector·po-broker로 돌고 Go 세대로 되돌릴 계획이 없어, Go collector 실행 파일(`cmd/`)과 Rust로 옮긴 패키지(`internal/config`, `internal/runtime/{collectorruntime,eventgrade,holodexcollector,officialcollector,pobroker,providerhttp,youtubejs,youtubejscollector}`)를 지웠습니다. Rust가 읽는 SQL과 helper 시험 fixture는 Rust 모듈 아래(`src/{cmd/collector,eventgrade,publish,runtime/readiness}/queries`, `src/youtubejs/testdata`)로 옮겼습니다. hololive-api 교차 시험이 쓰는 Go `internal/runtime/{collecterr,collection,joblease,sourceobservation}`과 `testkit/sourceobservation`은 남깁니다. Go collector 전용 `test-prod` CI 단계와 skip 허용 목록도 지웠습니다. 실행 동작은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.51 - 2026-12-05
 

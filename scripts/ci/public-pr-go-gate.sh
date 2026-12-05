@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 usage() {
-  echo "usage: $0 <module> <tidy|vet|race|test-prod>" >&2
+  echo "usage: $0 <module> <tidy|vet|race>" >&2
   exit 2
 }
 
@@ -23,22 +23,13 @@ case "${module}" in
 esac
 
 case "${stage}" in
-  tidy|vet|race|test-prod)
+  tidy|vet|race)
     ;;
   *)
     echo "unsupported public PR stage: ${stage}" >&2
     exit 2
     ;;
 esac
-
-if [[ "${stage}" == "test-prod" ]]; then
-  if [[ "${module}" != "hololive/hololive-collector" ]]; then
-    echo "test-prod is only valid for hololive/hololive-collector" >&2
-    exit 2
-  fi
-  . "${SCRIPT_DIR}/python-runtime.sh"
-  repo_python_init
-fi
 
 module_dir="${ROOT_DIR}/${module}"
 
@@ -89,35 +80,5 @@ case "${stage}" in
     echo "[public-pr] module=${module} go test -race -p 2 -count=1 ./..."
     run_with_failure_tail "race tests" go test -race -p 2 -count=1 ./...
     run_with_failure_tail "non-race-only tests" bash "${SCRIPT_DIR}/go-test-nonrace.sh" ./...
-    ;;
-  test-prod)
-    export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-mod=readonly"
-    if [[ -n "${RUNNER_TEMP:-}" ]]; then
-      [[ "${RUNNER_TEMP}" == /* ]] || {
-        echo "RUNNER_TEMP must be an absolute path" >&2
-        exit 1
-      }
-      work_root="${RUNNER_TEMP}"
-      mkdir -p "${work_root}"
-    else
-      work_root="$(mktemp -d)"
-      trap 'rm -rf "${work_root}"' EXIT
-    fi
-    jsonl="${work_root}/collector-go-default-json.jsonl"
-    echo "[public-pr] module=${module} CGO_ENABLED=0 go test -json -count=1 ./..."
-    set +e
-    CGO_ENABLED=0 go test -json -count=1 ./... >"${jsonl}"
-    test_status=$?
-    "${CI_PYTHON_BIN}" "${ROOT_DIR}/scripts/ci/check-go-test-json.py" \
-      --input "${jsonl}" \
-      --require-pass \
-      --allow-skip-file "${ROOT_DIR}/scripts/ci/collector-test-skip-allowlist.txt"
-    json_status=$?
-    set -e
-    if [[ "${test_status}" -ne 0 || "${json_status}" -ne 0 ]]; then
-      echo "::error title=default JSON tests failed::module=${module} stage=${stage}"
-      tail -n 400 "${jsonl}" >&2
-      exit 1
-    fi
     ;;
 esac

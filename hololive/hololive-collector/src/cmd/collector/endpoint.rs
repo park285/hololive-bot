@@ -20,12 +20,10 @@ const CENTRAL_ADDRESS: &str = "100.100.1.8";
 const CENTRAL_TLS_PORT: i64 = 5433;
 const HOST_CA: &str = "/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem";
 const CONTAINER_CA: &str = "/run/hololive-bot/certs/postgres-ca.pem";
-const SESSION_LIMITS: Statement = Statement::asset(include_str!(
-    "../../../cmd/runtime/hololive-collector/queries/read_only_session_limits.sql"
-));
-const VERIFY_SESSION: Statement = Statement::asset(include_str!(
-    "../../../cmd/runtime/hololive-collector/queries/verify_database_session.sql"
-));
+const SESSION_LIMITS: Statement =
+    Statement::asset(include_str!("queries/read_only_session_limits.sql"));
+const VERIFY_SESSION: Statement =
+    Statement::asset(include_str!("queries/verify_database_session.sql"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckError {

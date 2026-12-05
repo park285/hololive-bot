@@ -15,9 +15,8 @@ use crate::collection::{
 use crate::pgrow::column;
 use crate::youtubejscollector::CursorReader;
 
-const LOAD_CONTRACT_GENERATIONS: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/collectorruntime/queries/load_contract_generations.sql"
-));
+const LOAD_CONTRACT_GENERATIONS: Statement =
+    Statement::asset(include_str!("queries/load_contract_generations.sql"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PublisherConfig {

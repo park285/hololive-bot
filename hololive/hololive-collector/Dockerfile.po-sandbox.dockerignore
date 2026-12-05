@@ -28,8 +28,6 @@
 !hololive/hololive-collector/Cargo.toml
 !hololive/hololive-collector/src/
 !hololive/hololive-collector/src/**
-!hololive/hololive-collector/cmd/
-!hololive/hololive-collector/cmd/**
 !hololive/hololive-collector/internal/
 !hololive/hololive-collector/internal/**
 !hololive/hololive-collector/po-sandbox/
