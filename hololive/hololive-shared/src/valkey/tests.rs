@@ -1,0 +1,263 @@
+use std::time::{Duration, SystemTime};
+
+use crate::holodex::{Limiter, SharedState};
+use crate::secret::Secret;
+use crate::testvalkey;
+
+use super::deadline::remaining_millis;
+use super::window::{sanitize, ttl_seconds};
+use super::{Config, Error, SharedDeadline, SlidingWindow, Valkey, unix_millis};
+
+fn unique(name: &str) -> String {
+    format!("test:{name}:{}", uuid::Uuid::new_v4())
+}
+
+async fn connect(db: i64) -> Valkey {
+    Valkey::connect(&testvalkey::config(db))
+        .await
+        .expect("test valkey")
+}
+
+async fn raw(valkey: &Valkey, args: &[&str]) -> redis::Value {
+    let mut command = redis::cmd(args[0]);
+    for arg in &args[1..] {
+        command.arg(*arg);
+    }
+    command
+        .query_async(&mut valkey.connection())
+        .await
+        .expect("raw command")
+}
+
+fn millis(at: SystemTime) -> i64 {
+    unix_millis(at)
+}
+
+#[tokio::test]
+async fn connections_use_tls_acl_credentials_and_the_selected_database() {
+    let key = unique("db");
+    let until = SystemTime::now() + Duration::from_secs(30);
+    let first = SharedDeadline::new(&connect(3).await);
+    let second = SharedDeadline::new(&connect(4).await);
+
+    first.extend(&key, until).await.expect("extend");
+
+    assert_eq!(
+        first.deadline(&key).await.expect("db 3").map(millis),
+        Some(millis(until))
+    );
+    assert_eq!(second.deadline(&key).await.expect("db 4"), None);
+}
+
+#[tokio::test]
+async fn connections_fail_closed_on_bad_credentials_or_untrusted_servers() {
+    let mut wrong_password = testvalkey::config(0);
+    wrong_password.password = Secret::new("not-the-password");
+    let directory = tempfile::tempdir().expect("tempdir");
+    let other_ca = directory.path().join("other.pem");
+    let key = rcgen::KeyPair::generate().expect("key");
+    let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    std::fs::write(&other_ca, params.self_signed(&key).expect("ca").pem()).expect("write ca");
+    let mut untrusted = testvalkey::config(0);
+    untrusted.tls_ca_file = other_ca.to_string_lossy().into_owned();
+    let mut plaintext = testvalkey::config(0);
+    plaintext.tls_ca_file = String::new();
+
+    for config in [wrong_password, untrusted, plaintext] {
+        assert!(Valkey::connect(&config).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn invalid_endpoint_configuration_is_rejected_before_dialing() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let empty = directory.path().join("empty.pem");
+    std::fs::write(&empty, "not a certificate").expect("write");
+    let both = Config {
+        socket_path: "/run/valkey.sock".to_owned(),
+        tls_ca_file: empty.to_string_lossy().into_owned(),
+        ..Config::default()
+    };
+    let no_certificates = Config {
+        host: "localhost".to_owned(),
+        port: 6379,
+        tls_ca_file: empty.to_string_lossy().into_owned(),
+        ..Config::default()
+    };
+
+    for config in [both, no_certificates] {
+        assert!(matches!(
+            Valkey::connect(&config).await,
+            Err(Error::Config(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn shared_deadlines_only_move_forward_and_expire_with_their_deadline() {
+    let valkey = connect(0).await;
+    let deadline = SharedDeadline::new(&valkey);
+    let key = unique("extend");
+    let now = SystemTime::now();
+    let later = now + Duration::from_secs(20);
+
+    deadline
+        .extend(&key, now + Duration::from_secs(10))
+        .await
+        .expect("first");
+    deadline
+        .extend(&key, now + Duration::from_secs(5))
+        .await
+        .expect("earlier");
+    let kept = deadline.deadline(&key).await.expect("read");
+    deadline.extend(&key, later).await.expect("later");
+    deadline
+        .extend(&key, now - Duration::from_secs(1))
+        .await
+        .expect("past");
+
+    assert_eq!(
+        kept.map(millis),
+        Some(millis(now + Duration::from_secs(10)))
+    );
+    assert_eq!(
+        deadline.deadline(&key).await.expect("read").map(millis),
+        Some(millis(later))
+    );
+    let redis::Value::Int(ttl) = raw(&valkey, &["PTTL", &key]).await else {
+        panic!("PTTL reply");
+    };
+    assert!((15_000..=20_000).contains(&ttl), "{ttl}");
+}
+
+#[tokio::test]
+async fn shared_circuits_open_once_and_report_their_deadline() {
+    let valkey = connect(0).await;
+    let deadline = SharedDeadline::new(&valkey);
+    let key = unique("open");
+    let until = SystemTime::now() + Duration::from_secs(30);
+
+    let first = deadline.open_once(&key, until).await.expect("first");
+    let second = deadline
+        .open_once(&key, until + Duration::from_secs(30))
+        .await
+        .expect("second");
+    let past = deadline
+        .open_once(&unique("past"), SystemTime::now() - Duration::from_secs(1))
+        .await
+        .expect("past");
+
+    assert!(first);
+    assert!(!second);
+    assert!(!past);
+    assert_eq!(
+        deadline.deadline(&key).await.expect("read").map(millis),
+        Some(millis(until))
+    );
+}
+
+#[tokio::test]
+async fn unreadable_deadlines_are_errors_not_absent_values() {
+    let valkey = connect(0).await;
+    let key = unique("malformed");
+    raw(&valkey, &["SET", &key, "soon", "EX", "30"]).await;
+
+    let result = SharedDeadline::new(&valkey).deadline(&key).await;
+
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn sliding_windows_deny_past_the_limit_until_the_oldest_entry_leaves() {
+    let valkey = connect(0).await;
+    let prefix = unique("window");
+    let limiter = SlidingWindow::with_host(&valkey, &prefix, "worker host").expect("limiter");
+    let window = Duration::from_millis(400);
+
+    let first = limiter
+        .allow("holodex:api:users:live", 2, window)
+        .await
+        .expect("1");
+    let second = limiter
+        .allow("holodex:api:users:live", 2, window)
+        .await
+        .expect("2");
+    let denied = limiter
+        .allow("holodex:api:users:live", 2, window)
+        .await
+        .expect("3");
+    tokio::time::sleep(denied.retry_after + Duration::from_millis(20)).await;
+    let reopened = limiter
+        .allow("holodex:api:users:live", 2, window)
+        .await
+        .expect("4");
+
+    assert!(first.allowed && second.allowed);
+    assert_eq!((first.current, second.current), (1, 2));
+    assert!(!denied.allowed);
+    assert_eq!(denied.current, 2);
+    assert!(denied.retry_after > Duration::ZERO && denied.retry_after <= window);
+    assert!(reopened.allowed);
+    let key = format!("{prefix}:holodex:api:users:live");
+    assert_eq!(raw(&valkey, &["EXISTS", &key]).await, redis::Value::Int(1));
+    let redis::Value::Array(members) = raw(&valkey, &["ZRANGE", &key, "0", "-1"]).await else {
+        panic!("ZRANGE reply");
+    };
+    assert!(members.iter().all(|member| matches!(
+        member,
+        redis::Value::BulkString(bytes) if String::from_utf8_lossy(bytes).contains(":worker_host:")
+    )));
+}
+
+#[tokio::test]
+async fn sliding_windows_reject_invalid_requests_without_touching_valkey() {
+    let valkey = connect(0).await;
+    let limiter = SlidingWindow::with_host(&valkey, "", "host").expect("limiter");
+
+    for (bucket, limit, window) in [
+        ("", 1, Duration::from_secs(1)),
+        ("bucket", 0, Duration::from_secs(1)),
+        ("bucket", 1, Duration::from_micros(10)),
+    ] {
+        assert!(limiter.allow(bucket, limit, window).await.is_err());
+    }
+    assert!(SlidingWindow::with_host(&valkey, "", "  ").is_err());
+}
+
+#[test]
+fn window_ttl_rounds_up_to_whole_seconds_like_go() {
+    let cases = [(1, 1), (1_000, 1), (1_001, 2), (5_000, 5)];
+
+    for (window_ms, seconds) in cases {
+        assert_eq!(
+            ttl_seconds(Duration::from_millis(window_ms)),
+            seconds,
+            "{window_ms}"
+        );
+    }
+}
+
+#[test]
+fn instance_ids_replace_characters_go_does_not_allow() {
+    assert_eq!(sanitize("pod/\u{3bb} host.local-1"), "pod___host.local-1");
+}
+
+#[test]
+fn deadline_ttls_round_to_the_nearest_millisecond_with_a_floor_of_one() {
+    let now = SystemTime::now();
+    let cases = [
+        (None, None),
+        (Some(0), None),
+        (Some(100), Some(1)),
+        (Some(1_499), Some(1)),
+        (Some(1_500), Some(2)),
+    ];
+
+    for (ahead_micros, expected) in cases {
+        let until = ahead_micros.map_or(now - Duration::from_secs(1), |micros| {
+            now + Duration::from_micros(micros)
+        });
+        assert_eq!(remaining_millis(until, now), expected, "{ahead_micros:?}");
+    }
+}

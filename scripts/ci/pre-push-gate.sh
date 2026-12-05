@@ -140,8 +140,9 @@ run_content_gates() {
   echo "[pre-push] formal verification (TLC, Lean)"
   bash scripts/ci/verify-tools.sh formal
   if inputs_changed Cargo.toml Cargo.lock clippy.toml rustfmt.toml rust-toolchain.toml deny.toml hololive \
-    scripts/ci/rust-gate.sh scripts/ci/lib/ephemeral-postgres.sh scripts/ci/cargo-clippy-gate.py; then
-    echo "[pre-push] Rust workspace (fmt, clippy, tests against ephemeral PostgreSQL)"
+    scripts/ci/rust-gate.sh scripts/ci/lib/ephemeral-postgres.sh scripts/ci/lib/ephemeral-valkey.sh \
+    scripts/ci/cargo-clippy-gate.py; then
+    echo "[pre-push] Rust workspace (fmt, clippy, tests against ephemeral PostgreSQL and Valkey)"
     bash scripts/ci/rust-gate.sh
   fi
 
