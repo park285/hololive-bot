@@ -10,6 +10,7 @@ mod fence;
 mod handoff;
 mod maintenance;
 mod publish;
+mod reconcile;
 mod redact;
 mod request;
 mod transition;
@@ -25,6 +26,7 @@ pub use maintenance::{Backlog, RETENTION_LOCK_KEY, Retention, Swept};
 pub use publish::{
     Delivery, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, PublishOutcome, Receipt,
 };
+pub use reconcile::{ReconcileError, Reconciled, Release};
 pub use redact::StoredError;
 pub use request::{Admitted, Draft, Route, SendRequest, Unit, reissued_client_request_id};
 pub use transition::{Disposition, Failure, Reissue, Requeue, Terminal};

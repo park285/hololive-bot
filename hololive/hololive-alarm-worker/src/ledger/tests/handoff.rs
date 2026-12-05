@@ -8,7 +8,7 @@ use crate::ledger::{
 
 const CLAIM_KEY: &str = "notified:claim:room-a:v1:0:live";
 
-async fn sent(fixture: &Fixture, worker: &Worker, leased: &Leased) {
+pub(super) async fn sent(fixture: &Fixture, worker: &Worker, leased: &Leased) {
     let unit = &leased.delivery.unit;
     let claimed = [leased.delivery.claim];
     let draft = Draft {
