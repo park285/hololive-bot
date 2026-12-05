@@ -76,7 +76,7 @@ pub fn options(max_conns: usize) -> Options {
             health_check_period: Duration::from_mins(1),
             acquire_ping_timeout: Duration::from_secs(1),
         },
-        startup_ping_timeout: Duration::from_secs(5),
+        startup_ping_timeout: Duration::from_secs(30),
         runtime_params: RuntimeParams::default(),
         cancel: Some(CancelPolicy {
             cancel_delay: Duration::ZERO,
