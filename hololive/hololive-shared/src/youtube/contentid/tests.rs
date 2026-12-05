@@ -1,6 +1,4 @@
-use hololive_shared::contracts::youtube::OutboxKind::{
-    self, CommunityPost, LiveStream, NewShort, NewVideo,
-};
+use crate::contracts::youtube::OutboxKind::{self, CommunityPost, LiveStream, NewShort, NewVideo};
 
 use super::LogicalKey;
 

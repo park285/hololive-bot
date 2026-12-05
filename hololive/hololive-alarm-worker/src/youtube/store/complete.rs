@@ -12,8 +12,8 @@ use super::{
     parsed,
 };
 use crate::youtube::LedgerStatus;
-use crate::youtube::contentid::logical_id;
 use crate::youtube::lifecycle::canonical;
+use hololive_shared::youtube::contentid::logical_id;
 
 const ADMIT_LOCK: Statement = Statement::asset(include_str!("../queries/handoff_admit_lock.sql"));
 const ADMIT: Statement = Statement::asset(include_str!("../queries/handoff_admit.sql"));

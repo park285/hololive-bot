@@ -12,10 +12,10 @@ use super::{
     ApplyError, ApplyOutcome, ApplyResult, Blocked, CommitAdjudication, Member, Store, StoreError,
     column, millis,
 };
-use crate::youtube::contentid::LogicalKey;
 use crate::youtube::lifecycle::{ReviveInput, RevivePolicy, Rule, evaluate_revive};
 use crate::youtube::resolver::{DeliverySnapshot, InvariantReason, Outcome, Owned, Resolution};
 use crate::youtube::{DeliveryStatus, LedgerStatus};
+use hololive_shared::youtube::contentid::LogicalKey;
 
 const STALE_SENDING: Statement =
     Statement::asset(include_str!("../queries/transition_stale_sending.sql"));

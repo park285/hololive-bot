@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 
 use super::Claimed;
 use crate::youtube::OutboxStatus;
-use crate::youtube::contentid::{self, Reason};
 use crate::youtube::store::{Delivery, TerminalResult, Tracking};
+use hololive_shared::youtube::contentid::{self, Reason};
 
 pub const DELIVERY_PATH: &str = "youtube_outbox_dispatcher";
 const TELEMETRY_SOURCE: &str = "outbox_final_result";

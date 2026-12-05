@@ -17,10 +17,10 @@ use super::scan::{Scan, Shared};
 use super::sessions::Sessions;
 use super::targets::Subscribers;
 use super::{Clock, Error};
-use crate::advance::Targets;
 use crate::config::RuntimeConfig;
 use crate::kv::Kv;
 use crate::ledger::{self, Notification};
+use hololive_shared::alarmtiming::Targets;
 
 #[cfg(test)]
 mod tests;

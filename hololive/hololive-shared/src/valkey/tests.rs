@@ -6,7 +6,9 @@ use crate::testvalkey;
 
 use super::deadline::remaining_millis;
 use super::window::{sanitize, ttl_seconds};
-use super::{Config, Error, SharedDeadline, SlidingWindow, Valkey, unix_millis};
+use super::{
+    Channel, Config, Error, SharedDeadline, Signal, Signaler, SlidingWindow, Valkey, unix_millis,
+};
 
 fn unique(name: &str) -> String {
     format!("test:{name}:{}", uuid::Uuid::new_v4())
@@ -383,5 +385,38 @@ async fn queues_pop_the_oldest_push_or_time_out() {
             .await
             .expect("pop again"),
         Some("second".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn wakeup_signals_push_once_per_guard_window_with_short_ttls() {
+    let valkey = connect(5).await;
+    let queue: &'static str = unique("wakeup").leak();
+    let guard: &'static str = format!("{queue}:guard").leak();
+    let signaler = Signaler::new(
+        &valkey,
+        Channel {
+            name: "test_delivery",
+            queue,
+            guard,
+        },
+    );
+    signaler.signal().await;
+    signaler.signal().await;
+    assert_eq!(signaler.count(Signal::Sent), 1);
+    assert_eq!(signaler.count(Signal::Suppressed), 1);
+    assert_eq!(int(&raw(&valkey, &["LLEN", queue]).await), 1);
+    let queue_ttl = int(&raw(&valkey, &["TTL", queue]).await);
+    let guard_ttl = int(&raw(&valkey, &["TTL", guard]).await);
+    assert!((1..=5).contains(&queue_ttl), "{queue_ttl}");
+    assert!((1..=3).contains(&guard_ttl), "{guard_ttl}");
+    let mut families = crate::exposition::Families::default();
+    signaler.export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
+    assert!(
+        rendered.contains(
+            r#"hololive_delivery_wakeup_signals_total{channel="test_delivery",result="sent"} 1"#
+        ),
+        "{rendered}"
     );
 }
