@@ -144,9 +144,6 @@ fi
 printf -v fixture_zeros '%064d' 0
 fixture_hex_old="${fixture_zeros//0/a}" fixture_hex_new="${fixture_zeros//0/b}"
 fixture_revision_old="${fixture_hex_old:0:40}" fixture_revision_new="${fixture_hex_new:0:40}"
-fixture_issuer_stop_exit=143
-if [[ -f "$fixture_root/issuer.stop-exit" ]]; then fixture_issuer_stop_exit="$(<"$fixture_root/issuer.stop-exit")"; fi
-if [[ -f "$fixture_root/old.revision" ]]; then fixture_revision_old="$(<"$fixture_root/old.revision")"; fi
 hex_of() { if [[ "$1" == old ]]; then printf '%s\n' "$fixture_hex_old"; else printf '%s\n' "$fixture_hex_new"; fi; }
 revision_of() { if [[ "$1" == old ]]; then printf '%s\n' "$fixture_revision_old"; else printf '%s\n' "$fixture_revision_new"; fi; }
 fixture_exit_status() {
@@ -640,7 +637,7 @@ systemctl() {
         if [[ "$fixture_case" == *stop_stale_job && "$kind" == issuer ]]; then at=0; fi
         printf '%s %s\n' "$(<"$fixture_root/$kind.invocation")" "$at" > "$fixture_root/$2.stopping"
       fi
-      if [[ "$kind" == issuer && "$mode" == quiesce ]]; then printf '%s\n' "$fixture_issuer_stop_exit" > "$fixture_root/issuer.exit"; fi
+      if [[ "$kind" == issuer && "$mode" == quiesce ]]; then printf '143\n' > "$fixture_root/issuer.exit"; fi
       if [[ "$fixture_case" == *collector_143 && "$kind" == collector ]]; then printf '143\n' > "$fixture_root/collector.exit"; fi
       if [[ "$kind" == issuer ]]; then cid=4; fi
       if [[ -f "$fixture_root/staged-pair" && -f "$fixture_root/$kind.cid" ]]; then cid="$(<"$fixture_root/$kind.cid")"; fi
