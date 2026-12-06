@@ -519,6 +519,7 @@ func TestStoreAutoConfirmAllowsSharedWeekBoundary(t *testing.T) {
 			require.NoError(t, err)
 
 			starts := map[int64]time.Time{101: date(t, "2026-11-09"), 102: date(t, "2026-11-15")}
+
 			for _, id := range []int64{tc.first, tc.second} {
 				start := starts[id]
 				coverage, _, err := store.AutoConfirm(ctx, id, 1, start, start.AddDate(0, 0, 6))
