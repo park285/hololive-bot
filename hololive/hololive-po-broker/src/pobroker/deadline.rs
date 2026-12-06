@@ -13,22 +13,23 @@ use super::reply::Delivery;
 const HEADER_LIMIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Phase {
+enum ReadPhase {
+    Idle,
     Head {
         since: Instant,
         line: bool,
         lines: bool,
     },
-    Body {
-        write_until: Instant,
-        replied: bool,
-    },
+    Body,
 }
 
 pub(super) struct DeadlineIo<S> {
     stream: S,
-    phase: Phase,
-    timer: Pin<Box<Sleep>>,
+    read: ReadPhase,
+    write: Option<Instant>,
+    wrote: bool,
+    read_timer: Pin<Box<Sleep>>,
+    write_timer: Pin<Box<Sleep>>,
     delivery: Arc<Delivery>,
 }
 
@@ -37,8 +38,11 @@ impl<S> DeadlineIo<S> {
         let now = Instant::now();
         Self {
             stream,
-            phase: head(now),
-            timer: Box::pin(sleep_until(now + HEADER_LIMIT)),
+            read: head(now),
+            write: None,
+            wrote: false,
+            read_timer: Box::pin(sleep_until(now + HEADER_LIMIT)),
+            write_timer: Box::pin(sleep_until(now + OPERATION_LIMIT)),
             delivery,
         }
     }
@@ -47,24 +51,22 @@ impl<S> DeadlineIo<S> {
         if data.is_empty() {
             return;
         }
-        if matches!(self.phase, Phase::Body { replied: true, .. }) {
-            self.phase = head(Instant::now());
+        if matches!(self.read, ReadPhase::Idle) {
+            self.read = head(Instant::now());
         }
-        let Phase::Head {
+        let ReadPhase::Head {
             since,
             mut line,
             mut lines,
-        } = self.phase
+        } = self.read
         else {
             return;
         };
         for byte in data {
             match byte {
                 b'\n' if !line && lines => {
-                    self.phase = Phase::Body {
-                        write_until: Instant::now() + OPERATION_LIMIT,
-                        replied: false,
-                    };
+                    self.read = ReadPhase::Body;
+                    self.write = Some(Instant::now() + OPERATION_LIMIT);
                     return;
                 }
                 b'\n' => {
@@ -75,36 +77,51 @@ impl<S> DeadlineIo<S> {
                 _ => line = true,
             }
         }
-        self.phase = Phase::Head { since, line, lines };
+        self.read = ReadPhase::Head { since, line, lines };
     }
 
-    fn deadline(&self, writing: bool) -> Option<Instant> {
-        match self.phase {
-            Phase::Head { since, .. } if !writing => Some(since + HEADER_LIMIT),
-            Phase::Body { write_until, .. } if writing => Some(write_until),
-            _ => None,
+    fn read_deadline(&self) -> Option<Instant> {
+        match self.read {
+            ReadPhase::Head { since, .. } => Some(since + HEADER_LIMIT),
+            ReadPhase::Idle | ReadPhase::Body => None,
         }
     }
 
-    fn expired(&mut self, cx: &mut Context<'_>, writing: bool) -> bool {
-        let Some(deadline) = self.deadline(writing) else {
+    fn arm_write_deadline(&mut self) -> Instant {
+        *self
+            .write
+            .get_or_insert_with(|| Instant::now() + OPERATION_LIMIT)
+    }
+
+    fn read_expired(&mut self, cx: &mut Context<'_>) -> bool {
+        let Some(deadline) = self.read_deadline() else {
             return false;
         };
-        if self.timer.deadline() != deadline {
-            self.timer.as_mut().reset(deadline);
+        if self.read_timer.deadline() != deadline {
+            self.read_timer.as_mut().reset(deadline);
         }
-        self.timer.as_mut().poll(cx).is_ready()
+        self.read_timer.as_mut().poll(cx).is_ready()
     }
 
-    const fn wrote(&mut self) {
-        if let Phase::Body { replied, .. } = &mut self.phase {
-            *replied = true;
+    fn write_expired(&mut self, cx: &mut Context<'_>) -> bool {
+        let Some(deadline) = self.write else {
+            return false;
+        };
+        if self.write_timer.deadline() != deadline {
+            self.write_timer.as_mut().reset(deadline);
+        }
+        self.write_timer.as_mut().poll(cx).is_ready()
+    }
+
+    const fn record_write(&mut self, bytes: usize) {
+        if bytes > 0 {
+            self.wrote = true;
         }
     }
 }
 
-const fn head(since: Instant) -> Phase {
-    Phase::Head {
+const fn head(since: Instant) -> ReadPhase {
+    ReadPhase::Head {
         since,
         line: false,
         lines: false,
@@ -128,7 +145,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for DeadlineIo<S> {
                 this.observe(&buf.filled()[before..]);
                 Poll::Ready(Ok(()))
             }
-            Poll::Pending if this.expired(cx, false) => Poll::Ready(Err(timed_out())),
+            Poll::Pending if this.read_expired(cx) => Poll::Ready(Err(timed_out())),
             other => other,
         }
     }
@@ -141,18 +158,15 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for DeadlineIo<S> {
         data: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        if this
-            .deadline(true)
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
+        if Instant::now() >= this.arm_write_deadline() {
             return Poll::Ready(Err(timed_out()));
         }
         match Pin::new(&mut this.stream).poll_write(cx, data) {
             Poll::Ready(Ok(written)) => {
-                this.wrote();
+                this.record_write(written);
                 Poll::Ready(Ok(written))
             }
-            Poll::Pending if this.expired(cx, true) => Poll::Ready(Err(timed_out())),
+            Poll::Pending if this.write_expired(cx) => Poll::Ready(Err(timed_out())),
             other => other,
         }
     }
@@ -163,18 +177,15 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for DeadlineIo<S> {
         bufs: &[io::IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        if this
-            .deadline(true)
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
+        if Instant::now() >= this.arm_write_deadline() {
             return Poll::Ready(Err(timed_out()));
         }
         match Pin::new(&mut this.stream).poll_write_vectored(cx, bufs) {
             Poll::Ready(Ok(written)) => {
-                this.wrote();
+                this.record_write(written);
                 Poll::Ready(Ok(written))
             }
-            Poll::Pending if this.expired(cx, true) => Poll::Ready(Err(timed_out())),
+            Poll::Pending if this.write_expired(cx) => Poll::Ready(Err(timed_out())),
             other => other,
         }
     }
@@ -186,8 +197,11 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for DeadlineIo<S> {
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         let flushed = Pin::new(&mut this.stream).poll_flush(cx);
-        if matches!(flushed, Poll::Ready(Ok(()))) {
+        if matches!(flushed, Poll::Ready(Ok(()))) && this.wrote {
             this.delivery.confirm();
+            this.wrote = false;
+            this.write = None;
+            this.read = ReadPhase::Idle;
         }
         flushed
     }

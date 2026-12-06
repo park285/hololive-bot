@@ -201,21 +201,25 @@ fn transport_error(action: &str, error: &(dyn StdError + 'static)) -> CollectErr
 }
 
 fn transport_class(error: &(dyn StdError + 'static)) -> Transport {
-    let mut links = collecterr::chain(error);
-    if links.any(timed_out) {
-        return Transport::Timeout;
+    let mut tls = false;
+    let mut incomplete_body = false;
+    let mut connect = false;
+    let mut denied = false;
+    for link in collecterr::chain(error) {
+        if timed_out(link) {
+            return Transport::Timeout;
+        }
+        tls |= tls_failure(link);
+        incomplete_body |= incomplete(link);
+        connect |= link
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_connect);
+        denied |= permission_denied(link);
     }
-    if collecterr::chain(error).any(tls_failure) {
+    if tls {
         return Transport::Unclassified;
     }
-    if collecterr::is_transient(error) || collecterr::chain(error).any(incomplete) {
-        return Transport::Transient;
-    }
-    let connect = collecterr::chain(error).any(|link| {
-        link.downcast_ref::<reqwest::Error>()
-            .is_some_and(reqwest::Error::is_connect)
-    });
-    if connect && !collecterr::chain(error).any(permission_denied) {
+    if collecterr::is_transient(error) || incomplete_body || (connect && !denied) {
         return Transport::Transient;
     }
     Transport::Unclassified
