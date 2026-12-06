@@ -1,13 +1,13 @@
-use super::Photo;
-use super::canvas::{Canvas, Medallion, Tint, drop};
-use super::color::{Rgba, hex, hsl, rgba};
-use super::geom::{Pt, Rect, circle, rect};
 use super::layout::{
     Pill, RowStyle, SlotPaint, TableRow, TableSpec, draw_table_slots, fit_week, layout_off, pill,
 };
-use super::num::trunc;
 use super::prepare::{DOW_KO, Day, View, weekday};
-use super::text::{Face, center, left, right, tracked, txt};
+use crate::Photo;
+use crate::draw::canvas::{Canvas, Medallion, Tint, drop};
+use crate::draw::color::{Rgba, hex, hsl, rgba};
+use crate::draw::geom::{Pt, Rect, circle, rect};
+use crate::draw::num::trunc;
+use crate::draw::text::{Face, center, left, right, tracked, txt};
 
 struct Pal {
     accent: Rgba,

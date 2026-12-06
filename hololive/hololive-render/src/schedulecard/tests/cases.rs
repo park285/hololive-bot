@@ -1,6 +1,7 @@
 use time::{Date, Month, PrimitiveDateTime, Time};
 
-use crate::schedulecard::{Card, Format, Item, Photo, Status};
+use crate::Photo;
+use crate::schedulecard::{Card, Format, Item, Status};
 
 pub fn date(d: u8) -> Date {
     Date::from_calendar_date(2026, Month::January, d).expect("valid test date")

@@ -8,13 +8,12 @@ publish.workspace = true
 
 [dependencies]
 icu_normalizer.workspace = true
+image-webp.workspace = true
 jpeg-encoder.workspace = true
+png.workspace = true
 skrifa.workspace = true
 time.workspace = true
 tiny-skia.workspace = true
-
-[dev-dependencies]
-png.workspace = true
 zune-jpeg.workspace = true
 
 [lints]

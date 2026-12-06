@@ -1,12 +1,12 @@
 use super::{CYAN, P, Style, antenna_pin, signal_bars, table};
-use crate::schedulecard::canvas::{Canvas, Tint, drop};
-use crate::schedulecard::color::{Rgba, hex, rgba};
-use crate::schedulecard::geom::{Arc, Rect, Shape, dash, deg, pt, rect};
+use crate::draw::canvas::{Canvas, Tint, drop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{Arc, Rect, Shape, dash, deg, pt, rect};
+use crate::draw::text::{Face, tracked};
 use crate::schedulecard::layout::{Pill, pill};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_rocket, pose, puffy_star, sparkle};
 use crate::schedulecard::sopia::{name as sopia_name, porthole, sky};
-use crate::schedulecard::text::{Face, tracked};
 use std::f64::consts::PI;
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {

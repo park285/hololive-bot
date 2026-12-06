@@ -1,7 +1,7 @@
 use super::{DarkInks, Style, WHITE, dark_title, table};
-use crate::schedulecard::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
-use crate::schedulecard::color::{Rgba, hex, rgba};
-use crate::schedulecard::geom::{Rect, circle, deg, line, pt, rect};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{Rect, circle, deg, line, pt, rect};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{checker, draw_flame, pose, wafu_cloud_line};
 

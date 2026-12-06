@@ -2,13 +2,13 @@ use time::Duration;
 
 use super::cases;
 use super::week::{planned, week};
+use crate::draw::text::{Fallback, FontSet, Fonts};
 use crate::schedulecard::layout::TimeKind;
 use crate::schedulecard::orbit_layout::{
     BOTTOM, CLOCK_TEXT, DETAIL_TEXT, Group, Page, RIGHT, Row, TITLE_TEXT, TITLE_X, TOP, layout,
     pieces, wrap,
 };
 use crate::schedulecard::prepare::prepare_week;
-use crate::schedulecard::text::{FontSet, Fonts};
 use crate::schedulecard::{Card, Item, RenderError, Status, Template};
 
 fn check_widths(f: &Fonts<'_>, r: &Row) {
@@ -50,7 +50,7 @@ fn check_group(f: &Fonts<'_>, g: &Group, top: f64) {
 
 fn pages(card: &Card) -> Vec<Page> {
     let set = FontSet::load().expect("fonts");
-    let f = Fonts::new(&set);
+    let f = Fonts::new(&set, Fallback::ScheduleCard);
     let v = prepare_week(card, &|c| f.covers(c), Template::Orbit).expect("prepare");
     let pages = layout(&pieces(&f, &v.days));
     for p in &pages {
@@ -117,7 +117,7 @@ fn poster_order_and_post_replacements_are_kept() {
 #[test]
 fn wrap_breaks_after_clauses_and_between_words() {
     let set = FontSet::load().expect("fonts");
-    let f = Fonts::new(&set);
+    let f = Fonts::new(&set, Fallback::ScheduleCard);
     for (left, right) in [
         ("H3 로켓 10호기 ·", "MMX 발사 같이 보기"),
         ("Summer", "Festival"),
@@ -134,7 +134,7 @@ fn wrap_breaks_after_clauses_and_between_words() {
 #[test]
 fn wrap_terminates_on_narrow_or_non_positive_limits() {
     let set = FontSet::load().expect("fonts");
-    let f = Fonts::new(&set);
+    let f = Fonts::new(&set, Fallback::ScheduleCard);
     for limits in [(0.0, 0.0), (-10.0, -5.0), (1.0, 1.0)] {
         assert_eq!(
             wrap(&f, TITLE_TEXT, "가나다", limits),

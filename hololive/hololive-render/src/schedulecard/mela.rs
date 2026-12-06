@@ -1,16 +1,16 @@
-use super::Photo;
-use super::canvas::{Canvas, Linear, Medallion, Tint, stop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{
-    Affine, Pt, Rect, Shape, circle, dash, deg, mv, outline, place, poly, pt, rect, xf,
-};
 use super::layout::{
     TimeKind, TitleBlock, TitleLimits, layout_off, layout_title, mark_ink, time_label,
 };
-use super::num::float;
 use super::prepare::{DOW_KO, Day, Slot, View, fit_folded, weekday};
 use super::shapes::{checker, draw_flame, pose, puffy_star, seigaiha, sparkle};
-use super::text::{Face, Fonts, Txt, right, tracked, txt};
+use crate::Photo;
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{
+    Affine, Pt, Rect, Shape, circle, dash, deg, mv, outline, place, poly, pt, rect, xf,
+};
+use crate::draw::num::float;
+use crate::draw::text::{Face, Fonts, Txt, right, tracked, txt};
 
 pub struct Pal {
     pub navy: Rgba,
