@@ -10,11 +10,12 @@ use super::{
     Applied, ApplyError, ApplyOutcome, ApplyResult, Blocked, Delivery, Outbox, Store, StoreError,
     by_id, millis,
 };
-use crate::youtube::lifecycle::{Due, canonical};
+use crate::youtube::lifecycle::Due;
 use crate::youtube::resolver::{Outcome, Owned, Resolution, ResolutionKind};
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 use hololive_shared::youtube::contentid::LogicalKey;
 use hololive_shared::youtube::hex;
+use hololive_shared::youtube::timestamp::canonical;
 
 const CLAIM_PENDING_TEMPLATE: &str = include_str!("../queries/transition_claim_pending.sql");
 const READY_PREDICATE: &str = include_str!("../queries/delivery_ready_predicate.sql");

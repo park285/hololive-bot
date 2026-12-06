@@ -4,9 +4,10 @@ use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::youtube::OutboxKind;
 
-use super::lifecycle::{RowSnapshot, canonical};
+use super::lifecycle::RowSnapshot;
 use super::{DeliveryStatus, LedgerStatus};
 use hololive_shared::youtube::contentid::LogicalKey;
+use hololive_shared::youtube::timestamp::canonical;
 
 #[cfg(test)]
 mod tests;
