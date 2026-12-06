@@ -1,0 +1,156 @@
+use super::{SourceError, Sources, decode_status_page, https_host, path_escape, query_escape};
+use crate::admin::scheduleposter::tests::harness::go_testdata;
+use crate::admin::scheduleposter::tests::server::{Reply, serve};
+use crate::scheduleposter::ImageType;
+
+type HostCase = (&'static str, Option<&'static str>);
+
+const HOSTS: [HostCase; 15] = [
+    ("https://pbs.twimg.com/a.jpg", Some("pbs.twimg.com")),
+    ("https://pbs.twimg.com:443/a.jpg", Some("pbs.twimg.com:443")),
+    ("https://PBS.twimg.com/a.jpg", Some("PBS.twimg.com")),
+    ("https://@pbs.twimg.com/a.jpg", None),
+    ("https://user@pbs.twimg.com/a", None),
+    ("HTTPS://pbs.twimg.com/a", Some("pbs.twimg.com")),
+    ("http://pbs.twimg.com/a", None),
+    ("https:///a", Some("")),
+    ("https://pbs.twimg.com", Some("pbs.twimg.com")),
+    ("https://pbs.twimg.com?x=1", Some("pbs.twimg.com")),
+    ("https://pbs.twimg.com#f", Some("pbs.twimg.com")),
+    ("https://[::1]:8443/a", Some("[::1]:8443")),
+    ("https://pbs.twimg.com:/a", Some("pbs.twimg.com:")),
+    ("https://a b/x", None),
+    ("pbs.twimg.com/a", None),
+];
+
+#[test]
+fn https_host_reads_the_host_as_written_like_go() {
+    let cases = HOSTS;
+    for (raw, want) in cases {
+        assert_eq!(https_host(raw).as_deref(), want, "{raw}");
+    }
+}
+
+type EscapeCase = (&'static str, &'static str, &'static str);
+
+const ESCAPES: [EscapeCase; 6] = [
+    (
+        "2054825907916054528",
+        "2054825907916054528",
+        "2054825907916054528",
+    ),
+    ("a,b;c/d?e", "a%2Cb%3Bc%2Fd%3Fe", "a%2Cb%3Bc%2Fd%3Fe"),
+    ("$&+:=@-_.~", "$&+:=@-_.~", "%24%26%2B%3A%3D%40-_.~"),
+    ("sp ace", "sp%20ace", "sp+ace"),
+    ("한글", "%ED%95%9C%EA%B8%80", "%ED%95%9C%EA%B8%80"),
+    ("%x", "%25x", "%25x"),
+];
+
+#[test]
+fn escapes_match_go_url_path_and_query_escaping() {
+    let cases = ESCAPES;
+    for (raw, path, query) in cases {
+        assert_eq!(path_escape(raw), path, "{raw}");
+        assert_eq!(query_escape(raw), query, "{raw}");
+    }
+}
+
+#[test]
+fn requests_and_redirects_stay_on_the_allowed_https_hosts() {
+    let sources = Sources::new().expect("sources");
+    for (raw, want) in [
+        ("https://pbs.twimg.com/media/a.jpg", true),
+        ("https://api.fxtwitter.com/2/profile", true),
+        ("https://yt3.ggpht.com/a", true),
+        ("https://i.ytimg.com/vi/a/maxresdefault.jpg", true),
+        ("https://pbs.twimg.com:8443/a", false),
+        ("http://pbs.twimg.com/a", false),
+        ("https://example.com/a", false),
+        ("https://user@pbs.twimg.com/a", false),
+    ] {
+        assert_eq!(sources.http.policy().check_str(raw).is_ok(), want, "{raw}");
+    }
+}
+
+#[test]
+fn status_pages_decode_the_go_fixtures() {
+    let page =
+        decode_status_page(&std::fs::read(go_testdata("statuses_page1.json")).expect("page"))
+            .expect("decode");
+    assert!(!page.results.is_empty());
+    assert_eq!(page.cursor.bottom, "page2");
+    assert!(
+        decode_status_page(b"null")
+            .expect("null page")
+            .results
+            .is_empty()
+    );
+    assert!(matches!(
+        decode_status_page(b"{"),
+        Err(SourceError::Decode(_))
+    ));
+}
+
+#[tokio::test]
+async fn statuses_go_through_the_escaped_endpoint() {
+    let server = serve(|seen| {
+        if seen.path().starts_with("/api.fxtwitter.com/") {
+            Reply::json(200, r#"{"results":[],"cursor":{"bottom":""}}"#)
+        } else {
+            Reply::json(404, "")
+        }
+    })
+    .await;
+    let sources = Sources::rewritten(&server.url);
+    sources
+        .statuses("2054825907916054528", "a b,c")
+        .await
+        .expect("statuses");
+    let seen = server.seen();
+    assert_eq!(seen[0].method, "GET");
+    assert_eq!(
+        seen[0].uri,
+        "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?cursor=a+b%2Cc"
+    );
+    assert_eq!(
+        seen[0].header("user-agent"),
+        Some("hololive-bot-schedule-poster")
+    );
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[tokio::test]
+async fn images_come_only_from_poster_hosts_and_must_be_images() {
+    let server = serve(|seen| match seen.path() {
+        "/pbs.twimg.com/media/a.jpg" => Reply::bytes(b"\xff\xd8\xff\xe0jpeg".to_vec()),
+        "/pbs.twimg.com/media/page.jpg" => Reply::bytes(b"<!doctype html>".to_vec()),
+        _ => Reply::json(404, ""),
+    })
+    .await;
+    let sources = Sources::rewritten(&server.url);
+    let image = sources
+        .image("https://pbs.twimg.com/media/a.jpg")
+        .await
+        .expect("image");
+    assert_eq!(image.mime, ImageType::Jpeg);
+    assert!(matches!(
+        sources.image("https://pbs.twimg.com/media/page.jpg").await,
+        Err(SourceError::Image(_))
+    ));
+    assert!(matches!(
+        sources.image("https://pbs.twimg.com/media/gone.jpg").await,
+        Err(SourceError::Status(404))
+    ));
+    for url in [
+        "http://pbs.twimg.com/a.jpg",
+        "https://video.twimg.com/a.mp4",
+        "https://user@pbs.twimg.com/a.jpg",
+        "https://pbs.twimg.com:443/a.jpg",
+    ] {
+        assert!(
+            matches!(sources.image(url).await, Err(SourceError::ImageHost)),
+            "{url}"
+        );
+    }
+    assert_eq!(server.seen().len(), 3);
+}

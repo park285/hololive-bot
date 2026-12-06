@@ -1,0 +1,559 @@
+use std::fmt;
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use hololive_shared::failure::{Failure, render};
+use hololive_shared::member::Roster;
+use regex::Regex;
+use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, Interval, MissedTickBehavior};
+use tokio_util::sync::CancellationToken;
+
+use super::changes::ChangesLoop;
+use super::config::{Config, Target};
+use super::judge::Judge;
+use super::metrics::Metrics;
+use super::models::Models;
+use super::retry::{Policy, TRANSLATION};
+use super::rows::RowsLoop;
+use super::source::{
+    IMAGE_HOST, SourceError, Sources, Status, StatusPage, THUMBNAIL_HOST, https_host,
+};
+use super::vertex::{Vertex, base_url};
+use crate::gemini::{self, adc::TokenSource};
+use crate::scheduleposter::{
+    Candidate, CommunityScan, Image, ReviewRequestReason, Store, ThumbnailCandidate,
+};
+
+#[cfg(test)]
+mod tests;
+
+const MAX_PAGES: usize = 5;
+pub(super) const LOOKBACK: Duration = Duration::from_hours(8 * 24);
+pub(super) const RETENTION: Duration = Duration::from_hours(60 * 24);
+pub(super) const PURGE_BATCH: i64 = 100;
+const EXCERPT_RUNES: usize = 500;
+const TRANSLATE_INTERVAL: Duration = Duration::from_mins(1);
+const INITIAL_COLLECT_WAIT: Duration = Duration::from_secs(30);
+const INITIAL_TRANSLATE: Duration = Duration::from_secs(15);
+const HAND_OVER_AFTER: Duration = Duration::from_hours(6);
+pub(super) const POSTER_TEXT_EXPR: &str = "週間|今週|来週|スケジュール|schedule|weekly";
+
+pub(super) static POSTER_TEXT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!("(?i){POSTER_TEXT_EXPR}")).expect("poster text compiles"));
+
+pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+pub type Members = watch::Receiver<Option<Arc<Roster>>>;
+
+pub struct Deps {
+    pub store: Store,
+    pub http: reqwest::Client,
+    pub tokens: Arc<TokenSource>,
+    pub vertex_base_url: Option<String>,
+    pub decisions: Option<gemini::Client>,
+    pub members: Members,
+}
+
+#[derive(Debug)]
+pub(super) enum ImageError {
+    Store(crate::scheduleposter::Error),
+    Unavailable(SourceError),
+    Changed,
+}
+
+impl fmt::Display for ImageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(_) => f.write_str("load stored poster image"),
+            Self::Unavailable(_) => f.write_str("poster image unavailable"),
+            Self::Changed => {
+                f.write_str("poster image unavailable: it changed after it was collected")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ImageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Store(error) => Some(error),
+            Self::Unavailable(error) => Some(error),
+            Self::Changed => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MembersUnavailable;
+
+impl fmt::Display for MembersUnavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("members are not loaded")
+    }
+}
+
+impl std::error::Error for MembersUnavailable {}
+
+pub(super) struct Shared {
+    pub config: Config,
+    pub store: Store,
+    pub sources: Sources,
+    pub models: Models,
+    pub judge: Option<Judge>,
+    pub members: Members,
+    pub metrics: Arc<Metrics>,
+    pub clock: Clock,
+    pub retry: Policy,
+}
+
+impl Shared {
+    pub(super) fn now(&self) -> OffsetDateTime {
+        (self.clock)()
+    }
+
+    pub(super) fn roster(&self) -> Result<Arc<Roster>, MembersUnavailable> {
+        self.members.borrow().clone().ok_or(MembersUnavailable)
+    }
+
+    pub(super) const fn detects_changes(&self) -> bool {
+        self.judge.is_some() && self.config.change_poll_seconds > 0
+    }
+
+    pub(super) async fn poster_image(
+        &self,
+        id: i64,
+        url: &str,
+        collected_sha256: &str,
+    ) -> Result<Image, ImageError> {
+        if let Some(stored) = self.store.image(id).await.map_err(ImageError::Store)? {
+            return Ok(stored);
+        }
+        let fetched = self
+            .sources
+            .image(url)
+            .await
+            .map_err(ImageError::Unavailable)?;
+        if !collected_sha256.is_empty()
+            && hololive_shared::youtube::hex(&Sha256::digest(&fetched.data)) != collected_sha256
+        {
+            return Err(ImageError::Changed);
+        }
+        self.store
+            .save_image(id, &fetched)
+            .await
+            .map_err(ImageError::Store)?;
+        Ok(fetched)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CollectTrigger(mpsc::Sender<()>);
+
+impl CollectTrigger {
+    pub fn request(&self) -> bool {
+        let sent = self.0.try_send(()).is_ok();
+        if sent {
+            tracing::info!("Schedule poster collection requested");
+        }
+        sent
+    }
+}
+
+pub struct Service {
+    shared: Shared,
+    trigger: mpsc::Sender<()>,
+    requests: mpsc::Receiver<()>,
+}
+
+impl Service {
+    pub fn new(config: Config, deps: Deps) -> Result<Self, SourceError> {
+        let translation = &config.translation;
+        let base = base_url(&translation.location, deps.vertex_base_url.as_deref());
+        let location = (translation.project.as_str(), translation.location.as_str());
+        let vertex = Vertex::new(deps.http, deps.tokens, location, &base);
+        Ok(Self::assemble(
+            config,
+            (deps.store, Sources::new()?),
+            vertex,
+            (deps.decisions, deps.members),
+        ))
+    }
+
+    fn assemble(
+        config: Config,
+        (store, sources): (Store, Sources),
+        vertex: Vertex,
+        (decisions, members): (Option<gemini::Client>, Members),
+    ) -> Self {
+        let (trigger, requests) = mpsc::channel(1);
+        let judge = decisions.map(|client| Judge::new(client, vertex.clone()));
+        let models = Models::new(vertex, config.translation.rows.clone());
+        Self {
+            shared: Shared {
+                config,
+                store,
+                sources,
+                models,
+                judge,
+                members,
+                metrics: Arc::new(Metrics::default()),
+                clock: Arc::new(OffsetDateTime::now_utc),
+                retry: TRANSLATION,
+            },
+            trigger,
+            requests,
+        }
+    }
+
+    pub fn trigger(&self) -> CollectTrigger {
+        CollectTrigger(self.trigger.clone())
+    }
+
+    pub fn metrics(&self) -> Arc<Metrics> {
+        Arc::clone(&self.shared.metrics)
+    }
+
+    pub async fn run(mut self, shutdown: &CancellationToken) {
+        let shared = &self.shared;
+        log_start(shared);
+        let rows = RowsLoop::new(&shared.config.translation.rows);
+        let changes = ChangesLoop::default();
+        tokio::join!(
+            collect_loop(shared, &mut self.requests, shutdown),
+            rows_loop(shared, rows, shutdown),
+            changes_loop(shared, changes, shutdown),
+        );
+        tracing::info!("Schedule poster service stopped");
+    }
+}
+
+fn log_start(shared: &Shared) {
+    let config = &shared.config;
+    let rows = &config.translation.rows;
+    tracing::info!(
+        targets = config.targets.len(),
+        poll_interval = ?config.poll_interval(),
+        auto_review = shared.judge.is_some(),
+        rows_extract_model = rows.extract.model,
+        rows_extract_thinking_level = rows.extract.thinking_level.as_str(),
+        rows_translate_model = rows.translate.model,
+        rows_translate_thinking_level = rows.translate.thinking_level.as_str(),
+        change_detection = shared.detects_changes(),
+        change_poll_interval = ?config.change_poll_interval(),
+        rows_match_model = rows.matching.model,
+        rows_match_thinking_level = rows.matching.thinking_level.as_str(),
+        schedule_info_min = rows.decide.schedule_info_min,
+        "Starting schedule poster service"
+    );
+}
+
+fn report(task: &str, outcome: Result<(), Failure>) {
+    if let Err(error) = outcome {
+        tracing::error!(task, error = %render(&error), "Schedule poster task failed");
+    }
+}
+
+async fn collect_loop(
+    shared: &Shared,
+    requests: &mut mpsc::Receiver<()>,
+    shutdown: &CancellationToken,
+) {
+    let mut wake = Instant::now() + INITIAL_COLLECT_WAIT;
+    while shutdown
+        .run_until_cancelled(tokio::time::timeout_at(wake, requests.recv()))
+        .await
+        .is_some()
+    {
+        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(shared.collect())).await else {
+            return;
+        };
+        report("collect", outcome);
+        wake = Instant::now() + shared.config.poll_interval();
+    }
+}
+
+async fn start_ticker(
+    shutdown: &CancellationToken,
+    wait: Duration,
+    interval: Duration,
+) -> Option<Interval> {
+    shutdown
+        .run_until_cancelled(tokio::time::sleep(wait))
+        .await?;
+    let mut ticker = tokio::time::interval_at(Instant::now(), interval);
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    Some(ticker)
+}
+
+async fn rows_loop(shared: &Shared, mut state: RowsLoop, shutdown: &CancellationToken) {
+    let Some(mut ticker) = start_ticker(shutdown, INITIAL_TRANSLATE, TRANSLATE_INTERVAL).await
+    else {
+        return;
+    };
+    while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
+        let work = shared.extract_pending_rows(&mut state);
+        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(work)).await else {
+            return;
+        };
+        report("rows", outcome);
+    }
+}
+
+async fn changes_loop(shared: &Shared, mut state: ChangesLoop, shutdown: &CancellationToken) {
+    if !shared.detects_changes() {
+        return;
+    }
+    let interval = shared.config.change_poll_interval();
+    let Some(mut ticker) = start_ticker(shutdown, INITIAL_COLLECT_WAIT, interval).await else {
+        return;
+    };
+    while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
+        let work = shared.detect_changes(&mut state);
+        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(work)).await else {
+            return;
+        };
+        report("changes", outcome);
+    }
+}
+
+pub(super) fn ago(now: OffsetDateTime, duration: Duration) -> OffsetDateTime {
+    now - time::Duration::try_from(duration).unwrap_or(time::Duration::ZERO)
+}
+
+pub(super) fn purge_cutoff(now: OffsetDateTime) -> time::Date {
+    ago(now, RETENTION).to_offset(super::dates::jst()).date()
+}
+
+impl Shared {
+    pub(super) async fn collect(&self) -> Result<(), Failure> {
+        let now = self.now();
+        let auto_review = self.judge.is_some();
+        let mut errors = self.collect_x_targets(now, auto_review).await;
+        let community: Vec<String> = self
+            .config
+            .targets
+            .iter()
+            .filter(|t| t.youtube_community)
+            .map(|t| t.channel_id.clone())
+            .collect();
+        errors.extend(
+            self.collect_community(community, now, auto_review)
+                .await
+                .err(),
+        );
+        errors.extend(self.collect_thumbnails(now, auto_review).await.err());
+        errors.extend(self.hand_over_unreviewed(now, auto_review).await.err());
+        if auto_review {
+            errors.extend(self.auto_review().await.err());
+        }
+        errors.extend(self.expire_and_purge(now).await);
+        Failure::join(errors).map_or(Ok(()), Err)
+    }
+
+    async fn collect_x_targets(&self, now: OffsetDateTime, auto_review: bool) -> Vec<Failure> {
+        let mut errors = Vec::new();
+        for target in self
+            .config
+            .targets
+            .iter()
+            .filter(|t| !t.x_user_id.is_empty())
+        {
+            let (candidates, error) = self.collect_target(target, now).await;
+            errors.extend(
+                error.map(|e| Failure::wrap(format!("collect target {}", target.x_user_id), e)),
+            );
+            let inserted = self.store.insert_candidates(&candidates, auto_review).await;
+            match inserted {
+                Ok(0) => {}
+                Ok(inserted) => tracing::info!(
+                    channel_id = target.channel_id,
+                    inserted,
+                    "Schedule poster candidates found"
+                ),
+                Err(e) => errors.push(Failure::wrap("insert schedule poster candidates", e)),
+            }
+        }
+        errors
+    }
+
+    async fn expire_and_purge(&self, now: OffsetDateTime) -> Vec<Failure> {
+        let expired = self.store.expire_pending(ago(now, LOOKBACK)).await;
+        let purged = self.store.purge(purge_cutoff(now), PURGE_BATCH).await;
+        [
+            expired
+                .err()
+                .map(|e| Failure::wrap("expire schedule poster candidates", e)),
+            purged
+                .err()
+                .map(|e| Failure::wrap("purge schedule posters", e)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    async fn collect_community(
+        &self,
+        channel_ids: Vec<String>,
+        now: OffsetDateTime,
+        auto_review: bool,
+    ) -> Result<(), Failure> {
+        let scan = CommunityScan {
+            channel_ids,
+            since: ago(now, LOOKBACK),
+            text_pattern: if auto_review {
+                String::new()
+            } else {
+                POSTER_TEXT_EXPR.to_owned()
+            },
+        };
+        let inserted = self
+            .store
+            .insert_community_candidates(&scan, auto_review)
+            .await
+            .map_err(|e| Failure::wrap("collect community schedule posters", e))?;
+        if inserted > 0 {
+            tracing::info!(inserted, "Schedule poster community candidates found");
+        }
+        Ok(())
+    }
+
+    async fn hand_over_unreviewed(
+        &self,
+        now: OffsetDateTime,
+        auto_review: bool,
+    ) -> Result<(), Failure> {
+        let (before, reason) = if auto_review {
+            (ago(now, HAND_OVER_AFTER), ReviewRequestReason::Stale)
+        } else {
+            (now, ReviewRequestReason::AutoReviewOff)
+        };
+        let handed = self
+            .store
+            .hand_over_unreviewed(before, reason)
+            .await
+            .map_err(|e| Failure::wrap("hand over unreviewed schedule posters", e))?;
+        if handed > 0 {
+            tracing::warn!(
+                handed_over = handed,
+                auto_review,
+                "Schedule poster unreviewed candidates handed over"
+            );
+        }
+        Ok(())
+    }
+
+    async fn collect_target(
+        &self,
+        target: &Target,
+        now: OffsetDateTime,
+    ) -> (Vec<Candidate>, Option<SourceError>) {
+        let cutoff = ago(now, LOOKBACK);
+        let mut candidates = Vec::new();
+        let mut cursor = String::new();
+        for _ in 0..MAX_PAGES {
+            let page = match self.sources.statuses(&target.x_user_id, &cursor).await {
+                Ok(page) => page,
+                Err(error) => return (candidates, Some(error)),
+            };
+            if take_page(&page, target, cutoff, &mut candidates) {
+                break;
+            }
+            cursor = page.cursor.bottom;
+        }
+        (candidates, None)
+    }
+
+    async fn collect_thumbnails(
+        &self,
+        now: OffsetDateTime,
+        auto_review: bool,
+    ) -> Result<(), Failure> {
+        let mut thumbnails = Vec::new();
+        let mut errors = Vec::new();
+        let videos = self.config.targets.iter().flat_map(|target| {
+            target
+                .youtube_thumbnail_video_ids
+                .iter()
+                .map(move |video_id| (target, video_id))
+        });
+        for (target, video_id) in videos {
+            let url = format!("https://{THUMBNAIL_HOST}/vi/{video_id}/maxresdefault.jpg");
+            match self.sources.image(&url).await {
+                Ok(image) => thumbnails.push(ThumbnailCandidate {
+                    channel_id: target.channel_id.clone(),
+                    video_id: video_id.clone(),
+                    image,
+                    posted_at: now,
+                }),
+                Err(e) => errors.push(Failure::wrap(format!("collect thumbnail {video_id}"), e)),
+            }
+        }
+        match self
+            .store
+            .insert_thumbnail_candidates(&thumbnails, auto_review)
+            .await
+        {
+            Ok(0) => {}
+            Ok(inserted) => tracing::info!(inserted, "Schedule poster thumbnail candidates found"),
+            Err(e) => errors.push(Failure::wrap(
+                "insert schedule poster thumbnail candidates",
+                e,
+            )),
+        }
+        Failure::join(errors).map_or(Ok(()), Err)
+    }
+}
+
+fn take_page(
+    page: &StatusPage,
+    target: &Target,
+    cutoff: OffsetDateTime,
+    candidates: &mut Vec<Candidate>,
+) -> bool {
+    let mine: Vec<&Status> = page
+        .results
+        .iter()
+        .filter(|item| item.author.id == target.x_user_id && item.original())
+        .collect();
+    let recent: Vec<(&Status, OffsetDateTime)> = mine
+        .iter()
+        .map(|item| (*item, super::dates::unix(item.created_timestamp)))
+        .filter(|(_, posted_at)| *posted_at >= cutoff)
+        .collect();
+    candidates.extend(
+        recent
+            .iter()
+            .filter_map(|(item, posted_at)| candidate_from(item, target, *posted_at)),
+    );
+    page.cursor.bottom.is_empty()
+        || page.results.is_empty()
+        || (!mine.is_empty() && recent.is_empty())
+}
+
+fn candidate_from(item: &Status, target: &Target, posted_at: OffsetDateTime) -> Option<Candidate> {
+    if !POSTER_TEXT.is_match(&item.text) {
+        return None;
+    }
+    let photo = item.first_photo()?;
+    if https_host(&photo).as_deref() != Some(IMAGE_HOST) {
+        tracing::warn!(
+            post_id = item.id,
+            image_url = photo,
+            "Schedule poster photo skipped: unexpected image URL"
+        );
+        return None;
+    }
+    let id = item.id.parse::<i64>().ok().filter(|id| *id > 0)?;
+    Some(Candidate {
+        id,
+        channel_id: target.channel_id.clone(),
+        x_user_id: target.x_user_id.clone(),
+        post_url: format!("https://x.com/i/status/{}", item.id),
+        image_url: photo,
+        text_excerpt: item.text.chars().take(EXCERPT_RUNES).collect(),
+        posted_at,
+    })
+}

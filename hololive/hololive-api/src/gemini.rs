@@ -2,8 +2,9 @@ use std::fmt;
 use std::time::Duration;
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
-use reqwest::redirect::Policy;
 use serde::de::DeserializeOwned;
+
+use crate::netguard;
 
 pub mod adc;
 mod errors;
@@ -22,7 +23,7 @@ pub use settings::Settings;
 
 pub const MODEL: &str = "gemini-decision-1";
 
-const BASE_URL: &str = "https://generativelanguage.googleapis.com";
+const API_HOST: &str = "generativelanguage.googleapis.com";
 const DECISIONS_PATH: &str = "/v1beta/decisions";
 const REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -36,7 +37,7 @@ pub struct Endpoint {
 
 #[derive(Clone)]
 pub struct Client {
-    http: reqwest::Client,
+    http: netguard::Client,
     key: ApiKey,
     url: String,
     timeout: Duration,
@@ -50,32 +51,39 @@ impl fmt::Debug for Client {
     }
 }
 
-fn http_client(https_only: bool) -> Result<reqwest::Client, Error> {
-    let tls =
-        hololive_shared::holodex::platform_tls().map_err(|error| Error::Build(Box::new(error)))?;
-    reqwest::Client::builder()
-        .tls_backend_preconfigured(tls)
-        .https_only(https_only)
-        .redirect(Policy::none())
-        .retry(reqwest::retry::never())
-        .connect_timeout(CONNECT_TIMEOUT)
-        .build()
-        .map_err(|error| Error::Build(Box::new(error)))
+pub fn policy() -> netguard::Policy {
+    netguard::Policy {
+        hosts: vec![API_HOST.to_owned()],
+        schemes: vec!["https".to_owned()],
+        ports: vec![443],
+        lookup_timeout: Some(CONNECT_TIMEOUT),
+        ..netguard::Policy::default()
+    }
 }
 
 impl Client {
     pub fn new(key: ApiKey) -> Result<Self, Error> {
-        Ok(Self {
-            http: http_client(true)?,
-            key,
-            url: format!("{BASE_URL}{DECISIONS_PATH}"),
+        let endpoint = Endpoint {
+            base_url: format!("https://{API_HOST}"),
             timeout: REQUEST_TIMEOUT,
-        })
+        };
+        Self::with_endpoint(key, &endpoint, policy())
     }
 
-    pub fn with_endpoint(key: ApiKey, endpoint: &Endpoint) -> Result<Self, Error> {
+    pub fn with_endpoint(
+        key: ApiKey,
+        endpoint: &Endpoint,
+        policy: netguard::Policy,
+    ) -> Result<Self, Error> {
+        let http = netguard::Client::new(netguard::Options {
+            policy,
+            redirects: netguard::Redirects::Stop,
+            timeout: REQUEST_TIMEOUT,
+            connect_timeout: CONNECT_TIMEOUT,
+        })
+        .map_err(|error| Error::Build(Box::new(error)))?;
         Ok(Self {
-            http: http_client(false)?,
+            http,
             key,
             url: format!(
                 "{}{DECISIONS_PATH}",
@@ -93,7 +101,8 @@ impl Client {
         let body = request.encode().map_err(|_| Error::Encode)?;
         let response = self
             .http
-            .post(&self.url)
+            .request(reqwest::Method::POST, &self.url)
+            .map_err(|_| Error::Transport(Transport::new(false, false)))?
             .timeout(self.timeout)
             .header(ACCEPT, "application/json")
             .header(CONTENT_TYPE, "application/json")

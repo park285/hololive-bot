@@ -48,6 +48,7 @@ allow-build-scripts = [
     { name = "crc32fast" },
     { name = "getrandom" },
     { name = "httparse" },
+    { name = "icu_casemap_data" },
     { name = "icu_normalizer_data" },
     { name = "icu_properties_data" },
     { name = "libc" },
