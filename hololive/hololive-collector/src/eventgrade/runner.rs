@@ -10,6 +10,7 @@ use hololive_shared::postgres::{self, Json, Pool, Querier, Row, Statement, ToSql
 use crate::pgrow::column;
 use hololive_shared::rfc3339::Timestamp;
 use serde::Serialize;
+use thiserror::Error;
 use time::OffsetDateTime;
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
@@ -48,56 +49,41 @@ pub trait GameClient: Sync {
     ) -> impl Future<Output = Result<(), HelperError>> + Send;
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum RunError {
+    #[error("read event grade database identity: {0}")]
     Session(postgres::Error),
+    #[error("event grade collection requires the collector c database login")]
     WrongSession,
+    #[error("event grade helper exited")]
     HelperExited,
+    #[error("claim: {0}")]
     Claim(postgres::Error),
+    #[error("collect: {0}")]
     Collect(HelperError),
+    #[error("event grade collection cancelled")]
     Cancelled,
+    #[error("invalid event grade catalog identity")]
     InvalidCatalog,
+    #[error("invalid event grade cutoff identity for {0}")]
     InvalidCutoff(String),
+    #[error("publish {0}: {1}")]
     Publish(String, postgres::Error),
+    #[error("release {0}: {1}")]
     Release(String, postgres::Error),
+    #[error("{cause}; {release}")]
     Released {
         cause: Box<Self>,
         release: Box<Self>,
     },
+    #[error("{}", join_run_errors(.0))]
     Many(Vec<Self>),
 }
 
-impl fmt::Display for RunError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Session(error) => {
-                write!(formatter, "read event grade database identity: {error}")
-            }
-            Self::WrongSession => formatter
-                .write_str("event grade collection requires the collector c database login"),
-            Self::HelperExited => formatter.write_str("event grade helper exited"),
-            Self::Claim(error) => write!(formatter, "claim: {error}"),
-            Self::Collect(error) => write!(formatter, "collect: {error}"),
-            Self::Cancelled => formatter.write_str("event grade collection cancelled"),
-            Self::InvalidCatalog => formatter.write_str("invalid event grade catalog identity"),
-            Self::InvalidCutoff(chapter) => {
-                write!(
-                    formatter,
-                    "invalid event grade cutoff identity for {chapter}"
-                )
-            }
-            Self::Publish(job, error) => write!(formatter, "publish {job}: {error}"),
-            Self::Release(job, error) => write!(formatter, "release {job}: {error}"),
-            Self::Released { cause, release } => write!(formatter, "{cause}; {release}"),
-            Self::Many(errors) => {
-                let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
-                formatter.write_str(&texts.join("; "))
-            }
-        }
-    }
+fn join_run_errors(errors: &[RunError]) -> String {
+    let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    texts.join("; ")
 }
-
-impl std::error::Error for RunError {}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Window {

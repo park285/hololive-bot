@@ -1,7 +1,6 @@
-use std::fmt;
-
 use hyper::StatusCode;
 use serde::Serialize;
+use thiserror::Error;
 use tokio::time::{Instant, sleep_until};
 
 use super::context::CtxError;
@@ -63,16 +62,9 @@ pub(super) fn format_diagnostic_log(
     serde_json::to_string(&entry).ok()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Error)]
+#[error(transparent)]
 pub struct RetireError(StopError);
-
-impl fmt::Display for RetireError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl std::error::Error for RetireError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Cause {

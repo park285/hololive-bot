@@ -1,4 +1,3 @@
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
@@ -12,6 +11,7 @@ use hyper::body::Incoming;
 use rustix::process::Signal;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use thiserror::Error;
 use tokio::process::Command;
 use tokio::sync::OnceCell;
 use tokio::time::{Instant, sleep, timeout};
@@ -36,87 +36,58 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 const HOST_NAME: &str = "event-grade-helper";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum HelperError {
+    #[error("event grade secret file unavailable")]
     SecretUnavailable,
+    #[error("event grade secret must be a private read-only regular file")]
     SecretNotPrivate,
+    #[error("invalid event grade secret document")]
     SecretDocument,
+    #[error("invalid event grade credentials")]
     SecretCredentials,
+    #[error("{0}")]
     Runtime(String),
+    #[error("{0}")]
     Start(String),
+    #[error("wait for event grade socket: timed out")]
     StartupTimeout,
+    #[error("event grade helper exited during startup{}", format_startup_status(.0.as_deref()))]
     ExitedDuringStartup(Option<String>),
+    #[error("{0}")]
     Socket(String),
+    #[error("event grade helper protocol mismatch")]
     ProtocolMismatch,
+    #[error("event grade helper not ready")]
     NotReady,
+    #[error("invalid event grade RPC request")]
     RequestInvalid,
+    #[error("event grade helper unavailable: {0}")]
     Unavailable(String),
+    #[error("event grade RPC exceeded {CALL_TIMEOUT:?}")]
     Timeout,
-    Rejected {
-        status: u16,
-        reason: Option<String>,
-    },
+    #[error("event grade RPC rejected: {status}{}", format_rejection_reason(reason.as_deref()))]
+    Rejected { status: u16, reason: Option<String> },
+    #[error("invalid event grade RPC response")]
     ResponseInvalid,
+    #[error("event grade quarantine acknowledgement invalid")]
     AcknowledgementInvalid,
+    #[error("{}", .0.join("; "))]
     Close(Vec<String>),
+    #[error("{cause}; cleanup: {cleanup}")]
     Startup {
         cause: Box<Self>,
         cleanup: Box<Self>,
     },
 }
 
-impl fmt::Display for HelperError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::SecretUnavailable => formatter.write_str("event grade secret file unavailable"),
-            Self::SecretNotPrivate => {
-                formatter.write_str("event grade secret must be a private read-only regular file")
-            }
-            Self::SecretDocument => formatter.write_str("invalid event grade secret document"),
-            Self::SecretCredentials => formatter.write_str("invalid event grade credentials"),
-            Self::Runtime(message) | Self::Start(message) | Self::Socket(message) => {
-                formatter.write_str(message)
-            }
-            Self::StartupTimeout => formatter.write_str("wait for event grade socket: timed out"),
-            Self::ExitedDuringStartup(status) => {
-                formatter.write_str("event grade helper exited during startup")?;
-                status
-                    .as_ref()
-                    .map_or(Ok(()), |status| write!(formatter, ": {status}"))
-            }
-            Self::Startup { cause, cleanup } => write!(formatter, "{cause}; cleanup: {cleanup}"),
-            other => other.describe_rpc(formatter),
-        }
-    }
+fn format_startup_status(status: Option<&str>) -> String {
+    status.map_or_else(String::new, |status| format!(": {status}"))
 }
 
-impl HelperError {
-    fn describe_rpc(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ProtocolMismatch => formatter.write_str("event grade helper protocol mismatch"),
-            Self::NotReady => formatter.write_str("event grade helper not ready"),
-            Self::RequestInvalid => formatter.write_str("invalid event grade RPC request"),
-            Self::Unavailable(reason) => {
-                write!(formatter, "event grade helper unavailable: {reason}")
-            }
-            Self::Timeout => write!(formatter, "event grade RPC exceeded {CALL_TIMEOUT:?}"),
-            Self::Rejected { status, reason } => {
-                write!(formatter, "event grade RPC rejected: {status}")?;
-                reason
-                    .as_ref()
-                    .map_or(Ok(()), |reason| write!(formatter, " {reason}"))
-            }
-            Self::ResponseInvalid => formatter.write_str("invalid event grade RPC response"),
-            Self::AcknowledgementInvalid => {
-                formatter.write_str("event grade quarantine acknowledgement invalid")
-            }
-            Self::Close(failures) => formatter.write_str(&failures.join("; ")),
-            _ => Ok(()),
-        }
-    }
+fn format_rejection_reason(reason: Option<&str>) -> String {
+    reason.map_or_else(String::new, |reason| format!(" {reason}"))
 }
-
-impl std::error::Error for HelperError {}
 
 #[derive(Debug)]
 pub struct Helper {

@@ -1,7 +1,7 @@
-use std::fmt;
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::Provider;
+use thiserror::Error;
 
 use crate::collection::JobKind;
 use crate::config::Config;
@@ -17,22 +17,13 @@ pub struct ProfileInput {
     pub overhead: Duration,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum ProfileError {
+    #[error("validate execution profile: values are outside bounds")]
     OutsideBounds,
+    #[error("validate execution profile: duration arithmetic overflows")]
     Overflow,
 }
-
-impl fmt::Display for ProfileError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::OutsideBounds => "validate execution profile: values are outside bounds",
-            Self::Overflow => "validate execution profile: duration arithmetic overflows",
-        })
-    }
-}
-
-impl std::error::Error for ProfileError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExecutionProfile {

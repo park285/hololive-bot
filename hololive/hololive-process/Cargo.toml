@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 gotext.workspace = true
 signal-hook.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

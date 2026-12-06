@@ -1,5 +1,4 @@
 use std::ffi::OsString;
-use std::fmt;
 use std::io;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -9,6 +8,7 @@ use std::time::Duration;
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use hololive_shared::exposition::Families;
 use rustix::process::Signal;
+use thiserror::Error;
 use tokio::process::Command;
 use tokio::sync::{Mutex, OnceCell};
 use tokio::time::{Instant, sleep, timeout};
@@ -74,7 +74,8 @@ fn failure(process: &Process) -> Option<String> {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Error)]
+#[error("{}", self.display_text())]
 pub struct CloseError {
     failures: Vec<String>,
     cleanup_timed_out: bool,
@@ -92,22 +93,20 @@ impl CloseError {
             Err(self)
         }
     }
-}
 
-impl fmt::Display for CloseError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.failures.join("; "))?;
+    fn display_text(&self) -> String {
+        let mut text = self.failures.join("; ");
         if self.cleanup_timed_out {
-            formatter.write_str("; CLEANUP_TIMED_OUT")?;
+            text.push_str("; CLEANUP_TIMED_OUT");
         }
-        Ok(())
+        text
     }
 }
 
-impl std::error::Error for CloseError {}
-
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{}", self.display_text())]
 pub struct StartError {
+    #[source]
     error: CollectError,
     cleanup: Option<CloseError>,
 }
@@ -120,6 +119,16 @@ impl StartError {
     pub const fn cleanup(&self) -> Option<&CloseError> {
         self.cleanup.as_ref()
     }
+
+    fn display_text(&self) -> String {
+        let mut text = format!("start youtube.js helper: {}", self.error);
+        if let Some(cleanup) = &self.cleanup {
+            use std::fmt::Write as _;
+
+            let _ = write!(text, "; cleanup: {cleanup}");
+        }
+        text
+    }
 }
 
 impl From<CollectError> for StartError {
@@ -128,22 +137,6 @@ impl From<CollectError> for StartError {
             error,
             cleanup: None,
         }
-    }
-}
-
-impl fmt::Display for StartError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "start youtube.js helper: {}", self.error)?;
-        if let Some(cleanup) = &self.cleanup {
-            write!(formatter, "; cleanup: {cleanup}")?;
-        }
-        Ok(())
-    }
-}
-
-impl std::error::Error for StartError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.error)
     }
 }
 

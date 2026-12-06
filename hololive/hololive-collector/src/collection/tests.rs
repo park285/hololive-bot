@@ -8,8 +8,8 @@ use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
 
 use super::{
-    JobClass, JobKind, JobMembership, RetryBounds, RetrySchedule, TargetSnapshot,
-    partial_failure_class_allowed,
+    JobClass, JobKind, JobMembership, ParseJobKindError, RetryBounds, RetrySchedule,
+    TargetSnapshot, partial_failure_class_allowed,
 };
 use crate::collecterr::CollectError;
 
@@ -353,7 +353,7 @@ fn check_scope(kind: JobKind) {
         valid && !(projection && job.roster_kinds().is_empty()),
         "{kind}"
     );
-    assert_eq!(JobKind::parse(kind.as_str()), Some(kind));
+    assert_eq!(kind.as_str().parse::<JobKind>(), Ok(kind));
 }
 
 #[test]
@@ -366,6 +366,6 @@ fn static_job_table_holds_contract_invariants() {
         JobKind::lookup(Provider::Holodex, "official_schedule"),
         None
     );
-    assert_eq!(JobKind::parse("missing"), None);
+    assert_eq!("missing".parse::<JobKind>(), Err(ParseJobKindError));
     assert_eq!(JobKind::HolodexLive.to_string(), "holodex/holodex_live");
 }

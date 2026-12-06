@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
-use std::{fmt, fs, io};
+use std::{fs, io};
 
 use hololive_shared::migration::{self, File, LoadError, load_dir, settle_constraints};
 use hololive_shared::postgres::{self, Pool, Querier, Statement, Tx};
+use thiserror::Error;
 
 const MIGRATIONS_DIR_ENV: &str = "HOLOLIVE_MIGRATIONS_DIR";
 const LEDGER_INSTALLED: Statement = Statement::asset(include_str!("queries/ledger_installed.sql"));
@@ -12,61 +13,40 @@ const CREATE_LEDGER: Statement = Statement::asset(include_str!("queries/create_l
 const LEDGER_RECEIPTS: Statement = Statement::asset(include_str!("queries/ledger_receipts.sql"));
 const RECORD_RECEIPT: Statement = Statement::asset(include_str!("queries/record_receipt.sql"));
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
-    Load(LoadError),
+    #[error("read dbtest migrations: {0}")]
+    Load(#[source] LoadError),
+    #[error("{context}: {source}")]
     Postgres {
         context: &'static str,
+        #[source]
         source: postgres::Error,
     },
-    Migration(migration::Error),
+    #[error("{0}")]
+    Migration(#[source] migration::Error),
+    #[error("dbtest baseline requires an empty database")]
     Occupied,
+    #[error("empty dbtest ledger")]
     EmptyLedger,
+    #[error("unexpected dbtest receipt {0}")]
     UnexpectedReceipt(String),
+    #[error("migration template {0} still has sessions")]
     TemplateBusy(String),
+    #[error("{0}")]
     Lock(String),
+    #[error("read unlisted migration {}: {source}", path.display())]
     Unlisted {
         path: PathBuf,
+        #[source]
         source: io::Error,
     },
+    #[error("{error}; cleanup: {cleanup}")]
     Cleanup {
+        #[source]
         error: Box<Self>,
         cleanup: Box<Self>,
     },
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Load(source) => write!(f, "read dbtest migrations: {source}"),
-            Self::Postgres { context, source } => write!(f, "{context}: {source}"),
-            Self::Migration(source) => source.fmt(f),
-            Self::Occupied => f.write_str("dbtest baseline requires an empty database"),
-            Self::EmptyLedger => f.write_str("empty dbtest ledger"),
-            Self::UnexpectedReceipt(name) => write!(f, "unexpected dbtest receipt {name}"),
-            Self::TemplateBusy(name) => {
-                write!(f, "migration template {name} still has sessions")
-            }
-            Self::Lock(message) => f.write_str(message),
-            Self::Unlisted { path, source } => {
-                write!(f, "read unlisted migration {}: {source}", path.display())
-            }
-            Self::Cleanup { error, cleanup } => write!(f, "{error}; cleanup: {cleanup}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Load(source) => Some(source),
-            Self::Postgres { source, .. } => Some(source),
-            Self::Migration(source) => Some(source),
-            Self::Unlisted { source, .. } => Some(source),
-            Self::Cleanup { error, .. } => Some(error.as_ref()),
-            _ => None,
-        }
-    }
 }
 
 pub fn db(context: &'static str) -> impl Fn(postgres::Error) -> Error {

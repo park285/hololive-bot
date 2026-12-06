@@ -1,7 +1,8 @@
-use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+
+use thiserror::Error;
 
 use super::{ExecutionProfile, ProfileError};
 use crate::collecterr::CollectError;
@@ -50,30 +51,15 @@ impl Registered {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum RegistryError {
+    #[error("register collection job runner: duplicate {0}")]
     Duplicate(JobKind),
+    #[error("register collection job runner: execution profile {job}: {error}")]
     Profile { job: JobKind, error: ProfileError },
+    #[error("register collection job runner: job contract coverage is incomplete")]
     Incomplete,
 }
-
-impl fmt::Display for RegistryError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Duplicate(job) => {
-                write!(formatter, "register collection job runner: duplicate {job}")
-            }
-            Self::Profile { job, error } => write!(
-                formatter,
-                "register collection job runner: execution profile {job}: {error}"
-            ),
-            Self::Incomplete => formatter
-                .write_str("register collection job runner: job contract coverage is incomplete"),
-        }
-    }
-}
-
-impl std::error::Error for RegistryError {}
 
 #[derive(Clone)]
 pub struct Registry(Vec<Registered>);

@@ -2,6 +2,7 @@ use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, Failure
 use std::sync::OnceLock;
 
 use hololive_shared::rfc3339::Timestamp;
+use thiserror::Error;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
@@ -168,24 +169,12 @@ impl FatalPhase {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("collector scheduler fatal in {}: {}", .phase.as_str(), .detail)]
 pub struct Fatal {
     pub phase: FatalPhase,
     pub detail: String,
 }
-
-impl std::fmt::Display for Fatal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "collector scheduler fatal in {}: {}",
-            self.phase.as_str(),
-            self.detail
-        )
-    }
-}
-
-impl std::error::Error for Fatal {}
 
 #[derive(Default)]
 pub struct FatalSink {

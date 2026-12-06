@@ -1,8 +1,9 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::time::Duration;
+
+use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -10,26 +11,17 @@ pub enum Kind {
     Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum FlagError {
+    #[error("flag: help requested")]
     Help,
+    #[error("bad flag syntax: {0}")]
     BadSyntax(String),
+    #[error("flag provided but not defined: -{0}")]
     UnknownFlag(String),
+    #[error("flag needs an argument: -{0}")]
     MissingValue(String),
 }
-
-impl fmt::Display for FlagError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Help => f.write_str("flag: help requested"),
-            Self::BadSyntax(arg) => write!(f, "bad flag syntax: {arg}"),
-            Self::UnknownFlag(flag) => write!(f, "flag provided but not defined: -{flag}"),
-            Self::MissingValue(flag) => write!(f, "flag needs an argument: -{flag}"),
-        }
-    }
-}
-
-impl std::error::Error for FlagError {}
 
 enum Token<'a> {
     Terminator,

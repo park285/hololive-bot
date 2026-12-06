@@ -12,6 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 hololive-shared = { workspace = true, features = ["testing"] }
+thiserror.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-postgres.workspace = true
 
