@@ -1,7 +1,7 @@
 use hololive_dbtest::TestDatabase;
 use hololive_shared::kakaoroom::DeliveryPauses;
 use hololive_shared::member::{self, AliasKind, CelebrationKind, Error, NewMember};
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
 use hololive_shared::secret::Secret;
 use hololive_shared::xspaces::{Cipher, Cookies, Sessions, Status};
 use time::{Date, Month};
@@ -13,6 +13,10 @@ const STORED: Statement = Statement::asset(
 const PAUSE: Statement = Statement::asset(
     "INSERT INTO kakao_room_delivery_pauses (room_id, reason, paused_at) VALUES ($1, 'room_not_joined', $2::text::timestamptz)",
 );
+
+async fn leased(pool: &Pool) -> Lease {
+    pool.acquire().await.expect("lease")
+}
 
 struct Fixture {
     _db: TestDatabase,
@@ -53,12 +57,12 @@ fn suisei() -> NewMember {
 #[tokio::test]
 async fn create_replays_identical_members_and_rejects_different_ones() {
     let fx = fixture().await;
-    let before = member::count(&fx.pool).await.expect("count");
-    let created = member::create_or_match(&fx.pool, &suisei())
+    let before = member::count(&leased(&fx.pool).await).await.expect("count");
+    let created = member::create_or_match(&leased(&fx.pool).await, &suisei())
         .await
         .expect("create");
     assert!(!created.replayed);
-    let replayed = member::create_or_match(&fx.pool, &suisei())
+    let replayed = member::create_or_match(&leased(&fx.pool).await, &suisei())
         .await
         .expect("replay");
     assert_eq!((replayed.id, replayed.replayed), (created.id, true));
@@ -67,7 +71,7 @@ async fn create_replays_identical_members_and_rejects_different_ones() {
         ..suisei()
     };
     assert!(matches!(
-        member::create_or_match(&fx.pool, &changed).await,
+        member::create_or_match(&leased(&fx.pool).await, &changed).await,
         Err(Error::Conflict)
     ));
     let lease = fx.admin.acquire().await.expect("lease");
@@ -88,34 +92,37 @@ async fn create_replays_identical_members_and_rejects_different_ones() {
         ("Hololive".to_owned(), "manual".to_owned())
     );
     assert_eq!((units, link), (Vec::<String>::new(), None));
-    assert_eq!(member::count(&fx.pool).await.expect("count"), before + 1);
+    assert_eq!(
+        member::count(&leased(&fx.pool).await).await.expect("count"),
+        before + 1
+    );
 }
 
 #[tokio::test]
 async fn mutations_update_one_member_or_report_it_missing() {
     let fx = fixture().await;
-    let id = member::create_or_match(&fx.pool, &suisei())
+    let id = member::create_or_match(&leased(&fx.pool).await, &suisei())
         .await
         .expect("create")
         .id;
-    member::set_graduation(&fx.pool, id, true)
+    member::set_graduation(&leased(&fx.pool).await, id, true)
         .await
         .expect("graduate");
-    member::update_channel_id(&fx.pool, id, "UC-new")
+    member::update_channel_id(&leased(&fx.pool).await, id, "UC-new")
         .await
         .expect("channel");
-    member::update_name(&fx.pool, id, "Suisei")
+    member::update_name(&leased(&fx.pool).await, id, "Suisei")
         .await
         .expect("name");
     for _ in 0..2 {
-        member::add_alias(&fx.pool, id, AliasKind::Ja, "すいちゃん")
+        member::add_alias(&leased(&fx.pool).await, id, AliasKind::Ja, "すいちゃん")
             .await
             .expect("add");
     }
-    member::remove_alias(&fx.pool, id, AliasKind::Ko, "스이짱")
+    member::remove_alias(&leased(&fx.pool).await, id, AliasKind::Ko, "스이짱")
         .await
         .expect("remove");
-    member::remove_alias(&fx.pool, id, AliasKind::Ko, "없음")
+    member::remove_alias(&leased(&fx.pool).await, id, AliasKind::Ko, "없음")
         .await
         .expect("remove absent");
     let stored = member::load_all(&fx.pool).await.expect("load");
@@ -131,19 +138,20 @@ async fn mutations_update_one_member_or_report_it_missing() {
     assert_eq!(only.aliases.ja, ["すいちゃん"]);
     assert_eq!(only.aliases.ko, Vec::<String>::new());
     let missing = i32::MAX;
+    let lease = leased(&fx.pool).await;
     for result in [
-        member::set_graduation(&fx.pool, missing, false).await,
-        member::update_channel_id(&fx.pool, missing, "UC").await,
-        member::update_name(&fx.pool, missing, "x").await,
-        member::add_alias(&fx.pool, missing, AliasKind::Ko, "x").await,
-        member::remove_alias(&fx.pool, missing, AliasKind::Ja, "x").await,
+        member::set_graduation(&lease, missing, false).await,
+        member::update_channel_id(&lease, missing, "UC").await,
+        member::update_name(&lease, missing, "x").await,
+        member::add_alias(&lease, missing, AliasKind::Ko, "x").await,
+        member::remove_alias(&lease, missing, AliasKind::Ja, "x").await,
     ] {
         assert!(matches!(result, Err(Error::NotFound(found)) if found == missing));
     }
 }
 
 async fn create(pool: &Pool, member: &NewMember) -> i32 {
-    member::create_or_match(pool, member)
+    member::create_or_match(&leased(pool).await, member)
         .await
         .expect("create")
         .id
@@ -168,7 +176,7 @@ async fn celebrations_list_active_birthdays_and_past_debuts_by_day() {
         ..NewMember::default()
     };
     create(&fx.pool, &gone).await;
-    let entries = member::celebrations_in_month(&fx.pool, 3, 2026)
+    let entries = member::celebrations_in_month(&leased(&fx.pool).await, 3, 2026)
         .await
         .expect("month");
     let ours = [first, second];
@@ -190,7 +198,7 @@ async fn celebrations_list_active_birthdays_and_past_debuts_by_day() {
         .map(|entry| (entry.day, entry.kind.as_str()))
         .collect();
     assert!(days.is_sorted(), "{days:?}");
-    let april = member::celebrations_in_month(&fx.pool, 4, 2026)
+    let april = member::celebrations_in_month(&leased(&fx.pool).await, 4, 2026)
         .await
         .expect("april");
     assert!(april.iter().all(|entry| !ours.contains(&entry.member.id)));

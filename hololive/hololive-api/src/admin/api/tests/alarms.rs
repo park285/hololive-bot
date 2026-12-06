@@ -60,7 +60,7 @@ async fn stats_count_members_and_alarm_entries_without_the_alarm_list() {
     let answer = harness.get("/api/holo/stats").await;
     assert_eq!(answer.status, 200);
     let stats = answer.json();
-    let members = hololive_shared::member::count(&harness.admin)
+    let members = hololive_shared::member::count(&harness.admin.acquire().await.expect("lease"))
         .await
         .expect("count");
     assert_eq!(stats["status"], "ok");
@@ -83,7 +83,7 @@ async fn stats_count_members_and_alarm_entries_without_the_alarm_list() {
 #[tokio::test]
 async fn alarm_worker_failures_are_sanitized() {
     let harness = Harness::with(super::harness::Setup {
-        alarms: &[],
+        alarms: crate::alarmhttp::tests::scripted(&[]),
         ..super::harness::Setup::default()
     })
     .await;

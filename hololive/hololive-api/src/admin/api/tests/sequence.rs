@@ -5,7 +5,10 @@ use serde_json::Value;
 use time::Duration;
 use time::macros::datetime;
 
-use super::harness::{Harness, Sent};
+use hololive_shared::postgres::Querier;
+use time::OffsetDateTime;
+
+use super::harness::{Harness, Sent, Setup};
 use super::posters::{candidate, extracted};
 use crate::scheduleposter::{Store, Week};
 
@@ -22,7 +25,14 @@ struct Step {
     response: String,
 }
 
-const CLOCKS: [&str; 4] = ["observedAt", "updatedAt", "createdAt", "reviewedAt"];
+const CLOCKS: [&str; 6] = [
+    "observedAt",
+    "updatedAt",
+    "createdAt",
+    "reviewedAt",
+    "nextAttemptAt",
+    "cancelledAt",
+];
 const CAPTURED: &str = "2026-12-06";
 
 fn normalize(value: &mut Value) {
@@ -117,5 +127,28 @@ async fn settings_names_streams_and_body_edges_replay_the_go_vectors() {
         .filter(|call| call.contains("room-name"))
         .collect();
     assert_eq!(named.len(), 3, "{named:?}");
+    harness.stop().await;
+}
+
+fn mid_week() -> OffsetDateTime {
+    datetime!(2026-11-10 03:00 UTC)
+}
+
+#[tokio::test]
+async fn seeded_poster_and_dispatch_success_paths_replay_the_go_vectors() {
+    let harness = Harness::with(Setup {
+        now: mid_week,
+        ..Setup::default()
+    })
+    .await;
+    let lease = harness.admin.acquire().await.expect("lease");
+    lease
+        .batch_execute(include_str!("go_success_seed.sql"))
+        .await
+        .expect("seed");
+    drop(lease);
+    let steps: Vec<Step> =
+        serde_json::from_str(include_str!("go_success_vectors.json")).expect("steps");
+    replay(&harness, &steps).await;
     harness.stop().await;
 }

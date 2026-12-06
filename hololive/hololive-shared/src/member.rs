@@ -190,7 +190,14 @@ pub async fn load_all(pool: &Pool) -> Result<Vec<Member>, Error> {
         .acquire_until(Instant::now() + LOAD_TIMEOUT)
         .await
         .map_err(Error::Query)?;
-    let rows = lease.query(&ALL_MEMBERS, &[]).await.map_err(Error::Query)?;
+    read_all(&lease).await
+}
+
+pub async fn read_all(querier: &impl Querier) -> Result<Vec<Member>, Error> {
+    let rows = querier
+        .query(&ALL_MEMBERS, &[])
+        .await
+        .map_err(Error::Query)?;
     rows.iter().map(Member::read).collect()
 }
 

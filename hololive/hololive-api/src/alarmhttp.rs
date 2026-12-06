@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hololive_shared::contracts::alarm::subscription::{
@@ -35,6 +35,7 @@ pub enum Error {
     Timeout {
         path: String,
     },
+    Deadline,
     TooLarge {
         path: String,
     },
@@ -68,6 +69,7 @@ impl fmt::Display for Error {
             Self::Origin(problem) => f.write_str(problem),
             Self::Send { path, .. } => write!(f, "alarm-api: {path}"),
             Self::Timeout { path } => write!(f, "alarm-api: {path}: timed out"),
+            Self::Deadline => f.write_str("alarm-api: request deadline exceeded"),
             Self::TooLarge { path } => write!(f, "alarm-api: {path}: response too large"),
             Self::Status { path, status, code } => {
                 write!(f, "alarm-api: {path}: status {}", status.as_u16())?;
@@ -145,6 +147,15 @@ fn origin(base_url: &str) -> Result<String, Error> {
         ));
     }
     Ok(base.to_owned())
+}
+
+pub async fn within<T>(
+    deadline: Instant,
+    call: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    tokio::time::timeout_at(deadline.into(), call)
+        .await
+        .unwrap_or(Err(Error::Deadline))
 }
 
 fn status_code(body: &[u8]) -> String {
@@ -395,13 +406,21 @@ impl Client {
         *self.targets.lock().unwrap_or_else(PoisonError::into_inner) = targets;
     }
 
-    pub async fn advance(&self, minutes: u16) -> Advance {
-        let _turn = self.advancing.lock().await;
+    pub async fn advance(&self, minutes: u16, deadline: Instant) -> Advance {
+        let Ok(_turn) = tokio::time::timeout_at(deadline.into(), self.advancing.lock()).await
+        else {
+            return Advance::Rejected(Error::Deadline);
+        };
+        if Instant::now() >= deadline {
+            return Advance::Rejected(Error::Deadline);
+        }
         let request = AdvanceMinutes { minutes };
         let path = subscription::ADVANCE_PATH;
-        match self
-            .call::<_, TargetMinutes>(Method::PUT, path, Some(&request))
-            .await
+        match within(
+            deadline,
+            self.call::<_, TargetMinutes>(Method::PUT, path, Some(&request)),
+        )
+        .await
         {
             Ok(Some(reply))
                 if !reply.target_minutes.is_empty()

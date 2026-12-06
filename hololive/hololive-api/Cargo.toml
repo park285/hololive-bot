@@ -46,10 +46,12 @@ deployment-only = []
 [dev-dependencies]
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
-hyper = { workspace = true, features = ["http1", "server"] }
+hyper = { workspace = true, features = ["http1", "http2", "server"] }
 hyper-util.workspace = true
 rcgen.workspace = true
+rustls.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

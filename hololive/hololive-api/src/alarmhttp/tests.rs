@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
@@ -25,6 +26,10 @@ use super::{Advance, Client, Error, Trust};
 
 const KEY: &str = "alarm-key";
 
+fn later() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(10)
+}
+
 #[derive(Clone, Debug)]
 pub struct Seen {
     pub method: String,
@@ -35,7 +40,8 @@ pub struct Seen {
 }
 
 pub type Log = Arc<Mutex<Vec<Seen>>>;
-type Replies = Arc<HashMap<&'static str, (u16, &'static str)>>;
+pub type Answer = Pin<Box<dyn Future<Output = (u16, String)> + Send>>;
+pub type Responder = Arc<dyn Fn(&Seen) -> Answer + Send + Sync>;
 
 pub struct Fixture {
     pub directory: TempDir,
@@ -70,26 +76,44 @@ fn identity(directory: &TempDir) -> (PathBuf, PathBuf, PathBuf) {
     )
 }
 
-fn answer(log: Log, seen: Seen, reply: (u16, &'static str)) -> Handler {
+fn answer(log: Log, seen: Seen, respond: Responder) -> Handler {
     Box::new(move |payload: Payload| -> ReplyFuture {
         let body = match payload {
             Payload::Read(body) => String::from_utf8_lossy(&body).into_owned(),
             Payload::TooLarge | Payload::Failed => String::new(),
         };
+        let seen = Seen { body, ..seen };
+        let reply = respond(&seen);
         log.lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(Seen { body, ..seen });
+            .push(seen);
         Box::pin(async move {
+            let (status, body) = reply.await;
             Response::builder()
-                .status(reply.0)
+                .status(status)
                 .header("content-type", "application/json")
-                .body(Bytes::from_static(reply.1.as_bytes()))
+                .body(Bytes::from(body))
                 .expect("reply")
         })
     })
 }
 
-fn routes(log: &Log, replies: Replies) -> Extra {
+pub fn scripted(replies: &[Script]) -> Responder {
+    let table: HashMap<&'static str, (u16, &'static str)> = replies
+        .iter()
+        .map(|(path, status, body)| (*path, (*status, *body)))
+        .collect();
+    Arc::new(move |seen: &Seen| -> Answer {
+        let reply = table.get(seen.path.as_str()).copied();
+        Box::pin(async move {
+            reply.map_or((404, String::new()), |(status, body)| {
+                (status, body.to_owned())
+            })
+        })
+    })
+}
+
+fn routes(log: &Log, respond: Responder) -> Extra {
     let log = Arc::clone(log);
     Arc::new(move |parts: &Parts| -> Option<Route> {
         let header = |name: &str| {
@@ -100,7 +124,6 @@ fn routes(log: &Log, replies: Replies) -> Extra {
                 .unwrap_or_default()
                 .to_owned()
         };
-        let reply = *replies.get(parts.uri.path())?;
         let seen = Seen {
             method: parts.method.to_string(),
             path: parts.uri.path().to_owned(),
@@ -108,13 +131,21 @@ fn routes(log: &Log, replies: Replies) -> Extra {
             content_type: header("content-type"),
             body: String::new(),
         };
-        Some(Route::new(answer(Arc::clone(&log), seen, reply)))
+        Some(Route::new(answer(
+            Arc::clone(&log),
+            seen,
+            Arc::clone(&respond),
+        )))
     })
 }
 
 pub type Script = (&'static str, u16, &'static str);
 
 pub fn fixture(replies: &[Script]) -> Fixture {
+    fixture_with(scripted(replies))
+}
+
+pub fn fixture_with(respond: Responder) -> Fixture {
     let directory = tempfile::tempdir().expect("tempdir");
     let (ca, cert, key) = identity(&directory);
     let settings = ServerSettings {
@@ -129,17 +160,13 @@ pub fn fixture(replies: &[Script]) -> Fixture {
         pprof_addr: String::new(),
     };
     let log = Log::default();
-    let table = replies
-        .iter()
-        .map(|(path, status, body)| (*path, (*status, *body)))
-        .collect();
     let metrics = Sources::default().metrics();
     let router = Router::runtime(
         Arc::new(Health::new("fixture")),
         metrics.clone(),
         RuntimeRoutes {
             api_key: Secret::new(KEY),
-            internal: Some(routes(&log, Arc::new(table))),
+            internal: Some(routes(&log, respond)),
             ..RuntimeRoutes::default()
         },
     );
@@ -259,7 +286,7 @@ async fn advance_confirms_rejects_or_forgets_targets() {
         r#"{"success":true,"data":{"target_minutes":[10,3,1]}}"#,
     )]);
     assert!(
-        matches!(fx.client.advance(10).await, Advance::Confirmed(targets) if targets == [10, 3, 1])
+        matches!(fx.client.advance(10, later()).await, Advance::Confirmed(targets) if targets == [10, 3, 1])
     );
     assert_eq!(fx.client.target_minutes(), [10, 3, 1]);
     assert_eq!(fx.seen()[0].body, r#"{"minutes":10}"#);
@@ -271,7 +298,7 @@ async fn advance_confirms_rejects_or_forgets_targets() {
     )]);
     rejecting.client.remember(vec![5, 3, 1]);
     assert!(matches!(
-        rejecting.client.advance(0).await,
+        rejecting.client.advance(0, later()).await,
         Advance::Rejected(_)
     ));
     assert_eq!(rejecting.client.target_minutes(), [5, 3, 1]);
@@ -283,7 +310,7 @@ async fn advance_confirms_rejects_or_forgets_targets() {
     )]);
     unknown.client.remember(vec![5, 3, 1]);
     assert!(matches!(
-        unknown.client.advance(7).await,
+        unknown.client.advance(7, later()).await,
         Advance::Unknown(_)
     ));
     assert_eq!(unknown.client.target_minutes(), Vec::<u16>::new());

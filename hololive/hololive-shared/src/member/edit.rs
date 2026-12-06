@@ -1,11 +1,9 @@
-use std::time::Instant;
-
 use serde::Serialize;
 use time::Date;
 
-use crate::postgres::{self, Json, Lease, Querier, SqlState, Statement, ToSql};
+use crate::postgres::{self, Json, Querier, SqlState, Statement, ToSql};
 
-use super::{Error, LOAD_TIMEOUT, Pool, column};
+use super::{Error, column};
 
 const COUNT: Statement = Statement::asset(include_str!("queries/count_members.sql"));
 const CREATE: Statement = Statement::asset(include_str!("queries/create_member.sql"));
@@ -75,19 +73,12 @@ const fn status(graduated: bool) -> &'static str {
     if graduated { "graduated" } else { "active" }
 }
 
-async fn lease(pool: &Pool) -> Result<Lease, Error> {
-    pool.acquire_until(Instant::now() + LOAD_TIMEOUT)
-        .await
-        .map_err(Error::Query)
-}
-
 const fn write(action: &'static str) -> impl FnOnce(postgres::Error) -> Error {
     move |source| Error::Write { action, source }
 }
 
-pub async fn count(pool: &Pool) -> Result<i64, Error> {
-    let row = lease(pool)
-        .await?
+pub async fn count(querier: &impl Querier) -> Result<i64, Error> {
+    let row = querier
         .query_one(&COUNT, &[])
         .await
         .map_err(write("count members"))?;
@@ -103,7 +94,7 @@ fn slug_taken(error: &postgres::Error) -> bool {
     })
 }
 
-pub async fn create_or_match(pool: &Pool, member: &NewMember) -> Result<Created, Error> {
+pub async fn create_or_match(querier: &impl Querier, member: &NewMember) -> Result<Created, Error> {
     let aliases = Json(StoredAliases {
         ko: &member.aliases.ko,
         ja: &member.aliases.ja,
@@ -133,14 +124,13 @@ pub async fn create_or_match(pool: &Pool, member: &NewMember) -> Result<Created,
         &member.chzzk_channel_id,
         &member.twitch_user_id,
     ];
-    let lease = lease(pool).await?;
-    match lease.query_one(&CREATE, &params).await {
+    match querier.query_one(&CREATE, &params).await {
         Ok(row) => Ok(Created {
             id: column(&row, 0)?,
             replayed: false,
         }),
         Err(error) if slug_taken(&error) => {
-            let row = lease
+            let row = querier
                 .query_opt(&MATCH, &params)
                 .await
                 .map_err(write("match created member"))?
@@ -155,13 +145,12 @@ pub async fn create_or_match(pool: &Pool, member: &NewMember) -> Result<Created,
 }
 
 async fn update(
-    pool: &Pool,
+    querier: &impl Querier,
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
     action: &'static str,
 ) -> Result<bool, Error> {
-    let changed = lease(pool)
-        .await?
+    let changed = querier
         .execute(statement, params)
         .await
         .map_err(write(action))?;
@@ -176,19 +165,29 @@ const fn found(changed: bool, id: i32) -> Result<(), Error> {
     }
 }
 
-pub async fn set_graduation(pool: &Pool, id: i32, graduated: bool) -> Result<(), Error> {
+pub async fn set_graduation(querier: &impl Querier, id: i32, graduated: bool) -> Result<(), Error> {
     let label = status(graduated);
     let params: [&(dyn ToSql + Sync); 3] = [&id, &graduated, &label];
     found(
-        update(pool, &SET_GRADUATION, &params, "update graduation status").await?,
+        update(
+            querier,
+            &SET_GRADUATION,
+            &params,
+            "update graduation status",
+        )
+        .await?,
         id,
     )
 }
 
-pub async fn update_channel_id(pool: &Pool, id: i32, channel_id: &str) -> Result<(), Error> {
+pub async fn update_channel_id(
+    querier: &impl Querier,
+    id: i32,
+    channel_id: &str,
+) -> Result<(), Error> {
     found(
         update(
-            pool,
+            querier,
             &UPDATE_CHANNEL,
             &[&id, &channel_id],
             "update channel ID",
@@ -198,25 +197,41 @@ pub async fn update_channel_id(pool: &Pool, id: i32, channel_id: &str) -> Result
     )
 }
 
-pub async fn update_name(pool: &Pool, id: i32, name: &str) -> Result<(), Error> {
+pub async fn update_name(querier: &impl Querier, id: i32, name: &str) -> Result<(), Error> {
     found(
-        update(pool, &UPDATE_NAME, &[&id, &name], "update member name").await?,
+        update(querier, &UPDATE_NAME, &[&id, &name], "update member name").await?,
         id,
     )
 }
 
-pub async fn add_alias(pool: &Pool, id: i32, kind: AliasKind, alias: &str) -> Result<(), Error> {
+pub async fn add_alias(
+    querier: &impl Querier,
+    id: i32,
+    kind: AliasKind,
+    alias: &str,
+) -> Result<(), Error> {
     let kind = kind.as_str();
     found(
-        update(pool, &ADD_ALIAS, &[&id, &kind, &alias], "add alias").await?,
+        update(querier, &ADD_ALIAS, &[&id, &kind, &alias], "add alias").await?,
         id,
     )
 }
 
-pub async fn remove_alias(pool: &Pool, id: i32, kind: AliasKind, alias: &str) -> Result<(), Error> {
+pub async fn remove_alias(
+    querier: &impl Querier,
+    id: i32,
+    kind: AliasKind,
+    alias: &str,
+) -> Result<(), Error> {
     let kind = kind.as_str();
     found(
-        update(pool, &REMOVE_ALIAS, &[&id, &kind, &alias], "remove alias").await?,
+        update(
+            querier,
+            &REMOVE_ALIAS,
+            &[&id, &kind, &alias],
+            "remove alias",
+        )
+        .await?,
         id,
     )
 }

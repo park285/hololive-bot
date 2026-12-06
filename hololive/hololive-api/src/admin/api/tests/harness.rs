@@ -1,5 +1,7 @@
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_dbtest::TestDatabase;
@@ -17,11 +19,12 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::super::{Deps, RateLimit, mount};
+use super::super::{Deps, RateLimit, mount_with};
 use crate::acl::{self, Acl};
 use crate::admin::dispatchops;
 use crate::admin::settings::{Applier, Service};
-use crate::alarmhttp::tests::{self as alarm, Script};
+use crate::alarmhttp::Client;
+use crate::alarmhttp::tests::{self as alarm, Responder, Script};
 use crate::officialidentity::Directory;
 use crate::scheduleposter::Store;
 use hololive_shared::alarmtiming::Settings;
@@ -64,12 +67,12 @@ impl Limiter for Allow {
         &'a self,
         _bucket: &'a str,
         limit: i64,
-        _window: std::time::Duration,
+        _window: Duration,
     ) -> CoordinationFuture<'a, Decision> {
         Box::pin(async move {
             Ok(Decision {
                 allowed: true,
-                retry_after: std::time::Duration::ZERO,
+                retry_after: Duration::ZERO,
                 current: 1,
                 limit,
             })
@@ -100,7 +103,9 @@ pub struct Sent<'a> {
 struct Wiring<'a> {
     changed: &'a Arc<Mutex<Vec<i32>>>,
     now: fn() -> OffsetDateTime,
-    settings: &'a std::path::Path,
+    settings: &'a Path,
+    worker: bool,
+    streams: Option<Arc<Provider>>,
 }
 
 pub struct Answer {
@@ -127,8 +132,9 @@ pub struct Harness {
     pub admin: Pool,
     pub changed: Arc<Mutex<Vec<i32>>>,
     pub rate_limit: RateLimit,
-    _settings: tempfile::TempDir,
+    settings: tempfile::TempDir,
     pub alarm: Alarm,
+    pub alarms: Arc<Client>,
 }
 
 pub struct Alarm {
@@ -139,25 +145,33 @@ pub struct Alarm {
 
 pub struct Setup {
     pub limiter: Arc<dyn Limiter>,
-    pub alarms: &'static [Script],
+    pub alarms: Responder,
     pub now: fn() -> OffsetDateTime,
+    pub worker: bool,
+    pub budget: Duration,
+    pub streams: Option<Arc<Provider>>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
         Self {
             limiter: Arc::new(Allow),
-            alarms: &ALARMS,
+            alarms: alarm::scripted(&ALARMS),
             now,
+            worker: false,
+            budget: Duration::from_secs(10),
+            streams: None,
         }
     }
 }
 
-async fn deps(pool: &Pool, client: crate::alarmhttp::Client, wiring: &Wiring<'_>) -> Deps {
+async fn deps(pool: &Pool, client: &Arc<Client>, wiring: &Wiring<'_>) -> Deps {
     let Wiring {
         changed,
         now,
         settings,
+        worker,
+        ref streams,
     } = *wiring;
     let defaults = acl::Settings {
         rooms: vec!["1001".to_owned()],
@@ -168,7 +182,7 @@ async fn deps(pool: &Pool, client: crate::alarmhttp::Client, wiring: &Wiring<'_>
     Deps {
         pool: pool.clone(),
         directory: Arc::new(Directory::new(pool.clone())),
-        alarms: Arc::new(client),
+        alarms: Arc::clone(client),
         acl: Arc::new(Acl::load(pool.clone(), &defaults).await.expect("acl")),
         rooms: None,
         pauses: DeliveryPauses::new(pool.clone()),
@@ -190,8 +204,8 @@ async fn deps(pool: &Pool, client: crate::alarmhttp::Client, wiring: &Wiring<'_>
             )
             .expect("settings"),
         ),
-        applier: Arc::new(Applier::new(None)),
-        streams: Arc::new(streams()),
+        applier: Arc::new(Applier::new(worker.then(|| Arc::clone(client)))),
+        streams: streams.clone().unwrap_or_else(|| Arc::new(self::streams())),
         on_member_changed: Some(Arc::new(move |id| {
             recorded
                 .lock()
@@ -200,6 +214,20 @@ async fn deps(pool: &Pool, client: crate::alarmhttp::Client, wiring: &Wiring<'_>
         })),
         now,
     }
+}
+
+fn router(mounted: &super::super::Mount) -> Router {
+    Router::runtime(
+        Arc::new(Health::new("test-version")),
+        Sources::default().metrics(),
+        RuntimeRoutes {
+            api_key: Secret::new(KEY),
+            internal: Some(Arc::clone(&mounted.internal)),
+            extra: Some(Arc::clone(&mounted.redirects)),
+            trust: Trust::RemoteAddrOnly,
+            ..RuntimeRoutes::default()
+        },
+    )
 }
 
 impl Harness {
@@ -216,45 +244,39 @@ impl Harness {
             running,
             client,
             log,
-        } = alarm::fixture(setup.alarms);
+        } = alarm::fixture_with(setup.alarms);
+        let client = Arc::new(client);
         let changed = Arc::new(Mutex::new(Vec::new()));
         let settings = tempfile::tempdir().expect("settings dir");
-        let mounted = mount(
+        let mounted = mount_with(
             deps(
                 &pool,
-                client,
+                &client,
                 &Wiring {
                     changed: &changed,
                     now: setup.now,
                     settings: settings.path(),
+                    worker: setup.worker,
+                    streams: setup.streams,
                 },
             )
             .await,
             RateLimit::new(setup.limiter),
-        );
-        let router = Router::runtime(
-            Arc::new(Health::new("test-version")),
-            Sources::default().metrics(),
-            RuntimeRoutes {
-                api_key: Secret::new(KEY),
-                internal: Some(mounted.internal),
-                extra: Some(mounted.redirects.clone()),
-                trust: Trust::RemoteAddrOnly,
-                ..RuntimeRoutes::default()
-            },
+            setup.budget,
         );
         Self {
-            router,
+            router: router(&mounted),
             _db: db,
             admin,
             changed,
             rate_limit: mounted.rate_limit,
-            _settings: settings,
+            settings,
             alarm: Alarm {
                 _directory: directory,
                 running,
                 log,
             },
+            alarms: client,
         }
     }
 
@@ -298,6 +320,10 @@ impl Harness {
         }
     }
 
+    pub fn settings_dir(&self) -> &Path {
+        self.settings.path()
+    }
+
     pub fn changed(&self) -> Vec<i32> {
         self.changed
             .lock()
@@ -316,7 +342,7 @@ impl Harness {
     }
 
     pub async fn stop(self) {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         self.alarm
             .running
             .shutdown(deadline)

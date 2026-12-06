@@ -1,6 +1,5 @@
 use hololive_shared::httpserver::Reply;
 use hololive_shared::member::{self, Aliases, CalendarEntry, Error, NewMember};
-use hololive_shared::postgres::Pool;
 use hololive_shared::rfc3339::Timestamp;
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -97,14 +96,18 @@ struct Listed<'a> {
 
 pub(super) async fn handle(api: &Api, route: Member, call: &Call) -> Reply {
     match route {
-        Member::List => list(&api.deps.pool).await,
+        Member::List => list(api).await,
         Member::Calendar => calendar(api, call).await,
         _ => add(api, call).await,
     }
 }
 
-async fn list(pool: &Pool) -> Reply {
-    match member::load_all(pool).await {
+async fn list(api: &Api) -> Reply {
+    let listed = async {
+        let lease = api.member_lease(api.deadline()).await?;
+        member::read_all(&lease).await
+    };
+    match listed.await {
         Ok(members) => reply::ok(&Listed {
             status: "ok",
             members: members.iter().map(MemberView::from).collect(),
@@ -150,7 +153,11 @@ async fn calendar(api: &Api, call: &Call) -> Reply {
         return reply::bad_request("Invalid year parameter");
     };
     let month = u8::try_from(month).unwrap_or_default();
-    match member::celebrations_in_month(&api.deps.pool, month, year).await {
+    let found = async {
+        let lease = api.member_lease(api.deadline()).await?;
+        member::celebrations_in_month(&lease, month, year).await
+    };
+    match found.await {
         Ok(entries) => reply::ok(&Calendar {
             status: "ok",
             month,
@@ -241,7 +248,11 @@ async fn add(api: &Api, call: &Call) -> Reply {
         Ok(member) => member,
         Err(message) => return reply::bad_request(&message),
     };
-    let created = match member::create_or_match(&api.deps.pool, &member).await {
+    let attempt = async {
+        let lease = api.member_lease(api.deadline()).await?;
+        member::create_or_match(&lease, &member).await
+    };
+    let created = match attempt.await {
         Ok(created) => created,
         Err(Error::Conflict) => {
             return reply::error(

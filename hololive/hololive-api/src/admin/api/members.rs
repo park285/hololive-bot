@@ -84,13 +84,13 @@ impl Change<'_> {
     }
 
     async fn apply(self, api: &Api, id: i32) -> Result<(), Error> {
-        let pool = &api.deps.pool;
+        let lease = api.member_lease(api.deadline()).await?;
         match self {
-            Self::Graduation(graduated) => member::set_graduation(pool, id, graduated).await,
-            Self::ChannelId(value) => member::update_channel_id(pool, id, value).await,
-            Self::Name(value) => member::update_name(pool, id, value).await,
-            Self::AddAlias(kind, value) => member::add_alias(pool, id, kind, value).await,
-            Self::RemoveAlias(kind, value) => member::remove_alias(pool, id, kind, value).await,
+            Self::Graduation(graduated) => member::set_graduation(&lease, id, graduated).await,
+            Self::ChannelId(value) => member::update_channel_id(&lease, id, value).await,
+            Self::Name(value) => member::update_name(&lease, id, value).await,
+            Self::AddAlias(kind, value) => member::add_alias(&lease, id, kind, value).await,
+            Self::RemoveAlias(kind, value) => member::remove_alias(&lease, id, kind, value).await,
         }
     }
 

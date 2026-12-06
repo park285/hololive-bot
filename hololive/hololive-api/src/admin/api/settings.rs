@@ -1,12 +1,12 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hololive_shared::alarmtiming::{Settings, Targets};
 use hololive_shared::httpserver::Reply;
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
 use super::reply;
 use super::request::Call;
@@ -14,7 +14,6 @@ use super::router::Endpoint;
 use crate::activity;
 use crate::admin::settings::{Applied, Applier, Service};
 
-const WAIT: Duration = Duration::from_secs(10);
 const MIN_ADVANCE: i64 = 1;
 const MAX_ADVANCE: i64 = 24 * 60;
 
@@ -49,16 +48,23 @@ impl Gate {
         }
     }
 
-    pub(super) async fn handle(&self, call: &Call) -> Reply {
+    pub(super) async fn handle(&self, call: &Call, budget: Duration) -> Reply {
         if call.endpoint == Endpoint::Settings {
-            self.get().await
+            self.get(Instant::now() + budget).await
         } else {
-            self.update(call).await
+            self.update(call, budget).await
         }
     }
 
-    async fn get(&self) -> Reply {
-        let Ok(_turn) = tokio::time::timeout(WAIT, self.turn.lock()).await else {
+    async fn enter(&self, deadline: Instant) -> Option<MutexGuard<'_, ()>> {
+        let turn = tokio::time::timeout_at(deadline.into(), self.turn.lock())
+            .await
+            .ok()?;
+        (Instant::now() < deadline).then_some(turn)
+    }
+
+    async fn get(&self, deadline: Instant) -> Reply {
+        let Some(_turn) = self.enter(deadline).await else {
             tracing::warn!("Failed to get settings");
             return failed("Failed to get settings");
         };
@@ -71,7 +77,7 @@ impl Gate {
         })
     }
 
-    async fn update(&self, call: &Call) -> Reply {
+    async fn update(&self, call: &Call, budget: Duration) -> Reply {
         let Some(request) = call.decode::<Update>() else {
             tracing::warn!("Invalid request body");
             return reply::bad_request("invalid request body");
@@ -81,13 +87,14 @@ impl Gate {
             Ok(minutes) => minutes,
             Err(rejected) => return rejected,
         };
-        let Ok(_turn) = tokio::time::timeout(WAIT, self.turn.lock()).await else {
+        let deadline = Instant::now() + budget;
+        let Some(_turn) = self.enter(deadline).await else {
             tracing::warn!("Failed to update settings");
             return failed("Failed to update settings");
         };
         let mut current = self.service.get();
         let runtime = match minutes {
-            Some(minutes) => match self.apply(&mut current, minutes).await {
+            Some(minutes) => match self.apply(&mut current, minutes, deadline).await {
                 Ok(applied) => applied,
                 Err(rejected) => return rejected,
             },
@@ -101,7 +108,12 @@ impl Gate {
         })
     }
 
-    async fn apply(&self, current: &mut Settings, minutes: u16) -> Result<Value, Reply> {
+    async fn apply(
+        &self,
+        current: &mut Settings,
+        minutes: u16,
+        deadline: Instant,
+    ) -> Result<Value, Reply> {
         current.alarm_advance_minutes = i64::from(minutes);
         current.target_minutes = Targets::from_advance(minutes).map_or_else(Vec::new, |targets| {
             targets.as_slice().iter().copied().map(i64::from).collect()
@@ -113,7 +125,7 @@ impl Gate {
             Ok(Err(error)) => return Err(reply::internal("Failed to update settings", &error)),
             Err(error) => return Err(reply::internal("Failed to update settings", &error)),
         }
-        let applied = self.applier.apply(minutes).await;
+        let applied = self.applier.apply(minutes, deadline).await;
         if let Some(error) = applied.error() {
             tracing::warn!(minutes, %error, "알람 사전 알림 시점 적용 확인 실패");
         }

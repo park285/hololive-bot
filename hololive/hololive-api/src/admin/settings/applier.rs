@@ -1,5 +1,6 @@
 use std::fmt;
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
@@ -133,9 +134,9 @@ impl Applier {
         Self { alarm }
     }
 
-    pub async fn apply(&self, minutes: u16) -> Applied {
+    pub async fn apply(&self, minutes: u16, deadline: Instant) -> Applied {
         match &self.alarm {
-            Some(alarm) => Applied::new(minutes, alarm.advance(minutes).await),
+            Some(alarm) => Applied::new(minutes, alarm.advance(minutes, deadline).await),
             None => Applied {
                 requested: minutes,
                 outcome: Outcome::NotConfigured,

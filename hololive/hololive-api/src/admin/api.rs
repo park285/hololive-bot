@@ -17,13 +17,15 @@ mod streams;
 mod tests;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hololive_shared::health::Health;
 use hololive_shared::holodex::Provider;
 use hololive_shared::httpserver::{self, ClientIp, Extra, MAX_BODY_BYTES, Payload, Reply, Route};
 use hololive_shared::kakaoroom::DeliveryPauses;
-use hololive_shared::postgres::Pool;
+use hololive_shared::member;
+use hololive_shared::postgres::{Lease, Pool};
 use hololive_shared::xspaces::Sessions;
 use http::request::Parts;
 use http::{HeaderValue, StatusCode};
@@ -39,6 +41,8 @@ pub use limit::RateLimit;
 
 use request::Call;
 use router::{Endpoint, Matched, Resolution};
+
+const BUDGET: Duration = Duration::from_secs(10);
 
 pub type OnMemberChanged = Arc<dyn Fn(i32) + Send + Sync>;
 pub type Collect = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -69,11 +73,16 @@ pub struct Mount {
 }
 
 pub fn mount(deps: Deps, rate_limit: RateLimit) -> Mount {
+    mount_with(deps, rate_limit, BUDGET)
+}
+
+fn mount_with(deps: Deps, rate_limit: RateLimit, budget: Duration) -> Mount {
     let settings = settings::Gate::new(Arc::clone(&deps.settings), Arc::clone(&deps.applier));
     let api = Arc::new(Api {
         deps,
         settings,
         limit: rate_limit.clone(),
+        budget,
     });
     let internal: Extra =
         Arc::new(
@@ -107,9 +116,22 @@ struct Api {
     deps: Deps,
     settings: settings::Gate,
     limit: RateLimit,
+    budget: Duration,
 }
 
 impl Api {
+    fn deadline(&self) -> Instant {
+        Instant::now() + self.budget
+    }
+
+    async fn member_lease(&self, deadline: Instant) -> Result<Lease, member::Error> {
+        self.deps
+            .pool
+            .acquire_until(deadline)
+            .await
+            .map_err(member::Error::Query)
+    }
+
     fn route(self: Arc<Self>, parts: &Parts, matched: Matched) -> Route {
         let ip = parts
             .extensions
@@ -174,8 +196,10 @@ impl Api {
             Endpoint::LiveStreams | Endpoint::UpcomingStreams => {
                 streams::handle(&self.deps.streams, call).await
             }
-            Endpoint::Settings | Endpoint::UpdateSettings => self.settings.handle(call).await,
-            _ => names::room_name(&self.deps.alarms, call).await,
+            Endpoint::Settings | Endpoint::UpdateSettings => {
+                self.settings.handle(call, self.budget).await
+            }
+            _ => names::room_name(&self.deps.alarms, call, self.budget).await,
         }
     }
 }

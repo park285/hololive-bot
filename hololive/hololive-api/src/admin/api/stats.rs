@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::Api;
 use super::reply;
+use crate::alarmhttp;
 
 #[derive(Serialize)]
 struct Stats<'a> {
@@ -18,7 +19,13 @@ struct Stats<'a> {
 }
 
 pub(super) async fn handle(api: &Api) -> Reply {
-    let (members, alarms) = tokio::join!(member::count(&api.deps.pool), api.deps.alarms.count());
+    let deadline = api.deadline();
+    let members = Box::pin(async {
+        let lease = api.member_lease(deadline).await?;
+        member::count(&lease).await
+    });
+    let alarms = alarmhttp::within(deadline, api.deps.alarms.count());
+    let (members, alarms) = tokio::join!(members, alarms);
     let (members, alarms) = match (members, alarms) {
         (Ok(members), Ok(alarms)) => (members, alarms),
         (members, alarms) => {

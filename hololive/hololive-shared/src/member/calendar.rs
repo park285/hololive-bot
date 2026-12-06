@@ -1,8 +1,6 @@
-use std::time::Instant;
-
 use crate::postgres::{Querier, Statement, Template};
 
-use super::{Error, LOAD_TIMEOUT, Member, Pool, column};
+use super::{Error, Member, column};
 
 const MEMBER_COLUMNS: &str =
     "id, slug, channel_id, english_name, japanese_name, korean_name, short_korean_name,
@@ -48,15 +46,11 @@ fn statement() -> Statement {
 }
 
 pub async fn celebrations_in_month(
-    pool: &Pool,
+    querier: &impl Querier,
     month: u8,
     year: i32,
 ) -> Result<Vec<CalendarEntry>, Error> {
-    let lease = pool
-        .acquire_until(Instant::now() + LOAD_TIMEOUT)
-        .await
-        .map_err(Error::Query)?;
-    let rows = lease
+    let rows = querier
         .query(&statement(), &[&i32::from(month), &year])
         .await
         .map_err(Error::Query)?;

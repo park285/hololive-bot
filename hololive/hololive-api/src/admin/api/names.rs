@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use hololive_shared::contracts::alarm::normalize_room_name;
 use hololive_shared::httpserver::Reply;
 use hololive_shared::privacylog;
@@ -28,7 +30,7 @@ fn requested(call: &Call) -> Option<(String, String)> {
     Some((request.room_id, request.room_name?))
 }
 
-pub(super) async fn room_name(alarms: &alarmhttp::Client, call: &Call) -> Reply {
+pub(super) async fn room_name(alarms: &alarmhttp::Client, call: &Call, budget: Duration) -> Reply {
     let Some((room_id, name)) = requested(call) else {
         tracing::warn!("Invalid request body");
         return reply::bad_request("invalid request body");
@@ -40,7 +42,8 @@ pub(super) async fn room_name(alarms: &alarmhttp::Client, call: &Call) -> Reply 
             return reply::bad_request("invalid request body");
         }
     };
-    if let Err(error) = alarms.name_room(room_id, name).await {
+    let deadline = Instant::now() + budget;
+    if let Err(error) = alarmhttp::within(deadline, alarms.name_room(room_id, name)).await {
         return reply::internal("Failed to set room name", &error);
     }
     named(room_id, name)

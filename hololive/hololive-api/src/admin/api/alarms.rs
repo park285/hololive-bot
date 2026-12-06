@@ -7,7 +7,7 @@ use super::Api;
 use super::reply;
 use super::request::Call;
 use super::router::Alarm;
-use crate::activity;
+use crate::{activity, alarmhttp};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +56,7 @@ pub(super) async fn handle(api: &Api, route: Alarm, call: &Call) -> Reply {
 }
 
 async fn list(api: &Api) -> Reply {
-    match api.deps.alarms.entries().await {
+    match alarmhttp::within(api.deadline(), api.deps.alarms.entries()).await {
         Ok(entries) => reply::ok(&Listed {
             status: "ok",
             alarms: entries.iter().map(EntryView::from).collect(),
@@ -77,7 +77,9 @@ async fn delete(api: &Api, call: &Call) -> Reply {
         channel_id: request.channel_id,
         ..Unsubscribe::default()
     };
-    match api.deps.alarms.unsubscribe(&unsubscribe).await {
+    let removed =
+        alarmhttp::within(api.deadline(), api.deps.alarms.unsubscribe(&unsubscribe)).await;
+    match removed {
         Ok(removed) => {
             activity!(
                 "alarm_delete",

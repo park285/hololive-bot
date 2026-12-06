@@ -53,7 +53,7 @@ fn confirmed_outcomes_report_the_worker_targets_without_a_reason() {
 async fn a_missing_alarm_service_is_reported_and_has_no_runtime_state() {
     let missing = Applier::new(None);
 
-    let applied = missing.apply(15).await;
+    let applied = missing.apply(15, std::time::Instant::now()).await;
 
     assert!(matches!(applied.outcome, Outcome::NotConfigured));
     assert_eq!(
