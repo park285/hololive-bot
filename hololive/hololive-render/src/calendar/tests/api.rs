@@ -28,10 +28,10 @@ fn themes_keep_their_stored_names_and_pool_order() {
         ]
     );
     for theme in Theme::POOL {
-        assert_eq!(Theme::parse(theme.as_str()), Some(theme));
+        assert_eq!(theme.as_str().parse::<Theme>(), Ok(theme));
         assert_eq!(Theme::normalize(theme.as_str()), theme);
     }
-    assert_eq!(Theme::parse("Prism_Daylight"), None);
+    assert!("Prism_Daylight".parse::<Theme>().is_err());
     assert_eq!(Theme::normalize(""), Theme::PrismDaylight);
     assert_eq!(Theme::normalize("neon"), Theme::PrismDaylight);
 }
@@ -39,9 +39,9 @@ fn themes_keep_their_stored_names_and_pool_order() {
 #[test]
 fn kinds_keep_their_stored_names() {
     for kind in [Kind::Birthday, Kind::Anniversary] {
-        assert_eq!(Kind::parse(kind.as_str()), Some(kind));
+        assert_eq!(kind.as_str().parse::<Kind>(), Ok(kind));
     }
-    assert_eq!(Kind::parse("debut"), None);
+    assert!("debut".parse::<Kind>().is_err());
     assert_eq!(PageKind::Empty.as_str(), "empty");
     assert_eq!(PageKind::Birthday.as_str(), "birthday");
     assert_eq!(PageKind::Anniversary.as_str(), "anniversary");

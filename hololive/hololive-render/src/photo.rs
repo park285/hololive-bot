@@ -1,4 +1,4 @@
-use std::fmt;
+use thiserror::Error;
 
 use crate::draw::image::{IRect, Image};
 
@@ -10,19 +10,12 @@ pub struct Photo {
     img: Image,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("photo has {actual} bytes, want {expected}")]
 pub struct PhotoSizeError {
     pub expected: usize,
     pub actual: usize,
 }
-
-impl fmt::Display for PhotoSizeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "photo has {} bytes, want {}", self.actual, self.expected)
-    }
-}
-
-impl std::error::Error for PhotoSizeError {}
 
 impl Photo {
     pub fn from_rgba8(width: u16, height: u16, rgba: &[u8]) -> Result<Self, PhotoSizeError> {

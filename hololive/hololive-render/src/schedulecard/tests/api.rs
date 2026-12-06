@@ -25,13 +25,13 @@ fn formats_templates_and_statuses_round_trip_through_their_names() {
         Format::Landscape4x3,
         Format::Portrait3x4,
     ] {
-        assert_eq!(Format::parse(f.as_str()), Some(f));
+        assert_eq!(f.as_str().parse::<Format>(), Ok(f));
     }
-    assert_eq!(Format::parse("1x1"), None);
+    assert!("1x1".parse::<Format>().is_err());
     assert_eq!(Format::Landscape16x9.size(), (1600, 900));
     assert_eq!(Format::Landscape4x3.size(), (1440, 1080));
     assert_eq!(Format::Portrait3x4.size(), (1080, 1440));
-    assert_eq!(Template::parse("orbit"), Some(Template::Orbit));
+    assert_eq!("orbit".parse::<Template>(), Ok(Template::Orbit));
 }
 
 #[test]

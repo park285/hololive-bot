@@ -5,10 +5,10 @@ use super::{Renderer, Template};
 #[test]
 fn templates_round_trip_through_their_stored_names() {
     for template in [Template::Classic, Template::Orbit] {
-        assert_eq!(Template::parse(template.as_str()), Some(template));
+        assert_eq!(template.as_str().parse::<Template>(), Ok(template));
     }
-    assert_eq!(Template::parse("Classic"), None);
-    assert_eq!(Template::parse(""), None);
+    assert!("Classic".parse::<Template>().is_err());
+    assert!("".parse::<Template>().is_err());
 }
 
 mod api;

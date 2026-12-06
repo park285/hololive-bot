@@ -1,18 +1,18 @@
 #![expect(
     clippy::suboptimal_flops,
-    reason = "layout and raster math must round exactly like the Go reference, which never fuses multiply-add"
+    reason = "layout and raster math keeps explicit multiplications and additions"
 )]
 #![expect(
     clippy::unreadable_literal,
-    reason = "colours are written as the RRGGBB codes of the reference palette and code points as Unicode table entries"
+    reason = "palette colours are written as RRGGBB hex literals and Unicode code points"
 )]
 #![expect(
     clippy::many_single_char_names,
-    reason = "geometry keeps the conventional x, y, w, h, r, s, t coordinate names of the reference drawing code"
+    reason = "geometry uses conventional x, y, w, h, r, s, t coordinate names"
 )]
 #![expect(
     clippy::while_float,
-    reason = "curve and pattern stepping must accumulate floats in the same order as the reference loops"
+    reason = "curve and pattern stepping accumulates float deltas across geometry loops"
 )]
 
 mod fallback;
@@ -32,10 +32,11 @@ mod theme;
 mod tsuzuri;
 mod tsuzuri_rich;
 
-use std::fmt;
+use std::str::FromStr;
 use std::sync::OnceLock;
 
 use jpeg_encoder::EncodingError;
+use thiserror::Error;
 use time::{Date, OffsetDateTime};
 
 use crate::Photo;
@@ -72,13 +73,20 @@ impl Template {
             Self::Orbit => "orbit",
         }
     }
+}
 
-    #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown schedule card template")]
+pub struct ParseTemplateError;
+
+impl FromStr for Template {
+    type Err = ParseTemplateError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "classic" => Some(Self::Classic),
-            "orbit" => Some(Self::Orbit),
-            _ => None,
+            "classic" => Ok(Self::Classic),
+            "orbit" => Ok(Self::Orbit),
+            _ => Err(ParseTemplateError),
         }
     }
 }
@@ -101,21 +109,28 @@ impl Format {
     }
 
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "16x9" => Some(Self::Landscape16x9),
-            "4x3" => Some(Self::Landscape4x3),
-            "3x4" => Some(Self::Portrait3x4),
-            _ => None,
-        }
-    }
-
-    #[must_use]
     pub const fn size(self) -> (usize, usize) {
         match self {
             Self::Landscape16x9 => (1600, 900),
             Self::Landscape4x3 => (1440, 1080),
             Self::Portrait3x4 => (1080, 1440),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown schedule card format")]
+pub struct ParseFormatError;
+
+impl FromStr for Format {
+    type Err = ParseFormatError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "16x9" => Ok(Self::Landscape16x9),
+            "4x3" => Ok(Self::Landscape4x3),
+            "3x4" => Ok(Self::Portrait3x4),
+            _ => Err(ParseFormatError),
         }
     }
 }
@@ -138,15 +153,22 @@ impl Status {
             Self::Off => "off",
         }
     }
+}
 
-    #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown schedule card status")]
+pub struct ParseStatusError;
+
+impl FromStr for Status {
+    type Err = ParseStatusError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "planned" => Some(Self::Planned),
-            "tentative" => Some(Self::Tentative),
-            "cancelled" => Some(Self::Cancelled),
-            "off" => Some(Self::Off),
-            _ => None,
+            "planned" => Ok(Self::Planned),
+            "tentative" => Ok(Self::Tentative),
+            "cancelled" => Ok(Self::Cancelled),
+            "off" => Ok(Self::Off),
+            _ => Err(ParseStatusError),
         }
     }
 }
@@ -203,97 +225,42 @@ pub struct Card {
     pub variant: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ItemError {
+    #[error("invalid time {0:?}")]
     InvalidTime(String),
-    PreviousStart(Box<Self>),
+    #[error("previous start")]
+    PreviousStart(#[source] Box<Self>),
 }
 
-impl fmt::Display for ItemError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidTime(v) => write!(f, "invalid time {v:?}"),
-            Self::PreviousStart(_) => f.write_str("previous start"),
-        }
-    }
-}
-
-impl std::error::Error for ItemError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidTime(_) => None,
-            Self::PreviousStart(e) => Some(e.as_ref()),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum InvalidCard {
+    #[error("week {start}..{end}")]
     Week { start: Date, end: Date },
+    #[error("{0} items exceed {MAX_ITEMS}")]
     TooManyItems(usize),
-    Item { number: usize, source: ItemError },
+    #[error("item {number}")]
+    Item {
+        number: usize,
+        #[source]
+        source: ItemError,
+    },
+    #[error("unknown variant {variant:?} for format {fmt:?}", fmt = format.as_str())]
     UnknownVariant { variant: String, format: Format },
+    #[error("orbit requires {fmt:?} format", fmt = Format::Portrait3x4.as_str())]
     OrbitFormat(Format),
+    #[error("orbit template has no variant {0:?}")]
     OrbitVariant(String),
 }
 
-impl fmt::Display for InvalidCard {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Week { start, end } => write!(f, "week {start}..{end}"),
-            Self::TooManyItems(n) => write!(f, "{n} items exceed {MAX_ITEMS}"),
-            Self::Item { number, .. } => write!(f, "item {number}"),
-            Self::UnknownVariant { variant, format } => {
-                write!(
-                    f,
-                    "unknown variant {variant:?} for format {:?}",
-                    format.as_str()
-                )
-            }
-            Self::OrbitFormat(_) => write!(
-                f,
-                "orbit requires {:?} format",
-                Format::Portrait3x4.as_str()
-            ),
-            Self::OrbitVariant(v) => write!(f, "orbit template has no variant {v:?}"),
-        }
-    }
-}
-
-impl std::error::Error for InvalidCard {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Item { source, .. } => Some(source),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum RenderError {
-    InvalidCard(InvalidCard),
+    #[error("invalid schedule card")]
+    InvalidCard(#[from] InvalidCard),
+    #[error("schedule exceeds image budget")]
     Budget,
-    Encode(EncodingError),
-}
-
-impl fmt::Display for RenderError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidCard(_) => "invalid schedule card",
-            Self::Budget => "schedule exceeds image budget",
-            Self::Encode(_) => "encode schedule card jpeg",
-        })
-    }
-}
-
-impl std::error::Error for RenderError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidCard(e) => Some(e),
-            Self::Encode(e) => Some(e),
-            Self::Budget => None,
-        }
-    }
+    #[error("encode schedule card jpeg")]
+    Encode(#[from] EncodingError),
 }
 
 #[must_use]

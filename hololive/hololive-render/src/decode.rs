@@ -4,11 +4,11 @@ mod mime;
 mod tests;
 
 use std::error::Error;
-use std::fmt;
 use std::io::Cursor;
 
 use image_webp::WebPDecoder;
 use png::Transformations;
+use thiserror::Error as ThisError;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -49,33 +49,12 @@ impl Format {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, ThisError)]
 pub enum ContentTypeError {
-    Malformed(MediaTypeError),
+    #[error("parse calendar photo content type")]
+    Malformed(#[from] MediaTypeError),
+    #[error("calendar photo content type {0:?} is not allowed")]
     NotAllowed(String),
-}
-
-impl fmt::Display for ContentTypeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Malformed(_) => f.write_str("parse calendar photo content type"),
-            Self::NotAllowed(media_type) => {
-                write!(
-                    f,
-                    "calendar photo content type {media_type:?} is not allowed"
-                )
-            }
-        }
-    }
-}
-
-impl Error for ContentTypeError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Malformed(e) => Some(e),
-            Self::NotAllowed(_) => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,73 +66,33 @@ pub struct Rgba8 {
 
 type Cause = Box<dyn Error + Send + Sync>;
 
-#[derive(Debug)]
+#[derive(Debug, ThisError)]
 pub enum DecodeError {
+    #[error("calendar photo of {len} bytes exceeds {MAX_ENCODED_BYTES} bytes")]
     TooLarge { len: usize },
-    Header(Cause),
+    #[error("decode calendar photo config")]
+    Header(#[source] Cause),
+    #[error("calendar photo has invalid dimensions {width}x{height}")]
     InvalidDimensions { width: u32, height: u32 },
+    #[error("calendar photo dimensions {width}x{height} exceed {MAX_DIMENSION}")]
     DimensionsExceed { width: u32, height: u32 },
+    #[error("calendar photo pixel count {pixels} exceeds {MAX_PIXELS}")]
     PixelsExceed { pixels: u64 },
+    #[error("animated calendar photo is not supported")]
     Animated,
-    Pixels(Cause),
+    #[error("decode calendar photo pixels")]
+    Pixels(#[source] Cause),
 }
 
-impl fmt::Display for DecodeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TooLarge { len } => {
-                write!(
-                    f,
-                    "calendar photo of {len} bytes exceeds {MAX_ENCODED_BYTES} bytes"
-                )
-            }
-            Self::Header(_) => f.write_str("decode calendar photo config"),
-            Self::InvalidDimensions { width, height } => {
-                write!(f, "calendar photo has invalid dimensions {width}x{height}")
-            }
-            Self::DimensionsExceed { width, height } => write!(
-                f,
-                "calendar photo dimensions {width}x{height} exceed {MAX_DIMENSION}"
-            ),
-            Self::PixelsExceed { pixels } => {
-                write!(
-                    f,
-                    "calendar photo pixel count {pixels} exceeds {MAX_PIXELS}"
-                )
-            }
-            Self::Animated => f.write_str("animated calendar photo is not supported"),
-            Self::Pixels(_) => f.write_str("decode calendar photo pixels"),
-        }
-    }
-}
-
-impl Error for DecodeError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Header(e) | Self::Pixels(e) => Some(e.as_ref()),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, ThisError)]
 enum Malformed {
+    #[error("webp canvas pixel count overflows")]
     CanvasOverflow,
+    #[error("jpeg header carries no frame")]
     MissingHeader,
+    #[error("decoder returned an unexpected pixel layout")]
     UnexpectedLayout,
 }
-
-impl fmt::Display for Malformed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::CanvasOverflow => "webp canvas pixel count overflows",
-            Self::MissingHeader => "jpeg header carries no frame",
-            Self::UnexpectedLayout => "decoder returned an unexpected pixel layout",
-        })
-    }
-}
-
-impl Error for Malformed {}
 
 fn header(e: impl Error + Send + Sync + 'static) -> DecodeError {
     DecodeError::Header(Box::new(e))

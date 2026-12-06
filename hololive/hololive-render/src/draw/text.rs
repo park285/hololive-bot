@@ -184,22 +184,12 @@ pub struct FontSet {
     mids: [[f64; 8]; 2],
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("parse embedded font {face}")]
 pub struct FontError {
     face: &'static str,
+    #[source]
     source: ReadError,
-}
-
-impl std::fmt::Display for FontError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "parse embedded font {}", self.face)
-    }
-}
-
-impl std::error::Error for FontError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
-    }
 }
 
 fn bold_symbol(c: char) -> bool {

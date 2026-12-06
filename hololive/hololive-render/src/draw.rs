@@ -1,14 +1,14 @@
 #![expect(
     clippy::suboptimal_flops,
-    reason = "layout and raster math must round exactly like the Go reference, which never fuses multiply-add"
+    reason = "raster and curve accumulation uses explicit multiplications and additions for predictable rounding"
 )]
 #![expect(
     clippy::many_single_char_names,
-    reason = "geometry keeps the conventional x, y, w, h, r, s, t coordinate names of the reference drawing code"
+    reason = "geometry keeps conventional x, y, w, h, r, s, t coordinate names"
 )]
 #![expect(
     clippy::while_float,
-    reason = "curve and pattern stepping must accumulate floats in the same order as the reference loops"
+    reason = "curve and pattern stepping accumulates float deltas across geometry loops"
 )]
 
 pub mod canvas;

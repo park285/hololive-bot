@@ -1,31 +1,22 @@
 use std::collections::HashMap;
-use std::error::Error;
-use std::fmt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use thiserror::Error;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum MediaTypeError {
+    #[error("mime: no media type")]
     NoMediaType,
+    #[error("mime: expected slash after first token")]
     ExpectedSlash,
+    #[error("mime: expected token after slash")]
     ExpectedSubtype,
+    #[error("mime: unexpected content after media subtype")]
     TrailingContent,
+    #[error("mime: invalid media parameter")]
     InvalidParameter,
+    #[error("mime: duplicate parameter name")]
     DuplicateParameter,
 }
-
-impl fmt::Display for MediaTypeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NoMediaType => "mime: no media type",
-            Self::ExpectedSlash => "mime: expected slash after first token",
-            Self::ExpectedSubtype => "mime: expected token after slash",
-            Self::TrailingContent => "mime: unexpected content after media subtype",
-            Self::InvalidParameter => "mime: invalid media parameter",
-            Self::DuplicateParameter => "mime: duplicate parameter name",
-        })
-    }
-}
-
-impl Error for MediaTypeError {}
 
 const fn is_tspecial(c: char) -> bool {
     matches!(
