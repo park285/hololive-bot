@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **Rust `iris-client` 의존을 `iris-client-rs`로 옮김:** `Cargo.toml`·`deny.toml`의 Rust `iris-client` 출처를 `iris-client-go`(`c27c3da`)에서 독립 저장소 `iris-client-rs`(`bb5c6f4`)로 변경했습니다. 이관 전후 코드와 `shared-rs` 핀(`fe84b26`)은 동일하며, Go 모듈(`iris-client-go/v6`) 의존과 런타임 동작은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
 - **shared-rs를 fe84b26, iris-client를 c27c3da로 올림:** 모든 shared-rs 크레이트를 교차 리뷰 반영본 `fe84b26`(#12~#14)으로, alarm-worker가 쓰는 Rust `iris-client`를 같은 shared-rs를 고정한 `c27c3da`(#111~#114)로 올렸습니다. JSON 로그에서 같은 그룹의 필드를 필드마다 따로 열어 `"http":{…},"http":{…}`처럼 중복 키가 나오던 줄이 이제 span과 event 각각에서 그룹마다 객체 하나로 나옵니다. shared-rs와 iris-client 오류의 표시 문구는 이제 자기 층의 문맥만 담고 원인은 오류 사슬로만 이어지므로, 시작 실패 문구에서 같은 원인이 두 번 찍히지 않습니다. Iris 전송 실패(발송 원장에 남기는 오류 문구 포함), Holodex 응답 본문 읽기 실패, 카카오 방 목록 조회 실패 로그는 원인 사슬을 이어 적어 이전처럼 원인 문구를 남깁니다. HTTP/3 연결은 첫 후보 주소가 QUIC `CONNECTION_REFUSED`로 거절하면 다음 후보를 시도하고, HTTP/3 클라이언트는 64 KiB를 넘는 응답 헤더를 받지 않고 실패로 끝냅니다. healthcheck 오류 문구는 비밀번호에 `?`·`#`가 든 URL의 사용자 정보도 가립니다. 로그 시간대 조회는 첫 후보 디렉터리의 파일이 TZif가 아니면 다음 디렉터리를 봅니다. alarm-worker의 Iris 클라이언트는 `http::Uri`로 나타낼 수 없는 base URL을 거절하고 텍스트 답장에 이미지 content type을 붙이면 보내기 전에 거절합니다(hololive는 이미지 답장에만 붙임). `/reply`는 이전 설정과 같이 한 번만 보냅니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.53 - 2026-12-06

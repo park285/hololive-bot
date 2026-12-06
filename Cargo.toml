@@ -16,7 +16,7 @@ envutil = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3f
 gotext = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
 workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
 iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-iris-client = { git = "https://github.com/park285/iris-client-go.git", rev = "c27c3da764199a8d2a68a9f757ed6ef96eb8360a" }
+iris-client = { git = "https://github.com/park285/iris-client-rs.git", rev = "bb5c6f46ea0d5cbd06d559717ce6aaa35bb69710" }
 healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
 httputil = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
 jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
