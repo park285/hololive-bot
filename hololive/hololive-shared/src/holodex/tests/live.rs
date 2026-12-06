@@ -117,7 +117,7 @@ fn live_status_rejects_bodies_go_json_v2_rejects() {
 
 #[tokio::test]
 async fn live_status_without_channels_sends_no_request() {
-    let server = serve(&[b"h2"], Arc::new(|_| Reply::json("[]"))).await;
+    let server = serve(&[b"h2"], Arc::new(|_, _| Reply::json("[]"))).await;
     let mut config = Config {
         base_url: server.base_url.clone(),
         ..Config::default()

@@ -22,6 +22,7 @@ hololive-render.workspace = true
 hololive-shared.workspace = true
 icu_normalizer.workspace = true
 iris-client.workspace = true
+iris-h3.workspace = true
 kakaoformat.workspace = true
 http.workspace = true
 regex.workspace = true
@@ -31,6 +32,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlitedb.workspace = true
+tempfile.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["macros", "signal"] }
 tokio-util.workspace = true
@@ -44,10 +46,12 @@ deployment-only = []
 [dev-dependencies]
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
-hyper = { workspace = true, features = ["http1", "server"] }
+hyper = { workspace = true, features = ["http1", "http2", "server"] }
 hyper-util.workspace = true
-tempfile.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

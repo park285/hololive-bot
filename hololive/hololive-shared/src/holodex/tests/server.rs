@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -27,7 +28,7 @@ pub(super) struct Seen {
 pub(super) struct Reply {
     pub status: StatusCode,
     pub headers: Vec<(&'static str, String)>,
-    pub body: &'static str,
+    pub body: Cow<'static, str>,
     pub delay: Duration,
 }
 
@@ -36,7 +37,7 @@ impl Reply {
         Self {
             status,
             headers: Vec::new(),
-            body: "",
+            body: Cow::Borrowed(""),
             delay: Duration::ZERO,
         }
     }
@@ -45,13 +46,22 @@ impl Reply {
         Self {
             status: StatusCode::OK,
             headers: Vec::new(),
-            body,
+            body: Cow::Borrowed(body),
+            delay: Duration::ZERO,
+        }
+    }
+
+    pub(super) const fn owned(body: String) -> Self {
+        Self {
+            status: StatusCode::OK,
+            headers: Vec::new(),
+            body: Cow::Owned(body),
             delay: Duration::ZERO,
         }
     }
 }
 
-pub(super) type Script = Arc<dyn Fn(usize) -> Reply + Send + Sync>;
+pub(super) type Script = Arc<dyn Fn(usize, &str) -> Reply + Send + Sync>;
 
 pub(super) struct Server {
     pub base_url: String,
@@ -162,21 +172,26 @@ async fn respond(
     script: Script,
     seen: Arc<Mutex<Vec<Seen>>>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
+    let path_and_query = request
+        .uri()
+        .path_and_query()
+        .map_or_else(String::new, ToString::to_string);
     let index = {
         let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
         seen.push(Seen {
             version: request.version(),
-            path_and_query: request
-                .uri()
-                .path_and_query()
-                .map_or_else(String::new, ToString::to_string),
+            path_and_query: path_and_query.clone(),
             headers: request.headers().clone(),
         });
         seen.len() - 1
     };
-    let reply = script(index);
+    let reply = script(index, &path_and_query);
     tokio::time::sleep(reply.delay).await;
-    let mut response = Response::new(Full::new(Bytes::from_static(reply.body.as_bytes())));
+    let body = match reply.body {
+        Cow::Borrowed(text) => Bytes::from_static(text.as_bytes()),
+        Cow::Owned(text) => Bytes::from(text),
+    };
+    let mut response = Response::new(Full::new(body));
     *response.status_mut() = reply.status;
     for (name, value) in reply.headers {
         response

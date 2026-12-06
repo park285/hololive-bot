@@ -7,8 +7,16 @@ use serde::Deserialize;
 use serde_json::Value;
 use time::Date;
 
+mod calendar;
+mod edit;
 #[cfg(test)]
 mod tests;
+
+pub use calendar::{CalendarEntry, CelebrationKind, celebrations_in_month};
+pub use edit::{
+    AliasKind, Created, NewMember, add_alias, count, create_or_match, remove_alias, set_graduation,
+    update_channel_id, update_name,
+};
 
 const ALL_MEMBERS: Statement = Statement::asset(include_str!("member/queries/get_all_members.sql"));
 const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
@@ -18,6 +26,12 @@ const DEFAULT_ORG: &str = "Hololive";
 pub enum Error {
     Query(postgres::Error),
     Aliases(serde_json::Error),
+    Write {
+        action: &'static str,
+        source: postgres::Error,
+    },
+    NotFound(i32),
+    Conflict,
 }
 
 impl fmt::Display for Error {
@@ -25,6 +39,9 @@ impl fmt::Display for Error {
         match self {
             Self::Query(_) => f.write_str("load members"),
             Self::Aliases(_) => f.write_str("decode member aliases"),
+            Self::Write { action, .. } => f.write_str(action),
+            Self::NotFound(id) => write!(f, "member {id} not found"),
+            Self::Conflict => f.write_str("member already exists with different values"),
         }
     }
 }
@@ -34,6 +51,8 @@ impl std::error::Error for Error {
         match self {
             Self::Query(error) => Some(error),
             Self::Aliases(error) => Some(error),
+            Self::Write { source, .. } => Some(source),
+            Self::NotFound(_) | Self::Conflict => None,
         }
     }
 }
@@ -171,7 +190,14 @@ pub async fn load_all(pool: &Pool) -> Result<Vec<Member>, Error> {
         .acquire_until(Instant::now() + LOAD_TIMEOUT)
         .await
         .map_err(Error::Query)?;
-    let rows = lease.query(&ALL_MEMBERS, &[]).await.map_err(Error::Query)?;
+    read_all(&lease).await
+}
+
+pub async fn read_all(querier: &impl Querier) -> Result<Vec<Member>, Error> {
+    let rows = querier
+        .query(&ALL_MEMBERS, &[])
+        .await
+        .map_err(Error::Query)?;
     rows.iter().map(Member::read).collect()
 }
 

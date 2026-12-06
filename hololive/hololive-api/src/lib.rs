@@ -1,5 +1,7 @@
 pub mod acl;
 pub mod activity;
+pub mod admin;
+pub mod alarmhttp;
 pub mod bot;
 pub mod db_migrate;
 pub mod gemini;

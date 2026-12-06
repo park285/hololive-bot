@@ -1,10 +1,10 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use hololive_shared::contracts::alarm::AlarmKind;
 use hololive_shared::contracts::alarm::subscription::{
     Entry, RoomName, RoomSubscription, Subscribe, Unsubscribe,
 };
+use hololive_shared::contracts::alarm::{AlarmKind, RoomNameError, normalize_room_name};
 use hololive_shared::mekparkhost;
 use hololive_shared::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement};
 
@@ -61,6 +61,15 @@ impl fmt::Display for Invalid {
 }
 
 impl std::error::Error for Invalid {}
+
+impl From<RoomNameError> for Invalid {
+    fn from(error: RoomNameError) -> Self {
+        match error {
+            RoomNameError::RoomIdRequired | RoomNameError::RoomIdTooLong => Self::RoomId,
+            RoomNameError::RoomNameTooLong => Self::RoomName,
+        }
+    }
+}
 
 fn bounded(value: &str, max: usize, invalid: Invalid) -> Result<String, Invalid> {
     let value = value.trim();
@@ -166,9 +175,10 @@ pub struct RoomLabel {
 
 impl RoomLabel {
     pub fn parse(request: &RoomName) -> Result<Self, Invalid> {
+        let (room_id, name) = normalize_room_name(&request.room_id, &request.room_name)?;
         Ok(Self {
-            room_id: room_id(&request.room_id)?,
-            name: bounded(&request.room_name, ROOM_NAME_CHARS, Invalid::RoomName)?,
+            room_id: room_id.to_owned(),
+            name: name.to_owned(),
         })
     }
 

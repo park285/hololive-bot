@@ -499,3 +499,35 @@ async fn internal_routes_refuse_invalid_requests_and_report_an_unavailable_store
     );
     assert_eq!(*targets.borrow(), Targets::default());
 }
+
+#[test]
+fn room_labels_follow_the_shared_go_room_name_rule() {
+    let parse = |room: &str, name: &str| {
+        RoomLabel::parse(&RoomName {
+            room_id: room.to_owned(),
+            room_name: name.to_owned(),
+        })
+    };
+    let widest = ("r".repeat(100), "가".repeat(255));
+    assert_eq!(
+        parse(" room ", " 관리 방 ").map(RoomLabel::into_wire),
+        Ok(RoomName {
+            room_id: "room".to_owned(),
+            room_name: "관리 방".to_owned(),
+        })
+    );
+    assert_eq!(
+        parse("room", "  ").map(|label| label.into_wire().room_name),
+        Ok(String::new())
+    );
+    assert!(parse(&widest.0, &format!(" {} ", widest.1)).is_ok());
+    assert_eq!(
+        parse("room", &format!("{}가", widest.1)),
+        Err(Invalid::RoomName)
+    );
+    assert_eq!(
+        parse(&format!("{}r", widest.0), "관리 방"),
+        Err(Invalid::RoomId)
+    );
+    assert_eq!(parse("  ", "관리 방"), Err(Invalid::RoomId));
+}

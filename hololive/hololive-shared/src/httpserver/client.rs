@@ -16,6 +16,9 @@ const TRUSTED_PROXIES: [IpAddr; 2] = [
 const MAX_AGENT_CHARS: usize = 80;
 pub(super) const MAX_HEADER_CHARS: usize = 128;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClientIp(pub String);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Trust {
     #[default]

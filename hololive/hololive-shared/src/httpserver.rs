@@ -22,7 +22,7 @@ use crate::health::Health;
 use crate::panicguard;
 use crate::secret::Secret;
 
-pub use self::client::Trust;
+pub use self::client::{ClientIp, Trust};
 pub use self::reply::{error, json, not_found, raw_json};
 pub use self::serve::{Bound, Running};
 
@@ -168,9 +168,10 @@ impl Router {
 
     pub async fn respond<B: Body>(&self, request: Request<B>, peer: Option<SocketAddr>) -> Reply {
         let started = Instant::now();
-        let (parts, body) = request.into_parts();
+        let (mut parts, body) = request.into_parts();
         let id = client::request_id(&parts.headers);
         let ip = self.trust.client_ip(&parts.headers, peer);
+        parts.extensions.insert(ClientIp(ip.clone()));
         let Ok(mut reply) = panicguard::catch(self.dispatch(&parts, body))
             .await
             .map_err(|caught| access::panicked(&parts, &ip, &id, &caught))

@@ -190,3 +190,49 @@ async fn route_body_limits_stop_reading_at_the_route_limit() {
     );
     assert_eq!(pulled.load(Ordering::Relaxed), limit + 4);
 }
+
+fn echo_ip(ip: String) -> Handler {
+    Box::new(move |_| -> ReplyFuture {
+        Box::pin(async move { crate::httpserver::json(StatusCode::OK, &ip) })
+    })
+}
+
+#[tokio::test]
+async fn routes_see_the_resolved_client_ip() {
+    let extra: Extra = Arc::new(|parts: &Parts| -> Option<Route> {
+        let ip = parts
+            .extensions
+            .get::<crate::httpserver::ClientIp>()
+            .map_or_else(String::new, |ip| ip.0.clone());
+        Some(Route::new(echo_ip(ip)))
+    });
+    let metrics = Metrics {
+        exposition: Arc::new(|| Box::pin(async { Vec::new() })),
+        workers: None,
+    };
+    let router = Router::runtime(
+        Arc::new(Health::new("fixture")),
+        metrics,
+        RuntimeRoutes {
+            extra: Some(extra),
+            ..RuntimeRoutes::default()
+        },
+    );
+    let request = || {
+        Request::builder()
+            .uri("/ip")
+            .header("x-forwarded-for", "203.0.113.9")
+            .body(Full::new(Bytes::new()))
+            .expect("request")
+    };
+    let proxied = router
+        .respond(request(), Some("127.0.0.1:9".parse().expect("peer")))
+        .await;
+    assert_eq!(proxied.body().as_ref(), br#""203.0.113.9""#);
+    let direct = router
+        .respond(request(), Some("198.51.100.4:9".parse().expect("peer")))
+        .await;
+    assert_eq!(direct.body().as_ref(), br#""198.51.100.4""#);
+    let unknown = router.respond(request(), None).await;
+    assert_eq!(unknown.body().as_ref(), br#""""#);
+}
