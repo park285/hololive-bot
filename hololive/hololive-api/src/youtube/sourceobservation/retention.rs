@@ -297,7 +297,9 @@ impl Tick<'_> {
         let lease = self.repository.lease(self.deadline, action).await?;
         let limit = self.config.limit();
         let row = if step == Step::Payloads {
-            let before = self.now - Duration::from_hours(1);
+            let Some(before) = self.cutoff(Duration::from_hours(1)) else {
+                return Ok(0);
+            };
             lease.query_one(&DELETE_PAYLOADS, &[&before, &limit]).await
         } else {
             lease.query_one(&DELETE_PROVENANCES, &[&limit]).await

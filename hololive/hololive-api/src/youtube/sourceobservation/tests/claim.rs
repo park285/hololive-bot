@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hololive_shared::contracts::sourceobservation::{ObservationKind, Status};
 use hololive_shared::postgres::Querier;
@@ -304,6 +304,33 @@ async fn ensure_claim_budget_reports_lost_claim_without_writing() {
         invalid,
         Err(Error::Invalid {
             problem: Invalid::BudgetTimeout,
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
+async fn dead_letter_validates_input_before_acquiring_lease() {
+    let fixture = Fixture::new().await;
+    let expired = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .expect("past deadline");
+    let invalid = fixture
+        .repository()
+        .dead_letter(
+            &DeadLetterInput {
+                observation_id: 0,
+                lease_token: "ab".repeat(32),
+                error_code: "bad".to_owned(),
+                error_detail: String::new(),
+            },
+            expired,
+        )
+        .await;
+    assert!(matches!(
+        invalid,
+        Err(Error::Invalid {
+            problem: Invalid::FailureIdentity,
             ..
         })
     ));

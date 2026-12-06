@@ -78,7 +78,13 @@ impl Repository {
         let (code, detail, unsupported) = match locked.vocabulary {
             _ if locked.replay_epoch_rejected => (REPLAY_EPOCH_EXPIRED, String::new(), false),
             Vocabulary::UnknownContract(detail) => ("unsupported_contract", detail, true),
-            Vocabulary::UnknownShape(detail) => ("invalid_payload", detail, false),
+            Vocabulary::UnknownShape(version, detail) => {
+                if self.supported.supports(&version) {
+                    ("invalid_payload", detail, false)
+                } else {
+                    ("unsupported_contract", contract_detail(&version), true)
+                }
+            }
             Vocabulary::Known(observation) => match self.rejection(&observation) {
                 Some(Rejection(code, detail, unsupported)) => (code, detail, unsupported),
                 None => return Ok(Admission::Admitted(observation)),
@@ -102,14 +108,11 @@ impl Repository {
     fn rejection(&self, observation: &Observation) -> Option<Rejection> {
         let version = observation.contract_version();
         if !self.supported.supports(&version) {
-            let detail = format!(
-                "provider={} kind={} schema={} generation={}",
-                version.provider.as_str(),
-                version.kind.as_str(),
-                version.schema,
-                version.generation
-            );
-            return Some(Rejection("unsupported_contract", detail, true));
+            return Some(Rejection(
+                "unsupported_contract",
+                contract_detail(&version),
+                true,
+            ));
         }
         observation
             .envelope
@@ -117,6 +120,16 @@ impl Repository {
             .err()
             .map(|error| Rejection("invalid_payload", error.to_string(), false))
     }
+}
+
+fn contract_detail(version: &super::types::ContractVersion) -> String {
+    format!(
+        "provider={} kind={} schema={} generation={}",
+        version.provider.as_str(),
+        version.kind.as_str(),
+        version.schema,
+        version.generation
+    )
 }
 
 struct Rejection(&'static str, String, bool);

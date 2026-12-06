@@ -32,14 +32,17 @@ pub(super) fn status(label: &str) -> Result<LiveStatus, Error> {
     vocabulary(LiveStatus::parse(label), "live status outside vocabulary")
 }
 
-pub fn headless(video_id: &str, status: LiveStatus) -> SessionState {
+pub(in crate::youtube::sourceobservation) fn headless(
+    video_id: &str,
+    status: LiveStatus,
+) -> SessionState {
     let mut session = SessionState::new(video_id, status, UNIX_EPOCH);
     session.ignored_absences = None;
     session.present = false;
     session
 }
 
-pub fn session_row(row: &Row) -> Result<SessionState, Error> {
+pub(in crate::youtube::sourceobservation) fn session_row(row: &Row) -> Result<SessionState, Error> {
     let action = SCAN_SESSION;
     let mut session = SessionState::new(
         column::<String>(row, 0, action)?,
@@ -155,7 +158,7 @@ fn apply_head(state: &mut State, head: Head) {
     }
 }
 
-pub async fn load_sessions(
+pub(in crate::youtube::sourceobservation) async fn load_sessions(
     querier: &impl Querier,
     channel_ids: &[String],
     video_ids: &[String],
@@ -175,7 +178,7 @@ pub async fn load_sessions(
     Ok(state)
 }
 
-pub async fn load(
+pub(in crate::youtube::sourceobservation) async fn load(
     querier: &impl Querier,
     channel_ids: &[String],
     video_ids: &[String],

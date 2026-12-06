@@ -66,6 +66,9 @@ impl Repository {
         input: &DeadLetterInput,
         deadline: Instant,
     ) -> Result<(), Error> {
+        input
+            .validate()
+            .map_err(Error::invalid("validate source observation dead letter"))?;
         let lease = self.control_lease(deadline, DEAD_LETTER_ACTION).await?;
         persist_dead_letter(&lease, input).await
     }

@@ -314,3 +314,48 @@ async fn unsupported_contract_expiry_at_the_dead_letter_rolls_back_state() {
         ("PROCESSING||t".to_owned(), [0, 0, 0])
     );
 }
+
+async fn finalize_unknown_shape(supported: bool) -> (bool, String) {
+    let fixture = Fixture::new().await;
+    fixture
+        .execute(
+            "INSERT INTO source_observation_completeness_values (id, name) VALUES (99, 'SUPERSEDED')",
+            &[],
+        )
+        .await;
+    let claim = community_claim(&fixture).await;
+    fixture
+        .execute(
+            "UPDATE source_observations SET completeness_id = 99 WHERE id = $1",
+            &[&claim.observation_id],
+        )
+        .await;
+    let repository = if supported {
+        fixture.repository()
+    } else {
+        Repository::with_contracts(fixture.runtime.clone(), SupportedContracts::default())
+    };
+    let finalized = repository
+        .finalize(&claim, &Forbidden(AtomicBool::new(false)), deadline())
+        .await
+        .expect("finalize unknown shape");
+    let code: String = fixture
+        .scalar(
+            "SELECT last_error_code FROM source_observation_queue WHERE observation_id = $1",
+            &[&claim.observation_id],
+        )
+        .await;
+    (finalized.unsupported, code)
+}
+
+#[tokio::test]
+async fn unknown_shape_prefers_unsupported_contract_over_invalid_payload() {
+    assert_eq!(
+        finalize_unknown_shape(false).await,
+        (true, "unsupported_contract".to_owned())
+    );
+    assert_eq!(
+        finalize_unknown_shape(true).await,
+        (false, "invalid_payload".to_owned())
+    );
+}

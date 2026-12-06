@@ -65,7 +65,7 @@ impl Observation {
 pub(super) enum Vocabulary {
     Known(Box<Observation>),
     UnknownContract(String),
-    UnknownShape(String),
+    UnknownShape(ContractVersion, String),
 }
 
 pub(super) struct Locked {
@@ -189,23 +189,34 @@ impl Columns<'_> {
         loaded: &Loaded,
     ) -> Result<Vocabulary, Error> {
         let clock = &loaded.clock;
+        let schema_version: i16 = self.get(5)?;
+        let contract_generation: i64 = self.get(6)?;
         let completeness: String = self.get(12)?;
         let continuity: String = self.get(13)?;
         let (Some(completeness), Some(continuity)) = (
             vocabulary::<Completeness>(&completeness),
             vocabulary::<Continuity>(&continuity),
         ) else {
-            return Ok(Vocabulary::UnknownShape(format!(
-                "validate source observation envelope: unknown completeness {completeness:?} or continuity {continuity:?}"
-            )));
+            let version = ContractVersion {
+                provider,
+                kind,
+                schema: schema_version,
+                generation: contract_generation,
+            };
+            return Ok(Vocabulary::UnknownShape(
+                version,
+                format!(
+                    "validate source observation envelope: unknown completeness {completeness:?} or continuity {continuity:?}"
+                ),
+            ));
         };
         let envelope = Envelope {
             provider,
             observation_kind: kind,
             subject_key: self.get(3)?,
             observation_key: self.get(4)?,
-            schema_version: self.get(5)?,
-            contract_generation: self.get(6)?,
+            schema_version,
+            contract_generation,
             scheduled_for: clock.scheduled_for,
             observed_at: clock.observed_at,
             source_event_at: clock.source_event_at,

@@ -57,8 +57,8 @@ enum Verdict {
     },
     Conflict(&'static str),
     MembersOnly,
-    Unknown(String),
-    RequestFailed(String),
+    Unknown(Option<String>),
+    RequestFailed(Option<String>),
 }
 
 struct Write<'a> {
@@ -152,8 +152,11 @@ fn stored_conflict(
 }
 
 impl Check<'_> {
-    fn unknown_reason(&self) -> String {
-        self.payload.unknown_reason.map_or_else(String::new, wire)
+    fn unknown_reason(&self) -> Option<String> {
+        self.payload
+            .unknown_reason
+            .map(wire)
+            .filter(|reason| !reason.is_empty())
     }
 
     fn verdict(&self, session: &SessionState) -> Verdict {
@@ -177,10 +180,10 @@ impl Check<'_> {
             if payload.availability == Some(VideoAvailability::MembersOnly) {
                 return Verdict::MembersOnly;
             }
-            return Verdict::Unknown("end_time_missing".to_owned());
+            return Verdict::Unknown(Some("end_time_missing".to_owned()));
         };
         let Some(started_at) = payload.started_at.map(system_time) else {
-            return Verdict::Unknown("start_time_missing".to_owned());
+            return Verdict::Unknown(Some("start_time_missing".to_owned()));
         };
         stored_conflict(session, started_at, ended_at).map_or(
             Verdict::Finalize {
@@ -257,7 +260,7 @@ fn settle(write: &mut Write<'_>, verdict: Verdict, observed_at: SystemTime) -> D
         }
         Verdict::MembersOnly => write.outcome = MEMBERS_ONLY,
         Verdict::Unknown(reason) => {
-            write.reason = Some(reason);
+            write.reason = reason;
             write.attempts += 1;
             match RETRY_DELAYS.get(usize::try_from(write.attempts).unwrap_or(usize::MAX)) {
                 Some(delay) if write.attempts < MAX_ATTEMPTS => {
@@ -267,7 +270,7 @@ fn settle(write: &mut Write<'_>, verdict: Verdict, observed_at: SystemTime) -> D
             }
         }
         Verdict::RequestFailed(reason) => {
-            write.reason = Some(reason);
+            write.reason = reason;
             if write.deferrals >= MAX_DEFERRALS {
                 write.outcome = EXHAUSTED;
             } else {

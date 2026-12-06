@@ -110,7 +110,7 @@ fn require_row(
     }
 }
 
-pub async fn write_session(
+pub(in crate::youtube::sourceobservation) async fn write_session(
     querier: &impl Querier,
     stored: &BTreeMap<String, SessionState>,
     next: &SessionState,
@@ -132,7 +132,7 @@ pub async fn write_session(
     require_row(result, next, "update live session")
 }
 
-pub async fn upsert_confirmed_premiere(
+pub(in crate::youtube::sourceobservation) async fn upsert_confirmed_premiere(
     querier: &impl Querier,
     session: &SessionState,
 ) -> Result<(), Error> {
