@@ -116,3 +116,28 @@ async fn a_failed_listing_reads_as_closed() {
     assert!(!catalog.open_chat("room-6").await);
     assert!(!catalog.open_chat("   ").await);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_rooms_respect_refresh_cooldown_and_batch_store_multiple_rooms() {
+    let db = TestDatabase::new().await;
+    let lister = Listed {
+        rooms: vec![
+            Facts::new("room-batch-1", "OM", ""),
+            Facts::new("room-batch-2", "DirectChat", ""),
+        ],
+        ..Listed::default()
+    };
+    let calls = Arc::clone(&lister.calls);
+    let catalog = Catalog::new(db.open_role_pool(ALARM_WORKER).await, Some(lister));
+    assert!(!catalog.open_chat("room-missing").await);
+    assert!(!catalog.open_chat("room-missing").await);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        stored(db.pool(), "room-batch-1").await,
+        Some(("OM".to_owned(), String::new()))
+    );
+    assert_eq!(
+        stored(db.pool(), "room-batch-2").await,
+        Some(("DirectChat".to_owned(), String::new()))
+    );
+}
