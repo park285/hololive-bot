@@ -10,6 +10,7 @@ pub mod httpclientmetrics;
 pub mod httpserver;
 pub mod iris;
 pub mod kakaoroom;
+pub mod kakaotext;
 pub mod lifecycle;
 pub mod mekparkhost;
 pub mod member;

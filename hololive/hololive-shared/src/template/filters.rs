@@ -3,11 +3,9 @@ use minijinja::{Environment, Error, ErrorKind};
 #[cfg(test)]
 mod tests;
 
-const ZERO_WIDTH_SPACE: char = '\u{200b}';
+use crate::kakaotext::ZERO_WIDTH_SPACE;
 const ELLIPSIS: &str = "...";
 const ELLIPSIS_MIN: usize = 3;
-const CODE_INDENT_COLUMNS: usize = 4;
-const TAB_STOP: usize = 4;
 const TRUSTED_LINK_PREFIXES: [&str; 10] = [
     "https://short.holoshi.com/l/",
     "https://www.youtube.com/watch?",
@@ -23,7 +21,7 @@ const TRUSTED_LINK_PREFIXES: [&str; 10] = [
 
 pub(super) fn register(env: &mut Environment<'_>) {
     env.add_filter("displayline", displayline);
-    env.add_filter("mdsafe", mdsafe);
+    env.add_filter("mdsafe", crate::kakaotext::markdown_literal);
     env.add_filter("mdescape", mdescape);
     env.add_filter("truncate", truncate);
     env.add_filter("trustedlink", trustedlink);
@@ -40,38 +38,6 @@ pub(super) fn displayline(value: &str) -> String {
 
 pub(super) fn mdescape(value: &str) -> String {
     kakaoformat::escape_markdown(value)
-}
-
-pub(super) fn mdsafe(value: &str) -> String {
-    let lines = value.replace("\r\n", "\n").replace('\r', "\n");
-    let escaped = kakaoformat::escape_markdown(&lines.replace(ZERO_WIDTH_SPACE, ""));
-    escaped
-        .split('\n')
-        .map(neutralize_code_indent)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn neutralize_code_indent(line: &str) -> String {
-    let mut columns = 0;
-    let mut indent = 0;
-    for byte in line.bytes() {
-        match byte {
-            b' ' => columns += 1,
-            b'\t' => columns += TAB_STOP - columns % TAB_STOP,
-            _ => break,
-        }
-        indent += 1;
-    }
-    if columns < CODE_INDENT_COLUMNS || indent == line.len() {
-        return line.to_owned();
-    }
-    let entity = if line.starts_with('\t') {
-        "&#9;"
-    } else {
-        "&#32;"
-    };
-    format!("{entity}{}", &line[1..])
 }
 
 pub(super) fn truncate(value: &str, limit: i64) -> Result<String, Error> {

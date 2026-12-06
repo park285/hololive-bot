@@ -1,0 +1,278 @@
+use std::collections::HashMap;
+
+use hololive_shared::template::{self as view, TemplateKey};
+use hololive_shared::{mekparkhost, messagestrings};
+use time::{Duration, OffsetDateTime};
+
+use super::text::{self, Arg};
+use super::{Reply, count};
+use crate::bot::livequery::{Snapshot, Status};
+use crate::officialidentity;
+use crate::templateview;
+
+const DISPLAY_LIMIT: usize = 100;
+const TITLE_MAX_CHARS: usize = 100;
+const HOLOLIVE_ORG: &str = "Hololive";
+const WATCH_URL: &str = "https://youtube.com/watch?v=";
+const LIVE_UNAVAILABLE: &str = "현재 방송 상태를 확인할 수 없습니다.";
+const LIVE_TRUNCATED: &str = "표시 한도를 초과한 방송이 있습니다.";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stream {
+    pub id: String,
+    pub channel_id: String,
+    pub channel_name: String,
+    pub title: String,
+    pub link: String,
+    pub is_live: bool,
+    pub start_scheduled: Option<OffsetDateTime>,
+    pub start_actual: Option<OffsetDateTime>,
+    pub org: String,
+    pub collabo_talent_names: Vec<String>,
+}
+
+impl Stream {
+    pub fn url(&self) -> String {
+        if self.link.is_empty() {
+            format!("{WATCH_URL}{}", self.id)
+        } else {
+            self.link.clone()
+        }
+    }
+
+    fn collab_members(&self) -> String {
+        officialidentity::format(&self.collabo_talent_names)
+    }
+}
+
+pub(super) fn limited(streams: &[Stream]) -> &[Stream] {
+    &streams[..streams.len().min(DISPLAY_LIMIT)]
+}
+
+fn truncate_title(title: &str) -> String {
+    text::truncate(
+        &text::collapse(&text::without_zero_width(title)),
+        TITLE_MAX_CHARS,
+    )
+}
+
+fn live_elapsed(started_at: Option<OffsetDateTime>, as_of: OffsetDateTime) -> String {
+    match started_at {
+        Some(started_at) if started_at <= as_of => {
+            let elapsed = as_of - started_at;
+            if elapsed < Duration::MINUTE {
+                "방금 시작".to_owned()
+            } else {
+                format!("{}째", text::duration(elapsed))
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn insert_head_notice(text: &str, notice: &str) -> String {
+    text.split_once('\n').map_or_else(
+        || format!("{text}\n{notice}"),
+        |(head, rest)| format!("{head}\n{notice}\n{rest}"),
+    )
+}
+
+impl Reply<'_> {
+    fn stream_org(self, org: &str) -> String {
+        if org.is_empty() || org == HOLOLIVE_ORG {
+            return String::new();
+        }
+        self.formatter
+            .strings
+            .lookup(messagestrings::NAMESPACE_ORG, org)
+            .unwrap_or(org)
+            .to_owned()
+    }
+
+    fn channel_name(self, stream: &Stream) -> String {
+        let name =
+            mekparkhost::display_name(&stream.channel_id, &stream.title, &stream.channel_name);
+        let org = self.stream_org(&stream.org);
+        if org.is_empty() {
+            name
+        } else {
+            format!("[{org}] {name}")
+        }
+    }
+
+    fn time_info(self, stream: &Stream) -> String {
+        let strings = &self.formatter.strings;
+        let Some(scheduled) = stream.start_scheduled else {
+            return strings.text(messagestrings::MISC_TIME_UNKNOWN).to_owned();
+        };
+        let when = text::month_day_time(scheduled);
+        let minutes = if scheduled < self.now {
+            -1
+        } else {
+            (scheduled - self.now).whole_minutes()
+        };
+        if minutes <= 0 {
+            return when;
+        }
+        let (hours, rest) = (minutes / 60, minutes % 60);
+        let (key, args) = if hours > 24 {
+            (
+                messagestrings::TIME_FMT_STREAM_TIME_DAYS,
+                vec![Arg::Str(&when), Arg::Int(hours / 24)],
+            )
+        } else if hours > 0 {
+            (
+                messagestrings::TIME_FMT_STREAM_TIME_HOURS_MINUTES,
+                vec![Arg::Str(&when), Arg::Int(hours), Arg::Int(rest)],
+            )
+        } else {
+            (
+                messagestrings::TIME_FMT_STREAM_TIME_MINUTES,
+                vec![Arg::Str(&when), Arg::Int(rest)],
+            )
+        };
+        text::sprintf(strings.text(key), &args)
+    }
+
+    fn live_view(self, stream: &Stream, as_of: OffsetDateTime) -> view::LiveStream {
+        view::LiveStream {
+            channel_name: self.channel_name(stream),
+            title: truncate_title(&stream.title),
+            url: stream.url(),
+            elapsed: live_elapsed(stream.start_actual, as_of),
+            collab_members: stream.collab_members(),
+        }
+    }
+
+    fn schedule_entry(self, stream: &Stream) -> view::ScheduleEntry {
+        let label = mekparkhost::identify(&stream.channel_id, &stream.title).label();
+        let title = if label.is_empty() {
+            stream.title.clone()
+        } else {
+            format!("{label} · {}", stream.title)
+        };
+        view::ScheduleEntry {
+            is_live: stream.is_live,
+            title: truncate_title(&title),
+            time_info: if stream.is_live {
+                String::new()
+            } else {
+                self.time_info(stream)
+            },
+            url: stream.url(),
+            collab_members: stream.collab_members(),
+        }
+    }
+
+    pub(super) fn schedule_entries(self, streams: &[Stream]) -> Vec<view::ScheduleEntry> {
+        limited(streams)
+            .iter()
+            .map(|stream| self.schedule_entry(stream))
+            .collect()
+    }
+
+    pub async fn upcoming_streams(self, streams: &[Stream], hours: i64) -> String {
+        let views: Vec<view::UpcomingStream> = limited(streams)
+            .iter()
+            .map(|stream| view::UpcomingStream {
+                channel_name: self.channel_name(stream),
+                title: truncate_title(&stream.title),
+                time_info: self.time_info(stream),
+                url: stream.url(),
+                collab_members: stream.collab_members(),
+            })
+            .collect();
+        let fold = templateview::should_fold_items(views.len());
+        let context = view::UpcomingStreams {
+            count: count(streams.len()),
+            hours,
+            streams: views,
+        };
+        self.render_response(TemplateKey::CmdUpcomingStreams, &context, fold)
+            .await
+    }
+
+    pub async fn channel_schedule(
+        self,
+        channel_name: &str,
+        streams: &[Stream],
+        days: i64,
+    ) -> String {
+        let entries = self.schedule_entries(streams);
+        let fold = !channel_name.is_empty() && templateview::should_fold_items(entries.len());
+        let context = view::ChannelSchedule {
+            channel_name: channel_name.to_owned(),
+            days,
+            count: count(streams.len()),
+            streams: entries,
+        };
+        self.render_response(TemplateKey::CmdChannelSchedule, &context, fold)
+            .await
+    }
+
+    pub async fn member_not_live(self, member_name: &str) -> String {
+        let context = view::MemberLookup {
+            member_name: member_name.to_owned(),
+        };
+        self.render_or_failure(TemplateKey::CmdMemberNotLive, &context)
+            .await
+    }
+
+    pub async fn member_no_upcoming(self, member_name: &str, hours: i64) -> String {
+        let context = view::MemberNoUpcoming {
+            member_name: member_name.to_owned(),
+            hours,
+        };
+        self.render_or_failure(TemplateKey::CmdMemberNoUpcoming, &context)
+            .await
+    }
+
+    pub async fn live_query(
+        self,
+        snapshot: &Snapshot,
+        member_name: &str,
+        collab_members: &HashMap<String, Vec<String>>,
+    ) -> String {
+        if snapshot.items.is_empty() {
+            if snapshot.status != Status::Complete {
+                return LIVE_UNAVAILABLE.to_owned();
+            }
+            if !member_name.is_empty() {
+                return self.member_not_live(member_name).await;
+            }
+        }
+        let streams: Vec<Stream> = snapshot
+            .items
+            .iter()
+            .map(|item| Stream {
+                id: item.video_id.clone(),
+                channel_id: item.channel_id.clone(),
+                channel_name: item.channel_name.clone(),
+                title: item.title.clone(),
+                is_live: true,
+                start_actual: item.started_at,
+                org: item.org.clone(),
+                collabo_talent_names: collab_members
+                    .get(&item.video_id)
+                    .cloned()
+                    .unwrap_or_default(),
+                ..Stream::default()
+            })
+            .collect();
+        let shown = limited(&streams);
+        let context = view::LiveStreams {
+            count: count(streams.len()),
+            streams: shown
+                .iter()
+                .map(|stream| self.live_view(stream, snapshot.as_of))
+                .collect(),
+        };
+        let Ok(mut rendered) = self.render(TemplateKey::CmdLiveStreams, &context).await else {
+            return self.formatter.render_failure_text();
+        };
+        if snapshot.truncated {
+            rendered = insert_head_notice(&rendered, LIVE_TRUNCATED);
+        }
+        self.fold(rendered, templateview::should_fold_items(shown.len()))
+    }
+}
