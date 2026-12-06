@@ -15,11 +15,11 @@
 
 ARG GO_VERSION=1.27.4
 ARG ALPINE_VERSION=3.24
-ARG NODE_VERSION=26.13.1
+ARG NODE_VERSION=26.14.0
 
 FROM gcr.io/distroless/static-debian13@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a AS runtime-base
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS xspaces-build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS xspaces-build
 WORKDIR /app/xspaces
 # checkout umask와 무관하게 runtime uid가 읽도록 context 파일 모드를 정규화한다.
 # 기호 COPY --chmod는 BuildKit 전용이라 CONTAINER_CLI=podman(buildah)에서도 같은 결과가 나오도록 RUN chmod로 맞춘다.
@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/root/.npm chmod u=rwX,go=rX package.json package-
 COPY hololive/hololive-alarm-worker/xspaces/src ./src
 RUN chmod -R u=rwX,go=rX ./src && rm -f ./src/*.test.mjs
 
-FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS xspaces-runtime
+FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS xspaces-runtime
 
 FROM --platform=$BUILDPLATFORM docker.io/library/golang:${GO_VERSION}-alpine${ALPINE_VERSION}@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 

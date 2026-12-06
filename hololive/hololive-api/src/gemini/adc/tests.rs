@@ -203,3 +203,25 @@ fn settings_require_google_application_credentials() {
         );
     }
 }
+
+#[tokio::test]
+async fn oversized_token_responses_and_non_regular_credential_paths_are_rejected() {
+    let body = format!(
+        r#"{{"access_token":"{}","expires_in":3600}}"#,
+        "t".repeat(65 << 10)
+    );
+    let server = serve(vec![Reply::json(200, body)]).await;
+    let fx = fixture(&format!("{}/token", server.url));
+    let account = ServiceAccount::from_json(&fx.json).expect("account");
+    let source = TokenSource::with_client(account, http());
+    assert!(matches!(
+        source.token().await,
+        Err(AdcError::InvalidResponse)
+    ));
+
+    let dir = tempfile::tempdir().expect("dir");
+    assert!(matches!(
+        ServiceAccount::load(dir.path()),
+        Err(AdcError::Read(_))
+    ));
+}

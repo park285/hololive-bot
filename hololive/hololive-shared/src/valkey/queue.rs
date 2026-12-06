@@ -23,9 +23,9 @@ impl Queue {
 
     pub async fn pop_wait(&self, queue: &str, wait: Duration) -> Result<Option<String>, Error> {
         let mut slot = self.connection.lock().await;
-        let connection = match slot.as_mut() {
+        let mut connection = match slot.take() {
             Some(connection) => connection,
-            None => slot.insert(self.open().await?),
+            None => self.open().await?,
         };
         let wait = wait.max(SHORTEST_WAIT);
         let popped = tokio::time::timeout(
@@ -33,22 +33,19 @@ impl Queue {
             redis::cmd("BRPOP")
                 .arg(queue)
                 .arg(wait.as_secs_f64())
-                .query_async::<Option<(String, String)>>(connection),
+                .query_async::<Option<(String, String)>>(&mut connection),
         )
         .await;
         match popped {
-            Ok(Ok(popped)) => Ok(popped.map(|(_, value)| value)),
-            Ok(Err(source)) => {
-                *slot = None;
-                Err(command("wait for queue")(source))
+            Ok(Ok(popped)) => {
+                *slot = Some(connection);
+                Ok(popped.map(|(_, value)| value))
             }
-            Err(_) => {
-                *slot = None;
-                Err(Error::Reply {
-                    operation: "wait for queue",
-                    detail: format!("no reply within {:?}", wait + RESPONSE_TIMEOUT),
-                })
-            }
+            Ok(Err(source)) => Err(command("wait for queue")(source)),
+            Err(_) => Err(Error::Reply {
+                operation: "wait for queue",
+                detail: format!("no reply within {:?}", wait + RESPONSE_TIMEOUT),
+            }),
         }
     }
 

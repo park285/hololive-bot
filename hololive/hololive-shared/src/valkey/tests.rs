@@ -389,6 +389,29 @@ async fn queues_pop_the_oldest_push_or_time_out() {
 }
 
 #[tokio::test]
+async fn cancelled_queue_wait_drops_the_connection_instead_of_poisoning_the_slot() {
+    let valkey = connect(5).await;
+    let queue = valkey.queue();
+    let name = unique("cancelled-queue");
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            queue.pop_wait(&name, Duration::from_secs(5)),
+        )
+        .await
+        .is_err()
+    );
+    raw(&valkey, &["LPUSH", &name, "fresh"]).await;
+    assert_eq!(
+        queue
+            .pop_wait(&name, Duration::from_secs(1))
+            .await
+            .expect("pop after cancel"),
+        Some("fresh".to_owned())
+    );
+}
+
+#[tokio::test]
 async fn wakeup_signals_push_once_per_guard_window_with_short_ttls() {
     let valkey = connect(5).await;
     let queue: &'static str = unique("wakeup").leak();

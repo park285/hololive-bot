@@ -4,7 +4,8 @@ mod phases;
 mod server;
 mod startup;
 
-use std::sync::Arc;
+use std::io;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use http_body_util::Full;
@@ -20,7 +21,12 @@ use super::{Broker, ExitReason, OPERATION_LIMIT};
 use crate::testkit::fake_node;
 
 fn broker(script: &str) -> Broker {
-    Broker::new("revision", &fake_node(script), "unused")
+    Broker::with_stderr(
+        "revision",
+        &fake_node(script),
+        "unused",
+        Arc::new(Mutex::new(io::sink())),
+    )
 }
 
 async fn loaded(script: &str) -> Broker {

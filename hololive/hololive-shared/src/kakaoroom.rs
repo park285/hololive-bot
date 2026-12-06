@@ -14,8 +14,12 @@ mod tests;
 
 const GET: Statement = Statement::asset(include_str!("kakaoroom/queries/get.sql"));
 const UPSERT: Statement = Statement::asset(include_str!("kakaoroom/queries/upsert.sql"));
+const UPSERT_BATCH: Statement =
+    Statement::asset(include_str!("kakaoroom/queries/upsert_batch.sql"));
 const RESUME: Statement = Statement::asset(include_str!("kakaoroom/queries/resume.sql"));
 const DEADLINE: Duration = Duration::from_secs(5);
+const REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
+const MAX_CACHE_ENTRIES: usize = 4096;
 
 pub type ListError = Box<dyn StdError + Send + Sync>;
 
@@ -75,11 +79,17 @@ impl RoomLister for Client {
     }
 }
 
+#[derive(Default)]
+struct RefreshState {
+    succeeded: bool,
+    refreshed_at: Option<Instant>,
+}
+
 pub struct Catalog<L> {
     pool: Pool,
     lister: Option<L>,
     cache: RwLock<HashMap<String, Facts>>,
-    refreshing: tokio::sync::Mutex<bool>,
+    refreshing: tokio::sync::Mutex<RefreshState>,
     refreshes: AtomicU64,
 }
 
@@ -89,7 +99,7 @@ impl<L: RoomLister> Catalog<L> {
             pool,
             lister,
             cache: RwLock::new(HashMap::new()),
-            refreshing: tokio::sync::Mutex::new(false),
+            refreshing: tokio::sync::Mutex::new(RefreshState::default()),
             refreshes: AtomicU64::new(0),
         }
     }
@@ -153,16 +163,23 @@ impl<L: RoomLister> Catalog<L> {
             return false;
         };
         let seen = self.refreshes.load(Ordering::Acquire);
-        let mut succeeded = self.refreshing.lock().await;
+        let mut state = self.refreshing.lock().await;
         if self.refreshes.load(Ordering::Acquire) != seen {
-            return *succeeded;
+            return state.succeeded;
+        }
+        if state
+            .refreshed_at
+            .is_some_and(|at| at.elapsed() < REFRESH_COOLDOWN)
+        {
+            return state.succeeded;
         }
         let deadline = Instant::now() + DEADLINE;
-        *succeeded = tokio::time::timeout_at(deadline.into(), self.reload(lister, deadline))
+        state.succeeded = tokio::time::timeout_at(deadline.into(), self.reload(lister, deadline))
             .await
             .is_ok_and(|reloaded| reloaded);
+        state.refreshed_at = Some(Instant::now());
         self.refreshes.fetch_add(1, Ordering::AcqRel);
-        *succeeded
+        state.succeeded
     }
 
     async fn reload(&self, lister: &L, deadline: Instant) -> bool {
@@ -176,14 +193,17 @@ impl<L: RoomLister> Catalog<L> {
                 return false;
             }
         };
-        for facts in rooms
+        let valid: Vec<Facts> = rooms
             .into_iter()
             .filter(|facts| !facts.room_id.is_empty() && facts.known())
-        {
+            .collect();
+        for facts in &valid {
             self.remember(facts.clone());
-            if let Err(error) = self.upsert_until(&facts, deadline).await {
-                tracing::warn!(%error, "store kakao room failed");
-            }
+        }
+        if !valid.is_empty()
+            && let Err(error) = self.upsert_batch_until(&valid, deadline).await
+        {
+            tracing::warn!(%error, "store kakao rooms failed");
         }
         true
     }
@@ -203,16 +223,30 @@ impl<L: RoomLister> Catalog<L> {
     }
 
     async fn upsert(&self, facts: &Facts) -> Result<(), postgres::Error> {
-        self.upsert_until(facts, Instant::now() + DEADLINE).await
-    }
-
-    async fn upsert_until(&self, facts: &Facts, deadline: Instant) -> Result<(), postgres::Error> {
-        let lease = self.pool.acquire_until(deadline).await?;
+        let lease = self.pool.acquire_until(Instant::now() + DEADLINE).await?;
         lease
             .execute(
                 &UPSERT,
                 &[&facts.room_id, &facts.room_type, &facts.room_link_id],
             )
+            .await?;
+        Ok(())
+    }
+
+    async fn upsert_batch_until(
+        &self,
+        rooms: &[Facts],
+        deadline: Instant,
+    ) -> Result<(), postgres::Error> {
+        let room_ids: Vec<&str> = rooms.iter().map(|facts| facts.room_id.as_str()).collect();
+        let room_types: Vec<&str> = rooms.iter().map(|facts| facts.room_type.as_str()).collect();
+        let room_link_ids: Vec<&str> = rooms
+            .iter()
+            .map(|facts| facts.room_link_id.as_str())
+            .collect();
+        let lease = self.pool.acquire_until(deadline).await?;
+        lease
+            .execute(&UPSERT_BATCH, &[&room_ids, &room_types, &room_link_ids])
             .await?;
         Ok(())
     }
@@ -223,10 +257,11 @@ impl<L: RoomLister> Catalog<L> {
     }
 
     fn remember(&self, facts: Facts) {
-        self.cache
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(facts.room_id.clone(), facts);
+        let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
+        if cache.len() >= MAX_CACHE_ENTRIES && !cache.contains_key(&facts.room_id) {
+            cache.clear();
+        }
+        cache.insert(facts.room_id.clone(), facts);
     }
 
     fn cached(&self, room_id: &str) -> Option<Facts> {

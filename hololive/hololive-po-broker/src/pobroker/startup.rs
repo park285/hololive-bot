@@ -28,14 +28,19 @@ impl Broker {
             let mut shared = self.lock();
             let error = ctx.err();
             if shared.retiring || error.is_some() {
-                Some(error)
+                Some((
+                    error,
+                    shared.exit_reason.unwrap_or(ExitReason::StartupFailed),
+                ))
             } else {
                 shared.worker = Some(Arc::clone(&worker));
                 None
             }
         };
-        if let Some(error) = abandoned {
+        if let Some((error, reason)) = abandoned {
             let stopped = worker.stop().await;
+            let diagnostics = worker.diagnostics().await;
+            self.record_diagnostics(reason, diagnostics);
             let deadline = error.filter(|error| *error == CtxError::DeadlineExceeded);
             return Err(StartupError::abandoned(deadline).with_stop(stopped));
         }

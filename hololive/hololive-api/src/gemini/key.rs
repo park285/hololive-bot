@@ -1,20 +1,23 @@
 use std::fmt;
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::os::unix::fs::MetadataExt as _;
+use std::path::{Path, PathBuf};
+
+use zeroize::Zeroizing;
 
 const MAX_API_KEY_BYTES: u64 = 256;
 const API_KEY_CHARS: std::ops::RangeInclusive<usize> = 20..=256;
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct ApiKey(String);
+pub struct ApiKey(Zeroizing<String>);
 
 impl ApiKey {
     pub fn parse(raw: &str) -> Option<Self> {
         let key = raw.trim();
         let allowed = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-');
         (API_KEY_CHARS.contains(&key.len()) && key.bytes().all(allowed))
-            .then(|| Self(key.to_owned()))
+            .then(|| Self(Zeroizing::new(key.to_owned())))
     }
 
     pub(super) fn expose(&self) -> &str {
@@ -58,12 +61,12 @@ impl std::error::Error for KeyError {
     }
 }
 
-fn contained(path: &Path) -> Result<(), KeyError> {
+fn contained(path: &Path) -> Result<PathBuf, KeyError> {
     let dir = path.parent().ok_or(KeyError::Escapes)?;
     let root = dir.canonicalize().map_err(KeyError::Open)?;
     let real = path.canonicalize().map_err(KeyError::Open)?;
     if real.starts_with(&root) {
-        Ok(())
+        Ok(real)
     } else {
         Err(KeyError::Escapes)
     }
@@ -73,9 +76,17 @@ pub fn load_api_key(path: &Path) -> Result<ApiKey, KeyError> {
     if !path.is_absolute() {
         return Err(KeyError::Relative);
     }
-    contained(path)?;
-    let file = File::open(path).map_err(KeyError::Open)?;
-    let mut raw = Vec::new();
+    let real = contained(path)?;
+    let before = std::fs::metadata(&real).map_err(KeyError::Open)?;
+    if !before.is_file() {
+        return Err(KeyError::Read);
+    }
+    let file = File::open(&real).map_err(KeyError::Open)?;
+    let opened = file.metadata().map_err(KeyError::Open)?;
+    if !opened.is_file() || opened.dev() != before.dev() || opened.ino() != before.ino() {
+        return Err(KeyError::Read);
+    }
+    let mut raw = Zeroizing::new(Vec::new());
     file.take(MAX_API_KEY_BYTES + 2)
         .read_to_end(&mut raw)
         .map_err(|_| KeyError::Read)?;

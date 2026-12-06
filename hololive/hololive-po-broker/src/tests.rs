@@ -131,3 +131,45 @@ fn mask_generation(text: &str) -> String {
 fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|arg| (*arg).to_owned()).collect()
 }
+
+#[test]
+fn startup_failure_with_worker_stderr_serializes_diagnostic_and_exit_lines_to_injected_stderr() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("b.sock");
+    let args = strings(&[
+        "-socket",
+        &socket.to_string_lossy(),
+        "-node",
+        &crate::testkit::fake_node("failing-startup"),
+    ]);
+    let captured = Spawned::new(&args).finish();
+    assert_eq!((captured.exit, captured.stdout.as_str()), (1, ""));
+
+    let lines: Vec<&str> = captured.stderr.lines().collect();
+    assert_eq!(lines.len(), 3, "unexpected stderr: {:?}", captured.stderr);
+    let diagnostic: serde_json::Value =
+        serde_json::from_str(lines[0]).expect("first line is diagnostic json");
+    assert_eq!(
+        (
+            diagnostic["event"].as_str(),
+            diagnostic["reason"].as_str(),
+            diagnostic["exit_code"].as_i64(),
+            diagnostic["stderr_truncated"].as_bool(),
+            diagnostic["stderr_tail"].as_str(),
+        ),
+        (
+            Some("po_broker_worker_diagnostic"),
+            Some("startup_failed"),
+            Some(17),
+            Some(false),
+            Some("worker boot error\n"),
+        )
+    );
+    assert_eq!(
+        (lines[1], mask_generation(lines[2])),
+        (
+            "po-broker startup_failure=unclassified",
+            "po-broker exit reason=startup_failed generation={{generation}}".to_owned(),
+        )
+    );
+}
