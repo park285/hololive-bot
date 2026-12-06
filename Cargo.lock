@@ -911,6 +911,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror",
  "time",
  "tokio",
  "tokio-util",
@@ -925,6 +926,7 @@ version = "0.1.0"
 dependencies = [
  "hololive-shared",
  "iris-shared-envutil",
+ "thiserror",
  "tokio",
  "tokio-postgres",
 ]
@@ -943,6 +945,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "tempfile",
+ "thiserror",
  "tokio",
  "tokio-util",
  "uuid",
@@ -953,6 +956,7 @@ name = "hololive-process"
 version = "0.1.0"
 dependencies = [
  "signal-hook",
+ "thiserror",
 ]
 
 [[package]]

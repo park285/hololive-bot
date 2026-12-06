@@ -1,5 +1,4 @@
 use std::convert::Infallible;
-use std::fmt;
 use std::io;
 use std::mem::DropGuard;
 use std::pin::pin;
@@ -12,6 +11,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rustix::io::Errno;
+use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -30,7 +30,8 @@ const ACCEPT_BACKOFF_START: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_LIMIT: Duration = Duration::from_secs(1);
 pub(super) const MAX_CONNECTIONS: usize = 64;
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{}", self.display_text())]
 pub enum ServeError {
     Startup {
         error: StartupError,
@@ -49,10 +50,8 @@ impl ServeError {
             Self::Serve { .. } => None,
         }
     }
-}
 
-impl fmt::Display for ServeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn display_text(&self) -> String {
         let (head, retire) = match self {
             Self::Startup { error, retire } => (Some(error.to_string()), retire),
             Self::Serve { accept, retire } => (
@@ -64,11 +63,9 @@ impl fmt::Display for ServeError {
             .into_iter()
             .chain(retire.iter().map(ToString::to_string))
             .collect();
-        f.write_str(&parts.join("\n"))
+        parts.join("\n")
     }
 }
-
-impl std::error::Error for ServeError {}
 
 impl Broker {
     pub async fn serve(

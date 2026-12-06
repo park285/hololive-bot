@@ -38,7 +38,7 @@ fn observed(result: &CollectResult) -> Vec<Observed> {
 }
 
 async fn replay(row: Row) {
-    let job = JobKind::parse(&row.collect.job).expect("job");
+    let job: JobKind = row.collect.job.parse().expect("job");
     let disabled = row.disabled.clone().unwrap_or_default();
     let input = input(job, &row.subject, row.live_generation, &disabled);
     let fake = Fake {

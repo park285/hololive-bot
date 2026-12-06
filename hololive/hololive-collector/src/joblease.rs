@@ -2,11 +2,11 @@ mod repository;
 mod run;
 mod targets;
 
-use std::fmt;
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, LeaseProof};
 use hololive_shared::postgres;
+use thiserror::Error;
 
 use crate::collecterr::CollectError;
 use crate::collection::{JobClass, JobContract, JobKind, JobMembership, Revoked};
@@ -23,20 +23,31 @@ const MAX_SUBJECT_BYTES: usize = 256;
 const MAX_JOB_KEY_BYTES: usize = 512;
 const MAX_OWNER_BYTES: usize = 128;
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
+    #[error("collection job lease configuration is invalid: {0}")]
     InvalidConfig(&'static str),
+    #[error("collection job is invalid: {0}")]
     InvalidJob(&'static str),
+    #[error("collection job was not acquired")]
     NotAcquired,
-    Revoked(Revoked),
+    #[error("{0}")]
+    Revoked(#[source] Revoked),
+    #[error("{0}: timed out")]
     Timeout(&'static str),
-    CandidateContract(CollectError),
-    Collect(CollectError),
+    #[error("candidate contract is invalid: {0}")]
+    CandidateContract(#[source] CollectError),
+    #[error("{0}")]
+    Collect(#[source] CollectError),
+    #[error("{operation}: {source}")]
     Db {
         operation: &'static str,
+        #[source]
         source: postgres::Error,
     },
+    #[error("{cause}; roll back: {rollback}")]
     Rollback {
+        #[source]
         cause: Box<Self>,
         rollback: postgres::Error,
     },
@@ -53,43 +64,6 @@ impl Error {
 
     fn db(operation: &'static str) -> impl FnOnce(postgres::Error) -> Self {
         move |source| Self::Db { operation, source }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidConfig(reason) => {
-                write!(
-                    formatter,
-                    "collection job lease configuration is invalid: {reason}"
-                )
-            }
-            Self::InvalidJob(reason) => write!(formatter, "collection job is invalid: {reason}"),
-            Self::NotAcquired => formatter.write_str("collection job was not acquired"),
-            Self::Revoked(revoked) => revoked.fmt(formatter),
-            Self::Timeout(operation) => write!(formatter, "{operation}: timed out"),
-            Self::CandidateContract(error) => {
-                write!(formatter, "candidate contract is invalid: {error}")
-            }
-            Self::Collect(error) => error.fmt(formatter),
-            Self::Db { operation, source } => write!(formatter, "{operation}: {source}"),
-            Self::Rollback { cause, rollback } => {
-                write!(formatter, "{cause}; roll back: {rollback}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Revoked(revoked) => Some(revoked),
-            Self::CandidateContract(error) | Self::Collect(error) => Some(error),
-            Self::Db { source, .. } => Some(source),
-            Self::Rollback { cause, .. } => Some(cause.as_ref()),
-            _ => None,
-        }
     }
 }
 

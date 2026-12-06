@@ -56,7 +56,11 @@ pub fn test_config() -> Config {
 }
 
 fn spec(row: &Row) -> (bool, String) {
-    let kind = JobKind::parse(&row.kind).filter(|kind| kind.provider().as_str() == row.provider);
+    let kind = row
+        .kind
+        .parse::<JobKind>()
+        .ok()
+        .filter(|kind| kind.provider().as_str() == row.provider);
     let spec =
         kind.map(|kind| JobSpec::new(kind, &row.subject, Duration::from_nanos(row.interval_ns)));
     match spec {

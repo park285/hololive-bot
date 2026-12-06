@@ -1,6 +1,8 @@
 use std::fmt;
+use std::str::FromStr;
 
 use hololive_shared::contracts::sourceobservation::{ObservationKind as Kind, Provider};
+use thiserror::Error;
 
 use super::SCHEDULE_SUBJECT;
 
@@ -150,12 +152,11 @@ impl JobKind {
         }
     }
 
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
-    }
-
     pub fn lookup(provider: Provider, value: &str) -> Option<Self> {
-        Self::parse(value).filter(|kind| kind.provider() == provider)
+        value
+            .parse::<Self>()
+            .ok()
+            .filter(|kind| kind.provider() == provider)
     }
 
     pub const fn provider(self) -> Provider {
@@ -175,6 +176,21 @@ impl JobKind {
             Self::HolodexSchedule => &HOLODEX_SCHEDULE,
             Self::OfficialSchedule => &OFFICIAL_SCHEDULE,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown collection job kind")]
+pub struct ParseJobKindError;
+
+impl FromStr for JobKind {
+    type Err = ParseJobKindError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == value)
+            .ok_or(ParseJobKindError)
     }
 }
 

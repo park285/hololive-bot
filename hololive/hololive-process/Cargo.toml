@@ -12,6 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 signal-hook.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

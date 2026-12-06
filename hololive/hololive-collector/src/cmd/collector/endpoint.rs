@@ -1,4 +1,3 @@
-use std::fmt;
 use std::time::Duration;
 
 use envutil::Env;
@@ -6,6 +5,7 @@ use hololive_shared::database;
 use hololive_shared::postgres::{Config, Direct, RuntimeParams, Statement, Tls, Transaction};
 use hololive_shared::runtimepolicy::postgres_collector_role_user;
 use hololive_shared::settings::PostgresSettings;
+use thiserror::Error;
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(35);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -25,36 +25,27 @@ const SESSION_LIMITS: Statement =
 const VERIFY_SESSION: Statement =
     Statement::asset(include_str!("queries/verify_database_session.sql"));
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum CheckError {
+    #[error("unexpected libpq environment")]
     UnexpectedLibpqEnv,
+    #[error("invalid collector database settings")]
     Settings,
+    #[error("invalid database connection configuration")]
     Configuration,
+    #[error("database connection failed")]
     Connect,
+    #[error("read-only transaction failed")]
     Transaction,
+    #[error("read-only transaction limits failed")]
     Limits,
+    #[error("database backend identity check failed")]
     Identity,
+    #[error("read-only transaction rollback failed")]
     Rollback,
+    #[error("database endpoint check timed out")]
     TimedOut,
 }
-
-impl fmt::Display for CheckError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::UnexpectedLibpqEnv => "unexpected libpq environment",
-            Self::Settings => "invalid collector database settings",
-            Self::Configuration => "invalid database connection configuration",
-            Self::Connect => "database connection failed",
-            Self::Transaction => "read-only transaction failed",
-            Self::Limits => "read-only transaction limits failed",
-            Self::Identity => "database backend identity check failed",
-            Self::Rollback => "read-only transaction rollback failed",
-            Self::TimedOut => "database endpoint check timed out",
-        })
-    }
-}
-
-impl std::error::Error for CheckError {}
 
 struct Endpoint {
     host: &'static str,

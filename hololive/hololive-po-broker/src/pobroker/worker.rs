@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::fmt;
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, Stdio};
@@ -12,6 +11,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open, pidfd_send_signal};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::task::AbortHandle;
@@ -143,7 +143,8 @@ enum StartupFailure {
     Frame,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{}", self.display_text())]
 pub struct StartupError {
     failure: StartupFailure,
     stop: Option<StopError>,
@@ -175,32 +176,31 @@ impl StartupError {
             None => "unclassified",
         }
     }
-}
 
-impl fmt::Display for StartupError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.failure {
-            StartupFailure::Spawn(error) => write!(f, "worker failed: {error}")?,
+    fn display_text(&self) -> String {
+        use std::fmt::Write as _;
+
+        let mut text = match &self.failure {
+            StartupFailure::Spawn(error) => format!("worker failed: {error}"),
             StartupFailure::BeforeDispatch(_) => {
-                f.write_str("request canceled before worker dispatch")?;
+                String::from("request canceled before worker dispatch")
             }
             StartupFailure::Abandoned(_) | StartupFailure::Load(_) | StartupFailure::Frame => {
-                f.write_str("worker failed")?;
+                String::from("worker failed")
             }
-        }
+        };
         if let Some(error) = self.context() {
-            write!(f, ": {error:?}")?;
+            let _ = write!(text, ": {error:?}");
         }
         if let Some(stop) = &self.stop {
-            write!(f, "\n{stop}")?;
+            let _ = write!(text, "\n{stop}");
         }
-        Ok(())
+        text
     }
 }
 
-impl std::error::Error for StartupError {}
-
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Error)]
+#[error("{}", self.failures.join("\n"))]
 pub struct StopError {
     failures: Vec<String>,
 }
@@ -214,14 +214,6 @@ impl StopError {
         }
     }
 }
-
-impl fmt::Display for StopError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.failures.join("\n"))
-    }
-}
-
-impl std::error::Error for StopError {}
 
 struct Adopted {
     group: Pid,

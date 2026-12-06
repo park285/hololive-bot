@@ -151,20 +151,9 @@ async fn elapsed_timers_classify_as_timeouts() {
     );
 }
 
-#[derive(Debug)]
-struct Context(CollectError);
-
-impl std::fmt::Display for Context {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("request holodex live")
-    }
-}
-
-impl std::error::Error for Context {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.0)
-    }
-}
+#[derive(Debug, thiserror::Error)]
+#[error("request holodex live")]
+struct Context(#[source] CollectError);
 
 #[test]
 fn typed_errors_survive_wrapping_and_retry_hints() {
