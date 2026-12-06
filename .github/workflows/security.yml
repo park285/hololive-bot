@@ -83,7 +83,7 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_AUDIT_VERSION: 0.23.0
-      CARGO_DENY_VERSION: 0.22.2
+      CARGO_DENY_VERSION: 0.22.3
     steps:
       - name: Checkout hololive-bot
         id: repo
