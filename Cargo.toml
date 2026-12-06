@@ -12,17 +12,17 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-envutil = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-gotext = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-iris-client = { git = "https://github.com/park285/iris-client-rs.git", rev = "bb5c6f46ea0d5cbd06d559717ce6aaa35bb69710" }
-healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-httputil = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-kakaoformat = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-logging = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
-sqlitedb = { git = "https://github.com/park285/shared-rs.git", rev = "fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2" }
+envutil = { package = "iris-shared-envutil", version = "0.2.0" }
+workercontract = { package = "iris-shared-workercontract", version = "0.2.0" }
+iris-h3 = { package = "iris-shared-h3", version = "0.2.0" }
+iris-client = { package = "iris-client-rs", version = "0.2.0" }
+healthprobe = { package = "iris-shared-healthprobe", version = "0.2.0" }
+httputil = { package = "iris-shared-httputil", version = "0.2.0" }
+jsonv = { package = "iris-shared-jsonv", version = "0.2.0" }
+kakaoformat = { package = "iris-shared-kakaoformat", version = "0.2.0" }
+logging = { package = "iris-shared-logging", version = "0.2.0" }
+sqlitedb = { package = "iris-shared-sqlitedb", version = "0.2.0" }
+ryu = "1.0.23"
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }

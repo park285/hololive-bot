@@ -24,9 +24,9 @@ pub struct CacheSettings {
 impl CacheSettings {
     pub fn from_env(env: &Env) -> Result<Self, Failure> {
         let password = env
-            .string_or_secret_file("CACHE_PASSWORD")
+            .secret("CACHE_PASSWORD")
             .context("load CACHE_PASSWORD")?
-            .unwrap_or_default();
+            .map_or_default(|secret| secret.expose().to_owned());
         let mut strict = Strict::new(env);
         let settings = Self {
             host: strict.string("CACHE_HOST", DEFAULT_HOST),

@@ -101,7 +101,7 @@ impl Handle {
     }
 
     pub fn registration(&self) -> Registration {
-        let tracker = self.0.tracker.clone();
+        let tracker = Arc::clone(&self.0.tracker);
         let sampler = Arc::clone(&self.0.sampler);
         Registration {
             worker_id: WORKER_ID.to_owned(),

@@ -110,7 +110,7 @@ fn bound(identity: &Identity, entered: &Arc<Notify>) -> Bound {
 
 fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, bound.port()));
-    let roots = iris_h3::parse_roots(identity.authority.as_bytes()).expect("roots");
+    let roots = iris_h3::parse_trust_anchors(identity.authority.as_bytes()).expect("roots");
     let config =
         iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK).expect("client config");
     iris_h3::Client::new(
@@ -129,9 +129,9 @@ async fn get(client: &iris_h3::Client, path: &str) -> (StatusCode, http::HeaderM
     let request = Request::builder()
         .method(Method::GET)
         .uri(format!("https://localhost{path}"))
-        .body(())
+        .body(http_body_util::Empty::<Bytes>::new())
         .expect("request");
-    let mut response = client.send(&request, &[] as &[Bytes]).await.expect("send");
+    let mut response = client.send(request).await.expect("send");
     let mut body = Vec::new();
     while let Some(chunk) = response.body.next().await.expect("body") {
         body.extend_from_slice(&chunk);

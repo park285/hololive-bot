@@ -484,7 +484,10 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             .await
         {
             Ok(_) => Err(SendFailure::Reissued(error)),
-            Err(store) => Err(SendFailure::Unsaved { send: error, store }),
+            Err(store) => Err(SendFailure::Unsaved {
+                send: error,
+                store: Box::new(store),
+            }),
         }
     }
 }

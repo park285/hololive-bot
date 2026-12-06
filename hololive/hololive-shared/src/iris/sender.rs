@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use iris_client::{
     Client, Error, HTTP_ERROR_CODE_CLIENT_REQUEST_ID_OUTCOME_UNKNOWN, ReplyAcceptedResponse,
-    ReplyStatusSnapshot, SendOptions,
+    ReplyStatusSnapshot, TextOptions,
 };
 
 use crate::failure::render;
@@ -160,10 +160,7 @@ impl<L: RoomLister> Sender<L> {
         prepared: &Prepared,
         client_request_id: &str,
     ) -> Result<String, SendError> {
-        let options = SendOptions {
-            client_request_id: Some(client_request_id.to_owned()),
-            ..SendOptions::default()
-        };
+        let options = TextOptions::new().with_client_request_id(client_request_id);
         let body = prepared.body.as_str();
         let accepted = match prepared.route {
             Route::Text => self.client.send_message(room_id, body, &options).await?,

@@ -11,7 +11,7 @@ fn args(list: &[&str]) -> Vec<String> {
 }
 
 fn env(vars: &[(&str, &str)]) -> Env {
-    Env::from_vars(vars.iter().copied())
+    Env::from_pairs(vars.iter().copied())
 }
 
 fn invoke(args: &[String], env: &Env, env_names: &[String]) -> (u8, String, String) {

@@ -34,11 +34,9 @@ impl ReplyStatus for Iris {
 }
 
 fn iris(state: &str) -> Arc<Iris> {
-    let snapshot = ReplyStatusSnapshot {
-        request_id: "iris-1".to_owned(),
-        state: state.to_owned(),
-        ..ReplyStatusSnapshot::default()
-    };
+    let mut snapshot = ReplyStatusSnapshot::default();
+    snapshot.request_id = "iris-1".to_owned();
+    snapshot.state = state.into();
     Arc::new(Iris(HashMap::from([("iris-1".to_owned(), snapshot)])))
 }
 

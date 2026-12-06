@@ -8,12 +8,11 @@ use crate::iris::testiris::{Script, serve};
 const HORIZON: Duration = Duration::from_mins(30);
 
 fn snapshot(request_id: &str, state: &str, reason: Option<&str>) -> ReplyStatusSnapshot {
-    ReplyStatusSnapshot {
-        request_id: request_id.to_owned(),
-        state: state.to_owned(),
-        reason: reason.map(str::to_owned),
-        ..ReplyStatusSnapshot::default()
-    }
+    let mut snapshot = ReplyStatusSnapshot::default();
+    snapshot.request_id = request_id.to_owned();
+    snapshot.state = state.into();
+    snapshot.reason = reason.map(str::to_owned);
+    snapshot
 }
 
 fn decide_snapshot(

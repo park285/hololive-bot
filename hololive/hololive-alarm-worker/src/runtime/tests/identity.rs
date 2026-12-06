@@ -45,7 +45,7 @@ fn write(dir: &Path, name: &str, contents: &str) -> String {
 }
 
 pub fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
-    let roots = iris_h3::parse_roots(identity.authority.as_bytes()).expect("roots");
+    let roots = iris_h3::parse_trust_anchors(identity.authority.as_bytes()).expect("roots");
     let config =
         iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK).expect("client config");
     iris_h3::Client::new(
@@ -77,13 +77,13 @@ pub async fn call(client: &iris_h3::Client, call: Call<'_>) -> (StatusCode, Stri
     if call.body.is_some() {
         request = request.header("content-type", "application/json");
     }
-    let request = request.body(()).expect("request");
-    let body: Vec<Bytes> = call
+    let body = call
         .body
-        .map(|body| Bytes::from(body.to_owned()))
-        .into_iter()
-        .collect();
-    let mut response = client.send(&request, &body).await.expect("send");
+        .map_or_default(|body| Bytes::from(body.to_owned()));
+    let request = request
+        .body(http_body_util::Full::new(body))
+        .expect("request");
+    let mut response = client.send(request).await.expect("send");
     let mut text = Vec::new();
     while let Some(chunk) = response.body.next().await.expect("body") {
         text.extend_from_slice(&chunk);

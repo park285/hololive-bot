@@ -26,12 +26,13 @@ fn open_chat_follows_link_or_open_room_type() {
 
 #[test]
 fn listed_rooms_prefer_a_positive_link_id_over_the_link_url() {
-    let summary = |link_id: Option<i64>, link_url: Option<&str>| RoomSummary {
-        chat_id: 42,
-        kind: Some(" OM ".to_owned()),
-        link_id,
-        link_url: link_url.map(str::to_owned),
-        ..RoomSummary::default()
+    let summary = |link_id: Option<i64>, link_url: Option<&str>| {
+        let mut summary = RoomSummary::default();
+        summary.chat_id = 42;
+        summary.kind = Some(" OM ".to_owned());
+        summary.link_id = link_id;
+        summary.link_url = link_url.map(str::to_owned);
+        summary
     };
     let facts = |room_type: &str, link: &str| Facts {
         room_id: "42".to_owned(),

@@ -42,6 +42,7 @@ fn families_merge_by_name_and_render_sorted() {
         stdout_dropped: 3,
         stdout_truncated: 0,
         file_write_failed: 1,
+        file_dropped: 0,
     });
     let text = String::from_utf8(families.render()).expect("utf-8");
     assert_eq!(

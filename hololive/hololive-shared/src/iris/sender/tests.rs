@@ -44,11 +44,12 @@ fn markdown_rooms_get_the_rich_variant_verbatim() {
 
 #[test]
 fn admission_requires_a_queued_success_with_a_request_id() {
-    let accepted = |success, delivery: &str, request_id: &str| ReplyAcceptedResponse {
-        success,
-        delivery: delivery.to_owned(),
-        request_id: request_id.to_owned(),
-        ..ReplyAcceptedResponse::default()
+    let accepted = |success, delivery: &str, request_id: &str| {
+        let mut response = ReplyAcceptedResponse::default();
+        response.success = success;
+        response.delivery = delivery.to_owned();
+        response.request_id = request_id.to_owned();
+        response
     };
     assert_eq!(
         admitted_request_id(&accepted(true, " Queued ", " reply-1 ")).ok(),

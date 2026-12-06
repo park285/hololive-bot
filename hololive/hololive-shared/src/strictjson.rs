@@ -2,12 +2,13 @@ mod objects;
 #[cfg(test)]
 mod tests;
 
-use jsonv::{Numbers, Syntax};
+use jsonv::Syntax;
 use serde::de::{DeserializeOwned, Error as _};
 
 pub const GO_SYNTAX: Syntax = Syntax {
     max_depth: 128,
-    numbers: Numbers::Unbounded,
+    finite_numbers: false,
+    require_all_struct_fields: false,
 };
 
 pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, serde_json::Error> {

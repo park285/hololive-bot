@@ -31,7 +31,7 @@ fn settings(min: i64, max: i64) -> PostgresSettings {
 }
 
 fn env(vars: &[(&str, &str)]) -> Env {
-    Env::from_vars(vars.iter().copied())
+    Env::from_pairs(vars.iter().copied())
 }
 
 #[test]

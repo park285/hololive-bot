@@ -34,7 +34,7 @@ pub enum SendFailure {
     GenerationsExhausted(SendError),
     Unsaved {
         send: SendError,
-        store: StoreError,
+        store: Box<StoreError>,
     },
 }
 
@@ -75,7 +75,7 @@ impl std::error::Error for SendFailure {
             Self::Provider(error) | Self::Reissued(error) | Self::GenerationsExhausted(error) => {
                 Some(error)
             }
-            Self::Unsaved { store, .. } => Some(store),
+            Self::Unsaved { store, .. } => Some(store.as_ref()),
             Self::TimedOut(_) | Self::Invalid(_) | Self::LeaseBudget { .. } => None,
         }
     }
@@ -108,7 +108,7 @@ const fn iris(error: &SendError) -> Option<&IrisError> {
 fn retry_after(error: &IrisError, metrics: &Metrics) -> Duration {
     let hinted = error
         .http_error()
-        .and_then(|http| http.retry_after)
+        .and_then(iris_client::HttpError::retry_after)
         .unwrap_or_default();
     if hinted > MAX_RETRY_AFTER {
         metrics.retry_after_clamped();
@@ -198,7 +198,7 @@ impl SendFailure {
         let conflict = self
             .provider_error()
             .and_then(IrisError::http_error)
-            .is_some_and(|http| http.status == 409);
+            .is_some_and(|http| http.status() == 409);
         !conflict && !self.unknown() && self.audit_reason() == "http-permanent"
     }
 }

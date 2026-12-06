@@ -58,7 +58,7 @@ fn production_rejects_what_development_tolerates() {
 #[test]
 fn an_unset_app_env_means_production() {
     let env = env_with(&[]);
-    let without_env = envutil::Env::from_vars(
+    let without_env = envutil::Env::from_pairs(
         super::base_vars()
             .into_iter()
             .filter(|(name, _)| name != "APP_ENV"),

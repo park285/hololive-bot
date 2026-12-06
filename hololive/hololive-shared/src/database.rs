@@ -124,8 +124,11 @@ pub fn runtime_options(
     env: &Env,
 ) -> Result<(Config, Options), DatabaseError> {
     let (config, mut options) = maintenance_options(settings, env)?;
-    let process = env.get("PGAPPNAME").map_err(DatabaseError::Env)?;
-    let process = process.as_deref().unwrap_or(DEFAULT_PROCESS);
+    let process = match env.require("PGAPPNAME") {
+        Ok(value) => value,
+        Err(envutil::Error::Missing { .. }) => DEFAULT_PROCESS,
+        Err(error) => return Err(DatabaseError::Env(error)),
+    };
     options.runtime_params = RuntimeParams::default()
         .set("statement_timeout", STATEMENT_TIMEOUT_MS)
         .and_then(|params| params.set("application_name", &format!("{process}/{}", pool.name)))

@@ -1,7 +1,7 @@
-use std::ffi::OsString;
 use std::fmt;
+use std::num::IntErrorKind;
 
-use envutil::{Cause, Env};
+use envutil::Env;
 
 pub struct Strict<'a> {
     env: &'a Env,
@@ -12,7 +12,9 @@ pub struct Strict<'a> {
 pub enum EnvError {
     Invalid(envutil::Error),
     NotUtf8(String),
+    Int { key: String, cause: &'static str },
     Int64 { key: String, cause: &'static str },
+    Bool { key: String, cause: &'static str },
     Duration { key: String, cause: &'static str },
     DurationRange(String),
     Choice { key: String, value: String },
@@ -23,7 +25,9 @@ impl fmt::Display for EnvError {
         match self {
             Self::Invalid(source) => source.fmt(f),
             Self::NotUtf8(key) => write!(f, "envutil: env {key} is not valid UTF-8"),
+            Self::Int { key, cause } => write!(f, "envutil: invalid int env {key} ({cause})"),
             Self::Int64 { key, cause } => write!(f, "envutil: invalid int64 env {key} ({cause})"),
+            Self::Bool { key, cause } => write!(f, "envutil: invalid bool env {key} ({cause})"),
             Self::Duration { key, cause } => {
                 write!(
                     f,
@@ -58,6 +62,13 @@ impl Unit {
     }
 }
 
+pub fn int(env: &Env, key: &str, default: i64) -> Result<i64, EnvError> {
+    parse_int64(env, key, default).map_err(|cause| EnvError::Int {
+        key: key.to_owned(),
+        cause,
+    })
+}
+
 pub fn int64(env: &Env, key: &str, default: i64) -> Result<i64, EnvError> {
     parse_int64(env, key, default).map_err(|cause| EnvError::Int64 {
         key: key.to_owned(),
@@ -84,14 +95,29 @@ pub fn strict_duration_unit(
 }
 
 fn parse_int64(env: &Env, key: &str, default: i64) -> Result<i64, &'static str> {
-    match env.int(key) {
-        Ok(value) => Ok(value.unwrap_or(default)),
-        Err(envutil::Error::Invalid {
-            cause: Cause::Range,
-            ..
-        }) => Err("value out of range"),
-        Err(envutil::Error::Invalid { .. }) => Err("invalid syntax"),
+    match env.require(key) {
+        Ok(value) => match value.parse::<i64>() {
+            Ok(parsed) => Ok(parsed),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
+                ) =>
+            {
+                Err("value out of range")
+            }
+            Err(_) => Err("invalid syntax"),
+        },
+        Err(envutil::Error::Missing { .. }) => Ok(default),
         Err(_) => Err("not valid UTF-8"),
+    }
+}
+
+fn read_optional_string(env: &Env, key: &str, default: &str) -> Result<String, EnvError> {
+    match env.require(key) {
+        Ok(value) => Ok(value.to_owned()),
+        Err(envutil::Error::Missing { .. }) => Ok(default.to_owned()),
+        Err(error) => Err(EnvError::Invalid(error)),
     }
 }
 
@@ -104,19 +130,16 @@ impl<'a> Strict<'a> {
     }
 
     pub fn string(&mut self, key: &str, default: &str) -> String {
-        let value = self
-            .env
-            .get(key)
-            .map(|value| value.unwrap_or_else(|| default.to_owned()))
-            .map_err(EnvError::Invalid);
+        let value = read_optional_string(self.env, key, default);
         self.keep(value)
     }
 
     pub fn raw(&mut self, key: &str) -> String {
         let value = self.env.var_os(key).map_or_else(
             || Ok(String::new()),
-            |value: OsString| {
+            |value| {
                 value
+                    .to_os_string()
                     .into_string()
                     .map_err(|_| EnvError::NotUtf8(key.to_owned()))
             },
@@ -125,11 +148,7 @@ impl<'a> Strict<'a> {
     }
 
     pub fn int(&mut self, key: &str, default: i64) -> i64 {
-        let value = self
-            .env
-            .int(key)
-            .map(|value| value.unwrap_or(default))
-            .map_err(EnvError::Invalid);
+        let value = int(self.env, key, default);
         self.keep(value)
     }
 
@@ -154,17 +173,12 @@ impl<'a> Strict<'a> {
         default: &str,
         parse: impl FnOnce(&str) -> Option<T>,
     ) -> T {
-        let value = self
-            .env
-            .get(key)
-            .map(|value| value.unwrap_or_else(|| default.to_owned()))
-            .map_err(EnvError::Invalid)
-            .and_then(|text| {
-                parse(&text).ok_or_else(|| EnvError::Choice {
-                    key: key.to_owned(),
-                    value: text,
-                })
-            });
+        let value = read_optional_string(self.env, key, default).and_then(|text| {
+            parse(&text).ok_or_else(|| EnvError::Choice {
+                key: key.to_owned(),
+                value: text,
+            })
+        });
         self.keep(value)
     }
 
@@ -173,7 +187,13 @@ impl<'a> Strict<'a> {
             .env
             .bool(key)
             .map(|value| value.unwrap_or(default))
-            .map_err(EnvError::Invalid);
+            .map_err(|error| match error {
+                envutil::Error::Parse { key, .. } => EnvError::Bool {
+                    key,
+                    cause: "invalid syntax",
+                },
+                other => EnvError::Invalid(other),
+            });
         self.keep(value)
     }
 

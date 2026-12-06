@@ -31,7 +31,7 @@ fn iris(vars: &[(&str, &str)]) -> IrisSettings {
         ("IRIS_BOT_TOKEN", "dummy-bot-token"),
     ];
     all.extend_from_slice(vars);
-    IrisSettings::from_env(&Env::from_vars(all)).expect("iris settings")
+    IrisSettings::from_env(&Env::from_pairs(all)).expect("iris settings")
 }
 
 #[test]

@@ -105,7 +105,7 @@ pub struct Parts<L, K> {
     pub kv: Arc<K>,
     pub policy: AlarmDispatchPolicy,
     pub wakeup: Arc<Notify>,
-    pub tracker: ExecutorTracker,
+    pub tracker: Arc<ExecutorTracker>,
     pub counters: Arc<Counters>,
 }
 
@@ -117,7 +117,7 @@ pub struct Runner<L, K> {
     kv: Arc<K>,
     policy: AlarmDispatchPolicy,
     wakeup: Arc<Notify>,
-    tracker: ExecutorTracker,
+    tracker: Arc<ExecutorTracker>,
     counters: Arc<Counters>,
     recovery: Recovery,
     metrics: Metrics,
