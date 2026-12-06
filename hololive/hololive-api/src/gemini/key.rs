@@ -4,6 +4,7 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{Mode, OFlags};
 use zeroize::Zeroizing;
 
 const MAX_API_KEY_BYTES: u64 = 256;
@@ -81,12 +82,17 @@ pub fn load_api_key(path: &Path) -> Result<ApiKey, KeyError> {
     if !before.is_file() {
         return Err(KeyError::Read);
     }
-    let file = File::open(&real).map_err(KeyError::Open)?;
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = File::from(
+        rustix::fs::open(&real, flags, Mode::empty())
+            .map_err(|errno| KeyError::Open(std::io::Error::from(errno)))?,
+    );
     let opened = file.metadata().map_err(KeyError::Open)?;
     if !opened.is_file() || opened.dev() != before.dev() || opened.ino() != before.ino() {
         return Err(KeyError::Read);
     }
-    let mut raw = Zeroizing::new(Vec::new());
+    let limit = usize::try_from(MAX_API_KEY_BYTES + 2).unwrap_or(258);
+    let mut raw = Zeroizing::new(Vec::with_capacity(limit));
     file.take(MAX_API_KEY_BYTES + 2)
         .read_to_end(&mut raw)
         .map_err(|_| KeyError::Read)?;

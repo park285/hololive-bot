@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **CI 증분 `push` 취소 방지·경로 필터 보완 및 `kakaoroom`·`gemini`·`valkey` 사후 리뷰 결함 수정:** `ci.yml`(`pull_request` 한정 취소)과 `security.yml`(`cancel-in-progress: false`)에서 연속 `main` push 시 증분 diff로 이전 실행이 취소돼 보안·CI 검증이 누락되지 않게 했고, `ci.yml`의 `hololive-api/scripts/migrations/*` 분기를 전체 Go·Rust·`script_tests`로 넓혔습니다. `security-go.yml`에 `scripts/ci/nilaway-models/**` 경로를 추가하고 `local-ci-packages.sh`에서 `rust-toolchain.toml`이 `collectorartifact` 테스트에 도달하도록 고쳤습니다. `kakaoroom::Catalog`는 배치 리로드 중 `MAX_CACHE_ENTRIES` 초과 시 조회 대상 방이 유실되지 않도록 `remember_batch`를 도입했고, `gemini::key`·`gemini::adc`는 `O_NONBLOCK` 오픈·`dev`/`ino` 일치 검증·사전 용량 할당 및 `Drop` 기반 `zeroize`를 적용했으며, `valkey` 취소 테스트의 비동기 소켓 레이스 제거와 `celebration`·`kakaoroom`·`adc` 경계 테스트를 추가했습니다. migration이 없습니다. Fallback delta: none.
+
 ## r1.2.54 - 2026-12-06
 
 - **collector·po-sandbox 이미지 빌드 문맥에 `hololive-render` 작업공간 멤버를 추가하고 회귀 시험을 더함:** `Cargo.toml` 작업공간에 `hololive/hololive-render`가 포함된 뒤 collector(`Dockerfile`, `Dockerfile.dockerignore`)와 PO issuer(`Dockerfile.po-sandbox`, `Dockerfile.po-sandbox.dockerignore`) 빌드 문맥에서 해당 크레이트가 빠져 `cargo auditable build`가 실패하던 문제를 고쳤습니다. `scripts/scripttest/buildscripts/dockerfile_workspace_test.go`가 `Cargo.toml`의 모든 작업공간 멤버가 두 Dockerfile의 `COPY`와 두 dockerignore에 빠짐없이 포함되는지 검증합니다. `r1.2.53`은 이미지 빌드 컨텍스트 누락으로 배포하지 않았으므로 네 슬롯은 `r1.2.52`에서 `r1.2.54`로 바로 교체합니다. migration이 없습니다. Fallback delta: none.

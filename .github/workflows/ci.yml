@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOCACHE: /tmp/go-cache
@@ -133,9 +133,9 @@ jobs:
               hololive/hololive-api/*)
                 case "${path}" in
                   hololive/hololive-api/scripts/migrations/*)
-                    go_set[hololive/hololive-api]=1
-                    go_set[hololive/hololive-dbtest]=1
-                    rust_set[hololive-api]=1
+                    go_all=true
+                    rust_all=true
+                    script_tests=true
                     ;;
                   *.go|*/go.mod|*/go.sum|hololive/hololive-api/internal/*|hololive/hololive-api/cmd/*)
                     go_set[hololive/hololive-api]=1

@@ -141,3 +141,47 @@ async fn unknown_rooms_respect_refresh_cooldown_and_batch_store_multiple_rooms()
         Some(("DirectChat".to_owned(), String::new()))
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn batch_upsert_keeps_last_duplicate_and_failed_refresh_respects_cooldown() {
+    let db = TestDatabase::new().await;
+    let lister = Listed {
+        rooms: vec![
+            Facts::new("room-dup", "DirectChat", ""),
+            Facts::new("room-dup", "OM", "999"),
+        ],
+        ..Listed::default()
+    };
+    let catalog = Catalog::new(db.open_role_pool(ALARM_WORKER).await, Some(lister));
+    assert!(catalog.open_chat("room-dup").await);
+    assert_eq!(
+        stored(db.pool(), "room-dup").await,
+        Some(("OM".to_owned(), "999".to_owned()))
+    );
+
+    let failing = Listed {
+        failing: true,
+        ..Listed::default()
+    };
+    let calls = Arc::clone(&failing.calls);
+    let throttled = Catalog::new(db.open_role_pool(ALARM_WORKER).await, Some(failing));
+    assert!(!throttled.open_chat("room-fail-1").await);
+    assert!(!throttled.open_chat("room-fail-2").await);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reload_retains_requested_room_when_batch_exceeds_cache_limit() {
+    let db = TestDatabase::new().await;
+    let mut rooms: Vec<Facts> = (0..4100)
+        .map(|index| Facts::new(&format!("room-cap-{index}"), "OM", ""))
+        .collect();
+    rooms.push(Facts::new("room-cap-last", "OM", ""));
+    let lister = Listed {
+        rooms,
+        ..Listed::default()
+    };
+    let catalog = Catalog::new(db.open_role_pool(ALARM_WORKER).await, Some(lister));
+    assert!(catalog.open_chat("room-cap-0").await);
+    assert!(catalog.open_chat("room-cap-last").await);
+}

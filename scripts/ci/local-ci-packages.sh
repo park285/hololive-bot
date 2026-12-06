@@ -120,7 +120,7 @@ configure_go_packages() {
             continue
         fi
         case "${file}" in
-            *.rs|Cargo.toml|Cargo.lock|*/Cargo.toml|clippy.toml|rustfmt.toml|rust-toolchain.toml|deny.toml|\
+            *.rs|Cargo.toml|Cargo.lock|*/Cargo.toml|clippy.toml|rustfmt.toml|deny.toml|\
             scripts/ci/rust-gate.sh|scripts/ci/cargo-clippy-gate.py|\
             hololive/hololive-process/*|hololive/hololive-render/*|hololive/hololive-po-broker/*)
                 continue
