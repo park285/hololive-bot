@@ -30,6 +30,7 @@ time.workspace = true
 tokio = { workspace = true, features = ["macros", "signal"] }
 tokio-util.workspace = true
 tracing.workspace = true
+zeroize.workspace = true
 
 [features]
 deployment-only = []
