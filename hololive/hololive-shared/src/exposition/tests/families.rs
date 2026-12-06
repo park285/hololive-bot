@@ -42,7 +42,7 @@ fn families_merge_by_name_and_render_sorted() {
         stdout_dropped: 3,
         stdout_truncated: 0,
         file_write_failed: 1,
-        file_dropped: 0,
+        file_dropped: 2,
     });
     let text = String::from_utf8(families.render()).expect("utf-8");
     assert_eq!(
@@ -52,6 +52,9 @@ fn families_merge_by_name_and_render_sorted() {
             "# TYPE alpha gauge\n",
             "alpha{pool=\"main\",state=\"a\\\"b\"} 0.5\n",
             "alpha{pool=\"other\"} 1e+06\n",
+            "# HELP iris_stack_logging_file_dropped_total File log writes dropped because the async file queue was full.\n",
+            "# TYPE iris_stack_logging_file_dropped_total counter\n",
+            "iris_stack_logging_file_dropped_total 2\n",
             "# HELP iris_stack_logging_file_write_failed_total File log writes that returned an error or short write.\n",
             "# TYPE iris_stack_logging_file_write_failed_total counter\n",
             "iris_stack_logging_file_write_failed_total 1\n",

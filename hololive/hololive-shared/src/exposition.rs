@@ -14,7 +14,7 @@ use crate::httpserver::{Exposition, Metrics};
 use crate::postgres::{Pool, PoolMetricKind};
 
 const POOL_PREFIX: &str = "hololive_db_pool_";
-const LOGGING: [Metric<'static>; 3] = [
+const LOGGING: [Metric<'static>; 4] = [
     Metric::counter(
         "iris_stack_logging_stdout_dropped_total",
         "Log records lost from the stdout copy.",
@@ -26,6 +26,10 @@ const LOGGING: [Metric<'static>; 3] = [
     Metric::counter(
         "iris_stack_logging_file_write_failed_total",
         "File log writes that returned an error or short write.",
+    ),
+    Metric::counter(
+        "iris_stack_logging_file_dropped_total",
+        "File log writes dropped because the async file queue was full.",
     ),
 ];
 
@@ -221,6 +225,7 @@ impl Families {
             stats.stdout_dropped,
             stats.stdout_truncated,
             stats.file_write_failed,
+            stats.file_dropped,
         ];
         for (metric, value) in LOGGING.into_iter().zip(values) {
             self.add_text(metric, &[], &value.to_string());
