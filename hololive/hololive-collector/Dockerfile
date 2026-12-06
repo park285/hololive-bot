@@ -41,6 +41,7 @@ COPY --link hololive/hololive-api ./hololive/hololive-api
 COPY --link hololive/hololive-alarm-worker ./hololive/hololive-alarm-worker
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
+COPY --link hololive/hololive-render ./hololive/hololive-render
 COPY --link scripts/build/build-hololive-collector.sh ./scripts/build/build-hololive-collector.sh
 ARG VERSION=dev
 ARG REVISION=unknown
