@@ -1,6 +1,7 @@
 mod config;
 mod direct;
 mod error;
+mod interval;
 mod lease;
 mod metrics;
 mod options;
@@ -12,6 +13,7 @@ mod transport;
 pub use config::{Config, Endpoint, QueryExecMode, Tls};
 pub use direct::Direct;
 pub use error::{ConfigError, Error};
+pub use interval::{Interval, IntervalOverflow};
 pub use lease::{Lease, Querier, Target, Tx, TxOptions};
 pub use metrics::{PoolMetric, PoolMetricKind};
 pub use options::{AcquirePolicy, CancelPolicy, Options, PoolOptions, RuntimeParams};
