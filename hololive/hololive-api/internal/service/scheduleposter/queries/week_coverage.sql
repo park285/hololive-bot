@@ -8,3 +8,7 @@ SELECT COALESCE(bool_or(confirmed.week_start = $2::date AND confirmed.week_end =
 FROM candidate
 JOIN schedule_posters AS confirmed ON confirmed.channel_id = candidate.channel_id
 WHERE confirmed.review_status = 'confirmed' AND confirmed.week_start <= $3::date AND confirmed.week_end >= $2::date
+  AND NOT (
+      confirmed.week_start < confirmed.week_end AND $2::date < $3::date
+      AND (confirmed.week_end = $2::date OR confirmed.week_start = $3::date)
+  )

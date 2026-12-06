@@ -498,6 +498,41 @@ func autoConfirmCandidates(t *testing.T, store *scheduleposter.Store) map[string
 	return thumbnails
 }
 
+func TestStoreAutoConfirmAllowsSharedWeekBoundary(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		first, second int64
+	}{
+		{"이번 주 먼저", 101, 102},
+		{"다음 주 먼저", 102, 101},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newStore(t)
+			ctx := t.Context()
+			_, err := store.InsertCandidates(ctx, []scheduleposter.Candidate{
+				candidate(101, testPostedAt), candidate(102, testPostedAt.AddDate(0, 0, 6)),
+			}, true)
+			require.NoError(t, err)
+
+			starts := map[int64]time.Time{101: date(t, "2026-11-09"), 102: date(t, "2026-11-15")}
+			for _, id := range []int64{tc.first, tc.second} {
+				start := starts[id]
+				coverage, _, err := store.AutoConfirm(ctx, id, 1, start, start.AddDate(0, 0, 6))
+				require.NoError(t, err)
+				require.Equal(t, scheduleposter.WeekUncovered, coverage)
+
+				poster, err := store.Get(ctx, id)
+				require.NoError(t, err)
+				require.Equal(t, scheduleposter.ReviewConfirmed, poster.ReviewStatus)
+			}
+		})
+	}
+}
+
 func TestStoreAutoConfirm(t *testing.T) {
 	t.Parallel()
 
@@ -517,7 +552,7 @@ func TestStoreAutoConfirm(t *testing.T) {
 		status     scheduleposter.ReviewStatus
 	}{
 		{"같은 출처에서 늦게 올린 수정본은 닫지 않는다", 103, start, end, scheduleposter.WeekOverlapping, scheduleposter.ReviewPending},
-		{"겹치는 다른 주는 닫지 않는다", 103, end, end.AddDate(0, 0, 6), scheduleposter.WeekOverlapping, scheduleposter.ReviewPending},
+		{"이틀 겹치는 다른 주는 닫지 않는다", 103, end.AddDate(0, 0, -1), end.AddDate(0, 0, 5), scheduleposter.WeekOverlapping, scheduleposter.ReviewPending},
 		{"다른 출처의 같은 일정은 닫는다", thumbnails[sophiaChannel], start, end, scheduleposter.WeekSame, scheduleposter.ReviewExpired},
 		{"먼저 올린 같은 출처 글은 닫는다", 102, start, end, scheduleposter.WeekSame, scheduleposter.ReviewExpired},
 		{"덮는 확정본이 없으면 확정한다", 104, start, end, scheduleposter.WeekUncovered, scheduleposter.ReviewConfirmed},
