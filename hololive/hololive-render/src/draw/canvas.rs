@@ -96,36 +96,101 @@ fn alpha_byte(a: f64) -> u8 {
     byte(a.clamp(0.0, 1.0) * 255.0 + 0.5)
 }
 
-fn box_pass(pix: &mut [u8], tmp: &mut [u8], line: (usize, usize, usize), rad: usize) {
-    let (n, start, step) = line;
+#[derive(Clone, Copy)]
+struct BlurDiv {
+    rad: usize,
+    div: u64,
+    recip: u64,
+}
+
+impl BlurDiv {
+    fn new(rad: usize) -> Self {
+        let div = u64::try_from(2 * rad + 1).unwrap_or(1);
+        let recip = if div < 4096 {
+            ((1_u64 << 32) / div) + 1
+        } else {
+            0
+        };
+        Self { rad, div, recip }
+    }
+
+    #[inline]
+    fn byte(self, sum: u32) -> u8 {
+        let avg = if self.recip != 0 {
+            (u64::from(sum) * self.recip) >> 32
+        } else {
+            u64::from(sum) / self.div
+        };
+        u8::try_from(avg.min(255)).unwrap_or(u8::MAX)
+    }
+}
+
+fn box_horiz_row(row: &mut [u8], tmp: &mut [u8], d: BlurDiv) {
+    let n = row.len();
+    if n == 0 || !row.iter().any(|&v| v != 0) {
+        return;
+    }
+    let rad = d.rad;
     let div = 2 * rad + 1;
     for _ in 0..3 {
-        let mut sum: usize = (0..div)
-            .map(|k| usize::from(pix[start + k.saturating_sub(rad).min(n - 1) * step]))
+        let mut sum: u32 = (0..div)
+            .map(|k| u32::from(row[k.saturating_sub(rad).min(n - 1)]))
             .sum();
-        for (i, t) in tmp.iter_mut().take(n).enumerate() {
-            *t = u8::try_from((sum / div).min(255)).unwrap_or(u8::MAX);
-            sum += usize::from(pix[start + (i + rad + 1).min(n - 1) * step]);
-            sum -= usize::from(pix[start + i.saturating_sub(rad) * step]);
+        for (i, t) in tmp[..n].iter_mut().enumerate() {
+            *t = d.byte(sum);
+            sum += u32::from(row[(i + rad + 1).min(n - 1)]);
+            sum -= u32::from(row[i.saturating_sub(rad)]);
         }
-        for (i, t) in tmp.iter().take(n).enumerate() {
-            pix[start + i * step] = *t;
+        row.copy_from_slice(&tmp[..n]);
+    }
+}
+
+fn box_vert_step(src: &[u8], dst: &mut [u8], col_sum: &mut [u32], d: BlurDiv) {
+    let w = col_sum.len();
+    let h = src.len() / w;
+    let rad = d.rad;
+    let div = 2 * rad + 1;
+    col_sum.fill(0);
+    for k in 0..div {
+        let sy = k.saturating_sub(rad).min(h - 1);
+        for (acc, &v) in col_sum.iter_mut().zip(&src[sy * w..(sy + 1) * w]) {
+            *acc += u32::from(v);
+        }
+    }
+    for y in 0..h {
+        let dst_row = &mut dst[y * w..(y + 1) * w];
+        for (out, &acc) in dst_row.iter_mut().zip(col_sum.iter()) {
+            *out = d.byte(acc);
+        }
+        let y_add = (y + rad + 1).min(h - 1);
+        let y_sub = y.saturating_sub(rad);
+        let add_row = &src[y_add * w..(y_add + 1) * w];
+        let sub_row = &src[y_sub * w..(y_sub + 1) * w];
+        for ((acc, &a), &s) in col_sum.iter_mut().zip(add_row).zip(sub_row) {
+            *acc = *acc + u32::from(a) - u32::from(s);
         }
     }
 }
 
 fn box_blur(pix: &mut [u8], tmp: &mut Vec<u8>, r: IRect, rad: usize) {
     let (w, h) = (index(r.dx()), index(r.dy()));
-    let need = w.max(h);
-    if tmp.len() < need {
-        tmp.resize(need, 0);
+    if w == 0 || h == 0 {
+        return;
+    }
+    let d = BlurDiv::new(rad);
+    let len = w * h;
+    if tmp.len() < len {
+        tmp.resize(len, 0);
     }
     for y in 0..h {
-        box_pass(pix, tmp, (w, y * w, 1), rad);
+        box_horiz_row(&mut pix[y * w..(y + 1) * w], &mut tmp[..w], d);
     }
-    for x in 0..w {
-        box_pass(pix, tmp, (h, x, w), rad);
-    }
+    let mut col_sum = vec![0_u32; w];
+    let dst = &mut tmp[..len];
+    box_vert_step(pix, dst, &mut col_sum, d);
+    box_vert_step(dst, pix, &mut col_sum, d);
+    box_vert_step(pix, dst, &mut col_sum, d);
+    pix[..len].copy_from_slice(dst);
 }
 
 fn fill_coverage(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
