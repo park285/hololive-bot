@@ -26,6 +26,7 @@ const INSERT_ABSENCE: Statement =
 const UPSERT_HEAD: Statement =
     Statement::asset(include_str!("../../queries/persist_content_head.sql"));
 const VIDEO_ENTITY: &str = "youtube_video";
+pub(in crate::youtube::sourceobservation) const CLOCK_COLUMNS: usize = 16;
 
 fn video(entity: &Entity, seen_at: Option<SystemTime>) -> Video {
     Video {
@@ -40,7 +41,9 @@ fn video(entity: &Entity, seen_at: Option<SystemTime>) -> Video {
     }
 }
 
-fn notification(intent: &NotificationIntent) -> Result<Notification, Error> {
+pub(in crate::youtube::sourceobservation) fn notification(
+    intent: &NotificationIntent,
+) -> Result<Notification, Error> {
     let fields = video(&intent.video, None).outbox_fields();
     let listed = || VideoPayload {
         fields: fields.clone(),
@@ -103,7 +106,7 @@ pub(super) async fn decision(
     decision: &Decision,
 ) -> Result<(), Error> {
     persist_videos(querier, batch(observation.effective_at, decision)?).await?;
-    field_updates(querier, observation, &decision.field_updates).await?;
+    field_updates(querier, observation.effective_at, &decision.field_updates).await?;
     clocks(querier, &loaded.videos, &decision.clocks).await?;
     if let Some(slot) = &decision.absence_slot {
         absence(querier, observation, slot).await?;
@@ -112,9 +115,9 @@ pub(super) async fn decision(
     conflicts(querier, observation, &decision.conflicts).await
 }
 
-async fn field_updates(
+pub(in crate::youtube::sourceobservation) async fn field_updates(
     querier: &impl Querier,
-    observation: &Observation,
+    effective_at: SystemTime,
     updates: &[Entity],
 ) -> Result<(), Error> {
     for update in updates {
@@ -125,7 +128,7 @@ async fn field_updates(
                     &update.video_id,
                     &bounded_title(&update.title),
                     &update.published_at,
-                    &observation.effective_at,
+                    &effective_at,
                 ],
             )
             .await
@@ -212,7 +215,7 @@ impl<'a> ClockParams<'a> {
         )
     }
 
-    fn values(&self) -> [&(dyn ToSql + Sync); 16] {
+    fn values(&self) -> [&(dyn ToSql + Sync); CLOCK_COLUMNS] {
         let clock = self.clock;
         [
             &clock.entity.video_id,
@@ -235,6 +238,26 @@ impl<'a> ClockParams<'a> {
     }
 }
 
+pub(in crate::youtube::sourceobservation) fn clock_unchanged(
+    stored: &EntityState,
+    next: &EntityState,
+) -> Result<bool, Error> {
+    let stored = ClockParams::new(stored)?;
+    let next = ClockParams::new(next)?;
+    Ok(stored.image() == next.image())
+}
+
+pub(in crate::youtube::sourceobservation) async fn upsert_clock(
+    querier: &impl Querier,
+    clock: &EntityState,
+) -> Result<u64, Error> {
+    let params = ClockParams::new(clock)?;
+    querier
+        .execute(&UPSERT_CLOCK, &params.values())
+        .await
+        .map_err(Error::query("upsert content evidence clock"))
+}
+
 async fn clocks(
     querier: &impl Querier,
     loaded: &BTreeMap<String, EntityState>,
@@ -244,19 +267,15 @@ async fn clocks(
         .iter()
         .filter(|clock| !clock.last_positive_value_sha256.is_empty())
     {
-        let next = ClockParams::new(clock)?;
         let stored = loaded
             .get(&clock.entity.video_id)
-            .filter(|stored| !stored.last_positive_value_sha256.is_empty())
-            .map(ClockParams::new)
-            .transpose()?;
-        if stored.is_some_and(|stored| stored.image() == next.image()) {
+            .filter(|stored| !stored.last_positive_value_sha256.is_empty());
+        if let Some(stored) = stored
+            && clock_unchanged(stored, clock)?
+        {
             continue;
         }
-        querier
-            .execute(&UPSERT_CLOCK, &next.values())
-            .await
-            .map_err(Error::query("upsert content evidence clock"))?;
+        upsert_clock(querier, clock).await?;
     }
     Ok(())
 }

@@ -29,7 +29,7 @@ pub fn session(status: &str) -> LiveSessionV1 {
     }
 }
 
-fn snapshot(proof: &LeaseProof, sessions: Vec<LiveSessionV1>) -> Envelope {
+pub fn snapshot(proof: &LeaseProof, sessions: Vec<LiveSessionV1>) -> Envelope {
     let statuses: Vec<String> = ["ENDED", "LIVE", "UPCOMING"].map(str::to_owned).to_vec();
     let payload = marshal_payload_v1(&LiveSnapshotV1 {
         sessions,
@@ -401,4 +401,25 @@ async fn loader_maps_stored_go_zero_last_seen_to_unix_epoch() {
         sessions["real-seen"].last_seen_at,
         UNIX_EPOCH + Duration::from_hours(496_296)
     );
+}
+
+#[tokio::test]
+async fn unix_epoch_last_seen_round_trips_through_go_zero_storage() {
+    let fixture = Fixture::new().await;
+    let mut session = super::super::consumer::live::headless("zero-trip", LiveStatus::Upcoming);
+    session.channel_id = CHANNEL.to_owned();
+    assert_eq!(session.last_seen_at, UNIX_EPOCH);
+    let lease = fixture.runtime.acquire().await.expect("runtime lease");
+    write_session(&lease, &BTreeMap::new(), &session)
+        .await
+        .expect("write session");
+    let stored: bool = fixture
+        .scalar(
+            "SELECT last_seen_at = TIMESTAMPTZ '0001-01-01 00:00:00+00' FROM youtube_live_sessions WHERE video_id = 'zero-trip'",
+            &[],
+        )
+        .await;
+    assert!(stored);
+    let sessions = load_video_sessions(&fixture, &["zero-trip"]).await;
+    assert_eq!(sessions["zero-trip"].last_seen_at, UNIX_EPOCH);
 }

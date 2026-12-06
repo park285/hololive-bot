@@ -873,6 +873,7 @@ dependencies = [
  "bytes",
  "envutil",
  "healthprobe",
+ "hololive-collector",
  "hololive-dbtest",
  "hololive-process",
  "hololive-render",

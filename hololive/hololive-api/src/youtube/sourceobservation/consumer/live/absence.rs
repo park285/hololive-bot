@@ -21,7 +21,7 @@ const CURRENT_SLOT: Statement = Statement::asset(include_str!(
 ));
 const SCAN_SLOT: &str = "scan absence slot";
 
-pub(super) async fn load_for_positive(
+pub(in crate::youtube::sourceobservation) async fn load_for_positive(
     querier: &impl Querier,
     state: &mut State,
     evidence: &Evidence,
@@ -102,7 +102,7 @@ fn needs_ignored(video_id: &str, session: &SessionState, evidence: &Evidence) ->
         })
 }
 
-async fn load_slots(
+pub(in crate::youtube::sourceobservation) async fn load_slots(
     querier: &impl Querier,
     state: &mut State,
     (channels, after): (&[String], Option<SystemTime>),

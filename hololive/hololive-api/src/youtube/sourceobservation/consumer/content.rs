@@ -14,9 +14,9 @@ use crate::youtube::model::system_time;
 use crate::youtube::reconcile::MAX_APPLICATIONS;
 use crate::youtube::reconcile::content::{self, Coverage, Entity, Evidence};
 
-mod persist;
-mod premiere;
-mod state;
+pub(in crate::youtube::sourceobservation) mod persist;
+pub(in crate::youtube::sourceobservation) mod premiere;
+pub(in crate::youtube::sourceobservation) mod state;
 
 const LOCK_SUBJECT: Statement =
     Statement::asset(include_str!("../queries/lock_content_subject.sql"));
@@ -54,7 +54,7 @@ fn merged(mut applications: Vec<Application>, mut premieres: Vec<Application>) -
     applications
 }
 
-fn bounded_title(title: &str) -> String {
+pub(in crate::youtube::sourceobservation) fn bounded_title(title: &str) -> String {
     title[..title.floor_char_boundary(MAX_VIDEO_TITLE_BYTES)].to_owned()
 }
 

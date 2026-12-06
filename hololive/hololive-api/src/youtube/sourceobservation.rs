@@ -78,6 +78,13 @@ impl Repository {
             .await
             .map_err(Error::query(action))
     }
+
+    async fn control_lease(&self, deadline: Instant, action: &'static str) -> Result<Lease, Error> {
+        self.pool
+            .acquire_control_until(deadline)
+            .await
+            .map_err(Error::query(action))
+    }
 }
 
 async fn begin<'a>(lease: &'a mut Lease, action: &'static str) -> Result<Tx<'a>, Error> {

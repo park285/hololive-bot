@@ -14,10 +14,10 @@ use super::types::{Claim, Reconciled};
 
 mod channel;
 mod community;
-mod content;
+pub(in crate::youtube::sourceobservation) mod content;
 pub(super) mod live;
 mod livecheck;
-mod schedule;
+pub(in crate::youtube::sourceobservation) mod schedule;
 
 pub use livecheck::{TIME_FINALIZATION_FIRST_ATTEMPT_DELAY, TIME_FINALIZATION_NEW_WINDOW};
 

@@ -84,7 +84,7 @@ impl Repository {
         if !(Duration::from_secs(1)..=Duration::from_mins(1)).contains(&transaction_timeout) {
             return Err(Error::invalid(BUDGET)(Invalid::BudgetTimeout));
         }
-        let lease = self.lease(deadline, BUDGET).await?;
+        let lease = self.control_lease(deadline, BUDGET).await?;
         let budget = millis(transaction_timeout * 2);
         lease
             .query_opt(

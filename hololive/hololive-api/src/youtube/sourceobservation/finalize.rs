@@ -44,7 +44,7 @@ impl Repository {
         claim
             .validate()
             .map_err(Error::invalid("validate source observation claim"))?;
-        let mut lease = self.lease(deadline, ACTION).await?;
+        let mut lease = self.control_lease(deadline, ACTION).await?;
         let tx = begin(&mut lease, ACTION).await?;
         let finalized = self.finalize_tx(&tx, claim, reconcile).await;
         finish(tx, ACTION, finalized).await
@@ -126,7 +126,7 @@ enum Admission {
     Admitted(Box<Observation>),
 }
 
-async fn write_applications(
+pub(super) async fn write_applications(
     querier: &impl Querier,
     observation_id: i64,
     applications: &[Application],

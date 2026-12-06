@@ -154,7 +154,15 @@ impl Pool {
     }
 
     pub async fn acquire_until(&self, deadline: Instant) -> Result<Lease, Error> {
-        let mut lease = tokio::time::timeout_at(deadline.into(), self.acquire())
+        self.acquire_lane_until(Lane::Ordinary, deadline).await
+    }
+
+    pub async fn acquire_control_until(&self, deadline: Instant) -> Result<Lease, Error> {
+        self.acquire_lane_until(Lane::Control, deadline).await
+    }
+
+    async fn acquire_lane_until(&self, lane: Lane, deadline: Instant) -> Result<Lease, Error> {
+        let mut lease = tokio::time::timeout_at(deadline.into(), self.shared.acquire(lane))
             .await
             .unwrap_or(Err(Error::DeadlineExceeded))?;
         lease.set_deadline(deadline);

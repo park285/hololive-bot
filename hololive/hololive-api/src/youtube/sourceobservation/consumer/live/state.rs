@@ -184,7 +184,7 @@ pub async fn load(
     let mut ids: Vec<String> = state.sessions.keys().cloned().collect();
     let seen: BTreeSet<String> = ids.iter().cloned().collect();
     ids.extend(video_ids.iter().filter(|id| !seen.contains(*id)).cloned());
-    load_heads(querier, &mut state, &ids).await?;
+    load_heads(querier, &mut state, (&ids, &ids)).await?;
     for session in state
         .sessions
         .values_mut()
@@ -204,16 +204,16 @@ fn frozen_ended(session: &SessionState) -> bool {
         && session.clock.next_end_check_at.is_none()
 }
 
-async fn load_heads(
+pub(in crate::youtube::sourceobservation) async fn load_heads(
     querier: &impl Querier,
     state: &mut State,
-    ids: &[String],
+    (ids, omit_ignored): (&[String], &[String]),
 ) -> Result<(), Error> {
     if ids.is_empty() {
         return Ok(());
     }
     let rows = querier
-        .query(&LOAD_HEADS, &[&ids, &ids])
+        .query(&LOAD_HEADS, &[&ids, &omit_ignored])
         .await
         .map_err(Error::query("load live heads"))?;
     for row in &rows {
@@ -263,7 +263,7 @@ fn pending_row(row: &Row) -> Result<PendingEnd, Error> {
     })
 }
 
-async fn load_pending(
+pub(in crate::youtube::sourceobservation) async fn load_pending(
     querier: &impl Querier,
     state: &mut State,
     ids: &[String],

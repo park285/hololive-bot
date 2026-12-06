@@ -37,7 +37,7 @@ fn offset(base: SystemTime, seconds: i64) -> SystemTime {
     }
 }
 
-fn channel_check(proof: &LeaseProof, payload: ChannelLiveCheckV1) -> Envelope {
+pub fn channel_check(proof: &LeaseProof, payload: ChannelLiveCheckV1) -> Envelope {
     let completeness = if payload.outcome == Some(ChannelLiveCheckOutcome::Unknown) {
         Completeness::Unknown
     } else {
@@ -61,7 +61,7 @@ fn channel_check(proof: &LeaseProof, payload: ChannelLiveCheckV1) -> Envelope {
     envelope(&spec, proof, payload, LIVE_CHECK_CONTRACT_GENERATION)
 }
 
-fn channel_page() -> ChannelLiveCheckV1 {
+pub fn channel_page() -> ChannelLiveCheckV1 {
     ChannelLiveCheckV1 {
         outcome: Some(ChannelLiveCheckOutcome::ChannelPage),
         channel_identity_confirmed: true,
@@ -69,7 +69,7 @@ fn channel_page() -> ChannelLiveCheckV1 {
     }
 }
 
-async fn channel_lease(live: &Live) -> LeaseProof {
+pub async fn channel_lease(live: &Live) -> LeaseProof {
     live.fixture
         .seed_additional_lease(
             &live.proof,
@@ -79,7 +79,7 @@ async fn channel_lease(live: &Live) -> LeaseProof {
         .await
 }
 
-async fn channel_row(live: &Live) -> (String, Option<String>, Option<i64>, SystemTime) {
+pub async fn channel_row(live: &Live) -> (String, Option<String>, Option<i64>, SystemTime) {
     let row = live
         .fixture
         .admin()

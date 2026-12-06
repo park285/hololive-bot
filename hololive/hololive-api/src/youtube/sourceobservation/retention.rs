@@ -8,7 +8,7 @@ use super::error::{Error, Invalid};
 use super::{Repository, begin, column, finish};
 
 pub const MAX_RETENTION_BATCH_SIZE: usize = 1000;
-const MAX_WINDOWS: usize = 8;
+pub(super) const MAX_WINDOWS: usize = 8;
 const OBSERVATIONS: &str = "source_observations";
 
 const DELETE_QUEUE: Statement = Statement::asset(include_str!("queries/delete_queue_batch.sql"));

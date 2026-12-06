@@ -13,7 +13,7 @@ use super::decode;
 use super::live::{headless, lock_subject, session_row, write_session};
 use crate::youtube::model::{LiveStatus, system_time};
 use crate::youtube::reconcile::live::SessionState;
-use crate::youtube::reconcile::schedule::{self, Evidence, Item, Session, State};
+use crate::youtube::reconcile::schedule::{self, Decision, Evidence, Item, Session, State};
 
 const LOAD_SESSIONS: Statement =
     Statement::asset(include_str!("../queries/repository_schedule_sessions.sql"));
@@ -22,7 +22,7 @@ const LOAD_HEADS: Statement =
 const UPSERT_ITEM: Statement =
     Statement::asset(include_str!("../queries/schedule_item_statement.sql"));
 
-type Stored = BTreeMap<String, SessionState>;
+pub(in crate::youtube::sourceobservation) type Stored = BTreeMap<String, SessionState>;
 
 pub(super) async fn reconcile(
     querier: &impl Querier,
@@ -32,16 +32,7 @@ pub(super) async fn reconcile(
     lock_subject(querier, &format!("schedule:{}", evidence.group_key)).await?;
     let (state, stored) = load(querier, &evidence.items).await?;
     let decision = schedule::reduce(state, evidence).map_err(Error::ScheduleReduce)?;
-    for item in &decision.items {
-        upsert_item(querier, observation, item).await?;
-    }
-    for session in decision
-        .sessions
-        .iter()
-        .filter(|session| !session.channel_id.is_empty())
-    {
-        write_session(querier, &stored, &session_state(&stored, session)).await?;
-    }
+    persist(querier, observation, &stored, &decision).await?;
     Ok(Reconciled {
         live_runtime_video_ids: decision
             .sessions
@@ -51,6 +42,25 @@ pub(super) async fn reconcile(
         applications: reconciled(decision.applications),
         notifications_queued: false,
     })
+}
+
+pub(in crate::youtube::sourceobservation) async fn persist(
+    querier: &impl Querier,
+    observation: &Observation,
+    stored: &Stored,
+    decision: &Decision,
+) -> Result<(), Error> {
+    for item in &decision.items {
+        upsert_item(querier, observation, item).await?;
+    }
+    for session in decision
+        .sessions
+        .iter()
+        .filter(|session| !session.channel_id.is_empty())
+    {
+        write_session(querier, stored, &session_state(stored, session)).await?;
+    }
+    Ok(())
 }
 
 fn evidence(observation: &Observation) -> Result<Evidence, Error> {
@@ -95,7 +105,10 @@ fn scheduled(session: &SessionState) -> Session {
     }
 }
 
-async fn load(querier: &impl Querier, items: &[Item]) -> Result<(State, Stored), Error> {
+pub(in crate::youtube::sourceobservation) async fn load(
+    querier: &impl Querier,
+    items: &[Item],
+) -> Result<(State, Stored), Error> {
     let mut state = State::default();
     let mut stored = Stored::new();
     let video_ids: Vec<&str> = items

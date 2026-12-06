@@ -25,7 +25,7 @@ impl Repository {
         input
             .validate()
             .map_err(Error::invalid("validate source observation retry"))?;
-        let lease = self.lease(deadline, RETRY_ACTION).await?;
+        let lease = self.control_lease(deadline, RETRY_ACTION).await?;
         let (row, status) = if input.attempt_count >= MAX_ATTEMPTS {
             let row = lease
                 .query_opt(
@@ -66,7 +66,7 @@ impl Repository {
         input: &DeadLetterInput,
         deadline: Instant,
     ) -> Result<(), Error> {
-        let lease = self.lease(deadline, DEAD_LETTER_ACTION).await?;
+        let lease = self.control_lease(deadline, DEAD_LETTER_ACTION).await?;
         persist_dead_letter(&lease, input).await
     }
 }

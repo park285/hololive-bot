@@ -267,6 +267,10 @@ async fn seed_claim_backlog(fixture: &Fixture, active: i32) {
     let first = fixture
         .publish(&community_envelope(&proof, &["known"]))
         .await;
+    seed_backlog_from(fixture, first, active).await;
+}
+
+pub async fn seed_backlog_from(fixture: &Fixture, first: i64, active: i32) {
     fixture
         .execute(
             "INSERT INTO source_observations (

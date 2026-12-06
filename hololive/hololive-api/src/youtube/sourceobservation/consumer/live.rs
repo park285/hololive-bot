@@ -12,10 +12,10 @@ use super::decode;
 use crate::youtube::model::system_time;
 use crate::youtube::reconcile::live::{self, Decision, FactStatus, SessionFact, SessionState};
 
-mod absence;
+pub(in crate::youtube::sourceobservation) mod absence;
 mod finalizer;
-mod persist;
-mod state;
+pub(in crate::youtube::sourceobservation) mod persist;
+pub(in crate::youtube::sourceobservation) mod state;
 
 pub(in super::super) use persist::{upsert_confirmed_premiere, write_session};
 pub(in super::super) use state::{headless, load as load_state, load_sessions, session_row};
@@ -60,7 +60,7 @@ pub(super) async fn reconcile(
     })
 }
 
-pub(super) async fn persist_decision(
+pub(in crate::youtube::sourceobservation) async fn persist_decision(
     querier: &impl Querier,
     stored: &BTreeMap<String, SessionState>,
     decision: &mut Decision,
@@ -82,7 +82,9 @@ pub(super) fn runtime_video_ids(decision: &Decision) -> Vec<String> {
         .collect()
 }
 
-fn evidence(observation: &Observation) -> Result<live::Evidence, Error> {
+pub(in crate::youtube::sourceobservation) fn evidence(
+    observation: &Observation,
+) -> Result<live::Evidence, Error> {
     let payload: LiveSnapshotV1 = decode(observation, "decode live snapshot payload")?;
     let envelope = &observation.envelope;
     Ok(live::Evidence {

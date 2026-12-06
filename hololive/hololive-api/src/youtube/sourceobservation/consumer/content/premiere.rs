@@ -20,7 +20,9 @@ pub(super) struct Merged {
     pub video_ids: Vec<String>,
 }
 
-fn facts(evidence: &Evidence) -> Vec<ConfirmedPremiereFact> {
+pub(in crate::youtube::sourceobservation) fn facts(
+    evidence: &Evidence,
+) -> Vec<ConfirmedPremiereFact> {
     evidence
         .videos
         .iter()

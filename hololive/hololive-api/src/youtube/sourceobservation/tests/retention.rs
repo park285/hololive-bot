@@ -9,7 +9,7 @@ use super::support::{Fixture, claim_options, community_envelope, community_lease
 
 const DAY: Duration = Duration::from_hours(24);
 
-struct Noop;
+pub struct Noop;
 
 impl Reconcile for Noop {
     fn reconcile(
@@ -21,7 +21,7 @@ impl Reconcile for Noop {
     }
 }
 
-async fn finalize_next(fixture: &Fixture, proof: &LeaseProof) -> i64 {
+pub async fn finalize_next(fixture: &Fixture, proof: &LeaseProof) -> i64 {
     let repository = fixture.repository();
     let id = fixture
         .publish(&community_envelope(proof, &["post-batch"]))
@@ -45,7 +45,7 @@ async fn finalize_next(fixture: &Fixture, proof: &LeaseProof) -> i64 {
     id
 }
 
-async fn processed(fixture: &Fixture, count: usize) -> Vec<i64> {
+pub async fn processed(fixture: &Fixture, count: usize) -> Vec<i64> {
     let mut proof = community_lease(fixture).await;
     let mut ids = vec![finalize_next(fixture, &proof).await];
     while ids.len() < count {
@@ -55,7 +55,7 @@ async fn processed(fixture: &Fixture, count: usize) -> Vec<i64> {
     ids
 }
 
-async fn age_observations(fixture: &Fixture, ids: &[i64], age: Duration) {
+pub async fn age_observations(fixture: &Fixture, ids: &[i64], age: Duration) {
     let ids = ids.to_vec();
     let millis = i64::try_from(age.as_millis()).expect("age");
     fixture
@@ -66,7 +66,7 @@ async fn age_observations(fixture: &Fixture, ids: &[i64], age: Duration) {
         .await;
 }
 
-fn evidence_part(result: &RetentionResult) -> &RetentionResult {
+pub fn evidence_part(result: &RetentionResult) -> &RetentionResult {
     result
         .by_table
         .iter()
@@ -119,7 +119,7 @@ async fn retention_keeps_committed_counts_when_a_later_step_fails() {
     assert_eq!(fixture.count("source_observations").await, 2);
 }
 
-async fn retire_queue_and_leases(fixture: &Fixture) {
+pub async fn retire_queue_and_leases(fixture: &Fixture) {
     for sql in [
         "DELETE FROM source_observation_queue",
         "UPDATE youtube_collection_projection_generations SET status = 'RETIRED'",

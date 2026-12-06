@@ -10,7 +10,7 @@ use super::support::{CHANNEL, Fixture, Spec, at, envelope};
 const GROUP: &str = "global:hololive-schedule";
 const VIDEO: &str = "vid-a";
 
-fn item(title: &str) -> ScheduleItemV1 {
+pub fn item(title: &str) -> ScheduleItemV1 {
     ScheduleItemV1 {
         external_id: VIDEO.to_owned(),
         video_id: VIDEO.to_owned(),
@@ -21,7 +21,7 @@ fn item(title: &str) -> ScheduleItemV1 {
     }
 }
 
-fn schedule(proof: &LeaseProof, item: ScheduleItemV1) -> Envelope {
+pub fn schedule(proof: &LeaseProof, item: ScheduleItemV1) -> Envelope {
     let payload = marshal_payload_v1(&ScheduleSnapshotV1 {
         group_key: GROUP.to_owned(),
         items: vec![item],
@@ -41,7 +41,7 @@ fn schedule(proof: &LeaseProof, item: ScheduleItemV1) -> Envelope {
     envelope(&spec, proof, payload, 1)
 }
 
-async fn lease(fixture: &Fixture) -> LeaseProof {
+pub async fn lease(fixture: &Fixture) -> LeaseProof {
     fixture
         .seed_lease(
             (Provider::HololiveOfficial, ObservationKind::Schedule),

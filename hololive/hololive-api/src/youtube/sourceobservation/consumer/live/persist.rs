@@ -147,7 +147,10 @@ pub async fn upsert_confirmed_premiere(
     Ok(())
 }
 
-async fn upsert_head(querier: &impl Querier, session: &SessionState) -> Result<(), Error> {
+pub(in crate::youtube::sourceobservation) async fn upsert_head(
+    querier: &impl Querier,
+    session: &SessionState,
+) -> Result<u64, Error> {
     let clock = &session.clock;
     let (kind, observation_id, next_check) = match (
         clock.end_candidate_kind,
@@ -191,8 +194,7 @@ async fn upsert_head(querier: &impl Querier, session: &SessionState) -> Result<(
             ],
         )
         .await
-        .map_err(Error::query("upsert live head"))?;
-    Ok(())
+        .map_err(Error::query("upsert live head"))
 }
 
 pub(super) async fn decision(

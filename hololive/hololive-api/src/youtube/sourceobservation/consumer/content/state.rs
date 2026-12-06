@@ -170,7 +170,7 @@ fn clock_row(row: &Row, kind: ObservationKind, entity: Entity) -> Result<EntityS
     })
 }
 
-async fn load_clocks(
+pub(in crate::youtube::sourceobservation) async fn load_clocks(
     querier: &impl Querier,
     state: &mut State,
     kind: ObservationKind,
@@ -207,7 +207,7 @@ fn slot_row(row: &Row, kind: ObservationKind) -> Result<AbsenceSlot, Error> {
     })
 }
 
-async fn load_slots(
+pub(in crate::youtube::sourceobservation) async fn load_slots(
     querier: &impl Querier,
     state: &mut State,
     kind: ObservationKind,

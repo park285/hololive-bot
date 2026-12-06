@@ -6,7 +6,7 @@ use hololive_shared::contracts::sourceobservation::{
     Provider, marshal_payload_v1,
 };
 
-use super::super::{ChannelPolicy, Consumer};
+use super::super::{ChannelPolicy, Consumer, ContractVersion, SupportedContracts};
 use super::support::{CHANNEL, Fixture, Spec, envelope};
 
 const HOUR: Duration = Duration::from_hours(1);
@@ -249,4 +249,64 @@ async fn profile_fields_round_trip_through_evidence_and_head_in_column_order() {
         )
         .await;
     assert_eq!(head, "t|@handle|t|about|t|JP|t|2019-01-02");
+}
+
+#[tokio::test]
+async fn profile_explicit_empty_does_not_clear_without_stability() {
+    let mut channel = Channel::new(ObservationKind::ChannelProfile, ChannelPolicy::default()).await;
+    channel
+        .consume(|proof| profile(proof, present("hello"), FieldValue::default()))
+        .await;
+    channel
+        .consume(|proof| profile(proof, present(""), FieldValue::default()))
+        .await;
+    let description: String = channel
+        .fixture
+        .scalar(
+            "SELECT description FROM youtube_channel_profile_heads WHERE channel_id = 'UC_TEST'",
+            &[],
+        )
+        .await;
+    assert_eq!(description, "hello");
+}
+
+#[tokio::test]
+async fn photo_without_identity_cannot_change_canonical() {
+    let policy = ChannelPolicy {
+        photo_change_min_observations: 2,
+        photo_change_stability: Duration::from_nanos(1),
+        ..ChannelPolicy::default()
+    };
+    let mut channel = Channel::new(ObservationKind::ChannelPhoto, policy).await;
+    channel
+        .consume(|proof| photo(proof, "https://img.test/a.jpg?s=88", 88, ""))
+        .await;
+    let counts = (
+        channel
+            .fixture
+            .count("youtube_channel_photo_variants")
+            .await,
+        channel.fixture.count("youtube_channel_profiles").await,
+    );
+    assert_eq!(counts, (1, 0));
+}
+
+#[test]
+fn channel_metadata_supported_providers() {
+    let supported = SupportedContracts::initial();
+    let cases = [
+        (Provider::Holodex, ObservationKind::ChannelProfile, false),
+        (Provider::Holodex, ObservationKind::ChannelPhoto, true),
+        (Provider::YouTubeJs, ObservationKind::ChannelProfile, true),
+        (Provider::YouTubeJs, ObservationKind::ChannelPhoto, true),
+    ];
+    for (provider, kind, want) in cases {
+        let version = ContractVersion {
+            provider,
+            kind,
+            schema: 1,
+            generation: 1,
+        };
+        assert_eq!(supported.supports(&version), want, "{provider:?}/{kind:?}");
+    }
 }

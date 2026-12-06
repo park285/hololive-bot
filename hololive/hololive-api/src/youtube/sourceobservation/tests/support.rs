@@ -1,13 +1,14 @@
 use std::time::{Duration, Instant};
 
+use hololive_collector::collection::RunOutput;
+use hololive_collector::publish::{self, Prepared, PublishResult, Terminal};
 use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::sourceobservation::{
     CommunityPageCoverageV1, CommunityPayloadV1, CommunityPostV1, Completeness, Continuity,
     Envelope, LeaseProof, ObservationKind, Provider, SCHEMA_VERSION_V1, marshal_payload_v1,
 };
-use hololive_shared::postgres::{FromSql, Json, Lease, Pool, Querier, Statement, ToSql};
+use hololive_shared::postgres::{FromSql, Lease, Pool, Querier, Statement, ToSql};
 use hololive_shared::rfc3339::Timestamp;
-use serde_json::json;
 
 use super::super::{ClaimOptions, Consumer, Graces, Repository};
 
@@ -15,9 +16,6 @@ pub const ROLE: &str = "hololive_runtime";
 pub const CHANNEL: &str = "UC_TEST";
 pub const LEASE_OWNER: &str = "api-a";
 
-const PUBLISH_SET: Statement = Statement::asset(include_str!(
-    "../../../../../hololive-collector/internal/runtime/sourceobservation/queries/publish_observation_set.sql"
-));
 const SEED_PROJECTION: Statement = Statement::asset(
     "INSERT INTO youtube_collection_projection_generations (
          status, row_count, projection_sha256, valid_until, activated_at
@@ -204,53 +202,21 @@ impl Fixture {
     }
 
     pub async fn publish(&self, envelope: &Envelope) -> i64 {
-        let payload: serde_json::Value =
-            serde_json::from_str(&envelope.payload).expect("payload json");
-        let identity = [
-            envelope.provider.as_str(),
-            envelope.observation_kind.as_str(),
-            &envelope.subject_key,
-            &envelope.observation_key,
-            &envelope.schema_version.to_string(),
-            &envelope.contract_generation.to_string(),
-        ]
-        .join("\u{1f}");
-        let schedule = (!envelope.schedule_observed_at.is_empty())
-            .then(|| json!(envelope.schedule_observed_at));
-        let row = json!([{
-            "ordinal": 0,
-            "identity": identity,
-            "provider": envelope.provider,
-            "observation_kind": envelope.observation_kind,
-            "subject_key": envelope.subject_key,
-            "observation_key": envelope.observation_key,
-            "schema_version": envelope.schema_version,
-            "contract_generation": envelope.contract_generation,
-            "scheduled_for": envelope.scheduled_for,
-            "observed_at": envelope.observed_at,
-            "source_event_at": envelope.source_event_at,
-            "scope_sha256": envelope.scope_sha256,
-            "completeness": envelope.completeness,
-            "continuity": envelope.continuity,
-            "payload": payload,
-            "schedule_observed_at": schedule,
-            "payload_sha256": envelope.payload_sha256,
-            "evidence_sha256": envelope.evidence_sha256,
-            "collector_instance": envelope.collector_instance,
-            "job_key": envelope.lease.job_key,
-            "collection_job_kind": envelope.lease.collection_job_kind,
-            "fence_epoch": envelope.lease.fence_epoch,
-            "projection_generation": envelope.lease.projection_generation,
-            "collection_latency_ms": 1000,
-            "cursor": {"page": 1},
-        }]);
-        let rows = self
-            .admin()
+        let published = self.publish_all(vec![envelope.clone()]).await;
+        published.results[0].observation_id
+    }
+
+    pub async fn publish_all(&self, envelopes: Vec<Envelope>) -> PublishResult {
+        self.try_publish_all(envelopes)
             .await
-            .query(&PUBLISH_SET, &[&Json(row)])
-            .await
-            .expect("publish observation");
-        rows[0].get(1)
+            .expect("publish observation")
+    }
+
+    pub async fn try_publish_all(
+        &self,
+        envelopes: Vec<Envelope>,
+    ) -> Result<PublishResult, publish::Error> {
+        publish_on(self.db.pool().clone(), envelopes).await
     }
 }
 
@@ -436,4 +402,79 @@ impl Fixture {
         )
         .await
     }
+}
+
+pub async fn publish_on(
+    pool: Pool,
+    envelopes: Vec<Envelope>,
+) -> Result<PublishResult, publish::Error> {
+    let proof = envelopes[0].lease.clone();
+    let output = RunOutput::new(envelopes, Duration::from_secs(1)).expect("run output");
+    let prepared = Prepared::new(&proof, &output).expect("prepared publish");
+    publish::Repository::new(pool, Duration::from_secs(30))
+        .publish(&prepared, Terminal::Complete, Duration::from_secs(30))
+        .await
+}
+
+impl Fixture {
+    pub async fn consume_kinds(
+        &self,
+        consumer: &Consumer,
+        kinds: &[ObservationKind],
+    ) -> Vec<super::super::Error> {
+        let batch = consumer
+            .repository()
+            .claim_batch(&claim_options(kinds), deadline())
+            .await
+            .expect("claim");
+        let mut errors = Vec::new();
+        for work in &batch.claims {
+            if let Err(error) = consumer
+                .consume_claim(&work.claim(&batch.consumer_name), deadline())
+                .await
+            {
+                errors.push(error);
+            }
+        }
+        errors
+    }
+
+    pub async fn move_lease(&self, base: &LeaseProof, epoch: i64, at: Timestamp) -> LeaseProof {
+        let mut next = base.clone();
+        next.fence_epoch = epoch - 1;
+        self.advance_lease_to(&next, at).await
+    }
+
+    pub async fn queue_status(&self, observation_id: i64) -> Option<String> {
+        self.admin()
+            .await
+            .query_opt(
+                &Statement::asset(
+                    "SELECT status FROM source_observation_queue WHERE observation_id = $1",
+                ),
+                &[&observation_id],
+            )
+            .await
+            .expect("queue status")
+            .map(|row| row.get(0))
+    }
+
+    pub async fn strings(&self, sql: &'static str, params: &[&(dyn ToSql + Sync)]) -> Vec<String> {
+        self.admin()
+            .await
+            .query(&Statement::asset(sql), params)
+            .await
+            .unwrap_or_else(|error| panic!("{sql}: {error}"))
+            .iter()
+            .map(|row| row.get(0))
+            .collect()
+    }
+}
+
+pub fn shift(at: Timestamp, delta: Duration) -> Timestamp {
+    Timestamp::new(at.get() + delta).expect("shift forward")
+}
+
+pub fn back(at: Timestamp, delta: Duration) -> Timestamp {
+    Timestamp::new(at.get() - delta).expect("shift back")
 }

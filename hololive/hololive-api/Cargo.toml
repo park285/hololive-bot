@@ -46,6 +46,7 @@ zeroize.workspace = true
 deployment-only = []
 
 [dev-dependencies]
+hololive-collector = { path = "../hololive-collector" }
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
