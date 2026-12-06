@@ -1,0 +1,525 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use skrifa::instance::{LocationRef, Size};
+use skrifa::metrics::GlyphMetrics;
+use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::raw::ReadError;
+use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection, charmap::Charmap};
+
+use super::canvas::Canvas;
+use super::color::Rgba;
+use super::geom::{Pt, Shape, pt};
+use super::unicode::{is_dash_punctuation, is_symbol};
+use crate::fonts;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Face {
+    Bold,
+    XBold,
+    Hand,
+    Round,
+    Impact,
+    Sign,
+    Fat,
+    Regular,
+}
+
+const FACES: [Face; 8] = [
+    Face::Bold,
+    Face::XBold,
+    Face::Hand,
+    Face::Round,
+    Face::Impact,
+    Face::Sign,
+    Face::Fat,
+    Face::Regular,
+];
+
+impl Face {
+    const fn data(self) -> &'static [u8] {
+        match self {
+            Self::Bold => fonts::PRETENDARD_BOLD,
+            Self::XBold => fonts::PRETENDARD_EXTRA_BOLD,
+            Self::Hand => fonts::YEON_SUNG,
+            Self::Round => fonts::JUA,
+            Self::Impact => fonts::BLACK_HAN_SANS,
+            Self::Sign => fonts::DO_HYEON,
+            Self::Fat => fonts::BAGEL_FAT_ONE,
+            Self::Regular => fonts::PRETENDARD_REGULAR,
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Bold => "Pretendard-Bold",
+            Self::XBold => "Pretendard-ExtraBold",
+            Self::Hand => "YeonSung-Regular",
+            Self::Round => "Jua-Regular",
+            Self::Impact => "BlackHanSans-Regular",
+            Self::Sign => "DoHyeon-Regular",
+            Self::Fat => "BagelFatOne-Regular",
+            Self::Regular => "Pretendard-Regular",
+        }
+    }
+
+    const fn slot(self) -> usize {
+        self as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Seg {
+    Move(Pt),
+    Line(Pt),
+    Quad(Pt, Pt),
+    Cube(Pt, Pt, Pt),
+}
+
+#[derive(Debug, Default)]
+pub struct Glyph {
+    pub segs: Vec<Seg>,
+    pub adv: f64,
+}
+
+struct Source {
+    charmap: Charmap<'static>,
+    metrics: GlyphMetrics<'static>,
+    outlines: OutlineGlyphCollection<'static>,
+    upem: f64,
+}
+
+impl Source {
+    fn parse(data: &'static [u8]) -> Result<Self, ReadError> {
+        let font = FontRef::new(data)?;
+        let upem = f64::from(
+            font.metrics(Size::unscaled(), LocationRef::default())
+                .units_per_em,
+        );
+        Ok(Self {
+            charmap: font.charmap(),
+            metrics: font.glyph_metrics(Size::unscaled(), LocationRef::default()),
+            outlines: font.outline_glyphs(),
+            upem,
+        })
+    }
+
+    fn lookup(&self, c: char) -> Option<GlyphId> {
+        self.charmap.map(c).filter(|g| g.to_u32() != 0)
+    }
+
+    fn glyph(&self, gid: GlyphId) -> Glyph {
+        let adv = self
+            .metrics
+            .advance_width(gid)
+            .map_or(0.0, |a| f64::from(a) / self.upem);
+        let mut pen = Collect {
+            upem: self.upem,
+            segs: Vec::new(),
+        };
+        if let Some(outline) = self.outlines.get(gid) {
+            let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+            if outline.draw(settings, &mut pen).is_err() {
+                pen.segs.clear();
+            }
+        }
+        Glyph {
+            segs: pen.segs,
+            adv,
+        }
+    }
+}
+
+struct Collect {
+    upem: f64,
+    segs: Vec<Seg>,
+}
+
+impl Collect {
+    fn p(&self, x: f32, y: f32) -> Pt {
+        pt(f64::from(x) / self.upem, -f64::from(y) / self.upem)
+    }
+}
+
+impl OutlinePen for Collect {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let p = self.p(x, y);
+        self.segs.push(Seg::Move(p));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        let p = self.p(x, y);
+        self.segs.push(Seg::Line(p));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        let seg = Seg::Quad(self.p(cx0, cy0), self.p(x, y));
+        self.segs.push(seg);
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let seg = Seg::Cube(self.p(cx0, cy0), self.p(cx1, cy1), self.p(x, y));
+        self.segs.push(seg);
+    }
+
+    fn close(&mut self) {}
+}
+
+pub struct FontSet {
+    faces: Vec<Source>,
+    jp: Source,
+    mids: [f64; 8],
+}
+
+#[derive(Debug)]
+pub struct FontError {
+    face: &'static str,
+    source: ReadError,
+}
+
+impl std::fmt::Display for FontError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "parse schedule card font {}", self.face)
+    }
+}
+
+impl std::error::Error for FontError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+fn bold_symbol(c: char) -> bool {
+    !c.is_ascii() && (is_symbol(c) || is_dash_punctuation(c) || c == '·')
+}
+
+impl FontSet {
+    pub fn load() -> Result<Self, FontError> {
+        let faces = FACES
+            .iter()
+            .map(|f| {
+                Source::parse(f.data()).map_err(|source| FontError {
+                    face: f.name(),
+                    source,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let jp = Source::parse(fonts::NOTO_SANS_JP).map_err(|source| FontError {
+            face: "NotoSansJP-Regular-subset",
+            source,
+        })?;
+        let mut set = Self {
+            faces,
+            jp,
+            mids: [0.0; 8],
+        };
+        for f in FACES {
+            set.mids[f.slot()] = set.measure_mid(f);
+        }
+        Ok(set)
+    }
+
+    fn resolve(&self, fc: Face, c: char) -> Glyph {
+        let src = if fc != Face::XBold && bold_symbol(c) {
+            &self.faces[Face::Bold.slot()]
+        } else {
+            &self.faces[fc.slot()]
+        };
+        let found = src.lookup(c).map(|g| (src, g)).or_else(|| {
+            let bold = &self.faces[Face::Bold.slot()];
+            bold.lookup(c)
+                .map(|g| (bold, g))
+                .or_else(|| self.jp.lookup(c).map(|g| (&self.jp, g)))
+        });
+        found.map_or_else(Glyph::default, |(src, gid)| src.glyph(gid))
+    }
+
+    pub fn covers(&self, c: char) -> bool {
+        self.jp.lookup(c).is_some() || self.faces.iter().any(|f| f.lookup(c).is_some())
+    }
+
+    fn measure_mid(&self, fc: Face) -> f64 {
+        let (mut sum, mut n) = (0.0, 0);
+        for c in ['0', '한'] {
+            let (top, bot) = y_extent(&self.resolve(fc, c));
+            if !top.is_infinite() {
+                sum -= f64::midpoint(top, bot);
+                n += 1;
+            }
+        }
+        if n == 0 { 0.355 } else { sum / f64::from(n) }
+    }
+}
+
+fn y_extent(g: &Glyph) -> (f64, f64) {
+    let (mut top, mut bot) = (f64::INFINITY, f64::NEG_INFINITY);
+    for seg in &g.segs {
+        let pts: &[Pt] = match seg {
+            Seg::Move(p) | Seg::Line(p) => &[*p],
+            Seg::Quad(a, b) => &[*a, *b],
+            Seg::Cube(a, b, e) => &[*a, *b, *e],
+        };
+        for p in pts {
+            top = top.min(p.y);
+            bot = bot.max(p.y);
+        }
+    }
+    (top, bot)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Txt {
+    pub size: f64,
+    pub face: Face,
+    pub track: f64,
+}
+
+pub const fn txt(size: f64, face: Face) -> Txt {
+    Txt {
+        size,
+        face,
+        track: 0.0,
+    }
+}
+
+pub const fn tracked(size: f64, face: Face, track: f64) -> Txt {
+    Txt { size, face, track }
+}
+
+impl Txt {
+    pub fn scaled(self, k: f64) -> Self {
+        Self {
+            size: self.size * k,
+            face: self.face,
+            track: self.track * k,
+        }
+    }
+}
+
+type GlyphCache = RefCell<HashMap<(Face, char), Rc<Glyph>>>;
+
+pub struct Fonts<'r> {
+    set: &'r FontSet,
+    cache: GlyphCache,
+}
+
+impl<'r> Fonts<'r> {
+    pub fn new(set: &'r FontSet) -> Self {
+        Self {
+            set,
+            cache: RefCell::new(HashMap::new()),
+        }
+    }
+
+    pub fn covers(&self, c: char) -> bool {
+        self.set.covers(c)
+    }
+
+    pub fn glyph(&self, fc: Face, c: char) -> Rc<Glyph> {
+        if let Some(g) = self.cache.borrow().get(&(fc, c)) {
+            return Rc::clone(g);
+        }
+        let g = Rc::new(self.set.resolve(fc, c));
+        self.cache.borrow_mut().insert((fc, c), Rc::clone(&g));
+        g
+    }
+
+    pub fn adv(&self, fc: Face, c: char) -> f64 {
+        self.glyph(fc, c).adv
+    }
+
+    pub fn width(&self, t: Txt, s: &str) -> f64 {
+        let (mut w, mut n) = (0.0, 0u32);
+        for c in s.chars() {
+            w += self.adv(t.face, c) * t.size;
+            n += 1;
+        }
+        if n > 1 {
+            w += t.track * f64::from(n - 1);
+        }
+        w
+    }
+
+    pub const fn mid(&self, t: Txt) -> f64 {
+        self.set.mids[t.face.slot()] * t.size
+    }
+
+    pub fn fit_size(&self, mut t: Txt, s: &str, bounds: (f64, f64)) -> Txt {
+        let (max_w, min_size) = bounds;
+        while t.size > min_size && self.width(t, s) > max_w {
+            t.size -= 1.0;
+        }
+        t
+    }
+
+    fn break_point(&self, t: Txt, chars: &[char], max_w: f64) -> (usize, usize) {
+        let (mut w, mut brk) = (0.0, 0);
+        for (i, &c) in chars.iter().enumerate() {
+            if c == ' ' {
+                brk = i + 1;
+            } else if c == '(' && i > 0 {
+                brk = i;
+            }
+            w += self.adv(t.face, c) * t.size;
+            if w + t.track * super::num::float(i) > max_w {
+                return (i, brk);
+            }
+        }
+        (chars.len(), brk)
+    }
+
+    pub fn wrap(&self, t: Txt, s: &str, limits: (f64, usize)) -> (Vec<String>, bool) {
+        let (max_w, max_lines) = limits;
+        let mut rem = s.trim().to_owned();
+        let mut lines = Vec::new();
+        let mut cut = false;
+        while lines.len() < max_lines {
+            if self.width(t, &rem) <= max_w {
+                lines.push(rem);
+                return (lines, cut);
+            }
+            if lines.len() + 1 == max_lines {
+                lines.push(self.clamp(t, &rem, max_w));
+                return (lines, true);
+            }
+            let chars: Vec<char> = rem.chars().collect();
+            let (mut end, brk) = self.break_point(t, &chars, max_w);
+            if end == 0 {
+                lines.push(self.clamp(t, &rem, max_w));
+                return (lines, true);
+            }
+            if brk > 0 && brk <= end {
+                end = brk;
+            } else if chars.get(end) != Some(&' ') {
+                cut = true;
+            }
+            lines.push(chars[..end].iter().collect::<String>().trim().to_owned());
+            let next: String = chars[end..].iter().collect();
+            next.trim().clone_into(&mut rem);
+        }
+        (lines, cut)
+    }
+
+    pub fn clamp(&self, t: Txt, s: &str, max_w: f64) -> String {
+        if self.width(t, s) <= max_w {
+            return s.to_owned();
+        }
+        let mut chars: Vec<char> = s.chars().collect();
+        while chars.pop().is_some() {
+            let mut cand: String = chars
+                .iter()
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_owned();
+            cand.push('…');
+            if self.width(t, &cand) <= max_w {
+                return cand;
+            }
+        }
+        String::new()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    L,
+    C,
+    R,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Label<'s> {
+    pub t: Txt,
+    pub s: &'s str,
+    pub x: f64,
+    pub y: f64,
+    pub al: Align,
+}
+
+pub const fn left(t: Txt, s: &str, x: f64, y: f64) -> Label<'_> {
+    Label {
+        t,
+        s,
+        x,
+        y,
+        al: Align::L,
+    }
+}
+
+pub const fn center(t: Txt, s: &str, x: f64, y: f64) -> Label<'_> {
+    Label {
+        t,
+        s,
+        x,
+        y,
+        al: Align::C,
+    }
+}
+
+pub const fn right(t: Txt, s: &str, x: f64, y: f64) -> Label<'_> {
+    Label {
+        t,
+        s,
+        x,
+        y,
+        al: Align::R,
+    }
+}
+
+fn append_glyph(out: &mut Shape, g: &Glyph, origin: Pt, size: f64) {
+    let px = |p: Pt| pt(origin.x + p.x * size, origin.y + p.y * size);
+    for seg in &g.segs {
+        match *seg {
+            Seg::Move(p) => {
+                if !out.subs.is_empty() {
+                    out.close();
+                }
+                let q = px(p);
+                out.move_to(q.x, q.y);
+            }
+            Seg::Line(p) => {
+                let q = px(p);
+                out.line_to(q.x, q.y);
+            }
+            Seg::Quad(c, e) => out.quad_to(px(c), px(e)),
+            Seg::Cube(c1, c2, e) => out.cube_to(px(c1), px(c2), px(e)),
+        }
+    }
+}
+
+impl Canvas<'_> {
+    pub fn text_shape(&self, l: Label<'_>) -> Shape {
+        let f = self.f;
+        let mut x = l.x;
+        match l.al {
+            Align::C => x -= f.width(l.t, l.s) / 2.0,
+            Align::R => x -= f.width(l.t, l.s),
+            Align::L => {}
+        }
+        let mut out = Shape::default();
+        for c in l.s.chars() {
+            let g = f.glyph(l.t.face, c);
+            append_glyph(&mut out, &g, pt(x, l.y), l.t.size);
+            x += g.adv * l.t.size + l.t.track;
+        }
+        if !out.subs.is_empty() {
+            out.close();
+        }
+        out
+    }
+
+    pub fn text(&mut self, l: Label<'_>, col: Rgba) {
+        let s = self.text_shape(l);
+        self.fill(&s, col);
+    }
+
+    pub fn text_mid(&mut self, l: Label<'_>, col: Rgba) {
+        let y = l.y + self.f.mid(l.t);
+        self.text(Label { y, ..l }, col);
+    }
+
+    pub fn text_mid_shape(&self, t: Txt, s: &str) -> Shape {
+        self.text_shape(center(t, s, 0.0, self.f.mid(t)))
+    }
+}

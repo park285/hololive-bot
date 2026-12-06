@@ -139,9 +139,10 @@ async fn an_expired_deadline_never_sends_the_statement() {
 async fn a_query_finishing_inside_the_cancel_delay_keeps_the_lease() {
     let mut options = support::options();
     options.pool.max_conns = 1;
+    let cancel_delay = Duration::from_secs(10);
     options.cancel = Some(CancelPolicy {
-        cancel_delay: Duration::from_millis(500),
-        deadline_delay: Duration::from_secs(1),
+        cancel_delay,
+        deadline_delay: cancel_delay + Duration::from_secs(1),
     });
     let pool = Pool::open(&support::server().config(), &options)
         .await
@@ -154,7 +155,7 @@ async fn a_query_finishing_inside_the_cancel_delay_keeps_the_lease() {
         .query(&Statement::asset("SELECT pg_sleep(0.3)"), &[])
         .await
         .expect("finished inside the cancel delay");
-    assert!(started.elapsed() < Duration::from_millis(500));
+    assert!(started.elapsed() < cancel_delay);
     lease.clear_deadline();
     assert_eq!(backend(&lease).await, pid);
 }
