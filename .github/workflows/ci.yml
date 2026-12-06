@@ -55,7 +55,7 @@ jobs:
             echo "script_tests=true" >> "${GITHUB_OUTPUT}"
             exit 0
           }
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" || "${EVENT_NAME}" == "push" ]]; then
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
             emit_all
           fi
           base_ref="${PR_BASE}"
@@ -106,11 +106,14 @@ jobs:
                 rust_all=true
                 ;;
               hololive/hololive-shared/*)
-                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
-                  go_all=true
-                else
-                  rust_all=true
-                fi
+                case "${path}" in
+                  *.go|*/go.mod|*/go.sum|hololive/hololive-shared/pkg/*)
+                    go_all=true
+                    ;;
+                  *)
+                    rust_all=true
+                    ;;
+                esac
                 formal=true
                 ;;
               hololive/hololive-dbtest/*)
@@ -128,19 +131,33 @@ jobs:
                 rust_set[hololive-po-broker]=1
                 ;;
               hololive/hololive-api/*)
-                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
-                  go_set[hololive/hololive-api]=1
-                else
-                  rust_set[hololive-api]=1
-                fi
+                case "${path}" in
+                  hololive/hololive-api/scripts/migrations/*)
+                    go_set[hololive/hololive-api]=1
+                    go_set[hololive/hololive-dbtest]=1
+                    rust_set[hololive-api]=1
+                    ;;
+                  *.go|*/go.mod|*/go.sum|hololive/hololive-api/internal/*|hololive/hololive-api/cmd/*)
+                    go_set[hololive/hololive-api]=1
+                    if [[ "${path}" == */queries/* ]]; then
+                      go_set[hololive/hololive-dbtest]=1
+                    fi
+                    ;;
+                  *)
+                    rust_set[hololive-api]=1
+                    ;;
+                esac
                 formal=true
                 ;;
               hololive/hololive-alarm-worker/*)
-                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
-                  go_set[hololive/hololive-alarm-worker]=1
-                else
-                  rust_set[hololive-alarm-worker]=1
-                fi
+                case "${path}" in
+                  *.go|*/go.mod|*/go.sum|hololive/hololive-alarm-worker/internal/*|hololive/hololive-alarm-worker/cmd/*)
+                    go_set[hololive/hololive-alarm-worker]=1
+                    ;;
+                  *)
+                    rust_set[hololive-alarm-worker]=1
+                    ;;
+                esac
                 formal=true
                 ;;
               hololive/hololive-collector/*)
