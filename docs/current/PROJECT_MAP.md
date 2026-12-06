@@ -14,7 +14,7 @@ Module and runtime inventory for the `hololive-bot` workspace.
 | `hololive-collector` | Rust + collector-owned YouTube.js helper | `hololive/hololive-collector/` | AP-fleet collector: Holodex / Official / YouTube.js fetch, normalize, collection lease, checkpoint, and observation Publish. No canonical tables, no notification outbox, no egress | 30005/30015/30025/30015(kapu) |
 | `hololive-shared` | Go 1.27 | `hololive/hololive-shared/` | Shared Go library (hololive domain, contracts, shared services) | - |
 | `shared-go` | Go 1.27 | `../shared-go/` (iris-stack submodule) | Shared Go utilities | - |
-| `iris-console` | Rust gateway + Android Kotlin | `../iris-console/` (iris-stack submodule) | Unified Iris/ChatBotGo/Hololive app source with account scopes; this technology inventory does not assert deployment completion. Host control API `iris-admin` belongs to Iris | 8878 (loopback) |
+| `iris-console` | Rust gateway + Android Kotlin | `../iris-console/` (iris-stack submodule) | Unified Iris/ChatBotRs/Hololive app source with account scopes; this technology inventory does not assert deployment completion. Host control API `iris-admin` belongs to Iris | 8878 (loopback) |
 | `deploy/quadlet/hololive-bot` | Podman Quadlet | `deploy/quadlet/hololive-bot/` | Central production units (rootful Podman + systemd on hololive-seoul), installed by `scripts/deploy/sync-opt-current.sh`; see `deploy/quadlet/README.md` | - |
 | `deploy/podman/iris-seoul` | Podman Quadlet | `deploy/podman/iris-seoul/` | iris-seoul collector `b` + isolated issuer `po-b` (rootful Podman, runc); deployed by `scripts/deploy/po-central-cutover.sh b`; see its README | - |
 

@@ -114,7 +114,7 @@ replacement, and failed cutover restoration. No live operation is implied by the
 upstream name, so an arm64 build on kapu leaves the host-platform tag that other repositories' tests run in place.
 Host `compose.env` pins that ID, and the image moves with `podman save --format docker-archive sha256:<id>`.
 These upstream images are not in the final image scan manifest; security fixes arrive by moving the
-pinned digest to a newer upstream release. ChatBotGo loads the same Valkey image for its host architecture.
+pinned digest to a newer upstream release. ChatBotRs loads the same Valkey image for its host architecture.
 The Valkey health check runs `valkey-cli` directly, so it works on both the previous owned image and
 the official one: install the new unit files before changing `VALKEY_IMAGE`.
 
