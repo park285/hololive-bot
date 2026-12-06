@@ -64,22 +64,26 @@ impl Image {
                 pix: Vec::new(),
             };
         }
-        let len = rect
-            .x1
-            .checked_sub(rect.x0)
-            .and_then(|w| usize::try_from(w).ok())
-            .and_then(|w| {
-                rect.y1
-                    .checked_sub(rect.y0)
-                    .and_then(|h| usize::try_from(h).ok())
-                    .and_then(|h| w.checked_mul(h))
-            })
-            .and_then(|px| px.checked_mul(4))
-            .expect("image dimensions overflow buffer length");
+        let len = buffer_len(rect);
         Self {
             rect,
             pix: vec![0; len],
         }
+    }
+
+    pub fn with_buffer(rect: IRect, mut pix: Vec<u8>) -> Self {
+        if rect.empty() {
+            pix.clear();
+            return Self { rect, pix };
+        }
+        let len = buffer_len(rect);
+        pix.resize(len, 0);
+        pix.fill(0);
+        Self { rect, pix }
+    }
+
+    pub fn into_buffer(self) -> Vec<u8> {
+        self.pix
     }
 
     pub fn sized(w: usize, h: usize) -> Self {
@@ -103,6 +107,20 @@ impl Image {
     }
 }
 
+fn buffer_len(rect: IRect) -> usize {
+    rect.x1
+        .checked_sub(rect.x0)
+        .and_then(|w| usize::try_from(w).ok())
+        .and_then(|w| {
+            rect.y1
+                .checked_sub(rect.y0)
+                .and_then(|h| usize::try_from(h).ok())
+                .and_then(|h| w.checked_mul(h))
+        })
+        .and_then(|px| px.checked_mul(4))
+        .expect("image dimensions overflow buffer length")
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Alpha {
     pub rect: IRect,
@@ -110,11 +128,26 @@ pub struct Alpha {
 }
 
 impl Alpha {
-    pub const fn stride(&self) -> usize {
+    pub fn as_ref(&self) -> AlphaRef<'_> {
+        AlphaRef {
+            rect: self.rect,
+            pix: &self.pix,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct AlphaRef<'a> {
+    pub rect: IRect,
+    pub pix: &'a [u8],
+}
+
+impl AlphaRef<'_> {
+    pub const fn stride(self) -> usize {
         index(self.rect.dx())
     }
 
-    pub const fn offset(&self, x: i32, y: i32) -> usize {
+    pub const fn offset(self, x: i32, y: i32) -> usize {
         index(y - self.rect.y0) * self.stride() + index(x - self.rect.x0)
     }
 }
@@ -180,7 +213,7 @@ fn draw_image_row(d_row: &mut [[u8; 4]], s_row: &[[u8; 4]], m_row: &[u8]) {
 }
 
 impl Image {
-    pub fn draw_uniform(&mut self, r: IRect, src: [u32; 4], mask: &Alpha) {
+    pub fn draw_uniform(&mut self, r: IRect, src: [u32; 4], mask: AlphaRef<'_>) {
         if r.empty() {
             return;
         }
@@ -198,7 +231,7 @@ impl Image {
         }
     }
 
-    pub fn draw_image(&mut self, r: IRect, src: &Self, mask: &Alpha) {
+    pub fn draw_image(&mut self, r: IRect, src: &Self, mask: AlphaRef<'_>) {
         if r.empty() {
             return;
         }
