@@ -366,6 +366,7 @@ func TestDisabledSamplerTimeoutKeepsPoolUntilLaterJoin(t *testing.T) {
 
 func TestResourceUsersJoinedTracksLifecycleAndNilReceiver(t *testing.T) {
 	var nilRuntime *Runtime
+
 	if !nilRuntime.ResourceUsersJoined() {
 		t.Fatal("nil runtime must report joined")
 	}
@@ -391,6 +392,7 @@ func TestResourceUsersJoinedTracksLifecycleAndNilReceiver(t *testing.T) {
 		defer unblock()
 
 		runtime := newTestRuntime(t, fakeClaimer{}, fakeConsumer{})
+
 		runtime.Config.Enabled = false
 		runtime.Config.ShutdownTimeout = 20 * time.Millisecond
 		runtime.workerSampler = workercontract.NewQueueSampler(func(context.Context) (workercontract.QueueValues, error) {
