@@ -1,3 +1,4 @@
+{"help":"File log writes dropped because the async file queue was full.","name":"iris_stack_logging_file_dropped_total","type":"counter"}
 {"help":"File log writes that returned an error or short write.","name":"iris_stack_logging_file_write_failed_total","type":"counter"}
 {"help":"Log records lost from the stdout copy.","name":"iris_stack_logging_stdout_dropped_total","type":"counter"}
 {"help":"Log records shortened in the stdout copy.","name":"iris_stack_logging_stdout_truncated_total","type":"counter"}
