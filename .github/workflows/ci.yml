@@ -1,7 +1,6 @@
 name: CI
 run-name: CI · ${{ github.sha }}
 
-
 on:
   pull_request:
   push:
@@ -25,7 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      go: ${{ steps.detect.outputs.go }}
+      formal: ${{ steps.detect.outputs.formal }}
+      go_modules: ${{ steps.detect.outputs.go_modules }}
+      rust_packages: ${{ steps.detect.outputs.rust_packages }}
+      script_tests: ${{ steps.detect.outputs.script_tests }}
     defaults:
       run:
         shell: bash
@@ -37,7 +39,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Detect Go and collector-helper changes
+      - name: Detect affected modules and verification scopes
         id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -45,27 +47,144 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            echo "go=true" >> "${GITHUB_OUTPUT}"
+          all_go='["hololive/hololive-api","hololive/hololive-alarm-worker","hololive/hololive-dbtest","hololive/hololive-shared","hololive/hololive-collector"]'
+          emit_all() {
+            echo "formal=true" >> "${GITHUB_OUTPUT}"
+            echo "go_modules=${all_go}" >> "${GITHUB_OUTPUT}"
+            echo "rust_packages=all" >> "${GITHUB_OUTPUT}"
+            echo "script_tests=true" >> "${GITHUB_OUTPUT}"
             exit 0
+          }
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" || "${EVENT_NAME}" == "push" ]]; then
+            emit_all
           fi
           base_ref="${PR_BASE}"
           if [[ -z "${base_ref}" ]]; then
             base_ref="${PUSH_BEFORE}"
           fi
           if [[ -z "${base_ref}" || "${base_ref}" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
-            echo "go=true" >> "${GITHUB_OUTPUT}"
+            emit_all
+          fi
+          mapfile -t changed < <(git diff --name-only "${base_ref}...${HEAD_SHA}")
+          if (( ${#changed[@]} == 0 )); then
+            echo "formal=false" >> "${GITHUB_OUTPUT}"
+            echo "go_modules=[]" >> "${GITHUB_OUTPUT}"
+            echo "rust_packages=none" >> "${GITHUB_OUTPUT}"
+            echo "script_tests=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          changed="$(git diff --name-only "${base_ref}...${HEAD_SHA}")"
-          if printf '%s\n' "${changed}" | grep -Eq '(^|/)(go\.(mod|sum|work|work\.sum)|.*\.go)$|^scripts/ci/(public-pr-go-gate|go-workspace-modules)\.sh$|^hololive/hololive-collector/(youtubejs|eventgrade)/'; then
-            echo "go=true" >> "${GITHUB_OUTPUT}"
+
+          formal=false
+          script_tests=false
+          rust_all=false
+          go_all=false
+          declare -A rust_set=()
+          declare -A go_set=()
+
+          for path in "${changed[@]}"; do
+            if [[ "${path}" == *.md || "${path}" == docs/* || "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
+              continue
+            fi
+            if [[ "${path}" == .github/workflows/ci.yml ]]; then
+              emit_all
+            fi
+            if [[ "${path}" == verification/* || "${path}" == scripts/ci/verify-tools.sh || "${path}" == scripts/ci/lean-axiom-audit.lean ]]; then
+              formal=true
+            fi
+            if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == go.work || "${path}" == go.work.sum || "${path}" == .python-version || "${path}" == rust-toolchain.toml ]]; then
+              script_tests=true
+            fi
+            if [[ "${path}" == Cargo.toml || "${path}" == Cargo.lock || "${path}" == clippy.toml || "${path}" == rustfmt.toml || "${path}" == rust-toolchain.toml || "${path}" == scripts/ci/rust-gate.sh || "${path}" == scripts/ci/cargo-clippy-gate.py || "${path}" == scripts/ci/lib/* || "${path}" == runtime-config/* ]]; then
+              rust_all=true
+              formal=true
+            fi
+            if [[ "${path}" == go.work || "${path}" == go.work.sum || "${path}" == .go-version || "${path}" == .golangci.yml || "${path}" == scripts/ci/public-pr-go-gate.sh || "${path}" == scripts/ci/go-workspace-modules.sh || "${path}" == scripts/ci/public-pr-collector-helper-install.sh ]]; then
+              go_all=true
+            fi
+            case "${path}" in
+              hololive/hololive-process/*)
+                rust_all=true
+                ;;
+              hololive/hololive-shared/*)
+                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
+                  go_all=true
+                else
+                  rust_all=true
+                fi
+                formal=true
+                ;;
+              hololive/hololive-dbtest/*)
+                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
+                  go_all=true
+                else
+                  rust_all=true
+                fi
+                ;;
+              hololive/hololive-render/*)
+                rust_set[hololive-render]=1
+                rust_set[hololive-api]=1
+                ;;
+              hololive/hololive-po-broker/*)
+                rust_set[hololive-po-broker]=1
+                ;;
+              hololive/hololive-api/*)
+                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
+                  go_set[hololive/hololive-api]=1
+                else
+                  rust_set[hololive-api]=1
+                fi
+                formal=true
+                ;;
+              hololive/hololive-alarm-worker/*)
+                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
+                  go_set[hololive/hololive-alarm-worker]=1
+                else
+                  rust_set[hololive-alarm-worker]=1
+                fi
+                formal=true
+                ;;
+              hololive/hololive-collector/*)
+                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum || "${path}" == hololive/hololive-collector/youtubejs/* || "${path}" == hololive/hololive-collector/eventgrade/* ]]; then
+                  go_set[hololive/hololive-collector]=1
+                  go_set[hololive/hololive-api]=1
+                fi
+                if [[ "${path}" != *.go && "${path}" != */go.mod && "${path}" != */go.sum ]]; then
+                  rust_set[hololive-collector]=1
+                fi
+                formal=true
+                ;;
+              hololive/*)
+                rust_all=true
+                go_all=true
+                formal=true
+                ;;
+            esac
+          done
+
+          if [[ "${go_all}" == true ]]; then
+            go_json="${all_go}"
+          elif (( ${#go_set[@]} == 0 )); then
+            go_json="[]"
           else
-            echo "go=false" >> "${GITHUB_OUTPUT}"
+            go_json="$(printf '%s\n' "${!go_set[@]}" | sort | jq -Rnc '[inputs]')"
           fi
+
+          if [[ "${rust_all}" == true ]]; then
+            rust_out="all"
+          elif (( ${#rust_set[@]} == 0 )); then
+            rust_out="none"
+          else
+            rust_out="$(printf '%s\n' "${!rust_set[@]}" | sort | paste -sd' ' -)"
+          fi
+
+          echo "formal=${formal}" >> "${GITHUB_OUTPUT}"
+          echo "go_modules=${go_json}" >> "${GITHUB_OUTPUT}"
+          echo "rust_packages=${rust_out}" >> "${GITHUB_OUTPUT}"
+          echo "script_tests=${script_tests}" >> "${GITHUB_OUTPUT}"
 
   lint-formal:
     name: lint-formal
+    needs: [changes]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -85,19 +204,20 @@ jobs:
 
       - name: Provision Python runtime
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.7
+          python -m pip install --disable-pip-version-check uv==0.13.13
           bash scripts/ci/python-runner.sh --print-interpreter
 
       - name: Comment ban scan
         run: bash scripts/ci/verify-tools.sh scan
 
       - name: Formal verification
+        if: ${{ needs.changes.outputs.formal == 'true' }}
         run: bash scripts/ci/verify-tools.sh formal
 
   go-modules:
     name: go-${{ matrix.module }}
     needs: [changes]
-    if: ${{ needs.changes.outputs.go == 'true' }}
+    if: ${{ needs.changes.outputs.go_modules != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -108,12 +228,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module:
-          - hololive/hololive-api
-          - hololive/hololive-alarm-worker
-          - hololive/hololive-dbtest
-          - hololive/hololive-shared
-          - hololive/hololive-collector
+        module: ${{ fromJSON(needs.changes.outputs.go_modules) }}
     defaults:
       run:
         shell: bash
@@ -133,9 +248,9 @@ jobs:
 
       - name: Setup Node for collector helper integration tests
         if: matrix.module == 'hololive/hololive-collector'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.13.1"
+          node-version: "26.14.0"
           cache: npm
           cache-dependency-path: hololive/hololive-collector/youtubejs/package-lock.json
 
@@ -169,6 +284,8 @@ jobs:
 
   script-tests:
     name: script-tests
+    needs: [changes]
+    if: ${{ needs.changes.outputs.script_tests == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -194,7 +311,7 @@ jobs:
 
       - name: Provision script test prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.7
+          python -m pip install --disable-pip-version-check uv==0.13.13
           bash scripts/ci/python-runner.sh --print-interpreter
           test -x /usr/libexec/podman/quadlet
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
@@ -223,6 +340,8 @@ jobs:
 
   rust:
     name: rust
+    needs: [changes]
+    if: ${{ needs.changes.outputs.rust_packages != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -242,17 +361,19 @@ jobs:
 
       - name: Provision Rust gate prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.7
+          python -m pip install --disable-pip-version-check uv==0.13.13
           bash scripts/ci/python-runner.sh --print-interpreter
           rustup toolchain install
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
 
       - name: Setup Node for the youtube.js helper tests
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.13.1"
+          node-version: "26.14.0"
 
       - name: Rust workspace gate
+        env:
+          RUST_GATE_PACKAGES: ${{ needs.changes.outputs.rust_packages }}
         run: bash scripts/ci/rust-gate.sh
 
   fast-gate:
@@ -273,5 +394,5 @@ jobs:
           test "${CHANGES_RESULT}" = "success"
           test "${LINT_FORMAL_RESULT}" = "success"
           test "${GO_MODULES_RESULT}" = "success" -o "${GO_MODULES_RESULT}" = "skipped"
-          test "${SCRIPT_TESTS_RESULT}" = "success"
-          test "${RUST_RESULT}" = "success"
+          test "${SCRIPT_TESTS_RESULT}" = "success" -o "${SCRIPT_TESTS_RESULT}" = "skipped"
+          test "${RUST_RESULT}" = "success" -o "${RUST_RESULT}" = "skipped"
