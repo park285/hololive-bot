@@ -174,3 +174,30 @@ async fn the_publisher_keeps_ordinals_across_chunks_and_wakes_only_on_inserts() 
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publisher_with_wakeup_disabled_neither_wakes_nor_counts_wakeups() {
+    let fixture = Fixture::new().await;
+    let wake = Arc::new(Notify::new());
+    let publisher = Publisher::new(fixture.store.clone(), Arc::clone(&wake), 10).wakeup(false);
+
+    let outcome = publisher
+        .publish(&[simple("room-a", "v1")])
+        .await
+        .expect("publish");
+
+    assert_eq!(outcome.counts.inserted_deliveries, 1);
+    assert!(!woken(&wake).await);
+    let mut families = Families::default();
+    publisher.export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
+    for line in [
+        "alarm_dispatch_publish_inserted_deliveries_total 1",
+        "alarm_dispatch_wakeup_sent_total 0",
+    ] {
+        assert!(
+            rendered.lines().any(|rendered| rendered == line),
+            "missing {line}\n{rendered}"
+        );
+    }
+}

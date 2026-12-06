@@ -25,7 +25,10 @@ use crate::youtube::store::{
 };
 use hololive_shared::youtube::contentid::LogicalKey;
 
+mod attempt;
 mod outcome;
+
+use attempt::ProviderAttempt;
 
 pub(super) struct Task<K, L> {
     pub(super) engine: Engine<K, L>,
@@ -445,15 +448,17 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         };
         let inner = &self.engine.inner;
         let timeout = inner.config.send_timeout;
-        tokio::time::timeout(
+        let attempt = ProviderAttempt::begin(&inner.instrumentation);
+        let sent = tokio::time::timeout(
             timeout,
             inner
                 .sender
                 .send(&request.room_id, &prepared, &client_request_id),
         )
-        .await
-        .map_err(|_| SendFailure::TimedOut(timeout))?
-        .map_err(SendFailure::Provider)
+        .await;
+        attempt.finish(&sent);
+        sent.map_err(|_| SendFailure::TimedOut(timeout))?
+            .map_err(SendFailure::Provider)
     }
 
     async fn send_frozen(&self, started: &Started) -> Result<String, SendFailure> {

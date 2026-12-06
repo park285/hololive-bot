@@ -121,7 +121,12 @@ fn preflight_uses_the_pool_reservation_without_dialing() {
     };
     assert!(preflight(&settings(0, 1), admin, &vars).is_ok());
     let error = preflight(&settings(0, 1), BOT, &vars).expect_err("no ordinary capacity");
-    assert!(error.to_string().starts_with("preflight database bot: "));
+    let text = crate::failure::render(&error);
+    assert!(
+        text.starts_with("preflight database bot: open database: "),
+        "{text}"
+    );
+    assert_eq!(text.matches("database").count(), 2, "{text}");
     assert!(matches!(error.source, DatabaseError::Pool(_)));
     assert!(preflight(&settings(0, 2), BOT, &vars).is_ok());
 }
@@ -131,10 +136,12 @@ fn preflight_rejects_bad_tls_and_missing_authorities() {
     let vars = env(&[]);
     let mut invalid = settings(0, 2);
     invalid.ssl_mode = "invalid".to_owned();
-    assert!(matches!(
-        preflight(&invalid, BOT, &vars).map_err(|error| error.source),
-        Err(DatabaseError::Invalid(_))
-    ));
+    let error = preflight(&invalid, BOT, &vars).expect_err("unsupported sslmode");
+    assert_eq!(
+        crate::failure::render(&error),
+        "preflight database bot: invalid database config: postgres: invalid sslmode (allowed: disable, verify-full)"
+    );
+    assert!(matches!(error.source, DatabaseError::Invalid(_)));
     let mut missing = settings(0, 2);
     missing.ssl_mode = String::new();
     missing.ssl_root_cert = "/nonexistent/hololive-missing-ca.pem".to_owned();
