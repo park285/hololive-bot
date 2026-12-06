@@ -73,6 +73,39 @@ fn reserved_lane_options(timeout: Duration) -> crate::postgres::Options {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acquire_control_until_uses_the_reserved_lane_and_hands_the_deadline_to_the_lease() {
+    let pool = Pool::open(
+        &support::server().config(),
+        &reserved_lane_options(Duration::from_secs(10)),
+    )
+    .await
+    .expect("open pool");
+    let held = pool.acquire().await.expect("ordinary");
+    let started = Instant::now();
+    assert!(matches!(
+        pool.acquire_until(started + Duration::from_millis(300))
+            .await,
+        Err(Error::DeadlineExceeded)
+    ));
+    let deadline = Instant::now() + Duration::from_millis(300);
+    let lease = pool
+        .acquire_control_until(deadline)
+        .await
+        .expect("reserved control slot");
+    assert!(matches!(
+        pool.acquire_control_until(Instant::now() + Duration::from_millis(100))
+            .await,
+        Err(Error::DeadlineExceeded)
+    ));
+    tokio::time::sleep_until(deadline.into()).await;
+    assert!(matches!(
+        lease.query(&BACKEND, &[]).await,
+        Err(Error::DeadlineExceeded)
+    ));
+    drop(held);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_the_pool_wakes_ordinary_lane_waiters() {
     let pool = Pool::open(
         &support::server().config(),

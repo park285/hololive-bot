@@ -31,7 +31,7 @@ regex.workspace = true
 reqwest.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sqlitedb.workspace = true
 tempfile.workspace = true
@@ -46,6 +46,7 @@ zeroize.workspace = true
 deployment-only = []
 
 [dev-dependencies]
+hololive-collector = { path = "../hololive-collector" }
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
