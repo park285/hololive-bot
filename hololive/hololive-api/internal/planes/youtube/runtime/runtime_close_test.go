@@ -363,3 +363,68 @@ func TestDisabledSamplerTimeoutKeepsPoolUntilLaterJoin(t *testing.T) {
 		}
 	})
 }
+
+func TestResourceUsersJoinedTracksLifecycleAndNilReceiver(t *testing.T) {
+	var nilRuntime *Runtime
+	if !nilRuntime.ResourceUsersJoined() {
+		t.Fatal("nil runtime must report joined")
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		unstarted := &Runtime{}
+		if unstarted.ResourceUsersJoined() {
+			t.Fatal("unstarted open runtime must not report joined before close")
+		}
+
+		if err := unstarted.CloseContext(t.Context()); err != nil {
+			t.Fatalf("close unstarted runtime: %v", err)
+		}
+
+		if !unstarted.ResourceUsersJoined() {
+			t.Fatal("closed unstarted runtime must report joined")
+		}
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+
+		defer unblock()
+
+		runtime := newTestRuntime(t, fakeClaimer{}, fakeConsumer{})
+		runtime.Config.Enabled = false
+		runtime.Config.ShutdownTimeout = 20 * time.Millisecond
+		runtime.workerSampler = workercontract.NewQueueSampler(func(context.Context) (workercontract.QueueValues, error) {
+			close(entered)
+			<-release
+
+			return workercontract.QueueValues{}, nil
+		})
+		runtime.Start(t.Context(), make(chan error, 1))
+		awaitSignal(t, entered, "sampler did not start")
+
+		if runtime.ResourceUsersJoined() {
+			t.Fatal("running sampler reported joined")
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+		defer cancel()
+
+		if err := runtime.CloseContext(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("close before sampler join = %v", err)
+		}
+
+		if runtime.ResourceUsersJoined() {
+			t.Fatal("unjoined sampler after close timeout reported joined")
+		}
+
+		unblock()
+
+		if err := runtime.CloseContext(t.Context()); err != nil {
+			t.Fatalf("close after sampler join: %v", err)
+		}
+
+		if !runtime.ResourceUsersJoined() {
+			t.Fatal("joined runtime did not report joined")
+		}
+	})
+}

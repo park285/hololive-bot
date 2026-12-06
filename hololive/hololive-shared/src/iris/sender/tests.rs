@@ -113,4 +113,9 @@ async fn unreachable_iris_is_known_unsent() {
         .await
         .expect_err("nothing listens");
     assert_eq!(error.outcome(), Outcome::Failed, "{error}");
+    let mut root = std::error::Error::source(&error).expect("iris error");
+    while let Some(cause) = root.source() {
+        root = cause;
+    }
+    assert!(error.to_string().ends_with(&root.to_string()), "{error}");
 }

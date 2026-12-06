@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use crate::exposition::Families;
 use crate::exposition::process::{Snapshot, Sources};
 
@@ -32,6 +34,32 @@ fn proc_files_map_to_go_process_collector_values() {
             network_transmit_bytes: Some(700),
         }
     );
+    let scaled = Snapshot::parse_with_hz(
+        &Sources {
+            stat: STAT,
+            status: STATUS,
+            limits: LIMITS,
+            netstat: NETSTAT,
+            system_stat: SYSTEM_STAT,
+            open_fds: Some(12),
+        },
+        NonZeroU64::new(250),
+    );
+    assert_eq!(scaled.cpu_seconds, Some(1.3));
+    assert_eq!(scaled.start_time_seconds, Some(1_700_000_049.38));
+    let unknown_hz = Snapshot::parse_with_hz(
+        &Sources {
+            stat: STAT,
+            status: STATUS,
+            limits: LIMITS,
+            netstat: NETSTAT,
+            system_stat: SYSTEM_STAT,
+            open_fds: Some(12),
+        },
+        None,
+    );
+    assert_eq!(unknown_hz.cpu_seconds, None);
+    assert_eq!(unknown_hz.start_time_seconds, None);
 }
 
 #[test]

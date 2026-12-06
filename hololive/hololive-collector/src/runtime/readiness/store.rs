@@ -112,8 +112,13 @@ impl PostgresQueue {
 }
 
 fn status(raw: &str) -> Result<Status, CollectError> {
-    serde_json::from_value(serde_json::Value::String(raw.to_owned()))
-        .map_err(|_| invariant("observation handoff status is unknown"))
+    match raw {
+        "PENDING" => Ok(Status::Pending),
+        "PROCESSING" => Ok(Status::Processing),
+        "PROCESSED" => Ok(Status::Processed),
+        "DEAD_LETTER" => Ok(Status::DeadLetter),
+        _ => Err(invariant("observation handoff status is unknown")),
+    }
 }
 
 impl QueueStore for PostgresQueue {

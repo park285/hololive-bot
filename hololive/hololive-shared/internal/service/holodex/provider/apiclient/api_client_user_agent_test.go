@@ -2,11 +2,12 @@ package apiclient
 
 import (
 	"net/http"
-	"strings"
 	"testing"
+
+	"github.com/kapu/hololive-shared/pkg/constants"
 )
 
-func TestNewRequestUsesRepositoryOwnedUserAgent(t *testing.T) {
+func TestNewRequestSendsKakaoTalkUserAgent(t *testing.T) {
 	client := &APIClient{}
 
 	req, err := client.newRequest(t.Context(), http.MethodGet, "https://holodex.example/api/v2/live", "test-key")
@@ -14,12 +15,7 @@ func TestNewRequestUsesRepositoryOwnedUserAgent(t *testing.T) {
 		t.Fatalf("newRequest() error = %v", err)
 	}
 
-	got := req.Header.Get("User-Agent")
-	if got != holodexUserAgent {
-		t.Fatalf("User-Agent = %q, want %q", got, holodexUserAgent)
-	}
-
-	if strings.Contains(got, "holoshi.com") {
-		t.Fatalf("User-Agent = %q, deployment domain must not be hardcoded", got)
+	if got := req.Header.Get("User-Agent"); got != constants.KakaoTalkAndroidUserAgent {
+		t.Fatalf("User-Agent = %q, want %q", got, constants.KakaoTalkAndroidUserAgent)
 	}
 }

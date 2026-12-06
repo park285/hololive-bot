@@ -11,6 +11,7 @@ use crate::holodex::{
     SharedState,
 };
 use crate::secret::Secret;
+use crate::useragent::KAKAOTALK_ANDROID;
 
 const H2: &[&[u8]] = &[b"h2"];
 const KEY: &str = "holodex-key";
@@ -62,10 +63,7 @@ async fn requests_negotiate_http2_and_carry_the_holodex_headers() {
     );
     assert_eq!(seen[0].headers["x-apikey"], KEY);
     assert_eq!(seen[0].headers["content-type"], "application/json");
-    assert_eq!(
-        seen[0].headers["user-agent"],
-        "hololive-bot (Linux; Holodex API client; +https://github.com/park285/hololive-bot)"
-    );
+    assert_eq!(seen[0].headers["user-agent"], KAKAOTALK_ANDROID);
 }
 
 #[tokio::test]

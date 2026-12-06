@@ -14,12 +14,12 @@ use tokio::time::{Instant, sleep, sleep_until, timeout_at};
 use super::breaker::{Breaker, FAILURE_THRESHOLD, RESET_TIMEOUT};
 use super::metrics::{self, Operation};
 use super::{Config, Coordination, CoordinationError, Error, retryafter};
+use crate::failure::render;
 use crate::httpclientmetrics;
 use crate::secret::Secret;
+use crate::useragent::KAKAOTALK_ANDROID;
 
 const API_KEY: HeaderName = HeaderName::from_static("x-apikey");
-const AGENT: &str =
-    "hololive-bot (Linux; Holodex API client; +https://github.com/park285/hololive-bot)";
 const MAX_TIMEOUT_RETRIES: u32 = 3;
 const RETRY_BASE: Duration = Duration::from_millis(500);
 const RETRY_JITTER_NANOS: u64 = 250_000_000;
@@ -220,9 +220,9 @@ impl Client {
         {
             Ok(Ok(body)) => body,
             Ok(Err(error @ httputil::ReadError::TooLarge { .. })) => {
-                return Step::Done(Err(Error::Body(error.to_string())));
+                return Step::Done(Err(Error::Body(render(&error))));
             }
-            Ok(Err(error)) => return Step::Retry(Some(Error::Body(error.to_string()))),
+            Ok(Err(error)) => return Step::Retry(Some(Error::Body(render(&error)))),
             Err(_) => return Step::Retry(Some(timed_out(url, "read response"))),
         };
         self.classify(status, body, call).await
@@ -474,7 +474,7 @@ fn headers(api_key: &Secret) -> Result<HeaderMap, Error> {
     let mut headers = HeaderMap::with_capacity(3);
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(API_KEY, key);
-    headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
+    headers.insert(USER_AGENT, HeaderValue::from_static(KAKAOTALK_ANDROID));
     Ok(headers)
 }
 

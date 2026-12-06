@@ -211,7 +211,7 @@ where
         .and_then(|data| route.decode(&data))
     {
         Some(body) => Ok(body),
-        None if ctx.err().is_some() => Err(worker_timeout()),
+        None if ctx.err().is_some() => Err(worker_timeout().closing()),
         None => Err(invalid_request()),
     }
 }

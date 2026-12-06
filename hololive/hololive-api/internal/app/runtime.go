@@ -181,7 +181,7 @@ func apiPlaneCloseSteps(planes apiPlanes) []func(context.Context) error {
 		planes.admin.CloseContext,
 		planes.youtube.CloseContext,
 		func(ctx context.Context) error {
-			if !planes.bot.ResourceUsersJoined() || !planes.admin.ResourceUsersJoined() {
+			if !planes.bot.ResourceUsersJoined() || !planes.admin.ResourceUsersJoined() || !planes.youtube.ResourceUsersJoined() {
 				return errors.New("shared infrastructure retained: plane resource users have not joined")
 			}
 

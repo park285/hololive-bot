@@ -259,10 +259,10 @@ impl Success for ChannelLiveCheckResult {
             );
         }
         match self.unknown_reason {
-            Some(reason @ LiveCheckUnknownReason::AvailabilityUnclassified) => Err(format!(
-                "validate channel live check: unknown_reason {} is invalid",
-                quoted(reason)
-            )),
+            Some(LiveCheckUnknownReason::AvailabilityUnclassified) => Err(
+                "validate channel live check: unknown_reason \"availability_unclassified\" is invalid"
+                    .to_owned(),
+            ),
             _ => Ok(()),
         }
     }
@@ -328,9 +328,9 @@ impl Success for VideoLiveCheckResult {
         let method = availability_method(self.availability);
         if self.method != method {
             return Err(format!(
-                "validate video live check: availability {} requires method {}",
-                quoted(self.availability).trim_matches('"'),
-                quoted(method)
+                "validate video live check: availability {} requires method \"{}\"",
+                availability_name(self.availability),
+                method_name(method)
             ));
         }
         if matches!(self.availability, VideoAvailability::Unknown) != self.unknown_reason.is_some()
@@ -338,15 +338,29 @@ impl Success for VideoLiveCheckResult {
             return Err("validate video live check: unknown_reason must be present only for UNKNOWN availability".to_owned());
         }
         match self.unknown_reason {
-            Some(reason @ LiveCheckUnknownReason::NotWaitingState) => Err(format!(
-                "validate video live check: unknown_reason {} is invalid",
-                quoted(reason)
-            )),
+            Some(LiveCheckUnknownReason::NotWaitingState) => Err(
+                "validate video live check: unknown_reason \"not_waiting_state\" is invalid"
+                    .to_owned(),
+            ),
             _ => Ok(()),
         }
     }
 }
 
-fn quoted(value: impl serde::Serialize) -> String {
-    serde_json::to_string(&value).expect("contract enum encodes")
+const fn availability_name(value: VideoAvailability) -> &'static str {
+    match value {
+        VideoAvailability::Public => "PUBLIC",
+        VideoAvailability::MembersOnly => "MEMBERS_ONLY",
+        VideoAvailability::PublicUnavailable => "PUBLIC_UNAVAILABLE",
+        VideoAvailability::Unknown => "UNKNOWN",
+    }
+}
+
+const fn method_name(value: VideoAvailabilityMethod) -> &'static str {
+    match value {
+        VideoAvailabilityMethod::PlayerPublic => "player_public",
+        VideoAvailabilityMethod::PlayerMembersOnly => "player_members_only",
+        VideoAvailabilityMethod::PlayerPrivate => "player_private",
+        VideoAvailabilityMethod::Unknown => "unknown",
+    }
 }
