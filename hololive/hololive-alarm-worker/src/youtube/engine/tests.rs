@@ -8,13 +8,15 @@ use hololive_shared::postgres::{FromSql, Pool, Querier, Statement, ToSql};
 use iris_client::Client;
 use tokio_util::sync::CancellationToken;
 
-use super::{Config, Engine};
+use super::{Config, Engine, Instrumentation, Parts};
 use crate::kv::memory::MemoryKv;
 
 mod dispatch;
 mod fanout;
 mod handoff;
-mod iris;
+mod instrumentation;
+pub mod iris;
+mod loops;
 mod vectors;
 mod wakeup;
 
@@ -108,6 +110,7 @@ struct Fixture {
     kv: Arc<MemoryKv>,
     iris: FakeIris,
     engine: Engine<MemoryKv, Client>,
+    instrumentation: Instrumentation,
 }
 
 impl Fixture {
@@ -119,12 +122,14 @@ impl Fixture {
         let db = TestDatabase::with_unlisted_migrations().await;
         let iris = FakeIris::start().await;
         let kv = Arc::new(MemoryKv::default());
-        let engine = Engine::new(
-            db.open_role_pool(ROLE).await,
-            Arc::clone(&kv),
-            Sender::new(iris.client(), None),
+        let instrumentation = Instrumentation::default();
+        let engine = Engine::new(Parts {
+            pool: db.open_role_pool(ROLE).await,
+            kv: Arc::clone(&kv),
+            sender: Sender::new(iris.client(), None),
             config,
-        )
+            instrumentation: instrumentation.clone(),
+        })
         .await
         .expect("engine");
         let fx = Self {
@@ -132,6 +137,7 @@ impl Fixture {
             kv,
             iris,
             engine,
+            instrumentation,
         };
         fx.run(&MEMBER_ROW, &[&CHANNEL, &MEMBER]).await;
         fx

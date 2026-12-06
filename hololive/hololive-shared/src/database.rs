@@ -83,8 +83,8 @@ impl fmt::Display for DatabaseError {
                 f,
                 "resolve pool conns: postgres pool min conns {min} exceeds max conns {max}"
             ),
-            Self::Invalid(source) => write!(f, "invalid database config: {source}"),
-            Self::Pool(source) => write!(f, "open database: {source}"),
+            Self::Invalid(_) => f.write_str("invalid database config"),
+            Self::Pool(_) => f.write_str("open database"),
         }
     }
 }
@@ -92,7 +92,7 @@ impl fmt::Display for DatabaseError {
 impl std::error::Error for DatabaseError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Env(source) => Some(source),
+            Self::Env(source) => source.source(),
             Self::Invalid(source) => Some(source),
             Self::Pool(source) => Some(source),
             _ => None,
@@ -108,7 +108,7 @@ pub struct PreflightError {
 
 impl fmt::Display for PreflightError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "preflight database {}: {}", self.pool, self.source)
+        write!(f, "preflight database {}", self.pool)
     }
 }
 

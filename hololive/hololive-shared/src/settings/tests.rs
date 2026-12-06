@@ -1,3 +1,4 @@
+mod cache;
 mod golden;
 
 use envutil::Env;
