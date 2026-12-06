@@ -7,6 +7,7 @@ mod streaks;
 mod tests;
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -85,11 +86,57 @@ pub struct SchedulerSnapshot {
     pub oldest_queue_age: Duration,
 }
 
-struct Lifecycle {
-    state: SchedulerState,
-    run: CancellationToken,
+struct Escalation {
+    abort_at: Instant,
+    timer: AbortHandle,
+    aborted: Arc<AtomicBool>,
+}
+
+impl Escalation {
+    fn arm(abort_at: Instant, done: &CancellationToken, tasks: &Arc<[AbortHandle]>) -> Self {
+        let aborted = Arc::new(AtomicBool::new(false));
+        let timer = spawn_escalation(
+            abort_at,
+            done.clone(),
+            Arc::clone(tasks),
+            Arc::clone(&aborted),
+        );
+        Self {
+            abort_at,
+            timer,
+            aborted,
+        }
+    }
+}
+
+impl Drop for Escalation {
+    fn drop(&mut self) {
+        self.timer.abort();
+    }
+}
+
+enum Lifecycle {
+    New,
+    Running {
+        run: CancellationToken,
+        done: CancellationToken,
+        tasks: Arc<[AbortHandle]>,
+    },
+    Stopping {
+        run: CancellationToken,
+        done: CancellationToken,
+        tasks: Arc<[AbortHandle]>,
+        escalation: Option<Escalation>,
+    },
+    Stopped,
+}
+
+struct StopTicket {
     done: CancellationToken,
-    tasks: Vec<AbortHandle>,
+    tasks: Arc<[AbortHandle]>,
+    abort_at: Option<Instant>,
+    aborted: Option<Arc<AtomicBool>>,
+    already_elapsed: bool,
 }
 
 #[derive(Default)]
@@ -125,53 +172,195 @@ fn invariant(message: &str) -> CollectError {
 
 const ABORT_SETTLE_LIMIT: Duration = Duration::from_secs(1);
 
-impl Lifecycle {
-    fn begin_stop(&mut self) -> Option<CancellationToken> {
-        match self.state {
-            SchedulerState::New => {
-                self.state = SchedulerState::Stopped;
-                return None;
-            }
-            SchedulerState::Stopped => return None,
-            SchedulerState::Running => {
-                self.state = SchedulerState::Stopping;
-                self.run.cancel();
-            }
-            SchedulerState::Stopping => {}
+fn abort_tasks(tasks: &[AbortHandle]) {
+    tasks.iter().for_each(AbortHandle::abort);
+}
+
+fn abort_tasks_once(tasks: &[AbortHandle], aborted: &AtomicBool) {
+    if !aborted.swap(true, Ordering::AcqRel) {
+        abort_tasks(tasks);
+    }
+}
+
+fn unfinished_tasks(tasks: &[AbortHandle]) -> usize {
+    tasks.iter().filter(|task| !task.is_finished()).count()
+}
+
+fn spawn_escalation(
+    abort_at: Instant,
+    done: CancellationToken,
+    tasks: Arc<[AbortHandle]>,
+    aborted: Arc<AtomicBool>,
+) -> AbortHandle {
+    tokio::spawn(async move {
+        tokio::select! {
+            biased;
+            () = done.cancelled() => {}
+            () = tokio::time::sleep_until(abort_at) => abort_tasks_once(&tasks, &aborted),
         }
-        Some(self.done.clone())
+    })
+    .abort_handle()
+}
+
+impl Lifecycle {
+    const fn state(&self) -> SchedulerState {
+        match self {
+            Self::New => SchedulerState::New,
+            Self::Running { .. } => SchedulerState::Running,
+            Self::Stopping { .. } => SchedulerState::Stopping,
+            Self::Stopped => SchedulerState::Stopped,
+        }
     }
 
-    fn abort(&self) {
-        self.tasks.iter().for_each(AbortHandle::abort);
+    fn halt(&mut self) {
+        match std::mem::replace(self, Self::Stopped) {
+            Self::Running { run, done, tasks } => {
+                run.cancel();
+                *self = Self::Stopping {
+                    run,
+                    done,
+                    tasks,
+                    escalation: None,
+                };
+            }
+            Self::Stopping {
+                run,
+                done,
+                tasks,
+                escalation,
+            } => {
+                run.cancel();
+                *self = Self::Stopping {
+                    run,
+                    done,
+                    tasks,
+                    escalation,
+                };
+            }
+            other => *self = other,
+        }
     }
 
-    fn unfinished(&self) -> usize {
-        self.tasks.iter().filter(|task| !task.is_finished()).count()
+    fn finish(&mut self) {
+        *self = Self::Stopped;
+    }
+
+    fn begin_stop(&mut self, caller_deadline: Option<Instant>, now: Instant) -> Option<StopTicket> {
+        let (run, done, tasks, existing) = match std::mem::replace(self, Self::Stopped) {
+            Self::New | Self::Stopped => return None,
+            Self::Running { run, done, tasks } => {
+                run.cancel();
+                (run, done, tasks, None)
+            }
+            Self::Stopping {
+                run,
+                done,
+                tasks,
+                escalation,
+            } => (run, done, tasks, escalation),
+        };
+        let (escalation, already_elapsed) = match existing {
+            Some(escalation) => {
+                let elapsed = now >= escalation.abort_at;
+                (Some(escalation), elapsed)
+            }
+            None => (
+                caller_deadline.map(|deadline| Escalation::arm(deadline, &done, &tasks)),
+                false,
+            ),
+        };
+        let ticket = StopTicket {
+            done: done.clone(),
+            tasks: Arc::clone(&tasks),
+            abort_at: escalation.as_ref().map(|entry| entry.abort_at),
+            aborted: escalation.as_ref().map(|entry| Arc::clone(&entry.aborted)),
+            already_elapsed,
+        };
+        *self = Self::Stopping {
+            run,
+            done,
+            tasks,
+            escalation,
+        };
+        Some(ticket)
+    }
+}
+
+async fn wait_done(done: &CancellationToken, deadline: Option<Instant>) -> bool {
+    let Some(deadline) = deadline else {
+        done.cancelled().await;
+        return true;
+    };
+    tokio::time::timeout_at(deadline, done.cancelled())
+        .await
+        .is_ok()
+}
+
+fn timeout_error(message: String) -> CollectError {
+    CollectError::new(
+        CollectionErrorCode::CollectionTimeout,
+        FailureClass::Timeout,
+        message,
+    )
+}
+
+async fn settle_message(
+    done: &CancellationToken,
+    tasks: &[AbortHandle],
+    settle_wait: Duration,
+) -> String {
+    if timeout(settle_wait, done.cancelled()).await.is_ok() {
+        "stop lease scheduler: deadline exceeded".to_owned()
+    } else {
+        let unfinished = unfinished_tasks(tasks);
+        format!(
+            "stop lease scheduler: deadline exceeded and aborted tasks did not settle within {settle_wait:?} ({unfinished} still running)"
+        )
     }
 }
 
 async fn stop_within(lifecycle: &Mutex<Lifecycle>, wait: Duration) -> Result<(), CollectError> {
-    let Some(done) = lock(lifecycle).begin_stop() else {
+    let now = Instant::now();
+    let caller_deadline = now.checked_add(wait);
+    let Some(ticket) = lock(lifecycle).begin_stop(caller_deadline, now) else {
         return Ok(());
     };
-    if timeout(wait, done.cancelled()).await.is_ok() {
+    if ticket.done.is_cancelled() {
         return Ok(());
     }
-    lock(lifecycle).abort();
-    let message = if timeout(ABORT_SETTLE_LIMIT, done.cancelled()).await.is_ok() {
-        "stop lease scheduler: deadline exceeded".to_owned()
-    } else {
-        let unfinished = lock(lifecycle).unfinished();
-        format!(
-            "stop lease scheduler: deadline exceeded and aborted tasks did not settle within {ABORT_SETTLE_LIMIT:?} ({unfinished} still running)"
-        )
+    if ticket.already_elapsed {
+        if let Some(aborted) = ticket.aborted.as_deref() {
+            abort_tasks_once(&ticket.tasks, aborted);
+        }
+        let settle_wait = caller_deadline.map_or(ABORT_SETTLE_LIMIT, |deadline| {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(ABORT_SETTLE_LIMIT)
+        });
+        let message = settle_message(&ticket.done, &ticket.tasks, settle_wait).await;
+        return Err(timeout_error(message));
+    }
+    let wait_until = match (caller_deadline, ticket.abort_at) {
+        (Some(caller), Some(abort_at)) => Some(caller.min(abort_at)),
+        (caller, abort_at) => caller.or(abort_at),
     };
-    Err(CollectError::new(
-        CollectionErrorCode::CollectionTimeout,
-        FailureClass::Timeout,
-        message,
-    ))
+    if wait_done(&ticket.done, wait_until).await {
+        return Ok(());
+    }
+    let escalated = match (caller_deadline, ticket.abort_at) {
+        (Some(caller), Some(abort_at)) => caller >= abort_at,
+        (None, Some(_)) => true,
+        (_, None) => false,
+    };
+    let message = if escalated {
+        if let Some(aborted) = ticket.aborted.as_deref() {
+            abort_tasks_once(&ticket.tasks, aborted);
+        }
+        settle_message(&ticket.done, &ticket.tasks, ABORT_SETTLE_LIMIT).await
+    } else {
+        "stop lease scheduler: deadline exceeded".to_owned()
+    };
+    Err(timeout_error(message))
 }
 
 impl<S: CandidateSource> Scheduler<S> {
@@ -181,12 +370,7 @@ impl<S: CandidateSource> Scheduler<S> {
             source,
             queue: Queue::new(config.queue_capacity),
             config,
-            lifecycle: Mutex::new(Lifecycle {
-                state: SchedulerState::New,
-                run: CancellationToken::new(),
-                done: CancellationToken::new(),
-                tasks: Vec::new(),
-            }),
+            lifecycle: Mutex::new(Lifecycle::New),
             discovery: Mutex::default(),
         }
     }
@@ -197,23 +381,26 @@ impl<S: CandidateSource> Scheduler<S> {
 
     pub fn start(self: &Arc<Self>, parent: &CancellationToken) -> Result<(), CollectError> {
         let mut lifecycle = lock(&self.lifecycle);
-        if lifecycle.state != SchedulerState::New {
+        if !matches!(*lifecycle, Lifecycle::New) {
             return Err(invariant("start lease scheduler: instance is not NEW"));
         }
         let run = parent.child_token();
-        lifecycle.state = SchedulerState::Running;
-        lifecycle.run = run.clone();
+        let done = CancellationToken::new();
         let observers = self.executor.observers();
         let workers = observers.tracker.start_workers(self.config.workers as u64);
         let mut tasks = JoinSet::new();
+        let mut handles = Vec::with_capacity(self.config.workers + 2);
         for _ in 0..self.config.workers {
-            let task = tasks.spawn(Arc::clone(self).work(run.clone()));
-            lifecycle.tasks.push(task);
+            handles.push(tasks.spawn(Arc::clone(self).work(run.clone())));
         }
-        let discovery = tasks.spawn(Arc::clone(self).discover(run.clone()));
-        let fatal = tasks.spawn(Arc::clone(self).watch_fatal(run));
-        lifecycle.tasks.extend([discovery, fatal]);
-        tokio::spawn(Arc::clone(self).join(tasks, lifecycle.done.clone(), workers));
+        handles.push(tasks.spawn(Arc::clone(self).discover(run.clone())));
+        handles.push(tasks.spawn(Arc::clone(self).watch_fatal(run.clone())));
+        *lifecycle = Lifecycle::Running {
+            run,
+            done: done.clone(),
+            tasks: handles.into(),
+        };
+        tokio::spawn(Arc::clone(self).join(tasks, done, workers));
         Ok(())
     }
 
@@ -222,7 +409,7 @@ impl<S: CandidateSource> Scheduler<S> {
     }
 
     pub fn snapshot(&self) -> SchedulerSnapshot {
-        let state = lock(&self.lifecycle).state;
+        let state = lock(&self.lifecycle).state();
         let (queue_depth, oldest_queue_age) = self.queue.depth(Instant::now());
         let discovery = lock(&self.discovery);
         SchedulerSnapshot {
@@ -237,11 +424,7 @@ impl<S: CandidateSource> Scheduler<S> {
     }
 
     fn halt(&self) {
-        let mut lifecycle = lock(&self.lifecycle);
-        if lifecycle.state == SchedulerState::Running {
-            lifecycle.state = SchedulerState::Stopping;
-        }
-        lifecycle.run.cancel();
+        lock(&self.lifecycle).halt();
     }
 
     async fn watch_fatal(self: Arc<Self>, run: CancellationToken) {
@@ -268,7 +451,7 @@ impl<S: CandidateSource> Scheduler<S> {
         for _ in 0..self.queue.drain() {
             observers.totals.record_discard(DiscardReason::Shutdown);
         }
-        lock(&self.lifecycle).state = SchedulerState::Stopped;
+        lock(&self.lifecycle).finish();
         done.cancel();
     }
 

@@ -13,6 +13,7 @@ mod worker;
 mod tests;
 
 use std::fmt;
+use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -27,7 +28,7 @@ pub use retirement::RetireError;
 pub use server::ServeError;
 pub use worker::StartupError;
 
-use worker::Worker;
+use worker::{Worker, WorkerDiagnostics};
 
 pub const PROTOCOL_VERSION: i64 = 2;
 const OPERATION_LIMIT: Duration = Duration::from_secs(8);
@@ -100,6 +101,7 @@ struct Inner {
     retired: OnceCell<Result<(), RetireError>>,
     closed: CancellationToken,
     connections: TaskTracker,
+    stderr: crate::Stderr,
 }
 
 #[derive(Default)]
@@ -111,6 +113,7 @@ struct Shared {
     lease: Option<AbortHandle>,
     retiring: bool,
     exit_reason: Option<ExitReason>,
+    diagnostics: Option<WorkerDiagnostics>,
 }
 
 impl Shared {
@@ -126,6 +129,10 @@ impl Shared {
 
 impl Broker {
     pub fn new(revision: &str, node: &str, script: &str) -> Self {
+        Self::with_stderr(revision, node, script, Arc::new(Mutex::new(io::stderr())))
+    }
+
+    pub fn with_stderr(revision: &str, node: &str, script: &str, stderr: crate::Stderr) -> Self {
         Self {
             inner: Arc::new(Inner {
                 generation: uuid::Uuid::new_v4().to_string(),
@@ -139,6 +146,7 @@ impl Broker {
                 retired: OnceCell::new(),
                 closed: CancellationToken::new(),
                 connections: TaskTracker::new(),
+                stderr,
             }),
         }
     }
@@ -149,6 +157,11 @@ impl Broker {
 
     pub fn exit_reason(&self) -> Option<ExitReason> {
         self.lock().exit_reason
+    }
+
+    #[cfg(test)]
+    fn worker_diagnostics(&self) -> Option<WorkerDiagnostics> {
+        self.lock().diagnostics.clone()
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {

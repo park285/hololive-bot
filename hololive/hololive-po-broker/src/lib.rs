@@ -205,7 +205,7 @@ impl ExitReporter {
     }
 }
 
-fn write_line(stderr: &Stderr, line: &str) {
+pub(crate) fn write_line(stderr: &Stderr, line: &str) {
     let _ = stderr
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -224,7 +224,7 @@ async fn serve(
     inherited: Option<io::Result<StdUnixListener>>,
     stderr: &Stderr,
 ) -> u8 {
-    let broker = Broker::new(REVISION, &options.node, &options.worker);
+    let broker = Broker::with_stderr(REVISION, &options.node, &options.worker, Arc::clone(stderr));
     let reporter = Arc::new(ExitReporter::new(broker.generation(), Arc::clone(stderr)));
     let Ok(watcher) = signals::watch(Arc::clone(&reporter), broker.clone()) else {
         return FAILURE;
