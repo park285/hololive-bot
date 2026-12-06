@@ -57,10 +57,7 @@ pub async fn celebrations_in_month(
         .await
         .map_err(Error::Query)?;
     let rows = lease
-        .query(
-            &statement(),
-            &[&Numeric(i64::from(month)), &Numeric(i64::from(year))],
-        )
+        .query(&statement(), &[&i32::from(month), &year])
         .await
         .map_err(Error::Query)?;
     rows.iter()
@@ -82,39 +79,4 @@ pub async fn celebrations_in_month(
             })
         })
         .collect()
-}
-
-#[derive(Debug)]
-struct Numeric(i64);
-
-impl tokio_postgres::types::ToSql for Numeric {
-    fn to_sql(
-        &self,
-        _: &tokio_postgres::types::Type,
-        out: &mut bytes::BytesMut,
-    ) -> Result<tokio_postgres::types::IsNull, Box<dyn std::error::Error + Sync + Send>> {
-        let mut groups = Vec::new();
-        let mut rest = self.0.unsigned_abs();
-        while rest > 0 {
-            groups.push(i16::try_from(rest % 10_000)?);
-            rest /= 10_000;
-        }
-        groups.reverse();
-        let count = i16::try_from(groups.len())?;
-        let sign: u16 = if self.0 < 0 { 0x4000 } else { 0 };
-        bytes::BufMut::put_i16(out, count);
-        bytes::BufMut::put_i16(out, count.saturating_sub(1));
-        bytes::BufMut::put_u16(out, sign);
-        bytes::BufMut::put_u16(out, 0);
-        for group in groups {
-            bytes::BufMut::put_i16(out, group);
-        }
-        Ok(tokio_postgres::types::IsNull::No)
-    }
-
-    fn accepts(ty: &tokio_postgres::types::Type) -> bool {
-        *ty == tokio_postgres::types::Type::NUMERIC
-    }
-
-    tokio_postgres::types::to_sql_checked!();
 }

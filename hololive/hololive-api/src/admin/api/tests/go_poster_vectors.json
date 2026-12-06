@@ -1,0 +1,164 @@
+[
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/summary",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"pendingCount\":1,\"latestCandidateId\":\"102\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/101",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"id\":\"101\",\"channelId\":\"UCROQtXcp2loQEmvpe5rhJzQ\",\"postUrl\":\"https://x.com/i/status/101\",\"imageUrl\":\"https://pbs.twimg.com/media/a.jpg?name=orig\",\"postedAt\":\"2026-11-09T03:00:00Z\",\"textExcerpt\":\"週間スケジュール\",\"reviewStatus\":\"confirmed\",\"weekStart\":\"2026-11-09\",\"weekEnd\":\"2026-11-15\",\"reviewedAt\":\"2026-12-06T01:20:43Z\",\"reviewedBy\":\"admin\",\"reviewRequestReason\":\"\",\"revision\":\"2\",\"createdAt\":\"2026-12-06T01:20:43Z\",\"updatedAt\":\"2026-12-06T01:20:43Z\",\"rowsStatus\":\"succeeded\",\"rowsError\":\"\",\"rowsExtractedAt\":\"2026-11-09T04:00:00Z\",\"rowsCount\":0}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/102",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"id\":\"102\",\"channelId\":\"UCROQtXcp2loQEmvpe5rhJzQ\",\"postUrl\":\"https://x.com/i/status/102\",\"imageUrl\":\"https://pbs.twimg.com/media/a.jpg?name=orig\",\"postedAt\":\"2026-11-15T03:00:00Z\",\"textExcerpt\":\"週間スケジュール\",\"reviewStatus\":\"pending_review\",\"weekStart\":null,\"weekEnd\":null,\"reviewedAt\":null,\"reviewedBy\":\"\",\"reviewRequestReason\":\"\",\"revision\":\"1\",\"createdAt\":\"2026-12-06T01:20:43Z\",\"updatedAt\":\"2026-12-06T01:20:43Z\",\"rowsStatus\":\"pending\",\"rowsError\":\"\",\"rowsExtractedAt\":null,\"rowsCount\":0}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters?status=confirmed",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"posters\":[{\"id\":\"101\",\"channelId\":\"UCROQtXcp2loQEmvpe5rhJzQ\",\"postUrl\":\"https://x.com/i/status/101\",\"imageUrl\":\"https://pbs.twimg.com/media/a.jpg?name=orig\",\"postedAt\":\"2026-11-09T03:00:00Z\",\"textExcerpt\":\"週間スケジュール\",\"reviewStatus\":\"confirmed\",\"weekStart\":\"2026-11-09\",\"weekEnd\":\"2026-11-15\",\"reviewedAt\":\"2026-12-06T01:20:43Z\",\"reviewedBy\":\"admin\",\"reviewRequestReason\":\"\",\"revision\":\"2\",\"createdAt\":\"2026-12-06T01:20:43Z\",\"updatedAt\":\"2026-12-06T01:20:43Z\",\"rowsStatus\":\"succeeded\",\"rowsError\":\"\",\"rowsExtractedAt\":\"2026-11-09T04:00:00Z\",\"rowsCount\":0}]}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters?status=unreviewed",
+  "body": null,
+  "status": 400,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"error\":\"status must be one review status\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters?status=confirmed&weekStart=2026-11-09",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"posters\":[{\"id\":\"101\",\"channelId\":\"UCROQtXcp2loQEmvpe5rhJzQ\",\"postUrl\":\"https://x.com/i/status/101\",\"imageUrl\":\"https://pbs.twimg.com/media/a.jpg?name=orig\",\"postedAt\":\"2026-11-09T03:00:00Z\",\"textExcerpt\":\"週間スケジュール\",\"reviewStatus\":\"confirmed\",\"weekStart\":\"2026-11-09\",\"weekEnd\":\"2026-11-15\",\"reviewedAt\":\"2026-12-06T01:20:43Z\",\"reviewedBy\":\"admin\",\"reviewRequestReason\":\"\",\"revision\":\"2\",\"createdAt\":\"2026-12-06T01:20:43Z\",\"updatedAt\":\"2026-12-06T01:20:43Z\",\"rowsStatus\":\"succeeded\",\"rowsError\":\"\",\"rowsExtractedAt\":\"2026-11-09T04:00:00Z\",\"rowsCount\":0}]}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/101/changes",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"posts\":[]}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/101/rows",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"id\":\"101\",\"today\":\"2026-03-06\",\"rowsExtractedAt\":\"2026-11-09T04:00:00Z\",\"rowsDayShift\":0,\"publishStart\":\"2026-11-09\",\"publishEnd\":\"2026-11-15\",\"publishedToday\":false,\"todayPosterId\":null,\"updatedAt\":\"2026-11-09T04:00:00Z\",\"slots\":[]}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/102/rows",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"id\":\"102\",\"today\":\"2026-03-06\",\"rowsExtractedAt\":null,\"rowsDayShift\":0,\"publishStart\":null,\"publishEnd\":null,\"publishedToday\":false,\"todayPosterId\":null,\"updatedAt\":null,\"slots\":[]}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/101/week",
+  "body": "{\"expectedRevision\":\"1\",\"weekStart\":\"2026-11-10\",\"weekEnd\":\"2026-11-16\"}",
+  "status": 409,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"error\":\"schedule poster changed; refresh before retrying\",\"code\":\"revision_conflict\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/101/week",
+  "body": "{\"expectedRevision\":\"9\",\"weekStart\":\"2026-11-10\",\"weekEnd\":\"2026-11-16\"}",
+  "status": 409,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"error\":\"schedule poster changed; refresh before retrying\",\"code\":\"revision_conflict\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/101/week",
+  "body": "{\"expectedRevision\":\"2\",\"weekStart\":\"2026-11-10\",\"weekEnd\":\"2026-11-30\"}",
+  "status": 409,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"error\":\"week must span at most 7 days within 7 days of the post\",\"code\":\"invalid_week\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/101/rows",
+  "body": "{\"expectedRevision\":\"2\"}",
+  "status": 409,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"error\":\"schedule poster state does not allow this change\",\"code\":\"invalid_state\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/102/confirm",
+  "body": "{\"expectedRevision\":\"1\",\"weekStart\":\"2026-11-16\",\"weekEnd\":\"2026-11-22\"}",
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"revision\":\"2\",\"id\":\"102\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/102/reject",
+  "body": "{\"expectedRevision\":\"1\"}",
+  "status": 409,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"error\":\"schedule poster changed; refresh before retrying\",\"code\":\"revision_conflict\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/102",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"id\":\"102\",\"channelId\":\"UCROQtXcp2loQEmvpe5rhJzQ\",\"postUrl\":\"https://x.com/i/status/102\",\"imageUrl\":\"https://pbs.twimg.com/media/a.jpg?name=orig\",\"postedAt\":\"2026-11-15T03:00:00Z\",\"textExcerpt\":\"週間スケジュール\",\"reviewStatus\":\"confirmed\",\"weekStart\":\"2026-11-16\",\"weekEnd\":\"2026-11-22\",\"reviewedAt\":\"2026-12-06T01:20:43Z\",\"reviewedBy\":\"admin\",\"reviewRequestReason\":\"\",\"revision\":\"2\",\"createdAt\":\"2026-12-06T01:20:43Z\",\"updatedAt\":\"2026-12-06T01:20:43Z\",\"rowsStatus\":\"pending\",\"rowsError\":\"\",\"rowsExtractedAt\":null,\"rowsCount\":0}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/101/changes/revoke",
+  "body": "{\"postId\":\"5\"}",
+  "status": 404,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"error\":\"schedule poster not found\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/101",
+  "body": null,
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "cache": "",
+  "response": "{\"id\":\"101\",\"channelId\":\"UCROQtXcp2loQEmvpe5rhJzQ\",\"postUrl\":\"https://x.com/i/status/101\",\"imageUrl\":\"https://pbs.twimg.com/media/a.jpg?name=orig\",\"postedAt\":\"2026-11-09T03:00:00Z\",\"textExcerpt\":\"週間スケジュール\",\"reviewStatus\":\"confirmed\",\"weekStart\":\"2026-11-09\",\"weekEnd\":\"2026-11-15\",\"reviewedAt\":\"2026-12-06T01:20:43Z\",\"reviewedBy\":\"admin\",\"reviewRequestReason\":\"\",\"revision\":\"2\",\"createdAt\":\"2026-12-06T01:20:43Z\",\"updatedAt\":\"2026-12-06T01:20:43Z\",\"rowsStatus\":\"succeeded\",\"rowsError\":\"\",\"rowsExtractedAt\":\"2026-11-09T04:00:00Z\",\"rowsCount\":0}"
+ }
+]

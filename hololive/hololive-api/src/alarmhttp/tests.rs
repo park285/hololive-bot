@@ -26,22 +26,22 @@ use super::{Advance, Client, Error, Trust};
 const KEY: &str = "alarm-key";
 
 #[derive(Clone, Debug)]
-struct Seen {
-    method: String,
-    path: String,
-    key: String,
-    content_type: String,
-    body: String,
+pub struct Seen {
+    pub method: String,
+    pub path: String,
+    pub key: String,
+    pub content_type: String,
+    pub body: String,
 }
 
-type Log = Arc<Mutex<Vec<Seen>>>;
+pub type Log = Arc<Mutex<Vec<Seen>>>;
 type Replies = Arc<HashMap<&'static str, (u16, &'static str)>>;
 
-struct Fixture {
-    _directory: TempDir,
-    running: Running,
-    client: Client,
-    log: Log,
+pub struct Fixture {
+    pub directory: TempDir,
+    pub running: Running,
+    pub client: Client,
+    pub log: Log,
 }
 
 fn write(directory: &TempDir, name: &str, contents: &str) -> PathBuf {
@@ -112,9 +112,9 @@ fn routes(log: &Log, replies: Replies) -> Extra {
     })
 }
 
-type Script = (&'static str, u16, &'static str);
+pub type Script = (&'static str, u16, &'static str);
 
-fn fixture(replies: &[Script]) -> Fixture {
+pub fn fixture(replies: &[Script]) -> Fixture {
     let directory = tempfile::tempdir().expect("tempdir");
     let (ca, cert, key) = identity(&directory);
     let settings = ServerSettings {
@@ -152,7 +152,7 @@ fn fixture(replies: &[Script]) -> Fixture {
     };
     let client = Client::connect(&base, &format!(" {KEY} "), trust).expect("client");
     Fixture {
-        _directory: directory,
+        directory,
         running,
         client,
         log,
@@ -160,14 +160,14 @@ fn fixture(replies: &[Script]) -> Fixture {
 }
 
 impl Fixture {
-    fn seen(&self) -> Vec<Seen> {
+    pub fn seen(&self) -> Vec<Seen> {
         self.log
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    async fn stop(self) {
+    pub async fn stop(self) {
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
         self.running.shutdown(deadline).await.expect("shutdown");
     }

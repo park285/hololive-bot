@@ -16,8 +16,8 @@ use super::sql::{
 };
 use super::templates::template;
 use super::types::{
-    Card, CardRequest, ChangeTarget, NoticeKind, PendingRows, PosterSchedule, PublishedSchedule,
-    Row, RowStatus, Slot, Term, Week,
+    Card, CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule,
+    PublishedSchedule, Row, RowStatus, Slot, Term, Week,
 };
 use super::{Error, Store, apply_changes, begin, db, finish, list_limit, read_only};
 
@@ -179,16 +179,7 @@ impl PublishedSchedule {
     }
 
     pub fn updated_at(&self) -> OffsetDateTime {
-        let edits = self.rows.iter().filter_map(|row| row.edited_at);
-        let changes = self
-            .changes
-            .iter()
-            .filter(|change| change.kind.applied())
-            .flat_map(|change| [change.recorded_at, change.edited_at])
-            .flatten();
-        edits
-            .chain(changes)
-            .fold(self.extracted_at, OffsetDateTime::max)
+        latest_edit(self.extracted_at, &self.rows, &self.changes)
     }
 }
 
@@ -196,6 +187,21 @@ impl PosterSchedule {
     pub fn slots(&self) -> Vec<Slot> {
         apply_changes(&self.rows, &self.changes)
     }
+
+    pub fn updated_at(&self) -> Option<OffsetDateTime> {
+        self.extracted_at
+            .map(|extracted_at| latest_edit(extracted_at, &self.rows, &self.changes))
+    }
+}
+
+fn latest_edit(extracted_at: OffsetDateTime, rows: &[Row], changes: &[Change]) -> OffsetDateTime {
+    let edits = rows.iter().filter_map(|row| row.edited_at);
+    let changes = changes
+        .iter()
+        .filter(|change| change.kind.applied())
+        .flat_map(|change| [change.recorded_at, change.edited_at])
+        .flatten();
+    edits.chain(changes).fold(extracted_at, OffsetDateTime::max)
 }
 
 fn list(columns: &Columns<'_>, index: usize) -> Result<Vec<String>, Error> {

@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const API_KEY: &str = "x-api-key";

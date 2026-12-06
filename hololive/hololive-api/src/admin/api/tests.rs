@@ -1,1 +1,9 @@
+mod alarms;
+mod harness;
+mod limit;
+mod posters;
+mod rooms;
+mod router;
+mod sequence;
+mod sessions;
 mod shared;

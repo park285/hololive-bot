@@ -1,0 +1,42 @@
+use hololive_shared::failure;
+use hololive_shared::httpserver::Reply;
+use hololive_shared::member;
+use http::StatusCode;
+use serde::Serialize;
+
+use super::Api;
+use super::reply;
+
+#[derive(Serialize)]
+struct Stats<'a> {
+    status: &'a str,
+    members: i64,
+    alarms: u64,
+    rooms: usize,
+    version: &'a str,
+    uptime: String,
+}
+
+pub(super) async fn handle(api: &Api) -> Reply {
+    let (members, alarms) = tokio::join!(member::count(&api.deps.pool), api.deps.alarms.count());
+    let (members, alarms) = match (members, alarms) {
+        (Ok(members), Ok(alarms)) => (members, alarms),
+        (members, alarms) => {
+            tracing::error!(
+                member_error = %members.err().map_or_else(String::new, |error| failure::render(&error)),
+                alarm_error = %alarms.err().map_or_else(String::new, |error| failure::render(&error)),
+                "failed to collect stats"
+            );
+            return reply::error(StatusCode::INTERNAL_SERVER_ERROR, "failed to collect stats");
+        }
+    };
+    let health = &api.deps.health;
+    reply::ok(&Stats {
+        status: "ok",
+        members,
+        alarms,
+        rooms: api.deps.acl.status().rooms.len(),
+        version: health.version(),
+        uptime: health.uptime(),
+    })
+}

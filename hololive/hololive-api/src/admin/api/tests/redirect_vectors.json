@@ -1,0 +1,416 @@
+[
+ {
+  "method": "GET",
+  "path": "/api/holo/members/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/?a=1&b=%20&c=%3Cx%3E",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members?a=1&b=%20&c=%3Cx%3E",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members?a=1&amp;b=%20&amp;c=%3Cx%3E\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/%6Dembers/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/12/aliases/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/members/12/aliases/",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/members/12/aliases",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/holo/members/12/aliases/",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/members/12/aliases",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/holo/members/12/name/",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/members/12/name",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/5/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters/5",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters/5\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters//",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters/",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters/\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/holo/members/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members//",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members/",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members/\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/calendar/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members/calendar",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members/calendar\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/dispatch/deliveries/7/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/dispatch/deliveries/7",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/dispatch/deliveries/7\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/dispatch/deliveries/7/actions/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/dispatch/deliveries/7/actions",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/dispatch/deliveries/7/actions\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/",
+  "prefix": "/prefix",
+  "status": 301,
+  "location": "/prefix/api/holo/members",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/prefix/api/holo/members\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/",
+  "prefix": "../x//y",
+  "status": 301,
+  "location": "/x/y/api/holo/members",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/x/y/api/holo/members\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/a%3Cb%22/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters/a%3Cb%22",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters/a%3Cb%22\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/%E2%82%AC/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters/%E2%82%AC",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters/%E2%82%AC\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/a%2Fb/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/a+b/?x=%zz",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters/a+b?x=%zz",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters/a+b?x=%zz\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "HEAD",
+  "path": "/api/holo/members/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "OPTIONS",
+  "path": "/api/holo/members/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/holo/members/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/health/",
+  "prefix": "",
+  "status": 301,
+  "location": "/health",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/health\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/metrics/",
+  "prefix": "",
+  "status": 301,
+  "location": "/metrics",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/metrics\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/internal/ready/",
+  "prefix": "",
+  "status": 301,
+  "location": "/internal/ready",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/internal/ready\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/12/schedule-card-template/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members/12/schedule-card-template",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members/12/schedule-card-template\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "PATCH",
+  "path": "/api/holo/members/12/schedule-card-template/",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/members/12/schedule-card-template",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/rooms/delivery-pauses/5/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/holo/rooms/delivery-pauses/5/",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/rooms/delivery-pauses/5",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/holo/rooms/delivery-pauses//",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/rooms/delivery-pauses/",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/Api/holo/members/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/1/aliases",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "//api/holo/members",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "//api/holo/members/",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/5/image/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters/5/image",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters/5/image\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/1/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members/1",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members/1\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/1",
+  "prefix": "",
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/schedule-posters/5/changes/revoke/",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/schedule-posters/5/changes/revoke",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/schedule-posters/5/changes/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/schedule-posters/5/changes",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/schedule-posters/5/changes\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/x-spaces/session/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/x-spaces/session",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/x-spaces/session\">Moved Permanently</a>.\n\n"
+ },
+ {
+  "method": "POST",
+  "path": "/api/holo/names/room/",
+  "prefix": "",
+  "status": 307,
+  "location": "/api/holo/names/room",
+  "content_type": "",
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/holo/members/ab%20c/schedule-card-template/",
+  "prefix": "",
+  "status": 301,
+  "location": "/api/holo/members/ab%20c/schedule-card-template",
+  "content_type": "text/html; charset=utf-8",
+  "body": "<a href=\"/api/holo/members/ab%20c/schedule-card-template\">Moved Permanently</a>.\n\n"
+ }
+]

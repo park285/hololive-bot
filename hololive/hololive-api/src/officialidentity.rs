@@ -50,6 +50,10 @@ impl Directory {
         });
         Ok(roster)
     }
+
+    pub async fn invalidate(&self) {
+        *self.loaded.lock().await = None;
+    }
 }
 
 pub fn format(names: &[String]) -> String {
