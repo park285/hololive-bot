@@ -1,12 +1,12 @@
 use std::f64::consts::{PI, SQRT_2};
 
-use super::canvas::{Canvas, Linear, drop, stop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{
+use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{
     Affine, Arc, Pt, Rect, Shape, Subpath, circle, dash, deg, ellipse, line, mv, outline, place,
     poly, pt, rect, rot, rot_at, xf,
 };
-use super::num::float;
+use crate::draw::num::float;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {

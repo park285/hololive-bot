@@ -41,6 +41,25 @@ impl Valkey {
             .map_err(command("set"))
     }
 
+    pub async fn get_bytes(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        redis::cmd("GET")
+            .arg(key)
+            .query_async(&mut self.connection())
+            .await
+            .map_err(command("get bytes"))
+    }
+
+    pub async fn set_bytes(&self, key: &str, value: &[u8], ttl: Duration) -> Result<(), Error> {
+        redis::cmd("SET")
+            .arg(key)
+            .arg(value)
+            .arg("PX")
+            .arg(millis(ttl))
+            .query_async::<()>(&mut self.connection())
+            .await
+            .map_err(command("set bytes"))
+    }
+
     pub async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<String>>, Error> {
         if keys.is_empty() {
             return Ok(Vec::new());

@@ -2,9 +2,9 @@ use super::Status;
 use super::layout::{
     K_MIN, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, layout_title, time_label,
 };
-use super::num::float;
 use super::prepare::{Day, Slot, fit_folded};
-use super::text::{Fonts, Txt};
+use crate::draw::num::float;
+use crate::draw::text::{Fonts, Txt};
 
 pub struct Cell {
     pub d: Day,

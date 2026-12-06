@@ -1,14 +1,14 @@
 use super::{Style, table};
-use crate::schedulecard::canvas::{Canvas, Linear, drop, stop};
-use crate::schedulecard::color::Rgba;
-use crate::schedulecard::color::{hex, rgba};
-use crate::schedulecard::geom::{Rect, circle, deg, line, place, pt, rect, xf};
+use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::color::Rgba;
+use crate::draw::color::{hex, rgba};
+use crate::draw::geom::{Rect, circle, deg, line, place, pt, rect, xf};
+use crate::draw::text::{Face, center, tracked, txt};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{
     BellInks, EnvelopeStyle, bookmark_ribbon, dots, draw_bell, draw_envelope, draw_leaf_sprig,
     goat_postmark, goat_silhouette, pose,
 };
-use crate::schedulecard::text::{Face, center, tracked, txt};
 use crate::schedulecard::tsuzuri::{COLORS, stamp};
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {

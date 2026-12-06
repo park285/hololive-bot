@@ -1,17 +1,17 @@
-use super::canvas::Stop;
+use crate::draw::canvas::Stop;
 pub mod cyber;
 pub mod hud;
 pub mod pastel;
 
-use super::canvas::{Canvas, Linear, drop, stop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{Arc, Pt, Rect, Shape, circle, dash, deg, line, outline, place, pt, xf};
 use super::layout::{Pill, RowStyle, TimeKind, layout_off, pill, text_struck, time_label};
 use super::prepare::{DOW_EN, Day, View, weekday};
 use super::shapes::{SaturnStyle, crescent, dots, draw_saturn, pose, puffy_star, scallop, sparkle};
 use super::smartrows::{Cell, Spec, fit_rows};
 use super::sopia::{BADGE_R, COLORS, Pal};
-use super::text::{Face, center, left, right, tracked, txt};
+use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{Arc, Pt, Rect, Shape, circle, dash, deg, line, outline, place, pt, xf};
+use crate::draw::text::{Face, center, left, right, tracked, txt};
 use std::f64::consts::PI;
 
 pub struct Style {

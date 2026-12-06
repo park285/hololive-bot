@@ -69,6 +69,18 @@ impl Face {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fallback {
+    ScheduleCard,
+    Calendar,
+}
+
+impl Fallback {
+    const fn slot(self) -> usize {
+        self as usize
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Seg {
     Move(Pt),
@@ -169,7 +181,7 @@ impl OutlinePen for Collect {
 pub struct FontSet {
     faces: Vec<Source>,
     jp: Source,
-    mids: [f64; 8],
+    mids: [[f64; 8]; 2],
 }
 
 #[derive(Debug)]
@@ -180,7 +192,7 @@ pub struct FontError {
 
 impl std::fmt::Display for FontError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "parse schedule card font {}", self.face)
+        write!(f, "parse embedded font {}", self.face)
     }
 }
 
@@ -212,15 +224,33 @@ impl FontSet {
         let mut set = Self {
             faces,
             jp,
-            mids: [0.0; 8],
+            mids: [[0.0; 8]; 2],
         };
-        for f in FACES {
-            set.mids[f.slot()] = set.measure_mid(f);
+        for fb in [Fallback::ScheduleCard, Fallback::Calendar] {
+            for f in FACES {
+                set.mids[fb.slot()][f.slot()] = set.measure_mid(f, fb);
+            }
         }
         Ok(set)
     }
 
-    fn resolve(&self, fc: Face, c: char) -> Glyph {
+    fn resolve(&self, fc: Face, c: char, fb: Fallback) -> Glyph {
+        match fb {
+            Fallback::ScheduleCard => self.resolve_schedule_card(fc, c),
+            Fallback::Calendar => self.resolve_calendar(fc, c),
+        }
+    }
+
+    fn resolve_calendar(&self, fc: Face, c: char) -> Glyph {
+        [fc, Face::XBold, Face::Bold]
+            .iter()
+            .map(|f| &self.faces[f.slot()])
+            .chain(std::iter::once(&self.jp))
+            .find_map(|src| src.lookup(c).map(|gid| src.glyph(gid)))
+            .unwrap_or_default()
+    }
+
+    fn resolve_schedule_card(&self, fc: Face, c: char) -> Glyph {
         let src = if fc != Face::XBold && bold_symbol(c) {
             &self.faces[Face::Bold.slot()]
         } else {
@@ -239,10 +269,10 @@ impl FontSet {
         self.jp.lookup(c).is_some() || self.faces.iter().any(|f| f.lookup(c).is_some())
     }
 
-    fn measure_mid(&self, fc: Face) -> f64 {
+    fn measure_mid(&self, fc: Face, fb: Fallback) -> f64 {
         let (mut sum, mut n) = (0.0, 0);
         for c in ['0', '한'] {
-            let (top, bot) = y_extent(&self.resolve(fc, c));
+            let (top, bot) = y_extent(&self.resolve(fc, c, fb));
             if !top.is_infinite() {
                 sum -= f64::midpoint(top, bot);
                 n += 1;
@@ -301,13 +331,15 @@ type GlyphCache = RefCell<HashMap<(Face, char), Rc<Glyph>>>;
 
 pub struct Fonts<'r> {
     set: &'r FontSet,
+    fallback: Fallback,
     cache: GlyphCache,
 }
 
 impl<'r> Fonts<'r> {
-    pub fn new(set: &'r FontSet) -> Self {
+    pub fn new(set: &'r FontSet, fallback: Fallback) -> Self {
         Self {
             set,
+            fallback,
             cache: RefCell::new(HashMap::new()),
         }
     }
@@ -320,7 +352,7 @@ impl<'r> Fonts<'r> {
         if let Some(g) = self.cache.borrow().get(&(fc, c)) {
             return Rc::clone(g);
         }
-        let g = Rc::new(self.set.resolve(fc, c));
+        let g = Rc::new(self.set.resolve(fc, c, self.fallback));
         self.cache.borrow_mut().insert((fc, c), Rc::clone(&g));
         g
     }
@@ -342,7 +374,7 @@ impl<'r> Fonts<'r> {
     }
 
     pub const fn mid(&self, t: Txt) -> f64 {
-        self.set.mids[t.face.slot()] * t.size
+        self.set.mids[self.fallback.slot()][t.face.slot()] * t.size
     }
 
     pub fn fit_size(&self, mut t: Txt, s: &str, bounds: (f64, f64)) -> Txt {

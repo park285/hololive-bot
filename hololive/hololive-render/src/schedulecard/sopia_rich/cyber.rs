@@ -1,12 +1,12 @@
 use super::ring_grad;
 use super::{P, Style, WHITE, antenna_pin, signal_bars, table};
-use crate::schedulecard::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
-use crate::schedulecard::color::{Rgba, hex, rgba};
-use crate::schedulecard::geom::{Rect, circle, deg, poly, pt, rect};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{Rect, circle, deg, poly, pt, rect};
+use crate::draw::text::{Face, tracked};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{dots, draw_rocket, draw_saturn, pose, puffy_star, stripes};
 use crate::schedulecard::sopia::name as sopia_name;
-use crate::schedulecard::text::{Face, tracked};
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
     let (w, h) = (c.w, c.h);

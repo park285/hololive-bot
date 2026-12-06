@@ -1,19 +1,19 @@
 use std::f64::consts::PI;
 
-use super::Photo;
-use super::canvas::{Canvas, Linear, Tint, Vignette, drop, stop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{
-    Pt, Rect, Shape, circle, dash, deg, line, outline, place, poly, pt, rect, rot_at, xf,
-};
 use super::layout::{
     K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, layout_off, layout_title,
     pill, text_struck, time_label,
 };
-use super::num::float;
 use super::prepare::{DOW_EN, Day, Slot, View, fit_folded, weekday};
 use super::shapes::{dots, paw_unit, shield_unit, stripes};
-use super::text::{Face, Fonts, center, left, right, tracked, txt};
+use crate::Photo;
+use crate::draw::canvas::{Canvas, Linear, Tint, Vignette, drop, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{
+    Pt, Rect, Shape, circle, dash, deg, line, outline, place, poly, pt, rect, rot_at, xf,
+};
+use crate::draw::num::float;
+use crate::draw::text::{Face, Fonts, center, left, right, tracked, txt};
 
 pub struct Pal {
     pub ink: Rgba,

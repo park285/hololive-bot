@@ -4,9 +4,9 @@ use time::Date;
 
 use super::Status;
 use super::layout::{TimeKind, time_label};
-use super::num::float;
 use super::prepare::{DAYS_PER_WEEK, Day, Slot};
-use super::text::{Face, Fonts, Txt, txt};
+use crate::draw::num::float;
+use crate::draw::text::{Face, Fonts, Txt, txt};
 
 pub const TOP: f64 = 247.0;
 pub const BOTTOM: f64 = 1386.0;

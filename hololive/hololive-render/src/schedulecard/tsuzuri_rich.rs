@@ -3,14 +3,14 @@ pub mod diary;
 pub mod royal;
 
 use super::Status;
-use super::canvas::{Canvas, drop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{Pt, Rect, Shape, circle, dash, deg, line, pt};
 use super::layout::{RowStyle, TimeKind, layout_off, mark_band, mark_ink, text_struck, time_label};
 use super::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use super::shapes::{EnvelopeStyle, crescent, draw_envelope, heart, pose};
 use super::smartrows::{Cell, Spec, fit_rows};
-use super::text::{Face, center, left, right, tracked, txt};
+use crate::draw::canvas::{Canvas, drop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{Pt, Rect, Shape, circle, dash, deg, line, pt};
+use crate::draw::text::{Face, center, left, right, tracked, txt};
 
 pub struct Style {
     pub row_fill: Rgba,

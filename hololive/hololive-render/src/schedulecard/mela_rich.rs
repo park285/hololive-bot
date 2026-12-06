@@ -3,16 +3,16 @@ pub mod hikeshi;
 pub mod shrine;
 
 use super::Status;
-use super::canvas::{Canvas, Linear, stop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{
-    Affine, Pt, Rect, Shape, circle, dash, deg, line, mv, outline, place, poly, pt, rect, xf,
-};
 use super::layout::{TimeKind, layout_off, mark_ink, time_label};
 use super::mela::{PLATE_W, lines, off_text_w, tag_size, title};
 use super::prepare::{DOW_KO, Day, Slot, View, fit_folded, weekday};
 use super::shapes::{checker, draw_flame, pose, puffy_star, rounded_diamond, seigaiha, sparkle};
-use super::text::{Face, center, right, tracked, txt};
+use crate::draw::canvas::{Canvas, Linear, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{
+    Affine, Pt, Rect, Shape, circle, dash, deg, line, mv, outline, place, poly, pt, rect, xf,
+};
+use crate::draw::text::{Face, center, right, tracked, txt};
 use std::f64::consts::PI;
 
 pub struct Style {

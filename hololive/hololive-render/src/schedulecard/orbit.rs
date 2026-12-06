@@ -1,20 +1,20 @@
 use std::f64::consts::PI;
 
 use super::Status;
-use super::canvas::{Canvas, Medallion, PreparedPhoto, Tint};
-use super::color::{Rgba, hex, mix, rgba};
-use super::geom::{Arc, Rect, Shape, circle, dash, line, mv, place, rect, xf};
-use super::image::{IRect, Image};
 use super::layout::{Span, TimeKind, mark_band, mark_ink, strike, text_struck};
-use super::num::{ceil, float, round, trunc};
 use super::orbit_layout::{
     BOTTOM, CLOCK_TEXT, DETAIL_LH, DETAIL_TEXT, Group, Page, RIGHT, Row, TITLE_LH, TITLE_TEXT,
     TITLE_X, TOP,
 };
 use super::prepare::{DOW_KO, View, weekday};
-use super::resample::approx_bilinear;
 use super::shapes::sparkle;
-use super::text::{Face, center, left, right, txt};
+use crate::draw::canvas::{Canvas, Medallion, PreparedPhoto, Tint};
+use crate::draw::color::{Rgba, hex, mix, rgba};
+use crate::draw::geom::{Arc, Rect, Shape, circle, dash, line, mv, place, rect, xf};
+use crate::draw::image::{IRect, Image};
+use crate::draw::num::{ceil, float, round, trunc};
+use crate::draw::resample::approx_bilinear;
+use crate::draw::text::{Face, center, left, right, txt};
 
 const WHITE: Rgba = hex(0xFAF7FF);
 const GOLD: Rgba = hex(0xFFF17D);
