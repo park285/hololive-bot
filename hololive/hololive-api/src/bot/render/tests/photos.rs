@@ -18,6 +18,10 @@ async fn fetch_requests_the_high_resolution_thumbnail() {
         server.traffic.paths(),
         ["/avatar=s1024-c-k-c0x00ffffff-no-rj"]
     );
+    assert_eq!(
+        server.traffic.user_agents(),
+        [hololive_shared::useragent::KAKAOTALK_ANDROID]
+    );
 }
 
 #[tokio::test]

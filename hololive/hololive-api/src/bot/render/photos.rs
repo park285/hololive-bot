@@ -6,8 +6,9 @@ use std::time::Duration;
 use hololive_render::Photo;
 use hololive_render::decode::{self, ContentTypeError, DecodeError, Format, MAX_ENCODED_BYTES};
 use hololive_shared::panicguard;
+use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use reqwest::Url;
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{CONTENT_TYPE, USER_AGENT};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -169,6 +170,7 @@ impl Photos {
             .client
             .get(&target)
             .map_err(FetchError::Url)?
+            .header(USER_AGENT, KAKAOTALK_ANDROID)
             .send()
             .await
             .map_err(FetchError::Request)?;

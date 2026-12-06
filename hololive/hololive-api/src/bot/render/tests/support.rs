@@ -427,6 +427,7 @@ pub(super) type Route = Arc<dyn Fn(&str) -> Reply + Send + Sync>;
 #[derive(Default)]
 pub(super) struct Traffic {
     pub(super) paths: Mutex<Vec<String>>,
+    pub(super) user_agents: Mutex<Vec<String>>,
     in_flight: AtomicUsize,
     pub(super) max_in_flight: AtomicUsize,
     pub(super) hold: Option<Hold>,
@@ -471,6 +472,13 @@ impl Traffic {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    pub(super) fn user_agents(&self) -> Vec<String> {
+        self.user_agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
 pub(super) struct PhotoServer {
@@ -506,7 +514,7 @@ impl PhotoServer {
     }
 }
 
-async fn read_path(stream: &mut TcpStream) -> Option<String> {
+async fn read_request(stream: &mut TcpStream) -> Option<(String, Option<String>)> {
     let mut head = Vec::new();
     let mut buf = [0_u8; 1024];
     while !head.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -516,7 +524,13 @@ async fn read_path(stream: &mut TcpStream) -> Option<String> {
         }
     }
     let head = String::from_utf8_lossy(&head).into_owned();
-    head.split(' ').nth(1).map(str::to_owned)
+    let path = head.split(' ').nth(1).map(str::to_owned)?;
+    let ua = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("user-agent")
+            .then(|| value.trim().to_owned())
+    });
+    Some((path, ua))
 }
 
 fn response(reply: Reply) -> Vec<u8> {
@@ -542,11 +556,17 @@ async fn serve(listener: TcpListener, route: Route, traffic: Arc<Traffic>) {
 }
 
 impl Traffic {
-    async fn enter(&self, path: &str) {
+    async fn enter(&self, path: &str, user_agent: Option<String>) {
         self.paths
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(path.to_owned());
+        if let Some(ua) = user_agent {
+            self.user_agents
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(ua);
+        }
         let current = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_in_flight.fetch_max(current, Ordering::SeqCst);
         if let Some(hold) = self.hold.as_ref().filter(|h| path.starts_with(h.prefix)) {
@@ -560,10 +580,10 @@ impl Traffic {
 }
 
 async fn answer(mut stream: TcpStream, route: &Route, traffic: &Traffic) {
-    let Some(path) = read_path(&mut stream).await else {
+    let Some((path, ua)) = read_request(&mut stream).await else {
         return;
     };
-    traffic.enter(&path).await;
+    traffic.enter(&path, ua).await;
     let reply = route(&path);
     match &reply {
         Reply::Hang => std::future::pending::<()>().await,
