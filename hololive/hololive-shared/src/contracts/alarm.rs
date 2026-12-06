@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::rfc3339::Timestamp;
@@ -30,7 +32,7 @@ impl GradeRegion {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventGradeRequest {
     #[serde(default)]
@@ -49,7 +51,7 @@ impl EventGradeRequest {
             .filter(Self::valid)
     }
 
-    fn valid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         self.score > 0 && grade_identity(&self.room_id) && grade_identity(&self.user_id)
     }
 }
@@ -122,23 +124,31 @@ impl Serialize for EventGradeResponse {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Envelope<'a, T> {
     pub success: bool,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub error: &'a str,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub message: &'a str,
+    #[serde(default, borrow, skip_serializing_if = "blank")]
+    pub error: Cow<'a, str>,
+    #[serde(default, borrow, skip_serializing_if = "blank")]
+    pub message: Cow<'a, str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<T>,
+}
+
+#[expect(
+    clippy::ptr_arg,
+    reason = "serde skip_serializing_if passes the field itself by reference"
+)]
+fn blank(text: &Cow<'_, str>) -> bool {
+    text.is_empty()
 }
 
 impl<T> Envelope<'_, T> {
     pub const fn ok(data: T) -> Self {
         Self {
             success: true,
-            error: "",
-            message: "",
+            error: Cow::Borrowed(""),
+            message: Cow::Borrowed(""),
             data: Some(data),
         }
     }
@@ -148,9 +158,66 @@ impl<'a> Envelope<'a, ()> {
     pub const fn failure(error: &'a str, message: &'a str) -> Self {
         Self {
             success: false,
-            error,
-            message,
+            error: Cow::Borrowed(error),
+            message: Cow::Borrowed(message),
             data: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GradeEnvelope {
+    success: bool,
+    #[serde(default, rename = "error")]
+    _error: String,
+    #[serde(default, rename = "message")]
+    _message: String,
+    #[serde(default)]
+    data: Option<GradeWire>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GradeWire {
+    status: String,
+    region: GradeRegion,
+    #[serde(default)]
+    event_type: String,
+    #[serde(default)]
+    ends_at: Option<Timestamp>,
+    #[serde(default)]
+    reveals_at: Option<Timestamp>,
+}
+
+impl EventGradeResponse {
+    pub fn decode(bytes: &[u8], region: GradeRegion) -> Option<Self> {
+        let envelope: GradeEnvelope = crate::strictjson::decode(bytes).ok()?;
+        let wire = envelope.data.filter(|_| envelope.success)?;
+        if wire.region != region {
+            return None;
+        }
+        let zero = |at: Option<Timestamp>| at.is_none_or(|at| at == Timestamp::default());
+        match wire.status.as_str() {
+            "unavailable"
+                if wire.event_type.is_empty() && zero(wire.ends_at) && zero(wire.reveals_at) =>
+            {
+                Some(Self::Unavailable { region })
+            }
+            "registered" => {
+                let event_type = EventType::parse(&wire.event_type)?;
+                let ends_at = wire.ends_at.filter(|at| !zero(Some(*at)))?;
+                let reveals_at = wire.reveals_at?;
+                (reveals_at.get() >= ends_at.get()).then_some(Self::Registered {
+                    region,
+                    window: Window {
+                        event_type,
+                        ends_at,
+                        reveals_at,
+                    },
+                })
+            }
+            _ => None,
         }
     }
 }

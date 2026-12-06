@@ -9,8 +9,11 @@ use iris_client::{Client, RoomSummary};
 
 use crate::postgres::{self, Pool, Querier, Statement};
 
+mod pause;
 #[cfg(test)]
 mod tests;
+
+pub use pause::{DeliveryPause, DeliveryPauses};
 
 const GET: Statement = Statement::asset(include_str!("kakaoroom/queries/get.sql"));
 const UPSERT: Statement = Statement::asset(include_str!("kakaoroom/queries/upsert.sql"));
@@ -258,8 +261,7 @@ impl<L: RoomLister> Catalog<L> {
     }
 
     async fn resume(&self, room_id: &str) -> Result<bool, postgres::Error> {
-        let lease = self.pool.acquire_until(Instant::now() + DEADLINE).await?;
-        Ok(lease.query_opt(&RESUME, &[&room_id]).await?.is_some())
+        pause::resume(&self.pool, room_id).await
     }
 
     fn remember(&self, facts: Facts) {

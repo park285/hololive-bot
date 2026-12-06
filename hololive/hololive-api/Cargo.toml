@@ -22,6 +22,7 @@ hololive-render.workspace = true
 hololive-shared.workspace = true
 icu_normalizer.workspace = true
 iris-client.workspace = true
+iris-h3.workspace = true
 kakaoformat.workspace = true
 http.workspace = true
 regex.workspace = true
@@ -46,6 +47,7 @@ hololive-dbtest.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
+rcgen.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 

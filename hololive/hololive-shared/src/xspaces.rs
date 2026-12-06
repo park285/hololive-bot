@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use crate::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement};
 use crate::secret::Secret;
@@ -15,6 +16,7 @@ mod tests;
 pub use cipher::{Cipher, SealError};
 pub use key::KeyError;
 
+const STATUS: Statement = Statement::asset(include_str!("xspaces/queries/status.sql"));
 const SNAPSHOT: Statement = Statement::asset(include_str!("xspaces/queries/snapshot.sql"));
 const SUBMIT: Statement = Statement::asset(include_str!("xspaces/queries/submit.sql"));
 const PROMOTE: Statement = Statement::asset(include_str!("xspaces/queries/promote.sql"));
@@ -220,6 +222,50 @@ impl From<SealError> for Error {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub available: bool,
+    pub revision: String,
+    pub state: String,
+    pub candidate_state: String,
+    pub last_error: String,
+    pub candidate_error: String,
+    pub last_checked_at: Option<OffsetDateTime>,
+    pub last_success_at: Option<OffsetDateTime>,
+    pub next_check_at: Option<OffsetDateTime>,
+}
+
+impl Status {
+    pub fn disabled() -> Self {
+        Self {
+            available: false,
+            state: "disabled".to_owned(),
+            ..Self::unconfigured()
+        }
+    }
+
+    fn unconfigured() -> Self {
+        Self {
+            available: true,
+            revision: "0".to_owned(),
+            state: "unconfigured".to_owned(),
+            candidate_state: "idle".to_owned(),
+            last_error: String::new(),
+            candidate_error: String::new(),
+            last_checked_at: None,
+            last_success_at: None,
+            next_check_at: None,
+        }
+    }
+}
+
+pub fn parse_revision(expected: &str) -> Option<i64> {
+    expected
+        .parse::<i64>()
+        .ok()
+        .filter(|revision| *revision >= 0 && revision.to_string() == expected)
+}
+
 pub struct Sessions {
     pool: Pool,
     cipher: Cipher,
@@ -242,6 +288,23 @@ impl Sessions {
             .execute(&SUBMIT, &[&sealed, &expected_revision])
             .await?
             == 1)
+    }
+
+    pub async fn status(&self) -> Result<Status, Error> {
+        let Some(row) = self.lease().await?.query_opt(&STATUS, &[]).await? else {
+            return Ok(Status::unconfigured());
+        };
+        Ok(Status {
+            revision: column(&row, 0)?,
+            state: column(&row, 1)?,
+            candidate_state: column(&row, 2)?,
+            last_error: column(&row, 3)?,
+            candidate_error: column(&row, 4)?,
+            last_checked_at: column(&row, 5)?,
+            last_success_at: column(&row, 6)?,
+            next_check_at: column(&row, 7)?,
+            ..Status::unconfigured()
+        })
     }
 
     pub async fn snapshot(&self) -> Result<Snapshot, Error> {
