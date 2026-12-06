@@ -13,6 +13,7 @@ on:
       - '.golangci.yml'
       - 'scripts/ci/go-*.sh'
       - 'scripts/ci/nilaway-*'
+      - 'scripts/ci/nilaway-models/**'
       - '.github/workflows/security-go.yml'
   schedule:
     - cron: "19 19 * * 0"

@@ -225,3 +225,39 @@ async fn oversized_token_responses_and_non_regular_credential_paths_are_rejected
         Err(AdcError::Read(_))
     ));
 }
+
+#[tokio::test]
+async fn token_response_size_limit_accepts_exact_limit_and_rejects_one_byte_over() {
+    let prefix = r#"{"access_token":""#;
+    let suffix = r#"","expires_in":3600}"#;
+    let exact_token = "t".repeat((64 << 10) - prefix.len() - suffix.len());
+    let exact_body = format!("{prefix}{exact_token}{suffix}");
+    assert_eq!(exact_body.len(), 64 << 10);
+    let over_body = format!("{prefix}{exact_token}x{suffix}");
+    assert_eq!(over_body.len(), (64 << 10) + 1);
+
+    let server = serve(vec![
+        Reply::json(200, exact_body),
+        Reply::json(200, over_body),
+    ])
+    .await;
+    let fx = fixture(&format!("{}/token", server.url));
+
+    let accepted = TokenSource::with_client(
+        ServiceAccount::from_json(&fx.json).expect("account"),
+        http(),
+    );
+    assert_eq!(
+        accepted.token().await.expect("exact limit").secret(),
+        exact_token
+    );
+
+    let rejected = TokenSource::with_client(
+        ServiceAccount::from_json(&fx.json).expect("account"),
+        http(),
+    );
+    assert!(matches!(
+        rejected.token().await,
+        Err(AdcError::InvalidResponse)
+    ));
+}
