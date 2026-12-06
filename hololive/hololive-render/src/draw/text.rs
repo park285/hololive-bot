@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::metrics::GlyphMetrics;
@@ -69,7 +69,7 @@ impl Face {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Fallback {
     ScheduleCard,
     Calendar,
@@ -178,10 +178,15 @@ impl OutlinePen for Collect {
     fn close(&mut self) {}
 }
 
+const MAX_CACHED_GLYPHS: usize = 4096;
+
+type SharedGlyphCache = RwLock<HashMap<(Fallback, Face, char), Arc<Glyph>>>;
+
 pub struct FontSet {
     faces: Vec<Source>,
     jp: Source,
     mids: [[f64; 8]; 2],
+    cache: SharedGlyphCache,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -215,6 +220,7 @@ impl FontSet {
             faces,
             jp,
             mids: [[0.0; 8]; 2],
+            cache: RwLock::new(HashMap::new()),
         };
         for fb in [Fallback::ScheduleCard, Fallback::Calendar] {
             for f in FACES {
@@ -222,6 +228,24 @@ impl FontSet {
             }
         }
         Ok(set)
+    }
+
+    fn cached_glyph(&self, fc: Face, c: char, fb: Fallback) -> Arc<Glyph> {
+        let key = (fb, fc, c);
+        if let Some(g) = self
+            .cache
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
+            return Arc::clone(g);
+        }
+        let g = Arc::new(self.resolve(fc, c, fb));
+        let mut map = self.cache.write().unwrap_or_else(PoisonError::into_inner);
+        if map.len() >= MAX_CACHED_GLYPHS && !map.contains_key(&key) {
+            map.clear();
+        }
+        Arc::clone(map.entry(key).or_insert(g))
     }
 
     fn resolve(&self, fc: Face, c: char, fb: Fallback) -> Glyph {
@@ -317,12 +341,12 @@ impl Txt {
     }
 }
 
-type GlyphCache = RefCell<HashMap<(Face, char), Rc<Glyph>>>;
+type LocalGlyphCache = RefCell<HashMap<(Face, char), Arc<Glyph>>>;
 
 pub struct Fonts<'r> {
     set: &'r FontSet,
     fallback: Fallback,
-    cache: GlyphCache,
+    local: LocalGlyphCache,
 }
 
 impl<'r> Fonts<'r> {
@@ -330,7 +354,7 @@ impl<'r> Fonts<'r> {
         Self {
             set,
             fallback,
-            cache: RefCell::new(HashMap::new()),
+            local: RefCell::new(HashMap::new()),
         }
     }
 
@@ -338,12 +362,12 @@ impl<'r> Fonts<'r> {
         self.set.covers(c)
     }
 
-    pub fn glyph(&self, fc: Face, c: char) -> Rc<Glyph> {
-        if let Some(g) = self.cache.borrow().get(&(fc, c)) {
-            return Rc::clone(g);
+    pub fn glyph(&self, fc: Face, c: char) -> Arc<Glyph> {
+        if let Some(g) = self.local.borrow().get(&(fc, c)) {
+            return Arc::clone(g);
         }
-        let g = Rc::new(self.set.resolve(fc, c, self.fallback));
-        self.cache.borrow_mut().insert((fc, c), Rc::clone(&g));
+        let g = self.set.cached_glyph(fc, c, self.fallback);
+        self.local.borrow_mut().insert((fc, c), Arc::clone(&g));
         g
     }
 
