@@ -1,6 +1,6 @@
 # 통합 관리자 앱 연결
 
-관리자 앱의 대표 주소는 **https://admin.holoshi.com**입니다. Iris·ChatBotGo·홀로라이브 화면을
+관리자 앱의 대표 주소는 **https://admin.holoshi.com**입니다. Iris·ChatBotRs·홀로라이브 화면을
 iris-seoul의 단일 `iris-console.service`가 제공합니다. 웹·SSR·인증·세션·PWA·native bundle은
 Iris Console이 소유하며 이 저장소에는 독립 `admin-dashboard` 서비스가 없습니다.
 
