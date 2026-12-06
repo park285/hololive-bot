@@ -1,7 +1,8 @@
 use std::error::Error as StdError;
-use std::fmt;
 use std::future::Future;
 use std::time::Duration;
+
+use thiserror::Error;
 
 #[cfg(test)]
 pub mod memory;
@@ -38,23 +39,12 @@ pub trait Kv: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<String>, KvError>> + Send;
 }
 
-#[derive(Debug)]
-pub struct KvError(Box<dyn StdError + Send + Sync>);
+#[derive(Debug, Error)]
+#[error("valkey: {0}")]
+pub struct KvError(#[source] Box<dyn StdError + Send + Sync>);
 
 impl KvError {
     pub fn new(source: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
         Self(source.into())
-    }
-}
-
-impl fmt::Display for KvError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "valkey: {}", self.0)
-    }
-}
-
-impl StdError for KvError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        Some(self.0.as_ref())
     }
 }

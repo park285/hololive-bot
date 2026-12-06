@@ -66,7 +66,9 @@ fn child(row: &Row) -> Result<Observed, StoreError> {
         id: column(row, 0)?,
         outbox_id: column(row, 1)?,
         room_id: column(row, 2)?,
-        status: parsed(row, 3, "delivery status", DeliveryStatus::parse)?,
+        status: parsed(row, 3, "delivery status", |s| {
+            s.parse::<DeliveryStatus>().ok()
+        })?,
         attempt_count: column(row, 4)?,
         next_attempt_at: column(row, 5)?,
         created_at: column(row, 6)?,

@@ -36,7 +36,7 @@ impl LedgerRecord {
                 logical_id: column(row, 1)?,
                 room_id: column(row, 2)?,
             },
-            status: parsed(row, 3, "ledger status", LedgerStatus::parse)?,
+            status: parsed(row, 3, "ledger status", |s| s.parse::<LedgerStatus>().ok())?,
             first_recorded_at: column(row, 4)?,
             updated_at: column(row, 5)?,
             sent_at: column(row, 6)?,

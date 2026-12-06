@@ -83,7 +83,7 @@ struct FanoutState {
 impl FanoutState {
     fn decode(row: &Row, children: Vec<String>) -> Result<Self, StoreError> {
         Ok(Self {
-            status: parsed(row, 0, "outbox status", OutboxStatus::parse)?,
+            status: parsed(row, 0, "outbox status", |s| s.parse::<OutboxStatus>().ok())?,
             attempt_count: column(row, 1)?,
             locked_at: column(row, 3)?,
             sent_at: column(row, 4)?,

@@ -1,6 +1,7 @@
-use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use thiserror::Error;
 
 use hololive_shared::exposition::Families;
 use hololive_shared::iris::Sender;
@@ -60,31 +61,14 @@ pub struct Config {
     pub handoff_horizon: Duration,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum EngineError {
+    #[error("youtube delivery config: {0}")]
     Config(String),
-    Store(StoreError),
-    Format(FormatError),
-}
-
-impl fmt::Display for EngineError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Config(detail) => write!(f, "youtube delivery config: {detail}"),
-            Self::Store(error) => write!(f, "youtube delivery store: {error}"),
-            Self::Format(error) => write!(f, "youtube delivery formatter: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for EngineError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Config(_) => None,
-            Self::Store(error) => Some(error),
-            Self::Format(error) => Some(error),
-        }
-    }
+    #[error("youtube delivery store: {0}")]
+    Store(#[source] StoreError),
+    #[error("youtube delivery formatter: {0}")]
+    Format(#[source] FormatError),
 }
 
 impl Config {

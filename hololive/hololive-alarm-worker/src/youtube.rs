@@ -1,4 +1,7 @@
 use std::fmt;
+use std::str::FromStr;
+
+use thiserror::Error;
 
 pub mod engine;
 pub mod fence;
@@ -34,9 +37,20 @@ impl DeliveryStatus {
             Self::Quarantined => "QUARANTINED",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|status| status.label() == label)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown youtube delivery status")]
+pub struct ParseDeliveryStatusError;
+
+impl FromStr for DeliveryStatus {
+    type Err = ParseDeliveryStatusError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|status| status.label() == label)
+            .ok_or(ParseDeliveryStatusError)
     }
 }
 
@@ -59,11 +73,20 @@ impl LedgerStatus {
             Self::Quarantined => "QUARANTINED",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown youtube ledger status")]
+pub struct ParseLedgerStatusError;
+
+impl FromStr for LedgerStatus {
+    type Err = ParseLedgerStatusError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
         [Self::Sent, Self::Quarantined]
             .into_iter()
             .find(|status| status.label() == label)
+            .ok_or(ParseLedgerStatusError)
     }
 }
 
@@ -82,10 +105,19 @@ impl OutboxStatus {
             Self::Failed => "FAILED",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown youtube outbox status")]
+pub struct ParseOutboxStatusError;
+
+impl FromStr for OutboxStatus {
+    type Err = ParseOutboxStatusError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
         [Self::Pending, Self::Sent, Self::Failed]
             .into_iter()
             .find(|status| status.label() == label)
+            .ok_or(ParseOutboxStatusError)
     }
 }

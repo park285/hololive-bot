@@ -1,7 +1,8 @@
-use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
+
+use thiserror::Error;
 
 use hololive_shared::contracts::alarm::{
     EVENT_GRADE_BODY_LIMIT, EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
@@ -40,30 +41,14 @@ pub trait Register: Send + Sync {
     fn register(&self, request: EventGradeRequest) -> RegisterFuture<'_>;
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum RegisterError {
-    Db(postgres::Error),
+    #[error("persist grade request: {0}")]
+    Db(#[source] postgres::Error),
+    #[error("persist grade request: event type {0:?}")]
     EventType(String),
+    #[error("persist grade request: time outside RFC 3339 range")]
     OutOfRange,
-}
-
-impl fmt::Display for RegisterError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(error) => write!(f, "persist grade request: {error}"),
-            Self::EventType(text) => write!(f, "persist grade request: event type {text:?}"),
-            Self::OutOfRange => f.write_str("persist grade request: time outside RFC 3339 range"),
-        }
-    }
-}
-
-impl std::error::Error for RegisterError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db(error) => Some(error),
-            Self::EventType(_) | Self::OutOfRange => None,
-        }
-    }
 }
 
 pub struct Repository {

@@ -3,6 +3,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::youtube::OutboxKind;
+use thiserror::Error;
 
 use super::lifecycle::RowSnapshot;
 use super::{DeliveryStatus, LedgerStatus};
@@ -257,22 +258,13 @@ impl Resolution {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum ResolverError {
+    #[error("new logical resolver: scan limit must be positive")]
     ScanLimit,
+    #[error("new logical resolver: lock timeout must be positive")]
     LockTimeout,
 }
-
-impl fmt::Display for ResolverError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::ScanLimit => "new logical resolver: scan limit must be positive",
-            Self::LockTimeout => "new logical resolver: lock timeout must be positive",
-        })
-    }
-}
-
-impl std::error::Error for ResolverError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resolver {

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::postgres::{Querier, Row, Statement};
+use thiserror::Error;
 
 use super::{Delivery, Store, StoreError, column, millis, sorted_unique, truncated};
 use crate::youtube::fence::{self, Observation};
@@ -88,9 +88,11 @@ impl ApplyResult {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{error} ({})", self.result.outcome.label())]
 pub struct ApplyError {
     pub result: ApplyResult,
+    #[source]
     pub error: StoreError,
 }
 
@@ -114,18 +116,6 @@ impl ApplyError {
             result: ApplyResult::new(outcome, [], rules),
             error,
         }
-    }
-}
-
-impl fmt::Display for ApplyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ({})", self.error, self.result.outcome.label())
-    }
-}
-
-impl std::error::Error for ApplyError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.error)
     }
 }
 

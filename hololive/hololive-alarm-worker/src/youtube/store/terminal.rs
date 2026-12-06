@@ -117,7 +117,9 @@ impl Store {
         for row in &lease.query(&DELIVERIES, &[&found]).await? {
             let error: Option<String> = column(row, 9)?;
             children.entry(column(row, 1)?).or_default().push(Child {
-                status: parsed(row, 3, "delivery status", DeliveryStatus::parse)?,
+                status: parsed(row, 3, "delivery status", |s| {
+                    s.parse::<DeliveryStatus>().ok()
+                })?,
                 error: error.unwrap_or_default(),
             });
         }

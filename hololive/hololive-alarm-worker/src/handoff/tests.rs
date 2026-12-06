@@ -1,8 +1,9 @@
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+use thiserror::Error;
 
 use hololive_shared::exposition::Families;
 use hololive_shared::iris::{Code, Decision};
@@ -16,16 +17,9 @@ const POLL: Duration = Duration::from_secs(2);
 
 type Settled = (String, Decision, Duration);
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("claim lost")]
 struct Lost;
-
-impl fmt::Display for Lost {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("claim lost")
-    }
-}
-
-impl std::error::Error for Lost {}
 
 impl LedgerError for Lost {
     fn rechecked(&self) -> bool {

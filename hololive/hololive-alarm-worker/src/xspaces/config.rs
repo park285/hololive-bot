@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::fmt;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::ops::RangeInclusive;
@@ -8,6 +7,7 @@ use std::time::Duration;
 
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
+use thiserror::Error;
 use time::OffsetDateTime;
 
 use crate::dispatch::payload::XSpace;
@@ -38,12 +38,17 @@ pub struct Config {
     pub poll_seconds: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum ConfigError {
-    Read(io::Error),
+    #[error("read X spaces config")]
+    Read(#[source] io::Error),
+    #[error("X spaces config is too large")]
     TooLarge,
-    Json(serde_json::Error),
+    #[error("invalid X spaces config JSON")]
+    Json(#[source] serde_json::Error),
+    #[error("x spaces requires 1-100 targets and a 120-3600 second interval")]
     Bounds,
+    #[error("invalid or duplicate X spaces target")]
     Target,
 }
 
@@ -119,27 +124,5 @@ impl Target {
                 self.space("validation".to_owned(), String::new(), epoch)
                     .valid()
             })
-    }
-}
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Read(_) => "read X spaces config",
-            Self::TooLarge => "X spaces config is too large",
-            Self::Json(_) => "invalid X spaces config JSON",
-            Self::Bounds => "x spaces requires 1-100 targets and a 120-3600 second interval",
-            Self::Target => "invalid or duplicate X spaces target",
-        })
-    }
-}
-
-impl std::error::Error for ConfigError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Read(source) => Some(source),
-            Self::Json(source) => Some(source),
-            Self::TooLarge | Self::Bounds | Self::Target => None,
-        }
     }
 }

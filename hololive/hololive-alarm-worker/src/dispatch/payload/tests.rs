@@ -242,7 +242,7 @@ fn outcomes_accept_only_canonical_ranks() {
         ("top", None),
         ("Top1", None),
     ] {
-        assert_eq!(Outcome::parse(text), outcome, "{text}");
+        assert_eq!(text.parse::<Outcome>().ok(), outcome, "{text}");
     }
 }
 

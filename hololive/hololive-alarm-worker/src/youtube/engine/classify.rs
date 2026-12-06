@@ -1,8 +1,8 @@
-use std::fmt;
 use std::time::Duration;
 
 use hololive_shared::iris::{Outcome, SendError};
 use iris_client::Error as IrisError;
+use thiserror::Error;
 
 use super::metrics::Metrics;
 use crate::youtube::lifecycle::Failure;
@@ -21,64 +21,33 @@ pub const REASON_RATE_LIMITED: &str = "provider_rate_limited";
 pub const REASON_TRANSPORT: &str = "provider_transport";
 pub const REASON_PERMANENT: &str = "provider_permanent";
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum SendFailure {
+    #[error("send delivery message timed out after {0:?}: delivery send outcome unknown")]
     TimedOut(Duration),
-    Provider(SendError),
+    #[error("send delivery message: {0}")]
+    Provider(#[source] SendError),
+    #[error("delivery send request is invalid: {0}")]
     Invalid(&'static str),
+    #[error(
+        "check send lease budget: remaining {remaining:?} is below {required:?}: send lease budget exhausted"
+    )]
     LeaseBudget {
         remaining: Duration,
         required: Duration,
     },
-    Reissued(SendError),
-    GenerationsExhausted(SendError),
+    #[error("client request id reissued after pre-handoff failure: {0}")]
+    Reissued(#[source] SendError),
+    #[error("{GENERATIONS_EXHAUSTED_REASON}: {0}")]
+    GenerationsExhausted(#[source] SendError),
+    #[error(
+        "send frozen delivery: save generation: delivery send outcome unknown: {store} (after {send})"
+    )]
     Unsaved {
         send: SendError,
+        #[source]
         store: Box<StoreError>,
     },
-}
-
-impl fmt::Display for SendFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TimedOut(after) => write!(
-                f,
-                "send delivery message timed out after {after:?}: delivery send outcome unknown"
-            ),
-            Self::Provider(error) => write!(f, "send delivery message: {error}"),
-            Self::Invalid(detail) => write!(f, "delivery send request is invalid: {detail}"),
-            Self::LeaseBudget {
-                remaining,
-                required,
-            } => write!(
-                f,
-                "check send lease budget: remaining {remaining:?} is below {required:?}: send lease budget exhausted"
-            ),
-            Self::Reissued(error) => write!(
-                f,
-                "client request id reissued after pre-handoff failure: {error}"
-            ),
-            Self::GenerationsExhausted(error) => {
-                write!(f, "{GENERATIONS_EXHAUSTED_REASON}: {error}")
-            }
-            Self::Unsaved { send, store } => write!(
-                f,
-                "send frozen delivery: save generation: delivery send outcome unknown: {store} (after {send})"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SendFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Provider(error) | Self::Reissued(error) | Self::GenerationsExhausted(error) => {
-                Some(error)
-            }
-            Self::Unsaved { store, .. } => Some(store.as_ref()),
-            Self::TimedOut(_) | Self::Invalid(_) | Self::LeaseBudget { .. } => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

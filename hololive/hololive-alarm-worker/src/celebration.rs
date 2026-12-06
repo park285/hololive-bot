@@ -1,8 +1,8 @@
-use std::fmt;
 use std::time::Instant;
 
 use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement};
+use thiserror::Error;
 use time::{Date, Duration, Month, OffsetDateTime, Time, UtcOffset};
 use tokio_util::sync::CancellationToken;
 
@@ -36,37 +36,14 @@ pub struct Due {
     pub rooms: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
-    Db(postgres::Error),
+    #[error("celebration: {0}")]
+    Db(#[from] postgres::Error),
+    #[error("celebration: unreadable member date {0:?}")]
     Date(String),
-    Publish(Box<PublishError>),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(error) => write!(f, "celebration: {error}"),
-            Self::Date(text) => write!(f, "celebration: unreadable member date {text:?}"),
-            Self::Publish(error) => write!(f, "celebration: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db(error) => Some(error),
-            Self::Publish(error) => Some(error.as_ref()),
-            Self::Date(_) => None,
-        }
-    }
-}
-
-impl From<postgres::Error> for Error {
-    fn from(error: postgres::Error) -> Self {
-        Self::Db(error)
-    }
+    #[error("celebration: {0}")]
+    Publish(#[source] Box<PublishError>),
 }
 
 pub fn kst() -> UtcOffset {
