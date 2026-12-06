@@ -1,0 +1,335 @@
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::*;
+use crate::admin::scheduleposter::config::{Config, RowStageConfig, ThinkingLevel};
+use crate::admin::scheduleposter::requests;
+use crate::admin::scheduleposter::tests::fixture;
+use crate::admin::scheduleposter::tests::server::{Reply, Server, serve};
+use crate::scheduleposter::{Image, ImageType};
+
+const PATH: &str = "/v1/projects/test-project/locations/global/publishers/google/models/";
+
+fn image() -> Image {
+    Image {
+        mime: ImageType::Jpeg,
+        data: b"jpeg-bytes".to_vec(),
+    }
+}
+
+fn stages() -> (RowStageConfig, RowStageConfig, RowStageConfig) {
+    let config = Config::from_json(
+        br#"{"targets":[{"x_user_id":"1","channel_id":"UCROQtXcp2loQEmvpe5rhJzQ"}],"translation":{"project":"example-project","rows":{"extract":{"temperature":0.3}}}}"#,
+    )
+    .expect("config");
+    let rows = config.translation.rows;
+    (rows.extract, rows.translate, rows.matching)
+}
+
+fn stop(text: &str) -> String {
+    serde_json::json!({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP"}],
+        "usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 40},
+    })
+    .to_string()
+}
+
+async fn stream_server(replies: Vec<Vec<String>>) -> Server {
+    let replies = std::sync::Mutex::new(replies.into_iter());
+    serve(move |seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| {
+            let chunks = replies.lock().expect("replies").next().unwrap_or_default();
+            let refs: Vec<&str> = chunks.iter().map(String::as_str).collect();
+            Reply::events(&refs)
+        })
+    })
+    .await
+}
+
+fn fixture_body(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/src/admin/scheduleposter/testdata/request_{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("fixture")
+}
+
+async fn call(
+    vertex: &Vertex,
+    model: &str,
+    request: &(Vec<Content>, GenerationConfig),
+    timeout: Option<Duration>,
+) -> (Result<Response, VertexError>, Usage) {
+    vertex
+        .generate(&Call {
+            model,
+            contents: &request.0,
+            config: &request.1,
+            timeout,
+            deadline: None,
+        })
+        .await
+}
+
+#[tokio::test]
+async fn requests_match_the_bytes_go_genai_sends() {
+    let server = stream_server(vec![vec![stop("{}")]; 3]).await;
+    let vertex = fixture::vertex(&server.url);
+    let (extract, translate, matching) = stages();
+    let cases = [
+        (
+            "extract",
+            extract.model.clone(),
+            requests::extract_request(&extract, &image(), "EXTRACT PROMPT"),
+            extract.timeout(),
+            "900",
+        ),
+        (
+            "translate",
+            translate.model.clone(),
+            requests::translate_request(&translate, "TRANSLATE PROMPT"),
+            translate.timeout(),
+            "180",
+        ),
+        (
+            "match",
+            matching.model.clone(),
+            requests::match_request(&matching, "MATCH PROMPT"),
+            matching.timeout(),
+            "180",
+        ),
+    ];
+    for (name, model, request, timeout, header) in &cases {
+        let (result, _) = call(&vertex, model, request, Some(*timeout)).await;
+        result.expect("response");
+        let seen = server
+            .requests(":streamGenerateContent")
+            .pop()
+            .expect("request");
+        assert_eq!(seen.text(), fixture_body(name), "{name}");
+        assert_eq!(
+            seen.uri,
+            format!("{PATH}{model}:streamGenerateContent?alt=sse")
+        );
+        assert_eq!(seen.header("authorization"), Some("Bearer vertex-token"));
+        assert_eq!(seen.header("content-type"), Some("application/json"));
+        assert_eq!(seen.header("x-server-timeout"), Some(*header));
+    }
+}
+
+#[tokio::test]
+async fn period_request_matches_go_and_takes_the_caller_deadline() {
+    let server = stream_server(vec![vec![stop("{}")]]).await;
+    let vertex = fixture::vertex(&server.url);
+    let request = requests::period_request(&image());
+    let (result, _) = vertex
+        .generate(&Call {
+            model: "gemini-4-hydrogen",
+            contents: &request.0,
+            config: &request.1,
+            timeout: None,
+            deadline: Some(Instant::now() + Duration::from_mins(2)),
+        })
+        .await;
+    result.expect("response");
+    let seen = server
+        .requests(":streamGenerateContent")
+        .pop()
+        .expect("request");
+    assert_eq!(seen.text(), fixture_body("period"));
+    assert_eq!(seen.header("x-server-timeout"), Some("120"));
+}
+
+#[tokio::test]
+async fn continuation_hops_resend_the_request_with_the_token_and_sum_usage() {
+    let first = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"items\":"}]},"finishReason":"CONTINUATION","continuationToken":"aG9wLTE="}],"usageMetadata":{"promptTokenCount":1000,"candidatesTokenCount":5,"thoughtsTokenCount":7}}"#;
+    let second = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"[]}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1010,"candidatesTokenCount":3,"thoughtsTokenCount":2}}"#;
+    let server = stream_server(vec![vec![first.to_owned()], vec![second.to_owned()]]).await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "MATCH PROMPT");
+    let (result, spent) = call(&vertex, &matching.model, &request, Some(matching.timeout())).await;
+    assert_eq!(
+        result.expect("response").content().as_deref(),
+        Some(r#"{"items":[]}"#)
+    );
+    assert_eq!(
+        spent,
+        Usage {
+            model: matching.model.clone(),
+            prompt: 2010,
+            tool_use_prompt: 0,
+            thoughts: 9,
+            output: 8
+        }
+    );
+    let seen = server.requests(":streamGenerateContent");
+    assert_eq!(seen[0].text(), fixture_body("continuation_first"));
+    assert_eq!(seen[1].text(), fixture_body("continuation_second"));
+}
+
+#[tokio::test]
+async fn a_repeated_continuation_token_ends_as_an_incomplete_stream() {
+    let hop = r#"{"candidates":[{"content":{"parts":[{"text":"{"}]},"finishReason":"CONTINUATION","continuationToken":"aG9wLTE="}]}"#;
+    let server = stream_server(vec![
+        vec![hop.to_owned()],
+        vec![hop.to_owned()],
+        vec![hop.to_owned()],
+    ])
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert!(matches!(result, Err(VertexError::Incomplete)));
+    assert_eq!(server.requests(":streamGenerateContent").len(), 2);
+}
+
+#[tokio::test]
+async fn streams_without_a_terminal_reason_are_incomplete_and_other_reasons_drop_content() {
+    let partial = r#"{"candidates":[{"content":{"parts":[{"text":"{\"items\":["}]}}]}"#;
+    let safety = r#"{"candidates":[{"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":1200,"candidatesTokenCount":3}}"#;
+    let server = stream_server(vec![
+        vec![partial.to_owned()],
+        vec![partial.to_owned(), safety.to_owned()],
+    ])
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert!(matches!(result, Err(VertexError::Incomplete)));
+    let (result, spent) = call(&vertex, &matching.model, &request, None).await;
+    let response = result.expect("response");
+    assert_eq!(response.content(), None);
+    assert_eq!(
+        response.empty_reason(),
+        "finish reason SAFETY; thoughts 0 tokens, output 3 tokens"
+    );
+    assert_eq!(spent.prompt, 1200);
+}
+
+#[tokio::test]
+async fn api_errors_keep_code_and_status_and_spend_nothing() {
+    let server = serve(|seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| {
+            Reply::json(
+                429,
+                r#"{"error":{"code":429,"message":"quota","status":"RESOURCE_EXHAUSTED"}}"#,
+            )
+        })
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, spent) = call(&vertex, &matching.model, &request, None).await;
+    let error = result.expect_err("429");
+    assert_eq!(error.api_code(), Some(429));
+    assert!(error.retryable());
+    assert!(!error.to_string().contains("quota"));
+    assert!(spent.is_empty());
+}
+
+#[tokio::test]
+async fn the_stage_timeout_cancels_a_stalled_stream() {
+    let server = serve(|seen| {
+        fixture::token_reply(seen)
+            .unwrap_or_else(|| Reply::events(&["{}"]).delayed(Duration::from_secs(5)))
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(
+        &vertex,
+        &matching.model,
+        &request,
+        Some(Duration::from_millis(200)),
+    )
+    .await;
+    assert!(matches!(result, Err(VertexError::Timeout)));
+}
+
+#[test]
+fn base_urls_follow_genai() {
+    assert_eq!(
+        base_url("global", None),
+        "https://aiplatform.googleapis.com/"
+    );
+    assert_eq!(
+        base_url("us", None),
+        "https://aiplatform.us.rep.googleapis.com/"
+    );
+    assert_eq!(
+        base_url("asia-northeast3", None),
+        "https://asia-northeast3-aiplatform.googleapis.com/"
+    );
+    assert_eq!(base_url("global", Some("http://proxy/")), "http://proxy/");
+    let _ = ThinkingLevel::Low;
+}
+
+#[tokio::test]
+async fn mixed_sse_delimiters_split_at_the_earliest_boundary() {
+    let first = serde_json::json!({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "{\"items\":"}]}}],
+    })
+    .to_string();
+    let second = stop("[]}");
+    let body = format!("data: {first}\r\n\r\ndata: {second}\n\n");
+    let server = serve(move |seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| Reply {
+            status: 200,
+            content_type: "text/event-stream",
+            body: body.as_bytes().to_vec(),
+            delay: Duration::ZERO,
+        })
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert_eq!(
+        result.expect("response").content().as_deref(),
+        Some(r#"{"items":[]}"#)
+    );
+}
+
+#[tokio::test]
+async fn alternating_continuation_tokens_stop_as_incomplete() {
+    let hop_one = r#"{"candidates":[{"content":{"parts":[{"text":"{"}]},"finishReason":"CONTINUATION","continuationToken":"hop-1"}]}"#;
+    let hop_two = r#"{"candidates":[{"content":{"parts":[{"text":"\"a\":"}]},"finishReason":"CONTINUATION","continuationToken":"hop-2"}]}"#;
+    let server = stream_server(vec![
+        vec![hop_one.to_owned()],
+        vec![hop_two.to_owned()],
+        vec![hop_one.to_owned()],
+    ])
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert!(matches!(result, Err(VertexError::Incomplete)));
+    assert_eq!(server.requests(":streamGenerateContent").len(), 3);
+}
+
+#[tokio::test]
+async fn oversized_event_chunk_is_rejected() {
+    let payload = vec![b'a'; stream::MAX_EVENT_BYTES + 1];
+    let server = serve(move |seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| Reply {
+            status: 200,
+            content_type: "text/event-stream",
+            body: payload.clone(),
+            delay: Duration::ZERO,
+        })
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert!(matches!(result, Err(VertexError::InvalidChunk)));
+}

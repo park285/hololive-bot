@@ -1,0 +1,95 @@
+use time::OffsetDateTime;
+
+use super::purge_cutoff;
+use crate::admin::scheduleposter::tests::harness::{date, go_testdata};
+use crate::admin::scheduleposter::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER};
+use crate::admin::scheduleposter::tests::server::Reply;
+use crate::scheduleposter::{Candidate, ReviewStatus};
+
+const POSTER_ID: i64 = 2_119_784_604_752_343_207;
+
+fn page(cursor: &str) -> Reply {
+    let name = match cursor {
+        "" => "statuses_page1.json",
+        "page2" => "statuses_page2.json",
+        "page3" => "statuses_page3.json",
+        _ => return Reply::json(404, ""),
+    };
+    Reply::json(200, std::fs::read(go_testdata(name)).expect("page"))
+}
+
+fn cursor(uri: &str) -> &str {
+    uri.split_once("?cursor=").map_or("", |(_, cursor)| cursor)
+}
+
+#[tokio::test]
+async fn collect_stores_only_recent_own_poster_originals() {
+    let fx = Pipeline::new(false, |seen| {
+        if seen.path() == format!("/api.fxtwitter.com/2/profile/id:{SOPHIA_USER}/statuses") {
+            page(cursor(&seen.uri))
+        } else {
+            Reply::json(404, "")
+        }
+    })
+    .await;
+    fx.shared.collect().await.expect("collect");
+    let cursors: Vec<String> = fx
+        .server
+        .requests("/statuses")
+        .iter()
+        .map(|seen| cursor(&seen.uri).to_owned())
+        .collect();
+    assert_eq!(cursors, ["", "page2", "page3"]);
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters ORDER BY id")
+            .await,
+        [POSTER_ID.to_string()]
+    );
+    let poster = fx.shared.store.get(POSTER_ID).await.expect("poster");
+    assert_eq!(
+        poster.candidate,
+        Candidate {
+            id: POSTER_ID,
+            channel_id: SOPHIA_CHANNEL.to_owned(),
+            x_user_id: SOPHIA_USER.to_owned(),
+            post_url: format!("https://x.com/i/status/{POSTER_ID}"),
+            image_url: "https://pbs.twimg.com/media/HWr8oRIa0AAlqaZ.jpg?name=orig".to_owned(),
+            text_excerpt: "🌟週間スケジュール🌟\n　11/9(月) ～ 11/15(日)".to_owned(),
+            posted_at: OffsetDateTime::from_unix_timestamp(1_794_231_008).expect("posted"),
+        }
+    );
+    assert_eq!(poster.review_status, ReviewStatus::Pending);
+    fx.shared.collect().await.expect("second collect");
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters")
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn collect_reports_a_failing_page_and_keeps_going() {
+    let fx = Pipeline::new(false, |_| Reply::json(503, "")).await;
+    let error = fx.shared.collect().await.expect_err("page fails");
+    assert!(hololive_shared::failure::render(&error).contains(SOPHIA_USER));
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters").await,
+        [] as [String; 0]
+    );
+}
+
+#[test]
+fn purge_cutoff_takes_the_seoul_calendar_day_sixty_days_back() {
+    let at = |unix: i64| OffsetDateTime::from_unix_timestamp(unix).expect("instant");
+    let cases = [
+        (1_794_409_199, "2026-09-12"),
+        (1_794_409_200, "2026-09-13"),
+        (1_794_412_800, "2026-09-13"),
+        (1_794_441_599, "2026-09-13"),
+        (1_794_441_600, "2026-09-13"),
+    ];
+    for (unix, want) in cases {
+        assert_eq!(purge_cutoff(at(unix)), date(want), "{unix}");
+    }
+}

@@ -7,6 +7,7 @@ pub mod db_migrate;
 pub mod gemini;
 pub mod migration_runner;
 pub mod migrations;
+pub mod netguard;
 pub mod officialidentity;
 pub mod scheduleposter;
 pub mod templateview;

@@ -1,0 +1,144 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use hololive_shared::exposition::{Families, Metric};
+
+use crate::scheduleposter::PostStatus;
+
+#[cfg(test)]
+mod tests;
+
+const ROWS: Metric<'static> = Metric::counter(
+    "hololive_schedule_poster_rows_total",
+    "Schedule poster row extraction outcomes per poster.",
+);
+const POSTS: Metric<'static> = Metric::counter(
+    "hololive_schedule_poster_posts_total",
+    "Schedule poster change detection outcomes per post.",
+);
+const CHANGE_CYCLES: Metric<'static> = Metric::counter(
+    "hololive_schedule_poster_change_cycles_total",
+    "Schedule poster change detection cycles by result.",
+);
+const CHANGE_LAST_COMPLETED: Metric<'static> = Metric::gauge(
+    "hololive_schedule_poster_change_last_completed_timestamp_seconds",
+    "Unix time of the last completed schedule poster change detection cycle.",
+);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowsResult {
+    Succeeded,
+    Failed,
+    Stale,
+    StoreError,
+}
+
+impl RowsResult {
+    const ALL: [Self; 4] = [Self::Succeeded, Self::Failed, Self::Stale, Self::StoreError];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Stale => "stale",
+            Self::StoreError => "store_error",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CycleResult {
+    Completed,
+    Paused,
+    StoreError,
+}
+
+impl CycleResult {
+    const ALL: [Self; 3] = [Self::Completed, Self::Paused, Self::StoreError];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::Paused => "paused",
+            Self::StoreError => "store_error",
+        }
+    }
+}
+
+const POST_OUTCOMES: [PostStatus; 5] = [
+    PostStatus::NotRelevant,
+    PostStatus::Relevant,
+    PostStatus::Matched,
+    PostStatus::JudgeFailed,
+    PostStatus::MatchFailed,
+];
+
+#[derive(Debug, Default)]
+pub struct Metrics {
+    rows: [AtomicU64; 4],
+    posts: [AtomicU64; 5],
+    cycles: [AtomicU64; 3],
+    last_completed: AtomicU64,
+}
+
+impl Metrics {
+    pub(super) fn rows(&self, result: RowsResult) {
+        let index = RowsResult::ALL
+            .iter()
+            .position(|&r| r == result)
+            .unwrap_or(0);
+        self.rows[index].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn post(&self, status: PostStatus) {
+        if let Some(index) = POST_OUTCOMES.iter().position(|&s| s == status) {
+            self.posts[index].fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn cycle(&self, result: CycleResult) {
+        let index = CycleResult::ALL
+            .iter()
+            .position(|&r| r == result)
+            .unwrap_or(0);
+        self.cycles[index].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn completed_at(&self, unix_seconds: i64) {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "unix seconds fit the gauge's f64 exactly"
+        )]
+        let value = unix_seconds as f64;
+        self.last_completed
+            .store(value.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn export(&self, families: &mut Families) {
+        for (result, count) in RowsResult::ALL.iter().zip(&self.rows) {
+            families.add_count(
+                ROWS,
+                &[("result", result.label())],
+                count.load(Ordering::Relaxed),
+            );
+        }
+        for (status, count) in POST_OUTCOMES.iter().zip(&self.posts) {
+            families.add_count(
+                POSTS,
+                &[("outcome", status.as_str())],
+                count.load(Ordering::Relaxed),
+            );
+        }
+        for (result, count) in CycleResult::ALL.iter().zip(&self.cycles) {
+            families.add_count(
+                CHANGE_CYCLES,
+                &[("result", result.label())],
+                count.load(Ordering::Relaxed),
+            );
+        }
+        families.add(
+            CHANGE_LAST_COMPLETED,
+            &[],
+            f64::from_bits(self.last_completed.load(Ordering::Relaxed)),
+        );
+    }
+}

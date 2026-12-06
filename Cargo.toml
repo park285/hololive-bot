@@ -39,7 +39,9 @@ hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
+icu_casemap = "2.4.0"
 icu_normalizer = "2.4.0"
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
 jpeg-encoder = "0.7.1"
 hyper = { version = "1.13.0", default-features = false }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }

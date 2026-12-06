@@ -1,0 +1,440 @@
+use std::collections::{HashMap, HashSet};
+
+use hololive_shared::failure::render;
+use time::OffsetDateTime;
+
+use super::super::config::Target;
+use super::super::dates::{jst_clock, jst_midnight, posted_date, unix};
+use super::super::judge::JudgeError;
+use super::super::period::matches_week;
+use super::super::prompt::{build_extract_prompt, name_table_members};
+use super::super::review::{CONFIRM_FROM, STAGE_DECISION, STAGE_PERIOD};
+use super::super::rows::{ExtractFailure, Poster, log_usage};
+use super::super::service::{POSTER_TEXT, Shared};
+use super::super::source::{IMAGE_HOST, Quoted, SourceError, StatusPage, https_host};
+use super::super::text::rune_count;
+use super::super::vote::zone_key;
+use super::super::zone::JST_KEY;
+use super::items::{Judged, judge_items};
+use super::prompt::{
+    PosterMatch, PosterWindow, build_poster_match_prompt, format_extracted_poster_rows, match_rows,
+    poster_judge_body,
+};
+use super::streams::{GuestMention, linked_videos};
+use super::{Case, ChangeError, ChangesLoop, PAUSE_COLLECT, QUOTE_HEAD, Stopped, Work};
+use crate::scheduleposter::{
+    ATTACHED_PHOTO_HEAD, Change, Image, MAX_POST_CHARS, Post, PostKind, PostStatus,
+    PublishedSchedule, apply_changes, split_attached_photo,
+};
+use hololive_shared::failure::Failure;
+
+const MAX_CHANGE_PAGES: usize = 10;
+pub(super) const MAX_AUTHOR_NAME_RUNES: usize = 60;
+const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CollectMark {
+    poster_id: i64,
+    newest: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Collected {
+    pub posts: Vec<Post>,
+    pub videos: HashMap<i64, Vec<String>>,
+    pub mentions: HashMap<i64, Vec<GuestMention>>,
+    pub author: String,
+    seen: HashSet<i64>,
+    newest: Option<OffsetDateTime>,
+    reached: bool,
+}
+
+pub(super) fn clean_post_text(text: &str, limit: usize) -> String {
+    text.chars()
+        .map(|c| {
+            if c != '\n' && c != '\r' && c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .take(limit)
+        .collect()
+}
+
+pub(super) fn display_name(name: &str) -> String {
+    clean_post_text(name, MAX_AUTHOR_NAME_RUNES)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(super) fn with_quote(body: &str, quote: &Quoted) -> String {
+    let header = format!(
+        "{QUOTE_HEAD}{} at {} JST:\n",
+        display_name(&quote.author.name),
+        jst_clock(unix(quote.created_timestamp))
+    );
+    let used = rune_count(body) + rune_count(&header);
+    if used >= MAX_POST_CHARS {
+        return body.to_owned();
+    }
+    format!(
+        "{body}{header}{}",
+        clean_post_text(&quote.text, MAX_POST_CHARS - used)
+    )
+}
+
+pub(super) fn with_photo(body: &str, photo: &str) -> String {
+    let line = format!(
+        "{ATTACHED_PHOTO_HEAD}{}",
+        clean_post_text(photo, MAX_POST_CHARS)
+    );
+    if rune_count(body) + rune_count(&line) > MAX_POST_CHARS {
+        return body.to_owned();
+    }
+    format!("{body}{line}")
+}
+
+pub(super) fn split_post_photo(body: &str) -> (String, Option<String>) {
+    let (text, photo) = split_attached_photo(body);
+    if photo.is_empty() || https_host(&photo).as_deref() != Some(IMAGE_HOST) {
+        return (body.to_owned(), None);
+    }
+    (text, Some(photo))
+}
+
+const fn new_post(id: i64, posted_at: OffsetDateTime, body: String) -> Post {
+    Post {
+        id,
+        posted_at,
+        body,
+        status: PostStatus::Unjudged,
+        kind: None,
+        created_at: OffsetDateTime::UNIX_EPOCH,
+        matched: None,
+    }
+}
+
+impl Collected {
+    pub(super) fn take(
+        &mut self,
+        page: &StatusPage,
+        target: &Target,
+        schedule: &PublishedSchedule,
+    ) -> Option<OffsetDateTime> {
+        let week_start = jst_midnight(schedule.week.start());
+        let mut last = None;
+        for item in page
+            .results
+            .iter()
+            .filter(|item| item.author.id == target.x_user_id && item.original())
+        {
+            let posted_at = unix(item.created_timestamp);
+            last = Some(posted_at);
+            self.newest = self.newest.max(Some(posted_at));
+            if posted_at <= schedule.posted_at || posted_at < week_start {
+                continue;
+            }
+            let Some(id) = item
+                .id
+                .parse::<i64>()
+                .ok()
+                .filter(|id| *id > 0 && !self.seen.contains(id))
+            else {
+                continue;
+            };
+            let mut body = clean_post_text(&item.text, MAX_POST_CHARS);
+            if body.trim().is_empty() {
+                continue;
+            }
+            let quote = item.quoted();
+            let mut texts = vec![item.text.as_str()];
+            if let Some(quote) = &quote {
+                body = with_quote(&body, quote);
+                texts.push(&quote.text);
+            }
+            if let Some(photo) = item.first_photo()
+                && POSTER_TEXT.is_match(&item.text)
+                && https_host(&photo).as_deref() == Some(IMAGE_HOST)
+            {
+                body = with_photo(&body, &photo);
+            }
+            self.seen.insert(id);
+            self.posts.push(new_post(id, posted_at, body));
+            self.videos.insert(id, linked_videos(&texts));
+            if self.author.is_empty() {
+                self.author = display_name(&item.author.name);
+            }
+        }
+        last
+    }
+}
+
+impl Shared {
+    async fn collect_posts(
+        &self,
+        state: &ChangesLoop,
+        target: &Target,
+        schedule: &PublishedSchedule,
+    ) -> Result<Collected, SourceError> {
+        let mut floor = schedule.posted_at.max(jst_midnight(schedule.week.start()));
+        if let Some(mark) = state
+            .collected
+            .get(&target.channel_id)
+            .filter(|mark| mark.poster_id == schedule.poster_id)
+        {
+            floor = floor.max(mark.newest.unwrap_or(floor));
+        }
+        let mut collected = Collected::default();
+        let mut cursor = String::new();
+        for _ in 0..MAX_CHANGE_PAGES {
+            let page = self.sources.statuses(&target.x_user_id, &cursor).await?;
+            let last = collected.take(&page, target, schedule);
+            if page.results.is_empty()
+                || page.cursor.bottom.is_empty()
+                || last.is_some_and(|last| last <= floor)
+            {
+                collected.reached = true;
+                return Ok(collected);
+            }
+            cursor = page.cursor.bottom;
+        }
+        Ok(collected)
+    }
+
+    async fn fetch_posts(
+        &self,
+        state: &ChangesLoop,
+        target: &Target,
+        schedule: &PublishedSchedule,
+    ) -> Result<Option<Collected>, Stopped> {
+        let mut collected = match self.collect_posts(state, target, schedule).await {
+            Ok(collected) => collected,
+            Err(error) => {
+                tracing::warn!(stage = PAUSE_COLLECT, channel_id = target.channel_id, error = %render(&error), "Schedule poster change detection paused");
+                return Ok(None);
+            }
+        };
+        collected.mentions = self
+            .attach_streams(target, &mut collected)
+            .await
+            .map_err(|error| Stopped { stage: None, error })?;
+        Ok(Some(collected))
+    }
+
+    pub(super) async fn store_posts(
+        &self,
+        state: &mut ChangesLoop,
+        target: &Target,
+        schedule: &PublishedSchedule,
+    ) -> Result<(), Stopped> {
+        let collected = if target.x_user_id.is_empty() {
+            None
+        } else {
+            self.fetch_posts(state, target, schedule).await?
+        };
+        let mut posts: Vec<Post> = collected
+            .iter()
+            .flat_map(|c| c.posts.iter().cloned())
+            .collect();
+        posts.extend(state.mentions_for(&target.channel_id));
+        let stored = if collected.is_some() || !posts.is_empty() {
+            self.store
+                .insert_posts(schedule.poster_id, &posts)
+                .await
+                .map_err(|e| Stopped::store("store schedule poster posts", e))?
+        } else {
+            0
+        };
+        if let Some(collected) = collected {
+            remember_collection(state, target, schedule, collected);
+        }
+        log_stored(target, schedule, stored);
+        Ok(())
+    }
+}
+
+fn log_stored(target: &Target, schedule: &PublishedSchedule, stored: i64) {
+    if stored > 0 {
+        tracing::info!(
+            channel_id = target.channel_id,
+            poster_id = schedule.poster_id,
+            inserted = stored,
+            "Schedule poster posts collected"
+        );
+    }
+}
+
+fn remember_collection(
+    state: &mut ChangesLoop,
+    target: &Target,
+    schedule: &PublishedSchedule,
+    collected: Collected,
+) {
+    state.stage_mentions(&target.channel_id, collected.mentions);
+    for change in &schedule.changes {
+        state.promote_mentions(&target.channel_id, change.post_id);
+    }
+    if !collected.reached {
+        tracing::warn!(
+            channel_id = target.channel_id,
+            poster_id = schedule.poster_id,
+            pages = MAX_CHANGE_PAGES,
+            "Schedule poster posts collection stopped at the page limit"
+        );
+        return;
+    }
+    let mut newest = collected.newest;
+    if let Some(mark) = state
+        .collected
+        .get(&target.channel_id)
+        .filter(|mark| mark.poster_id == schedule.poster_id)
+    {
+        newest = newest.max(mark.newest);
+    }
+    state.collected.insert(
+        target.channel_id.clone(),
+        CollectMark {
+            poster_id: schedule.poster_id,
+            newest,
+        },
+    );
+}
+
+fn poster_review_error(action: &'static str, error: JudgeError) -> ChangeError {
+    match error {
+        JudgeError::Unavailable(_) => ChangeError::ServiceFailed(Failure::wrap(action, error)),
+        JudgeError::Unjudgeable(_) => ChangeError::fault(super::REASON_BAD_ANSWER, error),
+        JudgeError::Other(_) => ChangeError::OutcomeUnknown(Failure::wrap(action, error)),
+    }
+}
+
+impl Shared {
+    pub(super) async fn judge_weekly_poster(
+        &self,
+        work: &Work<'_>,
+        (body, photo): (&str, &str),
+        prior: &[Change],
+    ) -> Result<Option<Vec<Change>>, ChangeError> {
+        let (case, deadline) = (work.case, work.deadline);
+        if self.judge.is_none() {
+            return Ok(None);
+        }
+        let Some(block) = self.extract_change_poster_block(work, photo).await? else {
+            return Ok((case.post.kind == Some(PostKind::Weekly)).then(Vec::new));
+        };
+        if block.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        let schedule = case.schedule;
+        let rows = match_rows(&apply_changes(&schedule.rows, prior));
+        let prompt = build_poster_match_prompt(&PosterMatch {
+            post: case.post,
+            body,
+            poster_block: &block,
+            week: schedule.week,
+            rows: &rows,
+        });
+        let items = self
+            .match_items(schedule.poster_id, &prompt, deadline)
+            .await?;
+        let mut judge_post = case.post.clone();
+        judge_post.body = poster_judge_body(body, &block);
+        let judged = Judged {
+            post: &judge_post,
+            week: (schedule.week.start(), schedule.week.end()),
+            rows: &schedule.rows,
+            prior,
+        };
+        Ok(Some(judge_items(&judged, &items)))
+    }
+
+    async fn same_week_poster(
+        &self,
+        work: &Work<'_>,
+        photo: &str,
+    ) -> Result<Option<Image>, ChangeError> {
+        let Some(judge) = &self.judge else {
+            return Ok(None);
+        };
+        let (schedule, post) = (work.case.schedule, work.case.post);
+        let original = tokio::time::timeout_at(work.deadline, self.sources.image(photo))
+            .await
+            .map_err(|e| {
+                ChangeError::OutcomeUnknown(Failure::wrap("fetch weekly poster photo", e))
+            })?
+            .map_err(|e| {
+                ChangeError::OutcomeUnknown(Failure::wrap("fetch weekly poster photo", e))
+            })?;
+        let (scores, spent) = judge.judge(&original).await;
+        log_usage(schedule.poster_id, STAGE_DECISION, &spent);
+        if scores
+            .map_err(|e| poster_review_error("judge weekly poster photo", e))?
+            .lowest()
+            < CONFIRM_FROM
+        {
+            return Ok(None);
+        }
+        let (period, spent) = judge.read_period(&original).await;
+        log_usage(schedule.poster_id, STAGE_PERIOD, &spent);
+        let period = period.map_err(|e| poster_review_error("read weekly poster period", e))?;
+        let (start, end) = (schedule.week.start(), schedule.week.end());
+        Ok(matches_week(&period, posted_date(post.posted_at), start, end).then_some(original))
+    }
+
+    async fn extract_change_poster_block(
+        &self,
+        work: &Work<'_>,
+        photo: &str,
+    ) -> Result<Option<String>, ChangeError> {
+        let Some(original) = self.same_week_poster(work, photo).await? else {
+            return Ok(None);
+        };
+        let (case, members) = (work.case, work.members);
+        let (schedule, post) = (case.schedule, case.post);
+        let prompt = build_extract_prompt(schedule.week, &name_table_members(members));
+        let poster = Poster {
+            id: schedule.poster_id,
+            image: &original,
+            prompt: &prompt,
+        };
+        let extracted = match self.extract_poster_rows(&poster, work.deadline).await {
+            Ok((rows, _)) => rows,
+            Err(failure) if failure.unsupported_zone => return Ok(Some(skip_weekly_diff(case))),
+            Err(failure) => return Err(extract_change_error(failure)),
+        };
+        if extracted
+            .iter()
+            .any(|row| zone_key(row.tz.as_deref()) != JST_KEY)
+        {
+            return Ok(Some(skip_weekly_diff(case)));
+        }
+        let clock = jst_clock(post.posted_at);
+        let window = PosterWindow {
+            week: schedule.week,
+            lower: posted_date(post.posted_at).max(schedule.week.start()),
+            posted: &clock,
+        };
+        Ok(Some(format_extracted_poster_rows(&extracted, &window)))
+    }
+}
+
+fn extract_change_error(failure: ExtractFailure) -> ChangeError {
+    let error = Failure::wrap("extract weekly poster rows", failure.error);
+    if failure.service_failure {
+        ChangeError::ServiceFailed(error)
+    } else {
+        ChangeError::OutcomeUnknown(error)
+    }
+}
+
+fn skip_weekly_diff(case: &Case<'_>) -> String {
+    tracing::info!(
+        post_id = case.post.id,
+        poster_id = case.schedule.poster_id,
+        reason = REASON_UNSUPPORTED_ZONE,
+        "Schedule poster weekly diff skipped"
+    );
+    String::new()
+}

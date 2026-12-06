@@ -25,6 +25,8 @@ iris-client.workspace = true
 iris-h3.workspace = true
 kakaoformat.workspace = true
 http.workspace = true
+icu_casemap.workspace = true
+jiff.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rustix = { workspace = true, features = ["fs"] }

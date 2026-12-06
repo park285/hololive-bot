@@ -13,7 +13,7 @@ fn client(url: &str, timeout: Duration) -> Client {
         base_url: url.to_owned(),
         timeout,
     };
-    Client::with_endpoint(key, &endpoint).expect("client")
+    Client::with_endpoint(key, &endpoint, crate::netguard::Policy::loopback()).expect("client")
 }
 
 fn request() -> Request {
@@ -234,4 +234,58 @@ async fn null_members_decode_as_empty_like_go() {
     assert_eq!(response.usage.total_input_tokens, 0);
     let (result, _) = decide(vec![Reply::json(200, r#"{"answers":null}"#)]).await;
     assert!(result.expect("null answers").answers.is_empty());
+}
+
+#[tokio::test]
+async fn redirects_are_not_followed_and_blocked_addresses_are_refused() {
+    let redirect = Reply {
+        status: 302,
+        headers: vec![("location", "http://127.0.0.1:9/elsewhere".to_owned())],
+        body: Vec::new(),
+        delay: Duration::ZERO,
+    };
+    let server = serve(vec![redirect]).await;
+    let result = client(&server.url, Duration::from_secs(5))
+        .decide(&request())
+        .await;
+    let error = result.expect_err("redirect");
+    assert_eq!(
+        error.status().map(StatusError::http_status),
+        Some(302),
+        "{error:?}"
+    );
+    assert_eq!(server.seen().len(), 1);
+
+    let empty = serve(Vec::new()).await;
+    let port = empty.url.rsplit(':').next().expect("port").to_owned();
+    let mut answers = std::collections::HashMap::new();
+    answers.insert(
+        "decisions.test".to_owned(),
+        vec!["10.0.0.1".parse().expect("ip")],
+    );
+    let mapped = crate::netguard::Policy {
+        resolver: crate::netguard::Resolver::Static(answers),
+        ..crate::netguard::Policy::loopback()
+    };
+    let public_only = crate::netguard::Policy {
+        schemes: vec!["http".to_owned()],
+        ..crate::netguard::Policy::default()
+    };
+    for (base_url, policy) in [
+        (format!("http://decisions.test:{port}"), mapped),
+        (empty.url.clone(), public_only),
+    ] {
+        let endpoint = Endpoint {
+            base_url: base_url.clone(),
+            timeout: Duration::from_secs(5),
+        };
+        let guarded = Client::with_endpoint(ApiKey::parse(KEY).expect("key"), &endpoint, policy)
+            .expect("client");
+        let error = guarded.decide(&request()).await.expect_err(&base_url);
+        assert!(
+            matches!(error, Error::Unavailable(Cause::Transport(_))),
+            "{base_url}: {error:?}"
+        );
+    }
+    assert_eq!(empty.seen().len(), 0);
 }
