@@ -6,9 +6,9 @@ use hololive_shared::contracts::sourceobservation::{
 
 use super::client::ChannelClient;
 use super::validation::{live_identity, live_schedules, unavailable_sessions};
-use super::{Quality, drift, emit, mapper, page_limits, pagination_of};
+use super::{Quality, drift, emit, emit_live_snapshot, mapper, page_limits, pagination_of};
 use crate::collecterr::CollectError;
-use crate::collection::{CollectResult, JobKind, JobRunner, RunInput, with_schedule_observations};
+use crate::collection::{CollectResult, JobKind, JobRunner, RunInput};
 use crate::youtubejs::{ChannelRequest, ChannelResult};
 
 pub struct ChannelMetadataRunner<C> {
@@ -120,8 +120,7 @@ impl<C: ChannelClient> ChannelLiveRunner<C> {
                 drift("live query proof does not match helper pagination and restrictions")
             })?;
         let (payload, observed) = mapper::live_snapshot(subject, result.live_sessions, query);
-        let envelope = emit(input, Kind::LiveSnapshot, &quality, &payload)?;
-        with_schedule_observations(envelope, observed).map(Some)
+        emit_live_snapshot(input, &quality, &payload, observed).map(Some)
     }
 }
 

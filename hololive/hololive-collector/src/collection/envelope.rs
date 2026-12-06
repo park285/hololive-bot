@@ -32,6 +32,14 @@ pub fn envelope<T: Serialize>(
     spec: &EnvelopeSpec<'_>,
     payload: &T,
 ) -> Result<Envelope, CollectError> {
+    envelope_with_schedule_observations(spec, payload, BTreeMap::new())
+}
+
+pub fn envelope_with_schedule_observations<T: Serialize>(
+    spec: &EnvelopeSpec<'_>,
+    payload: &T,
+    schedule_observed_at: BTreeMap<String, Timestamp>,
+) -> Result<Envelope, CollectError> {
     let payload = marshal_payload_v1(payload).map_err(payload_failure)?;
     let observed_at = Timestamp::new(OffsetDateTime::now_utc())
         .ok_or_else(|| invariant("system clock is outside the representable range"))?;
@@ -55,7 +63,7 @@ pub fn envelope<T: Serialize>(
         completeness: spec.completeness,
         continuity: spec.continuity,
         payload,
-        schedule_observed_at: BTreeMap::new(),
+        schedule_observed_at,
         payload_sha256: String::new(),
         evidence_sha256: String::new(),
         collector_instance: spec.lease.owner_instance.clone(),
@@ -63,17 +71,6 @@ pub fn envelope<T: Serialize>(
     }
     .prepare()
     .map_err(payload_failure)
-}
-
-pub fn with_schedule_observations(
-    mut envelope: Envelope,
-    observed: BTreeMap<String, Timestamp>,
-) -> Result<Envelope, CollectError> {
-    if observed.is_empty() {
-        return Ok(envelope);
-    }
-    envelope.schedule_observed_at = observed;
-    envelope.prepare().map_err(payload_failure)
 }
 
 fn payload_failure(error: ObservationError) -> CollectError {

@@ -7,6 +7,10 @@ fn main() {
     let manifest_dir = env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let root = PathBuf::from(manifest_dir).join("scripts/migrations");
     println!("cargo::rerun-if-changed={}", root.display());
+    println!(
+        "cargo::rerun-if-changed={}",
+        root.join("contracts").display()
+    );
     let mut names = embedded_names(&root, "", |name| name == "manifest.txt" || is_sql(name));
     names.extend(embedded_names(
         &root.join("contracts"),

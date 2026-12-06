@@ -1,6 +1,7 @@
 use std::convert::Infallible;
 use std::fmt;
 use std::io;
+use std::mem::DropGuard;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinError;
 use tokio::time::{Instant, sleep, timeout};
 
-use super::context::{CancelOnDrop, Ctx};
+use super::context::Ctx;
 use super::deadline::DeadlineIo;
 use super::reply::{Delivery, Reply, worker_failed};
 use super::retirement::Cause;
@@ -173,13 +174,13 @@ impl Broker {
     async fn respond(self, request: Request<Incoming>) -> Reply {
         let started = Instant::now();
         let ctx = Ctx::with_timeout(OPERATION_LIMIT);
-        let guard = CancelOnDrop::new(ctx.clone());
+        let guard = DropGuard::new(ctx.clone(), |ctx| ctx.cancel());
         let broker = self.clone();
         let mut handler = tokio::spawn(async move { broker.handle(request, &ctx, started).await });
         tokio::select! {
             biased;
             joined = &mut handler => {
-                guard.disarm();
+                let _ = DropGuard::dismiss(guard);
                 self.settled(joined)
             }
             () = self.inner.closed.cancelled() => {

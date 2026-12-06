@@ -78,11 +78,19 @@ impl Kv for MemoryKv {
         ttl: Duration,
     ) -> impl Future<Output = Result<bool, KvError>> + Send {
         let claimed = self.check().map(|()| {
-            let fresh = self.value(key).is_none();
-            if fresh {
-                self.insert(key, value, ttl);
+            let now = Instant::now();
+            let mut state = self.lock();
+            if state
+                .values
+                .get(key)
+                .is_some_and(|(_, expires)| *expires > now)
+            {
+                return false;
             }
-            fresh
+            state
+                .values
+                .insert(key.to_owned(), (value.to_owned(), now + ttl));
+            true
         });
         std::future::ready(claimed)
     }
@@ -100,9 +108,19 @@ impl Kv for MemoryKv {
         &self,
         keys: &[String],
     ) -> impl Future<Output = Result<Vec<Option<String>>, KvError>> + Send {
-        let values = self
-            .check()
-            .map(|()| keys.iter().map(|key| self.value(key)).collect());
+        let values = self.check().map(|()| {
+            let now = Instant::now();
+            let state = self.lock();
+            keys.iter()
+                .map(|key| {
+                    state
+                        .values
+                        .get(key)
+                        .filter(|(_, expires)| *expires > now)
+                        .map(|(value, _)| value.clone())
+                })
+                .collect()
+        });
         std::future::ready(values)
     }
 
@@ -128,6 +146,59 @@ impl Kv for MemoryKv {
             if tokio::time::timeout_at(deadline, pushed).await.is_err() {
                 return Ok(None);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+    use std::time::Duration;
+
+    use super::MemoryKv;
+    use crate::kv::Kv;
+
+    fn claim_after_barrier(
+        kv: &MemoryKv,
+        barrier: &Barrier,
+        handle: &tokio::runtime::Handle,
+        key: &str,
+    ) -> bool {
+        barrier.wait();
+        handle
+            .block_on(kv.set_nx(key, "1", Duration::from_secs(60)))
+            .expect("memory kv set_nx")
+    }
+
+    fn race_set_nx_round(
+        kv: &MemoryKv,
+        handle: &tokio::runtime::Handle,
+        key: &str,
+        threads: usize,
+    ) -> usize {
+        let barrier = Barrier::new(threads);
+        std::thread::scope(|scope| {
+            let mut handles = Vec::with_capacity(threads);
+            for _ in 0..threads {
+                handles.push(scope.spawn(|| claim_after_barrier(kv, &barrier, handle, key)));
+            }
+            let mut wins = 0;
+            for thread in handles {
+                wins += usize::from(thread.join().expect("join thread"));
+            }
+            wins
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn set_nx_claims_key_once_under_concurrent_threads() {
+        let kv = MemoryKv::default();
+        let handle = tokio::runtime::Handle::current();
+
+        for round in 0..200 {
+            let key = format!("race-key-{round}");
+            let wins = race_set_nx_round(&kv, &handle, &key, 4);
+            assert_eq!(wins, 1, "round {round} had {wins} winners");
         }
     }
 }

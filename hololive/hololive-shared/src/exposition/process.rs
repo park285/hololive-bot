@@ -1,9 +1,11 @@
 use std::fs;
+use std::num::NonZeroU64;
 
 use super::{Families, Metric};
 use crate::panicguard;
 
-const USER_HZ: f64 = 100.0;
+#[cfg(test)]
+const TEST_USER_HZ: NonZeroU64 = NonZeroU64::new(100).expect("non-zero");
 const KIBIBYTE: u64 = 1024;
 const UNLIMITED: u64 = u64::MAX;
 const PROCESS: [Metric<'static>; 9] = [
@@ -81,17 +83,26 @@ impl Snapshot {
         let open_fds = fs::read_dir("/proc/self/fd")
             .ok()
             .map(|entries| u64::try_from(entries.count()).unwrap_or(u64::MAX));
-        Self::parse(&Sources {
-            stat: &stat,
-            status: &status,
-            limits: &limits,
-            netstat: &netstat,
-            system_stat: &system_stat,
-            open_fds,
-        })
+        Self::parse_with_hz(
+            &Sources {
+                stat: &stat,
+                status: &status,
+                limits: &limits,
+                netstat: &netstat,
+                system_stat: &system_stat,
+                open_fds,
+            },
+            NonZeroU64::new(rustix::param::clock_ticks_per_second()),
+        )
     }
 
+    #[cfg(test)]
     pub(super) fn parse(sources: &Sources<'_>) -> Self {
+        Self::parse_with_hz(sources, Some(TEST_USER_HZ))
+    }
+
+    pub(super) fn parse_with_hz(sources: &Sources<'_>, user_hz: Option<NonZeroU64>) -> Self {
+        let hz = user_hz.map(|value| seconds(value.get()));
         let stat = stat_fields(sources.stat);
         let field = |index: usize| {
             stat.as_ref()
@@ -106,10 +117,12 @@ impl Snapshot {
             cpu_seconds: field(11)
                 .zip(field(12))
                 .and_then(|(user, system)| user.checked_add(system))
-                .map(ticks),
+                .zip(hz)
+                .map(|(value, hz)| ticks(value, hz)),
             start_time_seconds: field(19)
                 .zip(boot)
-                .map(|(start, boot)| ticks(start) + seconds(boot)),
+                .zip(hz)
+                .map(|((start, boot), hz)| ticks(start, hz) + seconds(boot)),
             virtual_memory_bytes: field(20),
             resident_memory_bytes: kibibytes(sources.status, "VmRSS:"),
             open_fds: sources.open_fds,
@@ -149,8 +162,8 @@ fn stat_fields(stat: &str) -> Option<Vec<&str>> {
     Some(after_command.split_ascii_whitespace().collect())
 }
 
-fn ticks(value: u64) -> f64 {
-    seconds(value) / USER_HZ
+fn ticks(value: u64, user_hz: f64) -> f64 {
+    seconds(value) / user_hz
 }
 
 fn seconds(value: u64) -> f64 {

@@ -1,12 +1,15 @@
+use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{DuplexStream, duplex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
+use super::super::deadline::DeadlineIo;
+use super::super::reply::Delivery;
 use super::super::server::MAX_CONNECTIONS;
-use super::super::{Broker, ExitReason, GENERAL_SLOTS, ServeError};
+use super::super::{Broker, ExitReason, GENERAL_SLOTS, OPERATION_LIMIT, ServeError};
 use super::{envelope, registered, retired};
 use crate::testkit::{Client, Exchange, Outgoing};
 
@@ -287,4 +290,79 @@ async fn a_success_reply_the_socket_refuses_retires_as_response_failed() {
         .expect("request written");
     super::reaped(&worker).await;
     assert_eq!(broker.exit_reason(), Some(ExitReason::ResponseFailed));
+}
+
+#[tokio::test]
+async fn flush_before_any_write_does_not_confirm_delivery() {
+    let broker = super::loaded("phase").await;
+    let worker = registered(&broker);
+    let delivery = Arc::new(Delivery::default());
+    delivery.hold(broker.response_lost_trigger());
+    let (mut client, server) = duplex(64 << 10);
+    let mut io = DeadlineIo::new(server, Arc::clone(&delivery));
+    client
+        .write_all(b"GET /health HTTP/1.1\r\nHost: po-broker\r\n\r\n")
+        .await
+        .expect("request written");
+    let mut head = [0_u8; 64];
+    let _ = io.read(&mut head).await.expect("head read");
+    io.flush().await.expect("flush succeeds");
+    drop(io);
+    drop(delivery);
+    super::reaped(&worker).await;
+    assert_eq!(broker.exit_reason(), Some(ExitReason::ResponseFailed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn pipelined_read_during_active_write_preserves_write_deadline() {
+    let delivery = Arc::new(Delivery::default());
+    let (mut client, server) = duplex(16);
+    let mut io = DeadlineIo::new(server, delivery);
+    let head_writer = tokio::spawn(async move {
+        client
+            .write_all(b"GET /health HTTP/1.1\r\nHost: po-broker\r\n\r\nGET /health HTTP/1.1\r\n")
+            .await
+            .expect("pipelined bytes written");
+        client
+    });
+    let mut buf = [0_u8; 41];
+    io.read_exact(&mut buf).await.expect("first head read");
+    let _ = io.write(b"HTTP/1.1 200").await.expect("partial write");
+    let mut pipelined = [0_u8; 22];
+    io.read_exact(&mut pipelined)
+        .await
+        .expect("pipelined bytes read");
+    let _client = head_writer.await.expect("writer finishes");
+    sleep(OPERATION_LIMIT).await;
+    let error = io
+        .write(b" more")
+        .await
+        .expect_err("write deadline remains enforced");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+}
+
+#[tokio::test]
+async fn pipelined_session_after_health_confirms_delivery_without_retiring() {
+    let broker = super::loaded("phase").await;
+    let (client, server) = duplex(64 << 10);
+    let task = tokio::spawn(broker.clone().connection(server));
+    let body = super::session(&broker);
+    let pipelined = format!(
+        "GET /health HTTP/1.1\r\nHost: po-broker\r\n\r\nPOST /v1/session HTTP/1.1\r\nHost: po-broker\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut client = Client::new(client);
+    client
+        .write_raw(pipelined.as_bytes())
+        .await
+        .expect("pipelined requests written");
+    let first = client.receive(false).await.expect("health response");
+    let second = client.receive(false).await.expect("session response");
+    assert_eq!((first.status, second.status), (200, 200));
+    drop(client);
+    timeout(Duration::from_secs(5), task)
+        .await
+        .expect("connection closes cleanly")
+        .expect("connection task completes");
+    assert_eq!(broker.exit_reason(), None);
 }

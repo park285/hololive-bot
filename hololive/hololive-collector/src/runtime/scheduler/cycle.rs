@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::joblease::{CandidatePage, JobSpec};
 use crate::runtime::Enqueue;
 
@@ -27,6 +29,7 @@ pub(super) struct Cycle {
     total: usize,
     batch: usize,
     remaining: usize,
+    excluded_set: HashSet<String>,
     pub excluded: Vec<String>,
     pub outcome: Outcome,
 }
@@ -41,11 +44,13 @@ pub(super) fn discovery_limit(remaining: usize, runners: usize, batch: usize) ->
 
 impl Cycle {
     pub(super) fn new(start: usize, total: usize, batch: usize, room: Room) -> Self {
+        let excluded_set = room.excluded.iter().cloned().collect();
         Self {
             start,
             total,
             batch,
             remaining: room.free,
+            excluded_set,
             excluded: room.excluded,
             outcome: Outcome::default(),
         }
@@ -121,7 +126,8 @@ impl Cycle {
     }
 
     fn exclude(&mut self, key: &str) {
-        if !self.excluded.iter().any(|excluded| excluded == key) {
+        if !self.excluded_set.contains(key) {
+            self.excluded_set.insert(key.to_owned());
             self.excluded.push(key.to_owned());
         }
     }

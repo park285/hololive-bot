@@ -53,23 +53,3 @@ impl Ctx {
         }
     }
 }
-
-pub(super) struct CancelOnDrop(Option<Ctx>);
-
-impl CancelOnDrop {
-    pub(super) const fn new(ctx: Ctx) -> Self {
-        Self(Some(ctx))
-    }
-
-    pub(super) fn disarm(mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        if let Some(ctx) = self.0.take() {
-            ctx.cancel();
-        }
-    }
-}

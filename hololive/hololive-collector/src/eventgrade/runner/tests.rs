@@ -44,6 +44,8 @@ struct Fake {
     border_hangs: bool,
     border_called: Notify,
     borders: AtomicUsize,
+    ack_hangs: bool,
+    ack_called: Notify,
     acked: Mutex<Vec<Vec<String>>>,
 }
 
@@ -62,6 +64,8 @@ impl Fake {
             border_hangs: false,
             border_called: Notify::new(),
             borders: AtomicUsize::new(0),
+            ack_hangs: false,
+            ack_called: Notify::new(),
             acked: Mutex::new(Vec::new()),
         }
     }
@@ -141,13 +145,13 @@ impl GameClient for &Fake {
         })
     }
 
-    fn acknowledge(
-        &self,
-        _: &str,
-        conflicts: &[String],
-    ) -> impl Future<Output = Result<(), HelperError>> + Send {
+    async fn acknowledge(&self, _: &str, conflicts: &[String]) -> Result<(), HelperError> {
         self.acked.lock().expect("acked").push(conflicts.to_vec());
-        ready(Ok(()))
+        self.ack_called.notify_one();
+        if self.ack_hangs {
+            std::future::pending::<()>().await;
+        }
+        Ok(())
     }
 }
 
@@ -294,4 +298,81 @@ async fn run_stops_on_shutdown_or_helper_exit_and_checks_the_login() {
     shutdown.cancel();
     let stopped = runner.run(&shutdown, std::future::pending()).await;
     assert!(stopped.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_cancels_in_flight_acknowledge() {
+    let db = TestDatabase::new().await;
+    let mut game = Fake::new(&["conflict-a"]);
+    game.ack_hangs = true;
+    let runner = Runner::new(session(&db).await, &game, INSTANCE);
+    let shutdown = CancellationToken::new();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(runner.collect_catalog("jp", &shutdown), async {
+            game.ack_called.notified().await;
+            shutdown.cancel();
+        })
+        .0
+    })
+    .await
+    .expect("shutdown cancels hanging acknowledge");
+    assert!(outcome.is_ok(), "{outcome:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn helper_exit_aborts_an_active_cycle() {
+    let db = TestDatabase::new().await;
+    let mut game = Fake::new(&[]);
+    game.border_hangs = true;
+    worker_chapter(&db, game.now).await;
+    let runner = Runner::new(session(&db).await, &game, INSTANCE);
+    let shutdown = CancellationToken::new();
+    let helper_exited = Notify::new();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(runner.run(&shutdown, helper_exited.notified()), async {
+            game.border_called.notified().await;
+            helper_exited.notify_one();
+        })
+        .0
+    })
+    .await
+    .expect("helper exit aborts active cycle");
+    assert!(
+        matches!(outcome, Err(RunError::HelperExited)),
+        "{outcome:?}"
+    );
+    let lease = db.pool().acquire().await.expect("admin lease");
+    let held: i64 = lease
+        .query_one(&HELD_CUTOFFS, &[])
+        .await
+        .expect("held")
+        .get(0);
+    assert_eq!(held, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_shutdown_during_an_active_cycle_releases_the_claim() {
+    let db = TestDatabase::new().await;
+    let mut game = Fake::new(&[]);
+    game.border_hangs = true;
+    worker_chapter(&db, game.now).await;
+    let runner = Runner::new(session(&db).await, &game, INSTANCE);
+    let shutdown = CancellationToken::new();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(runner.run(&shutdown, std::future::pending()), async {
+            game.border_called.notified().await;
+            shutdown.cancel();
+        })
+        .0
+    })
+    .await
+    .expect("shutdown completes active cycle");
+    assert!(outcome.is_ok(), "{outcome:?}");
+    let lease = db.pool().acquire().await.expect("admin lease");
+    let held: i64 = lease
+        .query_one(&HELD_CUTOFFS, &[])
+        .await
+        .expect("held")
+        .get(0);
+    assert_eq!(held, 0);
 }

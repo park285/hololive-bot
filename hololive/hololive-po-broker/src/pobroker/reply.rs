@@ -125,7 +125,7 @@ impl Reply {
 pub(super) struct Delivery(Mutex<Vec<RetireTrigger>>);
 
 impl Delivery {
-    fn hold(&self, trigger: RetireTrigger) {
+    pub(super) fn hold(&self, trigger: RetireTrigger) {
         if trigger.is_armed() {
             self.0
                 .lock()
