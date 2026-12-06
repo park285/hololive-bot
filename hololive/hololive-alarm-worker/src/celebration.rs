@@ -281,6 +281,24 @@ pub async fn celebrate(
     Ok(counts)
 }
 
+async fn run_cycle(
+    pool: &Pool,
+    publisher: &Publisher,
+    on: Date,
+    token: &CancellationToken,
+) -> bool {
+    tokio::select! {
+        biased;
+        () = token.cancelled() => false,
+        result = celebrate(pool, publisher, on) => {
+            if let Err(error) = result {
+                tracing::warn!(%error, "celebration runner failed");
+            }
+            true
+        }
+    }
+}
+
 pub async fn run(
     pool: Pool,
     publisher: Publisher,
@@ -296,8 +314,8 @@ pub async fn run(
             () = tokio::time::sleep(wait) => {}
         }
         let on = at.to_offset(kst()).date();
-        if let Err(error) = celebrate(&pool, &publisher, on).await {
-            tracing::warn!(%error, "celebration runner failed");
+        if !run_cycle(&pool, &publisher, on, &token).await {
+            return;
         }
     }
 }

@@ -55,6 +55,12 @@ fn api_key_paths_must_be_absolute_and_stay_in_their_directory() {
 }
 
 #[test]
+fn non_regular_api_key_paths_are_rejected() {
+    let dir = tempfile::tempdir().expect("dir");
+    assert!(matches!(load_api_key(dir.path()), Err(KeyError::Read)));
+}
+
+#[test]
 fn settings_keep_the_go_env_names_and_treat_empty_as_disabled() {
     use crate::gemini::Settings;
     let env = envutil::Env::from_vars([

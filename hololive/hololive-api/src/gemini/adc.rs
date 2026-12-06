@@ -14,6 +14,7 @@ use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
+use zeroize::Zeroizing;
 
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,7 @@ const ASSERTION_LIFETIME: u64 = 3600;
 const CLOCK_SKEW: u64 = 10;
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CREDENTIALS_BYTES: u64 = 64 << 10;
+const MAX_TOKEN_RESPONSE_BYTES: usize = 64 << 10;
 
 #[derive(Debug)]
 pub enum AdcError {
@@ -136,12 +138,17 @@ fn required(value: Option<String>, field: &'static str) -> Result<String, AdcErr
 }
 
 fn private_key(pem: &str) -> Result<RsaKeyPair, AdcError> {
-    let body: String = pem
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with("-----"))
-        .collect();
-    let der = STANDARD.decode(body).map_err(|_| AdcError::InvalidKey)?;
+    let body: Zeroizing<String> = Zeroizing::new(
+        pem.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("-----"))
+            .collect(),
+    );
+    let der = Zeroizing::new(
+        STANDARD
+            .decode(body.as_str())
+            .map_err(|_| AdcError::InvalidKey)?,
+    );
     RsaKeyPair::from_pkcs8(&der)
         .or_else(|_| RsaKeyPair::from_der(&der))
         .map_err(|_| AdcError::InvalidKey)
@@ -154,7 +161,8 @@ impl ServiceAccount {
         if kind != SERVICE_ACCOUNT {
             return Err(AdcError::UnsupportedCredential(kind));
         }
-        let key = private_key(&required(file.private_key, "private_key")?)?;
+        let raw_key = Zeroizing::new(required(file.private_key, "private_key")?);
+        let key = private_key(&raw_key)?;
         Ok(Self {
             client_email: required(file.client_email, "client_email")?,
             private_key_id: file.private_key_id.unwrap_or_default(),
@@ -168,8 +176,21 @@ impl ServiceAccount {
 
     pub fn load(path: &Path) -> Result<Self, AdcError> {
         use std::io::Read;
+        let preflight = std::fs::metadata(path).map_err(AdcError::Read)?;
+        if !preflight.is_file() {
+            return Err(AdcError::Read(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "application default credentials must be a regular file",
+            )));
+        }
         let file = std::fs::File::open(path).map_err(AdcError::Read)?;
-        let mut raw = Vec::new();
+        if !file.metadata().map_err(AdcError::Read)?.is_file() {
+            return Err(AdcError::Read(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "application default credentials must be a regular file",
+            )));
+        }
+        let mut raw = Zeroizing::new(Vec::new());
         file.take(MAX_CREDENTIALS_BYTES)
             .read_to_end(&mut raw)
             .map_err(AdcError::Read)?;
@@ -249,7 +270,7 @@ struct TokenResponse {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct AccessToken(String);
+pub struct AccessToken(Zeroizing<String>);
 
 impl AccessToken {
     pub fn secret(&self) -> &str {
@@ -257,7 +278,7 @@ impl AccessToken {
     }
 
     pub fn authorization(&self) -> String {
-        format!("Bearer {}", self.0)
+        format!("Bearer {}", self.0.as_str())
     }
 }
 
@@ -330,7 +351,7 @@ impl TokenSource {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs());
         let assertion = self.account.assertion(now)?;
-        let response = self
+        let mut response = self
             .http
             .post(&self.account.token_uri)
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -344,18 +365,26 @@ impl TokenSource {
         if !status.is_success() {
             return Err(AdcError::Status(status.as_u16()));
         }
-        let raw = response
-            .bytes()
+        let mut raw = Zeroizing::new(Vec::new());
+        while let Some(chunk) = response
+            .chunk()
             .await
             .map_err(|error| AdcError::Transport {
                 timed_out: error.is_timeout(),
-            })?;
+            })?
+        {
+            if chunk.len() > MAX_TOKEN_RESPONSE_BYTES.saturating_sub(raw.len()) {
+                return Err(AdcError::InvalidResponse);
+            }
+            raw.extend_from_slice(&chunk);
+        }
         let parsed: TokenResponse =
             serde_json::from_slice(&raw).map_err(|_| AdcError::InvalidResponse)?;
         match (parsed.access_token, parsed.expires_in) {
-            (Some(token), Some(seconds)) if !token.is_empty() && seconds > 0 => {
-                Ok((AccessToken(token), Duration::from_secs(seconds)))
-            }
+            (Some(token), Some(seconds)) if !token.is_empty() && seconds > 0 => Ok((
+                AccessToken(Zeroizing::new(token)),
+                Duration::from_secs(seconds),
+            )),
             _ => Err(AdcError::InvalidResponse),
         }
     }
