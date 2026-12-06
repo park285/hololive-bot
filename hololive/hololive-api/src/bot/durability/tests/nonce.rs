@@ -1,0 +1,98 @@
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+
+use super::fixture::{self, ManualClock};
+use crate::bot::durability::{
+    Invalid, Priority, WEBHOOK_NONCE_REPLAY_WINDOW, WebhookNonceStore, WriteOptions,
+};
+
+#[tokio::test]
+async fn a_nonce_is_reserved_once_per_window() {
+    let fixture = fixture::open().await;
+    let clock = ManualClock::starting_now();
+    let nonces = WebhookNonceStore::new(clock.install(&fixture.store));
+    let digest = Sha256::digest(b"signed-request").to_vec();
+    assert!(!check(&nonces).await, "the first check reserves");
+    let expiry_sql = "SELECT expires_at FROM bot_webhook_nonces WHERE digest = ?1";
+    let expiry = fixture.int(expiry_sql, vec![digest.clone().into()]).await;
+    assert_eq!(expiry, clock.now() + 600_000);
+    assert!(check(&nonces).await, "a repeated check is a duplicate");
+    assert_eq!(
+        fixture.int(expiry_sql, vec![digest.into()]).await,
+        expiry,
+        "a duplicate never extends the window"
+    );
+    clock.set(expiry);
+    assert!(
+        !check(&nonces).await,
+        "an expired reservation is taken again"
+    );
+    assert!(check(&nonces).await);
+    let rejected = nonces
+        .is_duplicate("signed-request", Duration::from_mins(1))
+        .await
+        .expect_err("window");
+    assert_eq!(
+        rejected.invalid(),
+        Some(Invalid::NonceWindow(Duration::from_mins(1)))
+    );
+}
+
+async fn check(nonces: &WebhookNonceStore) -> bool {
+    nonces
+        .is_duplicate("signed-request", WEBHOOK_NONCE_REPLAY_WINDOW)
+        .await
+        .expect("nonce check")
+}
+
+#[tokio::test]
+async fn each_check_prunes_at_most_64_expired_nonces() {
+    let fixture = fixture::open().await;
+    let clock = ManualClock::starting_now();
+    let nonces = WebhookNonceStore::new(clock.install(&fixture.store));
+    fixture
+        .exec(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 70) INSERT INTO bot_webhook_nonces (digest, expires_at) SELECT unhex(printf('%064x', i)), ?1 FROM n",
+            vec![(clock.now() - 60_000).into()],
+        )
+        .await;
+    assert!(!check(&nonces).await);
+    let expired = fixture
+        .int(
+            "SELECT count(*) FROM bot_webhook_nonces WHERE expires_at <= ?1",
+            vec![clock.now().into()],
+        )
+        .await;
+    assert_eq!(expired, 6);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_priority_nonce_write_runs_before_a_queued_normal_write() {
+    let fixture = fixture::open().await;
+    let (release, holder) = fixture::hold_writer(&fixture.store).await;
+    let normal = WebhookNonceStore::new(fixture.store.clone());
+    let priority = WebhookNonceStore::new(fixture.store.with_write(WriteOptions {
+        priority: Priority::High,
+        deadline: None,
+    }));
+    let normal = tokio::spawn(async move {
+        normal
+            .is_duplicate("settlement", WEBHOOK_NONCE_REPLAY_WINDOW)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let priority = tokio::spawn(async move {
+        priority
+            .is_duplicate("settlement", WEBHOOK_NONCE_REPLAY_WINDOW)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    release.send(()).expect("release the writer");
+    holder.await.expect("holder task");
+    assert!(
+        !priority.await.expect("task").expect("priority"),
+        "the priority write reserves first"
+    );
+    assert!(normal.await.expect("task").expect("normal"));
+}

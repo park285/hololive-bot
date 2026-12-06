@@ -35,6 +35,7 @@ deny = [
 skip = [
     { crate = "const-oid@0.9.6", reason = "tokio-postgres-rustls reads certificates through x509-cert 0.2 on const-oid 0.9 while postgres-protocol hashes with digest 0.11 on const-oid 0.10; remove when x509-cert moves" },
     { crate = "synstructure@0.13.2", reason = "asn1-rs-derive under iris-h3's x509-parser remains on synstructure 0.13 while url's yoke-derive uses 0.14; remove when asn1-rs moves" },
+    { crate = "fallible-iterator@0.2.0", reason = "postgres-protocol and postgres-types stay on fallible-iterator 0.2 while rusqlite under sqlitedb uses 0.3; remove when tokio-postgres moves" },
     { crate = "syn@2.0.119", reason = "der_derive under x509-cert remains on syn 2 while the serde macro stack uses syn 3; remove when those chains converge" },
 ]
 
@@ -50,6 +51,7 @@ allow-build-scripts = [
     { name = "icu_normalizer_data" },
     { name = "icu_properties_data" },
     { name = "libc" },
+    { name = "libsqlite3-sys" },
     { name = "num-traits" },
     { name = "oid-registry" },
     { name = "parking_lot_core" },
