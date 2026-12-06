@@ -1,0 +1,349 @@
+use std::collections::BTreeMap;
+
+use super::image::{IRect, Image};
+use super::num::{ceil, float, floor, index, trunc};
+
+const SUPPORT: f64 = 2.0;
+
+fn catmull_rom(t: f64) -> f64 {
+    if t < 1.0 {
+        (1.5 * t - 2.5) * t * t + 1.0
+    } else {
+        ((-0.5 * t + 2.5) * t - 4.0) * t + 2.0
+    }
+}
+
+struct Source {
+    i: usize,
+    j: usize,
+    inv: f64,
+    inv_ffff: f64,
+}
+
+struct Contrib {
+    coord: usize,
+    weight: f64,
+}
+
+struct Distrib {
+    sources: Vec<Source>,
+    contribs: Vec<Contrib>,
+}
+
+fn distrib(dw: i32, sw: i32) -> Distrib {
+    let scale = f64::from(sw) / f64::from(dw);
+    let (half, arg_scale) = if scale > 1.0 {
+        (SUPPORT * scale, 1.0 / scale)
+    } else {
+        (SUPPORT, 1.0)
+    };
+    let mut sources = Vec::with_capacity(index(dw));
+    let mut contribs = Vec::new();
+    for x in 0..dw {
+        let center = (f64::from(x) + 0.5) * scale - 0.5;
+        let i = floor(center - half).max(0);
+        let mut j = ceil(center + half);
+        if j > sw {
+            j = sw.max(i);
+        }
+        let start = contribs.len();
+        let mut total = 0.0;
+        for coord in i..j {
+            let t = ((center - f64::from(coord)) * arg_scale).abs();
+            if t >= SUPPORT {
+                continue;
+            }
+            let weight = catmull_rom(t);
+            if weight == 0.0 {
+                continue;
+            }
+            total += weight;
+            contribs.push(Contrib {
+                coord: index(coord),
+                weight,
+            });
+        }
+        let inv = 1.0 / total;
+        sources.push(Source {
+            i: start,
+            j: contribs.len(),
+            inv,
+            inv_ffff: inv / 65535.0,
+        });
+    }
+    Distrib { sources, contribs }
+}
+
+fn horizontal_row(src: &Image, hz: &Distrib, y: usize) -> Vec<[f64; 4]> {
+    let row = &src.pix[y * src.stride()..];
+    hz.sources
+        .iter()
+        .map(|s| {
+            let mut p = [0.0; 4];
+            for c in &hz.contribs[s.i..s.j] {
+                let o = c.coord * 4;
+                for (k, v) in p.iter_mut().enumerate() {
+                    *v += f64::from(u32::from(row[o + k]) * 0x101) * c.weight;
+                }
+            }
+            p.map(|v| v * s.inv_ffff)
+        })
+        .collect()
+}
+
+fn ftou(f: f64) -> u8 {
+    let i = trunc(65535.0 * f + 0.5).clamp(0, 0xffff);
+    u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
+}
+
+fn store(d: &mut [u8], p: [f64; 4], inv: f64) {
+    let pa = p[3];
+    for (k, c) in d.iter_mut().take(4).enumerate() {
+        *c = ftou(p[k].min(pa) * inv);
+    }
+}
+
+pub fn downscale(src: &Image, w: usize, h: usize) -> Image {
+    let mut dst = Image::sized(w, h);
+    let hz = distrib(dst.rect.dx(), src.rect.dx());
+    let vt = distrib(dst.rect.dy(), src.rect.dy());
+    let mut rows = Rows::new();
+    for (dy, s) in vt.sources.iter().enumerate() {
+        let span = &vt.contribs[s.i..s.j];
+        if let Some(first) = span.first() {
+            rows.retain(|&k, _| k >= first.coord);
+        }
+        for c in span {
+            rows.entry(c.coord)
+                .or_insert_with(|| horizontal_row(src, &hz, c.coord));
+        }
+        for dx in 0..w {
+            let p = blend(&rows, span, dx);
+            let o = dy * dst.stride() + dx * 4;
+            store(&mut dst.pix[o..o + 4], p, s.inv);
+        }
+    }
+    dst
+}
+
+type Rows = BTreeMap<usize, Vec<[f64; 4]>>;
+
+fn blend(rows: &Rows, span: &[Contrib], dx: usize) -> [f64; 4] {
+    let mut p = [0.0; 4];
+    for c in span {
+        for (v, t) in p.iter_mut().zip(rows[&c.coord][dx]) {
+            *v += t * c.weight;
+        }
+    }
+    p
+}
+
+fn sample(src: &Image, sx: i32, sy: i32) -> [f64; 4] {
+    let o = index(sy) * src.stride() + index(sx) * 4;
+    [0, 1, 2, 3].map(|k| f64::from(u32::from(src.pix[o + k]) * 0x101))
+}
+
+fn lerp(a: [f64; 4], b: [f64; 4], f0: f64, f1: f64) -> [f64; 4] {
+    [0, 1, 2, 3].map(|k| f1 * a[k] + f0 * b[k])
+}
+
+struct Axis {
+    s0: i32,
+    s1: i32,
+    f0: f64,
+    f1: f64,
+}
+
+fn axis(d: i32, scale: f64, n: i32) -> Axis {
+    let s = (f64::from(d) + 0.5) * scale - 0.5;
+    let s0 = trunc(s);
+    let f0 = s - f64::from(s0);
+    if s < 0.0 {
+        Axis {
+            s0: 0,
+            s1: 0,
+            f0: 0.0,
+            f1: 1.0,
+        }
+    } else if s0 + 1 > n - 1 {
+        Axis {
+            s0: n - 1,
+            s1: n - 1,
+            f0: 1.0,
+            f1: 0.0,
+        }
+    } else {
+        Axis {
+            s0,
+            s1: s0 + 1,
+            f0,
+            f1: 1.0 - f0,
+        }
+    }
+}
+
+pub fn approx_bilinear(dst: &mut Image, src: &Image) {
+    let (sw, sh) = (src.rect.dx(), src.rect.dy());
+    let (dw, dh) = (dst.rect.dx(), dst.rect.dy());
+    let yscale = f64::from(sh) / f64::from(dh);
+    let xscale = f64::from(sw) / f64::from(dw);
+    let stride = dst.stride();
+    for dy in 0..dh {
+        let ay = axis(dy, yscale, sh);
+        for dx in 0..dw {
+            let ax = axis(dx, xscale, sw);
+            let top = lerp(
+                sample(src, ax.s0, ay.s0),
+                sample(src, ax.s1, ay.s0),
+                ax.f0,
+                ax.f1,
+            );
+            let bot = lerp(
+                sample(src, ax.s0, ay.s1),
+                sample(src, ax.s1, ay.s1),
+                ax.f0,
+                ax.f1,
+            );
+            let p = lerp(top, bot, ay.f0, ay.f1);
+            let o = index(dy) * stride + index(dx) * 4;
+            for (k, c) in dst.pix[o..o + 4].iter_mut().enumerate() {
+                *c = u32::try_from(trunc(p[k]).max(0)).unwrap_or(0).to_be_bytes()[2];
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Aff3(pub [f64; 6]);
+
+fn transform_rect(m: &Aff3, sr: IRect) -> IRect {
+    let m = m.0;
+    let corners = [
+        (sr.x0, sr.y0),
+        (sr.x1, sr.y0),
+        (sr.x0, sr.y1),
+        (sr.x1, sr.y1),
+    ];
+    let mut dr = IRect::default();
+    for (i, &(px, py)) in corners.iter().enumerate() {
+        let (sx, sy) = (f64::from(px), f64::from(py));
+        let dx = floor(m[0] * sx + m[1] * sy + m[2]);
+        let dy = floor(m[3] * sx + m[4] * sy + m[5]);
+        if i == 0 {
+            dr = IRect::new(dx, dy, dx + 1, dy + 1);
+            continue;
+        }
+        dr.x0 = dr.x0.min(dx);
+        dr.x1 = dr.x1.max(dx + 1);
+        dr.y0 = dr.y0.min(dy);
+        dr.y1 = dr.y1.max(dy + 1);
+    }
+    dr
+}
+
+fn invert(m: &Aff3) -> Aff3 {
+    let m = m.0;
+    let m00 = m[4];
+    let m01 = -m[1];
+    let m02 = m[5] * m[1] - m[4] * m[2];
+    let m10 = -m[3];
+    let m11 = m[0];
+    let m12 = m[3] * m[2] - m[5] * m[0];
+    let det = m00 * m11 - m10 * m01;
+    Aff3([
+        m00 / det,
+        m01 / det,
+        m02 / det,
+        m10 / det,
+        m11 / det,
+        m12 / det,
+    ])
+}
+
+struct Kernel1 {
+    lo: i32,
+    weights: Vec<f64>,
+}
+
+fn kernel1(s: f64, scale: f64, lo: i32, hi: i32) -> Kernel1 {
+    let (half, arg) = if scale > 1.0 {
+        (SUPPORT * scale, 1.0 / scale)
+    } else {
+        (SUPPORT, 1.0)
+    };
+    let i = floor(s - half).max(lo);
+    let j = ceil(s + half).min(hi);
+    let mut weights: Vec<f64> = (i..j)
+        .map(|k| {
+            let t = ((s - f64::from(k)) * arg).abs();
+            if t < SUPPORT { catmull_rom(t) } else { 0.0 }
+        })
+        .collect();
+    let total: f64 = weights.iter().sum();
+    for w in &mut weights {
+        *w /= total;
+    }
+    Kernel1 { lo: i, weights }
+}
+
+fn convolve(src: &Image, kx: &Kernel1, ky: &Kernel1) -> [f64; 4] {
+    let mut p = [0.0; 4];
+    for (yi, &yw) in ky.weights.iter().enumerate() {
+        if yw == 0.0 {
+            continue;
+        }
+        let y = ky.lo + trunc(float(yi));
+        for (xi, &xw) in kx.weights.iter().enumerate() {
+            let w = xw * yw;
+            if w == 0.0 {
+                continue;
+            }
+            let o = src.offset(kx.lo + trunc(float(xi)), y);
+            for (k, v) in p.iter_mut().enumerate() {
+                *v += f64::from(u32::from(src.pix[o + k]) * 0x101) * w;
+            }
+        }
+    }
+    p
+}
+
+fn fffftou(f: f64) -> u8 {
+    let i = trunc(f + 0.5).clamp(0, 0xffff);
+    u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
+}
+
+pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
+    let sr = src.rect;
+    let dr = transform_rect(s2d, sr);
+    let adr = dst.rect.intersect(dr);
+    if adr.empty() || sr.empty() {
+        return;
+    }
+    let mut d2s = invert(s2d);
+    let bias = transform_rect(&d2s, adr);
+    let (bx, by) = (bias.x0 - 1, bias.y0 - 1);
+    d2s.0[2] -= f64::from(bx);
+    d2s.0[5] -= f64::from(by);
+    let m = d2s.0;
+    let xscale = m[0].abs().max(m[1].abs());
+    let yscale = m[3].abs().max(m[4].abs());
+    for y in adr.y0..adr.y1 {
+        let dyf = f64::from(y) + 0.5;
+        for x in adr.x0..adr.x1 {
+            let dxf = f64::from(x) + 0.5;
+            let sx = m[0] * dxf + m[1] * dyf + m[2];
+            let sy = m[3] * dxf + m[4] * dyf + m[5];
+            if !sr.contains(trunc(sx) + bx, trunc(sy) + by) {
+                continue;
+            }
+            let kx = kernel1(sx + f64::from(bx) - 0.5, xscale, sr.x0, sr.x1);
+            let ky = kernel1(sy + f64::from(by) - 0.5, yscale, sr.y0, sr.y1);
+            let p = convolve(src, &kx, &ky);
+            let pa = p[3];
+            let o = dst.offset(x, y);
+            for (k, c) in dst.pix[o..o + 4].iter_mut().enumerate() {
+                *c = fffftou(p[k].min(pa));
+            }
+        }
+    }
+}

@@ -12,10 +12,12 @@ unsound = "all"
 allow = [
     "MIT",
     "Apache-2.0",
+    "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
     "Unicode-3.0",
     "BSL-1.0",
+    "IJG",
     "Zlib",
 ]
 confidence-threshold = 0.8
