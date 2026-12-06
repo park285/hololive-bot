@@ -1,10 +1,13 @@
+use std::collections::HashSet;
+
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::Usage;
 use super::error::{ApiError, VertexError};
 
-const MAX_EVENT_BYTES: usize = 256 << 20;
+pub(super) const MAX_EVENT_BYTES: usize = 16 << 20;
+const MAX_CONTINUATION_HOPS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::admin::scheduleposter) enum FinishReason {
@@ -152,7 +155,8 @@ pub(super) struct Streamed {
     model: String,
     response: Response,
     feedback: bool,
-    last_token: Option<String>,
+    seen_tokens: HashSet<String>,
+    hops: usize,
     hop_usage: Option<ChunkUsage>,
     spent: Usage,
 }
@@ -163,7 +167,8 @@ impl Streamed {
             model: model.to_owned(),
             response: Response::default(),
             feedback: false,
-            last_token: None,
+            seen_tokens: HashSet::new(),
+            hops: 0,
             hop_usage: None,
             spent: Usage::default(),
         }
@@ -218,7 +223,7 @@ impl Streamed {
     }
 
     pub(super) fn continuation(&mut self) -> Option<String> {
-        if self.feedback {
+        if self.feedback || self.hops >= MAX_CONTINUATION_HOPS {
             return None;
         }
         let candidate = self.response.candidate.as_mut()?;
@@ -226,10 +231,10 @@ impl Streamed {
             return None;
         }
         let token = candidate.continuation_token.clone()?;
-        if self.last_token.as_ref() == Some(&token) {
+        if !self.seen_tokens.insert(token.clone()) {
             return None;
         }
-        self.last_token = Some(token.clone());
+        self.hops += 1;
         candidate.finish_reason = None;
         candidate.continuation_token = None;
         Some(token)
@@ -261,13 +266,20 @@ impl Streamed {
 }
 
 fn split_event(buffer: &[u8]) -> Option<(usize, usize)> {
-    if let Some(index) = buffer.windows(2).position(|w| w == b"\n\n") {
-        return Some((index, index + 2));
-    }
-    buffer
+    let lf = buffer
+        .windows(2)
+        .position(|w| w == b"\n\n")
+        .map(|index| (index, index + 2));
+    let crlf = buffer
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
-        .map(|index| (index, index + 4))
+        .map(|index| (index, index + 4));
+    match (lf, crlf) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
 }
 
 fn drop_cr(line: &[u8]) -> &[u8] {
@@ -315,11 +327,13 @@ pub(super) async fn read(
             buffer.drain(..next);
             handle_event(&line, streamed)?;
         }
-        if buffer.len() > MAX_EVENT_BYTES {
-            return Err(VertexError::InvalidChunk);
-        }
         match response.chunk().await.map_err(VertexError::from_reqwest)? {
-            Some(chunk) => buffer.extend_from_slice(&chunk),
+            Some(chunk) => {
+                if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
+                    return Err(VertexError::InvalidChunk);
+                }
+                buffer.extend_from_slice(&chunk);
+            }
             None => break,
         }
     }

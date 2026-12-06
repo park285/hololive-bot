@@ -114,7 +114,7 @@ async fn statuses_go_through_the_escaped_endpoint() {
     );
     assert_eq!(
         seen[0].header("user-agent"),
-        Some("hololive-bot-schedule-poster")
+        Some(hololive_shared::useragent::KAKAOTALK_ANDROID)
     );
     assert_eq!(server.seen().len(), 1);
 }

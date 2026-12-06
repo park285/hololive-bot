@@ -269,3 +269,67 @@ fn base_urls_follow_genai() {
     assert_eq!(base_url("global", Some("http://proxy/")), "http://proxy/");
     let _ = ThinkingLevel::Low;
 }
+
+#[tokio::test]
+async fn mixed_sse_delimiters_split_at_the_earliest_boundary() {
+    let first = serde_json::json!({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "{\"items\":"}]}}],
+    })
+    .to_string();
+    let second = stop("[]}");
+    let body = format!("data: {first}\r\n\r\ndata: {second}\n\n");
+    let server = serve(move |seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| Reply {
+            status: 200,
+            content_type: "text/event-stream",
+            body: body.as_bytes().to_vec(),
+            delay: Duration::ZERO,
+        })
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert_eq!(
+        result.expect("response").content().as_deref(),
+        Some(r#"{"items":[]}"#)
+    );
+}
+
+#[tokio::test]
+async fn alternating_continuation_tokens_stop_as_incomplete() {
+    let hop_one = r#"{"candidates":[{"content":{"parts":[{"text":"{"}]},"finishReason":"CONTINUATION","continuationToken":"hop-1"}]}"#;
+    let hop_two = r#"{"candidates":[{"content":{"parts":[{"text":"\"a\":"}]},"finishReason":"CONTINUATION","continuationToken":"hop-2"}]}"#;
+    let server = stream_server(vec![
+        vec![hop_one.to_owned()],
+        vec![hop_two.to_owned()],
+        vec![hop_one.to_owned()],
+    ])
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert!(matches!(result, Err(VertexError::Incomplete)));
+    assert_eq!(server.requests(":streamGenerateContent").len(), 3);
+}
+
+#[tokio::test]
+async fn oversized_event_chunk_is_rejected() {
+    let payload = vec![b'a'; stream::MAX_EVENT_BYTES + 1];
+    let server = serve(move |seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| Reply {
+            status: 200,
+            content_type: "text/event-stream",
+            body: payload.clone(),
+            delay: Duration::ZERO,
+        })
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert!(matches!(result, Err(VertexError::InvalidChunk)));
+}

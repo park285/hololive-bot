@@ -1,6 +1,7 @@
 use std::fmt::{self, Write as _};
 use std::time::Duration;
 
+use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use reqwest::header::USER_AGENT;
 use serde::Deserialize;
 use serde_json::Value;
@@ -20,7 +21,6 @@ const ALLOWED_HOSTS: [&str; 4] = [FXTWITTER_HOST, IMAGE_HOST, COMMUNITY_HOST, TH
 const MAX_PAGE_BYTES: usize = 2 << 20;
 const MAX_SOURCE_BYTES: usize = 8 << 20;
 const MAX_REDIRECTS: usize = 2;
-const CLIENT_AGENT: &str = "hololive-bot-schedule-poster";
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -224,7 +224,7 @@ impl Sources {
             .http
             .get(&self.target(url))
             .map_err(SourceError::Guard)?
-            .header(USER_AGENT, CLIENT_AGENT)
+            .header(USER_AGENT, KAKAOTALK_ANDROID)
             .send()
             .await
             .map_err(SourceError::Send)?;
@@ -233,10 +233,10 @@ impl Sources {
         }
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(SourceError::Read)? {
-            body.extend_from_slice(&chunk);
-            if body.len() > limit {
+            if body.len().saturating_add(chunk.len()) > limit {
                 return Err(SourceError::TooLarge);
             }
+            body.extend_from_slice(&chunk);
         }
         Ok(body)
     }
