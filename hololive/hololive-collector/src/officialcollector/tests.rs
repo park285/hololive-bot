@@ -1,4 +1,5 @@
 use hololive_shared::contracts::sourceobservation::Provider;
+use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use serde::Deserialize;
 
 use super::mapper::video_id;
@@ -69,10 +70,7 @@ fn client_builds_the_schedule_request() {
     );
     assert_eq!(request.action, "request official schedule");
     assert_eq!(request.headers["accept"], "application/json");
-    assert_eq!(
-        request.headers["user-agent"],
-        "Mozilla/5.0 (compatible; HololiveBot/1.0)"
-    );
+    assert_eq!(request.headers["user-agent"], KAKAOTALK_ANDROID);
     assert_eq!(request.secrets, [] as [&str; 0]);
     assert_eq!(request.max_body, 64);
 }

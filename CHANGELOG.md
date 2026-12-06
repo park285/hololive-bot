@@ -21,6 +21,8 @@
 
 - **alarm 발송 원장 payload와 식별 키를 Go와 같은 바이트로 Rust에 옮김:** `hololive-alarm-worker`가 발송 원장(`alarm_dispatch_events`)의 알림 payload JSON과 sha256 해시, event·dedupe·발송 묶음 키, 발송 단위 키와 `hololive-alarm:` 요청 ID, YouTube outbox의 `hololive-outbox:` 요청 ID를 Go와 같은 바이트로 만듭니다. Go 구현에서 뽑은 payload 11건(빈 선택 필드 생략, 제어 문자 이스케이프, 0 값 생략, 시간대 오프셋 보존)과 키 벡터로 고정해, 전환 전에 Go가 기록한 알림을 Rust가 다시 발행해도 해시 충돌(`rejected_collision`) 없이 합쳐집니다. payload를 읽을 때는 출처와 알림 종류가 맞지 않거나 출처 값이 Go 검증을 통과하지 못하면 거절합니다. 아직 이 형식을 쓰는 Rust 경로가 없어 운영 동작은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
 
+- **외부 요청에서 봇을 드러내는 User-Agent를 쓰지 않음:** Holodex API(Rust collector·공용 Holodex 클라이언트·Go Holodex 클라이언트), 공식 일정 사이트(Rust collector·Go 스크래퍼), 일정 포스터의 fxtwitter 조회가 `HololiveBot/1.0`, `Mozilla/5.0 (compatible; HololiveBot/1.0)`, `hololive-bot (Linux; Holodex API client; …)`, `hololive-bot-schedule-poster` 대신 일반 카카오톡 Android 인앱 브라우저 User-Agent를 보냅니다. 값은 ChatBotGo와 같고, Rust `hololive_shared::useragent::KAKAOTALK_ANDROID`와 Go `constants.KakaoTalkAndroidUserAgent` 한 곳에 둡니다. 봇 이름이 드러나는 User-Agent는 예전에 문제가 된 적이 있습니다. 배포 뒤 첫 Holodex·공식 일정·fxtwitter 요청이 거절되지 않는지 확인해야 합니다. migration이 없습니다. Fallback delta: none.
+
 ## r1.2.52 - 2026-12-05
 
 - **중앙 c·b 교체에서 r1.2.46 issuer exit 139 예외를 지움:** r1.2.50에서 c·b의 quiesce가 처음 멈추는 옛 issuer가 r1.2.46(`08b79ee6`)일 때만 exit 139를 정지로 인정하게 했습니다. c·b가 r1.2.51로 바뀌어 그 세대가 더 이상 돌지 않으므로 예외를 지웠습니다. 이제 issuer 정지는 다시 exit 143만 인정합니다. migration이 없습니다. Fallback delta: r1.2.50의 revision 한정 예외를 제거했습니다.

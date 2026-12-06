@@ -9,6 +9,7 @@ use bytes::Bytes;
 use hololive_shared::contracts::sourceobservation::{
     Completeness, Continuity, ObservationKind as Kind, Provider,
 };
+use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use http::header::{ACCEPT, USER_AGENT};
 use http::{HeaderMap, HeaderValue};
 
@@ -17,8 +18,6 @@ use crate::collection::{
     CollectResult, EnvelopeSpec, JobKind, JobRunner, RunInput, SCHEDULE_SUBJECT, envelope,
 };
 use crate::providerhttp::{BaseUrl, Fetch, JsonRequest, ProviderHttpClient, configuration};
-
-const AGENT: &str = "Mozilla/5.0 (compatible; HololiveBot/1.0)";
 
 pub struct OfficialClient {
     http: ProviderHttpClient,
@@ -47,7 +46,7 @@ impl OfficialClient {
     fn request(&self) -> JsonRequest<'static> {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
+        headers.insert(USER_AGENT, HeaderValue::from_static(KAKAOTALK_ANDROID));
         JsonRequest {
             action: "request official schedule",
             url: self.base.join(&["api", "list", "2"]),
