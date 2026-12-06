@@ -14,6 +14,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout_at};
 use super::breaker::{Breaker, FAILURE_THRESHOLD, RESET_TIMEOUT};
 use super::metrics::{self, Operation};
 use super::{Config, Coordination, CoordinationError, Error, retryafter};
+use crate::failure::render;
 use crate::httpclientmetrics;
 use crate::secret::Secret;
 
@@ -220,9 +221,9 @@ impl Client {
         {
             Ok(Ok(body)) => body,
             Ok(Err(error @ httputil::ReadError::TooLarge { .. })) => {
-                return Step::Done(Err(Error::Body(error.to_string())));
+                return Step::Done(Err(Error::Body(render(&error))));
             }
-            Ok(Err(error)) => return Step::Retry(Some(Error::Body(error.to_string()))),
+            Ok(Err(error)) => return Step::Retry(Some(Error::Body(render(&error)))),
             Err(_) => return Step::Retry(Some(timed_out(url, "read response"))),
         };
         self.classify(status, body, call).await
