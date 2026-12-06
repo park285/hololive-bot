@@ -43,6 +43,10 @@
 !hololive/hololive-po-broker/Cargo.toml
 !hololive/hololive-po-broker/src/
 !hololive/hololive-po-broker/src/**
+!hololive/hololive-render/
+!hololive/hololive-render/Cargo.toml
+!hololive/hololive-render/src/
+!hololive/hololive-render/src/**
 !scripts/build/
 !scripts/build/cross-toolchain.sh
 
