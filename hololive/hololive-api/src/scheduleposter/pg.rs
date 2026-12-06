@@ -1,0 +1,54 @@
+use hololive_shared::postgres::{self, FromSql, Row};
+
+use super::Error;
+
+pub(super) struct Columns<'a> {
+    row: &'a Row,
+    action: &'static str,
+}
+
+impl<'a> Columns<'a> {
+    pub(super) const fn new(row: &'a Row, action: &'static str) -> Self {
+        Self { row, action }
+    }
+
+    pub(super) fn get<T: FromSql<'a>>(&self, index: usize) -> Result<T, Error> {
+        self.row.try_get(index).map_err(|source| Error::Db {
+            action: self.action,
+            source: postgres::Error::Db(source),
+        })
+    }
+
+    pub(super) fn int(&self, index: usize) -> Result<i64, Error> {
+        let name = self
+            .row
+            .columns()
+            .get(index)
+            .map(|column| column.type_().name());
+        match name {
+            Some("int2") => self.get::<i16>(index).map(i64::from),
+            Some("int4") => self.get::<i32>(index).map(i64::from),
+            _ => self.get::<i64>(index),
+        }
+    }
+
+    pub(super) fn small(&self, index: usize) -> Result<i32, Error> {
+        let value = self.int(index)?;
+        i32::try_from(value).map_err(|_| Error::Corrupt {
+            what: self.action,
+            value: value.to_string(),
+        })
+    }
+
+    pub(super) fn parsed<T>(
+        &self,
+        index: usize,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> Result<T, Error> {
+        let text: String = self.get(index)?;
+        parse(&text).ok_or(Error::Corrupt {
+            what: self.action,
+            value: text,
+        })
+    }
+}

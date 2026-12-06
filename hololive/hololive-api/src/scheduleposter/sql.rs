@@ -1,0 +1,96 @@
+use std::sync::LazyLock;
+
+use hololive_shared::postgres::{Statement, Template};
+
+macro_rules! asset {
+    ($name:literal) => {
+        Statement::asset(include_str!(concat!("queries/", $name, ".sql")))
+    };
+}
+
+macro_rules! filled {
+    ($name:literal, $marker:literal, $fragment:expr) => {
+        LazyLock::new(|| {
+            Template::asset(include_str!(concat!("queries/", $name, ".sql"))).fill(
+                concat!("/* fragment:", $marker, " */"),
+                &Template::asset($fragment),
+            )
+        })
+    };
+}
+
+const POST_WINDOW: &str = include_str!("queries/post_window.sql");
+const CURRENT_CHANGE: &str = include_str!("queries/current_change.sql");
+const PUBLISHED_POSTER_SQL: &str = include_str!("queries/published_poster.sql");
+const NOTICE_POSTER: &str = include_str!("queries/notice_poster.sql");
+
+pub(super) const CLAIM_NOTICE: Statement = asset!("claim_notice");
+pub(super) const CONFIRM: Statement = asset!("confirm");
+pub(super) const DELETE_CHANGES: Statement = asset!("delete_changes");
+pub(super) const DELETE_ROWS: Statement = asset!("delete_rows");
+pub(super) const EXPIRE_CANDIDATE: Statement = asset!("expire_candidate");
+pub(super) const EXPIRE_PENDING: Statement = asset!("expire_pending");
+pub(super) const GET_MEMBER_TEMPLATE: Statement = asset!("get_member_template");
+pub(super) const GET: Statement = asset!("get");
+pub(super) const HAND_OVER_UNREVIEWED: Statement = asset!("hand_over_unreviewed");
+pub(super) const IMAGE: Statement = asset!("image");
+pub(super) const INSERT_CANDIDATES: Statement = asset!("insert_candidates");
+pub(super) const INSERT_CHANGES: Statement = asset!("insert_changes");
+pub(super) const INSERT_COMMUNITY_CANDIDATES: Statement = asset!("insert_community_candidates");
+pub(super) const INSERT_MANUAL: Statement = asset!("insert_manual");
+pub(super) const INSERT_NOTICE: Statement = asset!("insert_notice");
+pub(super) static INSERT_POSTS: LazyLock<Statement> =
+    filled!("insert_posts", "post_window", POST_WINDOW);
+pub(super) const INSERT_ROWS: Statement = asset!("insert_rows");
+pub(super) const INSERT_THUMBNAIL_CANDIDATES: Statement = asset!("insert_thumbnail_candidates");
+pub(super) const LIST: Statement = asset!("list");
+pub(super) const LIST_WEEK: Statement = asset!("list_week");
+pub(super) const LOCK_CHANNEL_CONFIRM: Statement = asset!("lock_channel_confirm");
+pub(super) const LOCK_POSTER_SCHEDULE: Statement = asset!("lock_poster_schedule");
+pub(super) const LOCK_TEMPLATE_MEMBER: Statement = asset!("lock_template_member");
+pub(super) const LOCK_UNREVIEWED_CANDIDATE: Statement = asset!("lock_unreviewed_candidate");
+pub(super) const MEMO: Statement = asset!("memo");
+pub(super) static NOTICE_CHANGE_POSTS: LazyLock<Statement> =
+    filled!("notice_change_posts", "current_change", CURRENT_CHANGE);
+pub(super) const OFFICIAL_STREAMS: Statement = asset!("official_streams");
+pub(super) static PENDING_POSTS: LazyLock<Statement> =
+    filled!("pending_posts", "post_window", POST_WINDOW);
+pub(super) const PENDING_ROWS: Statement = asset!("pending_rows");
+pub(super) const POLISH_CHANGE: Statement = asset!("polish_change");
+pub(super) const POLISH_ROW: Statement = asset!("polish_row");
+pub(super) const POSTER_POST_CHANGES: Statement = asset!("poster_post_changes");
+pub(super) static POSTER_POSTS: LazyLock<Statement> =
+    filled!("poster_posts", "post_window", POST_WINDOW);
+pub(super) const POSTER_ROWS: Statement = asset!("poster_rows");
+pub(super) const POSTER_SCHEDULE: Statement = asset!("poster_schedule");
+pub(super) const PUBLISHED_CHANGES: Statement = asset!("published_changes");
+pub(super) const PURGE_POSTS: Statement = asset!("purge_posts");
+pub(super) const PURGE: Statement = asset!("purge");
+pub(super) const RECORD_DECISION: Statement = asset!("record_decision");
+pub(super) static RECORD_MATCH: LazyLock<Statement> =
+    filled!("record_match", "post_window", POST_WINDOW);
+pub(super) const RECORD_ROWS_FAILURE: Statement = asset!("record_rows_failure");
+pub(super) const RECORD_ROWS: Statement = asset!("record_rows");
+pub(super) const REJECT: Statement = asset!("reject");
+pub(super) const REQUEST_REVIEW: Statement = asset!("request_review");
+pub(super) const REQUEST_ROWS: Statement = asset!("request_rows");
+pub(super) const REQUEUE_LATER_POSTS: Statement = asset!("requeue_later_posts");
+pub(super) static RESTORE_POST: LazyLock<Statement> =
+    filled!("restore_post", "post_window", POST_WINDOW);
+pub(super) static REVOKE_POST: LazyLock<Statement> =
+    filled!("revoke_post", "post_window", POST_WINDOW);
+pub(super) const SAVE_IMAGE: Statement = asset!("save_image");
+pub(super) const SAVE_MEMBER_TEMPLATE: Statement = asset!("save_member_template");
+pub(super) const SAVE_MEMO: Statement = asset!("save_memo");
+pub(super) static SETTLE_NOTICE: LazyLock<Statement> =
+    filled!("settle_notice", "current_change", CURRENT_CHANGE);
+pub(super) const SUMMARY: Statement = asset!("summary");
+pub(super) const UNREVIEWED_CANDIDATES: Statement = asset!("unreviewed_candidates");
+pub(super) const UPDATE_WEEK: Statement = asset!("update_week");
+pub(super) const WEEK_COVERAGE: Statement = asset!("week_coverage");
+pub(super) const WEEK_TERMS: Statement = asset!("week_terms");
+pub(super) const PUBLISHED_POSTER: Statement = Statement::asset(PUBLISHED_POSTER_SQL);
+pub(super) static PUBLISHED_ROWS: LazyLock<Statement> =
+    filled!("card_rows", "card_poster", PUBLISHED_POSTER_SQL);
+pub(super) static NOTICE_ROWS: LazyLock<Statement> =
+    filled!("card_rows", "card_poster", NOTICE_POSTER);

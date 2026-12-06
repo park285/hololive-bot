@@ -1,0 +1,39 @@
+use std::collections::HashMap;
+
+use hololive_shared::postgres::Querier;
+
+use super::pg::Columns;
+use super::sql::OFFICIAL_STREAMS;
+use super::types::OfficialStream;
+use super::{Error, Store, db};
+
+impl Store {
+    pub async fn official_streams(
+        &self,
+        video_ids: &[String],
+    ) -> Result<HashMap<String, OfficialStream>, Error> {
+        const ACTION: &str = "load official streams";
+        if video_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = self
+            .lease()
+            .await?
+            .query(&OFFICIAL_STREAMS, &[&video_ids])
+            .await
+            .map_err(db(ACTION))?;
+        rows.iter()
+            .map(|row| {
+                let c = Columns::new(row, ACTION);
+                let stream = OfficialStream {
+                    video_id: c.get(0)?,
+                    title: c.get(1)?,
+                    starts_at: c.get(2)?,
+                    guests: c.get(3)?,
+                    channel_id: c.get(4)?,
+                };
+                Ok((stream.video_id.clone(), stream))
+            })
+            .collect()
+    }
+}

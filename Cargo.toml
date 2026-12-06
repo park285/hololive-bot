@@ -7,6 +7,7 @@ members = [
     "hololive/hololive-collector",
     "hololive/hololive-po-broker",
     "hololive/hololive-alarm-worker",
+    "hololive/hololive-render",
 ]
 resolver = "3"
 
@@ -24,6 +25,7 @@ logging = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
+hololive-render = { path = "hololive/hololive-render" }
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"
@@ -58,7 +60,7 @@ serde_json = "1.0.154"
 sha2 = "0.11.3"
 signal-hook = "0.4.6"
 tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
-tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime", "with-serde_json-1"] }
+tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime", "with-serde_json-1", "with-time-0_3"] }
 tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
 tokio-rustls = { version = "0.26.6", default-features = false }
 tokio-postgres-rustls = { version = "0.14.0", default-features = false, features = ["aws-lc-rs"] }

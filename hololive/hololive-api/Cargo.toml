@@ -12,11 +12,23 @@ name = "hololive_api"
 path = "src/lib.rs"
 
 [dependencies]
+aws-lc-rs.workspace = true
+base64.workspace = true
+bytes.workspace = true
 envutil.workspace = true
 healthprobe.workspace = true
 hololive-process.workspace = true
+hololive-render.workspace = true
 hololive-shared.workspace = true
+http.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+time.workspace = true
 tokio = { workspace = true, features = ["macros", "signal"] }
+tokio-util.workspace = true
 tracing.workspace = true
 
 [features]
@@ -24,8 +36,11 @@ deployment-only = []
 
 [dev-dependencies]
 hololive-dbtest.workspace = true
-serde_json.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true
