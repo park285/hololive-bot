@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 use std::fmt;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
+
+use hololive_shared::youtube::timestamp::canonical;
 
 use super::DeliveryStatus;
 
@@ -47,25 +49,6 @@ impl Due {
     pub const fn delayed(delay: Duration, floor: Option<SystemTime>) -> Self {
         Self::Delay { delay, floor }
     }
-}
-
-pub fn canonical(at: SystemTime) -> SystemTime {
-    match at.duration_since(UNIX_EPOCH) {
-        Ok(since) => UNIX_EPOCH + micros(since),
-        Err(before) => {
-            let before = before.duration();
-            let floored = micros(before);
-            if floored < before {
-                UNIX_EPOCH - floored - Duration::from_micros(1)
-            } else {
-                UNIX_EPOCH - floored
-            }
-        }
-    }
-}
-
-const fn micros(span: Duration) -> Duration {
-    Duration::new(span.as_secs(), span.subsec_micros() * 1000)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

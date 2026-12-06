@@ -12,8 +12,9 @@ use super::{
     parsed,
 };
 use crate::youtube::LedgerStatus;
-use crate::youtube::lifecycle::canonical;
 use hololive_shared::youtube::contentid::logical_id;
+use hololive_shared::youtube::timestamp::canonical;
+use hololive_shared::youtube::tracking::LATENCY_EXCEEDED_MILLIS;
 
 const ADMIT_LOCK: Statement = Statement::asset(include_str!("../queries/handoff_admit_lock.sql"));
 const ADMIT: Statement = Statement::asset(include_str!("../queries/handoff_admit.sql"));
@@ -30,7 +31,6 @@ const COMPLETE_PLAN: Plan = Plan {
     action: "complete sent",
     mixed: "delivery group contains mixed pre-state and SENT post-state",
 };
-const LATENCY_THRESHOLD_MS: i64 = 120_000;
 const SENT_MARK_KINDS: [OutboxKind; 2] = [OutboxKind::CommunityPost, OutboxKind::NewShort];
 
 pub(super) async fn mark_alarms_sent(
@@ -66,7 +66,7 @@ pub(super) async fn mark_alarms_sent(
     querier
         .query_one(
             &APPLY_SENT_MARKS,
-            &[&kinds, &ids, &ats, &updated_at, &LATENCY_THRESHOLD_MS],
+            &[&kinds, &ids, &ats, &updated_at, &LATENCY_EXCEEDED_MILLIS],
         )
         .await?;
     Ok(())
