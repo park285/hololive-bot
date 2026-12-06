@@ -392,19 +392,20 @@ async fn queues_pop_the_oldest_push_or_time_out() {
 async fn cancelled_queue_wait_drops_the_connection_instead_of_poisoning_the_slot() {
     let valkey = connect(5).await;
     let queue = valkey.queue();
-    let name = unique("cancelled-queue");
+    let stale = unique("cancelled-queue-stale");
+    let fresh = unique("cancelled-queue-fresh");
     assert!(
         tokio::time::timeout(
             Duration::from_millis(50),
-            queue.pop_wait(&name, Duration::from_secs(5)),
+            queue.pop_wait(&stale, Duration::from_secs(10)),
         )
         .await
         .is_err()
     );
-    raw(&valkey, &["LPUSH", &name, "fresh"]).await;
+    raw(&valkey, &["LPUSH", &fresh, "fresh"]).await;
     assert_eq!(
         queue
-            .pop_wait(&name, Duration::from_secs(1))
+            .pop_wait(&fresh, Duration::from_secs(1))
             .await
             .expect("pop after cancel"),
         Some("fresh".to_owned())

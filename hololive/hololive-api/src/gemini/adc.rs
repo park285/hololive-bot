@@ -1,4 +1,7 @@
 use std::fmt;
+use std::fs::File;
+use std::io::Read;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -11,10 +14,11 @@ use envutil::Env;
 use hololive_shared::failure::Failure;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::redirect::Policy;
+use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(test)]
 mod tests;
@@ -114,6 +118,12 @@ struct CredentialsFile {
     token_uri: Option<String>,
 }
 
+impl Drop for CredentialsFile {
+    fn drop(&mut self) {
+        self.private_key.zeroize();
+    }
+}
+
 #[derive(Clone)]
 pub struct ServiceAccount {
     client_email: String,
@@ -156,26 +166,26 @@ fn private_key(pem: &str) -> Result<RsaKeyPair, AdcError> {
 
 impl ServiceAccount {
     pub fn from_json(raw: &[u8]) -> Result<Self, AdcError> {
-        let file: CredentialsFile = serde_json::from_slice(raw).map_err(|_| AdcError::Parse)?;
-        let kind = required(file.kind, "type")?;
+        let mut file: CredentialsFile = serde_json::from_slice(raw).map_err(|_| AdcError::Parse)?;
+        let kind = required(file.kind.take(), "type")?;
         if kind != SERVICE_ACCOUNT {
             return Err(AdcError::UnsupportedCredential(kind));
         }
-        let raw_key = Zeroizing::new(required(file.private_key, "private_key")?);
+        let raw_key = Zeroizing::new(required(file.private_key.take(), "private_key")?);
         let key = private_key(&raw_key)?;
         Ok(Self {
-            client_email: required(file.client_email, "client_email")?,
-            private_key_id: file.private_key_id.unwrap_or_default(),
+            client_email: required(file.client_email.take(), "client_email")?,
+            private_key_id: file.private_key_id.take().unwrap_or_default(),
             key: Arc::new(key),
             token_uri: file
                 .token_uri
+                .take()
                 .filter(|uri| !uri.is_empty())
                 .unwrap_or_else(|| DEFAULT_TOKEN_URI.to_owned()),
         })
     }
 
     pub fn load(path: &Path) -> Result<Self, AdcError> {
-        use std::io::Read;
         let preflight = std::fs::metadata(path).map_err(AdcError::Read)?;
         if !preflight.is_file() {
             return Err(AdcError::Read(std::io::Error::new(
@@ -183,14 +193,20 @@ impl ServiceAccount {
                 "application default credentials must be a regular file",
             )));
         }
-        let file = std::fs::File::open(path).map_err(AdcError::Read)?;
-        if !file.metadata().map_err(AdcError::Read)?.is_file() {
+        let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let file = File::from(
+            rustix::fs::open(path, flags, Mode::empty())
+                .map_err(|errno| AdcError::Read(std::io::Error::from(errno)))?,
+        );
+        let opened = file.metadata().map_err(AdcError::Read)?;
+        if !opened.is_file() || opened.dev() != preflight.dev() || opened.ino() != preflight.ino() {
             return Err(AdcError::Read(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "application default credentials must be a regular file",
             )));
         }
-        let mut raw = Zeroizing::new(Vec::new());
+        let capacity = usize::try_from(opened.len().min(MAX_CREDENTIALS_BYTES)).unwrap_or(0);
+        let mut raw = Zeroizing::new(Vec::with_capacity(capacity));
         file.take(MAX_CREDENTIALS_BYTES)
             .read_to_end(&mut raw)
             .map_err(AdcError::Read)?;
@@ -201,7 +217,7 @@ impl ServiceAccount {
         &self.token_uri
     }
 
-    fn assertion(&self, now: u64) -> Result<String, AdcError> {
+    fn assertion(&self, now: u64) -> Result<Zeroizing<String>, AdcError> {
         let header = Header {
             alg: "RS256",
             typ: "JWT",
@@ -218,7 +234,7 @@ impl ServiceAccount {
         let encode =
             |value: &dyn erased::Json| value.json().map(|json| URL_SAFE_NO_PAD.encode(json));
         let signing_input = format!("{}.{}", encode(&header)?, encode(&claims)?);
-        let mut signature = vec![0; self.key.public_modulus_len()];
+        let mut signature = Zeroizing::new(vec![0; self.key.public_modulus_len()]);
         self.key
             .sign(
                 &RSA_PKCS1_SHA256,
@@ -227,10 +243,10 @@ impl ServiceAccount {
                 &mut signature,
             )
             .map_err(|_| AdcError::Sign)?;
-        Ok(format!(
+        Ok(Zeroizing::new(format!(
             "{signing_input}.{}",
-            URL_SAFE_NO_PAD.encode(signature)
-        ))
+            URL_SAFE_NO_PAD.encode(&*signature)
+        )))
     }
 }
 
@@ -267,6 +283,12 @@ struct Claims<'a> {
 struct TokenResponse {
     access_token: Option<String>,
     expires_in: Option<u64>,
+}
+
+impl Drop for TokenResponse {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -355,7 +377,10 @@ impl TokenSource {
             .http
             .post(&self.account.token_uri)
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(format!("grant_type={GRANT_TYPE}&assertion={assertion}"))
+            .body(format!(
+                "grant_type={GRANT_TYPE}&assertion={}",
+                assertion.as_str()
+            ))
             .send()
             .await
             .map_err(|error| AdcError::Transport {
@@ -365,7 +390,7 @@ impl TokenSource {
         if !status.is_success() {
             return Err(AdcError::Status(status.as_u16()));
         }
-        let mut raw = Zeroizing::new(Vec::new());
+        let mut raw = Zeroizing::new(Vec::with_capacity(MAX_TOKEN_RESPONSE_BYTES));
         while let Some(chunk) = response
             .chunk()
             .await
@@ -378,9 +403,9 @@ impl TokenSource {
             }
             raw.extend_from_slice(&chunk);
         }
-        let parsed: TokenResponse =
+        let mut parsed: TokenResponse =
             serde_json::from_slice(&raw).map_err(|_| AdcError::InvalidResponse)?;
-        match (parsed.access_token, parsed.expires_in) {
+        match (parsed.access_token.take(), parsed.expires_in) {
             (Some(token), Some(seconds)) if !token.is_empty() && seconds > 0 => Ok((
                 AccessToken(Zeroizing::new(token)),
                 Duration::from_secs(seconds),

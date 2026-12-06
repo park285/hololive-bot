@@ -151,14 +151,21 @@ impl<L: RoomLister> Catalog<L> {
                 return None;
             }
         }
-        if self.refresh().await {
-            self.cached(room_id)
-        } else {
-            None
+        if self.refresh(room_id).await {
+            if let Some(facts) = self.cached(room_id) {
+                return Some(facts);
+            }
+            if self.cache_full()
+                && let Ok(Some(facts)) = self.stored(room_id).await
+            {
+                self.remember(facts.clone());
+                return Some(facts);
+            }
         }
+        None
     }
 
-    async fn refresh(&self) -> bool {
+    async fn refresh(&self, target: &str) -> bool {
         let Some(lister) = &self.lister else {
             return false;
         };
@@ -174,15 +181,16 @@ impl<L: RoomLister> Catalog<L> {
             return state.succeeded;
         }
         let deadline = Instant::now() + DEADLINE;
-        state.succeeded = tokio::time::timeout_at(deadline.into(), self.reload(lister, deadline))
-            .await
-            .is_ok_and(|reloaded| reloaded);
+        state.succeeded =
+            tokio::time::timeout_at(deadline.into(), self.reload(lister, deadline, target))
+                .await
+                .is_ok_and(|reloaded| reloaded);
         state.refreshed_at = Some(Instant::now());
         self.refreshes.fetch_add(1, Ordering::AcqRel);
         state.succeeded
     }
 
-    async fn reload(&self, lister: &L, deadline: Instant) -> bool {
+    async fn reload(&self, lister: &L, deadline: Instant, target: &str) -> bool {
         let rooms = match lister.rooms().await {
             Ok(rooms) => rooms,
             Err(error) => {
@@ -197,9 +205,7 @@ impl<L: RoomLister> Catalog<L> {
             .into_iter()
             .filter(|facts| !facts.room_id.is_empty() && facts.known())
             .collect();
-        for facts in &valid {
-            self.remember(facts.clone());
-        }
+        self.remember_batch(&valid, target);
         if !valid.is_empty()
             && let Err(error) = self.upsert_batch_until(&valid, deadline).await
         {
@@ -262,6 +268,36 @@ impl<L: RoomLister> Catalog<L> {
             cache.clear();
         }
         cache.insert(facts.room_id.clone(), facts);
+    }
+
+    fn remember_batch(&self, rooms: &[Facts], target: &str) {
+        let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
+        if cache.len() + rooms.len() > MAX_CACHE_ENTRIES {
+            cache.clear();
+        }
+        for facts in rooms {
+            if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(&facts.room_id) {
+                cache.insert(facts.room_id.clone(), facts.clone());
+            }
+        }
+        if !cache.contains_key(target)
+            && let Some(found) = rooms.iter().rfind(|facts| facts.room_id == target)
+        {
+            if cache.len() >= MAX_CACHE_ENTRIES
+                && let Some(evict) = cache.keys().next().cloned()
+            {
+                cache.remove(&evict);
+            }
+            cache.insert(found.room_id.clone(), found.clone());
+        }
+    }
+
+    fn cache_full(&self) -> bool {
+        self.cache
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+            >= MAX_CACHE_ENTRIES
     }
 
     fn cached(&self, room_id: &str) -> Option<Facts> {

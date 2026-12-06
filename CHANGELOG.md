@@ -7,6 +7,7 @@
 ## 미출시
 
 - 주간 일정 포스터 두 장이 앞 주의 마지막 날과 뒤 주의 첫날만 공유하면 각각 자동 확정할 수 있도록 수정했습니다.
+- **CI 증분 `push` 취소 방지·경로 필터 보완 및 `kakaoroom`·`gemini`·`valkey` 사후 리뷰 결함 수정:** `ci.yml`(`pull_request` 한정 취소)과 `security.yml`(`cancel-in-progress: false`)에서 연속 `main` push 시 증분 diff로 이전 실행이 취소돼 보안·CI 검증이 누락되지 않게 했고, `ci.yml`의 `hololive-api/scripts/migrations/*` 분기를 전체 Go·Rust·`script_tests`로 넓혔습니다. `security-go.yml`에 `scripts/ci/nilaway-models/**` 경로를 추가하고 `local-ci-packages.sh`에서 `rust-toolchain.toml`이 `collectorartifact` 테스트에 도달하도록 고쳤습니다. `kakaoroom::Catalog`는 배치 리로드 중 `MAX_CACHE_ENTRIES` 초과 시 조회 대상 방이 유실되지 않도록 `remember_batch`를 도입했고, `gemini::key`·`gemini::adc`는 `O_NONBLOCK` 오픈·`dev`/`ino` 일치 검증·사전 용량 할당 및 `Drop` 기반 `zeroize`를 적용했으며, `valkey` 취소 테스트의 비동기 소켓 레이스 제거와 `celebration`·`kakaoroom`·`adc` 경계 테스트를 추가했습니다. migration이 없습니다. Fallback delta: none.
 
 ## r1.2.54 - 2026-12-06
 

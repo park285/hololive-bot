@@ -6,9 +6,10 @@ const MIDNIGHT: Time = Time::MIDNIGHT;
 
 use super::{
     Member, Schedule, birthday_ordinal, celebrate, celebrations, due, first_run_at, kst,
-    next_run_at,
+    next_run_at, run, run_cycle,
 };
 use hololive_shared::contracts::alarm::CelebrationKind;
+use tokio_util::sync::CancellationToken;
 
 use crate::dispatch::payload::Celebration;
 use crate::ledger::{Publisher, Store};
@@ -208,4 +209,30 @@ async fn celebrations_publish_one_delivery_per_member_and_room_once() {
         .await
         .expect("no celebrations");
     assert_eq!(quiet.requested_deliveries, 0);
+}
+
+#[tokio::test]
+async fn run_cycle_and_run_stop_when_cancelled() {
+    let db = TestDatabase::new().await;
+    let admin = db.open_pool().await;
+    let lease = admin.acquire().await.expect("admin lease");
+    lease.execute(&SEED, &[]).await.expect("seed members");
+    lease.execute(&ROOM, &[]).await.expect("seed rooms");
+    let pool = db.open_role_pool("hololive_alarm_worker").await;
+    let ledger = Publisher::new(Store::new(pool.clone()), std::sync::Arc::default(), 1000);
+    let on = day(2026, Month::September, 1);
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert!(!run_cycle(&pool, &ledger, on, &cancelled).await);
+
+    let live = CancellationToken::new();
+    let stop = live.clone();
+    let task = tokio::spawn(run(pool, ledger, Schedule::new(0).expect("midnight"), live));
+    tokio::task::yield_now().await;
+    stop.cancel();
+    tokio::time::timeout(std::time::Duration::from_secs(2), task)
+        .await
+        .expect("run stops promptly on cancellation")
+        .expect("run task finished");
 }
