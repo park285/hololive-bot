@@ -1,0 +1,119 @@
+name: security-go
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.go'
+      - 'go.work'
+      - 'go.work.sum'
+      - '**/go.mod'
+      - '**/go.sum'
+      - '.go-version'
+      - '.golangci.yml'
+      - 'scripts/ci/go-*.sh'
+      - 'scripts/ci/nilaway-*'
+      - '.github/workflows/security-go.yml'
+  schedule:
+    - cron: "19 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  GOCACHE: /tmp/go-cache
+  GOTMPDIR: /tmp
+  GOSEC_VERSION: v2.30.0
+
+defaults:
+  run:
+    shell: bash
+    working-directory: hololive-bot
+
+jobs:
+  dependency-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout hololive-bot
+        id: repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: hololive-bot
+          persist-credentials: false
+
+      - name: Checkout shared-go at sqlite/v1.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: park285/shared-go
+          ref: 36a1225e1bfbd66073829568ed0c2010fb77a675
+          path: shared-go
+          persist-credentials: false
+
+      - name: Checkout iris-client-go
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: park285/iris-client-go
+          ref: f46d4fc35e92aea675433e43fd1fcea2fd8136b8
+          path: iris-client-go
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: hololive-bot/go.work
+          cache-dependency-path: |
+            hololive-bot/go.work.sum
+            hololive-bot/hololive/*/go.sum
+            shared-go/**/go.sum
+            iris-client-go/go.sum
+
+      - name: Prepare tool directory
+        id: tools
+        run: |
+          mkdir -p "${RUNNER_TEMP}/go-tools"
+          echo "GOBIN=${RUNNER_TEMP}/go-tools" >> "${GITHUB_ENV}"
+
+      - name: Resolve product package patterns
+        id: packages
+        run: |
+          source scripts/ci/go-workspace-modules.sh
+          go_workspace_package_patterns > "${RUNNER_TEMP}/owned-go-packages"
+          test -s "${RUNNER_TEMP}/owned-go-packages"
+
+      - name: gosec
+        run: |
+          go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
+          mapfile -t pkgs < "${RUNNER_TEMP}/owned-go-packages"
+          "${GOBIN}/gosec" -quiet -fmt text "${pkgs[@]}"
+
+      - name: NilAway
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        env:
+          GOMEMLIMIT: 5GiB
+          GOMAXPROCS: "2"
+        run: |
+          nilaway_bin="$(bash scripts/ci/nilaway-models/build.sh)"
+          mapfile -t pkgs < "${RUNNER_TEMP}/owned-go-packages"
+          go vet -p 1 -vettool="${nilaway_bin}" -pretty-print \
+            -include-errors-in-files="${PWD}" "${pkgs[@]}"
+
+      - name: govulncheck
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          source scripts/ci/go-tooling.sh
+          govulncheck_bin="$(ensure_govulncheck)"
+          modules="$(go work edit -json | jq -er '.Use[].DiskPath')"
+          failed=0
+          while IFS= read -r module; do
+            [[ "${module#./}" != scripts/scripttest ]] || continue
+            echo "govulncheck ${module}"
+            (cd "${module}" && "${govulncheck_bin}" ./...) </dev/null || failed=1
+          done <<< "${modules}"
+          exit "${failed}"

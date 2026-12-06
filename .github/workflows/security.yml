@@ -14,108 +14,84 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
-env:
-  GOCACHE: /tmp/go-cache
-  GOTMPDIR: /tmp
-  GOSEC_VERSION: v2.30.0
-
 defaults:
   run:
     shell: bash
     working-directory: hololive-bot
 
 jobs:
-  dependency-security:
+  changes:
+    name: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+      npm: ${{ steps.detect.outputs.npm }}
     steps:
-      - &checkout
-        name: Checkout hololive-bot
-        id: repo
+      - name: Checkout hololive-bot
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           path: hololive-bot
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Checkout shared-go at sqlite/v1.0.2
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: park285/shared-go
-          ref: 36a1225e1bfbd66073829568ed0c2010fb77a675
-          path: shared-go
-          persist-credentials: false
-
-      - name: Checkout iris-client-go
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: park285/iris-client-go
-          ref: f46d4fc35e92aea675433e43fd1fcea2fd8136b8
-          path: iris-client-go
-          persist-credentials: false
-
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: hololive-bot/go.work
-          cache-dependency-path: |
-            hololive-bot/go.work.sum
-            hololive-bot/hololive/*/go.sum
-            shared-go/**/go.sum
-            iris-client-go/go.sum
-
-      - name: Prepare tool directory
-        id: tools
-        run: |
-          mkdir -p "${RUNNER_TEMP}/go-tools"
-          echo "GOBIN=${RUNNER_TEMP}/go-tools" >> "${GITHUB_ENV}"
-
-      - name: Resolve product package patterns
-        id: packages
-        run: |
-          source scripts/ci/go-workspace-modules.sh
-          go_workspace_package_patterns > "${RUNNER_TEMP}/owned-go-packages"
-          test -s "${RUNNER_TEMP}/owned-go-packages"
-
-      - name: gosec
-        run: |
-          go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
-          mapfile -t pkgs < "${RUNNER_TEMP}/owned-go-packages"
-          "${GOBIN}/gosec" -quiet -fmt text "${pkgs[@]}"
-
-      - name: NilAway
-        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+      - name: Detect affected security surfaces
+        id: detect
         env:
-          GOMEMLIMIT: 5GiB
-          GOMAXPROCS: "2"
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          nilaway_bin="$(bash scripts/ci/nilaway-models/build.sh)"
-          mapfile -t pkgs < "${RUNNER_TEMP}/owned-go-packages"
-          go vet -p 1 -vettool="${nilaway_bin}" -pretty-print \
-            -include-errors-in-files="${PWD}" "${pkgs[@]}"
-
-      - name: govulncheck
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        run: |
-          source scripts/ci/go-tooling.sh
-          govulncheck_bin="$(ensure_govulncheck)"
-          modules="$(go work edit -json | jq -er '.Use[].DiskPath')"
-          failed=0
-          while IFS= read -r module; do
-            [[ "${module#./}" != scripts/scripttest ]] || continue
-            echo "govulncheck ${module}"
-            (cd "${module}" && "${govulncheck_bin}" ./...) </dev/null || failed=1
-          done <<< "${modules}"
-          exit "${failed}"
+          emit_all() {
+            echo "rust=true" >> "${GITHUB_OUTPUT}"
+            echo "npm=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          }
+          if [[ "${EVENT_NAME}" == "schedule" || "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            emit_all
+          fi
+          base_ref="${PUSH_BEFORE}"
+          if [[ -z "${base_ref}" || "${base_ref}" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
+            emit_all
+          fi
+          mapfile -t changed < <(git diff --name-only "${base_ref}...${HEAD_SHA}")
+          rust=false
+          npm=false
+          for path in "${changed[@]}"; do
+            if [[ "${path}" == .github/workflows/security.yml ]]; then
+              emit_all
+            fi
+            case "${path}" in
+              Cargo.toml|Cargo.lock|*/Cargo.toml|deny.toml|rust-toolchain.toml|scripts/ci/rust-gate.sh|*.rs)
+                rust=true
+                ;;
+            esac
+            case "${path}" in
+              */package.json|*/package-lock.json|deploy/quadlet/*|scripts/ci/final-image-scan-manifest.txt|scripts/ci/check-recurring-security-scan-contract.sh|scripts/ci/run-npm-audit.sh)
+                npm=true
+                ;;
+            esac
+          done
+          echo "rust=${rust}" >> "${GITHUB_OUTPUT}"
+          echo "npm=${npm}" >> "${GITHUB_OUTPUT}"
 
   rust-dependency-security:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       CARGO_AUDIT_VERSION: 0.23.0
       CARGO_DENY_VERSION: 0.22.2
     steps:
-      - *checkout
+      - name: Checkout hololive-bot
+        id: repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: hololive-bot
+          persist-credentials: false
 
       - name: Install Rust toolchain and audit tools
         run: |
@@ -132,7 +108,13 @@ jobs:
     env:
       GOWORK: "off"
     steps:
-      - *checkout
+      - name: Checkout hololive-bot
+        id: repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: hololive-bot
+          persist-credentials: false
 
       - name: Validate final image inventory
         run: bash scripts/ci/check-recurring-security-scan-contract.sh
@@ -172,11 +154,21 @@ jobs:
 
       - name: Scan every final application image
         run: bash scripts/ci/run-final-image-scan.sh
+
   npm-security:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.npm == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - *checkout
+      - name: Checkout hololive-bot
+        id: repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: hololive-bot
+          persist-credentials: false
+
       - name: Validate final image inventory on main
         if: github.event_name == 'push'
         run: bash scripts/ci/check-recurring-security-scan-contract.sh
@@ -184,9 +176,9 @@ jobs:
       - name: Setup Node.js
         if: ${{ !cancelled() && steps.repo.outcome == 'success' }}
         id: node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.13.1"
+          node-version: "26.14.0"
           cache: npm
           cache-dependency-path: hololive-bot/**/package-lock.json
 
