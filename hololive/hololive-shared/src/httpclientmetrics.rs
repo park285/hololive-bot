@@ -29,17 +29,40 @@ struct Call<'a> {
     code: &'a str,
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct RequestSeries {
-    client: String,
-    code: String,
-    method: String,
+type MethodCounts = BTreeMap<Box<str>, u64>;
+
+#[derive(Default)]
+struct ClientSeries {
+    requests: BTreeMap<Box<str>, MethodCounts>,
+    durations: BTreeMap<Box<str>, Observations>,
+}
+
+impl ClientSeries {
+    fn export(&self, client: &str, families: &mut Families) {
+        for (code, methods) in &self.requests {
+            export_methods(client, code, methods, families);
+        }
+        for (method, observed) in &self.durations {
+            let labels = [("client", client), ("method", method.as_ref())];
+            observed.export(families, DURATION, &labels);
+        }
+    }
+}
+
+fn export_methods(client: &str, code: &str, methods: &MethodCounts, families: &mut Families) {
+    for (method, count) in methods {
+        let labels = [
+            ("client", client),
+            ("code", code),
+            ("method", method.as_ref()),
+        ];
+        families.add_count(REQUESTS, &labels, *count);
+    }
 }
 
 #[derive(Default)]
 struct State {
-    requests: BTreeMap<RequestSeries, u64>,
-    durations: BTreeMap<(String, String), Observations>,
+    clients: BTreeMap<Box<str>, ClientSeries>,
 }
 
 #[derive(Default)]
@@ -52,32 +75,34 @@ impl Recorder {
 
     fn record(&self, call: Call<'_>, elapsed: Duration) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let series = RequestSeries {
-            client: call.client.to_owned(),
-            code: call.code.to_owned(),
-            method: call.method.to_owned(),
+        let client = if let Some(series) = state.clients.get_mut(call.client) {
+            series
+        } else {
+            state.clients.entry(Box::from(call.client)).or_default()
         };
-        *state.requests.entry(series).or_default() += 1;
-        state
-            .durations
-            .entry((call.client.to_owned(), call.method.to_owned()))
-            .or_insert_with(|| Observations::new(&BUCKETS))
-            .observe(elapsed.as_secs_f64());
+        let methods = if let Some(methods) = client.requests.get_mut(call.code) {
+            methods
+        } else {
+            client.requests.entry(Box::from(call.code)).or_default()
+        };
+        if let Some(count) = methods.get_mut(call.method) {
+            *count += 1;
+        } else {
+            methods.insert(Box::from(call.method), 1);
+        }
+        if let Some(observed) = client.durations.get_mut(call.method) {
+            observed.observe(elapsed.as_secs_f64());
+        } else {
+            let mut observed = Observations::new(&BUCKETS);
+            observed.observe(elapsed.as_secs_f64());
+            client.durations.insert(Box::from(call.method), observed);
+        }
     }
 
     pub fn export(&self, families: &mut Families) {
         let state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        for (series, count) in &state.requests {
-            let labels = [
-                ("client", series.client.as_str()),
-                ("code", &series.code),
-                ("method", &series.method),
-            ];
-            families.add_count(REQUESTS, &labels, *count);
-        }
-        for ((client, method), observed) in &state.durations {
-            let labels = [("client", client.as_str()), ("method", method)];
-            observed.export(families, DURATION, &labels);
+        for (client, series) in &state.clients {
+            series.export(client, families);
         }
     }
 }

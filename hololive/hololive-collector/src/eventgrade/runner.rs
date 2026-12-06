@@ -155,11 +155,37 @@ impl<G: GameClient> Runner<G> {
         ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut helper_done = std::pin::pin!(helper_done);
         loop {
-            self.cycle(shutdown).await;
+            if shutdown.is_cancelled() {
+                return Ok(());
+            }
+            if self.run_cycle(shutdown, helper_done.as_mut()).await {
+                return Err(RunError::HelperExited);
+            }
             tokio::select! {
+                biased;
                 () = shutdown.cancelled() => return Ok(()),
                 () = &mut helper_done => return Err(RunError::HelperExited),
                 _ = ticks.tick() => {}
+            }
+        }
+    }
+
+    async fn run_cycle(
+        &self,
+        shutdown: &CancellationToken,
+        mut helper_done: std::pin::Pin<&mut impl Future<Output = ()>>,
+    ) -> bool {
+        let stop = shutdown.child_token();
+        let mut helper_exited = false;
+        let mut cycle = std::pin::pin!(self.cycle(&stop));
+        loop {
+            tokio::select! {
+                biased;
+                () = helper_done.as_mut(), if !helper_exited => {
+                    helper_exited = true;
+                    stop.cancel();
+                }
+                () = &mut cycle => return helper_exited,
             }
         }
     }
@@ -202,15 +228,22 @@ impl<G: GameClient> Runner<G> {
         })
         .await;
         self.settle(&claim, published).await?;
-        self.acknowledge(region, &body.conflicts).await;
+        self.acknowledge(region, &body.conflicts, shutdown).await;
         Ok(())
     }
 
-    async fn acknowledge(&self, region: &str, conflicts: &[String]) {
-        if !conflicts.is_empty()
-            && let Err(error) = self.game.acknowledge(region, conflicts).await
-        {
-            tracing::warn!(region, %error, "Event grade quarantine acknowledgement failed");
+    async fn acknowledge(&self, region: &str, conflicts: &[String], shutdown: &CancellationToken) {
+        if conflicts.is_empty() {
+            return;
+        }
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => {}
+            result = self.game.acknowledge(region, conflicts) => {
+                if let Err(error) = result {
+                    tracing::warn!(region, %error, "Event grade quarantine acknowledgement failed");
+                }
+            }
         }
     }
 

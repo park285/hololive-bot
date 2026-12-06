@@ -99,13 +99,13 @@ impl Repository {
     }
 }
 
-struct CandidateQuery {
+struct CandidateQuery<'a> {
     generation: i64,
     kind: JobKind,
-    excluded: Vec<String>,
+    excluded: Vec<&'a str>,
 }
 
-impl CandidateQuery {
+impl CandidateQuery<'_> {
     async fn subjects(&self, q: &impl Querier, limit: usize) -> Result<Vec<Row>, Error> {
         let contract = self.kind.contract();
         let kinds = cadence_kinds(contract);
@@ -152,11 +152,14 @@ impl CandidateQuery {
     }
 }
 
-fn normalize_excluded(keys: &[String], capacity: usize) -> Result<Vec<String>, Error> {
-    let mut unique = keys.to_vec();
+fn normalize_excluded(keys: &[String], capacity: usize) -> Result<Vec<&str>, Error> {
+    let mut unique: Vec<&str> = keys.iter().map(String::as_str).collect();
     unique.sort_unstable();
     unique.dedup();
-    if unique.iter().any(|key| key.is_empty() || key.trim() != key) {
+    if unique
+        .iter()
+        .any(|key| key.is_empty() || key.trim() != *key)
+    {
         return Err(Error::InvalidJob("excluded job key is outside bounds"));
     }
     if unique.len() > capacity {

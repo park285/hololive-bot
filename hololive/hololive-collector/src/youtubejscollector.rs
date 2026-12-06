@@ -7,16 +7,18 @@ mod mapper;
 mod publication;
 mod validation;
 
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, Completeness, Continuity, Envelope, FailureClass, ObservationKind as Kind,
     Provider,
 };
+use hololive_shared::rfc3339::Timestamp;
 use serde::Serialize;
 
 use crate::collecterr::CollectError;
-use crate::collection::{EnvelopeSpec, RunInput, envelope};
+use crate::collection::{EnvelopeSpec, RunInput, envelope_with_schedule_observations};
 use crate::youtubejs::Pagination;
 
 pub use channel::{ChannelLiveRunner, ChannelMetadataRunner};
@@ -68,13 +70,12 @@ struct Quality {
     continuity: Continuity,
 }
 
-fn emit<T: Serialize>(
-    input: &RunInput,
+fn envelope_spec<'a>(
+    input: &'a RunInput,
     kind: Kind,
     quality: &Quality,
-    payload: &T,
-) -> Result<Envelope, CollectError> {
-    let spec = EnvelopeSpec {
+) -> Result<EnvelopeSpec<'a>, CollectError> {
+    Ok(EnvelopeSpec {
         provider: Provider::YouTubeJs,
         kind,
         subject: input.subject(),
@@ -82,8 +83,27 @@ fn emit<T: Serialize>(
         lease: input.lease(),
         completeness: quality.completeness,
         continuity: quality.continuity,
-    };
-    envelope(&spec, payload)
+    })
+}
+
+fn emit<T: Serialize>(
+    input: &RunInput,
+    kind: Kind,
+    quality: &Quality,
+    payload: &T,
+) -> Result<Envelope, CollectError> {
+    let spec = envelope_spec(input, kind, quality)?;
+    envelope_with_schedule_observations(&spec, payload, BTreeMap::new())
+}
+
+fn emit_live_snapshot<T: Serialize>(
+    input: &RunInput,
+    quality: &Quality,
+    payload: &T,
+    observed: BTreeMap<String, Timestamp>,
+) -> Result<Envelope, CollectError> {
+    let spec = envelope_spec(input, Kind::LiveSnapshot, quality)?;
+    envelope_with_schedule_observations(&spec, payload, observed)
 }
 
 #[cfg(test)]
