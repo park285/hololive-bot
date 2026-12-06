@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- 주간 일정 포스터 두 장이 앞 주의 마지막 날과 뒤 주의 첫날만 공유하면 각각 자동 확정할 수 있도록 수정했습니다.
+
 ## r1.2.54 - 2026-12-06
 
 - **collector·po-sandbox 이미지 빌드 문맥에 `hololive-render` 작업공간 멤버를 추가하고 회귀 시험을 더함:** `Cargo.toml` 작업공간에 `hololive/hololive-render`가 포함된 뒤 collector(`Dockerfile`, `Dockerfile.dockerignore`)와 PO issuer(`Dockerfile.po-sandbox`, `Dockerfile.po-sandbox.dockerignore`) 빌드 문맥에서 해당 크레이트가 빠져 `cargo auditable build`가 실패하던 문제를 고쳤습니다. `scripts/scripttest/buildscripts/dockerfile_workspace_test.go`가 `Cargo.toml`의 모든 작업공간 멤버가 두 Dockerfile의 `COPY`와 두 dockerignore에 빠짐없이 포함되는지 검증합니다. `r1.2.53`은 이미지 빌드 컨텍스트 누락으로 배포하지 않았으므로 네 슬롯은 `r1.2.52`에서 `r1.2.54`로 바로 교체합니다. migration이 없습니다. Fallback delta: none.

@@ -106,7 +106,7 @@ async fn update_week_moves_a_confirmed_week_and_announces_the_channel() {
 }
 
 #[tokio::test]
-async fn auto_confirm_expires_duplicates_skips_overlaps_and_confirms_new_weeks() {
+async fn auto_confirm_expires_duplicates_skips_overlaps_and_allows_shared_week_boundary() {
     let fx = Fixture::new().await;
     fx.insert(&[candidate(101, posted())], false).await;
     fx.confirm(101, "2026-11-09", "2026-11-15").await;
@@ -144,7 +144,7 @@ async fn auto_confirm_expires_duplicates_skips_overlaps_and_confirms_new_weeks()
         ReviewStatus::Pending
     );
     assert!(matches!(
-        auto(105, week("2026-11-16", "2026-11-22")).await,
+        auto(105, week("2026-11-15", "2026-11-21")).await,
         AutoConfirm::Confirmed { .. }
     ));
     let poster = fx.store.get(105).await.expect("get");
