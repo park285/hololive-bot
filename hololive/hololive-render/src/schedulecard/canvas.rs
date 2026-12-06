@@ -58,6 +58,11 @@ pub struct Vignette {
     pub tint: Tint,
 }
 
+pub struct PreparedPhoto {
+    layer: Image,
+    mask: Alpha,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Medallion {
     pub cx: f64,
@@ -286,10 +291,13 @@ impl<'a> Canvas<'a> {
         self.img.draw_image(m.rect, &layer.img, &m);
     }
 
-    pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
-        let Some(m) = self.mask(clip, 0.0) else {
-            return;
-        };
+    pub fn prepare_photo(
+        &self,
+        src: &Photo,
+        clip: &Shape,
+        frame: (Rect, f64),
+    ) -> Option<PreparedPhoto> {
+        let mask = self.mask(clip, 0.0)?;
         let (b, angle) = frame;
         let img = src.image();
         let (sw, sh) = (f64::from(img.rect.dx()), f64::from(img.rect.dy()));
@@ -308,9 +316,20 @@ impl<'a> Canvas<'a> {
             cs,
             cy - (sn * scx + cs * scy),
         ]);
-        let mut layer = Image::new(m.rect);
+        let mut layer = Image::new(mask.rect);
         transform(&mut layer, &aff, img);
-        self.img.draw_image(m.rect, &layer, &m);
+        Some(PreparedPhoto { layer, mask })
+    }
+
+    pub fn draw_prepared_photo(&mut self, prepared: &PreparedPhoto) {
+        self.img
+            .draw_image(prepared.mask.rect, &prepared.layer, &prepared.mask);
+    }
+
+    pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
+        if let Some(prepared) = self.prepare_photo(src, clip, frame) {
+            self.draw_prepared_photo(&prepared);
+        }
     }
 
     pub fn vignette(&mut self, clip: &Shape, v: Vignette) {

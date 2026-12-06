@@ -2,6 +2,7 @@ use std::error::Error;
 
 use super::renderer;
 use super::week::{day, planned, week};
+use crate::schedulecard::image::{IRect, Image};
 use crate::schedulecard::theme::Theme;
 use crate::schedulecard::{
     Card, Format, InvalidCard, ItemError, MAX_PAGE_BYTES, Photo, PhotoSizeError, RenderError,
@@ -186,6 +187,16 @@ fn photo_bytes_must_match_the_dimensions() {
         })
     );
     assert!(Photo::from_rgba8(2, 2, &[255; 16]).is_ok());
+}
+
+#[test]
+fn oversized_photo_dimensions_and_empty_images_are_handled_safely() {
+    assert!(Photo::from_rgba8(u16::MAX, u16::MAX, &[]).is_err());
+    let oversized_row = vec![0u8; 4097 * 4];
+    assert!(Photo::from_rgba8(4097, 1, &oversized_row).is_err());
+    assert!(Photo::from_rgba8(1, 4097, &oversized_row).is_err());
+    assert_eq!(Image::new(IRect::new(10, 10, 5, 5)).pix, Vec::<u8>::new());
+    assert_eq!(Image::new(IRect::new(0, 0, 0, 0)).pix, Vec::<u8>::new());
 }
 
 #[test]

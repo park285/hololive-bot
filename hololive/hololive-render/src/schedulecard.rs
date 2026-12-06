@@ -63,6 +63,8 @@ pub const MAX_CONCURRENT_RENDERS: usize = 1;
 pub const JPEG_QUALITY: u8 = 85;
 
 const SUPERSAMPLE: f64 = 2.0;
+const MAX_PHOTO_DIMENSION: u16 = 4096;
+const MAX_PHOTO_PIXELS: usize = 4096 * 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Template {
@@ -230,7 +232,21 @@ impl std::error::Error for PhotoSizeError {}
 
 impl Photo {
     pub fn from_rgba8(width: u16, height: u16, rgba: &[u8]) -> Result<Self, PhotoSizeError> {
-        let expected = usize::from(width) * usize::from(height) * 4;
+        let max_bytes = MAX_PHOTO_PIXELS * 4;
+        let expected = usize::from(width)
+            .checked_mul(usize::from(height))
+            .and_then(|px| px.checked_mul(4));
+        let Some(expected) = expected.filter(|&n| {
+            width <= MAX_PHOTO_DIMENSION && height <= MAX_PHOTO_DIMENSION && n <= max_bytes
+        }) else {
+            let cap = usize::from(width.min(MAX_PHOTO_DIMENSION))
+                * usize::from(height.min(MAX_PHOTO_DIMENSION))
+                * 4;
+            return Err(PhotoSizeError {
+                expected: cap.min(max_bytes),
+                actual: rgba.len(),
+            });
+        };
         if rgba.len() != expected {
             return Err(PhotoSizeError {
                 expected,
@@ -449,11 +465,12 @@ impl Renderer {
             Template::Orbit => {
                 let mut remaining = MAX_ALBUM_BYTES;
                 let mut out = Vec::new();
-                for img in self.paint_orbit(card, format)? {
+                self.for_each_orbit_page(card, format, |img| {
                     let page = encode(&img, remaining.min(MAX_PAGE_BYTES))?;
                     remaining -= page.len();
                     out.push(page);
-                }
+                    Ok(())
+                })?;
                 Ok(out)
             }
         }
@@ -468,7 +485,12 @@ impl Renderer {
         })
     }
 
-    fn paint_orbit(&self, card: &Card, format: Format) -> Result<Vec<Image>, RenderError> {
+    fn for_each_orbit_page(
+        &self,
+        card: &Card,
+        format: Format,
+        mut on_page: impl FnMut(Image) -> Result<(), RenderError>,
+    ) -> Result<(), RenderError> {
         if let Some(variant) = variant_of(card) {
             return Err(RenderError::InvalidCard(InvalidCard::OrbitVariant(
                 variant.to_owned(),
@@ -487,12 +509,15 @@ impl Renderer {
         let bg = self.orbit_backdrop(&fonts);
         let (w, h) = format.size();
         let total = pages.len();
-        let mut out = Vec::with_capacity(total);
+        let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+        let assets = orbit::PageAssets::new(&c, bg, &view);
         for (i, page) in pages.iter().enumerate() {
-            let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+            if i > 0 {
+                c.img.pix.fill(0);
+            }
             orbit::paint_page(
                 &mut c,
-                bg,
+                &assets,
                 &view,
                 (
                     page,
@@ -502,8 +527,18 @@ impl Renderer {
                     },
                 ),
             );
-            out.push(c.downscale(w, h));
+            on_page(c.downscale(w, h))?;
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn paint_orbit(&self, card: &Card, format: Format) -> Result<Vec<Image>, RenderError> {
+        let mut out = Vec::new();
+        self.for_each_orbit_page(card, format, |img| {
+            out.push(img);
+            Ok(())
+        })?;
         Ok(out)
     }
 

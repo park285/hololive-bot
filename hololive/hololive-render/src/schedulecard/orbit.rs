@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
 use super::Status;
-use super::canvas::{Canvas, Medallion, Tint};
+use super::canvas::{Canvas, Medallion, PreparedPhoto, Tint};
 use super::color::{Rgba, hex, mix, rgba};
 use super::geom::{Arc, Rect, Shape, circle, dash, line, mv, place, rect, xf};
 use super::image::{IRect, Image};
@@ -136,10 +136,29 @@ pub struct PageNo {
     pub pages: usize,
 }
 
-pub fn paint_page(c: &mut Canvas<'_>, bg: &Image, v: &View<'_>, page: (&Page, PageNo)) {
+pub struct PageAssets<'a> {
+    bg: &'a Image,
+    photo: Option<PreparedPhoto>,
+}
+
+impl<'a> PageAssets<'a> {
+    pub fn new(c: &Canvas<'_>, bg: &'a Image, v: &View<'_>) -> Self {
+        Self {
+            bg,
+            photo: header_photo(c, v),
+        }
+    }
+}
+
+pub fn paint_page(
+    c: &mut Canvas<'_>,
+    assets: &PageAssets<'_>,
+    v: &View<'_>,
+    page: (&Page, PageNo),
+) {
     let (page, no) = page;
-    approx_bilinear(&mut c.img, bg);
-    header(c, v);
+    approx_bilinear(&mut c.img, assets.bg);
+    header(c, v, assets.photo.as_ref());
     for (i, g) in page.groups.iter().enumerate() {
         if g.total > 1 {
             wash(c, g);
@@ -187,7 +206,19 @@ fn ring(c: &mut Canvas<'_>, axes: (f64, f64), span: (f64, f64), pen: (f64, Rgba)
     c.stroke(&xf(&s, place(CX, CY + 6.0, 1.0, -0.30)), pen.0, pen.1);
 }
 
-fn header(c: &mut Canvas<'_>, v: &View<'_>) {
+fn header_photo(c: &Canvas<'_>, v: &View<'_>) -> Option<PreparedPhoto> {
+    let photo = v.photo?;
+    let b = photo.image().rect;
+    let k = 2.0 * R / f64::from(b.dx().max(b.dy()));
+    let (w, h) = (f64::from(b.dx()) * k, f64::from(b.dy()) * k);
+    c.prepare_photo(
+        photo,
+        &circle(CX, CY, R),
+        (Rect::new(CX - w / 2.0, CY - h / 2.0, w, h), 0.0),
+    )
+}
+
+fn header(c: &mut Canvas<'_>, v: &View<'_>, photo: Option<&PreparedPhoto>) {
     const NAME_W: f64 = 636.0;
     let t =
         c.f.fit_size(txt(88.0, Face::XBold), &v.name, (NAME_W, 40.0));
@@ -212,15 +243,8 @@ fn header(c: &mut Canvas<'_>, v: &View<'_>) {
             },
         },
     );
-    if let Some(photo) = v.photo {
-        let b = photo.image().rect;
-        let k = 2.0 * R / f64::from(b.dx().max(b.dy()));
-        let (w, h) = (f64::from(b.dx()) * k, f64::from(b.dy()) * k);
-        c.photo(
-            photo,
-            &circle(CX, CY, R),
-            (Rect::new(CX - w / 2.0, CY - h / 2.0, w, h), 0.0),
-        );
+    if let Some(photo) = photo {
+        c.draw_prepared_photo(photo);
     }
     ring(c, (170.0, 58.0), (0.045 * PI, 0.94 * PI), (6.0, GOLD));
     c.fill(&sparkle(716.0, 50.0, 13.0), hex(0xF6E699));

@@ -132,6 +132,23 @@ fn wrap_breaks_after_clauses_and_between_words() {
 }
 
 #[test]
+fn wrap_terminates_on_narrow_or_non_positive_limits() {
+    let set = FontSet::load().expect("fonts");
+    let f = Fonts::new(&set);
+    for limits in [(0.0, 0.0), (-10.0, -5.0), (1.0, 1.0)] {
+        assert_eq!(
+            wrap(&f, TITLE_TEXT, "가나다", limits),
+            ["가", "나", "다"],
+            "{limits:?}"
+        );
+    }
+    assert_eq!(
+        wrap(&f, TITLE_TEXT, "  가 나", (0.0, 1.0)),
+        ["", "가", "나"]
+    );
+}
+
+#[test]
 fn published_days_only_and_complete_details() {
     let mut card = week(Vec::new());
     card.week_end = card.week_start;

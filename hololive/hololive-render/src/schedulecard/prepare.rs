@@ -105,7 +105,9 @@ pub fn prepare_week<'c>(
     };
     let mut days: Vec<Day> = (0..day_count)
         .map(|i| Day {
-            date: start + Duration::days(i64::try_from(i).unwrap_or(0)),
+            date: start
+                .checked_add(Duration::days(i64::try_from(i).unwrap_or(0)))
+                .unwrap_or(start),
             slots: Vec::new(),
         })
         .collect();
@@ -149,7 +151,7 @@ fn month_day(d: Date) -> String {
 
 fn updated_label(at: time::OffsetDateTime) -> String {
     let jst = UtcOffset::from_hms(9, 0, 0).unwrap_or(UtcOffset::UTC);
-    let t = at.to_offset(jst);
+    let t = at.checked_to_offset(jst).unwrap_or(at);
     format!(
         "{:04}.{:02}.{:02} {:02}:{:02} 업데이트",
         t.year(),
@@ -162,7 +164,10 @@ fn updated_label(at: time::OffsetDateTime) -> String {
 
 fn validate_week(card: &Card) -> Result<(), RenderError> {
     let (start, end) = (card.week_start, card.week_end);
-    if end < start || end > start + Duration::days(6) {
+    if start.checked_add(Duration::days(6)).is_none()
+        || end < start
+        || (end - start).whole_days() > 6
+    {
         return Err(invalid(InvalidCard::Week { start, end }));
     }
     if card.items.len() > super::MAX_ITEMS {
@@ -179,10 +184,10 @@ fn card_day(it: &Item, start: Date, end: Date) -> Option<Date> {
     if !it.converted || it.start.is_empty() || it.status == Status::Off {
         return None;
     }
-    if d < start && d >= start - Duration::days(MAX_FOLD_DAYS) {
+    if d < start && (start - d).whole_days() <= MAX_FOLD_DAYS {
         return Some(start);
     }
-    if d > end && d <= end + Duration::days(MAX_FOLD_DAYS) {
+    if d > end && (d - end).whole_days() <= MAX_FOLD_DAYS {
         return Some(end);
     }
     None
@@ -194,7 +199,7 @@ enum SlotError {
 }
 
 fn exceeds_orbit_budget(it: &Item) -> bool {
-    let long = |limit: usize| move |s: &String| s.chars().count() > limit;
+    let long = |limit: usize| move |s: &String| s.chars().nth(limit).is_some();
     it.with.len() > MAX_WITH_SHOWN
         || it.tags.len() > MAX_TAGS_SHOWN
         || it.with.iter().any(long(MAX_WITH_RUNES))
@@ -297,6 +302,7 @@ fn with_phrase(with: &[String], drawable: &dyn Fn(char) -> bool) -> String {
         .iter()
         .map(|w| clean_text(w, MAX_WITH_RUNES, drawable))
         .filter(|n| !n.is_empty())
+        .take(MAX_WITH_SHOWN + 1)
         .collect();
     let mut others = names.len() > 1 && names.last().is_some_and(|n| n == OTHERS_MARKER);
     if others {
@@ -385,6 +391,9 @@ const fn ascii_word(b: u8) -> bool {
 }
 
 pub fn title_states(title: &str, tag: &str) -> bool {
+    if tag.is_empty() {
+        return false;
+    }
     let (tb, gb) = (title.as_bytes(), tag.as_bytes());
     let mut from = 0;
     while let Some(i) = title[from..].find(tag) {

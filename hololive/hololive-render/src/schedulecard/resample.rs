@@ -265,25 +265,34 @@ struct Kernel1 {
     weights: Vec<f64>,
 }
 
-fn kernel1(s: f64, scale: f64, lo: i32, hi: i32) -> Kernel1 {
-    let (half, arg) = if scale > 1.0 {
-        (SUPPORT * scale, 1.0 / scale)
-    } else {
-        (SUPPORT, 1.0)
-    };
-    let i = floor(s - half).max(lo);
-    let j = ceil(s + half).min(hi);
-    let mut weights: Vec<f64> = (i..j)
-        .map(|k| {
+impl Kernel1 {
+    const fn new() -> Self {
+        Self {
+            lo: 0,
+            weights: Vec::new(),
+        }
+    }
+
+    fn fill(&mut self, s: f64, scale: f64, bounds: (i32, i32)) {
+        let (lo, hi) = bounds;
+        let (half, arg) = if scale > 1.0 {
+            (SUPPORT * scale, 1.0 / scale)
+        } else {
+            (SUPPORT, 1.0)
+        };
+        let i = floor(s - half).max(lo);
+        let j = ceil(s + half).min(hi);
+        self.lo = i;
+        self.weights.clear();
+        self.weights.extend((i..j).map(|k| {
             let t = ((s - f64::from(k)) * arg).abs();
             if t < SUPPORT { catmull_rom(t) } else { 0.0 }
-        })
-        .collect();
-    let total: f64 = weights.iter().sum();
-    for w in &mut weights {
-        *w /= total;
+        }));
+        let total: f64 = self.weights.iter().sum();
+        for w in &mut self.weights {
+            *w /= total;
+        }
     }
-    Kernel1 { lo: i, weights }
 }
 
 fn convolve(src: &Image, kx: &Kernel1, ky: &Kernel1) -> [f64; 4] {
@@ -327,6 +336,8 @@ pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
     let m = d2s.0;
     let xscale = m[0].abs().max(m[1].abs());
     let yscale = m[3].abs().max(m[4].abs());
+    let mut kx = Kernel1::new();
+    let mut ky = Kernel1::new();
     for y in adr.y0..adr.y1 {
         let dyf = f64::from(y) + 0.5;
         for x in adr.x0..adr.x1 {
@@ -336,8 +347,8 @@ pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
             if !sr.contains(trunc(sx) + bx, trunc(sy) + by) {
                 continue;
             }
-            let kx = kernel1(sx + f64::from(bx) - 0.5, xscale, sr.x0, sr.x1);
-            let ky = kernel1(sy + f64::from(by) - 0.5, yscale, sr.y0, sr.y1);
+            kx.fill(sx + f64::from(bx) - 0.5, xscale, (sr.x0, sr.x1));
+            ky.fill(sy + f64::from(by) - 0.5, yscale, (sr.y0, sr.y1));
             let p = convolve(src, &kx, &ky);
             let pa = p[3];
             let o = dst.offset(x, y);

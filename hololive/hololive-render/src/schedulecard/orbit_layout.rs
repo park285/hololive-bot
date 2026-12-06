@@ -108,10 +108,13 @@ pub fn wrap(f: &Fonts<'_>, t: Txt, text: &str, limits: (f64, f64)) -> Vec<String
             return lines;
         }
         let sc = scan(f, t, s, (limit, next, remaining, space));
-        let end = [sc.clause, sc.balanced, sc.word]
+        let mut end = [sc.clause, sc.balanced, sc.word]
             .into_iter()
             .find(|&e| e > 0)
             .unwrap_or(sc.end);
+        if end == 0 {
+            end = s.chars().next().map_or(s.len(), char::len_utf8);
+        }
         lines.push(s[..end].trim_end_matches(' ').to_owned());
         let tail = s[end..].trim_start_matches(' ');
         remaining -= f.width(t, &s[..s.len() - tail.len()]);

@@ -1,7 +1,9 @@
 use time::{Date, Duration, Month, PrimitiveDateTime, Time};
 
 use crate::schedulecard::layout::{TimeKind, time_label};
-use crate::schedulecard::prepare::{MAX_SLOTS_PER_DAY, NO_TIME, Slot, View, clean_text, prepare};
+use crate::schedulecard::prepare::{
+    MAX_SLOTS_PER_DAY, NO_TIME, Slot, View, clean_text, prepare, title_states,
+};
 use crate::schedulecard::{Card, InvalidCard, Item, ItemError, RenderError, Status};
 
 pub fn day(d: u8) -> Date {
@@ -530,4 +532,56 @@ fn reversed_long_and_overfull_weeks_are_rejected() {
     );
     let many = week(vec![planned(10, "", "x"); 101]);
     assert_eq!(rejected(&many), InvalidCard::TooManyItems(101));
+}
+
+#[test]
+fn extreme_dates_and_timestamps_do_not_panic() {
+    let mut max_week = week(Vec::new());
+    max_week.week_start = Date::MAX;
+    max_week.week_end = Date::MAX;
+    assert_eq!(
+        rejected(&max_week),
+        InvalidCard::Week {
+            start: Date::MAX,
+            end: Date::MAX,
+        }
+    );
+
+    let mut min_week = week(vec![
+        converted(Date::MIN, "10:00", "최소일", Status::Planned),
+        converted(Date::MAX, "20:00", "최대일", Status::Planned),
+    ]);
+    min_week.week_start = Date::MIN;
+    min_week.week_end = Date::MIN;
+    let min_view = view(&min_week);
+    assert_eq!(min_view.days.len(), 7);
+    assert_eq!(titles(&min_view.days[0].slots), ["최소일"]);
+
+    let late_start = Date::MAX - Duration::days(6);
+    let mut late_week = week(vec![
+        converted(Date::MIN, "09:00", "아주 과거", Status::Planned),
+        converted(
+            late_start - Duration::days(1),
+            "23:00",
+            "직전일",
+            Status::Planned,
+        ),
+        converted(Date::MAX, "20:00", "마지막날", Status::Planned),
+    ]);
+    late_week.week_start = late_start;
+    late_week.week_end = Date::MAX;
+    late_week.extracted_at =
+        PrimitiveDateTime::new(Date::MAX, Time::from_hms(16, 0, 0).expect("valid time"))
+            .assume_utc();
+    let late_view = view(&late_week);
+    assert_eq!(late_view.days.len(), 7);
+    assert_eq!(titles(&late_view.days[0].slots), ["직전일"]);
+    assert_eq!(titles(&late_view.days[6].slots), ["마지막날"]);
+    assert_eq!(late_view.updated, "9999.12.31 16:00 업데이트");
+}
+
+#[test]
+fn empty_tag_is_never_matched_by_title_states() {
+    assert!(!title_states("방송 제목", ""));
+    assert!(!title_states("", ""));
 }

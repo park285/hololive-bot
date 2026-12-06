@@ -58,7 +58,24 @@ pub struct Image {
 
 impl Image {
     pub fn new(rect: IRect) -> Self {
-        let len = index(rect.dx()) * index(rect.dy()) * 4;
+        if rect.empty() {
+            return Self {
+                rect,
+                pix: Vec::new(),
+            };
+        }
+        let len = rect
+            .x1
+            .checked_sub(rect.x0)
+            .and_then(|w| usize::try_from(w).ok())
+            .and_then(|w| {
+                rect.y1
+                    .checked_sub(rect.y0)
+                    .and_then(|h| usize::try_from(h).ok())
+                    .and_then(|h| w.checked_mul(h))
+            })
+            .and_then(|px| px.checked_mul(4))
+            .expect("image dimensions overflow buffer length");
         Self {
             rect,
             pix: vec![0; len],
