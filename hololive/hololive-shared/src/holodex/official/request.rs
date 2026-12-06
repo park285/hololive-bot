@@ -7,9 +7,9 @@ use tokio::time::{Instant, timeout_at};
 
 use super::metrics;
 use super::{Error, Inner, Reason, Stream, decode, mediatype};
+use crate::useragent::KAKAOTALK_ANDROID;
 
 const JSON: &str = "application/json";
-const AGENT: &str = "Mozilla/5.0 (compatible; HololiveBot/1.0)";
 
 fn sent(error: reqwest::Error) -> Error {
     if error.is_timeout() {
@@ -66,7 +66,7 @@ impl Inner {
             .http
             .get(self.url.clone())
             .header(ACCEPT, JSON)
-            .header(USER_AGENT, AGENT)
+            .header(USER_AGENT, KAKAOTALK_ANDROID)
             .send();
         let response = timeout_at(deadline, pending)
             .await

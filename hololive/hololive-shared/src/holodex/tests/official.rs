@@ -104,7 +104,7 @@ async fn the_api_is_requested_over_http1_with_go_headers_and_mapped() {
     assert_eq!(seen[0].headers["accept"], "application/json");
     assert_eq!(
         seen[0].headers["user-agent"],
-        "Mozilla/5.0 (compatible; HololiveBot/1.0)"
+        crate::useragent::KAKAOTALK_ANDROID
     );
 }
 
