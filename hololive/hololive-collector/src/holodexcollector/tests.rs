@@ -1,4 +1,5 @@
 use hololive_shared::contracts::sourceobservation::{Provider, normalize_https_url};
+use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use serde::Deserialize;
 
 use super::{HolodexClient, HolodexRunner};
@@ -149,7 +150,7 @@ fn assert_live_headers(headers: &http::HeaderMap) {
     assert_eq!(headers["x-apikey"], "key");
     assert!(headers["x-apikey"].is_sensitive());
     assert_eq!(headers["accept"], "application/json");
-    assert_eq!(headers["user-agent"], "HololiveBot/1.0");
+    assert_eq!(headers["user-agent"], KAKAOTALK_ANDROID);
 }
 
 #[test]

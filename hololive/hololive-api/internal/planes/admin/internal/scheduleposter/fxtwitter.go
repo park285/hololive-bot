@@ -16,6 +16,7 @@ import (
 	"github.com/park285/shared-go/v2/pkg/netguard"
 
 	posterstore "github.com/kapu/hololive-api/internal/service/scheduleposter"
+	"github.com/kapu/hololive-shared/pkg/constants"
 )
 
 const (
@@ -25,7 +26,6 @@ const (
 	thumbnailHost  = "i.ytimg.com"
 	maxPageBytes   = 2 << 20
 	maxSourceBytes = 8 << 20
-	userAgent      = "hololive-bot-schedule-poster"
 )
 
 type statusPage struct {
@@ -190,7 +190,7 @@ func (c *fxClient) get(ctx context.Context, endpoint string, limit int64) ([]byt
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 
-	request.Header.Set("User-Agent", userAgent)
+	request.Header.Set("User-Agent", constants.KakaoTalkAndroidUserAgent)
 
 	response, err := c.client.Do(request)
 	if err != nil {
