@@ -5,7 +5,7 @@ use hololive_shared::panicguard::guard;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
-use workercontract::Workers;
+use workercontract::WorkerGuard;
 
 use super::super::error::Error;
 use super::super::store::{Project, Store};
@@ -13,16 +13,16 @@ use super::Supervisor;
 use super::consume::WORKER_TASK;
 
 #[derive(Default)]
-pub(in super::super) struct Tasks {
+pub(in super::super) struct Tasks<'a> {
     loops: JoinSet<()>,
     claim: JoinSet<()>,
     workers: JoinSet<()>,
     background: JoinSet<()>,
-    running: Option<Workers>,
+    running: Option<WorkerGuard<'a>>,
 }
 
 #[cfg(test)]
-impl Tasks {
+impl Tasks<'_> {
     pub(in super::super) fn spawn_worker_for_test(
         &mut self,
         task: impl Future<Output = ()> + Send + 'static,
@@ -68,7 +68,7 @@ impl<S: Store> Supervisor<S> {
         }
     }
 
-    fn start<P: Project>(self: &Arc<Self>, tasks: &mut Tasks, projector: P) {
+    fn start<'a, P: Project>(self: &'a Arc<Self>, tasks: &mut Tasks<'a>, projector: P) {
         let sampler = Arc::clone(&self.shared.sampler);
         self.spawn_raced(
             &mut tasks.background,
@@ -143,7 +143,7 @@ impl<S: Store> Supervisor<S> {
         });
     }
 
-    async fn shutdown(&self, mut tasks: Tasks) -> Vec<Error> {
+    async fn shutdown(&self, mut tasks: Tasks<'_>) -> Vec<Error> {
         self.shared.halt();
         let deadline = Instant::now() + self.shared.config.shutdown_timeout;
         let mut failures = join_producers(&mut tasks, deadline).await;
@@ -157,12 +157,15 @@ impl<S: Store> Supervisor<S> {
     }
 
     #[cfg(test)]
-    pub(in crate::youtube::runtime) async fn shutdown_for_test(&self, tasks: Tasks) -> Vec<Error> {
+    pub(in crate::youtube::runtime) async fn shutdown_for_test(
+        &self,
+        tasks: Tasks<'_>,
+    ) -> Vec<Error> {
         self.shutdown(tasks).await
     }
 }
 
-async fn join_producers(tasks: &mut Tasks, deadline: Instant) -> Vec<Error> {
+async fn join_producers(tasks: &mut Tasks<'_>, deadline: Instant) -> Vec<Error> {
     let mut failures = Vec::new();
     failures.extend(settle(&mut tasks.loops, deadline, "youtube supervisor loops").await);
     failures.extend(settle(&mut tasks.workers, deadline, "youtube workers").await);

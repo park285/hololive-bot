@@ -109,7 +109,7 @@ fn registration(
     instrumentation: &Instrumentation,
     queue: QueueSource,
 ) -> Registration {
-    let tracker = instrumentation.tracker.clone();
+    let tracker = Arc::clone(&instrumentation.tracker);
     Registration {
         worker_id: worker_id.to_owned(),
         queue_target: QueueTarget::Postgres(QueueScope::Shared),

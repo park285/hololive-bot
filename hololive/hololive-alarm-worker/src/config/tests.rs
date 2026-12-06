@@ -50,7 +50,7 @@ fn env_with(overrides: Overrides<'_>) -> Env {
         vars.retain(|(existing, _)| existing != key);
         vars.push(((*key).to_owned(), (*value).to_owned()));
     }
-    Env::from_vars(vars)
+    Env::from_pairs(vars)
 }
 
 fn production_env(overrides: Overrides<'_>) -> Env {

@@ -45,5 +45,5 @@ pub fn env(settings_dir: &Path, overrides: &[(&str, &str)]) -> Env {
         vars.retain(|(existing, _)| existing != key);
         vars.push(((*key).to_owned(), (*value).to_owned()));
     }
-    Env::from_vars(vars)
+    Env::from_pairs(vars)
 }

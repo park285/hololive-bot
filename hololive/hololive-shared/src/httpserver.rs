@@ -9,14 +9,14 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use bytes::Bytes;
 use http::request::Parts;
 use http::{HeaderMap, Method, Request, StatusCode};
 use httputil::ReadError;
 use hyper::body::Body;
-use workercontract::Registry;
+use workercontract::{Registry, SampleTime};
 
 use crate::health::Health;
 use crate::panicguard;
@@ -280,7 +280,7 @@ impl Router {
         let Some(registry) = &self.metrics.workers else {
             return not_found();
         };
-        let envelope = registry.diagnostics(SystemTime::now());
+        let envelope = registry.diagnostics(SampleTime::now());
         let status = if envelope.complete {
             StatusCode::OK
         } else {

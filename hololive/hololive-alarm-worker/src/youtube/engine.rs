@@ -229,7 +229,7 @@ struct Inner<K, L> {
 
 #[derive(Clone, Debug, Default)]
 pub struct Instrumentation {
-    pub tracker: ExecutorTracker,
+    pub tracker: Arc<ExecutorTracker>,
     pub counters: Arc<Counters>,
 }
 

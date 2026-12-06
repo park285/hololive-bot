@@ -111,7 +111,7 @@ impl Lookup<'_> {
             Self::Found(_) => None,
             Self::Failed(error) => Some(error.http_error().map_or_else(
                 || QUERY_FAILED.to_owned(),
-                |failure| format!("{QUERY_FAILED} with http {}", failure.status),
+                |failure| format!("{QUERY_FAILED} with http {}", failure.status()),
             )),
             Self::TimedOut => Some(QUERY_FAILED.to_owned()),
         }
@@ -153,10 +153,10 @@ pub fn decide(check: &Check<'_>) -> Decision {
         ReplyStatusClass::Pending => {
             pending(check, &format!("iris reply status {}", snapshot.state))
         }
-        ReplyStatusClass::Unknown if snapshot.state == "outcome_unknown" => {
+        ReplyStatusClass::Unknown | _ if snapshot.state.as_str() == "outcome_unknown" => {
             Decision::quarantine(Code::OutcomeUnknown, "iris reply status outcome_unknown")
         }
-        ReplyStatusClass::Unknown => {
+        ReplyStatusClass::Unknown | _ => {
             Decision::quarantine(Code::OutcomeUnknown, "iris reply status is not recognized")
         }
     }
@@ -165,7 +165,7 @@ pub fn decide(check: &Check<'_>) -> Decision {
 fn queried(check: &Check<'_>, error: &Error) -> Decision {
     if error
         .http_error()
-        .is_some_and(|failure| failure.status == STATUS_NOT_FOUND)
+        .is_some_and(|failure| failure.status() == STATUS_NOT_FOUND)
     {
         return Decision::quarantine(Code::StatusMissing, "iris reply status not found");
     }

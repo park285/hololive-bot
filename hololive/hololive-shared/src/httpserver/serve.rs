@@ -134,7 +134,7 @@ impl H3Task {
                 .extensions()
                 .get::<RemoteAddr>()
                 .map(|remote| remote.0);
-            async move { router.respond(request, peer).await }
+            async move { router.respond(request, peer).await.map(Full::new) }
         };
         let shutdown = async move { deadline.await.unwrap_or_else(|_| Instant::now()) };
         let task = tokio::spawn(server.serve(handler, shutdown));

@@ -63,7 +63,7 @@ fn non_regular_api_key_paths_are_rejected() {
 #[test]
 fn settings_keep_the_go_env_names_and_treat_empty_as_disabled() {
     use crate::gemini::Settings;
-    let env = envutil::Env::from_vars([
+    let env = envutil::Env::from_pairs([
         ("SCHEDULE_POSTER_GEMINI_API_KEY_FILE", "/run/keys/poster"),
         ("BROADCAST_TYPE_GEMINI_API_KEY_FILE", ""),
     ]);
@@ -73,7 +73,7 @@ fn settings_keep_the_go_env_names_and_treat_empty_as_disabled() {
         Some(Path::new("/run/keys/poster"))
     );
     assert_eq!(settings.broadcast_type_key_file, None);
-    let raw = Settings::from_env(&envutil::Env::from_vars([(
+    let raw = Settings::from_env(&envutil::Env::from_pairs([(
         "BROADCAST_TYPE_GEMINI_API_KEY_FILE",
         " /k ",
     )]))
@@ -83,7 +83,7 @@ fn settings_keep_the_go_env_names_and_treat_empty_as_disabled() {
         Some(Path::new(" /k "))
     );
     assert_eq!(
-        Settings::from_env(&envutil::Env::from_vars(Vec::<(&str, &str)>::new())).expect("unset"),
+        Settings::from_env(&envutil::Env::from_pairs(Vec::<(&str, &str)>::new())).expect("unset"),
         Settings::default()
     );
 }

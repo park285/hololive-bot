@@ -15,7 +15,7 @@ use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, Failure
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
-use workercontract::{AdmissionResult, DiscardReason, Workers};
+use workercontract::{AdmissionResult, DiscardReason};
 
 use self::polls::Polls;
 use self::queue::Queue;
@@ -386,8 +386,6 @@ impl<S: CandidateSource> Scheduler<S> {
         }
         let run = parent.child_token();
         let done = CancellationToken::new();
-        let observers = self.executor.observers();
-        let workers = observers.tracker.start_workers(self.config.workers as u64);
         let mut tasks = JoinSet::new();
         let mut handles = Vec::with_capacity(self.config.workers + 2);
         for _ in 0..self.config.workers {
@@ -400,7 +398,7 @@ impl<S: CandidateSource> Scheduler<S> {
             done: done.clone(),
             tasks: handles.into(),
         };
-        tokio::spawn(Arc::clone(self).join(tasks, done, workers));
+        tokio::spawn(Arc::clone(self).join(tasks, done));
         Ok(())
     }
 
@@ -435,19 +433,15 @@ impl<S: CandidateSource> Scheduler<S> {
         }
     }
 
-    async fn join(
-        self: Arc<Self>,
-        mut tasks: JoinSet<()>,
-        done: CancellationToken,
-        workers: Workers,
-    ) {
+    async fn join(self: Arc<Self>, mut tasks: JoinSet<()>, done: CancellationToken) {
+        let observers = self.executor.observers();
+        let workers = observers.tracker.start_workers(self.config.workers as u64);
         while let Some(joined) = tasks.join_next().await {
             if joined.is_err_and(|error| error.is_panic()) {
                 self.report_fatal(&invariant("collector scheduler task panicked"));
             }
         }
         drop(workers);
-        let observers = self.executor.observers();
         for _ in 0..self.queue.drain() {
             observers.totals.record_discard(DiscardReason::Shutdown);
         }

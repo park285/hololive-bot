@@ -5,7 +5,7 @@ use hololive_shared::failure::Failure;
 use tokio::time::Instant;
 use workercontract::{
     Counters, LoadedProfile, ProfileFileChecker, QueueSnapshot, QueueTarget, QueueValues,
-    Registration, Registry, RegistryBuilder, Totals,
+    Registration, Registry, RegistryBuilder, SampleTime, Totals,
 };
 
 use super::{CandidateSource, Scheduler};
@@ -75,7 +75,7 @@ fn registration<S: CandidateSource>(
             depth: snapshot.queue_depth as u64,
             oldest_queued_age: snapshot.oldest_queue_age,
         };
-        QueueSnapshot::current(values, SystemTime::now())
+        QueueSnapshot::current(values, SampleTime::now())
     }));
     registration.totals = Totals::Counters(Arc::clone(&observers.totals));
     registration

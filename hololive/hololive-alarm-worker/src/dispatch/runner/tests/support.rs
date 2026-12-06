@@ -75,7 +75,7 @@ impl Fixture {
             kv: Arc::clone(&kv),
             policy,
             wakeup: Arc::clone(&wakeup),
-            tracker: ExecutorTracker::default(),
+            tracker: Arc::new(ExecutorTracker::default()),
             counters: Arc::new(Counters::default()),
         });
         Self {

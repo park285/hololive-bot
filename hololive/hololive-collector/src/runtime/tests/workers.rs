@@ -1,10 +1,10 @@
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use hololive_shared::failure::render;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
-use workercontract::QueueScope;
+use workercontract::{QueueScope, SampleTime};
 
 use super::executor::{executor_for, executor_with, idle_registry, settings};
 use crate::config::WORKER_COLLECTION;
@@ -28,7 +28,7 @@ fn a_disabled_collection_worker_reports_an_empty_process_queue() {
     let dir = TempDir::new().expect("dir");
     let profile = profile_with(&dir, r#""enabled": true"#, r#""enabled": false"#);
     let built = workers::<Repository>(&profile, None).expect("registry");
-    let diagnostics = built.registry.diagnostics(SystemTime::now());
+    let diagnostics = built.registry.diagnostics(SampleTime::now());
     let worker = &diagnostics.workers[WORKER_COLLECTION];
     assert_eq!(
         (worker.executor.running_workers, worker.executor.in_flight),
@@ -56,7 +56,7 @@ async fn the_registry_reports_the_scheduler_queue() {
     let stop = CancellationToken::new();
     assert_eq!(scheduler.enqueue(&community(), &stop), Enqueue::Accepted);
     let built = workers(&fixture_profile(), Some(&scheduler)).expect("registry");
-    let diagnostics = built.registry.diagnostics(SystemTime::now());
+    let diagnostics = built.registry.diagnostics(SampleTime::now());
     let worker = &diagnostics.workers[WORKER_COLLECTION];
     assert_eq!(worker.queue.depth, Some(1));
     assert_eq!(worker.totals.admissions.accepted, 1);

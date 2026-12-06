@@ -30,7 +30,7 @@ const FIXTURE_HELPER: &str = concat!(
 );
 
 fn env() -> Env {
-    Env::from_vars::<&str, &str>([])
+    Env::from_pairs::<&str, &str>([])
 }
 
 fn node() -> String {

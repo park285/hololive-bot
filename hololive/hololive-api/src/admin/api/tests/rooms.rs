@@ -12,17 +12,13 @@ const PAUSE: Statement = Statement::asset(
 
 #[test]
 fn joined_rooms_render_iris_summaries_with_go_zero_values() {
-    let named = RoomSummary {
-        chat_id: 123_456,
-        link_name: Some("운영방".to_owned()),
-        kind: Some("OM".to_owned()),
-        active_members_count: Some(17),
-        ..RoomSummary::default()
-    };
-    let bare = RoomSummary {
-        chat_id: 789,
-        ..RoomSummary::default()
-    };
+    let mut named = RoomSummary::default();
+    named.chat_id = 123_456;
+    named.link_name = Some("운영방".to_owned());
+    named.kind = Some("OM".to_owned());
+    named.active_members_count = Some(17);
+    let mut bare = RoomSummary::default();
+    bare.chat_id = 789;
     let rendered = serde_json::to_value([Joined::from(&named), Joined::from(&bare)]).expect("json");
     assert_eq!(
         rendered,

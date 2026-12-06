@@ -113,11 +113,12 @@ impl ReplyStatus for Iris {
 type State = (&'static str, &'static str, Option<&'static str>);
 
 fn iris(states: &[State]) -> Arc<Iris> {
-    let snapshot = |request_id: &str, state: &str, reason: Option<&str>| ReplyStatusSnapshot {
-        request_id: request_id.to_owned(),
-        state: state.to_owned(),
-        reason: reason.map(str::to_owned),
-        ..ReplyStatusSnapshot::default()
+    let snapshot = |request_id: &str, state: &str, reason: Option<&str>| {
+        let mut snapshot = ReplyStatusSnapshot::default();
+        snapshot.request_id = request_id.to_owned();
+        snapshot.state = state.into();
+        snapshot.reason = reason.map(str::to_owned);
+        snapshot
     };
     Arc::new(Iris(
         states

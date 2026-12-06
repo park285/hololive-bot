@@ -107,7 +107,7 @@ pub fn alarm_dispatch(
         kv: Arc::clone(&deps.kv),
         policy,
         wakeup: Arc::clone(&deps.wake),
-        tracker: instrumentation.tracker.clone(),
+        tracker: Arc::clone(&instrumentation.tracker),
         counters: Arc::clone(&instrumentation.counters),
     }));
     let reconciler = Arc::new(Reconciler::new(
@@ -117,10 +117,10 @@ pub fn alarm_dispatch(
         policy.poll_interval,
     ));
     let workers = configured_workers(&deps.config.profile, WORKER_ALARM_DISPATCH);
-    let (tracker, run) = (instrumentation.tracker.clone(), Arc::clone(&runner));
+    let (tracker, run) = (Arc::clone(&instrumentation.tracker), Arc::clone(&runner));
     assembly.run("alarm-dispatch", move |token| async move {
         let _workers = tracker.start_workers(workers);
-        run.run(&token).await;
+        Box::pin(run.run(&token)).await;
     });
     let run = Arc::clone(&reconciler);
     assembly.run(
@@ -165,7 +165,10 @@ pub fn youtube(
     }
     let reconciler = Arc::new(engine.reconciler(Arc::new(deps.iris.clone())));
     let workers = configured_workers(&deps.config.profile, WORKER_YOUTUBE_DELIVERY);
-    let (tracker, run) = (instruments.youtube_delivery.tracker.clone(), engine.clone());
+    let (tracker, run) = (
+        Arc::clone(&instruments.youtube_delivery.tracker),
+        engine.clone(),
+    );
     assembly.run("youtube-outbox", move |token| async move {
         tracing::info!("YouTube outbox dispatcher started by alarm-worker");
         let _workers = tracker.start_workers(workers);

@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_process::duration;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::settings::{Strict, required_positive_int, required_seconds};
 use workercontract::MAX_FIXED_DURATION_MS;
@@ -295,8 +296,8 @@ impl EnvLimits {
         {
             return Err(Failure::new(format!(
                 "COLLECTOR_HELPER_HEALTH_TIMEOUT_SECONDS must be at least {} and less than COLLECTOR_READINESS_TIMEOUT_SECONDS ({})",
-                gotext::duration::format(MIN_PHASE_TIMEOUT),
-                gotext::duration::format(self.readiness_timeout)
+                duration::format(MIN_PHASE_TIMEOUT),
+                duration::format(self.readiness_timeout)
             )));
         }
         Ok(())
@@ -321,7 +322,7 @@ impl EnvLimits {
             if value.is_zero() || value > MAX_YOUTUBEJS_TIMEOUT {
                 return Err(Failure::new(format!(
                     "{name} must be positive and at most {}",
-                    gotext::duration::format(MAX_YOUTUBEJS_TIMEOUT)
+                    duration::format(MAX_YOUTUBEJS_TIMEOUT)
                 )));
             }
         }
@@ -359,7 +360,7 @@ fn phase(name: &str, value: Duration, maximum: Duration) -> Result<(), Failure> 
     }
     Err(Failure::new(format!(
         "{name} must be between {} and {}",
-        gotext::duration::format(MIN_PHASE_TIMEOUT),
-        gotext::duration::format(maximum)
+        duration::format(MIN_PHASE_TIMEOUT),
+        duration::format(maximum)
     )))
 }

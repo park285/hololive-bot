@@ -16,7 +16,6 @@ http.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true
-gotext.workspace = true
 hololive-shared.workspace = true
 logging.workspace = true
 http-body-util.workspace = true

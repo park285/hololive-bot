@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::fmt;
 use std::path::Path;
 use std::time::Duration;
@@ -101,9 +100,9 @@ impl From<ConfigError> for ConnectionError {
 
 pub(super) fn raw(env: &Env, key: &'static str) -> Result<String, ConnectionError> {
     env.var_os(key)
-        .map(OsString::into_string)
+        .map(|value| value.to_str().map(str::to_owned).ok_or(()))
         .transpose()
-        .map_err(|_| ConnectionError::NotUtf8(key))
+        .map_err(|()| ConnectionError::NotUtf8(key))
         .map(Option::unwrap_or_default)
 }
 

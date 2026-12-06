@@ -7,7 +7,7 @@ use crate::secret::Secret;
 use crate::settings::{LogLevel, LoggingSettings, PostgresSettings};
 
 fn env(vars: &[(&str, &str)]) -> Env {
-    Env::from_vars(vars.iter().copied())
+    Env::from_pairs(vars.iter().copied())
 }
 
 #[test]

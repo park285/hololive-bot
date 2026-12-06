@@ -9,5 +9,5 @@ mod report;
 use envutil::Env;
 
 fn env(vars: &[(&str, &str)]) -> Env {
-    Env::from_vars(vars.iter().map(|(key, value)| (*key, *value)))
+    Env::from_pairs(vars.iter().map(|(key, value)| (*key, *value)))
 }
