@@ -6,7 +6,7 @@ use super::image::{Alpha, IRect, Image};
 use super::num::{byte, ceil, floor, index, narrow, trunc};
 use super::resample::{Aff3, downscale, transform};
 use super::text::Fonts;
-use crate::schedulecard::Photo;
+use crate::Photo;
 
 pub struct Canvas<'a> {
     pub img: Image,
@@ -115,6 +115,12 @@ fn box_blur(m: &mut Alpha, rad: usize) {
     for x in 0..w {
         box_pass(&mut m.pix, &mut tmp, (h, x, w), rad);
     }
+}
+
+fn render_photo_layer(img: &Image, mask_rect: IRect, aff: &Aff3) -> Image {
+    let mut layer = Image::new(mask_rect);
+    transform(&mut layer, aff, img);
+    layer
 }
 
 impl<'a> Canvas<'a> {
@@ -316,8 +322,7 @@ impl<'a> Canvas<'a> {
             cs,
             cy - (sn * scx + cs * scy),
         ]);
-        let mut layer = Image::new(mask.rect);
-        transform(&mut layer, &aff, img);
+        let layer = render_photo_layer(img, mask.rect, &aff);
         Some(PreparedPhoto { layer, mask })
     }
 
@@ -329,6 +334,13 @@ impl<'a> Canvas<'a> {
     pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
         if let Some(prepared) = self.prepare_photo(src, clip, frame) {
             self.draw_prepared_photo(&prepared);
+        }
+    }
+
+    pub fn photo_affine(&mut self, img: &Image, clip: &Shape, aff: &Aff3) {
+        if let Some(m) = self.mask(clip, 0.0) {
+            let layer = render_photo_layer(img, m.rect, aff);
+            self.img.draw_image(m.rect, &layer, &m);
         }
     }
 

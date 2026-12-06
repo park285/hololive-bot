@@ -1,14 +1,14 @@
 use super::ring_grad;
 use super::{CYAN, P, Style, WHITE, YELLOW, antenna_pin, table};
-use crate::schedulecard::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
-use crate::schedulecard::color::{hex, rgba};
-use crate::schedulecard::geom::{Rect, Shape, circle, dash, deg, outline, pt, rect};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::color::{hex, rgba};
+use crate::draw::geom::{Rect, Shape, circle, dash, deg, outline, pt, rect};
+use crate::draw::text::{Face, left, tracked};
 use crate::schedulecard::layout::{Pill, pill};
 use crate::schedulecard::orbit::stars;
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_rocket, draw_saturn, pose};
 use crate::schedulecard::sopia::sky;
-use crate::schedulecard::text::{Face, left, tracked};
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
     let (w, h) = (c.w, c.h);

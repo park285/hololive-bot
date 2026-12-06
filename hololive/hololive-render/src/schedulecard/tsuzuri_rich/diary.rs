@@ -1,13 +1,13 @@
 use super::{PAGE_X, Style, table, wavy_cancel_lines};
-use crate::schedulecard::canvas::{Canvas, drop};
-use crate::schedulecard::color::{hex, rgba};
-use crate::schedulecard::geom::{Rect, dash, deg, line, place, pt, rect, xf};
+use crate::draw::canvas::{Canvas, drop};
+use crate::draw::color::{hex, rgba};
+use crate::draw::geom::{Rect, dash, deg, line, place, pt, rect, xf};
+use crate::draw::text::{Face, tracked, txt};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{
     BellInks, EnvelopeStyle, bookmark_ribbon, dots, draw_bell, draw_envelope, draw_leaf_sprig,
     goat_postmark, goat_silhouette, heart, pose,
 };
-use crate::schedulecard::text::{Face, tracked, txt};
 use crate::schedulecard::tsuzuri::{COLORS, Pal, name as tsuzuri_name, page_rings, stamp};
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {

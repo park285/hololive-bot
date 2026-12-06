@@ -1,18 +1,18 @@
 use super::Status;
-use super::canvas::{Canvas, Linear, drop, stop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{
-    Pt, Rect, Shape, circle, dash, deg, ellipse, line, outline, place, poly, pt, rect, rot_at, xf,
-};
 use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style};
 use super::layout::{
     K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, layout_off, layout_title,
     pill, text_struck, time_label,
 };
-use super::num::float;
 use super::prepare::{DOW_EN, Day, Slot, View, fit_folded, weekday};
 use super::shapes::{paw_unit, shield_unit, stripes};
-use super::text::{Face, Fonts, Txt, center, left, right, tracked, txt};
+use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{
+    Pt, Rect, Shape, circle, dash, deg, ellipse, line, outline, place, poly, pt, rect, rot_at, xf,
+};
+use crate::draw::num::float;
+use crate::draw::text::{Face, Fonts, Txt, center, left, right, tracked, txt};
 
 pub struct Look {
     pub bg: Rgba,

@@ -1,12 +1,12 @@
 use super::{Style, table, wavy_cancel_lines};
-use crate::schedulecard::canvas::{Canvas, drop};
-use crate::schedulecard::color::{Rgba, hex, rgba};
-use crate::schedulecard::geom::{Rect, Shape, deg, line, poly, pt, rect};
+use crate::draw::canvas::{Canvas, drop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{Rect, Shape, deg, line, poly, pt, rect};
+use crate::draw::text::{Face, center, left, tracked, txt};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{
     BellInks, EnvelopeStyle, draw_bell, draw_envelope, goat_postmark, heart, pose, scallop,
 };
-use crate::schedulecard::text::{Face, center, left, tracked, txt};
 use crate::schedulecard::tsuzuri::{COLORS, Pal, stamp};
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {

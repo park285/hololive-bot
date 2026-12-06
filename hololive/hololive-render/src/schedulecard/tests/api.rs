@@ -2,12 +2,13 @@ use std::error::Error;
 
 use super::renderer;
 use super::week::{day, planned, week};
-use crate::schedulecard::image::{IRect, Image};
+use crate::draw::image::{IRect, Image};
 use crate::schedulecard::theme::Theme;
 use crate::schedulecard::{
-    Card, Format, InvalidCard, ItemError, MAX_PAGE_BYTES, Photo, PhotoSizeError, RenderError,
-    Renderer, Template, classic_theme, orbit_period, variants,
+    Card, Format, InvalidCard, ItemError, MAX_PAGE_BYTES, RenderError, Renderer, Template,
+    classic_theme, orbit_period, variants,
 };
+use crate::{Photo, PhotoSizeError};
 
 const KYOKO: &str = "UCSjQDxud2HkAO2DVD3lwxmw";
 

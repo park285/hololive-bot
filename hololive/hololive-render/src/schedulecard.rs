@@ -15,42 +15,36 @@
     reason = "curve and pattern stepping must accumulate floats in the same order as the reference loops"
 )]
 
-mod canvas;
-mod color;
 mod fallback;
-mod geom;
-mod image;
 mod kyoko;
 mod kyoko_polished;
 mod layout;
 mod mela;
 mod mela_rich;
-mod num;
 mod orbit;
 mod orbit_layout;
 mod prepare;
-mod resample;
 mod shapes;
 mod smartrows;
 mod sopia;
 mod sopia_rich;
-mod text;
 mod theme;
 mod tsuzuri;
 mod tsuzuri_rich;
-mod unicode;
 
 use std::fmt;
 use std::sync::OnceLock;
 
-use jpeg_encoder::{ColorType, Encoder, EncodingError, SamplingFactor};
+use jpeg_encoder::EncodingError;
 use time::{Date, OffsetDateTime};
 
-use canvas::Canvas;
-use image::{IRect, Image};
-use text::{FontSet, Fonts};
+use crate::Photo;
+use crate::draw::canvas::Canvas;
+use crate::draw::encode_jpeg;
+use crate::draw::image::Image;
+use crate::draw::text::{Fallback, FontSet, Fonts};
 
-pub use text::FontError;
+pub use crate::draw::text::FontError;
 
 #[cfg(test)]
 mod tests;
@@ -63,8 +57,6 @@ pub const MAX_CONCURRENT_RENDERS: usize = 1;
 pub const JPEG_QUALITY: u8 = 85;
 
 const SUPERSAMPLE: f64 = 2.0;
-const MAX_PHOTO_DIMENSION: u16 = 4096;
-const MAX_PHOTO_PIXELS: usize = 4096 * 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Template {
@@ -209,75 +201,6 @@ pub struct Card {
     pub items: Vec<Item>,
     pub photo: Option<Photo>,
     pub variant: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Photo {
-    img: Image,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PhotoSizeError {
-    pub expected: usize,
-    pub actual: usize,
-}
-
-impl fmt::Display for PhotoSizeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "photo has {} bytes, want {}", self.actual, self.expected)
-    }
-}
-
-impl std::error::Error for PhotoSizeError {}
-
-impl Photo {
-    pub fn from_rgba8(width: u16, height: u16, rgba: &[u8]) -> Result<Self, PhotoSizeError> {
-        let max_bytes = MAX_PHOTO_PIXELS * 4;
-        let expected = usize::from(width)
-            .checked_mul(usize::from(height))
-            .and_then(|px| px.checked_mul(4));
-        let Some(expected) = expected.filter(|&n| {
-            width <= MAX_PHOTO_DIMENSION && height <= MAX_PHOTO_DIMENSION && n <= max_bytes
-        }) else {
-            let cap = usize::from(width.min(MAX_PHOTO_DIMENSION))
-                * usize::from(height.min(MAX_PHOTO_DIMENSION))
-                * 4;
-            return Err(PhotoSizeError {
-                expected: cap.min(max_bytes),
-                actual: rgba.len(),
-            });
-        };
-        if rgba.len() != expected {
-            return Err(PhotoSizeError {
-                expected,
-                actual: rgba.len(),
-            });
-        }
-        let mut img = Image::new(IRect::new(0, 0, i32::from(width), i32::from(height)));
-        for (dst, src) in img
-            .pix
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(rgba.as_chunks::<4>().0)
-        {
-            let a = u32::from(src[3]) * 0x101;
-            for k in 0..3 {
-                let v = u32::from(src[k]) * 0x101 * a / 0xffff;
-                dst[k] = v.to_be_bytes()[2];
-            }
-            dst[3] = src[3];
-        }
-        Ok(Self { img })
-    }
-
-    const fn image(&self) -> &Image {
-        &self.img
-    }
-
-    const fn usable(&self) -> bool {
-        !self.img.rect.empty()
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -426,10 +349,7 @@ fn encode(img: &Image, limit: usize) -> Result<Vec<u8>, RenderError> {
     let (Ok(w), Ok(h)) = (u16::try_from(img.width()), u16::try_from(img.height())) else {
         return Err(RenderError::Budget);
     };
-    let mut out = Vec::with_capacity(limit.min(128 << 10));
-    let mut enc = Encoder::new(&mut out, JPEG_QUALITY);
-    enc.set_sampling_factor(SamplingFactor::F_2_2);
-    enc.encode(&img.pix, w, h, ColorType::Rgba)
+    let out = encode_jpeg(&img.pix, (w, h), JPEG_QUALITY, limit.min(128 << 10))
         .map_err(RenderError::Encode)?;
     if out.len() > limit {
         return Err(RenderError::Budget);
@@ -499,7 +419,7 @@ impl Renderer {
         if format != Format::Portrait3x4 {
             return Err(RenderError::InvalidCard(InvalidCard::OrbitFormat(format)));
         }
-        let fonts = Fonts::new(&self.fonts);
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let mut view = prepare::prepare_week(card, &|c| fonts.covers(c), Template::Orbit)?;
         view.period = orbit_period(card.week_start, card.week_end);
         let pages = orbit_layout::layout(&orbit_layout::pieces(&fonts, &view.days));
@@ -545,7 +465,7 @@ impl Renderer {
     fn paint_classic(&self, card: &Card, format: Format) -> Result<Image, RenderError> {
         let (w, h) = format.size();
         let theme = classic_theme(card, format)?;
-        let fonts = Fonts::new(&self.fonts);
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let view = prepare::prepare(card, &|c| fonts.covers(c))?;
         let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
         theme::paint(theme, &mut c, &view);

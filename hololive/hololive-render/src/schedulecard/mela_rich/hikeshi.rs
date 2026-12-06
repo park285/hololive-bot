@@ -1,11 +1,11 @@
 use super::{DarkInks, Style, WHITE, dark_title, shimenawa, sparkles, table, top_band};
-use crate::schedulecard::canvas::{Canvas, Linear, Medallion, Tint, stop};
-use crate::schedulecard::color::{Rgba, hex, rgba};
-use crate::schedulecard::geom::{Rect, circle, deg, place, pt, rect, xf};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{Rect, circle, deg, place, pt, rect, xf};
+use crate::draw::text::{Face, txt};
 use crate::schedulecard::mela::boxes;
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_flame, pose, seigaiha, wafu_cloud_line};
-use crate::schedulecard::text::{Face, txt};
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
     let (w, h) = (c.w, c.h);

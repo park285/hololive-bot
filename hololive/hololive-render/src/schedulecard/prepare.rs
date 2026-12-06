@@ -3,8 +3,9 @@ use std::borrow::Cow;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use time::{Date, Duration, UtcOffset};
 
-use super::{Card, InvalidCard, Item, ItemError, Photo, RenderError, Status, Template};
-use crate::schedulecard::unicode::{is_decimal_digit, is_format, is_letter};
+use super::{Card, InvalidCard, Item, ItemError, RenderError, Status, Template};
+use crate::Photo;
+use crate::draw::unicode::{is_decimal_digit, is_format, is_letter};
 
 pub const DAYS_PER_WEEK: usize = 7;
 const MAX_NAME_RUNES: usize = 40;

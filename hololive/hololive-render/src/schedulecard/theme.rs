@@ -1,6 +1,6 @@
 use super::Format;
-use super::canvas::Canvas;
 use super::prepare::View;
+use crate::draw::canvas::Canvas;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {

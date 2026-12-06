@@ -1,18 +1,18 @@
-use super::Photo;
-use super::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
-use super::color::{Rgba, hex, rgba};
-use super::geom::{
-    Affine, Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, rect, xf,
-};
 use super::layout::{
     RowStyle, SlotPaint, TableRow, TableSpec, draw_table_slots, fit_week, layout_off,
 };
-use super::num::trunc;
 use super::prepare::{DOW_EN, Day, View, weekday};
 use super::shapes::{
     EnvelopeStyle, Tape, dots, draw_envelope, heart, perforated, pose, scallop, washi,
 };
-use super::text::{Face, center, right, tracked, txt};
+use crate::Photo;
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{
+    Affine, Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, rect, xf,
+};
+use crate::draw::num::trunc;
+use crate::draw::text::{Face, center, right, tracked, txt};
 
 pub struct Pal {
     pub bg: Rgba,

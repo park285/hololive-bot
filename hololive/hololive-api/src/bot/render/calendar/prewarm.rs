@@ -1,0 +1,113 @@
+use std::sync::Arc;
+
+use hololive_render::calendar::{PageKind, Theme};
+use hololive_shared::member::CalendarEntry;
+use tokio::time::Instant;
+
+use super::{Calendar, CalendarError, CalendarKey, CalendarMonth, Inner, Plan, plan_pages, valid};
+use crate::bot::render::PrewarmError;
+use crate::bot::render::metrics::Path;
+
+struct Missing {
+    key: CalendarKey,
+    plan: Plan,
+}
+
+impl Calendar {
+    pub async fn prewarm(
+        &self,
+        month: CalendarMonth,
+        entries: &[CalendarEntry],
+    ) -> Result<usize, PrewarmError<CalendarError>> {
+        let scope = valid(month).map_err(|source| PrewarmError { warmed: 0, source })?;
+        let groups = self.inner.collect_missing(scope, entries).await;
+        let mut warmed = 0;
+        for items in groups {
+            warmed += self
+                .inner
+                .prewarm_kind(items)
+                .await
+                .map_err(|e| PrewarmError {
+                    warmed: warmed + e.warmed,
+                    source: e.source,
+                })?;
+        }
+        Ok(warmed)
+    }
+}
+
+impl Inner {
+    async fn collect_missing(
+        self: &Arc<Self>,
+        scope: CalendarMonth,
+        entries: &[CalendarEntry],
+    ) -> Vec<Vec<Missing>> {
+        let mut order: Vec<PageKind> = Vec::new();
+        let mut missing: Vec<Missing> = Vec::new();
+        let plans = Theme::POOL
+            .into_iter()
+            .flat_map(|theme| plan_pages(entries, |_| theme));
+        for plan in plans {
+            let key = CalendarKey::new(scope, plan.kind, plan.theme, &plan.entries);
+            if self.is_warm(&key).await {
+                continue;
+            }
+            if !order.contains(&plan.kind) {
+                order.push(plan.kind);
+            }
+            missing.push(Missing { key, plan });
+        }
+        order
+            .into_iter()
+            .map(|kind| missing.extract_if(.., |m| m.plan.kind == kind).collect())
+            .collect()
+    }
+
+    async fn is_warm(&self, key: &CalendarKey) -> bool {
+        if self.cache.has(key, Path::Prewarm) {
+            return true;
+        }
+        let start = self.generations.current(&key.scope);
+        let Some(pages) = self.shared_pages(key, Path::Prewarm).await else {
+            return false;
+        };
+        if !self.generations.is_stale(&key.scope, start) {
+            self.cache.put(key, &pages, start);
+        }
+        true
+    }
+
+    async fn prewarm_kind(
+        self: &Arc<Self>,
+        items: Vec<Missing>,
+    ) -> Result<usize, PrewarmError<CalendarError>> {
+        let Some(first) = items.first() else {
+            return Ok(0);
+        };
+        if first.plan.global_truncated {
+            return Ok(0);
+        }
+        let (urls, truncated) = super::unique_photo_urls(&first.plan.entries, super::MAX_FETCHES);
+        let fetched = Arc::new(self.photos.fetch(&urls, truncated).await);
+        if !fetched.policy.disk || !fetched.policy.memory {
+            return Ok(0);
+        }
+        let mut warmed = 0;
+        for Missing { key, mut plan } in items {
+            if self.cache.has_quiet(&key) {
+                continue;
+            }
+            plan.prefetched = Some(Arc::clone(&fetched));
+            plan.skip_shared_read = true;
+            plan.path = Path::Prewarm;
+            let (done, shared) = self
+                .coalesced(key, plan, Instant::now())
+                .await
+                .map_err(|source| PrewarmError { warmed, source })?;
+            if done.stored && !shared {
+                warmed += 1;
+            }
+        }
+        Ok(warmed)
+    }
+}

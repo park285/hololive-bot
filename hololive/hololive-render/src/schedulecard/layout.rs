@@ -1,10 +1,10 @@
 use super::Status;
-use super::canvas::Canvas;
-use super::color::{Rgba, rgba};
-use super::geom::{Pt, Rect, Shape, dash};
-use super::num::float;
 use super::prepare::{Day, Slot, fit_folded};
-use super::text::{Fonts, Label, Txt, center, left};
+use crate::draw::canvas::Canvas;
+use crate::draw::color::{Rgba, rgba};
+use crate::draw::geom::{Pt, Rect, Shape, dash};
+use crate::draw::num::float;
+use crate::draw::text::{Fonts, Label, Txt, center, left};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeKind {
