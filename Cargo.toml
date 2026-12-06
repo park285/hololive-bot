@@ -12,16 +12,16 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-envutil = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-gotext = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-iris-client = { git = "https://github.com/park285/iris-client-go.git", rev = "e9842814b86d46c062d85db4a5f4226dd0e900b9" }
-healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-httputil = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-kakaoformat = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
-logging = { git = "https://github.com/park285/shared-rs.git", rev = "a7778bc2b6a333f9d923c1fac72324c2d66713de" }
+envutil = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+gotext = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+workercontract = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+iris-h3 = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+iris-client = { git = "https://github.com/park285/iris-client-go.git", rev = "95f370a83d2d88d1bdb4c6903d5e4196b5a206c0" }
+healthprobe = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+httputil = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+jsonv = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+kakaoformat = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
+logging = { git = "https://github.com/park285/shared-rs.git", rev = "49a47ddeb7d6593a30d2b6eb6495a497de45bd6f" }
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }

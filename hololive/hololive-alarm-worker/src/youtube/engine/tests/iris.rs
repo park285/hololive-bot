@@ -101,7 +101,6 @@ impl FakeIris {
         Client::builder()
             .base_url(format!("http://{}", self.address))
             .bot_token("test-token")
-            .reply_retry(0)
             .unrestricted_http1_for_tests()
             .build()
             .expect("fake iris client")

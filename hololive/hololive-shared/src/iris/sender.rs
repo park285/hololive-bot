@@ -6,6 +6,7 @@ use iris_client::{
     ReplyStatusSnapshot, SendOptions,
 };
 
+use crate::failure::render;
 use crate::kakaoroom::{Catalog, RoomLister};
 
 #[cfg(test)]
@@ -96,7 +97,7 @@ impl SendError {
 impl fmt::Display for SendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Iris(error) => write!(f, "iris send message: {error}"),
+            Self::Iris(error) => write!(f, "iris send message: {}", render(error)),
             Self::NotQueued => f.write_str(
                 "iris reply admission outcome unknown: admission response is not queued",
             ),

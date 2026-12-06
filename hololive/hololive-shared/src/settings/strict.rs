@@ -84,7 +84,7 @@ pub fn strict_duration_unit(
 }
 
 fn parse_int64(env: &Env, key: &str, default: i64) -> Result<i64, &'static str> {
-    match env.int64(key) {
+    match env.int(key) {
         Ok(value) => Ok(value.unwrap_or(default)),
         Err(envutil::Error::Invalid {
             cause: Cause::Range,
