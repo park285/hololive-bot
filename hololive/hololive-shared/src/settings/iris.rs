@@ -93,7 +93,6 @@ impl IrisSettings {
             .base_url(self.base_url()?)
             .bot_token(self.bot_token.expose())
             .transport(self.transport)
-            .reply_retry(0)
             .h3_server_name(&self.h3_server_name);
         let ca_file = self.h3_ca_cert_file.trim();
         if ca_file.is_empty() {

@@ -11,6 +11,7 @@ use hololive_shared::contracts::sourceobservation::{
     Completeness, Continuity, Envelope, ObservationKind as Kind, Provider,
 };
 use hololive_shared::secret::Secret;
+use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use http::header::{ACCEPT, USER_AGENT};
 use http::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Url;
@@ -24,7 +25,6 @@ use crate::providerhttp::{BaseUrl, Fetch, JsonRequest, ProviderHttpClient, confi
 use mapper::{LiveRow, live_payload, parse_live_rows, photo_payload, schedule_payload};
 
 const API_KEY: HeaderName = HeaderName::from_static("x-apikey");
-const AGENT: &str = "HololiveBot/1.0";
 
 pub struct HolodexClient {
     http: ProviderHttpClient,
@@ -79,7 +79,7 @@ impl HolodexClient {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         headers.insert(API_KEY, key);
-        headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
+        headers.insert(USER_AGENT, HeaderValue::from_static(KAKAOTALK_ANDROID));
         Ok(headers)
     }
 }

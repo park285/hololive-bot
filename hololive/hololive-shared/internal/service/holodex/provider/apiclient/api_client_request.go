@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/park285/shared-go/v2/pkg/httputil"
-)
 
-const holodexUserAgent = "hololive-bot (Linux; Holodex API client; +https://github.com/park285/hololive-bot)"
+	"github.com/kapu/hololive-shared/pkg/constants"
+)
 
 func (c *APIClient) DoRequest(ctx context.Context, method, path string, params url.Values) ([]byte, error) {
 	if err := c.rejectIfCircuitOpen(ctx); err != nil {
@@ -210,7 +210,7 @@ func (c *APIClient) newRequest(ctx context.Context, method, reqURL, apiKey strin
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-APIKEY", apiKey)
-	req.Header.Set("User-Agent", holodexUserAgent)
+	req.Header.Set("User-Agent", constants.KakaoTalkAndroidUserAgent)
 
 	return req, nil
 }

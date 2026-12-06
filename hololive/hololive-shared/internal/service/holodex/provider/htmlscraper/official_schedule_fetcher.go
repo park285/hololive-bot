@@ -14,6 +14,7 @@ import (
 	"github.com/park285/shared-go/v2/pkg/httputil"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/kapu/hololive-shared/pkg/constants"
 	"github.com/kapu/hololive-shared/pkg/domain"
 )
 
@@ -187,7 +188,7 @@ func (s *Service) newOfficialScheduleAPIRequest(ctx context.Context) (*http.Requ
 	}
 
 	req.Header.Set("Accept", contentTypeJSON)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; HololiveBot/1.0)")
+	req.Header.Set("User-Agent", constants.KakaoTalkAndroidUserAgent)
 
 	return req, nil
 }

@@ -169,7 +169,10 @@ impl<L: RoomLister> Catalog<L> {
         let rooms = match lister.rooms().await {
             Ok(rooms) => rooms,
             Err(error) => {
-                tracing::warn!(%error, "list kakao rooms failed");
+                tracing::warn!(
+                    error = &*error as &(dyn StdError + 'static),
+                    "list kakao rooms failed"
+                );
                 return false;
             }
         };
