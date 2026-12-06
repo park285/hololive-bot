@@ -1,0 +1,1 @@
+pub const KAKAOTALK_ANDROID: &str = "Mozilla/5.0 (Linux; Android 16; SM-F766N Build/BP4A.251205.006; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/153.0.8010.39 Mobile Safari/537.36 KAKAOTALK/26.8.2 (INAPP)";
