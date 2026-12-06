@@ -78,6 +78,16 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Setup Python for comment scan
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: .python-version
+
+      - name: Provision Python runtime
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.13.7
+          bash scripts/ci/python-runner.sh --print-interpreter
+
       - name: Comment ban scan
         run: bash scripts/ci/verify-tools.sh scan
 
