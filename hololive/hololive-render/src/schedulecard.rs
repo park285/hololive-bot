@@ -33,7 +33,8 @@ mod tsuzuri;
 mod tsuzuri_rich;
 
 use std::str::FromStr;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use jpeg_encoder::EncodingError;
 use thiserror::Error;
@@ -349,17 +350,7 @@ impl Renderer {
     ) -> Result<Vec<Vec<u8>>, RenderError> {
         match template {
             Template::Classic => Ok(vec![self.render(card, format)?]),
-            Template::Orbit => {
-                let mut remaining = MAX_ALBUM_BYTES;
-                let mut out = Vec::new();
-                self.for_each_orbit_page(card, format, |img| {
-                    let page = encode(&img, remaining.min(MAX_PAGE_BYTES))?;
-                    remaining -= page.len();
-                    out.push(page);
-                    Ok(())
-                })?;
-                Ok(out)
-            }
+            Template::Orbit => self.render_orbit_pages(card, format),
         }
     }
 
@@ -372,12 +363,12 @@ impl Renderer {
         })
     }
 
-    fn for_each_orbit_page(
-        &self,
-        card: &Card,
+    fn prepare_orbit<'s, 'c>(
+        &'s self,
+        card: &'c Card,
         format: Format,
-        mut on_page: impl FnMut(Image) -> Result<(), RenderError>,
-    ) -> Result<(), RenderError> {
+        fonts: &Fonts<'_>,
+    ) -> Result<OrbitJob<'s, 'c>, RenderError> {
         if let Some(variant) = variant_of(card) {
             return Err(RenderError::InvalidCard(InvalidCard::OrbitVariant(
                 variant.to_owned(),
@@ -386,46 +377,63 @@ impl Renderer {
         if format != Format::Portrait3x4 {
             return Err(RenderError::InvalidCard(InvalidCard::OrbitFormat(format)));
         }
-        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let mut view = prepare::prepare_week(card, &|c| fonts.covers(c), Template::Orbit)?;
         view.period = orbit_period(card.week_start, card.week_end);
-        let pages = orbit_layout::layout(&orbit_layout::pieces(&fonts, &view.days));
+        let pages = orbit_layout::layout(&orbit_layout::pieces(fonts, &view.days));
         if pages.len() > MAX_PAGES {
             return Err(RenderError::Budget);
         }
-        let bg = self.orbit_backdrop(&fonts);
+        let bg = self.orbit_backdrop(fonts);
+        Ok(OrbitJob { view, pages, bg })
+    }
+
+    fn render_orbit_pages(&self, card: &Card, format: Format) -> Result<Vec<Vec<u8>>, RenderError> {
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
+        let OrbitJob { view, pages, bg } = self.prepare_orbit(card, format, &fonts)?;
         let (w, h) = format.size();
         let total = pages.len();
-        let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
-        let assets = orbit::PageAssets::new(&c, bg, &view);
-        for (i, page) in pages.iter().enumerate() {
-            if i > 0 {
-                c.img.pix.fill(0);
-            }
-            orbit::paint_page(
-                &mut c,
-                &assets,
-                &view,
-                (
-                    page,
-                    orbit::PageNo {
-                        number: i + 1,
-                        pages: total,
-                    },
-                ),
-            );
-            on_page(c.downscale(w, h))?;
+        let template_canvas = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+        let assets = orbit::PageAssets::new(&template_canvas, bg, &view);
+        if total <= 1 {
+            return render_orbit_single(template_canvas, &assets, &view, &pages);
         }
-        Ok(())
+        drop(template_canvas);
+        let workers = total.min(
+            std::thread::available_parallelism()
+                .map_or(4, std::num::NonZeroUsize::get)
+                .min(4),
+        );
+        let shared = OrbitShared {
+            font_set: &self.fonts,
+            assets: &assets,
+            view: &view,
+            pages: &pages,
+            size: (w, h),
+        };
+        let slots = spawn_orbit_workers(&shared, workers, total);
+        collect_orbit_pages(slots)
     }
 
     #[cfg(test)]
     fn paint_orbit(&self, card: &Card, format: Format) -> Result<Vec<Image>, RenderError> {
-        let mut out = Vec::new();
-        self.for_each_orbit_page(card, format, |img| {
-            out.push(img);
-            Ok(())
-        })?;
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
+        let OrbitJob { view, pages, bg } = self.prepare_orbit(card, format, &fonts)?;
+        let (w, h) = format.size();
+        let total = pages.len();
+        let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+        let assets = orbit::PageAssets::new(&c, bg, &view);
+        let mut out = Vec::with_capacity(total);
+        for (i, page) in pages.iter().enumerate() {
+            if i > 0 {
+                c.img.pix.fill(0);
+            }
+            let no = orbit::PageNo {
+                number: i + 1,
+                pages: total,
+            };
+            orbit::paint_page(&mut c, &assets, &view, (page, no));
+            out.push(c.downscale(w, h));
+        }
         Ok(out)
     }
 
@@ -438,4 +446,96 @@ impl Renderer {
         theme::paint(theme, &mut c, &view);
         Ok(c.downscale(w, h))
     }
+}
+
+type PageSlot = Mutex<Option<Result<Vec<u8>, RenderError>>>;
+
+struct OrbitJob<'s, 'c> {
+    view: prepare::View<'c>,
+    pages: Vec<orbit_layout::Page>,
+    bg: &'s Image,
+}
+
+struct OrbitShared<'a> {
+    font_set: &'a FontSet,
+    assets: &'a orbit::PageAssets<'a>,
+    view: &'a prepare::View<'a>,
+    pages: &'a [orbit_layout::Page],
+    size: (usize, usize),
+}
+
+fn spawn_orbit_workers(shared: &OrbitShared<'_>, workers: usize, total: usize) -> Vec<PageSlot> {
+    let next = AtomicUsize::new(0);
+    let slots: Vec<PageSlot> = (0..total).map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| render_orbit_worker(shared, &next, &slots));
+        }
+    });
+    slots
+}
+
+fn render_orbit_single(
+    mut c: Canvas<'_>,
+    assets: &orbit::PageAssets<'_>,
+    view: &prepare::View<'_>,
+    pages: &[orbit_layout::Page],
+) -> Result<Vec<Vec<u8>>, RenderError> {
+    let (w, h) = Format::Portrait3x4.size();
+    let total = pages.len();
+    let mut out = Vec::with_capacity(total);
+    let mut remaining = MAX_ALBUM_BYTES;
+    for (i, page) in pages.iter().enumerate() {
+        let no = orbit::PageNo {
+            number: i + 1,
+            pages: total,
+        };
+        orbit::paint_page(&mut c, assets, view, (page, no));
+        let encoded = encode(&c.downscale(w, h), remaining.min(MAX_PAGE_BYTES))?;
+        remaining -= encoded.len();
+        out.push(encoded);
+    }
+    Ok(out)
+}
+
+fn render_orbit_worker(shared: &OrbitShared<'_>, next: &AtomicUsize, slots: &[PageSlot]) {
+    let (w, h) = shared.size;
+    let fonts = Fonts::new(shared.font_set, Fallback::ScheduleCard);
+    let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+    let total = shared.pages.len();
+    let mut first = true;
+    loop {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        if i >= total {
+            break;
+        }
+        if !first {
+            c.img.pix.fill(0);
+        }
+        first = false;
+        let no = orbit::PageNo {
+            number: i + 1,
+            pages: total,
+        };
+        orbit::paint_page(&mut c, shared.assets, shared.view, (&shared.pages[i], no));
+        let encoded = encode(&c.downscale(w, h), MAX_PAGE_BYTES);
+        *slots[i].lock().unwrap_or_else(PoisonError::into_inner) = Some(encoded);
+    }
+}
+
+fn collect_orbit_pages(slots: Vec<PageSlot>) -> Result<Vec<Vec<u8>>, RenderError> {
+    let mut remaining = MAX_ALBUM_BYTES;
+    let mut out = Vec::with_capacity(slots.len());
+    for slot in slots {
+        let page = slot
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ok_or(RenderError::Budget)??;
+        if page.len() > remaining {
+            return Err(RenderError::Budget);
+        }
+        remaining -= page.len();
+        out.push(page);
+    }
+    Ok(out)
 }
