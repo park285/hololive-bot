@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::failure::{Context, Failure};
 use crate::strictjson;
@@ -37,7 +37,15 @@ impl Default for Targets {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Settings {
+    #[serde(rename = "alarmAdvanceMinutes")]
+    pub alarm_advance_minutes: i64,
+    #[serde(rename = "targetMinutes", skip_serializing_if = "Vec::is_empty")]
+    pub target_minutes: Vec<i64>,
+}
+
+#[derive(Default, Deserialize)]
 struct Stored {
     #[serde(rename = "alarmAdvanceMinutes")]
     alarm_advance_minutes: Option<i64>,
@@ -45,12 +53,19 @@ struct Stored {
     target_minutes: Option<Vec<i64>>,
 }
 
+pub fn read_settings(path: &Path) -> Result<Option<Settings>, Failure> {
+    match std::fs::read(path) {
+        Ok(bytes) => stored(&bytes).map(Some),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Failure::wrap("open settings file", error)),
+    }
+}
+
 pub fn persisted_target_minutes(path: &Path, configured: &[i64]) -> Result<Targets, Failure> {
-    let minutes = match std::fs::read(path) {
-        Ok(bytes) => stored(&bytes)?,
-        Err(error) if error.kind() == ErrorKind::NotFound => from_configured(configured),
-        Err(error) => return Err(Failure::wrap("open settings file", error)),
-    };
+    let minutes = read_settings(path)?.map_or_else(
+        || configured_targets(configured),
+        |settings| settings.target_minutes,
+    );
     minutes
         .into_iter()
         .map(|minute| {
@@ -61,26 +76,28 @@ pub fn persisted_target_minutes(path: &Path, configured: &[i64]) -> Result<Targe
         .map(Targets)
 }
 
-fn stored(bytes: &[u8]) -> Result<Vec<i64>, Failure> {
-    let stored: Stored = strictjson::decode(bytes).context("decode settings file")?;
-    if stored
-        .alarm_advance_minutes
-        .is_none_or(|minutes| minutes <= 0)
-    {
+fn stored(bytes: &[u8]) -> Result<Settings, Failure> {
+    let stored = strictjson::decode::<Option<Stored>>(bytes)
+        .context("decode settings file")?
+        .unwrap_or_default();
+    let Some(advance) = stored.alarm_advance_minutes.filter(|minutes| *minutes > 0) else {
         return Err(Failure::new(
             "settings file has no positive alarmAdvanceMinutes",
         ));
-    }
+    };
     let targets = normalized(&stored.target_minutes.unwrap_or_default());
     if targets.is_empty() {
         return Err(Failure::new(
             "settings file has no positive targetMinutes; the alarmAdvanceMinutes-only format is unsupported",
         ));
     }
-    Ok(targets)
+    Ok(Settings {
+        alarm_advance_minutes: advance,
+        target_minutes: targets,
+    })
 }
 
-fn from_configured(configured: &[i64]) -> Vec<i64> {
+pub fn configured_targets(configured: &[i64]) -> Vec<i64> {
     match normalized(configured).as_slice() {
         [] => DEFAULT_TARGET_MINUTES.to_vec(),
         [minute] => match *minute {

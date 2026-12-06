@@ -1,4 +1,5 @@
-use serde::Deserialize;
+use serde::ser::{SerializeStruct, Serializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{Client, Error};
 use crate::rfc3339::Timestamp;
@@ -7,7 +8,7 @@ use crate::strictjson;
 const USERS_LIVE: &str = "/users/live";
 const ORG_INDIE: &str = "Independents";
 const ALLOWED_ORGS: [&str; 4] = ["Hololive", "VSpo", "Independents", "Stellive"];
-const INDIE_CHANNELS: [&str; 3] = [
+pub(super) const INDIE_CHANNELS: [&str; 3] = [
     "UCrV1Hf5r8P148idjoSfrGEQ",
     "UCxsZ6NCzjU_t4YSxQLBcM5A",
     "UCt30jJgChL8qeT9VPadidSw",
@@ -15,15 +16,21 @@ const INDIE_CHANNELS: [&str; 3] = [
 const INDIE_ORG_OVERRIDES: [(&str, &str); 1] = [("UCt30jJgChL8qeT9VPadidSw", "Hololive")];
 const HOLOSTARS: &str = "HOLOSTARS";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Channel {
     pub id: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub english_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub photo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub twitter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub org: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub suborg: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
 }
 
@@ -47,7 +54,9 @@ pub struct Stream {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct ChannelWire {
+    #[serde(deserialize_with = "nullable")]
     id: String,
+    #[serde(deserialize_with = "nullable")]
     name: String,
     english_name: Option<String>,
     photo: Option<String>,
@@ -60,9 +69,12 @@ struct ChannelWire {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct StreamWire {
+    #[serde(deserialize_with = "nullable")]
     id: String,
+    #[serde(deserialize_with = "nullable")]
     title: String,
     channel_id: Option<String>,
+    #[serde(deserialize_with = "nullable")]
     status: String,
     start_scheduled: Option<String>,
     start_actual: Option<String>,
@@ -107,24 +119,47 @@ impl Client {
 }
 
 pub(super) fn map_live_status(channel_ids: &[String], body: &[u8]) -> Result<Vec<Stream>, Error> {
-    let wires: Vec<StreamWire> =
-        strictjson::decode(body).map_err(|error| Error::Decode(error.to_string()))?;
-    let indie: Vec<&str> = channel_ids
-        .iter()
-        .map(String::as_str)
-        .filter(|id| INDIE_CHANNELS.contains(id))
-        .collect();
-    Ok(wires
+    let mut streams = decode_streams(body)?;
+    hydrate_requested(&mut streams, channel_ids);
+    streams.retain(hololive);
+    Ok(streams)
+}
+
+pub(super) fn nullable<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
+fn decode<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<Vec<T>, Error> {
+    strictjson::decode::<Option<Vec<T>>>(body)
+        .map(Option::unwrap_or_default)
+        .map_err(|error| Error::Decode(error.to_string()))
+}
+
+pub(super) fn decode_streams(body: &[u8]) -> Result<Vec<Stream>, Error> {
+    Ok(decode::<StreamWire>(body)?
         .into_iter()
         .filter_map(stream)
-        .map(|mut stream| {
-            if indie.contains(&stream.channel_id.as_str()) {
-                hydrate_indie(&mut stream);
-            }
-            stream
-        })
-        .filter(hololive)
         .collect())
+}
+
+pub(super) fn decode_channels(body: &[u8]) -> Result<Vec<Channel>, Error> {
+    Ok(decode::<ChannelWire>(body)?
+        .into_iter()
+        .map(Channel::from)
+        .collect())
+}
+
+pub(super) fn hydrate_requested<S: AsRef<str>>(streams: &mut [Stream], requested: &[S]) {
+    let indie: Vec<&str> = requested
+        .iter()
+        .map(AsRef::as_ref)
+        .filter(|id| INDIE_CHANNELS.contains(id))
+        .collect();
+    for stream in streams {
+        if indie.contains(&stream.channel_id.as_str()) {
+            hydrate_indie(stream);
+        }
+    }
 }
 
 fn stream(wire: StreamWire) -> Option<Stream> {
@@ -188,7 +223,7 @@ fn hydrate_indie(stream: &mut Stream) {
     }
 }
 
-fn hololive(stream: &Stream) -> bool {
+pub(super) fn hololive(stream: &Stream) -> bool {
     let Some(channel) = &stream.channel else {
         tracing::debug!(id = %stream.id, "Filtered out stream without channel info");
         return false;
@@ -214,4 +249,89 @@ fn holostars(channel: &Channel) -> bool {
     named(channel.suborg.as_deref())
         || named(Some(&channel.name))
         || named(channel.english_name.as_deref())
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredWire {
+    #[serde(deserialize_with = "nullable")]
+    id: String,
+    #[serde(deserialize_with = "nullable")]
+    title: String,
+    #[serde(deserialize_with = "nullable")]
+    channel_id: String,
+    #[serde(deserialize_with = "nullable")]
+    channel_name: String,
+    #[serde(deserialize_with = "nullable")]
+    status: String,
+    start_scheduled: Option<Timestamp>,
+    start_actual: Option<Timestamp>,
+    duration: Option<i64>,
+    thumbnail: Option<String>,
+    link: Option<String>,
+    topic_id: Option<String>,
+    viewer_count: Option<i64>,
+    channel: Option<ChannelWire>,
+}
+
+impl From<StoredWire> for Stream {
+    fn from(wire: StoredWire) -> Self {
+        Self {
+            id: wire.id,
+            title: wire.title,
+            channel_id: wire.channel_id,
+            channel_name: wire.channel_name,
+            status: wire.status,
+            start_scheduled: wire.start_scheduled,
+            start_actual: wire.start_actual,
+            duration: wire.duration,
+            thumbnail: wire.thumbnail.unwrap_or_default(),
+            link: wire.link.unwrap_or_default(),
+            topic_id: wire.topic_id,
+            viewer_count: wire.viewer_count,
+            channel: wire.channel.map(Channel::from),
+        }
+    }
+}
+
+pub(super) fn cached_streams(body: &[u8]) -> Option<Vec<Stream>> {
+    let wires = strictjson::decode::<Option<Vec<StoredWire>>>(body).ok()??;
+    Some(wires.into_iter().map(Stream::from).collect())
+}
+
+pub(super) fn cached_channels(body: &[u8]) -> Option<Vec<Channel>> {
+    let wires = strictjson::decode::<Option<Vec<ChannelWire>>>(body).ok()??;
+    Some(wires.into_iter().map(Channel::from).collect())
+}
+
+impl Serialize for Stream {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = serializer.serialize_struct("Stream", 14)?;
+        out.serialize_field("id", &self.id)?;
+        out.serialize_field("title", &self.title)?;
+        out.serialize_field("channel_id", &self.channel_id)?;
+        out.serialize_field("channel_name", &self.channel_name)?;
+        out.serialize_field("status", &self.status)?;
+        optional(&mut out, "start_scheduled", self.start_scheduled.as_ref())?;
+        optional(&mut out, "start_actual", self.start_actual.as_ref())?;
+        optional(&mut out, "duration", self.duration.as_ref())?;
+        out.serialize_field("thumbnail", &self.thumbnail)?;
+        out.serialize_field("link", &self.link)?;
+        optional(&mut out, "topic_id", self.topic_id.as_ref())?;
+        optional(&mut out, "channel", self.channel.as_ref())?;
+        optional(&mut out, "viewer_count", self.viewer_count.as_ref())?;
+        out.serialize_field("is_premiere", &false)?;
+        out.end()
+    }
+}
+
+fn optional<S: SerializeStruct, T: Serialize>(
+    out: &mut S,
+    key: &'static str,
+    value: Option<&T>,
+) -> Result<(), S::Error> {
+    match value {
+        Some(value) => out.serialize_field(key, value),
+        None => out.skip_field(key),
+    }
 }

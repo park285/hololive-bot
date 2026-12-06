@@ -32,6 +32,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlitedb.workspace = true
+tempfile.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["macros", "signal"] }
 tokio-util.workspace = true
@@ -48,7 +49,6 @@ http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
 rcgen.workspace = true
-tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]

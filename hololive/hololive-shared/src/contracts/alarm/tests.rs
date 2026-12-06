@@ -71,3 +71,88 @@ fn responses_encode_like_the_go_envelope() {
         r#"{"success":false,"error":"invalid_event_grade","message":"invalid event grade request"}"#
     );
 }
+
+type RoomCase = (
+    String,
+    String,
+    Result<(String, String), super::RoomNameError>,
+);
+
+fn room_name_cases() -> Vec<RoomCase> {
+    use super::RoomNameError;
+
+    let hangul = |count| "가".repeat(count);
+    let emoji = |count| "😀".repeat(count);
+    let ok = |id: &str, name: &str| Ok((id.to_owned(), name.to_owned()));
+    let cases = [
+        (
+            String::new(),
+            "x".to_owned(),
+            Err(RoomNameError::RoomIdRequired),
+        ),
+        (
+            "  ".to_owned(),
+            "x".to_owned(),
+            Err(RoomNameError::RoomIdRequired),
+        ),
+        (
+            "\u{3000}r1\u{a0}".to_owned(),
+            "  name\t".to_owned(),
+            ok("r1", "name"),
+        ),
+        ("\u{200b}r".to_owned(), "n".to_owned(), ok("\u{200b}r", "n")),
+        (hangul(100), "n".to_owned(), ok(&hangul(100), "n")),
+        (
+            hangul(101),
+            "n".to_owned(),
+            Err(RoomNameError::RoomIdTooLong),
+        ),
+        ("r".to_owned(), emoji(255), ok("r", &emoji(255))),
+        (
+            "r".to_owned(),
+            emoji(256),
+            Err(RoomNameError::RoomNameTooLong),
+        ),
+        (" r ".to_owned(), "   ".to_owned(), ok("r", "")),
+        ("r\u{85}".to_owned(), "\u{85}n".to_owned(), ok("r", "n")),
+        (
+            format!("{} ", "a".repeat(100)),
+            format!(" {}\n", "b".repeat(255)),
+            ok(&"a".repeat(100), &"b".repeat(255)),
+        ),
+        (
+            "\u{2028}r\u{2029}".to_owned(),
+            "\u{1680}n\u{180e}".to_owned(),
+            ok("r", "n\u{180e}"),
+        ),
+    ];
+    cases.into()
+}
+
+#[test]
+fn room_names_trim_unicode_space_and_count_characters_like_go() {
+    for (id, name, want) in room_name_cases() {
+        let got = super::normalize_room_name(&id, &name)
+            .map(|(id, name)| (id.to_owned(), name.to_owned()));
+        assert_eq!(got, want, "{id:?} {name:?}");
+    }
+}
+
+#[test]
+fn room_name_errors_carry_go_messages() {
+    use super::RoomNameError;
+
+    for (error, message) in [
+        (RoomNameError::RoomIdRequired, "room id is required"),
+        (
+            RoomNameError::RoomIdTooLong,
+            "room id exceeds 100 characters",
+        ),
+        (
+            RoomNameError::RoomNameTooLong,
+            "room name exceeds 255 characters",
+        ),
+    ] {
+        assert_eq!(error.to_string(), message);
+    }
+}

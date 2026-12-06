@@ -40,7 +40,7 @@ fn trusting_both(first: &Server, second: &Server) -> rustls::ClientConfig {
 }
 
 fn always(reply: Reply) -> Script {
-    Arc::new(move |_| reply.clone())
+    Arc::new(move |_, _| reply.clone())
 }
 
 #[tokio::test]
@@ -107,7 +107,7 @@ async fn forbidden_and_other_client_errors_are_not_retried() {
 
 #[tokio::test]
 async fn retry_after_holds_the_next_attempt_and_is_published() {
-    let script: Script = Arc::new(|index| {
+    let script: Script = Arc::new(|index, _| {
         if index == 0 {
             Reply {
                 headers: vec![("retry-after", "1".to_owned())],

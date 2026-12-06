@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use super::{Error, Valkey, command};
+use crate::holodex::{Cache, CoordinationFuture};
 
 fn millis(ttl: Duration) -> u64 {
     u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1)
@@ -97,5 +98,18 @@ impl Valkey {
             .query_async::<()>(&mut self.connection())
             .await
             .map_err(command("merge hash"))
+    }
+}
+
+impl Cache for Valkey {
+    fn get<'a>(&'a self, key: &'a str) -> CoordinationFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let values = self.get_many(&[key.to_owned()]).await?;
+            Ok(values.into_iter().next().flatten())
+        })
+    }
+
+    fn set<'a>(&'a self, key: &'a str, value: String, ttl: Duration) -> CoordinationFuture<'a, ()> {
+        Box::pin(async move { Ok(Self::set(self, key, &value, ttl).await?) })
     }
 }
