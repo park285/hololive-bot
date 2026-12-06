@@ -179,6 +179,19 @@ run_dependency_hygiene() {
   bash scripts/ci/rust-gate.sh --audit
 }
 
+run_fast_local_checks() {
+  echo "[pre-push] stack lint rules and comment ban (ast-grep, SQL, TLA+, Lean)"
+  bash scripts/ci/verify-tools.sh scan
+  if inputs_changed Cargo.toml Cargo.lock clippy.toml rustfmt.toml rust-toolchain.toml deny.toml hololive; then
+    echo "[pre-push] cargo fmt --check"
+    cargo fmt --all -- --check
+  fi
+  if inputs_changed deploy/quadlet; then
+    QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
+  fi
+  echo "[pre-push] fast local checks passed; GitHub Actions ci.yml (fast-gate) owns full Rust/Go/script/formal verification (set FULL_PRE_PUSH=true for full local execution)"
+}
+
 echo "════════════════════════════════════════"
 echo "  pre-push quality gate"
 echo "════════════════════════════════════════"
@@ -195,6 +208,8 @@ if is_metadata_only_route; then
     done
   fi
   echo "[pre-push] documentation/version-only gate passed"
+elif [[ "${PRE_PUSH_MODE}" != "full" ]]; then
+  run_fast_local_checks
 else
   . "${SCRIPT_DIR}/python-runtime.sh"
   repo_python_init

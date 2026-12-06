@@ -21,18 +21,44 @@ fi
 
 echo "[rust] cargo fmt --check"
 cargo fmt --all -- --check
+
+packages=()
+if [[ -n "${RUST_GATE_PACKAGES:-}" && "${RUST_GATE_PACKAGES}" != "all" ]]; then
+  read -r -a packages <<<"${RUST_GATE_PACKAGES}"
+fi
+
+clippy_args=()
+test_args=(--locked)
+needs_services=true
+if (( ${#packages[@]} > 0 )); then
+  needs_services=false
+  for pkg in "${packages[@]}"; do
+    clippy_args+=(--package "${pkg}")
+    test_args+=(-p "${pkg}")
+    case "${pkg}" in
+      hololive-process | hololive-po-broker | hololive-render) ;;
+      *) needs_services=true ;;
+    esac
+  done
+else
+  test_args+=(--workspace)
+fi
+
 echo "[rust] clippy gate"
-bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py .
-source scripts/ci/lib/ephemeral-postgres.sh
-source scripts/ci/lib/ephemeral-valkey.sh
-cleanup_ephemeral_services() {
-  cleanup_ephemeral_valkey
-  cleanup_ephemeral_postgres
-}
-trap '(( ${BASH_SUBSHELL:-0} > 0 )) || cleanup_ephemeral_services' EXIT
-trap 'cleanup_ephemeral_services; exit 130' INT
-trap 'cleanup_ephemeral_services; exit 143' TERM
-start_ephemeral_postgres "${POSTGRES_TEST_IMAGE:-}" "hololive-rusttest" "${POSTGRES_TEST_READY_TIMEOUT:-90}"
-start_ephemeral_valkey "${VALKEY_TEST_IMAGE:-}" "hololive-rusttest-valkey" "${VALKEY_TEST_READY_TIMEOUT:-60}"
-echo "[rust] cargo test"
-cargo test --workspace --locked
+bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . "${clippy_args[@]}"
+
+if [[ "${needs_services}" == true ]]; then
+  source scripts/ci/lib/ephemeral-postgres.sh
+  source scripts/ci/lib/ephemeral-valkey.sh
+  cleanup_ephemeral_services() {
+    cleanup_ephemeral_valkey
+    cleanup_ephemeral_postgres
+  }
+  trap '(( ${BASH_SUBSHELL:-0} > 0 )) || cleanup_ephemeral_services' EXIT
+  trap 'cleanup_ephemeral_services; exit 130' INT
+  trap 'cleanup_ephemeral_services; exit 143' TERM
+  start_ephemeral_postgres "${POSTGRES_TEST_IMAGE:-}" "hololive-rusttest" "${POSTGRES_TEST_READY_TIMEOUT:-90}"
+  start_ephemeral_valkey "${VALKEY_TEST_IMAGE:-}" "hololive-rusttest-valkey" "${VALKEY_TEST_READY_TIMEOUT:-60}"
+fi
+echo "[rust] cargo test ${test_args[*]}"
+cargo test "${test_args[@]}"
