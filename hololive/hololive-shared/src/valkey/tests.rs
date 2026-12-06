@@ -444,3 +444,26 @@ async fn wakeup_signals_push_once_per_guard_window_with_short_ttls() {
         "{rendered}"
     );
 }
+
+#[tokio::test]
+async fn binary_values_round_trip_with_a_millisecond_ttl() {
+    let valkey = connect(5).await;
+    let key = unique("bytes");
+    let value = [0xff_u8, 0xd8, 0x00, 0x80, 0xfe, b'\n'];
+
+    assert_eq!(valkey.get_bytes(&key).await.expect("missing"), None);
+    valkey
+        .set_bytes(&key, &value, Duration::from_millis(29_500))
+        .await
+        .expect("set");
+
+    assert_eq!(
+        valkey.get_bytes(&key).await.expect("get"),
+        Some(value.to_vec())
+    );
+    let ttl = raw(&valkey, &["PTTL", &key]).await;
+    assert!(
+        matches!(ttl, redis::Value::Int(ms) if ms > 29_000 && ms <= 29_500),
+        "{ttl:?}"
+    );
+}
