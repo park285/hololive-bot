@@ -349,7 +349,7 @@ fn modes_parse_case_and_space_insensitively() {
 }
 
 fn env(vars: &[(&str, &str)]) -> Env {
-    Env::from_vars(vars.iter().copied())
+    Env::from_pairs(vars.iter().copied())
 }
 
 #[test]

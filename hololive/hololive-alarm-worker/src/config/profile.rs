@@ -257,7 +257,7 @@ impl AlarmDispatchSettings {
     fn policy(&self, worker: &WorkerProfile) -> Option<AlarmDispatchPolicy> {
         Some(AlarmDispatchPolicy {
             enabled: worker.executor.enabled,
-            attempt_timeout: worker.executor.attempt_timeout.fixed()?,
+            attempt_timeout: worker.executor.attempt_timeout.fixed_duration()?,
             lease: millis(self.lease_ms),
             quarantine_threshold: millis(self.quarantine_threshold_ms),
             handoff_horizon: millis(self.handoff_horizon_ms),
@@ -312,7 +312,7 @@ impl YouTubeDeliverySettings {
 
     fn problems(&self, worker: Option<&WorkerProfile>) -> Vec<String> {
         let max_age = worker
-            .and_then(|worker| worker.queue.max_age.fixed())
+            .and_then(|worker| worker.queue.max_age.fixed_duration())
             .map(millis_of);
         let freshness = self.revive_freshness_window_ms;
         let checks = [
@@ -336,8 +336,8 @@ impl YouTubeDeliverySettings {
         Some(YouTubeDeliveryPolicy {
             enabled: worker.executor.enabled,
             workers: worker.executor.configured_workers,
-            attempt_timeout: worker.executor.attempt_timeout.fixed()?,
-            max_age: worker.queue.max_age.fixed()?,
+            attempt_timeout: worker.executor.attempt_timeout.fixed_duration()?,
+            max_age: worker.queue.max_age.fixed()?.into(),
             batch_size: count(self.batch_size),
             lock_timeout: millis(self.lock_timeout_ms),
             poll_interval: millis(self.poll_interval_ms),
@@ -372,7 +372,11 @@ fn positive_int_problems(values: &[(&str, i64)]) -> Vec<String> {
 }
 
 fn attempt_timeout_ms(worker: &WorkerProfile) -> Option<i64> {
-    worker.executor.attempt_timeout.fixed().map(millis_of)
+    worker
+        .executor
+        .attempt_timeout
+        .fixed_duration()
+        .map(millis_of)
 }
 
 fn millis_of(duration: Duration) -> i64 {

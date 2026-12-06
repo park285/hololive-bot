@@ -20,7 +20,6 @@ bytes.workspace = true
 deadpool.workspace = true
 deadpool-postgres.workspace = true
 envutil.workspace = true
-gotext.workspace = true
 hololive-process.workspace = true
 logging.workspace = true
 percent-encoding.workspace = true
@@ -45,6 +44,7 @@ regex.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
+ryu.workspace = true
 rustix = { workspace = true, features = ["net", "param"] }
 serde.workspace = true
 serde_json.workspace = true

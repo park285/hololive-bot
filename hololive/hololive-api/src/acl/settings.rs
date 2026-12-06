@@ -39,8 +39,9 @@ impl Settings {
 fn text(env: &Env, key: &str) -> Result<Option<String>, Failure> {
     env.var_os(key)
         .map(|raw| {
-            raw.into_string()
-                .map_err(|_| Failure::new(format!("{key} must be valid UTF-8")))
+            raw.to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Failure::new(format!("{key} must be valid UTF-8")))
         })
         .transpose()
 }

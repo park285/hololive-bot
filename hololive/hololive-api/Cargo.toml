@@ -20,6 +20,7 @@ healthprobe.workspace = true
 hololive-process.workspace = true
 hololive-render.workspace = true
 hololive-shared.workspace = true
+http-body-util.workspace = true
 icu_normalizer.workspace = true
 iris-client.workspace = true
 iris-h3.workspace = true
@@ -48,7 +49,6 @@ deployment-only = []
 [dev-dependencies]
 hololive-collector = { path = "../hololive-collector" }
 hololive-dbtest.workspace = true
-http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
 hyper-util.workspace = true
 rcgen.workspace = true

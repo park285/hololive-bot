@@ -39,7 +39,7 @@ async fn session(pool: &hololive_shared::postgres::Pool) -> (String, String) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runtime_pools_name_themselves_and_bound_statements() {
     let database = TestDatabase::blank().await;
-    let env = Env::from_vars([("PGAPPNAME", "hololive-api")]);
+    let env = Env::from_pairs([("PGAPPNAME", "hololive-api")]);
     let pool = RuntimePool {
         name: "bot",
         reserved_conns: 1,

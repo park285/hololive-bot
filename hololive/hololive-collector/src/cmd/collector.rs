@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_process::duration;
 use hololive_process::goflag::{self, FlagError, Kind};
 use hololive_shared::database::{self, RuntimePool};
 use hololive_shared::entrypoint;
@@ -144,18 +145,17 @@ fn load(env: &Env) -> Result<RuntimeConfig, Failure> {
 }
 
 fn log_file_name(env: &Env) -> Result<String, Failure> {
-    let Some(name) = env
-        .get(LOG_FILE_ENV)
-        .context("read COLLECTOR_LOG_FILE_NAME")?
-    else {
-        return Ok(DEFAULT_LOG_FILE.to_owned());
+    let name = match env.require(LOG_FILE_ENV) {
+        Ok(name) => name,
+        Err(envutil::Error::Missing { .. }) => return Ok(DEFAULT_LOG_FILE.to_owned()),
+        Err(error) => return Err(error).context("read COLLECTOR_LOG_FILE_NAME"),
     };
     if name.contains(['/', '\\']) {
         return Err(Failure::new(
             "COLLECTOR_LOG_FILE_NAME must be a file name without path separators",
         ));
     }
-    Ok(name)
+    Ok(name.to_owned())
 }
 
 async fn bootstrap(env: &Env, startup: Startup, stderr: &mut impl Write) -> u8 {
@@ -210,7 +210,7 @@ async fn build(
         .unwrap_or_else(|_| {
             Err(Failure::new(format!(
                 "collector runtime build exceeded the {} startup timeout",
-                gotext::duration::format(startup.timeout)
+                duration::format(startup.timeout)
             )))
         })
 }

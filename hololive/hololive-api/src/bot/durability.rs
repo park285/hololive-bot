@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use envutil::Env;
 use sqlitedb::rusqlite::{self, Connection, Transaction};
-use sqlitedb::{Db, Migration, Options, WriteError};
+use sqlitedb::{Attached, Db, DbPath, Migration, Options, Owner, WriteError};
 use time::OffsetDateTime;
 
 mod commands;
@@ -59,9 +59,48 @@ pub struct ReadyQueueSnapshot {
     pub oldest_age: Duration,
 }
 
+#[derive(Clone, Debug)]
+enum Handle {
+    Owner(Arc<Db<Owner>>),
+    Attached(Arc<Db<Attached>>),
+}
+
+impl Handle {
+    async fn write<T, E, F>(&self, options: WriteOptions, apply: F) -> Result<T, WriteError<E>>
+    where
+        F: FnOnce(&Transaction<'_>) -> Result<T, E> + Send + 'static,
+        T: Send + 'static,
+        E: Send + 'static,
+    {
+        match self {
+            Self::Owner(db) => db.write(options, apply).await,
+            Self::Attached(db) => db.write(options, apply).await,
+        }
+    }
+
+    async fn read<T, E, F>(&self, read: F) -> Result<T, E>
+    where
+        F: FnOnce(&Connection) -> Result<T, E> + Send + 'static,
+        T: Send + 'static,
+        E: From<sqlitedb::Error> + Send + 'static,
+    {
+        match self {
+            Self::Owner(db) => db.read(read).await,
+            Self::Attached(db) => db.read(read).await,
+        }
+    }
+
+    async fn close(&self) -> Result<(), sqlitedb::Error> {
+        match self {
+            Self::Owner(db) => db.close().await,
+            Self::Attached(db) => db.close().await,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Store {
-    db: Arc<Db>,
+    db: Handle,
     clock: Clock,
     write: WriteOptions,
 }
@@ -76,9 +115,8 @@ impl fmt::Debug for Store {
     }
 }
 
-pub const fn store_options(path: PathBuf) -> Options {
+pub const fn store_options() -> Options {
     Options {
-        path,
         read_connections: READ_CONNECTIONS,
         connection_max_idle: CONNECTION_MAX_IDLE,
         busy_timeout: BUSY_TIMEOUT,
@@ -88,10 +126,11 @@ pub const fn store_options(path: PathBuf) -> Options {
 }
 
 pub fn store_path(env: &Env) -> Result<PathBuf, StorePathError> {
-    let path = env
-        .get(STORE_PATH_ENV)
-        .map_err(StorePathError::Env)?
-        .unwrap_or_default();
+    let path = match env.require(STORE_PATH_ENV) {
+        Ok(path) => path.to_owned(),
+        Err(envutil::Error::Missing { .. }) => String::new(),
+        Err(error) => return Err(StorePathError::Env(error)),
+    };
     if is_clean_absolute(Path::new(&path)) {
         Ok(PathBuf::from(path))
     } else {
@@ -109,29 +148,33 @@ fn is_clean_absolute(path: &Path) -> bool {
 
 impl Store {
     pub async fn open(path: PathBuf) -> Result<Self, Error> {
-        let db = Db::open(store_options(path))
+        let db_path =
+            DbPath::try_from(path).map_err(|source| Error::store(Operation::OpenStore, source))?;
+        let db = Db::open(db_path, store_options())
             .await
             .map_err(|source| Error::store(Operation::OpenStore, source))?;
-        let migrations = vec![Migration::from_static(MIGRATION_NAME, MIGRATION_SQL)];
-        if let Err(source) = db.migrate(migrations).await {
+        let migrations = [Migration::from_static(MIGRATION_NAME, MIGRATION_SQL)];
+        if let Err(source) = db.migrate(&migrations).await {
             if let Err(error) = db.close().await {
                 tracing::warn!(%error, "durability: close store after a failed migration");
             }
             return Err(Error::store(Operation::MigrateStore, source));
         }
-        Ok(Self::new(db))
+        Ok(Self::new(Handle::Owner(Arc::new(db))))
     }
 
     pub async fn attach(path: PathBuf) -> Result<Self, Error> {
-        let db = Db::attach(store_options(path))
+        let db_path = DbPath::try_from(path)
+            .map_err(|source| Error::store(Operation::AttachStore, source))?;
+        let db = Db::attach(db_path, store_options())
             .await
             .map_err(|source| Error::store(Operation::AttachStore, source))?;
-        Ok(Self::new(db))
+        Ok(Self::new(Handle::Attached(Arc::new(db))))
     }
 
-    fn new(db: Db) -> Self {
+    fn new(db: Handle) -> Self {
         Self {
-            db: Arc::new(db),
+            db,
             clock: Arc::new(OffsetDateTime::now_utc),
             write: WriteOptions::default(),
         }

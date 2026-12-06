@@ -13,6 +13,7 @@ use hololive_shared::contracts::alarm::{
     EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
 };
 use http::{Method, Request, StatusCode};
+use http_body_util::Full;
 use reqwest::Url;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -212,7 +213,7 @@ impl Client {
                 "HOLOLIVE_INTERNAL_H3_SERVER_NAME is required",
             ));
         }
-        let roots = iris_h3::load_roots(trust.ca_cert_file).map_err(Error::Transport)?;
+        let roots = iris_h3::load_trust_anchors(trust.ca_cert_file).map_err(Error::Transport)?;
         let config = iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK)
             .map_err(Error::Transport)?;
         let h3 = iris_h3::Client::new(
@@ -254,28 +255,23 @@ impl Client {
         if !self.key.is_empty() {
             request = request.header(API_KEY, &self.key);
         }
+        let body = encoded.map_or_default(Bytes::from);
         let request = request
-            .body(())
+            .body(Full::new(body))
             .map_err(|_| Error::Origin("build alarm request"))?;
-        let chunks: Vec<Bytes> = encoded.into_iter().map(Bytes::from).collect();
-        tokio::time::timeout(TIMEOUT, self.round_trip(path, &request, &chunks))
+        tokio::time::timeout(TIMEOUT, self.round_trip(path, request))
             .await
             .map_err(|_| Error::Timeout {
                 path: path.to_owned(),
             })?
     }
 
-    async fn round_trip(
-        &self,
-        path: &str,
-        request: &Request<()>,
-        chunks: &[Bytes],
-    ) -> Result<Bytes, Error> {
+    async fn round_trip(&self, path: &str, request: Request<Full<Bytes>>) -> Result<Bytes, Error> {
         let send = |source| Error::Send {
             path: path.to_owned(),
             source,
         };
-        let mut response = self.h3.send(request, chunks).await.map_err(send)?;
+        let mut response = self.h3.send(request).await.map_err(send)?;
         let mut body = Vec::new();
         while let Some(chunk) = response.body.next().await.map_err(send)? {
             if body.len() + chunk.len() > BODY_LIMIT {

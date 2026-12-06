@@ -33,7 +33,7 @@ fn expected(line: &str) -> Expected {
 }
 
 async fn observed(case: &Expected) -> (u8, String) {
-    let env = Env::from_vars(Vec::<(String, String)>::new());
+    let env = Env::from_pairs(Vec::<(String, String)>::new());
     let command = Command {
         args: &case.args,
         env: &env,

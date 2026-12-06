@@ -244,9 +244,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -499,14 +499,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
-name = "envutil"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-dependencies = [
- "rustix",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -577,9 +569,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "flagset"
@@ -750,11 +742,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gotext"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-
-[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -820,22 +807,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "healthprobe"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-dependencies = [
- "bytes",
- "envutil",
- "http",
- "http-body-util",
- "httputil",
- "hyper",
- "hyper-util",
- "iris-h3",
- "tokio",
-]
-
-[[package]]
 name = "hmac"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -849,14 +820,15 @@ name = "hololive-alarm-worker"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "envutil",
- "healthprobe",
  "hololive-dbtest",
  "hololive-shared",
  "http",
  "http-body-util",
- "iris-client",
- "iris-h3",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "iris-shared-healthprobe",
+ "iris-shared-workercontract",
  "rcgen",
  "serde",
  "serde_json",
@@ -866,7 +838,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "workercontract",
  "zeroize",
 ]
 
@@ -877,8 +848,6 @@ dependencies = [
  "aws-lc-rs",
  "base64",
  "bytes",
- "envutil",
- "healthprobe",
  "hololive-collector",
  "hololive-dbtest",
  "hololive-process",
@@ -890,10 +859,14 @@ dependencies = [
  "hyper-util",
  "icu_casemap",
  "icu_normalizer",
- "iris-client",
- "iris-h3",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "iris-shared-healthprobe",
+ "iris-shared-kakaoformat",
+ "iris-shared-sqlitedb",
+ "iris-shared-workercontract",
  "jiff",
- "kakaoformat",
  "rcgen",
  "regex",
  "reqwest",
@@ -902,14 +875,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "sqlitedb",
  "tempfile",
  "time",
  "tokio",
  "tokio-rustls",
  "tokio-util",
  "tracing",
- "workercontract",
  "zeroize",
 ]
 
@@ -918,20 +889,20 @@ name = "hololive-collector"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "envutil",
  "flate2",
- "gotext",
- "healthprobe",
  "hololive-dbtest",
  "hololive-process",
  "hololive-shared",
  "http",
  "http-body-util",
- "httputil",
  "hyper",
  "hyper-util",
- "jsonv",
- "logging",
+ "iris-shared-envutil",
+ "iris-shared-healthprobe",
+ "iris-shared-httputil",
+ "iris-shared-jsonv",
+ "iris-shared-logging",
+ "iris-shared-workercontract",
  "rcgen",
  "reqwest",
  "rustix",
@@ -946,7 +917,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
- "workercontract",
  "zeroize",
 ]
 
@@ -954,8 +924,8 @@ dependencies = [
 name = "hololive-dbtest"
 version = "0.1.0"
 dependencies = [
- "envutil",
  "hololive-shared",
+ "iris-shared-envutil",
  "thiserror",
  "tokio",
  "tokio-postgres",
@@ -985,7 +955,6 @@ dependencies = [
 name = "hololive-process"
 version = "0.1.0"
 dependencies = [
- "gotext",
  "signal-hook",
  "thiserror",
 ]
@@ -1014,24 +983,24 @@ dependencies = [
  "bytes",
  "deadpool",
  "deadpool-postgres",
- "envutil",
  "flate2",
  "getrandom 0.4.3",
- "gotext",
  "hmac",
  "hololive-process",
  "http",
  "http-body-util",
  "httpdate",
- "httputil",
  "hyper",
  "hyper-util",
  "icu_normalizer",
- "iris-client",
- "iris-h3",
- "jsonv",
- "kakaoformat",
- "logging",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "iris-shared-httputil",
+ "iris-shared-jsonv",
+ "iris-shared-kakaoformat",
+ "iris-shared-logging",
+ "iris-shared-workercontract",
  "minijinja",
  "percent-encoding",
  "postgres-protocol",
@@ -1042,6 +1011,7 @@ dependencies = [
  "rustix",
  "rustls",
  "rustls-platform-verifier",
+ "ryu",
  "serde",
  "serde_json",
  "sha2",
@@ -1057,7 +1027,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
- "workercontract",
  "zeroize",
 ]
 
@@ -1105,18 +1074,6 @@ name = "httpdate"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
-
-[[package]]
-name = "httputil"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-dependencies = [
- "aws-lc-rs",
- "bytes",
- "http-body",
- "http-body-util",
- "subtle",
-]
 
 [[package]]
 name = "hybrid-array"
@@ -1348,9 +1305,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
-name = "iris-client"
-version = "0.1.0"
-source = "git+https://github.com/park285/iris-client-rs.git?rev=bb5c6f46ea0d5cbd06d559717ce6aaa35bb69710#bb5c6f46ea0d5cbd06d559717ce6aaa35bb69710"
+name = "iris-client-rs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b28c359adaca96276957aa0c4b702fadeb145049fdffaf62bfd915884c14767"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
@@ -1359,34 +1317,151 @@ dependencies = [
  "http-body",
  "http-body-util",
  "httpdate",
- "httputil",
  "hyper",
  "hyper-util",
- "iris-h3",
- "jsonv",
+ "iris-shared-h3",
+ "iris-shared-httputil",
+ "iris-shared-jsonv",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "tracing",
 ]
 
 [[package]]
-name = "iris-h3"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
+name = "iris-shared-envutil"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4586db15d85e94ab9905d039064cc54eadff765c2006fecd209f702d4b7d7c85"
+dependencies = [
+ "rustix",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "iris-shared-h3"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e46fd099b2be327d17f2e0b4917749f941ea129353645423fff674d8c007a789"
 dependencies = [
  "bytes",
  "h3",
  "h3-quinn",
  "http",
  "http-body",
+ "http-body-util",
  "quinn",
  "rustix",
  "rustls",
  "rustls-pki-types",
+ "thiserror",
  "tokio",
  "tracing",
  "x509-parser",
+]
+
+[[package]]
+name = "iris-shared-healthprobe"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66925d248100bcd50c2acc13388b6e10dbd0c62827b0fdd4acfcf2237430e622"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "iris-shared-httputil",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "iris-shared-httputil"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1c44003953f24e864497d6f74b32647a341911108100fb28a28a54ee147852"
+dependencies = [
+ "aws-lc-rs",
+ "bytes",
+ "http-body",
+ "http-body-util",
+ "subtle",
+ "thiserror",
+]
+
+[[package]]
+name = "iris-shared-jsonv"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd2f93f8465584e4c60964ebebdb13bac7f2241e0e8a9acb4fab81230801941d"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "iris-shared-kakaoformat"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f069f8a5ad4b940228af968490496c8998b2f27a686dc9dcb670029c299a554"
+dependencies = [
+ "pulldown-cmark",
+]
+
+[[package]]
+name = "iris-shared-logging"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a8a87bb2ecbd5105c4c9132d1e1b1f1c42cfa9a7eb0ba5443a6e27cd02a8821a"
+dependencies = [
+ "bytes",
+ "flate2",
+ "itoa",
+ "jiff",
+ "regex",
+ "rustix",
+ "ryu",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "iris-shared-sqlitedb"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39684eb58defb12ca19d7ff04531f074b9e6da8a72bd0673a53661a5e7ef5716"
+dependencies = [
+ "aws-lc-rs",
+ "rusqlite",
+ "rustix",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "iris-shared-workercontract"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "584d58f66df14913bc09d360867fe3e1e457c86aeaab4845e0b765ea6f74da86"
+dependencies = [
+ "aws-lc-rs",
+ "bytes",
+ "http",
+ "iris-shared-envutil",
+ "iris-shared-jsonv",
+ "itoa",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1408,6 +1483,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link",
 ]
 
 [[package]]
@@ -1514,19 +1590,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "jsonv"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-
-[[package]]
-name = "kakaoformat"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-dependencies = [
- "pulldown-cmark",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1597,19 +1660,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "logging"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-dependencies = [
- "flate2",
- "gotext",
- "regex",
- "time",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1627,9 +1677,9 @@ dependencies = [
 
 [[package]]
 name = "memchr"
-version = "2.8.3"
+version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "minijinja"
@@ -2040,9 +2090,9 @@ dependencies = [
 
 [[package]]
 name = "rcgen"
-version = "0.14.10"
+version = "0.14.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8"
+checksum = "83cc7c8e8367375810f3aaec74e67c1eeecbd2a32efabeaaa7fd210dc61f0ceb"
 dependencies = [
  "aws-lc-rs",
  "pem",
@@ -2068,9 +2118,9 @@ dependencies = [
 
 [[package]]
 name = "redis"
-version = "1.8.3"
+version = "1.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c85db9332bbc47e826283f0a6058d747c478ed2278976279cefd22154d541b98"
+checksum = "ece4ecb6aedca8e106b6c9adde031be35d31e0e8573cc90c4370e4709a2e715f"
 dependencies = [
  "arc-swap",
  "arcstr",
@@ -2209,9 +2259,9 @@ dependencies = [
 
 [[package]]
 name = "rustc-hash"
-version = "2.1.3"
+version = "2.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
+checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
 
 [[package]]
 name = "rustc_version"
@@ -2472,9 +2522,9 @@ dependencies = [
 
 [[package]]
 name = "signal-hook-registry"
-version = "1.4.8"
+version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
 dependencies = [
  "errno",
  "libc",
@@ -2564,19 +2614,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqlitedb"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-dependencies = [
- "aws-lc-rs",
- "gotext",
- "rusqlite",
- "rustix",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2629,9 +2666,9 @@ dependencies = [
 
 [[package]]
 name = "sync_wrapper"
-version = "1.0.2"
+version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bf256ce5efdfa370213c1dabab5935a12e49f2c58d15e9eac2870d3b4f27263"
+checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 dependencies = [
  "futures-core",
 ]
@@ -3048,9 +3085,12 @@ dependencies = [
 
 [[package]]
 name = "utf16_iter"
-version = "1.0.5"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8232dd3cdaed5356e0f716d285e4b40b932ac434100fe9b7e0e8e935b9e6246"
+checksum = "1c7de35d9d8757dbc1f5125dc8b51438c68b4430546a735c3a9b91aaaaf9a18a"
+dependencies = [
+ "utf_types",
+]
 
 [[package]]
 name = "utf8_iter"
@@ -3357,23 +3397,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "workercontract"
-version = "0.1.0"
-source = "git+https://github.com/park285/shared-rs.git?rev=fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2#fe84b266c3fccbaafd0dc903d9dbaee6b356ecc2"
-dependencies = [
- "aws-lc-rs",
- "bytes",
- "envutil",
- "gotext",
- "http",
- "jsonv",
- "rustix",
- "serde",
- "serde_json",
- "tokio",
-]
 
 [[package]]
 name = "write16"

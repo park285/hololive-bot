@@ -186,7 +186,7 @@ fn the_default_token_uri_is_google_oauth() {
 
 #[test]
 fn settings_require_google_application_credentials() {
-    let env = envutil::Env::from_vars([(
+    let env = envutil::Env::from_pairs([(
         "GOOGLE_APPLICATION_CREDENTIALS",
         "/run/hololive-bot/vertex/adc.json",
     )]);
@@ -196,7 +196,7 @@ fn settings_require_google_application_credentials() {
         std::path::Path::new("/run/hololive-bot/vertex/adc.json")
     );
     for vars in [vec![], vec![("GOOGLE_APPLICATION_CREDENTIALS", " ")]] {
-        let error = Settings::from_env(&envutil::Env::from_vars(vars)).expect_err("required");
+        let error = Settings::from_env(&envutil::Env::from_pairs(vars)).expect_err("required");
         assert_eq!(
             error.to_string(),
             "GOOGLE_APPLICATION_CREDENTIALS is required"

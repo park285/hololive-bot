@@ -20,7 +20,7 @@ async fn admin() -> Admin {
     let dir = tempfile::tempdir().expect("temporary directory");
     let path = dir.path().join("durable").join("bot-durable.db");
     let store = Store::open(path.clone()).await.expect("open store");
-    let env = Env::from_vars([(STORE_PATH_ENV, path.to_str().expect("utf-8 path"))]);
+    let env = Env::from_pairs([(STORE_PATH_ENV, path.to_str().expect("utf-8 path"))]);
     Admin {
         store,
         env,
@@ -182,7 +182,7 @@ async fn operator_decisions_apply_to_the_attached_store() {
 
 #[tokio::test]
 async fn a_missing_store_path_fails_the_command() {
-    let env = Env::from_vars([(STORE_PATH_ENV, "")]);
+    let env = Env::from_pairs([(STORE_PATH_ENV, "")]);
     let args = [
         "grant-replay",
         "--outbox-id=1",

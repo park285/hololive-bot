@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_process::duration;
 use serde_json::{Value, json};
 
 use crate::failure::render;
@@ -19,7 +20,7 @@ fn text(row: &Value, key: &str) -> String {
 }
 
 fn value_env(row: &Value) -> Env {
-    Env::from_vars(row["value"].as_str().map(|value| (KEY, value)))
+    Env::from_pairs(row["value"].as_str().map(|value| (KEY, value)))
 }
 
 fn outcome<T>(
@@ -81,7 +82,7 @@ fn replay_server(row: &Value) -> Value {
         .expect("env")
         .iter()
         .map(|(key, value)| (key.clone(), value.as_str().expect("env value").to_owned()));
-    match ServerSettings::from_env(&Env::from_vars(vars), Secret::new("fixture-key")) {
+    match ServerSettings::from_env(&Env::from_pairs(vars), Secret::new("fixture-key")) {
         Err(error) => json!({"err": error.to_string()}),
         Ok(server) => json!({
             "err": null,
@@ -133,7 +134,7 @@ fn replay(row: &Value) -> Value {
         "egress" | "require_role" | "ssl" | "base_url" | "holodex_key" => replay_policy(row),
         "duration" => {
             let nanos = row["nanos"].as_u64().expect("nanos");
-            json!({"text": gotext::duration::format(Duration::from_nanos(nanos))})
+            json!({"text": duration::format(Duration::from_nanos(nanos))})
         }
         _ => replay_env(row),
     }

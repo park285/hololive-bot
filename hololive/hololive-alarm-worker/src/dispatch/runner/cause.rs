@@ -73,7 +73,7 @@ impl Cause {
 
     pub(super) fn retry_after(&self) -> Option<Duration> {
         match self {
-            Self::Send(SendError::Iris(error)) => error.http_error()?.retry_after,
+            Self::Send(SendError::Iris(error)) => error.http_error()?.retry_after(),
             _ => None,
         }
     }
@@ -90,7 +90,7 @@ impl Cause {
 
     fn http_status(&self) -> Option<u16> {
         match self {
-            Self::Send(SendError::Iris(error)) => Some(error.http_error()?.status),
+            Self::Send(SendError::Iris(error)) => Some(error.http_error()?.status()),
             _ => None,
         }
     }
@@ -141,7 +141,7 @@ fn send_code(error: &SendError) -> &'static str {
     let SendError::Iris(error) = error else {
         return CODE_UNKNOWN;
     };
-    match error.http_error().map(|http| http.status) {
+    match error.http_error().map(iris_client::HttpError::status) {
         Some(500..) => CODE_HTTP_5XX,
         Some(400..) => CODE_HTTP_4XX,
         None if error.is_transport() || error.is_not_sent() => CODE_NETWORK,

@@ -2,11 +2,11 @@ use std::time::Duration;
 
 use envutil::{DotenvOptions, Env};
 
-use super::strict::{EnvError, Unit, strict_duration_unit};
+use super::strict::{Unit, int, strict_duration_unit};
 use crate::failure::{Context, Failure};
 
 pub fn dot_env() -> Result<Env, Failure> {
-    Env::load(DotenvOptions::default()).context("load .env")
+    Env::load(None, DotenvOptions::default()).context("load .env")
 }
 
 pub fn comma_separated(value: &str) -> Vec<String> {
@@ -25,11 +25,7 @@ pub fn required_positive_int(env: &Env, key: &str, fallback: i64) -> Result<i64,
     if raw.to_str().is_some_and(|raw| raw.trim().is_empty()) {
         return Err(Failure::new(format!("{key} must be a positive integer")));
     }
-    let value = env
-        .int(key)
-        .map_err(EnvError::Invalid)
-        .context("read int env")?
-        .unwrap_or(fallback);
+    let value = int(env, key, fallback).context("read int env")?;
     if value <= 0 {
         return Err(Failure::new(format!("{key} must be positive")));
     }

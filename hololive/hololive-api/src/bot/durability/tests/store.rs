@@ -125,7 +125,7 @@ async fn an_expired_write_deadline_maps_to_a_failed_admission() {
 
 #[test]
 fn store_options_match_the_go_store() {
-    let options = store_options("/srv/bot/bot-durable.db".into());
+    let options = store_options();
     assert_eq!(options.read_connections, 4);
     assert_eq!(options.connection_max_idle, Duration::from_secs(30));
     assert_eq!(options.busy_timeout, Duration::from_secs(5));
@@ -135,7 +135,7 @@ fn store_options_match_the_go_store() {
 
 #[test]
 fn store_path_requires_a_clean_absolute_path() {
-    let env = |value: &str| Env::from_vars([(STORE_PATH_ENV, value)]);
+    let env = |value: &str| Env::from_pairs([(STORE_PATH_ENV, value)]);
     assert_eq!(
         store_path(&env("/srv/bot/bot-durable.db")).expect("valid path"),
         std::path::PathBuf::from("/srv/bot/bot-durable.db")

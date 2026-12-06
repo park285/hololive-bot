@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use hololive_process::duration;
 use serde::Serialize;
 
 const DEFAULT_VERSION: &str = "dev";
@@ -95,5 +96,5 @@ fn alive_tasks() -> usize {
 
 pub fn round_to_second(elapsed: Duration) -> String {
     let seconds = (elapsed + Duration::from_millis(500)).as_secs();
-    gotext::duration::format(Duration::from_secs(seconds))
+    duration::format(Duration::from_secs(seconds))
 }

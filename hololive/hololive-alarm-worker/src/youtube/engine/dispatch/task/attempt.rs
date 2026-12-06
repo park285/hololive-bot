@@ -2,14 +2,14 @@ use std::time::Instant;
 
 use hololive_shared::iris::{Outcome, SendError};
 use tokio::time::error::Elapsed;
-use workercontract::{Attempt, AttemptOutcome, Counters};
+use workercontract::{AttemptGuard, AttemptOutcome, Counters};
 
 use crate::youtube::engine::Instrumentation;
 
 pub(super) struct ProviderAttempt<'a> {
     counters: &'a Counters,
     outcome: Option<AttemptOutcome>,
-    _attempt: Attempt,
+    _attempt: AttemptGuard<'a>,
 }
 
 impl<'a> ProviderAttempt<'a> {
@@ -55,7 +55,7 @@ fn provider_outcome(error: &SendError) -> AttemptOutcome {
     }
 }
 
-fn classified_failure(error: &iris_client::Error) -> bool {
+const fn classified_failure(error: &iris_client::Error) -> bool {
     error.is_permanent()
         || error.is_auth_failed()
         || error.is_rate_limited()

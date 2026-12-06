@@ -126,7 +126,7 @@ fn policy(worker: &WorkerProfile, settings: &CollectionSettings) -> Option<Worke
     Some(WorkerPolicy {
         total_workers: worker.executor.configured_workers,
         queue_capacity: worker.queue.capacity.items()?,
-        queue_max_age: worker.queue.max_age.fixed()?,
+        queue_max_age: worker.queue.max_age.fixed()?.into(),
         acquisition_batch: count(settings.acquisition_batch),
         acquisition_cadence: millis(settings.acquisition_cadence_ms),
         lease_ttl: millis(settings.lease_ttl_ms),

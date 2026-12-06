@@ -53,12 +53,12 @@ fn env_with(overrides: &[(&str, &str)]) -> Env {
         vars.retain(|(existing, _)| existing != key);
         vars.push(((*key).to_owned(), (*value).to_owned()));
     }
-    Env::from_vars(vars)
+    Env::from_pairs(vars)
 }
 
 pub fn fixture_config() -> Config {
     let (_, policy) = load_profile(&env_with(&[])).expect("profile fixture");
-    let limits = super::EnvLimits::from_env(&Env::from_vars::<&str, &str>([])).expect("limits");
+    let limits = super::EnvLimits::from_env(&Env::from_pairs::<&str, &str>([])).expect("limits");
     Config {
         instance_id: INSTANCE_C.to_owned(),
         policy,

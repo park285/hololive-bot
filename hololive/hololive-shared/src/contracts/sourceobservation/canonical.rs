@@ -5,8 +5,6 @@ use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 
-use jsonv::{Member, Rejected, Scalar, Visit};
-
 use crate::strictjson::GO_SYNTAX;
 
 pub const CANONICAL_JSON_PROFILE_V1: &str = "source-observation-canonical-json-v1";
@@ -49,9 +47,12 @@ pub fn canonicalize_json(raw: &[u8]) -> Result<String, CanonicalError> {
         return Err(CanonicalError::TooLarge);
     }
     let text = std::str::from_utf8(raw).map_err(|_| CanonicalError::Invalid)?;
-    let value = GO_SYNTAX
-        .parse(text, &mut Tree)
+    GO_SYNTAX
+        .validate(text)
         .map_err(|_| CanonicalError::Invalid)?;
+    let value = Scanner::new(text)
+        .parse_value()
+        .ok_or(CanonicalError::Invalid)?;
     let mut canonical = String::with_capacity(raw.len());
     write_value(&mut canonical, &value);
     if canonical.len() > MAX_PAYLOAD_BYTES {
@@ -59,6 +60,8 @@ pub fn canonicalize_json(raw: &[u8]) -> Result<String, CanonicalError> {
     }
     Ok(canonical)
 }
+
+type Member<'a, T> = (Cow<'a, str>, T);
 
 enum Node<'a> {
     Null,
@@ -69,26 +72,141 @@ enum Node<'a> {
     Object(Vec<Member<'a, Self>>),
 }
 
-struct Tree;
+struct Scanner<'a> {
+    text: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+}
 
-impl<'a> Visit<'a> for Tree {
-    type Value = Node<'a>;
-
-    fn scalar(&mut self, scalar: Scalar<'a>) -> Result<Node<'a>, Rejected> {
-        Ok(match scalar {
-            Scalar::Null => Node::Null,
-            Scalar::Bool(flag) => Node::Bool(flag),
-            Scalar::String(text) => Node::String(text),
-            Scalar::Number(lexeme) => Node::Number(canonical_number(lexeme).ok_or(Rejected)?),
-        })
+impl<'a> Scanner<'a> {
+    const fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            bytes: text.as_bytes(),
+            pos: 0,
+        }
     }
 
-    fn array(&mut self, items: Vec<Node<'a>>) -> Node<'a> {
-        Node::Array(items)
+    fn skip_ws(&mut self) {
+        while matches!(self.bytes.get(self.pos), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.pos += 1;
+        }
     }
 
-    fn object(&mut self, members: Vec<Member<'a, Node<'a>>>) -> Node<'a> {
-        Node::Object(members)
+    fn parse_value(&mut self) -> Option<Node<'a>> {
+        self.skip_ws();
+        match *self.bytes.get(self.pos)? {
+            b'n' => {
+                self.pos += 4;
+                Some(Node::Null)
+            }
+            b't' => {
+                self.pos += 4;
+                Some(Node::Bool(true))
+            }
+            b'f' => {
+                self.pos += 5;
+                Some(Node::Bool(false))
+            }
+            b'"' => self.parse_string().map(Node::String),
+            b'[' => self.parse_array(),
+            b'{' => self.parse_object(),
+            _ => self.parse_number(),
+        }
+    }
+
+    fn parse_string(&mut self) -> Option<Cow<'a, str>> {
+        let quote_start = self.pos;
+        self.pos += 1;
+        let mut escaped = false;
+        while let Some(&byte) = self.bytes.get(self.pos) {
+            match byte {
+                b'"' => {
+                    let end = self.pos;
+                    self.pos += 1;
+                    return self.finish_string(quote_start, end, escaped);
+                }
+                b'\\' => {
+                    escaped = true;
+                    self.pos += 2;
+                }
+                _ => self.pos += 1,
+            }
+        }
+        None
+    }
+
+    fn finish_string(&self, quote_start: usize, end: usize, escaped: bool) -> Option<Cow<'a, str>> {
+        if !escaped {
+            return Some(Cow::Borrowed(&self.text[quote_start + 1..end]));
+        }
+        GO_SYNTAX
+            .from_str::<String>(&self.text[quote_start..=end])
+            .ok()
+            .map(Cow::Owned)
+    }
+
+    fn parse_number(&mut self) -> Option<Node<'a>> {
+        let start = self.pos;
+        while let Some(&byte) = self.bytes.get(self.pos) {
+            if matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}') {
+                break;
+            }
+            self.pos += 1;
+        }
+        canonical_number(&self.text[start..self.pos]).map(Node::Number)
+    }
+
+    fn parse_array(&mut self) -> Option<Node<'a>> {
+        self.pos += 1;
+        self.skip_ws();
+        let mut items = Vec::new();
+        if self.bytes.get(self.pos) == Some(&b']') {
+            self.pos += 1;
+            return Some(Node::Array(items));
+        }
+        loop {
+            items.push(self.parse_value()?);
+            self.skip_ws();
+            match self.bytes.get(self.pos)? {
+                b',' => self.pos += 1,
+                b']' => {
+                    self.pos += 1;
+                    return Some(Node::Array(items));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn parse_object(&mut self) -> Option<Node<'a>> {
+        self.pos += 1;
+        self.skip_ws();
+        let mut members = Vec::new();
+        if self.bytes.get(self.pos) == Some(&b'}') {
+            self.pos += 1;
+            return Some(Node::Object(members));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if self.bytes.get(self.pos) != Some(&b':') {
+                return None;
+            }
+            self.pos += 1;
+            let value = self.parse_value()?;
+            members.push((key, value));
+            self.skip_ws();
+            match self.bytes.get(self.pos)? {
+                b',' => self.pos += 1,
+                b'}' => {
+                    self.pos += 1;
+                    return Some(Node::Object(members));
+                }
+                _ => return None,
+            }
+        }
     }
 }
 

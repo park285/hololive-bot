@@ -91,7 +91,7 @@ fn each_collector_accepts_only_its_own_endpoint() {
 }
 
 fn collector_c_env() -> Env {
-    Env::from_vars([
+    Env::from_pairs([
         ("COLLECTOR_INSTANCE_ID", "collector-c"),
         ("POSTGRES_HOST", "holo-postgres"),
         ("POSTGRES_USER", "hololive_collector_c"),
@@ -117,7 +117,7 @@ fn settings_resolve_the_verified_endpoint_and_role() {
 
 #[test]
 fn settings_reject_unknown_collectors_and_libpq_overrides() {
-    let unknown = Env::from_vars([("COLLECTOR_INSTANCE_ID", "collector-e")]);
+    let unknown = Env::from_pairs([("COLLECTOR_INSTANCE_ID", "collector-e")]);
     assert_eq!(settings(&unknown, &[]).err(), Some(CheckError::Settings));
     assert_eq!(
         settings(&collector_c_env(), &["PGHOST".to_owned()]).err(),
