@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use super::image::{IRect, Image};
 use super::num::{ceil, float, floor, index, trunc};
 
@@ -74,21 +72,29 @@ fn distrib(dw: i32, sw: i32) -> Distrib {
     Distrib { sources, contribs }
 }
 
-fn horizontal_row(src: &Image, hz: &Distrib, y: usize) -> Vec<[f64; 4]> {
+fn fill_horizontal_row(src: &Image, hz: &Distrib, y: usize, out: &mut [[f64; 4]]) {
     let row = &src.pix[y * src.stride()..];
-    hz.sources
-        .iter()
-        .map(|s| {
-            let mut p = [0.0; 4];
-            for c in &hz.contribs[s.i..s.j] {
-                let o = c.coord * 4;
-                for (k, v) in p.iter_mut().enumerate() {
-                    *v += f64::from(u32::from(row[o + k]) * 0x101) * c.weight;
-                }
+    for (dst, s) in out.iter_mut().zip(&hz.sources) {
+        let mut p = [0.0; 4];
+        for c in &hz.contribs[s.i..s.j] {
+            let o = c.coord * 4;
+            for (k, v) in p.iter_mut().enumerate() {
+                *v += f64::from(u32::from(row[o + k]) * 0x101) * c.weight;
             }
-            p.map(|v| v * s.inv_ffff)
+        }
+        *dst = p.map(|v| v * s.inv_ffff);
+    }
+}
+
+fn ring_capacity(vt: &Distrib) -> usize {
+    vt.sources
+        .iter()
+        .filter_map(|s| {
+            let span = &vt.contribs[s.i..s.j];
+            Some(span.last()?.coord - span.first()?.coord + 1)
         })
-        .collect()
+        .max()
+        .unwrap_or(1)
 }
 
 fn ftou(f: f64) -> u8 {
@@ -103,39 +109,46 @@ fn store(d: &mut [u8], p: [f64; 4], inv: f64) {
     }
 }
 
+fn accumulate_row(row_acc: &mut [[f64; 4]], ring_row: &[[f64; 4]], weight: f64) {
+    for (acc, px) in row_acc.iter_mut().zip(ring_row) {
+        acc[0] += px[0] * weight;
+        acc[1] += px[1] * weight;
+        acc[2] += px[2] * weight;
+        acc[3] += px[3] * weight;
+    }
+}
+
 pub fn downscale(src: &Image, w: usize, h: usize) -> Image {
     let mut dst = Image::sized(w, h);
     let hz = distrib(dst.rect.dx(), src.rect.dx());
     let vt = distrib(dst.rect.dy(), src.rect.dy());
-    let mut rows = Rows::new();
+    let ring_rows = ring_capacity(&vt);
+    let mut ring = vec![[0.0; 4]; ring_rows * w];
+    let mut row_acc = vec![[0.0; 4]; w];
+    let mut computed_until = 0usize;
+    let dst_stride = dst.stride();
     for (dy, s) in vt.sources.iter().enumerate() {
         let span = &vt.contribs[s.i..s.j];
-        if let Some(first) = span.first() {
-            rows.retain(|&k, _| k >= first.coord);
+        if let (Some(first), Some(last)) = (span.first(), span.last()) {
+            computed_until = computed_until.max(first.coord);
+            while computed_until <= last.coord {
+                let slot = computed_until % ring_rows;
+                let out_row = &mut ring[slot * w..(slot + 1) * w];
+                fill_horizontal_row(src, &hz, computed_until, out_row);
+                computed_until += 1;
+            }
         }
+        row_acc.fill([0.0; 4]);
         for c in span {
-            rows.entry(c.coord)
-                .or_insert_with(|| horizontal_row(src, &hz, c.coord));
+            let src_slot = (c.coord % ring_rows) * w;
+            accumulate_row(&mut row_acc, &ring[src_slot..src_slot + w], c.weight);
         }
-        for dx in 0..w {
-            let p = blend(&rows, span, dx);
-            let o = dy * dst.stride() + dx * 4;
-            store(&mut dst.pix[o..o + 4], p, s.inv);
+        let dst_row = &mut dst.pix[dy * dst_stride..dy * dst_stride + w * 4];
+        for (px_out, p) in dst_row.as_chunks_mut::<4>().0.iter_mut().zip(&row_acc) {
+            store(px_out, *p, s.inv);
         }
     }
     dst
-}
-
-type Rows = BTreeMap<usize, Vec<[f64; 4]>>;
-
-fn blend(rows: &Rows, span: &[Contrib], dx: usize) -> [f64; 4] {
-    let mut p = [0.0; 4];
-    for c in span {
-        for (v, t) in p.iter_mut().zip(rows[&c.coord][dx]) {
-            *v += t * c.weight;
-        }
-    }
-    p
 }
 
 fn sample(src: &Image, sx: i32, sy: i32) -> [f64; 4] {
@@ -321,19 +334,253 @@ fn fffftou(f: f64) -> u8 {
     u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
 }
 
-pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
-    let sr = src.rect;
-    let dr = transform_rect(s2d, sr);
-    let adr = dst.rect.intersect(dr);
-    if adr.empty() || sr.empty() {
-        return;
+struct ColPlan {
+    cols: Vec<ColKernel>,
+    weights: Vec<f64>,
+}
+
+struct RowPlan {
+    rows: Vec<RowKernel>,
+    weights: Vec<f64>,
+    ring_rows: usize,
+}
+
+fn transform_row_fast(src: &Image, sy: i32, plan: &ColPlan, out: &mut [[f64; 4]]) {
+    let base = src.offset(0, sy);
+    let pix = &src.pix;
+    for (dst, col) in out.iter_mut().zip(&plan.cols) {
+        if !col.active {
+            continue;
+        }
+        let mut p = [0.0; 4];
+        let mut o = base + index(col.x_lo - src.rect.x0) * 4;
+        for &w in &plan.weights[col.w0..col.w1] {
+            p[0] += f64::from(pix[o]) * w;
+            p[1] += f64::from(pix[o + 1]) * w;
+            p[2] += f64::from(pix[o + 2]) * w;
+            p[3] += f64::from(pix[o + 3]) * w;
+            o += 4;
+        }
+        *dst = p;
     }
-    let mut d2s = invert(s2d);
-    let bias = transform_rect(&d2s, adr);
-    let (bx, by) = (bias.x0 - 1, bias.y0 - 1);
-    d2s.0[2] -= f64::from(bx);
-    d2s.0[5] -= f64::from(by);
-    let m = d2s.0;
+}
+
+struct ColKernel {
+    active: bool,
+    x_lo: i32,
+    w0: usize,
+    w1: usize,
+}
+
+struct RowKernel {
+    active: bool,
+    y_lo: i32,
+    w0: usize,
+    w1: usize,
+}
+
+fn fill_axis_weights(
+    s: f64,
+    scale: f64,
+    bounds: (i32, i32),
+    out_weights: &mut Vec<f64>,
+) -> (i32, usize, usize) {
+    let (lo, hi) = bounds;
+    let (half, arg) = if scale > 1.0 {
+        (SUPPORT * scale, 1.0 / scale)
+    } else {
+        (SUPPORT, 1.0)
+    };
+    let i = floor(s - half).max(lo);
+    let j = ceil(s + half).min(hi);
+    let w0 = out_weights.len();
+    out_weights.extend((i..j).map(|k| {
+        let t = ((s - f64::from(k)) * arg).abs();
+        if t < SUPPORT { catmull_rom(t) } else { 0.0 }
+    }));
+    let w1 = out_weights.len();
+    let total: f64 = out_weights[w0..w1].iter().sum();
+    for w in &mut out_weights[w0..w1] {
+        *w /= total;
+    }
+    (i, w0, w1)
+}
+
+fn build_col_kernels(sr: IRect, adr: IRect, d2s: &[f64; 6], bx: i32) -> ColPlan {
+    let xscale = d2s[0].abs();
+    let dw = index(adr.dx());
+    let mut cols = Vec::with_capacity(dw);
+    let mut weights = Vec::new();
+    for x in adr.x0..adr.x1 {
+        let sx = d2s[0] * (f64::from(x) + 0.5) + d2s[2];
+        let ix = trunc(sx) + bx;
+        if ix < sr.x0 || ix >= sr.x1 {
+            cols.push(ColKernel {
+                active: false,
+                x_lo: 0,
+                w0: 0,
+                w1: 0,
+            });
+            continue;
+        }
+        let (x_lo, w0, w1) = fill_axis_weights(
+            sx + f64::from(bx) - 0.5,
+            xscale,
+            (sr.x0, sr.x1),
+            &mut weights,
+        );
+        cols.push(ColKernel {
+            active: true,
+            x_lo,
+            w0,
+            w1,
+        });
+    }
+    ColPlan { cols, weights }
+}
+
+fn build_row_kernels(sr: IRect, adr: IRect, d2s: &[f64; 6], by: i32) -> RowPlan {
+    let yscale = d2s[4].abs();
+    let dh = index(adr.dy());
+    let mut rows = Vec::with_capacity(dh);
+    let mut weights = Vec::new();
+    let mut ring_rows = 1usize;
+    for y in adr.y0..adr.y1 {
+        let sy = d2s[4] * (f64::from(y) + 0.5) + d2s[5];
+        let iy = trunc(sy) + by;
+        if iy < sr.y0 || iy >= sr.y1 {
+            rows.push(RowKernel {
+                active: false,
+                y_lo: 0,
+                w0: 0,
+                w1: 0,
+            });
+            continue;
+        }
+        let (y_lo, w0, w1) = fill_axis_weights(
+            sy + f64::from(by) - 0.5,
+            yscale,
+            (sr.y0, sr.y1),
+            &mut weights,
+        );
+        ring_rows = ring_rows.max(w1 - w0);
+        rows.push(RowKernel {
+            active: true,
+            y_lo,
+            w0,
+            w1,
+        });
+    }
+    RowPlan {
+        rows,
+        weights,
+        ring_rows,
+    }
+}
+
+fn store_separable_row(dst_row: &mut [u8], cols: &[ColKernel], row_acc: &[[f64; 4]]) {
+    for ((px_out, col), p) in dst_row
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(cols)
+        .zip(row_acc)
+    {
+        if !col.active {
+            continue;
+        }
+        let pa = p[3] * 257.0;
+        for (c, &v) in px_out.iter_mut().zip(p) {
+            *c = fffftou((v * 257.0).min(pa));
+        }
+    }
+}
+
+struct InvTransform {
+    m: [f64; 6],
+    bx: i32,
+    by: i32,
+}
+
+struct SepRing {
+    ring: Vec<[f64; 4]>,
+    row_acc: Vec<[f64; 4]>,
+    next_sy: i32,
+    ring_rows: usize,
+    sr_y0: i32,
+}
+
+impl SepRing {
+    fn new(sr_y0: i32, ring_rows: usize, dw: usize) -> Self {
+        Self {
+            ring: vec![[0.0; 4]; ring_rows * dw],
+            row_acc: vec![[0.0; 4]; dw],
+            next_sy: sr_y0,
+            ring_rows,
+            sr_y0,
+        }
+    }
+
+    fn fill(&mut self, src: &Image, rk: &RowKernel, plan: &ColPlan) {
+        let dw = plan.cols.len();
+        let span_len = i32::try_from(rk.w1 - rk.w0).unwrap_or(0);
+        let last_sy = rk.y_lo + span_len - 1;
+        self.next_sy = self.next_sy.max(rk.y_lo);
+        while self.next_sy <= last_sy {
+            let slot = usize::try_from(self.next_sy - self.sr_y0).unwrap_or(0) % self.ring_rows;
+            transform_row_fast(
+                src,
+                self.next_sy,
+                plan,
+                &mut self.ring[slot * dw..(slot + 1) * dw],
+            );
+            self.next_sy += 1;
+        }
+    }
+
+    fn blend(&mut self, rk: &RowKernel, plan: &RowPlan) {
+        let dw = self.row_acc.len();
+        self.row_acc.fill([0.0; 4]);
+        for (yi, &yw) in plan.weights[rk.w0..rk.w1].iter().enumerate() {
+            if yw == 0.0 {
+                continue;
+            }
+            let sy = rk.y_lo + i32::try_from(yi).unwrap_or(0);
+            let slot = usize::try_from(sy - self.sr_y0).unwrap_or(0) % self.ring_rows;
+            accumulate_row(
+                &mut self.row_acc,
+                &self.ring[slot * dw..(slot + 1) * dw],
+                yw,
+            );
+        }
+    }
+}
+
+fn transform_separable(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransform) {
+    let sr = src.rect;
+    let col_plan = build_col_kernels(sr, adr, &inv.m, inv.bx);
+    let row_plan = build_row_kernels(sr, adr, &inv.m, inv.by);
+    let dw = col_plan.cols.len();
+    let mut state = SepRing::new(sr.y0, row_plan.ring_rows, dw);
+    let stride = dst.stride();
+    let mut d_off = dst.offset(adr.x0, adr.y0);
+    for rk in &row_plan.rows {
+        if rk.active {
+            state.fill(src, rk, &col_plan);
+            state.blend(rk, &row_plan);
+            store_separable_row(
+                &mut dst.pix[d_off..d_off + dw * 4],
+                &col_plan.cols,
+                &state.row_acc,
+            );
+        }
+        d_off += stride;
+    }
+}
+
+fn transform_2d(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransform) {
+    let sr = src.rect;
+    let (m, bx, by) = (&inv.m, inv.bx, inv.by);
     let xscale = m[0].abs().max(m[1].abs());
     let yscale = m[3].abs().max(m[4].abs());
     let mut kx = Kernel1::new();
@@ -356,5 +603,25 @@ pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
                 *c = fffftou(p[k].min(pa));
             }
         }
+    }
+}
+
+pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
+    let sr = src.rect;
+    let dr = transform_rect(s2d, sr);
+    let adr = dst.rect.intersect(dr);
+    if adr.empty() || sr.empty() {
+        return;
+    }
+    let mut d2s = invert(s2d);
+    let bias = transform_rect(&d2s, adr);
+    let (bx, by) = (bias.x0 - 1, bias.y0 - 1);
+    d2s.0[2] -= f64::from(bx);
+    d2s.0[5] -= f64::from(by);
+    let inv = InvTransform { m: d2s.0, bx, by };
+    if inv.m[1] == 0.0 && inv.m[3] == 0.0 && inv.m[0] > 0.0 && inv.m[4] > 0.0 {
+        transform_separable(dst, src, adr, &inv);
+    } else {
+        transform_2d(dst, src, adr, &inv);
     }
 }

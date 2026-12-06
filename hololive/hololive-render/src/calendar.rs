@@ -1,14 +1,14 @@
 #![expect(
     clippy::suboptimal_flops,
-    reason = "layout and raster math must round exactly like the Go reference, which never fuses multiply-add"
+    reason = "layout and raster math keeps explicit multiplications and additions"
 )]
 #![expect(
     clippy::many_single_char_names,
-    reason = "pixel and geometry code keeps the x, y, r, g, b, a, c, s names of the reference drawing code"
+    reason = "pixel and geometry code uses conventional x, y, r, g, b, a, c, s coordinate names"
 )]
 #![expect(
     clippy::unreadable_literal,
-    reason = "colours are written as the RRGGBB codes of the reference palette"
+    reason = "palette constants are written as RRGGBB hex literals"
 )]
 
 mod gfx;
@@ -22,10 +22,11 @@ mod prism;
 mod prism_grid;
 mod prism_index;
 
-use std::fmt;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use jpeg_encoder::EncodingError;
+use thiserror::Error;
 use time::Month;
 
 use crate::Photo;
@@ -86,13 +87,23 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::POOL.into_iter().find(|t| t.as_str() == value)
-    }
-
-    #[must_use]
     pub fn normalize(value: &str) -> Self {
-        Self::parse(value).unwrap_or(Self::PrismDaylight)
+        value.parse().unwrap_or(Self::PrismDaylight)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown calendar theme")]
+pub struct ParseThemeError;
+
+impl FromStr for Theme {
+    type Err = ParseThemeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::POOL
+            .into_iter()
+            .find(|t| t.as_str() == value)
+            .ok_or(ParseThemeError)
     }
 }
 
@@ -110,13 +121,20 @@ impl Kind {
             Self::Anniversary => "anniversary",
         }
     }
+}
 
-    #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown calendar entry kind")]
+pub struct ParseKindError;
+
+impl FromStr for Kind {
+    type Err = ParseKindError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "birthday" => Some(Self::Birthday),
-            "anniversary" => Some(Self::Anniversary),
-            _ => None,
+            "birthday" => Ok(Self::Birthday),
+            "anniversary" => Ok(Self::Anniversary),
+            _ => Err(ParseKindError),
         }
     }
 }
@@ -198,25 +216,10 @@ pub fn split_pages(entries: Vec<Entry>) -> Vec<PageEntries> {
     .collect()
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum RenderError {
-    Encode(EncodingError),
-}
-
-impl fmt::Display for RenderError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Encode(_) => f.write_str("encode calendar jpeg"),
-        }
-    }
-}
-
-impl std::error::Error for RenderError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Encode(e) => Some(e),
-        }
-    }
+    #[error("encode calendar jpeg")]
+    Encode(#[from] EncodingError),
 }
 
 pub struct Renderer {

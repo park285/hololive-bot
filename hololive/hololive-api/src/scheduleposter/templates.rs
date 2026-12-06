@@ -7,7 +7,7 @@ use super::types::ChangeTarget;
 use super::{Error, Store, begin, db, finish};
 
 pub(super) fn template(columns: &Columns<'_>, index: usize) -> Result<Template, Error> {
-    columns.parsed(index, Template::parse)
+    columns.parsed(index, |raw| raw.parse::<Template>().ok())
 }
 
 async fn read(querier: &impl Querier, member_id: i32) -> Result<Template, Error> {

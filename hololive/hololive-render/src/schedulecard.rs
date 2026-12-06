@@ -1,18 +1,18 @@
 #![expect(
     clippy::suboptimal_flops,
-    reason = "layout and raster math must round exactly like the Go reference, which never fuses multiply-add"
+    reason = "layout and raster math keeps explicit multiplications and additions"
 )]
 #![expect(
     clippy::unreadable_literal,
-    reason = "colours are written as the RRGGBB codes of the reference palette and code points as Unicode table entries"
+    reason = "palette colours are written as RRGGBB hex literals and Unicode code points"
 )]
 #![expect(
     clippy::many_single_char_names,
-    reason = "geometry keeps the conventional x, y, w, h, r, s, t coordinate names of the reference drawing code"
+    reason = "geometry uses conventional x, y, w, h, r, s, t coordinate names"
 )]
 #![expect(
     clippy::while_float,
-    reason = "curve and pattern stepping must accumulate floats in the same order as the reference loops"
+    reason = "curve and pattern stepping accumulates float deltas across geometry loops"
 )]
 
 mod fallback;
@@ -32,10 +32,12 @@ mod theme;
 mod tsuzuri;
 mod tsuzuri_rich;
 
-use std::fmt;
-use std::sync::OnceLock;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use jpeg_encoder::EncodingError;
+use thiserror::Error;
 use time::{Date, OffsetDateTime};
 
 use crate::Photo;
@@ -72,13 +74,20 @@ impl Template {
             Self::Orbit => "orbit",
         }
     }
+}
 
-    #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown schedule card template")]
+pub struct ParseTemplateError;
+
+impl FromStr for Template {
+    type Err = ParseTemplateError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "classic" => Some(Self::Classic),
-            "orbit" => Some(Self::Orbit),
-            _ => None,
+            "classic" => Ok(Self::Classic),
+            "orbit" => Ok(Self::Orbit),
+            _ => Err(ParseTemplateError),
         }
     }
 }
@@ -101,21 +110,28 @@ impl Format {
     }
 
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "16x9" => Some(Self::Landscape16x9),
-            "4x3" => Some(Self::Landscape4x3),
-            "3x4" => Some(Self::Portrait3x4),
-            _ => None,
-        }
-    }
-
-    #[must_use]
     pub const fn size(self) -> (usize, usize) {
         match self {
             Self::Landscape16x9 => (1600, 900),
             Self::Landscape4x3 => (1440, 1080),
             Self::Portrait3x4 => (1080, 1440),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown schedule card format")]
+pub struct ParseFormatError;
+
+impl FromStr for Format {
+    type Err = ParseFormatError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "16x9" => Ok(Self::Landscape16x9),
+            "4x3" => Ok(Self::Landscape4x3),
+            "3x4" => Ok(Self::Portrait3x4),
+            _ => Err(ParseFormatError),
         }
     }
 }
@@ -138,15 +154,22 @@ impl Status {
             Self::Off => "off",
         }
     }
+}
 
-    #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown schedule card status")]
+pub struct ParseStatusError;
+
+impl FromStr for Status {
+    type Err = ParseStatusError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "planned" => Some(Self::Planned),
-            "tentative" => Some(Self::Tentative),
-            "cancelled" => Some(Self::Cancelled),
-            "off" => Some(Self::Off),
-            _ => None,
+            "planned" => Ok(Self::Planned),
+            "tentative" => Ok(Self::Tentative),
+            "cancelled" => Ok(Self::Cancelled),
+            "off" => Ok(Self::Off),
+            _ => Err(ParseStatusError),
         }
     }
 }
@@ -203,97 +226,42 @@ pub struct Card {
     pub variant: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ItemError {
+    #[error("invalid time {0:?}")]
     InvalidTime(String),
-    PreviousStart(Box<Self>),
+    #[error("previous start")]
+    PreviousStart(#[source] Box<Self>),
 }
 
-impl fmt::Display for ItemError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidTime(v) => write!(f, "invalid time {v:?}"),
-            Self::PreviousStart(_) => f.write_str("previous start"),
-        }
-    }
-}
-
-impl std::error::Error for ItemError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidTime(_) => None,
-            Self::PreviousStart(e) => Some(e.as_ref()),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum InvalidCard {
+    #[error("week {start}..{end}")]
     Week { start: Date, end: Date },
+    #[error("{0} items exceed {MAX_ITEMS}")]
     TooManyItems(usize),
-    Item { number: usize, source: ItemError },
+    #[error("item {number}")]
+    Item {
+        number: usize,
+        #[source]
+        source: ItemError,
+    },
+    #[error("unknown variant {variant:?} for format {fmt:?}", fmt = format.as_str())]
     UnknownVariant { variant: String, format: Format },
+    #[error("orbit requires {fmt:?} format", fmt = Format::Portrait3x4.as_str())]
     OrbitFormat(Format),
+    #[error("orbit template has no variant {0:?}")]
     OrbitVariant(String),
 }
 
-impl fmt::Display for InvalidCard {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Week { start, end } => write!(f, "week {start}..{end}"),
-            Self::TooManyItems(n) => write!(f, "{n} items exceed {MAX_ITEMS}"),
-            Self::Item { number, .. } => write!(f, "item {number}"),
-            Self::UnknownVariant { variant, format } => {
-                write!(
-                    f,
-                    "unknown variant {variant:?} for format {:?}",
-                    format.as_str()
-                )
-            }
-            Self::OrbitFormat(_) => write!(
-                f,
-                "orbit requires {:?} format",
-                Format::Portrait3x4.as_str()
-            ),
-            Self::OrbitVariant(v) => write!(f, "orbit template has no variant {v:?}"),
-        }
-    }
-}
-
-impl std::error::Error for InvalidCard {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Item { source, .. } => Some(source),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum RenderError {
-    InvalidCard(InvalidCard),
+    #[error("invalid schedule card")]
+    InvalidCard(#[from] InvalidCard),
+    #[error("schedule exceeds image budget")]
     Budget,
-    Encode(EncodingError),
-}
-
-impl fmt::Display for RenderError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidCard(_) => "invalid schedule card",
-            Self::Budget => "schedule exceeds image budget",
-            Self::Encode(_) => "encode schedule card jpeg",
-        })
-    }
-}
-
-impl std::error::Error for RenderError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidCard(e) => Some(e),
-            Self::Encode(e) => Some(e),
-            Self::Budget => None,
-        }
-    }
+    #[error("encode schedule card jpeg")]
+    Encode(#[from] EncodingError),
 }
 
 #[must_use]
@@ -382,17 +350,7 @@ impl Renderer {
     ) -> Result<Vec<Vec<u8>>, RenderError> {
         match template {
             Template::Classic => Ok(vec![self.render(card, format)?]),
-            Template::Orbit => {
-                let mut remaining = MAX_ALBUM_BYTES;
-                let mut out = Vec::new();
-                self.for_each_orbit_page(card, format, |img| {
-                    let page = encode(&img, remaining.min(MAX_PAGE_BYTES))?;
-                    remaining -= page.len();
-                    out.push(page);
-                    Ok(())
-                })?;
-                Ok(out)
-            }
+            Template::Orbit => self.render_orbit_pages(card, format),
         }
     }
 
@@ -405,12 +363,12 @@ impl Renderer {
         })
     }
 
-    fn for_each_orbit_page(
-        &self,
-        card: &Card,
+    fn prepare_orbit<'s, 'c>(
+        &'s self,
+        card: &'c Card,
         format: Format,
-        mut on_page: impl FnMut(Image) -> Result<(), RenderError>,
-    ) -> Result<(), RenderError> {
+        fonts: &Fonts<'_>,
+    ) -> Result<OrbitJob<'s, 'c>, RenderError> {
         if let Some(variant) = variant_of(card) {
             return Err(RenderError::InvalidCard(InvalidCard::OrbitVariant(
                 variant.to_owned(),
@@ -419,46 +377,63 @@ impl Renderer {
         if format != Format::Portrait3x4 {
             return Err(RenderError::InvalidCard(InvalidCard::OrbitFormat(format)));
         }
-        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let mut view = prepare::prepare_week(card, &|c| fonts.covers(c), Template::Orbit)?;
         view.period = orbit_period(card.week_start, card.week_end);
-        let pages = orbit_layout::layout(&orbit_layout::pieces(&fonts, &view.days));
+        let pages = orbit_layout::layout(&orbit_layout::pieces(fonts, &view.days));
         if pages.len() > MAX_PAGES {
             return Err(RenderError::Budget);
         }
-        let bg = self.orbit_backdrop(&fonts);
+        let bg = self.orbit_backdrop(fonts);
+        Ok(OrbitJob { view, pages, bg })
+    }
+
+    fn render_orbit_pages(&self, card: &Card, format: Format) -> Result<Vec<Vec<u8>>, RenderError> {
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
+        let OrbitJob { view, pages, bg } = self.prepare_orbit(card, format, &fonts)?;
         let (w, h) = format.size();
         let total = pages.len();
-        let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
-        let assets = orbit::PageAssets::new(&c, bg, &view);
-        for (i, page) in pages.iter().enumerate() {
-            if i > 0 {
-                c.img.pix.fill(0);
-            }
-            orbit::paint_page(
-                &mut c,
-                &assets,
-                &view,
-                (
-                    page,
-                    orbit::PageNo {
-                        number: i + 1,
-                        pages: total,
-                    },
-                ),
-            );
-            on_page(c.downscale(w, h))?;
+        let template_canvas = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+        let assets = orbit::PageAssets::new(&template_canvas, bg, &view);
+        if total <= 1 {
+            return render_orbit_single(template_canvas, &assets, &view, &pages);
         }
-        Ok(())
+        drop(template_canvas);
+        let workers = total.min(
+            std::thread::available_parallelism()
+                .map_or(4, std::num::NonZeroUsize::get)
+                .min(4),
+        );
+        let shared = OrbitShared {
+            font_set: &self.fonts,
+            assets: &assets,
+            view: &view,
+            pages: &pages,
+            size: (w, h),
+        };
+        let slots = spawn_orbit_workers(&shared, workers, total);
+        collect_orbit_pages(slots)
     }
 
     #[cfg(test)]
     fn paint_orbit(&self, card: &Card, format: Format) -> Result<Vec<Image>, RenderError> {
-        let mut out = Vec::new();
-        self.for_each_orbit_page(card, format, |img| {
-            out.push(img);
-            Ok(())
-        })?;
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
+        let OrbitJob { view, pages, bg } = self.prepare_orbit(card, format, &fonts)?;
+        let (w, h) = format.size();
+        let total = pages.len();
+        let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+        let assets = orbit::PageAssets::new(&c, bg, &view);
+        let mut out = Vec::with_capacity(total);
+        for (i, page) in pages.iter().enumerate() {
+            if i > 0 {
+                c.img.pix.fill(0);
+            }
+            let no = orbit::PageNo {
+                number: i + 1,
+                pages: total,
+            };
+            orbit::paint_page(&mut c, &assets, &view, (page, no));
+            out.push(c.downscale(w, h));
+        }
         Ok(out)
     }
 
@@ -471,4 +446,96 @@ impl Renderer {
         theme::paint(theme, &mut c, &view);
         Ok(c.downscale(w, h))
     }
+}
+
+type PageSlot = Mutex<Option<Result<Vec<u8>, RenderError>>>;
+
+struct OrbitJob<'s, 'c> {
+    view: prepare::View<'c>,
+    pages: Vec<orbit_layout::Page>,
+    bg: &'s Image,
+}
+
+struct OrbitShared<'a> {
+    font_set: &'a FontSet,
+    assets: &'a orbit::PageAssets<'a>,
+    view: &'a prepare::View<'a>,
+    pages: &'a [orbit_layout::Page],
+    size: (usize, usize),
+}
+
+fn spawn_orbit_workers(shared: &OrbitShared<'_>, workers: usize, total: usize) -> Vec<PageSlot> {
+    let next = AtomicUsize::new(0);
+    let slots: Vec<PageSlot> = (0..total).map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| render_orbit_worker(shared, &next, &slots));
+        }
+    });
+    slots
+}
+
+fn render_orbit_single(
+    mut c: Canvas<'_>,
+    assets: &orbit::PageAssets<'_>,
+    view: &prepare::View<'_>,
+    pages: &[orbit_layout::Page],
+) -> Result<Vec<Vec<u8>>, RenderError> {
+    let (w, h) = Format::Portrait3x4.size();
+    let total = pages.len();
+    let mut out = Vec::with_capacity(total);
+    let mut remaining = MAX_ALBUM_BYTES;
+    for (i, page) in pages.iter().enumerate() {
+        let no = orbit::PageNo {
+            number: i + 1,
+            pages: total,
+        };
+        orbit::paint_page(&mut c, assets, view, (page, no));
+        let encoded = encode(&c.downscale(w, h), remaining.min(MAX_PAGE_BYTES))?;
+        remaining -= encoded.len();
+        out.push(encoded);
+    }
+    Ok(out)
+}
+
+fn render_orbit_worker(shared: &OrbitShared<'_>, next: &AtomicUsize, slots: &[PageSlot]) {
+    let (w, h) = shared.size;
+    let fonts = Fonts::new(shared.font_set, Fallback::ScheduleCard);
+    let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+    let total = shared.pages.len();
+    let mut first = true;
+    loop {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        if i >= total {
+            break;
+        }
+        if !first {
+            c.img.pix.fill(0);
+        }
+        first = false;
+        let no = orbit::PageNo {
+            number: i + 1,
+            pages: total,
+        };
+        orbit::paint_page(&mut c, shared.assets, shared.view, (&shared.pages[i], no));
+        let encoded = encode(&c.downscale(w, h), MAX_PAGE_BYTES);
+        *slots[i].lock().unwrap_or_else(PoisonError::into_inner) = Some(encoded);
+    }
+}
+
+fn collect_orbit_pages(slots: Vec<PageSlot>) -> Result<Vec<Vec<u8>>, RenderError> {
+    let mut remaining = MAX_ALBUM_BYTES;
+    let mut out = Vec::with_capacity(slots.len());
+    for slot in slots {
+        let page = slot
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ok_or(RenderError::Budget)??;
+        if page.len() > remaining {
+            return Err(RenderError::Budget);
+        }
+        remaining -= page.len();
+        out.push(page);
+    }
+    Ok(out)
 }

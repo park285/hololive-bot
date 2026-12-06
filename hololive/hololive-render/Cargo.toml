@@ -12,6 +12,7 @@ image-webp.workspace = true
 jpeg-encoder.workspace = true
 png.workspace = true
 skrifa.workspace = true
+thiserror.workspace = true
 time.workspace = true
 tiny-skia.workspace = true
 zune-jpeg.workspace = true

@@ -995,6 +995,7 @@ dependencies = [
  "jpeg-encoder",
  "png",
  "skrifa",
+ "thiserror",
  "time",
  "tiny-skia",
  "zune-jpeg",

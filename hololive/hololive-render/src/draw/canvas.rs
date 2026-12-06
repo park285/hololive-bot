@@ -1,12 +1,19 @@
-use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
+use tiny_skia::{FillRule, IntSize, Mask, PathBuilder, Transform};
 
 use super::color::{Rgba, hex};
 use super::geom::{Pt, Rect, Shape, circle, mv, outline, xf};
-use super::image::{Alpha, IRect, Image};
+use super::image::{Alpha, AlphaRef, IRect, Image};
 use super::num::{byte, ceil, floor, index, narrow, trunc};
 use super::resample::{Aff3, downscale, transform};
 use super::text::Fonts;
 use crate::Photo;
+
+#[derive(Default)]
+struct Scratch {
+    mask: Vec<u8>,
+    layer: Vec<u8>,
+    blur_tmp: Vec<u8>,
+}
 
 pub struct Canvas<'a> {
     pub img: Image,
@@ -14,6 +21,7 @@ pub struct Canvas<'a> {
     pub f: &'a Fonts<'a>,
     pub w: f64,
     pub h: f64,
+    scratch: Scratch,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -88,37 +96,142 @@ fn alpha_byte(a: f64) -> u8 {
     byte(a.clamp(0.0, 1.0) * 255.0 + 0.5)
 }
 
-fn box_pass(pix: &mut [u8], tmp: &mut [u8], line: (usize, usize, usize), rad: usize) {
-    let (n, start, step) = line;
+#[derive(Clone, Copy)]
+struct BlurDiv {
+    rad: usize,
+    div: u64,
+    recip: u64,
+}
+
+impl BlurDiv {
+    fn new(rad: usize) -> Self {
+        let div = u64::try_from(2 * rad + 1).unwrap_or(1);
+        let recip = if div < 4096 {
+            ((1_u64 << 32) / div) + 1
+        } else {
+            0
+        };
+        Self { rad, div, recip }
+    }
+
+    #[inline]
+    fn byte(self, sum: u32) -> u8 {
+        let avg = if self.recip != 0 {
+            (u64::from(sum) * self.recip) >> 32
+        } else {
+            u64::from(sum) / self.div
+        };
+        u8::try_from(avg.min(255)).unwrap_or(u8::MAX)
+    }
+}
+
+fn box_horiz_row(row: &mut [u8], tmp: &mut [u8], d: BlurDiv) {
+    let n = row.len();
+    if n == 0 || !row.iter().any(|&v| v != 0) {
+        return;
+    }
+    let rad = d.rad;
     let div = 2 * rad + 1;
     for _ in 0..3 {
-        let mut sum: usize = (0..div)
-            .map(|k| usize::from(pix[start + k.saturating_sub(rad).min(n - 1) * step]))
+        let mut sum: u32 = (0..div)
+            .map(|k| u32::from(row[k.saturating_sub(rad).min(n - 1)]))
             .sum();
-        for (i, t) in tmp.iter_mut().take(n).enumerate() {
-            *t = u8::try_from((sum / div).min(255)).unwrap_or(u8::MAX);
-            sum += usize::from(pix[start + (i + rad + 1).min(n - 1) * step]);
-            sum -= usize::from(pix[start + i.saturating_sub(rad) * step]);
+        for (i, t) in tmp[..n].iter_mut().enumerate() {
+            *t = d.byte(sum);
+            sum += u32::from(row[(i + rad + 1).min(n - 1)]);
+            sum -= u32::from(row[i.saturating_sub(rad)]);
         }
-        for (i, t) in tmp.iter().take(n).enumerate() {
-            pix[start + i * step] = *t;
-        }
+        row.copy_from_slice(&tmp[..n]);
     }
 }
 
-fn box_blur(m: &mut Alpha, rad: usize) {
-    let (w, h) = (index(m.rect.dx()), index(m.rect.dy()));
-    let mut tmp = vec![0u8; w.max(h)];
+fn box_vert_step(src: &[u8], dst: &mut [u8], col_sum: &mut [u32], d: BlurDiv) {
+    let w = col_sum.len();
+    let h = src.len() / w;
+    let rad = d.rad;
+    let div = 2 * rad + 1;
+    col_sum.fill(0);
+    for k in 0..div {
+        let sy = k.saturating_sub(rad).min(h - 1);
+        for (acc, &v) in col_sum.iter_mut().zip(&src[sy * w..(sy + 1) * w]) {
+            *acc += u32::from(v);
+        }
+    }
     for y in 0..h {
-        box_pass(&mut m.pix, &mut tmp, (w, y * w, 1), rad);
-    }
-    for x in 0..w {
-        box_pass(&mut m.pix, &mut tmp, (h, x, w), rad);
+        let dst_row = &mut dst[y * w..(y + 1) * w];
+        for (out, &acc) in dst_row.iter_mut().zip(col_sum.iter()) {
+            *out = d.byte(acc);
+        }
+        let y_add = (y + rad + 1).min(h - 1);
+        let y_sub = y.saturating_sub(rad);
+        let add_row = &src[y_add * w..(y_add + 1) * w];
+        let sub_row = &src[y_sub * w..(y_sub + 1) * w];
+        for ((acc, &a), &s) in col_sum.iter_mut().zip(add_row).zip(sub_row) {
+            *acc = *acc + u32::from(a) - u32::from(s);
+        }
     }
 }
 
-fn render_photo_layer(img: &Image, mask_rect: IRect, aff: &Aff3) -> Image {
-    let mut layer = Image::new(mask_rect);
+fn box_blur(pix: &mut [u8], tmp: &mut Vec<u8>, r: IRect, rad: usize) {
+    let (w, h) = (index(r.dx()), index(r.dy()));
+    if w == 0 || h == 0 {
+        return;
+    }
+    let d = BlurDiv::new(rad);
+    let len = w * h;
+    if tmp.len() < len {
+        tmp.resize(len, 0);
+    }
+    for y in 0..h {
+        box_horiz_row(&mut pix[y * w..(y + 1) * w], &mut tmp[..w], d);
+    }
+    let mut col_sum = vec![0_u32; w];
+    let dst = &mut tmp[..len];
+    box_vert_step(pix, dst, &mut col_sum, d);
+    box_vert_step(dst, pix, &mut col_sum, d);
+    box_vert_step(pix, dst, &mut col_sum, d);
+    pix[..len].copy_from_slice(dst);
+}
+
+fn fill_coverage(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
+    let (w, h) = (index(r.dx()), index(r.dy()));
+    let need = w * h;
+    buf.resize(need, 0);
+    buf.fill(0);
+    let (ox, oy) = (f64::from(r.x0), f64::from(r.y0));
+    let mut pb = PathBuilder::new();
+    for sb in s.subs.iter().filter(|sb| sb.pts.len() >= 2) {
+        let mut pts = sb
+            .pts
+            .iter()
+            .map(|p| (narrow(p.x * scale - ox), narrow(p.y * scale - oy)));
+        if let Some((x, y)) = pts.next() {
+            pb.move_to(x, y);
+        }
+        for (x, y) in pts {
+            pb.line_to(x, y);
+        }
+        pb.close();
+    }
+    let Some(path) = pb.finish() else {
+        return;
+    };
+    let Some(size) = u32::try_from(w)
+        .ok()
+        .zip(u32::try_from(h).ok())
+        .and_then(|(wu, hu)| IntSize::from_wh(wu, hu))
+    else {
+        return;
+    };
+    let owned = std::mem::take(buf);
+    if let Some(mut m) = Mask::from_vec(owned, size) {
+        m.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        *buf = m.take();
+    }
+}
+
+fn render_photo_layer(img: &Image, mask_rect: IRect, aff: &Aff3, pix: Vec<u8>) -> Image {
+    let mut layer = Image::with_buffer(mask_rect, pix);
     transform(&mut layer, aff, img);
     layer
 }
@@ -134,6 +247,7 @@ impl<'a> Canvas<'a> {
             f,
             w: super::num::float(w),
             h: super::num::float(h),
+            scratch: Scratch::default(),
         }
     }
 
@@ -159,48 +273,25 @@ impl<'a> Canvas<'a> {
         .intersect(self.img.rect)
     }
 
-    fn coverage(&self, s: &Shape, r: IRect) -> Alpha {
-        let mut out = Alpha {
-            rect: r,
-            pix: vec![0; index(r.dx()) * index(r.dy())],
-        };
-        let (ox, oy) = (f64::from(r.x0), f64::from(r.y0));
-        let mut pb = PathBuilder::new();
-        for sb in s.subs.iter().filter(|sb| sb.pts.len() >= 2) {
-            let mut pts = sb
-                .pts
-                .iter()
-                .map(|p| (narrow(p.x * self.s - ox), narrow(p.y * self.s - oy)));
-            if let Some((x, y)) = pts.next() {
-                pb.move_to(x, y);
-            }
-            for (x, y) in pts {
-                pb.line_to(x, y);
-            }
-            pb.close();
-        }
-        let size = (u32::try_from(r.dx()), u32::try_from(r.dy()));
-        let (Some(path), (Ok(w), Ok(h))) = (pb.finish(), size) else {
-            return out;
-        };
-        if let Some(mut m) = Mask::new(w, h) {
-            m.fill_path(&path, FillRule::Winding, true, Transform::identity());
-            out.pix.copy_from_slice(m.data());
-        }
-        out
-    }
-
-    pub fn mask(&self, s: &Shape, pad: f64) -> Option<Alpha> {
+    fn mask_into(&mut self, s: &Shape, pad: f64) -> Option<IRect> {
         let r = self.dev_rect(s, pad);
         if r.empty() {
             return None;
         }
-        Some(self.coverage(s, r))
+        fill_coverage(self.s, s, r, &mut self.scratch.mask);
+        Some(r)
     }
 
     pub fn fill(&mut self, s: &Shape, col: Rgba) {
-        if let Some(m) = self.mask(s, 0.0) {
-            self.img.draw_uniform(m.rect, col.wide(), &m);
+        if let Some(r) = self.mask_into(s, 0.0) {
+            self.img.draw_uniform(
+                r,
+                col.wide(),
+                AlphaRef {
+                    rect: r,
+                    pix: &self.scratch.mask,
+                },
+            );
         }
     }
 
@@ -216,14 +307,13 @@ impl<'a> Canvas<'a> {
         if g.stops.is_empty() {
             return;
         }
-        let Some(m) = self.mask(s, 0.0) else {
+        let Some(r) = self.mask_into(s, 0.0) else {
             return;
         };
-        let r = m.rect;
-        let lut: Vec<Rgba> = (0..=255u8)
-            .map(|i| grad_at(g.stops, f64::from(i) / 255.0))
-            .collect();
-        let mut layer = Image::new(r);
+        let lut: [Rgba; 256] = std::array::from_fn(|i| {
+            grad_at(g.stops, f64::from(u8::try_from(i).unwrap_or(0)) / 255.0)
+        });
+        let mut layer = Image::with_buffer(r, std::mem::take(&mut self.scratch.layer));
         let (x0s, y0s) = (g.from.x * self.s, g.from.y * self.s);
         let (dx, dy) = ((g.to.x - g.from.x) * self.s, (g.to.y - g.from.y) * self.s);
         let den = (dx * dx + dy * dy).max(1e-9);
@@ -238,7 +328,15 @@ impl<'a> Canvas<'a> {
                 layer.pix[o..o + 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
             }
         }
-        self.img.draw_image(r, &layer, &m);
+        self.img.draw_image(
+            r,
+            &layer,
+            AlphaRef {
+                rect: r,
+                pix: &self.scratch.mask,
+            },
+        );
+        self.scratch.layer = layer.into_buffer();
     }
 
     pub fn glow(&mut self, c: Pt, radius: f64, tint: Tint) {
@@ -253,48 +351,78 @@ impl<'a> Canvas<'a> {
         if r.empty() {
             return;
         }
-        let mut m = Alpha {
-            rect: r,
-            pix: vec![0; index(r.dx()) * index(r.dy())],
-        };
+        let w = index(r.dx());
+        let len = w * index(r.dy());
+        self.scratch.mask.resize(len, 0);
+        self.scratch.mask[..len].fill(0);
         for (x, y) in r.points() {
             let d = (f64::from(x) / s - c.x).hypot(f64::from(y) / s - c.y) / radius;
             if d >= 1.0 {
                 continue;
             }
             let t = 1.0 - d;
-            let o = m.offset(x, y);
-            m.pix[o] = alpha_byte(tint.alpha * t * t * (3.0 - 2.0 * t));
+            let o = index(y - r.y0) * w + index(x - r.x0);
+            self.scratch.mask[o] = alpha_byte(tint.alpha * t * t * (3.0 - 2.0 * t));
         }
-        self.img.draw_uniform(r, hex(tint.v).wide(), &m);
+        self.img.draw_uniform(
+            r,
+            hex(tint.v).wide(),
+            AlphaRef {
+                rect: r,
+                pix: &self.scratch.mask,
+            },
+        );
     }
 
     pub fn shadow(&mut self, s: &Shape, d: Drop) {
-        let Some(mut m) = self.mask(&xf(s, mv(d.dx, d.dy)), d.blur * 2.0) else {
+        let Some(r) = self.mask_into(&xf(s, mv(d.dx, d.dy)), d.blur * 2.0) else {
             return;
         };
-        box_blur(&mut m, index(trunc(d.blur * self.s / 2.0).max(1)));
-        self.img.draw_uniform(m.rect, d.col.wide(), &m);
+        let rad = index(trunc(d.blur * self.s / 2.0).max(1));
+        box_blur(&mut self.scratch.mask, &mut self.scratch.blur_tmp, r, rad);
+        self.img.draw_uniform(
+            r,
+            d.col.wide(),
+            AlphaRef {
+                rect: r,
+                pix: &self.scratch.mask,
+            },
+        );
     }
 
     pub fn clip(&mut self, s: &Shape, opacity: f64, paint: impl FnOnce(&mut Self)) {
-        let Some(mut m) = self.mask(s, 0.0) else {
+        let Some(r) = self.mask_into(s, 0.0) else {
             return;
         };
+        let mut mask_pix = std::mem::take(&mut self.scratch.mask);
         let mut layer = Canvas {
-            img: Image::new(m.rect),
+            img: Image::with_buffer(r, std::mem::take(&mut self.scratch.layer)),
             s: self.s,
             f: self.f,
             w: self.w,
             h: self.h,
+            scratch: Scratch::default(),
         };
         paint(&mut layer);
         if opacity < 1.0 {
-            for v in &mut m.pix {
+            for v in &mut mask_pix {
                 *v = byte(f64::from(*v) * opacity);
             }
         }
-        self.img.draw_image(m.rect, &layer.img, &m);
+        self.img.draw_image(
+            r,
+            &layer.img,
+            AlphaRef {
+                rect: r,
+                pix: &mask_pix,
+            },
+        );
+        self.scratch.layer = layer.img.into_buffer();
+        if layer.scratch.mask.capacity() > mask_pix.capacity() {
+            self.scratch.mask = layer.scratch.mask;
+        } else {
+            self.scratch.mask = mask_pix;
+        }
     }
 
     pub fn prepare_photo(
@@ -303,7 +431,13 @@ impl<'a> Canvas<'a> {
         clip: &Shape,
         frame: (Rect, f64),
     ) -> Option<PreparedPhoto> {
-        let mask = self.mask(clip, 0.0)?;
+        let r = self.dev_rect(clip, 0.0);
+        if r.empty() {
+            return None;
+        }
+        let mut pix = Vec::new();
+        fill_coverage(self.s, clip, r, &mut pix);
+        let mask = Alpha { rect: r, pix };
         let (b, angle) = frame;
         let img = src.image();
         let (sw, sh) = (f64::from(img.rect.dx()), f64::from(img.rect.dy()));
@@ -322,13 +456,13 @@ impl<'a> Canvas<'a> {
             cs,
             cy - (sn * scx + cs * scy),
         ]);
-        let layer = render_photo_layer(img, mask.rect, &aff);
+        let layer = render_photo_layer(img, mask.rect, &aff, Vec::new());
         Some(PreparedPhoto { layer, mask })
     }
 
     pub fn draw_prepared_photo(&mut self, prepared: &PreparedPhoto) {
         self.img
-            .draw_image(prepared.mask.rect, &prepared.layer, &prepared.mask);
+            .draw_image(prepared.mask.rect, &prepared.layer, prepared.mask.as_ref());
     }
 
     pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
@@ -338,32 +472,50 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn photo_affine(&mut self, img: &Image, clip: &Shape, aff: &Aff3) {
-        if let Some(m) = self.mask(clip, 0.0) {
-            let layer = render_photo_layer(img, m.rect, aff);
-            self.img.draw_image(m.rect, &layer, &m);
+        if let Some(r) = self.mask_into(clip, 0.0) {
+            let layer = render_photo_layer(img, r, aff, std::mem::take(&mut self.scratch.layer));
+            self.img.draw_image(
+                r,
+                &layer,
+                AlphaRef {
+                    rect: r,
+                    pix: &self.scratch.mask,
+                },
+            );
+            self.scratch.layer = layer.into_buffer();
         }
     }
 
     pub fn vignette(&mut self, clip: &Shape, v: Vignette) {
-        let Some(mut m) = self.mask(clip, 0.0) else {
+        let Some(r) = self.mask_into(clip, 0.0) else {
             return;
         };
         let s = self.s;
-        let r = m.rect;
+        let w = index(r.dx());
         for (x, y) in r.points() {
-            let i = m.offset(x, y);
-            if m.pix[i] == 0 {
+            let i = index(y - r.y0) * w + index(x - r.x0);
+            if self.scratch.mask[i] == 0 {
                 continue;
             }
             let dist = (f64::from(x) / s - v.center.x).hypot(f64::from(y) / s - v.center.y);
             let t = ((dist - v.r0) / (v.r1 - v.r0)).min(1.0);
-            m.pix[i] = if t <= 0.0 {
+            self.scratch.mask[i] = if t <= 0.0 {
                 0
             } else {
-                alpha_byte(v.tint.alpha * t * t * (3.0 - 2.0 * t) * f64::from(m.pix[i]) / 255.0)
+                alpha_byte(
+                    v.tint.alpha * t * t * (3.0 - 2.0 * t) * f64::from(self.scratch.mask[i])
+                        / 255.0,
+                )
             };
         }
-        self.img.draw_uniform(r, hex(v.tint.v).wide(), &m);
+        self.img.draw_uniform(
+            r,
+            hex(v.tint.v).wide(),
+            AlphaRef {
+                rect: r,
+                pix: &self.scratch.mask,
+            },
+        );
     }
 
     pub fn medallion(&mut self, photo: Option<&Photo>, md: Medallion) {

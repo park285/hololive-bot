@@ -66,9 +66,9 @@ pub(super) async fn card_template(store: &Store, route: Poster, call: &Call) -> 
             Ok(request) => request,
             Err(rejected) => return rejected,
         };
-        let (Some(expected), Some(selected)) = (
-            Template::parse(&request.expected_template),
-            Template::parse(&request.template),
+        let (Ok(expected), Ok(selected)) = (
+            request.expected_template.parse::<Template>(),
+            request.template.parse::<Template>(),
         ) else {
             return reply::bad_request("invalid schedule card template");
         };

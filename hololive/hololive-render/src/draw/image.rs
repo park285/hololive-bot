@@ -64,22 +64,26 @@ impl Image {
                 pix: Vec::new(),
             };
         }
-        let len = rect
-            .x1
-            .checked_sub(rect.x0)
-            .and_then(|w| usize::try_from(w).ok())
-            .and_then(|w| {
-                rect.y1
-                    .checked_sub(rect.y0)
-                    .and_then(|h| usize::try_from(h).ok())
-                    .and_then(|h| w.checked_mul(h))
-            })
-            .and_then(|px| px.checked_mul(4))
-            .expect("image dimensions overflow buffer length");
+        let len = buffer_len(rect);
         Self {
             rect,
             pix: vec![0; len],
         }
+    }
+
+    pub fn with_buffer(rect: IRect, mut pix: Vec<u8>) -> Self {
+        if rect.empty() {
+            pix.clear();
+            return Self { rect, pix };
+        }
+        let len = buffer_len(rect);
+        pix.resize(len, 0);
+        pix.fill(0);
+        Self { rect, pix }
+    }
+
+    pub fn into_buffer(self) -> Vec<u8> {
+        self.pix
     }
 
     pub fn sized(w: usize, h: usize) -> Self {
@@ -103,6 +107,20 @@ impl Image {
     }
 }
 
+fn buffer_len(rect: IRect) -> usize {
+    rect.x1
+        .checked_sub(rect.x0)
+        .and_then(|w| usize::try_from(w).ok())
+        .and_then(|w| {
+            rect.y1
+                .checked_sub(rect.y0)
+                .and_then(|h| usize::try_from(h).ok())
+                .and_then(|h| w.checked_mul(h))
+        })
+        .and_then(|px| px.checked_mul(4))
+        .expect("image dimensions overflow buffer length")
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Alpha {
     pub rect: IRect,
@@ -110,11 +128,26 @@ pub struct Alpha {
 }
 
 impl Alpha {
-    pub const fn stride(&self) -> usize {
+    pub fn as_ref(&self) -> AlphaRef<'_> {
+        AlphaRef {
+            rect: self.rect,
+            pix: &self.pix,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct AlphaRef<'a> {
+    pub rect: IRect,
+    pub pix: &'a [u8],
+}
+
+impl AlphaRef<'_> {
+    pub const fn stride(self) -> usize {
         index(self.rect.dx())
     }
 
-    pub const fn offset(&self, x: i32, y: i32) -> usize {
+    pub const fn offset(self, x: i32, y: i32) -> usize {
         index(y - self.rect.y0) * self.stride() + index(x - self.rect.x0)
     }
 }
@@ -125,57 +158,115 @@ const fn low8(v: u64) -> u8 {
     v.to_le_bytes()[0]
 }
 
-pub fn over(d: &mut [u8], s: [u32; 4], ma: u32) {
+fn over_lut(src: [u32; 4]) -> [[u8; 256]; 4] {
+    let a = (M - u64::from(src[3])) * 0x101;
+    std::array::from_fn(|k| {
+        let sk = u64::from(src[k]);
+        std::array::from_fn(|c| {
+            let c64 = u64::try_from(c).unwrap_or(0);
+            low8((c64 * a / M + sk) >> 8)
+        })
+    })
+}
+
+fn apply_lut(d: &mut [u8; 4], lut: &[[u8; 256]; 4]) {
+    d[0] = lut[0][usize::from(d[0])];
+    d[1] = lut[1][usize::from(d[1])];
+    d[2] = lut[2][usize::from(d[2])];
+    d[3] = lut[3][usize::from(d[3])];
+}
+
+fn over_px(d: &mut [u8; 4], s: [u32; 4], ma: u32) {
     let ma = u64::from(ma);
     let a = (M - u64::from(s[3]) * ma / M) * 0x101;
-    for (i, c) in d.iter_mut().take(4).enumerate() {
-        *c = low8(((u64::from(*c) * a + u64::from(s[i]) * ma) / M) >> 8);
+    for (c, sc) in d.iter_mut().zip(s) {
+        *c = low8(((u64::from(*c) * a + u64::from(sc) * ma) / M) >> 8);
     }
 }
 
-pub fn over_full(d: &mut [u8], s: [u32; 4]) {
+fn over_full_px(d: &mut [u8; 4], s: [u32; 4]) {
     let a = (M - u64::from(s[3])) * 0x101;
-    for (i, c) in d.iter_mut().take(4).enumerate() {
-        *c = low8((u64::from(*c) * a / M + u64::from(s[i])) >> 8);
+    for (c, sc) in d.iter_mut().zip(s) {
+        *c = low8((u64::from(*c) * a / M + u64::from(sc)) >> 8);
+    }
+}
+
+fn draw_uniform_row(d_row: &mut [[u8; 4]], m_row: &[u8], src: [u32; 4], lut: &[[u8; 256]; 4]) {
+    for (d, &ma) in d_row.iter_mut().zip(m_row) {
+        match ma {
+            0 => {}
+            255 => apply_lut(d, lut),
+            _ => over_px(d, src, u32::from(ma) * 0x101),
+        }
+    }
+}
+
+fn draw_image_row(d_row: &mut [[u8; 4]], s_row: &[[u8; 4]], m_row: &[u8]) {
+    for ((d, sp), &ma) in d_row.iter_mut().zip(s_row).zip(m_row) {
+        match (ma, sp[3]) {
+            (0, _) => {}
+            (255, 255) => *d = *sp,
+            (255, _) => over_full_px(d, sp.map(|v| u32::from(v) * 0x101)),
+            _ => over_px(d, sp.map(|v| u32::from(v) * 0x101), u32::from(ma) * 0x101),
+        }
     }
 }
 
 impl Image {
-    pub fn draw_uniform(&mut self, r: IRect, src: [u32; 4], mask: &Alpha) {
-        for (x, y) in r.points() {
-            let ma = u32::from(mask.pix[mask.offset(x, y)]);
-            if ma == 0 {
-                continue;
-            }
-            let o = self.offset(x, y);
-            over(&mut self.pix[o..o + 4], src, ma * 0x101);
+    pub fn draw_uniform(&mut self, r: IRect, src: [u32; 4], mask: AlphaRef<'_>) {
+        if r.empty() {
+            return;
+        }
+        let w = index(r.dx());
+        let dst_stride = self.stride();
+        let mask_stride = mask.stride();
+        let mut d_off = self.offset(r.x0, r.y0);
+        let mut m_off = mask.offset(r.x0, r.y0);
+        let lut = over_lut(src);
+        for _ in r.y0..r.y1 {
+            let (d_row, _) = self.pix[d_off..d_off + w * 4].as_chunks_mut::<4>();
+            draw_uniform_row(d_row, &mask.pix[m_off..m_off + w], src, &lut);
+            d_off += dst_stride;
+            m_off += mask_stride;
         }
     }
 
-    pub fn draw_image(&mut self, r: IRect, src: &Self, mask: &Alpha) {
-        for y in r.y0..r.y1 {
-            for x in r.x0..r.x1 {
-                let ma = u32::from(mask.pix[mask.offset(x, y)]) * 0x101;
-                let so = src.offset(x, y);
-                let s = [
-                    u32::from(src.pix[so]) * 0x101,
-                    u32::from(src.pix[so + 1]) * 0x101,
-                    u32::from(src.pix[so + 2]) * 0x101,
-                    u32::from(src.pix[so + 3]) * 0x101,
-                ];
-                let o = self.offset(x, y);
-                over(&mut self.pix[o..o + 4], s, ma);
-            }
+    pub fn draw_image(&mut self, r: IRect, src: &Self, mask: AlphaRef<'_>) {
+        if r.empty() {
+            return;
+        }
+        let w = index(r.dx());
+        let dst_stride = self.stride();
+        let src_stride = src.stride();
+        let mask_stride = mask.stride();
+        let mut d_off = self.offset(r.x0, r.y0);
+        let mut s_off = src.offset(r.x0, r.y0);
+        let mut m_off = mask.offset(r.x0, r.y0);
+        for _ in r.y0..r.y1 {
+            let (d_row, _) = self.pix[d_off..d_off + w * 4].as_chunks_mut::<4>();
+            let (s_row, _) = src.pix[s_off..s_off + w * 4].as_chunks::<4>();
+            draw_image_row(d_row, s_row, &mask.pix[m_off..m_off + w]);
+            d_off += dst_stride;
+            s_off += src_stride;
+            m_off += mask_stride;
         }
     }
 
     pub fn fill_over(&mut self, r: IRect, src: [u32; 4]) {
         let r = r.intersect(self.rect);
-        for y in r.y0..r.y1 {
-            for x in r.x0..r.x1 {
-                let o = self.offset(x, y);
-                over_full(&mut self.pix[o..o + 4], src);
+        if r.empty() {
+            return;
+        }
+        let w = index(r.dx());
+        let dst_stride = self.stride();
+        let mut d_off = self.offset(r.x0, r.y0);
+        let lut = over_lut(src);
+        for _ in r.y0..r.y1 {
+            let (d_row, _) = self.pix[d_off..d_off + w * 4].as_chunks_mut::<4>();
+            for d in d_row {
+                apply_lut(d, &lut);
             }
+            d_off += dst_stride;
         }
     }
 }
