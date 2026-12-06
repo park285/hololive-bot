@@ -153,11 +153,7 @@ pub(super) fn retryable(error: &(dyn StdError + 'static)) -> bool {
     chain(error)
         .find_map(|node| {
             if let Some(fault) = node.downcast_ref::<Fault>() {
-                return matches!(
-                    fault,
-                    Fault::SlotTimeout | Fault::Deadline | Fault::Stopping
-                )
-                .then_some(true);
+                return matches!(fault, Fault::SlotTimeout | Fault::Deadline).then_some(true);
             }
             if let Some(sourceobservation::Error::LiveSessionConflict { .. }) = node.downcast_ref()
             {

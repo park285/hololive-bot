@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use hololive_shared::failure::render;
 use hololive_shared::health::Health;
@@ -6,7 +7,7 @@ use hololive_shared::postgres::Pool;
 use hololive_shared::runtimepolicy::{POSTGRES_RUNTIME_ROLE_USER, POSTGRES_SCRAPER_ROLE_USER};
 use tokio_util::sync::CancellationToken;
 
-use super::super::config::Config;
+use super::super::config::{Config, Invalid};
 use super::super::{Error, Parts, Runtime};
 use super::support::{config, database};
 
@@ -66,4 +67,72 @@ async fn enabled_plane_builds_on_the_runtime_role_and_stops_on_shutdown() {
     shutdown.cancel();
     let result = runtime.run(shutdown).await;
     assert!(result.is_ok(), "{result:?}");
+}
+
+type ConfigCase = (&'static str, fn(&mut Config), Invalid);
+
+const INVALID_CASES: [ConfigCase; 10] = [
+    (
+        "timeout below 1s",
+        |c| c.transaction_timeout = Duration::from_millis(500),
+        Invalid::TransactionTimeout,
+    ),
+    (
+        "timeout above 1m",
+        |c| c.transaction_timeout = Duration::from_secs(61),
+        Invalid::TransactionTimeout,
+    ),
+    (
+        "zero workers",
+        |c| c.consumer_workers = 0,
+        Invalid::ConsumerWorkers,
+    ),
+    (
+        "workers above 16",
+        |c| c.consumer_workers = 17,
+        Invalid::ConsumerWorkers,
+    ),
+    (
+        "zero batch",
+        |c| c.claim_batch_size = 0,
+        Invalid::ClaimBatchSize,
+    ),
+    (
+        "batch above 100",
+        |c| c.claim_batch_size = 101,
+        Invalid::ClaimBatchSize,
+    ),
+    (
+        "zero interval",
+        |c| c.claim_interval = Duration::ZERO,
+        Invalid::ClaimInterval,
+    ),
+    (
+        "interval above 24h",
+        |c| c.claim_interval = Duration::from_hours(25),
+        Invalid::ClaimInterval,
+    ),
+    (
+        "lease below 1s",
+        |c| c.claim_lease = Duration::from_millis(500),
+        Invalid::ClaimLease,
+    ),
+    (
+        "lease above 1h",
+        |c| c.claim_lease = Duration::from_hours(2),
+        Invalid::ClaimLease,
+    ),
+];
+
+#[test]
+fn config_validate_enforces_worker_and_timeout_bounds() {
+    for (name, mutate, want) in INVALID_CASES {
+        let mut cfg = config();
+        mutate(&mut cfg);
+        assert_eq!(cfg.validate(), Err(want), "{name}");
+    }
+    let mut disabled = config();
+    disabled.enabled = false;
+    disabled.consumer_workers = 0;
+    assert!(disabled.validate().is_ok());
 }

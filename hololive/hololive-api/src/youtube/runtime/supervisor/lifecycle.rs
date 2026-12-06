@@ -21,6 +21,16 @@ pub(in super::super) struct Tasks {
     running: Option<Workers>,
 }
 
+#[cfg(test)]
+impl Tasks {
+    pub(in super::super) fn spawn_worker_for_test(
+        &mut self,
+        task: impl Future<Output = ()> + Send + 'static,
+    ) {
+        self.workers.spawn(task);
+    }
+}
+
 async fn join_until(set: &mut JoinSet<()>, deadline: Instant) -> bool {
     timeout_at(deadline, async { while set.join_next().await.is_some() {} })
         .await
@@ -135,15 +145,20 @@ impl<S: Store> Supervisor<S> {
 
     async fn shutdown(&self, mut tasks: Tasks) -> Vec<Error> {
         self.shared.halt();
-        let release_deadline = Instant::now() + self.shared.config.transaction_timeout;
         let deadline = Instant::now() + self.shared.config.shutdown_timeout;
         let mut failures = join_producers(&mut tasks, deadline).await;
+        let release_deadline = Instant::now() + self.shared.config.transaction_timeout;
         match settle(&mut tasks.claim, release_deadline, "youtube claim producer").await {
             Some(error) => failures.push(error),
             None => failures.extend(self.release(release_deadline).await),
         }
         self.shared.remove();
         failures
+    }
+
+    #[cfg(test)]
+    pub(in crate::youtube::runtime) async fn shutdown_for_test(&self, tasks: Tasks) -> Vec<Error> {
+        self.shutdown(tasks).await
     }
 }
 

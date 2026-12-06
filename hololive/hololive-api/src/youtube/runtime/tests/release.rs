@@ -160,3 +160,63 @@ fn counted_any(retries: &Arc<AtomicUsize>) -> RetryHook {
         std::future::ready(Ok(Status::Pending))
     })
 }
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_gives_release_a_fresh_budget_after_slow_producer_join() {
+    let mut config = fake_config();
+    config.live_end_finalizer.enabled = false;
+    config.transaction_timeout = Duration::from_millis(25);
+    config.shutdown_timeout = Duration::from_millis(100);
+    let retries = Arc::new(AtomicUsize::new(0));
+    let delay = Duration::from_millis(35);
+    let fake = Fake {
+        retry: counted_any(&retries),
+        ..Fake::default()
+    };
+    let harness = harness_with(fake, config);
+    let mut tasks = super::super::supervisor::lifecycle::Tasks::default();
+    tasks.spawn_worker_for_test(tokio::time::sleep(delay));
+    harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
+    let started_at = Instant::now();
+    let failures = harness.supervisor.shutdown_for_test(tasks).await;
+    assert!(failures.is_empty(), "{failures:?}");
+    assert!(started_at.elapsed() >= delay);
+    assert_eq!(retries.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn claim_tick_skips_store_claim_when_stopped_while_waiting_for_slot() {
+    let mut config = fake_config();
+    config.db_operation_concurrency = 1;
+    let claims = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&claims);
+    let fake = Fake {
+        claim: on(move |()| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            std::future::ready(Ok(Vec::new()))
+        }),
+        ..Fake::default()
+    };
+    let harness = harness_with(fake, config);
+    let supervisor = Arc::clone(&harness.supervisor);
+    let held = supervisor.slots().acquire().await.expect("permit");
+    let waiting = Arc::clone(&supervisor);
+    let task = tokio::spawn(async move {
+        waiting
+            .with_slot(
+                super::super::metrics::Operation::Claim,
+                Instant::now() + Duration::from_secs(5),
+                |deadline| waiting.store_claim_for_test(deadline),
+            )
+            .await
+    });
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    supervisor.shared.halt();
+    supervisor.stop_token().cancel();
+    drop(held);
+    let result = task.await.expect("claim slot task");
+    assert!(matches!(result, Err(Fault::Stopping)));
+    assert_eq!(claims.load(Ordering::SeqCst), 0);
+}

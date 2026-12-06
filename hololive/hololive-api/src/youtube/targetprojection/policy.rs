@@ -80,7 +80,11 @@ pub fn default_policy_schedules() -> Schedules {
 }
 
 pub fn live_freshness_budget(live_poll_interval: Duration) -> Duration {
-    MAX_LIVE_FRESHNESS_BUDGET.min(live_poll_interval * 2 + LIVE_FRESHNESS_BUDGET_SLACK)
+    MAX_LIVE_FRESHNESS_BUDGET.min(
+        live_poll_interval
+            .saturating_mul(2)
+            .saturating_add(LIVE_FRESHNESS_BUDGET_SLACK),
+    )
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -230,11 +234,11 @@ pub(super) fn unresolvable_poll_interval(base: Duration, unresolved_for: Duratio
     if unresolved_for < UNRESOLVABLE_FIRST_STEP {
         base
     } else if unresolved_for < UNRESOLVABLE_SECOND_STEP {
-        base * 5
+        base.saturating_mul(5)
     } else if unresolved_for < UNRESOLVABLE_THIRD_STEP {
-        base * 15
+        base.saturating_mul(15)
     } else {
-        base * 30
+        base.saturating_mul(30)
     }
 }
 
@@ -283,7 +287,7 @@ impl PolicyTargets<'_> {
             )?;
             target.not_before = video.not_before;
             if video.is_upcoming {
-                target.priority = (target.priority - 1).max(0);
+                target.priority = target.priority.saturating_sub(1).max(0);
                 target.poll_interval =
                     unresolvable_poll_interval(target.poll_interval, video.unresolvable_for);
             }

@@ -10,6 +10,13 @@ use crate::youtube::targetprojection::{MAX_VALIDITY, MIN_VALIDITY};
 pub const MAX_POOL_CONNS: usize = 16;
 pub const MAX_RETENTION_BATCH_SIZE: usize = 1000;
 pub const MAX_TIME_FINALIZATION_BACKLOG_BATCH_SIZE: usize = 1000;
+const MAX_CONSUMER_WORKERS: usize = 16;
+const MAX_CLAIM_BATCH_SIZE: usize = 100;
+const MIN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
+const MAX_TRANSACTION_TIMEOUT: Duration = Duration::from_mins(1);
+const MAX_CLAIM_INTERVAL: Duration = Duration::from_hours(24);
+const MIN_CLAIM_LEASE: Duration = Duration::from_secs(1);
+const MAX_CLAIM_LEASE: Duration = Duration::from_hours(1);
 const MAX_GRACE: Duration = Duration::from_hours(24);
 const MAX_RETENTION_AGE: Duration = Duration::from_hours(24 * 3650);
 const MAX_STABILITY_OBSERVATIONS: i32 = 100;
@@ -188,6 +195,10 @@ pub enum Invalid {
     PoolMinAboveMax,
     DbOperationConcurrency,
     TransactionTimeout,
+    ConsumerWorkers,
+    ClaimBatchSize,
+    ClaimInterval,
+    ClaimLease,
     ProjectionInterval,
     ProjectionValidity,
     FinalizerInterval,
@@ -246,7 +257,13 @@ impl Invalid {
             Self::DbOperationConcurrency => {
                 "youtube plane DB operation concurrency must leave one pool connection reserved"
             }
-            Self::TransactionTimeout => "youtube plane transaction timeout must be positive",
+            Self::TransactionTimeout => {
+                "youtube plane transaction timeout must be between 1s and 1m"
+            }
+            Self::ConsumerWorkers => "youtube plane consumer workers must be between 1 and 16",
+            Self::ClaimBatchSize => "youtube plane claim batch size must be between 1 and 100",
+            Self::ClaimInterval => "youtube plane claim interval must be between 1ns and 24h",
+            Self::ClaimLease => "youtube plane claim lease must be between 1s and 1h",
             Self::ProjectionInterval => "youtube plane target projection interval must be positive",
             Self::ProjectionValidity => {
                 "youtube plane target projection validity must be between 5s and 24h"
@@ -274,12 +291,13 @@ impl std::error::Error for Invalid {}
 impl Config {
     pub fn validate(&self) -> Result<(), Invalid> {
         self.validate_pool()?;
+        self.validate_workers()?;
         self.validate_projection_and_finalizer()?;
         self.retention.validate()?;
         self.validate_stability()
     }
 
-    const fn validate_pool(&self) -> Result<(), Invalid> {
+    fn validate_pool(&self) -> Result<(), Invalid> {
         let PoolBounds {
             min_conns,
             max_conns,
@@ -296,8 +314,28 @@ impl Config {
         if self.db_operation_concurrency < 1 || self.db_operation_concurrency >= max_conns {
             return Err(Invalid::DbOperationConcurrency);
         }
-        if self.transaction_timeout.is_zero() {
+        if !(MIN_TRANSACTION_TIMEOUT..=MAX_TRANSACTION_TIMEOUT).contains(&self.transaction_timeout)
+        {
             return Err(Invalid::TransactionTimeout);
+        }
+        Ok(())
+    }
+
+    fn validate_workers(&self) -> Result<(), Invalid> {
+        if !self.enabled {
+            return Ok(());
+        }
+        if !(1..=MAX_CONSUMER_WORKERS).contains(&self.consumer_workers) {
+            return Err(Invalid::ConsumerWorkers);
+        }
+        if !(1..=MAX_CLAIM_BATCH_SIZE).contains(&self.claim_batch_size) {
+            return Err(Invalid::ClaimBatchSize);
+        }
+        if self.claim_interval.is_zero() || self.claim_interval > MAX_CLAIM_INTERVAL {
+            return Err(Invalid::ClaimInterval);
+        }
+        if !(MIN_CLAIM_LEASE..=MAX_CLAIM_LEASE).contains(&self.claim_lease) {
+            return Err(Invalid::ClaimLease);
         }
         Ok(())
     }

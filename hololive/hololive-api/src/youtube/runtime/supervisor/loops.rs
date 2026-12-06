@@ -46,7 +46,7 @@ impl<S: Store> Supervisor<S> {
                 Ok(Tick::Full) => continue,
                 Ok(Tick::Stopped) => return Ok(()),
                 Ok(Tick::Partial) => {}
-                Err(_) if !self.shared.claiming() => return Ok(()),
+                Err(_) if !self.shared.claiming() || self.stop.is_cancelled() => return Ok(()),
                 Err(fault) if retryable(&fault) => {
                     tracing::error!(error = %render(&fault), "youtube plane claim tick failed");
                 }
@@ -66,7 +66,7 @@ impl<S: Store> Supervisor<S> {
     }
 
     async fn claim_tick(&self) -> Result<Tick, Fault> {
-        if !self.shared.claiming() {
+        if !self.shared.claiming() || self.stop.is_cancelled() {
             return Ok(Tick::Stopped);
         }
         let options = &self.settings.claim;

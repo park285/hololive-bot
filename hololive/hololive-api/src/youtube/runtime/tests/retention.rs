@@ -4,11 +4,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::ObservationKind;
+use hololive_shared::postgres;
 use tokio::sync::Notify;
 
 use super::super::CLAIM_KINDS;
 use super::super::config::{Retention, RetentionAges};
-use super::super::error::Fault;
+use super::super::error::{Fault, retryable, timed_out};
 use super::super::metrics::Metrics;
 use super::exposition::{exposition, sample};
 use super::fake::{Fake, component, fake_config, fatal, harness, harness_with, on};
@@ -434,9 +435,9 @@ async fn projection_retention_deadline_keeps_source_cleanup_independent() {
     let source_live = Arc::new(Mutex::new(None));
     let (counted, observed) = (Arc::clone(&calls), Arc::clone(&source_live));
     let fake = Fake {
-        retain_projection: on(move |_| {
+        retain_projection: on(move |(_, deadline)| {
             let first = counted.fetch_add(1, Ordering::SeqCst) == 0;
-            stall_unless(first)
+            stall_unless(first, deadline)
         }),
         retain_source: on(move |(_, deadline): (SystemTime, std::time::Instant)| {
             let live = deadline > tokio::time::Instant::now().into_std();
@@ -451,18 +452,82 @@ async fn projection_retention_deadline_keeps_source_cleanup_independent() {
         &harness.supervisor.shared.metrics,
         "hololive_youtube_plane_retention_deleted_total{table=\"youtube_collection_targets\"}",
     );
-    assert!(matches!(faults.as_slice(), [Fault::Deadline]), "{faults:?}");
+    assert!(faults.len() == 1 && timed_out(&faults[0]), "{faults:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(*source_live.lock().expect("observed"), Some(true));
     assert_eq!(deleted, 1.0);
 }
 
-async fn stall_unless(first: bool) -> Result<ProjectionTotal, targetprojection::Error> {
+async fn stall_unless(
+    first: bool,
+    deadline: std::time::Instant,
+) -> Result<ProjectionTotal, targetprojection::Error> {
     if !first {
-        std::future::pending::<()>().await;
+        tokio::time::sleep_until(deadline.into()).await;
+        return Err(targetprojection::Error::Query {
+            action: "delete retired targets",
+            source: postgres::Error::DeadlineExceeded,
+        });
     }
     Ok(ProjectionTotal {
         targets_deleted: 1,
         ..ProjectionTotal::default()
     })
+}
+
+fn partial_source_timeout() -> crate::youtube::sourceobservation::Error {
+    crate::youtube::sourceobservation::Error::Retention {
+        table: "source_observation_collisions",
+        partial: Box::new(RetentionResult {
+            table: Some("source_observation_queue"),
+            failed_table: Some("source_observation_collisions"),
+            deleted: 4,
+            by_table: vec![part("source_observation_queue", 4)],
+            ..RetentionResult::default()
+        }),
+        source: Box::new(crate::youtube::sourceobservation::Error::Query {
+            action: "delete source observation retention batch",
+            source: postgres::Error::DeadlineExceeded,
+        }),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn source_retention_timeout_preserves_partial_metrics_and_histogram() {
+    let mut config = fake_config();
+    config.transaction_timeout = Duration::from_millis(20);
+    let fake = Fake {
+        retain_source: on(
+            |(_, deadline): (SystemTime, std::time::Instant)| async move {
+                tokio::time::sleep_until(deadline.into()).await;
+                Err(partial_source_timeout())
+            },
+        ),
+        ..Fake::default()
+    };
+    let harness = harness_with(fake, config);
+    let fault = harness.supervisor.retain_source(SystemTime::now()).await;
+    let text = text(&harness.supervisor.shared.metrics);
+    assert!(
+        fault.as_ref().is_some_and(|fault| timed_out(fault)),
+        "{fault:?}"
+    );
+    let values = [
+        "hololive_youtube_plane_retention_deleted_total{table=\"source_observation_queue\"}",
+        "hololive_youtube_plane_retention_errors_total{table=\"source_observation_collisions\"}",
+        "hololive_youtube_plane_retention_errors_total{table=\"none\"}",
+        "hololive_youtube_plane_retention_tick_seconds_count{phase=\"source\"}",
+    ]
+    .map(|series| sample(&text, series));
+    assert_eq!(values, [Some(4.0), Some(1.0), Some(0.0), Some(1.0)]);
+}
+
+#[test]
+fn stopping_fault_is_not_retryable_and_does_not_degrade_retention() {
+    let harness = harness(Fake::default());
+    harness.supervisor.shared.begin();
+    assert!(!retryable(&Fault::Stopping));
+    harness.supervisor.settle_retention(&[Fault::Stopping]);
+    assert!(harness.supervisor.shared.ready());
+    assert_eq!(published_ready(&harness), Some(true));
 }

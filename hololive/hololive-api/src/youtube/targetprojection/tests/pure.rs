@@ -544,3 +544,24 @@ fn policy_targets_reject_empty_roster_subjects_and_missing_schedules() {
         "{error:?}"
     );
 }
+
+#[test]
+fn policy_saturates_extreme_durations_and_priority_without_panicking() {
+    assert_eq!(live_freshness_budget(Duration::MAX), Duration::from_mins(5));
+    let mut schedules = default_policy_schedules();
+    let entry = schedules
+        .get_mut(&ObservationKind::VideoLiveCheck)
+        .expect("video live check schedule");
+    entry.poll_interval = Duration::MAX / 2;
+    entry.priority = i16::MIN;
+    let inputs = operational(vec![video("vid-extreme", true, Duration::from_hours(2))]);
+    let projection = build_policy_targets(&inputs, &schedules).expect("policy builds");
+    let videos = video_targets(&projection);
+    let extreme = find(&videos, "vid-extreme");
+    assert_eq!(
+        (extreme.priority, extreme.poll_interval),
+        (0, Duration::MAX)
+    );
+    let error = normalize(projection).expect_err("saturated poll interval fails normalize");
+    assert!(error.is_invalid(), "{error:?}");
+}

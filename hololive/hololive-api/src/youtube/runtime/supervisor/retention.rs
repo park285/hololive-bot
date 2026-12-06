@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use hololive_shared::failure::render;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::Instant;
 
 use super::super::error::{Error, Fault, Wrap, retryable};
 use super::super::metrics::{Operation, Phase};
@@ -45,10 +45,17 @@ impl<S: Store> Supervisor<S> {
             self.shared.retention_recovered();
             return;
         }
-        if !failures.iter().all(|fault| retryable(fault)) {
+        let active: Vec<&Fault> = failures
+            .iter()
+            .filter(|fault| !matches!(fault, Fault::Stopping))
+            .collect();
+        if active.is_empty() {
+            return;
+        }
+        if !active.iter().all(|fault| retryable(*fault)) {
             self.shared.retention_failed();
         }
-        for fault in failures {
+        for fault in active {
             tracing::error!(error = %render(fault), "youtube plane retention failed");
         }
     }
@@ -148,10 +155,10 @@ impl<S: Store> Supervisor<S> {
             if self.stop.is_cancelled() {
                 return (total, Some(Fault::Stopping));
             }
-            let batch = self.store.retain_projection(request, deadline.into_std());
-            let Ok(batch) = timeout_at(deadline, batch).await else {
-                return (total, Some(Fault::Deadline));
-            };
+            let batch = self
+                .store
+                .retain_projection(request, deadline.into_std())
+                .await;
             match batch {
                 Ok(part) if part == ProjectionTotal::default() => break,
                 Ok(part) => accumulate(&mut total, &part),

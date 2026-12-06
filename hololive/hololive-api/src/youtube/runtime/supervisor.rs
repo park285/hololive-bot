@@ -1,5 +1,5 @@
 mod consume;
-mod lifecycle;
+pub(super) mod lifecycle;
 mod loops;
 mod retention;
 
@@ -227,6 +227,7 @@ impl<S> Supervisor<S> {
     fn fail(&self, error: Error) {
         self.shared.flags.ready.store(false, Ordering::SeqCst);
         self.shared.publish();
+        self.shared.halt();
         locked(&self.failures).push(error);
         self.stop.cancel();
     }
@@ -251,6 +252,41 @@ impl<S> Supervisor<S> {
 }
 
 impl<S: Store> Supervisor<S> {
+    async fn acquire_slot(
+        &self,
+        operation: Operation,
+        deadline: Instant,
+    ) -> Result<tokio::sync::SemaphorePermit<'_>, Fault> {
+        let requested = Instant::now();
+        let permit = if operation == Operation::Claim {
+            tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Err(Fault::Stopping),
+                permit = timeout_at(deadline, self.slots.acquire()) => permit,
+            }
+        } else {
+            timeout_at(deadline, self.slots.acquire()).await
+        };
+        self.shared
+            .metrics
+            .slot_wait(operation, requested.elapsed());
+        let Ok(Ok(permit)) = permit else {
+            return Err(Fault::SlotTimeout);
+        };
+        if operation == Operation::Claim && (!self.shared.claiming() || self.stop.is_cancelled()) {
+            return Err(Fault::Stopping);
+        }
+        Ok(permit)
+    }
+
+    #[cfg(test)]
+    pub(in crate::youtube::runtime) async fn store_claim_for_test(
+        &self,
+        deadline: std::time::Instant,
+    ) -> Result<sourceobservation::ClaimedBatch, sourceobservation::Error> {
+        self.store.claim(&self.settings.claim, deadline).await
+    }
+
     pub(in crate::youtube::runtime) async fn with_slot<T, E, F>(
         &self,
         operation: Operation,
@@ -262,17 +298,13 @@ impl<S: Store> Supervisor<S> {
         T: Send,
         E: Send,
     {
-        let requested = Instant::now();
-        let permit = timeout_at(deadline, self.slots.acquire()).await;
-        self.shared
-            .metrics
-            .slot_wait(operation, requested.elapsed());
-        let Ok(Ok(_permit)) = permit else {
-            return Err(Fault::SlotTimeout);
-        };
+        let _permit = self.acquire_slot(operation, deadline).await?;
         let acquired = Instant::now();
         let call = call(deadline.into_std());
-        let result = if matches!(operation, Operation::Claim | Operation::RetentionProjection) {
+        let result = if matches!(
+            operation,
+            Operation::Claim | Operation::RetentionProjection | Operation::RetentionSource
+        ) {
             Ok(call.await)
         } else {
             timeout_at(deadline, call)
