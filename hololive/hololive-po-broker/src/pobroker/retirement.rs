@@ -1,12 +1,67 @@
 use std::fmt;
 
 use hyper::StatusCode;
+use serde::Serialize;
 use tokio::time::{Instant, sleep_until};
 
 use super::context::CtxError;
 use super::reply::Reply;
-use super::worker::{ExchangeError, StopError};
+use super::worker::{ExchangeError, StopError, WorkerDiagnostics, WorkerExit};
 use super::{Broker, ExitReason, Shared, State};
+
+#[derive(Serialize)]
+struct WorkerDiagnosticLog<'a> {
+    event: &'static str,
+    reason: &'static str,
+    generation: &'a str,
+    worker_pid: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signal: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wait_error: Option<&'a str>,
+    stderr_truncated: bool,
+    stderr_tail: &'a str,
+}
+
+const fn should_log_diagnostics(reason: ExitReason) -> bool {
+    matches!(
+        reason,
+        ExitReason::WorkerFailed
+            | ExitReason::WorkerTimeout
+            | ExitReason::RequestAborted
+            | ExitReason::ResponseFailed
+            | ExitReason::WorkerExited
+            | ExitReason::StartupFailed
+            | ExitReason::ListenerFailed
+    )
+}
+
+pub(super) fn format_diagnostic_log(
+    reason: ExitReason,
+    generation: &str,
+    diagnostics: &WorkerDiagnostics,
+) -> Option<String> {
+    let (exit_code, signal, wait_error) = match diagnostics.exit.as_ref() {
+        Some(WorkerExit::Exited(code)) => (Some(*code), None, None),
+        Some(WorkerExit::Signaled(sig)) => (None, Some(*sig), None),
+        Some(WorkerExit::WaitError(message)) => (None, None, Some(message.as_str())),
+        Some(WorkerExit::Unknown) | None => (None, None, None),
+    };
+    let entry = WorkerDiagnosticLog {
+        event: "po_broker_worker_diagnostic",
+        reason: reason.as_str(),
+        generation,
+        worker_pid: diagnostics.worker_pid,
+        exit_code,
+        signal,
+        wait_error,
+        stderr_truncated: diagnostics.stderr_truncated,
+        stderr_tail: &diagnostics.stderr_tail,
+    };
+    serde_json::to_string(&entry).ok()
+}
 
 #[derive(Debug, Clone)]
 pub struct RetireError(StopError);
@@ -83,20 +138,44 @@ impl Broker {
     }
 
     async fn retire_once(&self, reason: ExitReason) -> Result<(), RetireError> {
-        let worker = {
+        let (worker, effective_reason) = {
             let mut shared = self.lock();
             shared.mark_retiring(reason);
             if let Some(lease) = shared.lease.take() {
                 lease.abort();
             }
-            shared.worker.clone()
+            (shared.worker.clone(), shared.exit_reason.unwrap_or(reason))
         };
         let stopped = match worker {
-            Some(worker) => worker.stop().await,
+            Some(worker) => {
+                let stopped = worker.stop().await;
+                let diagnostics = worker.diagnostics().await;
+                self.record_diagnostics(effective_reason, diagnostics);
+                stopped
+            }
             None => Ok(()),
         };
         self.inner.closed.cancel();
         stopped.map_err(RetireError)
+    }
+
+    pub(super) fn record_diagnostics(&self, reason: ExitReason, diagnostics: WorkerDiagnostics) {
+        let line = {
+            let mut shared = self.lock();
+            if shared.diagnostics.is_some() {
+                None
+            } else {
+                let line = (should_log_diagnostics(reason) && diagnostics.has_diagnostic_signal())
+                    .then(|| format_diagnostic_log(reason, &self.inner.generation, &diagnostics))
+                    .flatten();
+                shared.diagnostics = Some(diagnostics);
+                line
+            }
+        };
+        if let Some(mut line) = line {
+            line.push('\n');
+            crate::write_line(&self.inner.stderr, &line);
+        }
     }
 
     pub(super) fn retire_error(&self) -> Option<RetireError> {

@@ -1,6 +1,8 @@
 use std::convert::Infallible;
 use std::mem;
 use std::pin::Pin;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
@@ -122,12 +124,16 @@ impl Reply {
 }
 
 #[derive(Default)]
-pub(super) struct Delivery(Mutex<Vec<RetireTrigger>>);
+pub(super) struct Delivery {
+    held: Mutex<Vec<RetireTrigger>>,
+    #[cfg(test)]
+    confirmations: AtomicUsize,
+}
 
 impl Delivery {
     pub(super) fn hold(&self, trigger: RetireTrigger) {
         if trigger.is_armed() {
-            self.0
+            self.held
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(trigger);
@@ -135,10 +141,17 @@ impl Delivery {
     }
 
     pub(super) fn confirm(&self) {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         for mut trigger in held.drain(..) {
             trigger.disarm();
         }
+        #[cfg(test)]
+        self.confirmations.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(super) fn confirmations(&self) -> usize {
+        self.confirmations.load(Ordering::Relaxed)
     }
 }
 

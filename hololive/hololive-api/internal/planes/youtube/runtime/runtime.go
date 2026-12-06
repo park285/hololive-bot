@@ -564,6 +564,41 @@ func (r *Runtime) Degraded() bool {
 	return r != nil && (r.projectionDegraded.Load() || r.deadLetterBacklog.Load())
 }
 
+func (r *Runtime) ResourceUsersJoined() bool {
+	if r == nil {
+		return true
+	}
+
+	r.lifecycleMu.Lock()
+
+	tasksDone := r.tasksDone
+	releaseDone := r.releaseDone
+	closing := r.closing || r.closed
+	r.lifecycleMu.Unlock()
+
+	if tasksDone == nil {
+		if !closing {
+			return false
+		}
+	} else {
+		select {
+		case <-tasksDone:
+		default:
+			return false
+		}
+	}
+
+	if releaseDone != nil {
+		select {
+		case <-releaseDone:
+		default:
+			return false
+		}
+	}
+
+	return true
+}
+
 func (r *Runtime) withDB(ctx context.Context, operation dbOperation, fn func(context.Context) error) error {
 	waitStarted := time.Now()
 

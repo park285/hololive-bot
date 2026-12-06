@@ -19,7 +19,7 @@ use tokio::task::JoinError;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::context::Ctx;
-use super::deadline::DeadlineIo;
+use super::deadline::{ConnStage, DeadlineIo};
 use super::reply::{Delivery, Reply, worker_failed};
 use super::retirement::Cause;
 use super::{Broker, ExitReason, OPERATION_LIMIT, RetireError, StartupError};
@@ -144,14 +144,26 @@ impl Broker {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let delivery = Arc::new(Delivery::default());
+        self.connection_with_delivery(stream, Arc::new(Delivery::default()))
+            .await;
+    }
+
+    pub(super) async fn connection_with_delivery<S>(self, stream: S, delivery: Arc<Delivery>)
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let stage = ConnStage::new();
         let broker = self.clone();
         let replies = Arc::clone(&delivery);
+        let service_stage = Arc::clone(&stage);
         let service = service_fn(move |request| {
             let broker = broker.clone();
             let replies = Arc::clone(&replies);
+            let stage = Arc::clone(&service_stage);
             async move {
+                stage.enter_handling();
                 let reply = broker.respond(request).await;
+                stage.enter_writing();
                 Ok::<_, Infallible>(reply.into_response(&replies))
             }
         });
@@ -161,7 +173,7 @@ impl Broker {
             .header_read_timeout(IDLE_CONNECTION_LIMIT)
             .max_buf_size(MAX_HEAD_BUFFER)
             .title_case_headers(true);
-        let io = TokioIo::new(DeadlineIo::new(stream, delivery));
+        let io = TokioIo::new(DeadlineIo::new(stream, delivery, stage));
         let mut connection = pin!(builder.serve_connection(io, service));
         tokio::select! {
             _ = connection.as_mut() => return,

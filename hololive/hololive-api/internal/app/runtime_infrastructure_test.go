@@ -19,6 +19,7 @@ import (
 	apiconfig "github.com/kapu/hololive-api/internal/config"
 	adminruntime "github.com/kapu/hololive-api/internal/planes/admin/runtime"
 	botruntime2 "github.com/kapu/hololive-api/internal/planes/bot/runtime"
+	youtuberuntime "github.com/kapu/hololive-api/internal/planes/youtube/runtime"
 	"github.com/kapu/hololive-api/internal/service/acl"
 	dbtest "github.com/kapu/hololive-dbtest"
 	"github.com/kapu/hololive-shared/pkg/config/settings"
@@ -202,13 +203,36 @@ func TestSharedInfrastructureClosesAfterUnstartedBorrowers(t *testing.T) {
 	var calls []string
 
 	admin := &adminruntime.AdminAPIRuntime{}
+	youtube := &youtuberuntime.Runtime{}
 	runtime := &Runtime{closeSteps: apiPlaneCloseSteps(apiPlanes{
-		admin: admin,
-		infra: &apiInfrastructure{closeBot: func() { calls = append(calls, "infrastructure") }},
+		admin:   admin,
+		youtube: youtube,
+		infra:   &apiInfrastructure{closeBot: func() { calls = append(calls, "infrastructure") }},
 	})}
 	require.NoError(t, runtime.CloseContext(t.Context()))
 	require.NoError(t, runtime.CloseContext(t.Context()))
 	require.True(t, admin.ResourceUsersJoined())
+	require.True(t, youtube.ResourceUsersJoined())
+	require.Equal(t, []string{"infrastructure"}, calls)
+}
+
+func TestSharedInfrastructureRetainedWhenYouTubeUsersHaveNotJoined(t *testing.T) {
+	var calls []string
+
+	youtube := &youtuberuntime.Runtime{}
+	steps := apiPlaneCloseSteps(apiPlanes{
+		youtube: youtube,
+		infra:   &apiInfrastructure{closeBot: func() { calls = append(calls, "infrastructure") }},
+	})
+	infraStep := steps[len(steps)-1]
+
+	require.False(t, youtube.ResourceUsersJoined())
+	require.ErrorContains(t, infraStep(t.Context()), "plane resource users have not joined")
+	require.Empty(t, calls)
+
+	require.NoError(t, youtube.CloseContext(t.Context()))
+	require.True(t, youtube.ResourceUsersJoined())
+	require.NoError(t, infraStep(t.Context()))
 	require.Equal(t, []string{"infrastructure"}, calls)
 }
 
