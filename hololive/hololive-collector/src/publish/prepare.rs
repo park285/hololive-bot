@@ -195,7 +195,7 @@ fn validate(lease: &LeaseProof, observations: &[Envelope]) -> Result<(), Error> 
         observation
             .validate_prepared()
             .map_err(|source| envelope_error(index, source))?;
-        if !identities.insert(identity(observation)) {
+        if !identities.insert(identity_key(observation)) {
             return Err(Error::invalid("duplicate batch identity"));
         }
         if !checkpoints.insert(checkpoint_key(observation)) {
@@ -212,16 +212,37 @@ fn envelope_error(index: usize, source: ObservationError) -> Error {
     }
 }
 
+#[derive(Eq, Hash, PartialEq)]
+struct IdentityKey<'a> {
+    provider: Provider,
+    observation_kind: ObservationKind,
+    subject_key: &'a str,
+    observation_key: &'a str,
+    schema_version: i16,
+    contract_generation: i64,
+}
+
+fn identity_key(observation: &Envelope) -> IdentityKey<'_> {
+    IdentityKey {
+        provider: observation.provider,
+        observation_kind: observation.observation_kind,
+        subject_key: &observation.subject_key,
+        observation_key: &observation.observation_key,
+        schema_version: observation.schema_version,
+        contract_generation: observation.contract_generation,
+    }
+}
+
 fn identity(observation: &Envelope) -> String {
-    [
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
         observation.provider.as_str(),
         observation.observation_kind.as_str(),
-        &observation.subject_key,
-        &observation.observation_key,
-        &observation.schema_version.to_string(),
-        &observation.contract_generation.to_string(),
-    ]
-    .join("\u{1f}")
+        observation.subject_key,
+        observation.observation_key,
+        observation.schema_version,
+        observation.contract_generation,
+    )
 }
 
 fn checkpoint_key(observation: &Envelope) -> (Provider, ObservationKind, &str, &str) {
