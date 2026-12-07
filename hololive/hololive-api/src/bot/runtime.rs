@@ -158,6 +158,11 @@ impl BotPlane {
             checker,
         })
     }
+
+    pub async fn close(self) {
+        let _ = self.durable_store.close().await;
+        self.iris_client.close().await;
+    }
 }
 
 async fn open_durable_store(env: &Env) -> Result<Store, Failure> {
