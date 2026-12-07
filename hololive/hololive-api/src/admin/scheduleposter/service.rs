@@ -188,16 +188,24 @@ impl Service {
         Arc::clone(&self.shared.metrics)
     }
 
-    pub async fn run(mut self, shutdown: &CancellationToken) {
-        let shared = &self.shared;
-        log_start(shared);
+    pub async fn run(self, shutdown: &CancellationToken) {
+        self.run_owned(shutdown.clone()).await;
+    }
+
+    pub async fn run_owned(self, shutdown: CancellationToken) {
+        let shared = Arc::new(self.shared);
+        log_start(&shared);
         let rows = RowsLoop::new(&shared.config.translation.rows);
         let changes = ChangesLoop::default();
-        tokio::join!(
-            collect_loop(shared, &mut self.requests, shutdown),
-            rows_loop(shared, rows, shutdown),
-            changes_loop(shared, changes, shutdown),
-        );
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(collect_loop(
+            Arc::clone(&shared),
+            self.requests,
+            shutdown.clone(),
+        ));
+        tasks.spawn(rows_loop(Arc::clone(&shared), rows, shutdown.clone()));
+        tasks.spawn(changes_loop(shared, changes, shutdown));
+        while tasks.join_next().await.is_some() {}
         tracing::info!("Schedule poster service stopped");
     }
 }
@@ -229,18 +237,21 @@ fn report(task: &str, outcome: Result<(), Failure>) {
 }
 
 async fn collect_loop(
-    shared: &Shared,
-    requests: &mut mpsc::Receiver<()>,
-    shutdown: &CancellationToken,
+    shared: Arc<Shared>,
+    mut requests: mpsc::Receiver<()>,
+    shutdown: CancellationToken,
 ) {
     let mut wake = Instant::now() + INITIAL_COLLECT_WAIT;
-    while shutdown
-        .run_until_cancelled(tokio::time::timeout_at(wake, requests.recv()))
-        .await
-        .is_some()
-    {
-        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(shared.collect())).await else {
-            return;
+    loop {
+        tokio::select! {
+            biased;
+            () = shutdown.clone().cancelled_owned() => return,
+            _ = tokio::time::timeout_at(wake, requests.recv()) => {}
+        }
+        let outcome = tokio::select! {
+            biased;
+            () = shutdown.clone().cancelled_owned() => return,
+            outcome = Box::pin(shared.collect()) => outcome,
         };
         report("collect", outcome);
         wake = Instant::now() + shared.config.poll_interval();
@@ -248,43 +259,51 @@ async fn collect_loop(
 }
 
 async fn start_ticker(
-    shutdown: &CancellationToken,
+    shutdown: CancellationToken,
     wait: Duration,
     interval: Duration,
 ) -> Option<Interval> {
-    shutdown
-        .run_until_cancelled(tokio::time::sleep(wait))
-        .await?;
+    tokio::select! {
+        biased;
+        () = shutdown.cancelled_owned() => return None,
+        () = tokio::time::sleep(wait) => {}
+    }
     let mut ticker = tokio::time::interval_at(Instant::now(), interval);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     Some(ticker)
 }
 
-async fn rows_loop(shared: &Shared, mut state: RowsLoop, shutdown: &CancellationToken) {
-    let Some(mut ticker) = start_ticker(shutdown, INITIAL_TRANSLATE, TRANSLATE_INTERVAL).await
+async fn rows_loop(shared: Arc<Shared>, mut state: RowsLoop, shutdown: CancellationToken) {
+    let Some(mut ticker) =
+        start_ticker(shutdown.clone(), INITIAL_TRANSLATE, TRANSLATE_INTERVAL).await
     else {
         return;
     };
     while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
-        let work = shared.extract_pending_rows(&mut state);
-        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(work)).await else {
+        let Some(outcome) = shutdown
+            .run_until_cancelled(Box::pin(shared.extract_pending_rows(&mut state)))
+            .await
+        else {
             return;
         };
         report("rows", outcome);
     }
 }
 
-async fn changes_loop(shared: &Shared, mut state: ChangesLoop, shutdown: &CancellationToken) {
+async fn changes_loop(shared: Arc<Shared>, mut state: ChangesLoop, shutdown: CancellationToken) {
     if !shared.detects_changes() {
         return;
     }
     let interval = shared.config.change_poll_interval();
-    let Some(mut ticker) = start_ticker(shutdown, INITIAL_COLLECT_WAIT, interval).await else {
+    let Some(mut ticker) = start_ticker(shutdown.clone(), INITIAL_COLLECT_WAIT, interval).await
+    else {
         return;
     };
     while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
-        let work = shared.detect_changes(&mut state);
-        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(work)).await else {
+        let Some(outcome) = shutdown
+            .run_until_cancelled(Box::pin(shared.detect_changes(&mut state)))
+            .await
+        else {
             return;
         };
         report("changes", outcome);
@@ -327,12 +346,14 @@ impl Shared {
 
     async fn collect_x_targets(&self, now: OffsetDateTime, auto_review: bool) -> Vec<Failure> {
         let mut errors = Vec::new();
-        for target in self
+        let targets: Vec<Target> = self
             .config
             .targets
             .iter()
             .filter(|t| !t.x_user_id.is_empty())
-        {
+            .cloned()
+            .collect();
+        for target in &targets {
             let (candidates, error) = self.collect_target(target, now).await;
             errors.extend(
                 error.map(|e| Failure::wrap(format!("collect target {}", target.x_user_id), e)),
@@ -446,18 +467,23 @@ impl Shared {
     ) -> Result<(), Failure> {
         let mut thumbnails = Vec::new();
         let mut errors = Vec::new();
-        let videos = self.config.targets.iter().flat_map(|target| {
-            target
-                .youtube_thumbnail_video_ids
-                .iter()
-                .map(move |video_id| (target, video_id))
-        });
-        for (target, video_id) in videos {
+        let videos: Vec<(String, String)> = self
+            .config
+            .targets
+            .iter()
+            .flat_map(|target| {
+                target
+                    .youtube_thumbnail_video_ids
+                    .iter()
+                    .map(|video_id| (target.channel_id.clone(), video_id.clone()))
+            })
+            .collect();
+        for (channel_id, video_id) in videos {
             let url = format!("https://{THUMBNAIL_HOST}/vi/{video_id}/maxresdefault.jpg");
             match self.sources.image(&url).await {
                 Ok(image) => thumbnails.push(ThumbnailCandidate {
-                    channel_id: target.channel_id.clone(),
-                    video_id: video_id.clone(),
+                    channel_id,
+                    video_id,
                     image,
                     posted_at: now,
                 }),

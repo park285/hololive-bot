@@ -319,9 +319,8 @@ async fn record_rows(
 impl Store {
     pub async fn pending_rows(&self, today: Date, limit: i64) -> Result<Vec<PendingRows>, Error> {
         const ACTION: &str = "list pending schedule poster rows";
-        let rows = self
-            .lease()
-            .await?
+        let lease = self.lease().await?;
+        let rows = lease
             .query(&PENDING_ROWS, &[&today, &list_limit(limit)])
             .await
             .map_err(db(ACTION))?;

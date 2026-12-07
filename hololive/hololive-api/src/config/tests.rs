@@ -1,0 +1,253 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use envutil::Env;
+use hololive_shared::settings::{PostgresSettings, ServerSettings};
+
+use super::listeners::validate_listener_ports;
+use super::load::{load_admin_plane_runtime, load_bot_plane_runtime, load_runtime_config};
+use super::validate::{
+    validate_alarm_provider_url, validate_plane_pool, validate_youtube_plane_database_role,
+};
+use super::worker_profile::{
+    API_WORKER_IDENTITY, ApiWorkerProfile, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX,
+    load_api_worker_profile,
+};
+use super::youtube::{
+    apply_source_observation_worker_profile, default_youtube_plane_config,
+    load_youtube_plane_config, validate_youtube_production_retention,
+};
+use super::{AdminPlaneConfig, BotPlaneConfig, RuntimeConfig};
+
+fn profile_fixture_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("internal/config/configtest/testdata/stack-worker-profile-api.json")
+}
+
+fn write_mutated_profile(
+    dir: &tempfile::TempDir,
+    mutate: impl FnOnce(&mut serde_json::Value),
+) -> PathBuf {
+    let raw = fs::read_to_string(profile_fixture_path()).expect("read fixture");
+    let mut doc: serde_json::Value = serde_json::from_str(&raw).expect("parse fixture");
+    mutate(&mut doc);
+    let path = dir.path().join("profile.json");
+    fs::write(&path, serde_json::to_vec(&doc).expect("encode fixture")).expect("write fixture");
+    path
+}
+
+fn base_dev_env(profile_path: &str) -> Vec<(&'static str, &str)> {
+    vec![
+        ("APP_ENV", "development"),
+        ("SERVER_PORT", "30001"),
+        ("HOLOLIVE_H3_ADDR", ":30001"),
+        ("HOLOLIVE_H3_CERT_FILE", "/tmp/cert.pem"),
+        ("HOLOLIVE_H3_KEY_FILE", "/tmp/key.pem"),
+        ("IRIS_BASE_URL", "https://iris.example.invalid"),
+        ("IRIS_H3_CA_CERT_FILE", "/tmp/iris-ca.pem"),
+        ("IRIS_BOT_TOKEN", "bot-token"),
+        ("IRIS_WEBHOOK_TOKEN", "webhook-token"),
+        ("KAKAO_ROOMS", "room-1"),
+        ("HOLODEX_API_KEY", "holodex-key"),
+        ("ALARM_INTERNAL_URL", "http://127.0.0.1:30007"),
+        ("POSTGRES_USER", "hololive_runtime"),
+        ("STACK_WORKER_PROFILE_FILE", profile_path),
+    ]
+}
+
+fn listener_test_runtime(short_link_addr: &str) -> RuntimeConfig {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = profile_fixture_path().to_string_lossy().into_owned();
+    let pairs = base_dev_env(&path);
+    let env = Env::from_pairs(pairs);
+    let mut cfg = load_runtime_config(&env).expect("load base runtime");
+    drop(dir);
+    cfg.bot.server = ServerSettings {
+        port: 30001,
+        h3_addr: ":30001".to_owned(),
+        short_link_addr: short_link_addr.to_owned(),
+        metrics_addr: ":30091".to_owned(),
+        pprof_addr: ":30061".to_owned(),
+        ..cfg.bot.server
+    };
+    cfg.admin.server = ServerSettings {
+        port: 30006,
+        h3_addr: ":30006".to_owned(),
+        ..cfg.admin.server
+    };
+    cfg
+}
+
+#[test]
+fn load_runtime_and_bot_plane_ignore_durable_store_path_and_generic_pools() {
+    let profile_path = profile_fixture_path().to_string_lossy().into_owned();
+    let mut pairs = base_dev_env(&profile_path);
+    pairs.extend([
+        ("BOT_DURABLE_STORE_PATH", "relative/bad.sqlite"),
+        ("POSTGRES_POOL_MIN_CONNS", "ignored"),
+        ("POSTGRES_POOL_MAX_CONNS", "ignored"),
+        ("BOT_POSTGRES_POOL_MIN_CONNS", "0"),
+    ]);
+    let env = Env::from_pairs(pairs);
+    let bot: BotPlaneConfig = load_bot_plane_runtime(&env).expect("bot plane ignores durable path");
+    assert_eq!(bot.postgres.pool_min_conns, 0);
+    let rt = load_runtime_config(&env).expect("runtime ignores generic pool keys");
+    assert_eq!(rt.bot.postgres.pool_min_conns, 0);
+    assert_eq!(rt.bot.postgres.pool_max_conns, 4);
+    assert_eq!(rt.admin.postgres.pool_max_conns, 4);
+    assert_eq!(rt.admin.server.metrics_addr, "");
+    assert_eq!(rt.admin.server.pprof_addr, "");
+}
+
+#[test]
+fn internal_h3_options_do_not_fall_back_to_server_h3_env() {
+    let profile_path = profile_fixture_path().to_string_lossy().into_owned();
+    let mut pairs = base_dev_env(&profile_path);
+    pairs.extend([
+        ("HOLOLIVE_H3_CA_CERT_FILE", "/should/not/be-used.crt"),
+        ("HOLOLIVE_H3_SERVER_NAME", "should.not.be.used"),
+        ("HOLOLIVE_INTERNAL_H3_SERVER_NAME", " alarm.internal "),
+    ]);
+    let env = Env::from_pairs(pairs);
+    let rt = load_runtime_config(&env).expect("load runtime");
+    assert_eq!(rt.bot.internal_h3.ca_cert_file, "");
+    assert_eq!(rt.bot.internal_h3.server_name, "alarm.internal");
+    assert_eq!(rt.admin.internal_h3.ca_cert_file, "");
+    assert_eq!(rt.admin.internal_h3.server_name, "alarm.internal");
+}
+
+#[test]
+fn admin_plane_loads_without_bot_or_collector_env() {
+    let env = Env::from_pairs([
+        ("APP_ENV", "development"),
+        ("SERVER_PORT", "30006"),
+        ("HOLOLIVE_H3_ADDR", ":30006"),
+        ("HOLOLIVE_H3_CERT_FILE", "/tmp/cert.pem"),
+        ("HOLOLIVE_H3_KEY_FILE", "/tmp/key.pem"),
+    ]);
+    let admin: AdminPlaneConfig =
+        load_admin_plane_runtime(&env).expect("admin plane loads independently");
+    assert!(admin.ingestion.photo_sync_enabled);
+}
+
+#[test]
+fn configure_planes_invalid_int_names_offending_env_key() {
+    let profile_path = profile_fixture_path().to_string_lossy().into_owned();
+    for key in [
+        "HOLOLIVE_ADMIN_API_PORT",
+        "ADMIN_API_POSTGRES_POOL_MIN_CONNS",
+        "ADMIN_API_POSTGRES_POOL_MAX_CONNS",
+        "BOT_POSTGRES_POOL_MIN_CONNS",
+        "BOT_POSTGRES_POOL_MAX_CONNS",
+    ] {
+        let mut pairs = base_dev_env(&profile_path);
+        pairs.push((key, "1.5"));
+        let env = Env::from_pairs(pairs);
+        let err = load_runtime_config(&env).expect_err("invalid plane int");
+        let rendered = hololive_shared::failure::render(&err);
+        assert!(rendered.contains("configure hololive-api planes"));
+        assert!(rendered.contains(key));
+    }
+}
+
+#[test]
+fn alarm_provider_url_validation_cases() {
+    validate_alarm_provider_url("development", "http://127.0.0.1:30007").expect("dev http");
+    validate_alarm_provider_url("production", "https://alarm:30007").expect("prod https");
+    assert!(validate_alarm_provider_url("production", "").is_err());
+    assert!(validate_alarm_provider_url("development", "https:///alarm").is_err());
+    assert!(validate_alarm_provider_url("production", "http://alarm:30007").is_err());
+    assert!(validate_alarm_provider_url("development", "grpc://alarm:30007").is_err());
+}
+
+#[test]
+fn listener_port_validation_cases() {
+    validate_listener_ports(&listener_test_runtime(":30101")).expect("distinct ports");
+    validate_listener_ports(&listener_test_runtime(":30001")).expect("tcp vs udp allowed");
+    let mut distinct_hosts = listener_test_runtime("127.0.0.1:30091");
+    distinct_hosts.bot.server.metrics_addr = "100.100.1.3:30091".to_owned();
+    validate_listener_ports(&distinct_hosts).expect("distinct hosts allowed");
+    assert!(validate_listener_ports(&listener_test_runtime(":30091")).is_err());
+    assert!(validate_listener_ports(&listener_test_runtime("not-an-addr")).is_err());
+    let mut bad_admin = listener_test_runtime(":30101");
+    bad_admin.admin.server.h3_addr = ":30004".to_owned();
+    assert!(validate_listener_ports(&bad_admin).is_err());
+}
+
+#[test]
+fn plane_pool_and_database_role_and_sum_validation() {
+    let base_pg = PostgresSettings::endpoint_from_env(&Env::default()).expect("default postgres");
+    let ok = PostgresSettings {
+        pool_min_conns: 1,
+        pool_max_conns: 4,
+        ..base_pg.clone()
+    };
+    validate_plane_pool("bot", &ok).expect("bot ok");
+    validate_plane_pool("admin", &ok).expect("admin ok");
+    let bot_one = PostgresSettings {
+        pool_min_conns: 0,
+        pool_max_conns: 1,
+        ..base_pg
+    };
+    assert!(validate_plane_pool("bot", &bot_one).is_err());
+    validate_plane_pool("admin", &bot_one).expect("admin 1 max ok");
+    validate_youtube_plane_database_role("hololive_runtime").expect("runtime user");
+    assert!(validate_youtube_plane_database_role("postgres_admin").is_err());
+
+    let mut over_budget = listener_test_runtime(":30101");
+    over_budget.bot.postgres.pool_max_conns = 10;
+    over_budget.admin.postgres.pool_max_conns = 4;
+    over_budget.youtube.pool.max_conns = 4;
+    let env = Env::default();
+    assert!(over_budget.validate(&env).is_err());
+}
+
+#[test]
+fn api_worker_profile_fixture_and_boundary_checks() {
+    let path = profile_fixture_path().to_string_lossy().into_owned();
+    assert_eq!(API_WORKER_IDENTITY.worker_ids.len(), 3);
+    let env = Env::from_pairs([("STACK_WORKER_PROFILE_FILE", path.as_str())]);
+    let profile: ApiWorkerProfile = load_api_worker_profile(&env).expect("fixture valid");
+
+    let mut yt = default_youtube_plane_config();
+    apply_source_observation_worker_profile(&mut yt, &profile);
+    yt.validate().expect("youtube default with profile valid");
+    assert_eq!(yt.graces.live_unresolvable, Duration::from_mins(10));
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bad_ret = write_mutated_profile(&dir, |doc| {
+        doc["workers"][WORKER_BOT_WEBHOOK_INBOX]["settings"]["terminal_retention_ms"] =
+            serde_json::json!(604_800_000);
+        doc["workers"][WORKER_BOT_WEBHOOK_INBOX]["executor"]["enabled"] = serde_json::json!(false);
+    });
+    let bad_env = Env::from_pairs([(
+        "STACK_WORKER_PROFILE_FILE",
+        bad_ret.to_string_lossy().into_owned(),
+    )]);
+    assert!(load_api_worker_profile(&bad_env).is_err());
+
+    let bad_outbox = write_mutated_profile(&dir, |doc| {
+        doc["workers"][WORKER_BOT_REPLY_OUTBOX]["executor"]["attempt_timeout"]["milliseconds"] =
+            serde_json::json!(120_000);
+    });
+    let outbox_env = Env::from_pairs([(
+        "STACK_WORKER_PROFILE_FILE",
+        bad_outbox.to_string_lossy().into_owned(),
+    )]);
+    assert!(load_api_worker_profile(&outbox_env).is_err());
+}
+
+#[test]
+fn youtube_plane_negative_and_production_retention_validation() {
+    let neg_env = Env::from_pairs([("YOUTUBE_PLANE_RETENTION_QUEUE_PROCESSED_DAYS", "-1")]);
+    assert!(load_youtube_plane_config(&neg_env).is_err());
+
+    let zero_env = Env::from_pairs([("YOUTUBE_PLANE_RETENTION_QUEUE_PROCESSED_DAYS", "0")]);
+    let mut zero_cfg = load_youtube_plane_config(&zero_env).expect("zero allowed in dev");
+    validate_youtube_production_retention("development", &zero_cfg).expect("dev allows zero");
+    assert!(validate_youtube_production_retention("production", &zero_cfg).is_err());
+    zero_cfg.enabled = false;
+    validate_youtube_production_retention("production", &zero_cfg)
+        .expect("disabled skips zero retention");
+}

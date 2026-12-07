@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_shared::failure::{Failure, render};
-use hololive_shared::member::Member;
+use hololive_shared::member::{Member, Roster};
 use tokio::time::Instant;
 
 use super::check::{
@@ -127,10 +128,12 @@ impl Shared {
         } else {
             None
         };
-        let members = roster.as_deref().map_or(&[][..], |roster| roster.members());
         let mut errors = Vec::new();
-        for item in &pending {
-            if let Err(error) = self.settle_rows(state, item, members).await {
+        for item in pending {
+            if let Err(error) = self
+                .settle_rows(state, &item, roster.as_ref().map(Arc::clone))
+                .await
+            {
                 errors.push(error);
             }
         }
@@ -141,12 +144,12 @@ impl Shared {
         &self,
         state: &mut RowsLoop,
         item: &PendingRows,
-        members: &[Member],
+        roster: Option<Arc<Roster>>,
     ) -> Result<(), Failure> {
         let outcome = if let Some(outcome) = state.done.get(&key(item)).cloned() {
             outcome
         } else {
-            let outcome = self.fresh_outcome(state, item, members).await?;
+            let outcome = self.fresh_outcome(state, item, roster).await?;
             state.done.insert(key(item), outcome.clone());
             outcome
         };
@@ -159,11 +162,11 @@ impl Shared {
         &self,
         state: &RowsLoop,
         item: &PendingRows,
-        members: &[Member],
+        roster: Option<Arc<Roster>>,
     ) -> Result<Outcome, Failure> {
         let deadline = Instant::now() + state.budget;
         match self
-            .extract_one(item, members, (deadline, state.translate_budget))
+            .extract_one(item, roster, (deadline, state.translate_budget))
             .await
         {
             Ok(outcome) => Ok(outcome),
@@ -220,19 +223,11 @@ impl Shared {
             })
     }
 
-    async fn extract_one(
+    async fn load_rows_inputs(
         &self,
         item: &PendingRows,
-        members: &[Member],
-        (deadline, translate_budget): (Instant, Duration),
-    ) -> Result<Outcome, Fault> {
+    ) -> Result<(Image, Vec<Term>, crate::scheduleposter::Memo), Fault> {
         let image = self.rows_image(item).await?;
-        let owner = poster_owner(&item.channel_id, members).ok_or_else(|| {
-            Fault::failed(
-                REASON_TRANSLATION_FAILED,
-                Failure::new("poster owner is not in members"),
-            )
-        })?;
         let terms = self
             .store
             .week_terms(item)
@@ -242,6 +237,23 @@ impl Shared {
             self.store.translation_memo().await.map_err(|e| {
                 Fault::store(Failure::wrap("load schedule poster translation memo", e))
             })?;
+        Ok((image, terms, memo))
+    }
+
+    async fn extract_one(
+        &self,
+        item: &PendingRows,
+        roster: Option<Arc<Roster>>,
+        (deadline, translate_budget): (Instant, Duration),
+    ) -> Result<Outcome, Fault> {
+        let (image, terms, memo) = self.load_rows_inputs(item).await?;
+        let members: &[Member] = roster.as_deref().map_or(&[], Roster::members);
+        let owner = poster_owner(&item.channel_id, members).ok_or_else(|| {
+            Fault::failed(
+                REASON_TRANSLATION_FAILED,
+                Failure::new("poster owner is not in members"),
+            )
+        })?;
         let named = name_table_members(members);
         let prompt = build_extract_prompt(item.week, &named);
         let poster = Poster {
@@ -280,8 +292,11 @@ impl Shared {
         poster: &Poster<'_>,
         deadline: Instant,
     ) -> Result<(Vec<ExtractedRow>, Vec<Row>), ExtractFailure> {
-        let once = || self.extract_once(poster, deadline);
-        let runs = tokio::join!(once(), once(), once());
+        let runs = tokio::join!(
+            self.extract_once(poster, deadline),
+            self.extract_once(poster, deadline),
+            self.extract_once(poster, deadline),
+        );
         let runs = [runs.0, runs.1, runs.2];
         let errors = || {
             runs.iter()

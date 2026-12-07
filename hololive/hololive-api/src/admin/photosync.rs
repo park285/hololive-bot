@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+#[cfg(test)]
 use std::fmt;
 use std::time::Duration;
 
@@ -45,6 +46,12 @@ impl Photos for holodex::Provider {
     }
 }
 
+impl<P: Photos + Send> Photos for std::sync::Arc<P> {
+    async fn channel_photos(&self) -> Result<HashMap<String, String>, holodex::Error> {
+        (**self).channel_photos().await
+    }
+}
+
 pub trait PhotosUpdated: Sync {
     fn photos_updated(&self, channel_ids: &[String]) -> impl Future<Output = ()> + Send;
 }
@@ -85,16 +92,49 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         if !retry::pause(&shutdown, INITIAL_SYNC_DELAY).await {
             return;
         }
-        self.sync_with_retry(&shutdown).await;
-        retry::every(&shutdown, self.interval, async || {
-            self.sync_with_retry(&shutdown).await;
-        })
-        .await;
+        self.run_loop(shutdown).await;
         tracing::info!("Photo sync service stopped");
     }
 
+    pub async fn run_owned(self, shutdown: CancellationToken) {
+        self.run(shutdown).await;
+    }
+
+    async fn run_loop(&self, shutdown: CancellationToken) {
+        let _ = self.sync_with_retry(&shutdown).await;
+        let mut ticks =
+            tokio::time::interval_at(tokio::time::Instant::now() + self.interval, self.interval);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                () = shutdown.clone().cancelled_owned() => break,
+                _ = ticks.tick() => {
+                    let _ = self.sync_with_retry(&shutdown).await;
+                }
+            }
+        }
+    }
+
     pub async fn sync_with_retry(&self, shutdown: &CancellationToken) -> Attempts {
-        retry::retried(shutdown, async || self.sync().await.map(drop)).await
+        let mut made = 0;
+        loop {
+            if shutdown.is_cancelled() {
+                return Attempts::Cancelled(made);
+            }
+            made += 1;
+            let Err(error) = self.sync().await else {
+                return Attempts::Succeeded(made);
+            };
+            if made == retry::MAX_ATTEMPTS {
+                retry::exhausted(shutdown, &error);
+                return Attempts::Exhausted(made);
+            }
+            tracing::warn!(%error, attempt = made, max_attempts = retry::MAX_ATTEMPTS, "Photo sync failed, will retry");
+            tokio::select! {
+                () = shutdown.clone().cancelled_owned() => return Attempts::Cancelled(made),
+                () = tokio::time::sleep(retry::delay(made - 1)) => {}
+            }
+        }
     }
 
     pub async fn sync(&self) -> Result<Synced, Error> {
@@ -119,10 +159,22 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         photos: &HashMap<String, String>,
         now: OffsetDateTime,
     ) -> Synced {
-        let (updated, failed) = update_each(&targets, photos, async |channel_id, url| {
-            self.members.update_photo(channel_id, url, now).await
-        })
-        .await;
+        let mut updated = Vec::with_capacity(targets.len());
+        let mut failed = 0;
+        for channel_id in &targets {
+            let Some(photo) = photos.get(channel_id) else {
+                tracing::debug!(channel_id, "No photo found for channel");
+                continue;
+            };
+            let upgraded = upgrade_resolution(photo);
+            match self.members.update_photo(channel_id, &upgraded, now).await {
+                Ok(()) => updated.push(channel_id.clone()),
+                Err(error) => {
+                    tracing::warn!(channel_id, %error, "Failed to update photo");
+                    failed += 1;
+                }
+            }
+        }
         tracing::info!(
             success = updated.len(),
             failed,
@@ -137,6 +189,7 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
     }
 }
 
+#[cfg(test)]
 async fn update_each<E: fmt::Display>(
     targets: &[String],
     photos: &HashMap<String, String>,
