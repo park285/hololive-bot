@@ -7,9 +7,7 @@ use super::super::super::column;
 use super::super::super::error::Error;
 use super::super::loaded_clock;
 use crate::youtube::model::LiveStatus;
-use crate::youtube::reconcile::live::{
-    Clock, EndEvidenceKind, EndReason, LifecycleOrigin, PendingEnd, SessionState, State,
-};
+use crate::youtube::reconcile::live::{Clock, EndReason, PendingEnd, SessionState, State};
 
 const LOAD_SESSIONS: Statement =
     Statement::asset(include_str!("../../queries/load_live_sessions.sql"));
@@ -29,7 +27,7 @@ fn vocabulary<T>(parsed: Option<T>, what: &'static str) -> Result<T, Error> {
 }
 
 pub(super) fn status(label: &str) -> Result<LiveStatus, Error> {
-    vocabulary(LiveStatus::parse(label), "live status outside vocabulary")
+    vocabulary(label.parse().ok(), "live status outside vocabulary")
 }
 
 pub(in crate::youtube::sourceobservation) fn headless(
@@ -59,7 +57,7 @@ pub(in crate::youtube::sourceobservation) fn session_row(row: &Row) -> Result<Se
     session.live_first_seen_at = column(row, 9, action)?;
     session.is_premiere = column(row, 11, action)?;
     session.lifecycle_origin = vocabulary(
-        LifecycleOrigin::parse(column(row, 12, action)?),
+        column::<&str>(row, 12, action)?.parse().ok(),
         "live session lifecycle origin outside vocabulary",
     )?;
     session.status_observed_at = column(row, 13, action)?;
@@ -88,7 +86,7 @@ fn clock(row: &Row) -> Result<Clock, Error> {
     let candidate = match (kind, observation_id) {
         (Some(kind), Some(id)) => Some((
             vocabulary(
-                EndEvidenceKind::parse(kind),
+                kind.parse().ok(),
                 "live end candidate kind outside vocabulary",
             )?,
             id,
@@ -119,12 +117,7 @@ fn head_row(row: &Row) -> Result<Head, Error> {
         status: status(column(row, 1, action)?)?,
         clock: clock(row)?,
         end_reason: reason
-            .map(|reason| {
-                vocabulary(
-                    EndReason::parse(reason),
-                    "live end reason outside vocabulary",
-                )
-            })
+            .map(|reason| vocabulary(reason.parse().ok(), "live end reason outside vocabulary"))
             .transpose()?,
         last_absence_scheduled_for: column(row, 8, action)?,
         first_absence_scheduled_for: column(row, 15, action)?,
@@ -253,7 +246,7 @@ fn pending_row(row: &Row) -> Result<PendingEnd, Error> {
         video_id: column(row, 0, action)?,
         channel_id: column(row, 1, action)?,
         kind: vocabulary(
-            EndEvidenceKind::parse(column(row, 2, action)?),
+            column::<&str>(row, 2, action)?.parse().ok(),
             "pending live end kind outside vocabulary",
         )?,
         observation_id: column(row, 3, action)?,

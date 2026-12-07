@@ -176,7 +176,7 @@ impl ItemJudge {
         let mut candidate = Candidate {
             day: Date::MIN,
             start: item.start.clone(),
-            status: RowStatus::parse(&item.status).unwrap_or(RowStatus::Planned),
+            status: item.status.parse().unwrap_or(RowStatus::Planned),
             text: fold_item_text(&item.text),
             target: None,
         };
@@ -204,7 +204,7 @@ impl ItemJudge {
         candidate: &mut Candidate,
     ) -> Option<&'static str> {
         let day = parse_date(&item.date);
-        let status = RowStatus::parse(&item.status);
+        let status = item.status.parse::<RowStatus>().ok();
         let texts = [
             item.date.as_str(),
             item.start.as_deref().unwrap_or_default(),

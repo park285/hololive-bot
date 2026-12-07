@@ -12,14 +12,14 @@ fn parse_normalizes_width_case_hash_and_spaces() {
         ("  KARAOKE ", Type::Singing),
         ("미분류", Type::Unknown),
     ] {
-        assert_eq!(Type::parse(raw), Some(want), "{raw}");
+        assert_eq!(raw.parse(), Ok(want), "{raw}");
     }
 }
 
 #[test]
 fn parse_rejects_unknown_and_bare_member_korean() {
-    assert_eq!(Type::parse("정체불명"), None);
-    assert_eq!(Type::parse("멤버"), None);
+    assert!("정체불명".parse::<Type>().is_err());
+    assert!("멤버".parse::<Type>().is_err());
     assert!(!Type::is_alias(""));
 }
 
@@ -27,7 +27,7 @@ fn parse_rejects_unknown_and_bare_member_korean() {
 fn codes_round_trip_and_labels_match_go() {
     for kind in Type::ALL {
         assert_eq!(Type::from_code(kind.code()), Some(kind));
-        assert_eq!(Type::parse(kind.code()), Some(kind));
+        assert_eq!(kind.code().parse(), Ok(kind));
     }
     assert_eq!(Type::from_code("Game"), None);
     assert_eq!(Type::News.label(), "뉴스/공지");

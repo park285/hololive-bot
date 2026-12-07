@@ -32,6 +32,10 @@ pub enum LifecycleOrigin {
     LegacyUnknown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown lifecycle origin")]
+pub struct ParseLifecycleOriginError;
+
 impl LifecycleOrigin {
     const ALL: [Self; 3] = [Self::MetadataOnly, Self::Observed, Self::LegacyUnknown];
 
@@ -42,9 +46,16 @@ impl LifecycleOrigin {
             Self::LegacyUnknown => "legacy_unknown",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|origin| origin.label() == label)
+impl std::str::FromStr for LifecycleOrigin {
+    type Err = ParseLifecycleOriginError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|origin| origin.label() == label)
+            .ok_or(ParseLifecycleOriginError)
     }
 }
 
@@ -54,6 +65,10 @@ pub enum EndEvidenceKind {
     ExplicitCancel,
     ScopedAbsence,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown end evidence kind")]
+pub struct ParseEndEvidenceKindError;
 
 impl EndEvidenceKind {
     const ALL: [Self; 3] = [Self::ExplicitEnd, Self::ExplicitCancel, Self::ScopedAbsence];
@@ -65,9 +80,16 @@ impl EndEvidenceKind {
             Self::ScopedAbsence => "SCOPED_ABSENCE",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.label() == label)
+impl std::str::FromStr for EndEvidenceKind {
+    type Err = ParseEndEvidenceKindError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.label() == label)
+            .ok_or(ParseEndEvidenceKindError)
     }
 }
 
@@ -78,6 +100,10 @@ pub enum EndReason {
     ScopedAbsence,
     UnresolvableVideo,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown end reason")]
+pub struct ParseEndReasonError;
 
 impl EndReason {
     const ALL: [Self; 4] = [
@@ -95,9 +121,16 @@ impl EndReason {
             Self::UnresolvableVideo => "UNRESOLVABLE_VIDEO",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|reason| reason.label() == label)
+impl std::str::FromStr for EndReason {
+    type Err = ParseEndReasonError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|reason| reason.label() == label)
+            .ok_or(ParseEndReasonError)
     }
 }
 

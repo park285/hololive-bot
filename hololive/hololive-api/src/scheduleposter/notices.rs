@@ -39,7 +39,7 @@ impl Store {
         let post_id: i64 = c.get(4)?;
         Ok(Some(Notice {
             id: c.get(0)?,
-            kind: c.parsed(1, NoticeKind::parse)?,
+            kind: c.parsed(1)?,
             poster_id: c.get(2)?,
             channel_id: c.get(3)?,
             post_id: (post_id != 0).then_some(post_id),

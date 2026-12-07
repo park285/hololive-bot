@@ -123,7 +123,7 @@ async fn audits(pool: &Pool) -> Vec<AuditRow> {
 }
 
 fn id(raw: &str) -> DeliveryId {
-    DeliveryId::parse(raw).expect("id")
+    raw.parse().expect("id")
 }
 
 fn replay(detail: &Detail, addressed: &str) -> Result<Replay, Error> {

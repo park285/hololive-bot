@@ -10,7 +10,7 @@ use super::sql::{
 };
 use super::types::{
     AutoConfirm, Candidate, ChangeTarget, CommunityScan, ManualUpload, Poster, ReviewCandidate,
-    ReviewRequestReason, ReviewStatus, Reviewer, RowsStatus, Summary, ThumbnailCandidate, Week,
+    ReviewRequestReason, ReviewStatus, Reviewer, Summary, ThumbnailCandidate, Week,
 };
 use super::{Error, Store, begin, db, finish, list_limit, mutation_outcome};
 
@@ -459,7 +459,7 @@ pub(super) fn poster(row: &Row) -> Result<Poster, Error> {
             posted_at: c.get(5)?,
             text_excerpt: c.get(6)?,
         },
-        review_status: c.parsed(7, ReviewStatus::parse)?,
+        review_status: c.parsed(7)?,
         week,
         reviewed_at: c.get(10)?,
         revision: c.get(11)?,
@@ -467,7 +467,7 @@ pub(super) fn poster(row: &Row) -> Result<Poster, Error> {
         updated_at: c.get(13)?,
         reviewed_by: optional(14)?
             .map(|text| {
-                Reviewer::parse(&text).ok_or(Error::Corrupt {
+                text.parse().map_err(|_| Error::Corrupt {
                     what: ACTION,
                     value: text,
                 })
@@ -475,13 +475,13 @@ pub(super) fn poster(row: &Row) -> Result<Poster, Error> {
             .transpose()?,
         review_request_reason: optional(15)?
             .map(|text| {
-                ReviewRequestReason::parse(&text).ok_or(Error::Corrupt {
+                text.parse().map_err(|_| Error::Corrupt {
                     what: ACTION,
                     value: text,
                 })
             })
             .transpose()?,
-        rows_status: c.parsed(16, RowsStatus::parse)?,
+        rows_status: c.parsed(16)?,
         rows_error: c.get(17)?,
         rows_extracted_at: c.get(18)?,
         rows_count: c.get(19)?,

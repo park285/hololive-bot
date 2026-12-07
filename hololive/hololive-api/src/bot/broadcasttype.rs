@@ -85,6 +85,10 @@ const ALIASES: [(&str, Type); 64] = [
     ("미분류", Type::Unknown),
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown broadcast type")]
+pub struct ParseTypeError;
+
 impl Type {
     pub const ALL: [Self; 11] = [
         Self::Game,
@@ -136,16 +140,21 @@ impl Type {
         }
     }
 
-    pub fn parse(raw: &str) -> Option<Self> {
+    pub fn is_alias(raw: &str) -> bool {
+        raw.parse::<Self>().is_ok()
+    }
+}
+
+impl std::str::FromStr for Type {
+    type Err = ParseTypeError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
         let token = normalize_token(raw);
         ALIASES
             .iter()
             .find(|(alias, _)| *alias == token)
             .map(|&(_, kind)| kind)
-    }
-
-    pub fn is_alias(raw: &str) -> bool {
-        Self::parse(raw).is_some()
+            .ok_or(ParseTypeError)
     }
 }
 

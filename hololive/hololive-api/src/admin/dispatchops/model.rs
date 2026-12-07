@@ -24,6 +24,10 @@ pub enum Status {
     Cancelled,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown dispatch status")]
+pub struct ParseStatusError;
+
 impl Status {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -37,8 +41,12 @@ impl Status {
             Self::Cancelled => "cancelled",
         }
     }
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
+impl std::str::FromStr for Status {
+    type Err = ParseStatusError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         [
             Self::Pending,
             Self::Retry,
@@ -51,6 +59,7 @@ impl Status {
         ]
         .into_iter()
         .find(|status| status.as_str() == value)
+        .ok_or(ParseStatusError)
     }
 }
 
@@ -58,17 +67,21 @@ impl Status {
 pub struct DeliveryId(i64);
 
 impl DeliveryId {
-    pub fn parse(value: &str) -> Result<Self, Error> {
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl std::str::FromStr for DeliveryId {
+    type Err = Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         value
             .parse::<i64>()
             .ok()
             .filter(|id| *id > 0 && id.to_string() == value)
             .map(Self)
             .ok_or(Error::InvalidInput)
-    }
-
-    pub const fn get(self) -> i64 {
-        self.0
     }
 }
 
@@ -139,7 +152,7 @@ impl Filter {
     pub fn parse(input: FilterInput) -> Result<Self, Error> {
         let status = match input.status.as_str() {
             "" => None,
-            raw => Some(Status::parse(raw).ok_or(Error::InvalidInput)?),
+            raw => Some(raw.parse().map_err(|_| Error::InvalidInput)?),
         };
         let texts = [
             (&input.room_id, 100),
@@ -153,7 +166,7 @@ impl Filter {
         }
         let before = match input.before_id.as_str() {
             "" => None,
-            raw => Some(DeliveryId::parse(raw)?),
+            raw => Some(raw.parse()?),
         };
         Ok(Self {
             status,
@@ -349,7 +362,7 @@ fn targets(revisions: &[Revision], addressed: DeliveryId) -> Result<Vec<Target>,
     }
     let mut targets: Vec<Target> = Vec::with_capacity(revisions.len());
     for revision in revisions {
-        let id = DeliveryId::parse(&revision.id)?;
+        let id = revision.id.parse()?;
         let at = revision.updated_at;
         if at.is_zero() || at.get().year() < 1 || targets.iter().any(|seen| seen.id == id) {
             return Err(Error::InvalidInput);

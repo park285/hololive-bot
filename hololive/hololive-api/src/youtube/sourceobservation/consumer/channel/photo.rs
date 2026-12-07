@@ -25,7 +25,9 @@ const PERSIST_PRODUCT: Statement =
 const SCAN_HEAD: &str = "scan channel photo head";
 
 fn kind(label: &str) -> Result<PhotoKind, Error> {
-    PhotoKind::parse(label).ok_or(Error::Inconsistent("channel photo kind outside vocabulary"))
+    label
+        .parse()
+        .map_err(|_| Error::Inconsistent("channel photo kind outside vocabulary"))
 }
 
 fn dimension(value: i64) -> Result<i32, Error> {

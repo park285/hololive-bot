@@ -11,7 +11,7 @@ use super::super::observation::Observation;
 use super::super::types::Reconciled;
 use super::decode;
 use super::live::{headless, lock_subject, session_row, write_session};
-use crate::youtube::model::{LiveStatus, system_time};
+use crate::youtube::model::system_time;
 use crate::youtube::reconcile::live::SessionState;
 use crate::youtube::reconcile::schedule::{self, Decision, Evidence, Item, Session, State};
 
@@ -152,8 +152,9 @@ async fn load_heads(
         .map_err(Error::query("load schedule head statuses"))?;
     for row in &rows {
         let video_id: String = column(row, 0, "scan schedule head status")?;
-        let status = LiveStatus::parse(column(row, 1, "scan schedule head status")?)
-            .ok_or(Error::Inconsistent("live status outside vocabulary"))?;
+        let status = column::<&str>(row, 1, "scan schedule head status")?
+            .parse()
+            .map_err(|_| Error::Inconsistent("live status outside vocabulary"))?;
         state.sessions.insert(
             video_id.clone(),
             Session {

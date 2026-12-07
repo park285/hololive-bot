@@ -74,6 +74,10 @@ pub enum ThinkingLevel {
     High,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown thinking level")]
+pub struct ParseThinkingLevelError;
+
 impl ThinkingLevel {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -83,14 +87,18 @@ impl ThinkingLevel {
             Self::High => "HIGH",
         }
     }
+}
 
-    fn parse(value: &str) -> Option<Self> {
+impl std::str::FromStr for ThinkingLevel {
+    type Err = ParseThinkingLevelError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "MINIMAL" => Some(Self::Minimal),
-            "LOW" => Some(Self::Low),
-            "MEDIUM" => Some(Self::Medium),
-            "HIGH" => Some(Self::High),
-            _ => None,
+            "MINIMAL" => Ok(Self::Minimal),
+            "LOW" => Ok(Self::Low),
+            "MEDIUM" => Ok(Self::Medium),
+            "HIGH" => Ok(Self::High),
+            _ => Err(ParseThinkingLevelError),
         }
     }
 }
@@ -270,7 +278,7 @@ struct RawConfig {
 
 impl RawStage {
     fn validate(self, stage: &str) -> Result<RowStageConfig, ConfigError> {
-        let thinking_level = ThinkingLevel::parse(&self.thinking_level).ok_or_else(|| {
+        let thinking_level: ThinkingLevel = self.thinking_level.parse().map_err(|_| {
             invalid(format!(
                 "schedule poster rows.{stage} thinking_level must be MINIMAL, LOW, MEDIUM or HIGH"
             ))
