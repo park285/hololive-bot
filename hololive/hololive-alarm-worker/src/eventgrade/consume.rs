@@ -9,6 +9,7 @@ use hololive_shared::contracts::eventgrade::{
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Tx};
 
 use super::observation::{self, Border, Rejected};
+use thiserror::Error;
 
 #[cfg(test)]
 mod tests;
@@ -89,34 +90,12 @@ impl fmt::Display for Stop {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum ConsumeError {
-    Db(postgres::Error),
+    #[error("consume event grade observations: {0}")]
+    Db(#[from] postgres::Error),
+    #[error("event grade consumer offset moved concurrently")]
     OffsetMoved,
-}
-
-impl fmt::Display for ConsumeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(error) => write!(f, "consume event grade observations: {error}"),
-            Self::OffsetMoved => f.write_str("event grade consumer offset moved concurrently"),
-        }
-    }
-}
-
-impl std::error::Error for ConsumeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db(error) => Some(error),
-            Self::OffsetMoved => None,
-        }
-    }
-}
-
-impl From<postgres::Error> for ConsumeError {
-    fn from(error: postgres::Error) -> Self {
-        Self::Db(error)
-    }
 }
 
 struct Observation {

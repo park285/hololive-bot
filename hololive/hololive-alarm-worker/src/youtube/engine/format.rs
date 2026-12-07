@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::fmt;
+
+use thiserror::Error;
 
 use hololive_shared::contracts::youtube::{Community, OutboxKind, Video};
 use hololive_shared::mekparkhost;
@@ -23,43 +24,24 @@ pub struct Message {
     pub rich: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum FormatError {
+    #[error("unmarshal {kind} payload: {source}")]
     Payload {
         kind: OutboxKind,
+        #[source]
         source: serde_json::Error,
     },
-    MemberName(postgres::Error),
+    #[error("get member name: {0}")]
+    MemberName(#[source] postgres::Error),
+    #[error("message strings missing required entries: misc/vtuber_fallback")]
     FallbackMissing,
+    #[error("get member name: lookup failed for this channel")]
     NameUnavailable,
-    Template(template::Error),
+    #[error("render template: {0}")]
+    Template(#[source] template::Error),
+    #[error("no items to format")]
     Empty,
-}
-
-impl fmt::Display for FormatError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Payload { kind, source } => write!(f, "unmarshal {kind} payload: {source}"),
-            Self::MemberName(error) => write!(f, "get member name: {error}"),
-            Self::FallbackMissing => {
-                f.write_str("message strings missing required entries: misc/vtuber_fallback")
-            }
-            Self::NameUnavailable => f.write_str("get member name: lookup failed for this channel"),
-            Self::Template(error) => write!(f, "render template: {error}"),
-            Self::Empty => f.write_str("no items to format"),
-        }
-    }
-}
-
-impl std::error::Error for FormatError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Payload { source, .. } => Some(source),
-            Self::MemberName(error) => Some(error),
-            Self::Template(error) => Some(error),
-            Self::FallbackMissing | Self::NameUnavailable | Self::Empty => None,
-        }
-    }
 }
 
 const fn post_key(kind: OutboxKind) -> TemplateKey {

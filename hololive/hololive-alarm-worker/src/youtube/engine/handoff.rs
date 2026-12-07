@@ -1,8 +1,8 @@
-use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hololive_shared::iris::Decision;
+use thiserror::Error;
 
 use super::metrics::Metrics;
 use crate::handoff::{Claims, Due, Ledger, LedgerError, Settlement};
@@ -32,41 +32,32 @@ impl Handoffs {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{}", self.display_text())]
 pub enum HandoffError {
-    Store(StoreError),
-    Apply(ApplyError),
+    Store(#[source] StoreError),
+    Apply(#[source] ApplyError),
     NotApplied(ApplyOutcome),
     TimedOut,
 }
 
-impl fmt::Display for HandoffError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl HandoffError {
+    fn display_text(&self) -> String {
         match self {
             Self::Store(StoreError::Fence(_))
             | Self::Apply(ApplyError {
                 error: StoreError::Fence(_),
                 ..
-            }) => f.write_str(FENCE_MISS),
+            }) => String::from(FENCE_MISS),
             Self::Store(StoreError::HandoffClosed(_))
             | Self::Apply(ApplyError {
                 error: StoreError::HandoffClosed(_),
                 ..
-            }) => f.write_str(CHECK_CLOSED),
-            Self::Store(error) => error.fmt(f),
-            Self::Apply(error) => error.fmt(f),
-            Self::NotApplied(outcome) => write!(f, "outcome {}", outcome.label()),
-            Self::TimedOut => f.write_str("youtube delivery handoff settlement deadline exceeded"),
-        }
-    }
-}
-
-impl std::error::Error for HandoffError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Store(error) => Some(error),
-            Self::Apply(error) => Some(error),
-            Self::NotApplied(_) | Self::TimedOut => None,
+            }) => String::from(CHECK_CLOSED),
+            Self::Store(error) => error.to_string(),
+            Self::Apply(error) => error.to_string(),
+            Self::NotApplied(outcome) => format!("outcome {}", outcome.label()),
+            Self::TimedOut => String::from("youtube delivery handoff settlement deadline exceeded"),
         }
     }
 }

@@ -1,5 +1,7 @@
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::Write as _;
+
+use thiserror::Error;
 
 #[cfg(test)]
 mod tests;
@@ -90,7 +92,14 @@ pub struct RowMiss {
     pub status: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error(
+    "{}: send fence miss: applied {} of {}: {}",
+    self.action,
+    self.applied,
+    self.expected,
+    self.format_rows()
+)]
 pub struct FenceMiss {
     pub action: &'static str,
     pub expected: usize,
@@ -110,29 +119,21 @@ impl FenceMiss {
     pub fn only_missing(&self) -> bool {
         self.rows.iter().all(|row| row.reason == Reason::Missing)
     }
-}
 
-impl fmt::Display for FenceMiss {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}: send fence miss: applied {} of {}: ",
-            self.action, self.applied, self.expected
-        )?;
+    fn format_rows(&self) -> String {
+        let mut out = String::new();
         for (index, row) in self.rows.iter().enumerate() {
             if index > 0 {
-                f.write_str(", ")?;
+                out.push_str(", ");
             }
-            write!(f, "{}={}", row.id, row.reason.label())?;
+            let _ = write!(out, "{}={}", row.id, row.reason.label());
             if !row.status.is_empty() {
-                write!(f, "({})", row.status)?;
+                let _ = write!(out, "({})", row.status);
             }
         }
-        Ok(())
+        out
     }
 }
-
-impl std::error::Error for FenceMiss {}
 
 pub fn check(
     action: &'static str,

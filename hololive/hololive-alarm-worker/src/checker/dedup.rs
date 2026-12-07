@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
 use hololive_shared::privacylog::pseudonym;
 use hololive_shared::rfc3339::{self, Timestamp};
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use time::{Duration, OffsetDateTime, UtcOffset};
 
 use super::policy::schedule_change_message;
@@ -32,45 +32,28 @@ pub trait Hashes: Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), KvError>> + Send;
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum DedupError {
+    #[error("dedup claim setnx: claim_key_token={}: {source}", pseudonym(key))]
     Claim {
         key: String,
+        #[source]
         source: KvError,
     },
+    #[error("{operation}: {source}")]
     Store {
         operation: &'static str,
+        #[source]
         source: KvError,
     },
+    #[error("{operation}: {source}")]
     Decode {
         operation: &'static str,
+        #[source]
         source: serde_json::Error,
     },
-    Encode(serde_json::Error),
-}
-
-impl fmt::Display for DedupError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Claim { key, source } => write!(
-                f,
-                "dedup claim setnx: claim_key_token={}: {source}",
-                pseudonym(key)
-            ),
-            Self::Store { operation, source } => write!(f, "{operation}: {source}"),
-            Self::Decode { operation, source } => write!(f, "{operation}: {source}"),
-            Self::Encode(source) => write!(f, "encode dedup marker: {source}"),
-        }
-    }
-}
-
-impl std::error::Error for DedupError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Claim { source, .. } | Self::Store { source, .. } => Some(source),
-            Self::Decode { source, .. } | Self::Encode(source) => Some(source),
-        }
-    }
+    #[error("encode dedup marker: {0}")]
+    Encode(#[source] serde_json::Error),
 }
 
 fn store(operation: &'static str) -> impl FnOnce(KvError) -> DedupError {

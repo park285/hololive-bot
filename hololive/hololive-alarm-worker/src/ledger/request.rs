@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::time::Duration;
 
 use hololive_shared::postgres::{Json, Querier, Row, Statement, ToSql};
@@ -32,12 +33,20 @@ impl Route {
             Self::RichText => "richtext",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown send request route")]
+pub struct ParseRouteError;
+
+impl FromStr for Route {
+    type Err = ParseRouteError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
         match label {
-            "text" => Some(Self::Text),
-            "richtext" => Some(Self::RichText),
-            _ => None,
+            "text" => Ok(Self::Text),
+            "richtext" => Ok(Self::RichText),
+            _ => Err(ParseRouteError),
         }
     }
 }
@@ -89,7 +98,7 @@ impl Locked {
         if self.body_hash.is_empty() {
             return Ok(None);
         }
-        let route = Route::parse(&self.route).ok_or_else(|| {
+        let route = self.route.parse().map_err(|_| {
             Error::Inconsistent(format!("unknown send request route {:?}", self.route))
         })?;
         Ok(Some(SendRequest {

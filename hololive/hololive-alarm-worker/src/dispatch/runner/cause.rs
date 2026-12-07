@@ -1,5 +1,6 @@
-use std::fmt;
 use std::time::Duration;
+
+use thiserror::Error;
 
 use hololive_shared::iris::{Outcome, SendError};
 use hololive_shared::postgres;
@@ -17,15 +18,22 @@ const CODE_PG: &str = "pg";
 pub(super) const CODE_UNKNOWN: &str = "unknown";
 const NOT_ADMITTED_RETRYABLE: [u16; 3] = [429, 502, 503];
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub(super) enum Cause {
+    #[error("{0}")]
     Invalid(&'static str),
+    #[error("alarm dispatch stored send unit room differs from the claimed group")]
     RoomMismatch,
-    Render(render::Error),
-    Ledger(&'static str, ledger::Error),
+    #[error("render request: {0}")]
+    Render(#[source] render::Error),
+    #[error("{0}: {1}")]
+    Ledger(&'static str, #[source] ledger::Error),
+    #[error("context canceled")]
     Canceled,
+    #[error("send prepared alarm request: context deadline exceeded")]
     Timeout,
-    Send(SendError),
+    #[error("send prepared alarm request: {0}")]
+    Send(#[source] SendError),
 }
 
 impl Cause {
@@ -92,33 +100,6 @@ impl Cause {
         match self {
             Self::Send(SendError::Iris(error)) => Some(error.http_error()?.status()),
             _ => None,
-        }
-    }
-}
-
-impl fmt::Display for Cause {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(reason) => f.write_str(reason),
-            Self::RoomMismatch => {
-                f.write_str("alarm dispatch stored send unit room differs from the claimed group")
-            }
-            Self::Render(error) => write!(f, "render request: {error}"),
-            Self::Ledger(step, error) => write!(f, "{step}: {error}"),
-            Self::Canceled => f.write_str("context canceled"),
-            Self::Timeout => f.write_str("send prepared alarm request: context deadline exceeded"),
-            Self::Send(error) => write!(f, "send prepared alarm request: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for Cause {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Render(error) => Some(error),
-            Self::Ledger(_, error) => Some(error),
-            Self::Send(error) => Some(error),
-            Self::Invalid(_) | Self::RoomMismatch | Self::Canceled | Self::Timeout => None,
         }
     }
 }

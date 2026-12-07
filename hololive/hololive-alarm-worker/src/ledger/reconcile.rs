@@ -1,4 +1,3 @@
-use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -30,61 +29,27 @@ impl<K> Reconciled<K> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Unreleased {
+    #[error(transparent)]
     Kv(KvError),
+    #[error("release timed out after {RELEASE_TIMEOUT:?}")]
     TimedOut,
-    Aborted(JoinError),
+    #[error("release task ended: {0}")]
+    Aborted(#[source] JoinError),
 }
 
-impl fmt::Display for Unreleased {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Kv(error) => fmt::Display::fmt(error, f),
-            Self::TimedOut => write!(f, "release timed out after {RELEASE_TIMEOUT:?}"),
-            Self::Aborted(error) => write!(f, "release task ended: {error}"),
-        }
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ReconcileError {
-    Ledger(Error),
-    Unreleased(Unreleased),
-}
-
-impl fmt::Display for ReconcileError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Ledger(error) => fmt::Display::fmt(error, f),
-            Self::Unreleased(error) => write!(
-                f,
-                "handoff dlq committed but claim keys not released: {error}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for ReconcileError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Ledger(error) => Some(error),
-            Self::Unreleased(Unreleased::Kv(error)) => Some(error),
-            Self::Unreleased(Unreleased::Aborted(error)) => Some(error),
-            Self::Unreleased(Unreleased::TimedOut) => None,
-        }
-    }
+    #[error("{0}")]
+    Ledger(#[from] Error),
+    #[error("handoff dlq committed but claim keys not released: {0}")]
+    Unreleased(#[source] Unreleased),
 }
 
 impl LedgerError for ReconcileError {
     fn rechecked(&self) -> bool {
         matches!(self, Self::Ledger(_))
-    }
-}
-
-impl From<Error> for ReconcileError {
-    fn from(error: Error) -> Self {
-        Self::Ledger(error)
     }
 }
 

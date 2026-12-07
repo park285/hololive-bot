@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{self, FromSql, Lease, Pool, Row, Statement, Template};
+use thiserror::Error;
 
 use super::fence::FenceMiss;
 use super::lifecycle::{DecisionError, RetryPolicy};
@@ -61,73 +62,45 @@ pub struct Config {
     pub logical_group_limit: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum StoreError {
-    Db(postgres::Error),
-    Commit(postgres::Error),
-    Decode {
-        column: &'static str,
-        value: String,
-    },
+    #[error("youtube delivery store: {0}")]
+    Db(#[source] postgres::Error),
+    #[error("youtube delivery store: commit response: {0}")]
+    Commit(#[source] postgres::Error),
+    #[error("youtube delivery store: unexpected {column} {value:?}")]
+    Decode { column: &'static str, value: String },
+    #[error("youtube delivery store: {0}")]
     Config(&'static str),
+    #[error("youtube delivery store: {0}")]
     Invalid(String),
-    Fence(FenceMiss),
+    #[error("{0}")]
+    Fence(#[source] FenceMiss),
+    #[error("{action} conflict: {detail}")]
     Conflict {
         action: &'static str,
         detail: String,
     },
+    #[error("{action} missing: {detail}")]
     Missing {
         action: &'static str,
         detail: String,
     },
+    #[error("{action} atomicity breach: {detail}")]
     Atomicity {
         action: &'static str,
         detail: String,
     },
-    Identity(IdentityError),
-    Decision(DecisionError),
+    #[error("{0}")]
+    Identity(#[source] IdentityError),
+    #[error("evaluate lifecycle decision: {0}")]
+    Decision(#[source] DecisionError),
+    #[error("send request {0}: message hash mismatch")]
     MessageHashMismatch(String),
+    #[error("send request generations exhausted")]
     GenerationExhausted,
-    HandoffClosed(FenceMiss),
-}
-
-impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(error) => write!(f, "youtube delivery store: {error}"),
-            Self::Commit(error) => write!(f, "youtube delivery store: commit response: {error}"),
-            Self::Decode { column, value } => {
-                write!(f, "youtube delivery store: unexpected {column} {value:?}")
-            }
-            Self::Config(detail) => write!(f, "youtube delivery store: {detail}"),
-            Self::Invalid(detail) => write!(f, "youtube delivery store: {detail}"),
-            Self::Fence(miss) => miss.fmt(f),
-            Self::Conflict { action, detail } => write!(f, "{action} conflict: {detail}"),
-            Self::Missing { action, detail } => write!(f, "{action} missing: {detail}"),
-            Self::Atomicity { action, detail } => write!(f, "{action} atomicity breach: {detail}"),
-            Self::Identity(error) => error.fmt(f),
-            Self::Decision(error) => write!(f, "evaluate lifecycle decision: {error}"),
-            Self::MessageHashMismatch(base) => {
-                write!(f, "send request {base}: message hash mismatch")
-            }
-            Self::GenerationExhausted => f.write_str("send request generations exhausted"),
-            Self::HandoffClosed(miss) => {
-                write!(f, "youtube handoff check closed without transition: {miss}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for StoreError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db(error) | Self::Commit(error) => Some(error),
-            Self::Fence(miss) | Self::HandoffClosed(miss) => Some(miss),
-            Self::Identity(error) => Some(error),
-            Self::Decision(error) => Some(error),
-            _ => None,
-        }
-    }
+    #[error("youtube handoff check closed without transition: {0}")]
+    HandoffClosed(#[source] FenceMiss),
 }
 
 impl From<postgres::Error> for StoreError {
@@ -216,7 +189,9 @@ impl Delivery {
             id: column(row, 0)?,
             outbox_id: column(row, 1)?,
             room_id: column(row, 2)?,
-            status: parsed(row, 3, "delivery status", DeliveryStatus::parse)?,
+            status: parsed(row, 3, "delivery status", |s| {
+                s.parse::<DeliveryStatus>().ok()
+            })?,
             attempt_count: column(row, 4)?,
             next_attempt_at: column(row, 5)?,
             created_at: column(row, 6)?,
@@ -253,7 +228,7 @@ impl Outbox {
             channel_id: column(row, 2)?,
             content_id: column(row, 3)?,
             payload: column(row, 4)?,
-            status: parsed(row, 5, "outbox status", OutboxStatus::parse)?,
+            status: parsed(row, 5, "outbox status", |s| s.parse::<OutboxStatus>().ok())?,
             attempt_count: column(row, 6)?,
             next_attempt_at: column(row, 7)?,
             created_at: column(row, 8)?,
