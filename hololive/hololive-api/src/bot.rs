@@ -5,6 +5,7 @@ pub mod command;
 pub mod durability;
 pub mod durableadmin;
 pub mod formatter;
+pub mod handlers;
 pub mod imagehost;
 pub mod livequery;
 pub mod matcher;
