@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt;
 use std::time::Duration;
 
 use hololive_shared::failure::Failure;
@@ -43,10 +42,13 @@ const POST_KINDS: [(PostKind, &str); 5] = [
     ),
 ];
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum JudgeError {
-    Unjudgeable(Failure),
-    Unavailable(Failure),
+    #[error("schedule poster candidate cannot be judged")]
+    Unjudgeable(#[source] Failure),
+    #[error("schedule poster auto review is unavailable")]
+    Unavailable(#[source] Failure),
+    #[error(transparent)]
     Other(Failure),
 }
 
@@ -57,25 +59,6 @@ impl JudgeError {
 
     pub(super) const fn unavailable(&self) -> bool {
         matches!(self, Self::Unavailable(_))
-    }
-}
-
-impl fmt::Display for JudgeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unjudgeable(_) => f.write_str("schedule poster candidate cannot be judged"),
-            Self::Unavailable(_) => f.write_str("schedule poster auto review is unavailable"),
-            Self::Other(failure) => failure.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for JudgeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unjudgeable(failure) | Self::Unavailable(failure) => Some(failure),
-            Self::Other(failure) => failure.source(),
-        }
     }
 }
 
@@ -92,36 +75,16 @@ impl Scores {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum ClassifyError {
-    Blocked(Failure),
-    BadAnswer(Failure),
-    ServiceFailed(gemini::Error),
-    Unknown(gemini::Error),
-}
-
-impl fmt::Display for ClassifyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Blocked(_) => f.write_str("schedule poster post failed: blocked"),
-            Self::BadAnswer(_) => f.write_str("schedule poster post failed: bad_answer"),
-            Self::ServiceFailed(_) => {
-                f.write_str("schedule poster change detection service failed: classify post")
-            }
-            Self::Unknown(_) => {
-                f.write_str("schedule poster change outcome is unknown: classify post")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ClassifyError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Blocked(failure) | Self::BadAnswer(failure) => Some(failure),
-            Self::ServiceFailed(error) | Self::Unknown(error) => Some(error),
-        }
-    }
+    #[error("schedule poster post failed: blocked")]
+    Blocked(#[source] Failure),
+    #[error("schedule poster post failed: bad_answer")]
+    BadAnswer(#[source] Failure),
+    #[error("schedule poster change detection service failed: classify post")]
+    ServiceFailed(#[source] gemini::Error),
+    #[error("schedule poster change outcome is unknown: classify post")]
+    Unknown(#[source] gemini::Error),
 }
 
 #[derive(Default, Deserialize)]

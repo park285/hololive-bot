@@ -1,6 +1,4 @@
 use std::collections::{BTreeMap, HashMap};
-use std::error::Error;
-use std::fmt;
 use std::time::SystemTime;
 
 use hololive_shared::contracts::sourceobservation::Provider;
@@ -59,20 +57,11 @@ pub struct Decision {
     pub applications: Vec<Application>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReduceError {
+    #[error("schedule reducer received empty group key")]
     EmptyGroupKey,
 }
-
-impl fmt::Display for ReduceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyGroupKey => formatter.write_str("schedule reducer received empty group key"),
-        }
-    }
-}
-
-impl Error for ReduceError {}
 
 pub fn item_identity(provider: Provider, item: &Item) -> String {
     if item.video_id.is_empty() {

@@ -2,7 +2,6 @@ mod flight;
 mod key;
 mod prewarm;
 
-use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,32 +30,16 @@ pub(super) use key::{CalendarKey, unique_photo_urls};
 pub const CACHE_LIMITS: (usize, usize) = (64, 32 << 20);
 pub const CACHE_TTL: Duration = Duration::from_hours(30 * 24);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum CalendarError {
+    #[error("calendar album render request: month {0}")]
     InvalidMonth(u8),
-    Draw(Arc<calendar::RenderError>),
+    #[error("render calendar album")]
+    Draw(#[source] Arc<calendar::RenderError>),
+    #[error("render calendar album: panicked")]
     Panicked,
+    #[error("await calendar render: abandoned")]
     Abandoned,
-}
-
-impl fmt::Display for CalendarError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidMonth(month) => write!(f, "calendar album render request: month {month}"),
-            Self::Draw(_) => f.write_str("render calendar album"),
-            Self::Panicked => f.write_str("render calendar album: panicked"),
-            Self::Abandoned => f.write_str("await calendar render: abandoned"),
-        }
-    }
-}
-
-impl std::error::Error for CalendarError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Draw(e) => Some(e.as_ref()),
-            _ => None,
-        }
-    }
 }
 
 pub struct CalendarConfig {

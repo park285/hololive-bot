@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
@@ -47,37 +46,20 @@ static LOCATION: LazyLock<Regex> = LazyLock::new(|| pattern("^[a-z0-9-]{1,40}$")
 static MODEL: LazyLock<Regex> = LazyLock::new(|| pattern("^[a-z0-9][a-z0-9.-]{0,79}$"));
 pub(super) static VIDEO_ID: LazyLock<Regex> = LazyLock::new(|| pattern("^[A-Za-z0-9_-]{11}$"));
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
+    #[error("schedule poster collection disabled")]
     Disabled,
+    #[error("schedule poster config path must be absolute")]
     NotAbsolute,
-    Open(io::Error),
+    #[error("open schedule poster config")]
+    Open(#[source] io::Error),
+    #[error("read schedule poster config failed or too large")]
     Read,
-    InvalidJson(serde_json::Error),
+    #[error("invalid schedule poster config JSON")]
+    InvalidJson(#[source] serde_json::Error),
+    #[error("{0}")]
     Invalid(String),
-}
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Disabled => f.write_str("schedule poster collection disabled"),
-            Self::NotAbsolute => f.write_str("schedule poster config path must be absolute"),
-            Self::Open(_) => f.write_str("open schedule poster config"),
-            Self::Read => f.write_str("read schedule poster config failed or too large"),
-            Self::InvalidJson(_) => f.write_str("invalid schedule poster config JSON"),
-            Self::Invalid(message) => f.write_str(message),
-        }
-    }
-}
-
-impl std::error::Error for ConfigError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Open(error) => Some(error),
-            Self::InvalidJson(error) => Some(error),
-            _ => None,
-        }
-    }
 }
 
 fn invalid(message: impl Into<String>) -> ConfigError {

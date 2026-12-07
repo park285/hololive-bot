@@ -3,7 +3,6 @@ mod flight;
 mod key;
 mod prewarm;
 
-use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,48 +33,27 @@ pub const CACHE_LIMITS: (usize, usize) = (128, 64 << 20);
 pub const CACHE_TTL: Duration = Duration::from_hours(7 * 24);
 pub(super) const DRAW_BUDGET: Duration = Duration::from_secs(12);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum ScheduleError {
+    #[error("invalid schedule card: highlight post ids must be positive, got {0:?}")]
     InvalidHighlight(Vec<i64>),
+    #[error("schedule exceeds image budget")]
     Budget,
+    #[error("render schedule card: deadline exceeded")]
     Timeout,
-    Draw(Arc<schedulecard::RenderError>),
+    #[error("draw schedule card")]
+    Draw(#[source] Arc<schedulecard::RenderError>),
+    #[error("draw schedule card: missing image page")]
     MissingPage,
+    #[error("run shared schedule card render: panicked")]
     Panicked,
+    #[error("wait for schedule card: abandoned")]
     Abandoned,
 }
 
 impl ScheduleError {
     pub const fn is_budget(&self) -> bool {
         matches!(self, Self::Budget)
-    }
-}
-
-impl fmt::Display for ScheduleError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidHighlight(ids) => {
-                write!(
-                    f,
-                    "invalid schedule card: highlight post ids must be positive, got {ids:?}"
-                )
-            }
-            Self::Budget => f.write_str("schedule exceeds image budget"),
-            Self::Timeout => f.write_str("render schedule card: deadline exceeded"),
-            Self::Draw(_) => f.write_str("draw schedule card"),
-            Self::MissingPage => f.write_str("draw schedule card: missing image page"),
-            Self::Panicked => f.write_str("run shared schedule card render: panicked"),
-            Self::Abandoned => f.write_str("wait for schedule card: abandoned"),
-        }
-    }
-}
-
-impl std::error::Error for ScheduleError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Draw(e) => Some(e.as_ref()),
-            _ => None,
-        }
     }
 }
 

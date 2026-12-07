@@ -1,5 +1,3 @@
-use std::fmt;
-
 use super::check::warning;
 use super::extracted::ExtractedRow;
 use super::text::{clip, fields, fold, is_word, nfkc};
@@ -13,16 +11,9 @@ mod tests;
 pub(super) const EXTRACT_RUNS: usize = 3;
 pub(super) const EXTRACT_QUORUM: usize = 2;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("extract runs share no schedule row")]
 pub(super) struct NoSharedRow;
-
-impl fmt::Display for NoSharedRow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("extract runs share no schedule row")
-    }
-}
-
-impl std::error::Error for NoSharedRow {}
 
 struct Slot<'a> {
     first_run: usize,

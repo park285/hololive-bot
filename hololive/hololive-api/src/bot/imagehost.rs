@@ -1,7 +1,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::net::IpAddr;
 
 use reqwest::Url;
@@ -33,32 +32,23 @@ pub const THUMBNAIL_HOSTS: Policy = Policy {
     suffixes: &[".ytimg.com", ".ggpht.com"],
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum UrlError {
+    #[error("parse image url")]
     Parse,
+    #[error("image url scheme {0:?} is not allowed")]
     Scheme(String),
+    #[error("image url must not carry userinfo")]
     Userinfo,
+    #[error("image url port \"{0}\" is not allowed")]
     Port(u16),
+    #[error("image url host is empty")]
     EmptyHost,
+    #[error("image url host {0:?} must not be an IP literal")]
     IpLiteral(String),
+    #[error("image host {0:?} is not allowed")]
     HostNotAllowed(String),
 }
-
-impl fmt::Display for UrlError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Parse => f.write_str("parse image url"),
-            Self::Scheme(scheme) => write!(f, "image url scheme {scheme:?} is not allowed"),
-            Self::Userinfo => f.write_str("image url must not carry userinfo"),
-            Self::Port(port) => write!(f, "image url port \"{port}\" is not allowed"),
-            Self::EmptyHost => f.write_str("image url host is empty"),
-            Self::IpLiteral(host) => write!(f, "image url host {host:?} must not be an IP literal"),
-            Self::HostNotAllowed(host) => write!(f, "image host {host:?} is not allowed"),
-        }
-    }
-}
-
-impl std::error::Error for UrlError {}
 
 impl Policy {
     pub fn validate_url(&self, raw: &str) -> Result<Url, UrlError> {

@@ -21,31 +21,16 @@ pub const INITIAL_SYNC_DELAY: Duration = Duration::from_secs(10);
 const PHOTO_SIZE_SUFFIXES: [&str; 5] = ["=s88", "=s240", "=s800", "=s176", "=s68"];
 const UPGRADED_SIZE: &str = "=s1024";
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("{action}")]
     Db {
         action: &'static str,
+        #[source]
         source: postgres::Error,
     },
-    Photos(holodex::Error),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db { action, .. } => f.write_str(action),
-            Self::Photos(_) => f.write_str("fetch hololive channel photos"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db { source, .. } => Some(source),
-            Self::Photos(source) => Some(source),
-        }
-    }
+    #[error("fetch hololive channel photos")]
+    Photos(#[source] holodex::Error),
 }
 
 pub trait Photos: Sync {

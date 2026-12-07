@@ -1,4 +1,3 @@
-use std::fmt;
 use std::time::{Duration, Instant};
 
 use hololive_shared::postgres::{self, Lease, Pool, SqlState};
@@ -20,35 +19,20 @@ pub const FAILURE_BREAKDOWN_LIMIT: i64 = 10;
 pub const MAX_REPLAY_SIZE: usize = 100;
 pub const TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("invalid dispatch operation input")]
     InvalidInput,
+    #[error("dispatch delivery not found")]
     NotFound,
+    #[error("dispatch delivery changed or cannot be replayed")]
     Conflict,
+    #[error("{action}")]
     Db {
         action: &'static str,
+        #[source]
         source: postgres::Error,
     },
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidInput => f.write_str("invalid dispatch operation input"),
-            Self::NotFound => f.write_str("dispatch delivery not found"),
-            Self::Conflict => f.write_str("dispatch delivery changed or cannot be replayed"),
-            Self::Db { action, .. } => f.write_str(action),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db { source, .. } => Some(source),
-            _ => None,
-        }
-    }
 }
 
 const fn db(action: &'static str) -> impl FnOnce(postgres::Error) -> Error {

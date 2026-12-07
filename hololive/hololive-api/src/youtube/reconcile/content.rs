@@ -1,6 +1,4 @@
 use std::collections::{BTreeMap, HashSet};
-use std::error::Error;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{
@@ -146,26 +144,11 @@ pub struct Decision {
     pub applications: Vec<Application>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReduceError {
+    #[error("content reducer received kind {kind:?}", kind = .0.as_str())]
     UnsupportedKind(ObservationKind),
 }
-
-impl fmt::Display for ReduceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnsupportedKind(kind) => {
-                write!(
-                    formatter,
-                    "content reducer received kind {:?}",
-                    kind.as_str()
-                )
-            }
-        }
-    }
-}
-
-impl Error for ReduceError {}
 
 struct Session<'a> {
     state: State,

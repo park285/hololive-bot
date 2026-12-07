@@ -14,7 +14,8 @@ const SAFETY_CODES: [&str; 5] = [
 const FAILED_PRECONDITION: &str = "FAILED_PRECONDITION";
 const API_KEY_INVALID: &str = "API_KEY_INVALID";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("gemini request failed")]
 pub struct Transport {
     timed_out: bool,
     outcome_unknown: bool,
@@ -44,14 +45,6 @@ impl Transport {
         self.outcome_unknown
     }
 }
-
-impl fmt::Display for Transport {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("gemini request failed")
-    }
-}
-
-impl std::error::Error for Transport {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StatusError {

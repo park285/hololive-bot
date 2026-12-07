@@ -146,26 +146,17 @@ impl fmt::Display for PrintedPeriod {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(super) enum DecodeError {
+    #[error("response exceeds {MAX_RESPONSE_BYTES} bytes")]
     TooLarge,
+    #[error("response does not decode: {0}")]
     Malformed(String),
+    #[error("response has no list")]
     Missing,
+    #[error("response has {0} entries, more than allowed")]
     TooMany(usize),
 }
-
-impl fmt::Display for DecodeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TooLarge => write!(f, "response exceeds {MAX_RESPONSE_BYTES} bytes"),
-            Self::Malformed(detail) => write!(f, "response does not decode: {detail}"),
-            Self::Missing => f.write_str("response has no list"),
-            Self::TooMany(count) => write!(f, "response has {count} entries, more than allowed"),
-        }
-    }
-}
-
-impl std::error::Error for DecodeError {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

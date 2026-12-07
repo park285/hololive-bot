@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -19,16 +18,9 @@ use crate::bot::render::prerender::{Prerenderer, Sources};
 use crate::bot::render::schedule::Schedule;
 use crate::scheduleposter::Card;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("unavailable")]
 struct Unavailable;
-
-impl fmt::Display for Unavailable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("unavailable")
-    }
-}
-
-impl std::error::Error for Unavailable {}
 
 #[derive(Default)]
 struct Stub {

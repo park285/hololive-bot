@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,43 +52,24 @@ pub(super) struct Fetched {
     pub(super) policy: CachePolicy,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum FetchError {
-    Url(netguard::Error),
-    Request(reqwest::Error),
+    #[error("validate calendar photo URL")]
+    Url(#[source] netguard::Error),
+    #[error("fetch calendar photo response")]
+    Request(#[source] reqwest::Error),
+    #[error("calendar photo status {0} is not successful")]
     Status(u16),
-    ContentType(ContentTypeError),
+    #[error("validate calendar photo content type")]
+    ContentType(#[source] ContentTypeError),
+    #[error("read calendar photo: max_bytes={MAX_ENCODED_BYTES}")]
     TooLarge,
-    Decode(DecodeError),
-    Size(hololive_render::PhotoSizeError),
+    #[error("decode calendar photo")]
+    Decode(#[source] DecodeError),
+    #[error("decode calendar photo")]
+    Size(#[source] hololive_render::PhotoSizeError),
+    #[error("decode calendar photo: panicked")]
     Panicked,
-}
-
-impl fmt::Display for FetchError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Url(_) => f.write_str("validate calendar photo URL"),
-            Self::Request(_) => f.write_str("fetch calendar photo response"),
-            Self::Status(code) => write!(f, "calendar photo status {code} is not successful"),
-            Self::ContentType(_) => f.write_str("validate calendar photo content type"),
-            Self::TooLarge => write!(f, "read calendar photo: max_bytes={MAX_ENCODED_BYTES}"),
-            Self::Decode(_) | Self::Size(_) => f.write_str("decode calendar photo"),
-            Self::Panicked => f.write_str("decode calendar photo: panicked"),
-        }
-    }
-}
-
-impl std::error::Error for FetchError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Url(e) => Some(e),
-            Self::Request(e) => Some(e),
-            Self::ContentType(e) => Some(e),
-            Self::Decode(e) => Some(e),
-            Self::Size(e) => Some(e),
-            Self::Status(_) | Self::TooLarge | Self::Panicked => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]

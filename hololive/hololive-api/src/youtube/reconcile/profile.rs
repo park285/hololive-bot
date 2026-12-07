@@ -1,5 +1,3 @@
-use std::error::Error;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{Provider, sha256_hex};
@@ -129,22 +127,13 @@ pub struct Decision {
     pub applications: Vec<Application>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReduceError {
+    #[error("channel profile reducer received unsupported provider")]
     UnsupportedProvider,
+    #[error("channel profile reducer received empty channel id")]
     EmptyChannelId,
 }
-
-impl fmt::Display for ReduceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::UnsupportedProvider => "channel profile reducer received unsupported provider",
-            Self::EmptyChannelId => "channel profile reducer received empty channel id",
-        })
-    }
-}
-
-impl Error for ReduceError {}
 
 struct Run<'a> {
     sample: &'a Sample,

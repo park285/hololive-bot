@@ -1,5 +1,3 @@
-use std::fmt;
-
 use serde::Deserialize;
 
 const MAX_ERROR_BODY_BYTES: usize = 64 << 10;
@@ -12,13 +10,19 @@ pub struct ApiError {
     pub status: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum VertexError {
+    #[error("vertex ai returned HTTP {code} {status}", code = .0.code, status = .0.status)]
     Api(ApiError),
-    Unreachable(Box<dyn std::error::Error + Send + Sync>),
-    Transport(reqwest::Error),
+    #[error("vertex ai is unreachable")]
+    Unreachable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("vertex ai request failed")]
+    Transport(#[source] reqwest::Error),
+    #[error("vertex ai request timed out")]
     Timeout,
+    #[error("vertex ai sent an invalid stream chunk")]
     InvalidChunk,
+    #[error("schedule poster model stream ended before the model finished")]
     Incomplete,
 }
 
@@ -44,33 +48,6 @@ impl VertexError {
 
     pub const fn retryable(&self) -> bool {
         !matches!(self.api_code(), Some(400 | 401 | 403 | 404))
-    }
-}
-
-impl fmt::Display for VertexError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Api(error) => {
-                write!(f, "vertex ai returned HTTP {} {}", error.code, error.status)
-            }
-            Self::Unreachable(_) => f.write_str("vertex ai is unreachable"),
-            Self::Transport(_) => f.write_str("vertex ai request failed"),
-            Self::Timeout => f.write_str("vertex ai request timed out"),
-            Self::InvalidChunk => f.write_str("vertex ai sent an invalid stream chunk"),
-            Self::Incomplete => {
-                f.write_str("schedule poster model stream ended before the model finished")
-            }
-        }
-    }
-}
-
-impl std::error::Error for VertexError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unreachable(error) => Some(error.as_ref()),
-            Self::Transport(error) => Some(error),
-            _ => None,
-        }
     }
 }
 
