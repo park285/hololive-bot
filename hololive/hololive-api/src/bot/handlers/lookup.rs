@@ -80,14 +80,10 @@ pub async fn find_active_member_with_candidates<L: MemberLookup, R: ReplySink>(
     member_name: &str,
     command_example: &str,
 ) -> Result<LookupOutcome<Channel>, HandlerError> {
-    let channel = match find_member_with_candidates(ctx, member_name, command_example).await? {
-        LookupOutcome::Resolved(channel) => channel,
-        LookupOutcome::Handled => return Ok(LookupOutcome::Handled),
-    };
-    if block_graduated_member(ctx, &channel.id).await? {
-        return Ok(LookupOutcome::Handled);
+    match find_active_member_profile(ctx, member_name, command_example).await? {
+        LookupOutcome::Resolved(member) => Ok(LookupOutcome::Resolved(Channel::of_member(&member))),
+        LookupOutcome::Handled => Ok(LookupOutcome::Handled),
     }
-    Ok(LookupOutcome::Resolved(channel))
 }
 
 async fn find_member_profile<L: MemberLookup, R: ReplySink>(

@@ -1,0 +1,240 @@
+use std::collections::HashMap;
+use std::future::{self, Future};
+use std::sync::{Arc, Mutex};
+
+use hololive_shared::member::Member;
+use hololive_shared::postgres::Error as PgError;
+
+use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use crate::bot::collabmembers;
+use crate::bot::handlers::{CollabMembersReader, DispatchContext, LiveHandler, LiveQueryReader};
+use crate::bot::livequery::{
+    self, Channel, Diagnostics, Item, Reason, Request, Scope, Snapshot, Status,
+};
+use crate::bot::matcher::Group;
+use crate::bot::messaging::ErrorKey;
+
+#[derive(Clone, Default)]
+struct FakeLiveState {
+    seen: Vec<Request>,
+    snapshot: Option<Snapshot>,
+    fail: bool,
+}
+
+#[derive(Clone, Default)]
+struct FakeLiveReader {
+    state: Arc<Mutex<FakeLiveState>>,
+}
+
+impl FakeLiveReader {
+    fn ok(snapshot: Snapshot) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(FakeLiveState {
+                seen: Vec::new(),
+                snapshot: Some(snapshot),
+                fail: false,
+            })),
+        }
+    }
+
+    fn failing() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(FakeLiveState {
+                seen: Vec::new(),
+                snapshot: None,
+                fail: true,
+            })),
+        }
+    }
+}
+
+impl LiveQueryReader for FakeLiveReader {
+    fn query(
+        &self,
+        request: &Request,
+    ) -> impl Future<Output = Result<Snapshot, livequery::Error>> + Send {
+        let mut guard = self.state.lock().expect("live");
+        guard.seen.push(request.clone());
+        let outcome = if guard.fail {
+            Err(livequery::Error::Query(PgError::PoolClosed))
+        } else {
+            Ok(guard.snapshot.clone().expect("snapshot"))
+        };
+        future::ready(outcome)
+    }
+}
+
+#[derive(Clone, Default)]
+struct FakeCollabs {
+    names: HashMap<String, Vec<String>>,
+    fail: bool,
+}
+
+impl CollabMembersReader for FakeCollabs {
+    fn display_names(
+        &self,
+        _videos: &[collabmembers::Video],
+    ) -> impl Future<Output = Result<HashMap<String, Vec<String>>, collabmembers::Error>> + Send
+    {
+        let out = if self.fail {
+            Err(collabmembers::Error::Query(PgError::PoolClosed))
+        } else {
+            Ok(self.names.clone())
+        };
+        future::ready(out)
+    }
+}
+
+fn member(id: i32, channel_id: &str, name: &str, short_ko: &str) -> Member {
+    Member {
+        id,
+        channel_id: channel_id.to_owned(),
+        name: name.to_owned(),
+        short_korean_name: short_ko.to_owned(),
+        ..Member::default()
+    }
+}
+
+fn live_snapshot(status: Status, items: Vec<Item>) -> Snapshot {
+    Snapshot {
+        items,
+        as_of: test_now(),
+        status,
+        channels: vec![Channel {
+            channel_id: "UC1".to_owned(),
+            reason: Reason::Stale,
+            covered_at: None,
+            diagnostics: Diagnostics::default(),
+        }],
+        truncated: false,
+    }
+}
+
+#[tokio::test]
+async fn live_sends_text_with_collabs_for_all_group_and_member() {
+    let (_db, formatter) = test_formatter().await;
+    let item = Item {
+        video_id: "vid12345678".to_owned(),
+        channel_id: "UC1".to_owned(),
+        channel_name: "페코라".to_owned(),
+        org: "Hololive".to_owned(),
+        title: "방송 테스트".to_owned(),
+        started_at: Some(test_now()),
+        observed_at: test_now(),
+    };
+    let live = FakeLiveReader::ok(live_snapshot(Status::Complete, vec![item]));
+    let mut collabs = FakeCollabs::default();
+    collabs
+        .names
+        .insert("vid12345678".to_owned(), vec!["마린".to_owned()]);
+    let pekora = member(1, "UC1", "Usada Pekora", "페코라");
+    let lookup = FakeLookup::new(vec![pekora.clone()]).with_group(
+        "3기생",
+        Group {
+            name: "3기생".to_owned(),
+            members: vec![pekora],
+        },
+    );
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-live-1");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let handler = LiveHandler::new(live.clone(), collabs, lookup);
+    handler.execute(&ctx, "").await.expect("all live");
+    handler.execute(&ctx, "3기생").await.expect("group live");
+    handler.execute(&ctx, "페코라").await.expect("member live");
+
+    assert_eq!(reply.images().len(), 0);
+    assert_eq!(reply.messages().len(), 3);
+    assert!(reply.messages()[0].contains("마린"));
+    let seen = &live.state.lock().expect("seen").seen;
+    assert_eq!(seen[0].scope, Scope::All);
+    assert!(matches!(seen[1].scope, Scope::Member { .. }));
+    assert!(matches!(seen[2].scope, Scope::Member { .. }));
+}
+
+#[tokio::test]
+async fn live_reports_query_and_collab_failures_and_partial_unavailable() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-live-2");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let lookup = FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]);
+    LiveHandler::new(
+        FakeLiveReader::failing(),
+        FakeCollabs::default(),
+        FakeLookup::new(vec![]),
+    )
+    .execute(&ctx, "")
+    .await
+    .expect("query err");
+    LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(Status::Partial, vec![])),
+        FakeCollabs {
+            fail: true,
+            ..FakeCollabs::default()
+        },
+        lookup,
+    )
+    .execute(&ctx, "페코라")
+    .await
+    .expect("collab err");
+    LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(Status::Partial, vec![])),
+        FakeCollabs::default(),
+        FakeLookup::new(vec![]),
+    )
+    .execute(&ctx, "")
+    .await
+    .expect("partial empty");
+
+    assert_eq!(
+        reply.messages()[0],
+        formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)
+    );
+    assert_eq!(
+        reply.messages()[1],
+        formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)
+    );
+    assert_eq!(reply.messages()[2], "현재 방송 상태를 확인할 수 없습니다.");
+}
+
+#[tokio::test]
+async fn live_blocks_graduated_and_reports_ambiguous_member() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-live-3");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut grad = member(1, "UCg", "Kiryu Coco", "코코");
+    grad.is_graduated = true;
+    let m1 = member(2, "UC1", "Hoshimachi Suisei", "스이세이");
+    let m2 = member(3, "UC2", "Inugami Korone", "코로네");
+    let lookup = FakeLookup::new(vec![grad, m1, m2]);
+    let handler = LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(Status::Complete, vec![])),
+        FakeCollabs::default(),
+        lookup,
+    );
+    handler.execute(&ctx, "코코").await.expect("graduated");
+    handler.execute(&ctx, "코").await.expect("ambiguous");
+
+    assert_eq!(
+        reply.messages()[0],
+        formatter.resolve_error(ErrorKey::GraduatedMemberBlocked)
+    );
+    assert!(reply.messages()[1].contains("코코"));
+}

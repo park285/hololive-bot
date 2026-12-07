@@ -161,3 +161,46 @@ async fn event_grade_formats_registered_window_and_error_outcomes() {
     assert_eq!(messages[2], "현재 이벤트 등급 알림을 등록할 수 없습니다.");
     assert_eq!(relay_reg.requests.lock().expect("req").len(), 1);
 }
+
+#[tokio::test]
+async fn event_grade_rejects_mismatched_region_and_rounds_subsecond() {
+    let db = hololive_dbtest::TestDatabase::new().await;
+    let formatter = minimal_formatter(db.pool().clone());
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-eg-3");
+    let now = test_now();
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now,
+    };
+
+    EventGradeHandler::new(Some(relay_registrar(now)))
+        .execute(&ctx, Some(grade(100, GradeRegion::Jp)))
+        .await
+        .expect("registered region mismatch");
+    EventGradeHandler::new(Some(FakeRegistrar::ok(EventGradeResponse::Unavailable {
+        region: GradeRegion::Us,
+    })))
+    .execute(&ctx, Some(grade(100, GradeRegion::Jp)))
+    .await
+    .expect("unavailable region mismatch");
+    EventGradeHandler::new(Some(FakeRegistrar::ok(EventGradeResponse::Registered {
+        region: GradeRegion::Us,
+        window: Window {
+            event_type: EventType::Normal,
+            ends_at: Timestamp::new(now + Duration::milliseconds(6500)).expect("ends"),
+            reveals_at: Timestamp::new(now + Duration::hours(12)).expect("reveals"),
+        },
+    })))
+    .execute(&ctx, Some(grade(900, GradeRegion::Us)))
+    .await
+    .expect("normal rounding");
+
+    let messages = reply.messages();
+    let unconfirmed = "등록 결과를 확인하지 못했습니다. 같은 이벤트에서 다시 입력하면 점수만 안전하게 갱신됩니다.";
+    assert_eq!(messages[0], unconfirmed);
+    assert_eq!(messages[1], unconfirmed);
+    assert!(messages[2].contains("US 일반 마라톤에 900점을 등록했습니다. 종료까지 7s"));
+}

@@ -199,3 +199,35 @@ async fn calendar_suppresses_text_fallback_on_outcome_unknown() {
         1
     );
 }
+
+#[tokio::test]
+async fn calendar_falls_back_on_image_send_failure() {
+    let (_db, formatter) = test_formatter().await;
+    let metrics = Arc::new(FallbackMetrics::new());
+    let reply = FakeReply::plain();
+    reply.fail_next_image(SendError::Failed("upload failed".to_owned()));
+    let command_ctx = cmd("room-cal-4");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+
+    CalendarHandler::new(
+        FakeFinder::ok(vec![sample_entry()]),
+        FakeRenderer {
+            result: Ok(vec![Bytes::from_static(b"jpeg-one")]),
+        },
+        Arc::clone(&metrics),
+    )
+    .execute(&ctx, Calendar::default())
+    .await
+    .expect("fallback on send fail");
+
+    assert_eq!(reply.messages().len(), 1);
+    assert_eq!(
+        metrics.count(FallbackCommand::Calendar, FallbackReason::SendFailed),
+        1
+    );
+}

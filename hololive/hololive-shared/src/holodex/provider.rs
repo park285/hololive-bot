@@ -117,6 +117,35 @@ impl Provider {
         self.streams(org, Status::Upcoming { hours }, key).await
     }
 
+    pub async fn channel_schedule(
+        &self,
+        channel_id: &str,
+        hours: u32,
+        include_live: bool,
+    ) -> Result<Vec<Stream>, Error> {
+        let key = format!("channel_schedule_{channel_id}_{hours}_{include_live}");
+        if let Some(cached) = self
+            .cached_channel_schedule(&key, hours, include_live)
+            .await
+        {
+            return Ok(cached);
+        }
+        let _fill = self.fills.acquire(&key).await;
+        if let Some(cached) = self
+            .cached_channel_schedule(&key, hours, include_live)
+            .await
+        {
+            return Ok(cached);
+        }
+        let raw = self
+            .client
+            .channel_schedule(channel_id, hours, include_live)
+            .await?;
+        let streams = build_channel_schedule(raw, hours, include_live);
+        self.store(&key, &streams, STREAMS_TTL).await;
+        Ok(streams)
+    }
+
     pub async fn channel_photos(&self) -> Result<HashMap<String, String>, Error> {
         let channels =
             if let Some(channels) = self.cached(CHANNELS_KEY, live::cached_channels).await {
@@ -229,6 +258,20 @@ impl Provider {
         })
     }
 
+    async fn cached_channel_schedule(
+        &self,
+        key: &str,
+        hours: u32,
+        include_live: bool,
+    ) -> Option<Vec<Stream>> {
+        let streams = self.cached(key, live::cached_streams).await?;
+        Some(if include_live {
+            streams
+        } else {
+            keep_status(streams, Status::Upcoming { hours })
+        })
+    }
+
     async fn cached<T>(&self, key: &str, decode: Decode<T>) -> Option<T> {
         let cache = self.cache.as_ref()?;
         let text = cache.get(key).await.ok()??;
@@ -281,6 +324,19 @@ where
     fetched.into_iter().flatten().collect()
 }
 
+fn build_channel_schedule(streams: Vec<Stream>, hours: u32, include_live: bool) -> Vec<Stream> {
+    let mut filtered: Vec<Stream> = streams.into_iter().filter(hololive).collect();
+    filtered.sort_by_key(|stream| {
+        stream
+            .start_scheduled
+            .map_or(0, |at| at.get().unix_timestamp())
+    });
+    if include_live {
+        return filtered;
+    }
+    keep_status(filtered, Status::Upcoming { hours })
+}
+
 fn select(streams: Vec<Stream>, org: Org, status: Status) -> Vec<Stream> {
     let requested = streams.into_iter().filter(hololive).filter(|stream| {
         stream
@@ -316,6 +372,12 @@ fn upcoming_within(stream: &Stream, now: OffsetDateTime, hours: u32) -> bool {
     let Some(scheduled) = stream.start_scheduled.map(Timestamp::get) else {
         return true;
     };
-    let until = now + Duration::from_hours(u64::from(hours));
-    scheduled > now && (hours == 0 || scheduled <= until)
+    if scheduled <= now {
+        return false;
+    }
+    if hours == 0 {
+        return true;
+    }
+    now.checked_add(time::Duration::hours(i64::from(hours)))
+        .is_none_or(|until| scheduled <= until)
 }

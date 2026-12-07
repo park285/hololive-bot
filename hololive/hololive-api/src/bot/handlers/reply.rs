@@ -10,9 +10,18 @@ use crate::bot::command;
 use crate::bot::formatter::{self, Formatter};
 use crate::bot::messaging::ErrorKey;
 
+pub const MAX_MESSAGE_CHARS: usize = 16_000;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ImageOptions<'a> {
     pub content_type: Option<&'a str>,
+    pub reply_identity: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextFile<'a> {
+    pub name: &'a str,
+    pub text: &'a str,
     pub reply_identity: Option<&'a str>,
 }
 
@@ -24,6 +33,16 @@ pub trait ReplySink: Send + Sync {
         room: &str,
         message: &str,
     ) -> impl Future<Output = Result<(), SendError>> + Send;
+
+    fn send_message_with_identity(
+        &self,
+        room: &str,
+        message: &str,
+        reply_identity: Option<&str>,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        let _ = reply_identity;
+        self.send_message(room, message)
+    }
 
     fn send_images(
         &self,
@@ -38,6 +57,14 @@ pub trait ReplySink: Send + Sync {
         file_name: &str,
         text: &str,
     ) -> impl Future<Output = Result<(), SendError>> + Send;
+
+    fn send_text_file_with_options(
+        &self,
+        room: &str,
+        file: TextFile<'_>,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        self.send_text_file(room, file.name, file.text)
+    }
 }
 
 pub struct DispatchContext<'a, R> {
@@ -63,6 +90,12 @@ impl<'a, R: ReplySink> DispatchContext<'a, R> {
     ) -> Result<(), SendError> {
         self.reply
             .send_images(&self.cmd.room, images, options)
+            .await
+    }
+
+    pub async fn send_text_file(&self, file_name: &str, text: &str) -> Result<(), SendError> {
+        self.reply
+            .send_text_file(&self.cmd.room, file_name, text)
             .await
     }
 

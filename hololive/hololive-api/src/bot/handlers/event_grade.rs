@@ -54,10 +54,10 @@ impl<E: EventGradeRegistrar> EventGradeHandler<E> {
             Ok(EventGradeResponse::Registered { region, window }) if region == params.region => {
                 format_registered(region, params.score, window, ctx.now)
             }
-            Ok(EventGradeResponse::Unavailable { .. } | EventGradeResponse::Registered { .. }) => {
+            Ok(EventGradeResponse::Unavailable { region }) if region == params.region => {
                 UNAVAILABLE.to_owned()
             }
-            Err(_) => UNCONFIRMED.to_owned(),
+            Ok(_) | Err(_) => UNCONFIRMED.to_owned(),
         }
     }
 }
