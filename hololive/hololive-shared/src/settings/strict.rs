@@ -2,50 +2,32 @@ use std::fmt;
 use std::num::IntErrorKind;
 
 use envutil::Env;
+use thiserror::Error;
 
 pub struct Strict<'a> {
     env: &'a Env,
     errors: Vec<EnvError>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum EnvError {
+    #[error("{0}")]
     Invalid(envutil::Error),
+    #[error("envutil: env {0} is not valid UTF-8")]
     NotUtf8(String),
+    #[error("envutil: invalid int env {key} ({cause})")]
     Int { key: String, cause: &'static str },
+    #[error("envutil: invalid int64 env {key} ({cause})")]
     Int64 { key: String, cause: &'static str },
+    #[error("envutil: invalid bool env {key} ({cause})")]
     Bool { key: String, cause: &'static str },
+    #[error("read int64 env: envutil: invalid int64 env {key} ({cause})")]
     Duration { key: String, cause: &'static str },
+    #[error("parse environment variable {0} as duration: value is out of range")]
     DurationRange(String),
+    #[error("envutil: unsupported env {key} value {value:?}")]
     Choice { key: String, value: String },
 }
-
-impl fmt::Display for EnvError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(source) => source.fmt(f),
-            Self::NotUtf8(key) => write!(f, "envutil: env {key} is not valid UTF-8"),
-            Self::Int { key, cause } => write!(f, "envutil: invalid int env {key} ({cause})"),
-            Self::Int64 { key, cause } => write!(f, "envutil: invalid int64 env {key} ({cause})"),
-            Self::Bool { key, cause } => write!(f, "envutil: invalid bool env {key} ({cause})"),
-            Self::Duration { key, cause } => {
-                write!(
-                    f,
-                    "read int64 env: envutil: invalid int64 env {key} ({cause})"
-                )
-            }
-            Self::Choice { key, value } => {
-                write!(f, "envutil: unsupported env {key} value {value:?}")
-            }
-            Self::DurationRange(key) => write!(
-                f,
-                "parse environment variable {key} as duration: value is out of range"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for EnvError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
@@ -237,16 +219,9 @@ impl fmt::Display for EnvErrors {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{context}: {errors}")]
 pub struct LoadError {
     pub context: &'static str,
     pub errors: EnvErrors,
 }
-
-impl fmt::Display for LoadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.context, self.errors)
-    }
-}
-
-impl std::error::Error for LoadError {}

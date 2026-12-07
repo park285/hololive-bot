@@ -1,17 +1,24 @@
-use std::fmt;
-
 use http::StatusCode;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("holodex: config: {0}")]
     Config(String),
+    #[error("holodex: api: Circuit breaker open: status=503")]
     CircuitOpen,
+    #[error("holodex: api: {url}: status={}", status.as_u16())]
     Status { url: String, status: StatusCode },
+    #[error("holodex: api: Server error: {code}: status={code}", code = .0.as_u16())]
     Server(StatusCode),
+    #[error("HTTP request failed: {message}")]
     Transport { message: String, timeout: bool },
+    #[error("read response: {0}")]
     Body(String),
+    #[error("wait for rate limiter: {0}")]
     RateLimiter(String),
+    #[error("unmarshal holodex response: {0}")]
     Decode(String),
+    #[error("holodex request failed after {0} attempts")]
     Exhausted(u32),
 }
 
@@ -28,29 +35,3 @@ impl Error {
         }
     }
 }
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Config(message) => write!(f, "holodex: config: {message}"),
-            Self::CircuitOpen => f.write_str("holodex: api: Circuit breaker open: status=503"),
-            Self::Status { url, status } => {
-                write!(f, "holodex: api: {url}: status={}", status.as_u16())
-            }
-            Self::Server(status) => write!(
-                f,
-                "holodex: api: Server error: {0}: status={0}",
-                status.as_u16()
-            ),
-            Self::Transport { message, .. } => write!(f, "HTTP request failed: {message}"),
-            Self::Body(message) => write!(f, "read response: {message}"),
-            Self::RateLimiter(message) => write!(f, "wait for rate limiter: {message}"),
-            Self::Decode(message) => write!(f, "unmarshal holodex response: {message}"),
-            Self::Exhausted(attempts) => {
-                write!(f, "holodex request failed after {attempts} attempts")
-            }
-        }
-    }
-}
-
-impl std::error::Error for Error {}

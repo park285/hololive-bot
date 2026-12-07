@@ -1,26 +1,17 @@
-use std::fmt;
+use thiserror::Error;
 
 pub const MAX_ROOM_ID_LENGTH: usize = 100;
 pub const MAX_ROOM_NAME_LENGTH: usize = 255;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum RoomNameError {
+    #[error("room id is required")]
     RoomIdRequired,
+    #[error("room id exceeds 100 characters")]
     RoomIdTooLong,
+    #[error("room name exceeds 255 characters")]
     RoomNameTooLong,
 }
-
-impl fmt::Display for RoomNameError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::RoomIdRequired => "room id is required",
-            Self::RoomIdTooLong => "room id exceeds 100 characters",
-            Self::RoomNameTooLong => "room name exceeds 255 characters",
-        })
-    }
-}
-
-impl std::error::Error for RoomNameError {}
 
 pub fn normalize_room_name<'a>(
     room_id: &'a str,

@@ -100,32 +100,12 @@ pub const ALARM_WORKER_EGRESS: Requirements<'static> = Requirements {
     namespaces: &[],
 };
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Query(postgres::Error),
+    #[error("load message strings")]
+    Query(#[source] postgres::Error),
+    #[error("message strings missing required entries: {}", .0.join(", "))]
     Missing(Vec<String>),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Query(_) => f.write_str("load message strings"),
-            Self::Missing(missing) => write!(
-                f,
-                "message strings missing required entries: {}",
-                missing.join(", ")
-            ),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(error) => Some(error),
-            Self::Missing(_) => None,
-        }
-    }
 }
 
 pub type Entry = (String, String, String);

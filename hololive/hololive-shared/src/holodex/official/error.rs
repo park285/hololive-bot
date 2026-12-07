@@ -1,4 +1,3 @@
-use std::fmt;
 use std::sync::Arc;
 
 use http::StatusCode;
@@ -44,18 +43,29 @@ impl Reason {
 
 type Cause = Arc<dyn std::error::Error + Send + Sync>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
-    Transport(Cause),
+    #[error("request official schedule API")]
+    Transport(#[source] Cause),
+    #[error("request official schedule API: context deadline exceeded")]
     Timeout,
+    #[error("official schedule API returned status {}", .0.as_u16())]
     Status(StatusCode),
+    #[error("parse official schedule content type: {0}")]
     MediaType(&'static str),
+    #[error("unexpected official schedule content type: {0}")]
     ContentType(String),
-    Oversize(Cause),
-    Read(Cause),
-    Decode(Option<Cause>),
+    #[error("read official schedule API response")]
+    Oversize(#[source] Cause),
+    #[error("read official schedule API response")]
+    Read(#[source] Cause),
+    #[error("decode official schedule response: invalid JSON")]
+    Decode(#[source] Option<Cause>),
+    #[error("{0}")]
     Schema(String),
+    #[error("official schedule API returned no valid video rows (invalid rows: {invalid_rows})")]
     NoValidRows { invalid_rows: usize },
+    #[error("official schedule API load ended without a result")]
     Abandoned,
 }
 
@@ -76,48 +86,6 @@ impl Error {
     pub const fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Status(status) => Some(*status),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Transport(_) => f.write_str("request official schedule API"),
-            Self::Timeout => {
-                f.write_str("request official schedule API: context deadline exceeded")
-            }
-            Self::Status(status) => {
-                write!(
-                    f,
-                    "official schedule API returned status {}",
-                    status.as_u16()
-                )
-            }
-            Self::MediaType(message) => {
-                write!(f, "parse official schedule content type: {message}")
-            }
-            Self::ContentType(media) => {
-                write!(f, "unexpected official schedule content type: {media}")
-            }
-            Self::Oversize(_) | Self::Read(_) => f.write_str("read official schedule API response"),
-            Self::Decode(_) => f.write_str("decode official schedule response: invalid JSON"),
-            Self::Schema(message) => f.write_str(message),
-            Self::NoValidRows { invalid_rows } => write!(
-                f,
-                "official schedule API returned no valid video rows (invalid rows: {invalid_rows})"
-            ),
-            Self::Abandoned => f.write_str("official schedule API load ended without a result"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Transport(cause) | Self::Oversize(cause) | Self::Read(cause) => Some(&**cause),
-            Self::Decode(cause) => cause.as_deref().map(|cause| cause as _),
             _ => None,
         }
     }

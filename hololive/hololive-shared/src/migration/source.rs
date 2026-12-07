@@ -1,8 +1,9 @@
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
+use thiserror::Error;
 
 use super::Error;
 use super::manifest::{ManifestError, parse_manifest};
@@ -30,45 +31,30 @@ pub struct File {
     pub contract: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum LoadError {
-    ReadManifest(io::Error),
-    Manifest(ManifestError),
+    #[error("read migration manifest: {0}")]
+    ReadManifest(#[source] io::Error),
+    #[error("read migration manifest: {0}")]
+    Manifest(#[source] ManifestError),
+    #[error("manifest must start with {BASELINE}")]
     BaselineFirst,
+    #[error("invalid epoch-4 migration {position}: {name}")]
     InvalidName { position: usize, name: String },
-    Read { name: String, source: io::Error },
-    ReadContract { name: String, source: io::Error },
+    #[error("read {name}: {source}")]
+    Read {
+        name: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("read physical contract for {name}: {source}")]
+    ReadContract {
+        name: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{name} is not valid UTF-8")]
     NotUtf8 { name: String },
-}
-
-impl fmt::Display for LoadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ReadManifest(source) => write!(f, "read migration manifest: {source}"),
-            Self::Manifest(source) => write!(f, "read migration manifest: {source}"),
-            Self::BaselineFirst => write!(f, "manifest must start with {BASELINE}"),
-            Self::InvalidName { position, name } => {
-                write!(f, "invalid epoch-4 migration {position}: {name}")
-            }
-            Self::Read { name, source } => write!(f, "read {name}: {source}"),
-            Self::ReadContract { name, source } => {
-                write!(f, "read physical contract for {name}: {source}")
-            }
-            Self::NotUtf8 { name } => write!(f, "{name} is not valid UTF-8"),
-        }
-    }
-}
-
-impl std::error::Error for LoadError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ReadManifest(source)
-            | Self::Read { source, .. }
-            | Self::ReadContract { source, .. } => Some(source),
-            Self::Manifest(source) => Some(source),
-            Self::BaselineFirst | Self::InvalidName { .. } | Self::NotUtf8 { .. } => None,
-        }
-    }
 }
 
 pub fn load_dir(dir: &Path) -> Result<Vec<File>, LoadError> {

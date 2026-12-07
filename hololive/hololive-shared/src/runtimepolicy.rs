@@ -1,8 +1,9 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::time::Duration;
+
+use thiserror::Error;
 
 use crate::failure::Failure;
 
@@ -142,27 +143,17 @@ pub fn validate_api_secret_key(environment: &str, api_key: &str) -> Result<(), F
     Err(Failure::new("API_SECRET_KEY is required in production"))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SslModeError {
+    #[error("POSTGRES_SSLMODE is required")]
     Required,
+    #[error("invalid POSTGRES_SSLMODE: {0}")]
     Invalid(String),
+    #[error(
+        "POSTGRES_SSLMODE={0} is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT"
+    )]
     Insecure(String),
 }
-
-impl fmt::Display for SslModeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Required => f.write_str("POSTGRES_SSLMODE is required"),
-            Self::Invalid(mode) => write!(f, "invalid POSTGRES_SSLMODE: {mode}"),
-            Self::Insecure(mode) => write!(
-                f,
-                "POSTGRES_SSLMODE={mode} is not allowed in production; use verify-full with POSTGRES_SSLROOTCERT"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SslModeError {}
 
 pub fn validate_postgres_ssl_mode(
     environment: &str,

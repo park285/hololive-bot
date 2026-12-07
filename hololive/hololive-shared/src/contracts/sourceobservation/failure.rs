@@ -1,9 +1,8 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 const MAX_FAILURE_DETAIL_BYTES: usize = 2048;
 
@@ -257,42 +256,21 @@ pub fn valid_durable_failure_tuple(code: CollectionErrorCode, class: FailureClas
     DEFER_FAILURE_TUPLES.contains(&candidate) || COMPLETE_ERROR_FAILURE_TUPLES.contains(&candidate)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum FailureError {
+    #[error("validate failure diagnostic: invalid code/class")]
     InvalidTuple,
+    #[error("validate failure diagnostic: detail must be 1..{MAX_FAILURE_DETAIL_BYTES} bytes")]
     EmptyOrLongDetail,
+    #[error("validate failure diagnostic: detail contains NUL")]
     NulDetail,
+    #[error("validate failure diagnostic: release does not persist a diagnostic")]
     ReleaseTransition,
+    #[error("validate failure diagnostic: code {:?} is not deferable", .0.as_str())]
     NotDeferable(CollectionErrorCode),
+    #[error("validate failure diagnostic: code {:?} does not complete with error", .0.as_str())]
     NotCompleteWithError(CollectionErrorCode),
 }
-
-impl fmt::Display for FailureError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("validate failure diagnostic: ")?;
-        match self {
-            Self::InvalidTuple => formatter.write_str("invalid code/class"),
-            Self::EmptyOrLongDetail => write!(
-                formatter,
-                "detail must be 1..{MAX_FAILURE_DETAIL_BYTES} bytes"
-            ),
-            Self::NulDetail => formatter.write_str("detail contains NUL"),
-            Self::ReleaseTransition => formatter.write_str("release does not persist a diagnostic"),
-            Self::NotDeferable(code) => {
-                write!(formatter, "code {:?} is not deferable", code.as_str())
-            }
-            Self::NotCompleteWithError(code) => {
-                write!(
-                    formatter,
-                    "code {:?} does not complete with error",
-                    code.as_str()
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for FailureError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FailureDiagnostic {

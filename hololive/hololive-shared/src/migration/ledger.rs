@@ -1,7 +1,6 @@
-use std::fmt;
-
 use super::Error;
 use crate::postgres::{Fragment, Querier, Template};
+use thiserror::Error;
 
 const MAX_NAME_PARTS: usize = 3;
 const MAX_IDENTIFIER_BYTES: usize = 63;
@@ -10,31 +9,15 @@ const ENSURE: Template = Template::asset(include_str!("queries/ensure_ledger.sql
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LedgerTable(String);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LedgerTableError {
+    #[error("ledger table name is required")]
     Empty,
+    #[error("invalid ledger table {0:?}: at most database.schema.table")]
     TooManyParts(String),
+    #[error("invalid ledger table {table:?}: identifier {part:?}")]
     InvalidPart { table: String, part: String },
 }
-
-impl fmt::Display for LedgerTableError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Empty => f.write_str("ledger table name is required"),
-            Self::TooManyParts(table) => {
-                write!(
-                    f,
-                    "invalid ledger table {table:?}: at most database.schema.table"
-                )
-            }
-            Self::InvalidPart { table, part } => {
-                write!(f, "invalid ledger table {table:?}: identifier {part:?}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for LedgerTableError {}
 
 impl LedgerTable {
     pub fn parse(table: &str) -> Result<Self, LedgerTableError> {

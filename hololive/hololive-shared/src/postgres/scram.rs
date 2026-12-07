@@ -1,11 +1,11 @@
 use std::borrow::Cow;
-use std::fmt;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use thiserror::Error;
 use zeroize::Zeroizing;
 
 use super::ConfigError;
@@ -34,28 +34,19 @@ pub fn scram_equivalent(left: &str, right: &str) -> bool {
         .into()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum StoredVerifierError {
+    #[error("stored SCRAM verifier is malformed")]
     Malformed,
+    #[error("stored SCRAM iteration count is invalid")]
     Iterations,
+    #[error("stored SCRAM salt is malformed")]
     Salt,
+    #[error("stored SCRAM client key is malformed")]
     StoredKey,
+    #[error("stored SCRAM server key is malformed")]
     ServerKey,
 }
-
-impl fmt::Display for StoredVerifierError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Malformed => "stored SCRAM verifier is malformed",
-            Self::Iterations => "stored SCRAM iteration count is invalid",
-            Self::Salt => "stored SCRAM salt is malformed",
-            Self::StoredKey => "stored SCRAM client key is malformed",
-            Self::ServerKey => "stored SCRAM server key is malformed",
-        })
-    }
-}
-
-impl std::error::Error for StoredVerifierError {}
 
 struct StoredVerifier {
     iterations: u32,

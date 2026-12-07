@@ -28,52 +28,29 @@ impl fmt::Display for Construct {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SplitError {
+    #[error("unterminated {construct} starting at byte {offset}")]
     Unterminated { construct: Construct, offset: usize },
+    #[error("nested BEGIN inside a BEGIN/COMMIT block")]
     NestedBegin,
+    #[error("COMMIT without a matching top-level BEGIN")]
     CommitWithoutBegin,
+    #[error("top-level BEGIN without a matching COMMIT")]
     MissingCommit,
+    #[error("CONCURRENTLY statement inside a BEGIN/COMMIT block")]
     ConcurrentlyInBlock,
+    #[error("top-level PREPARE is not supported in a migration")]
     TopLevelPrepare,
+    #[error("name the constraint instead of changing transaction-wide constraint timing")]
     ConstraintsAll,
+    #[error("unsupported top-level transaction control statement {0:?}")]
     UnsupportedControl(String),
+    #[error(
+        "unsupported transaction control statement {0:?} (only bare BEGIN/COMMIT forms are replayable)"
+    )]
     UnsupportedControlForm(String),
 }
-
-impl fmt::Display for SplitError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unterminated { construct, offset } => {
-                write!(f, "unterminated {construct} starting at byte {offset}")
-            }
-            Self::NestedBegin => f.write_str("nested BEGIN inside a BEGIN/COMMIT block"),
-            Self::CommitWithoutBegin => f.write_str("COMMIT without a matching top-level BEGIN"),
-            Self::MissingCommit => f.write_str("top-level BEGIN without a matching COMMIT"),
-            Self::ConcurrentlyInBlock => {
-                f.write_str("CONCURRENTLY statement inside a BEGIN/COMMIT block")
-            }
-            Self::TopLevelPrepare => {
-                f.write_str("top-level PREPARE is not supported in a migration")
-            }
-            Self::ConstraintsAll => f.write_str(
-                "name the constraint instead of changing transaction-wide constraint timing",
-            ),
-            Self::UnsupportedControl(keyword) => {
-                write!(
-                    f,
-                    "unsupported top-level transaction control statement {keyword:?}"
-                )
-            }
-            Self::UnsupportedControlForm(statement) => write!(
-                f,
-                "unsupported transaction control statement {statement:?} (only bare BEGIN/COMMIT forms are replayable)"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SplitError {}
 
 pub fn statements(sql: &str) -> Result<Vec<&str>, SplitError> {
     let mut statements = Vec::new();

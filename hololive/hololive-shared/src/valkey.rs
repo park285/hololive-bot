@@ -7,7 +7,6 @@ mod window;
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -37,44 +36,25 @@ pub struct Config {
     pub tls_ca_file: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("cache config: {0}")]
     Config(String),
-    Connect(redis::RedisError),
+    #[error("cache connect: {0}")]
+    Connect(#[source] redis::RedisError),
+    #[error("cache ping: not ready within {}s", READY_TIMEOUT.as_secs())]
     NotReady,
+    #[error("{operation}: {source}")]
     Command {
         operation: &'static str,
+        #[source]
         source: redis::RedisError,
     },
+    #[error("{operation}: {detail}")]
     Reply {
         operation: &'static str,
         detail: String,
     },
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Config(message) => write!(f, "cache config: {message}"),
-            Self::Connect(source) => write!(f, "cache connect: {source}"),
-            Self::NotReady => write!(
-                f,
-                "cache ping: not ready within {}s",
-                READY_TIMEOUT.as_secs()
-            ),
-            Self::Command { operation, source } => write!(f, "{operation}: {source}"),
-            Self::Reply { operation, detail } => write!(f, "{operation}: {detail}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Connect(source) | Self::Command { source, .. } => Some(source),
-            Self::Config(_) | Self::NotReady | Self::Reply { .. } => None,
-        }
-    }
 }
 
 impl From<Error> for CoordinationError {
