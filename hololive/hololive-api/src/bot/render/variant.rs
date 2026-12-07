@@ -1,11 +1,14 @@
-use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Mutex, PoisonError};
+
+use cache::sieve::{Limits, SieveCache};
+
+const MAX_VARIANT_SCOPES: usize = 4096;
 
 pub(super) type IndexFn = fn(usize) -> usize;
 
 pub(super) struct VariantPicker<T> {
-    last: Mutex<HashMap<String, T>>,
+    last: Mutex<SieveCache<String, T>>,
     index: IndexFn,
 }
 
@@ -17,7 +20,7 @@ pub(super) fn random_index(n: usize) -> usize {
 impl<T: Copy + Eq> VariantPicker<T> {
     pub(super) fn new(index: IndexFn) -> Self {
         Self {
-            last: Mutex::new(HashMap::new()),
+            last: Mutex::new(SieveCache::new(Limits::entries(MAX_VARIANT_SCOPES))),
             index,
         }
     }
@@ -39,7 +42,7 @@ impl<T: Copy + Eq> VariantPicker<T> {
             candidates
         };
         let choice = candidates[(self.index)(candidates.len()).min(candidates.len() - 1)];
-        last.insert(scope.to_owned(), choice);
+        let _ = last.insert(scope.to_owned(), choice);
         Some(choice)
     }
 }

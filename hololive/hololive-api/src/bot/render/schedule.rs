@@ -3,7 +3,7 @@ mod flight;
 mod key;
 mod prewarm;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -23,7 +23,7 @@ use super::variant::{IndexFn, VariantPicker, random_index};
 use crate::scheduleposter::PublishedSchedule;
 
 pub(super) use card::{CardInput, card};
-pub(super) use flight::Flights;
+use flight::Flights;
 #[cfg(test)]
 pub(super) use key::go_quote;
 pub(super) use key::{Design, ScheduleKey, highlight_key};
@@ -75,7 +75,7 @@ pub(super) struct Inner {
     format: Format,
     cache: ImageCache<ScheduleKey>,
     generations: Generations<String>,
-    flights: Mutex<Flights>,
+    flights: Flights,
     shared: SharedCache,
     variants: VariantPicker<&'static str>,
     photos: Photos,
@@ -114,7 +114,7 @@ impl Schedule {
                 format: FORMAT,
                 cache: ImageCache::new(CacheName::Schedule, limits, Arc::clone(&metrics)),
                 generations: Generations::new(),
-                flights: Mutex::new(Flights::default()),
+                flights: Flights::new(),
                 shared: SharedCache::new(config.store, CACHE_TTL, "schedule_card_cache_failed"),
                 variants: VariantPicker::new(index),
                 photos: config.photos,

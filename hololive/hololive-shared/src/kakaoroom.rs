@@ -1,10 +1,10 @@
-use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use cache::concurrent::ConcurrentSieveCache;
+use cache::sieve::Limits;
 use iris_client::{Client, RoomSummary};
 
 use crate::postgres::{self, Pool, Querier, Statement};
@@ -91,7 +91,7 @@ struct RefreshState {
 pub struct Catalog<L> {
     pool: Pool,
     lister: Option<L>,
-    cache: RwLock<HashMap<String, Facts>>,
+    cache: ConcurrentSieveCache<String, Facts>,
     refreshing: tokio::sync::Mutex<RefreshState>,
     refreshes: AtomicU64,
 }
@@ -101,7 +101,7 @@ impl<L: RoomLister> Catalog<L> {
         Self {
             pool,
             lister,
-            cache: RwLock::new(HashMap::new()),
+            cache: ConcurrentSieveCache::new(Limits::entries(MAX_CACHE_ENTRIES)),
             refreshing: tokio::sync::Mutex::new(RefreshState::default()),
             refreshes: AtomicU64::new(0),
         }
@@ -265,48 +265,25 @@ impl<L: RoomLister> Catalog<L> {
     }
 
     fn remember(&self, facts: Facts) {
-        let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
-        if cache.len() >= MAX_CACHE_ENTRIES && !cache.contains_key(&facts.room_id) {
-            cache.clear();
-        }
-        cache.insert(facts.room_id.clone(), facts);
+        let _ = self.cache.insert(facts.room_id.clone(), facts);
     }
 
     fn remember_batch(&self, rooms: &[Facts], target: &str) {
-        let mut cache = self.cache.write().unwrap_or_else(PoisonError::into_inner);
-        if cache.len() + rooms.len() > MAX_CACHE_ENTRIES {
-            cache.clear();
-        }
-        for facts in rooms {
-            if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(&facts.room_id) {
-                cache.insert(facts.room_id.clone(), facts.clone());
+        self.cache.with_write(|cache| {
+            for facts in rooms {
+                let _ = cache.insert(facts.room_id.clone(), facts.clone());
             }
-        }
-        if !cache.contains_key(target)
-            && let Some(found) = rooms.iter().rfind(|facts| facts.room_id == target)
-        {
-            if cache.len() >= MAX_CACHE_ENTRIES
-                && let Some(evict) = cache.keys().next().cloned()
-            {
-                cache.remove(&evict);
+            if let Some(found) = rooms.iter().rfind(|facts| facts.room_id == target) {
+                let _ = cache.insert(found.room_id.clone(), found.clone());
             }
-            cache.insert(found.room_id.clone(), found.clone());
-        }
+        });
     }
 
     fn cache_full(&self) -> bool {
-        self.cache
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
-            >= MAX_CACHE_ENTRIES
+        self.cache.is_full()
     }
 
     fn cached(&self, room_id: &str) -> Option<Facts> {
-        self.cache
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(room_id)
-            .cloned()
+        self.cache.get_cloned(room_id)
     }
 }
