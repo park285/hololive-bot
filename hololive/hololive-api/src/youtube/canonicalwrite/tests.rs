@@ -274,7 +274,7 @@ impl Fixture {
 }
 
 fn at(text: &str) -> SystemTime {
-    system_time(Timestamp::parse(text).expect("timestamp"))
+    system_time(text.parse::<Timestamp>().expect("timestamp"))
 }
 
 fn video(video_id: &str, is_short: bool, published_at: Option<SystemTime>) -> Video {

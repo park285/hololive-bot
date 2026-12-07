@@ -24,7 +24,7 @@ use crate::ledger::Store;
 type Hash = HashMap<String, String>;
 
 pub fn at(text: &str) -> OffsetDateTime {
-    Timestamp::parse(text).expect("fixture timestamp").get()
+    text.parse::<Timestamp>().expect("fixture timestamp").get()
 }
 
 pub fn stream(id: &str, status: &str, start: OffsetDateTime) -> Stream {

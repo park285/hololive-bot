@@ -14,7 +14,11 @@ const CHANNEL: &str = "UC_TEST";
 const DESCRIPTION: &str = "hello";
 
 fn t1() -> SystemTime {
-    system_time(hololive_shared::rfc3339::Timestamp::parse("2026-08-14T01:00:00Z").expect("t1"))
+    system_time(
+        "2026-08-14T01:00:00Z"
+            .parse::<hololive_shared::rfc3339::Timestamp>()
+            .expect("t1"),
+    )
 }
 
 fn t2() -> SystemTime {

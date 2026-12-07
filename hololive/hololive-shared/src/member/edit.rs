@@ -1,4 +1,7 @@
+use std::str::FromStr;
+
 use serde::Serialize;
+use thiserror::Error;
 use time::Date;
 
 use crate::postgres::{self, Json, Querier, SqlState, Statement, ToSql};
@@ -29,12 +32,20 @@ impl AliasKind {
             Self::Ja => "ja",
         }
     }
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown member alias kind")]
+pub struct ParseAliasKindError;
+
+impl FromStr for AliasKind {
+    type Err = ParseAliasKindError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "ko" => Some(Self::Ko),
-            "ja" => Some(Self::Ja),
-            _ => None,
+            "ko" => Ok(Self::Ko),
+            "ja" => Ok(Self::Ja),
+            _ => Err(ParseAliasKindError),
         }
     }
 }

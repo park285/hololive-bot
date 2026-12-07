@@ -34,7 +34,7 @@ pub(super) async fn handle(provider: &Provider, call: &Call) -> Reply {
     if requested.is_empty() {
         return invalid_org();
     }
-    let Ok(org) = Org::parse(requested) else {
+    let Ok(org) = requested.parse::<Org>() else {
         return invalid_org();
     };
     let (listed, message) = if call.endpoint == Endpoint::LiveStreams {

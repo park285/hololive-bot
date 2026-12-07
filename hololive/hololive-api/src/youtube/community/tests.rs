@@ -35,7 +35,7 @@ const CCC_PAYLOAD: &str = concat!(
 );
 
 fn at(text: &str) -> Timestamp {
-    Timestamp::parse(text).expect("timestamp")
+    text.parse().expect("timestamp")
 }
 
 fn detected() -> SystemTime {

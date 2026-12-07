@@ -144,7 +144,7 @@ impl FrozenRequest {
             room_id: column(row, 1)?,
             message: column(row, 2)?,
             message_hash: column(row, 3)?,
-            route: parsed(row, 4, "send request route", |s| s.parse::<Route>().ok())?,
+            route: parsed(row, 4, "send request route")?,
             dedupe_keys: column(row, 5)?,
             member_ids: column(row, 6)?,
             generation: column(row, 7)?,

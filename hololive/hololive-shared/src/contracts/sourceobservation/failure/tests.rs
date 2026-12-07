@@ -76,7 +76,7 @@ fn json(value: impl serde::Serialize) -> Option<String> {
 #[test]
 fn codes_round_trip_through_their_persisted_names() {
     for code in CollectionErrorCode::ALL {
-        assert_eq!(CollectionErrorCode::parse(code.as_str()), Some(code));
+        assert_eq!(code.as_str().parse::<CollectionErrorCode>(), Ok(code));
         assert_eq!(json(code).as_deref(), Some(code.as_str()));
     }
     assert!(sorted(
@@ -85,13 +85,13 @@ fn codes_round_trip_through_their_persisted_names() {
     assert!(sorted(
         RELEASABLE_COLLECTION_ERROR_CODES.map(|code| code.as_str().to_owned())
     ));
-    assert_eq!(CollectionErrorCode::parse("not_a_real_code"), None);
+    assert!("not_a_real_code".parse::<CollectionErrorCode>().is_err());
 }
 
 #[test]
 fn classes_round_trip_and_reject_historical_names() {
     for class in FailureClass::ALL {
-        assert_eq!(FailureClass::parse(class.as_str()), Some(class));
+        assert_eq!(class.as_str().parse::<FailureClass>(), Ok(class));
         assert_eq!(json(class).as_deref(), Some(class.as_str()));
     }
     assert!(sorted(
@@ -107,7 +107,7 @@ fn classes_round_trip_and_reject_historical_names() {
     assert!(
         historical
             .iter()
-            .all(|name| FailureClass::parse(name).is_none())
+            .all(|name| name.parse::<FailureClass>().is_err())
     );
 }
 

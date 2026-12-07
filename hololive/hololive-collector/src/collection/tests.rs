@@ -240,7 +240,7 @@ fn check_target(row: &TargetRow) {
 }
 
 fn check_schedule(row: &ScheduleRow) {
-    let at = Timestamp::parse(&row.input).expect("schedule input");
+    let at: Timestamp = row.input.parse().expect("schedule input");
     let schedule = if row.not_before {
         RetrySchedule::not_before(at)
     } else {
@@ -273,7 +273,7 @@ fn check_bounds(row: &BoundsRow) {
 
 fn check_defer(row: &DeferRow) {
     let diagnostic = FailureDiagnostic::new(row.code, row.class, "retry").expect("defer tuple");
-    let future = Timestamp::parse("2026-10-04T12:00:00Z").expect("timestamp");
+    let future: Timestamp = "2026-10-04T12:00:00Z".parse().expect("timestamp");
     let schedule = if row.not_before {
         RetrySchedule::not_before(future)
     } else {

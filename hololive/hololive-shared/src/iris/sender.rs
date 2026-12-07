@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::sync::Arc;
 
 use iris_client::{
@@ -24,12 +25,20 @@ impl Route {
             Self::RichText => "richtext",
         }
     }
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown iris route")]
+pub struct ParseRouteError;
+
+impl FromStr for Route {
+    type Err = ParseRouteError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "text" => Some(Self::Text),
-            "richtext" => Some(Self::RichText),
-            _ => None,
+            "text" => Ok(Self::Text),
+            "richtext" => Ok(Self::RichText),
+            _ => Err(ParseRouteError),
         }
     }
 }

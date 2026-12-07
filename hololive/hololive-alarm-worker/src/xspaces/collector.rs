@@ -290,7 +290,10 @@ impl Report {
     }
 
     fn classified(self) -> Option<CollectionError> {
-        let code = ErrorCode::parse(&self.error)
+        let code = self
+            .error
+            .parse::<ErrorCode>()
+            .ok()
             .filter(|code| *code != ErrorCode::AuthenticationPending)?;
         let cooldown = u64::try_from(self.cooldown_seconds)
             .ok()

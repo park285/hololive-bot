@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
-use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{Querier, Row, Statement};
 
 use super::groups::{Requested, member_key};
@@ -66,9 +65,7 @@ fn child(row: &Row) -> Result<Observed, StoreError> {
         id: column(row, 0)?,
         outbox_id: column(row, 1)?,
         room_id: column(row, 2)?,
-        status: parsed(row, 3, "delivery status", |s| {
-            s.parse::<DeliveryStatus>().ok()
-        })?,
+        status: parsed(row, 3, "delivery status")?,
         attempt_count: column(row, 4)?,
         next_attempt_at: column(row, 5)?,
         created_at: column(row, 6)?,
@@ -81,7 +78,7 @@ fn child(row: &Row) -> Result<Observed, StoreError> {
     Ok(Observed {
         member: Member {
             delivery,
-            kind: parsed(row, 11, "outbox kind", OutboxKind::parse)?,
+            kind: parsed(row, 11, "outbox kind")?,
             content_id: column(row, 13)?,
             payload: column(row, 14)?,
             outbox_created_at: column(row, 15)?,

@@ -251,7 +251,9 @@ async fn the_lookup_budget_is_charged_only_when_the_count_is_lost() {
 async fn only_live_requests_send_the_lease_slot() {
     let stub =
         serve(|_, _| Answer::Json(500, r#"{"protocol_version":1,"error_code":"x"}"#.to_owned()));
-    let slot = hololive_shared::rfc3339::Timestamp::parse("2026-11-06T01:00:00Z");
+    let slot = "2026-11-06T01:00:00Z"
+        .parse::<hololive_shared::rfc3339::Timestamp>()
+        .ok();
     let client = rpc(&stub, None);
     assert!(
         client

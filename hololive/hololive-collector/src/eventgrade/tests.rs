@@ -60,8 +60,10 @@ impl Query {
             region: self.region.clone(),
             event_id: self.event_id.clone(),
             chapter_id: self.chapter_id.clone(),
-            final_after: Timestamp::parse(&self.final_after).expect("final_after"),
-            binding_observed_at: Timestamp::parse(&self.binding_observed_at)
+            final_after: self.final_after.parse().expect("final_after"),
+            binding_observed_at: self
+                .binding_observed_at
+                .parse()
                 .expect("binding_observed_at"),
         }
     }

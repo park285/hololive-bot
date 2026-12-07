@@ -12,7 +12,11 @@ use crate::youtube::reconcile::{Application, EntityKind, Outcome};
 const URL: &str = "https://img.test/a.jpg";
 
 fn t1() -> SystemTime {
-    system_time(hololive_shared::rfc3339::Timestamp::parse("2026-08-14T01:00:00Z").expect("t1"))
+    system_time(
+        "2026-08-14T01:00:00Z"
+            .parse::<hololive_shared::rfc3339::Timestamp>()
+            .expect("t1"),
+    )
 }
 
 fn t2() -> SystemTime {

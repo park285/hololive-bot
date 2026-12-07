@@ -17,7 +17,7 @@ mod shorts;
 const CHANNEL: &str = "UC_TEST";
 
 fn at(text: &str) -> SystemTime {
-    system_time(Timestamp::parse(text).expect("time"))
+    system_time(text.parse::<Timestamp>().expect("time"))
 }
 
 fn hours(count: u64) -> Duration {
@@ -140,7 +140,7 @@ fn narrow_negative() -> Evidence {
         max_results: 10,
         exhausted: true,
         filters: VideoListFiltersV1 {
-            published_after: Timestamp::parse("2026-08-10T00:00:00Z"),
+            published_after: "2026-08-10T00:00:00Z".parse::<Timestamp>().ok(),
             ..VideoListFiltersV1::default()
         },
         ..ChannelListCoverageV1::default()

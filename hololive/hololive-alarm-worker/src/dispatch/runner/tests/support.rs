@@ -4,7 +4,6 @@ use std::time::Duration;
 use hololive_dbtest::TestDatabase;
 use hololive_shared::iris::Sender;
 use hololive_shared::postgres::{Querier, Statement, ToSql};
-use hololive_shared::rfc3339::Timestamp;
 use iris_client::Client;
 use tokio::sync::Notify;
 use workercontract::{Counters, ExecutorTracker};
@@ -145,7 +144,7 @@ pub(super) fn delivery(video: &str, claim_keys: &[&str]) -> Delivery {
         channel_id: CHANNEL.to_owned(),
         channel_name: "Runner".to_owned(),
         status: "upcoming".to_owned(),
-        start_scheduled: Some(Timestamp::parse("2030-01-01T12:00:00Z").expect("timestamp")),
+        start_scheduled: Some("2030-01-01T12:00:00Z".parse().expect("timestamp")),
         channel: Some(channel.clone()),
         ..Stream::default()
     };

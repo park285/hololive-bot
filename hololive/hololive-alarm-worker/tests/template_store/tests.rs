@@ -227,7 +227,7 @@ fn vector_batch() -> (Vec<Request>, Vec<Expected>) {
     let mut requests = Vec::new();
     let mut outputs = Vec::new();
     for vector in vectors() {
-        let key = TemplateKey::parse(&vector.key).expect("vector key");
+        let key: TemplateKey = vector.key.parse().expect("vector key");
         for (format, output) in [
             (Format::Plain, vector.plain.clone()),
             (Format::RichText, vector.richtext.clone()),

@@ -198,7 +198,7 @@ fn column<'a, T: FromSql<'a>>(row: &'a Row, index: usize) -> Result<T, StoreErro
 fn parse_kinds(labels: Vec<String>) -> Result<Vec<AlarmKind>, StoreError> {
     labels
         .into_iter()
-        .map(|label| AlarmKind::parse(&label).ok_or(StoreError::Kind(label)))
+        .map(|label| label.parse().map_err(|_| StoreError::Kind(label)))
         .collect()
 }
 

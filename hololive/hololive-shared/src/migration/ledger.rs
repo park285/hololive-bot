@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use super::Error;
 use crate::postgres::{Fragment, Querier, Template};
 use thiserror::Error;
@@ -19,8 +21,10 @@ pub enum LedgerTableError {
     InvalidPart { table: String, part: String },
 }
 
-impl LedgerTable {
-    pub fn parse(table: &str) -> Result<Self, LedgerTableError> {
+impl FromStr for LedgerTable {
+    type Err = LedgerTableError;
+
+    fn from_str(table: &str) -> Result<Self, Self::Err> {
         let table = table.trim();
         if table.is_empty() {
             return Err(LedgerTableError::Empty);
@@ -34,7 +38,9 @@ impl LedgerTable {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self(parts.join(".")))
     }
+}
 
+impl LedgerTable {
     pub async fn ensure(&self, querier: &impl Querier) -> Result<(), Error> {
         let statement = ENSURE.fill("{{ledger_table}}", self);
         querier

@@ -27,7 +27,7 @@ fn limit(bytes: u64) -> Option<NonZeroU64> {
 }
 
 fn slot(text: &str) -> Timestamp {
-    Timestamp::parse(text).expect("slot")
+    text.parse().expect("slot")
 }
 
 fn community(max_results: u32, max_pages: u32, bytes: u64) -> CommunityRequest {

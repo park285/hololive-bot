@@ -25,7 +25,7 @@ const VIDEO: &str = "vid-a";
 const CHANNEL: &str = "UC_TEST";
 
 fn at(text: &str) -> SystemTime {
-    system_time(Timestamp::parse(text).expect("time"))
+    system_time(text.parse::<Timestamp>().expect("time"))
 }
 
 fn hours(count: u64) -> Duration {

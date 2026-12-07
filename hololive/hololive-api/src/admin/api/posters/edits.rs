@@ -236,7 +236,7 @@ macro_rules! polish_request {
             fn edit(&self, key: Option<SlotKey>) -> Option<SlotEdit> {
                 let trimmed =
                     |items: &[String]| items.iter().map(|item| item.trim().to_owned()).collect();
-                let seen = Timestamp::parse(&self.expected_updated_at)?;
+                let seen: Timestamp = self.expected_updated_at.parse().ok()?;
                 Some(SlotEdit {
                     key: key?,
                     seen: seen.get(),

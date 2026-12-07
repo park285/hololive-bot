@@ -10,7 +10,11 @@ const VIDEO: &str = "vid-a";
 const CHANNEL: &str = "UC_TEST";
 
 fn at() -> SystemTime {
-    system_time(hololive_shared::rfc3339::Timestamp::parse("2026-08-14T09:00:00Z").expect("time"))
+    system_time(
+        "2026-08-14T09:00:00Z"
+            .parse::<hololive_shared::rfc3339::Timestamp>()
+            .expect("time"),
+    )
 }
 
 fn item(external_id: &str, video_id: &str, title: &str) -> Item {

@@ -6,7 +6,7 @@ use thiserror::Error;
 
 use hololive_shared::contracts::alarm::{
     EVENT_GRADE_BODY_LIMIT, EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
-    EventType, Window,
+    Window,
 };
 use hololive_shared::httpserver::{Extra, Handler, Payload, Reply, ReplyFuture, Route, json};
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement};
@@ -102,7 +102,9 @@ fn window(row: &Row) -> Result<Window, RegisterError> {
         .try_get(0)
         .map_err(|error| RegisterError::Db(postgres::Error::Db(error)))?;
     Ok(Window {
-        event_type: EventType::parse(&event_type).ok_or(RegisterError::EventType(event_type))?,
+        event_type: event_type
+            .parse()
+            .map_err(|_| RegisterError::EventType(event_type))?,
         ends_at: instant(row, 1)?,
         reveals_at: instant(row, 2)?,
     })

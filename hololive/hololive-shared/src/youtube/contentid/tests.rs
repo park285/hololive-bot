@@ -225,6 +225,6 @@ fn kinds_order_like_their_labels() {
     assert!(
         OutboxKind::ALL
             .iter()
-            .all(|kind| OutboxKind::parse(kind.label()) == Some(*kind))
+            .all(|kind| kind.label().parse::<OutboxKind>() == Ok(*kind))
     );
 }

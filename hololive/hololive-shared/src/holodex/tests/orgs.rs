@@ -34,7 +34,7 @@ fn org_parameters_resolve_like_go_aliases() {
         ("holo!!", Err(InvalidOrg("holo!!".to_owned()))),
     ];
     for (text, want) in cases {
-        assert_eq!(Org::parse(text), want, "{text:?}");
+        assert_eq!(text.parse::<Org>(), want, "{text:?}");
     }
     assert_eq!(
         InvalidOrg("nijisanji".to_owned()).to_string(),

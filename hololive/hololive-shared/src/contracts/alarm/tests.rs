@@ -43,7 +43,7 @@ fn admitted_requests_keep_their_values() {
 
 #[test]
 fn responses_encode_like_the_go_envelope() {
-    let at = |text| Timestamp::parse(text).expect("timestamp");
+    let at = |text: &str| text.parse::<Timestamp>().expect("timestamp");
     let registered = EventGradeResponse::Registered {
         region: GradeRegion::As,
         window: Window {

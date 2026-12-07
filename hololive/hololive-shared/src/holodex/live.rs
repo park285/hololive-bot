@@ -204,7 +204,7 @@ fn stream(wire: StreamWire) -> Option<Stream> {
 
 fn timestamp(text: Option<&str>) -> Option<Timestamp> {
     text.filter(|text| !text.is_empty())
-        .and_then(Timestamp::parse)
+        .and_then(|text| text.parse().ok())
 }
 
 fn hydrate_indie(stream: &mut Stream) {

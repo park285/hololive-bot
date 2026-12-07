@@ -24,7 +24,7 @@ fn encode(timestamp: Timestamp) -> String {
 #[test]
 fn json_timestamps_match_go_except_years_outside_the_utc_range() {
     for row in rows() {
-        let parsed = Timestamp::parse(&row.input);
+        let parsed = row.input.parse::<Timestamp>().ok();
         match (row.output, row.utc.as_deref()) {
             (Some(_), Some("!")) | (None, _) => assert_eq!(parsed, None, "{}", row.input),
             (Some(output), utc) => {
@@ -40,10 +40,11 @@ fn json_timestamps_match_go_except_years_outside_the_utc_range() {
 fn default_is_the_zero_instant_in_any_offset() {
     assert_eq!(encode(Timestamp::default()), "\"0001-01-01T00:00:00Z\"");
     assert!(Timestamp::default().is_zero());
-    let shifted = Timestamp::parse("0001-01-01T09:00:00+09:00").expect("zero in seoul");
+    let shifted: Timestamp = "0001-01-01T09:00:00+09:00".parse().expect("zero in seoul");
     assert!(shifted.is_zero());
     assert!(
-        !Timestamp::parse("0001-01-01T00:00:00.000000001Z")
+        !"0001-01-01T00:00:00.000000001Z"
+            .parse::<Timestamp>()
             .expect("after zero")
             .is_zero()
     );
@@ -56,7 +57,7 @@ fn json_null_is_the_zero_instant_and_compact_zones_need_their_own_parser() {
         Timestamp::default()
     );
     assert!(serde_json::from_str::<Timestamp>("0").is_err());
-    assert_eq!(Timestamp::parse("2026-04-10T10:11:12+0900"), None);
+    assert!("2026-04-10T10:11:12+0900".parse::<Timestamp>().is_err());
     let compact =
         Timestamp::parse_compact_zone("2026-04-10T10:11:12.5-0330").expect("compact zone");
     assert_eq!(compact.to_string(), "2026-04-10T10:11:12.5-03:30");

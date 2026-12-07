@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -161,10 +163,6 @@ impl CollectionErrorCode {
         }
     }
 
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|code| code.as_str() == value)
-    }
-
     pub fn deferable(self) -> bool {
         DEFER_FAILURE_TUPLES.iter().any(|tuple| tuple.code == self)
     }
@@ -177,6 +175,21 @@ impl CollectionErrorCode {
         COMPLETE_ERROR_FAILURE_TUPLES
             .iter()
             .any(|tuple| tuple.code == self)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown collection error code")]
+pub struct ParseCollectionErrorCodeError;
+
+impl FromStr for CollectionErrorCode {
+    type Err = ParseCollectionErrorCodeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|code| code.as_str() == value)
+            .ok_or(ParseCollectionErrorCodeError)
     }
 }
 
@@ -208,9 +221,20 @@ impl FailureClass {
             Self::Transient => "TRANSIENT",
         }
     }
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|class| class.as_str() == value)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown collection failure class")]
+pub struct ParseFailureClassError;
+
+impl FromStr for FailureClass {
+    type Err = ParseFailureClassError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|class| class.as_str() == value)
+            .ok_or(ParseFailureClassError)
     }
 }
 

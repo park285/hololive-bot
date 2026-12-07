@@ -12,7 +12,7 @@ const fn invalid<T>(result: &Result<T, Error>) -> bool {
 fn revision(id: &str, at: &str) -> Revision {
     Revision {
         id: id.to_owned(),
-        updated_at: Timestamp::parse(at).expect("timestamp"),
+        updated_at: at.parse().expect("timestamp"),
     }
 }
 

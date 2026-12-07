@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::time::Duration;
 
 use tokio_postgres::config::SslMode;
@@ -52,8 +53,10 @@ pub enum QueryExecMode {
     CacheStatement,
 }
 
-impl QueryExecMode {
-    pub fn parse(mode: &str) -> Result<Self, ConfigError> {
+impl FromStr for QueryExecMode {
+    type Err = ConfigError;
+
+    fn from_str(mode: &str) -> Result<Self, Self::Err> {
         let mode = mode.trim_ascii().to_ascii_lowercase();
         match mode.as_str() {
             "" | "cache_statement" => Ok(Self::CacheStatement),

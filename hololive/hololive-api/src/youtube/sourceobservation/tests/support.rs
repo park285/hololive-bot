@@ -58,7 +58,7 @@ pub fn deadline() -> Instant {
 }
 
 pub fn at(text: &str) -> Timestamp {
-    Timestamp::parse(text).expect("timestamp")
+    text.parse().expect("timestamp")
 }
 
 pub struct Fixture {
