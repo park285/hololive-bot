@@ -1,6 +1,7 @@
-use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
+
+use thiserror::Error;
 
 use hololive_shared::exposition::Families;
 use hololive_shared::iris::{self, FIRST_CHECK_DELAY, Outcome, Prepared, Sender};
@@ -38,58 +39,37 @@ const PRE_SEND_RETRY: Duration = Duration::from_secs(5);
 const ERROR_PAUSE: Duration = Duration::from_secs(1);
 const YIELD_PAUSE: Duration = Duration::from_millis(10);
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
-    Drain(ledger::Error),
+    #[error("drain alarm dispatch batch: {0}")]
+    Drain(#[source] ledger::Error),
+    #[error("{step}: {source}")]
     State {
         step: &'static str,
+        #[source]
         source: ledger::Error,
     },
+    #[error("{}", format_route(.source, .unreleased.as_ref()))]
     Route {
+        #[source]
         source: ledger::Error,
         unreleased: Option<Unreleased>,
     },
+    #[error("{source}: fallback requeue: {fallback}")]
     Fallback {
+        #[source]
         source: ledger::Error,
         fallback: Box<ledger::Error>,
     },
+    #[error("release alarm dispatch dlq claim keys: {0}")]
     Release(Unreleased),
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Drain(source) => write!(f, "drain alarm dispatch batch: {source}"),
-            Self::State { step, source } => write!(f, "{step}: {source}"),
-            Self::Route {
-                source,
-                unreleased: None,
-            } => write!(f, "route alarm dispatch failure: {source}"),
-            Self::Route {
-                source,
-                unreleased: Some(unreleased),
-            } => write!(
-                f,
-                "{source}: release alarm dispatch dlq claim keys: {unreleased}"
-            ),
-            Self::Fallback { source, fallback } => {
-                write!(f, "{source}: fallback requeue: {fallback}")
-            }
-            Self::Release(unreleased) => {
-                write!(f, "release alarm dispatch dlq claim keys: {unreleased}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Drain(source)
-            | Self::State { source, .. }
-            | Self::Route { source, .. }
-            | Self::Fallback { source, .. } => Some(source),
-            Self::Release(_) => None,
+fn format_route(source: &ledger::Error, unreleased: Option<&Unreleased>) -> String {
+    match unreleased {
+        None => format!("route alarm dispatch failure: {source}"),
+        Some(unreleased) => {
+            format!("{source}: release alarm dispatch dlq claim keys: {unreleased}")
         }
     }
 }

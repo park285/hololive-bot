@@ -1,4 +1,7 @@
 use std::fmt;
+use std::str::FromStr;
+
+use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Org {
@@ -13,19 +16,14 @@ pub const SUPPORTED_ORG_PARAMS: [&str; 5] = ["hololive", "vspo", "stellive", "in
 
 const ALL_TARGETS: [Org; 4] = [Org::Hololive, Org::VSpo, Org::Stellive, Org::Independents];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("invalid stream org parameter: {0}")]
 pub struct InvalidOrg(pub String);
 
-impl fmt::Display for InvalidOrg {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid stream org parameter: {}", self.0)
-    }
-}
+impl FromStr for Org {
+    type Err = InvalidOrg;
 
-impl std::error::Error for InvalidOrg {}
-
-impl Org {
-    pub fn parse(text: &str) -> Result<Self, InvalidOrg> {
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
         match normalize(text).as_str() {
             "" | "holo" | "hololive" => Ok(Self::Hololive),
             "vspo" => Ok(Self::VSpo),
@@ -35,7 +33,9 @@ impl Org {
             _ => Err(InvalidOrg(text.trim().to_owned())),
         }
     }
+}
 
+impl Org {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Hololive => "Hololive",

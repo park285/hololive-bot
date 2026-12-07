@@ -2,8 +2,8 @@
 mod tests;
 
 use std::borrow::Cow;
-use std::error::Error;
-use std::fmt;
+
+use thiserror::Error;
 
 use crate::strictjson::GO_SYNTAX;
 
@@ -12,32 +12,19 @@ pub const MAX_PAYLOAD_BYTES: usize = 1 << 20;
 const MAX_SAFE_INTEGER: &str = "9007199254740991";
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum CanonicalError {
+    #[error("payload is empty")]
     Empty,
+    #[error("canonical JSON size exceeds limit: payload exceeds {MAX_PAYLOAD_BYTES} bytes")]
     TooLarge,
+    #[error(
+        "canonical JSON size exceeds limit: canonical payload exceeds {MAX_PAYLOAD_BYTES} bytes"
+    )]
     CanonicalTooLarge,
+    #[error("decode json: input is not canonicalizable JSON")]
     Invalid,
 }
-
-impl fmt::Display for CanonicalError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Empty => formatter.write_str("payload is empty"),
-            Self::TooLarge => write!(
-                formatter,
-                "canonical JSON size exceeds limit: payload exceeds {MAX_PAYLOAD_BYTES} bytes"
-            ),
-            Self::CanonicalTooLarge => write!(
-                formatter,
-                "canonical JSON size exceeds limit: canonical payload exceeds {MAX_PAYLOAD_BYTES} bytes"
-            ),
-            Self::Invalid => formatter.write_str("decode json: input is not canonicalizable JSON"),
-        }
-    }
-}
-
-impl Error for CanonicalError {}
 
 pub fn canonicalize_json(raw: &[u8]) -> Result<String, CanonicalError> {
     if raw.is_empty() {

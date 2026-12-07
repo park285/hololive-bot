@@ -1,6 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::error::Error;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{
@@ -292,36 +290,20 @@ pub struct Decision {
     pub applications: Vec<Application>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReduceError {
+    #[error("live reducer received kind {kind:?}", kind = .0.as_str())]
     UnsupportedKind(ObservationKind),
+    #[error(
+        "reduce live observation {observation_id}: apply absence slot {at} to {video_id}: ignored absence history not loaded",
+        at = timestamp::format(*scheduled_for)
+    )]
     IgnoredAbsencesNotLoaded {
         observation_id: i64,
         video_id: String,
         scheduled_for: SystemTime,
     },
 }
-
-impl fmt::Display for ReduceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnsupportedKind(kind) => {
-                write!(formatter, "live reducer received kind {:?}", kind.as_str())
-            }
-            Self::IgnoredAbsencesNotLoaded {
-                observation_id,
-                video_id,
-                scheduled_for,
-            } => write!(
-                formatter,
-                "reduce live observation {observation_id}: apply absence slot {} to {video_id}: ignored absence history not loaded",
-                timestamp::format(*scheduled_for)
-            ),
-        }
-    }
-}
-
-impl Error for ReduceError {}
 
 struct Session {
     state: State,

@@ -1,5 +1,3 @@
-use std::fmt;
-
 use envutil::Env;
 use hololive_shared::postgres::{
     self, ConfigError, Lease, Pool, Querier, Quoted, Statement, StoredVerifierError, Template, Tx,
@@ -99,52 +97,28 @@ pub(super) struct Credential {
     pub(super) password: Secret,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum BootstrapError {
-    Connection(ConnectionError),
+    #[error("{0}")]
+    Connection(#[source] ConnectionError),
+    #[error("{0} is required for login role bootstrap")]
     PasswordRequired(&'static str),
-    PasswordIncompatible(&'static str, ConfigError),
+    #[error("{0} is not a compatible PostgreSQL password: {1}")]
+    PasswordIncompatible(&'static str, #[source] ConfigError),
+    #[error("{ADMIN_PASSWORD} and {0} must be distinct")]
     SharedWithAdmin(&'static str),
+    #[error("{0} and {1} must be distinct")]
     Shared(&'static str, &'static str),
-    Step(&'static str, postgres::Error),
-    Compare(StoredVerifierError),
-    Role(&'static str, Box<Self>),
-    Ensure(Box<Self>),
-    Group(Box<Self>),
-}
-
-impl fmt::Display for BootstrapError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Connection(source) => source.fmt(f),
-            Self::PasswordRequired(env) => write!(f, "{env} is required for login role bootstrap"),
-            Self::PasswordIncompatible(env, source) => {
-                write!(f, "{env} is not a compatible PostgreSQL password: {source}")
-            }
-            Self::SharedWithAdmin(env) => write!(f, "{ADMIN_PASSWORD} and {env} must be distinct"),
-            Self::Shared(first, second) => write!(f, "{first} and {second} must be distinct"),
-            Self::Step(action, source) => write!(f, "bootstrap: {action}: {source}"),
-            Self::Compare(source) => write!(f, "bootstrap: compare login password: {source}"),
-            Self::Role(user, source) => write!(f, "ensure login role {user}: {source}"),
-            Self::Ensure(source) => write!(f, "ensure login roles: {source}"),
-            Self::Group(source) => write!(f, "upsert scraper group role: {source}"),
-        }
-    }
-}
-
-impl std::error::Error for BootstrapError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Connection(source) => Some(source),
-            Self::PasswordIncompatible(_, source) => Some(source),
-            Self::Step(_, source) => Some(source),
-            Self::Compare(source) => Some(source),
-            Self::Role(_, source) | Self::Ensure(source) | Self::Group(source) => {
-                Some(source.as_ref())
-            }
-            Self::PasswordRequired(_) | Self::SharedWithAdmin(_) | Self::Shared(..) => None,
-        }
-    }
+    #[error("bootstrap: {0}: {1}")]
+    Step(&'static str, #[source] postgres::Error),
+    #[error("bootstrap: compare login password: {0}")]
+    Compare(#[source] StoredVerifierError),
+    #[error("ensure login role {0}: {1}")]
+    Role(&'static str, #[source] Box<Self>),
+    #[error("ensure login roles: {0}")]
+    Ensure(#[source] Box<Self>),
+    #[error("upsert scraper group role: {0}")]
+    Group(#[source] Box<Self>),
 }
 
 impl From<ConnectionError> for BootstrapError {

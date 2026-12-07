@@ -99,10 +99,10 @@ pub fn marker_verdict(marker: &[u8], now: OffsetDateTime) -> MarkerVerdict {
     if notified.is_empty() {
         return MarkerVerdict::Stale;
     }
-    match Timestamp::parse(&notified) {
-        None => MarkerVerdict::InvalidTime,
-        Some(at) if now - at.get() <= LIVE_CATCHUP_SUPPRESS_WINDOW => MarkerVerdict::Suppressed,
-        Some(_) => MarkerVerdict::Stale,
+    match notified.parse::<Timestamp>() {
+        Err(_) => MarkerVerdict::InvalidTime,
+        Ok(at) if now - at.get() <= LIVE_CATCHUP_SUPPRESS_WINDOW => MarkerVerdict::Suppressed,
+        Ok(_) => MarkerVerdict::Stale,
     }
 }
 

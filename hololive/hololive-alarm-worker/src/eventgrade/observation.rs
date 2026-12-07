@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::time::SystemTime;
+
+use thiserror::Error;
 
 use hololive_shared::contracts::eventgrade::{
     BOARD_KIND_SCORE, Binding, CatalogObservation, Chapter, CutoffObservation, Rank,
@@ -13,16 +14,9 @@ const CATALOG_LIMIT: usize = 128;
 const RANK_LIMIT: usize = 32;
 const GAME_ID_LIMIT: usize = 96;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("event grade observation rejected: {0}")]
 pub struct Rejected(pub &'static str);
-
-impl fmt::Display for Rejected {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "event grade observation rejected: {}", self.0)
-    }
-}
-
-impl std::error::Error for Rejected {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Border {

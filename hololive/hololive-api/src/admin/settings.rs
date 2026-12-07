@@ -1,4 +1,3 @@
-use std::fmt;
 use std::fs::DirBuilder;
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -16,43 +15,22 @@ pub use applier::{Applied, Applier, ApplyError, Outcome, Runtime};
 
 const DIRECTORY_MODE: u32 = 0o750;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Read(Failure),
+    #[error("new settings service")]
+    Read(#[source] Failure),
+    #[error("alarmAdvanceMinutes must be greater than 0")]
     NonPositiveAdvance,
-    CreateDirectory(io::Error),
-    CreateTemp(io::Error),
-    Write(io::Error),
-    Sync(io::Error),
-    Replace(io::Error),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Read(_) => "new settings service",
-            Self::NonPositiveAdvance => "alarmAdvanceMinutes must be greater than 0",
-            Self::CreateDirectory(_) => "create settings directory",
-            Self::CreateTemp(_) => "create temp settings file",
-            Self::Write(_) => "write settings",
-            Self::Sync(_) => "sync settings",
-            Self::Replace(_) => "replace settings file",
-        })
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Read(source) => Some(source),
-            Self::NonPositiveAdvance => None,
-            Self::CreateDirectory(source)
-            | Self::CreateTemp(source)
-            | Self::Write(source)
-            | Self::Sync(source)
-            | Self::Replace(source) => Some(source),
-        }
-    }
+    #[error("create settings directory")]
+    CreateDirectory(#[source] io::Error),
+    #[error("create temp settings file")]
+    CreateTemp(#[source] io::Error),
+    #[error("write settings")]
+    Write(#[source] io::Error),
+    #[error("sync settings")]
+    Sync(#[source] io::Error),
+    #[error("replace settings file")]
+    Replace(#[source] io::Error),
 }
 
 #[derive(Debug)]

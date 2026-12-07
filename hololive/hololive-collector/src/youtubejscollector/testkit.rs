@@ -8,7 +8,6 @@ use hololive_shared::contracts::sourceobservation::{
     ObservationKind as Kind, VIDEO_LIFECYCLE_CONTRACT_GENERATION,
     VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION,
 };
-use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -107,7 +106,7 @@ pub fn input_with(
             owner_instance: "collector-a".to_owned(),
             fence_epoch: 1,
             projection_generation: 1,
-            scheduled_for: Timestamp::parse(SLOT).expect("slot"),
+            scheduled_for: SLOT.parse().expect("slot"),
         },
         contracts: ContractSnapshot::new(contract.emissions(), &values).expect("contracts"),
         targets: TargetSnapshot::exact(1, subject, contract.requested_kinds(), &enabled)

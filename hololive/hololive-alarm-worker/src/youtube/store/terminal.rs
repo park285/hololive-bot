@@ -117,7 +117,7 @@ impl Store {
         for row in &lease.query(&DELIVERIES, &[&found]).await? {
             let error: Option<String> = column(row, 9)?;
             children.entry(column(row, 1)?).or_default().push(Child {
-                status: parsed(row, 3, "delivery status", DeliveryStatus::parse)?,
+                status: parsed(row, 3, "delivery status")?,
                 error: error.unwrap_or_default(),
             });
         }
@@ -147,7 +147,7 @@ impl Store {
             .query(&TRACKING, &[&kinds, &ids])
             .await?
         {
-            let kind = parsed(row, 0, "outbox kind", OutboxKind::parse)?;
+            let kind = parsed(row, 0, "outbox kind")?;
             let tracking = Tracking {
                 actual_published_at: column(row, 2)?,
                 alarm_sent_at: column(row, 3)?,

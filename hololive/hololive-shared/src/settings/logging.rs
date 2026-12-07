@@ -1,6 +1,8 @@
 use std::path::PathBuf;
+use std::str::FromStr;
 
 use envutil::Env;
+use thiserror::Error;
 
 use super::{LoadError, Strict};
 use crate::privacylog::LOGGER_PRIVACY_KEYS;
@@ -29,22 +31,30 @@ impl LogLevel {
         }
     }
 
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.trim().to_ascii_lowercase().as_str() {
-            "debug" => Some(Self::Debug),
-            "info" => Some(Self::Info),
-            "warn" | "warning" => Some(Self::Warn),
-            "error" => Some(Self::Error),
-            _ => None,
-        }
-    }
-
     const fn level(self) -> ::logging::LogLevel {
         match self {
             Self::Debug => ::logging::LogLevel::Debug,
             Self::Info => ::logging::LogLevel::Info,
             Self::Warn => ::logging::LogLevel::Warn,
             Self::Error => ::logging::LogLevel::Error,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown log level")]
+pub struct ParseLogLevelError;
+
+impl FromStr for LogLevel {
+    type Err = ParseLogLevelError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "debug" => Ok(Self::Debug),
+            "info" => Ok(Self::Info),
+            "warn" | "warning" => Ok(Self::Warn),
+            "error" => Ok(Self::Error),
+            _ => Err(ParseLogLevelError),
         }
     }
 }
@@ -63,7 +73,7 @@ impl LoggingSettings {
     pub fn from_env(env: &Env) -> Result<Self, LoadError> {
         let mut strict = Strict::new(env);
         let settings = Self {
-            level: strict.choice("LOG_LEVEL", "info", LogLevel::parse),
+            level: strict.choice("LOG_LEVEL", "info", |s| s.parse().ok()),
             dir: strict.string("LOG_DIR", ""),
             max_size_mb: strict.int("LOG_MAX_SIZE_MB", 5),
             max_backups: strict.int("LOG_MAX_BACKUPS", 5),

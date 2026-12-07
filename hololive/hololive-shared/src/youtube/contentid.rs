@@ -1,8 +1,7 @@
-use std::fmt;
-
 use crate::contracts::youtube::OutboxKind;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use thiserror::Error;
 
 use super::hex;
 
@@ -25,7 +24,8 @@ pub enum Reason {
     Mismatch,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("canonical youtube content id: {}", self.detail())]
 pub struct IdentityError {
     pub kind: OutboxKind,
     pub field: &'static str,
@@ -40,26 +40,18 @@ impl IdentityError {
             reason,
         }
     }
-}
 
-impl fmt::Display for IdentityError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn detail(&self) -> String {
         let field = self.field;
         match self.reason {
-            Reason::Empty => write!(f, "canonical youtube content id: {field} is empty"),
-            Reason::TooLong => write!(f, "canonical youtube content id: {field} is too long"),
-            Reason::PrefixMismatch => {
-                write!(f, "canonical youtube content id: {field} prefix mismatch")
-            }
-            Reason::InvalidPayload => {
-                f.write_str("canonical youtube content id: payload is invalid")
-            }
-            Reason::Mismatch => write!(f, "canonical youtube content id: {field} mismatch"),
+            Reason::Empty => format!("{field} is empty"),
+            Reason::TooLong => format!("{field} is too long"),
+            Reason::PrefixMismatch => format!("{field} prefix mismatch"),
+            Reason::InvalidPayload => String::from("payload is invalid"),
+            Reason::Mismatch => format!("{field} mismatch"),
         }
     }
 }
-
-impl std::error::Error for IdentityError {}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LogicalKey {

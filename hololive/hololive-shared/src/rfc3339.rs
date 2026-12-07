@@ -1,7 +1,9 @@
 use std::fmt::{self, Write as _};
+use std::str::FromStr;
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use thiserror::Error;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
 #[cfg(test)]
@@ -23,10 +25,6 @@ impl Timestamp {
     pub fn new(at: OffsetDateTime) -> Option<Self> {
         let utc = at.checked_to_offset(UtcOffset::UTC)?;
         (YEARS.contains(&at.year()) && YEARS.contains(&utc.year())).then_some(Self(at))
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        parse(text, Zone::Colon)
     }
 
     pub fn parse_compact_zone(text: &str) -> Option<Self> {
@@ -62,6 +60,18 @@ impl fmt::Display for Timestamp {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("invalid RFC 3339 timestamp")]
+pub struct ParseTimestampError;
+
+impl FromStr for Timestamp {
+    type Err = ParseTimestampError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        parse(text, Zone::Colon).ok_or(ParseTimestampError)
+    }
+}
+
 impl Serialize for Timestamp {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
@@ -73,8 +83,8 @@ impl<'de> Deserialize<'de> for Timestamp {
         let Some(text) = Option::<String>::deserialize(deserializer)? else {
             return Ok(Self::default());
         };
-        Self::parse(&text)
-            .ok_or_else(|| D::Error::custom(format!("invalid RFC 3339 timestamp {text:?}")))
+        text.parse()
+            .map_err(|_| D::Error::custom(format!("invalid RFC 3339 timestamp {text:?}")))
     }
 }
 

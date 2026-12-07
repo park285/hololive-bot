@@ -7,42 +7,27 @@ use sqlitedb::WriteError;
 use sqlitedb::rusqlite;
 use workercontract::AdmissionResult;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Invalid {
+    #[error("{0} must not be empty")]
     Empty(&'static str),
+    #[error("{name} must be at most {limit} runes")]
     TooLong { name: &'static str, limit: usize },
+    #[error("payload must not be empty")]
     EmptyPayload,
+    #[error("client request id must match ^[A-Za-z0-9._:-]{{8,160}}$")]
     ClientRequestId,
+    #[error("{0} must be at least 1ms")]
     Duration(&'static str),
+    #[error("claimed attempts must be positive")]
     ZeroAttempts,
+    #[error("ordinal exceeds the BIGINT ledger domain")]
     OrdinalOutOfRange,
+    #[error("manual review retention must not be shorter than terminal retention")]
     RetentionOrder,
+    #[error("unsupported webhook nonce replay window {0:?}")]
     NonceWindow(Duration),
 }
-
-impl fmt::Display for Invalid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Empty(name) => write!(f, "{name} must not be empty"),
-            Self::TooLong { name, limit } => write!(f, "{name} must be at most {limit} runes"),
-            Self::EmptyPayload => f.write_str("payload must not be empty"),
-            Self::ClientRequestId => {
-                f.write_str("client request id must match ^[A-Za-z0-9._:-]{8,160}$")
-            }
-            Self::Duration(name) => write!(f, "{name} must be at least 1ms"),
-            Self::ZeroAttempts => f.write_str("claimed attempts must be positive"),
-            Self::OrdinalOutOfRange => f.write_str("ordinal exceeds the BIGINT ledger domain"),
-            Self::RetentionOrder => {
-                f.write_str("manual review retention must not be shorter than terminal retention")
-            }
-            Self::NonceWindow(window) => {
-                write!(f, "unsupported webhook nonce replay window {window:?}")
-            }
-        }
-    }
-}
-
-impl StdError for Invalid {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
@@ -270,32 +255,12 @@ impl StdError for Error {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum StorePathError {
-    Env(envutil::Error),
+    #[error("read {env}", env = super::STORE_PATH_ENV)]
+    Env(#[source] envutil::Error),
+    #[error("{env} must be a clean absolute path, got {path:?}", env = super::STORE_PATH_ENV, path = .0)]
     NotCleanAbsolute(String),
-}
-
-impl fmt::Display for StorePathError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Env(_) => write!(f, "read {}", super::STORE_PATH_ENV),
-            Self::NotCleanAbsolute(path) => write!(
-                f,
-                "{} must be a clean absolute path, got {path:?}",
-                super::STORE_PATH_ENV
-            ),
-        }
-    }
-}
-
-impl StdError for StorePathError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            Self::Env(source) => Some(source),
-            Self::NotCleanAbsolute(_) => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,68 +284,18 @@ impl fmt::Display for Changed {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum TxError {
-    Sqlite(rusqlite::Error),
+    #[error("execute durability statement")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("{0}")]
     Changed(Changed),
 }
 
-impl From<rusqlite::Error> for TxError {
-    fn from(source: rusqlite::Error) -> Self {
-        Self::Sqlite(source)
-    }
-}
-
-impl fmt::Display for TxError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Sqlite(_) => f.write_str("execute durability statement"),
-            Self::Changed(changed) => changed.fmt(f),
-        }
-    }
-}
-
-impl StdError for TxError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            Self::Sqlite(source) => Some(source),
-            Self::Changed(_) => None,
-        }
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ReadError {
-    Db(sqlitedb::Error),
-    Sqlite(rusqlite::Error),
-}
-
-impl From<sqlitedb::Error> for ReadError {
-    fn from(source: sqlitedb::Error) -> Self {
-        Self::Db(source)
-    }
-}
-
-impl From<rusqlite::Error> for ReadError {
-    fn from(source: rusqlite::Error) -> Self {
-        Self::Sqlite(source)
-    }
-}
-
-impl fmt::Display for ReadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Db(_) => "read from durability store",
-            Self::Sqlite(_) => "execute durability query",
-        })
-    }
-}
-
-impl StdError for ReadError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            Self::Db(source) => Some(source),
-            Self::Sqlite(source) => Some(source),
-        }
-    }
+    #[error("read from durability store")]
+    Db(#[from] sqlitedb::Error),
+    #[error("execute durability query")]
+    Sqlite(#[from] rusqlite::Error),
 }

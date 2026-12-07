@@ -1,10 +1,10 @@
-use std::fmt;
 use std::time::{Duration, Instant};
 
 use hololive_shared::contracts::alarm::GradeRegion;
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Tx};
+use thiserror::Error;
 
-use crate::dispatch::payload::{DeliveryContext, Event, EventGrade, Outcome, Region};
+use crate::dispatch::payload::{DeliveryContext, Event, EventGrade, Region};
 use crate::ledger::{Delivery, PublishError, PublishOutcome, Publisher, Receipt};
 
 #[cfg(test)]
@@ -40,52 +40,18 @@ pub struct Pending {
     pub grade: EventGrade,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum FinalizeError {
-    Db(postgres::Error),
+    #[error("finalize event grades: {0}")]
+    Db(#[from] postgres::Error),
+    #[error("finalize event grades: stored {0} {1:?} is not recognized")]
     Corrupt(&'static str, String),
-    Publish(Box<PublishError>),
+    #[error("publish event grade: {0}")]
+    Publish(#[source] Box<PublishError>),
+    #[error("event grade receipt ordinal {0}: {1}")]
     Receipt(usize, &'static str),
+    #[error("event grade request {id} dispatch {kind}", id = .0, kind = .1.as_str())]
     Rejected(i64, Rejection),
-}
-
-impl fmt::Display for FinalizeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(error) => write!(f, "finalize event grades: {error}"),
-            Self::Corrupt(field, text) => {
-                write!(
-                    f,
-                    "finalize event grades: stored {field} {text:?} is not recognized"
-                )
-            }
-            Self::Publish(error) => write!(f, "publish event grade: {error}"),
-            Self::Receipt(ordinal, problem) => {
-                write!(f, "event grade receipt ordinal {ordinal}: {problem}")
-            }
-            Self::Rejected(request_id, rejection) => write!(
-                f,
-                "event grade request {request_id} dispatch {}",
-                rejection.as_str()
-            ),
-        }
-    }
-}
-
-impl std::error::Error for FinalizeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db(error) => Some(error),
-            Self::Publish(error) => Some(error.as_ref()),
-            Self::Corrupt(..) | Self::Receipt(..) | Self::Rejected(..) => None,
-        }
-    }
-}
-
-impl From<postgres::Error> for FinalizeError {
-    fn from(error: postgres::Error) -> Self {
-        Self::Db(error)
-    }
 }
 
 pub async fn decide(pool: &Pool, region: GradeRegion) -> Result<bool, postgres::Error> {
@@ -138,8 +104,9 @@ fn pending_row(row: &Row) -> Result<Pending, FinalizeError> {
                 _ => return Err(FinalizeError::Corrupt("region", region)),
             },
             score: row.try_get(3).map_err(postgres::Error::Db)?,
-            outcome: Outcome::parse(&outcome)
-                .ok_or(FinalizeError::Corrupt("outcome", outcome.clone()))?,
+            outcome: outcome
+                .parse()
+                .map_err(|_| FinalizeError::Corrupt("outcome", outcome.clone()))?,
         },
     })
 }

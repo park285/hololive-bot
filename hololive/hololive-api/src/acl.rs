@@ -60,55 +60,28 @@ impl fmt::Display for Mode {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("ACL room must be a canonical signed 64-bit chat ID")]
     InvalidRoom,
+    #[error("ACL mode differs from the mode the room change expected")]
     ModeChanged,
-    InvalidDefaultRooms {
-        invalid: usize,
-        total: usize,
-    },
+    #[error(
+        "{invalid} of {total} default rooms: ACL room must be a canonical signed 64-bit chat ID"
+    )]
+    InvalidDefaultRooms { invalid: usize, total: usize },
+    #[error("invalid ACL enabled setting: {0:?}")]
     InvalidStoredEnabled(String),
+    #[error("invalid ACL mode setting: {0:?}")]
     InvalidStoredMode(String),
-    InvalidStoredRoom {
-        list_type: String,
-    },
+    #[error("invalid stored ACL room (list_type {list_type:?})")]
+    InvalidStoredRoom { list_type: String },
+    #[error("{action}")]
     Db {
         action: &'static str,
+        #[source]
         source: postgres::Error,
     },
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidRoom => f.write_str("ACL room must be a canonical signed 64-bit chat ID"),
-            Self::ModeChanged => {
-                f.write_str("ACL mode differs from the mode the room change expected")
-            }
-            Self::InvalidDefaultRooms { invalid, total } => write!(
-                f,
-                "{invalid} of {total} default rooms: ACL room must be a canonical signed 64-bit chat ID"
-            ),
-            Self::InvalidStoredEnabled(value) => {
-                write!(f, "invalid ACL enabled setting: {value:?}")
-            }
-            Self::InvalidStoredMode(value) => write!(f, "invalid ACL mode setting: {value:?}"),
-            Self::InvalidStoredRoom { list_type } => {
-                write!(f, "invalid stored ACL room (list_type {list_type:?})")
-            }
-            Self::Db { action, .. } => f.write_str(action),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db { source, .. } => Some(source),
-            _ => None,
-        }
-    }
 }
 
 const fn db(action: &'static str) -> impl FnOnce(postgres::Error) -> Error {

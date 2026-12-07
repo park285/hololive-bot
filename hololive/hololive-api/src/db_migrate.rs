@@ -5,7 +5,6 @@ mod logging;
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::future::Future;
 use std::io::Write;
 use std::sync::{Mutex, PoisonError};
@@ -37,49 +36,24 @@ pub const USAGE: &str = "Usage of db-migrate:
     \tper-statement maintenance limit (default 4m, maximum 10m)
 ";
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Args(ArgsError),
+    #[error("{0}")]
+    Args(#[source] ArgsError),
+    #[error("configure-login-roles requires POSTGRES_ADMIN_PASSWORD")]
     AdminPasswordRequired,
-    ConnString(ConnectionError),
-    Open(postgres::Error),
-    Load(LoadError),
-    Run(migration_runner::Error),
-    Bootstrap(BootstrapError),
+    #[error("postgres conn string: {0}")]
+    ConnString(#[source] ConnectionError),
+    #[error("open postgres pool: {0}")]
+    Open(#[source] postgres::Error),
+    #[error("run: load migrations: {0}")]
+    Load(#[source] LoadError),
+    #[error("run: {0}")]
+    Run(#[source] migration_runner::Error),
+    #[error("{0}")]
+    Bootstrap(#[source] BootstrapError),
+    #[error("interrupted by a stop signal or the 15m command deadline")]
     Interrupted,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Args(source) => source.fmt(f),
-            Self::AdminPasswordRequired => {
-                f.write_str("configure-login-roles requires POSTGRES_ADMIN_PASSWORD")
-            }
-            Self::ConnString(source) => write!(f, "postgres conn string: {source}"),
-            Self::Open(source) => write!(f, "open postgres pool: {source}"),
-            Self::Load(source) => write!(f, "run: load migrations: {source}"),
-            Self::Run(source) => write!(f, "run: {source}"),
-            Self::Bootstrap(source) => source.fmt(f),
-            Self::Interrupted => {
-                f.write_str("interrupted by a stop signal or the 15m command deadline")
-            }
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Args(source) => Some(source),
-            Self::ConnString(source) => Some(source),
-            Self::Open(source) => Some(source),
-            Self::Load(source) => Some(source),
-            Self::Run(source) => Some(source),
-            Self::Bootstrap(source) => Some(source),
-            Self::AdminPasswordRequired | Self::Interrupted => None,
-        }
-    }
 }
 
 #[derive(Default)]

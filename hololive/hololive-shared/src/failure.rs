@@ -3,13 +3,14 @@ mod tests;
 
 use std::borrow::Cow;
 use std::error::Error;
-use std::fmt;
 
 pub type Source = Box<dyn Error + Send + Sync + 'static>;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
 pub struct Failure {
     message: Cow<'static, str>,
+    #[source]
     source: Option<Source>,
 }
 
@@ -34,20 +35,6 @@ impl Failure {
             .map(|failure| render(&failure))
             .collect();
         (!texts.is_empty()).then(|| Self::new(texts.join("\n")))
-    }
-}
-
-impl fmt::Display for Failure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
-
-impl Error for Failure {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.source
-            .as_deref()
-            .map(|source| source as &(dyn Error + 'static))
     }
 }
 

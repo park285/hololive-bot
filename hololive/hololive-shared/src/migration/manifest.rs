@@ -1,75 +1,38 @@
 use std::collections::HashMap;
-use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ManifestError {
-    Malformed {
-        line: usize,
-        text: String,
-    },
-    OrderNotDecimal {
-        line: usize,
-        order: String,
-    },
-    InvalidName {
-        line: usize,
-        name: String,
-    },
+    #[error("manifest line {line}: malformed {text:?} (want \"NNN filename.sql\")")]
+    Malformed { line: usize, text: String },
+    #[error("manifest line {line}: order {order:?} must contain only decimal digits")]
+    OrderNotDecimal { line: usize, order: String },
+    #[error("manifest line {line}: migration {name:?} must be a single .sql filename")]
+    InvalidName { line: usize, name: String },
+    #[error("manifest line {line}: duplicate order {order:?} (first seen at line {first})")]
     DuplicateOrder {
         line: usize,
         order: String,
         first: usize,
     },
+    #[error("manifest line {line}: duplicate filename {name:?} (first seen at line {first})")]
     DuplicateName {
         line: usize,
         name: String,
         first: usize,
     },
+    #[error(
+        "manifest line {line}: order {order:?} must be greater than previous order {previous:?}"
+    )]
     NotAscending {
         line: usize,
         order: String,
         previous: String,
     },
+    #[error("manifest has no entries")]
     Empty,
 }
-
-impl fmt::Display for ManifestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Malformed { line, text } => write!(
-                f,
-                "manifest line {line}: malformed {text:?} (want \"NNN filename.sql\")"
-            ),
-            Self::OrderNotDecimal { line, order } => write!(
-                f,
-                "manifest line {line}: order {order:?} must contain only decimal digits"
-            ),
-            Self::InvalidName { line, name } => write!(
-                f,
-                "manifest line {line}: migration {name:?} must be a single .sql filename"
-            ),
-            Self::DuplicateOrder { line, order, first } => write!(
-                f,
-                "manifest line {line}: duplicate order {order:?} (first seen at line {first})"
-            ),
-            Self::DuplicateName { line, name, first } => write!(
-                f,
-                "manifest line {line}: duplicate filename {name:?} (first seen at line {first})"
-            ),
-            Self::NotAscending {
-                line,
-                order,
-                previous,
-            } => write!(
-                f,
-                "manifest line {line}: order {order:?} must be greater than previous order {previous:?}"
-            ),
-            Self::Empty => f.write_str("manifest has no entries"),
-        }
-    }
-}
-
-impl std::error::Error for ManifestError {}
 
 #[derive(Default)]
 struct Seen<'a> {

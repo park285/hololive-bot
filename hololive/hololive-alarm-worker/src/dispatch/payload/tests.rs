@@ -18,7 +18,7 @@ const CELEBRATION_ZERO: &[u8] = include_bytes!("fixtures/celebration_zero.json")
 const XSPACE_ZERO: &[u8] = include_bytes!("fixtures/xspace_zero.json");
 
 fn at(text: &str) -> Timestamp {
-    Timestamp::parse(text).expect("fixture timestamp")
+    text.parse().expect("fixture timestamp")
 }
 
 fn assert_bytes(event: &Event, expected: &[u8]) {
@@ -242,7 +242,7 @@ fn outcomes_accept_only_canonical_ranks() {
         ("top", None),
         ("Top1", None),
     ] {
-        assert_eq!(Outcome::parse(text), outcome, "{text}");
+        assert_eq!(text.parse::<Outcome>().ok(), outcome, "{text}");
     }
 }
 

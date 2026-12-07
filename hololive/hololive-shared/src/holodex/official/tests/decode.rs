@@ -131,7 +131,9 @@ fn duplicate_videos_merge_provider_title_and_thumbnail() {
         streams[0]
             .start_scheduled
             .map(crate::rfc3339::Timestamp::get),
-        crate::rfc3339::Timestamp::parse("2026-12-31T20:00:00+09:00")
+        "2026-12-31T20:00:00+09:00"
+            .parse::<crate::rfc3339::Timestamp>()
+            .ok()
             .map(crate::rfc3339::Timestamp::get)
     );
 }

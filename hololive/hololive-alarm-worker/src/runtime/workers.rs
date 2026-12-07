@@ -1,7 +1,8 @@
-use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
+
+use thiserror::Error;
 
 use hololive_shared::failure::Failure;
 use workercontract::{
@@ -134,28 +135,10 @@ where
     Box::new(move || latest.latest())
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum SampleFailure {
-    Store(StoreError),
+    #[error("sample youtube delivery queue")]
+    Store(#[source] StoreError),
+    #[error("youtube delivery queue depth {0} is negative")]
     NegativeDepth(i64),
-}
-
-impl fmt::Display for SampleFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Store(_) => f.write_str("sample youtube delivery queue"),
-            Self::NegativeDepth(depth) => {
-                write!(f, "youtube delivery queue depth {depth} is negative")
-            }
-        }
-    }
-}
-
-impl std::error::Error for SampleFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Store(error) => Some(error),
-            Self::NegativeDepth(_) => None,
-        }
-    }
 }

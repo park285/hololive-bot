@@ -1,4 +1,4 @@
-use std::fmt;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use iris_client::{
@@ -25,12 +25,20 @@ impl Route {
             Self::RichText => "richtext",
         }
     }
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown iris route")]
+pub struct ParseRouteError;
+
+impl FromStr for Route {
+    type Err = ParseRouteError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "text" => Some(Self::Text),
-            "richtext" => Some(Self::RichText),
-            _ => None,
+            "text" => Ok(Self::Text),
+            "richtext" => Ok(Self::RichText),
+            _ => Err(ParseRouteError),
         }
     }
 }
@@ -64,10 +72,13 @@ pub enum Outcome {
     TransportAmbiguous,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum SendError {
-    Iris(Error),
+    #[error("iris send message: {}", render(.0))]
+    Iris(#[from] Error),
+    #[error("iris reply admission outcome unknown: admission response is not queued")]
     NotQueued,
+    #[error("iris reply admission outcome unknown: admission response has no request id")]
     NoRequestId,
 }
 
@@ -91,35 +102,6 @@ impl SendError {
     pub fn reissuable(&self) -> bool {
         self.outcome() == Outcome::Failed
             && matches!(self, Self::Iris(error) if error.is_pre_handoff_client_request_id_conflict())
-    }
-}
-
-impl fmt::Display for SendError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Iris(error) => write!(f, "iris send message: {}", render(error)),
-            Self::NotQueued => f.write_str(
-                "iris reply admission outcome unknown: admission response is not queued",
-            ),
-            Self::NoRequestId => f.write_str(
-                "iris reply admission outcome unknown: admission response has no request id",
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SendError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Iris(error) => Some(error),
-            Self::NotQueued | Self::NoRequestId => None,
-        }
-    }
-}
-
-impl From<Error> for SendError {
-    fn from(error: Error) -> Self {
-        Self::Iris(error)
     }
 }
 

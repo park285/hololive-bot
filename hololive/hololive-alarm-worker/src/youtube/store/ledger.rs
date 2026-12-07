@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{Querier, Row, Statement};
 
 use super::{StoreError, column, parsed};
@@ -32,11 +31,11 @@ impl LedgerRecord {
     fn decode(row: &Row) -> Result<Self, StoreError> {
         Ok(Self {
             key: LogicalKey {
-                kind: parsed(row, 0, "ledger kind", OutboxKind::parse)?,
+                kind: parsed(row, 0, "ledger kind")?,
                 logical_id: column(row, 1)?,
                 room_id: column(row, 2)?,
             },
-            status: parsed(row, 3, "ledger status", LedgerStatus::parse)?,
+            status: parsed(row, 3, "ledger status")?,
             first_recorded_at: column(row, 4)?,
             updated_at: column(row, 5)?,
             sent_at: column(row, 6)?,

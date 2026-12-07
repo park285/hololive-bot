@@ -1,5 +1,6 @@
-use std::fmt;
 use std::time::{Duration, Instant};
+
+use thiserror::Error;
 
 use hololive_shared::contracts::alarm::subscription::{
     Entry, RoomName, RoomSubscription, Subscribe, Unsubscribe,
@@ -33,34 +34,25 @@ const USER_ID_CHARS: usize = 64;
 const ROOM_NAME_CHARS: usize = 255;
 const USER_NAME_CHARS: usize = 200;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum Invalid {
+    #[error("room_id must be 1 to {ROOM_ID_CHARS} characters")]
     RoomId,
+    #[error("channel_id must be 1 to {CHANNEL_ID_CHARS} characters")]
     ChannelId,
+    #[error("host_id is not a subscription host of channel_id")]
     HostId,
+    #[error("alarm type {} cannot be subscribed", .0.label())]
     Kind(AlarmKind),
+    #[error("user_id must be at most {USER_ID_CHARS} characters")]
     UserId,
+    #[error("room_name must be at most {ROOM_NAME_CHARS} characters")]
     RoomName,
+    #[error("user_name must be at most {USER_NAME_CHARS} characters")]
     UserName,
+    #[error("minutes must be 1 to 1440")]
     AdvanceMinutes,
 }
-
-impl fmt::Display for Invalid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::RoomId => write!(f, "room_id must be 1 to {ROOM_ID_CHARS} characters"),
-            Self::ChannelId => write!(f, "channel_id must be 1 to {CHANNEL_ID_CHARS} characters"),
-            Self::HostId => f.write_str("host_id is not a subscription host of channel_id"),
-            Self::Kind(kind) => write!(f, "alarm type {} cannot be subscribed", kind.label()),
-            Self::UserId => write!(f, "user_id must be at most {USER_ID_CHARS} characters"),
-            Self::RoomName => write!(f, "room_name must be at most {ROOM_NAME_CHARS} characters"),
-            Self::UserName => write!(f, "user_name must be at most {USER_NAME_CHARS} characters"),
-            Self::AdvanceMinutes => f.write_str("minutes must be 1 to 1440"),
-        }
-    }
-}
-
-impl std::error::Error for Invalid {}
 
 impl From<RoomNameError> for Invalid {
     fn from(error: RoomNameError) -> Self {
@@ -190,34 +182,12 @@ impl RoomLabel {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum StoreError {
-    Db(postgres::Error),
+    #[error("alarm subscriptions: {0}")]
+    Db(#[from] postgres::Error),
+    #[error("alarm subscriptions: unknown alarm type {0:?}")]
     Kind(String),
-}
-
-impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(error) => write!(f, "alarm subscriptions: {error}"),
-            Self::Kind(label) => write!(f, "alarm subscriptions: unknown alarm type {label:?}"),
-        }
-    }
-}
-
-impl std::error::Error for StoreError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db(error) => Some(error),
-            Self::Kind(_) => None,
-        }
-    }
-}
-
-impl From<postgres::Error> for StoreError {
-    fn from(error: postgres::Error) -> Self {
-        Self::Db(error)
-    }
 }
 
 fn column<'a, T: FromSql<'a>>(row: &'a Row, index: usize) -> Result<T, StoreError> {
@@ -228,7 +198,7 @@ fn column<'a, T: FromSql<'a>>(row: &'a Row, index: usize) -> Result<T, StoreErro
 fn parse_kinds(labels: Vec<String>) -> Result<Vec<AlarmKind>, StoreError> {
     labels
         .into_iter()
-        .map(|label| AlarmKind::parse(&label).ok_or(StoreError::Kind(label)))
+        .map(|label| label.parse().map_err(|_| StoreError::Kind(label)))
         .collect()
 }
 

@@ -56,16 +56,9 @@ static REGIONS: LazyLock<Regions> = LazyLock::new(|| {
         .collect()
 });
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("extracted row has a time zone that cannot be converted to JST")]
 pub(super) struct UnsupportedZone;
-
-impl fmt::Display for UnsupportedZone {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("extracted row has a time zone that cannot be converted to JST")
-    }
-}
-
-impl std::error::Error for UnsupportedZone {}
 
 #[derive(Debug)]
 pub(super) enum ZoneError {

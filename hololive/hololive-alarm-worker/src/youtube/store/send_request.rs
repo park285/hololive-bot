@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::str::FromStr;
 use std::time::SystemTime;
 
 use hololive_shared::postgres::{Querier, Row, Statement};
 use sha2::{Digest, Sha256};
+use thiserror::Error;
 
 use super::apply::apply_rows;
 use super::claim::StartedOperation;
@@ -42,11 +44,20 @@ impl Route {
             Self::RichText => "richtext",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown send request route")]
+pub struct ParseRouteError;
+
+impl FromStr for Route {
+    type Err = ParseRouteError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
         [Self::Text, Self::RichText]
             .into_iter()
             .find(|route| route.label() == label)
+            .ok_or(ParseRouteError)
     }
 }
 
@@ -133,7 +144,7 @@ impl FrozenRequest {
             room_id: column(row, 1)?,
             message: column(row, 2)?,
             message_hash: column(row, 3)?,
-            route: parsed(row, 4, "send request route", Route::parse)?,
+            route: parsed(row, 4, "send request route")?,
             dedupe_keys: column(row, 5)?,
             member_ids: column(row, 6)?,
             generation: column(row, 7)?,

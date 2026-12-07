@@ -156,7 +156,8 @@ impl Plan<'_> {
         {
             return Err(Error::Refused(Refusal::InitializationPrerequisites));
         }
-        LedgerTable::parse(LEDGER_TABLE)
+        LEDGER_TABLE
+            .parse::<LedgerTable>()
             .expect("the migration ledger name is a valid qualified identifier")
             .ensure(tx)
             .await

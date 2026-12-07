@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use hololive_dbtest::TestDatabase;
-use hololive_shared::contracts::alarm::{AlarmKind, CelebrationKind};
+use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::member::Member;
 use hololive_shared::messagestrings::MessageStrings;
 use hololive_shared::postgres::Querier;
@@ -236,7 +236,7 @@ async fn lists(reply: Reply<'_>, case: &Case) -> Option<Value> {
                     kinds: alarm
                         .kinds
                         .iter()
-                        .filter_map(|kind| AlarmKind::parse(kind))
+                        .filter_map(|kind| kind.parse().ok())
                         .collect(),
                 })
                 .collect();

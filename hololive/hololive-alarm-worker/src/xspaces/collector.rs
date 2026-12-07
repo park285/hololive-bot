@@ -10,6 +10,7 @@ use std::time::Duration;
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::xspaces::{Cookies, ErrorCode};
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
@@ -57,7 +58,8 @@ pub struct Observation {
     pub started_at: Timestamp,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("X spaces collection: {} ({})", self.code, self.detail)]
 pub struct CollectionError {
     pub code: ErrorCode,
     pub cooldown: Duration,
@@ -95,12 +97,6 @@ impl CollectionError {
     }
 }
 
-impl fmt::Display for CollectionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "X spaces collection: {} ({})", self.code, self.detail)
-    }
-}
-
 impl fmt::Display for Detail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let labels = [
@@ -121,8 +117,6 @@ impl fmt::Display for Detail {
         )
     }
 }
-
-impl std::error::Error for CollectionError {}
 
 pub struct ProcessCollector {
     program: OsString,
@@ -296,7 +290,10 @@ impl Report {
     }
 
     fn classified(self) -> Option<CollectionError> {
-        let code = ErrorCode::parse(&self.error)
+        let code = self
+            .error
+            .parse::<ErrorCode>()
+            .ok()
             .filter(|code| *code != ErrorCode::AuthenticationPending)?;
         let cooldown = u64::try_from(self.cooldown_seconds)
             .ok()

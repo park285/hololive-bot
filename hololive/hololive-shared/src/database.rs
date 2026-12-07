@@ -1,11 +1,11 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use envutil::Env;
+use thiserror::Error;
 
 use crate::postgres::{
     self, AcquirePolicy, CancelPolicy, Config, ConfigError, Endpoint, Options, Pool, PoolOptions,
@@ -53,69 +53,32 @@ pub struct RuntimePool<'a> {
     pub reserved_conns: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum DatabaseError {
+    #[error(transparent)]
     Env(envutil::Error),
+    #[error("{0} is not supported by the database pool")]
     Unsupported(&'static str),
+    #[error("invalid postgres port {0}")]
     Port(i64),
+    #[error("resolve pool conns: postgres pool min conns must not be negative: {0}")]
     MinConnsNegative(i64),
+    #[error("resolve pool conns: postgres pool max conns must be positive: {0}")]
     MaxConnsNotPositive(i64),
+    #[error("resolve pool conns: postgres pool min conns {min} exceeds max conns {max}")]
     MinConnsAboveMax { min: i64, max: i64 },
-    Invalid(ConfigError),
-    Pool(postgres::Error),
+    #[error("invalid database config")]
+    Invalid(#[source] ConfigError),
+    #[error("open database")]
+    Pool(#[source] postgres::Error),
 }
 
-impl fmt::Display for DatabaseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Env(source) => source.fmt(f),
-            Self::Unsupported(key) => write!(f, "{key} is not supported by the database pool"),
-            Self::Port(port) => write!(f, "invalid postgres port {port}"),
-            Self::MinConnsNegative(min) => write!(
-                f,
-                "resolve pool conns: postgres pool min conns must not be negative: {min}"
-            ),
-            Self::MaxConnsNotPositive(max) => write!(
-                f,
-                "resolve pool conns: postgres pool max conns must be positive: {max}"
-            ),
-            Self::MinConnsAboveMax { min, max } => write!(
-                f,
-                "resolve pool conns: postgres pool min conns {min} exceeds max conns {max}"
-            ),
-            Self::Invalid(_) => f.write_str("invalid database config"),
-            Self::Pool(_) => f.write_str("open database"),
-        }
-    }
-}
-
-impl std::error::Error for DatabaseError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Env(source) => source.source(),
-            Self::Invalid(source) => Some(source),
-            Self::Pool(source) => Some(source),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("preflight database {pool}")]
 pub struct PreflightError {
     pub pool: String,
+    #[source]
     pub source: DatabaseError,
-}
-
-impl fmt::Display for PreflightError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "preflight database {}", self.pool)
-    }
-}
-
-impl std::error::Error for PreflightError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
-    }
 }
 
 pub fn runtime_options(
@@ -227,7 +190,10 @@ pub fn config(settings: &PostgresSettings) -> Result<Config, DatabaseError> {
         }
         parsed => parsed.map_err(DatabaseError::Invalid)?,
     };
-    QueryExecMode::parse(&settings.query_exec_mode).map_err(DatabaseError::Invalid)?;
+    settings
+        .query_exec_mode
+        .parse::<QueryExecMode>()
+        .map_err(DatabaseError::Invalid)?;
     let config = Config {
         endpoint,
         user: settings.user.clone(),

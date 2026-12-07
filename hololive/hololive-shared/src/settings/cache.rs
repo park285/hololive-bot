@@ -1,6 +1,5 @@
-use std::fmt;
-
 use envutil::Env;
+use thiserror::Error;
 
 use super::Strict;
 use crate::failure::{Context, Failure};
@@ -44,18 +43,11 @@ impl CacheSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("CACHE_PORT {port} is outside 0..=65535")]
 pub struct PortOutOfRange {
     pub port: i64,
 }
-
-impl fmt::Display for PortOutOfRange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "CACHE_PORT {} is outside 0..=65535", self.port)
-    }
-}
-
-impl std::error::Error for PortOutOfRange {}
 
 impl TryFrom<&CacheSettings> for valkey::Config {
     type Error = PortOutOfRange;

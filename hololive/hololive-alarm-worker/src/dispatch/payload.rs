@@ -1,10 +1,12 @@
 use std::fmt;
+use std::str::FromStr;
 
 use hololive_shared::contracts::alarm::{AlarmKind, CelebrationKind};
 use hololive_shared::rfc3339::Timestamp;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
+use thiserror::Error;
 
 use super::hex;
 
@@ -173,17 +175,24 @@ pub enum Outcome {
     Unavailable,
 }
 
-impl Outcome {
-    pub fn parse(text: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("invalid event grade outcome")]
+pub struct ParseOutcomeError;
+
+impl FromStr for Outcome {
+    type Err = ParseOutcomeError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
         match text {
-            "outside" => Some(Self::Outside),
-            "boundary" => Some(Self::Boundary),
-            "unavailable" => Some(Self::Unavailable),
+            "outside" => Ok(Self::Outside),
+            "boundary" => Ok(Self::Boundary),
+            "unavailable" => Ok(Self::Unavailable),
             _ => {
-                let rank = text.strip_prefix("top")?;
-                let parsed = rank.parse::<u32>().ok()?;
+                let rank = text.strip_prefix("top").ok_or(ParseOutcomeError)?;
+                let parsed = rank.parse::<u32>().map_err(|_| ParseOutcomeError)?;
                 (parsed > 0 && i32::try_from(parsed).is_ok() && parsed.to_string() == rank)
                     .then_some(Self::Top(parsed))
+                    .ok_or(ParseOutcomeError)
             }
         }
     }
@@ -209,8 +218,8 @@ impl Serialize for Outcome {
 impl<'de> Deserialize<'de> for Outcome {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        Self::parse(&text)
-            .ok_or_else(|| D::Error::custom(format!("invalid event grade outcome {text:?}")))
+        text.parse()
+            .map_err(|_| D::Error::custom(format!("invalid event grade outcome {text:?}")))
     }
 }
 

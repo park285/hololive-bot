@@ -1,11 +1,11 @@
 use std::collections::HashSet;
-use std::fmt;
 use std::ops::ControlFlow;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::failure;
 use hololive_shared::postgres::Pool;
 use hololive_shared::xspaces::{self, Cookies, ErrorCode, KeyError, Sessions, Snapshot};
+use thiserror::Error;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
@@ -35,21 +35,30 @@ pub struct Runner<C> {
     collector: C,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum LoadError {
-    Config(ConfigError),
-    Key(KeyError),
+    #[error("load X spaces config")]
+    Config(#[source] ConfigError),
+    #[error("load X session key")]
+    Key(#[source] KeyError),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
-    Session(xspaces::Error),
-    Collection(CollectionError),
+    #[error("X session store")]
+    Session(#[source] xspaces::Error),
+    #[error("collect X spaces")]
+    Collection(#[source] CollectionError),
+    #[error("x observation contains unexpected or duplicate identity")]
     Identity,
+    #[error("validate X observation")]
     Invalid,
-    Starts(StartError),
-    Rooms(StoreError),
-    Publish(Box<PublishError>),
+    #[error("remember X space start")]
+    Starts(#[source] StartError),
+    #[error("resolve X subscription rooms")]
+    Rooms(#[source] StoreError),
+    #[error("publish X space start")]
+    Publish(#[source] Box<PublishError>),
 }
 
 impl Runner<ProcessCollector> {
@@ -290,49 +299,4 @@ fn confirm(mut failure: CollectionError, last_error: &str) -> CollectionError {
 fn fresh(space: &XSpace, now: OffsetDateTime) -> bool {
     let age = now - space.started_at.get();
     age >= -FRESH_FUTURE && age <= FRESH_PAST
-}
-
-impl fmt::Display for LoadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Config(_) => "load X spaces config",
-            Self::Key(_) => "load X session key",
-        })
-    }
-}
-
-impl std::error::Error for LoadError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Config(source) => Some(source),
-            Self::Key(source) => Some(source),
-        }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Session(_) => "X session store",
-            Self::Collection(_) => "collect X spaces",
-            Self::Identity => "x observation contains unexpected or duplicate identity",
-            Self::Invalid => "validate X observation",
-            Self::Starts(_) => "remember X space start",
-            Self::Rooms(_) => "resolve X subscription rooms",
-            Self::Publish(_) => "publish X space start",
-        })
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Session(source) => Some(source),
-            Self::Collection(source) => Some(source),
-            Self::Starts(source) => Some(source),
-            Self::Rooms(source) => Some(source),
-            Self::Publish(source) => Some(source.as_ref()),
-            Self::Identity | Self::Invalid => None,
-        }
-    }
 }

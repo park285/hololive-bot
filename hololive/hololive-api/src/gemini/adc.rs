@@ -35,53 +35,30 @@ const TOKEN_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CREDENTIALS_BYTES: u64 = 64 << 10;
 const MAX_TOKEN_RESPONSE_BYTES: usize = 64 << 10;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum AdcError {
-    Read(std::io::Error),
+    #[error("read application default credentials")]
+    Read(#[source] std::io::Error),
+    #[error("parse application default credentials")]
     Parse,
+    #[error(
+        "unsupported application default credential type {0:?}: only service_account is configured"
+    )]
     UnsupportedCredential(String),
+    #[error("application default credentials miss {0}")]
     MissingField(&'static str),
+    #[error("application default credentials hold an invalid private key")]
     InvalidKey,
+    #[error("sign token assertion")]
     Sign,
-    Build(Box<dyn std::error::Error + Send + Sync>),
+    #[error("build token client")]
+    Build(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("{}", if *timed_out { "token request timed out" } else { "token request failed" })]
     Transport { timed_out: bool },
+    #[error("token endpoint returned status {0}")]
     Status(u16),
+    #[error("decode token response")]
     InvalidResponse,
-}
-
-impl fmt::Display for AdcError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Read(_) => f.write_str("read application default credentials"),
-            Self::Parse => f.write_str("parse application default credentials"),
-            Self::UnsupportedCredential(kind) => {
-                write!(
-                    f,
-                    "unsupported application default credential type {kind:?}: only service_account is configured"
-                )
-            }
-            Self::MissingField(field) => write!(f, "application default credentials miss {field}"),
-            Self::InvalidKey => {
-                f.write_str("application default credentials hold an invalid private key")
-            }
-            Self::Sign => f.write_str("sign token assertion"),
-            Self::Build(_) => f.write_str("build token client"),
-            Self::Transport { timed_out: true } => f.write_str("token request timed out"),
-            Self::Transport { timed_out: false } => f.write_str("token request failed"),
-            Self::Status(status) => write!(f, "token endpoint returned status {status}"),
-            Self::InvalidResponse => f.write_str("decode token response"),
-        }
-    }
-}
-
-impl std::error::Error for AdcError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Read(source) => Some(source),
-            Self::Build(source) => Some(source.as_ref()),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

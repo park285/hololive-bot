@@ -1,7 +1,7 @@
-use std::fmt;
 use std::time::{Duration, Instant};
 
 use hololive_shared::postgres::{self, Json, Lease, Pool, Querier, Statement};
+use thiserror::Error;
 
 use crate::dispatch::payload::XSpace;
 
@@ -15,10 +15,13 @@ pub struct Starts {
     pool: Pool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum StartError {
-    Query(postgres::Error),
+    #[error("query X space starts")]
+    Query(#[from] postgres::Error),
+    #[error("saved X space start is invalid")]
     Invalid,
+    #[error("x space start identity changed")]
     IdentityChanged,
 }
 
@@ -55,30 +58,5 @@ impl Starts {
             .pool
             .acquire_until(Instant::now() + STORE_DEADLINE)
             .await?)
-    }
-}
-
-impl From<postgres::Error> for StartError {
-    fn from(error: postgres::Error) -> Self {
-        Self::Query(error)
-    }
-}
-
-impl fmt::Display for StartError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Query(_) => "query X space starts",
-            Self::Invalid => "saved X space start is invalid",
-            Self::IdentityChanged => "x space start identity changed",
-        })
-    }
-}
-
-impl std::error::Error for StartError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(source) => Some(source),
-            Self::Invalid | Self::IdentityChanged => None,
-        }
     }
 }

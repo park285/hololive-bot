@@ -1,9 +1,10 @@
-use std::fmt;
+use std::fmt::Write as _;
 
 use deadpool::managed::{PoolError, TimeoutType};
 use tokio_postgres::error::SqlState;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{}", self.display_text())]
 pub enum ConfigError {
     HostRequired,
     PortInvalid,
@@ -66,41 +67,46 @@ impl ConfigError {
             | Self::MinConnsAboveMax { .. } => "",
         }
     }
-}
 
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn display_text(self) -> String {
         match self {
-            Self::SslModeUnsupported(mode) => write!(
-                f,
-                "postgres: sslmode {mode} is not supported (allowed: disable, verify-full)"
-            ),
-            Self::QueryExecModeUnsupported(mode) => write!(
-                f,
+            Self::SslModeUnsupported(mode) => {
+                format!("postgres: sslmode {mode} is not supported (allowed: disable, verify-full)")
+            }
+            Self::QueryExecModeUnsupported(mode) => format!(
                 "postgres: query exec mode {mode} is not supported (allowed: cache_statement)"
             ),
             Self::MinConnsAboveMax { min, max } => {
-                write!(f, "postgres: pool min conns {min} exceeds max conns {max}")
+                format!("postgres: pool min conns {min} exceeds max conns {max}")
             }
-            other => f.write_str(other.message()),
+            other => other.message().to_owned(),
         }
     }
 }
 
-impl std::error::Error for ConfigError {}
-
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Config(ConfigError),
-    Connect(tokio_postgres::Error),
-    Resolve(std::io::Error),
-    Dial(std::io::Error),
-    Db(tokio_postgres::Error),
+    #[error("{0}")]
+    Config(#[from] ConfigError),
+    #[error("{}", format_pg("postgres: connect: ", .0))]
+    Connect(#[source] tokio_postgres::Error),
+    #[error("postgres: resolve host: {0}")]
+    Resolve(#[source] std::io::Error),
+    #[error("postgres: dial: {0}")]
+    Dial(#[source] std::io::Error),
+    #[error("{}", format_pg("postgres: ", .0))]
+    Db(#[source] tokio_postgres::Error),
+    #[error("postgres: acquire timed out")]
     AcquireTimeout,
+    #[error("postgres: connect timed out")]
     ConnectTimeout,
+    #[error("postgres: startup ping timed out")]
     StartupPingTimeout,
+    #[error("postgres: connection was discarded after an interrupted operation")]
     Discarded,
+    #[error("postgres: operation deadline exceeded")]
     DeadlineExceeded,
+    #[error("postgres: pool is closed")]
     PoolClosed,
 }
 
@@ -124,62 +130,18 @@ impl Error {
     }
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Config(error) => error.fmt(f),
-            Self::Connect(error) => {
-                f.write_str("postgres: connect: ")?;
-                describe(f, error)
-            }
-            Self::Resolve(error) => write!(f, "postgres: resolve host: {error}"),
-            Self::Dial(error) => write!(f, "postgres: dial: {error}"),
-            Self::Db(error) => {
-                f.write_str("postgres: ")?;
-                describe(f, error)
-            }
-            Self::AcquireTimeout => f.write_str("postgres: acquire timed out"),
-            Self::ConnectTimeout => f.write_str("postgres: connect timed out"),
-            Self::Discarded => {
-                f.write_str("postgres: connection was discarded after an interrupted operation")
-            }
-            Self::StartupPingTimeout => f.write_str("postgres: startup ping timed out"),
-            Self::DeadlineExceeded => f.write_str("postgres: operation deadline exceeded"),
-            Self::PoolClosed => f.write_str("postgres: pool is closed"),
-        }
-    }
-}
-
-fn describe(f: &mut fmt::Formatter<'_>, error: &tokio_postgres::Error) -> fmt::Result {
+fn format_pg(prefix: &str, error: &tokio_postgres::Error) -> String {
     if let Some(db) = error.as_db_error() {
-        return write!(
-            f,
-            "{}: {} (SQLSTATE {})",
+        return format!(
+            "{prefix}{}: {} (SQLSTATE {})",
             db.severity(),
             db.message(),
             db.code().code()
         );
     }
-    fmt::Display::fmt(error, f)?;
-    match std::error::Error::source(error) {
-        Some(cause) => write!(f, ": {cause}"),
-        None => Ok(()),
+    let mut text = format!("{prefix}{error}");
+    if let Some(cause) = std::error::Error::source(error) {
+        let _ = write!(text, ": {cause}");
     }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Config(error) => Some(error),
-            Self::Connect(error) | Self::Db(error) => Some(error),
-            Self::Resolve(error) | Self::Dial(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<ConfigError> for Error {
-    fn from(error: ConfigError) -> Self {
-        Self::Config(error)
-    }
+    text
 }

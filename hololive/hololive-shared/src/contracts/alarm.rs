@@ -1,6 +1,9 @@
 use std::borrow::Cow;
 
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use crate::rfc3339::Timestamp;
 
@@ -69,12 +72,18 @@ pub enum EventType {
     Relay,
 }
 
-impl EventType {
-    pub fn parse(text: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown alarm event type")]
+pub struct ParseEventTypeError;
+
+impl FromStr for EventType {
+    type Err = ParseEventTypeError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
         match text {
-            "normal" => Some(Self::Normal),
-            "relay" => Some(Self::Relay),
-            _ => None,
+            "normal" => Ok(Self::Normal),
+            "relay" => Ok(Self::Relay),
+            _ => Err(ParseEventTypeError),
         }
     }
 }
@@ -207,7 +216,7 @@ impl EventGradeResponse {
                 Some(Self::Unavailable { region })
             }
             "registered" => {
-                let event_type = EventType::parse(&wire.event_type)?;
+                let event_type = wire.event_type.parse().ok()?;
                 let ends_at = wire.ends_at.filter(|at| !zero(Some(*at)))?;
                 let reveals_at = wire.reveals_at?;
                 (reveals_at.get() >= ends_at.get()).then_some(Self::Registered {

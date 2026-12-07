@@ -1,9 +1,11 @@
 use std::fmt::{self, Write as _};
+use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use hololive_shared::postgres::{self, FromSql, Lease, Pool, Row};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use thiserror::Error;
 
 mod claim;
 mod fence;
@@ -65,22 +67,30 @@ impl Status {
         }
     }
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Some(match label {
-            "pending" => Self::Pending,
-            "leased" => Self::Leased,
-            "retry" => Self::Retry,
-            "sending" => Self::Sending,
-            "sent" => Self::Sent,
-            "dlq" => Self::Dlq,
-            "quarantined" => Self::Quarantined,
-            "cancelled" => Self::Cancelled,
-            _ => return None,
-        })
-    }
-
     pub const fn is_terminal(self) -> bool {
         matches!(self, Self::Dlq | Self::Quarantined | Self::Cancelled)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown alarm dispatch status")]
+pub struct ParseStatusError;
+
+impl FromStr for Status {
+    type Err = ParseStatusError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        match label {
+            "pending" => Ok(Self::Pending),
+            "leased" => Ok(Self::Leased),
+            "retry" => Ok(Self::Retry),
+            "sending" => Ok(Self::Sending),
+            "sent" => Ok(Self::Sent),
+            "dlq" => Ok(Self::Dlq),
+            "quarantined" => Ok(Self::Quarantined),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err(ParseStatusError),
+        }
     }
 }
 
@@ -128,47 +138,20 @@ impl fmt::Display for Invalid {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
-    Db(postgres::Error),
+    #[error("alarm dispatch ledger: {0}")]
+    Db(#[from] postgres::Error),
+    #[error("alarm dispatch ledger: {0}")]
     Invalid(Invalid),
+    #[error("alarm dispatch ledger: {0}")]
     Fence(Miss),
+    #[error("alarm dispatch ledger: handoff check closed without transition: {0}")]
     CheckClosed(Miss),
+    #[error("alarm dispatch ledger: send request generations exhausted")]
     GenerationExhausted,
+    #[error("alarm dispatch ledger: {0}")]
     Inconsistent(String),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(error) => write!(f, "alarm dispatch ledger: {error}"),
-            Self::Invalid(invalid) => write!(f, "alarm dispatch ledger: {invalid}"),
-            Self::Fence(miss) => write!(f, "alarm dispatch ledger: {miss}"),
-            Self::CheckClosed(miss) => write!(
-                f,
-                "alarm dispatch ledger: handoff check closed without transition: {miss}"
-            ),
-            Self::GenerationExhausted => {
-                f.write_str("alarm dispatch ledger: send request generations exhausted")
-            }
-            Self::Inconsistent(detail) => write!(f, "alarm dispatch ledger: {detail}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<postgres::Error> for Error {
-    fn from(error: postgres::Error) -> Self {
-        Self::Db(error)
-    }
 }
 
 impl From<Invalid> for Error {
@@ -193,8 +176,9 @@ fn column<'a, T: FromSql<'a>>(row: &'a Row, index: usize) -> Result<T, Error> {
 
 fn status(row: &Row, index: usize) -> Result<Status, Error> {
     let label: String = column(row, index)?;
-    Status::parse(&label)
-        .ok_or_else(|| Error::Inconsistent(format!("unknown delivery status {label:?}")))
+    label
+        .parse()
+        .map_err(|_| Error::Inconsistent(format!("unknown delivery status {label:?}")))
 }
 
 fn millis(duration: Duration) -> Result<i64, Error> {

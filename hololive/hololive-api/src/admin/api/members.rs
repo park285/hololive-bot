@@ -233,7 +233,11 @@ async fn alias(api: &Api, route: Member, call: &Call) -> Reply {
         Err(rejected) => return rejected,
     };
     let Some((kind, request)) = call.decode::<AliasChange>().and_then(|request| {
-        let kind = AliasKind::parse(&request.kind).filter(|_| !request.alias.is_empty())?;
+        let kind: AliasKind = request
+            .kind
+            .parse()
+            .ok()
+            .filter(|_| !request.alias.is_empty())?;
         Some((kind, request))
     }) else {
         return reply::bad_request("invalid request body");

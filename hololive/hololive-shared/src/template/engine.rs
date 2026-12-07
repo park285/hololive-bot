@@ -13,60 +13,26 @@ pub(super) const SOURCE_LIMIT: usize = 64 * 1024;
 pub(super) const OUTPUT_LIMIT: usize = 64 * 1024;
 const FUEL: u64 = 200_000;
 
-#[derive(Debug)]
+use thiserror::Error;
+
+#[derive(Debug, Error)]
 pub enum Invalid {
+    #[error("template body {bytes} bytes exceeds {SOURCE_LIMIT}")]
     TooLarge { bytes: usize },
-    Syntax(minijinja::Error),
+    #[error("parse template: {0}")]
+    Syntax(#[source] minijinja::Error),
+    #[error("template references unknown variable {0}")]
     UnknownVariable(String),
-    Unresolved(minijinja::Error),
+    #[error("template references {0}")]
+    Unresolved(#[source] minijinja::Error),
 }
 
-impl fmt::Display for Invalid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TooLarge { bytes } => {
-                write!(f, "template body {bytes} bytes exceeds {SOURCE_LIMIT}")
-            }
-            Self::Syntax(source) => write!(f, "parse template: {source}"),
-            Self::UnknownVariable(name) => write!(f, "template references unknown variable {name}"),
-            Self::Unresolved(source) => write!(f, "template references {source}"),
-        }
-    }
-}
-
-impl std::error::Error for Invalid {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Syntax(source) | Self::Unresolved(source) => Some(source),
-            Self::TooLarge { .. } | Self::UnknownVariable(_) => None,
-        }
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum RenderError {
-    Engine(minijinja::Error),
+    #[error("execute template: {0}")]
+    Engine(#[source] minijinja::Error),
+    #[error("template output {bytes} bytes exceeds {OUTPUT_LIMIT}")]
     OutputTooLarge { bytes: usize },
-}
-
-impl fmt::Display for RenderError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Engine(source) => write!(f, "execute template: {source}"),
-            Self::OutputTooLarge { bytes } => {
-                write!(f, "template output {bytes} bytes exceeds {OUTPUT_LIMIT}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for RenderError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Engine(source) => Some(source),
-            Self::OutputTooLarge { .. } => None,
-        }
-    }
 }
 
 pub(super) struct Compiled {

@@ -1,8 +1,8 @@
-use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
 use hololive_shared::postgres;
+use thiserror::Error;
 use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -98,32 +98,51 @@ impl Clock {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
+    #[error("{operation}: {source}")]
     Db {
         operation: &'static str,
+        #[source]
         source: postgres::Error,
     },
+    #[error("{operation}: {source}")]
     Ledger {
         operation: &'static str,
+        #[source]
         source: ledger::Error,
     },
-    Publish(Box<ledger::PublishError>),
-    Dedup(DedupError),
-    Holodex(hololive_shared::holodex::Error),
+    #[error("publish queue batch: {0}")]
+    Publish(#[source] Box<ledger::PublishError>),
+    #[error("dedup: {0}")]
+    Dedup(#[from] DedupError),
+    #[error("fetch channels live status: {0}")]
+    Holodex(#[source] hololive_shared::holodex::Error),
+    #[error("fetch channels live status: deadline exceeded")]
     HolodexBudget,
+    #[error("live alarm persistence: {field} {problem}")]
     Identity {
         field: &'static str,
         problem: &'static str,
     },
+    #[error("publish queue batch: one or more deliveries were not accepted")]
     NotAccepted,
+    #[error("alarm scheduler loop iteration timed out")]
     Timeout,
+    #[error("send notifications: sent={sent} failed={failed}: {source}")]
     Send {
         sent: usize,
         failed: usize,
+        #[source]
         source: Box<Self>,
     },
+    #[error("{}", join_checker_errors(.0))]
     Joined(Vec<Self>),
+}
+
+fn join_checker_errors(errors: &[Error]) -> String {
+    let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    texts.join("\n")
 }
 
 impl Error {
@@ -133,63 +152,6 @@ impl Error {
             1 => errors.pop(),
             _ => Some(Self::Joined(errors)),
         }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db { operation, source } => write!(f, "{operation}: {source}"),
-            Self::Ledger { operation, source } => write!(f, "{operation}: {source}"),
-            Self::Publish(error) => write!(f, "publish queue batch: {error}"),
-            Self::Dedup(error) => write!(f, "dedup: {error}"),
-            Self::Holodex(error) => write!(f, "fetch channels live status: {error}"),
-            Self::HolodexBudget => f.write_str("fetch channels live status: deadline exceeded"),
-            Self::Identity { field, problem } => {
-                write!(f, "live alarm persistence: {field} {problem}")
-            }
-            Self::NotAccepted => {
-                f.write_str("publish queue batch: one or more deliveries were not accepted")
-            }
-            Self::Timeout => f.write_str("alarm scheduler loop iteration timed out"),
-            Self::Send {
-                sent,
-                failed,
-                source,
-            } => write!(
-                f,
-                "send notifications: sent={sent} failed={failed}: {source}"
-            ),
-            Self::Joined(errors) => {
-                let mut separator = "";
-                for error in errors {
-                    write!(f, "{separator}{error}")?;
-                    separator = "\n";
-                }
-                Ok(())
-            }
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Db { source, .. } => Some(source),
-            Self::Ledger { source, .. } => Some(source),
-            Self::Publish(error) => Some(error.as_ref()),
-            Self::Dedup(error) => Some(error),
-            Self::Holodex(error) => Some(error),
-            Self::Send { source, .. } => Some(source.as_ref()),
-            Self::Joined(errors) => errors.first().map(|error| error as _),
-            Self::HolodexBudget | Self::Identity { .. } | Self::NotAccepted | Self::Timeout => None,
-        }
-    }
-}
-
-impl From<DedupError> for Error {
-    fn from(error: DedupError) -> Self {
-        Self::Dedup(error)
     }
 }
 

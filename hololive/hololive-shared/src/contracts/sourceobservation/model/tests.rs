@@ -39,7 +39,7 @@ struct EligibilityRow {
 }
 
 fn at(text: &str) -> Timestamp {
-    Timestamp::parse(text).expect("fixture time")
+    text.parse().expect("fixture time")
 }
 
 fn clock(row: &ClockRow) -> ObservationClock {

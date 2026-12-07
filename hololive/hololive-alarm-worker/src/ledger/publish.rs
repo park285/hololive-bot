@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 
 use hololive_shared::postgres::{Json, Querier, SqlState, Statement};
 use serde::Serialize;
@@ -148,22 +147,12 @@ impl Publication {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("publish alarm dispatch batch: {cause}")]
 pub struct PublishError {
     pub published: Publication,
+    #[source]
     pub cause: Error,
-}
-
-impl fmt::Display for PublishError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "publish alarm dispatch batch: {}", self.cause)
-    }
-}
-
-impl std::error::Error for PublishError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.cause)
-    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -541,7 +530,7 @@ async fn load_receipts(
             let dedupe_key: String = column(row, 1)?;
             let collision: bool = column(row, 2)?;
             let label: String = column(row, 3)?;
-            let status = Status::parse(&label);
+            let status = label.parse().ok();
             let outcome = PublishOutcome::classify(collision, inserted.remove(&dedupe_key), status);
             Ok(Receipt {
                 ordinal: usize::try_from(ordinal).map_err(|_| {

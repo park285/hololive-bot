@@ -1,6 +1,8 @@
 use std::fmt;
+use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize};
+use thiserror::Error;
 
 use super::alarm::AlarmKind;
 use crate::rfc3339::Timestamp;
@@ -37,16 +39,27 @@ impl OutboxKind {
         }
     }
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.label() == label)
-    }
-
     pub const fn alarm_kind(self) -> AlarmKind {
         match self {
             Self::NewVideo | Self::LiveStream => AlarmKind::Live,
             Self::NewShort => AlarmKind::Shorts,
             Self::CommunityPost => AlarmKind::Community,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown youtube outbox kind")]
+pub struct ParseOutboxKindError;
+
+impl FromStr for OutboxKind {
+    type Err = ParseOutboxKindError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.label() == label)
+            .ok_or(ParseOutboxKindError)
     }
 }
 

@@ -27,7 +27,7 @@ fn alarm_kinds_travel_as_their_database_labels() {
     for kind in AlarmKind::ALL {
         let wire = serde_json::to_string(&kind).expect("encode kind");
         assert_eq!(wire, format!("\"{}\"", kind.label()));
-        assert_eq!(AlarmKind::parse(kind.label()), Some(kind));
+        assert_eq!(kind.label().parse::<AlarmKind>(), Ok(kind));
     }
-    assert_eq!(AlarmKind::parse("live"), None);
+    assert!("live".parse::<AlarmKind>().is_err());
 }

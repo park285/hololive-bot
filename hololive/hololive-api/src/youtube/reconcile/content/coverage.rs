@@ -1,5 +1,3 @@
-use std::error::Error;
-use std::fmt;
 use std::time::SystemTime;
 
 use hololive_shared::contracts::sourceobservation::{
@@ -20,35 +18,19 @@ pub enum Coverage {
     Shorts(ShortsListCoverageV1),
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum CoverageError {
+    #[error(
+        "decode {} coverage",
+        if *kind == ObservationKind::ShortsList { "shorts" } else { "video" }
+    )]
     Decode {
         kind: ObservationKind,
+        #[source]
         source: serde_json::Error,
     },
+    #[error("content coverage is empty")]
     Empty,
-}
-
-impl fmt::Display for CoverageError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Decode {
-                kind: ObservationKind::ShortsList,
-                ..
-            } => formatter.write_str("decode shorts coverage"),
-            Self::Decode { .. } => formatter.write_str("decode video coverage"),
-            Self::Empty => formatter.write_str("content coverage is empty"),
-        }
-    }
-}
-
-impl Error for CoverageError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Decode { source, .. } => Some(source),
-            Self::Empty => None,
-        }
-    }
 }
 
 impl Coverage {

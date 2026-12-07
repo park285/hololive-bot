@@ -208,8 +208,8 @@ impl Facts {
             return CandidateOutcome::RejectedCollision;
         }
         if let Some(label) = &self.delivery_status {
-            return match Status::parse(label) {
-                Some(status) if !status.is_terminal() => CandidateOutcome::Accepted,
+            return match label.parse::<Status>() {
+                Ok(status) if !status.is_terminal() => CandidateOutcome::Accepted,
                 _ => CandidateOutcome::RejectedTerminal,
             };
         }

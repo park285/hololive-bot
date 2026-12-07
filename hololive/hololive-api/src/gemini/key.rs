@@ -32,34 +32,18 @@ impl fmt::Debug for ApiKey {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum KeyError {
+    #[error("gemini api key path must be absolute")]
     Relative,
-    Open(std::io::Error),
+    #[error("open gemini api key")]
+    Open(#[source] std::io::Error),
+    #[error("open gemini api key: path escapes its directory")]
     Escapes,
+    #[error("read gemini api key failed")]
     Read,
+    #[error("gemini api key file must hold only the key")]
     Format,
-}
-
-impl fmt::Display for KeyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Relative => "gemini api key path must be absolute",
-            Self::Open(_) => "open gemini api key",
-            Self::Escapes => "open gemini api key: path escapes its directory",
-            Self::Read => "read gemini api key failed",
-            Self::Format => "gemini api key file must hold only the key",
-        })
-    }
-}
-
-impl std::error::Error for KeyError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Open(source) => Some(source),
-            _ => None,
-        }
-    }
 }
 
 fn contained(path: &Path) -> Result<PathBuf, KeyError> {

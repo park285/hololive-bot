@@ -40,31 +40,48 @@ impl fmt::Display for Refusal {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("statement timeout must be between 0 and 10m0s")]
     StatementTimeout,
+    #[error("migration source holds no migrations")]
     NoMigrations,
-    Acquire(postgres::Error),
-    Session(migration::Error),
-    Lock(Box<LockError<Outcome, Self>>),
+    #[error("acquire migration connection: {0}")]
+    Acquire(#[source] postgres::Error),
+    #[error("configure migration session: {0}")]
+    Session(#[source] migration::Error),
+    #[error("with advisory lock: {0}")]
+    Lock(#[source] Box<LockError<Outcome, Self>>),
+    #[error("{action}: {source}")]
     Query {
         action: String,
+        #[source]
         source: postgres::Error,
     },
+    #[error("decode result column {index}: {source}")]
     Decode {
         index: usize,
+        #[source]
         source: BoxError,
     },
+    #[error("{action}: {source}")]
     Migration {
         action: String,
+        #[source]
         source: migration::Error,
     },
+    #[error("{0}")]
     Refused(Refusal),
+    #[error("migration pending: {0}")]
     Pending(String),
+    #[error("{0} modified a ledger definition or an earlier receipt")]
     LedgerModified(String),
-    Prepare(BoxError),
+    #[error("prepare login roles: {0}")]
+    Prepare(#[source] BoxError),
+    #[error("{cause}; roll back: {source}")]
     Rollback {
         cause: Box<Self>,
+        #[source]
         source: postgres::Error,
     },
 }
@@ -88,49 +105,6 @@ impl Error {
         match error {
             LockError::Body(error) => error,
             other => Self::Lock(Box::new(other)),
-        }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::StatementTimeout => f.write_str("statement timeout must be between 0 and 10m0s"),
-            Self::NoMigrations => f.write_str("migration source holds no migrations"),
-            Self::Acquire(source) => write!(f, "acquire migration connection: {source}"),
-            Self::Session(source) => write!(f, "configure migration session: {source}"),
-            Self::Lock(source) => write!(f, "with advisory lock: {source}"),
-            Self::Query { action, source } => write!(f, "{action}: {source}"),
-            Self::Migration { action, source } => write!(f, "{action}: {source}"),
-            Self::Decode { index, source } => write!(f, "decode result column {index}: {source}"),
-            Self::Refused(refusal) => refusal.fmt(f),
-            Self::Pending(name) => write!(f, "migration pending: {name}"),
-            Self::LedgerModified(name) => {
-                write!(
-                    f,
-                    "{name} modified a ledger definition or an earlier receipt"
-                )
-            }
-            Self::Prepare(source) => write!(f, "prepare login roles: {source}"),
-            Self::Rollback { cause, source } => write!(f, "{cause}; roll back: {source}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Acquire(source) | Self::Query { source, .. } | Self::Rollback { source, .. } => {
-                Some(source)
-            }
-            Self::Session(source) | Self::Migration { source, .. } => Some(source),
-            Self::Lock(source) => Some(source.as_ref()),
-            Self::Prepare(source) | Self::Decode { source, .. } => Some(source.as_ref()),
-            Self::StatementTimeout
-            | Self::NoMigrations
-            | Self::Refused(_)
-            | Self::Pending(_)
-            | Self::LedgerModified(_) => None,
         }
     }
 }

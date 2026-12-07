@@ -42,7 +42,7 @@ fn source(video_id: &str, title: &str, published_at: Option<&str>) -> Video {
 fn scheduled(video: &Video, is_premiere: Option<bool>) -> VideoPayload {
     VideoPayload {
         fields: video.outbox_fields(),
-        scheduled_start_at: Timestamp::parse("2026-09-02T09:00:00Z"),
+        scheduled_start_at: "2026-09-02T09:00:00Z".parse::<Timestamp>().ok(),
         is_premiere,
     }
 }
@@ -120,7 +120,7 @@ fn community_batch() -> CommunityBatch {
         images: vec![thumbnail("https://example.com/a.jpg", 10, 20)],
         ..CommunityPost::default()
     };
-    let seen = Timestamp::parse("2026-09-03T01:02:03.000004Z").expect("seen");
+    let seen: Timestamp = "2026-09-03T01:02:03.000004Z".parse().expect("seen");
     let payload = Community {
         first_seen_at: seen,
         last_seen_at: seen,
@@ -188,7 +188,7 @@ async fn rows_written_by_the_canonical_writer_match_go_bytes_and_decode_with_the
         let name = format!("{}:{}", row.kind, row.content_id);
         let vector = &vectors[&name];
         assert_eq!(row.payload, vector.stored, "{name}");
-        let kind = OutboxKind::parse(&row.kind).expect("kind");
+        let kind: OutboxKind = row.kind.parse().expect("kind");
         assert_eq!(consumed(kind, &row.payload), vector.payload, "{name}");
     }
 }

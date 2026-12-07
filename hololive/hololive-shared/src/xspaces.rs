@@ -1,5 +1,6 @@
 use std::fmt;
 use std::path::Path;
+use std::str::FromStr;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -48,7 +49,8 @@ struct WireCookies<'a> {
     ct0: &'a str,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid X session cookies")]
 pub struct InvalidCookies;
 
 impl Cookies {
@@ -81,14 +83,6 @@ impl TryFrom<RawCookies> for Cookies {
         Self::new(Secret::new(raw.auth_token), Secret::new(raw.ct0))
     }
 }
-
-impl fmt::Display for InvalidCookies {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("invalid X session cookies")
-    }
-}
-
-impl std::error::Error for InvalidCookies {}
 
 fn cookie(value: &str) -> bool {
     COOKIE_CHARS.contains(&value.len())
@@ -155,10 +149,6 @@ impl ErrorCode {
         }
     }
 
-    pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|code| code.as_str() == text)
-    }
-
     const fn state(failure: Option<Self>) -> &'static str {
         match failure {
             None => "connected",
@@ -166,6 +156,21 @@ impl ErrorCode {
             Some(Self::RateLimited) => "rate_limited",
             Some(_) => "error",
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown X spaces error code")]
+pub struct ParseErrorCodeError;
+
+impl FromStr for ErrorCode {
+    type Err = ParseErrorCodeError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|code| code.as_str() == text)
+            .ok_or(ParseErrorCodeError)
     }
 }
 
@@ -186,40 +191,12 @@ pub struct Snapshot {
     pub last_error: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Query(postgres::Error),
-    Seal(SealError),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Query(_) => f.write_str("query X session"),
-            Self::Seal(_) => f.write_str("seal X session"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(source) => Some(source),
-            Self::Seal(source) => Some(source),
-        }
-    }
-}
-
-impl From<postgres::Error> for Error {
-    fn from(error: postgres::Error) -> Self {
-        Self::Query(error)
-    }
-}
-
-impl From<SealError> for Error {
-    fn from(error: SealError) -> Self {
-        Self::Seal(error)
-    }
+    #[error("query X session")]
+    Query(#[from] postgres::Error),
+    #[error("seal X session")]
+    Seal(#[from] SealError),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

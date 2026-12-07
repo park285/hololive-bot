@@ -1,4 +1,3 @@
-use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -46,56 +45,26 @@ const CREDENTIAL_SESSION: [(&str, &str); 15] = [
     ("track_activities", "off"),
 ];
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ConnectionError {
+    #[error("{0} is not valid UTF-8")]
     NotUtf8(&'static str),
+    #[error("PGPASSWORD (HOLOLIVE_MIGRATOR_PASSWORD) is required")]
     PasswordRequired,
+    #[error("{0} is not supported by db-migrate")]
     Unsupported(&'static str),
+    #[error("PGHOST must name a single host")]
     MultipleHosts,
+    #[error("PGPORT must be a port number between 1 and 65535")]
     Port,
+    #[error("PGCONNECT_TIMEOUT must be a non-negative number of seconds")]
     ConnectTimeout,
+    #[error("unix socket PGHOST requires PGSSLMODE=disable")]
     SocketRequiresDisable,
+    #[error("network PGHOST requires PGSSLMODE=verify-full")]
     NetworkRequiresVerifyFull,
-    Config(ConfigError),
-}
-
-impl fmt::Display for ConnectionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotUtf8(key) => write!(f, "{key} is not valid UTF-8"),
-            Self::PasswordRequired => {
-                f.write_str("PGPASSWORD (HOLOLIVE_MIGRATOR_PASSWORD) is required")
-            }
-            Self::Unsupported(key) => write!(f, "{key} is not supported by db-migrate"),
-            Self::MultipleHosts => f.write_str("PGHOST must name a single host"),
-            Self::Port => f.write_str("PGPORT must be a port number between 1 and 65535"),
-            Self::ConnectTimeout => {
-                f.write_str("PGCONNECT_TIMEOUT must be a non-negative number of seconds")
-            }
-            Self::SocketRequiresDisable => {
-                f.write_str("unix socket PGHOST requires PGSSLMODE=disable")
-            }
-            Self::NetworkRequiresVerifyFull => {
-                f.write_str("network PGHOST requires PGSSLMODE=verify-full")
-            }
-            Self::Config(source) => source.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for ConnectionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Config(source) => Some(source),
-            _ => None,
-        }
-    }
-}
-
-impl From<ConfigError> for ConnectionError {
-    fn from(source: ConfigError) -> Self {
-        Self::Config(source)
-    }
+    #[error("{0}")]
+    Config(#[from] ConfigError),
 }
 
 pub(super) fn raw(env: &Env, key: &'static str) -> Result<String, ConnectionError> {

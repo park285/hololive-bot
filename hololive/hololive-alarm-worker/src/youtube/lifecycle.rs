@@ -3,6 +3,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::youtube::timestamp::canonical;
+use thiserror::Error;
 
 use super::DeliveryStatus;
 
@@ -51,26 +52,17 @@ impl Due {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum PolicyError {
+    #[error("retry policy max retries must be positive")]
     MaxRetries,
+    #[error("retry policy backoff must be positive")]
     Backoff,
+    #[error("revive policy batch limit must be positive")]
     BatchLimit,
+    #[error("enabled revive policy freshness window must be positive")]
     Freshness,
 }
-
-impl fmt::Display for PolicyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::MaxRetries => "retry policy max retries must be positive",
-            Self::Backoff => "retry policy backoff must be positive",
-            Self::BatchLimit => "revive policy batch limit must be positive",
-            Self::Freshness => "enabled revive policy freshness window must be positive",
-        })
-    }
-}
-
-impl std::error::Error for PolicyError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetryPolicy {
@@ -194,38 +186,29 @@ impl fmt::Display for Role {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum DecisionError {
+    #[error("{0}: row snapshot is invalid")]
     InvalidRow(Role),
+    #[error("{0} status {1:?} is not mutable")]
     Immutable(Role, DeliveryStatus),
+    #[error("duplicate delivery id {0}")]
     DuplicateDelivery(i64),
+    #[error("revive is disabled")]
     ReviveDisabled,
+    #[error("deterministic owner is not failed")]
     OwnerNotFailed,
+    #[error("logical ledger evidence exists")]
     LedgerPresent,
+    #[error("outbox has sent evidence")]
     OutboxSent,
+    #[error("logical group has an active lock")]
     ActiveLock,
+    #[error("source is outside freshness window")]
     SourceStale,
+    #[error("logical group exceeds batch limit")]
     BatchLimit,
 }
-
-impl fmt::Display for DecisionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidRow(role) => write!(f, "{role}: row snapshot is invalid"),
-            Self::Immutable(role, status) => write!(f, "{role} status {status:?} is not mutable"),
-            Self::DuplicateDelivery(id) => write!(f, "duplicate delivery id {id}"),
-            Self::ReviveDisabled => f.write_str("revive is disabled"),
-            Self::OwnerNotFailed => f.write_str("deterministic owner is not failed"),
-            Self::LedgerPresent => f.write_str("logical ledger evidence exists"),
-            Self::OutboxSent => f.write_str("outbox has sent evidence"),
-            Self::ActiveLock => f.write_str("logical group has an active lock"),
-            Self::SourceStale => f.write_str("source is outside freshness window"),
-            Self::BatchLimit => f.write_str("logical group exceeds batch limit"),
-        }
-    }
-}
-
-impl std::error::Error for DecisionError {}
 
 pub fn evaluate_failure(
     policy: RetryPolicy,

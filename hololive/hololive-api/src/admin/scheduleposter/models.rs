@@ -1,5 +1,3 @@
-use std::fmt;
-
 use tokio::time::Instant;
 
 use super::check::CheckError;
@@ -13,24 +11,26 @@ use crate::scheduleposter::Image;
 
 pub(super) const CHANGE_SERVICE_CODES: [i64; 6] = [400, 401, 403, 404, 429, 503];
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum StageError {
+    #[error("{action}")]
     Vertex {
         action: &'static str,
+        #[source]
         source: VertexError,
     },
-    NoCandidate {
-        what: &'static str,
-        reason: String,
-    },
-    Blocked {
-        reason: String,
-    },
+    #[error("{what} response has no candidate ({reason})")]
+    NoCandidate { what: &'static str, reason: String },
+    #[error("schedule poster match input blocked: {reason}")]
+    Blocked { reason: String },
+    #[error("decode {what} response")]
     Decode {
         what: &'static str,
+        #[source]
         source: DecodeError,
     },
-    Check(CheckError),
+    #[error(transparent)]
+    Check(#[from] CheckError),
 }
 
 impl StageError {
@@ -66,37 +66,6 @@ impl StageError {
             .and_then(VertexError::api_code)
             .is_some_and(|code| CHANGE_SERVICE_CODES.contains(&code))
             || self.unreachable()
-    }
-}
-
-impl fmt::Display for StageError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Vertex { action, .. } => f.write_str(action),
-            Self::NoCandidate { what, reason } => {
-                write!(f, "{what} response has no candidate ({reason})")
-            }
-            Self::Blocked { reason } => write!(f, "schedule poster match input blocked: {reason}"),
-            Self::Decode { what, .. } => write!(f, "decode {what} response"),
-            Self::Check(check) => check.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for StageError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Vertex { source, .. } => Some(source),
-            Self::Decode { source, .. } => Some(source),
-            Self::Check(check) => check.source(),
-            Self::NoCandidate { .. } | Self::Blocked { .. } => None,
-        }
-    }
-}
-
-impl From<CheckError> for StageError {
-    fn from(check: CheckError) -> Self {
-        Self::Check(check)
     }
 }
 

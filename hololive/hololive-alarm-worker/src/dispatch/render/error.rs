@@ -1,20 +1,33 @@
-use std::fmt;
-
 use hololive_shared::template::{self, Format, TemplateKey};
 use hololive_shared::{member, messagestrings, postgres};
+use thiserror::Error;
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum Error {
-    Query(postgres::Error),
-    Strings(messagestrings::Error),
-    Members(member::Error),
+    #[error("load alarm dispatch render data: {0}")]
+    Query(#[source] postgres::Error),
+    #[error("alarm dispatch message strings: {0}")]
+    Strings(#[source] messagestrings::Error),
+    #[error("alarm dispatch members: {0}")]
+    Members(#[from] member::Error),
+    #[error("render celebration: anniversary years must be positive, got {0}")]
     Anniversary(i64),
+    #[error("alarm dispatch group is empty")]
     Empty,
+    #[error("{}", format_render(*key, *format, source))]
     Render {
         key: TemplateKey,
         format: Option<Format>,
+        #[source]
         source: template::Error,
     },
+}
+
+fn format_render(key: TemplateKey, format: Option<Format>, source: &template::Error) -> String {
+    match format {
+        None => format!("render {key}: {source}"),
+        Some(format) => format!("render {format} {key}: {source}"),
+    }
 }
 
 impl Error {
@@ -29,48 +42,5 @@ impl Error {
             } => Some(error),
             _ => None,
         }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Query(error) => write!(f, "load alarm dispatch render data: {error}"),
-            Self::Strings(error) => write!(f, "alarm dispatch message strings: {error}"),
-            Self::Members(error) => write!(f, "alarm dispatch members: {error}"),
-            Self::Anniversary(years) => write!(
-                f,
-                "render celebration: anniversary years must be positive, got {years}"
-            ),
-            Self::Empty => f.write_str("alarm dispatch group is empty"),
-            Self::Render {
-                key,
-                format: None,
-                source,
-            } => write!(f, "render {key}: {source}"),
-            Self::Render {
-                key,
-                format: Some(format),
-                source,
-            } => write!(f, "render {format} {key}: {source}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(error) => Some(error),
-            Self::Render { source, .. } => Some(source),
-            Self::Strings(error) => Some(error),
-            Self::Members(error) => Some(error),
-            Self::Anniversary(_) | Self::Empty => None,
-        }
-    }
-}
-
-impl From<member::Error> for Error {
-    fn from(error: member::Error) -> Self {
-        Self::Members(error)
     }
 }
