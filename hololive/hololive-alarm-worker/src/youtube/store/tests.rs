@@ -76,7 +76,7 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let db = TestDatabase::new().await;
+        let db = TestDatabase::with_unlisted_migrations().await;
         let store = Store::new(db.open_role_pool(ROLE).await, config()).expect("store");
         Self { db, store }
     }

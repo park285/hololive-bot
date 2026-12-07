@@ -238,9 +238,25 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
                 let unbegun: Vec<Group> = std::iter::once(group).chain(pending).collect();
                 return self.release_unbegun(&unbegun).await;
             }
-            self.dispatch(&group, &mut members, shutdown).await?;
+            if let Err(error) = self.dispatch(&group, &mut members, shutdown).await {
+                return Err(self.abort_remaining(pending, error).await);
+            }
         }
         Ok(())
+    }
+
+    async fn abort_remaining(&self, pending: impl Iterator<Item = Group>, cause: Error) -> Error {
+        let unbegun: Vec<Group> = pending.collect();
+        if unbegun.is_empty() {
+            return cause;
+        }
+        if let Err(release_error) = self.release_unbegun(&unbegun).await {
+            tracing::warn!(
+                error = %release_error,
+                "release remaining alarm dispatch groups after dispatch error failed"
+            );
+        }
+        cause
     }
 
     async fn release_unbegun(&self, groups: &[Group]) -> Result<(), Error> {
@@ -472,12 +488,27 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
         if cause.reissuable() {
             return self.reissue(group, request, cause).await;
         }
-        if cause.not_admitted_retryable() || cause.ambiguous_retryable() {
-            let plan = self.plan(group, cause);
-            let routed = self.state.route_sending_failures(&plan.routed()).await;
-            return self.finalize(&plan, routed, Routing::Sending).await;
+        if cause.ambiguous_retryable() {
+            return self.retry_sending_failure(group, cause, true).await;
+        }
+        if cause.not_admitted_retryable() {
+            return self.retry_sending_failure(group, cause, false).await;
         }
         self.post_send_quarantine(group, &cause.stored()).await
+    }
+
+    async fn retry_sending_failure(
+        &self,
+        group: &Group,
+        cause: &Cause,
+        quarantine_terminal: bool,
+    ) -> Result<(), Error> {
+        let plan = self.plan(group, cause);
+        if quarantine_terminal && plan.terminal() {
+            return self.post_send_quarantine(group, &cause.stored()).await;
+        }
+        let routed = self.state.route_sending_failures(&plan.routed()).await;
+        self.finalize(&plan, routed, Routing::Sending).await
     }
 
     async fn post_send_quarantine(&self, group: &Group, error: &StoredError) -> Result<(), Error> {

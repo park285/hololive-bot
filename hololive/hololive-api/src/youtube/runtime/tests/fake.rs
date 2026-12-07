@@ -17,8 +17,8 @@ use super::super::metrics::QueueObservation;
 use super::super::store::{Project, Store};
 use super::super::supervisor::{HEALTH_COMPONENT, Supervisor};
 use crate::youtube::sourceobservation::{
-    self, Claim, ClaimOptions, ClaimWork, ClaimedBatch, DeadLetterInput, RetentionConfig,
-    RetentionResult, RetryInput,
+    self, Claim, ClaimOptions, ClaimWork, ClaimedBatch, DeadLetterInput, RetentionBudget,
+    RetentionConfig, RetentionResult, RetryInput,
 };
 use crate::youtube::targetprojection::{self, Refreshed, RetentionRequest};
 
@@ -99,12 +99,11 @@ impl Store for Fake {
     async fn retain_source(
         &self,
         _: &RetentionConfig,
-        now: SystemTime,
-        deadline: Instant,
+        budget: &RetentionBudget<'_>,
     ) -> SourceResult<RetentionResult> {
         call(
             &self.retain_source,
-            (now, deadline),
+            (budget.now, budget.deadline),
             Ok(RetentionResult::default()),
         )
         .await

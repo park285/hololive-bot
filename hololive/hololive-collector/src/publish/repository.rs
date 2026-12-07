@@ -9,7 +9,9 @@ use tokio::time::timeout_at;
 
 use super::{Error, Prepared};
 use crate::collection::{DeferCollectionInput, JobContract, JobKind, JobMembership, Revoked};
-use crate::joblease::{complete_lease, complete_lease_with_error, defer_lease, verify_membership};
+use crate::joblease::{
+    VerifiedFence, complete_lease, complete_lease_with_error, defer_lease, verify_membership,
+};
 use crate::pgrow::column;
 
 const LOCK_PROJECTION: Statement = Statement::asset(include_str!(
@@ -179,7 +181,7 @@ async fn publish_tx(
     contract: &'static JobContract,
     terminal: Terminal<'_>,
 ) -> Result<PublishResult, Error> {
-    verify(tx, prepared, contract).await?;
+    let fence = verify(tx, prepared, contract).await?;
     let rows = tx
         .query(&PUBLISH_SET, &[&Json(prepared.observations_json())])
         .await
@@ -188,9 +190,9 @@ async fn publish_tx(
     let proof = prepared.lease();
     match terminal {
         _ if result.has_collision() => {
-            complete_lease_with_error(tx, proof, &collision_diagnostic()).await
+            complete_lease_with_error(fence, &collision_diagnostic()).await
         }
-        Terminal::Complete => complete_lease(tx, proof).await,
+        Terminal::Complete => complete_lease(fence).await,
         Terminal::Defer(input) => defer_lease(tx, proof, input).await,
     }
     .map_err(Error::Lease)?;
@@ -201,7 +203,11 @@ fn collision_diagnostic() -> FailureDiagnostic {
     FailureDiagnostic::storable(DurableTuple::OBSERVATION_COLLISION, COLLISION_DETAIL)
 }
 
-async fn verify(tx: &Tx<'_>, prepared: &Prepared, contract: &JobContract) -> Result<(), Error> {
+async fn verify<'a, 'b>(
+    tx: &'a Tx<'b>,
+    prepared: &'a Prepared,
+    contract: &JobContract,
+) -> Result<VerifiedFence<'a, 'b>, Error> {
     let operation = "verify current collection projection";
     let projection = tx
         .query_opt(&LOCK_PROJECTION, &[])
@@ -211,12 +217,13 @@ async fn verify(tx: &Tx<'_>, prepared: &Prepared, contract: &JobContract) -> Res
     if projection.is_none() {
         return Err(Error::Revoked(Revoked::ProjectionStale));
     }
-    verify_membership(tx, prepared.lease(), contract)
+    let fence = verify_membership(tx, prepared.lease(), contract)
         .await
         .map_err(Error::Lease)?;
     verify_emissions(prepared, contract, &subject)?;
     verify_targets(tx, prepared).await?;
-    verify_contracts(tx, prepared).await
+    verify_contracts(tx, prepared).await?;
+    Ok(fence)
 }
 
 async fn lock_fence(

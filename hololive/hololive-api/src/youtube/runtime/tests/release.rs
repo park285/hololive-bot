@@ -100,7 +100,7 @@ async fn shutdown_waits_for_claim_registration_then_releases_the_late_claim() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn registration_and_release_share_one_transaction_budget() {
+async fn registration_and_release_use_independent_transaction_budgets() {
     let fixture = fixture(on(|_| std::future::pending())).await;
     resume_after(&fixture.resume, Duration::from_millis(10));
     let started_at = Instant::now();
@@ -109,7 +109,7 @@ async fn registration_and_release_share_one_transaction_budget() {
     let Error::Stopped(failures) = &error else {
         panic!("{error:?}");
     };
-    assert_eq!(elapsed, TRANSACTION_TIMEOUT);
+    assert_eq!(elapsed, Duration::from_millis(10) + TRANSACTION_TIMEOUT);
     assert_eq!(fixture.retries.load(Ordering::SeqCst), 1);
     assert!(matches!(
         failures.as_slice(),
@@ -219,4 +219,28 @@ async fn claim_tick_skips_store_claim_when_stopped_while_waiting_for_slot() {
     let result = task.await.expect("claim slot task");
     assert!(matches!(result, Err(Fault::Stopping)));
     assert_eq!(claims.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_releases_in_flight_even_when_claim_producer_times_out() {
+    let mut config = fake_config();
+    config.live_end_finalizer.enabled = false;
+    config.transaction_timeout = Duration::from_millis(25);
+    config.shutdown_timeout = Duration::from_millis(25);
+    let retries = Arc::new(AtomicUsize::new(0));
+    let fake = Fake {
+        retry: counted_any(&retries),
+        ..Fake::default()
+    };
+    let harness = harness_with(fake, config);
+    let mut tasks = super::super::supervisor::lifecycle::Tasks::default();
+    tasks.spawn_claim_for_test(std::future::pending());
+    harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
+    let failures = harness.supervisor.shutdown_for_test(tasks).await;
+    assert!(
+        matches!(failures.as_slice(), [Error::Join("youtube claim producer")]),
+        "{failures:?}"
+    );
+    assert_eq!(retries.load(Ordering::SeqCst), 1);
+    assert_eq!(harness.supervisor.in_flight(), Vec::new());
 }

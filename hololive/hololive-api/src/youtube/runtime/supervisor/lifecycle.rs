@@ -29,6 +29,13 @@ impl Tasks<'_> {
     ) {
         self.workers.spawn(task);
     }
+
+    pub(in super::super) fn spawn_claim_for_test(
+        &mut self,
+        task: impl Future<Output = ()> + Send + 'static,
+    ) {
+        self.claim.spawn(task);
+    }
 }
 
 async fn join_until(set: &mut JoinSet<()>, deadline: Instant) -> bool {
@@ -107,7 +114,7 @@ impl<S: Store> Supervisor<S> {
             self.spawn_raced(loops, "youtube-live-end-loop", live_end);
         }
         let retention = Arc::clone(self).run_retention_loop();
-        self.spawn_raced(loops, "youtube-retention-loop", retention);
+        self.spawn(loops, "youtube-retention-loop", retention);
     }
 
     fn spawn_raced(
@@ -147,11 +154,14 @@ impl<S: Store> Supervisor<S> {
         self.shared.halt();
         let deadline = Instant::now() + self.shared.config.shutdown_timeout;
         let mut failures = join_producers(&mut tasks, deadline).await;
-        let release_deadline = Instant::now() + self.shared.config.transaction_timeout;
-        match settle(&mut tasks.claim, release_deadline, "youtube claim producer").await {
-            Some(error) => failures.push(error),
-            None => failures.extend(self.release(release_deadline).await),
+        let claim_deadline = Instant::now() + self.shared.config.transaction_timeout;
+        if let Some(error) =
+            settle(&mut tasks.claim, claim_deadline, "youtube claim producer").await
+        {
+            failures.push(error);
         }
+        let release_deadline = Instant::now() + self.shared.config.transaction_timeout;
+        failures.extend(self.release(release_deadline).await);
         self.shared.remove();
         failures
     }

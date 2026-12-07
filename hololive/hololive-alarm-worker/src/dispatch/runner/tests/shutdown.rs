@@ -60,6 +60,48 @@ async fn an_empty_poll_waits_until_the_publisher_wakes_the_runner() {
     assert_eq!(fixture.runner.metrics.wakeup_timeout.get(), 0);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dispatch_error_releases_remaining_unbegun_groups() {
+    let mut policy = policy();
+    policy.attempt_timeout = Duration::from_millis(300);
+    let fixture = Fixture::with_policy([Reply::Hang], policy).await;
+    let first = delivery("vecErrFirst", &[]);
+    let mut second = delivery("vecErrSecnd", &[]);
+    second.room_id = "room-b".to_owned();
+    fixture
+        .store
+        .publish(&[first, second])
+        .await
+        .expect("publish");
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries
+             SET next_attempt_at = now() - CASE WHEN room_id = 'room-a' THEN interval '2 minutes' ELSE interval '1 minute' END",
+            &[],
+        )
+        .await;
+    let steal = async {
+        eventually(|| async { !fixture.iris.requests().is_empty() }).await;
+        fixture
+            .exec(
+                "UPDATE alarm_dispatch_deliveries SET status = 'quarantined', quarantined_at = now() WHERE room_id = 'room-a'",
+                &[],
+            )
+            .await;
+    };
+    let token = CancellationToken::new();
+    let (result, ()) = tokio::join!(fixture.runner.run_once(&token), steal);
+    assert!(result.is_err(), "expected route error on first group");
+    let next = fixture
+        .store
+        .worker("next-owner")
+        .drain(10, Duration::from_secs(30))
+        .await
+        .expect("drain unbegun room-b");
+    assert_eq!(next.leased.len(), 1);
+    assert_eq!(next.leased[0].delivery.room_id, "room-b");
+}
+
 async fn eventually<F: Future<Output = bool>>(mut check: impl FnMut() -> F) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !check().await {

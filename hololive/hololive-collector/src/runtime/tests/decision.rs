@@ -222,13 +222,22 @@ fn an_unmarked_fence_loss_during_release_is_counted_against_collect() {
     assert_eq!(fence_lost_phase(&clean), None);
 }
 
-fn lifecycle_attempts() -> [AttemptCase; 4] {
+fn lifecycle_attempts() -> [AttemptCase; 5] {
     [
         (
             run(
                 RunOutcome::CallbackCompleted,
                 Joined::Returned(Ok(())),
                 None,
+                None,
+            ),
+            Attempt::Success,
+        ),
+        (
+            run(
+                RunOutcome::CallbackCompleted,
+                Joined::Returned(Ok(())),
+                Some(joblease::Error::Revoked(Revoked::FenceLost)),
                 None,
             ),
             Attempt::Success,

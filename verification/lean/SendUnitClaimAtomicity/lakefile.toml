@@ -1,0 +1,6 @@
+name = "SendUnitClaimAtomicity"
+version = "0.1.0"
+defaultTargets = ["SendUnitClaimAtomicity"]
+
+[[lean_lib]]
+name = "SendUnitClaimAtomicity"

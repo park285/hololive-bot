@@ -1,0 +1,6 @@
+name = "HandoffSettleInjectivity"
+version = "0.1.0"
+defaultTargets = ["HandoffSettleInjectivity"]
+
+[[lean_lib]]
+name = "HandoffSettleInjectivity"

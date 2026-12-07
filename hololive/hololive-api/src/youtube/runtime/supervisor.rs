@@ -257,23 +257,32 @@ impl<S: Store> Supervisor<S> {
         operation: Operation,
         deadline: Instant,
     ) -> Result<tokio::sync::SemaphorePermit<'_>, Fault> {
+        let cancel_on_stop = matches!(
+            operation,
+            Operation::Claim | Operation::RetentionProjection | Operation::RetentionSource
+        );
         let requested = Instant::now();
-        let permit = if operation == Operation::Claim {
+        let outcome = if cancel_on_stop {
             tokio::select! {
                 biased;
-                () = self.stop.cancelled() => return Err(Fault::Stopping),
-                permit = timeout_at(deadline, self.slots.acquire()) => permit,
+                () = self.stop.cancelled() => None,
+                permit = timeout_at(deadline, self.slots.acquire()) => Some(permit),
             }
         } else {
-            timeout_at(deadline, self.slots.acquire()).await
+            Some(timeout_at(deadline, self.slots.acquire()).await)
         };
         self.shared
             .metrics
             .slot_wait(operation, requested.elapsed());
+        let Some(permit) = outcome else {
+            return Err(Fault::Stopping);
+        };
         let Ok(Ok(permit)) = permit else {
             return Err(Fault::SlotTimeout);
         };
-        if operation == Operation::Claim && (!self.shared.claiming() || self.stop.is_cancelled()) {
+        if (cancel_on_stop && self.stop.is_cancelled())
+            || (operation == Operation::Claim && !self.shared.claiming())
+        {
             return Err(Fault::Stopping);
         }
         Ok(permit)

@@ -191,10 +191,6 @@ async fn pin(querier: &impl Querier, unit: &Unit, request: &SendRequest) -> Resu
     Ok(pinned.len() == 1)
 }
 
-fn claim_ids(claims: &[Claim]) -> Vec<i64> {
-    claims.iter().map(|claim| claim.id).collect()
-}
-
 impl Worker {
     pub async fn load_request(
         &self,
@@ -234,7 +230,7 @@ impl Worker {
             },
             statement: &MEMBERS,
         };
-        let ids = claim_ids(claims);
+        let ids = unique_ids(claims.iter().map(|claim| claim.id))?;
         let mut lease = self.lease().await?;
         let tx = lease.transaction().await?;
         let locked = Locked::read(&tx.query_one(&LOCK, &[&unit.id]).await?)?;
@@ -268,11 +264,12 @@ impl Worker {
             action: Action::BeginSendRequest,
             statement: &BEGIN,
         };
+        let ids = unique_ids(claims.iter().map(|claim| claim.id))?;
         let db = self.lease().await?;
         fence::apply(
             &db,
             step,
-            &claim_ids(claims),
+            &ids,
             &[
                 &unit.id,
                 &Json(claims),
@@ -296,6 +293,7 @@ impl Worker {
         if admitted.iris_request_id.is_empty() {
             return Err(Invalid::IrisRequestId.into());
         }
+        let ids = unique_ids(claims.iter().map(|claim| claim.id))?;
         let first_check = millis(admitted.first_check)?;
         let step = Step {
             action: Action::MarkSent,
@@ -305,7 +303,7 @@ impl Worker {
         fence::apply(
             &db,
             step,
-            &claim_ids(claims),
+            &ids,
             &[
                 &Json(claims),
                 &self.id(),

@@ -1,6 +1,7 @@
 mod claim;
 mod handoff;
 mod maintenance;
+mod properties;
 mod publish;
 mod pure;
 mod reconcile;

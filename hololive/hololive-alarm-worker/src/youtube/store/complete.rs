@@ -129,6 +129,8 @@ pub struct RequestState {
     pub next_check_at: Option<SystemTime>,
     pub checked_at: Option<SystemTime>,
     pub claim_xid: String,
+    pub settled_action: Option<String>,
+    pub settled_claim_xid: Option<String>,
 }
 
 impl RequestState {
@@ -152,6 +154,8 @@ pub(super) async fn request_state(
         next_check_at: column(&row, 2)?,
         checked_at: column(&row, 3)?,
         claim_xid: column(&row, 4)?,
+        settled_action: column(&row, 5)?,
+        settled_claim_xid: column(&row, 6)?,
     }))
 }
 

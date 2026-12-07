@@ -123,6 +123,9 @@ pub enum Error {
         partial: Box<super::RetentionResult>,
         source: Box<Self>,
     },
+    Stopping {
+        partial: Box<super::RetentionResult>,
+    },
     Inconsistent(&'static str),
 }
 
@@ -179,6 +182,7 @@ impl fmt::Display for Error {
             Self::Retention { table, .. } => {
                 write!(f, "run source observation retention: {table}")
             }
+            Self::Stopping { .. } => f.write_str("run source observation retention: stopping"),
             Self::Inconsistent(message) => f.write_str(message),
         }
     }

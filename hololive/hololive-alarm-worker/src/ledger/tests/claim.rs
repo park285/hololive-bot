@@ -158,3 +158,91 @@ async fn drain_skips_a_send_unit_locked_by_another_session() {
     let rest = fixture.drain(&worker).await;
     assert_eq!(rest.leased[0].delivery.room_id, "room-a");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claim_due_is_unit_atomic_across_multi_member_send_units() {
+    let fixture = Fixture::new().await;
+    fixture
+        .publish(&[simple("room-a", "v1"), simple("room-a", "v2")])
+        .await;
+    let ids: Vec<i64> = fixture
+        .rows("SELECT id FROM alarm_dispatch_deliveries ORDER BY id", &[])
+        .await
+        .into_iter()
+        .map(|row| row.get(0))
+        .collect();
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries
+             SET status = 'quarantined', quarantined_at = now()
+             WHERE id = $1",
+            &[&ids[1]],
+        )
+        .await;
+    let worker = fixture.store.worker("worker-a");
+    assert_eq!(fixture.drain(&worker).await.leased, Vec::new());
+
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries
+             SET status = 'retry', quarantined_at = NULL, next_attempt_at = now() + interval '1 hour'
+             WHERE id = $1",
+            &[&ids[1]],
+        )
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries
+             SET next_attempt_at = now() - interval '1 minute'
+             WHERE id = $1",
+            &[&ids[0]],
+        )
+        .await;
+    let drained = fixture.drain(&worker).await;
+    assert_eq!(drained.leased.len(), 2);
+    assert_eq!(
+        drained.leased[0].delivery.unit.id,
+        drained.leased[1].delivery.unit.id
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn undecodable_member_rejects_entire_multi_member_send_unit() {
+    let fixture = Fixture::new().await;
+    fixture
+        .publish(&[
+            delivery(
+                "room-a",
+                broadcast("v1", 5, "title"),
+                &["notified:claim:room-a:v1:0:live"],
+            ),
+            delivery(
+                "room-a",
+                broadcast("v2", 5, "title"),
+                &["notified:claim:room-a:v2:0:live"],
+            ),
+            simple("room-b", "v3"),
+        ])
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET delivery_context = '{\"users\": 5}'
+             WHERE id = (SELECT min(id) FROM alarm_dispatch_deliveries WHERE room_id = 'room-a')",
+            &[],
+        )
+        .await;
+    let drained = fixture.drain(&fixture.store.worker("worker-a")).await;
+    assert_eq!(drained.leased.len(), 1);
+    assert_eq!(drained.leased[0].delivery.room_id, "room-b");
+    assert_eq!(drained.rejected.len(), 2);
+    assert_eq!(
+        drained.release,
+        [
+            "notified:claim:room-a:v1:0:live",
+            "notified:claim:room-a:v2:0:live"
+        ]
+    );
+    for rejected in &drained.rejected {
+        assert_eq!(fixture.status(rejected.claim.id).await, Status::Dlq.label());
+    }
+}

@@ -12,15 +12,15 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-envutil = { package = "iris-shared-envutil", version = "0.2.0" }
+envutil = { package = "iris-shared-envutil", version = "0.2.1" }
 workercontract = { package = "iris-shared-workercontract", version = "0.2.0" }
-iris-h3 = { package = "iris-shared-h3", version = "0.2.0" }
-iris-client = { package = "iris-client-rs", version = "0.2.0" }
-healthprobe = { package = "iris-shared-healthprobe", version = "0.2.0" }
+iris-h3 = { package = "iris-shared-h3", version = "0.3.0" }
+iris-client = { package = "iris-client-rs", version = "0.3.0" }
+healthprobe = { package = "iris-shared-healthprobe", version = "0.3.0" }
 httputil = { package = "iris-shared-httputil", version = "0.2.0" }
 jsonv = { package = "iris-shared-jsonv", version = "0.2.0" }
 kakaoformat = { package = "iris-shared-kakaoformat", version = "0.2.0" }
-logging = { package = "iris-shared-logging", version = "0.2.0" }
+logging = { package = "iris-shared-logging", version = "0.2.1" }
 sqlitedb = { package = "iris-shared-sqlitedb", version = "0.2.0" }
 ryu = "1.0.23"
 hololive-process = { path = "hololive/hololive-process" }

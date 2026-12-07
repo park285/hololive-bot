@@ -12,7 +12,7 @@ use super::super::config::{Retention, RetentionAges};
 use super::super::error::{Fault, retryable, timed_out};
 use super::super::metrics::Metrics;
 use super::exposition::{exposition, sample};
-use super::fake::{Fake, component, fake_config, fatal, harness, harness_with, on};
+use super::fake::{Fake, Harness, component, fake_config, fatal, harness, harness_with, on};
 use crate::youtube::sourceobservation::RetentionResult;
 use crate::youtube::targetprojection::{self, RetentionRequest};
 
@@ -139,7 +139,7 @@ fn source_retention_config_includes_dependent_retention() {
     );
 }
 
-fn published_ready(harness: &super::fake::Harness) -> Option<bool> {
+fn published_ready(harness: &Harness) -> Option<bool> {
     component(&harness.health).map(|component| component.ready)
 }
 
@@ -530,4 +530,223 @@ fn stopping_fault_is_not_retryable_and_does_not_degrade_retention() {
     harness.supervisor.settle_retention(&[Fault::Stopping]);
     assert!(harness.supervisor.shared.ready());
     assert_eq!(published_ready(&harness), Some(true));
+}
+
+fn retention_cancellation_harness(
+    committed: &Arc<AtomicUsize>,
+    source_calls: &Arc<AtomicUsize>,
+) -> Harness {
+    let (proj_calls, commits, sources) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::clone(committed),
+        Arc::clone(source_calls),
+    );
+    harness(Fake {
+        retain_projection: on(move |_| {
+            let n = proj_calls.fetch_add(1, Ordering::SeqCst);
+            let commits = Arc::clone(&commits);
+            async move {
+                tokio::task::yield_now().await;
+                if n >= 2 {
+                    return Ok(ProjectionTotal::default());
+                }
+                commits.fetch_add(7, Ordering::SeqCst);
+                Ok(ProjectionTotal {
+                    targets_deleted: 7,
+                    ..ProjectionTotal::default()
+                })
+            }
+        }),
+        retain_source: on(move |_| {
+            sources.fetch_add(1, Ordering::SeqCst);
+            async move {
+                tokio::task::yield_now().await;
+                Ok(RetentionResult::default())
+            }
+        }),
+        ..Fake::default()
+    })
+}
+
+fn assert_retention_step_metrics(
+    metrics: &Metrics,
+    committed: usize,
+    source_calls: usize,
+    cancel_after_polls: usize,
+) {
+    let text_metrics = text(metrics);
+    let expected =
+        f64::from(u32::try_from(committed).expect("committed deletion count fits in u32"));
+    let recorded = sample(
+        &text_metrics,
+        "hololive_youtube_plane_retention_deleted_total{table=\"youtube_collection_targets\"}",
+    )
+    .unwrap_or(0.0);
+    assert_eq!(recorded, expected, "step {cancel_after_polls}");
+    let errors = sample(
+        &text_metrics,
+        "hololive_youtube_plane_retention_errors_total{table=\"none\"}",
+    )
+    .unwrap_or(0.0);
+    assert_eq!(errors, 0.0, "step {cancel_after_polls}");
+    if cancel_after_polls <= 2 {
+        assert_eq!(source_calls, 0, "step {cancel_after_polls}");
+    }
+}
+
+async fn run_retention_cancellation_step(cancel_after_polls: usize) {
+    let committed = Arc::new(AtomicUsize::new(0));
+    let source_calls = Arc::new(AtomicUsize::new(0));
+    let harness = retention_cancellation_harness(&committed, &source_calls);
+    let handle = tokio::spawn(Arc::clone(&harness.supervisor).run_retention_loop());
+    for _ in 0..cancel_after_polls {
+        tokio::task::yield_now().await;
+    }
+    harness.supervisor.stop_token().cancel();
+    let outcome = handle.await.expect("join retention loop");
+    assert!(outcome.is_ok(), "{outcome:?}");
+    assert_retention_step_metrics(
+        &harness.supervisor.shared.metrics,
+        committed.load(Ordering::SeqCst),
+        source_calls.load(Ordering::SeqCst),
+        cancel_after_polls,
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn retention_loop_stepwise_cancellation_flushes_partial_metrics_without_stopping_error() {
+    for cancel_after_polls in 1usize..=8 {
+        run_retention_cancellation_step(cancel_after_polls).await;
+    }
+}
+
+async fn wait_projection_gate(
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+) -> Result<ProjectionTotal, targetprojection::Error> {
+    entered.notify_one();
+    release.notified().await;
+    Ok(ProjectionTotal::default())
+}
+
+#[tokio::test]
+async fn mid_tick_stop_preserves_prior_retention_failure_state() {
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let entered_tx = Arc::clone(&entered);
+    let release_rx = Arc::clone(&release);
+    let harness = harness(Fake {
+        retain_projection: on(move |_| {
+            wait_projection_gate(Arc::clone(&entered_tx), Arc::clone(&release_rx))
+        }),
+        ..Fake::default()
+    });
+    harness.supervisor.shared.begin();
+    harness.supervisor.shared.retention_failed();
+    assert!(!harness.supervisor.shared.ready());
+    let tick = tokio::spawn({
+        let sup = Arc::clone(&harness.supervisor);
+        async move { sup.retention_tick().await }
+    });
+    entered.notified().await;
+    harness.supervisor.stop_token().cancel();
+    release.notify_one();
+    let failures = tick.await.expect("tick");
+    assert!(
+        failures
+            .iter()
+            .any(|fault| matches!(fault, Fault::Stopping)),
+        "{failures:?}"
+    );
+    harness.supervisor.settle_retention(&failures);
+    assert!(!harness.supervisor.shared.ready());
+}
+
+#[tokio::test]
+async fn source_retention_stopping_records_partial_metrics_without_errors() {
+    let harness = harness(Fake {
+        retain_source: on(|_| {
+            std::future::ready(Err(crate::youtube::sourceobservation::Error::Stopping {
+                partial: Box::new(RetentionResult {
+                    table: Some("source_observation_queue"),
+                    deleted: 4,
+                    by_table: vec![part("source_observation_queue", 4)],
+                    ..RetentionResult::default()
+                }),
+            }))
+        }),
+        ..Fake::default()
+    });
+    let fault = harness.supervisor.retain_source(SystemTime::now()).await;
+    assert!(matches!(fault, Some(Fault::Stopping)), "{fault:?}");
+    let metrics_text = text(&harness.supervisor.shared.metrics);
+    assert_eq!(
+        sample(
+            &metrics_text,
+            "hololive_youtube_plane_retention_deleted_total{table=\"source_observation_queue\"}",
+        ),
+        Some(4.0)
+    );
+    assert_eq!(
+        sample(
+            &metrics_text,
+            "hololive_youtube_plane_retention_errors_total{table=\"none\"}",
+        )
+        .unwrap_or(0.0),
+        0.0
+    );
+}
+
+async fn hold_one_slot(
+    sup: Arc<super::super::supervisor::Supervisor<Fake>>,
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+) {
+    let entered_tx = Arc::clone(&entered);
+    let release_rx = Arc::clone(&release);
+    let outcome = sup
+        .with_slot(
+            super::super::metrics::Operation::QueueSnapshot,
+            tokio::time::Instant::now() + Duration::from_secs(5),
+            |_| async move {
+                entered_tx.notify_one();
+                release_rx.notified().await;
+                Ok::<_, Fault>(())
+            },
+        )
+        .await;
+    assert!(matches!(outcome, Ok(Ok(()))), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn retention_slot_wait_aborts_promptly_when_stop_is_cancelled() {
+    let mut config = fake_config();
+    config.db_operation_concurrency = 1;
+    let harness = harness_with(Fake::default(), config);
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let holder = tokio::spawn(hold_one_slot(
+        Arc::clone(&harness.supervisor),
+        Arc::clone(&entered),
+        Arc::clone(&release),
+    ));
+    entered.notified().await;
+    let waiter = tokio::spawn({
+        let sup = Arc::clone(&harness.supervisor);
+        async move { sup.retain_source(SystemTime::now()).await }
+    });
+    tokio::task::yield_now().await;
+    harness.supervisor.stop_token().cancel();
+    let fault = waiter.await.expect("waiter");
+    assert!(matches!(fault, Some(Fault::Stopping)), "{fault:?}");
+    let metrics_text = text(&harness.supervisor.shared.metrics);
+    assert_eq!(
+        sample(
+            &metrics_text,
+            "hololive_youtube_plane_db_slot_wait_seconds_count{operation=\"retention_source\"}",
+        ),
+        Some(1.0)
+    );
+    release.notify_one();
+    holder.await.expect("holder");
 }

@@ -251,3 +251,44 @@ async fn dead_letter_after_handoff_releases_claim_keys_and_quarantine_holds_them
         Status::Quarantined.label()
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn handoff_claim_due_skips_units_with_zero_sent_members() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    let leased = fixture.lease_one(&worker, simple("room-a", "v1")).await;
+    sent(&fixture, &worker, &leased).await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries
+             SET status = 'cancelled', cancelled_at = now(), sent_at = NULL
+             WHERE id = $1",
+            &[&leased.delivery.claim.id],
+        )
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_send_units
+             SET handoff_next_check_at = now() - interval '1 minute'
+             WHERE id = $1",
+            &[&leased.delivery.unit.id],
+        )
+        .await;
+    let claims = fixture
+        .store
+        .claim_handoff_due(10, Duration::from_secs(30))
+        .await
+        .expect("claim handoff due");
+    assert_eq!(claims, Vec::new());
+    let after = fixture
+        .rows(
+            "SELECT handoff_request_id IS NOT NULL, handoff_next_check_at, handoff_checked_at IS NOT NULL
+             FROM alarm_dispatch_send_units
+             WHERE id = $1",
+            &[&leased.delivery.unit.id],
+        )
+        .await;
+    assert!(after[0].get::<_, bool>(0));
+    assert_eq!(after[0].get::<_, Option<std::time::SystemTime>>(1), None);
+    assert!(after[0].get::<_, bool>(2));
+}
