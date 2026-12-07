@@ -401,7 +401,7 @@ impl JobLease {
 
     async fn renew_tx(&self, tx: &Tx<'_>) -> Result<(), Error> {
         lock_active_lease(tx, &self.proof).await?;
-        verify_membership(tx, &self.proof, self.spec.contract()).await?;
+        let _ = verify_membership(tx, &self.proof, self.spec.contract()).await?;
         let fence = Fence::of(&self.proof);
         let ttl = millis(self.repository.0.config.lease_ttl);
         let row = tx
@@ -428,8 +428,8 @@ impl JobLease {
     async fn complete_tx(&self, tx: &Tx<'_>) -> Result<(), Error> {
         lock_projection_guard(tx).await?;
         lock_active_lease(tx, &self.proof).await?;
-        verify_membership(tx, &self.proof, self.spec.contract()).await?;
-        complete_lease(tx, &self.proof).await
+        let fence = verify_membership(tx, &self.proof, self.spec.contract()).await?;
+        complete_lease(fence).await
     }
 
     pub async fn defer(&self, input: &DeferCollectionInput) -> Result<(), Error> {
@@ -505,16 +505,22 @@ async fn lock_active_lease(tx: &Tx<'_>, proof: &LeaseProof) -> Result<(), Error>
         .ok_or(Error::Revoked(Revoked::FenceLost))
 }
 
-pub async fn verify_membership(
-    q: &impl Querier,
-    proof: &LeaseProof,
+#[must_use]
+pub struct VerifiedFence<'a, 'b> {
+    tx: &'a Tx<'b>,
+    proof: &'a LeaseProof,
+}
+
+pub async fn verify_membership<'a, 'b>(
+    tx: &'a Tx<'b>,
+    proof: &'a LeaseProof,
     contract: &JobContract,
-) -> Result<(), Error> {
+) -> Result<VerifiedFence<'a, 'b>, Error> {
     let operation = "verify collection lease membership";
     let fence = Fence::of(proof);
     let kinds = membership_kinds(contract);
     let exact = exact_subject(contract);
-    let row = q
+    let row = tx
         .query_opt(&LEASE_MEMBERSHIP, &fence.with(&[&kinds, &exact]))
         .await
         .map_err(Error::db(operation))?
@@ -525,12 +531,14 @@ pub async fn verify_membership(
     if !column::<bool>(&row, 1).map_err(Error::db(operation))? {
         return Err(Error::Revoked(Revoked::TargetDisabled));
     }
-    Ok(())
+    Ok(VerifiedFence { tx, proof })
 }
 
-pub async fn complete_lease(tx: &Tx<'_>, proof: &LeaseProof) -> Result<(), Error> {
-    let fence = Fence::of(proof);
-    tx.query_opt(&COMPLETE, &fence.with(&[]))
+pub async fn complete_lease(fence: VerifiedFence<'_, '_>) -> Result<(), Error> {
+    let query = Fence::of(fence.proof);
+    fence
+        .tx
+        .query_opt(&COMPLETE, &query.with(&[]))
         .await
         .map_err(Error::db(COMPLETE_OPERATION))?
         .map(drop)
@@ -538,18 +546,19 @@ pub async fn complete_lease(tx: &Tx<'_>, proof: &LeaseProof) -> Result<(), Error
 }
 
 pub async fn complete_lease_with_error(
-    tx: &Tx<'_>,
-    proof: &LeaseProof,
+    fence: VerifiedFence<'_, '_>,
     diagnostic: &FailureDiagnostic,
 ) -> Result<(), Error> {
     diagnostic
         .validate_for(TerminalTransition::CompleteWithError)
         .map_err(|_| Error::InvalidJob("diagnostic cannot complete a lease with an error"))?;
-    let fence = Fence::of(proof);
+    let query = Fence::of(fence.proof);
     let code = diagnostic.code().as_str();
     let class = diagnostic.class().as_str();
     let detail = diagnostic.detail();
-    tx.query_opt(&COMPLETE_WITH_ERROR, &fence.with(&[&code, &class, &detail]))
+    fence
+        .tx
+        .query_opt(&COMPLETE_WITH_ERROR, &query.with(&[&code, &class, &detail]))
         .await
         .map_err(Error::db(
             "complete current collection job lease with error",

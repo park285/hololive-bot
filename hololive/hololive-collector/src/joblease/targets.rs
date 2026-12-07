@@ -299,7 +299,7 @@ impl JobLease {
     ) -> Result<TargetSnapshot, Error> {
         let current = lock_projection_guard(tx).await?;
         let contract = self.spec.contract();
-        verify_membership(tx, &self.proof, contract).await?;
+        let _ = verify_membership(tx, &self.proof, contract).await?;
         let snapshot = Snapshot {
             current: current.ok_or(Error::Revoked(Revoked::ProjectionStale))?,
             acquired: self.proof.projection_generation,

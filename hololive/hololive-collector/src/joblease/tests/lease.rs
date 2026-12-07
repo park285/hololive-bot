@@ -16,7 +16,9 @@ use super::support::{
 use super::test_config;
 use crate::collecterr::sanitize_detail;
 use crate::collection::{DeferCollectionInput, RetryBounds, RetrySchedule, Revoked};
-use crate::joblease::{Error, JobLease, ReleaseReason, Repository, complete_lease_with_error};
+use crate::joblease::{
+    Error, JobLease, ReleaseReason, Repository, complete_lease_with_error, verify_membership,
+};
 
 fn revoked(result: Result<(), Error>) -> Option<Revoked> {
     result.err().and_then(|error| error.revoked())
@@ -389,7 +391,10 @@ async fn completion_with_a_collision_records_the_failure() {
     .expect("diagnostic");
     let mut connection = fixture.pool.acquire().await.expect("lease");
     let tx = connection.transaction().await.expect("begin");
-    complete_lease_with_error(&tx, lease.proof(), &diagnostic)
+    let fence = verify_membership(&tx, lease.proof(), spec.contract())
+        .await
+        .expect("verify membership");
+    complete_lease_with_error(fence, &diagnostic)
         .await
         .expect("complete with error");
     tx.commit().await.expect("commit");

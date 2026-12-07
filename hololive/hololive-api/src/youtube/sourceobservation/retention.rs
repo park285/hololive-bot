@@ -3,6 +3,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::ObservationKind;
 use hololive_shared::postgres::{Querier, Statement};
+use tokio_util::sync::CancellationToken;
 
 use super::error::{Error, Invalid};
 use super::{Repository, begin, column, finish};
@@ -188,11 +189,19 @@ pub fn retention_tables() -> Vec<&'static str> {
     Step::ALL.iter().map(|step| step.table()).collect()
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct RetentionBudget<'a> {
+    pub now: SystemTime,
+    pub deadline: Instant,
+    pub stop: &'a CancellationToken,
+}
+
 struct Tick<'a> {
     repository: &'a Repository,
     config: &'a RetentionConfig,
     now: SystemTime,
     deadline: Instant,
+    stop: &'a CancellationToken,
 }
 
 type Part = (RetentionResult, Result<(), Error>);
@@ -204,16 +213,39 @@ impl Repository {
         now: SystemTime,
         deadline: Instant,
     ) -> Result<RetentionResult, Error> {
+        let stop = CancellationToken::new();
+        self.run_retention_tick_until(
+            config,
+            &RetentionBudget {
+                now,
+                deadline,
+                stop: &stop,
+            },
+        )
+        .await
+    }
+
+    pub async fn run_retention_tick_until(
+        &self,
+        config: &RetentionConfig,
+        budget: &RetentionBudget<'_>,
+    ) -> Result<RetentionResult, Error> {
         config
             .validate()
             .map_err(Error::invalid("run source observation retention"))?;
         let tick = Tick {
             repository: self,
             config,
-            now,
-            deadline,
+            now: budget.now,
+            deadline: budget.deadline,
+            stop: budget.stop,
         };
         let mut combined = tick.delete_batches().await?;
+        if budget.stop.is_cancelled() {
+            return Err(Error::Stopping {
+                partial: Box::new(combined),
+            });
+        }
         match tick.measure_backlog(&mut combined).await {
             Ok(()) => Ok(combined),
             Err(source) => Err(retention_error(OBSERVATIONS, combined, source)),
@@ -234,6 +266,11 @@ impl Tick<'_> {
     async fn delete_batches(&self) -> Result<RetentionResult, Error> {
         let mut combined = RetentionResult::default();
         for step in Step::ALL {
+            if self.stop.is_cancelled() {
+                return Err(Error::Stopping {
+                    partial: Box::new(combined),
+                });
+            }
             let (mut part, outcome) = self.run(step).await;
             let recorded = outcome.is_ok() || part.deleted > 0 || part.scanned > 0;
             if !step.age(self.config).is_zero() && recorded {
@@ -351,6 +388,9 @@ impl Tick<'_> {
         let mut out = RetentionResult::default();
         let mut slowest = Duration::ZERO;
         for window in 0..MAX_WINDOWS {
+            if self.stop.is_cancelled() {
+                break;
+            }
             if window > 0 && Instant::now() + slowest > budget_end {
                 break;
             }

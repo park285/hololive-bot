@@ -308,6 +308,7 @@ pub fn run_cause(result: &RunResult<RunError>) -> Option<CollectError> {
         Joined::Returned(Ok(())) | Joined::TimedOut => {}
     }
     match result.outcome {
+        RunOutcome::CallbackCompleted => None,
         RunOutcome::ReleasedAfterParentCancel => Some(cancelled()),
         RunOutcome::CleanupTimedOut => Some(cleanup_timed_out()),
         _ => lease_errors(result).next().map(lease_cause),

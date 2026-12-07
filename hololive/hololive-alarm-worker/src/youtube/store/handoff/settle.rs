@@ -41,6 +41,9 @@ pub enum HandoffFailure {
     PauseRoom,
 }
 
+const REISSUE_ACTION: &str = "reissue";
+const CLOSED_ACTION: &str = "closed";
+
 impl HandoffFailure {
     pub const fn action(self) -> &'static str {
         match self {
@@ -48,6 +51,15 @@ impl HandoffFailure {
             Self::Exhaust => "handoff_exhaust",
             Self::Quarantine => "handoff_quarantine",
             Self::PauseRoom => "handoff_room_pause",
+        }
+    }
+
+    const fn settled_action(self) -> &'static str {
+        match self {
+            Self::Reissue => REISSUE_ACTION,
+            Self::Exhaust => "exhaust",
+            Self::Quarantine => "quarantine",
+            Self::PauseRoom => "pause_room",
         }
     }
 
@@ -372,15 +384,31 @@ async fn delete_sent_ledger(querier: &impl Querier, units: &[Owner<'_>]) -> Resu
 
 async fn expect_one(
     querier: &impl Querier,
-    reissue: bool,
+    settled_action: Option<HandoffFailure>,
     claim: &HandoffClaim,
 ) -> Result<(), StoreError> {
-    let updated = if reissue {
-        querier
-            .execute(&REISSUE, &[&claim.base_id, &claim.generation])
-            .await?
-    } else {
-        querier.execute(&CLOSE, &[&claim.base_id]).await?
+    let updated = match settled_action {
+        Some(HandoffFailure::Reissue) => {
+            querier
+                .execute(
+                    &REISSUE,
+                    &[&claim.base_id, &claim.generation, &claim.claim_xid],
+                )
+                .await?
+        }
+        Some(action) => {
+            querier
+                .execute(
+                    &CLOSE,
+                    &[&claim.base_id, &action.settled_action(), &claim.claim_xid],
+                )
+                .await?
+        }
+        None => {
+            querier
+                .execute(&CLOSE, &[&claim.base_id, &CLOSED_ACTION, &claim.claim_xid])
+                .await?
+        }
     };
     if updated == 1 {
         Ok(())
@@ -443,12 +471,7 @@ impl Store {
         let owners = keyed(units)?;
         delete_sent_ledger(querier, &owners).await?;
         record_side_effects(querier, failure, &owners, applied.at).await?;
-        expect_one(
-            querier,
-            failure == HandoffFailure::Reissue,
-            settlement.claim,
-        )
-        .await?;
+        expect_one(querier, Some(failure), settlement.claim).await?;
         sync_aggregates(querier, &applied.outbox_ids).await?;
         Ok(applied.outbox_ids)
     }
@@ -462,7 +485,7 @@ impl Store {
         let claim = settlement.claim;
         let (units, observed) = self.lock_units(querier, action, claim).await?;
         if let Err(miss) = fence::check(action, &claim.member_ids, &observed) {
-            expect_one(querier, false, claim).await?;
+            expect_one(querier, None, claim).await?;
             return Ok(Settled::Closed(miss));
         }
         Ok(Settled::Applied(
@@ -595,6 +618,44 @@ impl Store {
             error,
         )
     }
+
+    #[cfg(test)]
+    pub(in crate::youtube::store) async fn adjudicate_handoff_commit_for_test(
+        &self,
+        claim: &HandoffClaim,
+        failure: HandoffFailure,
+        closed_by_fence: bool,
+    ) -> Result<ApplyResult, ApplyError> {
+        let settlement = Settlement {
+            claim,
+            failure,
+            error: "commit unknown test",
+        };
+        let settled = if closed_by_fence {
+            Settled::Closed(FenceMiss {
+                action: failure.action(),
+                expected: claim.member_ids.len(),
+                applied: 0,
+                rows: Vec::new(),
+            })
+        } else {
+            Settled::Applied(claim.member_ids.clone())
+        };
+        match self
+            .settle_unknown(
+                &settlement,
+                (
+                    StoreError::Invalid("simulated commit unknown".to_owned()),
+                    settled,
+                ),
+                super::super::apply::RETRY_LIMIT,
+            )
+            .await
+        {
+            Unknown::Retry => unreachable!("retry limit already reached"),
+            Unknown::Done(done) => done,
+        }
+    }
 }
 
 struct Lost {
@@ -610,7 +671,8 @@ fn confirms(
 ) -> bool {
     match settled {
         Settled::Applied(_) if failure == HandoffFailure::Reissue => reissued_from(state, claim),
-        Settled::Applied(_) | Settled::Closed(_) => closed_by(state, claim),
+        Settled::Applied(_) => closed_by(state, claim, failure.settled_action()),
+        Settled::Closed(_) => closed_by(state, claim, CLOSED_ACTION),
     }
 }
 
@@ -629,15 +691,23 @@ fn held_by(state: &RequestState, claim: &HandoffClaim) -> bool {
         && request_is(state, claim)
         && state.next_check_at == Some(claim.check_token)
         && state.checked_at.is_none()
+        && state.settled_action.is_none()
+        && state.settled_claim_xid.is_none()
 }
 
-fn closed_by(state: &RequestState, claim: &HandoffClaim) -> bool {
-    request_is(state, claim) && state.next_check_at.is_none() && state.checked_at.is_some()
+fn closed_by(state: &RequestState, claim: &HandoffClaim, action: &str) -> bool {
+    request_is(state, claim)
+        && state.next_check_at.is_none()
+        && state.checked_at.is_some()
+        && state.settled_action.as_deref() == Some(action)
+        && state.settled_claim_xid.as_deref() == Some(claim.claim_xid.as_str())
 }
 
-const fn reissued_from(state: &RequestState, claim: &HandoffClaim) -> bool {
+fn reissued_from(state: &RequestState, claim: &HandoffClaim) -> bool {
     state.iris_request_id.is_none()
         && state.generation == claim.generation + 1
         && state.next_check_at.is_none()
         && state.checked_at.is_none()
+        && state.settled_action.as_deref() == Some(REISSUE_ACTION)
+        && state.settled_claim_xid.as_deref() == Some(claim.claim_xid.as_str())
 }

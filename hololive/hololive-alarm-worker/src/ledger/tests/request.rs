@@ -220,3 +220,74 @@ async fn mark_sent_against_another_send_unit_misses_on_membership() {
     assert_eq!(fence_reason(&error), [Reason::MembershipChanged]);
     assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn partial_mark_sent_mismatch_leaves_all_rows_sending_and_handoff_unset() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    fixture
+        .publish(&[simple("room-a", "v1"), simple("room-a", "v2")])
+        .await;
+    let drained = fixture.drain(&worker).await;
+    assert_eq!(drained.leased.len(), 2);
+    let unit = &drained.leased[0].delivery.unit;
+    let all: Vec<_> = drained.leased.iter().collect();
+    let claimed = claims(&all);
+    worker
+        .pin_request(unit, &claimed, &draft())
+        .await
+        .expect("pin");
+    worker
+        .begin_request(unit, &claimed, LEASE)
+        .await
+        .expect("begin");
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET attempt_count = attempt_count + 1 WHERE id = $1",
+            &[&claimed[1].id],
+        )
+        .await;
+    let error = worker
+        .mark_sent(unit.id, &claimed, &admitted())
+        .await
+        .expect_err("partial mismatch must fail");
+    assert!(matches!(error, Error::Fence(_)), "{error}");
+    assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
+    assert_eq!(fixture.status(claimed[1].id).await, Status::Sending.label());
+    let rows = fixture
+        .rows(
+            "SELECT handoff_request_id IS NULL FROM alarm_dispatch_send_units WHERE id = $1",
+            &[&unit.id],
+        )
+        .await;
+    assert!(rows[0].get::<_, bool>(0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mark_sent_rejects_partial_unit_member_list_without_updating() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    fixture
+        .publish(&[simple("room-a", "v1"), simple("room-a", "v2")])
+        .await;
+    let drained = fixture.drain(&worker).await;
+    assert_eq!(drained.leased.len(), 2);
+    let unit = &drained.leased[0].delivery.unit;
+    let all: Vec<_> = drained.leased.iter().collect();
+    let claimed = claims(&all);
+    worker
+        .pin_request(unit, &claimed, &draft())
+        .await
+        .expect("pin");
+    worker
+        .begin_request(unit, &claimed, LEASE)
+        .await
+        .expect("begin");
+    let error = worker
+        .mark_sent(unit.id, &claimed[..1], &admitted())
+        .await
+        .expect_err("partial member list must fail");
+    assert_eq!(fence_reason(&error), [Reason::MembershipChanged]);
+    assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
+    assert_eq!(fixture.status(claimed[1].id).await, Status::Sending.label());
+}

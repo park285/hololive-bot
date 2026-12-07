@@ -1,6 +1,8 @@
 ---- MODULE CollectionJobLease ----
 EXTENDS Integers, Sequences
 
+CONSTANT Mutation
+
 CONSTANTS Owners, LastTick, MaxGrants, LeaseTTL, PollInterval
 VARIABLES clock, slotState, ownerInstance, fenceEpoch, scheduledFor, nextDueAt,
           leaseExpiresAt, retryNotBefore, proofs, completedThrough, earlyGrant, staleWrite
@@ -72,7 +74,14 @@ DelayRetry(delay) == /\ ClearOwner /\ slotState' = "DEFERRED"
 
 Defer(i) == /\ ActiveProof(i) /\ RecordWrite(i) /\ DelayRetry(2)
 
-Release(i) == /\ ActiveProof(i) /\ RecordWrite(i) /\ DelayRetry(1)
+Release(i) ==
+    IF Mutation = "SkipFenceOnRelease"
+       THEN /\ i \in 1..Len(proofs)
+            /\ slotState = "ACTIVE"
+            /\ staleWrite' = (i # Len(proofs) \/ clock >= leaseExpiresAt \/ slotState # "ACTIVE")
+            /\ DelayRetry(1)
+            /\ UNCHANGED clock
+       ELSE /\ ActiveProof(i) /\ RecordWrite(i) /\ DelayRetry(1)
 
 ReleaseSuperseded(i) == /\ ActiveProof(i) /\ RecordWrite(i) /\ ClearOwner
                         /\ slotState' = "IDLE" /\ retryNotBefore' = -1

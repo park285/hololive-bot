@@ -126,6 +126,10 @@ pub enum Error {
         #[source]
         source: Box<Self>,
     },
+    #[error("run source observation retention: stopping")]
+    Stopping {
+        partial: Box<super::RetentionResult>,
+    },
     #[error("{0}")]
     Inconsistent(&'static str),
 }

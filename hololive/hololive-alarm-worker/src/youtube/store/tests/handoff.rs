@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::Statement;
+use hololive_shared::postgres::{Querier, Statement};
 
 use super::{Fixture, HANDOFF, ROOM, SET_STATUS, admission, started};
 use crate::youtube::store::{
@@ -48,7 +48,7 @@ async fn aggregate(fx: &Fixture, outbox_id: i64) -> String {
 
 async fn handoff(fx: &Fixture, base: &str) -> (Option<String>, i32, bool) {
     let lease = fx.admin().acquire().await.expect("lease");
-    let row = hololive_shared::postgres::Querier::query_one(&lease, &HANDOFF, &[&base])
+    let row = Querier::query_one(&lease, &HANDOFF, &[&base])
         .await
         .expect("handoff");
     (row.get(0), row.get(1), row.get(2))
@@ -343,4 +343,96 @@ async fn a_member_changed_after_the_claim_closes_the_check_without_a_transition(
         handoff(&fx, &claim.base_id).await,
         (Some("iris-1".to_owned()), 0, false)
     );
+}
+
+#[tokio::test]
+async fn settle_unknown_requires_matching_action_and_claim_xid() {
+    let fx = Fixture::new().await;
+    let (exhaust_claim, _, _) = sent_claim(&fx, "video-injective-1").await;
+    fx.store
+        .settle_handoff(&exhaust_claim, HandoffFailure::PauseRoom, REASON)
+        .await
+        .expect("pause room");
+    let mismatched_action = fx
+        .store
+        .adjudicate_handoff_commit_for_test(&exhaust_claim, HandoffFailure::Exhaust, false)
+        .await
+        .expect_err("exhaust must not confirm pause_room");
+    assert_eq!(
+        mismatched_action.result.outcome,
+        ApplyOutcome::Indeterminate
+    );
+
+    let (quarantine_claim, _, _) = sent_claim(&fx, "video-injective-2").await;
+    fx.store
+        .settle_handoff(&quarantine_claim, HandoffFailure::Quarantine, REASON)
+        .await
+        .expect("quarantine");
+    let wrong_xid = quarantine_claim.clone().with_claim_xid("999999999");
+    let mismatched_owner = fx
+        .store
+        .adjudicate_handoff_commit_for_test(&wrong_xid, HandoffFailure::Quarantine, false)
+        .await
+        .expect_err("wrong claim_xid must not confirm");
+    assert_eq!(mismatched_owner.result.outcome, ApplyOutcome::Indeterminate);
+
+    let confirmed = fx
+        .store
+        .adjudicate_handoff_commit_for_test(&quarantine_claim, HandoffFailure::Quarantine, false)
+        .await
+        .expect("matching action and claim_xid confirms");
+    assert_eq!(confirmed.outcome, ApplyOutcome::Applied);
+
+    let (complete_claim, _, _) = sent_claim(&fx, "video-injective-3").await;
+    fx.store
+        .complete_handoff(&complete_claim)
+        .await
+        .expect("complete handoff");
+    let closed_vs_complete = fx
+        .store
+        .adjudicate_handoff_commit_for_test(&complete_claim, HandoffFailure::Exhaust, true)
+        .await
+        .expect_err("closed branch must not confirm complete");
+    assert_eq!(
+        closed_vs_complete.result.outcome,
+        ApplyOutcome::Indeterminate
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn migration_019_contract_revert_and_reapply_pass_on_postgres19() {
+    const CONTRACT_019: Statement = Statement::asset(include_str!(
+        "../../../../../hololive-api/scripts/migrations/contracts/019_epoch4_handoff_settlement_proof.sql"
+    ));
+    const REVERT_019: &str = include_str!(
+        "../../../../../hololive-api/scripts/migrations/revert/019_epoch4_handoff_settlement_proof.sql"
+    );
+    const APPLY_019: &str = include_str!(
+        "../../../../../hololive-api/scripts/migrations/019_epoch4_handoff_settlement_proof.sql"
+    );
+
+    let fx = Fixture::new().await;
+    let lease = fx.admin().acquire().await.expect("admin lease");
+    let before: bool = lease
+        .query_one(&CONTRACT_019, &[])
+        .await
+        .expect("contract 019 before revert")
+        .get(0);
+    assert!(before, "expected 019 contract to pass after bootstrap");
+
+    lease.batch_execute(REVERT_019).await.expect("revert 019");
+    let reverted: bool = lease
+        .query_one(&CONTRACT_019, &[])
+        .await
+        .expect("contract 019 after revert")
+        .get(0);
+    assert!(!reverted, "expected 019 contract to fail after revert");
+
+    lease.batch_execute(APPLY_019).await.expect("reapply 019");
+    let reapplied: bool = lease
+        .query_one(&CONTRACT_019, &[])
+        .await
+        .expect("contract 019 after reapply")
+        .get(0);
+    assert!(reapplied, "expected 019 contract to pass after reapply");
 }

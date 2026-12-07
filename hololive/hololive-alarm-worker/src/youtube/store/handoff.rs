@@ -54,6 +54,12 @@ pub struct HandoffClaim {
 }
 
 impl HandoffClaim {
+    #[cfg(test)]
+    pub(in crate::youtube::store) fn with_claim_xid(mut self, claim_xid: &str) -> Self {
+        claim_xid.clone_into(&mut self.claim_xid);
+        self
+    }
+
     fn decode(row: &Row) -> Result<Self, StoreError> {
         let sent_ids: Vec<i64> = column(row, 9)?;
         let versions: Vec<i64> = column(row, 10)?;

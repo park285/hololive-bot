@@ -17,6 +17,14 @@ WITH input AS MATERIALIZED (
            COALESCE(locked.locked_by = $2, FALSE) AS owner_matches,
            locked.attempt_count = locked.claimed_attempt_count AS version_matches
     FROM locked
+), all_valid AS MATERIALIZED (
+    SELECT count(checked.id) = (SELECT count(input.id) FROM input)
+           AND COALESCE(bool_and(
+               checked.status_matches
+               AND checked.owner_matches
+               AND checked.version_matches
+           ), FALSE) AS ok
+    FROM checked
 ), updated AS (
     UPDATE alarm_dispatch_deliveries d
     SET status = 'dlq',
@@ -29,7 +37,7 @@ WITH input AS MATERIALIZED (
         updated_at = clock.now
     FROM checked CROSS JOIN clock
     WHERE d.id = checked.id
-      AND checked.status_matches AND checked.owner_matches AND checked.version_matches
+      AND (SELECT all_valid.ok FROM all_valid)
     RETURNING d.id
 )
 SELECT checked.id, checked.status, checked.status_matches, checked.owner_matches, checked.version_matches,

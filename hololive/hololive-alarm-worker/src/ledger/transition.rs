@@ -191,7 +191,7 @@ impl Worker {
         if claims.is_empty() {
             return Ok(());
         }
-        let ids: Vec<i64> = claims.iter().map(|claim| claim.id).collect();
+        let ids = unique_ids(claims.iter().map(|claim| claim.id))?;
         let step = Step {
             action: Action::ReleaseLeased,
             statement: &RELEASE_LEASED,
@@ -220,7 +220,7 @@ impl Worker {
         if terminals.is_empty() {
             return Ok(());
         }
-        let ids: Vec<i64> = terminals.iter().map(|terminal| terminal.claim.id).collect();
+        let ids = unique_ids(terminals.iter().map(|terminal| terminal.claim.id))?;
         let rows: Vec<TerminalRow<'_>> = terminals
             .iter()
             .map(|terminal| TerminalRow {

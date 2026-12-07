@@ -233,6 +233,34 @@ async fn retention_keeps_committed_windows_of_the_failed_step_and_stops() {
     assert_eq!(fixture.count("source_observations").await, 2);
 }
 
+#[tokio::test]
+async fn retention_stops_cleanly_when_cancelled_between_steps() {
+    let fixture = Fixture::new().await;
+    let config = RetentionConfig {
+        evidence_age_by_kind: evidence_policy(DAY * 90),
+        batch_size: 1,
+        ..RetentionConfig::default()
+    };
+    let stop = tokio_util::sync::CancellationToken::new();
+    stop.cancel();
+    let error = fixture
+        .repository()
+        .run_retention_tick_until(
+            &config,
+            &super::super::RetentionBudget {
+                now: SystemTime::now(),
+                deadline: deadline(),
+                stop: &stop,
+            },
+        )
+        .await
+        .expect_err("cancelled before steps run");
+    let Error::Stopping { partial } = error else {
+        panic!("unexpected error {error}");
+    };
+    assert_eq!(*partial, RetentionResult::default());
+}
+
 async fn claim_next(fixture: &Fixture) -> super::super::ClaimWork {
     let mut batch = fixture
         .repository()
