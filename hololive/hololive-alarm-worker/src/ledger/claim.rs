@@ -184,39 +184,17 @@ impl Worker {
                 return Err(self.release_after(&claims, error).await);
             }
         };
-        let mut drained = Drained::default();
-        let mut pending = claimed.into_iter();
-        while let Some((delivery, context)) = pending.next() {
-            let error = match decode(&delivery, &context, &events) {
-                Ok((event, context)) => {
-                    drained.leased.push(Leased {
-                        delivery,
-                        event,
-                        context,
-                    });
-                    continue;
-                }
-                Err(error) => error,
-            };
-            let terminal = Terminal {
-                claim: delivery.claim,
-                error: error.clone(),
-            };
-            if let Err(cause) = self.move_to_dlq(&[terminal]).await {
-                let claims: Vec<Claim> = drained
-                    .leased
-                    .iter()
-                    .map(|leased| leased.delivery.claim)
-                    .chain([delivery.claim])
-                    .chain(pending.map(|(delivery, _)| delivery.claim))
-                    .collect();
-                return Err(self.release_after(&claims, cause).await);
-            }
-            drained.release.extend(releasable(&delivery.claim_keys));
-            drained.rejected.push(Rejected {
-                claim: delivery.claim,
-                error,
-            });
+        let (drained, terminals) = partition_claimed(claimed, &events);
+        if !terminals.is_empty()
+            && let Err(cause) = self.move_to_dlq(&terminals).await
+        {
+            let claims: Vec<Claim> = drained
+                .leased
+                .iter()
+                .map(|leased| leased.delivery.claim)
+                .chain(terminals.iter().map(|terminal| terminal.claim))
+                .collect();
+            return Err(self.release_after(&claims, cause).await);
         }
         Ok(drained)
     }
@@ -228,6 +206,73 @@ impl Worker {
                 Error::Inconsistent(format!("{cause}; release failed outbox batch: {error}"))
             }
         }
+    }
+}
+
+fn partition_claimed(
+    claimed: Vec<(Claimed, Value)>,
+    events: &HashMap<i64, StoredEvent>,
+) -> (Drained, Vec<Terminal>) {
+    type UnitItems = Vec<(Claimed, Value)>;
+    let mut by_unit: HashMap<i64, UnitItems> = HashMap::new();
+    let mut order = Vec::new();
+    for item in claimed {
+        let unit_id = item.0.unit.id;
+        if !by_unit.contains_key(&unit_id) {
+            order.push(unit_id);
+        }
+        by_unit.entry(unit_id).or_default().push(item);
+    }
+    let mut drained = Drained::default();
+    let mut terminals = Vec::new();
+    for unit_id in order {
+        let items = by_unit.remove(&unit_id).unwrap_or_default();
+        partition_unit(items, events, &mut drained, &mut terminals);
+    }
+    (drained, terminals)
+}
+
+fn partition_unit(
+    items: Vec<(Claimed, Value)>,
+    events: &HashMap<i64, StoredEvent>,
+    drained: &mut Drained,
+    terminals: &mut Vec<Terminal>,
+) {
+    let mut decoded = Vec::with_capacity(items.len());
+    for (delivery, context) in &items {
+        match decode(delivery, context, events) {
+            Ok(pair) => decoded.push(pair),
+            Err(error) => {
+                reject_unit(items, &error, drained, terminals);
+                return;
+            }
+        }
+    }
+    for ((delivery, _), (event, context)) in items.into_iter().zip(decoded) {
+        drained.leased.push(Leased {
+            delivery,
+            event,
+            context,
+        });
+    }
+}
+
+fn reject_unit(
+    items: Vec<(Claimed, Value)>,
+    error: &StoredError,
+    drained: &mut Drained,
+    terminals: &mut Vec<Terminal>,
+) {
+    for (delivery, _) in items {
+        terminals.push(Terminal {
+            claim: delivery.claim,
+            error: error.clone(),
+        });
+        drained.release.extend(releasable(&delivery.claim_keys));
+        drained.rejected.push(Rejected {
+            claim: delivery.claim,
+            error: error.clone(),
+        });
     }
 }
 

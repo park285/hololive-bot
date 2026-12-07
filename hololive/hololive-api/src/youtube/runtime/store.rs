@@ -13,7 +13,7 @@ use super::metrics::QueueObservation;
 use super::roster::Roster;
 use crate::youtube::sourceobservation::{
     self, Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, MAX_ATTEMPTS, Repository,
-    RetentionConfig, RetentionResult, RetryInput, TIME_FINALIZATION_NEW_WINDOW,
+    RetentionBudget, RetentionConfig, RetentionResult, RetryInput, TIME_FINALIZATION_NEW_WINDOW,
 };
 use crate::youtube::targetprojection::{
     self, PolicyBuilder, Refreshed, Refresher, Retainer, RetentionRequest, default_policy_schedules,
@@ -67,8 +67,7 @@ pub(super) trait Store: Send + Sync + 'static {
     fn retain_source(
         &self,
         config: &RetentionConfig,
-        now: SystemTime,
-        deadline: Instant,
+        budget: &RetentionBudget<'_>,
     ) -> impl Future<Output = Result<RetentionResult, sourceobservation::Error>> + Send;
 
     fn retain_projection(
@@ -190,11 +189,10 @@ impl Store for Postgres {
     async fn retain_source(
         &self,
         config: &RetentionConfig,
-        now: SystemTime,
-        deadline: Instant,
+        budget: &RetentionBudget<'_>,
     ) -> Result<RetentionResult, sourceobservation::Error> {
         self.repository
-            .run_retention_tick(config, now, deadline)
+            .run_retention_tick_until(config, budget)
             .await
     }
 

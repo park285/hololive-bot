@@ -15,7 +15,9 @@
                 clock.now + ($10::BIGINT * INTERVAL '1 millisecond'),
                 members.admitted_at + ($11::BIGINT * INTERVAL '1 millisecond'))
         END,
-        handoff_checked_at = CASE WHEN members.members_match THEN NULL ELSE clock.now END
+        handoff_checked_at = CASE WHEN members.members_match THEN NULL ELSE clock.now END,
+        handoff_settled_action = CASE WHEN members.members_match THEN NULL ELSE 'closed' END,
+        handoff_settled_claim_xid = CASE WHEN members.members_match THEN NULL ELSE $7 END
     FROM checked
     CROSS JOIN clock
     CROSS JOIN members

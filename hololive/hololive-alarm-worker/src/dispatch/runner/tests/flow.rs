@@ -130,3 +130,29 @@ async fn an_attempt_timeout_is_retried_as_ambiguous() {
     dispatched(&fixture).await;
     assert_eq!(fixture.row().await, row("retry", 1, "timeout"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exhausted_timeout_quarantines_instead_of_dlq_and_holds_claim_key() {
+    let mut policy = policy();
+    policy.attempt_timeout = Duration::from_millis(200);
+    let fixture = Fixture::with_policy([Reply::Hang], policy).await;
+    fixture
+        .kv
+        .set(CLAIM_KEY, "1", Duration::from_hours(1))
+        .await
+        .expect("claim key");
+    fixture
+        .publish(delivery("vecTimeoutDlq", &[CLAIM_KEY]))
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET attempt_count = 5",
+            &[],
+        )
+        .await;
+    dispatched(&fixture).await;
+    assert_eq!(fixture.row().await, row("quarantined", 5, "timeout"));
+    assert_eq!(fixture.kv.value(CLAIM_KEY).as_deref(), Some("1"));
+    assert_eq!(fixture.runner.metrics.post_send_quarantined.get(), 1);
+    assert_eq!(fixture.runner.metrics.dlq.get(), 0);
+}

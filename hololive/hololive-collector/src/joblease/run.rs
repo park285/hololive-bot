@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::time::{Interval, MissedTickBehavior, interval_at, timeout_at};
 use tokio_util::sync::CancellationToken;
@@ -72,6 +72,8 @@ where
     supervisor.watch().await
 }
 
+struct StoppedCallback(());
+
 enum Event<E> {
     Tick,
     Finished(Joined<E>),
@@ -133,7 +135,7 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
     async fn finished(self, joined: Joined<E>) -> RunResult<E> {
         let failed = !matches!(joined, Joined::Returned(Ok(())));
         if failed && self.shutdown.is_cancelled() {
-            return self.cancelled_with(joined).await;
+            return self.cancelled_with(joined, StoppedCallback(())).await;
         }
         self.child.cancel();
         result(completion(&joined), joined, None, None)
@@ -145,11 +147,20 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
             return self.finished(joined).await;
         }
         self.child.cancel();
-        let deadline = self.cleanup_deadline();
-        let release = release(self.lease, ReleaseReason::Shutdown, deadline).await;
-        let joined = join(self.handle, deadline).await;
+        let cleanup_timeout = self.config.cleanup_timeout;
+        let deadline = cleanup_deadline(cleanup_timeout);
+        let (joined, stopped) = join(self.handle, deadline).await;
+        let Some(stopped) = stopped else {
+            return result(RunOutcome::CleanupTimedOut, joined, None, None);
+        };
+        let release = release(
+            self.lease,
+            stopped,
+            ReleaseReason::Shutdown,
+            cleanup_deadline(cleanup_timeout),
+        )
+        .await;
         match joined {
-            Joined::TimedOut => result(RunOutcome::CleanupTimedOut, joined, None, release),
             Joined::Returned(Ok(())) if fence_lost(release.as_ref()) => {
                 result(RunOutcome::CallbackCompleted, joined, None, None)
             }
@@ -157,9 +168,15 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
         }
     }
 
-    async fn cancelled_with(self, joined: Joined<E>) -> RunResult<E> {
+    async fn cancelled_with(self, joined: Joined<E>, stopped: StoppedCallback) -> RunResult<E> {
         self.child.cancel();
-        let release = release(self.lease, ReleaseReason::Shutdown, self.cleanup_deadline()).await;
+        let release = release(
+            self.lease,
+            stopped,
+            ReleaseReason::Shutdown,
+            cleanup_deadline(self.config.cleanup_timeout),
+        )
+        .await;
         result(RunOutcome::ReleasedAfterParentCancel, joined, None, release)
     }
 
@@ -179,8 +196,9 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
     async fn fence_lost(self, error: Error) -> RunResult<E> {
         let finished = self.handle.is_finished();
         self.child.cancel();
-        let deadline = self.cleanup_deadline();
-        let joined = join(self.handle, deadline).await;
+        let cleanup_timeout = self.config.cleanup_timeout;
+        let deadline = cleanup_deadline(cleanup_timeout);
+        let (joined, _) = join(self.handle, deadline).await;
         let outcome = match (&joined, finished) {
             (Joined::Returned(Ok(())), _) | (_, true) => completion(&joined),
             (Joined::TimedOut, false) => RunOutcome::CleanupTimedOut,
@@ -191,45 +209,63 @@ impl<L: LeaseControl, E: Send + 'static> Supervisor<'_, L, E> {
 
     async fn superseded(self, error: Error) -> RunResult<E> {
         self.child.cancel();
-        let deadline = self.cleanup_deadline();
-        let joined = join(self.handle, deadline).await;
-        match joined {
-            Joined::TimedOut => result(RunOutcome::CleanupTimedOut, joined, Some(error), None),
-            Joined::Returned(Ok(())) => {
-                result(RunOutcome::CallbackCompleted, joined, Some(error), None)
-            }
-            _ => {
-                let release = release_superseded(self.lease, deadline).await;
-                result(
-                    RunOutcome::ReleasedAfterSuperseded,
-                    joined,
-                    Some(error),
-                    release,
-                )
-            }
-        }
-    }
-
-    async fn renew_errored(self, error: Error) -> RunResult<E> {
-        self.child.cancel();
-        let deadline = self.cleanup_deadline();
-        let release = release(self.lease, ReleaseReason::RenewFailed, deadline).await;
-        let joined = join(self.handle, deadline).await;
-        let outcome = if matches!(joined, Joined::TimedOut) {
-            RunOutcome::CleanupTimedOut
-        } else {
-            RunOutcome::ReleasedAfterRenewFailure
+        let cleanup_timeout = self.config.cleanup_timeout;
+        let deadline = cleanup_deadline(cleanup_timeout);
+        let (joined, stopped) = join(self.handle, deadline).await;
+        let Some(stopped) = stopped else {
+            return result(RunOutcome::CleanupTimedOut, joined, Some(error), None);
         };
-        result(outcome, joined, Some(error), release)
+        if matches!(joined, Joined::Returned(Ok(()))) {
+            return result(RunOutcome::CallbackCompleted, joined, Some(error), None);
+        }
+        let release =
+            release_superseded(self.lease, stopped, cleanup_deadline(cleanup_timeout)).await;
+        result(
+            RunOutcome::ReleasedAfterSuperseded,
+            joined,
+            Some(error),
+            release,
+        )
     }
 
-    fn cleanup_deadline(&self) -> Instant {
-        Instant::now() + self.config.cleanup_timeout
+    async fn renew_errored(mut self, error: Error) -> RunResult<E> {
+        if self.handle.is_finished() {
+            let joined = joined_from((&mut self.handle).await);
+            return self.finished(joined).await;
+        }
+        self.child.cancel();
+        let cleanup_timeout = self.config.cleanup_timeout;
+        let deadline = cleanup_deadline(cleanup_timeout);
+        let (joined, stopped) = join(self.handle, deadline).await;
+        let Some(stopped) = stopped else {
+            return result(RunOutcome::CleanupTimedOut, joined, Some(error), None);
+        };
+        if matches!(joined, Joined::Returned(Ok(()))) {
+            return result(RunOutcome::CallbackCompleted, joined, Some(error), None);
+        }
+        let release = release(
+            self.lease,
+            stopped,
+            ReleaseReason::RenewFailed,
+            cleanup_deadline(cleanup_timeout),
+        )
+        .await;
+        result(
+            RunOutcome::ReleasedAfterRenewFailure,
+            joined,
+            Some(error),
+            release,
+        )
     }
+}
+
+fn cleanup_deadline(timeout: Duration) -> Instant {
+    Instant::now() + timeout
 }
 
 async fn release(
     lease: &impl LeaseControl,
+    _stopped: StoppedCallback,
     reason: ReleaseReason,
     deadline: Instant,
 ) -> Option<Error> {
@@ -239,8 +275,12 @@ async fn release(
         .err()
 }
 
-async fn release_superseded(lease: &impl LeaseControl, deadline: Instant) -> Option<Error> {
-    release(lease, ReleaseReason::Superseded, deadline)
+async fn release_superseded(
+    lease: &impl LeaseControl,
+    stopped: StoppedCallback,
+    deadline: Instant,
+) -> Option<Error> {
+    release(lease, stopped, ReleaseReason::Superseded, deadline)
         .await
         .filter(|error| !fence_lost(Some(error)))
 }
@@ -249,14 +289,17 @@ fn fence_lost(error: Option<&Error>) -> bool {
     error.and_then(Error::revoked) == Some(Revoked::FenceLost)
 }
 
-async fn join<E>(mut handle: AbortOnDropHandle<Result<(), E>>, deadline: Instant) -> Joined<E> {
+async fn join<E>(
+    mut handle: AbortOnDropHandle<Result<(), E>>,
+    deadline: Instant,
+) -> (Joined<E>, Option<StoppedCallback>) {
     if let Ok(joined) = timeout_at(deadline.into(), &mut handle).await {
-        return joined_from(joined);
+        return (joined_from(joined), Some(StoppedCallback(())));
     }
     handle.abort();
     match handle.await {
-        Err(error) if error.is_cancelled() => Joined::TimedOut,
-        joined => joined_from(joined),
+        Err(error) if error.is_cancelled() => (Joined::TimedOut, None),
+        joined => (joined_from(joined), Some(StoppedCallback(()))),
     }
 }
 

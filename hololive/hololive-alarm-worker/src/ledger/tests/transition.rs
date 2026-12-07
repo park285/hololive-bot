@@ -212,6 +212,54 @@ async fn stale_sending_is_quarantined() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quarantine_stale_sending_quarantines_entire_multi_member_unit() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    fixture
+        .publish(&[simple("room-a", "v1"), simple("room-a", "v2")])
+        .await;
+    let drained = fixture.drain(&worker).await;
+    assert_eq!(drained.leased.len(), 2);
+    let claimed = claims(&[&drained.leased[0], &drained.leased[1]]);
+    let draft = Draft {
+        body: "hello".to_owned(),
+        route: Route::Text,
+    };
+    worker
+        .pin_request(&drained.leased[0].delivery.unit, &claimed, &draft)
+        .await
+        .expect("pin");
+    worker
+        .begin_request(&drained.leased[0].delivery.unit, &claimed, LEASE)
+        .await
+        .expect("begin");
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries
+             SET sending_started_at = now() - interval '1 hour'
+             WHERE id = $1",
+            &[&claimed[0].id],
+        )
+        .await;
+    assert_eq!(
+        fixture
+            .store
+            .quarantine_stale_sending(Duration::from_secs(600), 10)
+            .await
+            .expect("quarantine entire unit"),
+        2
+    );
+    assert_eq!(
+        fixture.status(claimed[0].id).await,
+        Status::Quarantined.label()
+    );
+    assert_eq!(
+        fixture.status(claimed[1].id).await,
+        Status::Quarantined.label()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reissue_moves_sending_back_to_retry_under_the_next_request_id() {
     let fixture = Fixture::new().await;
     let worker = fixture.store.worker("worker-a");
@@ -356,4 +404,61 @@ async fn requeue_pre_send_returns_a_lease_to_retry_for_its_owner_only() {
     let (attempt, code, deferred): (i32, String, bool) =
         (rows[0].get(0), rows[0].get(1), rows[0].get(2));
     assert_eq!((attempt, code.as_str(), deferred), (0, "render", true));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_dlq_is_all_or_nothing_when_any_member_fails_fence() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    fixture
+        .publish(&[simple("room-a", "v1"), simple("room-a", "v2")])
+        .await;
+    let drained = fixture.drain(&worker).await;
+    assert_eq!(drained.leased.len(), 2);
+    let mut bad_claim = drained.leased[1].delivery.claim;
+    bad_claim.attempt += 1;
+    let error = worker
+        .move_to_dlq(&[
+            Terminal {
+                claim: drained.leased[0].delivery.claim,
+                error: StoredError::new("iris", "bad"),
+            },
+            Terminal {
+                claim: bad_claim,
+                error: StoredError::new("iris", "bad"),
+            },
+        ])
+        .await
+        .expect_err("partial dlq mismatch must fail");
+    assert!(matches!(error, Error::Fence(_)), "{error}");
+    assert_eq!(
+        fixture.status(drained.leased[0].delivery.claim.id).await,
+        Status::Leased.label()
+    );
+    assert_eq!(
+        fixture.status(drained.leased[1].delivery.claim.id).await,
+        Status::Leased.label()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn release_leased_rejects_duplicate_delivery_ids_without_updating() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    let leased = fixture.lease_one(&worker, simple("room-a", "v1")).await;
+    let valid = leased.delivery.claim;
+    let mut mismatch = valid;
+    mismatch.attempt += 99;
+    let error = worker
+        .release_leased(&[valid, mismatch])
+        .await
+        .expect_err("duplicate delivery id must be rejected");
+    assert!(
+        matches!(
+            error,
+            Error::Invalid(crate::ledger::Invalid::DuplicateDelivery(id)) if id == valid.id
+        ),
+        "{error}"
+    );
+    assert_eq!(fixture.status(valid.id).await, Status::Leased.label());
 }

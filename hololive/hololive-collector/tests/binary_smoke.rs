@@ -46,11 +46,31 @@ mod smoke {
         }
     }
 
+    fn write_tls_fixtures(dir: &Path) {
+        let ca_key = rcgen::KeyPair::generate().expect("CA key");
+        let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("CA params");
+        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        ca_params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
+        let ca = ca_params.self_signed(&ca_key).expect("CA cert");
+
+        let leaf_key = rcgen::KeyPair::generate().expect("leaf key");
+        let mut leaf_params =
+            rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()]).expect("leaf params");
+        leaf_params.is_ca = rcgen::IsCa::ExplicitNoCa;
+        leaf_params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];
+        leaf_params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
+        let issuer = rcgen::Issuer::new(ca_params, ca_key);
+        let leaf = leaf_params
+            .signed_by(&leaf_key, &issuer)
+            .expect("leaf cert");
+
+        std::fs::write(dir.join("ca.pem"), ca.pem()).expect("ca");
+        std::fs::write(dir.join("cert.pem"), leaf.pem()).expect("cert");
+        std::fs::write(dir.join("key.pem"), leaf_key.serialize_pem()).expect("key");
+    }
+
     fn fixtures(dir: &Path) {
-        let certified =
-            rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).expect("certificate");
-        std::fs::write(dir.join("cert.pem"), certified.cert.pem()).expect("cert");
-        std::fs::write(dir.join("key.pem"), certified.signing_key.serialize_pem()).expect("key");
+        write_tls_fixtures(dir);
         let profile = std::fs::read_to_string(PROFILE).expect("profile fixture");
         assert!(profile.contains(r#""enabled": true"#));
         std::fs::write(
@@ -95,7 +115,7 @@ mod smoke {
     fn ready(dir: &Path, ports: &Ports) -> bool {
         Command::new(HEALTHCHECK)
             .env_clear()
-            .env("HEALTHCHECK_CA_CERT_FILE", dir.join("cert.pem"))
+            .env("HEALTHCHECK_CA_CERT_FILE", dir.join("ca.pem"))
             .arg(format!("https://127.0.0.1:{}/ready", ports.h3))
             .stdout(Stdio::null())
             .stderr(Stdio::null())

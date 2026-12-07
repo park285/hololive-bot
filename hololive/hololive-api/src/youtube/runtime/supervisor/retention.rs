@@ -9,7 +9,7 @@ use super::super::metrics::{Operation, Phase};
 use super::super::store::Store;
 use super::loops::ticker;
 use super::{Supervisor, now};
-use crate::youtube::sourceobservation::{self, RetentionResult};
+use crate::youtube::sourceobservation::{self, RetentionBudget, RetentionResult};
 use crate::youtube::targetprojection::{self, RetentionRequest};
 
 const PROJECTION_RETENTION_MAX_BATCHES: usize = 64;
@@ -31,10 +31,16 @@ fn partial_projection(error: &targetprojection::Error) -> ProjectionTotal {
 }
 
 impl<S: Store> Supervisor<S> {
-    pub(super) async fn run_retention_loop(self: Arc<Self>) -> Result<(), Error> {
+    pub(in crate::youtube::runtime) async fn run_retention_loop(
+        self: Arc<Self>,
+    ) -> Result<(), Error> {
         let mut ticks = ticker(self.shared.config.retention.interval, true);
         loop {
-            ticks.tick().await;
+            tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Ok(()),
+                _ = ticks.tick() => {}
+            }
             let failures = self.retention_tick().await;
             self.settle_retention(&failures);
         }
@@ -63,6 +69,12 @@ impl<S: Store> Supervisor<S> {
     pub(in crate::youtube::runtime) async fn retention_tick(&self) -> Vec<Fault> {
         let at = now();
         let projection = self.retain_projections(at).await;
+        if self.stop.is_cancelled() {
+            return projection
+                .into_iter()
+                .chain(std::iter::once(Fault::Stopping))
+                .collect();
+        }
         let source = self.retain_source(at).await;
         [projection, source].into_iter().flatten().collect()
     }
@@ -75,7 +87,12 @@ impl<S: Store> Supervisor<S> {
                 self.budget(),
                 |deadline| async move {
                     let started = Instant::now();
-                    let result = self.store.retain_source(&config, at, deadline).await;
+                    let budget = RetentionBudget {
+                        now: at,
+                        deadline,
+                        stop: &self.stop,
+                    };
+                    let result = self.store.retain_source(&config, &budget).await;
                     self.shared
                         .metrics
                         .retention_tick(Phase::Source, started.elapsed());
@@ -89,6 +106,10 @@ impl<S: Store> Supervisor<S> {
                 metrics.source_retention(&result, false);
                 None
             }
+            Ok(Err(sourceobservation::Error::Stopping { partial })) => {
+                metrics.source_retention(&partial, false);
+                Some(Fault::Stopping)
+            }
             Ok(Err(error)) => {
                 let partial = match &error {
                     sourceobservation::Error::Retention { partial, .. } => partial.as_ref().clone(),
@@ -98,7 +119,10 @@ impl<S: Store> Supervisor<S> {
                 Some(error.wrap(Operation::RetentionSource.action()))
             }
             Err(fault) => {
-                metrics.source_retention(&RetentionResult::default(), true);
+                metrics.source_retention(
+                    &RetentionResult::default(),
+                    !matches!(fault, Fault::Stopping),
+                );
                 Some(fault)
             }
         }
@@ -133,9 +157,10 @@ impl<S: Store> Supervisor<S> {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(fault)) | Err(fault) => (ProjectionTotal::default(), Some(fault)),
         };
-        self.shared
-            .metrics
-            .projection_retention(&total, fault.is_some());
+        let is_error = fault
+            .as_ref()
+            .is_some_and(|item| !matches!(item, Fault::Stopping));
+        self.shared.metrics.projection_retention(&total, is_error);
         fault
     }
 

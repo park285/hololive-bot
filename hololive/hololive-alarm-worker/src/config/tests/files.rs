@@ -40,13 +40,29 @@ fn cache_password_file_is_read_and_must_be_private() {
     let private = write_mode(&dir.join("cache.pw"), "cache-secret\n", 0o600);
     let config = load(&[("CACHE_PASSWORD_FILE", &private)]).expect("private secret file");
     assert_eq!(config.cache.password.expose(), "cache-secret");
-    let loose = write_mode(&dir.join("loose.pw"), "cache-secret\n", 0o644);
-    let error = load(&[("CACHE_PASSWORD_FILE", &loose)]).expect_err("world-readable secret");
-    assert!(
-        render(&error).contains("load CACHE_PASSWORD"),
-        "{}",
-        render(&error)
-    );
+    for mode in [0o440, 0o640] {
+        let group_readable = write_mode(
+            &dir.join(format!("group-{mode:o}.pw")),
+            "cache-secret\n",
+            mode,
+        );
+        let config =
+            load(&[("CACHE_PASSWORD_FILE", &group_readable)]).expect("group-readable secret file");
+        assert_eq!(config.cache.password.expose(), "cache-secret");
+    }
+    for mode in [0o644, 0o604] {
+        let loose = write_mode(
+            &dir.join(format!("loose-{mode:o}.pw")),
+            "cache-secret\n",
+            mode,
+        );
+        let error = load(&[("CACHE_PASSWORD_FILE", &loose)]).expect_err("world-readable secret");
+        assert!(
+            render(&error).contains("load CACHE_PASSWORD"),
+            "{}",
+            render(&error)
+        );
+    }
 }
 
 #[test]

@@ -2,7 +2,9 @@
 , updated AS (
     UPDATE youtube_notification_send_request r
     SET handoff_next_check_at = NULL,
-        handoff_checked_at = clock.now
+        handoff_checked_at = clock.now,
+        handoff_settled_action = 'complete',
+        handoff_settled_claim_xid = $7
     FROM checked
     CROSS JOIN clock
     WHERE r.base_id = $1

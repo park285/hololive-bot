@@ -25,7 +25,9 @@ pub use consumer::{
 pub use error::{Error, Invalid, TextProblem};
 pub use finalize::Reconcile;
 pub use observation::Observation;
-pub use retention::{MAX_RETENTION_BATCH_SIZE, RetentionConfig, RetentionResult, retention_tables};
+pub use retention::{
+    MAX_RETENTION_BATCH_SIZE, RetentionBudget, RetentionConfig, RetentionResult, retention_tables,
+};
 pub use types::{
     Claim, ClaimKey, ClaimOptions, ClaimWork, ClaimedBatch, ContractVersion, DeadLetterInput,
     Finalized, MAX_ATTEMPTS, MAX_CLAIM_BATCH_SIZE, Reconciled, ReplayEpoch, ReplayEpochActivation,

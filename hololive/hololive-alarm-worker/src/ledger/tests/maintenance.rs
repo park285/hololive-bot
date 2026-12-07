@@ -119,3 +119,33 @@ async fn backlog_counts_active_deliveries_by_status() {
     assert_eq!(backlog.quarantined, 0);
     assert!(backlog.oldest_pending_seconds >= 0.0);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sweep_preserves_aged_sent_rows_with_pending_handoff_check() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    let leased = fixture
+        .lease_one(&worker, simple("room-handoff", "v1"))
+        .await;
+    super::handoff::sent(&fixture, &worker, &leased).await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET sent_at = now() - interval '30 days' WHERE id = $1",
+            &[&leased.delivery.claim.id],
+        )
+        .await;
+    let swept = fixture.store.sweep(&RETENTION).await.expect("sweep");
+    assert_eq!(
+        swept,
+        Some(Swept {
+            sent: 0,
+            dlq: 0,
+            quarantined: 0,
+            cancelled: 0,
+            send_units: 0,
+            events: 0,
+            upcoming_candidates: 0,
+        })
+    );
+    assert_eq!(fixture.status(leased.delivery.claim.id).await, "sent");
+}
