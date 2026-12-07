@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, HashMap};
-use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -15,28 +14,12 @@ const OFFICIAL_COLLABO_TALENT_NAMES: Statement = Statement::asset(include_str!(
     "collabmembers/queries/official_collabo_talent_names.sql"
 ));
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Query(postgres::Error),
-    Members(member::Error),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Query(_) => f.write_str("query official collab members"),
-            Self::Members(_) => f.write_str("resolve collab members"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(source) => Some(source),
-            Self::Members(source) => Some(source),
-        }
-    }
+    #[error("query official collab members")]
+    Query(#[source] postgres::Error),
+    #[error("resolve collab members")]
+    Members(#[source] member::Error),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

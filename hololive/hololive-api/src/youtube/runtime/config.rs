@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt;
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::ObservationKind;
@@ -188,105 +187,51 @@ impl Retention {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Invalid {
+    #[error("youtube plane postgres pool bounds are invalid")]
     PoolBounds,
+    #[error("youtube plane postgres pool max must not exceed 16")]
     PoolMax,
+    #[error("youtube plane postgres pool min exceeds max")]
     PoolMinAboveMax,
+    #[error("youtube plane DB operation concurrency must leave one pool connection reserved")]
     DbOperationConcurrency,
+    #[error("youtube plane transaction timeout must be between 1s and 1m")]
     TransactionTimeout,
+    #[error("youtube plane consumer workers must be between 1 and 16")]
     ConsumerWorkers,
+    #[error("youtube plane claim batch size must be between 1 and 100")]
     ClaimBatchSize,
+    #[error("youtube plane claim interval must be between 1ns and 24h")]
     ClaimInterval,
+    #[error("youtube plane claim lease must be between 1s and 1h")]
     ClaimLease,
+    #[error("youtube plane target projection interval must be positive")]
     ProjectionInterval,
+    #[error("youtube plane target projection validity must be between 5s and 24h")]
     ProjectionValidity,
+    #[error("youtube plane live end finalizer interval must be positive when enabled")]
     FinalizerInterval,
+    #[error("youtube plane time finalization backlog batch size must be between 0 and 1000")]
     BacklogBatchSize,
+    #[error("youtube plane {0} grace must be between 0 and 24h")]
     Grace(&'static str),
+    #[error("youtube plane {0} min observations must be between 0 and 100")]
     StabilityObservations(&'static str),
+    #[error("youtube plane {0} stability must be between 0 and 24h")]
     Stability(&'static str),
+    #[error("youtube plane {0} min observations and stability must be enabled together")]
     StabilityPair(&'static str),
+    #[error("youtube plane {0} min observations must be at least 2 when enabled")]
     StabilityMinimum(&'static str),
+    #[error("youtube plane retention interval must be positive")]
     RetentionInterval,
+    #[error("youtube plane retention batch size must be between 1 and {MAX_RETENTION_BATCH_SIZE}")]
     RetentionBatchSize,
+    #[error("youtube plane {0} retention must be between 0 and 3650 days")]
     RetentionAge(&'static str),
 }
-
-impl fmt::Display for Invalid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Grace(name) => write!(f, "youtube plane {name} grace must be between 0 and 24h"),
-            Self::StabilityObservations(name) => write!(
-                f,
-                "youtube plane {name} min observations must be between 0 and 100"
-            ),
-            Self::Stability(name) => {
-                write!(
-                    f,
-                    "youtube plane {name} stability must be between 0 and 24h"
-                )
-            }
-            Self::StabilityPair(name) => write!(
-                f,
-                "youtube plane {name} min observations and stability must be enabled together"
-            ),
-            Self::StabilityMinimum(name) => write!(
-                f,
-                "youtube plane {name} min observations must be at least 2 when enabled"
-            ),
-            Self::RetentionBatchSize => write!(
-                f,
-                "youtube plane retention batch size must be between 1 and {MAX_RETENTION_BATCH_SIZE}"
-            ),
-            Self::RetentionAge(name) => write!(
-                f,
-                "youtube plane {name} retention must be between 0 and 3650 days"
-            ),
-            other => f.write_str(other.message()),
-        }
-    }
-}
-
-impl Invalid {
-    const fn message(self) -> &'static str {
-        match self {
-            Self::PoolBounds => "youtube plane postgres pool bounds are invalid",
-            Self::PoolMax => "youtube plane postgres pool max must not exceed 16",
-            Self::PoolMinAboveMax => "youtube plane postgres pool min exceeds max",
-            Self::DbOperationConcurrency => {
-                "youtube plane DB operation concurrency must leave one pool connection reserved"
-            }
-            Self::TransactionTimeout => {
-                "youtube plane transaction timeout must be between 1s and 1m"
-            }
-            Self::ConsumerWorkers => "youtube plane consumer workers must be between 1 and 16",
-            Self::ClaimBatchSize => "youtube plane claim batch size must be between 1 and 100",
-            Self::ClaimInterval => "youtube plane claim interval must be between 1ns and 24h",
-            Self::ClaimLease => "youtube plane claim lease must be between 1s and 1h",
-            Self::ProjectionInterval => "youtube plane target projection interval must be positive",
-            Self::ProjectionValidity => {
-                "youtube plane target projection validity must be between 5s and 24h"
-            }
-            Self::FinalizerInterval => {
-                "youtube plane live end finalizer interval must be positive when enabled"
-            }
-            Self::BacklogBatchSize => {
-                "youtube plane time finalization backlog batch size must be between 0 and 1000"
-            }
-            Self::RetentionInterval => "youtube plane retention interval must be positive",
-            Self::Grace(_)
-            | Self::StabilityObservations(_)
-            | Self::Stability(_)
-            | Self::StabilityPair(_)
-            | Self::StabilityMinimum(_)
-            | Self::RetentionBatchSize
-            | Self::RetentionAge(_) => "",
-        }
-    }
-}
-
-impl std::error::Error for Invalid {}
 
 impl Config {
     pub fn validate(&self) -> Result<(), Invalid> {

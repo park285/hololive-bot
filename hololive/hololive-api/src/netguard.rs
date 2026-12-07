@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
@@ -166,63 +165,38 @@ fn literal(host: &str) -> Option<IpAddr> {
         .ok()
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("netguard: parse URL: {0}")]
     InvalidUrl(String),
+    #[error("netguard: unsupported URL scheme: {0}")]
     Scheme(String),
+    #[error("netguard: URL missing host")]
     MissingHost,
+    #[error("netguard: URL must not carry userinfo")]
     Userinfo,
+    #[error("netguard: host not allowed: {0}")]
     Host(String),
+    #[error("netguard: port {0:?} is not allowed")]
     Port(Option<u16>),
-    Blocked {
-        host: String,
-        ip: IpAddr,
-    },
+    #[error("netguard: target resolves to a blocked IP address: {host} -> {ip}")]
+    Blocked { host: String, ip: IpAddr },
+    #[error("netguard: resolve host {host:?}")]
     Lookup {
         host: String,
+        #[source]
         source: std::io::Error,
     },
+    #[error("netguard: resolve host {0:?}: timed out")]
     LookupTimeout(String),
+    #[error("netguard: resolve host {0:?}: no addresses")]
     NoAddresses(String),
+    #[error("netguard: too many redirects")]
     TooManyRedirects,
-    Tls(hololive_shared::holodex::Error),
-    Build(reqwest::Error),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidUrl(detail) => write!(f, "netguard: parse URL: {detail}"),
-            Self::Scheme(scheme) => write!(f, "netguard: unsupported URL scheme: {scheme}"),
-            Self::MissingHost => f.write_str("netguard: URL missing host"),
-            Self::Userinfo => f.write_str("netguard: URL must not carry userinfo"),
-            Self::Host(host) => write!(f, "netguard: host not allowed: {host}"),
-            Self::Port(port) => write!(f, "netguard: port {port:?} is not allowed"),
-            Self::Blocked { host, ip } => {
-                write!(
-                    f,
-                    "netguard: target resolves to a blocked IP address: {host} -> {ip}"
-                )
-            }
-            Self::Lookup { host, .. } => write!(f, "netguard: resolve host {host:?}"),
-            Self::LookupTimeout(host) => write!(f, "netguard: resolve host {host:?}: timed out"),
-            Self::NoAddresses(host) => write!(f, "netguard: resolve host {host:?}: no addresses"),
-            Self::TooManyRedirects => f.write_str("netguard: too many redirects"),
-            Self::Tls(_) => f.write_str("netguard: load platform tls"),
-            Self::Build(_) => f.write_str("netguard: build http client"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Lookup { source, .. } => Some(source),
-            Self::Tls(source) => Some(source),
-            Self::Build(source) => Some(source),
-            _ => None,
-        }
-    }
+    #[error("netguard: load platform tls")]
+    Tls(#[source] hololive_shared::holodex::Error),
+    #[error("netguard: build http client")]
+    Build(#[source] reqwest::Error),
 }
 
 impl Policy {

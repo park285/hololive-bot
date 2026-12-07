@@ -7,8 +7,6 @@ mod streams;
 mod tests;
 mod text;
 
-use std::fmt;
-
 use hololive_shared::contracts::alarm::AlarmKind;
 use hololive_shared::messagestrings::{self, Key, MessageStrings, Requirements};
 use hololive_shared::template::{self as view, Context, Format, Renderer, Request, TemplateKey};
@@ -62,28 +60,12 @@ pub const REQUIRED_MESSAGE_STRINGS: Requirements<'static> = Requirements {
     ],
 };
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum HelpError {
-    Render(view::Error),
+    #[error("render")]
+    Render(#[source] view::Error),
+    #[error("help template rendered empty")]
     Empty,
-}
-
-impl fmt::Display for HelpError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Render(_) => f.write_str("render"),
-            Self::Empty => f.write_str("help template rendered empty"),
-        }
-    }
-}
-
-impl std::error::Error for HelpError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Render(source) => Some(source),
-            Self::Empty => None,
-        }
-    }
 }
 
 #[derive(Debug)]

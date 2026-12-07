@@ -1,4 +1,4 @@
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
@@ -24,46 +24,26 @@ const MAX_REDIRECTS: usize = 2;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum SourceError {
-    Guard(netguard::Error),
-    Send(reqwest::Error),
+    #[error("guard schedule poster source request")]
+    Guard(#[source] netguard::Error),
+    #[error("send request")]
+    Send(#[source] reqwest::Error),
+    #[error("unexpected status {0}")]
     Status(u16),
-    Read(reqwest::Error),
+    #[error("read response")]
+    Read(#[source] reqwest::Error),
+    #[error("read response: response body too large")]
     TooLarge,
-    Decode(serde_json::Error),
+    #[error("decode X statuses")]
+    Decode(#[source] serde_json::Error),
+    #[error(
+        "poster image URL must be https://{IMAGE_HOST}, https://{COMMUNITY_HOST} or https://{THUMBNAIL_HOST}"
+    )]
     ImageHost,
-    Image(store::Error),
-}
-
-impl fmt::Display for SourceError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Guard(_) => f.write_str("guard schedule poster source request"),
-            Self::Send(_) => f.write_str("send request"),
-            Self::Status(status) => write!(f, "unexpected status {status}"),
-            Self::Read(_) => f.write_str("read response"),
-            Self::TooLarge => f.write_str("read response: response body too large"),
-            Self::Decode(_) => f.write_str("decode X statuses"),
-            Self::ImageHost => write!(
-                f,
-                "poster image URL must be https://{IMAGE_HOST}, https://{COMMUNITY_HOST} or https://{THUMBNAIL_HOST}"
-            ),
-            Self::Image(_) => f.write_str("poster image"),
-        }
-    }
-}
-
-impl std::error::Error for SourceError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Send(error) | Self::Read(error) => Some(error),
-            Self::Guard(error) => Some(error),
-            Self::Decode(error) => Some(error),
-            Self::Image(error) => Some(error),
-            Self::Status(_) | Self::TooLarge | Self::ImageHost => None,
-        }
-    }
+    #[error("poster image")]
+    Image(#[source] store::Error),
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -1,5 +1,4 @@
 use std::error::Error as StdError;
-use std::fmt;
 use std::io::{self, Write};
 use std::num::NonZeroU32;
 use std::process::ExitCode;
@@ -85,34 +84,16 @@ struct Request {
     observed_iris_state: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 enum AdminError {
-    StorePath(StorePathError),
-    Store(durability::Error),
+    #[error("load bot durable store path")]
+    StorePath(#[source] StorePathError),
+    #[error("bot durable store")]
+    Store(#[source] durability::Error),
+    #[error("operator command timed out")]
     Timeout,
-    Output(io::Error),
-}
-
-impl fmt::Display for AdminError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::StorePath(_) => "load bot durable store path",
-            Self::Store(_) => "bot durable store",
-            Self::Timeout => "operator command timed out",
-            Self::Output(_) => "write command output",
-        })
-    }
-}
-
-impl StdError for AdminError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            Self::StorePath(source) => Some(source),
-            Self::Store(source) => Some(source),
-            Self::Timeout => None,
-            Self::Output(source) => Some(source),
-        }
-    }
+    #[error("write command output")]
+    Output(#[source] io::Error),
 }
 
 pub async fn run(args: &[String], env: &Env, console: &mut Console<'_>) -> Exit {

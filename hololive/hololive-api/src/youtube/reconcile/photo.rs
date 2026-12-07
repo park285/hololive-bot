@@ -1,6 +1,4 @@
 use std::collections::BTreeMap;
-use std::error::Error;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{Provider, sha256_hex};
@@ -172,22 +170,13 @@ pub struct Decision {
     pub applications: Vec<Application>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReduceError {
+    #[error("channel photo reducer received empty channel id")]
     EmptyChannelId,
+    #[error("photo URL must be an absolute HTTPS URL")]
     InsecureUrl,
 }
-
-impl fmt::Display for ReduceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::EmptyChannelId => "channel photo reducer received empty channel id",
-            Self::InsecureUrl => "photo URL must be an absolute HTTPS URL",
-        })
-    }
-}
-
-impl Error for ReduceError {}
 
 fn stored_url(raw: &str) -> Result<(), ReduceError> {
     let parsed = reqwest::Url::parse(raw).map_err(|_| ReduceError::InsecureUrl)?;

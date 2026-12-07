@@ -1,4 +1,3 @@
-use std::fmt;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -63,16 +62,9 @@ pub struct CommandExecutionState {
     pub claimed_at: OffsetDateTime,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("unknown command execution status {0:?}")]
 struct UnknownStatus(String);
-
-impl fmt::Display for UnknownStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unknown command execution status {:?}", self.0)
-    }
-}
-
-impl std::error::Error for UnknownStatus {}
 
 #[derive(Clone, Debug)]
 pub struct CommandExecutionRepository {

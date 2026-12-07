@@ -1,5 +1,4 @@
 use std::error::Error as StdError;
-use std::fmt;
 
 use hololive_shared::contracts::sourceobservation::ObservationKind;
 use hololive_shared::postgres;
@@ -8,95 +7,81 @@ use super::{
     MAX_INPUT_CHANNEL_COUNT, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, MAX_REASON_COUNT, MAX_TARGET_COUNT,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Invalid {
+    #[error("target count exceeds {MAX_TARGET_COUNT}")]
     TargetCount,
+    #[error("reason count exceeds {MAX_REASON_COUNT}")]
     ReasonCount,
+    #[error("input channel count exceeds {MAX_INPUT_CHANNEL_COUNT}")]
     InputChannelCount,
+    #[error("{0} channel count exceeds {MAX_INPUT_CHANNEL_COUNT}")]
     ChannelCount(&'static str),
+    #[error("live check video count exceeds {MAX_INPUT_LIVE_CHECK_VIDEO_COUNT}")]
     LiveCheckVideoCount,
+    #[error("target {0} subject is outside bounds")]
     Subject(usize),
+    #[error("target {0} priority is outside 0..100")]
     Priority(usize),
+    #[error("target {0} poll interval is outside schema bounds")]
     PollInterval(usize),
+    #[error("target {subject_key}/{kind} has conflicting scheduling fields", kind = kind.as_str())]
     Conflict {
         subject_key: String,
         kind: ObservationKind,
     },
+    #[error("reason {0} does not reference a target")]
     ReasonTarget(usize),
+    #[error("reason {0} is outside bounds")]
     ReasonBounds(usize),
+    #[error("{0} subject is empty")]
     EmptySubject(&'static str),
+    #[error("live check video identity is empty")]
     LiveCheckIdentity,
+    #[error("live check video {0} channel is outside the operational roster")]
     OutsideRoster(String),
+    #[error("time finalization video identity is empty")]
     TimeFinalizationIdentity,
+    #[error("schedule for {kind} is missing", kind = .0.as_str())]
     ScheduleMissing(ObservationKind),
+    #[error("kind {0:?} is invalid")]
     UnknownKind(String),
+    #[error("live check video freshness budget is invalid")]
     FreshnessBudget,
+    #[error("staging verification failed")]
     StagingVerification,
+    #[error("encode projection hash input")]
     HashEncoding,
 }
 
-impl fmt::Display for Invalid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TargetCount => write!(f, "target count exceeds {MAX_TARGET_COUNT}"),
-            Self::ReasonCount => write!(f, "reason count exceeds {MAX_REASON_COUNT}"),
-            Self::InputChannelCount => {
-                write!(f, "input channel count exceeds {MAX_INPUT_CHANNEL_COUNT}")
-            }
-            Self::ChannelCount(label) => {
-                write!(f, "{label} channel count exceeds {MAX_INPUT_CHANNEL_COUNT}")
-            }
-            Self::LiveCheckVideoCount => write!(
-                f,
-                "live check video count exceeds {MAX_INPUT_LIVE_CHECK_VIDEO_COUNT}"
-            ),
-            Self::Subject(index) => write!(f, "target {index} subject is outside bounds"),
-            Self::Priority(index) => write!(f, "target {index} priority is outside 0..100"),
-            Self::PollInterval(index) => {
-                write!(f, "target {index} poll interval is outside schema bounds")
-            }
-            Self::Conflict { subject_key, kind } => write!(
-                f,
-                "target {subject_key}/{} has conflicting scheduling fields",
-                kind.as_str()
-            ),
-            Self::ReasonTarget(index) => write!(f, "reason {index} does not reference a target"),
-            Self::ReasonBounds(index) => write!(f, "reason {index} is outside bounds"),
-            Self::EmptySubject(reason_kind) => write!(f, "{reason_kind} subject is empty"),
-            Self::LiveCheckIdentity => f.write_str("live check video identity is empty"),
-            Self::OutsideRoster(video_id) => write!(
-                f,
-                "live check video {video_id} channel is outside the operational roster"
-            ),
-            Self::TimeFinalizationIdentity => {
-                f.write_str("time finalization video identity is empty")
-            }
-            Self::ScheduleMissing(kind) => write!(f, "schedule for {} is missing", kind.as_str()),
-            Self::UnknownKind(kind) => write!(f, "kind {kind:?} is invalid"),
-            Self::FreshnessBudget => f.write_str("live check video freshness budget is invalid"),
-            Self::StagingVerification => f.write_str("staging verification failed"),
-            Self::HashEncoding => f.write_str("encode projection hash input"),
-        }
-    }
-}
-
-impl StdError for Invalid {}
-
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("youtube target projection is invalid: {0}")]
     Invalid(Invalid),
+    #[error("youtube target projection input read failed: {action}")]
     Input {
         action: &'static str,
+        #[source]
         source: Box<dyn StdError + Send + Sync>,
     },
+    #[error("{action}")]
     Query {
         action: &'static str,
+        #[source]
         source: postgres::Error,
     },
+    #[error(
+        "create youtube target projection refresher: validity must be between {:?} and {:?}",
+        super::MIN_VALIDITY,
+        super::MAX_VALIDITY
+    )]
     Validity,
+    #[error("retain youtube target projections: invalid retention request")]
     RetentionRequest,
+    #[error("retain youtube target projections")]
     Retention {
         partial: super::RetentionResult,
+        #[source]
         source: Box<Self>,
     },
 }
@@ -124,39 +109,6 @@ impl Error {
                 source.downcast_ref::<Self>().is_some_and(Self::is_invalid)
             }
             _ => false,
-        }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(problem) => write!(f, "youtube target projection is invalid: {problem}"),
-            Self::Input { action, .. } => {
-                write!(f, "youtube target projection input read failed: {action}")
-            }
-            Self::Query { action, .. } => f.write_str(action),
-            Self::Validity => write!(
-                f,
-                "create youtube target projection refresher: validity must be between {:?} and {:?}",
-                super::MIN_VALIDITY,
-                super::MAX_VALIDITY
-            ),
-            Self::RetentionRequest => {
-                f.write_str("retain youtube target projections: invalid retention request")
-            }
-            Self::Retention { .. } => f.write_str("retain youtube target projections"),
-        }
-    }
-}
-
-impl StdError for Error {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            Self::Input { source, .. } => Some(source.as_ref()),
-            Self::Query { source, .. } => Some(source),
-            Self::Retention { source, .. } => Some(source.as_ref()),
-            _ => None,
         }
     }
 }

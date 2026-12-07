@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::time::{Duration, Instant};
 
 use hololive_shared::postgres::{self, Pool, Querier, Statement};
@@ -23,38 +22,22 @@ const PENDING_END: u8 = 1 << 3;
 const FUTURE_CLOCK: u8 = 1 << 4;
 const STALE_LIVE: u8 = 1 << 5;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("live query limit is outside 1..100")]
     InvalidLimit,
+    #[error("member live query requires resolved channels")]
     UnresolvedChannels,
-    Query(postgres::Error),
+    #[error("read live query snapshot")]
+    Query(#[source] postgres::Error),
+    #[error("decode live query {what}")]
     Decode {
         what: &'static str,
+        #[source]
         source: serde_json::Error,
     },
+    #[error("live query roster exceeds channel budget")]
     RosterTooLarge,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidLimit => f.write_str("live query limit is outside 1..100"),
-            Self::UnresolvedChannels => f.write_str("member live query requires resolved channels"),
-            Self::Query(_) => f.write_str("read live query snapshot"),
-            Self::Decode { what, .. } => write!(f, "decode live query {what}"),
-            Self::RosterTooLarge => f.write_str("live query roster exceeds channel budget"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(source) => Some(source),
-            Self::Decode { source, .. } => Some(source),
-            Self::InvalidLimit | Self::UnresolvedChannels | Self::RosterTooLarge => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

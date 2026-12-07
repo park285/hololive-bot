@@ -1,4 +1,3 @@
-use std::fmt;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -56,45 +55,19 @@ pub struct Deps {
     pub members: Members,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum ImageError {
-    Store(crate::scheduleposter::Error),
-    Unavailable(SourceError),
+    #[error("load stored poster image")]
+    Store(#[source] crate::scheduleposter::Error),
+    #[error("poster image unavailable")]
+    Unavailable(#[source] SourceError),
+    #[error("poster image unavailable: it changed after it was collected")]
     Changed,
 }
 
-impl fmt::Display for ImageError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Store(_) => f.write_str("load stored poster image"),
-            Self::Unavailable(_) => f.write_str("poster image unavailable"),
-            Self::Changed => {
-                f.write_str("poster image unavailable: it changed after it was collected")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ImageError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Store(error) => Some(error),
-            Self::Unavailable(error) => Some(error),
-            Self::Changed => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("members are not loaded")]
 pub struct MembersUnavailable;
-
-impl fmt::Display for MembersUnavailable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("members are not loaded")
-    }
-}
-
-impl std::error::Error for MembersUnavailable {}
 
 pub(super) struct Shared {
     pub config: Config,
