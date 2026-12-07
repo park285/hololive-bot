@@ -12,6 +12,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
@@ -332,4 +333,60 @@ fn cache_evicts_by_bytes_and_expires_after_ttl() {
     assert!(cache.get_at("a", base).is_none());
     assert_eq!(cache.get_at("b", base), Some(item(b"abcdef")));
     assert!(cache.get_at("b", base + Duration::from_secs(60)).is_none());
+}
+
+#[tokio::test]
+async fn downloader_recovers_after_leader_panic_in_singleflight() {
+    let (base, server) = serve(|_| Answer {
+        status: 200,
+        content_type: "image/jpeg",
+        body: b"jpeg-recovered".to_vec(),
+    })
+    .await;
+    let downloader = loopback_downloader(base);
+    downloader.panic_next_flight();
+
+    let first = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect_err("panicking leader must abandon flight");
+    assert!(
+        first.to_string().contains("abandoned"),
+        "unexpected error after panic: {first}"
+    );
+
+    let recovered = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect("subsequent download after panic must succeed");
+    assert_eq!(recovered.data.as_ref(), b"jpeg-recovered");
+    server.abort();
+}
+
+async fn serve_oversized_head(mut stream: TcpStream) {
+    let mut buf = [0_u8; 1024];
+    let _ = stream.read(&mut buf).await;
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        MAX_BYTES + 1
+    );
+    let _ = stream.write_all(head.as_bytes()).await;
+}
+
+#[tokio::test]
+async fn downloader_rejects_oversized_content_length_before_reading_body() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(serve_oversized_head(stream));
+        }
+    });
+    let downloader = loopback_downloader(format!("http://{addr}"));
+    let err = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect_err("oversized content-length must fail");
+    assert!(err.to_string().contains("exceeds max bytes"), "{err}");
+    server.abort();
 }

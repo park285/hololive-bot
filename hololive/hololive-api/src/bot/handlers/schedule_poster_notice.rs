@@ -6,7 +6,7 @@ use hololive_shared::privacylog;
 
 use super::error::HandlerError;
 use super::ports::{LiveRoomLister, MemberLookup, ScheduleCardRenderer, ScheduleNoticeRepo};
-use super::reply::ReplySink;
+use super::reply::{ReplySink, ScopedReplySink};
 use super::schedule_poster::{RenderTarget, jst_day, render_schedule_reply, send_schedule_reply};
 use crate::bot::matcher;
 use crate::scheduleposter::{CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule};
@@ -55,7 +55,7 @@ where
     M: MemberLookup,
     C: ScheduleCardRenderer,
     R: LiveRoomLister,
-    S: ReplySink,
+    S: ScopedReplySink,
 {
     pub fn new(deps: NoticeDeps<N, M, C, R, S>) -> Self {
         Self {
@@ -167,6 +167,7 @@ where
                 schedule: &delivery.loaded.schedule,
                 template: delivery.loaded.template,
                 changed_posts: &delivery.loaded.changed_posts,
+                variant_seed: u64::try_from(delivery.notice.id).ok(),
             },
             deadline,
         )
@@ -179,8 +180,8 @@ where
         let mut errors = Vec::new();
         for room in rooms {
             let identity = format!("schedule-notice:{}:{room}", delivery.notice.id);
-            if let Err(error) = self
-                .sink
+            let scope = self.sink.delivery_scope();
+            if let Err(error) = scope
                 .send_message_with_identity(room, &headline, Some(&identity))
                 .await
             {
@@ -190,8 +191,7 @@ where
                 ));
                 continue;
             }
-            if let Err(error) = send_schedule_reply(&self.sink, room, &reply, Some(&identity)).await
-            {
+            if let Err(error) = send_schedule_reply(&scope, room, &reply, Some(&identity)).await {
                 errors.push(format!("room {}: {error}", privacylog::pseudonym(room)));
             }
         }

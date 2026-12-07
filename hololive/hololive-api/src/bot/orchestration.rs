@@ -431,9 +431,11 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
                 error = %send_err,
                 "failed to send command error response"
             );
-            return ProcessError::OutcomeUnknown(format!(
-                "{error}; error response failed: {send_err}"
-            ));
+            if send_err.is_outcome_unknown() {
+                return ProcessError::OutcomeUnknown(format!(
+                    "{error}; error response failed: {send_err}"
+                ));
+            }
         }
         ProcessError::CommandFailed(error)
     }

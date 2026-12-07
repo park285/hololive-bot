@@ -7,8 +7,7 @@ use hololive_shared::member::{self, Aliases, CalendarEntry, CelebrationKind, Mem
 use hololive_shared::panicguard;
 use hololive_shared::privacylog;
 use hololive_shared::valkey::{Error as ValkeyError, Valkey};
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use time::format_description::well_known::Rfc3339;
 use time::{Date, Month, OffsetDateTime};
 use tokio::sync::watch;
@@ -52,9 +51,21 @@ impl CalendarCacheStore for Valkey {
 }
 
 type FlightOutcome = Result<Arc<Vec<CalendarEntry>>, String>;
-type FlightMap = Arc<Mutex<HashMap<String, watch::Receiver<Option<FlightOutcome>>>>>;
+struct ActiveFlight {
+    id: u64,
+    rx: watch::Receiver<Option<FlightOutcome>>,
+}
+
+#[derive(Default)]
+struct FlightsState {
+    next_id: u64,
+    calls: HashMap<String, ActiveFlight>,
+}
+
+type FlightMap = Arc<Mutex<FlightsState>>;
 
 struct FlightJob {
+    id: u64,
     key: String,
     month: u8,
     reference_year: i32,
@@ -62,30 +73,37 @@ struct FlightJob {
 }
 
 struct FlightGuard {
+    id: u64,
     key: String,
     flights: FlightMap,
     tx: watch::Sender<Option<FlightOutcome>>,
+    completed: bool,
 }
 
 impl FlightGuard {
-    fn complete(&self, outcome: FlightOutcome) {
+    fn complete(mut self, outcome: FlightOutcome) {
+        self.completed = true;
         self.remove_entry();
-        let _ = self.tx.send(Some(outcome));
+        self.tx.send_replace(Some(outcome));
     }
 
     fn remove_entry(&self) {
-        self.flights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.key);
+        let mut state = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
+        if state
+            .calls
+            .get(&self.key)
+            .is_some_and(|flight| flight.id == self.id)
+        {
+            state.calls.remove(&self.key);
+        }
     }
 }
 
 impl Drop for FlightGuard {
     fn drop(&mut self) {
-        if self.tx.borrow().is_none() {
+        if !self.completed {
             self.remove_entry();
-            let _ = self.tx.send(Some(Err(
+            self.tx.send_replace(Some(Err(
                 "calendar entries flight aborted unexpectedly".to_owned()
             )));
         }
@@ -120,7 +138,7 @@ where
             base,
             store,
             ttl,
-            flights: Arc::new(Mutex::new(HashMap::new())),
+            flights: Arc::new(Mutex::new(FlightsState::default())),
         }
     }
 
@@ -171,13 +189,18 @@ where
         reference_year: i32,
     ) -> watch::Receiver<Option<FlightOutcome>> {
         let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(rx) = flights.get(key) {
-            return rx.clone();
+        if let Some(flight) = flights.calls.get(key) {
+            return flight.rx.clone();
         }
+        flights.next_id += 1;
+        let id = flights.next_id;
         let (tx, rx) = watch::channel(None);
-        flights.insert(key.to_owned(), rx.clone());
+        flights
+            .calls
+            .insert(key.to_owned(), ActiveFlight { id, rx: rx.clone() });
         drop(flights);
         self.spawn_flight(FlightJob {
+            id,
             key: key.to_owned(),
             month,
             reference_year,
@@ -196,9 +219,11 @@ where
             let month = job.month;
             let reference_year = job.reference_year;
             let guard = FlightGuard {
+                id: job.id,
                 key: key.clone(),
                 flights,
                 tx: job.tx,
+                completed: false,
             };
             let result = panicguard::guard("calendar-entry-cache", async {
                 let fetch = CalendarFetch {
@@ -320,8 +345,8 @@ fn log_cache_failure(operation: &str, key: &str, error: &ValkeyError) {
     );
 }
 
-fn synthetic_member_error(message: String) -> member::Error {
-    member::Error::Aliases(serde_json::Error::custom(message))
+const fn synthetic_member_error(message: String) -> member::Error {
+    member::Error::CalendarLookup(message)
 }
 
 #[derive(Serialize, Deserialize)]

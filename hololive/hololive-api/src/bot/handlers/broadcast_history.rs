@@ -1,4 +1,4 @@
-use hololive_shared::mekparkhost;
+use hololive_shared::{mekparkhost, privacylog};
 use time::{Duration, OffsetDateTime};
 
 use super::broadcast_history_store::{
@@ -147,6 +147,10 @@ impl<H: BroadcastHistoryStore, T: ThumbnailDownloader> BroadcastThumbnailHandler
             ctx.send_error(ErrorKey::BroadcastThumbnailUsage).await?;
             return Ok(());
         }
+        if !is_valid_youtube_video_id(video_id) {
+            ctx.send_error(ErrorKey::BroadcastThumbnailNotFound).await?;
+            return Ok(());
+        }
         let entry = match self.store.get_ended_broadcast(video_id).await {
             Ok(Some(entry)) => entry,
             Ok(None) => {
@@ -154,7 +158,11 @@ impl<H: BroadcastHistoryStore, T: ThumbnailDownloader> BroadcastThumbnailHandler
                 return Ok(());
             }
             Err(error) => {
-                tracing::error!(video_id, error = %error, "broadcast thumbnail lookup failed");
+                tracing::error!(
+                    video_id = %privacylog::pseudonym(video_id),
+                    error = %error,
+                    "broadcast thumbnail lookup failed"
+                );
                 ctx.send_error(ErrorKey::BroadcastHistoryQueryFailed)
                     .await?;
                 return Ok(());

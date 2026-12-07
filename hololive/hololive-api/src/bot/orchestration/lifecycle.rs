@@ -117,18 +117,16 @@ where
         let started = Instant::now();
         let deadline = started + self.config.iris_wait_timeout;
         let mut attempt = 0_u32;
-        while Instant::now() < deadline && !shutdown.is_cancelled() {
+        while !shutdown.is_cancelled() {
             attempt += 1;
-            if self.try_ping_iris(attempt, started).await {
+            if self.try_ping_iris(shutdown, started, attempt).await {
                 return;
             }
-            let sleep_for = self
-                .config
-                .iris_ping_interval
-                .min(deadline.saturating_duration_since(Instant::now()));
-            if sleep_for.is_zero() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || shutdown.is_cancelled() {
                 break;
             }
+            let sleep_for = self.config.iris_ping_interval.min(remaining);
             if shutdown
                 .run_until_cancelled(tokio::time::sleep(sleep_for))
                 .await
@@ -146,11 +144,23 @@ where
         }
     }
 
-    async fn try_ping_iris(&self, attempt: u32, started: Instant) -> bool {
-        let ok = matches!(
-            timeout(self.config.iris_ping_timeout, self.iris.ping()).await,
-            Ok(Ok(()))
-        );
+    async fn try_ping_iris(
+        &self,
+        shutdown: &CancellationToken,
+        started: Instant,
+        attempt: u32,
+    ) -> bool {
+        let remaining = self
+            .config
+            .iris_wait_timeout
+            .saturating_sub(started.elapsed());
+        let ping_budget = if remaining.is_zero() {
+            self.config.iris_ping_timeout
+        } else {
+            self.config.iris_ping_timeout.min(remaining)
+        };
+        let ping = timeout(ping_budget, self.iris.ping());
+        let ok = matches!(shutdown.run_until_cancelled(ping).await, Some(Ok(Ok(()))));
         if ok {
             tracing::info!(
                 attempt,
@@ -159,7 +169,7 @@ where
             );
             return true;
         }
-        if attempt == 1 {
+        if attempt == 1 && !shutdown.is_cancelled() {
             tracing::warn!(
                 iris_url = %self.iris_base_url,
                 timeout_ms = u64::try_from(self.config.iris_wait_timeout.as_millis()).unwrap_or(u64::MAX),

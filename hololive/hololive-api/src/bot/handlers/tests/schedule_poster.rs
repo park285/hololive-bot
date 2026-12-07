@@ -439,6 +439,7 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
         schedule: &schedule,
         template: Template::Classic,
         changed_posts: &[],
+        variant_seed: None,
     };
     let slow = FakeRenderer {
         delay: Duration::from_millis(60),
@@ -466,6 +467,7 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
             schedule: &schedule,
             template: Template::Orbit,
             changed_posts: &[],
+            variant_seed: None,
         },
         Some(tokio::time::Instant::now()),
     )

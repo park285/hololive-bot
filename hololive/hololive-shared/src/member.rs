@@ -27,6 +27,8 @@ pub enum Error {
     Query(#[source] postgres::Error),
     #[error("decode member aliases")]
     Aliases(#[source] serde_json::Error),
+    #[error("calendar lookup: {0}")]
+    CalendarLookup(String),
     #[error("{action}")]
     Write {
         action: &'static str,

@@ -12,9 +12,7 @@ use super::stored_reply::{StoredReply, StoredReplyKind};
 use crate::bot::durability::{
     Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
 };
-use crate::bot::formatter::Formatter;
-use crate::bot::handlers::{ImageOptions, ReplySink, SendError, TextFile};
-use crate::bot::messaging::ErrorKey;
+use crate::bot::handlers::{ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile};
 
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
@@ -195,28 +193,6 @@ where
     }
 }
 
-pub async fn send_formatter_error<W, L>(
-    transport: &OutboxTransport<W, L>,
-    formatter: &Formatter,
-    spec: EmissionSpec<'_>,
-    key: ErrorKey,
-) -> Result<(), SendError>
-where
-    W: ReplyOutboxWriter,
-    L: RoomChatLookup,
-{
-    let text = formatter.resolve_error(key);
-    if text.is_empty() {
-        return Err(SendError::Failed(format!(
-            "send error message: message_strings error/{} has no text",
-            key.as_str()
-        )));
-    }
-    let mut spec = spec;
-    spec.reply.message = text.to_owned();
-    transport.stage_text(spec).await
-}
-
 #[derive(Default)]
 struct OrdinalTracker {
     per_identity: Mutex<HashMap<String, u64>>,
@@ -356,17 +332,38 @@ where
 
 pub struct NoticeReplySink<W, L> {
     transport: Arc<OutboxTransport<W, L>>,
-    ordinals: OrdinalTracker,
 }
 
 impl<W, L> NoticeReplySink<W, L> {
-    pub fn new(transport: Arc<OutboxTransport<W, L>>) -> Self {
-        Self {
-            transport,
+    pub const fn new(transport: Arc<OutboxTransport<W, L>>) -> Self {
+        Self { transport }
+    }
+}
+
+impl<W, L> ScopedReplySink for NoticeReplySink<W, L>
+where
+    W: ReplyOutboxWriter,
+    L: RoomChatLookup,
+{
+    type Scope<'a>
+        = NoticeReplyScope<'a, W, L>
+    where
+        Self: 'a;
+
+    fn delivery_scope(&self) -> Self::Scope<'_> {
+        NoticeReplyScope {
+            transport: &self.transport,
             ordinals: OrdinalTracker::default(),
         }
     }
+}
 
+pub struct NoticeReplyScope<'a, W, L> {
+    transport: &'a OutboxTransport<W, L>,
+    ordinals: OrdinalTracker,
+}
+
+impl<W, L> NoticeReplyScope<'_, W, L> {
     fn require_identity<'b>(
         &self,
         reply_identity: Option<&'b str>,
@@ -379,7 +376,7 @@ impl<W, L> NoticeReplySink<W, L> {
     }
 }
 
-impl<W, L> ReplySink for NoticeReplySink<W, L>
+impl<W, L> ReplySink for NoticeReplyScope<'_, W, L>
 where
     W: ReplyOutboxWriter,
     L: RoomChatLookup,

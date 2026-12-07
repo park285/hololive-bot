@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -7,6 +7,7 @@ use hololive_shared::member::{self, Aliases, CalendarEntry, CelebrationKind, Mem
 use hololive_shared::testvalkey;
 use hololive_shared::valkey::{Error as ValkeyError, Valkey};
 use time::macros::date;
+use tokio::sync::Notify;
 
 use crate::bot::handlers::CelebrationFinder;
 use crate::bot::orchestration::cached_calendar::{
@@ -227,4 +228,82 @@ fn rand_year_offset() -> u8 {
         .unwrap_or_default()
         .subsec_nanos();
     u8::try_from(nanos % 200).unwrap_or(1)
+}
+
+type ScriptedQueue = Mutex<VecDeque<Result<Vec<CalendarEntry>, member::Error>>>;
+
+struct ScriptedFinder {
+    calls: AtomicUsize,
+    outcomes: ScriptedQueue,
+    started: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
+impl CelebrationFinder for ScriptedFinder {
+    async fn celebrations_in_month(
+        &self,
+        _month: u8,
+        _year: i32,
+    ) -> Result<Vec<CalendarEntry>, member::Error> {
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        if call == 0 {
+            self.started.notify_one();
+            self.release.notified().await;
+        }
+        self.outcomes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .expect("queued calendar outcome")
+    }
+}
+
+#[tokio::test]
+async fn cached_calendar_preserves_reentry_after_waiter_cancel_and_error_display() {
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let base = Arc::new(ScriptedFinder {
+        calls: AtomicUsize::new(0),
+        outcomes: Mutex::new(VecDeque::from([
+            Ok(vec![sample_entry()]),
+            Err(member::Error::CalendarLookup(
+                "upstream timeout: detail".to_owned(),
+            )),
+            Ok(vec![sample_entry()]),
+        ])),
+        started: Arc::clone(&started),
+        release: Arc::clone(&release),
+    });
+    let store = Arc::new(MemoryCache::default());
+    let finder = CachedCelebrationFinder::new(Arc::clone(&base), store, Duration::from_hours(1));
+
+    let waiter_finder = finder.clone();
+    let waiter = tokio::spawn(async move { waiter_finder.celebrations_in_month(6, 2026).await });
+    started.notified().await;
+    waiter.abort();
+    let _ = waiter.await;
+
+    let joined_finder = finder.clone();
+    let joined = tokio::spawn(async move { joined_finder.celebrations_in_month(6, 2026).await });
+    tokio::task::yield_now().await;
+    release.notify_one();
+    assert_eq!(
+        joined.await.expect("join").expect("entries"),
+        vec![sample_entry()]
+    );
+    assert_eq!(base.calls.load(Ordering::SeqCst), 1);
+
+    let err = finder
+        .celebrations_in_month(7, 2026)
+        .await
+        .expect_err("error propagates");
+    assert!(
+        err.to_string().contains("upstream timeout: detail"),
+        "{err}"
+    );
+    let recovered = finder
+        .celebrations_in_month(7, 2026)
+        .await
+        .expect("subsequent flight succeeds");
+    assert_eq!(recovered, vec![sample_entry()]);
 }

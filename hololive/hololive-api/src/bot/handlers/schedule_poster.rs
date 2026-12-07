@@ -33,6 +33,7 @@ pub(super) struct RenderTarget<'a> {
     pub schedule: &'a PublishedSchedule,
     pub template: Template,
     pub changed_posts: &'a [i64],
+    pub variant_seed: Option<u64>,
 }
 
 pub(super) enum ScheduleReply {
@@ -108,6 +109,7 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
                 schedule: &item.schedule,
                 template: item.template,
                 changed_posts: &[],
+                variant_seed: None,
             };
             replies.push(render_schedule_reply(&self.cards, target, None).await?);
         }
@@ -161,6 +163,7 @@ pub(super) async fn render_schedule_reply<C: ScheduleCardRenderer>(
         schedule: target.schedule,
         template: target.template,
         deadline,
+        variant_seed: target.variant_seed,
     };
     let result = match deadline {
         Some(until) => {

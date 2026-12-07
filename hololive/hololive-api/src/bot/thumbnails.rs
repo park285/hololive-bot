@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use hololive_shared::panicguard;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use reqwest::Url;
 use reqwest::header::{CONTENT_TYPE, USER_AGENT};
@@ -79,14 +80,53 @@ impl ThumbnailError {
 type FlightResult = Result<Thumbnail, Arc<ThumbnailError>>;
 type FlightReceiver = watch::Receiver<Option<FlightResult>>;
 type FlightSender = watch::Sender<Option<FlightResult>>;
-type FlightEntry = (FlightReceiver, Option<FlightSender>);
+type FlightEntry = (FlightReceiver, Option<(u64, FlightSender)>);
+
+struct ActiveFlight {
+    id: u64,
+    rx: FlightReceiver,
+}
+
+#[derive(Default)]
+struct Flights {
+    next_id: u64,
+    calls: HashMap<String, ActiveFlight>,
+}
+
+struct FlightGuard {
+    key: String,
+    id: u64,
+    inner: Arc<Inner>,
+    tx: FlightSender,
+    completed: bool,
+}
+
+impl FlightGuard {
+    fn complete(mut self, result: FlightResult) {
+        self.completed = true;
+        self.inner.leave_flight(&self.key, self.id);
+        self.tx.send_replace(Some(result));
+    }
+}
+
+impl Drop for FlightGuard {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.inner.leave_flight(&self.key, self.id);
+            self.tx
+                .send_replace(Some(Err(Arc::new(ThumbnailError::FlightAbandoned))));
+        }
+    }
+}
 
 struct Inner {
     client: netguard::Client,
     cache: ThumbnailCache,
-    flights: Mutex<HashMap<String, FlightReceiver>>,
+    flights: Mutex<Flights>,
     #[cfg(test)]
     rewrite_base: Option<String>,
+    #[cfg(test)]
+    panic_once: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone)]
@@ -132,9 +172,11 @@ impl Downloader {
             inner: Arc::new(Inner {
                 client,
                 cache: ThumbnailCache::new(CACHE_LIMIT, CACHE_MAX_BYTES, CACHE_TTL),
-                flights: Mutex::new(HashMap::new()),
+                flights: Mutex::new(Flights::default()),
                 #[cfg(test)]
                 rewrite_base: None,
+                #[cfg(test)]
+                panic_once: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -145,10 +187,18 @@ impl Downloader {
             inner: Arc::new(Inner {
                 client,
                 cache: ThumbnailCache::new(CACHE_LIMIT, CACHE_MAX_BYTES, CACHE_TTL),
-                flights: Mutex::new(HashMap::new()),
+                flights: Mutex::new(Flights::default()),
                 rewrite_base: Some(base.into()),
+                panic_once: std::sync::atomic::AtomicBool::new(false),
             }),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn panic_next_flight(&self) {
+        self.inner
+            .panic_once
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub async fn download(
@@ -166,15 +216,26 @@ impl Downloader {
             return Ok(cached);
         }
         let (mut rx, leader) = self.inner.enter_flight(&cache_key);
-        if let Some(tx) = leader {
+        if let Some((id, tx)) = leader {
             let inner = Arc::clone(&self.inner);
             let video_id = video_id.to_owned();
             let thumbnail_url = thumbnail_url.to_owned();
             let key = cache_key.clone();
             tokio::spawn(async move {
-                let result = inner.run_flight(&key, &video_id, &thumbnail_url).await;
-                let _ = tx.send(Some(result));
-                inner.leave_flight(&key);
+                let guard = FlightGuard {
+                    key: key.clone(),
+                    id,
+                    inner: Arc::clone(&inner),
+                    tx,
+                    completed: false,
+                };
+                let result = panicguard::guard(
+                    "thumbnail-download",
+                    inner.run_flight(&key, &video_id, &thumbnail_url),
+                )
+                .await
+                .unwrap_or_else(|_| Err(Arc::new(ThumbnailError::FlightAbandoned)));
+                guard.complete(result);
             });
         }
         loop {
@@ -192,20 +253,33 @@ impl Downloader {
 impl Inner {
     fn enter_flight(&self, key: &str) -> FlightEntry {
         let mut guard = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(existing) = guard.get(key) {
-            return (existing.clone(), None);
+        if let Some(existing) = guard.calls.get(key) {
+            return (existing.rx.clone(), None);
         }
+        guard.next_id += 1;
+        let id = guard.next_id;
         let (tx, rx) = watch::channel(None);
-        guard.insert(key.to_owned(), rx.clone());
-        (rx, Some(tx))
+        guard
+            .calls
+            .insert(key.to_owned(), ActiveFlight { id, rx: rx.clone() });
+        (rx, Some((id, tx)))
     }
 
-    fn leave_flight(&self, key: &str) {
+    fn leave_flight(&self, key: &str, id: u64) {
         let mut guard = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.remove(key);
+        if guard.calls.get(key).is_some_and(|flight| flight.id == id) {
+            guard.calls.remove(key);
+        }
     }
 
     async fn run_flight(&self, key: &str, video_id: &str, thumbnail_url: &str) -> FlightResult {
+        #[cfg(test)]
+        assert!(
+            !self
+                .panic_once
+                .swap(false, std::sync::atomic::Ordering::SeqCst),
+            "injected thumbnail flight panic"
+        );
         if let Some(cached) = self.cache.get(key) {
             return Ok(cached);
         }
@@ -269,6 +343,12 @@ impl Inner {
             .unwrap_or_default();
         let content_type = normalize_content_type(raw_type)
             .ok_or_else(|| ThumbnailError::UnsupportedContentType(raw_type.to_owned()))?;
+        if response
+            .content_length()
+            .is_some_and(|len| len > MAX_BYTES as u64)
+        {
+            return Err(ThumbnailError::TooLarge);
+        }
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             if chunk.len() > MAX_BYTES - body.len() {

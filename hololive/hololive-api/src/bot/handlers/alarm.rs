@@ -41,7 +41,10 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
             count = alarm_types.len(),
             "Alarm add requested"
         );
-        let Some(channel) = self.resolve_member(ctx, &target.member).await? else {
+        let Some(channel) = self
+            .resolve_member(ctx, &target.member, "알람 추가")
+            .await?
+        else {
             return Ok(());
         };
         let lookup_ctx = ctx.lookup(&self.lookup);
@@ -94,7 +97,10 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
             count = alarm_types.len(),
             "Alarm remove requested"
         );
-        let Some(channel) = self.resolve_member(ctx, &target.member).await? else {
+        let Some(channel) = self
+            .resolve_member(ctx, &target.member, "알람 제거")
+            .await?
+        else {
             return Ok(());
         };
         let request = Unsubscribe {
@@ -168,6 +174,7 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
         &self,
         ctx: &DispatchContext<'_, R>,
         member_name: &str,
+        command_example: &str,
     ) -> Result<Option<TargetChannel>, HandlerError> {
         if let Some((channel_id, host)) = mekparkhost::find_subscription_host(member_name) {
             return Ok(Some(TargetChannel {
@@ -177,7 +184,7 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
             }));
         }
         let lookup_ctx = ctx.lookup(&self.lookup);
-        match lookup::find_member_with_candidates(&lookup_ctx, member_name, "알람 추가").await?
+        match lookup::find_member_with_candidates(&lookup_ctx, member_name, command_example).await?
         {
             LookupOutcome::Resolved(channel) => Ok(Some(TargetChannel {
                 channel_id: channel.id,

@@ -23,7 +23,7 @@ use hololive_shared::template::{Format, Renderer};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::{ImageOptions, MemberLookup, ReplySink, SendError, TextFile};
+use super::{ImageOptions, MemberLookup, ReplySink, ScopedReplySink, SendError, TextFile};
 use crate::bot::command;
 use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use crate::bot::matcher::{self, Group, Lookup};
@@ -251,6 +251,14 @@ impl ReplySink for FakeReply {
         file: TextFile<'_>,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         future::ready(self.push_text_file(room, file))
+    }
+}
+
+impl ScopedReplySink for FakeReply {
+    type Scope<'a> = Self;
+
+    fn delivery_scope(&self) -> Self::Scope<'_> {
+        self.clone()
     }
 }
 

@@ -161,6 +161,7 @@ impl PgBroadcastHistoryStore {
 
 struct Collector<'a> {
     query: &'a BroadcastHistoryQuery,
+    topic_filter: String,
     since: OffsetDateTime,
     limit: usize,
     page_size: usize,
@@ -186,6 +187,7 @@ impl<'a> Collector<'a> {
         };
         Self {
             query,
+            topic_filter: sql_topic_filter(&query.topic_id),
             since,
             limit,
             page_size,
@@ -202,16 +204,23 @@ impl<'a> Collector<'a> {
     }
 
     async fn collect(&mut self, pool: &Pool) -> Result<(), BroadcastHistoryStoreError> {
+        let lease = pool
+            .acquire_until(self.deadline)
+            .await
+            .map_err(BroadcastHistoryStoreError::Query)?;
         while self.result.entries.len() < self.limit {
-            if self.collect_next_page(pool).await? {
+            if self.collect_next_page(&lease).await? {
                 break;
             }
         }
         Ok(())
     }
 
-    async fn collect_next_page(&mut self, pool: &Pool) -> Result<bool, BroadcastHistoryStoreError> {
-        let mut page = self.fetch_page(pool).await?;
+    async fn collect_next_page(
+        &mut self,
+        lease: &impl Querier,
+    ) -> Result<bool, BroadcastHistoryStoreError> {
+        let mut page = self.fetch_page(lease).await?;
         self.pages += 1;
         self.scanned_rows += page.len();
         if self.scanned_rows > MAX_HISTORY_SCANNED_ROWS {
@@ -244,23 +253,18 @@ impl<'a> Collector<'a> {
 
     async fn fetch_page(
         &self,
-        pool: &Pool,
+        lease: &impl Querier,
     ) -> Result<Vec<EndedBroadcast>, BroadcastHistoryStoreError> {
-        let topic_filter = sql_topic_filter(&self.query.topic_id);
         let page_limit = i64::try_from(self.page_size + 1).unwrap_or(i64::MAX);
         let since = Some(self.since);
-        let lease = pool
-            .acquire_until(self.deadline)
-            .await
-            .map_err(BroadcastHistoryStoreError::Query)?;
         let rows = query_page_rows(
-            &lease,
+            lease,
             &self.query.channel_ids,
             &[
                 &since,
                 &self.cursor_at,
                 &self.cursor_video_id,
-                &topic_filter,
+                &self.topic_filter,
                 &page_limit,
             ],
         )

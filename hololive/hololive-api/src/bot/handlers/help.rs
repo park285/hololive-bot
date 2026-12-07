@@ -26,14 +26,12 @@ impl<P: HelpImageProvider> HelpHandler<P> {
         &self,
         ctx: &DispatchContext<'_, R>,
     ) -> Result<(), HandlerError> {
-        let fallback_text = ctx.reply().help_content().await?;
         let images = match self.load_images().await {
             Ok(images) => images,
             Err(error) => {
                 let image_error = error.to_string();
                 self.fallback_text(
                     ctx,
-                    &fallback_text,
                     FallbackNotice {
                         reason: FallbackReason::RenderFailed,
                         error: &image_error,
@@ -53,7 +51,6 @@ impl<P: HelpImageProvider> HelpHandler<P> {
             let image_error = error.to_string();
             self.fallback_text(
                 ctx,
-                &fallback_text,
                 FallbackNotice {
                     reason: FallbackReason::SendFailed,
                     error: &image_error,
@@ -84,12 +81,12 @@ impl<P: HelpImageProvider> HelpHandler<P> {
     async fn fallback_text<R: ReplySink>(
         &self,
         ctx: &DispatchContext<'_, R>,
-        text: &str,
         notice: FallbackNotice<'_>,
     ) -> Result<(), HandlerError> {
         self.metrics.observe(FallbackCommand::Help, notice.reason);
         tracing::warn!(error = %notice.error, "help_image_fallback");
-        ctx.send_message(text)
+        let text = ctx.reply().help_content().await?;
+        ctx.send_message(&text)
             .await
             .map_err(|fallback| HandlerError::ImageAndFallbackFailed {
                 image: notice.error.to_owned(),
