@@ -1,10 +1,16 @@
 mod alarm;
+mod broadcast_history;
+mod broadcast_time;
 mod calendar;
 mod event_grade;
 mod help;
+mod live;
 mod member_info;
+mod schedule;
+mod schedule_poster;
+mod upcoming;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
@@ -12,14 +18,15 @@ use bytes::Bytes;
 use hololive_dbtest::TestDatabase;
 use hololive_shared::member::{self, Member, Roster};
 use hololive_shared::messagestrings::MessageStrings;
+use hololive_shared::postgres::Error as PgError;
 use hololive_shared::template::{Format, Renderer};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::{ImageOptions, MemberLookup, ReplySink, SendError};
+use super::{ImageOptions, MemberLookup, ReplySink, SendError, TextFile};
 use crate::bot::command;
 use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
-use crate::bot::matcher::Lookup;
+use crate::bot::matcher::{self, Group, Lookup};
 
 const ROLE: &str = "hololive_runtime";
 
@@ -51,26 +58,46 @@ pub async fn test_formatter() -> (TestDatabase, Formatter) {
 pub struct SentImages {
     pub images: Vec<Bytes>,
     pub content_type: Option<String>,
+    pub reply_identity: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentMessage {
+    pub room: String,
+    pub text: String,
+    pub reply_identity: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentTextFile {
+    pub room: String,
+    pub name: String,
+    pub text: String,
+    pub reply_identity: Option<String>,
 }
 
 #[derive(Default)]
 struct ReplyState {
-    messages: Vec<String>,
+    messages: Vec<SentMessage>,
     images: Vec<SentImages>,
+    text_files: Vec<SentTextFile>,
     next_image_err: VecDeque<SendError>,
     next_message_err: VecDeque<SendError>,
+    next_text_file_err: VecDeque<SendError>,
+    room_errors: HashMap<String, SendError>,
 }
 
+#[derive(Clone)]
 pub struct FakeReply {
     format: Format,
-    state: Mutex<ReplyState>,
+    state: Arc<Mutex<ReplyState>>,
 }
 
 impl FakeReply {
     pub fn plain() -> Self {
         Self {
             format: Format::Plain,
-            state: Mutex::new(ReplyState::default()),
+            state: Arc::new(Mutex::new(ReplyState::default())),
         }
     }
 
@@ -82,12 +109,80 @@ impl FakeReply {
             .push_back(error);
     }
 
+    pub fn fail_next_text_file(&self, error: SendError) {
+        self.state
+            .lock()
+            .expect("reply state")
+            .next_text_file_err
+            .push_back(error);
+    }
+
+    pub fn fail_room(&self, room: &str, error: SendError) {
+        self.state
+            .lock()
+            .expect("reply state")
+            .room_errors
+            .insert(room.to_owned(), error);
+    }
+
     pub fn messages(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .expect("reply state")
+            .messages
+            .iter()
+            .map(|msg| msg.text.clone())
+            .collect()
+    }
+
+    pub fn sent_messages(&self) -> Vec<SentMessage> {
         self.state.lock().expect("reply state").messages.clone()
     }
 
     pub fn images(&self) -> Vec<SentImages> {
         self.state.lock().expect("reply state").images.clone()
+    }
+
+    pub fn text_files(&self) -> Vec<SentTextFile> {
+        self.state.lock().expect("reply state").text_files.clone()
+    }
+
+    fn push_message(
+        &self,
+        room: &str,
+        message: &str,
+        reply_identity: Option<&str>,
+    ) -> Result<(), SendError> {
+        let mut guard = self.state.lock().expect("reply state");
+        if let Some(err) = guard.room_errors.get(room).cloned() {
+            return Err(err);
+        }
+        if let Some(err) = guard.next_message_err.pop_front() {
+            return Err(err);
+        }
+        guard.messages.push(SentMessage {
+            room: room.to_owned(),
+            text: message.to_owned(),
+            reply_identity: reply_identity.map(str::to_owned),
+        });
+        Ok(())
+    }
+
+    fn push_text_file(&self, room: &str, file: TextFile<'_>) -> Result<(), SendError> {
+        let mut guard = self.state.lock().expect("reply state");
+        if let Some(err) = guard.room_errors.get(room).cloned() {
+            return Err(err);
+        }
+        if let Some(err) = guard.next_text_file_err.pop_front() {
+            return Err(err);
+        }
+        guard.text_files.push(SentTextFile {
+            room: room.to_owned(),
+            name: file.name.to_owned(),
+            text: file.text.to_owned(),
+            reply_identity: file.reply_identity.map(str::to_owned),
+        });
+        Ok(())
     }
 }
 
@@ -98,58 +193,90 @@ impl ReplySink for FakeReply {
 
     fn send_message(
         &self,
-        _room: &str,
+        room: &str,
         message: &str,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
-        let mut guard = self.state.lock().expect("reply state");
-        if let Some(err) = guard.next_message_err.pop_front() {
-            return future::ready(Err(err));
-        }
-        guard.messages.push(message.to_owned());
-        future::ready(Ok(()))
+        future::ready(self.push_message(room, message, None))
+    }
+
+    fn send_message_with_identity(
+        &self,
+        room: &str,
+        message: &str,
+        reply_identity: Option<&str>,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        future::ready(self.push_message(room, message, reply_identity))
     }
 
     fn send_images(
         &self,
-        _room: &str,
+        room: &str,
         images: &[Bytes],
         options: ImageOptions<'_>,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         let mut guard = self.state.lock().expect("reply state");
+        if let Some(err) = guard.room_errors.get(room).cloned() {
+            return future::ready(Err(err));
+        }
         if let Some(err) = guard.next_image_err.pop_front() {
             return future::ready(Err(err));
         }
         guard.images.push(SentImages {
             images: images.to_vec(),
             content_type: options.content_type.map(str::to_owned),
+            reply_identity: options.reply_identity.map(str::to_owned),
         });
         future::ready(Ok(()))
     }
 
     fn send_text_file(
         &self,
-        _room: &str,
-        _file_name: &str,
+        room: &str,
+        file_name: &str,
         text: &str,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
-        self.state
-            .lock()
-            .expect("reply state")
-            .messages
-            .push(text.to_owned());
-        future::ready(Ok(()))
+        future::ready(self.push_text_file(
+            room,
+            TextFile {
+                name: file_name,
+                text,
+                reply_identity: None,
+            },
+        ))
+    }
+
+    fn send_text_file_with_options(
+        &self,
+        room: &str,
+        file: TextFile<'_>,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        future::ready(self.push_text_file(room, file))
     }
 }
 
 pub struct FakeLookup {
     roster: Arc<Roster>,
+    groups: HashMap<String, Group>,
+    display_names_error: Option<member::Error>,
 }
 
 impl FakeLookup {
     pub fn new(members: Vec<Member>) -> Self {
         Self {
             roster: Arc::new(Roster::new(members)),
+            groups: HashMap::new(),
+            display_names_error: None,
         }
+    }
+
+    pub fn with_group(mut self, query: &str, group: Group) -> Self {
+        self.groups.insert(query.trim().to_owned(), group);
+        self
+    }
+
+    pub fn with_display_names_error(mut self) -> Self {
+        self.display_names_error = Some(member::Error::Query(PgError::PoolClosed));
+        self
     }
 }
 
@@ -189,6 +316,29 @@ impl MemberLookup for FakeLookup {
         channel_id: &str,
     ) -> impl Future<Output = Result<Option<Member>, member::Error>> + Send {
         future::ready(Ok(self.roster.find(channel_id).cloned()))
+    }
+
+    fn find_group(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Option<Group>, member::Error>> + Send {
+        future::ready(Ok(self.groups.get(query.trim()).cloned()))
+    }
+
+    fn member_display_names(
+        &self,
+        channel_ids: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, String>, member::Error>> + Send {
+        if self.display_names_error.is_some() {
+            return future::ready(Err(member::Error::Query(PgError::PoolClosed)));
+        }
+        let mut names = HashMap::new();
+        for channel_id in channel_ids {
+            if let Some(member) = self.roster.find(channel_id) {
+                names.insert(channel_id.clone(), matcher::display_name(member).to_owned());
+            }
+        }
+        future::ready(Ok(names))
     }
 
     fn roster(&self) -> impl Future<Output = Result<Arc<Roster>, member::Error>> + Send {

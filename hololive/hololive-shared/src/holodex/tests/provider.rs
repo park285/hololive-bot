@@ -421,3 +421,71 @@ async fn channel_pagination_stops_at_the_go_offset_limit() {
 
     assert_eq!(fx.server.seen().len(), 10);
 }
+
+#[tokio::test]
+async fn channel_schedule_filters_sorts_caches_and_skips_error_cache() {
+    let body = list(&[
+        scheduled("later", "Hololive", 6),
+        raw("live-now", "live", "Hololive", ""),
+        scheduled("sooner", "Hololive", 2),
+        raw("stars", "live", "Hololive", r#","suborg":"HOLOSTARS""#),
+    ]);
+    let fx = fixture(Arc::new(move |_, _| Reply::owned(body.clone()))).await;
+    let with_live = fx
+        .provider
+        .channel_schedule("UC1", 24, true)
+        .await
+        .expect("with live");
+    let cached = fx
+        .provider
+        .channel_schedule("UC1", 24, true)
+        .await
+        .expect("cached");
+    let upcoming_only = fx
+        .provider
+        .channel_schedule("UC1", 24, false)
+        .await
+        .expect("upcoming only");
+
+    assert_eq!(ids(&with_live), ["live-now", "sooner", "later"]);
+    assert_eq!(with_live, cached);
+    assert_eq!(ids(&upcoming_only), ["sooner", "later"]);
+    assert_eq!(queries(&fx.server).len(), 2);
+    assert!(queries(&fx.server)[0].contains("status=live%2Cupcoming"));
+    assert!(queries(&fx.server)[1].contains("status=upcoming"));
+    assert!(fx.cache.value("channel_schedule_UC1_24_true").is_some());
+
+    let fail_fx = fixture(Arc::new(|_, _| Reply::status(StatusCode::BAD_GATEWAY))).await;
+    assert!(
+        fail_fx
+            .provider
+            .channel_schedule("UC1", 24, true)
+            .await
+            .is_err()
+    );
+    assert_eq!(fail_fx.cache.value("channel_schedule_UC1_24_true"), None);
+}
+
+#[tokio::test]
+async fn channel_schedule_handles_huge_hours_and_upcoming_cache_hit() {
+    let body = list(&[
+        scheduled("soon", "Hololive", 2),
+        scheduled("later", "Hololive", 48),
+    ]);
+    let fx = fixture(Arc::new(move |_, _| Reply::owned(body.clone()))).await;
+
+    let uncached = fx
+        .provider
+        .channel_schedule("UC1", u32::MAX, false)
+        .await
+        .expect("huge hours must not panic");
+    let cached = fx
+        .provider
+        .channel_schedule("UC1", u32::MAX, false)
+        .await
+        .expect("upcoming cache hit");
+
+    assert_eq!(ids(&uncached), ["soon", "later"]);
+    assert_eq!(uncached, cached);
+    assert_eq!(queries(&fx.server).len(), 1);
+}

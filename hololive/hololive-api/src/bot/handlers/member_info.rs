@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use hololive_shared::member::Member;
 
@@ -161,23 +161,15 @@ fn directory_groups_for_member(member: &Member) -> Vec<String> {
 
 fn sort_groups(mut buckets: GroupBuckets) -> Vec<DirectoryGroup> {
     let mut ordered = Vec::with_capacity(buckets.len());
-    let mut used = HashSet::new();
     for group_name in PREFERRED_DIRECTORY_ORDER {
         if let Some(entries) = buckets.remove(group_name) {
             ordered.push(build_directory_group(group_name.to_owned(), entries));
-            used.insert(group_name);
         }
     }
-    let mut remaining: Vec<String> = buckets
-        .keys()
-        .filter(|name| !used.contains(name.as_str()))
-        .cloned()
-        .collect();
-    remaining.sort_unstable();
-    for name in remaining {
-        if let Some(entries) = buckets.remove(&name) {
-            ordered.push(build_directory_group(name, entries));
-        }
+    let mut remaining: Vec<_> = buckets.into_iter().collect();
+    remaining.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    for (name, entries) in remaining {
+        ordered.push(build_directory_group(name, entries));
     }
     ordered
 }

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::{self, Future};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -5,16 +6,26 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
 use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse};
+use hololive_shared::holodex;
 use hololive_shared::member::{self, CalendarEntry, Member, Roster, celebrations_in_month};
 use hololive_shared::postgres::Pool;
 
+use super::broadcast_history_store::{
+    BroadcastHistoryQuery, BroadcastHistoryResult, BroadcastHistoryStoreError, EndedBroadcast,
+    PgBroadcastHistoryStore,
+};
 use super::error::HelpImageError;
 use crate::alarmhttp;
-use crate::bot::matcher::{Lookup, Matcher};
+use crate::bot::collabmembers;
+use crate::bot::livequery;
+use crate::bot::matcher::{Group, Lookup, Matcher};
 use crate::bot::render::calendar::CalendarMonth;
-use crate::bot::render::{Calendar, CalendarError};
+use crate::bot::render::{Calendar, CalendarError, Schedule, ScheduleError, ScheduleRequest};
+use crate::bot::thumbnails::{Downloader, Thumbnail, ThumbnailError};
+use crate::scheduleposter::{self, Card, CardRequest, Notice, NoticeStatus};
 
 const CALENDAR_DB_DEADLINE: Duration = Duration::from_secs(10);
+const COLLAB_MEMBERS_DEADLINE: Duration = Duration::from_secs(10);
 
 pub trait MemberLookup: Send + Sync {
     fn find_member_profile(
@@ -26,6 +37,16 @@ pub trait MemberLookup: Send + Sync {
         &self,
         channel_id: &str,
     ) -> impl Future<Output = Result<Option<Member>, member::Error>> + Send;
+
+    fn find_group(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Option<Group>, member::Error>> + Send;
+
+    fn member_display_names(
+        &self,
+        channel_ids: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, String>, member::Error>> + Send;
 
     fn roster(&self) -> impl Future<Output = Result<Arc<Roster>, member::Error>> + Send;
 }
@@ -43,6 +64,20 @@ impl MemberLookup for Matcher {
         channel_id: &str,
     ) -> impl Future<Output = Result<Option<Member>, member::Error>> + Send {
         Self::member_by_channel_id(self, channel_id)
+    }
+
+    fn find_group(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Option<Group>, member::Error>> + Send {
+        Self::find_group(self, query)
+    }
+
+    fn member_display_names(
+        &self,
+        channel_ids: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, String>, member::Error>> + Send {
+        Self::member_display_names(self, channel_ids)
     }
 
     fn roster(&self) -> impl Future<Output = Result<Arc<Roster>, member::Error>> + Send {
@@ -178,5 +213,239 @@ impl CalendarImageRenderer for Calendar {
         entries: &[CalendarEntry],
     ) -> impl Future<Output = Result<Vec<Bytes>, CalendarError>> + Send {
         self.render(month, entries)
+    }
+}
+
+pub trait StreamProvider: Send + Sync {
+    fn upcoming_streams(
+        &self,
+        hours: u32,
+    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::StreamsError>> + Send;
+
+    fn channel_schedule(
+        &self,
+        channel_id: &str,
+        hours: u32,
+        include_live: bool,
+    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send;
+}
+
+impl StreamProvider for holodex::Provider {
+    fn upcoming_streams(
+        &self,
+        hours: u32,
+    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::StreamsError>> + Send {
+        self.upcoming_by_org(hours, holodex::Org::Hololive)
+    }
+
+    fn channel_schedule(
+        &self,
+        channel_id: &str,
+        hours: u32,
+        include_live: bool,
+    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+        Self::channel_schedule(self, channel_id, hours, include_live)
+    }
+}
+
+pub trait LiveQueryReader: Send + Sync {
+    fn query(
+        &self,
+        request: &livequery::Request,
+    ) -> impl Future<Output = Result<livequery::Snapshot, livequery::Error>> + Send;
+}
+
+impl LiveQueryReader for livequery::Repository {
+    fn query(
+        &self,
+        request: &livequery::Request,
+    ) -> impl Future<Output = Result<livequery::Snapshot, livequery::Error>> + Send {
+        Self::query(self, request)
+    }
+}
+
+pub type CollabMap = HashMap<String, Vec<String>>;
+
+pub trait CollabMembersReader: Send + Sync {
+    fn display_names(
+        &self,
+        videos: &[collabmembers::Video],
+    ) -> impl Future<Output = Result<CollabMap, collabmembers::Error>> + Send;
+}
+
+impl CollabMembersReader for collabmembers::Reader {
+    async fn display_names(
+        &self,
+        videos: &[collabmembers::Video],
+    ) -> Result<CollabMap, collabmembers::Error> {
+        Self::display_names(self, videos, Instant::now() + COLLAB_MEMBERS_DEADLINE).await
+    }
+}
+
+pub trait SchedulePosterReader: Send + Sync {
+    fn published_member_rows(
+        &self,
+        request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send;
+}
+
+impl SchedulePosterReader for scheduleposter::Store {
+    fn published_member_rows(
+        &self,
+        request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
+        Self::published_member_rows(self, request)
+    }
+}
+
+pub trait ScheduleNoticeRepo: Send + Sync {
+    fn claim_notice(
+        &self,
+        lease: Duration,
+    ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send;
+
+    fn notice_change_posts(
+        &self,
+        notice: &Notice,
+    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send;
+
+    fn member_poster_rows(
+        &self,
+        poster_id: i64,
+        request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send;
+
+    fn settle_notice(
+        &self,
+        notice: &Notice,
+        status: NoticeStatus,
+        rooms: i32,
+    ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send;
+}
+
+impl ScheduleNoticeRepo for scheduleposter::Store {
+    fn claim_notice(
+        &self,
+        lease: Duration,
+    ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send {
+        Self::claim_notice(self, lease)
+    }
+
+    fn notice_change_posts(
+        &self,
+        notice: &Notice,
+    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
+        Self::notice_change_posts(self, notice)
+    }
+
+    fn member_poster_rows(
+        &self,
+        poster_id: i64,
+        request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
+        Self::member_poster_rows(self, poster_id, request)
+    }
+
+    fn settle_notice(
+        &self,
+        notice: &Notice,
+        status: NoticeStatus,
+        rooms: i32,
+    ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
+        Self::settle_notice(self, notice, status, rooms)
+    }
+}
+
+pub trait LiveRoomLister: Send + Sync {
+    fn live_rooms(
+        &self,
+        channel_id: &str,
+    ) -> impl Future<Output = Result<Vec<String>, alarmhttp::Error>> + Send;
+}
+
+impl LiveRoomLister for alarmhttp::Client {
+    fn live_rooms(
+        &self,
+        channel_id: &str,
+    ) -> impl Future<Output = Result<Vec<String>, alarmhttp::Error>> + Send {
+        Self::live_rooms(self, channel_id)
+    }
+}
+
+pub trait ScheduleCardRenderer: Send + Sync {
+    fn render_schedule(
+        &self,
+        request: ScheduleRequest<'_>,
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send;
+
+    fn render_changes(
+        &self,
+        request: ScheduleRequest<'_>,
+        post_ids: &[i64],
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send;
+}
+
+impl ScheduleCardRenderer for Schedule {
+    fn render_schedule(
+        &self,
+        request: ScheduleRequest<'_>,
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+        self.render(request)
+    }
+
+    fn render_changes(
+        &self,
+        request: ScheduleRequest<'_>,
+        post_ids: &[i64],
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+        Self::render_changes(self, request, post_ids)
+    }
+}
+
+pub trait BroadcastHistoryStore: Send + Sync {
+    fn list_ended_broadcasts(
+        &self,
+        query: &BroadcastHistoryQuery,
+    ) -> impl Future<Output = Result<BroadcastHistoryResult, BroadcastHistoryStoreError>> + Send;
+
+    fn get_ended_broadcast(
+        &self,
+        video_id: &str,
+    ) -> impl Future<Output = Result<Option<EndedBroadcast>, BroadcastHistoryStoreError>> + Send;
+}
+
+impl BroadcastHistoryStore for PgBroadcastHistoryStore {
+    fn list_ended_broadcasts(
+        &self,
+        query: &BroadcastHistoryQuery,
+    ) -> impl Future<Output = Result<BroadcastHistoryResult, BroadcastHistoryStoreError>> + Send
+    {
+        Self::list_ended_broadcasts(self, query)
+    }
+
+    fn get_ended_broadcast(
+        &self,
+        video_id: &str,
+    ) -> impl Future<Output = Result<Option<EndedBroadcast>, BroadcastHistoryStoreError>> + Send
+    {
+        Self::get_ended_broadcast(self, video_id)
+    }
+}
+
+pub trait ThumbnailDownloader: Send + Sync {
+    fn download(
+        &self,
+        video_id: &str,
+        thumbnail_url: &str,
+    ) -> impl Future<Output = Result<Thumbnail, ThumbnailError>> + Send;
+}
+
+impl ThumbnailDownloader for Downloader {
+    fn download(
+        &self,
+        video_id: &str,
+        thumbnail_url: &str,
+    ) -> impl Future<Output = Result<Thumbnail, ThumbnailError>> + Send {
+        Self::download(self, video_id, thumbnail_url)
     }
 }

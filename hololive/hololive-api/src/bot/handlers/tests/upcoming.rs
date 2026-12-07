@@ -1,0 +1,258 @@
+use std::collections::HashMap;
+use std::future::{self, Future};
+
+use hololive_shared::holodex::{self, Operation, StreamsError};
+use hololive_shared::member::Member;
+use hololive_shared::postgres::Error as PgError;
+use hololive_shared::rfc3339::Timestamp;
+use time::Duration;
+
+use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use crate::bot::collabmembers;
+use crate::bot::command::Upcoming;
+use crate::bot::handlers::upcoming::normalize_display_limit;
+use crate::bot::handlers::{CollabMembersReader, DispatchContext, StreamProvider, UpcomingHandler};
+use crate::bot::matcher::Group;
+use crate::bot::messaging::ErrorKey;
+
+#[derive(Clone)]
+struct FakeStreams {
+    upcoming: Result<Vec<holodex::Stream>, bool>,
+}
+
+impl StreamProvider for FakeStreams {
+    fn upcoming_streams(
+        &self,
+        _hours: u32,
+    ) -> impl Future<Output = Result<Vec<holodex::Stream>, StreamsError>> + Send {
+        let out = match &self.upcoming {
+            Ok(items) => Ok(items.clone()),
+            Err(_) => Err(StreamsError::Failed {
+                operation: Operation::UpcomingStreams,
+                failures: Vec::new(),
+                fallback: None,
+            }),
+        };
+        future::ready(out)
+    }
+
+    fn channel_schedule(
+        &self,
+        _channel_id: &str,
+        _hours: u32,
+        _include_live: bool,
+    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+        future::ready(Ok(Vec::new()))
+    }
+}
+
+#[derive(Clone, Default)]
+struct FakeCollabs {
+    names: HashMap<String, Vec<String>>,
+    fail: bool,
+}
+
+impl CollabMembersReader for FakeCollabs {
+    fn display_names(
+        &self,
+        _videos: &[collabmembers::Video],
+    ) -> impl Future<Output = Result<HashMap<String, Vec<String>>, collabmembers::Error>> + Send
+    {
+        let out = if self.fail {
+            Err(collabmembers::Error::Query(PgError::PoolClosed))
+        } else {
+            Ok(self.names.clone())
+        };
+        future::ready(out)
+    }
+}
+
+fn stream(id: &str, channel_id: &str, channel_name: &str, offset_hours: i64) -> holodex::Stream {
+    holodex::Stream {
+        id: id.to_owned(),
+        title: format!("Title {id}"),
+        channel_id: channel_id.to_owned(),
+        channel_name: channel_name.to_owned(),
+        status: "upcoming".to_owned(),
+        start_scheduled: Timestamp::new(test_now() + Duration::hours(offset_hours)),
+        start_actual: None,
+        duration: None,
+        thumbnail: String::new(),
+        link: String::new(),
+        topic_id: None,
+        viewer_count: None,
+        channel: Some(holodex::Channel {
+            id: channel_id.to_owned(),
+            name: channel_name.to_owned(),
+            org: Some("Hololive".to_owned()),
+            ..holodex::Channel::default()
+        }),
+    }
+}
+
+fn pekora() -> Member {
+    Member {
+        id: 1,
+        channel_id: "UC1".to_owned(),
+        name: "Usada Pekora".to_owned(),
+        short_korean_name: "페코라".to_owned(),
+        ..Member::default()
+    }
+}
+
+#[tokio::test]
+async fn upcoming_replaces_member_names_keeps_unregistered_and_applies_limit() {
+    let (_db, formatter) = test_formatter().await;
+    let provider = FakeStreams {
+        upcoming: Ok(vec![
+            stream("v1", "UC1", "Usada Pekora", 2),
+            stream("v2", "UC2", "Unknown Talent", 3),
+        ]),
+    };
+    let mut collabs = FakeCollabs::default();
+    collabs
+        .names
+        .insert("v1".to_owned(), vec!["마린".to_owned()]);
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-up-1");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let handler = UpcomingHandler::new(provider, collabs, FakeLookup::new(vec![pekora()]));
+    handler
+        .execute(
+            &ctx,
+            &Upcoming {
+                member: String::new(),
+                limit: 1,
+                all: false,
+            },
+        )
+        .await
+        .expect("limit 1");
+    handler
+        .execute(&ctx, &Upcoming::default())
+        .await
+        .expect("all");
+
+    let messages = reply.messages();
+    assert!(messages[0].contains("페코라"));
+    assert!(messages[0].contains("마린"));
+    assert!(!messages[0].contains("Unknown Talent"));
+    assert!(messages[1].contains("Unknown Talent"));
+}
+
+#[tokio::test]
+async fn upcoming_handles_member_empty_and_provider_or_display_errors() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-up-2");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let member_param = Upcoming {
+        member: "페코라".to_owned(),
+        ..Upcoming::default()
+    };
+    UpcomingHandler::new(
+        FakeStreams {
+            upcoming: Ok(vec![]),
+        },
+        FakeCollabs::default(),
+        FakeLookup::new(vec![pekora()]),
+    )
+    .execute(&ctx, &member_param)
+    .await
+    .expect("no upcoming");
+    UpcomingHandler::new(
+        FakeStreams {
+            upcoming: Err(true),
+        },
+        FakeCollabs::default(),
+        FakeLookup::new(vec![pekora()]),
+    )
+    .execute(&ctx, &Upcoming::default())
+    .await
+    .expect("provider fail");
+    let one = FakeStreams {
+        upcoming: Ok(vec![stream("v1", "UC1", "Raw", 2)]),
+    };
+    UpcomingHandler::new(
+        one,
+        FakeCollabs::default(),
+        FakeLookup::new(vec![pekora()]).with_display_names_error(),
+    )
+    .execute(&ctx, &Upcoming::default())
+    .await
+    .expect("display name fail");
+
+    assert!(reply.messages()[0].contains("페코라"));
+    let expected = formatter.resolve_error(ErrorKey::UpcomingStreamQueryFailed);
+    assert_eq!(reply.messages()[1], expected);
+    assert_eq!(reply.messages()[2], expected);
+}
+
+#[test]
+fn upcoming_normalizes_display_limit() {
+    assert_eq!(normalize_display_limit(-1, false), 0);
+    assert_eq!(normalize_display_limit(5, true), 0);
+    assert_eq!(normalize_display_limit(200, false), 100);
+    assert_eq!(normalize_display_limit(12, false), 12);
+}
+
+#[tokio::test]
+async fn upcoming_handles_group_member_streams_and_collab_failure() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-up-3");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let p = pekora();
+    let lookup = FakeLookup::new(vec![p.clone()]).with_group(
+        "3기생",
+        Group {
+            name: "3기생".to_owned(),
+            members: vec![p],
+        },
+    );
+    let provider = FakeStreams {
+        upcoming: Ok(vec![stream("v1", "UC1", "Raw", 2)]),
+    };
+    UpcomingHandler::new(provider.clone(), FakeCollabs::default(), lookup)
+        .execute(
+            &ctx,
+            &Upcoming {
+                member: "3기생".to_owned(),
+                ..Upcoming::default()
+            },
+        )
+        .await
+        .expect("group upcoming");
+    UpcomingHandler::new(
+        provider,
+        FakeCollabs {
+            fail: true,
+            ..FakeCollabs::default()
+        },
+        FakeLookup::new(vec![pekora()]),
+    )
+    .execute(&ctx, &Upcoming::default())
+    .await
+    .expect("collab fail");
+
+    assert!(reply.messages()[0].contains("페코라"));
+    assert_eq!(
+        reply.messages()[1],
+        formatter.resolve_error(ErrorKey::UpcomingStreamQueryFailed)
+    );
+}

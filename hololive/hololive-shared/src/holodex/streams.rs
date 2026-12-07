@@ -57,6 +57,28 @@ impl Client {
         Ok(limited(live::decode_streams(&body)?))
     }
 
+    pub(super) async fn channel_schedule(
+        &self,
+        channel_id: &str,
+        hours: u32,
+        include_live: bool,
+    ) -> Result<Vec<Stream>, Error> {
+        let status = if include_live {
+            "live,upcoming"
+        } else {
+            "upcoming"
+        };
+        let max = hours.to_string();
+        let query = [
+            ("channel_id", channel_id),
+            ("max_upcoming_hours", max.as_str()),
+            ("status", status),
+            ("type", "stream"),
+        ];
+        let body = self.get(LIVE, &query).await?;
+        live::decode_streams(&body)
+    }
+
     async fn independent_streams(&self) -> Result<Vec<Stream>, Error> {
         let channels = INDIE_CHANNELS.join(",");
         let body = self.get(USERS_LIVE, &[("channels", &channels)]).await?;

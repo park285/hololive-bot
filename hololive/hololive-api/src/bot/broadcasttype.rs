@@ -8,7 +8,7 @@ mod tests;
 
 pub use classify::{
     Classification, ClassificationSource, Decision, MIN_DECISION_CONFIDENCE, Signals, VideoInput,
-    classify, classify_video, classify_with_source,
+    classify, classify_video, classify_with_source, normalize_topic_id, topic_matches,
 };
 pub use review::{ReviewError, VideoReview, validate_video_reviews};
 pub use rules::{Rules, RulesError};

@@ -102,6 +102,21 @@ pub fn classify(topic_id: &str, title: &str) -> Type {
     classify_with_source(topic_id, title).kind
 }
 
+pub fn normalize_topic_id(value: &str) -> String {
+    normalize_topic(value)
+}
+
+pub fn topic_matches(topic_id: &str, wanted: &str) -> bool {
+    let wanted = normalize_topic(wanted);
+    if wanted.is_empty() {
+        return true;
+    }
+    topic_id
+        .split(',')
+        .map(normalize_topic)
+        .any(|part| !part.is_empty() && part == wanted)
+}
+
 pub fn classify_video(video: VideoInput<'_>, signals: Signals) -> Classification {
     let rules = Rules::embedded();
     let classification = classify_with_source(video.topic_id, video.title);

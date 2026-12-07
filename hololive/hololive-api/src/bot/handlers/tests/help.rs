@@ -117,3 +117,27 @@ async fn help_suppresses_text_fallback_when_image_outcome_is_unknown() {
         "{rendered}"
     );
 }
+
+#[test]
+fn handler_error_is_outcome_unknown_covers_all_variants() {
+    let unknown = SendError::OutcomeUnknown("uncertain".to_owned());
+    let failed = SendError::Failed("fail".to_owned());
+    assert!(HandlerError::Send(unknown.clone()).is_outcome_unknown());
+    assert!(HandlerError::ReplyOutcomeUnknown(unknown.clone()).is_outcome_unknown());
+    assert!(
+        HandlerError::ImageAndFallbackFailed {
+            image: "img".to_owned(),
+            fallback: unknown,
+        }
+        .is_outcome_unknown()
+    );
+    assert!(!HandlerError::Send(failed.clone()).is_outcome_unknown());
+    assert!(
+        !HandlerError::ImageAndFallbackFailed {
+            image: "img".to_owned(),
+            fallback: failed,
+        }
+        .is_outcome_unknown()
+    );
+    assert!(!HandlerError::SchedulePosterNotFoundEmpty.is_outcome_unknown());
+}
