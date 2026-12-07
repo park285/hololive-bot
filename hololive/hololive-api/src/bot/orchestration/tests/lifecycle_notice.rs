@@ -395,6 +395,7 @@ fn sample_changed_notice() -> (Notice, Member, Card) {
         post_id: Some(77),
         created_at: now,
         claimed_at: now,
+        lease_until: now + time::Duration::minutes(5),
     };
     let member = Member {
         id: 7,

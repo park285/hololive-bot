@@ -336,6 +336,7 @@ async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room
         post_id: Some(9001),
         created_at: test_now(),
         claimed_at: test_now(),
+        lease_until: test_now() + time::Duration::minutes(5),
     };
     let repo = FakeNoticeRepo::default();
     {
@@ -385,6 +386,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
             post_id: None,
             created_at: test_now() - time::Duration::hours(7),
             claimed_at: test_now(),
+            lease_until: test_now() + time::Duration::minutes(5),
         });
     }
     let reply = FakeReply::plain();
@@ -409,6 +411,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
         post_id: None,
         created_at: test_now(),
         claimed_at: test_now(),
+        lease_until: test_now() + time::Duration::minutes(5),
     });
     repo.state.lock().expect("state").card = Some(sample_card());
     assert!(notifier.notify_next().await.expect("zero rooms"));
@@ -427,6 +430,7 @@ fn notice_for_skip(id: i64, kind: NoticeKind, post_id: Option<i64>) -> Notice {
         post_id,
         created_at: test_now(),
         claimed_at: test_now(),
+        lease_until: test_now() + time::Duration::minutes(5),
     }
 }
 

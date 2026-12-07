@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::postgres::{self, FromSql, Pool, Querier, Row, Statement};
@@ -27,8 +28,14 @@ pub enum Error {
     Query(#[source] postgres::Error),
     #[error("decode member aliases")]
     Aliases(#[source] serde_json::Error),
-    #[error("calendar lookup: {0}")]
-    CalendarLookup(String),
+    #[error("calendar lookup timed out")]
+    Timeout,
+    #[error("calendar lookup cancelled")]
+    Cancelled,
+    #[error("calendar lookup panicked: {0}")]
+    Panicked(String),
+    #[error("calendar lookup failed")]
+    Shared(#[source] Arc<Self>),
     #[error("{action}")]
     Write {
         action: &'static str,
@@ -39,6 +46,28 @@ pub enum Error {
     NotFound(i32),
     #[error("member already exists with different values")]
     Conflict,
+}
+
+impl Error {
+    pub fn root(&self) -> &Self {
+        match self {
+            Self::Shared(inner) => inner.root(),
+            _ => self,
+        }
+    }
+
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            Self::Timeout | Self::Query(_) => true,
+            Self::Shared(inner) => inner.is_retryable(),
+            Self::Cancelled
+            | Self::Panicked(_)
+            | Self::Aliases(_)
+            | Self::Write { .. }
+            | Self::NotFound(_)
+            | Self::Conflict => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

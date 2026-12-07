@@ -45,6 +45,7 @@ impl Store {
             post_id: (post_id != 0).then_some(post_id),
             created_at: c.get(5)?,
             claimed_at: c.get(6)?,
+            lease_until: c.get(7)?,
         }))
     }
 
@@ -66,9 +67,10 @@ impl Store {
         rooms: i32,
     ) -> Result<(), Error> {
         let sent_rooms = (status == NoticeStatus::Sent).then_some(rooms);
-        self.lease()
+        let settled = self
+            .lease()
             .await?
-            .execute(
+            .query_opt(
                 &SETTLE_NOTICE,
                 &[
                     &notice.id,
@@ -77,10 +79,14 @@ impl Store {
                     &notice.channel_id,
                     &notice.poster_id,
                     &notice.claimed_at,
+                    &notice.lease_until,
                 ],
             )
             .await
             .map_err(db("settle schedule poster notice"))?;
+        if settled.is_none() {
+            return Err(Error::LeaseLost);
+        }
         Ok(())
     }
 }

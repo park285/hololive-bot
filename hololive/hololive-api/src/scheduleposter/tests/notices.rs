@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::fixture::{Fixture, SOPHIA};
 use super::posts::{published_with_post, retitle};
-use crate::scheduleposter::{NoticeKind, NoticeStatus};
+use crate::scheduleposter::{Error, NoticeKind, NoticeStatus};
 
 const LEASE: Duration = Duration::from_secs(60);
 
@@ -160,5 +160,164 @@ async fn a_skipped_published_notice_leaves_the_changed_notice_to_be_sent_on_its_
     assert_eq!(
         stored(&fx).await,
         ["published:-:skipped:-", "changed:201:sent:1"]
+    );
+}
+
+#[tokio::test]
+async fn stale_worker_settle_after_reclaim_returns_lease_lost_and_preserves_pending_state() {
+    let fx = Fixture::new().await;
+    fx.confirm_101().await;
+    assert!(fx.record(101, "2026-11-09", "잡담").await);
+
+    let stale = fx
+        .store
+        .claim_notice(LEASE)
+        .await
+        .expect("claim 1")
+        .expect("n1");
+    fx.exec(
+        "UPDATE schedule_poster_notices SET lease_until = now() - interval '1 second'",
+        &[],
+    )
+    .await;
+    let current = fx
+        .store
+        .claim_notice(LEASE)
+        .await
+        .expect("claim 2")
+        .expect("n2");
+    assert!(current.lease_until > stale.lease_until);
+
+    let err = fx
+        .store
+        .settle_notice(&stale, NoticeStatus::Sent, 5)
+        .await
+        .expect_err("stale worker must lose lease");
+    assert!(matches!(err, Error::LeaseLost));
+    assert_eq!(
+        fx.texts("SELECT status || ':' || COALESCE(rooms::text, '-') FROM schedule_poster_notices")
+            .await,
+        ["pending:-"]
+    );
+
+    fx.store
+        .settle_notice(&current, NoticeStatus::Sent, 2)
+        .await
+        .expect("current holder settles");
+    assert_eq!(
+        fx.texts("SELECT status || ':' || COALESCE(rooms::text, '-') FROM schedule_poster_notices")
+            .await,
+        ["sent:2"]
+    );
+}
+
+#[tokio::test]
+async fn expired_lease_settle_before_reclaim_returns_lease_lost() {
+    let fx = Fixture::new().await;
+    fx.confirm_101().await;
+    assert!(fx.record(101, "2026-11-09", "잡담").await);
+
+    let notice = fx
+        .store
+        .claim_notice(Duration::from_millis(1))
+        .await
+        .expect("claim")
+        .expect("notice");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let err = fx
+        .store
+        .settle_notice(&notice, NoticeStatus::Sent, 1)
+        .await
+        .expect_err("expired lease must be rejected");
+    assert!(matches!(err, Error::LeaseLost));
+    assert_eq!(
+        fx.texts("SELECT status FROM schedule_poster_notices").await,
+        ["pending"]
+    );
+}
+
+#[tokio::test]
+async fn settle_after_concurrent_worker_settlement_returns_lease_lost() {
+    let fx = Fixture::new().await;
+    fx.confirm_101().await;
+    assert!(fx.record(101, "2026-11-09", "잡담").await);
+
+    let first = fx
+        .store
+        .claim_notice(LEASE)
+        .await
+        .expect("claim 1")
+        .expect("n1");
+    fx.exec(
+        "UPDATE schedule_poster_notices SET lease_until = now() - interval '1 second'",
+        &[],
+    )
+    .await;
+    let second = fx
+        .store
+        .claim_notice(LEASE)
+        .await
+        .expect("claim 2")
+        .expect("n2");
+    fx.store
+        .settle_notice(&second, NoticeStatus::Sent, 2)
+        .await
+        .expect("second worker settles");
+
+    let err = fx
+        .store
+        .settle_notice(&first, NoticeStatus::Skipped, 0)
+        .await
+        .expect_err("already settled notice must return LeaseLost");
+    assert!(matches!(err, Error::LeaseLost));
+    assert_eq!(
+        fx.texts("SELECT status || ':' || COALESCE(rooms::text, '-') FROM schedule_poster_notices")
+            .await,
+        ["sent:2"]
+    );
+}
+
+#[tokio::test]
+async fn failed_fenced_settle_does_not_absorb_pending_changed_notices() {
+    let fx = Fixture::new().await;
+    matched(&fx).await;
+
+    let stale = fx
+        .store
+        .claim_notice(LEASE)
+        .await
+        .expect("claim 1")
+        .expect("n1");
+    fx.exec(
+        "UPDATE schedule_poster_notices SET lease_until = now() - interval '1 second' WHERE id = $1",
+        &[&stale.id],
+    )
+    .await;
+    let current = fx
+        .store
+        .claim_notice(LEASE)
+        .await
+        .expect("claim 2")
+        .expect("n2");
+
+    let err = fx
+        .store
+        .settle_notice(&stale, NoticeStatus::Sent, 9)
+        .await
+        .expect_err("stale settle must not absorb sibling changes");
+    assert!(matches!(err, Error::LeaseLost));
+    assert_eq!(
+        stored(&fx).await,
+        ["published:-:pending:-", "changed:201:pending:-"]
+    );
+
+    fx.store
+        .settle_notice(&current, NoticeStatus::Sent, 2)
+        .await
+        .expect("current settle absorbs sibling changes");
+    assert_eq!(
+        stored(&fx).await,
+        ["published:-:sent:2", "changed:201:sent:2"]
     );
 }

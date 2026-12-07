@@ -44,6 +44,8 @@ pub enum Error {
     NotFound,
     #[error("schedule poster revision conflict")]
     RevisionConflict,
+    #[error("schedule poster notice lease lost")]
+    LeaseLost,
     #[error("schedule poster state does not allow this change")]
     InvalidState,
     #[error("schedule poster week is out of range")]

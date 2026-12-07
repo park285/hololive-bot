@@ -471,6 +471,7 @@ pub struct Notice {
     pub post_id: Option<i64>,
     pub created_at: OffsetDateTime,
     pub claimed_at: OffsetDateTime,
+    pub lease_until: OffsetDateTime,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

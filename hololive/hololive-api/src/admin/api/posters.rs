@@ -108,6 +108,7 @@ pub(super) fn store_error(action: &str, error: &Error) -> Reply {
             "schedule poster changed; refresh before retrying",
             "revision_conflict",
         ),
+        Error::LeaseLost => conflict("schedule poster notice lease lost", "lease_lost"),
         Error::InvalidState => conflict(
             "schedule poster state does not allow this change",
             "invalid_state",
