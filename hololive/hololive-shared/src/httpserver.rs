@@ -111,6 +111,7 @@ enum Surface {
         internal_ready: Option<Responder>,
     },
     Metrics,
+    Public,
 }
 
 pub struct Router {
@@ -162,6 +163,22 @@ impl Router {
             gzip: false,
             trust: Trust::default(),
             extra: None,
+            internal: None,
+        }
+    }
+
+    pub fn extra_only(extra: Extra, skip_log_paths: &[String]) -> Self {
+        Self {
+            surface: Surface::Public,
+            metrics: Metrics {
+                exposition: Arc::new(|| Box::pin(async { Vec::new() })),
+                workers: None,
+            },
+            gate: Gate::Closed,
+            skip: access::Skip::new(skip_log_paths),
+            gzip: false,
+            trust: Trust::RemoteAddrOnly,
+            extra: Some(extra),
             internal: None,
         }
     }
@@ -220,6 +237,9 @@ impl Router {
     }
 
     async fn builtin(&self, parts: &Parts) -> Option<Reply> {
+        if matches!(self.surface, Surface::Public) {
+            return None;
+        }
         match parts.uri.path() {
             "/metrics" => Some(match self.reject(&parts.headers) {
                 Some(rejected) => rejected,

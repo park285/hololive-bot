@@ -50,6 +50,20 @@ pub struct ReplyHandoffClaim {
 }
 
 impl ReplyHandoffClaim {
+    #[cfg(test)]
+    pub(crate) fn for_test(attempts: u32, elapsed: Duration, replay_horizon_expired: bool) -> Self {
+        Self {
+            id: 1,
+            iris_request_id: "req-1".to_owned(),
+            elapsed,
+            attempts,
+            operator_replay_grants: 0,
+            replay_horizon_expired,
+            check_at_ms: 0,
+            row_version: 1,
+        }
+    }
+
     pub fn check_at(&self) -> OffsetDateTime {
         timestamp(2, self.check_at_ms).unwrap_or(OffsetDateTime::UNIX_EPOCH)
     }

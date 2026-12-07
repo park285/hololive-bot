@@ -1,0 +1,465 @@
+use std::future::Future;
+use std::num::NonZeroU32;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use hololive_shared::youtube::hex;
+use iris_client::Error as IrisError;
+use iris_client::webhook::{Message, decode_message};
+use time::OffsetDateTime;
+use tokio::sync::{Notify, Semaphore};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use workercontract::{
+    Counters, ExecutorTracker, QueueSampler, QueueScope, QueueTarget, QueueValues, Registration,
+    Totals,
+};
+
+use super::metrics::{DurableMetrics, DurableQueue, OwnershipReason};
+use crate::bot::durability::{
+    CommandExecutionRepository, CommandExecutionStatus, CommandOutcome, DurableLedgerRepository,
+    Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome,
+    InboxRepository, Priority, ReplyOutboxRepository, ReplyPolicy, Store, WriteOptions,
+};
+use crate::bot::orchestration::ProcessError;
+use crate::config::BOT_COMMAND_STALE_AFTER;
+use worker_loop::run_durable_worker;
+
+pub trait MessageProcessor: Send + Sync {
+    fn process_message(
+        &self,
+        message: &Message,
+    ) -> impl Future<Output = Result<(), ProcessError>> + Send;
+}
+
+impl MessageProcessor for crate::bot::orchestration::ProdBot {
+    fn process_message(
+        &self,
+        message: &Message,
+    ) -> impl Future<Output = Result<(), ProcessError>> + Send {
+        Self::process_message(self, message)
+    }
+}
+
+pub trait ReplyDeliveryClient: crate::bot::orchestration::transport::ReplyClient {
+    fn get_reply_status(
+        &self,
+        request_id: &str,
+    ) -> impl Future<Output = Result<iris_client::ReplyStatusSnapshot, iris_client::Error>> + Send;
+}
+
+impl ReplyDeliveryClient for iris_client::Client {
+    fn get_reply_status(
+        &self,
+        request_id: &str,
+    ) -> impl Future<Output = Result<iris_client::ReplyStatusSnapshot, iris_client::Error>> + Send
+    {
+        Self::get_reply_status(self, request_id)
+    }
+}
+
+pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+
+pub fn random_token() -> String {
+    let mut bytes = [0_u8; 16];
+    let _ = aws_lc_rs::rand::fill(&mut bytes);
+    hex(&bytes)
+}
+
+pub fn high_priority_write(budget: Duration) -> WriteOptions {
+    WriteOptions {
+        priority: Priority::High,
+        deadline: Some(tokio::time::Instant::now() + budget),
+    }
+}
+
+pub fn decode_stored_webhook(raw: &str) -> Result<Message, IrisError> {
+    decode_message(raw.as_bytes())
+}
+
+pub mod handoff;
+pub mod inbox;
+pub mod maintenance;
+pub mod outbox;
+pub mod worker_loop;
+
+type SampleFuture = Pin<Box<dyn Future<Output = Result<QueueValues, DurabilityError>> + Send>>;
+type SampleSource = Box<dyn Fn() -> SampleFuture + Send + Sync>;
+
+pub struct DurableConfig {
+    pub inbox_workers: usize,
+    pub outbox_workers: usize,
+    pub inbox_enabled: bool,
+    pub outbox_enabled: bool,
+    pub handler_timeout: Duration,
+    pub dispatch_budget: Duration,
+    pub outbox_claim_lease: Duration,
+    pub heartbeat_every: Duration,
+    pub claim_lease: Duration,
+    pub ownership_safety_margin: Duration,
+    pub heartbeat_retry_delay: Duration,
+    pub heartbeat_attempt_budget: Duration,
+    pub inbox_poll_every: Duration,
+    pub outbox_poll_every: Duration,
+    pub maintenance_every: Duration,
+    pub inbox_retry_after: Duration,
+    pub outbox_retry_after: Duration,
+    pub inbox_max_attempts: NonZeroU32,
+    pub outbox_max_attempts: NonZeroU32,
+    pub settlement_timeout: Duration,
+    pub terminal_retention: Duration,
+    pub manual_review_retention: Duration,
+}
+
+pub struct DurableRepos {
+    pub store: Store,
+    pub outbox_policy: ReplyPolicy,
+    pub inbox: InboxRepository,
+    pub commands: CommandExecutionRepository,
+    pub outbox: ReplyOutboxRepository,
+    pub ledger: DurableLedgerRepository,
+}
+
+impl DurableRepos {
+    pub fn new(store: &Store, outbox: ReplyOutboxRepository) -> Self {
+        let outbox_policy = outbox.policy();
+        Self {
+            store: store.clone(),
+            outbox_policy,
+            inbox: InboxRepository::new(store.clone()),
+            commands: CommandExecutionRepository::new(store.clone()),
+            outbox,
+            ledger: DurableLedgerRepository::new(store.clone()),
+        }
+    }
+
+    pub fn inbox_high(&self, budget: Duration) -> InboxRepository {
+        InboxRepository::new(self.store.with_write(high_priority_write(budget)))
+    }
+
+    pub fn commands_high(&self, budget: Duration) -> CommandExecutionRepository {
+        CommandExecutionRepository::new(self.store.with_write(high_priority_write(budget)))
+    }
+
+    pub fn outbox_high(&self, budget: Duration) -> ReplyOutboxRepository {
+        ReplyOutboxRepository::new(
+            self.store.with_write(high_priority_write(budget)),
+            self.outbox_policy,
+        )
+    }
+}
+
+pub struct DurableWakeups {
+    pub inbox: Arc<Notify>,
+    pub outbox: Arc<Notify>,
+    pub handoff: Arc<Notify>,
+    pub inbox_poll: Arc<Semaphore>,
+    pub outbox_poll: Arc<Semaphore>,
+    pub handoff_poll: Arc<Semaphore>,
+}
+
+impl DurableWakeups {
+    pub fn new(outbox: Arc<Notify>) -> Self {
+        Self {
+            inbox: Arc::new(Notify::new()),
+            outbox,
+            handoff: Arc::new(Notify::new()),
+            inbox_poll: Arc::new(Semaphore::new(1)),
+            outbox_poll: Arc::new(Semaphore::new(1)),
+            handoff_poll: Arc::new(Semaphore::new(1)),
+        }
+    }
+}
+
+pub struct DurableStateInit<B, I> {
+    pub config: DurableConfig,
+    pub repos: DurableRepos,
+    pub bot: Arc<B>,
+    pub iris: Arc<I>,
+    pub outbox_wake: Arc<Notify>,
+    pub outbox_totals: Arc<Counters>,
+    pub metrics: Arc<DurableMetrics>,
+}
+
+pub struct DurableState<B, I> {
+    pub config: DurableConfig,
+    pub repos: DurableRepos,
+    pub bot: Arc<B>,
+    pub iris: Arc<I>,
+    pub wakeups: DurableWakeups,
+    pub metrics: Arc<DurableMetrics>,
+    pub inbox_tracker: Arc<ExecutorTracker>,
+    pub outbox_tracker: Arc<ExecutorTracker>,
+    pub inbox_totals: Arc<Counters>,
+    pub outbox_totals: Arc<Counters>,
+    pub inbox_sampler: Arc<QueueSampler<SampleSource>>,
+    pub outbox_sampler: Arc<QueueSampler<SampleSource>>,
+    pub now: Clock,
+}
+
+impl<B, I> DurableState<B, I> {
+    pub fn new(init: DurableStateInit<B, I>) -> Arc<Self> {
+        let inbox_sampler = new_queue_sampler(init.repos.inbox.clone());
+        let outbox_sampler = new_queue_sampler(init.repos.outbox.clone());
+        Arc::new(Self {
+            config: init.config,
+            repos: init.repos,
+            bot: init.bot,
+            iris: init.iris,
+            wakeups: DurableWakeups::new(init.outbox_wake),
+            metrics: init.metrics,
+            inbox_tracker: Arc::new(ExecutorTracker::new()),
+            outbox_tracker: Arc::new(ExecutorTracker::new()),
+            inbox_totals: Arc::new(Counters::default()),
+            outbox_totals: init.outbox_totals,
+            inbox_sampler,
+            outbox_sampler,
+            now: Arc::new(OffsetDateTime::now_utc),
+        })
+    }
+}
+
+trait ReadySnapshotRepo: Send + Sync + Clone + 'static {
+    fn snapshot(
+        &self,
+    ) -> impl Future<Output = Result<crate::bot::durability::ReadyQueueSnapshot, DurabilityError>> + Send;
+}
+
+impl ReadySnapshotRepo for InboxRepository {
+    fn snapshot(
+        &self,
+    ) -> impl Future<Output = Result<crate::bot::durability::ReadyQueueSnapshot, DurabilityError>> + Send
+    {
+        self.ready_snapshot()
+    }
+}
+
+impl ReadySnapshotRepo for ReplyOutboxRepository {
+    fn snapshot(
+        &self,
+    ) -> impl Future<Output = Result<crate::bot::durability::ReadyQueueSnapshot, DurabilityError>> + Send
+    {
+        self.ready_snapshot()
+    }
+}
+
+fn new_queue_sampler<R: ReadySnapshotRepo>(repo: R) -> Arc<QueueSampler<SampleSource>> {
+    let source: SampleSource = Box::new(move || {
+        let repo = repo.clone();
+        Box::pin(async move {
+            let snap = repo.snapshot().await?;
+            Ok(QueueValues {
+                depth: snap.depth,
+                oldest_queued_age: snap.oldest_age,
+            })
+        })
+    });
+    Arc::new(QueueSampler::new(source))
+}
+
+pub struct DurableRuntime<B, I> {
+    state: Arc<DurableState<B, I>>,
+}
+
+impl<B, I> DurableRuntime<B, I>
+where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
+    pub const fn new(state: Arc<DurableState<B, I>>) -> Self {
+        Self { state }
+    }
+
+    pub fn inbox_wake(&self) -> Arc<Notify> {
+        Arc::clone(&self.state.wakeups.inbox)
+    }
+
+    pub fn inbox_totals(&self) -> Arc<Counters> {
+        Arc::clone(&self.state.inbox_totals)
+    }
+
+    pub fn worker_registrations(&self) -> Vec<Registration> {
+        let inbox_tracker = Arc::clone(&self.state.inbox_tracker);
+        let inbox_sampler = Arc::clone(&self.state.inbox_sampler);
+        let outbox_tracker = Arc::clone(&self.state.outbox_tracker);
+        let outbox_sampler = Arc::clone(&self.state.outbox_sampler);
+        vec![
+            Registration {
+                worker_id: crate::config::WORKER_BOT_WEBHOOK_INBOX.to_owned(),
+                queue_target: QueueTarget::Sqlite(QueueScope::Shared),
+                per_job_deadline_validated: true,
+                executor: Some(Box::new(move || {
+                    Some(inbox_tracker.snapshot(Instant::now()))
+                })),
+                queue: Some(Box::new(move || inbox_sampler.latest())),
+                totals: Totals::Counters(Arc::clone(&self.state.inbox_totals)),
+            },
+            Registration {
+                worker_id: crate::config::WORKER_BOT_REPLY_OUTBOX.to_owned(),
+                queue_target: QueueTarget::Sqlite(QueueScope::Shared),
+                per_job_deadline_validated: true,
+                executor: Some(Box::new(move || {
+                    Some(outbox_tracker.snapshot(Instant::now()))
+                })),
+                queue: Some(Box::new(move || outbox_sampler.latest())),
+                totals: Totals::Counters(Arc::clone(&self.state.outbox_totals)),
+            },
+        ]
+    }
+
+    pub fn start(&self) -> RunningDurable {
+        let shutdown = CancellationToken::new();
+        let mut tasks = JoinSet::new();
+        spawn_sampler(&mut tasks, Arc::clone(&self.state.inbox_sampler), &shutdown);
+        spawn_sampler(
+            &mut tasks,
+            Arc::clone(&self.state.outbox_sampler),
+            &shutdown,
+        );
+        if self.state.config.inbox_enabled {
+            let state = Arc::clone(&self.state);
+            let token = shutdown.clone();
+            tasks.spawn(async move { run_inbox_pool(state, token).await });
+        }
+        if self.state.config.outbox_enabled {
+            let state = Arc::clone(&self.state);
+            let token = shutdown.clone();
+            tasks.spawn(async move { run_outbox_pool(state, token).await });
+            spawn_handoff_reconciler(&mut tasks, Arc::clone(&self.state), &shutdown);
+        }
+        let maint_state = Arc::clone(&self.state);
+        let maint_stop = shutdown.clone();
+        tasks.spawn(async move { maintenance::run_loop(&maint_state, maint_stop).await });
+        RunningDurable { shutdown, tasks }
+    }
+}
+
+pub struct RunningDurable {
+    shutdown: CancellationToken,
+    tasks: JoinSet<()>,
+}
+
+impl RunningDurable {
+    pub async fn stop(mut self, deadline: tokio::time::Instant) -> bool {
+        self.shutdown.cancel();
+        let ok = tokio::time::timeout_at(deadline, async {
+            while self.tasks.join_next().await.is_some() {}
+        })
+        .await
+        .is_ok();
+        if !ok {
+            self.tasks.abort_all();
+        }
+        ok
+    }
+}
+
+fn spawn_sampler(
+    tasks: &mut JoinSet<()>,
+    sampler: Arc<QueueSampler<SampleSource>>,
+    shutdown: &CancellationToken,
+) {
+    let cancel = shutdown.clone();
+    tasks.spawn(async move {
+        let _ = cancel.run_until_cancelled(sampler.run()).await;
+    });
+}
+
+async fn run_inbox_worker<B, I>(state: Arc<DurableState<B, I>>, stop: CancellationToken)
+where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
+    let ctx = worker_loop::WorkerLoopContext {
+        queue: DurableQueue::Inbox,
+        wake: Arc::clone(&state.wakeups.inbox),
+        poll_slot: Arc::clone(&state.wakeups.inbox_poll),
+        poll_interval: state.config.inbox_poll_every,
+        metrics: Arc::clone(&state.metrics),
+    };
+    run_durable_worker(ctx, stop.clone(), move |wake| {
+        let state = Arc::clone(&state);
+        let stop = stop.clone();
+        async move { inbox::process_next(&state, &stop, &wake).await }
+    })
+    .await;
+}
+
+async fn run_inbox_pool<B, I>(state: Arc<DurableState<B, I>>, shutdown: CancellationToken)
+where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
+    let workers = state.config.inbox_workers;
+    let _guard = state
+        .inbox_tracker
+        .start_workers(u64::try_from(workers).unwrap_or(0));
+    let mut set = JoinSet::new();
+    for _ in 0..workers {
+        set.spawn(run_inbox_worker(Arc::clone(&state), shutdown.clone()));
+    }
+    while set.join_next().await.is_some() {}
+}
+
+async fn run_outbox_worker<B, I>(state: Arc<DurableState<B, I>>, stop: CancellationToken)
+where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
+    let ctx = worker_loop::WorkerLoopContext {
+        queue: DurableQueue::Outbox,
+        wake: Arc::clone(&state.wakeups.outbox),
+        poll_slot: Arc::clone(&state.wakeups.outbox_poll),
+        poll_interval: state.config.outbox_poll_every,
+        metrics: Arc::clone(&state.metrics),
+    };
+    run_durable_worker(ctx, stop.clone(), move |wake| {
+        let state = Arc::clone(&state);
+        let stop = stop.clone();
+        async move { outbox::process_next(&state, &stop, &wake).await }
+    })
+    .await;
+}
+
+async fn run_outbox_pool<B, I>(state: Arc<DurableState<B, I>>, shutdown: CancellationToken)
+where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
+    let workers = state.config.outbox_workers;
+    let _guard = state
+        .outbox_tracker
+        .start_workers(u64::try_from(workers).unwrap_or(0));
+    let mut set = JoinSet::new();
+    for _ in 0..workers {
+        set.spawn(run_outbox_worker(Arc::clone(&state), shutdown.clone()));
+    }
+    while set.join_next().await.is_some() {}
+}
+
+fn spawn_handoff_reconciler<B, I>(
+    tasks: &mut JoinSet<()>,
+    state: Arc<DurableState<B, I>>,
+    shutdown: &CancellationToken,
+) where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
+    let stop = shutdown.clone();
+    tasks.spawn(async move {
+        let ctx = worker_loop::WorkerLoopContext {
+            queue: DurableQueue::ReplyHandoff,
+            wake: Arc::clone(&state.wakeups.handoff),
+            poll_slot: Arc::clone(&state.wakeups.handoff_poll),
+            poll_interval: state.config.outbox_poll_every,
+            metrics: Arc::clone(&state.metrics),
+        };
+        run_durable_worker(ctx, stop.clone(), move |_| {
+            let state = Arc::clone(&state);
+            let stop = stop.clone();
+            async move { handoff::reconcile_batch(&state, &stop).await }
+        })
+        .await;
+    });
+}

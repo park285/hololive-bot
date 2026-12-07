@@ -114,7 +114,9 @@ pub(super) async fn exposition(body: Vec<u8>, compress: bool) -> Reply {
 
 pub(super) fn secure(headers: &mut HeaderMap, request_id: &str) {
     for (name, value) in SECURITY {
-        headers.insert(name, HeaderValue::from_static(value));
+        if !headers.contains_key(name) {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
     }
     if let Ok(value) = HeaderValue::from_str(request_id) {
         headers.insert(REQUEST_ID, value);

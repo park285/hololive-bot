@@ -33,10 +33,12 @@ pub struct Bound {
     h3: Server,
     h3_addr: SocketAddr,
     router: Arc<Router>,
-    metrics: Option<MetricsListener>,
+    metrics: Option<TcpEndpoint>,
+    short_link: Option<TcpEndpoint>,
 }
 
-struct MetricsListener {
+struct TcpEndpoint {
+    name: &'static str,
     listener: TcpListener,
     router: Arc<Router>,
 }
@@ -47,38 +49,36 @@ impl Bound {
         router: Router,
         metrics: Metrics,
     ) -> Result<Self, Failure> {
+        Self::bind_with_short_link(server, router, metrics, None)
+    }
+
+    pub fn bind_with_short_link(
+        server: &ServerSettings,
+        router: Router,
+        metrics: Metrics,
+        short_link: Option<Router>,
+    ) -> Result<Self, Failure> {
         validate_server_transports(server)?;
         if !server.pprof_addr.trim().is_empty() {
             return Err(Failure::new(
                 "HOLOLIVE_PPROF_ADDR is not supported by the Rust runtime; unset it",
             ));
         }
-        let h3 = Server::bind(&ServerOptions {
-            address: resolve(&server.h3_addr).context("H3 server: resolve HOLOLIVE_H3_ADDR")?,
-            cert_file: PathBuf::from(&server.h3_cert_file),
-            key_file: PathBuf::from(&server.h3_key_file),
-            reload_interval: DEFAULT_RELOAD_INTERVAL,
-            header_read_timeout: READ_HEADER_TIMEOUT,
-            body_read_timeout: Some(BODY_READ_TIMEOUT),
-            max_connections: None,
-        })
-        .context("H3 server")?;
+        let h3 = bind_h3(server)?;
         let h3_addr = h3.local_addr().context("H3 server: local address")?;
-        let listen = server.metrics_addr.trim();
-        let metrics = if listen.is_empty() {
-            None
-        } else {
-            let listener = bind_tcp(listen).context("metrics server: listen")?;
-            Some(MetricsListener {
-                listener,
-                router: Arc::new(Router::metrics(listen, server.api_key.expose(), metrics)),
-            })
-        };
+        let metrics = bind_optional_tcp("metrics", &server.metrics_addr, || {
+            Router::metrics(&server.metrics_addr, server.api_key.expose(), metrics)
+        })?;
+        let short_link = short_link
+            .map(|router| bind_optional_tcp("short-link", &server.short_link_addr, || router))
+            .transpose()?
+            .flatten();
         Ok(Self {
             h3,
             h3_addr,
             router: Arc::new(router),
             metrics,
+            short_link,
         })
     }
 
@@ -89,34 +89,80 @@ impl Bound {
     pub fn metrics_addr(&self) -> Option<SocketAddr> {
         self.metrics
             .as_ref()
-            .and_then(|metrics| metrics.listener.local_addr().ok())
+            .and_then(|endpoint| endpoint.listener.local_addr().ok())
+    }
+
+    pub fn short_link_addr(&self) -> Option<SocketAddr> {
+        self.short_link
+            .as_ref()
+            .and_then(|endpoint| endpoint.listener.local_addr().ok())
     }
 
     pub fn start(self) -> Running {
         Running {
             h3: H3Task::spawn(self.h3, self.router),
-            metrics: self
-                .metrics
-                .map(|metrics| Listening::spawn(metrics.listener, metrics.router)),
+            metrics: self.metrics.map(Listening::spawn),
+            short_link: self.short_link.map(Listening::spawn),
         }
     }
+}
+
+fn bind_h3(server: &ServerSettings) -> Result<Server, Failure> {
+    Server::bind(&ServerOptions {
+        address: resolve(&server.h3_addr).context("H3 server: resolve HOLOLIVE_H3_ADDR")?,
+        cert_file: PathBuf::from(&server.h3_cert_file),
+        key_file: PathBuf::from(&server.h3_key_file),
+        reload_interval: DEFAULT_RELOAD_INTERVAL,
+        header_read_timeout: READ_HEADER_TIMEOUT,
+        body_read_timeout: Some(BODY_READ_TIMEOUT),
+        max_connections: None,
+    })
+    .context("H3 server")
+}
+
+fn bind_optional_tcp(
+    name: &'static str,
+    addr: &str,
+    build_router: impl FnOnce() -> Router,
+) -> Result<Option<TcpEndpoint>, Failure> {
+    let listen = addr.trim();
+    if listen.is_empty() {
+        return Ok(None);
+    }
+    let listener =
+        bind_tcp(listen).map_err(|error| Failure::wrap(format!("{name} server: listen"), error))?;
+    Ok(Some(TcpEndpoint {
+        name,
+        listener,
+        router: Arc::new(build_router()),
+    }))
 }
 
 pub struct Running {
     h3: H3Task,
     metrics: Option<Listening>,
+    short_link: Option<Listening>,
 }
 
 impl Running {
     pub async fn shutdown(self, deadline: Instant) -> Result<(), Failure> {
-        let metrics = async {
-            match self.metrics {
+        let stop_tcp = |endpoint: Option<Listening>| async move {
+            match endpoint {
                 Some(listening) => listening.shutdown(deadline).await,
                 None => Ok(()),
             }
         };
-        let (h3, metrics) = tokio::join!(self.h3.shutdown(deadline), metrics);
-        Failure::join([h3.err(), metrics.err()].into_iter().flatten()).map_or(Ok(()), Err)
+        let (h3, metrics, short_link) = tokio::join!(
+            self.h3.shutdown(deadline),
+            stop_tcp(self.metrics),
+            stop_tcp(self.short_link),
+        );
+        Failure::join(
+            [h3.err(), metrics.err(), short_link.err()]
+                .into_iter()
+                .flatten(),
+        )
+        .map_or(Ok(()), Err)
     }
 }
 
@@ -154,23 +200,26 @@ impl H3Task {
 }
 
 struct Listening {
+    name: &'static str,
     stop: CancellationToken,
     connections: TaskTracker,
     accept: JoinHandle<()>,
 }
 
 impl Listening {
-    fn spawn(listener: TcpListener, router: Arc<Router>) -> Self {
+    fn spawn(endpoint: TcpEndpoint) -> Self {
         let stop = CancellationToken::new();
         let connections = TaskTracker::new();
         let serving = Serving {
-            router,
+            name: endpoint.name,
+            router: endpoint.router,
             stop: stop.clone(),
             connections: connections.clone(),
             slots: Arc::new(Semaphore::new(MAX_METRICS_CONNECTIONS)),
         };
-        let accept = tokio::spawn(accept(listener, serving));
+        let accept = tokio::spawn(accept(endpoint.listener, serving));
         Self {
+            name: endpoint.name,
             stop,
             connections,
             accept,
@@ -185,13 +234,15 @@ impl Listening {
             .await
             .map_err(|_| {
                 Failure::new(format!(
-                    "metrics server shutdown failed: {DEADLINE_EXCEEDED}"
+                    "{} server shutdown failed: {DEADLINE_EXCEEDED}",
+                    self.name
                 ))
             })
     }
 }
 
 struct Serving {
+    name: &'static str,
     router: Arc<Router>,
     stop: CancellationToken,
     connections: TaskTracker,
@@ -235,9 +286,10 @@ async fn accept(listener: TcpListener, serving: Serving) {
             }
             Err(error) => {
                 tracing::warn!(
+                    server = serving.name,
                     error = %error,
                     retry_in_ms = u64::try_from(backoff.as_millis()).unwrap_or(u64::MAX),
-                    "metrics server accept failed"
+                    "TCP server accept failed"
                 );
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(ACCEPT_BACKOFF_CEILING);

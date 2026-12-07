@@ -1,0 +1,641 @@
+pub mod durable;
+pub mod metrics;
+pub mod server;
+pub mod shortlink;
+#[cfg(test)]
+mod tests;
+pub mod webhook;
+
+use std::num::NonZeroU32;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use envutil::Env;
+use hololive_shared::exposition::{Families, Gather};
+use hololive_shared::failure::{Context, Failure};
+use hololive_shared::health::Health;
+use hololive_shared::holodex;
+use hololive_shared::httpserver::{self, Bound, Running};
+use hololive_shared::messagestrings::{
+    CALENDAR_KEYS, Key, MessageStrings, NAMESPACE_ERROR, Requirements,
+};
+use hololive_shared::panicguard;
+use hololive_shared::postgres::Pool;
+use hololive_shared::template::Renderer;
+use hololive_shared::valkey::Valkey;
+use iris_client::Client as IrisClient;
+use tokio::sync::Notify;
+use tokio::task::JoinSet;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use workercontract::{Counters, ProfileFileChecker, Registration};
+
+use crate::acl::Acl;
+use crate::alarmhttp;
+use crate::bot::broadcasttypedecision::{self, GeminiJudge, PgStore, ThumbnailDownloader};
+use crate::bot::durability::{
+    ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store, WebhookNonceStore, store_path,
+};
+use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
+use crate::bot::messaging::{Adapter, ErrorKey};
+use crate::bot::orchestration::transport::{ObservedReplyOutbox, OutboxWriteObserver};
+use crate::bot::orchestration::{BotConfig, BotDependencies, ProdBot};
+use crate::config::{BotPlaneConfig, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX};
+use crate::gemini;
+use crate::officialidentity::Directory;
+
+use durable::{
+    DurableConfig, DurableRepos, DurableRuntime, DurableState, DurableStateInit, RunningDurable,
+};
+use metrics::{DurableMetrics, WebhookMetrics};
+use server::ServerInputs;
+use webhook::{AcceptFn, DurableAdmitter, HandlerParams, WebhookHandler};
+
+pub struct Dependencies {
+    pub pool: Pool,
+    pub valkey: Arc<Valkey>,
+    pub acl: Arc<Acl>,
+    pub holodex: Arc<holodex::Provider>,
+    pub health: Arc<Health>,
+}
+
+type ProdDurableState = DurableState<ProdBot, IrisClient>;
+type ProdDurableRuntime = DurableRuntime<ProdBot, IrisClient>;
+type BroadcastDecisionWorker =
+    broadcasttypedecision::Worker<PgStore, GeminiJudge, ThumbnailDownloader>;
+
+pub struct BotPlane {
+    config: BotPlaneConfig,
+    pool: Pool,
+    valkey: Arc<Valkey>,
+    health: Arc<Health>,
+    iris_client: Arc<IrisClient>,
+    bot: Arc<ProdBot>,
+    durable_store: Store,
+    durable: ProdDurableRuntime,
+    webhook: Arc<WebhookHandler>,
+    closing: Arc<AtomicBool>,
+    broadcast_decisions: Option<BroadcastDecisionWorker>,
+    durable_metrics: Arc<DurableMetrics>,
+    webhook_metrics: Arc<WebhookMetrics>,
+}
+
+impl BotPlane {
+    pub async fn build(
+        config: &BotPlaneConfig,
+        env: &Env,
+        deps: Dependencies,
+    ) -> Result<Self, Failure> {
+        let store = open_durable_store(env).await?;
+        let built = build_inner(config, deps, store.clone()).await;
+        if built.is_err() {
+            let _ = store.close().await;
+        }
+        built
+    }
+
+    pub fn bot(&self) -> Arc<ProdBot> {
+        Arc::clone(&self.bot)
+    }
+
+    pub fn iris_client(&self) -> Arc<IrisClient> {
+        Arc::clone(&self.iris_client)
+    }
+
+    pub fn worker_registrations(&self) -> Vec<Registration> {
+        self.durable.worker_registrations()
+    }
+
+    pub fn export_metrics(&self, families: &mut Families) {
+        self.bot.render_metrics().export(families);
+        self.bot.fallback_metrics().export(families);
+        self.durable_metrics.export(families);
+        self.webhook_metrics.export(families);
+    }
+
+    pub fn metrics_gatherer(&self) -> Gather {
+        let render = self.bot.render_metrics();
+        let fallback = self.bot.fallback_metrics();
+        let durable = Arc::clone(&self.durable_metrics);
+        let webhook = Arc::clone(&self.webhook_metrics);
+        Arc::new(move |mut families: Families| {
+            let render = Arc::clone(&render);
+            let fallback = Arc::clone(&fallback);
+            let durable = Arc::clone(&durable);
+            let webhook = Arc::clone(&webhook);
+            Box::pin(async move {
+                render.export(&mut families);
+                fallback.export(&mut families);
+                durable.export(&mut families);
+                webhook.export(&mut families);
+                families
+            })
+        })
+    }
+
+    pub fn bind_http(
+        self,
+        metrics: httpserver::Metrics,
+        checker: Option<Arc<ProfileFileChecker>>,
+    ) -> Result<BotRuntime, Failure> {
+        let bound = server::bind_servers(
+            &ServerInputs {
+                config: self.config.clone(),
+                pool: self.pool.clone(),
+                valkey: Arc::clone(&self.valkey).as_ref().clone(),
+                durable: self.durable_store.clone(),
+                health: Arc::clone(&self.health),
+                webhook: Arc::clone(&self.webhook),
+                closing: Arc::clone(&self.closing),
+            },
+            metrics,
+        )?;
+        Ok(BotRuntime {
+            plane: self,
+            bound,
+            checker,
+        })
+    }
+}
+
+async fn open_durable_store(env: &Env) -> Result<Store, Failure> {
+    let path = store_path(env).context("load bot durable store path")?;
+    Store::open(path).await.context("open bot durable store")
+}
+
+async fn build_inner(
+    config: &BotPlaneConfig,
+    deps: Dependencies,
+    store: Store,
+) -> Result<BotPlane, Failure> {
+    let iris_client = Arc::new(config.iris.client()?);
+    let alarm = Arc::new(connect_alarm_client(config)?);
+    let broadcast_decisions = build_broadcast_worker(&deps.pool, config)?;
+    let strings = Arc::new(load_message_strings(&deps.pool).await?);
+    let outbox_wake = Arc::new(Notify::new());
+    let outbox_totals = Arc::new(Counters::default());
+    let (outbox_repo, observed_outbox) =
+        build_observed_outbox(&store, config, &outbox_wake, &outbox_totals)?;
+    let bot = build_prod_bot(BotBuildInput {
+        config,
+        deps: &deps,
+        iris_client: &iris_client,
+        alarm: &alarm,
+        strings: &strings,
+        observed_outbox,
+    })?;
+    let durable_metrics = Arc::new(DurableMetrics::default());
+    let webhook_metrics = Arc::new(WebhookMetrics::default());
+    let durable = DurableRuntime::new(build_durable_state(DurableBuildInput {
+        config,
+        store: &store,
+        outbox_repo,
+        bot: &bot,
+        iris_client: &iris_client,
+        outbox_wake,
+        outbox_totals,
+        metrics: &durable_metrics,
+    }));
+    assemble_plane(PlaneAssemblyInput {
+        config,
+        deps,
+        store,
+        iris_client,
+        bot,
+        durable,
+        broadcast_decisions,
+        durable_metrics,
+        webhook_metrics,
+    })
+}
+
+struct PlaneAssemblyInput<'a> {
+    config: &'a BotPlaneConfig,
+    deps: Dependencies,
+    store: Store,
+    iris_client: Arc<IrisClient>,
+    bot: Arc<ProdBot>,
+    durable: ProdDurableRuntime,
+    broadcast_decisions: Option<BroadcastDecisionWorker>,
+    durable_metrics: Arc<DurableMetrics>,
+    webhook_metrics: Arc<WebhookMetrics>,
+}
+
+fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
+    let webhook = build_bot_webhook(WebhookBuildInput {
+        config: input.config,
+        store: &input.store,
+        durable: &input.durable,
+        bot: &input.bot,
+        metrics: &input.webhook_metrics,
+    })?;
+    Ok(BotPlane {
+        config: input.config.clone(),
+        pool: input.deps.pool,
+        valkey: input.deps.valkey,
+        health: input.deps.health,
+        iris_client: input.iris_client,
+        bot: input.bot,
+        durable_store: input.store,
+        durable: input.durable,
+        webhook,
+        closing: Arc::new(AtomicBool::new(false)),
+        broadcast_decisions: input.broadcast_decisions,
+        durable_metrics: input.durable_metrics,
+        webhook_metrics: input.webhook_metrics,
+    })
+}
+
+fn connect_alarm_client(config: &BotPlaneConfig) -> Result<alarmhttp::Client, Failure> {
+    let url = config.alarm_service_url.trim();
+    if url.is_empty() {
+        return Err(Failure::new(
+            "alarm provider URL (ALARM_INTERNAL_URL) is required",
+        ));
+    }
+    alarmhttp::Client::connect(
+        url,
+        config.server.api_key.expose(),
+        alarmhttp::Trust {
+            ca_cert_file: Path::new(&config.internal_h3.ca_cert_file),
+            server_name: &config.internal_h3.server_name,
+        },
+    )
+    .map_err(|error| Failure::wrap("configure alarm worker client", error))
+}
+
+fn build_broadcast_worker(
+    pool: &Pool,
+    config: &BotPlaneConfig,
+) -> Result<Option<BroadcastDecisionWorker>, Failure> {
+    let key_file = config.broadcast_type_gemini_key_file.trim();
+    if key_file.is_empty() {
+        return Ok(None);
+    }
+    let key =
+        gemini::load_api_key(Path::new(key_file)).context("load broadcast type gemini api key")?;
+    BroadcastDecisionWorker::new(pool.clone(), key)
+        .map(Some)
+        .context("build broadcast type decision worker")
+}
+
+async fn load_message_strings(pool: &Pool) -> Result<MessageStrings, Failure> {
+    let strings = MessageStrings::load(pool)
+        .await
+        .context("load bot message strings")?;
+    let mut keys: Vec<Key> = REQUIRED_MESSAGE_STRINGS.keys.to_vec();
+    keys.extend_from_slice(&CALENDAR_KEYS);
+    for err_key in ErrorKey::ALL {
+        keys.push(Key {
+            namespace: NAMESPACE_ERROR,
+            name: err_key.as_str(),
+            args: 0,
+        });
+    }
+    let reqs = Requirements {
+        keys: &keys,
+        namespaces: REQUIRED_MESSAGE_STRINGS.namespaces,
+    };
+    strings
+        .validate(&reqs)
+        .context("validate bot message strings")?;
+    Ok(strings)
+}
+
+fn build_observed_outbox(
+    store: &Store,
+    config: &BotPlaneConfig,
+    outbox_wake: &Arc<Notify>,
+    outbox_totals: &Arc<Counters>,
+) -> Result<(ReplyOutboxRepository, ObservedReplyOutbox), Failure> {
+    let outbox_cfg = config.api_worker_profile.bot_reply_outbox;
+    let max_attempts = nonzero_u32(outbox_cfg.max_attempts, "bot_reply_outbox.max_attempts")?;
+    let horizon =
+        Duration::from_millis(u64::try_from(outbox_cfg.automatic_replay_horizon_ms).unwrap_or(1));
+    let policy = ReplyPolicy::new(max_attempts, horizon).context("build reply outbox policy")?;
+    let repo = ReplyOutboxRepository::new(store.clone(), policy);
+    let wake = Arc::clone(outbox_wake);
+    let totals = Arc::clone(outbox_totals);
+    let on_write: OutboxWriteObserver = Arc::new(move |outcome| match outcome {
+        Ok(ReplyInsertOutcome::Inserted) => {
+            totals.record_admission(workercontract::AdmissionResult::Accepted);
+            wake.notify_one();
+        }
+        Ok(ReplyInsertOutcome::AlreadyRecorded) => {
+            totals.record_admission(workercontract::AdmissionResult::Duplicate);
+        }
+        Ok(ReplyInsertOutcome::PayloadDiverged) => {
+            totals.record_admission(workercontract::AdmissionResult::Duplicate);
+            tracing::warn!("reply outbox replay payload diverged; dispatching the stored payload");
+        }
+        Err(error) => {
+            totals.record_admission(error.admission());
+        }
+    });
+    let observed = ObservedReplyOutbox::with_observer(repo.clone(), on_write);
+    Ok((repo, observed))
+}
+
+struct BotBuildInput<'a> {
+    config: &'a BotPlaneConfig,
+    deps: &'a Dependencies,
+    iris_client: &'a Arc<IrisClient>,
+    alarm: &'a Arc<alarmhttp::Client>,
+    strings: &'a Arc<MessageStrings>,
+    observed_outbox: ObservedReplyOutbox,
+}
+
+fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
+    let formatter = Arc::new(Formatter::new(
+        &input.config.bot.prefix,
+        Renderer::new(input.deps.pool.clone()),
+        (**input.strings).clone(),
+        input.config.bot.see_more_fold,
+    ));
+    let iris_base_url = input.config.iris.base_url()?;
+    let bot = ProdBot::new(BotDependencies {
+        config: BotConfig {
+            bot_self_user: input.config.bot.self_user.clone(),
+            iris_base_url,
+            calendar_entry_cache_ttl: input.config.bot.calendar_entry_cache_ttl,
+            markdown_replies: input.config.bot.markdown_replies,
+        },
+        iris_client: Arc::clone(input.iris_client),
+        reply_outbox: input.observed_outbox,
+        adapter: Adapter::new(&input.config.bot.prefix),
+        formatter,
+        message_strings: Arc::clone(input.strings),
+        cache: Arc::clone(&input.deps.valkey),
+        pool: input.deps.pool.clone(),
+        directory: Arc::new(Directory::new(input.deps.pool.clone())),
+        holodex: Arc::clone(&input.deps.holodex),
+        alarm: Arc::clone(input.alarm),
+        event_grades: Some(Arc::clone(input.alarm)),
+        acl: Arc::clone(&input.deps.acl),
+    })
+    .context("create bot orchestration")?;
+    Ok(Arc::new(bot))
+}
+
+struct DurableBuildInput<'a> {
+    config: &'a BotPlaneConfig,
+    store: &'a Store,
+    outbox_repo: ReplyOutboxRepository,
+    bot: &'a Arc<ProdBot>,
+    iris_client: &'a Arc<IrisClient>,
+    outbox_wake: Arc<Notify>,
+    outbox_totals: Arc<Counters>,
+    metrics: &'a Arc<DurableMetrics>,
+}
+
+fn build_durable_state(input: DurableBuildInput<'_>) -> Arc<ProdDurableState> {
+    let workers = &input.config.api_worker_profile.loaded.profile().workers;
+    let inbox_profile = &workers[WORKER_BOT_WEBHOOK_INBOX];
+    let outbox_profile = &workers[WORKER_BOT_REPLY_OUTBOX];
+    let handler_timeout = inbox_profile
+        .executor
+        .attempt_timeout
+        .fixed_duration()
+        .unwrap_or_else(|| Duration::from_secs(30));
+    let dispatch_budget = outbox_profile
+        .executor
+        .attempt_timeout
+        .fixed_duration()
+        .unwrap_or_else(|| Duration::from_secs(30));
+    let inbox_cfg = input.config.api_worker_profile.bot_webhook_inbox;
+    let outbox_cfg = input.config.api_worker_profile.bot_reply_outbox;
+    let config = DurableConfig {
+        inbox_workers: inbox_profile.executor.configured_workers,
+        outbox_workers: outbox_profile.executor.configured_workers,
+        inbox_enabled: inbox_profile.executor.enabled,
+        outbox_enabled: outbox_profile.executor.enabled,
+        handler_timeout,
+        dispatch_budget,
+        outbox_claim_lease: ms(outbox_cfg.claim_lease_ms),
+        heartbeat_every: ms(inbox_cfg.heartbeat_interval_ms),
+        claim_lease: ms(inbox_cfg.claim_lease_ms),
+        ownership_safety_margin: ms(inbox_cfg.ownership_safety_margin_ms),
+        heartbeat_retry_delay: Duration::from_millis(250),
+        heartbeat_attempt_budget: Duration::from_secs(5),
+        inbox_poll_every: ms(inbox_cfg.poll_interval_ms),
+        outbox_poll_every: ms(outbox_cfg.poll_interval_ms),
+        maintenance_every: ms(inbox_cfg.maintenance_interval_ms),
+        inbox_retry_after: ms(inbox_cfg.retry_after_ms),
+        outbox_retry_after: ms(outbox_cfg.retry_after_ms),
+        inbox_max_attempts: nonzero_or_one(inbox_cfg.max_attempts),
+        outbox_max_attempts: nonzero_or_one(outbox_cfg.max_attempts),
+        settlement_timeout: ms(inbox_cfg.settlement_timeout_ms),
+        terminal_retention: ms(inbox_cfg.terminal_retention_ms),
+        manual_review_retention: ms(outbox_cfg.manual_review_retention_ms),
+    };
+    let repos = DurableRepos::new(input.store, input.outbox_repo);
+    DurableState::new(DurableStateInit {
+        config,
+        repos,
+        bot: Arc::clone(input.bot),
+        iris: Arc::clone(input.iris_client),
+        outbox_wake: input.outbox_wake,
+        outbox_totals: input.outbox_totals,
+        metrics: Arc::clone(input.metrics),
+    })
+}
+
+#[derive(Clone, Copy)]
+struct WebhookBuildInput<'a> {
+    config: &'a BotPlaneConfig,
+    store: &'a Store,
+    durable: &'a ProdDurableRuntime,
+    bot: &'a Arc<ProdBot>,
+    metrics: &'a Arc<WebhookMetrics>,
+}
+
+fn build_bot_webhook(input: WebhookBuildInput<'_>) -> Result<Arc<WebhookHandler>, Failure> {
+    let checker = Arc::clone(input.bot);
+    let accept: AcceptFn = Arc::new(move |message| checker.accepts_message(message));
+    let admitter = DurableAdmitter::new(
+        InboxRepositoryAlias::new(input.store.clone()),
+        input.durable.inbox_wake(),
+        Some(accept),
+        input.durable.inbox_totals(),
+    );
+    webhook::build_handler(HandlerParams {
+        token: input.config.iris_webhook_token.expose(),
+        webhook: input.config.webhook,
+        admitter,
+        nonce_store: WebhookNonceStore::new(input.store.clone()),
+        metrics: input.metrics,
+    })
+}
+
+type InboxRepositoryAlias = crate::bot::durability::InboxRepository;
+
+pub struct BotRuntime {
+    plane: BotPlane,
+    bound: Bound,
+    checker: Option<Arc<ProfileFileChecker>>,
+}
+
+impl BotRuntime {
+    pub fn start(self) -> RunningBotRuntime {
+        let shutdown = CancellationToken::new();
+        let mut tasks = JoinSet::new();
+        let durable = self.plane.durable.start();
+        if let Some(checker) = self.checker {
+            let stop = shutdown.clone();
+            tasks.spawn(async move {
+                let _ = stop.run_until_cancelled(checker.run()).await;
+            });
+        }
+        spawn_bot_tasks(&mut tasks, &self.plane.bot, &shutdown);
+        if let Some(mut worker) = self.plane.broadcast_decisions {
+            let stop = shutdown.clone();
+            tasks.spawn(async move {
+                let _ = Box::pin(panicguard::guard(
+                    "bot-broadcast-type-decision",
+                    worker.run(stop),
+                ))
+                .await;
+            });
+        }
+        let h3_addr = self.bound.h3_addr();
+        let http = self.bound.start();
+        tracing::info!(addr = %h3_addr, "HTTP server started");
+        RunningBotRuntime {
+            closing: self.plane.closing,
+            webhook: self.plane.webhook,
+            durable: Some(durable),
+            durable_store: self.plane.durable_store,
+            iris_client: self.plane.iris_client,
+            shutdown,
+            tasks,
+            http,
+        }
+    }
+}
+
+fn spawn_bot_tasks(tasks: &mut JoinSet<()>, bot: &Arc<ProdBot>, shutdown: &CancellationToken) {
+    let b1 = Arc::clone(bot);
+    let s1 = shutdown.clone();
+    tasks.spawn(async move {
+        match Box::pin(panicguard::guard("bot-runtime", b1.start(&s1))).await {
+            Ok(Err(error)) if !s1.is_cancelled() => {
+                tracing::error!(error = %error, "bot lifecycle failed");
+            }
+            _ => {}
+        }
+    });
+    let b2 = Arc::clone(bot);
+    let s2 = shutdown.clone();
+    tasks.spawn(async move {
+        let _ = Box::pin(panicguard::guard(
+            "bot-schedule-poster-notices",
+            b2.run_schedule_notices(&s2),
+        ))
+        .await;
+    });
+    let b3 = Arc::clone(bot);
+    let s3 = shutdown.clone();
+    tasks.spawn(async move {
+        let _ = Box::pin(panicguard::guard(
+            "bot-card-prerender",
+            b3.run_card_prerender(&s3),
+        ))
+        .await;
+    });
+}
+
+pub struct RunningBotRuntime {
+    closing: Arc<AtomicBool>,
+    webhook: Arc<WebhookHandler>,
+    durable: Option<RunningDurable>,
+    durable_store: Store,
+    iris_client: Arc<IrisClient>,
+    shutdown: CancellationToken,
+    tasks: JoinSet<()>,
+    http: Running,
+}
+
+impl RunningBotRuntime {
+    pub async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
+        self.closing.store(true, Ordering::Release);
+        self.shutdown.cancel();
+        let http_res = self.http.shutdown(deadline).await;
+        let grace = deadline.saturating_duration_since(Instant::now());
+        let webhook_res = self
+            .webhook
+            .close_within(grace)
+            .await
+            .context("close Iris webhook handler");
+        let durable_ok = match self.durable.take() {
+            Some(durable) => durable.stop(deadline).await,
+            None => true,
+        };
+        let tasks_ok = join_within(&mut self.tasks, deadline).await;
+        let quiet = webhook_res.is_ok() && durable_ok && tasks_ok;
+        let mut errors = Vec::new();
+        errors.extend(http_res.err());
+        errors.extend(webhook_res.err());
+        collect_timeout_errors(&mut errors, durable_ok, tasks_ok);
+        finalize_shutdown(quiet, self.durable_store, &self.iris_client, errors).await
+    }
+}
+
+fn collect_timeout_errors(errors: &mut Vec<Failure>, durable_ok: bool, tasks_ok: bool) {
+    if !durable_ok {
+        errors.push(Failure::new("wait for durable workers: deadline exceeded"));
+    }
+    if !tasks_ok {
+        errors.push(Failure::new("join bot background tasks: deadline exceeded"));
+    }
+}
+
+async fn finalize_shutdown(
+    quiet: bool,
+    durable_store: Store,
+    iris_client: &IrisClient,
+    mut errors: Vec<Failure>,
+) -> Result<(), Failure> {
+    if !quiet {
+        errors.push(Failure::new(
+            "close bot runtime: resource users have not stopped",
+        ));
+        return Failure::join(errors).map_or(Ok(()), Err);
+    }
+    if let Err(error) = durable_store.close().await {
+        errors.push(Failure::wrap("close bot durable store", error));
+    }
+    iris_client.close().await;
+    Failure::join(errors).map_or(Ok(()), Err)
+}
+
+async fn join_within(tasks: &mut JoinSet<()>, deadline: Instant) -> bool {
+    let ok = tokio::time::timeout_at(deadline, async {
+        while tasks.join_next().await.is_some() {}
+    })
+    .await
+    .is_ok();
+    if !ok {
+        tasks.abort_all();
+    }
+    ok
+}
+
+fn ms(raw: i64) -> Duration {
+    Duration::from_millis(u64::try_from(raw).unwrap_or(0))
+}
+
+fn nonzero_u32(raw: i64, name: &str) -> Result<NonZeroU32, Failure> {
+    u32::try_from(raw)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .ok_or_else(|| Failure::new(format!("{name} must be a positive u32")))
+}
+
+fn nonzero_or_one(raw: i64) -> NonZeroU32 {
+    u32::try_from(raw)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .unwrap_or(NonZeroU32::MIN)
+}

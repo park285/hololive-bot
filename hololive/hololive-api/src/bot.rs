@@ -12,5 +12,6 @@ pub mod matcher;
 pub mod messaging;
 pub mod orchestration;
 pub mod render;
+pub mod runtime;
 pub mod thumbnails;
 mod weburl;

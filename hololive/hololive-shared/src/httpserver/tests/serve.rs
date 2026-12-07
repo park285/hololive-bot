@@ -361,3 +361,66 @@ fn unsupported_or_invalid_settings_fail_before_serving() {
     assert_eq!(resolve(":9100").expect("port only").port(), 9100);
     assert!(resolve(":http").is_err());
 }
+
+fn short_link_redirect_reply() -> http::Response<Bytes> {
+    let mut reply = http::Response::new(Bytes::from_static(b""));
+    *reply.status_mut() = StatusCode::FOUND;
+    reply.headers_mut().insert(
+        http::header::LOCATION,
+        http::HeaderValue::from_static("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+    );
+    reply.headers_mut().insert(
+        "referrer-policy",
+        http::HeaderValue::from_static("no-referrer"),
+    );
+    reply
+}
+
+fn short_link_route(parts: &Parts) -> Option<Route> {
+    (parts.uri.path() == "/l/dQw4w9WgXcQ").then(|| {
+        Route::new(Box::new(|_| {
+            Box::pin(std::future::ready(short_link_redirect_reply()))
+        }))
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn short_link_listener_serves_only_extra_routes_and_keeps_referrer_policy() {
+    let mut identity = identity("");
+    identity.settings.short_link_addr = "127.0.0.1:0".to_owned();
+    let metrics = Sources::default().metrics();
+    let router = Router::runtime(
+        Arc::new(Health::new("fixture")),
+        metrics.clone(),
+        RuntimeRoutes {
+            api_key: Secret::new(KEY),
+            ..RuntimeRoutes::default()
+        },
+    );
+    let extra: Extra = Arc::new(short_link_route);
+    let short_link = Router::extra_only(extra, &["/l/*".to_owned()]);
+    let bound = Bound::bind_with_short_link(&identity.settings, router, metrics, Some(short_link))
+        .expect("bind with short link");
+    let addr = bound.short_link_addr().expect("short link addr");
+    let running = bound.start();
+    let hit = tcp_get(addr, "/l/dQw4w9WgXcQ", None).await;
+    assert!(hit.starts_with("HTTP/1.1 302 Found\r\n"), "{hit}");
+    assert!(hit.contains("referrer-policy: no-referrer\r\n"), "{hit}");
+    for hidden in [
+        "/health",
+        "/ready",
+        "/internal/ready",
+        "/metrics",
+        "/diagnostics/workers",
+    ] {
+        let reply = tcp_get(addr, hidden, Some(KEY)).await;
+        assert!(
+            reply.starts_with("HTTP/1.1 404 Not Found\r\n"),
+            "{hidden}: {reply}"
+        );
+    }
+    running
+        .shutdown(Instant::now() + Duration::from_secs(5))
+        .await
+        .expect("shutdown");
+}

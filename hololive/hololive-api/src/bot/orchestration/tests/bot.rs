@@ -348,7 +348,7 @@ async fn prod_bot_deps(
                 .build()
                 .expect("iris client"),
         ),
-        reply_outbox: ReplyOutboxRepository::new(sqlite, policy),
+        reply_outbox: ReplyOutboxRepository::new(sqlite, policy).into(),
         adapter: Adapter::new("!"),
         formatter,
         message_strings: strings,

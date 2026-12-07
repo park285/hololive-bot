@@ -34,6 +34,54 @@ impl ReplyOutboxWriter for ReplyOutboxRepository {
     }
 }
 
+pub type OutboxWriteObserver =
+    Arc<dyn Fn(Result<ReplyInsertOutcome, &DurabilityError>) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ObservedReplyOutbox {
+    inner: ReplyOutboxRepository,
+    on_write: Option<OutboxWriteObserver>,
+}
+
+impl ObservedReplyOutbox {
+    pub const fn new(inner: ReplyOutboxRepository) -> Self {
+        Self {
+            inner,
+            on_write: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_observer(inner: ReplyOutboxRepository, observer: OutboxWriteObserver) -> Self {
+        Self {
+            inner,
+            on_write: Some(observer),
+        }
+    }
+}
+
+impl From<ReplyOutboxRepository> for ObservedReplyOutbox {
+    fn from(inner: ReplyOutboxRepository) -> Self {
+        Self::new(inner)
+    }
+}
+
+impl ReplyOutboxWriter for ObservedReplyOutbox {
+    async fn record_reply(
+        &self,
+        entry: &ReplyOutboxEntry,
+    ) -> Result<ReplyInsertOutcome, DurabilityError> {
+        let outcome = self.inner.insert(entry).await;
+        if let Some(observer) = &self.on_write {
+            match &outcome {
+                Ok(inserted) => observer(Ok(*inserted)),
+                Err(error) => observer(Err(error)),
+            }
+        }
+        outcome
+    }
+}
+
 pub trait RoomChatLookup: Send + Sync {
     fn open_chat(&self, room_id: &str) -> impl Future<Output = bool> + Send;
 }
