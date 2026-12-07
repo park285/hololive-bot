@@ -17,6 +17,10 @@ pub enum CommandExecutionStatus {
     OutcomeUnknown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown command execution status")]
+pub struct ParseCommandExecutionStatusError;
+
 impl CommandExecutionStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -26,8 +30,12 @@ impl CommandExecutionStatus {
             Self::OutcomeUnknown => "outcome_unknown",
         }
     }
+}
 
-    fn parse(value: &str) -> Option<Self> {
+impl std::str::FromStr for CommandExecutionStatus {
+    type Err = ParseCommandExecutionStatusError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         [
             Self::Claimed,
             Self::Succeeded,
@@ -36,6 +44,7 @@ impl CommandExecutionStatus {
         ]
         .into_iter()
         .find(|status| status.as_str() == value)
+        .ok_or(ParseCommandExecutionStatusError)
     }
 }
 
@@ -171,7 +180,7 @@ impl CommandExecutionRepository {
 
 fn state_row(row: &rusqlite::Row<'_>) -> Result<CommandExecutionState, rusqlite::Error> {
     let status: String = row.get(0)?;
-    let status = CommandExecutionStatus::parse(&status).ok_or_else(|| {
+    let status = status.parse().map_err(|_| {
         rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(UnknownStatus(status)))
     })?;
     Ok(CommandExecutionState {

@@ -342,10 +342,10 @@ fn chat_ids_must_be_canonical_signed_64_bit_integers() {
 
 #[test]
 fn modes_parse_case_and_space_insensitively() {
-    assert_eq!(Mode::parse(" Whitelist "), Some(Mode::Whitelist));
-    assert_eq!(Mode::parse("BLACKLIST"), Some(Mode::Blacklist));
-    assert_eq!(Mode::parse(""), None);
-    assert_eq!(Mode::parse("unknown"), None);
+    assert_eq!(" Whitelist ".parse(), Ok(Mode::Whitelist));
+    assert_eq!("BLACKLIST".parse(), Ok(Mode::Blacklist));
+    assert!("".parse::<Mode>().is_err());
+    assert!("unknown".parse::<Mode>().is_err());
 }
 
 fn env(vars: &[(&str, &str)]) -> Env {

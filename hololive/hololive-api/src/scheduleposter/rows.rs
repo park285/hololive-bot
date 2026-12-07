@@ -211,7 +211,7 @@ fn list(columns: &Columns<'_>, index: usize) -> Result<Vec<String>, Error> {
 }
 
 fn status(columns: &Columns<'_>, index: usize) -> Result<RowStatus, Error> {
-    columns.parsed(index, RowStatus::parse)
+    columns.parsed(index)
 }
 
 pub(super) fn week(start: Option<Date>, end: Option<Date>) -> Result<Option<Week>, Error> {

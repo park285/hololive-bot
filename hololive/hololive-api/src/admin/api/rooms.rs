@@ -145,7 +145,7 @@ async fn joined(api: &Api) -> Reply {
 }
 
 fn parse_mode(raw: &str) -> Result<Mode, Reply> {
-    Mode::parse(raw).ok_or_else(|| {
+    raw.parse().map_err(|_| {
         tracing::warn!(mode = raw, "Invalid ACL mode");
         reply::bad_request("invalid ACL mode")
     })

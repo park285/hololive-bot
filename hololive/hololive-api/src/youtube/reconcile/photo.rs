@@ -26,6 +26,10 @@ pub enum PhotoKind {
     Banner,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown photo kind")]
+pub struct ParsePhotoKindError;
+
 impl PhotoKind {
     pub const ALL: [Self; 2] = [Self::Avatar, Self::Banner];
 
@@ -35,9 +39,16 @@ impl PhotoKind {
             Self::Banner => "banner",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.label() == label)
+impl std::str::FromStr for PhotoKind {
+    type Err = ParsePhotoKindError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.label() == label)
+            .ok_or(ParsePhotoKindError)
     }
 }
 

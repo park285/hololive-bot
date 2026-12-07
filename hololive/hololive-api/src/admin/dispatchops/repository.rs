@@ -68,7 +68,7 @@ fn delivery(row: &Row) -> Result<GroupItem, Error> {
         id: id.clone(),
     };
     Ok(GroupItem {
-        id: DeliveryId::parse(&id)?,
+        id: id.parse()?,
         delivery,
         updated_at,
     })

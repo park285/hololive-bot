@@ -158,7 +158,7 @@ struct Posters<'a> {
 
 async fn list(store: &Store, call: &Call) -> Reply {
     let query = call.query();
-    let status = ReviewStatus::parse(query.get("status"));
+    let status = query.get("status").parse::<ReviewStatus>().ok();
     let Some(status) = status.filter(|_| query.valid && query.values("status").count() == 1) else {
         return reply::bad_request("status must be one review status");
     };

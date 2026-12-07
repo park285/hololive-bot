@@ -26,7 +26,7 @@ fn requeue(targets: Vec<Revision>) -> RequeueRequest {
 }
 
 fn id(raw: &str) -> DeliveryId {
-    DeliveryId::parse(raw).expect("id")
+    raw.parse().expect("id")
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn ids_are_canonical_positive_integers() {
         "1.0",
         "9223372036854775808",
     ] {
-        assert!(invalid(&DeliveryId::parse(raw)), "{raw:?}");
+        assert!(invalid(&raw.parse::<DeliveryId>()), "{raw:?}");
     }
 }
 

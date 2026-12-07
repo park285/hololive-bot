@@ -161,7 +161,7 @@ impl Sample {
                 tz: row.tz.clone(),
                 ..Row::new(
                     date(&row.date),
-                    RowStatus::parse(&row.status).expect("status"),
+                    row.status.parse().expect("status"),
                     &row.text,
                 )
             })

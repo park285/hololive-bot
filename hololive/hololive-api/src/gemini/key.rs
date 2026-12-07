@@ -13,16 +13,25 @@ const API_KEY_CHARS: std::ops::RangeInclusive<usize> = 20..=256;
 #[derive(Clone, PartialEq, Eq)]
 pub struct ApiKey(Zeroizing<String>);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid gemini api key")]
+pub struct ParseApiKeyError;
+
 impl ApiKey {
-    pub fn parse(raw: &str) -> Option<Self> {
+    pub(super) fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for ApiKey {
+    type Err = ParseApiKeyError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
         let key = raw.trim();
         let allowed = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-');
         (API_KEY_CHARS.contains(&key.len()) && key.bytes().all(allowed))
             .then(|| Self(Zeroizing::new(key.to_owned())))
-    }
-
-    pub(super) fn expose(&self) -> &str {
-        &self.0
+            .ok_or(ParseApiKeyError)
     }
 }
 
@@ -81,5 +90,5 @@ pub fn load_api_key(path: &Path) -> Result<ApiKey, KeyError> {
         .read_to_end(&mut raw)
         .map_err(|_| KeyError::Read)?;
     let text = std::str::from_utf8(&raw).map_err(|_| KeyError::Format)?;
-    ApiKey::parse(text).ok_or(KeyError::Format)
+    text.parse().map_err(|_| KeyError::Format)
 }

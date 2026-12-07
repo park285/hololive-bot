@@ -21,9 +21,9 @@ impl Settings {
         let enabled = enabled(env)?;
         let mode = match text(env, MODE)? {
             None => Mode::Whitelist,
-            Some(raw) => {
-                Mode::parse(&raw).ok_or_else(|| Failure::new(format!("invalid {MODE}: {raw:?}")))?
-            }
+            Some(raw) => raw
+                .parse()
+                .map_err(|_| Failure::new(format!("invalid {MODE}: {raw:?}")))?,
         };
         if rooms.is_empty() {
             return Err(Failure::new(format!("{ROOMS} is required")));
