@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **Rust 캐시·singleflight·세대 펜스를 공용 `iris-shared-cache` `0.1.0`으로 통합 및 최적화:** `hololive-render`(`draw/text.rs`), `hololive-shared`(`kakaoroom.rs`, `template/store.rs`), `hololive-api`(`bot/render/{cache,calendar,calendar/flight,generation,schedule,schedule/flight,variant}.rs`, `bot/thumbnails.rs`, `bot/thumbnails/cache.rs`)의 수동 LRU·O(n) 축출·단일 쓰기 락 캐시·singleflight·세대 커밋 펜스를 `SieveCache`·`ConcurrentSieveCache`·`SingleFlight`·`Generations`로 통합했습니다. 운영 `hololive-api`·`hololive-alarm-worker`는 아직 Go 바이너리라 운영 동작은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
 - **크레이트 의존성(`iris-shared-h3`·`iris-shared-healthprobe`·`iris-client-rs` `0.3.0`, `iris-shared-logging` `0.2.1`) 동기화 및 적대적 리뷰 결함 수정:**
   - `hololive-alarm-worker` 원장의 `quarantine_stale_sending.sql` 단위/전원 잠금·stale 재검사, `claim_due.sql` 혼합 상태 단위 차단, `handoff_claim_due.sql` 0건 `'sent'` 단위 종결(`chk_alarm_send_unit_handoff_shape` 보존), `mark_sent.sql`/`repository_terminal_*.sql` all-or-nothing 검증, `release_leased`·`prepare_request`·`begin_request`의 `unique_ids` 중복 차단을 적용했습니다.
   - `hololive-api` YouTube retention의 `RetentionBudget`·`Error::Stopping { partial }`·`Tick::windows` 협조적 취소, `acquire_slot` 취소 시 `slot_wait` 메트릭 무조건 기록, `Fault::Stopping` 시 기존 `retention_failed` 보존을 반영하고, `hololive-collector` `RunOutcome::CallbackCompleted => None`을 정리했습니다.

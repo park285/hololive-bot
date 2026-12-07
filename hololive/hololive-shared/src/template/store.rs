@@ -1,7 +1,9 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cache::concurrent::ConcurrentSieveCache;
+use cache::sieve::Limits;
 use minijinja::Value;
 use minijinja::value::Serde;
 
@@ -104,59 +106,19 @@ fn column<'a, T: postgres::FromSql<'a>>(row: &'a Row, index: usize) -> Result<T,
         .map_err(|source| query(postgres::Error::Db(source)))
 }
 
-#[derive(Debug)]
-struct Entry {
-    template: Arc<Compiled>,
-    stored: u64,
-}
-
-#[derive(Debug, Default)]
-struct Cache {
-    entries: HashMap<Revision, Entry>,
-    clock: u64,
-}
-
-impl Cache {
-    fn get(&self, revision: &Revision) -> Option<Arc<Compiled>> {
-        self.entries
-            .get(revision)
-            .map(|entry| Arc::clone(&entry.template))
-    }
-
-    fn insert(&mut self, revision: Revision, template: Arc<Compiled>) {
-        if !self.entries.contains_key(&revision) && self.entries.len() >= CACHE_CAPACITY {
-            self.evict_oldest();
-        }
-        self.clock += 1;
-        let stored = self.clock;
-        self.entries.insert(revision, Entry { template, stored });
-    }
-
-    fn evict_oldest(&mut self) {
-        let oldest = self
-            .entries
-            .iter()
-            .min_by_key(|(_, entry)| entry.stored)
-            .map(|(revision, _)| revision.clone());
-        if let Some(oldest) = oldest {
-            self.entries.remove(&oldest);
-        }
-    }
-}
-
 type Lookups = HashMap<Selector, Result<Arc<Compiled>, Error>>;
 
 #[derive(Debug)]
 pub struct Renderer {
     pool: Pool,
-    cache: Mutex<Cache>,
+    cache: ConcurrentSieveCache<Revision, Arc<Compiled>>,
 }
 
 impl Renderer {
     pub fn new(pool: Pool) -> Self {
         Self {
             pool,
-            cache: Mutex::new(Cache::default()),
+            cache: ConcurrentSieveCache::new(Limits::entries(CACHE_CAPACITY)),
         }
     }
 
@@ -266,9 +228,8 @@ impl Renderer {
         lease: &Lease,
         mut revision: Revision,
     ) -> Result<Option<Arc<Compiled>>, Error> {
-        let cached = self.cache().get(&revision);
-        if cached.is_some() {
-            return Ok(cached);
+        if let Some(cached) = self.cache.get_cloned(&revision) {
+            return Ok(Some(cached));
         }
         let Some(row) = lease
             .query_opt(
@@ -286,12 +247,8 @@ impl Renderer {
             key: revision.key,
             source: Arc::new(source),
         })?);
-        self.cache().insert(revision, Arc::clone(&template));
+        let _ = self.cache.insert(revision, Arc::clone(&template));
         Ok(Some(template))
-    }
-
-    fn cache(&self) -> MutexGuard<'_, Cache> {
-        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

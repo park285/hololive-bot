@@ -1,11 +1,10 @@
-use std::collections::HashMap;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use bytes::Bytes;
+use cache::flight::{FlightError, FlightOptions, FlightOutcome, SingleFlight};
 use hololive_render::schedulecard::{self, Template};
 use hololive_shared::member::Member;
 use hololive_shared::panicguard;
-use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::{CardInput, Inner, ScheduleError, ScheduleKey, card, validate_album};
@@ -16,8 +15,6 @@ use crate::bot::render::photos::{FETCH_BUDGET, Fetched};
 use crate::bot::render::record;
 use crate::scheduleposter::PublishedSchedule;
 
-type Shared = Option<Result<Done, ScheduleError>>;
-
 #[derive(Clone, Debug)]
 pub(in crate::bot::render) struct Done {
     pages: Album,
@@ -25,10 +22,7 @@ pub(in crate::bot::render) struct Done {
     stored: bool,
 }
 
-#[derive(Default)]
-pub(in crate::bot::render) struct Flights {
-    calls: HashMap<String, watch::Receiver<Shared>>,
-}
+pub(super) type Flights = SingleFlight<String, Result<Done, ScheduleError>>;
 
 #[derive(Clone)]
 pub(in crate::bot::render) struct Job {
@@ -73,26 +67,24 @@ fn draw_error(error: schedulecard::RenderError) -> ScheduleError {
     }
 }
 
-async fn wait(
-    mut rx: watch::Receiver<Shared>,
-    template: Template,
-    deadline: Option<Instant>,
-) -> Result<Done, ScheduleError> {
-    let received = rx.wait_for(Option::is_some);
-    let value = match (template, deadline) {
-        (Template::Orbit, Some(deadline)) => {
-            let now = Instant::now();
-            let until = now + deadline.saturating_duration_since(now) * 3 / 4;
-            tokio::time::timeout_at(until, received)
-                .await
-                .map_err(|_| ScheduleError::Budget)?
-        }
-        _ => received.await,
-    };
-    value
-        .map_err(|_| ScheduleError::Abandoned)?
-        .clone()
-        .unwrap_or(Err(ScheduleError::Abandoned))
+const fn flight_error(error: FlightError) -> ScheduleError {
+    match error {
+        FlightError::TimedOut => ScheduleError::Budget,
+        FlightError::Panicked => ScheduleError::Panicked,
+        FlightError::Abandoned => ScheduleError::Abandoned,
+    }
+}
+
+fn flight_options(template: Template, deadline: Option<Instant>) -> FlightOptions {
+    let options = FlightOptions::detach();
+    if template == Template::Orbit
+        && let Some(deadline) = deadline
+    {
+        let now = Instant::now();
+        let until = now + deadline.saturating_duration_since(now) * 3 / 4;
+        return options.with_deadline(until);
+    }
+    options
 }
 
 impl Inner {
@@ -116,41 +108,34 @@ impl Inner {
             self.record(path, Outcome::Hit, started);
             return Ok((pages, false));
         }
-        let template = job.key.template;
-        let (rx, leader) = self.join(job);
-        match wait(rx, template, deadline).await {
-            Ok(done) => {
-                self.record(path, outcome(!leader, done.rendered), started);
+        let options = flight_options(job.key.template, deadline);
+        let text = job.key.text();
+        let inner = Arc::clone(self);
+        let waited = self
+            .flights
+            .run(text, options, move || async move { inner.run(&job).await })
+            .await;
+        match waited {
+            Ok(FlightOutcome {
+                value: Ok(done),
+                coalesced,
+            }) => {
+                let leader = !coalesced;
+                self.record(path, outcome(coalesced, done.rendered), started);
                 let pages = if prewarm { Vec::new() } else { done.pages };
                 Ok((pages, done.stored && leader))
             }
-            Err(error) => {
+            Ok(FlightOutcome {
+                value: Err(error), ..
+            }) => {
                 self.record(path, Outcome::Error, started);
                 Err(error)
             }
+            Err(error) => {
+                self.record(path, Outcome::Error, started);
+                Err(flight_error(error))
+            }
         }
-    }
-
-    fn join(self: &Arc<Self>, job: Job) -> (watch::Receiver<Shared>, bool) {
-        let text = job.key.text();
-        let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(rx) = flights.calls.get(&text) {
-            return (rx.clone(), false);
-        }
-        let (tx, rx) = watch::channel(None);
-        flights.calls.insert(text.clone(), rx.clone());
-        let inner = Arc::clone(self);
-        tokio::spawn(async move {
-            let result = inner.run(&job).await;
-            inner
-                .flights
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .calls
-                .remove(&text);
-            tx.send_replace(Some(result));
-        });
-        (rx, true)
     }
 
     async fn run(&self, job: &Job) -> Result<Done, ScheduleError> {

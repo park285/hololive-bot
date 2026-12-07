@@ -868,6 +868,7 @@ dependencies = [
  "icu_casemap",
  "icu_normalizer",
  "iris-client-rs",
+ "iris-shared-cache",
  "iris-shared-envutil",
  "iris-shared-h3",
  "iris-shared-healthprobe",
@@ -974,6 +975,7 @@ version = "0.1.0"
 dependencies = [
  "icu_normalizer",
  "image-webp",
+ "iris-shared-cache",
  "jpeg-encoder",
  "png",
  "skrifa",
@@ -1003,6 +1005,7 @@ dependencies = [
  "hyper-util",
  "icu_normalizer",
  "iris-client-rs",
+ "iris-shared-cache",
  "iris-shared-envutil",
  "iris-shared-h3",
  "iris-shared-httputil",
@@ -1337,6 +1340,15 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "iris-shared-cache"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1c8882b9bd4710dfa609bd5390e1712e38878d4542178b7dc3215b76606a06b"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]
