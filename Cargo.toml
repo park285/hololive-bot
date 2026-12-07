@@ -31,8 +31,8 @@ aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-
 base64 = "0.23.1"
 bytes = "1.12.2"
 flate2 = "1.1.11"
-getrandom = "0.4.3"
-redis = { version = "1.8.3", default-features = false, features = ["connection-manager", "script", "tokio-rustls-comp"] }
+getrandom = "0.4.4"
+redis = { version = "1.8.4", default-features = false, features = ["connection-manager", "script", "tokio-rustls-comp"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "http2", "rustls-no-provider"] }
 time = "0.3.55"
 hmac = "0.13.0"
@@ -42,7 +42,7 @@ httpdate = "1.0.3"
 icu_casemap = "2.4.0"
 icu_normalizer = "2.4.0"
 image-webp = "0.2.5"
-jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
 jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 hyper = { version = "1.13.0", default-features = false }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
@@ -59,11 +59,11 @@ png = "0.18.1"
 postgres-protocol = "0.6.13"
 regex = "1.13.2"
 rustix = { version = "1.1.6", default-features = false, features = ["std"] }
-rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
+rcgen = { version = "0.14.11", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 rustls-platform-verifier = "0.7.1"
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 sha2 = "0.11.3"
 signal-hook = "0.4.6"
 skrifa = "0.50.0"
