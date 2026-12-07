@@ -135,8 +135,9 @@ async fn community_payloads_must_agree_with_the_stored_post() {
     let mut shifted = community_post(&stored, "post-1");
     let mut renamed = community_post(&stored, "post-1");
     if let Payload::CommunityPost(payload) = &mut shifted.payload {
-        payload.published_at =
-            hololive_shared::rfc3339::Timestamp::parse("2026-04-10T10:11:12+09:00");
+        payload.published_at = "2026-04-10T10:11:12+09:00"
+            .parse::<hololive_shared::rfc3339::Timestamp>()
+            .ok();
     }
     if let Payload::CommunityPost(payload) = &mut renamed.payload {
         payload.canonical_post_id = "community:post-other".to_owned();

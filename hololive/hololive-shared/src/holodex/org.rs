@@ -1,4 +1,5 @@
 use std::fmt;
+use std::str::FromStr;
 
 use thiserror::Error;
 
@@ -19,8 +20,10 @@ const ALL_TARGETS: [Org; 4] = [Org::Hololive, Org::VSpo, Org::Stellive, Org::Ind
 #[error("invalid stream org parameter: {0}")]
 pub struct InvalidOrg(pub String);
 
-impl Org {
-    pub fn parse(text: &str) -> Result<Self, InvalidOrg> {
+impl FromStr for Org {
+    type Err = InvalidOrg;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
         match normalize(text).as_str() {
             "" | "holo" | "hololive" => Ok(Self::Hololive),
             "vspo" => Ok(Self::VSpo),
@@ -30,7 +33,9 @@ impl Org {
             _ => Err(InvalidOrg(text.trim().to_owned())),
         }
     }
+}
 
+impl Org {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Hololive => "Hololive",

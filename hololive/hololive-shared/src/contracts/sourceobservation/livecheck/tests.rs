@@ -3,7 +3,7 @@ use serde::Deserialize;
 use super::{
     ChannelLiveCheckOutcome, ChannelLiveCheckV1, LiveCheckUnknownReason, VideoLiveCheckV1,
 };
-use crate::rfc3339::{Timestamp, format};
+use crate::rfc3339::format;
 
 const VIDEOS: &str = include_str!("testdata/videos.jsonl");
 const CHANNELS: &str = include_str!("testdata/channels.jsonl");
@@ -49,7 +49,7 @@ fn video_lifecycle_helpers_match_go() {
             is_live_now: row.is_live_now,
             ended_at: row
                 .ended
-                .then(|| Timestamp::parse("2026-04-09T12:00:00+09:00").expect("fixture")),
+                .then(|| "2026-04-09T12:00:00+09:00".parse().expect("fixture")),
             ..VideoLiveCheckV1::default()
         };
         let got = VideoVerdict {

@@ -1,5 +1,6 @@
 use std::fmt;
 use std::path::Path;
+use std::str::FromStr;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -148,10 +149,6 @@ impl ErrorCode {
         }
     }
 
-    pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|code| code.as_str() == text)
-    }
-
     const fn state(failure: Option<Self>) -> &'static str {
         match failure {
             None => "connected",
@@ -159,6 +156,21 @@ impl ErrorCode {
             Some(Self::RateLimited) => "rate_limited",
             Some(_) => "error",
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown X spaces error code")]
+pub struct ParseErrorCodeError;
+
+impl FromStr for ErrorCode {
+    type Err = ParseErrorCodeError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|code| code.as_str() == text)
+            .ok_or(ParseErrorCodeError)
     }
 }
 

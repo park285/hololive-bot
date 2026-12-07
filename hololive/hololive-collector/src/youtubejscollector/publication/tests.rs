@@ -16,7 +16,7 @@ struct Row {
 
 #[test]
 fn classification_matches_the_go_recording() {
-    let checked_at = Timestamp::parse("2026-08-14T01:30:00Z").expect("checked at");
+    let checked_at: Timestamp = "2026-08-14T01:30:00Z".parse().expect("checked at");
     let mut count = 0;
     for line in GOLDEN.lines() {
         let row: Row = serde_json::from_str(line).expect("row");

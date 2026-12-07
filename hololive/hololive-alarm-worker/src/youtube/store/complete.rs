@@ -48,7 +48,7 @@ pub(super) async fn mark_alarms_sent(
         .await?;
     let mut marks: HashMap<(OutboxKind, String), SystemTime> = HashMap::new();
     for row in &rows {
-        let kind = parsed(row, 0, "outbox kind", OutboxKind::parse)?;
+        let kind: OutboxKind = parsed(row, 0, "outbox kind")?;
         let content_id: String = column(row, 1)?;
         let canonical_id = logical_id(kind, content_id.trim())?;
         marks.insert((kind, canonical_id), canonical(sent_at));

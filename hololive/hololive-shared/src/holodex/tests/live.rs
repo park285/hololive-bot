@@ -3,7 +3,6 @@ use std::sync::Arc;
 use super::server::{Reply, serve};
 use crate::holodex::live::map_live_status;
 use crate::holodex::{Channel, Client, Config, Stream};
-use crate::rfc3339::Timestamp;
 use crate::secret::Secret;
 
 const BODY: &str = r#"[
@@ -59,8 +58,8 @@ fn live_status_maps_and_filters_streams_like_go() {
             channel_id: "UCholo".to_owned(),
             channel_name: "Holo Member".to_owned(),
             status: "live".to_owned(),
-            start_scheduled: Timestamp::parse("2026-12-05T10:00:00Z"),
-            start_actual: Timestamp::parse("2026-12-05T10:01:02.5+09:00"),
+            start_scheduled: "2026-12-05T10:00:00Z".parse().ok(),
+            start_actual: "2026-12-05T10:01:02.5+09:00".parse().ok(),
             duration: Some(0),
             thumbnail: "https://i.ytimg.com/vi/live1/mqdefault.jpg".to_owned(),
             link: "https://www.youtube.com/watch?v=live1".to_owned(),

@@ -82,9 +82,9 @@ fn seed_body(seeds: &[Seed], key: TemplateKey, format: Format) -> &str {
 fn every_template_key_has_both_seed_variants() {
     let seeds = seeds();
     for key in TemplateKey::ALL {
-        assert_eq!(TemplateKey::parse(key.as_str()), Some(key));
+        assert_eq!(key.as_str().parse::<TemplateKey>(), Ok(key));
         for format in Format::ALL {
-            assert_eq!(Format::parse(format.as_str()), Some(format));
+            assert_eq!(format.as_str().parse::<Format>(), Ok(format));
             seed_body(&seeds, key, format);
         }
     }
@@ -103,7 +103,7 @@ fn converter_reproduces_migrated_seed_bodies() {
 #[test]
 fn migrated_seed_bodies_validate() {
     for seed in seeds() {
-        let key = TemplateKey::parse(&seed.key).expect("seed key");
+        let key: TemplateKey = seed.key.parse().expect("seed key");
         validate(key, &seed.body)
             .unwrap_or_else(|error| panic!("{} {}: {error}", seed.key, seed.format));
     }
@@ -113,7 +113,7 @@ fn migrated_seed_bodies_validate() {
 fn migrated_seeds_render_go_outputs_byte_for_byte() {
     let seeds = seeds();
     for vector in vectors() {
-        let key = TemplateKey::parse(&vector.key).expect("vector key");
+        let key: TemplateKey = vector.key.parse().expect("vector key");
         let context = context(key, vector.context);
         for (format, expected) in [
             (Format::Plain, &vector.plain),

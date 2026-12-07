@@ -68,19 +68,22 @@ fn downgrade_capable_ssl_modes_are_rejected() {
 
 #[test]
 fn query_exec_mode_accepts_only_cache_statement() {
-    assert_eq!(QueryExecMode::parse(""), Ok(QueryExecMode::CacheStatement));
     assert_eq!(
-        QueryExecMode::parse(" Cache_Statement "),
+        "".parse::<QueryExecMode>(),
+        Ok(QueryExecMode::CacheStatement)
+    );
+    assert_eq!(
+        " Cache_Statement ".parse::<QueryExecMode>(),
         Ok(QueryExecMode::CacheStatement)
     );
     for mode in ["cache_describe", "describe_exec", "exec", "simple_protocol"] {
         assert_eq!(
-            QueryExecMode::parse(mode),
+            mode.parse::<QueryExecMode>(),
             Err(ConfigError::QueryExecModeUnsupported(mode))
         );
     }
     assert_eq!(
-        QueryExecMode::parse("prepared"),
+        "prepared".parse::<QueryExecMode>(),
         Err(ConfigError::QueryExecModeInvalid)
     );
 }

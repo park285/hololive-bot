@@ -238,7 +238,7 @@ fn at_hint(retry: &RetryWire) -> Result<RetryHint, CollectError> {
     if retry.after_ms != 0 || retry.at.is_empty() {
         return Err(protocol_mismatch("youtube.js helper at retry is invalid"));
     }
-    let at = Timestamp::parse(&retry.at).ok_or_else(|| {
+    let at = retry.at.parse::<Timestamp>().ok().ok_or_else(|| {
         protocol_mismatch(format!(
             "youtube.js helper at retry is invalid: {:?} is not an RFC 3339 timestamp",
             retry.at

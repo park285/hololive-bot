@@ -1,4 +1,5 @@
 use std::fmt;
+use std::str::FromStr;
 
 mod context;
 mod convert;
@@ -110,9 +111,20 @@ impl TemplateKey {
             Self::CelebrationAnniversary => "CELEBRATION_ANNIVERSARY",
         }
     }
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|key| key.as_str() == value)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown template key")]
+pub struct ParseTemplateKeyError;
+
+impl FromStr for TemplateKey {
+    type Err = ParseTemplateKeyError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|key| key.as_str() == value)
+            .ok_or(ParseTemplateKeyError)
     }
 }
 
@@ -137,11 +149,20 @@ impl Format {
             Self::RichText => "richtext",
         }
     }
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown template format")]
+pub struct ParseFormatError;
+
+impl FromStr for Format {
+    type Err = ParseFormatError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::ALL
             .into_iter()
             .find(|format| format.as_str() == value)
+            .ok_or(ParseFormatError)
     }
 }
 

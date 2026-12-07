@@ -95,7 +95,9 @@ fn oversized_keys_fall_back_to_digests_like_go() {
         stream: Some(Stream {
             id: "s".repeat(600),
             channel_id: "UCx".to_owned(),
-            start_scheduled: hololive_shared::rfc3339::Timestamp::parse("2026-05-12T03:00:42.5Z"),
+            start_scheduled: "2026-05-12T03:00:42.5Z"
+                .parse::<hololive_shared::rfc3339::Timestamp>()
+                .ok(),
             ..Stream::default()
         }),
         minutes_until: 5,

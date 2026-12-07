@@ -415,8 +415,9 @@ async fn short_payloads_must_agree_with_the_stored_video() {
     let mut shifted = new_short(&short, "short-1");
     let mut renamed = new_short(&short, "short-1");
     if let Payload::NewShort(payload) = &mut shifted.payload {
-        payload.fields.published_at =
-            hololive_shared::rfc3339::Timestamp::parse("2026-04-10T10:11:12+09:00");
+        payload.fields.published_at = "2026-04-10T10:11:12+09:00"
+            .parse::<hololive_shared::rfc3339::Timestamp>()
+            .ok();
     }
     if let Payload::NewShort(payload) = &mut renamed.payload {
         payload.canonical_post_id = "short:short-other".to_owned();

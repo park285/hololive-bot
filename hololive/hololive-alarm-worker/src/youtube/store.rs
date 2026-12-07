@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::str::FromStr;
 use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::contracts::youtube::OutboxKind;
@@ -132,16 +133,9 @@ fn column<'a, T: FromSql<'a>>(row: &'a Row, index: usize) -> Result<T, StoreErro
         .map_err(|error| StoreError::Db(postgres::Error::Db(error)))
 }
 
-type Parser<T> = fn(&str) -> Option<T>;
-
-fn parsed<T>(
-    row: &Row,
-    index: usize,
-    name: &'static str,
-    parse: Parser<T>,
-) -> Result<T, StoreError> {
+fn parsed<T: FromStr>(row: &Row, index: usize, name: &'static str) -> Result<T, StoreError> {
     let text: String = column(row, index)?;
-    parse(&text).ok_or(StoreError::Decode {
+    text.parse::<T>().map_err(|_| StoreError::Decode {
         column: name,
         value: text,
     })
@@ -189,9 +183,7 @@ impl Delivery {
             id: column(row, 0)?,
             outbox_id: column(row, 1)?,
             room_id: column(row, 2)?,
-            status: parsed(row, 3, "delivery status", |s| {
-                s.parse::<DeliveryStatus>().ok()
-            })?,
+            status: parsed(row, 3, "delivery status")?,
             attempt_count: column(row, 4)?,
             next_attempt_at: column(row, 5)?,
             created_at: column(row, 6)?,
@@ -224,11 +216,11 @@ impl Outbox {
     fn decode(row: &Row) -> Result<Self, StoreError> {
         Ok(Self {
             id: column(row, 0)?,
-            kind: parsed(row, 1, "outbox kind", OutboxKind::parse)?,
+            kind: parsed(row, 1, "outbox kind")?,
             channel_id: column(row, 2)?,
             content_id: column(row, 3)?,
             payload: column(row, 4)?,
-            status: parsed(row, 5, "outbox status", |s| s.parse::<OutboxStatus>().ok())?,
+            status: parsed(row, 5, "outbox status")?,
             attempt_count: column(row, 6)?,
             next_attempt_at: column(row, 7)?,
             created_at: column(row, 8)?,
@@ -253,7 +245,7 @@ impl Member {
     fn decode(row: &Row) -> Result<Self, StoreError> {
         Ok(Self {
             delivery: Delivery::decode(row)?,
-            kind: parsed(row, 12, "outbox kind", OutboxKind::parse)?,
+            kind: parsed(row, 12, "outbox kind")?,
             content_id: column(row, 14)?,
             payload: column(row, 15)?,
             outbox_created_at: column(row, 16)?,

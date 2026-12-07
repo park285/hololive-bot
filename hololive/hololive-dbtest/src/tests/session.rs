@@ -60,7 +60,7 @@ async fn zero_or_missing_settings_leave_the_session_untouched() {
 async fn ledger_ensure_creates_the_compatible_table_idempotently() {
     let database = TestDatabase::blank().await;
     let lease = database.pool().acquire().await.expect("lease");
-    let table = LedgerTable::parse("public.schema_migrations").expect("table");
+    let table: LedgerTable = "public.schema_migrations".parse().expect("table");
     table.ensure(&lease).await.expect("create");
     table.ensure(&lease).await.expect("idempotent");
     let columns: String = lease

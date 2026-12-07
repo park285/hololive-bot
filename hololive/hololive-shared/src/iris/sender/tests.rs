@@ -24,10 +24,10 @@ async fn send_through(client: Client, route: Route) -> Result<String, SendError>
 #[test]
 fn routes_round_trip_through_their_stored_names() {
     for route in [Route::Text, Route::RichText] {
-        assert_eq!(Route::parse(route.as_str()), Some(route));
+        assert_eq!(route.as_str().parse::<Route>(), Ok(route));
     }
-    assert_eq!(Route::parse("image"), None);
-    assert_eq!(Route::parse("Text"), None);
+    assert!("image".parse::<Route>().is_err());
+    assert!("Text".parse::<Route>().is_err());
 }
 
 #[test]

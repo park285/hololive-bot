@@ -48,7 +48,9 @@ pub fn parse_published_at(value: &str) -> Option<Timestamp> {
     if cleaned.is_empty() {
         return None;
     }
-    Timestamp::parse(cleaned)
+    cleaned
+        .parse::<Timestamp>()
+        .ok()
         .or_else(|| Timestamp::parse_compact_zone(cleaned))
         .map(Timestamp::utc)
 }

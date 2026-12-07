@@ -115,9 +115,9 @@ fn instant(value: &str) -> Result<Option<Timestamp>, InvalidTime> {
     if text.is_empty() {
         return Ok(None);
     }
-    Timestamp::parse(text)
+    text.parse::<Timestamp>()
         .map(|at| Some(at.utc()))
-        .ok_or(InvalidTime)
+        .map_err(|_| InvalidTime)
 }
 
 fn live_status(raw: &str) -> Option<&'static str> {

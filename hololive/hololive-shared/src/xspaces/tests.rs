@@ -101,10 +101,10 @@ fn cookies_reject_bad_values() {
 #[test]
 fn error_codes_round_trip() {
     for code in ErrorCode::ALL {
-        assert_eq!(ErrorCode::parse(code.as_str()), Some(code));
+        assert_eq!(code.as_str().parse::<ErrorCode>(), Ok(code));
     }
-    assert_eq!(ErrorCode::parse("auth_token=secret"), None);
-    assert_eq!(ErrorCode::parse(""), None);
+    assert!("auth_token=secret".parse::<ErrorCode>().is_err());
+    assert!("".parse::<ErrorCode>().is_err());
 }
 
 #[test]

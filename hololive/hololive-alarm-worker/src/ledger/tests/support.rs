@@ -80,7 +80,7 @@ impl Fixture {
 }
 
 pub(super) fn at(text: &str) -> Timestamp {
-    Timestamp::parse(text).expect("fixture timestamp")
+    text.parse().expect("fixture timestamp")
 }
 
 pub(super) fn broadcast(video: &str, minutes: i64, title: &str) -> Event {

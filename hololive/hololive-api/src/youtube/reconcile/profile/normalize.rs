@@ -81,7 +81,10 @@ pub(super) fn joined_date(raw: &str) -> Option<String> {
     }
     date_only(trimmed)
         .or_else(|| {
-            Timestamp::parse(trimmed).map(|at| at.get().to_offset(time::UtcOffset::UTC).date())
+            trimmed
+                .parse::<Timestamp>()
+                .ok()
+                .map(|at| at.get().to_offset(time::UtcOffset::UTC).date())
         })
         .or_else(|| unix_date(trimmed))
         .map(format_date)

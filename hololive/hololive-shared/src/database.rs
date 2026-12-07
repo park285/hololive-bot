@@ -190,7 +190,10 @@ pub fn config(settings: &PostgresSettings) -> Result<Config, DatabaseError> {
         }
         parsed => parsed.map_err(DatabaseError::Invalid)?,
     };
-    QueryExecMode::parse(&settings.query_exec_mode).map_err(DatabaseError::Invalid)?;
+    settings
+        .query_exec_mode
+        .parse::<QueryExecMode>()
+        .map_err(DatabaseError::Invalid)?;
     let config = Config {
         endpoint,
         user: settings.user.clone(),

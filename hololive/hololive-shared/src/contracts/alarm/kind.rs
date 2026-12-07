@@ -1,4 +1,7 @@
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -33,12 +36,23 @@ impl AlarmKind {
         }
     }
 
-    pub fn parse(label: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.label() == label)
-    }
-
     pub const fn subscribable(self) -> bool {
         matches!(self, Self::Live | Self::Community | Self::Shorts)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("unknown alarm kind")]
+pub struct ParseAlarmKindError;
+
+impl FromStr for AlarmKind {
+    type Err = ParseAlarmKindError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.label() == label)
+            .ok_or(ParseAlarmKindError)
     }
 }
 

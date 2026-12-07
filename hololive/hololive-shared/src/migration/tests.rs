@@ -212,18 +212,18 @@ fn receipts_join_lines_without_a_trailing_newline() {
 
 #[test]
 fn ledger_tables_are_validated_and_quoted() {
-    let table = LedgerTable::parse(" public . schema_migrations ").expect("valid");
+    let table: LedgerTable = " public . schema_migrations ".parse().expect("valid");
     assert_eq!(
         crate::postgres::Fragment::text(&table),
         "\"public\".\"schema_migrations\""
     );
-    assert!(LedgerTable::parse("ledger_2").is_ok());
-    assert_eq!(LedgerTable::parse("  "), Err(LedgerTableError::Empty));
+    assert!("ledger_2".parse::<LedgerTable>().is_ok());
+    assert_eq!("  ".parse::<LedgerTable>(), Err(LedgerTableError::Empty));
     let long = "l".repeat(64);
     for bad in ["public.", "2ledger", "a\"b", "a b", "a-b", long.as_str()] {
         assert!(
             matches!(
-                LedgerTable::parse(bad),
+                bad.parse::<LedgerTable>(),
                 Err(LedgerTableError::InvalidPart { .. })
             ),
             "{bad}"
@@ -233,9 +233,13 @@ fn ledger_tables_are_validated_and_quoted() {
 
 #[test]
 fn ledger_tables_name_at_most_three_parts() {
-    assert!(LedgerTable::parse("hololive.public.schema_migrations").is_ok());
+    assert!(
+        "hololive.public.schema_migrations"
+            .parse::<LedgerTable>()
+            .is_ok()
+    );
     assert_eq!(
-        LedgerTable::parse("a.b.c.d"),
+        "a.b.c.d".parse::<LedgerTable>(),
         Err(LedgerTableError::TooManyParts("a.b.c.d".to_owned()))
     );
 }

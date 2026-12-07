@@ -92,7 +92,10 @@ fn format_seconds(at: OffsetDateTime) -> String {
 }
 
 fn parse_scheduled(raw: &str) -> Option<OffsetDateTime> {
-    Timestamp::parse(raw.trim()).map(|at| minute(at.get()))
+    raw.trim()
+        .parse::<Timestamp>()
+        .ok()
+        .map(|at| minute(at.get()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -466,7 +469,7 @@ fn marker(key: &str, value: Option<&str>, (window, now): (Duration, OffsetDateTi
     if data.notified_at.is_empty() {
         return Marker::Absent;
     }
-    let Some(notified_at) = Timestamp::parse(&data.notified_at) else {
+    let Ok(notified_at) = data.notified_at.parse::<Timestamp>() else {
         tracing::warn!(
             upcoming_key_token = %pseudonym(key),
             notified_at = %data.notified_at,
