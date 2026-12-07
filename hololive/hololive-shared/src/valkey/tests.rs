@@ -7,7 +7,8 @@ use crate::testvalkey;
 use super::deadline::remaining_millis;
 use super::window::{sanitize, ttl_seconds};
 use super::{
-    Channel, Config, Error, SharedDeadline, Signal, Signaler, SlidingWindow, Valkey, unix_millis,
+    Channel, Config, DualSlidingWindow, DualWindowDecision, DualWindowRequest, Error,
+    SharedDeadline, Signal, Signaler, SlidingWindow, Valkey, unix_millis,
 };
 
 fn unique(name: &str) -> String {
@@ -466,4 +467,65 @@ async fn binary_values_round_trip_with_a_millisecond_ttl() {
         matches!(ttl, redis::Value::Int(ms) if ms > 29_000 && ms <= 29_500),
         "{ttl:?}"
     );
+}
+
+#[tokio::test]
+async fn dual_sliding_window_enforces_primary_and_secondary_limits() {
+    let valkey = connect(5).await;
+    let window = DualSlidingWindow::new(&valkey, &unique("dual")).expect("window");
+    let base = SystemTime::UNIX_EPOCH + Duration::from_secs(10_000);
+    let cases = [
+        ("m1", "u1", 0_u64, true, 0_u64),
+        ("m2", "u1", 100, true, 0),
+        ("m3", "u1", 200, false, 9_800),
+        ("m4", "u2", 300, true, 0),
+        ("m5", "u3", 400, false, 9_600),
+        ("m6", "u1", 10_000, true, 0),
+    ];
+    for (member, user, offset_ms, allowed, retry_ms) in cases {
+        let decision = window
+            .admit_at(
+                DualWindowRequest {
+                    member,
+                    primary_bucket: "room:1",
+                    primary_limit: 3,
+                    secondary_bucket: user,
+                    secondary_limit: 2,
+                    window: Duration::from_secs(10),
+                },
+                base + Duration::from_millis(offset_ms),
+            )
+            .await
+            .expect(member);
+        assert_eq!(
+            decision,
+            DualWindowDecision {
+                allowed,
+                retry_after: Duration::from_millis(retry_ms),
+            },
+            "{member}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn dual_sliding_window_fails_closed_on_invalid_inputs() {
+    let valkey = connect(5).await;
+    assert!(matches!(
+        DualSlidingWindow::new(&valkey, "  "),
+        Err(Error::Config(_))
+    ));
+    let window = DualSlidingWindow::new(&valkey, &unique("dual_invalid")).expect("window");
+    let err = window
+        .admit(DualWindowRequest {
+            member: "  ",
+            primary_bucket: "room:1",
+            primary_limit: 2,
+            secondary_bucket: "user:1",
+            secondary_limit: 1,
+            window: Duration::from_secs(1),
+        })
+        .await
+        .expect_err("empty member must fail");
+    assert!(matches!(err, Error::Reply { .. }), "{err:?}");
 }

@@ -1,0 +1,485 @@
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use hololive_shared::kakaoroom::{Catalog, RoomLister};
+use hololive_shared::template::Format;
+
+use super::reply_request_id::{REPLY_PHASE, reply_client_request_id};
+use super::stored_reply::{StoredReply, StoredReplyKind};
+use crate::bot::durability::{
+    Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
+};
+use crate::bot::formatter::Formatter;
+use crate::bot::handlers::{ImageOptions, ReplySink, SendError, TextFile};
+use crate::bot::messaging::ErrorKey;
+
+pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
+const MAX_TRACKED_IDENTITIES: usize = 512;
+
+pub trait ReplyOutboxWriter: Send + Sync {
+    fn record_reply(
+        &self,
+        entry: &ReplyOutboxEntry,
+    ) -> impl Future<Output = Result<ReplyInsertOutcome, DurabilityError>> + Send;
+}
+
+impl ReplyOutboxWriter for ReplyOutboxRepository {
+    fn record_reply(
+        &self,
+        entry: &ReplyOutboxEntry,
+    ) -> impl Future<Output = Result<ReplyInsertOutcome, DurabilityError>> + Send {
+        self.insert(entry)
+    }
+}
+
+pub trait RoomChatLookup: Send + Sync {
+    fn open_chat(&self, room_id: &str) -> impl Future<Output = bool> + Send;
+}
+
+impl<L: RoomLister> RoomChatLookup for Catalog<L> {
+    fn open_chat(&self, room_id: &str) -> impl Future<Output = bool> + Send {
+        Self::open_chat(self, room_id)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoomChatHint<'a> {
+    pub room_type: &'a str,
+    pub room_link_id: &'a str,
+}
+
+impl RoomChatHint<'_> {
+    fn resolve_open_chat(self) -> Option<bool> {
+        let room_type = self.room_type.trim();
+        let room_link_id = self.room_link_id.trim();
+        if room_type.is_empty() && room_link_id.is_empty() {
+            return None;
+        }
+        Some(iris_client::webhook::is_open_chat(room_type, room_link_id))
+    }
+}
+
+const fn format_for_open_chat(is_open: bool) -> Format {
+    if is_open {
+        Format::RichText
+    } else {
+        Format::Plain
+    }
+}
+
+pub struct EmissionSpec<'a> {
+    pub room: &'a str,
+    pub identity: &'a str,
+    pub ordinal: u64,
+    pub format: Format,
+    pub reply: StoredReply,
+}
+
+pub struct OutboxTransport<W, L> {
+    writer: W,
+    rooms: Option<L>,
+    markdown_replies: bool,
+}
+
+impl<W, L> OutboxTransport<W, L>
+where
+    W: ReplyOutboxWriter,
+    L: RoomChatLookup,
+{
+    pub const fn new(writer: W, rooms: Option<L>, markdown_replies: bool) -> Self {
+        Self {
+            writer,
+            rooms,
+            markdown_replies,
+        }
+    }
+
+    pub async fn reply_format(&self, room_id: &str, hint: Option<RoomChatHint<'_>>) -> Format {
+        if !self.markdown_replies {
+            return Format::Plain;
+        }
+        if let Some(is_open) = hint.and_then(RoomChatHint::resolve_open_chat) {
+            return format_for_open_chat(is_open);
+        }
+        if let Some(rooms) = &self.rooms {
+            return format_for_open_chat(rooms.open_chat(room_id).await);
+        }
+        Format::Plain
+    }
+
+    pub async fn stage_text(&self, mut spec: EmissionSpec<'_>) -> Result<(), SendError> {
+        let rich_text = matches!(spec.format, Format::RichText);
+        spec.reply.kind = if rich_text {
+            StoredReplyKind::RichText
+        } else {
+            StoredReplyKind::Text
+        };
+        if !rich_text {
+            spec.reply.message = kakaoformat::render(&spec.reply.message);
+        }
+        self.record(spec).await
+    }
+
+    pub async fn stage_images(
+        &self,
+        mut spec: EmissionSpec<'_>,
+        images: &[Bytes],
+        content_type: Option<&str>,
+    ) -> Result<(), SendError> {
+        if images.is_empty() {
+            return Err(SendError::Failed("send images: slice is empty".to_owned()));
+        }
+        if let [single] = images {
+            spec.reply.kind = StoredReplyKind::Image;
+            spec.reply.image = single.to_vec();
+            if let Some(mime) = content_type {
+                spec.reply.image_content_type = mime.trim().to_owned();
+            }
+        } else {
+            spec.reply.kind = StoredReplyKind::Images;
+            spec.reply.images = images.iter().map(|item| item.to_vec()).collect();
+        }
+        self.record(spec).await
+    }
+
+    pub async fn stage_text_file(&self, mut spec: EmissionSpec<'_>) -> Result<(), SendError> {
+        if spec.reply.message.is_empty() || spec.reply.message.len() > MAX_TEXT_FILE_BYTES {
+            return Err(SendError::Failed(
+                "send text file: invalid payload size".to_owned(),
+            ));
+        }
+        spec.reply.kind = StoredReplyKind::TextFile;
+        self.record(spec).await
+    }
+
+    async fn record(&self, spec: EmissionSpec<'_>) -> Result<(), SendError> {
+        let identity = spec.identity.trim();
+        if identity.is_empty() {
+            return Err(SendError::Failed(
+                "reply identity is not configured".to_owned(),
+            ));
+        }
+        let client_request_id = reply_client_request_id(identity, spec.ordinal);
+        if client_request_id.is_empty() {
+            return Err(SendError::Failed(
+                "reply client request id could not be derived".to_owned(),
+            ));
+        }
+        let payload = serde_json::to_string(&spec.reply)
+            .map_err(|error| SendError::Failed(format!("encode stored reply: {error}")))?;
+        let entry = ReplyOutboxEntry {
+            message_id: identity.to_owned(),
+            phase: REPLY_PHASE.to_owned(),
+            ordinal: spec.ordinal,
+            room_id: spec.room.to_owned(),
+            payload,
+            client_request_id,
+        };
+        let write = tokio::time::timeout(COMMAND_TIMEOUT, self.writer.record_reply(&entry)).await;
+        match write {
+            Ok(Ok(ReplyInsertOutcome::Inserted | ReplyInsertOutcome::AlreadyRecorded)) => Ok(()),
+            Ok(Ok(ReplyInsertOutcome::PayloadDiverged)) => Err(SendError::OutcomeUnknown(
+                "reply staging failed: payload diverged".to_owned(),
+            )),
+            Ok(Err(error)) => Err(SendError::OutcomeUnknown(format!(
+                "reply staging failed: {error}"
+            ))),
+            Err(_) => Err(SendError::OutcomeUnknown(
+                "reply staging failed: timed out".to_owned(),
+            )),
+        }
+    }
+}
+
+pub async fn send_formatter_error<W, L>(
+    transport: &OutboxTransport<W, L>,
+    formatter: &Formatter,
+    spec: EmissionSpec<'_>,
+    key: ErrorKey,
+) -> Result<(), SendError>
+where
+    W: ReplyOutboxWriter,
+    L: RoomChatLookup,
+{
+    let text = formatter.resolve_error(key);
+    if text.is_empty() {
+        return Err(SendError::Failed(format!(
+            "send error message: message_strings error/{} has no text",
+            key.as_str()
+        )));
+    }
+    let mut spec = spec;
+    spec.reply.message = text.to_owned();
+    transport.stage_text(spec).await
+}
+
+#[derive(Default)]
+struct OrdinalTracker {
+    per_identity: Mutex<HashMap<String, u64>>,
+}
+
+impl OrdinalTracker {
+    fn next(&self, identity: &str) -> u64 {
+        let mut map = self
+            .per_identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !map.contains_key(identity) && map.len() >= MAX_TRACKED_IDENTITIES {
+            map.clear();
+        }
+        let entry = map.entry(identity.to_owned()).or_insert(0);
+        let ordinal = *entry;
+        *entry += 1;
+        ordinal
+    }
+}
+
+pub struct RequestReplySink<'a, W, L> {
+    transport: &'a OutboxTransport<W, L>,
+    identity: &'a str,
+    thread_id: &'a str,
+    format: Format,
+    ordinals: OrdinalTracker,
+}
+
+impl<'a, W, L> RequestReplySink<'a, W, L> {
+    pub fn new(
+        transport: &'a OutboxTransport<W, L>,
+        identity: &'a str,
+        thread_id: Option<&'a str>,
+        format: Format,
+    ) -> Self {
+        Self {
+            transport,
+            identity: identity.trim(),
+            thread_id: thread_id.map_or_default(str::trim),
+            format,
+            ordinals: OrdinalTracker::default(),
+        }
+    }
+
+    fn spec<'b>(
+        &'b self,
+        room: &'b str,
+        override_identity: Option<&'b str>,
+        reply: StoredReply,
+    ) -> EmissionSpec<'b> {
+        let identity = override_identity
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(self.identity);
+        let ordinal = self.ordinals.next(identity);
+        EmissionSpec {
+            room,
+            identity,
+            ordinal,
+            format: self.format,
+            reply,
+        }
+    }
+}
+
+impl<W, L> ReplySink for RequestReplySink<'_, W, L>
+where
+    W: ReplyOutboxWriter,
+    L: RoomChatLookup,
+{
+    fn format(&self) -> Format {
+        self.format
+    }
+
+    async fn send_message(&self, room: &str, message: &str) -> Result<(), SendError> {
+        self.send_message_with_identity(room, message, None).await
+    }
+
+    async fn send_message_with_identity(
+        &self,
+        room: &str,
+        message: &str,
+        reply_identity: Option<&str>,
+    ) -> Result<(), SendError> {
+        let reply = empty_reply(self.thread_id, message);
+        self.transport
+            .stage_text(self.spec(room, reply_identity, reply))
+            .await
+    }
+
+    async fn send_images(
+        &self,
+        room: &str,
+        images: &[Bytes],
+        options: ImageOptions<'_>,
+    ) -> Result<(), SendError> {
+        let reply = empty_reply(self.thread_id, "");
+        self.transport
+            .stage_images(
+                self.spec(room, options.reply_identity, reply),
+                images,
+                options.content_type,
+            )
+            .await
+    }
+
+    async fn send_text_file(
+        &self,
+        room: &str,
+        file_name: &str,
+        text: &str,
+    ) -> Result<(), SendError> {
+        self.send_text_file_with_options(
+            room,
+            TextFile {
+                name: file_name,
+                text,
+                reply_identity: None,
+            },
+        )
+        .await
+    }
+
+    async fn send_text_file_with_options(
+        &self,
+        room: &str,
+        file: TextFile<'_>,
+    ) -> Result<(), SendError> {
+        let mut reply = empty_reply(self.thread_id, file.text);
+        reply.file_name = file.name.to_owned();
+        self.transport
+            .stage_text_file(self.spec(room, file.reply_identity, reply))
+            .await
+    }
+}
+
+pub struct NoticeReplySink<W, L> {
+    transport: Arc<OutboxTransport<W, L>>,
+    ordinals: OrdinalTracker,
+}
+
+impl<W, L> NoticeReplySink<W, L> {
+    pub fn new(transport: Arc<OutboxTransport<W, L>>) -> Self {
+        Self {
+            transport,
+            ordinals: OrdinalTracker::default(),
+        }
+    }
+
+    fn require_identity<'b>(
+        &self,
+        reply_identity: Option<&'b str>,
+    ) -> Result<(&'b str, u64), SendError> {
+        let identity = reply_identity
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| SendError::Failed("reply identity is not configured".to_owned()))?;
+        Ok((identity, self.ordinals.next(identity)))
+    }
+}
+
+impl<W, L> ReplySink for NoticeReplySink<W, L>
+where
+    W: ReplyOutboxWriter,
+    L: RoomChatLookup,
+{
+    fn format(&self) -> Format {
+        Format::Plain
+    }
+
+    async fn send_message(&self, room: &str, message: &str) -> Result<(), SendError> {
+        self.send_message_with_identity(room, message, None).await
+    }
+
+    async fn send_message_with_identity(
+        &self,
+        room: &str,
+        message: &str,
+        reply_identity: Option<&str>,
+    ) -> Result<(), SendError> {
+        let (identity, ordinal) = self.require_identity(reply_identity)?;
+        let format = self.transport.reply_format(room, None).await;
+        self.transport
+            .stage_text(EmissionSpec {
+                room,
+                identity,
+                ordinal,
+                format,
+                reply: empty_reply("", message),
+            })
+            .await
+    }
+
+    async fn send_images(
+        &self,
+        room: &str,
+        images: &[Bytes],
+        options: ImageOptions<'_>,
+    ) -> Result<(), SendError> {
+        let (identity, ordinal) = self.require_identity(options.reply_identity)?;
+        let format = self.transport.reply_format(room, None).await;
+        self.transport
+            .stage_images(
+                EmissionSpec {
+                    room,
+                    identity,
+                    ordinal,
+                    format,
+                    reply: empty_reply("", ""),
+                },
+                images,
+                options.content_type,
+            )
+            .await
+    }
+
+    async fn send_text_file(
+        &self,
+        room: &str,
+        file_name: &str,
+        text: &str,
+    ) -> Result<(), SendError> {
+        self.send_text_file_with_options(
+            room,
+            TextFile {
+                name: file_name,
+                text,
+                reply_identity: None,
+            },
+        )
+        .await
+    }
+
+    async fn send_text_file_with_options(
+        &self,
+        room: &str,
+        file: TextFile<'_>,
+    ) -> Result<(), SendError> {
+        let (identity, ordinal) = self.require_identity(file.reply_identity)?;
+        let format = self.transport.reply_format(room, None).await;
+        let mut reply = empty_reply("", file.text);
+        reply.file_name = file.name.to_owned();
+        self.transport
+            .stage_text_file(EmissionSpec {
+                room,
+                identity,
+                ordinal,
+                format,
+                reply,
+            })
+            .await
+    }
+}
+
+fn empty_reply(thread_id: &str, message: &str) -> StoredReply {
+    StoredReply {
+        file_name: String::new(),
+        kind: StoredReplyKind::Text,
+        message: message.to_owned(),
+        image: Vec::new(),
+        images: Vec::new(),
+        thread_id: thread_id.to_owned(),
+        image_content_type: String::new(),
+    }
+}
