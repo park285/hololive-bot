@@ -1,7 +1,7 @@
-use std::error::Error;
-use std::fmt;
+use thiserror::Error;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("{}", self.message())]
 pub enum ObservationError {
     PayloadTooLarge(String),
     Invalid(String),
@@ -18,14 +18,6 @@ impl ObservationError {
         }
     }
 }
-
-impl fmt::Display for ObservationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.message())
-    }
-}
-
-impl Error for ObservationError {}
 
 pub(super) type Checked<T> = Result<T, ObservationError>;
 

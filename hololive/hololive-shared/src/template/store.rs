@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -19,57 +18,28 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
 const RESOLVE_ATTEMPTS: usize = 2;
 const CACHE_CAPACITY: usize = 256;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
-    ContextMismatch {
-        key: TemplateKey,
-    },
-    NotFound {
-        key: TemplateKey,
-    },
-    SourceChanged {
-        key: TemplateKey,
-    },
-    Query(Arc<postgres::Error>),
+    #[error("context type does not render template {key}")]
+    ContextMismatch { key: TemplateKey },
+    #[error("template not found in database: {key}")]
+    NotFound { key: TemplateKey },
+    #[error("template {key} source changed after {RESOLVE_ATTEMPTS} attempts")]
+    SourceChanged { key: TemplateKey },
+    #[error("query template: {0}")]
+    Query(#[source] Arc<postgres::Error>),
+    #[error("template {key}: {source}")]
     Invalid {
         key: TemplateKey,
+        #[source]
         source: Arc<Invalid>,
     },
+    #[error("render template {key}: {source}")]
     Render {
         key: TemplateKey,
+        #[source]
         source: Arc<RenderError>,
     },
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ContextMismatch { key } => {
-                write!(f, "context type does not render template {key}")
-            }
-            Self::NotFound { key } => write!(f, "template not found in database: {key}"),
-            Self::SourceChanged { key } => write!(
-                f,
-                "template {key} source changed after {RESOLVE_ATTEMPTS} attempts"
-            ),
-            Self::Query(source) => write!(f, "query template: {source}"),
-            Self::Invalid { key, source } => write!(f, "template {key}: {source}"),
-            Self::Render { key, source } => write!(f, "render template {key}: {source}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(source) => Some(source.as_ref()),
-            Self::Invalid { source, .. } => Some(source.as_ref()),
-            Self::Render { source, .. } => Some(source.as_ref()),
-            Self::ContextMismatch { .. } | Self::NotFound { .. } | Self::SourceChanged { .. } => {
-                None
-            }
-        }
-    }
 }
 
 fn query(source: postgres::Error) -> Error {

@@ -1,6 +1,7 @@
 use std::error::Error;
-use std::fmt;
 use std::time::Duration;
+
+use thiserror::Error;
 
 use bytes::{BufMut, BytesMut};
 use tokio_postgres::types::{IsNull, ToSql, Type, to_sql_checked};
@@ -11,16 +12,9 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Interval(pub Duration);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("postgres: interval exceeds i64 microseconds")]
 pub struct IntervalOverflow;
-
-impl fmt::Display for IntervalOverflow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("postgres: interval exceeds i64 microseconds")
-    }
-}
-
-impl Error for IntervalOverflow {}
 
 impl Interval {
     pub fn microseconds(self) -> Result<i64, IntervalOverflow> {

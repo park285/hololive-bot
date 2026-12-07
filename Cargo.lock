@@ -1020,6 +1020,7 @@ dependencies = [
  "stringprep",
  "subtle",
  "tempfile",
+ "thiserror",
  "time",
  "tokio",
  "tokio-postgres",

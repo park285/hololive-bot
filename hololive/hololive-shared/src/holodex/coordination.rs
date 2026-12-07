@@ -1,7 +1,8 @@
-use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
+
+use thiserror::Error;
 
 pub type CoordinationFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, CoordinationError>> + Send + 'a>>;
@@ -14,20 +15,9 @@ pub struct Decision {
     pub limit: i64,
 }
 
-#[derive(Debug)]
-pub struct CoordinationError(pub Box<dyn std::error::Error + Send + Sync>);
-
-impl fmt::Display for CoordinationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl std::error::Error for CoordinationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.0.as_ref())
-    }
-}
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct CoordinationError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 pub trait Limiter: Send + Sync {
     fn allow<'a>(

@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fmt;
 use std::time::{Duration, Instant};
 
 use crate::postgres::{self, FromSql, Pool, Querier, Row, Statement};
@@ -22,39 +21,22 @@ const ALL_MEMBERS: Statement = Statement::asset(include_str!("member/queries/get
 const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_ORG: &str = "Hololive";
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Query(postgres::Error),
-    Aliases(serde_json::Error),
+    #[error("load members")]
+    Query(#[source] postgres::Error),
+    #[error("decode member aliases")]
+    Aliases(#[source] serde_json::Error),
+    #[error("{action}")]
     Write {
         action: &'static str,
+        #[source]
         source: postgres::Error,
     },
+    #[error("member {0} not found")]
     NotFound(i32),
+    #[error("member already exists with different values")]
     Conflict,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Query(_) => f.write_str("load members"),
-            Self::Aliases(_) => f.write_str("decode member aliases"),
-            Self::Write { action, .. } => f.write_str(action),
-            Self::NotFound(id) => write!(f, "member {id} not found"),
-            Self::Conflict => f.write_str("member already exists with different values"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Query(error) => Some(error),
-            Self::Aliases(error) => Some(error),
-            Self::Write { source, .. } => Some(source),
-            Self::NotFound(_) | Self::Conflict => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

@@ -8,7 +8,8 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("convert template at byte {offset}: {problem}")]
 pub struct ConvertError {
     pub offset: usize,
     pub problem: Problem,
@@ -70,18 +71,6 @@ impl fmt::Display for Problem {
         }
     }
 }
-
-impl fmt::Display for ConvertError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "convert template at byte {}: {}",
-            self.offset, self.problem
-        )
-    }
-}
-
-impl std::error::Error for ConvertError {}
 
 const fn error(offset: usize, problem: Problem) -> ConvertError {
     ConvertError { offset, problem }

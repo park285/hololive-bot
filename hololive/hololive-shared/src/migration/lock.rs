@@ -29,19 +29,12 @@ impl LockConfig {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ReleaseError {
-    Db(postgres::Error),
+    #[error("{0}")]
+    Db(#[source] postgres::Error),
+    #[error("lock was not held by session")]
     NotHeld,
-}
-
-impl fmt::Display for ReleaseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Db(source) => source.fmt(f),
-            Self::NotHeld => f.write_str("lock was not held by session"),
-        }
-    }
 }
 
 #[derive(Debug)]

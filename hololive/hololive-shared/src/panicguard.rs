@@ -4,12 +4,13 @@ mod tests;
 use std::any::Any;
 use std::backtrace::Backtrace;
 use std::cell::{Cell, RefCell};
-use std::fmt;
 use std::future::{Future, poll_fn};
 use std::panic::{self, AssertUnwindSafe};
 use std::pin::pin;
 use std::sync::Once;
 use std::task::Poll;
+
+use thiserror::Error;
 
 pub const BACKGROUND_TASK_MESSAGE: &str = "background goroutine panic recovered";
 
@@ -22,7 +23,8 @@ thread_local! {
 
 static HOOK: Once = Once::new();
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("panicguard: {name}: recovered panic: {panic}")]
 pub struct Recovered {
     name: String,
     panic: String,
@@ -33,18 +35,6 @@ impl Recovered {
         &self.panic
     }
 }
-
-impl fmt::Display for Recovered {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "panicguard: {}: recovered panic: {}",
-            self.name, self.panic
-        )
-    }
-}
-
-impl std::error::Error for Recovered {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caught {

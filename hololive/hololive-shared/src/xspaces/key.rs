@@ -1,22 +1,28 @@
-use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
+use thiserror::Error;
 use zeroize::Zeroizing;
 
 const KEY_BYTES: usize = 32;
 const FILE_LIMIT: u64 = 65;
 const GROUP_OTHER_MODE: u32 = 0o077;
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum KeyError {
+    #[error("x session key path must be absolute")]
     Relative,
+    #[error("x session key must be a regular file")]
     NotRegular,
+    #[error("x session key must be a private regular hex key file")]
     NotPrivate,
-    Read(io::Error),
+    #[error("read X session key failed")]
+    Read(#[source] io::Error),
+    #[error("invalid X session key encoding")]
     Encoding,
+    #[error("x session key must be 32 bytes")]
     Length,
 }
 
@@ -65,27 +71,5 @@ const fn nibble(digit: u8) -> Option<u8> {
         b'a'..=b'f' => Some(digit - b'a' + 10),
         b'A'..=b'F' => Some(digit - b'A' + 10),
         _ => None,
-    }
-}
-
-impl fmt::Display for KeyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Relative => "x session key path must be absolute",
-            Self::NotRegular => "x session key must be a regular file",
-            Self::NotPrivate => "x session key must be a private regular hex key file",
-            Self::Read(_) => "read X session key failed",
-            Self::Encoding => "invalid X session key encoding",
-            Self::Length => "x session key must be 32 bytes",
-        })
-    }
-}
-
-impl std::error::Error for KeyError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Read(source) => Some(source),
-            _ => None,
-        }
     }
 }

@@ -1,6 +1,5 @@
-use std::fmt;
-
 use aws_lc_rs::aead::{AES_256_GCM, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
+use thiserror::Error;
 use zeroize::Zeroizing;
 
 use super::{Cookies, KeyError};
@@ -10,12 +9,17 @@ const VERSION: u8 = 1;
 
 pub struct Cipher(RandomizedNonceKey);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum SealError {
+    #[error("encode X session failed")]
     Encode,
+    #[error("encrypt X session failed")]
     Seal,
+    #[error("unsupported X session encoding")]
     Encoding,
+    #[error("decrypt X session failed")]
     Decrypt,
+    #[error("decode X session failed")]
     Decode,
 }
 
@@ -59,17 +63,3 @@ impl Cipher {
         serde_json::from_slice(plain).map_err(|_| SealError::Decode)
     }
 }
-
-impl fmt::Display for SealError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Encode => "encode X session failed",
-            Self::Seal => "encrypt X session failed",
-            Self::Encoding => "unsupported X session encoding",
-            Self::Decrypt => "decrypt X session failed",
-            Self::Decode => "decode X session failed",
-        })
-    }
-}
-
-impl std::error::Error for SealError {}

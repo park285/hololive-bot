@@ -25,9 +25,15 @@ impl Operation {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum OrgFailure {
-    Request { org: Org, source: Error },
+    #[error("get streams by org ({org})")]
+    Request {
+        org: Org,
+        #[source]
+        source: Error,
+    },
+    #[error("holodex org fetch panicked ({org})")]
     Panicked { org: Org },
 }
 
@@ -44,24 +50,6 @@ impl OrgFailure {
     pub const fn org(&self) -> Org {
         match self {
             Self::Request { org, .. } | Self::Panicked { org } => *org,
-        }
-    }
-}
-
-impl fmt::Display for OrgFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Request { org, .. } => write!(f, "get streams by org ({org})"),
-            Self::Panicked { org } => write!(f, "holodex org fetch panicked ({org})"),
-        }
-    }
-}
-
-impl std::error::Error for OrgFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Request { source, .. } => Some(source),
-            Self::Panicked { .. } => None,
         }
     }
 }
