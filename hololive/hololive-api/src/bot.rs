@@ -10,6 +10,7 @@ pub mod imagehost;
 pub mod livequery;
 pub mod matcher;
 pub mod messaging;
+pub mod orchestration;
 pub mod render;
 pub mod thumbnails;
 mod weburl;

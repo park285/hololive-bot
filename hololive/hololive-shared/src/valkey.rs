@@ -1,4 +1,5 @@
 mod deadline;
+mod dual_window;
 mod kv;
 mod queue;
 mod signal;
@@ -17,6 +18,7 @@ use crate::holodex::CoordinationError;
 use crate::secret::Secret;
 
 pub use deadline::SharedDeadline;
+pub use dual_window::{DualSlidingWindow, DualWindowDecision, DualWindowRequest};
 pub use queue::Queue;
 pub use signal::{Channel, Signal, Signaler, YOUTUBE_DELIVERY};
 pub use window::SlidingWindow;
