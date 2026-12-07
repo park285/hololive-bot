@@ -18,18 +18,11 @@ pub(in crate::admin::scheduleposter) enum FinishReason {
     Other(String),
 }
 
-impl FinishReason {
-    fn parse(value: &str) -> Option<Self> {
-        match value {
-            "" => None,
-            "FINISH_REASON_UNSPECIFIED" => Some(Self::Unspecified),
-            "STOP" => Some(Self::Stop),
-            "MAX_TOKENS" => Some(Self::MaxTokens),
-            "CONTINUATION" => Some(Self::Continuation),
-            other => Some(Self::Other(other.to_owned())),
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("empty finish reason")]
+pub(in crate::admin::scheduleposter) struct ParseFinishReasonError;
 
+impl FinishReason {
     pub(in crate::admin::scheduleposter) fn as_str(&self) -> &str {
         match self {
             Self::Unspecified => "FINISH_REASON_UNSPECIFIED",
@@ -46,6 +39,21 @@ impl FinishReason {
 
     const fn terminal(&self) -> bool {
         !matches!(self, Self::Unspecified | Self::Continuation)
+    }
+}
+
+impl std::str::FromStr for FinishReason {
+    type Err = ParseFinishReasonError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "" => Err(ParseFinishReasonError),
+            "FINISH_REASON_UNSPECIFIED" => Ok(Self::Unspecified),
+            "STOP" => Ok(Self::Stop),
+            "MAX_TOKENS" => Ok(Self::MaxTokens),
+            "CONTINUATION" => Ok(Self::Continuation),
+            other => Ok(Self::Other(other.to_owned())),
+        }
     }
 }
 
@@ -217,7 +225,7 @@ impl Streamed {
         if !first.continuation_token.is_empty() {
             merged.continuation_token = Some(first.continuation_token);
         }
-        if let Some(reason) = FinishReason::parse(&first.finish_reason) {
+        if let Ok(reason) = first.finish_reason.parse() {
             merged.finish_reason = Some(reason);
         }
     }

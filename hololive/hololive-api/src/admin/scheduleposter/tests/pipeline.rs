@@ -17,7 +17,7 @@ use super::super::source::Sources;
 use super::fixture;
 use super::harness;
 use super::server::{Reply, Seen, Server, serve};
-use crate::gemini::{self, ApiKey, Endpoint};
+use crate::gemini::{self, Endpoint};
 use crate::scheduleposter::{Candidate, Row, RowStatus, Store, Week};
 
 pub const SOPHIA_USER: &str = "2054825907916054528";
@@ -48,7 +48,7 @@ pub struct Pipeline {
 }
 
 fn decisions(base_url: &str) -> gemini::Client {
-    let key = ApiKey::parse("test-key-0123456789abcdef").expect("key");
+    let key = "test-key-0123456789abcdef".parse().expect("key");
     let endpoint = Endpoint {
         base_url: base_url.to_owned(),
         timeout: Duration::from_secs(5),

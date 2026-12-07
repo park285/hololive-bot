@@ -21,6 +21,10 @@ pub enum LiveStatus {
     Ended,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown live status")]
+pub struct ParseLiveStatusError;
+
 impl LiveStatus {
     pub const fn label(self) -> &'static str {
         match self {
@@ -29,11 +33,16 @@ impl LiveStatus {
             Self::Ended => "ENDED",
         }
     }
+}
 
-    pub fn parse(label: &str) -> Option<Self> {
+impl std::str::FromStr for LiveStatus {
+    type Err = ParseLiveStatusError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
         [Self::Upcoming, Self::Live, Self::Ended]
             .into_iter()
             .find(|status| status.label() == label)
+            .ok_or(ParseLiveStatusError)
     }
 }
 

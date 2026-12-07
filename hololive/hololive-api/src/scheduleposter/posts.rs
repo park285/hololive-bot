@@ -14,8 +14,8 @@ use super::sql::{
     REQUEUE_LATER_POSTS, RESTORE_POST, REVOKE_POST,
 };
 use super::types::{
-    Change, ChangeKind, ChangeTarget, MatchResult, Matched, NoticeKind, Post, PostDecision,
-    PostKind, PostStatus, PosterPost, PublishedSchedule, ReviewStatus, RowStatus, Term,
+    Change, ChangeTarget, MatchResult, Matched, NoticeKind, Post, PostDecision, PostStatus,
+    PosterPost, PublishedSchedule, ReviewStatus, RowStatus, Term,
 };
 use super::{Error, Store, begin, db, finish, list_limit, read_only};
 
@@ -138,7 +138,7 @@ fn pending_post(row: &PgRow) -> Result<Post, Error> {
     let kind = if kind.is_empty() {
         None
     } else {
-        Some(PostKind::parse(&kind).ok_or(Error::Corrupt {
+        Some(kind.parse().map_err(|_| Error::Corrupt {
             what: ACTION,
             value: kind,
         })?)
@@ -154,7 +154,7 @@ fn pending_post(row: &PgRow) -> Result<Post, Error> {
         id: c.get(0)?,
         posted_at: c.get(1)?,
         body: c.get(2)?,
-        status: c.parsed(3, PostStatus::parse)?,
+        status: c.parsed(3)?,
         kind,
         created_at: c.get(5)?,
         matched,
@@ -166,7 +166,7 @@ fn change_status(c: &Columns<'_>, index: usize) -> Result<Option<RowStatus>, Err
     if text.is_empty() {
         return Ok(None);
     }
-    RowStatus::parse(&text).map(Some).ok_or(Error::Corrupt {
+    text.parse().map(Some).map_err(|_| Error::Corrupt {
         what: "load changes",
         value: text,
     })
@@ -180,7 +180,7 @@ fn change_target(c: &Columns<'_>, offset: usize) -> Result<Target, Error> {
 
 fn published_change(row: &PgRow) -> Result<Change, Error> {
     let c = Columns::new(row, "load changes");
-    let mut change = Change::new(c.get(0)?, c.small(1)?, c.parsed(4, ChangeKind::parse)?);
+    let mut change = Change::new(c.get(0)?, c.small(1)?, c.parsed(4)?);
     change.posted_at = Some(c.get(2)?);
     change.recorded_at = Some(c.get(3)?);
     (change.slot, change.target_post_id, change.target_item) = change_target(&c, 5)?;
@@ -211,7 +211,7 @@ pub(super) async fn published_changes(
 
 fn poster_post_change(row: &PgRow) -> Result<Change, Error> {
     let c = Columns::new(row, "load post changes");
-    let mut change = Change::new(c.get(0)?, c.small(1)?, c.parsed(2, ChangeKind::parse)?);
+    let mut change = Change::new(c.get(0)?, c.small(1)?, c.parsed(2)?);
     change.reason = c.get(3)?;
     (change.slot, change.target_post_id, change.target_item) = change_target(&c, 4)?;
     change.day = c.get(7)?;
@@ -228,7 +228,7 @@ fn poster_post(row: &PgRow) -> Result<PosterPost, Error> {
         id: c.get(0)?,
         posted_at: c.get(1)?,
         text_excerpt: c.get(2)?,
-        status: c.parsed(3, PostStatus::parse)?,
+        status: c.parsed(3)?,
         reason: c.get(4)?,
         current: c.get(5)?,
         revocable: c.get(6)?,

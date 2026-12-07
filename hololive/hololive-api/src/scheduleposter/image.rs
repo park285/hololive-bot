@@ -37,7 +37,7 @@ impl Store {
         let Some(mime) = columns.get::<Option<String>>(0)? else {
             return Ok(None);
         };
-        let mime = ImageType::parse(&mime).ok_or(Error::Corrupt {
+        let mime = mime.parse().map_err(|_| Error::Corrupt {
             what: ACTION,
             value: mime,
         })?;

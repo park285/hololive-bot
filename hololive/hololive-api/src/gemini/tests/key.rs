@@ -15,7 +15,7 @@ fn load(contents: &[u8]) -> Result<ApiKey, KeyError> {
 fn api_key_files_hold_only_a_trimmed_key() {
     assert_eq!(
         load(format!(" {KEY}\n").as_bytes()).expect("key"),
-        ApiKey::parse(KEY).expect("key")
+        KEY.parse::<ApiKey>().expect("key")
     );
     for contents in [
         b"short".to_vec(),

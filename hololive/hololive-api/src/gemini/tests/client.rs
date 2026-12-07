@@ -8,7 +8,7 @@ use crate::gemini::{
 const KEY: &str = "AIzaSyTestKey_0123456789abcdef";
 
 fn client(url: &str, timeout: Duration) -> Client {
-    let key = ApiKey::parse(KEY).expect("key");
+    let key = KEY.parse().expect("key");
     let endpoint = Endpoint {
         base_url: url.to_owned(),
         timeout,
@@ -206,7 +206,7 @@ async fn connect_failures_are_unavailable_but_response_timeouts_are_unknown() {
 
 #[test]
 fn api_keys_are_never_formatted() {
-    let key = ApiKey::parse(KEY).expect("key");
+    let key: ApiKey = KEY.parse().expect("key");
     assert_eq!(format!("{key:?}"), "ApiKey(..)");
     let client = client("http://127.0.0.1:9", Duration::from_secs(1));
     assert!(!format!("{client:?}").contains(KEY));
@@ -279,8 +279,8 @@ async fn redirects_are_not_followed_and_blocked_addresses_are_refused() {
             base_url: base_url.clone(),
             timeout: Duration::from_secs(5),
         };
-        let guarded = Client::with_endpoint(ApiKey::parse(KEY).expect("key"), &endpoint, policy)
-            .expect("client");
+        let guarded =
+            Client::with_endpoint(KEY.parse().expect("key"), &endpoint, policy).expect("client");
         let error = guarded.decide(&request()).await.expect_err(&base_url);
         assert!(
             matches!(error, Error::Unavailable(Cause::Transport(_))),

@@ -82,7 +82,7 @@ fn query_allowed(call: &Call, allowed: &[&str]) -> bool {
 }
 
 async fn detail(repository: &Repository, call: &Call) -> Reply {
-    match DeliveryId::parse(&call.param) {
+    match call.param.parse::<DeliveryId>() {
         Ok(id) => outcome(repository.detail(id).await),
         Err(error) => failure(&error),
     }
@@ -105,14 +105,14 @@ async fn deliveries(repository: &Repository, call: &Call) -> Reply {
 }
 
 async fn actions(repository: &Repository, call: &Call) -> Reply {
-    let id = match DeliveryId::parse(&call.param) {
+    let id: DeliveryId = match call.param.parse() {
         Ok(id) => id,
         Err(error) => return failure(&error),
     };
     let query = call.query();
     let before = match query.get("beforeId") {
         "" => None,
-        raw => match DeliveryId::parse(raw) {
+        raw => match raw.parse() {
             Ok(before) => Some(before),
             Err(error) => return failure(&error),
         },
@@ -143,7 +143,7 @@ async fn settle(repository: &Repository, call: &Call) -> Reply {
 }
 
 fn mutation<T: DeserializeOwned>(call: &Call) -> Result<(DeliveryId, T), Reply> {
-    let id = DeliveryId::parse(&call.param).map_err(|error| failure(&error))?;
+    let id = call.param.parse().map_err(|error| failure(&error))?;
     if !call.json_media() {
         return Err(reply::error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,

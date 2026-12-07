@@ -40,13 +40,9 @@ impl<'a> Columns<'a> {
         })
     }
 
-    pub(super) fn parsed<T>(
-        &self,
-        index: usize,
-        parse: impl FnOnce(&str) -> Option<T>,
-    ) -> Result<T, Error> {
+    pub(super) fn parsed<T: std::str::FromStr>(&self, index: usize) -> Result<T, Error> {
         let text: String = self.get(index)?;
-        parse(&text).ok_or(Error::Corrupt {
+        text.parse().map_err(|_| Error::Corrupt {
             what: self.action,
             value: text,
         })

@@ -335,7 +335,11 @@ impl Judge {
             );
         }
         let answers = decoded.answers;
-        let kind = answers.kind.choice.as_deref().and_then(PostKind::parse);
+        let kind = answers
+            .kind
+            .choice
+            .as_deref()
+            .and_then(|value| value.parse().ok());
         let answer = match (answers.schedule_info.noul, kind) {
             (Some(score), Some(kind)) if (0.0..=1.0).contains(&score) => Ok(PostAnswer {
                 schedule_info: score,

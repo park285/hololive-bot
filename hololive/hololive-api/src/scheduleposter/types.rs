@@ -6,6 +6,10 @@ use super::Error;
 
 const MAX_WEEK_DAYS: i64 = 6;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown {0} value")]
+pub struct ParseLabelError(&'static str);
+
 macro_rules! labeled {
     ($name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,11 +23,15 @@ macro_rules! labeled {
                     $(Self::$variant => $label),+
                 }
             }
+        }
 
-            pub fn parse(value: &str) -> Option<Self> {
+        impl std::str::FromStr for $name {
+            type Err = ParseLabelError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
                 match value {
-                    $($label => Some(Self::$variant),)+
-                    _ => None,
+                    $($label => Ok(Self::$variant),)+
+                    _ => Err(ParseLabelError(stringify!($name))),
                 }
             }
         }

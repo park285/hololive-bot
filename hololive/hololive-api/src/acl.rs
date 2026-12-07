@@ -29,6 +29,10 @@ pub enum Mode {
     Blacklist,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, thiserror::Error)]
+#[error("unknown ACL mode")]
+pub struct ParseModeError;
+
 impl Mode {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -37,19 +41,23 @@ impl Mode {
         }
     }
 
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_lowercase().as_str() {
-            "whitelist" => Some(Self::Whitelist),
-            "blacklist" => Some(Self::Blacklist),
-            _ => None,
-        }
-    }
-
     fn stored(value: &str) -> Option<Self> {
         match value {
             "whitelist" => Some(Self::Whitelist),
             "blacklist" => Some(Self::Blacklist),
             _ => None,
+        }
+    }
+}
+
+impl std::str::FromStr for Mode {
+    type Err = ParseModeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_lowercase().as_str() {
+            "whitelist" => Ok(Self::Whitelist),
+            "blacklist" => Ok(Self::Blacklist),
+            _ => Err(ParseModeError),
         }
     }
 }
@@ -360,7 +368,7 @@ async fn load_mode(lease: &Lease, default: Mode) -> Result<Mode, Error> {
             .map_err(db("initialize ACL mode setting"))?;
         return Ok(default);
     };
-    Mode::parse(&value).ok_or(Error::InvalidStoredMode(value))
+    value.parse().map_err(|_| Error::InvalidStoredMode(value))
 }
 
 async fn stored_rooms(lease: &Lease) -> Result<Vec<(String, Mode)>, Error> {

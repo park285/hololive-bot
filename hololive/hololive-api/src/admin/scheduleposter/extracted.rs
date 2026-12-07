@@ -49,7 +49,7 @@ pub(super) struct ExtractedRow {
 
 impl ExtractedRow {
     pub(super) fn row_status(&self) -> Option<RowStatus> {
-        RowStatus::parse(&self.status)
+        self.status.parse().ok()
     }
 }
 

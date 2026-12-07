@@ -7,7 +7,7 @@ use super::{ClassifyError, Judge, JudgeError, Scores};
 use crate::admin::scheduleposter::tests::fixture;
 use crate::admin::scheduleposter::tests::harness::go_testdata;
 use crate::admin::scheduleposter::tests::server::{Reply, Server, serve};
-use crate::gemini::{self, ApiKey, Endpoint};
+use crate::gemini::{self, Endpoint};
 use crate::scheduleposter::{Image, ImageType, PostAnswer, PostKind};
 
 const DECIDE_BODY: &str = "明日は21時から歌枠！\n\"引用\" と改行";
@@ -21,7 +21,7 @@ fn image(data: &[u8]) -> Image {
 
 async fn decision_server(status: u16, body: &'static str) -> (Server, Judge) {
     let server = serve(move |_| Reply::json(status, body)).await;
-    let key = ApiKey::parse("test-key-0123456789abcdef").expect("key");
+    let key = "test-key-0123456789abcdef".parse().expect("key");
     let endpoint = Endpoint {
         base_url: server.url.clone(),
         timeout: Duration::from_secs(5),
@@ -285,7 +285,7 @@ async fn classify_post_blames_a_refused_connection_on_the_service() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let address = listener.local_addr().expect("address");
     drop(listener);
-    let key = ApiKey::parse("test-key-0123456789abcdef").expect("key");
+    let key = "test-key-0123456789abcdef".parse().expect("key");
     let endpoint = Endpoint {
         base_url: format!("http://{address}"),
         timeout: Duration::from_secs(5),
