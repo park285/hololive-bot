@@ -13,7 +13,7 @@ mod request;
 mod response;
 mod settings;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use errors::{Cause, Error, StatusError, Transport};
 pub use key::{ApiKey, KeyError, load_api_key};

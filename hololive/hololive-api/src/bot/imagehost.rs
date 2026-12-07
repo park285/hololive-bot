@@ -92,6 +92,10 @@ impl Policy {
     pub const fn hosts(&self) -> &'static [&'static str] {
         self.exact
     }
+
+    pub const fn suffixes(&self) -> &'static [&'static str] {
+        self.suffixes
+    }
 }
 
 pub fn carries_userinfo(raw: &str, url: &Url) -> bool {

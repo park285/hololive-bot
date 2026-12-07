@@ -55,7 +55,7 @@ pub struct StatusError {
 }
 
 impl StatusError {
-    const fn new(http_status: u16) -> Self {
+    pub(crate) const fn new(http_status: u16) -> Self {
         Self {
             http_status,
             safety_code: None,

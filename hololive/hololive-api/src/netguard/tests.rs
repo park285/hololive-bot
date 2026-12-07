@@ -194,4 +194,25 @@ async fn idn_hosts_match_the_allowlist_in_either_form() {
     ));
 }
 
+#[test]
+fn host_suffixes_allow_matching_subdomains_only() {
+    let policy = Policy {
+        host_suffixes: vec![".ytimg.com".to_owned()],
+        ..Policy::default()
+    };
+    assert!(
+        policy
+            .check_str("https://i9.ytimg.com/vi/abc/default.jpg")
+            .is_ok()
+    );
+    assert!(matches!(
+        policy.check_str("https://ytimg.com/vi/abc/default.jpg"),
+        Err(Error::Host(host)) if host == "ytimg.com"
+    ));
+    assert!(matches!(
+        policy.check_str("https://evil-ytimg.com/vi/abc/default.jpg"),
+        Err(Error::Host(host)) if host == "evil-ytimg.com"
+    ));
+}
+
 mod client;

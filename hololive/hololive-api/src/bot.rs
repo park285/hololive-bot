@@ -1,4 +1,5 @@
 pub mod broadcasttype;
+pub mod broadcasttypedecision;
 pub mod collabmembers;
 pub mod command;
 pub mod durability;
@@ -9,4 +10,5 @@ pub mod livequery;
 pub mod matcher;
 pub mod messaging;
 pub mod render;
+pub mod thumbnails;
 mod weburl;
