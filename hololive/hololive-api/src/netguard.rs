@@ -139,6 +139,7 @@ pub enum Resolver {
 #[derive(Clone, Debug, Default)]
 pub struct Policy {
     pub hosts: Vec<String>,
+    pub host_suffixes: Vec<String>,
     pub schemes: Vec<String>,
     pub ports: Vec<u16>,
     pub allowed_prefixes: Vec<Prefix>,
@@ -242,7 +243,13 @@ impl Policy {
 
     fn check_host(&self, host: &str) -> Result<(), Error> {
         let host = normalize_host(host);
-        if self.hosts.is_empty() || self.hosts.iter().any(|known| normalize_host(known) == host) {
+        let exact = self.hosts.iter().any(|known| normalize_host(known) == host);
+        let suffixed = self
+            .host_suffixes
+            .iter()
+            .map(|suffix| normalize_host(suffix))
+            .any(|suffix| !suffix.is_empty() && host.ends_with(&suffix));
+        if (self.hosts.is_empty() && self.host_suffixes.is_empty()) || exact || suffixed {
             Ok(())
         } else {
             Err(Error::Host(host))

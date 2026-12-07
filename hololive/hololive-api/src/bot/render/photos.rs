@@ -186,9 +186,9 @@ fn avatar_options() -> Options {
                 .collect(),
             schemes: vec!["https".to_owned()],
             ports: vec![443],
-            allowed_prefixes: Vec::new(),
             resolver: Resolver::System,
             lookup_timeout: Some(REQUEST_TIMEOUT),
+            ..Policy::default()
         },
         redirects: Redirects::Follow(MAX_REDIRECTS),
         timeout: REQUEST_TIMEOUT,

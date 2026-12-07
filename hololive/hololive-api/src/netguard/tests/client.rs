@@ -89,7 +89,7 @@ fn seam(port: u16, loopback: &[IpAddr]) -> Policy {
         ports: vec![port],
         allowed_prefixes: vec![Prefix::v4(Ipv4Addr::LOCALHOST, 32)],
         resolver: Resolver::Static(answers),
-        lookup_timeout: None,
+        ..Policy::default()
     }
 }
 

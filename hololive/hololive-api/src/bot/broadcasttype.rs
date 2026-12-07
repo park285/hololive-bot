@@ -1,7 +1,17 @@
 use icu_normalizer::ComposingNormalizerBorrowed;
 
+mod classify;
+mod review;
+mod rules;
 #[cfg(test)]
 mod tests;
+
+pub use classify::{
+    Classification, ClassificationSource, Decision, MIN_DECISION_CONFIDENCE, Signals, VideoInput,
+    classify, classify_video, classify_with_source,
+};
+pub use review::{ReviewError, VideoReview, validate_video_reviews};
+pub use rules::{Rules, RulesError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
