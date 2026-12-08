@@ -437,7 +437,14 @@ impl<K: Kv + Hashes> Notifier<K> {
         outstanding: &Outstanding,
     ) -> (usize, Option<Error>) {
         let deliveries: Vec<Delivery> = items.iter().map(delivery).collect();
-        let (published, mut error) = match self.publisher.publish(&deliveries).await {
+        let committed = |published: &Publication| {
+            forget_published(outstanding, items, &receipts(published, items.len()));
+        };
+        let (published, mut error) = match self
+            .publisher
+            .publish_committed(&deliveries, committed)
+            .await
+        {
             Ok(published) => (published, None),
             Err(mut failed) => (
                 std::mem::take(&mut failed.published),
@@ -445,7 +452,6 @@ impl<K: Kv + Hashes> Notifier<K> {
             ),
         };
         let outcomes = receipts(&published, items.len());
-        forget_published(outstanding, items, &outcomes);
         let mut marked = Marked::new();
         let mut accepted = 0;
         for (index, item) in items.iter().enumerate() {

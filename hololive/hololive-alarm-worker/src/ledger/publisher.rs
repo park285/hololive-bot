@@ -123,11 +123,19 @@ impl Publisher {
     }
 
     pub async fn publish(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {
+        self.publish_committed(deliveries, |_| {}).await
+    }
+
+    pub async fn publish_committed(
+        &self,
+        deliveries: &[Delivery],
+        mut committed: impl FnMut(&Publication) + Send,
+    ) -> Result<Publication, Box<PublishError>> {
         if deliveries.is_empty() {
             return Ok(Publication::default());
         }
         let started = Instant::now();
-        let outcome = self.insert(deliveries).await;
+        let outcome = self.insert(deliveries, &mut committed).await;
         let published = match &outcome {
             Ok(published) => published,
             Err(error) => &error.published,
@@ -176,11 +184,18 @@ impl Publisher {
         counters.paused_room += count(counts.paused_room_deliveries);
     }
 
-    async fn insert(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {
+    async fn insert(
+        &self,
+        deliveries: &[Delivery],
+        committed: &mut (impl FnMut(&Publication) + Send),
+    ) -> Result<Publication, Box<PublishError>> {
         let mut total = Publication::default();
         for (index, chunk) in deliveries.chunks(self.batch).enumerate() {
             match self.store.publish(chunk).await {
-                Ok(published) => absorb(&mut total, published, index * self.batch),
+                Ok(published) => {
+                    absorb(&mut total, published, index * self.batch);
+                    committed(&total);
+                }
                 Err(mut error) => {
                     absorb(
                         &mut total,

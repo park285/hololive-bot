@@ -206,6 +206,29 @@ async fn the_publisher_keeps_ordinals_across_chunks_and_wakes_only_on_inserts() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_publisher_reports_each_chunk_as_it_commits() {
+    let fixture = Fixture::new().await;
+    let publisher = Publisher::new(fixture.store.clone(), Arc::new(Notify::new()), 1);
+    let deliveries = [simple("room-a", "v1"), simple("room-b", "v1")];
+    let mut seen = Vec::new();
+
+    publisher
+        .publish_committed(&deliveries, |published| {
+            seen.push(
+                published
+                    .receipts
+                    .iter()
+                    .map(|receipt| receipt.ordinal)
+                    .collect::<Vec<_>>(),
+            );
+        })
+        .await
+        .expect("publish");
+
+    assert_eq!(seen, [vec![0], vec![0, 1]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_publisher_with_wakeup_disabled_neither_wakes_nor_counts_wakeups() {
     let fixture = Fixture::new().await;
     let wake = Arc::new(Notify::new());
