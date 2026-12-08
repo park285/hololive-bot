@@ -3,6 +3,8 @@ use std::sync::LazyLock;
 use http::Method;
 use regex::Regex;
 use serde_json::{Map, Value};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::harness::{Answer, Harness};
 
@@ -183,7 +185,13 @@ fn check_string(schema: &Value, text: &str, at: &str) -> Result<(), String> {
     {
         return Err(format!("{at}: {text:?} does not match {pattern}"));
     }
-    Ok(())
+    match schema.get("format").and_then(Value::as_str) {
+        None => Ok(()),
+        Some("date-time") => OffsetDateTime::parse(text, &Rfc3339)
+            .map(|_| ())
+            .map_err(|error| format!("{at}: {text:?} is not an RFC 3339 date-time: {error}")),
+        Some(other) => Err(format!("{at}: unsupported format {other}")),
+    }
 }
 
 fn check_number(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
