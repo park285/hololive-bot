@@ -312,7 +312,7 @@ fn observe(
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "Go exports these integer samples as float64 gauge values"
+    reason = "Prometheus samples are f64 and these counts and unix seconds stay far below 2^52"
 )]
 pub(super) const fn float(value: i64) -> f64 {
     value as f64

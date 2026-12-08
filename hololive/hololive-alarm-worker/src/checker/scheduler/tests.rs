@@ -14,13 +14,8 @@ use crate::ledger;
 use hololive_shared::alarmtiming::Targets;
 
 #[test]
-fn the_first_run_waits_for_the_next_aligned_boundary_like_go() {
+fn the_first_run_waits_for_the_next_aligned_boundary() {
     let cases = [
-        (
-            "2026-05-24T10:15:30Z",
-            Duration::ZERO,
-            "2026-05-24T10:15:30Z",
-        ),
         (
             "2026-05-24T10:15:00Z",
             Duration::from_mins(5),

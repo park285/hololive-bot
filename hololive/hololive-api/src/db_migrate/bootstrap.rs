@@ -209,10 +209,15 @@ async fn ensure(
 
 async fn grant_group(tx: &Tx<'_>, database: &Quoted) -> Result<(), BootstrapError> {
     let group = Quoted::identifier(SCRAPER_GROUP);
-    tx.batch_execute(GRANT_CONNECT.with_positional(&[database, &group]).sql())
-        .await
-        .map_err(step("grant connect"))?;
-    tx.batch_execute(GRANT_SCHEMA.with_positional(&[&group]).sql())
+    tx.batch_execute(
+        GRANT_CONNECT
+            .with("{{role}}", &group)
+            .fill("{{database}}", database)
+            .sql(),
+    )
+    .await
+    .map_err(step("grant connect"))?;
+    tx.batch_execute(GRANT_SCHEMA.fill("{{role}}", &group).sql())
         .await
         .map_err(step("grant schema usage"))
 }
@@ -225,11 +230,11 @@ async fn upsert_group(tx: &Tx<'_>) -> Result<(), BootstrapError> {
         .get(0);
     let group = Quoted::identifier(SCRAPER_GROUP);
     if !exists {
-        tx.batch_execute(CREATE_GROUP.with_positional(&[&group]).sql())
+        tx.batch_execute(CREATE_GROUP.fill("{{group}}", &group).sql())
             .await
             .map_err(step("create scraper group role"))?;
     }
-    tx.batch_execute(ALTER_GROUP.with_positional(&[&group]).sql())
+    tx.batch_execute(ALTER_GROUP.fill("{{group}}", &group).sql())
         .await
         .map_err(step("alter scraper group role"))
 }
@@ -242,16 +247,24 @@ async fn ensure_role(
     let role = Quoted::identifier(credential.role.user);
     upsert_login(tx, credential, &role).await?;
     let membership = if credential.role.collector {
-        GRANT_MEMBERSHIP.with_positional(&[&Quoted::identifier(SCRAPER_GROUP), &role])
+        GRANT_MEMBERSHIP
+            .with("{{group}}", &Quoted::identifier(SCRAPER_GROUP))
+            .fill("{{role}}", &role)
     } else {
-        GRANT_CONNECT.with_positional(&[database, &role])
+        GRANT_CONNECT
+            .with("{{role}}", &role)
+            .fill("{{database}}", database)
     };
     tx.batch_execute(membership.sql())
         .await
         .map_err(step("grant database access"))?;
     tx.batch_execute(
         CONNECTION_LIMIT
-            .with_positional(&[&role, &Quoted::integer(credential.role.connection_limit)])
+            .with("{{role}}", &role)
+            .fill(
+                "{{limit}}",
+                &Quoted::integer(credential.role.connection_limit),
+            )
             .sql(),
     )
     .await
@@ -271,13 +284,23 @@ async fn upsert_login(
         .get(0);
     let verifier = Quoted::literal(&verifier(tx, credential, exists).await?);
     if !exists {
-        tx.batch_execute(CREATE_LOGIN.with_positional(&[role, &verifier]).sql())
-            .await
-            .map_err(step("create login role"))?;
-    }
-    tx.batch_execute(ALTER_LOGIN.with_positional(&[role, &verifier]).sql())
+        tx.batch_execute(
+            CREATE_LOGIN
+                .with("{{role}}", role)
+                .fill("{{password}}", &verifier)
+                .sql(),
+        )
         .await
-        .map_err(step("alter login role"))
+        .map_err(step("create login role"))?;
+    }
+    tx.batch_execute(
+        ALTER_LOGIN
+            .with("{{role}}", role)
+            .fill("{{password}}", &verifier)
+            .sql(),
+    )
+    .await
+    .map_err(step("alter login role"))
 }
 
 async fn verifier(

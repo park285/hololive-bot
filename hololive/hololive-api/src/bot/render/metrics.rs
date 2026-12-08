@@ -178,7 +178,7 @@ fn export_rest(s: &State, families: &mut Families) {
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "gauge values are exported as float like the Go client"
+    reason = "Prometheus samples are f64 and render queue sizes stay far below 2^52"
 )]
 const fn gauge(value: usize) -> f64 {
     value as f64

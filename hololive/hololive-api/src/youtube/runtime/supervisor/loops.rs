@@ -230,7 +230,7 @@ impl<S: Store> Supervisor<S> {
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "Go divides the channel length by its capacity as float64"
+    reason = "queue length and capacity are small channel bounds, exact in f64"
 )]
 fn ratio(queued: usize, capacity: usize) -> f64 {
     if capacity == 0 {
