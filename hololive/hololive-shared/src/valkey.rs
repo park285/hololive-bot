@@ -69,6 +69,12 @@ pub(crate) const fn command(operation: &'static str) -> impl Fn(redis::RedisErro
     move |source| Error::Command { operation, source }
 }
 
+pub(crate) fn eval(script: &'static str, keys: &[&str]) -> redis::Cmd {
+    let mut eval = redis::cmd("EVAL");
+    eval.arg(script).arg(keys.len()).arg(keys);
+    eval
+}
+
 #[derive(Clone)]
 pub struct Valkey {
     connection: ConnectionManager,

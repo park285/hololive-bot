@@ -1,10 +1,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
-use redis::Script;
 use redis::aio::ConnectionManager;
 
-use super::{Error, Valkey, command, unix_millis};
+use super::{Error, Valkey, command, eval, unix_millis};
 use crate::holodex::{CoordinationFuture, Decision, Limiter};
 
 const ALLOW: &str = include_str!("scripts/sliding_window.lua");
@@ -13,7 +12,6 @@ const HOSTNAME: &str = "/proc/sys/kernel/hostname";
 
 pub struct SlidingWindow {
     connection: ConnectionManager,
-    allow: Script,
     prefix: String,
     instance: String,
     sequence: AtomicU64,
@@ -40,7 +38,6 @@ impl SlidingWindow {
         };
         Ok(Self {
             connection: valkey.connection(),
-            allow: Script::new(ALLOW),
             prefix: prefix.to_owned(),
             instance: format!("{}:{}", sanitize(host), uuid::Uuid::new_v4()),
             sequence: AtomicU64::new(0),
@@ -66,15 +63,14 @@ impl SlidingWindow {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed) + 1;
         let member = format!("{now_ms}:{}:{sequence}", self.instance);
         let mut connection = self.connection.clone();
-        let reply: Vec<i64> = self
-            .allow
-            .key(format!("{}:{bucket}", self.prefix))
+        let key = format!("{}:{bucket}", self.prefix);
+        let reply: Vec<i64> = eval(ALLOW, &[&key])
             .arg(now_ms)
             .arg(window_ms)
             .arg(limit)
             .arg(member)
             .arg(ttl_seconds(window))
-            .invoke_async(&mut connection)
+            .query_async(&mut connection)
             .await
             .map_err(command("allow: evaluate script"))?;
         decision(&reply, limit)

@@ -75,7 +75,7 @@ start_ephemeral_valkey() {
     --tls-cert-file /tls/server.pem --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.pem \
     --save "" --appendonly no \
     --user default off \
-    --user "${VALKEY_TEST_USER}" on ">${password}" '~*' '+@all' >/dev/null
+    --user "${VALKEY_TEST_USER}" on ">${password}" '~*' '+@all' '-script' >/dev/null
 
   local deadline=$((SECONDS + ready_timeout))
   until podman exec "${VALKEY_TEST_CONTAINER}" valkey-cli --tls --cacert /tls/ca.pem -h localhost -p 6380 \
