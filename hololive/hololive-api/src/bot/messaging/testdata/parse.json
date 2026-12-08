@@ -255,6 +255,17 @@
   },
   {
     "prefix": "!",
+    "input": "!일정 미코 3일",
+    "type": "schedule",
+    "params": {
+      "Member": "미코",
+      "Days": 3,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 미코 3일"
+  },
+  {
+    "prefix": "!",
     "input": "!일정 미코 abc",
     "type": "schedule",
     "params": {

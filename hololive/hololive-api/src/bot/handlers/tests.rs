@@ -101,6 +101,14 @@ impl FakeReply {
         }
     }
 
+    pub fn fail_next_message(&self, error: SendError) {
+        self.state
+            .lock()
+            .expect("reply state")
+            .next_message_err
+            .push_back(error);
+    }
+
     pub fn fail_next_image(&self, error: SendError) {
         self.state
             .lock()

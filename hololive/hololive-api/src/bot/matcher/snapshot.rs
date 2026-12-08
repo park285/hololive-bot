@@ -1,8 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use hololive_shared::member::{Member, Roster};
 
+use super::Lookup;
 use super::normalize::normalize_suffix;
 
 const PREFERRED_ORG: &str = "Hololive";
@@ -105,15 +106,29 @@ impl Snapshot {
         query: &str,
         org: Option<&str>,
         matches: impl Fn(&Entry) -> bool,
-    ) -> Option<&Member> {
+    ) -> Vec<usize> {
         if query.is_empty() {
-            return None;
+            return Vec::new();
         }
         self.entries
             .iter()
             .enumerate()
-            .find(|&(index, entry)| self.in_org(index, org) && matches(entry))
-            .map(|(index, _)| self.member(index))
+            .filter(|&(index, entry)| self.in_org(index, org) && matches(entry))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn partial_matches(&self, query: &str, org: Option<&str>) -> Vec<usize> {
+        let overlaps = |candidate: &str| candidate.contains(query) || query.contains(candidate);
+        let names = self.partial(query, org, |entry| {
+            !entry.name.is_empty() && overlaps(&entry.name)
+        });
+        if !names.is_empty() {
+            return names;
+        }
+        self.partial(query, org, |entry| {
+            entry.aliases.iter().any(|alias| overlaps(alias))
+        })
     }
 
     fn in_org(&self, entry: usize, org: Option<&str>) -> bool {
@@ -130,19 +145,46 @@ impl Snapshot {
     }
 
     pub(super) fn resolve(&self, query: &str, org: Option<&str>) -> Option<&Member> {
-        let overlaps = |candidate: &str| candidate.contains(query) || query.contains(candidate);
         self.exact_in_org(self.exact_aliases(query), org)
             .or_else(|| self.exact_in_org(self.exact_names(query), org))
             .or_else(|| {
-                self.partial(query, org, |entry| {
-                    !entry.name.is_empty() && overlaps(&entry.name)
-                })
+                self.partial_matches(query, org)
+                    .first()
+                    .map(|&entry| self.member(entry))
             })
-            .or_else(|| {
-                self.partial(query, org, |entry| {
-                    entry.aliases.iter().any(|alias| overlaps(alias))
-                })
-            })
+    }
+
+    pub(super) fn lookup(&self, query: &str, org: Option<&str>) -> Lookup<Member> {
+        let aliased: Vec<usize> = self
+            .exact_aliases(query)
+            .iter()
+            .copied()
+            .filter(|&entry| self.in_org(entry, org))
+            .collect();
+        if aliased.is_empty() {
+            self.settle(&self.partial_matches(query, org))
+        } else {
+            self.settle(&aliased)
+        }
+    }
+
+    fn settle(&self, entries: &[usize]) -> Lookup<Member> {
+        let mut seen = HashSet::new();
+        let distinct: Vec<&Member> = entries
+            .iter()
+            .map(|&entry| self.member(entry))
+            .filter(|member| seen.insert(member.channel_id.as_str()))
+            .collect();
+        let preferred: Vec<&Member> = distinct
+            .iter()
+            .copied()
+            .filter(|member| member.org() == PREFERRED_ORG)
+            .collect();
+        match (distinct.as_slice(), preferred.as_slice()) {
+            ([], _) => Lookup::NotFound,
+            ([only], _) | (_, [only]) => Lookup::Found(candidate(only)),
+            _ => Lookup::Ambiguous(distinct.into_iter().map(candidate).collect()),
+        }
     }
 
     pub(super) fn exact_name_members(&self, name: &str, org: Option<&str>) -> Vec<Member> {
@@ -154,20 +196,6 @@ impl Snapshot {
             .filter(|&&entry| self.in_org(entry, org))
             .map(|&entry| candidate(self.member(entry)))
             .collect()
-    }
-
-    pub(super) fn ambiguous_alias(&self, alias: &str) -> Option<Vec<Member>> {
-        let entries = self.exact_aliases(alias);
-        let preferred = entries
-            .iter()
-            .filter(|&&entry| self.member(entry).org() == PREFERRED_ORG)
-            .count();
-        (entries.len() > 1 && preferred != 1).then(|| {
-            entries
-                .iter()
-                .map(|&entry| candidate(self.member(entry)))
-                .collect()
-        })
     }
 }
 

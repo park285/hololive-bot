@@ -56,7 +56,8 @@ pub(super) fn schedule(command: &str, args: &[&str], raw: &str) -> Option<Parsed
     } else {
         let (member, days) = match args.split_last() {
             Some((last, rest)) if !rest.is_empty() => {
-                parse_int(last).map_or((args, DEFAULT_SCHEDULE_DAYS), |days| (rest, days))
+                parse_int(last.strip_suffix('일').unwrap_or(last))
+                    .map_or((args, DEFAULT_SCHEDULE_DAYS), |days| (rest, days))
             }
             _ => (args, DEFAULT_SCHEDULE_DAYS),
         };

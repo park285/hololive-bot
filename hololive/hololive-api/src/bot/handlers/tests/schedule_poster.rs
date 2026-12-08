@@ -105,6 +105,7 @@ struct FakeNoticeState {
     change_posts: Vec<i64>,
     card: Option<Card>,
     settled: Vec<(NoticeStatus, i32)>,
+    absorbs: Vec<bool>,
     card_requests: Vec<CardRequest>,
 }
 
@@ -149,6 +150,11 @@ impl ScheduleNoticeRepo for FakeNoticeRepo {
             .expect("notice")
             .settled
             .push((settlement.status, settlement.rooms));
+        self.state
+            .lock()
+            .expect("state")
+            .absorbs
+            .push(settlement.absorb_siblings);
         future::ready(Ok(()))
     }
 }
@@ -621,4 +627,31 @@ async fn a_retried_notice_renders_the_day_it_was_created() {
         .map(|request| request.on)
         .collect();
     assert_eq!(days, [date!(2026 - 11 - 14)]);
+}
+
+#[tokio::test]
+async fn a_headline_that_diverged_still_stages_the_card_and_absorbs_nothing() {
+    let repo = FakeNoticeRepo::default();
+    {
+        let mut state = repo.state.lock().expect("state");
+        state.notice = Some(notice_for_skip(44, NoticeKind::Published, None));
+        state.card = Some(sample_card());
+    }
+    let reply = FakeReply::plain();
+    reply.fail_next_message(SendError::Diverged("payload diverged".to_owned()));
+    let notifier = SchedulePosterNotifier::new(NoticeDeps {
+        notices: repo.clone(),
+        lookup: FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]),
+        cards: FakeRenderer::default(),
+        rooms: FakeRooms {
+            rooms: Ok(vec!["room-ok".to_owned()]),
+        },
+        sink: reply.clone(),
+    });
+    notifier.notify_next().await.expect("notice");
+    let staged = reply.images().len() + reply.text_files().len();
+    assert_eq!(staged, 1);
+    let state = repo.state.lock().expect("state");
+    assert_eq!(state.settled, vec![(NoticeStatus::Sent, 1)]);
+    assert_eq!(state.absorbs, vec![false]);
 }

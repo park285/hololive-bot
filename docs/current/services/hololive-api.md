@@ -230,7 +230,7 @@ bot plane은 30초마다 대기 알림을 하나씩 5분 임차로 가져와 처
 | Trigger | 대기 알림 하나의 처리 실패입니다. 멤버 조회·포스터 행 조회·방 목록 조회의 저장소·HTTP 오류, 카드 그리기 실패, 한 방 이상의 outbox 기록 실패가 해당합니다. 한 방이 실패해도 나머지 방에는 계속 보냅니다. |
 | 한도 | 임차 5분이 끝나면 다음 30초 주기에 다시 가져옵니다. 처리 하나의 상한은 4분, 카드 그리기는 1분입니다. 알림이 생긴 지 6시간이 지나면 다시 시도하지 않습니다. |
 | 종단 | 6시간이 지난 알림, 채널 멤버가 없는 알림(`member_not_found`), 포스터가 확정본이 아니거나 행이 없거나 주가 끝난 알림, 게시물이 더 이상 현재 행 묶음에 반영돼 있지 않은 변경 알림은 보내지 않고 `skipped`로 닫습니다. 이미 outbox에 넣은 방의 발송은 bot reply outbox의 재시도 계약을 따릅니다. |
-| Telemetry | 실패 Warn 로그 `Schedule poster notice failed`(`error`에 `notice <id>`와 실패한 방의 가명), 발송 Info 로그 `Schedule poster notice sent`(`notice_id`, `kind`, `poster_id`, `channel_id`, `rooms`), 건너뜀 Info 로그 `Schedule poster notice skipped`(`reason`=`expired`|`member_not_found`|`post_not_applied`|`poster_unavailable`), worker의 방 목록 실패 Warn 로그 `live rooms lookup failed`입니다. 대기 알림은 `schedule_poster_notices`의 `status='pending'` 행으로 봅니다. |
+| Telemetry | 실패 Warn 로그 `Schedule poster notice failed`(`error`에 `notice <id>`와 실패한 방의 가명), 재시도에서 처음 넣은 내용이 그대로 나가는 방의 Warn 로그 `schedule poster notice room kept an earlier payload`(`notice_id`, `room` 가명), 발송 Info 로그 `Schedule poster notice sent`(`notice_id`, `kind`, `poster_id`, `channel_id`, `rooms`), 건너뜀 Info 로그 `Schedule poster notice skipped`(`reason`=`expired`|`member_not_found`|`post_not_applied`|`poster_unavailable`), worker의 방 목록 실패 Warn 로그 `live rooms lookup failed`입니다. 대기 알림은 `schedule_poster_notices`의 `status='pending'` 행으로 봅니다. |
 | Owner | `hololive-api` bot plane의 일정 알림 발송기(`hololive/hololive-api/src/bot/handlers/schedule_poster_notice.rs`) |
 | 제거 조건 | 90일 동안 `Schedule poster notice failed` 뒤 같은 알림이 `Schedule poster notice sent`로 끝난 기록이 없으면 재시도를 지우고 첫 실패에서 `skipped`로 닫습니다. 그 동작 변경을 CHANGELOG에 남깁니다. |
 

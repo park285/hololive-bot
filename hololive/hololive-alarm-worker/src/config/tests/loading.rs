@@ -31,6 +31,10 @@ const LOAD_FAILURES: &[(Overrides<'_>, &str)] = &[
         "ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH must be positive",
     ),
     (
+        &[("ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH", "1001")],
+        "ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH must be at most 1000",
+    ),
+    (
         &[
             ("CELEBRATION_RUNNER_ENABLED", "true"),
             ("CELEBRATION_CHECK_HOUR_KST", "24"),
