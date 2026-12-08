@@ -22,7 +22,7 @@ use super::metrics::{DurableMetrics, DurableQueue, OwnershipReason};
 use crate::bot::durability::{
     CommandExecutionRepository, CommandExecutionStatus, CommandOutcome, DurableLedgerRepository,
     Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome,
-    InboxRepository, Priority, ReplyOutboxRepository, ReplyPolicy, Store, WriteOptions,
+    InboxRepository, ReplyOutboxRepository, ReplyPolicy, Store,
 };
 use crate::bot::orchestration::ProcessError;
 use crate::config::BOT_COMMAND_STALE_AFTER;
@@ -73,13 +73,6 @@ pub fn random_jitter() -> Result<u64, Unspecified> {
     let mut raw = [0_u8; 8];
     aws_lc_rs::rand::fill(&mut raw)?;
     Ok(u64::from_le_bytes(raw))
-}
-
-pub fn high_priority_write(budget: Duration) -> WriteOptions {
-    WriteOptions {
-        priority: Priority::High,
-        deadline: Some(tokio::time::Instant::now() + budget),
-    }
 }
 
 pub fn decode_stored_webhook(raw: &str) -> Result<Message, IrisError> {
@@ -143,18 +136,15 @@ impl DurableRepos {
     }
 
     pub fn inbox_high(&self, budget: Duration) -> InboxRepository {
-        InboxRepository::new(self.store.with_write(high_priority_write(budget)))
+        InboxRepository::new(self.store.within(budget))
     }
 
     pub fn commands_high(&self, budget: Duration) -> CommandExecutionRepository {
-        CommandExecutionRepository::new(self.store.with_write(high_priority_write(budget)))
+        CommandExecutionRepository::new(self.store.within(budget))
     }
 
     pub fn outbox_high(&self, budget: Duration) -> ReplyOutboxRepository {
-        ReplyOutboxRepository::new(
-            self.store.with_write(high_priority_write(budget)),
-            self.outbox_policy,
-        )
+        ReplyOutboxRepository::new(self.store.within(budget), self.outbox_policy)
     }
 }
 
