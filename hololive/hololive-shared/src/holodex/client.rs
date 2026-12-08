@@ -501,11 +501,8 @@ fn later(after: Duration) -> Instant {
 
 fn backoff(attempt: u32) -> Duration {
     let mut bytes = [0_u8; 8];
-    let jitter = if getrandom::fill(&mut bytes).is_ok() {
-        u64::from_le_bytes(bytes) % RETRY_JITTER_NANOS
-    } else {
-        0
-    };
+    aws_lc_rs::rand::fill(&mut bytes).expect("system randomness is available");
+    let jitter = u64::from_le_bytes(bytes) % RETRY_JITTER_NANOS;
     RETRY_BASE.saturating_mul(1_u32 << attempt.min(31)) + Duration::from_nanos(jitter)
 }
 

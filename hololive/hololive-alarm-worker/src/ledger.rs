@@ -3,8 +3,8 @@ use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use hololive_shared::postgres::{self, FromSql, Lease, Pool, Row};
+use hololive_shared::sha256::sha256;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 mod claim;
@@ -200,7 +200,7 @@ fn limit(value: u32) -> Result<i32, Error> {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
+    sha256(bytes)
         .iter()
         .fold(String::with_capacity(64), |mut text, byte| {
             write!(text, "{byte:02x}").expect("write to string");

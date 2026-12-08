@@ -1,6 +1,6 @@
+use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
 use iris_client::{ReissueError, reissued_client_request_id, validate_client_request_id};
-use sha2::{Digest, Sha256};
 
 const REPLY_ID_SERVICE: &str = "hololive";
 const REPLY_ID_SCHEMA_VERSION: &str = "v1";
@@ -43,6 +43,6 @@ fn format_reply_id(token: &str, ordinal: u64) -> String {
 }
 
 fn hashed_reply_id_token(message_id: &str) -> String {
-    let digest = Sha256::digest(message_id.as_bytes());
+    let digest = sha256(message_id.as_bytes());
     format!("h{}", hex(&digest[..16]))
 }

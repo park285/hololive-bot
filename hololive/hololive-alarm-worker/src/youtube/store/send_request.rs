@@ -3,7 +3,7 @@ use std::str::FromStr;
 use std::time::SystemTime;
 
 use hololive_shared::postgres::{Querier, Row, Statement};
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::sha256;
 use thiserror::Error;
 
 use super::apply::apply_rows;
@@ -100,7 +100,7 @@ impl From<RequestDraft> for FrozenRequest {
 }
 
 pub fn message_hash(message: &str) -> String {
-    hex(&Sha256::digest(message.as_bytes()))
+    hex(&sha256(message.as_bytes()))
 }
 
 fn valid_client_request_id(id: &str) -> bool {

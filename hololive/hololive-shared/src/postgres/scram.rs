@@ -1,10 +1,9 @@
 use std::borrow::Cow;
+use std::num::NonZeroU32;
 
+use aws_lc_rs::{constant_time, digest, hmac, pbkdf2};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -13,8 +12,6 @@ use super::ConfigError;
 const SCRAM_PREFIX: &str = "SCRAM-SHA-256$";
 const MAX_STORED_ITERATIONS: u32 = 100_000;
 const KEY_LEN: usize = 32;
-
-type HmacSha256 = Hmac<Sha256>;
 
 pub fn scram_verifier(password: &str) -> Result<String, ConfigError> {
     let compatible =
@@ -28,10 +25,8 @@ pub fn scram_verifier(password: &str) -> Result<String, ConfigError> {
 }
 
 pub fn scram_equivalent(left: &str, right: &str) -> bool {
-    prepared(left)
-        .as_bytes()
-        .ct_eq(prepared(right).as_bytes())
-        .into()
+    constant_time::verify_slices_are_equal(prepared(left).as_bytes(), prepared(right).as_bytes())
+        .is_ok()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -49,7 +44,7 @@ pub enum StoredVerifierError {
 }
 
 struct StoredVerifier {
-    iterations: u32,
+    iterations: NonZeroU32,
     salt: Vec<u8>,
     stored_key: Vec<u8>,
     server_key: Vec<u8>,
@@ -69,6 +64,7 @@ impl StoredVerifier {
             .filter(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
             .and_then(|digits| digits.parse::<u32>().ok())
             .filter(|count| (1..=MAX_STORED_ITERATIONS).contains(count))
+            .and_then(NonZeroU32::new)
             .ok_or(StoredVerifierError::Iterations)?;
         Ok(Self {
             iterations,
@@ -81,11 +77,13 @@ impl StoredVerifier {
     fn matches(&self, password: &str) -> bool {
         let salted = salted_password(prepared(password).as_bytes(), &self.salt, self.iterations);
         let client_key = keyed(salted.as_slice(), b"Client Key");
-        let stored_key = Sha256::digest(client_key.as_slice());
+        let stored_key = digest::digest(&digest::SHA256, client_key.as_slice());
         let server_key = keyed(salted.as_slice(), b"Server Key");
-        let stored = self.stored_key.as_slice().ct_eq(stored_key.as_slice());
-        let server = self.server_key.as_slice().ct_eq(server_key.as_slice());
-        (stored & server).into()
+        let stored =
+            constant_time::verify_slices_are_equal(&self.stored_key, stored_key.as_ref()).is_ok();
+        let server =
+            constant_time::verify_slices_are_equal(&self.server_key, server_key.as_slice()).is_ok();
+        stored & server
     }
 }
 
@@ -111,27 +109,24 @@ fn decode(text: &str, len: Option<usize>) -> Option<Vec<u8>> {
 }
 
 fn keyed(key: &[u8], message: &[u8]) -> Zeroizing<[u8; KEY_LEN]> {
-    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts keys of any length");
-    mac.update(message);
-    Zeroizing::new(mac.finalize().into_bytes().into())
+    let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), message);
+    let mut output = Zeroizing::new([0; KEY_LEN]);
+    output.copy_from_slice(tag.as_ref());
+    output
 }
 
-fn salted_password(password: &[u8], salt: &[u8], iterations: u32) -> Zeroizing<[u8; KEY_LEN]> {
-    let keyed_password =
-        HmacSha256::new_from_slice(password).expect("HMAC accepts keys of any length");
-    let mut first = keyed_password.clone();
-    first.update(salt);
-    first.update(&1_u32.to_be_bytes());
-    let mut block: Zeroizing<[u8; KEY_LEN]> = Zeroizing::new(first.finalize().into_bytes().into());
-    let mut output = block.clone();
-    for _ in 1..iterations {
-        let mut next = keyed_password.clone();
-        next.update(block.as_slice());
-        *block = next.finalize().into_bytes().into();
-        output
-            .iter_mut()
-            .zip(block.iter())
-            .for_each(|(out, byte)| *out ^= byte);
-    }
+fn salted_password(
+    password: &[u8],
+    salt: &[u8],
+    iterations: NonZeroU32,
+) -> Zeroizing<[u8; KEY_LEN]> {
+    let mut output = Zeroizing::new([0; KEY_LEN]);
+    pbkdf2::derive(
+        pbkdf2::PBKDF2_HMAC_SHA256,
+        iterations,
+        salt,
+        password,
+        output.as_mut_slice(),
+    );
     output
 }

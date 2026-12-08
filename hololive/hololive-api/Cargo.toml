@@ -35,7 +35,6 @@ reqwest.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-sha2.workspace = true
 sqlitedb.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true

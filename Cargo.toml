@@ -33,11 +33,9 @@ aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-
 base64 = "0.23.1"
 bytes = "1.12.2"
 flate2 = "1.1.11"
-getrandom = "0.4.4"
-redis = { version = "1.8.4", default-features = false, features = ["connection-manager", "script", "tokio-rustls-comp"] }
+redis = { version = "1.8.4", default-features = false, features = ["connection-manager", "tokio-rustls-comp"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "http2", "rustls-no-provider"] }
 time = "0.3.55"
-hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
@@ -51,7 +49,6 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"
 listenfd = "1.0.2"
 minijinja = { version = "3.1.0", features = ["serde", "fuel"] }
 stringprep = "0.1.5"
-subtle = "2.6.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 deadpool = { version = "0.13.1", default-features = false, features = ["managed", "rt_tokio_1"] }
@@ -66,7 +63,6 @@ rustls-platform-verifier = "0.7.1"
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
-sha2 = "0.11.3"
 signal-hook = "0.4.6"
 skrifa = "0.50.0"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
