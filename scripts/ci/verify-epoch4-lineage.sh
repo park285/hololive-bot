@@ -11,7 +11,7 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-image=docker.io/library/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+image=docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
 previous=85c236c00433e55c420dc08f2731c06741746b42
 epoch2_head=d288db26ac838e56ebc713e0679624c3875a66cc
 build_previous() {

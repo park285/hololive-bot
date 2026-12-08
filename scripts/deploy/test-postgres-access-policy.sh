@@ -5,7 +5,7 @@ if [[ -n "${CONTAINER_HOST:-}${CONTAINER_CONNECTION:-}" ]] || [[ "$(podman info 
   exit 2
 fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-image="${POSTGRES_POLICY_TEST_IMAGE:-docker.io/library/postgres@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f}"
+image="${POSTGRES_POLICY_TEST_IMAGE:-docker.io/library/postgres@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa}"
 fixture="$(mktemp -d)"
 id="holo-policy-$(date +%s)-$$"
 server="${id}-server"
