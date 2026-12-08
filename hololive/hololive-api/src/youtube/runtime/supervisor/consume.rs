@@ -11,14 +11,13 @@ use super::super::metrics::{Consume, Operation};
 use super::super::store::Store;
 use super::Supervisor;
 use crate::youtube::sourceobservation::{
-    ClaimWork, DeadLetterInput, RetryInput, bounded_error_detail,
+    ClaimWork, DeadLetterInput, ReleaseInput, RetryInput, bounded_error_detail,
 };
 
 const CONSUME_ACTION: &str = "consume community observation";
 pub(super) const WORKER_TASK: &str = "youtube-consumer-worker";
 const RETRY_CODE: &str = "youtube_plane_retry";
 const FATAL_CODE: &str = "youtube_plane_fatal";
-pub(super) const SHUTDOWN_DETAIL: &str = "youtube plane shutting down";
 
 fn detail(fault: &Fault) -> String {
     bounded_error_detail(&render(fault)).to_owned()
@@ -219,11 +218,24 @@ impl<S: Store> Supervisor<S> {
         }
     }
 
+    async fn release_claim(&self, work: &ClaimWork, deadline: Instant) -> Result<(), Fault> {
+        let input = ReleaseInput {
+            observation_id: work.observation_id,
+            lease_token: work.lease_token.clone(),
+            attempt_count: work.attempt_count,
+        };
+        self.with_slot(Operation::Release, deadline, |deadline| {
+            self.store.release(&input, deadline)
+        })
+        .await?
+        .map_err(|error| error.wrap(Operation::Release.action()))
+    }
+
     pub(in crate::youtube::runtime) async fn release(&self, deadline: Instant) -> Vec<Error> {
         let mut failures = Vec::new();
         for work in self.in_flight() {
             let budget = self.budget().min(deadline);
-            let Err(fault) = self.retry(&work, SHUTDOWN_DETAIL.to_owned(), budget).await else {
+            let Err(fault) = self.release_claim(&work, budget).await else {
                 self.forget(&work);
                 continue;
             };

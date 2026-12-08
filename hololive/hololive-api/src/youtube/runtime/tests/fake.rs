@@ -17,8 +17,8 @@ use super::super::metrics::QueueObservation;
 use super::super::store::{Project, Store};
 use super::super::supervisor::{HEALTH_COMPONENT, Supervisor};
 use crate::youtube::sourceobservation::{
-    self, Claim, ClaimOptions, ClaimWork, ClaimedBatch, DeadLetterInput, RetentionBudget,
-    RetentionConfig, RetentionResult, RetryInput,
+    self, Claim, ClaimOptions, ClaimWork, ClaimedBatch, DeadLetterInput, ReleaseInput,
+    RetentionBudget, RetentionConfig, RetentionResult, RetryInput,
 };
 use crate::youtube::targetprojection::{self, Refreshed, RetentionRequest};
 
@@ -51,6 +51,7 @@ pub struct Fake {
     pub claim: Hook<(), SourceResult<Vec<ClaimWork>>>,
     pub consume: Hook<Claim, SourceResult<()>>,
     pub retry: Hook<RetryInput, SourceResult<Status>>,
+    pub release: Hook<ReleaseInput, SourceResult<()>>,
     pub dead_letter: Hook<DeadLetterInput, SourceResult<()>>,
     pub live_end: Hook<(), SourceResult<bool>>,
     pub retain_source: Hook<SourceCall, SourceResult<RetentionResult>>,
@@ -86,6 +87,10 @@ impl Store for Fake {
 
     async fn retry(&self, input: &RetryInput, _: Instant) -> SourceResult<Status> {
         call(&self.retry, input.clone(), Ok(Status::Pending)).await
+    }
+
+    async fn release(&self, input: &ReleaseInput, _: Instant) -> SourceResult<()> {
+        call(&self.release, input.clone(), Ok(())).await
     }
 
     async fn dead_letter(&self, input: &DeadLetterInput, _: Instant) -> SourceResult<()> {
