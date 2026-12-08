@@ -232,8 +232,13 @@ fn encode(value: &impl Serialize) -> Result<Value, Error> {
 
 fn ledger_rows(ordinal: usize, delivery: &Delivery) -> Result<(EventRow, DeliveryRow), Error> {
     let payload = delivery.event.payload();
-    let canonical = matches!(delivery.event, Event::Broadcast(_))
-        || (!delivery.room_id.is_empty() && Event::decode(&payload.json).is_ok());
+    let canonical = match &delivery.event {
+        Event::Broadcast(broadcast) => broadcast
+            .stream
+            .as_ref()
+            .is_some_and(|stream| !stream.id.is_empty()),
+        _ => !delivery.room_id.is_empty() && Event::decode(&payload.json).is_ok(),
+    };
     if !canonical {
         return Err(Invalid::Event { ordinal }.into());
     }

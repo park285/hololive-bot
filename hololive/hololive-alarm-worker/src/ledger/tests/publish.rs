@@ -4,8 +4,9 @@ use std::time::Duration;
 use hololive_shared::exposition::Families;
 use tokio::sync::Notify;
 
-use super::support::{Fixture, broadcast, delivery, simple};
-use crate::ledger::{PUBLISH_CHUNK, PublishOutcome, Publisher, Status};
+use super::support::{Fixture, broadcast, delivery, live, simple};
+use crate::dispatch::payload::Event;
+use crate::ledger::{Error, Invalid, PUBLISH_CHUNK, PublishOutcome, Publisher, Status};
 
 async fn outcome(fixture: &Fixture, room: &str, video: &str) -> (PublishOutcome, Option<Status>) {
     let published = fixture
@@ -226,6 +227,35 @@ async fn the_publisher_reports_each_chunk_as_it_commits() {
         .expect("publish");
 
     assert_eq!(seen, [vec![0], vec![0, 1]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_broadcast_without_a_stream_target_never_joins_a_send_unit() {
+    let fixture = Fixture::new().await;
+    let mut missing = live("v1", 5, "title");
+    missing.stream = None;
+    let mut blank = live("v2", 5, "title");
+    if let Some(stream) = blank.stream.as_mut() {
+        stream.id.clear();
+    }
+    for broadcast in [missing, blank] {
+        let rejected = fixture
+            .store
+            .publish(&[
+                simple("room-a", "v0"),
+                delivery("room-a", Event::Broadcast(Box::new(broadcast)), &[]),
+            ])
+            .await
+            .expect_err("a broadcast without a stream target is not canonical");
+        assert!(
+            matches!(
+                rejected.cause,
+                Error::Invalid(Invalid::Event { ordinal: 1 })
+            ),
+            "{:?}",
+            rejected.cause
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
