@@ -47,7 +47,7 @@ fn prefixed(prefix: &str, value: &str) -> String {
 }
 
 fn day_text(day: Option<Date>) -> String {
-    day.map_or_else(|| "0001-01-01".to_owned(), |day| day.to_string())
+    day.map_or_else(|| "unknown day".to_owned(), |day| day.to_string())
 }
 
 fn step_memo(step: &Step) -> Option<String> {

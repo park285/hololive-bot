@@ -71,7 +71,7 @@ fn recovered_panics_are_logged_with_the_go_contract() {
     );
     let line = sink.text();
     assert!(
-        line.contains("\"msg\":\"background goroutine panic recovered\""),
+        line.contains("\"msg\":\"background task panic recovered\""),
         "{line}"
     );
     assert!(line.contains("\"guard\":\"collector-job\""), "{line}");

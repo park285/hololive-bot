@@ -12,7 +12,7 @@ use std::task::Poll;
 
 use thiserror::Error;
 
-pub const BACKGROUND_TASK_MESSAGE: &str = "background goroutine panic recovered";
+pub const BACKGROUND_TASK_MESSAGE: &str = "background task panic recovered";
 
 type Payload = Box<dyn Any + Send>;
 
