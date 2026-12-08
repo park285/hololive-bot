@@ -94,8 +94,8 @@ async fn bad_requests_are_classified_by_their_error_body() {
         ),
         (
             r#"{"error":{"code":"safety","message":7}}"#,
-            "rejected",
-            "decision status 400",
+            "blocked",
+            "decision status 400 safety",
         ),
         ("not json", "rejected", "decision status 400"),
     ];
