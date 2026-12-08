@@ -5,10 +5,10 @@ use hololive_shared::member::{self, AliasKind, Error};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
-use super::Api;
 use super::reply;
 use super::request::Call;
 use super::router::Member;
+use super::{Api, MemberChange};
 use crate::activity;
 
 const ALIAS_MAX_CHARS: usize = 100;
@@ -278,17 +278,19 @@ async fn mutate(api: &Api, id: MemberId, change: Change<'_>) -> Reply {
         Err(error) => return reply::internal(change.failure(), &error),
     }
     change.record(id);
-    committed(api, id, false, !change.alias()).await;
+    let changed = if change.alias() {
+        MemberChange::Aliases(id)
+    } else {
+        MemberChange::Profile(id)
+    };
+    committed(api, changed, false).await;
     mutation(StatusCode::OK, id, false, change.success())
 }
 
-async fn committed(api: &Api, id: i32, replayed: bool, profile: bool) {
+async fn committed(api: &Api, change: MemberChange, replayed: bool) {
     api.deps.directory.invalidate().await;
-    if !replayed
-        && profile
-        && let Some(changed) = &api.deps.on_member_changed
-    {
-        changed(id);
+    if !replayed && let Some(changed) = &api.deps.on_member_changed {
+        changed(change);
     }
 }
 

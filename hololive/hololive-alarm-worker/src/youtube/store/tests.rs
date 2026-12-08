@@ -541,3 +541,41 @@ async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
     assert_eq!(revived.revived_deliveries, 0);
     assert_eq!(fx.state(old).await.status, "FAILED");
 }
+
+#[tokio::test]
+async fn a_failure_in_a_paused_room_is_revived_only_after_the_room_resumes() {
+    const PAUSE: Statement = Statement::asset(
+        "INSERT INTO kakao_room_delivery_pauses (room_id, reason, paused_at) VALUES ($1, 'room_not_joined', now())",
+    );
+    const RESUME: Statement =
+        Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
+    let fx = Fixture::new().await;
+    let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
+    let owner = operation.groups()[0].owner.id;
+    let cause = FailureCause {
+        failure: Failure::Permanent,
+        reason: "provider_rejected",
+    };
+    fx.store
+        .apply_started_failure(&operation, cause)
+        .await
+        .expect("fail");
+    fx.run(&PAUSE, &[&ROOM]).await;
+
+    let paused = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+    assert_eq!(paused.revived_deliveries, 0);
+    assert_eq!(fx.state(owner).await.status, "FAILED");
+
+    fx.run(&RESUME, &[&ROOM]).await;
+    let resumed = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+    assert_eq!(resumed.revived_deliveries, 1);
+    assert_eq!(fx.state(owner).await.status, "PENDING");
+}

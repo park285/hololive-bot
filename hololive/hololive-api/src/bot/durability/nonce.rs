@@ -12,11 +12,21 @@ pub const WEBHOOK_NONCE_REPLAY_WINDOW: Duration = Duration::from_mins(10);
 #[derive(Clone, Debug)]
 pub struct WebhookNonceStore {
     store: Store,
+    budget: Option<Duration>,
 }
 
 impl WebhookNonceStore {
     pub const fn new(store: Store) -> Self {
-        Self { store }
+        Self {
+            store,
+            budget: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn within(mut self, budget: Duration) -> Self {
+        self.budget = Some(budget);
+        self
     }
 
     pub async fn is_duplicate(&self, key: &str, ttl: Duration) -> Result<bool, Error> {
@@ -25,7 +35,10 @@ impl WebhookNonceStore {
         }
         let ttl_ms = i64::try_from(ttl.as_millis()).map_err(|_| Invalid::NonceWindow(ttl))?;
         let digest = Sha256::digest(key.as_bytes()).to_vec();
-        self.store
+        let store = self
+            .budget
+            .map_or_else(|| self.store.clone(), |budget| self.store.within(budget));
+        store
             .write(move |tx, now| {
                 let reserved =
                     tx.execute(sql::WEBHOOK_NONCE_RESERVE, params![digest, now, ttl_ms])? == 1;

@@ -39,6 +39,23 @@ fn output_is_bounded_to_64_kib() {
 }
 
 #[test]
+fn output_stops_growing_once_it_passes_64_kib() {
+    let chunk = "x".repeat(1024);
+    let body = "{% for i in range(1000) %}{{ value }}{% endfor %}";
+    let error = render(body, &context! { value => chunk.clone() }).expect_err("over");
+    assert!(
+        matches!(error, RenderError::OutputTooLarge { bytes } if bytes <= OUTPUT_LIMIT + chunk.len()),
+        "{error}"
+    );
+}
+
+#[test]
+fn validate_rejects_templates_that_fail_on_sample_data() {
+    let error = validate(TemplateKey::CmdMemberNotFound, "{{ 1 / 0 }}").expect_err("division");
+    assert!(matches!(error, Invalid::Render(_)), "{error}");
+}
+
+#[test]
 fn source_is_bounded_to_64_kib() {
     assert!(Compiled::new("x".repeat(SOURCE_LIMIT)).is_ok());
     let error = Compiled::new("x".repeat(SOURCE_LIMIT + 1)).expect_err("over");

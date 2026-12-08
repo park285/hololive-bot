@@ -18,12 +18,11 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::{Metrics, Router};
+use super::{BODY_READ_TIMEOUT, Metrics, Router};
 use crate::failure::{Context, Failure};
 use crate::settings::{ServerSettings, validate_server_transports};
 
 const READ_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
-const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 const ACCEPT_BACKOFF_FLOOR: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_CEILING: Duration = Duration::from_secs(1);
 pub(super) const MAX_METRICS_CONNECTIONS: usize = 64;

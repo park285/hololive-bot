@@ -178,8 +178,13 @@ impl Run<'_> {
             return false;
         };
         if !value.is_empty() {
+            if current.older_than(self.sample.effective_at) {
+                self.record(field, Outcome::OlderRetained);
+                return false;
+            }
+            let streak_ended = current.empty_slots > 0;
             current.reset_empty();
-            return self.apply_newer(current, value, field);
+            return self.apply_newer(current, value, field) || streak_ended;
         }
         let holds_value = current
             .value

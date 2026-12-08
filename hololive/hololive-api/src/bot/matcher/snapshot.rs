@@ -100,27 +100,46 @@ impl Snapshot {
         Some(self.member(preferred.unwrap_or(first)))
     }
 
-    fn partial(&self, query: &str, matches: impl Fn(&Entry) -> bool) -> Option<&Member> {
+    fn partial(
+        &self,
+        query: &str,
+        org: Option<&str>,
+        matches: impl Fn(&Entry) -> bool,
+    ) -> Option<&Member> {
         if query.is_empty() {
             return None;
         }
         self.entries
             .iter()
-            .position(matches)
-            .map(|entry| self.member(entry))
+            .enumerate()
+            .find(|&(index, entry)| self.in_org(index, org) && matches(entry))
+            .map(|(index, _)| self.member(index))
     }
 
-    pub(super) fn resolve(&self, query: &str) -> Option<&Member> {
+    fn in_org(&self, entry: usize, org: Option<&str>) -> bool {
+        org.is_none_or(|org| self.member(entry).org() == org)
+    }
+
+    fn exact_in_org(&self, entries: &[usize], org: Option<&str>) -> Option<&Member> {
+        let entries: Vec<usize> = entries
+            .iter()
+            .copied()
+            .filter(|&entry| self.in_org(entry, org))
+            .collect();
+        self.preferred(&entries)
+    }
+
+    pub(super) fn resolve(&self, query: &str, org: Option<&str>) -> Option<&Member> {
         let overlaps = |candidate: &str| candidate.contains(query) || query.contains(candidate);
-        self.preferred(self.exact_aliases(query))
-            .or_else(|| self.preferred(self.exact_names(query)))
+        self.exact_in_org(self.exact_aliases(query), org)
+            .or_else(|| self.exact_in_org(self.exact_names(query), org))
             .or_else(|| {
-                self.partial(query, |entry| {
+                self.partial(query, org, |entry| {
                     !entry.name.is_empty() && overlaps(&entry.name)
                 })
             })
             .or_else(|| {
-                self.partial(query, |entry| {
+                self.partial(query, org, |entry| {
                     entry.aliases.iter().any(|alias| overlaps(alias))
                 })
             })

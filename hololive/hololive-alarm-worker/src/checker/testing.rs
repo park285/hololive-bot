@@ -54,12 +54,26 @@ pub struct TestKv {
     pub kv: MemoryKv,
     hashes: Mutex<HashMap<String, Hash>>,
     failing: AtomicBool,
+    stalled: AtomicBool,
 }
 
 impl TestKv {
     pub fn fail(&self, failing: bool) {
         self.kv.fail(failing);
         self.failing.store(failing, Ordering::SeqCst);
+    }
+
+    pub fn stall_hashes(&self, stalled: bool) {
+        self.stalled.store(stalled, Ordering::SeqCst);
+    }
+
+    fn stall(&self) -> impl Future<Output = ()> + Send + use<> {
+        let stalled = self.stalled.load(Ordering::SeqCst);
+        async move {
+            if stalled {
+                std::future::pending::<()>().await;
+            }
+        }
     }
 
     pub fn hash(&self, key: &str) -> Hash {
@@ -129,10 +143,14 @@ impl Kv for TestKv {
 
 impl Hashes for TestKv {
     fn hash_all(&self, keys: &[String]) -> impl Future<Output = Result<Vec<Hash>, KvError>> + Send {
-        std::future::ready(
-            self.check()
-                .map(|()| keys.iter().map(|key| self.hash(key)).collect()),
-        )
+        let stall = self.stall();
+        let hashes = self
+            .check()
+            .map(|()| keys.iter().map(|key| self.hash(key)).collect());
+        async move {
+            stall.await;
+            hashes
+        }
     }
 
     fn hash_merge(
@@ -141,12 +159,17 @@ impl Hashes for TestKv {
         fields: &[(String, String)],
         _ttl: Duration,
     ) -> impl Future<Output = Result<(), KvError>> + Send {
-        std::future::ready(self.check().map(|()| {
+        let stall = self.stall();
+        let merged = self.check().map(|()| {
             self.lock()
                 .entry(key.to_owned())
                 .or_default()
                 .extend(fields.iter().cloned());
-        }))
+        });
+        async move {
+            stall.await;
+            merged
+        }
     }
 }
 

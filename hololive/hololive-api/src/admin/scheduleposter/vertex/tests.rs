@@ -272,6 +272,78 @@ fn base_urls_follow_genai() {
     let _ = ThinkingLevel::Low;
 }
 
+async fn streamed_body(body: String) -> Result<Response, VertexError> {
+    let server = serve(move |seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| Reply {
+            status: 200,
+            content_type: "text/event-stream",
+            body: body.as_bytes().to_vec(),
+            delay: Duration::ZERO,
+        })
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    call(&vertex, &matching.model, &request, None).await.0
+}
+
+#[tokio::test]
+async fn comments_event_fields_and_multiline_data_follow_the_sse_format() {
+    let value: serde_json::Value = serde_json::from_str(&stop("[]}")).expect("json");
+    let pretty = serde_json::to_string_pretty(&value).expect("pretty");
+    let mut data = String::new();
+    for line in pretty.lines() {
+        data.push_str("data: ");
+        data.push_str(line);
+        data.push('\n');
+    }
+    let first = serde_json::json!({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "{\"items\":"}]}}],
+    });
+    let body = format!(": keep-alive\n\nevent: message\nid: 1\ndata: {first}\n\n{data}\n");
+    assert_eq!(
+        streamed_body(body)
+            .await
+            .expect("response")
+            .content()
+            .as_deref(),
+        Some(r#"{"items":[]}"#)
+    );
+}
+
+#[tokio::test]
+async fn a_thought_only_answer_has_no_content() {
+    let chunk = serde_json::json!({
+        "candidates": [{
+            "content": {"role": "model", "parts": [{"text": "thinking", "thought": true}]},
+            "finishReason": "STOP",
+        }],
+    });
+    let response = streamed_body(format!("data: {chunk}\n\n"))
+        .await
+        .expect("response");
+    assert_eq!(response.content(), None);
+}
+
+#[tokio::test]
+async fn an_api_error_without_a_code_keeps_the_http_status() {
+    let server = serve(|seen| {
+        fixture::token_reply(seen).unwrap_or_else(|| {
+            Reply::json(
+                503,
+                r#"{"error":{"message":"busy","status":"UNAVAILABLE"}}"#,
+            )
+        })
+    })
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, _) = call(&vertex, &matching.model, &request, None).await;
+    assert_eq!(result.expect_err("503").api_code(), Some(503));
+}
+
 #[tokio::test]
 async fn mixed_sse_delimiters_split_at_the_earliest_boundary() {
     let first = serde_json::json!({

@@ -4,8 +4,8 @@ use hololive_shared::contracts::sourceobservation::{ObservationKind, Status};
 use hololive_shared::postgres::Querier;
 
 use super::super::{
-    Claim, ClaimedBatch, DeadLetterInput, Error, Invalid, MAX_ATTEMPTS, Repository, RetryInput,
-    TextProblem,
+    Claim, ClaimedBatch, DeadLetterInput, Error, Invalid, MAX_ATTEMPTS, ReleaseInput, Repository,
+    RetryInput, TextProblem,
 };
 use super::support::{Fixture, claim_options, community_envelope, community_lease, deadline};
 
@@ -109,6 +109,77 @@ async fn claimed_lease_token_is_lowercase_hex_and_unique_per_batch() {
     );
     assert_eq!(batch.claims[0].attempt_count, 1);
     assert_eq!(batch.claims[0].subject_key, "UC_TEST");
+}
+
+#[tokio::test]
+async fn release_returns_a_last_attempt_claim_to_the_queue_without_spending_it() {
+    let fixture = Fixture::new().await;
+    let (repository, batch) = publish_and_claim(&fixture).await;
+    let id = batch.claims[0].observation_id;
+    fixture
+        .execute(
+            "UPDATE source_observation_queue SET attempt_count = $2 WHERE observation_id = $1",
+            &[&id, &MAX_ATTEMPTS],
+        )
+        .await;
+    let input = ReleaseInput {
+        observation_id: id,
+        lease_token: batch.claims[0].lease_token.clone(),
+        attempt_count: MAX_ATTEMPTS,
+    };
+    repository
+        .release(&input, deadline())
+        .await
+        .expect("release");
+    let row: String = fixture
+        .scalar(
+            "SELECT concat_ws('|', status, attempt_count, lease_token IS NULL,
+                    available_at <= clock_timestamp(), last_error_code IS NULL)
+             FROM source_observation_queue WHERE observation_id = $1",
+            &[&id],
+        )
+        .await;
+    assert_eq!(row, format!("PENDING|{}|t|t|t", MAX_ATTEMPTS - 1));
+    assert!(matches!(
+        repository.release(&input, deadline()).await,
+        Err(Error::ClaimLost)
+    ));
+    let again = repository
+        .claim_batch(
+            &claim_options(&[ObservationKind::CommunityPage]),
+            deadline(),
+        )
+        .await
+        .expect("reclaim");
+    assert_eq!(
+        again
+            .claims
+            .iter()
+            .map(|work| (work.observation_id, work.attempt_count))
+            .collect::<Vec<_>>(),
+        [(id, MAX_ATTEMPTS)]
+    );
+}
+
+#[tokio::test]
+async fn release_requires_an_unexpired_claim() {
+    let fixture = Fixture::new().await;
+    let (repository, batch) = publish_and_claim(&fixture).await;
+    let work = &batch.claims[0];
+    expire(&fixture, work.observation_id).await;
+    let input = ReleaseInput {
+        observation_id: work.observation_id,
+        lease_token: work.lease_token.clone(),
+        attempt_count: work.attempt_count,
+    };
+    assert!(matches!(
+        repository.release(&input, deadline()).await,
+        Err(Error::ClaimLost)
+    ));
+    assert_eq!(
+        queue_status(&fixture, work.observation_id).await,
+        "PROCESSING"
+    );
 }
 
 #[tokio::test]

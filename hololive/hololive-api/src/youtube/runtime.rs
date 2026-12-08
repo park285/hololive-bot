@@ -6,7 +6,7 @@ pub mod roster;
 mod store;
 mod supervisor;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use hololive_shared::contracts::sourceobservation::ObservationKind;
@@ -46,6 +46,40 @@ const CLAIM_KINDS: [ObservationKind; 9] = [
     ObservationKind::VideoLiveCheck,
 ];
 
+#[derive(Clone, Default)]
+pub struct Stop {
+    token: CancellationToken,
+    deadline: Arc<OnceLock<tokio::time::Instant>>,
+}
+
+impl Stop {
+    pub fn stop_by(&self, deadline: tokio::time::Instant) {
+        let _ = self.deadline.set(deadline);
+        self.token.cancel();
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.token.is_cancelled()
+    }
+
+    pub async fn stopped(&self) {
+        self.token.cancelled().await;
+    }
+
+    fn deadline(&self) -> Option<tokio::time::Instant> {
+        self.deadline.get().copied()
+    }
+}
+
+impl From<CancellationToken> for Stop {
+    fn from(token: CancellationToken) -> Self {
+        Self {
+            token,
+            deadline: Arc::default(),
+        }
+    }
+}
+
 pub struct Parts {
     pub pool: Pool,
     pub postgres_user: String,
@@ -82,8 +116,8 @@ impl Runtime {
         self.plane.handle()
     }
 
-    pub async fn run(self, shutdown: CancellationToken) -> Result<(), Error> {
-        self.plane.run(shutdown).await
+    pub async fn run(self, stop: impl Into<Stop>) -> Result<(), Error> {
+        self.plane.run(stop.into()).await
     }
 }
 
@@ -180,8 +214,8 @@ impl<S: Store, P: Project> Plane<S, P> {
         }
     }
 
-    async fn run(self, shutdown: CancellationToken) -> Result<(), Error> {
-        Box::pin(Arc::clone(&self.supervisor).run(self.projector, shutdown)).await
+    async fn run(self, stop: Stop) -> Result<(), Error> {
+        Box::pin(Arc::clone(&self.supervisor).run(self.projector, stop)).await
     }
 }
 

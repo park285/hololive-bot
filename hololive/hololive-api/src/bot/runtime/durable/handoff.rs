@@ -98,7 +98,7 @@ fn decide_from_snapshot(
         }
         ReplyStatusClass::Failed => {
             let limit = u64::from(max_attempts) + u64::from(claim.operator_replay_grants);
-            let retry = !claim.replay_horizon_expired && u64::from(claim.attempts) < limit;
+            let retry = !claim.replay_window_closed && u64::from(claim.attempts) < limit;
             HandoffDecision::settle(
                 if retry {
                     HandoffStatus::RetryablePreDispatch

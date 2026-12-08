@@ -46,7 +46,13 @@ use router::{Endpoint, Matched, Resolution};
 
 const BUDGET: Duration = Duration::from_secs(10);
 
-pub type OnMemberChanged = Arc<dyn Fn(i32) + Send + Sync>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemberChange {
+    Profile(i32),
+    Aliases(i32),
+}
+
+pub type OnMemberChanged = Arc<dyn Fn(MemberChange) + Send + Sync>;
 pub type Collect = Arc<dyn Fn() -> bool + Send + Sync>;
 
 pub struct Deps {

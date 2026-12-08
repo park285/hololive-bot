@@ -233,6 +233,25 @@ impl RetryInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleaseInput {
+    pub observation_id: i64,
+    pub lease_token: String,
+    pub attempt_count: i16,
+}
+
+impl ReleaseInput {
+    pub(super) fn validate(&self) -> Result<(), Invalid> {
+        if self.observation_id <= 0 || !lowercase_hex_token(&self.lease_token) {
+            return Err(Invalid::FailureIdentity);
+        }
+        if !(1..=MAX_ATTEMPTS).contains(&self.attempt_count) {
+            return Err(Invalid::AttemptCount);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeadLetterInput {
     pub observation_id: i64,
     pub lease_token: String,

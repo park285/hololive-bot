@@ -87,6 +87,31 @@ impl Body for Broken {
     }
 }
 
+struct Stalled;
+
+impl Body for Stalled {
+    type Data = Bytes;
+    type Error = io::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, io::Error>>> {
+        Poll::Pending
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_body_that_stops_arriving_gets_408_without_reaching_the_handler() {
+    let seen = Seen::default();
+    let router = router(&seen);
+    assert_eq!(
+        send(&router, Method::POST, "/echo", Stalled).await,
+        StatusCode::REQUEST_TIMEOUT
+    );
+    assert_eq!(taken(&seen), []);
+}
+
 #[tokio::test]
 async fn handlers_receive_the_request_body_up_to_the_shared_limit() {
     let seen = Seen::default();

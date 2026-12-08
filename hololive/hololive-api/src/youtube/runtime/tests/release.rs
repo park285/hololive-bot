@@ -2,23 +2,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::Status;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use super::super::error::{Error, Fault};
 use super::fake::{Fake, Hook, Started, fake_config, harness_with, on, work};
-use crate::youtube::sourceobservation::{self, RetryInput};
+use crate::youtube::sourceobservation::{self, ReleaseInput};
 
 const TRANSACTION_TIMEOUT: Duration = Duration::from_millis(25);
 
-type RetryHook = Hook<RetryInput, Result<Status, sourceobservation::Error>>;
+type ReleaseHook = Hook<ReleaseInput, Result<(), sourceobservation::Error>>;
 
 struct Fixture {
     started: Started,
     entered: Arc<Notify>,
     resume: Arc<Notify>,
-    retries: Arc<AtomicUsize>,
+    releases: Arc<AtomicUsize>,
 }
 
 type ClaimHook = Hook<(), Result<Vec<sourceobservation::ClaimWork>, sourceobservation::Error>>;
@@ -42,28 +41,28 @@ fn paused_claim(entered: &Arc<Notify>, resume: &Arc<Notify>) -> ClaimHook {
     })
 }
 
-fn counted(retries: &Arc<AtomicUsize>, settle: RetryHook) -> RetryHook {
-    let retries = Arc::clone(retries);
-    on(move |input: RetryInput| {
-        retries.fetch_add(1, Ordering::SeqCst);
+fn counted(releases: &Arc<AtomicUsize>, settle: ReleaseHook) -> ReleaseHook {
+    let releases = Arc::clone(releases);
+    on(move |input: ReleaseInput| {
+        releases.fetch_add(1, Ordering::SeqCst);
         assert_eq!(input.observation_id, 42);
         match &settle.0 {
             Some(handler) => handler(input),
-            None => Box::pin(std::future::ready(Ok(Status::Pending))),
+            None => Box::pin(std::future::ready(Ok(()))),
         }
     })
 }
 
-async fn fixture(settle: RetryHook) -> Fixture {
+async fn fixture(settle: ReleaseHook) -> Fixture {
     let mut config = fake_config();
     config.live_end_finalizer.enabled = false;
     config.transaction_timeout = TRANSACTION_TIMEOUT;
     let entered = Arc::new(Notify::new());
     let resume = Arc::new(Notify::new());
-    let retries = Arc::new(AtomicUsize::new(0));
+    let releases = Arc::new(AtomicUsize::new(0));
     let fake = Fake {
         claim: paused_claim(&entered, &resume),
-        retry: counted(&retries, settle),
+        release: counted(&releases, settle),
         ..Fake::default()
     };
     let started = harness_with(fake, config).spawn();
@@ -72,7 +71,7 @@ async fn fixture(settle: RetryHook) -> Fixture {
         started,
         entered,
         resume,
-        retries,
+        releases,
     }
 }
 
@@ -94,7 +93,7 @@ async fn shutdown_waits_for_claim_registration_then_releases_the_late_claim() {
     let elapsed = started_at.elapsed();
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(elapsed, Duration::from_millis(10));
-    assert_eq!(fixture.retries.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.releases.load(Ordering::SeqCst), 1);
     assert_eq!(supervisor.in_flight(), Vec::new());
     drop(fixture.entered);
 }
@@ -110,7 +109,7 @@ async fn registration_and_release_use_independent_transaction_budgets() {
         panic!("{error:?}");
     };
     assert_eq!(elapsed, Duration::from_millis(10) + TRANSACTION_TIMEOUT);
-    assert_eq!(fixture.retries.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.releases.load(Ordering::SeqCst), 1);
     assert!(matches!(
         failures.as_slice(),
         [Error::Release {
@@ -130,7 +129,7 @@ async fn unfinished_registration_abandons_release_at_the_transaction_budget() {
         panic!("{error:?}");
     };
     assert_eq!(elapsed, TRANSACTION_TIMEOUT);
-    assert_eq!(fixture.retries.load(Ordering::SeqCst), 0);
+    assert_eq!(fixture.releases.load(Ordering::SeqCst), 0);
     assert!(matches!(
         failures.as_slice(),
         [Error::Join("youtube claim producer")]
@@ -141,23 +140,23 @@ async fn unfinished_registration_abandons_release_at_the_transaction_budget() {
 async fn disabled_plane_releases_remembered_claims_with_a_fresh_deadline() {
     let mut config = fake_config();
     config.enabled = false;
-    let retries = Arc::new(AtomicUsize::new(0));
+    let releases = Arc::new(AtomicUsize::new(0));
     let fake = Fake {
-        retry: counted_any(&retries),
+        release: counted_any(&releases),
         ..Fake::default()
     };
     let harness = harness_with(fake, config);
     harness.supervisor.remember(&work(1, "ab", "UC"));
     let result = harness.spawn().stop().await;
     assert!(result.is_ok(), "{result:?}");
-    assert_eq!(retries.load(Ordering::SeqCst), 1);
+    assert_eq!(releases.load(Ordering::SeqCst), 1);
 }
 
-fn counted_any(retries: &Arc<AtomicUsize>) -> RetryHook {
-    let retries = Arc::clone(retries);
+fn counted_any(releases: &Arc<AtomicUsize>) -> ReleaseHook {
+    let releases = Arc::clone(releases);
     on(move |_| {
-        retries.fetch_add(1, Ordering::SeqCst);
-        std::future::ready(Ok(Status::Pending))
+        releases.fetch_add(1, Ordering::SeqCst);
+        std::future::ready(Ok(()))
     })
 }
 
@@ -167,10 +166,10 @@ async fn shutdown_gives_release_a_fresh_budget_after_slow_producer_join() {
     config.live_end_finalizer.enabled = false;
     config.transaction_timeout = Duration::from_millis(25);
     config.shutdown_timeout = Duration::from_millis(100);
-    let retries = Arc::new(AtomicUsize::new(0));
+    let releases = Arc::new(AtomicUsize::new(0));
     let delay = Duration::from_millis(35);
     let fake = Fake {
-        retry: counted_any(&retries),
+        release: counted_any(&releases),
         ..Fake::default()
     };
     let harness = harness_with(fake, config);
@@ -178,10 +177,46 @@ async fn shutdown_gives_release_a_fresh_budget_after_slow_producer_join() {
     tasks.spawn_worker_for_test(tokio::time::sleep(delay));
     harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
     let started_at = Instant::now();
-    let failures = harness.supervisor.shutdown_for_test(tasks).await;
+    let failures = harness.supervisor.shutdown_for_test(tasks, None).await;
     assert!(failures.is_empty(), "{failures:?}");
     assert!(started_at.elapsed() >= delay);
-    assert_eq!(retries.load(Ordering::SeqCst), 1);
+    assert_eq!(releases.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_fits_every_phase_inside_the_process_deadline() {
+    let mut config = fake_config();
+    config.live_end_finalizer.enabled = false;
+    config.transaction_timeout = Duration::from_millis(25);
+    config.shutdown_timeout = Duration::from_millis(100);
+    let releases = Arc::new(AtomicUsize::new(0));
+    let fake = Fake {
+        release: counted_any(&releases),
+        ..Fake::default()
+    };
+    let harness = harness_with(fake, config);
+    let mut tasks = super::super::supervisor::lifecycle::Tasks::default();
+    tasks.spawn_worker_for_test(std::future::pending());
+    tasks.spawn_claim_for_test(std::future::pending());
+    harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
+    let outer = Duration::from_millis(60);
+    let started_at = Instant::now();
+    let failures = harness
+        .supervisor
+        .shutdown_for_test(tasks, Some(Instant::now() + outer))
+        .await;
+    assert!(started_at.elapsed() <= outer, "{:?}", started_at.elapsed());
+    assert!(
+        matches!(
+            failures.as_slice(),
+            [
+                Error::Join("youtube workers"),
+                Error::Join("youtube claim producer")
+            ]
+        ),
+        "{failures:?}"
+    );
+    assert_eq!(releases.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -227,20 +262,20 @@ async fn shutdown_releases_in_flight_even_when_claim_producer_times_out() {
     config.live_end_finalizer.enabled = false;
     config.transaction_timeout = Duration::from_millis(25);
     config.shutdown_timeout = Duration::from_millis(25);
-    let retries = Arc::new(AtomicUsize::new(0));
+    let releases = Arc::new(AtomicUsize::new(0));
     let fake = Fake {
-        retry: counted_any(&retries),
+        release: counted_any(&releases),
         ..Fake::default()
     };
     let harness = harness_with(fake, config);
     let mut tasks = super::super::supervisor::lifecycle::Tasks::default();
     tasks.spawn_claim_for_test(std::future::pending());
     harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
-    let failures = harness.supervisor.shutdown_for_test(tasks).await;
+    let failures = harness.supervisor.shutdown_for_test(tasks, None).await;
     assert!(
         matches!(failures.as_slice(), [Error::Join("youtube claim producer")]),
         "{failures:?}"
     );
-    assert_eq!(retries.load(Ordering::SeqCst), 1);
+    assert_eq!(releases.load(Ordering::SeqCst), 1);
     assert_eq!(harness.supervisor.in_flight(), Vec::new());
 }

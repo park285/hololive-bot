@@ -113,6 +113,11 @@ impl InboxRepository {
         Self { store }
     }
 
+    #[must_use]
+    pub fn within(&self, budget: Duration) -> Self {
+        Self::new(self.store.within(budget))
+    }
+
     pub async fn ready_snapshot(&self) -> Result<ReadyQueueSnapshot, Error> {
         self.store
             .read(|connection, now| {

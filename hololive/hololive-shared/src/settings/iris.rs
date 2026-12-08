@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 use envutil::Env;
@@ -174,6 +174,12 @@ fn verify_file(path: &Path) -> Result<(), Failure> {
     }
     if !metadata.is_file() {
         return Err(Failure::new("file must be regular"));
+    }
+    let owner = metadata.uid();
+    if owner != 0 && owner != rustix::process::geteuid().as_raw() {
+        return Err(Failure::new(format!(
+            "file owner uid {owner} must be root or the running uid"
+        )));
     }
     let mode = metadata.permissions().mode() & 0o777;
     if mode & !MAX_FILE_MODE != 0 || mode & WORLD_WRITABLE != 0 {

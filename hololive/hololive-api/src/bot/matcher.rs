@@ -127,7 +127,7 @@ impl Matcher {
 
 fn best_match(snapshot: &Snapshot, query: &str) -> Option<Channel> {
     let query_norm = normalize_suffix(query);
-    let channel = snapshot.resolve(&query_norm).map(Channel::of_member);
+    let channel = snapshot.resolve(&query_norm, None).map(Channel::of_member);
     if channel.is_none() {
         tracing::debug!(
             query_token = %privacylog::pseudonym(&query_norm),
@@ -139,11 +139,11 @@ fn best_match(snapshot: &Snapshot, query: &str) -> Option<Channel> {
 
 fn member_profile(snapshot: &Snapshot, query: &str) -> Lookup<Member> {
     let (name, org) = parse_name_with_org(query);
-    let mut candidates =
-        snapshot.exact_name_members(&normalize_suffix(name.trim()), org.as_deref());
+    let name = normalize_suffix(name.trim());
+    let mut candidates = snapshot.exact_name_members(&name, org.as_deref());
     match candidates.len() {
         0 => snapshot
-            .resolve(&normalize_suffix(query))
+            .resolve(&name, org.as_deref())
             .map_or(Lookup::NotFound, |member| {
                 Lookup::Found(snapshot::candidate(member))
             }),

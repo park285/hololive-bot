@@ -247,9 +247,14 @@ impl Inner {
         let (draw, format) = (Arc::clone(&self.draw), self.format);
         let pages: Album = self
             .serial
-            .run(move || draw.draw(&card, format, template))
+            .run("schedule-card-draw", move || {
+                draw.draw(&card, format, template)
+            })
             .await
-            .ok_or(ScheduleError::Abandoned)?
+            .map_err(|offloaded| match offloaded {
+                panicguard::Offloaded::Panicked(_) => ScheduleError::Panicked,
+                panicguard::Offloaded::Cancelled => ScheduleError::Abandoned,
+            })?
             .map_err(draw_error)?
             .into_iter()
             .map(Bytes::from)

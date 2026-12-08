@@ -360,15 +360,7 @@ pub struct RunningDurable {
 impl RunningDurable {
     pub async fn stop(mut self, deadline: tokio::time::Instant) -> bool {
         self.shutdown.cancel();
-        let ok = tokio::time::timeout_at(deadline, async {
-            while self.tasks.join_next().await.is_some() {}
-        })
-        .await
-        .is_ok();
-        if !ok {
-            self.tasks.abort_all();
-        }
-        ok
+        hololive_shared::lifecycle::join_by(&mut self.tasks, deadline).await
     }
 }
 

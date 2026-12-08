@@ -12,7 +12,9 @@ use super::fake::{
     Fake, FakeProjector, Hook, Recorder, Started, fake_config, fatal, harness, harness_with, on,
     retryable, work,
 };
-use crate::youtube::sourceobservation::{self, ClaimWork, DeadLetterInput, RetryInput};
+use crate::youtube::sourceobservation::{
+    self, ClaimWork, DeadLetterInput, ReleaseInput, RetryInput,
+};
 
 const fn claimed(kind: ObservationKind) -> bool {
     match kind {
@@ -82,20 +84,30 @@ fn batch_once(claims: Vec<ClaimWork>) -> ClaimHook {
     })
 }
 
-fn ids(retries: &Recorder<RetryInput>) -> Vec<(i64, String)> {
-    let mut ids: Vec<_> = retries
+fn recorded_release(
+    releases: &Recorder<ReleaseInput>,
+) -> Hook<ReleaseInput, Result<(), sourceobservation::Error>> {
+    let releases = releases.clone();
+    on(move |input| {
+        releases.push(input);
+        std::future::ready(Ok(()))
+    })
+}
+
+fn released(releases: &Recorder<ReleaseInput>) -> Vec<i64> {
+    let mut ids: Vec<_> = releases
         .take()
         .into_iter()
-        .map(|input| (input.observation_id, input.error_detail))
+        .map(|input| input.observation_id)
         .collect();
-    ids.sort();
+    ids.sort_unstable();
     ids
 }
 
 #[tokio::test(start_paused = true)]
 async fn shutdown_stops_claiming_and_releases_the_abandoned_consume() {
     let entered = Arc::new(Notify::new());
-    let retries = Recorder::default();
+    let releases = Recorder::default();
     let claims = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&claims);
     let fake = Fake {
@@ -104,7 +116,7 @@ async fn shutdown_stops_claiming_and_releases_the_abandoned_consume() {
             std::future::ready(Ok(vec![work(7, "ab", "UC_TEST")]))
         }),
         consume: stalled_consume(&entered),
-        retry: recorded_retry(&retries, Status::Pending),
+        release: recorded_release(&releases),
         ..Fake::default()
     };
     let started = harness(fake).spawn();
@@ -116,10 +128,7 @@ async fn shutdown_stops_claiming_and_releases_the_abandoned_consume() {
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(claims.load(Ordering::SeqCst), held);
     assert!(!handle.ready());
-    assert_eq!(
-        ids(&retries),
-        vec![(7, "youtube plane shutting down".to_owned())]
-    );
+    assert_eq!(released(&releases), vec![7]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -170,7 +179,7 @@ async fn unknown_claim_error_fails_the_supervisor() {
 }
 
 fn single_worker_release(
-    retry: Hook<RetryInput, Result<Status, sourceobservation::Error>>,
+    release: Hook<ReleaseInput, Result<(), sourceobservation::Error>>,
     entered: &Arc<Notify>,
 ) -> Started {
     let mut config = fake_config();
@@ -178,7 +187,7 @@ fn single_worker_release(
     let fake = Fake {
         claim: batch_once(vec![work(1, "ab", "UC_A"), work(2, "cd", "UC_B")]),
         consume: stalled_consume(entered),
-        retry,
+        release,
         ..Fake::default()
     };
     harness_with(fake, config).spawn()
@@ -187,20 +196,19 @@ fn single_worker_release(
 #[tokio::test(start_paused = true)]
 async fn shutdown_releases_unsent_and_abandoned_claims() {
     let entered = Arc::new(Notify::new());
-    let retries = Recorder::default();
-    let started = single_worker_release(recorded_retry(&retries, Status::Pending), &entered);
+    let releases = Recorder::default();
+    let started = single_worker_release(recorded_release(&releases), &entered);
     entered.notified().await;
     let result = started.stop().await;
     assert!(result.is_ok(), "{result:?}");
-    let released: Vec<_> = ids(&retries).into_iter().map(|(id, _)| id).collect();
-    assert_eq!(released, vec![1, 2]);
+    assert_eq!(released(&releases), vec![1, 2]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn shutdown_returns_release_failures() {
     let entered = Arc::new(Notify::new());
-    let retry = on(|_| std::future::ready(Err(fatal("release failed"))));
-    let started = single_worker_release(retry, &entered);
+    let release = on(|_| std::future::ready(Err(fatal("release failed"))));
+    let started = single_worker_release(release, &entered);
     entered.notified().await;
     let error = started.stop().await.expect_err("release failure");
     let Error::Stopped(failures) = &error else {

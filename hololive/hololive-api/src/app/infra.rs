@@ -28,7 +28,7 @@ pub const YOUTUBE_POOL: RuntimePool<'static> = RuntimePool {
 };
 
 const ABANDON_CLOSE: Duration = Duration::from_secs(5);
-const POOL_CLOSE_BUDGET: Duration = Duration::from_secs(5);
+pub(super) const POOL_CLOSE_BUDGET: Duration = Duration::from_secs(5);
 
 pub struct Infrastructure {
     pub bot_pool: Pool,
@@ -59,22 +59,20 @@ impl Infrastructure {
     }
 
     pub async fn close(self, deadline: Instant) -> Result<(), Failure> {
-        let mut errors = Vec::new();
-        for (name, pool) in [
-            ("bot", self.bot_pool),
-            ("admin", self.admin_pool),
-            ("youtube_plane", self.youtube_pool),
-        ] {
-            let remaining = deadline
-                .saturating_duration_since(Instant::now())
-                .min(POOL_CLOSE_BUDGET);
-            if !pool.shutdown(remaining).await {
-                errors.push(Failure::new(format!(
-                    "close {name} database pool timed out"
-                )));
-            }
-        }
-        Failure::join(errors).map_or(Ok(()), Err)
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .min(POOL_CLOSE_BUDGET);
+        let close = |name: &'static str, pool: Pool| async move {
+            (!pool.shutdown(remaining).await)
+                .then(|| Failure::new(format!("close {name} database pool timed out")))
+        };
+        let closed: [Option<Failure>; 3] = tokio::join!(
+            close("bot", self.bot_pool),
+            close("admin", self.admin_pool),
+            close("youtube_plane", self.youtube_pool),
+        )
+        .into();
+        Failure::join(closed.into_iter().flatten()).map_or(Ok(()), Err)
     }
 }
 

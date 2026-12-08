@@ -118,17 +118,21 @@ impl PgBroadcastHistoryStore {
             collector.collect(&self.pool),
         )
         .await;
+        let partial = collector.pages > 0;
         match outcome {
             Ok(Ok(())) => Ok(collector.result),
-            Ok(Err(error)) if is_budget_timeout(&error, deadline) => {
+            Ok(Err(error)) if partial && is_budget_timeout(&error, deadline) => {
                 collector.result.truncated = true;
                 Ok(collector.result)
             }
             Ok(Err(error)) => Err(error),
-            Err(_) => {
+            Err(_) if partial => {
                 collector.result.truncated = true;
                 Ok(collector.result)
             }
+            Err(_) => Err(BroadcastHistoryStoreError::Query(
+                postgres::Error::DeadlineExceeded,
+            )),
         }
     }
 

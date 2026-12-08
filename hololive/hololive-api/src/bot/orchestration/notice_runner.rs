@@ -51,8 +51,14 @@ where
     }
 
     async fn drain(&self, shutdown: &CancellationToken) {
-        while !shutdown.is_cancelled() {
-            match self.notifier.notify_next().await {
+        loop {
+            let Some(next) = shutdown
+                .run_until_cancelled(self.notifier.notify_next())
+                .await
+            else {
+                return;
+            };
+            match next {
                 Ok(true) => {}
                 Ok(false) => return,
                 Err(error) => {

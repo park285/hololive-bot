@@ -6,11 +6,12 @@ use hololive_shared::postgres::{Querier, Statement};
 use super::Repository;
 use super::claim::millis;
 use super::error::Error;
-use super::types::{DeadLetterInput, MAX_ATTEMPTS, RetryInput};
+use super::types::{DeadLetterInput, MAX_ATTEMPTS, ReleaseInput, RetryInput};
 
 const RETRY: Statement = Statement::asset(include_str!("queries/retry.sql"));
 const RETRY_EXHAUSTED: Statement =
     Statement::asset(include_str!("queries/repository_retry_exhausted.sql"));
+const RELEASE: Statement = Statement::asset(include_str!("queries/release.sql"));
 const PERSIST_DEAD_LETTER: Statement =
     Statement::asset(include_str!("queries/persist_dead_letter.sql"));
 
@@ -19,6 +20,7 @@ pub(super) const REPLAY_EPOCH_EXPIRED: &str = "replay_epoch_expired";
 
 const RETRY_ACTION: &str = "retry source observation";
 const DEAD_LETTER_ACTION: &str = "dead letter source observation";
+const RELEASE_ACTION: &str = "release source observation";
 
 impl Repository {
     pub async fn retry(&self, input: &RetryInput, deadline: Instant) -> Result<Status, Error> {
@@ -58,6 +60,26 @@ impl Repository {
         };
         row.map_err(Error::query(RETRY_ACTION))?
             .map(|_| status)
+            .ok_or(Error::ClaimLost)
+    }
+
+    pub async fn release(&self, input: &ReleaseInput, deadline: Instant) -> Result<(), Error> {
+        input
+            .validate()
+            .map_err(Error::invalid("validate source observation release"))?;
+        let lease = self.control_lease(deadline, RELEASE_ACTION).await?;
+        lease
+            .query_opt(
+                &RELEASE,
+                &[
+                    &input.observation_id,
+                    &input.lease_token,
+                    &input.attempt_count,
+                ],
+            )
+            .await
+            .map_err(Error::query(RELEASE_ACTION))?
+            .map(drop)
             .ok_or(Error::ClaimLost)
     }
 

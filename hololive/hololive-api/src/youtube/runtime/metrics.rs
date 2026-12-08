@@ -131,6 +131,7 @@ pub(super) enum Operation {
     Claim,
     Consume,
     Retry,
+    Release,
     DeadLetter,
     LiveEnd,
     ProjectionRefresh,
@@ -141,11 +142,12 @@ pub(super) enum Operation {
 }
 
 impl Operation {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Probe,
         Self::Claim,
         Self::Consume,
         Self::Retry,
+        Self::Release,
         Self::DeadLetter,
         Self::LiveEnd,
         Self::ProjectionRefresh,
@@ -161,6 +163,7 @@ impl Operation {
             Self::Claim => "claim batch",
             Self::Consume => "consume observation",
             Self::Retry => "retry",
+            Self::Release => "release",
             Self::DeadLetter => "dead letter",
             Self::LiveEnd => "finalize next due live end",
             Self::ProjectionRefresh => "refresh target projection",
@@ -177,6 +180,7 @@ impl Operation {
             Self::Claim => "claim",
             Self::Consume => "consume",
             Self::Retry => "retry",
+            Self::Release => "release",
             Self::DeadLetter => "dead_letter",
             Self::LiveEnd => "live_end",
             Self::ProjectionRefresh => "projection_refresh",

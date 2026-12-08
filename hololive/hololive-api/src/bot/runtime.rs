@@ -18,7 +18,7 @@ use hololive_shared::failure::{Context, Failure, render};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
 use hololive_shared::httpserver::{self, Bound, Running};
-use hololive_shared::lifecycle::{Reporter, Supervisor};
+use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
 use hololive_shared::messagestrings::{
     CALENDAR_KEYS, Key, MessageStrings, NAMESPACE_ERROR, Requirements,
 };
@@ -219,7 +219,7 @@ async fn build_inner(
         outbox_wake,
         outbox_totals,
         metrics: &durable_metrics,
-    }));
+    })?);
     assemble_plane(PlaneAssemblyInput {
         config,
         deps,
@@ -412,7 +412,7 @@ struct DurableBuildInput<'a> {
     metrics: &'a Arc<DurableMetrics>,
 }
 
-fn build_durable_state(input: DurableBuildInput<'_>) -> Arc<ProdDurableState> {
+fn build_durable_state(input: DurableBuildInput<'_>) -> Result<Arc<ProdDurableState>, Failure> {
     let workers = &input.config.api_worker_profile.loaded.profile().workers;
     let inbox_profile = &workers[WORKER_BOT_WEBHOOK_INBOX];
     let outbox_profile = &workers[WORKER_BOT_REPLY_OUTBOX];
@@ -446,14 +446,14 @@ fn build_durable_state(input: DurableBuildInput<'_>) -> Arc<ProdDurableState> {
         maintenance_every: ms(inbox_cfg.maintenance_interval_ms),
         inbox_retry_after: ms(inbox_cfg.retry_after_ms),
         outbox_retry_after: ms(outbox_cfg.retry_after_ms),
-        inbox_max_attempts: nonzero_or_one(inbox_cfg.max_attempts),
-        outbox_max_attempts: nonzero_or_one(outbox_cfg.max_attempts),
+        inbox_max_attempts: nonzero_u32(inbox_cfg.max_attempts, "bot_webhook_inbox.max_attempts")?,
+        outbox_max_attempts: nonzero_u32(outbox_cfg.max_attempts, "bot_reply_outbox.max_attempts")?,
         settlement_timeout: ms(inbox_cfg.settlement_timeout_ms),
         terminal_retention: ms(inbox_cfg.terminal_retention_ms),
         manual_review_retention: ms(outbox_cfg.manual_review_retention_ms),
     };
     let repos = DurableRepos::new(input.store, input.outbox_repo);
-    DurableState::new(DurableStateInit {
+    Ok(DurableState::new(DurableStateInit {
         config,
         repos,
         bot: Arc::clone(input.bot),
@@ -461,7 +461,7 @@ fn build_durable_state(input: DurableBuildInput<'_>) -> Arc<ProdDurableState> {
         outbox_wake: input.outbox_wake,
         outbox_totals: input.outbox_totals,
         metrics: Arc::clone(input.metrics),
-    })
+    }))
 }
 
 #[derive(Clone, Copy)]
@@ -486,12 +486,21 @@ fn build_bot_webhook(input: WebhookBuildInput<'_>) -> Result<Arc<WebhookHandler>
         token: input.config.iris_webhook_token.expose(),
         webhook: input.config.webhook,
         admitter,
-        nonce_store: WebhookNonceStore::new(input.store.clone()),
+        nonce_store: nonce_store(input.store, input.config.webhook.dedup_timeout),
         metrics: input.metrics,
     })
 }
 
 type InboxRepositoryAlias = crate::bot::durability::InboxRepository;
+
+fn nonce_store(store: &Store, budget: Duration) -> WebhookNonceStore {
+    let nonces = WebhookNonceStore::new(store.clone());
+    if budget.is_zero() {
+        nonces
+    } else {
+        nonces.within(budget)
+    }
+}
 
 pub struct BotRuntime {
     plane: BotPlane,
@@ -571,27 +580,46 @@ pub struct RunningBotRuntime {
 }
 
 impl RunningBotRuntime {
-    pub async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
-        self.closing.store(true, Ordering::Release);
-        self.shutdown.cancel();
-        let http_res = self.http.shutdown(deadline).await;
-        let grace = deadline.saturating_duration_since(Instant::now());
-        let webhook_res = self
-            .webhook
-            .close_within(grace)
-            .await
-            .context("close Iris webhook handler");
-        let durable_ok = match self.durable.take() {
-            Some(durable) => durable.stop(deadline).await,
-            None => true,
+    pub fn iris_client(&self) -> Arc<IrisClient> {
+        Arc::clone(&self.iris_client)
+    }
+
+    pub async fn shutdown(self, deadline: Instant) -> ShutdownReport {
+        let Self {
+            closing,
+            webhook,
+            durable,
+            durable_store,
+            iris_client: _,
+            shutdown,
+            mut tasks,
+            http,
+        } = self;
+        closing.store(true, Ordering::Release);
+        shutdown.cancel();
+        let front = async {
+            let http_res = http.shutdown(deadline).await;
+            let grace = deadline.saturating_duration_since(Instant::now());
+            let webhook_res = webhook
+                .close_within(grace)
+                .await
+                .context("close Iris webhook handler");
+            (http_res, webhook_res)
         };
-        let tasks_ok = join_within(&mut self.tasks, deadline).await;
-        let quiet = webhook_res.is_ok() && durable_ok && tasks_ok;
+        let durable_stop = async {
+            match durable {
+                Some(durable) => durable.stop(deadline).await,
+                None => true,
+            }
+        };
+        let ((http_res, webhook_res), durable_ok, tasks_ok) =
+            tokio::join!(front, durable_stop, join_by(&mut tasks, deadline));
+        let joined = http_res.is_ok() && webhook_res.is_ok();
         let mut errors = Vec::new();
         errors.extend(http_res.err());
         errors.extend(webhook_res.err());
         collect_timeout_errors(&mut errors, durable_ok, tasks_ok);
-        finalize_shutdown(quiet, self.durable_store, &self.iris_client, errors).await
+        finalize_shutdown(joined, durable_store, errors).await
     }
 }
 
@@ -605,34 +633,20 @@ fn collect_timeout_errors(errors: &mut Vec<Failure>, durable_ok: bool, tasks_ok:
 }
 
 async fn finalize_shutdown(
-    quiet: bool,
+    joined: bool,
     durable_store: Store,
-    iris_client: &IrisClient,
     mut errors: Vec<Failure>,
-) -> Result<(), Failure> {
-    if !quiet {
+) -> ShutdownReport {
+    if !joined {
         errors.push(Failure::new(
             "close bot runtime: resource users have not stopped",
         ));
-        return Failure::join(errors).map_or(Ok(()), Err);
+        return ShutdownReport { joined, errors };
     }
     if let Err(error) = durable_store.close().await {
         errors.push(Failure::wrap("close bot durable store", error));
     }
-    iris_client.close().await;
-    Failure::join(errors).map_or(Ok(()), Err)
-}
-
-async fn join_within(tasks: &mut JoinSet<()>, deadline: Instant) -> bool {
-    let ok = tokio::time::timeout_at(deadline, async {
-        while tasks.join_next().await.is_some() {}
-    })
-    .await
-    .is_ok();
-    if !ok {
-        tasks.abort_all();
-    }
-    ok
+    ShutdownReport { joined, errors }
 }
 
 fn ms(raw: i64) -> Duration {
@@ -644,11 +658,4 @@ fn nonzero_u32(raw: i64, name: &str) -> Result<NonZeroU32, Failure> {
         .ok()
         .and_then(NonZeroU32::new)
         .ok_or_else(|| Failure::new(format!("{name} must be a positive u32")))
-}
-
-fn nonzero_or_one(raw: i64) -> NonZeroU32 {
-    u32::try_from(raw)
-        .ok()
-        .and_then(NonZeroU32::new)
-        .unwrap_or(NonZeroU32::MIN)
 }

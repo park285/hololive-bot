@@ -12,13 +12,13 @@ use super::validate::{
 };
 use super::worker_profile::{
     API_WORKER_IDENTITY, ApiWorkerProfile, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX,
-    load_api_worker_profile,
+    WORKER_SOURCE_OBSERVATION, load_api_worker_profile,
 };
 use super::youtube::{
     apply_source_observation_worker_profile, default_youtube_plane_config,
     load_youtube_plane_config, validate_youtube_production_retention,
 };
-use super::{AdminPlaneConfig, BotPlaneConfig, RuntimeConfig};
+use super::{AdminPlaneConfig, BotPlaneConfig, InternalH3Options, RuntimeConfig};
 
 fn profile_fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -50,7 +50,9 @@ fn base_dev_env(profile_path: &str) -> Vec<(&'static str, &str)> {
         ("IRIS_WEBHOOK_TOKEN", "webhook-token"),
         ("KAKAO_ROOMS", "room-1"),
         ("HOLODEX_API_KEY", "holodex-key"),
-        ("ALARM_INTERNAL_URL", "http://127.0.0.1:30007"),
+        ("ALARM_INTERNAL_URL", "https://127.0.0.1:30007"),
+        ("HOLOLIVE_INTERNAL_H3_CA_CERT_FILE", "/tmp/internal-ca.pem"),
+        ("HOLOLIVE_INTERNAL_H3_SERVER_NAME", "alarm.internal"),
         ("POSTGRES_USER", "hololive_runtime"),
         ("STACK_WORKER_PROFILE_FILE", profile_path),
     ]
@@ -118,13 +120,14 @@ fn internal_h3_options_do_not_fall_back_to_server_h3_env() {
     pairs.extend([
         ("HOLOLIVE_H3_CA_CERT_FILE", "/should/not/be-used.crt"),
         ("HOLOLIVE_H3_SERVER_NAME", "should.not.be.used"),
-        ("HOLOLIVE_INTERNAL_H3_SERVER_NAME", " alarm.internal "),
     ]);
+    pairs.retain(|(key, _)| *key != "HOLOLIVE_INTERNAL_H3_SERVER_NAME");
+    pairs.push(("HOLOLIVE_INTERNAL_H3_SERVER_NAME", " alarm.internal "));
     let env = Env::from_pairs(pairs);
     let rt = load_runtime_config(&env).expect("load runtime");
-    assert_eq!(rt.bot.internal_h3.ca_cert_file, "");
+    assert_eq!(rt.bot.internal_h3.ca_cert_file, "/tmp/internal-ca.pem");
     assert_eq!(rt.bot.internal_h3.server_name, "alarm.internal");
-    assert_eq!(rt.admin.internal_h3.ca_cert_file, "");
+    assert_eq!(rt.admin.internal_h3.ca_cert_file, "/tmp/internal-ca.pem");
     assert_eq!(rt.admin.internal_h3.server_name, "alarm.internal");
 }
 
@@ -163,13 +166,92 @@ fn configure_planes_invalid_int_names_offending_env_key() {
 }
 
 #[test]
-fn alarm_provider_url_validation_cases() {
-    validate_alarm_provider_url("development", "http://127.0.0.1:30007").expect("dev http");
-    validate_alarm_provider_url("production", "https://alarm:30007").expect("prod https");
-    assert!(validate_alarm_provider_url("production", "").is_err());
-    assert!(validate_alarm_provider_url("development", "https:///alarm").is_err());
-    assert!(validate_alarm_provider_url("production", "http://alarm:30007").is_err());
-    assert!(validate_alarm_provider_url("development", "grpc://alarm:30007").is_err());
+fn alarm_provider_url_validation_matches_the_runtime_client() {
+    let trusted = InternalH3Options {
+        ca_cert_file: "/tmp/internal-ca.pem".to_owned(),
+        server_name: "alarm.internal".to_owned(),
+    };
+    validate_alarm_provider_url("https://alarm:30007", &trusted).expect("https origin");
+    for raw in [
+        "",
+        "https:///alarm",
+        "http://127.0.0.1:30007",
+        "grpc://alarm:30007",
+        "https://user:pass@alarm:30007",
+        "https://alarm:30007/v1",
+        "https://alarm:30007?q=1",
+    ] {
+        assert!(validate_alarm_provider_url(raw, &trusted).is_err(), "{raw}");
+    }
+    for missing in [
+        InternalH3Options {
+            ca_cert_file: String::new(),
+            ..trusted.clone()
+        },
+        InternalH3Options {
+            server_name: String::new(),
+            ..trusted
+        },
+    ] {
+        assert!(validate_alarm_provider_url("https://alarm:30007", &missing).is_err());
+    }
+}
+
+#[test]
+fn production_accepts_a_postgres_socket_without_tls() {
+    let profile_path = profile_fixture_path().to_string_lossy().into_owned();
+    let mut pairs = base_dev_env(&profile_path);
+    pairs.retain(|(key, _)| *key != "APP_ENV");
+    pairs.extend([
+        ("APP_ENV", "production"),
+        ("API_SECRET_KEY", "0123456789abcdef0123456789abcdef"),
+        ("POSTGRES_SOCKET_PATH", "/run/postgresql"),
+        ("POSTGRES_SSLMODE", "disable"),
+    ]);
+    let env = Env::from_pairs(pairs);
+    let loaded = load_runtime_config(&env);
+    let rendered = loaded
+        .as_ref()
+        .err()
+        .map_or_default(|error| hololive_shared::failure::render(error));
+    assert!(!rendered.contains("ssl mode"), "{rendered}");
+}
+
+type ProfileCase = (&'static str, fn(&mut serde_json::Value));
+
+#[test]
+fn api_worker_profile_rejects_settings_the_runtime_cannot_use() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let cases: [ProfileCase; 4] = [
+        ("source observation shutdown drain", |doc| {
+            doc["workers"][WORKER_SOURCE_OBSERVATION]["executor"]["attempt_timeout"]["milliseconds"] =
+                serde_json::json!(10_001);
+        }),
+        ("inbox max_attempts", |doc| {
+            doc["workers"][WORKER_BOT_WEBHOOK_INBOX]["settings"]["max_attempts"] =
+                serde_json::json!(i64::from(u32::MAX) + 1);
+        }),
+        ("outbox max_attempts", |doc| {
+            doc["workers"][WORKER_BOT_REPLY_OUTBOX]["settings"]["max_attempts"] =
+                serde_json::json!(i64::from(u32::MAX) + 1);
+        }),
+        ("retention order", |doc| {
+            let terminal =
+                doc["workers"][WORKER_BOT_WEBHOOK_INBOX]["settings"]["terminal_retention_ms"]
+                    .as_i64()
+                    .expect("terminal retention");
+            doc["workers"][WORKER_BOT_REPLY_OUTBOX]["settings"]["manual_review_retention_ms"] =
+                serde_json::json!(terminal - 1);
+        }),
+    ];
+    for (name, mutate) in cases {
+        let path = write_mutated_profile(&dir, mutate);
+        let env = Env::from_pairs([(
+            "STACK_WORKER_PROFILE_FILE",
+            path.to_string_lossy().into_owned(),
+        )]);
+        assert!(load_api_worker_profile(&env).is_err(), "{name}");
+    }
 }
 
 #[test]
@@ -247,6 +329,33 @@ fn api_worker_profile_fixture_and_boundary_checks() {
         bad_outbox.to_string_lossy().into_owned(),
     )]);
     assert!(load_api_worker_profile(&outbox_env).is_err());
+}
+
+#[test]
+fn api_worker_profile_rejects_an_automatic_replay_horizon_past_iris_dedup() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let horizon = i64::try_from(iris_client::REPLY_AUTOMATIC_REPLAY_HORIZON.as_millis())
+        .expect("horizon fits");
+    for (value, valid) in [(horizon, true), (horizon + 1, false)] {
+        let path = write_mutated_profile(&dir, |doc| {
+            doc["workers"][WORKER_BOT_REPLY_OUTBOX]["settings"]["automatic_replay_horizon_ms"] =
+                serde_json::json!(value);
+        });
+        let env = Env::from_pairs([(
+            "STACK_WORKER_PROFILE_FILE",
+            path.to_string_lossy().into_owned(),
+        )]);
+        match load_api_worker_profile(&env) {
+            Ok(_) => assert!(valid, "{value}"),
+            Err(error) => {
+                assert!(!valid, "{value}: {error}");
+                assert!(
+                    error.to_string().contains("automatic replay horizon"),
+                    "{error}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -4,7 +4,7 @@ use std::time::Duration;
 use envutil::Env;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{join_worker_profile_problems, positive_value_problems};
-use iris_client::REPLY_ADMISSION_RETENTION;
+use iris_client::{REPLY_ADMISSION_RETENTION, REPLY_AUTOMATIC_REPLAY_HORIZON};
 use serde::{Deserialize, Serialize};
 use workercontract::{
     CapacityMode, DurationMode, Identity, LoadedProfile, WorkerProfile, WorkerShape, shape_problems,
@@ -19,6 +19,7 @@ pub const BOT_COMMAND_STALE_AFTER: Duration = Duration::from_mins(5);
 const SOURCE_OBSERVATION_MIN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
 const SOURCE_OBSERVATION_MAX_TRANSACTION_TIMEOUT: Duration = Duration::from_mins(1);
 const SOURCE_OBSERVATION_CLAIM_LEASE_MARGIN_MS: i64 = 10_000;
+const SOURCE_OBSERVATION_MIN_SHUTDOWN_DRAIN: Duration = Duration::from_secs(5);
 const SOURCE_OBSERVATION_MAX_WORKERS: usize = 16;
 const SOURCE_OBSERVATION_MAX_CLAIM_BATCH: i64 = 100;
 
@@ -210,6 +211,12 @@ fn check_bot_durable_budgets(
     {
         problems.push("worker integer settings must be positive".to_owned());
     }
+    if [w.max_attempts, r.max_attempts]
+        .iter()
+        .any(|attempts| u32::try_from(*attempts).is_err())
+    {
+        problems.push("bot durable max_attempts must fit u32".to_owned());
+    }
     if w.heartbeat_interval_ms
         >= w.claim_lease_ms
             .saturating_sub(w.ownership_safety_margin_ms)
@@ -220,13 +227,6 @@ fn check_bot_durable_budgets(
     if w.heartbeat_interval_ms >= stale_ms {
         problems.push("bot_webhook_inbox heartbeat must fit command stale window".to_owned());
     }
-    let admission_ms = i64::try_from(REPLY_ADMISSION_RETENTION.as_millis()).unwrap_or(i64::MAX);
-    if w.terminal_retention_ms <= admission_ms {
-        problems.push(
-            "bot_webhook_inbox terminal retention must exceed Iris reply admission retention"
-                .to_owned(),
-        );
-    }
     if attempt_timeout_ms(workers.get(WORKER_BOT_REPLY_OUTBOX))
         .is_some_and(|timeout_ms| timeout_ms >= r.claim_lease_ms)
     {
@@ -234,6 +234,32 @@ fn check_bot_durable_budgets(
     }
     if r.maintenance_interval_ms != w.maintenance_interval_ms {
         problems.push("bot durable maintenance intervals must match".to_owned());
+    }
+    check_bot_durable_retention(profile, problems);
+}
+
+fn check_bot_durable_retention(profile: &ApiWorkerProfile, problems: &mut Vec<String>) {
+    let w = profile.bot_webhook_inbox;
+    let r = profile.bot_reply_outbox;
+    let admission_ms = i64::try_from(REPLY_ADMISSION_RETENTION.as_millis()).unwrap_or(i64::MAX);
+    if w.terminal_retention_ms <= admission_ms {
+        problems.push(
+            "bot_webhook_inbox terminal retention must exceed Iris reply admission retention"
+                .to_owned(),
+        );
+    }
+    if r.manual_review_retention_ms < w.terminal_retention_ms {
+        problems.push(
+            "bot_reply_outbox manual review retention must not be shorter than bot_webhook_inbox terminal retention"
+                .to_owned(),
+        );
+    }
+    let horizon_ms = i64::try_from(REPLY_AUTOMATIC_REPLAY_HORIZON.as_millis()).unwrap_or(i64::MAX);
+    if r.automatic_replay_horizon_ms > horizon_ms {
+        problems.push(
+            "bot_reply_outbox automatic replay horizon must not exceed the Iris reply replay horizon"
+                .to_owned(),
+        );
     }
 }
 
@@ -268,11 +294,19 @@ fn check_source_observation_budgets(
         problems
             .push("source_observation transaction timeout must be between 1s and 1m".to_owned());
     }
-    let Some(timeout_ms) = timeout.and_then(|value| i64::try_from(value.as_millis()).ok()) else {
-        return;
-    };
+    if timeout_valid && let Some(timeout) = timeout {
+        check_source_observation_timing(settings, batch_valid, timeout, problems);
+    }
+}
+
+fn check_source_observation_timing(
+    settings: &SourceObservationSettings,
+    batch_valid: bool,
+    timeout: Duration,
+    problems: &mut Vec<String>,
+) {
+    let timeout_ms = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
     if batch_valid
-        && timeout_valid
         && settings.claim_lease_ms
             < settings
                 .claim_batch_size
@@ -284,9 +318,15 @@ fn check_source_observation_budgets(
                 .to_owned(),
         );
     }
-    if timeout_valid && settings.shutdown_timeout_ms / 2 < timeout_ms {
+    if settings.shutdown_timeout_ms / 2 < timeout_ms {
         problems.push(
             "source_observation shutdown timeout must cover transaction and claim release timeouts"
+                .to_owned(),
+        );
+    }
+    if timeout * 2 + SOURCE_OBSERVATION_MIN_SHUTDOWN_DRAIN > crate::app::PLANES_SHUTDOWN_BUDGET {
+        problems.push(
+            "source_observation transaction timeout must leave 5s of worker drain after claim and release within the plane shutdown budget"
                 .to_owned(),
         );
     }

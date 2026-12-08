@@ -183,9 +183,11 @@ async fn pg_broadcast_history_store_pages_filters_and_gets_single() {
     let zero_budget = PgBroadcastHistoryStore::with_budget(pool, StdDuration::ZERO);
     let timed_out = zero_budget
         .list_ended_broadcasts(&BroadcastHistoryQuery::default())
-        .await
-        .expect("budget timeout returns truncated");
-    assert!(timed_out.truncated);
+        .await;
+    assert!(
+        matches!(timed_out, Err(BroadcastHistoryStoreError::Query(_))),
+        "a timeout before the first page is an error, not an empty history: {timed_out:?}"
+    );
 }
 
 async fn seed_paging_and_fallback_rows(pool: &Pool) {
