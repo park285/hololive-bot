@@ -17,6 +17,7 @@
 
 - SQL `handoff_{request_close,request_reissue,complete,reschedule}.sql`이 단일 트랜잭션에서 `handoff_settled_action`과 `handoff_settled_claim_xid`를 기록하고 `handoff_admit.sql`이 이를 `NULL`로 초기화한다고 가정한다(실제 PostgreSQL 시험 `settle_unknown_requires_matching_action_and_claim_xid`로 확인).
 - 비재발급 정산의 세부 내부 전이와 동시 워커 인터리빙은 범위 밖이다.
+- `complete.rs`의 `confirm_sent`는 커밋 불명 뒤 같은 요청·세대, 또는 그 요청에서 재발급된 다음 세대(`iris_request_id`가 없음)에 정산 표식이 있으면 admission이 커밋된 것으로 본다(`settled_after`). 이 판정은 `admit_clears_confirmation`(admission이 표식을 지움)과 세대가 줄지 않는다는 SQL 성질에 기대며, 세대 단조성 자체는 이 증명이 다루지 않는다. 커밋 불명 뒤 정산이 먼저 끝난 경우는 PostgreSQL 시험 `a_completion_settled_by_a_later_handoff_check_is_still_confirmed`(`youtube/store/tests/handoff.rs`)가 확인한다.
 
 ## 반증 실험
 
