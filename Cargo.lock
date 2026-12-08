@@ -988,6 +988,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-scripttest"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "hololive-shared"
 version = "0.1.0"
 dependencies = [
