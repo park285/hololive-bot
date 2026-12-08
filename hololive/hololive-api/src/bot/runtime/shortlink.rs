@@ -25,31 +25,29 @@ fn route_for(parts: &Parts, closing: &Arc<AtomicBool>) -> Option<Route> {
         return None;
     }
     let video_id = video_id.to_owned();
-    let user_agent = parts
-        .headers
-        .get(USER_AGENT)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
+    let scraper = parts.headers.get_all(USER_AGENT).iter().any(|value| {
+        value
+            .as_bytes()
+            .windows(SCRAPER_UA_MARKER.len())
+            .any(|window| window.eq_ignore_ascii_case(SCRAPER_UA_MARKER.as_bytes()))
+    });
     let closing = Arc::clone(closing);
-    Some(
-        Route::new(Box::new(move |_| {
-            Box::pin(async move {
-                if closing.load(Ordering::Acquire) {
-                    return status_reply(StatusCode::SERVICE_UNAVAILABLE);
-                }
-                respond(&video_id, &user_agent)
-            })
-        }))
-        .with_body_limit(0),
-    )
+    Some(Route::streamed(Box::new(move |body| {
+        drop(body);
+        Box::pin(async move {
+            if closing.load(Ordering::Acquire) {
+                return status_reply(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            respond(&video_id, scraper)
+        })
+    })))
 }
 
-fn respond(video_id: &str, user_agent: &str) -> Reply {
+fn respond(video_id: &str, scraper: bool) -> Reply {
     if !valid_youtube_video_id(video_id) {
         return short_link_reply(StatusCode::NOT_FOUND, None);
     }
-    if user_agent.to_ascii_lowercase().contains(SCRAPER_UA_MARKER) {
+    if scraper {
         return short_link_reply(StatusCode::FORBIDDEN, None);
     }
     let location = format!("https://youtube.com/watch?v={video_id}");

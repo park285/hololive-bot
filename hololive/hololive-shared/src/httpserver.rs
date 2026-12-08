@@ -9,7 +9,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http::request::Parts;
@@ -40,6 +40,7 @@ pub type StreamHandler = Box<dyn FnOnce(StreamBody) -> ReplyFuture + Send>;
 pub type Extra = Arc<dyn Fn(&Parts) -> Option<Route> + Send + Sync>;
 
 pub const MAX_BODY_BYTES: u64 = 1 << 20;
+pub(crate) const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Payload {
@@ -263,7 +264,12 @@ impl Router {
             Handling::Buffered {
                 handler,
                 body_limit,
-            } => handler(Payload::read(body, body_limit).await).await,
+            } => match tokio::time::timeout(BODY_READ_TIMEOUT, Payload::read(body, body_limit))
+                .await
+            {
+                Ok(payload) => handler(payload).await,
+                Err(_) => reply::plain_error(StatusCode::REQUEST_TIMEOUT),
+            },
             Handling::Streamed(handler) => handler(body.map_err(Into::into).boxed_unsync()).await,
         }
     }
