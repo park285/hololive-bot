@@ -614,7 +614,7 @@ impl RunningBotRuntime {
         };
         let ((http_res, webhook_res), durable_ok, tasks_ok) =
             tokio::join!(front, durable_stop, join_by(&mut tasks, deadline));
-        let joined = http_res.is_ok() && webhook_res.is_ok();
+        let joined = http_res.is_ok() && webhook_res.is_ok() && durable_ok && tasks_ok;
         let mut errors = Vec::new();
         errors.extend(http_res.err());
         errors.extend(webhook_res.err());
