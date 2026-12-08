@@ -728,10 +728,11 @@ async fn a_granted_row_is_not_claimed_after_the_manual_cutoff() {
     );
     fixture
         .exec(
-            "UPDATE bot_reply_outbox SET row_version = row_version + 1, created_at = ?2, first_attempt_at = ?2 WHERE id = ?1",
+            "UPDATE bot_reply_outbox SET row_version = row_version + 1, created_at = ?2, first_attempt_at = ?3 WHERE id = ?1",
             vec![
                 id.into(),
                 fixture::ago(MANUAL_REPLAY_CUTOFF + Duration::from_mins(1)).into(),
+                fixture::ago(Duration::from_mins(1)).into(),
             ],
         )
         .await;
