@@ -103,14 +103,19 @@ fn log_file_name_defaults_and_rejects_paths() {
 }
 
 #[test]
-fn invalid_startup_flags_exit_two_without_output() {
+fn invalid_startup_flags_exit_two_with_usage() {
     for case in [
         args(&["--bogus"]),
         args(&[CHECK_DATABASE_ENDPOINT_FLAG, "--wait-for-database"]),
     ] {
         assert_eq!(
             invoke(&case, &env(&[]), &[]),
-            (2, String::new(), String::new())
+            (
+                2,
+                String::new(),
+                "usage: hololive-collector [-startup-timeout=<duration, at most 90s>] [-wait-for-database]\n"
+                    .to_owned()
+            )
         );
     }
 }

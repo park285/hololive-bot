@@ -21,6 +21,7 @@
     - 홀로라이브 밖에서 겹치는 별칭은 멤버 목록으로 되묻고, 후보는 최대 10명까지 보여 줍니다.
   - 관리 API의 X 세션 revision 오류 응답을 503에서 400으로 바꿨고, 별칭 변경도 로스터 갱신을 알립니다.
   - `hololive-youtube-po` broker가 종료 중 두 번째 시그널을 받아도 직접 bind한 socket 파일을 지운 뒤 종료합니다.
+  - collector가 알 수 없는 실행 인자를 받으면 exit 2와 함께 stderr에 사용법 한 줄을 남깁니다(Go 구현은 아무것도 출력하지 않았습니다).
   - broker가 socket을 만들 때 프로세스 umask를 바꾸지 않습니다. 같은 디렉터리의 `.bind-<pid>/s`에 0660으로 만든 뒤 대상 경로에 연결하므로, 디렉터리 경로 길이에 9바이트와 pid 자릿수를 더한 값이 107바이트를 넘으면 bind하지 못합니다(`worker.sock`이면 대상 경로가 커널 한도보다 최대 4바이트 짧아야 합니다).
   - 원격 CI에 서비스별 릴리스 산출물 job(`artifacts`)과 X Spaces 헬퍼 시험, 아키텍처·PostgreSQL 용량 게이트를 더했고, collector 변경은 `hololive-api` 시험도 실행합니다.
   - 기념일 캐시는 Go 직렬화 호환을 걷어 내고 키를 `bot:calendar:entries:v2:*`로 올렸습니다. 컷오버 뒤 `v1` 키는 읽지 않고 TTL로 사라집니다.

@@ -26,6 +26,8 @@ pub const CHECK_DATABASE_ENDPOINT_FLAG: &str = "--check-database-endpoint";
 
 const FAILURE: u8 = 1;
 const USAGE: u8 = 2;
+const USAGE_LINE: &str =
+    "usage: hololive-collector [-startup-timeout=<duration, at most 90s>] [-wait-for-database]";
 const RUNTIME_NAME: &str = "collector";
 const DATABASE_POOL: RuntimePool<'static> = RuntimePool {
     name: "collector",
@@ -102,6 +104,7 @@ pub fn run(invocation: &Invocation<'_>, stdout: &mut impl Write, stderr: &mut im
         return code;
     }
     let Some(startup) = Startup::parse(invocation.args) else {
+        let _ = writeln!(stderr, "{USAGE_LINE}");
         return USAGE;
     };
     match tokio::runtime::Builder::new_multi_thread()
