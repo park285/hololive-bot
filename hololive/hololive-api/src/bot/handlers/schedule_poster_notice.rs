@@ -191,7 +191,15 @@ where
             let identity = format!("schedule-notice:{}:{room}", delivery.notice.id);
             let scope = self.sink.delivery_scope();
             match stage_room(&scope, room, &identity, &parts).await {
-                Ok(room_diverged) => diverged |= room_diverged,
+                Ok(true) => {
+                    diverged = true;
+                    tracing::warn!(
+                        notice_id = delivery.notice.id,
+                        room = %privacylog::pseudonym(room),
+                        "schedule poster notice room kept an earlier payload"
+                    );
+                }
+                Ok(false) => {}
                 Err(error) => errors.push(format!("room {}: {error}", privacylog::pseudonym(room))),
             }
         }
