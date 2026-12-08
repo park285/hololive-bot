@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use super::{Error, Valkey, command};
+use super::window::ttl_seconds;
+use super::{Error, Valkey, command, eval};
 use crate::holodex::{Cache, CoordinationFuture};
+
+const MERGE_HASH: &str = include_str!("scripts/merge_hash.lua");
 
 fn millis(ttl: Duration) -> u64 {
     u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1)
@@ -64,9 +67,11 @@ impl Valkey {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        redis::cmd("MGET")
-            .arg(keys)
-            .query_async(&mut self.connection())
+        let mut pipe = redis::pipe();
+        for key in keys {
+            pipe.cmd("GET").arg(key);
+        }
+        pipe.query_async(&mut self.connection())
             .await
             .map_err(command("get many"))
     }
@@ -104,18 +109,12 @@ impl Valkey {
         if fields.is_empty() {
             return Ok(());
         }
-        redis::pipe()
-            .atomic()
-            .cmd("HSET")
-            .arg(key)
+        eval(MERGE_HASH, &[key])
+            .arg(ttl_seconds(ttl))
             .arg(fields)
-            .ignore()
-            .cmd("PEXPIRE")
-            .arg(key)
-            .arg(millis(ttl))
-            .ignore()
-            .query_async::<()>(&mut self.connection())
+            .query_async::<i64>(&mut self.connection())
             .await
+            .map(drop)
             .map_err(command("merge hash"))
     }
 }

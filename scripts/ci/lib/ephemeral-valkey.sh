@@ -57,6 +57,14 @@ start_ephemeral_valkey() {
   VALKEY_TEST_TLS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-tls.XXXXXX")"
   issue_ephemeral_valkey_tls "${VALKEY_TEST_TLS_DIR}"
 
+  local -a production_commands=(
+    auth hello ping select role 'client|setinfo' 'client|tracking'
+    brpop del eval evalsha exists expire get hgetall hmget hset incr lpush publish sadd scan set smembers srem subscribe
+    zadd zcard zcount zrange zrangebyscore zremrangebyscore
+  )
+  local -a inspection_commands=(llen pttl ttl)
+  local -a valkey_test_commands=("${production_commands[@]}" "${inspection_commands[@]}")
+
   VALKEY_TEST_CONTAINER="${container_prefix}-$$-${RANDOM}"
   echo "[rust] starting ephemeral valkey image=${image} container=${VALKEY_TEST_CONTAINER}"
   local platform
@@ -75,7 +83,7 @@ start_ephemeral_valkey() {
     --tls-cert-file /tls/server.pem --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.pem \
     --save "" --appendonly no \
     --user default off \
-    --user "${VALKEY_TEST_USER}" on ">${password}" '~*' '+@all' '-script' >/dev/null
+    --user "${VALKEY_TEST_USER}" on ">${password}" '~*' '-@all' "${valkey_test_commands[@]/#/+}" >/dev/null
 
   local deadline=$((SECONDS + ready_timeout))
   until podman exec "${VALKEY_TEST_CONTAINER}" valkey-cli --tls --cacert /tls/ca.pem -h localhost -p 6380 \
