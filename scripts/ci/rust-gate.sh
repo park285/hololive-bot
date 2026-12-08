@@ -41,7 +41,7 @@ if (( ${#packages[@]} > 0 )); then
     esac
   done
 else
-  test_args+=(--workspace)
+  test_args+=(--workspace --exclude hololive-scripttest)
 fi
 
 echo "[rust] clippy gate"

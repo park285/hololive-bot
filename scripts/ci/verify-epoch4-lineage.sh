@@ -14,11 +14,15 @@ trap cleanup EXIT
 image=docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
 previous=85c236c00433e55c420dc08f2731c06741746b42
 epoch2_head=d288db26ac838e56ebc713e0679624c3875a66cc
+previous_builder=docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
 build_previous() {
   local ref=$1 bin=$2
-  mkdir "$work/$bin-src"
+  mkdir "$work/$bin-src" "$work/$bin-out"
   git -C "$root" archive "$ref" | tar -x -C "$work/$bin-src"
-  (cd "$work/$bin-src/hololive/hololive-api" && GOWORK=off CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$work/$bin" ./cmd/db-migrate)
+  podman run --rm --pull=missing -v "$work/$bin-src:/src:Z" -v "$work/$bin-out:/out:Z" -w /src/hololive/hololive-api \
+    -e GOWORK=off -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+    "$previous_builder" go build -trimpath -o "/out/$bin" ./cmd/db-migrate
+  mv -- "$work/$bin-out/$bin" "$work/$bin"
 }
 build_previous "$epoch2_head" epoch2
 build_previous "$previous" epoch3

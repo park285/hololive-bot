@@ -8,7 +8,7 @@ members = [
     "hololive/hololive-po-broker",
     "hololive/hololive-alarm-worker",
     "hololive/hololive-render",
-    "scripts/scripttest",
+    "hololive/hololive-scripttest",
 ]
 resolver = "3"
 

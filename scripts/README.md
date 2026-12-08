@@ -1,6 +1,6 @@
 # Scripts
 
-루트 `scripts/`는 현재 12개 영역을 운영합니다: `ci/`, `architecture/`, `build/`, `deploy/`, `experiments/`, `logs/`, `review/`, `runtime/`, `maintenance/`, `scripttest/`, `systemd/`, `verify/`.
+루트 `scripts/`는 현재 11개 영역을 운영합니다: `ci/`, `architecture/`, `build/`, `deploy/`, `experiments/`, `logs/`, `review/`, `runtime/`, `maintenance/`, `systemd/`, `verify/`. 스크립트 동작 시험은 Rust 시험 크레이트 `hololive/hololive-scripttest`가 소유합니다.
 
 GitHub Release 게시·본문 수정: `bash scripts/publish-release.sh <tag> <previous-tag> [preview|create|edit]`. 기본은 미리보기이며 [릴리즈 runbook](../docs/current/runbooks/release.md)의 승인·검증 절차를 따릅니다.
 
@@ -9,7 +9,7 @@ GitHub Release 게시·본문 수정: `bash scripts/publish-release.sh <tag> <pr
 
 - `./scripts/ci/local-ci.sh`
 
-기본 게이트는 architecture gates, Rust 워크스페이스 게이트(`scripts/ci/rust-gate.sh`: `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked`), `scripts/scripttest`의 `GOWORK=off` tidy·vet·golangci-lint, collector·hololive-api·alarm-worker production 빌드와 산출물 검사, X Spaces helper 시험, PostgreSQL 용량 검사를 포함합니다. `GOTOOLCHAIN` 기본값은 `auto`이며 명시한 값은 유지합니다. 스크립트 동작 시험은 `bash scripts/ci/run-script-tests.sh`로 제품 시험과 분리해 실행하며 패키지 병렬도 1, 시험 병렬도 4를 적용합니다. 비경쟁 전용 시험과 게시 전 범위 판정은 [CI 게이트](../docs/current/architecture/ci-gates.md)와 [게시 절차](../docs/current/architecture/self-hosted-ci.md#차단-게이트)를 따릅니다.
+기본 게이트는 architecture gates, Rust 워크스페이스 게이트(`scripts/ci/rust-gate.sh`: `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked`, 스크립트 시험 크레이트 제외), 스크립트 시험 크레이트의 fmt·clippy, collector·hololive-api·alarm-worker production 빌드와 산출물 검사, X Spaces helper 시험, PostgreSQL 용량 검사를 포함합니다. 스크립트 동작 시험은 `bash scripts/ci/run-script-tests.sh`로 제품 시험과 분리해 실행하며 시험 병렬도 4를 적용합니다. 비경쟁 전용 시험과 게시 전 범위 판정은 [CI 게이트](../docs/current/architecture/ci-gates.md)와 [게시 절차](../docs/current/architecture/self-hosted-ci.md#차단-게이트)를 따릅니다.
 
 `pre-push-gate.sh`는 변경 입력에 맞춰 릴리스 판본·배포 스크립트를 검사하고, 전체 모드(`FULL_PRE_PUSH=true`)에서는 Rust 입력이 바뀌었을 때 `rust-gate.sh`를, 끝에 의존성 감사 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)를 실행합니다. 정확히 문서·버전만 바뀌면 Python 준비와 제품 검사를 생략합니다.
 

@@ -11,6 +11,13 @@ PID_FILE=".bot.pid"
 LOG_DIR="logs"
 APP_LOG_NAME="hololive-api.log"
 NOHUP_LOG="${LOG_DIR}/nohup.log"
+BUILD_TARGET_DIR="${PROJECT_ROOT}/target/bot"
+
+build_bot() {
+  CARGO_TARGET_DIR="${BUILD_TARGET_DIR}" cargo build --locked --release \
+    --manifest-path "${REPO_ROOT}/Cargo.toml" -p hololive-api --bin hololive-api &&
+    install -D -m 0755 "${BUILD_TARGET_DIR}/release/hololive-api" bin/bot
+}
 
 usage() {
   cat <<'EOF'
@@ -74,7 +81,7 @@ cmd_start() {
     esac
   done
 
-  echo "[START] Starting Hololive KakaoTalk Bot (Go)..."
+  echo "[START] Starting Hololive KakaoTalk Bot..."
 
   if [[ -f "${PID_FILE}" ]]; then
     old_pid="$(cat "${PID_FILE}")"
@@ -119,7 +126,7 @@ cmd_start() {
 
   if [[ ! -f "bin/bot" ]]; then
     echo "[BUILD] Binary not found, building..."
-    CGO_ENABLED=0 go build -o bin/bot ./cmd/hololive-api || {
+    build_bot || {
       echo "[ERROR] Build failed"
       exit 1
     }
@@ -198,7 +205,7 @@ cmd_stop() {
   local still_running=0
   local i=0
 
-  echo "[STOP] Stopping Hololive KakaoTalk Bot (Go)..."
+  echo "[STOP] Stopping Hololive KakaoTalk Bot..."
 
   if [[ ! -f "${PID_FILE}" ]]; then
     echo "[INFO] No PID file found, searching for process..."
@@ -287,12 +294,12 @@ cmd_restart() {
     esac
   done
 
-  echo "[RESTART] Restarting Hololive KakaoTalk Bot (Go)..."
+  echo "[RESTART] Restarting Hololive KakaoTalk Bot..."
   cmd_stop
 
   if [[ "${build}" == "true" ]]; then
     echo "[BUILD] Building..."
-    CGO_ENABLED=0 go build -o bin/bot ./cmd/hololive-api
+    build_bot
   fi
 
   cmd_start
@@ -320,12 +327,13 @@ cmd_rebuild() {
     esac
   done
 
-  echo "[REBUILD] Rebuilding Hololive KakaoTalk Bot (Go)..."
+  echo "[REBUILD] Rebuilding Hololive KakaoTalk Bot..."
   echo "[CLEAN] Cleaning build cache..."
-  go clean -cache
+  CARGO_TARGET_DIR="${BUILD_TARGET_DIR}" cargo clean --release \
+    --manifest-path "${REPO_ROOT}/Cargo.toml" -p hololive-api
 
-  echo "[BUILD] Building optimized binary (static + stripped + netgo)..."
-  time CGO_ENABLED=0 go build -tags netgo -ldflags="-s -w" -o bin/bot ./cmd/hololive-api
+  echo "[BUILD] Building release binary..."
+  time build_bot
 
   if [[ -f "bin/bot" ]]; then
     size="$(du -h bin/bot | cut -f1)"
@@ -355,7 +363,7 @@ cmd_status() {
   local nohup_size=""
   local nohup_lines=""
 
-  echo "[STATUS] Hololive KakaoTalk Bot (Go) Status"
+  echo "[STATUS] Hololive KakaoTalk Bot Status"
   echo "========================================"
 
   if [[ -f "${PID_FILE}" ]]; then

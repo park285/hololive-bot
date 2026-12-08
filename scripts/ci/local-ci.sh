@@ -4,13 +4,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 export GOTOOLCHAIN="${GOTOOLCHAIN-auto}"
-source "${SCRIPT_DIR}/go-tooling.sh"
 cd "${ROOT_DIR}"
 
 SCRIPTTEST_PACKAGES=()
 source "${SCRIPT_DIR}/local-ci-packages.sh"
 
-LOCAL_CI_GO_SCOPE="${LOCAL_CI_GO_SCOPE:-all}"
+LOCAL_CI_SCRIPTTEST_SCOPE="${LOCAL_CI_SCRIPTTEST_SCOPE:-all}"
 
 run_step() {
     local name="$1"
@@ -21,42 +20,24 @@ run_step() {
     echo
 }
 
-check_scripttest_module() (
-    cd scripts/scripttest
-    export GOWORK=off
-    run_step "go mod tidy -diff: scripts/scripttest" go mod tidy -diff
-    if (( ${#SCRIPTTEST_PACKAGES[@]} )); then
-        run_step "go vet: scripts/scripttest" go vet "${SCRIPTTEST_PACKAGES[@]}"
-    fi
-)
-
-check_golangci_lint() {
-    local golangci_lint_bin
+check_scripttest_crate() {
     if (( ${#SCRIPTTEST_PACKAGES[@]} == 0 )); then
-        echo "[LOCAL CI] Skip golangci-lint: no script test packages in scope"
-        echo
         return 0
     fi
-    golangci_lint_bin="$(ensure_golangci_lint)"
-    (
-        cd scripts/scripttest
-        export GOWORK=off
-        run_step "golangci-lint: scripts/scripttest" "${golangci_lint_bin}" run -c "${ROOT_DIR}/.golangci.yml" "${SCRIPTTEST_PACKAGES[@]}"
-    )
+    run_step "cargo fmt --check: hololive-scripttest" cargo fmt -p hololive-scripttest -- --check
+    run_step "clippy: hololive-scripttest" bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . --package hololive-scripttest
 }
 
 run_local_ci() {
     local run_collector_js="$1" run_rust="${2:-true}"
     configure_scripttest_packages
-    echo "[LOCAL CI] script test scope: ${LOCAL_CI_GO_SCOPE} (${#SCRIPTTEST_PACKAGES[@]} package patterns)"
+    echo "[LOCAL CI] script test scope: ${LOCAL_CI_SCRIPTTEST_SCOPE} (${#SCRIPTTEST_PACKAGES[@]} cargo test selectors)"
 
     run_step "Architecture gates" ./scripts/architecture/ci-boundary-gate.sh
     if [[ "${run_rust}" == true ]]; then
         run_step "Rust workspace gate" bash scripts/ci/rust-gate.sh
     fi
-    run_step "Go toolchain" go env GOVERSION
-    check_scripttest_module
-    check_golangci_lint
+    check_scripttest_crate
     if [[ "${run_collector_js}" == true ]]; then
         run_step "collector YouTube.js dependencies" bash scripts/ci/public-pr-collector-helper-install.sh
     fi
@@ -81,14 +62,14 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
         echo "usage: $0" >&2
         exit 2
     fi
-    if [[ "${LOCAL_CI_GO_SCOPE}" == changed ]]; then
+    if [[ "${LOCAL_CI_SCRIPTTEST_SCOPE}" == changed ]]; then
         head_ref="${HEAD_REF:-HEAD}"
         require_checkout_head "${head_ref}"
         if base="$(git merge-base "${BASE_REF:-origin/main}" "${head_ref}")"; then
             load_changed_files "${base}..${head_ref}"
         else
             echo "[LOCAL CI] No merge base; checking every script test package" >&2
-            LOCAL_CI_GO_SCOPE=all
+            LOCAL_CI_SCRIPTTEST_SCOPE=all
         fi
     fi
     run_local_ci false
