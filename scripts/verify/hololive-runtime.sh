@@ -70,9 +70,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 exec 3>&2
 exec 2> >(tee "$evidence/stderr" >&3)
-postgres=docker.io/library/postgres@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
-valkey=docker.io/valkey/valkey@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
-base=gcr.io/distroless/cc-debian13@sha256:634e08f5feea8a5eba2311588a97425a18516d187b5d5204883382f00ca1b187
+postgres=docker.io/library/postgres@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+valkey=docker.io/valkey/valkey@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+base=gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
 revision=$(git rev-parse HEAD)
 artifact() {
     sh "scripts/build/build-$1.sh" --output-dir "$fixture/$1" --version "$revision" --revision "$revision" \

@@ -33,8 +33,8 @@ declare -A IMAGE_BY_SERVICE=(
     [admin-dashboard-ingress]=docker.io/library/nginx:1.31.10-alpine-slim
 )
 declare -A UPSTREAM_BY_SERVICE=(
-    [holo-postgres]=docker.io/library/postgres@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
-    [valkey-cache]=docker.io/valkey/valkey@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    [holo-postgres]=docker.io/library/postgres@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+    [valkey-cache]=docker.io/valkey/valkey@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
     [admin-dashboard-ingress]=docker.io/library/nginx@sha256:c293b28729906d97fa5302fce3bd79bd27a3ea9a5d9604e21c6ff0ebf14549fc
 )
 declare -A DOCKERFILE_BY_SERVICE=(
