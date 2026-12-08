@@ -106,8 +106,7 @@ impl crate::bot::handlers::ScheduleNoticeRepo for StubScheduleRepo {
     fn settle_notice(
         &self,
         _n: &scheduleposter::Notice,
-        _s: scheduleposter::NoticeStatus,
-        _r: i32,
+        _settlement: scheduleposter::Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
     }

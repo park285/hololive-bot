@@ -4,7 +4,7 @@ use hololive_shared::postgres::Querier;
 
 use super::pg::Columns;
 use super::sql::{CLAIM_NOTICE, INSERT_NOTICE, NOTICE_CHANGE_POSTS, SETTLE_NOTICE};
-use super::types::{Notice, NoticeKind, NoticeStatus};
+use super::types::{Notice, NoticeKind, NoticeStatus, Settlement};
 use super::{Error, Store, db};
 
 pub(super) async fn insert_notice(
@@ -63,9 +63,13 @@ impl Store {
     pub async fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> Result<(), Error> {
+        let Settlement {
+            status,
+            rooms,
+            absorb_siblings,
+        } = settlement;
         let sent_rooms = (status == NoticeStatus::Sent).then_some(rooms);
         let settled = self
             .lease()
@@ -80,6 +84,7 @@ impl Store {
                     &notice.poster_id,
                     &notice.claimed_at,
                     &notice.lease_until,
+                    &absorb_siblings,
                 ],
             )
             .await

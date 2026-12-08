@@ -237,7 +237,7 @@
     "type": "schedule",
     "params": {
       "Member": "미코",
-      "Days": 1,
+      "Days": 0,
       "RawCommand": "일정"
     },
     "raw": "!일정 미코 0"
@@ -248,7 +248,7 @@
     "type": "schedule",
     "params": {
       "Member": "미코",
-      "Days": 30,
+      "Days": 100,
       "RawCommand": "일정"
     },
     "raw": "!일정 미코 100"
@@ -258,7 +258,7 @@
     "input": "!일정 미코 abc",
     "type": "schedule",
     "params": {
-      "Member": "미코",
+      "Member": "미코 abc",
       "Days": 7,
       "RawCommand": "일정"
     },
@@ -269,11 +269,33 @@
     "input": "!schedule 페코라 -5 x",
     "type": "schedule",
     "params": {
-      "Member": "페코라",
-      "Days": 1,
+      "Member": "페코라 -5 x",
+      "Days": 7,
       "RawCommand": "schedule"
     },
     "raw": "!schedule 페코라 -5 x"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정 Sakura Miko (Hololive)",
+    "type": "schedule",
+    "params": {
+      "Member": "Sakura Miko (Hololive)",
+      "Days": 7,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 Sakura Miko (Hololive)"
+  },
+  {
+    "prefix": "!",
+    "input": "!일정 FLOW GLOW 3",
+    "type": "schedule",
+    "params": {
+      "Member": "FLOW GLOW",
+      "Days": 3,
+      "RawCommand": "일정"
+    },
+    "raw": "!일정 FLOW GLOW 3"
   },
   {
     "prefix": "!",

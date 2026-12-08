@@ -141,6 +141,12 @@ fn member_profile(snapshot: &Snapshot, query: &str) -> Lookup<Member> {
     let (name, org) = parse_name_with_org(query);
     let name = normalize_suffix(name.trim());
     let mut candidates = snapshot.exact_name_members(&name, org.as_deref());
+    if candidates.is_empty()
+        && org.is_none()
+        && let Some(aliased) = snapshot.ambiguous_alias(&name)
+    {
+        return Lookup::Ambiguous(aliased);
+    }
     match candidates.len() {
         0 => snapshot
             .resolve(&name, org.as_deref())

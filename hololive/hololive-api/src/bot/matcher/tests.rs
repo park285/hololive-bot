@@ -190,6 +190,26 @@ fn member_profile_reports_ambiguity_without_org() {
 }
 
 #[test]
+fn an_alias_shared_outside_hololive_is_ambiguous() {
+    let mut first = member(1, "UC_first", "First");
+    first.org = "VSpo".to_owned();
+    first.aliases.ko = vec!["동명".to_owned()];
+    let mut second = member(2, "UC_second", "Second");
+    second.org = "Independents".to_owned();
+    second.aliases.ko = vec!["동명".to_owned()];
+    let snapshot = snapshot(vec![first, second]);
+    let Lookup::Ambiguous(candidates) = member_profile(&snapshot, "동명") else {
+        panic!("expected ambiguity");
+    };
+    let ids: Vec<i32> = candidates.iter().map(|member| member.id).collect();
+    assert_eq!(ids, [1, 2]);
+    let Lookup::Found(member) = member_profile(&snapshot, "동명 (independents)") else {
+        panic!("an org settles the alias");
+    };
+    assert_eq!(member.id, 2);
+}
+
+#[test]
 fn an_explicit_org_limits_every_fallback() {
     let snapshot = search_roster();
     let id = |query| match member_profile(&snapshot, query) {
@@ -199,6 +219,8 @@ fn an_explicit_org_limits_every_fallback() {
     assert_eq!(id("Sakura Miko (VSpo)"), None);
     assert_eq!(id("미코 (Hololive)"), Some(1));
     assert_eq!(id("미코 (Independents)"), None);
+    assert_eq!(id("미코 (hololive)"), Some(1));
+    assert_eq!(id("Sakura Miko (HOLOLIVE)"), Some(1));
     assert_eq!(id("공유"), Some(4));
     assert_eq!(id("공유 (VSpo)"), Some(3));
 }

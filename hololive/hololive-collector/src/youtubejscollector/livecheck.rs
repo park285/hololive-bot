@@ -33,15 +33,14 @@ impl<C> VideoLiveCheckRunner<C> {
 }
 
 pub(super) const fn request_failed(error: &CollectError) -> bool {
-    error.is_unclassified()
-        || matches!(
+    !error.is_unclassified()
+        && matches!(
             error.class(),
             FailureClass::Transient
                 | FailureClass::Timeout
                 | FailureClass::Cooldown
                 | FailureClass::ResourceLimit
                 | FailureClass::DataContract
-                | FailureClass::Protocol
         )
 }
 

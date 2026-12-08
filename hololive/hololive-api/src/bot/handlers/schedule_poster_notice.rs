@@ -4,12 +4,14 @@ use hololive_render::schedulecard::Template;
 use hololive_shared::member::Member;
 use hololive_shared::privacylog;
 
-use super::error::HandlerError;
+use super::error::{HandlerError, SendError};
 use super::ports::{LiveRoomLister, MemberLookup, ScheduleCardRenderer, ScheduleNoticeRepo};
 use super::reply::{ReplySink, ScopedReplySink};
-use super::schedule_poster::{RenderTarget, jst_day, render_schedule_reply, send_schedule_reply};
+use super::schedule_poster::{
+    RenderTarget, ScheduleReply, jst_day, render_schedule_reply, send_schedule_reply,
+};
 use crate::bot::matcher;
-use crate::scheduleposter::{CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule};
+use crate::scheduleposter::{CardRequest, Notice, NoticeKind, PublishedSchedule, Settlement};
 
 pub const NOTICE_LEASE: Duration = Duration::from_mins(5);
 pub const NOTICE_DEADLINE: Duration = Duration::from_mins(4);
@@ -92,7 +94,9 @@ where
             return Ok(());
         };
         let rooms = self.rooms.live_rooms(&notice.channel_id).await?;
-        if !rooms.is_empty() {
+        let diverged = if rooms.is_empty() {
+            false
+        } else {
             self.deliver(
                 NoticeDelivery {
                     notice,
@@ -101,11 +105,11 @@ where
                 },
                 &rooms,
             )
-            .await?;
-        }
+            .await?
+        };
         let room_count = i32::try_from(rooms.len()).unwrap_or(i32::MAX);
         self.notices
-            .settle_notice(notice, NoticeStatus::Sent, room_count)
+            .settle_notice(notice, Settlement::sent(room_count, !diverged))
             .await?;
         tracing::info!(
             notice_id = notice.id,
@@ -158,7 +162,7 @@ where
         &self,
         delivery: NoticeDelivery<'_>,
         rooms: &[String],
-    ) -> Result<(), HandlerError> {
+    ) -> Result<bool, HandlerError> {
         let deadline = Some(tokio::time::Instant::now() + NOTICE_RENDER_TIMEOUT);
         let reply = render_schedule_reply(
             &self.cards,
@@ -177,22 +181,18 @@ where
             matcher::display_name(delivery.member),
             &delivery.loaded.schedule,
         );
+        let parts = NoticeParts {
+            headline: &headline,
+            reply: &reply,
+        };
         let mut errors = Vec::new();
+        let mut diverged = false;
         for room in rooms {
             let identity = format!("schedule-notice:{}:{room}", delivery.notice.id);
             let scope = self.sink.delivery_scope();
-            if let Err(error) = scope
-                .send_message_with_identity(room, &headline, Some(&identity))
-                .await
-            {
-                errors.push(format!(
-                    "room {}: send headline: {error}",
-                    privacylog::pseudonym(room)
-                ));
-                continue;
-            }
-            if let Err(error) = send_schedule_reply(&scope, room, &reply, Some(&identity)).await {
-                errors.push(format!("room {}: {error}", privacylog::pseudonym(room)));
+            match stage_room(&scope, room, &identity, &parts).await {
+                Ok(room_diverged) => diverged |= room_diverged,
+                Err(error) => errors.push(format!("room {}: {error}", privacylog::pseudonym(room))),
             }
         }
         if !errors.is_empty() {
@@ -202,12 +202,12 @@ where
                 errors.join("; ")
             )));
         }
-        Ok(())
+        Ok(diverged)
     }
 
     async fn skip(&self, notice: &Notice, reason: &str) -> Result<(), HandlerError> {
         self.notices
-            .settle_notice(notice, NoticeStatus::Skipped, 0)
+            .settle_notice(notice, Settlement::skipped())
             .await?;
         tracing::info!(
             notice_id = notice.id,
@@ -218,6 +218,32 @@ where
             "schedule poster notice skipped"
         );
         Ok(())
+    }
+}
+
+struct NoticeParts<'a> {
+    headline: &'a str,
+    reply: &'a ScheduleReply,
+}
+
+async fn stage_room<P: ReplySink>(
+    scope: &P,
+    room: &str,
+    identity: &str,
+    parts: &NoticeParts<'_>,
+) -> Result<bool, String> {
+    let headline_diverged = match scope
+        .send_message_with_identity(room, parts.headline, Some(identity))
+        .await
+    {
+        Ok(()) => false,
+        Err(SendError::Diverged(_)) => true,
+        Err(error) => return Err(format!("send headline: {error}")),
+    };
+    match send_schedule_reply(scope, room, parts.reply, Some(identity)).await {
+        Ok(()) => Ok(headline_diverged),
+        Err(HandlerError::Send(SendError::Diverged(_))) => Ok(true),
+        Err(error) => Err(error.to_string()),
     }
 }
 

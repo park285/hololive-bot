@@ -24,7 +24,7 @@ use crate::bot::messaging::ErrorKey;
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
     self, Card, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
-    Week,
+    Settlement, Week,
 };
 
 #[derive(Clone, Default)]
@@ -142,14 +142,13 @@ impl ScheduleNoticeRepo for FakeNoticeRepo {
     fn settle_notice(
         &self,
         _notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         self.state
             .lock()
             .expect("notice")
             .settled
-            .push((status, rooms));
+            .push((settlement.status, settlement.rooms));
         future::ready(Ok(()))
     }
 }

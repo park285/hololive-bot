@@ -5,7 +5,7 @@ use hololive_shared::exposition::{Families, Metric, Observations};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use super::{Delivery, Publication, PublishCounts, PublishError, Receipt, Store};
+use super::{Delivery, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, Receipt, Store};
 
 const PUBLISH_DURATION: Metric<'static> = Metric::histogram(
     "alarm_dispatch_publish_batch_duration_seconds",
@@ -111,7 +111,7 @@ impl Publisher {
             store,
             wake,
             counters: Arc::default(),
-            batch: batch.max(1),
+            batch: batch.clamp(1, PUBLISH_CHUNK),
             wakeup: true,
         }
     }
@@ -202,6 +202,7 @@ impl Publisher {
                         std::mem::take(&mut error.published),
                         index * self.batch,
                     );
+                    committed(&total);
                     total.counts.requested_deliveries = deliveries.len();
                     error.published = total;
                     return Err(error);

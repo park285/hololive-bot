@@ -117,7 +117,7 @@ impl Snapshot {
     }
 
     fn in_org(&self, entry: usize, org: Option<&str>) -> bool {
-        org.is_none_or(|org| self.member(entry).org() == org)
+        org.is_none_or(|org| self.member(entry).org().eq_ignore_ascii_case(org))
     }
 
     fn exact_in_org(&self, entries: &[usize], org: Option<&str>) -> Option<&Member> {
@@ -151,10 +151,23 @@ impl Snapshot {
         }
         self.exact_names(name)
             .iter()
-            .map(|&entry| self.member(entry))
-            .filter(|member| org.is_none_or(|org| member.org() == org))
-            .map(candidate)
+            .filter(|&&entry| self.in_org(entry, org))
+            .map(|&entry| candidate(self.member(entry)))
             .collect()
+    }
+
+    pub(super) fn ambiguous_alias(&self, alias: &str) -> Option<Vec<Member>> {
+        let entries = self.exact_aliases(alias);
+        let preferred = entries
+            .iter()
+            .filter(|&&entry| self.member(entry).org() == PREFERRED_ORG)
+            .count();
+        (entries.len() > 1 && preferred != 1).then(|| {
+            entries
+                .iter()
+                .map(|&entry| candidate(self.member(entry)))
+                .collect()
+        })
     }
 }
 
