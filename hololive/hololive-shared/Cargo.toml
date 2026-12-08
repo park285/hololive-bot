@@ -45,7 +45,7 @@ reqwest.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
 ryu.workspace = true
-rustix = { workspace = true, features = ["net", "param"] }
+rustix = { workspace = true, features = ["net", "param", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
