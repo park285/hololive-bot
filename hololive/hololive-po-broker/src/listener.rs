@@ -1,13 +1,13 @@
 use std::fs;
+use std::fs::DirBuilder;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
 use std::os::unix::net::UnixListener as StdUnixListener;
+use std::path::Path;
 use std::time::Duration;
 
 use listenfd::ListenFd;
-use rustix::fs::Mode;
-use rustix::process::umask;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::timeout;
 
@@ -33,10 +33,35 @@ pub fn inherited(listener: io::Result<StdUnixListener>) -> io::Result<UnixListen
 
 pub async fn bind(socket: &str) -> io::Result<UnixListener> {
     remove_stale(socket).await?;
-    let previous = umask(Mode::from_raw_mode(0o777 & !SOCKET_MODE));
-    let bound = UnixListener::bind(socket);
-    umask(previous);
+    let target = Path::new(socket);
+    let name = target
+        .file_name()
+        .ok_or_else(|| io::Error::other("socket path has no file name"))?;
+    let mut private = target.to_path_buf();
+    private.set_file_name(format!(
+        ".{}.bind-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let staged = private.join("socket");
+    discard(&staged, &private);
+    DirBuilder::new().mode(0o700).create(&private)?;
+    let bound = publish(&staged, target);
+    discard(&staged, &private);
     bound
+}
+
+fn discard(staged: &Path, private: &Path) {
+    let _ = fs::remove_file(staged);
+    let _ = fs::remove_dir(private);
+}
+
+fn publish(staged: &Path, target: &Path) -> io::Result<UnixListener> {
+    let listener = StdUnixListener::bind(staged)?;
+    fs::set_permissions(staged, fs::Permissions::from_mode(SOCKET_MODE))?;
+    fs::hard_link(staged, target)?;
+    listener.set_nonblocking(true)?;
+    UnixListener::from_std(listener)
 }
 
 async fn remove_stale(socket: &str) -> io::Result<()> {
