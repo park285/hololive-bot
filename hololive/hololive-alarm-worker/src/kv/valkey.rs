@@ -6,6 +6,9 @@ use hololive_shared::valkey::{Queue, Valkey};
 use super::{Kv, KvError};
 use crate::checker::Hashes;
 
+#[cfg(test)]
+mod tests;
+
 pub struct ValkeyKv {
     valkey: Valkey,
     queue: Queue,

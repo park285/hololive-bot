@@ -324,6 +324,11 @@ require_collector_lease_migration() {
   printf 'lease-proof %s\n' "$1" >>"$fixture_root/calls"
   [[ "$1" != target || ! -e "$fixture_root/pending-suffix" ]]
 }
+systemd-run() {
+  [[ "$1 $2 $3 $4" == '--scope --quiet -p IOWriteBandwidthMax=/var/lib/containers 20M' ]] || return 2
+  shift 4
+  "$@"
+}
 podman() {
   local object kind value format file
   printf 'podman %s\n' "$*" >>"$fixture_root/calls"

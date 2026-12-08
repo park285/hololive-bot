@@ -92,9 +92,12 @@ async fn x_spaces_empty_and_schedule_poster_disabled_short_circuit_without_adc()
 async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {
     let db = hololive_dbtest::TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
-    let valkey = Valkey::connect(&hololive_shared::testvalkey::config(11))
-        .await
-        .expect("valkey");
+    let valkey = Valkey::connect(&hololive_shared::testvalkey::service(
+        hololive_shared::testvalkey::Service::Api,
+        11,
+    ))
+    .await
+    .expect("valkey");
     let acl = Arc::new(
         Acl::load(
             pool.clone(),

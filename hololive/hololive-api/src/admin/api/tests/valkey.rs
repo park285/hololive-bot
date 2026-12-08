@@ -17,7 +17,7 @@ fn header(reply: &http::Response<Bytes>, name: &str) -> String {
 
 #[tokio::test]
 async fn sliding_limit_uses_the_go_key_prefix_limit_and_window_on_valkey() {
-    let valkey = Valkey::connect(&testvalkey::config(11))
+    let valkey = Valkey::connect(&testvalkey::service(testvalkey::Service::Api, 11))
         .await
         .expect("valkey");
     let nanos = SystemTime::now()

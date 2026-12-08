@@ -194,7 +194,7 @@ curl -s --config <(printf 'header "X-API-Key: %s"\n' "$(sudo podman exec hololiv
 ```
 
 - pprof 리스너는 없습니다. 바이너리는 `HOLOLIVE_PPROF_ADDR`가 설정되면 `--check-config` 단계에서 기동을 거부합니다.
-- Rust `hololive-api`: `:30091/metrics`(`X-API-Key` 필수) 하나가 프로세스 전체 노출 묶음이며 bot·admin·YouTube plane 지표가 모두 여기에 나옵니다(`src/app/planes.rs`). pprof는 없습니다. 메모리는 `process_resident_memory_bytes`와 `podman stats`로, CPU는 `process_cpu_seconds_total` 증가율로 봅니다. Iris Console 보드의 hololive 메모리·goroutine 패널은 아직 `go_*` 계열을 조회하므로 전환 뒤 비어 있습니다.
+- Rust `hololive-api`: `:30091/metrics`(`X-API-Key` 필수) 하나가 프로세스 전체 노출 묶음이며 bot·admin·YouTube plane 지표가 모두 여기에 나옵니다(`src/app/planes.rs`). pprof는 없습니다. 메모리는 `process_resident_memory_bytes`와 `podman stats`로, CPU는 `process_cpu_seconds_total` 증가율로 봅니다. Go 런타임 지표(`go_*`)는 나오지 않으며, 이를 조회하던 Iris Console 보드의 Go 패널은 iris-console #163에서 지웠습니다.
 
 ### DB pool·YouTube plane DB 슬롯 지표
 
@@ -231,7 +231,7 @@ sudo podman exec holo-postgres psql -U postgres_admin -d hololive -c \
 비밀번호는 argv·호스트 process list에 남지 않도록 승인된 호스트 파일을 stdin으로 넘깁니다.
 컨테이너 안의 마운트(`/run/valkey/operator-password`)는 root 0600이어서 컨테이너 사용자 `valkey`도, capability가 없는 컨테이너 root도 읽지 못합니다.
 
-앱 ACL 사용자 `hololive-api`와 `hololive-worker`는 각자 쓰는 key 접두어에만 접근합니다. 허용 접두어는 메타 저장소 `tools/ops/prepare-valkey-ha.py`의 `KEYS`에 있습니다.
+앱 ACL 사용자 `hololive-api`와 `hololive-worker`는 각자 쓰는 key 접두어에만 접근합니다. 허용 명령과 접두어는 메타 저장소 `deploy/valkey-ha/stage.py`의 `APPLICATION_COMMANDS`·`APPLICATION_KEYS`에 있습니다. CI의 임시 Valkey(`scripts/ci/lib/ephemeral-valkey.sh`)는 같은 두 사용자를 같은 명령·접두어로 만들어 api·alarm-worker 시험에 씁니다.
 접두어 변경은 해당 단계에서 실제 앱 요청과 거부 경로를 검증한 별도의 ACL 변경입니다. 다른 그룹이나 전체 키 권한을 부여하지 않습니다. `NOPERM` 또는 `acl_access_denied_key` 증가 때 ACL을 임의 확장하지 않습니다.
 
 ```bash

@@ -1195,7 +1195,9 @@ if [[ "$mode" != resume ]]; then
     trap 'restore_after_failed_cutover 129' HUP
     archives=("$staging/image.tar" "$staging/collector-image.tar")
   fi
-  for archive in "${archives[@]}"; do writer_change podman load --input "$archive"; done
+  for archive in "${archives[@]}"; do
+    writer_change systemd-run --scope --quiet -p 'IOWriteBandwidthMax=/var/lib/containers 20M' podman load --input "$archive"
+  done
   verify_candidate_images
 fi
 if [[ "$mode" == quiesce ]]; then
