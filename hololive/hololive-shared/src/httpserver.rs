@@ -228,7 +228,7 @@ impl Router {
         };
         reply::secure(reply.headers_mut(), &id);
         if self.gzip {
-            reply::gzip(&parts.headers, &mut reply).await;
+            reply::gzip(&parts, &mut reply).await;
         }
         if !self.skip.matches(parts.uri.path()) {
             access::completed(&access::Entry {
