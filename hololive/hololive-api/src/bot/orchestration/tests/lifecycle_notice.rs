@@ -175,6 +175,64 @@ async fn notice_runner_drains_and_stops_on_cancellation() {
     runner.run(&shutdown).await;
 }
 
+struct StalledNotices;
+
+impl ScheduleNoticeRepo for StalledNotices {
+    fn claim_notice(
+        &self,
+        _lease: Duration,
+    ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send {
+        future::pending()
+    }
+
+    fn notice_change_posts(
+        &self,
+        _n: &Notice,
+    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
+        future::ready(Ok(Vec::new()))
+    }
+
+    fn settle_notice(
+        &self,
+        _n: &Notice,
+        _s: NoticeStatus,
+        _r: i32,
+    ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
+        future::ready(Ok(()))
+    }
+
+    fn member_poster_rows(
+        &self,
+        _poster_id: i64,
+        _request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
+        future::ready(Ok(None))
+    }
+}
+
+#[tokio::test]
+async fn notice_runner_stops_on_cancellation_during_a_notice() {
+    let outbox = Arc::new(MemoryOutbox::default());
+    let transport = Arc::new(OutboxTransport::new(outbox, None::<FakeRoomDir>, false));
+    let notifier = SchedulePosterNotifier::new(NoticeDeps {
+        notices: StalledNotices,
+        lookup: StubService::default(),
+        cards: StubService::default(),
+        rooms: StubService::default(),
+        sink: NoticeReplySink::new(transport),
+    });
+    let runner = NoticeRunner::with_interval(notifier, Duration::from_millis(1));
+    let shutdown = CancellationToken::new();
+    let trigger = shutdown.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        trigger.cancel();
+    });
+    tokio::time::timeout(Duration::from_secs(2), runner.run(&shutdown))
+        .await
+        .expect("runner stops while a notice is in flight");
+}
+
 type OutcomeLog = Mutex<Vec<(String, u64, ReplyInsertOutcome)>>;
 
 struct FailOnceOutboxWriter {
