@@ -54,7 +54,7 @@ fn console() -> LoggingSettings {
 }
 
 #[test]
-fn recovered_panics_are_logged_with_the_go_contract() {
+fn recovered_panics_are_logged_with_guard_panic_and_stack_fields() {
     let _serial = serial();
     let sink = Sink::default();
     let (subscriber, _guard) = Builder::new(&console().config("bot.log"))
