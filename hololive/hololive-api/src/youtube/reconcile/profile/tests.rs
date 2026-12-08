@@ -209,6 +209,41 @@ fn a_new_value_resets_the_empty_streak() {
 }
 
 #[test]
+fn the_unchanged_value_ending_an_empty_streak_is_persisted() {
+    let seed = profile(1, t1(), Some(DESCRIPTION), None);
+    let empty = profile(2, t2(), Some(""), None);
+    let same = profile(3, t2() + Duration::from_hours(1), Some(DESCRIPTION), None);
+    let decision = reduce_all(vec![seed, empty, same], stable_policy());
+    assert_eq!(decision.head.description.empty_slots, 0);
+    assert!(
+        decision.write_head,
+        "the reset streak must reach the database"
+    );
+}
+
+#[test]
+fn an_older_value_keeps_the_empty_streak() {
+    let seed = profile(1, t1(), Some(DESCRIPTION), None);
+    let empty = profile(2, t2(), Some(""), None);
+    let older = profile(
+        3,
+        t1() - Duration::from_hours(1),
+        Some("older"),
+        Some("2019-01-02"),
+    );
+    let decision = reduce_all(vec![seed, empty, older], stable_policy());
+    assert_eq!(value(&decision.head.description), Some(DESCRIPTION));
+    assert_eq!(decision.head.description.empty_slots, 1);
+    assert!(
+        decision
+            .applications
+            .contains(&app("description", Outcome::OlderRetained)),
+        "{:?}",
+        decision.applications
+    );
+}
+
+#[test]
 fn a_joined_date_change_is_a_recorded_conflict() {
     let decision = reduce_all(
         vec![
