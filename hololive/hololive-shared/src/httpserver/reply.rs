@@ -159,7 +159,7 @@ pub(super) async fn gzip(request: &HeaderMap, reply: &mut Reply) {
 }
 
 async fn gzipped(body: Bytes) -> Option<Bytes> {
-    panicguard::offload(move || {
+    panicguard::offload("http-gzip", move || {
         let mut encoder = GzEncoder::new(
             Vec::with_capacity(body.len() / 2 + 32),
             Compression::default(),
@@ -170,5 +170,6 @@ async fn gzipped(body: Bytes) -> Option<Bytes> {
             .expect("writing gzip into memory cannot fail")
     })
     .await
+    .ok()
     .map(Bytes::from)
 }

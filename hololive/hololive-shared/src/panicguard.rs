@@ -36,6 +36,14 @@ impl Recovered {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum Offloaded {
+    #[error(transparent)]
+    Panicked(Recovered),
+    #[error("panicguard: blocking task cancelled before it ran")]
+    Cancelled,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caught {
     pub message: String,
@@ -67,21 +75,18 @@ pub async fn guard<F: Future>(name: &str, future: F) -> Result<F::Output, Recove
     catch(future).await.map_err(|caught| report(name, caught))
 }
 
-pub async fn offload<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub async fn offload<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Offloaded> {
     install_hook();
-    let outcome = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         guarded(|| panic::catch_unwind(AssertUnwindSafe(work)))
-            .map_err(|payload| (payload, STACK.with(|slot| slot.borrow_mut().take())))
+            .map_err(|payload| caught(payload.as_ref()))
     })
     .await
-    .ok()?;
-    match outcome {
-        Ok(value) => Some(value),
-        Err((payload, stack)) => {
-            STACK.with(|slot| *slot.borrow_mut() = stack);
-            panic::resume_unwind(payload)
-        }
-    }
+    .map_err(|_| Offloaded::Cancelled)?
+    .map_err(|caught| Offloaded::Panicked(report(name, caught)))
 }
 
 fn install_hook() {

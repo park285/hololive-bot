@@ -68,7 +68,9 @@ pub(super) struct Sources<'a> {
 
 impl Snapshot {
     pub(super) async fn load() -> Self {
-        panicguard::offload(Self::read).await.unwrap_or_default()
+        panicguard::offload("process-metrics", Self::read)
+            .await
+            .unwrap_or_default()
     }
 
     fn read() -> Self {

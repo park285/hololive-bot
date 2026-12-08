@@ -68,8 +68,8 @@ pub(super) enum FetchError {
     Decode(#[source] DecodeError),
     #[error("decode calendar photo")]
     Size(#[source] hololive_render::PhotoSizeError),
-    #[error("decode calendar photo: panicked")]
-    Panicked,
+    #[error("decode calendar photo")]
+    Offload(#[source] panicguard::Offloaded),
 }
 
 #[derive(Clone, Debug)]
@@ -172,9 +172,9 @@ impl Photos {
             }
             data.extend_from_slice(&chunk);
         }
-        panicguard::offload(move || decode_photo(&data, format))
+        panicguard::offload("calendar-photo-decode", move || decode_photo(&data, format))
             .await
-            .ok_or(FetchError::Panicked)?
+            .map_err(FetchError::Offload)?
     }
 }
 
