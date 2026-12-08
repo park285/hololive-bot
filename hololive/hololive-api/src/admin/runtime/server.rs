@@ -7,7 +7,7 @@ use hololive_shared::xspaces;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
-use crate::admin::api::{Collect, Deps, Mount, OnMemberChanged, RateLimit, mount};
+use crate::admin::api::{Collect, Deps, MemberChange, Mount, OnMemberChanged, RateLimit, mount};
 use crate::admin::dispatchops;
 use crate::admin::scheduleposter::Metrics as PosterMetrics;
 use crate::admin::settings as adminsettings;
@@ -36,9 +36,11 @@ pub fn mount_api(input: MountInput<'_>) -> Mount {
     let deps = input.deps;
     let on_changed = deps.on_card_data_changed.clone();
     let roster_notify = input.roster_notify;
-    let on_member_changed: OnMemberChanged = Arc::new(move |member_id| {
+    let on_member_changed: OnMemberChanged = Arc::new(move |change| {
         roster_notify.notify_one();
-        if let Some(callback) = &on_changed {
+        if let MemberChange::Profile(member_id) = change
+            && let Some(callback) = &on_changed
+        {
             callback(CardDataChange::profile_member(member_id));
         }
     });

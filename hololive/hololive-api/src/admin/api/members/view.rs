@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 use time::macros::{format_description, offset};
 
-use super::super::Api;
 use super::super::reply;
 use super::super::request::Call;
 use super::super::router::Member;
+use super::super::{Api, MemberChange};
 use super::{committed, mutation, normalized_alias};
 use crate::activity;
 
@@ -288,7 +288,7 @@ async fn add(api: &Api, call: &Call) -> Reply {
             persisted = true,
         );
     }
-    committed(api, created.id, created.replayed, true).await;
+    committed(api, MemberChange::Profile(created.id), created.replayed).await;
     mutation(
         StatusCode::CREATED,
         created.id,

@@ -97,16 +97,18 @@ async fn submit(sessions: Option<&Sessions>, call: &Call) -> Reply {
     let Some(request) = call.decode::<Submission>() else {
         return reply::bad_request("invalid X session request");
     };
-    let Ok(cookies) = Cookies::new(
-        Secret::new(&request.auth_token),
-        Secret::new(&request.csrf_token),
-    ) else {
+    let Submission {
+        auth_token,
+        csrf_token,
+        expected_revision,
+    } = request;
+    let Ok(cookies) = Cookies::new(Secret::new(auth_token), Secret::new(csrf_token)) else {
         return reply::bad_request("invalid X session cookies");
     };
     let accepted = match sessions {
         Some(sessions) => {
-            let Some(revision) = xspaces::parse_revision(&request.expected_revision) else {
-                return reply::error(StatusCode::SERVICE_UNAVAILABLE, UNCONFIRMED);
+            let Some(revision) = xspaces::parse_revision(&expected_revision) else {
+                return reply::bad_request("invalid X session revision");
             };
             match sessions.submit(&cookies, revision).await {
                 Ok(accepted) => accepted,

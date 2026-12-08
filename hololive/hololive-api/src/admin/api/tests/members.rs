@@ -5,6 +5,7 @@ use http::Method;
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 
+use super::super::MemberChange;
 use super::harness::{Answer, Harness};
 
 const ROWS: Statement = Statement::asset("SELECT count(*) FROM members WHERE slug = $1");
@@ -130,6 +131,14 @@ async fn aliases_given_at_creation_are_normalized_like_added_ones() {
         )
         .await;
     assert_eq!(removed.status, 200, "{:?}", removed.body);
+    let member_id = i32::try_from(id.as_i64().expect("member id")).expect("i32 member id");
+    assert_eq!(
+        harness.changes(),
+        [
+            MemberChange::Profile(member_id),
+            MemberChange::Aliases(member_id)
+        ]
+    );
     let lease = harness.admin.acquire().await.expect("lease");
     let stored: String = lease
         .query_one(&KO_ALIASES, &[&"Alias Member"])
