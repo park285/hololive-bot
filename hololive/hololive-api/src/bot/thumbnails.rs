@@ -9,6 +9,7 @@ use std::time::Duration;
 use ::cache::flight::{FlightError, FlightOptions, SingleFlight};
 use bytes::Bytes;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
+use percent_encoding::percent_decode_str;
 use reqwest::Url;
 use reqwest::header::{CONTENT_TYPE, USER_AGENT};
 
@@ -367,35 +368,11 @@ fn thumbnail_matches_video(raw_url: &str, video_id: &str) -> bool {
     };
     segments
         .filter(|segment| !segment.is_empty())
-        .any(|segment| percent_decode_segment(segment) == video_id)
-}
-
-fn percent_decode_segment(segment: &str) -> String {
-    let bytes = segment.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_value(bytes[i + 1]), hex_value(bytes[i + 2]))
-        {
-            out.push((hi << 4) | lo);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| segment.to_owned())
-}
-
-const fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
+        .any(|segment| {
+            percent_decode_str(segment)
+                .decode_utf8()
+                .is_ok_and(|decoded| decoded == video_id)
+        })
 }
 
 fn unique_preserving_order(values: Vec<String>) -> Vec<String> {

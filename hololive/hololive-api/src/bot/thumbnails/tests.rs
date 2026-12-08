@@ -110,6 +110,14 @@ fn candidates_promote_maxres_and_reject_mismatched_video_ids() {
 }
 
 #[test]
+fn candidates_match_a_percent_encoded_video_id_segment() {
+    let encoded = "https://i.ytimg.com/vi/AqxEw3kXcg%55/hqdefault.jpg";
+    assert!(candidates(VIDEO_ID, encoded).iter().any(|u| u == encoded));
+    let invalid = "https://i.ytimg.com/vi/AqxEw3kXcg%FF/hqdefault.jpg";
+    assert!(candidates(VIDEO_ID, invalid).iter().all(|u| u != invalid));
+}
+
+#[test]
 fn video_id_and_content_type_validation() {
     assert!(is_valid_youtube_video_id(VIDEO_ID));
     assert!(!is_valid_youtube_video_id("short1"));
