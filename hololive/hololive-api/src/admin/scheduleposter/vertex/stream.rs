@@ -214,13 +214,15 @@ impl Streamed {
         };
         let merged = self.response.candidate.get_or_insert_default();
         if let Some(content) = first.content {
-            merged.texts.get_or_insert_default().extend(
-                content
-                    .parts
-                    .into_iter()
-                    .filter(|part| !part.thought && !part.text.is_empty())
-                    .map(|part| part.text),
-            );
+            let mut texts = content
+                .parts
+                .into_iter()
+                .filter(|part| !part.thought && !part.text.is_empty())
+                .map(|part| part.text)
+                .peekable();
+            if texts.peek().is_some() {
+                merged.texts.get_or_insert_default().extend(texts);
+            }
         }
         if !first.continuation_token.is_empty() {
             merged.continuation_token = Some(first.continuation_token);
@@ -294,21 +296,38 @@ fn drop_cr(line: &[u8]) -> &[u8] {
     line.strip_suffix(b"\r").unwrap_or(line)
 }
 
-fn handle_event(line: &[u8], streamed: &mut Streamed) -> Result<(), VertexError> {
-    if line.is_empty() {
+fn handle_event(block: &[u8], streamed: &mut Streamed) -> Result<(), VertexError> {
+    let mut data: Option<Vec<u8>> = None;
+    for line in block.split(|&b| b == b'\n').map(drop_cr) {
+        if line.is_empty() || line.starts_with(b":") {
+            continue;
+        }
+        let (field, value) = match line.iter().position(|&b| b == b':') {
+            Some(index) => (&line[..index], &line[index + 1..]),
+            None => (line, &[][..]),
+        };
+        let value = value.strip_prefix(b" ").unwrap_or(value);
+        match field {
+            b"data" => {
+                let data = data.get_or_insert_default();
+                if !data.is_empty() {
+                    data.push(b'\n');
+                }
+                data.extend_from_slice(value);
+            }
+            b"event" | b"id" | b"retry" => {}
+            _ => {
+                return Err(serde_json::from_slice::<ErrorEnvelope>(block)
+                    .ok()
+                    .and_then(|envelope| envelope.error)
+                    .map_or(VertexError::InvalidChunk, VertexError::Api));
+            }
+        }
+    }
+    let Some(data) = data else {
         return Ok(());
-    }
-    let (prefix, data) = match line.iter().position(|&b| b == b':') {
-        Some(index) => (&line[..index], &line[index + 1..]),
-        None => (line, &[][..]),
     };
-    if prefix != b"data" {
-        return Err(serde_json::from_slice::<ErrorEnvelope>(line)
-            .ok()
-            .and_then(|envelope| envelope.error)
-            .map_or(VertexError::InvalidChunk, VertexError::Api));
-    }
-    let raw: Value = serde_json::from_slice(data).map_err(|_| VertexError::InvalidChunk)?;
+    let raw: Value = serde_json::from_slice(&data).map_err(|_| VertexError::InvalidChunk)?;
     if raw.get("error").is_some_and(|error| !error.is_null())
         && let Ok(ErrorEnvelope { error: Some(error) }) = serde_json::from_value(raw.clone())
     {

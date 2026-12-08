@@ -91,8 +91,8 @@ impl ExtractFailure {
     }
 }
 
-fn first_api_code<'a>(mut errors: impl Iterator<Item = &'a StageError>) -> Option<i64> {
-    errors.find_map(|error| {
+fn api_codes<'a>(errors: impl Iterator<Item = &'a StageError>) -> impl Iterator<Item = i64> {
+    errors.filter_map(|error| {
         error
             .vertex()
             .and_then(super::vertex::VertexError::api_code)
@@ -100,10 +100,15 @@ fn first_api_code<'a>(mut errors: impl Iterator<Item = &'a StageError>) -> Optio
 }
 
 fn service_failure<'a>(errors: impl Iterator<Item = &'a StageError> + Clone) -> bool {
-    first_api_code(errors.clone()).map_or_else(
-        || errors.into_iter().any(StageError::unreachable),
-        |code| super::models::CHANGE_SERVICE_CODES.contains(&code),
-    )
+    let mut codes = api_codes(errors.clone()).peekable();
+    if codes.peek().is_none() {
+        return errors.into_iter().any(StageError::unreachable);
+    }
+    codes.any(|code| super::models::CHANGE_SERVICE_CODES.contains(&code))
+}
+
+fn any_rejected<'a>(errors: impl Iterator<Item = &'a StageError>) -> bool {
+    api_codes(errors).any(|code| code == super::models::REQUEST_REJECTED_CODE)
 }
 
 impl Shared {
@@ -304,7 +309,7 @@ impl Shared {
         };
         let unsupported = errors().any(StageError::unsupported_zone);
         let service = service_failure(errors());
-        let rejected = first_api_code(errors()) == Some(super::models::REQUEST_REJECTED_CODE);
+        let rejected = any_rejected(errors());
         let (succeeded, failed): (Vec<_>, Vec<_>) = runs.into_iter().partition(Result::is_ok);
         let succeeded: Vec<Vec<ExtractedRow>> =
             succeeded.into_iter().filter_map(Result::ok).collect();

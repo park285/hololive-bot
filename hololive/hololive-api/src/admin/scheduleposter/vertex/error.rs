@@ -71,7 +71,14 @@ pub(super) async fn read_api_error(mut response: reqwest::Response) -> ApiError 
         }
     }
     match serde_json::from_slice::<Envelope>(&body) {
-        Ok(Envelope { error: Some(error) }) => error,
+        Ok(Envelope {
+            error: Some(mut error),
+        }) => {
+            if error.code == 0 {
+                error.code = i64::from(status.as_u16());
+            }
+            error
+        }
         _ => fallback(),
     }
 }
