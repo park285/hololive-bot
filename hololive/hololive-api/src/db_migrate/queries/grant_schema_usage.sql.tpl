@@ -1,1 +1,1 @@
-GRANT USAGE ON SCHEMA public TO %s
+GRANT USAGE ON SCHEMA public TO {{role}}

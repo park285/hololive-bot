@@ -25,7 +25,6 @@ use hololive_shared::alarmtiming::Targets;
 #[cfg(test)]
 mod tests;
 
-const DEFAULT_INTERVAL: Duration = Duration::from_mins(1);
 const ITERATION_TIMEOUT: Duration = Duration::from_secs(45);
 const EVALUATION_SLACK: Duration = Duration::from_secs(15);
 const LOOP: &str = "youtube";
@@ -51,13 +50,8 @@ struct Settings {
 
 impl Settings {
     const fn new(config: &RuntimeConfig) -> Self {
-        let interval = config.scheduler.check_interval;
         Self {
-            interval: if interval.is_zero() {
-                DEFAULT_INTERVAL
-            } else {
-                interval
-            },
+            interval: config.scheduler.check_interval,
         }
     }
 }
@@ -89,15 +83,12 @@ fn truncate(at: OffsetDateTime, interval: Duration) -> OffsetDateTime {
 }
 
 fn next_aligned(now: OffsetDateTime, interval: Duration) -> OffsetDateTime {
-    if interval.is_zero() {
-        return now;
-    }
     let next = truncate(now, interval) + interval;
     if next > now { next } else { next + interval }
 }
 
 fn first_aligned(now: OffsetDateTime, interval: Duration) -> OffsetDateTime {
-    if interval.is_zero() || truncate(now, interval) == now {
+    if truncate(now, interval) == now {
         return now;
     }
     next_aligned(now, interval)

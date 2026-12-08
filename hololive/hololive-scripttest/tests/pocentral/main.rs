@@ -4,7 +4,7 @@
 )]
 #![expect(
     clippy::disallowed_types,
-    reason = "the po-central fixtures run bash, sha256sum and manager clients directly, as the Go tests did"
+    reason = "the po-central fixtures run bash, sha256sum and manager clients directly"
 )]
 
 #[cfg(test)]

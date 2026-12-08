@@ -1,1 +1,1 @@
-CREATE ROLE %s LOGIN PASSWORD %s
+CREATE ROLE {{role}} LOGIN PASSWORD {{password}}

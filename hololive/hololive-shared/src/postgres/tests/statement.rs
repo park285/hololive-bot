@@ -93,44 +93,6 @@ fn empty_asset_panics() {
 }
 
 #[test]
-fn positional_templates_fill_each_verb_once_without_rescanning_values() {
-    let template = Template::asset("GRANT %s TO %s CONNECTION LIMIT %d\n");
-    let values: [&dyn Fragment; 3] = [
-        &Template::asset("\"a%s{{b}}\""),
-        &Template::asset("\"role\""),
-        &Template::asset("7"),
-    ];
-    let statement = template.with_positional(&values);
-    assert_eq!(
-        statement.sql(),
-        "GRANT \"a%s{{b}}\" TO \"role\" CONNECTION LIMIT 7"
-    );
-    assert_eq!(
-        Template::asset("SELECT 1").with_positional(&[]).sql(),
-        "SELECT 1"
-    );
-}
-
-#[test]
-#[should_panic(expected = "SQL template has more verbs than values")]
-fn positional_templates_reject_missing_values() {
-    let _ = Template::asset("GRANT %s TO %s").with_positional(&[&Template::asset("a")]);
-}
-
-#[test]
-#[should_panic(expected = "SQL template has fewer verbs than values")]
-fn positional_templates_reject_extra_values() {
-    let _ = Template::asset("DROP ROLE %s")
-        .with_positional(&[&Template::asset("a"), &Template::asset("b")]);
-}
-
-#[test]
-#[should_panic(expected = "unsupported verb in SQL template")]
-fn positional_templates_reject_unknown_verbs() {
-    let _ = Template::asset("SELECT %q").with_positional(&[&Template::asset("a")]);
-}
-
-#[test]
 fn quoted_fragments_escape_identifiers_and_literals() {
     let cases = [
         (Quoted::literal(""), "''"),
@@ -152,13 +114,6 @@ fn quoted_fragments_escape_identifiers_and_literals() {
 #[should_panic(expected = "NUL in SQL literal")]
 fn quoted_literals_reject_nul() {
     let _ = Quoted::literal("a\0b");
-}
-
-#[test]
-fn positional_templates_keep_escaped_percent_signs() {
-    let filled = Template::asset("SELECT '%%' || %s, 7 %% %d")
-        .with_positional(&[&Quoted::literal("a"), &Quoted::integer(3)]);
-    assert_eq!(filled.sql(), "SELECT '%' || 'a', 7 % 3");
 }
 
 #[test]

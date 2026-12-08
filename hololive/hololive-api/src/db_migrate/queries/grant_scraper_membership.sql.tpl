@@ -1,1 +1,1 @@
-GRANT %s TO %s
+GRANT {{group}} TO {{role}}
