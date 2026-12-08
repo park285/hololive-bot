@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use envutil::Env;
 use hololive_shared::failure::Failure;
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{CONTENT_TYPE, HeaderValue};
 use reqwest::redirect::Policy;
 use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
@@ -26,12 +26,14 @@ mod tests;
 pub const SCOPE: &str = "https://www.googleapis.com/auth/cloud-platform";
 const CREDENTIALS_ENV: &str = "GOOGLE_APPLICATION_CREDENTIALS";
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
+const TOKEN_HOST: &str = "oauth2.googleapis.com";
 const SERVICE_ACCOUNT: &str = "service_account";
 const GRANT_TYPE: &str = "urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer";
 const EARLY_EXPIRY: Duration = Duration::from_secs(225);
 const ASSERTION_LIFETIME: u64 = 3600;
 const CLOCK_SKEW: u64 = 10;
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(30);
+const TOKEN_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CREDENTIALS_BYTES: u64 = 64 << 10;
 const MAX_TOKEN_RESPONSE_BYTES: usize = 64 << 10;
 
@@ -49,6 +51,8 @@ pub enum AdcError {
     MissingField(&'static str),
     #[error("application default credentials hold an invalid private key")]
     InvalidKey,
+    #[error("application default credentials token_uri must use https://oauth2.googleapis.com")]
+    UntrustedTokenUri,
     #[error("sign token assertion")]
     Sign,
     #[error("build token client")]
@@ -277,8 +281,11 @@ impl AccessToken {
         &self.0
     }
 
-    pub fn authorization(&self) -> String {
-        format!("Bearer {}", self.0.as_str())
+    pub fn authorization(&self) -> Result<HeaderValue, AdcError> {
+        let bearer = Zeroizing::new(format!("Bearer {}", self.0.as_str()));
+        let mut header = HeaderValue::from_str(&bearer).map_err(|_| AdcError::InvalidResponse)?;
+        header.set_sensitive(true);
+        Ok(header)
     }
 }
 
@@ -286,6 +293,16 @@ impl fmt::Debug for AccessToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("AccessToken(..)")
     }
+}
+
+fn trusted_token_uri(raw: &str) -> bool {
+    reqwest::Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.host_str() == Some(TOKEN_HOST)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.port_or_known_default() == Some(443)
+    })
 }
 
 struct Cached {
@@ -309,11 +326,16 @@ impl fmt::Debug for TokenSource {
 
 impl TokenSource {
     pub fn new(account: ServiceAccount) -> Result<Self, AdcError> {
+        if !trusted_token_uri(&account.token_uri) {
+            return Err(AdcError::UntrustedTokenUri);
+        }
         let tls = hololive_shared::holodex::platform_tls()
             .map_err(|error| AdcError::Build(Box::new(error)))?;
         let http = reqwest::Client::builder()
             .tls_backend_preconfigured(tls)
             .https_only(true)
+            .no_proxy()
+            .connect_timeout(TOKEN_CONNECT_TIMEOUT)
             .redirect(Policy::none())
             .retry(reqwest::retry::never())
             .timeout(TOKEN_TIMEOUT)

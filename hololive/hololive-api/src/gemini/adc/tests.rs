@@ -71,10 +71,14 @@ async fn the_assertion_is_an_rs256_jwt_signed_by_the_service_account() {
         ServiceAccount::from_json(&fx.json).expect("account"),
         http(),
     );
-    assert_eq!(
-        source.token().await.expect("token").authorization(),
-        "Bearer t1"
-    );
+    let authorization = source
+        .token()
+        .await
+        .expect("token")
+        .authorization()
+        .expect("header");
+    assert_eq!(authorization, "Bearer t1");
+    assert!(authorization.is_sensitive());
 
     let seen = server.seen();
     assert_eq!(
@@ -260,4 +264,33 @@ async fn token_response_size_limit_accepts_exact_limit_and_rejects_one_byte_over
         rejected.token().await,
         Err(AdcError::InvalidResponse)
     ));
+}
+
+#[test]
+fn production_token_source_only_posts_to_google_oauth_over_https() {
+    for uri in [
+        "https://127.0.0.1/token",
+        "https://evil-oauth2.googleapis.com/token",
+        "https://oauth2.googleapis.com.evil.example/token",
+        "http://oauth2.googleapis.com/token",
+        "https://user@oauth2.googleapis.com/token",
+        "https://oauth2.googleapis.com:8443/token",
+        "not a url",
+    ] {
+        let fx = fixture(uri);
+        let account = ServiceAccount::from_json(&fx.json).expect("account");
+        assert!(
+            matches!(TokenSource::new(account), Err(AdcError::UntrustedTokenUri)),
+            "{uri}"
+        );
+    }
+    for uri in [
+        "",
+        "https://oauth2.googleapis.com/token",
+        "https://oauth2.googleapis.com:443/token",
+    ] {
+        let fx = fixture(uri);
+        let account = ServiceAccount::from_json(&fx.json).expect("account");
+        TokenSource::new(account).expect(uri);
+    }
 }
