@@ -105,8 +105,6 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      GOWORK: "off"
     steps:
       - name: Checkout hololive-bot
         id: repo
@@ -118,12 +116,6 @@ jobs:
 
       - name: Validate final image inventory
         run: bash scripts/ci/check-recurring-security-scan-contract.sh
-
-      - name: Setup Go for binary vulnerability analysis
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: hololive-bot/go.work
-          cache: false
 
       - name: Install exact Trivy
         run: |

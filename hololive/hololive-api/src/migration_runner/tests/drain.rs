@@ -11,8 +11,7 @@ const MIGRATOR: &str = "hololive_migrator";
 const WRITER: &str = "hololive_collector_d";
 const PROBE: &str = "migrationrunner_empty_probe";
 const PASSWORD: &str = "writer-admission-fixture-password";
-const ADMISSION: &str =
-    include_str!("../../../cmd/db-migrate/queries/bootstrap_writer_admission.sql");
+const ADMISSION: &str = include_str!("../../db_migrate/queries/bootstrap_writer_admission.sql");
 const DRAINED_NAME: Statement =
     Statement::asset("SELECT set_config('application_name', 'hololive-writers-drained', false)");
 const GUARD_LOCK: Statement =

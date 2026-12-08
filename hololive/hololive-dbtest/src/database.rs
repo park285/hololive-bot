@@ -2,10 +2,12 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_shared::postgres::{self, Config, Lease, Pool, Querier, Quoted, Template};
+use hololive_shared::postgres::{
+    self, AcquirePolicy, Config, Lease, Pool, Querier, Quoted, Template,
+};
 use hololive_shared::secret::Secret;
 
-use crate::migrations::{Error, apply_migrations, apply_unlisted, db};
+use crate::migrations::{Error, apply_migrations, db};
 use crate::{server, template};
 
 const TEST_CONNS: usize = 4;
@@ -34,14 +36,6 @@ impl TestDatabase {
     pub async fn new() -> Self {
         let template = template::template().await;
         Self::create(Some(&template)).await
-    }
-
-    pub async fn with_unlisted_migrations() -> Self {
-        let database = Self::new().await;
-        apply_unlisted(&database.pool)
-            .await
-            .unwrap_or_else(|error| panic!("dbtest: apply unlisted migrations: {error}"));
-        database
     }
 
     pub async fn blank() -> Self {
@@ -99,7 +93,17 @@ impl TestDatabase {
     }
 
     pub async fn open_role_pool(&self, role: &str) -> Pool {
-        let mut options = server::options(TEST_CONNS);
+        self.open_role_pool_with(role, TEST_CONNS, None).await
+    }
+
+    pub async fn open_role_pool_with(
+        &self,
+        role: &str,
+        max_conns: usize,
+        acquire: Option<AcquirePolicy>,
+    ) -> Pool {
+        let mut options = server::options(max_conns);
+        options.acquire = acquire;
         options.after_connect =
             Some(SESSION_AUTHORIZATION.fill("{{role}}", &Quoted::identifier(role)));
         Pool::open(&self.config(), &options)

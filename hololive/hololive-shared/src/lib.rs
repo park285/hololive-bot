@@ -12,6 +12,7 @@ pub mod iris;
 pub mod kakaoroom;
 pub mod kakaotext;
 pub mod lifecycle;
+pub mod mediatype;
 pub mod mekparkhost;
 pub mod member;
 pub mod messagestrings;

@@ -1,6 +1,6 @@
 # Scripts
 
-루트 `scripts/`는 현재 12개 영역을 운영합니다: `ci/`, `architecture/`, `build/`, `deploy/`, `experiments/`, `logs/`, `review/`, `runtime/`, `maintenance/`, `perf/`, `refactor/`, `systemd/`.
+루트 `scripts/`는 현재 12개 영역을 운영합니다: `ci/`, `architecture/`, `build/`, `deploy/`, `experiments/`, `logs/`, `review/`, `runtime/`, `maintenance/`, `scripttest/`, `systemd/`, `verify/`.
 
 GitHub Release 게시·본문 수정: `bash scripts/publish-release.sh <tag> <previous-tag> [preview|create|edit]`. 기본은 미리보기이며 [릴리즈 runbook](../docs/current/runbooks/release.md)의 승인·검증 절차를 따릅니다.
 
@@ -9,11 +9,9 @@ GitHub Release 게시·본문 수정: `bash scripts/publish-release.sh <tag> <pr
 
 - `./scripts/ci/local-ci.sh`
 
-기본 게이트는 architecture gates, `go work sync` drift, 모듈별 `GOWORK=off` tidy와 선택된 제품 모듈 vet, stage-3 golangci-lint(staticcheck·formatter·modernize), NilAway, Go build, collector production 빌드와 race 시험을 포함합니다. `GOTOOLCHAIN` 기본값은 `auto`이며 명시한 값은 유지합니다. 스크립트 동작 시험은 `bash scripts/ci/run-script-tests.sh`로 제품 시험과 분리해 실행하며 패키지 병렬도 1, 시험 병렬도 4를 적용합니다. 비경쟁 전용 시험과 게시 전 범위 판정은 [CI 게이트](../docs/current/architecture/ci-gates.md)와 [게시 절차](../docs/current/architecture/self-hosted-ci.md#차단-게이트)를 따릅니다.
+기본 게이트는 architecture gates, Rust 워크스페이스 게이트(`scripts/ci/rust-gate.sh`: `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked`), `scripts/scripttest`의 `GOWORK=off` tidy·vet·golangci-lint, collector·hololive-api·alarm-worker production 빌드와 산출물 검사, X Spaces helper 시험, PostgreSQL 용량 검사를 포함합니다. `GOTOOLCHAIN` 기본값은 `auto`이며 명시한 값은 유지합니다. 스크립트 동작 시험은 `bash scripts/ci/run-script-tests.sh`로 제품 시험과 분리해 실행하며 패키지 병렬도 1, 시험 병렬도 4를 적용합니다. 비경쟁 전용 시험과 게시 전 범위 판정은 [CI 게이트](../docs/current/architecture/ci-gates.md)와 [게시 절차](../docs/current/architecture/self-hosted-ci.md#차단-게이트)를 따릅니다.
 
-`go work sync` drift는 임시로 복사한 `go.work`·`go.mod`·체크섬의 변화를 검사합니다. 오프라인(`GOPROXY=off`)에서는 직접 VCS 조회를 하지 않습니다. Go는 동기화 중 각 모듈을 개별적으로 다시 열기 때문에 workspace의 `replace`만으로는 캐시에 없는 버전의 매니페스트를 찾지 못합니다. 이 경우에만 API의 Valkey 어댑터 핀과 workspace의 `use`·버전별 `replace`가 일치하는지, 형제 어댑터 `go.mod`의 Go 체크섬이 API `go.sum`의 단일 핀과 일치하는지 확인해 API 임시 복사본에 같은 버전의 `replace`를 둡니다. 온라인은 설정된 프록시 정책을 그대로 따릅니다. 이 검사는 모듈 ZIP이나 게시 상태를 검증하지 않습니다. `GOWORK=off` tidy·제품 vet·운영 빌드는 별도이며 정식 의존성이 필요합니다.
-
-`pre-push-gate.sh`는 변경 입력에 맞춰 릴리스 판본·배포 스크립트를 검사하고 제품 변경에는 `govulncheck`도 실행합니다. 정확히 문서·버전만 바뀌면 Python 준비와 제품 검사를 생략하되 버전 변경은 모듈별 빌드로 확인합니다. `RUN_INTEGRATION_TESTS=true`이면 일회용 PostgreSQL·Valkey를 생성해 integration 테스트를 실행하고 회수합니다. `TEST_DATABASE_URL`을 지정한 경우 해당 DB의 소유권 검증을 거쳐 dispatch outbox integration 테스트를 실행합니다.
+`pre-push-gate.sh`는 변경 입력에 맞춰 릴리스 판본·배포 스크립트를 검사하고, 전체 모드(`FULL_PRE_PUSH=true`)에서는 Rust 입력이 바뀌었을 때 `rust-gate.sh`를, 끝에 의존성 감사 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)를 실행합니다. 정확히 문서·버전만 바뀌면 Python 준비와 제품 검사를 생략합니다.
 
 ## 2. architecture/
 PR/릴리스 전 제품 결함 게이트와 운영 검증 기록 렌더링 도구입니다. 공개 GitHub Release 본문은 [릴리즈 runbook](../docs/current/runbooks/release.md)의 GitHub 자동 생성 절차를 따릅니다. `render-release-notes.sh`는 별도 운영 기록용입니다.
@@ -73,12 +71,7 @@ source exporter의 `hololive-review-bundle-v1`도 같은 verifier로 검증합�
 - `hololive_msa_hot_path_observability.sql`
 - `prune-ap-artifacts.sh` - `ap-host-native-deploy.sh`가 남긴 빌드 페이로드를 최신 N개만 남기는 수동 정리(기본 dry-run)
 
-## 8. refactor/
-인증 값·응답 원문의 로그 유출을 검사합니다.
-
-- `./scripts/refactor/grep-sensitive-logs.sh`
-
-## 9. systemd/
+## 8. systemd/
 호스트 배포용 systemd unit 정본입니다.
 
 - 중앙 container unit은 `deploy/quadlet/hololive-bot/`(Quadlet)이 소유합니다. `admin-dashboard-ingress-firewall.service`는 여기 있습니다.

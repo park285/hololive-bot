@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{ObservationKind, Status};
@@ -12,8 +13,9 @@ use super::error::Fault;
 use super::metrics::QueueObservation;
 use super::roster::Roster;
 use crate::youtube::sourceobservation::{
-    self, Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, MAX_ATTEMPTS, Repository,
-    RetentionBudget, RetentionConfig, RetentionResult, RetryInput, TIME_FINALIZATION_NEW_WINDOW,
+    self, Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, MAX_ATTEMPTS, ReleaseInput,
+    Repository, RetentionBudget, RetentionConfig, RetentionResult, RetryInput,
+    TIME_FINALIZATION_NEW_WINDOW,
 };
 use crate::youtube::targetprojection::{
     self, PolicyBuilder, Refreshed, Refresher, Retainer, RetentionRequest, default_policy_schedules,
@@ -51,6 +53,12 @@ pub(super) trait Store: Send + Sync + 'static {
         input: &RetryInput,
         deadline: Instant,
     ) -> impl Future<Output = Result<Status, sourceobservation::Error>> + Send;
+
+    fn release(
+        &self,
+        input: &ReleaseInput,
+        deadline: Instant,
+    ) -> impl Future<Output = Result<(), sourceobservation::Error>> + Send;
 
     fn dead_letter(
         &self,
@@ -110,7 +118,7 @@ pub(super) struct Postgres {
 }
 
 impl Postgres {
-    pub(super) fn new(pool: Pool, config: &Config, wakeup: Option<Signaler>) -> Self {
+    pub(super) fn new(pool: Pool, config: &Config, wakeup: Option<Arc<Signaler>>) -> Self {
         let repository = Repository::new(pool.clone());
         let consumer = Consumer::new(repository.clone(), config.graces)
             .with_channel_policy(config.channel_policy);
@@ -166,6 +174,14 @@ impl Store for Postgres {
         deadline: Instant,
     ) -> Result<Status, sourceobservation::Error> {
         self.repository.retry(input, deadline).await
+    }
+
+    async fn release(
+        &self,
+        input: &ReleaseInput,
+        deadline: Instant,
+    ) -> Result<(), sourceobservation::Error> {
+        self.repository.release(input, deadline).await
     }
 
     async fn dead_letter(

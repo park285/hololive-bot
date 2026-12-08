@@ -9,6 +9,7 @@ use iris_client::{
     ReplyAcceptedResponse, ReplyFile, ReplyMeta, TextOptions, send_with_reissue,
 };
 use serde::de::Error as _;
+use serde::ser::SerializeSeq as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::reply_request_id::reissued_reply_client_request_id;
@@ -99,8 +100,11 @@ fn deserialize_b64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>
 }
 
 fn serialize_b64_list<S: Serializer>(items: &[Vec<u8>], serializer: S) -> Result<S::Ok, S::Error> {
-    let encoded: Vec<String> = items.iter().map(|item| STANDARD.encode(item)).collect();
-    encoded.serialize(serializer)
+    let mut seq = serializer.serialize_seq(Some(items.len()))?;
+    for item in items {
+        seq.serialize_element(&STANDARD.encode(item))?;
+    }
+    seq.end()
 }
 
 fn deserialize_b64_list<'de, D: Deserializer<'de>>(
@@ -225,7 +229,7 @@ pub async fn dispatch_stored_reply<C: ReplyClient>(
 ) -> Result<String, TransportError> {
     let reply: StoredReply = serde_json::from_slice(payload)?;
     let base_meta = reply_meta(&reply);
-    let image_type = parse_image_content_type(&reply.image_content_type)?;
+    let prepared = PreparedPayload::prepare(&reply)?;
 
     let accepted = send_with_reissue(
         client_request_id,
@@ -233,15 +237,7 @@ pub async fn dispatch_stored_reply<C: ReplyClient>(
         IrisError::is_pre_handoff_client_request_id_conflict,
         |generation_id, _| {
             let meta = base_meta.clone().with_client_request_id(generation_id);
-            post_stored_reply(
-                client,
-                PostTarget {
-                    room,
-                    reply: &reply,
-                    meta,
-                    image_type: image_type.as_ref(),
-                },
-            )
+            post_stored_reply(client, room, &prepared, meta)
         },
     )
     .await
@@ -270,60 +266,70 @@ fn parse_image_content_type(raw: &str) -> Result<Option<MediaContentType>, Trans
         .map_err(TransportError::InvalidInput)
 }
 
-struct PostTarget<'a> {
-    room: &'a str,
-    reply: &'a StoredReply,
-    meta: ReplyMeta,
-    image_type: Option<&'a MediaContentType>,
+enum PreparedPayload<'a> {
+    Text(&'a str),
+    RichText(&'a str),
+    Image {
+        data: Bytes,
+        content_type: Option<MediaContentType>,
+    },
+    Images(Vec<Bytes>),
+    TextFile(ReplyFile),
+}
+
+impl<'a> PreparedPayload<'a> {
+    fn prepare(reply: &'a StoredReply) -> Result<Self, TransportError> {
+        let image_type = parse_image_content_type(&reply.image_content_type)?;
+        Ok(match reply.kind {
+            StoredReplyKind::Text => Self::Text(&reply.message),
+            StoredReplyKind::RichText => Self::RichText(&reply.message),
+            StoredReplyKind::Image => Self::Image {
+                data: Bytes::copy_from_slice(&reply.image),
+                content_type: image_type,
+            },
+            StoredReplyKind::Images => Self::Images(
+                reply
+                    .images
+                    .iter()
+                    .map(|item| Bytes::copy_from_slice(item))
+                    .collect(),
+            ),
+            StoredReplyKind::TextFile => Self::TextFile(ReplyFile::new(
+                reply.file_name.clone(),
+                "text/plain",
+                Bytes::copy_from_slice(reply.message.as_bytes()),
+            )?),
+        })
+    }
 }
 
 async fn post_stored_reply<C: ReplyClient>(
     client: &C,
-    target: PostTarget<'_>,
+    room: &str,
+    payload: &PreparedPayload<'_>,
+    meta: ReplyMeta,
 ) -> Result<ReplyAcceptedResponse, IrisError> {
-    let PostTarget {
-        room,
-        reply,
-        meta,
-        image_type,
-    } = target;
-    match reply.kind {
-        StoredReplyKind::Text => {
+    match payload {
+        PreparedPayload::Text(message) => {
             client
-                .send_message(room, &reply.message, &TextOptions::new().with_meta(meta))
+                .send_message(room, message, &TextOptions::new().with_meta(meta))
                 .await
         }
-        StoredReplyKind::RichText => {
+        PreparedPayload::RichText(markdown) => {
             client
-                .send_rich_text(room, &reply.message, &TextOptions::new().with_meta(meta))
+                .send_rich_text(room, markdown, &TextOptions::new().with_meta(meta))
                 .await
         }
-        StoredReplyKind::Image => {
+        PreparedPayload::Image { data, content_type } => {
             let mut options = ImageOptions::new().with_meta(meta);
-            if let Some(mime) = image_type {
+            if let Some(mime) = content_type {
                 options = options.with_content_type(mime.clone());
             }
-            client
-                .send_image(room, Bytes::copy_from_slice(&reply.image), &options)
-                .await
+            client.send_image(room, data.clone(), &options).await
         }
-        StoredReplyKind::Images => {
-            let batch: Vec<Bytes> = reply
-                .images
-                .iter()
-                .map(|item| Bytes::copy_from_slice(item))
-                .collect();
-            client.send_multiple_images(room, &batch, &meta).await
-        }
-        StoredReplyKind::TextFile => {
-            let file = ReplyFile::new(
-                reply.file_name.clone(),
-                "text/plain",
-                Bytes::copy_from_slice(reply.message.as_bytes()),
-            )?;
-            client
-                .send_file(room, &file, &FileOptions::from(meta))
-                .await
+        PreparedPayload::Images(batch) => client.send_multiple_images(room, batch, &meta).await,
+        PreparedPayload::TextFile(file) => {
+            client.send_file(room, file, &FileOptions::from(meta)).await
         }
     }
 }
@@ -345,7 +351,7 @@ fn classify_reissue_failure<D: std::fmt::Display>(
 }
 
 fn classify_iris_error(error: IrisError) -> TransportError {
-    if error.is_transport() {
+    if !error.is_not_sent() && error.is_transport() {
         return TransportError::OutcomeUnknown(format!(
             "reply admission response was not received: {error}"
         ));

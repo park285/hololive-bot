@@ -152,7 +152,7 @@ impl Worker {
         }
         let ids = unique_ids(failures.iter().map(|failure| failure.id))?;
         let rows: Vec<RouteRow<'_>> = failures.iter().map(RouteRow::failure).collect();
-        let lease = self.lease().await?;
+        let lease = self.settlement_lease().await?;
         match fence::apply(&lease, step, &ids, &[&Json(&rows), &self.id()]).await {
             Ok(()) => Ok(dlq_release(failures, &[])),
             Err(Error::Fence(mut miss)) => {
@@ -183,7 +183,7 @@ impl Worker {
             action: Action::RequeuePreSend,
             statement: &REQUEUE_PRE_SEND,
         };
-        let lease = self.lease().await?;
+        let lease = self.settlement_lease().await?;
         fence::apply(&lease, step, &ids, &[&Json(&rows), &self.id()]).await
     }
 
@@ -196,7 +196,7 @@ impl Worker {
             action: Action::ReleaseLeased,
             statement: &RELEASE_LEASED,
         };
-        let lease = self.lease().await?;
+        let lease = self.settlement_lease().await?;
         fence::apply(&lease, step, &ids, &[&Json(claims), &self.id()]).await
     }
 
@@ -230,7 +230,7 @@ impl Worker {
                 error_code: terminal.error.code(),
             })
             .collect();
-        let lease = self.lease().await?;
+        let lease = self.settlement_lease().await?;
         fence::apply(&lease, step, &ids, &[&Json(&rows), &self.id()]).await
     }
 }

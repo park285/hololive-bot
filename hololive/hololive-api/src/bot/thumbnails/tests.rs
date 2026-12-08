@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -12,6 +12,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
@@ -109,6 +110,14 @@ fn candidates_promote_maxres_and_reject_mismatched_video_ids() {
 }
 
 #[test]
+fn candidates_match_a_percent_encoded_video_id_segment() {
+    let encoded = "https://i.ytimg.com/vi/AqxEw3kXcg%55/hqdefault.jpg";
+    assert!(candidates(VIDEO_ID, encoded).iter().any(|u| u == encoded));
+    let invalid = "https://i.ytimg.com/vi/AqxEw3kXcg%FF/hqdefault.jpg";
+    assert!(candidates(VIDEO_ID, invalid).iter().all(|u| u != invalid));
+}
+
+#[test]
 fn video_id_and_content_type_validation() {
     assert!(is_valid_youtube_video_id(VIDEO_ID));
     assert!(!is_valid_youtube_video_id("short1"));
@@ -125,7 +134,7 @@ fn video_id_and_content_type_validation() {
 
 #[tokio::test]
 async fn downloader_falls_back_to_sddefault() {
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::new(Mutex::new(Vec::new()));
     let seen_cb = Arc::clone(&seen);
     let (base, server) = serve(move |path| {
         seen_cb.lock().expect("lock").push(path.clone());
@@ -332,4 +341,83 @@ fn cache_evicts_by_bytes_and_expires_after_ttl() {
     assert!(cache.get_at("a", base).is_none());
     assert_eq!(cache.get_at("b", base), Some(item(b"abcdef")));
     assert!(cache.get_at("b", base + Duration::from_secs(60)).is_none());
+}
+
+#[tokio::test]
+async fn downloader_recovers_after_leader_panic_in_singleflight() {
+    let (base, server) = serve(|_| Answer {
+        status: 200,
+        content_type: "image/jpeg",
+        body: b"jpeg-recovered".to_vec(),
+    })
+    .await;
+    let downloader = loopback_downloader(base);
+    downloader.panic_next_flight();
+
+    let first = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect_err("panicking leader must abandon flight");
+    assert!(
+        first.to_string().contains("abandoned"),
+        "unexpected error after panic: {first}"
+    );
+
+    let recovered = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect("subsequent download after panic must succeed");
+    assert_eq!(recovered.data.as_ref(), b"jpeg-recovered");
+    server.abort();
+}
+
+async fn serve_oversized_head(mut stream: TcpStream) {
+    let mut buf = [0_u8; 1024];
+    let _ = stream.read(&mut buf).await;
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        MAX_BYTES + 1
+    );
+    let _ = stream.write_all(head.as_bytes()).await;
+}
+
+#[tokio::test]
+async fn downloader_rejects_oversized_content_length_before_reading_body() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(serve_oversized_head(stream));
+        }
+    });
+    let downloader = loopback_downloader(format!("http://{addr}"));
+    let err = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect_err("oversized content-length must fail");
+    assert!(err.to_string().contains("exceeds max bytes"), "{err}");
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_panicking_flight_is_recovered_inside_the_flight() {
+    let (base, server) = serve(|_| Answer {
+        status: 200,
+        content_type: "image/jpeg",
+        body: b"jpeg".to_vec(),
+    })
+    .await;
+    let downloader = loopback_downloader(base);
+    downloader.panic_next_flight();
+
+    let failed = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect_err("panicking leader must abandon flight");
+
+    assert!(
+        matches!(&failed, ThumbnailError::Shared(inner) if matches!(**inner, ThumbnailError::FlightAbandoned)),
+        "panic escaped the flight guard: {failed:?}"
+    );
+    server.abort();
 }

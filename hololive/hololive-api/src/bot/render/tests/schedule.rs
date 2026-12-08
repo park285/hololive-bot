@@ -23,6 +23,7 @@ pub(super) const fn req<'a>(
         schedule,
         template,
         deadline: None,
+        variant_seed: None,
     }
 }
 

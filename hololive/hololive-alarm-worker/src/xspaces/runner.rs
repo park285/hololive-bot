@@ -236,7 +236,7 @@ impl<C: Collector> Runner<C> {
             if !space.valid() {
                 return Err(Error::Invalid);
             }
-            if fresh(&space, now) {
+            if fresh(&space, now, self.fresh_window()) {
                 self.publish_start(&space).await?;
             }
         }
@@ -276,6 +276,12 @@ impl<C: Collector> Runner<C> {
         Ok(())
     }
 
+    fn fresh_window(&self) -> time::Duration {
+        let gap = time::Duration::try_from(self.config.poll() + CYCLE)
+            .expect("X spaces poll interval is bounded by its config");
+        FRESH_PAST.max(gap)
+    }
+
     fn next_check(&self, now: OffsetDateTime, cooldown: Duration) -> SystemTime {
         SystemTime::from(now + self.config.poll().max(cooldown))
     }
@@ -296,7 +302,7 @@ fn confirm(mut failure: CollectionError, last_error: &str) -> CollectionError {
     failure
 }
 
-fn fresh(space: &XSpace, now: OffsetDateTime) -> bool {
+fn fresh(space: &XSpace, now: OffsetDateTime, window: time::Duration) -> bool {
     let age = now - space.started_at.get();
-    age >= -FRESH_FUTURE && age <= FRESH_PAST
+    age >= -FRESH_FUTURE && age <= window
 }

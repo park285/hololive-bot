@@ -1,9 +1,6 @@
 macro_rules! font {
     ($file:literal) => {
-        include_bytes!(concat!(
-            "../../hololive-api/internal/planes/bot/internal/assets/fonts/",
-            $file
-        ))
+        include_bytes!(concat!("../assets/fonts/", $file))
     };
 }
 

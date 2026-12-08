@@ -67,6 +67,14 @@ pub trait ReplySink: Send + Sync {
     }
 }
 
+pub trait ScopedReplySink: Send + Sync {
+    type Scope<'a>: ReplySink
+    where
+        Self: 'a;
+
+    fn delivery_scope(&self) -> Self::Scope<'_>;
+}
+
 pub struct DispatchContext<'a, R> {
     pub cmd: &'a command::Context,
     pub reply: &'a R,
@@ -121,5 +129,11 @@ pub async fn send_error<R: ReplySink>(
     key: ErrorKey,
 ) -> Result<(), SendError> {
     let message = formatter.resolve_error(key);
+    if message.is_empty() {
+        return Err(SendError::Failed(format!(
+            "send error message: message_strings error/{} has no text",
+            key.as_str()
+        )));
+    }
     reply.send_message(room, message).await
 }

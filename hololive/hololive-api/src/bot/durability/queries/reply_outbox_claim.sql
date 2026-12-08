@@ -7,4 +7,5 @@ SET status = 'submitting',
     updated_at = ?3,
     row_version = row_version + 1
 WHERE id = ?1
-RETURNING id, message_id, phase, ordinal, room_id, payload, client_request_id, attempts
+RETURNING id, message_id, phase, ordinal, room_id, payload, client_request_id, attempts,
+          operator_replay_grants

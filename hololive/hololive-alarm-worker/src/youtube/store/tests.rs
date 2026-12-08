@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{Pool, Querier, Statement, ToSql};
+use hololive_shared::postgres::{AcquirePolicy, Pool, Querier, Statement, ToSql};
 
 use super::{
     ApplyOutcome, Config, Delivery, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
@@ -76,9 +76,20 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let db = TestDatabase::with_unlisted_migrations().await;
+        let db = TestDatabase::new().await;
         let store = Store::new(db.open_role_pool(ROLE).await, config()).expect("store");
         Self { db, store }
+    }
+
+    async fn reserving_one_connection() -> (Self, Pool) {
+        let db = TestDatabase::new().await;
+        let policy = AcquirePolicy {
+            reserved_conns: 1,
+            timeout: Duration::from_millis(300),
+        };
+        let pool = db.open_role_pool_with(ROLE, 2, Some(policy)).await;
+        let store = Store::new(pool.clone(), config()).expect("store");
+        (Self { db, store }, pool)
     }
 
     fn admin(&self) -> &Pool {
@@ -313,6 +324,28 @@ async fn an_expired_lease_fences_begin_sending() {
     assert_eq!(fx.state(row.id).await.status, "PENDING");
 }
 
+#[tokio::test]
+async fn begin_and_complete_use_the_reserved_connection_while_ordinary_capacity_is_held() {
+    let (fx, pool) = Fixture::reserving_one_connection().await;
+    fx.pending("video-0001").await;
+    let (active, outboxes) = fx.prepared().await;
+    let frozen = fx.freeze(&active, "base-1").await;
+    let held = pool.acquire().await.expect("ordinary capacity");
+
+    let started = fx
+        .store
+        .begin_sending(&active, &outboxes)
+        .await
+        .expect("begin on the reserved connection");
+    fx.store
+        .complete_sent(&started.value, &admission(&frozen))
+        .await
+        .expect("complete on the reserved connection");
+
+    drop(held);
+    assert_eq!(fx.state(active[0].id).await.status, "SENT");
+}
+
 async fn started(
     fx: &Fixture,
     content_id: &str,
@@ -507,4 +540,42 @@ async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
         .expect("revive");
     assert_eq!(revived.revived_deliveries, 0);
     assert_eq!(fx.state(old).await.status, "FAILED");
+}
+
+#[tokio::test]
+async fn a_failure_in_a_paused_room_is_revived_only_after_the_room_resumes() {
+    const PAUSE: Statement = Statement::asset(
+        "INSERT INTO kakao_room_delivery_pauses (room_id, reason, paused_at) VALUES ($1, 'room_not_joined', now())",
+    );
+    const RESUME: Statement =
+        Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
+    let fx = Fixture::new().await;
+    let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
+    let owner = operation.groups()[0].owner.id;
+    let cause = FailureCause {
+        failure: Failure::Permanent,
+        reason: "provider_rejected",
+    };
+    fx.store
+        .apply_started_failure(&operation, cause)
+        .await
+        .expect("fail");
+    fx.run(&PAUSE, &[&ROOM]).await;
+
+    let paused = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+    assert_eq!(paused.revived_deliveries, 0);
+    assert_eq!(fx.state(owner).await.status, "FAILED");
+
+    fx.run(&RESUME, &[&ROOM]).await;
+    let resumed = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+    assert_eq!(resumed.revived_deliveries, 1);
+    assert_eq!(fx.state(owner).await.status, "PENDING");
 }

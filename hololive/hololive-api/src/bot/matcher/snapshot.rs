@@ -1,11 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use hololive_shared::member::{Member, Roster};
 
+use super::Lookup;
 use super::normalize::normalize_suffix;
 
 const PREFERRED_ORG: &str = "Hololive";
+const MAX_AMBIGUOUS_CANDIDATES: usize = 10;
 
 #[derive(Debug)]
 pub(super) struct Entry {
@@ -100,30 +102,96 @@ impl Snapshot {
         Some(self.member(preferred.unwrap_or(first)))
     }
 
-    fn partial(&self, query: &str, matches: impl Fn(&Entry) -> bool) -> Option<&Member> {
+    fn partial(
+        &self,
+        query: &str,
+        org: Option<&str>,
+        matches: impl Fn(&Entry) -> bool,
+    ) -> Vec<usize> {
         if query.is_empty() {
-            return None;
+            return Vec::new();
         }
         self.entries
             .iter()
-            .position(matches)
-            .map(|entry| self.member(entry))
+            .enumerate()
+            .filter(|&(index, entry)| self.in_org(index, org) && matches(entry))
+            .map(|(index, _)| index)
+            .collect()
     }
 
-    pub(super) fn resolve(&self, query: &str) -> Option<&Member> {
+    fn partial_matches(&self, query: &str, org: Option<&str>) -> Vec<usize> {
         let overlaps = |candidate: &str| candidate.contains(query) || query.contains(candidate);
-        self.preferred(self.exact_aliases(query))
-            .or_else(|| self.preferred(self.exact_names(query)))
+        let names = self.partial(query, org, |entry| {
+            !entry.name.is_empty() && overlaps(&entry.name)
+        });
+        if !names.is_empty() {
+            return names;
+        }
+        self.partial(query, org, |entry| {
+            entry.aliases.iter().any(|alias| overlaps(alias))
+        })
+    }
+
+    fn in_org(&self, entry: usize, org: Option<&str>) -> bool {
+        org.is_none_or(|org| self.member(entry).org().eq_ignore_ascii_case(org))
+    }
+
+    fn exact_in_org(&self, entries: &[usize], org: Option<&str>) -> Option<&Member> {
+        let entries: Vec<usize> = entries
+            .iter()
+            .copied()
+            .filter(|&entry| self.in_org(entry, org))
+            .collect();
+        self.preferred(&entries)
+    }
+
+    pub(super) fn resolve(&self, query: &str, org: Option<&str>) -> Option<&Member> {
+        self.exact_in_org(self.exact_aliases(query), org)
+            .or_else(|| self.exact_in_org(self.exact_names(query), org))
             .or_else(|| {
-                self.partial(query, |entry| {
-                    !entry.name.is_empty() && overlaps(&entry.name)
-                })
+                self.partial_matches(query, org)
+                    .first()
+                    .map(|&entry| self.member(entry))
             })
-            .or_else(|| {
-                self.partial(query, |entry| {
-                    entry.aliases.iter().any(|alias| overlaps(alias))
-                })
-            })
+    }
+
+    pub(super) fn lookup(&self, query: &str, org: Option<&str>) -> Lookup<Member> {
+        let aliased: Vec<usize> = self
+            .exact_aliases(query)
+            .iter()
+            .copied()
+            .filter(|&entry| self.in_org(entry, org))
+            .collect();
+        if aliased.is_empty() {
+            self.settle(&self.partial_matches(query, org))
+        } else {
+            self.settle(&aliased)
+        }
+    }
+
+    fn settle(&self, entries: &[usize]) -> Lookup<Member> {
+        let mut seen = HashSet::new();
+        let distinct: Vec<&Member> = entries
+            .iter()
+            .map(|&entry| self.member(entry))
+            .filter(|member| seen.insert(member.channel_id.as_str()))
+            .collect();
+        let preferred: Vec<&Member> = distinct
+            .iter()
+            .copied()
+            .filter(|member| member.org() == PREFERRED_ORG)
+            .collect();
+        match (distinct.as_slice(), preferred.as_slice()) {
+            ([], _) => Lookup::NotFound,
+            ([only], _) | (_, [only]) => Lookup::Found(candidate(only)),
+            _ => Lookup::Ambiguous(
+                distinct
+                    .into_iter()
+                    .take(MAX_AMBIGUOUS_CANDIDATES)
+                    .map(candidate)
+                    .collect(),
+            ),
+        }
     }
 
     pub(super) fn exact_name_members(&self, name: &str, org: Option<&str>) -> Vec<Member> {
@@ -132,9 +200,8 @@ impl Snapshot {
         }
         self.exact_names(name)
             .iter()
-            .map(|&entry| self.member(entry))
-            .filter(|member| org.is_none_or(|org| member.org() == org))
-            .map(candidate)
+            .filter(|&&entry| self.in_org(entry, org))
+            .map(|&entry| candidate(self.member(entry)))
             .collect()
     }
 }

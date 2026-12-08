@@ -1,6 +1,7 @@
 use hololive_dbtest::TestDatabase;
+use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::kakaoroom::DeliveryPauses;
-use hololive_shared::member::{self, AliasKind, CelebrationKind, Error, NewMember};
+use hololive_shared::member::{self, AliasKind, Error, NewMember};
 use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
 use hololive_shared::secret::Secret;
 use hololive_shared::xspaces::{Cipher, Cookies, Sessions, Status};
@@ -195,7 +196,7 @@ async fn celebrations_list_active_birthdays_and_past_debuts_by_day() {
     );
     let days: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.day, entry.kind.as_str()))
+        .map(|entry| (entry.day, entry.kind.label()))
         .collect();
     assert!(days.is_sorted(), "{days:?}");
     let april = member::celebrations_in_month(&leased(&fx.pool).await, 4, 2026)

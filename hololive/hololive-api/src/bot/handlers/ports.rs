@@ -22,7 +22,7 @@ use crate::bot::matcher::{Group, Lookup, Matcher};
 use crate::bot::render::calendar::CalendarMonth;
 use crate::bot::render::{Calendar, CalendarError, Schedule, ScheduleError, ScheduleRequest};
 use crate::bot::thumbnails::{Downloader, Thumbnail, ThumbnailError};
-use crate::scheduleposter::{self, Card, CardRequest, Notice, NoticeStatus};
+use crate::scheduleposter::{self, Card, CardRequest, Notice, Settlement};
 
 const CALENDAR_DB_DEADLINE: Duration = Duration::from_secs(10);
 const COLLAB_MEMBERS_DEADLINE: Duration = Duration::from_secs(10);
@@ -318,8 +318,7 @@ pub trait ScheduleNoticeRepo: Send + Sync {
     fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send;
 }
 
@@ -349,10 +348,9 @@ impl ScheduleNoticeRepo for scheduleposter::Store {
     fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
-        Self::settle_notice(self, notice, status, rooms)
+        Self::settle_notice(self, notice, settlement)
     }
 }
 

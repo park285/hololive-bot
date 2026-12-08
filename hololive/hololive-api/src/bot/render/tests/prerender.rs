@@ -178,6 +178,18 @@ async fn a_failed_month_does_not_stop_the_others() {
 }
 
 #[tokio::test]
+async fn a_failed_month_is_retried_on_the_next_cycle() {
+    let s = setup(Stub {
+        fail_month: Some(1),
+        ..Stub::default()
+    });
+    s.prerenderer.run_once().await;
+    s.stub.take_months();
+    s.prerenderer.run_once().await;
+    assert_eq!(s.stub.take_months(), ["2027-01"]);
+}
+
+#[tokio::test]
 async fn a_trigger_wakes_the_background_loop() {
     let s = setup(Stub {
         members: Mutex::new(vec![member(1, "UCtrigger", "Trigger")]),

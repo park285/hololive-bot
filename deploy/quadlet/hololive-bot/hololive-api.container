@@ -28,7 +28,6 @@ PublishPort=127.0.0.1:30006:30006/udp
 # 승인된 관리 gateway(iris-seoul)용 H3 publish다. source 제한은 admin-dashboard-ingress.nft가 맡는다.
 PublishPort=${HOLOLIVE_ADMIN_API_PORT_BIND_IP}:30006:30006/udp
 PublishPort=${HOLOLIVE_METRICS_PORT_BIND_IP}:30091:30091
-PublishPort=127.0.0.1:30061:30061
 DNS=${TAILSCALE_DNS_RESOLVER}
 DNS=8.8.8.8
 DNS=1.1.1.1
@@ -53,7 +52,7 @@ ReadOnlyTmpfs=false
 NoNewPrivileges=true
 DropCapability=all
 # hololive-seoul 실측: 30일 최대 RSS 308MiB, 컨테이너 working set 최대 216MiB(7일).
-# 2.5배 여유를 둔 768m로 줄여 호스트(11.65GiB)의 컨테이너 한도 합계 여유를 늘린다. GOMEMLIMIT은 한도의 약 80%다.
+# 2.5배 여유를 둔 768m로 줄여 호스트(11.65GiB)의 컨테이너 한도 합계 여유를 늘린다.
 Memory=768m
 PidsLimit=512
 StopTimeout=45
@@ -75,7 +74,7 @@ Environment=HOLOLIVE_H3_CERT_FILE=${HOLOLIVE_H3_CERT_FILE}
 Environment=HOLOLIVE_H3_KEY_FILE=${HOLOLIVE_H3_KEY_FILE}
 Environment=HOLOLIVE_INTERNAL_H3_CA_CERT_FILE=${HOLOLIVE_INTERNAL_H3_CA_CERT_FILE}
 Environment=HOLOLIVE_INTERNAL_H3_SERVER_NAME=${HOLOLIVE_INTERNAL_H3_SERVER_NAME}
-Environment=HEALTHCHECK_CA_CERT_FILE=${HOLOLIVE_H3_CERT_FILE}
+Environment=HEALTHCHECK_CA_CERT_FILE=${HOLOLIVE_INTERNAL_H3_CA_CERT_FILE}
 Environment=HEALTHCHECK_SERVER_NAME=${HOLOLIVE_H3_SERVER_NAME}
 Environment=IRIS_BASE_URL=${IRIS_BASE_URL}
 Environment=IRIS_BASE_URL_FILE=${IRIS_BASE_URL_FILE}
@@ -94,7 +93,6 @@ Environment=SERVER_PORT=30001
 Environment=HOLOLIVE_HTTP_TRANSPORTS=${HOLOLIVE_HTTP_TRANSPORTS}
 Environment=HOLOLIVE_H3_ADDR=${HOLOLIVE_H3_ADDR}
 Environment=HOLOLIVE_METRICS_ADDR=${HOLOLIVE_API_METRICS_ADDR}
-Environment=HOLOLIVE_PPROF_ADDR=${HOLOLIVE_API_PPROF_ADDR}
 Environment=HOLOLIVE_ADMIN_API_PORT=30006
 Environment=HOLOLIVE_ADMIN_API_HTTP_TRANSPORTS=${HOLOLIVE_ADMIN_API_HTTP_TRANSPORTS}
 Environment=HOLOLIVE_ADMIN_API_H3_ADDR=${HOLOLIVE_ADMIN_API_H3_ADDR}
@@ -133,9 +131,6 @@ Environment=KAKAO_ACL_MODE=${KAKAO_ACL_MODE}
 Environment=NOTIFICATION_EGRESS_ROLE=producer
 Environment=NOTIFICATION_SCHEDULER_ROLE=off
 Environment=LOG_DIR=/app/logs
-Environment=GOGC=80
-Environment=GOMEMLIMIT=600MiB
-Environment=GIN_MODE=release
 Environment=IRIS_BASE_URL_ALLOWED_HOSTS=${IRIS_BASE_URL_ALLOWED_HOSTS}
 Environment=HOLOLIVE_SHORT_LINK_ADDR=:30101
 Environment=CACHE_TLS_CA_FILE=/run/hololive-bot/certs/iris-ca.pem
@@ -169,7 +164,7 @@ Environment=POSTGRES_SSLROOTCERT=/run/hololive-bot/certs/postgres-ca.pem
 Environment=POSTGRES_QUERY_EXEC_MODE=cache_statement
 Environment=HOLOLIVE_H3_CERT_FILE=/run/hololive-bot/certs/hololive-h3.crt
 Environment=HOLOLIVE_H3_KEY_FILE=/run/hololive-bot/certs/hololive-h3.key
-Environment=HOLOLIVE_INTERNAL_H3_CA_CERT_FILE=/run/hololive-bot/certs/hololive-h3.crt
+Environment=HOLOLIVE_INTERNAL_H3_CA_CERT_FILE=/run/hololive-bot/certs/iris-ca.pem
 Environment=HOLOLIVE_INTERNAL_H3_SERVER_NAME=127.0.0.1
 Environment=IRIS_BASE_URL=
 Environment=IRIS_BASE_URL_FILE=/app/runtime-config/iris_base_url
@@ -184,7 +179,6 @@ Environment=LOG_COMPRESS=true
 Environment=HOLOLIVE_HTTP_TRANSPORTS=h3
 Environment=HOLOLIVE_H3_ADDR=:30001
 Environment=HOLOLIVE_API_METRICS_ADDR=:30091
-Environment=HOLOLIVE_API_PPROF_ADDR=:30061
 Environment=HOLOLIVE_ADMIN_API_HTTP_TRANSPORTS=h3
 Environment=HOLOLIVE_ADMIN_API_H3_ADDR=:30006
 Environment=BOT_POSTGRES_POOL_MAX_CONNS=4

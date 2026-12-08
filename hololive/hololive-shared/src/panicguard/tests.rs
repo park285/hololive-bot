@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tracing::subscriber::with_default;
 
-use super::{catch, guard, guard_sync, offload};
+use super::{Offloaded, catch, guard, guard_sync, offload};
 use crate::settings::{LogLevel, LoggingSettings};
 use logging::Builder;
 
@@ -111,11 +111,13 @@ fn futures_are_guarded_across_await_points() {
 }
 
 #[tokio::test]
-async fn blocking_work_returns_its_value_and_panics_reach_the_awaiting_catch() {
-    assert_eq!(offload(|| 5).await, Some(5));
-    let caught = catch(offload(|| -> u8 { panic!("blocking boom") }))
+async fn blocking_work_returns_its_value_and_reports_its_panic_to_the_caller() {
+    assert_eq!(offload("blocking", || 5).await, Ok(5));
+    let outcome = catch(offload("blocking", || -> u8 { panic!("blocking boom") }))
         .await
-        .expect_err("panic re-raised");
-    assert_eq!(caught.message, "blocking boom");
-    assert!(caught.stack.contains("panicguard"), "{}", caught.stack);
+        .expect("the awaiting task does not panic");
+    let Err(Offloaded::Panicked(recovered)) = outcome else {
+        panic!("blocking panic must be returned: {outcome:?}");
+    };
+    assert_eq!(recovered.panic(), "blocking boom");
 }

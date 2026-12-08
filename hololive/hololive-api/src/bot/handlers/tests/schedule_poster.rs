@@ -24,7 +24,7 @@ use crate::bot::messaging::ErrorKey;
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
     self, Card, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
-    Week,
+    Settlement, Week,
 };
 
 #[derive(Clone, Default)]
@@ -105,6 +105,8 @@ struct FakeNoticeState {
     change_posts: Vec<i64>,
     card: Option<Card>,
     settled: Vec<(NoticeStatus, i32)>,
+    absorbs: Vec<bool>,
+    card_requests: Vec<CardRequest>,
 }
 
 #[derive(Clone, Default)]
@@ -131,22 +133,28 @@ impl ScheduleNoticeRepo for FakeNoticeRepo {
     fn member_poster_rows(
         &self,
         _poster_id: i64,
-        _request: &CardRequest,
+        request: &CardRequest,
     ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        future::ready(Ok(self.state.lock().expect("notice").card.clone()))
+        let mut state = self.state.lock().expect("notice");
+        state.card_requests.push(request.clone());
+        future::ready(Ok(state.card.clone()))
     }
 
     fn settle_notice(
         &self,
         _notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         self.state
             .lock()
             .expect("notice")
             .settled
-            .push((status, rooms));
+            .push((settlement.status, settlement.rooms));
+        self.state
+            .lock()
+            .expect("state")
+            .absorbs
+            .push(settlement.absorb_siblings);
         future::ready(Ok(()))
     }
 }
@@ -336,6 +344,7 @@ async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room
         post_id: Some(9001),
         created_at: test_now(),
         claimed_at: test_now(),
+        lease_until: test_now() + time::Duration::minutes(5),
     };
     let repo = FakeNoticeRepo::default();
     {
@@ -385,6 +394,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
             post_id: None,
             created_at: test_now() - time::Duration::hours(7),
             claimed_at: test_now(),
+            lease_until: test_now() + time::Duration::minutes(5),
         });
     }
     let reply = FakeReply::plain();
@@ -409,6 +419,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
         post_id: None,
         created_at: test_now(),
         claimed_at: test_now(),
+        lease_until: test_now() + time::Duration::minutes(5),
     });
     repo.state.lock().expect("state").card = Some(sample_card());
     assert!(notifier.notify_next().await.expect("zero rooms"));
@@ -427,6 +438,7 @@ fn notice_for_skip(id: i64, kind: NoticeKind, post_id: Option<i64>) -> Notice {
         post_id,
         created_at: test_now(),
         claimed_at: test_now(),
+        lease_until: test_now() + time::Duration::minutes(5),
     }
 }
 
@@ -439,6 +451,7 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
         schedule: &schedule,
         template: Template::Classic,
         changed_posts: &[],
+        variant_seed: None,
     };
     let slow = FakeRenderer {
         delay: Duration::from_millis(60),
@@ -466,6 +479,7 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
             schedule: &schedule,
             template: Template::Orbit,
             changed_posts: &[],
+            variant_seed: None,
         },
         Some(tokio::time::Instant::now()),
     )
@@ -575,4 +589,69 @@ async fn notifier_skips_missing_cases_and_sends_shifted_headline_and_text_identi
         reply.text_files()[0].reply_identity.as_deref(),
         Some("schedule-notice:62:room-text")
     );
+}
+
+#[tokio::test]
+async fn a_retried_notice_renders_the_day_it_was_created() {
+    let repo = FakeNoticeRepo::default();
+    {
+        let mut state = repo.state.lock().expect("state");
+        state.notice = Some(Notice {
+            id: 43,
+            kind: NoticeKind::Published,
+            poster_id: 77,
+            channel_id: "UC1".to_owned(),
+            post_id: None,
+            created_at: test_now() + time::Duration::minutes(170),
+            claimed_at: test_now() + time::Duration::minutes(190),
+            lease_until: test_now() + time::Duration::minutes(195),
+        });
+        state.card = Some(sample_card());
+    }
+    let notifier = SchedulePosterNotifier::new(NoticeDeps {
+        notices: repo.clone(),
+        lookup: FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]),
+        cards: FakeRenderer::default(),
+        rooms: FakeRooms {
+            rooms: Ok(vec!["room-ok".to_owned()]),
+        },
+        sink: FakeReply::plain(),
+    });
+    notifier.notify_next().await.expect("notice");
+    let days: Vec<_> = repo
+        .state
+        .lock()
+        .expect("state")
+        .card_requests
+        .iter()
+        .map(|request| request.on)
+        .collect();
+    assert_eq!(days, [date!(2026 - 11 - 14)]);
+}
+
+#[tokio::test]
+async fn a_headline_that_diverged_still_stages_the_card_and_absorbs_nothing() {
+    let repo = FakeNoticeRepo::default();
+    {
+        let mut state = repo.state.lock().expect("state");
+        state.notice = Some(notice_for_skip(44, NoticeKind::Published, None));
+        state.card = Some(sample_card());
+    }
+    let reply = FakeReply::plain();
+    reply.fail_next_message(SendError::Diverged("payload diverged".to_owned()));
+    let notifier = SchedulePosterNotifier::new(NoticeDeps {
+        notices: repo.clone(),
+        lookup: FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]),
+        cards: FakeRenderer::default(),
+        rooms: FakeRooms {
+            rooms: Ok(vec!["room-ok".to_owned()]),
+        },
+        sink: reply.clone(),
+    });
+    notifier.notify_next().await.expect("notice");
+    let staged = reply.images().len() + reply.text_files().len();
+    assert_eq!(staged, 1);
+    let state = repo.state.lock().expect("state");
+    assert_eq!(state.settled, vec![(NoticeStatus::Sent, 1)]);
+    assert_eq!(state.absorbs, vec![false]);
 }

@@ -12,8 +12,6 @@
 !hololive/hololive-shared/Cargo.toml
 !hololive/hololive-shared/src/
 !hololive/hololive-shared/src/**
-!hololive/hololive-shared/pkg/
-!hololive/hololive-shared/pkg/**
 !hololive/hololive-dbtest/
 !hololive/hololive-dbtest/Cargo.toml
 !hololive/hololive-dbtest/src/
@@ -22,8 +20,6 @@
 !hololive/hololive-api/Cargo.toml
 !hololive/hololive-api/src/
 !hololive/hololive-api/src/**
-!hololive/hololive-api/internal/
-!hololive/hololive-api/internal/**
 !hololive/hololive-alarm-worker/
 !hololive/hololive-alarm-worker/Cargo.toml
 !hololive/hololive-alarm-worker/src/
@@ -32,8 +28,6 @@
 !hololive/hololive-collector/Cargo.toml
 !hololive/hololive-collector/src/
 !hololive/hololive-collector/src/**
-!hololive/hololive-collector/internal/
-!hololive/hololive-collector/internal/**
 !hololive/hololive-collector/po-sandbox/
 !hololive/hololive-collector/po-sandbox/package.json
 !hololive/hololive-collector/po-sandbox/package-lock.json
@@ -50,7 +44,6 @@
 !scripts/build/
 !scripts/build/cross-toolchain.sh
 
-**/*.go
 **/*.test.mjs
 **/node_modules/
 **/testdata/

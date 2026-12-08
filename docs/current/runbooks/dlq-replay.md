@@ -20,7 +20,6 @@ Alarm dispatch의 DLQ·격리 delivery를 확인하고 재처리 가능성을 �
 | `alarm_dispatch_deliveries` | 방별 delivery 상태(`pending`, `retry`, `leased`, `sending`, `sent`, `dlq`, `quarantined`, `cancelled`)와 `last_error`·`last_error_code` |
 | `alarm_dispatch_events` | room-agnostic event payload (DLQ·격리 뒤에도 보존) |
 | `alarm_dispatch_admin_actions` | 재처리 감사 이력 |
-| `alarm:dispatch:wakeup` | payload 없는 Valkey wakeup token. 유실돼도 polling이 due row를 claim합니다 |
 
 퇴역한 Redis dispatch queue 키(`alarm:dispatch:queue`, `alarm:dispatch:retry`, `alarm:dispatch:dlq`)는 읽거나 쓰는 코드가 없고 예약 상수도 stack-audit 2026-09-26 T11에서 지웠습니다. 이 키로 진단하거나 재처리하지 않습니다.
 

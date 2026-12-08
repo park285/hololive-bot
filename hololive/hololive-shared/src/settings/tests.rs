@@ -1,3 +1,4 @@
+mod api_settings;
 mod cache;
 mod golden;
 

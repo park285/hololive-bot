@@ -143,14 +143,12 @@ release pair, not as extra keys or aliases in the new profile.
 
 ### Build and CLI prerequisites
 
-- 다섯 소비자는 각 `go.mod`가 고정한 shared-go 판본과 공식 checksum을 씁니다.
-  api·alarm-worker·shared는 `github.com/park285/iris-client-go/v6`를 직접,
-  collector는 간접 의존성으로 고정합니다. 루트 SDK pin은 `v5.2.1`입니다.
-  운영 빌드에는 각 모듈의 정식 tag와 공식 Go checksum이 필요합니다. 로컬 `go.work`의 형제 소스로 대체하지 않습니다.
-  SDK v5는 H3 `GET /auth/epoch`를 지원하는 Iris와 같은 배포 창에서 교체하며
+- 모든 crate는 루트 `Cargo.lock`이 고정한 레지스트리 판본(`iris-client-rs`, `iris-shared-*` 포함)을 씁니다.
+  운영 빌드는 `--locked`로 그 판본만 사용하며 로컬 형제 소스로 대체하지 않습니다.
+  Iris SDK는 H3 `GET /auth/epoch`를 지원하는 Iris와 같은 배포 창에서 교체하며
   롤백할 때도 인증이 호환되는 조합을 씁니다. webhook v3와 inbox 저장 형식은 바꾸지 않습니다.
-- On kapu, run the owning release/pre-push gates and independent `GOWORK=off`
-  production builds. Use root/API/alarm version `11.0.0`, a clean full
+- On kapu, run the owning release/pre-push gates and the `--locked`
+  production builds (`build-all.sh`). Use root/API/alarm version `11.0.0`, a clean full
   40-character source revision, and the architecture/Node/issuer manifests.
   Runtime hosts never build.
 - Preserve the full current migration manifest (epoch-3,
@@ -382,6 +380,6 @@ access and aggregate role limits. It never reads runtime env files or pulls/buil
 - 중앙·iris-seoul: rootful Podman 5.x와 Quadlet. unit 원본은 `QUADLET_UNIT_DIRS=<dir> /usr/libexec/podman/quadlet -dryrun`을 통과해야 한다.
 - 이미지 빌드는 kapu의 `podman build --format docker`(`./build-all.sh`)다. arm64 대상은 등록된 qemu-aarch64 binfmt가 필요하다.
   Dockerfile의 cache mount와 per-Dockerfile `.dockerignore`를 그대로 쓴다.
-- production Go build는 `GOWORK=off`로 각 `go.mod`의 stable published external pin만 사용한다.
+- production Rust build는 `--locked`로 `Cargo.lock`이 고정한 레지스트리 판본만 사용한다.
   로컬 sibling checkout은 image source가 아니다.
 - 호스트 호환성 확인: 위 `quadlet -dryrun`이 에러 없이 끝나는지로 검증한다.

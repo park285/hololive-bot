@@ -2,6 +2,8 @@ use std::io;
 use std::pin::pin;
 use std::sync::{Arc, OnceLock};
 
+use crate::listener;
+
 use hololive_process::signal::{ignored, reraise};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -24,7 +26,11 @@ impl Watcher {
     }
 }
 
-pub fn watch(reporter: Arc<ExitReporter>, broker: Broker) -> io::Result<Watcher> {
+pub fn watch(
+    reporter: Arc<ExitReporter>,
+    broker: Broker,
+    bound_socket: Arc<OnceLock<String>>,
+) -> io::Result<Watcher> {
     let mut interrupt = if ignored(SIGINT)? {
         None
     } else {
@@ -49,6 +55,9 @@ pub fn watch(reporter: Arc<ExitReporter>, broker: Broker) -> io::Result<Watcher>
             None => received(&mut terminate, interrupt.as_mut()).await,
         };
         reporter.report(broker.exit_reason().unwrap_or(ExitReason::Signal));
+        if let Some(socket) = bound_socket.get() {
+            listener::unlink(socket);
+        }
         reraise(second);
     });
     Ok(Watcher { task, raised })

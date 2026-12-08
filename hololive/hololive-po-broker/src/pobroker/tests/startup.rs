@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "startup tests create fifos with mkfifo"
+)]
+
 use std::process::Command;
 use std::time::Duration;
 

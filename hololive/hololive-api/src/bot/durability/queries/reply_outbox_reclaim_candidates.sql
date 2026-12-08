@@ -1,4 +1,4 @@
-SELECT id, attempts, operator_replay_grants, first_attempt_at <= ?1 - ?3
+SELECT id, attempts, operator_replay_grants, {{replay_window_closed}}
 FROM bot_reply_outbox
 WHERE status = 'submitting'
   AND lease_until <= ?1

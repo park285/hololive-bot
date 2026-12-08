@@ -57,7 +57,14 @@ impl<E: EventGradeRegistrar> EventGradeHandler<E> {
             Ok(EventGradeResponse::Unavailable { region }) if region == params.region => {
                 UNAVAILABLE.to_owned()
             }
-            Ok(_) | Err(_) => UNCONFIRMED.to_owned(),
+            Ok(other) => {
+                tracing::warn!(requested = ?params.region, response = ?other, "event grade registration answered another region");
+                UNCONFIRMED.to_owned()
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "event grade registration failed");
+                UNCONFIRMED.to_owned()
+            }
         }
     }
 }

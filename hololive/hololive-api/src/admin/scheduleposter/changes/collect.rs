@@ -189,7 +189,7 @@ impl Shared {
         let mut collected = Collected::default();
         let mut cursor = String::new();
         for _ in 0..MAX_CHANGE_PAGES {
-            let page = self.sources.statuses(&target.x_user_id, &cursor).await?;
+            let page = self.statuses(target, &cursor).await?;
             let last = collected.take(&page, target, schedule);
             if page.results.is_empty()
                 || page.cursor.bottom.is_empty()

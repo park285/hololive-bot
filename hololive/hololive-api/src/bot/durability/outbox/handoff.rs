@@ -44,12 +44,26 @@ pub struct ReplyHandoffClaim {
     pub elapsed: Duration,
     pub attempts: u32,
     pub operator_replay_grants: u32,
-    pub replay_horizon_expired: bool,
+    pub replay_window_closed: bool,
     check_at_ms: i64,
     row_version: i64,
 }
 
 impl ReplyHandoffClaim {
+    #[cfg(test)]
+    pub(crate) fn for_test(attempts: u32, elapsed: Duration, replay_window_closed: bool) -> Self {
+        Self {
+            id: 1,
+            iris_request_id: "req-1".to_owned(),
+            elapsed,
+            attempts,
+            operator_replay_grants: 0,
+            replay_window_closed,
+            check_at_ms: 0,
+            row_version: 1,
+        }
+    }
+
     pub fn check_at(&self) -> OffsetDateTime {
         timestamp(2, self.check_at_ms).unwrap_or(OffsetDateTime::UNIX_EPOCH)
     }
@@ -80,11 +94,12 @@ impl ReplyOutboxRepository {
     ) -> Result<Vec<ReplyHandoffClaim>, Error> {
         let soft_claim_ms = identity::millis("handoff soft claim", soft_claim)?;
         let horizon_ms = self.policy.replay_horizon_ms;
+        let cutoff_ms = self.policy.manual_replay_cutoff_ms;
         self.store
             .write(move |tx, now| {
-                tx.prepare_cached(sql::REPLY_OUTBOX_HANDOFF_CLAIM)?
+                tx.prepare_cached(&sql::REPLY_OUTBOX_HANDOFF_CLAIM)?
                     .query_map(
-                        params![now, batch.get(), soft_claim_ms, horizon_ms],
+                        params![now, batch.get(), horizon_ms, cutoff_ms, soft_claim_ms],
                         |row| {
                             Ok(ReplyHandoffClaim {
                                 id: row.get(0)?,
@@ -94,7 +109,7 @@ impl ReplyOutboxRepository {
                                 elapsed: millis_duration(row.get(4)?),
                                 attempts: row.get(5)?,
                                 operator_replay_grants: row.get(6)?,
-                                replay_horizon_expired: row.get(7)?,
+                                replay_window_closed: row.get(7)?,
                             })
                         },
                     )?

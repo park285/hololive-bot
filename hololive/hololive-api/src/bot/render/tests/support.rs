@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_render::{calendar, schedulecard};
-use hololive_shared::member::{CalendarEntry, CelebrationKind, Member};
+use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_shared::member::{CalendarEntry, Member};
 use hololive_shared::valkey::Valkey;
 use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime};

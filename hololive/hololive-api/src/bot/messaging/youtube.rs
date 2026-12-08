@@ -1,4 +1,5 @@
-use crate::bot::weburl::{self, Url};
+use percent_encoding::percent_decode_str;
+use reqwest::Url;
 
 const VIDEO_ID_LEN: usize = 11;
 const PATH_KINDS: [&str; 4] = ["shorts", "live", "embed", "v"];
@@ -6,28 +7,28 @@ const YOUTUBE_HOSTS: [&str; 3] = ["youtube.com", "m.youtube.com", "music.youtube
 const SHORT_HOST: &str = "youtu.be";
 
 pub(super) fn video_id(raw: &str) -> Option<String> {
-    let url = weburl::parse(raw)?;
-    let host = url.hostname().to_lowercase();
-    let host = host.strip_prefix("www.").unwrap_or(&host);
-    if YOUTUBE_HOSTS.contains(&host) {
-        return youtube_path(&url);
-    }
+    let url = Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let mut segments = url.path_segments()?.filter(|segment| !segment.is_empty());
     if host == SHORT_HOST {
-        return clean(url.path().trim_matches('/').split('/').next()?);
+        return segment(segments.next()?);
     }
-    None
+    if !YOUTUBE_HOSTS.contains(&host) {
+        return None;
+    }
+    match segments.next()? {
+        "watch" => url
+            .query_pairs()
+            .find(|(name, _)| name == "v")
+            .and_then(|(_, id)| clean(&id)),
+        kind if PATH_KINDS.contains(&kind) => segment(segments.next()?),
+        _ => None,
+    }
 }
 
-fn youtube_path(url: &Url<'_>) -> Option<String> {
-    let path = url.path();
-    let path = path.trim_matches('/');
-    if path == "watch" {
-        return clean(&weburl::query_value(url.query.unwrap_or_default(), "v").unwrap_or_default());
-    }
-    let mut parts = path.split('/');
-    let kind = parts.next()?;
-    let id = parts.next()?;
-    PATH_KINDS.contains(&kind).then(|| clean(id)).flatten()
+fn segment(raw: &str) -> Option<String> {
+    clean(&percent_decode_str(raw).decode_utf8().ok()?)
 }
 
 fn clean(raw: &str) -> Option<String> {

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::{Pool, Querier, Row, Statement, ToSql};
+use hololive_shared::postgres::{AcquirePolicy, Pool, Querier, Row, Statement, ToSql};
 use hololive_shared::rfc3339::Timestamp;
 
 use crate::dispatch::payload::{Broadcast, Channel, DeliveryContext, Event, Stream};
@@ -24,6 +24,17 @@ impl Fixture {
         let db = TestDatabase::new().await;
         let store = Store::new(db.open_role_pool(ROLE).await);
         Self { db, store }
+    }
+
+    pub(super) async fn reserving_one_connection() -> (Self, Pool) {
+        let db = TestDatabase::new().await;
+        let policy = AcquirePolicy {
+            reserved_conns: 1,
+            timeout: Duration::from_millis(300),
+        };
+        let pool = db.open_role_pool_with(ROLE, 2, Some(policy)).await;
+        let store = Store::new(pool.clone());
+        (Self { db, store }, pool)
     }
 
     pub(super) fn admin(&self) -> &Pool {

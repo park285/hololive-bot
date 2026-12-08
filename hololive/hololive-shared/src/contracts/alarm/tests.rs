@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Envelope, EventGradeRequest, EventGradeResponse, EventType, GradeRegion, Window};
+use super::{
+    CelebrationKind, Envelope, EventGradeRequest, EventGradeResponse, EventType, GradeRegion,
+    ParseCelebrationKindError, Window,
+};
 use crate::rfc3339::Timestamp;
 
 const REQUESTS: &str = include_str!("testdata/event_grade_requests.jsonl");
@@ -155,4 +158,15 @@ fn room_name_errors_carry_go_messages() {
     ] {
         assert_eq!(error.to_string(), message);
     }
+}
+
+#[test]
+fn celebration_kinds_parse_only_their_own_labels() {
+    for kind in [CelebrationKind::Birthday, CelebrationKind::Anniversary] {
+        assert_eq!(kind.label().parse::<CelebrationKind>(), Ok(kind));
+    }
+    assert_eq!(
+        "holiday".parse::<CelebrationKind>(),
+        Err(ParseCelebrationKindError("holiday".to_owned()))
+    );
 }

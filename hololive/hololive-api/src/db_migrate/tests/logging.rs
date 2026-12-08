@@ -32,7 +32,7 @@ fn logged(emit: impl FnOnce()) -> String {
 }
 
 #[test]
-fn events_render_like_the_go_slog_default_handler() {
+fn events_render_level_message_and_fields() {
     let line = logged(|| {
         tracing::info!(
             mode = "uds",
@@ -49,7 +49,7 @@ fn events_render_like_the_go_slog_default_handler() {
 }
 
 #[test]
-fn values_slog_would_quote_are_quoted_and_debug_events_are_dropped() {
+fn values_with_spaces_are_quoted_and_debug_events_are_dropped() {
     let line = logged(|| {
         tracing::debug!(error = "hidden", "postgres connection closed with an error");
         tracing::warn!(reason = "two words", empty = "", "attention");

@@ -3,9 +3,11 @@ set -euo pipefail
 umask 077
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 work=$(mktemp -d)
+sock="$work/run"
 cid=''
 cleanup() {
   if [[ -n "$cid" ]]; then podman rm -f "$cid" >/dev/null; fi
+  if [[ -d "$sock" ]]; then podman unshare rm -rf -- "$sock"; fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -20,17 +22,25 @@ build_previous() {
 }
 build_previous "$epoch2_head" epoch2
 build_previous "$previous" epoch3
+mkdir "$sock"
+chmod 0777 "$sock"
 cid=$(podman run -d --pull=never --network=none --tmpfs /var/lib/postgresql:rw,size=1g --memory=1g --cpus=2 \
-  -e POSTGRES_HOST_AUTH_METHOD=trust -e 'POSTGRES_INITDB_ARGS=--locale-provider=builtin --builtin-locale=C.UTF-8' "$image" -c listen_addresses='' -c shared_preload_libraries=pg_stat_statements)
+  -v "$sock:/var/run/postgresql:z" -e POSTGRES_HOST_AUTH_METHOD=trust -e 'POSTGRES_INITDB_ARGS=--locale-provider=builtin --builtin-locale=C.UTF-8' "$image" -c listen_addresses='' -c shared_preload_libraries=pg_stat_statements)
 for ((n=0; n<100; n++)); do
   if podman exec "$cid" sh -c 'test "$(cat /proc/1/comm)" = postgres && pg_isready -q -U postgres'; then break; fi
   sleep 0.2
 done
-mkdir -p "$work/future/hololive"
-cp -a --reflink=auto "$root/hololive/hololive-api" "$work/future/hololive/"
-for module in hololive-shared hololive-dbtest hololive-collector; do ln -s "$root/hololive/$module" "$work/future/hololive/$module"; done
+mkdir "$work/future"
+git -C "$root" ls-files -z --cached --others --exclude-standard |
+  (cd "$root" && tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$work/future"
 future="$work/future/hololive/hololive-api/scripts/migrations"
-build_future() { (cd "$work/future/hololive/hololive-api" && GOWORK=off CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$work/$1" ./cmd/db-migrate); }
+target="${EPOCH4_LINEAGE_TARGET_DIR:-$root/target/epoch4-lineage}"
+build_future() {
+  local bin=$1
+  shift
+  (cd "$work/future" && CARGO_TARGET_DIR="$target" cargo build --locked --quiet -p hololive-api --bin db-migrate "$@")
+  cp -- "$target/debug/db-migrate" "$work/$bin"
+}
 baseline=001_schema_epoch4_baseline.sql
 find "$future" "$future/contracts" -maxdepth 1 -name '*.sql' ! -name "$baseline" -delete
 printf '001 %s\n' "$baseline" >"$future/manifest.txt"
@@ -92,7 +102,7 @@ SELECT pg_catalog.has_column_privilege('hololive_runtime', 'public.fixture_memo'
 SQL
 printf '003 %s\n' "$step2" >>"$future/manifest.txt"
 build_future plus2
-(cd "$work/future/hololive/hololive-api" && GOWORK=off CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-X main.deploymentOnly=1' -o "$work/plus2-deploy" ./cmd/db-migrate)
+build_future plus2-deploy --features deployment-only
 step3=004_epoch4_test_preservation.sql
 cat >"$future/$step3" <<'SQL'
 BEGIN;
@@ -131,13 +141,12 @@ collector_proof() {
   local db=$1 position=$2
   migration_collector_proof "$work/future" "$position" | podman exec -i "$cid" psql -U hololive_migrator -d "$db" -XqAtv ON_ERROR_STOP=1 -f -
 }
-for name in epoch2 epoch3 epoch4 plus1 plus2 plus2-deploy altered; do podman cp "$work/$name" "$cid:/tmp/$name"; done
 sql() { podman exec -i "$cid" psql -U postgres -XAtqv ON_ERROR_STOP=1 -d "$@"; }
 run() {
   local db=$1 bin=$2
   shift 2
-  podman exec -e PGHOST=/var/run/postgresql -e PGUSER=hololive_migrator -e PGPASSWORD=fixture -e PGSSLMODE=disable \
-    -e "PGDATABASE=$db" -e "PGOPTIONS=${fixture_options:-}" "$cid" "/tmp/$bin" "$@"
+  env -i PATH="$PATH" PGHOST="$sock" PGUSER=hololive_migrator PGPASSWORD=fixture PGSSLMODE=disable \
+    PGDATABASE="$db" PGOPTIONS="${fixture_options:-}" "$work/$bin" "$@"
 }
 sql postgres <<'SQL'
 CREATE ROLE postgres_admin LOGIN SUPERUSER;
@@ -160,7 +169,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT SELEC
 ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT SELECT,USAGE ON SEQUENCES TO hololive_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO hololive_runtime;
 SQL
-podman exec -i "$cid" psql -U postgres_admin -Xqv ON_ERROR_STOP=1 -d base <"$root/hololive/hololive-api/cmd/db-migrate/queries/bootstrap_writer_admission.sql"
+podman exec -i "$cid" psql -U postgres_admin -Xqv ON_ERROR_STOP=1 -d base <"$root/hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql"
 clone() { sql postgres -c "CREATE DATABASE $1 TEMPLATE $2 OWNER hololive_migrator"; }
 started=$(sql postgres -c 'SELECT clock_timestamp()')
 clone hololive base

@@ -23,7 +23,7 @@ use hololive_shared::template::{Format, Renderer};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::{ImageOptions, MemberLookup, ReplySink, SendError, TextFile};
+use super::{ImageOptions, MemberLookup, ReplySink, ScopedReplySink, SendError, TextFile};
 use crate::bot::command;
 use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use crate::bot::matcher::{self, Group, Lookup};
@@ -44,7 +44,7 @@ pub fn cmd(room: &str) -> command::Context {
 }
 
 pub async fn test_formatter() -> (TestDatabase, Formatter) {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let pool = db.open_role_pool(ROLE).await;
     let strings = MessageStrings::load(&pool).await.expect("message strings");
     strings
@@ -99,6 +99,14 @@ impl FakeReply {
             format: Format::Plain,
             state: Arc::new(Mutex::new(ReplyState::default())),
         }
+    }
+
+    pub fn fail_next_message(&self, error: SendError) {
+        self.state
+            .lock()
+            .expect("reply state")
+            .next_message_err
+            .push_back(error);
     }
 
     pub fn fail_next_image(&self, error: SendError) {
@@ -251,6 +259,14 @@ impl ReplySink for FakeReply {
         file: TextFile<'_>,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         future::ready(self.push_text_file(room, file))
+    }
+}
+
+impl ScopedReplySink for FakeReply {
+    type Scope<'a> = Self;
+
+    fn delivery_scope(&self) -> Self::Scope<'_> {
+        self.clone()
     }
 }
 

@@ -164,17 +164,10 @@ run_content_gates() {
   fi
   echo "[pre-push] mode=${PRE_PUSH_MODE} local_ci_go_scope=${LOCAL_CI_GO_SCOPE}"
   source "${SCRIPT_DIR}/local-ci.sh"
-  run_local_ci "${run_collector_js}"
+  run_local_ci "${run_collector_js}" false
 }
 
 run_dependency_hygiene() {
-  local module govulncheck_bin
-
-  govulncheck_bin="$(ensure_govulncheck)"
-  for module in "${GO_PRODUCT_MODULES[@]}"; do
-    echo "[pre-push] dependency hygiene: ${module}"
-    (cd "${module}" && GOWORK=off "${govulncheck_bin}" ./...)
-  done
   echo "[pre-push] dependency hygiene: Rust workspace"
   bash scripts/ci/rust-gate.sh --audit
 }
@@ -189,7 +182,7 @@ run_fast_local_checks() {
   if inputs_changed deploy/quadlet; then
     QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
   fi
-  echo "[pre-push] fast local checks passed; GitHub Actions ci.yml (fast-gate) owns full Rust/Go/script/formal verification (set FULL_PRE_PUSH=true for full local execution)"
+  echo "[pre-push] fast local checks passed; GitHub Actions ci.yml (fast-gate) owns full Rust/script/formal verification (set FULL_PRE_PUSH=true for full local execution)"
 }
 
 echo "════════════════════════════════════════"
@@ -200,13 +193,6 @@ run_if_changed scripts/check-release-version.sh VERSION hololive/hololive-api/VE
   hololive/hololive-alarm-worker/VERSION
 run_queued_tests
 if is_metadata_only_route; then
-  if inputs_changed VERSION hololive/hololive-api/VERSION hololive/hololive-alarm-worker/VERSION; then
-    source "${SCRIPT_DIR}/go-workspace-modules.sh"
-    for module in "${GO_PRODUCT_MODULES[@]}"; do
-      echo "[pre-push] version-only build: ${module}"
-      (cd "${module}" && GOWORK=off go build -mod=readonly ./...)
-    done
-  fi
   echo "[pre-push] documentation/version-only gate passed"
 elif [[ "${PRE_PUSH_MODE}" != "full" ]]; then
   run_fast_local_checks

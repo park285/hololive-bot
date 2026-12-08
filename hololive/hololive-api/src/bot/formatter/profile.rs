@@ -1,11 +1,17 @@
 use hololive_shared::member::Member;
 use hololive_shared::template::{self as view, TemplateKey};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use reqwest::Url;
 use time::Date;
 
 use super::Reply;
-use crate::bot::weburl;
 
 const YOUTUBE_CHANNEL: &str = "https://www.youtube.com/channel/";
+const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
 
 fn row(label: &str, value: String) -> view::ProfileRow {
     view::ProfileRow {
@@ -53,9 +59,10 @@ fn data_rows(member: &Member) -> Vec<view::ProfileRow> {
 }
 
 pub(super) fn profile_link(raw: &str) -> String {
-    weburl::parse_request_uri(raw.trim())
-        .filter(|url| url.has_host() && matches!(url.scheme.as_str(), "http" | "https"))
-        .map_or_else(String::new, |url| url.string())
+    Url::parse(raw.trim())
+        .ok()
+        .filter(|url| url.has_host() && matches!(url.scheme(), "http" | "https"))
+        .map_or_else(String::new, String::from)
 }
 
 fn month_day(date: Date) -> String {
@@ -69,7 +76,7 @@ fn profile(member: &Member) -> view::Profile {
             label: "YouTube".to_owned(),
             url: format!(
                 "{YOUTUBE_CHANNEL}{}",
-                weburl::path_segment(&member.channel_id)
+                utf8_percent_encode(&member.channel_id, PATH_SEGMENT)
             ),
         });
     }

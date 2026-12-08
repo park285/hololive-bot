@@ -1,8 +1,7 @@
 # PGO 빌드 설정
 
-`hololive-api`, `hololive-alarm-worker`의 Go 운영 빌드는 `-pgo=off`를 사용하며 각 Dockerfile에서 이 옵션을 지정합니다.
-`collector`는 Rust로 빌드하며 Docker와 host-native가 공통으로 호출하는
-`scripts/build/build-hololive-collector.sh`는 프로파일 기반 최적화를 쓰지 않습니다.
+`hololive-api`, `hololive-alarm-worker`, `collector`는 모두 Rust로 빌드하며 프로파일 기반 최적화(PGO)를 쓰지 않습니다.
+각 Dockerfile과 collector host-native 빌드(`scripts/build/build-hololive-collector.sh`)는 profile 입력 없이 release 빌드만 합니다.
 
 품질 검증은 `scripts/ci/local-ci.sh`의 제품 빌드·테스트가 담당합니다.
 PGO 비활성 상태를 확인하기 위한 별도 빌드나 정책 목록은 두지 않습니다.

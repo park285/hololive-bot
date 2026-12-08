@@ -147,7 +147,12 @@ impl Vertex {
                 "{}{model}:streamGenerateContent?alt=sse",
                 self.models_url
             ))
-            .header(AUTHORIZATION, token.authorization())
+            .header(
+                AUTHORIZATION,
+                token
+                    .authorization()
+                    .map_err(|error| VertexError::Unreachable(Box::new(error)))?,
+            )
             .header(CONTENT_TYPE, "application/json")
             .body(body);
         if let Some(deadline) = deadline {

@@ -101,7 +101,6 @@ pub fn production(dir: &Path) -> RuntimeConfig {
             h3_key_file: "/run/hololive-bot/certs/hololive-h3.key".to_owned(),
             short_link_addr: String::new(),
             metrics_addr: String::new(),
-            pprof_addr: String::new(),
         },
         logging: LoggingSettings::from_env(&env).expect("logging"),
         postgres: PostgresSettings {

@@ -7,7 +7,7 @@ use http::{HeaderMap, Response, StatusCode};
 use http_body_util::BodyExt;
 use hyper::body::Body;
 
-use super::{media, status, transport_error};
+use super::{allowed_json, status, transport_error};
 use crate::collecterr::{BoxError, CollectError, MAX_DETAIL_BYTES};
 
 const MAX_DRAIN_BYTES: usize = 64 << 10;
@@ -31,7 +31,7 @@ fn check_headers(headers: &HeaderMap, provider: Provider) -> Result<(), CollectE
     if !encoding.is_empty() && !encoding.eq_ignore_ascii_case("identity") {
         return Err(protocol(provider, "content encoding is unsupported"));
     }
-    if !header(headers, &CONTENT_TYPE).is_some_and(media::allowed_json) {
+    if !header(headers, &CONTENT_TYPE).is_some_and(allowed_json) {
         return Err(protocol(provider, "content type is not JSON"));
     }
     Ok(())

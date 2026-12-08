@@ -13,7 +13,7 @@ use super::policy::{Policy, Window};
 use super::recovery::Unstaged;
 use super::sessions::{Session, Sessions};
 use super::targets::Subscribers;
-use super::tier::Tiers;
+use super::tier::{Tiers, scheduled_check};
 use super::{Error, channel_of, concurrently, is_upcoming};
 use crate::dispatch::payload::Stream;
 use crate::kv::Kv;
@@ -373,15 +373,14 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
             let mut tiers = self.shared.tiers();
             for channel in inputs.due {
                 let streams = inputs.streams.remove(&channel).unwrap_or_default();
-                let previous = tiers.last_checked_at(&channel);
                 match inputs
                     .rooms
                     .remove(&channel)
                     .filter(|rooms| !rooms.is_empty())
                 {
-                    None => tiers.update(now, &channel, &streams),
+                    None => tiers.update(now, &channel, scheduled_check(now, &streams, policy)),
                     Some(rooms) => works.push(Work {
-                        window: Window::resolve(previous, now, self.lookback),
+                        window: tiers.window(&channel, now, self.lookback),
                         channel,
                         streams,
                         rooms,
@@ -410,8 +409,9 @@ impl<K: Kv + Hashes> Shared<K> {
         let notifications = self.build(&work, context).await?;
         self.stage(&work.channel, context.now, &notifications)
             .await?;
+        let next_check_at = scheduled_check(context.now, &work.streams, &context.policy);
         self.tiers()
-            .update(context.now, &work.channel, &work.streams);
+            .update(context.now, &work.channel, next_check_at);
         Ok(notifications)
     }
 }

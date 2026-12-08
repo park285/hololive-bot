@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hololive_shared::exposition::{Families, Metric};
 
+use super::config::Target;
 use crate::scheduleposter::PostStatus;
 
 #[cfg(test)]
@@ -23,6 +24,10 @@ const CHANGE_LAST_COMPLETED: Metric<'static> = Metric::gauge(
     "hololive_schedule_poster_change_last_completed_timestamp_seconds",
     "Unix time of the last completed schedule poster change detection cycle.",
 );
+const X_PAGES: Metric<'static> = Metric::counter(
+    "hololive_schedule_poster_x_pages_total",
+    "Schedule poster X timeline page fetches per target channel by result.",
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowsResult {
@@ -30,10 +35,17 @@ pub(super) enum RowsResult {
     Failed,
     Stale,
     StoreError,
+    Paused,
 }
 
 impl RowsResult {
-    const ALL: [Self; 4] = [Self::Succeeded, Self::Failed, Self::Stale, Self::StoreError];
+    const ALL: [Self; 5] = [
+        Self::Succeeded,
+        Self::Failed,
+        Self::Stale,
+        Self::StoreError,
+        Self::Paused,
+    ];
 
     const fn label(self) -> &'static str {
         match self {
@@ -41,6 +53,7 @@ impl RowsResult {
             Self::Failed => "failed",
             Self::Stale => "stale",
             Self::StoreError => "store_error",
+            Self::Paused => "paused",
         }
     }
 }
@@ -64,6 +77,23 @@ impl CycleResult {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum XPage {
+    Succeeded,
+    Failed,
+}
+
+impl XPage {
+    const ALL: [Self; 2] = [Self::Succeeded, Self::Failed];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 const POST_OUTCOMES: [PostStatus; 5] = [
     PostStatus::NotRelevant,
     PostStatus::Relevant,
@@ -74,13 +104,34 @@ const POST_OUTCOMES: [PostStatus; 5] = [
 
 #[derive(Debug, Default)]
 pub struct Metrics {
-    rows: [AtomicU64; 4],
+    rows: [AtomicU64; 5],
     posts: [AtomicU64; 5],
     cycles: [AtomicU64; 3],
     last_completed: AtomicU64,
+    x_pages: Box<[XPages]>,
+}
+
+#[derive(Debug)]
+struct XPages {
+    channel_id: String,
+    counts: [AtomicU64; 2],
 }
 
 impl Metrics {
+    pub(super) fn new(targets: &[Target]) -> Self {
+        Self {
+            x_pages: targets
+                .iter()
+                .filter(|target| !target.x_user_id.is_empty())
+                .map(|target| XPages {
+                    channel_id: target.channel_id.clone(),
+                    counts: Default::default(),
+                })
+                .collect(),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn rows(&self, result: RowsResult) {
         let index = RowsResult::ALL
             .iter()
@@ -101,6 +152,18 @@ impl Metrics {
             .position(|&r| r == result)
             .unwrap_or(0);
         self.cycles[index].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn x_page(&self, channel_id: &str, result: XPage) {
+        let Some(pages) = self
+            .x_pages
+            .iter()
+            .find(|pages| pages.channel_id == channel_id)
+        else {
+            return;
+        };
+        let index = XPage::ALL.iter().position(|&r| r == result).unwrap_or(0);
+        pages.counts[index].fetch_add(1, Ordering::Relaxed);
     }
 
     pub(super) fn completed_at(&self, unix_seconds: i64) {
@@ -140,5 +203,17 @@ impl Metrics {
             &[],
             f64::from_bits(self.last_completed.load(Ordering::Relaxed)),
         );
+        for pages in &self.x_pages {
+            for (result, count) in XPage::ALL.iter().zip(&pages.counts) {
+                families.add_count(
+                    X_PAGES,
+                    &[
+                        ("channel_id", &pages.channel_id),
+                        ("result", result.label()),
+                    ],
+                    count.load(Ordering::Relaxed),
+                );
+            }
+        }
     }
 }

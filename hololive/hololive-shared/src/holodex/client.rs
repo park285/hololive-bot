@@ -530,10 +530,7 @@ fn transport(url: &Url, error: reqwest::Error) -> Error {
 
 fn timed_out(url: &Url, stage: &str) -> Error {
     Error::Transport {
-        message: format!(
-            "Get \"{}\": {stage}: context deadline exceeded",
-            without_query(url)
-        ),
+        message: format!("Get \"{}\": {stage}: deadline exceeded", without_query(url)),
         timeout: true,
     }
 }

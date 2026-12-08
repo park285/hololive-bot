@@ -42,7 +42,7 @@ COPY --link hololive/hololive-alarm-worker ./hololive/hololive-alarm-worker
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 COPY --link hololive/hololive-render ./hololive/hololive-render
-COPY --link scripts/build/build-hololive-collector.sh ./scripts/build/build-hololive-collector.sh
+COPY --link scripts/build/build-rust-artifact.sh scripts/build/build-hololive-collector.sh ./scripts/build/
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG TARGET_CPU=
@@ -78,6 +78,8 @@ LABEL org.opencontainers.image.title="hololive-collector" \
 ENV TZ=Asia/Seoul \
     USER=app \
     HOME=/tmp \
+    HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/iris-ca.pem \
+    HEALTHCHECK_SERVER_NAME=127.0.0.1 \
     YOUTUBEJS_NODE=/usr/local/bin/node \
     YOUTUBEJS_SCRIPT=/app/youtubejs/src/server.mjs
 

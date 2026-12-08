@@ -47,10 +47,14 @@ impl Serialized {
 
     pub(super) async fn run<T: Send + 'static>(
         &self,
+        name: &str,
         work: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<T> {
-        let permit = Arc::clone(&self.permits).acquire_owned().await.ok()?;
-        panicguard::offload(move || {
+    ) -> Result<T, panicguard::Offloaded> {
+        let permit = Arc::clone(&self.permits)
+            .acquire_owned()
+            .await
+            .map_err(|_| panicguard::Offloaded::Cancelled)?;
+        panicguard::offload(name, move || {
             let out = work();
             drop(permit);
             out

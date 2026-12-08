@@ -1,34 +1,12 @@
 # Integration Tests
 
-외부 서비스와 컨테이너를 사용하는 integration 테스트의 주기 실행 경로입니다. 기본 local CI에서는 실행하지 않으며, 야간 또는 수동 주기 작업에서 다음 단독 스테이지를 실행합니다.
+PostgreSQL·Valkey가 필요한 시험은 별도 integration 단계 없이 Rust 워크스페이스 시험에 들어 있습니다. `scripts/ci/rust-gate.sh`가 일회용 PostgreSQL·Valkey를 rootless Podman으로 띄우고 `cargo test --workspace --locked`로 함께 실행하며, 종료·중단 때 컨테이너와 인증서를 지웁니다. `local-ci.sh`, pre-push 전체 모드와 원격 `rust` job이 이 게이트를 실행합니다.
 
 ```bash
-RUN_INTEGRATION_TESTS=true bash scripts/ci/local-ci.sh --integration-tests-only
+bash scripts/ci/rust-gate.sh
+RUST_GATE_PACKAGES="hololive-alarm-worker hololive-api" bash scripts/ci/rust-gate.sh
 ```
 
-`RUN_INTEGRATION_TESTS`의 기본값은 `false`입니다. `true`일 때 스테이지가 `INTEGRATION_TEST=true`를 설정하고 다음 대상을 실행합니다.
+시험은 `HOLOLIVE_TEST_POSTGRES_URL`·`HOLOLIVE_TEST_POSTGRES_CA`·`HOLOLIVE_TEST_POSTGRES_SOCKET_DIR`와 `HOLOLIVE_TEST_VALKEY_HOST`·`_PORT`·`_CA`·`_USER`·`_PASSWORD`로 접속 정보를 받습니다. 게이트 밖에서 DB 시험을 실행하면 `HOLOLIVE_TEST_POSTGRES_URL is required`로 실패합니다. `hololive-dbtest`는 게이트가 서버의 `postgres` DB에 심은 `ci_ephemeral_sentinel` 토큰(`HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN`)이 맞을 때만 역할과 DB를 만들고 지웁니다. 토큰 없이 다른 전용 일회용 서버를 쓰려면 `HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL=true`를 줍니다. 기본 이미지는 `POSTGRES_TEST_IMAGE`·`VALKEY_TEST_IMAGE`로만 바꿉니다.
 
-- `INTEGRATION_TEST` 입력으로 실행하는 그룹: major-event summarizer, member-news summarizer, YouTube delivery dispatcher 및 collector `joblease` DB 회귀
-- `TEST_VALKEY_ADDR` 입력: YouTube delivery dispatcher의 real Valkey 연결
-- `-tags=integration`: alarm `dispatchoutbox`, admin `dispatchops`
-
-`TEST_DATABASE_URL`이 없으면 스테이지가 임의의 localhost 포트에 disposable PostgreSQL 컨테이너를 기동하고 모든 DB 테스트에 해당 DSN을 제공합니다. 컨테이너에는 `ci_ephemeral_sentinel`을 생성하고 일치하는 `TEST_DATABASE_OWNER_TOKEN`을 설정하므로 `github.com/kapu/hololive-dbtest`의 소유권 가드를 우회하지 않습니다. `TEST_VALKEY_ADDR`가 없을 때도 임의 포트의 disposable Valkey를 기동해 dispatcher 테스트에 연결 주소를 제공합니다. 성공과 실패 모두 shell `EXIT` trap으로 컨테이너를 정리하며, 테스트가 성공한 경우에는 스테이지 종료 전에 즉시 제거합니다. rootless Podman이 사용 가능해야 하며 기본 이미지는 digest로 고정된 `postgres:19.0-alpine`과 `valkey/valkey:9.2.1-alpine3.24`입니다. 필요할 때만 `INTEGRATION_POSTGRES_IMAGE` 또는 `INTEGRATION_VALKEY_IMAGE`로 다른 disposable 이미지를 지정합니다.
-
-기존 전용 disposable PostgreSQL을 대신 쓸 때는 `TEST_DATABASE_URL`을 설정하고, dbtest의 소유권 검증을 위해 sentinel과 일치하는 `TEST_DATABASE_OWNER_TOKEN` 또는 명시적 외부 테스트 DB 허용인 `ALLOW_EXTERNAL_TEST_DB=true`를 함께 설정합니다. 사용자가 제공한 DB에는 스테이지가 sentinel을 만들거나 소유권 변수를 덮어쓰지 않습니다. 기존 호환 경로로 `TEST_DATABASE_URL`만 설정한 일반 local CI는 `dispatchoutbox` integration 테스트만 실행합니다. `dispatchops` integration 테스트는 `RUN_INTEGRATION_TESTS=true` 스테이지에서 실행합니다.
-
-기존 Valkey를 사용할 때는 `TEST_VALKEY_ADDR=host:port`를 설정합니다.
-
-기본 local CI는 integration 테스트를 실행하지 않지만, 태그 대상의 컴파일 퇴행은 다음 단계로 항상 검사합니다.
-
-```bash
-go vet -tags=integration \
-  ./hololive/hololive-alarm-worker/internal/service/alarm/dispatchoutbox \
-  ./hololive/hololive-api/internal/planes/admin/internal/service/dispatchops
-```
-
-API `internal/youtube/canonicalwrite`의 DB 회귀는 실제 migration schema와 호출자 소유 transaction을 사용하는 일반 테스트입니다. 퇴역 shared `batchrepo`의 별도 schema 복사본과 integration-tagged 경로는 없습니다.
-
-```bash
-go test ./hololive/hololive-api/internal/youtube/canonicalwrite \
-  ./hololive/hololive-api/internal/youtube/sourceobservation
-```
+alarm dispatch ledger(`hololive/hololive-alarm-worker/src/ledger`), admin dispatch 운영, collector `joblease`, API `youtube::canonicalwrite`·`youtube::sourceobservation`의 DB 회귀는 실제 migration schema를 쓰는 일반 시험입니다. 외부 공급자(Gemini, Holodex, YouTube)를 실제로 호출하는 시험은 없습니다.

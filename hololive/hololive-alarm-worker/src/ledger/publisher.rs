@@ -5,7 +5,7 @@ use hololive_shared::exposition::{Families, Metric, Observations};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use super::{Delivery, Publication, PublishCounts, PublishError, Receipt, Store};
+use super::{Delivery, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, Receipt, Store};
 
 const PUBLISH_DURATION: Metric<'static> = Metric::histogram(
     "alarm_dispatch_publish_batch_duration_seconds",
@@ -35,17 +35,9 @@ const WAKEUP_SENT: Metric<'static> = Metric::counter(
     "alarm_dispatch_wakeup_sent_total",
     "Alarm dispatch wakeup tokens sent.",
 );
-const WAKEUP_SUPPRESSED: Metric<'static> = Metric::counter(
-    "alarm_dispatch_wakeup_suppressed_total",
-    "Alarm dispatch wakeup tokens suppressed by guard.",
-);
-const WAKEUP_FAILED: Metric<'static> = Metric::counter(
-    "alarm_dispatch_wakeup_failed_total",
-    "Alarm dispatch wakeup token send failures.",
-);
-const WAKEUP_EXPIRE_FAILED: Metric<'static> = Metric::counter(
-    "alarm_dispatch_wakeup_expire_failed_total",
-    "Alarm dispatch wakeup list TTL failures.",
+const PAUSED_ROOM: Metric<'static> = Metric::counter(
+    "alarm_dispatch_pg_paused_room_total",
+    "Total PG dispatch rows recorded as canceled because their Kakao room delivery is paused.",
 );
 const DEFAULT_BUCKETS: [f64; 11] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
@@ -59,6 +51,7 @@ struct Counters {
     inserted: u64,
     duplicate: u64,
     hash_conflict: u64,
+    paused_room: u64,
     wakeups: u64,
 }
 
@@ -71,6 +64,7 @@ impl Default for Counters {
             inserted: 0,
             duplicate: 0,
             hash_conflict: 0,
+            paused_room: 0,
             wakeups: 0,
         }
     }
@@ -117,7 +111,7 @@ impl Publisher {
             store,
             wake,
             counters: Arc::default(),
-            batch: batch.max(1),
+            batch: batch.clamp(1, PUBLISH_CHUNK),
             wakeup: true,
         }
     }
@@ -129,11 +123,19 @@ impl Publisher {
     }
 
     pub async fn publish(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {
+        self.publish_committed(deliveries, |_| {}).await
+    }
+
+    pub async fn publish_committed(
+        &self,
+        deliveries: &[Delivery],
+        mut committed: impl FnMut(&Publication) + Send,
+    ) -> Result<Publication, Box<PublishError>> {
         if deliveries.is_empty() {
             return Ok(Publication::default());
         }
         let started = Instant::now();
-        let outcome = self.insert(deliveries).await;
+        let outcome = self.insert(deliveries, &mut committed).await;
         let published = match &outcome {
             Ok(published) => published,
             Err(error) => &error.published,
@@ -159,10 +161,8 @@ impl Publisher {
             (PUBLISH_INSERTED, counters.inserted),
             (PUBLISH_DUPLICATE, counters.duplicate),
             (PUBLISH_HASH_CONFLICT, counters.hash_conflict),
+            (PAUSED_ROOM, counters.paused_room),
             (WAKEUP_SENT, counters.wakeups),
-            (WAKEUP_SUPPRESSED, 0),
-            (WAKEUP_FAILED, 0),
-            (WAKEUP_EXPIRE_FAILED, 0),
         ];
         for (metric, value) in totals {
             families.add_count(metric, &[], value);
@@ -181,19 +181,28 @@ impl Publisher {
         counters.inserted += count(counts.inserted_deliveries);
         counters.duplicate += count(counts.duplicate_deliveries);
         counters.hash_conflict += count(counts.hash_conflict_events);
+        counters.paused_room += count(counts.paused_room_deliveries);
     }
 
-    async fn insert(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {
+    async fn insert(
+        &self,
+        deliveries: &[Delivery],
+        committed: &mut (impl FnMut(&Publication) + Send),
+    ) -> Result<Publication, Box<PublishError>> {
         let mut total = Publication::default();
         for (index, chunk) in deliveries.chunks(self.batch).enumerate() {
             match self.store.publish(chunk).await {
-                Ok(published) => absorb(&mut total, published, index * self.batch),
+                Ok(published) => {
+                    absorb(&mut total, published, index * self.batch);
+                    committed(&total);
+                }
                 Err(mut error) => {
                     absorb(
                         &mut total,
                         std::mem::take(&mut error.published),
                         index * self.batch,
                     );
+                    committed(&total);
                     total.counts.requested_deliveries = deliveries.len();
                     error.published = total;
                     return Err(error);

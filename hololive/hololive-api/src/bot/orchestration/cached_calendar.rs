@@ -3,21 +3,21 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::member::{self, Aliases, CalendarEntry, CelebrationKind, Member};
+use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_shared::member::{self, Aliases, CalendarEntry, Member};
 use hololive_shared::panicguard;
 use hololive_shared::privacylog;
 use hololive_shared::valkey::{Error as ValkeyError, Valkey};
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use time::format_description::well_known::Rfc3339;
-use time::{Date, Month, OffsetDateTime};
-use tokio::sync::watch;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+use time::{Date, Month};
+use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use crate::bot::handlers::CelebrationFinder;
 
-pub const CALENDAR_ENTRY_CACHE_VERSION: i32 = 1;
+pub const CALENDAR_ENTRY_CACHE_VERSION: i32 = 2;
 pub const CALENDAR_ENTRY_CACHE_MAX_BYTES: usize = 2 << 20;
 const CALENDAR_LOAD_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_IDLE_KEY_STATES: usize = 256;
 
 pub trait CalendarCacheStore: Send + Sync {
     fn get_bytes(
@@ -51,10 +51,56 @@ impl CalendarCacheStore for Valkey {
     }
 }
 
-type FlightOutcome = Result<Arc<Vec<CalendarEntry>>, String>;
-type FlightMap = Arc<Mutex<HashMap<String, watch::Receiver<Option<FlightOutcome>>>>>;
+type FlightOutcome = Result<Arc<Vec<CalendarEntry>>, Arc<member::Error>>;
+struct ActiveFlight {
+    id: u64,
+    rx: watch::Receiver<Option<FlightOutcome>>,
+}
+
+struct KeyState {
+    generation: u64,
+    active: Option<ActiveFlight>,
+    write_lock: Arc<AsyncMutex<()>>,
+}
+
+impl KeyState {
+    fn new() -> Self {
+        Self {
+            generation: 0,
+            active: None,
+            write_lock: Arc::new(AsyncMutex::new(())),
+        }
+    }
+
+    fn is_idle(&self) -> bool {
+        self.active.is_none() && Arc::strong_count(&self.write_lock) == 1
+    }
+}
+
+#[derive(Default)]
+struct FlightsState {
+    next_id: u64,
+    keys: HashMap<String, KeyState>,
+}
+
+impl FlightsState {
+    fn key_mut(&mut self, key: &str) -> &mut KeyState {
+        if self.keys.len() >= MAX_IDLE_KEY_STATES {
+            self.keys
+                .retain(|existing, state| existing == key || !state.is_idle());
+        }
+        self.keys
+            .entry(key.to_owned())
+            .or_insert_with(KeyState::new)
+    }
+}
+
+type FlightMap = Arc<Mutex<FlightsState>>;
 
 struct FlightJob {
+    id: u64,
+    generation: u64,
+    write_lock: Arc<AsyncMutex<()>>,
     key: String,
     month: u8,
     reference_year: i32,
@@ -62,32 +108,39 @@ struct FlightJob {
 }
 
 struct FlightGuard {
+    id: u64,
     key: String,
     flights: FlightMap,
     tx: watch::Sender<Option<FlightOutcome>>,
+    completed: bool,
 }
 
 impl FlightGuard {
-    fn complete(&self, outcome: FlightOutcome) {
+    fn complete(mut self, outcome: FlightOutcome) {
+        self.completed = true;
         self.remove_entry();
-        let _ = self.tx.send(Some(outcome));
+        self.tx.send_replace(Some(outcome));
     }
 
     fn remove_entry(&self) {
-        self.flights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.key);
+        let mut state = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(key_state) = state.keys.get_mut(&self.key)
+            && key_state
+                .active
+                .as_ref()
+                .is_some_and(|flight| flight.id == self.id)
+        {
+            key_state.active = None;
+        }
     }
 }
 
 impl Drop for FlightGuard {
     fn drop(&mut self) {
-        if self.tx.borrow().is_none() {
+        if !self.completed {
             self.remove_entry();
-            let _ = self.tx.send(Some(Err(
-                "calendar entries flight aborted unexpectedly".to_owned()
-            )));
+            self.tx
+                .send_replace(Some(Err(Arc::new(member::Error::Cancelled))));
         }
     }
 }
@@ -96,6 +149,7 @@ pub struct CachedCelebrationFinder<F, C> {
     base: Arc<F>,
     store: Arc<C>,
     ttl: Duration,
+    load_timeout: Duration,
     flights: FlightMap,
 }
 
@@ -105,6 +159,7 @@ impl<F, C> Clone for CachedCelebrationFinder<F, C> {
             base: Arc::clone(&self.base),
             store: Arc::clone(&self.store),
             ttl: self.ttl,
+            load_timeout: self.load_timeout,
             flights: Arc::clone(&self.flights),
         }
     }
@@ -120,8 +175,16 @@ where
             base,
             store,
             ttl,
-            flights: Arc::new(Mutex::new(HashMap::new())),
+            load_timeout: CALENDAR_LOAD_TIMEOUT,
+            flights: Arc::new(Mutex::new(FlightsState::default())),
         }
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub const fn with_load_timeout(mut self, timeout: Duration) -> Self {
+        self.load_timeout = timeout;
+        self
     }
 
     pub async fn celebrations_in_month_cached(
@@ -142,10 +205,10 @@ where
             .await
             .ok()
             .and_then(|value| value.clone())
-            .unwrap_or_else(|| Err("calendar entries cache singleflight closed".to_owned()));
+            .unwrap_or_else(|| Err(Arc::new(member::Error::Cancelled)));
         outcome
             .map(|entries| (*entries).clone())
-            .map_err(synthetic_member_error)
+            .map_err(share_member_error)
     }
 
     pub async fn refresh_celebrations_in_month(
@@ -153,15 +216,32 @@ where
         month: u8,
         reference_year: i32,
     ) -> Result<Vec<CalendarEntry>, member::Error> {
-        let entries = self
-            .base
-            .celebrations_in_month(month, reference_year)
-            .await?;
+        let key = calendar_entries_cache_key(month, reference_year);
+        let (refresh_gen, write_lock) = self.advance_generation(&key);
+        let entries = tokio::time::timeout(
+            self.load_timeout,
+            self.base.celebrations_in_month(month, reference_year),
+        )
+        .await
+        .map_err(|_| member::Error::Timeout)??;
         if !self.ttl.is_zero() {
-            let key = calendar_entries_cache_key(month, reference_year);
-            write_snapshot(self.store.as_ref(), &key, self.ttl, &entries).await;
+            let guard = WriteGuard {
+                flights: &self.flights,
+                write_lock: &write_lock,
+                generation: refresh_gen,
+                ttl: self.ttl,
+            };
+            write_snapshot_if_current(self.store.as_ref(), &key, guard, &entries).await;
         }
         Ok(entries)
+    }
+
+    fn advance_generation(&self, key: &str) -> (u64, Arc<AsyncMutex<()>>) {
+        let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
+        let key_state = flights.key_mut(key);
+        key_state.generation += 1;
+        key_state.active = None;
+        (key_state.generation, Arc::clone(&key_state.write_lock))
     }
 
     fn join_or_spawn_flight(
@@ -171,13 +251,21 @@ where
         reference_year: i32,
     ) -> watch::Receiver<Option<FlightOutcome>> {
         let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(rx) = flights.get(key) {
-            return rx.clone();
+        if let Some(flight) = flights.keys.get(key).and_then(|s| s.active.as_ref()) {
+            return flight.rx.clone();
         }
+        flights.next_id += 1;
+        let id = flights.next_id;
         let (tx, rx) = watch::channel(None);
-        flights.insert(key.to_owned(), rx.clone());
+        let key_state = flights.key_mut(key);
+        let generation = key_state.generation;
+        let write_lock = Arc::clone(&key_state.write_lock);
+        key_state.active = Some(ActiveFlight { id, rx: rx.clone() });
         drop(flights);
         self.spawn_flight(FlightJob {
+            id,
+            generation,
+            write_lock,
             key: key.to_owned(),
             month,
             reference_year,
@@ -191,29 +279,36 @@ where
         let store = Arc::clone(&self.store);
         let flights = Arc::clone(&self.flights);
         let ttl = self.ttl;
+        let load_timeout = self.load_timeout;
         tokio::spawn(async move {
-            let key = job.key;
-            let month = job.month;
-            let reference_year = job.reference_year;
             let guard = FlightGuard {
-                key: key.clone(),
-                flights,
+                id: job.id,
+                key: job.key.clone(),
+                flights: Arc::clone(&flights),
                 tx: job.tx,
+                completed: false,
             };
-            let result = panicguard::guard("calendar-entry-cache", async {
-                let fetch = CalendarFetch {
-                    key: &key,
-                    month,
-                    year: reference_year,
+            let fetch = CalendarFetch {
+                key: &job.key,
+                month: job.month,
+                year: job.reference_year,
+                load_timeout,
+                write: WriteGuard {
+                    flights: &flights,
+                    write_lock: &job.write_lock,
+                    generation: job.generation,
                     ttl,
-                };
-                load_entries_snapshot(base.as_ref(), store.as_ref(), fetch).await
-            })
+                },
+            };
+            let result = panicguard::guard(
+                "calendar-entry-cache",
+                load_entries_snapshot(base.as_ref(), store.as_ref(), fetch),
+            )
             .await;
             let outcome = match result {
                 Ok(Ok(entries)) => Ok(Arc::new(entries)),
-                Ok(Err(error)) => Err(error),
-                Err(panicked) => Err(panicked.to_string()),
+                Ok(Err(error)) => Err(Arc::new(error)),
+                Err(panicked) => Err(Arc::new(member::Error::Panicked(panicked.to_string()))),
             };
             guard.complete(outcome);
         });
@@ -239,30 +334,55 @@ pub fn calendar_entries_cache_key(month: u8, reference_year: i32) -> String {
 }
 
 #[derive(Clone, Copy)]
+struct WriteGuard<'a> {
+    flights: &'a FlightMap,
+    write_lock: &'a Arc<AsyncMutex<()>>,
+    generation: u64,
+    ttl: Duration,
+}
+
+#[derive(Clone, Copy)]
 struct CalendarFetch<'a> {
     key: &'a str,
     month: u8,
     year: i32,
-    ttl: Duration,
+    load_timeout: Duration,
+    write: WriteGuard<'a>,
 }
 
 async fn load_entries_snapshot<F: CelebrationFinder, C: CalendarCacheStore>(
     base: &F,
     store: &C,
     fetch: CalendarFetch<'_>,
-) -> Result<Vec<CalendarEntry>, String> {
+) -> Result<Vec<CalendarEntry>, member::Error> {
     if let Some(entries) = read_snapshot(store, fetch.key).await {
         return Ok(entries);
     }
     let entries = tokio::time::timeout(
-        CALENDAR_LOAD_TIMEOUT,
+        fetch.load_timeout,
         base.celebrations_in_month(fetch.month, fetch.year),
     )
     .await
-    .map_err(|_| "find members with celebrations in month: timed out".to_owned())?
-    .map_err(|error| format!("find members with celebrations in month: {error}"))?;
-    write_snapshot(store, fetch.key, fetch.ttl, &entries).await;
+    .map_err(|_| member::Error::Timeout)??;
+    write_snapshot_if_current(store, fetch.key, fetch.write, &entries).await;
     Ok(entries)
+}
+
+async fn write_snapshot_if_current<C: CalendarCacheStore>(
+    store: &C,
+    key: &str,
+    guard: WriteGuard<'_>,
+    entries: &[CalendarEntry],
+) {
+    let _write_guard = guard.write_lock.lock().await;
+    let current = {
+        let state = guard.flights.lock().unwrap_or_else(PoisonError::into_inner);
+        state.keys.get(key).map_or(0, |k| k.generation)
+    };
+    if current != guard.generation {
+        return;
+    }
+    write_snapshot(store, key, guard.ttl, entries).await;
 }
 
 async fn read_snapshot<C: CalendarCacheStore>(store: &C, key: &str) -> Option<Vec<CalendarEntry>> {
@@ -320,15 +440,20 @@ fn log_cache_failure(operation: &str, key: &str, error: &ValkeyError) {
     );
 }
 
-fn synthetic_member_error(message: String) -> member::Error {
-    member::Error::Aliases(serde_json::Error::custom(message))
+fn share_member_error(error: Arc<member::Error>) -> member::Error {
+    match error.as_ref() {
+        member::Error::Timeout => member::Error::Timeout,
+        member::Error::Cancelled => member::Error::Cancelled,
+        member::Error::Panicked(message) => member::Error::Panicked(message.clone()),
+        _ => member::Error::Shared(error),
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SnapshotDto {
     version: i32,
-    #[serde(default, deserialize_with = "deserialize_nullable_vec")]
+    #[serde(default)]
     entries: Vec<EntryDto>,
 }
 
@@ -409,11 +534,7 @@ struct MemberDto {
     is_graduated: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     photo: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        deserialize_with = "deserialize_nullable_vec"
-    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     units: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     official_url: String,
@@ -421,28 +542,24 @@ struct MemberDto {
     org: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     suborg: String,
-    #[serde(
-        rename = "sync_source",
-        default,
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     sync_source: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     chzzk_channel_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     twitch_user_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    birthday: Option<Rfc3339Date>,
+    birthday: Option<PlainDate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    debut_date: Option<Rfc3339Date>,
+    debut_date: Option<PlainDate>,
 }
 
-struct Rfc3339Date(Date);
+struct PlainDate(Date);
 
-impl Serialize for Rfc3339Date {
+impl Serialize for PlainDate {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&format!(
-            "{:04}-{:02}-{:02}T00:00:00Z",
+            "{:04}-{:02}-{:02}",
             self.0.year(),
             u8::from(self.0.month()),
             self.0.day()
@@ -450,16 +567,12 @@ impl Serialize for Rfc3339Date {
     }
 }
 
-impl<'de> Deserialize<'de> for Rfc3339Date {
+impl<'de> Deserialize<'de> for PlainDate {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = String::deserialize(deserializer)?;
-        let trimmed = raw.trim();
-        if let Ok(dt) = OffsetDateTime::parse(trimmed, &Rfc3339) {
-            return Ok(Self(dt.date()));
-        }
-        parse_plain_date(trimmed)
+        parse_plain_date(&raw)
             .map(Self)
-            .ok_or_else(|| D::Error::custom(format!("invalid date {trimmed:?}")))
+            .ok_or_else(|| D::Error::custom(format!("invalid date {raw:?}")))
     }
 }
 
@@ -490,8 +603,8 @@ impl MemberDto {
             sync_source: member.sync_source.clone(),
             chzzk_channel_id: member.chzzk_channel_id.clone(),
             twitch_user_id: member.twitch_user_id.clone(),
-            birthday: member.birthday.map(Rfc3339Date),
-            debut_date: member.debut_date.map(Rfc3339Date),
+            birthday: member.birthday.map(PlainDate),
+            debut_date: member.debut_date.map(PlainDate),
         }
     }
 
@@ -527,18 +640,10 @@ impl MemberDto {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AliasesDto {
-    #[serde(default, deserialize_with = "deserialize_nullable_vec")]
+    #[serde(default)]
     ko: Vec<String>,
-    #[serde(default, deserialize_with = "deserialize_nullable_vec")]
+    #[serde(default)]
     ja: Vec<String>,
-}
-
-fn deserialize_nullable_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 fn parse_plain_date(raw: &str) -> Option<Date> {

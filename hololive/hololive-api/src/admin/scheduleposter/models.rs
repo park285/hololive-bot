@@ -10,6 +10,7 @@ use super::vertex::{Call, Content, GenerationConfig, Response, Usage, Vertex, Ve
 use crate::scheduleposter::Image;
 
 pub(super) const CHANGE_SERVICE_CODES: [i64; 6] = [400, 401, 403, 404, 429, 503];
+pub(super) const REQUEST_REJECTED_CODE: i64 = 400;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum StageError {
@@ -59,6 +60,10 @@ impl StageError {
 
     pub(super) const fn bad_answer(&self) -> bool {
         matches!(self, Self::Decode { .. })
+    }
+
+    pub(super) fn rejected(&self) -> bool {
+        self.vertex().and_then(VertexError::api_code) == Some(REQUEST_REJECTED_CODE)
     }
 
     pub(super) fn service_failure(&self) -> bool {

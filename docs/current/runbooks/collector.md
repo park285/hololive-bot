@@ -17,7 +17,7 @@ Completion is `scripts/deploy/ap-completion-check.sh <host>` for host-native APs
 
 ## 후보 next due 힌트 전환
 
-`*_youtube_collection_candidate_next_due.sql`은 API 이미지의 `cmd/db-migrate`가 적용합니다. 중앙 `scripts/deploy/quadlet-redeploy-service.sh`는 앱 활성화 전에 해당 API 이미지로 `hololive-db-migrate.service`를 실행합니다([Quadlet 배포 계약](../../../deploy/quadlet/README.md)). collector a/b/c/d는 별도로 전환하므로 동시 교체를 전제하지 않습니다.
+`*_youtube_collection_candidate_next_due.sql`은 API 이미지의 `db-migrate`(`hololive/hololive-api/src/bin/db-migrate.rs`)가 적용합니다. 중앙 `scripts/deploy/quadlet-redeploy-service.sh`는 앱 활성화 전에 해당 API 이미지로 `hololive-db-migrate.service`를 실행합니다([Quadlet 배포 계약](../../../deploy/quadlet/README.md)). collector a/b/c/d는 별도로 전환하므로 동시 교체를 전제하지 않습니다.
 
 1. 이 migration을 담은 API 이미지의 승인된 migrator를 먼저 실행하고 적용 완료를 확인합니다. 두 함수의 DROP·재정의·scraper EXECUTE 부여는 한 트랜잭션입니다. 구 collector는 `SELECT is_current, subject_key, min_interval_ms, max_interval_ms`를 명시하므로 추가된 `next_due_at`을 읽지 않으며, 기존 prepared statement도 같은 네 열을 반환합니다. 이 성질은 실제 migration 전후 같은 연결의 prepared reader 시험으로 고정합니다.
 2. 그 뒤 새 collector를 a/b/c/d에 순차 반영합니다. 새 collector를 migration보다 먼저 시작하면 `next_due_at` 열이 없어 조회가 실패하므로 순서를 뒤집지 않습니다. 기존 cadence 1000ms·profile 값은 바꾸지 않습니다.
@@ -46,17 +46,17 @@ Completion is `scripts/deploy/ap-completion-check.sh <host>` for host-native APs
 | Iris | no | final proactive egress is owned by `alarm-worker` |
 | YouTube.js helper | yes; unique `0700` runtime dir + private UDS | `/ready` stays `not_ready` (`dependency=youtubejs`) |
 
-Helper process는 Go가 runtime directory/socket/bootstrap/shutdown을 소유하고 Node는 socket을 unlink하지 않습니다. 기동 시에는 기존 startup budget 안에서 소켓 권한과 listen 준비를 확인한 뒤 bootstrap을 한 번만 전송합니다. 정상 종료는 SIGTERM 후 drain이며 timeout에만 SIGKILL을 사용합니다. `CLEANUP_TIMED_OUT`은 fatal shutdown입니다. `/ready`는 helper health(READY), PostgreSQL queue, scheduler RUNNING, 첫 collection terminal, processed handoff를 증명하며 ongoing freshness는 `youtube_collection_freshness_seconds`가 소유합니다.
+Helper process는 collector(`hololive/hololive-collector/src/helperproc.rs`)가 runtime directory/socket/bootstrap/shutdown을 소유하고 Node는 socket을 unlink하지 않습니다. 기동 시에는 기존 startup budget 안에서 소켓 권한과 listen 준비를 확인한 뒤 bootstrap을 한 번만 전송합니다. 정상 종료는 SIGTERM 후 drain이며 timeout에만 SIGKILL을 사용합니다. `CLEANUP_TIMED_OUT`은 fatal shutdown입니다. `/ready`는 helper health(READY), PostgreSQL queue, scheduler RUNNING, 첫 collection terminal, processed handoff를 증명하며 ongoing freshness는 `youtube_collection_freshness_seconds`가 소유합니다.
 
 Helper bootstrap은 `protocol_version`과 `limits`만 받고 upstream proxy 설정은 없습니다(`proxy` 필드는 unknown field로 거절). Collection request는 `protocol_version`과 `max_success_response_bytes`를 사용하고, success/error schema 및 HTTP status/error tuple을 strict하게 검증합니다. Unknown field, trailing JSON value, removed `proxy_url`/`max_aggregate_bytes`, 또는 불가능한 tuple은 compatibility fallback 없이 protocol mismatch입니다. RPC client disconnect는 해당 request의 upstream fetch만 취소합니다.
 
 Holodex/Official HTTP는 collector-owned `providerhttp` transport입니다. Redirect follow는 없습니다. Holodex는 path prefix, Official은 origin-only입니다. `HOLODEX_TIMEOUT_SECONDS`와 `OFFICIAL_SCHEDULE_TIMEOUT_SECONDS`가 request ceiling이며 0/음수는 기동 실패입니다. 401/403은 `CONFIGURATION`, 429와 Retry-After가 있는 503은 `COOLDOWN`입니다.
 
-Scheduler는 `COMPLETE` output을 `PublishBatch`로 terminal complete하고, `PARTIAL` output은 `PublishBatchAndDefer`로 observation publish와 same-slot defer를 한 PostgreSQL transaction에서 커밋합니다. 성공한 callback은 추가 defer/release를 실행하지 않습니다. Supervisor가 callback 반환과 동시에 cancel/renew 실패를 처리하면 join 전에 release를 시도할 수 있지만, `ACTIVE` 및 owner/fence 조건이 terminal 상태의 재변경을 거부합니다. Release API는 shutdown/renew-fail/superseded reason별 state를 제공하고 durable `last_failure_*`는 유지합니다. migration 177/189의 `legacy_collector` backfill trigger는 migration 218이 지웠으므로(2026-09-26, 트리거 이전 collector rollback 이미지 없음 확인) release transaction은 복원 단계 없이 `last_failure_*`를 건드리지 않습니다. 218은 이 collector를 배포하기 전에 중앙 `db-migrate`로 먼저 적용해야 합니다.
+Scheduler는 `COMPLETE` output을 `Publisher::publish_complete`로 terminal complete하고, `PARTIAL` output은 `Publisher::publish_partial`로 observation publish와 same-slot defer를 한 PostgreSQL transaction에서 커밋합니다. 성공한 callback은 추가 defer/release를 실행하지 않습니다. Supervisor가 callback 반환과 동시에 cancel/renew 실패를 처리하면 join 전에 release를 시도할 수 있지만, `ACTIVE` 및 owner/fence 조건이 terminal 상태의 재변경을 거부합니다. Release API는 shutdown/renew-fail/superseded reason별 state를 제공하고 durable `last_failure_*`는 유지합니다. migration 177/189의 `legacy_collector` backfill trigger는 migration 218이 지웠으므로(2026-09-26, 트리거 이전 collector rollback 이미지 없음 확인) release transaction은 복원 단계 없이 `last_failure_*`를 건드리지 않습니다. 218은 이 collector를 배포하기 전에 중앙 `db-migrate`로 먼저 적용해야 합니다.
 
 `youtube_collection_last_success_timestamp_seconds`와 readiness의 첫 성공은 durable terminal commit을 기록하고, `youtube_collection_attempts_total`은 callback과 lease supervision을 포함한 실행 결과를 기록합니다. 따라서 commit 직후 종료·갱신 실패가 겹치면 마지막 성공 시각이 갱신된 실행도 canceled/failed attempt로 집계될 수 있습니다. 이것만으로 terminal commit의 실패나 observation 유실을 판단하지 않습니다. Renew fence loss보다 먼저 buffered callback 결과가 도착한 경우에는 기존 callback 결과 우선 계약을 적용합니다.
 
-Discovery는 due-only입니다. GLOBAL job도 lease due predicate를 통과한 경우에만 candidate가 되며 매 cycle 무조건 enqueue하지 않습니다. Local queue FULL은 성공이 아니라 explicit `EnqueueFull`이며 해당 discovery cycle의 남은 admission을 중단합니다. Scheduler instance는 single-use입니다. Start는 NEW에서만 성공하고 Stop 또는 fatal 이후 STOPPED instance는 재사용하지 않습니다. fatal은 first-wins이며 명시적으로 분류된 INTERNAL/PROTOCOL 오류와 runner panic·result invariant·불가능한 queue 상태가 대상입니다. Ordinary provider failure, timeout, cooldown, parser drift는 fatal이 아닙니다. 호출 코드가 durable 계약 밖 code/class tuple을 만들면 code 기본 class로 수리하지 않고 미분류 `collection_internal_invariant`/`INTERNAL`로 지연 처리하며, 원래 tuple은 진단 detail에 남고 `youtube_collection_invalid_failure_tuple_total{provider,kind}`가 위반을 셉니다(stack-audit 2026-09-26 T11). 이 counter가 0이 아니면 collector 코드 결함입니다.
+Discovery는 due-only입니다. GLOBAL job도 lease due predicate를 통과한 경우에만 candidate가 되며 매 cycle 무조건 enqueue하지 않습니다. Local queue FULL은 성공이 아니라 explicit `Enqueue::Full`이며 해당 discovery cycle의 남은 admission을 중단합니다. Scheduler instance는 single-use입니다. Start는 NEW에서만 성공하고 Stop 또는 fatal 이후 STOPPED instance는 재사용하지 않습니다. fatal은 first-wins이며 명시적으로 분류된 INTERNAL/PROTOCOL 오류와 runner panic·result invariant·불가능한 queue 상태가 대상입니다. Ordinary provider failure, timeout, cooldown, parser drift는 fatal이 아닙니다. 호출 코드가 durable 계약 밖 code/class tuple을 만들면 code 기본 class로 수리하지 않고 미분류 `collection_internal_invariant`/`INTERNAL`로 지연 처리하며, 원래 tuple은 진단 detail에 남고 `youtube_collection_invalid_failure_tuple_total{provider,kind}`가 위반을 셉니다(stack-audit 2026-09-26 T11). 이 counter가 0이 아니면 collector 코드 결함입니다.
 
 Lease-run `CLEANUP_TIMED_OUT`은 cleanup 기한 안에 callback이 합류하지 못했다는 뜻입니다. 종료한 callback의 자체 deadline은 해당 cancel/renew/fence 결과의 원인으로 남으며 join timeout으로 분류하지 않습니다. Lease supervision timeout만으로 process fatal을 보고하지 않는 기존 정책을 유지하지만, 함께 보존된 classified fatal 오류는 보고합니다. 위의 helper process `CLEANUP_TIMED_OUT`과 같은 종료 정책으로 해석하지 않습니다.
 
@@ -74,7 +74,7 @@ Lease-run `CLEANUP_TIMED_OUT`은 cleanup 기한 안에 callback이 합류하지 
 
 1. 승인된 릴리스 계획에서 기존 API reader와 collector의 drain/교체 창을 정합니다. 218의 저장소와 두 새 kind decoder/claim/target을 갖춘 API를 collector보다 먼저 준비합니다. `live_snapshot` 기존 generation은 변경하지 않고 새 kind만 generation 1로 시작합니다.
 2. 219는 구 LiveQuery가 더 이상 211 인덱스를 쓰지 않는 전환 시점에 적용합니다. 전체 manifest를 한 번에 적용하려면 구 API reader를 중단한 승인된 교체 창에서 migration → 새 API 순서를 지킵니다. 실행 중 구 API에서 인덱스를 먼저 지워 1초 예산을 훼손하지 않습니다. 212의 scheduled_for 인덱스는 유지합니다.
-3. API의 두 kind consume, 5초 target refresh, stale LIVE 영상 target과 freshness clock을 확인한 뒤 새 Go binary와 helper를 같은 bundle로 collector fleet에 반영합니다. `channel_live_check` target이 없는 상태에서 새 channel job을 먼저 활성화하면 exact-subject acquisition이 실패합니다.
+3. API의 두 kind consume, 5초 target refresh, stale LIVE 영상 target과 freshness clock을 확인한 뒤 새 collector binary와 helper를 같은 bundle로 collector fleet에 반영합니다. `channel_live_check` target이 없는 상태에서 새 channel job을 먼저 활성화하면 exact-subject acquisition이 실패합니다.
 4. 새 evidence retention 기본값은 각 7일입니다. `YOUTUBE_PLANE_RETENTION_CHANNEL_LIVE_CHECK_DAYS`, `YOUTUBE_PLANE_RETENTION_VIDEO_LIVE_CHECK_DAYS`는 API 설정이며 기존 production positive-age/승인 검증을 따릅니다. 74채널·2분이면 채널 확인은 하루 53,280건입니다. 운영 storage/WAL·재수집 부하와 generation 전환으로 폐기되는 in-flight를 비교합니다.
 
 분리 job 계약은 공유-job collector와 혼합 실행하지 않습니다. 기존 공유-job collector를 먼저 drain/중지하고 API의 snapshot-only `youtubejs_channel_live` 및 check-only `youtubejs_channel_live_check` 계약을 반영한 뒤 새 collector를 시작합니다. 미배포 로컬 준비물에는 추가 schema migration이 필요하지 않습니다. 이미 공유-job 버전을 사용한 환경이라면 마지막 채널 확인 슬롯과 겹치는 최초 독립 슬롯의 duplicate/collision 가능성을 전환 계획에서 확인하고, 다음 독립 cadence의 새 관측까지 coverage를 검증합니다. 기존 관측·lease·pending을 임의 삭제하지 않습니다. 롤백도 양쪽 collector를 동시에 발행시키지 않도록 같은 drain 경계를 지킵니다.
@@ -134,7 +134,7 @@ Worker count, local queue capacity and fixed `queue.max_age`, acquisition cadenc
 
 ### 수집 처리량과 대상 신선도
 
-`iris_stack_worker_in_flight / iris_stack_worker_configured_workers`는 작업 슬롯 점유율입니다. CPU 사용률이 아니며, provider admission과 YouTube.js 호출 제한 대기도 포함합니다. AP별 `COLLECTOR_REQUEST_INTERVAL_SECONDS`는 **helper RPC 전체가 공유하는 간격**입니다. 정본은 코드 기본값 1초(`internal/config/config.go`, AP 한 대 초당 1 RPC, fleet 명목 상한 초당 4 RPC)이며 운영 AP 4대는 override하지 않습니다. 바꿀 때는 기본값을 고치고, 한 AP만 달라야 할 때에만 그 AP의 env에 키를 둡니다. 119채널 roster와 job cadence는 이 override로 바뀌지 않습니다. 워커 수만 늘려 이 상한을 늘릴 수 없습니다. 한 RPC가 외부 HTTP 요청 여러 번을 수행할 수 있으므로 외부 API 호출량과 동일시하지 않습니다. 단, live 채널 RPC는 helper가 보고한 예정 영상 player 조회 수만큼 RPC 뒤에 같은 limiter 슬롯을 하나씩 지불하므로, 슬롯 소비와 `operation="channel"`의 `rate_limit` phase count는 RPC 수가 아니라 RPC와 조회 지불의 합입니다.
+`iris_stack_worker_in_flight / iris_stack_worker_configured_workers`는 작업 슬롯 점유율입니다. CPU 사용률이 아니며, provider admission과 YouTube.js 호출 제한 대기도 포함합니다. AP별 `COLLECTOR_REQUEST_INTERVAL_SECONDS`는 **helper RPC 전체가 공유하는 간격**입니다. 정본은 코드 기본값 1초(`hololive/hololive-collector/src/config/collector.rs`, AP 한 대 초당 1 RPC, fleet 명목 상한 초당 4 RPC)이며 운영 AP 4대는 override하지 않습니다. 바꿀 때는 기본값을 고치고, 한 AP만 달라야 할 때에만 그 AP의 env에 키를 둡니다. 119채널 roster와 job cadence는 이 override로 바뀌지 않습니다. 워커 수만 늘려 이 상한을 늘릴 수 없습니다. 한 RPC가 외부 HTTP 요청 여러 번을 수행할 수 있으므로 외부 API 호출량과 동일시하지 않습니다. 단, live 채널 RPC는 helper가 보고한 예정 영상 player 조회 수만큼 RPC 뒤에 같은 limiter 슬롯을 하나씩 지불하므로, 슬롯 소비와 `operation="channel"`의 `rate_limit` phase count는 RPC 수가 아니라 RPC와 조회 지불의 합입니다.
 
 - `youtubejs_rpc_phase_duration_seconds{operation,phase,outcome}`: `rate_limit` 대기와 `helper` 수행·응답 해석을 분리한 histogram. helper 내부의 외부 응답·파싱 시간은 합산입니다. operation은 community/content/channel/unknown, outcome은 success/timeout/canceled/error입니다.
 - `youtubejs_rpc_phase_in_flight{operation,phase}`와 `youtubejs_rpc_request_interval_seconds`: 현재 기다리는 호출, 수행 중인 호출과 설정된 호출 간격입니다. helper phase count는 제한을 통과한 RPC 시도 수입니다.
@@ -160,7 +160,7 @@ Collector loader와 Quadlet·native 정의는 canonical env만 읽습니다. `CO
 
 Migration은 예상 밖 `viewer_sample` 원본·payload·replay·충돌·projection/subject-head 이력, 활성 전용 lease 또는 공유 lease의 구 viewer membership을 발견하면 삭제 전에 실패합니다. 큐나 재처리를 완료한 것처럼 표시하지 말고 잔여 의무를 검토합니다. guard를 통과하면 퇴역 kind의 checkpoint·consumer offset과 비활성 전용 lease 및 contract 등록행만 정리합니다. 다른 kind의 `CURRENT`/`STAGING`, 활성 lease, queue/replay와 수집 주기는 유지합니다.
 
-검증은 migration의 비어 있지 않은 승인 테이블 삭제·재적용, 잔여 의무에서 원자적 실패, 남길 방송 수집·queue/replay 보호, schema snapshot 및 collector/API/공유 계약 회귀를 포함합니다. 별도 Holodex Go Stream API의 `viewer_count`와 Twitch/Chzzk 데이터는 제거 대상이 아닙니다. Fallback delta: none.
+검증은 migration의 비어 있지 않은 승인 테이블 삭제·재적용, 잔여 의무에서 원자적 실패, 남길 방송 수집·queue/replay 보호, schema snapshot 및 collector/API/공유 계약 회귀를 포함합니다. 별도 Holodex `Stream` 계약의 `viewer_count`와 Twitch/Chzzk 데이터는 제거 대상이 아닙니다. Fallback delta: none.
 
 ## YouTube.js transient recovery
 
@@ -172,11 +172,11 @@ HTTP `429`는 fetch transport에서 응답 body를 폐기한 뒤 기존 `cooldow
 
 ## YouTube.js live schedule metadata
 
-Channel RPC의 필수 `kind=live|metadata`가 수집 범위를 지정합니다. live 작업은 streams/player만, metadata 작업은 about과 채널 정보만 조회하므로 일정 접근 제한이 통계·프로필·사진 수집을 중단시키지 않습니다. 변경된 Go binary와 Node helper는 같은 bundle로 교체합니다.
+Channel RPC의 필수 `kind=live|metadata`가 수집 범위를 지정합니다. live 작업은 streams/player만, metadata 작업은 about과 채널 정보만 조회하므로 일정 접근 제한이 통계·프로필·사진 수집을 중단시키지 않습니다. 변경된 collector binary와 Node helper는 같은 bundle로 교체합니다.
 
 Channel 목록의 `UPCOMING` 행에 기계가독 `scheduled_at`이 없으면 helper가 같은 video ID의 raw `/player`를 순차 조회합니다. 목록 시각이 있으면 상세 조회는 0회이며, 누락된 고유 UPCOMING video ID당 1회, 한 channel collection당 최대 32회입니다. `LIVE`, `ENDED`는 schedule 보강 대상이 아닙니다. streams 목록에는 취소를 나타내는 구조화된 표시가 없어 helper는 `CANCELLED` 행을 만들지 않습니다. 이 횟수는 transport의 transient 재시도 전 논리 요청 수이며, `/player`의 총 transport 시도는 위 정책에 따라 각 요청당 최대 2회입니다.
 
-helper는 같은 채널·video ID의 player 예정 시각을 프로세스 메모리(`schedule-cache.mjs`, 최대 512건)에서 재사용합니다. Go는 live 요청에 lease 슬롯 시각 `scheduled_for`를 싣고, helper는 확인한 슬롯을 함께 기록합니다. 재사용한 행의 그 슬롯 시각은 collector가 payload 밖 관측 행의 `schedule_observed_at`(video ID별 시각)에 싣습니다. 그래서 재사용 시각만 다른 live snapshot도 같은 payload 행을 공유합니다. API reducer는 이 시각으로 저장된 `schedule_observed_at`과 비교하므로, 다른 AP나 provider가 그 뒤에 관측한 새 일정을 옛 일정으로 되돌리지 않습니다. 재사용 행이 더 늦은 슬롯으로 상태 시계를 먼저 올린 뒤 앞 슬롯의 실제 확인이 늦게 도착해도, reducer는 그 관측의 상태는 버리되 일정은 확인 시각으로 비교해 반영합니다.
+helper는 같은 채널·video ID의 player 예정 시각을 프로세스 메모리(`schedule-cache.mjs`, 최대 512건)에서 재사용합니다. collector는 live 요청에 lease 슬롯 시각 `scheduled_for`를 싣고, helper는 확인한 슬롯을 함께 기록합니다. 재사용한 행의 그 슬롯 시각은 collector가 payload 밖 관측 행의 `schedule_observed_at`(video ID별 시각)에 싣습니다. 그래서 재사용 시각만 다른 live snapshot도 같은 payload 행을 공유합니다. API reducer는 이 시각으로 저장된 `schedule_observed_at`과 비교하므로, 다른 AP나 provider가 그 뒤에 관측한 새 일정을 옛 일정으로 되돌리지 않습니다. 재사용 행이 더 늦은 슬롯으로 상태 시계를 먼저 올린 뒤 앞 슬롯의 실제 확인이 늦게 도착해도, reducer는 그 관측의 상태는 버리되 일정은 확인 시각으로 비교해 반영합니다.
 
 재사용 조건은 다음과 같습니다.
 - 목록이 그 영상을 여전히 시각 없는 `UPCOMING`으로 보이고, 더 앞선 슬롯에서 확인한 값만 재사용합니다.
@@ -193,11 +193,11 @@ helper는 같은 채널·video ID의 player 예정 시각을 프로세스 메모
 - 배포는 hololive-api(shared 계약 포함)를 먼저 하고, collector를 나중에 합니다.
 - 롤백은 collector를 먼저 되돌린 뒤 API를 되돌립니다. API를 되돌리기 전에, 새 collector가 발행한 live snapshot이 모두 claim되어 처리됐는지(미처리 0) 확인합니다. 남은 관측은 옛 API가 dead letter 처리합니다.
 
-로컬 adapter는 응답 성공 상태, 요청과 정확히 같은 `videoDetails.videoId`, 존재하는 live/upcoming boolean을 검증합니다. 예정 시각은 RFC3339 `microformat.playerMicroformatRenderer.liveBroadcastDetails.startTimestamp`를 우선 사용하고, 이 값이 없으면 동일 video ID의 `playabilityStatus.liveStreamability.liveStreamabilityRenderer.offlineSlate.liveStreamOfflineSlateRenderer.scheduledStartTime` epoch seconds를 사용합니다. 두 값이 모두 있으면 같은 시각이어야 합니다. 표시 문자열은 사용하지 않습니다. Content 목록은 helper 내부에서 player를 추가 호출하지 않습니다. Go content runner가 별도로 제한된 video-live-check RPC를 호출하여 `isUpcoming=true`, `isLiveContent=false`와 검증된 예정 시각을 신규 최초공개 근거로 사용합니다.
+로컬 adapter는 응답 성공 상태, 요청과 정확히 같은 `videoDetails.videoId`, 존재하는 live/upcoming boolean을 검증합니다. 예정 시각은 RFC3339 `microformat.playerMicroformatRenderer.liveBroadcastDetails.startTimestamp`를 우선 사용하고, 이 값이 없으면 동일 video ID의 `playabilityStatus.liveStreamability.liveStreamabilityRenderer.offlineSlate.liveStreamOfflineSlateRenderer.scheduledStartTime` epoch seconds를 사용합니다. 두 값이 모두 있으면 같은 시각이어야 합니다. 표시 문자열은 사용하지 않습니다. Content 목록은 helper 내부에서 player를 추가 호출하지 않습니다. collector의 content runner(`hololive/hololive-collector/src/youtubejscollector/content.rs`)가 별도로 제한된 video-live-check RPC를 호출하여 `isUpcoming=true`, `isLiveContent=false`와 검증된 예정 시각을 신규 최초공개 근거로 사용합니다.
 
 접근 제한 예외는 `UNPLAYABLE`과 `errorScreen.playerLegacyDesktopYpcOfferRenderer`, 정확한 video ID, `isUpcoming=true`, `isLiveContent=true`가 확인되며 두 예정 시각이 모두 없는 경우에만 적용합니다. 해당 행은 `unavailable_live_sessions`의 ID·채널·`access_restricted` 사유로 분리하고 helper가 `youtubejs_live_schedule_unavailable` WARN에 공개 식별자와 사유를 기록합니다. 번역된 가입 안내문으로 분류하지 않습니다. 멤버십 영상에도 기계가독 시각이 있으면 정상 수집합니다.
 
-제한 목록은 중복·정상 sessions와의 중첩·다른 채널·미지 사유를 거부하며 최대 32개입니다. Go adapter는 유효 sessions만 `PARTIAL` live observation으로 발행하고 해당 poll을 완료합니다. 제한 행만 남은 빈 sessions도 PARTIAL입니다. 다음 기존 poll에서 다시 관측하며 추가 재시도·별도 provider·과거 시각 재사용을 하지 않습니다. 제한 영상의 canonical 상태와 마지막 확인 시각은 갱신하지 않습니다. PARTIAL의 부재는 종료·취소 근거가 아니며 개별 영상의 명시적 종료는 기존 consumer 규칙으로 처리합니다.
+제한 목록은 중복·정상 sessions와의 중첩·다른 채널·미지 사유를 거부하며 최대 32개입니다. collector의 channel adapter(`hololive/hololive-collector/src/youtubejscollector/channel.rs`)는 유효 sessions만 `PARTIAL` live observation으로 발행하고 해당 poll을 완료합니다. 제한 행만 남은 빈 sessions도 PARTIAL입니다. 다음 기존 poll에서 다시 관측하며 추가 재시도·별도 provider·과거 시각 재사용을 하지 않습니다. 제한 영상의 canonical 상태와 마지막 확인 시각은 갱신하지 않습니다. PARTIAL의 부재는 종료·취소 근거가 아니며 개별 영상의 명시적 종료는 기존 consumer 규칙으로 처리합니다.
 
 `youtube_collection_completeness_total{provider="youtubejs",kind="live_snapshot",completeness="PARTIAL"}`와 위 WARN을 함께 확인합니다. poll 성공·readiness·freshness는 모든 영상의 일정 확보를 뜻하지 않습니다. helper WARN은 원천 관측 기록이며 실제 발행 여부는 observation publish 결과로 확인합니다. Collector 팀이 이 예외를 소유하며 renderer 변경 또는 다른 접근 제한의 독립 재현 근거가 생기면 범위를 재검토합니다.
 
@@ -404,7 +404,7 @@ Config and topology rollback is an exact repository revision. Restore the follow
 단, migration 259/260 적용 뒤에는 위 [membership·novelty 전환 경계](#collection-membershipvideo-novelty-cutover)가 우선합니다. 구 image만의 자동 복원은 새 lock/contract와 호환되지 않습니다.
 
 ```text
-collector Go binary/image
+collector binary/image
 bundled Node helper/package-lock
 Quadlet units (central c, iris-seoul b)
 host-native env generator/wrapper

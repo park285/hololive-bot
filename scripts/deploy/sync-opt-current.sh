@@ -176,8 +176,8 @@ if [[ -n "$source_base" ]]; then
     read -r old_mode new_mode old_blob new_blob status <<<"${header#:}"
     [[ "$status" == M && "$old_mode" == "$new_mode" && "$old_mode" =~ ^100(644|755)$ ]] || die "source-only requires regular-file modifications"
     case "$path" in
-      hololive/*/scripts/*|hololive/*/internal/migrationrunner/*|scripts/ci/postgres-capacity-policy.tsv) die "protected source path: $path" ;;
-      README.md|CHANGELOG.md|VERSION|go.work|go.work.sum|.github/workflows/*.yml|docs/*|deploy/compose/README.md|hololive/*|scripts/README.md|scripts/ci/*|scripts/deploy/sync-opt-current.sh|scripts/scripttest/syncopt/*) ;;
+      hololive/*/scripts/*|hololive/hololive-api/src/migration_runner/*|scripts/ci/postgres-capacity-policy.tsv) die "protected source path: $path" ;;
+      README.md|CHANGELOG.md|VERSION|.github/workflows/*.yml|docs/*|deploy/compose/README.md|hololive/*|scripts/README.md|scripts/ci/*|scripts/deploy/sync-opt-current.sh|scripts/scripttest/syncopt/*) ;;
       *) die "unapproved source-only path: $path" ;;
     esac
     live="$OPT_CURRENT/$path"
@@ -200,7 +200,7 @@ programs = [
     *("scripts/deploy/lib/" + name for name in (
         "worker-profile-pair.py", "systemd-stop-guard.py", "writer-drain-guard.py", "admin-bind.sh",
         "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh")),
-    "hololive/hololive-api/cmd/db-migrate/queries/bootstrap_writer_admission.sql",
+    "hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql",
 ]
 slot_table = ("collector-slots.sh", "collector-slots.tsv")
 files = {root / path for path in programs}

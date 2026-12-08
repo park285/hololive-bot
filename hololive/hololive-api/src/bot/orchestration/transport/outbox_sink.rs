@@ -12,13 +12,10 @@ use super::stored_reply::{StoredReply, StoredReplyKind};
 use crate::bot::durability::{
     Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
 };
-use crate::bot::formatter::Formatter;
-use crate::bot::handlers::{ImageOptions, ReplySink, SendError, TextFile};
-use crate::bot::messaging::ErrorKey;
+use crate::bot::handlers::{ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile};
 
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
-const MAX_TRACKED_IDENTITIES: usize = 512;
 
 pub trait ReplyOutboxWriter: Send + Sync {
     fn record_reply(
@@ -33,6 +30,54 @@ impl ReplyOutboxWriter for ReplyOutboxRepository {
         entry: &ReplyOutboxEntry,
     ) -> impl Future<Output = Result<ReplyInsertOutcome, DurabilityError>> + Send {
         self.insert(entry)
+    }
+}
+
+pub type OutboxWriteObserver =
+    Arc<dyn Fn(Result<ReplyInsertOutcome, &DurabilityError>) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ObservedReplyOutbox {
+    inner: ReplyOutboxRepository,
+    on_write: Option<OutboxWriteObserver>,
+}
+
+impl ObservedReplyOutbox {
+    pub const fn new(inner: ReplyOutboxRepository) -> Self {
+        Self {
+            inner,
+            on_write: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_observer(inner: ReplyOutboxRepository, observer: OutboxWriteObserver) -> Self {
+        Self {
+            inner,
+            on_write: Some(observer),
+        }
+    }
+}
+
+impl From<ReplyOutboxRepository> for ObservedReplyOutbox {
+    fn from(inner: ReplyOutboxRepository) -> Self {
+        Self::new(inner)
+    }
+}
+
+impl ReplyOutboxWriter for ObservedReplyOutbox {
+    async fn record_reply(
+        &self,
+        entry: &ReplyOutboxEntry,
+    ) -> Result<ReplyInsertOutcome, DurabilityError> {
+        let outcome = self.inner.insert(entry).await;
+        if let Some(observer) = &self.on_write {
+            match &outcome {
+                Ok(inserted) => observer(Ok(*inserted)),
+                Err(error) => observer(Err(error)),
+            }
+        }
+        outcome
     }
 }
 
@@ -182,7 +227,7 @@ where
         let write = tokio::time::timeout(COMMAND_TIMEOUT, self.writer.record_reply(&entry)).await;
         match write {
             Ok(Ok(ReplyInsertOutcome::Inserted | ReplyInsertOutcome::AlreadyRecorded)) => Ok(()),
-            Ok(Ok(ReplyInsertOutcome::PayloadDiverged)) => Err(SendError::OutcomeUnknown(
+            Ok(Ok(ReplyInsertOutcome::PayloadDiverged)) => Err(SendError::Diverged(
                 "reply staging failed: payload diverged".to_owned(),
             )),
             Ok(Err(error)) => Err(SendError::OutcomeUnknown(format!(
@@ -193,28 +238,6 @@ where
             )),
         }
     }
-}
-
-pub async fn send_formatter_error<W, L>(
-    transport: &OutboxTransport<W, L>,
-    formatter: &Formatter,
-    spec: EmissionSpec<'_>,
-    key: ErrorKey,
-) -> Result<(), SendError>
-where
-    W: ReplyOutboxWriter,
-    L: RoomChatLookup,
-{
-    let text = formatter.resolve_error(key);
-    if text.is_empty() {
-        return Err(SendError::Failed(format!(
-            "send error message: message_strings error/{} has no text",
-            key.as_str()
-        )));
-    }
-    let mut spec = spec;
-    spec.reply.message = text.to_owned();
-    transport.stage_text(spec).await
 }
 
 #[derive(Default)]
@@ -228,9 +251,6 @@ impl OrdinalTracker {
             .per_identity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !map.contains_key(identity) && map.len() >= MAX_TRACKED_IDENTITIES {
-            map.clear();
-        }
         let entry = map.entry(identity.to_owned()).or_insert(0);
         let ordinal = *entry;
         *entry += 1;
@@ -356,17 +376,38 @@ where
 
 pub struct NoticeReplySink<W, L> {
     transport: Arc<OutboxTransport<W, L>>,
-    ordinals: OrdinalTracker,
 }
 
 impl<W, L> NoticeReplySink<W, L> {
-    pub fn new(transport: Arc<OutboxTransport<W, L>>) -> Self {
-        Self {
-            transport,
+    pub const fn new(transport: Arc<OutboxTransport<W, L>>) -> Self {
+        Self { transport }
+    }
+}
+
+impl<W, L> ScopedReplySink for NoticeReplySink<W, L>
+where
+    W: ReplyOutboxWriter,
+    L: RoomChatLookup,
+{
+    type Scope<'a>
+        = NoticeReplyScope<'a, W, L>
+    where
+        Self: 'a;
+
+    fn delivery_scope(&self) -> Self::Scope<'_> {
+        NoticeReplyScope {
+            transport: &self.transport,
             ordinals: OrdinalTracker::default(),
         }
     }
+}
 
+pub struct NoticeReplyScope<'a, W, L> {
+    transport: &'a OutboxTransport<W, L>,
+    ordinals: OrdinalTracker,
+}
+
+impl<W, L> NoticeReplyScope<'_, W, L> {
     fn require_identity<'b>(
         &self,
         reply_identity: Option<&'b str>,
@@ -379,7 +420,7 @@ impl<W, L> NoticeReplySink<W, L> {
     }
 }
 
-impl<W, L> ReplySink for NoticeReplySink<W, L>
+impl<W, L> ReplySink for NoticeReplyScope<'_, W, L>
 where
     W: ReplyOutboxWriter,
     L: RoomChatLookup,

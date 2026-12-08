@@ -1,4 +1,4 @@
-use hololive_shared::failure::{Failure, render};
+use hololive_shared::failure::Failure;
 
 use super::super::check::{
     CheckError, RowChecker, cap_warnings, validate_translated, verified_terms,
@@ -18,7 +18,6 @@ use crate::scheduleposter::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Report {
     pub translated: usize,
-    pub failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,31 +133,13 @@ impl Shared {
             .await
             .map_err(|e| ChangeError::failed("load schedule poster translation memo", e))?;
         let refs = (terms.as_slice(), memo.body.as_str());
-        match self.translate_lines(work, (&lines, changes), refs).await {
-            Ok(filled) => Ok((
-                filled,
-                Report {
-                    translated: lines.len(),
-                    failed: false,
-                },
-            )),
-            Err(error @ ChangeError::ServiceFailed(_)) => Err(error),
-            Err(error) => {
-                tracing::warn!(
-                    post_id = case.post.id,
-                    poster_id = case.schedule.poster_id,
-                    error = %render(&error),
-                    "Schedule poster change translation failed"
-                );
-                Ok((
-                    changes.to_vec(),
-                    Report {
-                        translated: 0,
-                        failed: true,
-                    },
-                ))
-            }
-        }
+        let filled = self.translate_lines(work, (&lines, changes), refs).await?;
+        Ok((
+            filled,
+            Report {
+                translated: lines.len(),
+            },
+        ))
     }
 
     async fn translate_lines(
@@ -168,8 +149,9 @@ impl Shared {
         (terms, memo): (&[Term], &str),
     ) -> Result<Vec<Change>, ChangeError> {
         let (case, members, deadline) = (work.case, work.members, work.deadline);
-        let owner = poster_owner(&case.target.channel_id, members)
-            .ok_or_else(|| ChangeError::Failed(Failure::new("poster owner is not in members")))?;
+        let owner = poster_owner(&case.target.channel_id, members).ok_or_else(|| {
+            ChangeError::OutcomeUnknown(Failure::new("poster owner is not in members"))
+        })?;
         let rows: Vec<ExtractedRow> = lines.iter().map(|line| line.row.clone()).collect();
         let named = name_table_members(members);
         let prompt = build_translate_prompt(&TranslateInput {
@@ -205,7 +187,7 @@ impl Shared {
             if service {
                 ChangeError::ServiceFailed(wrapped)
             } else {
-                ChangeError::Failed(wrapped)
+                ChangeError::OutcomeUnknown(wrapped)
             }
         })
     }

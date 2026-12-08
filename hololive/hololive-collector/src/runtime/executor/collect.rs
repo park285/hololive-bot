@@ -1,7 +1,8 @@
+use std::future::Future;
 use std::sync::Arc;
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, sleep_until, timeout_at};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -11,38 +12,40 @@ use crate::collection::{CollectResult, RunInput, RunPlan};
 use crate::joblease::JobLease;
 use crate::runtime::{LeasePhase, Registered, RunError, validate_result};
 
+const JOB_DEADLINE: &str = "collection job deadline exceeded";
+
 impl Executor {
     pub(super) async fn collect_and_publish(
         &self,
         acquired: &Acquired,
         child: &CancellationToken,
     ) -> Result<(), RunError> {
-        let work = self.collect_and_commit(&acquired.registered, &acquired.lease);
-        tokio::select! {
-            biased;
-            () = child.cancelled() => Err(RunError::Cancelled),
-            outcome = timeout_at(acquired.deadline, work) => {
-                outcome.unwrap_or_else(|_| Err(RunError::Collect(timed_out("collection job deadline exceeded"))))
-            }
-        }
-    }
-
-    async fn collect_and_commit(
-        &self,
-        registered: &Registered,
-        lease: &JobLease,
-    ) -> Result<(), RunError> {
+        let registered = &acquired.registered;
+        let lease = &acquired.lease;
+        let deadline = acquired.deadline;
         let (input, result) = {
-            let _admitted = self
-                .gates
-                .admit(registered.job().provider(), self.settings.admission_timeout)
-                .await
-                .map_err(RunError::Collect)?;
-            let input = self.build_input(registered, lease).await?;
-            collect(registered, input).await?
+            let _admitted = bounded(child, deadline, async {
+                self.gates
+                    .admit(registered.job().provider(), self.settings.admission_timeout)
+                    .await
+                    .map_err(RunError::Collect)
+            })
+            .await?;
+            let input = bounded(
+                child,
+                deadline,
+                Box::pin(self.build_input(registered, lease)),
+            )
+            .await?;
+            collect(registered, input, child, deadline).await?
         };
         validate_result(&input, &result).map_err(RunError::Validation)?;
-        self.commit(registered.job(), lease, &result).await
+        bounded(
+            child,
+            deadline,
+            Box::pin(self.commit(registered.job(), lease, &result)),
+        )
+        .await
     }
 
     async fn build_input(
@@ -75,23 +78,50 @@ impl Executor {
     }
 }
 
+async fn bounded<T>(
+    child: &CancellationToken,
+    deadline: Instant,
+    work: impl Future<Output = Result<T, RunError>>,
+) -> Result<T, RunError> {
+    tokio::select! {
+        biased;
+        () = child.cancelled() => Err(RunError::Cancelled),
+        outcome = timeout_at(deadline, work) => {
+            outcome.unwrap_or_else(|_| Err(RunError::Collect(timed_out(JOB_DEADLINE))))
+        }
+    }
+}
+
 async fn collect(
     registered: &Registered,
     input: RunInput,
+    child: &CancellationToken,
+    job_deadline: Instant,
 ) -> Result<(Arc<RunInput>, CollectResult), RunError> {
     let deadline = Instant::now() + registered.profile().collect_timeout();
     let input = Arc::new(input.with_deadline(deadline));
     let runner = Arc::clone(registered.runner());
     let task_input = Arc::clone(&input);
-    let task = AbortOnDropHandle::new(tokio::spawn(
-        async move { runner.collect(&task_input).await },
-    ));
-    match timeout_at(deadline, task).await {
-        Err(_) => Err(RunError::Collect(timed_out("collect deadline exceeded"))),
-        Ok(Err(_)) => Err(RunError::Panicked),
-        Ok(Ok(Err(error))) => Err(RunError::Collect(error)),
-        Ok(Ok(Ok(result))) => Ok((input, result)),
-    }
+    let mut task =
+        AbortOnDropHandle::new(tokio::spawn(
+            async move { runner.collect(&task_input).await },
+        ));
+    let stopped = tokio::select! {
+        biased;
+        () = child.cancelled() => RunError::Cancelled,
+        joined = &mut task => {
+            return match joined {
+                Err(_) => Err(RunError::Panicked),
+                Ok(Err(error)) => Err(RunError::Collect(error)),
+                Ok(Ok(result)) => Ok((input, result)),
+            };
+        }
+        () = sleep_until(job_deadline) => RunError::Collect(timed_out(JOB_DEADLINE)),
+        () = sleep_until(deadline) => RunError::Collect(timed_out("collect deadline exceeded")),
+    };
+    task.abort();
+    drop(task.await);
+    Err(stopped)
 }
 
 fn timed_out(message: &str) -> CollectError {

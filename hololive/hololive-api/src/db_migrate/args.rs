@@ -1,4 +1,3 @@
-use std::fmt;
 use std::time::Duration;
 
 use hololive_process::goflag::{self, FlagError, Kind};
@@ -19,44 +18,27 @@ pub struct Invocation {
     pub statement_timeout: Duration,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ArgsError {
+    #[error("flag: help requested")]
     Help,
+    #[error("bad flag syntax: {0}")]
     BadSyntax(String),
+    #[error("specify --schema-only, --check, or --initialize")]
     DeploymentOnly,
+    #[error("flag provided but not defined: -{0}")]
     UnknownFlag(String),
+    #[error("flag needs an argument: -{0}")]
     MissingValue(String),
+    #[error("{}", bad_value_message(flag, value))]
     BadValue { flag: String, value: String },
+    #[error("unexpected positional argument")]
     Positional,
+    #[error("select a single migration or login-role operation")]
     MultipleModes,
+    #[error("statement-timeout must be between 0 and 10m0s")]
     StatementTimeout,
 }
-
-impl fmt::Display for ArgsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Help => f.write_str("flag: help requested"),
-            Self::BadSyntax(arg) => write!(f, "bad flag syntax: {arg}"),
-            Self::DeploymentOnly => f.write_str("specify --schema-only, --check, or --initialize"),
-            Self::UnknownFlag(flag) => write!(f, "flag provided but not defined: -{flag}"),
-            Self::MissingValue(flag) => write!(f, "flag needs an argument: -{flag}"),
-            Self::BadValue { flag, value } if flag == "statement-timeout" => {
-                write!(f, "invalid value {value:?} for flag -{flag}: parse error")
-            }
-            Self::BadValue { flag, value } => {
-                write!(
-                    f,
-                    "invalid boolean value {value:?} for -{flag}: parse error"
-                )
-            }
-            Self::Positional => f.write_str("unexpected positional argument"),
-            Self::MultipleModes => f.write_str("select a single migration or login-role operation"),
-            Self::StatementTimeout => f.write_str("statement-timeout must be between 0 and 10m0s"),
-        }
-    }
-}
-
-impl std::error::Error for ArgsError {}
 
 impl ArgsError {
     pub const fn is_usage(&self) -> bool {
@@ -147,6 +129,14 @@ impl Flags {
             mode,
             statement_timeout,
         })
+    }
+}
+
+fn bad_value_message(flag: &str, value: &str) -> String {
+    if flag == "statement-timeout" {
+        format!("invalid value {value:?} for flag -{flag}: parse error")
+    } else {
+        format!("invalid boolean value {value:?} for -{flag}: parse error")
     }
 }
 

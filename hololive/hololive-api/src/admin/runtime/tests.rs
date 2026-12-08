@@ -1,0 +1,210 @@
+use std::collections::HashMap;
+use std::fs;
+use std::sync::{Arc, Mutex};
+
+use envutil::Env;
+use hololive_shared::exposition::Sources;
+use hololive_shared::health::Health;
+use hololive_shared::holodex;
+use hololive_shared::secret::Secret;
+use hololive_shared::valkey::Valkey;
+use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, KeyUsagePurpose};
+use tokio::sync::{Notify, watch};
+
+use crate::acl::Acl;
+use crate::admin::photosync::{Photos, PhotosUpdated, Service};
+use crate::config::load_admin_plane_runtime;
+use crate::officialidentity::Directory;
+use crate::scheduleposter::ChangeTarget;
+
+use super::foundation::{build_alarm_provider, build_settings, load_x_spaces};
+use super::posters::{build_schedule_poster_service, map_change_target};
+use super::tasks::AdminPhotosUpdated;
+use super::{AdminPlane, CardDataChange, Dependencies};
+
+fn sample_admin_config(dir: &tempfile::TempDir) -> crate::config::AdminPlaneConfig {
+    let settings_dir = dir.path().to_string_lossy().into_owned();
+    let env = Env::from_pairs([
+        ("APP_ENV", "development"),
+        ("SERVER_PORT", "30006"),
+        ("HOLOLIVE_H3_ADDR", ":30006"),
+        ("HOLOLIVE_H3_CERT_FILE", "/tmp/cert.pem"),
+        ("HOLOLIVE_H3_KEY_FILE", "/tmp/key.pem"),
+        ("SETTINGS_DIR", settings_dir.as_str()),
+        ("ALARM_INTERNAL_URL", "https://127.0.0.1:30007"),
+        ("API_SECRET_KEY", "secret-key"),
+    ]);
+    load_admin_plane_runtime(&env).expect("load sample admin config")
+}
+
+#[test]
+fn build_alarm_provider_requires_alarm_url() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = sample_admin_config(&dir);
+    cfg.alarm_service_url.clear();
+    let err = build_alarm_provider(&cfg).expect_err("blank alarm url must fail");
+    assert!(err.to_string().contains("ALARM_INTERNAL_URL"));
+}
+
+#[test]
+fn build_settings_rejects_malformed_json_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let cfg = sample_admin_config(&dir);
+    fs::write(&cfg.settings_file_path, "{bad-json").expect("write malformed settings");
+    assert!(build_settings(&cfg).is_err());
+}
+
+#[test]
+fn map_change_target_preserves_variants() {
+    assert_eq!(map_change_target(ChangeTarget::All), CardDataChange::all());
+    assert_eq!(
+        map_change_target(ChangeTarget::Channel("UC1".to_owned())),
+        CardDataChange::schedule("UC1".to_owned(), 0)
+    );
+    assert_eq!(
+        map_change_target(ChangeTarget::Member(42)),
+        CardDataChange::schedule(String::new(), 42)
+    );
+}
+
+#[tokio::test]
+async fn x_spaces_empty_and_schedule_poster_disabled_short_circuit_without_adc() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = sample_admin_config(&dir);
+    cfg.schedule_poster_config_file.clear();
+
+    let db = hololive_dbtest::TestDatabase::new().await;
+    let pool = db.open_role_pool("hololive_runtime").await;
+    assert!(
+        load_x_spaces(pool.clone(), "  ")
+            .expect("disabled xspaces")
+            .is_none()
+    );
+
+    let store = crate::scheduleposter::Store::new(pool);
+    let (_tx, rx) = watch::channel(None);
+    let empty_env = Env::default();
+    let service = build_schedule_poster_service(&cfg, &empty_env, store, rx)
+        .expect("disabled poster ignores missing GOOGLE_APPLICATION_CREDENTIALS");
+    assert!(service.is_none());
+}
+
+async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {
+    let db = hololive_dbtest::TestDatabase::new().await;
+    let pool = db.open_role_pool("hololive_runtime").await;
+    let valkey = Valkey::connect(&hololive_shared::testvalkey::config(11))
+        .await
+        .expect("valkey");
+    let acl = Arc::new(
+        Acl::load(
+            pool.clone(),
+            &crate::acl::Settings::from_env(&Env::from_pairs([("KAKAO_ROOMS", "1001")]))
+                .expect("acl settings"),
+        )
+        .await
+        .expect("acl"),
+    );
+    let tls = holodex::platform_tls().expect("tls");
+    let mut holodex_cfg = holodex::Config::default();
+    holodex_cfg.distributed.enabled = false;
+    let client = Arc::new(
+        holodex::Client::new(holodex_cfg, &Secret::new("holodex-key"), tls, None)
+            .expect("holodex client"),
+    );
+    let deps = Dependencies {
+        pool,
+        valkey,
+        acl,
+        holodex: Arc::new(holodex::Provider::new(client, 2)),
+        iris_rooms: None,
+        health: Arc::new(Health::new("test")),
+        on_card_data_changed: None,
+    };
+    (db, deps)
+}
+
+fn internal_ca_file(dir: &tempfile::TempDir) -> String {
+    let key = KeyPair::generate().expect("ca key");
+    let mut params = CertificateParams::new(Vec::<String>::new()).expect("ca params");
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+    let path = dir.path().join("internal-ca.crt");
+    fs::write(&path, params.self_signed(&key).expect("ca").pem()).expect("write ca");
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn admin_plane_requires_non_blank_api_secret_key() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = sample_admin_config(&dir);
+    cfg.server.api_key = Secret::new("  ");
+    let (_db, deps) = admin_dependencies().await;
+    let res = AdminPlane::build(&cfg, &Env::default(), deps).await;
+    let Err(err) = res else {
+        panic!("blank API_SECRET_KEY must be rejected");
+    };
+    assert!(err.to_string().contains("API_SECRET_KEY"));
+}
+
+#[tokio::test]
+async fn admin_plane_metrics_join_the_process_exposition() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = sample_admin_config(&dir);
+    cfg.internal_h3.ca_cert_file = internal_ca_file(&dir);
+    "alarm.internal".clone_into(&mut cfg.internal_h3.server_name);
+    let (_db, deps) = admin_dependencies().await;
+    let plane = AdminPlane::build(&cfg, &Env::default(), deps)
+        .await
+        .expect("admin plane");
+    let sources = Sources {
+        extra: vec![plane.metrics_gatherer()],
+        ..Sources::default()
+    };
+    let rendered = String::from_utf8(sources.collect().await.render()).expect("utf-8");
+    assert!(
+        rendered.contains("hololive_admin_rate_limit_check_failures_total 0\n"),
+        "{rendered}"
+    );
+}
+
+#[tokio::test]
+async fn photo_sync_arc_photos_and_dual_hook() {
+    struct StubPhotos;
+    impl Photos for StubPhotos {
+        fn channel_photos(
+            &self,
+        ) -> impl Future<Output = Result<HashMap<String, String>, holodex::Error>> + Send {
+            std::future::ready(Ok(HashMap::new()))
+        }
+    }
+    let arc_provider = Arc::new(StubPhotos);
+    assert!(
+        arc_provider
+            .channel_photos()
+            .await
+            .expect("arc photos")
+            .is_empty()
+    );
+
+    let db = hololive_dbtest::TestDatabase::new().await;
+    let pool = db.open_role_pool("hololive_runtime").await;
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let recorded_cb = Arc::clone(&recorded);
+    let hook = AdminPhotosUpdated {
+        directory: Arc::new(Directory::new(pool.clone())),
+        roster_notify: Arc::new(Notify::new()),
+        on_card_data_changed: Some(Arc::new(move |change| {
+            recorded_cb.lock().expect("lock").push(change);
+        })),
+    };
+    hook.photos_updated(&["UC123".to_owned()]).await;
+    let _svc = Service::new(
+        arc_provider,
+        crate::admin::photosync::Repository::new(pool),
+        hook,
+    );
+    assert_eq!(
+        *recorded.lock().expect("lock"),
+        vec![CardDataChange::profile_channels(vec!["UC123".to_owned()])]
+    );
+}

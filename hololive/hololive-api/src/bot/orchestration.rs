@@ -35,14 +35,14 @@ use router::{
 };
 pub use shared_adapters::Shared;
 use transport::{
-    NoticeReplySink, OutboxTransport, ReplyOutboxWriter, RequestReplySink, RoomChatHint,
-    RoomChatLookup,
+    NoticeReplySink, ObservedReplyOutbox, OutboxTransport, ReplyOutboxWriter, RequestReplySink,
+    RoomChatHint, RoomChatLookup,
 };
 
 use crate::acl;
 use crate::alarmhttp;
 use crate::bot::collabmembers;
-use crate::bot::durability::{self, ReplyOutboxRepository};
+use crate::bot::durability;
 use crate::bot::formatter::Formatter;
 use crate::bot::handlers::{
     FallbackMetrics, LiveRoomLister, MemberLookup, NoticeDeps, PgBroadcastHistoryStore,
@@ -115,7 +115,7 @@ pub struct BotConfig {
 pub struct BotDependencies {
     pub config: BotConfig,
     pub iris_client: Arc<IrisClient>,
-    pub reply_outbox: ReplyOutboxRepository,
+    pub reply_outbox: ObservedReplyOutbox,
     pub adapter: Adapter,
     pub formatter: Arc<Formatter>,
     pub message_strings: Arc<MessageStrings>,
@@ -147,7 +147,7 @@ impl CommandRuntime for ProdRuntime {
 }
 
 impl BotInfra for ProdRuntime {
-    type Outbox = ReplyOutboxRepository;
+    type Outbox = ObservedReplyOutbox;
     type RoomChat = Shared<kakaoroom::Catalog<IrisClient>>;
     type Access = Shared<acl::Acl>;
     type Observer = Shared<kakaoroom::Catalog<IrisClient>>;
@@ -431,9 +431,11 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
                 error = %send_err,
                 "failed to send command error response"
             );
-            return ProcessError::OutcomeUnknown(format!(
-                "{error}; error response failed: {send_err}"
-            ));
+            if send_err.is_outcome_unknown() {
+                return ProcessError::OutcomeUnknown(format!(
+                    "{error}; error response failed: {send_err}"
+                ));
+            }
         }
         ProcessError::CommandFailed(error)
     }

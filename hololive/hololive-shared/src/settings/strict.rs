@@ -27,6 +27,8 @@ pub enum EnvError {
     DurationRange(String),
     #[error("envutil: unsupported env {key} value {value:?}")]
     Choice { key: String, value: String },
+    #[error("{0} is not supported by the Rust runtime; unset it")]
+    Unsupported(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +129,17 @@ impl<'a> Strict<'a> {
             },
         );
         self.keep(value)
+    }
+
+    pub fn unsupported(&mut self, key: &str) {
+        let value = read_optional_string(self.env, key, "").and_then(|text| {
+            if text.trim().is_empty() {
+                Ok(())
+            } else {
+                Err(EnvError::Unsupported(key.to_owned()))
+            }
+        });
+        self.keep(value);
     }
 
     pub fn int(&mut self, key: &str, default: i64) -> i64 {

@@ -414,29 +414,6 @@ impl Renderer {
         collect_orbit_pages(slots)
     }
 
-    #[cfg(test)]
-    fn paint_orbit(&self, card: &Card, format: Format) -> Result<Vec<Image>, RenderError> {
-        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
-        let OrbitJob { view, pages, bg } = self.prepare_orbit(card, format, &fonts)?;
-        let (w, h) = format.size();
-        let total = pages.len();
-        let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
-        let assets = orbit::PageAssets::new(&c, bg, &view);
-        let mut out = Vec::with_capacity(total);
-        for (i, page) in pages.iter().enumerate() {
-            if i > 0 {
-                c.img.pix.fill(0);
-            }
-            let no = orbit::PageNo {
-                number: i + 1,
-                pages: total,
-            };
-            orbit::paint_page(&mut c, &assets, &view, (page, no));
-            out.push(c.downscale(w, h));
-        }
-        Ok(out)
-    }
-
     fn paint_classic(&self, card: &Card, format: Format) -> Result<Image, RenderError> {
         let (w, h) = format.size();
         let theme = classic_theme(card, format)?;

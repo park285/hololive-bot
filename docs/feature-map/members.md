@@ -10,7 +10,7 @@
 
 - `!프로필 미코` (`profile`, `정보`, `info`); 인자 없는 `!멤버`, `!member`도 이 경로다. 이름이 붙은 `!멤버 미코`는 [일정 명령](streams.md)이 앞선다.
 - `/api/holo` 아래 `GET /members`, `POST /members`, `POST`·`DELETE /members/:id/aliases`, `PATCH /members/:id/graduation`, `/channel`, `/name`(모두 같은 멤버 ID 접두사).
-- 관리자 photo sync가 켜진 경우 공급자에서 사진을 동기화한다. 조회·수정 등록은 `internal/planes/admin/internal/httpapi/routes.go`가 소유한다.
+- 관리자 photo sync가 켜진 경우 공급자에서 사진을 동기화한다. 조회·수정 등록은 `hololive/hololive-api/src/admin/api/router.rs`가 소유한다.
 
 ## hololive-runtime.sh로 구동
 

@@ -150,7 +150,7 @@ write_host_env() {
     printf 'HOLOLIVE_H3_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n'
     printf 'HOLOLIVE_H3_KEY_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.key\n'
     printf 'HOLOLIVE_METRICS_ADDR=%s:30096\n' "$AP_SSH_HOST"
-    printf 'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n'
+    printf 'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem\n'
     printf 'HEALTHCHECK_SERVER_NAME=127.0.0.1\n'
     printf 'YOUTUBEJS_NODE=/usr/bin/node\n'
     printf 'YOUTUBEJS_SCRIPT=%s/current/youtubejs/src/server.mjs\n' "$slot_root"

@@ -215,4 +215,28 @@ fn host_suffixes_allow_matching_subdomains_only() {
     ));
 }
 
+#[test]
+fn a_suffix_without_a_leading_dot_still_requires_a_label_boundary() {
+    let policy = Policy {
+        host_suffixes: vec!["ytimg.com".to_owned()],
+        ..Policy::default()
+    };
+    assert!(
+        policy
+            .check_str("https://i9.ytimg.com/vi/abc/default.jpg")
+            .is_ok()
+    );
+    assert!(matches!(
+        policy.check_str("https://evil-ytimg.com/vi/abc/default.jpg"),
+        Err(Error::Host(host)) if host == "evil-ytimg.com"
+    ));
+}
+
+#[test]
+fn ipv4_translated_ipv6_addresses_are_blocked() {
+    for text in ["::ffff:0:7f00:1", "::ffff:0:a00:1", "::ffff:0:808:808"] {
+        assert!(is_blocked(ip(text)), "{text}");
+    }
+}
+
 mod client;

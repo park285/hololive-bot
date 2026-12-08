@@ -92,7 +92,6 @@ fn replay_server(row: &Value) -> Value {
                 "http_transports": server.http_transports, "h3_addr": server.h3_addr,
                 "h3_cert_file": server.h3_cert_file, "h3_key_file": server.h3_key_file,
                 "short_link_addr": server.short_link_addr, "metrics_addr": server.metrics_addr,
-                "pprof_addr": server.pprof_addr,
             },
         }),
     }

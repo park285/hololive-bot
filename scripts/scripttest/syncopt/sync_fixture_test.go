@@ -120,7 +120,8 @@ var repoPaths = []string{
 	"scripts/deploy/lib/postgres-endpoint.sh", "scripts/deploy/lib/source-revision.sh",
 	"scripts/systemd/admin-dashboard-ingress-firewall.service", "scripts/systemd/admin-dashboard-ingress.nft",
 	"verification/tla/AlarmDispatchClaim/COVERAGE.md", "verification/tla/CollectionJobLease/COVERAGE.md",
-	"hololive/hololive-api/scripts/init-db", "hololive/hololive-api/cmd/db-migrate/queries/bootstrap_writer_admission.sql",
+	"hololive/hololive-api/scripts/init-db", "hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql",
+	"hololive/hololive-api/src/migration_runner/queries/lineage_head.sql",
 	"deploy", "scripts/deploy/lib/collector-slots.sh", "scripts/deploy/lib/collector-slots.tsv",
 }
 

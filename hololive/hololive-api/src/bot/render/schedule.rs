@@ -24,8 +24,6 @@ use crate::scheduleposter::PublishedSchedule;
 
 pub(super) use card::{CardInput, card};
 use flight::Flights;
-#[cfg(test)]
-pub(super) use key::go_quote;
 pub(super) use key::{Design, ScheduleKey, highlight_key};
 
 pub const FORMAT: Format = Format::Portrait3x4;
@@ -69,6 +67,7 @@ pub struct ScheduleRequest<'a> {
     pub schedule: &'a PublishedSchedule,
     pub template: Template,
     pub deadline: Option<Instant>,
+    pub variant_seed: Option<u64>,
 }
 
 pub(super) struct Inner {
@@ -171,10 +170,17 @@ impl Inner {
     ) -> Result<Vec<Bytes>, ScheduleError> {
         let member = request.member;
         let pool = schedulecard::variants(&member.channel_id, self.format, request.template);
-        let variant = self
-            .variants
-            .pick(&member.channel_id, &pool)
-            .unwrap_or_default();
+        let variant = match request.variant_seed {
+            Some(seed) if !pool.is_empty() => {
+                let len = u64::try_from(pool.len()).unwrap_or(1);
+                let index = usize::try_from(seed % len).unwrap_or(0);
+                pool[index]
+            }
+            _ => self
+                .variants
+                .pick(&member.channel_id, &pool)
+                .unwrap_or_default(),
+        };
         let mut key = ScheduleKey::new(
             member,
             request.schedule,

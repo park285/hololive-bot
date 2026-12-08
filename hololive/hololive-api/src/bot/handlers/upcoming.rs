@@ -57,13 +57,13 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
             .into_iter()
             .filter(|stream| wanted.contains(stream.channel_id.as_str()))
             .collect();
-        let Some(formatted) = self.enrich_streams(ctx, &filtered).await? else {
-            return Ok(());
-        };
         let hours = i64::from(UPCOMING_HOURS);
-        let message = if formatted.is_empty() {
+        let message = if filtered.is_empty() {
             ctx.reply().member_no_upcoming(&label, hours).await
         } else {
+            let Some(formatted) = self.enrich_streams(ctx, &filtered).await? else {
+                return Ok(());
+            };
             ctx.reply().upcoming_streams(&formatted, hours).await
         };
         ctx.send_message(&message).await?;
@@ -81,13 +81,15 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         if display_limit > 0 && raw.len() > display_limit {
             raw.truncate(display_limit);
         }
-        let Some(formatted) = self.enrich_streams(ctx, &raw).await? else {
-            return Ok(());
+        let hours = i64::from(UPCOMING_HOURS);
+        let message = if raw.is_empty() {
+            ctx.reply().upcoming_streams(&[], hours).await
+        } else {
+            let Some(formatted) = self.enrich_streams(ctx, &raw).await? else {
+                return Ok(());
+            };
+            ctx.reply().upcoming_streams(&formatted, hours).await
         };
-        let message = ctx
-            .reply()
-            .upcoming_streams(&formatted, i64::from(UPCOMING_HOURS))
-            .await;
         ctx.send_message(&message).await?;
         Ok(())
     }

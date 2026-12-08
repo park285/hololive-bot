@@ -8,7 +8,6 @@ const SCHEDULE: [&str; 4] = ["일정", "schedule", "멤버", "member"];
 const SCHEDULE_MEMBER: [&str; 2] = ["멤버", "member"];
 const SCHEDULE_POSTER: [&str; 1] = ["스케쥴"];
 const DEFAULT_SCHEDULE_DAYS: i64 = 7;
-const MAX_SCHEDULE_DAYS: i64 = 30;
 
 pub(super) fn live(command: &str, args: &[&str], raw: &str) -> Option<Parsed> {
     LIVE.contains(&command)
@@ -52,18 +51,22 @@ pub(super) fn schedule(command: &str, args: &[&str], raw: &str) -> Option<Parsed
     if !SCHEDULE.contains(&command) || (args.is_empty() && SCHEDULE_MEMBER.contains(&command)) {
         return None;
     }
-    let mut params = args
-        .first()
-        .map_or_else(Schedule::default, |member| Schedule {
-            member: (*member).to_owned(),
-            days: args
-                .get(1)
-                .and_then(|days| parse_int(days))
-                .map_or(DEFAULT_SCHEDULE_DAYS, |days| {
-                    days.clamp(1, MAX_SCHEDULE_DAYS)
-                }),
+    let mut params = if args.is_empty() {
+        Schedule::default()
+    } else {
+        let (member, days) = match args.split_last() {
+            Some((last, rest)) if !rest.is_empty() => {
+                parse_int(last.strip_suffix('일').unwrap_or(last))
+                    .map_or((args, DEFAULT_SCHEDULE_DAYS), |days| (rest, days))
+            }
+            _ => (args, DEFAULT_SCHEDULE_DAYS),
+        };
+        Schedule {
+            member: join(member),
+            days,
             raw_command: String::new(),
-        });
+        }
+    };
     command.clone_into(&mut params.raw_command);
     Some(parsed(Command::Schedule(params), raw))
 }

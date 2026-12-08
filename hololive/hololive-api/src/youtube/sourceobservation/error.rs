@@ -2,6 +2,7 @@ use std::fmt;
 
 use hololive_shared::contracts::sourceobservation::{ObservationError, ObservationKind};
 use hololive_shared::postgres;
+use hololive_shared::youtube::contentid::IdentityError;
 
 use crate::youtube::canonicalwrite::WriteError;
 use crate::youtube::reconcile::content::{CoverageError, ReduceError};
@@ -102,6 +103,8 @@ pub enum Error {
     Write(#[source] Box<WriteError>),
     #[error("reduce youtube content evidence")]
     ContentReduce(#[source] ReduceError),
+    #[error("derive canonical youtube content id")]
+    ContentId(#[source] IdentityError),
     #[error("reduce live evidence")]
     LiveReduce(#[source] live::ReduceError),
     #[error("reduce schedule evidence")]

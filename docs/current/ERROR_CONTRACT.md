@@ -8,13 +8,13 @@
 
 ### Admin API
 
-hololive-api admin plane의 `/api/holo/*` handler는 `hololive-shared/pkg/server/httpserver.RespondError`(500은 `RespondInternalError`)로 오류를 응답합니다.
+hololive-api admin plane의 `/api/holo/*` handler는 `hololive/hololive-api/src/admin/api/reply.rs`의 `error`(500은 `internal`)로 오류를 응답합니다.
 
 ```json
 {"error":"human readable message"}
 ```
 
-`error`는 사람용 문구이며 계약이 아닙니다. 호출자가 분기해야 하는 거절은 `RespondError`의 `extra`로 안정 `code` field를 같은 JSON object에 더합니다. 현재 안정 code는 방 ACL 변경의 `409 acl_mode_changed` 하나입니다. 상세는 [admin.api 계약](contracts/admin-api.md)을 따릅니다.
+`error`는 사람용 문구이며 계약이 아닙니다. 호출자가 분기해야 하는 거절은 `reply::coded`로 안정 `code` field를 같은 JSON object에 더합니다. 현재 안정 code는 방 ACL 변경의 `409 acl_mode_changed` 하나입니다. 상세는 [admin.api 계약](contracts/admin-api.md)을 따릅니다.
 
 ```json
 {"error":"ACL mode changed","code":"acl_mode_changed"}
@@ -22,7 +22,7 @@ hololive-api admin plane의 `/api/holo/*` handler는 `hololive-shared/pkg/server
 
 ### Shared Middleware
 
-`hololive-shared/pkg/server/middleware`의 API key 인증, admin plane no-route, panic 복구 응답은 `error`에 안정 code를, `message`에 사람용 문구를 둡니다. admin API와 alarm API의 인증 실패도 handler보다 먼저 이 형태로 응답합니다.
+`hololive/hololive-shared/src/httpserver/client.rs`의 API key 인증(`authorize`), `hololive/hololive-api/src/admin/api.rs`의 admin plane no-route, `hololive/hololive-shared/src/httpserver.rs`의 panic 복구 응답은 `error`에 안정 code를, `message`에 사람용 문구를 둡니다. admin API와 alarm API의 인증 실패도 handler보다 먼저 이 형태로 응답합니다.
 
 ```json
 {"error":"unauthorized","message":"API key required"}
@@ -38,7 +38,7 @@ hololive-api admin plane의 `/api/holo/*` handler는 `hololive-shared/pkg/server
 
 ### Alarm API
 
-alarm-worker의 alarm HTTP API handler는 성공과 실패 모두 `hololive-shared/pkg/contracts/alarm.Envelope` 형태로 응답합니다. 실패하면 `success`는 `false`, `error`는 안정 code, `message`는 사람용 문구입니다. code 목록은 [alarm 계약](contracts/alarm.md)의 "Error codes" 표가 소유합니다.
+alarm-worker의 alarm HTTP API handler는 성공과 실패 모두 `hololive/hololive-shared/src/contracts/alarm.rs`의 `Envelope` 형태로 응답합니다. 실패하면 `success`는 `false`, `error`는 안정 code, `message`는 사람용 문구입니다. code 목록은 [alarm 계약](contracts/alarm.md)의 "Error codes" 표가 소유합니다.
 
 ```json
 {"success":false,"error":"stable_error_code","message":"error message"}
@@ -48,13 +48,13 @@ alarm-worker의 alarm HTTP API handler는 성공과 실패 모두 `hololive-shar
 
 | HTTP status | Meaning | Example code | Client rule |
 |---:|---|---|---|
-| 400 | invalid caller request | alarm `invalid_request_body`, `invalid_host_id` | fix request; do not retry blindly |
+| 400 | invalid caller request | alarm `invalid_request` | fix request; do not retry blindly |
 | 401 | missing API key | middleware `unauthorized` | verify internal API key |
 | 403 | invalid API key | middleware `forbidden` | verify internal API key |
 | 404 | unknown route or resource not found | middleware `not_found` | map only documented stable codes |
 | 409 | in-progress/conflict | admin `code` `acl_mode_changed` | map to typed conflict when documented |
-| 500 | provider internal failure | middleware `internal_error`, alarm `alarm_add_failed` | retry/manual diagnosis |
-| 503 | dependency unavailable or auth not configured | middleware `auth_not_configured` | manual diagnosis before retry loops |
+| 500 | provider internal failure | middleware `internal_error` | retry/manual diagnosis |
+| 503 | dependency unavailable or auth not configured | middleware `auth_not_configured`, alarm `alarm_store_unavailable` | manual diagnosis before retry loops |
 
 admin handler 오류는 `acl_mode_changed`(409)를 빼면 status(400, 404, 409, 413, 415, 429, 500, 502, 503)와 관계없이 안정 code 없이 문구로만 응답합니다.
 
@@ -62,8 +62,8 @@ admin handler 오류는 `acl_mode_changed`(409)를 빼면 status(400, 404, 409, 
 
 ## Client Interpretation Rules
 
-- Clients must not parse arbitrary full error strings from `httputil.CheckStatus`.
-- Clients should unwrap with `errors.AsType[*httputil.APIError](err)` and branch on its `StatusCode` and `Code` fields.
+- Clients must not parse the rendered text of `alarmhttp::Error` (`hololive/hololive-api/src/alarmhttp.rs`).
+- Clients should match `alarmhttp::Error::Status { status, code, .. }` (`hololive/hololive-api/src/alarmhttp.rs`) and branch on its `status` and `code` fields.
 - Clients may map a specific stable body code only when the contract document lists it.
 - Status code remains the first branch key; body parsing is a secondary contract-specific step.
 - Production code must not use substring parsing for `status 404` or `status 409`.
@@ -76,5 +76,5 @@ admin handler 오류는 `acl_mode_changed`(409)를 빼면 status(400, 404, 409, 
 
 ## Known Gaps
 
-- `shared-go/pkg/httputil.APIError`는 본문의 `error`를 `Code`로, `message`를 `Message`로 읽고 admin의 `code` field는 읽지 않습니다. 그래서 admin handler 오류의 `APIError.Code`는 사람용 문구이며 분기 키로 쓸 수 없습니다.
-- `APIError`는 `request_id`와 `details`도 읽지만 현재 이 두 field를 보내는 생산자는 없습니다.
+- `hololive/hololive-api/src/alarmhttp.rs`의 `Error::Status`는 본문의 `error`만 `code`로 읽고(`status_code`) admin의 `code` field는 읽지 않습니다. 그래서 admin handler 오류의 `Error::Status`의 `code`는 사람용 문구이며 분기 키로 쓸 수 없습니다.
+- `Error::Status`는 `request_id`와 `details`를 읽지 않으며 현재 이 두 field를 보내는 생산자도 없습니다.

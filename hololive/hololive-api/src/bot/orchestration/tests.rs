@@ -2,6 +2,8 @@ mod bot;
 mod cached_calendar;
 mod ingress_admission;
 mod lifecycle_notice;
+mod lifecycle_readiness;
+mod notice_idempotency;
 mod router;
 mod support;
 mod transport;

@@ -1,13 +1,19 @@
+use std::convert::Infallible;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
+
+use bytes::Bytes;
 
 use hololive_shared::exposition::Families;
 use hololive_shared::holodex::{CoordinationError, CoordinationFuture, Decision, Limiter};
-use http::Method;
+use http::{Method, Request};
+use hyper::body::{Body, Frame};
 
 use super::super::RateLimit;
-use super::harness::{Harness, Setup};
+use super::harness::{Harness, KEY, Setup};
 
 type Seen = Arc<std::sync::Mutex<Vec<(String, i64, Duration)>>>;
 
@@ -72,6 +78,47 @@ async fn denied_requests_get_429_with_quota_and_retry_after() {
     harness.stop().await;
 }
 
+struct Stalled;
+
+impl Body for Stalled {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        Poll::Pending
+    }
+}
+
+#[tokio::test]
+async fn denied_requests_are_rejected_before_the_body_is_read() {
+    let limiter = scripted(Some(Decision {
+        allowed: false,
+        retry_after: Duration::ZERO,
+        current: 61,
+        limit: 60,
+    }));
+    let harness = Harness::with(Setup {
+        limiter,
+        ..Setup::default()
+    })
+    .await;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/holo/rooms")
+        .header("x-api-key", KEY)
+        .header("content-type", "application/json")
+        .body(Stalled)
+        .expect("request");
+    let answer = tokio::time::timeout(Duration::from_secs(5), harness.request(request))
+        .await
+        .expect("rejected without reading the body");
+    assert_eq!(answer.status, 429);
+    harness.stop().await;
+}
+
 #[tokio::test]
 async fn denied_without_wait_omits_retry_after() {
     let limiter = scripted(Some(Decision {
@@ -128,8 +175,8 @@ async fn unauthenticated_and_redirected_requests_skip_the_limiter() {
     .await;
     let unauthenticated = harness
         .request(
-            http::Request::get("/api/holo/members")
-                .body(http_body_util::Full::new(bytes::Bytes::new()))
+            Request::get("/api/holo/members")
+                .body(http_body_util::Full::new(Bytes::new()))
                 .expect("request"),
         )
         .await;

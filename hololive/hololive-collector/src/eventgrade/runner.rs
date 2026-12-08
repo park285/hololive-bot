@@ -265,10 +265,13 @@ impl<G: GameClient> Runner<G> {
         )
         .await?;
         let mut claims = Vec::with_capacity(rows.len());
-        for row in &rows {
-            claims.push(CutoffLease::from_row(region, row).map_err(RunError::Claim)?);
-        }
         let mut errors = Vec::new();
+        for row in &rows {
+            match CutoffLease::from_row(region, row) {
+                Ok(claim) => claims.push(claim),
+                Err(error) => errors.push(RunError::Claim(error)),
+            }
+        }
         for claim in &claims {
             if let Err(error) = self.collect_cutoff(claim, shutdown).await {
                 errors.push(error);
@@ -428,9 +431,8 @@ fn now_millis() -> SystemTime {
 }
 
 async fn bounded(pool: &Pool) -> Result<postgres::Lease, postgres::Error> {
-    let mut lease = pool.acquire().await?;
-    lease.set_deadline(std::time::Instant::now() + QUERY_TIMEOUT);
-    Ok(lease)
+    pool.acquire_until(std::time::Instant::now() + QUERY_TIMEOUT)
+        .await
 }
 
 async fn query_one(

@@ -1,5 +1,3 @@
-use std::fmt::Write as _;
-
 use hololive_render::schedulecard::{Format, Template};
 use hololive_shared::member::Member;
 use sha2::{Digest, Sha256};
@@ -7,7 +5,7 @@ use time::OffsetDateTime;
 
 use crate::scheduleposter::PublishedSchedule;
 
-pub(in crate::bot::render) const CACHE_VERSION: &str = "v6";
+pub(in crate::bot::render) const CACHE_VERSION: &str = "v7";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::bot::render) struct ScheduleKey {
@@ -66,7 +64,7 @@ impl ScheduleKey {
 
     pub(in crate::bot::render) fn text(&self) -> String {
         let mut key = format!(
-            "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+            "{}:{}:{}:{}:{}:{}:{}:{:?}:{:?}:{:?}",
             self.poster_id,
             self.extracted_at_ns,
             self.changed_at_ns,
@@ -74,9 +72,9 @@ impl ScheduleKey {
             self.changes,
             self.format.as_str(),
             self.template.as_str(),
-            go_quote(&self.variant),
-            go_quote(&self.member_name),
-            go_quote(&self.photo),
+            self.variant,
+            self.member_name,
+            self.photo,
         );
         if !self.highlight.is_empty() {
             key.push_str(":highlight=");
@@ -109,70 +107,4 @@ pub(in crate::bot::render) fn highlight_key(post_ids: &[i64]) -> String {
         .map(i64::to_string)
         .collect::<Vec<_>>()
         .join(",")
-}
-
-const FORMAT_CHARS: [(u32, u32); 18] = [
-    (0x00ad, 0x00ad),
-    (0x0600, 0x0605),
-    (0x061c, 0x061c),
-    (0x06dd, 0x06dd),
-    (0x070f, 0x070f),
-    (0x180e, 0x180e),
-    (0x200b, 0x200f),
-    (0x202a, 0x202e),
-    (0x2060, 0x2064),
-    (0x2066, 0x206f),
-    (0xe000, 0xf8ff),
-    (0xfeff, 0xfeff),
-    (0xfff9, 0xfffb),
-    (0x110bd, 0x110bd),
-    (0x1d173, 0x1d17a),
-    (0xe0001, 0xe0001),
-    (0xe0020, 0xe007f),
-    (0xf0000, 0x0010_ffff),
-];
-
-fn printable(c: char) -> bool {
-    if c == ' ' {
-        return true;
-    }
-    let code = u32::from(c);
-    !(c.is_control()
-        || c.is_whitespace()
-        || FORMAT_CHARS
-            .iter()
-            .any(|(lo, hi)| (*lo..=*hi).contains(&code)))
-}
-
-pub(in crate::bot::render) fn go_quote(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for c in value.chars() {
-        let escaped = match c {
-            '"' => "\\\"",
-            '\\' => "\\\\",
-            '\u{7}' => "\\a",
-            '\u{8}' => "\\b",
-            '\u{c}' => "\\f",
-            '\n' => "\\n",
-            '\r' => "\\r",
-            '\t' => "\\t",
-            '\u{b}' => "\\v",
-            _ => "",
-        };
-        let code = u32::from(c);
-        if !escaped.is_empty() {
-            out.push_str(escaped);
-        } else if printable(c) {
-            out.push(c);
-        } else if code < 0x80 {
-            let _ = write!(out, "\\x{code:02x}");
-        } else if code < 0x10000 {
-            let _ = write!(out, "\\u{code:04x}");
-        } else {
-            let _ = write!(out, "\\U{code:08x}");
-        }
-    }
-    out.push('"');
-    out
 }

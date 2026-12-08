@@ -5,15 +5,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use hololive_shared::template::Format;
+use hololive_dbtest::TestDatabase;
+use hololive_shared::messagestrings::MessageStrings;
+use hololive_shared::template::{Format, Renderer};
 use iris_client::{
-    Error as IrisError, FileOptions, ImageOptions as IrisImageOptions, MediaContentType,
-    REPLY_REISSUE_MAX_GENERATIONS, ReissueError, ReplyAcceptedResponse, ReplyFile, ReplyMeta,
-    TextOptions,
+    AUTH_EPOCH_MISMATCH_CODE, Error as IrisError, FileOptions, HttpError,
+    ImageOptions as IrisImageOptions, MediaContentType, REPLY_REISSUE_MAX_GENERATIONS,
+    ReissueError, ReplyAcceptedResponse, ReplyFile, ReplyMeta, TextOptions, TransportError,
 };
 
 use super::support::{FakeRoomDir, MemoryOutbox};
-use crate::bot::handlers::{ImageOptions, ReplySink, SendError, TextFile};
+use crate::bot::formatter::Formatter;
+use crate::bot::handlers::{
+    ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile, send_error,
+};
+use crate::bot::messaging::ErrorKey;
 use crate::bot::orchestration::transport::{
     MAX_TEXT_FILE_BYTES, NoticeReplySink, OutboxTransport, ReplyClient, RequestReplySink,
     RoomChatHint, StoredReply, StoredReplyKind, dispatch_stored_reply,
@@ -203,7 +209,7 @@ fn reply_client_request_id_derives_and_reissues_deterministically() {
 #[tokio::test]
 async fn dispatch_stored_reply_reissues_on_pre_handoff_conflict_and_flags_unknown_outcomes() {
     let conflict = IrisError::http(
-        iris_client::HttpError::new(
+        HttpError::new(
             409,
             "http://iris/reply",
             r#"{"code":"CLIENT_REQUEST_ID_FAILED","message":"failed"}"#,
@@ -298,7 +304,8 @@ async fn request_and_notice_sinks_track_ordinals_and_markdown_mode() {
     .await
     .expect("image");
 
-    let notice = NoticeReplySink::new(Arc::clone(&transport));
+    let holder = NoticeReplySink::new(Arc::clone(&transport));
+    let notice = holder.delivery_scope();
     assert!(notice.send_message("open-room", "no id").await.is_err());
     notice
         .send_message_with_identity("open-room", "headline", Some("schedule-notice:1:open-room"))
@@ -320,6 +327,34 @@ async fn request_and_notice_sinks_track_ordinals_and_markdown_mode() {
 }
 
 #[tokio::test]
+async fn a_notice_scope_keeps_every_identity_ordinal() {
+    let outbox = Arc::new(MemoryOutbox::default());
+    let transport = Arc::new(OutboxTransport::new(
+        Arc::clone(&outbox),
+        Some(FakeRoomDir::default()),
+        true,
+    ));
+    let holder = NoticeReplySink::new(Arc::clone(&transport));
+    let notice = holder.delivery_scope();
+    for index in 0..=512 {
+        let identity = format!("notice:{index}");
+        notice
+            .send_message_with_identity("room-a", "headline", Some(&identity))
+            .await
+            .expect("notice");
+    }
+    notice
+        .send_message_with_identity("room-a", "again", Some("notice:0"))
+        .await
+        .expect("repeat");
+    let entries = outbox
+        .entries
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(entries.last().map(|entry| entry.ordinal), Some(1));
+}
+
+#[tokio::test]
 async fn text_file_bounds_and_outbox_failures_produce_expected_errors() {
     let outbox = Arc::new(MemoryOutbox::default());
     let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
@@ -337,4 +372,79 @@ async fn text_file_bounds_and_outbox_failures_produce_expected_errors() {
         .await
         .expect_err("outbox error -> outcome unknown");
     assert!(matches!(err, SendError::OutcomeUnknown(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown() {
+    let payload = serde_json::to_vec(&StoredReply {
+        file_name: String::new(),
+        kind: StoredReplyKind::Text,
+        message: "hello".to_owned(),
+        image: Vec::new(),
+        images: Vec::new(),
+        thread_id: String::new(),
+        image_content_type: String::new(),
+    })
+    .expect("json");
+    let not_sent_cause = IrisError::http(
+        HttpError::new(401, "http://iris/reply", "")
+            .with_code(Some(AUTH_EPOCH_MISMATCH_CODE.to_owned())),
+    );
+    let not_sent = IrisError::transport(TransportError::new(
+        "post",
+        "http://iris/reply",
+        false,
+        Some(not_sent_cause),
+    ));
+    assert!(not_sent.is_not_sent());
+
+    let client = FakeReplyClient::with_responses(vec![Err(not_sent)]);
+    let err = dispatch_stored_reply(&client, "room-1", &payload, "hololive:v1:m3:reply:0")
+        .await
+        .expect_err("not_sent transport must fail");
+    assert!(!err.is_outcome_unknown(), "{err:?}");
+
+    let sent_transport = IrisError::transport(TransportError::new(
+        "post",
+        "http://iris/reply",
+        false,
+        None,
+    ));
+    let client_unknown = FakeReplyClient::with_responses(vec![Err(sent_transport)]);
+    let unknown_err = dispatch_stored_reply(
+        &client_unknown,
+        "room-1",
+        &payload,
+        "hololive:v1:m4:reply:0",
+    )
+    .await
+    .expect_err("transport without not_sent must be unknown");
+    assert!(unknown_err.is_outcome_unknown(), "{unknown_err:?}");
+}
+
+#[tokio::test]
+async fn send_error_rejects_empty_error_text_without_recording_outbox() {
+    let db = TestDatabase::new().await;
+    let pool = db.open_role_pool("hololive_runtime").await;
+    let formatter = Formatter::new("!", Renderer::new(pool), MessageStrings::default(), true);
+    let outbox = Arc::new(MemoryOutbox::default());
+    let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
+    let sink = RequestReplySink::new(&transport, "message:m1", None, Format::Plain);
+
+    let err = send_error(
+        &sink,
+        &formatter,
+        "room-1",
+        ErrorKey::AlarmNeedMemberNameAdd,
+    )
+    .await
+    .expect_err("empty error text must be rejected");
+    assert!(matches!(err, SendError::Failed(_)), "{err:?}");
+    assert!(
+        outbox
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
 }

@@ -40,6 +40,11 @@ fn day_times_past_midnight_roll_into_the_next_day() {
     assert_eq!(normalize_day_time(day, "9:05"), (day, "09:05".to_owned()));
     assert_eq!(normalize_day_time(day, "30:00"), (day, "30:00".to_owned()));
     assert_eq!(normalize_day_time(day, ""), (day, String::new()));
+    let last = date("9999-12-31");
+    assert_eq!(
+        normalize_day_time(last, "24:30"),
+        (last, "24:30".to_owned())
+    );
 }
 
 #[test]

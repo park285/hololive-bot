@@ -4,6 +4,7 @@ use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 
 use super::is_upcoming;
+use super::policy::{Policy, Window};
 use crate::dispatch::payload::Stream;
 
 #[cfg(test)]
@@ -44,12 +45,35 @@ pub fn next_check_at(now: OffsetDateTime, nearest: Option<OffsetDateTime>) -> Of
     now + interval
 }
 
-fn nearest_upcoming_start(streams: &[Stream], now: OffsetDateTime) -> Option<OffsetDateTime> {
+fn upcoming_starts(
+    streams: &[Stream],
+    now: OffsetDateTime,
+) -> impl Iterator<Item = OffsetDateTime> {
     streams
         .iter()
         .filter(|stream| is_upcoming(stream))
         .filter_map(|stream| stream.start_scheduled.map(Timestamp::get))
-        .filter(|start| *start > now)
+        .filter(move |start| *start > now)
+}
+
+pub fn scheduled_check(now: OffsetDateTime, streams: &[Stream], policy: &Policy) -> OffsetDateTime {
+    let tiered = next_check_at(now, upcoming_starts(streams, now).min());
+    next_alert_at(streams, now, policy).map_or(tiered, |alert| alert.min(tiered))
+}
+
+fn next_alert_at(
+    streams: &[Stream],
+    now: OffsetDateTime,
+    policy: &Policy,
+) -> Option<OffsetDateTime> {
+    upcoming_starts(streams, now)
+        .flat_map(|start| {
+            policy
+                .minutes()
+                .iter()
+                .map(move |&minute| start - Duration::minutes(i64::from(minute)))
+        })
+        .filter(|alert| *alert > now)
         .min()
 }
 
@@ -88,9 +112,7 @@ impl Tiers {
         due
     }
 
-    pub fn update(&mut self, now: OffsetDateTime, channel: &str, streams: &[Stream]) {
-        let nearest = nearest_upcoming_start(streams, now);
-        let next_check_at = next_check_at(now, nearest);
+    pub fn update(&mut self, now: OffsetDateTime, channel: &str, next_check_at: OffsetDateTime) {
         self.states.insert(
             channel.to_owned(),
             State {
@@ -101,13 +123,18 @@ impl Tiers {
         tracing::debug!(
             channel_id = channel,
             next_at = %next_check_at,
-            has_nearest = nearest.is_some(),
-            streams = streams.len(),
             "Channel schedule state updated"
         );
     }
 
-    pub fn last_checked_at(&self, channel: &str) -> Option<OffsetDateTime> {
-        self.states.get(channel).map(|state| state.last_checked_at)
+    pub fn window(&self, channel: &str, now: OffsetDateTime, lookback: Duration) -> Window {
+        let Some(state) = self.states.get(channel) else {
+            return Window::resolve(None, now, lookback);
+        };
+        let scheduled = state.next_check_at - state.last_checked_at;
+        Window {
+            recent: now - lookback,
+            ..Window::resolve(Some(state.last_checked_at), now, lookback + scheduled)
+        }
     }
 }

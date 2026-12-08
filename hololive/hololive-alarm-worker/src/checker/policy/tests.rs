@@ -13,6 +13,7 @@ fn capped(initial: bool) -> Window {
     Window {
         start: base() - LOOKBACK,
         end: base(),
+        recent: base() - LOOKBACK,
         capped: true,
         initial,
     }
@@ -113,13 +114,13 @@ fn resolve_window_flags_initial_observation() {
 }
 
 #[test]
-fn highest_crossed_initial_capped_observation_backfills() {
+fn crossed_target_initial_capped_observation_backfills() {
     let policy = Policy::new(&[5, 3, 1]);
-    assert_eq!(policy.highest_crossed(after(4, 20), &capped(true)), Some(5));
+    assert_eq!(policy.crossed_target(after(4, 20), &capped(true)), Some(5));
 }
 
 #[test]
-fn highest_crossed_recovers_recent_crossings() {
+fn crossed_target_recovers_recent_crossings() {
     let policy = Policy::new(&[5, 3, 1]);
     let cases = [
         (4, 0, 5),
@@ -131,7 +132,7 @@ fn highest_crossed_recovers_recent_crossings() {
     ];
     for (minutes, seconds, want) in cases {
         assert_eq!(
-            policy.highest_crossed(after(minutes, seconds), &capped(false)),
+            policy.crossed_target(after(minutes, seconds), &capped(false)),
             Some(want),
             "{minutes}m{seconds}s"
         );
@@ -139,19 +140,38 @@ fn highest_crossed_recovers_recent_crossings() {
 }
 
 #[test]
-fn highest_crossed_capped_window_does_not_recover_old_target() {
+fn crossed_target_capped_window_does_not_recover_old_target() {
     let policy = Policy::new(&[5]);
     assert_eq!(policy.minutes(), &[5, 1]);
     let single = Policy(vec![5]);
-    assert_eq!(single.highest_crossed(after(3, 20), &capped(false)), None);
+    assert_eq!(single.crossed_target(after(3, 20), &capped(false)), None);
 }
 
 #[test]
-fn highest_crossed_rejects_empty_window() {
+fn crossed_target_rejects_empty_window() {
     let policy = Policy::default();
     let empty = Window {
         start: base(),
         ..capped(false)
     };
-    assert_eq!(policy.highest_crossed(after(5, 0), &empty), None);
+    assert_eq!(policy.crossed_target(after(5, 0), &empty), None);
+}
+
+#[test]
+fn a_wide_window_reports_the_latest_crossing_unless_a_higher_one_is_recent() {
+    let policy = Policy::new(&[5, 3, 1]);
+    let wide = Window {
+        start: base() - Duration::minutes(5),
+        ..capped(false)
+    };
+    let cases = [((1, 30), 1), ((3, 30), 3), ((4, 0), 5)];
+    for ((minutes, seconds), want) in cases {
+        assert_eq!(
+            policy.crossed_target(after(minutes, seconds), &wide),
+            Some(want),
+            "{minutes}m{seconds}s"
+        );
+    }
+    let far = Policy::new(&[60, 3, 1]);
+    assert_eq!(far.crossed_target(after(58, 0), &wide), Some(60));
 }

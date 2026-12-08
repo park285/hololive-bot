@@ -24,6 +24,7 @@ fn log_blocked(blocked: &[Blocked], message: &'static str) {
 impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
     pub(super) async fn aggregate_once(&self) {
         self.quarantine_stale().await;
+        self.release_unsendable_requests().await;
         self.reconcile_pending().await;
     }
 
@@ -126,6 +127,22 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         let counters = &self.inner.instrumentation.counters;
         for _ in 0..count {
             counters.record_discard(DiscardReason::Stale);
+        }
+    }
+
+    async fn release_unsendable_requests(&self) {
+        let inner = &self.inner;
+        match inner
+            .store
+            .release_unsendable_requests(inner.config.batch_size)
+            .await
+        {
+            Ok(0) => {}
+            Ok(released) => tracing::info!(
+                released,
+                "Released fresh deliveries from grouped requests that can no longer be sent"
+            ),
+            Err(error) => tracing::warn!(%error, "Failed to release unsendable grouped requests"),
         }
     }
 

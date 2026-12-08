@@ -271,6 +271,13 @@ impl Store {
             .acquire_until(Instant::now() + self.deadline)
             .await?)
     }
+
+    async fn settlement_lease(&self) -> Result<Lease, Error> {
+        Ok(self
+            .pool
+            .acquire_control_until(Instant::now() + self.deadline)
+            .await?)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -290,5 +297,9 @@ impl Worker {
 
     async fn lease(&self) -> Result<Lease, Error> {
         self.store.lease().await
+    }
+
+    async fn settlement_lease(&self) -> Result<Lease, Error> {
+        self.store.settlement_lease().await
     }
 }

@@ -3,6 +3,24 @@ SET LOCAL lock_timeout = '3s';
 
 LOCK TABLE public.notification_templates IN SHARE ROW EXCLUSIVE MODE;
 
+DO $ledger$
+DECLARE
+    later text;
+BEGIN
+    IF pg_catalog.to_regclass('public.schema_migrations') IS NULL THEN
+        RETURN;
+    END IF;
+    SELECT pg_catalog.max(filename) INTO later
+    FROM public.schema_migrations
+    WHERE filename ~ '^[0-9]{3}_epoch4_' AND filename > '018_epoch4_notification_template_minijinja.sql';
+    IF later IS NOT NULL THEN
+        RAISE EXCEPTION 'revert % first', later;
+    END IF;
+    DELETE FROM public.schema_migration_checksums WHERE filename = '018_epoch4_notification_template_minijinja.sql';
+    DELETE FROM public.schema_migrations WHERE filename = '018_epoch4_notification_template_minijinja.sql';
+END
+$ledger$;
+
 DO $revert$
 DECLARE
     item record;
@@ -86,5 +104,7 @@ BEGIN
     END LOOP;
 END
 $revert$;
+
+DROP TABLE public.notification_templates_go_backup;
 
 COMMIT;

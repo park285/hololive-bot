@@ -309,28 +309,28 @@
   "method": "PATCH",
   "path": "/api/holo/members/99999/name",
   "body": "{\"name\":\"x\"}",
-  "status": 500,
+  "status": 404,
   "content_type": "application/json; charset=utf-8",
   "cache": "",
-  "response": "{\"error\":\"Failed to update member\"}"
+  "response": "{\"error\":\"member not found\"}"
  },
  {
   "method": "PATCH",
   "path": "/api/holo/members/99999999999/name",
   "body": "{\"name\":\"x\"}",
-  "status": 500,
+  "status": 404,
   "content_type": "application/json; charset=utf-8",
   "cache": "",
-  "response": "{\"error\":\"Failed to update member\"}"
+  "response": "{\"error\":\"member not found\"}"
  },
  {
   "method": "POST",
   "path": "/api/holo/members/99999/aliases",
   "body": "{\"type\":\"ko\",\"alias\":\"x\"}",
-  "status": 500,
+  "status": 404,
   "content_type": "application/json; charset=utf-8",
   "cache": "",
-  "response": "{\"error\":\"Failed to add alias\"}"
+  "response": "{\"error\":\"member not found\"}"
  },
  {
   "method": "PATCH",

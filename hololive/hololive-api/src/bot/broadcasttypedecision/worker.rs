@@ -239,16 +239,16 @@ where
                 return Err(WorkerError::Cancelled);
             }
             let ended_before = (self.clock)() - END_GRACE;
-            let page = self
-                .store
-                .candidates(CandidateQuery {
+            let page = cancel
+                .run_until_cancelled(self.store.candidates(CandidateQuery {
                     since,
                     ended_before,
                     cursor_at,
                     cursor_video_id: &cursor_id,
                     limit: PAGE_SIZE,
-                })
-                .await?;
+                }))
+                .await
+                .ok_or(WorkerError::Cancelled)??;
             let count = page.len();
             let last = page.last().map(|row| (row.sort_at, row.video_id.clone()));
             if !self.decide_page(cancel, &page, &mut progress).await? {
@@ -271,6 +271,9 @@ where
         progress: &mut PassProgress,
     ) -> Result<bool, WorkerError> {
         for candidate in page {
+            if cancel.is_cancelled() {
+                return Err(WorkerError::Cancelled);
+            }
             if self.should_skip(candidate) {
                 continue;
             }
@@ -343,17 +346,24 @@ where
         cancel: &CancellationToken,
         candidate: &Candidate,
     ) -> Result<(), DecideError> {
-        let thumb = self
-            .thumbnails
-            .download(&candidate.video_id, &candidate.thumbnail_url)
-            .await?;
+        let thumb = cancel
+            .run_until_cancelled(
+                self.thumbnails
+                    .download(&candidate.video_id, &candidate.thumbnail_url),
+            )
+            .await
+            .ok_or(DecideError::Cancelled)??;
         let request = decision_request(candidate, thumb.content_type, thumb.data.to_vec())?;
         if !self.pace(cancel).await {
             return Err(DecideError::Cancelled);
         }
-        let response = match self.judge.decide(&request).await {
-            Ok(response) => response,
-            Err(error) if error.is_blocked() => {
+        let response = match cancel
+            .run_until_cancelled(self.judge.decide(&request))
+            .await
+        {
+            Some(Ok(response)) => response,
+            None => return Err(DecideError::Cancelled),
+            Some(Err(error)) if error.is_blocked() => {
                 tracing::warn!(
                     video_id = candidate.video_id,
                     err = %error,
@@ -362,7 +372,7 @@ where
                 self.save_outcome(candidate, Outcome::Blocked, None).await?;
                 return Ok(());
             }
-            Err(error) => return Err(DecideError::Gemini(error)),
+            Some(Err(error)) => return Err(DecideError::Gemini(error)),
         };
         let answer = parse_answer(&response)?;
         tracing::info!(
@@ -396,6 +406,9 @@ where
     }
 
     async fn pace(&mut self, cancel: &CancellationToken) -> bool {
+        if cancel.is_cancelled() {
+            return false;
+        }
         if !self.gap.is_zero()
             && let Some(last) = self.last_call
             && let Some(wait) = (last + self.gap).checked_duration_since(Instant::now())

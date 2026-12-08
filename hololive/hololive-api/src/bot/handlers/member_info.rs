@@ -206,7 +206,7 @@ fn info_candidates<'a>(members: &'a [Member], query: &str) -> Vec<&'a Member> {
     for member in members {
         if org
             .as_deref()
-            .is_some_and(|filter| !member.org.eq_ignore_ascii_case(filter))
+            .is_some_and(|filter| !member.org().eq_ignore_ascii_case(filter))
         {
             continue;
         }

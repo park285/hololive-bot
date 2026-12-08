@@ -689,3 +689,61 @@ async fn manual_review_rows_list_the_backlog_without_payloads() {
         "hololive:v1:message:manual-list:reply:0"
     );
 }
+
+#[tokio::test]
+async fn a_granted_row_follows_the_manual_cutoff_instead_of_the_automatic_horizon() {
+    let fixture = fixture::open().await;
+    let outbox = fixture.outbox();
+    let past_horizon = iris_client::REPLY_AUTOMATIC_REPLAY_HORIZON + Duration::from_mins(1);
+    let within = entry("message:grant-past-horizon", 0, r#"{"body":"stored"}"#);
+    let id = seed_aged_manual_review(&fixture, &within, Duration::from_hours(1)).await;
+    set_first_attempt(&fixture, id, fixture::ago(past_horizon)).await;
+    assert_eq!(
+        fixture
+            .store
+            .grant_manual_replay(&decision(id, OPERATOR, REASON))
+            .await
+            .expect("grant"),
+        ManualReviewOutcome::Replayed
+    );
+    assert_replay_claim(&outbox, &within.client_request_id).await;
+}
+
+#[tokio::test]
+async fn a_granted_row_is_not_claimed_after_the_manual_cutoff() {
+    let fixture = fixture::open().await;
+    let outbox = fixture.outbox();
+    let expired = entry("message:grant-past-cutoff", 0, r#"{"body":"stored"}"#);
+    let cutoff_soon = MANUAL_REPLAY_CUTOFF
+        .checked_sub(Duration::from_mins(1))
+        .expect("cutoff exceeds a minute");
+    let id = seed_aged_manual_review(&fixture, &expired, cutoff_soon).await;
+    assert_eq!(
+        fixture
+            .store
+            .grant_manual_replay(&decision(id, OPERATOR, REASON))
+            .await
+            .expect("grant"),
+        ManualReviewOutcome::Replayed
+    );
+    fixture
+        .exec(
+            "UPDATE bot_reply_outbox SET row_version = row_version + 1, created_at = ?2, first_attempt_at = ?3 WHERE id = ?1",
+            vec![
+                id.into(),
+                fixture::ago(MANUAL_REPLAY_CUTOFF + Duration::from_mins(1)).into(),
+                fixture::ago(Duration::from_mins(1)).into(),
+            ],
+        )
+        .await;
+    assert_unclaimable(&fixture, &outbox, id).await;
+}
+
+async fn set_first_attempt(fixture: &fixture::Fixture, id: i64, at: i64) {
+    fixture
+        .exec(
+            "UPDATE bot_reply_outbox SET row_version = row_version + 1, first_attempt_at = ?2 WHERE id = ?1",
+            vec![id.into(), at.into()],
+        )
+        .await;
+}

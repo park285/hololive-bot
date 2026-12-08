@@ -11,39 +11,23 @@ use super::connection::{self, ConnectionError, Login, raw, raw_or};
 const ADMIN_PASSWORD: &str = "POSTGRES_ADMIN_PASSWORD";
 const DEFAULT_ADMIN: &str = "postgres_admin";
 pub(super) const SCRAPER_GROUP: &str = "hololive_scraper";
-const ADMISSION: &str = include_str!("../../cmd/db-migrate/queries/bootstrap_writer_admission.sql");
-const CHECK_ROLE: Statement =
-    Statement::asset(include_str!("../../cmd/db-migrate/queries/check_role.sql"));
-const READ_PASSWORD: Statement = Statement::asset(include_str!(
-    "../../cmd/db-migrate/queries/read_role_password.sql"
-));
-const TERMINATE_SESSIONS: Statement = Statement::asset(include_str!(
-    "../../cmd/db-migrate/queries/terminate_role_sessions.sql"
-));
-const CREATE_LOGIN: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/create_login_role.sql.tpl"
-));
-const ALTER_LOGIN: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/alter_login_role.sql.tpl"
-));
-const CONNECTION_LIMIT: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/alter_role_connection_limit.sql.tpl"
-));
-const CREATE_GROUP: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/create_scraper_group_role.sql.tpl"
-));
-const ALTER_GROUP: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/alter_scraper_group_role.sql.tpl"
-));
-const GRANT_CONNECT: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/grant_connect.sql.tpl"
-));
-const GRANT_MEMBERSHIP: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/grant_scraper_membership.sql.tpl"
-));
-const GRANT_SCHEMA: Template = Template::asset(include_str!(
-    "../../cmd/db-migrate/queries/grant_schema_usage.sql.tpl"
-));
+const ADMISSION: &str = include_str!("queries/bootstrap_writer_admission.sql");
+const CHECK_ROLE: Statement = Statement::asset(include_str!("queries/check_role.sql"));
+const READ_PASSWORD: Statement = Statement::asset(include_str!("queries/read_role_password.sql"));
+const TERMINATE_SESSIONS: Statement =
+    Statement::asset(include_str!("queries/terminate_role_sessions.sql"));
+const CREATE_LOGIN: Template = Template::asset(include_str!("queries/create_login_role.sql.tpl"));
+const ALTER_LOGIN: Template = Template::asset(include_str!("queries/alter_login_role.sql.tpl"));
+const CONNECTION_LIMIT: Template =
+    Template::asset(include_str!("queries/alter_role_connection_limit.sql.tpl"));
+const CREATE_GROUP: Template =
+    Template::asset(include_str!("queries/create_scraper_group_role.sql.tpl"));
+const ALTER_GROUP: Template =
+    Template::asset(include_str!("queries/alter_scraper_group_role.sql.tpl"));
+const GRANT_CONNECT: Template = Template::asset(include_str!("queries/grant_connect.sql.tpl"));
+const GRANT_MEMBERSHIP: Template =
+    Template::asset(include_str!("queries/grant_scraper_membership.sql.tpl"));
+const GRANT_SCHEMA: Template = Template::asset(include_str!("queries/grant_schema_usage.sql.tpl"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct LoginRole {

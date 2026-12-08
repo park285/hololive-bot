@@ -124,7 +124,9 @@ pub(super) fn ttl_seconds(window: Duration) -> u64 {
     if window <= Duration::from_secs(1) {
         return 1;
     }
-    window.as_secs() + u64::from(window.subsec_nanos() > 0)
+    window
+        .as_secs()
+        .saturating_add(u64::from(window.subsec_nanos() > 0))
 }
 
 pub(super) fn sanitize(host: &str) -> String {

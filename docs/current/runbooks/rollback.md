@@ -77,7 +77,7 @@ Runtime service names:
 - `hololive-alarm-worker`
 - `collector`
 
-`collector` rollback은 Go binary/image, bundled Node helper, worker profile, Quadlet drop-in(c·b) 또는 native release, paired issuer를 함께 보존한 revision 단위입니다. Binary-only rollback과 schema/data rollback은 허용하지 않습니다. migration 218 이후에는 typed `last_failure_*`를 쓰지 않는 pre-177 collector image가 rollback 대상이 아닙니다. 실제 fleet/DB 계약을 만족하는 pair만 사용하며, 이 문서의 로컬 준비가 운영 canary·rollback 실행을 뜻하지 않습니다.
+`collector` rollback은 binary/image, bundled Node helper, worker profile, Quadlet drop-in(c·b) 또는 native release, paired issuer를 함께 보존한 revision 단위입니다. Binary-only rollback과 schema/data rollback은 허용하지 않습니다. migration 218 이후에는 typed `last_failure_*`를 쓰지 않는 pre-177 collector image가 rollback 대상이 아닙니다. 실제 fleet/DB 계약을 만족하는 pair만 사용하며, 이 문서의 로컬 준비가 운영 canary·rollback 실행을 뜻하지 않습니다.
 
 `hololive-api`의 bot durable 상태(`bot_webhook_inbox`·`bot_reply_outbox`·명령 기록·nonce)는 SQLite 저장소(`BOT_DURABLE_STORE_PATH`)에 있습니다. PostgreSQL의 같은 표는 migration 014가 지웠으므로 SQLite 전환 전 image는 rollback 대상이 아닙니다. bot durable 상태는 image rollback 대신 현재 durable runtime을 fix-forward합니다.
 
@@ -92,7 +92,10 @@ Runtime service names:
 ### 호환되지 않는 이전 image
 
 현재 schema·migration ledger·방 이름 정본을 이해하지
-못하는 이전 image는 pair가 있더라도 적용하지 않습니다. 구 migrator(`hololive-db-migrate.service`) 실행이나
+못하는 이전 image는 pair가 있더라도 적용하지 않습니다. helper는 이전 image에
+`io.hololive-bot.outbox-schema="text-file-v1"`과 `io.hololive-bot.notification-template="minijinja-v1"` 라벨이
+모두 없으면 `--check`·`--apply`를 거부합니다. migration 018이 알림 템플릿 본문을 minijinja 문법으로 바꾸므로 Go image는
+이 라벨이 없고, Rust 전환 뒤에는 Go image로 되돌리지 않고 fix-forward합니다. 구 migrator(`hololive-db-migrate.service`) 실행이나
 정지한 peer unit의 연쇄 기동으로 dependencies를 다시 기동하지 않으며, 실패한 migration은
 소유자의 검증·복구 절차로 처리합니다. 데이터/세션 파괴나 서비스 자동 기동 정책 변경을
 routine rollback에 묶지 않습니다. 호환성이 입증되지 않으면 현재 revision으로 fix-forward합니다.

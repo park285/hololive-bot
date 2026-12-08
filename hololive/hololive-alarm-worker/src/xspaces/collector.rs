@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "the alarm worker starts the X Spaces helper process"
+)]
+
 use std::ffi::OsString;
 use std::fmt;
 use std::future::Future;

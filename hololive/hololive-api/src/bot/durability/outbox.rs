@@ -73,6 +73,7 @@ impl SubmitStatus {
 pub struct ReplyPolicy {
     max_attempts: NonZeroU32,
     replay_horizon_ms: i64,
+    manual_replay_cutoff_ms: i64,
 }
 
 impl ReplyPolicy {
@@ -85,6 +86,10 @@ impl ReplyPolicy {
             replay_horizon_ms: identity::millis(
                 "automatic replay horizon",
                 automatic_replay_horizon,
+            )?,
+            manual_replay_cutoff_ms: identity::millis(
+                "manual replay cutoff",
+                MANUAL_REPLAY_CUTOFF,
             )?,
         })
     }
@@ -118,6 +123,7 @@ pub struct ReplyOutboxClaim {
     pub payload: String,
     pub client_request_id: String,
     pub attempts: u32,
+    pub operator_replay_grants: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,7 +176,12 @@ impl ReplyOutboxRepository {
             .read(move |connection, now| {
                 connection.query_row(
                     &sql::REPLY_OUTBOX_READY_SNAPSHOT,
-                    params![now, policy.max_attempts.get(), policy.replay_horizon_ms],
+                    params![
+                        now,
+                        policy.max_attempts.get(),
+                        policy.replay_horizon_ms,
+                        policy.manual_replay_cutoff_ms
+                    ],
                     |row| {
                         Ok(ReadyQueueSnapshot {
                             depth: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
@@ -340,7 +351,12 @@ fn claim_tx(
     let candidate = tx
         .query_row(
             &sql::REPLY_OUTBOX_CLAIM_CANDIDATE,
-            params![now, policy.max_attempts.get(), policy.replay_horizon_ms],
+            params![
+                now,
+                policy.max_attempts.get(),
+                policy.replay_horizon_ms,
+                policy.manual_replay_cutoff_ms
+            ],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
         )
         .optional()?;
@@ -370,6 +386,7 @@ fn claim_tx(
                 payload: row.get(5)?,
                 client_request_id: row.get(6)?,
                 attempts: row.get(7)?,
+                operator_replay_grants: row.get(8)?,
             })
         },
     )?;

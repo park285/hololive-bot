@@ -4,7 +4,8 @@ use bytes::Bytes;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use http::header::{CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, HeaderValue, VARY};
-use http::{HeaderMap, StatusCode};
+use http::request::Parts;
+use http::{HeaderMap, Method, StatusCode};
 use serde::Serialize;
 
 use super::Reply;
@@ -41,7 +42,7 @@ fn build(status: StatusCode, content_type: Option<&'static str>, body: Vec<u8>) 
 
 pub fn json<T: Serialize + ?Sized>(status: StatusCode, value: &T) -> Reply {
     match serde_json::to_vec(value) {
-        Ok(body) => build(status, Some(JSON), escape_html(body)),
+        Ok(body) => build(status, Some(JSON), body),
         Err(error) => {
             tracing::error!(%error, "encode JSON reply");
             internal_error()
@@ -114,7 +115,9 @@ pub(super) async fn exposition(body: Vec<u8>, compress: bool) -> Reply {
 
 pub(super) fn secure(headers: &mut HeaderMap, request_id: &str) {
     for (name, value) in SECURITY {
-        headers.insert(name, HeaderValue::from_static(value));
+        if !headers.contains_key(name) {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
     }
     if let Ok(value) = HeaderValue::from_str(request_id) {
         headers.insert(REQUEST_ID, value);
@@ -142,8 +145,16 @@ fn rejects(parameter: &str) -> bool {
         .is_some_and(|weight| weight <= 0.0)
 }
 
-pub(super) async fn gzip(request: &HeaderMap, reply: &mut Reply) {
-    if !accepts_gzip(request) || reply.headers().contains_key(CONTENT_ENCODING) {
+pub(super) async fn gzip(request: &Parts, reply: &mut Reply) {
+    let bodiless = request.method == Method::HEAD
+        || reply.status().is_informational()
+        || matches!(
+            reply.status(),
+            StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+        )
+        || reply.body().is_empty();
+    if bodiless || !accepts_gzip(&request.headers) || reply.headers().contains_key(CONTENT_ENCODING)
+    {
         return;
     }
     let Some(compressed) = gzipped(reply.body().clone()).await else {
@@ -151,13 +162,25 @@ pub(super) async fn gzip(request: &HeaderMap, reply: &mut Reply) {
     };
     let headers = reply.headers_mut();
     headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-    headers.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
+    if !varies_on_encoding(headers) {
+        headers.append(VARY, HeaderValue::from_static("Accept-Encoding"));
+    }
     headers.remove(CONTENT_LENGTH);
     *reply.body_mut() = compressed;
 }
 
+fn varies_on_encoding(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(VARY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|token| token == "*" || token.eq_ignore_ascii_case("accept-encoding"))
+}
+
 async fn gzipped(body: Bytes) -> Option<Bytes> {
-    panicguard::offload(move || {
+    panicguard::offload("http-gzip", move || {
         let mut encoder = GzEncoder::new(
             Vec::with_capacity(body.len() / 2 + 32),
             Compression::default(),
@@ -168,21 +191,6 @@ async fn gzipped(body: Bytes) -> Option<Bytes> {
             .expect("writing gzip into memory cannot fail")
     })
     .await
+    .ok()
     .map(Bytes::from)
-}
-
-fn escape_html(raw: Vec<u8>) -> Vec<u8> {
-    if !raw.iter().any(|byte| matches!(byte, b'<' | b'>' | b'&')) {
-        return raw;
-    }
-    let mut escaped = Vec::with_capacity(raw.len() + 16);
-    for byte in raw {
-        match byte {
-            b'<' => escaped.extend_from_slice(b"\\u003c"),
-            b'>' => escaped.extend_from_slice(b"\\u003e"),
-            b'&' => escaped.extend_from_slice(b"\\u0026"),
-            other => escaped.push(other),
-        }
-    }
-    escaped
 }

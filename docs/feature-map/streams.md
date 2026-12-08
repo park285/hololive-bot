@@ -8,15 +8,15 @@
 
 ## 사용자 경로
 
-- `!라이브` (`live`, `방송중`, `생방송`), `!예정` (`upcoming`)에 멤버 이름을 줄 수 있다. `!예정 전체`와 숫자 제한은 `message_parser_stream.go`에서 해석한다.
-- `!일정 미코 7`, `!schedule 미코`, `!멤버 미코`, `!member 미코`: 기본 7일, 지정값은 1~30일. 인자 없는 `!멤버`는 프로필 조회로 넘어간다.
+- `!라이브` (`live`, `방송중`, `생방송`), `!예정` (`upcoming`)에 멤버 이름을 줄 수 있다. `!예정 전체`와 숫자 제한은 `hololive/hololive-api/src/bot/messaging/stream.rs`에서 해석한다.
+- `!일정 미코 7`, `!일정 미코 3일`, `!schedule 미코`, `!멤버 미코`, `!member 미코`: 마지막 단어가 정수(뒤에 `일`을 붙여도 된다)일 때만 일수로 읽고, 나머지 단어는 모두 멤버 이름이다(`!일정 FLOW GLOW 3`). 일수는 기본 7일이고, 0 이하이면 7일, 30을 넘으면 30일로 맞춘다. 별칭이나 부분 일치가 여러 멤버와 겹치면 Hololive 소속이 하나뿐일 때만 그 멤버를 고르고, 아니면 후보를 최대 10명까지 안내한다. 영문 이름 전체가 여러 멤버와 같으면 소속(`(Hololive)` 등)을 적지 않는 한 후보를 안내한다. 인자 없는 `!멤버`는 프로필 조회로 넘어간다.
 - Console → H3 `GET /api/holo/streams/live`, `GET /api/holo/streams/upcoming` (`org` 선택). 관리자 API와 bot의 데이터 조합·표시는 같지 않을 수 있다.
 
-## Go 핸들러 테스트로 구동
+## Rust 핸들러 테스트로 구동
 
 ```bash
-go test -p 2 -parallel 2 ./hololive/hololive-api/internal/planes/bot/internal/command/handlers -run '^Test(LiveCommand_Execute_AllLiveSendsText|ScheduleCommand_Execute_GoldenPath)$'
-go test -p 2 -parallel 2 ./hololive/hololive-api/internal/planes/admin/internal/server/api -run '^TestGetStreamsOrgAllPartialFailureRespondsInternalErrorWithoutPartialBody$'
+cargo test -p hololive-api --lib -- bot::handlers::tests::live::live_sends_text_with_collabs_for_all_group_and_member bot::handlers::tests::schedule::schedule_covers_single_member_empty_group_and_multichunk_group
+cargo test -p hololive-api --lib -- admin::api::tests::streams::partial_org_results_answer_like_go_without_a_partial_body
 ```
 
 첫 명령은 주입된 방송·일정으로 메시지 내용을 확인한다. 두 번째는 조직 전체 조회에서 일부 실패를 정상적인 전체 목록으로 돌려주지 않는지 본다.

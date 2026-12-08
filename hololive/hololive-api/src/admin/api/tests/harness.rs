@@ -8,18 +8,19 @@ use hololive_dbtest::TestDatabase;
 use hololive_shared::exposition::Sources;
 use hololive_shared::health::Health;
 use hololive_shared::holodex::{CoordinationFuture, Decision, Limiter};
-use hololive_shared::httpserver::{Router, Running, RuntimeRoutes, Trust};
+use hololive_shared::httpserver::{BoxError, Router, Running, RuntimeRoutes, Trust};
 use hololive_shared::kakaoroom::DeliveryPauses;
 use hololive_shared::postgres::Pool;
 use hololive_shared::secret::Secret;
 use hololive_shared::xspaces::{Cipher, Sessions};
 use http::{HeaderMap, Method, Request};
 use http_body_util::Full;
+use hyper::body::Body;
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::super::{Deps, RateLimit, mount_with};
+use super::super::{Deps, MemberChange, RateLimit, mount_with};
 use crate::acl::{self, Acl};
 use crate::admin::dispatchops;
 use crate::admin::settings::{Applier, Service};
@@ -101,7 +102,7 @@ pub struct Sent<'a> {
 }
 
 struct Wiring<'a> {
-    changed: &'a Arc<Mutex<Vec<i32>>>,
+    changed: &'a Arc<Mutex<Vec<MemberChange>>>,
     now: fn() -> OffsetDateTime,
     settings: &'a Path,
     worker: bool,
@@ -130,7 +131,7 @@ pub struct Harness {
     pub router: Router,
     _db: TestDatabase,
     pub admin: Pool,
-    pub changed: Arc<Mutex<Vec<i32>>>,
+    pub changed: Arc<Mutex<Vec<MemberChange>>>,
     pub rate_limit: RateLimit,
     settings: tempfile::TempDir,
     pub alarm: Alarm,
@@ -206,11 +207,11 @@ async fn deps(pool: &Pool, client: &Arc<Client>, wiring: &Wiring<'_>) -> Deps {
         ),
         applier: Arc::new(Applier::new(worker.then(|| Arc::clone(client)))),
         streams: streams.clone().unwrap_or_else(|| Arc::new(self::streams())),
-        on_member_changed: Some(Arc::new(move |id| {
+        on_member_changed: Some(Arc::new(move |change| {
             recorded
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .push(id);
+                .push(change);
         })),
         now,
     }
@@ -309,7 +310,11 @@ impl Harness {
         self.send(Method::GET, path, None).await
     }
 
-    pub async fn request(&self, request: Request<Full<Bytes>>) -> Answer {
+    pub async fn request<B>(&self, request: Request<B>) -> Answer
+    where
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<BoxError>,
+    {
         let peer: SocketAddr = "192.0.2.1:1234".parse().expect("peer");
         let reply = self.router.respond(request, Some(peer)).await;
         let (parts, body) = reply.into_parts();
@@ -324,11 +329,21 @@ impl Harness {
         self.settings.path()
     }
 
-    pub fn changed(&self) -> Vec<i32> {
+    pub fn changes(&self) -> Vec<MemberChange> {
         self.changed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    pub fn changed(&self) -> Vec<i32> {
+        self.changes()
+            .into_iter()
+            .filter_map(|change| match change {
+                MemberChange::Profile(id) => Some(id),
+                MemberChange::Aliases(_) => None,
+            })
+            .collect()
     }
 
     pub fn alarm_paths(&self) -> Vec<String> {

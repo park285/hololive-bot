@@ -149,9 +149,12 @@ impl Inner {
         let draw = Arc::clone(&self.draw);
         let jpeg = self
             .serial
-            .run(move || draw.draw(&page))
+            .run("calendar-draw", move || draw.draw(&page))
             .await
-            .ok_or(CalendarError::Abandoned)?
+            .map_err(|offloaded| match offloaded {
+                panicguard::Offloaded::Panicked(_) => CalendarError::Panicked,
+                panicguard::Offloaded::Cancelled => CalendarError::Abandoned,
+            })?
             .map_err(|e| CalendarError::Draw(Arc::new(e)))?;
         Ok(Rendered {
             pages: vec![Bytes::from(jpeg)],

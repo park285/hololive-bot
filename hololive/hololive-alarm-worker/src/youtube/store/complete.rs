@@ -139,6 +139,15 @@ impl RequestState {
             && self.generation == admission.generation
             && (self.next_check_at.is_some() || self.checked_at.is_some())
     }
+
+    fn settled_after(&self, admission: &HandoffAdmission) -> bool {
+        let same_request = self.iris_request_id.as_deref()
+            == Some(admission.iris_request_id.as_str())
+            && self.generation == admission.generation;
+        let reissued = self.iris_request_id.is_none()
+            && self.generation == admission.generation.saturating_add(1);
+        self.settled_action.is_some() && (same_request || reissued)
+    }
 }
 
 pub(super) async fn request_state(
@@ -186,7 +195,7 @@ impl Store {
         transitions: &[Transition],
         admission: &HandoffAdmission,
     ) -> Result<Vec<i64>, StoreError> {
-        let mut lease = self.lease().await?;
+        let mut lease = self.settlement_lease().await?;
         let tx = lease.transaction().await?;
         lock_admission(&tx, operation, admission).await?;
         let applied = apply_rows(&tx, "complete sent", transitions, None).await?;
@@ -195,17 +204,24 @@ impl Store {
         Ok(applied.outbox_ids)
     }
 
-    async fn confirm_sent(
+    pub(super) async fn confirm_sent(
         &self,
         operation: &StartedOperation,
         admission: &HandoffAdmission,
     ) -> Result<(), StoreError> {
-        let lease = self.lease().await?;
+        let lease = self.settlement_lease().await?;
         let keys: Vec<_> = operation
             .groups()
             .iter()
             .map(|group| group.key.clone())
             .collect();
+        let state = request_state(&lease, &admission.base_id).await?;
+        if state
+            .as_ref()
+            .is_some_and(|state| state.settled_after(admission))
+        {
+            return Ok(());
+        }
         let ledger = load_ledger(&lease, &keys).await?;
         if let Some(key) = keys.iter().find(|key| {
             ledger
@@ -217,7 +233,6 @@ impl Store {
                 detail: format!("SENT ledger is absent for key {}", key.hash()),
             });
         }
-        let state = request_state(&lease, &admission.base_id).await?;
         if state.is_some_and(|state| state.admitted(admission)) {
             Ok(())
         } else {

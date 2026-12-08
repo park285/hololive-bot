@@ -28,9 +28,9 @@ pub(super) enum Cause {
     Render(#[source] render::Error),
     #[error("{0}: {1}")]
     Ledger(&'static str, #[source] ledger::Error),
-    #[error("context canceled")]
+    #[error("canceled")]
     Canceled,
-    #[error("send prepared alarm request: context deadline exceeded")]
+    #[error("send prepared alarm request: deadline exceeded")]
     Timeout,
     #[error("send prepared alarm request: {0}")]
     Send(#[source] SendError),

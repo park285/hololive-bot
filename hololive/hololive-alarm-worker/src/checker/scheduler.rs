@@ -28,8 +28,6 @@ mod tests;
 const DEFAULT_INTERVAL: Duration = Duration::from_mins(1);
 const ITERATION_TIMEOUT: Duration = Duration::from_secs(45);
 const EVALUATION_SLACK: Duration = Duration::from_secs(15);
-const GO_ZERO_UNIX_SECONDS: i128 = 62_135_596_800;
-const NANOS_PER_SECOND: i128 = 1_000_000_000;
 const LOOP: &str = "youtube";
 
 const ITERATION_STARTED: &str = "alarm.scheduler.loop.iteration.started";
@@ -86,8 +84,7 @@ fn truncate(at: OffsetDateTime, interval: Duration) -> OffsetDateTime {
     let step = i128::try_from(interval.as_nanos())
         .unwrap_or(i128::MAX)
         .max(1);
-    let since_zero = at.unix_timestamp_nanos() + GO_ZERO_UNIX_SECONDS * NANOS_PER_SECOND;
-    let excess = i64::try_from(since_zero.rem_euclid(step)).unwrap_or(0);
+    let excess = i64::try_from(at.unix_timestamp_nanos().rem_euclid(step)).unwrap_or(0);
     at - time::Duration::nanoseconds(excess)
 }
 

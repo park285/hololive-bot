@@ -121,9 +121,19 @@ async fn help_exits_cleanly() {
         &["grant-replay", "--help"][..],
         &["list-manual-review", "-h"],
     ] {
-        assert_eq!(invoke(&env, args).await.2, Exit::Ok, "{args:?}");
+        let (stdout, _, exit) = invoke(&env, args).await;
+        assert_eq!((stdout, exit), (format!("{USAGE}\n"), Exit::Ok), "{args:?}");
     }
     assert_eq!(Exit::Usage.code(), 2);
+}
+
+#[tokio::test]
+async fn integer_flags_accept_prefixed_and_grouped_digits() {
+    let admin = admin().await;
+    for limit in ["--limit=0x10", "--limit=1_000"] {
+        let (_, stderr, exit) = invoke(&admin.env, &["list-manual-review", limit]).await;
+        assert_eq!(exit, Exit::Ok, "{limit}: {stderr}");
+    }
 }
 
 #[tokio::test]
@@ -218,7 +228,7 @@ fn the_listing_matches_go_tabwriter_output() {
         &[row(7, "", "응답 확인 실패"), row(12345, "iris-req-1", "")],
     )
     .expect("write");
-    assert_eq!(String::from_utf8(out).expect("utf-8"), GO_LISTING);
+    assert_eq!(String::from_utf8(out).expect("utf-8"), LISTING);
 }
 
-const GO_LISTING: &str = "id     client_request_id                    iris_request_id  attempts  replay_grants  created_at            updated_at            last_error\n7      hololive:v1:message:m-7:reply:0                       5         1              2026-08-01T00:30:15Z  2026-08-02T00:00:00Z  응답 확인 실패\n12345  hololive:v1:message:m-12345:reply:0  iris-req-1       5         1              2026-08-01T00:30:15Z  2026-08-02T00:00:00Z  \n";
+const LISTING: &str = "id     client_request_id                    iris_request_id  attempts  replay_grants  created_at            updated_at            last_error\n7      hololive:v1:message:m-7:reply:0                       5         1              2026-08-01T00:30:15Z  2026-08-02T00:00:00Z  응답 확인 실패\n12345  hololive:v1:message:m-12345:reply:0  iris-req-1       5         1              2026-08-01T00:30:15Z  2026-08-02T00:00:00Z  \n";

@@ -18,7 +18,7 @@
 
 ## 시스템 아키텍처 (Architecture Overview)
 
-본 플랫폼은 Go 기반으로 구현된 **3개의 독립된 애플리케이션 런타임 서비스**(`hololive-api`, `alarm-worker`, `collector`)로 구성됩니다. 중앙 호스트의 `hololive-api`, `alarm-worker`, collector `c`는 rootful Podman Quadlet([deploy/quadlet](deploy/quadlet/README.md))으로, Seoul collector `b`는 iris-seoul rootful Podman Quadlet([deploy/podman/iris-seoul](deploy/podman/iris-seoul/README.md))으로 실행합니다. Osaka collector `a`와 Osaka2 collector `d`는 host-native systemd로 실행합니다. `hololive-api`는 bot/admin plane과 YouTube consume plane을 단일 프로세스에서 호스팅합니다.
+본 플랫폼은 Rust로 구현된 **3개의 독립된 애플리케이션 런타임 서비스**(`hololive-api`, `alarm-worker`, `collector`)로 구성됩니다. 중앙 호스트의 `hololive-api`, `alarm-worker`, collector `c`는 rootful Podman Quadlet([deploy/quadlet](deploy/quadlet/README.md))으로, Seoul collector `b`는 iris-seoul rootful Podman Quadlet([deploy/podman/iris-seoul](deploy/podman/iris-seoul/README.md))으로 실행합니다. Osaka collector `a`와 Osaka2 collector `d`는 host-native systemd로 실행합니다. `hololive-api`는 bot/admin plane과 YouTube consume plane을 단일 프로세스에서 호스팅합니다.
 
 현재 배포 대상과 실행 방식은 [PROJECT_MAP](docs/current/PROJECT_MAP.md)과 [Deployment Baseline](docs/current/DEPLOYMENT_BASELINE.md), 작업 절차는 [Current Runbooks](docs/current/runbooks/README.md)를 따릅니다. 과거 기록과 설계 문서의 전환 절차를 현재 배포 작업으로 실행하지 않습니다.
 
@@ -41,7 +41,7 @@
 * 실시간 알림 발송: `alarm-worker -> PostgreSQL dispatch outbox (Valkey wakeup) -> alarm-worker egress -> Iris Core -> 카카오톡`
 * 유튜브 신작 감지: `collector -> source_observations -> hololive-api YouTube plane -> alarm-worker`
 
-Iris 연결은 `iris-client-go/v6`(판본은 각 module `go.mod`)를 사용하며 기동 epoch 인증을 지원하는 Iris가 필수입니다.
+Iris 연결은 `iris-client-rs`(판본은 루트 `Cargo.toml`의 `iris-client`)를 사용하며 기동 epoch 인증을 지원하는 Iris가 필수입니다.
 SDK는 보호 호출 전 같은 H3/TLS 대상의 공개 `GET /auth/epoch`를 조회·검증·캐시하고
 bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 대체하지 않습니다.
 `401`과 검증된 `AUTH_EPOCH_MISMATCH`가 함께 온 경우만 원래 deadline·본문·`ClientRequestID`를 유지해
@@ -52,11 +52,9 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 
 ---
 
-## 모듈 경로 계약 (Module Path Contract)
+## 워크스페이스 구성 (Workspace)
 
-`hololive/*`의 다섯 `go.mod`가 쓰는 `github.com/kapu/*` 모듈 경로는 go.work 전용 계약이다. 이 경로는 루트 `go.work`와 각 `go.mod`의 `replace ../…` 지시문으로만 해석되며 `go get`으로 받을 수 없다. 다섯 업무 모듈 분리는 루트 `go.work`의 `use` 목록이 소유하며 이 목록에서 빠진 모듈은 아래 `go build`/`go test` 명령에서 바로 해석 실패한다. 외부 소비자가 없으므로 원격 경로와 맞추지 않는다. 이 계약은 2026-12-01 이후 재검토한다. 계기는 `hololive-shared`가 contracts·domain·다중 소비자 패키지만 남아 모듈 수 축소가 가능해지거나 외부 소비자가 hololive 모듈을 `go get`으로 가져와야 하는 경우다.
-
-다섯 업무 모듈은 shared-go의 `/v2 v2.25.0`과 `/postgres v1.0.3`을 고정합니다. `hololive-dbtest`를 제외한 네 모듈은 `/core v1.0.0`과 `/transport v1.0.1`도 사용합니다. 개발용 `go.work`에서 형제 소스를 읽더라도 운영 이미지와 격리 CI는 각 모듈의 정식 tag와 `go.sum`으로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md#1921-의존성-수용-기준)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
+루트 `Cargo.toml` 워크스페이스가 `hololive/` 아래 여덟 crate(`hololive-process`, `hololive-shared`, `hololive-dbtest`, `hololive-api`, `hololive-collector`, `hololive-po-broker`, `hololive-alarm-worker`, `hololive-render`)를 묶습니다. 외부 crate와 `iris-shared-*`·`iris-client-rs`는 레지스트리 판본을 `Cargo.lock`으로 고정하며 형제 저장소 소스를 읽지 않습니다. 운영 산출물과 CI는 `--locked`로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md#1921-의존성-수용-기준)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
 
 세 runtime의 `--check-worker-profile`은 같은 runtime 환경과 로컬 CA를 받아 profile 관계·DB 옵션·제어 예약을 무접속으로 검증합니다. 출력은 기존 식별 형식을 유지하며 성공이 원격 TLS·권한의 증거는 아닙니다. 로그는 임의 map/slice 대신 승인된 최소 필드와 count를 같은 키 아래 typed group으로 투영합니다.
 
@@ -64,7 +62,8 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 
 ### 사전 요구 사양 (Prerequisites)
 
-* Go 1.27 계열
+* Rust 툴체인(`rust-toolchain.toml`이 고정, rustfmt·clippy 포함)
+* Go 1.27 계열(`scripts/scripttest` 스크립트 동작 시험 전용, `.tool-versions`)
 * PostgreSQL (영속 저장소)
 * Valkey (세션 및 큐)
 * Podman (image build, 통합 검증, 중앙 Quadlet 운영)
@@ -72,25 +71,16 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 ### 1. 전체 소스 코드 컴파일 (Build)
 
 ```bash
-go work sync
-make -C ../shared-go build
-go build \
-  ./hololive/hololive-shared/... \
-  ./hololive/hololive-api/... \
-  ./hololive/hololive-alarm-worker/... \
-  ./hololive/hololive-collector/... \
-  ./hololive/hololive-dbtest/...
+cargo build --workspace --locked
 ```
 
 ### 2. 전체 단위 테스트 실행 (Test)
 
 ```bash
-go test ../shared-go/... \
-  ./hololive/hololive-shared/... \
-  ./hololive/hololive-api/... \
-  ./hololive/hololive-alarm-worker/... \
-  ./hololive/hololive-collector/...
+bash scripts/ci/rust-gate.sh
 ```
+
+`rust-gate.sh`는 `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked`를 차례로 실행합니다. `RUST_GATE_PACKAGES="hololive-api hololive-shared"`처럼 crate를 고를 수 있습니다. DB가 필요한 시험은 이 스크립트 밖에서 `HOLOLIVE_TEST_POSTGRES_URL is required`로 실패합니다.
 
 * 아키텍처 가드레일 정적 검사:
   ```bash
@@ -118,12 +108,10 @@ DB 기준선은 epoch-3입니다. 기존 epoch-2 DB는 372 head의 233개 파일
 [적용·복구 규약](hololive/hololive-api/scripts/migrations/CONVENTIONS.md)을 먼저 확인합니다.
 
 ```bash
-go test ./hololive/hololive-dbtest/... \
-  ./hololive/hololive-api/internal/migrationrunner/... \
-  ./hololive/hololive-api/cmd/db-migrate/...
+RUST_GATE_PACKAGES="hololive-dbtest hololive-api" bash scripts/ci/rust-gate.sh
 ```
 
-`./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`scripts/scripttest`)은 `local-ci.sh`에서 제품 race 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 패키지 병렬도는 1, 시험 병렬도는 4로 제한합니다. 게시 전에는 스택 훅이 `scripts/ci/pre-push-gate.sh`를 호출해 해당 로컬 검사에 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `govulncheck`를 더합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
+`./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트와 Rust 워크스페이스 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`scripts/scripttest`)은 `local-ci.sh`에서 제품 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 패키지 병렬도는 1, 시험 병렬도는 4로 제한합니다. 게시 전에는 스택 훅이 `scripts/ci/pre-push-gate.sh`를 호출해 해당 로컬 검사에 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)를 더합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
 
 ---
 

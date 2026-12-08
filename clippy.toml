@@ -3,3 +3,7 @@ cognitive-complexity-threshold = 8
 excessive-nesting-threshold = 4
 too-many-arguments-threshold = 4
 type-complexity-threshold = 120
+disallowed-types = [
+    { path = "std::process::Command", reason = "only the collector, po-broker and alarm-worker runtimes start processes" },
+    { path = "tokio::process::Command", reason = "only the collector, po-broker and alarm-worker runtimes start processes", allow-invalid = true },
+]

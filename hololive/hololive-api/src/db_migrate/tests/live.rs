@@ -7,8 +7,7 @@ use super::env;
 use crate::db_migrate::bootstrap::{LOGIN_ROLES, SCRAPER_GROUP, apply, credentials};
 
 const WRITER_ROLES_LOCK: &str = "hololive-writer-roles";
-const ADMISSION: &str =
-    include_str!("../../../cmd/db-migrate/queries/bootstrap_writer_admission.sql");
+const ADMISSION: &str = include_str!("../queries/bootstrap_writer_admission.sql");
 const ROLE: Statement = Statement::asset(
     "SELECT rolcanlogin, rolconnlimit, COALESCE(rolpassword, '') FROM pg_catalog.pg_authid WHERE rolname = $1",
 );

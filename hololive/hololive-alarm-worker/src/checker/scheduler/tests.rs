@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -150,6 +151,18 @@ impl Harness {
         Checker::assemble(settings, parts, Clock::paused(now))
     }
 
+    async fn minutes(&self) -> Vec<i64> {
+        self.database
+            .rows(
+                "SELECT (payload -> 'notification' ->> 'minutes_until')::bigint FROM alarm_dispatch_events ORDER BY id",
+                &[],
+            )
+            .await
+            .iter()
+            .map(|row| row.get(0))
+            .collect()
+    }
+
     async fn deliveries(&self) -> Vec<(String, String)> {
         self.database
             .rows(
@@ -209,4 +222,98 @@ async fn a_holodex_failure_without_persisted_sessions_fails_the_iteration() {
     let outcome = checker.iteration(&Policy::default()).await;
     assert!(matches!(outcome, Err(Error::Holodex(_))), "{outcome:?}");
     assert_eq!(harness.deliveries().await, Vec::new());
+}
+
+fn both_rooms(stream: &str) -> Vec<(String, String)> {
+    vec![
+        ("room-a".to_owned(), stream.to_owned()),
+        ("room-b".to_owned(), stream.to_owned()),
+    ]
+}
+
+async fn tick(
+    checker: &mut Checker<Arc<FakeHolodex>, TestKv>,
+    policy: &Policy,
+    from: OffsetDateTime,
+    minutes: RangeInclusive<i64>,
+) {
+    for minute in minutes {
+        checker.clock = Clock::paused(from + time::Duration::minutes(minute));
+        checker.iteration(policy).await.expect("iteration");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_hour_ahead_alert_between_sparse_checks_is_sent_on_time() {
+    let harness = Harness::new().await;
+    harness
+        .holodex
+        .set(vec![upcoming("v1", at("2026-05-24T11:01:30Z"))]);
+    let policy = Policy::new(&[60, 3, 1]);
+    let from = at("2026-05-24T10:00:00Z");
+    let mut checker = harness.checker(from);
+    tick(&mut checker, &policy, from, 0..=2).await;
+    assert_eq!(harness.deliveries().await, both_rooms("v1"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_alert_on_a_minute_boundary_is_sent_at_that_tick() {
+    let harness = Harness::new().await;
+    harness
+        .holodex
+        .set(vec![upcoming("v1", at("2026-05-24T11:00:00Z"))]);
+    let policy = Policy::new(&[60, 3, 1]);
+    let from = at("2026-05-24T09:58:00Z");
+    let mut checker = harness.checker(from);
+    tick(&mut checker, &policy, from, 0..=2).await;
+    assert_eq!(harness.deliveries().await, both_rooms("v1"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_alert_for_a_later_stream_is_not_hidden_by_the_nearest_one() {
+    let harness = Harness::new().await;
+    harness.holodex.set(vec![
+        upcoming("near", at("2026-05-24T12:00:00Z")),
+        upcoming("far", at("2026-05-25T10:01:30Z")),
+    ]);
+    let policy = Policy::new(&[1440, 3, 1]);
+    let from = at("2026-05-24T10:00:00Z");
+    let mut checker = harness.checker(from);
+    tick(&mut checker, &policy, from, 0..=2).await;
+    assert_eq!(harness.deliveries().await, both_rooms("far"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_announced_between_sparse_checks_still_gets_its_crossed_alert() {
+    let harness = Harness::new().await;
+    let early = upcoming("early", at("2026-05-24T15:00:00Z"));
+    harness.holodex.set(vec![early.clone()]);
+    let policy = Policy::new(&[60, 3, 1]);
+    let from = at("2026-05-24T10:00:00Z");
+    let mut checker = harness.checker(from);
+    tick(&mut checker, &policy, from, 0..=1).await;
+    harness.holodex.set(vec![
+        early,
+        upcoming("announced", at("2026-05-24T11:03:00Z")),
+    ]);
+    tick(&mut checker, &policy, from, 2..=5).await;
+    assert_eq!(harness.deliveries().await, both_rooms("announced"));
+    assert_eq!(harness.minutes().await, [60]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crossing_found_late_reports_the_minutes_that_remain() {
+    let harness = Harness::new().await;
+    let early = upcoming("early", at("2026-05-24T15:00:00Z"));
+    harness.holodex.set(vec![early.clone()]);
+    let policy = Policy::default();
+    let from = at("2026-05-24T10:00:00Z");
+    let mut checker = harness.checker(from);
+    tick(&mut checker, &policy, from, 0..=1).await;
+    harness
+        .holodex
+        .set(vec![early, upcoming("soon", at("2026-05-24T10:06:30Z"))]);
+    tick(&mut checker, &policy, from, 2..=5).await;
+    assert_eq!(harness.deliveries().await, both_rooms("soon"));
+    assert_eq!(harness.minutes().await, [1]);
 }

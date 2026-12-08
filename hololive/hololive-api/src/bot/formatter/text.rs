@@ -87,18 +87,9 @@ pub(super) enum Arg<'a> {
     Int(i64),
 }
 
-impl Arg<'_> {
-    fn typed(self) -> String {
-        match self {
-            Self::Str(value) => format!("string={value}"),
-            Self::Int(value) => format!("int={value}"),
-        }
-    }
-}
-
 pub(super) fn sprintf(format: &str, args: &[Arg<'_>]) -> String {
     let mut out = String::with_capacity(format.len());
-    let mut args = args.iter().copied();
+    let mut args = args.iter();
     let mut chars = format.chars();
     while let Some(ch) = chars.next() {
         if ch != '%' {
@@ -106,30 +97,23 @@ pub(super) fn sprintf(format: &str, args: &[Arg<'_>]) -> String {
             continue;
         }
         match chars.next() {
-            None => out.push_str("%!(NOVERB)"),
-            Some('%') => out.push('%'),
-            Some(verb) => verb_into(&mut out, verb, args.next()),
+            Some('%') | None => out.push('%'),
+            Some(verb) => {
+                let arg = matches!(verb, 's' | 'd' | 'v')
+                    .then(|| args.next())
+                    .flatten();
+                match arg {
+                    Some(Arg::Str(value)) => out.push_str(value),
+                    Some(Arg::Int(value)) => {
+                        let _ = write!(out, "{value}");
+                    }
+                    None => {
+                        out.push('%');
+                        out.push(verb);
+                    }
+                }
+            }
         }
     }
-    let extra: Vec<String> = args.map(Arg::typed).collect();
-    if !extra.is_empty() {
-        let _ = write!(out, "%!(EXTRA {})", extra.join(", "));
-    }
     out
-}
-
-fn verb_into(out: &mut String, verb: char, arg: Option<Arg<'_>>) {
-    let _ = match (verb, arg) {
-        (_, None) => write!(out, "%!{verb}(MISSING)"),
-        ('s' | 'v', Some(Arg::Str(value))) => write!(out, "{value}"),
-        ('d' | 'v', Some(Arg::Int(value))) => write!(out, "{value}"),
-        (_, Some(arg)) => write!(out, "%!{verb}({})", arg.typed()),
-    };
-}
-
-pub(super) fn equal_fold(left: &str, right: &str) -> bool {
-    left.chars().count() == right.chars().count()
-        && left.chars().zip(right.chars()).all(|(a, b)| {
-            a == b || a.to_lowercase().eq(b.to_lowercase()) || a.to_uppercase().eq(b.to_uppercase())
-        })
 }

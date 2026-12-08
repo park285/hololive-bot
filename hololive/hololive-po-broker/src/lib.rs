@@ -10,7 +10,7 @@ mod tests;
 
 use std::io::{self, Write};
 use std::os::unix::net::UnixListener as StdUnixListener;
-use std::sync::{Arc, Mutex, Once, PoisonError};
+use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError};
 use std::time::Duration;
 
 use hololive_process::goflag::{self, FlagError, Kind};
@@ -215,7 +215,11 @@ pub(crate) fn write_line(stderr: &Stderr, line: &str) {
 fn report_startup_failure(stderr: &Stderr, error: &StartupError) {
     write_line(
         stderr,
-        &format!("po-broker startup_failure={}\n", error.classification()),
+        &format!(
+            "po-broker startup_failure={} cause={:?}\n",
+            error.classification(),
+            error.to_string()
+        ),
     );
 }
 
@@ -226,7 +230,12 @@ async fn serve(
 ) -> u8 {
     let broker = Broker::with_stderr(REVISION, &options.node, &options.worker, Arc::clone(stderr));
     let reporter = Arc::new(ExitReporter::new(broker.generation(), Arc::clone(stderr)));
-    let Ok(watcher) = signals::watch(Arc::clone(&reporter), broker.clone()) else {
+    let bound_socket = Arc::new(OnceLock::new());
+    let Ok(watcher) = signals::watch(
+        Arc::clone(&reporter),
+        broker.clone(),
+        Arc::clone(&bound_socket),
+    ) else {
         return FAILURE;
     };
     let socket_mode = inherited.is_none();
@@ -239,6 +248,9 @@ async fn serve(
         watcher.finish();
         return FAILURE;
     };
+    if socket_mode {
+        bound_socket.get_or_init(|| options.socket.clone());
+    }
     let served = broker.serve(listener, options.startup_timeout).await;
     if broker.exit_reason() == Some(ExitReason::StartupFailed)
         && let Some(error) = served.as_ref().err().and_then(|error| error.startup())

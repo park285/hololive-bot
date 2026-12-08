@@ -1,0 +1,753 @@
+use std::collections::VecDeque;
+use std::future::Future;
+use std::num::NonZeroU32;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use bytes::Bytes;
+use hololive_shared::exposition::Families;
+use hololive_shared::health::Health;
+use hololive_shared::httpserver::{Extra, Router, RuntimeRoutes, Trust};
+use hololive_shared::secret::Secret;
+use http::header::{CONTENT_TYPE, LOCATION, REFERER, USER_AGENT, VARY};
+use http::{Method, Request, StatusCode};
+use http_body_util::Empty;
+use hyper::body::{Body, Frame};
+use iris_client::webhook::Message;
+use iris_client::webhooksign::sign_request;
+use iris_client::{
+    Error as IrisError, ErrorKind, HEADER_IRIS_MESSAGE_ID, HEADER_IRIS_NONCE, HttpError,
+    ReplyAcceptedResponse, ReplyFile, ReplyMeta, ReplyState, ReplyStatusSnapshot, TextOptions,
+    TransportError,
+};
+use tempfile::TempDir;
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
+use workercontract::Counters;
+
+use super::durable::handoff::{
+    HandoffDecision, HandoffOutcome, decide_handoff, next_step, reconcile_batch,
+};
+use super::durable::maintenance::maintain_once;
+use super::durable::outbox::{process_next as process_next_outbox, retry_delay};
+use super::durable::{
+    DurableConfig, DurableRepos, DurableState, DurableStateInit, MessageProcessor,
+    ReplyDeliveryClient, inbox::process_next as process_next_inbox,
+};
+use super::metrics::{DurableMetrics, DurableQueue, OwnershipReason, WebhookMetrics};
+use super::shortlink;
+use super::webhook::{self, AcceptFn, DurableAdmitter, HandlerParams};
+use crate::bot::durability::{
+    CommandExecutionStatus, HandoffStatus, InboxMessage, ReplyHandoffClaim, ReplyOutboxEntry,
+    ReplyOutboxRepository, ReplyPolicy, Store, SubmitStatus, WebhookNonceStore, message_identity,
+};
+use crate::bot::orchestration::ProcessError;
+use crate::bot::orchestration::transport::{ReplyClient, StoredReply, StoredReplyKind};
+use crate::config::WebhookConfig;
+
+const WEBHOOK_TOKEN: &str = "secret-webhook-token";
+
+mod outbox_grants;
+mod shortlink_scrapers;
+
+fn temp_store_path(dir: &TempDir) -> std::path::PathBuf {
+    dir.path().join("durable").join("bot.sqlite")
+}
+
+async fn open_store() -> (TempDir, Store) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = Store::open(temp_store_path(&dir))
+        .await
+        .expect("open store");
+    (dir, store)
+}
+
+fn default_policy() -> ReplyPolicy {
+    ReplyPolicy::new(NonZeroU32::new(3).expect("nz"), Duration::from_hours(1)).expect("policy")
+}
+
+type BotResultQueue = Mutex<Option<Result<(), ProcessError>>>;
+type SendResultQueue = Mutex<VecDeque<Result<ReplyAcceptedResponse, IrisError>>>;
+type StatusResultQueue = Mutex<VecDeque<Result<ReplyStatusSnapshot, IrisError>>>;
+
+struct FakeBot {
+    calls: AtomicUsize,
+    delay: Duration,
+    result: BotResultQueue,
+}
+
+impl FakeBot {
+    fn succeed() -> Self {
+        Self {
+            calls: AtomicUsize::new(0),
+            delay: Duration::ZERO,
+            result: Mutex::new(Some(Ok(()))),
+        }
+    }
+
+    fn delayed(delay: Duration) -> Self {
+        Self {
+            calls: AtomicUsize::new(0),
+            delay,
+            result: Mutex::new(Some(Ok(()))),
+        }
+    }
+}
+
+impl MessageProcessor for FakeBot {
+    async fn process_message(&self, _message: &Message) -> Result<(), ProcessError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if !self.delay.is_zero() {
+            tokio::time::sleep(self.delay).await;
+        }
+        self.result
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .unwrap_or(Ok(()))
+    }
+}
+
+struct FakeIris {
+    send_results: SendResultQueue,
+    status_results: StatusResultQueue,
+}
+
+impl FakeIris {
+    fn new(
+        sends: Vec<Result<ReplyAcceptedResponse, IrisError>>,
+        statuses: Vec<Result<ReplyStatusSnapshot, IrisError>>,
+    ) -> Self {
+        Self {
+            send_results: Mutex::new(VecDeque::from(sends)),
+            status_results: Mutex::new(VecDeque::from(statuses)),
+        }
+    }
+}
+
+impl ReplyClient for FakeIris {
+    fn send_message(
+        &self,
+        _room: &str,
+        _message: &str,
+        _options: &TextOptions,
+    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> {
+        std::future::ready(
+            self.send_results
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pop_front()
+                .expect("send result"),
+        )
+    }
+
+    fn send_rich_text(
+        &self,
+        _room: &str,
+        _markdown: &str,
+        _options: &TextOptions,
+    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
+        std::future::ready(Ok(ReplyAcceptedResponse::default()))
+    }
+
+    fn send_image(
+        &self,
+        _room: &str,
+        _image: Bytes,
+        _options: &iris_client::ImageOptions,
+    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
+        std::future::ready(Ok(ReplyAcceptedResponse::default()))
+    }
+
+    fn send_multiple_images(
+        &self,
+        _room: &str,
+        _images: &[Bytes],
+        _meta: &ReplyMeta,
+    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
+        std::future::ready(Ok(ReplyAcceptedResponse::default()))
+    }
+
+    fn send_file(
+        &self,
+        _room: &str,
+        _file: &ReplyFile,
+        _options: &iris_client::FileOptions,
+    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
+        std::future::ready(Ok(ReplyAcceptedResponse::default()))
+    }
+}
+
+impl ReplyDeliveryClient for FakeIris {
+    fn get_reply_status(
+        &self,
+        _request_id: &str,
+    ) -> impl Future<Output = Result<ReplyStatusSnapshot, IrisError>> {
+        std::future::ready(
+            self.status_results
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pop_front()
+                .expect("status result"),
+        )
+    }
+}
+
+fn test_durable_config() -> DurableConfig {
+    DurableConfig {
+        inbox_workers: 1,
+        outbox_workers: 1,
+        inbox_enabled: true,
+        outbox_enabled: true,
+        handler_timeout: Duration::from_secs(5),
+        dispatch_budget: Duration::from_secs(5),
+        outbox_claim_lease: Duration::from_secs(10),
+        heartbeat_every: Duration::from_millis(40),
+        claim_lease: Duration::from_secs(5),
+        ownership_safety_margin: Duration::from_millis(500),
+        heartbeat_retry_delay: Duration::from_millis(20),
+        heartbeat_attempt_budget: Duration::from_secs(2),
+        inbox_poll_every: Duration::from_millis(50),
+        outbox_poll_every: Duration::from_millis(50),
+        maintenance_every: Duration::from_millis(100),
+        inbox_retry_after: Duration::from_millis(50),
+        outbox_retry_after: Duration::from_millis(100),
+        inbox_max_attempts: NonZeroU32::new(3).expect("nz"),
+        outbox_max_attempts: NonZeroU32::new(3).expect("nz"),
+        settlement_timeout: Duration::from_secs(5),
+        terminal_retention: Duration::from_hours(24 * 14),
+        manual_review_retention: Duration::from_hours(24 * 30),
+    }
+}
+
+fn build_state(
+    store: &Store,
+    config: DurableConfig,
+    bot: Arc<FakeBot>,
+    iris: Arc<FakeIris>,
+) -> Arc<DurableState<FakeBot, FakeIris>> {
+    let outbox = ReplyOutboxRepository::new(store.clone(), default_policy());
+    let repos = DurableRepos::new(store, outbox);
+    DurableState::new(DurableStateInit {
+        config,
+        repos,
+        bot,
+        iris,
+        outbox_wake: Arc::new(Notify::new()),
+        outbox_totals: Arc::new(Counters::default()),
+        metrics: Arc::new(DurableMetrics::default()),
+    })
+}
+
+fn runtime_with_extra(extra: Extra) -> Router {
+    Router::runtime(
+        Arc::new(Health::new("test")),
+        hololive_shared::exposition::Sources::default().metrics(),
+        RuntimeRoutes {
+            api_key: Secret::new("api-secret"),
+            extra: Some(extra),
+            trust: Trust::RemoteAddrOnly,
+            ..RuntimeRoutes::default()
+        },
+    )
+}
+
+async fn assert_shortlink_redirect(router: &Router) {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/l/dQw4w9WgXcQ")
+        .header(USER_AGENT, "KAKAOTALK 26.1.0")
+        .body(Empty::<Bytes>::new())
+        .expect("req");
+    let reply = router.respond(req, None).await;
+    assert_eq!(reply.status(), StatusCode::FOUND);
+    assert_eq!(reply.headers().get(REFERER), None);
+    for (name, expected) in [
+        (LOCATION.as_str(), "https://youtube.com/watch?v=dQw4w9WgXcQ"),
+        ("referrer-policy", "no-referrer"),
+        (VARY.as_str(), "User-Agent"),
+        ("cache-control", "no-store, max-age=0"),
+        ("pragma", "no-cache"),
+    ] {
+        assert_eq!(reply.headers()[name], expected);
+    }
+    let robots = reply.headers()["x-robots-tag"].to_str().expect("robots");
+    assert!(robots.contains("noindex"));
+}
+
+#[tokio::test]
+async fn shortlink_redirects_blocks_scraper_and_respects_closing() {
+    let closing = Arc::new(AtomicBool::new(false));
+    let router = runtime_with_extra(shortlink::extra(Arc::clone(&closing)));
+    assert_shortlink_redirect(&router).await;
+
+    for method in [Method::GET, Method::HEAD] {
+        let scraper = Request::builder()
+            .method(method)
+            .uri("/l/dQw4w9WgXcQ")
+            .header(USER_AGENT, "facebookexternalhit/1.1; KakaoTalk-Scrap/1.0")
+            .body(Empty::<Bytes>::new())
+            .expect("req");
+        let denied = router.respond(scraper, None).await;
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert!(denied.headers().get(LOCATION).is_none());
+    }
+
+    let bad = Request::builder()
+        .method(Method::GET)
+        .uri("/l/not-valid")
+        .body(Empty::<Bytes>::new())
+        .expect("req");
+    assert_eq!(
+        router.respond(bad, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    closing.store(true, Ordering::Release);
+    let closed_req = Request::builder()
+        .method(Method::GET)
+        .uri("/l/dQw4w9WgXcQ")
+        .body(Empty::<Bytes>::new())
+        .expect("req");
+    assert_eq!(
+        router.respond(closed_req, None).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+fn signed_webhook_request(message_id: &str, body: &'static str) -> Request<Bytes> {
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("https://bot.example/webhook/iris")
+        .header(CONTENT_TYPE, "application/json")
+        .header(HEADER_IRIS_MESSAGE_ID, message_id)
+        .body(Bytes::from_static(body.as_bytes()))
+        .expect("request");
+    sign_request(&mut req, WEBHOOK_TOKEN).expect("sign request");
+    req
+}
+
+struct WebhookHarness {
+    totals: Arc<Counters>,
+    metrics: Arc<WebhookMetrics>,
+    handler: Arc<webhook::WebhookHandler>,
+    router: Router,
+}
+
+fn build_webhook_harness(store: &Store) -> WebhookHarness {
+    let wake = Arc::new(Notify::new());
+    let totals = Arc::new(Counters::default());
+    let metrics = Arc::new(WebhookMetrics::default());
+    let accept: AcceptFn = Arc::new(|_| true);
+    let admitter = DurableAdmitter::new(
+        crate::bot::durability::InboxRepository::new(store.clone()),
+        wake,
+        Some(accept),
+        Arc::clone(&totals),
+    );
+    let cfg = WebhookConfig {
+        max_body_bytes: 256,
+        dedup_timeout: Duration::from_secs(2),
+    };
+    let handler = webhook::build_handler(HandlerParams {
+        token: WEBHOOK_TOKEN,
+        webhook: cfg,
+        admitter,
+        nonce_store: WebhookNonceStore::new(store.clone()),
+        metrics: &metrics,
+    })
+    .expect("handler");
+    let closing = Arc::new(AtomicBool::new(false));
+    let router = runtime_with_extra(webhook::extra_route(Arc::clone(&handler), closing));
+    WebhookHarness {
+        totals,
+        metrics,
+        handler,
+        router,
+    }
+}
+
+async fn assert_oversize_and_get_rejected(router: &Router) {
+    let huge = "x".repeat(512);
+    let mut big_req = Request::builder()
+        .method(Method::POST)
+        .uri("https://bot.example/webhook/iris")
+        .header(CONTENT_TYPE, "application/json")
+        .header(HEADER_IRIS_MESSAGE_ID, "m-big")
+        .body(Bytes::from(format!(
+            r#"{{"messageId":"m-big","text":"{huge}"}}"#
+        )))
+        .expect("req");
+    sign_request(&mut big_req, WEBHOOK_TOKEN).expect("sign");
+    assert_eq!(
+        router
+            .respond(big_req.map(http_body_util::Full::new), None)
+            .await
+            .status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let get_req = Request::builder()
+        .method(Method::GET)
+        .uri("https://bot.example/webhook/iris")
+        .body(http_body_util::Full::new(Bytes::new()))
+        .expect("req");
+    assert_eq!(
+        router.respond(get_req, None).await.status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+}
+
+#[tokio::test]
+async fn webhook_route_admits_dedupes_enforces_limit_and_reports_metrics() {
+    let (_dir, store) = open_store().await;
+    let harness = build_webhook_harness(&store);
+    let body = r#"{"messageId":"m-1","text":"!라이브","room":"100","sender":"u","userId":"u1"}"#;
+    let first = signed_webhook_request("m-1", body);
+    let nonce = first.headers()[HEADER_IRIS_NONCE]
+        .to_str()
+        .expect("nonce")
+        .to_owned();
+    assert_ne!(nonce, "");
+    assert_eq!(
+        harness
+            .router
+            .respond(first.map(http_body_util::Full::new), None)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(harness.totals.snapshot().admissions.accepted, 1);
+
+    let dup_req = signed_webhook_request("m-1", body);
+    assert_eq!(
+        harness
+            .router
+            .respond(dup_req.map(http_body_util::Full::new), None)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(harness.totals.snapshot().admissions.duplicate, 1);
+
+    assert_oversize_and_get_rejected(&harness.router).await;
+    let mut families = Families::default();
+    harness.metrics.export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf8");
+    assert!(rendered.contains("hololive_bot_webhook_accepted_total 1\n"));
+    assert!(rendered.contains("hololive_bot_webhook_duplicates_total 1\n"));
+    assert!(rendered.contains("hololive_bot_webhook_signature_v3_validated_total 2\n"));
+    assert!(rendered.contains("hololive_bot_webhook_bad_request_total 1\n"));
+
+    harness.handler.close().await;
+    store.close().await.expect("close");
+}
+
+struct TimedOutBody;
+
+impl Body for TimedOutBody {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        Poll::Ready(Some(Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "request body read timed out",
+        ))))
+    }
+}
+
+#[tokio::test]
+async fn webhook_body_read_timeout_is_request_timeout() {
+    let (_dir, store) = open_store().await;
+    let harness = build_webhook_harness(&store);
+    let signed = signed_webhook_request("m-slow", r#"{"messageId":"m-slow"}"#);
+    let reply = harness
+        .router
+        .respond(signed.map(|_| TimedOutBody), None)
+        .await;
+    assert_eq!(reply.status(), StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(harness.totals.snapshot().admissions.accepted, 0);
+    harness.handler.close().await;
+    store.close().await.expect("close");
+}
+
+async fn admit_test_inbox(
+    state: &DurableState<FakeBot, FakeIris>,
+    id: &str,
+    room: &str,
+    payload: &str,
+) {
+    state
+        .repos
+        .inbox
+        .admit(&InboxMessage {
+            message_id: message_identity(id),
+            room_id: room.to_owned(),
+            ordering_key: format!("room:{room}"),
+            payload: payload.to_owned(),
+        })
+        .await
+        .expect("admit");
+}
+
+#[tokio::test]
+async fn durable_inbox_executes_handles_poison_and_cancels_on_lost_lease() {
+    let (_dir, store) = open_store().await;
+    let bot = Arc::new(FakeBot::succeed());
+    let state = build_state(
+        &store,
+        test_durable_config(),
+        Arc::clone(&bot),
+        Arc::new(FakeIris::new(vec![], vec![])),
+    );
+    let ok_payload = r#"{"messageId":"m-ok","text":"hi","room":"10","sender":"s","userId":"u"}"#;
+    admit_test_inbox(&state, "m-ok", "10", ok_payload).await;
+    admit_test_inbox(&state, "m-bad", "11", "{}").await;
+
+    let stop = CancellationToken::new();
+    let wake = Arc::clone(&state.wakeups.inbox);
+    assert!(process_next_inbox(&state, &stop, &wake).await);
+    assert!(process_next_inbox(&state, &stop, &wake).await);
+    assert!(!process_next_inbox(&state, &stop, &wake).await);
+    assert_eq!(bot.calls.load(Ordering::SeqCst), 1);
+    let cmd = state
+        .repos
+        .commands
+        .state(&message_identity("m-ok"))
+        .await
+        .expect("cmd state")
+        .expect("row");
+    assert_eq!(cmd.status, CommandExecutionStatus::Succeeded);
+    let totals = state.inbox_totals.snapshot();
+    assert_eq!(totals.attempts.success, 1);
+    assert_eq!(totals.attempts.failed, 1);
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn durable_inbox_cancels_when_ownership_unconfirmed() {
+    let (_dir, store) = open_store().await;
+    let mut short_cfg = test_durable_config();
+    short_cfg.ownership_safety_margin = Duration::from_secs(10);
+    let state = build_state(
+        &store,
+        short_cfg,
+        Arc::new(FakeBot::delayed(Duration::from_millis(200))),
+        Arc::new(FakeIris::new(vec![], vec![])),
+    );
+    let payload = r#"{"messageId":"m-unc","text":"hi","room":"12","sender":"s","userId":"u"}"#;
+    admit_test_inbox(&state, "m-unc", "12", payload).await;
+    let stop = CancellationToken::new();
+    let wake = Arc::clone(&state.wakeups.inbox);
+    assert!(process_next_inbox(&state, &stop, &wake).await);
+    let mut fam = Families::default();
+    state.metrics.export(&mut fam);
+    let text = String::from_utf8(fam.render()).expect("utf8");
+    assert!(
+        text.contains(
+            r#"bot_durable_ownership_cancellation_total{reason="ownership_unconfirmed"} 1"#
+        )
+    );
+    assert!(text.contains("bot_durable_command_outcome_unknown_total 1"));
+    store.close().await.expect("close");
+}
+
+fn accepted_reply(request_id: &str) -> ReplyAcceptedResponse {
+    let mut accepted = ReplyAcceptedResponse::default();
+    accepted.success = true;
+    accepted.delivery = "queued".to_owned();
+    accepted.request_id = request_id.to_owned();
+    accepted
+}
+
+fn status_snapshot(
+    request_id: &str,
+    state: ReplyState,
+    reason: Option<&str>,
+) -> ReplyStatusSnapshot {
+    let mut snapshot = ReplyStatusSnapshot::default();
+    snapshot.request_id = request_id.to_owned();
+    snapshot.state = state;
+    snapshot.reason = reason.map(str::to_owned);
+    snapshot
+}
+
+fn sample_text_reply_json() -> String {
+    serde_json::to_string(&StoredReply {
+        file_name: String::new(),
+        kind: StoredReplyKind::Text,
+        message: "hello".to_owned(),
+        image: Vec::new(),
+        images: Vec::new(),
+        thread_id: String::new(),
+        image_content_type: String::new(),
+    })
+    .expect("json")
+}
+
+#[tokio::test]
+async fn durable_outbox_and_handoff_cover_dispatch_decisions_and_maintenance() {
+    let (_dir, store) = open_store().await;
+    let iris = Arc::new(FakeIris::new(
+        vec![Ok(accepted_reply("iris-req-1"))],
+        vec![Ok(status_snapshot(
+            "iris-req-1",
+            ReplyState::HandoffCompleted,
+            None,
+        ))],
+    ));
+    let state = build_state(
+        &store,
+        test_durable_config(),
+        Arc::new(FakeBot::succeed()),
+        iris,
+    );
+    let entry = ReplyOutboxEntry {
+        message_id: message_identity("m-out"),
+        phase: "reply".to_owned(),
+        ordinal: 0,
+        room_id: "100".to_owned(),
+        payload: sample_text_reply_json(),
+        client_request_id: "req_out_0001".to_owned(),
+    };
+    state.repos.outbox.insert(&entry).await.expect("insert");
+
+    let stop = CancellationToken::new();
+    let wake = Arc::clone(&state.wakeups.outbox);
+    assert!(process_next_outbox(&state, &stop, &wake).await);
+    assert_eq!(state.outbox_totals.snapshot().attempts.success, 1);
+
+    tokio::time::sleep(Duration::from_millis(270)).await;
+    assert!(reconcile_batch(&state, &stop).await);
+    maintain_once(&state).await;
+    state.metrics.record_claim_idle(DurableQueue::ReplyHandoff);
+    state
+        .metrics
+        .record_ownership_cancellation(OwnershipReason::Lost);
+
+    let mut families = Families::default();
+    state.metrics.export(&mut families);
+    let text = String::from_utf8(families.render()).expect("utf8");
+    assert!(text.contains("bot_reply_outbox_manual_review_snapshot_success 1"));
+    assert!(text.contains(r#"bot_durable_claim_idle_total{queue="reply_handoff"} 1"#));
+    assert!(
+        text.contains(r#"bot_durable_ownership_cancellation_total{reason="ownership_lost"} 1"#)
+    );
+    assert_eq!(next_step(Duration::ZERO), Duration::from_millis(250));
+    store.close().await.expect("close");
+}
+
+#[test]
+fn retry_delay_doubles_per_attempt_and_adds_the_drawn_jitter() {
+    assert_eq!(
+        retry_delay(SubmitStatus::Dead, 1, Duration::from_secs(1), u64::MAX),
+        Duration::ZERO
+    );
+    assert_eq!(
+        retry_delay(
+            SubmitStatus::RetryablePreDispatch,
+            2,
+            Duration::from_secs(1),
+            0
+        ),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        retry_delay(SubmitStatus::OutcomeUnknown, 2, Duration::from_secs(1), 500),
+        Duration::from_millis(2500)
+    );
+}
+
+#[test]
+fn handoff_decision_covers_iris_errors_and_failed_statuses() {
+    let base_claim = ReplyHandoffClaim::for_test(1, Duration::from_secs(1), false);
+    let not_found = IrisError::http(HttpError::new(404, "/status", "not found"));
+    assert_eq!(
+        decide_handoff(&base_claim, Err(&not_found), Duration::from_secs(30), 3),
+        HandoffDecision::Settle(HandoffOutcome {
+            status: HandoffStatus::ManualReview,
+            last_error: "handoff_status_missing",
+        })
+    );
+    let mismatch = IrisError::transport(TransportError::new(
+        "get_reply_status",
+        "/status",
+        true,
+        Some(IrisError::from_kind(ErrorKind::ReplyStatusIdentityMismatch)),
+    ));
+    assert_eq!(
+        decide_handoff(&base_claim, Err(&mismatch), Duration::from_secs(30), 3),
+        HandoffDecision::Settle(HandoffOutcome {
+            status: HandoffStatus::ManualReview,
+            last_error: "handoff_outcome_unknown",
+        })
+    );
+    let room_not_joined = status_snapshot("req-1", ReplyState::Failed, Some("room_not_joined"));
+    assert_eq!(
+        decide_handoff(
+            &base_claim,
+            Ok(Some(room_not_joined)),
+            Duration::from_secs(30),
+            3
+        ),
+        HandoffDecision::Settle(HandoffOutcome {
+            status: HandoffStatus::Dead,
+            last_error: "handoff_room_not_joined",
+        })
+    );
+}
+
+#[test]
+fn handoff_decision_covers_retries_exhaustion_and_horizon() {
+    let base_claim = ReplyHandoffClaim::for_test(1, Duration::from_secs(1), false);
+    let failed_retry = status_snapshot("req-1", ReplyState::Failed, None);
+    assert_eq!(
+        decide_handoff(
+            &base_claim,
+            Ok(Some(failed_retry.clone())),
+            Duration::from_secs(30),
+            3
+        ),
+        HandoffDecision::Settle(HandoffOutcome {
+            status: HandoffStatus::RetryablePreDispatch,
+            last_error: "handoff_failed",
+        })
+    );
+    let exhausted = ReplyHandoffClaim::for_test(3, Duration::from_secs(1), false);
+    assert_eq!(
+        decide_handoff(
+            &exhausted,
+            Ok(Some(failed_retry)),
+            Duration::from_secs(30),
+            3
+        ),
+        HandoffDecision::Settle(HandoffOutcome {
+            status: HandoffStatus::Dead,
+            last_error: "handoff_failed",
+        })
+    );
+    let pending = status_snapshot("req-1", ReplyState::InFlight, None);
+    assert_eq!(
+        decide_handoff(
+            &base_claim,
+            Ok(Some(pending.clone())),
+            Duration::from_secs(30),
+            3
+        ),
+        HandoffDecision::Reschedule
+    );
+    let past_horizon = ReplyHandoffClaim::for_test(1, Duration::from_secs(30), false);
+    assert_eq!(
+        decide_handoff(&past_horizon, Ok(Some(pending)), Duration::from_secs(30), 3),
+        HandoffDecision::Settle(HandoffOutcome {
+            status: HandoffStatus::ManualReview,
+            last_error: "handoff_unconfirmed",
+        })
+    );
+}

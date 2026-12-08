@@ -1,6 +1,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::contracts::alarm::ParseCelebrationKindError;
 use crate::postgres::{self, FromSql, Pool, Querier, Row, Statement};
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,7 +13,7 @@ mod edit;
 #[cfg(test)]
 mod tests;
 
-pub use calendar::{CalendarEntry, CelebrationKind, celebrations_in_month};
+pub use calendar::{CalendarEntry, celebrations_in_month};
 pub use edit::{
     AliasKind, Created, NewMember, add_alias, count, create_or_match, remove_alias, set_graduation,
     update_channel_id, update_name,
@@ -27,6 +29,14 @@ pub enum Error {
     Query(#[source] postgres::Error),
     #[error("decode member aliases")]
     Aliases(#[source] serde_json::Error),
+    #[error("calendar lookup timed out")]
+    Timeout,
+    #[error("calendar lookup cancelled")]
+    Cancelled,
+    #[error("calendar lookup panicked: {0}")]
+    Panicked(String),
+    #[error("calendar lookup failed")]
+    Shared(#[source] Arc<Self>),
     #[error("{action}")]
     Write {
         action: &'static str,
@@ -37,6 +47,31 @@ pub enum Error {
     NotFound(i32),
     #[error("member already exists with different values")]
     Conflict,
+    #[error("decode calendar entry")]
+    Celebration(#[source] ParseCelebrationKindError),
+}
+
+impl Error {
+    pub fn root(&self) -> &Self {
+        match self {
+            Self::Shared(inner) => inner.root(),
+            _ => self,
+        }
+    }
+
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            Self::Timeout | Self::Query(_) => true,
+            Self::Shared(inner) => inner.is_retryable(),
+            Self::Cancelled
+            | Self::Panicked(_)
+            | Self::Aliases(_)
+            | Self::Write { .. }
+            | Self::NotFound(_)
+            | Self::Conflict
+            | Self::Celebration(_) => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

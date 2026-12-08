@@ -106,8 +106,7 @@ impl crate::bot::handlers::ScheduleNoticeRepo for StubScheduleRepo {
     fn settle_notice(
         &self,
         _n: &scheduleposter::Notice,
-        _s: scheduleposter::NoticeStatus,
-        _r: i32,
+        _settlement: scheduleposter::Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
     }
@@ -348,7 +347,7 @@ async fn prod_bot_deps(
                 .build()
                 .expect("iris client"),
         ),
-        reply_outbox: ReplyOutboxRepository::new(sqlite, policy),
+        reply_outbox: ReplyOutboxRepository::new(sqlite, policy).into(),
         adapter: Adapter::new("!"),
         formatter,
         message_strings: strings,
@@ -363,7 +362,7 @@ async fn prod_bot_deps(
 }
 
 async fn prod_bot_harness() -> ProdHarness {
-    let db = hololive_dbtest::TestDatabase::with_unlisted_migrations().await;
+    let db = hololive_dbtest::TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
     let valkey = Arc::new(
         Valkey::connect(&testvalkey::config(5))

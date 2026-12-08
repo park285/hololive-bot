@@ -150,17 +150,20 @@ async fn update_failures_are_counted_once_and_not_retried() {
         "channel-1".to_owned(),
         "https://example.com/photo.jpg".to_owned(),
     )]);
-    let mut calls = Vec::new();
+    let calls = Mutex::new(Vec::new());
+    let seen = &calls;
 
-    let (updated, failed) = update_each(&targets, &photos, async |id, url| {
-        calls.push((id.to_owned(), url.to_owned()));
+    let (updated, failed) = update_each(&targets, &photos, move |id, url| async move {
+        seen.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((id.to_owned(), url));
         Err("update failure")
     })
     .await;
 
     assert_eq!((updated, failed), (Vec::<String>::new(), 1));
     assert_eq!(
-        calls,
+        calls.into_inner().unwrap_or_else(PoisonError::into_inner),
         [(
             "channel-1".to_owned(),
             "https://example.com/photo.jpg".to_owned()

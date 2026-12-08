@@ -339,7 +339,9 @@ impl Attempt {
 }
 
 pub fn attempt(result: &RunResult<RunError>) -> Attempt {
-    if superseded(result) {
+    let completed = result.outcome == RunOutcome::CallbackCompleted
+        && matches!(result.callback, Joined::Returned(Ok(())));
+    if !completed && superseded(result) {
         return Attempt::Superseded;
     }
     run_cause(result).map_or(Attempt::Success, |cause| match cause.code() {

@@ -183,7 +183,7 @@ async fn reclaim_preserves_operator_grants_and_the_horizon() {
     assert_eq!(
         reclaimed,
         ReplyOutboxReclaim {
-            requeued: 2,
+            requeued: 3,
             safety_manual_review: 2
         }
     );
@@ -209,11 +209,12 @@ async fn reclaim_preserves_operator_grants_and_the_horizon() {
 
 type ReclaimCase = (&'static str, i64, i64, i64, &'static str);
 
-const RECLAIM_CASES: [ReclaimCase; 4] = [
+const RECLAIM_CASES: [ReclaimCase; 5] = [
     ("retry", 4, 0, 3_600_000, "pending"),
     ("exhausted", 5, 0, 3_600_000, "manual_review"),
     ("grant", 5, 1, 3_600_000, "pending"),
     ("horizon", 1, 0, HORIZON_MS, "manual_review"),
+    ("grant-horizon", 1, 1, HORIZON_MS, "pending"),
 ];
 
 async fn seed_expired_submit(
@@ -270,13 +271,9 @@ async fn reclaim_rolls_back_the_batch_when_the_horizon_passes_before_the_write()
     let rolled_back = fixture
         .store
         .write(move |tx, now| {
-            let candidates = reclaim::expired_candidates(tx, now, 10, HORIZON_MS)?;
+            let candidates = reclaim::expired_candidates(tx, now, 10, policy)?;
             assert_eq!(candidates.len(), 2);
-            assert!(
-                candidates
-                    .iter()
-                    .all(|candidate| !candidate.horizon_expired)
-            );
+            assert!(candidates.iter().all(|candidate| !candidate.window_closed));
             reclaim::apply(tx, &candidates, policy, now + 2100)
         })
         .await

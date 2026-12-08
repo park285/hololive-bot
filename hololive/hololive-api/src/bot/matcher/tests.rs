@@ -180,7 +180,6 @@ fn member_profile_reports_ambiguity_without_org() {
         Lookup::Ambiguous(_) | Lookup::NotFound => None,
     };
     assert_eq!(id("Sakura Miko (Indie)"), Some(2));
-    assert_eq!(id("Sakura Miko (VSpo)"), Some(1));
     assert_eq!(id("Sakura Miko (Hololive)"), Some(1));
     assert_eq!(id("미코"), Some(1));
     assert_eq!(id("없는 이름"), None);
@@ -188,6 +187,86 @@ fn member_profile_reports_ambiguity_without_org() {
         panic!("expected japanese-only member");
     };
     assert_eq!(japanese.name, "かなた");
+}
+
+#[test]
+fn an_alias_shared_outside_hololive_is_ambiguous() {
+    let mut first = member(1, "UC_first", "First");
+    first.org = "VSpo".to_owned();
+    first.aliases.ko = vec!["동명".to_owned()];
+    let mut second = member(2, "UC_second", "Second");
+    second.org = "Independents".to_owned();
+    second.aliases.ko = vec!["동명".to_owned()];
+    let snapshot = snapshot(vec![first, second]);
+    let Lookup::Ambiguous(candidates) = member_profile(&snapshot, "동명") else {
+        panic!("expected ambiguity");
+    };
+    let ids: Vec<i32> = candidates.iter().map(|member| member.id).collect();
+    assert_eq!(ids, [1, 2]);
+    let Lookup::Found(member) = member_profile(&snapshot, "동명 (independents)") else {
+        panic!("an org settles the alias");
+    };
+    assert_eq!(member.id, 2);
+    let Lookup::Found(member) = member_profile(&snapshot, "동명 (indie)") else {
+        panic!("the indie shorthand ignores case");
+    };
+    assert_eq!(member.id, 2);
+}
+
+#[test]
+fn a_partial_match_shared_by_several_members_is_ambiguous() {
+    let mut first = member(1, "UC_first", "First");
+    first.org = "VSpo".to_owned();
+    first.aliases.ko = vec!["동명".to_owned()];
+    let mut second = member(2, "UC_second", "Second");
+    second.org = "Independents".to_owned();
+    second.aliases.ko = vec!["동명".to_owned()];
+    let mut third = member(3, "UC_third", "Third");
+    third.aliases.ko = vec!["단독".to_owned()];
+    let snapshot = snapshot(vec![first, second, third]);
+    let Lookup::Ambiguous(candidates) = member_profile(&snapshot, "동명 abc") else {
+        panic!("expected ambiguity");
+    };
+    let ids: Vec<i32> = candidates.iter().map(|member| member.id).collect();
+    assert_eq!(ids, [1, 2]);
+    let Lookup::Found(member) = member_profile(&snapshot, "단독 abc") else {
+        panic!("a single partial match is found");
+    };
+    assert_eq!(member.id, 3);
+}
+
+#[test]
+fn a_broad_partial_match_lists_a_bounded_number_of_candidates() {
+    let members = (1..=12)
+        .map(|id| {
+            let mut entry = member(id, &format!("UC_{id}"), &format!("Member{id}"));
+            entry.org = "VSpo".to_owned();
+            entry.aliases.ko = vec![format!("공통{id}")];
+            entry
+        })
+        .collect();
+    let snapshot = snapshot(members);
+    let Lookup::Ambiguous(candidates) = member_profile(&snapshot, "공통") else {
+        panic!("expected ambiguity");
+    };
+    let ids: Vec<i32> = candidates.iter().map(|member| member.id).collect();
+    assert_eq!(ids, (1..=10).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_explicit_org_limits_every_fallback() {
+    let snapshot = search_roster();
+    let id = |query| match member_profile(&snapshot, query) {
+        Lookup::Found(member) => Some(member.id),
+        Lookup::Ambiguous(_) | Lookup::NotFound => None,
+    };
+    assert_eq!(id("Sakura Miko (VSpo)"), None);
+    assert_eq!(id("미코 (Hololive)"), Some(1));
+    assert_eq!(id("미코 (Independents)"), None);
+    assert_eq!(id("미코 (hololive)"), Some(1));
+    assert_eq!(id("Sakura Miko (HOLOLIVE)"), Some(1));
+    assert_eq!(id("공유"), Some(4));
+    assert_eq!(id("공유 (VSpo)"), Some(3));
 }
 
 #[test]

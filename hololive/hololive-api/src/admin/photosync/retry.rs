@@ -2,7 +2,8 @@ use std::fmt::Display;
 use std::hash::{BuildHasher, RandomState};
 use std::time::Duration;
 
-use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep};
+use tokio::time::sleep;
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
 
 pub(super) const MAX_ATTEMPTS: u32 = 3;
@@ -22,9 +23,9 @@ pub(super) fn delay(attempt: u32) -> Duration {
     BASE_DELAY.saturating_mul(1_u32 << attempt.min(31)) + Duration::from_nanos(jitter)
 }
 
-pub(super) async fn retried<E: Display>(
+pub(super) async fn retried<E: Display, F: Future<Output = Result<(), E>>>(
     shutdown: &CancellationToken,
-    mut attempt: impl AsyncFnMut() -> Result<(), E>,
+    mut attempt: impl FnMut() -> F,
 ) -> Attempts {
     let mut made = 0;
     loop {
@@ -46,7 +47,7 @@ pub(super) async fn retried<E: Display>(
     }
 }
 
-fn exhausted(shutdown: &CancellationToken, error: &dyn Display) {
+pub(super) fn exhausted(shutdown: &CancellationToken, error: &dyn Display) {
     if !shutdown.is_cancelled() {
         tracing::error!(%error, max_attempts = MAX_ATTEMPTS, "Photo sync failed after all retries");
     }
@@ -62,10 +63,10 @@ pub(super) async fn pause(shutdown: &CancellationToken, period: Duration) -> boo
     }
 }
 
-pub(super) async fn every(
+pub(super) async fn every<F: Future<Output = ()>>(
     shutdown: &CancellationToken,
     period: Duration,
-    mut tick: impl AsyncFnMut(),
+    mut tick: impl FnMut() -> F,
 ) {
     let mut ticks = interval_at(Instant::now() + period, period);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);

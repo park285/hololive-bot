@@ -24,6 +24,23 @@ async fn submitted_cookies_are_sealed_and_a_stale_revision_is_not_accepted() {
 }
 
 #[tokio::test]
+async fn a_malformed_revision_is_a_bad_request_and_nothing_is_stored() {
+    let harness = Harness::new().await;
+    let auth = "a".repeat(40);
+    let csrf = "b".repeat(64);
+    for revision in ["", "01", "-1", "x"] {
+        let body = format!(
+            r#"{{"authToken":"{auth}","csrfToken":"{csrf}","expectedRevision":"{revision}"}}"#
+        );
+        let answer = harness.send(Method::POST, PATH, Some(&body)).await;
+        assert_eq!(answer.status, 400, "{revision:?}");
+    }
+    let status = harness.send(Method::GET, PATH, None).await;
+    assert_eq!(status.json()["connection"]["revision"], "0");
+    harness.stop().await;
+}
+
+#[tokio::test]
 async fn invalid_or_oversized_cookies_are_rejected_without_echo() {
     let harness = Harness::new().await;
     let oversized = format!(

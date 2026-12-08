@@ -1,9 +1,11 @@
-use http::{HeaderMap, HeaderValue, StatusCode};
+use bytes::Bytes;
+use http::header::{CONTENT_ENCODING, VARY};
+use http::request::Parts;
+use http::{HeaderMap, HeaderValue, Method, StatusCode};
 
-use crate::httpserver::Trust;
 use crate::httpserver::client::{device, request_id, truncate};
-use crate::httpserver::json;
-use crate::httpserver::reply::accepts_gzip;
+use crate::httpserver::reply::{accepts_gzip, gzip};
+use crate::httpserver::{Reply, Trust};
 
 fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
     let mut map = HeaderMap::new();
@@ -69,6 +71,60 @@ fn gzip_negotiation_honours_zero_weights() {
     assert!(!accepts_gzip(&HeaderMap::new()));
 }
 
+fn gzip_request(method: Method) -> Parts {
+    let (mut parts, ()) = http::Request::builder()
+        .method(method)
+        .body(())
+        .expect("request")
+        .into_parts();
+    parts
+        .headers
+        .insert("accept-encoding", HeaderValue::from_static("gzip"));
+    parts
+}
+
+fn plain_reply(status: StatusCode, body: &'static [u8]) -> Reply {
+    http::Response::builder()
+        .status(status)
+        .body(Bytes::from_static(body))
+        .expect("reply")
+}
+
+#[tokio::test]
+async fn gzip_leaves_bodiless_replies_untouched() {
+    for (method, status, body) in [
+        (Method::HEAD, StatusCode::OK, &b"hello"[..]),
+        (Method::GET, StatusCode::NO_CONTENT, &b""[..]),
+        (Method::GET, StatusCode::NOT_MODIFIED, &b""[..]),
+        (Method::GET, StatusCode::FOUND, &b""[..]),
+    ] {
+        let mut reply = plain_reply(status, body);
+        gzip(&gzip_request(method.clone()), &mut reply).await;
+        assert!(
+            reply.headers().get(CONTENT_ENCODING).is_none(),
+            "{method} {status}"
+        );
+        assert_eq!(reply.body().as_ref(), body, "{method} {status}");
+    }
+}
+
+#[tokio::test]
+async fn gzip_keeps_the_vary_values_a_handler_set() {
+    let mut reply = plain_reply(StatusCode::OK, b"hello");
+    reply
+        .headers_mut()
+        .insert(VARY, HeaderValue::from_static("Origin"));
+    gzip(&gzip_request(Method::GET), &mut reply).await;
+    assert_eq!(reply.headers()[CONTENT_ENCODING], "gzip");
+    let vary: Vec<&str> = reply
+        .headers()
+        .get_all(VARY)
+        .iter()
+        .map(|value| value.to_str().expect("vary"))
+        .collect();
+    assert_eq!(vary, ["Origin", "Accept-Encoding"]);
+}
+
 #[test]
 fn devices_prefer_client_hints_over_user_agents() {
     let windows = headers(&[
@@ -109,17 +165,5 @@ fn request_ids_are_reused_only_when_safe() {
     assert_eq!(
         request_id(&headers(&[("x-request-id", &"z".repeat(129))])).len(),
         36
-    );
-}
-
-#[test]
-fn json_replies_escape_only_html_like_go_jsonv2() {
-    let reply = json(
-        StatusCode::OK,
-        &["<a & b>", "x\u{2028}y\u{2029}z\u{8}\u{c}\u{7f}"],
-    );
-    assert_eq!(
-        reply.body().as_ref(),
-        "[\"\\u003ca \\u0026 b\\u003e\",\"x\u{2028}y\u{2029}z\\b\\f\u{7f}\"]".as_bytes()
     );
 }

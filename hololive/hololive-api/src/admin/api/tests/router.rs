@@ -12,7 +12,9 @@ struct Vector {
     prefix: String,
     status: u16,
     location: String,
+    #[serde(default)]
     content_type: String,
+    #[serde(default)]
     body: String,
 }
 
@@ -31,7 +33,7 @@ fn empty() -> Full<Bytes> {
 }
 
 #[tokio::test]
-async fn trailing_slash_and_unknown_paths_match_the_go_router() {
+async fn trailing_slash_and_unknown_paths_redirect_or_reject() {
     let harness = Harness::new().await;
     let vectors: Vec<Vector> =
         serde_json::from_str(include_str!("redirect_vectors.json")).expect("vectors");
@@ -49,13 +51,14 @@ async fn trailing_slash_and_unknown_paths_match_the_go_router() {
         );
         assert_eq!(answer.status, vector.status, "{label}");
         assert_eq!(answer.header("location"), vector.location, "{label}");
-        if vector.status != 401 {
-            assert_eq!(
-                answer.header("content-type"),
-                vector.content_type,
+        match vector.status {
+            401 => {}
+            300..=399 => assert!(answer.body.is_empty(), "{label}"),
+            _ => assert_eq!(
+                (answer.header("content-type"), answer.body.as_ref()),
+                (vector.content_type.as_str(), vector.body.as_bytes()),
                 "{label}"
-            );
-            assert_eq!(answer.body, vector.body.as_bytes(), "{label}");
+            ),
         }
     }
     harness.stop().await;
@@ -113,5 +116,19 @@ async fn percent_encoded_segments_match_after_decoding() {
     assert_eq!(answer.header("x-ratelimit-remaining"), "59");
     let (code, body) = status(&harness, "GET", "/api/holo/members%zz", Some(KEY)).await;
     assert_eq!((code, body.as_str()), (400, "400 Bad Request"));
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn query_values_that_decode_to_invalid_utf8_are_rejected() {
+    let harness = Harness::new().await;
+    let (code, body) = status(
+        &harness,
+        "GET",
+        "/api/holo/dispatch/deliveries?roomId=%FF",
+        Some(KEY),
+    )
+    .await;
+    assert_eq!(code, 400, "{body}");
     harness.stop().await;
 }

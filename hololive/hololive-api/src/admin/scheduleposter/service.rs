@@ -2,6 +2,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use hololive_shared::failure::{Failure, render};
+use hololive_shared::lifecycle::Supervisor;
 use hololive_shared::member::Roster;
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -13,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::changes::ChangesLoop;
 use super::config::{Config, Target};
 use super::judge::Judge;
-use super::metrics::Metrics;
+use super::metrics::{Metrics, XPage};
 use super::models::Models;
 use super::retry::{Policy, TRANSLATION};
 use super::rows::RowsLoop;
@@ -163,6 +164,7 @@ impl Service {
         let (trigger, requests) = mpsc::channel(1);
         let judge = decisions.map(|client| Judge::new(client, vertex.clone()));
         let models = Models::new(vertex, config.translation.rows.clone());
+        let metrics = Arc::new(Metrics::new(&config.targets));
         Self {
             shared: Shared {
                 config,
@@ -171,7 +173,7 @@ impl Service {
                 models,
                 judge,
                 members,
-                metrics: Arc::new(Metrics::default()),
+                metrics,
                 clock: Arc::new(OffsetDateTime::now_utc),
                 retry: TRANSLATION,
             },
@@ -188,16 +190,34 @@ impl Service {
         Arc::clone(&self.shared.metrics)
     }
 
-    pub async fn run(mut self, shutdown: &CancellationToken) {
-        let shared = &self.shared;
-        log_start(shared);
+    pub async fn run(self, supervisor: &Supervisor) {
+        self.run_owned(supervisor.clone()).await;
+    }
+
+    pub async fn run_owned(self, supervisor: Supervisor) {
+        let shutdown = supervisor.stop().clone();
+        let shared = Arc::new(self.shared);
+        log_start(&shared);
         let rows = RowsLoop::new(&shared.config.translation.rows);
-        let changes = ChangesLoop::default();
-        tokio::join!(
-            collect_loop(shared, &mut self.requests, shutdown),
-            rows_loop(shared, rows, shutdown),
-            changes_loop(shared, changes, shutdown),
-        );
+        let mut tasks = tokio::task::JoinSet::new();
+        let collect = collect_loop(Arc::clone(&shared), self.requests, shutdown.clone());
+        supervisor.spawn(&mut tasks, "schedule-poster-collect", async move {
+            collect.await;
+            Ok(())
+        });
+        let translate = rows_loop(Arc::clone(&shared), rows, shutdown.clone());
+        supervisor.spawn(&mut tasks, "schedule-poster-rows", async move {
+            translate.await;
+            Ok(())
+        });
+        if shared.detects_changes() {
+            let detect = changes_loop(shared, ChangesLoop::default(), shutdown);
+            supervisor.spawn(&mut tasks, "schedule-poster-changes", async move {
+                detect.await;
+                Ok(())
+            });
+        }
+        while tasks.join_next().await.is_some() {}
         tracing::info!("Schedule poster service stopped");
     }
 }
@@ -229,18 +249,21 @@ fn report(task: &str, outcome: Result<(), Failure>) {
 }
 
 async fn collect_loop(
-    shared: &Shared,
-    requests: &mut mpsc::Receiver<()>,
-    shutdown: &CancellationToken,
+    shared: Arc<Shared>,
+    mut requests: mpsc::Receiver<()>,
+    shutdown: CancellationToken,
 ) {
     let mut wake = Instant::now() + INITIAL_COLLECT_WAIT;
-    while shutdown
-        .run_until_cancelled(tokio::time::timeout_at(wake, requests.recv()))
-        .await
-        .is_some()
-    {
-        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(shared.collect())).await else {
-            return;
+    loop {
+        tokio::select! {
+            biased;
+            () = shutdown.clone().cancelled_owned() => return,
+            _ = tokio::time::timeout_at(wake, requests.recv()) => {}
+        }
+        let outcome = tokio::select! {
+            biased;
+            () = shutdown.clone().cancelled_owned() => return,
+            outcome = Box::pin(shared.collect()) => outcome,
         };
         report("collect", outcome);
         wake = Instant::now() + shared.config.poll_interval();
@@ -248,43 +271,48 @@ async fn collect_loop(
 }
 
 async fn start_ticker(
-    shutdown: &CancellationToken,
+    shutdown: CancellationToken,
     wait: Duration,
     interval: Duration,
 ) -> Option<Interval> {
-    shutdown
-        .run_until_cancelled(tokio::time::sleep(wait))
-        .await?;
+    tokio::select! {
+        biased;
+        () = shutdown.cancelled_owned() => return None,
+        () = tokio::time::sleep(wait) => {}
+    }
     let mut ticker = tokio::time::interval_at(Instant::now(), interval);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     Some(ticker)
 }
 
-async fn rows_loop(shared: &Shared, mut state: RowsLoop, shutdown: &CancellationToken) {
-    let Some(mut ticker) = start_ticker(shutdown, INITIAL_TRANSLATE, TRANSLATE_INTERVAL).await
+async fn rows_loop(shared: Arc<Shared>, mut state: RowsLoop, shutdown: CancellationToken) {
+    let Some(mut ticker) =
+        start_ticker(shutdown.clone(), INITIAL_TRANSLATE, TRANSLATE_INTERVAL).await
     else {
         return;
     };
     while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
-        let work = shared.extract_pending_rows(&mut state);
-        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(work)).await else {
+        let Some(outcome) = shutdown
+            .run_until_cancelled(Box::pin(shared.extract_pending_rows(&mut state)))
+            .await
+        else {
             return;
         };
         report("rows", outcome);
     }
 }
 
-async fn changes_loop(shared: &Shared, mut state: ChangesLoop, shutdown: &CancellationToken) {
-    if !shared.detects_changes() {
-        return;
-    }
+async fn changes_loop(shared: Arc<Shared>, mut state: ChangesLoop, shutdown: CancellationToken) {
     let interval = shared.config.change_poll_interval();
-    let Some(mut ticker) = start_ticker(shutdown, INITIAL_COLLECT_WAIT, interval).await else {
+    let Some(mut ticker) = start_ticker(shutdown.clone(), INITIAL_COLLECT_WAIT, interval).await
+    else {
         return;
     };
     while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
-        let work = shared.detect_changes(&mut state);
-        let Some(outcome) = Box::pin(shutdown.run_until_cancelled(work)).await else {
+        let Some(outcome) = shutdown
+            .run_until_cancelled(Box::pin(shared.detect_changes(&mut state)))
+            .await
+        else {
             return;
         };
         report("changes", outcome);
@@ -327,12 +355,14 @@ impl Shared {
 
     async fn collect_x_targets(&self, now: OffsetDateTime, auto_review: bool) -> Vec<Failure> {
         let mut errors = Vec::new();
-        for target in self
+        let targets: Vec<Target> = self
             .config
             .targets
             .iter()
             .filter(|t| !t.x_user_id.is_empty())
-        {
+            .cloned()
+            .collect();
+        for target in &targets {
             let (candidates, error) = self.collect_target(target, now).await;
             errors.extend(
                 error.map(|e| Failure::wrap(format!("collect target {}", target.x_user_id), e)),
@@ -418,6 +448,21 @@ impl Shared {
         Ok(())
     }
 
+    pub(super) async fn statuses(
+        &self,
+        target: &Target,
+        cursor: &str,
+    ) -> Result<StatusPage, SourceError> {
+        let page = self.sources.statuses(&target.x_user_id, cursor).await;
+        let result = if page.is_ok() {
+            XPage::Succeeded
+        } else {
+            XPage::Failed
+        };
+        self.metrics.x_page(&target.channel_id, result);
+        page
+    }
+
     async fn collect_target(
         &self,
         target: &Target,
@@ -427,7 +472,7 @@ impl Shared {
         let mut candidates = Vec::new();
         let mut cursor = String::new();
         for _ in 0..MAX_PAGES {
-            let page = match self.sources.statuses(&target.x_user_id, &cursor).await {
+            let page = match self.statuses(target, &cursor).await {
                 Ok(page) => page,
                 Err(error) => return (candidates, Some(error)),
             };
@@ -446,18 +491,23 @@ impl Shared {
     ) -> Result<(), Failure> {
         let mut thumbnails = Vec::new();
         let mut errors = Vec::new();
-        let videos = self.config.targets.iter().flat_map(|target| {
-            target
-                .youtube_thumbnail_video_ids
-                .iter()
-                .map(move |video_id| (target, video_id))
-        });
-        for (target, video_id) in videos {
+        let videos: Vec<(String, String)> = self
+            .config
+            .targets
+            .iter()
+            .flat_map(|target| {
+                target
+                    .youtube_thumbnail_video_ids
+                    .iter()
+                    .map(|video_id| (target.channel_id.clone(), video_id.clone()))
+            })
+            .collect();
+        for (channel_id, video_id) in videos {
             let url = format!("https://{THUMBNAIL_HOST}/vi/{video_id}/maxresdefault.jpg");
             match self.sources.image(&url).await {
                 Ok(image) => thumbnails.push(ThumbnailCandidate {
-                    channel_id: target.channel_id.clone(),
-                    video_id: video_id.clone(),
+                    channel_id,
+                    video_id,
                     image,
                     posted_at: now,
                 }),

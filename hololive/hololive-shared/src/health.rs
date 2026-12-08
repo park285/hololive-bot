@@ -21,7 +21,7 @@ pub struct Response {
     pub status: &'static str,
     pub version: String,
     pub uptime: String,
-    pub goroutines: usize,
+    pub tasks: usize,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub components: BTreeMap<String, Component>,
 }
@@ -66,7 +66,7 @@ impl Health {
             status: "ok",
             version: self.version.clone(),
             uptime: self.uptime(),
-            goroutines: alive_tasks(),
+            tasks: alive_tasks(),
             components: self.lock().clone(),
         }
     }

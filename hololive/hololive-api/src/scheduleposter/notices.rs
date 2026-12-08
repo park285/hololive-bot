@@ -4,7 +4,7 @@ use hololive_shared::postgres::Querier;
 
 use super::pg::Columns;
 use super::sql::{CLAIM_NOTICE, INSERT_NOTICE, NOTICE_CHANGE_POSTS, SETTLE_NOTICE};
-use super::types::{Notice, NoticeKind, NoticeStatus};
+use super::types::{Notice, NoticeKind, NoticeStatus, Settlement};
 use super::{Error, Store, db};
 
 pub(super) async fn insert_notice(
@@ -45,6 +45,7 @@ impl Store {
             post_id: (post_id != 0).then_some(post_id),
             created_at: c.get(5)?,
             claimed_at: c.get(6)?,
+            lease_until: c.get(7)?,
         }))
     }
 
@@ -62,13 +63,18 @@ impl Store {
     pub async fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> Result<(), Error> {
+        let Settlement {
+            status,
+            rooms,
+            absorb_siblings,
+        } = settlement;
         let sent_rooms = (status == NoticeStatus::Sent).then_some(rooms);
-        self.lease()
+        let settled = self
+            .lease()
             .await?
-            .execute(
+            .query_opt(
                 &SETTLE_NOTICE,
                 &[
                     &notice.id,
@@ -77,10 +83,15 @@ impl Store {
                     &notice.channel_id,
                     &notice.poster_id,
                     &notice.claimed_at,
+                    &notice.lease_until,
+                    &absorb_siblings,
                 ],
             )
             .await
             .map_err(db("settle schedule poster notice"))?;
+        if settled.is_none() {
+            return Err(Error::LeaseLost);
+        }
         Ok(())
     }
 }

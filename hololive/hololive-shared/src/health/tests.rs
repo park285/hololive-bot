@@ -10,7 +10,7 @@ fn responses_follow_the_go_health_shape() {
     assert_eq!(response.status, "ok");
     assert_eq!(
         serde_json::to_string(&response).expect("health response encodes"),
-        "{\"status\":\"ok\",\"version\":\"dev\",\"uptime\":\"0s\",\"goroutines\":0}"
+        "{\"status\":\"ok\",\"version\":\"dev\",\"uptime\":\"0s\",\"tasks\":0}"
     );
 }
 
@@ -37,7 +37,7 @@ fn readiness_turns_not_ready_when_any_component_is_not_ready() {
     assert_eq!(response.status, "not_ready");
     assert_eq!(
         serde_json::to_string(&response).expect("health response encodes"),
-        "{\"status\":\"not_ready\",\"version\":\"v1.2.3\",\"uptime\":\"0s\",\"goroutines\":0,\"components\":{\"alpha\":{\"ready\":false,\"degraded\":true},\"youtube\":{\"ready\":true,\"degraded\":false}}}"
+        "{\"status\":\"not_ready\",\"version\":\"v1.2.3\",\"uptime\":\"0s\",\"tasks\":0,\"components\":{\"alpha\":{\"ready\":false,\"degraded\":true},\"youtube\":{\"ready\":true,\"degraded\":false}}}"
     );
     health.remove_component("alpha");
     assert!(health.readiness().1);
@@ -52,9 +52,9 @@ fn uptime_rounds_half_seconds_up_like_go() {
 }
 
 #[tokio::test]
-async fn goroutines_report_live_runtime_tasks() {
+async fn tasks_report_live_runtime_tasks() {
     let health = Health::new("v");
     let task = tokio::spawn(std::future::pending::<()>());
-    assert!(health.response().goroutines >= 1);
+    assert!(health.response().tasks >= 1);
     task.abort();
 }

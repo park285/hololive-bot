@@ -2,7 +2,7 @@
 
 ## Scope
 
-This document defines where repository-level files, docs, generated artifacts, local runtime data, and Go modules belong.
+This document defines where repository-level files, docs, generated artifacts, local runtime data, and Rust crates belong.
 
 ## Root
 
@@ -12,16 +12,16 @@ Allowed at root:
 
 - Entrypoints and readme: `README.md`, `AGENTS.md`, `LICENSE`
 - Release versioning: `VERSION` (release SSOT read by `scripts/check-release-version.sh`), `CHANGELOG.md`
-- Go workspace: `go.work` and `go.work.sum`. The root holds no Go module; every module lives under `hololive/`
-- Repository config: `.gitignore`, `.golangci.yml`, `.go-version`, `.python-version`, `.tool-versions`, `.dockerignore`
+- Rust workspace: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`. The root holds no crate; every crate lives under `hololive/`
+- Repository config: `.gitignore`, `.golangci.yml` (script tests), `.python-version`, `.tool-versions`, `.dockerignore`, `sgconfig.yml`, `.ast-grep/`
 - Build entry script: `build-all.sh`
 - Canonical env sample: `.env.example`
 - Reserved local-runtime placeholders: `logs/`, `runtime-config/`, `artifacts/` (see §Local Runtime Data and §Artifacts)
-- Module and content directories: `.github/`, `hololive/`, `deploy/`, `docs/`, `scripts/`
+- Module and content directories: `.github/`, `hololive/`, `deploy/`, `docs/`, `scripts/`, `verification/`
 
 Not at root — these were relocated and must not return:
 
-- Module tests belong beside their source; a root `go.mod`/`go.sum`/`doc.go` workspace anchor
+- Module tests belong beside their source; a root crate or Go module anchor
 - Local logs, backups, data dumps, generated review bundles, key/pem files, or unclassified design kits (covered by §Local Runtime Data and the artifact gate)
 
 ## Docs
@@ -39,25 +39,28 @@ Not at root — these were relocated and must not return:
 
 `logs/`, `data/`, `backups/`, `.review-bundles/`, key files, local env files, and generated archives are local machine state. They must not be deleted, moved, or tracked as part of tree cleanup unless a separate secret/artifact handling task explicitly approves it.
 
-## Go Modules
+## Rust Crates
 
-Go module directories stay stable:
+Crate directories stay stable and are the members of the root `Cargo.toml` workspace:
 
+- `hololive/hololive-process/`
 - `hololive/hololive-shared/`
-- `hololive/hololive-api/`
-- `hololive/hololive-alarm-worker/`
-- `hololive/hololive-collector/`
 - `hololive/hololive-dbtest/`
+- `hololive/hololive-api/`
+- `hololive/hololive-collector/`
+- `hololive/hololive-po-broker/`
+- `hololive/hololive-alarm-worker/`
+- `hololive/hololive-render/`
 
-`go.work` also uses the sibling repositories `../shared-go` and `../iris-client-go`.
+Shared Iris crates come from the registry through `Cargo.lock`; no sibling checkout is part of the build.
 
-Package refactors must preserve `go.work`, Docker Compose build targets, runtime binary names, and architecture import boundary gates.
+Module refactors must preserve the workspace members, Docker Compose build targets, runtime binary names, and architecture boundary gates.
 
-## Go Package Tree Depth
+## Module Tree Depth
 
-- Root packages that are part of an existing import contract should remain small facades or entrypoint wiring when their implementation grows beyond a single responsibility.
-- Implementation files belong under role-specific internal packages such as `delivery`, `model`, `settings`, `httpserver`, `workerapp`, `collectorruntime`, or `alarmstore`.
-- Further nested packages should be created by behavior family only when the new package has a stable contract and package-local tests.
+- Crate-root modules that other crates use should remain small facades or entrypoint wiring when their implementation grows beyond a single responsibility.
+- Implementation files belong under role-specific modules; keep items `pub(crate)` or narrower unless another crate needs them.
+- Further nested modules should be created by behavior family only when the new module has a stable contract and module-local tests.
 
 ## Validation
 

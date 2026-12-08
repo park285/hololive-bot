@@ -6,7 +6,8 @@ use http::header::{ACCEPT, CONTENT_TYPE, USER_AGENT};
 use tokio::time::{Instant, timeout_at};
 
 use super::metrics;
-use super::{Error, Inner, Reason, Stream, decode, mediatype};
+use super::{Error, Inner, Reason, Stream, decode};
+use crate::mediatype;
 use crate::useragent::KAKAOTALK_ANDROID;
 
 const JSON: &str = "application/json";
@@ -24,8 +25,8 @@ fn content_type(response: &reqwest::Response) -> Result<(), Error> {
         .headers()
         .get(CONTENT_TYPE)
         .map_or("", |value| value.to_str().unwrap_or_default());
-    let media = mediatype::parse(header).map_err(Error::MediaType)?;
-    if media.eq_ignore_ascii_case(JSON) {
+    let media = mediatype::essence(header).ok_or(Error::MediaType)?;
+    if media == JSON {
         Ok(())
     } else {
         Err(Error::ContentType(media))

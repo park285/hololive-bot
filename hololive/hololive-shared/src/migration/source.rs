@@ -13,15 +13,12 @@ use crate::sqlsplit;
 pub const BASELINE: &str = "001_schema_epoch4_baseline.sql";
 const MANIFEST: &str = "manifest.txt";
 
-const PREPARE_SESSION: Statement = Statement::asset(include_str!(
-    "../../pkg/migrationsource/queries/prepare_migration_session.sql"
-));
-const SETTLE_CONSTRAINTS: Statement = Statement::asset(include_str!(
-    "../../pkg/migrationsource/queries/settle_constraints.sql"
-));
-const PHYSICAL_CONTRACT: Template = Template::asset(include_str!(
-    "../../pkg/migrationsource/queries/physical_contract.sql.tpl"
-));
+const PREPARE_SESSION: Statement =
+    Statement::asset(include_str!("queries/prepare_migration_session.sql"));
+const SETTLE_CONSTRAINTS: Statement =
+    Statement::asset(include_str!("queries/settle_constraints.sql"));
+const PHYSICAL_CONTRACT: Template =
+    Template::asset(include_str!("queries/physical_contract.sql.tpl"));
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {

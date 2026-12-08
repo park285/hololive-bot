@@ -12,7 +12,9 @@ use http::HeaderMap;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{BaseUrl, JsonRequest, ProviderHttpClient, TransportConfig, media, response, status};
+use super::{
+    BaseUrl, JsonRequest, ProviderHttpClient, TransportConfig, allowed_json, response, status,
+};
 use crate::collecterr::{CollectError, RetryHintKind};
 
 const GOLDEN: &str = include_str!("testdata/go.jsonl");
@@ -31,7 +33,6 @@ enum Row {
     Status(Value),
     Url(UrlRow),
     Redact(RedactRow),
-    ContentType((String, bool)),
     Json((String, bool)),
 }
 
@@ -172,9 +173,6 @@ fn pure_mappings_match_go() {
                     status::redact_request_text(&text, &secrets),
                     want.replace('\0', "\u{FFFD}")
                 );
-            }
-            Row::ContentType((header, want)) => {
-                assert_eq!(media::allowed_json(&header), want, "{header:?}");
             }
             Row::Json((hex, want)) => assert_eq!(
                 response::single_json_document(&decode_hex(&hex)),
@@ -456,4 +454,18 @@ async fn connection_cap_serializes_requests() {
     assert!(first.is_ok() && second.is_ok());
     assert_eq!(server.peak.load(Ordering::SeqCst), 1);
     assert_eq!(server.active.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn only_json_media_types_are_allowed() {
+    assert!(allowed_json("application/json"));
+    assert!(allowed_json("Application/JSON; charset=utf-8"));
+    for header in [
+        "application/problem+json",
+        "text/html",
+        "application/json, text/html",
+        "",
+    ] {
+        assert!(!allowed_json(header), "{header:?}");
+    }
 }

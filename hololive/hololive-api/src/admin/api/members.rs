@@ -5,13 +5,14 @@ use hololive_shared::member::{self, AliasKind, Error};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
-use super::Api;
 use super::reply;
 use super::request::Call;
 use super::router::Member;
+use super::{Api, MemberChange};
 use crate::activity;
 
 const ALIAS_MAX_CHARS: usize = 100;
+const MEMBER_NOT_FOUND: &str = "member not found";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -242,19 +243,10 @@ async fn alias(api: &Api, route: Member, call: &Call) -> Reply {
     }) else {
         return reply::bad_request("invalid request body");
     };
-    let alias = request
-        .alias
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if alias.is_empty() {
-        return reply::bad_request("Alias must not be empty");
-    }
-    if alias.chars().count() > ALIAS_MAX_CHARS {
-        return reply::bad_request(&format!(
-            "Alias must be at most {ALIAS_MAX_CHARS} characters"
-        ));
-    }
+    let alias = match normalized_alias(&request.alias) {
+        Ok(alias) => alias,
+        Err(message) => return reply::bad_request(&message),
+    };
     let change = if route == Member::AddAlias {
         Change::AddAlias(kind, &alias)
     } else {
@@ -263,26 +255,42 @@ async fn alias(api: &Api, route: Member, call: &Call) -> Reply {
     mutate(api, id, change).await
 }
 
+fn normalized_alias(raw: &str) -> Result<String, String> {
+    let alias = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if alias.is_empty() {
+        return Err("Alias must not be empty".to_owned());
+    }
+    if alias.chars().count() > ALIAS_MAX_CHARS {
+        return Err(format!(
+            "Alias must be at most {ALIAS_MAX_CHARS} characters"
+        ));
+    }
+    Ok(alias)
+}
+
 async fn mutate(api: &Api, id: MemberId, change: Change<'_>) -> Reply {
     let MemberId::Valid(id) = id else {
-        tracing::error!("member id exceeds the stored integer range");
-        return reply::error(StatusCode::INTERNAL_SERVER_ERROR, change.failure());
+        return reply::error(StatusCode::NOT_FOUND, MEMBER_NOT_FOUND);
     };
-    if let Err(error) = change.apply(api, id).await {
-        return reply::internal(change.failure(), &error);
+    match change.apply(api, id).await {
+        Ok(()) => {}
+        Err(Error::NotFound(_)) => return reply::error(StatusCode::NOT_FOUND, MEMBER_NOT_FOUND),
+        Err(error) => return reply::internal(change.failure(), &error),
     }
     change.record(id);
-    committed(api, id, false, !change.alias()).await;
+    let changed = if change.alias() {
+        MemberChange::Aliases(id)
+    } else {
+        MemberChange::Profile(id)
+    };
+    committed(api, changed, false).await;
     mutation(StatusCode::OK, id, false, change.success())
 }
 
-async fn committed(api: &Api, id: i32, replayed: bool, profile: bool) {
+async fn committed(api: &Api, change: MemberChange, replayed: bool) {
     api.deps.directory.invalidate().await;
-    if !replayed
-        && profile
-        && let Some(changed) = &api.deps.on_member_changed
-    {
-        changed(id);
+    if !replayed && let Some(changed) = &api.deps.on_member_changed {
+        changed(change);
     }
 }
 

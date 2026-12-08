@@ -912,7 +912,7 @@ native_apply_verify_collector() {
   printf '%s\n' "$ready"
   collector_readiness_validate "$ready"
   sudo -n -u hololive env \
-    HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt \
+    HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem \
     HEALTHCHECK_SERVER_NAME=127.0.0.1 \
     "$release_dir/bin/healthcheck" "https://127.0.0.1:${port:?}/health"
   [[ "$(readlink -f "$current_link")" == "$release_dir" ]]

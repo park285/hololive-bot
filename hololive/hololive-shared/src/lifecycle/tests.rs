@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use super::{Options, run_until};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+
+use super::{Options, Reporter, Supervisor, run_until};
 use crate::failure::{Failure, render};
 
 type Seen = Arc<Mutex<Vec<String>>>;
@@ -32,7 +35,7 @@ async fn a_signal_cancels_the_runtime_and_runs_shutdown() {
     let outcome = run_until(
         Options {
             shutdown_timeout: Duration::from_secs(1),
-            start: move |token: tokio_util::sync::CancellationToken, _reporter| {
+            start: move |token: CancellationToken, _reporter| {
                 push(&started, "start".to_owned());
                 tokio::spawn(async move {
                     token.cancelled().await;
@@ -61,7 +64,7 @@ async fn the_first_runtime_error_stops_the_run_and_joins_shutdown_errors() {
     let outcome = run_until(
         Options {
             shutdown_timeout: Duration::from_secs(1),
-            start: |_token, reporter: super::Reporter| {
+            start: |_token, reporter: Reporter| {
                 reporter.report(Failure::new("youtube.js helper exited"));
                 reporter.report(Failure::new("second"));
             },
@@ -103,7 +106,7 @@ async fn a_runtime_error_pending_at_signal_time_is_drained() {
     let outcome = run_until(
         Options {
             shutdown_timeout: Duration::from_secs(1),
-            start: move |_token, reporter: super::Reporter| {
+            start: move |_token, reporter: Reporter| {
                 reporter.report(Failure::new("scheduler fatal"));
                 let _ = ready.send(());
             },
@@ -142,4 +145,38 @@ async fn shutdown_that_outlives_its_deadline_fails() {
         render(&outcome),
         "lifecycle: shutdown: shutdown callback: shutdown deadline exceeded"
     );
+}
+
+type Case = (&'static str, fn() -> Result<(), Failure>);
+
+#[tokio::test]
+async fn supervised_tasks_report_panics_failures_and_early_exits_but_not_a_clean_stop() {
+    let (reporter, mut reports) = Reporter::channel();
+    let stop = CancellationToken::new();
+    let supervisor = Supervisor::new(&stop, &reporter);
+    let mut tasks = JoinSet::new();
+    let cases: [Case; 3] = [
+        ("panicking-loop", || panic!("loop exploded")),
+        ("failing-loop", || Err(Failure::new("store closed"))),
+        ("returning-loop", || Ok(())),
+    ];
+    let mut seen = Vec::new();
+    for (name, body) in cases {
+        supervisor.spawn(&mut tasks, name, async move { body() });
+        tasks.join_next().await.expect("task").expect("joined");
+        seen.push(render(&reports.recv().await.expect("report")));
+    }
+    assert!(seen[0].starts_with("panicking-loop panicked"), "{seen:?}");
+    assert!(seen[0].contains("loop exploded"), "{seen:?}");
+    assert_eq!(seen[1], "failing-loop failed: store closed");
+    assert_eq!(seen[2], "returning-loop stopped before shutdown");
+
+    let quiet = stop.clone();
+    supervisor.spawn(&mut tasks, "stopped-loop", async move {
+        quiet.cancelled().await;
+        Ok(())
+    });
+    stop.cancel();
+    tasks.join_next().await.expect("task").expect("joined");
+    assert!(reports.try_recv().is_err());
 }

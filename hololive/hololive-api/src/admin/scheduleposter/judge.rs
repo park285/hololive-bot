@@ -275,9 +275,10 @@ impl Judge {
                 .answers
                 .get(key)
                 .and_then(|answer| answer.noul)
+                .filter(|score| (0.0..=1.0).contains(score))
                 .ok_or_else(|| {
                     JudgeError::Unjudgeable(Failure::new(format!(
-                        "decision response has no {key} answer"
+                        "decision response has no {key} answer in range"
                     )))
                 })
         };

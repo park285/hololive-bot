@@ -1,14 +1,15 @@
 use std::time::Duration;
 
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
 
 use crate::bot::handlers::{
-    LiveRoomLister, MemberLookup, ReplySink, ScheduleCardRenderer, ScheduleNoticeRepo,
-    SchedulePosterNotifier,
+    LiveRoomLister, MemberLookup, ScheduleCardRenderer, ScheduleNoticeRepo, SchedulePosterNotifier,
+    ScopedReplySink,
 };
 
 pub const DEFAULT_NOTICE_INTERVAL: Duration = Duration::from_secs(30);
+const MIN_NOTICE_INTERVAL: Duration = Duration::from_millis(1);
 
 pub struct NoticeRunner<N, M, C, R, S> {
     notifier: SchedulePosterNotifier<N, M, C, R, S>,
@@ -21,7 +22,7 @@ where
     M: MemberLookup,
     C: ScheduleCardRenderer,
     R: LiveRoomLister,
-    S: ReplySink,
+    S: ScopedReplySink,
 {
     pub const fn new(notifier: SchedulePosterNotifier<N, M, C, R, S>) -> Self {
         Self::with_interval(notifier, DEFAULT_NOTICE_INTERVAL)
@@ -35,7 +36,8 @@ where
     }
 
     pub async fn run(&self, shutdown: &CancellationToken) {
-        let mut ticker = interval(self.interval);
+        let period = self.interval.max(MIN_NOTICE_INTERVAL);
+        let mut ticker = interval_at(Instant::now() + period, period);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             if shutdown.is_cancelled() {
@@ -49,14 +51,17 @@ where
     }
 
     async fn drain(&self, shutdown: &CancellationToken) {
-        while !shutdown.is_cancelled() {
-            match shutdown
+        loop {
+            let Some(next) = shutdown
                 .run_until_cancelled(self.notifier.notify_next())
                 .await
-            {
-                None | Some(Ok(false)) => return,
-                Some(Ok(true)) => {}
-                Some(Err(error)) => {
+            else {
+                return;
+            };
+            match next {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => {
                     tracing::warn!(error = %error, "Schedule poster notice failed");
                     return;
                 }

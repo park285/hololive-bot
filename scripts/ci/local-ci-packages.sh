@@ -64,7 +64,7 @@ scripttest_packages_for() {
     case "$1" in
         scripts/deploy/po-central-cutover.sh|scripts/deploy/po-central-files.txt|scripts/deploy/lib/*|deploy/quadlet/hololive-bot/*|\
         deploy/podman/iris-seoul/*|hololive/hololive-api/scripts/migrations/*|hololive/hololive-api/VERSION|\
-        hololive/hololive-api/internal/migrationrunner/queries/lineage_head.sql|scripts/deploy/quadlet-prestart.sh|\
+        hololive/hololive-api/src/migration_runner/queries/lineage_head.sql|scripts/deploy/quadlet-prestart.sh|\
         scripts/ci/postgres-capacity-policy.tsv)
             echo pocentral ;;
     esac
@@ -72,7 +72,7 @@ scripttest_packages_for() {
         scripts/deploy/verify-exec-tree-ownership.sh|scripts/deploy/sync-opt-current.sh|scripts/deploy/quadlet-prestart.sh|\
         scripts/deploy/quadlet-redeploy-service.sh|scripts/deploy/quadlet-rollback-service.sh|scripts/deploy/lib/*|\
         scripts/ci/postgres-capacity-policy.tsv|scripts/systemd/*|deploy/*|hololive/hololive-api/scripts/init-db/*|\
-        hololive/hololive-api/cmd/db-migrate/queries/bootstrap_writer_admission.sql)
+        hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql)
             echo syncopt ;;
     esac
     case "$1" in
@@ -82,6 +82,7 @@ scripttest_packages_for() {
     esac
     case "$1" in
         scripts/build/build-hololive-collector.sh|scripts/build/check-hololive-collector-artifact.sh|\
+        scripts/build/build-rust-artifact.sh|scripts/build/check-rust-artifact.sh|\
         scripts/ci/python-runtime.sh|scripts/ci/python-runner.sh|.python-version|rust-toolchain.toml)
             echo collectorartifact ;;
     esac
@@ -99,12 +100,9 @@ scripttest_packages_for() {
     esac
 }
 
-configure_go_packages() {
-    local file module package
-    local all_product=false all_scripttest=false
-    local -A selected=() scripttest=()
-    mapfile -t GO_PACKAGES < <(go_workspace_package_patterns)
-    wait "$!"
+configure_scripttest_packages() {
+    local file package
+    local -A scripttest=()
     SCRIPTTEST_PACKAGES=(./...)
     case "${LOCAL_CI_GO_SCOPE}" in
         all) return 0 ;;
@@ -120,67 +118,23 @@ configure_go_packages() {
             continue
         fi
         case "${file}" in
-            *.rs|Cargo.toml|Cargo.lock|*/Cargo.toml|clippy.toml|rustfmt.toml|deny.toml|\
-            scripts/ci/rust-gate.sh|scripts/ci/cargo-clippy-gate.py|\
-            hololive/hololive-process/*|hololive/hololive-render/*|hololive/hololive-po-broker/*)
-                continue
-                ;;
-        esac
-        case "${file}" in
-            scripts/scripttest/internal/*|scripts/scripttest/go.mod|scripts/scripttest/go.sum)
-                all_scripttest=true
-                continue
+            scripts/scripttest/internal/*|scripts/scripttest/go.mod|scripts/scripttest/go.sum|.golangci.yml|\
+            scripts/ci/go-tooling.sh|scripts/ci/local-ci*.sh|scripts/ci/run-script-tests.sh|scripts/ci/pre-push-gate.sh)
+                return 0
                 ;;
             scripts/scripttest/*)
                 package="${file#scripts/scripttest/}"
                 scripttest[${package%%/*}]=1
                 continue
                 ;;
-            go.work|go.work.sum|go.mod|go.sum|*/go.mod|*/go.sum|.golangci.yml|\
-            scripts/ci/go-*.sh|scripts/ci/local-ci*.sh|scripts/ci/run-script-tests.sh|scripts/ci/nilaway-inputs.sh|scripts/ci/nilaway-models/*|scripts/ci/pre-push-gate.sh)
-                return 0
-                ;;
-            hololive/hololive-shared/*|hololive/hololive-dbtest/*|hololive/hololive-api/scripts/migrations/*)
-                all_product=true ;;
-            hololive/hololive-collector/*)
-                selected[hololive/hololive-api]=1 ;;
-            docs/current/contracts/admin-api.openapi.json|scripts/maintenance/queries/live_runtime_state_drift.sql)
-                selected[hololive/hololive-api]=1 ;;
-            deploy/nginx/holoshi-public-shortlink.conf|deploy/nginx/admin-dashboard-ingress.conf.template)
-                selected[hololive/hololive-shared]=1 ;;
         esac
-        case "${file}" in
-            hololive/hololive-api/*/queries/*|hololive/hololive-collector/*/queries/*|\
-            deploy/quadlet/hololive-bot/*|scripts/maintenance/queries/*)
-                selected[hololive/hololive-dbtest]=1 ;;
-            scripts/ci/public-pr-collector-helper-install.sh|scripts/ci/public-pr-go-gate.sh)
-                selected[hololive/hololive-collector]=1 ;;
-        esac
-        for module in "${GO_PRODUCT_MODULES[@]}"; do
-            if [[ "${file}" == "${module}/"* ]]; then
-                selected[${module}]=1
-                break
-            fi
-        done
         while read -r package; do
             scripttest[${package}]=1
         done < <(scripttest_packages_for "${file}")
     done
 
-    GO_PACKAGES=()
-    for module in "${GO_PRODUCT_MODULES[@]}"; do
-        if [[ -n "${selected[${module}]:-}" || "${all_product}" == true ]]; then
-            GO_PACKAGES+=("./${module}/...")
-        fi
+    SCRIPTTEST_PACKAGES=()
+    for package in "${!scripttest[@]}"; do
+        SCRIPTTEST_PACKAGES+=("./${package}/...")
     done
-    if [[ "${all_scripttest}" != true ]]; then
-        SCRIPTTEST_PACKAGES=()
-        for package in "${!scripttest[@]}"; do
-            SCRIPTTEST_PACKAGES+=("./${package}/...")
-        done
-    fi
-}
-
-has_go_packages() {
-    (( ${#GO_PACKAGES[@]} > 0 ))
 }

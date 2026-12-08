@@ -17,7 +17,7 @@ pub(in super::super) struct Candidate {
     pub(in super::super) id: i64,
     pub(in super::super) attempts: u32,
     pub(in super::super) operator_replay_grants: u32,
-    pub(in super::super) horizon_expired: bool,
+    pub(in super::super) window_closed: bool,
 }
 
 impl ReplyOutboxRepository {
@@ -25,8 +25,7 @@ impl ReplyOutboxRepository {
         let policy = self.policy;
         self.store
             .write(move |tx, now| {
-                let candidates =
-                    expired_candidates(tx, now, batch.get(), policy.replay_horizon_ms)?;
+                let candidates = expired_candidates(tx, now, batch.get(), policy)?;
                 apply(tx, &candidates, policy, now)
             })
             .await
@@ -38,17 +37,25 @@ pub(in super::super) fn expired_candidates(
     tx: &Transaction<'_>,
     now: i64,
     batch: u32,
-    horizon_ms: i64,
+    policy: ReplyPolicy,
 ) -> Result<Vec<Candidate>, TxError> {
-    tx.prepare_cached(sql::REPLY_OUTBOX_RECLAIM_CANDIDATES)?
-        .query_map(params![now, batch, horizon_ms], |row| {
-            Ok(Candidate {
-                id: row.get(0)?,
-                attempts: row.get(1)?,
-                operator_replay_grants: row.get(2)?,
-                horizon_expired: row.get(3)?,
-            })
-        })?
+    tx.prepare_cached(&sql::REPLY_OUTBOX_RECLAIM_CANDIDATES)?
+        .query_map(
+            params![
+                now,
+                batch,
+                policy.replay_horizon_ms,
+                policy.manual_replay_cutoff_ms
+            ],
+            |row| {
+                Ok(Candidate {
+                    id: row.get(0)?,
+                    attempts: row.get(1)?,
+                    operator_replay_grants: row.get(2)?,
+                    window_closed: row.get(3)?,
+                })
+            },
+        )?
         .collect::<Result<Vec<_>, _>>()
         .map_err(TxError::from)
 }
@@ -61,15 +68,20 @@ pub(in super::super) fn apply(
 ) -> Result<ReplyOutboxReclaim, TxError> {
     let mut result = ReplyOutboxReclaim::default();
     for candidate in candidates {
-        let retry = !candidate.horizon_expired
+        let retry = !candidate.window_closed
             && u64::from(candidate.attempts)
                 < u64::from(policy.max_attempts.get())
                     + u64::from(candidate.operator_replay_grants);
         let affected = if retry {
             result.requeued += 1;
             tx.execute(
-                sql::REPLY_OUTBOX_RECLAIM_REQUEUE,
-                params![candidate.id, now, policy.replay_horizon_ms],
+                &sql::REPLY_OUTBOX_RECLAIM_REQUEUE,
+                params![
+                    now,
+                    candidate.id,
+                    policy.replay_horizon_ms,
+                    policy.manual_replay_cutoff_ms
+                ],
             )?
         } else {
             result.safety_manual_review += 1;

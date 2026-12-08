@@ -308,6 +308,7 @@ fn moved_to_not_found(router: &str, want: &mut Value) {
 
 fn replay(router: &Router, row: &Value, sink: &Sink) -> Value {
     let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
         .build()
         .expect("runtime");
     let peer = "192.0.2.10:4321".parse().ok();

@@ -13,7 +13,7 @@ pub mod subscription;
 #[cfg(test)]
 mod tests;
 
-pub use kind::{AlarmKind, CelebrationKind};
+pub use kind::{AlarmKind, CelebrationKind, ParseCelebrationKindError};
 pub use room::{MAX_ROOM_ID_LENGTH, MAX_ROOM_NAME_LENGTH, RoomNameError, normalize_room_name};
 
 pub const EVENT_GRADE_PATH: &str = "/internal/alarm/event-grade";

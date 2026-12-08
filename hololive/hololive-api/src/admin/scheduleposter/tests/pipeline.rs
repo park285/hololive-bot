@@ -77,7 +77,7 @@ impl Pipeline {
             models,
             judge,
             members,
-            metrics: Arc::new(Metrics::default()),
+            metrics: Arc::new(Metrics::new(&config.targets)),
             clock: Arc::new(now),
             retry: Policy {
                 max_attempts: 3,

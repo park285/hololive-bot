@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::support::{Fixture, LEASE, broadcast, claims, delivery, simple};
 use crate::ledger::{
-    Disposition, Draft, Error, Failure, Leased, Reason, Reissue, Requeue, Route, Status,
+    Admitted, Disposition, Draft, Error, Failure, Leased, Reason, Reissue, Requeue, Route, Status,
     StoredError, Terminal, Worker,
 };
 
@@ -13,6 +13,13 @@ fn failure(id: i64, attempt: i32, disposition: Disposition, keys: &[&str]) -> Fa
         disposition,
         error: StoredError::new("iris", "boom"),
         claim_keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+    }
+}
+
+fn admitted() -> Admitted {
+    Admitted {
+        iris_request_id: "iris-1".to_owned(),
+        first_check: Duration::from_secs(60),
     }
 }
 
@@ -299,14 +306,17 @@ async fn reissue_moves_sending_back_to_retry_under_the_next_request_id() {
     assert_eq!(generation, 1);
 }
 
-async fn sending(worker: &Worker, leased: &Leased) {
-    let claimed = claims(&[leased]);
-    let draft = Draft {
+fn draft() -> Draft {
+    Draft {
         body: "hello".to_owned(),
         route: Route::Text,
-    };
+    }
+}
+
+async fn sending(worker: &Worker, leased: &Leased) {
+    let claimed = claims(&[leased]);
     worker
-        .pin_request(&leased.delivery.unit, &claimed, &draft)
+        .pin_request(&leased.delivery.unit, &claimed, &draft())
         .await
         .expect("pin");
     worker
@@ -461,4 +471,54 @@ async fn release_leased_rejects_duplicate_delivery_ids_without_updating() {
         "{error}"
     );
     assert_eq!(fixture.status(valid.id).await, Status::Leased.label());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn settlements_use_the_reserved_connection_while_ordinary_capacity_is_held() {
+    let (fixture, pool) = Fixture::reserving_one_connection().await;
+    let worker = fixture.store.worker("worker-a");
+    fixture
+        .publish(&[
+            simple("room-a", "v1"),
+            simple("room-b", "v1"),
+            simple("room-c", "v1"),
+        ])
+        .await;
+    let drained = fixture.drain(&worker).await;
+    let (sent, routed, released) = (
+        &drained.leased[0],
+        drained.leased[1].delivery.claim,
+        drained.leased[2].delivery.claim,
+    );
+    let claimed = claims(&[sent]);
+    worker
+        .pin_request(&sent.delivery.unit, &claimed, &draft())
+        .await
+        .expect("pin");
+    let held = pool.acquire().await.expect("ordinary capacity");
+
+    worker
+        .begin_request(&sent.delivery.unit, &claimed, LEASE)
+        .await
+        .expect("begin on the reserved connection");
+    worker
+        .mark_sent(sent.delivery.unit.id, &claimed, &admitted())
+        .await
+        .expect("mark sent on the reserved connection");
+    worker
+        .route_failures(&[failure(routed.id, 1, Disposition::Dlq, &[])])
+        .await
+        .expect("route on the reserved connection");
+    worker
+        .release_leased(&[released])
+        .await
+        .expect("release on the reserved connection");
+
+    drop(held);
+    assert_eq!(
+        fixture.status(sent.delivery.claim.id).await,
+        Status::Sent.label()
+    );
+    assert_eq!(fixture.status(routed.id).await, Status::Dlq.label());
+    assert_eq!(fixture.status(released.id).await, Status::Retry.label());
 }

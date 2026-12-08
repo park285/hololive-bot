@@ -91,7 +91,7 @@ fn json_body(text: &str) -> Value {
 }
 
 fn without_dynamic(mut body: Value) -> Value {
-    for key in ["goroutines", "uptime"] {
+    for key in ["tasks", "uptime"] {
         assert!(body.get(key).is_some(), "{key} missing in {body}");
         body[key] = Value::Null;
     }
@@ -117,7 +117,7 @@ async fn probe_readiness(h3: &iris_h3::Client) {
     assert_eq!(ok_json(h3, get("/health", None)).await["version"], "test");
     assert_eq!(
         without_dynamic(ok_json(h3, get("/ready", None)).await),
-        json!({"goroutines": null, "runtime": "alarm-worker", "status": "ready", "uptime": null, "version": "test"})
+        json!({"tasks": null, "runtime": "alarm-worker", "status": "ready", "uptime": null, "version": "test"})
     );
 }
 
@@ -130,7 +130,7 @@ async fn probe_internal_readiness(h3: &iris_h3::Client) {
         without_dynamic(ok_json(h3, get("/internal/ready", Some(KEY))).await),
         json!({
             "dependencies": {"postgres": true, "valkey": true},
-            "goroutines": null, "runtime": "alarm-worker", "status": "ready", "uptime": null, "version": "test"
+            "tasks": null, "runtime": "alarm-worker", "status": "ready", "uptime": null, "version": "test"
         })
     );
 }

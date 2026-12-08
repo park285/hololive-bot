@@ -150,6 +150,29 @@ fn targets_glossary_and_unknown_keys() {
 }
 
 #[test]
+fn up_to_sixty_targets_cover_every_jp_member() {
+    let targets = |count: usize| {
+        let entries: Vec<String> = (0..count)
+            .map(|index| format!(r#"{{"channel_id":"UC{index:022}","youtube_community":true}}"#))
+            .collect();
+        format!("[{}]", entries.join(","))
+    };
+    assert_eq!(
+        with_targets(&targets(60), "")
+            .expect("sixty targets")
+            .targets
+            .len(),
+        60
+    );
+    assert_eq!(
+        with_targets(&targets(61), "")
+            .expect_err("sixty-one targets")
+            .to_string(),
+        "schedule poster requires 1-60 targets and a 600-86400 second interval"
+    );
+}
+
+#[test]
 fn community_and_thumbnail_targets() {
     let community = with_targets(
         r#"[{"channel_id":"UC8eitCE9Z6EwUCs-VUi1blg","youtube_community":true}]"#,

@@ -84,11 +84,14 @@ pub fn load_api_key(path: &Path) -> Result<ApiKey, KeyError> {
     if !opened.is_file() || opened.dev() != before.dev() || opened.ino() != before.ino() {
         return Err(KeyError::Read);
     }
-    let limit = usize::try_from(MAX_API_KEY_BYTES + 2).unwrap_or(258);
-    let mut raw = Zeroizing::new(Vec::with_capacity(limit));
-    file.take(MAX_API_KEY_BYTES + 2)
+    let limit = MAX_API_KEY_BYTES + 2;
+    let mut raw = Zeroizing::new(Vec::with_capacity(258));
+    file.take(limit + 1)
         .read_to_end(&mut raw)
         .map_err(|_| KeyError::Read)?;
+    if raw.len() as u64 > limit {
+        return Err(KeyError::Format);
+    }
     let text = std::str::from_utf8(&raw).map_err(|_| KeyError::Format)?;
     text.parse().map_err(|_| KeyError::Format)
 }

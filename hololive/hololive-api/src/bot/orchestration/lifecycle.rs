@@ -35,6 +35,8 @@ impl IrisReady for Client {
 pub enum LifecycleError {
     #[error("valkey not ready: {0}")]
     ValkeyNotReady(String),
+    #[error("bot lifecycle cancelled")]
+    Cancelled,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -109,26 +111,29 @@ where
                 tracing::error!("Valkey connection timed out");
                 Err(LifecycleError::ValkeyNotReady("timed out".to_owned()))
             }
-            None => Err(LifecycleError::ValkeyNotReady("cancelled".to_owned())),
+            None => Err(LifecycleError::Cancelled),
         }
     }
 
     async fn wait_for_iris(&self, shutdown: &CancellationToken) {
         let started = Instant::now();
         let deadline = started + self.config.iris_wait_timeout;
-        let mut attempt = 0_u32;
-        while Instant::now() < deadline && !shutdown.is_cancelled() {
-            attempt += 1;
-            if self.try_ping_iris(attempt, started).await {
+        let mut number = 0_u32;
+        while !shutdown.is_cancelled() {
+            number += 1;
+            let attempt = IrisAttempt {
+                started,
+                deadline,
+                number,
+            };
+            if self.try_ping_iris(shutdown, attempt).await {
                 return;
             }
-            let sleep_for = self
-                .config
-                .iris_ping_interval
-                .min(deadline.saturating_duration_since(Instant::now()));
-            if sleep_for.is_zero() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || shutdown.is_cancelled() {
                 break;
             }
+            let sleep_for = self.config.iris_ping_interval.min(remaining);
             if shutdown
                 .run_until_cancelled(tokio::time::sleep(sleep_for))
                 .await
@@ -146,20 +151,24 @@ where
         }
     }
 
-    async fn try_ping_iris(&self, attempt: u32, started: Instant) -> bool {
-        let ok = matches!(
-            timeout(self.config.iris_ping_timeout, self.iris.ping()).await,
-            Ok(Ok(()))
-        );
+    async fn try_ping_iris(&self, shutdown: &CancellationToken, attempt: IrisAttempt) -> bool {
+        let remaining = attempt.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        let ping_budget = self.config.iris_ping_timeout.min(remaining);
+        let ping = timeout(ping_budget, self.iris.ping());
+        let ok = matches!(shutdown.run_until_cancelled(ping).await, Some(Ok(Ok(()))));
         if ok {
             tracing::info!(
-                attempt,
-                waited_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                attempt = attempt.number,
+                waited_ms =
+                    u64::try_from(attempt.started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 "Iris server is ready"
             );
             return true;
         }
-        if attempt == 1 {
+        if attempt.number == 1 && !shutdown.is_cancelled() {
             tracing::warn!(
                 iris_url = %self.iris_base_url,
                 timeout_ms = u64::try_from(self.config.iris_wait_timeout.as_millis()).unwrap_or(u64::MAX),
@@ -168,4 +177,11 @@ where
         }
         false
     }
+}
+
+#[derive(Clone, Copy)]
+struct IrisAttempt {
+    started: Instant,
+    deadline: Instant,
+    number: u32,
 }

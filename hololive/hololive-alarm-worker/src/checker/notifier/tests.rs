@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_shared::postgres::{Querier, Statement};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
@@ -86,6 +87,44 @@ fn expected_keys(room: &str, video: &str) -> Vec<String> {
         keys::claim(room, video, Some(start), category),
         event.claim(Some(start), category),
     ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claims_held_by_a_cancelled_send_are_released() {
+    let harness = Harness::new().await;
+    let notifier = harness.notifier(at(NOW));
+    let mut lease = harness
+        .database
+        .db
+        .pool()
+        .acquire()
+        .await
+        .expect("admin lease");
+    let tx = lease.transaction().await.expect("transaction");
+    tx.execute(
+        &Statement::asset("LOCK TABLE alarm_dispatch_events IN ACCESS EXCLUSIVE MODE"),
+        &[],
+    )
+    .await
+    .expect("lock");
+    let item = notification("room-a", upcoming("v1", at(START)), 5);
+    let sent = tokio::time::timeout(
+        Duration::from_millis(500),
+        notifier.send(vec![item], &Policy::default()),
+    )
+    .await;
+    assert!(sent.is_err(), "publish must still be blocked: {sent:?}");
+    tx.rollback().await.expect("rollback");
+    let claimed = expected_keys("room-a", "v1");
+    for _ in 0..100 {
+        if claimed.iter().all(|key| harness.kv.value(key).is_none()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    for key in &claimed {
+        assert_eq!(harness.kv.value(key), None, "{key}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -180,6 +219,52 @@ async fn started_upcoming_and_invalid_notifications_are_not_published() {
     assert_eq!(harness.claim_keys().await, Vec::<Vec<String>>::new());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_cancelled_after_publish_keeps_the_published_claims() {
+    let harness = Harness::new().await;
+    let notifier = harness.notifier(at(NOW));
+    harness.kv.stall_hashes(true);
+    let item = notification("room-a", upcoming("v1", at(START)), 5);
+
+    let sent = tokio::time::timeout(
+        Duration::from_millis(500),
+        notifier.send(vec![item], &Policy::default()),
+    )
+    .await;
+    assert!(sent.is_err(), "mark must still be blocked: {sent:?}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let claimed = expected_keys("room-a", "v1");
+    assert_eq!(harness.claim_keys().await, vec![claimed.clone()]);
+    for key in &claimed {
+        assert_eq!(harness.kv.value(key).as_deref(), Some("1"), "{key}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_cancelled_between_its_claims_releases_the_first_pair() {
+    let harness = Harness::new().await;
+    let notifier = harness.notifier(at(NOW));
+    harness.kv.stall_hashes(true);
+    let mut item = notification("room-a", upcoming("v1", at(START)), 5);
+    item.broadcast.schedule_change_message = "moved".to_owned();
+
+    let sent = tokio::time::timeout(
+        Duration::from_millis(500),
+        notifier.send(vec![item], &Policy::default()),
+    )
+    .await;
+    assert!(
+        sent.is_err(),
+        "schedule claim must still be blocked: {sent:?}"
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    for key in &expected_keys("room-a", "v1") {
+        assert_eq!(harness.kv.value(key), None, "{key}");
+    }
+}
+
 #[test]
 fn validation_rejects_disagreeing_and_oversized_identities() {
     let problem = |item: &Notification| match validate(item) {
@@ -195,6 +280,8 @@ fn validation_rejects_disagreeing_and_oversized_identities() {
     assert_eq!(problem(&item), Some(("channel ids", "disagree")));
     let long = notification(&"r".repeat(101), upcoming("v1", at(START)), 5);
     assert_eq!(problem(&long), Some(("room id", "is too long")));
+    let hangul = notification(&"방".repeat(100), upcoming("v1", at(START)), 5);
+    assert_eq!(problem(&hangul), None);
     let mut padded = notification("room-a", upcoming("v1", at(START)), 5);
     if let Some(stream) = padded.broadcast.stream.as_mut() {
         stream.id = " v1".to_owned();

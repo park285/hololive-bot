@@ -19,6 +19,8 @@ const AGGREGATE: Statement = Statement::asset(
 );
 const PAUSED: Statement =
     Statement::asset("SELECT count(*) FROM kakao_room_delivery_pauses WHERE room_id = $1");
+const RESUME: Statement =
+    Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
 const FAIL_WITH: Statement = Statement::asset(
     "UPDATE youtube_notification_delivery SET status = 'FAILED', error = $2 WHERE id = $1",
 );
@@ -362,6 +364,7 @@ async fn settle_unknown_requires_matching_action_and_claim_xid() {
         mismatched_action.result.outcome,
         ApplyOutcome::Indeterminate
     );
+    fx.run(&RESUME, &[&ROOM]).await;
 
     let (quarantine_claim, _, _) = sent_claim(&fx, "video-injective-2").await;
     fx.store
@@ -435,4 +438,62 @@ async fn migration_019_contract_revert_and_reapply_pass_on_postgres19() {
         .expect("contract 019 after reapply")
         .get(0);
     assert!(reapplied, "expected 019 contract to pass after reapply");
+}
+
+#[tokio::test]
+async fn a_completion_settled_by_a_later_handoff_check_is_still_confirmed() {
+    for failure in [
+        HandoffFailure::Quarantine,
+        HandoffFailure::Exhaust,
+        HandoffFailure::Reissue,
+    ] {
+        let fx = Fixture::new().await;
+        let (operation, frozen) = started(&fx, "video-0001", "base-video-0001").await;
+        let admitted = admission(&frozen);
+        fx.store
+            .complete_sent(&operation, &admitted)
+            .await
+            .expect("complete sent");
+        fx.run(&DUE, &[&"base-video-0001"]).await;
+        let claim = fx
+            .store
+            .claim_handoff_due(8, Duration::from_secs(30))
+            .await
+            .expect("claim due")
+            .remove(0);
+        fx.store
+            .settle_handoff(&claim, failure, REASON)
+            .await
+            .expect("settle");
+
+        fx.store
+            .confirm_sent(&operation, &admitted)
+            .await
+            .unwrap_or_else(|error| panic!("{failure:?}: {error}"));
+    }
+}
+
+#[tokio::test]
+async fn a_delivery_cancelled_by_a_room_pause_is_not_revived_after_the_resume() {
+    let fx = Fixture::new().await;
+    let (claim, owner, _) = sent_claim(&fx, "video-0001").await;
+    let decision = hololive_shared::iris::Decision::RoomNotJoined;
+    let reason = HandoffReason {
+        code: decision.code().map_or("", |code| code.as_str()),
+        detail: decision.detail(),
+    };
+    fx.store
+        .settle_handoff(&claim, HandoffFailure::PauseRoom, reason)
+        .await
+        .expect("pause");
+    fx.run(&RESUME, &[&ROOM]).await;
+
+    let revived = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+
+    assert_eq!(revived.revived_deliveries, 0);
+    assert_eq!(fx.state(owner).await.status, "FAILED");
 }

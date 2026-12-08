@@ -121,3 +121,19 @@ fn invalid_utf8_and_size_limits_report_their_reason() {
         Err(CanonicalError::CanonicalTooLarge)
     );
 }
+
+#[test]
+fn object_keys_sort_by_utf16_code_units_in_any_input_order() {
+    let want = "{\"a\":3,\"\u{10000}\":2,\"\u{E000}\":1,\"\u{FFFF}\":4}";
+    for input in [
+        "{\"\u{E000}\":1,\"\u{10000}\":2,\"a\":3,\"\u{FFFF}\":4}",
+        "{\"\u{FFFF}\":4,\"a\":3,\"\u{10000}\":2,\"\u{E000}\":1}",
+        "{\"a\":3,\"\\uE000\":1,\"\\ud800\\udc00\":2,\"\\uffff\":4}",
+    ] {
+        assert_eq!(
+            canonicalize_json(input.as_bytes()).as_deref(),
+            Ok(want),
+            "{input}"
+        );
+    }
+}

@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use reqwest::Url;
+use reqwest::redirect::Policy;
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -19,14 +20,14 @@ use crate::settings::{
 
 mod decode;
 mod error;
-mod goparse;
-mod mediatype;
+mod fields;
 mod metrics;
 mod request;
 #[cfg(test)]
 mod tests;
 
 pub use error::{Error, Reason};
+pub use fields::{scheduled_at, video_id};
 #[cfg(test)]
 pub(in crate::holodex) use metrics::{page_count, request_count};
 
@@ -136,6 +137,7 @@ impl Official {
         let http = reqwest::Client::builder()
             .tls_backend_preconfigured(tls)
             .http1_only()
+            .redirect(Policy::none())
             .connect_timeout(request::CONNECT_TIMEOUT)
             .pool_idle_timeout(request::IDLE_TIMEOUT)
             .pool_max_idle_per_host(request::MAX_IDLE_PER_HOST)

@@ -390,7 +390,7 @@ const EXPIRE: Statement = Statement::asset(
 );
 
 const CANDIDATES: Statement = Statement::asset(include_str!(
-    "../../../../../hololive-collector/internal/runtime/joblease/queries/subject_candidates_for_projection.sql"
+    "../../../../../hololive-collector/src/joblease/queries/subject_candidates_for_projection.sql"
 ));
 
 const NOW: Statement = Statement::asset("SELECT statement_timestamp()");

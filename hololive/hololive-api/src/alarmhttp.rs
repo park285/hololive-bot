@@ -1,4 +1,3 @@
-use std::fmt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -12,6 +11,7 @@ use hololive_shared::contracts::alarm::subscription::{
 use hololive_shared::contracts::alarm::{
     EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
 };
+use hololive_shared::secret::Secret;
 use http::{Method, Request, StatusCode};
 use http_body_util::Full;
 use reqwest::Url;
@@ -26,79 +26,53 @@ const API_KEY: &str = "x-api-key";
 const GRADE_LIMIT: usize = 2048;
 const BODY_LIMIT: usize = 4 << 20;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("{0}")]
     Origin(&'static str),
+    #[error("alarm-api: {path}")]
     Send {
         path: String,
         source: iris_h3::Error,
     },
-    Timeout {
-        path: String,
-    },
+    #[error("alarm-api: {path}: timed out")]
+    Timeout { path: String },
+    #[error("alarm-api: request deadline exceeded")]
     Deadline,
-    TooLarge {
-        path: String,
-    },
+    #[error("alarm-api: {path}: response too large")]
+    TooLarge { path: String },
+    #[error("alarm-api: {path}: status {}{}", status.as_u16(), code_suffix(code))]
     Status {
         path: String,
         status: StatusCode,
         code: String,
     },
+    #[error("alarm-api: {path}: decode envelope")]
     Decode {
         path: String,
         source: serde_json::Error,
     },
-    Failed {
-        path: String,
-        message: String,
-    },
-    Missing {
-        path: String,
-        field: &'static str,
-    },
+    #[error("alarm-api: {path}: {message}")]
+    Failed { path: String, message: String },
+    #[error("alarm-api: {path}: missing {field}")]
+    Missing { path: String, field: &'static str },
+    #[error("update alarm advance minutes: {0}")]
     Advance(&'static str),
-    Transport(iris_h3::Error),
+    #[error("configure alarm service H3 transport")]
+    Transport(#[source] iris_h3::Error),
+    #[error("invalid event grade request")]
     InvalidGradeRequest,
+    #[error("event grade registration unavailable")]
     GradeUnavailable,
+    #[error("invalid event grade response")]
     InvalidGradeResponse,
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Origin(problem) => f.write_str(problem),
-            Self::Send { path, .. } => write!(f, "alarm-api: {path}"),
-            Self::Timeout { path } => write!(f, "alarm-api: {path}: timed out"),
-            Self::Deadline => f.write_str("alarm-api: request deadline exceeded"),
-            Self::TooLarge { path } => write!(f, "alarm-api: {path}: response too large"),
-            Self::Status { path, status, code } => {
-                write!(f, "alarm-api: {path}: status {}", status.as_u16())?;
-                if code.is_empty() {
-                    Ok(())
-                } else {
-                    write!(f, " {code}")
-                }
-            }
-            Self::Decode { path, .. } => write!(f, "alarm-api: {path}: decode envelope"),
-            Self::Failed { path, message } => write!(f, "alarm-api: {path}: {message}"),
-            Self::Missing { path, field } => write!(f, "alarm-api: {path}: missing {field}"),
-            Self::Transport(_) => f.write_str("configure alarm service H3 transport"),
-            Self::Advance(problem) => write!(f, "update alarm advance minutes: {problem}"),
-            Self::InvalidGradeRequest => f.write_str("invalid event grade request"),
-            Self::GradeUnavailable => f.write_str("event grade registration unavailable"),
-            Self::InvalidGradeResponse => f.write_str("invalid event grade response"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Send { source, .. } | Self::Transport(source) => Some(source),
-            Self::Decode { source, .. } => Some(source),
-            _ => None,
-        }
+fn code_suffix(code: &str) -> String {
+    if code.is_empty() {
+        String::new()
+    } else {
+        format!(" {code}")
     }
 }
 
@@ -119,7 +93,7 @@ pub enum Advance {
 pub struct Client {
     h3: iris_h3::Client,
     base: String,
-    key: String,
+    key: Secret,
     targets: Mutex<Vec<u16>>,
     advancing: tokio::sync::Mutex<()>,
 }
@@ -135,7 +109,10 @@ fn origin(base_url: &str) -> Result<String, Error> {
             "alarm service URL scheme must be http or https",
         ));
     }
-    if parsed.host_str().is_none_or(str::is_empty) {
+    let authority = base.split_once("://").map_or("", |(_, rest)| {
+        rest.split(['/', '?', '#']).next().unwrap_or("")
+    });
+    if authority.is_empty() || parsed.host_str().is_none_or(str::is_empty) {
         return Err(Error::Origin("alarm service URL must include a host"));
     }
     let extra = !parsed.username().is_empty()
@@ -148,6 +125,27 @@ fn origin(base_url: &str) -> Result<String, Error> {
         ));
     }
     Ok(base.to_owned())
+}
+
+pub fn check_endpoint(base_url: &str, trust: &Trust<'_>) -> Result<String, Error> {
+    let base = origin(base_url)?;
+    let url = Url::parse(&base).map_err(|_| Error::Origin("parse alarm service base URL"))?;
+    if url.scheme() != "https" {
+        return Err(Error::Origin(
+            "alarm service URL must use https: the alarm worker serves HTTP/3 only",
+        ));
+    }
+    if trust.ca_cert_file.as_os_str().is_empty() {
+        return Err(Error::Origin(
+            "HOLOLIVE_INTERNAL_H3_CA_CERT_FILE is required",
+        ));
+    }
+    if trust.server_name.trim().is_empty() {
+        return Err(Error::Origin(
+            "HOLOLIVE_INTERNAL_H3_SERVER_NAME is required",
+        ));
+    }
+    Ok(base)
 }
 
 pub async fn within<T>(
@@ -189,30 +187,15 @@ impl Client {
         Ok(Self {
             h3,
             base: origin(base_url)?,
-            key: api_key.trim().to_owned(),
+            key: Secret::new(api_key.trim()),
             targets: Mutex::new(Vec::new()),
             advancing: tokio::sync::Mutex::new(()),
         })
     }
 
     pub fn connect(base_url: &str, api_key: &str, trust: Trust<'_>) -> Result<Self, Error> {
-        let base = origin(base_url)?;
+        let base = check_endpoint(base_url, &trust)?;
         let url = Url::parse(&base).map_err(|_| Error::Origin("parse alarm service base URL"))?;
-        if url.scheme() != "https" {
-            return Err(Error::Origin(
-                "alarm service URL must use https: the alarm worker serves HTTP/3 only",
-            ));
-        }
-        if trust.ca_cert_file.as_os_str().is_empty() {
-            return Err(Error::Origin(
-                "HOLOLIVE_INTERNAL_H3_CA_CERT_FILE is required",
-            ));
-        }
-        if trust.server_name.trim().is_empty() {
-            return Err(Error::Origin(
-                "HOLOLIVE_INTERNAL_H3_SERVER_NAME is required",
-            ));
-        }
         let roots = iris_h3::load_trust_anchors(trust.ca_cert_file).map_err(Error::Transport)?;
         let config = iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK)
             .map_err(Error::Transport)?;
@@ -253,7 +236,7 @@ impl Client {
             request = request.header(http::header::CONTENT_TYPE, "application/json");
         }
         if !self.key.is_empty() {
-            request = request.header(API_KEY, &self.key);
+            request = request.header(API_KEY, self.key.expose());
         }
         let body = encoded.map_or_default(Bytes::from);
         let request = request

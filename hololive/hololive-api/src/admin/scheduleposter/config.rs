@@ -18,7 +18,7 @@ const MAX_CONFIG_BYTES: u64 = 64 << 10;
 const MAX_GLOSSARY_TERMS: usize = 200;
 const MAX_GLOSSARY_RUNES: usize = 80;
 const MAX_THUMBNAIL_VIDEOS: usize = 5;
-const MAX_TARGETS: usize = 20;
+const MAX_TARGETS: usize = 60;
 const MIN_POLL_SECONDS: i64 = 600;
 const MAX_POLL_SECONDS: i64 = 86400;
 pub const HYDROGEN_MODEL: &str = "gemini-4-hydrogen";
@@ -331,9 +331,9 @@ impl RawConfig {
             || self.targets.len() > MAX_TARGETS
             || !(MIN_POLL_SECONDS..=MAX_POLL_SECONDS).contains(&self.poll_seconds)
         {
-            return Err(invalid(
-                "schedule poster requires 1-20 targets and a 600-86400 second interval",
-            ));
+            return Err(invalid(format!(
+                "schedule poster requires 1-{MAX_TARGETS} targets and a {MIN_POLL_SECONDS}-{MAX_POLL_SECONDS} second interval"
+            )));
         }
         if !valid_change_poll(self.change_poll_seconds) {
             return Err(invalid(format!(

@@ -79,7 +79,7 @@ const BLOCKED: [Prefix; 34] = [
     Prefix::v4(Ipv4Addr::new(224, 0, 0, 0), 4),
     Prefix::v4(Ipv4Addr::new(240, 0, 0, 0), 4),
     v6([0, 0, 0, 0], 96),
-    Prefix::v6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0, 0), 96),
+    Prefix::v6(Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, 0, 0), 96),
     v6([0x64, 0xff9b, 0, 0], 96),
     v6([0x64, 0xff9b, 1, 0], 48),
     v6([0x100, 0, 0, 0], 64),
@@ -248,7 +248,8 @@ impl Policy {
             .host_suffixes
             .iter()
             .map(|suffix| normalize_host(suffix))
-            .any(|suffix| !suffix.is_empty() && host.ends_with(&suffix));
+            .map(|suffix| suffix.trim_start_matches('.').to_owned())
+            .any(|suffix| !suffix.is_empty() && host.ends_with(&format!(".{suffix}")));
         if (self.hosts.is_empty() && self.host_suffixes.is_empty()) || exact || suffixed {
             Ok(())
         } else {

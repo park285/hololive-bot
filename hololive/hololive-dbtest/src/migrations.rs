@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use hololive_shared::migration::{self, File, LoadError, load_dir, settle_constraints};
 use hololive_shared::postgres::{self, Pool, Querier, Statement, Tx};
@@ -35,12 +34,6 @@ pub enum Error {
     TemplateBusy(String),
     #[error("{0}")]
     Lock(String),
-    #[error("read unlisted migration {}: {source}", path.display())]
-    Unlisted {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
     #[error("{error}; cleanup: {cleanup}")]
     Cleanup {
         #[source]
@@ -151,48 +144,4 @@ async fn apply_pending(tx: &Tx<'_>, files: &[File]) -> Result<(), Error> {
         file.verify(tx).await.map_err(Error::Migration)?;
     }
     Ok(())
-}
-
-pub async fn apply_unlisted(pool: &Pool) -> Result<(), Error> {
-    let lease = pool
-        .acquire()
-        .await
-        .map_err(db("acquire unlisted migration connection"))?;
-    for sql in unlisted_migrations(&migrations_dir())? {
-        lease
-            .batch_execute(&sql)
-            .await
-            .map_err(db("apply unlisted migration"))?;
-    }
-    Ok(())
-}
-
-fn unlisted_migrations(dir: &Path) -> Result<Vec<String>, Error> {
-    let listed: Vec<String> = read_migrations(dir)?
-        .into_iter()
-        .map(|file| file.name)
-        .collect();
-    let unreadable = |source| Error::Unlisted {
-        path: dir.to_owned(),
-        source,
-    };
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .map_err(unreadable)?
-        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
-        .collect::<Result<_, _>>()
-        .map_err(unreadable)?;
-    names.retain(|name| {
-        Path::new(name)
-            .extension()
-            .is_some_and(|extension| extension == "sql")
-            && !listed.contains(name)
-    });
-    names.sort();
-    names
-        .into_iter()
-        .map(|name| {
-            let path = dir.join(&name);
-            fs::read_to_string(&path).map_err(|source| Error::Unlisted { path, source })
-        })
-        .collect()
 }

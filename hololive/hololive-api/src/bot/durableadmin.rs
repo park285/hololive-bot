@@ -104,10 +104,7 @@ pub async fn run(args: &[String], env: &Env, console: &mut Console<'_>) -> Exit 
         "grant-replay" => run_decision(Decision::Grant, rest, env, console).await,
         "discard" => run_decision(Decision::Discard, rest, env, console).await,
         "list-manual-review" => run_list(rest, env, console).await,
-        "help" | "-h" | "--help" => match writeln!(console.stdout, "{USAGE}") {
-            Ok(()) => Exit::Ok,
-            Err(_) => Exit::Failed,
-        },
+        "help" | "-h" | "--help" => help(console),
         other => usage(console, &format!("unknown command {other:?}")),
     }
 }
@@ -120,7 +117,7 @@ async fn run_decision(
 ) -> Exit {
     let request = match parse_request(decision, args) {
         Ok(Some(request)) => request,
-        Ok(None) => return Exit::Ok,
+        Ok(None) => return help(console),
         Err(message) => return usage(console, &message),
     };
     let attached = with_attached_store(env, async |store| match decision {
@@ -180,7 +177,7 @@ fn parse_request(decision: Decision, args: &[String]) -> Result<Option<Request>,
 async fn run_list(args: &[String], env: &Env, console: &mut Console<'_>) -> Exit {
     let limit = match parse_limit(args) {
         Ok(Some(limit)) => limit,
-        Ok(None) => return Exit::Ok,
+        Ok(None) => return help(console),
         Err(message) => return usage(console, &message),
     };
     let attached =
@@ -266,6 +263,13 @@ async fn attach(env: &Env, deadline: Instant) -> Result<Store, AdminError> {
         deadline: Some(deadline),
         ..WriteOptions::default()
     }))
+}
+
+fn help(console: &mut Console<'_>) -> Exit {
+    match writeln!(console.stdout, "{USAGE}") {
+        Ok(()) => Exit::Ok,
+        Err(_) => Exit::Failed,
+    }
 }
 
 fn usage(console: &mut Console<'_>, message: &str) -> Exit {

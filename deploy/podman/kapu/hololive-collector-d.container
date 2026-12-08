@@ -60,7 +60,7 @@ Environment=LOG_COMPRESS=true
 Environment=COLLECTOR_HELPER_HEALTH_TIMEOUT_SECONDS=1
 Environment=COLLECTOR_RUNTIME_ALLOWED=true
 Environment=HOLOLIVE_H3_CERT_FILE=/run/hololive-bot/certs/hololive-h3.crt
-Environment=HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/hololive-h3.crt
+Environment=HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/iris-ca.pem
 Environment=PGAPPNAME=collector-d
 Environment=COLLECTOR_MAX_TARGET_ROSTER_ROWS=10000
 Environment=HOLOLIVE_H3_ADDR=:30015
@@ -75,6 +75,7 @@ Volume=/var/lib/hololive-collectors/d/data:/app/data:idmap
 Volume=/var/lib/hololive-collectors/d/logs:/app/logs:idmap
 Volume=/etc/stack-secrets/hololive-bot/collector-d/certs/postgres-ca.pem:/run/hololive-bot/certs/postgres-ca.pem:ro
 Volume=/etc/stack-secrets/hololive-bot/collector-d/certs/hololive-h3.crt:/run/hololive-bot/certs/hololive-h3.crt:ro
+Volume=/etc/stack-secrets/hololive-bot/collector-d/certs/iris-ca.pem:/run/hololive-bot/certs/iris-ca.pem:ro
 Volume=/etc/stack-secrets/hololive-bot/collector-d/certs/hololive-h3.key:/run/hololive-bot/certs/hololive-h3.key:ro
 Volume=/etc/stack-secrets/hololive-bot/collector-d/worker-profiles:/run/hololive-bot/worker-profiles:ro
 Volume=/etc/hololive-bot/collector-d/worker-profile-release:/run/hololive-bot/worker-profile-release:ro

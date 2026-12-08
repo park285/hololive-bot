@@ -102,7 +102,7 @@ async fn render_case(pool: &Pool, case: &Case) -> (Variants, u64) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn kakao_bodies_match_the_go_renderer_byte_for_byte() {
     let vectors = vectors();
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     seed(&db, &vectors.members).await;
     let pool = db.open_role_pool(ROLE).await;
     for case in &vectors.cases {
@@ -132,7 +132,7 @@ fn stored_go_payloads_decode_to_the_same_canonical_bytes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_missing_message_string_refuses_to_load() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     db.pool()
         .acquire()
         .await
@@ -151,7 +151,7 @@ async fn a_missing_message_string_refuses_to_load() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn anniversaries_without_years_are_not_rendered() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let renderer = Renderer::load(db.open_role_pool(ROLE).await, None)
         .await
         .expect("renderer");

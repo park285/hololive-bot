@@ -41,8 +41,8 @@ pub(super) const REPLY_OUTBOX_CONFLICT: &str = include_str!("queries/reply_outbo
 pub(super) const REPLY_OUTBOX_DISCARD_AUDIT: &str =
     include_str!("queries/reply_outbox_discard_audit.sql");
 pub(super) const REPLY_OUTBOX_DISCARD: &str = include_str!("queries/reply_outbox_discard.sql");
-pub(super) const REPLY_OUTBOX_HANDOFF_CLAIM: &str =
-    include_str!("queries/reply_outbox_handoff_claim.sql");
+pub(super) static REPLY_OUTBOX_HANDOFF_CLAIM: LazyLock<String> =
+    LazyLock::new(|| compose(include_str!("queries/reply_outbox_handoff_claim.sql")));
 pub(super) const REPLY_OUTBOX_HANDOFF_REQUEUE: &str =
     include_str!("queries/reply_outbox_handoff_requeue.sql");
 pub(super) const REPLY_OUTBOX_HANDOFF_RESCHEDULE: &str =
@@ -60,10 +60,10 @@ pub(super) const REPLY_OUTBOX_OPERATOR_TARGET: &str =
     include_str!("queries/reply_outbox_operator_target.sql");
 pub(super) static REPLY_OUTBOX_READY_SNAPSHOT: LazyLock<String> =
     LazyLock::new(|| compose(include_str!("queries/reply_outbox_ready_snapshot.sql")));
-pub(super) const REPLY_OUTBOX_RECLAIM_CANDIDATES: &str =
-    include_str!("queries/reply_outbox_reclaim_candidates.sql");
-pub(super) const REPLY_OUTBOX_RECLAIM_REQUEUE: &str =
-    include_str!("queries/reply_outbox_reclaim_requeue.sql");
+pub(super) static REPLY_OUTBOX_RECLAIM_CANDIDATES: LazyLock<String> =
+    LazyLock::new(|| compose(include_str!("queries/reply_outbox_reclaim_candidates.sql")));
+pub(super) static REPLY_OUTBOX_RECLAIM_REQUEUE: LazyLock<String> =
+    LazyLock::new(|| compose(include_str!("queries/reply_outbox_reclaim_requeue.sql")));
 pub(super) const REPLY_OUTBOX_RECLAIM_REVIEW: &str =
     include_str!("queries/reply_outbox_reclaim_review.sql");
 pub(super) const REPLY_OUTBOX_REPLAY_GRANT_AUDIT: &str =
@@ -80,7 +80,7 @@ pub(super) const REPLY_OUTBOX_SETTLE_TERMINAL: &str =
 pub(super) const WEBHOOK_NONCE_PRUNE: &str = include_str!("queries/webhook_nonce_prune.sql");
 pub(super) const WEBHOOK_NONCE_RESERVE: &str = include_str!("queries/webhook_nonce_reserve.sql");
 
-const FRAGMENTS: [(&str, &str); 3] = [
+const FRAGMENTS: [(&str, &str); 4] = [
     (
         "{{inbox_ready_relation}}",
         include_str!("queries/inbox_ready_relation.sql"),
@@ -92,6 +92,10 @@ const FRAGMENTS: [(&str, &str); 3] = [
     (
         "{{safety_expired}}",
         include_str!("queries/reply_safety_expired.sql"),
+    ),
+    (
+        "{{replay_window_closed}}",
+        include_str!("queries/reply_replay_window_closed.sql"),
     ),
 ];
 

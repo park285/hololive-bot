@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use hololive_shared::contracts::alarm::CelebrationKind;
-use hololive_shared::member::{self, CalendarEntry};
+use hololive_shared::member::CalendarEntry;
 use time::OffsetDateTime;
 use time::macros::offset;
 
@@ -58,10 +57,7 @@ impl<F: CelebrationFinder, C: CalendarImageRenderer> CalendarHandler<F, C> {
             .map(|entry| formatter::CalendarEntry {
                 member: &entry.member,
                 day: u8::try_from(entry.day).unwrap_or(0),
-                kind: match entry.kind {
-                    member::CelebrationKind::Birthday => CelebrationKind::Birthday,
-                    member::CelebrationKind::Anniversary => CelebrationKind::Anniversary,
-                },
+                kind: entry.kind,
                 ordinal: i64::from(entry.ordinal),
             })
             .collect();

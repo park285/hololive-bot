@@ -4,8 +4,9 @@ use std::time::Duration;
 use hololive_shared::exposition::Families;
 use tokio::sync::Notify;
 
-use super::support::{Fixture, broadcast, delivery, simple};
-use crate::ledger::{PublishOutcome, Publisher, Status};
+use super::support::{Fixture, broadcast, delivery, live, simple};
+use crate::dispatch::payload::Event;
+use crate::ledger::{Error, Invalid, PUBLISH_CHUNK, PublishOutcome, Publisher, Status};
 
 async fn outcome(fixture: &Fixture, room: &str, video: &str) -> (PublishOutcome, Option<Status>) {
     let published = fixture
@@ -93,8 +94,8 @@ async fn deliveries_for_a_paused_room_are_inserted_cancelled() {
             &[],
         )
         .await;
-    let published = fixture
-        .store
+    let writer = Publisher::new(fixture.store.clone(), Arc::new(Notify::new()), 10);
+    let published = writer
         .publish(&[simple("room-paused", "v1"), simple("room-open", "v1")])
         .await
         .expect("publish");
@@ -112,6 +113,37 @@ async fn deliveries_for_a_paused_room_are_inserted_cancelled() {
     );
     assert_eq!(published.counts.paused_room_deliveries, 1);
     assert_eq!(published.counts.inserted_deliveries, 2);
+    let mut families = Families::default();
+    writer.export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
+    assert!(
+        rendered
+            .lines()
+            .any(|line| line == "alarm_dispatch_pg_paused_room_total 1"),
+        "{rendered}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unknown_stored_status_fails_the_publish() {
+    let fixture = Fixture::new().await;
+    outcome(&fixture, "room-a", "v1").await;
+    fixture
+        .exec(
+            "ALTER TABLE alarm_dispatch_deliveries DROP CONSTRAINT alarm_dispatch_deliveries_status_check",
+            &[],
+        )
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET status = 'parked'",
+            &[],
+        )
+        .await;
+
+    let republished = fixture.store.publish(&[simple("room-a", "v1")]).await;
+
+    assert!(republished.is_err(), "{republished:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -166,13 +198,84 @@ async fn the_publisher_keeps_ordinals_across_chunks_and_wakes_only_on_inserts() 
         "alarm_dispatch_publish_duplicate_deliveries_total 2",
         "alarm_dispatch_publish_batch_duration_seconds_count 2",
         "alarm_dispatch_wakeup_sent_total 1",
-        "alarm_dispatch_wakeup_suppressed_total 0",
     ] {
         assert!(
             rendered.lines().any(|rendered| rendered == line),
             "missing {line}\n{rendered}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_publisher_reports_each_chunk_as_it_commits() {
+    let fixture = Fixture::new().await;
+    let publisher = Publisher::new(fixture.store.clone(), Arc::new(Notify::new()), 1);
+    let deliveries = [simple("room-a", "v1"), simple("room-b", "v1")];
+    let mut seen = Vec::new();
+
+    publisher
+        .publish_committed(&deliveries, |published| {
+            seen.push(
+                published
+                    .receipts
+                    .iter()
+                    .map(|receipt| receipt.ordinal)
+                    .collect::<Vec<_>>(),
+            );
+        })
+        .await
+        .expect("publish");
+
+    assert_eq!(seen, [vec![0], vec![0, 1]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_broadcast_without_a_stream_target_never_joins_a_send_unit() {
+    let fixture = Fixture::new().await;
+    let mut missing = live("v1", 5, "title");
+    missing.stream = None;
+    let mut blank = live("v2", 5, "title");
+    if let Some(stream) = blank.stream.as_mut() {
+        stream.id.clear();
+    }
+    for broadcast in [missing, blank] {
+        let rejected = fixture
+            .store
+            .publish(&[
+                simple("room-a", "v0"),
+                delivery("room-a", Event::Broadcast(Box::new(broadcast)), &[]),
+            ])
+            .await
+            .expect_err("a broadcast without a stream target is not canonical");
+        assert!(
+            matches!(
+                rejected.cause,
+                Error::Invalid(Invalid::Event { ordinal: 1 })
+            ),
+            "{:?}",
+            rejected.cause
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publisher_batch_larger_than_a_store_chunk_still_reports_each_commit() {
+    let fixture = Fixture::new().await;
+    let publisher = Publisher::new(
+        fixture.store.clone(),
+        Arc::new(Notify::new()),
+        PUBLISH_CHUNK * 2,
+    );
+    let rooms: Vec<String> = (0..=PUBLISH_CHUNK).map(|i| format!("room-{i}")).collect();
+    let deliveries: Vec<_> = rooms.iter().map(|room| simple(room, "v1")).collect();
+    let mut seen = Vec::new();
+
+    publisher
+        .publish_committed(&deliveries, |published| seen.push(published.receipts.len()))
+        .await
+        .expect("publish");
+
+    assert_eq!(seen, [PUBLISH_CHUNK, PUBLISH_CHUNK + 1]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -10,7 +10,6 @@ mod translate;
 mod tests;
 
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
 use std::time::Duration;
 
 use hololive_shared::failure::{Failure, render};
@@ -41,14 +40,18 @@ const REASON_INVALID_CHANGES: &str = "invalid_changes";
 const QUOTE_HEAD: &str = "\n\nQuoted post by ";
 const ENTRY_HEAD: &str = "Official schedule entry (this streamer is ";
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum ChangeError {
-    ServiceFailed(Failure),
-    OutcomeUnknown(Failure),
+    #[error("schedule poster change detection service failed")]
+    ServiceFailed(#[source] Failure),
+    #[error("schedule poster change outcome is unknown")]
+    OutcomeUnknown(#[source] Failure),
+    #[error("schedule poster post failed: {reason}")]
     Fault {
         reason: &'static str,
         source: Option<Box<dyn std::error::Error + Send + Sync>>,
     },
+    #[error(transparent)]
     Failed(Failure),
 }
 
@@ -69,31 +72,6 @@ impl ChangeError {
 
     const fn model_stage(&self) -> bool {
         matches!(self, Self::ServiceFailed(_) | Self::OutcomeUnknown(_))
-    }
-}
-
-impl fmt::Display for ChangeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ServiceFailed(_) => {
-                f.write_str("schedule poster change detection service failed")
-            }
-            Self::OutcomeUnknown(_) => f.write_str("schedule poster change outcome is unknown"),
-            Self::Fault { reason, .. } => write!(f, "schedule poster post failed: {reason}"),
-            Self::Failed(failure) => fmt::Display::fmt(failure, f),
-        }
-    }
-}
-
-impl std::error::Error for ChangeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ServiceFailed(failure) | Self::OutcomeUnknown(failure) => Some(failure),
-            Self::Fault { source, .. } => source
-                .as_deref()
-                .map(|source| source as &(dyn std::error::Error + 'static)),
-            Self::Failed(failure) => failure.source(),
-        }
     }
 }
 

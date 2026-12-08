@@ -62,13 +62,13 @@ Community/shorts 수집 evidence는 `collector` observation, canonical consume�
 
 ## 근거 코드
 
-- 신규 경로 상수: `hololive/hololive-alarm-worker/internal/egress/youtubeoutbox/telemetry/classifiers.go`
+- 신규 경로 상수: `hololive/hololive-alarm-worker/src/youtube/engine/audit.rs`의 `DELIVERY_PATH`
 - 실제 경로 조회: `docs/current/runbooks/YOUTUBE_COMMUNITY_SHORTS_ROUTE_USAGE_LAST_24H.md`의 SQL (저장소 코드에는 경로별 조회 메서드가 없음)
 - 최종 egress owner: `alarm-worker`
 
 ## 로컬 검증
 
-- `go -C hololive/hololive-alarm-worker test ./internal/egress/youtubedispatch/...`
+- `cargo test -p hololive-alarm-worker --lib -- youtube::engine::tests::dispatch`
 
 관련 참고:
 

@@ -63,7 +63,12 @@ pub(super) fn shorts(videos: &[Video], notifications: &[Notification]) -> Result
     let mut by_id: HashMap<String, &Video> = HashMap::with_capacity(videos.len() * 2);
     for video in videos.iter().filter(|video| !video.video_id.is_empty()) {
         by_id.insert(video.video_id.clone(), video);
-        let canonical = logical_id(OutboxKind::NewShort, &video.video_id).unwrap_or_default();
+        let canonical = logical_id(OutboxKind::NewShort, &video.video_id).map_err(|error| {
+            WriteError::Payload {
+                subject: Subject::Video(video.video_id.clone()),
+                problem: PayloadProblem::ResourceId(error),
+            }
+        })?;
         by_id.insert(canonical, video);
     }
     for notification in notifications {

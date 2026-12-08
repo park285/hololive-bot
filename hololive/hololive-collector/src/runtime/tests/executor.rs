@@ -7,9 +7,10 @@ use hololive_shared::contracts::sourceobservation::{
 };
 use hololive_shared::exposition::Families;
 use hololive_shared::postgres::{
-    AcquirePolicy, Options, Pool, PoolOptions, Querier, RuntimeParams,
+    AcquirePolicy, Options, Pool, PoolOptions, Querier, RuntimeParams, Statement,
 };
 use time::OffsetDateTime;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use workercontract::AttemptTotals;
@@ -497,11 +498,19 @@ async fn targets_disabled_during_collection_release_the_slot_as_superseded() {
 
 #[tokio::test]
 async fn shutdown_releases_a_running_job_without_recording_a_failure() {
-    let harness = harness(|_| Box::new(|_| Box::pin(std::future::pending()))).await;
+    let started = Arc::new(Notify::new());
+    let entered = Arc::clone(&started);
+    let harness = harness(move |_| {
+        Box::new(move |_| {
+            entered.notify_one();
+            Box::pin(std::future::pending())
+        })
+    })
+    .await;
     let shutdown = CancellationToken::new();
     let trigger = shutdown.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        started.notified().await;
         trigger.cancel();
     });
     harness.run_until(&shutdown).await;
@@ -510,4 +519,69 @@ async fn shutdown_releases_a_running_job_without_recording_a_failure() {
     let text = harness.exposition();
     assert!(text.contains(r#"result="canceled""#), "{text}");
     assert_eq!(harness.fatal(), None);
+}
+
+struct DropStamp(Arc<std::sync::Mutex<Option<SystemTime>>>);
+
+impl Drop for DropStamp {
+    fn drop(&mut self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SystemTime::now());
+    }
+}
+
+async fn cancel_then_stay_busy(trigger: CancellationToken, guard: DropStamp) {
+    let _guard = guard;
+    std::thread::spawn(move || trigger.cancel())
+        .join()
+        .expect("cancel");
+    std::thread::sleep(Duration::from_secs(1));
+    std::future::pending::<()>().await;
+}
+
+fn cancel_then_block(
+    trigger: CancellationToken,
+    dropped: Arc<std::sync::Mutex<Option<SystemTime>>>,
+) -> Script {
+    Box::new(move |_| {
+        let guard = DropStamp(Arc::clone(&dropped));
+        let trigger = trigger.clone();
+        Box::pin(async move {
+            cancel_then_stay_busy(trigger, guard).await;
+            Err(CollectError::unclassified("unreachable"))
+        })
+    })
+}
+
+const RELEASED_AT: Statement =
+    Statement::asset("SELECT updated_at FROM youtube_collection_job_leases WHERE job_key = $1");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_releases_the_lease_only_after_the_runner_stopped() {
+    let shutdown = CancellationToken::new();
+    let stamp = Arc::new(std::sync::Mutex::new(None));
+    let trigger = shutdown.clone();
+    let dropped = Arc::clone(&stamp);
+    let harness = harness(move |_| cancel_then_block(trigger, dropped)).await;
+
+    harness.run_until(&shutdown).await;
+
+    let key = harness.spec.key().to_owned();
+    let released: SystemTime = harness
+        .fixture
+        .pool
+        .acquire()
+        .await
+        .expect("lease")
+        .query_one(&RELEASED_AT, &[&key])
+        .await
+        .expect("row")
+        .get(0);
+    let dropped = *stamp.lock().expect("stamp");
+    assert!(
+        dropped.is_some_and(|dropped| dropped <= released),
+        "lease released at {released:?} before the runner stopped ({dropped:?})"
+    );
 }

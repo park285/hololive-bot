@@ -1,1 +1,0 @@
-SELECT public.lock_youtube_collection_runtime_bundles()

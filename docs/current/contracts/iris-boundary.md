@@ -12,14 +12,14 @@ Iris / Redroid is an external KakaoTalk automation boundary used for webhook ing
 
 - Service: Iris / Redroid instance
 - Module: external
-- Runtime: external boundary, not an in-repo Go runtime
+- Runtime: external boundary, not an in-repo Rust runtime
 
 ## Consumers
 
 - Service: `hololive-api` bot plane
 - Service: `alarm-worker`
 - Usage: Kakao webhook ingress/reply and alarm dispatch send. Proactive alarm egress is owned by `alarm-worker`; exclusivity comes from PostgreSQL `FOR UPDATE SKIP LOCKED` row claims on the dispatch/delivery/YouTube outboxes plus the single Quadlet alarm-worker instance.
-- `hololive-shared/pkg/service/delivery.RuntimeIrisClient` and `pkg/providers/iris.ProvideIrisClient` are low-level Iris client construction helpers, not proactive notification sender ownership. The proactive sender and the YouTube delivery dispatcher live in `hololive-alarm-worker/internal/egress`. 소유 규칙상 proactive egress는 alarm-worker `internal/egress`만 수행합니다. 이 sender·dispatcher는 Go `internal` 가시성 규칙에 따라 다른 모듈이 import할 수 없으며, helper 사용을 따로 검사하는 CI gate는 없습니다.
+- `IrisSettings::client` and `IrisSettings::builder` (`hololive/hololive-shared/src/settings/iris.rs`) are low-level Iris client construction helpers, not proactive notification sender ownership. The proactive sender is wired in `hololive/hololive-alarm-worker/src/runtime/egress.rs` (`Deps::sender`, built on `hololive/hololive-shared/src/iris/sender.rs`), and the alarm dispatch runner (`hololive/hololive-alarm-worker/src/dispatch/`) and the YouTube delivery dispatcher (`hololive/hololive-alarm-worker/src/youtube/`) live in the alarm-worker crate. 소유 규칙상 proactive egress는 alarm-worker의 `src/dispatch`·`src/youtube`만 수행합니다. 이 dispatcher는 `hololive-api`·`hololive-collector`의 `Cargo.toml`이 `hololive-alarm-worker`에 의존하지 않아 다른 crate가 import할 수 없으며, helper 사용을 따로 검사하는 CI gate는 없습니다.
 
 ## Transport
 
@@ -36,28 +36,23 @@ Iris / Redroid is an external KakaoTalk automation boundary used for webhook ing
 
 ## Request
 
-```go
-// External Iris client request shapes are outside hololive-shared contracts.
-// Do not invent payload fields in this document.
-```
+외부 Iris client 요청 형식은 hololive-shared 계약 밖이며 `iris-client-rs`가 소유합니다. 이 문서에서 payload 필드를 만들지 않습니다.
 
-새 Markdown 응답은 `iris-client-go/v6`(각 모듈 `go.mod`가 고정한 판본)의 `SendRichText`로 `/reply`에 `type:"richtext"`와 원문을 보냅니다.
+새 Markdown 응답은 `iris-client-rs`(워크스페이스 `Cargo.toml`이 고정한 판본)의 `send_rich_text`로 `/reply`에 `type:"richtext"`와 원문을 보냅니다.
 서버는 RichText 지원 Iris와 카카오톡 26.9.1 대응 bridge가 필요합니다. 기존 `BOT_MARKDOWN_REPLIES`와
 오픈채팅 판정은 유지하고, 일반 텍스트 및 다른 메시지 유형은 전환하지 않습니다.
-SDK의 `Sender`·`BotClient` 계약에는 `SendRichText`를 넣지 않으며 필요한 소비자 인터페이스만 확장합니다.
+SDK `Client`가 `send_rich_text`를 제공하고, `hololive-api`의 소비자 인터페이스 `ReplyClient`(`hololive/hololive-api/src/bot/orchestration/transport/stored_reply.rs`)가 필요한 호출만 노출합니다.
 
-카카오 일반채팅은 RichText 서식을 표시하지 않으므로 기본 템플릿 42개는 `plain`·`richtext` 두 변형을 가집니다(migration `353`~`358`).
+카카오 일반채팅은 RichText 서식을 표시하지 않으므로 기본 템플릿 키 26개는 `plain`·`richtext` 두 변형을 가집니다(migration `353`~`358`).
 확인된 오픈채팅의 RichText 경로만 `richtext` 변형을 보내고, 일반채팅·미확인 방은 `plain` 변형을 텍스트 경로로 보냅니다.
 `358`은 347 표준 본문과 일치하는 전역 기본값만 변형별로 나누며 사용자 지정 기본값·채널 override와 기존 발송 요청은 유지합니다.
 운영 활성화는 API와 알람 워커 양쪽의 `BOT_MARKDOWN_REPLIES=true`를 확인해야 완료됩니다. 미설정 기본값은 `false`입니다.
-템플릿 `mdsafe`와 직접 조합하는 동적 필드는 `kakaotext.MarkdownLiteral`로 한 번만 보호합니다.
+템플릿 `mdsafe`와 직접 조합하는 동적 필드는 `hololive/hololive-shared/src/kakaotext.rs`의 `markdown_literal`로 한 번만 보호합니다.
 카카오 표를 생성하지 않고 제목·대상·상태 강조, 항목 순서와 독립 URL을 사용합니다. 제목 문법은 굵은 서식이지 큰 글자가 아니며 링크 문법도 숨은 URL을 만들지 않습니다.
 
 ## Response
 
-```go
-// External Iris client response shapes are outside hololive-shared contracts.
-```
+외부 Iris client 응답 형식은 hololive-shared 계약 밖이며 `iris-client-rs`가 소유합니다.
 
 ## Error codes
 
@@ -86,9 +81,9 @@ SDK의 `Sender`·`BotClient` 계약에는 `SendRichText`를 넣지 않으며 필
 
 ## Tests
 
-- Bot webhook route and router tests: `hololive/hololive-api/internal/planes/bot/internal/app/bootstrap/bot_webhook_test.go`, `hololive/hololive-api/internal/planes/bot/runtime/router_integration_test.go`
-- Bot reply transport tests: `hololive/hololive-api/internal/planes/bot/internal/bot/orchestration/transport/*_test.go`
-- Alarm-worker Iris egress sender tests: `hololive/hololive-alarm-worker/internal/egress`
+- Bot webhook route and router tests: `hololive/hololive-api/src/bot/runtime/tests.rs` (`webhook_route_admits_dedupes_enforces_limit_and_reports_metrics`, `webhook_body_read_timeout_is_request_timeout`); run with `cargo test -p hololive-api --lib -- bot::runtime::tests`
+- Bot reply transport tests: `hololive/hololive-api/src/bot/orchestration/tests/transport.rs`; run with `cargo test -p hololive-api --lib -- bot::orchestration::tests::transport`
+- Alarm-worker Iris egress sender tests: `hololive/hololive-shared/src/iris/sender/tests.rs`, `hololive/hololive-alarm-worker/src/dispatch/runner/tests/fake_iris.rs`, `hololive/hololive-alarm-worker/src/youtube/engine/tests/iris.rs`; run with `cargo test -p hololive-shared --lib -- iris::sender` and `cargo test -p hololive-alarm-worker --lib -- dispatch::runner youtube::engine::tests::iris`
 
 ## Known gaps
 

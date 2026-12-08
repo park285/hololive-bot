@@ -3,7 +3,6 @@ use hololive_shared::member::Member;
 use hololive_shared::messagestrings;
 use hololive_shared::template::{self as view, TemplateKey};
 
-use super::text::equal_fold;
 use super::{Reply, count};
 use crate::templateview;
 
@@ -70,7 +69,9 @@ fn directory_entry(entry: &DirectoryEntry) -> Option<view::DirectoryEntry> {
     Some(view::DirectoryEntry {
         primary: primary.to_owned(),
         secondary: secondary.to_owned(),
-        show_both: !primary.is_empty() && !secondary.is_empty() && !equal_fold(primary, secondary),
+        show_both: !primary.is_empty()
+            && !secondary.is_empty()
+            && primary.to_lowercase() != secondary.to_lowercase(),
     })
 }
 

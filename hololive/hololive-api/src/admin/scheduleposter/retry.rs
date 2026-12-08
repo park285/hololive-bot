@@ -72,7 +72,7 @@ pub(super) async fn retry<T, E, F, Fut, S, R>(
 ) -> Result<T, Failure<E>>
 where
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<T, E>>,
+    Fut: Future<Output = Result<T, E>> + Send,
     S: FnMut(&E) -> bool,
     R: FnMut(u32, &E),
 {

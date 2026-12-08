@@ -45,6 +45,12 @@ impl Photos for holodex::Provider {
     }
 }
 
+impl<P: Photos + Send> Photos for std::sync::Arc<P> {
+    async fn channel_photos(&self) -> Result<HashMap<String, String>, holodex::Error> {
+        (**self).channel_photos().await
+    }
+}
+
 pub trait PhotosUpdated: Sync {
     fn photos_updated(&self, channel_ids: &[String]) -> impl Future<Output = ()> + Send;
 }
@@ -85,16 +91,25 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         if !retry::pause(&shutdown, INITIAL_SYNC_DELAY).await {
             return;
         }
-        self.sync_with_retry(&shutdown).await;
-        retry::every(&shutdown, self.interval, async || {
-            self.sync_with_retry(&shutdown).await;
-        })
-        .await;
+        self.run_loop(shutdown).await;
         tracing::info!("Photo sync service stopped");
     }
 
+    pub async fn run_owned(self, shutdown: CancellationToken) {
+        self.run(shutdown).await;
+    }
+
+    async fn run_loop(&self, shutdown: CancellationToken) {
+        let _ = self.sync_with_retry(&shutdown).await;
+        let stop = &shutdown;
+        retry::every(stop, self.interval, move || async move {
+            let _ = self.sync_with_retry(stop).await;
+        })
+        .await;
+    }
+
     pub async fn sync_with_retry(&self, shutdown: &CancellationToken) -> Attempts {
-        retry::retried(shutdown, async || self.sync().await.map(drop)).await
+        retry::retried(shutdown, move || async move { self.sync().await.map(drop) }).await
     }
 
     pub async fn sync(&self) -> Result<Synced, Error> {
@@ -119,8 +134,9 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         photos: &HashMap<String, String>,
         now: OffsetDateTime,
     ) -> Synced {
-        let (updated, failed) = update_each(&targets, photos, async |channel_id, url| {
-            self.members.update_photo(channel_id, url, now).await
+        let members = &self.members;
+        let (updated, failed) = update_each(&targets, photos, |channel_id, photo| async move {
+            members.update_photo(channel_id, &photo, now).await
         })
         .await;
         tracing::info!(
@@ -137,10 +153,10 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
     }
 }
 
-async fn update_each<E: fmt::Display>(
-    targets: &[String],
+async fn update_each<'a, E: fmt::Display, F: Future<Output = Result<(), E>>>(
+    targets: &'a [String],
     photos: &HashMap<String, String>,
-    mut update: impl AsyncFnMut(&str, &str) -> Result<(), E>,
+    mut update: impl FnMut(&'a str, String) -> F,
 ) -> (Vec<String>, usize) {
     let mut updated = Vec::with_capacity(targets.len());
     let mut failed = 0;
@@ -149,7 +165,7 @@ async fn update_each<E: fmt::Display>(
             tracing::debug!(channel_id, "No photo found for channel");
             continue;
         };
-        match update(channel_id, &upgrade_resolution(photo)).await {
+        match update(channel_id, upgrade_resolution(photo)).await {
             Ok(()) => updated.push(channel_id.clone()),
             Err(error) => {
                 tracing::warn!(channel_id, %error, "Failed to update photo");
