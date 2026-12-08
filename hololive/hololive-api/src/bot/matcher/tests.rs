@@ -199,6 +199,8 @@ fn an_explicit_org_limits_every_fallback() {
     assert_eq!(id("Sakura Miko (VSpo)"), None);
     assert_eq!(id("미코 (Hololive)"), Some(1));
     assert_eq!(id("미코 (Independents)"), None);
+    assert_eq!(id("미코 (hololive)"), Some(1));
+    assert_eq!(id("Sakura Miko (HOLOLIVE)"), Some(1));
     assert_eq!(id("공유"), Some(4));
     assert_eq!(id("공유 (VSpo)"), Some(3));
 }

@@ -117,7 +117,7 @@ impl Snapshot {
     }
 
     fn in_org(&self, entry: usize, org: Option<&str>) -> bool {
-        org.is_none_or(|org| self.member(entry).org() == org)
+        org.is_none_or(|org| self.member(entry).org().eq_ignore_ascii_case(org))
     }
 
     fn exact_in_org(&self, entries: &[usize], org: Option<&str>) -> Option<&Member> {
