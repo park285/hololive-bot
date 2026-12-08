@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use ::cache::flight::{FlightError, FlightOptions, SingleFlight};
 use bytes::Bytes;
+use hololive_shared::panicguard;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use percent_encoding::percent_decode_str;
 use reqwest::Url;
@@ -183,7 +184,12 @@ impl Downloader {
             .inner
             .flights
             .run(cache_key, FlightOptions::detach(), move || async move {
-                inner.run_flight(&key, &video_id, &thumbnail_url).await
+                panicguard::guard(
+                    "thumbnail-download",
+                    inner.run_flight(&key, &video_id, &thumbnail_url),
+                )
+                .await
+                .unwrap_or_else(|_| Err(Arc::new(ThumbnailError::FlightAbandoned)))
             })
             .await
             .map_err(|error| match error {

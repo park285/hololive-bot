@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -134,7 +134,7 @@ fn video_id_and_content_type_validation() {
 
 #[tokio::test]
 async fn downloader_falls_back_to_sddefault() {
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::new(Mutex::new(Vec::new()));
     let seen_cb = Arc::clone(&seen);
     let (base, server) = serve(move |path| {
         seen_cb.lock().expect("lock").push(path.clone());
@@ -396,5 +396,28 @@ async fn downloader_rejects_oversized_content_length_before_reading_body() {
         .await
         .expect_err("oversized content-length must fail");
     assert!(err.to_string().contains("exceeds max bytes"), "{err}");
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_panicking_flight_is_recovered_inside_the_flight() {
+    let (base, server) = serve(|_| Answer {
+        status: 200,
+        content_type: "image/jpeg",
+        body: b"jpeg".to_vec(),
+    })
+    .await;
+    let downloader = loopback_downloader(base);
+    downloader.panic_next_flight();
+
+    let failed = downloader
+        .download(VIDEO_ID, "")
+        .await
+        .expect_err("panicking leader must abandon flight");
+
+    assert!(
+        matches!(&failed, ThumbnailError::Shared(inner) if matches!(**inner, ThumbnailError::FlightAbandoned)),
+        "panic escaped the flight guard: {failed:?}"
+    );
     server.abort();
 }

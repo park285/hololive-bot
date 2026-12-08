@@ -236,6 +236,24 @@ fn a_partial_match_shared_by_several_members_is_ambiguous() {
 }
 
 #[test]
+fn a_broad_partial_match_lists_a_bounded_number_of_candidates() {
+    let members = (1..=12)
+        .map(|id| {
+            let mut entry = member(id, &format!("UC_{id}"), &format!("Member{id}"));
+            entry.org = "VSpo".to_owned();
+            entry.aliases.ko = vec![format!("공통{id}")];
+            entry
+        })
+        .collect();
+    let snapshot = snapshot(members);
+    let Lookup::Ambiguous(candidates) = member_profile(&snapshot, "공통") else {
+        panic!("expected ambiguity");
+    };
+    let ids: Vec<i32> = candidates.iter().map(|member| member.id).collect();
+    assert_eq!(ids, (1..=10).collect::<Vec<_>>());
+}
+
+#[test]
 fn an_explicit_org_limits_every_fallback() {
     let snapshot = search_roster();
     let id = |query| match member_profile(&snapshot, query) {

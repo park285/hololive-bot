@@ -34,16 +34,11 @@ pub fn inherited(listener: io::Result<StdUnixListener>) -> io::Result<UnixListen
 pub async fn bind(socket: &str) -> io::Result<UnixListener> {
     remove_stale(socket).await?;
     let target = Path::new(socket);
-    let name = target
-        .file_name()
-        .ok_or_else(|| io::Error::other("socket path has no file name"))?;
-    let mut private = target.to_path_buf();
-    private.set_file_name(format!(
-        ".{}.bind-{}",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let staged = private.join("socket");
+    if target.file_name().is_none() {
+        return Err(io::Error::other("socket path has no file name"));
+    }
+    let private = target.with_file_name(format!(".bind-{}", std::process::id()));
+    let staged = private.join("s");
     discard(&staged, &private);
     DirBuilder::new().mode(0o700).create(&private)?;
     let bound = publish(&staged, target);
@@ -57,7 +52,12 @@ fn discard(staged: &Path, private: &Path) {
 }
 
 fn publish(staged: &Path, target: &Path) -> io::Result<UnixListener> {
-    let listener = StdUnixListener::bind(staged)?;
+    let listener = StdUnixListener::bind(staged).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("bind staging socket {}: {error}", staged.display()),
+        )
+    })?;
     fs::set_permissions(staged, fs::Permissions::from_mode(SOCKET_MODE))?;
     fs::hard_link(staged, target)?;
     listener.set_nonblocking(true)?;

@@ -7,6 +7,7 @@ use super::Lookup;
 use super::normalize::normalize_suffix;
 
 const PREFERRED_ORG: &str = "Hololive";
+const MAX_AMBIGUOUS_CANDIDATES: usize = 10;
 
 #[derive(Debug)]
 pub(super) struct Entry {
@@ -183,7 +184,13 @@ impl Snapshot {
         match (distinct.as_slice(), preferred.as_slice()) {
             ([], _) => Lookup::NotFound,
             ([only], _) | (_, [only]) => Lookup::Found(candidate(only)),
-            _ => Lookup::Ambiguous(distinct.into_iter().map(candidate).collect()),
+            _ => Lookup::Ambiguous(
+                distinct
+                    .into_iter()
+                    .take(MAX_AMBIGUOUS_CANDIDATES)
+                    .map(candidate)
+                    .collect(),
+            ),
         }
     }
 

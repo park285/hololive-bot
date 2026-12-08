@@ -18,9 +18,11 @@
   - 봇 명령의 멤버 해석을 바꿨습니다.
     - `!일정`은 마지막 단어가 일수(`3`·`3일`)일 때만 일수로 읽고 나머지 전체를 멤버 이름으로 씁니다.
     - 소속 표기(`(hololive)`·`(indie)`)는 대소문자를 가리지 않습니다.
-    - 홀로라이브 밖에서 겹치는 별칭은 멤버 목록으로 되묻습니다.
+    - 홀로라이브 밖에서 겹치는 별칭은 멤버 목록으로 되묻고, 후보는 최대 10명까지 보여 줍니다.
   - 관리 API의 X 세션 revision 오류 응답을 503에서 400으로 바꿨고, 별칭 변경도 로스터 갱신을 알립니다.
   - `hololive-youtube-po` broker가 종료 중 두 번째 시그널을 받아도 직접 bind한 socket 파일을 지운 뒤 종료합니다.
+  - broker가 socket을 만들 때 프로세스 umask를 바꾸지 않습니다. 같은 디렉터리의 `.bind-<pid>` 비공개 디렉터리에서 0660으로 만든 뒤 대상 경로에 연결하므로, 대상 경로는 Unix socket 한도보다 16바이트 남짓 짧아야 합니다.
+  - 썸네일 다운로드 중 panic이 나면 다시 `background goroutine panic recovered` 오류 로그(`guard=thumbnail-download`)를 남깁니다.
   - 원격 CI에 서비스별 릴리스 산출물 job(`artifacts`)과 X Spaces 헬퍼 시험, 아키텍처·PostgreSQL 용량 게이트를 더했고, collector 변경은 `hololive-api` 시험도 실행합니다.
   - 기념일 캐시는 Go 직렬화 호환을 걷어 내고 키를 `bot:calendar:entries:v2:*`로 올렸습니다. 컷오버 뒤 `v1` 키는 읽지 않고 TTL로 사라집니다.
   - collector 이미지에 H3 health check 기본값(`HEALTHCHECK_CA_CERT_FILE`·`HEALTHCHECK_SERVER_NAME`)을 넣었고, `.env.example`의 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`을 CA 번들 경로로 고쳤습니다.
