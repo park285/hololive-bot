@@ -6,6 +6,10 @@
 
 ## 미출시
 
+- **스크립트 동작 시험을 Rust로 이전:** 배포·로그·빌드 스크립트 동작 시험(Go 모듈 `scripts/scripttest`)을 Rust 시험 크레이트 `hololive/hololive-scripttest`로 옮겼습니다. 시나리오와 단언은 그대로입니다(Go 시험 169개를 모두 옮김). 새 작업공간 멤버이므로 api·collector·po-sandbox·alarm-worker 이미지 빌드 문맥(`Dockerfile`·`.dockerignore`)에 크레이트 manifest와 `src/`를 넣었습니다. `run-script-tests.sh`는 `cargo test -p hololive-scripttest`를 실행하고 `local-ci.sh`·`script-tests` job은 이 크레이트에 `cargo fmt --check`와 clippy 게이트를 적용합니다. `rust-gate.sh`의 작업공간 시험은 이 크레이트를 제외합니다. 변경 범위 변수는 `LOCAL_CI_GO_SCOPE`에서 `LOCAL_CI_SCRIPTTEST_SCOPE`로 바뀌었습니다.
+- **저장소에서 Go 제거:** `.golangci.yml`·`.tool-versions`·`scripts/ci/go-tooling.sh`·`check-gofmt.sh`·`check-go-test-json.py`, Go 전용 ast-grep 규칙 `no-real-sleep-in-go-tests`와 CI의 `actions/setup-go`를 지웠습니다. `hololive-api/scripts/bot.sh`는 사라진 Go 진입점 대신 Rust `hololive-api` 바이너리를 빌드합니다. `verify-epoch4-lineage.sh`는 과거 epoch2·epoch3 `db-migrate`를 호스트 Go 대신 digest로 고정한 `golang:1.27.4-alpine3.24` 컨테이너에서 빌드합니다.
+- Fallback delta: none.
+
 ## r1.2.56 - 2026-12-08
 
 - **Rust `hololive-api`·`hololive-alarm-worker` 빅뱅 컷오버:**

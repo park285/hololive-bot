@@ -23,6 +23,7 @@ COPY --link hololive/hololive-alarm-worker ./hololive/hololive-alarm-worker
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 COPY --link hololive/hololive-render ./hololive/hololive-render
+COPY --link hololive/hololive-scripttest ./hololive/hololive-scripttest
 COPY --link scripts/build/build-rust-artifact.sh scripts/build/build-hololive-api.sh ./scripts/build/
 ARG VERSION=dev
 ARG REVISION=unknown

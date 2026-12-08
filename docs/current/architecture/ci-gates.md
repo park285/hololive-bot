@@ -12,13 +12,12 @@ stack AGENTS.md의 기준에 따라 checker 자체 테스트, 문서 동기화�
 
 `scripts/architecture/ci-boundary-gate.sh`는 비밀·로컬 산출물 추적,
 SQL 안전 정책과 topology 설정 일치를 검사합니다.
-배포·로그·빌드 스크립트의 동작 시험은 Go 모듈 `scripts/scripttest`가 소유합니다. 각 패키지는 대상 스크립트를 임시 fixture에서 bash로 실행하고 결과와 부작용만 단언합니다.
-`local-ci-packages.sh`의 `scripttest_packages_for`가 바뀐 경로에 맞는 패키지만 고르며, 전체 범위에서는 모듈 전체를 실행합니다. 선택한 패키지는 `run-script-tests.sh`가 `GOWORK=off go test -p 1 -parallel 4 -count=1`로 실행합니다. 한 번에 패키지 하나와 병렬 시험 최대 네 개를 실행하며, Go가 추적하지 못하는 외부 Bash 파일 변경도 다시 검증하도록 시험 결과 캐시는 사용하지 않습니다.
-이 모듈은 배포되는 제품이 아니므로 배포 의존성 감사에서 제외합니다. `local-ci.sh`는 이 모듈에 `go mod tidy -diff`·`go vet`·golangci-lint를 실행하고 기본 `go test`의 vet와 컴파일도 유지합니다. 원격 `script-tests` job도 동일한 실행기로 전체 동작 시험을 실행하며, 필수 `fast-gate`는 이 job과 `rust`·`lint-formal`·`helpers`·`artifacts` job이 모두 성공했거나 범위 밖이라 건너뛰었는지 판정합니다. `lint-formal`은 주석 금지 검사·형식 검증 뒤에 `ci-boundary-gate.sh`와 `check-postgres-capacity.sh`를 매번 실행하고, `helpers`는 YouTube.js·Event Grade·X Spaces 헬퍼 시험을 실행합니다. `artifacts`는 바뀐 서비스(`hololive-collector`가 바뀌면 이를 쓰는 `hololive-api` 포함)마다 `scripts/ci/check-release-artifact.sh`로 릴리스 산출물을 빌드·검사하며, collector는 AP 호스트 설정(`scripts/deploy/ap-hosts/osaka.conf`)의 `AP_GLIBC_MAX`를 GLIBC 상한으로 씁니다. `local-ci.sh`도 세 서비스에 같은 스크립트를 실행합니다. GitHub hosted runner는 저장소에 고정된 Python과 uv를 준비하고 rootless Podman·quadlet·user/mount namespace 지원을 먼저 확인합니다. 소유권 fixture는 `podman unshare`로 호출자를 namespace의 UID 0으로 매핑하고 별도의 mount namespace에서 배포 스크립트를 실행합니다. 이미지 빌드·실행 권한과 소유권 단언을 모두 실제 검사합니다.
+배포·로그·빌드 스크립트의 동작 시험은 Rust 시험 크레이트 `hololive/hololive-scripttest`가 소유합니다. 시험 대상(`tests/<영역>/`)마다 대상 스크립트를 임시 fixture에서 bash로 실행하고 결과와 부작용만 단언합니다.
+`local-ci-packages.sh`의 `scripttest_packages_for`가 바뀐 경로에 맞는 시험 대상만 고르며(`--test <영역>`), 전체 범위에서는 크레이트의 시험 전체를 실행합니다. 선택한 시험은 `run-script-tests.sh`가 `cargo test --locked -p hololive-scripttest … -- --test-threads=4`로 실행합니다. `cargo test`는 시험 결과를 캐시하지 않으므로 외부 Bash 파일 변경도 매번 다시 검증합니다.
+이 크레이트는 배포되는 제품이 아니므로 `rust-gate.sh`의 작업공간 시험에서 제외하고(`--exclude hololive-scripttest`) 스크립트 시험 실행기로만 돌립니다. `local-ci.sh`와 원격 `script-tests` job은 이 크레이트에 `cargo fmt --check`와 `cargo-clippy-gate.py`를 함께 실행합니다. 원격 `script-tests` job도 동일한 실행기로 전체 동작 시험을 실행하며, 필수 `fast-gate`는 이 job과 `rust`·`lint-formal`·`helpers`·`artifacts` job이 모두 성공했거나 범위 밖이라 건너뛰었는지 판정합니다. `lint-formal`은 주석 금지 검사·형식 검증 뒤에 `ci-boundary-gate.sh`와 `check-postgres-capacity.sh`를 매번 실행하고, `helpers`는 YouTube.js·Event Grade·X Spaces 헬퍼 시험을 실행합니다. `artifacts`는 바뀐 서비스(`hololive-collector`가 바뀌면 이를 쓰는 `hololive-api` 포함)마다 `scripts/ci/check-release-artifact.sh`로 릴리스 산출물을 빌드·검사하며, collector는 AP 호스트 설정(`scripts/deploy/ap-hosts/osaka.conf`)의 `AP_GLIBC_MAX`를 GLIBC 상한으로 씁니다. `local-ci.sh`도 세 서비스에 같은 스크립트를 실행합니다. GitHub hosted runner는 저장소에 고정된 Python과 uv를 준비하고 rootless Podman·quadlet·user/mount namespace 지원을 먼저 확인합니다. 소유권 fixture는 `podman unshare`로 호출자를 namespace의 UID 0으로 매핑하고 별도의 mount namespace에서 배포 스크립트를 실행합니다. 이미지 빌드·실행 권한과 소유권 단언을 모두 실제 검사합니다.
 같은 시험이 시작한 Bash 세션은 시험 정리 시 `/proc`를 한 번 읽어 함께 종료합니다. Bash job control이 별도 process group을 만드는 경우도 세션 ID로 찾아 정리합니다.
 `pre-push-gate.sh`의 `run_if_changed`에는 Python 스크립트 시험, 운영 이미지 목록 검사와 release version 검사만 남습니다.
-`scripts/scripttest`의 Go 파일·함수 크기는 golangci-lint의 `revive` `file-length-limit`(비테스트 파일 800줄)과
-`funlen`(함수 120줄)이 검사합니다. Rust 파일 크기는 `cargo-clippy-gate.py`가, 함수 길이·복잡도·중첩은 `clippy.toml`의 한도가 검사하며 별도 구조 예산 검사는 없습니다.
+Rust 파일 크기는 `cargo-clippy-gate.py`가, 함수 길이·복잡도·중첩은 `clippy.toml`의 한도가 검사하며 별도 구조 예산 검사는 없습니다.
 
 Rust 작업공간(저장소 루트 `Cargo.toml`의 `hololive/` 크레이트)은 `scripts/ci/rust-gate.sh`가 검사합니다.
 `cargo fmt --check`, `cargo-clippy-gate.py`(패키지별 기본 기능과 전체 기능, 경고 0, `.rs` 파일 800줄 한도),
@@ -38,7 +37,7 @@ pre-push 전체 모드는 Rust 입력이나 `hololive/`가 바뀌면 게이트�
 `run-npm-audit.sh`는 추적된 모든 `package-lock.json`을 직접 감사합니다. 별도 등록 목록은 없지만 `packageManager`로 npm을 선언한 프로젝트에서 lockfile만 추적 해제하면 실패합니다. 한 프로젝트의 실패로 나머지 감사를 생략하지 않습니다.
 이미지는 중앙 Quadlet의 운영 이미지와 arm64 스캔 목록을 대조합니다. Trivy는 `final-image-scan-policy.sh`의 억제 없는 인자를 실제 스캔에 적용하며, 같은 인자 배열을 다시 검사하는 가드는 두지 않습니다. 태그의 플랫폼과 불변 ID를 한 번에 읽습니다. 다른 이미지나 lockfile의 검사가 성공해도 앞선 실패를 덮지 않습니다.
 
-`security.yml`의 `rust-dependency-security` job과 pre-push 의존성 점검은 `rust-gate.sh --audit`로 `Cargo.lock`의 모든 crate를 `cargo audit`·`cargo deny`에 넣습니다. 표준 라이브러리만 사용하는 `scripts/scripttest`는 배포 의존성 감사에서 제외하며, 제품 의존성의 취약점은 계속 실패합니다.
+`security.yml`의 `rust-dependency-security` job과 pre-push 의존성 점검은 `rust-gate.sh --audit`로 `Cargo.lock`의 모든 crate를 `cargo audit`·`cargo deny`에 넣습니다. 배포되지 않는 `hololive-scripttest`도 `Cargo.lock`에 포함되어 같은 감사를 받으며, 제품 의존성의 취약점은 계속 실패합니다.
 
 ## 보존하는 제품 검사
 
@@ -50,13 +49,13 @@ pre-push 전체 모드는 Rust 입력이나 `hololive/`가 바뀌면 게이트�
 | 의존성 정책 | `check-recurring-security-scan-contract.sh` | 운영 이미지 스캔 목록 누락 |
 | native 실행 권한 | 루트 `clippy.toml`의 `disallowed-types`(`std::process::Command`·`tokio::process::Command`) | collector·po-broker·alarm-worker crate 밖에서 외부 process를 실행함 |
 | DB 용량 | `scripts/ci/check-postgres-capacity.sh`(예산 산식은 배포 preflight와 같은 `scripts/deploy/lib/postgres-capacity.sh`) | pool·예약 connection과 PostgreSQL 용량 불일치 |
-| 스크립트 시험 | `scripts/ci/check-gofmt.sh`·`check-go-test-json.py` | `scripts/scripttest`의 포맷 위반 또는 실패·panic·예상 밖 skip |
+| 스크립트 시험 | `scripts/ci/run-script-tests.sh`·`cargo-clippy-gate.py --package hololive-scripttest` | `hololive-scripttest`의 포맷 위반, Clippy 경고 또는 시험 실패 |
 | Rust 작업공간 | `scripts/ci/rust-gate.sh`·`cargo-clippy-gate.py` | 포맷 위반, Clippy 경고, 800줄 넘는 `.rs` 파일, 시험 실패, 취약점·라이선스·중복 의존성 위반 |
 
 import 위치·심볼 이름만 고정하던 shared-go·notification egress 소유권 검사는 제거했습니다.
 Rust 모듈 가시성 경계와 실제 발송·저장 동작 시험을 유지하며, 제거한 이름을 찾는 별도 검사는 두지 않습니다.
 SQL 파일 위치·문서 문자열 검사도 두지 않습니다. `render-release-notes.sh`는 gate가 아닌 수동 기록 도구입니다.
-`scripts/scripttest/deployenv`의 source revision 시험은 checkout·image revision의 실제 판정만 확인하며,
+`hololive-scripttest`의 `deployenv` source revision 시험은 checkout·image revision의 실제 판정만 확인하며,
 Dockerfile 문구를 고정하던 단언은 제거했습니다. 배포·로그·failover 시험은 실행 결과와 부작용을 검사하므로 유지합니다.
 
 ## 로컬 실행

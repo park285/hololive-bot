@@ -39,7 +39,7 @@ scripttest_packages_for() {
             echo deployenv ;;
     esac
     case "$1" in
-        build-all.sh|scripts/deploy/lib/source-revision.sh) echo buildscripts ;;
+        build-all.sh|scripts/deploy/lib/source-revision.sh|hololive/hololive-collector/Dockerfile*) echo buildscripts ;;
     esac
     case "$1" in
         scripts/logs/*) echo logscripts ;;
@@ -103,12 +103,12 @@ scripttest_packages_for() {
 configure_scripttest_packages() {
     local file package
     local -A scripttest=()
-    SCRIPTTEST_PACKAGES=(./...)
-    case "${LOCAL_CI_GO_SCOPE}" in
+    SCRIPTTEST_PACKAGES=(--tests)
+    case "${LOCAL_CI_SCRIPTTEST_SCOPE}" in
         all) return 0 ;;
         changed) ;;
         *)
-            echo "unsupported LOCAL_CI_GO_SCOPE=${LOCAL_CI_GO_SCOPE}; expected all or changed" >&2
+            echo "unsupported LOCAL_CI_SCRIPTTEST_SCOPE=${LOCAL_CI_SCRIPTTEST_SCOPE}; expected all or changed" >&2
             return 1
             ;;
     esac
@@ -118,13 +118,14 @@ configure_scripttest_packages() {
             continue
         fi
         case "${file}" in
-            scripts/scripttest/internal/*|scripts/scripttest/go.mod|scripts/scripttest/go.sum|.golangci.yml|\
-            scripts/ci/go-tooling.sh|scripts/ci/local-ci*.sh|scripts/ci/run-script-tests.sh|scripts/ci/pre-push-gate.sh)
+            hololive/hololive-scripttest/src/*|hololive/hololive-scripttest/Cargo.toml|Cargo.toml|Cargo.lock|rust-toolchain.toml|\
+            scripts/ci/local-ci*.sh|scripts/ci/run-script-tests.sh|scripts/ci/pre-push-gate.sh)
                 return 0
                 ;;
-            scripts/scripttest/*)
-                package="${file#scripts/scripttest/}"
-                scripttest[${package%%/*}]=1
+            hololive/hololive-scripttest/tests/*)
+                package="${file#hololive/hololive-scripttest/tests/}"
+                package="${package%%/*}"
+                scripttest[${package%.rs}]=1
                 continue
                 ;;
         esac
@@ -135,6 +136,6 @@ configure_scripttest_packages() {
 
     SCRIPTTEST_PACKAGES=()
     for package in "${!scripttest[@]}"; do
-        SCRIPTTEST_PACKAGES+=("./${package}/...")
+        SCRIPTTEST_PACKAGES+=(--test "${package}")
     done
 }

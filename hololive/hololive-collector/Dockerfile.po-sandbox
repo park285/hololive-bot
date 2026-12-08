@@ -30,6 +30,7 @@ COPY --link hololive/hololive-alarm-worker ./hololive/hololive-alarm-worker
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 COPY --link hololive/hololive-render ./hololive/hololive-render
+COPY --link hololive/hololive-scripttest ./hololive/hololive-scripttest
 ARG REVISION=unknown
 ARG VERSION
 RUN if [ "${REVISION}" != "unknown" ]; then test "${#REVISION}" -eq 40 && case "${REVISION}" in *[!0-9a-f]*) exit 1;; esac; fi

@@ -2,12 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "${ROOT_DIR}/scripts/scripttest"
-export GOWORK=off
-export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-mod=readonly"
+cd "${ROOT_DIR}"
 
 if (( $# == 0 )); then
-    set -- ./...
+    set -- --tests
 fi
 
-go test -p 1 -parallel 4 -count=1 "$@"
+cargo test --locked -p hololive-scripttest "$@" -- --test-threads=4

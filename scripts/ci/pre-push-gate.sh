@@ -23,8 +23,6 @@ fi
 
 cd "${ROOT_DIR}"
 
-export GOTOOLCHAIN="${GOTOOLCHAIN-auto}"
-
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 source "${SCRIPT_DIR}/local-ci-packages.sh"
 
@@ -57,9 +55,9 @@ resolve_route() {
   esac
 
   if [[ "${PRE_PUSH_MODE}" == full || "${route_exact}" != true ]]; then
-    LOCAL_CI_GO_SCOPE=all
+    LOCAL_CI_SCRIPTTEST_SCOPE=all
   else
-    LOCAL_CI_GO_SCOPE="${LOCAL_CI_GO_SCOPE:-changed}"
+    LOCAL_CI_SCRIPTTEST_SCOPE="${LOCAL_CI_SCRIPTTEST_SCOPE:-changed}"
   fi
 }
 
@@ -162,7 +160,7 @@ run_content_gates() {
   if inputs_changed hololive/hololive-collector scripts/ci/public-pr-collector-helper-install.sh; then
     run_collector_js=true
   fi
-  echo "[pre-push] mode=${PRE_PUSH_MODE} local_ci_go_scope=${LOCAL_CI_GO_SCOPE}"
+  echo "[pre-push] mode=${PRE_PUSH_MODE} local_ci_scripttest_scope=${LOCAL_CI_SCRIPTTEST_SCOPE}"
   source "${SCRIPT_DIR}/local-ci.sh"
   run_local_ci "${run_collector_js}" false
 }

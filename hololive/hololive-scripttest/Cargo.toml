@@ -1,0 +1,14 @@
+[package]
+name = "hololive-scripttest"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustix = { workspace = true, features = ["process"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

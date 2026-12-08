@@ -13,7 +13,7 @@ Allowed at root:
 - Entrypoints and readme: `README.md`, `AGENTS.md`, `LICENSE`
 - Release versioning: `VERSION` (release SSOT read by `scripts/check-release-version.sh`), `CHANGELOG.md`
 - Rust workspace: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`. The root holds no crate; every crate lives under `hololive/`
-- Repository config: `.gitignore`, `.golangci.yml` (script tests), `.python-version`, `.tool-versions`, `.dockerignore`, `sgconfig.yml`, `.ast-grep/`
+- Repository config: `.gitignore`, `.python-version`, `.dockerignore`, `sgconfig.yml`, `.ast-grep/`
 - Build entry script: `build-all.sh`
 - Canonical env sample: `.env.example`
 - Reserved local-runtime placeholders: `logs/`, `runtime-config/`, `artifacts/` (see §Local Runtime Data and §Artifacts)
@@ -21,7 +21,7 @@ Allowed at root:
 
 Not at root — these were relocated and must not return:
 
-- Module tests belong beside their source; a root crate or Go module anchor
+- Module tests belong beside their source; a root crate
 - Local logs, backups, data dumps, generated review bundles, key/pem files, or unclassified design kits (covered by §Local Runtime Data and the artifact gate)
 
 ## Docs
@@ -51,6 +51,7 @@ Crate directories stay stable and are the members of the root `Cargo.toml` works
 - `hololive/hololive-po-broker/`
 - `hololive/hololive-alarm-worker/`
 - `hololive/hololive-render/`
+- `hololive/hololive-scripttest/` (스크립트 동작 시험 전용, 배포하지 않음)
 
 Shared Iris crates come from the registry through `Cargo.lock`; no sibling checkout is part of the build.
 

@@ -93,7 +93,7 @@ jobs:
             if [[ "${path}" == verification/* || "${path}" == scripts/ci/verify-tools.sh || "${path}" == scripts/ci/lean-axiom-audit.lean ]]; then
               formal=true
             fi
-            if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == .golangci.yml || "${path}" == .python-version || "${path}" == rust-toolchain.toml ]]; then
+            if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == .python-version || "${path}" == rust-toolchain.toml || "${path}" == Cargo.toml || "${path}" == Cargo.lock ]]; then
               script_tests=true
             fi
             if [[ "${path}" == Cargo.toml || "${path}" == Cargo.lock || "${path}" == clippy.toml || "${path}" == rustfmt.toml || "${path}" == rust-toolchain.toml || "${path}" == scripts/ci/rust-gate.sh || "${path}" == scripts/ci/cargo-clippy-gate.py || "${path}" == scripts/ci/lib/* || "${path}" == runtime-config/* ]]; then
@@ -141,6 +141,9 @@ jobs:
                 rust_set[hololive-collector]=1
                 rust_set[hololive-api]=1
                 formal=true
+                ;;
+              hololive/hololive-scripttest/*)
+                script_tests=true
                 ;;
               hololive/*)
                 rust_all=true
@@ -265,12 +268,6 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Setup Go for script tests
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: scripts/scripttest/go.mod
-          cache: false
-
       - name: Setup Python for script tests
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -290,20 +287,13 @@ jobs:
       - name: Shell syntax
         run: bash scripts/ci/shell-syntax-sweep.sh
 
-      - name: gofmt
-        run: bash scripts/ci/check-gofmt.sh
+      - name: Script test format and lint
+        run: |
+          cargo fmt -p hololive-scripttest -- --check
+          bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . --package hololive-scripttest
 
       - name: Deploy and runtime script tests
-        run: |
-          jsonl="${RUNNER_TEMP}/script-tests.jsonl"
-          test_status=0
-          bash scripts/ci/run-script-tests.sh -json ./... >"${jsonl}" || test_status=$?
-          json_status=0
-          bash scripts/ci/python-runner.sh -- scripts/ci/check-go-test-json.py --input "${jsonl}" --require-pass || json_status=$?
-          if (( test_status != 0 || json_status != 0 )); then
-            tail -n 400 "${jsonl}" >&2
-            exit 1
-          fi
+        run: bash scripts/ci/run-script-tests.sh
 
   rust:
     name: rust

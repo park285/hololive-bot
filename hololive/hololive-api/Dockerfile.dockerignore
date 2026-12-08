@@ -40,6 +40,10 @@
 !hololive/hololive-render/Cargo.toml
 !hololive/hololive-render/src/
 !hololive/hololive-render/src/**
+!hololive/hololive-scripttest/
+!hololive/hololive-scripttest/Cargo.toml
+!hololive/hololive-scripttest/src/
+!hololive/hololive-scripttest/src/**
 !hololive/hololive-render/assets/
 !hololive/hololive-render/assets/**
 !scripts/build/
