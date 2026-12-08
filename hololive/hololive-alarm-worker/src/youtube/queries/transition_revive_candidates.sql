@@ -30,6 +30,7 @@ WHERE delivery.status = $1
   AND outbox.created_at >= (SELECT fresh_cutoff FROM clock)
   AND outbox.sent_at IS NULL
   AND COALESCE(delivery.error, '') NOT IN ('delivery freshness expired', 'client request id generations exhausted')
+  AND COALESCE(delivery.error, '') NOT LIKE 'handoff\_room\_not\_joined:%'
   AND NOT EXISTS (SELECT 1 FROM kakao_room_delivery_pauses pause WHERE pause.room_id = delivery.room_id)
 ORDER BY delivery.created_at, delivery.id
 LIMIT $4

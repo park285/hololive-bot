@@ -472,3 +472,28 @@ async fn a_completion_settled_by_a_later_handoff_check_is_still_confirmed() {
             .unwrap_or_else(|error| panic!("{failure:?}: {error}"));
     }
 }
+
+#[tokio::test]
+async fn a_delivery_cancelled_by_a_room_pause_is_not_revived_after_the_resume() {
+    let fx = Fixture::new().await;
+    let (claim, owner, _) = sent_claim(&fx, "video-0001").await;
+    let decision = hololive_shared::iris::Decision::RoomNotJoined;
+    let reason = HandoffReason {
+        code: decision.code().map_or("", |code| code.as_str()),
+        detail: decision.detail(),
+    };
+    fx.store
+        .settle_handoff(&claim, HandoffFailure::PauseRoom, reason)
+        .await
+        .expect("pause");
+    fx.run(&RESUME, &[&ROOM]).await;
+
+    let revived = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+
+    assert_eq!(revived.revived_deliveries, 0);
+    assert_eq!(fx.state(owner).await.status, "FAILED");
+}
