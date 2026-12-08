@@ -187,12 +187,18 @@ fn a_second_termination_during_retirement_still_removes_the_socket() {
         .expect("helper starts");
     let worker = recorded_worker(&record);
     let holder = recorded_worker(&holder_record);
+    let deadline = Instant::now() + CHILD_LIMIT;
     while !socket.exists() {
+        assert!(Instant::now() < deadline, "socket never appeared");
         thread::sleep(Duration::from_millis(1));
     }
     let pid = Pid::from_raw(i32::try_from(child.id()).expect("pid fits")).expect("pid is positive");
     kill_process(pid, Signal::TERM).expect("first signal delivered");
     while test_kill_process(worker).is_ok() {
+        assert!(
+            Instant::now() < deadline,
+            "worker survived the first signal"
+        );
         thread::yield_now();
     }
     kill_process(pid, Signal::TERM).expect("second signal delivered");

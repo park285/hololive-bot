@@ -33,4 +33,4 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 
 고정 Lean `v4.36.0`에서 `lake build --wfail` 및 `lean-axiom-audit` 종료 코드 **0**(`121 declarations, axioms limited to propext, Classical.choice, Quot.sound`).
 
-동기화 커밋: 미커밋 (기준 d46024e06eeff4dfac9b6cf179c13b454dbe6030 위 작업 트리)
+동기화 커밋: bf90a00a3

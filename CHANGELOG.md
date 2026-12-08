@@ -7,6 +7,19 @@
 ## 미출시
 
 - **Rust `hololive-api`·`hololive-alarm-worker` 빅뱅 컷오버 준비(구현·패키징 완료, 컷오버 전):**
+  - 기동 설정 검사를 강화했습니다. 다음 값은 이제 기동이나 `--check-config`에서 거부됩니다.
+    - `source_observation` transaction timeout의 두 배에 5초를 더한 값이 plane 종료 예산 25초를 넘는 설정
+    - `automatic_replay_horizon_ms`가 144시간을 넘는 설정
+    - `ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`가 1~1000 밖인 설정
+    - 소유자가 root나 실행 uid가 아닌 `IRIS_BASE_URL_FILE`
+    - `token_uri`가 `https://oauth2.googleapis.com/token`·`https://accounts.google.com/o/oauth2/token`이 아닌 ADC 파일
+    - `--check-config`는 알람 URL·CA·server name도 기동과 같은 기준으로 검사합니다.
+  - 운영자 재발송 허가를 받은 답장은 자동 재발송 한도와 별개로, 생성 뒤 144시간까지 보낼 수 있습니다.
+  - 봇 명령의 멤버 해석을 바꿨습니다.
+    - `!일정`은 마지막 단어가 일수(`3`·`3일`)일 때만 일수로 읽고 나머지 전체를 멤버 이름으로 씁니다.
+    - 소속 표기(`(hololive)`·`(indie)`)는 대소문자를 가리지 않습니다.
+    - 홀로라이브 밖에서 겹치는 별칭은 멤버 목록으로 되묻습니다.
+  - 관리 API의 X 세션 revision 오류 응답을 503에서 400으로 바꿨고, 별칭 변경도 로스터 갱신을 알립니다.
   - `hololive-youtube-po` broker가 종료 중 두 번째 시그널을 받아도 직접 bind한 socket 파일을 지운 뒤 종료합니다.
   - 원격 CI에 서비스별 릴리스 산출물 job(`artifacts`)과 X Spaces 헬퍼 시험, 아키텍처·PostgreSQL 용량 게이트를 더했고, collector 변경은 `hololive-api` 시험도 실행합니다.
   - 기념일 캐시는 Go 직렬화 호환을 걷어 내고 키를 `bot:calendar:entries:v2:*`로 올렸습니다. 컷오버 뒤 `v1` 키는 읽지 않고 TTL로 사라집니다.

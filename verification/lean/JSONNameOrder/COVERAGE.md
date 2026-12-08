@@ -32,4 +32,4 @@
 cargo test -p hololive-shared --lib -- contracts::sourceobservation::canonical
 ```
 
-동기화 커밋: 미커밋 (기준 7c08fa65f98b5457f2181b1c2623043a23d7b049 위 작업 트리; 직전 동기화 fd0bed001127a8d4f2e75aa8fa1560ae30e9021f)
+동기화 커밋: bf90a00a3 (직전 동기화 fd0bed001127a8d4f2e75aa8fa1560ae30e9021f)
