@@ -19,6 +19,7 @@ pub const BOT_COMMAND_STALE_AFTER: Duration = Duration::from_mins(5);
 const SOURCE_OBSERVATION_MIN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
 const SOURCE_OBSERVATION_MAX_TRANSACTION_TIMEOUT: Duration = Duration::from_mins(1);
 const SOURCE_OBSERVATION_CLAIM_LEASE_MARGIN_MS: i64 = 10_000;
+const SOURCE_OBSERVATION_MIN_SHUTDOWN_DRAIN: Duration = Duration::from_secs(5);
 const SOURCE_OBSERVATION_MAX_WORKERS: usize = 16;
 const SOURCE_OBSERVATION_MAX_CLAIM_BATCH: i64 = 100;
 
@@ -293,11 +294,19 @@ fn check_source_observation_budgets(
         problems
             .push("source_observation transaction timeout must be between 1s and 1m".to_owned());
     }
-    let Some(timeout_ms) = timeout.and_then(|value| i64::try_from(value.as_millis()).ok()) else {
-        return;
-    };
+    if timeout_valid && let Some(timeout) = timeout {
+        check_source_observation_timing(settings, batch_valid, timeout, problems);
+    }
+}
+
+fn check_source_observation_timing(
+    settings: &SourceObservationSettings,
+    batch_valid: bool,
+    timeout: Duration,
+    problems: &mut Vec<String>,
+) {
+    let timeout_ms = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
     if batch_valid
-        && timeout_valid
         && settings.claim_lease_ms
             < settings
                 .claim_batch_size
@@ -309,9 +318,15 @@ fn check_source_observation_budgets(
                 .to_owned(),
         );
     }
-    if timeout_valid && settings.shutdown_timeout_ms / 2 < timeout_ms {
+    if settings.shutdown_timeout_ms / 2 < timeout_ms {
         problems.push(
             "source_observation shutdown timeout must cover transaction and claim release timeouts"
+                .to_owned(),
+        );
+    }
+    if timeout * 2 + SOURCE_OBSERVATION_MIN_SHUTDOWN_DRAIN > crate::app::PLANES_SHUTDOWN_BUDGET {
+        problems.push(
+            "source_observation transaction timeout must leave 5s of worker drain after claim and release within the plane shutdown budget"
                 .to_owned(),
         );
     }

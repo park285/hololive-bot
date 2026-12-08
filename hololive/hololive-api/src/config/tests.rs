@@ -12,7 +12,7 @@ use super::validate::{
 };
 use super::worker_profile::{
     API_WORKER_IDENTITY, ApiWorkerProfile, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX,
-    load_api_worker_profile,
+    WORKER_SOURCE_OBSERVATION, load_api_worker_profile,
 };
 use super::youtube::{
     apply_source_observation_worker_profile, default_youtube_plane_config,
@@ -222,7 +222,11 @@ type ProfileCase = (&'static str, fn(&mut serde_json::Value));
 #[test]
 fn api_worker_profile_rejects_settings_the_runtime_cannot_use() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let cases: [ProfileCase; 3] = [
+    let cases: [ProfileCase; 4] = [
+        ("source observation shutdown drain", |doc| {
+            doc["workers"][WORKER_SOURCE_OBSERVATION]["executor"]["attempt_timeout"]["milliseconds"] =
+                serde_json::json!(10_001);
+        }),
         ("inbox max_attempts", |doc| {
             doc["workers"][WORKER_BOT_WEBHOOK_INBOX]["settings"]["max_attempts"] =
                 serde_json::json!(i64::from(u32::MAX) + 1);
