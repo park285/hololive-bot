@@ -7,6 +7,7 @@
 ## 미출시
 
 - **Rust `hololive-api`·`hololive-alarm-worker` 빅뱅 컷오버 준비(구현·패키징 완료, 컷오버 전):**
+  - `hololive-youtube-po` broker가 종료 중 두 번째 시그널을 받아도 직접 bind한 socket 파일을 지운 뒤 종료합니다.
   - 원격 CI에 서비스별 릴리스 산출물 job(`artifacts`)과 X Spaces 헬퍼 시험, 아키텍처·PostgreSQL 용량 게이트를 더했고, collector 변경은 `hololive-api` 시험도 실행합니다.
   - 기념일 캐시는 Go 직렬화 호환을 걷어 내고 키를 `bot:calendar:entries:v2:*`로 올렸습니다. 컷오버 뒤 `v1` 키는 읽지 않고 TTL로 사라집니다.
   - collector 이미지에 H3 health check 기본값(`HEALTHCHECK_CA_CERT_FILE`·`HEALTHCHECK_SERVER_NAME`)을 넣었고, `.env.example`의 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`을 CA 번들 경로로 고쳤습니다.

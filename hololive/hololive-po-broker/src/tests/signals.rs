@@ -161,3 +161,43 @@ fn a_second_termination_exits_by_that_signal_after_stopping_the_worker() {
     assert_eq!(ending.stderr, LINE);
     assert!(!ending.worker_alive);
 }
+
+#[test]
+fn a_second_termination_during_retirement_still_removes_the_socket() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let socket = dir.path().join("worker.sock");
+    let record = dir.path().join("worker.pid");
+    let holder_record = dir.path().join("worker.pid.holder");
+    let args = strings(&[
+        "-socket",
+        &socket.to_string_lossy(),
+        "-node",
+        &fake_node("recording-lingering"),
+        "-worker",
+        &record.to_string_lossy(),
+    ]);
+    let helper = std::env::current_exe().expect("test binary path");
+    let mut child = Command::new(helper)
+        .args(["--exact", HELPER_TEST, "--test-threads=1", "-q"])
+        .env(HELPER, serde_json::to_string(&args).expect("args encode"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("helper starts");
+    let worker = recorded_worker(&record);
+    let holder = recorded_worker(&holder_record);
+    while !socket.exists() {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let pid = Pid::from_raw(i32::try_from(child.id()).expect("pid fits")).expect("pid is positive");
+    kill_process(pid, Signal::TERM).expect("first signal delivered");
+    while test_kill_process(worker).is_ok() {
+        thread::yield_now();
+    }
+    kill_process(pid, Signal::TERM).expect("second signal delivered");
+    let status = wait_bounded(&mut child);
+    kill_process(holder, Signal::KILL).ok();
+    assert_eq!(status.signal(), Some(SIGTERM));
+    assert!(!socket.exists());
+}
