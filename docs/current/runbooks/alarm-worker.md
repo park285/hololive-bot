@@ -37,7 +37,7 @@ proactive notification egress의 배타성은 별도 lease가 아니라 PostgreS
 | `POSTGRES_USER=hololive_alarm_worker` | API와 분리된 worker DB identity; 다른 role이면 기동 거부 | yes |
 | `POSTGRES_PASSWORD` | prestart가 `HOLOLIVE_ALARM_WORKER_PASSWORD`에서 만든 worker 전용 비밀번호 | yes |
 
-`ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`(양의 정수, 기본 1000), `CELEBRATION_CHECK_HOUR_KST`(0–23, 기본 0), `CELEBRATION_RUN_INTERVAL_MS`(양의 밀리초)는 키가 없으면 기본값을 씁니다. 키가 있는데 비어 있거나 공백뿐이면, 또는 정수가 아니거나 범위를 벗어나면 기본값으로 바꾸지 않고 기동에 실패합니다. `ALARM_DISPATCH_RETENTION_*` 키와 같은 규칙입니다. 다만 `ALARM_DISPATCH_RETENTION_LIMIT`은 10000을 넘어도 기동에 실패하지 않고 10000으로 줄여 씁니다. 배포 전에 alarm-worker env에 `KEY=` 형태의 빈 값이 없는지 확인합니다. celebration 키는 runner가 켜졌을 때만 읽습니다.
+`ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`(1–1000, 기본 1000), `CELEBRATION_CHECK_HOUR_KST`(0–23, 기본 0), `CELEBRATION_RUN_INTERVAL_MS`(양의 밀리초)는 키가 없으면 기본값을 씁니다. 키가 있는데 비어 있거나 공백뿐이면, 또는 정수가 아니거나 범위를 벗어나면 기본값으로 바꾸지 않고 기동에 실패합니다. `ALARM_DISPATCH_RETENTION_*` 키와 같은 규칙입니다. 다만 `ALARM_DISPATCH_RETENTION_LIMIT`은 10000을 넘어도 기동에 실패하지 않고 10000으로 줄여 씁니다. 배포 전에 alarm-worker env에 `KEY=` 형태의 빈 값이 없는지 확인합니다. celebration 키는 runner가 켜졌을 때만 읽습니다.
 
 worker 권한은 migration 029가 worker 코드가 쓰는 표·sequence에만 줍니다. `hololive_alarm_worker`에는 미래 객체 기본 권한이 없으므로,
 worker가 새 표를 쓰게 되면 그 migration에서 필요한 동사만 GRANT합니다. `alarm-worker.env`에는 API 또는 admin DB 비밀번호를 복사하지 않습니다.
@@ -149,8 +149,8 @@ PG dispatch outbox(`alarm_dispatch_events`·`alarm_dispatch_deliveries`)가 유�
 
 - 발행: publisher가 `pending` delivery 행을 쓰고 같은 프로세스의 dispatch runner를 깨웁니다(Valkey 미사용). wakeup 여부는
   worker profile의 `alarm_dispatch.wakeup_enabled`가 소유합니다. 한 번에 outbox에 넣는 delivery 수는
-  `ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`(양의 정수, 미설정 1000)이고 `hololive/hololive-alarm-worker/src/config.rs`의 `RuntimeConfig`(`max_deliveries_per_batch`)가
-  기동 때 검증합니다. outbox가 없거나 한도가 양수가 아니면 publisher 생성이 실패합니다.
+  `ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`(1–1000, 미설정 1000)이고 `hololive/hololive-alarm-worker/src/config.rs`의 `RuntimeConfig`(`max_deliveries_per_batch`)가
+  기동 때 검증합니다. outbox가 없거나 한도가 1–1000 밖이면 기동에 실패합니다. 1000은 원장 발행 한 트랜잭션의 delivery 수입니다.
 - 소비: runner는 lease로 due 행을 claim하고, idle일 때 wakeup을 기다리며 상한이 있는 polling으로 돌아갑니다. lease·격리
   임계·batch·recovery·retention 주기는 worker profile `alarm_dispatch`가 소유합니다(`quarantine_threshold_ms ≥ lease_ms`).
 - 발송 전 실패(렌더·요청 준비·send unit 불변식 위반)는 `route_failures`(`hololive/hololive-alarm-worker/src/ledger/transition.rs`)로 재시도 시도를 하나 쓰고 상한에서 DLQ로 갑니다.

@@ -19,6 +19,8 @@ use hololive_shared::settings::{
 };
 use iris_client::TransportKind;
 
+use crate::ledger::PUBLISH_CHUNK;
+
 pub use holodex::Holodex;
 pub use profile::{
     AlarmDispatchPolicy, AlarmDispatchSettings, AlarmWorkerProfile, IDENTITY,
@@ -28,7 +30,19 @@ pub use profile::{
 pub use runners::{Celebration, DispatchRetention, XSpaces};
 pub use scheduler::{SHORT_LINK_ORIGIN, Scheduler};
 
+const MAX_DELIVERIES_PER_BATCH_ENV: &str = "ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH";
 const DEFAULT_MAX_DELIVERIES_PER_BATCH: i64 = 1000;
+
+fn publish_batch(value: i64) -> Result<usize, Failure> {
+    usize::try_from(value)
+        .ok()
+        .filter(|&batch| batch <= PUBLISH_CHUNK)
+        .ok_or_else(|| {
+            Failure::new(format!(
+                "{MAX_DELIVERIES_PER_BATCH_ENV} must be at most {PUBLISH_CHUNK}"
+            ))
+        })
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ownership {
@@ -74,9 +88,10 @@ impl RuntimeConfig {
         let sections = Sections::load(env, api_key).context("load alarm-worker sections")?;
         let max_deliveries = required_positive_int(
             env,
-            "ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH",
+            MAX_DELIVERIES_PER_BATCH_ENV,
             DEFAULT_MAX_DELIVERIES_PER_BATCH,
         )
+        .and_then(publish_batch)
         .context("load alarm dispatch publish config")?;
         let notification = NotificationSettings::from_env(env).context("load scheduler config")?;
         Ok(Self {
@@ -93,7 +108,7 @@ impl RuntimeConfig {
             short_link_origin: scheduler::short_link_origin(&notification)?,
             retention: DispatchRetention::from_env(env)
                 .context("load alarm dispatch retention config")?,
-            max_deliveries_per_batch: usize::try_from(max_deliveries).unwrap_or(usize::MAX),
+            max_deliveries_per_batch: max_deliveries,
             celebration: runners::celebration(env).context("load celebration runner config")?,
             x_spaces: runners::x_spaces(env).context("load X spaces config")?,
         })
