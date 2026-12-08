@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use hololive_scripttest::{Harness, fails, perm, read, remove, size, succeeds, write};
+use hololive_scripttest::{Harness, fails, perm, read, remove, size, skip, succeeds, write};
 
 use super::fixture::{API_UNIT, Host, Rejection, spawn};
 
@@ -202,7 +202,7 @@ fn prestart_waits_for_an_ipv6_admin_bind() {
 #[test]
 fn prestart_rejects_drop_ins_on_generated_services() {
     if std::fs::metadata(QUADLET_GENERATOR).is_err() {
-        eprintln!("skip: podman quadlet generator is not installed");
+        skip("podman quadlet generator is not installed");
         return;
     }
     let h = Harness::new();
