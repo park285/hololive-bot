@@ -147,9 +147,15 @@ where
             token: &hb_token,
             initial_lease: hb_lease,
             stop: hb_stop,
-            cancel_command: hb_cancel,
+            cancel_command: hb_cancel.clone(),
         };
-        let _ = panicguard::guard("durable-claim-heartbeat", run_heartbeat(&hb_state, ctx)).await;
+        let heartbeat = run_heartbeat(&hb_state, ctx);
+        if panicguard::guard("durable-claim-heartbeat", heartbeat)
+            .await
+            .is_err()
+        {
+            cancel_ownership(&hb_state, &hb_msg, OwnershipReason::Unconfirmed, &hb_cancel);
+        }
     });
     let outcome = run_bot_command(
         state.bot.as_ref(),
@@ -337,6 +343,7 @@ async fn run_heartbeat<B: Send + Sync, I: Send + Sync>(
     ctx: HeartbeatContext<'_>,
 ) {
     let mut lease_until = ctx.initial_lease;
+    let mut pause = state.config.heartbeat_every;
     loop {
         let ownership_deadline = lease_until - time_duration(state.config.ownership_safety_margin);
         let remaining = ownership_deadline - (state.now)();
@@ -358,7 +365,7 @@ async fn run_heartbeat<B: Send + Sync, I: Send + Sync>(
             );
             return;
         }
-        let sleep_for = state.config.heartbeat_every.min(remaining_std);
+        let sleep_for = pause.min(remaining_std);
         if ctx
             .stop
             .run_until_cancelled(tokio::time::sleep(sleep_for))
@@ -368,8 +375,11 @@ async fn run_heartbeat<B: Send + Sync, I: Send + Sync>(
             return;
         }
         match renew_claim(state, &ctx, ownership_deadline).await {
-            Renewal::Renewed(until) => lease_until = until,
-            Renewal::Retry => {}
+            Renewal::Renewed(until) => {
+                lease_until = until;
+                pause = state.config.heartbeat_every;
+            }
+            Renewal::Retry => pause = state.config.heartbeat_retry_delay,
             Renewal::Stop => return,
         }
     }
@@ -457,11 +467,14 @@ async fn single_heartbeat<B: Send + Sync, I: Send + Sync>(
 ) -> Result<(Option<OffsetDateTime>, bool), DurabilityError> {
     let inbox = state.repos.inbox_high(budget);
     let commands = state.repos.commands_high(budget);
-    let inbox_res = inbox
+    let Some(inbox_res) = inbox
         .heartbeat(ctx.message_id, ctx.token, state.config.claim_lease)
-        .await?;
+        .await?
+    else {
+        return Ok((None, false));
+    };
     let cmd_res = commands.heartbeat(ctx.message_id, ctx.token).await?;
-    Ok((inbox_res, cmd_res))
+    Ok((Some(inbox_res), cmd_res))
 }
 
 async fn wait_retry<B: Send + Sync, I: Send + Sync>(
