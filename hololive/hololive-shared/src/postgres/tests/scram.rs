@@ -129,6 +129,11 @@ fn stored_verifiers_reject_malformed_or_unbounded_input() {
         scram_verifier_matches("fixture authentication phrase", &tampered),
         Ok(false)
     );
+    let raised = verifier.replacen("$4096:", "$100001:", 1);
+    assert_eq!(
+        scram_verifier_matches("fixture authentication phrase", &raised),
+        Ok(false)
+    );
     let excessive = verifier.replacen("$4096:", "$10000001:", 1);
     assert_eq!(
         scram_verifier_matches("fixture authentication phrase", &excessive),

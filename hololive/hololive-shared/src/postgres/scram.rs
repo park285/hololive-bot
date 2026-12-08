@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 use super::ConfigError;
 
 const SCRAM_PREFIX: &str = "SCRAM-SHA-256$";
-const MAX_STORED_ITERATIONS: u32 = 100_000;
+const MAX_STORED_ITERATIONS: u32 = 10_000_000;
 const KEY_LEN: usize = 32;
 
 type HmacSha256 = Hmac<Sha256>;

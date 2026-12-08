@@ -18,7 +18,7 @@ use tokio::time::Instant;
 
 use crate::exposition::Sources;
 use crate::health::Health;
-use crate::httpserver::serve::{MAX_METRICS_CONNECTIONS, resolve};
+use crate::httpserver::serve::{MAX_METRICS_CONNECTIONS, resolve, resolve_on};
 use crate::httpserver::{Bound, Extra, Handler, ReplyFuture, Route, Router, RuntimeRoutes};
 use crate::secret::Secret;
 use crate::settings::ServerSettings;
@@ -415,4 +415,17 @@ async fn short_link_listener_serves_only_extra_routes_and_keeps_referrer_policy(
         .shutdown(Instant::now() + Duration::from_secs(5))
         .await
         .expect("shutdown");
+}
+
+#[test]
+fn a_port_only_address_listens_on_every_family_the_host_supports() {
+    assert_eq!(
+        resolve_on(":30001", true).expect("ipv6 host"),
+        "[::]:30001".parse::<SocketAddr>().expect("addr")
+    );
+    assert_eq!(
+        resolve_on(":30001", false).expect("ipv4-only host"),
+        "0.0.0.0:30001".parse::<SocketAddr>().expect("addr")
+    );
+    std::net::TcpListener::bind(resolve(":0").expect("port only")).expect("binds on this host");
 }

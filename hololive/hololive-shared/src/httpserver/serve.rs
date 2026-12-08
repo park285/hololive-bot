@@ -1,8 +1,8 @@
 use std::convert::Infallible;
 use std::io;
-use std::net::{Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use http_body_util::Full;
@@ -328,6 +328,15 @@ fn bind_tcp(listen: &str) -> io::Result<TcpListener> {
 }
 
 pub(super) fn resolve(address: &str) -> io::Result<SocketAddr> {
+    resolve_on(address, ipv6_available())
+}
+
+fn ipv6_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).is_ok())
+}
+
+pub(super) fn resolve_on(address: &str, ipv6: bool) -> io::Result<SocketAddr> {
     if let Some(port) = address.strip_prefix(':') {
         let port = port.parse::<u16>().map_err(|error| {
             io::Error::new(
@@ -335,7 +344,12 @@ pub(super) fn resolve(address: &str) -> io::Result<SocketAddr> {
                 format!("listen address {address:?}: {error}"),
             )
         })?;
-        return Ok(SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)));
+        let host: IpAddr = if ipv6 {
+            Ipv6Addr::UNSPECIFIED.into()
+        } else {
+            Ipv4Addr::UNSPECIFIED.into()
+        };
+        return Ok(SocketAddr::from((host, port)));
     }
     let mut candidates: Vec<SocketAddr> = address.to_socket_addrs()?.collect();
     candidates.sort_by_key(SocketAddr::is_ipv6);
