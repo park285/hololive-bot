@@ -29,6 +29,7 @@ pub const SC_ERROR_LOG_SEAL: &str = "error_log_seal_failure";
 pub const SC_OTHER_INVOCATION: &str = "other_invocation";
 pub const SC_ERROR_LOG: &str = "error_log";
 pub const SC_FOREIGN_HOLD: &str = "foreign_hold";
+pub const SC_UNIT_NOT_STAGED: &str = "unit_not_staged";
 pub const OP_ROLLBACK: &str = "rollback";
 pub const ST_OLD: &str = "old";
 pub const ST_NEW: &str = "new";
@@ -63,7 +64,7 @@ pub struct CentralExpect {
 
 type CentralCase = (i32, bool, &'static str);
 
-const CENTRAL_CASES: [CentralCase; 35] = [
+const CENTRAL_CASES: [CentralCase; 36] = [
     (0, false, "success"),
     (0, false, "absent_success"),
     (1, true, "substitution_failure"),
@@ -99,9 +100,10 @@ const CENTRAL_CASES: [CentralCase; 35] = [
     (1, false, "unadmitted_deploy"),
     (1, false, "foreign_card_pair"),
     (1, false, "rollback_stale"),
+    (1, false, SC_UNIT_NOT_STAGED),
 ];
 
-const B_CENTRAL_CASES: [&str; 16] = [
+const B_CENTRAL_CASES: [&str; 17] = [
     "success",
     "rollback",
     "check_success",
@@ -118,6 +120,7 @@ const B_CENTRAL_CASES: [&str; 16] = [
     "rollback_cross",
     "rollback_masked_endpoint",
     "rollback_missing_endpoint",
+    SC_UNIT_NOT_STAGED,
 ];
 
 pub const RECOVERY_CASES: [&str; 17] = [
@@ -248,6 +251,7 @@ const STAGED_SCENARIOS: [&str; 27] = [
 fn matrix_runs() -> Vec<(&'static str, String)> {
     let mut runs: Vec<(&'static str, String)> = CENTRAL_CASES
         .iter()
+        .filter(|c| c.2 != SC_UNIT_NOT_STAGED)
         .map(|c| ("c", c.2.to_owned()))
         .collect();
     runs.extend(B_CENTRAL_CASES.iter().map(|name| ("b", (*name).to_owned())));

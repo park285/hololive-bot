@@ -1,9 +1,9 @@
 use crate::contracts::youtube::OutboxKind;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::hex;
+use crate::sha256::Sha256;
 
 #[cfg(test)]
 mod tests;
@@ -86,13 +86,13 @@ impl LogicalKey {
     }
 
     pub fn hash(&self) -> String {
-        let digest = Sha256::new()
-            .chain_update(self.kind.label())
-            .chain_update([0])
-            .chain_update(&self.logical_id)
-            .chain_update([0])
-            .chain_update(&self.room_id)
-            .finalize();
+        let mut hasher = Sha256::new();
+        hasher.update(self.kind.label().as_bytes());
+        hasher.update(&[0]);
+        hasher.update(self.logical_id.as_bytes());
+        hasher.update(&[0]);
+        hasher.update(self.room_id.as_bytes());
+        let digest = hasher.finish();
         hex(&digest[..16])
     }
 }

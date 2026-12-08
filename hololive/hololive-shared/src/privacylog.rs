@@ -4,8 +4,7 @@ mod tests;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
+use aws_lc_rs::{hmac, rand};
 
 pub const KEY_ROOM_ID: &str = "room_id";
 pub const KEY_CHAT_ID: &str = "chat_id";
@@ -27,10 +26,9 @@ const IDENTIFIER_KEY_RULES: [(&str, usize); 6] = [
     ("notified:claim:", 3),
 ];
 
-static PSEUDONYM_KEY: LazyLock<[u8; 32]> = LazyLock::new(|| {
-    let mut key = [0; 32];
-    getrandom::fill(&mut key).expect("system randomness is available");
-    key
+static PSEUDONYM_KEY: LazyLock<hmac::Key> = LazyLock::new(|| {
+    hmac::Key::generate(hmac::HMAC_SHA256, &rand::SystemRandom::new())
+        .expect("system randomness is available")
 });
 
 pub fn is_canonical_room_id(value: &str) -> bool {
@@ -42,13 +40,10 @@ pub fn pseudonym(value: &str) -> String {
     if trimmed.is_empty() {
         return UNKNOWN_TOKEN.to_owned();
     }
-    let mut mac = Hmac::<Sha256>::new_from_slice(PSEUDONYM_KEY.as_slice())
-        .expect("HMAC accepts keys of any length");
-    mac.update(trimmed.as_bytes());
-    let digest = mac.finalize().into_bytes();
+    let digest = hmac::sign(&PSEUDONYM_KEY, trimmed.as_bytes());
     let mut token = String::with_capacity(PSEUDONYM_PREFIX.len() + PSEUDONYM_BYTES * 2);
     token.push_str(PSEUDONYM_PREFIX);
-    for byte in &digest[..PSEUDONYM_BYTES] {
+    for byte in &digest.as_ref()[..PSEUDONYM_BYTES] {
         write!(token, "{byte:02x}").expect("write to string");
     }
     token

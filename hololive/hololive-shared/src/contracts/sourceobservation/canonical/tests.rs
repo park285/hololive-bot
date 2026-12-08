@@ -1,9 +1,9 @@
 use std::fmt::Write as _;
 
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 use super::{CANONICAL_JSON_PROFILE_V1, CanonicalError, MAX_PAYLOAD_BYTES, canonicalize_json};
+use crate::sha256::sha256;
 
 #[derive(Deserialize)]
 struct Row {
@@ -35,12 +35,10 @@ struct Case {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            write!(hex, "{byte:02x}").expect("write to string");
-            hex
-        })
+    sha256(bytes).iter().fold(String::new(), |mut hex, byte| {
+        write!(hex, "{byte:02x}").expect("write to string");
+        hex
+    })
 }
 
 fn generated(name: &str) -> String {

@@ -1,7 +1,7 @@
 use hololive_render::calendar::{PageKind, Theme};
 use hololive_shared::member::{CalendarEntry, Member};
+use hololive_shared::sha256::{Sha256, sha256};
 use hololive_shared::youtube::hex;
-use sha2::{Digest, Sha256};
 
 pub(in crate::bot::render) const CACHE_VERSION: &str = "v9";
 
@@ -45,7 +45,7 @@ impl CalendarKey {
     }
 
     pub(in crate::bot::render) fn record_hash(&self) -> [u8; 32] {
-        Sha256::digest(self.entries_hash.as_bytes()).into()
+        sha256(self.entries_hash.as_bytes())
     }
 }
 
@@ -54,11 +54,11 @@ struct Hasher(Sha256);
 impl Hasher {
     fn int(&mut self, value: i64) {
         self.0
-            .update(u64::try_from(value).unwrap_or(0).to_be_bytes());
+            .update(&u64::try_from(value).unwrap_or(0).to_be_bytes());
     }
 
     fn len(&mut self, value: usize) {
-        self.0.update((value as u64).to_be_bytes());
+        self.0.update(&(value as u64).to_be_bytes());
     }
 
     fn text(&mut self, value: &str) {
@@ -96,7 +96,7 @@ pub(in crate::bot::render) fn hash_entries(
         h.int(i64::from(entry.ordinal));
         h.member(&entry.member);
     }
-    hex(&h.0.finalize())
+    hex(&h.0.finish())
 }
 
 pub(in crate::bot::render) fn unique_photo_urls(

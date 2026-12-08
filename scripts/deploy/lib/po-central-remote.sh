@@ -631,12 +631,15 @@ verify_candidate_images() {
 prepare_candidate_pair() {
   local candidate_image env_file=- expected previous_revision
   candidate_image="$(image_id "$collector_candidate")"
+  if [[ "$slot" != c ]]; then
+    cmp -- "$staging/$slot_unit_dir/$collector_container.container" "$unit_dir/$collector_container.container" || {
+      echo "$host_label install the staged $slot_unit_dir/$collector_container.container before $mode" >&2
+      return 1
+    }
+  fi
   if [[ "$mode" == resume ]]; then
     if [[ "$slot" == c ]]; then
       [[ "$(<"$current/.source-revision")" == "$revision" ]] || return 1
-    else
-      cmp -- "$staging/$slot_unit_dir/$collector_container.container" \
-        "$unit_dir/$collector_container.container" || return "$?"
     fi
     [[ "$slot" != c ]] || env_file="${compose_env:-/etc/stack-secrets/hololive-bot/compose.env}"
     if [[ "$slot" == c ]]; then expected='holo-postgres|5432'; else expected='100.100.1.8|5433'; fi

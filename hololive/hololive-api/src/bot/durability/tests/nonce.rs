@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::sha256;
 
 use super::fixture::{self, ManualClock};
 use crate::bot::durability::{
@@ -12,7 +12,7 @@ async fn a_nonce_is_reserved_once_per_window() {
     let fixture = fixture::open().await;
     let clock = ManualClock::starting_now();
     let nonces = WebhookNonceStore::new(clock.install(&fixture.store));
-    let digest = Sha256::digest(b"signed-request").to_vec();
+    let digest = sha256(b"signed-request").to_vec();
     assert!(!check(&nonces).await, "the first check reserves");
     let expiry_sql = "SELECT expires_at FROM bot_webhook_nonces WHERE digest = ?1";
     let expiry = fixture.int(expiry_sql, vec![digest.clone().into()]).await;

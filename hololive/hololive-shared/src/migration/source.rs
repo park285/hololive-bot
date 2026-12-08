@@ -2,12 +2,12 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
 
-use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
 use super::Error;
 use super::manifest::{ManifestError, parse_manifest};
 use crate::postgres::{Fragment, Querier, Statement, Template, Tx};
+use crate::sha256::Sha256;
 use crate::sqlsplit;
 
 pub const BASELINE: &str = "001_schema_epoch4_baseline.sql";
@@ -126,7 +126,7 @@ pub fn sha256_hex<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
         digest.update(part);
     }
     digest
-        .finalize()
+        .finish()
         .iter()
         .fold(String::with_capacity(64), |mut hex, byte| {
             let _ = write!(hex, "{byte:02x}");

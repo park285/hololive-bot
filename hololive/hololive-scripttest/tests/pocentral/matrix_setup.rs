@@ -4,8 +4,8 @@ use super::central::{
     CHANGE, COLLECTOR_MANIFEST, NEW_ID, NEW_REVISION, OLD_ID, OLD_REVISION, ROOTFS_MANIFEST,
 };
 use super::matrix::{
-    MatrixCase, SC_ROLLBACK_CROSS, ST_FALSE, ST_NEW, ST_OLD, ST_TRUE, manifest_json, mkdir,
-    now_unix, rd, touch, wr,
+    MatrixCase, SC_ROLLBACK_CROSS, SC_UNIT_NOT_STAGED, ST_FALSE, ST_NEW, ST_OLD, ST_TRUE,
+    manifest_json, mkdir, now_unix, rd, touch, wr,
 };
 use super::transfer::{sha256_hex, sums};
 
@@ -97,6 +97,11 @@ impl MatrixCase<'_> {
                 &format!("Environment=POSTGRES_PORT={port}"),
             )
         };
+        if self.name == SC_UNIT_NOT_STAGED {
+            self.installed.push_str(
+                "Environment=HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/hololive-h3.crt\n",
+            );
+        }
         let (previous_host, previous_port) = if self.name == SC_ROLLBACK_CROSS {
             self.foreign_endpoint()
         } else {

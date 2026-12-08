@@ -8,6 +8,10 @@ use super::cutover::{CutoverEnv, NORMAL_MODE, in_parallel};
 use super::cutover_fixture::{CUTOVER_HOST_CHECK, CUTOVER_HOST_VERIFY_PY};
 
 const RETIRED_GO_RUNTIME_ENV: &str = "GOGC=100\nGOMEMLIMIT=384MiB\nGIN_MODE=release\n";
+const LEAF_HEALTHCHECK_TRUST: &str =
+    "HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n";
+const CA_HEALTHCHECK_TRUST: &str =
+    "HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem\n";
 
 const HOST_BASELINE_FILES: [(&str, &str); 3] = [
     ("hololive-bot", "native_logrotate_body"),
@@ -134,12 +138,16 @@ impl ReleasePinFixture {
         let next = dir.join("new-longer-id");
         let (old_text, next_text) = (old.display().to_string(), next.display().to_string());
         let prior = format!(
-            "BEFORE=yes\n{RETIRED_GO_RUNTIME_ENV}{}{old_text}{}\nAFTER=no",
+            "BEFORE=yes\n{RETIRED_GO_RUNTIME_ENV}{LEAF_HEALTHCHECK_TRUST}{}{old_text}{}\nAFTER=no",
             case.key, case.tail
         );
         let mut candidate = prior.replace(&old_text, &next_text);
         if case.field == "profile" {
-            candidate = candidate.replacen(RETIRED_GO_RUNTIME_ENV, "", 1);
+            candidate = candidate.replacen(RETIRED_GO_RUNTIME_ENV, "", 1).replacen(
+                LEAF_HEALTHCHECK_TRUST,
+                CA_HEALTHCHECK_TRUST,
+                1,
+            );
         }
         let f = Self {
             helper: helper.to_owned(),
@@ -193,6 +201,7 @@ impl ReleasePinFixture {
                 &self.old.display().to_string(),
                 &self.next.display().to_string(),
             ));
+            bads.push(candidate.replacen(CA_HEALTHCHECK_TRUST, LEAF_HEALTHCHECK_TRUST, 1));
         }
         bads
     }

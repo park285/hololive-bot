@@ -31,6 +31,9 @@ deny = [
     { crate = "openssl", reason = "aws-lc-rs is the only TLS crypto provider" },
     { crate = "openssl-sys", reason = "aws-lc-rs is the only TLS crypto provider" },
     { crate = "native-tls", reason = "aws-lc-rs is the only TLS crypto provider" },
+    { crate = "aes", reason = "direct cryptography uses aws-lc-rs" },
+    { crate = "cbc", reason = "direct cryptography uses aws-lc-rs" },
+    { crate = "sha1", reason = "direct cryptography uses aws-lc-rs" },
 ]
 skip = [
     { crate = "const-oid@0.9.6", reason = "tokio-postgres-rustls reads certificates through x509-cert 0.2 on const-oid 0.9 while postgres-protocol hashes with digest 0.11 on const-oid 0.10; remove when x509-cert moves" },

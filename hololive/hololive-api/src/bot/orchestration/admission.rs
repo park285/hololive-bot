@@ -1,9 +1,9 @@
 use std::future::Future;
 use std::time::Duration;
 
+use hololive_shared::sha256::sha256;
 use hololive_shared::valkey::{DualSlidingWindow, DualWindowDecision, DualWindowRequest, Error};
 use hololive_shared::youtube::hex;
-use sha2::{Digest, Sha256};
 
 use crate::bot::command::{CommandType, Context as CommandContext};
 
@@ -113,10 +113,10 @@ fn admission_member(message_id: &str) -> Result<String, AdmissionError> {
             "message identity is required".to_owned(),
         ));
     }
-    Ok(hex(&Sha256::digest(trimmed.as_bytes())))
+    Ok(hex(&sha256(trimmed.as_bytes())))
 }
 
 fn hashed_bucket(scope: &str, kind: &str, identity: &str) -> String {
-    let digest = hex(&Sha256::digest(identity.trim().as_bytes()));
+    let digest = hex(&sha256(identity.trim().as_bytes()));
     format!("{scope}:{kind}:{digest}")
 }
