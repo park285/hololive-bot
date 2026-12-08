@@ -252,15 +252,17 @@ from pathlib import Path
 action, kind, live, old, new, expected = sys.argv[1:]
 live, old, new = map(Path, (live, old, new))
 retired_go_runtime = (b'GOGC=', b'GOMEMLIMIT=', b'GIN_MODE=')
-key, suffix, retired = {'profile': (b'STACK_WORKER_PROFILE_FILE=', 'worker-profile.json', retired_go_runtime),
-                        'issuer': (b'RootDirectory=', 'po-sandbox/rootfs', ())}[kind]
+healthcheck_trust = {b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n':
+                     b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem\n'}
+key, suffix, retired, migrated = {'profile': (b'STACK_WORKER_PROFILE_FILE=', 'worker-profile.json', retired_go_runtime, healthcheck_trust),
+                                  'issuer': (b'RootDirectory=', 'po-sandbox/rootfs', (), {})}[kind]
 def line(release):
     return key + os.fsencode(release / suffix) + b'\n'
 original = (old / live.name).read_bytes()
 lines = original.splitlines(keepends=True)
 assert [s for s in lines if s.startswith(key)] == [line(old)]
 lines[lines.index(line(old))] = line(new)
-candidate = b''.join(s for s in lines if not s.startswith(retired))
+candidate = b''.join(migrated.get(s, s) for s in lines if not s.startswith(retired))
 assert hashlib.sha256(candidate).hexdigest() == expected
 s = live.lstat()
 assert stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and (s.st_uid, s.st_gid) == (os.geteuid(), os.getegid())

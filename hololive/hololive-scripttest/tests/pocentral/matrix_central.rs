@@ -12,8 +12,8 @@ use hololive_scripttest::{Output, exists};
 use super::central::{NEW_REVISION, OLD_REVISION, ROOTFS_MANIFEST, run};
 use super::matrix::{
     GUARDED_HOLD, MatrixCase, OP_ROLLBACK, SC_ACTIVATION, SC_CANDIDATE_CHECK, SC_DATABASE_QUERY,
-    SC_ROLLBACK_CROSS, ST_FALSE, ST_NEW, ST_OLD, activates_previous, is_file, is_symlink, mutated,
-    prefixed, rd, with_prefix, wr,
+    SC_ROLLBACK_CROSS, SC_UNIT_NOT_STAGED, ST_FALSE, ST_NEW, ST_OLD, activates_previous, is_file,
+    is_symlink, mutated, prefixed, rd, with_prefix, wr,
 };
 
 const MANAGER_CLIENT: &str = "import os,signal,socket,sys\nwith socket.socket(socket.AF_UNIX) as client:\n client.connect(sys.argv[1]); client.sendall(sys.argv[2].encode()); assert client.recv(32)==b'queued'\nos.kill(os.getpid(),signal.SIGKILL)\n";
@@ -244,9 +244,15 @@ impl MatrixCase<'_> {
             "absent_candidate_check_failure",
             SC_ACTIVATION,
             SC_DATABASE_QUERY,
+            SC_UNIT_NOT_STAGED,
         ]
         .contains(&name)
         {
+            self.require(
+                r.stderr.contains("install the staged") == (name == SC_UNIT_NOT_STAGED),
+                "unstaged unit is named",
+                r,
+            );
             self.require_candidate_retained(c);
         }
     }

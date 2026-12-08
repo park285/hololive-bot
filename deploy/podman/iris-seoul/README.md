@@ -7,6 +7,7 @@ rootful Podman Quadlet으로 옮겼다. 같은 호스트의 Redroid만 Docker에
 ## 설치
 
 unit 정의는 배포 도구가 설치하지 않는다. 바뀐 정의는 이 디렉터리에서 설치하고 다음 배포 전에 daemon-reload한다.
+`b deploy`는 설치된 collector unit이 staging 후보와 바이트 단위로 다르면 전환 전에 거부한다.
 
 ```bash
 sudo install -d -m 0755 /etc/containers/systemd/hololive-bot
