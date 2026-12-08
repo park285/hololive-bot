@@ -4,4 +4,4 @@
 )]
 
 #[cfg(test)]
-mod collector_artifact;
+mod collector_build;
