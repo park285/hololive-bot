@@ -4,6 +4,7 @@ use std::sync::Arc;
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use tokio::time::{Instant, sleep_until, timeout_at};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use super::{Acquired, Executor};
 use crate::collecterr::CollectError;
@@ -101,12 +102,13 @@ async fn collect(
     let input = Arc::new(input.with_deadline(deadline));
     let runner = Arc::clone(registered.runner());
     let task_input = Arc::clone(&input);
-    let mut task = tokio::spawn(async move { runner.collect(&task_input).await });
+    let mut task =
+        AbortOnDropHandle::new(tokio::spawn(
+            async move { runner.collect(&task_input).await },
+        ));
     let stopped = tokio::select! {
         biased;
         () = child.cancelled() => RunError::Cancelled,
-        () = sleep_until(job_deadline) => RunError::Collect(timed_out(JOB_DEADLINE)),
-        () = sleep_until(deadline) => RunError::Collect(timed_out("collect deadline exceeded")),
         joined = &mut task => {
             return match joined {
                 Err(_) => Err(RunError::Panicked),
@@ -114,6 +116,8 @@ async fn collect(
                 Ok(Ok(result)) => Ok((input, result)),
             };
         }
+        () = sleep_until(job_deadline) => RunError::Collect(timed_out(JOB_DEADLINE)),
+        () = sleep_until(deadline) => RunError::Collect(timed_out("collect deadline exceeded")),
     };
     task.abort();
     drop(task.await);
