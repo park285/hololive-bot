@@ -22,6 +22,7 @@ fn api_key_files_hold_only_a_trimmed_key() {
         format!("{KEY} {KEY}").into_bytes(),
         vec![b'a'; 257],
         vec![b'a'; 300],
+        format!("{KEY}\n{}", " ".repeat(300)).into_bytes(),
         format!("{KEY}\u{e9}").into_bytes(),
     ] {
         let error = load(&contents).expect_err("invalid key file");

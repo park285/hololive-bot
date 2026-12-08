@@ -230,6 +230,25 @@ async fn oversized_token_responses_and_non_regular_credential_paths_are_rejected
     ));
 }
 
+#[test]
+fn credential_files_over_64_kib_are_rejected_instead_of_truncated() {
+    let fx = fixture("");
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("adc.json");
+    let padded = |len: usize| {
+        let mut raw = fx.json.clone();
+        raw.resize(len, b' ');
+        raw
+    };
+    std::fs::write(&path, padded(64 << 10)).expect("write");
+    assert!(ServiceAccount::load(&path).is_ok());
+    std::fs::write(&path, padded((64 << 10) + 1)).expect("write");
+    assert!(matches!(
+        ServiceAccount::load(&path),
+        Err(AdcError::Read(_))
+    ));
+}
+
 #[tokio::test]
 async fn token_response_size_limit_accepts_exact_limit_and_rejects_one_byte_over() {
     let prefix = r#"{"access_token":""#;

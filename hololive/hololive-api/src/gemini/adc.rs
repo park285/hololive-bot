@@ -189,9 +189,15 @@ impl ServiceAccount {
         }
         let capacity = usize::try_from(opened.len().min(MAX_CREDENTIALS_BYTES)).unwrap_or(0);
         let mut raw = Zeroizing::new(Vec::with_capacity(capacity));
-        file.take(MAX_CREDENTIALS_BYTES)
+        file.take(MAX_CREDENTIALS_BYTES + 1)
             .read_to_end(&mut raw)
             .map_err(AdcError::Read)?;
+        if raw.len() as u64 > MAX_CREDENTIALS_BYTES {
+            return Err(AdcError::Read(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "application default credentials exceed 64 KiB",
+            )));
+        }
         Self::from_json(&raw)
     }
 
