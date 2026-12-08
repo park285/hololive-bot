@@ -36,7 +36,7 @@ X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한
 - Dispatch outbox consumer: `alarm-worker` (`hololive/hololive-alarm-worker/src/dispatch/runner.rs`, claim in `hololive/hololive-alarm-worker/src/ledger/claim.rs`).
 - `alarm_state` read consumer: `hololive-api` — `alarms` 테이블을 다음 경로로 직접 읽습니다.
   - YouTube plane: `hololive/hololive-api/src/youtube/runtime/queries/notification_channel_ids.sql`을 projection transaction 안에서 실행합니다. `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`hololive/hololive-api/src/youtube/targetprojection.rs`)로 상한을 둡니다.
-  - bot/admin plane은 `alarm.http`를 사용합니다. 통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane의 builder가 빈 `ALARM_INTERNAL_URL`을 거부합니다. URL 미설정 시 in-process service/repository를 주입하는 분기는 없습니다.
+  - bot/admin plane은 `alarm.http`를 사용합니다. 통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane의 builder가 빈 `ALARM_INTERNAL_URL`을 거부합니다. `--check-config`와 기동은 같은 `alarmhttp::check_endpoint`를 써서, 자격 증명·경로·쿼리 없는 `https` origin과 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`·`HOLOLIVE_INTERNAL_H3_SERVER_NAME`을 환경과 관계없이 요구합니다. URL 미설정 시 in-process service/repository를 주입하는 분기는 없습니다.
   - `subscribe`/`unsubscribe`/`clear_room`을 함께 노출하는 alarms 저장소 `Store`는 alarm-worker의 `hololive/hololive-alarm-worker/src/subscription.rs`에 있고 어떤 crate도 `hololive-alarm-worker`에 의존하지 않으므로, collector와 hololive-api는 import할 수 없습니다.
 - Usage: alarm CRUD/query, next stream lookup, settings updates, dispatch delivery
 

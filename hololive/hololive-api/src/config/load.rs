@@ -60,6 +60,7 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
     let api_key = Secret::new(strict.string("API_SECRET_KEY", ""));
     let iris_webhook_token = Secret::new(strict.string("IRIS_WEBHOOK_TOKEN", ""));
     let alarm_service_url = strict.string("ALARM_INTERNAL_URL", "");
+    let internal_h3 = load_internal_h3_options(&mut strict);
     let gemini_key_file = strict.raw("BROADCAST_TYPE_GEMINI_API_KEY_FILE");
     strict
         .finish("load bot plane env")
@@ -84,7 +85,7 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
     Ok(BotPlaneConfig {
         environment,
         server,
-        internal_h3: load_internal_h3_options(env),
+        internal_h3,
         iris,
         iris_webhook_token,
         kakao,
@@ -109,6 +110,7 @@ fn load_admin_plane_section(env: &Env) -> Result<AdminPlaneConfig, Failure> {
     let api_key = Secret::new(strict.string("API_SECRET_KEY", ""));
     let photo_sync_enabled = strict.bool("PHOTO_SYNC_ENABLED", true);
     let alarm_service_url = strict.string("ALARM_INTERNAL_URL", "");
+    let internal_h3 = load_internal_h3_options(&mut strict);
     let x_spaces_key_file = strict.raw("X_SPACES_KEY_FILE");
     let schedule_poster_config_file = strict.raw("SCHEDULE_POSTER_CONFIG_FILE");
     let schedule_poster_gemini_key_file = strict.raw("SCHEDULE_POSTER_GEMINI_API_KEY_FILE");
@@ -124,7 +126,7 @@ fn load_admin_plane_section(env: &Env) -> Result<AdminPlaneConfig, Failure> {
     Ok(AdminPlaneConfig {
         environment,
         server,
-        internal_h3: load_internal_h3_options(env),
+        internal_h3,
         postgres,
         notification,
         ingestion: IngestionConfig { photo_sync_enabled },
@@ -166,16 +168,14 @@ fn configure_planes(
     Ok(())
 }
 
-fn load_internal_h3_options(env: &Env) -> InternalH3Options {
+fn load_internal_h3_options(strict: &mut Strict<'_>) -> InternalH3Options {
     InternalH3Options {
-        ca_cert_file: env
-            .get("HOLOLIVE_INTERNAL_H3_CA_CERT_FILE")
-            .unwrap_or_default()
+        ca_cert_file: strict
+            .string("HOLOLIVE_INTERNAL_H3_CA_CERT_FILE", "")
             .trim()
             .to_owned(),
-        server_name: env
-            .get("HOLOLIVE_INTERNAL_H3_SERVER_NAME")
-            .unwrap_or_default()
+        server_name: strict
+            .string("HOLOLIVE_INTERNAL_H3_SERVER_NAME", "")
             .trim()
             .to_owned(),
     }

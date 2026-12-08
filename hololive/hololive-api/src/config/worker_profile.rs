@@ -210,6 +210,12 @@ fn check_bot_durable_budgets(
     {
         problems.push("worker integer settings must be positive".to_owned());
     }
+    if [w.max_attempts, r.max_attempts]
+        .iter()
+        .any(|attempts| u32::try_from(*attempts).is_err())
+    {
+        problems.push("bot durable max_attempts must fit u32".to_owned());
+    }
     if w.heartbeat_interval_ms
         >= w.claim_lease_ms
             .saturating_sub(w.ownership_safety_margin_ms)
@@ -220,10 +226,30 @@ fn check_bot_durable_budgets(
     if w.heartbeat_interval_ms >= stale_ms {
         problems.push("bot_webhook_inbox heartbeat must fit command stale window".to_owned());
     }
+    if attempt_timeout_ms(workers.get(WORKER_BOT_REPLY_OUTBOX))
+        .is_some_and(|timeout_ms| timeout_ms >= r.claim_lease_ms)
+    {
+        problems.push("bot_reply_outbox attempt timeout must be below claim lease".to_owned());
+    }
+    if r.maintenance_interval_ms != w.maintenance_interval_ms {
+        problems.push("bot durable maintenance intervals must match".to_owned());
+    }
+    check_bot_durable_retention(profile, problems);
+}
+
+fn check_bot_durable_retention(profile: &ApiWorkerProfile, problems: &mut Vec<String>) {
+    let w = profile.bot_webhook_inbox;
+    let r = profile.bot_reply_outbox;
     let admission_ms = i64::try_from(REPLY_ADMISSION_RETENTION.as_millis()).unwrap_or(i64::MAX);
     if w.terminal_retention_ms <= admission_ms {
         problems.push(
             "bot_webhook_inbox terminal retention must exceed Iris reply admission retention"
+                .to_owned(),
+        );
+    }
+    if r.manual_review_retention_ms < w.terminal_retention_ms {
+        problems.push(
+            "bot_reply_outbox manual review retention must not be shorter than bot_webhook_inbox terminal retention"
                 .to_owned(),
         );
     }
@@ -233,14 +259,6 @@ fn check_bot_durable_budgets(
             "bot_reply_outbox automatic replay horizon must not exceed the Iris reply replay horizon"
                 .to_owned(),
         );
-    }
-    if attempt_timeout_ms(workers.get(WORKER_BOT_REPLY_OUTBOX))
-        .is_some_and(|timeout_ms| timeout_ms >= r.claim_lease_ms)
-    {
-        problems.push("bot_reply_outbox attempt timeout must be below claim lease".to_owned());
-    }
-    if r.maintenance_interval_ms != w.maintenance_interval_ms {
-        problems.push("bot durable maintenance intervals must match".to_owned());
     }
 }
 

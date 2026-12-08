@@ -1,17 +1,22 @@
+use std::path::Path;
+
 use envutil::Env;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{
     NOTIFICATION_EGRESS_ROLE_ENV, NOTIFICATION_SCHEDULER_ROLE_ENV, POSTGRES_RUNTIME_ROLE_USER,
-    RUNTIME_ADMIN_API, RUNTIME_BOT, is_production, validate_api_secret_key,
-    validate_holodex_api_key, validate_no_notification_egress_ownership,
-    validate_postgres_ssl_mode,
+    RUNTIME_ADMIN_API, RUNTIME_BOT, validate_api_secret_key, validate_holodex_api_key,
+    validate_no_notification_egress_ownership, validate_postgres_ssl_mode,
 };
 use hololive_shared::settings::{PostgresSettings, ServerSettings, validate_server_transports};
 
 use super::listeners::validate_listener_ports;
 use super::worker_profile::validate_api_worker_profile;
 use super::youtube::validate_youtube_production_retention;
-use super::{AdminPlaneConfig, BotPlaneConfig, MAX_API_PROCESS_POSTGRES_CONNS, RuntimeConfig};
+use super::{
+    AdminPlaneConfig, BotPlaneConfig, InternalH3Options, MAX_API_PROCESS_POSTGRES_CONNS,
+    RuntimeConfig,
+};
+use crate::alarmhttp;
 
 impl BotPlaneConfig {
     pub fn validate(&self, env: &Env) -> Result<(), Failure> {
@@ -24,8 +29,12 @@ impl BotPlaneConfig {
         }
         self.iris.validate()?;
         validate_holodex_api_key(self.holodex.api_key.expose())?;
-        validate_postgres_ssl_mode(&self.environment, &self.postgres.ssl_mode, "")
-            .map_err(|error| Failure::wrap("validate postgres ssl mode", error))?;
+        validate_postgres_ssl_mode(
+            &self.environment,
+            &self.postgres.ssl_mode,
+            &self.postgres.socket_path,
+        )
+        .map_err(|error| Failure::wrap("validate postgres ssl mode", error))?;
         self.holodex.validate().context("validate holodex config")?;
         self.official_schedule
             .validate()
@@ -38,8 +47,12 @@ impl BotPlaneConfig {
 impl AdminPlaneConfig {
     pub fn validate(&self, env: &Env) -> Result<(), Failure> {
         validate_server_runtime(&self.environment, &self.server)?;
-        validate_postgres_ssl_mode(&self.environment, &self.postgres.ssl_mode, "")
-            .map_err(|error| Failure::wrap("validate postgres ssl mode", error))?;
+        validate_postgres_ssl_mode(
+            &self.environment,
+            &self.postgres.ssl_mode,
+            &self.postgres.socket_path,
+        )
+        .map_err(|error| Failure::wrap("validate postgres ssl mode", error))?;
         validate_no_notification_ownership(RUNTIME_ADMIN_API, env)
     }
 }
@@ -48,7 +61,7 @@ impl RuntimeConfig {
     pub fn validate(&self, env: &Env) -> Result<(), Failure> {
         self.bot.validate(env)?;
         self.admin.validate(env)?;
-        validate_alarm_provider_url(&self.bot.environment, &self.bot.alarm_service_url)?;
+        validate_alarm_provider_url(&self.bot.alarm_service_url, &self.bot.internal_h3)?;
         validate_plane_pool("bot", &self.bot.postgres)?;
         validate_plane_pool("admin", &self.admin.postgres)?;
         validate_youtube_plane_database_role(&self.bot.postgres.user)?;
@@ -71,38 +84,23 @@ impl RuntimeConfig {
     }
 }
 
-pub fn validate_alarm_provider_url(environment: &str, raw: &str) -> Result<(), Failure> {
+pub fn validate_alarm_provider_url(
+    raw: &str,
+    internal_h3: &InternalH3Options,
+) -> Result<(), Failure> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(Failure::new(
             "ALARM_INTERNAL_URL is required for hololive-api",
         ));
     }
-    let Some((scheme, rest)) = trimmed.split_once("://") else {
-        return Err(Failure::new(
-            "ALARM_INTERNAL_URL is invalid: missing scheme",
-        ));
+    let trust = alarmhttp::Trust {
+        ca_cert_file: Path::new(&internal_h3.ca_cert_file),
+        server_name: &internal_h3.server_name,
     };
-    let scheme_lower = scheme.to_ascii_lowercase();
-    if scheme_lower != "http" && scheme_lower != "https" {
-        return Err(Failure::new(
-            "ALARM_INTERNAL_URL scheme must be http or https",
-        ));
-    }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    if host.is_empty() || host.starts_with(':') {
-        return Err(Failure::new("ALARM_INTERNAL_URL must include a host"));
-    }
-    trimmed
-        .parse::<http::Uri>()
-        .map_err(|error| Failure::wrap("ALARM_INTERNAL_URL is invalid", error))?;
-    if is_production(environment) && scheme_lower != "https" {
-        return Err(Failure::new(
-            "ALARM_INTERNAL_URL must use https in production",
-        ));
-    }
-    Ok(())
+    alarmhttp::check_endpoint(trimmed, &trust)
+        .map(drop)
+        .map_err(|error| Failure::wrap("ALARM_INTERNAL_URL", error))
 }
 
 pub fn validate_plane_pool(plane: &str, postgres: &PostgresSettings) -> Result<(), Failure> {

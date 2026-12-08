@@ -219,7 +219,7 @@ async fn build_inner(
         outbox_wake,
         outbox_totals,
         metrics: &durable_metrics,
-    }));
+    })?);
     assemble_plane(PlaneAssemblyInput {
         config,
         deps,
@@ -412,7 +412,7 @@ struct DurableBuildInput<'a> {
     metrics: &'a Arc<DurableMetrics>,
 }
 
-fn build_durable_state(input: DurableBuildInput<'_>) -> Arc<ProdDurableState> {
+fn build_durable_state(input: DurableBuildInput<'_>) -> Result<Arc<ProdDurableState>, Failure> {
     let workers = &input.config.api_worker_profile.loaded.profile().workers;
     let inbox_profile = &workers[WORKER_BOT_WEBHOOK_INBOX];
     let outbox_profile = &workers[WORKER_BOT_REPLY_OUTBOX];
@@ -446,14 +446,14 @@ fn build_durable_state(input: DurableBuildInput<'_>) -> Arc<ProdDurableState> {
         maintenance_every: ms(inbox_cfg.maintenance_interval_ms),
         inbox_retry_after: ms(inbox_cfg.retry_after_ms),
         outbox_retry_after: ms(outbox_cfg.retry_after_ms),
-        inbox_max_attempts: nonzero_or_one(inbox_cfg.max_attempts),
-        outbox_max_attempts: nonzero_or_one(outbox_cfg.max_attempts),
+        inbox_max_attempts: nonzero_u32(inbox_cfg.max_attempts, "bot_webhook_inbox.max_attempts")?,
+        outbox_max_attempts: nonzero_u32(outbox_cfg.max_attempts, "bot_reply_outbox.max_attempts")?,
         settlement_timeout: ms(inbox_cfg.settlement_timeout_ms),
         terminal_retention: ms(inbox_cfg.terminal_retention_ms),
         manual_review_retention: ms(outbox_cfg.manual_review_retention_ms),
     };
     let repos = DurableRepos::new(input.store, input.outbox_repo);
-    DurableState::new(DurableStateInit {
+    Ok(DurableState::new(DurableStateInit {
         config,
         repos,
         bot: Arc::clone(input.bot),
@@ -461,7 +461,7 @@ fn build_durable_state(input: DurableBuildInput<'_>) -> Arc<ProdDurableState> {
         outbox_wake: input.outbox_wake,
         outbox_totals: input.outbox_totals,
         metrics: Arc::clone(input.metrics),
-    })
+    }))
 }
 
 #[derive(Clone, Copy)]
@@ -649,11 +649,4 @@ fn nonzero_u32(raw: i64, name: &str) -> Result<NonZeroU32, Failure> {
         .ok()
         .and_then(NonZeroU32::new)
         .ok_or_else(|| Failure::new(format!("{name} must be a positive u32")))
-}
-
-fn nonzero_or_one(raw: i64) -> NonZeroU32 {
-    u32::try_from(raw)
-        .ok()
-        .and_then(NonZeroU32::new)
-        .unwrap_or(NonZeroU32::MIN)
 }

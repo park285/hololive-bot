@@ -109,7 +109,10 @@ fn origin(base_url: &str) -> Result<String, Error> {
             "alarm service URL scheme must be http or https",
         ));
     }
-    if parsed.host_str().is_none_or(str::is_empty) {
+    let authority = base.split_once("://").map_or("", |(_, rest)| {
+        rest.split(['/', '?', '#']).next().unwrap_or("")
+    });
+    if authority.is_empty() || parsed.host_str().is_none_or(str::is_empty) {
         return Err(Error::Origin("alarm service URL must include a host"));
     }
     let extra = !parsed.username().is_empty()
@@ -122,6 +125,27 @@ fn origin(base_url: &str) -> Result<String, Error> {
         ));
     }
     Ok(base.to_owned())
+}
+
+pub fn check_endpoint(base_url: &str, trust: &Trust<'_>) -> Result<String, Error> {
+    let base = origin(base_url)?;
+    let url = Url::parse(&base).map_err(|_| Error::Origin("parse alarm service base URL"))?;
+    if url.scheme() != "https" {
+        return Err(Error::Origin(
+            "alarm service URL must use https: the alarm worker serves HTTP/3 only",
+        ));
+    }
+    if trust.ca_cert_file.as_os_str().is_empty() {
+        return Err(Error::Origin(
+            "HOLOLIVE_INTERNAL_H3_CA_CERT_FILE is required",
+        ));
+    }
+    if trust.server_name.trim().is_empty() {
+        return Err(Error::Origin(
+            "HOLOLIVE_INTERNAL_H3_SERVER_NAME is required",
+        ));
+    }
+    Ok(base)
 }
 
 pub async fn within<T>(
@@ -170,23 +194,8 @@ impl Client {
     }
 
     pub fn connect(base_url: &str, api_key: &str, trust: Trust<'_>) -> Result<Self, Error> {
-        let base = origin(base_url)?;
+        let base = check_endpoint(base_url, &trust)?;
         let url = Url::parse(&base).map_err(|_| Error::Origin("parse alarm service base URL"))?;
-        if url.scheme() != "https" {
-            return Err(Error::Origin(
-                "alarm service URL must use https: the alarm worker serves HTTP/3 only",
-            ));
-        }
-        if trust.ca_cert_file.as_os_str().is_empty() {
-            return Err(Error::Origin(
-                "HOLOLIVE_INTERNAL_H3_CA_CERT_FILE is required",
-            ));
-        }
-        if trust.server_name.trim().is_empty() {
-            return Err(Error::Origin(
-                "HOLOLIVE_INTERNAL_H3_SERVER_NAME is required",
-            ));
-        }
         let roots = iris_h3::load_trust_anchors(trust.ca_cert_file).map_err(Error::Transport)?;
         let config = iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK)
             .map_err(Error::Transport)?;

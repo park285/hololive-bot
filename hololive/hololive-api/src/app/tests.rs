@@ -276,7 +276,9 @@ fn dummy_runtime_config() -> RuntimeConfig {
         ("IRIS_WEBHOOK_TOKEN", "webhook-token"),
         ("KAKAO_ROOMS", "room-1"),
         ("HOLODEX_API_KEY", "holodex-key"),
-        ("ALARM_INTERNAL_URL", "http://127.0.0.1:30007"),
+        ("ALARM_INTERNAL_URL", "https://127.0.0.1:30007"),
+        ("HOLOLIVE_INTERNAL_H3_CA_CERT_FILE", "/tmp/internal-ca.pem"),
+        ("HOLOLIVE_INTERNAL_H3_SERVER_NAME", "alarm.internal"),
         ("POSTGRES_USER", "hololive_runtime"),
         ("STACK_WORKER_PROFILE_FILE", profile_text),
     ]);
