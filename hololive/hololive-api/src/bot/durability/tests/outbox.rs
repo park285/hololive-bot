@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::sha256;
 
 use super::fixture::{
     self, LEASE, MESSAGE, TOKEN, assert_constraint, claim_one, entry, sqlite_cause,
@@ -75,7 +75,7 @@ async fn insert_is_idempotent_and_flags_divergent_payloads() {
         fixture::json(&payload),
         fixture::json(r#"{"body":"first"}"#)
     );
-    let expected = hololive_shared::youtube::hex(&Sha256::digest(first.payload.as_bytes()));
+    let expected = hololive_shared::youtube::hex(&sha256(first.payload.as_bytes()));
     assert_eq!(hash, expected);
     let raw = ReplyOutboxEntry {
         message_id: "m-1".to_owned(),

@@ -2,7 +2,7 @@ use hololive_render::calendar::{PageKind, Theme};
 use hololive_render::schedulecard::{Format, Template};
 use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::member::{CalendarEntry, Member};
-use sha2::Digest as _;
+use hololive_shared::sha256::sha256;
 
 use super::support::{card_schedule, entry, member, schedule_member};
 use crate::bot::render::calendar::{CalendarKey, CalendarMonth, hash_entries, unique_photo_urls};
@@ -182,10 +182,7 @@ fn schedule_key_text_quotes_free_text_fields() {
     assert_eq!(key.text(), format!("{text}:highlight=3,11"));
     let (shared, hash) = key.shared();
     assert_eq!(shared, "bot:schedule:card:v7:42:3x4:orbit:kyoko-night");
-    assert_eq!(
-        hash,
-        <[u8; 32]>::from(sha2::Sha256::digest(key.text().as_bytes()))
-    );
+    assert_eq!(hash, sha256(key.text().as_bytes()));
     assert_eq!(key.content_version(), 1_700_000_000_123_456_789);
 }
 

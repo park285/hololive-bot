@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::postgres::{Querier, Statement};
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::sha256;
 
 use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::groups::{ClaimFence, Resolved, Scope, requested_for};
@@ -39,7 +39,7 @@ static CLAIM_PENDING: std::sync::LazyLock<Statement> = std::sync::LazyLock::new(
 });
 
 pub(super) fn key_hash(key: Option<&LogicalKey>) -> String {
-    key.map_or_else(|| hex(&Sha256::digest(b"\0\0")[..16]), LogicalKey::hash)
+    key.map_or_else(|| hex(&sha256(b"\0\0")[..16]), LogicalKey::hash)
 }
 
 pub(super) fn blocked(resolution: &Resolution) -> Option<Blocked> {

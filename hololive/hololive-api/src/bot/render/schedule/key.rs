@@ -1,6 +1,6 @@
 use hololive_render::schedulecard::{Format, Template};
 use hololive_shared::member::Member;
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::sha256;
 use time::OffsetDateTime;
 
 use crate::scheduleposter::PublishedSchedule;
@@ -91,7 +91,7 @@ impl ScheduleKey {
             self.template.as_str(),
             self.variant
         );
-        (key, Sha256::digest(self.text().as_bytes()).into())
+        (key, sha256(self.text().as_bytes()))
     }
 
     pub(in crate::bot::render) fn content_version(&self) -> i64 {

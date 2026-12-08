@@ -25,6 +25,7 @@ pub mod rfc3339;
 pub mod runtimepolicy;
 pub mod secret;
 pub mod settings;
+pub mod sha256;
 pub mod sqlsplit;
 pub mod strictjson;
 pub mod template;

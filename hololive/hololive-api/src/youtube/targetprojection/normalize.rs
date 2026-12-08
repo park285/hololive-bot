@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_shared::contracts::sourceobservation::{ObservationKind, sha256_hex};
+use hololive_shared::sha256::Sha256;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use super::{
     Error, Invalid, MAX_REASON_COUNT, MAX_TARGET_COUNT, Projection, TargetReason, TargetSpec,
@@ -184,9 +184,9 @@ pub(super) fn hash_reasons(reasons: &[TargetReason]) -> [u8; 32] {
             &reason.reason_kind,
             &reason.reason_key,
         ] {
-            hash.update((field.len() as u64).to_be_bytes());
+            hash.update(&(field.len() as u64).to_be_bytes());
             hash.update(field.as_bytes());
         }
     }
-    hash.finalize().into()
+    hash.finish()
 }

@@ -1,4 +1,4 @@
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::{Sha256, sha256};
 
 use super::hex;
 use super::payload::{Broadcast, Event};
@@ -28,7 +28,7 @@ impl Event {
         if raw.len() <= EVENT_KEY_LIMIT {
             raw
         } else {
-            format!("event_sha:{}", hex(&Sha256::digest(raw)))
+            format!("event_sha:{}", hex(&sha256(raw.as_bytes())))
         }
     }
 
@@ -144,7 +144,7 @@ pub fn dedupe_key(room: &str, event_key: &str) -> String {
     } else {
         format!(
             "v2:room:{room}:event_sha:{}",
-            hex(&Sha256::digest(event_key))
+            hex(&sha256(event_key.as_bytes()))
         )
     }
 }
@@ -190,9 +190,9 @@ fn digest(parts: &[&str]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     for (index, part) in parts.iter().enumerate() {
         if index > 0 {
-            hasher.update([0_u8]);
+            hasher.update(&[0_u8]);
         }
         hasher.update(part.as_bytes());
     }
-    hasher.finalize().into()
+    hasher.finish()
 }

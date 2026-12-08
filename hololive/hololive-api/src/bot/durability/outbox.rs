@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
-use sha2::{Digest, Sha256};
 use sqlitedb::WriteError;
 use sqlitedb::rusqlite::types::Value;
 use sqlitedb::rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
@@ -294,7 +294,7 @@ fn normalize(entry: &ReplyOutboxEntry) -> Result<Normalized, Invalid> {
     let client_request_id = identity::client_request_id(&entry.client_request_id)?.to_owned();
     let ordinal = i64::try_from(entry.ordinal).map_err(|_| Invalid::OrdinalOutOfRange)?;
     let payload = identity::payload(&entry.payload)?.to_owned();
-    let payload_hash = hex(&Sha256::digest(payload.as_bytes()));
+    let payload_hash = hex(&sha256(payload.as_bytes()));
     Ok(Normalized {
         entry: ReplyOutboxEntry {
             message_id,

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
+use hololive_shared::sha256::sha256;
 use iris_client::webhook::{BoxError, SetOnceNonceStore};
-use sha2::{Digest, Sha256};
 use sqlitedb::rusqlite::params;
 
 use super::error::{Error, Invalid, Operation, TxError};
@@ -34,7 +34,7 @@ impl WebhookNonceStore {
             return Err(Invalid::NonceWindow(ttl).into());
         }
         let ttl_ms = i64::try_from(ttl.as_millis()).map_err(|_| Invalid::NonceWindow(ttl))?;
-        let digest = Sha256::digest(key.as_bytes()).to_vec();
+        let digest = sha256(key.as_bytes()).to_vec();
         let store = self
             .budget
             .map_or_else(|| self.store.clone(), |budget| self.store.within(budget));
