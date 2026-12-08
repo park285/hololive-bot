@@ -4,6 +4,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use hololive_render::calendar::{PageKind, Theme};
 use hololive_shared::member::CalendarEntry;
+use hololive_shared::testvalkey;
+use hololive_shared::valkey::Valkey;
 
 use super::support::{FakeCalendar, Hold, PhotoServer, Reply, Rig, always, birthday, unique_year};
 use crate::bot::render::calendar::{
@@ -390,9 +392,11 @@ async fn a_shared_store_error_reads_as_a_miss() {
     let month = month();
     let entries = birthday("페코라", String::new());
     let key = CalendarKey::new(month, PageKind::Birthday, THEME, &entries).album_key();
-    let store = rig.store.as_ref().expect("store");
+    let seeding = Valkey::connect(&testvalkey::config(6))
+        .await
+        .expect("seeding valkey");
     let field = [("wrong".to_owned(), "type".to_owned())];
-    store
+    seeding
         .hash_merge(&key, &field, Duration::from_secs(60))
         .await
         .expect("hash");

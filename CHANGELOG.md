@@ -16,6 +16,13 @@
   - osaka native 배포의 host env 고정 검사가 `HEALTHCHECK_CA_CERT_FILE`을 H3 leaf에서 `iris-ca.pem`으로 옮기는 줄을 허용합니다. r1.2.56의 Rust healthcheck는 leaf를 신뢰 앵커로 받지 않는데, 이 검사가 그 전환을 거부해 a를 배포할 수 없었습니다.
   - `po-central-cutover.sh b deploy`는 설치된 collector unit이 staging 후보와 바이트 단위로 다르면 전환 전에 멈춥니다. 이전에는 옛 unit으로 후보를 띄워 healthcheck가 실패하고 결과 불명으로 끝났습니다.
 - **암호 primitive를 aws-lc-rs로 통일:** SHA-256·HMAC·난수의 직접 사용을 RustCrypto `sha2`·`hmac`과 `getrandom`에서 `aws-lc-rs`로 옮겼습니다. SHA-256은 `hololive_shared::sha256`으로 모았습니다. SCRAM 저장 검증기의 PBKDF2는 직접 짠 반복 대신 `aws_lc_rs::pbkdf2`를 씁니다. 해시 출력과 SCRAM 검증 결과는 바뀌지 않습니다. `deny.toml`은 `aes`·`cbc`·`sha1`을 더 금지합니다. SCRAM 비교는 `subtle` 대신 `aws_lc_rs::constant_time::verify_slices_are_equal`을 써서 직접 의존 `subtle`을 지웠습니다. 쓰지 않는 `redis` `script` 기능을 꺼 `sha1_smol`도 그래프에서 빠졌습니다. 전이 의존인 `sha2`·`hmac`·`md-5`(`postgres-protocol`)와 `subtle`(`rustls`, `iris-shared-httputil` 0.2.0)은 그래프에 남습니다. Fallback delta: holodex 재시도 지터는 난수를 얻지 못하면 지터 0으로 진행하던 분기를 지웠습니다. aws-lc는 엔트로피를 얻지 못하면 프로세스를 중단하므로 그 분기는 실행될 수 없었습니다.
+- **Valkey 시험을 운영 ACL 그대로 실행:** CI의 임시 Valkey가 운영과 같은 `hololive-api`·`hololive-worker` 사용자를 같은 명령·key 접두어·채널 권한으로 만들고, api·alarm-worker 시험은 각 서비스의 사용자로 접속합니다(`testvalkey::service`). 이전에는 두 서비스의 명령을 합친 사용자 하나가 모든 key에 접근해서, 한 서비스에만 허용된 명령이나 접두어 밖의 key를 쓰는 코드도 시험을 통과했습니다. alarm-worker의 Valkey 어댑터(`ValkeyKv`)의 모든 호출을 worker 사용자로 실행하는 시험을 추가했습니다. r1.2.56 전환 창에서 알림 스케줄러를 멈춘 `NoPerm` 같은 결함을 배포 전에 잡기 위해서입니다. shared의 기본 연산 시험은 기존 공용 시험 사용자를 그대로 씁니다. 허용 목록의 정본은 메타 저장소 `deploy/valkey-ha/stage.py`입니다.
+- **eventgrade cutoff claim 해석 실패 시험:** 한 번에 받은 cutoff claim 중 한 행을 해석하지 못해도 나머지 claim을 수집하고, 해석하지 못한 claim의 lease는 만료까지 남는다는 것을 DB 시험으로 고정했습니다.
+- **중앙·iris-seoul 이미지 적재의 쓰기 대역폭 제한:** `po-central-remote.sh`와 release 런북의 `podman load`를 `systemd-run --scope -p 'IOWriteBandwidthMax=/var/lib/containers 20M'`로 실행합니다. 두 호스트는 block scheduler가 `none`이라 `ionice`가 듣지 않습니다. 2026-12-08 중앙 호스트에서 묶지 않은 load가 디스크를 포화시켜 ChatBotRs webhook의 nonce 확인이 시간 초과로 실패했고, Iris가 그 webhook 3건을 DEAD로 넘겼습니다.
+- **배포 산출물 보존 단계:** release·collector 런북과 kapu README에 수용 뒤 정리 단계를 넣었습니다. 기준은 현재와 직전 하나입니다. 대상은 중앙 api·worker의 `hololive-worker-profile:pair-*` tag와 `current.bak-*`, b·c의 `rollback-<change>` 이미지 쌍·pair tag·`po-staging-*`, d의 `runtime-before-*` tag입니다. 배포 도구가 이 산출물을 지우지 않아 iris-seoul `/`의 여유가 20% 아래로 내려갔습니다.
+- **kapu d 전환 절차:** 후보 unit이 바뀐 릴리스는 `quiesce` 전에 두 `.container`를 설치하고 `daemon-reload`하는 단계를 README에 넣었습니다. r1.2.56에서 이 단계가 빠져 `quiesce`가 변경 없이 거부됐습니다.
+- **hololive-api 런북:** Valkey ACL 허용 목록의 위치를 퇴역한 `tools/ops/prepare-valkey-ha.py`에서 `deploy/valkey-ha/stage.py`로 고쳤습니다. Iris Console 보드의 Go 패널이 비어 있다는 문구는 iris-console #163에서 그 패널을 지운 사실로 바꿨습니다.
+- Fallback delta: none.
 
 ## r1.2.56 - 2026-12-08
 

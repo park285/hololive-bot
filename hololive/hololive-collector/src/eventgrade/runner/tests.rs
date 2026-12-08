@@ -36,6 +36,28 @@ const HELD_CATALOGS: Statement = Statement::asset(
 );
 const BLOCK_PUBLISH: Statement =
     Statement::asset("LOCK TABLE public.event_grade_observations IN SHARE MODE");
+const SECOND_CHAPTER: Statement = Statement::asset(
+    "INSERT INTO public.event_grade_chapters(region,event_id,chapter_id,event_type,starts_at,ends_at,event_ends_at,reveals_at,observed_at)
+    SELECT region,event_id,'ch2',event_type,starts_at,ends_at,event_ends_at,reveals_at,observed_at
+    FROM public.event_grade_chapters WHERE region = 'jp' AND chapter_id = 'ch1'",
+);
+const UNDECODABLE_CH2_CLAIM: &str = "
+ALTER FUNCTION public.event_grade_claim_cutoffs(text, text, integer, integer) RENAME TO event_grade_claim_cutoffs_decodable;
+CREATE FUNCTION public.event_grade_claim_cutoffs(p_region text, p_owner text, p_ttl_ms integer, p_limit integer)
+    RETURNS TABLE(job_key text, event_id text, chapter_id text, final_after timestamptz, binding_observed_at timestamptz, fence_epoch bigint, claimed_at timestamptz)
+    LANGUAGE sql SECURITY DEFINER SET search_path TO 'pg_catalog'
+    AS $$
+        SELECT c.job_key, c.event_id, c.chapter_id,
+               CASE WHEN c.chapter_id = 'ch2' THEN NULL ELSE c.final_after END,
+               c.binding_observed_at, c.fence_epoch, c.claimed_at
+        FROM public.event_grade_claim_cutoffs_decodable(p_region, p_owner, p_ttl_ms, p_limit) AS c
+    $$;
+GRANT EXECUTE ON FUNCTION public.event_grade_claim_cutoffs(text, text, integer, integer) TO hololive_collector_c;
+";
+const HELD_CUTOFF_CHAPTERS: Statement = Statement::asset(
+    "SELECT chapter_id::text FROM public.event_grade_collection_leases
+    WHERE kind = 'cutoff' AND owner_instance IS NOT NULL ORDER BY chapter_id",
+);
 
 struct Fake {
     now: OffsetDateTime,
@@ -214,6 +236,40 @@ async fn releases_the_cutoff_lease_when_collection_fails() {
         observations(&db).await,
         [KIND_CATALOG, KIND_CATALOG, KIND_CUTOFF, KIND_CATALOG]
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_undecodable_cutoff_claim_does_not_block_the_other_claims() {
+    let db = TestDatabase::new().await;
+    let game = Fake::new(&[]);
+    worker_chapter(&db, game.now).await;
+    let admin = db.pool().acquire().await.expect("admin lease");
+    admin
+        .execute(&SECOND_CHAPTER, &[])
+        .await
+        .expect("second chapter");
+    admin
+        .batch_execute(UNDECODABLE_CH2_CLAIM)
+        .await
+        .expect("undecodable ch2 claim");
+    let runner = Runner::new(session(&db).await, &game, INSTANCE);
+    let shutdown = CancellationToken::new();
+    runner
+        .collect_catalog("jp", &shutdown)
+        .await
+        .expect("catalog");
+    let outcome = runner.collect_cutoffs("jp", &shutdown).await;
+    assert!(matches!(outcome, Err(RunError::Claim(_))), "{outcome:?}");
+    assert_eq!(game.borders.load(Ordering::SeqCst), 1);
+    assert_eq!(observations(&db).await, [KIND_CATALOG, KIND_CUTOFF]);
+    let held: Vec<String> = admin
+        .query(&HELD_CUTOFF_CHAPTERS, &[])
+        .await
+        .expect("held")
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(held, ["ch2"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

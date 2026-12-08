@@ -52,7 +52,7 @@ fn config(dir: &Path, identity: &Identity, overrides: &[(&str, &str)]) -> Runtim
 }
 
 async fn runtime(database: &TestDatabase, config: &RuntimeConfig) -> Runtime {
-    let valkey = Valkey::connect(&testvalkey::config(VALKEY_DB))
+    let valkey = Valkey::connect(&testvalkey::service(testvalkey::Service::Worker, VALKEY_DB))
         .await
         .expect("valkey");
     let infra = Infrastructure {
@@ -276,7 +276,7 @@ async fn disabled_executors_keep_only_maintenance_and_queue_sampling() {
 }
 
 fn valkey_env() -> Vec<(&'static str, String)> {
-    let valkey = testvalkey::config(VALKEY_DB);
+    let valkey = testvalkey::service(testvalkey::Service::Worker, VALKEY_DB);
     vec![
         ("CACHE_HOST", valkey.host),
         ("CACHE_PORT", valkey.port.to_string()),

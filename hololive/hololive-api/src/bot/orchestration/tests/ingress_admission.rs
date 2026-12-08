@@ -130,7 +130,7 @@ fn unique_tag(label: &str) -> String {
 
 #[tokio::test]
 async fn command_admission_enforces_user_limit_against_live_valkey() {
-    let valkey = Valkey::connect(&testvalkey::config(5))
+    let valkey = Valkey::connect(&testvalkey::service(testvalkey::Service::Api, 5))
         .await
         .expect("valkey");
     let prefix = format!("{ADMISSION_KEY_PREFIX}:test:{}", unique_tag("p"));

@@ -208,7 +208,7 @@ async fn cached_calendar_coalesces_concurrent_misses_and_survives_valkey_errors(
 #[tokio::test]
 async fn cached_calendar_round_trips_against_live_valkey() {
     let valkey = Arc::new(
-        Valkey::connect(&testvalkey::config(5))
+        Valkey::connect(&testvalkey::service(testvalkey::Service::Api, 5))
             .await
             .expect("valkey"),
     );

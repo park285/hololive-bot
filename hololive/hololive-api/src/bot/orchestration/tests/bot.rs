@@ -365,7 +365,7 @@ async fn prod_bot_harness() -> ProdHarness {
     let db = hololive_dbtest::TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
     let valkey = Arc::new(
-        Valkey::connect(&testvalkey::config(5))
+        Valkey::connect(&testvalkey::service(testvalkey::Service::Api, 5))
             .await
             .expect("valkey"),
     );

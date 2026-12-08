@@ -21,6 +21,18 @@ sudo -n mkdir -m 0700 -- "$release" &&
     --no-same-owner --no-same-permissions --no-overwrite-dir
 ```
 
+`quiesce`는 설치된 두 `.container`가 `$release/deploy/podman/kapu/`의 후보와 바이트 단위로 같아야 진행하고, 다르면 아무것도 바꾸기 전에 `검토한 기본 unit과 설치본이 다름`으로 멈춘다. 후보 unit이 바뀐 릴리스(r1.2.56의 healthcheck CA 마운트 등)는 `quiesce` 전에 이전 unit을 보존하고 후보를 설치한 뒤 `daemon-reload`한다. 실행 중 컨테이너는 다시 만들어지지 않으므로 이 단계만으로 d가 바뀌지 않는다.
+
+```bash
+for unit in hololive-collector-d.container hololive-youtube-po-d.container; do
+  sudo -n cmp -s "$release/deploy/podman/kapu/$unit" "/etc/containers/systemd/$unit" || {
+    sudo -n cp -p "/etc/containers/systemd/$unit" "/root/$unit.before-${CHANGE_ID:?}" &&
+      sudo -n install -m 0644 "$release/deploy/podman/kapu/$unit" "/etc/containers/systemd/$unit"
+  }
+done
+sudo -n systemctl daemon-reload
+```
+
 기존 디렉터리에 덮어쓰거나 현장 checkout·실행 이미지·호출 인수로 두 파일을 다시 만들지 않는다. 아래 다섯 인수도 승인된 카드 산출물 목록에서 가져온다. 두 명령 모두 같은 트리·같은 인수가 필요하다. hold는 미리 만들지 않는다.
 
 ```bash
@@ -49,7 +61,7 @@ sudo -n python3 -I -B "$release/scripts/deploy/kapu-d-cutover.py" resume "$hold"
 
 ## 호스트 전제
 
-- 이미지: rootful 저장소에 검증된 linux/amd64 collector와 PO issuer가 모두 있어야 한다. 두 Quadlet이 실제 읽는 위치는 `docker.io/library/hololive-collector:prod`와 `docker.io/library/hololive-youtube-po-sandbox:prod`다. 실행 pair는 `localhost/<컨테이너명>:runtime-before-<hold명>`에 보존한다. `localhost/…:prod` 이동만으로 교체되지 않는다.
+- 이미지: rootful 저장소에 검증된 linux/amd64 collector와 PO issuer가 모두 있어야 한다. 두 Quadlet이 실제 읽는 위치는 `docker.io/library/hololive-collector:prod`와 `docker.io/library/hololive-youtube-po-sandbox:prod`다. 실행 pair는 `localhost/<컨테이너명>:runtime-before-<hold명>`에 보존한다. `localhost/…:prod` 이동만으로 교체되지 않는다. 수용 뒤에는 메타 저장소 `docs/ops/release-artifact-retention.md`의 기준(현재와 직전 하나)으로 가장 최근 hold의 보존 태그만 남기고, 더 오래된 hold의 `runtime-before-*` 태그와 같은 이미지를 가리키는 빌드 태그를 승인받은 목록대로 `podman rmi`(`-f` 없이)로 지운다.
 - 비밀: stack-secrets `hosts/kapu/hololive-bot/collector-d/` → `/etc/stack-secrets/hololive-bot/collector-d/`.
   compose 보간이 없어 env 파일에 `POSTGRES_PASSWORD`를 둔다.
 - 비밀이 아닌 release profile: `/etc/hololive-bot/collector-d/worker-profile-release/`(`SHA256SUMS` 검증).

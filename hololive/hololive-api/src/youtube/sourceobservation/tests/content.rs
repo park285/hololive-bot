@@ -83,25 +83,33 @@ async fn seed_watermark(fixture: &Fixture) {
 }
 
 struct Wakeup {
-    valkey: Valkey,
+    producer: Valkey,
+    consumer: Valkey,
     queue: &'static str,
     guard: &'static str,
 }
 
 impl Wakeup {
     async fn new() -> Self {
-        let valkey = Valkey::connect(&testvalkey::config(6))
+        let producer = Valkey::connect(&testvalkey::service(testvalkey::Service::Api, 6))
             .await
-            .expect("test valkey");
+            .expect("api valkey");
+        let consumer = Valkey::connect(&testvalkey::service(testvalkey::Service::Worker, 6))
+            .await
+            .expect("worker valkey");
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
-        let queue: &'static str =
-            format!("test:srcobs:wakeup:{}:{nonce}", std::process::id()).leak();
+        let queue: &'static str = format!(
+            "youtube:delivery:test-wakeup:{}:{nonce}",
+            std::process::id()
+        )
+        .leak();
         let guard: &'static str = format!("{queue}:guard").leak();
         Self {
-            valkey,
+            producer,
+            consumer,
             queue,
             guard,
         }
@@ -109,7 +117,7 @@ impl Wakeup {
 
     fn signaler(&self) -> Signaler {
         Signaler::new(
-            &self.valkey,
+            &self.producer,
             Channel {
                 name: "test_youtube_delivery",
                 queue: self.queue,
@@ -119,7 +127,7 @@ impl Wakeup {
     }
 
     async fn token(&self) -> Option<String> {
-        self.valkey
+        self.consumer
             .queue()
             .pop_wait(self.queue, Duration::from_millis(200))
             .await
@@ -127,7 +135,7 @@ impl Wakeup {
     }
 
     async fn reopen_guard(&self) {
-        self.valkey
+        self.consumer
             .delete(&[self.guard.to_owned()])
             .await
             .expect("delete guard");

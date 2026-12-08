@@ -119,9 +119,12 @@ pub(super) fn photos() -> Photos {
 }
 
 pub(super) async fn valkey() -> Valkey {
-    Valkey::connect(&hololive_shared::testvalkey::config(6))
-        .await
-        .expect("test valkey")
+    Valkey::connect(&hololive_shared::testvalkey::service(
+        hololive_shared::testvalkey::Service::Api,
+        6,
+    ))
+    .await
+    .expect("test valkey")
 }
 
 pub(super) struct Rig {

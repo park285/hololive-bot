@@ -83,9 +83,11 @@ release의 c 배포 뒤 `po-central-cutover.sh b`로 배포합니다([iris-seoul
 podman tag localhost/<image>:prod localhost/<image>:candidate
 podman image inspect localhost/<image>:candidate --format 'sha256:{{.Id}}'    # build host identity를 기록
 podman save --format docker-archive localhost/<image>:candidate | gzip -1 \
-  | ssh <central-host> 'gunzip | sudo -n podman load'
+  | ssh <central-host> "gunzip | sudo -n systemd-run --scope --quiet -p 'IOWriteBandwidthMax=/var/lib/containers 20M' podman load"
 ssh <central-host> "sudo -n podman image inspect localhost/<image>:candidate --format 'sha256:{{.Id}}'"
 ```
+
+중앙 호스트의 `podman load`는 `systemd-run --scope`로 쓰기 대역폭을 20MB/s로 묶습니다. 2 vCPU 중앙 호스트는 block scheduler가 `none`이라 `ionice`가 듣지 않습니다. 묶지 않은 load가 디스크를 포화시켜 같은 호스트의 다른 서비스 요청이 시간 초과로 실패한 적이 있습니다(2026-12-08 13:01Z, ChatBotRs webhook nonce 확인).
 
 `build-all.sh`는 `--format docker`로 빌드합니다. `oci-archive`로 옮기면 config가 OCI 형식으로 바뀌어
 수신측 `.Id`가 build host와 달라지므로 `docker-archive`를 씁니다(2026-11-04 리허설 VM 실측). 두 identity가 다르면
@@ -94,6 +96,11 @@ ssh <central-host> "sudo -n podman image inspect localhost/<image>:candidate --f
 rollback 기준은 다음과 같습니다. API·worker는 배포 helper가 실행 중이던 image·profile pair를 release 디렉터리와
 `hololive-worker-profile:pair-*` tag로 보존합니다. infra image는 바꾸기 전 `compose.env` 값(이전 identity)과 그 image이며,
 수용 전에는 이전 image를 지우지 않습니다. 직전 배포 트리(`/opt/hololive-bot/compose/current.bak-*`)도 함께 보존합니다.
+helper는 지난 배포의 pair tag와 배포 트리를 스스로 지우지 않습니다. 수용 뒤 메타 저장소 `docs/ops/release-artifact-retention.md`의 기준(현재와 직전 하나)으로
+서비스마다 `artifacts/worker-profile/active/<service>.pair`가 가리키는 release의 `previous` pair tag만 남깁니다.
+tag 이름은 `hololive-worker-profile:pair-` 뒤에 그 `previous` 디렉터리 절대 경로의 SHA-256 앞 24자를 붙인 것입니다.
+더 오래된 pair tag와 가장 최근 것을 뺀 `current.bak-*`의 정확한 목록을 승인받은 뒤 `podman rmi`(`-f` 없이)와 `rm -r --one-file-system`으로 지웁니다.
+지운 tag의 release로는 rollback할 수 없으며, 그때는 같은 revision을 다시 빌드합니다.
 
 ### 3. 런타임 호스트: Quadlet 기동
 
