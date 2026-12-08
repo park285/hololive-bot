@@ -23,8 +23,6 @@ fi
 
 cd "${ROOT_DIR}"
 
-export GOTOOLCHAIN="${GOTOOLCHAIN-auto}"
-
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 source "${SCRIPT_DIR}/local-ci-packages.sh"
 
