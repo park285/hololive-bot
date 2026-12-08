@@ -18,7 +18,7 @@ use hololive_shared::failure::{Context, Failure, render};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
 use hololive_shared::httpserver::{self, Bound, Running};
-use hololive_shared::lifecycle::{Reporter, Supervisor};
+use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
 use hololive_shared::messagestrings::{
     CALENDAR_KEYS, Key, MessageStrings, NAMESPACE_ERROR, Requirements,
 };
@@ -571,27 +571,46 @@ pub struct RunningBotRuntime {
 }
 
 impl RunningBotRuntime {
-    pub async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
-        self.closing.store(true, Ordering::Release);
-        self.shutdown.cancel();
-        let http_res = self.http.shutdown(deadline).await;
-        let grace = deadline.saturating_duration_since(Instant::now());
-        let webhook_res = self
-            .webhook
-            .close_within(grace)
-            .await
-            .context("close Iris webhook handler");
-        let durable_ok = match self.durable.take() {
-            Some(durable) => durable.stop(deadline).await,
-            None => true,
+    pub fn iris_client(&self) -> Arc<IrisClient> {
+        Arc::clone(&self.iris_client)
+    }
+
+    pub async fn shutdown(self, deadline: Instant) -> ShutdownReport {
+        let Self {
+            closing,
+            webhook,
+            durable,
+            durable_store,
+            iris_client: _,
+            shutdown,
+            mut tasks,
+            http,
+        } = self;
+        closing.store(true, Ordering::Release);
+        shutdown.cancel();
+        let front = async {
+            let http_res = http.shutdown(deadline).await;
+            let grace = deadline.saturating_duration_since(Instant::now());
+            let webhook_res = webhook
+                .close_within(grace)
+                .await
+                .context("close Iris webhook handler");
+            (http_res, webhook_res)
         };
-        let tasks_ok = join_within(&mut self.tasks, deadline).await;
-        let quiet = webhook_res.is_ok() && durable_ok && tasks_ok;
+        let durable_stop = async {
+            match durable {
+                Some(durable) => durable.stop(deadline).await,
+                None => true,
+            }
+        };
+        let ((http_res, webhook_res), durable_ok, tasks_ok) =
+            tokio::join!(front, durable_stop, join_by(&mut tasks, deadline));
+        let joined = http_res.is_ok() && webhook_res.is_ok();
         let mut errors = Vec::new();
         errors.extend(http_res.err());
         errors.extend(webhook_res.err());
         collect_timeout_errors(&mut errors, durable_ok, tasks_ok);
-        finalize_shutdown(quiet, self.durable_store, &self.iris_client, errors).await
+        finalize_shutdown(joined, durable_store, errors).await
     }
 }
 
@@ -605,34 +624,20 @@ fn collect_timeout_errors(errors: &mut Vec<Failure>, durable_ok: bool, tasks_ok:
 }
 
 async fn finalize_shutdown(
-    quiet: bool,
+    joined: bool,
     durable_store: Store,
-    iris_client: &IrisClient,
     mut errors: Vec<Failure>,
-) -> Result<(), Failure> {
-    if !quiet {
+) -> ShutdownReport {
+    if !joined {
         errors.push(Failure::new(
             "close bot runtime: resource users have not stopped",
         ));
-        return Failure::join(errors).map_or(Ok(()), Err);
+        return ShutdownReport { joined, errors };
     }
     if let Err(error) = durable_store.close().await {
         errors.push(Failure::wrap("close bot durable store", error));
     }
-    iris_client.close().await;
-    Failure::join(errors).map_or(Ok(()), Err)
-}
-
-async fn join_within(tasks: &mut JoinSet<()>, deadline: Instant) -> bool {
-    let ok = tokio::time::timeout_at(deadline, async {
-        while tasks.join_next().await.is_some() {}
-    })
-    .await
-    .is_ok();
-    if !ok {
-        tasks.abort_all();
-    }
-    ok
+    ShutdownReport { joined, errors }
 }
 
 fn ms(raw: i64) -> Duration {

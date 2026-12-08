@@ -7,7 +7,7 @@ use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
 use hololive_shared::httpserver;
-use hololive_shared::lifecycle::{Reporter, Supervisor};
+use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
 use hololive_shared::member::Roster;
 use hololive_shared::postgres::Pool;
 use hololive_shared::valkey::Valkey;
@@ -136,22 +136,23 @@ pub struct RunningAdminRuntime {
 }
 
 impl RunningAdminRuntime {
-    pub async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
-        self.shutdown_token.cancel();
-        let http_res = self.http.shutdown(deadline).await;
-        let tasks_ok = tokio::time::timeout_at(deadline, async {
-            while self.tasks.join_next().await.is_some() {}
-        })
-        .await
-        .is_ok();
+    pub async fn shutdown(self, deadline: Instant) -> ShutdownReport {
+        let Self {
+            shutdown_token,
+            mut tasks,
+            http,
+        } = self;
+        shutdown_token.cancel();
+        let (http_res, tasks_ok) =
+            tokio::join!(http.shutdown(deadline), join_by(&mut tasks, deadline));
+        let mut errors = Vec::new();
         if !tasks_ok {
-            self.tasks.abort_all();
-            return Err(match http_res {
-                Ok(()) => Failure::new("admin background tasks shutdown timed out"),
-                Err(err) => err,
-            });
+            errors.push(Failure::new("admin background tasks shutdown timed out"));
         }
-        http_res
+        ShutdownReport {
+            joined: http_res.is_ok(),
+            errors: http_res.err().into_iter().chain(errors).collect(),
+        }
     }
 }
 

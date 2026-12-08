@@ -197,7 +197,7 @@ impl Harness {
     }
 
     pub fn spawn_with(self, shutdown: CancellationToken) -> Started {
-        let task = tokio::spawn(self.plane.run(shutdown.clone()));
+        let task = tokio::spawn(self.plane.run(shutdown.clone().into()));
         Started {
             task,
             shutdown,

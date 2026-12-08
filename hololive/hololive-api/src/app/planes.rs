@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use envutil::Env;
 use hololive_shared::exposition::{Families, Gather, Sources};
@@ -7,12 +8,11 @@ use hololive_shared::failure::{Failure, render};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
 use hololive_shared::httpserver;
-use hololive_shared::lifecycle::Reporter;
+use hololive_shared::lifecycle::{Reporter, ShutdownReport};
 use hololive_shared::panicguard;
 use hololive_shared::valkey::{self, Signaler};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 
 use crate::admin::runtime::{
     self as admin_runtime, AdminPlane, AdminRuntime, CardDataChange, OnCardDataChanged,
@@ -23,7 +23,7 @@ use crate::bot::runtime::{self as bot_runtime, BotPlane, BotRuntime, RunningBotR
 use crate::config::RuntimeConfig;
 use crate::youtube::runtime as youtube_runtime;
 
-use super::infra::Infrastructure;
+use super::infra::{Infrastructure, POOL_CLOSE_BUDGET};
 use super::workers::build_registry;
 
 pub struct AssembledPlanes {
@@ -68,7 +68,7 @@ impl AssembledPlanes {
 
     pub fn start(self, reporter: &Reporter) -> RunningPlanes {
         let runtime = self.youtube;
-        let youtube = spawn_youtube(move |cancel| runtime.run(cancel), reporter.clone());
+        let youtube = spawn_youtube(move |stop| runtime.run(stop), reporter.clone());
         tracing::info!(component = "youtube", "runtime component started");
         let admin = self.admin.start(reporter);
         tracing::info!(component = "admin", "runtime component started");
@@ -297,32 +297,35 @@ pub fn dispatch_card_data_change(bot: &ProdBot, change: &CardDataChange) {
     }
 }
 
+const SHARED_CLOSE_RESERVE: Duration = POOL_CLOSE_BUDGET;
+
 pub(super) struct RunningYouTube {
-    cancel: CancellationToken,
-    join: JoinHandle<()>,
+    stop: youtube_runtime::Stop,
+    join: JoinHandle<Option<Failure>>,
 }
 
 pub(super) fn spawn_youtube<Run, Running>(run: Run, reporter: Reporter) -> RunningYouTube
 where
-    Run: FnOnce(CancellationToken) -> Running,
+    Run: FnOnce(youtube_runtime::Stop) -> Running,
     Running: Future<Output = Result<(), youtube_runtime::Error>> + Send + 'static,
 {
-    let cancel = CancellationToken::new();
-    let task_cancel = cancel.clone();
-    let running = run(cancel.clone());
+    let stop = youtube_runtime::Stop::default();
+    let task_stop = stop.clone();
+    let running = run(stop.clone());
     let join = tokio::spawn(async move {
-        let result = Box::pin(panicguard::guard("youtube-plane", running)).await;
-        match result {
-            Ok(Err(error)) if !task_cancel.is_cancelled() => {
-                reporter.report(Failure::wrap("youtube plane runtime", error));
-            }
-            Ok(Ok(()) | Err(_)) => {}
-            Err(panic_error) => {
-                reporter.report(Failure::wrap("youtube plane panicked", panic_error));
-            }
+        let failure = match Box::pin(panicguard::guard("youtube-plane", running)).await {
+            Ok(Ok(())) if task_stop.is_stopped() => return None,
+            Ok(Ok(())) => Failure::new("youtube plane runtime stopped before shutdown"),
+            Ok(Err(error)) => Failure::wrap("youtube plane runtime", error),
+            Err(panic_error) => Failure::wrap("youtube plane panicked", panic_error),
+        };
+        if task_stop.is_stopped() {
+            return Some(failure);
         }
+        reporter.report(failure);
+        None
     });
-    RunningYouTube { cancel, join }
+    RunningYouTube { stop, join }
 }
 
 pub struct RunningPlanes {
@@ -334,79 +337,98 @@ pub struct RunningPlanes {
 
 impl RunningPlanes {
     pub async fn shutdown(self, deadline: Instant) -> Result<(), Failure> {
-        let mut errors = stop_planes(
-            self.bot.shutdown(deadline),
-            self.admin.shutdown(deadline),
+        let iris = self.bot.iris_client();
+        let planes_deadline = deadline
+            .checked_sub(SHARED_CLOSE_RESERVE)
+            .unwrap_or_else(Instant::now)
+            .max(Instant::now());
+        let mut report = Box::pin(stop_planes(
+            self.bot.shutdown(planes_deadline),
+            self.admin.shutdown(planes_deadline),
             self.youtube,
-            deadline,
-        )
+            planes_deadline,
+        ))
         .await;
-        if !errors.is_empty() {
-            errors.push(Failure::new(
+        if !report.joined {
+            report.errors.push(Failure::new(
                 "shared infrastructure retained: plane resource users have not joined",
             ));
-            return Failure::join(errors).map_or(Ok(()), Err);
+            return Failure::join(report.errors).map_or(Ok(()), Err);
         }
+        iris.close().await;
         if let Err(error) = self.infra.close(deadline).await {
-            errors.push(error);
+            report.errors.push(error);
         }
-        Failure::join(errors).map_or(Ok(()), Err)
+        Failure::join(report.errors).map_or(Ok(()), Err)
     }
 }
 
 pub(super) async fn stop_planes(
-    bot: impl Future<Output = Result<(), Failure>>,
-    admin: impl Future<Output = Result<(), Failure>>,
+    bot: impl Future<Output = ShutdownReport>,
+    admin: impl Future<Output = ShutdownReport>,
     youtube: RunningYouTube,
     deadline: Instant,
-) -> Vec<Failure> {
-    let mut errors = Vec::new();
-    errors.extend(stop_component("bot", bot).await.err());
-    errors.extend(stop_component("admin", admin).await.err());
-    youtube.cancel.cancel();
-    errors.extend(stop_youtube(youtube.join, deadline).await.err());
-    errors
+) -> ShutdownReport {
+    youtube.stop.stop_by(deadline);
+    let reports: [ShutdownReport; 3] = tokio::join!(
+        stop_component("bot", bot),
+        stop_component("admin", admin),
+        stop_youtube(youtube.join, deadline),
+    )
+    .into();
+    let mut report = ShutdownReport::joined();
+    for stopped in reports {
+        report.merge(stopped);
+    }
+    report
 }
 
 async fn stop_component(
     name: &'static str,
-    step: impl Future<Output = Result<(), Failure>>,
-) -> Result<(), Failure> {
-    let res = panicguard::guard(name, step).await;
-    match res {
-        Ok(Ok(())) => {
-            tracing::info!(component = name, "runtime component stopped");
-            Ok(())
-        }
-        Ok(Err(error)) => {
-            let wrapped = Failure::wrap(format!("shutdown {name}"), error);
-            tracing::error!(component = name, error = %wrapped, "runtime component shutdown failed");
-            Err(wrapped)
-        }
-        Err(panic_error) => {
-            let wrapped = Failure::wrap(format!("shutdown {name}"), panic_error);
-            tracing::error!(component = name, error = %wrapped, "runtime component shutdown panicked");
-            Err(wrapped)
-        }
-    }
+    step: impl Future<Output = ShutdownReport>,
+) -> ShutdownReport {
+    let mut report = match panicguard::guard(name, step).await {
+        Ok(report) => report,
+        Err(panic_error) => ShutdownReport {
+            joined: false,
+            errors: vec![Failure::wrap("panicked", panic_error)],
+        },
+    };
+    report.errors = report
+        .errors
+        .into_iter()
+        .map(|error| Failure::wrap(format!("shutdown {name}"), error))
+        .collect();
+    log_stopped(name, &report);
+    report
 }
 
-async fn stop_youtube(join: JoinHandle<()>, deadline: Instant) -> Result<(), Failure> {
-    let joined = tokio::time::timeout_at(deadline, join).await;
-    match joined {
-        Ok(Ok(())) => {
-            tracing::info!(component = "youtube", "runtime component stopped");
-            Ok(())
-        }
-        Ok(Err(error)) => {
-            let failure = Failure::new(format!("shutdown youtube join error: {error}"));
-            tracing::error!(component = "youtube", error = %failure, "runtime component shutdown failed");
-            Err(failure)
-        }
+async fn stop_youtube(mut join: JoinHandle<Option<Failure>>, deadline: Instant) -> ShutdownReport {
+    let errors = match tokio::time::timeout_at(deadline, &mut join).await {
+        Ok(Ok(failure)) => failure.into_iter().collect(),
+        Ok(Err(error)) => vec![Failure::new(format!("join error: {error}"))],
         Err(_) => {
-            let failure = Failure::new("shutdown youtube: deadline exceeded");
-            tracing::error!(component = "youtube", error = %failure, "runtime component shutdown failed");
-            Err(failure)
+            join.abort();
+            let _ = join.await;
+            vec![Failure::new("deadline exceeded; task aborted")]
         }
+    };
+    let report = ShutdownReport {
+        joined: true,
+        errors: errors
+            .into_iter()
+            .map(|error| Failure::wrap("shutdown youtube", error))
+            .collect(),
+    };
+    log_stopped("youtube", &report);
+    report
+}
+
+fn log_stopped(name: &'static str, report: &ShutdownReport) {
+    for error in &report.errors {
+        tracing::error!(component = name, error = %error, "runtime component shutdown failed");
+    }
+    if report.errors.is_empty() {
+        tracing::info!(component = name, "runtime component stopped");
     }
 }

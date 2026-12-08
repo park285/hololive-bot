@@ -18,6 +18,38 @@ use crate::panicguard;
 
 pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[derive(Debug)]
+pub struct ShutdownReport {
+    pub joined: bool,
+    pub errors: Vec<Failure>,
+}
+
+impl ShutdownReport {
+    pub const fn joined() -> Self {
+        Self {
+            joined: true,
+            errors: Vec::new(),
+        }
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.joined &= other.joined;
+        self.errors.extend(other.errors);
+    }
+}
+
+pub async fn join_by(tasks: &mut JoinSet<()>, deadline: Instant) -> bool {
+    let joined = tokio::time::timeout_at(deadline, async {
+        while tasks.join_next().await.is_some() {}
+    })
+    .await
+    .is_ok();
+    if !joined {
+        tasks.shutdown().await;
+    }
+    joined
+}
+
 #[derive(Clone, Debug)]
 pub struct Reporter(mpsc::Sender<Failure>);
 

@@ -32,7 +32,7 @@ PG pool을 닫습니다. `shutdown(deadline)`이 공유된 남은 종료 예산�
 
 ```bash
 cargo test -p hololive-api --lib -- bot::runtime::tests
-cargo test -p hololive-api --lib -- app::tests::lifecycle_shutdown_stops_bot_then_admin_before_youtube
+cargo test -p hololive-api --lib -- app::tests
 ```
 
 서버 기동 오류 전파, nil 구성, shortlink listener drain 등 제품 동작으로 판단합니다.

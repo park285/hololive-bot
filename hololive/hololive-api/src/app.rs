@@ -51,7 +51,7 @@ impl Runtime {
                     .unwrap_or_else(PoisonError::into_inner)
                     .take();
                 match running {
-                    Some(planes) => planes.shutdown(deadline).await,
+                    Some(planes) => Box::pin(planes.shutdown(deadline)).await,
                     None => Ok(()),
                 }
             },

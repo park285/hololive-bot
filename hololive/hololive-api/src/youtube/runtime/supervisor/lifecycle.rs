@@ -1,12 +1,13 @@
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use hololive_shared::panicguard::guard;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
-use tokio_util::sync::CancellationToken;
 use workercontract::WorkerGuard;
 
+use super::super::Stop;
 use super::super::error::Error;
 use super::super::store::{Project, Store};
 use super::Supervisor;
@@ -56,16 +57,16 @@ impl<S: Store> Supervisor<S> {
     pub(in super::super) async fn run<P: Project>(
         self: Arc<Self>,
         projector: P,
-        shutdown: CancellationToken,
+        shutdown: Stop,
     ) -> Result<(), Error> {
         let mut tasks = Tasks::default();
         self.start(&mut tasks, projector);
         tokio::select! {
-            () = shutdown.cancelled() => {}
+            () = shutdown.stopped() => {}
             () = self.stop.cancelled() => {}
         }
         self.stop.cancel();
-        let stopped = self.shutdown(tasks).await;
+        let stopped = self.shutdown(tasks, shutdown.deadline()).await;
         let mut failures = self.take_failures();
         failures.extend(stopped);
         if failures.is_empty() {
@@ -150,17 +151,18 @@ impl<S: Store> Supervisor<S> {
         });
     }
 
-    async fn shutdown(&self, mut tasks: Tasks<'_>) -> Vec<Error> {
+    async fn shutdown(&self, mut tasks: Tasks<'_>, outer: Option<Instant>) -> Vec<Error> {
         self.shared.halt();
-        let deadline = Instant::now() + self.shared.config.shutdown_timeout;
+        let transaction = self.shared.config.transaction_timeout;
+        let deadline = phase_end(self.shared.config.shutdown_timeout, outer, transaction * 2);
         let mut failures = join_producers(&mut tasks, deadline).await;
-        let claim_deadline = Instant::now() + self.shared.config.transaction_timeout;
+        let claim_deadline = phase_end(transaction, outer, transaction);
         if let Some(error) =
             settle(&mut tasks.claim, claim_deadline, "youtube claim producer").await
         {
             failures.push(error);
         }
-        let release_deadline = Instant::now() + self.shared.config.transaction_timeout;
+        let release_deadline = phase_end(transaction, outer, Duration::ZERO);
         failures.extend(self.release(release_deadline).await);
         self.shared.remove();
         failures
@@ -170,9 +172,18 @@ impl<S: Store> Supervisor<S> {
     pub(in crate::youtube::runtime) async fn shutdown_for_test(
         &self,
         tasks: Tasks<'_>,
+        outer: Option<Instant>,
     ) -> Vec<Error> {
-        self.shutdown(tasks).await
+        self.shutdown(tasks, outer).await
     }
+}
+
+fn phase_end(budget: Duration, outer: Option<Instant>, reserve: Duration) -> Instant {
+    let now = Instant::now();
+    let own = now + budget;
+    outer.map_or(own, |outer| {
+        own.min(now + outer.saturating_duration_since(now).saturating_sub(reserve))
+    })
 }
 
 async fn join_producers(tasks: &mut Tasks<'_>, deadline: Instant) -> Vec<Error> {

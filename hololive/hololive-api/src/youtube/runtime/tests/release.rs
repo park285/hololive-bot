@@ -178,9 +178,45 @@ async fn shutdown_gives_release_a_fresh_budget_after_slow_producer_join() {
     tasks.spawn_worker_for_test(tokio::time::sleep(delay));
     harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
     let started_at = Instant::now();
-    let failures = harness.supervisor.shutdown_for_test(tasks).await;
+    let failures = harness.supervisor.shutdown_for_test(tasks, None).await;
     assert!(failures.is_empty(), "{failures:?}");
     assert!(started_at.elapsed() >= delay);
+    assert_eq!(retries.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_fits_every_phase_inside_the_process_deadline() {
+    let mut config = fake_config();
+    config.live_end_finalizer.enabled = false;
+    config.transaction_timeout = Duration::from_millis(25);
+    config.shutdown_timeout = Duration::from_millis(100);
+    let retries = Arc::new(AtomicUsize::new(0));
+    let fake = Fake {
+        retry: counted_any(&retries),
+        ..Fake::default()
+    };
+    let harness = harness_with(fake, config);
+    let mut tasks = super::super::supervisor::lifecycle::Tasks::default();
+    tasks.spawn_worker_for_test(std::future::pending());
+    tasks.spawn_claim_for_test(std::future::pending());
+    harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
+    let outer = Duration::from_millis(60);
+    let started_at = Instant::now();
+    let failures = harness
+        .supervisor
+        .shutdown_for_test(tasks, Some(Instant::now() + outer))
+        .await;
+    assert!(started_at.elapsed() <= outer, "{:?}", started_at.elapsed());
+    assert!(
+        matches!(
+            failures.as_slice(),
+            [
+                Error::Join("youtube workers"),
+                Error::Join("youtube claim producer")
+            ]
+        ),
+        "{failures:?}"
+    );
     assert_eq!(retries.load(Ordering::SeqCst), 1);
 }
 
@@ -236,7 +272,7 @@ async fn shutdown_releases_in_flight_even_when_claim_producer_times_out() {
     let mut tasks = super::super::supervisor::lifecycle::Tasks::default();
     tasks.spawn_claim_for_test(std::future::pending());
     harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
-    let failures = harness.supervisor.shutdown_for_test(tasks).await;
+    let failures = harness.supervisor.shutdown_for_test(tasks, None).await;
     assert!(
         matches!(failures.as_slice(), [Error::Join("youtube claim producer")]),
         "{failures:?}"

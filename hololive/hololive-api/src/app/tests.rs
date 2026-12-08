@@ -2,8 +2,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::failure::Failure;
-use hololive_shared::lifecycle::{self, Options};
+use std::future::Future;
+use std::pin::Pin;
+
+use hololive_shared::failure::{Failure, render};
+use hololive_shared::lifecycle::{Reporter, ShutdownReport};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 use workercontract::{
     Counters, QueueScope, QueueSnapshot, QueueTarget, QueueValues, Registration, SampleTime, Totals,
 };
@@ -12,7 +18,7 @@ use crate::admin::runtime::CardDataChange;
 use crate::config::{
     RuntimeConfig, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX, WORKER_SOURCE_OBSERVATION,
 };
-use crate::youtube::runtime::config::PoolBounds;
+use crate::youtube::runtime::{self as youtube_runtime, config::PoolBounds};
 
 use super::infra::youtube_postgres_settings;
 use super::planes::{spawn_youtube, stop_planes};
@@ -76,68 +82,141 @@ fn card_data_change_routing_matches_all_branches() {
     assert_eq!(state.schedule_members, vec![11]);
 }
 
-type Events = Arc<Mutex<Vec<&'static str>>>;
-
-fn record(events: &Events, name: &'static str) {
-    events
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(name);
-}
-
-async fn recorded_stop(events: Events, name: &'static str) -> Result<(), Failure> {
+async fn stop_with_youtube(
+    run: impl FnOnce(youtube_runtime::Stop) -> BoxedYouTube + Send + 'static,
+    bot: impl Future<Output = ShutdownReport>,
+    deadline: Duration,
+) -> (ShutdownReport, mpsc::Receiver<Failure>) {
+    let (reporter, reports) = Reporter::channel();
+    let youtube = spawn_youtube(run, reporter);
     tokio::task::yield_now().await;
-    record(&events, name);
-    Ok(())
-}
-
-#[tokio::test]
-async fn lifecycle_shutdown_stops_bot_then_admin_before_youtube() {
-    let events: Events = Arc::default();
-    let running = Arc::new(Mutex::new(None));
-    let started = Arc::clone(&running);
-    let youtube_events = Arc::clone(&events);
-    let stop_events = Arc::clone(&events);
-    let outcome = lifecycle::run_until(
-        Options {
-            shutdown_timeout: Duration::from_secs(5),
-            start: move |_root, reporter| {
-                let youtube = spawn_youtube(
-                    move |cancel| async move {
-                        cancel.cancelled().await;
-                        record(&youtube_events, "youtube");
-                        Ok(())
-                    },
-                    reporter,
-                );
-                *started.lock().unwrap_or_else(PoisonError::into_inner) = Some(youtube);
-            },
-            on_signal: |_| {},
-            shutdown: move |deadline| async move {
-                let youtube = running
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take()
-                    .expect("youtube started");
-                let errors = stop_planes(
-                    recorded_stop(Arc::clone(&stop_events), "bot"),
-                    recorded_stop(Arc::clone(&stop_events), "admin"),
-                    youtube,
-                    deadline,
-                )
-                .await;
-                Failure::join(errors).map_or(Ok(()), Err)
-            },
-        },
-        async { "test" },
+    let report = stop_planes(
+        bot,
+        std::future::ready(ShutdownReport::joined()),
+        youtube,
+        Instant::now() + deadline,
     )
     .await;
-    outcome.expect("clean shutdown");
-    let stopped = events
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    assert_eq!(stopped, ["bot", "admin", "youtube"]);
+    (report, reports)
+}
+
+type BoxedYouTube = Pin<Box<dyn Future<Output = Result<(), youtube_runtime::Error>> + Send>>;
+
+fn stops_cleanly(stop: youtube_runtime::Stop) -> BoxedYouTube {
+    Box::pin(async move {
+        stop.stopped().await;
+        Ok(())
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_signals_every_plane_before_waiting_for_any() {
+    let youtube_stopped = CancellationToken::new();
+    let seen = youtube_stopped.clone();
+    let bot_waits_for_youtube = async move {
+        youtube_stopped.cancelled().await;
+        ShutdownReport::joined()
+    };
+    let (report, _) = stop_with_youtube(
+        move |stop| {
+            Box::pin(async move {
+                stop.stopped().await;
+                seen.cancel();
+                Ok(())
+            })
+        },
+        bot_waits_for_youtube,
+        Duration::from_secs(5),
+    )
+    .await;
+    assert!(report.joined);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_plane_that_has_not_joined_keeps_the_report_unjoined_but_errors_alone_do_not() {
+    for (bot_joined, want_joined) in [(true, true), (false, false)] {
+        let bot = std::future::ready(ShutdownReport {
+            joined: bot_joined,
+            errors: vec![Failure::new("close bot durable store")],
+        });
+        let (report, _) = stop_with_youtube(stops_cleanly, bot, Duration::from_secs(5)).await;
+        assert_eq!(report.joined, want_joined);
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_youtube_plane_that_ignores_stop_is_aborted_at_the_deadline() {
+    let alive = Arc::new(());
+    let held = Arc::clone(&alive);
+    let (report, _) = stop_with_youtube(
+        move |_| {
+            Box::pin(async move {
+                std::future::pending::<()>().await;
+                drop(held);
+                Ok(())
+            })
+        },
+        std::future::ready(ShutdownReport::joined()),
+        Duration::from_secs(1),
+    )
+    .await;
+    assert_eq!(
+        Arc::strong_count(&alive),
+        1,
+        "the aborted task released its resources"
+    );
+    assert!(report.joined);
+    let [error] = report.errors.as_slice() else {
+        panic!("{:?}", report.errors);
+    };
+    assert!(
+        render(error).contains("deadline exceeded"),
+        "{}",
+        render(error)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn youtube_shutdown_failures_reach_the_shutdown_report() {
+    let (report, _) = stop_with_youtube(
+        |stop| {
+            Box::pin(async move {
+                stop.stopped().await;
+                Err(youtube_runtime::Error::Join("youtube workers"))
+            })
+        },
+        std::future::ready(ShutdownReport::joined()),
+        Duration::from_secs(5),
+    )
+    .await;
+    assert!(report.joined);
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_youtube_plane_that_returns_before_shutdown_is_reported() {
+    let (reporter, mut reports) = Reporter::channel();
+    let youtube = spawn_youtube(|_| async { Ok(()) }, reporter);
+    let failure = reports.recv().await.expect("reported");
+    assert!(
+        render(&failure).contains("before shutdown"),
+        "{}",
+        render(&failure)
+    );
+    let report = stop_planes(
+        std::future::ready(ShutdownReport::joined()),
+        std::future::ready(ShutdownReport::joined()),
+        youtube,
+        Instant::now() + Duration::from_secs(1),
+    )
+    .await;
+    assert!(
+        report.joined && report.errors.is_empty(),
+        "{:?}",
+        report.errors
+    );
 }
 
 #[test]
