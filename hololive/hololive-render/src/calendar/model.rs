@@ -199,7 +199,7 @@ fn sample_hue(px: [u32; 4], rad: f64) -> Option<(f64, f64)> {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "Go int(h/10) of a hue already in [0, 360)"
+    reason = "hue is already in [0, 360), so h / 10 truncates to a bucket index below 36"
 )]
 const fn bucket(h: f64) -> usize {
     (h / 10.0) as usize % 36

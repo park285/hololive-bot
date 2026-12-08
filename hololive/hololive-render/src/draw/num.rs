@@ -1,6 +1,6 @@
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "Go int(f) truncates toward zero and every caller passes pixel-scale values"
+    reason = "truncation toward zero is intended and every caller passes pixel-scale values"
 )]
 pub const fn trunc(x: f64) -> i32 {
     x as i32
@@ -21,7 +21,7 @@ pub const fn round(x: f64) -> i32 {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "Go uint8(f) conversion of values already clamped to the byte range"
+    reason = "callers clamp values to the byte range before converting"
 )]
 pub const fn byte(x: f64) -> u8 {
     x as u8
@@ -37,7 +37,7 @@ pub const fn float(n: usize) -> f64 {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "device coordinates handed to tiny-skia fit in f32 like Go's float32 rasterizer input"
+    reason = "device coordinates handed to tiny-skia fit in f32"
 )]
 pub const fn narrow(x: f64) -> f32 {
     x as f32

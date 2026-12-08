@@ -1,1 +1,1 @@
-GRANT CONNECT ON DATABASE %s TO %s
+GRANT CONNECT ON DATABASE {{database}} TO {{role}}
