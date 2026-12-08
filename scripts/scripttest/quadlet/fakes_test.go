@@ -81,8 +81,8 @@ case "$1 ${2:-}" in
     case "$4" in
       '{{.Id}}') key=id ;;
       '{{.Os}}/{{.Architecture}}') key=platform ;;
-      *io.hololive-bot.outbox-schema*)
-        if grep -qx 'schema=text-file-v1' "$file"; then echo true; else echo false; fi
+      *io.hololive-bot.outbox-schema*io.hololive-bot.notification-template*)
+        if grep -qx 'schema=text-file-v1' "$file" && grep -qx 'template=minijinja-v1' "$file"; then echo true; else echo false; fi
         exit 0 ;;
       *image.title*) key=title ;;
       *image.revision*) key=revision ;;

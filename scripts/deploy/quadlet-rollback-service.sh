@@ -55,9 +55,10 @@ fi
 python3 "$pair_tool" verify "$service" "$previous"
 previous_image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$previous/pair.json")"
 [[ "$previous_image" =~ ^sha256:[0-9a-f]{64}$ ]] || die "invalid retained image ID"
-compatible="$(podman image inspect --format '{{eq (index .Config.Labels "io.hololive-bot.outbox-schema") "text-file-v1"}}' "$previous_image")" ||
-  die "cannot inspect the retained image's outbox contract"
-[[ "$compatible" == true ]] || die "retained image does not declare the text-file-v1 outbox contract; recovery pair retained"
+compatible="$(podman image inspect --format '{{and (eq (index .Config.Labels "io.hololive-bot.outbox-schema") "text-file-v1") (eq (index .Config.Labels "io.hololive-bot.notification-template") "minijinja-v1")}}' "$previous_image")" ||
+  die "cannot inspect the retained image's outbox and template contracts"
+[[ "$compatible" == true ]] ||
+  die "retained image does not declare the text-file-v1 outbox and minijinja-v1 template contracts; recovery pair retained"
 python3 "$pair_tool" check "$service" "$previous"
 overlay="$previous/50-worker-profile.conf"
 if [[ "${release##*/}" == "$service-v2-"* ]]; then

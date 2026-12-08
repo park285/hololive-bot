@@ -22,6 +22,7 @@
   - 관리 API의 X 세션 revision 오류 응답을 503에서 400으로 바꿨고, 별칭 변경도 로스터 갱신을 알립니다.
   - `hololive-youtube-po` broker가 종료 중 두 번째 시그널을 받아도 직접 bind한 socket 파일을 지운 뒤 종료합니다.
   - 주간 일정 포스터 대상 상한을 20개에서 60개로 올려 DEV_IS·아소비대를 포함한 JP 멤버 전체를 담을 수 있게 했습니다.
+  - `quadlet-rollback-service.sh`는 이전 image에 `io.hololive-bot.notification-template="minijinja-v1"` 라벨이 없으면 롤백을 거부합니다. migration 018 이후 Go image는 알림 템플릿을 해석하지 못하므로 Rust 전환 뒤 Go로의 롤백은 막히고 fix-forward만 남습니다.
   - collector가 lease 갱신이 밀려난 뒤에도 수집을 끝낸 시도를 Go와 같이 `result="success"`로 셉니다.
   - `db-migrate --configure-login-roles`가 반복 횟수 10만~1000만의 SCRAM verifier도 Go와 같이 비교합니다.
   - `:<port>` 형식의 listen 주소는 IPv6를 쓸 수 없는 호스트에서 Go와 같이 IPv4 전체 주소로 엽니다.
@@ -41,7 +42,7 @@
   - 문서의 Go 경로·명령·계약 서술을 Rust 코드 기준으로 고쳤고(알람 오류 코드는 400 `invalid_request`·503 `alarm_store_unavailable`), Rust에 없는 member cache 런북을 지웠습니다.
   - migration `018`·`019`를 `manifest.txt`에 등록했습니다. 컷오버 때 `hololive-db-migrate`가 둘을 적용하며, `018`은 운영 템플릿 본문이 출시된 Go 본문과 하나라도 다르면 전체를 롤백합니다. 이미지 배포와 컷오버는 별도 승인 범위입니다. Fallback delta: none.
 
-- **Rust 캐시·singleflight·세대 펜스를 공용 `iris-shared-cache` `0.1.0`으로 통합 및 최적화:** `hololive-render`(`draw/text.rs`), `hololive-shared`(`kakaoroom.rs`, `template/store.rs`), `hololive-api`(`bot/render/{cache,calendar,calendar/flight,generation,schedule,schedule/flight,variant}.rs`, `bot/thumbnails.rs`, `bot/thumbnails/cache.rs`)의 수동 LRU·O(n) 축출·단일 쓰기 락 캐시·singleflight·세대 커밋 펜스를 `SieveCache`·`ConcurrentSieveCache`·`SingleFlight`·`Generations`로 통합했습니다. 운영 `hololive-api`·`hololive-alarm-worker`는 아직 Go 바이너리라 운영 동작은 바뀌지 않습니다. migration이 없습니다. Fallback delta: none.
+- **Rust 캐시·singleflight·세대 펜스를 공용 `iris-shared-cache` `0.1.0`으로 통합 및 최적화:** `hololive-render`(`draw/text.rs`), `hololive-shared`(`kakaoroom.rs`, `template/store.rs`), `hololive-api`(`bot/render/{cache,calendar,calendar/flight,generation,schedule,schedule/flight,variant}.rs`, `bot/thumbnails.rs`, `bot/thumbnails/cache.rs`)의 수동 LRU·O(n) 축출·단일 쓰기 락 캐시·singleflight·세대 커밋 펜스를 `SieveCache`·`ConcurrentSieveCache`·`SingleFlight`·`Generations`로 통합했습니다. migration이 없습니다. Fallback delta: none.
 - **크레이트 의존성(`iris-shared-h3`·`iris-shared-healthprobe`·`iris-client-rs` `0.3.0`, `iris-shared-logging` `0.2.1`) 동기화 및 적대적 리뷰 결함 수정:**
   - `hololive-alarm-worker` 원장의 `quarantine_stale_sending.sql` 단위/전원 잠금·stale 재검사, `claim_due.sql` 혼합 상태 단위 차단, `handoff_claim_due.sql` 0건 `'sent'` 단위 종결(`chk_alarm_send_unit_handoff_shape` 보존), `mark_sent.sql`/`repository_terminal_*.sql` all-or-nothing 검증, `release_leased`·`prepare_request`·`begin_request`의 `unique_ids` 중복 차단을 적용했습니다.
   - `hololive-api` YouTube retention의 `RetentionBudget`·`Error::Stopping { partial }`·`Tick::windows` 협조적 취소, `acquire_slot` 취소 시 `slot_wait` 메트릭 무조건 기록, `Fault::Stopping` 시 기존 `retention_failed` 보존을 반영하고, `hololive-collector` `RunOutcome::CallbackCompleted => None`을 정리했습니다.

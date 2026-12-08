@@ -194,7 +194,7 @@ curl -s --config <(printf 'header "X-API-Key: %s"\n' "$(sudo podman exec hololiv
 ```
 
 - pprof 리스너는 없습니다. 바이너리는 `HOLOLIVE_PPROF_ADDR`가 설정되면 `--check-config` 단계에서 기동을 거부합니다.
-- Rust `hololive-api`: `:30091/metrics`(`X-API-Key` 필수) 하나가 프로세스 전체 노출 묶음이며 bot·admin·YouTube plane 지표가 모두 여기에 나옵니다(`src/app/planes.rs`). pprof는 없습니다. 메모리는 `process_resident_memory_bytes`와 `podman stats`로, CPU는 `process_cpu_seconds_total` 증가율로 봅니다. 경보·대시보드는 이 두 계열을 조회합니다.
+- Rust `hololive-api`: `:30091/metrics`(`X-API-Key` 필수) 하나가 프로세스 전체 노출 묶음이며 bot·admin·YouTube plane 지표가 모두 여기에 나옵니다(`src/app/planes.rs`). pprof는 없습니다. 메모리는 `process_resident_memory_bytes`와 `podman stats`로, CPU는 `process_cpu_seconds_total` 증가율로 봅니다. Iris Console 보드의 hololive 메모리·goroutine 패널은 아직 `go_*` 계열을 조회하므로 전환 뒤 비어 있습니다.
 
 ### DB pool·YouTube plane DB 슬롯 지표
 

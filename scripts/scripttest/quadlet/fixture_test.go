@@ -157,7 +157,7 @@ func newCase(t *testing.T, service string, withDropin bool, apiRevision string) 
 	}
 
 	c.addImage(t, "previous-image", zeros(8), service, revision)
-	appendText(t, c.at("state/images/sha256_"+zeros(8)), "schema=text-file-v1\n")
+	appendText(t, c.at("state/images/sha256_"+zeros(8)), "schema=text-file-v1\ntemplate=minijinja-v1\n")
 	c.addImage(t, apiCandidate, apiHex, api, apiRevision)
 	c.addImage(t, workerImage, workerHex, worker, revision)
 

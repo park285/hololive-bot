@@ -63,7 +63,7 @@
 
 - [build-hololive-api.sh](../../../scripts/build/build-hololive-api.sh): `cargo auditable build --locked --release` 기반으로 기본 기능 바이너리 4종(`hololive-api`, `hololive-api-healthcheck` → `./bin/healthcheck`, `source-observation-replay-epoch`, `bot-durable-admin`)과 `--features deployment-only --bin db-migrate`를 빌드합니다. `.hololive.cargo-lock`·`.hololive.bin` ELF 섹션을 추가하고 GLIBC `<= 2.39` 상한을 강제하며 `manifest.json`(schema v2)과 `sha256sums.txt`를 생성합니다.
 - [check-hololive-api-artifact.sh](../../../scripts/build/check-hololive-api-artifact.sh): 5개 실행 파일 존재, ELF 머신·커스텀 섹션, GLIBC `<= --glibc-max`, `manifest.json`, `sha256sums.txt` 무결성을 검증합니다.
-- [Dockerfile](../../../hololive/hololive-api/Dockerfile) 및 [Dockerfile.dockerignore](../../../hololive/hololive-api/Dockerfile.dockerignore): `rust:1.100.1-slim-trixie` 빌더와 `gcr.io/distroless/cc-debian13` 런타임 루트를 조합한 `FROM scratch` 최종 이미지(`USER 1000:1000`, `io.hololive-bot.outbox-schema="text-file-v1"`, `HEALTHCHECK`, `ENTRYPOINT ["./bin/hololive-api"]`)로 전환했습니다.
+- [Dockerfile](../../../hololive/hololive-api/Dockerfile) 및 [Dockerfile.dockerignore](../../../hololive/hololive-api/Dockerfile.dockerignore): `rust:1.100.1-slim-trixie` 빌더와 `gcr.io/distroless/cc-debian13` 런타임 루트를 조합한 `FROM scratch` 최종 이미지(`USER 1000:1000`, `io.hololive-bot.outbox-schema="text-file-v1"`, `io.hololive-bot.notification-template="minijinja-v1"`, `HEALTHCHECK`, `ENTRYPOINT ["./bin/hololive-api"]`)로 전환했습니다.
 
 ## 5. 검증 결과 및 남은 작업 체크리스트
 

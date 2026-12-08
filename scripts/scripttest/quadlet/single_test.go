@@ -466,18 +466,20 @@ func TestLegacyReleaseRestoresOnlyWithItsOverlay(t *testing.T) {
 
 	image := c.state("images/sha256_" + zeros(8))
 
-	for _, contract := range []string{"absent", "incompatible"} {
+	for contract, labels := range map[string]string{
+		"absent":       "",
+		"incompatible": "schema=other\ntemplate=minijinja-v1\n",
+		"go-template":  "schema=text-file-v1\n",
+	} {
 		var kept strings.Builder
 
 		for line := range strings.Lines(harness.Read(t, image)) {
-			if !strings.HasPrefix(line, "schema=") {
+			if !strings.HasPrefix(line, "schema=") && !strings.HasPrefix(line, "template=") {
 				kept.WriteString(line)
 			}
 		}
 
-		if contract == "incompatible" {
-			kept.WriteString("schema=other\n")
-		}
+		kept.WriteString(labels)
 
 		put(t, image, kept.String())
 
