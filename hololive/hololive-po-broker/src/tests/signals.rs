@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "signal tests start child processes"
+)]
+
 use std::io::{self, Read};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;

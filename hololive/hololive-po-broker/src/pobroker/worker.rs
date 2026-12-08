@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "the broker starts the PO sandbox process"
+)]
+
 use std::collections::VecDeque;
 use std::io;
 use std::os::unix::process::ExitStatusExt;

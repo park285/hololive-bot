@@ -45,21 +45,6 @@ check_golangci_lint() {
     )
 }
 
-build_rust_artifact() {
-    local service="$1" out revision version status=0
-    out="$(mktemp -d)"
-    revision="$(git -C "${ROOT_DIR}" rev-parse --verify 'HEAD^{commit}')"
-    version="${HOLO_BOT_VERSION:-$(git -C "${ROOT_DIR}" rev-parse --short=12 HEAD)}"
-    sh "${ROOT_DIR}/scripts/build/build-${service}.sh" --output-dir "${out}" \
-        --version "${version}" --revision "${revision}" \
-        --target x86_64-unknown-linux-gnu --target-cpu x86-64 &&
-        sh "${ROOT_DIR}/scripts/build/check-${service}-artifact.sh" "${out}" \
-            --version "${version}" --revision "${revision}" \
-            --target x86_64-unknown-linux-gnu --target-cpu x86-64 || status=$?
-    rm -rf "${out}"
-    return "${status}"
-}
-
 run_local_ci() {
     local run_collector_js="$1" run_rust="${2:-true}"
     configure_scripttest_packages
@@ -75,9 +60,9 @@ run_local_ci() {
     if [[ "${run_collector_js}" == true ]]; then
         run_step "collector YouTube.js dependencies" bash scripts/ci/public-pr-collector-helper-install.sh
     fi
-    run_step "collector production build" build_rust_artifact hololive-collector
-    run_step "hololive-api production build" build_rust_artifact hololive-api
-    run_step "alarm-worker production build" build_rust_artifact hololive-alarm-worker
+    run_step "collector production build" bash scripts/ci/check-release-artifact.sh hololive-collector
+    run_step "hololive-api production build" bash scripts/ci/check-release-artifact.sh hololive-api
+    run_step "alarm-worker production build" bash scripts/ci/check-release-artifact.sh hololive-alarm-worker
     run_step "X Spaces helper tests" bash scripts/ci/public-pr-x-spaces-helper-gate.sh
     run_step "PostgreSQL capacity gate" ./scripts/ci/check-postgres-capacity.sh
     if (( ${#SCRIPTTEST_PACKAGES[@]} )); then

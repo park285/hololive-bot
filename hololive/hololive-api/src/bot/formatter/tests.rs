@@ -628,10 +628,8 @@ fn message_verbs_take_arguments_in_order() {
 }
 
 #[test]
-fn truncate_counts_characters_and_fold_ignores_case() {
+fn truncate_counts_characters() {
     assert_eq!(text::truncate("가나다라", 3), "가나다...");
     assert_eq!(text::truncate("가나", 3), "가나");
     assert_eq!(text::truncate("abc", 3), "abc");
-    assert!(text::equal_fold("Kelvin", "\u{212a}elvin"));
-    assert!(!text::equal_fold("ab", "abc"));
 }

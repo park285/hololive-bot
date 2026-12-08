@@ -22,14 +22,14 @@ pub(in crate::youtube::sourceobservation) mod schedule;
 
 pub use livecheck::{TIME_FINALIZATION_FIRST_ATTEMPT_DELAY, TIME_FINALIZATION_NEW_WINDOW};
 
-const GO_ZERO_TIME_BEFORE_EPOCH: Duration = Duration::from_hours(17_259_888);
+const UNSET_CLOCK_BEFORE_EPOCH: Duration = Duration::from_hours(17_259_888);
 
-fn go_zero_time() -> SystemTime {
-    UNIX_EPOCH - GO_ZERO_TIME_BEFORE_EPOCH
+fn stored_unset_clock() -> SystemTime {
+    UNIX_EPOCH - UNSET_CLOCK_BEFORE_EPOCH
 }
 
 fn loaded_clock(stored: SystemTime) -> SystemTime {
-    if stored == go_zero_time() {
+    if stored == stored_unset_clock() {
         UNIX_EPOCH
     } else {
         stored
@@ -38,7 +38,7 @@ fn loaded_clock(stored: SystemTime) -> SystemTime {
 
 fn stored_clock(clock: SystemTime) -> SystemTime {
     if clock == UNIX_EPOCH {
-        go_zero_time()
+        stored_unset_clock()
     } else {
         clock
     }

@@ -117,10 +117,3 @@ pub(super) fn sprintf(format: &str, args: &[Arg<'_>]) -> String {
     }
     out
 }
-
-pub(super) fn equal_fold(left: &str, right: &str) -> bool {
-    left.chars().count() == right.chars().count()
-        && left.chars().zip(right.chars()).all(|(a, b)| {
-            a == b || a.to_lowercase().eq(b.to_lowercase()) || a.to_uppercase().eq(b.to_uppercase())
-        })
-}

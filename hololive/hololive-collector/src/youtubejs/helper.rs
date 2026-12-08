@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "the collector starts the YouTube.js helper process"
+)]
+
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;

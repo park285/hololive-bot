@@ -1,8 +1,3 @@
-#![expect(
-    clippy::disallowed_types,
-    reason = "this runtime owns helper process execution"
-)]
-
 mod health;
 mod listener;
 pub mod pobroker;

@@ -119,19 +119,19 @@ fn sample_entry() -> CalendarEntry {
 }
 
 #[tokio::test]
-async fn cached_calendar_decodes_go_wire_json_and_rejects_unknown_fields() {
+async fn cached_calendar_decodes_a_stored_snapshot_and_rejects_unknown_fields() {
     let key = calendar_entries_cache_key(1, 2026);
     assert_eq!(
         key,
         format!("bot:calendar:entries:v{CALENDAR_ENTRY_CACHE_VERSION}:2026-01")
     );
-    let go_json = r#"{"version":1,"entries":[{"kind":"anniversary","member":{"id":3,"channelId":"UC-3","name":"Suisei","aliases":{"ko":["스이세이"],"ja":null},"isGraduated":false,"units":null,"debutDate":"2018-03-22T00:00:00Z"},"day":22,"ordinal":8}]}"#.as_bytes();
+    let stored = r#"{"version":2,"entries":[{"kind":"anniversary","member":{"id":3,"channelId":"UC-3","name":"Suisei","aliases":{"ko":["스이세이"]},"isGraduated":false,"debutDate":"2018-03-22"},"day":22,"ordinal":8}]}"#.as_bytes();
     let store = Arc::new(MemoryCache::default());
     store
         .map
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(key.clone(), go_json.to_vec());
+        .insert(key.clone(), stored.to_vec());
     let base = Arc::new(StubFinder::ok(Vec::new()));
     let finder = CachedCelebrationFinder::new(
         Arc::clone(&base),
@@ -142,13 +142,13 @@ async fn cached_calendar_decodes_go_wire_json_and_rejects_unknown_fields() {
     let loaded = finder
         .celebrations_in_month(1, 2026)
         .await
-        .expect("from go json");
+        .expect("from stored snapshot");
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].kind, CelebrationKind::Anniversary);
     assert_eq!(loaded[0].member.debut_date, Some(date!(2018 - 03 - 22)));
     assert_eq!(base.calls.load(Ordering::SeqCst), 0);
 
-    let unknown_field = br#"{"version":1,"extra":true,"entries":[]}"#;
+    let unknown_field = br#"{"version":2,"extra":true,"entries":[]}"#;
     store
         .map
         .lock()

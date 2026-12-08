@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_types, reason = "tests start the broker binary")]
+
 mod golden;
 mod health;
 mod listener;

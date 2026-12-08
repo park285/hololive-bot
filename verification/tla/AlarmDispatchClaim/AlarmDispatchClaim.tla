@@ -137,14 +137,16 @@ MarkSent(w) == /\ pc[w] = "sentRequest" /\ unitLock = NoWorker
                /\ version' = [m \in Members |-> version[m] + 1]
                /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
 
-ReleaseLeased(w) == /\ pc[w] = "claimed" /\ \A m \in Members : status[m] = "leased" /\ lockedBy[m] = w
-                    /\ status' = [m \in Members |-> "retry"]
-                    /\ lockedBy' = [m \in Members |-> NoWorker]
-                    /\ expiresAt' = [m \in Members |-> 0]
-                    /\ nextAt' = [m \in Members |-> clock]
-                    /\ version' = [m \in Members |-> version[m] + 1]
+HeldBy(w, m) == status[m] = "leased" /\ (lockedBy[m] = w \/ Mutation = "ReleaseWithoutOwner")
+
+ReleaseLeased(w) == /\ pc[w] = "claimed"
+                    /\ status' = [m \in Members |-> IF HeldBy(w, m) THEN "retry" ELSE status[m]]
+                    /\ lockedBy' = [m \in Members |-> IF HeldBy(w, m) THEN NoWorker ELSE lockedBy[m]]
+                    /\ expiresAt' = [m \in Members |-> IF HeldBy(w, m) THEN 0 ELSE expiresAt[m]]
+                    /\ nextAt' = [m \in Members |-> IF HeldBy(w, m) THEN clock ELSE nextAt[m]]
+                    /\ version' = [m \in Members |-> IF HeldBy(w, m) THEN version[m] + 1 ELSE version[m]]
                     /\ pc' = [pc EXCEPT ![w] = "done"]
-                    /\ invalidRelease' = (\E m \in Members : lockedBy[m] # w \/ status[m] # "leased")
+                    /\ invalidRelease' = (invalidRelease \/ \E m \in Members : HeldBy(w, m) /\ lockedBy[m] # w)
                     /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, claimClock, unitLock,
                                    calls, invalidBegin, invalidSettlement>>
                     /\ UNCHANGED <<snapVersion, futureRetryClaimed>>

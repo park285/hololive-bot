@@ -78,6 +78,8 @@ LABEL org.opencontainers.image.title="hololive-collector" \
 ENV TZ=Asia/Seoul \
     USER=app \
     HOME=/tmp \
+    HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/iris-ca.pem \
+    HEALTHCHECK_SERVER_NAME=127.0.0.1 \
     YOUTUBEJS_NODE=/usr/local/bin/node \
     YOUTUBEJS_SCRIPT=/app/youtubejs/src/server.mjs
 

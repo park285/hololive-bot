@@ -48,7 +48,6 @@
 !scripts/build/build-rust-artifact.sh
 !scripts/build/build-hololive-api.sh
 
-**/*.go
 **/testdata/
 **/tests/
 **/*.md

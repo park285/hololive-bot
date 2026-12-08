@@ -28,6 +28,7 @@ jobs:
       helpers: ${{ steps.detect.outputs.helpers }}
       rust_packages: ${{ steps.detect.outputs.rust_packages }}
       script_tests: ${{ steps.detect.outputs.script_tests }}
+      artifacts: ${{ steps.detect.outputs.artifacts }}
     defaults:
       run:
         shell: bash
@@ -52,6 +53,7 @@ jobs:
             echo "helpers=true" >> "${GITHUB_OUTPUT}"
             echo "rust_packages=all" >> "${GITHUB_OUTPUT}"
             echo "script_tests=true" >> "${GITHUB_OUTPUT}"
+            echo 'artifacts=["hololive-api","hololive-alarm-worker","hololive-collector"]' >> "${GITHUB_OUTPUT}"
             exit 0
           }
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
@@ -70,6 +72,7 @@ jobs:
             echo "helpers=false" >> "${GITHUB_OUTPUT}"
             echo "rust_packages=none" >> "${GITHUB_OUTPUT}"
             echo "script_tests=false" >> "${GITHUB_OUTPUT}"
+            echo "artifacts=[]" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
@@ -77,6 +80,7 @@ jobs:
           helpers=false
           script_tests=false
           rust_all=false
+          artifacts_all=false
           declare -A rust_set=()
 
           for path in "${changed[@]}"; do
@@ -98,6 +102,12 @@ jobs:
             fi
             if [[ "${path}" == scripts/ci/public-pr-collector-helper-install.sh || "${path}" == hololive/hololive-collector/youtubejs/* || "${path}" == hololive/hololive-collector/eventgrade/* ]]; then
               helpers=true
+            fi
+            if [[ "${path}" == scripts/ci/public-pr-x-spaces-helper-*.sh || "${path}" == hololive/hololive-alarm-worker/xspaces/* ]]; then
+              helpers=true
+            fi
+            if [[ "${path}" == scripts/build/* || "${path}" == scripts/ci/check-release-artifact.sh || "${path}" == scripts/deploy/ap-hosts/* ]]; then
+              artifacts_all=true
             fi
             case "${path}" in
               hololive/hololive-process/*|hololive/hololive-dbtest/*)
@@ -129,6 +139,7 @@ jobs:
                 ;;
               hololive/hololive-collector/*)
                 rust_set[hololive-collector]=1
+                rust_set[hololive-api]=1
                 formal=true
                 ;;
               hololive/*)
@@ -150,6 +161,13 @@ jobs:
           echo "helpers=${helpers}" >> "${GITHUB_OUTPUT}"
           echo "rust_packages=${rust_out}" >> "${GITHUB_OUTPUT}"
           echo "script_tests=${script_tests}" >> "${GITHUB_OUTPUT}"
+          artifacts=()
+          for service in hololive-api hololive-alarm-worker hololive-collector; do
+            if [[ "${rust_all}" == true || "${artifacts_all}" == true || -n "${rust_set[${service}]:-}" ]]; then
+              artifacts+=("\"${service}\"")
+            fi
+          done
+          echo "artifacts=[$(IFS=,; echo "${artifacts[*]}")]" >> "${GITHUB_OUTPUT}"
 
   lint-formal:
     name: lint-formal
@@ -182,6 +200,12 @@ jobs:
       - name: Formal verification
         if: ${{ needs.changes.outputs.formal == 'true' }}
         run: bash scripts/ci/verify-tools.sh formal
+
+      - name: Architecture gates
+        run: bash scripts/architecture/ci-boundary-gate.sh
+
+      - name: PostgreSQL capacity gate
+        run: bash scripts/ci/check-postgres-capacity.sh
 
   helpers:
     name: helpers
@@ -220,6 +244,10 @@ jobs:
         timeout-minutes: 5
         working-directory: hololive/hololive-collector/eventgrade
         run: npm test
+
+      - name: X Spaces helper tests
+        timeout-minutes: 5
+        run: bash scripts/ci/public-pr-x-spaces-helper-gate.sh
 
   script-tests:
     name: script-tests
@@ -315,10 +343,44 @@ jobs:
           RUST_GATE_PACKAGES: ${{ needs.changes.outputs.rust_packages }}
         run: bash scripts/ci/rust-gate.sh
 
+  artifacts:
+    name: artifacts (${{ matrix.service }})
+    needs: [changes]
+    if: ${{ needs.changes.outputs.artifacts != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.artifacts) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout hololive-bot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Python for the artifact check
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: .python-version
+
+      - name: Provision release build prerequisites
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.13.13
+          bash scripts/ci/python-runner.sh --print-interpreter
+          rustup toolchain install
+
+      - name: Release artifact build and check
+        run: bash scripts/ci/check-release-artifact.sh "${{ matrix.service }}"
+
   fast-gate:
     name: fast-gate
     if: always()
-    needs: [changes, lint-formal, helpers, script-tests, rust]
+    needs: [changes, lint-formal, helpers, script-tests, rust, artifacts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -329,9 +391,11 @@ jobs:
           HELPERS_RESULT: ${{ needs.helpers.result }}
           SCRIPT_TESTS_RESULT: ${{ needs.script-tests.result }}
           RUST_RESULT: ${{ needs.rust.result }}
+          ARTIFACTS_RESULT: ${{ needs.artifacts.result }}
         run: |
           test "${CHANGES_RESULT}" = "success"
           test "${LINT_FORMAL_RESULT}" = "success"
           test "${HELPERS_RESULT}" = "success" -o "${HELPERS_RESULT}" = "skipped"
           test "${SCRIPT_TESTS_RESULT}" = "success" -o "${SCRIPT_TESTS_RESULT}" = "skipped"
           test "${RUST_RESULT}" = "success" -o "${RUST_RESULT}" = "skipped"
+          test "${ARTIFACTS_RESULT}" = "success" -o "${ARTIFACTS_RESULT}" = "skipped"

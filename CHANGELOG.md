@@ -7,6 +7,9 @@
 ## 미출시
 
 - **Rust `hololive-api`·`hololive-alarm-worker` 빅뱅 컷오버 준비(구현·패키징 완료, 컷오버 전):**
+  - 원격 CI에 서비스별 릴리스 산출물 job(`artifacts`)과 X Spaces 헬퍼 시험, 아키텍처·PostgreSQL 용량 게이트를 더했고, collector 변경은 `hololive-api` 시험도 실행합니다.
+  - 기념일 캐시는 Go 직렬화 호환을 걷어 내고 키를 `bot:calendar:entries:v2:*`로 올렸습니다. 컷오버 뒤 `v1` 키는 읽지 않고 TTL로 사라집니다.
+  - collector 이미지에 H3 health check 기본값(`HEALTHCHECK_CA_CERT_FILE`·`HEALTHCHECK_SERVER_NAME`)을 넣었고, `.env.example`의 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`을 CA 번들 경로로 고쳤습니다.
   - 세 서비스 산출물을 `scripts/build/build-rust-artifact.sh`·`check-rust-artifact.sh`와 서비스별 래퍼로 만들고 검사하며, `hololive-alarm-worker` Dockerfile을 Rust 산출물 이미지로 바꿨습니다. quadlet은 H3 신뢰를 CA 번들(`iris-ca.pem`)로 받습니다.
   - 알람 워커: 사전 알림 시각이 채널 점검 사이에 끼면 늦거나 빠지던 문제, 묶음 요청의 멤버 하나가 만료되면 나머지가 같이 묶여 못 나가던 문제, fan-out 뒤 일시 중지된 방으로 YouTube 알림을 보내던 문제, 기념일 실행 실패 뒤 다음 날까지 재시도하지 않던 문제(같은 KST 날짜 안 5분 재시도), 평년 2월 29일 생일·데뷔일 누락(2월 28일 축하), 조회 간격보다 오래된 X 스페이스 시작을 버리던 문제, 취소된 전송의 Valkey 선점 미해제를 고쳤습니다. 공식 일정에서 행을 버리면 `PARTIAL`로 발행하고, 번역·Vertex 실패는 재시도합니다.
   - 어드민 API: 없는 멤버 변경은 500 대신 404 `{"error":"member not found"}`, 생성 시 별칭도 추가 때와 같이 정규화, 클라이언트가 연결을 끊어도 시작된 변경은 커밋 뒤 캐시 무효화·워커 반영까지 마칩니다. ACL 첫 적재는 한 트랜잭션입니다. 리다이렉트는 상태와 `Location`만 보내고 HTML 본문을 보내지 않으며, JSON 응답은 `<`·`>`·`&`를 이스케이프하지 않습니다.

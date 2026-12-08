@@ -46,7 +46,6 @@
 !scripts/build/build-rust-artifact.sh
 !scripts/build/build-hololive-collector.sh
 
-**/*.go
 **/*.test.mjs
 **/node_modules/
 **/testdata/

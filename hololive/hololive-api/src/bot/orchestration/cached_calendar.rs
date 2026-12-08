@@ -9,13 +9,12 @@ use hololive_shared::panicguard;
 use hololive_shared::privacylog;
 use hololive_shared::valkey::{Error as ValkeyError, Valkey};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
-use time::format_description::well_known::Rfc3339;
-use time::{Date, Month, OffsetDateTime};
+use time::{Date, Month};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use crate::bot::handlers::CelebrationFinder;
 
-pub const CALENDAR_ENTRY_CACHE_VERSION: i32 = 1;
+pub const CALENDAR_ENTRY_CACHE_VERSION: i32 = 2;
 pub const CALENDAR_ENTRY_CACHE_MAX_BYTES: usize = 2 << 20;
 const CALENDAR_LOAD_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_IDLE_KEY_STATES: usize = 256;
@@ -454,7 +453,7 @@ fn share_member_error(error: Arc<member::Error>) -> member::Error {
 #[serde(deny_unknown_fields)]
 struct SnapshotDto {
     version: i32,
-    #[serde(default, deserialize_with = "deserialize_nullable_vec")]
+    #[serde(default)]
     entries: Vec<EntryDto>,
 }
 
@@ -535,11 +534,7 @@ struct MemberDto {
     is_graduated: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     photo: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        deserialize_with = "deserialize_nullable_vec"
-    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     units: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     official_url: String,
@@ -547,28 +542,24 @@ struct MemberDto {
     org: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     suborg: String,
-    #[serde(
-        rename = "sync_source",
-        default,
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     sync_source: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     chzzk_channel_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     twitch_user_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    birthday: Option<Rfc3339Date>,
+    birthday: Option<PlainDate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    debut_date: Option<Rfc3339Date>,
+    debut_date: Option<PlainDate>,
 }
 
-struct Rfc3339Date(Date);
+struct PlainDate(Date);
 
-impl Serialize for Rfc3339Date {
+impl Serialize for PlainDate {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&format!(
-            "{:04}-{:02}-{:02}T00:00:00Z",
+            "{:04}-{:02}-{:02}",
             self.0.year(),
             u8::from(self.0.month()),
             self.0.day()
@@ -576,16 +567,12 @@ impl Serialize for Rfc3339Date {
     }
 }
 
-impl<'de> Deserialize<'de> for Rfc3339Date {
+impl<'de> Deserialize<'de> for PlainDate {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = String::deserialize(deserializer)?;
-        let trimmed = raw.trim();
-        if let Ok(dt) = OffsetDateTime::parse(trimmed, &Rfc3339) {
-            return Ok(Self(dt.date()));
-        }
-        parse_plain_date(trimmed)
+        parse_plain_date(&raw)
             .map(Self)
-            .ok_or_else(|| D::Error::custom(format!("invalid date {trimmed:?}")))
+            .ok_or_else(|| D::Error::custom(format!("invalid date {raw:?}")))
     }
 }
 
@@ -616,8 +603,8 @@ impl MemberDto {
             sync_source: member.sync_source.clone(),
             chzzk_channel_id: member.chzzk_channel_id.clone(),
             twitch_user_id: member.twitch_user_id.clone(),
-            birthday: member.birthday.map(Rfc3339Date),
-            debut_date: member.debut_date.map(Rfc3339Date),
+            birthday: member.birthday.map(PlainDate),
+            debut_date: member.debut_date.map(PlainDate),
         }
     }
 
@@ -653,18 +640,10 @@ impl MemberDto {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AliasesDto {
-    #[serde(default, deserialize_with = "deserialize_nullable_vec")]
+    #[serde(default)]
     ko: Vec<String>,
-    #[serde(default, deserialize_with = "deserialize_nullable_vec")]
+    #[serde(default)]
     ja: Vec<String>,
-}
-
-fn deserialize_nullable_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 fn parse_plain_date(raw: &str) -> Option<Date> {
