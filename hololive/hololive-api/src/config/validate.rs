@@ -23,7 +23,7 @@ impl BotPlaneConfig {
             return Err(Failure::new("IRIS_WEBHOOK_TOKEN is required"));
         }
         self.iris.validate()?;
-        validate_holodex_api_key(&self.holodex.api_key)?;
+        validate_holodex_api_key(self.holodex.api_key.expose())?;
         validate_postgres_ssl_mode(&self.environment, &self.postgres.ssl_mode, "")
             .map_err(|error| Failure::wrap("validate postgres ssl mode", error))?;
         self.holodex.validate().context("validate holodex config")?;

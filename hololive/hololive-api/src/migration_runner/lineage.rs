@@ -3,45 +3,28 @@ use hololive_shared::postgres::{FromSql, Querier, Row, Statement, Tx};
 
 use super::{BoxError, Error, Mode, Outcome, Refusal};
 
-const SEARCH_PATH: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/migration_search_path.sql"
-));
-const LEDGERS_PRESENT: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/migration_ledgers_present.sql"
-));
-const LINEAGE_HEAD: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/lineage_head.sql"
-));
-const WINDOW_STATE: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/migration_window_state.sql"
-));
-const WINDOW_MARKER: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/migration_window_marker.sql"
-));
-const WRITER_DRAIN: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/writer_drain_state.sql"
-));
-pub(super) const EMPTY_DATABASE: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/empty_database.sql"
-));
-const INITIALIZATION_ROLES: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/initialization_roles.sql"
-));
-const ENSURE_CHECKSUMS: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/ensure_migration_checksums.sql"
-));
-const LOCK_LEDGERS: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/lock_migration_ledgers.sql"
-));
-const LEDGER_SNAPSHOT: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/ledger_snapshot.sql"
-));
-const RECORD_CHECKSUM: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/record_migration_checksum.sql"
-));
-const RECORD_APPLICATION: Statement = Statement::asset(include_str!(
-    "../../internal/migrationrunner/queries/record_migration_application.sql"
-));
+const SEARCH_PATH: Statement = Statement::asset(include_str!("queries/migration_search_path.sql"));
+const LEDGERS_PRESENT: Statement =
+    Statement::asset(include_str!("queries/migration_ledgers_present.sql"));
+const LINEAGE_HEAD: Statement = Statement::asset(include_str!("queries/lineage_head.sql"));
+const WINDOW_STATE: Statement =
+    Statement::asset(include_str!("queries/migration_window_state.sql"));
+const WINDOW_MARKER: Statement =
+    Statement::asset(include_str!("queries/migration_window_marker.sql"));
+const WRITER_DRAIN: Statement = Statement::asset(include_str!("queries/writer_drain_state.sql"));
+pub(super) const EMPTY_DATABASE: Statement =
+    Statement::asset(include_str!("queries/empty_database.sql"));
+const INITIALIZATION_ROLES: Statement =
+    Statement::asset(include_str!("queries/initialization_roles.sql"));
+const ENSURE_CHECKSUMS: Statement =
+    Statement::asset(include_str!("queries/ensure_migration_checksums.sql"));
+const LOCK_LEDGERS: Statement =
+    Statement::asset(include_str!("queries/lock_migration_ledgers.sql"));
+const LEDGER_SNAPSHOT: Statement = Statement::asset(include_str!("queries/ledger_snapshot.sql"));
+const RECORD_CHECKSUM: Statement =
+    Statement::asset(include_str!("queries/record_migration_checksum.sql"));
+const RECORD_APPLICATION: Statement =
+    Statement::asset(include_str!("queries/record_migration_application.sql"));
 const LEDGER_TABLE: &str = "public.schema_migrations";
 const EPOCH3_SKIPPED_HISTORY: usize = 31;
 

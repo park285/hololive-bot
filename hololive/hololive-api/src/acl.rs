@@ -168,8 +168,13 @@ impl Acl {
                 total: rooms.len(),
             });
         }
-        let lease = lease(&pool).await?;
-        let state = initial_state(&lease, defaults, &rooms).await?;
+        let mut lease = lease(&pool).await?;
+        let tx = lease
+            .transaction()
+            .await
+            .map_err(db("begin ACL initialization"))?;
+        let state = initial_state(&tx, defaults, &rooms).await?;
+        tx.commit().await.map_err(db("commit ACL initialization"))?;
         drop(lease);
         tracing::info!(
             enabled = state.enabled,
@@ -302,7 +307,7 @@ async fn lease(pool: &Pool) -> Result<Lease, Error> {
 }
 
 async fn initial_state(
-    lease: &Lease,
+    lease: &impl Querier,
     defaults: &Settings,
     rooms: &BTreeSet<String>,
 ) -> Result<State, Error> {
@@ -331,7 +336,7 @@ async fn initial_state(
     Ok(state)
 }
 
-async fn setting(lease: &Lease, key: &str) -> Result<Option<String>, Error> {
+async fn setting(lease: &impl Querier, key: &str) -> Result<Option<String>, Error> {
     let row = lease
         .query_opt(&GET_SETTING, &[&key])
         .await
@@ -344,7 +349,7 @@ async fn setting(lease: &Lease, key: &str) -> Result<Option<String>, Error> {
     .transpose()
 }
 
-async fn load_enabled(lease: &Lease, default: bool) -> Result<(bool, bool), Error> {
+async fn load_enabled(lease: &impl Querier, default: bool) -> Result<(bool, bool), Error> {
     let Some(value) = setting(lease, KEY_ENABLED).await? else {
         let stored = if default { "true" } else { "false" };
         lease
@@ -360,7 +365,7 @@ async fn load_enabled(lease: &Lease, default: bool) -> Result<(bool, bool), Erro
     }
 }
 
-async fn load_mode(lease: &Lease, default: Mode) -> Result<Mode, Error> {
+async fn load_mode(lease: &impl Querier, default: Mode) -> Result<Mode, Error> {
     let Some(value) = setting(lease, KEY_MODE).await? else {
         lease
             .execute(&CREATE_SETTING, &[&KEY_MODE, &default.as_str()])
@@ -371,7 +376,7 @@ async fn load_mode(lease: &Lease, default: Mode) -> Result<Mode, Error> {
     value.parse().map_err(|_| Error::InvalidStoredMode(value))
 }
 
-async fn stored_rooms(lease: &Lease) -> Result<Vec<(String, Mode)>, Error> {
+async fn stored_rooms(lease: &impl Querier) -> Result<Vec<(String, Mode)>, Error> {
     let rows = lease
         .query(&LIST_ROOMS, &[])
         .await

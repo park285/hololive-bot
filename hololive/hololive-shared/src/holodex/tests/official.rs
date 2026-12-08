@@ -180,6 +180,27 @@ async fn response_contract_failures_are_classified_like_go() {
 }
 
 #[tokio::test]
+async fn redirects_are_rejected_without_following_them() {
+    let body = page(&[]);
+    let (server, official) = official(Arc::new(move |_, path| {
+        if path.contains("elsewhere") {
+            json(body.clone())
+        } else {
+            Reply {
+                headers: vec![("location", "/elsewhere".to_owned())],
+                ..Reply::status(StatusCode::FOUND)
+            }
+        }
+    }))
+    .await;
+
+    let error = official.upcoming(24).await.expect_err("302");
+
+    assert_eq!(error.reason(), Reason::Status);
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[tokio::test]
 async fn oversized_bodies_are_rejected() {
     let (_server, official) = official_with(Arc::new(|_, _| json("x".repeat(128))), |config| {
         config.max_response_body_bytes = 32;

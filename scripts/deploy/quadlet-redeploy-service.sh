@@ -525,7 +525,7 @@ require_card_ledger() {
   . "$ROOT_DIR/scripts/deploy/lib/migration-receipts.sh"
   receipts="$(migration_receipts "$ROOT_DIR")" || return 1
   contract="$(migration_target_contract "$ROOT_DIR" "$receipts")" || return 1
-  head_query="$(<"$ROOT_DIR/hololive/hololive-api/internal/migrationrunner/queries/lineage_head.sql")" || return 1
+  head_query="$(<"$ROOT_DIR/hololive/hololive-api/src/migration_runner/queries/lineage_head.sql")" || return 1
   result="$(podman exec -i holo-postgres env 'PGOPTIONS=-c default_transaction_read_only=on -c lock_timeout=3s -c statement_timeout=30s' \
     psql -XqAtw -v ON_ERROR_STOP=1 -h /var/run/postgresql -U postgres_admin -d hololive <<SQL
 BEGIN READ ONLY;

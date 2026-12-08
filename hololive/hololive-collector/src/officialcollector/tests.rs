@@ -2,7 +2,7 @@ use hololive_shared::contracts::sourceobservation::Provider;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use serde::Deserialize;
 
-use super::mapper::video_id;
+use super::mapper::parse_schedule_snapshot;
 use super::{OfficialClient, OfficialRunner};
 use crate::collection::{JobKind, JobRunner};
 use crate::testkit::{Collect, Fixed, check_collect, http_client, run_input};
@@ -14,43 +14,24 @@ const BASE: &str = "https://schedule.hololive.tv";
 #[serde(rename_all = "snake_case")]
 enum Row {
     Collect(Collect),
-    WatchUrl(WatchUrl),
 }
 
-#[derive(Deserialize)]
-struct WatchUrl {
-    input: String,
-    id: String,
-}
-
-fn rows() -> impl Iterator<Item = Row> {
-    GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("golden row"))
+fn rows() -> impl Iterator<Item = Collect> {
+    GOLDEN.lines().map(|line| {
+        let Row::Collect(row) = serde_json::from_str(line).expect("golden row");
+        row
+    })
 }
 
 #[tokio::test]
 async fn collect_results_match_go() {
     let mut checked = 0;
     for row in rows() {
-        let Row::Collect(row) = row else { continue };
         let runner = OfficialRunner::new(Fixed::new(&row.body));
         check_collect(&row, runner.collect(&run_input(runner.job(), 2)).await);
         checked += 1;
     }
     assert_eq!(checked, 19);
-}
-
-#[test]
-fn watch_urls_match_go() {
-    let mut checked = 0;
-    for row in rows() {
-        let Row::WatchUrl(url) = row else { continue };
-        let want = (!url.id.is_empty()).then_some(url.id);
-        assert_eq!(video_id(&url.input), want, "{}", url.input);
-        checked += 1;
-    }
-    assert_eq!(checked, 33);
 }
 
 #[test]
@@ -97,10 +78,8 @@ fn client_rejects_missing_configuration() {
 #[tokio::test]
 async fn reordered_rows_publish_identical_payloads() {
     let body = rows()
-        .find_map(|row| match row {
-            Row::Collect(row) if row.case == "testdata success" => Some(row.body),
-            _ => None,
-        })
+        .find(|row| row.case == "testdata success")
+        .map(|row| row.body)
         .expect("golden case");
     let mut document: serde_json::Value = serde_json::from_str(&body).expect("document");
     document["dateGroupList"][0]["videoList"]
@@ -118,4 +97,20 @@ async fn reordered_rows_publish_identical_payloads() {
         payloads.push(result.output().observations()[0].payload.clone());
     }
     assert_eq!(payloads[0], payloads[1]);
+}
+
+#[test]
+fn rows_hosted_elsewhere_are_skipped_without_counting_as_dropped() {
+    let body = br#"{"dateGroupList":[{"videoList":[
+        {"datetime":"2026/08/14 20:00:00","url":"https://www.youtube.com/watch?v=a1","title":"T","name":"Host"},
+        {"datetime":"2026/08/14 21:00:00","url":"https://www.twitch.tv/host","title":"T","name":"Host"},
+        {"datetime":"2026/08/14 22:00:00","url":"","title":"T","name":"Host"},
+        {"datetime":"bad","url":"https://www.youtube.com/watch?v=a2","title":"T","name":"Host"},
+        {"datetime":"2026/08/14 23:00:00","url":"https://youtu.be/a3","title":"T","name":"Host"}
+    ]}]}"#;
+    let parsed = parse_schedule_snapshot(body).expect("snapshot");
+    assert_eq!(
+        (parsed.snapshot.items.len(), parsed.rows, parsed.dropped),
+        (1, 5, 2)
+    );
 }

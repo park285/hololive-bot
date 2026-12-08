@@ -181,6 +181,11 @@ func (p *poolWindow) assertSourceOnlyRejections(t *testing.T, installed, next st
 	commit(t, protected, "protected-change")
 	e.rejects(t, h, protected, "changed install helper", "unapproved source-only path", "--source-only", installed)
 	p.assertCanary(t)
+
+	lineage := e.clone(t, p.sourceRepo, "repo-source-lineage")
+	appendFile(t, filepath.Join(lineage, "hololive/hololive-api/src/migration_runner/queries/lineage_head.sql"), "\n")
+	commit(t, lineage, "lineage-change")
+	e.rejects(t, h, lineage, "changed migration runner query", "protected source path", "--source-only", installed)
 }
 
 func (p *poolWindow) assertCanary(t *testing.T) {

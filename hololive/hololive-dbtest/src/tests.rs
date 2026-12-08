@@ -3,6 +3,7 @@ mod guard;
 mod lock;
 mod rejection;
 mod replay;
+mod schema;
 mod session;
 mod template;
 

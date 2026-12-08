@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use hololive_shared::exposition::{Families, Gather, Sources};
+use hololive_shared::exposition::{Families, Gather};
 use hololive_shared::httpserver::{Metrics, Router, RuntimeRoutes, Trust};
 use hololive_shared::kakaoroom::DeliveryPauses;
-use hololive_shared::postgres::Pool;
 use hololive_shared::xspaces;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
@@ -67,33 +66,21 @@ pub fn mount_api(input: MountInput<'_>) -> Mount {
     )
 }
 
-pub fn build_metrics(
-    pool: &Pool,
+pub fn metrics_gatherer(
     rate_limit: RateLimit,
     poster_metrics: Option<Arc<PosterMetrics>>,
-) -> Metrics {
-    let mut extra: Vec<Gather> = vec![Arc::new(move |mut families: Families| {
+) -> Gather {
+    Arc::new(move |mut families: Families| {
         let rate_limit = rate_limit.clone();
+        let poster = poster_metrics.clone();
         Box::pin(async move {
             rate_limit.export(&mut families);
+            if let Some(poster) = poster {
+                poster.export(&mut families);
+            }
             families
         })
-    })];
-    if let Some(poster) = poster_metrics {
-        extra.push(Arc::new(move |mut families: Families| {
-            let poster = Arc::clone(&poster);
-            Box::pin(async move {
-                poster.export(&mut families);
-                families
-            })
-        }));
-    }
-    Sources {
-        pools: vec![("admin".to_owned(), pool.clone())],
-        workers: None,
-        extra,
-    }
-    .metrics()
+    })
 }
 
 pub fn build_router(

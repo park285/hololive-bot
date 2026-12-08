@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
@@ -60,34 +59,18 @@ static REGIONS: LazyLock<Regions> = LazyLock::new(|| {
 #[error("extracted row has a time zone that cannot be converted to JST")]
 pub(super) struct UnsupportedZone;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum ZoneError {
-    Unsupported { row: usize, label: String },
+    #[error("convert row {row} zone {:?}", clip(label))]
+    Unsupported {
+        row: usize,
+        label: String,
+        source: UnsupportedZone,
+    },
+    #[error("load time zone {name}")]
     MissingRegion { name: &'static str },
+    #[error("convert row {row}: time {:?} is not H:MM", clip(clock))]
     Clock { row: usize, clock: String },
-}
-
-impl fmt::Display for ZoneError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unsupported { row, label } => {
-                write!(f, "convert row {row} zone {:?}", clip(label))
-            }
-            Self::MissingRegion { name } => write!(f, "load time zone {name}"),
-            Self::Clock { row, clock } => {
-                write!(f, "convert row {row}: time {:?} is not H:MM", clip(clock))
-            }
-        }
-    }
-}
-
-impl std::error::Error for ZoneError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unsupported { .. } => Some(&UnsupportedZone),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -152,6 +135,7 @@ fn zone_at(row: usize, label: &str) -> Result<Zone, ZoneError> {
         Lookup::Unsupported => Err(ZoneError::Unsupported {
             row,
             label: label.to_owned(),
+            source: UnsupportedZone,
         }),
         Lookup::MissingRegion(name) => Err(ZoneError::MissingRegion { name }),
     }

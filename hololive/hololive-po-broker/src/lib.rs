@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "this runtime owns helper process execution"
+)]
+
 mod health;
 mod listener;
 pub mod pobroker;
@@ -215,7 +220,11 @@ pub(crate) fn write_line(stderr: &Stderr, line: &str) {
 fn report_startup_failure(stderr: &Stderr, error: &StartupError) {
     write_line(
         stderr,
-        &format!("po-broker startup_failure={}\n", error.classification()),
+        &format!(
+            "po-broker startup_failure={} cause={:?}\n",
+            error.classification(),
+            error.to_string()
+        ),
     );
 }
 

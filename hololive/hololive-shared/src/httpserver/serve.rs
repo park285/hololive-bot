@@ -27,7 +27,7 @@ const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 const ACCEPT_BACKOFF_FLOOR: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_CEILING: Duration = Duration::from_secs(1);
 pub(super) const MAX_METRICS_CONNECTIONS: usize = 64;
-const DEADLINE_EXCEEDED: &str = "context deadline exceeded";
+const DEADLINE_EXCEEDED: &str = "deadline exceeded";
 
 pub struct Bound {
     h3: Server,
@@ -59,11 +59,6 @@ impl Bound {
         short_link: Option<Router>,
     ) -> Result<Self, Failure> {
         validate_server_transports(server)?;
-        if !server.pprof_addr.trim().is_empty() {
-            return Err(Failure::new(
-                "HOLOLIVE_PPROF_ADDR is not supported by the Rust runtime; unset it",
-            ));
-        }
         let h3 = bind_h3(server)?;
         let h3_addr = h3.local_addr().context("H3 server: local address")?;
         let metrics = bind_optional_tcp("metrics", &server.metrics_addr, || {

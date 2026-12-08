@@ -6,7 +6,7 @@ import { paginate, paginationEnvelopeReserve } from "../../../hololive/hololive-
 
 const outputURL = new URL("./public-titles.json", import.meta.url);
 const videoIDPattern = /^[A-Za-z0-9_-]{11}$/;
-const rules = JSON.parse(await readFile(new URL("../../../hololive/hololive-shared/pkg/domain/mekparkhost/rules.json", import.meta.url), "utf8"));
+const rules = JSON.parse(await readFile(new URL("../../../hololive/hololive-shared/src/mekparkhost/rules.json", import.meta.url), "utf8"));
 const client = await createInnertube({
   fetchImpl: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(20_000) }),
 });

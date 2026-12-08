@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::io::{self, Write};
 
 use hololive_shared::rfc3339;
@@ -7,28 +6,37 @@ use time::{OffsetDateTime, UtcOffset};
 use crate::bot::durability::ManualReviewRow;
 
 const PADDING: usize = 2;
-const HEADER: &str = "id\tclient_request_id\tiris_request_id\tattempts\treplay_grants\tcreated_at\tupdated_at\tlast_error\n";
+const HEADER: [&str; 8] = [
+    "id",
+    "client_request_id",
+    "iris_request_id",
+    "attempts",
+    "replay_grants",
+    "created_at",
+    "updated_at",
+    "last_error",
+];
 
 pub(super) fn write_manual_review_rows(
     out: &mut (dyn Write + Send),
     rows: &[ManualReviewRow],
 ) -> io::Result<()> {
-    let mut text = String::from(HEADER);
-    for row in rows {
-        let _infallible = writeln!(
-            text,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            row.id,
-            row.client_request_id,
-            row.iris_request_id,
-            row.attempts,
-            row.operator_replay_grants,
+    let body = rows.iter().map(|row| {
+        [
+            row.id.to_string(),
+            row.client_request_id.clone(),
+            row.iris_request_id.clone(),
+            row.attempts.to_string(),
+            row.operator_replay_grants.to_string(),
             seconds(row.created_at),
             seconds(row.updated_at),
-            row.last_error
-        );
-    }
-    out.write_all(tabulate(&text).as_bytes())
+            row.last_error.clone(),
+        ]
+    });
+    let table: Vec<[String; 8]> = std::iter::once(HEADER.map(str::to_owned))
+        .chain(body)
+        .collect();
+    out.write_all(tabulate(&table).as_bytes())
 }
 
 fn seconds(at: OffsetDateTime) -> String {
@@ -36,55 +44,23 @@ fn seconds(at: OffsetDateTime) -> String {
     rfc3339::format(utc.replace_nanosecond(0).unwrap_or(utc))
 }
 
-pub(super) fn tabulate(text: &str) -> String {
-    let lines: Vec<Vec<&str>> = text
-        .split('\n')
-        .map(|line| line.split('\t').collect())
-        .collect();
-    let mut out = String::with_capacity(text.len() * 2);
-    let mut widths = Vec::new();
-    format_block(&lines, &mut widths, &mut out);
-    out
-}
-
-fn format_block(lines: &[Vec<&str>], widths: &mut Vec<usize>, out: &mut String) {
-    let column = widths.len();
-    let mut start = 0;
-    let mut this = 0;
-    while this < lines.len() {
-        if column + 1 >= lines[this].len() {
-            this += 1;
-            continue;
+pub(super) fn tabulate<const N: usize>(rows: &[[String; N]]) -> String {
+    let mut widths = [0; N];
+    for row in rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.chars().count());
         }
-        write_lines(&lines[start..this], widths, out, false);
-        start = this;
-        let mut width = 0;
-        while this < lines.len() && column + 1 < lines[this].len() {
-            width = width.max(cell_width(lines[this][column]) + PADDING);
-            this += 1;
-        }
-        widths.push(width);
-        format_block(&lines[start..this], widths, out);
-        widths.pop();
-        start = this;
     }
-    write_lines(&lines[start..], widths, out, column == 0);
-}
-
-fn write_lines(lines: &[Vec<&str>], widths: &[usize], out: &mut String, last_block: bool) {
-    for (index, line) in lines.iter().enumerate() {
-        for (column, cell) in line.iter().enumerate() {
+    let mut out = String::new();
+    for row in rows {
+        for (column, cell) in row.iter().enumerate() {
             out.push_str(cell);
-            if let Some(width) = widths.get(column) {
-                out.extend(std::iter::repeat_n(' ', width - cell_width(cell)));
+            if column + 1 < N {
+                let pad = widths[column] + PADDING - cell.chars().count();
+                out.extend(std::iter::repeat_n(' ', pad));
             }
         }
-        if !(last_block && index + 1 == lines.len()) {
-            out.push('\n');
-        }
+        out.push('\n');
     }
-}
-
-fn cell_width(cell: &str) -> usize {
-    cell.chars().count()
+    out
 }

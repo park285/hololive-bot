@@ -52,7 +52,7 @@ fn respond(video_id: &str, user_agent: &str) -> Reply {
     if user_agent.to_ascii_lowercase().contains(SCRAPER_UA_MARKER) {
         return short_link_reply(StatusCode::FORBIDDEN, None);
     }
-    let location = format!("https://www.youtube.com/watch?v={video_id}");
+    let location = format!("https://youtube.com/watch?v={video_id}");
     short_link_reply(StatusCode::FOUND, Some(&location))
 }
 

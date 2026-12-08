@@ -4,10 +4,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::httpserver::{Extra, Payload, Reply, Route};
+use hololive_shared::httpserver::{Extra, Reply, Route, StreamBody};
 use http::request::Parts;
 use http::{HeaderMap, Method, Request, StatusCode, Version};
-use http_body_util::{Either, Full, Limited};
 use iris_client::webhook::{Admission, BoxError, Handler, Message, MessageAdmitter, PATH_WEBHOOK};
 use tokio::sync::Notify;
 use workercontract::{AdmissionResult, Counters};
@@ -121,44 +120,28 @@ pub fn build_handler(params: HandlerParams<'_>) -> Result<Arc<WebhookHandler>, F
 #[derive(Clone)]
 struct RouteTarget {
     handler: Arc<WebhookHandler>,
-    limit: u64,
     closing: Arc<AtomicBool>,
 }
 
-pub fn extra_route(
-    handler: Arc<WebhookHandler>,
-    max_body_bytes: usize,
-    closing: Arc<AtomicBool>,
-) -> Extra {
-    let limit = u64::try_from(max_body_bytes)
-        .unwrap_or(1 << 20)
-        .saturating_add(1);
-    let target = RouteTarget {
-        handler,
-        limit,
-        closing,
-    };
+pub fn extra_route(handler: Arc<WebhookHandler>, closing: Arc<AtomicBool>) -> Extra {
+    let target = RouteTarget { handler, closing };
     Arc::new(move |parts: &Parts| {
         if parts.uri.path() != PATH_WEBHOOK {
             return None;
         }
         let head = RequestHead::from_parts(parts);
         let target = target.clone();
-        Some(
-            Route::new(Box::new(move |payload| {
-                Box::pin(serve_webhook(target, head, payload))
-            }))
-            .with_body_limit(limit),
-        )
+        Some(Route::streamed(Box::new(move |body| {
+            Box::pin(serve_webhook(target, head, body))
+        })))
     })
 }
 
-async fn serve_webhook(target: RouteTarget, head: RequestHead, payload: Payload) -> Reply {
+async fn serve_webhook(target: RouteTarget, head: RequestHead, body: StreamBody) -> Reply {
     if target.closing.load(Ordering::Acquire) {
         return status_reply(StatusCode::SERVICE_UNAVAILABLE);
     }
-    let request = head.into_request(payload_body(payload, target.limit));
-    status_reply(target.handler.handle(request).await)
+    status_reply(target.handler.handle(head.into_request(body)).await)
 }
 
 struct RequestHead {
@@ -185,19 +168,6 @@ impl RequestHead {
         *request.version_mut() = self.version;
         *request.headers_mut() = self.headers;
         request
-    }
-}
-
-type RouteBody = Either<Full<Bytes>, Limited<Full<Bytes>>>;
-
-fn payload_body(payload: Payload, oversize_bytes: u64) -> RouteBody {
-    match payload {
-        Payload::Read(bytes) => Either::Left(Full::new(bytes)),
-        Payload::TooLarge => {
-            let oversize = usize::try_from(oversize_bytes).unwrap_or(1_048_577);
-            Either::Left(Full::new(Bytes::from(vec![0_u8; oversize])))
-        }
-        Payload::Failed => Either::Right(Limited::new(Full::new(Bytes::from_static(b"xx")), 1)),
     }
 }
 

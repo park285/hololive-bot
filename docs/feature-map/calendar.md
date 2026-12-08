@@ -8,7 +8,7 @@
 
 ## 사용자 경로
 
-`!달력`, `!기념일`, `!calendar`에 `다음달`, `저번달` 또는 1~12를 붙인다. Console은 `GET /api/holo/members/calendar?year=2028&month=2`를 호출한다. `hololive-alarm-worker/internal/service/celebration`의 예약 작업은 채팅 명령 없이 알림을 만든다.
+`!달력`, `!기념일`, `!calendar`에 `다음달`, `저번달` 또는 1~12를 붙인다. Console은 `GET /api/holo/members/calendar?year=2028&month=2`를 호출한다. `hololive/hololive-alarm-worker/src/celebration.rs`의 예약 작업은 채팅 명령 없이 알림을 만든다.
 
 ## hololive-runtime.sh로 구동
 

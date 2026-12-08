@@ -49,7 +49,7 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
 
 ## Provider
 
-- Service: `hololive-api` admin plane (`internal/planes/admin`)
+- Service: `hololive-api` admin plane (`hololive/hololive-api/src/admin`)
 
 ## Consumers
 
@@ -57,8 +57,8 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
 
 ## Producer verification
 
-- `hololive/hololive-api/internal/planes/admin/runtime/openapi_contract_test.go`가 process 조립과 같은 router로 실제
-  handler를 호출합니다. 응답 본문은 그 status의 응답 schema를 지켜야 하고(그림 응답은 Content-Type이 계약의 그림 형식 가운데 하나여야 하고), 요청 본문은 생산자가 받아들였으면
+- `hololive/hololive-api/src/admin/api/tests/contract.rs`·`contract_changes.rs`·`contract_rows.rs`(`cargo test -p hololive-api --lib -- admin::api::tests::contract`)가 `harness.rs`의 `router`, 곧 process 조립과 같은 `Mount`의 router로 실제
+  handler를 호출하고 `openapi.rs`가 응답과 요청을 이 파일의 schema로 검사합니다. 응답 본문은 그 status의 응답 schema를 지켜야 하고(그림 응답은 Content-Type이 계약의 그림 형식 가운데 하나여야 하고), 요청 본문은 생산자가 받아들였으면
   requestBody schema를 지키고 400으로 거절했으면 schema도 거절해야 합니다.
 - operation을 이 파일에 추가할 때는 같은 커밋에서 생산자 원본 응답(정규화 전)으로 이 시험을 넓힙니다.
 
@@ -72,6 +72,16 @@ console은 다음 생성에서 그 revision을 고정합니다.
 새 필드를 요구하는 gateway는 옛 hololive-api 응답을 502로 거절합니다.
 반대로 응답 schema에서 `required` 필드를 뺀 revision은 gateway와 Android 앱을 먼저 배포한 뒤 hololive-api를 배포합니다.
 옛 gateway는 그 필드가 빠진 새 hololive-api 응답을 502로 거절하고, 새 gateway는 옛 응답의 남는 필드를 지우고 통과시킵니다.
+
+## 요청 실행
+
+어드민 요청은 본문을 다 읽은 뒤 클라이언트 연결과 분리된 작업으로 끝까지 실행합니다. 응답을 기다리던 클라이언트가 연결을 끊어도 시작된 변경은 커밋, 캐시 무효화, 워커 반영까지 마칩니다. 연결을 끊은 클라이언트는 결과를 받지 못하므로 다시 조회해 상태를 확인합니다.
+
+## 멤버 변경
+
+`POST /api/holo/members`의 `aliases.ko`·`aliases.ja`는 `POST /api/holo/members/{id}/aliases`와 같은 규칙으로 저장합니다. 연속 공백을 하나로 줄이고 앞뒤 공백을 지우며, 같은 언어의 중복은 한 번만 남깁니다. 정리한 별칭이 비었거나 100자를 넘으면 400입니다. 그래서 생성 때 넣은 별칭도 같은 문자열로 삭제할 수 있습니다.
+
+졸업·이름·채널·별칭 변경(`/api/holo/members/{id}/…`)은 멤버가 없으면(저장 범위를 넘는 id 포함) 404 `{"error":"member not found"}`입니다.
 
 ## 멤버별 일정 카드 양식
 

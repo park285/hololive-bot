@@ -50,7 +50,7 @@ fn spawn_cancel_after_notify(started: Arc<Notify>, cancel: CancellationToken) {
     });
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancel_during_pace_gap_returns_cancelled_immediately() {
     let store = FakeStore::with_rows(unknown_rows(2));
     let mut worker = Worker::with_parts(store, FakeJudge::default(), FakeThumbnails::default());

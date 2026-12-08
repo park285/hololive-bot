@@ -17,7 +17,6 @@ pub struct ServerSettings {
     pub h3_key_file: String,
     pub short_link_addr: String,
     pub metrics_addr: String,
-    pub pprof_addr: String,
 }
 
 impl ServerSettings {
@@ -33,8 +32,8 @@ impl ServerSettings {
             h3_key_file: strict.string("HOLOLIVE_H3_KEY_FILE", ""),
             short_link_addr: strict.string("HOLOLIVE_SHORT_LINK_ADDR", ""),
             metrics_addr: strict.string("HOLOLIVE_METRICS_ADDR", ""),
-            pprof_addr: strict.string("HOLOLIVE_PPROF_ADDR", ""),
         };
+        strict.unsupported("HOLOLIVE_PPROF_ADDR");
         strict.finish("load server config")?;
         Ok(settings)
     }

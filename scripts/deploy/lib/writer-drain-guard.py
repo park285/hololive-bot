@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-GATE = Path(__file__).resolve().parents[3] / 'hololive/hololive-api/cmd/db-migrate/queries/bootstrap_writer_admission.sql'
+GATE = Path(__file__).resolve().parents[3] / 'hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql'
 SERVER = ('podman', 'exec', '-i', 'holo-postgres', 'env', '-u', 'PGSERVICE', '-u', 'PGSERVICEFILE', '-u', 'PGHOSTADDR',
           'PGCONNECT_TIMEOUT=5', 'PGSSLMODE=disable')
 PSQL = (*SERVER, 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=30s -c lock_timeout=3s '

@@ -158,7 +158,6 @@ fn configure_planes(
     admin.server.http_transports = comma_separated(&admin_transports);
     admin.server.h3_addr = admin_h3_addr;
     admin.server.metrics_addr.clear();
-    admin.server.pprof_addr.clear();
     admin.alarm_service_url.clone_from(&bot.alarm_service_url);
     admin.postgres.pool_min_conns = admin_pool_min;
     admin.postgres.pool_max_conns = admin_pool_max;

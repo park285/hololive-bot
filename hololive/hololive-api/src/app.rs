@@ -35,9 +35,9 @@ impl Runtime {
         let planes = Some(self.planes);
         Box::pin(lifecycle::run(Options {
             shutdown_timeout: SHUTDOWN_TIMEOUT,
-            start: move |token: CancellationToken, reporter| {
+            start: move |_root: CancellationToken, reporter| {
                 if let Some(planes) = planes {
-                    let running = planes.start(&token, &reporter);
+                    let running = planes.start(&reporter);
                     *start_slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(running);
                 }
             },

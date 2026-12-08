@@ -1,5 +1,5 @@
 use hololive_shared::httpserver::Payload;
-use hololive_shared::strictjson;
+use hololive_shared::{mediatype, strictjson};
 use serde::de::DeserializeOwned;
 
 use super::router::Endpoint;
@@ -26,7 +26,7 @@ impl Call {
     pub(super) fn json_media(&self) -> bool {
         self.content_type
             .as_deref()
-            .and_then(media_type)
+            .and_then(mediatype::essence)
             .is_some_and(|media| media == "application/json")
     }
 
@@ -112,7 +112,7 @@ fn unescape(text: &str) -> Option<String> {
             other => decoded.push(other),
         }
     }
-    Some(String::from_utf8_lossy(&decoded).into_owned())
+    String::from_utf8(decoded).ok()
 }
 
 const fn hex(digit: u8) -> Option<u8> {
@@ -122,80 +122,4 @@ const fn hex(digit: u8) -> Option<u8> {
         b'A'..=b'F' => Some(digit - b'A' + 10),
         _ => None,
     }
-}
-
-fn media_type(value: &str) -> Option<String> {
-    let (base, mut rest) = value
-        .split_once(';')
-        .map_or((value, ""), |(base, _)| (base, &value[base.len()..]));
-    let media = base.to_lowercase().trim().to_owned();
-    let (kind, after) = token(&media);
-    if kind.is_empty() {
-        return None;
-    }
-    if !after.is_empty() {
-        let subtype = after.strip_prefix('/')?;
-        let (subtype, trailing) = token(subtype);
-        if subtype.is_empty() || !trailing.is_empty() {
-            return None;
-        }
-    }
-    let mut names: Vec<String> = Vec::new();
-    loop {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        let Some((name, remainder)) = parameter(rest) else {
-            if rest.trim() == ";" {
-                break;
-            }
-            return None;
-        };
-        if names.contains(&name) {
-            return None;
-        }
-        names.push(name);
-        rest = remainder;
-    }
-    Some(media)
-}
-
-fn parameter(text: &str) -> Option<(String, &str)> {
-    let rest = text.trim_start().strip_prefix(';')?.trim_start();
-    let (name, rest) = token(rest);
-    if name.is_empty() {
-        return None;
-    }
-    let rest = rest.trim_start().strip_prefix('=')?.trim_start();
-    let remainder = value(rest)?;
-    Some((name.to_lowercase(), remainder))
-}
-
-fn value(text: &str) -> Option<&str> {
-    let Some(quoted) = text.strip_prefix('"') else {
-        let (value, rest) = token(text);
-        return (!value.is_empty()).then_some(rest);
-    };
-    let mut escaped = false;
-    for (index, character) in quoted.char_indices() {
-        match character {
-            '"' if !escaped => return Some(&quoted[index + 1..]),
-            '\\' if !escaped => escaped = true,
-            '\r' | '\n' => return None,
-            _ => escaped = false,
-        }
-    }
-    None
-}
-
-fn token(text: &str) -> (&str, &str) {
-    let end = text
-        .find(|character: char| !is_token(character))
-        .unwrap_or(text.len());
-    text.split_at(end)
-}
-
-fn is_token(character: char) -> bool {
-    character.is_ascii_graphic() && !"()<>@,;:\\\"/[]?=".contains(character)
 }

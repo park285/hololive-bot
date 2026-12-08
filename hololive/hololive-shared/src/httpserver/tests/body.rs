@@ -7,12 +7,13 @@ use std::task::{Context, Poll};
 use bytes::Bytes;
 use http::request::Parts;
 use http::{Method, Request, StatusCode};
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full};
 use hyper::body::{Body, Frame};
 
 use crate::health::Health;
 use crate::httpserver::{
-    Extra, Handler, MAX_BODY_BYTES, Metrics, Payload, ReplyFuture, Route, Router, RuntimeRoutes,
+    BoxError, Extra, Handler, MAX_BODY_BYTES, Metrics, Payload, Reply, ReplyFuture, Route, Router,
+    RuntimeRoutes, StreamBody,
 };
 
 const SMALL_LIMIT: u64 = 16;
@@ -55,7 +56,11 @@ fn router(seen: &Seen) -> Router {
     )
 }
 
-async fn send<B: Body>(router: &Router, method: Method, path: &str, body: B) -> StatusCode {
+async fn send<B>(router: &Router, method: Method, path: &str, body: B) -> StatusCode
+where
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<BoxError>,
+{
     let request = Request::builder()
         .method(method)
         .uri(path)
@@ -189,6 +194,62 @@ async fn route_body_limits_stop_reading_at_the_route_limit() {
         ]
     );
     assert_eq!(pulled.load(Ordering::Relaxed), limit + 4);
+}
+
+type Observed = Arc<Mutex<Option<io::ErrorKind>>>;
+
+async fn observe_stream(body: StreamBody, observed: Option<Observed>) -> Reply {
+    if let Some(observed) = observed {
+        let error = body.collect().await.expect_err("body error");
+        *observed.lock().unwrap_or_else(PoisonError::into_inner) =
+            error.downcast_ref::<io::Error>().map(io::Error::kind);
+    }
+    crate::httpserver::json(StatusCode::OK, &"streamed")
+}
+
+fn streamed_router(observed: &Observed) -> Router {
+    let observed = Arc::clone(observed);
+    let extra: Extra = Arc::new(move |parts: &Parts| -> Option<Route> {
+        let drain = (parts.uri.path() == "/drain").then(|| Arc::clone(&observed));
+        Some(Route::streamed(Box::new(move |body| -> ReplyFuture {
+            Box::pin(observe_stream(body, drain))
+        })))
+    });
+    let metrics = Metrics {
+        exposition: Arc::new(|| Box::pin(async { Vec::new() })),
+        workers: None,
+    };
+    Router::runtime(
+        Arc::new(Health::new("fixture")),
+        metrics,
+        RuntimeRoutes {
+            extra: Some(extra),
+            ..RuntimeRoutes::default()
+        },
+    )
+}
+
+#[tokio::test]
+async fn streamed_routes_own_the_unread_body_and_its_errors() {
+    let observed = Arc::new(Mutex::new(None));
+    let router = streamed_router(&observed);
+    let pulled = Arc::new(AtomicUsize::new(0));
+    let endless = Endless {
+        chunk: 4,
+        pulled: Arc::clone(&pulled),
+    };
+
+    let statuses = [
+        send(&router, Method::POST, "/skip", endless).await,
+        send(&router, Method::POST, "/drain", Broken).await,
+    ];
+
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::OK]);
+    assert_eq!(pulled.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        *observed.lock().unwrap_or_else(PoisonError::into_inner),
+        Some(io::ErrorKind::Other)
+    );
 }
 
 fn echo_ip(ip: String) -> Handler {

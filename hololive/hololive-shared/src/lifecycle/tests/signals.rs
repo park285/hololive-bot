@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "signal tests run the test binary as a child process"
+)]
+
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};

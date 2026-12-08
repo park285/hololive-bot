@@ -54,7 +54,6 @@ pub fn validate_listener_ports(runtime: &RuntimeConfig) -> Result<(), Failure> {
             &runtime.bot.server.metrics_addr,
             None,
         ),
-        ("pprof", Network::Tcp, &runtime.bot.server.pprof_addr, None),
     ];
     let mut active = Vec::with_capacity(candidates.len());
     for (name, network, addr, expected) in candidates {

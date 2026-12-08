@@ -18,6 +18,7 @@ const ANNIVERSARIES: Statement =
 const ROOMS: Statement = Statement::asset(include_str!("celebration/queries/rooms.sql"));
 const STORE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 const SAME_DAY_GRACE: Duration = Duration::HOUR;
+const RETRY_DELAY: Duration = Duration::minutes(5);
 const KST_SECONDS: i32 = 9 * 60 * 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,12 +55,17 @@ pub fn kst() -> UtcOffset {
 pub struct Schedule {
     at: Time,
     last: Option<OffsetDateTime>,
+    retry: Duration,
 }
 
 impl Schedule {
     pub fn new(hour: u8) -> Option<Self> {
         let at = Time::from_hms(hour, 0, 0).ok()?;
-        Some(Self { at, last: None })
+        Some(Self {
+            at,
+            last: None,
+            retry: RETRY_DELAY,
+        })
     }
 
     pub fn next(&mut self, now: OffsetDateTime) -> OffsetDateTime {
@@ -70,6 +76,11 @@ impl Schedule {
         };
         self.last = Some(at);
         at
+    }
+
+    pub fn retry_at(&self, now: OffsetDateTime, on: Date) -> Option<OffsetDateTime> {
+        let at = now + self.retry;
+        (at.to_offset(kst()).date() == on).then_some(at)
     }
 }
 
@@ -102,15 +113,6 @@ pub fn birthday_ordinal(birthday: Date, debut: Option<Date>, year: i32) -> i64 {
     let before_debut =
         (birthday.month() as u8, birthday.day()) < (debut.month() as u8, debut.day());
     let first = debut.year() + i32::from(before_debut);
-    if birthday.month() == Month::February && birthday.day() == 29 {
-        let first_leap = (first..=first + 8)
-            .find(|year| leap(*year))
-            .unwrap_or(first);
-        return (first_leap..=year)
-            .filter(|year| leap(*year))
-            .map(|_| 1)
-            .sum();
-    }
     if year < first {
         0
     } else {
@@ -153,8 +155,13 @@ pub fn celebrations(birthdays: &[Member], anniversaries: &[Member], on: Date) ->
 pub async fn due(pool: &Pool, on: Date) -> Result<Due, Error> {
     let lease = pool.acquire_until(Instant::now() + STORE_DEADLINE).await?;
     let (month, day, year) = (i32::from(on.month() as u8), i32::from(on.day()), on.year());
-    let birthdays = members(&lease.query(&BIRTHDAYS, &[&month, &day]).await?)?;
-    let anniversaries = members(&lease.query(&ANNIVERSARIES, &[&month, &day, &year]).await?)?;
+    let leap_day = on.month() == Month::February && on.day() == 28 && !leap(year);
+    let birthdays = members(&lease.query(&BIRTHDAYS, &[&month, &day, &leap_day]).await?)?;
+    let anniversaries = members(
+        &lease
+            .query(&ANNIVERSARIES, &[&month, &day, &year, &leap_day])
+            .await?,
+    )?;
     let celebrations = celebrations(&birthdays, &anniversaries, on);
     if celebrations.is_empty() {
         return Ok(Due::default());
@@ -258,21 +265,37 @@ pub async fn celebrate(
     Ok(counts)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Cycle {
+    Cancelled,
+    Published,
+    Failed,
+}
+
 async fn run_cycle(
     pool: &Pool,
     publisher: &Publisher,
     on: Date,
     token: &CancellationToken,
-) -> bool {
+) -> Cycle {
     tokio::select! {
         biased;
-        () = token.cancelled() => false,
-        result = celebrate(pool, publisher, on) => {
-            if let Err(error) = result {
+        () = token.cancelled() => Cycle::Cancelled,
+        result = celebrate(pool, publisher, on) => match result {
+            Ok(_) => Cycle::Published,
+            Err(error) => {
                 tracing::warn!(%error, "celebration runner failed");
+                Cycle::Failed
             }
-            true
         }
+    }
+}
+
+async fn wait_until(at: OffsetDateTime, token: &CancellationToken) -> bool {
+    let wait = std::time::Duration::try_from(at - OffsetDateTime::now_utc()).unwrap_or_default();
+    tokio::select! {
+        () = token.cancelled() => false,
+        () = tokio::time::sleep(wait) => true,
     }
 }
 
@@ -282,17 +305,14 @@ pub async fn run(
     mut schedule: Schedule,
     token: CancellationToken,
 ) {
-    loop {
-        let now = OffsetDateTime::now_utc();
-        let at = schedule.next(now);
-        let wait = std::time::Duration::try_from(at - now).unwrap_or_default();
-        tokio::select! {
-            () = token.cancelled() => return,
-            () = tokio::time::sleep(wait) => {}
-        }
+    let mut at = schedule.next(OffsetDateTime::now_utc());
+    while wait_until(at, &token).await {
         let on = at.to_offset(kst()).date();
-        if !run_cycle(&pool, &publisher, on, &token).await {
-            return;
-        }
+        let retry = match run_cycle(&pool, &publisher, on, &token).await {
+            Cycle::Cancelled => return,
+            Cycle::Published => None,
+            Cycle::Failed => schedule.retry_at(OffsetDateTime::now_utc(), on),
+        };
+        at = retry.unwrap_or_else(|| schedule.next(OffsetDateTime::now_utc()));
     }
 }

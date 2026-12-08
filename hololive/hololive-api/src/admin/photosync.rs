@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-#[cfg(test)]
 use std::fmt;
 use std::time::Duration;
 
@@ -102,39 +101,15 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
 
     async fn run_loop(&self, shutdown: CancellationToken) {
         let _ = self.sync_with_retry(&shutdown).await;
-        let mut ticks =
-            tokio::time::interval_at(tokio::time::Instant::now() + self.interval, self.interval);
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tokio::select! {
-                () = shutdown.clone().cancelled_owned() => break,
-                _ = ticks.tick() => {
-                    let _ = self.sync_with_retry(&shutdown).await;
-                }
-            }
-        }
+        let stop = &shutdown;
+        retry::every(stop, self.interval, move || async move {
+            let _ = self.sync_with_retry(stop).await;
+        })
+        .await;
     }
 
     pub async fn sync_with_retry(&self, shutdown: &CancellationToken) -> Attempts {
-        let mut made = 0;
-        loop {
-            if shutdown.is_cancelled() {
-                return Attempts::Cancelled(made);
-            }
-            made += 1;
-            let Err(error) = self.sync().await else {
-                return Attempts::Succeeded(made);
-            };
-            if made == retry::MAX_ATTEMPTS {
-                retry::exhausted(shutdown, &error);
-                return Attempts::Exhausted(made);
-            }
-            tracing::warn!(%error, attempt = made, max_attempts = retry::MAX_ATTEMPTS, "Photo sync failed, will retry");
-            tokio::select! {
-                () = shutdown.clone().cancelled_owned() => return Attempts::Cancelled(made),
-                () = tokio::time::sleep(retry::delay(made - 1)) => {}
-            }
-        }
+        retry::retried(shutdown, move || async move { self.sync().await.map(drop) }).await
     }
 
     pub async fn sync(&self) -> Result<Synced, Error> {
@@ -159,22 +134,11 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         photos: &HashMap<String, String>,
         now: OffsetDateTime,
     ) -> Synced {
-        let mut updated = Vec::with_capacity(targets.len());
-        let mut failed = 0;
-        for channel_id in &targets {
-            let Some(photo) = photos.get(channel_id) else {
-                tracing::debug!(channel_id, "No photo found for channel");
-                continue;
-            };
-            let upgraded = upgrade_resolution(photo);
-            match self.members.update_photo(channel_id, &upgraded, now).await {
-                Ok(()) => updated.push(channel_id.clone()),
-                Err(error) => {
-                    tracing::warn!(channel_id, %error, "Failed to update photo");
-                    failed += 1;
-                }
-            }
-        }
+        let members = &self.members;
+        let (updated, failed) = update_each(&targets, photos, |channel_id, photo| async move {
+            members.update_photo(channel_id, &photo, now).await
+        })
+        .await;
         tracing::info!(
             success = updated.len(),
             failed,
@@ -189,11 +153,10 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
     }
 }
 
-#[cfg(test)]
-async fn update_each<E: fmt::Display>(
-    targets: &[String],
+async fn update_each<'a, E: fmt::Display, F: Future<Output = Result<(), E>>>(
+    targets: &'a [String],
     photos: &HashMap<String, String>,
-    mut update: impl AsyncFnMut(&str, &str) -> Result<(), E>,
+    mut update: impl FnMut(&'a str, String) -> F,
 ) -> (Vec<String>, usize) {
     let mut updated = Vec::with_capacity(targets.len());
     let mut failed = 0;
@@ -202,7 +165,7 @@ async fn update_each<E: fmt::Display>(
             tracing::debug!(channel_id, "No photo found for channel");
             continue;
         };
-        match update(channel_id, &upgrade_resolution(photo)).await {
+        match update(channel_id, upgrade_resolution(photo)).await {
             Ok(()) => updated.push(channel_id.clone()),
             Err(error) => {
                 tracing::warn!(channel_id, %error, "Failed to update photo");

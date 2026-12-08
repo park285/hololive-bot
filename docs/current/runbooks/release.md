@@ -202,7 +202,7 @@ release 디렉터리를 보존하고, 스키마·admission 호환성을 승인�
 > 중앙 Postgres publish 주소·인증서 mount는 `holo-postgres.container`와 app unit이 정의하고 기동 전에 `quadlet-prestart`가
 > topology 정본·Tailscale identity와 대조한다. Docker 시절 live-compat overlay와 그 cert mount 검사는 컷오버로 없어졌다.
 
-Current Go runtime services:
+Current runtime services (Rust):
 
 - `hololive-api`
 - `hololive-alarm-worker`

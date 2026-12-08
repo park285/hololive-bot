@@ -17,45 +17,29 @@ use crate::collecterr::sanitize_detail;
 use crate::collection::{DeferCollectionInput, JobContract, Revoked};
 use crate::pgrow::column;
 
-const LOCK_PROJECTION_GUARD: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/lock_projection_guard_share.sql"
-));
-const LEASE_MEMBERSHIP: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/lease_membership_query.sql"
-));
-const LOCK_ACTIVE_LEASE: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/lock_active_lease.sql"
-));
-const RENEW: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/renew_tx.sql"
-));
-const COMPLETE: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/complete_current_lease.sql"
-));
+const LOCK_PROJECTION_GUARD: Statement =
+    Statement::asset(include_str!("queries/lock_projection_guard_share.sql"));
+const LEASE_MEMBERSHIP: Statement =
+    Statement::asset(include_str!("queries/lease_membership_query.sql"));
+const LOCK_ACTIVE_LEASE: Statement =
+    Statement::asset(include_str!("queries/lock_active_lease.sql"));
+const RENEW: Statement = Statement::asset(include_str!("queries/renew_tx.sql"));
+const COMPLETE: Statement = Statement::asset(include_str!("queries/complete_current_lease.sql"));
 const COMPLETE_WITH_ERROR: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/complete_current_lease_with_error.sql"
+    "queries/complete_current_lease_with_error.sql"
 ));
-const DEFER: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/defer.sql"
-));
-const RELEASE: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/release.sql"
-));
+const DEFER: Statement = Statement::asset(include_str!("queries/defer.sql"));
+const RELEASE: Statement = Statement::asset(include_str!("queries/release.sql"));
 const RELEASE_SUPERSEDED: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/repository_lease_release_superseded.sql"
+    "queries/repository_lease_release_superseded.sql"
 ));
-const INITIALIZE: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/repository_lease_initialize.sql"
-));
-const BUNDLE_KINDS: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/repository_target_bundle_kinds.sql"
-));
-const BUNDLE_EXACT: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/repository_target_bundle_exact.sql"
-));
-const ACQUIRE: Template = Template::asset(include_str!(
-    "../../internal/runtime/joblease/queries/repository_lease_acquire.sql.tpl"
-));
+const INITIALIZE: Statement =
+    Statement::asset(include_str!("queries/repository_lease_initialize.sql"));
+const BUNDLE_KINDS: Statement =
+    Statement::asset(include_str!("queries/repository_target_bundle_kinds.sql"));
+const BUNDLE_EXACT: Statement =
+    Statement::asset(include_str!("queries/repository_target_bundle_exact.sql"));
+const ACQUIRE: Template = Template::asset(include_str!("queries/repository_lease_acquire.sql.tpl"));
 
 const ACQUIRE_OPERATION: &str = "acquire collection job lease";
 const RENEW_OPERATION: &str = "renew collection job lease";

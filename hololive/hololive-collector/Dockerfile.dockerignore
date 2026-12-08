@@ -12,8 +12,6 @@
 !hololive/hololive-shared/Cargo.toml
 !hololive/hololive-shared/src/
 !hololive/hololive-shared/src/**
-!hololive/hololive-shared/pkg/
-!hololive/hololive-shared/pkg/**
 !hololive/hololive-dbtest/
 !hololive/hololive-dbtest/Cargo.toml
 !hololive/hololive-dbtest/src/
@@ -22,8 +20,6 @@
 !hololive/hololive-api/Cargo.toml
 !hololive/hololive-api/src/
 !hololive/hololive-api/src/**
-!hololive/hololive-api/internal/
-!hololive/hololive-api/internal/**
 !hololive/hololive-alarm-worker/
 !hololive/hololive-alarm-worker/Cargo.toml
 !hololive/hololive-alarm-worker/src/
@@ -32,8 +28,6 @@
 !hololive/hololive-collector/Cargo.toml
 !hololive/hololive-collector/src/
 !hololive/hololive-collector/src/**
-!hololive/hololive-collector/internal/
-!hololive/hololive-collector/internal/**
 !hololive/hololive-collector/youtubejs/
 !hololive/hololive-collector/youtubejs/**
 !hololive/hololive-collector/eventgrade/
@@ -49,6 +43,7 @@
 !scripts/build/
 !scripts/build/cross-toolchain.sh
 !scripts/build/runtime-root.sh
+!scripts/build/build-rust-artifact.sh
 !scripts/build/build-hololive-collector.sh
 
 **/*.go

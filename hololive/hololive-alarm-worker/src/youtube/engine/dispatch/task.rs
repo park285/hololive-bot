@@ -13,7 +13,7 @@ use crate::dispatch::identity::outbox_request_id;
 use crate::kv::Kv;
 use crate::youtube::engine::audit::{self, Mode};
 use crate::youtube::engine::classify::{
-    REASON_FORMAT, REASON_MESSAGE, REASON_PRE_SEND_CLAIM, REASON_REQUEST, SendFailure,
+    AuditReason, REASON_FORMAT, REASON_MESSAGE, REASON_PRE_SEND_CLAIM, REASON_REQUEST, SendFailure,
 };
 use crate::youtube::engine::format::Message;
 use crate::youtube::engine::{Claimed, Engine};
@@ -278,7 +278,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(room_id = %identifier_token(&self.meta.room_id), channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = claimed.len(), error, "Failed to build grouped delivery request");
             }
         }
-        self.record_failure(claimed, mode, "dedupe key");
+        self.record_failure(claimed, mode, AuditReason::DedupeKey.label());
     }
 
     async fn draft(

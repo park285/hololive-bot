@@ -51,21 +51,21 @@ db-migrate가 역할을 맞추는 순간 API 비밀번호가 바뀌므로, 기�
 
 ## Notification egress
 
-알람 워커는 확인된 오픈채팅에서 `BOT_MARKDOWN_REPLIES=true`이면 새 본문을 `SendRichText`로 전송합니다. 운영 RichText 활성화 시 API의 `bot.env`와 워커의 `alarm-worker.env` 양쪽에 이 값을 명시해야 합니다. 미설정 기본값은 `false`이므로 지원 이미지 배포나 health 성공만으로 활성화를 판정하지 않습니다. 일반채팅·미확인 방·명시적 비활성은 기존 `kakaoformat.Render` 텍스트 경로를 유지합니다. 알람 워커는 Karing template을 보내지 않습니다.
+알람 워커는 확인된 오픈채팅에서 `BOT_MARKDOWN_REPLIES=true`이면 새 본문을 `Route::RichText`(`hololive/hololive-shared/src/iris/sender.rs`)로 전송합니다. 운영 RichText 활성화 시 API의 `bot.env`와 워커의 `alarm-worker.env` 양쪽에 이 값을 명시해야 합니다. 미설정 기본값은 `false`이므로 지원 이미지 배포나 health 성공만으로 활성화를 판정하지 않습니다. 일반채팅·미확인 방·명시적 비활성은 기존 `kakaoformat::render` 텍스트 경로를 유지합니다. 알람 워커는 Karing template을 보내지 않습니다.
 
 | Room / notification | Egress |
 |---|---|
 | 일반채팅의 broadcast/video/Shorts/community | `plain` 템플릿 변형을 `kakaoformat.Render` 일반 텍스트로 |
-| 오픈채팅 + `BOT_MARKDOWN_REPLIES=true` | `richtext` 템플릿 변형을 `SendRichText`로 전달하고 Iris가 본문·네이티브 서식으로 변환 |
+| 오픈채팅 + `BOT_MARKDOWN_REPLIES=true` | `richtext` 템플릿 변형을 `Route::RichText`로 전달하고 Iris가 본문·네이티브 서식으로 변환 |
 | 오픈채팅 + `BOT_MARKDOWN_REPLIES=false` | `plain` 변형, 일반 텍스트 |
 | 방 유형 미확인 | `plain` 변형, 일반 텍스트 |
 | celebration, YouTube milestone | 위 방 유형 규칙 적용 |
 
-워커는 두 변형을 모두 렌더하고 발송 요청을 고정할 때(`PrepareMessageRequest`) 방 유형을 한 번 판정해 하나를 고릅니다. 고정한 요청의 본문·route는 재시도와 재시작에서 그대로 재사용합니다.
+워커는 두 변형을 모두 렌더하고 발송 요청을 고정할 때(`hololive/hololive-alarm-worker/src/ledger/request.rs`의 `pin_request`) 방 유형을 한 번 판정해 하나를 고릅니다. 고정한 요청의 본문·route는 재시도와 재시작에서 그대로 재사용합니다.
 
-일반 텍스트는 `kakaoformat.Render`를 거칩니다. 방 resolver는 오픈채팅 여부만 제공합니다. 텍스트·RichText sender는 Iris `202` admission만 확인하고(증명하지 못하면 `sendoutcome.ErrAdmissionOutcomeUnknown`) `/reply-status`를 기다리지 않으므로, sender 성공은 durable admission만 뜻합니다. handoff 확인은 alarm dispatch·youtube handoff reconciler만 합니다. 저장된 `text`·`richtext` 고정 요청은 저장한 형식 그대로 재생합니다. `markdown` route는 퇴역했으며(#763), 남은 `markdown` 고정 요청은 Iris를 호출하지 않고 지원하지 않는 route로 거절됩니다.
+일반 텍스트는 `kakaoformat::render`를 거칩니다. 방 resolver는 오픈채팅 여부만 제공합니다. 텍스트·RichText sender는 Iris `202` admission만 확인하고(증명하지 못하면 `SendError::NotQueued`·`SendError::NoRequestId`(`Outcome::OutcomeUnknown`)) `/reply-status`를 기다리지 않으므로, sender 성공은 durable admission만 뜻합니다. handoff 확인은 alarm dispatch·youtube handoff reconciler만 합니다. 저장된 `text`·`richtext` 고정 요청은 저장한 형식 그대로 재생합니다. `markdown` route는 퇴역했으며(#763), 남은 `markdown` 고정 요청은 Iris를 호출하지 않고 지원하지 않는 route로 거절됩니다.
 
-방송·선행공개·영상·쇼츠·커뮤니티·축하·X 스페이스 알림은 단일·묶음·길이와 무관하게 자동 전체보기 패딩을 넣지 않습니다. `BOT_SEE_MORE_FOLD`는 API의 조회·보고서 렌더 정책에만 쓰이지만, worker도 공통 설정 로딩에서 값 형식을 검증합니다. worker는 사용자 template/채널 override에 직접 들어 있는 패딩과 저장된 예약 `PreRenderedMessage`, 재전송 요청의 본문·route·ID를 보존합니다. 로컬 검증은 실제 DB template→fake Iris 최종 payload의 항목·URL·직접 패딩 보존을 확인합니다. 운영 메시지 발송은 승인된 테스트 방에서 별도로 수행합니다.
+방송·선행공개·영상·쇼츠·커뮤니티·축하·X 스페이스 알림은 단일·묶음·길이와 무관하게 자동 전체보기 패딩을 넣지 않습니다. `BOT_SEE_MORE_FOLD`는 API의 조회·보고서 렌더 정책에만 쓰이지만, worker도 공통 설정 로딩에서 값 형식을 검증합니다. worker는 사용자 template/채널 override에 직접 들어 있는 패딩과 저장된 예약 본문, 재전송 요청의 본문·route·ID를 보존합니다. 로컬 검증은 실제 DB template→fake Iris 최종 payload의 항목·URL·직접 패딩 보존을 확인합니다. 운영 메시지 발송은 승인된 테스트 방에서 별도로 수행합니다.
 
 기본 본문은 방 유형별 `plain`·`richtext` 두 변형이며 epoch-4 baseline(`001_schema_epoch4_baseline.sql`)에 들어 있습니다. 표준 전역 기본값은 `plain`에 평문 본문, `richtext`에 RichText 본문을 둡니다. 사용자 지정 기본값과 채널 override는 두 변형에 같은 본문을 두어 표시를 유지하고, 이미 저장된 요청은 변경하지 않습니다. 렌더러가 변형을 골라 조회하므로 API·워커는 같은 창에서 교체합니다. API만 먼저 바뀌면 구 워커가 `rich_text_message`를 무시해 오픈채팅 예약 알림이 `plain` 본문으로 나갑니다. 설정 마스터 변경·좁은 동기화는 `stack-platform-ops`, 이미지·프로필 쌍과 no-build 재생성은 `hololive-bot-ops` 절차를 사용합니다.
 
@@ -147,17 +147,17 @@ PG dispatch outbox(`alarm_dispatch_events`·`alarm_dispatch_deliveries`)가 유�
 `ALARM_DISPATCH_PUBLISH_MODE`·`ALARM_DISPATCH_CONSUMER_MODE`·`ALARM_DISPATCH_SHADOW_FATAL`·`ALARM_DISPATCH_WAKEUP_ENABLED`는
 어느 코드도 읽지 않습니다. 이 값을 넣어도 효과가 없으므로 운영 env에서 지웁니다.
 
-- 발행: publisher가 `pending` delivery 행을 쓰고 payload 없는 Valkey wakeup(`alarm:dispatch:wakeup`)을 보냅니다. wakeup 여부는
+- 발행: publisher가 `pending` delivery 행을 쓰고 같은 프로세스의 dispatch runner를 깨웁니다(Valkey 미사용). wakeup 여부는
   worker profile의 `alarm_dispatch.wakeup_enabled`가 소유합니다. 한 번에 outbox에 넣는 delivery 수는
-  `ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`(양의 정수, 미설정 1000)이고 `internal/config`의 `RuntimeConfig.AlarmDispatchPublish`가
+  `ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`(양의 정수, 미설정 1000)이고 `hololive/hololive-alarm-worker/src/config.rs`의 `RuntimeConfig`(`max_deliveries_per_batch`)가
   기동 때 검증합니다. outbox가 없거나 한도가 양수가 아니면 publisher 생성이 실패합니다.
 - 소비: runner는 lease로 due 행을 claim하고, idle일 때 wakeup을 기다리며 상한이 있는 polling으로 돌아갑니다. lease·격리
   임계·batch·recovery·retention 주기는 worker profile `alarm_dispatch`가 소유합니다(`quarantine_threshold_ms ≥ lease_ms`).
-- 발송 전 실패(렌더·요청 준비·send unit 불변식 위반)는 `RouteFailures`로 재시도 시도를 하나 쓰고 상한에서 DLQ로 갑니다.
+- 발송 전 실패(렌더·요청 준비·send unit 불변식 위반)는 `route_failures`(`hololive/hololive-alarm-worker/src/ledger/transition.rs`)로 재시도 시도를 하나 쓰고 상한에서 DLQ로 갑니다.
 - 발송 뒤 실패는 다음 순서로 분류합니다. 명시적 결과 불명은 재시도 없이 격리합니다. pre-handoff client_request_id 충돌은
   재발급 세대가 남아 있을 때만 다시 발급합니다. 미수락(Iris 429·502·503) 실패와, 저장된 최종 요청과 send-unit
   `client_request_id`로 같은 요청을 다시 보낼 수 있는 transport 모호 실패만 같은 요청으로 재시도합니다. 그 밖은 격리합니다.
-  `MarkDispatched` 실패는 외부 발송 뒤이므로 재시도하지 않습니다.
+  `mark_sent`(`hololive/hololive-alarm-worker/src/ledger/request.rs`) 실패는 외부 발송 뒤이므로 재시도하지 않습니다.
 
 상태 점검(읽기 전용):
 
@@ -340,9 +340,9 @@ Symptoms:
 - 또는 `선행공개 N분 전`을 받은 방에 같은 `stream_id`의 시작 알림이 또 나갔다.
 
 Diagnosis:
-- 예정 최초공개의 `NEW_VIDEO`는 계약 위반이다. `youtube_notification_outbox`의 `created_at`이 v9.3.0 hololive-api 교체 이후인지 보고, 이후라면 `refreshNotifications`의 예정 Premiere 제외가 빠진 revision인지 확인한다. 교체 전에 만들어진 행은 이전 계약의 정상 결과다.
+- 예정 최초공개의 `NEW_VIDEO`는 계약 위반이다. `youtube_notification_outbox`의 `created_at`이 v9.3.0 hololive-api 교체 이후인지 보고, 이후라면 `hololive/hololive-api/src/youtube/reconcile/content.rs`의 `notifications`(예정 Premiere 제외)가 빠진 revision인지 확인한다. 교체 전에 만들어진 행은 이전 계약의 정상 결과다.
 - 분 전 알림이 없으면 `alarm_upcoming_candidates`의 해당 `stream_id` outcome을 본다. 후보가 아예 없으면 Holodex/저장 세션의 `UPCOMING` 예정 시각이 target 창 안에 있었는지 확인한다. 가장 늦은 target 이후에 발견됐다면 시작 알림이 대신 나가야 한다.
-- 시작 알림 중복은 live catchup 억제 marker(`LiveCatchupSuppressWindow`) 조회 실패·만료 경로를 본다(`contracts/alarm.md`의 Live catchup 억제 marker의 실패 처리).
+- 시작 알림 중복은 live catchup 억제 marker(`LIVE_CATCHUP_SUPPRESS_WINDOW`) 조회 실패·만료 경로를 본다(`contracts/alarm.md`의 Live catchup 억제 marker의 실패 처리).
 - `is_premiere`가 아직 분류되지 않은 상태에서 선정된 후보는 일반 방송 문구(`방송 5분 전`)로 나갈 수 있다. 남은 공백이며 계약 위반이 아니다.
 
 Mitigation:

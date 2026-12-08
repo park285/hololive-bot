@@ -16,7 +16,6 @@ use crate::bot::handlers::{ImageOptions, ReplySink, ScopedReplySink, SendError, 
 
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
-const MAX_TRACKED_IDENTITIES: usize = 512;
 
 pub trait ReplyOutboxWriter: Send + Sync {
     fn record_reply(
@@ -252,9 +251,6 @@ impl OrdinalTracker {
             .per_identity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !map.contains_key(identity) && map.len() >= MAX_TRACKED_IDENTITIES {
-            map.clear();
-        }
         let entry = map.entry(identity.to_owned()).or_insert(0);
         let ordinal = *entry;
         *entry += 1;

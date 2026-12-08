@@ -137,7 +137,7 @@ where
         let request = CardRequest {
             member_id: member.id,
             channel_id: notice.channel_id.clone(),
-            on: jst_day(notice.claimed_at),
+            on: jst_day(notice.created_at),
         };
         let Some(card) = self
             .notices

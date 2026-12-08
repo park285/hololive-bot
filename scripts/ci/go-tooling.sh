@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 
-GOVULNCHECK_VERSION="${GOVULNCHECK_VERSION:-v1.10.0}"
 GOLANGCI_LINT_VERSION="${GOLANGCI_LINT_VERSION:-v2.15.0}"
 
 go_bin_tool() {
@@ -14,11 +13,6 @@ go_bin_tool() {
             minimum="${minimum:-${GOLANGCI_LINT_VERSION}}"
             probe=version
             pattern='version[[:space:]]+([0-9]+)\.([0-9]+)\.([0-9]+)($|[[:space:]])'
-            ;;
-        govulncheck)
-            minimum="${minimum:-${GOVULNCHECK_VERSION}}"
-            probe=-version
-            pattern='govulncheck@v([0-9]+)\.([0-9]+)\.([0-9]+)($|[[:space:]])'
             ;;
         *)
             echo "unsupported Go tool: ${tool}" >&2
@@ -77,16 +71,6 @@ ensure_pinned_go_tool() {
     printf '%s\n' "${bin}"
 }
 
-ensure_govulncheck() {
-    ensure_pinned_go_tool govulncheck "golang.org/x/vuln/cmd/govulncheck" "${GOVULNCHECK_VERSION}"
-}
-
 ensure_golangci_lint() {
     ensure_pinned_go_tool golangci-lint "github.com/golangci/golangci-lint/v2/cmd/golangci-lint" "${GOLANGCI_LINT_VERSION}"
-}
-
-ensure_nilaway() {
-    local tooling_dir
-    tooling_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || return 1
-    bash "${tooling_dir}/nilaway-models/build.sh"
 }

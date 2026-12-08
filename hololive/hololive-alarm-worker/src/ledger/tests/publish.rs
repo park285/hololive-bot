@@ -93,8 +93,8 @@ async fn deliveries_for_a_paused_room_are_inserted_cancelled() {
             &[],
         )
         .await;
-    let published = fixture
-        .store
+    let writer = Publisher::new(fixture.store.clone(), Arc::new(Notify::new()), 10);
+    let published = writer
         .publish(&[simple("room-paused", "v1"), simple("room-open", "v1")])
         .await
         .expect("publish");
@@ -112,6 +112,37 @@ async fn deliveries_for_a_paused_room_are_inserted_cancelled() {
     );
     assert_eq!(published.counts.paused_room_deliveries, 1);
     assert_eq!(published.counts.inserted_deliveries, 2);
+    let mut families = Families::default();
+    writer.export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
+    assert!(
+        rendered
+            .lines()
+            .any(|line| line == "alarm_dispatch_pg_paused_room_total 1"),
+        "{rendered}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unknown_stored_status_fails_the_publish() {
+    let fixture = Fixture::new().await;
+    outcome(&fixture, "room-a", "v1").await;
+    fixture
+        .exec(
+            "ALTER TABLE alarm_dispatch_deliveries DROP CONSTRAINT alarm_dispatch_deliveries_status_check",
+            &[],
+        )
+        .await;
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET status = 'parked'",
+            &[],
+        )
+        .await;
+
+    let republished = fixture.store.publish(&[simple("room-a", "v1")]).await;
+
+    assert!(republished.is_err(), "{republished:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -166,7 +197,6 @@ async fn the_publisher_keeps_ordinals_across_chunks_and_wakes_only_on_inserts() 
         "alarm_dispatch_publish_duplicate_deliveries_total 2",
         "alarm_dispatch_publish_batch_duration_seconds_count 2",
         "alarm_dispatch_wakeup_sent_total 1",
-        "alarm_dispatch_wakeup_suppressed_total 0",
     ] {
         assert!(
             rendered.lines().any(|rendered| rendered == line),

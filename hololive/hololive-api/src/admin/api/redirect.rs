@@ -1,10 +1,9 @@
 use bytes::Bytes;
 use hololive_shared::httpserver::Reply;
-use http::header::{CONTENT_TYPE, LOCATION};
+use http::header::LOCATION;
 use http::{HeaderMap, HeaderValue, StatusCode};
 
 const FORWARDED_PREFIX: &str = "x-forwarded-prefix";
-const HTML: &str = "text/html; charset=utf-8";
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
 pub(super) fn reply(
@@ -31,15 +30,6 @@ pub(super) fn reply(
     *reply.status_mut() = status;
     if let Ok(location) = HeaderValue::from_str(&target) {
         reply.headers_mut().insert(LOCATION, location);
-    }
-    if status == StatusCode::MOVED_PERMANENTLY {
-        reply
-            .headers_mut()
-            .insert(CONTENT_TYPE, HeaderValue::from_static(HTML));
-        *reply.body_mut() = Bytes::from(format!(
-            "<a href=\"{}\">Moved Permanently</a>.\n\n",
-            html_escape(&target)
-        ));
     }
     reply
 }
@@ -127,19 +117,4 @@ fn clean_path(path: &[u8]) -> Vec<u8> {
         (false, true) => b".".to_vec(),
         (false, false) => joined,
     }
-}
-
-fn html_escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&#34;"),
-            '\'' => escaped.push_str("&#39;"),
-            other => escaped.push(other),
-        }
-    }
-    escaped
 }

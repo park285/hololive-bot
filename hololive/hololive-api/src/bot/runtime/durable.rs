@@ -4,6 +4,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use aws_lc_rs::error::Unspecified;
+use hololive_shared::lifecycle::{Reporter, Supervisor};
 use hololive_shared::youtube::hex;
 use iris_client::Error as IrisError;
 use iris_client::webhook::{Message, decode_message};
@@ -61,10 +63,16 @@ impl ReplyDeliveryClient for iris_client::Client {
 
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 
-pub fn random_token() -> String {
+pub fn random_token() -> Result<String, Unspecified> {
     let mut bytes = [0_u8; 16];
-    let _ = aws_lc_rs::rand::fill(&mut bytes);
-    hex(&bytes)
+    aws_lc_rs::rand::fill(&mut bytes)?;
+    Ok(hex(&bytes))
+}
+
+pub fn random_jitter() -> Result<u64, Unspecified> {
+    let mut raw = [0_u8; 8];
+    aws_lc_rs::rand::fill(&mut raw)?;
+    Ok(u64::from_le_bytes(raw))
 }
 
 pub fn high_priority_write(budget: Duration) -> WriteOptions {
@@ -308,29 +316,38 @@ where
         ]
     }
 
-    pub fn start(&self) -> RunningDurable {
+    pub fn start(&self, reporter: &Reporter) -> RunningDurable {
         let shutdown = CancellationToken::new();
+        let supervisor = Supervisor::new(&shutdown, reporter);
         let mut tasks = JoinSet::new();
-        spawn_sampler(&mut tasks, Arc::clone(&self.state.inbox_sampler), &shutdown);
-        spawn_sampler(
-            &mut tasks,
-            Arc::clone(&self.state.outbox_sampler),
-            &shutdown,
-        );
+        let sampled = [
+            ("bot-durable-inbox-sampler", &self.state.inbox_sampler),
+            ("bot-durable-outbox-sampler", &self.state.outbox_sampler),
+        ];
+        for (name, sampler) in sampled {
+            spawn_sampler(&mut tasks, name, Arc::clone(sampler), &supervisor);
+        }
         if self.state.config.inbox_enabled {
-            let state = Arc::clone(&self.state);
-            let token = shutdown.clone();
-            tasks.spawn(async move { run_inbox_pool(state, token).await });
+            let pool = run_inbox_pool(Arc::clone(&self.state), supervisor.clone());
+            supervisor.spawn(&mut tasks, "bot-durable-inbox-pool", async move {
+                pool.await;
+                Ok(())
+            });
         }
         if self.state.config.outbox_enabled {
-            let state = Arc::clone(&self.state);
-            let token = shutdown.clone();
-            tasks.spawn(async move { run_outbox_pool(state, token).await });
-            spawn_handoff_reconciler(&mut tasks, Arc::clone(&self.state), &shutdown);
+            let pool = run_outbox_pool(Arc::clone(&self.state), supervisor.clone());
+            supervisor.spawn(&mut tasks, "bot-durable-outbox-pool", async move {
+                pool.await;
+                Ok(())
+            });
+            spawn_handoff_reconciler(&mut tasks, Arc::clone(&self.state), &supervisor);
         }
         let maint_state = Arc::clone(&self.state);
         let maint_stop = shutdown.clone();
-        tasks.spawn(async move { maintenance::run_loop(&maint_state, maint_stop).await });
+        supervisor.spawn(&mut tasks, "bot-durable-maintenance", async move {
+            maintenance::run_loop(&maint_state, maint_stop).await;
+            Ok(())
+        });
         RunningDurable { shutdown, tasks }
     }
 }
@@ -357,12 +374,14 @@ impl RunningDurable {
 
 fn spawn_sampler(
     tasks: &mut JoinSet<()>,
+    name: &'static str,
     sampler: Arc<QueueSampler<SampleSource>>,
-    shutdown: &CancellationToken,
+    supervisor: &Supervisor,
 ) {
-    let cancel = shutdown.clone();
-    tasks.spawn(async move {
+    let cancel = supervisor.stop().clone();
+    supervisor.spawn(tasks, name, async move {
         let _ = cancel.run_until_cancelled(sampler.run()).await;
+        Ok(())
     });
 }
 
@@ -386,7 +405,7 @@ where
     .await;
 }
 
-async fn run_inbox_pool<B, I>(state: Arc<DurableState<B, I>>, shutdown: CancellationToken)
+async fn run_inbox_pool<B, I>(state: Arc<DurableState<B, I>>, supervisor: Supervisor)
 where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
@@ -397,7 +416,11 @@ where
         .start_workers(u64::try_from(workers).unwrap_or(0));
     let mut set = JoinSet::new();
     for _ in 0..workers {
-        set.spawn(run_inbox_worker(Arc::clone(&state), shutdown.clone()));
+        let worker = run_inbox_worker(Arc::clone(&state), supervisor.stop().clone());
+        supervisor.spawn(&mut set, "bot-durable-inbox-worker", async move {
+            worker.await;
+            Ok(())
+        });
     }
     while set.join_next().await.is_some() {}
 }
@@ -422,7 +445,7 @@ where
     .await;
 }
 
-async fn run_outbox_pool<B, I>(state: Arc<DurableState<B, I>>, shutdown: CancellationToken)
+async fn run_outbox_pool<B, I>(state: Arc<DurableState<B, I>>, supervisor: Supervisor)
 where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
@@ -433,7 +456,11 @@ where
         .start_workers(u64::try_from(workers).unwrap_or(0));
     let mut set = JoinSet::new();
     for _ in 0..workers {
-        set.spawn(run_outbox_worker(Arc::clone(&state), shutdown.clone()));
+        let worker = run_outbox_worker(Arc::clone(&state), supervisor.stop().clone());
+        supervisor.spawn(&mut set, "bot-durable-outbox-worker", async move {
+            worker.await;
+            Ok(())
+        });
     }
     while set.join_next().await.is_some() {}
 }
@@ -441,13 +468,13 @@ where
 fn spawn_handoff_reconciler<B, I>(
     tasks: &mut JoinSet<()>,
     state: Arc<DurableState<B, I>>,
-    shutdown: &CancellationToken,
+    supervisor: &Supervisor,
 ) where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
-    let stop = shutdown.clone();
-    tasks.spawn(async move {
+    let stop = supervisor.stop().clone();
+    supervisor.spawn(tasks, "bot-durable-handoff-reconciler", async move {
         let ctx = worker_loop::WorkerLoopContext {
             queue: DurableQueue::ReplyHandoff,
             wake: Arc::clone(&state.wakeups.handoff),
@@ -461,5 +488,6 @@ fn spawn_handoff_reconciler<B, I>(
             async move { handoff::reconcile_batch(&state, &stop).await }
         })
         .await;
+        Ok(())
     });
 }

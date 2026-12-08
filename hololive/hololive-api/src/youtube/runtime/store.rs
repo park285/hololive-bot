@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{ObservationKind, Status};
@@ -110,7 +111,7 @@ pub(super) struct Postgres {
 }
 
 impl Postgres {
-    pub(super) fn new(pool: Pool, config: &Config, wakeup: Option<Signaler>) -> Self {
+    pub(super) fn new(pool: Pool, config: &Config, wakeup: Option<Arc<Signaler>>) -> Self {
         let repository = Repository::new(pool.clone());
         let consumer = Consumer::new(repository.clone(), config.graces)
             .with_channel_policy(config.channel_policy);

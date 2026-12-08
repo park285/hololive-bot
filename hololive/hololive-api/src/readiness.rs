@@ -112,7 +112,7 @@ impl Probe {
         let snapshot = health.response();
         let body = Body {
             dependencies: detailed.then_some(dependencies),
-            goroutines: snapshot.goroutines,
+            tasks: snapshot.tasks,
             plane: self.plane,
             status: if ready { "ready" } else { "not_ready" },
             uptime: snapshot.uptime,
@@ -139,7 +139,7 @@ pub fn responder(probe: Probe, health: Arc<Health>, detailed: bool) -> Responder
 pub struct Body<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dependencies: Option<BTreeMap<String, bool>>,
-    pub goroutines: usize,
+    pub tasks: usize,
     #[serde(skip_serializing_if = "str::is_empty")]
     pub plane: &'a str,
     pub status: &'static str,

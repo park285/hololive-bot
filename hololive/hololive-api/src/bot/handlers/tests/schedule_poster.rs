@@ -105,6 +105,7 @@ struct FakeNoticeState {
     change_posts: Vec<i64>,
     card: Option<Card>,
     settled: Vec<(NoticeStatus, i32)>,
+    card_requests: Vec<CardRequest>,
 }
 
 #[derive(Clone, Default)]
@@ -131,9 +132,11 @@ impl ScheduleNoticeRepo for FakeNoticeRepo {
     fn member_poster_rows(
         &self,
         _poster_id: i64,
-        _request: &CardRequest,
+        request: &CardRequest,
     ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        future::ready(Ok(self.state.lock().expect("notice").card.clone()))
+        let mut state = self.state.lock().expect("notice");
+        state.card_requests.push(request.clone());
+        future::ready(Ok(state.card.clone()))
     }
 
     fn settle_notice(
@@ -581,4 +584,42 @@ async fn notifier_skips_missing_cases_and_sends_shifted_headline_and_text_identi
         reply.text_files()[0].reply_identity.as_deref(),
         Some("schedule-notice:62:room-text")
     );
+}
+
+#[tokio::test]
+async fn a_retried_notice_renders_the_day_it_was_created() {
+    let repo = FakeNoticeRepo::default();
+    {
+        let mut state = repo.state.lock().expect("state");
+        state.notice = Some(Notice {
+            id: 43,
+            kind: NoticeKind::Published,
+            poster_id: 77,
+            channel_id: "UC1".to_owned(),
+            post_id: None,
+            created_at: test_now() + time::Duration::minutes(170),
+            claimed_at: test_now() + time::Duration::minutes(190),
+            lease_until: test_now() + time::Duration::minutes(195),
+        });
+        state.card = Some(sample_card());
+    }
+    let notifier = SchedulePosterNotifier::new(NoticeDeps {
+        notices: repo.clone(),
+        lookup: FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]),
+        cards: FakeRenderer::default(),
+        rooms: FakeRooms {
+            rooms: Ok(vec!["room-ok".to_owned()]),
+        },
+        sink: FakeReply::plain(),
+    });
+    notifier.notify_next().await.expect("notice");
+    let days: Vec<_> = repo
+        .state
+        .lock()
+        .expect("state")
+        .card_requests
+        .iter()
+        .map(|request| request.on)
+        .collect();
+    assert_eq!(days, [date!(2026 - 11 - 14)]);
 }

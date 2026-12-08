@@ -16,7 +16,7 @@ fn bodies_list_keys_in_go_map_order_and_hide_empty_runtimes() {
     let reply = respond(
         &Body {
             dependencies: None,
-            goroutines: 3,
+            tasks: 3,
             runtime: "",
             status: "not_ready",
             uptime: "1s".to_owned(),
@@ -27,7 +27,7 @@ fn bodies_list_keys_in_go_map_order_and_hide_empty_runtimes() {
     assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         reply.body().as_ref(),
-        br#"{"goroutines":3,"status":"not_ready","uptime":"1s","version":"dev"}"#
+        br#"{"tasks":3,"status":"not_ready","uptime":"1s","version":"dev"}"#
     );
     assert_eq!(
         reply.headers()[http::header::CONTENT_TYPE],

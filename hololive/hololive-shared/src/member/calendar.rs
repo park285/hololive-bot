@@ -1,3 +1,4 @@
+use crate::contracts::alarm::CelebrationKind;
 use crate::postgres::{Querier, Statement, Template};
 
 use super::{Error, Member, column};
@@ -12,21 +13,6 @@ struct Columns;
 impl crate::postgres::Fragment for Columns {
     fn text(&self) -> &str {
         MEMBER_COLUMNS
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CelebrationKind {
-    Birthday,
-    Anniversary,
-}
-
-impl CelebrationKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Birthday => "birthday",
-            Self::Anniversary => "anniversary",
-        }
     }
 }
 
@@ -57,10 +43,9 @@ pub async fn celebrations_in_month(
     rows.iter()
         .map(|row| {
             let member = Member::read(row)?;
-            let kind = match column::<String>(row, 20)?.as_str() {
-                "anniversary" => CelebrationKind::Anniversary,
-                _ => CelebrationKind::Birthday,
-            };
+            let kind: CelebrationKind = column::<String>(row, 20)?
+                .parse()
+                .map_err(Error::Celebration)?;
             let ordinal = match (kind, member.debut_date) {
                 (CelebrationKind::Anniversary, Some(debut)) => year - debut.year(),
                 _ => 0,

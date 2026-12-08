@@ -30,9 +30,10 @@ fn retry_policy_matches_go_options() {
 async fn failing_first(failures: u32, shutdown: &CancellationToken) -> (Attempts, u32, Duration) {
     let calls = AtomicU32::new(0);
     let started = Instant::now();
-    let attempts = retried(shutdown, async || {
-        calls.fetch_add(1, Ordering::SeqCst);
-        if calls.load(Ordering::SeqCst) <= failures {
+    let counted = &calls;
+    let attempts = retried(shutdown, move || async move {
+        counted.fetch_add(1, Ordering::SeqCst);
+        if counted.load(Ordering::SeqCst) <= failures {
             Err("temporary failure")
         } else {
             Ok(())
@@ -79,9 +80,10 @@ async fn cancellation_during_an_attempt_stops_without_retrying() {
     let shutdown = CancellationToken::new();
     let calls = AtomicU32::new(0);
 
-    let attempts = retried(&shutdown, async || {
-        calls.fetch_add(1, Ordering::SeqCst);
-        shutdown.cancel();
+    let (counted, stop) = (&calls, &shutdown);
+    let attempts = retried(stop, move || async move {
+        counted.fetch_add(1, Ordering::SeqCst);
+        stop.cancel();
         Err("temporary failure")
     })
     .await;
@@ -98,10 +100,11 @@ async fn periodic_ticks_wait_a_full_period_and_stop_on_cancellation() {
     let ticks = AtomicU32::new(0);
     let started = Instant::now();
 
-    every(&shutdown, Duration::from_millis(10), async || {
-        ticks.fetch_add(1, Ordering::SeqCst);
-        if ticks.load(Ordering::SeqCst) == 2 {
-            shutdown.cancel();
+    let (counted, stop) = (&ticks, &shutdown);
+    every(stop, Duration::from_millis(10), move || async move {
+        counted.fetch_add(1, Ordering::SeqCst);
+        if counted.load(Ordering::SeqCst) == 2 {
+            stop.cancel();
         }
     })
     .await;
@@ -111,7 +114,7 @@ async fn periodic_ticks_wait_a_full_period_and_stop_on_cancellation() {
 
     let cancelled = CancellationToken::new();
     cancelled.cancel();
-    every(&cancelled, Duration::from_hours(1), async || {
+    every(&cancelled, Duration::from_hours(1), || async {
         unreachable!("no tick after cancel")
     })
     .await;

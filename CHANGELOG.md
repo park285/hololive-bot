@@ -6,10 +6,21 @@
 
 ## 미출시
 
+- **Rust `hololive-api`·`hololive-alarm-worker` 빅뱅 컷오버 준비(구현·패키징 완료, 컷오버 전):**
+  - 세 서비스 산출물을 `scripts/build/build-rust-artifact.sh`·`check-rust-artifact.sh`와 서비스별 래퍼로 만들고 검사하며, `hololive-alarm-worker` Dockerfile을 Rust 산출물 이미지로 바꿨습니다. quadlet은 H3 신뢰를 CA 번들(`iris-ca.pem`)로 받습니다.
+  - 알람 워커: 사전 알림 시각이 채널 점검 사이에 끼면 늦거나 빠지던 문제, 묶음 요청의 멤버 하나가 만료되면 나머지가 같이 묶여 못 나가던 문제, fan-out 뒤 일시 중지된 방으로 YouTube 알림을 보내던 문제, 기념일 실행 실패 뒤 다음 날까지 재시도하지 않던 문제(같은 KST 날짜 안 5분 재시도), 평년 2월 29일 생일·데뷔일 누락(2월 28일 축하), 조회 간격보다 오래된 X 스페이스 시작을 버리던 문제, 취소된 전송의 Valkey 선점 미해제를 고쳤습니다. 공식 일정에서 행을 버리면 `PARTIAL`로 발행하고, 번역·Vertex 실패는 재시도합니다.
+  - 어드민 API: 없는 멤버 변경은 500 대신 404 `{"error":"member not found"}`, 생성 시 별칭도 추가 때와 같이 정규화, 클라이언트가 연결을 끊어도 시작된 변경은 커밋 뒤 캐시 무효화·워커 반영까지 마칩니다. ACL 첫 적재는 한 트랜잭션입니다. 리다이렉트는 상태와 `Location`만 보내고 HTML 본문을 보내지 않으며, JSON 응답은 `<`·`>`·`&`를 이스케이프하지 않습니다.
+  - 헬스 응답의 `goroutines` 키를 `tasks`(tokio 태스크 수)로 바꿨고, 일정 카드 Valkey 캐시 키를 `bot:schedule:card:v7`로 올렸습니다(Go 캐시와 공유하지 않음). alarm-worker의 알람 목록 응답(`/internal/alarm/room/:id/view`) 필드는 Go의 `ChannelID`·`AlarmTypes` 대신 `channel_id`·`host_id`·`member_name`·`alarm_types`이므로 hololive-api와 alarm-worker를 함께 배포합니다. Go 템플릿 변환기를 지웠고, `po-broker` 기동 실패 줄에 원인(`cause=`)을, `bot-durable-admin` 신호 종료에 안내 문구를 남깁니다. Go에만 있던 관리 API OpenAPI 생산자 시험(방·일정 포스터 operation의 요청·응답 schema 검사)을 Rust로 옮겼습니다.
+  - Go 제품 코드와 Go 빌드 자산(`go.work`, 서비스 Go 모듈, `.go-version`, `security-go.yml`)을 지웠습니다. Go `hololive-dbtest`의 스키마·권한·잠금 시험은 Rust `hololive-dbtest`로 옮겼고, Go는 스크립트 시험(`scripts/scripttest`)에만 남습니다. `local-ci.sh`와 pre-push 전체 모드는 `rust-gate.sh`를 실행하고, 외부 프로세스 실행은 루트 `clippy.toml`의 `disallowed-types`로 collector·po-broker·alarm-worker crate에만 허용합니다. `sync-opt-current.sh`는 Rust migration runner 경로를 보호합니다.
+  - alarm-worker의 발송 정산(`begin_request`·`mark_sent`·실패 정산·격리·해제, YouTube `begin_sending`·`complete_sent`·실패 정산·요청 세대 전진)이 PostgreSQL 예약 연결을 씁니다. 일반 연결이 모두 점유돼도 정산이 `AcquireTimeout`으로 막히지 않습니다. 원장이 SQLite라 PostgreSQL 정산이 없는 bot pool의 예약 연결은 0으로 바꿔 일반 용량으로 돌렸습니다.
+  - 알람 디스패치 깨움은 프로세스 안의 신호이고, 구독자 조회는 PostgreSQL만 읽습니다. 컷오버 뒤 Go 시절 Valkey 키(`alarm:dispatch:wakeup*`, `alarm:channel_registry`, `alarm:channel_subscribers*`, `alarm:subscriber_cache_empty`, `coord:member-cache:v2:epoch`)는 읽거나 쓰는 코드가 없습니다.
+  - 문서의 Go 경로·명령·계약 서술을 Rust 코드 기준으로 고쳤고(알람 오류 코드는 400 `invalid_request`·503 `alarm_store_unavailable`), Rust에 없는 member cache 런북을 지웠습니다.
+  - migration `018`·`019`를 `manifest.txt`에 등록했습니다. 컷오버 때 `hololive-db-migrate`가 둘을 적용하며, `018`은 운영 템플릿 본문이 출시된 Go 본문과 하나라도 다르면 전체를 롤백합니다. 이미지 배포와 컷오버는 별도 승인 범위입니다. Fallback delta: none.
+
 - **크레이트 의존성(`iris-shared-h3`·`iris-shared-healthprobe`·`iris-client-rs` `0.3.0`, `iris-shared-logging` `0.2.1`) 동기화 및 적대적 리뷰 결함 수정:**
   - `hololive-alarm-worker` 원장의 `quarantine_stale_sending.sql` 단위/전원 잠금·stale 재검사, `claim_due.sql` 혼합 상태 단위 차단, `handoff_claim_due.sql` 0건 `'sent'` 단위 종결(`chk_alarm_send_unit_handoff_shape` 보존), `mark_sent.sql`/`repository_terminal_*.sql` all-or-nothing 검증, `release_leased`·`prepare_request`·`begin_request`의 `unique_ids` 중복 차단을 적용했습니다.
   - `hololive-api` YouTube retention의 `RetentionBudget`·`Error::Stopping { partial }`·`Tick::windows` 협조적 취소, `acquire_slot` 취소 시 `slot_wait` 메트릭 무조건 기록, `Fault::Stopping` 시 기존 `retention_failed` 보존을 반영하고, `hololive-collector` `RunOutcome::CallbackCompleted => None`을 정리했습니다.
-  - `019_epoch4_handoff_settlement_proof.sql` UP/REVERT/CONTRACT PG19 검증 테스트를 추가했으며 `018`·`019`는 Go `hololive-dbtest` 호환 및 운영 배포 절차 보존을 위해 `manifest.txt`에 아직 편입하지 않았습니다(Rust `hololive-alarm-worker` 활성화 전 `manifest.txt` 등록 및 `db-migrate` 선적용 필요).
+  - `019_epoch4_handoff_settlement_proof.sql` UP/REVERT/CONTRACT PG19 검증 테스트를 추가했습니다. `018`·`019`의 `manifest.txt` 등록은 위 컷오버 준비 항목에 있습니다.
   - 형식 검증(`AlarmDispatchClaim`, `SendUnitClaimAtomicity`, `HandoffSettleInjectivity`, `CollectionJobLease`) 봉인·대조와 `ledger::tests::properties` 다중 멤버 프로퍼티 검증을 보강했습니다. Fallback delta: none.
 - **Rust `shared-rs`·`iris-client-rs` 의존을 `crates.io` `0.2.0`으로 전환하고 `gotext`를 제거함:** `Cargo.toml`의 `shared-rs` 9종(`iris-shared-*`)과 `iris-client-rs`를 Git rev 고정 대신 `crates.io` `0.2.0`으로 전환하고 `deny.toml`의 `allow-git` 예외를 제거했습니다. 삭제된 `gotext` 대신 `hololive-process::duration`과 `ryu` 기반 실수 직렬화를 쓰며, `shared-rs` `0.2.0` 네이티브 API(`envutil`, `logging`, `jsonv`, `httputil`, `healthprobe`, `kakaoformat`, `sqlitedb`, `workercontract`, `iris-h3`)와 `iris-client-rs` `0.2.0`에 맞춰 호출부를 정리했습니다. migration이 없습니다. Fallback delta: none.
 

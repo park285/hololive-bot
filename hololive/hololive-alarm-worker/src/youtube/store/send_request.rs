@@ -9,7 +9,7 @@ use thiserror::Error;
 use super::apply::apply_rows;
 use super::claim::StartedOperation;
 use super::failure::failure_transitions;
-use super::{Delivery, Store, StoreError, column, parsed, sorted_unique};
+use super::{Delivery, Store, StoreError, column, millis, parsed, sorted_unique};
 use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::Failure;
 use hololive_shared::youtube::hex;
@@ -26,6 +26,8 @@ const FALLBACK_BIND: Statement =
 const FALLBACK_FENCE: Statement =
     Statement::asset(include_str!("../queries/send_request_fallback_fence.sql"));
 const CLEANUP: Statement = Statement::asset(include_str!("../queries/send_request_cleanup.sql"));
+const RELEASE_DEAD: Statement =
+    Statement::asset(include_str!("../queries/send_request_release_dead.sql"));
 
 pub const MAX_GENERATION: i32 = 2;
 const ADVANCE_REASON: &str = "provider_transport";
@@ -396,7 +398,7 @@ impl Store {
                 "advance request generation: retry budget exhausted",
             ));
         }
-        let mut lease = self.lease().await?;
+        let mut lease = self.settlement_lease().await?;
         let tx = lease.transaction().await?;
         verify_owners(&tx, operation, &request.base_id).await?;
         let advanced = tx
@@ -436,6 +438,26 @@ impl Store {
         }
         tx.commit().await.map_err(StoreError::Commit)?;
         Ok(frozen)
+    }
+
+    pub async fn release_unsendable_requests(&self, limit: usize) -> Result<usize, StoreError> {
+        if limit == 0 {
+            return Err(invalid("release unsendable requests: invalid limit"));
+        }
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let released = self
+            .lease()
+            .await?
+            .query(
+                &RELEASE_DEAD,
+                &[
+                    &millis(self.config.claim_freshness),
+                    &millis(self.config.lock_timeout),
+                    &limit,
+                ],
+            )
+            .await?;
+        Ok(released.len())
     }
 
     pub async fn cleanup_orphan_requests(

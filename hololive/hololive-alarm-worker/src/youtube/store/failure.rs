@@ -151,7 +151,7 @@ impl Store {
         &self,
         call: FailureCall<'_>,
     ) -> Result<(FailurePlan, Result<Vec<i64>, StoreError>), StoreError> {
-        let mut lease = self.lease().await?;
+        let mut lease = self.settlement_lease().await?;
         let tx = lease.transaction().await?;
         let loaded = match call.claimed {
             Some(claimed) => Some(self.prepared_operation(&tx, claimed).await?),

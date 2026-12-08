@@ -3,14 +3,25 @@ use std::time::{Duration, UNIX_EPOCH};
 use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::Fragment;
 
+use super::{new_short, video};
 use crate::youtube::canonicalwrite::derive::alarm_states;
 use crate::youtube::canonicalwrite::rows::Rows;
+use crate::youtube::canonicalwrite::validate;
 use crate::youtube::model::Tracking;
 
 #[test]
 fn row_placeholders_number_parameters_row_by_row() {
     assert_eq!(Rows::new(2, 3).text(), "($1, $2, $3),($4, $5, $6)");
     assert_eq!(Rows::new(1, 1).text(), "($1)");
+}
+
+#[test]
+fn a_listed_short_without_a_canonical_id_fails_validation() {
+    let malformed = video("community:bad", true, None);
+    let listed = video("short-1", true, None);
+    let notification = new_short(&listed, "short:short-1");
+    let validated = validate::shorts(&[malformed, listed], &[notification]);
+    assert!(validated.is_err(), "{validated:?}");
 }
 
 fn row(kind: OutboxKind, content_id: &str, seconds: u64) -> Tracking {

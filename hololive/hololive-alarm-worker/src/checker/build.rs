@@ -175,7 +175,7 @@ impl<K: Kv + Hashes> Shared<K> {
         } = target;
         let current = minutes_until(start, window.end);
         let previous = minutes_until(start, window.start);
-        if let Some(minutes) = context.policy.highest_crossed(start, window) {
+        if let Some(minutes) = context.policy.crossed_target(start, window) {
             return Ok(Some(Selection {
                 minutes,
                 current,

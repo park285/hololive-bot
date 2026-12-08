@@ -65,7 +65,6 @@ fn identity(metrics_addr: &str) -> Identity {
             h3_key_file: key_file,
             short_link_addr: String::new(),
             metrics_addr: metrics_addr.to_owned(),
-            pprof_addr: String::new(),
         },
     }
 }
@@ -250,7 +249,7 @@ async fn shutdown_reports_requests_still_running_at_the_deadline() {
     let failure = running.shutdown(deadline).await.expect_err("busy shutdown");
     assert_eq!(
         failure.to_string(),
-        "HTTP/3 server shutdown failed: context deadline exceeded"
+        "HTTP/3 server shutdown failed: deadline exceeded"
     );
     pending.abort();
 }
@@ -340,9 +339,8 @@ async fn h3_access_logs_carry_the_peer_address() {
 }
 
 #[test]
-fn unsupported_or_invalid_settings_fail_before_serving() {
+fn invalid_settings_fail_before_serving() {
     let mut identity = identity("");
-    identity.settings.pprof_addr = "127.0.0.1:6060".to_owned();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -350,12 +348,6 @@ fn unsupported_or_invalid_settings_fail_before_serving() {
     let _entered = runtime.enter();
     let metrics = Sources::default().metrics();
     let router = || Router::metrics("127.0.0.1:0", KEY, metrics.clone());
-    let pprof = Bound::bind(&identity.settings, router(), metrics.clone()).err();
-    assert_eq!(
-        pprof.map(|failure| failure.to_string()).as_deref(),
-        Some("HOLOLIVE_PPROF_ADDR is not supported by the Rust runtime; unset it")
-    );
-    identity.settings.pprof_addr.clear();
     identity.settings.h3_cert_file.clear();
     assert!(Bound::bind(&identity.settings, router(), metrics.clone()).is_err());
     assert_eq!(resolve(":9100").expect("port only").port(), 9100);

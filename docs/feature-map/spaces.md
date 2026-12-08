@@ -8,12 +8,12 @@
 
 ## 사용자 경로
 
-Console → 홀로봇 → 설정 → X 스페이스 연결: `GET /api/holo/x-spaces/session`, `POST /api/holo/x-spaces/session`. API는 후보를 저장하고 `internal/service/xspaces`의 worker는 설정된 간격에 대상 계정을 확인한다. 사용자가 알림을 요청하는 별도 스페이스 채팅 명령은 없다.
+Console → 홀로봇 → 설정 → X 스페이스 연결: `GET /api/holo/x-spaces/session`, `POST /api/holo/x-spaces/session`. API는 후보를 저장하고 `hololive/hololive-alarm-worker/src/xspaces/runner.rs`의 worker는 설정된 간격에 대상 계정을 확인한다. 사용자가 알림을 요청하는 별도 스페이스 채팅 명령은 없다.
 
-## Go 핸들러 테스트로 구동
+## Rust 핸들러 테스트로 구동
 
 ```bash
-go test -p 2 -parallel 2 ./hololive/hololive-alarm-worker/internal/service/xspaces -run '^TestCollectionOutputPreservesFailureAndEmptySuccess$'
+cargo test -p hololive-alarm-worker --lib -- xspaces::collector::tests::reported_failures_keep_validated_diagnostics xspaces::collector::tests::empty_success_is_kept_and_missing_spaces_is_malformed
 ```
 
 helper의 관측 없음과 관측 실패가 같은 결과로 표시되지 않는지 본다. [서비스 계약](../current/services/x-spaces.md)의 후보→활성→시작 알림 전체를 재현하려면 임시 암호화 키·가짜 대상·가짜 X 응답·Iris 수락 영수증이 필요하다. 기본 검증은 X 설정 없이 실행한다.

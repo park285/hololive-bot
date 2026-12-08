@@ -54,7 +54,7 @@ pub(in crate::youtube::sourceobservation) fn notification(
         OutboxKind::NewShort => Payload::NewShort(Short {
             fields: fields.clone(),
             canonical_post_id: logical_id(OutboxKind::NewShort, &intent.content_id)
-                .unwrap_or_default(),
+                .map_err(Error::ContentId)?,
         }),
         OutboxKind::NewVideo => Payload::NewVideo(listed()),
         OutboxKind::LiveStream => Payload::LiveStream(listed()),

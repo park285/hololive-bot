@@ -8,7 +8,7 @@
 
 ## 사용자 경로
 
-`GET /l/:videoID`, `HEAD /l/:videoID` 두 경로를 bot 서버와 선택적 별도 short-link listener가 제공한다. `internal/planes/bot/internal/app/http/shortlink_handler.go`는 `kakaotalk-scrap/` User-Agent를 구분한다.
+`GET /l/:videoID`, `HEAD /l/:videoID` 두 경로를 bot 서버와 선택적 별도 short-link listener가 제공한다. `hololive/hololive-api/src/bot/runtime/shortlink.rs`는 `kakaotalk-scrap/` User-Agent를 구분한다.
 
 ## hololive-runtime.sh로 구동
 
@@ -21,4 +21,4 @@ cat "$p"/{extra-1.status,extra-2.status}
 
 ## 함정
 
-브라우저가 마지막에 보여 주는 200은 링크 자체의 302가 아니다. 스크랩 차단은 `go test -p 2 -parallel 2 ./hololive/hololive-api/internal/planes/bot/internal/app/http -run '^TestYouTubeShortLinkBlocks'`에서 별도로 확인한다. 이 결과가 외부 ingress 배포를 확인해 주지는 않는다.
+브라우저가 마지막에 보여 주는 200은 링크 자체의 302가 아니다. 스크랩 차단은 `cargo test -p hololive-api --lib -- bot::runtime::tests::shortlink_redirects_blocks_scraper_and_respects_closing`에서 별도로 확인한다. 이 결과가 외부 ingress 배포를 확인해 주지는 않는다.

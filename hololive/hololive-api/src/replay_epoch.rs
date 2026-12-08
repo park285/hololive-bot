@@ -1,7 +1,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::future::Future;
 use std::io::Write;
 use std::time::Duration;
@@ -38,30 +37,21 @@ pub struct Options {
     pub reason: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
+    #[error("flag: help requested")]
     Help,
+    #[error("bad flag syntax: {0}")]
     BadSyntax(String),
+    #[error("flag provided but not defined: -{0}")]
     UnknownFlag(String),
+    #[error("flag needs an argument: -{0}")]
     MissingValue(String),
+    #[error("unexpected positional arguments: {0}")]
     Positional(usize),
+    #[error("{0}")]
     InvalidFlag(String),
 }
-
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Help => f.write_str("flag: help requested"),
-            Self::BadSyntax(arg) => write!(f, "bad flag syntax: {arg}"),
-            Self::UnknownFlag(flag) => write!(f, "flag provided but not defined: -{flag}"),
-            Self::MissingValue(flag) => write!(f, "flag needs an argument: -{flag}"),
-            Self::Positional(count) => write!(f, "unexpected positional arguments: {count}"),
-            Self::InvalidFlag(message) => f.write_str(message),
-        }
-    }
-}
-
-impl std::error::Error for ParseError {}
 
 impl From<FlagError> for ParseError {
     fn from(error: FlagError) -> Self {

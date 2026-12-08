@@ -366,7 +366,6 @@ impl Inner {
     }
 
     #[cfg(test)]
-    #[cfg(test)]
     fn request_url(&self, raw_url: &str) -> String {
         match (
             &self.rewrite_base,

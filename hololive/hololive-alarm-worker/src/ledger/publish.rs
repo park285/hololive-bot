@@ -530,7 +530,12 @@ async fn load_receipts(
             let dedupe_key: String = column(row, 1)?;
             let collision: bool = column(row, 2)?;
             let label: String = column(row, 3)?;
-            let status = label.parse().ok();
+            let status = match label.as_str() {
+                "" => None,
+                known => Some(known.parse().map_err(|_| {
+                    Error::Inconsistent(format!("unknown delivery status {known:?}"))
+                })?),
+            };
             let outcome = PublishOutcome::classify(collision, inserted.remove(&dedupe_key), status);
             Ok(Receipt {
                 ordinal: usize::try_from(ordinal).map_err(|_| {

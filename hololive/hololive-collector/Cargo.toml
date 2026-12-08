@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 healthprobe.workspace = true
 http.workspace = true
+httpdate.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true

@@ -51,6 +51,29 @@ pub enum SendFailure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuditReason {
+    DedupeKey,
+    SendMessage,
+    Auth,
+    RateLimited,
+    Transport,
+    HttpPermanent,
+}
+
+impl AuditReason {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::DedupeKey => "dedupe key",
+            Self::SendMessage => "send message",
+            Self::Auth => "auth",
+            Self::RateLimited => "rate-limited",
+            Self::Transport => "transport",
+            Self::HttpPermanent => "http-permanent",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Unknown,
     Fail {
@@ -141,25 +164,25 @@ impl SendFailure {
         }
     }
 
-    pub fn audit_reason(&self) -> &'static str {
+    pub fn audit_reason(&self) -> AuditReason {
         if let Self::Invalid(detail) = self
             && detail.contains("dedupe")
         {
-            return "dedupe key";
+            return AuditReason::DedupeKey;
         }
         let Some(error) = self.provider_error() else {
-            return "send message";
+            return AuditReason::SendMessage;
         };
         if error.is_auth_failed() {
-            "auth"
+            AuditReason::Auth
         } else if error.is_rate_limited() {
-            "rate-limited"
+            AuditReason::RateLimited
         } else if error.is_transport() || error.is_not_sent() {
-            "transport"
+            AuditReason::Transport
         } else if error.is_permanent() {
-            "http-permanent"
+            AuditReason::HttpPermanent
         } else {
-            "send message"
+            AuditReason::SendMessage
         }
     }
 
@@ -168,6 +191,6 @@ impl SendFailure {
             .provider_error()
             .and_then(IrisError::http_error)
             .is_some_and(|http| http.status() == 409);
-        !conflict && !self.unknown() && self.audit_reason() == "http-permanent"
+        !conflict && !self.unknown() && self.audit_reason() == AuditReason::HttpPermanent
     }
 }

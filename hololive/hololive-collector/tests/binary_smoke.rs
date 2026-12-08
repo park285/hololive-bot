@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "smoke tests run the built binaries"
+)]
+
 #[cfg(test)]
 mod smoke {
     use std::fs::File;

@@ -1,74 +1,27 @@
 use image_webp::WebPEncoder;
 use jpeg_encoder::{ColorType, Encoder};
 
-use super::{
-    ContentTypeError, DecodeError, Format, MAX_ENCODED_BYTES, MediaTypeError, Rgba8, decode,
-};
-
-const ACCEPTED: [(&str, Format); 11] = [
-    ("image/jpeg", Format::Jpeg),
-    ("IMAGE/JPEG", Format::Jpeg),
-    ("image/jpeg ; q=1", Format::Jpeg),
-    ("image/jpeg; name=\"a b\"", Format::Jpeg),
-    ("image/jpeg; x*=utf-8''%41", Format::Jpeg),
-    ("image/jpeg; x=a;", Format::Jpeg),
-    ("image/png", Format::Png),
-    ("  image/png  ", Format::Png),
-    ("Image/Png; charset=binary", Format::Png),
-    ("image/webp", Format::Webp),
-    ("image/webp;", Format::Webp),
-];
-
-const MALFORMED: [(&str, MediaTypeError); 12] = [
-    ("", MediaTypeError::NoMediaType),
-    ("/jpeg", MediaTypeError::NoMediaType),
-    ("image/", MediaTypeError::ExpectedSubtype),
-    ("image/jpeg\tx", MediaTypeError::TrailingContent),
-    ("image/jpeg,image/png", MediaTypeError::TrailingContent),
-    ("image/jpeg/x", MediaTypeError::TrailingContent),
-    ("image/jpeg; ;", MediaTypeError::InvalidParameter),
-    ("image/jpeg;;", MediaTypeError::InvalidParameter),
-    ("image/jpeg; charset", MediaTypeError::InvalidParameter),
-    (
-        "image/jpeg; name=\"unterminated",
-        MediaTypeError::InvalidParameter,
-    ),
-    ("image/jpeg; A=1; a=2", MediaTypeError::DuplicateParameter),
-    ("image/jpeg; a=1; a=2", MediaTypeError::DuplicateParameter),
-];
-
-const NOT_ALLOWED: [(&str, &str); 6] = [
-    ("image", "image"),
-    ("image/gif", "image/gif"),
-    ("image/jpg", "image/jpg"),
-    ("image/pjpeg", "image/pjpeg"),
-    ("image/svg+xml", "image/svg+xml"),
-    ("text/html", "text/html"),
-];
+use super::{DecodeError, Format, MAX_ENCODED_BYTES, Rgba8, decode};
 
 #[test]
-fn content_types_follow_the_reference_media_type_rules() {
-    for (raw, format) in ACCEPTED {
-        assert_eq!(Format::from_content_type(raw), Ok(format), "{raw:?}");
+fn formats_are_chosen_by_media_type() {
+    for (media, format) in [
+        ("image/jpeg", Format::Jpeg),
+        ("IMAGE/PNG", Format::Png),
+        ("image/webp", Format::Webp),
+    ] {
+        assert_eq!(Format::from_media_type(media), Some(format), "{media}");
     }
-    for (raw, err) in MALFORMED {
-        assert_eq!(
-            Format::from_content_type(raw),
-            Err(ContentTypeError::Malformed(err)),
-            "{raw:?}"
-        );
+    for media in [
+        "image/gif",
+        "image/jpg",
+        "image/pjpeg",
+        "image/svg+xml",
+        "text/html",
+        "image",
+    ] {
+        assert_eq!(Format::from_media_type(media), None, "{media}");
     }
-    for (raw, media_type) in NOT_ALLOWED {
-        assert_eq!(
-            Format::from_content_type(raw),
-            Err(ContentTypeError::NotAllowed(media_type.to_owned())),
-            "{raw:?}"
-        );
-    }
-    assert_eq!(
-        Format::from_content_type("image/jpeg; a=1; a=1"),
-        Ok(Format::Jpeg)
-    );
 }
 
 fn sample(width: u32, height: u32) -> Vec<u8> {
@@ -344,12 +297,6 @@ fn errors_keep_the_cause_out_of_the_message() {
     let err = decode(b"not an image", Format::Png).expect_err("garbage");
     assert_eq!(err.to_string(), "decode calendar photo config");
     assert!(std::error::Error::source(&err).is_some());
-    let err = Format::from_content_type("").expect_err("empty");
-    assert_eq!(err.to_string(), "parse calendar photo content type");
-    assert_eq!(
-        std::error::Error::source(&err).map(ToString::to_string),
-        Some("mime: no media type".to_owned())
-    );
 }
 
 #[test]

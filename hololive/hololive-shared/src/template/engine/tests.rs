@@ -111,3 +111,13 @@ fn validate_rejects_go_template_syntax() {
         validate(TemplateKey::CmdAlarmAdded, "{{- if .Added -}}x{{- end -}}").expect_err("go");
     assert!(matches!(error, Invalid::UnknownVariable(name) if name == "end"));
 }
+
+#[test]
+fn templates_that_exceed_the_render_budget_on_sample_data_are_rejected() {
+    let runaway = "{% for a in range(1000) %}{% for b in range(1000) %}{% endfor %}{% endfor %}";
+    let oversized = "{{ \"%70000s\"|format(\"x\") }}";
+    for body in [runaway, oversized] {
+        let error = validate(TemplateKey::CmdMemberNotFound, body).expect_err(body);
+        assert!(matches!(error, Invalid::Budget(_)), "{body}: {error}");
+    }
+}

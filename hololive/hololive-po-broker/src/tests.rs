@@ -168,7 +168,7 @@ fn startup_failure_with_worker_stderr_serializes_diagnostic_and_exit_lines_to_in
     assert_eq!(
         (lines[1], mask_generation(lines[2])),
         (
-            "po-broker startup_failure=unclassified",
+            "po-broker startup_failure=unclassified cause=\"worker failed\"",
             "po-broker exit reason=startup_failed generation={{generation}}".to_owned(),
         )
     );

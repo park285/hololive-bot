@@ -8,13 +8,14 @@ use hololive_dbtest::TestDatabase;
 use hololive_shared::exposition::Sources;
 use hololive_shared::health::Health;
 use hololive_shared::holodex::{CoordinationFuture, Decision, Limiter};
-use hololive_shared::httpserver::{Router, Running, RuntimeRoutes, Trust};
+use hololive_shared::httpserver::{BoxError, Router, Running, RuntimeRoutes, Trust};
 use hololive_shared::kakaoroom::DeliveryPauses;
 use hololive_shared::postgres::Pool;
 use hololive_shared::secret::Secret;
 use hololive_shared::xspaces::{Cipher, Sessions};
 use http::{HeaderMap, Method, Request};
 use http_body_util::Full;
+use hyper::body::Body;
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -309,7 +310,11 @@ impl Harness {
         self.send(Method::GET, path, None).await
     }
 
-    pub async fn request(&self, request: Request<Full<Bytes>>) -> Answer {
+    pub async fn request<B>(&self, request: Request<B>) -> Answer
+    where
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<BoxError>,
+    {
         let peer: SocketAddr = "192.0.2.1:1234".parse().expect("peer");
         let reply = self.router.respond(request, Some(peer)).await;
         let (parts, body) = reply.into_parts();

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use hololive_shared::privacylog::identifier_token;
 use time::OffsetDateTime;
@@ -47,6 +47,60 @@ struct Batch {
     claimed: Vec<Claimed>,
     result: SendResult,
     errors: Vec<Error>,
+}
+
+#[derive(Clone, Default)]
+struct Outstanding(Arc<Mutex<Vec<String>>>);
+
+impl Outstanding {
+    fn record(&self, prepared: &Prepared) {
+        if let Prepared::Claimed(item) = prepared {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend_from_slice(&item.claim_keys);
+        }
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+struct ReleaseAbandoned<K: Kv + Hashes> {
+    dedup: Dedup<K>,
+    outstanding: Outstanding,
+}
+
+impl<K: Kv + Hashes> ReleaseAbandoned<K> {
+    fn settled(self) {
+        self.outstanding.take();
+    }
+}
+
+impl<K: Kv + Hashes> Drop for ReleaseAbandoned<K> {
+    fn drop(&mut self) {
+        let keys = self.outstanding.take();
+        if keys.is_empty() {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            tracing::warn!(
+                claims = keys.len(),
+                "claims abandoned by a cancelled dispatch cannot be released without a runtime"
+            );
+            return;
+        };
+        let dedup = self.dedup.clone();
+        runtime.spawn(async move {
+            dedup
+                .release(
+                    &keys,
+                    "failed to release claims abandoned by a cancelled dispatch",
+                )
+                .await;
+        });
+    }
 }
 
 struct Resolved {
@@ -278,11 +332,17 @@ impl<K: Kv + Hashes> Notifier<K> {
         notifications: Vec<Notification>,
         policy: &Policy,
     ) -> (SendResult, Option<Error>) {
+        let abandoned = ReleaseAbandoned {
+            dedup: self.dedup.clone(),
+            outstanding: Outstanding::default(),
+        };
         let Batch {
             claimed,
             mut result,
             mut errors,
-        } = self.prepare_all(notifications, policy).await;
+        } = self
+            .prepare_all(notifications, policy, &abandoned.outstanding)
+            .await;
         let now = self.clock.now();
         let (expired, active): (Vec<Claimed>, Vec<Claimed>) =
             claimed.into_iter().partition(|item| expired(item, now));
@@ -302,17 +362,28 @@ impl<K: Kv + Hashes> Notifier<K> {
         self.dedup
             .release(&expired_keys, "failed to release expired upcoming claims")
             .await;
+        abandoned.settled();
         (result, Error::join(errors))
     }
 
-    async fn prepare_all(&self, notifications: Vec<Notification>, policy: &Policy) -> Batch {
+    async fn prepare_all(
+        &self,
+        notifications: Vec<Notification>,
+        policy: &Policy,
+        outstanding: &Outstanding,
+    ) -> Batch {
         let now = self.clock.now();
         let policy = Arc::new(policy.clone());
         let dedup = &self.dedup;
         let prepared = concurrently(PREPARE_CONCURRENCY, notifications, |notification| {
             let route = (notification.room_id.clone(), stream_label(&notification));
             let task = prepare(dedup.clone(), Arc::clone(&policy), notification, now);
-            async move { Ok::<_, std::convert::Infallible>((route, task.await)) }
+            let outstanding = outstanding.clone();
+            async move {
+                let prepared = task.await;
+                outstanding.record(&prepared);
+                Ok::<_, std::convert::Infallible>((route, prepared))
+            }
         })
         .await
         .unwrap_or_else(|never| match never {});

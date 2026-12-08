@@ -586,11 +586,11 @@ async fn drop_templates(db: &TestDatabase, keys: &[String]) {
 }
 
 #[tokio::test]
-async fn formatter_matches_go_reference_outputs() {
+async fn formatter_matches_reference_outputs() {
     let fixture: Fixture =
         serde_json::from_str(include_str!("testdata/formatter.json")).expect("fixture");
     let clock = Clock(OffsetDateTime::parse(&fixture.now, &Rfc3339).expect("fixture now"));
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let pool = db.open_role_pool(ROLE).await;
     let strings = MessageStrings::load(&pool).await.expect("message strings");
     strings
@@ -615,20 +615,20 @@ async fn formatter_matches_go_reference_outputs() {
 }
 
 #[test]
-fn text_helpers_follow_go_semantics() {
+fn message_verbs_take_arguments_in_order() {
     assert_eq!(
         text::sprintf("%s (%d일 후)", &[text::Arg::Str("x"), text::Arg::Int(2)]),
         "x (2일 후)"
     );
-    assert_eq!(text::sprintf("%d%%", &[]), "%!d(MISSING)%");
+    assert_eq!(text::sprintf("%d%%", &[]), "%d%");
     assert_eq!(
-        text::sprintf("%d", &[text::Arg::Str("x"), text::Arg::Int(1)]),
-        "%!d(string=x)%!(EXTRA int=1)"
+        text::sprintf("%v %x", &[text::Arg::Str("x"), text::Arg::Int(1)]),
+        "x %x"
     );
 }
 
 #[test]
-fn truncate_and_fold_follow_go_semantics() {
+fn truncate_counts_characters_and_fold_ignores_case() {
     assert_eq!(text::truncate("가나다라", 3), "가나다...");
     assert_eq!(text::truncate("가나", 3), "가나");
     assert_eq!(text::truncate("abc", 3), "abc");

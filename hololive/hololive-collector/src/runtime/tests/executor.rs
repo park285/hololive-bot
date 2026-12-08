@@ -10,6 +10,7 @@ use hololive_shared::postgres::{
     AcquirePolicy, Options, Pool, PoolOptions, Querier, RuntimeParams,
 };
 use time::OffsetDateTime;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use workercontract::AttemptTotals;
@@ -497,11 +498,19 @@ async fn targets_disabled_during_collection_release_the_slot_as_superseded() {
 
 #[tokio::test]
 async fn shutdown_releases_a_running_job_without_recording_a_failure() {
-    let harness = harness(|_| Box::new(|_| Box::pin(std::future::pending()))).await;
+    let started = Arc::new(Notify::new());
+    let entered = Arc::clone(&started);
+    let harness = harness(move |_| {
+        Box::new(move |_| {
+            entered.notify_one();
+            Box::pin(std::future::pending())
+        })
+    })
+    .await;
     let shutdown = CancellationToken::new();
     let trigger = shutdown.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        started.notified().await;
         trigger.cancel();
     });
     harness.run_until(&shutdown).await;

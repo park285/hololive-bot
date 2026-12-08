@@ -844,7 +844,7 @@
     "input": "!썸네일 https://youtu.be/abcdefghijk#%zz",
     "type": "broadcast_thumbnail",
     "params": {
-      "VideoID": "https://youtu.be/abcdefghijk#%zz"
+      "VideoID": "abcdefghijk"
     },
     "raw": "!썸네일 https://youtu.be/abcdefghijk#%zz"
   },
@@ -898,7 +898,7 @@
     "input": "!썸네일 https://ü@youtu.be/abcdefghijk",
     "type": "broadcast_thumbnail",
     "params": {
-      "VideoID": "https://ü@youtu.be/abcdefghijk"
+      "VideoID": "abcdefghijk"
     },
     "raw": "!썸네일 https://ü@youtu.be/abcdefghijk"
   },
@@ -916,7 +916,7 @@
     "input": "!썸네일 https://you%74u.be/abcdefghijk",
     "type": "broadcast_thumbnail",
     "params": {
-      "VideoID": "https://you%74u.be/abcdefghijk"
+      "VideoID": "abcdefghijk"
     },
     "raw": "!썸네일 https://you%74u.be/abcdefghijk"
   },

@@ -23,7 +23,7 @@ from threadpoolctl import threadpool_limits
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-DOMAIN = ROOT / "hololive/hololive-shared/pkg/domain/mekparkhost"
+DOMAIN = ROOT / "hololive/hololive-shared/src/mekparkhost"
 CUTOFF = datetime.fromisoformat("2026-08-28T00:00:00+09:00")
 SEED = 42
 C_VALUES = (0.5, 2.0, 8.0)
@@ -115,10 +115,10 @@ def load_rows(rules, terms):
             "group": selected["unit"] + ":" + re.sub(r"\W+", "", remove_identity(text, terms)),
         })
 
-    command = ["go", "run", "./hololive/hololive-shared/pkg/domain/mekparkhost/cmd/classify-titles"]
+    command = ["cargo", "run", "--quiet", "--locked", "-p", "hololive-shared", "--example", "classify_titles"]
     request = [{key: row[key] for key in ("video_id", "channel_id", "title")} for row in rows]
     baseline = subprocess.run(command, cwd=ROOT, input=json.dumps(request, ensure_ascii=False), text=True,
-                              capture_output=True, check=True, timeout=120)
+                              capture_output=True, check=True, timeout=900)
     classifications = index_by_id(json.loads(baseline.stdout))
     require(classifications.keys() == {row["video_id"] for row in rows}, "baseline output ID mismatch")
     for row in rows:
@@ -341,8 +341,8 @@ def run(output):
                           "reviewed_single": {key: report["models"][variant]["reviewed_single"][key] for key in headline_keys}}, ensure_ascii=False), flush=True)
     report["baselines"]["rules_reviewed_single"] = score_predictions([row for row in reviewed if row["label"]], rule_predictions, labels)
     input_paths = [Path(__file__).resolve(), HERE / "public-titles.json", HERE / "event-times.json", HERE / "review-labels.json",
-                   HERE / "pyproject.toml", HERE / "uv.lock", DOMAIN / "rules.json", DOMAIN / "identify.go", DOMAIN / "testdata/title_corpus.json",
-                   DOMAIN / "cmd/classify-titles/main.go"]
+                   HERE / "pyproject.toml", HERE / "uv.lock", DOMAIN / "rules.json", DOMAIN.with_suffix(".rs"), DOMAIN / "testdata/title_corpus.json",
+                   ROOT / "hololive/hololive-shared/examples/classify_titles.rs"]
     report["input_sha256"] = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in input_paths}
     report["model_sha256"] = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(model_dir.glob("*.joblib"))}
     (output / "dataset.json").write_text(json.dumps([serializable_row(row) for row in rows], ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")

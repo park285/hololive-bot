@@ -29,6 +29,7 @@ http.workspace = true
 icu_casemap.workspace = true
 jiff.workspace = true
 regex.workspace = true
+percent-encoding.workspace = true
 reqwest.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true

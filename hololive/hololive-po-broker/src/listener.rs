@@ -1,11 +1,13 @@
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixListener as StdUnixListener;
 use std::time::Duration;
 
 use listenfd::ListenFd;
+use rustix::fs::Mode;
+use rustix::process::umask;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::timeout;
 
@@ -31,9 +33,10 @@ pub fn inherited(listener: io::Result<StdUnixListener>) -> io::Result<UnixListen
 
 pub async fn bind(socket: &str) -> io::Result<UnixListener> {
     remove_stale(socket).await?;
-    let listener = UnixListener::bind(socket)?;
-    fs::set_permissions(socket, Permissions::from_mode(SOCKET_MODE))?;
-    Ok(listener)
+    let previous = umask(Mode::from_raw_mode(0o777 & !SOCKET_MODE));
+    let bound = UnixListener::bind(socket);
+    umask(previous);
+    bound
 }
 
 async fn remove_stale(socket: &str) -> io::Result<()> {

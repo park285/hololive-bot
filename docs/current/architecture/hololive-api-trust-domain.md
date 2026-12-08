@@ -21,16 +21,15 @@ One process is one trust domain.
 
 Template 본문을 HTTP로 저장·미리보기하는 관리 경로는 없습니다(Console 계약에 없어 삭제). 운영자가 DB에 넣은
 `notification_templates` 본문은 renderer가 app-owned notification data에 대해서만 실행합니다. 사용할 수 있는
-`FuncMap`은 문자열·형식 변환 helper의 고정 allowlist이며 file, network, native command, plugin,
-process primitive를 제공하지 않습니다. 본문·출력은 각각 64KiB, 실행 예산은 1초·100,000 단계·
-`{{template}}` 중첩 64단계이며, 초과하면 부분 결과 없이 실패합니다. 호출자 `ctx` 취소와 시간은 action
-경계에서 확인합니다. 파생 값은 64KiB와 가장 큰 입력의 측정 크기 중 큰 값을 넘지 못하도록 검사하고,
-반복 인자·padding·컨테이너 확장처럼 초선형 할당이 가능한 helper는 실행 전에 크기를 확인합니다.
-입력의 상수배인 UTF-8 보정·escape는 결과를 확인합니다. 이는 app-owned data의 임의 Go method를
-강제 중단하거나 격리하는 sandbox가 아닙니다(`hololive-shared/pkg/service/template`).
+등록된 minijinja filter는 문자열·형식 변환 helper의 고정 allowlist이며 file, network, native command, plugin,
+process primitive를 제공하지 않습니다. 본문·출력은 각각 64KiB, 실행 예산은 minijinja fuel 200,000이며, 초과하면
+부분 결과 없이 실패합니다. fuel은 템플릿 명령 단위로 차감되고 중간 값 크기는 따로 제한하지 않으므로, 최종 출력의
+64KiB 검사와 fuel이 상한입니다. 이는 app-owned data의 filter 실행을 강제 중단하거나 격리하는 sandbox가
+아닙니다(`hololive/hololive-shared/src/template/engine.rs`).
+
 
 Repository security contract tests는 Compose listener/network/secret wiring을 검증합니다.
-기존 architecture gate는 production Go source의 직접적인 `os/exec` 및 `plugin` import를 제한하고,
+기존 architecture gate는 production Rust source의 직접적인 `std::process::Command`·`tokio::process::Command` 사용을 `clippy.toml`의 `disallowed-types`로 제한하고,
 template 동작 테스트는 renderer parse/execute 경로의 예산·오류 계약을 검증합니다.
 
 ## Accepted consequence

@@ -374,7 +374,6 @@ fn log_matched(case: &Case<'_>, recorded: bool, changes: &[Change], report: Repo
         reasons.count = reasons.values().sum::<usize>(),
         reasons = ?reasons,
         translated = report.translated,
-        translation_failed = report.failed,
         warnings,
         doubts,
         "Schedule poster post matched"

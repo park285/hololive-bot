@@ -41,11 +41,11 @@ DDL_RE = re.compile(
 )
 SELECT_RE = re.compile(r"\bSELECT\b", re.IGNORECASE)
 
-COLLECTOR_LEASE_QUERIES = "hololive/hololive-collector/internal/runtime/joblease/queries"
-ALARM_DISPATCH_QUERIES = "hololive/hololive-alarm-worker/internal/service/alarm/dispatchoutbox/queries"
-YOUTUBE_RUNTIME_QUERIES = "hololive/hololive-api/internal/planes/youtube/runtime/queries"
-YOUTUBE_DELIVERY_QUERIES = "hololive/hololive-alarm-worker/internal/egress/youtubedispatch/store/queries"
-CANONICAL_OUTBOX_QUERIES = "hololive/hololive-api/internal/youtube/canonicalwrite/queries/"
+COLLECTOR_LEASE_QUERIES = "hololive/hololive-collector/src/joblease/queries"
+ALARM_DISPATCH_QUERIES = "hololive/hololive-alarm-worker/src/ledger/queries"
+YOUTUBE_RUNTIME_QUERIES = "hololive/hololive-api/src/youtube/runtime/queries"
+YOUTUBE_DELIVERY_QUERIES = "hololive/hololive-alarm-worker/src/youtube/queries"
+CANONICAL_OUTBOX_QUERIES = "hololive/hololive-api/src/youtube/canonicalwrite/queries/"
 CLOCK_QUERY_POLICIES = (
     (f"{COLLECTOR_LEASE_QUERIES}/repository_lease_*.sql", "clock_timestamp"),
     *((f"{COLLECTOR_LEASE_QUERIES}/{name}", "clock_timestamp") for name in (
@@ -108,61 +108,6 @@ def rel(path: Path) -> str:
 
 def line_number(source: str, offset: int) -> int:
     return source.count("\n", 0, offset) + 1
-
-
-def iter_go_literals(source: str):
-    i = 0
-    n = len(source)
-    in_line_comment = False
-    in_block_comment = False
-    while i < n:
-        ch = source[i]
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-            i += 1
-            continue
-        if in_block_comment:
-            if ch == "*" and i + 1 < n and source[i + 1] == "/":
-                in_block_comment = False
-                i += 2
-                continue
-            i += 1
-            continue
-        if ch == "/" and i + 1 < n and source[i + 1] == "/":
-            in_line_comment = True
-            i += 2
-            continue
-        if ch == "/" and i + 1 < n and source[i + 1] == "*":
-            in_block_comment = True
-            i += 2
-            continue
-        if ch == "`":
-            start = i
-            i += 1
-            end = source.find("`", i)
-            if end < 0:
-                break
-            yield start, source[i:end]
-            i = end + 1
-            continue
-        if ch == '"':
-            start = i
-            i += 1
-            value: list[str] = []
-            while i < n:
-                if source[i] == "\\":
-                    value.append(source[i : i + 2])
-                    i += 2
-                    continue
-                if source[i] == '"':
-                    break
-                value.append(source[i])
-                i += 1
-            yield start, "".join(value)
-            i += 1
-            continue
-        i += 1
 
 
 RUST_CHAR_LITERAL_RE = re.compile(r"'(?:\\(?:u\{[0-9A-Fa-f]{1,6}\}|x[0-9A-Fa-f]{2}|.)|[^'\\\n])'")
@@ -244,8 +189,7 @@ def scan_files(roots: tuple[Path, ...]):
 def source_files() -> list[Path]:
     return [
         path for path in scan_files(SCAN_ROOTS)
-        if (path.suffix == ".go" and not path.name.endswith("_test.go"))
-        or (path.suffix == ".rs" and not rust_test_source(path))
+        if path.suffix == ".rs" and not rust_test_source(path)
     ]
 
 
@@ -260,8 +204,8 @@ def migration_command_asset(path: Path) -> bool:
     path_text = rel(path)
     return path_text.startswith(
         (
-            "hololive/hololive-api/cmd/db-migrate/queries/",
-            "hololive/hololive-api/internal/migrationrunner/queries/",
+            "hololive/hololive-api/src/db_migrate/queries/",
+            "hololive/hololive-api/src/migration_runner/queries/",
             "hololive/hololive-shared/src/migration/queries/",
         )
     )
@@ -415,8 +359,7 @@ def check_source_literals() -> list[Finding]:
     findings: list[Finding] = []
     for path in source_files():
         source = path.read_text(encoding="utf-8")
-        literals = iter_rust_literals(source) if path.suffix == ".rs" else iter_go_literals(source)
-        for start, value in literals:
+        for start, value in iter_rust_literals(source):
             match = SQL_KEYWORD_RE.search(value)
             if not match:
                 continue

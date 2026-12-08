@@ -316,6 +316,13 @@ impl Store {
             .acquire_until(Instant::now() + STORE_DEADLINE)
             .await?)
     }
+
+    async fn settlement_lease(&self) -> Result<Lease, StoreError> {
+        Ok(self
+            .pool
+            .acquire_control_until(Instant::now() + STORE_DEADLINE)
+            .await?)
+    }
 }
 
 fn by_id<T>(items: Vec<T>, id: impl Fn(&T) -> i64) -> HashMap<i64, T> {

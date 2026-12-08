@@ -1,8 +1,6 @@
 #[cfg(test)]
 mod tests;
 
-mod media;
-pub(crate) use media::allowed_json;
 mod response;
 mod status;
 mod url;
@@ -15,7 +13,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
-use hololive_shared::httpclientmetrics;
+use hololive_shared::{httpclientmetrics, mediatype};
 use http::{HeaderMap, Method};
 use reqwest::Url;
 use rustls_platform_verifier::BuilderVerifierExt;
@@ -24,6 +22,10 @@ use tokio::sync::Semaphore;
 use crate::collecterr::{self, CollectError};
 
 pub use url::BaseUrl;
+
+pub(crate) fn allowed_json(header: &str) -> bool {
+    mediatype::essence(header).is_some_and(|media| media == "application/json")
+}
 
 pub trait Fetch: Send + Sync {
     fn fetch(&self) -> impl Future<Output = Result<Bytes, CollectError>> + Send;

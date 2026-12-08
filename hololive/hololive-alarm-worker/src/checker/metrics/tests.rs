@@ -9,6 +9,7 @@ fn window() -> Window {
     Window {
         start: end - time::Duration::seconds(75),
         end,
+        recent: end - time::Duration::seconds(75),
         capped: false,
         initial: true,
     }

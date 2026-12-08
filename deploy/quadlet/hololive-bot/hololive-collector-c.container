@@ -31,6 +31,7 @@ Volume=/opt/hololive-bot/compose/current/data:/app/data:idmap
 Volume=${LIVE_LOGS_PATH}:/app/logs:idmap
 Volume=/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem:/run/hololive-bot/certs/postgres-ca.pem:ro
 Volume=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt:/run/hololive-bot/certs/hololive-h3.crt:ro
+Volume=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem:/run/hololive-bot/certs/iris-ca.pem:ro
 Volume=/etc/stack-secrets/hololive-bot/certs/hololive-h3.key:/run/hololive-bot/certs/hololive-h3.key:ro
 Volume=/etc/stack-secrets/hololive-bot/worker-profiles:/run/hololive-bot/worker-profiles:ro
 Volume=youtube-po-c-socket.volume:/run/hololive-youtube-po:ro,idmap
@@ -46,7 +47,7 @@ LogDriver=journald
 EnvironmentFile=/etc/stack-secrets/hololive-bot/collector.env
 Environment=HOLOLIVE_H3_CERT_FILE=${HOLOLIVE_H3_CERT_FILE}
 Environment=HOLOLIVE_H3_KEY_FILE=${HOLOLIVE_H3_KEY_FILE}
-Environment=HEALTHCHECK_CA_CERT_FILE=${HOLOLIVE_H3_CERT_FILE}
+Environment=HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/iris-ca.pem
 Environment=HEALTHCHECK_SERVER_NAME=${HOLOLIVE_H3_SERVER_NAME}
 Environment=LOG_LEVEL=${LOG_LEVEL}
 Environment=LOG_MAX_SIZE_MB=${LOG_MAX_SIZE_MB}

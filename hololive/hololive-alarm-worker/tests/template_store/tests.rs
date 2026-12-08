@@ -6,7 +6,7 @@ use hololive_shared::template::{
     AlarmAdded, AlarmCleared, AlarmDispatch, AlarmDispatchGroup, AlarmList, AlarmRemoved,
     AmbiguousMember, Calendar, Celebration, ChannelSchedule, Context, Error, Format, Help,
     LiveStreams, MemberDirectory, MemberLookup, MemberNoUpcoming, OutboxGroup, OutboxPost, Profile,
-    Renderer, Request, TemplateKey, UpcomingStreams, XSpaceStarted, convert,
+    Renderer, Request, TemplateKey, UpcomingStreams, XSpaceStarted,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -194,7 +194,7 @@ async fn bodies(pool: &Pool) -> Vec<(String, String)> {
 
 #[tokio::test]
 async fn migration_stores_converted_bodies_and_backs_up_the_go_originals() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let lease = db.pool().acquire().await.expect("admin lease");
     let rows = lease.query(&DEFAULT_BODIES, &[]).await.expect("bodies");
     let mut seeds = seeds();
@@ -244,7 +244,7 @@ fn vector_batch() -> (Vec<Request>, Vec<Expected>) {
 
 #[tokio::test]
 async fn every_reading_role_renders_the_go_outputs_from_the_migrated_rows() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let (requests, outputs) = vector_batch();
     for role in ROLES {
         let renderer = reader(&db, role).await;
@@ -259,7 +259,7 @@ async fn every_reading_role_renders_the_go_outputs_from_the_migrated_rows() {
 
 #[tokio::test]
 async fn channel_rows_override_the_default_for_their_channel_and_format_only() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     write(db.pool(), &INSERT, Some(CHANNEL), "채널 {{ member_name }}").await;
     for role in ROLES {
         let renderer = reader(&db, role).await;
@@ -292,7 +292,7 @@ async fn channel_rows_override_the_default_for_their_channel_and_format_only() {
 
 #[tokio::test]
 async fn edits_and_deletions_are_seen_by_a_warm_renderer() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let renderer = reader(&db, ALARM_WORKER).await;
     let default = renderer
         .render(&not_found(CHANNEL, Format::Plain))
@@ -326,7 +326,7 @@ async fn edits_and_deletions_are_seen_by_a_warm_renderer() {
 
 #[tokio::test]
 async fn missing_and_invalid_templates_fail_per_request() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     write(db.pool(), &INSERT, Some(CHANNEL), "{% if member_name %}").await;
     delete(db.pool(), None).await;
     let renderer = reader(&db, ALARM_WORKER).await;
@@ -384,6 +384,12 @@ async fn apply(pool: &Pool, sql: &str) -> Result<(), String> {
     outcome
 }
 
+async fn released_go_database() -> TestDatabase {
+    let db = TestDatabase::new().await;
+    apply(db.pool(), REVERT).await.expect("revert");
+    db
+}
+
 async fn backup_exists(pool: &Pool) -> bool {
     let lease = pool.acquire().await.expect("admin lease");
     lease
@@ -393,12 +399,11 @@ async fn backup_exists(pool: &Pool) -> bool {
         .get(0)
 }
 
-fn with_channel_row(go_body: &str) -> String {
+fn with_channel_row(go_body: &str, body: &str) -> String {
     let mut sha256 = String::new();
     for byte in Sha256::digest(go_body.as_bytes()) {
         write!(sha256, "{byte:02x}").expect("write to string");
     }
-    let body = convert(go_body).expect("convert channel row");
     let row = format!(
         ",\n        ('CMD_MEMBER_NOT_FOUND', '{CHANNEL}', 'plain', '{sha256}', $tpl${body}$tpl$)\n        ) AS source("
     );
@@ -409,7 +414,7 @@ fn with_channel_row(go_body: &str) -> String {
 
 #[tokio::test]
 async fn migration_refuses_unknown_bodies_and_extra_rows_atomically() {
-    let db = TestDatabase::new().await;
+    let db = released_go_database().await;
     let pool = db.pool();
     let seeds = seeds();
     let mut expected: Vec<(String, String)> = seeds
@@ -432,7 +437,7 @@ async fn migration_refuses_unknown_bodies_and_extra_rows_atomically() {
     assert_eq!(bodies(pool).await, extra);
     assert!(!backup_exists(pool).await);
 
-    let extended = with_channel_row("{{.MemberName}}");
+    let extended = with_channel_row("{{.MemberName}}", "{{ member_name }}");
     write(pool, &UPDATE, None, "관리자가 고친 본문").await;
     let edited = bodies(pool).await;
     let error = apply(pool, &extended).await.expect_err("edited body");
@@ -461,7 +466,7 @@ async fn migration_refuses_unknown_bodies_and_extra_rows_atomically() {
 
 #[tokio::test]
 async fn revert_refuses_bodies_edited_after_the_migration() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let pool = db.pool();
     write(pool, &UPDATE, None, "{{ member_name }}").await;
     let edited = bodies(pool).await;
@@ -474,23 +479,15 @@ async fn revert_refuses_bodies_edited_after_the_migration() {
 }
 
 #[tokio::test]
-async fn revert_restores_the_backed_up_go_bodies() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+async fn revert_restores_the_go_bodies_and_drops_the_backup() {
+    let db = TestDatabase::new().await;
     let pool = db.pool();
     apply(pool, REVERT).await.expect("revert");
-    let lease = pool.acquire().await.expect("admin lease");
-    let rows = lease.query(&DEFAULT_BODIES, &[]).await.expect("bodies");
-    let seeds = seeds();
-    assert_eq!(rows.len(), seeds.len());
-    for row in &rows {
-        let (key, format, body, backup): (String, String, String, String) =
-            (row.get(0), row.get(1), row.get(2), row.get(3));
-        assert_eq!(body, backup, "{key} {format}");
-        assert!(
-            seeds
-                .iter()
-                .any(|seed| seed.key == key && seed.format == format && seed.go_body == body),
-            "{key} {format}"
-        );
-    }
+    let mut expected: Vec<(String, String)> = seeds()
+        .into_iter()
+        .map(|seed| (format!("{}/{}/", seed.key, seed.format), seed.go_body))
+        .collect();
+    expected.sort();
+    assert_eq!(bodies(pool).await, expected);
+    assert!(!backup_exists(pool).await);
 }

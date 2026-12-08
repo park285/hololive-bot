@@ -256,3 +256,22 @@ async fn candidate_failures_cool_down_or_reject() {
     );
     assert_eq!(fixture.count(&DELIVERIES).await, 0);
 }
+
+async fn published_with_long_poll(age: Duration) -> i64 {
+    let now = OffsetDateTime::now_utc();
+    let mut fixture = Fixture::new(now - age).await;
+    fixture.runner.config.poll_seconds = 1800;
+    fixture.submit(&cookies('a', 'b'), 0).await;
+    fixture.runner.run_once(now).await.expect("cycle");
+    fixture.count(&DELIVERIES).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_within_one_long_poll_interval_is_published() {
+    assert_eq!(published_with_long_poll(Duration::minutes(25)).await, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_older_than_the_poll_interval_is_not_backfilled() {
+    assert_eq!(published_with_long_poll(Duration::minutes(40)).await, 0);
+}

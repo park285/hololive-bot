@@ -24,12 +24,6 @@
 !hololive/hololive-api/scripts/
 !hololive/hololive-api/scripts/migrations/
 !hololive/hololive-api/scripts/migrations/**
-!hololive/hololive-api/cmd/
-!hololive/hololive-api/cmd/db-migrate/
-!hololive/hololive-api/cmd/db-migrate/queries/
-!hololive/hololive-api/cmd/db-migrate/queries/**
-!hololive/hololive-api/internal/
-!hololive/hololive-api/internal/**
 !hololive/hololive-alarm-worker/
 !hololive/hololive-alarm-worker/Cargo.toml
 !hololive/hololive-alarm-worker/src/
@@ -46,9 +40,12 @@
 !hololive/hololive-render/Cargo.toml
 !hololive/hololive-render/src/
 !hololive/hololive-render/src/**
+!hololive/hololive-render/assets/
+!hololive/hololive-render/assets/**
 !scripts/build/
 !scripts/build/cross-toolchain.sh
 !scripts/build/runtime-root.sh
+!scripts/build/build-rust-artifact.sh
 !scripts/build/build-hololive-api.sh
 
 **/*.go

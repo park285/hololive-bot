@@ -50,7 +50,7 @@ impl Policy {
         )
     }
 
-    pub fn highest_crossed(&self, start: OffsetDateTime, window: &Window) -> Option<i64> {
+    pub fn crossed_target(&self, start: OffsetDateTime, window: &Window) -> Option<i64> {
         if window.start >= window.end {
             return None;
         }
@@ -59,10 +59,19 @@ impl Policy {
         if previous <= current {
             return self.contains(current).then_some(current);
         }
-        self.0
+        let crossed: Vec<i64> = self
+            .0
             .iter()
             .map(|&target| i64::from(target))
-            .find(|&target| current == target || (current < target && target <= previous))
+            .filter(|&target| current == target || (current < target && target <= previous))
+            .collect();
+        let recent =
+            |target: i64| target == current || start - Duration::minutes(target) >= window.recent;
+        crossed
+            .iter()
+            .copied()
+            .find(|&target| recent(target))
+            .or_else(|| crossed.last().copied())
     }
 }
 
@@ -70,6 +79,7 @@ impl Policy {
 pub struct Window {
     pub start: OffsetDateTime,
     pub end: OffsetDateTime,
+    pub recent: OffsetDateTime,
     pub capped: bool,
     pub initial: bool,
 }
@@ -89,6 +99,7 @@ impl Window {
         let mut window = Self {
             start: earliest,
             end: now,
+            recent: earliest,
             capped: true,
             initial: previous.is_none(),
         };

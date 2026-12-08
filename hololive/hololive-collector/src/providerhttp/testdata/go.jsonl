@@ -621,40 +621,6 @@
 {"redact":["x?a=b c?d=e\"f",[],"x c\"f"]}
 {"redact":["?tab\tafter",[],"\tafter"]}
 {"redact":["nul\u0000x",[],"nul\u0000x"]}
-{"content_type":["application/json",true]}
-{"content_type":["Application/JSON",true]}
-{"content_type":["application/json; charset=utf-8",true]}
-{"content_type":["application/json;charset=UTF-8",true]}
-{"content_type":["application/json;",true]}
-{"content_type":["application/json; ",true]}
-{"content_type":["application/json;;",false]}
-{"content_type":["application/json; charset",false]}
-{"content_type":["application/json; charset=",false]}
-{"content_type":["application/json; charset=\"utf-8\"",true]}
-{"content_type":["application/json; charset=\"utf",false]}
-{"content_type":["application/json; a=1; a=2",false]}
-{"content_type":["application/json; A=1; a=2",false]}
-{"content_type":["application/json; title*=UTF-8''%e2",true]}
-{"content_type":["application/json; title*0=a; title*1=b",true]}
-{"content_type":["application/json; title*0=a; title*0=b",false]}
-{"content_type":["application/json ;charset=utf-8",true]}
-{"content_type":[" application/json",true]}
-{"content_type":["application/json x",false]}
-{"content_type":["application/json/x",false]}
-{"content_type":["application",false]}
-{"content_type":["application/",false]}
-{"content_type":["/json",false]}
-{"content_type":["",false]}
-{"content_type":["text/json",false]}
-{"content_type":["application/problem+json",false]}
-{"content_type":["application/json; charset=utf-8; charset=utf-8",true]}
-{"content_type":["application/json; =x",false]}
-{"content_type":["application/json; a b=1",false]}
-{"content_type":["application/json; a=b c",false]}
-{"content_type":["application/json; a=\"b\\\"c\"",true]}
-{"content_type":["application/json,text/html",false]}
-{"content_type":["application/json; a=@",false]}
-{"content_type":["application/json\u0000",false]}
 {"json":["7b7d",true]}
 {"json":["5b5d",true]}
 {"json":["6e756c6c",true]}

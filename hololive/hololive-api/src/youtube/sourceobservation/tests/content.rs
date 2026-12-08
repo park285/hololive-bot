@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_shared::contracts::sourceobservation::{
@@ -138,7 +139,7 @@ async fn new_video_queues_one_notification_and_signals_only_when_queued() {
     let fixture = Fixture::new().await;
     seed_watermark(&fixture).await;
     let wakeup = Wakeup::new().await;
-    let consumer = fixture.consumer().with_wakeup(wakeup.signaler());
+    let consumer = fixture.consumer().with_wakeup(Arc::new(wakeup.signaler()));
     let proof = fixture
         .seed_lease(
             (Provider::YouTubeJs, ObservationKind::VideoList),

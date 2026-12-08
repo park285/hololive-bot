@@ -1,8 +1,10 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::num::NonZeroU32;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -13,6 +15,7 @@ use hololive_shared::secret::Secret;
 use http::header::{CONTENT_TYPE, LOCATION, REFERER, USER_AGENT, VARY};
 use http::{Method, Request, StatusCode};
 use http_body_util::Empty;
+use hyper::body::{Body, Frame};
 use iris_client::webhook::Message;
 use iris_client::webhooksign::sign_request;
 use iris_client::{
@@ -260,10 +263,7 @@ async fn assert_shortlink_redirect(router: &Router) {
     assert_eq!(reply.status(), StatusCode::FOUND);
     assert_eq!(reply.headers().get(REFERER), None);
     for (name, expected) in [
-        (
-            LOCATION.as_str(),
-            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        ),
+        (LOCATION.as_str(), "https://youtube.com/watch?v=dQw4w9WgXcQ"),
         ("referrer-policy", "no-referrer"),
         (VARY.as_str(), "User-Agent"),
         ("cache-control", "no-store, max-age=0"),
@@ -358,11 +358,7 @@ fn build_webhook_harness(store: &Store) -> WebhookHarness {
     })
     .expect("handler");
     let closing = Arc::new(AtomicBool::new(false));
-    let router = runtime_with_extra(webhook::extra_route(
-        Arc::clone(&handler),
-        cfg.max_body_bytes,
-        closing,
-    ));
+    let router = runtime_with_extra(webhook::extra_route(Arc::clone(&handler), closing));
     WebhookHarness {
         totals,
         metrics,
@@ -442,6 +438,38 @@ async fn webhook_route_admits_dedupes_enforces_limit_and_reports_metrics() {
     assert!(rendered.contains("hololive_bot_webhook_signature_v3_validated_total 2\n"));
     assert!(rendered.contains("hololive_bot_webhook_bad_request_total 1\n"));
 
+    harness.handler.close().await;
+    store.close().await.expect("close");
+}
+
+struct TimedOutBody;
+
+impl Body for TimedOutBody {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        Poll::Ready(Some(Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "request body read timed out",
+        ))))
+    }
+}
+
+#[tokio::test]
+async fn webhook_body_read_timeout_is_request_timeout() {
+    let (_dir, store) = open_store().await;
+    let harness = build_webhook_harness(&store);
+    let signed = signed_webhook_request("m-slow", r#"{"messageId":"m-slow"}"#);
+    let reply = harness
+        .router
+        .respond(signed.map(|_| TimedOutBody), None)
+        .await;
+    assert_eq!(reply.status(), StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(harness.totals.snapshot().admissions.accepted, 0);
     harness.handler.close().await;
     store.close().await.expect("close");
 }
@@ -609,11 +637,28 @@ async fn durable_outbox_and_handoff_cover_dispatch_decisions_and_maintenance() {
         text.contains(r#"bot_durable_ownership_cancellation_total{reason="ownership_lost"} 1"#)
     );
     assert_eq!(next_step(Duration::ZERO), Duration::from_millis(250));
+    store.close().await.expect("close");
+}
+
+#[test]
+fn retry_delay_doubles_per_attempt_and_adds_the_drawn_jitter() {
     assert_eq!(
-        retry_delay(SubmitStatus::Dead, 1, Duration::from_secs(1)),
+        retry_delay(SubmitStatus::Dead, 1, Duration::from_secs(1), u64::MAX),
         Duration::ZERO
     );
-    store.close().await.expect("close");
+    assert_eq!(
+        retry_delay(
+            SubmitStatus::RetryablePreDispatch,
+            2,
+            Duration::from_secs(1),
+            0
+        ),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        retry_delay(SubmitStatus::OutcomeUnknown, 2, Duration::from_secs(1), 500),
+        Duration::from_millis(2500)
+    );
 }
 
 #[test]

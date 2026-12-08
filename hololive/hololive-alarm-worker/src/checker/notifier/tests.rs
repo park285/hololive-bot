@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_shared::postgres::{Querier, Statement};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
@@ -86,6 +87,44 @@ fn expected_keys(room: &str, video: &str) -> Vec<String> {
         keys::claim(room, video, Some(start), category),
         event.claim(Some(start), category),
     ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claims_held_by_a_cancelled_send_are_released() {
+    let harness = Harness::new().await;
+    let notifier = harness.notifier(at(NOW));
+    let mut lease = harness
+        .database
+        .db
+        .pool()
+        .acquire()
+        .await
+        .expect("admin lease");
+    let tx = lease.transaction().await.expect("transaction");
+    tx.execute(
+        &Statement::asset("LOCK TABLE alarm_dispatch_events IN ACCESS EXCLUSIVE MODE"),
+        &[],
+    )
+    .await
+    .expect("lock");
+    let item = notification("room-a", upcoming("v1", at(START)), 5);
+    let sent = tokio::time::timeout(
+        Duration::from_millis(500),
+        notifier.send(vec![item], &Policy::default()),
+    )
+    .await;
+    assert!(sent.is_err(), "publish must still be blocked: {sent:?}");
+    tx.rollback().await.expect("rollback");
+    let claimed = expected_keys("room-a", "v1");
+    for _ in 0..100 {
+        if claimed.iter().all(|key| harness.kv.value(key).is_none()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    for key in &claimed {
+        assert_eq!(harness.kv.value(key), None, "{key}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

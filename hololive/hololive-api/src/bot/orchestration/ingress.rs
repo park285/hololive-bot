@@ -8,8 +8,6 @@ use crate::acl;
 use crate::bot::command::{Command, Context as CommandContext};
 use crate::bot::messaging::Adapter;
 
-const UNKNOWN_USER_ID: &str = "unknown";
-
 pub trait RoomAccess: Send + Sync {
     fn is_room_allowed(&self, chat_id: &str) -> bool;
 }
@@ -94,7 +92,15 @@ where
             );
             return None;
         }
-        let user_id = resolve_user_id(message, sender);
+        let user_id = message.json.user_id.trim();
+        if user_id.is_empty() {
+            tracing::warn!(
+                chat_id = %privacylog::pseudonym(&message.room),
+                sender_id = %privacylog::pseudonym(sender),
+                "ignoring command without a stable user id"
+            );
+            return None;
+        }
         Some(PreparedCommand {
             context: CommandContext {
                 room: message.room.clone(),
@@ -105,7 +111,7 @@ where
                     .map(str::trim)
                     .filter(|id| !id.is_empty())
                     .map(str::to_owned),
-                user_id,
+                user_id: user_id.to_owned(),
                 user_name: sender.to_owned(),
                 message: parsed.raw_message,
                 message_id: message.json.message_id.clone(),
@@ -117,7 +123,8 @@ where
     }
 
     fn preflight<'a>(&self, message: &'a Message) -> Option<&'a str> {
-        if message.json.message_type != MESSAGE_TYPE_TEXT {
+        let message_type = message.json.message_type.as_str();
+        if !message_type.is_empty() && message_type != MESSAGE_TYPE_TEXT {
             return None;
         }
         let sender = message.sender.as_deref().unwrap_or("");
@@ -129,16 +136,4 @@ where
         }
         Some(sender)
     }
-}
-
-fn resolve_user_id(message: &Message, sender: &str) -> String {
-    let user_id = message.json.user_id.trim();
-    if !user_id.is_empty() {
-        return user_id.to_owned();
-    }
-    let sender = sender.trim();
-    if !sender.is_empty() {
-        return sender.to_owned();
-    }
-    UNKNOWN_USER_ID.to_owned()
 }

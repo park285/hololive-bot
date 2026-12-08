@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use workercontract::AttemptOutcome;
 
 use super::handoff::FIRST_CHECK;
-use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_token};
+use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter, random_token};
 use crate::bot::durability::{
     ReplyAcceptance, ReplyOutboxClaim, ReplyOutboxSettlement, SubmitStatus,
 };
@@ -23,7 +23,12 @@ where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
-    let token = random_token();
+    let Ok((token, jitter)) =
+        random_token().and_then(|token| random_jitter().map(|jitter| (token, jitter)))
+    else {
+        tracing::error!("draw reply outbox claim randomness failed");
+        return false;
+    };
     let claim = match state
         .repos
         .outbox
@@ -42,6 +47,7 @@ where
     let target = OutboxTarget {
         claim: &claim,
         token: &token,
+        jitter,
     };
     let outcome = dispatch_claim(state, shutdown, &target).await;
     state.outbox_totals.record_attempt(outcome);
@@ -51,6 +57,7 @@ where
 struct OutboxTarget<'a> {
     claim: &'a ReplyOutboxClaim,
     token: &'a str,
+    jitter: u64,
 }
 
 async fn dispatch_claim<B, I>(
@@ -108,6 +115,7 @@ async fn settle_claim<B: Send + Sync, I: Send + Sync>(
         status,
         target.claim.attempts,
         state.config.outbox_retry_after,
+        target.jitter,
     );
     let outbox = state.repos.outbox_high(state.config.settlement_timeout);
     match outbox
@@ -265,7 +273,7 @@ const fn retry_or_review(attempts: u32, max_attempts: u32) -> SubmitStatus {
     }
 }
 
-pub fn retry_delay(status: SubmitStatus, attempts: u32, base: Duration) -> Duration {
+pub fn retry_delay(status: SubmitStatus, attempts: u32, base: Duration, jitter: u64) -> Duration {
     if !matches!(
         status,
         SubmitStatus::RetryablePreDispatch | SubmitStatus::OutcomeUnknown
@@ -279,9 +287,7 @@ pub fn retry_delay(status: SubmitStatus, attempts: u32, base: Duration) -> Durat
     if max_jitter_ms == 0 {
         return computed;
     }
-    let mut raw = [0_u8; 8];
-    let _ = aws_lc_rs::rand::fill(&mut raw);
-    let jitter_ms = u64::from_le_bytes(raw) % (max_jitter_ms + 1);
+    let jitter_ms = jitter % (max_jitter_ms + 1);
     computed + Duration::from_millis(jitter_ms)
 }
 

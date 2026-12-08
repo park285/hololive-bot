@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hololive_shared::contracts::sourceobservation::{ObservationError, ObservationKind};
@@ -66,7 +67,7 @@ pub struct Consumer {
     repository: Repository,
     graces: Graces,
     channel: ChannelPolicy,
-    wakeup: Option<Signaler>,
+    wakeup: Option<Arc<Signaler>>,
 }
 
 impl Consumer {
@@ -91,7 +92,7 @@ impl Consumer {
     }
 
     #[must_use]
-    pub fn with_wakeup(mut self, signaler: Signaler) -> Self {
+    pub fn with_wakeup(mut self, signaler: Arc<Signaler>) -> Self {
         self.wakeup = Some(signaler);
         self
     }

@@ -6,7 +6,7 @@ DB와 공개 YouTube 제목을 합쳐 문자 TF-IDF + LogisticRegression을 실�
 
 ## 입력과 수집
 
-- `hololive/hololive-shared/pkg/domain/mekparkhost/testdata/title_corpus.json`: 현재 DB 제목 회귀
+- `hololive/hololive-shared/src/mekparkhost/testdata/title_corpus.json`: 현재 DB 제목 회귀
   표본 226건이다. 2026-09-06 실험 당시에는 195건이었으며 9월 11일에 26건, 9월 26일에 5건을 추가했다.
   제목 근거를 검토한 기대값이며 실제 영상을 독립 검수한 정답은 아니다.
 - `event-times.json`: read-only guard를 증명한 DB의 시작/예약/게시 시각이다.
@@ -37,7 +37,7 @@ cmp .tmp/mekpark-host-ml/dataset.json .tmp/mekpark-host-ml-reproduce/dataset.jso
 ```
 
 실험 디렉터리의 `pyproject.toml`은 Python 3.15와 scikit-learn 1.9.1을 지정하고 `uv.lock`은
-간접 의존성까지 버전을 고정한다. Go 기준선은 `mekparkhost/cmd/classify-titles`로 실제 판별기를 호출한다.
+간접 의존성까지 버전을 고정한다. 규칙 기준선은 `hololive-shared`의 `classify_titles` 예제로 실제 판별기를 호출한다.
 
 9월 6일 보고서는 당시 입력과 규칙으로 고정된 결과다. 현재 규칙·제목 표본으로 실행하면 결과와
 입력 hash가 달라진다. 신규 표본의 시각을 `event-times.json`이나 공개 metadata에 반영하기

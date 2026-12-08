@@ -50,7 +50,7 @@ pub struct Parts {
     pub pool: Pool,
     pub postgres_user: String,
     pub health: Arc<Health>,
-    pub wakeup: Option<Signaler>,
+    pub wakeup: Option<Arc<Signaler>>,
 }
 
 pub struct Runtime {

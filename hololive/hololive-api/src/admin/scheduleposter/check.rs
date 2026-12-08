@@ -1,4 +1,3 @@
-use std::fmt;
 use std::sync::LazyLock;
 
 use hololive_shared::member::Member;
@@ -8,7 +7,7 @@ use super::dates::parse_date;
 use super::extracted::{ExtractedRow, TranslatedRow};
 use super::prompt::short_ko;
 use super::text::{clip, has_control, is_word, loose, lower_char, rune_count};
-use super::zone::{MAX_ROW_HOUR, lookup_zone};
+use super::zone::{MAX_ROW_HOUR, UnsupportedZone, lookup_zone};
 use crate::scheduleposter::{self as store, Row, RowStatus, Term};
 
 #[cfg(test)]
@@ -29,42 +28,26 @@ static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Nd}+").expect(
 static NAME_SPLITTER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("[\t\n\x0c\r ★!+]+").expect("splitter compiles"));
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum CheckError {
+    #[error("{0}")]
     Invalid(String),
+    #[error("{context}")]
     Rows {
         context: &'static str,
         source: store::Error,
     },
+    #[error("extracted row {row}: zone {:?}", clip(label))]
     Zone {
         row: usize,
         label: String,
+        source: UnsupportedZone,
     },
 }
 
 impl CheckError {
     pub(super) const fn unsupported_zone(&self) -> bool {
         matches!(self, Self::Zone { .. })
-    }
-}
-
-impl fmt::Display for CheckError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(detail) => f.write_str(detail),
-            Self::Rows { context, .. } => f.write_str(context),
-            Self::Zone { row, label } => write!(f, "extracted row {row}: zone {:?}", clip(label)),
-        }
-    }
-}
-
-impl std::error::Error for CheckError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Invalid(_) => None,
-            Self::Rows { source, .. } => Some(source),
-            Self::Zone { .. } => Some(&super::zone::UnsupportedZone),
-        }
     }
 }
 
@@ -146,6 +129,7 @@ pub(super) fn validate_extracted(rows: &[ExtractedRow]) -> Result<Vec<Row>, Chec
             return Err(CheckError::Zone {
                 row: index + 1,
                 label: record.tz.clone(),
+                source: UnsupportedZone,
             });
         }
     }

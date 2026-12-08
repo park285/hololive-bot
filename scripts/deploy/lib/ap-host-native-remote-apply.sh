@@ -34,7 +34,7 @@ window_units=("$po_socket" "$po_service" "$unit")
 collector_readiness_fetch() {
   systemctl is-active --quiet "$unit" || return 1
   sudo -n -u hololive env \
-    HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt \
+    HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem \
     HEALTHCHECK_SERVER_NAME=127.0.0.1 \
     "$current_link/bin/healthcheck" --body "https://127.0.0.1:${port}/ready"
 }
@@ -44,6 +44,7 @@ native_deployment_inputs() {
   sudo -n test -r /etc/stack-secrets/hololive-bot/certs/postgres-ca.pem
   sudo -n test -r /etc/stack-secrets/hololive-bot/certs/hololive-h3.crt
   sudo -n test -r /etc/stack-secrets/hololive-bot/certs/hololive-h3.key
+  sudo -n test -r /etc/stack-secrets/hololive-bot/certs/iris-ca.pem
   require_node_version /usr/bin/node
 }
 

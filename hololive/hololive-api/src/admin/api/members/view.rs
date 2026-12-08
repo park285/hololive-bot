@@ -10,7 +10,7 @@ use super::super::Api;
 use super::super::reply;
 use super::super::request::Call;
 use super::super::router::Member;
-use super::{committed, mutation};
+use super::{committed, mutation, normalized_alias};
 use crate::activity;
 
 #[derive(Serialize)]
@@ -127,7 +127,7 @@ struct EntryView<'a> {
 impl<'a> From<&'a CalendarEntry> for EntryView<'a> {
     fn from(entry: &'a CalendarEntry) -> Self {
         Self {
-            kind: entry.kind.as_str(),
+            kind: entry.kind.label(),
             member: MemberView::from(&entry.member),
             day: entry.day,
             ordinal: entry.ordinal,
@@ -199,6 +199,23 @@ struct Creation {
     twitch_user_id: String,
 }
 
+fn normalized_aliases(aliases: Aliases) -> Result<Aliases, String> {
+    let normalized = |raw: Vec<String>| {
+        let mut kept: Vec<String> = Vec::with_capacity(raw.len());
+        for alias in raw {
+            let alias = normalized_alias(&alias)?;
+            if !kept.contains(&alias) {
+                kept.push(alias);
+            }
+        }
+        Ok::<_, String>(kept)
+    };
+    Ok(Aliases {
+        ko: normalized(aliases.ko)?,
+        ja: normalized(aliases.ja)?,
+    })
+}
+
 impl Creation {
     fn member(self) -> Result<NewMember, String> {
         let member = NewMember {
@@ -208,7 +225,7 @@ impl Creation {
             name_ko: self.name_ko.trim().to_owned(),
             short_korean_name: self.short_korean_name.trim().to_owned(),
             is_graduated: self.is_graduated,
-            aliases: self.aliases.unwrap_or_default(),
+            aliases: normalized_aliases(self.aliases.unwrap_or_default())?,
             org: self.org.trim().to_owned(),
             units: self.units,
             official_url: self.official_url,

@@ -60,10 +60,10 @@ pub fn normalize_day_time(day: Date, start: &str) -> (Date, String) {
     let Some((hour, minute)) = clock(start) else {
         return (day, start.to_owned());
     };
-    (
-        day + Duration::days(hour / 24),
-        format!("{:02}:{minute}", hour % 24),
-    )
+    let Some(rolled) = day.checked_add(Duration::days(hour / 24)) else {
+        return (day, start.to_owned());
+    };
+    (rolled, format!("{:02}:{minute}", hour % 24))
 }
 
 fn same_day_time(a: (Date, &str), b: (Date, &str)) -> bool {

@@ -2,6 +2,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use hololive_shared::failure::{Failure, render};
+use hololive_shared::lifecycle::Supervisor;
 use hololive_shared::member::Roster;
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -188,23 +189,33 @@ impl Service {
         Arc::clone(&self.shared.metrics)
     }
 
-    pub async fn run(self, shutdown: &CancellationToken) {
-        self.run_owned(shutdown.clone()).await;
+    pub async fn run(self, supervisor: &Supervisor) {
+        self.run_owned(supervisor.clone()).await;
     }
 
-    pub async fn run_owned(self, shutdown: CancellationToken) {
+    pub async fn run_owned(self, supervisor: Supervisor) {
+        let shutdown = supervisor.stop().clone();
         let shared = Arc::new(self.shared);
         log_start(&shared);
         let rows = RowsLoop::new(&shared.config.translation.rows);
-        let changes = ChangesLoop::default();
         let mut tasks = tokio::task::JoinSet::new();
-        tasks.spawn(collect_loop(
-            Arc::clone(&shared),
-            self.requests,
-            shutdown.clone(),
-        ));
-        tasks.spawn(rows_loop(Arc::clone(&shared), rows, shutdown.clone()));
-        tasks.spawn(changes_loop(shared, changes, shutdown));
+        let collect = collect_loop(Arc::clone(&shared), self.requests, shutdown.clone());
+        supervisor.spawn(&mut tasks, "schedule-poster-collect", async move {
+            collect.await;
+            Ok(())
+        });
+        let translate = rows_loop(Arc::clone(&shared), rows, shutdown.clone());
+        supervisor.spawn(&mut tasks, "schedule-poster-rows", async move {
+            translate.await;
+            Ok(())
+        });
+        if shared.detects_changes() {
+            let detect = changes_loop(shared, ChangesLoop::default(), shutdown);
+            supervisor.spawn(&mut tasks, "schedule-poster-changes", async move {
+                detect.await;
+                Ok(())
+            });
+        }
         while tasks.join_next().await.is_some() {}
         tracing::info!("Schedule poster service stopped");
     }
@@ -291,9 +302,6 @@ async fn rows_loop(shared: Arc<Shared>, mut state: RowsLoop, shutdown: Cancellat
 }
 
 async fn changes_loop(shared: Arc<Shared>, mut state: ChangesLoop, shutdown: CancellationToken) {
-    if !shared.detects_changes() {
-        return;
-    }
     let interval = shared.config.change_poll_interval();
     let Some(mut ticker) = start_ticker(shutdown.clone(), INITIAL_COLLECT_WAIT, interval).await
     else {

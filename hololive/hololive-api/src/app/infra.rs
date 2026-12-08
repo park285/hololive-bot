@@ -7,7 +7,6 @@ use hololive_shared::failure::{Context, Failure};
 use hololive_shared::holodex::{self, Coordination, official};
 use hololive_shared::member::Roster;
 use hololive_shared::postgres::Pool;
-use hololive_shared::secret::Secret;
 use hololive_shared::settings::{HolodexSettings, OfficialScheduleSettings, PostgresSettings};
 use hololive_shared::valkey::{self, SharedDeadline, SlidingWindow, Valkey};
 use tokio::time::Instant;
@@ -17,7 +16,7 @@ use crate::config::RuntimeConfig;
 
 pub const BOT_POOL: RuntimePool<'static> = RuntimePool {
     name: "bot",
-    reserved_conns: 1,
+    reserved_conns: 0,
 };
 pub const ADMIN_POOL: RuntimePool<'static> = RuntimePool {
     name: "admin",
@@ -68,7 +67,7 @@ impl Infrastructure {
         ] {
             let remaining = deadline
                 .saturating_duration_since(Instant::now())
-                .max(POOL_CLOSE_BUDGET);
+                .min(POOL_CLOSE_BUDGET);
             if !pool.shutdown(remaining).await {
                 errors.push(Failure::new(format!(
                     "close {name} database pool timed out"
@@ -117,9 +116,8 @@ async fn build_holodex_provider(
     let holodex_cfg = to_holodex_config(settings)?;
     let coordination = build_coordination(settings, valkey)?;
     let tls = holodex::platform_tls().context("build Holodex TLS config")?;
-    let api_key = Secret::new(settings.api_key.clone());
     let client = Arc::new(
-        holodex::Client::new(holodex_cfg, &api_key, tls, coordination)
+        holodex::Client::new(holodex_cfg, &settings.api_key, tls, coordination)
             .context("build Holodex client")?,
     );
     let parallelism = usize::try_from(settings.concurrency.org_all_parallelism)

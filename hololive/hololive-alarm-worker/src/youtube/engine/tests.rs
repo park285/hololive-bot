@@ -119,7 +119,7 @@ impl Fixture {
     }
 
     async fn with(config: Config) -> Self {
-        let db = TestDatabase::with_unlisted_migrations().await;
+        let db = TestDatabase::new().await;
         let iris = FakeIris::start().await;
         let kv = Arc::new(MemoryKv::default());
         let instrumentation = Instrumentation::default();

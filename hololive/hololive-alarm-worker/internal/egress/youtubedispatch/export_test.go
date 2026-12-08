@@ -1,3 +1,0 @@
-package youtubedispatch
-
-var WithTestDispatchConfigDefaults = withTestDispatchConfigDefaults

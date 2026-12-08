@@ -46,7 +46,8 @@ impl Transport {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("decision status {http_status}{}", details([*safety_code, *status, *reason]))]
 pub struct StatusError {
     http_status: u16,
     safety_code: Option<&'static str>,
@@ -77,38 +78,46 @@ impl StatusError {
     }
 }
 
-impl fmt::Display for StatusError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "decision status {}", self.http_status)?;
-        for known in [self.safety_code, self.status, self.reason]
-            .into_iter()
-            .flatten()
-        {
-            write!(f, " {known}")?;
-        }
-        Ok(())
-    }
+fn details(parts: [Option<&str>; 3]) -> String {
+    parts
+        .into_iter()
+        .flatten()
+        .fold(String::new(), |mut out, part| {
+            out.push(' ');
+            out.push_str(part);
+            out
+        })
 }
 
-impl std::error::Error for StatusError {}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Cause {
+    #[error(transparent)]
     Status(StatusError),
+    #[error(transparent)]
     Transport(Transport),
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Build(Box<dyn std::error::Error + Send + Sync>),
+    #[error("build gemini decisions client")]
+    Build(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("encode decision request")]
     Encode,
+    #[error("{0}")]
     Transport(Transport),
-    Read(Transport),
+    #[error("read decision response")]
+    Read(#[source] Transport),
+    #[error("read decision response: response body too large")]
     ResponseTooLarge,
+    #[error("{0}")]
     Status(StatusError),
-    Unavailable(Cause),
-    Blocked(Option<StatusError>),
-    Rejected(StatusError),
+    #[error("gemini decisions api is unavailable")]
+    Unavailable(#[source] Cause),
+    #[error("gemini decisions input blocked")]
+    Blocked(#[source] Option<StatusError>),
+    #[error("gemini decisions request rejected")]
+    Rejected(#[source] StatusError),
+    #[error("decode decision response")]
     InvalidResponse,
 }
 
@@ -133,40 +142,6 @@ impl Error {
 
     pub const fn is_rejected(&self) -> bool {
         matches!(self, Self::Rejected(_))
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Build(_) => f.write_str("build gemini decisions client"),
-            Self::Encode => f.write_str("encode decision request"),
-            Self::Transport(transport) => transport.fmt(f),
-            Self::Read(_) => f.write_str("read decision response"),
-            Self::ResponseTooLarge => {
-                f.write_str("read decision response: response body too large")
-            }
-            Self::Status(status) => status.fmt(f),
-            Self::Unavailable(_) => f.write_str("gemini decisions api is unavailable"),
-            Self::Blocked(_) => f.write_str("gemini decisions input blocked"),
-            Self::Rejected(_) => f.write_str("gemini decisions request rejected"),
-            Self::InvalidResponse => f.write_str("decode decision response"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Build(source) => Some(source.as_ref()),
-            Self::Read(transport) | Self::Unavailable(Cause::Transport(transport)) => {
-                Some(transport)
-            }
-            Self::Unavailable(Cause::Status(status))
-            | Self::Rejected(status)
-            | Self::Blocked(Some(status)) => Some(status),
-            _ => None,
-        }
     }
 }
 

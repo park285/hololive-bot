@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_render::calendar::{self, PageKind, Theme};
-use hololive_shared::member::{CalendarEntry, CelebrationKind};
+use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_shared::member::CalendarEntry;
 use hololive_shared::messagestrings::{self, MessageStrings};
 use hololive_shared::valkey::Valkey;
 use time::Month;

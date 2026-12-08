@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::contracts::alarm::ParseCelebrationKindError;
 use crate::postgres::{self, FromSql, Pool, Querier, Row, Statement};
 use serde::Deserialize;
 use serde_json::Value;
@@ -12,7 +13,7 @@ mod edit;
 #[cfg(test)]
 mod tests;
 
-pub use calendar::{CalendarEntry, CelebrationKind, celebrations_in_month};
+pub use calendar::{CalendarEntry, celebrations_in_month};
 pub use edit::{
     AliasKind, Created, NewMember, add_alias, count, create_or_match, remove_alias, set_graduation,
     update_channel_id, update_name,
@@ -46,6 +47,8 @@ pub enum Error {
     NotFound(i32),
     #[error("member already exists with different values")]
     Conflict,
+    #[error("decode calendar entry")]
+    Celebration(#[source] ParseCelebrationKindError),
 }
 
 impl Error {
@@ -65,7 +68,8 @@ impl Error {
             | Self::Aliases(_)
             | Self::Write { .. }
             | Self::NotFound(_)
-            | Self::Conflict => false,
+            | Self::Conflict
+            | Self::Celebration(_) => false,
         }
     }
 }

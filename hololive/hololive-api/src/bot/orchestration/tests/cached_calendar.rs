@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::member::{self, Aliases, CalendarEntry, CelebrationKind, Member};
+use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_shared::member::{self, Aliases, CalendarEntry, Member};
 use hololive_shared::testvalkey;
 use hololive_shared::valkey::{Error as ValkeyError, Valkey};
 use time::macros::date;
@@ -439,6 +440,21 @@ impl CelebrationFinder for ModeFinder {
             _ => Err(member::Error::NotFound(9)),
         }
     }
+}
+
+#[tokio::test]
+async fn a_refresh_is_bounded_by_the_load_timeout() {
+    let finder = CachedCelebrationFinder::new(
+        Arc::new(ModeFinder { mode: "timeout" }),
+        Arc::new(MemoryCache::default()),
+        Duration::from_hours(1),
+    )
+    .with_load_timeout(Duration::from_millis(15));
+    let refreshed = finder.refresh_celebrations_in_month(10, 2026).await;
+    assert!(
+        matches!(refreshed, Err(member::Error::Timeout)),
+        "{refreshed:?}"
+    );
 }
 
 #[tokio::test]

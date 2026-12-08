@@ -30,7 +30,14 @@ async fn main() -> ExitCode {
     };
     tokio::select! {
         exit = durableadmin::run(&args, &env, &mut console) => ExitCode::from(exit),
-        _ = interrupt.recv() => ExitCode::FAILURE,
-        _ = terminate.recv() => ExitCode::FAILURE,
+        _ = interrupt.recv() => interrupted("SIGINT"),
+        _ = terminate.recv() => interrupted("SIGTERM"),
     }
+}
+
+fn interrupted(signal: &str) -> ExitCode {
+    eprintln!(
+        "bot-durable-admin interrupted by {signal}: the command outcome is unknown; check list-manual-review before retrying"
+    );
+    ExitCode::FAILURE
 }

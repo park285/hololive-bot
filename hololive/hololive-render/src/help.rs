@@ -3,10 +3,7 @@ mod tests;
 
 macro_rules! help_card {
     ($file:literal) => {
-        include_bytes!(concat!(
-            "../../hololive-api/internal/planes/bot/internal/render/assets/",
-            $file
-        ))
+        include_bytes!(concat!("../assets/help/", $file))
     };
 }
 

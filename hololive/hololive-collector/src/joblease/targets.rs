@@ -15,21 +15,15 @@ use crate::collecterr::CollectError;
 use crate::collection::{JobClass, JobContract, JobKind, JobMembership, Revoked, TargetSnapshot};
 use crate::pgrow::column;
 
-const CURRENT_GENERATION: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/current_projection_generation.sql"
-));
+const CURRENT_GENERATION: Statement =
+    Statement::asset(include_str!("queries/current_projection_generation.sql"));
 const SUBJECT_CANDIDATES: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/subject_candidates_for_projection.sql"
+    "queries/subject_candidates_for_projection.sql"
 ));
-const GLOBAL_CANDIDATES: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/global_candidates_for_projection.sql"
-));
-const LOAD_EXACT: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/load_exact.sql"
-));
-const LOAD_PROJECTION: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/joblease/queries/load_projection.sql"
-));
+const GLOBAL_CANDIDATES: Statement =
+    Statement::asset(include_str!("queries/global_candidates_for_projection.sql"));
+const LOAD_EXACT: Statement = Statement::asset(include_str!("queries/load_exact.sql"));
+const LOAD_PROJECTION: Statement = Statement::asset(include_str!("queries/load_projection.sql"));
 
 const CANDIDATES_OPERATION: &str = "list collection job candidates";
 const SNAPSHOT_OPERATION: &str = "read lease target roster";

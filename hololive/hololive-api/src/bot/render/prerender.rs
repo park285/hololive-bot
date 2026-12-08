@@ -261,30 +261,36 @@ impl<Src: Sources> Prerenderer<Src> {
     }
 
     async fn prerender_month(&self, month: CalendarMonth) -> usize {
-        tokio::time::timeout(ITEM_TIMEOUT, self.warm_month(month))
-            .await
-            .unwrap_or_else(|_| {
+        let warmed = match tokio::time::timeout(ITEM_TIMEOUT, self.warm_month(month)).await {
+            Ok(Ok(warmed)) => return warmed,
+            Ok(Err(warmed)) => warmed,
+            Err(_) => {
                 tracing::warn!(
                     year = month.year,
                     month = month.month,
                     "Calendar prerender failed: item timeout"
                 );
                 0
-            })
+            }
+        };
+        self.update(|d| {
+            d.calendar_months.insert(month);
+        });
+        warmed
     }
 
-    async fn warm_month(&self, month: CalendarMonth) -> usize {
+    async fn warm_month(&self, month: CalendarMonth) -> Result<usize, usize> {
         let entries = match self.sources.calendar_entries(month).await {
             Ok(entries) => entries,
             Err(error) => {
                 tracing::warn!(year = month.year, month = month.month, error = %error, "Calendar prerender query failed");
-                return 0;
+                return Err(0);
             }
         };
         self.calendar
             .prewarm(month, &entries)
             .await
-            .unwrap_or_else(|error| {
+            .map_err(|error| {
                 tracing::warn!(
                     year = month.year,
                     month = month.month,

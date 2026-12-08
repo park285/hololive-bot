@@ -16,7 +16,7 @@ struct HarnessMember {
 
 pub fn go_testdata(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("internal/planes/admin/internal/scheduleposter/testdata")
+        .join("src/admin/scheduleposter/testdata")
         .join(name)
 }
 

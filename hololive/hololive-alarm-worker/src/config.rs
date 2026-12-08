@@ -14,8 +14,8 @@ use hololive_shared::runtimepolicy::{
 };
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::{
-    CacheSettings, IrisSettings, LoadError, LoggingSettings, PostgresSettings, ServerSettings,
-    Strict, required_positive_int, validate_server_transports,
+    CacheSettings, IrisSettings, LoadError, LoggingSettings, NotificationSettings,
+    PostgresSettings, ServerSettings, Strict, required_positive_int, validate_server_transports,
 };
 use iris_client::TransportKind;
 
@@ -78,6 +78,7 @@ impl RuntimeConfig {
             DEFAULT_MAX_DELIVERIES_PER_BATCH,
         )
         .context("load alarm dispatch publish config")?;
+        let notification = NotificationSettings::from_env(env).context("load scheduler config")?;
         Ok(Self {
             environment,
             server: sections.server,
@@ -88,8 +89,8 @@ impl RuntimeConfig {
             holodex: sections.holodex,
             ownership,
             profile: profile::load(env).context("load alarm worker profile")?,
-            scheduler: Scheduler::from_env(env).context("load scheduler config")?,
-            short_link_origin: scheduler::short_link_origin(env)?,
+            scheduler: Scheduler::from_env(env, &notification).context("load scheduler config")?,
+            short_link_origin: scheduler::short_link_origin(&notification)?,
             retention: DispatchRetention::from_env(env)
                 .context("load alarm dispatch retention config")?,
             max_deliveries_per_batch: usize::try_from(max_deliveries).unwrap_or(usize::MAX),

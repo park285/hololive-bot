@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use crate::failure::Failure;
 use crate::runtimepolicy;
+use crate::secret::Secret;
 
 use super::{HOLODEX_DEFAULT_BASE_URL, HOLODEX_DEFAULT_TIMEOUT, LoadError, Strict};
 
@@ -32,7 +33,6 @@ pub enum HolodexValidationError {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HolodexTransportSettings {
-    pub max_conns_per_host: i64,
     pub max_idle_conns_per_host: i64,
     pub idle_conn_timeout: Duration,
 }
@@ -56,7 +56,7 @@ pub struct HolodexDistributedRateLimitSettings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HolodexSettings {
     pub base_url: String,
-    pub api_key: String,
+    pub api_key: Secret,
     pub timeout: Duration,
     pub per_attempt_timeout: Duration,
     pub max_retry_attempts: i64,
@@ -69,12 +69,11 @@ impl Default for HolodexSettings {
     fn default() -> Self {
         Self {
             base_url: HOLODEX_DEFAULT_BASE_URL.to_owned(),
-            api_key: String::new(),
+            api_key: Secret::default(),
             timeout: HOLODEX_DEFAULT_TIMEOUT,
             per_attempt_timeout: Duration::from_secs(20),
             max_retry_attempts: 3,
             transport: HolodexTransportSettings {
-                max_conns_per_host: 50,
                 max_idle_conns_per_host: 50,
                 idle_conn_timeout: Duration::from_secs(30),
             },
@@ -97,11 +96,7 @@ impl Default for HolodexSettings {
 impl HolodexSettings {
     pub fn from_env(env: &Env) -> Result<Self, HolodexSettingsError> {
         let d = Self::default();
-        let api_key = env
-            .get("HOLODEX_API_KEY")
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
+        let api_key = Secret::new(env.get("HOLODEX_API_KEY").unwrap_or_default().trim());
         let mut strict = Strict::new(env);
         let base_url = strict.string("HOLODEX_BASE_URL", &d.base_url);
         let timeout_raw = strict.seconds("HOLODEX_TIMEOUT_SECONDS", time::Duration::seconds(25));
@@ -122,9 +117,8 @@ impl HolodexSettings {
             per_attempt_timeout: non_neg("HOLODEX_PER_ATTEMPT_TIMEOUT_SECONDS", per_attempt_raw)?,
             max_retry_attempts,
             transport: HolodexTransportSettings {
-                max_conns_per_host: transport.0,
-                max_idle_conns_per_host: transport.1,
-                idle_conn_timeout: non_neg("HOLODEX_IDLE_CONN_TIMEOUT_SECONDS", transport.2)?,
+                max_idle_conns_per_host: transport.0,
+                idle_conn_timeout: non_neg("HOLODEX_IDLE_CONN_TIMEOUT_SECONDS", transport.1)?,
             },
             concurrency: HolodexConcurrencySettings {
                 max_concurrent_requests: concurrency.0,
@@ -159,12 +153,9 @@ impl HolodexSettings {
     }
 }
 
-fn load_transport(
-    strict: &mut Strict<'_>,
-    d: &HolodexTransportSettings,
-) -> (i64, i64, time::Duration) {
+fn load_transport(strict: &mut Strict<'_>, d: &HolodexTransportSettings) -> (i64, time::Duration) {
+    strict.unsupported("HOLODEX_MAX_CONNS_PER_HOST");
     (
-        strict.int64("HOLODEX_MAX_CONNS_PER_HOST", d.max_conns_per_host),
         strict.int64("HOLODEX_MAX_IDLE_CONNS_PER_HOST", d.max_idle_conns_per_host),
         strict.seconds(
             "HOLODEX_IDLE_CONN_TIMEOUT_SECONDS",

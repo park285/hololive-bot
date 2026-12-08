@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_shared::iris::Code;
-use hololive_shared::panicguard;
 use iris_client::{
     ErrorKind, ReplyStatusClass, ReplyStatusSnapshot, classify_reply_status,
     reply_status_room_not_joined,
@@ -12,7 +11,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use super::outbox::{retry_delay, schedule_wake};
-use super::{DurableState, MessageProcessor, ReplyDeliveryClient};
+use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter};
 use crate::bot::durability::{
     HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement, SubmitStatus,
 };
@@ -159,15 +158,15 @@ where
     for claim in claims {
         let state = Arc::clone(state);
         let cancel = shutdown.clone();
-        set.spawn(async move {
-            let _ = panicguard::guard(
-                "durable-reply-handoff-check",
-                reconcile_one(&state, &cancel, claim),
-            )
-            .await;
-        });
+        set.spawn(async move { reconcile_one(&state, &cancel, claim).await });
     }
-    while set.join_next().await.is_some() {}
+    while let Some(joined) = set.join_next().await {
+        if let Err(error) = joined
+            && error.is_panic()
+        {
+            std::panic::resume_unwind(error.into_panic());
+        }
+    }
     true
 }
 
@@ -251,10 +250,15 @@ async fn settle_handoff_decision<B: Send + Sync, I: Send + Sync>(
     outcome: HandoffOutcome,
 ) {
     let retry_after = if outcome.status == HandoffStatus::RetryablePreDispatch {
+        let Ok(jitter) = random_jitter() else {
+            tracing::error!("draw reply handoff retry jitter failed; the next check settles it");
+            return;
+        };
         retry_delay(
             SubmitStatus::RetryablePreDispatch,
             claim.attempts,
             state.config.outbox_retry_after,
+            jitter,
         )
     } else {
         Duration::ZERO

@@ -25,6 +25,8 @@ pub enum Invalid {
     UnknownVariable(String),
     #[error("template references {0}")]
     Unresolved(#[source] minijinja::Error),
+    #[error("template exceeds its render budget on sample data: {0}")]
+    Budget(#[source] RenderError),
 }
 
 #[derive(Debug, Error)]
@@ -104,10 +106,15 @@ pub fn validate(key: TemplateKey, body: &str) -> Result<(), Invalid> {
         return Err(Invalid::UnknownVariable(name));
     }
     for probe in &probes {
-        if let Err(RenderError::Engine(error)) = compiled.render(probe)
-            && unresolved(error.kind())
-        {
-            return Err(Invalid::Unresolved(error));
+        match compiled.render(probe) {
+            Err(RenderError::Engine(error)) if unresolved(error.kind()) => {
+                return Err(Invalid::Unresolved(error));
+            }
+            Err(error @ RenderError::OutputTooLarge { .. }) => return Err(Invalid::Budget(error)),
+            Err(RenderError::Engine(error)) if error.kind() == ErrorKind::OutOfFuel => {
+                return Err(Invalid::Budget(RenderError::Engine(error)));
+            }
+            _ => {}
         }
     }
     Ok(())

@@ -5,7 +5,7 @@ use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
 const MIDNIGHT: Time = Time::MIDNIGHT;
 
 use super::{
-    Member, Schedule, birthday_ordinal, celebrate, celebrations, due, first_run_at, kst,
+    Cycle, Member, Schedule, birthday_ordinal, celebrate, celebrations, due, first_run_at, kst,
     next_run_at, run, run_cycle,
 };
 use hololive_shared::contracts::alarm::CelebrationKind;
@@ -71,6 +71,14 @@ fn the_schedule_advances_a_day_after_each_run_even_when_woken_late() {
 }
 
 #[test]
+fn a_failed_run_is_retried_only_within_its_day() {
+    let schedule = Schedule::new(0).expect("midnight");
+    let on = day(2026, Month::May, 26);
+    assert_eq!(schedule.retry_at(at(on, 9, 0), on), Some(at(on, 9, 5)));
+    assert_eq!(schedule.retry_at(at(on, 23, 57), on), None);
+}
+
+#[test]
 fn birthday_ordinals_count_birthdays_since_debut() {
     let cases = [
         (
@@ -83,7 +91,13 @@ fn birthday_ordinals_count_birthdays_since_debut() {
             day(2020, Month::February, 29),
             Some(day(2021, Month::August, 23)),
             2028,
-            2,
+            7,
+        ),
+        (
+            day(2020, Month::February, 29),
+            Some(day(2021, Month::August, 23)),
+            2027,
+            6,
         ),
         (
             day(2000, Month::May, 26),
@@ -102,7 +116,7 @@ fn birthday_ordinals_count_birthdays_since_debut() {
             day(2000, Month::February, 29),
             Some(day(2024, Month::March, 1)),
             2027,
-            0,
+            3,
         ),
     ];
     for (birthday, debut, year, ordinal) in cases {
@@ -224,7 +238,10 @@ async fn run_cycle_and_run_stop_when_cancelled() {
 
     let cancelled = CancellationToken::new();
     cancelled.cancel();
-    assert!(!run_cycle(&pool, &ledger, on, &cancelled).await);
+    assert_eq!(
+        run_cycle(&pool, &ledger, on, &cancelled).await,
+        Cycle::Cancelled
+    );
 
     let live = CancellationToken::new();
     let stop = live.clone();
@@ -235,4 +252,104 @@ async fn run_cycle_and_run_stop_when_cancelled() {
         .await
         .expect("run stops promptly on cancellation")
         .expect("run task finished");
+}
+
+const LEAP_DAY: Statement = Statement::asset(
+    "INSERT INTO members (slug, channel_id, english_name, korean_name, short_korean_name, photo, org, sync_source, birthday, debut_date, status, is_graduated)
+     VALUES ('leap', 'UC_leap', 'Leap', '윤', '', NULL, 'Hololive', 'manual', DATE '2000-02-29', DATE '2020-01-01', 'active', false),
+            ('leap-debut', 'UC_ld', 'Leap Debut', '데뷔', '', NULL, 'Hololive', 'manual', NULL, DATE '2020-02-29', 'active', false)",
+);
+
+#[tokio::test]
+async fn leap_day_birthdays_are_celebrated_on_february_28_in_common_years() {
+    let db = TestDatabase::new().await;
+    let admin = db.open_pool().await;
+    let lease = admin.acquire().await.expect("admin lease");
+    lease
+        .execute(&LEAP_DAY, &[])
+        .await
+        .expect("seed leap day member");
+    lease.execute(&ROOM, &[]).await.expect("seed rooms");
+    let pool = db.open_role_pool("hololive_alarm_worker").await;
+    let mut found = Vec::new();
+    for on in [
+        day(2027, Month::February, 28),
+        day(2028, Month::February, 28),
+        day(2028, Month::February, 29),
+    ] {
+        let due = due(&pool, on).await.expect("due celebrations");
+        found.extend(due.celebrations.into_iter().map(|celebration| {
+            (
+                celebration.kind,
+                celebration.date,
+                celebration.ordinal,
+                celebration.years,
+            )
+        }));
+    }
+    let at = |date: &str, kind, ordinal, years| (kind, date.to_owned(), ordinal, years);
+    assert_eq!(
+        found,
+        [
+            at("2027-02-28", CelebrationKind::Birthday, 8, 0),
+            at("2027-02-28", CelebrationKind::Anniversary, 0, 7),
+            at("2028-02-29", CelebrationKind::Birthday, 9, 0),
+            at("2028-02-29", CelebrationKind::Anniversary, 0, 8),
+        ]
+    );
+}
+
+const BORN_TODAY: Statement = Statement::asset(
+    "INSERT INTO members (slug, channel_id, english_name, korean_name, short_korean_name, photo, org, sync_source, birthday, debut_date, status, is_graduated)
+     VALUES ('today', 'UC_a', 'Today', '오늘', '', NULL, 'Hololive', 'manual', CAST($1::text AS date), DATE '2020-01-01', 'active', false)",
+);
+const HIDE_MEMBERS: Statement = Statement::asset("ALTER TABLE members RENAME TO members_hidden");
+const SHOW_MEMBERS: Statement = Statement::asset("ALTER TABLE members_hidden RENAME TO members");
+const DELIVERIES: Statement = Statement::asset("SELECT count(*) FROM alarm_dispatch_deliveries");
+
+#[tokio::test]
+async fn a_failed_run_is_retried_the_same_day() {
+    let db = TestDatabase::new().await;
+    let admin = db.open_pool().await;
+    let lease = admin.acquire().await.expect("admin lease");
+    let now = OffsetDateTime::now_utc().to_offset(kst());
+    let born = format!("2000-{:02}-{:02}", now.month() as u8, now.day());
+    lease
+        .execute(&BORN_TODAY, &[&born])
+        .await
+        .expect("seed member born today");
+    lease.execute(&ROOM, &[]).await.expect("seed rooms");
+    lease
+        .execute(&HIDE_MEMBERS, &[])
+        .await
+        .expect("hide members");
+    let pool = db.open_role_pool("hololive_alarm_worker").await;
+    let ledger = Publisher::new(Store::new(pool.clone()), std::sync::Arc::default(), 1000);
+    let schedule = Schedule {
+        at: Time::from_hms(now.hour(), 0, 0).expect("check hour"),
+        last: None,
+        retry: Duration::milliseconds(100),
+    };
+    let token = CancellationToken::new();
+    let task = tokio::spawn(run(pool, ledger, schedule, token.clone()));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    lease
+        .execute(&SHOW_MEMBERS, &[])
+        .await
+        .expect("show members");
+    let mut delivered = 0_i64;
+    for _ in 0..50 {
+        delivered = lease
+            .query_one(&DELIVERIES, &[])
+            .await
+            .expect("deliveries")
+            .get(0);
+        if delivered > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    token.cancel();
+    task.await.expect("run task");
+    assert_eq!(delivered, 2);
 }

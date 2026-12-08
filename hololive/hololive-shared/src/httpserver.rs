@@ -14,6 +14,8 @@ use std::time::Instant;
 use bytes::Bytes;
 use http::request::Parts;
 use http::{HeaderMap, Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use http_body_util::combinators::UnsyncBoxBody;
 use httputil::ReadError;
 use hyper::body::Body;
 use workercontract::{Registry, SampleTime};
@@ -32,6 +34,9 @@ pub type Responder = Arc<dyn Fn() -> ReplyFuture + Send + Sync>;
 pub type ExpositionFuture = Pin<Box<dyn Future<Output = Vec<u8>> + Send>>;
 pub type Exposition = Arc<dyn Fn() -> ExpositionFuture + Send + Sync>;
 pub type Handler = Box<dyn FnOnce(Payload) -> ReplyFuture + Send>;
+pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
+pub type StreamBody = UnsyncBoxBody<Bytes, BoxError>;
+pub type StreamHandler = Box<dyn FnOnce(StreamBody) -> ReplyFuture + Send>;
 pub type Extra = Arc<dyn Fn(&Parts) -> Option<Route> + Send + Sync>;
 
 pub const MAX_BODY_BYTES: u64 = 1 << 20;
@@ -44,7 +49,7 @@ pub enum Payload {
 }
 
 impl Payload {
-    async fn read<B: Body>(body: B, limit: u64) -> Self {
+    pub async fn read<B: Body>(body: B, limit: u64) -> Self {
         match httputil::read_limited(body, limit).await {
             Ok(bytes) => Self::Read(bytes),
             Err(ReadError::TooLarge { .. }) => Self::TooLarge,
@@ -54,21 +59,41 @@ impl Payload {
 }
 
 pub struct Route {
-    handler: Handler,
-    body_limit: u64,
+    handling: Handling,
+}
+
+enum Handling {
+    Buffered { handler: Handler, body_limit: u64 },
+    Streamed(StreamHandler),
 }
 
 impl Route {
     pub fn new(handler: Handler) -> Self {
         Self {
-            handler,
-            body_limit: MAX_BODY_BYTES,
+            handling: Handling::Buffered {
+                handler,
+                body_limit: MAX_BODY_BYTES,
+            },
+        }
+    }
+
+    pub fn streamed(handler: StreamHandler) -> Self {
+        Self {
+            handling: Handling::Streamed(handler),
         }
     }
 
     #[must_use]
     pub fn with_body_limit(self, body_limit: u64) -> Self {
-        Self { body_limit, ..self }
+        match self.handling {
+            Handling::Buffered { handler, .. } => Self {
+                handling: Handling::Buffered {
+                    handler,
+                    body_limit,
+                },
+            },
+            streamed @ Handling::Streamed(_) => Self { handling: streamed },
+        }
     }
 }
 
@@ -183,7 +208,11 @@ impl Router {
         }
     }
 
-    pub async fn respond<B: Body>(&self, request: Request<B>, peer: Option<SocketAddr>) -> Reply {
+    pub async fn respond<B>(&self, request: Request<B>, peer: Option<SocketAddr>) -> Reply
+    where
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<BoxError>,
+    {
         let started = Instant::now();
         let (mut parts, body) = request.into_parts();
         let id = client::request_id(&parts.headers);
@@ -214,7 +243,11 @@ impl Router {
         reply
     }
 
-    async fn dispatch<B: Body>(&self, parts: &Parts, body: B) -> Reply {
+    async fn dispatch<B>(&self, parts: &Parts, body: B) -> Reply
+    where
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<BoxError>,
+    {
         if parts.method == Method::GET
             && let Some(reply) = self.builtin(parts).await
         {
@@ -226,7 +259,13 @@ impl Router {
         if guarded && let Some(rejected) = self.reject(&parts.headers) {
             return rejected;
         }
-        (route.handler)(Payload::read(body, route.body_limit).await).await
+        match route.handling {
+            Handling::Buffered {
+                handler,
+                body_limit,
+            } => handler(Payload::read(body, body_limit).await).await,
+            Handling::Streamed(handler) => handler(body.map_err(Into::into).boxed_unsync()).await,
+        }
     }
 
     fn route(&self, parts: &Parts) -> Option<(Route, bool)> {

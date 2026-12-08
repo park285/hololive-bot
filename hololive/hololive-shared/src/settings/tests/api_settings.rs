@@ -40,7 +40,6 @@ fn holodex_settings_defaults_and_overrides() {
     let empty = Env::default();
     let defaults = HolodexSettings::from_env(&empty).expect("default holodex settings");
     assert_eq!(defaults.timeout, Duration::from_secs(25));
-    assert_eq!(defaults.transport.max_conns_per_host, 50);
     assert_eq!(defaults.concurrency.org_all_parallelism, 2);
     defaults.validate().expect("default holodex validates");
 
@@ -51,9 +50,21 @@ fn holodex_settings_defaults_and_overrides() {
         ("HOLODEX_MAX_CONCURRENT_REQUESTS", "4"),
     ]);
     let loaded = HolodexSettings::from_env(&env).expect("overridden holodex");
-    assert_eq!(loaded.api_key, "primary-key");
+    assert_eq!(loaded.api_key.expose(), "primary-key");
     assert_eq!(loaded.timeout, Duration::from_secs(45));
     loaded.validate().expect("overridden holodex validates");
+}
+
+#[test]
+fn holodex_settings_reject_the_retired_connection_cap() {
+    let env = Env::from_pairs([("HOLODEX_MAX_CONNS_PER_HOST", "50")]);
+    let error = HolodexSettings::from_env(&env).expect_err("retired key");
+    assert!(
+        error
+            .to_string()
+            .contains("HOLODEX_MAX_CONNS_PER_HOST is not supported by the Rust runtime; unset it"),
+        "{error}"
+    );
 }
 
 #[test]

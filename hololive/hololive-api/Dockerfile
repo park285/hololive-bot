@@ -23,7 +23,7 @@ COPY --link hololive/hololive-alarm-worker ./hololive/hololive-alarm-worker
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 COPY --link hololive/hololive-render ./hololive/hololive-render
-COPY --link scripts/build/build-hololive-api.sh ./scripts/build/build-hololive-api.sh
+COPY --link scripts/build/build-rust-artifact.sh scripts/build/build-hololive-api.sh ./scripts/build/
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG TARGET_CPU=
@@ -60,14 +60,14 @@ LABEL org.opencontainers.image.title="hololive-api" \
 ENV TZ=Asia/Seoul \
     USER=app \
     HOME=/tmp \
-    HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/hololive-h3.crt \
+    HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/iris-ca.pem \
     HEALTHCHECK_SERVER_NAME=127.0.0.1
 
 WORKDIR /app
 COPY --from=builder --link /runtime-root/ /
 COPY --from=builder --link --chown=1000:1000 /dist ./
 
-EXPOSE 30001/tcp 30001/udp 30006/tcp 30006/udp 30061/tcp 30091/tcp
+EXPOSE 30001/tcp 30001/udp 30006/tcp 30006/udp 30091/tcp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
     CMD ["./bin/healthcheck", "--api-key-env", "API_SECRET_KEY", \

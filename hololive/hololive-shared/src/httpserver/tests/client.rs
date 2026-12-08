@@ -1,8 +1,7 @@
-use http::{HeaderMap, HeaderValue, StatusCode};
+use http::{HeaderMap, HeaderValue};
 
 use crate::httpserver::Trust;
 use crate::httpserver::client::{device, request_id, truncate};
-use crate::httpserver::json;
 use crate::httpserver::reply::accepts_gzip;
 
 fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
@@ -109,17 +108,5 @@ fn request_ids_are_reused_only_when_safe() {
     assert_eq!(
         request_id(&headers(&[("x-request-id", &"z".repeat(129))])).len(),
         36
-    );
-}
-
-#[test]
-fn json_replies_escape_only_html_like_go_jsonv2() {
-    let reply = json(
-        StatusCode::OK,
-        &["<a & b>", "x\u{2028}y\u{2029}z\u{8}\u{c}\u{7f}"],
-    );
-    assert_eq!(
-        reply.body().as_ref(),
-        "[\"\\u003ca \\u0026 b\\u003e\",\"x\u{2028}y\u{2029}z\\b\\f\u{7f}\"]".as_bytes()
     );
 }

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{Pool, Querier, Statement, ToSql};
+use hololive_shared::postgres::{AcquirePolicy, Pool, Querier, Statement, ToSql};
 
 use super::{
     ApplyOutcome, Config, Delivery, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
@@ -76,9 +76,20 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let db = TestDatabase::with_unlisted_migrations().await;
+        let db = TestDatabase::new().await;
         let store = Store::new(db.open_role_pool(ROLE).await, config()).expect("store");
         Self { db, store }
+    }
+
+    async fn reserving_one_connection() -> (Self, Pool) {
+        let db = TestDatabase::new().await;
+        let policy = AcquirePolicy {
+            reserved_conns: 1,
+            timeout: Duration::from_millis(300),
+        };
+        let pool = db.open_role_pool_with(ROLE, 2, Some(policy)).await;
+        let store = Store::new(pool.clone(), config()).expect("store");
+        (Self { db, store }, pool)
     }
 
     fn admin(&self) -> &Pool {
@@ -311,6 +322,28 @@ async fn an_expired_lease_fences_begin_sending() {
 
     assert_eq!(fence_reason(&miss.error), Some(Reason::LeaseExpired));
     assert_eq!(fx.state(row.id).await.status, "PENDING");
+}
+
+#[tokio::test]
+async fn begin_and_complete_use_the_reserved_connection_while_ordinary_capacity_is_held() {
+    let (fx, pool) = Fixture::reserving_one_connection().await;
+    fx.pending("video-0001").await;
+    let (active, outboxes) = fx.prepared().await;
+    let frozen = fx.freeze(&active, "base-1").await;
+    let held = pool.acquire().await.expect("ordinary capacity");
+
+    let started = fx
+        .store
+        .begin_sending(&active, &outboxes)
+        .await
+        .expect("begin on the reserved connection");
+    fx.store
+        .complete_sent(&started.value, &admission(&frozen))
+        .await
+        .expect("complete on the reserved connection");
+
+    drop(held);
+    assert_eq!(fx.state(active[0].id).await.status, "SENT");
 }
 
 async fn started(

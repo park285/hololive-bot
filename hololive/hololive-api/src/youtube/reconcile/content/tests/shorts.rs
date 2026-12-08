@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{Completeness, Continuity};
 
-use super::super::{Coverage, Decision, Evidence, State};
+use super::super::{Coverage, Decision, Evidence, State, reduce};
 use super::{CHANNEL, assert_silent, notified, reduce_all, shorts_at, state_from_decision, step};
 
 fn fresh() -> State {
@@ -43,6 +43,19 @@ fn previously_stored_shorts_stay_silent() {
         notified(&run(&seeded, &[shorts_at(2, &refs)])),
         ["short:new"]
     );
+}
+
+#[test]
+fn a_short_without_a_canonical_id_fails_the_reduction() {
+    let baseline = run(&fresh(), &[shorts_at(1, &["known"])]);
+    let seeded = state_from_decision(&fresh(), &baseline);
+    let reduced = reduce(
+        seeded,
+        &shorts_at(2, &["known", "community:bad"]),
+        Duration::ZERO,
+    );
+    let notified_ids = reduced.as_ref().map(notified);
+    assert!(reduced.is_err(), "{notified_ids:?}");
 }
 
 #[test]

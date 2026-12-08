@@ -4,9 +4,7 @@ set -euo pipefail
 root_dir="$(git rev-parse --show-toplevel)"
 [[ "$#" -le 1 ]] || { echo "usage: $0 [manifest]" >&2; exit 2; }
 manifest="${1:-$root_dir/scripts/ci/final-image-scan-manifest.txt}"
-. "$root_dir/scripts/ci/go-tooling.sh"
 . "$root_dir/scripts/ci/final-image-scan-policy.sh"
-govulncheck_bin="$(ensure_govulncheck)"
 report_dir="$(mktemp -d "${TMPDIR:-/tmp}/hololive-image-scan.XXXXXX")"
 echo "final image scan evidence: $report_dir"
 
@@ -28,34 +26,9 @@ record_scan() {
   fi
 }
 
-verify_go_target() (
-  set -e
-  [[ "$target" =~ ^[A-Za-z0-9_./-]+$ && "$target" != /* && "/$target/" != *"/../"* ]] || {
-    echo "unsafe Go target path: $report" >&2
-    exit 1
-  }
-  artifact="$report_dir/$image_index.$binary_index"
-  printf '%s\n' "$image" "$target" >"$artifact.identity"
-  podman cp "$container_id:/$target" "$artifact.bin"
-  [[ -f "$artifact.bin" && ! -L "$artifact.bin" ]]
-  sha256sum "$artifact.bin" >"$artifact.sha256"
-  "$govulncheck_bin" -mode=extract "$artifact.bin" >"$artifact.extract.json"
-  jq -se 'length == 2 and .[0].name == "govulncheck-extract" and .[0].version == "0.1.0"
-    and .[1].goos == "linux" and .[1].goarch == "arm64"
-    and (.[1].pkgSymbols | type == "array" and length > 0)' "$artifact.extract.json" >/dev/null
-  "$govulncheck_bin" -mode=binary -scan=package -format=openvex "$artifact.extract.json" >"$artifact.vex.json"
-  jq -e --slurpfile scan "$report" --arg target "$target" \
-    -f "$root_dir/scripts/ci/check-go-image-vex.jq" "$artifact.vex.json" >/dev/null || {
-    echo "Go finding lacks exact package-absence proof: $artifact.vex.json" >&2
-    exit 1
-  }
-  echo "Go finding verified: $target (raw findings retained in $report)"
-)
 
 scan_image() (
   set -e
-  container_id=
-  trap 'if [[ -n "$container_id" ]]; then podman rm "$container_id" >/dev/null; fi' EXIT
   [[ -n "$source" && -n "$platform" && -n "$image" ]] || {
     echo "incomplete final image scan manifest entry" >&2
     exit 1
@@ -94,25 +67,10 @@ scan_image() (
     echo "inconsistent Trivy exit/report: $image" >&2
     exit 1
   fi
-  failed=0
-  if ! jq -e 'all(.Results[]; .Type == "gobinary" or ((.Vulnerabilities // []) | length == 0))' "$report" >/dev/null; then
-    echo "non-Go vulnerability finding: $report" >&2
-    failed=1
+  if [[ "$count" != 0 ]]; then
+    echo "vulnerability finding: $report" >&2
+    exit 1
   fi
-  jq -r '.Results[] | select(.Type == "gobinary" and ((.Vulnerabilities // []) | length > 0)) | .Target' "$report" >"$report_dir/$image_index.targets"
-  if [[ -s "$report_dir/$image_index.targets" ]]; then
-    container_id="$(podman create --platform "$platform" "$image")"
-  fi
-  binary_index=0
-  while IFS= read -r target; do
-    binary_index=$((binary_index + 1))
-    record_scan "$image:$target" verify_go_target
-  done <"$report_dir/$image_index.targets"
-  if [[ -n "$container_id" ]]; then
-    podman rm "$container_id" >/dev/null
-    container_id=
-  fi
-  exit "$failed"
 )
 
 failed=0

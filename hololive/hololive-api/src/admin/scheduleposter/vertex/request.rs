@@ -171,18 +171,5 @@ pub(super) fn encode(
         generation_config: config,
         system_instruction: Content::user(vec![Part::text(config.system_instruction.clone())]),
     };
-    let json = serde_json::to_string(&body).unwrap_or_default();
-    let mut escaped = String::with_capacity(json.len() + 1);
-    for c in json.chars() {
-        match c {
-            '<' => escaped.push_str("\\u003c"),
-            '>' => escaped.push_str("\\u003e"),
-            '&' => escaped.push_str("\\u0026"),
-            '\u{2028}' => escaped.push_str("\\u2028"),
-            '\u{2029}' => escaped.push_str("\\u2029"),
-            other => escaped.push(other),
-        }
-    }
-    escaped.push('\n');
-    escaped.into_bytes()
+    serde_json::to_vec(&body).unwrap_or_default()
 }

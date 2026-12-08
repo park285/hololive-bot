@@ -19,6 +19,8 @@ const AGGREGATE: Statement = Statement::asset(
 );
 const PAUSED: Statement =
     Statement::asset("SELECT count(*) FROM kakao_room_delivery_pauses WHERE room_id = $1");
+const RESUME: Statement =
+    Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
 const FAIL_WITH: Statement = Statement::asset(
     "UPDATE youtube_notification_delivery SET status = 'FAILED', error = $2 WHERE id = $1",
 );
@@ -362,6 +364,7 @@ async fn settle_unknown_requires_matching_action_and_claim_xid() {
         mismatched_action.result.outcome,
         ApplyOutcome::Indeterminate
     );
+    fx.run(&RESUME, &[&ROOM]).await;
 
     let (quarantine_claim, _, _) = sent_claim(&fx, "video-injective-2").await;
     fx.store

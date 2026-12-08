@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "this runtime owns helper process execution"
+)]
+
 pub mod cmd;
 pub mod collecterr;
 pub mod collection;

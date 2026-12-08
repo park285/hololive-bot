@@ -137,7 +137,7 @@ async fn seed_pg_sessions(pool: &Pool) {
 
 #[tokio::test]
 async fn pg_broadcast_history_store_pages_filters_and_gets_single() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
     seed_pg_sessions(&pool).await;
     let store = PgBroadcastHistoryStore::new(pool.clone());
@@ -219,7 +219,7 @@ async fn seed_paging_and_fallback_rows(pool: &Pool) {
 
 #[tokio::test]
 async fn pg_broadcast_history_store_multi_channel_paging_and_dispatch_fallback() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
     seed_paging_and_fallback_rows(&pool).await;
     let store = PgBroadcastHistoryStore::new(pool);

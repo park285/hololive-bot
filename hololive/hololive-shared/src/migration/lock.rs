@@ -3,12 +3,8 @@ use std::time::{Duration, Instant};
 
 use crate::postgres::{self, Lease, Querier, Statement};
 
-const TRY_LOCK: Statement = Statement::asset(include_str!(
-    "../../../hololive-api/internal/migrationrunner/queries/try_advisory_lock.sql"
-));
-const UNLOCK: Statement = Statement::asset(include_str!(
-    "../../../hololive-api/internal/migrationrunner/queries/advisory_unlock.sql"
-));
+const TRY_LOCK: Statement = Statement::asset(include_str!("queries/try_advisory_lock.sql"));
+const UNLOCK: Statement = Statement::asset(include_str!("queries/advisory_unlock.sql"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockConfig {

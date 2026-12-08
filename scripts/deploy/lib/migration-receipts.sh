@@ -32,7 +32,7 @@ migration_collector_proof() {
     *) return 1 ;;
   esac
   receipts="$(migration_receipts "$root")" || return 1
-  head="$(<"$root/hololive/hololive-api/internal/migrationrunner/queries/lineage_head.sql")" || return 1
+  head="$(<"$root/hololive/hololive-api/src/migration_runner/queries/lineage_head.sql")" || return 1
   printf '%s\n' 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' 'SET LOCAL search_path = pg_catalog,public,pg_temp;' 'SET LOCAL standard_conforming_strings = on;'
   printf 'PREPARE collector_head(text) AS SELECT CASE WHEN %s THEN (ARRAY[' "$conditions"
   while read -r _ name; do

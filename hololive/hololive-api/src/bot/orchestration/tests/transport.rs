@@ -327,6 +327,34 @@ async fn request_and_notice_sinks_track_ordinals_and_markdown_mode() {
 }
 
 #[tokio::test]
+async fn a_notice_scope_keeps_every_identity_ordinal() {
+    let outbox = Arc::new(MemoryOutbox::default());
+    let transport = Arc::new(OutboxTransport::new(
+        Arc::clone(&outbox),
+        Some(FakeRoomDir::default()),
+        true,
+    ));
+    let holder = NoticeReplySink::new(Arc::clone(&transport));
+    let notice = holder.delivery_scope();
+    for index in 0..=512 {
+        let identity = format!("notice:{index}");
+        notice
+            .send_message_with_identity("room-a", "headline", Some(&identity))
+            .await
+            .expect("notice");
+    }
+    notice
+        .send_message_with_identity("room-a", "again", Some("notice:0"))
+        .await
+        .expect("repeat");
+    let entries = outbox
+        .entries
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(entries.last().map(|entry| entry.ordinal), Some(1));
+}
+
+#[tokio::test]
 async fn text_file_bounds_and_outbox_failures_produce_expected_errors() {
     let outbox = Arc::new(MemoryOutbox::default());
     let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
@@ -396,7 +424,7 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
 
 #[tokio::test]
 async fn send_error_rejects_empty_error_text_without_recording_outbox() {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
     let formatter = Formatter::new("!", Renderer::new(pool), MessageStrings::default(), true);
     let outbox = Arc::new(MemoryOutbox::default());

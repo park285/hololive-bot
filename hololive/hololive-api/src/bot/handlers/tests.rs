@@ -44,7 +44,7 @@ pub fn cmd(room: &str) -> command::Context {
 }
 
 pub async fn test_formatter() -> (TestDatabase, Formatter) {
-    let db = TestDatabase::with_unlisted_migrations().await;
+    let db = TestDatabase::new().await;
     let pool = db.open_role_pool(ROLE).await;
     let strings = MessageStrings::load(&pool).await.expect("message strings");
     strings

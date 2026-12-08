@@ -9,7 +9,7 @@
 Iris Console(`park285/iris-console`, iris-seoul의 `iris-console.service`)이 이 API를 운영자에게
 노출합니다. 현재 소스의 화면은 Android 네이티브 앱의 발송 원장 화면(`HololiveDispatchScreen`)입니다.
 PC 웹 화면(`/dashboard/dispatch`)은 iris-console 소스에서 퇴역했으며, 운영 전환 상태는 iris-console
-배포 문서를 따릅니다. iris-console의 `contracts/hololive/openapi.json` 정본과 Go gateway가 embed하는
+배포 문서를 따릅니다. iris-console의 `contracts/hololive/openapi.json` 정본과 gateway가 embed하는
 생성 계약이 허용 경로(`/admin/api/holo/dispatch/...`)와 요청 schema를 소유합니다. gateway는 공통 세션·CSRF
 marker·단회 재인증 증명·mutation ID를 확인한 뒤 재처리·정산 요청에 세션 audit ID를 `operatorId`로
 결합합니다. 클라이언트 요청 schema는 `operatorId`를 허용하지 않습니다. 앱은 조회한 묶음 리비전과 중복 위험
@@ -113,21 +113,15 @@ HTTP 400/404/413/415/503은 각각 잘못된 입력, 없는 상세 대상, 본�
 
 ## 검증
 
-저장소가 요구하는 Go toolchain과 sibling module checkout을 갖춘 검증 환경에서 실행합니다.
+`scripts/ci/rust-gate.sh`가 임시 PostgreSQL을 띄운 검증 환경에서 실행합니다.
 
 ```bash
-go test -race ./hololive/hololive-api/internal/planes/admin/internal/service/dispatchops \
-  ./hololive/hololive-api/internal/planes/admin/internal/server/api \
-  ./hololive/hololive-api/internal/planes/admin/internal/httpapi
-
-# 기존 dbtest provider가 소유하는 임시 PostgreSQL과 고유 DB를 쓰고 종료 시 회수합니다.
-env -u TEST_DATABASE_URL -u TEST_DATABASE_OWNER_TOKEN -u ALLOW_EXTERNAL_TEST_DB \
-  go test -race -tags=integration \
-  ./hololive/hololive-api/internal/planes/admin/internal/service/dispatchops
+RUST_GATE_PACKAGES=hololive-api bash scripts/ci/rust-gate.sh
 ```
 
-통합 테스트는 기존 `hololive-dbtest.NewPool`의 전체 제품 migration을 적용한 임시 DB를 사용합니다.
-외부 테스트 DB를 지정하려면 dbtest의 ownership sentinel·token 검증을 충족해야 합니다.
+`admin::dispatchops::tests`(모델·저장소), `admin::api::tests::sequence`, `admin::api::tests::router`가 이 동작을 검사합니다.
+저장소 시험은 `hololive_dbtest::TestDatabase::new`로 전체 제품 migration을 적용한 고유 DB를 만들고 종료 시 회수합니다.
+외부 테스트 DB를 지정하려면 서버의 `ci_ephemeral_sentinel`과 `HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN` 검증을 충족하거나 전용 일회용 서버에서 `HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL=true`로 명시해야 합니다.
 묶음의 원자적 재처리, 부분 선택 차단, 감사 실패 롤백, 동시 요청의 단일 승자,
 큰 bigint ID, 숫자순 cursor 페이지, 수정 시각 불일치와 이미 전송된 형제,
 실패 분포의 정렬·상한·오류 분류와 `unclassified` 목록 필터를 검사합니다.

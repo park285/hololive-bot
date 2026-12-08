@@ -3,10 +3,12 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 use envutil::Env;
+use hololive_shared::exposition::Sources;
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
 use hololive_shared::secret::Secret;
 use hololive_shared::valkey::Valkey;
+use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, KeyUsagePurpose};
 use tokio::sync::{Notify, watch};
 
 use crate::acl::Acl;
@@ -18,7 +20,7 @@ use crate::scheduleposter::ChangeTarget;
 use super::foundation::{build_alarm_provider, build_settings, load_x_spaces};
 use super::posters::{build_schedule_poster_service, map_change_target};
 use super::tasks::AdminPhotosUpdated;
-use super::{CardDataChange, Dependencies, build_admin_runtime};
+use super::{AdminPlane, CardDataChange, Dependencies};
 
 fn sample_admin_config(dir: &tempfile::TempDir) -> crate::config::AdminPlaneConfig {
     let settings_dir = dir.path().to_string_lossy().into_owned();
@@ -87,12 +89,7 @@ async fn x_spaces_empty_and_schedule_poster_disabled_short_circuit_without_adc()
     assert!(service.is_none());
 }
 
-#[tokio::test]
-async fn build_admin_runtime_requires_non_blank_api_secret_key() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mut cfg = sample_admin_config(&dir);
-    cfg.server.api_key = Secret::new("  ");
-
+async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {
     let db = hololive_dbtest::TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
     let valkey = Valkey::connect(&hololive_shared::testvalkey::config(11))
@@ -114,25 +111,60 @@ async fn build_admin_runtime_requires_non_blank_api_secret_key() {
         holodex::Client::new(holodex_cfg, &Secret::new("holodex-key"), tls, None)
             .expect("holodex client"),
     );
-    let holodex = Arc::new(holodex::Provider::new(client, 2));
-    let res = build_admin_runtime(
-        &cfg,
-        &Env::default(),
-        Dependencies {
-            pool,
-            valkey,
-            acl,
-            holodex,
-            iris_rooms: None,
-            health: Arc::new(Health::new("test")),
-            on_card_data_changed: None,
-        },
-    )
-    .await;
+    let deps = Dependencies {
+        pool,
+        valkey,
+        acl,
+        holodex: Arc::new(holodex::Provider::new(client, 2)),
+        iris_rooms: None,
+        health: Arc::new(Health::new("test")),
+        on_card_data_changed: None,
+    };
+    (db, deps)
+}
+
+fn internal_ca_file(dir: &tempfile::TempDir) -> String {
+    let key = KeyPair::generate().expect("ca key");
+    let mut params = CertificateParams::new(Vec::<String>::new()).expect("ca params");
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+    let path = dir.path().join("internal-ca.crt");
+    fs::write(&path, params.self_signed(&key).expect("ca").pem()).expect("write ca");
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn admin_plane_requires_non_blank_api_secret_key() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = sample_admin_config(&dir);
+    cfg.server.api_key = Secret::new("  ");
+    let (_db, deps) = admin_dependencies().await;
+    let res = AdminPlane::build(&cfg, &Env::default(), deps).await;
     let Err(err) = res else {
         panic!("blank API_SECRET_KEY must be rejected");
     };
     assert!(err.to_string().contains("API_SECRET_KEY"));
+}
+
+#[tokio::test]
+async fn admin_plane_metrics_join_the_process_exposition() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = sample_admin_config(&dir);
+    cfg.internal_h3.ca_cert_file = internal_ca_file(&dir);
+    "alarm.internal".clone_into(&mut cfg.internal_h3.server_name);
+    let (_db, deps) = admin_dependencies().await;
+    let plane = AdminPlane::build(&cfg, &Env::default(), deps)
+        .await
+        .expect("admin plane");
+    let sources = Sources {
+        extra: vec![plane.metrics_gatherer()],
+        ..Sources::default()
+    };
+    let rendered = String::from_utf8(sources.collect().await.render()).expect("utf-8");
+    assert!(
+        rendered.contains("hololive_admin_rate_limit_check_failures_total 0\n"),
+        "{rendered}"
+    );
 }
 
 #[tokio::test]

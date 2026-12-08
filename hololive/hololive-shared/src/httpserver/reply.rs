@@ -41,7 +41,7 @@ fn build(status: StatusCode, content_type: Option<&'static str>, body: Vec<u8>) 
 
 pub fn json<T: Serialize + ?Sized>(status: StatusCode, value: &T) -> Reply {
     match serde_json::to_vec(value) {
-        Ok(body) => build(status, Some(JSON), escape_html(body)),
+        Ok(body) => build(status, Some(JSON), body),
         Err(error) => {
             tracing::error!(%error, "encode JSON reply");
             internal_error()
@@ -171,20 +171,4 @@ async fn gzipped(body: Bytes) -> Option<Bytes> {
     })
     .await
     .map(Bytes::from)
-}
-
-fn escape_html(raw: Vec<u8>) -> Vec<u8> {
-    if !raw.iter().any(|byte| matches!(byte, b'<' | b'>' | b'&')) {
-        return raw;
-    }
-    let mut escaped = Vec::with_capacity(raw.len() + 16);
-    for byte in raw {
-        match byte {
-            b'<' => escaped.extend_from_slice(b"\\u003c"),
-            b'>' => escaped.extend_from_slice(b"\\u003e"),
-            b'&' => escaped.extend_from_slice(b"\\u0026"),
-            other => escaped.push(other),
-        }
-    }
-    escaped
 }

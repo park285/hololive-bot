@@ -81,16 +81,26 @@ impl<F: Fetch> JobRunner for OfficialRunner<F> {
     async fn collect(&self, input: &RunInput) -> Result<CollectResult, CollectError> {
         let started = Instant::now();
         let body = self.client.fetch().await?;
-        let payload = mapper::parse_schedule_snapshot(&body)?;
+        let parsed = mapper::parse_schedule_snapshot(&body)?;
+        let completeness = if parsed.dropped == 0 {
+            Completeness::Complete
+        } else {
+            tracing::warn!(
+                dropped = parsed.dropped,
+                rows = parsed.rows,
+                "official schedule rows failed to parse; publishing a partial snapshot"
+            );
+            Completeness::Partial
+        };
         let spec = EnvelopeSpec {
             provider: Provider::HololiveOfficial,
             kind: Kind::Schedule,
             subject: SCHEDULE_SUBJECT,
             generation: input.generation(Kind::Schedule)?,
             lease: input.lease(),
-            completeness: Completeness::Complete,
+            completeness,
             continuity: Continuity::NotApplicable,
         };
-        CollectResult::complete_from_envelopes(vec![envelope(&spec, &payload)?], started)
+        CollectResult::complete_from_envelopes(vec![envelope(&spec, &parsed.snapshot)?], started)
     }
 }

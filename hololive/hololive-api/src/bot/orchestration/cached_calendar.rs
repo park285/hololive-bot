@@ -3,7 +3,8 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::member::{self, Aliases, CalendarEntry, CelebrationKind, Member};
+use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_shared::member::{self, Aliases, CalendarEntry, Member};
 use hololive_shared::panicguard;
 use hololive_shared::privacylog;
 use hololive_shared::valkey::{Error as ValkeyError, Valkey};
@@ -218,10 +219,12 @@ where
     ) -> Result<Vec<CalendarEntry>, member::Error> {
         let key = calendar_entries_cache_key(month, reference_year);
         let (refresh_gen, write_lock) = self.advance_generation(&key);
-        let entries = self
-            .base
-            .celebrations_in_month(month, reference_year)
-            .await?;
+        let entries = tokio::time::timeout(
+            self.load_timeout,
+            self.base.celebrations_in_month(month, reference_year),
+        )
+        .await
+        .map_err(|_| member::Error::Timeout)??;
         if !self.ttl.is_zero() {
             let guard = WriteGuard {
                 flights: &self.flights,

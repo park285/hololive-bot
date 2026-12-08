@@ -58,7 +58,7 @@ fn go_shape(command: &Command) -> Value {
 }
 
 #[test]
-fn parse_matches_go_reference_table() {
+fn parse_matches_reference_table() {
     let vectors: Vec<Vector> =
         serde_json::from_str(include_str!("testdata/parse.json")).expect("parse vectors");
     assert!(vectors.len() > 150);

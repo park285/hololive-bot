@@ -14,24 +14,18 @@ use crate::joblease::{
 };
 use crate::pgrow::column;
 
-const LOCK_PROJECTION: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/sourceobservation/queries/publish_verification_batch.sql"
-));
-const LOCK_FENCE: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/sourceobservation/queries/publish_verification_batch_2.sql"
-));
-const TARGETS_ENABLED: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/sourceobservation/queries/publish_verification_batch_3.sql"
-));
-const CONTRACTS_CURRENT: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/sourceobservation/queries/publish_verification_batch_4.sql"
-));
-const PUBLISH_SET: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/sourceobservation/queries/publish_observation_set.sql"
-));
-const LATEST_CURSOR: Statement = Statement::asset(include_str!(
-    "../../internal/runtime/sourceobservation/queries/latest_checkpoint_cursor.sql"
-));
+const LOCK_PROJECTION: Statement =
+    Statement::asset(include_str!("queries/publish_verification_batch.sql"));
+const LOCK_FENCE: Statement =
+    Statement::asset(include_str!("queries/publish_verification_batch_2.sql"));
+const TARGETS_ENABLED: Statement =
+    Statement::asset(include_str!("queries/publish_verification_batch_3.sql"));
+const CONTRACTS_CURRENT: Statement =
+    Statement::asset(include_str!("queries/publish_verification_batch_4.sql"));
+const PUBLISH_SET: Statement =
+    Statement::asset(include_str!("queries/publish_observation_set.sql"));
+const LATEST_CURSOR: Statement =
+    Statement::asset(include_str!("queries/latest_checkpoint_cursor.sql"));
 
 const PUBLISH_OPERATION: &str = "publish source observation batch";
 const COLLISION_DETAIL: &str = "observation identity collided with existing evidence";

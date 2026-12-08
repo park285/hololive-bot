@@ -53,7 +53,7 @@ async fn readiness_golden_ready_not_ready_and_no_checks() {
         golden_keys(&ready_doc),
         BTreeSet::from([
             "dependencies".to_owned(),
-            "goroutines".to_owned(),
+            "tasks".to_owned(),
             "plane".to_owned(),
             "status".to_owned(),
             "uptime".to_owned(),

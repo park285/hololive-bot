@@ -26,6 +26,10 @@ async fn message_ingress_filters_self_non_text_acl_unknown_and_observes_valid() 
     non_text.json.message_type = "2".to_owned();
     assert!(!ingress.accepts(&non_text));
 
+    let mut untyped = text_msg("room-1", "u1", Some("Alice"), "!도움말");
+    untyped.json.message_type.clear();
+    assert!(ingress.accepts(&untyped));
+
     let self_msg = text_msg("room-1", "u1", Some(" holobot "), "!도움말");
     assert!(!ingress.accepts(&self_msg));
 
@@ -35,14 +39,18 @@ async fn message_ingress_filters_self_non_text_acl_unknown_and_observes_valid() 
     let chat = text_msg("room-1", "", None, "plain chat");
     assert!(ingress.prepare(&chat).await.is_none());
 
-    let mut cmd = text_msg("room-1", "", None, "!도움말");
+    let mut cmd = text_msg("room-1", " u1 ", Some("Alice"), "!도움말");
     cmd.json.thread_id = Some(" th-9 ".to_owned());
     let prepared = ingress.prepare(&cmd).await.expect("prepared");
     assert_eq!(prepared.command, Command::Help);
-    assert_eq!(prepared.context.user_id, "unknown");
+    assert_eq!(prepared.context.user_id, "u1");
+    assert_eq!(prepared.context.user_name, "Alice");
     assert_eq!(prepared.context.thread_id.as_deref(), Some("th-9"));
+
+    let display_only = text_msg("room-1", " ", Some("Alice"), "!도움말");
+    assert!(ingress.prepare(&display_only).await.is_none());
     let observed = dir.observed.lock().unwrap_or_else(PoisonError::into_inner);
-    assert_eq!(observed.len(), 2);
+    assert_eq!(observed.len(), 3);
 }
 
 type RecordedAdmissions = Arc<Mutex<Vec<(String, i64, i64)>>>;

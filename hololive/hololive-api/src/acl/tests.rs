@@ -295,6 +295,33 @@ async fn a_pending_add_is_invisible_and_later_mutations_wait_for_it() {
     assert_eq!(rooms(db.pool()).await, pairs(&[]));
 }
 
+#[tokio::test]
+async fn an_interrupted_first_load_stores_nothing_and_the_next_load_initializes() {
+    let db = TestDatabase::new().await;
+    let defaults = defaults(true, Mode::Whitelist, &["1001"]);
+    let mut blocker = db.pool().acquire().await.expect("lease");
+    let tx = blocker.transaction().await.expect("begin");
+    tx.execute(&PUT_SETTING, &[&"mode", &"blacklist"])
+        .await
+        .expect("uncommitted mode");
+    let load = tokio::spawn({
+        let pool = db.open_role_pool(ROLE).await;
+        let defaults = defaults.clone();
+        async move { Acl::load(pool, &defaults).await.map(drop) }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    tx.commit().await.expect("commit");
+    assert!(load.await.expect("join").is_err());
+    assert_eq!(
+        settings(db.pool()).await,
+        vec![("mode".to_owned(), Some("blacklist".to_owned()))]
+    );
+    Acl::load(db.open_role_pool(ROLE).await, &defaults)
+        .await
+        .expect("reload");
+    assert_eq!(rooms(db.pool()).await, pairs(&[("1001", "blacklist")]));
+}
+
 fn state(enabled: bool, mode: Mode, whitelist: &[&str], blacklist: &[&str]) -> State {
     let set = |rooms: &[&str]| rooms.iter().map(|room| (*room).to_owned()).collect();
     State {

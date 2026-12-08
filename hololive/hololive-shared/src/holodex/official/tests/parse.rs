@@ -1,54 +1,44 @@
 use time::macros::datetime;
 
 use super::super::decode::{thumbnail, video};
-use super::super::{Config, Stream, goparse, mediatype, window};
-use crate::rfc3339::{Timestamp, format};
+use super::super::{Config, Stream, scheduled_at, window};
+use crate::rfc3339::Timestamp;
 
 #[test]
-fn video_urls_resolve_like_go_url_parse() {
-    let long = "a".repeat(128);
-    let too_long = "a".repeat(129);
+fn watch_urls_name_their_video() {
     let accepted = [
         ("https://www.youtube.com/watch?v=abc", "abc"),
         (" https://WWW.YouTube.com/watch?v=abc ", "abc"),
-        ("HTTPS://youtube.com/watch?v=abc", "abc"),
-        ("https://www.youtube.com:8443/watch?v=abc", "abc"),
-        ("https://www.youtube.com/w%61tch?v=abc", "abc"),
+        ("https://youtube.com/watch?v=abc&feature=share", "abc"),
         ("https://www.youtube.com/watch?v=a&v=b", "a"),
         ("https://www.youtube.com/watch?v=%61b", "ab"),
-        ("https://www.youtube.com/watch?v=+ab+", "ab"),
-        ("https://user@www.youtube.com/watch?v=ab", "ab"),
         ("https://www.youtube.com/watch?v=ab#frag", "ab"),
     ];
     for (raw, id) in accepted {
         let link = format!("https://www.youtube.com/watch?v={id}");
         assert_eq!(video(raw), Some((id.to_owned(), link)), "{raw}");
     }
+    let long = "a".repeat(128);
     let long_url = format!("https://www.youtube.com/watch?v={long}");
     assert_eq!(video(&long_url).map(|(id, _)| id), Some(long));
-    let rejected = [
+    let too_long = format!("https://www.youtube.com/watch?v={}", "a".repeat(129));
+    for raw in [
         "https://www.youtube.com/watch/?v=abc",
-        "https://www.youtube.com/watch?v=a;b",
-        "https://www.youtube.com/watch?x=1;v=ab",
         "https://m.youtube.com/watch?v=ab",
         "https://www.youtube.com/watch?v=",
         "https://www.youtube.com/watch?v=a.b",
         "http://www.youtube.com/watch?v=ab",
-        "https://www.youtube.com./watch?v=ab",
         "https://www.youtube.com/watch?V=ab",
-        "https://www.youtube.com/watch?v=ab%zz",
         "https://[::1]/watch?v=ab",
-    ];
-    for raw in rejected
-        .into_iter()
-        .chain([format!("https://www.youtube.com/watch?v={too_long}").as_str()])
-    {
+        "www.youtube.com/watch?v=ab",
+        too_long.as_str(),
+    ] {
         assert_eq!(video(raw), None, "{raw}");
     }
 }
 
 #[test]
-fn thumbnails_keep_the_trimmed_https_value_like_go() {
+fn thumbnails_keep_the_provider_https_url_or_fall_back() {
     let fallback = "https://img.youtube.com/vi/vid/maxresdefault.jpg";
     let cases = [
         ("", fallback, false),
@@ -57,14 +47,16 @@ fn thumbnails_keep_the_trimmed_https_value_like_go() {
             "https://cdn.example/a.jpg",
             true,
         ),
+        (
+            "HTTPS://CDN.example/a.jpg",
+            "HTTPS://CDN.example/a.jpg",
+            true,
+        ),
+        ("https://cdn:99/a?x#y", "https://cdn:99/a?x#y", true),
         ("http://cdn.example/a.jpg", fallback, false),
         ("https://user@cdn/a", fallback, false),
-        ("https:///a", fallback, false),
-        ("HTTPS://cdn/a", "HTTPS://cdn/a", true),
-        ("https://cdn:99/a?x#y", "https://cdn:99/a?x#y", true),
         ("//cdn/a", fallback, false),
-        ("https://cdn/%zz", fallback, false),
-        ("https://cdn/a b", "https://cdn/a b", true),
+        ("not a url", fallback, false),
     ];
     for (raw, want, provided) in cases {
         assert_eq!(
@@ -76,83 +68,29 @@ fn thumbnails_keep_the_trimmed_https_value_like_go() {
 }
 
 #[test]
-fn schedule_datetimes_parse_in_jst_like_go_time_parse() {
-    let accepted = [
-        ("2026/12/31 23:59:58", "2026-12-31T23:59:58+09:00"),
-        (" 2026/12/31 9:05:07 ", "2026-12-31T09:05:07+09:00"),
-        ("2026/12/31 09:05:07.5", "2026-12-31T09:05:07.5+09:00"),
-        ("2026/12/31 09:05:07,25", "2026-12-31T09:05:07.25+09:00"),
-        ("2026/12/31  10:00:00", "2026-12-31T10:00:00+09:00"),
-        ("2024/02/29 00:00:00", "2024-02-29T00:00:00+09:00"),
-    ];
-    for (text, want) in accepted {
-        assert_eq!(
-            goparse::jst(text).map(format).as_deref(),
-            Some(want),
-            "{text:?}"
-        );
-    }
-    let rejected = [
+fn schedule_datetimes_are_jst_wall_clock_seconds() {
+    assert_eq!(
+        scheduled_at("2026/12/31 23:59:58"),
+        Some(datetime!(2026-12-31 23:59:58 +9))
+    );
+    assert_eq!(
+        scheduled_at(" 2024/02/29 00:00:00 "),
+        Some(datetime!(2024-02-29 00:00:00 +9))
+    );
+    for text in [
         "2026/02/30 10:00:00",
         "2026/2/03 10:00:00",
+        "2026/12/31 9:05:07",
         "2026/12/31 24:00:00",
         "26/12/31 10:00:00",
         "2026/12/31 10:00",
         "2026/12/31 10:00:60",
         "2026/12/31 10:00:00Z",
         "2026/12/31T10:00:00",
-        "+2026/12/31 10:00:00",
-        "2026/12/31 10:0:00",
-        "2026/12/31 010:00:00",
-        "2026/12/31 10:00:00.",
-    ];
-    for text in rejected {
-        assert_eq!(goparse::jst(text), None, "{text:?}");
-    }
-}
-
-type MediaCase = (&'static str, Result<&'static str, &'static str>);
-
-#[test]
-fn content_types_follow_go_mime_parse_media_type() {
-    let cases: [MediaCase; 15] = [
-        ("", Err("mime: no media type")),
-        ("application/json", Ok("application/json")),
-        ("Application/JSON", Ok("application/json")),
-        ("application/json; charset=utf-8", Ok("application/json")),
-        ("application/json;charset=utf-8", Ok("application/json")),
-        (
-            "application/json; charset",
-            Err("mime: invalid media parameter"),
-        ),
-        ("application/json;", Ok("application/json")),
-        (" application/json ", Ok("application/json")),
-        (
-            "application/json; a=b; a=c",
-            Err("mime: duplicate parameter name"),
-        ),
-        (
-            "application/json; charset=\"utf-8\"",
-            Ok("application/json"),
-        ),
-        ("application/problem+json", Ok("application/problem+json")),
-        (
-            "application/json, text/html",
-            Err("mime: unexpected content after media subtype"),
-        ),
-        ("text/html", Ok("text/html")),
-        ("application/json; =x", Err("mime: invalid media parameter")),
-        (
-            "application /json",
-            Err("mime: expected slash after first token"),
-        ),
-    ];
-    for (header, want) in cases {
-        assert_eq!(
-            mediatype::parse(header).as_deref(),
-            want.map(str::to_owned).as_deref(),
-            "{header:?}"
-        );
+        "2026/12/31 09:05:07.5",
+        "2026/12/31  10:00:00",
+    ] {
+        assert_eq!(scheduled_at(text), None, "{text:?}");
     }
 }
 

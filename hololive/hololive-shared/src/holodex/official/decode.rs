@@ -1,18 +1,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use reqwest::Url;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::goparse;
 use super::metrics::Rows;
-use super::{Error, Stream};
+use super::{Error, Stream, scheduled_at, video_id};
 use crate::holodex::live::nullable;
 use crate::member::Roster;
 use crate::rfc3339::Timestamp;
 use crate::strictjson;
-
-const MAX_VIDEO_ID_BYTES: usize = 128;
 
 pub(super) type Decoded = (Result<Vec<Stream>, Error>, Rows);
 
@@ -60,32 +58,20 @@ impl Mapped {
     }
 }
 
-fn valid_video_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= MAX_VIDEO_ID_BYTES
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-}
-
 pub(super) fn video(raw: &str) -> Option<(String, String)> {
-    let url = goparse::parse(raw.trim())?;
-    let host = url.hostname.to_lowercase();
-    let youtube = matches!(host.as_str(), "youtube.com" | "www.youtube.com");
-    if url.scheme != "https" || !youtube || url.path != b"/watch" {
-        return None;
-    }
-    let id = goparse::query_value(url.query, "v")?.trim().to_owned();
-    valid_video_id(&id).then(|| {
-        let link = format!("https://www.youtube.com/watch?v={id}");
-        (id, link)
-    })
+    let id = video_id(raw)?;
+    let link = format!("https://www.youtube.com/watch?v={id}");
+    Some((id, link))
 }
 
 pub(super) fn thumbnail(raw: &str, video_id: &str) -> (String, bool) {
     let trimmed = raw.trim();
-    let usable = goparse::parse(trimmed)
-        .is_some_and(|url| url.scheme == "https" && !url.hostname.is_empty() && !url.userinfo);
+    let usable = Url::parse(trimmed).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.has_host()
+            && url.username().is_empty()
+            && url.password().is_none()
+    });
     if usable {
         (trimmed.to_owned(), true)
     } else {
@@ -105,7 +91,7 @@ fn row(value: &Value, roster: &Roster) -> Option<Mapped> {
     }
     let item = Item::deserialize(value).ok()?;
     let (id, link) = video(&item.url)?;
-    let scheduled = goparse::jst(&item.datetime)?;
+    let scheduled = scheduled_at(&item.datetime)?;
     let talent = item.talent.unwrap_or_default();
     let name = [item.name.trim(), talent.name.trim()]
         .into_iter()

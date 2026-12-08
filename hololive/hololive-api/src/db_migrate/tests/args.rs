@@ -125,7 +125,7 @@ fn statement_timeouts_outside_go_durations_or_bounds_are_rejected() {
 }
 
 #[test]
-fn messages_match_the_go_command() {
+fn messages_name_the_rejected_flag() {
     assert_eq!(
         ArgsError::MultipleModes.to_string(),
         "select a single migration or login-role operation"

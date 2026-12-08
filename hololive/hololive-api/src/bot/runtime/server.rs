@@ -34,11 +34,8 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
         ],
     );
     let internal_ready = responder(probe, Arc::clone(&inputs.health), true);
-    let webhook_route = webhook::extra_route(
-        Arc::clone(&inputs.webhook),
-        inputs.config.webhook.max_body_bytes,
-        Arc::clone(&inputs.closing),
-    );
+    let webhook_route =
+        webhook::extra_route(Arc::clone(&inputs.webhook), Arc::clone(&inputs.closing));
     let shortlink_route = shortlink::extra(Arc::clone(&inputs.closing));
     let combined_extra: Extra =
         Arc::new(move |parts: &Parts| shortlink_route(parts).or_else(|| webhook_route(parts)));

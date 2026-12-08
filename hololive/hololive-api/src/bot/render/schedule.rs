@@ -24,8 +24,6 @@ use crate::scheduleposter::PublishedSchedule;
 
 pub(super) use card::{CardInput, card};
 pub(super) use flight::Flights;
-#[cfg(test)]
-pub(super) use key::go_quote;
 pub(super) use key::{Design, ScheduleKey, highlight_key};
 
 pub const FORMAT: Format = Format::Portrait3x4;

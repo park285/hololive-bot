@@ -9,12 +9,12 @@ pass, 2026-09-28).
 - `alarm_advance_minutes`: `POST /api/holo/settings` writes `settings.json` once, then applies to alarm-worker once via
   `PUT /internal/alarm/settings` (`alarm.http`). alarm-worker restores target minutes from `settings.json` at startup.
 - ACL changes: admin ACL routes (`POST/DELETE /api/holo/rooms`, `POST /api/holo/rooms/acl`) write PostgreSQL and then
-  the in-memory snapshot of the single process-owned `acl.Service`. The bot plane reads the same instance, so the
+  the in-memory snapshot of the single process-owned `Acl`(`hololive/hololive-api/src/acl.rs`). The bot plane reads the same instance, so the
   change is visible to bot ingress decisions before the admin response returns; there is no reload or propagation
   step. `POST /api/holo/rooms/acl` with both `enabled` and `mode` applies them as two steps without a transaction: if
   the second step fails, the first may already be committed; a committed partial change is recorded as `acl_update`
   activity with `partial=true`. No Valkey ACL mirror exists. The ACL instance uses the bot pool and the bot-plane
-  `KAKAO_ROOMS`/`KAKAO_ACL_*` seed (`app.buildAPIInfrastructure`).
+  `KAKAO_ROOMS`/`KAKAO_ACL_*` seed (`Infrastructure::open`, `hololive/hololive-api/src/app/infra.rs`).
 - Room changes (`POST/DELETE /api/holo/rooms`) take `{"room":"<chatID>","mode":"whitelist|blacklist"}`; both fields
   are required. `mode` is the ACL mode the caller read; when it differs from the current mode the change is rejected
   with `409 {"error":"ACL mode changed","code":"acl_mode_changed"}` and nothing is written. A change that is already in
@@ -48,7 +48,7 @@ pass, 2026-09-28).
 | Admin paths | `POST /api/holo/settings` |
 | Worker apply | `PUT /internal/alarm/settings` (see `alarm.md`) |
 | Persisted file | `settings.json` (`alarmAdvanceMinutes`, `targetMinutes`) |
-| Contract package | `settings.json` 형식·응답 `settings`: `hololive/hololive-shared/pkg/service/settings` (`Settings`, `ReadFile`); `settings.json` 저장·응답 `runtime` 키: `hololive/hololive-api/internal/planes/admin/internal/service/settings` (`Service`, `AlarmAdvanceMinutesApplyResult`, `SettingsRuntimeStateResult`); HTTP 요청·응답 envelope: `hololive/hololive-api/internal/planes/admin/internal/server/api` |
+| Contract package | `settings.json` 형식·응답 `settings`: `hololive/hololive-shared/src/alarmtiming.rs` (`Settings`, `read_settings`); `settings.json` 저장·응답 `runtime` 키: `hololive/hololive-api/src/admin/settings.rs` (`Service`)와 `hololive/hololive-api/src/admin/settings/applier.rs` (`Applied`, `Runtime`); HTTP 요청·응답 envelope: `hololive/hololive-api/src/admin/api/settings.rs` |
 
 ## Request
 
@@ -107,19 +107,19 @@ application, preserving the distinction from a confirmed worker rejection.
 
 ## Tests
 
-- Single apply path: `hololive/hololive-api/internal/planes/admin/internal/server/api/api_settings_update_test.go`
-- Persistence failure before worker apply: `hololive/hololive-api/internal/planes/admin/internal/server/api/api_settings_persistence_test.go`
-- Concurrent save/apply, no-op updates and consistent GET snapshots: `hololive/hololive-api/internal/planes/admin/internal/server/api/api_settings_order_test.go`
-- Actual partial-file-write failure on Linux: `hololive/hololive-api/internal/planes/admin/internal/server/api/api_settings_partial_write_linux_test.go`
-- Total client apply budget and cancellation before dispatch: `hololive/hololive-shared/pkg/service/alarmhttp/client_advance_budget_test.go`
-- Saved settings and unknown outcome after the worker applies but loses its response: `hololive/hololive-api/internal/planes/admin/internal/server/api/api_settings_response_loss_test.go`
-- Worker/client result classification and concurrent request ordering: `hololive/hololive-shared/pkg/service/alarmhttp/client_advance_test.go`, `hololive/hololive-alarm-worker/internal/service/alarm/subscriptions/client_advance_integration_test.go` (both run without build tags)
-- Zero rejection before persistence/apply: `hololive/hololive-api/internal/planes/admin/internal/server/api/api_settings_update_test.go`.
-- Response wire and `settings.json` shape: `hololive/hololive-api/internal/planes/admin/internal/server/api/api_settings_update_test.go`.
-- Persist-before-publish: `hololive/hololive-api/internal/planes/admin/internal/service/settings/service_test.go`.
-- Stored-file validation: `hololive/hololive-shared/pkg/service/settings/service_test.go`.
-- ACL concurrent mutations and committed snapshot: `hololive/hololive-api/internal/service/acl/service_concurrency_test.go`
-- Single process ACL instance: `hololive/hololive-api/internal/app/runtime_infrastructure_test.go` (needs `TEST_VALKEY_ADDR`)
+- Single apply path: `hololive/hololive-api/src/admin/api/tests/settings.rs` (`update_applies_once_writes_once_and_keeps_the_go_shapes`; `cargo test -p hololive-api --lib -- admin::api::tests::settings`)
+- Persistence failure before worker apply: `hololive/hololive-api/src/admin/api/tests/settings.rs` (`persistence_failure_preserves_state_and_skips_the_worker`)
+- Concurrent save/apply, no-op updates and consistent GET snapshots: `hololive/hololive-api/src/admin/api/tests/settings.rs` (`saves_applies_and_reads_one_operation_at_a_time`)
+- Actual partial-file-write failure: `hololive/hololive-api/src/admin/settings/tests/service.rs` (`failed_update_on_a_read_only_directory_keeps_file_and_published_settings`)
+- Total client apply budget and cancellation before dispatch: `hololive/hololive-api/src/admin/api/tests/settings.rs` (`the_budget_includes_the_wait_for_the_running_operation`)
+- Saved settings and unknown outcome after the worker applies but loses its response: `hololive/hololive-api/src/admin/settings/tests/applier.rs` (`unknown_and_rejected_outcomes_keep_the_worker_error_and_a_reason`)
+- Worker/client result classification and concurrent request ordering: `hololive/hololive-api/src/alarmhttp/tests.rs` (`advance_confirms_rejects_or_forgets_targets`), `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`internal_routes_serve_the_subscription_contract`)
+- Zero rejection before persistence/apply: `hololive/hololive-api/src/admin/api/tests/settings.rs` (`zero_and_empty_requests_touch_neither_the_file_nor_the_worker`).
+- Response wire and `settings.json` shape: `hololive/hololive-api/src/admin/api/tests/settings.rs` (`update_applies_once_writes_once_and_keeps_the_go_shapes`).
+- Persist-before-publish: `hololive/hololive-api/src/admin/settings/tests/service.rs` (`cargo test -p hololive-api --lib -- admin::settings::tests`).
+- Stored-file validation: `hololive/hololive-api/src/admin/settings/tests/service.rs` (`unsupported_or_unreadable_stored_files_fail_construction`).
+- ACL concurrent mutations and committed snapshot: `hololive/hololive-api/src/acl/tests.rs` (`a_pending_add_is_invisible_and_later_mutations_wait_for_it`, `rooms_written_by_another_instance_converge`)
+- Single process ACL instance: `hololive/hololive-api/src/app/planes.rs` (`Arc::clone(&infra.acl)`로 한 인스턴스를 공유하며 전용 시험은 없음)
 
 ## Known gaps
 

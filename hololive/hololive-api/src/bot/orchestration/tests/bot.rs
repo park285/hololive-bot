@@ -363,7 +363,7 @@ async fn prod_bot_deps(
 }
 
 async fn prod_bot_harness() -> ProdHarness {
-    let db = hololive_dbtest::TestDatabase::with_unlisted_migrations().await;
+    let db = hololive_dbtest::TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
     let valkey = Arc::new(
         Valkey::connect(&testvalkey::config(5))

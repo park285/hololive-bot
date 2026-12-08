@@ -7,27 +7,17 @@ use super::test_config;
 use crate::collection::JobKind;
 use crate::joblease::{JobSpec, Repository};
 
-pub const INSERT_PROJECTION: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/insert_projection.sql"
-));
-pub const INSERT_TARGET: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/insert_target.sql"
-));
-pub const EXPIRE_LEASE: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/expire_lease.sql"
-));
-pub const EXPIRE_PROJECTION: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/expire_projection.sql"
-));
-pub const MAKE_RETRY_DUE: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/make_retry_due.sql"
-));
-pub const ACTIVE_LEASE_COUNT: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/active_lease_count.sql"
-));
-pub const DEFERRED_STATE: Statement = Statement::asset(include_str!(
-    "../../../internal/runtime/joblease/testqueries/lease_deferred_state.sql"
-));
+pub const INSERT_PROJECTION: Statement =
+    Statement::asset(include_str!("queries/insert_projection.sql"));
+pub const INSERT_TARGET: Statement = Statement::asset(include_str!("queries/insert_target.sql"));
+pub const EXPIRE_LEASE: Statement = Statement::asset(include_str!("queries/expire_lease.sql"));
+pub const EXPIRE_PROJECTION: Statement =
+    Statement::asset(include_str!("queries/expire_projection.sql"));
+pub const MAKE_RETRY_DUE: Statement = Statement::asset(include_str!("queries/make_retry_due.sql"));
+pub const ACTIVE_LEASE_COUNT: Statement =
+    Statement::asset(include_str!("queries/active_lease_count.sql"));
+pub const DEFERRED_STATE: Statement =
+    Statement::asset(include_str!("queries/lease_deferred_state.sql"));
 pub const DISABLE_TARGETS: Statement = Statement::asset(
     "UPDATE youtube_collection_targets SET enabled = FALSE WHERE projection_generation = $1",
 );

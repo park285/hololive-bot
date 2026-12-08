@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       formal: ${{ steps.detect.outputs.formal }}
-      go_modules: ${{ steps.detect.outputs.go_modules }}
+      helpers: ${{ steps.detect.outputs.helpers }}
       rust_packages: ${{ steps.detect.outputs.rust_packages }}
       script_tests: ${{ steps.detect.outputs.script_tests }}
     defaults:
@@ -47,10 +47,9 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
-          all_go='["hololive/hololive-api","hololive/hololive-alarm-worker","hololive/hololive-dbtest","hololive/hololive-shared","hololive/hololive-collector"]'
           emit_all() {
             echo "formal=true" >> "${GITHUB_OUTPUT}"
-            echo "go_modules=${all_go}" >> "${GITHUB_OUTPUT}"
+            echo "helpers=true" >> "${GITHUB_OUTPUT}"
             echo "rust_packages=all" >> "${GITHUB_OUTPUT}"
             echo "script_tests=true" >> "${GITHUB_OUTPUT}"
             exit 0
@@ -68,18 +67,17 @@ jobs:
           mapfile -t changed < <(git diff --name-only "${base_ref}...${HEAD_SHA}")
           if (( ${#changed[@]} == 0 )); then
             echo "formal=false" >> "${GITHUB_OUTPUT}"
-            echo "go_modules=[]" >> "${GITHUB_OUTPUT}"
+            echo "helpers=false" >> "${GITHUB_OUTPUT}"
             echo "rust_packages=none" >> "${GITHUB_OUTPUT}"
             echo "script_tests=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
           formal=false
+          helpers=false
           script_tests=false
           rust_all=false
-          go_all=false
           declare -A rust_set=()
-          declare -A go_set=()
 
           for path in "${changed[@]}"; do
             if [[ "${path}" == *.md || "${path}" == docs/* || "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
@@ -91,37 +89,23 @@ jobs:
             if [[ "${path}" == verification/* || "${path}" == scripts/ci/verify-tools.sh || "${path}" == scripts/ci/lean-axiom-audit.lean ]]; then
               formal=true
             fi
-            if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == go.work || "${path}" == go.work.sum || "${path}" == .python-version || "${path}" == rust-toolchain.toml ]]; then
+            if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == .golangci.yml || "${path}" == .python-version || "${path}" == rust-toolchain.toml ]]; then
               script_tests=true
             fi
             if [[ "${path}" == Cargo.toml || "${path}" == Cargo.lock || "${path}" == clippy.toml || "${path}" == rustfmt.toml || "${path}" == rust-toolchain.toml || "${path}" == scripts/ci/rust-gate.sh || "${path}" == scripts/ci/cargo-clippy-gate.py || "${path}" == scripts/ci/lib/* || "${path}" == runtime-config/* ]]; then
               rust_all=true
               formal=true
             fi
-            if [[ "${path}" == go.work || "${path}" == go.work.sum || "${path}" == .go-version || "${path}" == .golangci.yml || "${path}" == scripts/ci/public-pr-go-gate.sh || "${path}" == scripts/ci/go-workspace-modules.sh || "${path}" == scripts/ci/public-pr-collector-helper-install.sh ]]; then
-              go_all=true
+            if [[ "${path}" == scripts/ci/public-pr-collector-helper-install.sh || "${path}" == hololive/hololive-collector/youtubejs/* || "${path}" == hololive/hololive-collector/eventgrade/* ]]; then
+              helpers=true
             fi
             case "${path}" in
-              hololive/hololive-process/*)
+              hololive/hololive-process/*|hololive/hololive-dbtest/*)
                 rust_all=true
                 ;;
               hololive/hololive-shared/*)
-                case "${path}" in
-                  *.go|*/go.mod|*/go.sum|hololive/hololive-shared/pkg/*)
-                    go_all=true
-                    ;;
-                  *)
-                    rust_all=true
-                    ;;
-                esac
+                rust_all=true
                 formal=true
-                ;;
-              hololive/hololive-dbtest/*)
-                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum ]]; then
-                  go_all=true
-                else
-                  rust_all=true
-                fi
                 ;;
               hololive/hololive-render/*)
                 rust_set[hololive-render]=1
@@ -130,61 +114,29 @@ jobs:
               hololive/hololive-po-broker/*)
                 rust_set[hololive-po-broker]=1
                 ;;
+              hololive/hololive-api/scripts/migrations/*)
+                rust_all=true
+                script_tests=true
+                formal=true
+                ;;
               hololive/hololive-api/*)
-                case "${path}" in
-                  hololive/hololive-api/scripts/migrations/*)
-                    go_all=true
-                    rust_all=true
-                    script_tests=true
-                    ;;
-                  *.go|*/go.mod|*/go.sum|hololive/hololive-api/internal/*|hololive/hololive-api/cmd/*)
-                    go_set[hololive/hololive-api]=1
-                    if [[ "${path}" == */queries/* ]]; then
-                      go_set[hololive/hololive-dbtest]=1
-                    fi
-                    ;;
-                  *)
-                    rust_set[hololive-api]=1
-                    ;;
-                esac
+                rust_set[hololive-api]=1
                 formal=true
                 ;;
               hololive/hololive-alarm-worker/*)
-                case "${path}" in
-                  *.go|*/go.mod|*/go.sum|hololive/hololive-alarm-worker/internal/*|hololive/hololive-alarm-worker/cmd/*)
-                    go_set[hololive/hololive-alarm-worker]=1
-                    ;;
-                  *)
-                    rust_set[hololive-alarm-worker]=1
-                    ;;
-                esac
+                rust_set[hololive-alarm-worker]=1
                 formal=true
                 ;;
               hololive/hololive-collector/*)
-                if [[ "${path}" == *.go || "${path}" == */go.mod || "${path}" == */go.sum || "${path}" == hololive/hololive-collector/youtubejs/* || "${path}" == hololive/hololive-collector/eventgrade/* ]]; then
-                  go_set[hololive/hololive-collector]=1
-                  go_set[hololive/hololive-api]=1
-                fi
-                if [[ "${path}" != *.go && "${path}" != */go.mod && "${path}" != */go.sum ]]; then
-                  rust_set[hololive-collector]=1
-                fi
+                rust_set[hololive-collector]=1
                 formal=true
                 ;;
               hololive/*)
                 rust_all=true
-                go_all=true
                 formal=true
                 ;;
             esac
           done
-
-          if [[ "${go_all}" == true ]]; then
-            go_json="${all_go}"
-          elif (( ${#go_set[@]} == 0 )); then
-            go_json="[]"
-          else
-            go_json="$(printf '%s\n' "${!go_set[@]}" | sort | jq -Rnc '[inputs]')"
-          fi
 
           if [[ "${rust_all}" == true ]]; then
             rust_out="all"
@@ -195,7 +147,7 @@ jobs:
           fi
 
           echo "formal=${formal}" >> "${GITHUB_OUTPUT}"
-          echo "go_modules=${go_json}" >> "${GITHUB_OUTPUT}"
+          echo "helpers=${helpers}" >> "${GITHUB_OUTPUT}"
           echo "rust_packages=${rust_out}" >> "${GITHUB_OUTPUT}"
           echo "script_tests=${script_tests}" >> "${GITHUB_OUTPUT}"
 
@@ -231,21 +183,12 @@ jobs:
         if: ${{ needs.changes.outputs.formal == 'true' }}
         run: bash scripts/ci/verify-tools.sh formal
 
-  go-modules:
-    name: go-${{ matrix.module }}
+  helpers:
+    name: helpers
     needs: [changes]
-    if: ${{ needs.changes.outputs.go_modules != '[]' }}
+    if: ${{ needs.changes.outputs.helpers == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      GOWORK: "off"
-      GOPROXY: https://proxy.golang.org
-      GOMAXPROCS: "2"
-      GOMEMLIMIT: 5GiB
-    strategy:
-      fail-fast: false
-      matrix:
-        module: ${{ fromJSON(needs.changes.outputs.go_modules) }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -254,17 +197,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: ${{ matrix.module == 'hololive/hololive-collector' && '0' || '1' }}
           persist-credentials: false
 
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.work
-          cache-dependency-path: ${{ format('{0}/go.sum', matrix.module) }}
-
-      - name: Setup Node for collector helper integration tests
-        if: matrix.module == 'hololive/hololive-collector'
+      - name: Setup Node for collector helper tests
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "26.14.0"
@@ -272,21 +207,9 @@ jobs:
           cache-dependency-path: hololive/hololive-collector/youtubejs/package-lock.json
 
       - name: Install collector helper dependencies
-        id: collector-install
-        if: matrix.module == 'hololive/hololive-collector'
         run: bash scripts/ci/public-pr-collector-helper-install.sh
 
-      - name: Module tidy drift
-        run: bash scripts/ci/public-pr-go-gate.sh "${{ matrix.module }}" tidy
-
-      - name: Module vet
-        run: bash scripts/ci/public-pr-go-gate.sh "${{ matrix.module }}" vet
-
-      - name: Module race tests
-        run: bash scripts/ci/public-pr-go-gate.sh "${{ matrix.module }}" race
-
       - name: YouTube.js helper tests
-        if: ${{ !cancelled() && steps.collector-install.outcome == 'success' }}
         timeout-minutes: 10
         working-directory: hololive/hololive-collector/youtubejs
         run: |
@@ -294,7 +217,6 @@ jobs:
           npm test
 
       - name: Event Grade helper tests
-        if: matrix.module == 'hololive/hololive-collector'
         timeout-minutes: 5
         working-directory: hololive/hololive-collector/eventgrade
         run: npm test
@@ -315,10 +237,10 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Setup Go
+      - name: Setup Go for script tests
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version-file: go.work
+          go-version-file: scripts/scripttest/go.mod
           cache: false
 
       - name: Setup Python for script tests
@@ -396,7 +318,7 @@ jobs:
   fast-gate:
     name: fast-gate
     if: always()
-    needs: [changes, lint-formal, go-modules, script-tests, rust]
+    needs: [changes, lint-formal, helpers, script-tests, rust]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -404,12 +326,12 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           LINT_FORMAL_RESULT: ${{ needs.lint-formal.result }}
-          GO_MODULES_RESULT: ${{ needs.go-modules.result }}
+          HELPERS_RESULT: ${{ needs.helpers.result }}
           SCRIPT_TESTS_RESULT: ${{ needs.script-tests.result }}
           RUST_RESULT: ${{ needs.rust.result }}
         run: |
           test "${CHANGES_RESULT}" = "success"
           test "${LINT_FORMAL_RESULT}" = "success"
-          test "${GO_MODULES_RESULT}" = "success" -o "${GO_MODULES_RESULT}" = "skipped"
+          test "${HELPERS_RESULT}" = "success" -o "${HELPERS_RESULT}" = "skipped"
           test "${SCRIPT_TESTS_RESULT}" = "success" -o "${SCRIPT_TESTS_RESULT}" = "skipped"
           test "${RUST_RESULT}" = "success" -o "${RUST_RESULT}" = "skipped"

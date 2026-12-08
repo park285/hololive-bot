@@ -11,20 +11,8 @@ const GOLDEN: &str = include_str!("testdata/go.jsonl");
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Row {
-    Retry(RetryRow),
     Sanitize(SanitizeRow),
     Diagnostic(DiagnosticRow),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RetryRow {
-    input: String,
-    kind: String,
-    #[serde(default)]
-    after_ms: u64,
-    #[serde(default)]
-    at: String,
 }
 
 #[derive(Deserialize)]
@@ -50,17 +38,6 @@ fn rows() -> impl Iterator<Item = Row> {
     GOLDEN
         .lines()
         .map(|line| serde_json::from_str(line).expect("golden row"))
-}
-
-fn check_retry(row: &RetryRow) {
-    let hint = RetryHint::parse_retry_after(&row.input);
-    let at = hint.instant().map_or_else(String::new, |at| at.to_string());
-    let after = hint.delay().map_or(0, |delay| {
-        u64::try_from(delay.as_millis()).expect("bounded delay")
-    });
-    let got = (hint.kind().as_str(), after, at.as_str());
-    let want = (row.kind.as_str(), row.after_ms, row.at.as_str());
-    assert_eq!(got, want, "{:?}", row.input);
 }
 
 fn check_sanitize(row: &SanitizeRow) {
@@ -92,13 +69,60 @@ fn check_diagnostic(row: &DiagnosticRow) {
 }
 
 #[test]
-fn retry_sanitize_and_diagnostics_match_go() {
+fn sanitize_and_diagnostics_match_go() {
     for row in rows() {
         match row {
-            Row::Retry(row) => check_retry(&row),
             Row::Sanitize(row) => check_sanitize(&row),
             Row::Diagnostic(row) => check_diagnostic(&row),
         }
+    }
+}
+
+type RetryCase = (&'static str, &'static str, u64, &'static str);
+
+const RETRY_AFTER: [RetryCase; 17] = [
+    ("", "DEFAULT", 0, ""),
+    (" 12 ", "AFTER", 12_000, ""),
+    ("\t30\t", "AFTER", 30_000, ""),
+    ("0", "DEFAULT", 0, ""),
+    ("+5", "DEFAULT", 0, ""),
+    ("1.5", "DEFAULT", 0, ""),
+    ("2147483647", "AFTER", 2_147_483_647_000, ""),
+    ("2147483648", "DEFAULT", 0, ""),
+    (
+        "Sun, 16 Aug 2026 12:00:30 GMT",
+        "AT",
+        0,
+        "2026-08-16T12:00:30Z",
+    ),
+    (
+        "Sunday, 16-Aug-26 12:00:30 GMT",
+        "AT",
+        0,
+        "2026-08-16T12:00:30Z",
+    ),
+    ("Thu Aug  6 12:00:30 2026", "AT", 0, "2026-08-06T12:00:30Z"),
+    ("Wed, 16 Aug 2026 12:00:30 GMT", "DEFAULT", 0, ""),
+    ("sun, 16 aug 2026 12:00:30 GMT", "DEFAULT", 0, ""),
+    ("Sun, 16 Aug 2026 12:00:30 UTC", "DEFAULT", 0, ""),
+    ("Sun, 31 Feb 2026 12:00:30 GMT", "DEFAULT", 0, ""),
+    ("Sun, 16 Aug 2026 24:00:00 GMT", "DEFAULT", 0, ""),
+    ("not-a-date", "DEFAULT", 0, ""),
+];
+
+#[test]
+fn retry_after_reads_delay_seconds_or_an_http_date() {
+    for (input, kind, after_ms, at) in RETRY_AFTER {
+        let hint = RetryHint::parse_retry_after(input);
+        let got_at = hint.instant().map_or_else(String::new, |at| at.to_string());
+        let got_after = hint.delay().map_or(0, |delay| {
+            u64::try_from(delay.as_millis()).expect("bounded delay")
+        });
+        assert_eq!(
+            (hint.kind().as_str(), got_after, got_at.as_str()),
+            (kind, after_ms, at),
+            "{input:?}"
+        );
     }
 }
 

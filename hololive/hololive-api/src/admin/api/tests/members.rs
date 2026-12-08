@@ -108,3 +108,119 @@ async fn concurrent_different_creates_conflict_after_one_row() {
     assert_eq!(harness.changed().len(), 1);
     stop(harness).await;
 }
+
+const KO_ALIASES: Statement =
+    Statement::asset("SELECT (aliases -> 'ko')::text FROM members WHERE slug = $1");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn aliases_given_at_creation_are_normalized_like_added_ones() {
+    let harness = Harness::new().await;
+    let body = json!({"name": "Alias Member", "aliases": {"ko": ["  페코  라 ", "페코 라"]}});
+    let created = harness
+        .send(Method::POST, "/api/holo/members", Some(&body.to_string()))
+        .await;
+    assert_eq!(created.status, 201, "{:?}", created.body);
+    let id = created.json()["memberId"].clone();
+    let removal = json!({"type": "ko", "alias": "페코 라"}).to_string();
+    let removed = harness
+        .send(
+            Method::DELETE,
+            &format!("/api/holo/members/{id}/aliases"),
+            Some(&removal),
+        )
+        .await;
+    assert_eq!(removed.status, 200, "{:?}", removed.body);
+    let lease = harness.admin.acquire().await.expect("lease");
+    let stored: String = lease
+        .query_one(&KO_ALIASES, &[&"Alias Member"])
+        .await
+        .expect("aliases")
+        .get(0);
+    drop(lease);
+    assert_eq!(stored, "[]");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn changes_to_a_missing_member_are_not_found() {
+    let harness = Harness::new().await;
+    let requests = [
+        (
+            Method::PATCH,
+            "/api/holo/members/99999/graduation",
+            r#"{"isGraduated":true}"#,
+        ),
+        (
+            Method::PATCH,
+            "/api/holo/members/99999/name",
+            r#"{"name":"x"}"#,
+        ),
+        (
+            Method::PATCH,
+            "/api/holo/members/99999999999/name",
+            r#"{"name":"x"}"#,
+        ),
+        (
+            Method::POST,
+            "/api/holo/members/99999/aliases",
+            r#"{"type":"ko","alias":"x"}"#,
+        ),
+        (
+            Method::DELETE,
+            "/api/holo/members/99999/aliases",
+            r#"{"type":"ko","alias":"x"}"#,
+        ),
+    ];
+    for (method, path, body) in requests {
+        let answer = harness.send(method.clone(), path, Some(body)).await;
+        assert_eq!(
+            (answer.status, answer.json()),
+            (404, json!({"error": "member not found"})),
+            "{method} {path}"
+        );
+    }
+    harness.stop().await;
+}
+
+const LOCK_MEMBER: Statement = Statement::asset("SELECT id FROM members WHERE id = $1 FOR UPDATE");
+const NAME_OF: Statement = Statement::asset("SELECT english_name FROM members WHERE id = $1");
+
+async fn stored_name(harness: &Harness, id: i32) -> String {
+    let lease = harness.admin.acquire().await.expect("lease");
+    lease
+        .query_one(&NAME_OF, &[&id])
+        .await
+        .expect("name")
+        .get(0)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rename_whose_client_disconnects_still_commits_and_notifies() {
+    let harness = Harness::new().await;
+    let created = harness
+        .send(
+            Method::POST,
+            "/api/holo/members",
+            Some(r#"{"name":"Abandoned Rename"}"#),
+        )
+        .await;
+    let id = i32::try_from(created.json()["memberId"].as_i64().expect("id")).expect("i32");
+    let mut blocker = harness.admin.acquire().await.expect("lease");
+    let tx = blocker.transaction().await.expect("begin");
+    tx.query_one(&LOCK_MEMBER, &[&id]).await.expect("lock");
+    let path = format!("/api/holo/members/{id}/name");
+    let rename = harness.send(Method::PATCH, &path, Some(r#"{"name":"Renamed"}"#));
+    let abandoned = tokio::time::timeout(std::time::Duration::from_millis(300), rename).await;
+    assert!(abandoned.is_err(), "the rename must wait for the row lock");
+    tx.commit().await.expect("release");
+    drop(blocker);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while harness.changed().len() < 2 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        (stored_name(&harness, id).await, harness.changed()),
+        ("Renamed".to_owned(), vec![id, id])
+    );
+    harness.stop().await;
+}

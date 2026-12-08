@@ -8,12 +8,12 @@
 
 ## 사용자 경로
 
-허용된 일회용 방에서 `!도움말`을 보낸다. `!도움`, `!help`, `!명령어`, `!commands`도 같다. 수신기는 bot 평면의 `POST /webhook/iris`이다. `internal/planes/bot/internal/adapter/messaging`의 파서는 설정한 접두어만 받으며, 미등록 명령은 도움말과 다르다.
+허용된 일회용 방에서 `!도움말`을 보낸다. `!도움`, `!help`, `!명령어`, `!commands`도 같다. 수신기는 bot 평면의 `POST /webhook/iris`이다. `hololive/hololive-api/src/bot/messaging.rs`의 파서는 설정한 접두어만 받으며, 미등록 명령은 도움말과 다르다.
 
-## Go 핸들러 테스트로 구동
+## Rust 핸들러 테스트로 구동
 
 ```bash
-go test -p 2 -parallel 2 ./hololive/hololive-api/internal/planes/bot/internal/command/handlers -run '^TestHelpCommand_Execute_(GoldenPathSendsImageAlbum|AlbumOutcomeUnknownSuppressesTextFallback)$'
+cargo test -p hololive-api --lib -- bot::handlers::tests::help::help_sends_static_help_album_without_text_fallback bot::handlers::tests::help::help_suppresses_text_fallback_when_image_outcome_is_unknown
 ```
 
 앨범 전송 성공과 수락 불명 때의 추가 텍스트 억제를 별도로 본다. 실제 엔드투엔드는 서명된 Iris v3 웹훅, 허용된 채팅 ID와 응답을 기록하는 Iris reply 대역이 전제다. 런타임 드라이버의 `/ready` 대역에는 reply 기능이 없다.

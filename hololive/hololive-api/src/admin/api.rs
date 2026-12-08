@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use hololive_shared::health::Health;
 use hololive_shared::holodex::Provider;
-use hololive_shared::httpserver::{self, ClientIp, Extra, MAX_BODY_BYTES, Payload, Reply, Route};
+use hololive_shared::httpserver::{
+    self, ClientIp, Extra, MAX_BODY_BYTES, Payload, Reply, Route, StreamBody,
+};
 use hololive_shared::kakaoroom::DeliveryPauses;
 use hololive_shared::member;
 use hololive_shared::postgres::{Lease, Pool};
@@ -144,29 +146,34 @@ impl Api {
             .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
         let endpoint = matched.endpoint;
         let param = matched.param;
-        Route::new(Box::new(move |payload: Payload| {
+        Route::streamed(Box::new(move |body: StreamBody| {
             Box::pin(async move {
+                let quota = match self.limit.admit(&ip).await {
+                    Ok(quota) => quota,
+                    Err(rejected) => return rejected,
+                };
                 let call = Call {
                     endpoint,
                     param,
                     query,
                     content_type,
-                    payload,
+                    payload: Payload::read(body, body_limit(endpoint)).await,
                 };
-                Box::pin(self.serve(&ip, call)).await
+                let mut reply = self.detached(call).await;
+                quota.stamp(&mut reply);
+                reply
             })
         }))
-        .with_body_limit(body_limit(endpoint))
     }
 
-    async fn serve(&self, ip: &str, call: Call) -> Reply {
-        let quota = match self.limit.admit(ip).await {
-            Ok(quota) => quota,
-            Err(rejected) => return rejected,
-        };
-        let mut reply = self.handle(call).await;
-        quota.stamp(&mut reply);
-        reply
+    async fn detached(self: Arc<Self>, call: Call) -> Reply {
+        tokio::spawn(self.owned(call))
+            .await
+            .unwrap_or_else(|error| reply::internal("Admin request failed", &error))
+    }
+
+    async fn owned(self: Arc<Self>, call: Call) -> Reply {
+        self.handle(call).await
     }
 
     async fn handle(&self, call: Call) -> Reply {

@@ -92,7 +92,7 @@ pub(in crate::bot::render) fn hash_entries(
     h.len(entries.len());
     for entry in entries {
         h.int(i64::from(entry.day));
-        h.text(entry.kind.as_str());
+        h.text(entry.kind.label());
         h.int(i64::from(entry.ordinal));
         h.member(&entry.member);
     }

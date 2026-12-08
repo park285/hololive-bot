@@ -24,7 +24,10 @@ where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
-    let token = random_token();
+    let Ok(token) = random_token() else {
+        tracing::error!("draw durable webhook claim token failed");
+        return false;
+    };
     let claim = match state
         .repos
         .inbox

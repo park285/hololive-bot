@@ -53,6 +53,8 @@ fn fixture_body(name: &str) -> String {
         env!("CARGO_MANIFEST_DIR")
     ))
     .expect("fixture")
+    .trim_end_matches('\n')
+    .to_owned()
 }
 
 async fn call(
@@ -73,7 +75,7 @@ async fn call(
 }
 
 #[tokio::test]
-async fn requests_match_the_bytes_go_genai_sends() {
+async fn requests_match_their_recorded_bytes() {
     let server = stream_server(vec![vec![stop("{}")]; 3]).await;
     let vertex = fixture::vertex(&server.url);
     let (extract, translate, matching) = stages();
@@ -119,7 +121,7 @@ async fn requests_match_the_bytes_go_genai_sends() {
 }
 
 #[tokio::test]
-async fn period_request_matches_go_and_takes_the_caller_deadline() {
+async fn period_request_matches_its_recording_and_takes_the_caller_deadline() {
     let server = stream_server(vec![vec![stop("{}")]]).await;
     let vertex = fixture::vertex(&server.url);
     let request = requests::period_request(&image());

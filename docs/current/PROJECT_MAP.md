@@ -8,12 +8,12 @@ Module and runtime inventory for the `hololive-bot` workspace.
 
 | Module | Language | Path | Role | Port |
 |--------|----------|------|------|------|
-| `hololive-alarm-worker` | Go 1.27 | `hololive/hololive-alarm-worker/` | Alarm checker, dispatch queue consumer, and proactive egress worker | 30007 |
-| `hololive-api` | Go 1.27 | `hololive/hololive-api/` | Unified runtime hosting bot/admin planes and the YouTube consume plane | 30001/30006 |
-| `hololive-dbtest` | Go 1.27 | `hololive/hololive-dbtest/` | PostgreSQL testcontainers harness and production migration replay support | - |
+| `hololive-alarm-worker` | Rust (edition 2024) | `hololive/hololive-alarm-worker/` | Alarm checker, dispatch queue consumer, and proactive egress worker | 30007 |
+| `hololive-api` | Rust (edition 2024) | `hololive/hololive-api/` | Unified runtime hosting bot/admin planes and the YouTube consume plane | 30001/30006 |
+| `hololive-dbtest` | Rust (edition 2024) | `hololive/hololive-dbtest/` | PostgreSQL test harness (`HOLOLIVE_TEST_POSTGRES_URL` temporary databases) and production migration replay support | - |
 | `hololive-collector` | Rust + collector-owned YouTube.js helper | `hololive/hololive-collector/` | AP-fleet collector: Holodex / Official / YouTube.js fetch, normalize, collection lease, checkpoint, and observation Publish. No canonical tables, no notification outbox, no egress | 30005/30015/30025/30015(kapu) |
-| `hololive-shared` | Go 1.27 | `hololive/hololive-shared/` | Shared Go library (hololive domain, contracts, shared services) | - |
-| `shared-go` | Go 1.27 | `../shared-go/` (iris-stack submodule) | Shared Go utilities | - |
+| `hololive-shared` | Rust (edition 2024) | `hololive/hololive-shared/` | Shared Rust library (hololive domain, contracts, shared services) | - |
+| `iris-shared-*` crates | Rust | `Cargo.toml` `[workspace.dependencies]` | Shared Rust utilities (`envutil`, `workercontract`, `logging`, `kakaoformat`, ...) | - |
 | `iris-console` | Rust gateway + Android Kotlin | `../iris-console/` (iris-stack submodule) | Unified Iris/ChatBotRs/Hololive app source with account scopes; this technology inventory does not assert deployment completion. Host control API `iris-admin` belongs to Iris | 8878 (loopback) |
 | `deploy/quadlet/hololive-bot` | Podman Quadlet | `deploy/quadlet/hololive-bot/` | Central production units (rootful Podman + systemd on hololive-seoul), installed by `scripts/deploy/sync-opt-current.sh`; see `deploy/quadlet/README.md` | - |
 | `deploy/podman/iris-seoul` | Podman Quadlet | `deploy/podman/iris-seoul/` | iris-seoul collector `b` + isolated issuer `po-b` (rootful Podman, runc); deployed by `scripts/deploy/po-central-cutover.sh b`; see its README | - |
@@ -75,21 +75,21 @@ deployment baseline for the terminated Osaka VM (its boot volume was deleted on
 
 | Owner | Current source paths | Responsibility |
 |---|---|---|
-| API composition | `hololive/hololive-api/internal/config` | API plane 설정·profile 적재와 검증 |
-| API admin HTTP | `hololive/hololive-api/internal/planes/admin/runtime`, `internal/planes/admin/internal/httpapi` | admin 조립·수명과 router·admin 전용 Stream handler. 제품 API handler는 `internal/planes/admin/internal/server/api` |
-| API plane 조립 | `hololive/hololive-api/internal/app` | process 자원(`bot` pool, Valkey client 1개, `bot` pool을 backing으로 쓰는 member cache 1개, `admin` pool, bot·admin plane이 빌려 쓰는 단일 ACL Service·Holodex·공식 일정 서비스)의 생성·borrower join·최종 close, plane 사이 in-process 주입(admin→bot Iris 방 목록). `youtube_plane` pool은 `internal/planes/youtube/runtime`이 생성 |
-| API 일정 포스터 | `hololive/hololive-api/internal/service/scheduleposter` | admin·bot plane이 함께 쓰는 `schedule_poster*` 테이블 SQL, 일정표 행·변경 적용 |
-| API YouTube | `hololive/hololive-api/internal/youtube/sourceobservation`, `internal/youtube/canonicalwrite`, `internal/youtube/reconcile`, `internal/youtube/community` | observation consume, transaction 전용 canonical persist, replay·retention 및 private reducer |
-| Worker | `hololive/hololive-alarm-worker/internal/config`, `internal/service/alarm/{subscriptions,httpapi,dedup,dispatchoutbox,queue}`, `internal/service/eventgrade`, `internal/egress/{alarmdispatch,sendoutcome}`, `internal/egress/youtubedispatch/format` | worker `RuntimeConfig`·`AlarmWorkerProfile`, 구독 서비스·private cache, `/internal/alarm/*` HTTP handler·route registrar·요청 필수 값 검사(wire 타입은 shared `pkg/contracts/alarm`), 이벤트 등급 관측 소비·판정, dispatch 저장/발행·runner, Iris 발송 결과 분류, 실제 formatter |
-| Collector | Rust `hololive/hololive-collector/src/{config,collection,joblease,publish,runtime,youtubejs,youtubejscollector}`. Go `internal/runtime/{collecterr,collection,joblease,sourceobservation}`·`testkit/sourceobservation`은 hololive-api 교차 시험용 | collector 설정·profile·tracing slot 정책, 순수 수집 계약, lease/checkpoint/observation publish, 스케줄러, helper RPC·로컬 pacing·pagination |
-| Shared foundation | `hololive/hololive-shared/pkg/config/{envload,runtimepolicy,settings}`, `pkg/entrypoint`, `pkg/timeutil`, `pkg/alarmtiming/targetpolicy`, `pkg/providers/{database,holodex,iris,modules}` | strict 환경 파싱, 여러 runtime이 읽는 설정 구획 타입·loader·순수 검증, 세 runtime main의 `--check-worker-profile` 출력·파일 logger 조립, 순수 정책·시간 계산, typed infra 생성자. runtime 설정 집계와 단일 runtime 전용 구획(hololive-api의 `PHOTO_SYNC_ENABLED`·`KAKAO_ROOMS`·`KAKAO_ACL_*` room ACL seed·내부 H3 client 옵션)은 각 module `internal/config`가, 한 plane만 쓰는 상수(`/api/holo` rate limit, bot 기동 시 Iris 대기, 방송 제목 길이)는 그 plane 패키지가 소유 |
+| API composition | Rust `hololive/hololive-api/src/config` | API plane 설정·profile 적재와 검증 |
+| API admin HTTP | Rust `hololive/hololive-api/src/admin` | admin 조립·수명과 router·admin 전용 Stream handler. 제품 API handler는 `src/admin/api` |
+| API plane 조립 | Rust `hololive/hololive-api/src/app`, `src/cmd` | process 자원(`bot`·`admin`·`youtube_plane` pool, Valkey client 1개, bot·admin plane이 빌려 쓰는 단일 ACL Service·Holodex·공식 일정 서비스)의 생성·borrower join·최종 close, plane 사이 in-process 주입(admin→bot Iris 방 목록). |
+| API bot runtime | Rust `hololive/hololive-api/src/bot` | Bot durable SQLite inbox/outbox/handoff 루프, Iris 웹훅 ingress, 명령 라우팅, short-link 및 `:30091/metrics` |
+| API 일정 포스터 | Rust `hololive/hololive-api/src/scheduleposter` | admin·bot plane이 함께 쓰는 `schedule_poster*` 테이블 SQL, 일정표 행·변경 적용 |
+| API YouTube | Rust `hololive/hololive-api/src/youtube/{sourceobservation,canonicalwrite,reconcile,community,targetprojection,runtime}` | observation consume, transaction 전용 canonical persist, replay·retention 및 private reducer |
+| Worker | `hololive/hololive-alarm-worker/src/{config,subscription,checker,eventgrade,dispatch,ledger,handoff,youtube}`, `hololive/hololive-shared/src/iris/sender.rs` | worker `RuntimeConfig`·`AlarmWorkerProfile`, 구독 서비스, `/internal/alarm/*` HTTP handler·route registrar·요청 필수 값 검사(wire 타입은 shared `hololive/hololive-shared/src/contracts/alarm.rs`), 이벤트 등급 관측 소비·판정, dispatch 저장/발행·runner, Iris 발송 결과 분류, 실제 formatter |
+| Collector | Rust `hololive/hololive-collector/src/{config,collection,joblease,publish,runtime,youtubejs,youtubejscollector}`. hololive-api 교차 시험은 dev-dependency `hololive-collector`를 사용 | collector 설정·profile·tracing slot 정책, 순수 수집 계약, lease/checkpoint/observation publish, 스케줄러, helper RPC·로컬 pacing·pagination |
+| Shared foundation | `hololive/hololive-shared/src/{runtimepolicy,settings,entrypoint,rfc3339,alarmtiming,database,holodex,iris}.rs`, `iris-shared-envutil` crate | strict 환경 파싱, 여러 runtime이 읽는 설정 구획 타입·loader·순수 검증, 세 runtime main의 `--check-worker-profile` 출력·파일 logger 조립, 순수 정책·시간 계산, typed infra 생성자. runtime 설정 집계와 단일 runtime 전용 구획(hololive-api의 `PHOTO_SYNC_ENABLED`·`KAKAO_ROOMS`·`KAKAO_ACL_*` room ACL seed·내부 H3 client 옵션)은 각 크레이트의 `src/config`가, 한 plane만 쓰는 상수(`/api/holo` rate limit, bot 기동 시 Iris 대기, 방송 제목 길이)는 그 plane 패키지가 소유 |
 
-Alarm HTTP provider는 worker이며 API bot·admin plane은 `ALARM_INTERNAL_URL`의 client입니다. 내부 HTTP/H3 client는 시작 시 적재한 `BotPlaneConfig.InternalH3`·`AdminPlaneConfig.InternalH3` 옵션을 명시적으로 받고, transport와 timeout은 각 plane이 소유합니다. Iris URL 파일의 동적 reload는 별도 기존 경로를 유지합니다.
+Alarm HTTP provider는 worker이며 API bot·admin plane은 `ALARM_INTERNAL_URL`의 client입니다. 내부 HTTP/H3 client는 시작 시 적재한 `BotPlaneConfig::internal_h3`·`AdminPlaneConfig::internal_h3` 옵션을 명시적으로 받고, transport와 timeout은 각 plane이 소유합니다. Iris URL 파일의 동적 reload는 별도 기존 경로를 유지합니다.
 
-API planes borrow one process-owned Valkey client and member cache. Their PostgreSQL
-pools remain separate. The shared member cache's backing bot pool stays alive until
-every borrower joins and the cache closes; a failed join does not authorize closing
-a resource still in use. Valkey timeout configuration belongs to `ValkeyConfig`,
+API planes borrow one process-owned Valkey client. Their PostgreSQL pools remain
+separate and stay open until every borrower joins; a failed join does not authorize
+closing a resource still in use. There is no process-wide member cache. Valkey timeout configuration belongs to `ValkeyConfig`,
 not a parallel MQ configuration type.
 
 ## Maintenance
@@ -104,12 +104,12 @@ not a parallel MQ configuration type.
   scripts receive the row as a `slot_*` preamble, the Python pair, stop-guard and kapu cutover tools parse the same
   file, and central publication installs both files into libexec beside `quadlet-prestart`. Unit files, installed unit
   templates and Dockerfiles stay declared artifacts; change a row together with its unit file.
-- Keep Go module entries aligned with `go.work`.
+- Keep Rust crate entries aligned with the root `Cargo.toml` workspace `members`.
 - Keep runtime binary and central unit entries aligned with `deploy/quadlet/hololive-bot/`.
 - Keep service docs and runbook links valid for all 3 runtime rows.
-- Keep contract docs aligned with `hololive/hololive-shared/pkg/contracts/*`.
+- Keep contract docs aligned with `hololive/hololive-shared/src/contracts/*`.
 - Run `./scripts/architecture/ci-boundary-gate.sh` for architecture-wide changes.
-- Architecture: 3 app runtimes (hololive-api and alarm-worker in Go, collector AP fleet in Rust; the Rust conversion of the other two is in progress). `hololive-api` hosts the bot/admin/YouTube planes in one process; bot and admin listen on ports 30001/30006.
+- Architecture: 3 app runtimes (collector AP fleet in Rust; `hololive-api`, `alarm-worker` 모두 Rust). `hololive-api` hosts the bot/admin/YouTube planes in one process; bot and admin listen on ports 30001/30006.
 - Central startup uses the Quadlet units in `deploy/quadlet/hololive-bot/` and starts `hololive-api`, `hololive-alarm-worker`, fleet member `c` (`hololive-collector-c`, 30025), its isolated issuer and central infra; unhealthy containers are stopped gracefully by `HealthOnFailure=stop` (StopSignal and StopTimeout) and restarted by systemd (collector and issuer excepted). Runtime hosts use verified images with no builds, following the release runbook; `hololive-api` and `hololive-alarm-worker` are replaced only through `scripts/deploy/quadlet-redeploy-service.sh`.
 - iris-seoul `b` uses `deploy/podman/iris-seoul/` units with no central service interpolation or dependencies. Osaka `a` runs only as a native systemd unit and kapu `d` as a Quadlet; neither has a Compose overlay. [Deployment Baseline](DEPLOYMENT_BASELINE.md) distinguishes the prepared layout from actual host acceptance.
 - Retired runtime names: `hololive-alarm`, `hololive-scraper`, `rust-dispatcher`, `hololive-admin`, `hololive-rs`, `youtube-producer`.

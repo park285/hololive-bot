@@ -274,7 +274,7 @@ impl Worker {
             statement: &BEGIN,
         };
         let ids = unique_ids(claims.iter().map(|claim| claim.id))?;
-        let db = self.lease().await?;
+        let db = self.settlement_lease().await?;
         fence::apply(
             &db,
             step,
@@ -308,7 +308,7 @@ impl Worker {
             action: Action::MarkSent,
             statement: &MARK_SENT,
         };
-        let db = self.lease().await?;
+        let db = self.settlement_lease().await?;
         fence::apply(
             &db,
             step,
@@ -345,7 +345,7 @@ impl Worker {
             action: Action::ReissueSendRequest,
             statement: &REISSUE,
         };
-        let db = self.lease().await?;
+        let db = self.settlement_lease().await?;
         fence::apply(
             &db,
             step,

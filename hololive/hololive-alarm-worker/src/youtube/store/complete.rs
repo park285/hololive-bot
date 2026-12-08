@@ -186,7 +186,7 @@ impl Store {
         transitions: &[Transition],
         admission: &HandoffAdmission,
     ) -> Result<Vec<i64>, StoreError> {
-        let mut lease = self.lease().await?;
+        let mut lease = self.settlement_lease().await?;
         let tx = lease.transaction().await?;
         lock_admission(&tx, operation, admission).await?;
         let applied = apply_rows(&tx, "complete sent", transitions, None).await?;
@@ -200,7 +200,7 @@ impl Store {
         operation: &StartedOperation,
         admission: &HandoffAdmission,
     ) -> Result<(), StoreError> {
-        let lease = self.lease().await?;
+        let lease = self.settlement_lease().await?;
         let keys: Vec<_> = operation
             .groups()
             .iter()

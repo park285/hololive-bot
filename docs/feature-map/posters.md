@@ -10,7 +10,7 @@
 
 - 방에서 `!스케쥴 미코`. `!일정`(Holodex 일정)과 다른 명령이다. 템플릿은 채팅 인자가 아니라 Console의 멤버 관리에서 선택한다.
 - `/api/holo/members/:id/schedule-card-template`에서 `GET`, `PATCH`. 포스터 기본 경로 `P=/api/holo/schedule-posters`에서 `GET P`, `GET P/summary`, `POST P/collect`, `GET`·`POST P/memo`.
-- 한 건 `D=P/:id`에서 `GET D`, `GET D/image`, `GET D/changes`, `POST D/changes/revoke`, `POST D/changes/restore`, `GET`·`POST D/rows`, `POST D/rows/polish`, `POST D/changes/polish`, `POST D/confirm`, `POST D/week`, `POST D/reject`. 제공 경로의 원본은 `hololive/hololive-api/internal/planes/admin/internal/httpapi/routes.go`다.
+- 한 건 `D=P/:id`에서 `GET D`, `GET D/image`, `GET D/changes`, `POST D/changes/revoke`, `POST D/changes/restore`, `GET`·`POST D/rows`, `POST D/rows/polish`, `POST D/changes/polish`, `POST D/confirm`, `POST D/week`, `POST D/reject`. 제공 경로의 원본은 `hololive/hololive-api/src/admin/api/router.rs`다.
 
 ## hololive-runtime.sh로 구동
 
@@ -23,4 +23,4 @@ cat "$p"/{memo-before.json,memo-save.request,memo-save.json,memo-conflict.status
 
 ## 함정
 
-메모 저장은 LLM 번역의 품질 검사가 아니다. 대역 없는 X 수집·Gemini 호출이나 실제 방 PNG 발송은 하지 않는다. 행/변경 대응을 검토할 기록 입력은 `internal/planes/admin/internal/scheduleposter/testdata/{rows,changes}`에 있다. 궤도 카드가 이미지·시간 예산이나 참가자/태그 생략 조건을 만족하지 않으면 전체 일정이 `schedule.txt`로 전달된다. 검토 상태 전반을 다루는 TLA+ 모델은 없다.
+메모 저장은 LLM 번역의 품질 검사가 아니다. 대역 없는 X 수집·Gemini 호출이나 실제 방 PNG 발송은 하지 않는다. 행/변경 대응을 검토할 기록 입력은 `hololive/hololive-api/src/admin/scheduleposter/testdata/{rows,changes}`에 있다. 궤도 카드가 이미지·시간 예산이나 참가자/태그 생략 조건을 만족하지 않으면 전체 일정이 `schedule.txt`로 전달된다. 검토 상태 전반을 다루는 TLA+ 모델은 없다.

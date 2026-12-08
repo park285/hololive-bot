@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_shared::postgres::{Querier, Statement, Tx};
 
 use super::support::{Fixture, LEASE, broadcast, delivery, simple};
 use crate::ledger::Status;
@@ -245,4 +245,79 @@ async fn undecodable_member_rejects_entire_multi_member_send_unit() {
     for rejected in &drained.rejected {
         assert_eq!(fixture.status(rejected.claim.id).await, Status::Dlq.label());
     }
+}
+
+const SETTLER_PID: Statement = Statement::asset("SELECT pg_backend_pid()");
+const SETTLE_SENT: &str = "UPDATE alarm_dispatch_deliveries
+     SET status = 'sent', sent_at = clock_timestamp()
+     WHERE room_id = 'stale-room'";
+const RETRY_LATER: &str = "UPDATE alarm_dispatch_deliveries
+     SET status = 'retry', next_attempt_at = clock_timestamp() + interval '1 hour'
+     WHERE room_id = 'stale-room'";
+const BLOCKED_BY: &str = "SELECT 1 FROM pg_stat_activity
+     WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))";
+const STALE_ROW: &str = "SELECT status, next_attempt_at > clock_timestamp()
+     FROM alarm_dispatch_deliveries WHERE room_id = 'stale-room'";
+
+async fn wait_blocked_by(fixture: &Fixture, pid: i32) {
+    let started = std::time::Instant::now();
+    while fixture.rows(BLOCKED_BY, &[&pid]).await.is_empty() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "claim never waited on the settling row lock"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+async fn settle_holding_the_row(settler: &Tx<'_>, settle: &'static str) -> i32 {
+    settler
+        .execute(&Statement::asset(settle), &[])
+        .await
+        .expect("settle");
+    settler
+        .query_one(&SETTLER_PID, &[])
+        .await
+        .expect("settler pid")
+        .get(0)
+}
+
+async fn drain_while_settler_holds_the_row(fixture: &Fixture, settler: Tx<'_>, pid: i32) -> usize {
+    let worker = fixture.store.worker("stale");
+    let (drained, ()) = tokio::join!(worker.drain(10, LEASE), async {
+        wait_blocked_by(fixture, pid).await;
+        settler.commit().await.expect("commit settle");
+    });
+    drained.expect("drain").leased.len()
+}
+
+async fn stale_room() -> Fixture {
+    let fixture = Fixture::new().await;
+    fixture.publish(&[simple("stale-room", "v1")]).await;
+    fixture
+}
+
+async fn claim_from_a_snapshot_taken_before(settle: &'static str) -> (String, bool) {
+    let fixture = stale_room().await;
+    let mut lease = fixture.admin().acquire().await.expect("settler lease");
+    let settler = lease.transaction().await.expect("settler transaction");
+    let pid = settle_holding_the_row(&settler, settle).await;
+    let leased = Box::pin(drain_while_settler_holds_the_row(&fixture, settler, pid)).await;
+    assert_eq!(leased, 0);
+    let rows = fixture.rows(STALE_ROW, &[]).await;
+    (rows[0].get(0), rows[0].get(1))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stale_snapshot_never_claims_a_delivery_settled_meanwhile() {
+    let (status, _) = Box::pin(claim_from_a_snapshot_taken_before(SETTLE_SENT)).await;
+    assert_eq!(status, "sent");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stale_snapshot_never_claims_a_retry_rescheduled_meanwhile() {
+    assert_eq!(
+        Box::pin(claim_from_a_snapshot_taken_before(RETRY_LATER)).await,
+        ("retry".to_owned(), true)
+    );
 }

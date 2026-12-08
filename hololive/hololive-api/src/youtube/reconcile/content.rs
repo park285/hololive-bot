@@ -6,7 +6,7 @@ use hololive_shared::contracts::sourceobservation::{
     negative_eligible,
 };
 use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::youtube::contentid::logical_id;
+use hololive_shared::youtube::contentid::{IdentityError, logical_id};
 
 use super::{Application, EntityKind, Outcome, bounded};
 use crate::youtube::model::{Watermark, WatermarkType};
@@ -148,6 +148,8 @@ pub struct Decision {
 pub enum ReduceError {
     #[error("content reducer received kind {kind:?}", kind = .0.as_str())]
     UnsupportedKind(ObservationKind),
+    #[error("derive notification content id")]
+    ContentId(#[source] IdentityError),
 }
 
 struct Session<'a> {
@@ -195,7 +197,7 @@ pub fn reduce(state: State, evidence: &Evidence, grace: Duration) -> Result<Deci
         session.set_earliest_baseline();
         session.decide_video_novelty();
     }
-    Ok(session.decision())
+    session.decision()
 }
 
 const fn outbox_kind(kind: ObservationKind) -> OutboxKind {
@@ -241,13 +243,13 @@ impl Session<'_> {
             .push(Application::new(EntityKind::Video, video_id, outcome));
     }
 
-    fn notifications(&self) -> Vec<NotificationIntent> {
+    fn notifications(&self) -> Result<Vec<NotificationIntent>, ReduceError> {
         let candidates = if !self.evidence.shorts() {
             &self.novel
         } else if self.state.initialized {
             &self.applied
         } else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         let kind = outbox_kind(self.evidence.kind);
         candidates
@@ -255,11 +257,13 @@ impl Session<'_> {
             .filter(|(video_id, entity)| {
                 self.state.videos.contains_key(*video_id) && entity.is_premiere != Some(true)
             })
-            .map(|(video_id, entity)| NotificationIntent {
-                kind,
-                channel_id: entity.channel_id.clone(),
-                content_id: logical_id(kind, video_id).unwrap_or_default(),
-                video: entity.clone(),
+            .map(|(video_id, entity)| {
+                Ok(NotificationIntent {
+                    kind,
+                    channel_id: entity.channel_id.clone(),
+                    content_id: logical_id(kind, video_id).map_err(ReduceError::ContentId)?,
+                    video: entity.clone(),
+                })
             })
             .collect()
     }
@@ -316,8 +320,8 @@ impl Session<'_> {
             .cloned()
     }
 
-    fn decision(mut self) -> Decision {
-        let notifications = self.notifications();
+    fn decision(mut self) -> Result<Decision, ReduceError> {
+        let notifications = self.notifications()?;
         let tracking = notifications
             .iter()
             .filter(|intent| intent.kind == OutboxKind::NewShort)
@@ -332,7 +336,7 @@ impl Session<'_> {
             ));
         }
         applications.append(&mut self.applications);
-        Decision {
+        Ok(Decision {
             watermark: self.watermark(),
             absence_slot: self.absence_slot(),
             videos: std::mem::take(&mut self.applied).into_values().collect(),
@@ -344,6 +348,6 @@ impl Session<'_> {
             clocks: self.state.videos.into_values().collect(),
             conflicts: self.conflicts,
             applications: bounded(applications),
-        }
+        })
     }
 }

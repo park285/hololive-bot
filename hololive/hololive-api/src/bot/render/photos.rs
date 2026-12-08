@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_render::Photo;
-use hololive_render::decode::{self, ContentTypeError, DecodeError, Format, MAX_ENCODED_BYTES};
-use hololive_shared::panicguard;
+use hololive_render::decode::{self, DecodeError, Format, MAX_ENCODED_BYTES};
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
+use hololive_shared::{mediatype, panicguard};
 use reqwest::Url;
 use reqwest::header::{CONTENT_TYPE, USER_AGENT};
 use tokio::sync::Semaphore;
@@ -60,8 +60,8 @@ pub(super) enum FetchError {
     Request(#[source] reqwest::Error),
     #[error("calendar photo status {0} is not successful")]
     Status(u16),
-    #[error("validate calendar photo content type")]
-    ContentType(#[source] ContentTypeError),
+    #[error("calendar photo content type {0:?} is not allowed")]
+    ContentType(String),
     #[error("read calendar photo: max_bytes={MAX_ENCODED_BYTES}")]
     TooLarge,
     #[error("decode calendar photo")]
@@ -162,7 +162,9 @@ impl Photos {
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default();
-        let format = Format::from_content_type(content_type).map_err(FetchError::ContentType)?;
+        let format = mediatype::essence(content_type)
+            .and_then(|media| Format::from_media_type(&media))
+            .ok_or_else(|| FetchError::ContentType(content_type.to_owned()))?;
         let mut data = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(FetchError::Request)? {
             if chunk.len() > MAX_ENCODED_BYTES - data.len() {

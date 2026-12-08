@@ -157,7 +157,6 @@ pub fn fixture_with(respond: Responder) -> Fixture {
         h3_key_file: key.to_string_lossy().into_owned(),
         short_link_addr: String::new(),
         metrics_addr: String::new(),
-        pprof_addr: String::new(),
     };
     let log = Log::default();
     let metrics = Sources::default().metrics();
@@ -406,4 +405,12 @@ fn origins_must_be_bare_http_or_https() {
         Client::connect("http://alarm", "", trust),
         Err(Error::Origin(_))
     ));
+}
+
+#[tokio::test]
+async fn debug_output_hides_the_api_key() {
+    let fx = fixture(&[]);
+    let rendered = format!("{:?}", fx.client);
+    assert!(!rendered.contains(KEY), "{rendered}");
+    fx.stop().await;
 }

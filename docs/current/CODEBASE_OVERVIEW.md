@@ -4,7 +4,7 @@
 
 ## 한 줄 요약
 
-`hololive-bot`은 Go 중심 모노레포입니다. Kakao/Iris 봇 ingress, 알람 처리, collector AP fleet, 관리자 API, 공유 라이브러리를 `hololive-api` 통합 런타임(bot/admin/YouTube plane), `alarm-worker`, `collector`가 소유합니다. 중앙은 rootful Podman Quadlet, Seoul collector `b`와 kapu collector `d`도 rootful Podman Quadlet, Osaka collector `a`는 native systemd로 운영합니다. 관리자 웹은 iris-seoul의 `iris-console.service`가 제공합니다.
+`hololive-bot`은 제품 코드가 Rust인 모노레포입니다(`collector`·`hololive-api`·`alarm-worker`가 모두 Rust 크레이트입니다). Kakao/Iris 봇 ingress, 알람 처리, collector AP fleet, 관리자 API, 공유 라이브러리를 `hololive-api` 통합 런타임(bot/admin/YouTube plane), `alarm-worker`, `collector`가 소유합니다. 중앙은 rootful Podman Quadlet, Seoul collector `b`와 kapu collector `d`도 rootful Podman Quadlet, Osaka collector `a`는 native systemd로 운영합니다. 관리자 웹은 iris-seoul의 `iris-console.service`가 제공합니다.
 
 ## 큰 구조
 
@@ -28,11 +28,11 @@
 └── deploy/compose/                 # shared runtime contracts (README only)
 ```
 
-`go.work`는 `hololive/` 아래의 런타임·공유·DB 시험 모듈을 형제 저장소 `../shared-go`, `../iris-client-go`에 연결합니다. 운영 빌드는 `GOWORK=off`에서 각 모듈의 `go.mod`와 `go.sum`을 사용합니다. `hololive-api`, `alarm-worker`, `collector`는 Go 1.27.x 바이너리입니다. 웹 구현·자격 증명·SSR·네이티브 배포는 `../iris-console`이 소유합니다.
+루트 `Cargo.toml` 워크스페이스는 `hololive/` 아래 8개 Rust 크레이트(`hololive-process`, `hololive-shared`, `hololive-dbtest`, `hololive-api`, `hololive-collector`, `hololive-po-broker`, `hololive-alarm-worker`, `hololive-render`)를 묶습니다. `collector`는 Rust 바이너리이며, `hololive-api`는 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있고, `alarm-worker`도 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있습니다. 웹 구현·자격 증명·SSR·네이티브 배포는 `../iris-console`이 소유합니다.
 
 ## Runtime Services
 
-The current production runtime set is three Go binaries:
+The current production runtime set is three runtimes (`collector`, `hololive-api` and `alarm-worker`, all Rust crates in this workspace):
 
 | Runtime | Path | Main responsibility | Typical port |
 |---|---|---|---:|
@@ -44,25 +44,22 @@ The current production runtime set is three Go binaries:
 
 `hololive/hololive-shared/` is the central shared module. It contains:
 
-- domain models under `pkg/domain`;
-- config section types, loaders and pure validators under `pkg/config` (runtime aggregates belong to each module's `internal/config`);
-- typed infra constructors under `pkg/providers/{database,holodex,iris,modules}`;
-- shared service implementations under `pkg/service`;
-- runtime contracts under `pkg/contracts`;
-- PostgreSQL/Valkey clients under `pkg/service/{database,cache}`; module-private implementations (Holodex API client, template sample data, worker observability) under `internal/`.
+- domain models in `hololive/hololive-shared/src/member.rs` and `hololive/hololive-shared/src/holodex/live.rs`;
+- config section types, loaders and pure validators in `hololive/hololive-shared/src/settings.rs` and `hololive/hololive-shared/src/runtimepolicy.rs` (runtime aggregates belong to each crate's `src/config`);
+- typed infra constructors in `hololive/hololive-shared/src/{database,holodex,iris}.rs`;
+- shared service implementations in `hololive/hololive-shared/src` (for example `kakaoroom.rs`, `template.rs`, `youtube/`);
+- runtime contracts under `hololive/hololive-shared/src/contracts`;
+- PostgreSQL/Valkey clients in `hololive/hololive-shared/src/{postgres,valkey}.rs`; the Holodex API client in `hololive/hololive-shared/src/holodex/`, template sample data in `hololive/hololive-shared/src/template/fixtures/`, worker observability in `hololive/hololive-alarm-worker/src/checker/metrics.rs`.
 
-실행 구현의 조립은 각 module이 소유합니다. API는 설정 적재의 `internal/config`, process 자원과 plane 조립의
-`internal/app`(bot·admin이 빌려 쓰는 ACL·Holodex 서비스 생성 포함), plane별 `internal/planes/*/runtime`을
-사용합니다. admin router는 `internal/planes/admin/internal/httpapi`에 있습니다.
-Observation publish는 collector `internal/runtime/sourceobservation`, consume와 private reducer는 API
-`internal/youtube/{sourceobservation,reconcile,community}`에 있습니다. Worker의 구독 서비스·private cache,
-dedup·queue·dispatchoutbox, alarm dispatch runner·formatter는 worker의 `internal/`이 소유합니다.
-공용 strict 환경 파싱과 순수 정책은 shared `pkg/config/{envload,runtimepolicy}`, 설정 구획 타입·loader·순수 검증은
-`pkg/config/settings`, 시간과 target-minute 계산은 `pkg/timeutil`·`pkg/alarmtiming/targetpolicy`, DB 구성은
-`pkg/providers/database`가 담당합니다. API `BotPlaneConfig`/`AdminPlaneConfig`/`APIWorkerProfile`과 worker
-`RuntimeConfig`/`AlarmWorkerProfile`은 각 module `internal/config`가 조립합니다.
+실행 구현의 조립은 각 module이 소유합니다. Rust `hololive-api`는 설정 적재의 `src/config`, process 자원과 3-Plane 조립의 `src/app`(및 `src/cmd`, `src/bin/hololive-api.rs`), `src/admin`, `src/bot`, `src/youtube`, `src/scheduleposter`에 구현되어 있습니다.
+Observation publish는 Rust `hololive-collector/src/`, consume와 private reducer는 `hololive-api` YouTube plane이 소유합니다. Worker의 구독 서비스·private cache,
+dedup·queue·dispatch outbox, alarm dispatch runner·formatter는 worker의 `hololive/hololive-alarm-worker/src/{checker/dedup.rs,ledger.rs,dispatch}`가 소유합니다.
+공용 strict 환경 파싱은 `iris-shared-envutil` crate, 순수 정책은 shared `hololive/hololive-shared/src/runtimepolicy.rs`, 설정 구획 타입·loader·순수 검증은
+`hololive/hololive-shared/src/settings.rs`, 시간과 target-minute 계산은 `hololive/hololive-shared/src/rfc3339.rs`·`hololive/hololive-shared/src/alarmtiming.rs`, DB 구성은
+`hololive/hololive-shared/src/database.rs`가 담당합니다. API `BotPlaneConfig`/`AdminPlaneConfig`/`APIWorkerProfile`과 worker
+`RuntimeConfig`/`AlarmWorkerProfile`은 각 크레이트의 `src/config`가 조립합니다.
 
-Sibling `../shared-go/` holds lower-level utilities shared outside the Hololive-specific modules.
+Registry crates `iris-shared-*` (`Cargo.toml` `[workspace.dependencies]`) hold lower-level utilities shared outside the Hololive-specific crates.
 
 ## Core Data Flow
 
@@ -145,24 +142,32 @@ Live deploy, restart, rollback, secret writes, and production config mutation re
 | Find module/service inventory | `docs/current/PROJECT_MAP.md` |
 | Change deploy shape | `docs/current/DEPLOYMENT_BASELINE.md`, `deploy/quadlet/`, `deploy/compose/`, `scripts/deploy/ap-hosts/`, `scripts/deploy/lib/hololive-collector.service` |
 | Release, rollback, or deploy | `docs/current/runbooks/release.md`, `docs/current/runbooks/rollback.md` |
-| Change a runtime API contract | `docs/current/CONTRACT_MAP.md`, `docs/current/contracts/`, `hololive/hololive-shared/pkg/contracts/` |
-| Change runtime construction or cleanup | `hololive/hololive-api/internal/config/`, `internal/app/`, `cmd/hololive-api/`; each plane's `runtime/` |
+| Change a runtime API contract | `docs/current/CONTRACT_MAP.md`, `docs/current/contracts/`, `hololive/hololive-shared/src/contracts/` |
+| Change runtime construction or cleanup | `hololive/hololive-api/src/{config,app,cmd}.rs` |
 | Change YouTube collection | `hololive/hololive-collector/`, `docs/current/services/collector.md`, `docs/current/runbooks/collector.md` |
 | Change Community collection | `hololive/hololive-collector/`, `docs/current/services/collector.md`, `docs/current/runbooks/collector.md` |
 | Change final notification delivery | `docs/current/contracts/alarm.md`, `docs/current/QUEUE_AND_PUBSUB_CONTRACTS.md`, `docs/current/runbooks/alarm-worker.md`, `docs/current/runbooks/dlq-replay.md`, `hololive/hololive-alarm-worker/` |
-| Change command handling | `hololive/hololive-api/internal/planes/bot/` |
-| Change Hololive admin API / web | API: `hololive/hololive-api/internal/planes/admin/`; web: `../iris-console/`; operations: `docs/current/runbooks/admin-dashboard.md` |
+| Change command handling | `hololive/hololive-api/src/bot/` |
+| Change Hololive admin API / web | API: `hololive/hololive-api/src/admin/`; web: `../iris-console/`; operations: `docs/current/runbooks/admin-dashboard.md` |
 | Run architecture checks | `scripts/architecture/` |
 | Run deploy/status checks | `scripts/deploy/`, `scripts/logs/` |
 
 ## Verification Commands
 
-Use the smallest command that matches the change. For broad Go runtime changes, the non-deploying baseline is:
+Use the smallest command that matches the change. For Rust workspace changes, run the Rust gate and the release artifact verification of each affected service (`<svc>` is `hololive-api`, `hololive-alarm-worker` or `hololive-collector`):
+
+```bash
+RUST_TEST_THREADS=4 bash scripts/ci/rust-gate.sh
+sh scripts/build/build-<svc>.sh --output-dir <dir> --version dev --revision "$(git rev-parse HEAD)" --target x86_64-unknown-linux-gnu --target-cpu x86-64
+sh scripts/build/check-<svc>-artifact.sh <dir> --version dev --revision "$(git rev-parse HEAD)" --target x86_64-unknown-linux-gnu --target-cpu x86-64
+```
+
+For broad runtime changes, the non-deploying baseline is:
 
 ```bash
 ./build-all.sh --no-bump --build-only
-go build ../shared-go/... ./hololive/hololive-shared/... ./hololive/hololive-api/... ./hololive/hololive-alarm-worker/... ./hololive/hololive-collector/...
-go test ../shared-go/... ./hololive/hololive-shared/... ./hololive/hololive-api/... ./hololive/hololive-alarm-worker/... ./hololive/hololive-collector/... ./hololive/hololive-dbtest/...
+cargo build --locked --workspace
+RUST_TEST_THREADS=4 bash scripts/ci/rust-gate.sh
 ```
 
 `./build-all.sh --no-bump --build-only` only builds Podman images; it never deploys. Central rollout follows the release runbook with explicit operator approval.
@@ -177,7 +182,7 @@ For documentation-only changes, review the diff and verify referenced source/com
 
 - Start from the nearest `AGENTS.md`; subtree rules override broad repository rules.
 - Keep service ownership boundaries intact.
-- Do not import another service's `internal` package to bypass a contract.
+- Do not add a Cargo dependency on another service's crate to bypass a contract.
 - Keep generated files, runbooks and Quadlet units (central and iris-seoul) aligned when changing runtime shape.
-- Use `slog` for Go logging and avoid logging secrets.
+- Use `tracing` for Rust logging and avoid logging secrets.
 - Prefer small, reversible changes with targeted tests before broad build/test runs.

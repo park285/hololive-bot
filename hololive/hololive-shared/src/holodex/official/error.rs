@@ -47,12 +47,12 @@ type Cause = Arc<dyn std::error::Error + Send + Sync>;
 pub enum Error {
     #[error("request official schedule API")]
     Transport(#[source] Cause),
-    #[error("request official schedule API: context deadline exceeded")]
+    #[error("request official schedule API: deadline exceeded")]
     Timeout,
     #[error("official schedule API returned status {}", .0.as_u16())]
     Status(StatusCode),
-    #[error("parse official schedule content type: {0}")]
-    MediaType(&'static str),
+    #[error("parse official schedule content type")]
+    MediaType,
     #[error("unexpected official schedule content type: {0}")]
     ContentType(String),
     #[error("read official schedule API response")]
@@ -75,7 +75,7 @@ impl Error {
             Self::Transport(_) | Self::Read(_) => Reason::Transport,
             Self::Timeout => Reason::Context,
             Self::Status(_) => Reason::Status,
-            Self::MediaType(_) | Self::ContentType(_) => Reason::ContentType,
+            Self::MediaType | Self::ContentType(_) => Reason::ContentType,
             Self::Oversize(_) => Reason::Oversize,
             Self::Decode(_) => Reason::Decode,
             Self::Schema(_) | Self::NoValidRows { .. } => Reason::Schema,

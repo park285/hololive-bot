@@ -169,6 +169,11 @@ const LOAD_FAILURES: &[(Overrides<'_>, &str)] = &[
         &[("CHECK_INTERVAL_SECONDS", "soon")],
         "CHECK_INTERVAL_SECONDS",
     ),
+    (&[("CHECK_INTERVAL_SECONDS", "0")], "CHECK_INTERVAL_SECONDS"),
+    (
+        &[("CHECK_INTERVAL_SECONDS", "-5")],
+        "CHECK_INTERVAL_SECONDS",
+    ),
 ];
 
 #[test]
@@ -346,16 +351,4 @@ fn cache_values_reach_the_cache_settings() {
         ("valkey", 6380, 2)
     );
     assert_eq!(config.cache.username, "alarm");
-}
-
-#[test]
-fn a_non_positive_check_interval_falls_back_to_one_minute() {
-    for raw in ["0", "-5"] {
-        let config = load(&[("CHECK_INTERVAL_SECONDS", raw)]).expect(raw);
-        assert_eq!(
-            config.scheduler.check_interval,
-            Duration::from_mins(1),
-            "{raw}"
-        );
-    }
 }

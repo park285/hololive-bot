@@ -60,6 +60,7 @@ host_env="$slot_host_env"
 sudo -n test -r /etc/stack-secrets/hololive-bot/collector.env
 sudo -n test -r /etc/stack-secrets/hololive-bot/certs/postgres-ca.pem
 sudo -n test -r /etc/stack-secrets/hololive-bot/certs/hololive-h3.crt
+sudo -n test -r /etc/stack-secrets/hololive-bot/certs/iris-ca.pem
 sudo -n test -r /etc/stack-secrets/hololive-bot/certs/hololive-h3.key
 sudo -n test -r "$host_env"
 sudo -n test -x "$current_link/bin/healthcheck"
@@ -103,13 +104,13 @@ sudo -n grep -qx 'POSTGRES_USER=hololive_collector_a' "$host_env"
 collector_readiness_fetch() {
   systemctl is-active --quiet "$unit" || return 1
   sudo -n -u hololive env \
-    HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt \
+    HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem \
     HEALTHCHECK_SERVER_NAME=127.0.0.1 \
     "$current_link/bin/healthcheck" --body "https://127.0.0.1:${port}/ready"
 }
 ready="$(collector_readiness_poll 90 2 collector_readiness_fetch)"
 sudo -n -u hololive env \
-  HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt \
+  HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem \
   HEALTHCHECK_SERVER_NAME=127.0.0.1 \
   "$current_link/bin/healthcheck" "https://127.0.0.1:${port}/health" >/dev/null
 printf '%s\n' "$ready"

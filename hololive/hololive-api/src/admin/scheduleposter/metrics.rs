@@ -30,10 +30,17 @@ pub(super) enum RowsResult {
     Failed,
     Stale,
     StoreError,
+    Paused,
 }
 
 impl RowsResult {
-    const ALL: [Self; 4] = [Self::Succeeded, Self::Failed, Self::Stale, Self::StoreError];
+    const ALL: [Self; 5] = [
+        Self::Succeeded,
+        Self::Failed,
+        Self::Stale,
+        Self::StoreError,
+        Self::Paused,
+    ];
 
     const fn label(self) -> &'static str {
         match self {
@@ -41,6 +48,7 @@ impl RowsResult {
             Self::Failed => "failed",
             Self::Stale => "stale",
             Self::StoreError => "store_error",
+            Self::Paused => "paused",
         }
     }
 }
@@ -74,7 +82,7 @@ const POST_OUTCOMES: [PostStatus; 5] = [
 
 #[derive(Debug, Default)]
 pub struct Metrics {
-    rows: [AtomicU64; 4],
+    rows: [AtomicU64; 5],
     posts: [AtomicU64; 5],
     cycles: [AtomicU64; 3],
     last_completed: AtomicU64,

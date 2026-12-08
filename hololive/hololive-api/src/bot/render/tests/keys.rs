@@ -1,12 +1,13 @@
 use hololive_render::calendar::{PageKind, Theme};
 use hololive_render::schedulecard::{Format, Template};
-use hololive_shared::member::{CalendarEntry, CelebrationKind, Member};
-use hololive_shared::youtube::hex;
+use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_shared::member::{CalendarEntry, Member};
+use sha2::Digest as _;
 
 use super::support::{card_schedule, entry, member, schedule_member};
 use crate::bot::render::calendar::{CalendarKey, CalendarMonth, hash_entries, unique_photo_urls};
 use crate::bot::render::photos::thumbnail_url;
-use crate::bot::render::schedule::{Design, ScheduleKey, go_quote};
+use crate::bot::render::schedule::{Design, ScheduleKey};
 
 const fn month(year: i32, month: u8) -> CalendarMonth {
     CalendarMonth { year, month }
@@ -26,7 +27,7 @@ fn pekora() -> Member {
 }
 
 #[test]
-fn calendar_entry_hashes_match_go() {
+fn calendar_entry_hashes_are_stable() {
     assert_eq!(
         hash_entries(month(2026, 1), PageKind::Empty, &[]),
         "851c64f331d27053995b962d9ff5608e569538051f3b103fbea966754ebf7327"
@@ -57,7 +58,7 @@ fn calendar_entry_hashes_match_go() {
 }
 
 #[test]
-fn calendar_album_keys_match_go() {
+fn calendar_album_keys_follow_the_documented_format() {
     let birthday = CalendarKey::new(
         month(2026, 3),
         PageKind::Birthday,
@@ -156,7 +157,7 @@ fn unique_photo_urls_skip_blanks_and_duplicates_and_report_truncation() {
     assert!(!unique_photo_urls(&trailing, 2).1);
 }
 
-fn go_key() -> ScheduleKey {
+fn sample_key() -> ScheduleKey {
     ScheduleKey {
         poster_id: 42,
         extracted_at_ns: 1_700_000_000_123_456_789,
@@ -173,28 +174,29 @@ fn go_key() -> ScheduleKey {
 }
 
 #[test]
-fn schedule_keys_match_go() {
-    let mut key = go_key();
-    let text = r#"42:1700000000123456789:5:-7:2:3x4:orbit:"kyoko-night":"페코 \"q\"\n\t\x01\x7f\u0085é":"https://yt3.ggpht.com/a=s88""#;
+fn schedule_key_text_quotes_free_text_fields() {
+    let mut key = sample_key();
+    let text = r#"42:1700000000123456789:5:-7:2:3x4:orbit:"kyoko-night":"페코 \"q\"\n\t\u{1}\u{7f}\u{85}é":"https://yt3.ggpht.com/a=s88""#;
     assert_eq!(key.text(), text);
     "3,11".clone_into(&mut key.highlight);
     assert_eq!(key.text(), format!("{text}:highlight=3,11"));
     let (shared, hash) = key.shared();
-    assert_eq!(shared, "bot:schedule:card:v6:42:3x4:orbit:kyoko-night");
+    assert_eq!(shared, "bot:schedule:card:v7:42:3x4:orbit:kyoko-night");
     assert_eq!(
-        hex(&hash),
-        "13238ef37ebb9f02281b3fc1c1f1aa3e6009f73ada9539f4f1cd41edf4551048"
+        hash,
+        <[u8; 32]>::from(sha2::Sha256::digest(key.text().as_bytes()))
     );
     assert_eq!(key.content_version(), 1_700_000_000_123_456_789);
 }
 
 #[test]
-fn go_quote_matches_strconv_quote() {
-    assert_eq!(
-        go_quote("a\u{a0}b\u{3000}c\u{200b}d\u{1F600}e\u{E0041}"),
-        r#""a\u00a0b\u3000c\u200bd😀e\U000e0041""#
-    );
-    assert_eq!(go_quote(""), r#""""#);
+fn schedule_key_fields_cannot_bleed_into_each_other() {
+    let split = |variant: &str, name: &str| ScheduleKey {
+        variant: variant.to_owned(),
+        member_name: name.to_owned(),
+        ..sample_key()
+    };
+    assert_ne!(split("a\":\"b", "c").text(), split("a", "b\":\"c").text());
 }
 
 #[test]

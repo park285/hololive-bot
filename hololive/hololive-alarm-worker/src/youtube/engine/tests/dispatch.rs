@@ -2,12 +2,19 @@ use std::time::Duration;
 
 use hololive_shared::contracts::youtube::OutboxKind;
 
+use hololive_shared::postgres::Statement;
+
 use super::iris::Reply;
 use super::{Fixture, community, config};
 
 const RATE_LIMITED: &str = r#"{"message":"slow down"}"#;
 const REJECTED: &str = r#"{"message":"bad request"}"#;
 const PRE_HANDOFF: &str = r#"{"message":"x","code":"CLIENT_REQUEST_ID_FAILED"}"#;
+const RESUME: Statement =
+    Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
+const AGE_OUTBOX: Statement = Statement::asset(
+    "UPDATE youtube_notification_outbox SET created_at = now() - INTERVAL '2 hours' WHERE id = $1",
+);
 
 #[tokio::test]
 async fn same_room_same_kind_outboxes_go_out_as_one_grouped_message() {
@@ -148,4 +155,97 @@ async fn an_unanswered_send_is_held_in_sending_for_stale_quarantine() {
 
     assert_eq!(fx.deliveries(outbox).await, ["room-a:SENDING"]);
     assert_eq!(fx.outbox_status(outbox).await, "PENDING");
+}
+
+#[tokio::test]
+async fn a_room_paused_after_fanout_waits_until_it_resumes() {
+    let fx = Fixture::new().await;
+    fx.subscribe("room-a", OutboxKind::NewVideo).await;
+    fx.iris.script([Reply::Json(429, RATE_LIMITED)]);
+    let outbox = fx.video(OutboxKind::NewVideo, "vidpause001", "pause").await;
+    fx.process().await;
+    assert_eq!(fx.deliveries(outbox).await, ["room-a:PENDING"]);
+
+    fx.pause("room-a").await;
+    fx.retry_now(outbox).await;
+    fx.process().await;
+    assert_eq!(fx.deliveries(outbox).await, ["room-a:PENDING"]);
+    assert_eq!(fx.iris.sent().len(), 1);
+
+    fx.run(&RESUME, &[&"room-a"]).await;
+    fx.process().await;
+    assert_eq!(fx.deliveries(outbox).await, ["room-a:SENT"]);
+    assert_eq!(fx.iris.sent().len(), 2);
+}
+
+async fn rate_limited_group(fx: &Fixture, first: &str, second: &str) -> (i64, i64) {
+    fx.subscribe("room-a", OutboxKind::NewShort).await;
+    fx.iris.script([Reply::Json(429, RATE_LIMITED)]);
+    let first = fx.video(OutboxKind::NewShort, first, "first").await;
+    let second = fx.video(OutboxKind::NewShort, second, "second").await;
+    fx.process().await;
+    let pending = vec!["room-a:PENDING".to_owned()];
+    assert_eq!(
+        (
+            fx.deliveries(first).await,
+            fx.deliveries(second).await,
+            fx.iris.sent().len()
+        ),
+        (pending.clone(), pending, 1)
+    );
+    (first, second)
+}
+
+async fn survivor_is_sent_alone(fx: &Fixture, stale: i64, fresh: i64, fresh_id: &str) {
+    fx.run(&AGE_OUTBOX, &[&stale]).await;
+    fx.engine.aggregate_once().await;
+    fx.retry_now(fresh).await;
+    fx.process().await;
+    let sent = fx.iris.sent();
+    let resent = sent.last().expect("resent message");
+    let observed = (
+        fx.deliveries(fresh).await,
+        sent.len(),
+        sent[0].client_request_id == resent.client_request_id,
+        resent.data.contains(fresh_id),
+        resent.data.matches("youtube.com/shorts/").count(),
+    );
+    assert_eq!(
+        observed,
+        (vec!["room-a:SENT".to_owned()], 2, false, true, 1),
+        "{sent:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_grouped_retry_still_delivers_its_fresh_member_after_another_expires() {
+    let fx = Fixture::new().await;
+    let (stale, fresh) = rate_limited_group(&fx, "shrtexp0001", "shrtexp0002").await;
+    survivor_is_sent_alone(&fx, stale, fresh, "shrtexp0002").await;
+}
+
+#[tokio::test]
+async fn a_grouped_retry_still_delivers_its_leading_member_after_a_later_one_expires() {
+    let fx = Fixture::new().await;
+    let (fresh, stale) = rate_limited_group(&fx, "shrtexp0003", "shrtexp0004").await;
+    survivor_is_sent_alone(&fx, stale, fresh, "shrtexp0003").await;
+}
+
+#[tokio::test]
+async fn a_grouped_retry_waits_for_every_member_to_be_due() {
+    let fx = Fixture::new().await;
+    let (first, second) = rate_limited_group(&fx, "shrtwait001", "shrtwait002").await;
+    fx.retry_now(first).await;
+    fx.engine.aggregate_once().await;
+    fx.process().await;
+    assert_eq!(fx.deliveries(first).await, ["room-a:PENDING"]);
+    assert_eq!(fx.iris.sent().len(), 1);
+
+    fx.retry_now(second).await;
+    fx.process().await;
+    assert_eq!(fx.deliveries(first).await, ["room-a:SENT"]);
+    assert_eq!(fx.deliveries(second).await, ["room-a:SENT"]);
+    let sent = fx.iris.sent();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[0].client_request_id, sent[1].client_request_id);
 }

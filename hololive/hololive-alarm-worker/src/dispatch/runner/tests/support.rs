@@ -60,7 +60,7 @@ impl Fixture {
         replies: impl IntoIterator<Item = Reply>,
         policy: AlarmDispatchPolicy,
     ) -> Self {
-        let db = TestDatabase::with_unlisted_migrations().await;
+        let db = TestDatabase::new().await;
         let pool = db.open_role_pool(ROLE).await;
         let store = Store::new(pool.clone());
         let iris = FakeIris::start(replies).await;

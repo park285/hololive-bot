@@ -84,7 +84,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(room_id, channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send grouped delivery");
             }
         }
-        self.record_failure(&started.claimed, mode, failure.audit_reason());
+        self.record_failure(&started.claimed, mode, failure.audit_reason().label());
     }
 
     fn failure_cause(

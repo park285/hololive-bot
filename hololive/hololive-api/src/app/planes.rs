@@ -1,10 +1,9 @@
 use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use envutil::Env;
 use hololive_shared::exposition::{Families, Gather, Sources};
-use hololive_shared::failure::Failure;
+use hololive_shared::failure::{Failure, render};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
 use hololive_shared::httpserver;
@@ -16,7 +15,8 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::admin::runtime::{
-    self as admin_runtime, AdminRuntime, CardDataChange, OnCardDataChanged, RunningAdminRuntime,
+    self as admin_runtime, AdminPlane, AdminRuntime, CardDataChange, OnCardDataChanged,
+    RunningAdminRuntime,
 };
 use crate::bot::orchestration::ProdBot;
 use crate::bot::runtime::{self as bot_runtime, BotPlane, BotRuntime, RunningBotRuntime};
@@ -55,8 +55,7 @@ impl AssembledPlanes {
         {
             Ok(plane) => plane,
             Err(error) => {
-                let _ = infra.close(Instant::now() + super::SHUTDOWN_TIMEOUT).await;
-                return Err(Failure::wrap("build bot plane", error));
+                return Err(abandon(Failure::wrap("build bot plane", error), None, infra).await);
             }
         };
         let ctx = BuildCtx {
@@ -67,12 +66,13 @@ impl AssembledPlanes {
         Box::pin(assemble_remaining(ctx, infra, bot_plane)).await
     }
 
-    pub fn start(self, shutdown: &CancellationToken, reporter: &Reporter) -> RunningPlanes {
-        let youtube = spawn_youtube(self.youtube, shutdown.child_token(), reporter.clone());
+    pub fn start(self, reporter: &Reporter) -> RunningPlanes {
+        let runtime = self.youtube;
+        let youtube = spawn_youtube(move |cancel| runtime.run(cancel), reporter.clone());
         tracing::info!(component = "youtube", "runtime component started");
-        let admin = self.admin.start();
+        let admin = self.admin.start(reporter);
         tracing::info!(component = "admin", "runtime component started");
-        let bot = self.bot.start();
+        let bot = self.bot.start(reporter);
         tracing::info!(component = "bot", "runtime component started");
         RunningPlanes {
             infra: self.infra,
@@ -96,18 +96,18 @@ async fn assemble_remaining(
     bot_plane: BotPlane,
 ) -> Result<AssembledPlanes, Failure> {
     let admin = match build_admin(ctx, &infra, &bot_plane).await {
-        Ok(runtime) => runtime,
+        Ok(plane) => plane,
         Err(error) => {
-            bot_plane.close().await;
-            let _ = infra.close(Instant::now() + super::SHUTDOWN_TIMEOUT).await;
-            return Err(Failure::wrap("build admin plane", error));
+            let error = Failure::wrap("build admin plane", error);
+            return Err(abandon(error, Some(bot_plane), infra).await);
         }
     };
-    let youtube = match build_youtube(ctx.config, ctx.health, &infra).await {
+    let wakeup = Arc::new(Signaler::new(&infra.valkey, valkey::YOUTUBE_DELIVERY));
+    let youtube = match build_youtube(ctx.config, ctx.health, &infra, Arc::clone(&wakeup)).await {
         Ok(runtime) => runtime,
         Err(error) => {
-            abort_admin_and_bot(admin, bot_plane, infra).await;
-            return Err(Failure::wrap("build youtube plane", error));
+            drop(admin);
+            return Err(abandon(error, Some(bot_plane), infra).await);
         }
     };
     Box::pin(finalize_planes(BuiltPlanes {
@@ -116,6 +116,7 @@ async fn assemble_remaining(
         bot_plane,
         admin,
         youtube,
+        wakeup,
     }))
     .await
 }
@@ -124,66 +125,91 @@ struct BuiltPlanes<'a> {
     config: &'a RuntimeConfig,
     infra: Infrastructure,
     bot_plane: BotPlane,
-    admin: AdminRuntime,
+    admin: AdminPlane,
     youtube: youtube_runtime::Runtime,
+    wakeup: Arc<Signaler>,
+}
+
+impl BuiltPlanes<'_> {
+    fn gatherers(&self) -> Vec<Gather> {
+        vec![
+            self.bot_plane.metrics_gatherer(),
+            self.admin.metrics_gatherer(),
+            youtube_gatherer(self.youtube.handle(), Arc::clone(&self.wakeup)),
+        ]
+    }
 }
 
 async fn finalize_planes(built: BuiltPlanes<'_>) -> Result<AssembledPlanes, Failure> {
-    let youtube_handle = built.youtube.handle();
+    let gatherers = built.gatherers();
+    let BuiltPlanes {
+        config,
+        infra,
+        bot_plane,
+        admin,
+        youtube,
+        ..
+    } = built;
     let workers = match build_registry(
-        &built.config.bot.api_worker_profile.loaded,
-        built.bot_plane.worker_registrations(),
-        youtube_handle.registration(),
+        &config.bot.api_worker_profile.loaded,
+        bot_plane.worker_registrations(),
+        youtube.handle().registration(),
     ) {
         Ok(workers) => workers,
         Err(error) => {
-            abort_admin_and_bot(built.admin, built.bot_plane, built.infra).await;
-            return Err(Failure::wrap("build worker registry", error));
+            drop((admin, youtube));
+            let error = Failure::wrap("build worker registry", error);
+            return Err(abandon(error, Some(bot_plane), infra).await);
         }
     };
-    let metrics = build_metrics(
-        &built.infra,
-        &built.bot_plane,
-        &youtube_handle,
-        &workers.registry,
-    );
-    let bot = match built.bot_plane.bind_http(metrics, Some(workers.checker)) {
+    let metrics = build_metrics(&infra, gatherers, &workers.registry);
+    let admin = match admin.bind_http(admin_metrics(&metrics)) {
         Ok(runtime) => runtime,
         Err(error) => {
-            let _ = built
-                .admin
-                .start()
-                .shutdown(Instant::now() + super::SHUTDOWN_TIMEOUT)
-                .await;
-            let _ = built
-                .infra
-                .close(Instant::now() + super::SHUTDOWN_TIMEOUT)
-                .await;
-            return Err(Failure::wrap("bind bot HTTP servers", error));
+            drop(youtube);
+            let error = Failure::wrap("bind admin HTTP servers", error);
+            return Err(abandon(error, Some(bot_plane), infra).await);
+        }
+    };
+    let bot = match bot_plane.bind_http(metrics, Some(workers.checker)).await {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            drop((admin, youtube));
+            let error = Failure::wrap("bind bot HTTP servers", error);
+            return Err(abandon(error, None, infra).await);
         }
     };
     Ok(AssembledPlanes {
-        infra: built.infra,
+        infra,
         bot,
-        admin: built.admin,
-        youtube: built.youtube,
+        admin,
+        youtube,
     })
 }
 
-async fn abort_admin_and_bot(admin: AdminRuntime, bot_plane: BotPlane, infra: Infrastructure) {
-    let _ = admin
-        .start()
-        .shutdown(Instant::now() + super::SHUTDOWN_TIMEOUT)
-        .await;
-    bot_plane.close().await;
-    let _ = infra.close(Instant::now() + super::SHUTDOWN_TIMEOUT).await;
+async fn abandon(error: Failure, bot_plane: Option<BotPlane>, infra: Infrastructure) -> Failure {
+    let mut cleanup = Vec::new();
+    if let Some(plane) = bot_plane
+        && let Err(closed) = plane.close().await
+    {
+        cleanup.push(Failure::wrap("close bot plane", closed));
+    }
+    if let Err(closed) = infra.close(Instant::now() + super::SHUTDOWN_TIMEOUT).await {
+        cleanup.push(Failure::wrap("close shared infrastructure", closed));
+    }
+    if cleanup.is_empty() {
+        return error;
+    }
+    let mut lines = vec![render(&error)];
+    lines.extend(cleanup.iter().map(|failure| render(failure)));
+    Failure::new(lines.join("\n"))
 }
 
 async fn build_admin(
     ctx: BuildCtx<'_>,
     infra: &Infrastructure,
     bot_plane: &BotPlane,
-) -> Result<AdminRuntime, Failure> {
+) -> Result<AdminPlane, Failure> {
     let on_changed = card_data_callback(bot_plane.bot());
     let deps = admin_runtime::Dependencies {
         pool: infra.admin_pool.clone(),
@@ -194,20 +220,15 @@ async fn build_admin(
         health: Arc::clone(ctx.health),
         on_card_data_changed: Some(on_changed),
     };
-    Box::pin(admin_runtime::build_admin_runtime(
-        &ctx.config.admin,
-        ctx.env,
-        deps,
-    ))
-    .await
+    Box::pin(AdminPlane::build(&ctx.config.admin, ctx.env, deps)).await
 }
 
 async fn build_youtube(
     config: &RuntimeConfig,
     health: &Arc<Health>,
     infra: &Infrastructure,
+    wakeup: Arc<Signaler>,
 ) -> Result<youtube_runtime::Runtime, Failure> {
-    let wakeup = Signaler::new(&infra.valkey, valkey::YOUTUBE_DELIVERY);
     youtube_runtime::Runtime::build(
         youtube_runtime::Parts {
             pool: infra.youtube_pool.clone(),
@@ -223,12 +244,9 @@ async fn build_youtube(
 
 fn build_metrics(
     infra: &Infrastructure,
-    bot_plane: &BotPlane,
-    youtube: &youtube_runtime::Handle,
+    gatherers: Vec<Gather>,
     registry: &Arc<workercontract::Registry>,
 ) -> httpserver::Metrics {
-    let bot_gather = bot_plane.metrics_gatherer();
-    let yt_gather = youtube_and_holodex_gatherer(youtube.clone());
     Sources {
         pools: vec![
             ("bot".to_owned(), infra.bot_pool.clone()),
@@ -236,16 +254,25 @@ fn build_metrics(
             ("youtube_plane".to_owned(), infra.youtube_pool.clone()),
         ],
         workers: Some(Arc::clone(registry)),
-        extra: vec![bot_gather, yt_gather],
+        extra: gatherers,
     }
     .metrics()
 }
 
-fn youtube_and_holodex_gatherer(handle: youtube_runtime::Handle) -> Gather {
+fn admin_metrics(process: &httpserver::Metrics) -> httpserver::Metrics {
+    httpserver::Metrics {
+        exposition: Arc::clone(&process.exposition),
+        workers: None,
+    }
+}
+
+fn youtube_gatherer(handle: youtube_runtime::Handle, wakeup: Arc<Signaler>) -> Gather {
     Arc::new(move |mut families: Families| {
         let handle = handle.clone();
+        let wakeup = Arc::clone(&wakeup);
         Box::pin(async move {
             handle.export(&mut families);
+            wakeup.export(&mut families);
             holodex::export(&mut families);
             families
         })
@@ -270,23 +297,21 @@ pub fn dispatch_card_data_change(bot: &ProdBot, change: &CardDataChange) {
     }
 }
 
-struct RunningYouTube {
+pub(super) struct RunningYouTube {
     cancel: CancellationToken,
     join: JoinHandle<()>,
 }
 
-fn spawn_youtube(
-    runtime: youtube_runtime::Runtime,
-    cancel: CancellationToken,
-    reporter: Reporter,
-) -> RunningYouTube {
+pub(super) fn spawn_youtube<Run, Running>(run: Run, reporter: Reporter) -> RunningYouTube
+where
+    Run: FnOnce(CancellationToken) -> Running,
+    Running: Future<Output = Result<(), youtube_runtime::Error>> + Send + 'static,
+{
+    let cancel = CancellationToken::new();
     let task_cancel = cancel.clone();
+    let running = run(cancel.clone());
     let join = tokio::spawn(async move {
-        let result = Box::pin(panicguard::guard(
-            "youtube-plane",
-            runtime.run(task_cancel.clone()),
-        ))
-        .await;
+        let result = Box::pin(panicguard::guard("youtube-plane", running)).await;
         match result {
             Ok(Err(error)) if !task_cancel.is_cancelled() => {
                 reporter.report(Failure::wrap("youtube plane runtime", error));
@@ -309,18 +334,14 @@ pub struct RunningPlanes {
 
 impl RunningPlanes {
     pub async fn shutdown(self, deadline: Instant) -> Result<(), Failure> {
-        let mut errors = Vec::new();
-        let bot_ok = record_stop(
-            &mut errors,
-            stop_component("bot", self.bot.shutdown(deadline)).await,
-        );
-        let admin_ok = record_stop(
-            &mut errors,
-            stop_component("admin", self.admin.shutdown(deadline)).await,
-        );
-        self.youtube.cancel.cancel();
-        let yt_ok = record_stop(&mut errors, stop_youtube(self.youtube.join, deadline).await);
-        if !(bot_ok && admin_ok && yt_ok) {
+        let mut errors = stop_planes(
+            self.bot.shutdown(deadline),
+            self.admin.shutdown(deadline),
+            self.youtube,
+            deadline,
+        )
+        .await;
+        if !errors.is_empty() {
             errors.push(Failure::new(
                 "shared infrastructure retained: plane resource users have not joined",
             ));
@@ -333,14 +354,18 @@ impl RunningPlanes {
     }
 }
 
-fn record_stop(errors: &mut Vec<Failure>, result: Result<(), Failure>) -> bool {
-    match result {
-        Ok(()) => true,
-        Err(error) => {
-            errors.push(error);
-            false
-        }
-    }
+pub(super) async fn stop_planes(
+    bot: impl Future<Output = Result<(), Failure>>,
+    admin: impl Future<Output = Result<(), Failure>>,
+    youtube: RunningYouTube,
+    deadline: Instant,
+) -> Vec<Failure> {
+    let mut errors = Vec::new();
+    errors.extend(stop_component("bot", bot).await.err());
+    errors.extend(stop_component("admin", admin).await.err());
+    youtube.cancel.cancel();
+    errors.extend(stop_youtube(youtube.join, deadline).await.err());
+    errors
 }
 
 async fn stop_component(
@@ -384,18 +409,4 @@ async fn stop_youtube(join: JoinHandle<()>, deadline: Instant) -> Result<(), Fai
             Err(failure)
         }
     }
-}
-
-pub type ShutdownStep = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>>;
-
-#[cfg(test)]
-pub async fn shutdown_sequence_for_test(
-    steps: Vec<(&'static str, ShutdownStep)>,
-) -> Vec<&'static str> {
-    let mut stopped = Vec::new();
-    for (name, step) in steps.into_iter().rev() {
-        let _ = step.await;
-        stopped.push(name);
-    }
-    stopped
 }

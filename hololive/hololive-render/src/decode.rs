@@ -1,5 +1,3 @@
-mod mime;
-
 #[cfg(test)]
 mod tests;
 
@@ -13,8 +11,6 @@ use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
-
-pub use mime::MediaTypeError;
 
 pub const MAX_ENCODED_BYTES: usize = 2 << 20;
 pub const MAX_DIMENSION: u32 = 4096;
@@ -39,22 +35,12 @@ impl Format {
         }
     }
 
-    pub fn from_content_type(raw: &str) -> Result<Self, ContentTypeError> {
-        let media_type = mime::media_type(raw).map_err(ContentTypeError::Malformed)?;
-        let media_type = media_type.to_lowercase().trim().to_owned();
+    #[must_use]
+    pub fn from_media_type(media: &str) -> Option<Self> {
         [Self::Jpeg, Self::Png, Self::Webp]
             .into_iter()
-            .find(|f| f.content_type() == media_type)
-            .ok_or(ContentTypeError::NotAllowed(media_type))
+            .find(|format| format.content_type().eq_ignore_ascii_case(media))
     }
-}
-
-#[derive(Debug, PartialEq, Eq, ThisError)]
-pub enum ContentTypeError {
-    #[error("parse calendar photo content type")]
-    Malformed(#[from] MediaTypeError),
-    #[error("calendar photo content type {0:?} is not allowed")]
-    NotAllowed(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

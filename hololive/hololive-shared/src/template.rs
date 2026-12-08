@@ -2,7 +2,6 @@ use std::fmt;
 use std::str::FromStr;
 
 mod context;
-mod convert;
 mod engine;
 mod filters;
 mod store;
@@ -17,7 +16,6 @@ pub use context::{
     OutboxPost, Profile, ProfileLink, ProfileRow, ScheduleEntry, UpcomingStream, UpcomingStreams,
     XSpaceStarted,
 };
-pub use convert::{ConvertError, Problem, convert};
 pub use engine::{Invalid, RenderError, validate};
 pub use store::{Error, Renderer, Request};
 

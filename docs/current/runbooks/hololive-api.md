@@ -71,7 +71,7 @@ Bot plane 내구 상태는 r1.2.22부터 `BOT_DURABLE_STORE_PATH`의 SQLite 파�
 | `BOT_DURABLE_STORE_PATH` | bot plane inbox·outbox·명령 기록·webhook nonce를 담는 SQLite 파일의 절대 경로. 상위 디렉터리는 실행 uid 소유 `0700`이어야 하고, `<path>.lock` 배타 잠금으로 한 프로세스만 소유합니다. 중앙 Quadlet 값은 `/app/bot-durable/bot-durable.db`(호스트 `/opt/hololive-bot/compose/bot-durable/`). 이 디렉터리는 `hololive-api`에만 마운트하며, `current/data`를 함께 쓰는 collector·alarm-worker는 읽거나 쓸 수 없습니다. 배포 동기화는 `current` 밖에 있는 이 디렉터리를 지우거나 백업 사본에 넣지 않습니다 | yes |
 | `PHOTO_SYNC_ENABLED=true` | admin plane `members.photo` Holodex PhotoSync | yes |
 | `BOT_SEE_MORE_FOLD` | bot plane의 조회·보고서 2건 이상과 프로필·전체 도움말 텍스트에 전체보기 패딩 적용; 0·1건 목록과 알림은 펼침. 기본 `true`, `false`는 자동 패딩 차단 (`docs/current/architecture/MESSAGE_STYLE_GUIDE.md` §8) | no |
-| `BOT_MARKDOWN_REPLIES` | 확인된 오픈채팅의 새 응답을 `SendRichText`로 전송. 미설정은 `false`; RichText 운영 시 API·알람 워커 양쪽에 `true` 명시 | RichText 운영 시 필수 |
+| `BOT_MARKDOWN_REPLIES` | 확인된 오픈채팅의 새 응답을 `Route::RichText`(`hololive/hololive-shared/src/iris/sender.rs`)로 전송. 미설정은 `false`; RichText 운영 시 API·알람 워커 양쪽에 `true` 명시 | RichText 운영 시 필수 |
 | `CACHE_*`, `POSTGRES_*` | state dependencies | yes |
 | `YOUTUBE_PLANE_RETENTION_LIVE_ABSENCE_SLOTS_DAYS` | `youtube_live_absence_slots` 보존 기간; 소스 기본 14일, production에서는 양수 | production YouTube plane |
 | `YOUTUBE_PLANE_RETENTION_CONTENT_ABSENCE_SLOTS_DAYS` | `youtube_content_absence_slots` 보존 기간; 소스 기본 14일, production에서는 양수 | production YouTube plane |
@@ -157,7 +157,7 @@ Manifest의 **244 → 234–243** 순서와 API·collector fleet a/b/c/d·alarm-
 - API consumer/retention과 모든 publisher를 배수·정지한 같은 점검 창에서 schema와 새 binary를 함께 전환합니다. 구 writer와 새 schema의 rolling 혼용·이미지 단독 rollback은 지원하지 않습니다.
 - 307은 기존 고아 감사를 PK keyset 최대 1000행씩 실제 COMMIT하는 절차로 영구 삭제합니다. 중간 실패 뒤 재실행하면 남은 고아부터 계속합니다. 이어 orphan index/function·중복 5열을 없애고 FK CASCADE와 NOT NULL을 적용합니다. 제약 검증은 metadata DDL과 별도 autocommit이며 전체 스캔을 수행합니다. DROP COLUMN은 기존 heap을 즉시 축소하지 않으므로 application의 물리 회수에는 별도 승인된 `VACUUM FULL`이 필요합니다.
 - 308은 `source_observations`, `youtube_content_absence_slots`, `youtube_live_absence_slots` 각각의 두 hash 열을 한 ALTER로 text→bytea 변환합니다. **각 표의 heap·index 전체 재작성 동안 ACCESS EXCLUSIVE**를 유지합니다. 3초 `lock_timeout`은 락 획득 대기만 끊으며 재작성 시간을 제한하지 않습니다. 새 heap/index와 WAL·복제 지연을 감당할 디스크 여유와 충분한 점검 창을 확보합니다. 각 표는 독립 원자 문장이며 완료된 표는 재실행 시 타입 가드로 건너뜁니다. 부분 완료 상태에서 구 binary를 재개하지 않습니다.
-- 외부 JSON/Go·identity/replay 잠금 API의 hash는 여전히 64자 소문자 hex이며 digest equality와 observation identity는 바뀌지 않습니다. hash 변환 자체가 canonical hash profile/version 변경이나 새 관측 발행 사유가 아닙니다.
+- 외부 JSON·identity/replay 잠금 API의 hash는 여전히 64자 소문자 hex이며 digest equality와 observation identity는 바뀌지 않습니다. hash 변환 자체가 canonical hash profile/version 변경이나 새 관측 발행 사유가 아닙니다.
 - `YOUTUBE_PLANE_RETENTION_APPLICATION_AUDIT_GRACE_DAYS`는 제거합니다. 감사 지표는 부모 삭제 계수에 간접 반영되며 별도 application 삭제량으로 합산하지 않습니다. 2026-10-14 승인에서는 백업 중단 상태를 확인한 뒤 사용자가 새 백업 없이 진행을 선택했습니다. 기존 백업·이미지·배포 트리는 보존하지만 삭제 감사/퇴역 데이터 복구나 DB rollback을 보장하지 않습니다.
 
 
@@ -181,26 +181,26 @@ sudo systemctl show hololive-api.service -p NRestarts   # 마지막 명시적 re
 sudo journalctl -u hololive-api.service -n 300
 ```
 
-### Go runtime metrics (Prometheus)
+### Runtime metrics (Prometheus)
 
-`/metrics`는 **bot plane만** 평문 HTTP/1.1로 `:30091`에 노출합니다(admin plane은 metrics listener 없음). Go runtime collector가 프로세스 전체(3 plane 합산)를 커버합니다. prod에서는 `API_SECRET_KEY`가 설정되어 있어 `:30091`이 loopback bypass 대상이 아니므로 `X-API-Key` 헤더가 필요합니다.
+`/metrics`는 **bot plane만** 평문 HTTP/1.1로 `:30091`에 노출합니다(admin plane은 metrics listener 없음). `process_*` collector(`hololive/hololive-shared/src/exposition/process.rs`)가 프로세스 전체(3 plane 합산)를 커버합니다. prod에서는 `API_SECRET_KEY`가 설정되어 있어 `:30091`이 loopback bypass 대상이 아니므로 `X-API-Key` 헤더가 필요합니다.
 
 ```bash
 # 키 출처는 실행 중 컨테이너의 실제 env(metrics 서버가 검증에 쓰는 값과 동일).
 # process substitution으로 키를 호스트 argv/ps에 노출하지 않는다.
 curl -s --config <(printf 'header "X-API-Key: %s"\n' "$(sudo podman exec hololive-api printenv API_SECRET_KEY)") \
   http://127.0.0.1:30091/metrics \
-  | grep -E 'process_resident_memory_bytes|go_memstats_heap_inuse_bytes|go_memstats_heap_idle_bytes|go_gc_duration_seconds|go_goroutines'
+  | grep -E 'process_resident_memory_bytes|process_cpu_seconds_total'
 ```
 
-- GC 압력은 `go_gc_duration_seconds`(pause 합) 증가율과 `go_memstats_heap_inuse_bytes`가 `GOMEMLIMIT`(600MiB)에 근접하는지로 본다. GC-CPU 비중 metric의 정확한 이름은 빌드된 client_golang 버전에 따라 다르므로 `curl … | grep go_` 로 실제 노출 항목을 먼저 확인한다(검증 필요).
-- pprof는 `:30061`(`HOLOLIVE_API_PPROF_ADDR`)에 있고 동일하게 `X-API-Key`가 필요하다.
+- pprof 리스너는 없습니다. 바이너리는 `HOLOLIVE_PPROF_ADDR`가 설정되면 `--check-config` 단계에서 기동을 거부합니다.
+- Rust `hololive-api`: `:30091/metrics`(`X-API-Key` 필수) 하나가 프로세스 전체 노출 묶음이며 bot·admin·YouTube plane 지표가 모두 여기에 나옵니다(`src/app/planes.rs`). pprof는 없습니다. 메모리는 `process_resident_memory_bytes`와 `podman stats`로, CPU는 `process_cpu_seconds_total` 증가율로 봅니다. 경보·대시보드는 이 두 계열을 조회합니다.
 
 ### DB pool·YouTube plane DB 슬롯 지표
 
-- `hololive_db_pool_*{pool}`: pgxpool 통계를 scrape마다 읽습니다. API는 `bot`·`admin`·`youtube_plane`, alarm-worker는 `alarm_worker`, collector는 `collector` pool을 냅니다. 일회성 CLI(`source-observation-replay-epoch`)는 내지 않습니다. counter는 `acquires_total`, `acquire_duration_seconds_total`, `empty_acquires_total`(idle 연결이 없어 기다린 획득), `empty_acquire_wait_seconds_total`, `canceled_acquires_total`이고, gauge는 `conns{state=acquired|idle|constructing}`, `max_conns`입니다. pool 포화는 `conns{state="acquired"} / max_conns`, 빈 pool 대기는 `rate(…_empty_acquire_wait_seconds_total[5m]) / rate(…_empty_acquires_total[5m])`로 봅니다.
-- `hololive_youtube_plane_db_slot_wait_seconds{operation}`, `hololive_youtube_plane_db_slot_hold_seconds{operation}`: YouTube plane 앱 DB 슬롯(`DBOperationConcurrency`)의 대기와 보유 시간입니다. operation은 `probe`, `claim`, `consume`, `retry`, `dead_letter`, `live_end`, `projection_refresh`, `retention_source`, `retention_projection`, `queue_snapshot`, `collection_snapshot`입니다. 대기는 획득에 실패한 경우(`acquire DB slot: context deadline exceeded`)도 포함하고, 보유는 획득한 작업만 기록합니다. 전용 pool의 최대 연결 수가 슬롯 수보다 커서 슬롯 포화는 `pool="youtube_plane"` 지표에 드러나지 않으므로, 슬롯 고갈은 이 두 지표의 operation별 분포로 진단합니다.
-- 슬롯을 잡는 claim·consume·retry·dead letter·live end·projection refresh·retention은 슬롯 대기와 실행을 합쳐 `TransactionTimeout`(기본 10초) 안에 끝나야 합니다. 넘으면 슬롯을 돌려주고 `context deadline exceeded` 오류를 남기며, 각 loop는 기존 분류대로 오류 로그를 남기고 다음 주기를 계속합니다. 기동 중 첫 projection refresh가 이 시한을 넘으면 YouTube plane 생성이 실패합니다. startup claim probe와 queue·collection 관측 조회는 이 시한을 쓰지 않습니다.
+- `hololive_db_pool_*{pool}`: deadpool-postgres pool 통계를 scrape마다 읽습니다. API는 `bot`·`admin`·`youtube_plane`, alarm-worker는 `alarm_worker`, collector는 `collector` pool을 냅니다. 일회성 CLI(`source-observation-replay-epoch`)는 내지 않습니다. counter는 `acquires_total`, `acquire_duration_seconds_total`, `empty_acquires_total`(idle 연결이 없어 기다린 획득), `empty_acquire_wait_seconds_total`, `canceled_acquires_total`이고, gauge는 `conns{state=acquired|idle|constructing}`, `max_conns`입니다. pool 포화는 `conns{state="acquired"} / max_conns`, 빈 pool 대기는 `rate(…_empty_acquire_wait_seconds_total[5m]) / rate(…_empty_acquires_total[5m])`로 봅니다.
+- `hololive_youtube_plane_db_slot_wait_seconds{operation}`, `hololive_youtube_plane_db_slot_hold_seconds{operation}`: YouTube plane 앱 DB 슬롯(`db_operation_concurrency`)의 대기와 보유 시간입니다. operation은 `probe`, `claim`, `consume`, `retry`, `dead_letter`, `live_end`, `projection_refresh`, `retention_source`, `retention_projection`, `queue_snapshot`, `collection_snapshot`입니다. 대기는 획득에 실패한 경우(`acquire DB slot: deadline exceeded`)도 포함하고, 보유는 획득한 작업만 기록합니다. 전용 pool의 최대 연결 수가 슬롯 수보다 커서 슬롯 포화는 `pool="youtube_plane"` 지표에 드러나지 않으므로, 슬롯 고갈은 이 두 지표의 operation별 분포로 진단합니다.
+- 슬롯을 잡는 claim·consume·retry·dead letter·live end·projection refresh·retention은 슬롯 대기와 실행을 합쳐 `transaction_timeout`(기본 10초) 안에 끝나야 합니다. 넘으면 슬롯을 돌려주고 `acquire DB slot: deadline exceeded` 또는 `youtube plane transaction deadline exceeded` 오류를 남기며, 각 loop는 기존 분류대로 오류 로그를 남기고 다음 주기를 계속합니다. 기동 중 첫 projection refresh가 이 시한을 넘으면 YouTube plane 생성이 실패합니다. startup claim probe와 queue·collection 관측 조회는 이 시한을 쓰지 않습니다.
 - `hololive_youtube_plane_consume_total{result}`, `hololive_youtube_plane_retention_errors_total{table}`, `hololive_youtube_plane_retention_deleted_total{table}`는 알려진 라벨 값을 기동 때 0으로 노출하므로, 재시작 뒤 첫 retry·dead letter·retention 실패도 `increase()`에 잡힙니다.
 - YouTube plane health component `youtube`의 `degraded`는 두 원인의 OR입니다. 하나는 target projection refresh 실패이고, 다음 refresh 성공이 이 원인만 풀어 줍니다. 다른 하나는 `source_observation_queue`의 `DEAD_LETTER` 행 존재입니다. dead letter가 기록되면 바로 켜지고, 5초 주기 queue 관측이 `DEAD_LETTER` 행이 없다고 볼 때만 풀립니다(replay 또는 DEAD_LETTER 보존 14일 뒤 retention 삭제). 관측 조회가 실패하면 직전 판정을 유지합니다. 재시작 뒤에도 남은 `DEAD_LETTER` 행은 첫 관측에서 다시 `degraded`로 드러납니다. `degraded`는 process readiness를 실패시키지 않습니다.
 - `youtube_live_runtime_state`는 writer가 같은 트랜잭션 끝에서 명시적으로 갱신합니다(epoch-4 baseline 포함). 정합성 점검은 `scripts/maintenance/queries/live_runtime_state_drift.sql`(누락·잉여·값 변경 행 수)이며 정상값은 모두 0입니다. 0이 아니면 해당 영상 key를 빠뜨린 writer 경로가 있다는 뜻이므로 exclusive 전역 잠금 아래 변경 key로 `refresh_youtube_live_runtime_state`를 호출해 맞추고 경로를 고칩니다.
@@ -222,7 +222,7 @@ sudo podman exec holo-postgres psql -U postgres_admin -d hololive -c \
     GROUP BY application_name, usename, state ORDER BY application_name, usename, state;"
 ```
 
-- runtime pool은 `application_name`을 `<PGAPPNAME>/<pool>`로 설정합니다. 예: `hololive-api/bot`, `hololive-api/admin`, `hololive-api/youtube_plane`, `hololive-alarm-worker/alarm_worker`, `collector-a/collector`. 같은 process·usename·`client_addr`인 plane도 이 값으로 구분합니다. `postgres_exporter` 연결은 observability-stack의 exporter DSN이 `application_name`을 주지 않아 이름이 비어 있습니다. plane별 budget의 정의값은 bot/admin 각 max 4, YouTube max 2(합 최대 10)이고, 운영 host 설정은 admin을 3으로 낮춰 실행 값은 bot 4·admin 3·YouTube 2입니다(`hololive_db_pool_max_conns`, 2026-11-13 확인). `hololive_db_pool_conns{pool,state}`는 scrape 시점의 순간값이라 `max_over_time`도 표본 사이의 최고치를 놓칩니다. `hololive_db_pool_empty_acquires_total`은 idle 연결이 없어 기다린 뒤 성공한 획득 수이며, 상한 아래에서 새 연결을 만드는 대기도 포함하고 취소된 획득(`hololive_db_pool_canceled_acquires_total`)은 제외합니다. control 예약 연결을 둔 pool(bot·YouTube plane·alarm-worker·collector, 예약 1)은 일반 작업이 pgx pool 앞에서 `MaxConns-1` 허가를 먼저 기다립니다. 이 대기가 성공하면 어느 pool 지표에도 남지 않고, acquire timeout(5초)으로 끝나면 호출자 취소와 구분 없이 `canceled_acquires_total`에 더해집니다. 따라서 이 지표만으로 포화 여부를 확정하지 않습니다.
+- runtime pool은 `application_name`을 `<PGAPPNAME>/<pool>`로 설정합니다. 예: `hololive-api/bot`, `hololive-api/admin`, `hololive-api/youtube_plane`, `hololive-alarm-worker/alarm_worker`, `collector-a/collector`. 같은 process·usename·`client_addr`인 plane도 이 값으로 구분합니다. `postgres_exporter` 연결은 observability-stack의 exporter DSN이 `application_name`을 주지 않아 이름이 비어 있습니다. plane별 budget의 정의값은 bot/admin 각 max 4, YouTube max 2(합 최대 10)이고, 운영 host 설정은 admin을 3으로 낮춰 실행 값은 bot 4·admin 3·YouTube 2입니다(`hololive_db_pool_max_conns`, 2026-11-13 확인). `hololive_db_pool_conns{pool,state}`는 scrape 시점의 순간값이라 `max_over_time`도 표본 사이의 최고치를 놓칩니다. `hololive_db_pool_empty_acquires_total`은 idle 연결이 없어 기다린 뒤 성공한 획득 수이며, 상한 아래에서 새 연결을 만드는 대기도 포함하고 취소된 획득(`hololive_db_pool_canceled_acquires_total`)은 제외합니다. control 예약 연결을 둔 pool(bot·YouTube plane·alarm-worker·collector, 예약 1)은 일반 작업이 pool 앞에서 `max_conns - reserved_conns` 허가를 먼저 기다립니다. 이 대기가 성공하면 어느 pool 지표에도 남지 않고, acquire timeout(5초)으로 끝나면 호출자 취소와 구분 없이 `canceled_acquires_total`에 더해집니다. 따라서 이 지표만으로 포화 여부를 확정하지 않습니다.
 - 전체 budget은 `scripts/ci/check-postgres-capacity.sh`가 `hololive-api` bot/admin 8 + YouTube plane 2 + `alarm-worker` 8 + collector 4×7=28 + migrator 1 + postgres_exporter 2 + nightly 2 = 51로 셉니다. reserve는 `max_connections=61`에서 superuser 예약 3(`superuser_reserved_connections` PostgreSQL 기본값, policy `@superuser-reserved|3`)을 뺀 비슈퍼유저 슬롯 58 대비 여유이며, 앱 역할(NOSUPERUSER)이 실제로 접속 거부당하는 조건과 같은 기준입니다. 현재 여유는 policy 기본값 기준 7(운영 host 값 기준 8, 배포 helper의 `pg-capacity` 출력)이고 gate 하한은 3입니다. exporter 2는 postgres_exporter 0.20.x가 legacy 연결 1개를 유지한 채 scrape마다 collector 연결 1개를 더 여는 동작에 맞춘 값으로, 1이면 매 scrape가 `too many connections for role`로 끝나 pg_up만 남습니다(2026-10-19~24 실측). 하한 상향과 collector 기본 max 축소는 풀 사용 지표(acquire 대기, 최대 사용 연결)를 확인한 뒤 같은 변경에서 결정합니다. 2026-11-13 측정(15초 scrape)에서 collector의 7일 최대 사용 연결은 a 5·b 6·d 4·c 2이고 30일 최대는 a 7(상한 도달)이어서 상한 축소만으로는 여유를 만들지 않았습니다. `holo-postgres.container`가 `superuser_reserved_connections`를 바꾸면 `scripts/ci/check-postgres-capacity.sh`가 policy pin과 불일치로 거부합니다.
 
 ### Valkey latency / slowlog
@@ -301,7 +301,7 @@ sudo podman exec hololive-api ./bin/bot-durable-admin grant-replay \
   --reason='<ticket-or-incident-reason>'
 ```
 
-Replay cutoff는 row의 `created_at`부터 144시간입니다(`durability.ManualReplayCutoff`). Iris admission retention 168시간보다 24시간 짧게 닫아 operator 판단 뒤 실제 dispatch와 sweep이 지연되더라도 dedup retention 경계를 넘지 않게 합니다. 144시간 경계와 그 이후에는 fail-closed합니다. `cutoff_expired`이면 재발송하지 않습니다. `bot_reply_outbox_replay_audit`에는 grant 시점의 `granted`, 실제 claim 시점의 `replayed` event가 같은 actor/reason과 별도 `recorded_at`으로 append되므로 이후 outbox `updated_at` 변경과 분리해 조사합니다. 감사 행은 trigger가 수정을 거부하고, 대상 outbox 행이 남아 있는 동안 삭제도 거부합니다. `invalid_operator_metadata`, `not_manual_review`, `not_found`도 상태를 임의로 고치지 말고 현재 행과 운영 이력을 다시 확인합니다.
+Replay cutoff는 row의 `created_at`부터 144시간입니다(`MANUAL_REPLAY_CUTOFF`(`hololive/hololive-api/src/bot/durability/outbox/operator.rs`)). Iris admission retention 168시간보다 24시간 짧게 닫아 operator 판단 뒤 실제 dispatch와 sweep이 지연되더라도 dedup retention 경계를 넘지 않게 합니다. 144시간 경계와 그 이후에는 fail-closed합니다. `cutoff_expired`이면 재발송하지 않습니다. `bot_reply_outbox_replay_audit`에는 grant 시점의 `granted`, 실제 claim 시점의 `replayed` event가 같은 actor/reason과 별도 `recorded_at`으로 append되므로 이후 outbox `updated_at` 변경과 분리해 조사합니다. 감사 행은 trigger가 수정을 거부하고, 대상 outbox 행이 남아 있는 동안 삭제도 거부합니다. `invalid_operator_metadata`, `not_manual_review`, `not_found`도 상태를 임의로 고치지 말고 현재 행과 운영 이력을 다시 확인합니다.
 
 Iris `/reply-status/{requestId}`가 `outcome_unknown`처럼 handoff 결과를 증명하지 못하고 operator가 중복 방지를 위해 재발송하지 않기로 결정한 경우에는 `discard`를 씁니다. 명령은 대상이 아직 `manual_review`인지 writer 트랜잭션 안에서 재검증하고, 관측한 Iris 상태와 actor/reason을 immutable audit에 기록한 뒤 `discarded` terminal 상태로 전이하면서 payload를 제거합니다. `outcome=` 값은 `discarded`, `invalid_operator_metadata`, `invalid_iris_state`, `not_manual_review`, `not_found` 중 하나입니다.
 
@@ -315,7 +315,7 @@ sudo podman exec hololive-api ./bin/bot-durable-admin discard \
 
 `discarded`는 재발송 권한을 만들지 않고 terminal retention을 따릅니다. 실행 전에는 반드시 같은 `iris_request_id`의 최신 `/reply-status`를 조회하고, `queued`/`preparing`/`prepared`/`sending`이면 진행 중인 handoff가 끝날 때까지 보류합니다. `failed`에서 재발송이 필요하다고 판단한 경우에는 discard가 아니라 위 `grant-replay`와 144시간 cutoff를 사용합니다.
 
-Bot plane 내구 스키마(`bot_webhook_inbox`·`bot_webhook_heads`·`bot_command_executions`·`bot_reply_outbox`·감사 두 표·`bot_webhook_nonces`)는 `hololive/hololive-api/internal/planes/bot/internal/durability/migrations/`의 SQLite migration이 정의합니다. `hololive-api`가 기동할 때 소유 잠금을 잡은 뒤 적용하며, 적용한 파일의 sha256이 원장과 다르면 기동하지 않습니다. 스키마 변경은 새 forward migration 파일로만 진행합니다. Outbox는 같은 room의 active 선행 행을 직렬화하지만 `manual_review`는 operator 보류 상태이므로 후속 room reply를 막지 않습니다. 종결 행의 payload는 writer가 직접 비우고, 비종결 행에 payload가 없으면 CHECK가 거부합니다.
+Bot plane 내구 스키마(`bot_webhook_inbox`·`bot_webhook_heads`·`bot_command_executions`·`bot_reply_outbox`·감사 두 표·`bot_webhook_nonces`)는 `hololive/hololive-api/src/bot/durability/migrations/`의 SQLite migration이 정의합니다. `hololive-api`가 기동할 때 소유 잠금을 잡은 뒤 적용하며, 적용한 파일의 sha256이 원장과 다르면 기동하지 않습니다. 스키마 변경은 새 forward migration 파일로만 진행합니다. Outbox는 같은 room의 active 선행 행을 직렬화하지만 `manual_review`는 operator 보류 상태이므로 후속 room reply를 막지 않습니다. 종결 행의 payload는 writer가 직접 비우고, 비종결 행에 payload가 없으면 CHECK가 거부합니다.
 
 기존 DB는 032 완료 원본 32쌍이나 신규 실적용 1쌍만 수용합니다. 부분 DB를 추정하거나 원장을 교체하지 않습니다. [migration 규약](../../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md)을 따릅니다.
 
@@ -367,7 +367,7 @@ bot/admin/YouTube plane을 한 프로세스에 묶었으므로 평균값보다 �
 
 ### 단일 프로세스 blast-radius (먼저 인지할 것)
 
-- 3 plane이 한 프로세스이므로 **한 plane의 자원 폭주(OOM/goroutine leak/GC thrash)가 전체 컨테이너를 끌어내립니다.** healthcheck(`30001/internal/ready`·`30006/health`)는 각 URL을 순차 검사해 하나라도 실패하면 exit 1 → unhealthy → `HealthOnFailure=stop`으로 컨테이너가 SIGTERM·`StopTimeout`(45초) 안에 종료되고 systemd(`Restart=always`)가 unit 전체를 다시 시작합니다.
+- 3 plane이 한 프로세스이므로 **한 plane의 자원 폭주(OOM/tokio task leak)가 전체 컨테이너를 끌어내립니다.** healthcheck(`30001/internal/ready`·`30006/health`)는 각 URL을 순차 검사해 하나라도 실패하면 exit 1 → unhealthy → `HealthOnFailure=stop`으로 컨테이너가 SIGTERM·`StopTimeout`(45초) 안에 종료되고 systemd(`Restart=always`)가 unit 전체를 다시 시작합니다.
 - `30001/internal/ready`는 인증된 dependency readiness(PostgreSQL/Valkey/bot durable SQLite `durable_store`)를 포함합니다. 외부에서 접근 가능한 `/ready`는 dependency ping 없이 process health만 반환합니다.
 
 ### 경계값 (initial threshold — 실측으로 보정)
@@ -375,22 +375,20 @@ bot/admin/YouTube plane을 한 프로세스에 묶었으므로 평균값보다 �
 아래 수치는 운영 시작 기준선입니다. 실측 baseline 확보 후 조정합니다.
 
 - **RSS**: `podman stats`의 MEM USAGE가 **650MiB(limit 768m 대비)를 5분 이상 초과** 시 경고. limit(768m)·`pids: 512` 근접 시 OOM/pid-kill 위험 → incident. 2026-11-06 기준 30일 최대 RSS는 308MiB다.
-- **Heap vs GOMEMLIMIT**: `go_memstats_heap_inuse_bytes`가 `GOMEMLIMIT`(600MiB)에 지속 근접하면 GC thrash 구간 → `go_gc_duration_seconds` 증가율 동반 확인. GC가 CPU의 ~10%를 지속 점유하면 조사(정확한 GC-CPU metric 이름은 `grep go_`로 확인).
 - **bot webhook p99**: Iris webhook 타임아웃(5s) 기준. **p99가 2s를 지속 초과하면 경고, 5s에 근접하면 reply drop → incident.**
-- **pgx acquire latency**: plane별 pool 상한이 작아(운영 실행 값 bot 4·admin 3·YouTube 2) contention 민감. **acquire p99 > 50ms 지속 → 경고, > 500ms → pool 고갈 임박(incident).**
+- **DB pool acquire latency**: plane별 pool 상한이 작아(운영 실행 값 bot 4·admin 3·YouTube 2) contention 민감. **acquire p99 > 50ms 지속 → 경고, > 500ms → pool 고갈 임박(incident).**
 - **unit restart**: `systemctl show hololive-api.service -p NRestarts`가 1 이상이거나 journal에 unhealthy 정지·재시작이 남으면 **즉시 incident triage**(정상 운영 중에는 0이어야 함).
 
 ### 관찰 항목
 
-- Go RSS / heap inuse·idle, GC pause·GC CPU 비중 (GOMEMLIMIT 600MiB, 컨테이너 limit 768m·pids 512 대비 여유) — `Metrics` 절 명령 사용
+- 런타임: `process_resident_memory_bytes`, `process_cpu_seconds_total` 증가율 — `Metrics` 절 명령 사용
 - PostgreSQL connection 수 — plane별 pool 합산(정의값 bot/admin 각 4 + YouTube 2 = 10, 운영 실행 값 bot 4·admin 3·YouTube 2 = 9) + alarm-worker(max 8)·collector 4×7=28·migrator 1·exporter 2·nightly 2를 포함한 전체 budget. plane은 `application_name`(`<PGAPPNAME>/<pool>`)으로 구분합니다(`Metrics` 절 참조)
-- pgx acquire latency, Valkey command latency(slowlog/--latency), H3 handshake error rate
+- DB pool acquire latency, Valkey command latency(slowlog/--latency), H3 handshake error rate
 - bot webhook p95/p99, admin API p95/p99
-- unit 재시작 빈도(`NRestarts`) — 잦은 재시작은 H3 listener hang/5s 타임아웃/GC pause를 의심
+- unit 재시작 빈도(`NRestarts`) — 잦은 재시작은 H3 listener hang/5s 타임아웃을 의심
 
 ## Related contracts
 
-- `member-cache-v2-rollout.md`
 - `../contracts/iris-boundary.md`
 - `../contracts/settings.md`
 - `../contracts/alarm.md`

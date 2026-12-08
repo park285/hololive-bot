@@ -10,7 +10,6 @@ use super::*;
 struct Seed {
     key: String,
     format: String,
-    go_body: String,
     body: String,
 }
 
@@ -89,15 +88,6 @@ fn every_template_key_has_both_seed_variants() {
         }
     }
     assert_eq!(seeds.len(), TemplateKey::ALL.len() * Format::ALL.len());
-}
-
-#[test]
-fn converter_reproduces_migrated_seed_bodies() {
-    for seed in seeds() {
-        let converted = convert(&seed.go_body)
-            .unwrap_or_else(|error| panic!("{} {}: {error}", seed.key, seed.format));
-        assert_eq!(converted, seed.body, "{} {}", seed.key, seed.format);
-    }
 }
 
 #[test]

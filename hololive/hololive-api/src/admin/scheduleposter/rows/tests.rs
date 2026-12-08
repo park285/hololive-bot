@@ -1,6 +1,8 @@
 use hololive_shared::member::Member;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::super::check::{RowChecker, validate_extracted};
 use super::super::extracted::{ExtractedRow, TranslatedRow};
@@ -229,4 +231,78 @@ async fn a_poster_without_rows_records_no_rows() {
             .lines()
             .any(|line| line == r#"hololive_schedule_poster_rows_total{result="failed"} 1"#)
     );
+}
+
+const UNAVAILABLE: &str = r#"{"error":{"code":503,"message":"overloaded","status":"UNAVAILABLE"}}"#;
+
+#[tokio::test]
+async fn an_unavailable_model_service_leaves_the_poster_pending() {
+    let healthy = Arc::new(AtomicU8::new(0));
+    let stages = Arc::clone(&healthy);
+    let fx = Pipeline::new(false, move |seen| {
+        if seen.path() == "/pbs.twimg.com/media/poster.jpg" {
+            return Reply::bytes(jpeg("poster"));
+        }
+        if !seen.path().contains(":streamGenerateContent") {
+            return Reply::json(404, "");
+        }
+        let extract = seen.text().contains("\"inlineData\"");
+        match (stages.load(Ordering::Relaxed), extract) {
+            (0, _) | (1, false) => Reply::json(503, UNAVAILABLE),
+            (_, true) => model_reply(EXTRACTED),
+            (_, false) => model_reply(TRANSLATED),
+        }
+    })
+    .await;
+    fx.confirm_poster(7).await;
+    let mut state = RowsLoop::new(&fx.shared.config.translation.rows);
+    for paused in 1..=2 {
+        healthy.store(paused - 1, Ordering::Relaxed);
+        fx.shared
+            .extract_pending_rows(&mut state)
+            .await
+            .expect("a paused poster is not an error");
+        let poster = fx.shared.store.get(7).await.expect("poster");
+        assert_eq!(poster.rows_status, RowsStatus::Pending);
+        let line = format!(r#"hololive_schedule_poster_rows_total{{result="paused"}} {paused}"#);
+        assert!(fx.metrics().lines().any(|got| got == line), "{line}");
+    }
+    healthy.store(2, Ordering::Relaxed);
+    fx.shared
+        .extract_pending_rows(&mut state)
+        .await
+        .expect("rows");
+    let poster = fx.shared.store.get(7).await.expect("poster");
+    assert_eq!(
+        (poster.rows_status, poster.rows_count),
+        (RowsStatus::Succeeded, 1)
+    );
+}
+
+const REJECTED: &str = r#"{"error":{"code":400,"message":"Unable to process input image","status":"INVALID_ARGUMENT"}}"#;
+
+#[tokio::test]
+async fn a_rejected_model_request_fails_the_poster() {
+    let fx = Pipeline::new(false, |seen| {
+        if seen.path() == "/pbs.twimg.com/media/poster.jpg" {
+            return Reply::bytes(jpeg("poster"));
+        }
+        if seen.path().contains(":streamGenerateContent") {
+            return Reply::json(400, REJECTED);
+        }
+        Reply::json(404, "")
+    })
+    .await;
+    fx.confirm_poster(7).await;
+    let mut state = RowsLoop::new(&fx.shared.config.translation.rows);
+    fx.shared
+        .extract_pending_rows(&mut state)
+        .await
+        .expect("a failed poster is not an error");
+    let poster = fx.shared.store.get(7).await.expect("poster");
+    assert_eq!(
+        (poster.rows_status, poster.rows_error.as_str()),
+        (RowsStatus::Failed, "extraction_failed")
+    );
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 3);
 }

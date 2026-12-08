@@ -34,8 +34,8 @@ Community/shorts 수집 evidence는 `collector` observation, canonical consume�
 
 ## 기준 코드
 
-- typed key SSOT: `hololive/hololive-alarm-worker/internal/service/alarm/keys/keys.go`
-- delivery path SSOT: `hololive/hololive-alarm-worker/internal/egress/youtubeoutbox/telemetry/classifiers.go`
+- typed 구독 SSOT: `hololive/hololive-alarm-worker/src/youtube/queries/fanout_subscribers.sql`과 `hololive/hololive-shared/src/contracts/alarm/kind.rs`의 `AlarmKind`
+- delivery path SSOT: `hololive/hololive-alarm-worker/src/youtube/engine/audit.rs`의 `DELIVERY_PATH`
 - 최종 egress owner: `alarm-worker`
 - Community/shorts canonical consume: `hololive-api` YouTube plane
 
@@ -51,5 +51,5 @@ Community/shorts 수집 evidence는 `collector` observation, canonical consume�
 
 로컬 검증 명령:
 
-- `go test ./hololive/hololive-alarm-worker/internal/service/alarm/keys`
-- `go -C hololive/hololive-alarm-worker test ./internal/egress/youtubeoutbox/...`
+- `cargo test -p hololive-alarm-worker --lib -- youtube::engine::tests::fanout`
+- `cargo test -p hololive-alarm-worker --lib -- youtube::engine::tests youtube::store::tests`

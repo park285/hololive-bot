@@ -25,7 +25,7 @@ pub type Dependencies = BTreeMap<&'static str, bool>;
 pub struct Body<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dependencies: Option<Dependencies>,
-    pub goroutines: usize,
+    pub tasks: usize,
     #[serde(skip_serializing_if = "str::is_empty")]
     pub runtime: &'a str,
     pub status: &'static str,
@@ -59,7 +59,7 @@ impl Probe {
         let base = health.response();
         let body = Body {
             dependencies: detailed.then_some(dependencies),
-            goroutines: base.goroutines,
+            tasks: base.tasks,
             runtime: self.runtime,
             status: if ready { READY } else { NOT_READY },
             uptime: base.uptime,

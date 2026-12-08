@@ -28,10 +28,6 @@ const WAKEUP_TIMEOUT: Metric<'static> = Metric::counter(
     "alarm_dispatch_runner_wakeup_timeout_total",
     "Alarm dispatch runner wakeup waits that timed out.",
 );
-const WAKEUP_ERROR: Metric<'static> = Metric::counter(
-    "alarm_dispatch_runner_wakeup_error_total",
-    "Alarm dispatch runner wakeup waits that failed.",
-);
 const POST_SEND_QUARANTINED: Metric<'static> = Metric::counter(
     "alarm_dispatch_runner_post_send_quarantined_total",
     "Alarm dispatch rows quarantined after ambiguous post-send failures.",
@@ -176,7 +172,6 @@ impl Metrics {
         ] {
             families.add_count(metric, &[], counter.get());
         }
-        families.add_count(WAKEUP_ERROR, &[], 0);
         let partial = self.partial.lock().unwrap_or_else(PoisonError::into_inner);
         for ((action, reason), count) in partial.iter() {
             families.add_count(

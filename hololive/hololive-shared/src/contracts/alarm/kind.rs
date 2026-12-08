@@ -64,6 +64,21 @@ pub enum CelebrationKind {
     Anniversary,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("unknown celebration kind {0:?}")]
+pub struct ParseCelebrationKindError(pub String);
+
+impl FromStr for CelebrationKind {
+    type Err = ParseCelebrationKindError;
+
+    fn from_str(label: &str) -> Result<Self, Self::Err> {
+        [Self::Birthday, Self::Anniversary]
+            .into_iter()
+            .find(|kind| kind.label() == label)
+            .ok_or_else(|| ParseCelebrationKindError(label.to_owned()))
+    }
+}
+
 impl CelebrationKind {
     pub const fn alarm(self) -> AlarmKind {
         match self {

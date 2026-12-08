@@ -22,7 +22,7 @@ use super::{AdminPlaneConfig, BotPlaneConfig, RuntimeConfig};
 
 fn profile_fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("internal/config/configtest/testdata/stack-worker-profile-api.json")
+        .join("src/config/testdata/stack-worker-profile-api.json")
 }
 
 fn write_mutated_profile(
@@ -68,7 +68,6 @@ fn listener_test_runtime(short_link_addr: &str) -> RuntimeConfig {
         h3_addr: ":30001".to_owned(),
         short_link_addr: short_link_addr.to_owned(),
         metrics_addr: ":30091".to_owned(),
-        pprof_addr: ":30061".to_owned(),
         ..cfg.bot.server
     };
     cfg.admin.server = ServerSettings {
@@ -97,7 +96,19 @@ fn load_runtime_and_bot_plane_ignore_durable_store_path_and_generic_pools() {
     assert_eq!(rt.bot.postgres.pool_max_conns, 4);
     assert_eq!(rt.admin.postgres.pool_max_conns, 4);
     assert_eq!(rt.admin.server.metrics_addr, "");
-    assert_eq!(rt.admin.server.pprof_addr, "");
+}
+
+#[test]
+fn load_runtime_config_rejects_pprof_listener_before_bind() {
+    let profile_path = profile_fixture_path().to_string_lossy().into_owned();
+    let mut pairs = base_dev_env(&profile_path);
+    pairs.push(("HOLOLIVE_PPROF_ADDR", ":30061"));
+    let err = load_runtime_config(&Env::from_pairs(pairs)).expect_err("pprof listener rejected");
+    let rendered = hololive_shared::failure::render(&err);
+    assert!(
+        rendered.contains("HOLOLIVE_PPROF_ADDR is not supported by the Rust runtime; unset it"),
+        "{rendered}"
+    );
 }
 
 #[test]

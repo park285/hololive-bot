@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use hololive_shared::failure::Failure;
+use hololive_shared::lifecycle::{self, Options};
 use workercontract::{
     Counters, QueueScope, QueueSnapshot, QueueTarget, QueueValues, Registration, SampleTime, Totals,
 };
@@ -13,7 +15,7 @@ use crate::config::{
 use crate::youtube::runtime::config::PoolBounds;
 
 use super::infra::youtube_postgres_settings;
-use super::planes::{ShutdownStep, shutdown_sequence_for_test};
+use super::planes::{spawn_youtube, stop_planes};
 use super::workers::build_registry;
 
 type ProfileDirtyRecord = (i32, Vec<String>);
@@ -74,14 +76,68 @@ fn card_data_change_routing_matches_all_branches() {
     assert_eq!(state.schedule_members, vec![11]);
 }
 
+type Events = Arc<Mutex<Vec<&'static str>>>;
+
+fn record(events: &Events, name: &'static str) {
+    events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(name);
+}
+
+async fn recorded_stop(events: Events, name: &'static str) -> Result<(), Failure> {
+    tokio::task::yield_now().await;
+    record(&events, name);
+    Ok(())
+}
+
 #[tokio::test]
-async fn shutdown_runs_components_in_reverse_start_order() {
-    let make = |name: &'static str| -> (&'static str, ShutdownStep) {
-        (name, Box::pin(async move { Ok::<_, Failure>(()) }))
-    };
-    let stopped =
-        shutdown_sequence_for_test(vec![make("youtube"), make("admin"), make("bot")]).await;
-    assert_eq!(stopped, vec!["bot", "admin", "youtube"]);
+async fn lifecycle_shutdown_stops_bot_then_admin_before_youtube() {
+    let events: Events = Arc::default();
+    let running = Arc::new(Mutex::new(None));
+    let started = Arc::clone(&running);
+    let youtube_events = Arc::clone(&events);
+    let stop_events = Arc::clone(&events);
+    let outcome = lifecycle::run_until(
+        Options {
+            shutdown_timeout: Duration::from_secs(5),
+            start: move |_root, reporter| {
+                let youtube = spawn_youtube(
+                    move |cancel| async move {
+                        cancel.cancelled().await;
+                        record(&youtube_events, "youtube");
+                        Ok(())
+                    },
+                    reporter,
+                );
+                *started.lock().unwrap_or_else(PoisonError::into_inner) = Some(youtube);
+            },
+            on_signal: |_| {},
+            shutdown: move |deadline| async move {
+                let youtube = running
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take()
+                    .expect("youtube started");
+                let errors = stop_planes(
+                    recorded_stop(Arc::clone(&stop_events), "bot"),
+                    recorded_stop(Arc::clone(&stop_events), "admin"),
+                    youtube,
+                    deadline,
+                )
+                .await;
+                Failure::join(errors).map_or(Ok(()), Err)
+            },
+        },
+        async { "test" },
+    )
+    .await;
+    outcome.expect("clean shutdown");
+    let stopped = events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(stopped, ["bot", "admin", "youtube"]);
 }
 
 #[test]
@@ -127,7 +183,7 @@ fn youtube_postgres_settings_overrides_only_pool_bounds() {
 
 fn dummy_runtime_config() -> RuntimeConfig {
     let profile = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("internal/config/configtest/testdata/stack-worker-profile-api.json");
+        .join("src/config/testdata/stack-worker-profile-api.json");
     let profile_text = profile.to_str().expect("utf8 profile path");
     let env = envutil::Env::from_pairs([
         ("APP_ENV", "development"),

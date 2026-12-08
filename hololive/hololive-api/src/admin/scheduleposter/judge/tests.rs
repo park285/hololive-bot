@@ -73,7 +73,7 @@ async fn judge_sends_the_go_request_bytes_and_reads_scores() {
 
 type StatusCase = (u16, &'static str, &'static str);
 
-const JUDGE_FAILURES: [StatusCase; 12] = [
+const JUDGE_FAILURES: [StatusCase; 13] = [
     (
         400,
         r#"{"error":{"status":"FAILED_PRECONDITION","details":42}}"#,
@@ -124,6 +124,11 @@ const JUDGE_FAILURES: [StatusCase; 12] = [
     (
         200,
         r#"{"answers":{"is_schedule":{"noul":0.9},"one_week":{"noul":0.9},"one_streamer":{}}}"#,
+        "candidate",
+    ),
+    (
+        200,
+        r#"{"answers":{"is_schedule":{"noul":1.5},"one_week":{"noul":0.9},"one_streamer":{"noul":0.9}}}"#,
         "candidate",
     ),
 ];

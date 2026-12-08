@@ -498,7 +498,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         let requested = requested_for(rows, outboxes)?;
         let requested_ids: HashSet<i64> = rows.iter().map(|row| row.id).collect();
-        let mut lease = self.lease().await?;
+        let mut lease = self.settlement_lease().await?;
         let tx = lease.transaction().await?;
         let resolved = self
             .resolve_groups(

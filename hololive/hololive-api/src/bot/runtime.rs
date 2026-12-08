@@ -14,14 +14,14 @@ use std::time::Duration;
 
 use envutil::Env;
 use hololive_shared::exposition::{Families, Gather};
-use hololive_shared::failure::{Context, Failure};
+use hololive_shared::failure::{Context, Failure, render};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
 use hololive_shared::httpserver::{self, Bound, Running};
+use hololive_shared::lifecycle::{Reporter, Supervisor};
 use hololive_shared::messagestrings::{
     CALENDAR_KEYS, Key, MessageStrings, NAMESPACE_ERROR, Requirements,
 };
-use hololive_shared::panicguard;
 use hololive_shared::postgres::Pool;
 use hololive_shared::template::Renderer;
 use hololive_shared::valkey::Valkey;
@@ -89,11 +89,13 @@ impl BotPlane {
         deps: Dependencies,
     ) -> Result<Self, Failure> {
         let store = open_durable_store(env).await?;
-        let built = build_inner(config, deps, store.clone()).await;
-        if built.is_err() {
-            let _ = store.close().await;
+        match build_inner(config, deps, store.clone()).await {
+            Ok(plane) => Ok(plane),
+            Err(error) => Err(with_cleanup(
+                error,
+                store.close().await.context("close bot durable store"),
+            )),
         }
-        built
     }
 
     pub fn bot(&self) -> Arc<ProdBot> {
@@ -135,7 +137,7 @@ impl BotPlane {
         })
     }
 
-    pub fn bind_http(
+    pub async fn bind_http(
         self,
         metrics: httpserver::Metrics,
         checker: Option<Arc<ProfileFileChecker>>,
@@ -151,17 +153,32 @@ impl BotPlane {
                 closing: Arc::clone(&self.closing),
             },
             metrics,
-        )?;
-        Ok(BotRuntime {
-            plane: self,
-            bound,
-            checker,
-        })
+        );
+        match bound {
+            Ok(bound) => Ok(BotRuntime {
+                plane: self,
+                bound,
+                checker,
+            }),
+            Err(error) => Err(with_cleanup(error, self.close().await)),
+        }
     }
 
-    pub async fn close(self) {
-        let _ = self.durable_store.close().await;
+    pub async fn close(self) -> Result<(), Failure> {
+        let closed = self
+            .durable_store
+            .close()
+            .await
+            .context("close bot durable store");
         self.iris_client.close().await;
+        closed
+    }
+}
+
+fn with_cleanup(error: Failure, cleanup: Result<(), Failure>) -> Failure {
+    match cleanup {
+        Ok(()) => error,
+        Err(cleanup) => Failure::new(format!("{}\n{}", render(&error), render(&cleanup))),
     }
 }
 
@@ -483,25 +500,24 @@ pub struct BotRuntime {
 }
 
 impl BotRuntime {
-    pub fn start(self) -> RunningBotRuntime {
+    pub fn start(self, reporter: &Reporter) -> RunningBotRuntime {
         let shutdown = CancellationToken::new();
+        let supervisor = Supervisor::new(&shutdown, reporter);
         let mut tasks = JoinSet::new();
-        let durable = self.plane.durable.start();
+        let durable = self.plane.durable.start(reporter);
         if let Some(checker) = self.checker {
             let stop = shutdown.clone();
-            tasks.spawn(async move {
+            supervisor.spawn(&mut tasks, "bot-worker-profile-checker", async move {
                 let _ = stop.run_until_cancelled(checker.run()).await;
+                Ok(())
             });
         }
-        spawn_bot_tasks(&mut tasks, &self.plane.bot, &shutdown);
+        spawn_bot_tasks(&mut tasks, &self.plane.bot, &supervisor);
         if let Some(mut worker) = self.plane.broadcast_decisions {
             let stop = shutdown.clone();
-            tasks.spawn(async move {
-                let _ = Box::pin(panicguard::guard(
-                    "bot-broadcast-type-decision",
-                    worker.run(stop),
-                ))
-                .await;
+            supervisor.spawn(&mut tasks, "bot-broadcast-type-decision", async move {
+                Box::pin(worker.run(stop)).await;
+                Ok(())
             });
         }
         let h3_addr = self.bound.h3_addr();
@@ -520,34 +536,26 @@ impl BotRuntime {
     }
 }
 
-fn spawn_bot_tasks(tasks: &mut JoinSet<()>, bot: &Arc<ProdBot>, shutdown: &CancellationToken) {
+fn spawn_bot_tasks(tasks: &mut JoinSet<()>, bot: &Arc<ProdBot>, supervisor: &Supervisor) {
     let b1 = Arc::clone(bot);
-    let s1 = shutdown.clone();
-    tasks.spawn(async move {
-        match Box::pin(panicguard::guard("bot-runtime", b1.start(&s1))).await {
-            Ok(Err(error)) if !s1.is_cancelled() => {
-                tracing::error!(error = %error, "bot lifecycle failed");
-            }
-            _ => {}
+    let s1 = supervisor.stop().clone();
+    supervisor.spawn(tasks, "bot-runtime", async move {
+        match Box::pin(b1.start(&s1)).await {
+            Err(error) if !s1.is_cancelled() => Err(Failure::wrap("bot lifecycle", error)),
+            _ => Ok(()),
         }
     });
     let b2 = Arc::clone(bot);
-    let s2 = shutdown.clone();
-    tasks.spawn(async move {
-        let _ = Box::pin(panicguard::guard(
-            "bot-schedule-poster-notices",
-            b2.run_schedule_notices(&s2),
-        ))
-        .await;
+    let s2 = supervisor.stop().clone();
+    supervisor.spawn(tasks, "bot-schedule-poster-notices", async move {
+        Box::pin(b2.run_schedule_notices(&s2)).await;
+        Ok(())
     });
     let b3 = Arc::clone(bot);
-    let s3 = shutdown.clone();
-    tasks.spawn(async move {
-        let _ = Box::pin(panicguard::guard(
-            "bot-card-prerender",
-            b3.run_card_prerender(&s3),
-        ))
-        .await;
+    let s3 = supervisor.stop().clone();
+    supervisor.spawn(tasks, "bot-card-prerender", async move {
+        Box::pin(b3.run_card_prerender(&s3)).await;
+        Ok(())
     });
 }
 

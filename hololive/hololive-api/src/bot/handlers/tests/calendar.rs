@@ -2,7 +2,8 @@ use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use hololive_shared::member::{self, CalendarEntry, CelebrationKind, Member};
+use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_shared::member::{self, CalendarEntry, Member};
 use hololive_shared::postgres::Error as PgError;
 
 use super::{FakeReply, cmd, test_formatter, test_now};
