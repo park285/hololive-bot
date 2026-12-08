@@ -1,6 +1,6 @@
 use std::fmt;
 
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::sha256;
 use time::OffsetDateTime;
 
 #[cfg(test)]
@@ -58,7 +58,7 @@ impl TitleFingerprint {
             .into_iter()
             .map(fingerprint_key)
             .find(|key| !key.is_empty());
-        let digest = Sha256::digest(key.as_deref().unwrap_or(UNTITLED).as_bytes());
+        let digest = sha256(key.as_deref().unwrap_or(UNTITLED).as_bytes());
         let mut prefix = [0; 8];
         prefix.copy_from_slice(&digest[..8]);
         Self(prefix)

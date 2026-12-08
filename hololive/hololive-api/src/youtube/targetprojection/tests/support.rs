@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::sourceobservation::ObservationKind;
 use hololive_shared::postgres::{Pool, Querier, Statement, ToSql, Tx};
-use sha2::{Digest, Sha256};
+use hololive_shared::sha256::sha256;
 
 use super::super::normalize::truncate_micros;
 use super::super::store::load_reasons;
@@ -125,7 +125,7 @@ pub fn capacity_targets(count: usize) -> (Vec<TargetSpec>, Vec<TargetReason>) {
     ];
     (0..count)
         .map(|index| {
-            let digest = Sha256::digest(format!("capacity-subject-{index}"));
+            let digest = sha256(format!("capacity-subject-{index}").as_bytes());
             let subject = format!("UC{}", hololive_shared::youtube::hex(&digest[..11]));
             let spec = target(
                 &subject,

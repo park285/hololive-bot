@@ -14,6 +14,7 @@
 - **collector 배포 도구가 healthcheck CA 전환을 따라감:**
   - osaka native 배포의 host env 고정 검사가 `HEALTHCHECK_CA_CERT_FILE`을 H3 leaf에서 `iris-ca.pem`으로 옮기는 줄을 허용합니다. r1.2.56의 Rust healthcheck는 leaf를 신뢰 앵커로 받지 않는데, 이 검사가 그 전환을 거부해 a를 배포할 수 없었습니다.
   - `po-central-cutover.sh b deploy`는 설치된 collector unit이 staging 후보와 바이트 단위로 다르면 전환 전에 멈춥니다. 이전에는 옛 unit으로 후보를 띄워 healthcheck가 실패하고 결과 불명으로 끝났습니다.
+- **암호 primitive를 aws-lc-rs로 통일:** SHA-256·HMAC·난수의 직접 사용을 RustCrypto `sha2`·`hmac`과 `getrandom`에서 `aws-lc-rs`로 옮겼습니다. SHA-256은 `hololive_shared::sha256`으로 모았습니다. SCRAM 저장 검증기의 PBKDF2는 직접 짠 반복 대신 `aws_lc_rs::pbkdf2`를 씁니다. 해시 출력과 SCRAM 검증 결과는 바뀌지 않습니다. `deny.toml`은 `aes`·`cbc`·`sha1`을 더 금지합니다. SCRAM 비교는 `subtle` 대신 `aws_lc_rs::constant_time::verify_slices_are_equal`을 써서 직접 의존 `subtle`을 지웠습니다. 쓰지 않는 `redis` `script` 기능을 꺼 `sha1_smol`도 그래프에서 빠졌습니다. 전이 의존인 `sha2`·`hmac`·`md-5`(`postgres-protocol`)와 `subtle`(`rustls`, `iris-shared-httputil` 0.2.0)은 그래프에 남습니다. Fallback delta: holodex 재시도 지터는 난수를 얻지 못하면 지터 0으로 진행하던 분기를 지웠습니다. aws-lc는 엔트로피를 얻지 못하면 프로세스를 중단하므로 그 분기는 실행될 수 없었습니다.
 
 ## r1.2.56 - 2026-12-08
 

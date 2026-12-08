@@ -3,9 +3,9 @@ use std::str::FromStr;
 
 use hololive_shared::contracts::alarm::{AlarmKind, CelebrationKind};
 use hololive_shared::rfc3339::Timestamp;
+use hololive_shared::sha256::sha256;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::hex;
@@ -256,7 +256,7 @@ impl Event {
 
     pub fn payload(&self) -> Payload {
         let json = serde_json::to_vec(self).expect("event payload is plain data");
-        let hash = hex(&Sha256::digest(&json));
+        let hash = hex(&sha256(&json));
         Payload { json, hash }
     }
 

@@ -839,7 +839,6 @@ dependencies = [
  "rcgen",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "thiserror",
  "time",
@@ -884,7 +883,6 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "thiserror",
  "time",
@@ -1005,8 +1003,6 @@ dependencies = [
  "deadpool",
  "deadpool-postgres",
  "flate2",
- "getrandom 0.4.4",
- "hmac",
  "hololive-process",
  "http",
  "http-body-util",
@@ -1036,10 +1032,8 @@ dependencies = [
  "ryu",
  "serde",
  "serde_json",
- "sha2",
  "signal-hook",
  "stringprep",
- "subtle",
  "tempfile",
  "thiserror",
  "time",
@@ -2194,7 +2188,6 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "ryu",
- "sha1_smol",
  "socket2",
  "tokio",
  "tokio-rustls",
@@ -2534,12 +2527,6 @@ dependencies = [
  "serde_core",
  "zmij",
 ]
-
-[[package]]
-name = "sha1_smol"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
 
 [[package]]
 name = "sha2"

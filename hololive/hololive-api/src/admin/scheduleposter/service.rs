@@ -5,7 +5,6 @@ use hololive_shared::failure::{Failure, render};
 use hololive_shared::lifecycle::Supervisor;
 use hololive_shared::member::Roster;
 use regex::Regex;
-use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, Interval, MissedTickBehavior};
@@ -110,7 +109,8 @@ impl Shared {
             .await
             .map_err(ImageError::Unavailable)?;
         if !collected_sha256.is_empty()
-            && hololive_shared::youtube::hex(&Sha256::digest(&fetched.data)) != collected_sha256
+            && hololive_shared::youtube::hex(&hololive_shared::sha256::sha256(&fetched.data))
+                != collected_sha256
         {
             return Err(ImageError::Changed);
         }

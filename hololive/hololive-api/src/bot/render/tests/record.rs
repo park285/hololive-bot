@@ -1,6 +1,6 @@
 use bytes::Bytes;
+use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
-use sha2::{Digest, Sha256};
 
 use super::support::jpeg;
 use crate::bot::render::record::{SHARED_MAX_BYTES, encode, encoded_size, is_card_image, open};
@@ -15,7 +15,7 @@ fn go_pages() -> Vec<Bytes> {
 }
 
 fn hash() -> [u8; 32] {
-    Sha256::digest(b"abc").into()
+    sha256(b"abc")
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn encode_matches_the_go_record_bytes() {
 #[test]
 fn open_rejects_other_hashes_and_corrupt_bodies() {
     let record = encode(&hash(), &go_pages()).expect("encodable");
-    let other: [u8; 32] = Sha256::digest(b"abd").into();
+    let other: [u8; 32] = sha256(b"abd");
     assert_eq!(open(record.clone(), &other), None);
     assert_eq!(open(record[..32].to_vec(), &hash()), None);
 

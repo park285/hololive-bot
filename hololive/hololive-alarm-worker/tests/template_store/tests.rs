@@ -10,7 +10,6 @@ use hololive_shared::template::{
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use sha2::{Digest, Sha256};
 
 const ALARM_WORKER: &str = "hololive_alarm_worker";
 const RUNTIME: &str = "hololive_runtime";
@@ -401,7 +400,7 @@ async fn backup_exists(pool: &Pool) -> bool {
 
 fn with_channel_row(go_body: &str, body: &str) -> String {
     let mut sha256 = String::new();
-    for byte in Sha256::digest(go_body.as_bytes()) {
+    for byte in hololive_shared::sha256::sha256(go_body.as_bytes()) {
         write!(sha256, "{byte:02x}").expect("write to string");
     }
     let row = format!(
