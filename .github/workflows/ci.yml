@@ -293,6 +293,8 @@ jobs:
           bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . --package hololive-scripttest
 
       - name: Deploy and runtime script tests
+        env:
+          SCRIPTTEST_FORBID_SKIP: "1"
         run: bash scripts/ci/run-script-tests.sh
 
   rust:

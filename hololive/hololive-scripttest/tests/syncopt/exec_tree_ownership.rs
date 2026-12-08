@@ -2,7 +2,9 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use hololive_scripttest::{Cmd, Harness, Output, executable, fails, succeeds, symlink, write};
+use hololive_scripttest::{
+    Cmd, Harness, Output, executable, fails, skip, succeeds, symlink, write,
+};
 
 use super::sync_fixture::{AclEntry, chmod, set_posix_acl};
 
@@ -79,7 +81,7 @@ fn exec_tree_rejects_unsafe_files() {
 #[test]
 fn exec_tree_accepts_a_root_owned_file() {
     let Some(reference) = root_owned_reference() else {
-        eprintln!("skip: no root-owned non-writable reference file");
+        skip("no root-owned non-writable reference file");
         return;
     };
     let h = Harness::new();
@@ -118,7 +120,7 @@ fn exec_tree_rejects_a_parent_with_a_user_write_acl() {
     let file = exec_file(&parent);
     let acl = set_posix_acl(&h, &parent, USER_WRITE_ACL);
     if !acl.ok() {
-        eprintln!("skip: filesystem does not support POSIX ACLs: {acl}");
+        skip(&format!("filesystem does not support POSIX ACLs: {acl}"));
         return;
     }
     fails("user write ACL", &verify_exec(&h, Some(&bin), &file));

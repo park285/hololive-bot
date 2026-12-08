@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **원격 스크립트 시험의 skip 금지 복원:** Go 시험 시절 원격 `script-tests` job은 예상 밖 skip을 실패로 처리했습니다. Rust 이전 뒤 skip 조건(quadlet 생성기 없음, POSIX ACL 미지원, root 소유 기준 파일 없음)이 메시지만 남기고 통과하던 것을 고쳐, harness의 `skip()`이 `SCRIPTTEST_FORBID_SKIP`가 설정된 환경에서는 실패하게 했고 `ci.yml`이 이 값을 설정합니다. 로컬 실행은 계속 skip을 허용합니다.
 - **스크립트 동작 시험을 Rust로 이전:** 배포·로그·빌드 스크립트 동작 시험(Go 모듈 `scripts/scripttest`)을 Rust 시험 크레이트 `hololive/hololive-scripttest`로 옮겼습니다. 시나리오와 단언은 그대로입니다(Go 시험 169개를 모두 옮김). 새 작업공간 멤버이므로 api·collector·po-sandbox·alarm-worker 이미지 빌드 문맥(`Dockerfile`·`.dockerignore`)에 크레이트 manifest와 `src/`를 넣었습니다. `run-script-tests.sh`는 `cargo test -p hololive-scripttest`를 실행하고 `local-ci.sh`·`script-tests` job은 이 크레이트에 `cargo fmt --check`와 clippy 게이트를 적용합니다. `rust-gate.sh`의 작업공간 시험은 이 크레이트를 제외합니다. 변경 범위 변수는 `LOCAL_CI_GO_SCOPE`에서 `LOCAL_CI_SCRIPTTEST_SCOPE`로 바뀌었습니다.
 - **저장소에서 Go 제거:** `.golangci.yml`·`.tool-versions`·`scripts/ci/go-tooling.sh`·`check-gofmt.sh`·`check-go-test-json.py`, Go 전용 ast-grep 규칙 `no-real-sleep-in-go-tests`와 CI의 `actions/setup-go`를 지웠습니다. `hololive-api/scripts/bot.sh`는 사라진 Go 진입점 대신 Rust `hololive-api` 바이너리를 빌드합니다. `verify-epoch4-lineage.sh`는 과거 epoch2·epoch3 `db-migrate`를 호스트 Go 대신 digest로 고정한 `golang:1.27.4-alpine3.24` 컨테이너에서 빌드합니다.
 - Fallback delta: none.
