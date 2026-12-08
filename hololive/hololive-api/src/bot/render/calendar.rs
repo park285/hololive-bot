@@ -2,7 +2,7 @@ mod flight;
 mod key;
 mod prewarm;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -22,7 +22,7 @@ use super::photos::{CachePolicy, Fetched, MAX_FETCHES, Photos};
 use super::shared::SharedCache;
 use super::variant::{IndexFn, VariantPicker, random_index};
 
-pub(super) use flight::Flights;
+use flight::Flights;
 pub use key::CalendarMonth;
 #[cfg(test)]
 pub(super) use key::hash_entries;
@@ -53,7 +53,7 @@ pub struct CalendarConfig {
 pub(super) struct Inner {
     cache: ImageCache<CalendarKey>,
     generations: Generations<CalendarMonth>,
-    flights: Mutex<Flights>,
+    flights: Flights,
     shared: SharedCache,
     variants: VariantPicker<Theme>,
     strings: Option<Arc<MessageStrings>>,
@@ -115,7 +115,7 @@ impl Calendar {
                     Arc::clone(&metrics),
                 ),
                 generations: Generations::new(),
-                flights: Mutex::new(Flights::default()),
+                flights: Flights::new(),
                 shared: SharedCache::new(config.store, CACHE_TTL, "calendar_image_cache_failed"),
                 variants: VariantPicker::new(index),
                 strings: config.strings,

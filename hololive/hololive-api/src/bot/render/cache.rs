@@ -1,8 +1,10 @@
-use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
+use cache::concurrent::ConcurrentSieveCache;
+use cache::sieve::{EvictionReport, InsertOptions, Limits as SieveLimits, SieveCache};
 
 use super::metrics::{CacheName, Eviction, Lookup, Metrics, Path, Tier};
 
@@ -35,17 +37,16 @@ impl CacheStats {
 
 struct Slot {
     pages: Album,
-    size: usize,
     generation: u64,
-    tick: u64,
 }
 
-struct State<K> {
-    slots: HashMap<K, Slot>,
-    order: BTreeMap<u64, K>,
-    tick: u64,
-    total: usize,
-    stats: CacheStats,
+#[derive(Default)]
+struct Counters {
+    hits: AtomicU64,
+    misses: AtomicU64,
+    evictions_count: AtomicU64,
+    evictions_bytes: AtomicU64,
+    stale_skips: AtomicU64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -58,7 +59,8 @@ pub(super) struct ImageCache<K> {
     name: CacheName,
     limits: Limits,
     metrics: Arc<Metrics>,
-    state: Mutex<State<K>>,
+    cache: ConcurrentSieveCache<K, Slot>,
+    counters: Counters,
 }
 
 struct Put<'a, K> {
@@ -78,170 +80,115 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
             name,
             limits,
             metrics,
-            state: Mutex::new(State {
-                slots: HashMap::new(),
-                order: BTreeMap::new(),
-                tick: 0,
-                total: 0,
-                stats: CacheStats::default(),
-            }),
+            cache: ConcurrentSieveCache::new(SieveLimits::with_bytes(limits.entries, limits.bytes)),
+            counters: Counters::default(),
         }
-    }
-
-    fn with<T>(&self, f: impl FnOnce(&mut State<K>) -> T) -> T {
-        f(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub(super) fn has(&self, key: &K, path: Path) -> bool {
-        self.lookup(key, Some(path)).is_some()
+        let hit = self.cache.get_with(key, |_| ()).is_some();
+        self.record_lookup(path, hit);
+        hit
     }
 
     pub(super) fn has_quiet(&self, key: &K) -> bool {
-        self.lookup(key, None).is_some()
+        self.cache.contains_key(key)
     }
 
     pub(super) fn get(&self, key: &K, path: Path) -> Option<Album> {
-        self.lookup(key, Some(path))
+        let found = self.cache.get_with(key, |slot| slot.pages.clone());
+        self.record_lookup(path, found.is_some());
+        found
     }
 
     pub(super) fn get_quiet(&self, key: &K) -> Option<Album> {
-        self.lookup(key, None)
+        self.cache.peek_with(key, |slot| slot.pages.clone())
     }
 
-    fn lookup(&self, key: &K, track: Option<Path>) -> Option<Album> {
-        let found = self.with(|s| {
-            let found = s.touch(key);
-            match (track, found.is_some()) {
-                (None, _) => {}
-                (Some(_), true) => s.stats.hits += 1,
-                (Some(_), false) => s.stats.misses += 1,
-            }
-            found
-        });
-        if let Some(path) = track {
-            let result = if found.is_some() {
-                Lookup::Hit
-            } else {
-                Lookup::Miss
-            };
-            self.metrics.lookup((self.name, Tier::Memory, path, result));
-        }
-        found
+    fn record_lookup(&self, path: Path, hit: bool) {
+        let result = if hit {
+            self.counters.hits.fetch_add(1, Ordering::Relaxed);
+            Lookup::Hit
+        } else {
+            self.counters.misses.fetch_add(1, Ordering::Relaxed);
+            Lookup::Miss
+        };
+        self.metrics.lookup((self.name, Tier::Memory, path, result));
     }
 
     pub(super) fn put(&self, key: &K, pages: &[Bytes], generation: u64) -> bool {
         if pages.is_empty() || self.limits.entries == 0 {
             return false;
         }
-        let size = album_bytes(pages);
-        self.with(|s| {
-            if s.slots.contains_key(key) {
-                return self.update(
-                    s,
-                    &Put {
-                        key,
-                        pages,
-                        size,
-                        generation,
-                    },
-                );
-            }
-            if size > self.limits.bytes {
-                return false;
-            }
-            s.tick += 1;
-            let tick = s.tick;
-            s.order.insert(tick, key.clone());
-            let slot = Slot {
-                pages: pages.to_vec(),
-                size,
-                generation,
-                tick,
-            };
-            s.slots.insert(key.clone(), slot);
-            s.total += size;
-            self.evict_overflow(s);
-            true
-        })
-    }
-
-    fn update(&self, s: &mut State<K>, put: &Put<'_, K>) -> bool {
-        let Put {
+        let put = Put {
             key,
             pages,
-            size,
+            size: album_bytes(pages),
             generation,
-        } = *put;
-        let existing = s.slots.get(key).map_or(0, |slot| slot.generation);
-        if existing > generation {
-            s.stats.stale_skips += 1;
+        };
+        self.cache
+            .with_write(|cache| self.store_locked(cache, &put))
+    }
+
+    fn store_locked(&self, cache: &mut SieveCache<K, Slot>, put: &Put<'_, K>) -> bool {
+        if cache
+            .peek_quiet(put.key)
+            .is_some_and(|existing| existing.generation > put.generation)
+        {
+            self.counters.stale_skips.fetch_add(1, Ordering::Relaxed);
             self.metrics.stale_skip(self.name);
             return false;
         }
-        if size > self.limits.bytes {
-            s.remove(key);
-            self.metrics.cache_state(self.name, s.slots.len(), s.total);
+        if put.size > self.limits.bytes {
+            if cache.remove(put.key).is_some() {
+                self.metrics
+                    .cache_state(self.name, cache.len(), cache.bytes());
+            }
             return false;
         }
-        s.touch(key);
-        if let Some(slot) = s.slots.get_mut(key) {
-            s.total = s.total - slot.size + size;
-            slot.pages = pages.to_vec();
-            slot.size = size;
-            slot.generation = generation;
+        if put.size == 0 {
+            return false;
         }
-        self.evict_overflow(s);
-        true
+        let slot = Slot {
+            pages: put.pages.to_vec(),
+            generation: put.generation,
+        };
+        let outcome = cache.insert_with(put.key.clone(), slot, InsertOptions::weighted(put.size));
+        self.record_evictions(cache, outcome.evicted);
+        outcome.stored
     }
 
-    fn evict_overflow(&self, s: &mut State<K>) {
-        loop {
-            let over_count = s.slots.len() > self.limits.entries;
-            let over_bytes = s.total > self.limits.bytes;
-            if !over_count && !over_bytes {
-                break;
-            }
-            let Some((_, oldest)) = s.order.first_key_value() else {
-                break;
-            };
-            let oldest = oldest.clone();
-            s.remove(&oldest);
-            let reason = if over_bytes {
-                s.stats.evictions_bytes += 1;
-                Eviction::Bytes
-            } else {
-                s.stats.evictions_count += 1;
-                Eviction::Count
-            };
-            self.metrics.eviction(self.name, reason);
+    fn record_evictions(&self, cache: &SieveCache<K, Slot>, evicted: EvictionReport) {
+        if evicted.by_bytes > 0 {
+            self.counters
+                .evictions_bytes
+                .fetch_add(evicted.by_bytes, Ordering::Relaxed);
         }
-        self.metrics.cache_state(self.name, s.slots.len(), s.total);
+        if evicted.by_count > 0 {
+            self.counters
+                .evictions_count
+                .fetch_add(evicted.by_count, Ordering::Relaxed);
+        }
+        for _ in 0..evicted.by_bytes {
+            self.metrics.eviction(self.name, Eviction::Bytes);
+        }
+        for _ in 0..evicted.by_count {
+            self.metrics.eviction(self.name, Eviction::Count);
+        }
+        self.metrics
+            .cache_state(self.name, cache.len(), cache.bytes());
     }
 
     pub(super) fn stats(&self) -> CacheStats {
-        self.with(|s| CacheStats {
-            entries: s.slots.len(),
-            bytes: s.total,
-            ..s.stats
-        })
-    }
-}
-
-impl<K: Clone + Eq + Hash> State<K> {
-    fn touch(&mut self, key: &K) -> Option<Album> {
-        self.tick += 1;
-        let tick = self.tick;
-        let slot = self.slots.get_mut(key)?;
-        self.order.remove(&slot.tick);
-        slot.tick = tick;
-        self.order.insert(tick, key.clone());
-        Some(slot.pages.clone())
-    }
-
-    fn remove(&mut self, key: &K) {
-        if let Some(slot) = self.slots.remove(key) {
-            self.order.remove(&slot.tick);
-            self.total -= slot.size;
+        let (entries, bytes) = self.cache.with_read(|cache| (cache.len(), cache.bytes()));
+        CacheStats {
+            hits: self.counters.hits.load(Ordering::Relaxed),
+            misses: self.counters.misses.load(Ordering::Relaxed),
+            evictions_count: self.counters.evictions_count.load(Ordering::Relaxed),
+            evictions_bytes: self.counters.evictions_bytes.load(Ordering::Relaxed),
+            stale_skips: self.counters.stale_skips.load(Ordering::Relaxed),
+            entries,
+            bytes,
         }
     }
 }

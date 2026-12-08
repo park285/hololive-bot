@@ -1,10 +1,8 @@
-use std::collections::HashMap;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use bytes::Bytes;
+use cache::flight::{FlightError, FlightOptions, FlightOutcome, SingleFlight};
 use hololive_shared::panicguard;
-use tokio::sync::watch;
-use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use super::{CalendarError, CalendarKey, Inner, Plan, Rendered};
@@ -14,8 +12,6 @@ use crate::bot::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
 use crate::bot::render::photos::CachePolicy;
 use crate::bot::render::record;
 
-type Shared = Option<Result<Done, CalendarError>>;
-
 #[derive(Clone, Debug)]
 pub(in crate::bot::render) struct Done {
     pub(in crate::bot::render) pages: Album,
@@ -23,58 +19,7 @@ pub(in crate::bot::render) struct Done {
     pub(in crate::bot::render) stored: bool,
 }
 
-struct Call {
-    id: u64,
-    rx: watch::Receiver<Shared>,
-    waiters: usize,
-    abort: AbortHandle,
-}
-
-#[derive(Default)]
-pub(in crate::bot::render) struct Flights {
-    next: u64,
-    calls: HashMap<CalendarKey, Call>,
-}
-
-struct Waiter {
-    inner: Arc<Inner>,
-    key: CalendarKey,
-    id: u64,
-    rx: watch::Receiver<Shared>,
-    done: bool,
-}
-
-impl Waiter {
-    async fn wait(mut self) -> Result<Done, CalendarError> {
-        let result = match self.rx.wait_for(Option::is_some).await {
-            Ok(value) => value.clone().unwrap_or(Err(CalendarError::Abandoned)),
-            Err(_) => Err(CalendarError::Abandoned),
-        };
-        self.done = true;
-        result
-    }
-}
-
-impl Drop for Waiter {
-    fn drop(&mut self) {
-        if self.done {
-            return;
-        }
-        let mut flights = self
-            .inner
-            .flights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let Some(call) = flights.calls.get_mut(&self.key).filter(|c| c.id == self.id) else {
-            return;
-        };
-        call.waiters -= 1;
-        if call.waiters == 0 {
-            call.abort.abort();
-            flights.calls.remove(&self.key);
-        }
-    }
-}
+pub(super) type Flights = SingleFlight<CalendarKey, Result<Done, CalendarError>>;
 
 const fn outcome(shared: bool, rendered: bool) -> Outcome {
     if shared {
@@ -86,6 +31,13 @@ const fn outcome(shared: bool, rendered: bool) -> Outcome {
     }
 }
 
+const fn flight_error(error: FlightError) -> CalendarError {
+    match error {
+        FlightError::Panicked => CalendarError::Panicked,
+        FlightError::Abandoned | FlightError::TimedOut => CalendarError::Abandoned,
+    }
+}
+
 impl Inner {
     pub(in crate::bot::render) async fn coalesced(
         self: &Arc<Self>,
@@ -94,65 +46,38 @@ impl Inner {
         started: Instant,
     ) -> Result<(Done, bool), CalendarError> {
         let path = plan.path;
-        let (waiter, shared) = self.acquire(key, plan);
-        match waiter.wait().await {
-            Ok(done) => {
-                self.record(path, outcome(shared, done.rendered), started);
-                Ok((done, shared))
+        let inner = Arc::clone(self);
+        let task_key = key.clone();
+        let waited = self
+            .flights
+            .run(
+                key,
+                FlightOptions::abort_when_abandoned(),
+                move || async move {
+                    panicguard::guard("calendar-render", inner.render_once(&task_key, &plan))
+                        .await
+                        .unwrap_or(Err(CalendarError::Panicked))
+                },
+            )
+            .await;
+        let (done, shared) = match waited {
+            Ok(FlightOutcome {
+                value: Ok(done),
+                coalesced,
+            }) => (done, coalesced),
+            Ok(FlightOutcome {
+                value: Err(error), ..
+            }) => {
+                self.record(path, Outcome::Error, started);
+                return Err(error);
             }
             Err(error) => {
                 self.record(path, Outcome::Error, started);
-                Err(error)
+                return Err(flight_error(error));
             }
-        }
-    }
-
-    fn acquire(self: &Arc<Self>, key: CalendarKey, plan: Plan) -> (Waiter, bool) {
-        let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(call) = flights.calls.get_mut(&key) {
-            call.waiters += 1;
-            let waiter = self.waiter(key, call.id, call.rx.clone());
-            return (waiter, true);
-        }
-        flights.next += 1;
-        let id = flights.next;
-        let (tx, rx) = watch::channel(None);
-        let (inner, task_key) = (Arc::clone(self), key.clone());
-        let task = tokio::spawn(async move {
-            let result = panicguard::guard("calendar-render", inner.render_once(&task_key, &plan))
-                .await
-                .unwrap_or(Err(CalendarError::Panicked));
-            inner.finish(&task_key, id);
-            tx.send_replace(Some(result));
-        });
-        let abort = task.abort_handle();
-        flights.calls.insert(
-            key.clone(),
-            Call {
-                id,
-                rx: rx.clone(),
-                waiters: 1,
-                abort,
-            },
-        );
-        (self.waiter(key, id, rx), false)
-    }
-
-    fn waiter(self: &Arc<Self>, key: CalendarKey, id: u64, rx: watch::Receiver<Shared>) -> Waiter {
-        Waiter {
-            inner: Arc::clone(self),
-            key,
-            id,
-            rx,
-            done: false,
-        }
-    }
-
-    fn finish(&self, key: &CalendarKey, id: u64) {
-        let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if flights.calls.get(key).is_some_and(|c| c.id == id) {
-            flights.calls.remove(key);
-        }
+        };
+        self.record(path, outcome(shared, done.rendered), started);
+        Ok((done, shared))
     }
 
     async fn render_once(&self, key: &CalendarKey, plan: &Plan) -> Result<Done, CalendarError> {

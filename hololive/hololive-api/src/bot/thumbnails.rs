@@ -2,16 +2,15 @@ mod cache;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 
+use ::cache::flight::{FlightError, FlightOptions, SingleFlight};
 use bytes::Bytes;
-use hololive_shared::panicguard;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use reqwest::Url;
 use reqwest::header::{CONTENT_TYPE, USER_AGENT};
-use tokio::sync::watch;
 
 use crate::bot::imagehost::{THUMBNAIL_HOSTS, UrlError};
 use crate::netguard::{self, Options, Policy, Redirects};
@@ -78,51 +77,11 @@ impl ThumbnailError {
 }
 
 type FlightResult = Result<Thumbnail, Arc<ThumbnailError>>;
-type FlightReceiver = watch::Receiver<Option<FlightResult>>;
-type FlightSender = watch::Sender<Option<FlightResult>>;
-type FlightEntry = (FlightReceiver, Option<(u64, FlightSender)>);
-
-struct ActiveFlight {
-    id: u64,
-    rx: FlightReceiver,
-}
-
-#[derive(Default)]
-struct Flights {
-    next_id: u64,
-    calls: HashMap<String, ActiveFlight>,
-}
-
-struct FlightGuard {
-    key: String,
-    id: u64,
-    inner: Arc<Inner>,
-    tx: FlightSender,
-    completed: bool,
-}
-
-impl FlightGuard {
-    fn complete(mut self, result: FlightResult) {
-        self.completed = true;
-        self.inner.leave_flight(&self.key, self.id);
-        self.tx.send_replace(Some(result));
-    }
-}
-
-impl Drop for FlightGuard {
-    fn drop(&mut self) {
-        if !self.completed {
-            self.inner.leave_flight(&self.key, self.id);
-            self.tx
-                .send_replace(Some(Err(Arc::new(ThumbnailError::FlightAbandoned))));
-        }
-    }
-}
 
 struct Inner {
     client: netguard::Client,
     cache: ThumbnailCache,
-    flights: Mutex<Flights>,
+    flights: SingleFlight<String, FlightResult>,
     #[cfg(test)]
     rewrite_base: Option<String>,
     #[cfg(test)]
@@ -172,7 +131,7 @@ impl Downloader {
             inner: Arc::new(Inner {
                 client,
                 cache: ThumbnailCache::new(CACHE_LIMIT, CACHE_MAX_BYTES, CACHE_TTL),
-                flights: Mutex::new(Flights::default()),
+                flights: SingleFlight::new(),
                 #[cfg(test)]
                 rewrite_base: None,
                 #[cfg(test)]
@@ -187,7 +146,7 @@ impl Downloader {
             inner: Arc::new(Inner {
                 client,
                 cache: ThumbnailCache::new(CACHE_LIMIT, CACHE_MAX_BYTES, CACHE_TTL),
-                flights: Mutex::new(Flights::default()),
+                flights: SingleFlight::new(),
                 rewrite_base: Some(base.into()),
                 panic_once: std::sync::atomic::AtomicBool::new(false),
             }),
@@ -215,63 +174,26 @@ impl Downloader {
         if let Some(cached) = self.inner.cache.get(&cache_key) {
             return Ok(cached);
         }
-        let (mut rx, leader) = self.inner.enter_flight(&cache_key);
-        if let Some((id, tx)) = leader {
-            let inner = Arc::clone(&self.inner);
-            let video_id = video_id.to_owned();
-            let thumbnail_url = thumbnail_url.to_owned();
-            let key = cache_key.clone();
-            tokio::spawn(async move {
-                let guard = FlightGuard {
-                    key: key.clone(),
-                    id,
-                    inner: Arc::clone(&inner),
-                    tx,
-                    completed: false,
-                };
-                let result = panicguard::guard(
-                    "thumbnail-download",
-                    inner.run_flight(&key, &video_id, &thumbnail_url),
-                )
-                .await
-                .unwrap_or_else(|_| Err(Arc::new(ThumbnailError::FlightAbandoned)));
-                guard.complete(result);
-            });
-        }
-        loop {
-            let value = rx.borrow_and_update().clone();
-            if let Some(result) = value {
-                return result.map_err(ThumbnailError::Shared);
-            }
-            if rx.changed().await.is_err() {
-                return Err(ThumbnailError::FlightAbandoned);
-            }
-        }
+        let inner = Arc::clone(&self.inner);
+        let key = cache_key.clone();
+        let video_id = video_id.to_owned();
+        let thumbnail_url = thumbnail_url.to_owned();
+        let outcome = self
+            .inner
+            .flights
+            .run(cache_key, FlightOptions::detach(), move || async move {
+                inner.run_flight(&key, &video_id, &thumbnail_url).await
+            })
+            .await
+            .map_err(|error| match error {
+                FlightError::TimedOut => ThumbnailError::Timeout,
+                FlightError::Abandoned | FlightError::Panicked => ThumbnailError::FlightAbandoned,
+            })?;
+        outcome.value.map_err(ThumbnailError::Shared)
     }
 }
 
 impl Inner {
-    fn enter_flight(&self, key: &str) -> FlightEntry {
-        let mut guard = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(existing) = guard.calls.get(key) {
-            return (existing.rx.clone(), None);
-        }
-        guard.next_id += 1;
-        let id = guard.next_id;
-        let (tx, rx) = watch::channel(None);
-        guard
-            .calls
-            .insert(key.to_owned(), ActiveFlight { id, rx: rx.clone() });
-        (rx, Some((id, tx)))
-    }
-
-    fn leave_flight(&self, key: &str, id: u64) {
-        let mut guard = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
-        if guard.calls.get(key).is_some_and(|flight| flight.id == id) {
-            guard.calls.remove(key);
-        }
-    }
-
     async fn run_flight(&self, key: &str, video_id: &str, thumbnail_url: &str) -> FlightResult {
         #[cfg(test)]
         assert!(

@@ -1,6 +1,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
+
+use cache::concurrent::ConcurrentSieveCache;
+use cache::sieve::Limits;
 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::metrics::GlyphMetrics;
@@ -180,7 +183,7 @@ impl OutlinePen for Collect {
 
 const MAX_CACHED_GLYPHS: usize = 4096;
 
-type SharedGlyphCache = RwLock<HashMap<(Fallback, Face, char), Arc<Glyph>>>;
+type SharedGlyphCache = ConcurrentSieveCache<(Fallback, Face, char), Arc<Glyph>>;
 
 pub struct FontSet {
     faces: Vec<Source>,
@@ -220,7 +223,7 @@ impl FontSet {
             faces,
             jp,
             mids: [[0.0; 8]; 2],
-            cache: RwLock::new(HashMap::new()),
+            cache: ConcurrentSieveCache::new(Limits::entries(MAX_CACHED_GLYPHS)),
         };
         for fb in [Fallback::ScheduleCard, Fallback::Calendar] {
             for f in FACES {
@@ -231,21 +234,8 @@ impl FontSet {
     }
 
     fn cached_glyph(&self, fc: Face, c: char, fb: Fallback) -> Arc<Glyph> {
-        let key = (fb, fc, c);
-        if let Some(g) = self
-            .cache
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-        {
-            return Arc::clone(g);
-        }
-        let g = Arc::new(self.resolve(fc, c, fb));
-        let mut map = self.cache.write().unwrap_or_else(PoisonError::into_inner);
-        if map.len() >= MAX_CACHED_GLYPHS && !map.contains_key(&key) {
-            map.clear();
-        }
-        Arc::clone(map.entry(key).or_insert(g))
+        self.cache
+            .get_or_insert_with((fb, fc, c), || Arc::new(self.resolve(fc, c, fb)))
     }
 
     fn resolve(&self, fc: Face, c: char, fb: Fallback) -> Glyph {

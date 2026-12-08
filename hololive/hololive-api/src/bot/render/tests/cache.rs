@@ -88,6 +88,49 @@ fn quiet_lookups_do_not_count_hits_or_metrics() {
 }
 
 #[test]
+fn has_records_hits_and_misses_and_has_quiet_stays_silent() {
+    let (cache, metrics) = cache(8, 4096);
+    assert!(cache.put(&key("k"), &pages(8, 1), 1));
+    assert_eq!(
+        (
+            cache.has_quiet(&key("k")),
+            cache.has_quiet(&key("missing")),
+            cache.stats().hits,
+            cache.stats().misses,
+        ),
+        (true, false, 0, 0)
+    );
+    assert_eq!(
+        (
+            cache.has(&key("k"), Path::Prewarm),
+            cache.has(&key("missing"), Path::Prewarm),
+        ),
+        (true, false)
+    );
+    let hit = (
+        CacheName::Schedule,
+        Tier::Memory,
+        Path::Prewarm,
+        Lookup::Hit,
+    );
+    let miss = (
+        CacheName::Schedule,
+        Tier::Memory,
+        Path::Prewarm,
+        Lookup::Miss,
+    );
+    assert_eq!(
+        (
+            metrics.lookups(hit),
+            metrics.lookups(miss),
+            cache.stats().hits,
+            cache.stats().misses,
+        ),
+        (1, 1, 1, 1)
+    );
+}
+
+#[test]
 fn returned_pages_cannot_change_the_cached_album() {
     let (cache, _) = cache(8, 4096);
     assert!(cache.put(&key("k"), &[Bytes::from(jpeg(8, 7))], 1));
