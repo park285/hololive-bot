@@ -5,7 +5,7 @@ use hololive_shared::exposition::Families;
 use tokio::sync::Notify;
 
 use super::support::{Fixture, broadcast, delivery, simple};
-use crate::ledger::{PublishOutcome, Publisher, Status};
+use crate::ledger::{PUBLISH_CHUNK, PublishOutcome, Publisher, Status};
 
 async fn outcome(fixture: &Fixture, room: &str, video: &str) -> (PublishOutcome, Option<Status>) {
     let published = fixture
@@ -226,6 +226,26 @@ async fn the_publisher_reports_each_chunk_as_it_commits() {
         .expect("publish");
 
     assert_eq!(seen, [vec![0], vec![0, 1]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publisher_batch_larger_than_a_store_chunk_still_reports_each_commit() {
+    let fixture = Fixture::new().await;
+    let publisher = Publisher::new(
+        fixture.store.clone(),
+        Arc::new(Notify::new()),
+        PUBLISH_CHUNK * 2,
+    );
+    let rooms: Vec<String> = (0..=PUBLISH_CHUNK).map(|i| format!("room-{i}")).collect();
+    let deliveries: Vec<_> = rooms.iter().map(|room| simple(room, "v1")).collect();
+    let mut seen = Vec::new();
+
+    publisher
+        .publish_committed(&deliveries, |published| seen.push(published.receipts.len()))
+        .await
+        .expect("publish");
+
+    assert_eq!(seen, [PUBLISH_CHUNK, PUBLISH_CHUNK + 1]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
