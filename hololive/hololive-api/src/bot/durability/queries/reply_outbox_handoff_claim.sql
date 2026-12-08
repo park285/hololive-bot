@@ -1,5 +1,5 @@
 UPDATE bot_reply_outbox
-SET handoff_next_check_at = ?1 + ?3,
+SET handoff_next_check_at = ?1 + ?5,
     row_version = row_version + 1
 WHERE id IN (
     SELECT id
@@ -17,4 +17,4 @@ RETURNING id,
           ?1 - accepted_at,
           attempts,
           operator_replay_grants,
-          coalesce(first_attempt_at <= ?1 - ?4, 1)
+          coalesce({{replay_window_closed}}, 1)

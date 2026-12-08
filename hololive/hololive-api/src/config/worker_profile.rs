@@ -4,7 +4,7 @@ use std::time::Duration;
 use envutil::Env;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{join_worker_profile_problems, positive_value_problems};
-use iris_client::REPLY_ADMISSION_RETENTION;
+use iris_client::{REPLY_ADMISSION_RETENTION, REPLY_AUTOMATIC_REPLAY_HORIZON};
 use serde::{Deserialize, Serialize};
 use workercontract::{
     CapacityMode, DurationMode, Identity, LoadedProfile, WorkerProfile, WorkerShape, shape_problems,
@@ -224,6 +224,13 @@ fn check_bot_durable_budgets(
     if w.terminal_retention_ms <= admission_ms {
         problems.push(
             "bot_webhook_inbox terminal retention must exceed Iris reply admission retention"
+                .to_owned(),
+        );
+    }
+    let horizon_ms = i64::try_from(REPLY_AUTOMATIC_REPLAY_HORIZON.as_millis()).unwrap_or(i64::MAX);
+    if r.automatic_replay_horizon_ms > horizon_ms {
+        problems.push(
+            "bot_reply_outbox automatic replay horizon must not exceed the Iris reply replay horizon"
                 .to_owned(),
         );
     }

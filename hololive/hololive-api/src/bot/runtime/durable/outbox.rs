@@ -108,7 +108,11 @@ async fn settle_claim<B: Send + Sync, I: Send + Sync>(
     }
     let (status, reason, attempt_outcome) = classify_dispatch_failure(
         target.claim.attempts,
-        state.config.outbox_max_attempts.get(),
+        state
+            .config
+            .outbox_max_attempts
+            .get()
+            .saturating_add(target.claim.operator_replay_grants),
         &result,
     );
     let retry_after = retry_delay(

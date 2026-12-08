@@ -250,6 +250,33 @@ fn api_worker_profile_fixture_and_boundary_checks() {
 }
 
 #[test]
+fn api_worker_profile_rejects_an_automatic_replay_horizon_past_iris_dedup() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let horizon = i64::try_from(iris_client::REPLY_AUTOMATIC_REPLAY_HORIZON.as_millis())
+        .expect("horizon fits");
+    for (value, valid) in [(horizon, true), (horizon + 1, false)] {
+        let path = write_mutated_profile(&dir, |doc| {
+            doc["workers"][WORKER_BOT_REPLY_OUTBOX]["settings"]["automatic_replay_horizon_ms"] =
+                serde_json::json!(value);
+        });
+        let env = Env::from_pairs([(
+            "STACK_WORKER_PROFILE_FILE",
+            path.to_string_lossy().into_owned(),
+        )]);
+        match load_api_worker_profile(&env) {
+            Ok(_) => assert!(valid, "{value}"),
+            Err(error) => {
+                assert!(!valid, "{value}: {error}");
+                assert!(
+                    error.to_string().contains("automatic replay horizon"),
+                    "{error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn youtube_plane_negative_and_production_retention_validation() {
     let neg_env = Env::from_pairs([("YOUTUBE_PLANE_RETENTION_QUEUE_PROCESSED_DAYS", "-1")]);
     assert!(load_youtube_plane_config(&neg_env).is_err());

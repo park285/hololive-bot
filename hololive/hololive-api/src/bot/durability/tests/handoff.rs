@@ -115,7 +115,7 @@ async fn concurrent_handoff_claims_are_disjoint_and_soft_claimed() {
         (
             second.iris_request_id.as_str(),
             second.attempts,
-            second.replay_horizon_expired
+            second.replay_window_closed
         ),
         ("iris-second", 1, false)
     );
