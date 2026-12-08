@@ -1,10 +1,9 @@
 use std::time::{Duration, SystemTime};
 
-use redis::Script;
 use redis::aio::ConnectionManager;
 
 use super::window::ttl_seconds;
-use super::{Error, Valkey, command, unix_millis};
+use super::{Error, Valkey, command, eval, unix_millis};
 
 const ADMIT: &str = include_str!("scripts/dual_sliding_window.lua");
 const OPERATION: &str = "dual sliding window";
@@ -27,7 +26,6 @@ pub struct DualWindowRequest<'a> {
 
 pub struct DualSlidingWindow {
     connection: ConnectionManager,
-    admit: Script,
     prefix: String,
 }
 
@@ -51,7 +49,6 @@ impl DualSlidingWindow {
         }
         Ok(Self {
             connection: valkey.connection(),
-            admit: Script::new(ADMIT),
             prefix: prefix.to_owned(),
         })
     }
@@ -68,17 +65,14 @@ impl DualSlidingWindow {
         let valid = self.validate(&request)?;
         let now_ms = unix_millis(now);
         let mut connection = self.connection.clone();
-        let reply: Vec<i64> = self
-            .admit
-            .key(&valid.primary_key)
-            .key(&valid.secondary_key)
+        let reply: Vec<i64> = eval(ADMIT, &[&valid.primary_key, &valid.secondary_key])
             .arg(now_ms)
             .arg(valid.window_ms)
             .arg(valid.primary_limit)
             .arg(valid.secondary_limit)
             .arg(valid.member)
             .arg(valid.ttl_sec)
-            .invoke_async(&mut connection)
+            .query_async(&mut connection)
             .await
             .map_err(command("dual sliding window: evaluate script"))?;
         decision(&reply)

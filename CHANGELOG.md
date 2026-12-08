@@ -49,6 +49,7 @@
   - 형식 검증(`AlarmDispatchClaim`, `SendUnitClaimAtomicity`, `HandoffSettleInjectivity`, `CollectionJobLease`) 봉인·대조와 `ledger::tests::properties` 다중 멤버 프로퍼티 검증을 보강했습니다. Fallback delta: none.
 - **Rust `shared-rs`·`iris-client-rs` 의존을 `crates.io` `0.2.0`으로 전환하고 `gotext`를 제거함:** `Cargo.toml`의 `shared-rs` 9종(`iris-shared-*`)과 `iris-client-rs`를 Git rev 고정 대신 `crates.io` `0.2.0`으로 전환하고 `deny.toml`의 `allow-git` 예외를 제거했습니다. 삭제된 `gotext` 대신 `hololive-process::duration`과 `ryu` 기반 실수 직렬화를 쓰며, `shared-rs` `0.2.0` 네이티브 API(`envutil`, `logging`, `jsonv`, `httputil`, `healthprobe`, `kakaoformat`, `sqlitedb`, `workercontract`, `iris-h3`)와 `iris-client-rs` `0.2.0`에 맞춰 호출부를 정리했습니다. migration이 없습니다. Fallback delta: none.
 
+- **Valkey Lua 스크립트를 `EVAL`로 실행함:** Rust의 Holodex 분산 rate limit·공유 cooldown, 관리자 API IP rate limit, 봇 명령 기록 admission이 redis `Script`(`EVALSHA` 실패 시 `SCRIPT LOAD`)를 써서, `script|load`를 허용하지 않는 운영 Valkey ACL(`+eval +evalsha`)에서 `NoPerm`으로 실패했습니다. 관리자 API는 503을 돌려주고 alarm-worker의 Holodex live 조회가 실패했습니다. 세 스크립트를 `EVAL`로 직접 실행해 ACL을 넓히지 않고, 시험용 Valkey 사용자도 운영처럼 `script` 명령을 막아 같은 실패를 잡게 했습니다. migration이 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.56, hololive-api 1.2.48, hololive-alarm-worker 1.0.20. migration `018`·`019`를 적용합니다. 중앙 hololive-api·hololive-alarm-worker를 대기 migration 적용 창(`--quiesce`, collector a~d 정지, `--resume`)으로 Go에서 Rust로 바꾸고, 이어서 collector와 issuer(`po-broker`)를 중앙 c, seoul b, osaka a, kapu d 순으로 이 릴리스로 교체합니다. `018` 적용 뒤에는 Go image로 되돌리지 않고 fix-forward합니다.
 
 ## r1.2.55 - 2026-12-06

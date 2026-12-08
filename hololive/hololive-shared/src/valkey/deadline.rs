@@ -1,23 +1,20 @@
 use std::time::{Duration, SystemTime};
 
-use redis::Script;
 use redis::aio::ConnectionManager;
 
-use super::{Error, Valkey, command, from_unix_millis, unix_millis};
+use super::{Error, Valkey, command, eval, from_unix_millis, unix_millis};
 use crate::holodex::{CoordinationFuture, SharedState};
 
 const EXTEND: &str = include_str!("scripts/extend_deadline.lua");
 
 pub struct SharedDeadline {
     connection: ConnectionManager,
-    extend: Script,
 }
 
 impl SharedDeadline {
     pub fn new(valkey: &Valkey) -> Self {
         Self {
             connection: valkey.connection(),
-            extend: Script::new(EXTEND),
         }
     }
 
@@ -26,11 +23,10 @@ impl SharedDeadline {
             return Ok(());
         };
         let mut connection = self.connection.clone();
-        self.extend
-            .key(key)
+        eval(EXTEND, &[key])
             .arg(unix_millis(until))
             .arg(ttl)
-            .invoke_async::<i64>(&mut connection)
+            .query_async::<i64>(&mut connection)
             .await
             .map_err(command("extend shared deadline"))?;
         Ok(())
