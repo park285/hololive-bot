@@ -439,3 +439,36 @@ async fn migration_019_contract_revert_and_reapply_pass_on_postgres19() {
         .get(0);
     assert!(reapplied, "expected 019 contract to pass after reapply");
 }
+
+#[tokio::test]
+async fn a_completion_settled_by_a_later_handoff_check_is_still_confirmed() {
+    for failure in [
+        HandoffFailure::Quarantine,
+        HandoffFailure::Exhaust,
+        HandoffFailure::Reissue,
+    ] {
+        let fx = Fixture::new().await;
+        let (operation, frozen) = started(&fx, "video-0001", "base-video-0001").await;
+        let admitted = admission(&frozen);
+        fx.store
+            .complete_sent(&operation, &admitted)
+            .await
+            .expect("complete sent");
+        fx.run(&DUE, &[&"base-video-0001"]).await;
+        let claim = fx
+            .store
+            .claim_handoff_due(8, Duration::from_secs(30))
+            .await
+            .expect("claim due")
+            .remove(0);
+        fx.store
+            .settle_handoff(&claim, failure, REASON)
+            .await
+            .expect("settle");
+
+        fx.store
+            .confirm_sent(&operation, &admitted)
+            .await
+            .unwrap_or_else(|error| panic!("{failure:?}: {error}"));
+    }
+}

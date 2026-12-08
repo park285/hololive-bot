@@ -223,7 +223,7 @@ impl Store {
         &self,
         limit: usize,
         quarantining: &mut Quarantining,
-    ) -> Result<(Vec<i64>, usize), StoreError> {
+    ) -> Result<Vec<i64>, StoreError> {
         let mut lease = self.lease().await?;
         let tx = lease.transaction().await?;
         let rows = tx
@@ -238,7 +238,7 @@ impl Store {
             .await?;
         let Some(candidates) = checked(&rows)? else {
             tx.commit().await.map_err(StoreError::Commit)?;
-            return Ok((Vec::new(), 0));
+            return Ok(Vec::new());
         };
         self.quarantine_changes(&tx, &candidates, quarantining)
             .await?;
@@ -247,18 +247,17 @@ impl Store {
         let at = super::claim::transitioned_at(applied.at).unwrap_or(candidates.at);
         quarantining.record(&tx, at).await?;
         tx.commit().await.map_err(StoreError::Commit)?;
-        let count = quarantining
-            .transitions
-            .iter()
-            .filter(|transition| transition.after.status == DeliveryStatus::Quarantined)
-            .count();
-        Ok((applied.outbox_ids, count))
+        Ok(applied.outbox_ids)
     }
 
     async fn quarantine_attempt(&self, limit: usize) -> Attempted<QuarantineValue> {
         let mut quarantining = Quarantining::default();
         let outcome = self.quarantine_tx(limit, &mut quarantining).await;
-        let count = outcome.as_ref().map_or(0, |(_, count)| *count);
+        let count = quarantining
+            .transitions
+            .iter()
+            .filter(|transition| transition.after.status == DeliveryStatus::Quarantined)
+            .count();
         let report = QuarantineReport {
             result: ApplyResult::applied([]),
             quarantined: count,
@@ -273,7 +272,7 @@ impl Store {
             value: Some((report, keys)),
             transitions: quarantining.transitions,
             rules: Vec::new(),
-            outcome: outcome.map(|(touched, _)| touched),
+            outcome,
         }
     }
 
