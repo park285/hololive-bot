@@ -63,7 +63,7 @@ async fn a_private_bind_directory_left_by_a_crash_is_reused() {
 #[tokio::test]
 async fn a_socket_path_near_the_unix_limit_binds() {
     const TARGET_LEN: usize = 100;
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = tempfile::tempdir_in("/tmp").expect("tempdir");
     let base = dir.path().as_os_str().len();
     let padding = TARGET_LEN - base - "/".len() - "/worker.sock".len();
     let nested = dir.path().join("p".repeat(padding));
