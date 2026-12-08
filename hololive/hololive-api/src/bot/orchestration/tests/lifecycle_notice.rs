@@ -32,7 +32,7 @@ use crate::bot::orchestration::notice_runner::NoticeRunner;
 use crate::bot::orchestration::transport::{NoticeReplySink, OutboxTransport, ReplyOutboxWriter};
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
-    self, Card, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
+    self, Card, CardRequest, Notice, NoticeKind, PublishedSchedule, Row, RowStatus, Settlement,
     Week,
 };
 
@@ -139,8 +139,7 @@ impl ScheduleNoticeRepo for ScriptedNotices {
     fn settle_notice(
         &self,
         _n: &Notice,
-        _s: NoticeStatus,
-        _r: i32,
+        _settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
     }
@@ -195,8 +194,7 @@ impl ScheduleNoticeRepo for StalledNotices {
     fn settle_notice(
         &self,
         _n: &Notice,
-        _s: NoticeStatus,
-        _r: i32,
+        _settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
     }
@@ -265,7 +263,7 @@ impl ReplyOutboxWriter for Arc<FailOnceOutboxWriter> {
     }
 }
 
-type SettledLog = Mutex<Vec<(i64, NoticeStatus, i32)>>;
+type SettledLog = Mutex<Vec<(i64, Settlement)>>;
 
 struct RetryNotices {
     queue: NoticeQueue,
@@ -298,13 +296,12 @@ impl ScheduleNoticeRepo for RetryNotices {
     fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         self.settled
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((notice.id, status, rooms));
+            .push((notice.id, settlement));
         future::ready(Ok(()))
     }
 
@@ -335,10 +332,9 @@ impl ScheduleNoticeRepo for Arc<RetryNotices> {
     fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
-        (**self).settle_notice(notice, status, rooms)
+        (**self).settle_notice(notice, settlement)
     }
 
     fn member_poster_rows(
@@ -547,9 +543,82 @@ async fn schedule_poster_notice_retry_dedupes_sent_room_without_payload_divergen
         .settled
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    assert_eq!(*settled, vec![(42, NoticeStatus::Sent, 2)]);
+    assert_eq!(*settled, vec![(42, Settlement::sent(2, true))]);
     let seeds = cards.seeds.lock().unwrap_or_else(PoisonError::into_inner);
     assert_eq!(*seeds, vec![Some(42), Some(42)]);
+}
+
+#[derive(Default)]
+struct VaryingCards(AtomicUsize);
+
+impl ScheduleCardRenderer for Arc<VaryingCards> {
+    fn render_schedule(
+        &self,
+        _request: ScheduleRequest<'_>,
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+        let version = self.0.fetch_add(1, Ordering::SeqCst);
+        future::ready(Ok(vec![Bytes::from(
+            format!("card-v{version}").into_bytes(),
+        )]))
+    }
+
+    fn render_changes(
+        &self,
+        request: ScheduleRequest<'_>,
+        _post_ids: &[i64],
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+        self.render_schedule(request)
+    }
+}
+
+#[tokio::test]
+async fn a_retry_that_renders_a_different_card_keeps_the_staged_rooms_and_absorbs_nothing() {
+    let (_dir, store, repo) = retry_test_store().await;
+    let writer = Arc::new(FailOnceOutboxWriter {
+        repo: repo.clone(),
+        fail_room: Mutex::new(Some("room-2".to_owned())),
+        outcomes: Mutex::new(Vec::new()),
+    });
+    let (notice, member, card) = sample_changed_notice();
+    let notices = Arc::new(RetryNotices {
+        queue: Mutex::new(VecDeque::from([Ok(Some(notice.clone())), Ok(Some(notice))])),
+        settled: Mutex::new(Vec::new()),
+        changed_posts: vec![77],
+        card,
+    });
+    let notifier = SchedulePosterNotifier::new(NoticeDeps {
+        notices: Arc::clone(&notices),
+        lookup: FixedMember(member),
+        cards: Arc::new(VaryingCards::default()),
+        rooms: StaticRooms(vec!["room-1".to_owned(), "room-2".to_owned()]),
+        sink: NoticeReplySink::new(Arc::new(OutboxTransport::new(
+            Arc::clone(&writer),
+            None::<FakeRoomDir>,
+            false,
+        ))),
+    });
+    assert!(notifier.notify_next().await.is_err());
+    assert!(
+        notifier
+            .notify_next()
+            .await
+            .expect("a retry with a newer card settles")
+    );
+    assert_eq!(repo.ready_snapshot().await.expect("snapshot").depth, 2);
+    store.close().await.expect("close");
+    let outcomes = writer
+        .outcomes
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(
+        outcomes[3],
+        ("room-1".to_owned(), 1, ReplyInsertOutcome::PayloadDiverged)
+    );
+    let settled = notices
+        .settled
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(*settled, vec![(42, Settlement::sent(2, false))]);
 }
 
 struct CountingNotices(AtomicUsize);
@@ -573,8 +642,7 @@ impl ScheduleNoticeRepo for CountingNotices {
     fn settle_notice(
         &self,
         _n: &Notice,
-        _s: NoticeStatus,
-        _r: i32,
+        _settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
     }
@@ -606,10 +674,9 @@ impl ScheduleNoticeRepo for Arc<CountingNotices> {
     fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
-        (**self).settle_notice(notice, status, rooms)
+        (**self).settle_notice(notice, settlement)
     }
 
     fn member_poster_rows(

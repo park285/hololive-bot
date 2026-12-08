@@ -227,7 +227,7 @@ where
         let write = tokio::time::timeout(COMMAND_TIMEOUT, self.writer.record_reply(&entry)).await;
         match write {
             Ok(Ok(ReplyInsertOutcome::Inserted | ReplyInsertOutcome::AlreadyRecorded)) => Ok(()),
-            Ok(Ok(ReplyInsertOutcome::PayloadDiverged)) => Err(SendError::OutcomeUnknown(
+            Ok(Ok(ReplyInsertOutcome::PayloadDiverged)) => Err(SendError::Diverged(
                 "reply staging failed: payload diverged".to_owned(),
             )),
             Ok(Err(error)) => Err(SendError::OutcomeUnknown(format!(

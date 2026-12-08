@@ -31,7 +31,7 @@ use crate::bot::orchestration::transport::{
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
     self, Card, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
-    Week,
+    Settlement, Week,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,13 +142,12 @@ impl ScheduleNoticeRepo for Arc<FixedNoticeRepo> {
     fn settle_notice(
         &self,
         notice: &Notice,
-        status: NoticeStatus,
-        rooms: i32,
+        settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         self.settled
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((notice.id, status, rooms));
+            .push((notice.id, settlement.status, settlement.rooms));
         future::ready(Ok(()))
     }
 
@@ -402,7 +401,7 @@ async fn db_commit_succeeds_then_response_lost_dedupes_with_identical_client_req
 }
 
 #[tokio::test]
-async fn repeated_notice_dedupes_and_payload_divergence_returns_outcome_unknown() {
+async fn repeated_notice_dedupes_and_payload_divergence_stays_outcome_unknown() {
     let dir = tempdir().expect("tempdir");
     let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
     let writer = Arc::new(RecordingWriter::new(repo.clone(), None));
@@ -441,7 +440,8 @@ async fn repeated_notice_dedupes_and_payload_divergence_returns_outcome_unknown(
         })
         .await
         .expect_err("payload divergence must surface OutcomeUnknown");
-    assert!(matches!(err, SendError::OutcomeUnknown(ref m) if m.contains("diverged")));
+    assert!(matches!(err, SendError::Diverged(ref m) if m.contains("diverged")));
+    assert!(err.is_outcome_unknown());
     store.close().await.expect("close");
 }
 

@@ -11,11 +11,13 @@ pub enum SendError {
     Failed(String),
     #[error("iris reply outcome unknown: {0}")]
     OutcomeUnknown(String),
+    #[error("iris reply outcome unknown: {0}")]
+    Diverged(String),
 }
 
 impl SendError {
     pub const fn is_outcome_unknown(&self) -> bool {
-        matches!(self, Self::OutcomeUnknown(_))
+        matches!(self, Self::OutcomeUnknown(_) | Self::Diverged(_))
     }
 }
 

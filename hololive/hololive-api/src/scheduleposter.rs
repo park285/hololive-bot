@@ -31,8 +31,8 @@ pub use types::{
     Image, ImageType, Korean, ManualUpload, MatchResult, Matched, Memo, Notice, NoticeKind,
     NoticeStatus, OfficialStream, PendingRows, Post, PostAnswer, PostDecision, PostKind,
     PostStatus, Poster, PosterPost, PosterSchedule, PublishedSchedule, ReviewCandidate,
-    ReviewRequestReason, ReviewStatus, Reviewer, Row, RowStatus, RowsStatus, Slot, SlotEdit,
-    SlotKey, Step, Summary, Term, ThumbnailCandidate, Week,
+    ReviewRequestReason, ReviewStatus, Reviewer, Row, RowStatus, RowsStatus, Settlement, Slot,
+    SlotEdit, SlotKey, Step, Summary, Term, ThumbnailCandidate, Week,
 };
 
 const STORE_DEADLINE: Duration = Duration::from_secs(10);

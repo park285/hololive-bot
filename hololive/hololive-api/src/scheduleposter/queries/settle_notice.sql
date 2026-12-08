@@ -12,6 +12,7 @@ absorbed_changes AS (
     SET status = $2, rooms = $3, settled_at = now(), lease_until = NULL
     WHERE EXISTS (SELECT 1 FROM primary_notice)
       AND $2 = 'sent'
+      AND $8::boolean
       AND n.id <> $1
       AND n.status = 'pending'
       AND n.kind = 'changed'

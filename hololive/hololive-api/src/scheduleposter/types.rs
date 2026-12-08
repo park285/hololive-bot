@@ -128,6 +128,31 @@ labeled!(NoticeStatus {
     Skipped => "skipped",
 });
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settlement {
+    pub status: NoticeStatus,
+    pub rooms: i32,
+    pub absorb_siblings: bool,
+}
+
+impl Settlement {
+    pub const fn sent(rooms: i32, absorb_siblings: bool) -> Self {
+        Self {
+            status: NoticeStatus::Sent,
+            rooms,
+            absorb_siblings,
+        }
+    }
+
+    pub const fn skipped() -> Self {
+        Self {
+            status: NoticeStatus::Skipped,
+            rooms: 0,
+            absorb_siblings: false,
+        }
+    }
+}
+
 labeled!(ImageType {
     Jpeg => "image/jpeg",
     Png => "image/png",
