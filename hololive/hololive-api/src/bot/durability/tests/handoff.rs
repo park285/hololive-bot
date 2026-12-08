@@ -374,3 +374,48 @@ async fn an_accepted_predecessor_holds_the_room_until_confirmed() {
         .expect("follower");
     assert_eq!(next.client_request_id, follower.client_request_id);
 }
+
+#[tokio::test]
+async fn handoff_judges_a_granted_row_by_the_manual_cutoff() {
+    let fixture = fixture::open().await;
+    let policy = crate::bot::durability::ReplyPolicy::new(nonzero(5), Duration::from_hours(1))
+        .expect("policy");
+    let outbox = ReplyOutboxRepository::new(fixture.store.clone(), policy);
+    for (name, granted) in [("plain", false), ("granted", true)] {
+        let reply = ReplyOutboxEntry {
+            room_id: format!("room-{name}"),
+            ..entry(
+                &format!("message:handoff-{name}"),
+                0,
+                r#"{"body":"answer"}"#,
+            )
+        };
+        outbox.insert(&reply).await.expect("insert");
+        if granted {
+            super::outbox_replay::grant_replay(&fixture, &reply.message_id).await;
+        }
+        let claim = outbox
+            .claim(TOKEN, LEASE)
+            .await
+            .expect("claim")
+            .expect("claimable");
+        accept_claim(&fixture, &outbox, &claim, &format!("iris-{name}")).await;
+    }
+    fixture
+        .exec(
+            "UPDATE bot_reply_outbox SET row_version = row_version + 1, first_attempt_at = ?1",
+            vec![fixture::ago(Duration::from_hours(2)).into()],
+        )
+        .await;
+    advance_checks(&fixture).await;
+    let mut claims = outbox
+        .claim_handoff_due(nonzero(10), Duration::from_mins(1))
+        .await
+        .expect("claim due");
+    claims.sort_by_key(|claim| claim.iris_request_id.clone());
+    let closed: Vec<_> = claims
+        .iter()
+        .map(|claim| (claim.iris_request_id.as_str(), claim.replay_window_closed))
+        .collect();
+    assert_eq!(closed, [("iris-granted", false), ("iris-plain", true)]);
+}

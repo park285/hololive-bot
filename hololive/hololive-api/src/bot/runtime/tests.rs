@@ -50,6 +50,8 @@ use crate::config::WebhookConfig;
 
 const WEBHOOK_TOKEN: &str = "secret-webhook-token";
 
+mod outbox_grants;
+
 fn temp_store_path(dir: &TempDir) -> std::path::PathBuf {
     dir.path().join("durable").join("bot.sqlite")
 }
