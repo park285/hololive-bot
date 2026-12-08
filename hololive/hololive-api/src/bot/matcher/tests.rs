@@ -180,7 +180,6 @@ fn member_profile_reports_ambiguity_without_org() {
         Lookup::Ambiguous(_) | Lookup::NotFound => None,
     };
     assert_eq!(id("Sakura Miko (Indie)"), Some(2));
-    assert_eq!(id("Sakura Miko (VSpo)"), Some(1));
     assert_eq!(id("Sakura Miko (Hololive)"), Some(1));
     assert_eq!(id("미코"), Some(1));
     assert_eq!(id("없는 이름"), None);
@@ -188,6 +187,20 @@ fn member_profile_reports_ambiguity_without_org() {
         panic!("expected japanese-only member");
     };
     assert_eq!(japanese.name, "かなた");
+}
+
+#[test]
+fn an_explicit_org_limits_every_fallback() {
+    let snapshot = search_roster();
+    let id = |query| match member_profile(&snapshot, query) {
+        Lookup::Found(member) => Some(member.id),
+        Lookup::Ambiguous(_) | Lookup::NotFound => None,
+    };
+    assert_eq!(id("Sakura Miko (VSpo)"), None);
+    assert_eq!(id("미코 (Hololive)"), Some(1));
+    assert_eq!(id("미코 (Independents)"), None);
+    assert_eq!(id("공유"), Some(4));
+    assert_eq!(id("공유 (VSpo)"), Some(3));
 }
 
 #[test]
