@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::changes::ChangesLoop;
 use super::config::{Config, Target};
 use super::judge::Judge;
-use super::metrics::Metrics;
+use super::metrics::{Metrics, XPage};
 use super::models::Models;
 use super::retry::{Policy, TRANSLATION};
 use super::rows::RowsLoop;
@@ -164,6 +164,7 @@ impl Service {
         let (trigger, requests) = mpsc::channel(1);
         let judge = decisions.map(|client| Judge::new(client, vertex.clone()));
         let models = Models::new(vertex, config.translation.rows.clone());
+        let metrics = Arc::new(Metrics::new(&config.targets));
         Self {
             shared: Shared {
                 config,
@@ -172,7 +173,7 @@ impl Service {
                 models,
                 judge,
                 members,
-                metrics: Arc::new(Metrics::default()),
+                metrics,
                 clock: Arc::new(OffsetDateTime::now_utc),
                 retry: TRANSLATION,
             },
@@ -447,6 +448,21 @@ impl Shared {
         Ok(())
     }
 
+    pub(super) async fn statuses(
+        &self,
+        target: &Target,
+        cursor: &str,
+    ) -> Result<StatusPage, SourceError> {
+        let page = self.sources.statuses(&target.x_user_id, cursor).await;
+        let result = if page.is_ok() {
+            XPage::Succeeded
+        } else {
+            XPage::Failed
+        };
+        self.metrics.x_page(&target.channel_id, result);
+        page
+    }
+
     async fn collect_target(
         &self,
         target: &Target,
@@ -456,7 +472,7 @@ impl Shared {
         let mut candidates = Vec::new();
         let mut cursor = String::new();
         for _ in 0..MAX_PAGES {
-            let page = match self.sources.statuses(&target.x_user_id, &cursor).await {
+            let page = match self.statuses(target, &cursor).await {
                 Ok(page) => page,
                 Err(error) => return (candidates, Some(error)),
             };

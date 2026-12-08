@@ -82,6 +82,38 @@ async fn a_relevant_post_is_matched_and_its_changes_recorded() {
         ),
         "{metrics}"
     );
+    assert!(
+        counted(
+            &metrics,
+            r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded"} 1"#
+        ),
+        "{metrics}"
+    );
+}
+
+#[tokio::test]
+async fn a_failing_timeline_page_still_completes_the_cycle_and_is_counted() {
+    let fx = Pipeline::new(true, |seen| {
+        if seen.path().starts_with("/api.fxtwitter.com/") {
+            Reply::json(503, "")
+        } else {
+            Reply::json(404, "")
+        }
+    })
+    .await;
+    fx.publish_rows().await;
+    fx.shared
+        .detect_changes(&mut ChangesLoop::default())
+        .await
+        .expect("cycle");
+    let metrics = fx.metrics();
+    for line in [
+        r#"hololive_schedule_poster_change_cycles_total{result="completed"} 1"#,
+        r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed"} 1"#,
+        r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded"} 0"#,
+    ] {
+        assert!(counted(&metrics, line), "missing {line}\n{metrics}");
+    }
 }
 
 #[tokio::test]

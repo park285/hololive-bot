@@ -77,6 +77,13 @@ async fn collect_reports_a_failing_page_and_keeps_going() {
         fx.texts("SELECT id::text FROM schedule_posters").await,
         [] as [String; 0]
     );
+    let metrics = fx.metrics();
+    assert!(
+        metrics
+            .lines()
+            .any(|got| got == r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed"} 1"#),
+        "{metrics}"
+    );
 }
 
 #[test]
