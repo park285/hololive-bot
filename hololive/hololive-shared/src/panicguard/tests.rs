@@ -54,7 +54,7 @@ fn console() -> LoggingSettings {
 }
 
 #[test]
-fn recovered_panics_are_logged_with_the_go_contract() {
+fn recovered_panics_are_logged_with_guard_panic_and_stack_fields() {
     let _serial = serial();
     let sink = Sink::default();
     let (subscriber, _guard) = Builder::new(&console().config("bot.log"))
@@ -71,7 +71,7 @@ fn recovered_panics_are_logged_with_the_go_contract() {
     );
     let line = sink.text();
     assert!(
-        line.contains("\"msg\":\"background goroutine panic recovered\""),
+        line.contains("\"msg\":\"background task panic recovered\""),
         "{line}"
     );
     assert!(line.contains("\"guard\":\"collector-job\""), "{line}");
@@ -110,14 +110,20 @@ fn futures_are_guarded_across_await_points() {
     );
 }
 
-#[tokio::test]
-async fn blocking_work_returns_its_value_and_reports_its_panic_to_the_caller() {
-    assert_eq!(offload("blocking", || 5).await, Ok(5));
-    let outcome = catch(offload("blocking", || -> u8 { panic!("blocking boom") }))
-        .await
-        .expect("the awaiting task does not panic");
-    let Err(Offloaded::Panicked(recovered)) = outcome else {
-        panic!("blocking panic must be returned: {outcome:?}");
-    };
-    assert_eq!(recovered.panic(), "blocking boom");
+#[test]
+fn blocking_work_returns_its_value_and_reports_its_panic_to_the_caller() {
+    let _serial = serial();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        assert_eq!(offload("blocking", || 5).await, Ok(5));
+        let outcome = catch(offload("blocking", || -> u8 { panic!("blocking boom") }))
+            .await
+            .expect("the awaiting task does not panic");
+        let Err(Offloaded::Panicked(recovered)) = outcome else {
+            panic!("blocking panic must be returned: {outcome:?}");
+        };
+        assert_eq!(recovered.panic(), "blocking boom");
+    });
 }

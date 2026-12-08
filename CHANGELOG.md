@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **Go 흔적이 남은 문구 정리:** `panicguard`가 회복한 백그라운드 패닉의 로그 메시지를 `background goroutine panic recovered`에서 `background task panic recovered`로 바꿨습니다. 이 문구를 조회하는 경보·로그 규칙은 없습니다. 스케줄 포스터 매칭 프롬프트는 날짜가 없는 이동 기록을 Go zero time `0001-01-01` 대신 `unknown day`로 적습니다.
 - **Go 흉내 내부 코드 정리(동작 변화 없음):** `db-migrate` 역할 bootstrap SQL 템플릿의 Go `fmt` 식 `%s`·`%d` 자리표시자와 그것만 쓰던 `Template::with_positional`을 지우고, 저장소의 다른 템플릿과 같은 `{{name}}` 자리표시자로 바꿨습니다. alarm-worker 스케줄러가 0 간격을 1분으로 바꾸던 분기와 0 간격 정렬 분기도 지웠습니다. 설정 로드가 이미 0 간격을 거부하므로 도달할 수 없는 코드였습니다. Go 동작을 근거로 적은 `#[expect]` 사유는 실제 근거로 고쳤습니다.
 - **원격 스크립트 시험의 skip 금지 복원:** Go 시험 시절 원격 `script-tests` job은 예상 밖 skip을 실패로 처리했습니다. Rust 이전 뒤 skip 조건(quadlet 생성기 없음, POSIX ACL 미지원, root 소유 기준 파일 없음)이 메시지만 남기고 통과하던 것을 고쳐, harness의 `skip()`이 `SCRIPTTEST_FORBID_SKIP`가 설정된 환경에서는 실패하게 했고 `ci.yml`이 이 값을 설정합니다. 로컬 실행은 계속 skip을 허용합니다.
 - **스크립트 동작 시험을 Rust로 이전:** 배포·로그·빌드 스크립트 동작 시험(Go 모듈 `scripts/scripttest`)을 Rust 시험 크레이트 `hololive/hololive-scripttest`로 옮겼습니다. 시나리오와 단언은 그대로입니다(Go 시험 169개를 모두 옮김). 새 작업공간 멤버이므로 api·collector·po-sandbox·alarm-worker 이미지 빌드 문맥(`Dockerfile`·`.dockerignore`)에 크레이트 manifest와 `src/`를 넣었습니다. `run-script-tests.sh`는 `cargo test -p hololive-scripttest`를 실행하고 `local-ci.sh`·`script-tests` job은 이 크레이트에 `cargo fmt --check`와 clippy 게이트를 적용합니다. `rust-gate.sh`의 작업공간 시험은 이 크레이트를 제외합니다. 변경 범위 변수는 `LOCAL_CI_GO_SCOPE`에서 `LOCAL_CI_SCRIPTTEST_SCOPE`로 바뀌었습니다.
