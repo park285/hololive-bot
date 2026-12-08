@@ -303,6 +303,15 @@ pub fn fails(label: &str, out: &Output) {
 }
 
 #[track_caller]
+pub fn skip(reason: &str) {
+    assert!(
+        std::env::var_os("SCRIPTTEST_FORBID_SKIP").is_none(),
+        "unexpected skip: {reason}"
+    );
+    eprintln!("skip: {reason}");
+}
+
+#[track_caller]
 pub fn write(path: impl AsRef<Path>, content: impl AsRef<[u8]>) {
     let path = path.as_ref();
     let parent = path.parent().expect("file has a parent");

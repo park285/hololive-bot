@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use hololive_scripttest::{Harness, Output, exists, fails, path, read, size, succeeds};
+use hololive_scripttest::{Harness, Output, exists, fails, path, read, size, skip, succeeds};
 
 use super::fixture::{
     API, API_CANDIDATE, DeployCase, ORIGIN_DENIED, OTHER_REVISION, PAIR_BASELINE, PAIR_CANDIDATE,
@@ -529,7 +529,7 @@ fn deploy_keeps_neutral_mcs_policies() {
 #[test]
 fn quadlet_applies_inherited_overrides() {
     if !has_quadlet() {
-        eprintln!("skip: podman quadlet generator is not installed");
+        skip("podman quadlet generator is not installed");
         return;
     }
     let h = Harness::new();
