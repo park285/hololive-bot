@@ -34,6 +34,10 @@ pub fn parse_name_with_org(input: &str) -> (&str, Option<String>) {
     };
     let name = captures.get(1).map_or("", |name| name.as_str().trim());
     let org = captures.get(2).map_or("", |org| org.as_str().trim());
-    let org = if org == "Indie" { "Independents" } else { org };
+    let org = if org.eq_ignore_ascii_case("Indie") {
+        "Independents"
+    } else {
+        org
+    };
     (name, (!org.is_empty()).then(|| org.to_owned()))
 }
