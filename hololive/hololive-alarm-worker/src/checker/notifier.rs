@@ -17,9 +17,9 @@ use crate::ledger::{Delivery, Notification, Publication, PublishOutcome};
 mod tests;
 
 const PREPARE_CONCURRENCY: usize = 8;
-const MAX_ROOM_BYTES: usize = 100;
-const MAX_STREAM_BYTES: usize = 64;
-const MAX_CHANNEL_BYTES: usize = 64;
+const MAX_ROOM_CHARS: usize = 100;
+const MAX_STREAM_CHARS: usize = 64;
+const MAX_CHANNEL_CHARS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SendResult {
@@ -158,20 +158,20 @@ fn identifier(field: &'static str, value: &str, limit: usize) -> Result<(), Erro
     if value.trim() != value {
         return Err(identity(field, "has surrounding whitespace"));
     }
-    if value.len() > limit {
+    if value.chars().count() > limit {
         return Err(identity(field, "is too long"));
     }
     Ok(())
 }
 
 fn validate(notification: &Notification) -> Result<(), Error> {
-    identifier("room id", &notification.room_id, MAX_ROOM_BYTES)?;
+    identifier("room id", &notification.room_id, MAX_ROOM_CHARS)?;
     let broadcast = &notification.broadcast;
     let stream = broadcast
         .stream
         .as_ref()
         .ok_or(identity("stream", "is nil"))?;
-    identifier("stream id", &stream.id, MAX_STREAM_BYTES)?;
+    identifier("stream id", &stream.id, MAX_STREAM_CHARS)?;
     let candidates = [
         broadcast
             .channel
@@ -189,7 +189,7 @@ fn validate(notification: &Notification) -> Result<(), Error> {
             resolved = candidate;
         }
     }
-    identifier("channel id", resolved, MAX_CHANNEL_BYTES)
+    identifier("channel id", resolved, MAX_CHANNEL_CHARS)
 }
 
 fn pair_keys(resolved: &Resolved, policy: &Policy) -> (String, String) {

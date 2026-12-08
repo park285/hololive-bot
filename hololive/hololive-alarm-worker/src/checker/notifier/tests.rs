@@ -234,6 +234,8 @@ fn validation_rejects_disagreeing_and_oversized_identities() {
     assert_eq!(problem(&item), Some(("channel ids", "disagree")));
     let long = notification(&"r".repeat(101), upcoming("v1", at(START)), 5);
     assert_eq!(problem(&long), Some(("room id", "is too long")));
+    let hangul = notification(&"방".repeat(100), upcoming("v1", at(START)), 5);
+    assert_eq!(problem(&hangul), None);
     let mut padded = notification("room-a", upcoming("v1", at(START)), 5);
     if let Some(stream) = padded.broadcast.stream.as_mut() {
         stream.id = " v1".to_owned();
