@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, io};
 
 use minijinja::syntax::SyntaxConfig;
 use minijinja::{AutoEscape, Environment, ErrorKind, UndefinedBehavior, Value};
@@ -27,6 +27,8 @@ pub enum Invalid {
     Unresolved(#[source] minijinja::Error),
     #[error("template exceeds its render budget on sample data: {0}")]
     Budget(#[source] RenderError),
+    #[error("template fails on sample data: {0}")]
+    Render(#[source] minijinja::Error),
 }
 
 #[derive(Debug, Error)]
@@ -59,17 +61,21 @@ impl Compiled {
     }
 
     pub(super) fn render(&self, context: &Value) -> Result<String, RenderError> {
-        let output = self
+        let mut output = Bounded::default();
+        let rendered = self
             .env
             .get_template(NAME)
-            .and_then(|template| template.render(context))
-            .map_err(RenderError::Engine)?;
-        if output.len() > OUTPUT_LIMIT {
-            return Err(RenderError::OutputTooLarge {
-                bytes: output.len(),
-            });
+            .and_then(|template| template.render_captured_to(context, &mut output).map(drop));
+        if let Some(bytes) = output.overflow {
+            return Err(RenderError::OutputTooLarge { bytes });
         }
-        Ok(output)
+        rendered.map_err(RenderError::Engine)?;
+        String::from_utf8(output.bytes).map_err(|_| {
+            RenderError::Engine(minijinja::Error::new(
+                ErrorKind::WriteFailure,
+                "template output is not UTF-8",
+            ))
+        })
     }
 
     fn unknown_variable(&self, context: &Value) -> Option<String> {
@@ -82,6 +88,28 @@ impl Compiled {
                     .get_attr(name)
                     .is_ok_and(|value| value.is_undefined())
         })
+    }
+}
+
+#[derive(Default)]
+struct Bounded {
+    bytes: Vec<u8>,
+    overflow: Option<usize>,
+}
+
+impl io::Write for Bounded {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+        let attempted = self.bytes.len().saturating_add(chunk.len());
+        if attempted > OUTPUT_LIMIT {
+            self.overflow = Some(attempted);
+            return Err(io::Error::other("template output limit reached"));
+        }
+        self.bytes.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -114,7 +142,8 @@ pub fn validate(key: TemplateKey, body: &str) -> Result<(), Invalid> {
             Err(RenderError::Engine(error)) if error.kind() == ErrorKind::OutOfFuel => {
                 return Err(Invalid::Budget(RenderError::Engine(error)));
             }
-            _ => {}
+            Err(RenderError::Engine(error)) => return Err(Invalid::Render(error)),
+            Ok(_) => {}
         }
     }
     Ok(())
