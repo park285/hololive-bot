@@ -222,7 +222,7 @@ fn an_unmarked_fence_loss_during_release_is_counted_against_collect() {
     assert_eq!(fence_lost_phase(&clean), None);
 }
 
-fn lifecycle_attempts() -> [AttemptCase; 6] {
+fn lifecycle_attempts() -> [AttemptCase; 4] {
     [
         (
             run(
@@ -244,6 +244,24 @@ fn lifecycle_attempts() -> [AttemptCase; 6] {
         ),
         (
             run(
+                RunOutcome::ReleasedAfterParentCancel,
+                Joined::Returned(Ok(())),
+                None,
+                None,
+            ),
+            Attempt::Canceled,
+        ),
+        (
+            run(RunOutcome::CleanupTimedOut, Joined::TimedOut, None, None),
+            Attempt::Timeout,
+        ),
+    ]
+}
+
+fn supersession_attempts() -> [AttemptCase; 2] {
+    [
+        (
+            run(
                 RunOutcome::CallbackCompleted,
                 Joined::Returned(Ok(())),
                 Some(joblease::Error::Revoked(Revoked::ProjectionStale)),
@@ -262,19 +280,6 @@ fn lifecycle_attempts() -> [AttemptCase; 6] {
                 None,
             ),
             Attempt::Superseded,
-        ),
-        (
-            run(
-                RunOutcome::ReleasedAfterParentCancel,
-                Joined::Returned(Ok(())),
-                None,
-                None,
-            ),
-            Attempt::Canceled,
-        ),
-        (
-            run(RunOutcome::CleanupTimedOut, Joined::TimedOut, None, None),
-            Attempt::Timeout,
         ),
     ]
 }
@@ -314,7 +319,10 @@ fn failure_attempts() -> [AttemptCase; 3] {
 
 #[test]
 fn attempts_are_labelled_by_supersession_then_cause_code() {
-    let cases = lifecycle_attempts().into_iter().chain(failure_attempts());
+    let cases = lifecycle_attempts()
+        .into_iter()
+        .chain(supersession_attempts())
+        .chain(failure_attempts());
     for (index, (result, want)) in cases.enumerate() {
         assert_eq!(attempt(&result), want, "case {index}");
     }
