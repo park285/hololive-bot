@@ -486,12 +486,21 @@ fn build_bot_webhook(input: WebhookBuildInput<'_>) -> Result<Arc<WebhookHandler>
         token: input.config.iris_webhook_token.expose(),
         webhook: input.config.webhook,
         admitter,
-        nonce_store: WebhookNonceStore::new(input.store.clone()),
+        nonce_store: nonce_store(input.store, input.config.webhook.dedup_timeout),
         metrics: input.metrics,
     })
 }
 
 type InboxRepositoryAlias = crate::bot::durability::InboxRepository;
+
+fn nonce_store(store: &Store, budget: Duration) -> WebhookNonceStore {
+    let nonces = WebhookNonceStore::new(store.clone());
+    if budget.is_zero() {
+        nonces
+    } else {
+        nonces.within(budget)
+    }
+}
 
 pub struct BotRuntime {
     plane: BotPlane,

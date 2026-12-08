@@ -61,7 +61,7 @@ impl DurableAdmitter {
                 .map_err(|_| Failure::new("admit webhook: body must be utf-8"))?
                 .to_owned(),
         };
-        match self.inbox.admit(&entry).await {
+        match self.inbox.within(ADMIT_TIMEOUT).admit(&entry).await {
             Ok(result) => {
                 self.totals.record_admission(result);
                 if result == AdmissionResult::Accepted {

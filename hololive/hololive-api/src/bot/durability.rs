@@ -215,6 +215,14 @@ impl Store {
         }
     }
 
+    #[must_use]
+    pub fn within(&self, budget: Duration) -> Self {
+        self.with_write(WriteOptions {
+            priority: Priority::High,
+            deadline: Some(tokio::time::Instant::now() + budget),
+        })
+    }
+
     pub(crate) async fn write<T, F>(&self, apply: F) -> Result<T, WriteError<TxError>>
     where
         F: FnOnce(&Transaction<'_>, i64) -> Result<T, TxError> + Send + 'static,

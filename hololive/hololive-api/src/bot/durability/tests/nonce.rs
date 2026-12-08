@@ -96,3 +96,36 @@ async fn a_priority_nonce_write_runs_before_a_queued_normal_write() {
     );
     assert!(normal.await.expect("task").expect("normal"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_nonce_write_that_misses_its_budget_leaves_no_nonce_behind() {
+    let fixture = fixture::open().await;
+    for (budgeted, stored) in [(false, true), (true, false)] {
+        let key = format!("late-{budgeted}");
+        let (release, holder) = fixture::hold_writer(&fixture.store).await;
+        let nonces = WebhookNonceStore::new(fixture.store.clone());
+        let nonces = if budgeted {
+            nonces.within(Duration::from_millis(100))
+        } else {
+            nonces
+        };
+        let caller = nonces.clone();
+        let probe = key.clone();
+        let late = tokio::spawn(async move {
+            caller
+                .is_duplicate(&probe, WEBHOOK_NONCE_REPLAY_WINDOW)
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        release.send(()).expect("release the writer");
+        holder.await.expect("holder task");
+        let first = late.await.expect("task");
+        assert_eq!(first.is_err(), budgeted, "{first:?}");
+
+        let again = WebhookNonceStore::new(fixture.store.clone())
+            .is_duplicate(&key, WEBHOOK_NONCE_REPLAY_WINDOW)
+            .await
+            .expect("check");
+        assert_eq!(again, stored, "budgeted={budgeted}");
+    }
+}
