@@ -26,7 +26,10 @@ mod tests;
 pub const SCOPE: &str = "https://www.googleapis.com/auth/cloud-platform";
 const CREDENTIALS_ENV: &str = "GOOGLE_APPLICATION_CREDENTIALS";
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
-const TOKEN_HOST: &str = "oauth2.googleapis.com";
+const TOKEN_ENDPOINTS: [(&str, &str); 2] = [
+    ("oauth2.googleapis.com", "/token"),
+    ("accounts.google.com", "/o/oauth2/token"),
+];
 const SERVICE_ACCOUNT: &str = "service_account";
 const GRANT_TYPE: &str = "urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer";
 const EARLY_EXPIRY: Duration = Duration::from_secs(225);
@@ -51,7 +54,7 @@ pub enum AdcError {
     MissingField(&'static str),
     #[error("application default credentials hold an invalid private key")]
     InvalidKey,
-    #[error("application default credentials token_uri must use https://oauth2.googleapis.com")]
+    #[error("application default credentials token_uri must be a Google OAuth token endpoint")]
     UntrustedTokenUri,
     #[error("sign token assertion")]
     Sign,
@@ -304,7 +307,11 @@ impl fmt::Debug for AccessToken {
 fn trusted_token_uri(raw: &str) -> bool {
     reqwest::Url::parse(raw).is_ok_and(|url| {
         url.scheme() == "https"
-            && url.host_str() == Some(TOKEN_HOST)
+            && TOKEN_ENDPOINTS
+                .iter()
+                .any(|&(host, path)| url.host_str() == Some(host) && url.path() == path)
+            && url.query().is_none()
+            && url.fragment().is_none()
             && url.username().is_empty()
             && url.password().is_none()
             && url.port_or_known_default() == Some(443)

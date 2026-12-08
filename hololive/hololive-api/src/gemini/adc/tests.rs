@@ -294,6 +294,9 @@ fn production_token_source_only_posts_to_google_oauth_over_https() {
         "http://oauth2.googleapis.com/token",
         "https://user@oauth2.googleapis.com/token",
         "https://oauth2.googleapis.com:8443/token",
+        "https://oauth2.googleapis.com/other",
+        "https://oauth2.googleapis.com/token?x=1",
+        "https://accounts.google.com/token",
         "not a url",
     ] {
         let fx = fixture(uri);
@@ -307,6 +310,7 @@ fn production_token_source_only_posts_to_google_oauth_over_https() {
         "",
         "https://oauth2.googleapis.com/token",
         "https://oauth2.googleapis.com:443/token",
+        "https://accounts.google.com/o/oauth2/token",
     ] {
         let fx = fixture(uri);
         let account = ServiceAccount::from_json(&fx.json).expect("account");
