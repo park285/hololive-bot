@@ -5,6 +5,18 @@
 대상 런타임: `hololive-alarm-worker`
 상태: 확정된 결정 기록. replica 판단의 기준 문서.
 
+2026-12 Rust 전환 뒤에도 결정(replica=1 유지)과 아래 게이트 목록은 그대로입니다. 본문의 근거 경로, 테스트 이름, CI 스크립트는 2026-07-30 Go 구현 기준이며, replica>1을 다시 검토할 때 각 게이트를 Rust 구현에서 다시 확인합니다. 현재 대응 위치는 다음과 같습니다.
+
+| 결정 당시(Go) | 현재(Rust) |
+|---|---|
+| `workerruntime/runtime_alarm_worker.go`, `egress/lease.go` | `hololive/hololive-alarm-worker/src/runtime/{app,runners,egress,workers}.rs` |
+| `config/ownership.go`, `hololive-shared/pkg/config/runtimepolicy/roles.go` | `hololive/hololive-shared/src/runtimepolicy.rs` |
+| `dispatchoutbox/repository_claim.go`, `claim_due.sql` | `hololive/hololive-alarm-worker/src/ledger/claim.rs`, `src/ledger/queries/claim_due.sql` |
+| `dispatch_group.go`의 `assignSendUnits` | `src/ledger/queries/ensure_send_units.sql`, `src/dispatch/runner/group.rs` |
+| `alarm_dispatch_metrics.go` | `src/dispatch/runner/metrics.rs` |
+| `youtubedispatch/store`, `transition_claim_pending.sql` | `src/youtube/{engine,store}.rs`, `src/youtube/queries/transition_claim_pending.sql` |
+| `egress/notificationdelivery`, `outbox_claim_ready.sql` | 없음. #779(2026-11-12, `0ce5030d1`)가 LLM 기능과 함께 지웠으므로 (h) 표의 이 행은 더 이상 게이트가 아닙니다. |
+
 ---
 
 ## 이 문서의 목적

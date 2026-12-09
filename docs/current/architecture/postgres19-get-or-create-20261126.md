@@ -7,7 +7,7 @@
 스키마, 역할 권한, 트랜잭션 경계와 명시적 행 잠금은 추가하거나 변경하지 않는다.
 서버 설정, 관측 데이터 보존 정책, 인덱스와 collector payload 계약은 후속 작업이다.
 
-아래 시험은 2026-11-26 kapu의 `scripts/ci/pre-push-gate.sh` 전체 실행(일회용 PostgreSQL 19, golangci-lint, race 시험)에서 통과했다.
+아래 시험은 2026-11-26 kapu의 `scripts/ci/pre-push-gate.sh` 전체 실행(일회용 PostgreSQL 19 포함)에서 통과했다.
 소스 변경과 검증 설계는 운영 반영을 의미하지 않는다.
 
 ## 줄어드는 데이터베이스 왕복
@@ -42,7 +42,7 @@ runtime의 기존 SELECT·INSERT 권한으로 실행하는 계약을 유지한�
 
 `send_request_insert.sql`은 `base_id` 충돌 때 기존 요청을 같은 문장에서 반환한다.
 반환 열은 `base_id`, `room_id`, `message`, `message_hash`, `route`, `dedupe_keys`, `member_ids`, `generation`이다.
-Go는 `pgxdb.Query`와 `pgx.CollectExactlyOneRow`로 결과를 읽고 기존 `scanFrozenRequest`를 재사용한다.
+alarm-worker는 `youtube/store/send_request.rs`의 `insert_request`에서 그 한 행을 `FrozenRequest::decode`로 읽는다.
 
 호출 입력의 message hash 계산, 저장된 message와 hash의 일치 확인, 요청 간 collision 판정은 유지한다.
 room, route, message hash, member ID 배열과 dedupe key 배열을 비교하며 배열 순서도 기존 계약대로 비교한다.

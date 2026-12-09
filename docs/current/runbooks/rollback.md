@@ -94,8 +94,8 @@ Runtime service names:
 현재 schema·migration ledger·방 이름 정본을 이해하지
 못하는 이전 image는 pair가 있더라도 적용하지 않습니다. helper는 이전 image에
 `io.hololive-bot.outbox-schema="text-file-v1"`과 `io.hololive-bot.notification-template="minijinja-v1"` 라벨이
-모두 없으면 `--check`·`--apply`를 거부합니다. migration 018이 알림 템플릿 본문을 minijinja 문법으로 바꾸므로 Go image는
-이 라벨이 없고, Rust 전환 뒤에는 Go image로 되돌리지 않고 fix-forward합니다. 구 migrator(`hololive-db-migrate.service`) 실행이나
+모두 없으면 `--check`·`--apply`를 거부합니다. migration 018(r1.2.53)이 알림 템플릿 본문을 minijinja 문법으로 바꿨고, 이 라벨은 r1.2.56 image부터
+붙습니다. 라벨이 없는 그 이전 image로는 되돌리지 않고 fix-forward합니다. 구 migrator(`hololive-db-migrate.service`) 실행이나
 정지한 peer unit의 연쇄 기동으로 dependencies를 다시 기동하지 않으며, 실패한 migration은
 소유자의 검증·복구 절차로 처리합니다. 데이터/세션 파괴나 서비스 자동 기동 정책 변경을
 routine rollback에 묶지 않습니다. 호환성이 입증되지 않으면 현재 revision으로 fix-forward합니다.
