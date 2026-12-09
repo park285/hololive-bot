@@ -3,17 +3,10 @@ use std::collections::BTreeSet;
 use super::error::{Checked, reject};
 use crate::rfc3339::Timestamp;
 use crate::sha256::sha256;
-
-const HEX: &[u8; 16] = b"0123456789abcdef";
+use crate::youtube::hex;
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = sha256(bytes);
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        hex.push(char::from(HEX[usize::from(byte >> 4)]));
-        hex.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    hex
+    hex(&sha256(bytes))
 }
 
 pub fn valid_sha256_hex(value: &str) -> bool {

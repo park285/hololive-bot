@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
-use sqlitedb::rusqlite::{self, Connection, Transaction};
+use sqlitedb::rusqlite::{self, Connection, Params, Row, Transaction};
 use sqlitedb::{Attached, Db, DbPath, Migration, Options, Owner, WriteError};
 use time::OffsetDateTime;
 
@@ -52,6 +52,32 @@ const MIGRATION_NAME: &str = "0001_bot_plane.sql";
 const MIGRATION_SQL: &str = include_str!("durability/migrations/0001_bot_plane.sql");
 
 type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+
+const WRITER_STATEMENT_CACHE_CAPACITY: usize = 128;
+
+pub(crate) struct Tx<'a>(&'a Transaction<'a>);
+
+impl Tx<'_> {
+    pub(crate) fn execute<P: Params>(&self, sql: &str, params: P) -> rusqlite::Result<usize> {
+        self.0.prepare_cached(sql)?.execute(params)
+    }
+
+    pub(crate) fn query_row<T, P, F>(&self, sql: &str, params: P, f: F) -> rusqlite::Result<T>
+    where
+        P: Params,
+        F: FnOnce(&Row<'_>) -> rusqlite::Result<T>,
+    {
+        self.0.prepare_cached(sql)?.query_row(params, f)
+    }
+}
+
+impl<'a> std::ops::Deref for Tx<'a> {
+    type Target = Transaction<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadyQueueSnapshot {
@@ -225,13 +251,14 @@ impl Store {
 
     pub(crate) async fn write<T, F>(&self, apply: F) -> Result<T, WriteError<TxError>>
     where
-        F: FnOnce(&Transaction<'_>, i64) -> Result<T, TxError> + Send + 'static,
+        F: FnOnce(&Tx<'_>, i64) -> Result<T, TxError> + Send + 'static,
         T: Send + 'static,
     {
         let clock = Arc::clone(&self.clock);
         self.db
             .write(self.write, move |transaction| {
-                apply(transaction, unix_millis(clock()))
+                transaction.set_prepared_statement_cache_capacity(WRITER_STATEMENT_CACHE_CAPACITY);
+                apply(&Tx(transaction), unix_millis(clock()))
             })
             .await
     }

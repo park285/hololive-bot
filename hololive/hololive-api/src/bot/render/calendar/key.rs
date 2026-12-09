@@ -1,6 +1,6 @@
 use hololive_render::calendar::{PageKind, Theme};
 use hololive_shared::member::{CalendarEntry, Member};
-use hololive_shared::sha256::{Sha256, sha256};
+use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
 
 pub(in crate::bot::render) const CACHE_VERSION: &str = "v9";
@@ -49,21 +49,21 @@ impl CalendarKey {
     }
 }
 
-struct Hasher(Sha256);
+struct Hasher(Vec<u8>);
 
 impl Hasher {
     fn int(&mut self, value: i64) {
         self.0
-            .update(&u64::try_from(value).unwrap_or(0).to_be_bytes());
+            .extend_from_slice(&u64::try_from(value).unwrap_or(0).to_be_bytes());
     }
 
     fn len(&mut self, value: usize) {
-        self.0.update(&(value as u64).to_be_bytes());
+        self.0.extend_from_slice(&(value as u64).to_be_bytes());
     }
 
     fn text(&mut self, value: &str) {
         self.len(value.len());
-        self.0.update(value.as_bytes());
+        self.0.extend_from_slice(value.as_bytes());
     }
 
     fn member(&mut self, member: &Member) {
@@ -85,7 +85,7 @@ pub(in crate::bot::render) fn hash_entries(
     kind: PageKind,
     entries: &[CalendarEntry],
 ) -> String {
-    let mut h = Hasher(Sha256::new());
+    let mut h = Hasher(Vec::new());
     h.int(i64::from(scope.year));
     h.int(i64::from(scope.month));
     h.text(kind.as_str());
@@ -96,7 +96,7 @@ pub(in crate::bot::render) fn hash_entries(
         h.int(i64::from(entry.ordinal));
         h.member(&entry.member);
     }
-    hex(&h.0.finish())
+    hex(&sha256(&h.0))
 }
 
 pub(in crate::bot::render) fn unique_photo_urls(

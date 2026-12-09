@@ -1,6 +1,8 @@
 use std::num::NonZeroU32;
 
-use sqlitedb::rusqlite::{Transaction, params};
+use sqlitedb::rusqlite::params;
+
+use crate::bot::durability::Tx;
 
 use super::super::error::{Changed, Error, Operation, TxError};
 use super::super::sql;
@@ -34,7 +36,7 @@ impl ReplyOutboxRepository {
 }
 
 pub(in super::super) fn expired_candidates(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     now: i64,
     batch: u32,
     policy: ReplyPolicy,
@@ -61,7 +63,7 @@ pub(in super::super) fn expired_candidates(
 }
 
 pub(in super::super) fn apply(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     candidates: &[Candidate],
     policy: ReplyPolicy,
     now: i64,

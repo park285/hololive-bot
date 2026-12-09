@@ -1323,9 +1323,9 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
 name = "iris-client-rs"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b0170d40452724f97538d33f16931dc2ee0cc47c7c3fce8cc599361bd35be22"
+checksum = "aa1cf7577d8efd9ac3f0ac9f9c294f5b7767ba90e1ce1e2ec96d62ee731f02a5"
 dependencies = [
  "aws-lc-rs",
  "base64ct",
@@ -1408,15 +1408,14 @@ dependencies = [
 
 [[package]]
 name = "iris-shared-httputil"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a1c44003953f24e864497d6f74b32647a341911108100fb28a28a54ee147852"
+checksum = "71ab7b2faca4fdba4db14104093a6275c2fc77f2623b13c086943730635a0bb7"
 dependencies = [
  "aws-lc-rs",
  "bytes",
  "http-body",
  "http-body-util",
- "subtle",
  "thiserror",
 ]
 
@@ -1441,9 +1440,9 @@ dependencies = [
 
 [[package]]
 name = "iris-shared-logging"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3db203355249d9b61165f7a07b26201aa044bfdf528ee5e3b523427b15aec984"
+checksum = "e00e4f8485294262dd21039c035212c4dac1511360a472db272d44b8da621bc0"
 dependencies = [
  "bytes",
  "flate2",
