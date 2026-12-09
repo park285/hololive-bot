@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **공유 라이브러리 버전 상향:** `iris-client-rs` 0.3.1(웹훅 서명 검증과 서명 헤더 복사 축소), `iris-shared-logging` 0.2.2(로그 필드 병합 복사 축소), `iris-shared-httputil` 0.2.1(aws-lc-rs 상수 시간 비교)로 올렸습니다. Fallback delta: none.
 - **durability 쓰기 SQL 컴파일 재사용과 hex 변환 통일:** `bot/durability.rs`의 쓰기 트랜잭션이 `execute`·`query_row`를 연결의 prepared statement cache로 실행해, inbox claim·settle, reply outbox claim·handoff 같은 SQL을 호출마다 다시 컴파일하지 않습니다. 쓰기 SQL이 60개 남짓이라 기본 캐시 용량 16에서는 캐시가 계속 밀려날 수 있으므로(chat-bot-rs 스키마에서 용량이 모자라면 캐시를 쓰지 않을 때보다 느려지는 것을 쟀고, hololive 스키마로는 재지 않음) 쓰기 연결의 용량을 128로 잡습니다. 바이트마다 `write!`로 포맷하던 hex 변환 사본(alarm-worker `dispatch`·`ledger`, `privacylog`)은 `hololive_shared::youtube::hex`·`push_hex`의 표 조회 구현 하나로 합쳤고, 출력 문자열은 같습니다. 캘린더 캐시 키(`render/calendar/key.rs`)는 항목·멤버 필드마다 SHA-256에 조각을 넣던 방식 대신 같은 바이트를 버퍼에 모아 한 번 해시하며, 키 값은 같습니다. Fallback delta: none.
 
 ## r1.2.57 - 2026-12-09
