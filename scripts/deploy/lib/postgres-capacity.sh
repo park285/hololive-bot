@@ -227,7 +227,7 @@ postgres_capacity_effective_env() {
 }
 
 postgres_writer_assert_sql() {
-    local role result sql
+    local role result sql trust_root="$2"
     case "$1" in
         hololive-api) role=hololive_runtime ;;
         hololive-alarm-worker) role=hololive_alarm_worker ;;
@@ -246,10 +246,14 @@ SELECT current_database() = 'hololive' AND current_user = :'role' AND session_us
 ROLLBACK;
 SQL
 )"
-    result="$(printf '%s\n' "$sql" | podman exec -i holo-postgres timeout -k 2 38 sh -ec '
+    result="$(printf '%s\n' "$sql" | PG_WRITER_TRUST_ROOT="$(<"$trust_root")" \
+        podman exec -i --env PG_WRITER_TRUST_ROOT holo-postgres timeout -k 2 38 sh -ec '
         unset PGSERVICE PGSERVICEFILE PGHOSTADDR PGOPTIONS
+        root="$(mktemp)"
+        trap "rm -f -- \"\$root\"" EXIT
+        printf "%s\n" "$PG_WRITER_TRUST_ROOT" >"$root"
         export PGHOST=holo-postgres PGPORT=5432 PGDATABASE=hololive PGUSER="$1"
-        export PGSSLMODE=verify-full PGSSLROOTCERT=/run/hololive-bot/certs/postgres-ca.pem
+        export PGSSLMODE=verify-full PGSSLROOTCERT="$root"
         export PGGSSENCMODE=disable PGREQUIREAUTH=scram-sha-256 PGCONNECT_TIMEOUT=5
         export PGAPPNAME=hololive-writer-cutover-check
         case "$PGUSER" in
@@ -257,7 +261,7 @@ SQL
             hololive_alarm_worker) PGPASSWORD="${HOLOLIVE_ALARM_WORKER_PASSWORD:?}" ;;
         esac
         export PGPASSWORD
-        exec psql -XqwAt -v ON_ERROR_STOP=1 -v role="$PGUSER"
+        psql -XqwAt -v ON_ERROR_STOP=1 -v role="$PGUSER"
     ' sh "$role")" && [[ "$result" == t ]] || {
         echo "[pg-writer] direct TLS SQL verification failed for $role; activation refused" >&2
         return 1

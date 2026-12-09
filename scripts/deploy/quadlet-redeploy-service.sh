@@ -697,7 +697,7 @@ assert_infrastructure
 for service in "${services[@]}"; do
   [[ "$mode" != resume ]] || assert_coordinated_hold
   assert_writer_endpoint "$service"
-  postgres_writer_assert_sql "$service"
+  postgres_writer_assert_sql "$service" "$prefix/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem"
 done
 assert_infrastructure
 assert_no_fence_marker
