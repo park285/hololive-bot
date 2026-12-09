@@ -413,9 +413,13 @@ async fn migration_019_contract_revert_and_reapply_pass_on_postgres19() {
     const APPLY_019: &str = include_str!(
         "../../../../../hololive-api/scripts/migrations/019_epoch4_handoff_settlement_proof.sql"
     );
+    const REVERT_020: &str = include_str!(
+        "../../../../../hololive-api/scripts/migrations/revert/020_epoch4_drop_notification_template_go_backup.sql"
+    );
 
     let fx = Fixture::new().await;
     let lease = fx.admin().acquire().await.expect("admin lease");
+    lease.batch_execute(REVERT_020).await.expect("revert 020");
     let before: bool = lease
         .query_one(&CONTRACT_019, &[])
         .await
