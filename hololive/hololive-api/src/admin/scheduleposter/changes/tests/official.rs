@@ -1,0 +1,147 @@
+use std::time::Duration;
+
+use hololive_shared::postgres::{Querier, Statement};
+
+use super::super::ChangesLoop;
+use crate::admin::scheduleposter::tests::pipeline::{Pipeline, model_reply};
+use crate::admin::scheduleposter::tests::server::{Reply, Seen};
+
+const EMPTY_PAGE: &str = r#"{"results":[],"cursor":{"bottom":""}}"#;
+const RELEVANT: &str = r#"{"answers":{"schedule_info":{"noul":0.9},"kind":{"choice":"announce"}},"usage":{"total_input_tokens":12}}"#;
+const ADDED: &str = r#"{"items":[{"row":null,"date":"2026-11-13","start":"21:00","tz":"JST","status":"planned","text":"らでんの部屋","evidence":"Title: らでんの部屋"}]}"#;
+const TRANSLATED: &str = r#"{"rows":[{"index":1,"title_ko":"라덴의 방","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#;
+const POSTS: &str = "SELECT channel_id || '|' || status || '|' || body FROM schedule_poster_posts ORDER BY posted_at, post_id";
+const ENTRY: &str = "Post by the hololive official schedule about a stream this streamer joins: https://www.youtube.com/watch?v=vRadenRoom1\n\nOfficial schedule entry (this streamer is a guest):\nStart: 2026-11-13 21:00 JST\nTitle: らでんの部屋\nChannel: 儒烏風亭らでん\nWith: 儒烏風亭らでん";
+
+fn routed(seen: &Seen) -> Reply {
+    let path = seen.path();
+    if path.starts_with("/api.fxtwitter.com/") {
+        Reply::json(200, EMPTY_PAGE)
+    } else if path == "/v1beta/decisions" {
+        Reply::json(200, RELEVANT)
+    } else if path.contains(":streamGenerateContent") {
+        model_reply(if seen.text().contains("Current schedule rows:") {
+            ADDED
+        } else {
+            TRANSLATED
+        })
+    } else {
+        Reply::json(404, "")
+    }
+}
+
+async fn run(fx: &Pipeline, sql: &'static str) {
+    let lease = fx.db.pool().acquire().await.expect("lease");
+    lease
+        .execute(&Statement::asset(sql), &[])
+        .await
+        .expect("fixture statement");
+}
+
+async fn listed() -> Pipeline {
+    let fx = Pipeline::new(true, routed).await;
+    fx.publish_rows().await;
+    run(
+        &fx,
+        "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
+         ('g1', 'hololive_official', 'o1', 'vRadenRoom1', '', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{宙科そぴあ}'), \
+         ('g2', 'hololive_official', 'o2', 'vMikoGuest1', '', 'みこの部屋', '2026-11-13T13:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{さくらみこ}'), \
+         ('g3', 'hololive_official', 'o3', 'vNextWeek01', '', '来週のコラボ', '2026-11-17T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{宙科そぴあ}'), \
+         ('g4', 'hololive_official', 'o4', 'vEarlier001', '', 'さっきのコラボ', '2026-11-11T10:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{宙科そぴあ}'), \
+         ('g5', 'hololive_official', 'o5', 'vSoloRaden1', '', 'ソロ', '2026-11-13T14:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{}'), \
+         ('g6', 'hololive_official', 'o6', 'vSophiaHost', '', 'そぴあの部屋', '2026-11-14T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{儒烏風亭らでん}')",
+    )
+    .await;
+    run(
+        &fx,
+        "INSERT INTO youtube_live_sessions (video_id, channel_id, status, scheduled_start_time, lifecycle_origin) VALUES \
+         ('vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'UPCOMING', '2026-11-13T12:00:00Z', 'observed'), \
+         ('vSophiaHost', 'UCROQtXcp2loQEmvpe5rhJzQ', 'UPCOMING', '2026-11-14T12:00:00Z', 'observed')",
+    )
+    .await;
+    fx
+}
+
+#[tokio::test]
+async fn an_official_collab_reaches_a_guest_who_posted_nothing() {
+    let fx = listed().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(
+        fx.texts(POSTS).await,
+        [format!("UCROQtXcp2loQEmvpe5rhJzQ|matched|{ENTRY}")]
+    );
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_changes").await,
+        ["added"]
+    );
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(fx.texts(POSTS).await.len(), 1);
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 1);
+    let mut urls = Vec::new();
+    while let Some(notice) = fx
+        .shared
+        .store
+        .claim_notice(Duration::from_secs(60))
+        .await
+        .expect("claim")
+    {
+        urls.push(notice.post_url);
+    }
+    assert!(
+        urls.contains(&Some(
+            "https://www.youtube.com/watch?v=vRadenRoom1".to_owned()
+        )),
+        "{urls:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_guest_added_later_rejudges_the_same_post_without_a_second_change() {
+    let fx = listed().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    run(
+        &fx,
+        "UPDATE youtube_schedule_items SET collabo_talent_names = '{宙科そぴあ,さくらみこ}' WHERE video_id = 'vRadenRoom1'",
+    )
+    .await;
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    let posts = fx.texts(POSTS).await;
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert!(
+        posts[0].ends_with("With: 儒烏風亭らでん, さくらみこ"),
+        "{posts:?}"
+    );
+    assert!(posts[0].contains("|matched|"), "{posts:?}");
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_changes").await,
+        ["added"]
+    );
+    assert_eq!(
+        fx.texts("SELECT count(*)::text FROM schedule_poster_notices WHERE kind = 'changed'")
+            .await,
+        ["1"]
+    );
+}
+
+#[tokio::test]
+async fn a_moved_official_collab_arrives_as_a_new_post() {
+    let fx = listed().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    run(
+        &fx,
+        "UPDATE youtube_live_sessions SET scheduled_start_time = '2026-11-13T13:00:00Z' WHERE video_id = 'vRadenRoom1'",
+    )
+    .await;
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    let posts = fx.texts(POSTS).await;
+    assert_eq!(posts.len(), 2, "{posts:?}");
+    assert!(
+        posts
+            .iter()
+            .any(|post| post.contains("Start: 2026-11-13 22:00 JST")),
+        "{posts:?}"
+    );
+}

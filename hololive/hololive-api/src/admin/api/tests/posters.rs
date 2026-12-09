@@ -23,7 +23,7 @@ pub fn candidate(id: i64, posted_at: OffsetDateTime) -> Candidate {
         id,
         channel_id: CHANNEL.to_owned(),
         x_user_id: "2054825907916054528".to_owned(),
-        post_url: crate::scheduleposter::post_url(id),
+        post_url: crate::scheduleposter::post_url(id, ""),
         image_url: "https://pbs.twimg.com/media/a.jpg?name=orig".to_owned(),
         text_excerpt: "週間スケジュール".to_owned(),
         posted_at,

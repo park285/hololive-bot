@@ -27,7 +27,7 @@ const SEED_ROWS: Statement = Statement::asset(
     "INSERT INTO schedule_poster_rows (poster_id, ordinal, day, start_time, status, source_text, title_ko) VALUES ($1, 1, $2::text::date, '20:00', 'planned', 'Minecraft', '마인크래프트'), ($1, 2, $2::text::date, '23:00', 'planned', 'Talk', '잡담')",
 );
 const SEED_POSTS: Statement = Statement::asset(
-    "INSERT INTO schedule_poster_posts (post_id, channel_id, posted_at, body, status, reason, schedule_info, kind, matched_poster_id, matched_rows_at) VALUES ($1, $6, $7, repeat('あ', 300), 'matched', '', 0.9, 'change', $11, $12), ($2, $6, $8, '昨日の配信ありがとう', 'matched', '', 0.9, 'change', $11, $13), ($3, $6, $9, 'おはよう', 'not_relevant', '', 0.1, 'other', NULL, NULL), ($4, $6, $10, '今日は20時から', 'unjudged', '', NULL, NULL, NULL, NULL), ($5, $6, $14, '前の週の話', 'relevant', '', 0.9, 'change', NULL, NULL)",
+    "INSERT INTO schedule_poster_posts (post_id, channel_id, posted_at, body, status, reason, schedule_info, kind, matched_poster_id, matched_rows_at) VALUES ($1, $6, $7, repeat('あ', 300), 'matched', '', 0.9, 'change', $11, $12), ($2, $6, $8, '昨日の配信ありがとう', 'matched', '', 0.9, 'change', $11, $13), ($3, $6, $9, 'Post by the hololive official schedule about a stream this streamer joins: https://www.youtube.com/watch?v=VCUUUBdtlG4', 'not_relevant', '', 0.1, 'other', NULL, NULL), ($4, $6, $10, '今日は20時から', 'unjudged', '', NULL, NULL, NULL, NULL), ($5, $6, $14, '前の週の話', 'relevant', '', 0.9, 'change', NULL, NULL)",
 );
 const SEED_CHANGES: Statement = Statement::asset(
     "INSERT INTO schedule_poster_changes (post_id, channel_id, item, kind, reason, slot, day, start_time, status, source_text, title_ko) VALUES ($1, $5, 1, 'time_changed', '', 1, $3::text::date, '21:00', NULL, '21時から', NULL), ($1, $5, 2, 'rejected', 'past_time', 2, NULL, NULL, NULL, '', NULL), ($1, $5, 3, 'same', '', NULL, $3::text::date, '25:00', 'planned', '25時もいつも通り', NULL), ($1, $5, 4, 'added', '', NULL, $4::text::date, '', 'off', '明日は休み', '휴방'), ($2, $5, 1, 'cancelled', '', 2, NULL, NULL, 'cancelled', '雑談はなし', NULL)",
@@ -433,7 +433,7 @@ async fn confirm_poster(harness: &Harness, poster_at: OffsetDateTime, week_start
         id: IDS.poster,
         channel_id: CHANNEL.to_owned(),
         x_user_id: "2054825907916054528".to_owned(),
-        post_url: post_url(IDS.poster),
+        post_url: post_url(IDS.poster, ""),
         image_url: "https://pbs.twimg.com/media/b.jpg?name=orig".to_owned(),
         text_excerpt: "週間スケジュール".to_owned(),
         posted_at: poster_at,
@@ -450,7 +450,10 @@ fn excerpt(id: i64) -> String {
     let fixed = [
         (IDS.unjudged, "今日は20時から"),
         (IDS.judge_failed, "配信予定"),
-        (IDS.unrelated, "おはよう"),
+        (
+            IDS.unrelated,
+            "Post by the hololive official schedule about a stream this streamer joins: https://www.youtube.com/watch?v=VCUUUBdtlG4",
+        ),
         (IDS.match_failed, "時間変更"),
         (IDS.stale, "昨日の配信ありがとう"),
     ];
@@ -470,7 +473,7 @@ impl Fixture {
         };
         json!({
             "id": id.to_string(),
-            "postUrl": post_url(id),
+            "postUrl": post_url(id, &excerpt(id)),
             "postedAt": rfc3339(self.posted_at[&id]),
             "textExcerpt": excerpt(id),
             "status": status,

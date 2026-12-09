@@ -11,4 +11,5 @@ WHERE n.id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING n.id, n.kind, n.poster_id, n.channel_id, COALESCE(n.post_id, 0), n.created_at, now(), n.lease_until
+RETURNING n.id, n.kind, n.poster_id, n.channel_id, COALESCE(n.post_id, 0), n.created_at, now(), n.lease_until,
+    COALESCE((SELECT split_part(d.body, E'\n', 1) FROM schedule_poster_posts d WHERE d.post_id = n.post_id AND d.channel_id = n.channel_id), '')

@@ -38,6 +38,9 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
   `postUrl`은 올릴 때 적은 출처 글(2048자 이하, 앞뒤 공백과 제어 문자 없음)이라 주소가 아닐 수 있으며, 이 두 필드의 응답 pattern이 넓어졌습니다. 이 revision은 gateway와 Android 앱을 먼저 배포한 뒤
   hololive-api를 배포합니다. 옛 gateway는 업로드한 포스터가 든 목록을 502로 거절합니다. 철회와 되살리기는 확정본 포스터에만 되고(아니면 409
   `invalid_state`), 되살린 글은 다음 변경 감지 주기에 다시 대응합니다. 상태 조건과 409 `code`는 [admin-api.openapi.json](admin-api.openapi.json)의 schema 설명을 따릅니다.
+- 글 목록의 `postUrl`은 X 글이면 `https://x.com/i/status/<글 ID>`, 공식 일정 출연 글이면 출연하는 방송의
+  `https://www.youtube.com/watch?v=<영상 ID>`입니다. 영상 주소를 받는 gateway와 Android 앱을 먼저 배포한 뒤 이 revision의
+  hololive-api를 배포합니다. 옛 gateway는 공식 일정 출연 글이 든 글 목록을 502로 거절합니다.
 - 포스터 목록(`GET /api/holo/schedule-posters`)은 `status` 하나만 주면 그 상태의 포스터를 만든 시각 내림차순으로 50건까지 돌려줍니다.
   `status=confirmed`에 `weekStart`(JST 날짜)를 더하면 주 범위가 그 날짜부터 7일과 겹치는 확정본을 주 시작일, 채널 ID, id 순으로
   100건까지 돌려줍니다. 다른 상태와 함께 오거나 날짜가 아니거나 다른 query가 있으면 400입니다. `weekStart`를 보내는 gateway와

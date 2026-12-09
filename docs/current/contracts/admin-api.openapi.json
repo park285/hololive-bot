@@ -1644,7 +1644,8 @@
           },
           "postUrl": {
             "type": "string",
-            "pattern": "^https://x\\.com/i/status/[1-9][0-9]{0,18}$"
+            "pattern": "^https://(?:x\\.com/i/status/[1-9][0-9]{0,18}|www\\.youtube\\.com/watch\\?v=[A-Za-z0-9_-]{11})$",
+            "description": "글의 원본 주소입니다. X 글은 https://x.com/i/status/<글 ID>, 공식 일정 출연 글은 출연하는 방송의 https://www.youtube.com/watch?v=<영상 ID>입니다."
           },
           "postedAt": {
             "type": "string",

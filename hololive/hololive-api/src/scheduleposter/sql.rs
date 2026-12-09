@@ -52,6 +52,7 @@ pub(super) const LOCK_UNREVIEWED_CANDIDATE: Statement = asset!("lock_unreviewed_
 pub(super) const MEMO: Statement = asset!("memo");
 pub(super) static NOTICE_CHANGE_POSTS: LazyLock<Statement> =
     filled!("notice_change_posts", "current_change", CURRENT_CHANGE);
+pub(super) const OFFICIAL_GUEST_VIDEOS: Statement = asset!("official_guest_videos");
 pub(super) const OFFICIAL_STREAMS: Statement = asset!("official_streams");
 pub(super) static PENDING_POSTS: LazyLock<Statement> =
     filled!("pending_posts", "post_window", POST_WINDOW);

@@ -1,8 +1,8 @@
 use super::fixture::{date, row, utc, week};
 use crate::scheduleposter::{
-    Change, ChangeKind, Error, ImageType, PublishedSchedule, RowStatus, Week, apply_changes,
-    normalize_day_time, post_url, sniff_image, split_attached_photo, valid_memo, validate_changes,
-    validate_rows,
+    Change, ChangeKind, Error, ImageType, OFFICIAL_POST_HEAD, PublishedSchedule, RowStatus, Week,
+    apply_changes, normalize_day_time, post_url, sniff_image, split_attached_photo, valid_memo,
+    validate_changes, validate_rows, watch_url,
 };
 
 fn change(post_id: i64, kind: ChangeKind, slot: i32) -> Change {
@@ -61,7 +61,29 @@ fn attached_photo_lines_split_off_the_post_body() {
     let spaced = "告知\n\nAttached photo: a b";
     assert_eq!(split(spaced), (spaced.to_owned(), String::new()));
     assert_eq!(split("告知"), ("告知".to_owned(), String::new()));
-    assert_eq!(post_url(42), "https://x.com/i/status/42");
+    assert_eq!(post_url(42, "告知"), "https://x.com/i/status/42");
+}
+
+#[test]
+fn official_posts_link_to_their_video_and_others_to_x() {
+    let official =
+        format!("{OFFICIAL_POST_HEAD}https://www.youtube.com/watch?v=VCUUUBdtlG4\n\nOfficial");
+    assert_eq!(
+        post_url(42, &official),
+        "https://www.youtube.com/watch?v=VCUUUBdtlG4"
+    );
+    for body in [
+        format!("{OFFICIAL_POST_HEAD}https://www.youtube.com/watch?v=short"),
+        format!("{OFFICIAL_POST_HEAD}https://evil.example/watch?v=VCUUUBdtlG4"),
+        format!("x {OFFICIAL_POST_HEAD}https://www.youtube.com/watch?v=VCUUUBdtlG4"),
+    ] {
+        assert_eq!(post_url(42, &body), "https://x.com/i/status/42", "{body}");
+    }
+    assert_eq!(
+        watch_url("VCUUUBdtlG4").as_deref(),
+        Some("https://www.youtube.com/watch?v=VCUUUBdtlG4")
+    );
+    assert_eq!(watch_url("VCUUUBdtl/4"), None);
 }
 
 #[test]

@@ -239,6 +239,11 @@ impl Shared {
             .flat_map(|c| c.posts.iter().cloned())
             .collect();
         posts.extend(state.mentions_for(&target.channel_id));
+        posts.extend(
+            self.official_posts(target, schedule)
+                .await
+                .map_err(|error| Stopped { stage: None, error })?,
+        );
         let stored = if collected.is_some() || !posts.is_empty() {
             self.store
                 .insert_posts(schedule.poster_id, &posts)

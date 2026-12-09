@@ -120,7 +120,7 @@ impl<'a> From<&'a PosterPost> for PostView<'a> {
     fn from(post: &'a PosterPost) -> Self {
         Self {
             id: post.id.to_string(),
-            post_url: scheduleposter::post_url(post.id),
+            post_url: scheduleposter::post_url(post.id, &post.text_excerpt),
             posted_at: timestamp(post.posted_at),
             text_excerpt: &post.text_excerpt,
             status: post.status.as_str(),
