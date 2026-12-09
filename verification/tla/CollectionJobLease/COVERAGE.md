@@ -1,6 +1,6 @@
 # YouTube 수집 작업: 같은 슬롯을 다시 시작해도 되는 때
 
-동기화 커밋: aec246a6b (직전 동기화 bf90a00a3)
+동기화 커밋: 419d09b1e (직전 동기화 aec246a6b)
 
 epoch 4 기준선에서도 `job_key` PK, `fence_epoch`와 슬롯 제약, 만료 전 owner 교체를 막는 트리거가 유지된다. 운영 DB의 행과 epoch을 재초기화하지 않는다. #838과 동일한 tree의 출시 검사에서 정상 모델은 6,890개 생성·2,243개 고유·대기 0·깊이 11이었다. 모델과 lease 전이 SQL이 바뀌지 않아 아래 네 음성 대조의 기존 결과를 재사용했다. Rust 이식(squash `1af1bb8df`)은 같은 SQL 파일을 `include_str!`로 읽고 트랜잭션 경계를 유지하며, `JobLease::release`의 `StoppedCallback` typestate와 `JobLease::complete_lease`의 `VerifiedFence<'tx>` typestate로 콜백 정지 후 반환 및 fence 검증 후 완료 불변식을 컴파일 타임에 강제하고 `joblease/run.rs` `Supervisor`는 콜백 성공 뒤 fence 상실을 `CallbackCompleted`로 분류한다(`runtime/failure.rs`의 `run_cause`는 `CallbackCompleted`를 오류 원인에서 제외한다. 콜백이 오류 없이 끝나 `CallbackCompleted`이면 fence 상실이나 `ProjectionStale`·`TargetDisabled` 갱신 철회가 있어도 `Attempt::Success`이고, 콜백이 끝나지 않은 채 갱신이 철회됐을 때만 `Attempt::Superseded`로 센다. 이 경우들은 `runtime/tests/decision.rs`의 `lifecycle_attempts`와 `supersession_attempts`가 고정한다). 연결 차선과 클라이언트 쪽 결과 분류는 모델 밖이다. `d96554f5c` 기준 정상 모델은 6,890개 생성·2,243개 고유·깊이 11로 통과했고, 아래 네 음성 대조를 모델 복사본에서 다시 돌려 모두 해당 불변식 하나로 종료 12를 확인했다.
 
