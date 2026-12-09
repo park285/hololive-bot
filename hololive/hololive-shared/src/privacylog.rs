@@ -1,7 +1,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use aws_lc_rs::{hmac, rand};
@@ -43,9 +42,7 @@ pub fn pseudonym(value: &str) -> String {
     let digest = hmac::sign(&PSEUDONYM_KEY, trimmed.as_bytes());
     let mut token = String::with_capacity(PSEUDONYM_PREFIX.len() + PSEUDONYM_BYTES * 2);
     token.push_str(PSEUDONYM_PREFIX);
-    for byte in &digest.as_ref()[..PSEUDONYM_BYTES] {
-        write!(token, "{byte:02x}").expect("write to string");
-    }
+    crate::youtube::push_hex(&mut token, &digest.as_ref()[..PSEUDONYM_BYTES]);
     token
 }
 

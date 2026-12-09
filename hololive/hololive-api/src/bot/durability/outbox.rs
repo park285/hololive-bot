@@ -5,7 +5,9 @@ use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
 use sqlitedb::WriteError;
 use sqlitedb::rusqlite::types::Value;
-use sqlitedb::rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
+use sqlitedb::rusqlite::{OptionalExtension, params, params_from_iter};
+
+use crate::bot::durability::Tx;
 
 use super::error::{Error, Invalid, Operation, TxError};
 use super::identity::{self, LAST_ERROR_BYTES};
@@ -310,7 +312,7 @@ fn normalize(entry: &ReplyOutboxEntry) -> Result<Normalized, Invalid> {
 }
 
 fn insert_tx(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     normalized: &Normalized,
     now: i64,
 ) -> Result<ReplyInsertOutcome, TxError> {
@@ -343,7 +345,7 @@ fn insert_tx(
 }
 
 fn claim_tx(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     policy: ReplyPolicy,
     token: &str,
     [now, lease_ms]: [i64; 2],

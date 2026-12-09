@@ -1,9 +1,9 @@
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
+use hololive_shared::contracts::sourceobservation::sha256_hex;
 use hololive_shared::postgres::{self, FromSql, Lease, Pool, Row};
-use hololive_shared::sha256::sha256;
 use serde::Serialize;
 use thiserror::Error;
 
@@ -197,15 +197,6 @@ fn limit(value: u32) -> Result<i32, Error> {
         .ok()
         .filter(|value| *value > 0)
         .ok_or(Error::Invalid(Invalid::Limit))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    sha256(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut text, byte| {
-            write!(text, "{byte:02x}").expect("write to string");
-            text
-        })
 }
 
 fn unique_ids(ids: impl IntoIterator<Item = i64>) -> Result<Vec<i64>, Error> {

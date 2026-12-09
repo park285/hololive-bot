@@ -2,7 +2,9 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use sqlitedb::rusqlite::types::Value;
-use sqlitedb::rusqlite::{self, OptionalExtension, Transaction, params, params_from_iter};
+use sqlitedb::rusqlite::{self, OptionalExtension, params, params_from_iter};
+
+use crate::bot::durability::Tx;
 use time::OffsetDateTime;
 use workercontract::AdmissionResult;
 
@@ -351,7 +353,7 @@ fn normalize(message: &InboxMessage) -> Result<InboxMessage, Invalid> {
     })
 }
 
-fn admit_tx(tx: &Transaction<'_>, message: &InboxMessage, now: i64) -> Result<bool, TxError> {
+fn admit_tx(tx: &Tx<'_>, message: &InboxMessage, now: i64) -> Result<bool, TxError> {
     let inserted = tx.prepare_cached(sql::INBOX_ADMIT)?.execute(params![
         message.message_id,
         message.room_id,
@@ -368,7 +370,7 @@ fn admit_tx(tx: &Transaction<'_>, message: &InboxMessage, now: i64) -> Result<bo
 }
 
 fn reclaim_tx(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     max_attempts: u32,
     batch: u32,
     now: i64,
@@ -404,7 +406,7 @@ fn reclaim_tx(
 }
 
 fn advance_head(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     ordering_key: &str,
     settled_message_id: &str,
     now: i64,

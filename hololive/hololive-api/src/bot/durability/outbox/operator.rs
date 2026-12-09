@@ -1,7 +1,9 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use sqlitedb::rusqlite::{OptionalExtension, Transaction, params};
+use sqlitedb::rusqlite::{OptionalExtension, params};
+
+use crate::bot::durability::Tx;
 use time::OffsetDateTime;
 
 use super::super::error::{Changed, Error, Operation, TxError};
@@ -170,7 +172,7 @@ impl Store {
 }
 
 fn load_target(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     outbox_id: i64,
 ) -> Result<Result<Target, ManualReviewOutcome>, TxError> {
     let target = tx
@@ -189,12 +191,7 @@ fn load_target(
     })
 }
 
-fn grant_tx(
-    tx: &Transaction<'_>,
-    decision: &OperatorDecision,
-    grant: u32,
-    now: i64,
-) -> Result<(), TxError> {
+fn grant_tx(tx: &Tx<'_>, decision: &OperatorDecision, grant: u32, now: i64) -> Result<(), TxError> {
     tx.execute(
         sql::REPLY_OUTBOX_REPLAY_GRANT_AUDIT,
         params![
@@ -216,7 +213,7 @@ fn grant_tx(
 }
 
 fn discard_tx(
-    tx: &Transaction<'_>,
+    tx: &Tx<'_>,
     decision: &OperatorDecision,
     observed: &str,
     now: i64,
