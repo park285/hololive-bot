@@ -227,7 +227,7 @@ sudo podman exec holo-postgres psql -U postgres_admin -d hololive -c \
 
 ### Valkey latency / slowlog
 
-중앙 `valkey-cache`는 unix socket 없이 TLS `16379`만 엽니다. 아래 `operator` 명령은 기존 HA/`standalone-persistent` 단계 전용입니다. 최종 캐시는 이 계정을 배포하지 않으며 관측은 `health`의 `PING`·`INFO`로 제한합니다.
+중앙 `valkey-cache`는 unix socket 없이 TLS `16379`만 엽니다. 아래 `operator` 명령은 기존 HA/`standalone-persistent` 단계 전용입니다. 현재 `aof` 단계는 이 계정을 배포하지 않으며 관측은 `health`의 `PING`·`INFO`로 제한합니다.
 비밀번호는 argv·호스트 process list에 남지 않도록 승인된 호스트 파일을 stdin으로 넘깁니다.
 컨테이너 안의 마운트(`/run/valkey/operator-password`)는 root 0600이어서 컨테이너 사용자 `valkey`도, capability가 없는 컨테이너 root도 읽지 못합니다.
 
