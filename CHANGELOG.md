@@ -7,6 +7,7 @@
 ## 미출시
 
 - **배포 helper의 writer TLS 검사가 후보의 신뢰 루트로 확인함:** `quadlet-redeploy-service.sh`의 `writer-sql` 단계는 holo-postgres 컨테이너에 bind된 `postgres-ca.pem` 사본으로 `verify-full` 접속을 확인했습니다. 단일 파일 bind는 호스트 파일이 원자적으로 교체되어도 이전 inode를 계속 봅니다. 그래서 CA 전환 뒤 재시작하지 않은 holo-postgres가 이전 루트를 보였고, r1.2.57 배포가 `not_activated stage=writer-sql`로 멈췄습니다. 반대로 사본만 새것이고 후보가 bind할 호스트 파일이 틀린 경우에는 검사를 통과한 뒤 후보가 접속하지 못할 수 있었습니다. 이제 helper는 후보 unit이 bind하는 호스트 파일 `/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem`의 내용을 `podman exec --env`로 넘기고, 컨테이너 안 임시 파일로 검증합니다. Fallback delta: none.
+- **DB 풀의 시작 확인이 획득 한도가 아닌 시작 한도를 따름:** `Pool::open`의 시작 ping은 일반 `acquire`를 거쳤습니다. 그래서 `AcquirePolicy`를 둔 풀은 첫 연결 생성까지 `startup_ping_timeout` 대신 획득 한도 안에 끝내야 했습니다. 운영 풀은 두 값이 모두 5초라 동작이 같았지만, 획득 한도가 300ms인 alarm-worker 시험(`youtube::store`의 예약 연결 시험)은 부하 중 첫 연결이 늦어 `dbtest: open session pool … acquire timed out`으로 간헐 실패했습니다. 이제 시작 ping은 획득 한도 없이 `startup_ping_timeout` 안에서 연결을 받고, 그 뒤의 `acquire`·`acquire_control`은 계속 획득 한도를 따릅니다. 예약 연결을 확인하는 alarm-worker 시험 두 곳의 획득 한도는 운영과 같은 5초로 맞췄습니다. 잘못된 lane을 쓰면 여전히 그 한도에서 실패합니다. Fallback delta: none.
 
 ## r1.2.58 - 2026-12-09
 

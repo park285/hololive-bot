@@ -193,7 +193,8 @@ impl Pool {
     }
 
     async fn startup_ping(&self, limit: Duration) -> Result<(), Error> {
-        tokio::time::timeout(limit, self.ping())
+        let ping = async { self.shared.acquire_unbounded().await?.ping().await };
+        tokio::time::timeout(limit, ping)
             .await
             .map_err(|_| Error::StartupPingTimeout)?
     }
@@ -254,6 +255,13 @@ impl Shared {
                 .unwrap_or(Err(Error::AcquireTimeout)),
             None => self.checkout(lane).await,
         };
+        attempt.settle(leased.as_ref().err());
+        leased
+    }
+
+    async fn acquire_unbounded(&self) -> Result<Lease, Error> {
+        let attempt = self.counters.attempt(self.exhausted(Lane::Ordinary));
+        let leased = self.checkout(Lane::Ordinary).await;
         attempt.settle(leased.as_ref().err());
         leased
     }

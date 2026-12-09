@@ -85,7 +85,7 @@ impl Fixture {
         let db = TestDatabase::new().await;
         let policy = AcquirePolicy {
             reserved_conns: 1,
-            timeout: Duration::from_millis(300),
+            timeout: Duration::from_secs(5),
         };
         let pool = db.open_role_pool_with(ROLE, 2, Some(policy)).await;
         let store = Store::new(pool.clone(), config()).expect("store");
