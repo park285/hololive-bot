@@ -6,6 +6,8 @@
 
 ## 미출시
 
+## r1.2.58 - 2026-12-09
+
 - **공유 라이브러리 버전 상향:** `iris-client-rs` 0.3.1(웹훅 서명 검증과 서명 헤더 복사 축소), `iris-shared-logging` 0.2.2(로그 필드 병합 복사 축소), `iris-shared-httputil` 0.2.1(aws-lc-rs 상수 시간 비교)로 올렸습니다. Fallback delta: none.
 - **durability 쓰기 SQL 컴파일 재사용과 hex 변환 통일:** `bot/durability.rs`의 쓰기 트랜잭션이 `execute`·`query_row`를 연결의 prepared statement cache로 실행해, inbox claim·settle, reply outbox claim·handoff 같은 SQL을 호출마다 다시 컴파일하지 않습니다. 쓰기 SQL이 60개 남짓이라 기본 캐시 용량 16에서는 캐시가 계속 밀려날 수 있으므로(chat-bot-rs 스키마에서 용량이 모자라면 캐시를 쓰지 않을 때보다 느려지는 것을 쟀고, hololive 스키마로는 재지 않음) 쓰기 연결의 용량을 128로 잡습니다. 바이트마다 `write!`로 포맷하던 hex 변환 사본(alarm-worker `dispatch`·`ledger`, `privacylog`)은 `hololive_shared::youtube::hex`·`push_hex`의 표 조회 구현 하나로 합쳤고, 출력 문자열은 같습니다. 캘린더 캐시 키(`render/calendar/key.rs`)는 항목·멤버 필드마다 SHA-256에 조각을 넣던 방식 대신 같은 바이트를 버퍼에 모아 한 번 해시하며, 키 값은 같습니다. Fallback delta: none.
 
@@ -83,8 +85,3 @@
 - **Valkey 명령을 운영 ACL 범위로 맞춤:** alarm-worker의 여러 키 읽기(`MGET`)와 알림 기록 hash 갱신(`MULTI`·`PEXPIRE`)이 운영 `hololive-worker` ACL에 없는 명령이어서, 컷오버 뒤 알림 스케줄러 루프가 매분 `NoPerm`으로 실패했습니다. hololive-api의 Holodex 캐시 읽기도 같은 `MGET` 경로를 썼습니다. 여러 키 읽기는 `GET` pipeline으로 바꾸고, hash 갱신은 `HSET`과 `EXPIRE`를 한 `EVAL`로 묶어 원자성을 유지합니다. hash TTL은 초 단위로 올림합니다. 시험용 Valkey 사용자는 운영 `hololive-api`·`hololive-worker` ACL 명령 집합에 시험 확인용 `llen`·`pttl`·`ttl`만 더해 같은 종류의 실패를 잡습니다. migration이 없습니다. Fallback delta: none.
 - **의존성 일괄 갱신:** Cargo `hyper` 1.13.1·`rcgen` 0.14.12와 lock 전이 의존성(`block-buffer` 0.12.2, `simd_cesu8` 1.2.1)으로 올렸습니다. xspaces·youtubejs·po-sandbox 빌드·런타임의 Node 기반 image를 `node:26.14.0-alpine3.25`(alpine 3.24→3.25)로 바꿨습니다. distroless `cc-debian13`, 시험·upstream `postgres:19.0-alpine`·`valkey:9.2.1-alpine3.24` digest는 같은 태그의 최신 빌드로 다시 고정했습니다. npm lockfile(xspaces·po-sandbox·youtubejs)과 `scripts/experiments/mekpark-host/uv.lock`의 전이 의존성도 허용 범위 안 최신으로 올렸습니다. Rust 1.100.1, Go 1.27.4, Node 26.14.0, npm 직접 의존성, GitHub Actions, `cargo-auditable` 0.7.8은 이미 최신이었습니다. 운영 PostgreSQL·Valkey·nginx는 이 릴리스에서 다시 배포하지 않습니다. migration이 없습니다. Fallback delta: none.
 - **릴리스:** 루트 VERSION 1.2.56, hololive-api 1.2.48, hololive-alarm-worker 1.0.20. migration `018`·`019`를 적용합니다. 중앙 hololive-api·hololive-alarm-worker를 대기 migration 적용 창(`--quiesce`, collector a~d 정지, `--resume`)으로 Go에서 Rust로 바꾸고, 이어서 collector와 issuer(`po-broker`)를 중앙 c, seoul b, osaka a, kapu d 순으로 이 릴리스로 교체합니다. `018` 적용 뒤에는 Go image로 되돌리지 않고 fix-forward합니다.
-
-## r1.2.55 - 2026-12-06
-
-- 주간 일정 포스터 두 장이 앞 주의 마지막 날과 뒤 주의 첫날만 공유하면 각각 자동 확정할 수 있도록 수정했습니다.
-- **CI 증분 `push` 취소 방지·경로 필터 보완 및 `kakaoroom`·`gemini`·`valkey` 사후 리뷰 결함 수정:** `ci.yml`(`pull_request` 한정 취소)과 `security.yml`(`cancel-in-progress: false`)에서 연속 `main` push 시 증분 diff로 이전 실행이 취소돼 보안·CI 검증이 누락되지 않게 했고, `ci.yml`의 `hololive-api/scripts/migrations/*` 분기를 전체 Go·Rust·`script_tests`로 넓혔습니다. `security-go.yml`에 `scripts/ci/nilaway-models/**` 경로를 추가하고 `local-ci-packages.sh`에서 `rust-toolchain.toml`이 `collectorartifact` 테스트에 도달하도록 고쳤습니다. `kakaoroom::Catalog`는 배치 리로드 중 `MAX_CACHE_ENTRIES` 초과 시 조회 대상 방이 유실되지 않도록 `remember_batch`를 도입했고, `gemini::key`·`gemini::adc`는 `O_NONBLOCK` 오픈·`dev`/`ino` 일치 검증·사전 용량 할당 및 `Drop` 기반 `zeroize`를 적용했으며, `valkey` 취소 테스트의 비동기 소켓 레이스 제거와 `celebration`·`kakaoroom`·`adc` 경계 테스트를 추가했습니다. migration이 없습니다. Fallback delta: none.
