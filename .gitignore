@@ -22,15 +22,6 @@ secrets/*
 !secrets/.gitkeep
 
 # ============================================
-# Go Build Outputs
-# ============================================
-# hololive-kakao-bot-go 빌드 산출물
-hololive/hololive-kakao-bot-go/bot
-hololive/hololive-kakao-bot-go/fetch_profiles
-hololive/hololive-kakao-bot-go/config.json
-hololive/hololive-collector/collector
-
-# ============================================
 # Rust
 # ============================================
 target/

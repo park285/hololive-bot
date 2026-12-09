@@ -52,7 +52,7 @@ pre-push 전체 모드는 Rust 입력이나 `hololive/`가 바뀌면 게이트�
 | 스크립트 시험 | `scripts/ci/run-script-tests.sh`·`cargo-clippy-gate.py --package hololive-scripttest` | `hololive-scripttest`의 포맷 위반, Clippy 경고, 시험 실패 또는 원격 `script-tests` job의 skip(`SCRIPTTEST_FORBID_SKIP=1`) |
 | Rust 작업공간 | `scripts/ci/rust-gate.sh`·`cargo-clippy-gate.py` | 포맷 위반, Clippy 경고, 시험 실패, 취약점·라이선스·중복 의존성 위반 |
 
-import 위치·심볼 이름만 고정하던 shared-go·notification egress 소유권 검사는 제거했습니다.
+import 위치·심볼 이름만 고정하던 notification egress 소유권 검사는 제거했습니다.
 Rust 모듈 가시성 경계와 실제 발송·저장 동작 시험을 유지하며, 제거한 이름을 찾는 별도 검사는 두지 않습니다.
 SQL 파일 위치·문서 문자열 검사도 두지 않습니다. `render-release-notes.sh`는 gate가 아닌 수동 기록 도구입니다.
 `hololive-scripttest`의 `deployenv` source revision 시험은 checkout·image revision의 실제 판정만 확인하며,

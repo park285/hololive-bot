@@ -53,7 +53,7 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
 
 ## Consumers
 
-- `iris-console` gateway(`internal/hololive`)와 Android 앱
+- `iris-console` Rust gateway(`gateway/src/hololive.rs`, `gateway/src/server/hololive.rs`)와 Android 앱
 
 ## Producer verification
 
@@ -65,7 +65,7 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
 ## Generated copy (iris-console)
 
 console은 고정한 hololive-bot revision의 `docs/current/contracts/admin-api.openapi.json`을 위 범위 operation의
-입력으로 `contracts/hololive/generate_test.go` 생성물을 만듭니다. 생산자 경로 `/api/holo/X`는 console 공개 경로
+입력으로 gateway 시험 `contracts::tests::generated_contracts_follow_openapi_and_producer`를 `IRIS_CONSOLE_CONTRACTS_UPDATE=1`과 `IRIS_CONSOLE_CONTRACTS_PRODUCER_REPO=<hololive-bot checkout>`으로 실행해 `contracts/hololive/generated/` 생성물을 만듭니다. 생산자 경로 `/api/holo/X`는 console 공개 경로
 `/admin/api/holo/X`에 대응합니다. 생산자 schema를 바꾸는 변경은 이 파일과 생산자 시험을 같은 커밋에서 고치고,
 console은 다음 생성에서 그 revision을 고정합니다.
 응답 schema에 `required` 필드를 더한 revision은 hololive-api를 먼저 배포한 뒤 gateway와 Android 앱을 함께 배포합니다.

@@ -52,8 +52,5 @@
 
 ## Active Implementation Plans
 
-- `plans/2026-08-31-youtube-egress-lifecycle-implementation.md` - canonical identity, internal transition store, ledger backfill, writer/cleanup cutover와 검증 순서
-- [상태머신·최소 한 번 처리 로직의 AP 이관 계획](plans/2026-10-19-ap-state-machine-consolidation.md) - Go/SQL 정책 중복, inbox/outbox·lease·재시도·복구, 동기 파생 모델의 단계별 이관안과 검증·승인 경계. #667로 main 병합·운영 적용 완료. [인계 기록](plans/2026-10-19-ap-state-machine-consolidation-handoff.md)에 단계별 검증·운영 적용·남은 위험이 있습니다.
-- [YouTube 수집 경계 정리와 DB 보존 적체 해소 통합 계획](plans/2026-10-25-youtube-collection-and-retention-remediation.md) - collector Go·JS 경계 결함과 DB 보존 적체·보호 이력·인덱스 회수의 단계 순서, 의존, 검증·승인 경계. 세부 근거는 [DB 계획](plans/2026-10-25-db-growth-and-retention-remediation.md)과 [경계 리뷰 기록](../review/2026-10-25-youtube-collector-go-js-boundary-review.md)에 있습니다. 1~3단계 운영 적용, 4~6단계 미실행.
-- [구조·성능·계약 정리와 호환 잔재 fadeout 리팩토링안](plans/2026-11-11-hololive-structure-fadeout-refactor.md) - 정본 문서 정정, 계약 위반 수정, 호출자 없는 호환 경로 삭제, 중복 구현 통합의 실행 WP 60개와 순서·범위 조정, 승인·운영 증거 대기 WP-62~74. 실행 WP 구현과 로컬 검증 완료, 미커밋.
+- [YouTube 수집 경계 정리와 DB 보존 적체 해소 통합 계획](plans/2026-10-25-youtube-collection-and-retention-remediation.md) - collector·YouTube.js helper 경계 결함과 DB 보존 적체·보호 이력·인덱스 회수의 단계 순서, 의존, 검증·승인 경계. 세부 근거는 [DB 계획](plans/2026-10-25-db-growth-and-retention-remediation.md)과 [경계 리뷰 기록](../review/2026-10-25-youtube-collector-go-js-boundary-review.md)에 있습니다. 1~3단계 운영 적용, 4~6단계 미실행.
 - [hololive-api Rust 전환 구현·패키징 및 리뷰 인계](plans/2026-12-08-hololive-api-rust-conversion.md) - H12 보강 및 H13a~H15 Rust 구현·패키징 요약, 모듈 맵, 검증 결과와 컷오버 전 남은 작업.

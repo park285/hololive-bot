@@ -104,52 +104,48 @@ retention 기간, 기존 product grace, provider별 request budget처럼 snapsho
 규범 파일 경계는 다음과 같다.
 
 ```text
-hololive/hololive-shared/pkg/contracts/sourceobservation/
-  envelope.go
-  identity.go
-  coverage.go
-  community_v1.go
-  video_list_v1.go
-  shorts_list_v1.go
-  live_snapshot_v1.go
-  channel_profile_v1.go
-  channel_photo_v1.go
-  schedule_snapshot_v1.go
+hololive/hololive-shared/src/contracts/sourceobservation/
+  envelope.rs
+  canonical.rs
+  coverage.rs
+  community.rs
+  lists.rs
+  live.rs
+  livecheck.rs
+  profile.rs
+  schedule.rs
 
-hololive/hololive-youtube-collector/internal/runtime/sourceobservation/  # collector 발행
-  repository.go
-  repository_publish.go
+hololive/hololive-collector/src/publish/                         # collector 발행
+  publisher.rs
+  repository.rs
   queries/*.sql
 
-hololive/hololive-api/internal/youtube/sourceobservation/                # API 소비
-  repository.go
-  repository_claim.go
-  repository_finalize.go
-  repository_retention.go
+hololive/hololive-api/src/youtube/sourceobservation/             # API 소비
+  claim.rs
+  finalize.rs
+  retention.rs
+  consumer/
   queries/*.sql
 
-hololive/hololive-api/internal/youtube/reconcile/
+hololive/hololive-api/src/youtube/reconcile/
   content/
   live/
   profile/
   photo/
   schedule/
 
-hololive/hololive-api/internal/youtube/community/
+hololive/hololive-api/src/youtube/community/
 
-hololive/hololive-youtube-collector/internal/runtime/
-  collectorruntime/
+hololive/hololive-collector/src/
+  runtime/
   joblease/
   holodexcollector/
   officialcollector/
   youtubejscollector/
 
-hololive/hololive-api/internal/planes/youtube/
-  app/
+hololive/hololive-api/src/youtube/
   runtime/
   targetprojection/
-  processor/
-  health/
 ```
 
 실제 repository에 이미 더 좁은 owning package가 있으면 그 owner를 유지하고 위 이름을 기계적으로 추가하지 않는다. 다만 contract, collector adapter, reconciler, API runtime orchestration의 경계는 섞지 않는다.
@@ -260,7 +256,9 @@ const (
 
 ## 4. Observation envelope v2
 
-### 4.1 Go contract
+### 4.1 Envelope contract
+
+이 절과 아래 절의 코드 블록은 2026-08 결정 당시의 타입 초안이다. 현재 타입과 직렬화 정본은 §2의 Rust 파일(`envelope.rs`, `canonical.rs` 등)과 [`source-observation-canonical-json-v1`](../contracts/source-observation-canonical-json-v1.md)이다.
 
 ```go
 type Completeness string
@@ -320,7 +318,7 @@ type Envelope struct {
 
 `scope_sha256`, `payload_sha256`, `evidence_sha256`과 `observation_key`의 JSON input은 [`source-observation-canonical-json-v1`](../contracts/source-observation-canonical-json-v1.md)을 사용한다. 이 profile은 RFC 8785/JCS 출력과 일치하는 safe-integer strict subset이며 Go `encoding/json`의 map ordering, number spelling 또는 HTML escaping을 identity 계약으로 사용하지 않는다.
 
-language conformance 기준은 `hololive/hololive-shared/pkg/contracts/sourceobservation/testdata/canonical_json_v1.json` 하나다. 허용된 모든 implementation은 fixture의 canonical bytes와 SHA-256을 동일하게 만들고 rejection case를 fail closed해야 한다. profile 변경은 fixture와 source observation contract generation을 함께 version-up한다.
+language conformance 기준은 `hololive/hololive-shared/src/contracts/sourceobservation/canonical/testdata/canonical_json_v1.json` 하나다. 허용된 모든 implementation은 fixture의 canonical bytes와 SHA-256을 동일하게 만들고 rejection case를 fail closed해야 한다. profile 변경은 fixture와 source observation contract generation을 함께 version-up한다.
 
 ### 4.2 필드 의미
 
@@ -791,7 +789,7 @@ type JobLease interface {
 - owner 손실은 fence lost다. 소유는 남고 CURRENT 또는 자신의 membership이 무효면 superseded로 구분해 callback 취소·join 후에만 fenced release한다. join timeout에는 release하지 않는다. 버퍼에 먼저 도착한 callback 결과의 기존 우선순위는 유지한다.
 - lease TTL은 provider request timeout, normalization, DB publish budget보다 커야 한다.
 - renew interval은 TTL의 1/3 이하로 bounded한다.
-- detached renew goroutine을 만들지 않는다. collection run owner가 renew loop를 start/join한다.
+- detached renew task를 만들지 않는다. collection run owner가 renew loop를 start/join한다.
 
 ### 8.4 Publish-time fence predicate
 
@@ -1316,7 +1314,7 @@ func (r *Repository) PublishBatch(
 7. existing identity가 없으면 `INSERTED` 후보, 같은 `evidence_sha256`이면 `DUPLICATE` 후보로 분류한다.
 8. 다른 `evidence_sha256`를 가진 identity는 row 단위로 collision audit에 기록하고 해당 identity의 evidence를 덮어쓰거나 queue에 넣지 않는다.
 9. collision row를 격리한 뒤에도 독립적인 non-collision row는 자체 outcome에 따라 immutable observation을 insert하고 queue에 넣을 수 있으며, 각 row의 checkpoint를 upsert하고 `INSERTED`·`DUPLICATE`·`COLLISION` 결과를 ordinal별로 반환한다.
-10. 하나라도 collision이면 job row에 bounded error code를 기록하고 다음 정상 slot으로 전진한다. known collision은 audit 보존을 위해 Go error로 rollback시키지 않으며, 같은 transaction 안의 독립 row side effect는 함께 commit한다.
+10. 하나라도 collision이면 job row에 bounded error code를 기록하고 다음 정상 slot으로 전진한다. known collision은 audit 보존을 위해 오류로 rollback시키지 않으며, 같은 transaction 안의 독립 row side effect는 함께 commit한다.
 11. collision이 없을 때도 모든 new immutable observation과 queue row를 insert하고 checkpoint를 upsert한다.
 12. job lease를 complete해 `slot_state=IDLE`로 전환하고 owner, lease expiry, retry 시각을 clear한 뒤 `next_due_at = scheduled_for + poll_interval`로 전진시킨다.
 13. commit한다.
@@ -1834,7 +1832,7 @@ Shutdown:
 5. live end finalizer, retention, replay loop를 join
 6. dedicated pool close
 
-worker, ticker, timer, rows, transaction과 connection의 owner가 명확해야 하며 detached goroutine을 남기지 않는다.
+worker, ticker, timer, rows, transaction과 connection의 owner가 명확해야 하며 detached task를 남기지 않는다.
 
 ### 14.3 Health와 readiness
 
@@ -1865,11 +1863,11 @@ Global process readiness를 자동 실패시키지 않고 `degraded`로 노출�
 - `collection_job_kind`는 compile-time emission contract를 가지며, 같은 fetch/due cadence를 공유하는 observation kind만 한 subject bundle로 묶는다. cadence가 다르면 별도 job으로 유지한다.
 - 한 instance의 global job과 YouTube.js worker가 공유하는 total concurrency는 bounded semaphore 하나가 소유한다.
 - provider별 request budget과 total worker limit을 모두 통과해야 외부 호출을 시작한다.
-- local queue는 bounded channel 또는 scheduler-owned bounded set을 사용한다. target 전체를 무제한 goroutine으로 펼치지 않는다.
+- local queue는 bounded channel 또는 scheduler-owned bounded set을 사용한다. target 전체를 무제한 task로 펼치지 않는다.
 - YouTube.js channel 목록에서 `UPCOMING`이지만 기계가독 `scheduled_at`이 없는 고유 video ID만 raw `/player`로 순차 보강한다. 한 channel collection의 상세 조회 후보는 최대 32개이며, 목록이 이미 시각을 제공하거나 상태가 `LIVE`/`ENDED`이면 상세 조회하지 않는다. streams 목록에는 취소 표시가 없어 helper는 `CANCELLED` 행을 만들지 않는다. 앞선 lease 슬롯에서 확인한 예정 시각을 helper가 재사용한 행은 그 슬롯 시각을 `schedule_observed_at`으로 싣는다. 이 값은 generation 3에서만 허용되며, 이번 슬롯보다 앞서고 `LiveScheduleObservationMaxAge` 안에 있어야 한다. reducer는 이 시각으로 일정의 최신 여부를 판정하며, 상태 시계보다 늦게 도착한 앞 슬롯의 UPCOMING 관측도 일정만은 이 비교로 반영한다.
-- Channel RPC는 필수 `kind=live|metadata`로 요청 범위를 지정한다. metadata는 streams/player를 조회하지 않고 live는 about을 조회하지 않는다. Go binary와 helper의 private RPC 변경은 같은 bundle로 교체한다.
-- convergence 구현 동안 collector는 Go로 유지한다. 8개 YouTube.js kind가 실제 활성화된 뒤 helper RPC call 수·latency·CPU 또는 failure amplification이 동일 workload 측정에서 material bottleneck일 때만 TypeScript collector를 검토한다.
-- TypeScript 검토의 선행 조건은 Go와 TypeScript 양쪽이 `source-observation-canonical-json-v1` fixture를 통과하는 것이다. fixture conformance 없이 runtime 언어를 바꾸지 않는다.
+- Channel RPC는 필수 `kind=live|metadata`로 요청 범위를 지정한다. metadata는 streams/player를 조회하지 않고 live는 about을 조회하지 않는다. collector binary와 helper의 private RPC 변경은 같은 bundle로 교체한다.
+- collector는 Rust로 유지한다. 8개 YouTube.js kind가 실제 활성화된 뒤 helper RPC call 수·latency·CPU 또는 failure amplification이 동일 workload 측정에서 material bottleneck일 때만 TypeScript collector를 검토한다.
+- TypeScript 검토의 선행 조건은 Rust와 TypeScript 양쪽이 `source-observation-canonical-json-v1` fixture를 통과하는 것이다. fixture conformance 없이 runtime 언어를 바꾸지 않는다.
 
 ### 15.2 Provider failure
 
@@ -2300,14 +2298,14 @@ bash tools/check-stack-db-access-policy.sh
 | Lifecycle | start/drain/close | worker/pool failure | cancellation/race/leak |
 | Architecture | collector/API/alarm ownership | forbidden import | producer references removed |
 
-DB/concurrency 변경에는 `go test -race`와 실제 lease/transaction invariant test를 모두 포함한다. 성능은 existing benchmark의 동일 workload 전후 측정 없이는 개선됐다고 보고하지 않는다.
+DB/concurrency 변경에는 동시 실행을 재현하는 시험과 실제 lease/transaction invariant test를 모두 포함한다. 성능은 existing benchmark의 동일 workload 전후 측정 없이는 개선됐다고 보고하지 않는다.
 
 ## 20. NFR gate
 
 | NFR | 구현 계약 | 필수 검증 |
 |---|---|---|
 | 성능·용량 | dedicated pool, bounded workers/batch/payload, batch publish | pool capacity test, query count, perf budget |
-| 동시성·정합성 | PostgreSQL fence epoch, SKIP LOCKED, item isolation, order-independent reducer | lease-loss race, transaction rollback, `go test -race` |
+| 동시성·정합성 | PostgreSQL fence epoch, SKIP LOCKED, item isolation, order-independent reducer | lease-loss race, transaction rollback, 동시 실행 시험 |
 | 복원력 | bounded timeout/retry, last-good projection, replay audit, fail-closed collision | timeout/cancel, stale projection, replay tests |
 | 보안 | least-privilege grants, strict payload validation, secret/body redaction | grant/schema test, invalid URL/payload tests |
 | 자원 수명 | joined workers/renewers, closed rows/body/pool/timers | shutdown/leak tests |
@@ -2326,9 +2324,9 @@ DB/concurrency 변경에는 `go test -race`와 실제 lease/transaction invarian
 - provider precedence branch
 - test-only production bypass
 - broad lint/race/NilAway/perf/architecture exclusion
-- unbounded goroutine, queue, retry, payload
+- unbounded task, queue, retry, payload
 - temporary duplicate canonical writer
-- Go `encoding/json`의 암묵적 number spelling, map ordering 또는 HTML escaping에 의존하는 observation identity
+- 직렬화 라이브러리의 암묵적 number spelling, map ordering 또는 HTML escaping에 의존하는 observation identity
 
 기존 범위 밖 부채가 blocking gate에서 드러나면 위치, 실패 command, 영향과 권장 후속 조치를 보고하되 gate를 낮추지 않는다.
 

@@ -310,7 +310,7 @@ is not made safe by restoring a valid binary/profile pair.
 The central migration job and its admin bootstrap use `/var/run/postgresql` with explicit
 `PGSSLMODE=disable` and `Network=none`. Only DB/migrator mount the private tmpfs volume;
 ordinary runtime containers never do. Operator/health/nightly `podman exec` sockets remain
-available. The Go transport validation and socket mount must ship **before/with** HBA denying
+available. The `hololive-db-migrate` transport validation (socket `PGHOST` requires `PGSSLMODE=disable`, network `PGHOST` requires `verify-full`) and socket mount must ship **before/with** HBA denying
 admin/migrator SQL and replication TCP. Network clients retain verify-full; do not loosen
 network TLS to repair a socket rollout. The central collector migration-ledger proof also
 uses this socket after proving the collector targets the local primary. Slot/process
@@ -369,7 +369,7 @@ plane-specific pools, not five separate central runtime processes. The isolated 
 that is not an insecure TCP downgrade. Exporter retains its dedicated TLS route.
 Fresh-PGDATA psql initialization is a separate controlled bootstrap boundary: its session
 suppresses normal/slow/error statement logging while setting role passwords; the ordinary
-Go bootstrap sends client-generated SCRAM verifiers. Synthetic failure/log checks are required.
+`hololive-db-migrate` bootstrap sends client-generated SCRAM verifiers (`hololive-shared` `scram_verifier`). Synthetic failure/log checks are required.
 
 Local acceptance (not run by this preparation): `bash scripts/ci/check-postgres-capacity.sh` and
 `bash scripts/deploy/test-postgres-access-policy.sh`. The latter requires the digest-pinned official PG19.0

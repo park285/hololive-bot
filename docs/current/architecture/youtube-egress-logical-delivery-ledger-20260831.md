@@ -401,7 +401,7 @@ State row가 이미 있으면 high-water를 다시 잡지 않고 기존 cursor�
 
 ### 4. Bounded resumable backfill
 
-Dedicated Go command는 alarm-worker image에 로컬 build된 binary로 포함하고, remote에서는 image entrypoint override를 사용하는 no-build one-shot으로 실행합니다. Backfill은 production data write 승인 대상입니다.
+2026-09-28 backfill은 전용 one-shot command를 alarm-worker image에 넣어 image entrypoint override로 실행했습니다. 현재 alarm-worker에는 이 command가 없으므로, backfill을 다시 해야 하면 같은 경계(로컬 build, remote no-build one-shot)의 새 command를 만듭니다. Backfill은 production data write 승인 대상입니다.
 
 Delivery pass:
 

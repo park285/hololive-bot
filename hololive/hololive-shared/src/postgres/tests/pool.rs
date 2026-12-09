@@ -6,6 +6,30 @@ use crate::postgres::{
 };
 
 const BACKEND: Statement = Statement::asset("SELECT pg_backend_pid()");
+const SLOW_CONNECT: Statement = Statement::asset("SELECT pg_sleep(0.5)");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_ping_waits_for_a_slow_first_connection_past_the_acquire_timeout() {
+    let mut options = support::options();
+    options.pool.max_conns = 2;
+    options.after_connect = Some(SLOW_CONNECT);
+    options.acquire = Some(AcquirePolicy {
+        reserved_conns: 1,
+        timeout: Duration::from_millis(100),
+    });
+    let pool = Pool::open(&support::server().config(), &options)
+        .await
+        .expect("startup ping is bounded by startup_ping_timeout");
+    let held = pool
+        .acquire()
+        .await
+        .expect("connection opened by the startup ping");
+    assert!(matches!(
+        pool.acquire_control().await,
+        Err(Error::AcquireTimeout)
+    ));
+    drop(held);
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ordinary_acquires_leave_reserved_capacity_for_control() {

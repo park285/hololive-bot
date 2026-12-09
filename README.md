@@ -33,6 +33,7 @@
 ### 공유 라이브러리 (Shared Libraries)
 
 * **hololive-shared:** 홀로라이브 도메인 도큐먼트, 데이터 스키마 및 공통 비즈니스 로직 정의
+* **shared-rs:** 스택 공용 crate(`iris-shared-*`, crates.io 버전 고정)가 logging·환경 변수·H3·health probe·worker 계약·SQLite·cache 같은 중립 경계를 제공합니다. 각 업무 crate는 필요한 crate만 의존합니다.
 
 ### 핵심 데이터 흐름 (Core Flow)
 

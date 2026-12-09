@@ -90,6 +90,12 @@ prestart helper는 `/usr/local/libexec/hololive-bot/quadlet-prestart`(+ `lib/`)�
 
 - 중앙 API·alarm-worker·collector c는 `holo-postgres:5432`, AP a·b·d는 `100.100.1.8:5433`에 `verify-full` TLS로 직접 접속합니다. 중앙 unit의 endpoint는 `HOLOLIVE_CENTRAL_POSTGRES_HOST`·`HOLOLIVE_CENTRAL_POSTGRES_PORT` 기본값입니다. `quadlet-redeploy-service.sh`는 effective 값이 이 endpoint와 `verify-full`이 아니면 거부합니다.
 - `deploy/postgres/pg_hba.conf`는 역할마다 접속 source를 고정합니다. bridge(`172.16.0.0/12`)에서는 runtime·alarm-worker·collector c만, tailnet에서는 d `100.100.1.3/32`, b `100.100.1.5/32`, a `100.100.1.6/32`의 자기 역할만 받습니다. 관리자·migrator·nightly·복제 TCP는 거부합니다.
+- `holo-postgres`는 `deploy/postgres` 디렉터리를 `/run/hololive-bot/postgres`로 bind합니다. 배포 sync가 `pg_hba.conf`를 새 파일로 교체해도 컨테이너는 디렉터리를 통해 새 파일을 봅니다. 파일 하나만 bind하면 교체 전 inode를 계속 보므로 reload해도 이전 규칙이 남습니다. PostgreSQL은 reload해야 새 규칙을 쓰므로, `pg_hba.conf`를 바꾼 배포는 sync 뒤 아래 두 명령으로 적용합니다. 첫 명령이 `0`이 아니면 reload하지 않습니다. 오류가 있는 파일을 reload하면 PostgreSQL은 이전 규칙을 유지하고 로그만 남깁니다.
+
+  ```bash
+  sudo podman exec holo-postgres sh -c 'psql -XAtqw -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL"'
+  sudo podman exec holo-postgres sh -c 'psql -XAtqw -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_reload_conf()"'
+  ```
 - 역할별 연결 한도는 `deploy/postgres/role-limits.sql`, 앱 풀 상한과 서버 예산은 `scripts/ci/postgres-capacity-policy.tsv`가 소유합니다. 배포 helper는 compose.env와 설치 unit·drop-in의 effective 풀 상한으로 같은 예산을 다시 계산합니다. collector 네 역할은 `@probe-reserve`로 한 연결을 남깁니다(역할 한도 7, 풀 상한 6). 전환 도구의 후보 `--check-database-endpoint`가 같은 역할로 직접 접속하므로, 실행 중인 collector 풀이 꽉 차도 검사가 한도에 걸리지 않습니다.
 - 앱의 30초 `statement_timeout`은 연결 startup 파라미터로 전달합니다. 역할 단위 `ALTER ROLE … SET`은 쓰지 않습니다.
 - 마이그레이션 창의 writer 차단은 PostgreSQL 19 login event trigger `hololive_writer_admission`이 맡습니다. `writer-drain-guard.py`가 관리 socket의 superuser 세션으로 `bootstrap_writer_admission.sql`을 멱등 적용합니다. 같은 DB에 `application_name`이 `hololive-writers-draining`/`hololive-writers-drained`인 superuser 세션이 있는 동안 여섯 업무 역할의 새 로그인은 `57P03`으로 거부됩니다. 가드는 업무 역할 backend가 0건인 것을 확인한 뒤에만 migrator를 시작합니다. trigger 함수가 고장 나면 superuser가 `-c event_triggers=off`로 접속해 복구합니다.
