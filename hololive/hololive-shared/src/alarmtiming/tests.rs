@@ -82,44 +82,43 @@ fn reading_settings_ignores_unknown_stored_fields() {
 }
 
 #[test]
-fn reading_settings_rejects_unsupported_files_like_go() {
-    let no_advance = "settings file has no positive alarmAdvanceMinutes";
-    let no_targets = "settings file has no positive targetMinutes; the alarmAdvanceMinutes-only format is unsupported";
-    for (content, want) in [
-        (r#"{"alarmAdvanceMinutes":1}"#, no_targets),
-        (r#"{"targetMinutes":[5,1]}"#, no_advance),
+fn reading_settings_rejects_unsupported_files() {
+    for (content, offending_field) in [
+        (r#"{"alarmAdvanceMinutes":1}"#, "targetMinutes"),
+        (r#"{"targetMinutes":[5,1]}"#, "alarmAdvanceMinutes"),
         (
             r#"{"alarmAdvanceMinutes":5,"targetMinutes":[0,-1]}"#,
-            no_targets,
+            "targetMinutes",
         ),
         (
             r#"{"AlarmAdvanceMinutes":5,"targetMinutes":[5]}"#,
-            no_advance,
+            "alarmAdvanceMinutes",
         ),
         (
             r#"{"alarmAdvanceMinutes":5,"TargetMinutes":[5]}"#,
-            no_targets,
+            "targetMinutes",
         ),
         (
             r#"{"alarmAdvanceMinutes":null,"targetMinutes":[5]}"#,
-            no_advance,
+            "alarmAdvanceMinutes",
         ),
         (
             r#"{"alarmAdvanceMinutes":5,"targetMinutes":null}"#,
-            no_targets,
+            "targetMinutes",
         ),
         (
             r#"{"alarmAdvanceMinutes":-1,"targetMinutes":[5]}"#,
-            no_advance,
+            "alarmAdvanceMinutes",
         ),
-        ("null", no_advance),
+        ("null", "alarmAdvanceMinutes"),
     ] {
-        assert_eq!(read(content), Err(want.to_owned()), "{content}");
+        let error = read(content).expect_err(content);
+        assert!(error.contains(offending_field), "{content}: {error}");
     }
 }
 
 #[test]
-fn reading_settings_rejects_what_go_json_v2_cannot_decode() {
+fn reading_settings_rejects_malformed_json() {
     for content in [
         r#"{"alarmAdvanceMinutes":"#,
         r#"{"alarmAdvanceMinutes":5.0,"targetMinutes":[5]}"#,
@@ -134,11 +133,7 @@ fn reading_settings_rejects_what_go_json_v2_cannot_decode() {
         "[]",
         "",
     ] {
-        let failure = read(content).expect_err(content);
-        assert!(
-            failure.starts_with("decode settings file: "),
-            "{content}: {failure}"
-        );
+        assert!(read(content).is_err(), "{content}");
     }
 }
 
@@ -191,7 +186,7 @@ fn configured_targets_expand_a_single_minute_like_the_runtime_advance() {
 }
 
 #[test]
-fn settings_serialize_in_the_go_file_format() {
+fn settings_serialize_to_stored_json_format() {
     assert_eq!(
         serde_json::to_string(&settings(7, &[9, 3, 1])).expect("encode"),
         r#"{"alarmAdvanceMinutes":7,"targetMinutes":[9,3,1]}"#

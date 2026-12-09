@@ -45,7 +45,7 @@ fn channel(id: &str, name: &str, org: &str) -> Channel {
 }
 
 #[test]
-fn live_status_maps_and_filters_streams_like_go() {
+fn live_status_maps_and_filters_streams() {
     let streams = map_live_status(&requested(), BODY.as_bytes()).expect("mapped");
     let ids: Vec<&str> = streams.iter().map(|stream| stream.id.as_str()).collect();
 
@@ -96,7 +96,7 @@ fn live_status_fills_defaults_and_hydrates_independent_channels() {
 }
 
 #[test]
-fn live_status_rejects_bodies_go_json_v2_rejects() {
+fn live_status_rejects_malformed_json_bodies() {
     for body in [
         r#"{"id":"x"}"#,
         r#"[{"id":"x","id":"y"}]"#,

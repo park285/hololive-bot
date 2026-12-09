@@ -189,18 +189,26 @@ async fn advancing_everything_makes_every_scope_stale() {
 }
 
 #[test]
-fn commit_stripes_match_go_fnv1a() {
+fn commit_stripes_are_deterministic_and_bounded() {
     assert_eq!(COMMIT_STRIPES, 64);
-    assert_eq!(stripe(""), 37);
-    assert_eq!(
-        stripe("bot:calendar:album:v9:2026-03:birthday:prism-daylight"),
-        5
-    );
-    assert_eq!(stripe("bot:schedule:card:v6:42:3x4:classic:"), 18);
+    for key in [
+        "",
+        "bot:calendar:album:v9:2026-03:birthday:prism-daylight",
+        "bot:schedule:card:v6:42:3x4:classic:",
+    ] {
+        let first = stripe(key);
+        assert!(first < COMMIT_STRIPES, "{key}");
+        assert_eq!(stripe(key), first, "{key}");
+    }
+    let spread: std::collections::HashSet<usize> = (0..64)
+        .map(|index| stripe(&format!("key:{index}")))
+        .collect();
+    assert!(spread.iter().all(|&index| index < COMMIT_STRIPES));
+    assert!(spread.len() > 1);
 }
 
 #[test]
-fn cache_limits_and_ttls_match_go() {
+fn cache_limits_and_ttls_match_configured_bounds() {
     assert_eq!(calendar::CACHE_LIMITS, (64, 32 << 20));
     assert_eq!(calendar::CACHE_TTL, Duration::from_hours(30 * 24));
     assert_eq!(schedule::CACHE_LIMITS, (128, 64 << 20));

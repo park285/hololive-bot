@@ -1,58 +1,170 @@
-use hololive_shared::contracts::alarm::AlarmKind;
+use hololive_shared::contracts::alarm::{AlarmKind, GradeRegion};
 use serde::Deserialize;
-use serde_json::{Value, json};
 
 use super::*;
-use crate::bot::command::{AlarmSelection, AlarmTarget};
+use crate::bot::command::{
+    AlarmSelection, AlarmTarget, BroadcastHistory, BroadcastTime, Calendar, EventGrade, Schedule,
+    Upcoming,
+};
 
 #[derive(Deserialize)]
 struct Vector {
     prefix: String,
     input: String,
-    #[serde(rename = "type")]
-    kind: String,
-    params: Value,
+    command: ExpectedCommand,
     raw: String,
 }
 
-fn alarm_json(target: Option<&AlarmTarget>) -> Value {
-    let (member, selection) = target.map_or(("", None), |target| {
-        (target.member.as_str(), target.selection)
-    });
-    let kind = match selection {
-        None => "",
-        Some(AlarmSelection::All) => "전체",
-        Some(AlarmSelection::Kind(AlarmKind::Live)) => "방송",
-        Some(AlarmSelection::Kind(AlarmKind::Community)) => "커뮤니티",
-        Some(AlarmSelection::Kind(_)) => "쇼츠",
-    };
-    json!({"Action": "", "Member": member, "Type": kind})
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ExpectedSelection {
+    All,
+    Live,
+    Community,
+    Shorts,
 }
 
-fn go_shape(command: &Command) -> Value {
-    match command {
-        Command::Unknown => Value::Null,
-        Command::Help => json!({}),
-        Command::Live { member } | Command::SchedulePoster { member } => json!({"Member": member}),
-        Command::Upcoming(p) => json!({"Member": p.member, "Limit": p.limit, "All": p.all}),
-        Command::Schedule(p) => {
-            json!({"Member": p.member, "Days": p.days, "RawCommand": p.raw_command})
+impl From<ExpectedSelection> for AlarmSelection {
+    fn from(value: ExpectedSelection) -> Self {
+        match value {
+            ExpectedSelection::All => Self::All,
+            ExpectedSelection::Live => Self::Kind(AlarmKind::Live),
+            ExpectedSelection::Community => Self::Kind(AlarmKind::Community),
+            ExpectedSelection::Shorts => Self::Kind(AlarmKind::Shorts),
         }
-        Command::BroadcastHistory(p) => json!({
-            "Member": p.member, "Type": p.broadcast_type, "Topic": p.topic,
-            "Days": p.days, "Limit": p.limit,
-        }),
-        Command::BroadcastTime(p) => json!({"Member": p.member, "Days": p.days}),
-        Command::BroadcastThumbnail { video_id } => json!({"VideoID": video_id}),
-        Command::AlarmAdd(target) | Command::AlarmRemove(target) => alarm_json(Some(target)),
-        Command::AlarmList | Command::AlarmClear | Command::AlarmInvalid => alarm_json(None),
-        Command::EventGrade(grade) => grade.map_or_else(
-            || json!({"Score": 0, "Region": ""}),
-            |grade| json!({"Score": grade.score, "Region": grade.region.code()}),
-        ),
-        Command::MemberInfo { query } => json!({"Query": query}),
-        Command::Calendar(p) => {
-            json!({"Month": p.month.unwrap_or_default(), "MonthOffset": p.month_offset})
+    }
+}
+
+#[derive(Deserialize)]
+struct ExpectedEventGrade {
+    score: i64,
+    region: GradeRegion,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ExpectedCommand {
+    Unknown,
+    Help,
+    Live {
+        member: String,
+    },
+    SchedulePoster {
+        member: String,
+    },
+    Upcoming {
+        member: String,
+        limit: i64,
+        all: bool,
+    },
+    Schedule {
+        member: String,
+        days: i64,
+        raw_command: String,
+    },
+    BroadcastHistory {
+        member: String,
+        broadcast_type: String,
+        topic: String,
+        days: i64,
+        limit: i64,
+    },
+    BroadcastTime {
+        member: String,
+        days: i64,
+    },
+    BroadcastThumbnail {
+        video_id: String,
+    },
+    AlarmAdd {
+        member: String,
+        selection: Option<ExpectedSelection>,
+    },
+    AlarmRemove {
+        member: String,
+        selection: Option<ExpectedSelection>,
+    },
+    AlarmList,
+    AlarmClear,
+    AlarmInvalid,
+    EventGrade {
+        grade: Option<ExpectedEventGrade>,
+    },
+    MemberInfo {
+        query: String,
+    },
+    Calendar {
+        month: Option<u8>,
+        month_offset: i8,
+    },
+}
+
+impl ExpectedCommand {
+    fn into_command(self) -> Command {
+        match self {
+            Self::Unknown => Command::Unknown,
+            Self::Help => Command::Help,
+            Self::Live { member } => Command::Live { member },
+            Self::SchedulePoster { member } => Command::SchedulePoster { member },
+            Self::Upcoming { member, limit, all } => {
+                Command::Upcoming(Upcoming { member, limit, all })
+            }
+            Self::Schedule {
+                member,
+                days,
+                raw_command,
+            } => Command::Schedule(Schedule {
+                member,
+                days,
+                raw_command,
+            }),
+            Self::BroadcastHistory {
+                member,
+                broadcast_type,
+                topic,
+                days,
+                limit,
+            } => Command::BroadcastHistory(BroadcastHistory {
+                member,
+                broadcast_type,
+                topic,
+                days,
+                limit,
+            }),
+            Self::BroadcastTime { member, days } => {
+                Command::BroadcastTime(BroadcastTime { member, days })
+            }
+            Self::BroadcastThumbnail { video_id } => Command::BroadcastThumbnail { video_id },
+            other => other.into_misc_command(),
+        }
+    }
+
+    fn into_misc_command(self) -> Command {
+        match self {
+            Self::AlarmAdd { member, selection } => Command::AlarmAdd(AlarmTarget {
+                member,
+                selection: selection.map(Into::into),
+            }),
+            Self::AlarmRemove { member, selection } => Command::AlarmRemove(AlarmTarget {
+                member,
+                selection: selection.map(Into::into),
+            }),
+            Self::AlarmList => Command::AlarmList,
+            Self::AlarmClear => Command::AlarmClear,
+            Self::AlarmInvalid => Command::AlarmInvalid,
+            Self::EventGrade { grade } => Command::EventGrade(grade.map(|grade| EventGrade {
+                score: grade.score,
+                region: grade.region,
+            })),
+            Self::MemberInfo { query } => Command::MemberInfo { query },
+            Self::Calendar {
+                month,
+                month_offset,
+            } => Command::Calendar(Calendar {
+                month,
+                month_offset,
+            }),
+            _ => unreachable!("handled in into_command"),
         }
     }
 }
@@ -64,13 +176,9 @@ fn parse_matches_reference_table() {
     assert!(vectors.len() > 150);
     for vector in vectors {
         let parsed = Adapter::new(&vector.prefix).parse(&vector.input);
+        let expected = vector.command.into_command();
         let case = format!("{:?} {:?}", vector.prefix, vector.input);
-        assert_eq!(
-            parsed.command.command_type().as_str(),
-            vector.kind,
-            "{case}"
-        );
-        assert_eq!(go_shape(&parsed.command), vector.params, "{case}");
+        assert_eq!(parsed.command, expected, "{case}");
         assert_eq!(parsed.raw_message, vector.raw, "{case}");
     }
 }

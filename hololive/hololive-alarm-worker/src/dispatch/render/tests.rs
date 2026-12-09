@@ -5,14 +5,15 @@ use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::iris::Prepared;
 use hololive_shared::messagestrings;
 use hololive_shared::postgres::{Json, Pool, Querier, Statement};
-use serde::Deserialize;
+use hololive_shared::rfc3339::Timestamp;
 use serde_json::json;
 
 use super::{Error, Renderer, Strings, Variants, grade_message, group_minutes, valid_video_id};
-use crate::dispatch::payload::{Broadcast, Celebration, Event, EventGrade, Outcome, Region};
+use crate::dispatch::payload::{
+    Broadcast, Celebration, Channel, Event, EventGrade, Outcome, Region, Stream, XSpace,
+};
 
 const ROLE: &str = "hololive_alarm_worker";
-const VECTORS: &str = include_str!("testdata/go_vectors.json");
 const INSERT_MEMBER: Statement = Statement::asset(
     "INSERT INTO members (id, slug, channel_id, english_name, japanese_name, korean_name, short_korean_name, aliases, org, sync_source)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Independents', 'manual')",
@@ -21,43 +22,77 @@ const DROP_STRING: Statement = Statement::asset(
     "DELETE FROM message_strings WHERE namespace = 'misc' AND key = 'alarm_no_title'",
 );
 
-#[derive(Deserialize)]
-struct Member {
+struct MemberSeed {
     id: i32,
-    slug: String,
-    channel_id: String,
-    english_name: String,
-    japanese_name: Option<String>,
-    korean_name: Option<String>,
-    short_korean_name: Option<String>,
-    aliases_ko: Vec<String>,
-    aliases_ja: Vec<String>,
+    slug: &'static str,
+    channel_id: &'static str,
+    english_name: &'static str,
+    korean_name: Option<&'static str>,
+    short_korean_name: Option<&'static str>,
+    aliases_ko: &'static [&'static str],
 }
 
-#[derive(Deserialize)]
-struct Case {
-    name: String,
-    short_link_origin: String,
-    payloads: Vec<String>,
-    text: String,
-    richtext: String,
-    missing_names: u64,
-}
+const MEMBERS: [MemberSeed; 6] = [
+    MemberSeed {
+        id: 990_001,
+        slug: "vector-aki",
+        channel_id: "UCvectorAki000000000001",
+        english_name: "Vector Aki",
+        korean_name: Some("벡터 아키"),
+        short_korean_name: Some("아키"),
+        aliases_ko: &["아키짱"],
+    },
+    MemberSeed {
+        id: 990_002,
+        slug: "vector-bo",
+        channel_id: "UCvectorBo0000000000002",
+        english_name: "Vector Bo",
+        korean_name: Some("벡터 보"),
+        short_korean_name: None,
+        aliases_ko: &[],
+    },
+    MemberSeed {
+        id: 990_003,
+        slug: "vector-cy",
+        channel_id: "UCvectorCy0000000000003",
+        english_name: "Vector Cy",
+        korean_name: None,
+        short_korean_name: None,
+        aliases_ko: &[],
+    },
+    MemberSeed {
+        id: 990_005,
+        slug: "vector-duo-late",
+        channel_id: "UCvectorDup000000000004",
+        english_name: "Vector Duo Late",
+        korean_name: None,
+        short_korean_name: Some("듀오2"),
+        aliases_ko: &[],
+    },
+    MemberSeed {
+        id: 990_004,
+        slug: "vector-duo",
+        channel_id: "UCvectorDup000000000004",
+        english_name: "Vector Duo",
+        korean_name: None,
+        short_korean_name: Some("듀오"),
+        aliases_ko: &[],
+    },
+    MemberSeed {
+        id: 990_006,
+        slug: "vector-twin-a",
+        channel_id: "UCvectorTwA000000000006",
+        english_name: "Vector Twin A",
+        korean_name: None,
+        short_korean_name: Some("쌍둥이A"),
+        aliases_ko: &["twin"],
+    },
+];
 
-#[derive(Deserialize)]
-struct Vectors {
-    members: Vec<Member>,
-    cases: Vec<Case>,
-}
-
-fn vectors() -> Vectors {
-    serde_json::from_str(VECTORS).expect("go vectors")
-}
-
-async fn seed(db: &TestDatabase, members: &[Member]) {
+async fn seed(db: &TestDatabase) {
     let lease = db.pool().acquire().await.expect("admin lease");
-    for member in members {
-        let aliases = json!({"ko": member.aliases_ko, "ja": member.aliases_ja});
+    for member in &MEMBERS {
+        let aliases = json!({"ko": member.aliases_ko, "ja": []});
         lease
             .execute(
                 &INSERT_MEMBER,
@@ -66,7 +101,7 @@ async fn seed(db: &TestDatabase, members: &[Member]) {
                     &member.slug,
                     &member.channel_id,
                     &member.english_name,
-                    &member.japanese_name,
+                    &Option::<&str>::None,
                     &member.korean_name,
                     &member.short_korean_name,
                     &Json(&aliases),
@@ -77,56 +112,246 @@ async fn seed(db: &TestDatabase, members: &[Member]) {
     }
 }
 
-async fn render_case(pool: &Pool, case: &Case) -> (Variants, u64) {
-    let origin = Some(case.short_link_origin.clone()).filter(|origin| !origin.is_empty());
-    let renderer = Renderer::load(pool.clone(), origin)
+async fn render_events(pool: &Pool, origin: Option<&str>, events: &[Event]) -> (Variants, u64) {
+    let renderer = Renderer::load(pool.clone(), origin.map(str::to_owned))
         .await
         .expect("renderer");
-    let events: Vec<Event> = case
-        .payloads
-        .iter()
-        .map(|payload| {
-            Event::decode(payload.as_bytes())
-                .unwrap_or_else(|error| panic!("{} decode: {error}", case.name))
-        })
-        .collect();
     let refs: Vec<&Event> = events.iter().collect();
     let mut members = renderer.members();
-    let variants = renderer
-        .render(&refs, &mut members)
-        .await
-        .unwrap_or_else(|error| panic!("{} render: {error}", case.name));
+    let variants = renderer.render(&refs, &mut members).await.expect("render");
     (variants, renderer.missing_names.load(Ordering::Relaxed))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn kakao_bodies_match_the_go_renderer_byte_for_byte() {
-    let vectors = vectors();
-    let db = TestDatabase::new().await;
-    seed(&db, &vectors.members).await;
-    let pool = db.open_role_pool(ROLE).await;
-    for case in &vectors.cases {
-        let (variants, missing) = render_case(&pool, case).await;
-        let text = Prepared::new(false, &variants.plain, &variants.rich_text);
-        let rich = Prepared::new(true, &variants.plain, &variants.rich_text);
-        assert_eq!(text.body, case.text, "{} text route", case.name);
-        assert_eq!(rich.body, case.richtext, "{} richtext route", case.name);
-        assert_eq!(missing, case.missing_names, "{} missing names", case.name);
+fn broadcast(channel_id: &str, stream_id: &str, title: &str, minutes_until: i64) -> Broadcast {
+    Broadcast {
+        channel: Some(Channel {
+            id: channel_id.to_owned(),
+            ..Channel::default()
+        }),
+        stream: Some(Stream {
+            id: stream_id.to_owned(),
+            channel_id: channel_id.to_owned(),
+            title: title.to_owned(),
+            ..Stream::default()
+        }),
+        minutes_until,
+        ..Broadcast::default()
     }
 }
 
+fn broadcast_event(channel_id: &str, stream_id: &str, title: &str, minutes_until: i64) -> Event {
+    Event::Broadcast(Box::new(broadcast(
+        channel_id,
+        stream_id,
+        title,
+        minutes_until,
+    )))
+}
+
+fn timestamp(text: &str) -> Timestamp {
+    text.parse().expect("timestamp")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn broadcast_notifications_render_plain_rich_and_fallbacks() {
+    let db = TestDatabase::new().await;
+    seed(&db).await;
+    let pool = db.open_role_pool(ROLE).await;
+
+    let upcoming = broadcast_event(
+        "UCvectorAki000000000001",
+        "vecAki00001",
+        "Morning stream",
+        5,
+    );
+    let (variants, missing) = render_events(&pool, None, &[upcoming]).await;
+    assert_eq!(missing, 0);
+    assert_eq!(
+        Prepared::new(false, &variants.plain, &variants.rich_text).body,
+        "⏰ 아키 방송 5분 전\n\u{200b}Morning stream\nhttps://youtube.com/watch?v=vecAki00001"
+    );
+    assert_eq!(
+        Prepared::new(true, &variants.plain, &variants.rich_text).body,
+        "⏰ **아키** 방송 5분 전\nMorning stream\nhttps://youtube.com/watch?v=vecAki00001"
+    );
+
+    let unknown = broadcast_event("UCunknown00000000000000", "vecUnk00001", "", 0);
+    let (variants, missing) = render_events(&pool, None, &[unknown]).await;
+    assert_eq!(missing, 1);
+    assert!(variants.plain.contains("VTuber"), "{}", variants.plain);
+
+    let no_ko = broadcast_event("UCvectorCy0000000000003", "vecCy000001", "English only", 3);
+    let (_, missing) = render_events(&pool, None, &[no_ko]).await;
+    assert_eq!(missing, 1);
+
+    let duplicate_lowest = broadcast_event("UCvectorDup000000000004", "vecDup00001", "Dup", 5);
+    let (variants, missing) = render_events(&pool, None, &[duplicate_lowest]).await;
+    assert_eq!(missing, 0);
+    assert!(variants.plain.contains("듀오") && !variants.plain.contains("듀오2"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn broadcast_collab_and_group_notifications_shorten_valid_links() {
+    let db = TestDatabase::new().await;
+    seed(&db).await;
+    let pool = db.open_role_pool(ROLE).await;
+
+    let mut collab_item = broadcast("UCvectorAki000000000001", "vecCollab01", "Collab night", 15);
+    collab_item
+        .stream
+        .as_mut()
+        .expect("stream")
+        .collabo_talent_names = vec![
+        "Vector Bo".to_owned(),
+        "Unknown Talent".to_owned(),
+        "Vector Duo".to_owned(),
+    ];
+    let (variants, missing) =
+        render_events(&pool, None, &[Event::Broadcast(Box::new(collab_item))]).await;
+    assert_eq!(missing, 0);
+    assert!(
+        variants
+            .plain
+            .contains("콜라보: 벡터 보, Unknown Talent, 듀오"),
+        "{}",
+        variants.plain
+    );
+
+    let mut linked_item = broadcast("UCvectorBo0000000000002", "vecLinked01", "Linked", 5);
+    linked_item.stream.as_mut().expect("stream").link =
+        "https://youtube.com/watch?v=vecLinked01".to_owned();
+    let grouped = vec![
+        broadcast_event("UCvectorAki000000000001", "vecShort001", "Short A", 5),
+        broadcast_event("UCvectorBo0000000000002", "bad", "Short B", 5),
+        Event::Broadcast(Box::new(linked_item)),
+    ];
+    let (variants, missing) =
+        render_events(&pool, Some("https://short.holoshi.com"), &grouped).await;
+    assert_eq!(missing, 0);
+    assert!(
+        variants
+            .plain
+            .contains("https://short.holoshi.com/l/vecShort001")
+            && variants.plain.contains("https://youtube.com/watch?v=bad")
+            && variants
+                .plain
+                .contains("https://short.holoshi.com/l/vecLinked01")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn x_space_and_event_grade_render_expected_bodies() {
+    let db = TestDatabase::new().await;
+    seed(&db).await;
+    let pool = db.open_role_pool(ROLE).await;
+
+    let space = Event::XSpace(XSpace {
+        space_id: "1vOxwdVkzaXJB".to_owned(),
+        creator_id: "1234567890".to_owned(),
+        channel_id: "UCvectorAki000000000001".to_owned(),
+        title: "Space talk".to_owned(),
+        started_at: timestamp("2026-08-14T00:00:00Z"),
+    });
+    let (variants, missing) = render_events(&pool, None, &[space]).await;
+    assert_eq!(missing, 0);
+    assert_eq!(
+        Prepared::new(false, &variants.plain, &variants.rich_text).body,
+        "🔴 아키 스페이스 시작\n\u{200b}Space talk\nhttps://x.com/i/spaces/1vOxwdVkzaXJB"
+    );
+    assert_eq!(
+        Prepared::new(true, &variants.plain, &variants.rich_text).body,
+        "🔴 **아키** 스페이스 시작\nSpace talk\nhttps://x.com/i/spaces/1vOxwdVkzaXJB"
+    );
+
+    let grade = Event::EventGrade(EventGrade {
+        request_id: 7,
+        region: Region::Jp,
+        score: 12_345,
+        outcome: Outcome::Top(10),
+    });
+    let (variants, missing) = render_events(&pool, None, &[grade]).await;
+    assert_eq!(missing, 0);
+    assert_eq!(variants.plain, "JP 이벤트 · 제출 점수 12345점: Top 10");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn celebrations_render_birthday_and_anniversary_bodies() {
+    let db = TestDatabase::new().await;
+    seed(&db).await;
+    let pool = db.open_role_pool(ROLE).await;
+
+    let birthday = Event::Celebration(Celebration {
+        kind: CelebrationKind::Birthday,
+        member_id: 990_001,
+        member_name: "아키".to_owned(),
+        channel_id: "UCvectorAki000000000001".to_owned(),
+        photo: String::new(),
+        ordinal: 3,
+        years: 0,
+        date: "2026-08-14".to_owned(),
+    });
+    let (variants, missing) = render_events(&pool, None, &[birthday]).await;
+    assert_eq!(missing, 0);
+    assert_eq!(
+        Prepared::new(false, &variants.plain, &variants.rich_text).body,
+        "🎂 아키 3번째 생일 축하합니다!\nhttps://youtube.com/channel/UCvectorAki000000000001"
+    );
+
+    let anniversary = Event::Celebration(Celebration {
+        kind: CelebrationKind::Anniversary,
+        member_id: 990_001,
+        member_name: "아키".to_owned(),
+        channel_id: "UCvectorAki000000000001".to_owned(),
+        photo: String::new(),
+        ordinal: 0,
+        years: 2,
+        date: "2026-08-14".to_owned(),
+    });
+    let (variants, missing) = render_events(&pool, None, &[anniversary]).await;
+    assert_eq!(missing, 0);
+    assert_eq!(
+        Prepared::new(true, &variants.plain, &variants.rich_text).body,
+        "🎉 **아키** 데뷔 2주년 축하합니다!\nhttps://youtube.com/channel/UCvectorAki000000000001"
+    );
+}
+
 #[test]
-fn stored_go_payloads_decode_to_the_same_canonical_bytes() {
-    for case in vectors().cases {
-        for payload in &case.payloads {
-            let event = Event::decode(payload.as_bytes()).expect("decode go payload");
-            assert_eq!(
-                String::from_utf8(event.payload().json).expect("utf-8 payload"),
-                *payload,
-                "{}",
-                case.name
-            );
-        }
+fn stored_payloads_decode_to_the_same_canonical_bytes() {
+    let events = [
+        broadcast_event(
+            "UCvectorAki000000000001",
+            "vecAki00001",
+            "Morning stream",
+            5,
+        ),
+        Event::XSpace(XSpace {
+            space_id: "1vOxwdVkzaXJB".to_owned(),
+            creator_id: "1234567890".to_owned(),
+            channel_id: "UCvectorAki000000000001".to_owned(),
+            title: "Space talk".to_owned(),
+            started_at: timestamp("2026-08-14T00:00:00Z"),
+        }),
+        Event::Celebration(Celebration {
+            kind: CelebrationKind::Birthday,
+            member_id: 1,
+            member_name: "아키".to_owned(),
+            channel_id: "UCvectorAki000000000001".to_owned(),
+            photo: String::new(),
+            ordinal: 3,
+            years: 0,
+            date: "2026-08-14".to_owned(),
+        }),
+        Event::EventGrade(EventGrade {
+            request_id: 1,
+            region: Region::Jp,
+            score: 100,
+            outcome: Outcome::Top(10),
+        }),
+    ];
+    for event in &events {
+        let encoded = event.payload().json;
+        let decoded = Event::decode(&encoded).expect("decode payload");
+        assert_eq!(decoded.payload().json, encoded);
     }
 }
 
@@ -173,7 +398,7 @@ async fn anniversaries_without_years_are_not_rendered() {
 }
 
 #[test]
-fn event_grade_messages_follow_the_go_wording() {
+fn event_grade_messages_format_every_outcome() {
     let grade = |region, score, outcome| {
         grade_message(&EventGrade {
             request_id: 1,

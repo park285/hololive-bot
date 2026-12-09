@@ -23,17 +23,14 @@ pub use connection::ConnectionError;
 pub use logging::TextLog;
 
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(5);
-pub const USAGE: &str = "Usage of db-migrate:
-  -check
-    \tread-only verification of the complete migration head; fail when a migration is pending
-  -configure-login-roles
-    \tconfigure login roles on a verified, already initialized database
-  -initialize
-    \tinitialize an empty database
-  -schema-only
-    \tapply pending transactional migrations to a verified lineage using the protected endpoint
-  -statement-timeout duration
-    \tper-statement maintenance limit (default 4m, maximum 10m)
+pub const USAGE: &str = "usage: db-migrate [flags]
+
+flags:
+  --check                        read-only verification of the complete migration head; fail when a migration is pending
+  --configure-login-roles        configure login roles on a verified, already initialized database
+  --initialize                   initialize an empty database
+  --schema-only                  apply pending transactional migrations to a verified lineage using the protected endpoint
+  --statement-timeout <duration> per-statement maintenance limit (default 4m, maximum 10m)
 ";
 
 #[derive(Debug, thiserror::Error)]

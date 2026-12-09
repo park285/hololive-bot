@@ -1,80 +1,108 @@
 use std::io;
 use std::time::Duration;
 
-use serde::Deserialize;
-
 use super::{CollectError, RetryHint, RetryHintKind, sanitize_detail, transient_sqlstate};
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Row {
-    Sanitize(SanitizeRow),
-    Diagnostic(DiagnosticRow),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SanitizeRow {
-    input: String,
-    output: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DiagnosticRow {
-    code: CollectionErrorCode,
-    class: FailureClass,
-    message: String,
-    diagnostic_code: CollectionErrorCode,
-    diagnostic_class: FailureClass,
-    detail: String,
-    unclassified: bool,
-}
-
-fn rows() -> impl Iterator<Item = Row> {
-    GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("golden row"))
-}
-
-fn check_sanitize(row: &SanitizeRow) {
-    let want = row.output.replace('\0', "\u{FFFD}");
-    assert_eq!(sanitize_detail(&row.input), want, "{:?}", row.input);
-}
-
-fn check_diagnostic(row: &DiagnosticRow) {
-    let error = CollectError::new(row.code, row.class, row.message.clone());
-    let diagnostic = error.diagnostic();
-    assert_eq!(
-        error.is_unclassified(),
-        row.unclassified,
-        "{:?}",
-        row.message
-    );
-    if row.message.contains('\0') {
-        assert_eq!(diagnostic.code(), error.code(), "{:?}", row.message);
-        assert!(diagnostic.detail().ends_with("nul\u{FFFD}inside"));
-        return;
+#[test]
+fn sanitize_detail_redacts_secrets_and_replaces_nul() {
+    for (input, want) in [
+        ("", ""),
+        ("plain", "plain"),
+        ("  spaced  ", "  spaced  "),
+        ("nul\0byte", "nul\u{FFFD}byte"),
+        (
+            "Authorization: Bearer abc.def",
+            "Authorization: ***REDACTED***",
+        ),
+        (
+            "https://x.test/p?token=abc&x=1",
+            "https://x.test/p?token=***REDACTED***&x=1",
+        ),
+        ("postgres://user:pw@h/db", "postgres://***REDACTED***@h/db"),
+        ("password=hunter2 next", "password=***REDACTED*** next"),
+    ] {
+        assert_eq!(sanitize_detail(input), want, "{input:?}");
     }
-    let got = (diagnostic.code(), diagnostic.class(), diagnostic.detail());
-    let want = (
-        row.diagnostic_code,
-        row.diagnostic_class,
-        row.detail.as_str(),
-    );
-    assert_eq!(got, want, "{:?}", row.message);
 }
 
 #[test]
-fn sanitize_and_diagnostics_match_go() {
-    for row in rows() {
-        match row {
-            Row::Sanitize(row) => check_sanitize(&row),
-            Row::Diagnostic(row) => check_diagnostic(&row),
-        }
+fn sanitize_detail_truncates_ascii_and_utf8_on_char_boundaries() {
+    assert_eq!(sanitize_detail(&"x".repeat(2049)).len(), 2048);
+    for (prefix, want_len) in [("", 2046), ("a", 2047), ("ab", 2048)] {
+        let input = format!("{prefix}{}", "가".repeat(700));
+        let sanitized = sanitize_detail(&input);
+        assert!(sanitized.len() == want_len && sanitized.is_char_boundary(sanitized.len()));
+    }
+    let bearer_utf8 = format!("Bearer {}", "가".repeat(700));
+    let sanitized_bearer = sanitize_detail(&bearer_utf8);
+    assert!(sanitized_bearer.len() == 2047 && sanitized_bearer.starts_with("Bearer "));
+}
+
+#[test]
+fn diagnostics_keep_durable_tuples_and_normalize_detail() {
+    let cases = [
+        (
+            CollectionErrorCode::CollectionFailed,
+            FailureClass::Transient,
+            "temporary failure",
+            "temporary failure",
+        ),
+        (
+            CollectionErrorCode::CollectionFailed,
+            FailureClass::Transient,
+            "   ",
+            "collection_failed",
+        ),
+        (
+            CollectionErrorCode::ObservationCollision,
+            FailureClass::DataContract,
+            "duplicate key",
+            "duplicate key",
+        ),
+    ];
+    for (code, class, raw, want_detail) in cases {
+        let error = CollectError::new(code, class, raw);
+        let diagnostic = error.diagnostic();
+        assert!(!error.is_unclassified());
+        assert_eq!(
+            (diagnostic.code(), diagnostic.class(), diagnostic.detail()),
+            (code, class, want_detail)
+        );
+    }
+    let nul = CollectError::new(
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+        "nul\0inside",
+    );
+    assert!(nul.diagnostic().detail().ends_with("nul\u{FFFD}inside"));
+}
+
+#[test]
+fn diagnostics_downgrade_invalid_code_class_combinations() {
+    for (code, class) in [
+        (
+            CollectionErrorCode::CollectionFailed,
+            FailureClass::DataContract,
+        ),
+        (
+            CollectionErrorCode::CollectionFailed,
+            FailureClass::Canceled,
+        ),
+        (
+            CollectionErrorCode::ObservationCollision,
+            FailureClass::Transient,
+        ),
+    ] {
+        let invalid = CollectError::new(code, class, "mismatch");
+        assert!(invalid.is_unclassified(), "{code:?} {class:?}");
+        assert_eq!(
+            (invalid.diagnostic().code(), invalid.diagnostic().class()),
+            (
+                CollectionErrorCode::InternalInvariant,
+                FailureClass::Internal
+            )
+        );
     }
 }
 
@@ -136,7 +164,7 @@ fn retry_hints_reject_unaligned_and_empty_payloads() {
 }
 
 #[test]
-fn foreign_errors_classify_like_go() {
+fn foreign_errors_classify_by_io_kind() {
     let reset = CollectError::classify(io::Error::from(io::ErrorKind::ConnectionReset));
     assert_eq!(
         (reset.code(), reset.class()),

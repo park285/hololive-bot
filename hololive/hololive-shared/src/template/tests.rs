@@ -100,7 +100,7 @@ fn migrated_seed_bodies_validate() {
 }
 
 #[test]
-fn migrated_seeds_render_go_outputs_byte_for_byte() {
+fn migrated_seeds_render_expected_outputs() {
     let seeds = seeds();
     for vector in vectors() {
         let key: TemplateKey = vector.key.parse().expect("vector key");

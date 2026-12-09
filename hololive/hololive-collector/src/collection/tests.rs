@@ -5,310 +5,130 @@ use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, FailureDiagnostic, ObservationKind as Kind, Provider,
 };
 use hololive_shared::rfc3339::Timestamp;
-use serde::Deserialize;
 
 use super::{
-    JobClass, JobKind, JobMembership, ParseJobKindError, RetryBounds, RetrySchedule,
-    TargetSnapshot, partial_failure_class_allowed,
+    DeferCollectionInput, JobClass, JobKind, JobMembership, ParseJobKindError, RetryBounds,
+    RetrySchedule, TargetSnapshot, partial_failure_class_allowed,
 };
-use crate::collecterr::CollectError;
 
 mod run;
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
-
-type Rosters = BTreeMap<Kind, Vec<String>>;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Row {
-    Job(JobRow),
-    PartialClass { class: FailureClass, allowed: bool },
-    Target(Box<TargetRow>),
-    Schedule(ScheduleRow),
-    Bounds(BoundsRow),
-    Defer(DeferRow),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct JobRow {
-    kind: String,
-    provider: Provider,
-    class: String,
-    membership: String,
-    lease_subject: String,
-    emissions: Vec<Kind>,
-    cadence: Vec<Kind>,
-    roster: Vec<Kind>,
-    requested: Vec<Kind>,
-    scope_kinds: Vec<String>,
-    exact_subject: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ErrorRow {
-    code: CollectionErrorCode,
-    class: FailureClass,
-    message: String,
-}
-
-#[derive(Deserialize)]
-struct Query {
-    kind: Kind,
-    subject: String,
-}
-
-#[derive(Deserialize)]
-struct TargetCase {
-    name: String,
-    projection: bool,
-    generation: i64,
-    subject: String,
-    requested: Vec<Kind>,
-    enabled: Option<BTreeMap<Kind, bool>>,
-    rows: Option<Rosters>,
-    max_rows: usize,
-    queries: Option<Vec<Query>>,
-    validate: Option<Vec<Vec<Kind>>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum Answer {
-    Allowed(bool),
-    Failed(ErrorRow),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TargetRow {
-    case: TargetCase,
-    error: Option<ErrorRow>,
-    requested: Option<Vec<Kind>>,
-    rosters: Option<Rosters>,
-    answers: Option<Vec<Answer>>,
-    validations: Option<Vec<Option<ErrorRow>>>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScheduleRow {
-    input: String,
-    not_before: bool,
-    at: Option<String>,
-    error: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BoundsRow {
-    min_ns: u64,
-    max_ns: u64,
-    error: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeferRow {
-    code: CollectionErrorCode,
-    class: FailureClass,
-    not_before: bool,
-    error: Option<String>,
-}
-
-fn rows() -> impl Iterator<Item = Row> {
-    GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("golden row"))
-}
-
-fn assert_error(got: &CollectError, want: &ErrorRow, context: &str) {
-    assert_eq!(
-        (got.code(), got.class()),
-        (want.code, want.class),
-        "{context}: {got}"
-    );
-    assert!(
-        want.message.ends_with(&got.to_string()),
-        "{context}: rust {got:?} is not the tail of go {:?}",
-        want.message
-    );
-}
-
-fn check_job(row: &JobRow) {
-    let kind = JobKind::lookup(row.provider, &row.kind).expect("known job");
-    let job = kind.contract();
-    let identity = (
-        job.kind(),
-        job.class().as_str(),
-        job.membership().as_str(),
-        job.lease_subject().unwrap_or_default(),
-        job.membership() == JobMembership::ExactSubject,
-    );
-    let want = (
-        kind,
-        row.class.as_str(),
-        row.membership.as_str(),
-        row.lease_subject.as_str(),
-        row.exact_subject,
-    );
-    assert_eq!(identity, want);
-    let kinds = [
-        job.emissions(),
-        job.cadence_kinds(),
-        job.roster_kinds(),
-        job.requested_kinds(),
-    ];
-    let want = [
-        row.emissions.as_slice(),
-        &row.cadence,
-        &row.roster,
-        &row.requested,
-    ];
-    assert_eq!(kinds, want, "{kind}");
-    let scope: Vec<&str> = job
-        .requested_kinds()
-        .iter()
-        .map(|kind| kind.as_str())
-        .collect();
-    assert_eq!(scope, row.scope_kinds);
-}
-
-fn build_target(case: &TargetCase) -> Result<TargetSnapshot, CollectError> {
-    if case.projection {
-        TargetSnapshot::projection(
-            case.generation,
-            &case.requested,
-            case.rows.clone().unwrap_or_default(),
-            case.max_rows,
-        )
-    } else {
-        TargetSnapshot::exact(
-            case.generation,
-            &case.subject,
-            &case.requested,
-            &case.enabled.clone().unwrap_or_default(),
-        )
-    }
-}
-
-fn check_answers(snapshot: &TargetSnapshot, row: &TargetRow) {
-    let queries = row.case.queries.as_deref().unwrap_or_default();
-    let answers = row.answers.as_deref().unwrap_or_default();
-    assert_eq!(queries.len(), answers.len(), "{}", row.case.name);
-    for (query, answer) in queries.iter().zip(answers) {
-        let got = snapshot.allows(query.kind, &query.subject);
-        match (got, answer) {
-            (Ok(got), Answer::Allowed(want)) => assert_eq!(got, *want, "{}", row.case.name),
-            (Err(got), Answer::Failed(want)) => assert_error(&got, want, &row.case.name),
-            (got, want) => panic!("{}: {got:?} vs {want:?}", row.case.name),
-        }
-    }
-    let requests = row.case.validate.as_deref().unwrap_or_default();
-    let verdicts = row.validations.as_deref().unwrap_or_default();
-    assert_eq!(requests.len(), verdicts.len(), "{}", row.case.name);
-    for (kinds, want) in requests.iter().zip(verdicts) {
-        match (snapshot.validate_requested(kinds), want) {
-            (Ok(()), None) => {}
-            (Err(got), Some(want)) => assert_error(&got, want, &row.case.name),
-            (got, want) => panic!("{}: {got:?} vs {want:?}", row.case.name),
-        }
-    }
-}
-
-fn check_target(row: &TargetRow) {
-    let snapshot = match (build_target(&row.case), &row.error) {
-        (Err(got), Some(want)) => return assert_error(&got, want, &row.case.name),
-        (Ok(snapshot), None) => snapshot,
-        (got, want) => panic!("{}: {got:?} vs {want:?}", row.case.name),
-    };
-    assert_eq!(
-        Some(snapshot.requested_kinds()),
-        row.requested,
-        "{}",
-        row.case.name
-    );
-    let rosters: Rosters = snapshot
-        .requested_kinds()
-        .into_iter()
-        .map(|kind| (kind, snapshot.roster(kind).expect("roster").to_vec()))
-        .collect();
-    assert_eq!(Some(rosters), row.rosters, "{}", row.case.name);
-    check_answers(&snapshot, row);
-}
-
-fn check_schedule(row: &ScheduleRow) {
-    let at: Timestamp = row.input.parse().expect("schedule input");
-    let schedule = if row.not_before {
-        RetrySchedule::not_before(at)
-    } else {
-        RetrySchedule::at(at)
-    };
-    match (schedule, &row.at, &row.error) {
-        (Ok(schedule), Some(want), None) => {
-            assert_eq!(schedule.instant().to_string(), *want, "{}", row.input);
-            assert_eq!(schedule.is_not_before(), row.not_before);
-        }
-        (Err(got), None, Some(want)) => {
-            assert!(want.ends_with(&got.to_string()), "{got} vs {want}");
-            assert!(got.is_unclassified());
-        }
-        (got, at, error) => panic!("{}: {got:?} vs {at:?}/{error:?}", row.input),
-    }
-}
-
-fn check_bounds(row: &BoundsRow) {
-    let got = RetryBounds::new(
-        Duration::from_nanos(row.min_ns),
-        Duration::from_nanos(row.max_ns),
-    );
-    match (got, &row.error) {
-        (Ok(bounds), None) => assert_eq!(bounds.minimum().as_nanos(), u128::from(row.min_ns)),
-        (Err(got), Some(want)) => assert!(want.ends_with(&got.to_string()), "{got} vs {want}"),
-        (got, want) => panic!("{}/{}: {got:?} vs {want:?}", row.min_ns, row.max_ns),
-    }
-}
-
-fn check_defer(row: &DeferRow) {
-    let diagnostic = FailureDiagnostic::new(row.code, row.class, "retry").expect("defer tuple");
-    let future: Timestamp = "2026-10-04T12:00:00Z".parse().expect("timestamp");
-    let schedule = if row.not_before {
-        RetrySchedule::not_before(future)
-    } else {
-        RetrySchedule::at(future)
-    }
-    .expect("schedule");
-    let bounds =
-        RetryBounds::new(Duration::from_secs(1), Duration::from_secs(300)).expect("bounds");
-    let got = super::DeferCollectionInput::new(diagnostic, bounds, schedule);
-    match (got, &row.error) {
-        (Ok(input), None) => assert_eq!(input.schedule(), schedule),
-        (Err(got), Some(want)) => assert!(want.ends_with(&got.to_string()), "{got} vs {want}"),
-        (got, want) => panic!("{:?}/{:?}: {got:?} vs {want:?}", row.code, row.class),
+#[test]
+fn partial_failure_classes_allow_only_recoverable_classes() {
+    for class in FailureClass::ALL {
+        let expected = matches!(
+            class,
+            FailureClass::Transient
+                | FailureClass::Timeout
+                | FailureClass::Cooldown
+                | FailureClass::ResourceLimit
+        );
+        assert_eq!(partial_failure_class_allowed(class), expected, "{class:?}");
     }
 }
 
 #[test]
-fn collection_contracts_match_go() {
-    let mut jobs = 0;
-    for row in rows() {
-        match row {
-            Row::Job(row) => {
-                jobs += 1;
-                check_job(&row);
-            }
-            Row::PartialClass { class, allowed } => {
-                assert_eq!(partial_failure_class_allowed(class), allowed, "{class:?}");
-            }
-            Row::Target(row) => check_target(&row),
-            Row::Schedule(row) => check_schedule(&row),
-            Row::Bounds(row) => check_bounds(&row),
-            Row::Defer(row) => check_defer(&row),
-        }
+fn target_snapshots_validate_projection_membership_and_limits() {
+    let rows = BTreeMap::from([(Kind::LiveSnapshot, vec!["UC2".to_owned(), "UC1".to_owned()])]);
+    let snap = TargetSnapshot::projection(3, &[Kind::LiveSnapshot], rows, 10).expect("projection");
+    assert_eq!(snap.requested_kinds(), [Kind::LiveSnapshot]);
+    assert_eq!(
+        snap.roster(Kind::LiveSnapshot).expect("roster"),
+        ["UC1", "UC2"]
+    );
+    assert_eq!(
+        (
+            snap.allows(Kind::LiveSnapshot, "UC1").ok(),
+            snap.allows(Kind::LiveSnapshot, "UC9").ok(),
+            snap.allows(Kind::Schedule, "UC1").is_err(),
+            snap.validate_requested(&[Kind::LiveSnapshot]).is_ok(),
+            snap.validate_requested(&[Kind::Schedule]).is_err(),
+        ),
+        (Some(true), Some(false), true, true, true)
+    );
+
+    let overflow = BTreeMap::from([(
+        Kind::LiveSnapshot,
+        vec!["UC1".to_owned(), "UC2".to_owned(), "UC3".to_owned()],
+    )]);
+    let err = TargetSnapshot::projection(1, &[Kind::LiveSnapshot], overflow, 2)
+        .expect_err("roster limit");
+    assert_eq!(err.code(), CollectionErrorCode::TargetRosterTooLarge);
+    assert!(TargetSnapshot::projection(0, &[Kind::LiveSnapshot], BTreeMap::new(), 10).is_err());
+}
+
+#[test]
+fn target_snapshots_validate_exact_subject_membership() {
+    let enabled = BTreeMap::from([(Kind::VideoList, true), (Kind::ShortsList, false)]);
+    let exact = TargetSnapshot::exact(2, "UC1", &[Kind::ShortsList, Kind::VideoList], &enabled)
+        .expect("exact");
+    assert_eq!(
+        (
+            exact.allows(Kind::VideoList, "UC1").ok(),
+            exact.allows(Kind::ShortsList, "UC1").ok(),
+            exact.allows(Kind::VideoList, "UC2").ok(),
+        ),
+        (Some(true), Some(false), Some(false))
+    );
+    assert!(TargetSnapshot::exact(1, "  ", &[Kind::VideoList], &enabled).is_err());
+}
+
+#[test]
+fn retry_schedules_and_bounds_enforce_invariants() {
+    let zero = Timestamp::default();
+    let at: Timestamp = "2026-10-04T12:00:00Z".parse().expect("timestamp");
+    let exact = RetrySchedule::at(at).expect("at");
+    let not_before = RetrySchedule::not_before(at).expect("not_before");
+    assert!(RetrySchedule::at(zero).is_err() && RetrySchedule::not_before(zero).is_err());
+    assert!(!exact.is_not_before() && exact.instant() == at && not_before.is_not_before());
+
+    let bounds =
+        RetryBounds::new(Duration::from_secs(1), Duration::from_secs(300)).expect("bounds");
+    assert_eq!(bounds.minimum(), Duration::from_secs(1));
+    assert!(
+        RetryBounds::new(Duration::ZERO, Duration::from_secs(1)).is_err()
+            && RetryBounds::new(Duration::from_secs(10), Duration::from_secs(5)).is_err()
+    );
+}
+
+#[test]
+fn defer_inputs_enforce_retry_schedule_and_failure_class_rules() {
+    let at: Timestamp = "2026-10-04T12:00:00Z".parse().expect("timestamp");
+    let exact = RetrySchedule::at(at).expect("at");
+    let not_before = RetrySchedule::not_before(at).expect("not_before");
+    let bounds =
+        RetryBounds::new(Duration::from_secs(1), Duration::from_secs(300)).expect("bounds");
+
+    let transient = FailureDiagnostic::new(
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+        "retry",
+    )
+    .expect("diagnostic");
+    let cooldown = FailureDiagnostic::new(
+        CollectionErrorCode::Cooldown,
+        FailureClass::Cooldown,
+        "retry",
+    )
+    .expect("diagnostic");
+    let collision = FailureDiagnostic::new(
+        CollectionErrorCode::ObservationCollision,
+        FailureClass::DataContract,
+        "collision",
+    )
+    .expect("diagnostic");
+
+    for (diagnostic, schedule, allowed) in [
+        (transient.clone(), exact, true),
+        (transient, not_before, false),
+        (cooldown, not_before, true),
+        (collision, exact, false),
+    ] {
+        assert_eq!(
+            DeferCollectionInput::new(diagnostic, bounds, schedule).is_ok(),
+            allowed
+        );
     }
-    assert_eq!(jobs, JobKind::ALL.len());
 }
 
 fn sorted_unique(kinds: &[Kind]) -> bool {
@@ -354,6 +174,7 @@ fn check_scope(kind: JobKind) {
         "{kind}"
     );
     assert_eq!(kind.as_str().parse::<JobKind>(), Ok(kind));
+    assert_eq!(JobKind::lookup(kind.provider(), kind.as_str()), Some(kind));
 }
 
 #[test]

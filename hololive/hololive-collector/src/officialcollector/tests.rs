@@ -1,37 +1,81 @@
-use hololive_shared::contracts::sourceobservation::Provider;
+use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
-use serde::Deserialize;
 
 use super::mapper::parse_schedule_snapshot;
 use super::{OfficialClient, OfficialRunner};
 use crate::collection::{JobKind, JobRunner};
-use crate::testkit::{Collect, Fixed, check_collect, http_client, run_input};
+use crate::testkit::{Fixed, http_client, run_input};
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
 const BASE: &str = "https://schedule.hololive.tv";
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Row {
-    Collect(Collect),
-}
+const SAMPLE_SCHEDULE: &str = r#"{
+  "dateGroupList": [
+    {
+      "videoList": [
+        {
+          "datetime": "2026/08/14 20:00:00",
+          "isLive": false,
+          "url": "https://www.youtube.com/watch?v=vidSched001",
+          "title": "Evening stream",
+          "name": "Host One",
+          "collaboTalents": [{"name": "Guest A"}]
+        },
+        {
+          "datetime": "2026/08/14 22:00:00",
+          "isLive": true,
+          "url": "https://www.youtube.com/watch?v=vidSched002",
+          "title": "Late stream",
+          "name": "Host Two",
+          "collaboTalents": []
+        }
+      ]
+    }
+  ]
+}"#;
 
-fn rows() -> impl Iterator<Item = Collect> {
-    GOLDEN.lines().map(|line| {
-        let Row::Collect(row) = serde_json::from_str(line).expect("golden row");
-        row
-    })
+#[tokio::test]
+async fn valid_and_empty_official_schedules_collect_successfully() {
+    for body in [
+        SAMPLE_SCHEDULE,
+        r#"{"dateGroupList":[]}"#,
+        r#"{"dateGroupList":[{"videoList":[]}]}"#,
+    ] {
+        let runner = OfficialRunner::new(Fixed::new(body));
+        let result = runner
+            .collect(&run_input(runner.job(), 2))
+            .await
+            .unwrap_or_else(|error| panic!("{body}: {error}"));
+        assert_eq!(result.output().observations().len(), 1);
+    }
 }
 
 #[tokio::test]
-async fn collect_results_match_go() {
-    let mut checked = 0;
-    for row in rows() {
-        let runner = OfficialRunner::new(Fixed::new(&row.body));
-        check_collect(&row, runner.collect(&run_input(runner.job(), 2)).await);
-        checked += 1;
+async fn malformed_official_schedule_shapes_fail_with_parser_drift() {
+    let malformed = [
+        "[]",
+        "null",
+        "{}",
+        r#"{"dateGroupList":null}"#,
+        r#"{"dateGroupList":{}}"#,
+        r#"{"dateGroupList":[1]}"#,
+        r#"{"dateGroupList":[{}]}"#,
+        r#"{"dateGroupList":[{"videoList":null}]}"#,
+        r#"{"dateGroupList":[{"videoList":{}}]}"#,
+        r#"{"dateGroupList":[{"videoList":[{"datetime":"bad","url":"https://www.youtube.com/watch?v=a1","title":"T","name":"Host"}]}]}"#,
+        r#"{"dateGroupList":[{"videoList":[]},1]}"#,
+    ];
+    for body in malformed {
+        let runner = OfficialRunner::new(Fixed::new(body));
+        let error = runner
+            .collect(&run_input(runner.job(), 2))
+            .await
+            .expect_err("malformed schedule");
+        assert_eq!(
+            (error.code(), error.class()),
+            (CollectionErrorCode::ParserDrift, FailureClass::DataContract),
+            "{body}"
+        );
     }
-    assert_eq!(checked, 19);
 }
 
 #[test]
@@ -77,18 +121,14 @@ fn client_rejects_missing_configuration() {
 
 #[tokio::test]
 async fn reordered_rows_publish_identical_payloads() {
-    let body = rows()
-        .find(|row| row.case == "testdata success")
-        .map(|row| row.body)
-        .expect("golden case");
-    let mut document: serde_json::Value = serde_json::from_str(&body).expect("document");
+    let mut document: serde_json::Value = serde_json::from_str(SAMPLE_SCHEDULE).expect("document");
     document["dateGroupList"][0]["videoList"]
         .as_array_mut()
         .expect("video list")
         .reverse();
     let reversed = document.to_string();
     let mut payloads = Vec::new();
-    for text in [body.as_str(), reversed.as_str()] {
+    for text in [SAMPLE_SCHEDULE, reversed.as_str()] {
         let runner = OfficialRunner::new(Fixed::new(text));
         let result = runner
             .collect(&run_input(runner.job(), 2))

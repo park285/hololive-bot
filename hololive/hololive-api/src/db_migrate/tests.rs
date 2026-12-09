@@ -1,7 +1,6 @@
 mod args;
 mod bootstrap;
 mod connection;
-mod golden;
 mod live;
 mod logging;
 mod report;

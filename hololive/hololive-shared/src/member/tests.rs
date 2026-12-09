@@ -67,7 +67,7 @@ fn collab_names_skip_host_map_known_and_dedupe() {
 }
 
 #[test]
-fn member_names_follow_go_fallbacks() {
+fn member_names_follow_display_fallbacks() {
     let mut member = member(1, "UC", "English");
     assert_eq!(member.display_name(), "English");
     assert_eq!(member.org(), "Hololive");

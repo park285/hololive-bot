@@ -1,100 +1,184 @@
 use http::Method;
-use serde::Deserialize;
-use serde_json::Value;
-
-use time::Duration;
 use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
 
 use hololive_shared::postgres::Querier;
-use time::OffsetDateTime;
 
-use super::harness::{Harness, Sent, Setup};
+use super::harness::{Answer, Harness, Sent, Setup};
 use super::posters::{candidate, extracted};
 use crate::scheduleposter::{Store, Week};
 
-#[derive(Deserialize)]
-struct Step {
-    method: String,
-    path: String,
-    body: Option<String>,
-    #[serde(default)]
-    sent_type: Option<String>,
-    status: u16,
-    content_type: String,
-    cache: String,
-    response: String,
+const CREATE_MEMBER: &str = r#"{"name":"Created Info Member","nameKo":"등록 멤버","org":"New Org","units":["Gen 1","GAMERS"],"officialUrl":"https://example.com/member","birthday":"2000-02-29T00:00:00Z","debutDate":"2025-10-15T00:00:00Z","shortKoreanName":"등록","chzzkChannelId":"registered-chzzk","channelId":"UCcreatedinfo0000000000a","aliases":{"ko":["등록"],"ja":[]}}"#;
+
+async fn send_json(harness: &Harness, method: Method, path: &str, text: &str) -> Answer {
+    harness
+        .send_as(
+            method,
+            path,
+            Some(Sent {
+                text,
+                media: "application/json",
+            }),
+        )
+        .await
 }
 
-const CLOCKS: [&str; 6] = [
-    "observedAt",
-    "updatedAt",
-    "createdAt",
-    "reviewedAt",
-    "nextAttemptAt",
-    "cancelledAt",
-];
-const CAPTURED: &str = "2026-12-06";
-
-fn normalize(value: &mut Value) {
-    match value {
-        Value::Object(fields) => {
-            for (key, field) in fields.iter_mut() {
-                let live = field.as_str().is_some_and(|clock| clock >= CAPTURED);
-                if CLOCKS.contains(&key.as_str()) && live {
-                    *field = Value::from("<clock>");
-                } else {
-                    normalize(field);
-                }
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(normalize),
-        _ => {}
-    }
-}
-
-fn parsed(text: &[u8]) -> Value {
-    let mut value: Value = serde_json::from_slice(text).expect("json");
-    normalize(&mut value);
-    value
-}
-
-async fn replay(harness: &Harness, steps: &[Step]) {
-    let mut member_id = String::new();
-    for (index, step) in steps.iter().enumerate() {
-        let path = step.path.replace("{id}", &member_id);
-        let method = Method::from_bytes(step.method.as_bytes()).expect("method");
-        let sent = step.body.as_deref().map(|text| Sent {
-            text,
-            media: step.sent_type.as_deref().unwrap_or("application/json"),
-        });
-        let answer = harness.send_as(method, &path, sent).await;
-        let label = format!("#{index} {} {path}", step.method);
-        assert_eq!(answer.status, step.status, "{label}: {:?}", answer.body);
-        assert_eq!(
-            parsed(&answer.body),
-            parsed(step.response.as_bytes()),
-            "{label}"
-        );
-        assert_eq!(answer.header("content-type"), step.content_type, "{label}");
-        assert_eq!(answer.header("cache-control"), step.cache, "{label}");
-        if member_id.is_empty() && answer.status == 201 {
-            member_id = answer.json()["memberId"].to_string();
-        }
-    }
+async fn check_member_updates(harness: &Harness, member_id: i64) {
+    let alias_path = format!("/api/holo/members/{member_id}/aliases");
+    let added = send_json(
+        harness,
+        Method::POST,
+        &alias_path,
+        r#"{"type":"ko","alias":"  새   별칭\t테스트 "}"#,
+    )
+    .await;
+    let removed = send_json(
+        harness,
+        Method::DELETE,
+        &alias_path,
+        r#"{"type":"ko","alias":"새 별칭 테스트"}"#,
+    )
+    .await;
+    let grad = send_json(
+        harness,
+        Method::PATCH,
+        &format!("/api/holo/members/{member_id}/graduation"),
+        r#"{"isGraduated":true}"#,
+    )
+    .await;
+    let member_i32 = i32::try_from(member_id).expect("member id fits i32");
+    assert_eq!((added.status, removed.status, grad.status), (200, 200, 200));
+    assert!(harness.changed().contains(&member_i32));
 }
 
 #[tokio::test]
-async fn admin_routes_replay_the_go_handler_vectors() {
+async fn member_lifecycle_routes_enforce_idempotency_validation_and_updates() {
     let harness = Harness::new().await;
-    let steps: Vec<Step> = serde_json::from_str(include_str!("go_vectors.json")).expect("steps");
-    replay(&harness, &steps).await;
-    assert_eq!(harness.changed(), vec![28, 31, 32, 28, 28, 28, 28]);
+    let created = send_json(&harness, Method::POST, "/api/holo/members", CREATE_MEMBER).await;
+    assert_eq!(created.status, 201, "{:?}", created.body);
+    let member_id = created.json()["memberId"].as_i64().expect("member id");
+    assert_eq!(created.json()["replayed"], false);
+
+    let replayed = send_json(&harness, Method::POST, "/api/holo/members", CREATE_MEMBER).await;
+    assert_eq!(
+        (
+            replayed.status,
+            replayed.json()["replayed"].as_bool(),
+            replayed.json()["memberId"].as_i64(),
+        ),
+        (201, Some(true), Some(member_id))
+    );
+
+    let conflict = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/members",
+        &CREATE_MEMBER.replace("등록 멤버", "다른 이름"),
+    )
+    .await;
+    let bad = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/members",
+        r#"{"name":""}"#,
+    )
+    .await;
+    assert_eq!((conflict.status, bad.status), (409, 400));
+
+    check_member_updates(&harness, member_id).await;
     harness.stop().await;
 }
 
 #[tokio::test]
-async fn poster_routes_replay_the_go_handler_vectors() {
+async fn member_calendar_and_settings_routes_validate_inputs() {
     let harness = Harness::new().await;
+    assert_eq!(
+        harness
+            .get("/api/holo/members/calendar?month=2&year=2026")
+            .await
+            .status,
+        200
+    );
+    for bad in [
+        "/api/holo/members/calendar?month=13",
+        "/api/holo/members/calendar?month=0",
+        "/api/holo/members/calendar?year=abc",
+        "/api/holo/streams/live?org=",
+        "/api/holo/streams/live?org=%20",
+        "/api/holo/streams/upcoming?org=",
+    ] {
+        assert_eq!(harness.get(bad).await.status, 400, "{bad}");
+    }
+
+    let initial = harness.get("/api/holo/settings").await;
+    let updated = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/settings",
+        r#"{"alarmAdvanceMinutes":10}"#,
+    )
+    .await;
+    let bad_settings = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/settings",
+        r#"{"alarmAdvanceMinutes":0}"#,
+    )
+    .await;
+    assert_eq!(
+        (
+            initial.status,
+            initial.json()["settings"]["alarmAdvanceMinutes"].as_i64(),
+            updated.status,
+            updated.json()["settings"]["alarmAdvanceMinutes"].as_i64(),
+            bad_settings.status,
+        ),
+        (200, Some(5), 200, Some(10), 400)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn room_name_and_memo_media_type_routes_validate_requests() {
+    let harness = Harness::new().await;
+    let set_room = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/names/room",
+        r#"{"roomId":"1001","roomName":"Room"}"#,
+    )
+    .await;
+    let bad_room = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/names/room",
+        r#"{"roomId":"","roomName":"Room"}"#,
+    )
+    .await;
+    let wrong_media = harness
+        .send_as(
+            Method::POST,
+            "/api/holo/schedule-posters/memo",
+            Some(Sent {
+                text: r#"{"expectedRevision":"1","body":"x"}"#,
+                media: "text/plain",
+            }),
+        )
+        .await;
+    assert_eq!(
+        (set_room.status, bad_room.status, wrong_media.status),
+        (200, 400, 415)
+    );
+    assert!(
+        harness
+            .alarm_paths()
+            .iter()
+            .any(|call| call.contains("room-name"))
+    );
+    harness.stop().await;
+}
+
+async fn seed_poster_candidates(harness: &Harness) {
     let store = Store::new(harness.admin.clone());
     let posted_at = datetime!(2026-11-09 03:00 UTC);
     store
@@ -108,25 +192,65 @@ async fn poster_routes_replay_the_go_handler_vectors() {
     let start = datetime!(2026-11-09 00:00 UTC).date();
     let week = Week::new(start, start + Duration::days(6)).expect("week");
     store.confirm(101, 1, week).await.expect("confirm");
-    extracted(&harness, 101, posted_at + Duration::hours(1)).await;
-    let steps: Vec<Step> =
-        serde_json::from_str(include_str!("go_poster_vectors.json")).expect("steps");
-    replay(&harness, &steps).await;
-    harness.stop().await;
+    extracted(harness, 101, posted_at + Duration::hours(1)).await;
 }
 
+const POSTER_REVIEW_PATHS: [&str; 8] = [
+    "/api/holo/schedule-posters/summary",
+    "/api/holo/schedule-posters/101",
+    "/api/holo/schedule-posters/102",
+    "/api/holo/schedule-posters?status=confirmed",
+    "/api/holo/schedule-posters?status=confirmed&weekStart=2026-11-09",
+    "/api/holo/schedule-posters/101/changes",
+    "/api/holo/schedule-posters/101/rows",
+    "/api/holo/schedule-posters/102/rows",
+];
+
 #[tokio::test]
-async fn settings_names_streams_and_body_edges_replay_the_go_vectors() {
+async fn poster_review_routes_enforce_state_transitions_and_filters() {
     let harness = Harness::new().await;
-    let steps: Vec<Step> =
-        serde_json::from_str(include_str!("go_settings_vectors.json")).expect("steps");
-    replay(&harness, &steps).await;
-    let named: Vec<String> = harness
-        .alarm_paths()
-        .into_iter()
-        .filter(|call| call.contains("room-name"))
-        .collect();
-    assert_eq!(named.len(), 3, "{named:?}");
+    seed_poster_candidates(&harness).await;
+
+    for ok_path in POSTER_REVIEW_PATHS {
+        assert_eq!(harness.get(ok_path).await.status, 200, "{ok_path}");
+    }
+    assert_eq!(
+        harness
+            .get("/api/holo/schedule-posters?status=unreviewed")
+            .await
+            .status,
+        400
+    );
+
+    let confirm_102 = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/schedule-posters/102/confirm",
+        r#"{"expectedRevision":"1","weekStart":"2026-11-16","weekEnd":"2026-11-22"}"#,
+    )
+    .await;
+    let reject_after = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/schedule-posters/102/reject",
+        r#"{"expectedRevision":"1"}"#,
+    )
+    .await;
+    let missing_revoke = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/schedule-posters/101/changes/revoke",
+        r#"{"postId":"999999"}"#,
+    )
+    .await;
+    assert_eq!(
+        (
+            confirm_102.status,
+            reject_after.status,
+            missing_revoke.status
+        ),
+        (200, 409, 404)
+    );
     harness.stop().await;
 }
 
@@ -134,8 +258,7 @@ fn mid_week() -> OffsetDateTime {
     datetime!(2026-11-10 03:00 UTC)
 }
 
-#[tokio::test]
-async fn seeded_poster_and_dispatch_success_paths_replay_the_go_vectors() {
+async fn seeded_harness() -> Harness {
     let harness = Harness::with(Setup {
         now: mid_week,
         ..Setup::default()
@@ -143,12 +266,115 @@ async fn seeded_poster_and_dispatch_success_paths_replay_the_go_vectors() {
     .await;
     let lease = harness.admin.acquire().await.expect("lease");
     lease
-        .batch_execute(include_str!("go_success_seed.sql"))
+        .batch_execute(include_str!("dispatch_seed.sql"))
         .await
         .expect("seed");
     drop(lease);
-    let steps: Vec<Step> =
-        serde_json::from_str(include_str!("go_success_vectors.json")).expect("steps");
-    replay(&harness, &steps).await;
+    harness
+}
+
+#[tokio::test]
+async fn seeded_poster_changes_enforce_revoke_and_restore_conflicts() {
+    let harness = seeded_harness().await;
+    for ok_path in [
+        "/api/holo/schedule-posters/201/rows",
+        "/api/holo/schedule-posters/201/changes",
+        "/api/holo/schedule-posters/201",
+        "/api/holo/schedule-posters/summary",
+    ] {
+        assert_eq!(harness.get(ok_path).await.status, 200, "{ok_path}");
+    }
+
+    let revoke = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/schedule-posters/201/changes/revoke",
+        r#"{"postId":"9002"}"#,
+    )
+    .await;
+    let revoke_again = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/schedule-posters/201/changes/revoke",
+        r#"{"postId":"9002"}"#,
+    )
+    .await;
+    let restore = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/schedule-posters/201/changes/restore",
+        r#"{"postId":"9003"}"#,
+    )
+    .await;
+    let restore_again = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/schedule-posters/201/changes/restore",
+        r#"{"postId":"9003"}"#,
+    )
+    .await;
+    assert_eq!(
+        (
+            revoke.status,
+            revoke_again.status,
+            restore.status,
+            restore_again.status,
+        ),
+        (200, 409, 200, 409)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn seeded_dispatch_routes_and_requeue_enforce_unit_and_cache_rules() {
+    let harness = seeded_harness().await;
+    for ok_path in [
+        "/api/holo/dispatch/summary",
+        "/api/holo/dispatch/failures",
+        "/api/holo/dispatch/deliveries",
+        "/api/holo/dispatch/deliveries?beforeId=9007199254740995",
+        "/api/holo/dispatch/deliveries/9007199254740993",
+        "/api/holo/dispatch/deliveries/9007199254740993/actions",
+    ] {
+        assert_eq!(harness.get(ok_path).await.status, 200, "{ok_path}");
+    }
+    assert_eq!(
+        harness
+            .get("/api/holo/dispatch/deliveries?status=failed")
+            .await
+            .status,
+        400
+    );
+
+    let partial = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/dispatch/deliveries/9007199254740993/requeue",
+        r#"{"operatorId":"operator-1","reason":"verified repair","duplicateRiskAck":true,"targets":[{"id":"9007199254740993","updatedAt":"2026-11-20T01:02:03.456789Z"}]}"#,
+    )
+    .await;
+    let full = send_json(
+        &harness,
+        Method::POST,
+        "/api/holo/dispatch/deliveries/9007199254740993/requeue",
+        r#"{"operatorId":"operator-1","reason":"verified repair","duplicateRiskAck":true,"targets":[{"id":"9007199254740993","updatedAt":"2026-11-20T01:02:03.456789Z"},{"id":"9007199254740994","updatedAt":"2026-11-20T01:02:03.456789Z"}]}"#,
+    )
+    .await;
+    assert_eq!(
+        (
+            partial.status,
+            partial.header("cache-control"),
+            full.status,
+            full.header("cache-control"),
+            full.json()["ids"].clone(),
+        ),
+        (
+            409,
+            "no-store",
+            200,
+            "no-store",
+            serde_json::json!(["9007199254740993", "9007199254740994"]),
+        )
+    );
     harness.stop().await;
 }

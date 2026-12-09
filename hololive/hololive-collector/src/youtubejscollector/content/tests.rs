@@ -20,7 +20,6 @@ use crate::youtubejs::{
 use crate::youtubejscollector::testkit::{Fail, Generations, input_with, wire};
 use crate::youtubejscollector::{ContentClient, CursorReader, VideoLiveCheckClient};
 
-const RUNNER_GOLDEN: &str = include_str!("testdata/go.jsonl");
 const CURSOR_GOLDEN: &str = include_str!("testdata/cursor.jsonl");
 const SUBJECT: &str = "UC_TEST";
 
@@ -301,13 +300,13 @@ fn scenarios(golden: &str) -> impl Iterator<Item = Scenario> {
 }
 
 #[tokio::test]
-async fn runner_matches_the_go_recording() {
+async fn cursor_scenarios_preserve_fairness_and_bounds() {
     let mut count = 0;
-    for scenario in scenarios(RUNNER_GOLDEN).chain(scenarios(CURSOR_GOLDEN)) {
+    for scenario in scenarios(CURSOR_GOLDEN) {
         replay(scenario).await;
         count += 1;
     }
-    assert_eq!(count, 47);
+    assert_eq!(count, 4);
 }
 
 fn list(ids: &[&str]) -> String {
@@ -329,6 +328,155 @@ fn published(id: &str) -> String {
         "published_at": "2026-08-14T00:30:00Z", "availability": "PUBLIC", "method": "player_public"
     })
     .to_string()
+}
+
+#[tokio::test]
+async fn content_runner_degrades_transient_enrichment_errors_and_fails_configuration_errors() {
+    let poll = Poll {
+        videos: list(&["v1", "v2"]),
+        shorts: list(&["s1"]),
+        checks: Some(BTreeMap::from([("v1".to_owned(), published("v1"))])),
+        check_errors: Some(BTreeMap::from([(
+            "v2".to_owned(),
+            Fail {
+                code: "collection_timeout".to_owned(),
+                class: "TIMEOUT".to_owned(),
+            },
+        )])),
+        ..Poll::default()
+    };
+    let fake = Fake {
+        poll: poll.clone(),
+        ..Fake::default()
+    };
+    let result = ContentRunner::new(&fake, Prior(None), Duration::ZERO)
+        .collect(&run_input(&poll))
+        .await
+        .expect("enrichment timeout degrades");
+    assert_eq!(result.output().observations().len(), 2);
+    assert_eq!(fake.tabs(), ["videos", "shorts"]);
+    assert_eq!(fake.calls(), ["v1", "v2"]);
+    assert!(
+        result.output().observations()[0]
+            .payload
+            .contains("\"PUBLISHED\"")
+    );
+}
+
+#[tokio::test]
+async fn content_runner_propagates_non_degradable_enrichment_errors() {
+    let non_degradable = Poll {
+        videos: list(&["v1"]),
+        shorts: list(&["s1"]),
+        check_errors: Some(BTreeMap::from([(
+            "v1".to_owned(),
+            Fail {
+                code: "configuration_error".to_owned(),
+                class: "CONFIGURATION".to_owned(),
+            },
+        )])),
+        ..Poll::default()
+    };
+    let err = ContentRunner::new(
+        &Fake {
+            poll: non_degradable.clone(),
+            ..Fake::default()
+        },
+        Prior(None),
+        Duration::ZERO,
+    )
+    .collect(&run_input(&non_degradable))
+    .await
+    .expect_err("non-degradable enrichment failure");
+    assert_eq!(err.code(), CollectionErrorCode::Configuration);
+}
+
+#[tokio::test]
+async fn content_runner_reports_partial_tab_failures_and_skips_disabled_tabs() {
+    let shorts_timeout = Poll {
+        videos: list(&["v1"]),
+        shorts_error: Some(Fail {
+            code: "collection_timeout".to_owned(),
+            class: "TIMEOUT".to_owned(),
+        }),
+        checks: Some(BTreeMap::from([("v1".to_owned(), published("v1"))])),
+        ..Poll::default()
+    };
+    let partial = ContentRunner::new(
+        &Fake {
+            poll: shorts_timeout.clone(),
+            ..Fake::default()
+        },
+        Prior(None),
+        Duration::ZERO,
+    )
+    .collect(&run_input(&shorts_timeout))
+    .await
+    .expect("shorts timeout is partial");
+    assert_eq!(partial.output().observations().len(), 1);
+    assert_eq!(
+        partial
+            .partial_failure()
+            .expect("partial failure")
+            .failed_kinds(),
+        &[Kind::ShortsList]
+    );
+
+    let both_disabled = Poll {
+        disabled: Some(vec!["video_list".to_owned(), "shorts_list".to_owned()]),
+        ..Poll::default()
+    };
+    let idle_fake = Fake {
+        poll: both_disabled.clone(),
+        ..Fake::default()
+    };
+    let empty = ContentRunner::new(&idle_fake, Prior(None), Duration::ZERO)
+        .collect(&run_input(&both_disabled))
+        .await
+        .expect("nothing enabled");
+    assert!(empty.output().is_empty());
+    assert_eq!(idle_fake.tabs(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn content_runner_rejects_unsupported_generation_and_unreadable_cursor() {
+    let bad_gen = Poll {
+        videos: list(&["v1"]),
+        shorts: list(&["s1"]),
+        video_generation: 1,
+        ..Poll::default()
+    };
+    let err = ContentRunner::new(
+        &Fake {
+            poll: bad_gen.clone(),
+            ..Fake::default()
+        },
+        Prior(None),
+        Duration::ZERO,
+    )
+    .collect(&run_input(&bad_gen))
+    .await
+    .expect_err("generation 1 rejected");
+    assert_eq!(err.code(), CollectionErrorCode::Configuration);
+
+    let bad_cursor = Poll {
+        videos: list(&["v1"]),
+        shorts: list(&["s1"]),
+        checks: Some(BTreeMap::from([("v1".to_owned(), published("v1"))])),
+        ..Poll::default()
+    };
+    let err = ContentRunner::new(
+        &Fake {
+            poll: bad_cursor.clone(),
+            ..Fake::default()
+        },
+        Prior(Some("not-json".to_owned())),
+        Duration::ZERO,
+    )
+    .collect(&run_input(&bad_cursor))
+    .await
+    .expect_err("unreadable cursor fails closed");
+    assert_eq!(err.code(), CollectionErrorCode::ParserDrift);
 }
 
 fn deadline_fake() -> Fake {

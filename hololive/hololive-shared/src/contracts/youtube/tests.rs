@@ -25,7 +25,7 @@ const COMMUNITY: &str = concat!(
     r#""first_seen_at":"2026-09-03T01:02:03.000004Z","last_seen_at":"2026-09-03T01:02:03.000004Z","#,
     r#""canonical_post_id":"community:UgkxPOST1"}"#
 );
-const PRODUCED: &str = include_str!("testdata/go.jsonl");
+const PRODUCED: &str = include_str!("testdata/outbox_vectors.jsonl");
 
 #[derive(Deserialize)]
 struct Produced {
@@ -49,7 +49,7 @@ fn reencoded(kind: OutboxKind, payload: &str) -> String {
 }
 
 #[test]
-fn go_contract_vectors_round_trip_byte_for_byte() {
+fn contract_vectors_round_trip_byte_for_byte() {
     for (kind, payload) in [
         (OutboxKind::NewVideo, VIDEO),
         (OutboxKind::NewShort, SHORT),
@@ -75,7 +75,7 @@ fn assert_round_trips(produced: &Produced) {
 }
 
 #[test]
-fn payloads_written_by_the_go_producers_decode_and_round_trip_byte_for_byte() {
+fn outbox_payloads_decode_and_round_trip_byte_for_byte() {
     let produced = produced();
     produced.iter().for_each(assert_round_trips);
     let mut kinds: Vec<OutboxKind> = produced.iter().map(|vector| vector.kind).collect();
@@ -85,7 +85,7 @@ fn payloads_written_by_the_go_producers_decode_and_round_trip_byte_for_byte() {
 }
 
 #[test]
-fn go_contract_vectors_decode_their_typed_fields() {
+fn contract_vectors_decode_their_typed_fields() {
     let video = decode::<Video>(VIDEO).expect("video");
     assert_eq!(video.is_premiere, Some(true));
     assert_eq!(
@@ -96,7 +96,7 @@ fn go_contract_vectors_decode_their_typed_fields() {
 }
 
 #[test]
-fn go_contract_vectors_decode_short_and_community_fields() {
+fn contract_vectors_decode_short_and_community_fields() {
     let short = decode::<Short>(SHORT).expect("short");
     assert_eq!(short.canonical_post_id, "short:shrt0000002");
     assert_eq!(
@@ -115,7 +115,7 @@ fn go_contract_vectors_decode_short_and_community_fields() {
 }
 
 #[test]
-fn nulls_and_absent_fields_decode_as_go_zero_values() {
+fn nulls_and_absent_fields_decode_as_zero_values() {
     let video = decode::<Video>(
         r#"{"title":"t","video_id":null,"thumbnail":null,"published_at":null,"is_premiere":null}"#,
     )

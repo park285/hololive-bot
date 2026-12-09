@@ -33,7 +33,6 @@
 ### 공유 라이브러리 (Shared Libraries)
 
 * **hololive-shared:** 홀로라이브 도메인 도큐먼트, 데이터 스키마 및 공통 비즈니스 로직 정의
-* **shared-go:** 중립 logging·runtime·보안 계약은 `/v2`, 환경·문자열은 `/core`, PostgreSQL은 `/postgres`, H3·probe는 `/transport`가 소유합니다. 각 업무 모듈은 필요한 경계만 요구합니다.
 
 ### 핵심 데이터 흐름 (Core Flow)
 

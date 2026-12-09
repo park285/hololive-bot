@@ -1,32 +1,73 @@
 use hololive_shared::rfc3339::Timestamp;
-use serde::Deserialize;
 
 use super::classify;
 use crate::youtubejs::{VideoLiveCheckResult, decode_success};
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
+type ResolvedCase = (&'static str, &'static str, &'static str);
 
-#[derive(Deserialize)]
-struct Row {
-    name: String,
-    body: String,
-    channel: String,
-    publication: String,
-}
+const RESOLVED_CASES: [ResolvedCase; 6] = [
+    (
+        "public exact",
+        r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T00:30:00Z","availability":"PUBLIC","method":"player_public"}"#,
+        r#"{"status":"PUBLISHED","published_at":"2026-08-14T00:30:00Z","checked_at":"2026-08-14T01:30:00Z"}"#,
+    ),
+    (
+        "members only exact",
+        r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T00:30:00Z","availability":"MEMBERS_ONLY","method":"player_members_only"}"#,
+        r#"{"status":"PUBLISHED","published_at":"2026-08-14T00:30:00Z","checked_at":"2026-08-14T01:30:00Z"}"#,
+    ),
+    (
+        "published at check time",
+        r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T01:30:00Z","availability":"PUBLIC","method":"player_public"}"#,
+        r#"{"status":"PUBLISHED","published_at":"2026-08-14T01:30:00Z","checked_at":"2026-08-14T01:30:00Z"}"#,
+    ),
+    (
+        "offset publish date",
+        r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T09:30:00.120+09:00","availability":"PUBLIC","method":"player_public"}"#,
+        r#"{"status":"PUBLISHED","published_at":"2026-08-14T00:30:00.12Z","checked_at":"2026-08-14T01:30:00Z"}"#,
+    ),
+    (
+        "upcoming premiere",
+        r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_live_content":false,"is_private":false,"scheduled_at":"2026-08-14T03:00:00Z","waiting_state_confirmed":true,"availability":"PUBLIC","method":"player_public"}"#,
+        r#"{"status":"UPCOMING_PREMIERE","scheduled_for":"2026-08-14T03:00:00Z","checked_at":"2026-08-14T01:30:00Z"}"#,
+    ),
+    (
+        "upcoming offset schedule",
+        r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_live_content":false,"is_private":false,"scheduled_at":"2026-08-14T12:00:00.5+09:00","waiting_state_confirmed":true,"availability":"PUBLIC","method":"player_public"}"#,
+        r#"{"status":"UPCOMING_PREMIERE","scheduled_for":"2026-08-14T03:00:00.5Z","checked_at":"2026-08-14T01:30:00Z"}"#,
+    ),
+];
+
+const UNRESOLVED_CASES: [&str; 13] = [
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T01:30:01Z","availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_OTHER","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T00:30:00Z","availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":true,"published_at":"2026-08-14T00:30:00Z","availability":"PUBLIC_UNAVAILABLE","method":"player_private"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_live_content":true,"is_private":false,"scheduled_at":"2026-08-14T03:00:00Z","waiting_state_confirmed":true,"availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_live_content":false,"is_private":false,"waiting_state_confirmed":true,"availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_live_content":false,"is_private":false,"scheduled_at":"2026-08-14T03:00:00Z","waiting_state_confirmed":false,"availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_live_content":false,"is_private":false,"scheduled_at":"2026-08-14T03:00:00Z","availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_live_content":false,"is_private":false,"waiting_state_confirmed":true,"availability":"PUBLIC","method":"player_public","published_at":"2026-08-14T00:30:00Z"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":false,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T00:30:00Z","availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T00:30:00Z","availability":"UNKNOWN","method":"unknown","unknown_reason":"availability_unclassified"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"UC_TEST","identity_confirmed":true,"is_live":false,"is_upcoming":true,"is_private":false,"scheduled_at":"2026-08-14T03:00:00Z","waiting_state_confirmed":true,"availability":"PUBLIC","method":"player_public"}"#,
+    r#"{"protocol_version":1,"video_id":"v","channel_id":"","identity_confirmed":true,"is_live":false,"is_upcoming":false,"is_live_content":false,"is_private":false,"published_at":"2026-08-14T00:30:00Z","availability":"PUBLIC","method":"player_public"}"#,
+];
 
 #[test]
-fn classification_matches_the_go_recording() {
+fn classification_handles_published_upcoming_premiere_and_unresolved_cases() {
     let checked_at: Timestamp = "2026-08-14T01:30:00Z".parse().expect("checked at");
-    let mut count = 0;
-    for line in GOLDEN.lines() {
-        let row: Row = serde_json::from_str(line).expect("row");
-        let result: VideoLiveCheckResult = decode_success(row.body.as_bytes()).expect("decode");
-        let publication = classify(&result, &row.channel, checked_at);
-        let text = serde_json::to_string(&publication).expect("encode");
-        assert_eq!(text, row.publication, "{}", row.name);
-        count += 1;
+    for (name, body, expected) in RESOLVED_CASES {
+        let result: VideoLiveCheckResult = decode_success(body.as_bytes()).expect(name);
+        let text = serde_json::to_string(&classify(&result, "UC_TEST", checked_at)).expect("json");
+        assert_eq!(text, expected, "{name}");
     }
-    assert_eq!(count, 19);
+    let want = r#"{"status":"UNRESOLVED","checked_at":"2026-08-14T01:30:00Z"}"#;
+    for body in UNRESOLVED_CASES {
+        let result: VideoLiveCheckResult = decode_success(body.as_bytes()).expect(body);
+        let text = serde_json::to_string(&classify(&result, "UC_TEST", checked_at)).expect("json");
+        assert_eq!(text, want, "{body}");
+    }
 }
 
 #[tokio::test]

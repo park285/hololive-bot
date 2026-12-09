@@ -1,9 +1,11 @@
 use std::num::NonZeroU64;
 
-use hololive_shared::contracts::sourceobservation::{Completeness, Continuity};
+use hololive_shared::contracts::sourceobservation::{
+    CollectionErrorCode, Completeness, Continuity, FailureClass,
+};
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{
     ChannelLiveCheckRequest, ChannelRequest, CommunityRequest, ContentKind, ContentRequest,
@@ -11,16 +13,7 @@ use super::{
 };
 use crate::collecterr::CollectError;
 use crate::youtubejs::DEFAULT_RESPONSE_BODY_LIMIT;
-use crate::youtubejs::testkit::{
-    Outcome, PAGINATION_TUPLES, Row, WIRE_CONTRACT, check_error, decode_path, rows,
-};
-
-const INTENDED_SUCCESS: [&str; 2] = [
-    "channel check empty reason on page",
-    "video check empty reason",
-];
-
-type Build = fn() -> Result<Prepared, CollectError>;
+use crate::youtubejs::testkit::{PAGINATION_TUPLES, WIRE_CONTRACT, decode_path};
 
 fn limit(bytes: u64) -> Option<NonZeroU64> {
     NonZeroU64::new(bytes)
@@ -67,70 +60,147 @@ fn prepare(request: &impl Endpoint) -> Result<Prepared, CollectError> {
     request.prepare(DEFAULT_RESPONSE_BODY_LIMIT)
 }
 
-const REQUESTS: [(&str, Build); 14] = [
-    ("community default", || prepare(&community(10, 1, 0))),
-    ("community limit", || prepare(&community(5, 3, 2000))),
-    ("content", || prepare(&content(0))),
-    ("channel live", || {
-        prepare(&ChannelRequest::live(
-            "UC1",
-            Some(slot("2026-08-14T01:00:00.123456789Z")),
-        ))
-    }),
-    ("channel live whole second", || {
-        prepare(&ChannelRequest::live(
-            "UC1",
-            Some(slot("2026-08-14T01:00:00Z")),
-        ))
-    }),
-    ("channel live seoul slot", || {
-        prepare(&ChannelRequest::live(
-            "UC1",
-            Some(slot("2026-08-14T10:00:00.000005+09:00")),
-        ))
-    }),
-    ("channel live without slot", || {
-        prepare(&ChannelRequest::live("UC1", None))
-    }),
-    ("channel metadata", || {
-        prepare(&ChannelRequest::metadata("UC1"))
-    }),
-    ("channel live check", || prepare(&channel_check(0))),
-    ("channel live check limit", || prepare(&channel_check(300))),
-    ("video live check", || prepare(&video_check(0))),
-    ("video live check above cap", || {
-        prepare(&video_check(10_000))
-    }),
-    ("community over bootstrap", || {
-        prepare(&community(0, 0, 2 << 20))
-    }),
-    ("content under minimum", || prepare(&content(50))),
-];
+fn assert_prepared(name: &str, result: Result<Prepared, CollectError>, expected: &Value) {
+    let prepared = result.expect(name);
+    let actual: Value = serde_json::from_slice(&prepared.body).expect("json body");
+    assert_eq!(&actual, expected, "{name}");
+}
 
 #[test]
-fn requests_match_go_bytes() {
-    let mut checked = 0;
-    for row in rows() {
-        let Row::Request(row) = row else { continue };
-        let (_, build) = REQUESTS
-            .iter()
-            .find(|(name, _)| *name == row.name)
-            .expect("request case");
-        match (build(), row.body, row.error) {
-            (Ok(prepared), Some(body), None) => {
-                assert_eq!(
-                    String::from_utf8(prepared.body).expect("utf8"),
-                    body,
-                    "{}",
-                    row.name
-                );
-            }
-            (Err(error), None, Some(go)) => check_error(&row.name, &go, &error),
-            (result, body, error) => panic!("{}: Rust {result:?}, Go {body:?} {error:?}", row.name),
+fn community_and_content_requests_encode_expected_wire_payloads() {
+    assert_prepared(
+        "community default",
+        prepare(&community(10, 1, 0)),
+        &json!({
+            "protocol_version": 1,
+            "channel_id": "UC1",
+            "max_results": 10,
+            "max_pages": 1,
+            "max_success_response_bytes": 1_048_576,
+        }),
+    );
+    assert_prepared(
+        "community limit",
+        prepare(&community(5, 3, 2000)),
+        &json!({
+            "protocol_version": 1,
+            "channel_id": "UC1",
+            "max_results": 5,
+            "max_pages": 3,
+            "max_success_response_bytes": 2000,
+        }),
+    );
+    assert_prepared(
+        "content",
+        prepare(&content(0)),
+        &json!({
+            "protocol_version": 1,
+            "channel_id": "UC1",
+            "kind": "videos",
+            "max_results": 10,
+            "max_pages": 1,
+            "max_success_response_bytes": 1_048_576,
+        }),
+    );
+}
+
+#[test]
+fn channel_requests_encode_expected_wire_payloads() {
+    for (name, scheduled_for) in [
+        ("channel live", Some("2026-08-14T01:00:00.123456789Z")),
+        ("channel live whole second", Some("2026-08-14T01:00:00Z")),
+        (
+            "channel live seoul slot",
+            Some("2026-08-14T10:00:00.000005+09:00"),
+        ),
+        ("channel live without slot", None),
+    ] {
+        let mut expected = json!({
+            "protocol_version": 1,
+            "channel_id": "UC1",
+            "kind": "live",
+            "max_schedule_lookups": 32,
+            "max_success_response_bytes": 1_048_576,
+        });
+        if let Some(ts) = scheduled_for {
+            expected["scheduled_for"] = json!(ts);
         }
-        checked += 1;
+        assert_prepared(
+            name,
+            prepare(&ChannelRequest::live("UC1", scheduled_for.map(slot))),
+            &expected,
+        );
     }
-    assert_eq!(checked, REQUESTS.len());
+    assert_prepared(
+        "channel metadata",
+        prepare(&ChannelRequest::metadata("UC1")),
+        &json!({
+            "protocol_version": 1,
+            "channel_id": "UC1",
+            "kind": "metadata",
+            "max_success_response_bytes": 1_048_576,
+        }),
+    );
+}
+
+#[test]
+fn check_requests_encode_payloads_and_enforce_response_limits() {
+    assert_prepared(
+        "channel live check",
+        prepare(&channel_check(0)),
+        &json!({
+            "protocol_version": 1,
+            "channel_id": "UC1",
+            "max_success_response_bytes": 4096,
+        }),
+    );
+    assert_prepared(
+        "channel live check limit",
+        prepare(&channel_check(300)),
+        &json!({
+            "protocol_version": 1,
+            "channel_id": "UC1",
+            "max_success_response_bytes": 300,
+        }),
+    );
+    assert_prepared(
+        "video live check",
+        prepare(&video_check(0)),
+        &json!({
+            "protocol_version": 1,
+            "video_id": "vid1",
+            "max_success_response_bytes": 4096,
+        }),
+    );
+    assert_prepared(
+        "video live check above cap",
+        prepare(&video_check(10_000)),
+        &json!({
+            "protocol_version": 1,
+            "video_id": "vid1",
+            "max_success_response_bytes": 4096,
+        }),
+    );
+}
+
+#[test]
+fn requests_reject_response_limits_outside_protocol_bounds() {
+    let over_bootstrap = prepare(&community(0, 0, 2 << 20)).expect_err("community over bootstrap");
+    let under_minimum = prepare(&content(50)).expect_err("content under minimum");
+    assert_eq!(
+        (over_bootstrap.code(), over_bootstrap.class()),
+        (
+            CollectionErrorCode::HelperProtocolMismatch,
+            FailureClass::Protocol
+        )
+    );
+    assert_eq!(
+        (under_minimum.code(), under_minimum.class()),
+        (
+            CollectionErrorCode::ResponseTooLarge,
+            FailureClass::ResourceLimit
+        )
+    );
 }
 
 #[test]
@@ -163,22 +233,41 @@ fn minimum(path: &str) -> u64 {
 }
 
 #[test]
-fn minimum_success_bytes_match_go() {
-    let mut checked = 0;
-    for row in rows() {
-        let Row::Minimum(row) = row else { continue };
-        assert_eq!(minimum(&row.path), row.bytes, "{}", row.path);
-        checked += 1;
+fn minimum_success_bytes_match_endpoint_constants() {
+    for (path, expected) in [
+        ("/v1/community", 124),
+        ("/v1/content", 124),
+        ("/v1/channel", 160),
+        ("/v1/channel_live_check", 97),
+        ("/v1/video_live_check", 123),
+    ] {
+        assert_eq!(minimum(path), expected, "{path}");
     }
-    assert_eq!(checked, 5);
 }
+
+const REJECTED_AFTER_DECODE: [(&str, &str); 4] = [
+    (
+        "/v1/channel",
+        "reused schedule observation time on a live row",
+    ),
+    (
+        "/v1/channel",
+        "live query page count contradicts pagination",
+    ),
+    (
+        "/v1/channel",
+        "live query restriction contradicts unavailable rows",
+    ),
+    (
+        "/v1/video_live_check",
+        "schedule without a confirmed waiting state",
+    ),
+];
 
 #[derive(Deserialize)]
 struct WireCase {
     name: String,
     body: Value,
-    #[serde(default)]
-    go_rejects_at: String,
 }
 
 #[derive(Deserialize)]
@@ -224,6 +313,7 @@ fn minimum_success_bytes_fit_the_helper_minimum() {
 fn wire_contract_success_bodies_decode_as_the_fixture_says() {
     let endpoints = endpoints();
     assert_eq!(endpoints.len(), 5);
+    let mut deferred = 0_usize;
     for (path, cases) in endpoints {
         for valid in cases.valid {
             decode_path(&path, &compact(&valid.body))
@@ -231,59 +321,40 @@ fn wire_contract_success_bodies_decode_as_the_fixture_says() {
         }
         for invalid in cases.invalid {
             let result = decode_path(&path, &compact(&invalid.body));
-            match invalid.go_rejects_at.as_str() {
-                "decode" => {
-                    let error = result.expect_err(&invalid.name);
-                    assert_eq!(
-                        error.code().as_str(),
-                        "helper_protocol_mismatch",
-                        "{}",
-                        invalid.name
-                    );
-                }
-                "envelope" | "classification" => {
-                    result.unwrap_or_else(|error| panic!("{path} {}: {error}", invalid.name));
-                }
-                other => panic!("{}: unknown stage {other}", invalid.name),
+            if REJECTED_AFTER_DECODE.contains(&(path.as_str(), invalid.name.as_str())) {
+                deferred += 1;
+                result.unwrap_or_else(|error| panic!("{path} {}: {error}", invalid.name));
+            } else {
+                let error = result.expect_err(&invalid.name);
+                assert_eq!(
+                    error.code().as_str(),
+                    "helper_protocol_mismatch",
+                    "{}",
+                    invalid.name
+                );
             }
         }
     }
-}
-
-fn check_success(row: &Outcome) {
-    match decode_path(&row.path, row.body.as_bytes()) {
-        Ok(()) => assert!(
-            row.ok,
-            "{}: Rust accepted, Go rejected with {}",
-            row.case, row.message
-        ),
-        Err(error) => check_error(&row.case, row, &error),
-    }
-}
-
-#[test]
-fn success_decoding_matches_go() {
-    let mut checked = 0;
-    for row in rows() {
-        let Row::Success(row) = row else { continue };
-        if INTENDED_SUCCESS.contains(&row.case.as_str()) {
-            continue;
-        }
-        check_success(&row);
-        checked += 1;
-    }
-    assert_eq!(checked, 59);
+    assert_eq!(deferred, REJECTED_AFTER_DECODE.len());
 }
 
 #[test]
 fn empty_unknown_reasons_are_rejected() {
-    for row in rows() {
-        let Row::Success(row) = row else { continue };
-        if INTENDED_SUCCESS.contains(&row.case.as_str()) {
-            assert!(row.ok, "{}", row.case);
-            let error = decode_path(&row.path, row.body.as_bytes()).expect_err(&row.case);
-            assert_eq!(error.code().as_str(), "helper_protocol_mismatch");
-        }
+    let cases = [
+        (
+            "/v1/channel_live_check",
+            br#"{"protocol_version":1,"channel_id":"UC1","outcome":"CHANNEL_PAGE","channel_identity_confirmed":true,"unknown_reason":""}"#
+                .as_slice(),
+        ),
+        (
+            "/v1/video_live_check",
+            br#"{"protocol_version":1,"video_id":"v1","channel_id":"UC1","identity_confirmed":true,"availability":"PUBLIC","method":"player_public","unknown_reason":""}"#
+                .as_slice(),
+        ),
+    ];
+    for (path, body) in cases {
+        let error = decode_path(path, body).expect_err(path);
+        assert_eq!(error.code().as_str(), "helper_protocol_mismatch", "{path}");
     }
 }
 

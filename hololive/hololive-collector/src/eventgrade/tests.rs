@@ -2,7 +2,6 @@ use std::time::SystemTime;
 
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::strictjson;
-use serde::Deserialize;
 use time::OffsetDateTime;
 
 use super::runner::{catalog_body, cutoff_body};
@@ -12,62 +11,7 @@ use super::wire::{
     PROTOCOL_VERSION, RegionRequest, Status,
 };
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
-const RUST_REJECTS: [&str; 1] = ["border started missing"];
 const FIXTURE_CONFIG: &str = r#"{"app_version":"fixture-app","api_secret":"fixture-api","credentials":{"jp":"fixture-jp","us":"fixture-us","as":"fixture-as"}}"#;
-
-#[derive(Debug, Deserialize)]
-struct Row {
-    name: String,
-    kind: String,
-    #[serde(default)]
-    op: String,
-    #[serde(default)]
-    region: String,
-    #[serde(default)]
-    conflicts: Vec<String>,
-    query: Option<Query>,
-    #[serde(default)]
-    want: String,
-    #[serde(default)]
-    raw: String,
-    accepted: bool,
-    body: Option<String>,
-    started_at: Option<String>,
-    observed_at: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Query {
-    region: String,
-    event_id: String,
-    chapter_id: String,
-    final_after: String,
-    binding_observed_at: String,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Outcome {
-    accepted: bool,
-    body: Option<String>,
-    started_at: Option<String>,
-    observed_at: Option<String>,
-}
-
-impl Query {
-    fn border(&self) -> BorderQuery {
-        BorderQuery {
-            region: self.region.clone(),
-            event_id: self.event_id.clone(),
-            chapter_id: self.chapter_id.clone(),
-            final_after: self.final_after.parse().expect("final_after"),
-            binding_observed_at: self
-                .binding_observed_at
-                .parse()
-                .expect("binding_observed_at"),
-        }
-    }
-}
 
 fn utc(at: SystemTime) -> String {
     Timestamp::new(OffsetDateTime::from(at))
@@ -76,112 +20,149 @@ fn utc(at: SystemTime) -> String {
         .to_string()
 }
 
-fn rejected() -> Outcome {
-    Outcome {
-        accepted: false,
-        body: None,
-        started_at: None,
-        observed_at: None,
-    }
-}
-
-fn accepted(body: String) -> Outcome {
-    Outcome {
-        accepted: true,
-        body: Some(body),
-        started_at: None,
-        observed_at: None,
-    }
-}
-
-fn request(row: &Row) -> Outcome {
-    let body = match row.op.as_str() {
-        "bootstrap" => {
-            let config: GameConfig =
-                strictjson::decode(FIXTURE_CONFIG.as_bytes()).expect("fixture");
-            serde_json::to_string(&Bootstrap {
-                version: PROTOCOL_VERSION,
-                secret: &config,
-            })
-        }
-        "catalog" => serde_json::to_string(&RegionRequest {
-            version: PROTOCOL_VERSION,
-            operation: "catalog",
-            region: &row.region,
-        }),
-        "ack" => serde_json::to_string(&AckRequest {
-            version: PROTOCOL_VERSION,
-            operation: "ack",
-            region: &row.region,
-            conflicts: &row.conflicts,
-        }),
-        _ => {
-            let query = row.query.as_ref().expect("query").border();
-            serde_json::to_string(&BorderRequest::new(&query))
-        }
-    };
-    accepted(body.expect("encode request"))
-}
-
-fn status(row: &Row) -> Outcome {
-    match strictjson::decode::<Status>(row.raw.as_bytes()) {
-        Ok(status) if status.version == PROTOCOL_VERSION && status.status == row.want => Outcome {
-            body: None,
-            ..accepted(String::new())
-        },
-        _ => rejected(),
-    }
-}
-
-fn catalog(row: &Row) -> Outcome {
-    strictjson::decode::<CatalogResponse>(row.raw.as_bytes())
-        .ok()
-        .and_then(|response| catalog_body(&row.region, response))
-        .map_or_else(rejected, |body| {
-            accepted(serde_json::to_string(&body).expect("encode catalog"))
-        })
-}
-
-fn border(row: &Row) -> Outcome {
-    let query = row.query.as_ref().expect("query").border();
-    strictjson::decode::<BorderResponse>(row.raw.as_bytes())
-        .ok()
-        .and_then(|response| cutoff_body(&query, response))
-        .map_or_else(rejected, |(window, body)| Outcome {
-            started_at: Some(utc(window.started)),
-            observed_at: Some(utc(window.observed)),
-            ..accepted(serde_json::to_string(&body).expect("encode cutoff"))
-        })
-}
-
-fn replay(row: &Row) -> Outcome {
-    match row.kind.as_str() {
-        "request" => request(row),
-        "status" => status(row),
-        "catalog" => catalog(row),
-        _ => border(row),
+fn border_query(final_after: &str, binding_observed_at: &str) -> BorderQuery {
+    BorderQuery {
+        region: "jp".to_owned(),
+        event_id: "e1".to_owned(),
+        chapter_id: "c1".to_owned(),
+        final_after: final_after.parse().expect("final_after"),
+        binding_observed_at: binding_observed_at.parse().expect("binding_observed_at"),
     }
 }
 
 #[test]
-fn helper_wire_matches_go() {
-    let rows: Vec<Row> = GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("golden row"))
-        .collect();
-    assert_eq!(rows.len(), 32);
-    for row in &rows {
-        let rust = replay(row);
-        if RUST_REJECTS.contains(&row.name.as_str()) {
-            assert!(row.accepted && !rust.accepted, "{}", row.name);
-            continue;
-        }
-        let go = Outcome {
-            accepted: row.accepted,
-            body: row.body.clone(),
-            started_at: row.started_at.clone(),
-            observed_at: row.observed_at.clone(),
-        };
-        assert_eq!(rust, go, "{}", row.name);
+fn requests_encode_protocol_version_and_operation_fields() {
+    let config: GameConfig = strictjson::decode(FIXTURE_CONFIG.as_bytes()).expect("fixture");
+    let bootstrap = serde_json::to_string(&Bootstrap {
+        version: PROTOCOL_VERSION,
+        secret: &config,
+    })
+    .expect("bootstrap");
+    assert!(
+        bootstrap.contains(r#""version":1"#)
+            && bootstrap.contains(r#""app_version":"fixture-app""#)
+    );
+
+    let catalog = serde_json::to_string(&RegionRequest {
+        version: PROTOCOL_VERSION,
+        operation: "catalog",
+        region: "us",
+    })
+    .expect("catalog");
+    assert_eq!(
+        catalog,
+        r#"{"version":1,"operation":"catalog","region":"us"}"#
+    );
+
+    let conflicts = vec!["gone".to_owned(), "x-1".to_owned()];
+    let ack = serde_json::to_string(&AckRequest {
+        version: PROTOCOL_VERSION,
+        operation: "ack",
+        region: "jp",
+        conflicts: &conflicts,
+    })
+    .expect("ack");
+    assert_eq!(
+        ack,
+        r#"{"version":1,"operation":"ack","region":"jp","conflicts":["gone","x-1"]}"#
+    );
+
+    let query = border_query("2026-04-10T10:00:00+09:00", "2026-04-10T00:00:00Z");
+    let border = serde_json::to_string(&BorderRequest::new(&query)).expect("border");
+    for needle in [
+        r#""version":1"#,
+        r#""operation":"border""#,
+        r#""region":"jp""#,
+        r#""event_id":"e1""#,
+        r#""chapter_id":"c1""#,
+    ] {
+        assert!(border.contains(needle), "missing {needle} in {border}");
+    }
+}
+
+#[test]
+fn status_decoding_validates_protocol_version_and_strict_json() {
+    let valid = |raw: &str, want: &str| {
+        strictjson::decode::<Status>(raw.as_bytes())
+            .is_ok_and(|status| status.version == PROTOCOL_VERSION && status.status == want)
+    };
+    for (raw, want, expected) in [
+        (r#"{"version":1,"status":"ready"}"#, "ready", true),
+        (
+            r#"{"version":1,"status":"acknowledged"}"#,
+            "acknowledged",
+            true,
+        ),
+        (r#"{"version":2,"status":"ready"}"#, "ready", false),
+        (
+            r#"{"version":1,"status":"ready","extra":1}"#,
+            "ready",
+            false,
+        ),
+        (r#"{"version":1,"status":true}"#, "ready", false),
+        (
+            r#"{"version":1,"status":"ready","status":"ready"}"#,
+            "ready",
+            false,
+        ),
+        (r#"{"version":1,"status":"ready"}"#, "acknowledged", false),
+    ] {
+        assert_eq!(valid(raw, want), expected, "{raw}");
+    }
+}
+
+#[test]
+fn catalog_decoding_validates_region_version_and_required_fields() {
+    let decode = |region: &str, raw: &str| {
+        strictjson::decode::<CatalogResponse>(raw.as_bytes())
+            .ok()
+            .and_then(|response| catalog_body(region, response))
+    };
+    let valid = r#"{"version":1,"region":"jp","chapters":[{"event_id":"e1","chapter_id":"c1","event_type":"marathon","starts_at":"2026-04-10T00:00:00Z","ends_at":"2026-04-11T00:00:00Z","event_ends_at":"2026-04-12T00:00:00Z","reveals_at":"2026-04-12T01:00:00Z"}],"bindings":[{"event_id":"e1","chapter_id":"c1"}],"conflicts":[],"quarantine_pending":false}"#;
+    let body = decode("jp", valid).expect("valid catalog");
+    assert_eq!(body.chapters.len(), 1);
+    assert!(decode("us", valid).is_none());
+
+    let empty = r#"{"version":1,"region":"jp","chapters":[],"bindings":[],"conflicts":[],"quarantine_pending":false}"#;
+    assert!(decode("jp", empty).is_some());
+
+    for invalid in [
+        r#"{"version":1,"region":"jp","chapters":null,"bindings":[],"conflicts":[],"quarantine_pending":false}"#,
+        r#"{"version":1,"region":"jp","chapters":[],"bindings":[],"quarantine_pending":false}"#,
+        r#"{"version":1,"region":"jp","chapters":[],"bindings":[],"conflicts":[],"quarantine_pending":null}"#,
+        r#"{"version":2,"region":"jp","chapters":[],"bindings":[],"conflicts":[],"quarantine_pending":false}"#,
+        r#"{"version":1,"region":"jp","chapters":[],"bindings":[],"conflicts":[],"quarantine_pending":false,"extra":1}"#,
+        r#"{"version":1,"region":"jp","chapters":[{"event_id":"e1","unknown":1}],"bindings":[],"conflicts":[],"quarantine_pending":false}"#,
+    ] {
+        assert!(decode("jp", invalid).is_none(), "{invalid}");
+    }
+}
+
+#[test]
+fn border_decoding_validates_window_and_rejects_malformed_or_missing_started_at() {
+    let query = border_query("2026-04-10T01:00:00Z", "2026-04-10T00:00:00Z");
+    let decode = |raw: &str| {
+        strictjson::decode::<BorderResponse>(raw.as_bytes())
+            .ok()
+            .and_then(|response| cutoff_body(&query, response))
+    };
+
+    let valid = r#"{"version":1,"border":{"region":"jp","event_id":"e1","chapter_id":"c1","board_kind":"marathon_score","started_at":"2026-04-10T01:05:00Z","observed_at":"2026-04-10T01:05:02Z","final":true,"ranks":[{"rank":1,"score":"123"}]}}"#;
+    let (window, body) = decode(valid).expect("valid border");
+    assert_eq!(utc(window.started), "2026-04-10T01:05:00Z");
+    assert_eq!(utc(window.observed), "2026-04-10T01:05:02Z");
+    assert_eq!(body.is_final, Some(true));
+    assert_eq!(body.ranks.len(), 1);
+
+    for invalid in [
+        r#"{"version":1,"border":{"region":"jp","event_id":"e1","chapter_id":"c1","board_kind":"marathon_score","observed_at":"2026-04-10T01:05:02Z","final":true,"ranks":[]}}"#,
+        r#"{"version":1,"border":{"region":"jp","event_id":"e1","chapter_id":"c1","board_kind":"marathon_score","started_at":"2026-04-10T01:05:00Z","observed_at":"2026-04-10T01:05:02Z","final":null,"ranks":[]}}"#,
+        r#"{"version":1,"border":{"region":"jp","event_id":"e1","chapter_id":"c1","board_kind":"marathon_score","started_at":"2026-04-10T01:05:00Z","observed_at":"2026-04-10T01:05:02Z","final":true}}"#,
+        r#"{"version":1,"border":{"region":"jp","event_id":"e1","chapter_id":"c2","board_kind":"marathon_score","started_at":"2026-04-10T01:05:00Z","observed_at":"2026-04-10T01:05:02Z","final":true,"ranks":[]}}"#,
+        r#"{"version":1,"border":{"region":"jp","event_id":"e1","chapter_id":"c1","board_kind":"marathon_score","started_at":"2026-04-10T01:05:00Z","observed_at":"2026-04-10T01:05:02Z","final":true,"ranks":[{"rank":1,"score":123}]}}"#,
+        r#"{"version":1,"border":{"region":"jp","event_id":"e1","chapter_id":"c1","board_kind":"marathon_score","started_at":"2026-04-10T01:05:00Z","observed_at":"2026-04-10T01:05:02Z","final":true,"ranks":[{"rank":1,"score":"1","extra":1}]}}"#,
+        r#"{"version":1}"#,
+    ] {
+        assert!(decode(invalid).is_none(), "{invalid}");
     }
 }

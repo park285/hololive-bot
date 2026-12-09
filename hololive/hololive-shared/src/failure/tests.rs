@@ -3,7 +3,7 @@ use std::io;
 use super::{Context, Failure, render};
 
 #[test]
-fn wrapped_failures_render_like_go_error_chains() {
+fn wrapped_failures_render_the_full_source_chain() {
     let inner: Result<(), io::Error> = Err(io::Error::other("disk gone"));
     let failure = inner
         .context("read profile")

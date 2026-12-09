@@ -8,7 +8,7 @@ Principles
 3. Leave unknown things empty. When a time, a zone, or a badge is not printed, return null or an empty list instead of a guess.
 
 Rows
-- One row per stream slot inside the week %s to %s.
+- One row per stream slot inside the week {week_start} to {week_end}.
 - A day with several streams gives several rows, each with its own time and text.
 - A day the poster shows as a day without a stream gives one row with status "off", whether it says so in words or only gives the reason. A day cell left blank gives no row.
 - An entry that covers several day cells and applies to each of those days gives one row on each day with the same text. Each row takes the time the poster gives for that day: a time stated for all of the days goes to every row, a time printed inside one day's cell goes to that day only, and a day without a time gets null.

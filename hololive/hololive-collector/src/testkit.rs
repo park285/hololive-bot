@@ -102,15 +102,6 @@ pub fn run_input(
     .expect("run input")
 }
 
-#[derive(Deserialize)]
-pub struct Collect {
-    pub case: String,
-    pub job: String,
-    pub body: String,
-    pub envelopes: Option<Vec<Observed>>,
-    pub error: Option<Failure>,
-}
-
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 pub struct Observed {
     pub kind: String,
@@ -147,28 +138,4 @@ pub fn observed(result: &crate::collection::CollectResult) -> Vec<Observed> {
             payload: envelope.payload.clone(),
         })
         .collect()
-}
-
-pub fn check_collect(
-    row: &Collect,
-    got: Result<crate::collection::CollectResult, crate::collecterr::CollectError>,
-) {
-    let name = format!("{} {}", row.job, row.case);
-    match (&row.error, got) {
-        (Some(want), Err(error)) => {
-            assert_eq!(error.code().as_str(), want.code, "{name}");
-            assert_eq!(error.class().as_str(), want.class, "{name}");
-            let text = error.to_string();
-            let head = text.split(": ").next().unwrap_or_default();
-            assert!(
-                want.message.contains(head),
-                "{name}: {text} / {}",
-                want.message
-            );
-        }
-        (None, Ok(result)) => {
-            assert_eq!(Some(observed(&result)), row.envelopes, "{name}");
-        }
-        (want, got) => panic!("{name}: want error {}, got {got:?}", want.is_some()),
-    }
 }

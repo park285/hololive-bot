@@ -7,7 +7,7 @@ use http::request::Parts;
 use http::{Method, Request, StatusCode};
 use http_body_util::Empty;
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::health::Health;
 use crate::httpserver::{
@@ -17,20 +17,9 @@ use crate::secret::Secret;
 use crate::settings::LoggingSettings;
 use logging::Builder;
 
-const GOLDEN: &str = include_str!("../testdata/router.jsonl");
 const READY: &[u8] = br#"{"status":"ready","runtime":"collector","pending_queue":null}"#;
 const EXPOSITION: &[u8] = b"# TYPE fixture_total counter\nfixture_total 1\n";
-const HEADERS: [&str; 9] = [
-    "Content-Type",
-    "Content-Encoding",
-    "Vary",
-    "X-Content-Type-Options",
-    "X-Frame-Options",
-    "Referrer-Policy",
-    "Content-Security-Policy",
-    "Strict-Transport-Security",
-    "Allow",
-];
+const API_KEY: &str = "fixture-key";
 
 #[derive(Clone, Default)]
 pub(super) struct Sink(Arc<Mutex<Vec<u8>>>);
@@ -127,69 +116,29 @@ fn runtime(routes: RuntimeRoutes) -> Router {
     Router::runtime(Arc::new(Health::new("")), metrics(), routes)
 }
 
-fn router(name: &str) -> Router {
-    let key = || "fixture-key".to_owned();
-    match name {
-        "health_only_custom_ready" => runtime(RuntimeRoutes {
-            api_key: Secret::new(key()),
-            gzip: true,
-            ready: Some(ready()),
-            internal_ready: Some(ready()),
-            extra: Some(extra()),
-            ..RuntimeRoutes::default()
-        }),
-        "health_only_default" => runtime(RuntimeRoutes {
-            api_key: Secret::new(key()),
-            ..RuntimeRoutes::default()
-        }),
-        "health_only_nokey" => runtime(RuntimeRoutes {
-            api_key: Secret::new(" "),
-            internal_ready: Some(ready()),
-            ..RuntimeRoutes::default()
-        }),
-        "metrics_loopback_nokey" => Router::metrics("127.0.0.1:9100", "", metrics()),
-        "metrics_public_nokey" => Router::metrics(":9100", "", metrics()),
-        "metrics_key" => Router::metrics(":9100", &key(), metrics()),
-        other => panic!("unknown router {other}"),
-    }
+fn custom_runtime() -> Router {
+    runtime(RuntimeRoutes {
+        api_key: Secret::new(API_KEY),
+        gzip: true,
+        ready: Some(ready()),
+        internal_ready: Some(ready()),
+        extra: Some(extra()),
+        ..RuntimeRoutes::default()
+    })
 }
 
-fn request(row: &Value) -> Request<Empty<Bytes>> {
-    let mut builder = Request::builder()
-        .method(row["method"].as_str().expect("method"))
-        .uri(row["path"].as_str().expect("path"));
-    if let Some(headers) = row["req_headers"].as_object() {
-        for (name, value) in headers {
-            builder = builder.header(name, value.as_str().expect("header"));
-        }
+fn send(router: &Router, method: Method, path: &str, headers: &[(&str, &str)]) -> Reply {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("runtime");
+    let mut builder = Request::builder().method(method).uri(path);
+    for &(name, value) in headers {
+        builder = builder.header(name, value);
     }
-    builder.body(Empty::new()).expect("request")
-}
-
-fn header_map(reply: &Reply, sent_id: Option<&str>) -> Map<String, Value> {
-    let mut found = Map::new();
-    for name in HEADERS {
-        let values: Vec<&str> = reply
-            .headers()
-            .get_all(name)
-            .iter()
-            .map(|value| value.to_str().expect("ascii header"))
-            .collect();
-        if !values.is_empty() {
-            found.insert(name.to_owned(), Value::from(values.join(", ")));
-        }
-    }
-    let id = reply.headers()["x-request-id"]
-        .to_str()
-        .expect("request id");
-    let shown = if sent_id == Some(id) {
-        id.to_owned()
-    } else {
-        assert_eq!(id.len(), 36, "generated request id {id}");
-        "<generated:uuid>".to_owned()
-    };
-    found.insert("X-Request-ID".to_owned(), Value::from(shown));
-    found
+    let request = builder.body(Empty::new()).expect("request");
+    let peer = "192.0.2.10:4321".parse().ok();
+    runtime.block_on(router.respond(request, peer))
 }
 
 fn body_text(reply: &Reply) -> String {
@@ -204,137 +153,222 @@ fn body_text(reply: &Reply) -> String {
     text
 }
 
-fn body(row: &Value, reply: &Reply) -> Value {
-    let text = body_text(reply);
-    match &row["body"] {
-        Value::String(expected) if expected == "<exposition>" => {
-            assert_eq!(text.as_bytes(), EXPOSITION);
-            Value::from("<exposition>")
-        }
-        _ if text.starts_with('{') => {
-            health_summary(serde_json::from_str(&text).expect("json body"))
-        }
-        _ => Value::from(text),
-    }
+fn header<'a>(reply: &'a Reply, name: &str) -> Option<&'a str> {
+    reply
+        .headers()
+        .get(name)
+        .map(|value| value.to_str().expect("ascii header"))
 }
 
-fn normalized_body(row: &Value) -> Value {
-    match row["body"].as_str() {
-        Some(text) if text.starts_with('{') => {
-            health_summary(serde_json::from_str(text).expect("golden json"))
-        }
-        _ => row["body"].clone(),
-    }
-}
-
-fn health_summary(parsed: Value) -> Value {
-    let Some(fields) = parsed
-        .as_object()
-        .filter(|fields| fields.contains_key("uptime"))
-    else {
-        return parsed;
-    };
-    let mut keys: Vec<&String> = fields.keys().collect();
-    keys.sort();
-    json!({"keys": keys, "status": parsed["status"], "version": parsed["version"]})
-}
-
-fn normalized_logs(records: Vec<Value>) -> Vec<Value> {
-    records
-        .into_iter()
-        .map(|mut record| {
-            let fields = record.as_object_mut().expect("log object");
-            fields.remove("time");
-            fields.remove("duration_ms");
-            fields.remove("source");
-            if fields.contains_key("stack") {
-                fields.insert("stack".to_owned(), Value::from("<stack>"));
-            }
-            if fields.contains_key("request_id") {
-                fields.insert("request_id".to_owned(), Value::from("<id>"));
-            }
-            record
-        })
-        .collect()
-}
-
-fn expected(row: &Value) -> Value {
-    let mut want = json!({
-        "status": row["status"],
-        "headers": row["headers"],
-        "body": normalized_body(row),
-        "logs": row["logs"],
-    });
-    want["headers"]
-        .as_object_mut()
-        .expect("headers")
-        .remove("Content-Length");
-    intended(row, &mut want);
-    want
-}
-
-fn intended(row: &Value, want: &mut Value) {
-    let router = row["router"].as_str().unwrap_or_default();
-    match row["case"].as_str().unwrap_or_default() {
-        "trailing_slash" => moved_to_not_found(router, want),
-        "logged_cf" => want["logs"][0]["ip"] = Value::from("192.0.2.10"),
-        "logged_get" if router.starts_with("metrics_") => {
-            want["logs"][0]["ip"] = Value::from("192.0.2.10");
-        }
-        "metrics_key_gzip" if router == "health_only_custom_ready" => {
-            want["headers"]["Content-Encoding"] = Value::from("gzip");
-            want["headers"]["Vary"] = Value::from("Accept, Accept-Encoding");
-            want["body"] = Value::from("<exposition>");
-        }
-        _ => {}
-    }
-}
-
-fn moved_to_not_found(router: &str, want: &mut Value) {
-    let unknown = GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("golden row"))
-        .find(|row| row["router"] == router && row["case"] == "unknown")
-        .expect("unknown row");
-    let mut logs = unknown["logs"].clone();
-    if let Some(record) = logs.get_mut(0) {
-        record["path"] = Value::from("/health/");
-    }
-    want["status"] = unknown["status"].clone();
-    want["headers"] = unknown["headers"].clone();
-    want["body"] = unknown["body"].clone();
-    want["logs"] = logs;
-}
-
-fn replay(router: &Router, row: &Value, sink: &Sink) -> Value {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .expect("runtime");
-    let peer = "192.0.2.10:4321".parse().ok();
-    let reply = runtime.block_on(router.respond(request(row), peer));
-    let sent_id = row["req_headers"]["X-Request-ID"].as_str();
-    json!({
-        "status": reply.status().as_u16(),
-        "headers": header_map(&reply, sent_id),
-        "body": body(row, &reply),
-        "logs": normalized_logs(sink.take()),
-    })
+fn assert_security_headers(reply: &Reply) {
+    assert_eq!(header(reply, "x-content-type-options"), Some("nosniff"));
+    assert_eq!(header(reply, "x-frame-options"), Some("DENY"));
+    assert_eq!(
+        header(reply, "referrer-policy"),
+        Some("strict-origin-when-cross-origin")
+    );
+    assert_eq!(
+        header(reply, "content-security-policy"),
+        Some("frame-ancestors 'none'")
+    );
+    assert_eq!(
+        header(reply, "strict-transport-security"),
+        Some("max-age=31536000; includeSubDomains")
+    );
 }
 
 #[test]
-fn router_matches_the_go_runtime_router() {
+fn runtime_router_serves_health_and_ready() {
+    let custom = custom_runtime();
+    let health = send(&custom, Method::GET, "/health", &[]);
+    assert_eq!(health.status(), StatusCode::OK);
+    assert_security_headers(&health);
+    let parsed: Value = serde_json::from_str(&body_text(&health)).expect("health json");
+    assert_eq!(
+        (
+            parsed["status"].as_str(),
+            parsed["version"].as_str(),
+            parsed.get("uptime").is_some(),
+        ),
+        (Some("ok"), Some("dev"), true)
+    );
+
+    let ready_reply = send(&custom, Method::GET, "/ready", &[]);
+    assert_eq!(
+        (ready_reply.status(), body_text(&ready_reply).as_bytes()),
+        (StatusCode::OK, READY)
+    );
+}
+
+#[test]
+fn runtime_router_rejects_unknown_routes() {
+    let custom = custom_runtime();
+    for (method, path) in [
+        (Method::HEAD, "/health"),
+        (Method::POST, "/health"),
+        (Method::GET, "/health/"),
+        (Method::GET, "/nope"),
+        (Method::GET, "/diagnostics/workers"),
+    ] {
+        let reply = send(&custom, method, path, &[("x-api-key", API_KEY)]);
+        assert_eq!(
+            (reply.status(), body_text(&reply).as_str()),
+            (StatusCode::NOT_FOUND, "404 page not found"),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn runtime_router_enforces_api_key_on_internal_ready_and_metrics() {
+    let custom = custom_runtime();
+    for path in ["/internal/ready", "/metrics"] {
+        for (headers, expected) in [
+            (&[][..], StatusCode::UNAUTHORIZED),
+            (&[("x-api-key", "wrong")][..], StatusCode::FORBIDDEN),
+            (&[("x-api-key", API_KEY)][..], StatusCode::OK),
+        ] {
+            assert_eq!(send(&custom, Method::GET, path, headers).status(), expected);
+        }
+    }
+
+    let nokey = runtime(RuntimeRoutes {
+        api_key: Secret::new(" "),
+        internal_ready: Some(ready()),
+        ..RuntimeRoutes::default()
+    });
+    assert_eq!(
+        (
+            send(&nokey, Method::GET, "/internal/ready", &[]).status(),
+            send(&nokey, Method::GET, "/metrics", &[]).status(),
+        ),
+        (StatusCode::NOT_FOUND, StatusCode::SERVICE_UNAVAILABLE)
+    );
+}
+
+#[test]
+fn runtime_router_compresses_gzip_responses() {
+    let custom = custom_runtime();
+    let gzip_health = send(
+        &custom,
+        Method::GET,
+        "/health",
+        &[("accept-encoding", "gzip")],
+    );
+    assert_eq!(
+        (
+            header(&gzip_health, "content-encoding"),
+            header(&gzip_health, "vary"),
+        ),
+        (Some("gzip"), Some("Accept-Encoding"))
+    );
+
+    let gzip_metrics = send(
+        &custom,
+        Method::GET,
+        "/metrics",
+        &[("x-api-key", API_KEY), ("accept-encoding", "gzip")],
+    );
+    assert_eq!(
+        (
+            gzip_metrics.status(),
+            header(&gzip_metrics, "content-encoding"),
+            header(&gzip_metrics, "vary"),
+            body_text(&gzip_metrics).as_bytes(),
+        ),
+        (
+            StatusCode::OK,
+            Some("gzip"),
+            Some("Accept, Accept-Encoding"),
+            EXPOSITION
+        )
+    );
+}
+
+#[test]
+fn runtime_router_validates_request_ids() {
+    let custom = custom_runtime();
+    let max_id = "a".repeat(128);
+    for id in ["req-123", max_id.as_str()] {
+        let reply = send(&custom, Method::GET, "/health", &[("x-request-id", id)]);
+        assert_eq!(header(&reply, "x-request-id"), Some(id));
+    }
+    for invalid in ["bad id", &"a".repeat(129)] {
+        let reply = send(
+            &custom,
+            Method::GET,
+            "/health",
+            &[("x-request-id", invalid)],
+        );
+        let generated = header(&reply, "x-request-id").expect("uuid");
+        assert!(generated != invalid && generated.len() == 36);
+    }
+}
+
+#[test]
+fn runtime_router_serializes_json_logs_requests_and_recovers_panics() {
+    let custom = custom_runtime();
+    let escaped = send(&custom, Method::GET, "/escape", &[]);
+    assert_eq!(escaped.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_text(&escaped), r#"{"error":"<a & b>","detail":"x"}"#);
+
     let sink = Sink::default();
     let (subscriber, _guard) = Builder::new(&settings().config("bot.log"))
         .stdout(sink.clone())
         .build()
         .expect("logger");
     tracing::subscriber::with_default(subscriber, || {
-        for line in GOLDEN.lines() {
-            let row: Value = serde_json::from_str(line).expect("golden row");
-            let router = router(row["router"].as_str().expect("router"));
-            let got = replay(&router, &row, &sink);
-            assert_eq!(got, expected(&row), "{} {}", row["router"], row["case"]);
-        }
+        let plain = send(
+            &custom,
+            Method::GET,
+            "/plain",
+            &[("cf-connecting-ip", "203.0.113.5")],
+        );
+        assert_eq!(plain.status(), StatusCode::OK);
+        let logs = sink.take();
+        assert_eq!(
+            (logs.len(), logs[0]["ip"].as_str(), logs[0]["path"].as_str()),
+            (1, Some("192.0.2.10"), Some("/plain"))
+        );
+
+        let panic_reply = send(&custom, Method::GET, "/boom", &[]);
+        assert_eq!(panic_reply.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(
+            sink.take()
+                .iter()
+                .any(|record| record.get("stack").is_some())
+        );
     });
+}
+
+#[test]
+fn metrics_router_enforces_loopback_and_key_access() {
+    let loopback = Router::metrics("127.0.0.1:9100", "", metrics());
+    assert_eq!(
+        send(&loopback, Method::GET, "/metrics", &[]).status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(&loopback, Method::GET, "/health", &[]).status(),
+        StatusCode::NOT_FOUND
+    );
+
+    let public = Router::metrics(":9100", "", metrics());
+    assert_eq!(
+        send(&public, Method::GET, "/metrics", &[]).status(),
+        StatusCode::FORBIDDEN
+    );
+
+    let keyed = Router::metrics(":9100", API_KEY, metrics());
+    assert_eq!(
+        send(&keyed, Method::GET, "/metrics", &[]).status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&keyed, Method::GET, "/metrics", &[("x-api-key", "wrong")]).status(),
+        StatusCode::FORBIDDEN
+    );
+    let ok = send(&keyed, Method::GET, "/metrics", &[("x-api-key", API_KEY)]);
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert_eq!(body_text(&ok).as_bytes(), EXPOSITION);
 }

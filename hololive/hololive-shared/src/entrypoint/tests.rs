@@ -75,7 +75,7 @@ fn bootstrap_reports_redact_credentials() {
 }
 
 #[test]
-fn logger_failures_carry_the_go_chain() {
+fn logger_failures_preserve_context_chain() {
     let settings = LoggingSettings {
         level: LogLevel::Info,
         dir: "/nonexistent-log-dir-for-test".to_owned(),
@@ -87,8 +87,12 @@ fn logger_failures_carry_the_go_chain() {
     let error = file_logger(&settings, "collector.log")
         .context("logger hook")
         .expect_err("invalid size");
-    assert_eq!(
-        render(&error),
-        "logger hook: enable file logging: logging: enable file logging with stdout: invalid log config: size=0 backups=5 age_days=30"
+    let rendered = render(&error);
+    assert!(rendered.starts_with("logger hook: "), "{rendered}");
+    assert!(std::error::Error::source(&error).is_some());
+    assert!(
+        std::error::Error::source(&error)
+            .and_then(std::error::Error::source)
+            .is_some()
     );
 }

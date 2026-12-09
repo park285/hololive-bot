@@ -221,7 +221,7 @@ fn row(id: i64, iris_request_id: &str, last_error: &str) -> ManualReviewRow {
 }
 
 #[test]
-fn the_listing_matches_go_tabwriter_output() {
+fn the_listing_aligns_manual_review_columns() {
     let mut out = Vec::new();
     table::write_manual_review_rows(
         &mut out,

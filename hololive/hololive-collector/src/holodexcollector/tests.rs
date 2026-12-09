@@ -1,41 +1,42 @@
-use hololive_shared::contracts::sourceobservation::{Provider, normalize_https_url};
+use hololive_shared::contracts::sourceobservation::{
+    CollectionErrorCode, FailureClass, Provider, normalize_https_url,
+};
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
-use serde::Deserialize;
 
 use super::{HolodexClient, HolodexRunner};
 use crate::collection::{JobKind, JobRunner};
-use crate::testkit::{Collect, Fixed, check_collect, http_client, observed, run_input};
+use crate::testkit::{Fixed, http_client, observed, run_input};
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
-const MAX_URL_BYTES: usize = 2048;
 const BASE: &str = "https://holodex.net/api/v2";
-const INTENDED: [(&str, &str); 5] = [
-    ("holodex_live", "array shapes"),
-    ("holodex_metadata", "array shapes"),
-    ("holodex_live", "padded id"),
-    ("holodex_live", "lenient times"),
-    ("holodex_schedule", "lenient times"),
-];
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Row {
-    Collect(Collect),
-    MediaUrl(MediaUrl),
-}
-
-#[derive(Deserialize)]
-struct MediaUrl {
-    input: String,
-    output: String,
-    ok: bool,
-}
-
-fn rows() -> impl Iterator<Item = Row> {
-    GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("golden row"))
-}
+const SAMPLE_LIVE: &str = r#"[
+  {
+    "id": "vidLive01",
+    "title": "Live now",
+    "topic_id": "minecraft",
+    "thumbnail": "https://i.ytimg.com/vi/vidLive01/hqdefault.jpg",
+    "status": "live",
+    "start_scheduled": "2026-08-14T01:00:00.000Z",
+    "start_actual": "2026-08-14T01:01:00.000Z",
+    "live_viewers": 1200,
+    "channel": {
+      "id": "UC1",
+      "name": "Channel One",
+      "photo": "https://yt3.googleusercontent.com/uc1=s88"
+    }
+  },
+  {
+    "id": "vidUp02",
+    "title": "Upcoming stream",
+    "status": "upcoming",
+    "start_scheduled": "2026-08-14T05:00:00.000Z",
+    "channel": {
+      "id": "UC2",
+      "name": "Channel Two",
+      "photo": "https://yt3.googleusercontent.com/uc2=s88"
+    }
+  }
+]"#;
 
 fn runner(job: &str, body: &str) -> HolodexRunner<Fixed> {
     let client = Fixed::new(body);
@@ -45,15 +46,6 @@ fn runner(job: &str, body: &str) -> HolodexRunner<Fixed> {
         "holodex_schedule" => HolodexRunner::schedule(client),
         other => panic!("unknown job {other}"),
     }
-}
-
-fn golden_body(job: &str, case: &str) -> String {
-    rows()
-        .find_map(|row| match row {
-            Row::Collect(row) if row.job == job && row.case == case => Some(row.body),
-            _ => None,
-        })
-        .expect("golden case")
 }
 
 async fn payloads(job: &str, body: &str) -> Vec<String> {
@@ -69,35 +61,101 @@ async fn payloads(job: &str, body: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn collect_results_match_go() {
-    let mut checked = 0;
-    for row in rows() {
-        let Row::Collect(row) = row else { continue };
-        if INTENDED.contains(&(row.job.as_str(), row.case.as_str())) {
-            continue;
+async fn empty_and_malformed_responses_behave_consistently_across_jobs() {
+    for body in ["[]", "  [ ]  "] {
+        for job in ["holodex_live", "holodex_metadata", "holodex_schedule"] {
+            let runner = runner(job, body);
+            assert!(
+                runner.collect(&run_input(runner.job(), 2)).await.is_ok(),
+                "{job} {body:?}"
+            );
         }
-        let runner = runner(&row.job, &row.body);
-        check_collect(&row, runner.collect(&run_input(runner.job(), 2)).await);
-        checked += 1;
     }
-    assert_eq!(checked, 43);
+
+    let malformed = [
+        "{}",
+        "null",
+        "\"text\"",
+        "[1, true, null]",
+        r#"[{"id":"","channel":{"id":"UC1"}}]"#,
+    ];
+    for body in malformed {
+        for job in ["holodex_live", "holodex_metadata", "holodex_schedule"] {
+            let runner = runner(job, body);
+            let error = runner
+                .collect(&run_input(runner.job(), 2))
+                .await
+                .expect_err("malformed");
+            assert_eq!(
+                (error.code(), error.class()),
+                (CollectionErrorCode::ParserDrift, FailureClass::DataContract),
+                "{job} {body}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn photo_conflicts_fail_metadata_only_for_rostered_channels() {
+    let in_roster = r#"[
+      {"id":"v1","title":"A","status":"live","start_scheduled":"2026-08-14T01:00:00Z","channel":{"id":"UC1","name":"One","photo":"https://yt3.googleusercontent.com/a"}},
+      {"id":"v2","title":"B","status":"live","start_scheduled":"2026-08-14T02:00:00Z","channel":{"id":"UC1","name":"One","photo":"https://yt3.googleusercontent.com/b"}}
+    ]"#;
+    let error = runner("holodex_metadata", in_roster)
+        .collect(&run_input(JobKind::HolodexMetadata, 2))
+        .await
+        .expect_err("rostered photo conflict");
+    assert_eq!(error.code(), CollectionErrorCode::ParserDrift);
+    assert_ne!(
+        payloads("holodex_live", in_roster).await,
+        Vec::<String>::new()
+    );
+    assert_ne!(
+        payloads("holodex_schedule", in_roster).await,
+        Vec::<String>::new()
+    );
+
+    let outside_roster = in_roster.replace("\"UC1\"", "\"UC_OUTSIDE\"");
+    for job in ["holodex_live", "holodex_metadata", "holodex_schedule"] {
+        let runner = runner(job, &outside_roster);
+        assert!(
+            runner.collect(&run_input(runner.job(), 2)).await.is_ok(),
+            "{job}"
+        );
+    }
 }
 
 #[test]
-fn media_urls_match_go_within_the_contract_length() {
-    let mut checked = 0;
-    for row in rows() {
-        let Row::MediaUrl(url) = row else { continue };
-        let want = (url.ok && url.output.len() <= MAX_URL_BYTES).then_some(url.output);
-        assert_eq!(normalize_https_url(&url.input), want, "{}", url.input);
-        checked += 1;
+fn normalize_https_url_validates_scheme_host_userinfo_and_length() {
+    assert_eq!(
+        normalize_https_url("https://i.ytimg.com/vi/a/hqdefault.jpg"),
+        Some("https://i.ytimg.com/vi/a/hqdefault.jpg".to_owned())
+    );
+    assert_eq!(
+        normalize_https_url("HTTPS://i.ytimg.com/vi/a/hqdefault.jpg"),
+        Some("https://i.ytimg.com/vi/a/hqdefault.jpg".to_owned())
+    );
+    let oversized = format!("https://i.ytimg.com/{}", "a".repeat(2040));
+    for rejected in [
+        "",
+        "http://i.ytimg.com/a.jpg",
+        "ftp://i.ytimg.com/a.jpg",
+        "https://user:pass@i.ytimg.com/a.jpg",
+        "https:///missing-host",
+        "https://:443/missing-host",
+        "https://i.ytimg.com/a\tb",
+        oversized.as_str(),
+    ] {
+        assert_eq!(normalize_https_url(rejected), None, "{rejected}");
     }
-    assert_eq!(checked, 56);
 }
 
 #[tokio::test]
 async fn oversized_media_urls_are_dropped_instead_of_failing_the_batch() {
-    let body = golden_body("holodex_live", "array shapes");
+    let huge = format!("https://i.ytimg.com/{}", "a".repeat(2100));
+    let body = format!(
+        r#"[{{"id":"s2","title":"Stream","status":"live","start_scheduled":"2026-08-14T01:00:00Z","thumbnail":"{huge}","channel":{{"id":"UC1","name":"One","photo":"{huge}"}}}}]"#
+    );
     let live = payloads("holodex_live", &body).await;
     assert_eq!(live.len(), 1);
     assert!(live[0].contains(r#""video_id":"s2""#), "{}", live[0]);
@@ -110,8 +168,8 @@ async fn oversized_media_urls_are_dropped_instead_of_failing_the_batch() {
 
 #[tokio::test]
 async fn padded_video_ids_are_trimmed() {
-    let body = golden_body("holodex_live", "padded id");
-    let live = payloads("holodex_live", &body).await;
+    let body = r#"[{"id":"  p1  ","title":"Stream","status":"live","start_scheduled":"2026-08-14T01:00:00Z","channel":{"id":"UC1","name":"One"}}]"#;
+    let live = payloads("holodex_live", body).await;
     assert_eq!(live.len(), 1);
     assert!(live[0].contains(r#""video_id":"p1""#), "{}", live[0]);
 }
@@ -196,24 +254,27 @@ fn client_rejects_missing_configuration() {
 
 #[tokio::test]
 async fn reordered_rows_publish_identical_payloads() {
-    let body = golden_body("holodex_live", "testdata live");
-    let mut rows: Vec<serde_json::Value> = serde_json::from_str(&body).expect("rows");
+    let mut rows: Vec<serde_json::Value> = serde_json::from_str(SAMPLE_LIVE).expect("rows");
     rows.reverse();
     let reversed = serde_json::to_string(&rows).expect("reversed body");
     for job in ["holodex_live", "holodex_metadata", "holodex_schedule"] {
-        assert_eq!(
-            payloads(job, &body).await,
-            payloads(job, &reversed).await,
-            "{job}"
-        );
+        let forward = payloads(job, SAMPLE_LIVE).await;
+        assert!(!forward.is_empty(), "{job}");
+        assert_eq!(forward, payloads(job, &reversed).await, "{job}");
     }
 }
 
 #[tokio::test]
-async fn lenient_go_timestamps_drop_only_their_rows() {
-    let body = golden_body("holodex_live", "lenient times");
+async fn lenient_timestamps_drop_only_their_rows() {
+    let body = r#"[
+      {"id":"t1","title":"A","status":"live","start_scheduled":"2026-08-14 01:00:00Z","channel":{"id":"UC1","name":"One"}},
+      {"id":"t2","title":"B","status":"live","start_scheduled":"2026-08-14T1:00:00Z","channel":{"id":"UC1","name":"One"}},
+      {"id":"t3","title":"C","status":"live","start_scheduled":"2026-08-14t01:00:00Z","channel":{"id":"UC1","name":"One"}},
+      {"id":"t4","title":"D","status":"live","start_scheduled":"2026-08-14T01:00:00+0900","channel":{"id":"UC1","name":"One"}},
+      {"id":"t5","title":"E","status":"live","start_scheduled":"2026-08-14T01:00:00Z","channel":{"id":"UC1","name":"One"}}
+    ]"#;
     for job in ["holodex_live", "holodex_schedule"] {
-        let payloads = payloads(job, &body).await;
+        let payloads = payloads(job, body).await;
         assert_eq!(payloads.len(), 1, "{job}");
         assert!(
             payloads[0].contains(r#""video_id":"t5""#),

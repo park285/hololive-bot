@@ -186,7 +186,7 @@ fn each_invalid_setting_fails_the_load_with_its_name() {
 }
 
 #[test]
-fn cache_and_retention_defaults_follow_the_go_loaders() {
+fn cache_and_retention_defaults() {
     let config = load(&[]).expect("default config");
     assert_eq!(
         config.cache,
@@ -218,7 +218,7 @@ fn cache_and_retention_defaults_follow_the_go_loaders() {
 }
 
 #[test]
-fn scheduler_defaults_follow_the_go_loaders() {
+fn scheduler_defaults() {
     let config = load(&[]).expect("default config");
     assert_eq!(config.scheduler.check_interval, Duration::from_mins(1));
     assert_eq!(config.scheduler.target_minutes.as_slice(), [5, 3, 1]);
@@ -237,7 +237,7 @@ fn scheduler_defaults_follow_the_go_loaders() {
 }
 
 #[test]
-fn egress_defaults_follow_the_go_loaders() {
+fn egress_defaults() {
     let config = load(&[]).expect("default config");
     assert_eq!(config.holodex.config, holodex::Config::default());
     assert_eq!(config.iris.transport, TransportKind::H3);
@@ -246,11 +246,8 @@ fn egress_defaults_follow_the_go_loaders() {
 }
 
 #[test]
-fn go_only_and_unknown_settings_do_not_fail_the_load() {
+fn unknown_settings_are_ignored() {
     load(&[
-        ("GOGC", "not-a-number"),
-        ("GOMEMLIMIT", "320MiB"),
-        ("GIN_MODE", "release"),
         ("BOT_PREFIX", "!"),
         ("BOT_SELF_USER", "iris"),
         ("BOT_CALENDAR_ENTRY_CACHE_TTL_SECONDS", "forever"),
@@ -263,7 +260,7 @@ fn go_only_and_unknown_settings_do_not_fail_the_load() {
         ("HOLODEX_DISTRIBUTED_RATELIMIT_ENABLED", "maybe"),
         ("SOMETHING_UNRELATED", "1"),
     ])
-    .expect("Go-only and unknown settings are ignored");
+    .expect("unknown settings are ignored");
 }
 
 #[test]

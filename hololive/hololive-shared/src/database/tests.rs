@@ -5,7 +5,7 @@ use envutil::Env;
 use crate::database::{
     DatabaseError, RuntimePool, maintenance_options, open_runtime, preflight, runtime_options,
 };
-use crate::postgres::{AcquirePolicy, CancelPolicy, Endpoint, RuntimeParams, Tls};
+use crate::postgres::{AcquirePolicy, CancelPolicy, ConfigError, Endpoint, RuntimeParams, Tls};
 use crate::secret::Secret;
 use crate::settings::PostgresSettings;
 
@@ -82,33 +82,31 @@ fn the_process_name_defaults_to_hololive() {
     assert_eq!(options.runtime_params, expected);
 }
 
+fn bounds_error(min: i64, max: i64) -> DatabaseError {
+    maintenance_options(&settings(min, max), &env(&[])).expect_err("bounds")
+}
+
+type BoundsCase = (i64, i64, fn(&DatabaseError) -> bool);
+
 #[test]
-fn pool_bounds_are_checked_with_the_go_messages() {
-    let cases = [
-        (
-            -1,
-            4,
-            "resolve pool conns: postgres pool min conns must not be negative: -1",
-        ),
-        (
-            0,
-            0,
-            "resolve pool conns: postgres pool max conns must be positive: 0",
-        ),
-        (
-            0,
-            -1,
-            "resolve pool conns: postgres pool max conns must be positive: -1",
-        ),
-        (
-            3,
-            2,
-            "resolve pool conns: postgres pool min conns 3 exceeds max conns 2",
-        ),
+fn pool_bounds_reject_invalid_min_and_max_conns() {
+    let cases: [BoundsCase; 4] = [
+        (-1, 4, |err| {
+            matches!(err, DatabaseError::MinConnsNegative(-1))
+        }),
+        (0, 0, |err| {
+            matches!(err, DatabaseError::MaxConnsNotPositive(0))
+        }),
+        (0, -1, |err| {
+            matches!(err, DatabaseError::MaxConnsNotPositive(-1))
+        }),
+        (3, 2, |err| {
+            matches!(err, DatabaseError::MinConnsAboveMax { min: 3, max: 2 })
+        }),
     ];
-    for (min, max, message) in cases {
-        let error = maintenance_options(&settings(min, max), &env(&[])).expect_err("bounds");
-        assert_eq!(error.to_string(), message);
+    for (min, max, check) in cases {
+        let err = bounds_error(min, max);
+        assert!(check(&err), "({min}, {max}): {err:?}");
     }
 }
 
@@ -121,12 +119,7 @@ fn preflight_uses_the_pool_reservation_without_dialing() {
     };
     assert!(preflight(&settings(0, 1), admin, &vars).is_ok());
     let error = preflight(&settings(0, 1), BOT, &vars).expect_err("no ordinary capacity");
-    let text = crate::failure::render(&error);
-    assert!(
-        text.starts_with("preflight database bot: open database: "),
-        "{text}"
-    );
-    assert_eq!(text.matches("database").count(), 2, "{text}");
+    assert_eq!(error.pool, "bot");
     assert!(matches!(error.source, DatabaseError::Pool(_)));
     assert!(preflight(&settings(0, 2), BOT, &vars).is_ok());
 }
@@ -137,15 +130,20 @@ fn preflight_rejects_bad_tls_and_missing_authorities() {
     let mut invalid = settings(0, 2);
     invalid.ssl_mode = "invalid".to_owned();
     let error = preflight(&invalid, BOT, &vars).expect_err("unsupported sslmode");
-    assert_eq!(
-        crate::failure::render(&error),
-        "preflight database bot: invalid database config: postgres: invalid sslmode (allowed: disable, verify-full)"
-    );
-    assert!(matches!(error.source, DatabaseError::Invalid(_)));
+    assert_eq!(error.pool, "bot");
+    assert!(matches!(
+        error.source,
+        DatabaseError::Invalid(ConfigError::SslModeInvalid)
+    ));
     let mut missing = settings(0, 2);
     missing.ssl_mode = String::new();
     missing.ssl_root_cert = "/nonexistent/hololive-missing-ca.pem".to_owned();
-    assert!(preflight(&missing, BOT, &vars).is_err());
+    assert!(matches!(
+        preflight(&missing, BOT, &vars)
+            .expect_err("missing authority")
+            .source,
+        DatabaseError::Pool(_)
+    ));
 }
 
 #[test]
@@ -190,10 +188,7 @@ fn ports_outside_u16_are_rejected() {
 fn unsupported_libpq_environment_is_rejected_when_set() {
     let error = maintenance_options(&settings(0, 2), &env(&[("PGOPTIONS", "-c work_mem=1GB")]))
         .expect_err("unsupported");
-    assert_eq!(
-        error.to_string(),
-        "PGOPTIONS is not supported by the database pool"
-    );
+    assert!(matches!(error, DatabaseError::Unsupported("PGOPTIONS")));
     assert!(maintenance_options(&settings(0, 2), &env(&[("PGOPTIONS", "")])).is_ok());
 }
 
