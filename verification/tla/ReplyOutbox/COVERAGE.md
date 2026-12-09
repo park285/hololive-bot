@@ -2,7 +2,7 @@
 
 **결과:** 같은 방의 답장 2개, 발송 선점 3번, handoff 확인 선점 2번, 최대 시도 2, 운영자 재발송 허가 1번에서 여섯 규칙이 모두 통과했다. lease 회수, 결과 불명, 재시도, handoff 확인, 운영자 재발송이 섞여도 선점한 실행이 lease를 잃기 전에는 다른 실행의 정산이 그 행을 바꾸지 못하고, handoff 판정은 행이 지금 가리키는 Iris 요청의 상태와 어긋나지 않는다. 같은 방의 앞 답장이 아직 처리 중이면 뒤 답장은 발송되지 않는다. 자동 재발송은 시도 한도와 자동 시간 한도 안에서만 일어나고, 운영자가 허가한 재발송은 생성 후 144시간 cutoff 안에서만 일어난다.
 
-동기화 커밋: 8dc209452 (HB-C1 수정 3200a9e28 통합; 직전 동기화 fd0bed001127a8d4f2e75aa8fa1560ae30e9021f). 재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다.
+동기화 커밋: 1f037dbed (직전 동기화 8dc209452). 재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다.
 
 ## 실행
 
