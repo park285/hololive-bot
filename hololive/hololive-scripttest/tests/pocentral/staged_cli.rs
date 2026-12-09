@@ -237,7 +237,7 @@ impl StagedCli {
         write(w2.join("image-id"), format!("{W2_ISSUER}\n"));
         write(
             w2.join(COLLECTOR_MANIFEST),
-            format!(r#"{{"source_revision": "{OLD_REVISION}", "go": {{"goarch": "arm64"}}}}"#),
+            format!(r#"{{"source_revision": "{OLD_REVISION}", "architecture": "arm64"}}"#),
         );
         write(
             w2.join(ROOTFS_MANIFEST),

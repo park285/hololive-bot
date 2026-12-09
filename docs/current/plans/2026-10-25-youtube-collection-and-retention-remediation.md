@@ -2,6 +2,8 @@
 
 **상태: 1·2단계 완료. v12.1.0으로 collector a·b·c·d와 issuer를, v12.1.1로 c·b·hololive-api·alarm-worker를, v12.1.2로 collector a·b·c·d와 issuer를 배포했습니다(2026-10-25). 3단계는 v12.2.0(migration 341)으로 2026-10-25 운영에 적용했고 24시간·7일 관찰 중입니다. 0단계는 기준선만 확정했고, 4~6단계는 미실행입니다.**
 
+collector는 r1.2.46(2026-12-05)부터 Rust로 운영하고 hololive-api·alarm-worker는 r1.2.56에서 Rust로 전환했습니다. collector는 `hololive/hololive-collector/src/`, helper는 `hololive/hololive-collector/youtubejs/src/`, API live reducer는 `hololive/hololive-api/src/youtube/reconcile/live/`에 있습니다. 본문의 Go 식별자와 경로는 2026-10-25 기준입니다. 4~6단계는 Rust 구현에서 전제를 다시 확인한 뒤 진행합니다. 현재 helper는 channel 응답의 `CANCELLED` 행을 `parser_drift`로 거절합니다(`rpc-collection-validation.mjs`의 `validateChannelResponse`).
+
 [DB 증가와 보존 적체 해소 계획](2026-10-25-db-growth-and-retention-remediation.md)과 [YouTube collector Go·JS 경계 구조 리뷰](../../review/2026-10-25-youtube-collector-go-js-boundary-review.md)의 후속 작업을 하나의 순서로 묶습니다. 이 문서는 전체 순서, 단계 사이의 의존, collector 작업 목록을 소유합니다. DB 단계의 관측 근거, 보호 불변식, 세부 체크리스트는 DB 계획이 계속 소유하며 여기서 다시 쓰지 않습니다. 아래 `리뷰 #n`은 리뷰 기록의 발견 번호입니다.
 
 ## 목표

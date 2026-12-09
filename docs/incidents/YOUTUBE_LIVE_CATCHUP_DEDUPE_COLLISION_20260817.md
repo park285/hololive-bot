@@ -195,5 +195,5 @@ ORDER BY created_at;
 - `hololive/hololive-alarm-worker/internal/service/dispatchrun/alarm_dispatch_render.go`
 - `hololive/hololive-shared/pkg/service/alarm/dispatchoutbox/dedupe_key.go`
 - `hololive/hololive-shared/pkg/service/alarm/dedup/dedup_notified.go`
-- `docs/history/runbooks/YOUTUBE_LIVE_CATCHUP_ALARM_RENDERING_20260705.md`
+- `docs/incidents/YOUTUBE_LIVE_CATCHUP_ALARM_RENDERING_20260705.md`
 - `docs/current/contracts/alarm.md`

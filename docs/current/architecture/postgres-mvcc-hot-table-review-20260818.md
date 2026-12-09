@@ -96,8 +96,8 @@ retry가 발생하면 `PENDING <-> PROCESSING` 전환 횟수만큼 version과 �
 
 정의 위치:
 
-- `hololive/hololive-api/scripts/migrations/001_schema_epoch3_baseline.sql`
-- `hololive/hololive-shared/pkg/service/youtube/sourceobservation/queries/repository_publish_set_0032_32.sql`
+- `hololive/hololive-api/scripts/migrations/001_schema_epoch4_baseline.sql`(검토 당시 `001_schema_epoch3_baseline.sql`)
+- `hololive/hololive-collector/src/publish/queries/publish_observation_set.sql`(검토 당시 Go collector의 `repository_publish_set_0032_32.sql`)
 
 관측 결과는 기존 row를 갱신하기보다 새 row로 `INSERT`됩니다. 동일 identity가 이미 있으면
 `DUPLICATE`, evidence hash가 다르면 `COLLISION`으로 분기합니다.
@@ -181,7 +181,7 @@ HOT 비율이 낮다는 사실만으로 장애라고 판단하면 안 됩니다.
 
 ### 4.3 `youtube_collection_job_leases`: 작은 테이블이어도 write churn이 큼
 
-관련 SQL(`hololive/hololive-youtube-collector/internal/runtime/joblease/queries/`):
+관련 SQL(`hololive/hololive-collector/src/joblease/queries/`):
 
 - `repository_lease_acquire.sql.tpl`
 - `renew_tx.sql`

@@ -8,7 +8,7 @@
 YouTube per-room delivery lifecycle의 전이 정책을 다음 중 어떤 방식으로 구현할지 검토합니다.
 
 1. alarm-worker 내부의 도메인 전용 pure planner
-2. 범용 Go FSM 라이브러리
+2. 범용 FSM 라이브러리(검토 당시 후보 기준)
 3. persistence/workflow framework
 
 평가는 “상태 전이를 표현할 수 있는가”가 아니라 **현재 PostgreSQL row model, 외부 메시지 부수효과, stale worker fencing, tracking transaction을 포함한 전체 구조를 더 단순하고 안전하게 만드는가**를 기준으로 합니다.

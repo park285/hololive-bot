@@ -4,7 +4,7 @@
 
 ## 대상과 대응
 
-대상: Rust 정본 `hololive/hololive-alarm-worker/src/ledger/queries/claim_due.sql`의 단위 선점 조건식(Go `D/queries/`는 fadeout 경로로 더 이상 정본과 바이트 동일성을 유지하지 않는다).
+대상: Rust 정본 `hololive/hololive-alarm-worker/src/ledger/queries/claim_due.sql`의 단위 선점 조건식.
 
 | SQL 계약 | `SendUnitClaimAtomicity.lean`의 정리 |
 | --- | --- |

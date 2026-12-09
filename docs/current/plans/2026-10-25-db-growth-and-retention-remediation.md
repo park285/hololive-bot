@@ -2,6 +2,8 @@
 
 **상태: 1단계 처리량 개선(v12.2.0, migration 341)을 2026-10-25 운영에 적용했고 24시간·7일 관찰 중입니다. 2·3단계는 미실행입니다.**
 
+본문의 Go 경로와 migration 번호는 2026-10-25 기준입니다. 현재 원본 정리는 `hololive/hololive-api/src/youtube/sourceobservation/retention.rs`, 실행 주기와 DB 예산은 `hololive/hololive-api/src/youtube/runtime/supervisor/retention.rs`가 맡습니다.
+
 collector 경계 작업과의 실행 순서와 의존은 [통합 계획](2026-10-25-youtube-collection-and-retention-remediation.md)이 소유합니다. 이 문서는 DB 단계의 관측 근거, 보호 불변식, 세부 체크리스트를 계속 소유합니다.
 
 단기는 기존 보호 조건을 유지하면서 삭제 가능한 원본의 적체를 해소하고, 이후 인덱스의 물리 회수 이득을 재측정합니다. 장기는 LIVE·UPCOMING 상태가 모든 과거 관측을 보호하는 구조에 유한한 보존 경계를 설계합니다. 처리량 개선만으로 보호 데이터의 장기 증가까지 해결됐다고 판단하지 않습니다.
@@ -132,6 +134,6 @@ collector 경계 작업과의 실행 순서와 의존은 [통합 계획](2026-10
 
 이번 요청은 문서화입니다. 코드·migration·runtime 설정·DB 변경, 배포, Git 커밋·원격 발행은 실행하지 않습니다. 후속 구현은 hololive-bot 소유 worktree에서 진행하며, 운영 활성화는 `hololive-bot-ops`와 `stack-platform-ops` 절차에서 대상·효과의 승인을 확인합니다. 설정 master를 바꿀 경우에도 platform secrets 절차를 따릅니다. 자동 재시도·fallback 추가는 제안하지 않습니다.
 
-- [원본 보존 함수와 커서](../../../hololive/hololive-api/scripts/migrations/315_source_retention_bounded_scan.sql), [보호 판정](../../../hololive/hololive-api/scripts/migrations/321_source_application_vocab_cutover.sql)
-- [원본 정리 caller](../../../hololive/hololive-api/internal/youtube/sourceobservation/repository_retention.go), [tick·DB 예산](../../../hololive/hololive-api/internal/planes/youtube/runtime/supervisor_retention.go), [적체 측정](../../../hololive/hololive-api/internal/youtube/sourceobservation/queries/repository_retention_backlog_evidence.sql)
+- 원본 보존 함수와 커서(당시 `hololive/hololive-api/scripts/migrations/315_source_retention_bounded_scan.sql`), 보호 판정(당시 `hololive/hololive-api/scripts/migrations/321_source_application_vocab_cutover.sql`)
+- 원본 정리 caller(당시 `hololive/hololive-api/internal/youtube/sourceobservation/repository_retention.go`), tick·DB 예산(당시 `hololive/hololive-api/internal/planes/youtube/runtime/supervisor_retention.go`), 적체 측정(당시 `hololive/hololive-api/internal/youtube/sourceobservation/queries/repository_retention_backlog_evidence.sql`)
 - [migration 규약](../../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md), [10월 16일 압축 적용 기록](2026-10-16-main-integration-handoff.md)
