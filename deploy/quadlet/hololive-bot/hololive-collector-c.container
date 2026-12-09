@@ -40,7 +40,6 @@ ReadOnly=true
 ReadOnlyTmpfs=false
 NoNewPrivileges=true
 DropCapability=all
-# 상한(768m)은 Go 320MiB에 YouTube.js Node helper(관측 최대 176MiB) 몫 192MiB와 여유 32MiB를 더한 값보다 크게 둔다.
 Memory=768m
 PidsLimit=256
 LogDriver=journald

@@ -170,8 +170,8 @@ cmd_start() {
   fi
   echo "[OK] Iris server detected on port ${iris_port}"
 
-  echo "[RUN] Starting bot with optimized GC settings..."
-  GOGC=60 nohup ./bin/bot > "${NOHUP_LOG}" 2>&1 &
+  echo "[RUN] Starting bot..."
+  nohup ./bin/bot > "${NOHUP_LOG}" 2>&1 &
   bot_pid=$!
   echo "${bot_pid}" > "${PID_FILE}"
 
@@ -182,7 +182,7 @@ cmd_start() {
     echo "[OK] Bot started successfully"
     echo "   PID: ${bot_pid}"
     echo "   Logs:"
-    echo "     - Application: ${LOG_DIR}/${APP_LOG_NAME} (slog)"
+    echo "     - Application: ${LOG_DIR}/${APP_LOG_NAME}"
     echo "     - Process: ${NOHUP_LOG} (stdout/stderr)"
     echo ""
     echo "   Commands:"

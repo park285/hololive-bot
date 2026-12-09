@@ -93,7 +93,7 @@ if [[ "$slot" == b && ( "$mode" =~ ^(preflight|quiesce)$ || ( "$mode" =~ ^(resum
   done
   cmp -s -- "$w2_pair/collector-image-id" <(printf '%s\n' "$w2_collector")
   cmp -s -- "$w2_pair/image-id" <(printf '%s\n' "$w2_issuer")
-  jq -e --arg r "$w2_revision" '.source_revision==$r and (.architecture // .go.goarch)=="arm64"' "$w2_pair/collector-manifest.json" >/dev/null
+  jq -e --arg r "$w2_revision" '.source_revision==$r and .architecture=="arm64"' "$w2_pair/collector-manifest.json" >/dev/null
   jq -e --arg r "$w2_revision" '.source_revision==$r and .architecture=="arm64"' "$w2_pair/rootfs-manifest.json" >/dev/null
   grant_pair="$change_id $tool_revision $revision $seal $w2_revision $w2_collector $w2_issuer $origin_digest"
   expected_grant="PO_B_PAIR_V1 iris-seoul $window $grant_phase $grant_pair $expires"
@@ -215,7 +215,7 @@ verify_local_pair() {
     actual="$(sha256sum source-files.sha256 rootfs-manifest.json collector-manifest.json image-id collector-image-id image.tar.sha256 collector-image.tar.sha256)" || exit 1
     cmp -s transport-files.sha256 <(printf '%s\n' "$actual") || exit 1
     archive_sums_match || exit 1
-    jq -e --arg r "$pair_revision" '.source_revision==$r and (.architecture // .go.goarch)=="arm64"' collector-manifest.json >/dev/null || exit 1
+    jq -e --arg r "$pair_revision" '.source_revision==$r and .architecture=="arm64"' collector-manifest.json >/dev/null || exit 1
     jq -e --arg r "$pair_revision" '.source_revision==$r and .architecture=="arm64"' rootfs-manifest.json >/dev/null
   ) || { echo 'verified pair transport or revision mismatch; nothing transferred' >&2; return 1; }
   expected_sources="$(cd "$root"; while IFS= read -r file; do sha256sum "$file" || exit 1; done <<<"$sources")"

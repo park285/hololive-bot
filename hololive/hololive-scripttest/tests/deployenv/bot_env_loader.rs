@@ -11,7 +11,7 @@ struct BotFixture {
 impl BotFixture {
     fn new(h: &Harness) -> Self {
         let tmp = h.temp_dir();
-        let module = tmp.join("repo/hololive/hololive-kakao-bot-go");
+        let module = tmp.join("repo/hololive/hololive-api");
         let f = Self {
             script: module.join("scripts/bot.sh"),
             bin: tmp.join("fakebin"),

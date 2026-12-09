@@ -695,7 +695,7 @@ verify_collector() {
   [[ "$expected" =~ ^[0-9a-f]{40}$ ]] || return 1
   actual_id="$(image_id "$image")" || return 1
   po_image_id_matches "$actual_id" "$(cat "$id_file")" || return 1
-  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["source_revision"] == sys.argv[2] and (m.get("architecture") or m.get("go",{}).get("goarch")) == "arm64" and m.get("image_id",sys.argv[3]) == sys.argv[3]' "$reviewed" "$expected" "$actual_id"
+  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["source_revision"] == sys.argv[2] and m.get("architecture") == "arm64" and m.get("image_id",sys.argv[3]) == sys.argv[3]' "$reviewed" "$expected" "$actual_id"
   actual_arch="$(podman image inspect -f '{{.Os}}/{{.Architecture}}' "$image")"
   actual_revision="$(image_label "$image" revision)"
   [[ "$actual_arch" == linux/arm64 && "$actual_revision" == "$expected" ]]

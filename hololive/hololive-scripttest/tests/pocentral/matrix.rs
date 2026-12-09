@@ -444,7 +444,7 @@ pub fn activates_previous(calls: &[String]) -> bool {
 
 pub fn manifest_json(revision: &str, identity: &str) -> String {
     format!(
-        r#"{{"schema_version": 1, "source_revision": "{revision}", "go": {{"goarch": "arm64"}}, "architecture": "arm64", "image_id": "{identity}"}}"#
+        r#"{{"schema_version": 1, "source_revision": "{revision}", "architecture": "arm64", "image_id": "{identity}"}}"#
     )
 }
 
