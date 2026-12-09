@@ -6,9 +6,14 @@
 
 ## 미출시
 
-- **배포 helper의 writer TLS 검사가 후보의 신뢰 루트로 확인함:** `quadlet-redeploy-service.sh`의 `writer-sql` 단계는 holo-postgres 컨테이너에 bind된 `postgres-ca.pem` 사본으로 `verify-full` 접속을 확인했습니다. 단일 파일 bind는 호스트 파일이 원자적으로 교체되어도 이전 inode를 계속 봅니다. 그래서 CA 전환 뒤 재시작하지 않은 holo-postgres가 이전 루트를 보였고, r1.2.57 배포가 `not_activated stage=writer-sql`로 멈췄습니다. 반대로 사본만 새것이고 후보가 bind할 호스트 파일이 틀린 경우에는 검사를 통과한 뒤 후보가 접속하지 못할 수 있었습니다. 이제 helper는 후보 unit이 bind하는 호스트 파일 `/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem`의 내용을 `podman exec --env`로 넘기고, 컨테이너 안 임시 파일로 검증합니다. Fallback delta: none.
+- **DB 풀의 시작 확인이 획득 한도가 아닌 시작 한도를 따름:** `Pool::open`의 시작 ping은 일반 `acquire`를 거쳤습니다. 그래서 `AcquirePolicy`를 둔 풀은 첫 연결 생성까지 `startup_ping_timeout` 대신 획득 한도 안에 끝내야 했습니다. 운영 풀은 두 값이 모두 5초라 동작이 같았지만, 획득 한도가 300ms인 alarm-worker 시험(`youtube::store`의 예약 연결 시험)은 부하 중 첫 연결이 늦어 `dbtest: open session pool … acquire timed out`으로 간헐 실패했습니다. 이제 시작 ping은 획득 한도 없이 `startup_ping_timeout` 안에서 연결을 받고, 그 뒤의 `acquire`·`acquire_control`은 계속 획득 한도를 따릅니다. 예약 연결을 확인하는 alarm-worker 시험 두 곳의 획득 한도는 운영과 같은 5초로 맞췄습니다. 잘못된 lane을 쓰면 여전히 그 한도에서 실패합니다. Fallback delta: none.
 - **운영 문서 정정:** rollback runbook의 대상에서 collector가 없는 osaka2를 빼고, iris-seoul collector b의 backup 경로 예시를 `po-central-cutover.sh`가 받는 `backups/card-po-b-<TIMESTAMP>`로 고쳤습니다. Fallback delta: none.
 - **Go 퇴역 잔재 정리:** 메타에서 동기화하는 ast-grep 규칙 `.ast-grep/rules/no-comments.yml`에서 Go 블록(`no-comments-go`)을 지웠습니다. PO 배포 스크립트(`po-central-cutover.sh`, `ap-completion-check.sh`, `lib/po-central-remote.sh`)가 collector manifest의 `.go.goarch` 대체 조회를 버리고 `architecture`만 읽습니다. 운영 collector 네 곳(osaka1·iris-seoul·hololive-seoul·kapu)의 manifest에는 `go` 키가 없습니다. `bot.sh`, `.gitignore`·`.dockerignore`, CI의 `GOCACHE`·`GOTMPDIR`, collector-c Quadlet의 Go 시절 메모리 주석을 정리했습니다. hololive-api runbook의 종료 로그 표를 Rust 로그 문구(`supervised task ended`, `hololive-api stopped with error`, `shutdown deadline exceeded`)로 고쳤습니다. 다음 문서도 현재 Rust 구현에 맞췄습니다: collector runbook, compose README, admin API 계약, YouTube egress lifecycle 결정·계약, three-provider 계약의 파일 경계, PostgreSQL 19 get-or-create 기록. 완료한 Go 시절 설계·계획·분석 문서 53개를 지웠습니다(Git 이력에 남음). 남은 Go 시절 계획·결정·리뷰 문서에는 현재 Rust 위치와 당시 경로 표기를 붙였습니다. Fallback delta: none.
+
+## r1.2.59 - 2026-12-09
+
+- **holo-postgres가 배포한 `pg_hba.conf`를 reload로 적용함:** holo-postgres는 `pg_hba.conf` 파일 하나만 bind했습니다. 배포 sync는 바뀐 파일을 새 inode로 교체하므로 컨테이너는 교체 전 파일을 계속 봤고, 접근 정책을 바꾼 배포는 reload가 아니라 holo-postgres 재시작으로만 적용됐습니다. 2026-12-09 r1.2.58 sync 뒤 운영 컨테이너도 지워진 이전 inode를 보고 있었습니다(내용은 같음). 이제 `deploy/postgres` 디렉터리를 bind합니다. 정책을 바꾼 배포는 sync 뒤 `pg_hba_file_rules` 오류가 없는지 확인하고 `pg_reload_conf()`로 적용합니다(`deploy/quadlet/README.md`). kapu 재현에서 파일 bind는 교체와 reload 뒤에도 이전 규칙으로 접속을 받았고, 디렉터리 bind는 새 규칙으로 거부했습니다. 이 unit 변경은 holo-postgres 재시작으로 적용됩니다. Fallback delta: none.
+- **배포 helper의 writer TLS 검사가 후보의 신뢰 루트로 확인함:** `quadlet-redeploy-service.sh`의 `writer-sql` 단계는 holo-postgres 컨테이너에 bind된 `postgres-ca.pem` 사본으로 `verify-full` 접속을 확인했습니다. 단일 파일 bind는 호스트 파일이 원자적으로 교체되어도 이전 inode를 계속 봅니다. 그래서 CA 전환 뒤 재시작하지 않은 holo-postgres가 이전 루트를 보였고, r1.2.57 배포가 `not_activated stage=writer-sql`로 멈췄습니다. 반대로 사본만 새것이고 후보가 bind할 호스트 파일이 틀린 경우에는 검사를 통과한 뒤 후보가 접속하지 못할 수 있었습니다. 이제 helper는 후보 unit이 bind하는 호스트 파일 `/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem`의 내용을 `podman exec --env`로 넘기고, 컨테이너 안 임시 파일로 검증합니다. Fallback delta: none.
 
 ## r1.2.58 - 2026-12-09
 
@@ -42,50 +47,3 @@
 - **ACL 시험의 시간 가정 제거:** `acl::tests`의 두 시험이 200ms sleep 뒤 다른 세션이 이미 잠금을 기다린다고 가정했습니다. 부하가 큰 tag push 게이트에서 load가 그 시간 안에 INSERT에 닿지 못해 `an_interrupted_first_load_stores_nothing_and_the_next_load_initializes`가 실패했습니다. 이제 `pg_stat_activity`에서 blocker 세션 뒤의 잠금 대기를 확인한 뒤 진행합니다(최대 30초).
 - **릴리스:** 루트 VERSION 1.2.57, hololive-api 1.2.49입니다. hololive-alarm-worker는 1.0.20 그대로입니다. migration이 없습니다. 중앙 `hololive-api`만 이 릴리스로 교체하고, alarm-worker와 collector a~d는 r1.2.56 image로 둡니다. 배포 트리는 파일 추가·삭제가 있어 `--source-only` 대신 `sync-opt-current.sh --preserve-runtime`으로 갱신합니다. Fallback delta: none.
 
-## r1.2.56 - 2026-12-08
-
-- **Rust `hololive-api`·`hololive-alarm-worker` 빅뱅 컷오버:**
-  - 기동 설정 검사를 강화했습니다. 다음 값은 이제 기동이나 `--check-config`에서 거부됩니다.
-    - `source_observation` transaction timeout의 두 배에 5초를 더한 값이 plane 종료 예산 25초를 넘는 설정
-    - `automatic_replay_horizon_ms`가 144시간을 넘는 설정
-    - `ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH`가 1~1000 밖인 설정
-    - 소유자가 root나 실행 uid가 아닌 `IRIS_BASE_URL_FILE`
-    - `token_uri`가 `https://oauth2.googleapis.com/token`·`https://accounts.google.com/o/oauth2/token`이 아닌 ADC 파일
-    - `--check-config`는 알람 URL·CA·server name도 기동과 같은 기준으로 검사합니다.
-  - 운영자 재발송 허가를 받은 답장은 자동 재발송 한도와 별개로, 생성 뒤 144시간까지 보낼 수 있습니다.
-  - 봇 명령의 멤버 해석을 바꿨습니다.
-    - `!일정`은 마지막 단어가 일수(`3`·`3일`)일 때만 일수로 읽고 나머지 전체를 멤버 이름으로 씁니다.
-    - 소속 표기(`(hololive)`·`(indie)`)는 대소문자를 가리지 않습니다.
-    - 홀로라이브 밖에서 겹치는 별칭은 멤버 목록으로 되묻고, 후보는 최대 10명까지 보여 줍니다.
-  - 관리 API의 X 세션 revision 오류 응답을 503에서 400으로 바꿨고, 별칭 변경도 로스터 갱신을 알립니다.
-  - `hololive-youtube-po` broker가 종료 중 두 번째 시그널을 받아도 직접 bind한 socket 파일을 지운 뒤 종료합니다.
-  - 주간 일정 포스터 대상 상한을 20개에서 60개로 올려 DEV_IS·아소비대를 포함한 JP 멤버 전체를 담을 수 있게 했습니다.
-  - `quadlet-rollback-service.sh`는 이전 image에 `io.hololive-bot.notification-template="minijinja-v1"` 라벨이 없으면 롤백을 거부합니다. migration 018 이후 Go image는 알림 템플릿을 해석하지 못하므로 Rust 전환 뒤 Go로의 롤백은 막히고 fix-forward만 남습니다.
-  - collector가 알 수 없는 실행 인자를 받으면 exit 2와 함께 stderr에 사용법 한 줄을 남깁니다(Go 구현은 아무것도 출력하지 않았습니다).
-  - broker가 socket을 만들 때 프로세스 umask를 바꾸지 않습니다. 같은 디렉터리의 `.bind-<pid>/s`에 0660으로 만든 뒤 대상 경로에 연결하므로, 디렉터리 경로 길이에 9바이트와 pid 자릿수를 더한 값이 107바이트를 넘으면 bind하지 못합니다(`worker.sock`이면 대상 경로가 커널 한도보다 최대 4바이트 짧아야 합니다).
-  - 원격 CI에 서비스별 릴리스 산출물 job(`artifacts`)과 X Spaces 헬퍼 시험, 아키텍처·PostgreSQL 용량 게이트를 더했고, collector 변경은 `hololive-api` 시험도 실행합니다.
-  - 기념일 캐시는 Go 직렬화 호환을 걷어 내고 키를 `bot:calendar:entries:v2:*`로 올렸습니다. 컷오버 뒤 `v1` 키는 읽지 않고 TTL로 사라집니다.
-  - collector 이미지에 H3 health check 기본값(`HEALTHCHECK_CA_CERT_FILE`·`HEALTHCHECK_SERVER_NAME`)을 넣었고, `.env.example`의 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`을 CA 번들 경로로 고쳤습니다.
-  - 세 서비스 산출물을 `scripts/build/build-rust-artifact.sh`·`check-rust-artifact.sh`와 서비스별 래퍼로 만들고 검사하며, `hololive-alarm-worker` Dockerfile을 Rust 산출물 이미지로 바꿨습니다. quadlet은 H3 신뢰를 CA 번들(`iris-ca.pem`)로 받습니다.
-  - 알람 워커: 사전 알림 시각이 채널 점검 사이에 끼면 늦거나 빠지던 문제, 묶음 요청의 멤버 하나가 만료되면 나머지가 같이 묶여 못 나가던 문제, fan-out 뒤 일시 중지된 방으로 YouTube 알림을 보내던 문제, 기념일 실행 실패 뒤 다음 날까지 재시도하지 않던 문제(같은 KST 날짜 안 5분 재시도), 평년 2월 29일 생일·데뷔일 누락(2월 28일 축하), 조회 간격보다 오래된 X 스페이스 시작을 버리던 문제, 취소된 전송의 Valkey 선점 미해제를 고쳤습니다. 공식 일정에서 행을 버리면 `PARTIAL`로 발행하고, 번역·Vertex 실패는 재시도합니다.
-  - 어드민 API: 없는 멤버 변경은 500 대신 404 `{"error":"member not found"}`, 생성 시 별칭도 추가 때와 같이 정규화, 클라이언트가 연결을 끊어도 시작된 변경은 커밋 뒤 캐시 무효화·워커 반영까지 마칩니다. ACL 첫 적재는 한 트랜잭션입니다. 리다이렉트는 상태와 `Location`만 보내고 HTML 본문을 보내지 않으며, JSON 응답은 `<`·`>`·`&`를 이스케이프하지 않습니다.
-  - 일정 포스터 수집이 FxTwitter 게시물 목록 요청 결과를 대상 멤버별로 `hololive_schedule_poster_x_pages_total{channel_id,result="succeeded"|"failed"}`에 셉니다. 수집 실패는 변경 감지 주기를 `completed`로 남겨 기존 정체 지표로는 보이지 않았습니다.
-  - 헬스 응답의 `goroutines` 키를 `tasks`(tokio 태스크 수)로 바꿨고, 일정 카드 Valkey 캐시 키를 `bot:schedule:card:v7`로 올렸습니다(Go 캐시와 공유하지 않음). alarm-worker의 알람 목록 응답(`/internal/alarm/room/:id/view`) 필드는 Go의 `ChannelID`·`AlarmTypes` 대신 `channel_id`·`host_id`·`member_name`·`alarm_types`이므로 hololive-api와 alarm-worker를 함께 배포합니다. Go 템플릿 변환기를 지웠고, `po-broker` 기동 실패 줄에 원인(`cause=`)을, `bot-durable-admin` 신호 종료에 안내 문구를 남깁니다. Go에만 있던 관리 API OpenAPI 생산자 시험(방·일정 포스터 operation의 요청·응답 schema 검사)을 Rust로 옮겼습니다.
-  - Go 제품 코드와 Go 빌드 자산(`go.work`, 서비스 Go 모듈, `.go-version`, `security-go.yml`)을 지웠습니다. Go `hololive-dbtest`의 스키마·권한·잠금 시험은 Rust `hololive-dbtest`로 옮겼고, Go는 스크립트 시험(`scripts/scripttest`)에만 남습니다. `local-ci.sh`와 pre-push 전체 모드는 `rust-gate.sh`를 실행하고, 외부 프로세스 실행은 루트 `clippy.toml`의 `disallowed-types`로 collector·po-broker·alarm-worker crate에만 허용합니다. `sync-opt-current.sh`는 Rust migration runner 경로를 보호합니다.
-  - alarm-worker의 발송 정산(`begin_request`·`mark_sent`·실패 정산·격리·해제, YouTube `begin_sending`·`complete_sent`·실패 정산·요청 세대 전진)이 PostgreSQL 예약 연결을 씁니다. 일반 연결이 모두 점유돼도 정산이 `AcquireTimeout`으로 막히지 않습니다. 원장이 SQLite라 PostgreSQL 정산이 없는 bot pool의 예약 연결은 0으로 바꿔 일반 용량으로 돌렸습니다.
-  - 알람 디스패치 깨움은 프로세스 안의 신호이고, 구독자 조회는 PostgreSQL만 읽습니다. 컷오버 뒤 Go 시절 Valkey 키(`alarm:dispatch:wakeup*`, `alarm:channel_registry`, `alarm:channel_subscribers*`, `alarm:subscriber_cache_empty`, `coord:member-cache:v2:epoch`)는 읽거나 쓰는 코드가 없습니다.
-  - 문서의 Go 경로·명령·계약 서술을 Rust 코드 기준으로 고쳤고(알람 오류 코드는 400 `invalid_request`·503 `alarm_store_unavailable`), Rust에 없는 member cache 런북을 지웠습니다.
-  - migration `018`·`019`를 `manifest.txt`에 등록했습니다. 컷오버 때 `hololive-db-migrate`가 둘을 적용하며, `018`은 운영 템플릿 본문이 출시된 Go 본문과 하나라도 다르면 전체를 롤백합니다. Fallback delta: none.
-
-- **Rust 캐시·singleflight·세대 펜스를 공용 `iris-shared-cache` `0.1.0`으로 통합 및 최적화:** `hololive-render`(`draw/text.rs`), `hololive-shared`(`kakaoroom.rs`, `template/store.rs`), `hololive-api`(`bot/render/{cache,calendar,calendar/flight,generation,schedule,schedule/flight,variant}.rs`, `bot/thumbnails.rs`, `bot/thumbnails/cache.rs`)의 수동 LRU·O(n) 축출·단일 쓰기 락 캐시·singleflight·세대 커밋 펜스를 `SieveCache`·`ConcurrentSieveCache`·`SingleFlight`·`Generations`로 통합했습니다. migration이 없습니다. Fallback delta: none.
-- **크레이트 의존성(`iris-shared-h3`·`iris-shared-healthprobe`·`iris-client-rs` `0.3.0`, `iris-shared-logging` `0.2.1`) 동기화 및 적대적 리뷰 결함 수정:**
-  - `hololive-alarm-worker` 원장의 `quarantine_stale_sending.sql` 단위/전원 잠금·stale 재검사, `claim_due.sql` 혼합 상태 단위 차단, `handoff_claim_due.sql` 0건 `'sent'` 단위 종결(`chk_alarm_send_unit_handoff_shape` 보존), `mark_sent.sql`/`repository_terminal_*.sql` all-or-nothing 검증, `release_leased`·`prepare_request`·`begin_request`의 `unique_ids` 중복 차단을 적용했습니다.
-  - `hololive-api` YouTube retention의 `RetentionBudget`·`Error::Stopping { partial }`·`Tick::windows` 협조적 취소, `acquire_slot` 취소 시 `slot_wait` 메트릭 무조건 기록, `Fault::Stopping` 시 기존 `retention_failed` 보존을 반영하고, `hololive-collector` `RunOutcome::CallbackCompleted => None`을 정리했습니다.
-  - `019_epoch4_handoff_settlement_proof.sql` UP/REVERT/CONTRACT PG19 검증 테스트를 추가했습니다. `018`·`019`의 `manifest.txt` 등록은 위 컷오버 준비 항목에 있습니다.
-  - 형식 검증(`AlarmDispatchClaim`, `SendUnitClaimAtomicity`, `HandoffSettleInjectivity`, `CollectionJobLease`) 봉인·대조와 `ledger::tests::properties` 다중 멤버 프로퍼티 검증을 보강했습니다. Fallback delta: none.
-- **Rust `shared-rs`·`iris-client-rs` 의존을 `crates.io` `0.2.0`으로 전환하고 `gotext`를 제거함:** `Cargo.toml`의 `shared-rs` 9종(`iris-shared-*`)과 `iris-client-rs`를 Git rev 고정 대신 `crates.io` `0.2.0`으로 전환하고 `deny.toml`의 `allow-git` 예외를 제거했습니다. 삭제된 `gotext` 대신 `hololive-process::duration`과 `ryu` 기반 실수 직렬화를 쓰며, `shared-rs` `0.2.0` 네이티브 API(`envutil`, `logging`, `jsonv`, `httputil`, `healthprobe`, `kakaoformat`, `sqlitedb`, `workercontract`, `iris-h3`)와 `iris-client-rs` `0.2.0`에 맞춰 호출부를 정리했습니다. migration이 없습니다. Fallback delta: none.
-
-- **Valkey Lua 스크립트를 `EVAL`로 실행함:** Rust의 Holodex 분산 rate limit·공유 cooldown, 관리자 API IP rate limit, 봇 명령 기록 admission이 redis `Script`(`EVALSHA` 실패 시 `SCRIPT LOAD`)를 써서, `script|load`를 허용하지 않는 운영 Valkey ACL(`+eval +evalsha`)에서 `NoPerm`으로 실패했습니다. 관리자 API는 503을 돌려주고 alarm-worker의 Holodex live 조회가 실패했습니다. 세 스크립트를 `EVAL`로 직접 실행해 ACL을 넓히지 않습니다. migration이 없습니다. Fallback delta: none.
-- **Valkey 명령을 운영 ACL 범위로 맞춤:** alarm-worker의 여러 키 읽기(`MGET`)와 알림 기록 hash 갱신(`MULTI`·`PEXPIRE`)이 운영 `hololive-worker` ACL에 없는 명령이어서, 컷오버 뒤 알림 스케줄러 루프가 매분 `NoPerm`으로 실패했습니다. hololive-api의 Holodex 캐시 읽기도 같은 `MGET` 경로를 썼습니다. 여러 키 읽기는 `GET` pipeline으로 바꾸고, hash 갱신은 `HSET`과 `EXPIRE`를 한 `EVAL`로 묶어 원자성을 유지합니다. hash TTL은 초 단위로 올림합니다. 시험용 Valkey 사용자는 운영 `hololive-api`·`hololive-worker` ACL 명령 집합에 시험 확인용 `llen`·`pttl`·`ttl`만 더해 같은 종류의 실패를 잡습니다. migration이 없습니다. Fallback delta: none.
-- **의존성 일괄 갱신:** Cargo `hyper` 1.13.1·`rcgen` 0.14.12와 lock 전이 의존성(`block-buffer` 0.12.2, `simd_cesu8` 1.2.1)으로 올렸습니다. xspaces·youtubejs·po-sandbox 빌드·런타임의 Node 기반 image를 `node:26.14.0-alpine3.25`(alpine 3.24→3.25)로 바꿨습니다. distroless `cc-debian13`, 시험·upstream `postgres:19.0-alpine`·`valkey:9.2.1-alpine3.24` digest는 같은 태그의 최신 빌드로 다시 고정했습니다. npm lockfile(xspaces·po-sandbox·youtubejs)과 `scripts/experiments/mekpark-host/uv.lock`의 전이 의존성도 허용 범위 안 최신으로 올렸습니다. Rust 1.100.1, Go 1.27.4, Node 26.14.0, npm 직접 의존성, GitHub Actions, `cargo-auditable` 0.7.8은 이미 최신이었습니다. 운영 PostgreSQL·Valkey·nginx는 이 릴리스에서 다시 배포하지 않습니다. migration이 없습니다. Fallback delta: none.
-- **릴리스:** 루트 VERSION 1.2.56, hololive-api 1.2.48, hololive-alarm-worker 1.0.20. migration `018`·`019`를 적용합니다. 중앙 hololive-api·hololive-alarm-worker를 대기 migration 적용 창(`--quiesce`, collector a~d 정지, `--resume`)으로 Go에서 Rust로 바꾸고, 이어서 collector와 issuer(`po-broker`)를 중앙 c, seoul b, osaka a, kapu d 순으로 이 릴리스로 교체합니다. `018` 적용 뒤에는 Go image로 되돌리지 않고 fix-forward합니다.
