@@ -62,6 +62,7 @@ LABEL org.opencontainers.image.title="hololive-api" \
 ENV TZ=Asia/Seoul \
     USER=app \
     HOME=/tmp \
+    GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072 \
     HEALTHCHECK_CA_CERT_FILE=/run/hololive-bot/certs/iris-ca.pem \
     HEALTHCHECK_SERVER_NAME=127.0.0.1
 

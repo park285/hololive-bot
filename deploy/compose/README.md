@@ -121,8 +121,8 @@ the official one: install the new unit files before changing `VALKEY_IMAGE`.
 Valkey 9.2.1은 9.2.0의 TLS 인증서 로딩 회귀와 IO thread·forkless save 충돌을 고친 버전입니다.
 9.2부터 `ZRANGEBYSCORE`·`ZCOUNT` 계열은 `(`만 있거나 빈 점수 경계를 거부합니다. 버전 업데이트는 기존
 인증·소켓·메모리 정책을 유지하며 Cluster나 Sentinel 전환을 포함하지 않습니다.
-`appendonly no`·`save ""` 구성을 재생성하면 메모리 상태가 지워지므로
-소비자별 데이터 보존 계약을 확인한 뒤 승인된 전환 절차를 적용합니다.
+Hololive `valkey-cache`는 AOF로 재생성 뒤에도 키를 복원합니다. ChatBotRs Valkey는 `appendonly no`·`save ""`라 재생성하면
+메모리 상태가 지워지므로 소비자별 데이터 보존 계약을 확인한 뒤 승인된 전환 절차를 적용합니다.
 
 ## Worker settings cutover (11.0.0)
 
@@ -219,7 +219,10 @@ writer must stay stopped even when its profile CLI succeeds.
 
 API·alarm-worker는 `100.100.1.8:16379`에 TLS와 기존 개별 자격으로 직접 접속합니다. 먼저 이 주소가 실제 최신 쓰기 primary인지 검증합니다. replica면 중단합니다. 승격이나 `SENTINEL FAILOVER`로 맞추지 않습니다.
 
-중앙 `valkey-cache`는 휘발 캐시 단계(`ephemeral`)로 운영합니다. AOF·자동 RDB가 없고 `/data`는 빈 읽기 전용 tmpfs이며, unit의 `ExecStartPre`가 `/opt/iris-stack/valkey-ha/stage.py check hololive`로 선택한 단계와 설정·ACL 해시를 확인합니다. 단계 기록이 없는 새 호스트에서는 `/etc/stack-secrets/valkey/hololive/ephemeral.{conf,acl}`을 정본에서 배치한 뒤 `stage.py ephemeral hololive`로 한 번만 선택합니다. 옛 영속 볼륨은 마운트하거나 삭제하지 않습니다.
+중앙 `valkey-cache`는 AOF 단계(`aof`)로 운영합니다. `appendonly yes`·`appendfsync everysec`·`aof-load-truncated yes`이고 자동 RDB는 없습니다. `/data`는 named volume `hololive-bot_valkey-cache-aof`(`o=uid=999,gid=1000`, `idmap`)라 재시작 뒤에도 렌더 앨범 같은 캐시 키가 남습니다. unit의 `ExecStartPre`가 `/opt/iris-stack/valkey-ha/stage.py check hololive`로 선택한 단계, 설정·ACL 해시와 이 볼륨의 driver·소유자 옵션을 확인하므로, podman이 볼륨을 root 소유로 암묵 생성하는 일 없이 기동 전에 멈춥니다. 단계 기록이 없는 새 호스트에서는 `/etc/stack-secrets/valkey/hololive/aof.{conf,acl}`을 정본에서 배치한 뒤 `stage.py aof hololive`로 한 번만 선택합니다. 이 선택이 볼륨이 없으면 위 옵션으로 만듭니다. 옛 영속 볼륨은 마운트하거나 삭제하지 않습니다.
+
+- **기존 호스트의 단계 전환:** `stage.py`는 기록이 있으면 선택을 거부합니다. `valkey-cache`를 멈추고 `/var/lib/iris-valkey-standalone/hololive.env`를 같은 디렉터리의 다른 이름으로 옮긴 뒤 새 단계를 선택하고 시작합니다. 그룹마다 허용 단계는 `stage.py`의 `STAGES` 하나이므로, `ephemeral`로 되돌리려면 그 값과 경보 규칙(`ValkeyUnexpectedAOFEnabled`·`ValkeyAOFDisabled`)을 먼저 함께 바꿉니다.
+- **AOF를 읽지 못해 기동하지 못할 때:** 끝이 잘린 AOF는 `aof-load-truncated yes`로 버리고 기동하지만, 중간 손상·manifest 손상·더 새 Valkey가 쓴 AOF는 기동을 거부하고 unit이 5초마다 재시작합니다. 이 동안 alarm 중복 방지 claim이 실패해 알림이 멈춥니다. 수집 주기 5분과 15분 지속 조건 때문에 `ValkeyNodeObservationIncomplete`는 약 15~20분 뒤에 알리므로, 그 전에 의심되면 `journalctl -u valkey-cache`에서 `Bad file format reading the append only file`를 찾습니다. 이 값은 다시 만들 수 있는 캐시이므로 복구는 데이터를 버리는 것입니다. `valkey-cache`를 멈추고 `podman volume rm hololive-bot_valkey-cache-aof`, `podman volume create --opt o=uid=999,gid=1000 hololive-bot_valkey-cache-aof` 뒤 시작합니다. 원인 조사가 필요하면 지우기 전에 `_data/appendonlydir`을 보관합니다. 이미지 다운그레이드가 원인이면 이미지를 되돌리는 쪽을 먼저 택합니다.
 
 ## Runtime Env Inputs
 

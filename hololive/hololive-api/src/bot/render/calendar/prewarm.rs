@@ -7,6 +7,7 @@ use tokio::time::Instant;
 use super::{Calendar, CalendarError, CalendarKey, CalendarMonth, Inner, Plan, plan_pages, valid};
 use crate::bot::render::PrewarmError;
 use crate::bot::render::metrics::Path;
+use crate::bot::render::shared::Kept;
 
 struct Missing {
     key: CalendarKey,
@@ -65,7 +66,15 @@ impl Inner {
 
     async fn is_warm(&self, key: &CalendarKey) -> bool {
         if self.cache.has(key, Path::Prewarm) {
-            return true;
+            let shared_key = key.album_key();
+            let kept = Kept {
+                key,
+                scope: &key.scope,
+                shared_key: &shared_key,
+                hash: &key.record_hash(),
+                content_version: 0,
+            };
+            return self.shared.keep(&self.cache, &self.generations, kept).await;
         }
         let start = self.generations.current(&key.scope);
         let Some(pages) = self.shared_pages(key, Path::Prewarm).await else {
@@ -94,7 +103,7 @@ impl Inner {
         }
         let mut warmed = 0;
         for Missing { key, mut plan } in items {
-            if self.cache.has_quiet(&key) {
+            if self.cache.has_durable(&key) {
                 continue;
             }
             plan.prefetched = Some(Arc::clone(&fetched));

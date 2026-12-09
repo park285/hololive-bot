@@ -234,6 +234,48 @@ async fn a_generation_bump_keeps_a_late_render_out_of_both_caches() {
 }
 
 #[tokio::test]
+async fn prewarm_restores_a_shared_card_that_memory_still_holds() {
+    let rig = Rig::shared(photos()).await;
+    let fake = FakeSchedule::new(|_, _, _| Ok(vec![png_page("M")]));
+    let renderer = rig.schedule(fake.clone(), 16);
+    let member = schedule_member();
+    let schedule = card_schedule(unique_poster());
+    assert_eq!(
+        renderer
+            .prewarm(&member, &schedule, Template::Orbit)
+            .await
+            .expect("cold"),
+        1
+    );
+    let design = Design {
+        format: FORMAT,
+        template: Template::Orbit,
+        variant: "",
+    };
+    let (key, _) = ScheduleKey::new(&member, &schedule, &design).shared();
+    renderer.advance_channel_generation(&member.channel_id);
+    rig.store
+        .as_ref()
+        .expect("store")
+        .delete(&[key])
+        .await
+        .expect("lose shared card");
+    assert_eq!(
+        renderer
+            .prewarm(&member, &schedule, Template::Orbit)
+            .await
+            .expect("warm"),
+        0
+    );
+    assert!(
+        stored(&rig, &member, &schedule, Template::Orbit)
+            .await
+            .is_some()
+    );
+    assert_eq!(fake.calls(), 1);
+}
+
+#[tokio::test]
 async fn lookups_are_counted_per_path_and_tier() {
     let rig = Rig::shared(photos()).await;
     let renderer = rig.schedule(FakeSchedule::new(|_, _, _| Ok(vec![png_page("M")])), 16);

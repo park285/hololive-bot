@@ -81,7 +81,12 @@ impl Inner {
     }
 
     async fn render_once(&self, key: &CalendarKey, plan: &Plan) -> Result<Done, CalendarError> {
-        if let Some(pages) = self.cache.get_quiet(key) {
+        let cached = if plan.path == Path::Prewarm {
+            self.cache.durable_pages(key)
+        } else {
+            self.cache.get_quiet(key)
+        };
+        if let Some(pages) = cached {
             return Ok(Done {
                 pages,
                 rendered: false,
@@ -180,8 +185,10 @@ impl Inner {
         let committed = self
             .generations
             .commit(commit, || async {
-                if policy.memory {
+                if policy.memory && policy.disk {
                     self.cache.put(key, &rendered.pages, start);
+                } else if policy.memory {
+                    self.cache.put_memory_only(key, &rendered.pages, start);
                 }
                 if let Some(encoded) = &encoded {
                     self.shared.write(&shared_key, encoded).await;

@@ -227,7 +227,7 @@ sudo podman exec holo-postgres psql -U postgres_admin -d hololive -c \
 
 ### Valkey latency / slowlog
 
-중앙 `valkey-cache`는 unix socket 없이 TLS `16379`만 엽니다. 아래 `operator` 명령은 기존 HA/`standalone-persistent` 단계 전용입니다. 최종 캐시는 이 계정을 배포하지 않으며 관측은 `health`의 `PING`·`INFO`로 제한합니다.
+중앙 `valkey-cache`는 unix socket 없이 TLS `16379`만 엽니다. 아래 `operator` 명령은 기존 HA/`standalone-persistent` 단계 전용입니다. 현재 `aof` 단계는 이 계정을 배포하지 않으며 관측은 `health`의 `PING`·`INFO`로 제한합니다.
 비밀번호는 argv·호스트 process list에 남지 않도록 승인된 호스트 파일을 stdin으로 넘깁니다.
 컨테이너 안의 마운트(`/run/valkey/operator-password`)는 root 0600이어서 컨테이너 사용자 `valkey`도, capability가 없는 컨테이너 root도 읽지 못합니다.
 
@@ -382,6 +382,7 @@ bot/admin/YouTube plane을 한 프로세스에 묶었으므로 평균값보다 �
 ### 관찰 항목
 
 - 런타임: `process_resident_memory_bytes`, `process_cpu_seconds_total` 증가율 — `Metrics` 절 명령 사용
+- 렌더 뒤 RSS: 이미지는 `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072`로 기동합니다. 이 값은 glibc 기본값(128KiB)이며, 명시해야 mmap·trim 기준의 자동 상향이 꺼집니다. 자동 상향이 켜지면 23.7MiB 캔버스를 한 번 해제한 뒤 mmap 기준이 그 크기로, trim 기준이 약 47MiB로 올라 렌더 버퍼가 arena에 남고, RSS가 렌더 묶음마다 올라 300MiB를 넘습니다. 2코어 재현에서 이 값으로 렌더 묶음 6번 뒤 유휴 RSS가 34~35MiB에 머물렀습니다. 컨테이너에서 `GLIBC_TUNABLES`를 덮어쓰지 않습니다.
 - PostgreSQL connection 수 — plane별 pool 합산(정의값 bot/admin 각 4 + YouTube 2 = 10, 운영 실행 값 bot 4·admin 3·YouTube 2 = 9) + alarm-worker(max 8)·collector 4×7=28·migrator 1·exporter 2·nightly 2를 포함한 전체 budget. plane은 `application_name`(`<PGAPPNAME>/<pool>`)으로 구분합니다(`Metrics` 절 참조)
 - DB pool acquire latency, Valkey command latency(slowlog/--latency), H3 handshake error rate
 - bot webhook p95/p99, admin API p95/p99

@@ -6,6 +6,14 @@ use super::{Error, Valkey, command, eval};
 use crate::holodex::{Cache, CoordinationFuture};
 
 const MERGE_HASH: &str = include_str!("scripts/merge_hash.lua");
+const REFRESH_RECORD: &str = include_str!("scripts/refresh_record.lua");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refresh {
+    Extended,
+    Missing,
+    Mismatched,
+}
 
 fn millis(ttl: Duration) -> u64 {
     u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1)
@@ -61,6 +69,29 @@ impl Valkey {
             .query_async::<()>(&mut self.connection())
             .await
             .map_err(command("set bytes"))
+    }
+
+    pub async fn refresh_matching(
+        &self,
+        key: &str,
+        prefix: &[u8],
+        ttl: Duration,
+    ) -> Result<Refresh, Error> {
+        let reply: i64 = eval(REFRESH_RECORD, &[key])
+            .arg(prefix)
+            .arg(ttl_seconds(ttl))
+            .query_async(&mut self.connection())
+            .await
+            .map_err(command("refresh matching record"))?;
+        match reply {
+            1 => Ok(Refresh::Extended),
+            0 => Ok(Refresh::Missing),
+            -1 => Ok(Refresh::Mismatched),
+            other => Err(Error::Reply {
+                operation: "parse refresh record result",
+                detail: format!("invalid refresh record result: {other}"),
+            }),
+        }
     }
 
     pub async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<String>>, Error> {

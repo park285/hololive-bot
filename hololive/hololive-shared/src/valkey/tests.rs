@@ -7,7 +7,7 @@ use crate::testvalkey;
 use super::deadline::remaining_millis;
 use super::window::{sanitize, ttl_seconds};
 use super::{
-    Channel, Config, DualSlidingWindow, DualWindowDecision, DualWindowRequest, Error,
+    Channel, Config, DualSlidingWindow, DualWindowDecision, DualWindowRequest, Error, Refresh,
     SharedDeadline, Signal, Signaler, SlidingWindow, Valkey, unix_millis,
 };
 
@@ -95,6 +95,50 @@ async fn invalid_endpoint_configuration_is_rejected_before_dialing() {
             Err(Error::Config(_))
         ));
     }
+}
+
+#[tokio::test]
+async fn records_are_refreshed_only_when_their_prefix_matches() {
+    let valkey = connect(0).await;
+    let key = unique("refresh");
+    let ttl = Duration::from_secs(60);
+    assert_eq!(
+        valkey
+            .refresh_matching(&key, b"hash", ttl)
+            .await
+            .expect("missing"),
+        Refresh::Missing
+    );
+    valkey
+        .set_bytes(&key, b"hash-and-pages", Duration::from_secs(5))
+        .await
+        .expect("seed");
+    assert_eq!(
+        valkey
+            .refresh_matching(&key, b"other", ttl)
+            .await
+            .expect("mismatch"),
+        Refresh::Mismatched
+    );
+    let redis::Value::Int(before) = raw(&valkey, &["PTTL", &key]).await else {
+        panic!("PTTL reply");
+    };
+    assert!(before <= 5_000, "{before}");
+    assert_eq!(
+        valkey
+            .refresh_matching(&key, b"hash", ttl)
+            .await
+            .expect("match"),
+        Refresh::Extended
+    );
+    let redis::Value::Int(after) = raw(&valkey, &["PTTL", &key]).await else {
+        panic!("PTTL reply");
+    };
+    assert!((55_000..=60_000).contains(&after), "{after}");
+    assert_eq!(
+        valkey.get_bytes(&key).await.expect("read"),
+        Some(b"hash-and-pages".to_vec())
+    );
 }
 
 #[tokio::test]

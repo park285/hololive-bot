@@ -7,6 +7,7 @@ use super::flight::{At, Job};
 use super::{Design, Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::bot::render::PrewarmError;
 use crate::bot::render::metrics::Path;
+use crate::bot::render::shared::Kept;
 use crate::scheduleposter::PublishedSchedule;
 
 impl Schedule {
@@ -58,7 +59,15 @@ impl Inner {
 
     async fn is_warm(&self, key: &ScheduleKey, channel: &String) -> bool {
         if self.cache.has(key, Path::Prewarm) {
-            return true;
+            let (shared_key, hash) = key.shared();
+            let kept = Kept {
+                key,
+                scope: channel,
+                shared_key: &shared_key,
+                hash: &hash,
+                content_version: key.content_version(),
+            };
+            return self.shared.keep(&self.cache, &self.generations, kept).await;
         }
         let at = At {
             channel,
