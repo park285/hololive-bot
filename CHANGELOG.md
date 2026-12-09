@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **DB 풀의 시작 확인이 획득 한도가 아닌 시작 한도를 따름:** `Pool::open`의 시작 ping은 일반 `acquire`를 거쳤습니다. 그래서 `AcquirePolicy`를 둔 풀은 첫 연결 생성까지 `startup_ping_timeout` 대신 획득 한도 안에 끝내야 했습니다. 운영 풀은 두 값이 모두 5초라 동작이 같았지만, 획득 한도가 300ms인 alarm-worker 시험(`youtube::store`의 예약 연결 시험)은 부하 중 첫 연결이 늦어 `dbtest: open session pool … acquire timed out`으로 간헐 실패했습니다. 이제 시작 ping은 획득 한도 없이 `startup_ping_timeout` 안에서 연결을 받고, 그 뒤의 `acquire`·`acquire_control`은 계속 획득 한도를 따릅니다. 예약 연결을 확인하는 alarm-worker 시험 두 곳의 획득 한도는 운영과 같은 5초로 맞췄습니다. 잘못된 lane을 쓰면 여전히 그 한도에서 실패합니다. Fallback delta: none.
+
 ## r1.2.59 - 2026-12-09
 
 - **holo-postgres가 배포한 `pg_hba.conf`를 reload로 적용함:** holo-postgres는 `pg_hba.conf` 파일 하나만 bind했습니다. 배포 sync는 바뀐 파일을 새 inode로 교체하므로 컨테이너는 교체 전 파일을 계속 봤고, 접근 정책을 바꾼 배포는 reload가 아니라 holo-postgres 재시작으로만 적용됐습니다. 2026-12-09 r1.2.58 sync 뒤 운영 컨테이너도 지워진 이전 inode를 보고 있었습니다(내용은 같음). 이제 `deploy/postgres` 디렉터리를 bind합니다. 정책을 바꾼 배포는 sync 뒤 `pg_hba_file_rules` 오류가 없는지 확인하고 `pg_reload_conf()`로 적용합니다(`deploy/quadlet/README.md`). kapu 재현에서 파일 bind는 교체와 reload 뒤에도 이전 규칙으로 접속을 받았고, 디렉터리 bind는 새 규칙으로 거부했습니다. 이 unit 변경은 holo-postgres 재시작으로 적용됩니다. Fallback delta: none.
