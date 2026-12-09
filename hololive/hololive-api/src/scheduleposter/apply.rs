@@ -18,8 +18,24 @@ const MAX_CHANGE_REASON_CHARS: usize = 40;
 const OFF_TITLE_KO: &str = "휴방";
 const STREAM_TITLE_KO: &str = "방송";
 
-pub fn post_url(post_id: i64) -> String {
-    format!("https://x.com/i/status/{post_id}")
+pub const OFFICIAL_POST_HEAD: &str =
+    "Post by the hololive official schedule about a stream this streamer joins: ";
+const WATCH_URL_HEAD: &str = "https://www.youtube.com/watch?v=";
+
+pub fn watch_url(video_id: &str) -> Option<String> {
+    let valid = video_id.len() == 11
+        && video_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+    valid.then(|| format!("{WATCH_URL_HEAD}{video_id}"))
+}
+
+pub fn post_url(post_id: i64, body: &str) -> String {
+    body.strip_prefix(OFFICIAL_POST_HEAD)
+        .and_then(|rest| rest.lines().next())
+        .and_then(|url| url.strip_prefix(WATCH_URL_HEAD))
+        .and_then(watch_url)
+        .unwrap_or_else(|| format!("https://x.com/i/status/{post_id}"))
 }
 
 pub fn split_attached_photo(body: &str) -> (String, String) {

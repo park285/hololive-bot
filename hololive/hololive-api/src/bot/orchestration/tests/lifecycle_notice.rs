@@ -447,6 +447,7 @@ fn sample_changed_notice() -> (Notice, Member, Card) {
         poster_id: 9,
         channel_id: "UC-7".to_owned(),
         post_id: Some(77),
+        post_url: Some("https://x.com/i/status/77".to_owned()),
         created_at: now,
         claimed_at: now,
         lease_until: now + time::Duration::minutes(5),

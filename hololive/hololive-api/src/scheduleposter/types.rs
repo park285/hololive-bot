@@ -494,6 +494,7 @@ pub struct Notice {
     pub poster_id: i64,
     pub channel_id: String,
     pub post_id: Option<i64>,
+    pub post_url: Option<String>,
     pub created_at: OffsetDateTime,
     pub claimed_at: OffsetDateTime,
     pub lease_until: OffsetDateTime,

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use hololive_shared::postgres::Querier;
 
+use super::apply::post_url;
 use super::pg::Columns;
 use super::sql::{CLAIM_NOTICE, INSERT_NOTICE, NOTICE_CHANGE_POSTS, SETTLE_NOTICE};
 use super::types::{Notice, NoticeKind, NoticeStatus, Settlement};
@@ -37,12 +38,15 @@ impl Store {
         };
         let c = Columns::new(&row, ACTION);
         let post_id: i64 = c.get(4)?;
+        let post_head: String = c.get(8)?;
+        let post_id = (post_id != 0).then_some(post_id);
         Ok(Some(Notice {
             id: c.get(0)?,
             kind: c.parsed(1)?,
             poster_id: c.get(2)?,
             channel_id: c.get(3)?,
-            post_id: (post_id != 0).then_some(post_id),
+            post_id,
+            post_url: post_id.map(|id| post_url(id, &post_head)),
             created_at: c.get(5)?,
             claimed_at: c.get(6)?,
             lease_until: c.get(7)?,

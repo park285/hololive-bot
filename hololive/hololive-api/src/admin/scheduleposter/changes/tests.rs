@@ -18,6 +18,7 @@ use crate::scheduleposter::{
 
 mod collect;
 mod detect;
+mod official;
 
 const MATCH_PROMPT: &str = include_str!("../prompts/match.txt");
 

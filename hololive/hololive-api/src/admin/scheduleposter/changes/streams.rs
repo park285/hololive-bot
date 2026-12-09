@@ -2,16 +2,20 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use hololive_shared::member::{Member, Roster};
+use hololive_shared::sha256::sha256;
 use regex::Regex;
 use time::OffsetDateTime;
 
 use super::super::config::Target;
-use super::super::dates::jst_clock;
+use super::super::dates::{add_days, jst_clock, jst_midnight};
 use super::super::service::Shared;
 use super::super::text::rune_count;
 use super::collect::{Collected, MAX_AUTHOR_NAME_RUNES, clean_post_text};
 use super::{ChangeError, ChangesLoop, ENTRY_HEAD, JudgeKey};
-use crate::scheduleposter::{MAX_POST_CHARS, OfficialStream, Post};
+use crate::scheduleposter::{
+    MAX_POST_CHARS, OFFICIAL_POST_HEAD, OfficialStream, Post, PostStatus, PublishedSchedule,
+    watch_url,
+};
 
 const MAX_POST_VIDEOS: usize = 3;
 const MAX_STREAM_TITLE_RUNES: usize = 200;
@@ -76,8 +80,12 @@ impl<'a> StreamCast<'a> {
     }
 
     fn joins(&self, stream: &OfficialStream, channel_id: &str) -> bool {
-        stream.channel_id == channel_id
-            || stream
+        stream.channel_id == channel_id || self.guest(stream, channel_id)
+    }
+
+    fn guest(&self, stream: &OfficialStream, channel_id: &str) -> bool {
+        stream.channel_id != channel_id
+            && stream
                 .guests
                 .iter()
                 .any(|name| self.resolve(name) == channel_id)
@@ -187,6 +195,45 @@ impl Shared {
             .map_err(|e| ChangeError::failed("load official streams for schedule poster posts", e))
     }
 
+    pub(super) async fn official_posts(
+        &self,
+        target: &Target,
+        schedule: &PublishedSchedule,
+    ) -> Result<Vec<Post>, ChangeError> {
+        let now = self.now();
+        let until = jst_midnight(add_days(schedule.week.end(), 1));
+        let videos = self
+            .store
+            .official_guest_videos(now, until)
+            .await
+            .map_err(|e| ChangeError::failed("list official collabs for schedule poster", e))?;
+        let streams = self
+            .store
+            .official_streams(&videos)
+            .await
+            .map_err(|e| ChangeError::failed("load official collabs for schedule poster", e))?;
+        if streams.is_empty() {
+            return Ok(Vec::new());
+        }
+        let roster = self
+            .roster()
+            .map_err(|e| ChangeError::failed("load members for official collabs", e))?;
+        let cast = StreamCast::new(&roster);
+        let mut posts: Vec<Post> = streams
+            .values()
+            .filter(|stream| {
+                stream.starts_at > now
+                    && stream.starts_at < until
+                    && cast.guest(stream, &target.channel_id)
+            })
+            .filter_map(|stream| {
+                official_post(stream, &cast.stream_entry(stream, &target.channel_id), now)
+            })
+            .collect();
+        posts.sort_by_key(|post| post.id);
+        Ok(posts)
+    }
+
     pub(super) async fn attach_streams(
         &self,
         target: &Target,
@@ -217,6 +264,30 @@ impl Shared {
         }
         Ok(mentions)
     }
+}
+
+fn official_post(stream: &OfficialStream, entry: &str, now: OffsetDateTime) -> Option<Post> {
+    let url = watch_url(&stream.video_id)?;
+    let key = format!(
+        "official_guest:{}:{}",
+        stream.video_id,
+        jst_clock(stream.starts_at)
+    );
+    let digest = sha256(key.as_bytes());
+    let (head, _) = digest.split_first_chunk::<8>()?;
+    let head = u64::from_be_bytes(*head) >> 4;
+    Some(Post {
+        id: i64::try_from(head).ok()? + 1,
+        posted_at: now,
+        body: clean_post_text(
+            &format!("{OFFICIAL_POST_HEAD}{url}\n\n{entry}"),
+            MAX_POST_CHARS,
+        ),
+        status: PostStatus::Unjudged,
+        kind: None,
+        created_at: now,
+        matched: None,
+    })
 }
 
 fn add_entry(entries: &mut Vec<(String, String)>, channel_id: String, text: String) {

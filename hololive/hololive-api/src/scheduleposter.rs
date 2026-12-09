@@ -20,8 +20,9 @@ mod tests;
 mod types;
 
 pub use apply::{
-    ATTACHED_PHOTO_HEAD, MAX_CHANGE_ITEMS, MAX_CHANGE_TEXT_CHARS, MAX_POST_CHARS, apply_changes,
-    normalize_day_time, post_url, split_attached_photo, validate_changes,
+    ATTACHED_PHOTO_HEAD, MAX_CHANGE_ITEMS, MAX_CHANGE_TEXT_CHARS, MAX_POST_CHARS,
+    OFFICIAL_POST_HEAD, apply_changes, normalize_day_time, post_url, split_attached_photo,
+    validate_changes, watch_url,
 };
 pub use image::sniff_image;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};

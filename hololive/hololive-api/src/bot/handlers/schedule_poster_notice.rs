@@ -261,8 +261,8 @@ pub fn schedule_notice_headline(
     schedule: &PublishedSchedule,
 ) -> String {
     if notice.kind == NoticeKind::Changed {
-        let post_id = notice.post_id.unwrap_or(0);
-        return format!("🔄 {name} 일정이 변경되었습니다.\nhttps://x.com/i/status/{post_id}");
+        let url = notice.post_url.as_deref().unwrap_or_default();
+        return format!("🔄 {name} 일정이 변경되었습니다.\n{url}");
     }
     let shift = time::Duration::days(i64::from(schedule.rows_day_shift));
     let start = schedule.week.start() + shift;

@@ -342,6 +342,7 @@ async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room
         poster_id: 77,
         channel_id: "UC1".to_owned(),
         post_id: Some(9001),
+        post_url: Some("https://x.com/i/status/9001".to_owned()),
         created_at: test_now(),
         claimed_at: test_now(),
         lease_until: test_now() + time::Duration::minutes(5),
@@ -392,6 +393,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
             poster_id: 77,
             channel_id: "UC1".to_owned(),
             post_id: None,
+            post_url: None,
             created_at: test_now() - time::Duration::hours(7),
             claimed_at: test_now(),
             lease_until: test_now() + time::Duration::minutes(5),
@@ -417,6 +419,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
         poster_id: 77,
         channel_id: "UC1".to_owned(),
         post_id: None,
+        post_url: None,
         created_at: test_now(),
         claimed_at: test_now(),
         lease_until: test_now() + time::Duration::minutes(5),
@@ -429,6 +432,16 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
     );
 }
 
+#[test]
+fn a_changed_notice_headline_links_the_post_source() {
+    let mut notice = notice_for_skip(63, NoticeKind::Changed, Some(5));
+    notice.post_url = Some("https://www.youtube.com/watch?v=VCUUUBdtlG4".to_owned());
+    assert_eq!(
+        schedule_notice_headline(&notice, "소피아", &sample_schedule()),
+        "🔄 소피아 일정이 변경되었습니다.\nhttps://www.youtube.com/watch?v=VCUUUBdtlG4"
+    );
+}
+
 fn notice_for_skip(id: i64, kind: NoticeKind, post_id: Option<i64>) -> Notice {
     Notice {
         id,
@@ -436,6 +449,7 @@ fn notice_for_skip(id: i64, kind: NoticeKind, post_id: Option<i64>) -> Notice {
         poster_id: 77,
         channel_id: "UC1".to_owned(),
         post_id,
+        post_url: post_id.map(|id| format!("https://x.com/i/status/{id}")),
         created_at: test_now(),
         claimed_at: test_now(),
         lease_until: test_now() + time::Duration::minutes(5),
@@ -602,6 +616,7 @@ async fn a_retried_notice_renders_the_day_it_was_created() {
             poster_id: 77,
             channel_id: "UC1".to_owned(),
             post_id: None,
+            post_url: None,
             created_at: test_now() + time::Duration::minutes(170),
             claimed_at: test_now() + time::Duration::minutes(190),
             lease_until: test_now() + time::Duration::minutes(195),

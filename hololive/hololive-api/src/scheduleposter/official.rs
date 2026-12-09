@@ -1,13 +1,31 @@
 use std::collections::HashMap;
 
 use hololive_shared::postgres::Querier;
+use time::OffsetDateTime;
 
 use super::pg::Columns;
-use super::sql::OFFICIAL_STREAMS;
+use super::sql::{OFFICIAL_GUEST_VIDEOS, OFFICIAL_STREAMS};
 use super::types::OfficialStream;
 use super::{Error, Store, db};
 
 impl Store {
+    pub async fn official_guest_videos(
+        &self,
+        after: OffsetDateTime,
+        before: OffsetDateTime,
+    ) -> Result<Vec<String>, Error> {
+        const ACTION: &str = "list official collab videos";
+        let rows = self
+            .lease()
+            .await?
+            .query(&OFFICIAL_GUEST_VIDEOS, &[&after, &before])
+            .await
+            .map_err(db(ACTION))?;
+        rows.iter()
+            .map(|row| Columns::new(row, ACTION).get(0))
+            .collect()
+    }
+
     pub async fn official_streams(
         &self,
         video_ids: &[String],
