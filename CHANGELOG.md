@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **Go 알림 템플릿 백업 표 삭제(migration 020):** `020_epoch4_drop_notification_template_go_backup.sql`이 018이 남긴 `notification_templates_go_backup`(운영 52행)을 지웁니다. 계약 SQL은 표가 없음을 확인하고, `revert/020`은 019 계약에 맞는 빈 표만 되살립니다. 원본 Go 본문은 복구할 수 없으므로 020 적용 뒤에는 `revert/018`이 `has no backed up original`로 거부하며, Go 템플릿 시절 릴리스로 되돌리는 경로가 없어집니다. 배포에 migration이 포함되므로 별도 정비 창에서 적용합니다. Fallback delta: none.
 - **native AP 배포의 Go 런타임 env 제거 처리 삭제:** `lib/ap-host-native-cutover.sh`의 release pin이 worker profile env에서 `GOGC`·`GOMEMLIMIT`·`GIN_MODE` 줄을 지우던 처리(`retired_go_runtime`)와 그 시험 입력을 없앴습니다. 2026-12-09 기준 osaka1·iris-seoul·hololive-seoul·kapu의 `/etc/hololive-bot`, unit, release 어디에도 이 키가 남아 있지 않습니다. `HEALTHCHECK_CA_CERT_FILE` 신뢰 경로 이전은 그대로입니다. Fallback delta: none.
 - **DB 풀의 시작 확인이 획득 한도가 아닌 시작 한도를 따름:** `Pool::open`의 시작 ping은 일반 `acquire`를 거쳤습니다. 그래서 `AcquirePolicy`를 둔 풀은 첫 연결 생성까지 `startup_ping_timeout` 대신 획득 한도 안에 끝내야 했습니다. 운영 풀은 두 값이 모두 5초라 동작이 같았지만, 획득 한도가 300ms인 alarm-worker 시험(`youtube::store`의 예약 연결 시험)은 부하 중 첫 연결이 늦어 `dbtest: open session pool … acquire timed out`으로 간헐 실패했습니다. 이제 시작 ping은 획득 한도 없이 `startup_ping_timeout` 안에서 연결을 받고, 그 뒤의 `acquire`·`acquire_control`은 계속 획득 한도를 따릅니다. 예약 연결을 확인하는 alarm-worker 시험 두 곳의 획득 한도는 운영과 같은 5초로 맞췄습니다. 잘못된 lane을 쓰면 여전히 그 한도에서 실패합니다. Fallback delta: none.
 - **운영 문서 정정:** rollback runbook의 대상에서 collector가 없는 osaka2를 빼고, iris-seoul collector b의 backup 경로 예시를 `po-central-cutover.sh`가 받는 `backups/card-po-b-<TIMESTAMP>`로 고쳤습니다. Fallback delta: none.

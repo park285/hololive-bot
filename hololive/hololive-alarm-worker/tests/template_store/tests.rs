@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use hololive_dbtest::TestDatabase;
+use hololive_dbtest::{TestDatabase, install, migrations_dir, read_migrations};
 use hololive_shared::postgres::{Pool, Querier, Statement};
 use hololive_shared::template::{
     AlarmAdded, AlarmCleared, AlarmDispatch, AlarmDispatchGroup, AlarmList, AlarmRemoved,
@@ -191,9 +191,22 @@ async fn bodies(pool: &Pool) -> Vec<(String, String)> {
         .collect()
 }
 
+async fn before_backup_drop() -> TestDatabase {
+    let db = TestDatabase::blank().await;
+    let files: Vec<_> = read_migrations(&migrations_dir())
+        .expect("migrations")
+        .into_iter()
+        .filter(|file| file.name.as_str() < "020_")
+        .collect();
+    install(db.pool(), &files)
+        .await
+        .expect("install through 019");
+    db
+}
+
 #[tokio::test]
 async fn migration_stores_converted_bodies_and_backs_up_the_go_originals() {
-    let db = TestDatabase::new().await;
+    let db = before_backup_drop().await;
     let lease = db.pool().acquire().await.expect("admin lease");
     let rows = lease.query(&DEFAULT_BODIES, &[]).await.expect("bodies");
     let mut seeds = seeds();
@@ -384,7 +397,7 @@ async fn apply(pool: &Pool, sql: &str) -> Result<(), String> {
 }
 
 async fn released_go_database() -> TestDatabase {
-    let db = TestDatabase::new().await;
+    let db = before_backup_drop().await;
     apply(db.pool(), REVERT).await.expect("revert");
     db
 }
@@ -465,7 +478,7 @@ async fn migration_refuses_unknown_bodies_and_extra_rows_atomically() {
 
 #[tokio::test]
 async fn revert_refuses_bodies_edited_after_the_migration() {
-    let db = TestDatabase::new().await;
+    let db = before_backup_drop().await;
     let pool = db.pool();
     write(pool, &UPDATE, None, "{{ member_name }}").await;
     let edited = bodies(pool).await;
@@ -479,7 +492,7 @@ async fn revert_refuses_bodies_edited_after_the_migration() {
 
 #[tokio::test]
 async fn revert_restores_the_go_bodies_and_drops_the_backup() {
-    let db = TestDatabase::new().await;
+    let db = before_backup_drop().await;
     let pool = db.pool();
     apply(pool, REVERT).await.expect("revert");
     let mut expected: Vec<(String, String)> = seeds()
