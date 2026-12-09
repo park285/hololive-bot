@@ -38,6 +38,7 @@ impl CacheStats {
 struct Slot {
     pages: Album,
     generation: u64,
+    durable: bool,
 }
 
 #[derive(Default)]
@@ -68,6 +69,7 @@ struct Put<'a, K> {
     pages: &'a [Bytes],
     size: usize,
     generation: u64,
+    durable: bool,
 }
 
 pub(super) fn album_bytes(pages: &[Bytes]) -> usize {
@@ -105,6 +107,18 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         self.cache.peek_with(key, |slot| slot.pages.clone())
     }
 
+    pub(super) fn durable_pages(&self, key: &K) -> Option<Album> {
+        self.cache
+            .peek_with(key, |slot| slot.durable.then(|| slot.pages.clone()))
+            .flatten()
+    }
+
+    pub(super) fn has_durable(&self, key: &K) -> bool {
+        self.cache
+            .peek_with(key, |slot| slot.durable)
+            .unwrap_or(false)
+    }
+
     fn record_lookup(&self, path: Path, hit: bool) {
         let result = if hit {
             self.counters.hits.fetch_add(1, Ordering::Relaxed);
@@ -117,17 +131,30 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
     }
 
     pub(super) fn put(&self, key: &K, pages: &[Bytes], generation: u64) -> bool {
-        if pages.is_empty() || self.limits.entries == 0 {
-            return false;
-        }
-        let put = Put {
+        self.insert(&Put {
             key,
             pages,
             size: album_bytes(pages),
             generation,
-        };
-        self.cache
-            .with_write(|cache| self.store_locked(cache, &put))
+            durable: true,
+        })
+    }
+
+    pub(super) fn put_memory_only(&self, key: &K, pages: &[Bytes], generation: u64) -> bool {
+        self.insert(&Put {
+            key,
+            pages,
+            size: album_bytes(pages),
+            generation,
+            durable: false,
+        })
+    }
+
+    fn insert(&self, put: &Put<'_, K>) -> bool {
+        if put.pages.is_empty() || self.limits.entries == 0 {
+            return false;
+        }
+        self.cache.with_write(|cache| self.store_locked(cache, put))
     }
 
     fn store_locked(&self, cache: &mut SieveCache<K, Slot>, put: &Put<'_, K>) -> bool {
@@ -152,6 +179,7 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         let slot = Slot {
             pages: put.pages.to_vec(),
             generation: put.generation,
+            durable: put.durable,
         };
         let outcome = cache.insert_with(put.key.clone(), slot, InsertOptions::weighted(put.size));
         self.record_evictions(cache, outcome.evicted);

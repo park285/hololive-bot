@@ -1,12 +1,26 @@
+use std::hash::Hash;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hololive_shared::privacylog::redact_cache_key;
-use hololive_shared::valkey::Valkey;
+use hololive_shared::valkey::{Refresh, Valkey};
+
+use super::cache::ImageCache;
+use super::generation::{Commit, Generations};
+use super::record;
 
 pub(super) struct SharedCache {
     store: Option<Valkey>,
     ttl: Duration,
     event: &'static str,
+}
+
+pub(super) struct Kept<'a, K, S> {
+    pub(super) key: &'a K,
+    pub(super) scope: &'a S,
+    pub(super) shared_key: &'a str,
+    pub(super) hash: &'a [u8; 32],
+    pub(super) content_version: i64,
 }
 
 impl SharedCache {
@@ -29,13 +43,72 @@ impl SharedCache {
         }
     }
 
-    pub(super) async fn write(&self, key: &str, value: &[u8]) {
+    pub(super) async fn write(&self, key: &str, value: &[u8]) -> bool {
         let Some(store) = &self.store else {
-            return;
+            return false;
         };
-        if let Err(error) = store.set_bytes(key, value, self.ttl).await {
-            self.failed("write", key, &error);
+        match store.set_bytes(key, value, self.ttl).await {
+            Ok(()) => true,
+            Err(error) => {
+                self.failed("write", key, &error);
+                false
+            }
         }
+    }
+
+    pub(super) async fn keep<K, S>(
+        &self,
+        memory: &ImageCache<K>,
+        generations: &Generations<S>,
+        kept: Kept<'_, K, S>,
+    ) -> bool
+    where
+        K: Clone + Eq + Hash + Send + Sync,
+        S: Eq + Hash + Send + Sync,
+    {
+        let start = generations.current(kept.scope);
+        let Some(pages) = memory.durable_pages(kept.key) else {
+            return false;
+        };
+        let Some(store) = &self.store else {
+            return true;
+        };
+        match store
+            .refresh_matching(kept.shared_key, kept.hash, self.ttl)
+            .await
+        {
+            Ok(Refresh::Extended) => return true,
+            Ok(Refresh::Missing | Refresh::Mismatched) => {}
+            Err(error) => {
+                self.failed("refresh", kept.shared_key, &error);
+                return true;
+            }
+        }
+        let Some(encoded) = record::encode(kept.hash, &pages) else {
+            return true;
+        };
+        let commit = Commit {
+            scope: kept.scope,
+            shared_key: kept.shared_key,
+            generation: start,
+            content_version: kept.content_version,
+        };
+        let written = AtomicBool::new(false);
+        let committed = generations
+            .commit(commit, || async {
+                written.store(
+                    self.write(kept.shared_key, &encoded).await,
+                    Ordering::Relaxed,
+                );
+            })
+            .await;
+        if committed && written.load(Ordering::Relaxed) {
+            tracing::info!(
+                key = %redact_cache_key(kept.shared_key),
+                "shared render cache restored from memory"
+            );
+        }
+        true
     }
 
     fn failed(&self, operation: &str, key: &str, error: &dyn std::error::Error) {
