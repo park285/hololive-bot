@@ -432,6 +432,16 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
     );
 }
 
+#[test]
+fn a_changed_notice_headline_links_the_post_source() {
+    let mut notice = notice_for_skip(63, NoticeKind::Changed, Some(5));
+    notice.post_url = Some("https://www.youtube.com/watch?v=VCUUUBdtlG4".to_owned());
+    assert_eq!(
+        schedule_notice_headline(&notice, "소피아", &sample_schedule()),
+        "🔄 소피아 일정이 변경되었습니다.\nhttps://www.youtube.com/watch?v=VCUUUBdtlG4"
+    );
+}
+
 fn notice_for_skip(id: i64, kind: NoticeKind, post_id: Option<i64>) -> Notice {
     Notice {
         id,
