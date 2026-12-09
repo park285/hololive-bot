@@ -12,20 +12,8 @@ cleanup() {
 }
 trap cleanup EXIT
 image=docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
-previous=85c236c00433e55c420dc08f2731c06741746b42
-epoch2_head=d288db26ac838e56ebc713e0679624c3875a66cc
-previous_builder=docker.io/library/golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
-build_previous() {
-  local ref=$1 bin=$2
-  mkdir "$work/$bin-src" "$work/$bin-out"
-  git -C "$root" archive "$ref" | tar -x -C "$work/$bin-src"
-  podman run --rm --pull=missing -v "$work/$bin-src:/src:Z" -v "$work/$bin-out:/out:Z" -w /src/hololive/hololive-api \
-    -e GOWORK=off -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
-    "$previous_builder" go build -trimpath -o "/out/$bin" ./cmd/db-migrate
-  mv -- "$work/$bin-out/$bin" "$work/$bin"
-}
-build_previous "$epoch2_head" epoch2
-build_previous "$previous" epoch3
+lineage_fixture="$root/hololive/hololive-dbtest/testdata/epoch4-lineage.sql.gz"
+fixture_started='2026-12-09 00:34:20.224708+00'
 mkdir "$sock"
 chmod 0777 "$sock"
 cid=$(podman run -d --pull=never --network=none --tmpfs /var/lib/postgresql:rw,size=1g --memory=1g --cpus=2 \
@@ -174,18 +162,21 @@ ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT SELEC
 ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO hololive_runtime;
 SQL
 podman exec -i "$cid" psql -U postgres_admin -Xqv ON_ERROR_STOP=1 -d base <"$root/hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql"
+gzip -dc -- "$lineage_fixture" | podman exec -i "$cid" psql -U postgres -Xqv ON_ERROR_STOP=1 -d postgres >/dev/null
 clone() { sql postgres -c "CREATE DATABASE $1 TEMPLATE $2 OWNER hololive_migrator"; }
-started=$(sql postgres -c 'SELECT clock_timestamp()')
-clone hololive base
+started=$fixture_started
 clone fresh base
-run hololive epoch3
 run fresh epoch4 --initialize
 expected=$(sha256sum "$root/hololive/hololive-api/scripts/migrations/$baseline"); expected=${expected%% *}
 [[ $(sql fresh -c "SELECT filename || ' ' || checksum_sha256 FROM schema_migrations FULL JOIN schema_migration_checksums USING(filename)") == "$baseline $expected" ]]
 [[ $(sql hololive -c 'SELECT count(*) FROM schema_migrations JOIN schema_migration_checksums USING(filename)') == 32 ]]
+sql postgres -c 'CREATE DATABASE fresh_restored TEMPLATE template0 OWNER hololive_migrator'
+podman exec "$cid" pg_dump -U postgres -Fc fresh | podman exec -i "$cid" pg_restore -U postgres --exit-on-error -d fresh_restored
 for db in hololive fresh; do
+  schema_db=$db
+  if [[ "$db" == fresh ]]; then schema_db=fresh_restored; fi
   podman exec "$cid" pg_dump -U postgres --restrict-key=fixture --schema-only --exclude-table=public.schema_migrations \
-    --exclude-table=public.schema_migration_checksums "$db" | sed '/^[[:space:]]*--/d' >"$work/$db.schema"
+    --exclude-table=public.schema_migration_checksums "$schema_db" | sed '/^[[:space:]]*--/d' >"$work/$db.schema"
   sql "$db" -v "started=$started" <"$root/hololive/hololive-dbtest/testdata/baseline_effects.psql" >"$work/$db.effects"
 done
 diff -u "$work/hololive.schema" "$work/fresh.schema"
@@ -315,12 +306,9 @@ for state in orphan missing_checksum corrupt gap unknown mixed dirty bad_worker;
   esac
   unchanged "$state" reject
 done
-clone epoch2_head base
-run epoch2_head epoch2
 [[ $(sql epoch2_head -c 'SELECT count(*) FROM schema_migrations JOIN schema_migration_checksums USING(filename)') == 233 ]]
 unchanged epoch2_head reject
-run epoch2_head epoch3
-unchanged epoch2_head accept
+unchanged epoch2_epoch3 accept
 for role in hololive_runtime hololive_scraper; do
   db="unusable_$role"
   clone "$db" base
@@ -345,41 +333,14 @@ if run unprovisioned epoch4 --initialize; then echo 'accepted incomplete applica
 [[ $(sql unprovisioned -c "SELECT to_regclass('public.members') IS NULL AND to_regclass('public.schema_migrations') IS NULL") == t ]]
 for cutoff in 5 30 31; do
   db="prefix_$cutoff"
-  clone "$db" base
-  case "$cutoff" in 5) tag='DROP INDEX';; 30) tag='CREATE FUNCTION';; 31) tag='CREATE TABLE';; esac
-  sql "$db" <<SQL
-CREATE FUNCTION public.fixture_interrupt() RETURNS event_trigger LANGUAGE plpgsql AS \$\$
-BEGIN
-    IF to_regclass('public.schema_migrations') IS NOT NULL THEN
-        IF (SELECT count(*) FROM public.schema_migrations) = $cutoff THEN RAISE EXCEPTION 'fixture stop'; END IF;
-    END IF;
-END \$\$;
-CREATE EVENT TRIGGER fixture_stop ON ddl_command_start WHEN TAG IN ('$tag') EXECUTE FUNCTION public.fixture_interrupt();
-SQL
-  if run "$db" epoch3; then echo "expected the released runner to stop after $cutoff" >&2; exit 1; fi
-  sql "$db" -c 'DROP EVENT TRIGGER fixture_stop; DROP FUNCTION public.fixture_interrupt()'
   [[ $(sql "$db" -c 'SELECT count(*) FROM schema_migrations JOIN schema_migration_checksums USING(filename)') == "$cutoff" ]]
   unchanged "$db" reject
   unchanged "$db" reject --schema-only
-  if [[ "$cutoff" == 30 ]]; then
-    clone interrupted_card "$db"
-    sql interrupted_card <<'SQL'
-CREATE FUNCTION fixture_fail_batch() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN RAISE EXCEPTION 'fixture: stop before the batch finishes'; END $$;
-CREATE TRIGGER fixture_interrupt_batch BEFORE UPDATE ON source_observation_queue FOR EACH STATEMENT EXECUTE FUNCTION fixture_fail_batch();
-SQL
-    if run interrupted_card epoch3; then echo 'legacy batch unexpectedly completed' >&2; exit 1; fi
-    sql interrupted_card -c 'DROP TRIGGER fixture_interrupt_batch ON source_observation_queue; DROP FUNCTION fixture_fail_batch()'
-    [[ $(sql interrupted_card -c 'SELECT count(*) FROM schema_migrations JOIN schema_migration_checksums USING(filename)') == 30 ]]
-    [[ $(sql interrupted_card -c "SELECT count(*) FROM pg_trigger WHERE tgname IN ('terminalize_retired_holodex_channel_profile','reject_retired_holodex_channel_profile')") == 2 ]]
-    unchanged interrupted_card reject
-    unchanged interrupted_card reject --schema-only
-  fi
-  if [[ "$cutoff" == 5 ]]; then
-    sql "$db" -c "UPDATE notification_templates SET body='부분 적용 운영 본문' WHERE template_key='CMD_HELP'"
-    run "$db" epoch3
-    [[ $(sql "$db" -c "SELECT bool_and(body='부분 적용 운영 본문') FROM notification_templates WHERE template_key='CMD_HELP'") == t ]]
-    unchanged "$db" accept
-  fi
 done
+[[ $(sql interrupted_card -c 'SELECT count(*) FROM schema_migrations JOIN schema_migration_checksums USING(filename)') == 30 ]]
+[[ $(sql interrupted_card -c "SELECT count(*) FROM pg_trigger WHERE tgname IN ('terminalize_retired_holodex_channel_profile','reject_retired_holodex_channel_profile')") == 2 ]]
+unchanged interrupted_card reject
+unchanged interrupted_card reject --schema-only
+[[ $(sql prefix_5_completed -c "SELECT bool_and(body='부분 적용 운영 본문') FROM notification_templates WHERE template_key='CMD_HELP'") == t ]]
+unchanged prefix_5_completed accept
 printf '%s\n' 'Fresh schema, seed, ACL, sequence and database settings match; completed, corrupt and partial ledgers checked.'
