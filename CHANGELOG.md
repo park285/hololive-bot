@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **hololive-api 렌더 뒤 RSS 계단 상승 해소:** 이미지가 `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072`로 기동합니다. 131072(128KiB)는 glibc 기본값이고, 값을 명시하면 mmap·trim 기준의 자동 상향이 꺼집니다. 자동 상향이 켜져 있으면 23.7MiB 렌더 캔버스를 한 번 해제한 뒤 mmap 기준이 그 크기로, trim 기준이 그 두 배(약 47MiB)로 올라갑니다. 그 뒤 렌더 버퍼는 arena에서 할당되고 arena마다 최대 약 47MiB의 빈 메모리가 OS로 돌아가지 않아, RSS가 렌더 묶음마다 올라갔습니다(운영 322MiB, 2코어에서 arena 최대 16개). 2코어·glibc 2.41(distroless cc-debian13) 재현에서 달력 42쪽과 orbit 14쪽을 4번 렌더한 뒤 유휴 RSS는 386MiB에서 35MiB로, 최대 RSS는 423MiB에서 174MiB로 줄었습니다. 같은 부하의 호스트 2코어 측정에서 렌더 시간은 늘지 않았습니다. 런북에 이 값의 이유를 적었습니다.
+- Fallback delta: none.
 - **Go 흔적이 남은 문구 정리:** `panicguard`가 회복한 백그라운드 패닉의 로그 메시지를 `background goroutine panic recovered`에서 `background task panic recovered`로 바꿨습니다. 이 문구를 조회하는 경보·로그 규칙은 없습니다. 스케줄 포스터 매칭 프롬프트는 날짜가 없는 이동 기록을 Go zero time `0001-01-01` 대신 `unknown day`로 적습니다.
 - **Go 흉내 내부 코드 정리(동작 변화 없음):** `db-migrate` 역할 bootstrap SQL 템플릿의 Go `fmt` 식 `%s`·`%d` 자리표시자와 그것만 쓰던 `Template::with_positional`을 지우고, 저장소의 다른 템플릿과 같은 `{{name}}` 자리표시자로 바꿨습니다. alarm-worker 스케줄러가 0 간격을 1분으로 바꾸던 분기와 0 간격 정렬 분기도 지웠습니다. 설정 로드가 이미 0 간격을 거부하므로 도달할 수 없는 코드였습니다. Go 동작을 근거로 적은 `#[expect]` 사유는 실제 근거로 고쳤습니다.
 - **원격 스크립트 시험의 skip 금지 복원:** Go 시험 시절 원격 `script-tests` job은 예상 밖 skip을 실패로 처리했습니다. Rust 이전 뒤 skip 조건(quadlet 생성기 없음, POSIX ACL 미지원, root 소유 기준 파일 없음)이 메시지만 남기고 통과하던 것을 고쳐, harness의 `skip()`이 `SCRIPTTEST_FORBID_SKIP`가 설정된 환경에서는 실패하게 했고 `ci.yml`이 이 값을 설정합니다. 로컬 실행은 계속 skip을 허용합니다.

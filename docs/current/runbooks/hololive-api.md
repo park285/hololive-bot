@@ -382,6 +382,7 @@ bot/admin/YouTube plane을 한 프로세스에 묶었으므로 평균값보다 �
 ### 관찰 항목
 
 - 런타임: `process_resident_memory_bytes`, `process_cpu_seconds_total` 증가율 — `Metrics` 절 명령 사용
+- 렌더 뒤 RSS: 이미지는 `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072`로 기동합니다. 이 값은 glibc 기본값(128KiB)이며, 명시해야 mmap·trim 기준의 자동 상향이 꺼집니다. 자동 상향이 켜지면 23.7MiB 캔버스를 한 번 해제한 뒤 mmap 기준이 그 크기로, trim 기준이 약 47MiB로 올라 렌더 버퍼가 arena에 남고, RSS가 렌더 묶음마다 올라 300MiB를 넘습니다. 2코어 재현에서 이 값으로 렌더 묶음 6번 뒤 유휴 RSS가 34~35MiB에 머물렀습니다. 컨테이너에서 `GLIBC_TUNABLES`를 덮어쓰지 않습니다.
 - PostgreSQL connection 수 — plane별 pool 합산(정의값 bot/admin 각 4 + YouTube 2 = 10, 운영 실행 값 bot 4·admin 3·YouTube 2 = 9) + alarm-worker(max 8)·collector 4×7=28·migrator 1·exporter 2·nightly 2를 포함한 전체 budget. plane은 `application_name`(`<PGAPPNAME>/<pool>`)으로 구분합니다(`Metrics` 절 참조)
 - DB pool acquire latency, Valkey command latency(slowlog/--latency), H3 handshake error rate
 - bot webhook p95/p99, admin API p95/p99
