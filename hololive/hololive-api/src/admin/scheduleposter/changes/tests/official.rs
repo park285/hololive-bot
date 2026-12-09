@@ -97,6 +97,25 @@ async fn an_official_collab_reaches_a_guest_who_posted_nothing() {
 }
 
 #[tokio::test]
+async fn a_collab_found_only_through_its_holodex_time_still_reaches_the_guest() {
+    let fx = Pipeline::new(true, routed).await;
+    fx.publish_rows().await;
+    run(
+        &fx,
+        "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
+         ('g1', 'hololive_official', 'o1', 'vRadenRoom1', '', 'らでんの部屋', '2026-11-20T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{宙科そぴあ}'), \
+         ('g1', 'holodex', 'h1', 'vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{}')",
+    )
+    .await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(
+        fx.texts(POSTS).await,
+        [format!("UCROQtXcp2loQEmvpe5rhJzQ|matched|{ENTRY}")]
+    );
+}
+
+#[tokio::test]
 async fn a_guest_added_later_rejudges_the_same_post_without_a_second_change() {
     let fx = listed().await;
     let mut state = ChangesLoop::default();
