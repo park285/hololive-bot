@@ -280,6 +280,10 @@ impl<'h> DeployCase<'h> {
             put(self.quadlet(name), read(&unit));
         }
         put(self.compose(), "VALKEY_BIND_IP=100.100.1.8\n");
+        put(
+            self.at("etc/stack-secrets/hololive-bot/certs/postgres-ca.pem"),
+            "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n",
+        );
         if with_dropin {
             put(self.drop_in(service), "pair=baseline\n");
         }

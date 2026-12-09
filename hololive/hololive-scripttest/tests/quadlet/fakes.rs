@@ -20,26 +20,27 @@ command -p mktemp "$@"
         "podman",
         r#"state="${FAKE_STATE:?}"
 if [[ "$1 $2" == 'exec -i' ]]; then
-  [[ "$3" == holo-postgres ]] || exit 2
-  if [[ "$4" == env ]]; then
-    if [[ " $* " == *' PGAPPNAME=hololive-writers-draining '* ]]; then
-      while IFS= read -r line; do printf 't\n'; done
-    elif [[ " $* " == *' PGAPPNAME=hololive-writers-gate '* ]]; then
-      grep -q 'CREATE EVENT TRIGGER hololive_writer_admission ON login' || exit 3
-      printf 'writers-gate\n' >>"$state/calls"
-      [[ "$FAKE_CASE" != gate_failure ]] || exit 1
-    else
-      cat >/dev/null
-      [[ "$FAKE_CASE" != single_before_card && "$FAKE_CASE" != idle_frontend ]] || { printf 'f\n'; exit 0; }
-      printf 't\n'
-    fi
+  if [[ "$3 $4 $5" == '--env PG_WRITER_TRUST_ROOT holo-postgres' ]]; then
+    [[ "$PG_WRITER_TRUST_ROOT" == "$(<"$HOLOLIVE_QUADLET_TEST_ROOT/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem")" ]] || exit 4
+    cat >/dev/null
+    role="${*: -1}"
+    printf 'writer-sql %s\n' "$role" >>"$state/calls"
+    [[ "${FAKE_CASE}" != "sql_failure_$role" ]] || exit 1
+    printf 't\n'
     exit 0
   fi
-  cat >/dev/null
-  role="${*: -1}"
-  printf 'writer-sql %s\n' "$role" >>"$state/calls"
-  [[ "${FAKE_CASE}" != "sql_failure_$role" ]] || exit 1
-  printf 't\n'
+  [[ "$3 $4" == 'holo-postgres env' ]] || exit 2
+  if [[ " $* " == *' PGAPPNAME=hololive-writers-draining '* ]]; then
+    while IFS= read -r line; do printf 't\n'; done
+  elif [[ " $* " == *' PGAPPNAME=hololive-writers-gate '* ]]; then
+    grep -q 'CREATE EVENT TRIGGER hololive_writer_admission ON login' || exit 3
+    printf 'writers-gate\n' >>"$state/calls"
+    [[ "$FAKE_CASE" != gate_failure ]] || exit 1
+  else
+    cat >/dev/null
+    [[ "$FAKE_CASE" != single_before_card && "$FAKE_CASE" != idle_frontend ]] || { printf 'f\n'; exit 0; }
+    printf 't\n'
+  fi
   exit 0
 fi
 printf 'podman %s\n' "$*" >>"${state}/calls"
