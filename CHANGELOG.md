@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- **holo-postgres가 배포한 `pg_hba.conf`를 reload로 적용함:** holo-postgres는 `pg_hba.conf` 파일 하나만 bind했습니다. 배포 sync는 바뀐 파일을 새 inode로 교체하므로 컨테이너는 교체 전 파일을 계속 봤고, 접근 정책을 바꾼 배포는 reload가 아니라 holo-postgres 재시작으로만 적용됐습니다. 2026-12-09 r1.2.58 sync 뒤 운영 컨테이너도 지워진 이전 inode를 보고 있었습니다(내용은 같음). 이제 `deploy/postgres` 디렉터리를 bind합니다. 정책을 바꾼 배포는 sync 뒤 `pg_hba_file_rules` 오류가 없는지 확인하고 `pg_reload_conf()`로 적용합니다(`deploy/quadlet/README.md`). kapu 재현에서 파일 bind는 교체와 reload 뒤에도 이전 규칙으로 접속을 받았고, 디렉터리 bind는 새 규칙으로 거부했습니다. 이 unit 변경은 holo-postgres 재시작으로 적용됩니다. Fallback delta: none.
 - **배포 helper의 writer TLS 검사가 후보의 신뢰 루트로 확인함:** `quadlet-redeploy-service.sh`의 `writer-sql` 단계는 holo-postgres 컨테이너에 bind된 `postgres-ca.pem` 사본으로 `verify-full` 접속을 확인했습니다. 단일 파일 bind는 호스트 파일이 원자적으로 교체되어도 이전 inode를 계속 봅니다. 그래서 CA 전환 뒤 재시작하지 않은 holo-postgres가 이전 루트를 보였고, r1.2.57 배포가 `not_activated stage=writer-sql`로 멈췄습니다. 반대로 사본만 새것이고 후보가 bind할 호스트 파일이 틀린 경우에는 검사를 통과한 뒤 후보가 접속하지 못할 수 있었습니다. 이제 helper는 후보 unit이 bind하는 호스트 파일 `/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem`의 내용을 `podman exec --env`로 넘기고, 컨테이너 안 임시 파일로 검증합니다. Fallback delta: none.
 
 ## r1.2.58 - 2026-12-09
