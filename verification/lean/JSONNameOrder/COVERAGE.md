@@ -32,4 +32,6 @@
 cargo test -p hololive-shared --lib -- contracts::sourceobservation::canonical
 ```
 
-동기화 커밋: bf90a00a3 (직전 동기화 fd0bed001127a8d4f2e75aa8fa1560ae30e9021f)
+동기화 커밋: 419d09b1e (직전 동기화 bf90a00a3)
+
+`seal.sha256`이 모델·설정과 `canonical.rs`을 봉인한다. 봉인한 파일이 바뀌면 `verify-tools.sh formal`이 실패하므로, 대응을 다시 확인한 뒤 `formal --update-seal`로 갱신한다.
