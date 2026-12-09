@@ -2,7 +2,7 @@
 
 ## Role
 
-중앙·iris-seoul(collector b)의 Podman Quadlet, Osaka·Osaka2 AP의 native systemd runtime rollback과 contract/document rollback 판단 기준입니다. Collector의 paired issuer 복원 절차는 [collector runbook](collector.md#rollback)을 따릅니다.
+중앙·iris-seoul(collector b)의 Podman Quadlet, Osaka AP(osaka1, collector a)의 native systemd runtime rollback과 contract/document rollback 판단 기준입니다. Collector의 paired issuer 복원 절차는 [collector runbook](collector.md#rollback)을 따릅니다.
 
 ## Before Rollback
 
