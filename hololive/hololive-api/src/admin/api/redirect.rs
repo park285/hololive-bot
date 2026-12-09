@@ -21,7 +21,7 @@ pub(super) fn reply(
         }
         None => trimmed.to_vec(),
     };
-    let mut target = clean(&escape(&path));
+    let mut target = normalize_target(&escape(&path));
     if let Some(query) = query.filter(|query| !query.is_empty()) {
         target.push('?');
         target.push_str(query);
@@ -36,21 +36,21 @@ pub(super) fn reply(
 
 fn prefix(headers: &HeaderMap) -> Option<Vec<u8>> {
     let raw = headers.get(FORWARDED_PREFIX)?.as_bytes();
-    let cleaned = clean_path(raw);
-    if cleaned == b"." {
-        return None;
-    }
-    let mut prefix: Vec<u8> = Vec::with_capacity(cleaned.len());
-    for byte in cleaned {
-        if !(byte.is_ascii_alphanumeric() || byte == b'/' || byte == b'-') {
+    let segments = normalize_segments(raw);
+    let mut prefix = Vec::with_capacity(raw.len() + 1);
+    for segment in segments {
+        let filtered: Vec<u8> = segment
+            .iter()
+            .copied()
+            .filter(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+            .collect();
+        if filtered.is_empty() {
             continue;
         }
-        if byte == b'/' && prefix.last() == Some(&b'/') {
-            continue;
-        }
-        prefix.push(byte);
+        prefix.push(b'/');
+        prefix.extend_from_slice(&filtered);
     }
-    Some(prefix)
+    (!prefix.is_empty()).then_some(prefix)
 }
 
 fn escape(path: &[u8]) -> String {
@@ -83,38 +83,35 @@ fn escape(path: &[u8]) -> String {
     escaped
 }
 
-fn clean(path: &str) -> String {
+fn normalize_target(path: &str) -> String {
     let trailing = path.ends_with('/');
-    let mut cleaned = String::from_utf8(clean_path(path.as_bytes())).unwrap_or_default();
-    if trailing && !cleaned.ends_with('/') {
-        cleaned.push('/');
+    let segments = normalize_segments(path.as_bytes());
+    let mut normalized = String::with_capacity(path.len().max(1));
+    normalized.push('/');
+    for (index, segment) in segments.iter().enumerate() {
+        if index > 0 {
+            normalized.push('/');
+        }
+        if let Ok(text) = std::str::from_utf8(segment) {
+            normalized.push_str(text);
+        }
     }
-    cleaned
+    if trailing && !normalized.ends_with('/') {
+        normalized.push('/');
+    }
+    normalized
 }
 
-fn clean_path(path: &[u8]) -> Vec<u8> {
-    if path.is_empty() {
-        return b".".to_vec();
-    }
-    let rooted = path.first() == Some(&b'/');
+fn normalize_segments(path: &[u8]) -> Vec<&[u8]> {
     let mut kept: Vec<&[u8]> = Vec::new();
     for segment in path.split(|byte| *byte == b'/') {
         match segment {
             b"" | b"." => {}
             b".." => {
-                if kept.last().is_some_and(|last| *last != b"..") {
-                    kept.pop();
-                } else if !rooted {
-                    kept.push(segment);
-                }
+                kept.pop();
             }
             _ => kept.push(segment),
         }
     }
-    let joined = kept.join(&b'/');
-    match (rooted, joined.is_empty()) {
-        (true, _) => [b"/".as_slice(), &joined].concat(),
-        (false, true) => b".".to_vec(),
-        (false, false) => joined,
-    }
+    kept
 }

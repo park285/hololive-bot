@@ -81,16 +81,11 @@ pub(super) fn duration(elapsed: Duration) -> String {
         .join(" ")
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Arg<'a> {
-    Str(&'a str),
-    Int(i64),
-}
-
-pub(super) fn sprintf(format: &str, args: &[Arg<'_>]) -> String {
-    let mut out = String::with_capacity(format.len());
-    let mut args = args.iter();
-    let mut chars = format.chars();
+pub(super) fn format_stream_time(template: &str, when: &str, numbers: &[i64]) -> String {
+    let mut out = String::with_capacity(template.len() + when.len());
+    let mut used_when = false;
+    let mut numbers = numbers.iter();
+    let mut chars = template.chars();
     while let Some(ch) = chars.next() {
         if ch != '%' {
             out.push(ch);
@@ -98,20 +93,20 @@ pub(super) fn sprintf(format: &str, args: &[Arg<'_>]) -> String {
         }
         match chars.next() {
             Some('%') | None => out.push('%'),
-            Some(verb) => {
-                let arg = matches!(verb, 's' | 'd' | 'v')
-                    .then(|| args.next())
-                    .flatten();
-                match arg {
-                    Some(Arg::Str(value)) => out.push_str(value),
-                    Some(Arg::Int(value)) => {
-                        let _ = write!(out, "{value}");
-                    }
-                    None => {
-                        out.push('%');
-                        out.push(verb);
-                    }
+            Some('s') if !used_when => {
+                used_when = true;
+                out.push_str(when);
+            }
+            Some('d') => {
+                if let Some(value) = numbers.next() {
+                    let _ = write!(out, "{value}");
+                } else {
+                    out.push_str("%d");
                 }
+            }
+            Some(other) => {
+                out.push('%');
+                out.push(other);
             }
         }
     }

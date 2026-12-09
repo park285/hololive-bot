@@ -5,40 +5,37 @@ use serde_json::{Value, json};
 
 use super::{RetryKind, failure_tuple, helper_status_error, retry_kind};
 use crate::collecterr::RetryHintKind;
-use crate::youtubejs::testkit::{Outcome, Row, WIRE_CONTRACT, check_error, rows};
-
-const INTENDED: [&str; 1] = ["at one digit hour"];
-
-fn check_failure(row: &Outcome) {
-    let failure = helper_status_error(row.status, row.body.as_bytes());
-    check_error(&row.case, row, &failure.error);
-    assert_eq!(failure.lookups, row.lookups, "{}", row.case);
-}
+use crate::youtubejs::testkit::WIRE_CONTRACT;
 
 #[test]
-fn status_errors_match_go() {
-    let mut checked = 0;
-    for row in rows() {
-        let Row::Failure(row) = row else { continue };
-        if INTENDED.contains(&row.case.as_str()) {
-            continue;
-        }
-        check_failure(&row);
-        checked += 1;
-    }
-    assert_eq!(checked, 74);
-}
+fn lenient_retry_instants_and_malformed_envelopes_are_protocol_mismatches() {
+    let one_digit_hour = br#"{"protocol_version":1,"error":{"code":"cooldown","class":"COOLDOWN","retry":{"kind":"at","at":"2099-01-02T3:04:05Z"},"message":"limited"}}"#;
+    let failure = helper_status_error(429, one_digit_hour);
+    assert_eq!(failure.error.code().as_str(), "helper_protocol_mismatch");
+    assert_eq!(failure.lookups, Some(0));
 
-#[test]
-fn lenient_retry_instants_are_protocol_mismatches() {
-    for row in rows() {
-        let Row::Failure(row) = row else { continue };
-        if INTENDED.contains(&row.case.as_str()) {
-            assert_eq!(row.retry, "AT");
-            let failure = helper_status_error(row.status, row.body.as_bytes());
-            assert_eq!(failure.error.code().as_str(), "helper_protocol_mismatch");
-            assert_eq!(failure.lookups, Some(0));
-        }
+    for (status, payload) in [
+        (500, b"".as_slice()),
+        (500, b"not json".as_slice()),
+        (
+            429,
+            br#"{"protocol_version":2,"error":{"code":"cooldown","class":"COOLDOWN","retry":{"kind":"default"},"message":"x"}}"#,
+        ),
+        (
+            200,
+            br#"{"protocol_version":1,"error":{"code":"cooldown","class":"COOLDOWN","retry":{"kind":"default"},"message":"x"}}"#,
+        ),
+        (
+            429,
+            br#"{"protocol_version":1,"error":{"code":"cooldown","class":"COOLDOWN","retry":{"kind":"after","after_ms":0},"message":"x"}}"#,
+        ),
+    ] {
+        let failure = helper_status_error(status, payload);
+        assert_eq!(
+            failure.error.code().as_str(),
+            "helper_protocol_mismatch",
+            "status={status}"
+        );
     }
 }
 

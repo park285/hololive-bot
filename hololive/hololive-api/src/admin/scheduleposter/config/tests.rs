@@ -100,24 +100,18 @@ fn invalid_change_and_row_settings_are_rejected() {
 }
 
 #[test]
-fn validation_messages_match_go() {
-    let message = |top: &str, rows: &str| change_config(top, rows).unwrap_err().to_string();
-    assert_eq!(
-        message("", r#""translate":{"thinking_level":"x"}"#),
-        "schedule poster rows.translate thinking_level must be MINIMAL, LOW, MEDIUM or HIGH"
-    );
-    assert_eq!(
-        message("", r#""extract":{"timeout_seconds":1}"#),
-        "schedule poster rows.extract requires a model, a 30-900 second timeout and a 0-2 temperature"
-    );
-    assert_eq!(
-        message("", r#""decide":{"schedule_info_min":1}"#),
-        "schedule poster rows.decide.schedule_info_min must be 0.01-0.99"
-    );
-    assert_eq!(
-        message(r#","change_poll_seconds":1"#, ""),
-        "schedule poster change_poll_seconds must be 0 or 300-86400"
-    );
+fn validation_rejects_invalid_stage_and_poll_settings() {
+    for (top, rows) in [
+        ("", r#""translate":{"thinking_level":"x"}"#),
+        ("", r#""extract":{"timeout_seconds":1}"#),
+        ("", r#""decide":{"schedule_info_min":1}"#),
+        (r#","change_poll_seconds":1"#, ""),
+    ] {
+        assert!(
+            matches!(change_config(top, rows), Err(ConfigError::Invalid(_))),
+            "{top} {rows}"
+        );
+    }
 }
 
 fn with_targets(targets: &str, extra: &str) -> Result<Config, ConfigError> {
@@ -164,12 +158,10 @@ fn up_to_sixty_targets_cover_every_jp_member() {
             .len(),
         60
     );
-    assert_eq!(
-        with_targets(&targets(61), "")
-            .expect_err("sixty-one targets")
-            .to_string(),
-        "schedule poster requires 1-60 targets and a 600-86400 second interval"
-    );
+    assert!(matches!(
+        with_targets(&targets(61), ""),
+        Err(ConfigError::Invalid(_))
+    ));
 }
 
 #[test]

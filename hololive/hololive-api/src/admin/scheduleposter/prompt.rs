@@ -76,8 +76,8 @@ fn name_table_line(member: &Member) -> String {
 
 pub(super) fn build_extract_prompt(week: Week, named: &[&Member]) -> String {
     let mut prompt = EXTRACT_TEMPLATE
-        .replacen("%s", &week.start().to_string(), 1)
-        .replacen("%s", &week.end().to_string(), 1);
+        .replace("{week_start}", &week.start().to_string())
+        .replace("{week_end}", &week.end().to_string());
     prompt.push_str("\n\nKnown names (reading aid only):");
     for member in named {
         prompt.push('\n');

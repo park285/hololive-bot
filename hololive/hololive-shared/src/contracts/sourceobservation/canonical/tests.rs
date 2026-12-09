@@ -6,18 +6,6 @@ use super::{CANONICAL_JSON_PROFILE_V1, CanonicalError, MAX_PAYLOAD_BYTES, canoni
 use crate::sha256::sha256;
 
 #[derive(Deserialize)]
-struct Row {
-    #[serde(default)]
-    name: String,
-    input: Option<String>,
-    output: Option<String>,
-    #[serde(default)]
-    len: usize,
-    #[serde(default)]
-    sha256: String,
-}
-
-#[derive(Deserialize)]
 struct Vector {
     profile: String,
     cases: Vec<Case>,
@@ -53,31 +41,6 @@ fn generated(name: &str) -> String {
 }
 
 #[test]
-fn canonical_json_matches_go_recordings() {
-    let rows = include_str!("testdata/go.jsonl")
-        .lines()
-        .map(|line| serde_json::from_str::<Row>(line).expect("golden row"));
-    for row in rows {
-        let input = row.input.or_else(|| row.name.is_empty().then(String::new));
-        if let Some(input) = input {
-            let canonical = canonicalize_json(input.as_bytes()).ok();
-            assert_eq!(canonical, row.output, "{input:?}");
-            if let Some(canonical) = canonical {
-                assert_eq!(
-                    canonicalize_json(canonical.as_bytes()).as_ref(),
-                    Ok(&canonical)
-                );
-            }
-            continue;
-        }
-        let canonical = canonicalize_json(generated(&row.name).as_bytes()).ok();
-        let summary = canonical.map(|text| (text.len(), sha256_hex(text.as_bytes())));
-        let expected = row.output.map(|_| (row.len, row.sha256));
-        assert_eq!(summary, expected, "{}", row.name);
-    }
-}
-
-#[test]
 fn canonical_json_matches_the_v1_contract_vector() {
     let vector: Vector = serde_json::from_str(include_str!("testdata/canonical_json_v1.json"))
         .expect("contract vector");
@@ -85,6 +48,12 @@ fn canonical_json_matches_the_v1_contract_vector() {
     for case in vector.cases {
         let canonical = canonicalize_json(case.input.as_bytes()).expect(&case.name);
         assert_eq!(canonical, case.canonical, "{}", case.name);
+        assert_eq!(
+            canonicalize_json(canonical.as_bytes()).as_ref(),
+            Ok(&canonical),
+            "{} idempotent",
+            case.name
+        );
         assert_eq!(
             sha256_hex(canonical.as_bytes()),
             case.sha256,
@@ -108,6 +77,14 @@ fn invalid_utf8_and_size_limits_report_their_reason() {
         Err(CanonicalError::Invalid)
     );
     assert_eq!(canonicalize_json(b""), Err(CanonicalError::Empty));
+    let at_limit = generated("string-at-limit");
+    assert_eq!(
+        canonicalize_json(at_limit.as_bytes()).as_deref(),
+        Ok(at_limit.as_str())
+    );
+    let trimmed = generated("spaces-shrink-to-fit");
+    let canonical = canonicalize_json(trimmed.as_bytes()).expect("spaces shrink to fit");
+    assert_eq!(canonical.len(), MAX_PAYLOAD_BYTES - 10);
     let over = generated("string-over-limit");
     assert_eq!(
         canonicalize_json(over.as_bytes()),

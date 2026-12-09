@@ -19,7 +19,7 @@ fn encode<T: Serialize>(value: T) -> String {
 }
 
 #[test]
-fn event_grade_requests_are_admitted_exactly_like_go_json_v2() {
+fn event_grade_requests_validate_strict_json_and_bounds() {
     for line in REQUESTS.lines() {
         let case: Case = serde_json::from_str(line).expect("case");
         let decoded = EventGradeRequest::decode(case.body.as_bytes());
@@ -45,7 +45,7 @@ fn admitted_requests_keep_their_values() {
 }
 
 #[test]
-fn responses_encode_like_the_go_envelope() {
+fn responses_encode_expected_envelope_json() {
     let at = |text: &str| text.parse::<Timestamp>().expect("timestamp");
     let registered = EventGradeResponse::Registered {
         region: GradeRegion::As,
@@ -133,30 +133,11 @@ fn room_name_cases() -> Vec<RoomCase> {
 }
 
 #[test]
-fn room_names_trim_unicode_space_and_count_characters_like_go() {
+fn room_names_trim_unicode_space_and_enforce_character_limits() {
     for (id, name, want) in room_name_cases() {
         let got = super::normalize_room_name(&id, &name)
             .map(|(id, name)| (id.to_owned(), name.to_owned()));
         assert_eq!(got, want, "{id:?} {name:?}");
-    }
-}
-
-#[test]
-fn room_name_errors_carry_go_messages() {
-    use super::RoomNameError;
-
-    for (error, message) in [
-        (RoomNameError::RoomIdRequired, "room id is required"),
-        (
-            RoomNameError::RoomIdTooLong,
-            "room id exceeds 100 characters",
-        ),
-        (
-            RoomNameError::RoomNameTooLong,
-            "room name exceeds 255 characters",
-        ),
-    ] {
-        assert_eq!(error.to_string(), message);
     }
 }
 

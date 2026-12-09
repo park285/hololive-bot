@@ -615,16 +615,17 @@ async fn formatter_matches_reference_outputs() {
 }
 
 #[test]
-fn message_verbs_take_arguments_in_order() {
+fn stream_time_templates_substitute_time_and_counters_in_order() {
     assert_eq!(
-        text::sprintf("%s (%d일 후)", &[text::Arg::Str("x"), text::Arg::Int(2)]),
-        "x (2일 후)"
+        text::format_stream_time("%s (%d일 후)", "04/10 20:00", &[2]),
+        "04/10 20:00 (2일 후)"
     );
-    assert_eq!(text::sprintf("%d%%", &[]), "%d%");
     assert_eq!(
-        text::sprintf("%v %x", &[text::Arg::Str("x"), text::Arg::Int(1)]),
-        "x %x"
+        text::format_stream_time("%s (%d시간 %d분 후)", "04/10 20:00", &[1, 30]),
+        "04/10 20:00 (1시간 30분 후)"
     );
+    assert_eq!(text::format_stream_time("%d%%", "x", &[]), "%d%");
+    assert_eq!(text::format_stream_time("%s %x", "x", &[1]), "x %x");
 }
 
 #[test]

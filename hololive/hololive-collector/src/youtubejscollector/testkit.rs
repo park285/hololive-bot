@@ -13,7 +13,6 @@ use serde_json::{Map, Value};
 
 use crate::collecterr::CollectError;
 use crate::collection::{ContractSnapshot, JobKind, RunInput, RunPlan, TargetSnapshot};
-use crate::testkit::Collect;
 use crate::youtubejs::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelRequest, ChannelResult,
     CommunityRequest, CommunityResult, Endpoint, VideoLiveCheckRequest, VideoLiveCheckResult,
@@ -23,34 +22,12 @@ use crate::youtubejscollector::{
     ChannelClient, ChannelLiveCheckClient, CommunityClient, VideoLiveCheckClient,
 };
 
-pub type Observed = BTreeMap<String, String>;
-
-pub const GOLDEN: &str = include_str!("testdata/go.jsonl");
 pub const SLOT: &str = "2026-08-14T01:00:00Z";
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Fail {
     pub code: String,
     pub class: String,
-}
-
-#[derive(Deserialize)]
-pub struct Row {
-    #[serde(flatten)]
-    pub collect: Collect,
-    pub subject: String,
-    #[serde(default)]
-    pub live_generation: i64,
-    pub disabled: Option<Vec<String>>,
-    pub fail: Option<Fail>,
-    pub observed: Option<Vec<Observed>>,
-    pub requests: Vec<Value>,
-}
-
-pub fn rows() -> impl Iterator<Item = Row> {
-    GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("golden row"))
 }
 
 #[derive(Clone, Copy, Default)]

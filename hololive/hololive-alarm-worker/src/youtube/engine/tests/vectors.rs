@@ -1,75 +1,30 @@
 use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::iris::Prepared;
-use serde::Deserialize;
 use time::OffsetDateTime;
 
-use super::{CHANNEL, Fixture, MEMBER, MEMBER_ROW};
+use super::{CHANNEL, Fixture, MEMBER_ROW};
 use crate::youtube::engine::{Message, Metrics};
 use crate::youtube::store::Outbox;
 
-const VECTORS: &str = include_str!("testdata/kakao.jsonl");
-
-#[derive(Deserialize)]
-struct Vector {
-    name: String,
-    mode: String,
+struct Case {
+    name: &'static str,
+    group: bool,
     kind: OutboxKind,
-    channel_id: String,
-    member: String,
-    payloads: Vec<String>,
-    plain: String,
-    rich: String,
-    text: String,
+    channel_id: &'static str,
+    payloads: &'static [&'static str],
+    plain: &'static str,
+    rich: &'static str,
+    text: &'static str,
 }
 
-fn vectors() -> Vec<Vector> {
-    VECTORS
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).expect("kakao vector"))
-        .collect()
-}
-
-async fn seed_members(fx: &Fixture, vectors: &[Vector]) {
-    let mut seeded = vec![(CHANNEL.to_owned(), MEMBER.to_owned())];
-    for vector in vectors {
-        if vector.member.is_empty()
-            || seeded
-                .iter()
-                .any(|(channel, _)| *channel == vector.channel_id)
-        {
-            continue;
-        }
-        fx.run(&MEMBER_ROW, &[&vector.channel_id, &vector.member])
-            .await;
-        seeded.push((vector.channel_id.clone(), vector.member.clone()));
-    }
-    for vector in vectors {
-        let member = seeded
-            .iter()
-            .find(|(channel, _)| *channel == vector.channel_id)
-            .map_or("", |(_, member)| member.as_str());
-        assert_eq!(
-            member, vector.member,
-            "{}: one member name per channel",
-            vector.name
-        );
-    }
-}
-
-async fn stored(fx: &Fixture, vector: &Vector) -> Vec<Outbox> {
+async fn stored(fx: &Fixture, case: &Case) -> Vec<Outbox> {
     let mut ids = Vec::new();
-    for (index, payload) in vector.payloads.iter().enumerate() {
-        let content_id = format!("{}-{index}", vector.name);
+    for (index, payload) in case.payloads.iter().enumerate() {
+        let content_id = format!("{}-{index}", case.name);
         ids.push(
             fx.scalar(
                 &super::OUTBOX,
-                &[
-                    &vector.kind.label(),
-                    &vector.channel_id,
-                    &content_id,
-                    payload,
-                ],
+                &[&case.kind.label(), &case.channel_id, &content_id, payload],
             )
             .await,
         );
@@ -80,18 +35,18 @@ async fn stored(fx: &Fixture, vector: &Vector) -> Vec<Outbox> {
         .store
         .load_outboxes(&ids)
         .await
-        .expect("load vector outboxes");
+        .expect("load outboxes");
     outboxes.sort_by_key(|outbox| outbox.id);
     outboxes
 }
 
-async fn render(fx: &Fixture, vector: &Vector, metrics: &Metrics) -> Message {
-    let outboxes = stored(fx, vector).await;
+async fn render(fx: &Fixture, case: &Case, metrics: &Metrics) -> Message {
+    let outboxes = stored(fx, case).await;
     let items: Vec<&Outbox> = outboxes.iter().collect();
     let formatter = &fx.engine.inner.formatter;
-    if vector.mode == "group" {
+    if case.group {
         return formatter
-            .grouped(vector.kind, &items, metrics)
+            .grouped(case.kind, &items, metrics)
             .await
             .expect("grouped message");
     }
@@ -103,44 +58,166 @@ async fn render(fx: &Fixture, vector: &Vector, metrics: &Metrics) -> Message {
         .expect("post message")
 }
 
+const CASES: [Case; 10] = [
+    Case {
+        name: "video",
+        group: false,
+        kind: OutboxKind::NewVideo,
+        channel_id: CHANNEL,
+        payloads: &[
+            r#"{"video_id":"vid00000001","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","title":"새 영상 \"제목\" <b>&</b>","is_short":false}"#,
+        ],
+        plain: "🔔 페코라 새 영상\n\u{200b}새 영상 \"제목\" \\<b>\\&\\</b>\nhttps://youtu.be/vid00000001",
+        rich: "🔔 **페코라** 새 영상\n새 영상 \"제목\" \\<b>\\&\\</b>\nhttps://youtu.be/vid00000001",
+        text: "🔔 페코라 새 영상\n\u{200b}새 영상 \"제목\" <b>&</b>\nhttps://youtu.be/vid00000001",
+    },
+    Case {
+        name: "video-literal",
+        group: false,
+        kind: OutboxKind::NewVideo,
+        channel_id: "UC_literal",
+        payloads: &[
+            r#"{"video_id":"a_b-c","channel_id":"UC_literal","title":"1. ||가격|| **제목** _원문_","is_short":false}"#,
+        ],
+        plain: "🔔 \\|\\|멤버\\|\\| \\*\\*끝\\*\\* 새 영상\n\u{200b}1\\. \\|\\|가격\\|\\| \\*\\*제목\\*\\* \\_원문\\_\nhttps://youtu.be/a_b-c",
+        rich: "🔔 **\\|\\|멤버\\|\\| \\*\\*끝\\*\\*** 새 영상\n1\\. \\|\\|가격\\|\\| \\*\\*제목\\*\\* \\_원문\\_\nhttps://youtu.be/a_b-c",
+        text: "🔔 ||멤버|| **끝** 새 영상\n\u{200b}1. ||가격|| **제목** _원문_\nhttps://youtu.be/a_b-c",
+    },
+    Case {
+        name: "live",
+        group: false,
+        kind: OutboxKind::LiveStream,
+        channel_id: CHANNEL,
+        payloads: &[
+            r#"{"video_id":"vidlive0001","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","title":"【歌枠】 live","is_short":false}"#,
+        ],
+        plain: "🔴 페코라 방송 시작\n\u{200b}【歌枠】 live\nhttps://youtu.be/vidlive0001",
+        rich: "🔴 **페코라** 방송 시작\n【歌枠】 live\nhttps://youtu.be/vidlive0001",
+        text: "🔴 페코라 방송 시작\n\u{200b}【歌枠】 live\nhttps://youtu.be/vidlive0001",
+    },
+    Case {
+        name: "short",
+        group: false,
+        kind: OutboxKind::NewShort,
+        channel_id: CHANNEL,
+        payloads: &[
+            r#"{"video_id":"shrt0000001","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","title":"short _title_","is_short":true}"#,
+        ],
+        plain: "🔔 페코라 새 쇼츠\n\u{200b}short \\_title\\_\nhttps://www.youtube.com/shorts/shrt0000001",
+        rich: "🔔 **페코라** 새 쇼츠\nshort \\_title\\_\nhttps://www.youtube.com/shorts/shrt0000001",
+        text: "🔔 페코라 새 쇼츠\n\u{200b}short _title_\nhttps://www.youtube.com/shorts/shrt0000001",
+    },
+    Case {
+        name: "community",
+        group: false,
+        kind: OutboxKind::CommunityPost,
+        channel_id: CHANNEL,
+        payloads: &[
+            r#"{"post_id":"UgkxPOST0001","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","content_text":"본문 & <tag>\n둘째 줄 ||x||  셋째"}"#,
+        ],
+        plain: "🔔 페코라 커뮤니티 글\n\u{200b}본문 \\& \\<tag> 둘째 줄 \\|\\|x\\|\\|  셋째\nhttps://www.youtube.com/post/UgkxPOST0001",
+        rich: "🔔 **페코라** 커뮤니티 글\n본문 \\& \\<tag> 둘째 줄 \\|\\|x\\|\\|  셋째\nhttps://www.youtube.com/post/UgkxPOST0001",
+        text: "🔔 페코라 커뮤니티 글\n\u{200b}본문 & <tag> 둘째 줄 ||x||  셋째\nhttps://www.youtube.com/post/UgkxPOST0001",
+    },
+    Case {
+        name: "fallback-name",
+        group: false,
+        kind: OutboxKind::NewShort,
+        channel_id: "UCnamelessChannel0000001",
+        payloads: &[
+            r#"{"video_id":"shrt0000002","channel_id":"UCnamelessChannel0000001","title":"no name","is_short":true}"#,
+        ],
+        plain: "🔔 VTuber 새 쇼츠\n\u{200b}no name\nhttps://www.youtube.com/shorts/shrt0000002",
+        rich: "🔔 **VTuber** 새 쇼츠\nno name\nhttps://www.youtube.com/shorts/shrt0000002",
+        text: "🔔 VTuber 새 쇼츠\n\u{200b}no name\nhttps://www.youtube.com/shorts/shrt0000002",
+    },
+    Case {
+        name: "group-video",
+        group: true,
+        kind: OutboxKind::NewVideo,
+        channel_id: "UC3OH5FKQ3qtl4uRme_vZTgA",
+        payloads: &[
+            r##"{"video_id":"vidgrp00001","channel_id":"UC3OH5FKQ3qtl4uRme_vZTgA","title":"#玲銘ミラ"}"##,
+            r##"{"video_id":"vidgrp00002","channel_id":"UC3OH5FKQ3qtl4uRme_vZTgA","title":"#宵凪ネオン"}"##,
+            r#"{"video_id":"vidgrp00003","channel_id":"UC3OH5FKQ3qtl4uRme_vZTgA","title":"?"}"#,
+        ],
+        plain: "🔔 유닛 B 새 영상 · 3개\n\n1 · 미라 · \\#玲銘ミラ\nhttps://youtu.be/vidgrp00001\n──────────\n2 · 네온 · \\#宵凪ネオン\nhttps://youtu.be/vidgrp00002\n──────────\n3 · ?\nhttps://youtu.be/vidgrp00003",
+        rich: "🔔 **유닛 B** 새 영상 · 3개\n\n미라 · \\#玲銘ミラ\nhttps://youtu.be/vidgrp00001\n──────────\n네온 · \\#宵凪ネオン\nhttps://youtu.be/vidgrp00002\n──────────\n?\nhttps://youtu.be/vidgrp00003",
+        text: "🔔 유닛 B 새 영상 · 3개\n\n1 · 미라 · #玲銘ミラ\nhttps://youtu.be/vidgrp00001\n──────────\n2 · 네온 · #宵凪ネオン\nhttps://youtu.be/vidgrp00002\n──────────\n3 · ?\nhttps://youtu.be/vidgrp00003",
+    },
+    Case {
+        name: "group-live",
+        group: true,
+        kind: OutboxKind::LiveStream,
+        channel_id: CHANNEL,
+        payloads: &[
+            r#"{"video_id":"vidlive0002","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","title":"live one"}"#,
+            r#"{"video_id":"vidlive0003","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","title":"live two"}"#,
+        ],
+        plain: "🔴 페코라 방송 시작 · 2개\n\n1 · live one\nhttps://youtu.be/vidlive0002\n──────────\n2 · live two\nhttps://youtu.be/vidlive0003",
+        rich: "🔴 **페코라** 방송 시작 · 2개\n\nlive one\nhttps://youtu.be/vidlive0002\n──────────\nlive two\nhttps://youtu.be/vidlive0003",
+        text: "🔴 페코라 방송 시작 · 2개\n\n1 · live one\nhttps://youtu.be/vidlive0002\n──────────\n2 · live two\nhttps://youtu.be/vidlive0003",
+    },
+    Case {
+        name: "group-short",
+        group: true,
+        kind: OutboxKind::NewShort,
+        channel_id: CHANNEL,
+        payloads: &[
+            r#"{"video_id":"shrtgrp0001","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","title":"short one","is_short":true}"#,
+            r#"{"video_id":"shrtgrp0002","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","title":"short two","is_short":true}"#,
+        ],
+        plain: "🔔 페코라 새 쇼츠 · 2개\n\n1 · short one\nhttps://www.youtube.com/shorts/shrtgrp0001\n──────────\n2 · short two\nhttps://www.youtube.com/shorts/shrtgrp0002",
+        rich: "🔔 **페코라** 새 쇼츠 · 2개\n\nshort one\nhttps://www.youtube.com/shorts/shrtgrp0001\n──────────\nshort two\nhttps://www.youtube.com/shorts/shrtgrp0002",
+        text: "🔔 페코라 새 쇼츠 · 2개\n\n1 · short one\nhttps://www.youtube.com/shorts/shrtgrp0001\n──────────\n2 · short two\nhttps://www.youtube.com/shorts/shrtgrp0002",
+    },
+    Case {
+        name: "group-community",
+        group: true,
+        kind: OutboxKind::CommunityPost,
+        channel_id: CHANNEL,
+        payloads: &[
+            r#"{"post_id":"UgkxGRP0001","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","content_text":"첫 글"}"#,
+            r#"{"post_id":"UgkxGRP0002","channel_id":"UC1DCedRgGHBdm81E1llLhOQ","content_text":"둘째 글\n줄바꿈"}"#,
+        ],
+        plain: "🔔 페코라 커뮤니티 글 · 2개\n\n1 · 첫 글\nhttps://www.youtube.com/post/UgkxGRP0001\n──────────\n2 · 둘째 글 줄바꿈\nhttps://www.youtube.com/post/UgkxGRP0002",
+        rich: "🔔 **페코라** 커뮤니티 글 · 2개\n\n첫 글\nhttps://www.youtube.com/post/UgkxGRP0001\n──────────\n둘째 글 줄바꿈\nhttps://www.youtube.com/post/UgkxGRP0002",
+        text: "🔔 페코라 커뮤니티 글 · 2개\n\n1 · 첫 글\nhttps://www.youtube.com/post/UgkxGRP0001\n──────────\n2 · 둘째 글 줄바꿈\nhttps://www.youtube.com/post/UgkxGRP0002",
+    },
+];
+
 #[tokio::test]
-async fn rust_rendering_matches_the_go_formatter_byte_for_byte_on_both_routes() {
+async fn youtube_outbox_formatting_renders_plain_and_richtext_routes() {
     let fx = Fixture::new().await;
-    let vectors = vectors();
-    seed_members(&fx, &vectors).await;
+    fx.run(&MEMBER_ROW, &[&"UC_literal", &"||멤버|| **끝**"])
+        .await;
+    fx.run(&MEMBER_ROW, &[&"UC3OH5FKQ3qtl4uRme_vZTgA", &"유닛 B"])
+        .await;
     let metrics = Metrics::default();
     let mut modes = Vec::new();
-    for vector in &vectors {
-        let message = render(&fx, vector, &metrics).await;
-        assert_eq!(
-            message.plain, vector.plain,
-            "{} plain template",
-            vector.name
-        );
-        assert_eq!(
-            message.rich, vector.rich,
-            "{} richtext template",
-            vector.name
-        );
+    for case in &CASES {
+        let message = render(&fx, case, &metrics).await;
+        assert_eq!(message.plain, case.plain, "{} plain", case.name);
+        assert_eq!(message.rich, case.rich, "{} rich", case.name);
         assert_eq!(
             Prepared::new(false, &message.plain, &message.rich).body,
-            vector.text,
+            case.text,
             "{} text route",
-            vector.name
+            case.name
         );
         assert_eq!(
             Prepared::new(true, &message.plain, &message.rich).body,
-            vector.rich,
+            case.rich,
             "{} richtext route",
-            vector.name
+            case.name
         );
-        modes.push((vector.mode.clone(), vector.kind));
+        modes.push((case.group, case.kind));
     }
     for kind in OutboxKind::ALL {
-        for mode in ["post", "group"] {
+        for group in [false, true] {
             assert!(
-                modes.contains(&(mode.to_owned(), kind)),
-                "{mode} {kind} vector missing"
+                modes.contains(&(group, kind)),
+                "group={group} {kind} vector missing"
             );
         }
     }

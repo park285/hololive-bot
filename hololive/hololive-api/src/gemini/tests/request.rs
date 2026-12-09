@@ -1,11 +1,17 @@
+use serde_json::{Value, json};
+
 use crate::gemini::{Content, Input, Question, Request, Resolution};
 
 fn encoded(request: &Request) -> String {
     String::from_utf8(request.encode().expect("encode")).expect("utf-8")
 }
 
+fn encoded_json(request: &Request) -> Value {
+    serde_json::from_slice(&request.encode().expect("encode")).expect("json")
+}
+
 #[test]
-fn contents_and_choice_questions_match_the_go_wire_bytes() {
+fn contents_and_choice_questions_encode_expected_payload() {
     let request = Request::new(Input::Contents(vec![
         Content::Text("hello".to_owned()),
         Content::Image {
@@ -16,25 +22,49 @@ fn contents_and_choice_questions_match_the_go_wire_bytes() {
     ]))
     .question("kind", Question::choice("Which?", [("b", "B"), ("a", "A")]));
     assert_eq!(
-        encoded(&request),
-        concat!(
-            r#"{"model":"gemini-decision-1","input":[{"type":"text","text":"hello"},{"type":"image","mime_type":"image/jpeg","data":"/9g=","resolution":"medium"}],"#,
-            r#""questions":{"kind":{"type":"choice","instructions":"Which?","criteria":{"a":"A","b":"B"}}}}"#
-        )
+        encoded_json(&request),
+        json!({
+            "model": "gemini-decision-1",
+            "input": [
+                {"type": "text", "text": "hello"},
+                {
+                    "type": "image",
+                    "mime_type": "image/jpeg",
+                    "data": "/9g=",
+                    "resolution": "medium",
+                },
+            ],
+            "questions": {
+                "kind": {
+                    "type": "choice",
+                    "instructions": "Which?",
+                    "criteria": {"a": "A", "b": "B"},
+                },
+            },
+        })
     );
 }
 
 #[test]
-fn text_input_and_noul_questions_match_the_go_wire_bytes() {
+fn text_input_and_noul_questions_encode_expected_payload() {
     let request = Request::new(Input::Text("post\t\"q\" <&> \u{2028} é".to_owned()))
         .question("schedule", Question::noul("Schedule?", "Yes", "No"));
     assert_eq!(
-        encoded(&request),
-        concat!(
-            r#"{"model":"gemini-decision-1","input":"post\t\"q\" <&> "#,
-            "\u{2028}",
-            r#" é","questions":{"schedule":{"type":"noul","instructions":"Schedule?","criteria":{"true_description":"Yes","false_description":"No"}}}}"#
-        )
+        encoded_json(&request),
+        json!({
+            "model": "gemini-decision-1",
+            "input": "post\t\"q\" <&> \u{2028} é",
+            "questions": {
+                "schedule": {
+                    "type": "noul",
+                    "instructions": "Schedule?",
+                    "criteria": {
+                        "true_description": "Yes",
+                        "false_description": "No",
+                    },
+                },
+            },
+        })
     );
 }
 

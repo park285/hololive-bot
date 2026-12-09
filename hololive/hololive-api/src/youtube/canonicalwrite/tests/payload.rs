@@ -10,8 +10,9 @@ use super::{CHANNEL, Fixture, at};
 use crate::youtube::canonicalwrite::{CommunityBatch, VideoBatch};
 use crate::youtube::model::{CommunityPost, Notification, Payload, Video};
 
-const PRODUCED: &str =
-    include_str!("../../../../../hololive-shared/src/contracts/youtube/testdata/go.jsonl");
+const PRODUCED: &str = include_str!(
+    "../../../../../hololive-shared/src/contracts/youtube/testdata/outbox_vectors.jsonl"
+);
 
 #[derive(Deserialize)]
 struct Produced {
@@ -159,7 +160,7 @@ fn consumed(kind: OutboxKind, stored: &str) -> String {
 }
 
 #[tokio::test]
-async fn rows_written_by_the_canonical_writer_match_go_bytes_and_decode_with_the_shared_contract() {
+async fn rows_written_by_the_canonical_writer_round_trip_with_the_shared_contract() {
     let vectors = produced();
     let videos = video_batch();
     let community = community_batch();

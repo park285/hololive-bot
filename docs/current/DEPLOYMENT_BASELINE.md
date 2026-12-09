@@ -16,25 +16,6 @@
 unit의 `HealthOnFailure=stop`과 `Restart=always`가 자동 복구를 맡습니다. 수용 전 롤백 자료는 Docker image·volume,
 `/opt/hololive-bot/compose/current.docker-era`, 위 DB dump입니다. Seoul `b`는 2026-11-06 iris-seoul Podman Quadlet으로 옮겼습니다(`deploy/podman/iris-seoul/README.md`).
 
-### Prepared 11.0.0 worker/DB cutover — not activated
-
-After actual old-profile-compatible 10.2.0 acceptance, the 11.0.0 source prepares
-immutable worker profile pairs, the standalone AP collector base (replaced on 2026-11-06 by
-the iris-seoul Quadlet units), private Unix-socket migration, role-based TCP rejection, keepalive/logging/WAL
-command settings, and revised pool budgets.
-It does **not** establish that production has accepted those changes. Preserve the
-deployment facts below until an approved rollout records fresh image/profile,
-render, SQL transport/role, capacity and readiness evidence.
-
-Accept the pairing baseline before incompatible profile settings; the final binary
-has no legacy settings shim. Preserve the full current (epoch-3) migration manifest
-and already-applied stream-time work; this cutover adds no data migration.
-Master/manifest and password-file preparation, role/owner/HBA changes, server
-recreation, `postgresql.auto.conf` cleanup, retired-role deletion, and noeviction
-activation are separate approved operations. Only the rollout owner activates role
-limits after all four collectors are accepted at max 7. Keep actual source/runtime
-state distinct from the target configuration documented in the repository.
-
 ## Non-Goals
 
 - Docker Compose 절차 중복
@@ -44,10 +25,10 @@ state distinct from the target configuration documented in the repository.
 
 | 역할 | 호스트 | 내용 |
 |---|---|---|
-| 서울 중앙 런타임 (primary) | `<tailnet-central>` (`aarch64`) | 서울의 별도 A1 2 OCPU·12GB·50GB VM. rootful Podman Quadlet의 `hololive-api`, `hololive-alarm-worker`, `holo-postgres`, `valkey-cache`, shortlink ingress(`admin-dashboard-ingress`), collector fleet member `hololive-youtube-collector-c` (`c` on 30025)와 격리 issuer `hololive-youtube-po-c`. 권위 PostgreSQL이 여기 있습니다. |
-| 서울 AP·관리 웹 | `<tailnet-seoul-ap>` (`aarch64`) | Podman Quadlet의 `hololive-youtube-collector-b`와 격리 issuer `hololive-youtube-po-b`(Docker에는 Redroid만 남음), host service `iris-console.service`의 통합 관리자 웹. PostgreSQL standby나 자동 failover 대상으로 사용하지 않습니다. |
-| Osaka AP `a` | `<tailnet-osaka-a>` (`x86_64`) | host-native `hololive-youtube-collector@youtube-collector-a.service`와 격리 issuer `hololive-youtube-po.service`. |
-| kapu AP `d` | `<tailnet-kapu>` (`x86_64`) | rootful Podman Quadlet `hololive-youtube-collector-d.service`와 격리 issuer `hololive-youtube-po-d.service`. osaka2는 2026-11-04부터 공개 진입점만 맡습니다. |
+| 서울 중앙 런타임 (primary) | `<tailnet-central>` (`aarch64`) | 서울의 별도 A1 2 OCPU·12GB·50GB VM. rootful Podman Quadlet의 `hololive-api`, `hololive-alarm-worker`, `holo-postgres`, `valkey-cache`, shortlink ingress(`admin-dashboard-ingress`), collector fleet member `hololive-collector-c.service` (`c` on 30025)와 격리 issuer `hololive-youtube-po-c.service`. 권위 PostgreSQL이 여기 있습니다. |
+| 서울 AP·관리 웹 | `<tailnet-seoul-ap>` (`aarch64`) | Podman Quadlet의 `hololive-collector-b.service`와 격리 issuer `hololive-youtube-po-b.service`, Iris Android 게스트(Waydroid 16; Docker의 Redroid 13은 롤백 상태로만 정지 보존), host service `iris-console.service`의 통합 관리자 웹. PostgreSQL standby나 자동 failover 대상으로 사용하지 않습니다. |
+| Osaka AP `a` | `<tailnet-osaka-a>` (`x86_64`) | host-native `hololive-collector@collector-a.service`와 격리 issuer `hololive-youtube-po.service`. |
+| kapu AP `d` | `<tailnet-kapu>` (`x86_64`) | rootful Podman Quadlet `hololive-collector-d.service`와 격리 issuer `hololive-youtube-po-d.service`. osaka2는 2026-11-04부터 공개 진입점만 맡습니다. |
 | 빌드/제어 | `<build-control-host>` (`x86_64`) | 모든 컴파일·이미지 빌드·테스트. 런타임 호스트는 검증된 배포 파일과 이미지만 받습니다. |
 
 Seoul `b`는 `deploy/podman/iris-seoul/`의 Quadlet unit을 사용하고 `po-central-cutover.sh b`로 배포합니다. Osaka `a`는 native systemd unit 하나로만 기동하며 실행 방식은 `scripts/deploy/ap-hosts/osaka.conf`의 `AP_RUNTIME_MODE=native`가 소유합니다. kapu `d`는 `deploy/podman/kapu/`의 Quadlet을 수동 설치합니다.
@@ -122,7 +103,7 @@ timer·service·apply drop-in과 Osaka의 `iris_seoul_standby` physical slot을 
 |---|---|---:|---|---|---|
 | `hololive-api` | 중앙 Quadlet `hololive-api.service` | 30001/30006 | app file log, Iris, cache, PostgreSQL | `data`, `logs`, `runtime-config`, certs, Valkey socket | PostgreSQL, Valkey, `hololive-alarm-worker`(`Wants=`). migration은 배포 helper가 활성화 전에 실행합니다. |
 | `alarm-worker` | 중앙 Quadlet `hololive-alarm-worker.service` | 30007 | app file log, Iris, cache, PostgreSQL | `data`, `logs`, `runtime-config`, certs, Valkey socket | PostgreSQL, Valkey |
-| `youtube-collector` | 중앙 Quadlet `hololive-youtube-collector-c` (`c`), iris-seoul Quadlet `hololive-youtube-collector-b` (`b`), Osaka native `a`, kapu Quadlet `d` | `a` 30005, `b` 30015, `c` 30025, `d` 30015(kapu loopback) | app file log, PostgreSQL (`hololive_collector_a`/`b`/`c`/`d`) | 각 호스트의 logs/data, certs, worker profile, collector binary·Node helper, 격리 issuer socket | 중앙 DB 의존성과 별개로 모든 slot의 issuer를 먼저 기동·검증한 뒤 collector를 전환합니다. |
+| `collector` | 중앙 Quadlet `hololive-collector-c.service` (`c`), iris-seoul Quadlet `hololive-collector-b.service` (`b`), Osaka native `hololive-collector@collector-a.service` (`a`), kapu Quadlet `hololive-collector-d.service` (`d`) | `a` 30005, `b` 30015, `c` 30025, `d` 30015(kapu loopback) | app file log, PostgreSQL (`hololive_collector_a`/`b`/`c`/`d`) | 각 호스트의 logs/data, certs, worker profile, collector binary·Node helper, 격리 issuer socket | 중앙 DB 의존성과 별개로 모든 slot의 issuer를 먼저 기동·검증한 뒤 collector를 전환합니다. |
 
 `hololive-api`는 `hololive-net`만 사용하며 컨테이너 런타임 socket에 접근하지 않습니다. Collector와 issuer의 동일 source SHA 및 paired deploy/rollback 계약은 [collector runbook](runbooks/collector.md#isolated-po-token-lifecycle)을 따릅니다.
 
@@ -142,7 +123,7 @@ timer·service·apply drop-in과 Osaka의 `iris_seoul_standby` physical slot을 
 
 | Boundary | Used by | Contract doc |
 |---|---|---|
-| Iris / Redroid KakaoTalk automation | `hololive-api`, `alarm-worker` | `contracts/iris-boundary.md` |
+| Iris (Waydroid 16; Redroid 13 롤백 상태 보존) KakaoTalk automation | `hololive-api`, `alarm-worker` | `contracts/iris-boundary.md` |
 | PostgreSQL | Most runtime services | schema/migration files under `hololive/hololive-api/scripts/migrations` |
 | Valkey | cache, rate limit, alarm dispatch and YouTube delivery outbox wakeup, member epoch Pub/Sub, job locks (no settings/ACL Pub/Sub) | `contracts/valkey_ephemeral_contract.md`, `QUEUE_AND_PUBSUB_CONTRACTS.md` |
 
@@ -242,8 +223,8 @@ place.
 
 The container client set uses `verify-full` with
 `/run/hololive-bot/certs/postgres-ca.pem`: `hololive-api`, `alarm-worker`,
-central `youtube-collector`, `hololive-db-migrate`, Seoul `youtube-collector-b`, and kapu `youtube-collector-d`.
-Native Osaka AP `youtube-collector-a`도 `verify-full`을 사용하며,
+central `collector-c`, `hololive-db-migrate`, Seoul `collector-b`, and kapu `collector-d`.
+Native Osaka AP `collector-a`도 `verify-full`을 사용하며,
 CA 경로는 host env generator가 지정하는 `/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem`입니다.
 
 Operational evidence from the 2026-06-07 transition showed all 35 TCP

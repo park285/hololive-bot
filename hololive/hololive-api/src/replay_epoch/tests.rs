@@ -83,7 +83,7 @@ async fn help_and_validation_and_config_error_exit_codes() {
     )
     .await;
     assert_eq!(code, 0);
-    assert!(String::from_utf8_lossy(&out).contains("-activated-by"));
+    assert!(String::from_utf8_lossy(&out).contains("--activated-by"));
 
     let mut invalid_err = Vec::new();
     let code = run(&[], &Env::default(), future::pending(), &mut invalid_err).await;

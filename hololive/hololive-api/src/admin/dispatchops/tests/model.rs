@@ -183,7 +183,7 @@ fn settlement_accepts_only_cancel_or_quarantine() {
 }
 
 #[test]
-fn requests_decode_with_go_member_rules() {
+fn requests_decode_strict_camel_case_and_reject_unknown_fields() {
     let decoded: RequeueRequest = hololive_shared::strictjson::decode(
         br#"{"operatorId":"o","reason":"r","duplicateRiskAck":true,"targets":[{"id":"1","updatedAt":"2026-01-02T03:04:05.5Z"}]}"#,
     )

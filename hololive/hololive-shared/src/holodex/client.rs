@@ -515,7 +515,7 @@ fn without_query(url: &Url) -> String {
 fn transport(url: &Url, error: reqwest::Error) -> Error {
     let timeout = error.is_timeout();
     let error = error.without_url();
-    let mut message = format!("Get \"{}\"", without_query(url));
+    let mut message = format!("GET {}", without_query(url));
     let mut link: Option<&(dyn StdError + 'static)> = Some(&error);
     while let Some(current) = link {
         message.push_str(": ");
@@ -527,7 +527,7 @@ fn transport(url: &Url, error: reqwest::Error) -> Error {
 
 fn timed_out(url: &Url, stage: &str) -> Error {
     Error::Transport {
-        message: format!("Get \"{}\": {stage}: deadline exceeded", without_query(url)),
+        message: format!("GET {}: {stage}: timed out", without_query(url)),
         timeout: true,
     }
 }

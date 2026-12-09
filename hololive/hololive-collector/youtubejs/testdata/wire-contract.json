@@ -103,17 +103,14 @@
       "invalid": [
         {
           "name": "unknown response field",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 1, "posts": [], "page_count": 1, "exhausted": true, "continuity": "CONTIGUOUS", "termination_reason": "exhausted", "cursor_end": "token" }
         },
         {
           "name": "unsupported protocol version",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 2, "posts": [], "page_count": 1, "exhausted": true, "continuity": "CONTIGUOUS", "termination_reason": "exhausted" }
         },
         {
           "name": "exhausted reason without exhaustion",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 1, "posts": [], "page_count": 1, "exhausted": false, "continuity": "GAP_UNRESOLVED", "termination_reason": "exhausted" }
         }
       ]
@@ -142,7 +139,6 @@
       "invalid": [
         {
           "name": "retired premiere field",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "items": [{ "video_id": "dQw4w9WgXcQ", "channel_id": "UCcontentVideos", "title": "Premiere", "is_premiere": true }],
@@ -154,7 +150,6 @@
         },
         {
           "name": "retired list publication time",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "items": [{ "video_id": "9bZkp7q19f0", "channel_id": "UCcontentVideos", "title": "Short", "published_at": "2026-10-24T01:02:03.000Z" }],
@@ -166,7 +161,6 @@
         },
         {
           "name": "retired list schedule time",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "items": [{ "video_id": "9bZkp7q19f0", "channel_id": "UCcontentVideos", "title": "Short", "scheduled_for": "2026-10-24T01:02:03.000Z" }],
@@ -178,7 +172,6 @@
         },
         {
           "name": "interrupted pagination with contiguous continuity",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 1, "items": [], "page_count": 1, "exhausted": false, "continuity": "CONTIGUOUS", "termination_reason": "continuation_transient" }
         }
       ]
@@ -254,7 +247,6 @@
         {
           "name": "reused schedule observation time on a live row",
           "subject": "UCchannelLive",
-          "go_rejects_at": "envelope",
           "body": {
             "protocol_version": 1,
             "live_sessions": [{ "video_id": "liveVideo01", "channel_id": "UCchannelLive", "status": "LIVE", "scheduled_at": "2026-08-14T00:30:00.000Z", "schedule_observed_at": "2026-08-14T00:58:00.000Z" }],
@@ -270,7 +262,6 @@
         },
         {
           "name": "unknown live session field",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "live_sessions": [{ "video_id": "liveVideo01", "channel_id": "UCchannelLive", "status": "LIVE", "viewer_count": 1 }],
@@ -285,7 +276,6 @@
         {
           "name": "live query page count contradicts pagination",
           "subject": "UCchannelLive",
-          "go_rejects_at": "envelope",
           "body": {
             "protocol_version": 1,
             "live_sessions": [],
@@ -302,7 +292,6 @@
         {
           "name": "live query restriction contradicts unavailable rows",
           "subject": "UCchannelLive",
-          "go_rejects_at": "envelope",
           "body": {
             "protocol_version": 1,
             "live_sessions": [],
@@ -320,7 +309,6 @@
         {
           "name": "live query without schedule lookups",
           "subject": "UCchannelLive",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "live_sessions": [],
@@ -336,7 +324,6 @@
         {
           "name": "schedule lookups without live query",
           "subject": "UCchannelLive",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "live_sessions": [],
@@ -352,7 +339,6 @@
         {
           "name": "schedule lookups above protocol limit",
           "subject": "UCchannelLive",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "live_sessions": [],
@@ -369,7 +355,6 @@
         {
           "name": "negative schedule lookups",
           "subject": "UCchannelLive",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "live_sessions": [],
@@ -386,7 +371,6 @@
         {
           "name": "fractional schedule lookups",
           "subject": "UCchannelLive",
-          "go_rejects_at": "decode",
           "body": {
             "protocol_version": 1,
             "live_sessions": [],
@@ -421,12 +405,10 @@
       "invalid": [
         {
           "name": "unknown outcome without reason",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 1, "channel_id": "UCchannelCheckUnknown", "outcome": "UNKNOWN", "channel_identity_confirmed": false }
         },
         {
           "name": "video-only unknown reason",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 1, "channel_id": "UCchannelCheckUnknown", "outcome": "UNKNOWN", "channel_identity_confirmed": true, "unknown_reason": "availability_unclassified" }
         }
       ]
@@ -483,12 +465,10 @@
       "invalid": [
         {
           "name": "method contradicts availability",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 1, "video_id": "liveVideo01", "channel_id": "UCchannelLive", "identity_confirmed": true, "is_private": false, "availability": "PUBLIC", "method": "unknown" }
         },
         {
           "name": "schedule without a confirmed waiting state",
-          "go_rejects_at": "classification",
           "body": {
             "protocol_version": 1,
             "video_id": "upcoming001",
@@ -505,7 +485,6 @@
         },
         {
           "name": "channel-only unknown reason",
-          "go_rejects_at": "decode",
           "body": { "protocol_version": 1, "video_id": "liveVideo01", "channel_id": "UCchannelLive", "identity_confirmed": true, "availability": "UNKNOWN", "method": "unknown", "unknown_reason": "not_waiting_state" }
         }
       ]

@@ -116,7 +116,75 @@ async fn pools_share_families_under_their_pool_label() {
     pool.close();
 }
 
-const GO_FAMILIES: &str = include_str!("../testdata/go_families.jsonl");
+type ExpectedFamily = (&'static str, &'static str, &'static str);
+
+const EXPECTED_FAMILIES: [ExpectedFamily; 13] = [
+    (
+        "iris_stack_logging_file_dropped_total",
+        "counter",
+        "File log writes dropped because the async file queue was full.",
+    ),
+    (
+        "iris_stack_logging_file_write_failed_total",
+        "counter",
+        "File log writes that returned an error or short write.",
+    ),
+    (
+        "iris_stack_logging_stdout_dropped_total",
+        "counter",
+        "Log records lost from the stdout copy.",
+    ),
+    (
+        "iris_stack_logging_stdout_truncated_total",
+        "counter",
+        "Log records shortened in the stdout copy.",
+    ),
+    (
+        "process_cpu_seconds_total",
+        "counter",
+        "Total user and system CPU time spent in seconds.",
+    ),
+    (
+        "process_max_fds",
+        "gauge",
+        "Maximum number of open file descriptors.",
+    ),
+    (
+        "process_network_receive_bytes_total",
+        "counter",
+        "Number of bytes received by the process over the network.",
+    ),
+    (
+        "process_network_transmit_bytes_total",
+        "counter",
+        "Number of bytes sent by the process over the network.",
+    ),
+    (
+        "process_open_fds",
+        "gauge",
+        "Number of open file descriptors.",
+    ),
+    (
+        "process_resident_memory_bytes",
+        "gauge",
+        "Resident memory size in bytes.",
+    ),
+    (
+        "process_start_time_seconds",
+        "gauge",
+        "Start time of the process since unix epoch in seconds.",
+    ),
+    (
+        "process_virtual_memory_bytes",
+        "gauge",
+        "Virtual memory size in bytes.",
+    ),
+    (
+        "process_virtual_memory_max_bytes",
+        "gauge",
+        "Maximum amount of virtual memory available in bytes.",
+    ),
+];
 
 fn declared(text: &str, prefix: &str) -> BTreeMap<String, String> {
     text.lines()
@@ -127,17 +195,17 @@ fn declared(text: &str, prefix: &str) -> BTreeMap<String, String> {
 }
 
 #[tokio::test]
-async fn runtime_families_match_the_go_metrics_server_without_go_runtime_series() {
+async fn runtime_families_expose_expected_logging_and_process_metrics() {
     let text = String::from_utf8(Sources::default().collect().await.render()).expect("utf-8");
     let (help, kind) = (declared(&text, "# HELP "), declared(&text, "# TYPE "));
-    let mut expected_help = BTreeMap::new();
-    let mut expected_kind = BTreeMap::new();
-    for line in GO_FAMILIES.lines() {
-        let row: serde_json::Value = serde_json::from_str(line).expect("golden row");
-        let name = row["name"].as_str().expect("name").to_owned();
-        expected_help.insert(name.clone(), row["help"].as_str().expect("help").to_owned());
-        expected_kind.insert(name, row["type"].as_str().expect("type").to_owned());
-    }
+    let expected_kind: BTreeMap<String, String> = EXPECTED_FAMILIES
+        .iter()
+        .map(|&(name, metric_type, _)| (name.to_owned(), metric_type.to_owned()))
+        .collect();
+    let expected_help: BTreeMap<String, String> = EXPECTED_FAMILIES
+        .iter()
+        .map(|&(name, _, metric_help)| (name.to_owned(), metric_help.to_owned()))
+        .collect();
     assert_eq!(kind, expected_kind);
     assert_eq!(help, expected_help);
 }

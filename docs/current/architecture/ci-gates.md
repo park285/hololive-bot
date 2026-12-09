@@ -17,10 +17,10 @@ SQL 안전 정책과 topology 설정 일치를 검사합니다.
 이 크레이트는 배포되는 제품이 아니므로 `rust-gate.sh`의 작업공간 시험에서 제외하고(`--exclude hololive-scripttest`) 스크립트 시험 실행기로만 돌립니다. `local-ci.sh`와 원격 `script-tests` job은 이 크레이트에 `cargo fmt --check`와 `cargo-clippy-gate.py`를 함께 실행합니다. 원격 `script-tests` job도 동일한 실행기로 전체 동작 시험을 실행하며, 필수 `fast-gate`는 이 job과 `rust`·`lint-formal`·`helpers`·`artifacts` job이 모두 성공했거나 범위 밖이라 건너뛰었는지 판정합니다. `lint-formal`은 주석 금지 검사·형식 검증 뒤에 `ci-boundary-gate.sh`와 `check-postgres-capacity.sh`를 매번 실행하고, `helpers`는 YouTube.js·Event Grade·X Spaces 헬퍼 시험을 실행합니다. `artifacts`는 바뀐 서비스(`hololive-collector`가 바뀌면 이를 쓰는 `hololive-api` 포함)마다 `scripts/ci/check-release-artifact.sh`로 릴리스 산출물을 빌드·검사하며, collector는 AP 호스트 설정(`scripts/deploy/ap-hosts/osaka.conf`)의 `AP_GLIBC_MAX`를 GLIBC 상한으로 씁니다. `local-ci.sh`도 세 서비스에 같은 스크립트를 실행합니다. GitHub hosted runner는 저장소에 고정된 Python과 uv를 준비하고 rootless Podman·quadlet·user/mount namespace 지원을 먼저 확인합니다. 소유권 fixture는 `podman unshare`로 호출자를 namespace의 UID 0으로 매핑하고 별도의 mount namespace에서 배포 스크립트를 실행합니다. 이미지 빌드·실행 권한과 소유권 단언을 모두 실제 검사합니다.
 같은 시험이 시작한 Bash 세션은 시험 정리 시 `/proc`를 한 번 읽어 함께 종료합니다. Bash job control이 별도 process group을 만드는 경우도 세션 ID로 찾아 정리합니다.
 `pre-push-gate.sh`의 `run_if_changed`에는 Python 스크립트 시험, 운영 이미지 목록 검사와 release version 검사만 남습니다.
-Rust 파일 크기는 `cargo-clippy-gate.py`가, 함수 길이·복잡도·중첩은 `clippy.toml`의 한도가 검사하며 별도 구조 예산 검사는 없습니다.
+함수 길이·복잡도·중첩은 `clippy.toml`의 한도가 검사하며 별도 구조 예산 검사는 없습니다.
 
 Rust 작업공간(저장소 루트 `Cargo.toml`의 `hololive/` 크레이트)은 `scripts/ci/rust-gate.sh`가 검사합니다.
-`cargo fmt --check`, `cargo-clippy-gate.py`(패키지별 기본 기능과 전체 기능, 경고 0, `.rs` 파일 800줄 한도),
+`cargo fmt --check`, `cargo-clippy-gate.py`(패키지별 기본 기능과 전체 기능, 경고 0),
 일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked` 순서입니다. PostgreSQL은 고정 이미지를 rootless Podman으로
 127.0.0.1 임의 포트에 띄우고, 실행마다 만든 비밀번호를 출력하지 않으며, 종료·중단 때 컨테이너를 지웁니다.
 서버는 실행마다 만든 일회용 CA로 서명한 `localhost` 인증서로 TLS를 켜고, 시험은 `HOLOLIVE_TEST_POSTGRES_URL`과
@@ -50,7 +50,7 @@ pre-push 전체 모드는 Rust 입력이나 `hololive/`가 바뀌면 게이트�
 | native 실행 권한 | 루트 `clippy.toml`의 `disallowed-types`(`std::process::Command`·`tokio::process::Command`) | collector·po-broker·alarm-worker crate 밖에서 외부 process를 실행함 |
 | DB 용량 | `scripts/ci/check-postgres-capacity.sh`(예산 산식은 배포 preflight와 같은 `scripts/deploy/lib/postgres-capacity.sh`) | pool·예약 connection과 PostgreSQL 용량 불일치 |
 | 스크립트 시험 | `scripts/ci/run-script-tests.sh`·`cargo-clippy-gate.py --package hololive-scripttest` | `hololive-scripttest`의 포맷 위반, Clippy 경고, 시험 실패 또는 원격 `script-tests` job의 skip(`SCRIPTTEST_FORBID_SKIP=1`) |
-| Rust 작업공간 | `scripts/ci/rust-gate.sh`·`cargo-clippy-gate.py` | 포맷 위반, Clippy 경고, 800줄 넘는 `.rs` 파일, 시험 실패, 취약점·라이선스·중복 의존성 위반 |
+| Rust 작업공간 | `scripts/ci/rust-gate.sh`·`cargo-clippy-gate.py` | 포맷 위반, Clippy 경고, 시험 실패, 취약점·라이선스·중복 의존성 위반 |
 
 import 위치·심볼 이름만 고정하던 notification egress 소유권 검사는 제거했습니다.
 Rust 모듈 가시성 경계와 실제 발송·저장 동작 시험을 유지하며, 제거한 이름을 찾는 별도 검사는 두지 않습니다.

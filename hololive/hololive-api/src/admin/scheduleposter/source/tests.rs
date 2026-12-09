@@ -24,7 +24,7 @@ const HOSTS: [HostCase; 15] = [
 ];
 
 #[test]
-fn https_host_reads_the_host_as_written_like_go() {
+fn https_host_extracts_authority_without_userinfo() {
     let cases = HOSTS;
     for (raw, want) in cases {
         assert_eq!(https_host(raw).as_deref(), want, "{raw}");
@@ -47,7 +47,7 @@ const ESCAPES: [EscapeCase; 6] = [
 ];
 
 #[test]
-fn escapes_match_go_url_path_and_query_escaping() {
+fn escapes_encode_url_path_and_query_components() {
     let cases = ESCAPES;
     for (raw, path, query) in cases {
         assert_eq!(path_escape(raw), path, "{raw}");
@@ -73,7 +73,7 @@ fn requests_and_redirects_stay_on_the_allowed_https_hosts() {
 }
 
 #[test]
-fn status_pages_decode_the_go_fixtures() {
+fn status_pages_decode_fixtures() {
     let page =
         decode_status_page(&std::fs::read(go_testdata("statuses_page1.json")).expect("page"))
             .expect("decode");

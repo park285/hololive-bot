@@ -167,7 +167,7 @@ async fn event_grade_requires_the_internal_key_before_reading_the_body() {
 }
 
 #[tokio::test]
-async fn event_grade_rejects_bodies_go_rejects_without_registering() {
+async fn event_grade_rejects_invalid_and_oversized_bodies_without_registering() {
     let grades = Fake::new(Outcome::Unavailable);
     let router = router(KEY, Arc::clone(&grades));
     let padded = format!("{}{VALID}", " ".repeat(1025));

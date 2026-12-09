@@ -29,7 +29,7 @@ fn lookups_return_only_non_empty_values() {
 }
 
 #[test]
-fn validation_names_blank_keys_and_empty_namespaces_like_go() {
+fn validation_reports_blank_keys_and_empty_namespaces() {
     let loaded = strings(&[
         ("misc", "vtuber_fallback", "VTuber"),
         ("misc", "alarm_no_title", "  "),

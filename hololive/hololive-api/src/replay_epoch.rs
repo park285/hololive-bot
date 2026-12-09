@@ -24,11 +24,12 @@ const MAX_ACTIVATED_BY_BYTES: usize = 128;
 const MAX_REASON_BYTES: usize = 1024;
 const SPECS: [(&str, Kind); 2] = [("activated-by", Kind::Value), ("reason", Kind::Value)];
 
-pub const USAGE: &str = "Usage of source-observation-replay-epoch:
-  -activated-by string
-    \toperator identity recorded with the immutable epoch
-  -reason string
-    \treason recorded with the immutable epoch
+pub const USAGE: &str =
+    "usage: source-observation-replay-epoch --activated-by <operator> --reason <text>
+
+flags:
+  --activated-by <operator>  operator identity recorded with the immutable epoch
+  --reason <text>            reason recorded with the immutable epoch
 ";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

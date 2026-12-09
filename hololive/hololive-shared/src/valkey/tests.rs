@@ -273,7 +273,7 @@ async fn sliding_windows_reject_invalid_requests_without_touching_valkey() {
 }
 
 #[test]
-fn window_ttl_rounds_up_to_whole_seconds_like_go() {
+fn window_ttl_rounds_up_to_whole_seconds() {
     let cases = [(1, 1), (1_000, 1), (1_001, 2), (5_000, 5)];
 
     for (window_ms, seconds) in cases {
@@ -286,7 +286,7 @@ fn window_ttl_rounds_up_to_whole_seconds_like_go() {
 }
 
 #[test]
-fn instance_ids_replace_characters_go_does_not_allow() {
+fn instance_ids_replace_disallowed_characters() {
     assert_eq!(sanitize("pod/\u{3bb} host.local-1"), "pod___host.local-1");
 }
 

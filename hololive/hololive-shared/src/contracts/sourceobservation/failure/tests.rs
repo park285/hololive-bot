@@ -1,65 +1,56 @@
 use std::collections::BTreeSet;
 
-use serde::Deserialize;
-
 use super::{
     COMPLETE_ERROR_FAILURE_TUPLES, CollectionErrorCode, DEFER_FAILURE_TUPLES, DurableTuple,
     FailureClass, FailureDiagnostic, FailureError, RELEASABLE_COLLECTION_ERROR_CODES,
     TerminalTransition,
 };
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Tuple {
-    #[serde(rename = "Code")]
-    code: String,
-    #[serde(rename = "Class")]
-    class: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Vocabulary {
-    #[serde(rename = "defer")]
-    deferred: Vec<Tuple>,
-    complete: Vec<Tuple>,
-    releasable: Vec<String>,
-}
-
-fn pairs(tuples: &[super::FailureTuple]) -> Vec<(String, String)> {
+fn pairs(tuples: &[super::FailureTuple]) -> Vec<(&'static str, &'static str)> {
     tuples
         .iter()
-        .map(|tuple| {
-            (
-                tuple.code.as_str().to_owned(),
-                tuple.class.as_str().to_owned(),
-            )
-        })
-        .collect()
-}
-
-fn golden_pairs(tuples: Vec<Tuple>) -> Vec<(String, String)> {
-    tuples
-        .into_iter()
-        .map(|tuple| (tuple.code, tuple.class))
+        .map(|tuple| (tuple.code.as_str(), tuple.class.as_str()))
         .collect()
 }
 
 #[test]
-fn vocabulary_matches_go() {
-    let golden: Vocabulary = serde_json::from_str(GOLDEN.trim()).expect("vocabulary");
-    assert_eq!(pairs(&DEFER_FAILURE_TUPLES), golden_pairs(golden.deferred));
+fn vocabulary_matches_persisted_tuples() {
+    assert_eq!(
+        pairs(&DEFER_FAILURE_TUPLES),
+        [
+            ("collection_canceled", "CANCELED"),
+            ("collection_failed", "PROTOCOL"),
+            ("collection_failed", "TRANSIENT"),
+            ("collection_internal_invariant", "INTERNAL"),
+            ("collection_timeout", "TIMEOUT"),
+            ("configuration_error", "CONFIGURATION"),
+            ("cooldown", "COOLDOWN"),
+            ("helper_busy", "TRANSIENT"),
+            ("helper_protocol_mismatch", "PROTOCOL"),
+            ("parser_drift", "DATA_CONTRACT"),
+            ("publish_rejected", "INTERNAL"),
+            ("publish_rejected", "PROTOCOL"),
+            ("publish_rejected", "TRANSIENT"),
+            ("response_too_large", "RESOURCE_LIMIT"),
+            ("target_roster_too_large", "RESOURCE_LIMIT"),
+        ]
+    );
     assert_eq!(
         pairs(&COMPLETE_ERROR_FAILURE_TUPLES),
-        golden_pairs(golden.complete)
+        [("observation_collision", "DATA_CONTRACT")]
     );
-    let releasable: Vec<String> = RELEASABLE_COLLECTION_ERROR_CODES
+    let releasable: Vec<&str> = RELEASABLE_COLLECTION_ERROR_CODES
         .iter()
-        .map(|code| code.as_str().to_owned())
+        .map(|code| code.as_str())
         .collect();
-    assert_eq!(releasable, golden.releasable);
+    assert_eq!(
+        releasable,
+        [
+            "renew_failed_release",
+            "shutdown_release",
+            "superseded_release",
+        ]
+    );
 }
 
 fn sorted(values: impl IntoIterator<Item = String>) -> bool {

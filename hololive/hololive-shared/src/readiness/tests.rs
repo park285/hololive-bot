@@ -12,7 +12,7 @@ fn body(reply: &super::Reply) -> serde_json::Value {
 }
 
 #[test]
-fn bodies_list_keys_in_go_map_order_and_hide_empty_runtimes() {
+fn bodies_encode_fields_and_hide_empty_runtimes() {
     let reply = respond(
         &Body {
             dependencies: None,
@@ -26,8 +26,13 @@ fn bodies_list_keys_in_go_map_order_and_hide_empty_runtimes() {
     );
     assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
-        reply.body().as_ref(),
-        br#"{"tasks":3,"status":"not_ready","uptime":"1s","version":"dev"}"#
+        body(&reply),
+        serde_json::json!({
+            "tasks": 3,
+            "status": "not_ready",
+            "uptime": "1s",
+            "version": "dev",
+        })
     );
     assert_eq!(
         reply.headers()[http::header::CONTENT_TYPE],

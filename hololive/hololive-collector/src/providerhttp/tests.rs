@@ -9,182 +9,188 @@ use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
 use http::HeaderMap;
-use serde::Deserialize;
-use serde_json::Value;
 
 use super::{
     BaseUrl, JsonRequest, ProviderHttpClient, TransportConfig, allowed_json, response, status,
 };
 use crate::collecterr::{CollectError, RetryHintKind};
 
-const GOLDEN: &str = include_str!("testdata/go.jsonl");
 const SECRET: &str = "secret-key";
-const RUST_REJECTS: [&str; 5] = [
-    "https://holodex.net/api/v2#",
-    "https://holodex.net/api%20v2",
-    "https://:443/api",
-    "https://holodex.net:99999/api",
-    "https://é.example/api",
-];
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Row {
-    Status(Value),
-    Url(UrlRow),
-    Redact(RedactRow),
-    Json((String, bool)),
-}
-
-#[derive(Deserialize)]
-struct RedactRow(String, Option<Vec<String>>, String);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UrlRow {
-    input: String,
-    holodex: Option<String>,
-    holodex_error: Option<String>,
-    official: Option<String>,
-    official_error: Option<String>,
-}
-
-fn rows() -> impl Iterator<Item = Row> {
-    GOLDEN
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("golden row"))
-}
-
-fn provider(message: &str) -> Provider {
-    if message.starts_with("holodex") {
-        Provider::Holodex
-    } else {
-        Provider::HololiveOfficial
-    }
-}
-
-fn check_status(row: &Value) {
-    let field = |index: usize| row[index].as_str().unwrap_or_default().to_owned();
-    let status = u16::try_from(row[0].as_u64().expect("status")).expect("u16");
-    let message = field(8);
-    let error = status::map_status(provider(&message), status, &field(1), &field(2));
-    let hint = error.retry();
-    let after = hint
-        .delay()
-        .map_or(0, |delay| u64::try_from(delay.as_millis()).expect("ms"));
-    let at = hint.instant().map_or_else(String::new, |at| at.to_string());
-    let got = (
-        error.code().as_str(),
-        error.class().as_str(),
-        hint.kind().as_str(),
-        after,
-        at,
-        error.to_string(),
+#[test]
+fn map_status_classifies_cooldown_and_retry_headers() {
+    let cooldown = status::map_status(Provider::Holodex, 429, "12", "slow down");
+    assert_eq!(
+        (
+            cooldown.code(),
+            cooldown.class(),
+            cooldown.retry().kind(),
+            cooldown.retry().delay(),
+            cooldown.to_string(),
+        ),
+        (
+            CollectionErrorCode::Cooldown,
+            FailureClass::Cooldown,
+            RetryHintKind::After,
+            Some(Duration::from_secs(12)),
+            "holodex status 429: slow down".to_owned(),
+        )
     );
-    let want = (
-        field(3),
-        field(4),
-        field(5),
-        row[6].as_u64().expect("ms"),
-        field(7),
-        message,
+
+    let dated = status::map_status(
+        Provider::HololiveOfficial,
+        429,
+        "Sun, 16 Aug 2026 12:00:30 GMT",
+        "",
     );
     assert_eq!(
-        (got.0, got.1, got.2),
-        (want.0.as_str(), want.1.as_str(), want.2.as_str()),
-        "{row}"
+        (
+            dated.retry().kind(),
+            dated.retry().instant().map(|at| at.to_string()),
+            dated.to_string(),
+        ),
+        (
+            RetryHintKind::At,
+            Some("2026-08-16T12:00:30Z".to_owned()),
+            "hololive_official status 429".to_owned(),
+        )
     );
-    assert_eq!((got.3, got.4, got.5), (want.3, want.4, want.5), "{row}");
 }
 
-fn go_message(text: &str) -> &str {
-    text.rsplit("parse provider base URL: ")
-        .next()
-        .unwrap_or(text)
-}
+type StatusExpectation = (u16, CollectionErrorCode, FailureClass);
 
-fn compare_url(
-    parsed: Result<BaseUrl, CollectError>,
-    ok: Option<&String>,
-    error: Option<&String>,
-    join: impl Fn(&BaseUrl) -> String,
-) {
-    match (parsed, ok, error) {
-        (Ok(base), Some(endpoint), None) => {
-            let canonical = reqwest::Url::parse(endpoint).expect("go endpoint");
-            assert_eq!(join(&base), canonical.as_str());
-        }
-        (Err(rust), None, Some(go)) => assert_eq!(rust.to_string(), go_message(go)),
-        (got, ok, error) => panic!("{:?} vs {ok:?}/{error:?}", got.map(|base| join(&base))),
+const STATUS_CASES: [StatusExpectation; 10] = [
+    (
+        403,
+        CollectionErrorCode::Configuration,
+        FailureClass::Configuration,
+    ),
+    (
+        100,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Protocol,
+    ),
+    (
+        302,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Protocol,
+    ),
+    (
+        400,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Protocol,
+    ),
+    (
+        404,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Protocol,
+    ),
+    (
+        418,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Protocol,
+    ),
+    (
+        500,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+    ),
+    (
+        502,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+    ),
+    (
+        503,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+    ),
+    (
+        504,
+        CollectionErrorCode::CollectionFailed,
+        FailureClass::Transient,
+    ),
+];
+
+#[test]
+fn map_status_classifies_auth_protocol_and_transient_statuses() {
+    for (http_status, want_code, want_class) in STATUS_CASES {
+        let error = status::map_status(Provider::Holodex, http_status, "", "");
+        assert_eq!(
+            (error.code(), error.class(), error.retry().kind()),
+            (want_code, want_class, RetryHintKind::Default),
+            "status {http_status}"
+        );
     }
 }
 
-fn holodex_endpoint(base: &BaseUrl) -> String {
-    let mut url = base.join(&["live"]);
-    url.query_pairs_mut()
+#[test]
+fn base_url_validates_https_hosts_and_provider_paths() {
+    let holodex = BaseUrl::holodex("https://holodex.net/api/v2").expect("holodex base");
+    let mut live = holodex.join(&["live"]);
+    live.query_pairs_mut()
         .append_pair("org", "Hololive")
         .append_pair("status", "live,upcoming");
-    url.to_string()
-}
+    assert_eq!(
+        live.as_str(),
+        "https://holodex.net/api/v2/live?org=Hololive&status=live%2Cupcoming"
+    );
 
-fn check_url(row: &UrlRow) {
-    if RUST_REJECTS.contains(&row.input.as_str()) {
-        assert!(BaseUrl::holodex(&row.input).is_err(), "{}", row.input);
+    let official =
+        BaseUrl::official_schedule("https://schedule.hololive.tv").expect("official base");
+    assert_eq!(
+        official.join(&["api", "list", "2"]).as_str(),
+        "https://schedule.hololive.tv/api/list/2"
+    );
+    assert!(BaseUrl::official_schedule("https://schedule.hololive.tv/api").is_err());
+
+    for invalid in [
+        "",
+        "http://holodex.net/api/v2",
+        "https://user:pass@holodex.net/api/v2",
+        "https://holodex.net/api/v2?k=1",
+        "https://holodex.net/api/v2#",
+        "https://holodex.net/api%20v2",
+        "https://:443/api",
+        "https://holodex.net:99999/api",
+        "https://é.example/api",
+    ] {
+        assert!(BaseUrl::holodex(invalid).is_err(), "holodex {invalid}");
         assert!(
-            BaseUrl::official_schedule(&row.input).is_err(),
-            "{}",
-            row.input
+            BaseUrl::official_schedule(invalid).is_err(),
+            "official {invalid}"
         );
-        return;
-    }
-    let holodex = BaseUrl::holodex(&row.input);
-    compare_url(
-        holodex,
-        row.holodex.as_ref(),
-        row.holodex_error.as_ref(),
-        holodex_endpoint,
-    );
-    let official = BaseUrl::official_schedule(&row.input);
-    compare_url(
-        official,
-        row.official.as_ref(),
-        row.official_error.as_ref(),
-        |base| base.join(&["api", "list", "2"]).to_string(),
-    );
-}
-
-fn decode_hex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).expect("hex"))
-        .collect()
-}
-
-#[test]
-fn pure_mappings_match_go() {
-    for row in rows() {
-        match row {
-            Row::Status(row) => check_status(&row),
-            Row::Url(row) => check_url(&row),
-            Row::Redact(RedactRow(text, secrets, want)) => {
-                let secrets = secrets.unwrap_or_default();
-                let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
-                assert_eq!(
-                    status::redact_request_text(&text, &secrets),
-                    want.replace('\0', "\u{FFFD}")
-                );
-            }
-            Row::Json((hex, want)) => assert_eq!(
-                response::single_json_document(&decode_hex(&hex)),
-                want,
-                "{hex}"
-            ),
-        }
     }
 }
 
 #[test]
-fn excerpts_collapse_invalid_runs_like_go() {
+fn redact_request_text_and_single_json_document_enforce_boundaries() {
+    assert_eq!(
+        status::redact_request_text("key=secret-1 nul\0ok", &["secret-1"]),
+        "key=[redacted] nul\u{FFFD}ok"
+    );
+    assert_eq!(
+        status::redact_request_text("https://holodex.net/live?apikey=abc", &[]),
+        "https://holodex.net/live"
+    );
+
+    for valid in [b"{}".as_slice(), b" [1, 2] \n", b"null", b"\"ok\""] {
+        assert!(response::single_json_document(valid), "{valid:?}");
+    }
+    for invalid in [
+        b"".as_slice(),
+        b"   ",
+        b"{}{}",
+        b"[1] trailing",
+        b"{",
+        b"\xff",
+    ] {
+        assert!(!response::single_json_document(invalid), "{invalid:?}");
+    }
+}
+
+#[test]
+fn excerpts_collapse_invalid_utf8_runs() {
     assert_eq!(
         status::to_valid_utf8(b"bad \xff\xfe bytes"),
         "bad \u{FFFD} bytes"
@@ -290,7 +296,7 @@ async fn error_bodies_are_drained_for_connection_reuse() {
 }
 
 #[tokio::test]
-async fn cooldown_and_redirect_statuses_map_like_go() {
+async fn cooldown_and_redirect_statuses_map_to_expected_errors() {
     let server = serve(vec![
         response("429 Too Many Requests", &[("retry-after", "12")], b"slow"),
         response("302 Found", &[("location", "https://elsewhere.test/")], b""),

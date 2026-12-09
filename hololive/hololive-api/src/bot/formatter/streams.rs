@@ -4,7 +4,7 @@ use hololive_shared::template::{self as view, TemplateKey};
 use hololive_shared::{mekparkhost, messagestrings};
 use time::{Duration, OffsetDateTime};
 
-use super::text::{self, Arg};
+use super::text;
 use super::{Reply, count};
 use crate::bot::livequery::{Snapshot, Status};
 use crate::officialidentity;
@@ -115,23 +115,25 @@ impl Reply<'_> {
             return when;
         }
         let (hours, rest) = (minutes / 60, minutes % 60);
-        let (key, args) = if hours > 24 {
-            (
-                messagestrings::TIME_FMT_STREAM_TIME_DAYS,
-                vec![Arg::Str(&when), Arg::Int(hours / 24)],
+        if hours > 24 {
+            text::format_stream_time(
+                strings.text(messagestrings::TIME_FMT_STREAM_TIME_DAYS),
+                &when,
+                &[hours / 24],
             )
         } else if hours > 0 {
-            (
-                messagestrings::TIME_FMT_STREAM_TIME_HOURS_MINUTES,
-                vec![Arg::Str(&when), Arg::Int(hours), Arg::Int(rest)],
+            text::format_stream_time(
+                strings.text(messagestrings::TIME_FMT_STREAM_TIME_HOURS_MINUTES),
+                &when,
+                &[hours, rest],
             )
         } else {
-            (
-                messagestrings::TIME_FMT_STREAM_TIME_MINUTES,
-                vec![Arg::Str(&when), Arg::Int(rest)],
+            text::format_stream_time(
+                strings.text(messagestrings::TIME_FMT_STREAM_TIME_MINUTES),
+                &when,
+                &[rest],
             )
-        };
-        text::sprintf(strings.text(key), &args)
+        }
     }
 
     fn live_view(self, stream: &Stream, as_of: OffsetDateTime) -> view::LiveStream {
