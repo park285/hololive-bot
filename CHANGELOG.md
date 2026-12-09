@@ -29,6 +29,7 @@
 - **kapu d 전환 절차:** 후보 unit이 바뀐 릴리스는 `quiesce` 전에 두 `.container`를 설치하고 `daemon-reload`하는 단계를 README에 넣었습니다. r1.2.56에서 이 단계가 빠져 `quiesce`가 변경 없이 거부됐습니다.
 - **hololive-api 런북:** Valkey ACL 허용 목록의 위치를 퇴역한 `tools/ops/prepare-valkey-ha.py`에서 `deploy/valkey-ha/stage.py`로 고쳤습니다. Iris Console 보드의 Go 패널이 비어 있다는 문구는 iris-console #163에서 그 패널을 지운 사실로 바꿨습니다.
 - Fallback delta: none.
+- **yanked `serde` 교체:** crates.io에서 yanked된 `serde`·`serde_core`·`serde_derive` 1.0.229를 Cargo.lock에서 1.0.230으로 올렸습니다. pre-push 의존성 검사(`cargo audit -D warnings`)가 yanked 경고로 실패했습니다. Cargo.toml의 요구 버전은 그대로입니다.
 - **릴리스:** 루트 VERSION 1.2.57, hololive-api 1.2.49입니다. hololive-alarm-worker는 1.0.20 그대로입니다. migration이 없습니다. 중앙 `hololive-api`만 이 릴리스로 교체하고, alarm-worker와 collector a~d는 r1.2.56 image로 둡니다. 배포 트리는 파일 추가·삭제가 있어 `--source-only` 대신 `sync-opt-current.sh --preserve-runtime`으로 갱신합니다. Fallback delta: none.
 
 ## r1.2.56 - 2026-12-08
