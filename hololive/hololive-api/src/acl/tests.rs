@@ -18,6 +18,11 @@ const PUT_SETTING: Statement =
     Statement::asset("INSERT INTO acl_settings (key, value) VALUES ($1, $2)");
 const PUT_ROOM: Statement =
     Statement::asset("INSERT INTO acl_rooms (room_id, list_type) VALUES ($1, $2)");
+const BACKEND_PID: Statement = Statement::asset("SELECT pg_backend_pid()");
+const BLOCKED_BY: Statement = Statement::asset(
+    "SELECT count(*) FROM pg_stat_activity
+    WHERE wait_event_type='Lock' AND $1::int=ANY(pg_blocking_pids(pid))",
+);
 
 fn defaults(enabled: bool, mode: Mode, rooms: &[&str]) -> Settings {
     Settings {
@@ -31,6 +36,24 @@ async fn settings(admin: &Pool) -> StoredSettings {
     let lease = admin.acquire().await.expect("lease");
     let rows = lease.query(&SETTINGS, &[]).await.expect("settings");
     rows.iter().map(|row| (row.get(0), row.get(1))).collect()
+}
+
+async fn wait_blocked_by(admin: &Pool, blocker: i32) {
+    let lease = admin.acquire().await.expect("lease");
+    let waiting = async {
+        while lease
+            .query_one(&BLOCKED_BY, &[&blocker])
+            .await
+            .expect("blocked")
+            .get::<_, i64>(0)
+            == 0
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), waiting)
+        .await
+        .expect("no session waited on the uncommitted row");
 }
 
 async fn rooms(admin: &Pool) -> Vec<(String, String)> {
@@ -269,6 +292,11 @@ async fn a_pending_add_is_invisible_and_later_mutations_wait_for_it() {
         .expect("load"),
     );
     let mut blocker = db.pool().acquire().await.expect("lease");
+    let blocker_pid: i32 = blocker
+        .query_one(&BACKEND_PID, &[])
+        .await
+        .expect("pid")
+        .get(0);
     let tx = blocker.transaction().await.expect("begin");
     tx.execute(&PUT_ROOM, &[&"3001", &"whitelist"])
         .await
@@ -278,7 +306,7 @@ async fn a_pending_add_is_invisible_and_later_mutations_wait_for_it() {
         let acl = Arc::clone(&acl);
         async move { acl.add_room(Mode::Whitelist, "3001").await }
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    wait_blocked_by(db.pool(), blocker_pid).await;
     let remove = tokio::spawn({
         let acl = Arc::clone(&acl);
         async move { acl.remove_room(Mode::Whitelist, "3001").await }
@@ -300,6 +328,11 @@ async fn an_interrupted_first_load_stores_nothing_and_the_next_load_initializes(
     let db = TestDatabase::new().await;
     let defaults = defaults(true, Mode::Whitelist, &["1001"]);
     let mut blocker = db.pool().acquire().await.expect("lease");
+    let blocker_pid: i32 = blocker
+        .query_one(&BACKEND_PID, &[])
+        .await
+        .expect("pid")
+        .get(0);
     let tx = blocker.transaction().await.expect("begin");
     tx.execute(&PUT_SETTING, &[&"mode", &"blacklist"])
         .await
@@ -309,7 +342,7 @@ async fn an_interrupted_first_load_stores_nothing_and_the_next_load_initializes(
         let defaults = defaults.clone();
         async move { Acl::load(pool, &defaults).await.map(drop) }
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    wait_blocked_by(db.pool(), blocker_pid).await;
     tx.commit().await.expect("commit");
     assert!(load.await.expect("join").is_err());
     assert_eq!(

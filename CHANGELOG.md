@@ -30,6 +30,7 @@
 - **hololive-api 런북:** Valkey ACL 허용 목록의 위치를 퇴역한 `tools/ops/prepare-valkey-ha.py`에서 `deploy/valkey-ha/stage.py`로 고쳤습니다. Iris Console 보드의 Go 패널이 비어 있다는 문구는 iris-console #163에서 그 패널을 지운 사실로 바꿨습니다.
 - Fallback delta: none.
 - **yanked `serde` 교체:** crates.io에서 yanked된 `serde`·`serde_core`·`serde_derive` 1.0.229를 Cargo.lock에서 1.0.230으로 올렸습니다. pre-push 의존성 검사(`cargo audit -D warnings`)가 yanked 경고로 실패했습니다. Cargo.toml의 요구 버전은 그대로입니다.
+- **ACL 시험의 시간 가정 제거:** `acl::tests`의 두 시험이 200ms sleep 뒤 다른 세션이 이미 잠금을 기다린다고 가정했습니다. 부하가 큰 tag push 게이트에서 load가 그 시간 안에 INSERT에 닿지 못해 `an_interrupted_first_load_stores_nothing_and_the_next_load_initializes`가 실패했습니다. 이제 `pg_stat_activity`에서 blocker 세션 뒤의 잠금 대기를 확인한 뒤 진행합니다(최대 30초).
 - **릴리스:** 루트 VERSION 1.2.57, hololive-api 1.2.49입니다. hololive-alarm-worker는 1.0.20 그대로입니다. migration이 없습니다. 중앙 `hololive-api`만 이 릴리스로 교체하고, alarm-worker와 collector a~d는 r1.2.56 image로 둡니다. 배포 트리는 파일 추가·삭제가 있어 `--source-only` 대신 `sync-opt-current.sh --preserve-runtime`으로 갱신합니다. Fallback delta: none.
 
 ## r1.2.56 - 2026-12-08
