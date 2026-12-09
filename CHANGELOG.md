@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **배포 helper의 writer TLS 검사가 후보의 신뢰 루트로 확인함:** `quadlet-redeploy-service.sh`의 `writer-sql` 단계는 holo-postgres 컨테이너에 bind된 `postgres-ca.pem` 사본으로 `verify-full` 접속을 확인했습니다. 단일 파일 bind는 호스트 파일이 원자적으로 교체되어도 이전 inode를 계속 봅니다. 그래서 CA 전환 뒤 재시작하지 않은 holo-postgres가 이전 루트를 보였고, r1.2.57 배포가 `not_activated stage=writer-sql`로 멈췄습니다. 반대로 사본만 새것이고 후보가 bind할 호스트 파일이 틀린 경우에는 검사를 통과한 뒤 후보가 접속하지 못할 수 있었습니다. 이제 helper는 후보 unit이 bind하는 호스트 파일 `/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem`의 내용을 `podman exec --env`로 넘기고, 컨테이너 안 임시 파일로 검증합니다. Fallback delta: none.
+
 ## r1.2.58 - 2026-12-09
 
 - **공유 라이브러리 버전 상향:** `iris-client-rs` 0.3.1(웹훅 서명 검증과 서명 헤더 복사 축소), `iris-shared-logging` 0.2.2(로그 필드 병합 복사 축소), `iris-shared-httputil` 0.2.1(aws-lc-rs 상수 시간 비교)로 올렸습니다. Fallback delta: none.
