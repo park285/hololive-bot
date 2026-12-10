@@ -193,6 +193,21 @@ native_window_barrier_body() {
   fi
 }
 
+native_window_vault_gate_body() {
+  local id="${1%.service}" gate
+  gate="iris-vault-gate@${id//@/-}.service"
+  printf '[Unit]\nWants=%s\nAfter=%s\n\n[Service]\n' "$gate" "$gate"
+  printf "ExecCondition=+/bin/sh -c '/usr/bin/systemctl start --no-ask-password %s || exit 255'\n" "$gate"
+}
+
+native_window_kept_dropin_matches() {
+  if [[ "$2" == "${unit_file%/*}/$1.d/50-iris-vault-gate.conf" ]]; then
+    native_window_vault_gate_body "$1" | sudo -n cmp -s - "$2"
+  else
+    native_window_barrier_body "$1" permanent | sudo -n cmp -s - "$2"
+  fi
+}
+
 native_window_permanent_dropin() {
   printf '%s/%s.d/90-native-window-permanent.conf\n' "${unit_file%/*}" "$1"
 }
@@ -362,7 +377,7 @@ native_window_barriers() {
         read -r -a drops <<< "$paths"
         for drop in "${drops[@]}"; do
           sudo -n test ! -L "$drop"
-          native_window_barrier_body "$n" permanent | sudo -n cmp -s - "$drop"
+          native_window_kept_dropin_matches "$n" "$drop"
         done
       else
         native_window_barrier_body "$n" "$policy" | sudo -n cmp -s - "$file"
@@ -372,7 +387,7 @@ native_window_barriers() {
         read -r -a drops <<< "$paths"
         for drop in "${drops[@]}"; do
           if [[ "$drop" != "$link" ]]; then
-            native_window_barrier_body "$n" permanent | sudo -n cmp -s - "$drop"
+            native_window_kept_dropin_matches "$n" "$drop"
           fi
         done
       fi
@@ -982,7 +997,7 @@ native_recover_verify() {
         [[ "$(sudo -n readlink "$drop")" == "$window/policy/$po_service.conf" ]]
       else
         sudo -n test ! -L "$drop"
-        native_window_barrier_body "$n" permanent | sudo -n cmp -s - "$drop"
+        native_window_kept_dropin_matches "$n" "$drop"
       fi
     done
   done

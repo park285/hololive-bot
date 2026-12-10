@@ -298,8 +298,8 @@ binfmt가 필요)입니다.
 
 - infra image(`POSTGRES_IMAGE`, `VALKEY_IMAGE`, `NGINX_IMAGE`)는 compose.env에 `sha256:` + `podman image inspect --format '{{.Id}}'`로
   둡니다. `name:tag@sha256:<digest>` 형식은 Podman store에서 찾지 못해 `Pull=never` unit이 5초 간격 재시작만
-  반복합니다. 값은 stack-secrets master(`hosts/hololive-seoul/hololive-bot/compose.env`)에 반영해 `sync-host.sh` 미러가
-  되돌리지 않게 합니다. 교체는 load → build host identity 대조 → compose.env 갱신 → 승인된 restart 순서입니다.
+  반복합니다. 값은 stack-secrets master(`hosts/hololive-seoul/hololive-bot/compose.env`)에 반영하고 Azure Key Vault에 게시해
+  다음 관문 실행이 되돌리지 않게 합니다. 교체는 load → build host identity 대조 → compose.env 게시 → 승인된 restart 순서입니다.
   이전 자체 image에서 공식 image로 바꿀 때는 새 unit 파일을 먼저 설치합니다. 이전 `valkey-cache` unit의 health check는
   공식 image에 없는 `valkey-runtime`을 실행하므로 이 순서를 바꾸면 Valkey가 unhealthy로 재시작만 반복합니다.
   PostgreSQL은 [확장 제거 절차](../../docs/current/runbooks/postgres-observability.md#공식-image-전환-전-확장-제거)를 먼저 끝냅니다.
