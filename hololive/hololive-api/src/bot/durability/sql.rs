@@ -31,6 +31,9 @@ pub(super) const INBOX_RECLAIM_DEAD: &str = include_str!("queries/inbox_reclaim_
 pub(super) const INBOX_RECLAIM_RETRY: &str = include_str!("queries/inbox_reclaim_retry.sql");
 pub(super) const INBOX_RELEASE_RETRY: &str = include_str!("queries/inbox_release_retry.sql");
 pub(super) const INBOX_RELEASE: &str = include_str!("queries/inbox_release.sql");
+pub(super) const OFFICIAL_IMAGE_GET: &str = include_str!("queries/official_image_get.sql");
+pub(super) const OFFICIAL_IMAGE_PRUNE: &str = include_str!("queries/official_image_prune.sql");
+pub(super) const OFFICIAL_IMAGE_PUT: &str = include_str!("queries/official_image_put.sql");
 pub(super) const PING: &str = include_str!("queries/ping.sql");
 pub(super) static REPLY_OUTBOX_CLAIM_CANDIDATE: LazyLock<String> =
     LazyLock::new(|| compose(include_str!("queries/reply_outbox_claim_candidate.sql")));

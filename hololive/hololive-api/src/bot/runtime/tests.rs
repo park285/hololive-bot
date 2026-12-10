@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use hololive_shared::exposition::Families;
@@ -16,13 +16,14 @@ use http::header::{CONTENT_TYPE, LOCATION, REFERER, USER_AGENT, VARY};
 use http::{Method, Request, StatusCode};
 use http_body_util::Empty;
 use hyper::body::{Body, Frame};
-use iris_client::webhook::Message;
 use iris_client::webhooksign::sign_request;
 use iris_client::{
     Error as IrisError, ErrorKind, HEADER_IRIS_MESSAGE_ID, HEADER_IRIS_NONCE, HttpError,
     ReplyAcceptedResponse, ReplyFile, ReplyMeta, ReplyState, ReplyStatusSnapshot, TextOptions,
     TransportError,
 };
+use kakaotalk_bot::SendReceipt;
+use kakaotalk_bot_runtime::{DeliveryOutcome, MockSender, Sender};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -34,7 +35,7 @@ use super::durable::handoff::{
 use super::durable::maintenance::maintain_once;
 use super::durable::outbox::{process_next as process_next_outbox, retry_delay};
 use super::durable::{
-    DurableConfig, DurableRepos, DurableState, DurableStateInit, MessageProcessor,
+    DurableConfig, DurableRepos, DurableState, DurableStateInit, Inbound, MessageProcessor,
     ReplyDeliveryClient, inbox::process_next as process_next_inbox,
 };
 use super::metrics::{DurableMetrics, DurableQueue, OwnershipReason, WebhookMetrics};
@@ -44,12 +45,14 @@ use crate::bot::durability::{
     CommandExecutionStatus, HandoffStatus, InboxMessage, ReplyHandoffClaim, ReplyOutboxEntry,
     ReplyOutboxRepository, ReplyPolicy, Store, SubmitStatus, WebhookNonceStore, message_identity,
 };
+use crate::bot::official;
 use crate::bot::orchestration::ProcessError;
 use crate::bot::orchestration::transport::{ReplyClient, StoredReply, StoredReplyKind};
 use crate::config::WebhookConfig;
 
 const WEBHOOK_TOKEN: &str = "secret-webhook-token";
 
+mod official_images;
 mod outbox_grants;
 mod shortlink_scrapers;
 
@@ -98,7 +101,7 @@ impl FakeBot {
 }
 
 impl MessageProcessor for FakeBot {
-    async fn process_message(&self, _message: &Message) -> Result<(), ProcessError> {
+    async fn process(&self, _message: &Inbound) -> Result<(), ProcessError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if !self.delay.is_zero() {
             tokio::time::sleep(self.delay).await;
@@ -236,6 +239,7 @@ fn build_state(
         repos,
         bot,
         iris,
+        official: None,
         outbox_wake: Arc::new(Notify::new()),
         outbox_totals: Arc::new(Counters::default()),
         metrics: Arc::new(DurableMetrics::default()),
@@ -750,4 +754,123 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
             last_error: "handoff_unconfirmed",
         })
     );
+}
+
+fn official_callback_json(token: &str) -> String {
+    let received_at_ms = u64::try_from(
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_millis(),
+    )
+    .expect("millis");
+    let reply = official::CallbackReply::build(
+        official::components(&[official::Item::Text("hello".to_owned())], false),
+        official::Callback {
+            token: token.to_owned(),
+            received_at_ms,
+        },
+        false,
+    )
+    .expect("reply");
+    serde_json::to_string(&reply).expect("json")
+}
+
+async fn outbox_row(store: &Store, message_id: &'static str) -> (String, bool) {
+    store
+        .read(move |connection, _| {
+            connection.query_row(
+                "SELECT status, payload IS NULL FROM bot_reply_outbox WHERE message_id = ?1",
+                [message_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        })
+        .await
+        .expect("outbox row")
+}
+
+fn official_state(store: &Store, mock: &Arc<MockSender>) -> Arc<DurableState<FakeBot, FakeIris>> {
+    let outbox = ReplyOutboxRepository::new(store.clone(), default_policy());
+    DurableState::new(DurableStateInit {
+        config: test_durable_config(),
+        repos: DurableRepos::new(store, outbox),
+        bot: Arc::new(FakeBot::succeed()),
+        iris: Arc::new(FakeIris::new(Vec::new(), Vec::new())),
+        official: Some(Sender::from_mock(Arc::clone(mock))),
+        outbox_wake: Arc::new(Notify::new()),
+        outbox_totals: Arc::new(Counters::default()),
+        metrics: Arc::new(DurableMetrics::default()),
+    })
+}
+
+type OfficialRow<'a> = (&'a str, &'a str, &'a str);
+
+async fn stage_official_rows(state: &DurableState<FakeBot, FakeIris>, rows: &[OfficialRow<'_>]) {
+    for (message_id, room_id, token) in rows {
+        state
+            .repos
+            .outbox
+            .insert(&ReplyOutboxEntry {
+                message_id: (*message_id).to_owned(),
+                phase: "reply".to_owned(),
+                ordinal: 0,
+                room_id: (*room_id).to_owned(),
+                payload: official_callback_json(token),
+                client_request_id: format!("hololive:v1:{message_id}:reply:0"),
+            })
+            .await
+            .expect("insert");
+    }
+}
+
+#[tokio::test]
+async fn official_outbox_settles_callback_receipts_without_iris() {
+    let (_dir, store) = open_store().await;
+    let mock = MockSender::new();
+    let receipt = |total, sent| SendReceipt {
+        total,
+        sent,
+        failed: total - sent,
+    };
+    mock.push_callback_outcome(DeliveryOutcome::AllSent(receipt(1, 1)));
+    mock.push_callback_outcome(DeliveryOutcome::PartialSuccess(receipt(2, 1)));
+    mock.push_callback_outcome(DeliveryOutcome::NotSent {
+        detail: "connect refused".to_owned(),
+    });
+    let state = official_state(&store, &mock);
+    let rows = [
+        ("message:kakao:1", "kakao:group-1", "cb-token-0001"),
+        ("message:kakao:2", "kakao:group-2", "cb-token-0002"),
+        ("message:kakao:3", "kakao:group-3", "cb-token-0003"),
+        ("message:kakao:4", "kakao:group-4", "bad token"),
+    ];
+    stage_official_rows(&state, &rows).await;
+
+    let stop = CancellationToken::new();
+    let wake = Arc::clone(&state.wakeups.outbox);
+    for _ in rows {
+        assert!(process_next_outbox(&state, &stop, &wake).await);
+    }
+
+    let expected = [
+        ("message:kakao:1", "handoff_completed", true),
+        ("message:kakao:2", "dead", true),
+        ("message:kakao:3", "retryable_pre_dispatch", false),
+        ("message:kakao:4", "manual_review", false),
+    ];
+    for (message_id, status, payload_cleared) in expected {
+        assert_eq!(
+            outbox_row(&store, message_id).await,
+            (status.to_owned(), payload_cleared),
+            "{message_id}"
+        );
+    }
+    let callbacks = mock.recorded_callbacks();
+    assert_eq!(callbacks.len(), 3);
+    assert_eq!(
+        serde_json::to_value(&callbacks[0]).expect("json")["template"]["outputs"][0]["simpleText"]
+            ["text"],
+        "hello"
+    );
+    store.close().await.expect("close");
 }

@@ -6,6 +6,9 @@
 
 ## 미출시
 
+- **카카오톡 공식 봇에서 명령을 받음:** `KAKAO_BOT_TOKEN`을 설정하면 bot plane이 카카오톡 공식 봇 gateway(WebSocket)에 접속해, 봇을 멘션한 메시지를 명령으로 처리하고 callback으로 답합니다. 멘션 본문은 접두사 없이 해석하며 `!라이브`처럼 접두사를 붙여도 받습니다. 방은 `botGroupKey`로 구분하고 ACL은 적용하지 않습니다. 메시지와 응답은 Iris와 같은 SQLite inbox·outbox를 거치며, 응답은 명령마다 말풍선 최대 3개를 callback 한 번에 보냅니다. callback 결과가 불명이면 중복을 막기 위해 다시 보내지 않고 `manual_review`로 둡니다. 알람 명령과 `!이벤트등급`은 미지원 안내로 답하고, 공식 봇 방으로 보내는 능동 알림은 아직 없습니다. 값이 비어 있으면 동작이 바뀌지 않습니다.
+- **공식 봇 응답 이미지를 short-link 주소로 공개함:** `KAKAO_BOT_IMAGE_BASE_URL`을 설정하면 도움말 앨범·달력·방송 썸네일·일정 포스터 이미지를 bot durable SQLite(migration `0002_kakao_official_images.sql`)에 내용 해시로 저장하고 short-link listener의 `/i/<sha256>.<ext>`로 공개합니다. 공식 봇 응답은 그룹채팅에서 `simpleImage`, 채널채팅의 여러 장은 `basicCard` carousel로 이 주소를 가리킵니다. 이미지는 마지막 사용 뒤 7일 동안 제공합니다. 중앙 ingress 템플릿과 Seoul short-link 설정이 `/i/*`를 넘기고, `shortlink-smoke.sh`가 세 hop의 image route를 확인합니다. 값이 비어 있으면 도움말·달력은 텍스트로 답합니다.
+
 ## r1.2.60 - 2026-12-09
 
 - **Go 알림 템플릿 백업 표 삭제(migration 020):** `020_epoch4_drop_notification_template_go_backup.sql`이 018이 남긴 `notification_templates_go_backup`(운영 52행)을 지웁니다. 계약 SQL은 표가 없음을 확인하고, `revert/020`은 019 계약에 맞는 빈 표만 되살립니다. 원본 Go 본문은 복구할 수 없으므로 020 적용 뒤에는 `revert/018`이 `has no backed up original`로 거부하며, Go 템플릿 시절 릴리스로 되돌리는 경로가 없어집니다. 배포에 migration이 포함되므로 별도 정비 창에서 적용합니다. Fallback delta: none.

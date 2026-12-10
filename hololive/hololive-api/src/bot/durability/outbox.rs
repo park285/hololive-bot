@@ -40,6 +40,7 @@ impl ReplyInsertOutcome {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubmitStatus {
+    Delivered,
     RetryablePreDispatch,
     OutcomeUnknown,
     Dead,
@@ -50,6 +51,7 @@ pub enum SubmitStatus {
 impl SubmitStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Delivered => "handoff_completed",
             Self::RetryablePreDispatch => "retryable_pre_dispatch",
             Self::OutcomeUnknown => "outcome_unknown",
             Self::Dead => "dead",
@@ -61,7 +63,9 @@ impl SubmitStatus {
     const fn statement(self) -> &'static str {
         match self {
             Self::RetryablePreDispatch | Self::OutcomeUnknown => sql::REPLY_OUTBOX_SETTLE_RETRY,
-            Self::Dead | Self::PermanentConflict => sql::REPLY_OUTBOX_SETTLE_TERMINAL,
+            Self::Delivered | Self::Dead | Self::PermanentConflict => {
+                sql::REPLY_OUTBOX_SETTLE_TERMINAL
+            }
             Self::ManualReview => sql::REPLY_OUTBOX_SETTLE,
         }
     }

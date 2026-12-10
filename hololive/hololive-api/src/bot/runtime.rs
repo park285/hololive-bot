@@ -1,4 +1,5 @@
 pub mod durable;
+pub mod imagehost;
 pub mod metrics;
 pub mod server;
 pub mod shortlink;
@@ -26,6 +27,8 @@ use hololive_shared::postgres::Pool;
 use hololive_shared::template::Renderer;
 use hololive_shared::valkey::Valkey;
 use iris_client::Client as IrisClient;
+use kakaotalk_bot::BotToken;
+use kakaotalk_bot_runtime::Sender as OfficialSender;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -36,10 +39,12 @@ use crate::acl::Acl;
 use crate::alarmhttp;
 use crate::bot::broadcasttypedecision::{self, GeminiJudge, PgStore, ThumbnailDownloader};
 use crate::bot::durability::{
-    ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store, WebhookNonceStore, store_path,
+    OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
+    WebhookNonceStore, store_path,
 };
 use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use crate::bot::messaging::{Adapter, ErrorKey};
+use crate::bot::official;
 use crate::bot::orchestration::transport::{ObservedReplyOutbox, OutboxWriteObserver};
 use crate::bot::orchestration::{BotConfig, BotDependencies, ProdBot};
 use crate::config::{BotPlaneConfig, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX};
@@ -76,6 +81,7 @@ pub struct BotPlane {
     durable_store: Store,
     durable: ProdDurableRuntime,
     webhook: Arc<WebhookHandler>,
+    official_gateway: Option<official::Gateway>,
     closing: Arc<AtomicBool>,
     broadcast_decisions: Option<BroadcastDecisionWorker>,
     durable_metrics: Arc<DurableMetrics>,
@@ -193,6 +199,9 @@ async fn build_inner(
     store: Store,
 ) -> Result<BotPlane, Failure> {
     let iris_client = Arc::new(config.iris.client()?);
+    let official_token = official_token(config)?;
+    let official_sender = official_sender(official_token.as_ref())?;
+    let official_images = official_images(config, official_token.is_some(), &store);
     let alarm = Arc::new(connect_alarm_client(config)?);
     let broadcast_decisions = build_broadcast_worker(&deps.pool, config)?;
     let strings = Arc::new(load_message_strings(&deps.pool).await?);
@@ -207,6 +216,7 @@ async fn build_inner(
         alarm: &alarm,
         strings: &strings,
         observed_outbox,
+        official_images,
     })?;
     let durable_metrics = Arc::new(DurableMetrics::default());
     let webhook_metrics = Arc::new(WebhookMetrics::default());
@@ -216,6 +226,7 @@ async fn build_inner(
         outbox_repo,
         bot: &bot,
         iris_client: &iris_client,
+        official: official_sender,
         outbox_wake,
         outbox_totals,
         metrics: &durable_metrics,
@@ -227,6 +238,7 @@ async fn build_inner(
         iris_client,
         bot,
         durable,
+        official_token,
         broadcast_decisions,
         durable_metrics,
         webhook_metrics,
@@ -240,6 +252,7 @@ struct PlaneAssemblyInput<'a> {
     iris_client: Arc<IrisClient>,
     bot: Arc<ProdBot>,
     durable: ProdDurableRuntime,
+    official_token: Option<BotToken>,
     broadcast_decisions: Option<BroadcastDecisionWorker>,
     durable_metrics: Arc<DurableMetrics>,
     webhook_metrics: Arc<WebhookMetrics>,
@@ -253,6 +266,14 @@ fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
         bot: &input.bot,
         metrics: &input.webhook_metrics,
     })?;
+    let official_gateway = input.official_token.map(|token| {
+        let sink = official::InboxSink::new(
+            InboxRepositoryAlias::new(input.store.clone()),
+            input.durable.inbox_wake(),
+            input.durable.inbox_totals(),
+        );
+        official::Gateway::new(token, Arc::new(sink))
+    });
     Ok(BotPlane {
         config: input.config.clone(),
         pool: input.deps.pool,
@@ -263,11 +284,46 @@ fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
         durable_store: input.store,
         durable: input.durable,
         webhook,
+        official_gateway,
         closing: Arc::new(AtomicBool::new(false)),
         broadcast_decisions: input.broadcast_decisions,
         durable_metrics: input.durable_metrics,
         webhook_metrics: input.webhook_metrics,
     })
+}
+
+fn official_token(config: &BotPlaneConfig) -> Result<Option<BotToken>, Failure> {
+    let raw = config.kakao_bot_token.expose().trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    BotToken::new(raw)
+        .map(Some)
+        .map_err(|error| Failure::wrap("parse KAKAO_BOT_TOKEN", error))
+}
+
+fn official_images(
+    config: &BotPlaneConfig,
+    enabled: bool,
+    store: &Store,
+) -> Option<Arc<official::ImageHost>> {
+    let base_url = config.kakao_bot_image_base_url.trim();
+    (enabled && !base_url.is_empty()).then(|| {
+        Arc::new(official::ImageHost::new(
+            OfficialImageRepository::new(store.clone()),
+            base_url,
+        ))
+    })
+}
+
+fn official_sender(token: Option<&BotToken>) -> Result<Option<OfficialSender>, Failure> {
+    token
+        .map(|token| {
+            kakaotalk_bot::Client::new(token.clone())
+                .map(OfficialSender::from_client)
+                .map_err(|error| Failure::wrap("build kakao official client", error))
+        })
+        .transpose()
 }
 
 fn connect_alarm_client(config: &BotPlaneConfig) -> Result<alarmhttp::Client, Failure> {
@@ -367,6 +423,7 @@ struct BotBuildInput<'a> {
     alarm: &'a Arc<alarmhttp::Client>,
     strings: &'a Arc<MessageStrings>,
     observed_outbox: ObservedReplyOutbox,
+    official_images: Option<Arc<official::ImageHost>>,
 }
 
 fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
@@ -397,7 +454,8 @@ fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
         event_grades: Some(Arc::clone(input.alarm)),
         acl: Arc::clone(&input.deps.acl),
     })
-    .context("create bot orchestration")?;
+    .context("create bot orchestration")?
+    .with_official_images(input.official_images);
     Ok(Arc::new(bot))
 }
 
@@ -407,6 +465,7 @@ struct DurableBuildInput<'a> {
     outbox_repo: ReplyOutboxRepository,
     bot: &'a Arc<ProdBot>,
     iris_client: &'a Arc<IrisClient>,
+    official: Option<OfficialSender>,
     outbox_wake: Arc<Notify>,
     outbox_totals: Arc<Counters>,
     metrics: &'a Arc<DurableMetrics>,
@@ -458,6 +517,7 @@ fn build_durable_state(input: DurableBuildInput<'_>) -> Result<Arc<ProdDurableSt
         repos,
         bot: Arc::clone(input.bot),
         iris: Arc::clone(input.iris_client),
+        official: input.official,
         outbox_wake: input.outbox_wake,
         outbox_totals: input.outbox_totals,
         metrics: Arc::clone(input.metrics),
@@ -522,6 +582,13 @@ impl BotRuntime {
             });
         }
         spawn_bot_tasks(&mut tasks, &self.plane.bot, &supervisor);
+        if let Some(gateway) = self.plane.official_gateway {
+            let stop = shutdown.clone();
+            supervisor.spawn(&mut tasks, "bot-kakao-official-gateway", async move {
+                gateway.run(stop).await;
+                Ok(())
+            });
+        }
         if let Some(mut worker) = self.plane.broadcast_decisions {
             let stop = shutdown.clone();
             supervisor.spawn(&mut tasks, "bot-broadcast-type-decision", async move {

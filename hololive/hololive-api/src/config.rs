@@ -60,6 +60,8 @@ pub struct BotPlaneConfig {
     pub internal_h3: InternalH3Options,
     pub iris: IrisSettings,
     pub iris_webhook_token: Secret,
+    pub kakao_bot_token: Secret,
+    pub kakao_bot_image_base_url: String,
     pub kakao: acl::Settings,
     pub holodex: HolodexSettings,
     pub official_schedule: OfficialScheduleSettings,

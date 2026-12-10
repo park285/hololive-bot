@@ -8,9 +8,9 @@ use hololive_shared::postgres::Pool;
 use hololive_shared::valkey::Valkey;
 use http::request::Parts;
 
-use super::shortlink;
 use super::webhook::{self, WebhookHandler};
-use crate::bot::durability::Store;
+use super::{imagehost, shortlink};
+use crate::bot::durability::{OfficialImageRepository, Store};
 use crate::config::BotPlaneConfig;
 use crate::readiness::{Check, Probe, postgres_check, responder, valkey_check};
 
@@ -39,7 +39,7 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
     let shortlink_route = shortlink::extra(Arc::clone(&inputs.closing));
     let combined_extra: Extra =
         Arc::new(move |parts: &Parts| shortlink_route(parts).or_else(|| webhook_route(parts)));
-    let skip_log_paths = vec!["/l/*".to_owned()];
+    let skip_log_paths = vec!["/l/*".to_owned(), "/i/*".to_owned()];
     let router = Router::runtime(
         Arc::clone(&inputs.health),
         metrics.clone(),
@@ -55,10 +55,14 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
         },
     );
     let short_link_router = (!inputs.config.server.short_link_addr.trim().is_empty()).then(|| {
-        Router::extra_only(
-            shortlink::extra(Arc::clone(&inputs.closing)),
-            &skip_log_paths,
-        )
+        let shortlink_route = shortlink::extra(Arc::clone(&inputs.closing));
+        let image_route = imagehost::extra(
+            OfficialImageRepository::new(inputs.durable.clone()),
+            Arc::clone(&inputs.closing),
+        );
+        let public: Extra =
+            Arc::new(move |parts: &Parts| shortlink_route(parts).or_else(|| image_route(parts)));
+        Router::extra_only(public, &skip_log_paths)
     });
     Bound::bind_with_short_link(&inputs.config.server, router, metrics, short_link_router)
         .context("bind bot HTTP servers")

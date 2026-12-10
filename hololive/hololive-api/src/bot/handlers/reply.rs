@@ -28,6 +28,10 @@ pub struct TextFile<'a> {
 pub trait ReplySink: Send + Sync {
     fn format(&self) -> Format;
 
+    fn supports_images(&self) -> bool {
+        true
+    }
+
     fn send_message(
         &self,
         room: &str,
@@ -83,6 +87,10 @@ pub struct DispatchContext<'a, R> {
 }
 
 impl<'a, R: ReplySink> DispatchContext<'a, R> {
+    pub fn supports_images(&self) -> bool {
+        self.reply.supports_images()
+    }
+
     pub fn reply(&self) -> formatter::Reply<'a> {
         self.formatter.reply(self.reply.format(), self.now)
     }

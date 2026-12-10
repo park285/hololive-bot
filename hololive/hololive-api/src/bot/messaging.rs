@@ -64,6 +64,17 @@ impl Adapter {
             .unwrap_or_else(|| unknown(text))
     }
 
+    pub fn parse_addressed(&self, message: &str) -> Parsed {
+        let text = trim_leading_space_and_zero_width(message).trim();
+        let command_text = text
+            .strip_prefix(self.prefix.as_str())
+            .map_or(text, str::trim);
+        if command_text.is_empty() {
+            return parsed(Command::Help, text);
+        }
+        parse_command(command_text, text).unwrap_or_else(|| unknown(text))
+    }
+
     fn command_text<'a>(&self, text: &'a str) -> Option<&'a str> {
         let command = text.strip_prefix(self.prefix.as_str())?.trim();
         (!command.is_empty()).then_some(command)

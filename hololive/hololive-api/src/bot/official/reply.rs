@@ -1,0 +1,267 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use bytes::Bytes;
+use hololive_shared::template::Format;
+use kakaotalk_bot::model::limits::{MAX_CAROUSEL_ITEMS, MAX_OUTPUTS, SIMPLE_TEXT_MAX_CHARS};
+use kakaotalk_bot::model::{
+    BasicCard, Carousel, CarouselCards, LimitError, SimpleImage, SimpleText, Thumbnail,
+};
+use kakaotalk_bot::{Component, Outputs, SkillResponse, ValidationError};
+use serde::{Deserialize, Serialize};
+
+use super::Callback;
+use super::images::ImageHost;
+use crate::bot::handlers::{ImageOptions, ReplySink, SendError};
+
+pub const UNSUPPORTED_NOTICE: &str = "이 기능은 공식 카카오톡 봇에서 아직 지원하지 않습니다.";
+pub const IMAGE_ALT_TEXT: &str = "홀로봇 이미지";
+const TRUNCATED_MARKER: &str = "\n(이하 생략)";
+const ZERO_WIDTH_SPACE: char = '\u{200b}';
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallbackReply {
+    pub response: SkillResponse,
+    pub callback: Callback,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ReplyBuildError {
+    #[error("kakao callback reply exceeds the output limit")]
+    Limit(#[from] LimitError),
+    #[error("kakao callback reply is invalid for this chatroom")]
+    Invalid(#[from] ValidationError),
+}
+
+impl CallbackReply {
+    pub fn build(
+        components: Vec<Component>,
+        callback: Callback,
+        channel_chatroom: bool,
+    ) -> Result<Self, ReplyBuildError> {
+        let response = SkillResponse::new(Outputs::try_from_vec(components)?);
+        response.validate_for_chatroom(channel_chatroom)?;
+        Ok(Self { response, callback })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Text(String),
+    Image(String),
+}
+
+pub struct ReplyBuffer {
+    room: String,
+    items: Mutex<Vec<Item>>,
+    images: Option<Arc<ImageHost>>,
+    images_rejected: AtomicBool,
+}
+
+impl ReplyBuffer {
+    pub fn new(room: &str, images: Option<Arc<ImageHost>>) -> Self {
+        Self {
+            room: room.to_owned(),
+            items: Mutex::new(Vec::new()),
+            images,
+            images_rejected: AtomicBool::new(false),
+        }
+    }
+
+    pub fn push_notice(&self) {
+        self.push(Item::Text(UNSUPPORTED_NOTICE.to_owned()));
+    }
+
+    pub fn images_rejected(&self) -> bool {
+        self.images_rejected.load(Ordering::Acquire)
+    }
+
+    pub fn into_components(self, channel_chatroom: bool) -> Vec<Component> {
+        components(
+            &self
+                .items
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner),
+            channel_chatroom,
+        )
+    }
+
+    fn push(&self, item: Item) {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(item);
+    }
+
+    fn check_room(&self, room: &str) -> Result<(), SendError> {
+        if room.trim() == self.room {
+            Ok(())
+        } else {
+            Err(SendError::Failed(
+                "kakao official reply targets another room".to_owned(),
+            ))
+        }
+    }
+
+    async fn publish(&self, host: &ImageHost, images: &[Bytes]) -> Result<(), SendError> {
+        let mut urls = Vec::with_capacity(images.len());
+        for image in images {
+            let url = host.publish(image.clone()).await.map_err(|error| {
+                SendError::Failed(format!("publish kakao official image: {error}"))
+            })?;
+            urls.push(Item::Image(url));
+        }
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(urls);
+        Ok(())
+    }
+}
+
+impl ReplySink for ReplyBuffer {
+    fn format(&self) -> Format {
+        Format::Plain
+    }
+
+    fn supports_images(&self) -> bool {
+        self.images.is_some()
+    }
+
+    fn send_message(
+        &self,
+        room: &str,
+        message: &str,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        let pushed = self
+            .check_room(room)
+            .map(|()| self.push(Item::Text(kakaoformat::render(message))));
+        std::future::ready(pushed)
+    }
+
+    async fn send_images(
+        &self,
+        room: &str,
+        images: &[Bytes],
+        _options: ImageOptions<'_>,
+    ) -> Result<(), SendError> {
+        self.check_room(room)?;
+        let Some(host) = self.images.as_deref() else {
+            self.images_rejected.store(true, Ordering::Release);
+            return Err(SendError::Failed(
+                "kakao official image hosting is not configured".to_owned(),
+            ));
+        };
+        self.publish(host, images).await
+    }
+
+    fn send_text_file(
+        &self,
+        room: &str,
+        _file_name: &str,
+        text: &str,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        let pushed = self
+            .check_room(room)
+            .map(|()| self.push(Item::Text(text.to_owned())));
+        std::future::ready(pushed)
+    }
+}
+
+pub fn components(items: &[Item], channel_chatroom: bool) -> Vec<Component> {
+    let mut out = Vec::new();
+    let mut rest = items;
+    while let Some(first) = rest.first()
+        && out.len() <= MAX_OUTPUTS
+    {
+        let run = match first {
+            Item::Text(text) => {
+                push_text(&mut out, text);
+                1
+            }
+            Item::Image(_) => {
+                let run = rest
+                    .iter()
+                    .take_while(|item| matches!(item, Item::Image(_)))
+                    .count();
+                push_images(&mut out, &rest[..run], channel_chatroom);
+                run
+            }
+        };
+        rest = &rest[run..];
+    }
+    if out.len() > MAX_OUTPUTS {
+        out.truncate(MAX_OUTPUTS);
+        if let Some(Component::SimpleText(last)) = out.last_mut() {
+            last.text = with_marker(&last.text);
+        }
+    }
+    out
+}
+
+fn push_text(out: &mut Vec<Component>, text: &str) {
+    let cleaned: String = text.chars().filter(|ch| *ch != ZERO_WIDTH_SPACE).collect();
+    let mut text = cleaned.trim();
+    while !text.is_empty() && out.len() <= MAX_OUTPUTS {
+        let (head, rest) = split_at_limit(text, SIMPLE_TEXT_MAX_CHARS);
+        let head = head.trim_end();
+        if !head.is_empty() {
+            out.push(Component::SimpleText(SimpleText::new(head)));
+        }
+        text = rest.trim_start();
+    }
+}
+
+fn push_images(out: &mut Vec<Component>, run: &[Item], channel_chatroom: bool) {
+    let urls = run.iter().filter_map(|item| match item {
+        Item::Image(url) => Some(url.as_str()),
+        Item::Text(_) => None,
+    });
+    if channel_chatroom && run.len() > 1 {
+        let cards: Vec<BasicCard> = urls.map(image_card).collect();
+        out.extend(cards.chunks(MAX_CAROUSEL_ITEMS).map(|chunk| {
+            Component::Carousel(Carousel {
+                cards: CarouselCards::BasicCard(chunk.to_vec()),
+                header: None,
+            })
+        }));
+    } else {
+        out.extend(urls.map(|url| {
+            Component::SimpleImage(SimpleImage::new(url).with_alt_text(IMAGE_ALT_TEXT))
+        }));
+    }
+}
+
+fn image_card(url: &str) -> BasicCard {
+    BasicCard {
+        title: String::new(),
+        description: String::new(),
+        thumbnail: Thumbnail {
+            alt_text: Some(IMAGE_ALT_TEXT.to_owned()),
+            ..Thumbnail::new(url)
+        },
+        buttons: Vec::new(),
+        button_layout: None,
+    }
+}
+
+fn split_at_limit(text: &str, limit: usize) -> (&str, &str) {
+    let Some((end, _)) = text.char_indices().nth(limit) else {
+        return (text, "");
+    };
+    let cut = text[..end]
+        .rfind('\n')
+        .filter(|index| *index > 0)
+        .unwrap_or(end);
+    text.split_at(cut)
+}
+
+fn with_marker(text: &str) -> String {
+    let keep = SIMPLE_TEXT_MAX_CHARS - TRUNCATED_MARKER.chars().count();
+    let end = text
+        .char_indices()
+        .nth(keep)
+        .map_or(text.len(), |(index, _)| index);
+    format!("{}{TRUNCATED_MARKER}", text[..end].trim_end())
+}

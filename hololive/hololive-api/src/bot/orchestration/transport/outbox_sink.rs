@@ -13,6 +13,7 @@ use crate::bot::durability::{
     Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
 };
 use crate::bot::handlers::{ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile};
+use crate::bot::official::CallbackReply;
 
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
@@ -201,29 +202,30 @@ where
         self.record(spec).await
     }
 
+    pub async fn stage_kakao_callback(
+        &self,
+        room: &str,
+        identity: &str,
+        reply: &CallbackReply,
+    ) -> Result<(), SendError> {
+        let payload = serde_json::to_string(reply)
+            .map_err(|error| SendError::Failed(format!("encode kakao callback reply: {error}")))?;
+        self.write(outbox_entry(room, identity, 0, payload)?).await
+    }
+
     async fn record(&self, spec: EmissionSpec<'_>) -> Result<(), SendError> {
-        let identity = spec.identity.trim();
-        if identity.is_empty() {
-            return Err(SendError::Failed(
-                "reply identity is not configured".to_owned(),
-            ));
-        }
-        let client_request_id = reply_client_request_id(identity, spec.ordinal);
-        if client_request_id.is_empty() {
-            return Err(SendError::Failed(
-                "reply client request id could not be derived".to_owned(),
-            ));
-        }
         let payload = serde_json::to_string(&spec.reply)
             .map_err(|error| SendError::Failed(format!("encode stored reply: {error}")))?;
-        let entry = ReplyOutboxEntry {
-            message_id: identity.to_owned(),
-            phase: REPLY_PHASE.to_owned(),
-            ordinal: spec.ordinal,
-            room_id: spec.room.to_owned(),
+        self.write(outbox_entry(
+            spec.room,
+            spec.identity,
+            spec.ordinal,
             payload,
-            client_request_id,
-        };
+        )?)
+        .await
+    }
+
+    async fn write(&self, entry: ReplyOutboxEntry) -> Result<(), SendError> {
         let write = tokio::time::timeout(COMMAND_TIMEOUT, self.writer.record_reply(&entry)).await;
         match write {
             Ok(Ok(ReplyInsertOutcome::Inserted | ReplyInsertOutcome::AlreadyRecorded)) => Ok(()),
@@ -238,6 +240,34 @@ where
             )),
         }
     }
+}
+
+fn outbox_entry(
+    room: &str,
+    identity: &str,
+    ordinal: u64,
+    payload: String,
+) -> Result<ReplyOutboxEntry, SendError> {
+    let identity = identity.trim();
+    if identity.is_empty() {
+        return Err(SendError::Failed(
+            "reply identity is not configured".to_owned(),
+        ));
+    }
+    let client_request_id = reply_client_request_id(identity, ordinal);
+    if client_request_id.is_empty() {
+        return Err(SendError::Failed(
+            "reply client request id could not be derived".to_owned(),
+        ));
+    }
+    Ok(ReplyOutboxEntry {
+        message_id: identity.to_owned(),
+        phase: REPLY_PHASE.to_owned(),
+        ordinal,
+        room_id: room.to_owned(),
+        payload,
+        client_request_id,
+    })
 }
 
 #[derive(Default)]

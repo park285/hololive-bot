@@ -15,14 +15,14 @@
 
 bot/admin plane과 YouTube Community consume plane을 한 프로세스에서 호스팅하는 통합 runtime입니다.
 
-- Bot plane: Kakao/Iris webhook ingress와 사용자 명령 routing, reply orchestration.
+- Bot plane: Kakao/Iris webhook ingress, 카카오톡 공식 봇 gateway ingress(선택)와 사용자 명령 routing, reply orchestration.
 - Admin plane: dashboard-facing admin HTTP control plane, worker alarm HTTP client.
 
 `!이벤트등급 <점수> [jp|us|global]`은 JP가 기본입니다. 예: `!이벤트등급 1,234,567`, `!이벤트등급 500000 미국`. 점수는 양의 int64이며 쉼표는 세 자리마다만 허용합니다. 봇은 원래 방·사용자와 정규화한 서버·점수를 기존 인증을 거쳐 worker에 전달합니다. 활성 챕터가 없으면 등록하지 않습니다. 등록·점수 갱신과 결과 공개 조건은 [alarm-worker](alarm-worker.md#이벤트-등급-알림)를 참고하십시오.
 
 ## Owns
 
-- Kakao/Iris webhook ingress, user-facing command routing and reply orchestration (bot plane)
+- Kakao/Iris webhook ingress, 카카오톡 공식 봇 gateway ingress와 callback 응답, user-facing command routing and reply orchestration (bot plane)
 - Dashboard-facing admin HTTP API and the worker alarm client (admin plane)
 - Bot-side alarm client
 - Process-owned single ACL `Service` (bot pool, bot-plane `KAKAO_*` seed) shared by bot ingress and admin ACL routes
@@ -36,6 +36,7 @@ bot/admin plane과 YouTube Community consume plane을 한 프로세스에서 호
 | Contract | Type | Path/Event/Queue | Consumers |
 |---|---|---|---|
 | Iris webhook boundary | external HTTP/H3 | webhook/reply/send | Iris / Redroid |
+| 카카오톡 공식 봇 이미지 | external HTTPS static image | short-link listener의 `GET`·`HEAD` `/i/<sha256>.<ext>` ([계약](../contracts/kakao-official-images.md)) | 카카오톡 공식 봇 이미지 스크래퍼 |
 | Admin HTTP API | HTTP JSON(저장한 일정 포스터 그림만 그림 바이트) | `/api/holo/*` (Console 계약 `iris-console/contracts/hololive/openapi.json`에 있는 operation만) | `iris-console` |
 | settings.update | HTTP JSON + `settings.json` | `POST /api/holo/settings` | `iris-console`, `alarm-worker` |
 
@@ -47,6 +48,7 @@ bot/admin plane과 YouTube Community consume plane을 한 프로세스에서 호
 | Bot durable SQLite (`BOT_DURABLE_STORE_PATH`) | bot webhook inbox, command 기록, reply outbox, Iris webhook nonce | webhook admission·nonce 판정 실패 시 webhook 503, reply 발송 정지 |
 | Valkey | cache, rate limit, outbox wakeup, member epoch Pub/Sub, coordination(job lock) | degraded command, admin, and cache behavior |
 | Iris | KakaoTalk ingress/reply automation | webhook/reply delivery failure |
+| 카카오톡 공식 봇 API (`KAKAO_BOT_TOKEN`, 선택) | gateway WebSocket 수신, callback 응답 | 공식 봇 방의 명령 수신·응답만 멈춥니다. Iris 경로는 영향이 없습니다 |
 | Alarm API | alarm CRUD/query, LIVE 구독 방 목록(`GET /internal/alarm/channel/:id/live-rooms`) | alarm commands and admin operations fail; 일정 알림은 대기로 남음 |
 
 API 설정은 `hololive/hololive-api/src/config`가 소유합니다. process 공유 자원(Valkey client, PostgreSQL pool 3개(`bot`·`admin`·`youtube_plane`),
@@ -64,6 +66,21 @@ Rust 구현(`hololive/hololive-api/src/`)은 동일한 3-Plane 계약을 따릅�
 서명이 유효하면 bot plane은 로컬 SQLite 저장소의 `bot_webhook_nonces`에 식별자를 선점한 뒤에만 본문을 전달합니다. 기본 키는 SDK가 만든 식별자(메서드·대상·timestamp·nonce)의 SHA-256입니다. 원문이나 메시지 본문은 저장하지 않습니다. 단일 writer 트랜잭션 안에서 읽은 시각으로 10분(서명 허용 오차 ±5분의 두 배) 안에는 중복을 401로 거부하며 재전송이 만료를 연장하지 않습니다. 동시 요청도 하나만 통과합니다. 만료된 동일 키는 다시 선점할 수 있고, 각 판정은 만료 행을 최대 64개씩 정리합니다. 유휴 중 정리가 밀려도 인증 시한은 변하지 않습니다.
 
 저장 실패·timeout이면 SDK가 503을 반환하며 다른 저장소로 대체하지 않습니다. 이 원장은 서명 재사용만 막습니다. 새 서명으로 재전송한 같은 메시지는 같은 저장소의 inbox가 메시지 ID로 판정합니다.
+
+### 카카오톡 공식 봇 ingress
+
+`KAKAO_BOT_TOKEN`이 비어 있지 않으면 bot plane이 공식 봇 gateway에 접속합니다(`src/bot/official`). 비어 있으면 공식 봇 경로를 만들지 않습니다. 값이 봇 토큰 형식이 아니면 시작하지 않습니다. 웹훅을 등록한 봇은 gateway를 쓸 수 없으므로 이 경로는 웹훅 미등록 봇을 전제로 합니다. 연결이 끊기면 1초부터 30초까지 지수 백오프로 다시 접속합니다.
+
+| 항목 | 계약 |
+|---|---|
+| 수신 | 봇을 멘션한 `MESSAGE_CREATE`만 받습니다. 멘션을 뺀 본문을 접두사 없이 명령으로 해석하고 `!라이브`처럼 접두사를 붙여도 받습니다. 본문이 비면 도움말입니다. |
+| 방·사용자 | 방은 `kakao:<botGroupKey>`, 사용자는 `kakao:<botUserKey>`입니다. Iris `chat_id`와 연결할 수 없어 기존 알림 구독은 넘어오지 않습니다. ACL을 적용하지 않으며 봇을 초대한 방에서만 동작합니다. 명령 횟수 제한은 Iris 방과 같습니다. |
+| 내구성 | 메시지는 `message:kakao:<id>`로 같은 SQLite `bot_webhook_inbox`에 commit한 뒤 처리합니다. 같은 ID는 한 번만 받습니다. |
+| 응답 | 한 명령의 응답을 `bot_reply_outbox` 행 하나(ordinal 0)에 SkillResponse로 담아 callback 한 번으로 보냅니다. 말풍선은 최대 3개이고 텍스트는 1,000자씩 나눕니다. 넘치면 앞의 3개만 보내고 마지막 텍스트 끝에 `(이하 생략)`을 붙입니다. 스테이징 전에 방 유형(`isChannelChatroom`)별 SDK 검증을 거칩니다. 행에는 5분짜리 callback token이 들어 있고 종결(`handoff_completed`, `dead`) 때 payload를 비웁니다. |
+| 이미지 | `KAKAO_BOT_IMAGE_BASE_URL`을 설정하면 응답 이미지(도움말 앨범, 달력, 방송 썸네일, 일정 포스터)를 내용 해시 URL로 공개하고 그룹채팅은 `simpleImage`, 채널채팅의 여러 장은 `basicCard` carousel로 보냅니다. 비어 있으면 도움말·달력은 텍스트로 답하고 이미지 대체 지표를 올리지 않습니다. 저장·보관·route는 [kakao.official.images](../contracts/kakao-official-images.md)가 정합니다. |
+| 발송 결과 | 공식 API에는 status poll이 없어 callback 결과로 바로 종결합니다. 전부 성공은 `handoff_completed`, 보내지 않았음이 확실한 실패는 `outbox_max_attempts`까지 `retryable_pre_dispatch`, 부분 성공·거절·token 만료는 `dead`, 결과 불명·dispatch 시한 초과·발송 중 종료·payload 또는 token 손상은 `manual_review`입니다. 결과 불명은 중복 전달을 막기 위해 자동으로 다시 보내지 않습니다. |
+| 미지원 | 알람 명령(`!알람`·`!알림` 등), `!이벤트등급`, 이미지 공개가 꺼져 있을 때의 방송 썸네일은 "이 기능은 공식 카카오톡 봇에서 아직 지원하지 않습니다."로 안내합니다. 공식 봇 방으로 보내는 능동 알림은 아직 없습니다. |
+
 ## Must not own
 
 - Alarm checker/scheduler loops owned by `alarm-worker`

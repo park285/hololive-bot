@@ -3,12 +3,14 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use hololive_shared::exposition::Families;
+use kakaotalk_bot::Component;
 
 use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::bot::handlers::{
     DispatchContext, FallbackCommand, FallbackMetrics, FallbackReason, HandlerError, HelpHandler,
     HelpImageError, HelpImageProvider, SendError, StaticHelpImages,
 };
+use crate::bot::official::ReplyBuffer;
 
 struct StubHelpImages(Result<Vec<Bytes>, HelpImageError>);
 
@@ -79,6 +81,39 @@ async fn help_falls_back_to_text_when_images_fail_or_are_empty() {
         metrics.count(FallbackCommand::Help, FallbackReason::SendFailed),
         1
     );
+}
+
+#[tokio::test]
+async fn help_sends_text_to_sinks_without_images_and_records_no_fallback() {
+    let (_db, formatter) = test_formatter().await;
+    let metrics = Arc::new(FallbackMetrics::new());
+    let reply = ReplyBuffer::new("kakao:group-help", None);
+    let command_ctx = cmd("kakao:group-help");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+
+    HelpHandler::new(StaticHelpImages, Arc::clone(&metrics))
+        .execute(&ctx)
+        .await
+        .expect("help text");
+
+    assert!(!reply.images_rejected());
+    let produced = reply.into_components(false);
+    assert_ne!(produced, Vec::new());
+    assert!(produced.iter().all(
+        |component| matches!(component, Component::SimpleText(text) if !text.text.trim().is_empty())
+    ));
+    for reason in [
+        FallbackReason::RenderFailed,
+        FallbackReason::SendFailed,
+        FallbackReason::OutcomeUnknown,
+    ] {
+        assert_eq!(metrics.count(FallbackCommand::Help, reason), 0);
+    }
 }
 
 #[tokio::test]

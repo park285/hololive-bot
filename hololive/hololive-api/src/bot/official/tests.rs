@@ -1,0 +1,339 @@
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use bytes::Bytes;
+use hololive_shared::sha256::sha256;
+use hololive_shared::youtube::hex;
+use kakaotalk_bot::Component;
+use kakaotalk_bot::event::parse_dispatch;
+use kakaotalk_bot::model::{CarouselCards, SimpleImage, SimpleText};
+use kakaotalk_bot_runtime::{AdmissionOutcome, EventEnvelope, EventSink, IngressSource};
+use tempfile::TempDir;
+use time::OffsetDateTime;
+use tokio::sync::Notify;
+use workercontract::Counters;
+
+use super::{
+    Callback, CallbackReply, IMAGE_ALT_TEXT, ImageHost, InboxSink, Item, Message, ReplyBuffer,
+    ReplyBuildError, UNSUPPORTED_NOTICE, components, is_message_identity, parse_image_path,
+};
+use crate::bot::command::Command;
+use crate::bot::durability::{
+    ImageType, InboxRepository, OfficialImageRepository, Store, message_identity,
+};
+use crate::bot::handlers::{ImageOptions, ReplySink};
+use crate::bot::messaging::Adapter;
+use crate::bot::runtime::durable::{Inbound, decode_stored_message};
+
+const ROOM: &str = "kakao:group-1";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+#[tokio::test]
+async fn published_images_expire_seven_days_after_their_last_use() {
+    let (_dir, store) = open_store().await;
+    let start = OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("start");
+    let week = time::Duration::days(7);
+    let at = |offset: time::Duration| {
+        OfficialImageRepository::new(store.with_clock(move || start + offset))
+    };
+    let published = at(time::Duration::ZERO)
+        .put(Bytes::from_static(PNG))
+        .await
+        .expect("put");
+    let reused_at = time::Duration::days(3);
+    at(reused_at)
+        .put(Bytes::from_static(PNG))
+        .await
+        .expect("reuse");
+    assert!(
+        at(week + time::Duration::days(1))
+            .get(published.digest)
+            .await
+            .expect("get")
+            .is_some()
+    );
+    assert_eq!(
+        at(reused_at + week)
+            .get(published.digest)
+            .await
+            .expect("get expired"),
+        None
+    );
+    store.close().await.expect("close");
+}
+
+#[test]
+fn addressed_text_runs_commands_with_or_without_prefix() {
+    let adapter = Adapter::new("!");
+    assert!(matches!(
+        adapter.parse_addressed("라이브").command,
+        Command::Live { .. }
+    ));
+    assert!(matches!(
+        adapter.parse_addressed(" !라이브").command,
+        Command::Live { .. }
+    ));
+    assert_eq!(adapter.parse("라이브").command, Command::Unknown);
+}
+
+#[test]
+fn addressed_mentions_without_a_command_ask_for_help() {
+    let adapter = Adapter::new("!");
+    assert_eq!(adapter.parse_addressed("").command, Command::Help);
+    assert_eq!(adapter.parse_addressed("!").command, Command::Help);
+    assert_eq!(
+        adapter.parse_addressed("안녕하세요").command,
+        Command::Unknown
+    );
+}
+
+fn texts(components: &[Component]) -> Vec<String> {
+    components
+        .iter()
+        .map(|component| match component {
+            Component::SimpleText(text) => text.text.clone(),
+            other => panic!("expected simple text, got {other:?}"),
+        })
+        .collect()
+}
+
+fn text_items(texts: &[&str]) -> Vec<Item> {
+    texts
+        .iter()
+        .map(|text| Item::Text((*text).to_owned()))
+        .collect()
+}
+
+#[test]
+fn text_splits_at_line_breaks_within_the_bubble_limit() {
+    let line = "가".repeat(600);
+    let produced = components(&text_items(&[&format!("{line}\n{line}")]), false);
+    assert_eq!(texts(&produced), vec![line.clone(), line]);
+}
+
+#[test]
+fn text_caps_bubbles_and_marks_the_truncated_tail() {
+    let produced = texts(&components(&text_items(&[&"a".repeat(5_000)]), false));
+    assert_eq!(produced.len(), 3);
+    let last = produced.last().expect("last bubble");
+    assert!(last.ends_with("(이하 생략)"));
+    assert!(produced.iter().all(|text| text.chars().count() <= 1_000));
+}
+
+#[test]
+fn text_drops_fold_padding_and_empty_messages() {
+    let folded = format!("head{}tail", "\u{200b}".repeat(500));
+    assert_eq!(
+        texts(&components(&text_items(&[&folded, "  "]), false)),
+        vec!["headtail".to_owned()]
+    );
+}
+
+#[test]
+fn group_chat_images_are_simple_images_in_order() {
+    let items = vec![
+        Item::Text("달력".to_owned()),
+        Item::Image("https://img.example/i/a.png".to_owned()),
+        Item::Image("https://img.example/i/b.png".to_owned()),
+    ];
+    let produced = components(&items, false);
+    assert_eq!(
+        produced,
+        vec![
+            Component::SimpleText(SimpleText::new("달력")),
+            Component::SimpleImage(
+                SimpleImage::new("https://img.example/i/a.png").with_alt_text(IMAGE_ALT_TEXT)
+            ),
+            Component::SimpleImage(
+                SimpleImage::new("https://img.example/i/b.png").with_alt_text(IMAGE_ALT_TEXT)
+            ),
+        ]
+    );
+    let callback = Callback {
+        token: "cb-token-0001".to_owned(),
+        received_at_ms: 0,
+    };
+    CallbackReply::build(produced, callback, false).expect("valid group chat reply");
+}
+
+#[test]
+fn channel_chat_image_runs_become_one_carousel() {
+    let items: Vec<Item> = (0..3)
+        .map(|index| Item::Image(format!("https://img.example/i/{index}.png")))
+        .collect();
+    let produced = components(&items, true);
+    let [Component::Carousel(carousel)] = produced.as_slice() else {
+        panic!("expected one carousel, got {produced:?}");
+    };
+    let CarouselCards::BasicCard(cards) = &carousel.cards else {
+        panic!("expected basic cards");
+    };
+    assert_eq!(
+        cards
+            .iter()
+            .map(|card| card.thumbnail.image_url.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            "https://img.example/i/0.png",
+            "https://img.example/i/1.png",
+            "https://img.example/i/2.png",
+        ]
+    );
+    let callback = Callback {
+        token: "cb-token-0001".to_owned(),
+        received_at_ms: 0,
+    };
+    assert!(CallbackReply::build(produced.clone(), callback.clone(), true).is_ok());
+    assert!(matches!(
+        CallbackReply::build(produced, callback, false),
+        Err(ReplyBuildError::Invalid(_))
+    ));
+}
+
+#[tokio::test]
+async fn reply_buffer_without_image_hosting_rejects_images() {
+    let buffer = ReplyBuffer::new(ROOM, None);
+    assert!(!buffer.supports_images());
+    buffer.send_message(ROOM, "**안녕**").await.expect("text");
+    buffer
+        .send_text_file(ROOM, "schedule.txt", "일정")
+        .await
+        .expect("text file");
+    assert!(
+        buffer
+            .send_images(ROOM, &[Bytes::from_static(PNG)], ImageOptions::default())
+            .await
+            .is_err()
+    );
+    assert!(buffer.send_message("kakao:other", "x").await.is_err());
+    assert!(buffer.images_rejected());
+    buffer.push_notice();
+    assert_eq!(
+        texts(&buffer.into_components(false)),
+        vec![
+            "안녕".to_owned(),
+            "일정".to_owned(),
+            UNSUPPORTED_NOTICE.to_owned()
+        ]
+    );
+}
+
+#[tokio::test]
+async fn reply_buffer_publishes_images_at_content_addressed_urls() {
+    let (_dir, store) = open_store().await;
+    let images = OfficialImageRepository::new(store.clone());
+    let host = Arc::new(ImageHost::new(images.clone(), "https://img.example/"));
+    let buffer = ReplyBuffer::new(ROOM, Some(host));
+    assert!(buffer.supports_images());
+    let png = Bytes::from_static(PNG);
+    buffer
+        .send_images(ROOM, &[png.clone(), png.clone()], ImageOptions::default())
+        .await
+        .expect("publish");
+    assert!(
+        buffer
+            .send_images(
+                ROOM,
+                &[Bytes::from_static(b"not an image")],
+                ImageOptions::default()
+            )
+            .await
+            .is_err()
+    );
+    assert!(!buffer.images_rejected());
+
+    let produced = buffer.into_components(false);
+    let urls: Vec<&str> = produced
+        .iter()
+        .map(|component| match component {
+            Component::SimpleImage(image) => image.image_url.as_str(),
+            other => panic!("expected image, got {other:?}"),
+        })
+        .collect();
+    let expected = format!("https://img.example/i/{}.png", hex(&sha256(PNG)));
+    assert_eq!(urls, vec![expected.as_str(), expected.as_str()]);
+
+    let path = expected.strip_prefix("https://img.example").expect("path");
+    let (digest, kind) = parse_image_path(path).expect("parse");
+    assert_eq!(kind, ImageType::Png);
+    let stored = images.get(digest).await.expect("get").expect("stored");
+    assert_eq!(stored.bytes, png);
+    assert_eq!(parse_image_path(&path.replace(".png", ".PNG")), None);
+    assert_eq!(parse_image_path(&path.to_uppercase()), None);
+    store.close().await.expect("close");
+}
+
+#[test]
+fn stored_official_messages_decode_by_identity_namespace() {
+    let message = Message {
+        id: 42,
+        content: "라이브".to_owned(),
+        group_key: "group-1".to_owned(),
+        user_key: "user-1".to_owned(),
+        channel_chatroom: true,
+        callback: None,
+    };
+    let identity = message.identity();
+    assert_eq!(identity, "message:kakao:42");
+    assert!(is_message_identity(&identity));
+    assert!(!is_message_identity(&message_identity("42")));
+    let payload = serde_json::to_string(&message).expect("encode");
+    match decode_stored_message(&identity, &payload).expect("decode") {
+        Inbound::Official(decoded) => assert_eq!(decoded, message),
+        Inbound::Iris(_) => panic!("official identity decoded as iris"),
+    }
+}
+
+async fn open_store() -> (TempDir, Store) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = Store::open(dir.path().join("durable").join("bot.sqlite"))
+        .await
+        .expect("open store");
+    (dir, store)
+}
+
+fn message_envelope(received_at: SystemTime) -> EventEnvelope {
+    let frame = r#"{"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"id":7,"content":"!라이브","timestamp":"2026-12-10T07:09:45Z","isChannelChatroom":false,"botGroupKey":"group-1","botUserKey":"user-1","callbackToken":"cb-token-0001"}}"#;
+    let dispatch = parse_dispatch(frame.as_bytes(), received_at).expect("dispatch");
+    EventEnvelope::new(dispatch, IngressSource::Gateway, received_at)
+}
+
+#[tokio::test]
+async fn gateway_messages_are_admitted_once_with_their_callback_token() {
+    let (_dir, store) = open_store().await;
+    let inbox = InboxRepository::new(store.clone());
+    let wake = Arc::new(Notify::new());
+    let sink = InboxSink::new(
+        inbox.clone(),
+        Arc::clone(&wake),
+        Arc::new(Counters::default()),
+    );
+    let received_at = SystemTime::UNIX_EPOCH + Duration::from_hours(500_000);
+
+    assert_eq!(
+        sink.admit(message_envelope(received_at)).await,
+        Ok(AdmissionOutcome::Accepted)
+    );
+    assert_eq!(
+        sink.admit(message_envelope(received_at)).await,
+        Ok(AdmissionOutcome::AlreadyAccepted)
+    );
+
+    let claim = inbox
+        .claim("claim-token-1", Duration::from_secs(5))
+        .await
+        .expect("claim")
+        .expect("admitted message");
+    assert_eq!(claim.room_id, ROOM);
+    let Inbound::Official(message) =
+        decode_stored_message(&claim.message_id, &claim.payload).expect("decode")
+    else {
+        panic!("official message decoded as iris");
+    };
+    assert_eq!(message.content, "!라이브");
+    let callback = message.callback.expect("callback token");
+    let token = callback.restore().expect("restore token");
+    assert_eq!(token.expose(), "cb-token-0001");
+    assert_eq!(token.received_at(), received_at);
+    store.close().await.expect("close");
+}

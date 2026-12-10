@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use admission::{ADMISSION_KEY_PREFIX, AdmissionLimiter, CommandAdmission};
 use cached_calendar::CachedCelebrationFinder;
-use ingress::{MessageIngress, RoomAccess, RoomObserver};
+use ingress::{MessageIngress, PreparedCommand, RoomAccess, RoomObserver};
 use lifecycle::{BotLifecycle, IrisReady, LifecycleError, ReadyCache};
 use notice_runner::NoticeRunner;
 use prerender_sources::BotPrerenderSources;
@@ -45,13 +45,14 @@ use crate::bot::collabmembers;
 use crate::bot::durability;
 use crate::bot::formatter::Formatter;
 use crate::bot::handlers::{
-    FallbackMetrics, LiveRoomLister, MemberLookup, NoticeDeps, PgBroadcastHistoryStore,
-    PgCelebrationFinder, ScheduleCardRenderer, ScheduleNoticeRepo, SchedulePosterNotifier,
-    StaticHelpImages, send_error,
+    FallbackMetrics, HandlerError, LiveRoomLister, MemberLookup, NoticeDeps,
+    PgBroadcastHistoryStore, PgCelebrationFinder, ReplySink, ScheduleCardRenderer,
+    ScheduleNoticeRepo, SchedulePosterNotifier, SendError, StaticHelpImages, send_error,
 };
 use crate::bot::livequery;
 use crate::bot::matcher::Matcher;
 use crate::bot::messaging::{Adapter, ErrorKey};
+use crate::bot::official;
 use crate::bot::render::{
     Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, Schedule,
     ScheduleConfig, Sources,
@@ -200,6 +201,7 @@ pub struct Bot<C: CommandRuntime, G: BotInfra> {
     prerenderer: Prerenderer<G::PrerenderSources>,
     render_metrics: Arc<RenderMetrics>,
     fallback_metrics: Arc<FallbackMetrics>,
+    official_images: Option<Arc<official::ImageHost>>,
 }
 
 impl ProdBot {
@@ -346,7 +348,14 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
             prerenderer: parts.prerenderer,
             render_metrics: parts.render_metrics,
             fallback_metrics: parts.fallback_metrics,
+            official_images: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_official_images(mut self, images: Option<Arc<official::ImageHost>>) -> Self {
+        self.official_images = images;
+        self
     }
 
     pub fn accepts_message(&self, message: &Message) -> bool {
@@ -397,10 +406,85 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
         }
     }
 
-    async fn handle_route_error(
+    pub async fn process_official(&self, message: &official::Message) -> Result<(), ProcessError> {
+        let guarded =
+            panicguard::guard("bot-official-message", self.process_official_inner(message)).await;
+        match guarded {
+            Ok(outcome) => outcome,
+            Err(panicked) => {
+                tracing::error!(panic = %panicked.panic(), "panic in command handler");
+                Err(ProcessError::OutcomeUnknown(panicked.to_string()))
+            }
+        }
+    }
+
+    async fn process_official_inner(
+        &self,
+        message: &official::Message,
+    ) -> Result<(), ProcessError> {
+        let prepared = self.ingress.prepare_official(message);
+        let replies =
+            official::ReplyBuffer::new(&prepared.context.room, self.official_images.clone());
+        let outcome = self.run_official(&prepared, &replies).await;
+        let components = replies.into_components(message.channel_chatroom);
+        if components.is_empty() {
+            return outcome;
+        }
+        let Some(callback) = message.callback.clone() else {
+            tracing::warn!(
+                chat_id = %privacylog::pseudonym(&prepared.context.room),
+                "kakao official message has no callback token; reply is not staged"
+            );
+            return outcome;
+        };
+        let staged =
+            match official::CallbackReply::build(components, callback, message.channel_chatroom) {
+                Ok(reply) => {
+                    self.transport
+                        .stage_kakao_callback(&prepared.context.room, &message.identity(), &reply)
+                        .await
+                }
+                Err(error) => Err(SendError::Failed(format!(
+                    "build kakao callback reply: {error}"
+                ))),
+            };
+        if let Err(error) = staged {
+            return Err(ProcessError::CommandFailed(RouteError::Handler(
+                HandlerError::Send(error),
+            )));
+        }
+        outcome
+    }
+
+    async fn run_official(
+        &self,
+        prepared: &PreparedCommand,
+        replies: &official::ReplyBuffer,
+    ) -> Result<(), ProcessError> {
+        if !official::supports(&prepared.command) {
+            replies.push_notice();
+            return Ok(());
+        }
+        match self
+            .router
+            .execute(&prepared.context, &prepared.command, replies)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) if replies.images_rejected() && !error.is_outcome_unknown() => {
+                replies.push_notice();
+                Ok(())
+            }
+            Err(error) => Err(self
+                .handle_route_error(&prepared.context.room, replies, error)
+                .await),
+        }
+    }
+
+    async fn handle_route_error<R: ReplySink>(
         &self,
         room: &str,
-        sink: &RequestReplySink<'_, G::Outbox, G::RoomChat>,
+        sink: &R,
         error: RouteError,
     ) -> ProcessError {
         if room.trim().is_empty() {

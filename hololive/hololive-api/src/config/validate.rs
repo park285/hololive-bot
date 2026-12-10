@@ -27,6 +27,7 @@ impl BotPlaneConfig {
         if self.iris_webhook_token.expose().trim().is_empty() {
             return Err(Failure::new("IRIS_WEBHOOK_TOKEN is required"));
         }
+        self.validate_kakao_official()?;
         self.iris.validate()?;
         validate_holodex_api_key(self.holodex.api_key.expose())?;
         validate_postgres_ssl_mode(
@@ -41,6 +42,28 @@ impl BotPlaneConfig {
             .context("validate official schedule config")?;
         validate_api_worker_profile(&self.api_worker_profile)?;
         validate_no_notification_ownership(RUNTIME_BOT, env)
+    }
+
+    fn validate_kakao_official(&self) -> Result<(), Failure> {
+        let token = self.kakao_bot_token.expose().trim();
+        if !token.is_empty() && kakaotalk_bot::BotToken::new(token).is_err() {
+            return Err(Failure::new("KAKAO_BOT_TOKEN is not a valid bot token"));
+        }
+        let base_url = self.kakao_bot_image_base_url.trim();
+        if base_url.is_empty() {
+            return Ok(());
+        }
+        if !is_https_origin(base_url) {
+            return Err(Failure::new(
+                "KAKAO_BOT_IMAGE_BASE_URL must be an https origin without path, query or fragment",
+            ));
+        }
+        if self.server.short_link_addr.trim().is_empty() {
+            return Err(Failure::new(
+                "KAKAO_BOT_IMAGE_BASE_URL requires HOLOLIVE_SHORT_LINK_ADDR",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -135,6 +158,17 @@ pub fn validate_youtube_plane_database_role(user: &str) -> Result<(), Failure> {
         )));
     }
     Ok(())
+}
+
+fn is_https_origin(url: &str) -> bool {
+    url.strip_prefix("https://")
+        .map(|host| host.strip_suffix('/').unwrap_or(host))
+        .is_some_and(|host| {
+            !host.is_empty()
+                && host
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b':'))
+        })
 }
 
 fn validate_server_runtime(environment: &str, server: &ServerSettings) -> Result<(), Failure> {

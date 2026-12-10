@@ -27,6 +27,7 @@
 - `contracts/settings.md`
 - `contracts/admin-api.md`
 - `contracts/shortlink.md`
+- `contracts/kakao-official-images.md`
 - `contracts/iris-boundary.md`
 - `contracts/source-observation-canonical-json-v1.md`
 - `contracts/valkey_ephemeral_contract.md`

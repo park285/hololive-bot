@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 mod commands;
 mod error;
 mod identity;
+mod images;
 mod inbox;
 mod ledger;
 mod nonce;
@@ -24,6 +25,7 @@ pub use commands::{
 };
 pub use error::{Error, Invalid, Operation, StorePathError};
 pub use identity::{MESSAGE_IDENTITY_PREFIX, message_identity};
+pub use images::{ImageDigest, ImageType, OfficialImageRepository, PublishedImage, StoredImage};
 pub use inbox::{
     InboxClaim, InboxFailure, InboxMessage, InboxReclaim, InboxRelease, InboxReleaseOutcome,
     InboxRepository,
@@ -50,6 +52,9 @@ const JOURNAL_SIZE_LIMIT: i64 = 64 << 20;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_mins(5);
 const MIGRATION_NAME: &str = "0001_bot_plane.sql";
 const MIGRATION_SQL: &str = include_str!("durability/migrations/0001_bot_plane.sql");
+const IMAGES_MIGRATION_NAME: &str = "0002_kakao_official_images.sql";
+const IMAGES_MIGRATION_SQL: &str =
+    include_str!("durability/migrations/0002_kakao_official_images.sql");
 
 type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 
@@ -179,7 +184,10 @@ impl Store {
         let db = Db::open(db_path, store_options())
             .await
             .map_err(|source| Error::store(Operation::OpenStore, source))?;
-        let migrations = [Migration::from_static(MIGRATION_NAME, MIGRATION_SQL)];
+        let migrations = [
+            Migration::from_static(MIGRATION_NAME, MIGRATION_SQL),
+            Migration::from_static(IMAGES_MIGRATION_NAME, IMAGES_MIGRATION_SQL),
+        ];
         if let Err(source) = db.migrate(&migrations).await {
             if let Err(error) = db.close().await {
                 tracing::warn!(%error, "durability: close store after a failed migration");

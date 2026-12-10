@@ -26,6 +26,7 @@
 | Bot durable SQLite (`BOT_DURABLE_STORE_PATH`) | yes | webhook admission·reply outbox·nonce 판정이 실패하고 webhook은 503을 받습니다 |
 | Valkey | yes | cache/config/session/PubSub behavior degrades |
 | Iris | yes | Kakao ingress/reply fails |
+| 카카오톡 공식 봇 API | no (`KAKAO_BOT_TOKEN` 설정 시) | 공식 봇 방의 명령 수신·callback 응답이 멈춥니다. gateway는 1~30초 백오프로 다시 접속합니다 |
 | `alarm-worker` | partial | alarm API and proactive delivery drain depend on alarm-worker |
 
 ## DB unit 재시작 주의
@@ -67,6 +68,8 @@ Bot plane 내구 상태는 r1.2.22부터 `BOT_DURABLE_STORE_PATH`의 SQLite 파�
 | `SERVER_PORT` | bot plane HTTP/H3 port (`30001`) | yes |
 | `HOLOLIVE_HTTP_TRANSPORTS` | enabled transports | yes |
 | `IRIS_*` | Iris URL/certs/tokens | yes |
+| `KAKAO_BOT_TOKEN` | 카카오톡 공식 봇 토큰(`bot.env`). 비어 있으면 공식 봇 gateway를 열지 않고, 형식이 틀리면 시작하지 않습니다. 웹훅을 등록하지 않은 봇이어야 합니다. 동작 계약은 [서비스 문서](../services/hololive-api.md#카카오톡-공식-봇-ingress) | no |
+| `KAKAO_BOT_IMAGE_BASE_URL` | 공식 봇 응답 이미지의 공개 origin(운영 `https://short.holoshi.com`). 경로·query 없는 https origin만 받고 `HOLOLIVE_SHORT_LINK_ADDR`가 필요합니다. 비어 있으면 이미지를 공개하지 않습니다. 켜기 전에 공개·중앙 ingress의 `/i/*`를 적용하고 `scripts/deploy/shortlink-smoke.sh`를 통과해야 합니다([계약](../contracts/kakao-official-images.md)) | no |
 | `STACK_WORKER_PROFILE_FILE` | strict `hololive/api` profile for `bot_webhook_inbox`, `bot_reply_outbox`, `source_observation` | yes |
 | `BOT_DURABLE_STORE_PATH` | bot plane inbox·outbox·명령 기록·webhook nonce를 담는 SQLite 파일의 절대 경로. 상위 디렉터리는 실행 uid 소유 `0700`이어야 하고, `<path>.lock` 배타 잠금으로 한 프로세스만 소유합니다. 중앙 Quadlet 값은 `/app/bot-durable/bot-durable.db`(호스트 `/opt/hololive-bot/compose/bot-durable/`). 이 디렉터리는 `hololive-api`에만 마운트하며, `current/data`를 함께 쓰는 collector·alarm-worker는 읽거나 쓸 수 없습니다. 배포 동기화는 `current` 밖에 있는 이 디렉터리를 지우거나 백업 사본에 넣지 않습니다 | yes |
 | `PHOTO_SYNC_ENABLED=true` | admin plane `members.photo` Holodex PhotoSync | yes |

@@ -10,6 +10,7 @@
 
 - `alarm.md` - alarm HTTP API and PostgreSQL alarm dispatch outbox
 - `shortlink.md` - fixed-target YouTube short-link route, scraper rejection, and grouped message rendering contract
+- `kakao-official-images.md` - content-addressed image route that KakaoTalk official bot replies reference
 - `settings.md` - admin settings API and alarm advance apply path
 - `admin-api.md` - admin plane `/api/holo/*` producer contract, OpenAPI source, and console generated-copy path
 - `iris-boundary.md` - Iris external boundary

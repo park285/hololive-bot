@@ -8,9 +8,9 @@ use tokio_util::sync::CancellationToken;
 use workercontract::AttemptOutcome;
 
 use super::{
-    BOT_COMMAND_STALE_AFTER, CommandExecutionStatus, CommandOutcome, DurableState, InboxClaim,
-    InboxFailure, InboxRelease, InboxReleaseOutcome, MessageProcessor, OwnershipReason,
-    ReplyDeliveryClient, decode_stored_webhook, random_token,
+    BOT_COMMAND_STALE_AFTER, CommandExecutionStatus, CommandOutcome, DurableState, Inbound,
+    InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome, MessageProcessor, OwnershipReason,
+    ReplyDeliveryClient, decode_stored_message, random_token,
 };
 use crate::bot::durability::Error as DurabilityError;
 use crate::bot::orchestration::ProcessError;
@@ -92,7 +92,7 @@ where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
-    let message = match decode_stored_webhook(&claim.payload) {
+    let message = match decode_stored_message(&claim.message_id, &claim.payload) {
         Ok(message) => message,
         Err(error) => {
             let reason = "stored webhook payload is not decodable";
@@ -127,7 +127,7 @@ async fn execute_with_heartbeat<B, I>(
     state: &Arc<DurableState<B, I>>,
     shutdown: &CancellationToken,
     lease: &ClaimLease<'_>,
-    message: &iris_client::webhook::Message,
+    message: &Inbound,
 ) -> ExecOutcome
 where
     B: MessageProcessor + 'static,
@@ -171,11 +171,11 @@ where
 
 async fn run_bot_command<B: MessageProcessor>(
     bot: &B,
-    message: &iris_client::webhook::Message,
+    message: &Inbound,
     timeout: Duration,
     cancel: &CancellationToken,
 ) -> ExecOutcome {
-    let run = tokio::time::timeout(timeout, bot.process_message(message));
+    let run = tokio::time::timeout(timeout, bot.process(message));
     tokio::select! {
         biased;
         () = cancel.cancelled() => ExecOutcome::Canceled,
