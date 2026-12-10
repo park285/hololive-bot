@@ -29,7 +29,13 @@ pub struct TextFile<'a> {
 pub struct ListReply {
     pub title: String,
     pub entries: Vec<ListEntry>,
-    pub more_path: Option<&'static str>,
+    pub more_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListSpace {
+    pub capacity: usize,
+    pub more_path: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +128,13 @@ impl<'a, R: ReplySink> DispatchContext<'a, R> {
 
     pub fn list_capacity(&self) -> usize {
         self.reply.list_capacity()
+    }
+
+    pub fn list_space(&self, more_path: Option<String>) -> ListSpace {
+        ListSpace {
+            capacity: self.list_capacity(),
+            more_path,
+        }
     }
 
     pub async fn send_list_or<F: Future<Output = String>>(

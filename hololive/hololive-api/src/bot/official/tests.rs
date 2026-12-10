@@ -245,7 +245,7 @@ fn seven_entry_list(more_path: Option<&'static str>) -> ListReply {
                 link: format!("https://youtube.com/watch?v=v{index}"),
             })
             .collect(),
-        more_path,
+        more_path: more_path.map(str::to_owned),
     }
 }
 

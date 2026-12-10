@@ -3,14 +3,18 @@ use std::sync::atomic::AtomicBool;
 
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
+use hololive_shared::holodex;
 use hololive_shared::httpserver::{Bound, Extra, Metrics, Router, RuntimeRoutes, Trust};
 use hololive_shared::postgres::Pool;
 use hololive_shared::valkey::Valkey;
 use http::request::Parts;
 
+use super::streampage::StreamPages;
 use super::webhook::{self, WebhookHandler};
-use super::{imagehost, livepage, shortlink};
+use super::{imagehost, shortlink};
 use crate::bot::durability::{OfficialImageRepository, Store};
+use crate::bot::matcher::Matcher;
+use crate::bot::orchestration::Shared;
 use crate::bot::{collabmembers, livequery};
 use crate::config::BotPlaneConfig;
 use crate::officialidentity::Directory;
@@ -20,12 +24,16 @@ pub struct ServerInputs {
     pub config: BotPlaneConfig,
     pub pool: Pool,
     pub valkey: Valkey,
+    pub holodex: Arc<holodex::Provider>,
     pub durable: Store,
     pub images: Option<OfficialImageRepository>,
     pub health: Arc<Health>,
     pub webhook: Arc<WebhookHandler>,
     pub closing: Arc<AtomicBool>,
 }
+
+type ProdStreamPages =
+    StreamPages<livequery::Repository, Shared<holodex::Provider>, collabmembers::Reader, Matcher>;
 
 pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Failure> {
     let probe = Probe::with_checks(
@@ -62,8 +70,7 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
         let public: Extra = match inputs.images.clone() {
             Some(images) => {
                 let image_route = imagehost::extra(images, Arc::clone(&inputs.closing));
-                let page_route =
-                    livepage::extra(live_page(&inputs.pool), Arc::clone(&inputs.closing));
+                let page_route = stream_pages(inputs).route(Arc::clone(&inputs.closing));
                 Arc::new(move |parts: &Parts| {
                     shortlink_route(parts)
                         .or_else(|| image_route(parts))
@@ -78,11 +85,14 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
         .context("bind bot HTTP servers")
 }
 
-fn live_page(pool: &Pool) -> Arc<livepage::LivePage<livequery::Repository, collabmembers::Reader>> {
-    Arc::new(livepage::LivePage::new(
-        livequery::Repository::new(pool.clone()),
-        collabmembers::Reader::new(pool.clone(), Arc::new(Directory::new(pool.clone()))),
-    ))
+fn stream_pages(inputs: &ServerInputs) -> ProdStreamPages {
+    let directory = Arc::new(Directory::new(inputs.pool.clone()));
+    StreamPages::new(
+        livequery::Repository::new(inputs.pool.clone()),
+        Shared(Arc::clone(&inputs.holodex)),
+        collabmembers::Reader::new(inputs.pool.clone(), Arc::clone(&directory)),
+        Matcher::new(directory),
+    )
 }
 
 fn durable_store_check(store: Store) -> Check {

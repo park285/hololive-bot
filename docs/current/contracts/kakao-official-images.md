@@ -46,7 +46,7 @@
 
 ## Ingress
 
-`short.holoshi.com`의 공개 Nginx(meta `deploy/holoshi-nginx/host/nginx.conf`)와 중앙 `admin-dashboard-ingress`(`deploy/nginx/admin-dashboard-ingress.conf.template`, `30192`)는 `^/i/[0-9a-f]{64}\.(?:png|jpg|gif|webp)$`만 `hololive-api` short-link listener(`30101`)로 넘깁니다. 배포 확인은 `SHORTLINK_SMOKE_OFFICIAL_IMAGES=true scripts/deploy/shortlink-smoke.sh`의 `image` 단계가 세 hop 모두 hololive-api의 `404`(`Cache-Control: no-store`)를 받는지와, 같은 조건에서 `/live`가 `200`(`text/html; charset=utf-8`)인지로 봅니다. Nginx 적용과 reload는 별도 승인 작업입니다.
+`short.holoshi.com`의 공개 Nginx(meta `deploy/holoshi-nginx/host/nginx.conf`)와 중앙 `admin-dashboard-ingress`(`deploy/nginx/admin-dashboard-ingress.conf.template`, `30192`)는 `^/i/[0-9a-f]{64}\.(?:png|jpg|gif|webp)$`와 `더보기` 페이지 `^/(?:live|upcoming|schedule)$`만 `hololive-api` short-link listener(`30101`)로 넘깁니다. 배포 확인은 `SHORTLINK_SMOKE_OFFICIAL_IMAGES=true scripts/deploy/shortlink-smoke.sh`의 `image` 단계가 세 hop 모두 hololive-api의 `404`(`Cache-Control: no-store`)를 받는지와, 같은 조건에서 `/live`·`/upcoming`이 `200`(`text/html; charset=utf-8`)인지로 봅니다. Nginx 적용과 reload는 별도 승인 작업입니다.
 
 ## Tests
 

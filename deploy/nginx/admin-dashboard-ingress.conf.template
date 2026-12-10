@@ -91,7 +91,7 @@ http {
             proxy_send_timeout 10s;
         }
 
-        location = /live {
+        location ~ "^/(?:live|upcoming|schedule)$" {
             limit_req zone=shortlink_requests burst=40 nodelay;
             limit_conn shortlink_connections 32;
             proxy_pass http://127.0.0.1:30101;

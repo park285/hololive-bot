@@ -1,9 +1,9 @@
 pub mod durable;
 pub mod imagehost;
-pub mod livepage;
 pub mod metrics;
 pub mod server;
 pub mod shortlink;
+pub mod streampage;
 #[cfg(test)]
 mod tests;
 pub mod webhook;
@@ -76,6 +76,7 @@ pub struct BotPlane {
     config: BotPlaneConfig,
     pool: Pool,
     valkey: Arc<Valkey>,
+    holodex: Arc<holodex::Provider>,
     health: Arc<Health>,
     iris_client: Arc<IrisClient>,
     bot: Arc<ProdBot>,
@@ -164,6 +165,7 @@ impl BotPlane {
                 config: self.config.clone(),
                 pool: self.pool.clone(),
                 valkey: Arc::clone(&self.valkey).as_ref().clone(),
+                holodex: Arc::clone(&self.holodex),
                 durable: self.durable_store.clone(),
                 images: self.image_store.clone().map(OfficialImageRepository::new),
                 health: Arc::clone(&self.health),
@@ -323,6 +325,7 @@ fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
         config: input.config.clone(),
         pool: input.deps.pool,
         valkey: input.deps.valkey,
+        holodex: input.deps.holodex,
         health: input.deps.health,
         iris_client: input.iris_client,
         bot: input.bot,

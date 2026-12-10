@@ -287,8 +287,9 @@ async fn upcoming_lists_the_earliest_streams_up_to_the_sink_capacity() {
         assert_eq!(reply.messages(), Vec::<String>::new());
         if capacity == 1 {
             let lists = reply.lists();
-            assert_eq!(lists[0].title, "예정 방송 1/2개 · 24시간 이내");
+            assert_eq!(lists[0].title, "예정 방송 2개 · 24시간 이내");
             assert_eq!(lists[0].entries.len(), 1);
+            assert_eq!(lists[0].more_path.as_deref(), Some("/upcoming"));
             continue;
         }
         let lists = reply.lists();
@@ -305,4 +306,53 @@ async fn upcoming_lists_the_earliest_streams_up_to_the_sink_capacity() {
         );
         assert_eq!(list.entries[1].title, "Unknown Talent");
     }
+}
+
+#[tokio::test]
+async fn upcoming_cards_stop_at_five_and_link_the_matching_page() {
+    let (_db, formatter) = test_formatter().await;
+    let provider = FakeStreams {
+        upcoming: Ok((0..7)
+            .map(|index| stream(&format!("v{index}"), "UC1", "Usada Pekora", index + 1))
+            .chain([stream("x1", "UC2", "Unknown Talent", 2)])
+            .collect()),
+    };
+    let handler = UpcomingHandler::new(
+        provider,
+        FakeCollabs::default(),
+        FakeLookup::new(vec![pekora()]),
+    );
+    let command_ctx = cmd("room-up-more");
+    let reply = FakeReply::with_lists(15);
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    handler
+        .execute(&ctx, &Upcoming::default())
+        .await
+        .expect("all");
+    handler
+        .execute(
+            &ctx,
+            &Upcoming {
+                member: "페코라".to_owned(),
+                ..Upcoming::default()
+            },
+        )
+        .await
+        .expect("member");
+
+    let lists = reply.lists();
+    let [all, member] = lists.as_slice() else {
+        panic!("expected two lists, got {lists:?}");
+    };
+    assert_eq!(all.title, "예정 방송 8개 · 24시간 이내");
+    assert_eq!(all.entries.len(), 5);
+    assert_eq!(all.more_path.as_deref(), Some("/upcoming"));
+    assert_eq!(member.title, "예정 방송 7개 · 24시간 이내");
+    assert_eq!(member.entries.len(), 5);
+    assert_eq!(member.more_path.as_deref(), Some("/upcoming?ch=UC1"));
 }

@@ -184,6 +184,7 @@ impl ReplySink for ReplyBuffer {
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         let more = list
             .more_path
+            .as_deref()
             .zip(self.images.as_deref())
             .map(|(path, host)| host.page_url(path));
         let pushed = self

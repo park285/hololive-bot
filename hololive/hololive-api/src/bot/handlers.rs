@@ -18,7 +18,7 @@ pub mod schedule_poster_notice;
 pub mod schedule_poster_text;
 pub mod stream_map;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod upcoming;
 
 pub use alarm::AlarmHandler;
@@ -43,7 +43,7 @@ pub use ports::{
     SchedulePosterReader, StaticHelpImages, StreamProvider, ThumbnailDownloader,
 };
 pub use reply::{
-    DispatchContext, ImageOptions, ListEntry, ListReply, MAX_MESSAGE_CHARS, ReplySink,
+    DispatchContext, ImageOptions, ListEntry, ListReply, ListSpace, MAX_MESSAGE_CHARS, ReplySink,
     ScopedReplySink, TextFile, send_error,
 };
 pub use schedule::ScheduleHandler;

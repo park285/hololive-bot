@@ -322,8 +322,46 @@ async fn member_schedule_is_a_list_with_times_as_titles_for_list_sinks() {
         panic!("expected one list, got {lists:?}");
     };
     assert_eq!(list.title, "페코라 일정 2개");
+    assert_eq!(list.more_path, None);
     let first = &list.entries[0];
     assert_ne!(first.title, "");
     assert_eq!(first.description, "Stream s1");
     assert_eq!(first.image_url, "https://i.ytimg.com/vi/s1/mqdefault.jpg");
+}
+
+#[tokio::test]
+async fn member_schedule_shows_five_and_links_the_full_schedule() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::with_lists(15);
+    let command_ctx = super::cmd("room-sch-more");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut streams = FakeScheduleStreams::default();
+    streams.by_channel.insert(
+        "UC1".to_owned(),
+        Ok((0..7)
+            .map(|index| scheduled(&format!("s{index}"), "UC1"))
+            .collect()),
+    );
+    let command = Schedule {
+        member: "페코라".to_owned(),
+        days: 3,
+        raw_command: String::new(),
+    };
+    ScheduleHandler::new(streams, FakeCollabs::default(), group_lookup())
+        .execute(&ctx, &command)
+        .await
+        .expect("schedule");
+
+    let lists = reply.lists();
+    let [list] = lists.as_slice() else {
+        panic!("expected one list, got {lists:?}");
+    };
+    assert_eq!(list.title, "페코라 일정 7개");
+    assert_eq!(list.entries.len(), 5);
+    assert_eq!(list.more_path.as_deref(), Some("/schedule?ch=UC1&days=3"));
 }

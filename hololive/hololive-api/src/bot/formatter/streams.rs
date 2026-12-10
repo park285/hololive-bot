@@ -7,7 +7,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::text;
 use super::{Reply, count};
-use crate::bot::handlers::{ListEntry, ListReply};
+use crate::bot::handlers::{ListEntry, ListReply, ListSpace};
 use crate::bot::livequery::{Snapshot, Status};
 use crate::officialidentity;
 use crate::templateview;
@@ -18,12 +18,24 @@ const HOLOLIVE_ORG: &str = "Hololive";
 const WATCH_URL: &str = "https://youtube.com/watch?v=";
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
 pub const LIVE_PAGE_PATH: &str = "/live";
-const LIVE_LIST_LIMIT: usize = 5;
+pub const UPCOMING_PAGE_PATH: &str = "/upcoming";
+pub const SCHEDULE_PAGE_PATH: &str = "/schedule";
+pub const PAGE_CHANNEL_PARAM: &str = "ch";
+pub const PAGE_DAYS_PARAM: &str = "days";
+pub const MAX_PAGE_CHANNELS: usize = 16;
+const MAX_PAGE_CHANNEL_ID_LEN: usize = 64;
+const LIST_LIMIT: usize = 5;
 const LIVE_LIST_TITLE: &str = "방송 중";
 const UPCOMING_LIST_TITLE: &str = "예정 방송";
 const SCHEDULE_LIST_TITLE: &str = "일정";
 const LIVE_UNAVAILABLE: &str = "현재 방송 상태를 확인할 수 없습니다.";
 const LIVE_TRUNCATED: &str = "표시 한도를 초과한 방송이 있습니다.";
+const LIVE_PAGE_HEADING: &str = "지금 방송 중";
+const NO_LIVE: &str = "현재 방송 중인 멤버가 없습니다.";
+const NO_UPCOMING: &str = "예정된 방송이 없습니다.";
+const NO_SCHEDULE: &str = "예정된 일정이 없습니다.";
+const TIME_UNKNOWN: &str = "시간 미정";
+const STARTING_SOON: &str = "곧 시작";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stream {
@@ -273,15 +285,15 @@ impl Reply<'_> {
         self,
         streams: &[Stream],
         hours: i64,
-        capacity: usize,
+        space: ListSpace,
     ) -> Option<ListReply> {
-        let shown = &streams[..streams.len().min(capacity)];
-        fits_list(streams.len(), capacity).then(|| ListReply {
+        let shown = list_window(streams, space.capacity);
+        fits_list(streams.len(), space.capacity).then(|| ListReply {
             title: format!(
                 "{UPCOMING_LIST_TITLE} {}개 · {hours}시간 이내",
-                shown_count(shown.len(), streams.len(), false)
+                streams.len()
             ),
-            more_path: None,
+            more_path: space.more_path.filter(|_| shown.len() < streams.len()),
             entries: shown
                 .iter()
                 .map(|stream| list_entry(stream, stream_name(stream), self.time_info(stream)))
@@ -293,15 +305,12 @@ impl Reply<'_> {
         self,
         channel_name: &str,
         streams: &[Stream],
-        capacity: usize,
+        space: ListSpace,
     ) -> Option<ListReply> {
-        let shown = &streams[..streams.len().min(capacity)];
-        fits_list(streams.len(), capacity).then(|| ListReply {
-            title: format!(
-                "{channel_name} {SCHEDULE_LIST_TITLE} {}개",
-                shown_count(shown.len(), streams.len(), false)
-            ),
-            more_path: None,
+        let shown = list_window(streams, space.capacity);
+        fits_list(streams.len(), space.capacity).then(|| ListReply {
+            title: format!("{channel_name} {SCHEDULE_LIST_TITLE} {}개", streams.len()),
+            more_path: space.more_path.filter(|_| shown.len() < streams.len()),
             entries: shown
                 .iter()
                 .map(|stream| {
@@ -326,16 +335,14 @@ pub fn live_list<S: BuildHasher>(
         return None;
     }
     let streams = live_streams(snapshot, collab_members);
-    let shown = &streams[..streams.len().min(capacity.min(LIVE_LIST_LIMIT))];
-    let count = shown_count(
-        channel_count(shown),
-        channel_count(&streams),
-        snapshot.truncated,
-    );
+    let shown = list_window(&streams, capacity);
     let more = shown.len() < streams.len() || snapshot.truncated;
     Some(ListReply {
-        title: format!("{LIVE_LIST_TITLE} {count}명"),
-        more_path: more.then_some(LIVE_PAGE_PATH),
+        title: format!(
+            "{LIVE_LIST_TITLE} {}명",
+            member_count(&streams, snapshot.truncated)
+        ),
+        more_path: more.then(|| LIVE_PAGE_PATH.to_owned()),
         entries: shown
             .iter()
             .map(|stream| {
@@ -349,17 +356,51 @@ pub fn live_list<S: BuildHasher>(
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LivePageView {
-    pub members: String,
-    pub updated_at: String,
-    pub rows: Vec<LiveRow>,
+pub fn is_page_channel_id(id: &str) -> bool {
+    (1..=MAX_PAGE_CHANNEL_ID_LEN).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
+pub fn upcoming_page_path(channel_ids: &[String]) -> Option<String> {
+    if channel_ids.len() > MAX_PAGE_CHANNELS || !channel_ids.iter().all(|id| is_page_channel_id(id))
+    {
+        return None;
+    }
+    let mut path = UPCOMING_PAGE_PATH.to_owned();
+    for (index, id) in channel_ids.iter().enumerate() {
+        path.push(if index == 0 { '?' } else { '&' });
+        path.push_str(PAGE_CHANNEL_PARAM);
+        path.push('=');
+        path.push_str(id);
+    }
+    Some(path)
+}
+
+pub fn schedule_page_path(channel_id: &str, days: i64) -> Option<String> {
+    is_page_channel_id(channel_id).then(|| {
+        format!("{SCHEDULE_PAGE_PATH}?{PAGE_CHANNEL_PARAM}={channel_id}&{PAGE_DAYS_PARAM}={days}")
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LiveRow {
+pub struct StreamPageView {
+    pub heading: String,
+    pub count: String,
+    pub unit: &'static str,
+    pub live: bool,
+    pub empty: &'static str,
+    pub updated_at: String,
+    pub rows: Vec<StreamRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamRow {
     pub name: String,
-    pub elapsed: String,
+    pub live: bool,
+    pub when: String,
+    pub note: String,
     pub collabs: String,
     pub title: String,
     pub thumbnail: String,
@@ -369,27 +410,95 @@ pub struct LiveRow {
 pub fn live_page<S: BuildHasher>(
     snapshot: &Snapshot,
     collab_members: &HashMap<String, Vec<String>, S>,
-) -> LivePageView {
+) -> StreamPageView {
     let streams = live_streams(snapshot, collab_members);
-    let members = channel_count(&streams);
-    LivePageView {
-        members: if snapshot.truncated {
-            format!("{members}+")
+    StreamPageView {
+        heading: LIVE_PAGE_HEADING.to_owned(),
+        count: member_count(&streams, snapshot.truncated),
+        unit: "명",
+        live: true,
+        empty: if snapshot.status == Status::Complete {
+            NO_LIVE
         } else {
-            members.to_string()
+            LIVE_UNAVAILABLE
         },
         updated_at: text::clock(snapshot.as_of),
-        rows: streams
-            .iter()
-            .map(|stream| LiveRow {
+        rows: page_rows(&streams, snapshot.as_of),
+    }
+}
+
+pub fn upcoming_page(
+    subject: &str,
+    streams: &[Stream],
+    hours: i64,
+    now: OffsetDateTime,
+) -> StreamPageView {
+    let span = format!("{hours}시간 내 {UPCOMING_LIST_TITLE}");
+    StreamPageView {
+        heading: if subject.is_empty() {
+            span
+        } else {
+            format!("{subject} {span}")
+        },
+        count: streams.len().to_string(),
+        unit: "개",
+        live: false,
+        empty: NO_UPCOMING,
+        updated_at: text::clock(now),
+        rows: page_rows(streams, now),
+    }
+}
+
+pub fn schedule_page(
+    subject: &str,
+    streams: &[Stream],
+    days: i64,
+    now: OffsetDateTime,
+) -> StreamPageView {
+    StreamPageView {
+        heading: format!("{subject} {days}일 {SCHEDULE_LIST_TITLE}"),
+        count: streams.len().to_string(),
+        unit: "개",
+        live: false,
+        empty: NO_SCHEDULE,
+        updated_at: text::clock(now),
+        rows: page_rows(streams, now),
+    }
+}
+
+fn page_rows(streams: &[Stream], now: OffsetDateTime) -> Vec<StreamRow> {
+    streams
+        .iter()
+        .map(|stream| {
+            let (when, note) = if stream.is_live {
+                (live_elapsed(stream.start_actual, now), String::new())
+            } else {
+                stream.start_scheduled.map_or_else(
+                    || (TIME_UNKNOWN.to_owned(), String::new()),
+                    |at| (text::month_day_time(at), starts_in(at, now)),
+                )
+            };
+            StreamRow {
                 name: stream_name(stream),
-                elapsed: live_elapsed(stream.start_actual, snapshot.as_of),
+                live: stream.is_live,
+                when,
+                note,
                 collabs: stream.collab_members(),
                 title: truncate_title(&without_brackets(&stream.title)),
                 thumbnail: thumbnail_url(stream),
                 link: stream.url(),
-            })
-            .collect(),
+            }
+        })
+        .collect()
+}
+
+fn starts_in(at: OffsetDateTime, now: OffsetDateTime) -> String {
+    if at <= now {
+        String::new()
+    } else if at - now < Duration::MINUTE {
+        STARTING_SOON.to_owned()
+    } else {
+        format!("{} 후 시작", text::duration(at - now))
     }
 }
 
@@ -397,21 +506,21 @@ fn thumbnail_url(stream: &Stream) -> String {
     format!("{THUMBNAIL_URL}{}/mqdefault.jpg", stream.id)
 }
 
-fn channel_count(streams: &[Stream]) -> usize {
-    streams
+fn member_count(streams: &[Stream], truncated: bool) -> String {
+    let members = streams
         .iter()
         .map(|stream| stream.channel_id.as_str())
         .collect::<std::collections::HashSet<_>>()
-        .len()
+        .len();
+    if truncated {
+        format!("{members}+")
+    } else {
+        members.to_string()
+    }
 }
 
-fn shown_count(shown: usize, total: usize, more: bool) -> String {
-    let more = if more { "+" } else { "" };
-    if shown == total && more.is_empty() {
-        total.to_string()
-    } else {
-        format!("{shown}/{total}{more}")
-    }
+fn list_window(streams: &[Stream], capacity: usize) -> &[Stream] {
+    &streams[..streams.len().min(capacity.min(LIST_LIMIT))]
 }
 
 const fn fits_list(len: usize, capacity: usize) -> bool {

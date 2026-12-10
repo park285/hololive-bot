@@ -99,7 +99,8 @@ check_hop() {
     probe "${hop}" invalid "${origin}" /l/invalid 404
     if [[ "${SHORTLINK_SMOKE_OFFICIAL_IMAGES:-false}" == "true" ]]; then
         probe_image_route "${hop}" "${origin}"
-        probe_live_page "${hop}" "${origin}"
+        probe_page "${hop}" "${origin}" live
+        probe_page "${hop}" "${origin}" upcoming
     fi
 }
 
@@ -121,21 +122,22 @@ probe_image_route() {
     echo "[PASS] ${hop}/image: ${status} from hololive-api"
 }
 
-probe_live_page() {
+probe_page() {
     local hop="$1"
     local origin="$2"
-    local headers="${tmp_dir}/${hop}-live.headers"
+    local page="$3"
+    local headers="${tmp_dir}/${hop}-${page}.headers"
     local status
     if ! status="$(curl --silent --show-error --output /dev/null --dump-header "${headers}" \
-        --connect-timeout 5 --max-time 10 --write-out '%{http_code}' "${origin%/}/live")"; then
-        fail "${hop}/live: request failed"
+        --connect-timeout 5 --max-time 10 --write-out '%{http_code}' "${origin%/}/${page}")"; then
+        fail "${hop}/${page}: request failed"
     fi
-    [[ "${status}" == "200" ]] || fail "${hop}/live: status ${status}, expected 200"
+    [[ "${status}" == "200" ]] || fail "${hop}/${page}: status ${status}, expected 200"
     local content_type
     content_type="$(header_value Content-Type "${headers}")"
     [[ "${content_type}" == "text/html; charset=utf-8" ]] \
-        || fail "${hop}/live: Content-Type ${content_type:-<missing>}, expected the hololive-api live page"
-    echo "[PASS] ${hop}/live: ${status} from hololive-api"
+        || fail "${hop}/${page}: Content-Type ${content_type:-<missing>}, expected the hololive-api stream page"
+    echo "[PASS] ${hop}/${page}: ${status} from hololive-api"
 }
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"

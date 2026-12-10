@@ -198,9 +198,9 @@ async fn live_lists_the_first_streams_up_to_the_sink_capacity() {
 
     let lists = reply.lists();
     assert_eq!(lists.len(), 2);
-    assert_eq!(lists[1].title, "방송 중 2/3명");
+    assert_eq!(lists[1].title, "방송 중 3명");
     assert_eq!(lists[1].entries.len(), 2);
-    assert_eq!(lists[1].more_path, Some("/live"));
+    assert_eq!(lists[1].more_path.as_deref(), Some("/live"));
     assert_eq!(lists[0].more_path, None);
     let list = &lists[0];
     assert_eq!(list.title, "방송 중 2명");
@@ -326,9 +326,9 @@ async fn live_shows_one_card_of_five_and_links_the_rest() {
     let [list] = lists.as_slice() else {
         panic!("expected one list, got {lists:?}");
     };
-    assert_eq!(list.title, "방송 중 5/7명");
+    assert_eq!(list.title, "방송 중 7명");
     assert_eq!(list.entries.len(), 5);
-    assert_eq!(list.more_path, Some("/live"));
+    assert_eq!(list.more_path.as_deref(), Some("/live"));
 }
 
 #[tokio::test]
