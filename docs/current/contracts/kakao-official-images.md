@@ -55,6 +55,6 @@
 - Route: `hosted_images_are_served_to_the_kakao_scraper_by_digest_and_type` (`hololive/hololive-api/src/bot/runtime/tests/official_images.rs`)
 - 실행: `cargo test -p hololive-api --lib -- bot::official bot::runtime::tests::official_images`
 
-## 확인하지 못한 것
+## 실서버 확인
 
-카카오가 이 URL을 실제로 스크랩하는지, 빈 제목·설명의 `basicCard` carousel을 받아들이는지는 실서버에서 확인하지 않았습니다.
+2026-12-10 r1.2.61 그룹채팅 시험(`라이브`·`스케쥴` 포함 멘션 10건)에서 응답 10건이 모두 `handoff_completed`로 끝났습니다. 그중 JPEG 3장을 저장했고, 카카오 스크래퍼(`facebookexternalhit/1.1;kakaotalk-scrap/1.0`)가 응답과 같은 초에 장마다 한 번씩 `/i/<sha256>.jpg`를 받아 갔습니다(`200`). 빈 제목·설명의 `basicCard` carousel(채널채팅)은 아직 확인하지 않았습니다.
