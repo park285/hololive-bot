@@ -79,7 +79,7 @@ native_same_window_baseline() {
     paths="$(native_window_prop "$n" DropInPaths)"
     read -r -a drops <<< "$paths"
     for drop in "${drops[@]}"; do
-      native_window_barrier_body "$n" permanent | sudo -n cmp -s - "$drop" || { echo "baseline: drop-in does not match permanent policy: $drop" >&2; return 1; }
+      native_window_kept_dropin_matches "$n" "$drop" || { echo "baseline: drop-in does not match permanent or vault gate policy: $drop" >&2; return 1; }
     done
   done
   sudo -n test ! -L "$old_target/rollback-contract" || { echo "baseline: rollback-contract is a symlink: $old_target/rollback-contract" >&2; return 1; }
