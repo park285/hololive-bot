@@ -91,15 +91,12 @@ async fn send_live<R: ReplySink>(
     label: &str,
     collabs: &HashMap<String, Vec<String>>,
 ) -> Result<(), HandlerError> {
-    if let Some(list) = ctx
-        .reply()
-        .live_list(snapshot, collabs, ctx.list_capacity())
-    {
-        ctx.send_list(list).await?;
-    } else {
-        let message = ctx.reply().live_query(snapshot, label, collabs).await;
-        ctx.send_message(&message).await?;
-    }
+    let reply = ctx.reply();
+    ctx.send_list_or(
+        reply.live_list(snapshot, collabs, ctx.list_capacity()),
+        || reply.live_query(snapshot, label, collabs),
+    )
+    .await?;
     Ok(())
 }
 

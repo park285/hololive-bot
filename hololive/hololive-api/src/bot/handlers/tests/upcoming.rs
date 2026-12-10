@@ -256,3 +256,52 @@ async fn upcoming_handles_group_member_streams_and_collab_failure() {
         formatter.resolve_error(ErrorKey::UpcomingStreamQueryFailed)
     );
 }
+
+#[tokio::test]
+async fn upcoming_is_a_list_for_list_sinks_and_text_beyond_their_capacity() {
+    let (_db, formatter) = test_formatter().await;
+    let provider = FakeStreams {
+        upcoming: Ok(vec![
+            stream("v1", "UC1", "Usada Pekora", 2),
+            stream("v2", "UC2", "Unknown Talent", 3),
+        ]),
+    };
+    let mut collabs = FakeCollabs::default();
+    collabs
+        .names
+        .insert("v1".to_owned(), vec!["마린".to_owned()]);
+    let handler = UpcomingHandler::new(provider, collabs, FakeLookup::new(vec![pekora()]));
+    let command_ctx = cmd("room-up-list");
+    for capacity in [2, 1] {
+        let reply = FakeReply::with_lists(capacity);
+        let ctx = DispatchContext {
+            cmd: &command_ctx,
+            reply: &reply,
+            formatter: &formatter,
+            now: test_now(),
+        };
+        handler
+            .execute(&ctx, &Upcoming::default())
+            .await
+            .expect("upcoming");
+        if capacity == 1 {
+            assert_eq!(reply.lists(), Vec::new());
+            assert_eq!(reply.messages().len(), 1);
+            continue;
+        }
+        assert_eq!(reply.messages(), Vec::<String>::new());
+        let lists = reply.lists();
+        let [list] = lists.as_slice() else {
+            panic!("expected one list, got {lists:?}");
+        };
+        assert_eq!(list.title, "예정 방송 2개 · 24시간 이내");
+        let first = &list.entries[0];
+        assert_eq!(first.title, "페코라");
+        assert!(
+            first.description.ends_with(" · 콜라보 마린 · Title v1"),
+            "{}",
+            first.description
+        );
+        assert_eq!(list.entries[1].title, "Unknown Talent");
+    }
+}

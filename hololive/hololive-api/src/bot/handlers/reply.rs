@@ -123,8 +123,15 @@ impl<'a, R: ReplySink> DispatchContext<'a, R> {
         self.reply.list_capacity()
     }
 
-    pub async fn send_list(&self, list: ListReply) -> Result<(), SendError> {
-        self.reply.send_list(&self.cmd.room, list).await
+    pub async fn send_list_or<F: Future<Output = String>>(
+        &self,
+        list: Option<ListReply>,
+        text: impl FnOnce() -> F,
+    ) -> Result<(), SendError> {
+        match list {
+            Some(list) => self.reply.send_list(&self.cmd.room, list).await,
+            None => self.send_message(&text().await).await,
+        }
     }
 
     pub fn reply(&self) -> formatter::Reply<'a> {

@@ -17,6 +17,8 @@ const HOLOLIVE_ORG: &str = "Hololive";
 const WATCH_URL: &str = "https://youtube.com/watch?v=";
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
 const LIVE_LIST_TITLE: &str = "방송 중";
+const UPCOMING_LIST_TITLE: &str = "예정 방송";
+const SCHEDULE_LIST_TITLE: &str = "일정";
 const LIVE_UNAVAILABLE: &str = "현재 방송 상태를 확인할 수 없습니다.";
 const LIVE_TRUNCATED: &str = "표시 한도를 초과한 방송이 있습니다.";
 
@@ -283,17 +285,71 @@ impl Reply<'_> {
             title: format!("{LIVE_LIST_TITLE} {members}명"),
             entries: streams
                 .iter()
-                .map(|stream| live_entry(stream, snapshot.as_of))
+                .map(|stream| {
+                    list_entry(
+                        stream,
+                        stream_name(stream),
+                        live_elapsed(stream.start_actual, snapshot.as_of),
+                    )
+                })
+                .collect(),
+        })
+    }
+
+    pub fn upcoming_list(
+        self,
+        streams: &[Stream],
+        hours: i64,
+        capacity: usize,
+    ) -> Option<ListReply> {
+        fits_list(streams.len(), capacity).then(|| ListReply {
+            title: format!(
+                "{UPCOMING_LIST_TITLE} {}개 · {hours}시간 이내",
+                streams.len()
+            ),
+            entries: streams
+                .iter()
+                .map(|stream| list_entry(stream, stream_name(stream), self.time_info(stream)))
+                .collect(),
+        })
+    }
+
+    pub fn schedule_list(
+        self,
+        channel_name: &str,
+        streams: &[Stream],
+        capacity: usize,
+    ) -> Option<ListReply> {
+        fits_list(streams.len(), capacity).then(|| ListReply {
+            title: format!("{channel_name} {SCHEDULE_LIST_TITLE} {}개", streams.len()),
+            entries: streams
+                .iter()
+                .map(|stream| {
+                    let when = if stream.is_live {
+                        LIVE_LIST_TITLE.to_owned()
+                    } else {
+                        self.time_info(stream)
+                    };
+                    list_entry(stream, when, String::new())
+                })
                 .collect(),
         })
     }
 }
 
-fn live_entry(stream: &Stream, as_of: OffsetDateTime) -> ListEntry {
+const fn fits_list(len: usize, capacity: usize) -> bool {
+    len > 0 && len <= capacity
+}
+
+fn stream_name(stream: &Stream) -> String {
     let name = mekparkhost::display_name(&stream.channel_id, &stream.title, &stream.channel_name);
+    text::collapse(&text::without_zero_width(&name))
+}
+
+fn list_entry(stream: &Stream, title: String, lead: String) -> ListEntry {
     let collabs = stream.collab_members();
     let parts = [
-        live_elapsed(stream.start_actual, as_of),
+        lead,
         if collabs.is_empty() {
             collabs
         } else {
@@ -302,7 +358,7 @@ fn live_entry(stream: &Stream, as_of: OffsetDateTime) -> ListEntry {
         truncate_title(&without_brackets(&stream.title)),
     ];
     ListEntry {
-        title: text::collapse(&text::without_zero_width(&name)),
+        title,
         description: parts
             .into_iter()
             .filter(|part| !part.is_empty())

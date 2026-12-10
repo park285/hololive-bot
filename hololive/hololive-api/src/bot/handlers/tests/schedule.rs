@@ -288,3 +288,42 @@ async fn schedule_covers_single_member_empty_group_and_multichunk_group() {
         .expect("single member");
     assert!(reply.messages()[chunk_count].contains("페코라"));
 }
+
+#[tokio::test]
+async fn member_schedule_is_a_list_with_times_as_titles_for_list_sinks() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::with_lists(15);
+    let command_ctx = super::cmd("room-sch-list");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut streams = FakeScheduleStreams::default();
+    let mut titled = scheduled("s1", "UC1");
+    titled.title = "【歌枠】Stream s1".to_owned();
+    streams
+        .by_channel
+        .insert("UC1".to_owned(), Ok(vec![titled, scheduled("s2", "UC1")]));
+    let cmd_one = Schedule {
+        member: "페코라".to_owned(),
+        days: 7,
+        raw_command: String::new(),
+    };
+    ScheduleHandler::new(streams, FakeCollabs::default(), group_lookup())
+        .execute(&ctx, &cmd_one)
+        .await
+        .expect("single member");
+
+    assert_eq!(reply.messages(), Vec::<String>::new());
+    let lists = reply.lists();
+    let [list] = lists.as_slice() else {
+        panic!("expected one list, got {lists:?}");
+    };
+    assert_eq!(list.title, "페코라 일정 2개");
+    let first = &list.entries[0];
+    assert_ne!(first.title, "");
+    assert_eq!(first.description, "Stream s1");
+    assert_eq!(first.image_url, "https://i.ytimg.com/vi/s1/mqdefault.jpg");
+}
