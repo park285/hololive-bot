@@ -258,7 +258,7 @@ async fn upcoming_handles_group_member_streams_and_collab_failure() {
 }
 
 #[tokio::test]
-async fn upcoming_is_a_list_for_list_sinks_and_text_beyond_their_capacity() {
+async fn upcoming_lists_the_earliest_streams_up_to_the_sink_capacity() {
     let (_db, formatter) = test_formatter().await;
     let provider = FakeStreams {
         upcoming: Ok(vec![
@@ -284,12 +284,13 @@ async fn upcoming_is_a_list_for_list_sinks_and_text_beyond_their_capacity() {
             .execute(&ctx, &Upcoming::default())
             .await
             .expect("upcoming");
+        assert_eq!(reply.messages(), Vec::<String>::new());
         if capacity == 1 {
-            assert_eq!(reply.lists(), Vec::new());
-            assert_eq!(reply.messages().len(), 1);
+            let lists = reply.lists();
+            assert_eq!(lists[0].title, "예정 방송 1/2개 · 24시간 이내");
+            assert_eq!(lists[0].entries.len(), 1);
             continue;
         }
-        assert_eq!(reply.messages(), Vec::<String>::new());
         let lists = reply.lists();
         let [list] = lists.as_slice() else {
             panic!("expected one list, got {lists:?}");

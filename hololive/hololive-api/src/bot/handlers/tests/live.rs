@@ -170,7 +170,7 @@ fn live_item(index: usize) -> Item {
 }
 
 #[tokio::test]
-async fn live_sends_a_list_to_sinks_with_list_capacity_and_text_beyond_it() {
+async fn live_lists_the_first_streams_up_to_the_sink_capacity() {
     let (_db, formatter) = test_formatter().await;
     let mut collabs = FakeCollabs::default();
     collabs
@@ -197,7 +197,9 @@ async fn live_sends_a_list_to_sinks_with_list_capacity_and_text_beyond_it() {
     }
 
     let lists = reply.lists();
-    assert_eq!(lists.len(), 1);
+    assert_eq!(lists.len(), 2);
+    assert_eq!(lists[1].title, "방송 중 2/3명");
+    assert_eq!(lists[1].entries.len(), 2);
     let list = &lists[0];
     assert_eq!(list.title, "방송 중 2명");
     assert_eq!(list.entries.len(), 2);
@@ -210,8 +212,7 @@ async fn live_sends_a_list_to_sinks_with_list_capacity_and_text_beyond_it() {
         first.image_url,
         "https://i.ytimg.com/vi/vid00000000/mqdefault.jpg"
     );
-    assert_eq!(reply.messages().len(), 1);
-    assert!(reply.messages()[0].contains("멤버2"));
+    assert_eq!(reply.messages(), Vec::<String>::new());
 }
 
 #[tokio::test]

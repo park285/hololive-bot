@@ -272,18 +272,19 @@ impl Reply<'_> {
         collab_members: &HashMap<String, Vec<String>>,
         capacity: usize,
     ) -> Option<ListReply> {
-        if snapshot.items.is_empty() || snapshot.truncated || snapshot.items.len() > capacity {
+        if !fits_list(snapshot.items.len(), capacity) {
             return None;
         }
         let streams = live_streams(snapshot, collab_members);
-        let members = streams
-            .iter()
-            .map(|stream| stream.channel_id.as_str())
-            .collect::<std::collections::HashSet<_>>()
-            .len();
+        let shown = &streams[..streams.len().min(capacity)];
+        let count = shown_count(
+            channel_count(shown),
+            channel_count(&streams),
+            snapshot.truncated,
+        );
         Some(ListReply {
-            title: format!("{LIVE_LIST_TITLE} {members}명"),
-            entries: streams
+            title: format!("{LIVE_LIST_TITLE} {count}명"),
+            entries: shown
                 .iter()
                 .map(|stream| {
                     list_entry(
@@ -302,12 +303,13 @@ impl Reply<'_> {
         hours: i64,
         capacity: usize,
     ) -> Option<ListReply> {
+        let shown = &streams[..streams.len().min(capacity)];
         fits_list(streams.len(), capacity).then(|| ListReply {
             title: format!(
                 "{UPCOMING_LIST_TITLE} {}개 · {hours}시간 이내",
-                streams.len()
+                shown_count(shown.len(), streams.len(), false)
             ),
-            entries: streams
+            entries: shown
                 .iter()
                 .map(|stream| list_entry(stream, stream_name(stream), self.time_info(stream)))
                 .collect(),
@@ -320,9 +322,13 @@ impl Reply<'_> {
         streams: &[Stream],
         capacity: usize,
     ) -> Option<ListReply> {
+        let shown = &streams[..streams.len().min(capacity)];
         fits_list(streams.len(), capacity).then(|| ListReply {
-            title: format!("{channel_name} {SCHEDULE_LIST_TITLE} {}개", streams.len()),
-            entries: streams
+            title: format!(
+                "{channel_name} {SCHEDULE_LIST_TITLE} {}개",
+                shown_count(shown.len(), streams.len(), false)
+            ),
+            entries: shown
                 .iter()
                 .map(|stream| {
                     let when = if stream.is_live {
@@ -337,8 +343,25 @@ impl Reply<'_> {
     }
 }
 
+fn channel_count(streams: &[Stream]) -> usize {
+    streams
+        .iter()
+        .map(|stream| stream.channel_id.as_str())
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+}
+
+fn shown_count(shown: usize, total: usize, more: bool) -> String {
+    let more = if more { "+" } else { "" };
+    if shown == total && more.is_empty() {
+        total.to_string()
+    } else {
+        format!("{shown}/{total}{more}")
+    }
+}
+
 const fn fits_list(len: usize, capacity: usize) -> bool {
-    len > 0 && len <= capacity
+    len > 0 && capacity > 0
 }
 
 fn stream_name(stream: &Stream) -> String {
