@@ -83,8 +83,12 @@ async fn live_page_lists_every_stream_with_escaped_text() {
     assert_eq!(served.headers()[CONTENT_TYPE], "text/html; charset=utf-8");
     assert!(served.headers().contains_key(CONTENT_SECURITY_POLICY));
     let html = std::str::from_utf8(served.body()).expect("utf8");
-    assert!(html.contains("<h1>방송 중 20명</h1>"), "{html}");
+    assert!(html.contains("지금 방송 중 <em>20</em>명"), "{html}");
     assert_eq!(html.matches("<li>").count(), 20);
+    assert!(
+        html.contains("<span class=\"elapsed\">30분째</span>"),
+        "{html}"
+    );
     assert!(html.contains("&lt;b&gt;방송&lt;/b&gt; 19"), "{html}");
     assert!(!html.contains("<b>"), "{html}");
     assert!(html.contains("href=\"https://youtube.com/watch?v=vid00000019\""));

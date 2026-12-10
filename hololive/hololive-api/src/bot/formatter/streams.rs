@@ -18,6 +18,7 @@ const HOLOLIVE_ORG: &str = "Hololive";
 const WATCH_URL: &str = "https://youtube.com/watch?v=";
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
 pub const LIVE_PAGE_PATH: &str = "/live";
+const LIVE_LIST_LIMIT: usize = 5;
 const LIVE_LIST_TITLE: &str = "방송 중";
 const UPCOMING_LIST_TITLE: &str = "예정 방송";
 const SCHEDULE_LIST_TITLE: &str = "일정";
@@ -325,7 +326,7 @@ pub fn live_list<S: BuildHasher>(
         return None;
     }
     let streams = live_streams(snapshot, collab_members);
-    let shown = &streams[..streams.len().min(capacity)];
+    let shown = &streams[..streams.len().min(capacity.min(LIVE_LIST_LIMIT))];
     let count = shown_count(
         channel_count(shown),
         channel_count(&streams),
@@ -346,6 +347,54 @@ pub fn live_list<S: BuildHasher>(
             })
             .collect(),
     })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LivePageView {
+    pub members: String,
+    pub updated_at: String,
+    pub rows: Vec<LiveRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveRow {
+    pub name: String,
+    pub elapsed: String,
+    pub collabs: String,
+    pub title: String,
+    pub thumbnail: String,
+    pub link: String,
+}
+
+pub fn live_page<S: BuildHasher>(
+    snapshot: &Snapshot,
+    collab_members: &HashMap<String, Vec<String>, S>,
+) -> LivePageView {
+    let streams = live_streams(snapshot, collab_members);
+    let members = channel_count(&streams);
+    LivePageView {
+        members: if snapshot.truncated {
+            format!("{members}+")
+        } else {
+            members.to_string()
+        },
+        updated_at: text::clock(snapshot.as_of),
+        rows: streams
+            .iter()
+            .map(|stream| LiveRow {
+                name: stream_name(stream),
+                elapsed: live_elapsed(stream.start_actual, snapshot.as_of),
+                collabs: stream.collab_members(),
+                title: truncate_title(&without_brackets(&stream.title)),
+                thumbnail: thumbnail_url(stream),
+                link: stream.url(),
+            })
+            .collect(),
+    }
+}
+
+fn thumbnail_url(stream: &Stream) -> String {
+    format!("{THUMBNAIL_URL}{}/mqdefault.jpg", stream.id)
 }
 
 fn channel_count(streams: &[Stream]) -> usize {
@@ -392,7 +441,7 @@ fn list_entry(stream: &Stream, title: String, lead: String) -> ListEntry {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" · "),
-        image_url: format!("{THUMBNAIL_URL}{}/mqdefault.jpg", stream.id),
+        image_url: thumbnail_url(stream),
         link: stream.url(),
     }
 }

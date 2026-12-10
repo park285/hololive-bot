@@ -37,7 +37,7 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
             limit: livequery::MAX_ITEMS,
         };
         let snapshot = match self.live.query(&request).await {
-            Ok(snapshot) => snapshot,
+            Ok(snapshot) => snapshot.without_always_on(),
             Err(error) => {
                 tracing::error!(error = %error, "live stream query failed");
                 ctx.send_error(ErrorKey::LiveStreamQueryFailed).await?;

@@ -298,3 +298,63 @@ async fn live_blocks_graduated_and_reports_ambiguous_member() {
     );
     assert!(reply.messages()[1].contains("코코"));
 }
+
+#[tokio::test]
+async fn live_shows_one_card_of_five_and_links_the_rest() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::with_lists(15);
+    let command_ctx = cmd("room-live-more");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(
+            Status::Complete,
+            (0..7).map(live_item).collect(),
+        )),
+        FakeCollabs::default(),
+        FakeLookup::new(vec![]),
+    )
+    .execute(&ctx, "")
+    .await
+    .expect("live");
+
+    let lists = reply.lists();
+    let [list] = lists.as_slice() else {
+        panic!("expected one list, got {lists:?}");
+    };
+    assert_eq!(list.title, "방송 중 5/7명");
+    assert_eq!(list.entries.len(), 5);
+    assert_eq!(list.more_path, Some("/live"));
+}
+
+#[tokio::test]
+async fn live_hides_streams_running_for_more_than_three_days() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::with_lists(15);
+    let command_ctx = cmd("room-live-station");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut station = live_item(1);
+    station.started_at = Some(test_now() - time::Duration::days(19));
+    LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(Status::Complete, vec![live_item(0), station])),
+        FakeCollabs::default(),
+        FakeLookup::new(vec![]),
+    )
+    .execute(&ctx, "")
+    .await
+    .expect("live");
+
+    let lists = reply.lists();
+    assert_eq!(lists.len(), 1);
+    assert_eq!(lists[0].title, "방송 중 1명");
+    assert_eq!(lists[0].entries[0].title, "멤버0");
+}
