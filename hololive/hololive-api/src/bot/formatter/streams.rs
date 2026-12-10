@@ -6,6 +6,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::text;
 use super::{Reply, count};
+use crate::bot::handlers::{ListEntry, ListReply};
 use crate::bot::livequery::{Snapshot, Status};
 use crate::officialidentity;
 use crate::templateview;
@@ -14,6 +15,8 @@ const DISPLAY_LIMIT: usize = 100;
 const TITLE_MAX_CHARS: usize = 100;
 const HOLOLIVE_ORG: &str = "Hololive";
 const WATCH_URL: &str = "https://youtube.com/watch?v=";
+const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
+const LIVE_LIST_TITLE: &str = "🔴 방송 중";
 const LIVE_UNAVAILABLE: &str = "현재 방송 상태를 확인할 수 없습니다.";
 const LIVE_TRUNCATED: &str = "표시 한도를 초과한 방송이 있습니다.";
 
@@ -243,24 +246,7 @@ impl Reply<'_> {
                 return self.member_not_live(member_name).await;
             }
         }
-        let streams: Vec<Stream> = snapshot
-            .items
-            .iter()
-            .map(|item| Stream {
-                id: item.video_id.clone(),
-                channel_id: item.channel_id.clone(),
-                channel_name: item.channel_name.clone(),
-                title: item.title.clone(),
-                is_live: true,
-                start_actual: item.started_at,
-                org: item.org.clone(),
-                collabo_talent_names: collab_members
-                    .get(&item.video_id)
-                    .cloned()
-                    .unwrap_or_default(),
-                ..Stream::default()
-            })
-            .collect();
+        let streams = live_streams(snapshot, collab_members);
         let shown = limited(&streams);
         let context = view::LiveStreams {
             count: count(streams.len()),
@@ -277,4 +263,65 @@ impl Reply<'_> {
         }
         self.fold(rendered, templateview::should_fold_items(shown.len()))
     }
+
+    pub fn live_list(
+        self,
+        snapshot: &Snapshot,
+        collab_members: &HashMap<String, Vec<String>>,
+        capacity: usize,
+    ) -> Option<ListReply> {
+        if snapshot.items.is_empty() || snapshot.truncated || snapshot.items.len() > capacity {
+            return None;
+        }
+        let streams = live_streams(snapshot, collab_members);
+        Some(ListReply {
+            title: format!("{LIVE_LIST_TITLE} · {}개", streams.len()),
+            entries: streams
+                .iter()
+                .map(|stream| self.live_entry(stream, snapshot.as_of))
+                .collect(),
+        })
+    }
+
+    fn live_entry(self, stream: &Stream, as_of: OffsetDateTime) -> ListEntry {
+        let view = self.live_view(stream, as_of);
+        let name = text::collapse(&text::without_zero_width(&view.channel_name));
+        let title = if view.elapsed.is_empty() {
+            name
+        } else {
+            format!("{name} · {}", view.elapsed)
+        };
+        let description = if view.collab_members.is_empty() {
+            view.title
+        } else {
+            format!("{}\n콜라보: {}", view.title, view.collab_members)
+        };
+        ListEntry {
+            title,
+            description,
+            image_url: format!("{THUMBNAIL_URL}{}/mqdefault.jpg", stream.id),
+            link: view.url,
+        }
+    }
+}
+
+fn live_streams(snapshot: &Snapshot, collab_members: &HashMap<String, Vec<String>>) -> Vec<Stream> {
+    snapshot
+        .items
+        .iter()
+        .map(|item| Stream {
+            id: item.video_id.clone(),
+            channel_id: item.channel_id.clone(),
+            channel_name: item.channel_name.clone(),
+            title: item.title.clone(),
+            is_live: true,
+            start_actual: item.started_at,
+            org: item.org.clone(),
+            collabo_talent_names: collab_members
+                .get(&item.video_id)
+                .cloned()
+                .unwrap_or_default(),
+            ..Stream::default()
+        })
+        .collect()
 }

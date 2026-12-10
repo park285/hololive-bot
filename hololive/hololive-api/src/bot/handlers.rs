@@ -43,8 +43,8 @@ pub use ports::{
     SchedulePosterReader, StaticHelpImages, StreamProvider, ThumbnailDownloader,
 };
 pub use reply::{
-    DispatchContext, ImageOptions, MAX_MESSAGE_CHARS, ReplySink, ScopedReplySink, TextFile,
-    send_error,
+    DispatchContext, ImageOptions, ListEntry, ListReply, MAX_MESSAGE_CHARS, ReplySink,
+    ScopedReplySink, TextFile, send_error,
 };
 pub use schedule::ScheduleHandler;
 pub use schedule_poster::SchedulePosterHandler;

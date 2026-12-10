@@ -3,16 +3,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
 use hololive_shared::template::Format;
-use kakaotalk_bot::model::limits::{MAX_CAROUSEL_ITEMS, MAX_OUTPUTS, SIMPLE_TEXT_MAX_CHARS};
+use kakaotalk_bot::model::limits::{
+    MAX_CAROUSEL_ITEMS, MAX_LIST_CARD_ITEMS, MAX_OUTPUTS, SIMPLE_TEXT_MAX_CHARS,
+};
 use kakaotalk_bot::model::{
-    BasicCard, Carousel, CarouselCards, LimitError, SimpleImage, SimpleText, Thumbnail,
+    BasicCard, Carousel, CarouselCards, LimitError, Link, ListCard, ListItem, SimpleImage,
+    SimpleText, Thumbnail,
 };
 use kakaotalk_bot::{Component, Outputs, SkillResponse, ValidationError};
 use serde::{Deserialize, Serialize};
 
 use super::Callback;
 use super::images::ImageHost;
-use crate::bot::handlers::{ImageOptions, ReplySink, SendError};
+use crate::bot::handlers::{ImageOptions, ListEntry, ListReply, ReplySink, SendError};
 
 pub const UNSUPPORTED_NOTICE: &str = "이 기능은 공식 카카오톡 봇에서 아직 지원하지 않습니다.";
 pub const IMAGE_ALT_TEXT: &str = "홀로봇 이미지";
@@ -50,6 +53,7 @@ impl CallbackReply {
 pub enum Item {
     Text(String),
     Image(String),
+    List(ListReply),
 }
 
 pub struct ReplyBuffer {
@@ -167,6 +171,19 @@ impl ReplySink for ReplyBuffer {
             .map(|()| self.push(Item::Text(text.to_owned())));
         std::future::ready(pushed)
     }
+
+    fn list_capacity(&self) -> usize {
+        MAX_OUTPUTS * MAX_LIST_CARD_ITEMS
+    }
+
+    fn send_list(
+        &self,
+        room: &str,
+        list: ListReply,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        let pushed = self.check_room(room).map(|()| self.push(Item::List(list)));
+        std::future::ready(pushed)
+    }
 }
 
 pub fn components(items: &[Item], channel_chatroom: bool) -> Vec<Component> {
@@ -178,6 +195,10 @@ pub fn components(items: &[Item], channel_chatroom: bool) -> Vec<Component> {
         let run = match first {
             Item::Text(text) => {
                 push_text(&mut out, text);
+                1
+            }
+            Item::List(list) => {
+                push_list(&mut out, list);
                 1
             }
             Item::Image(_) => {
@@ -213,10 +234,39 @@ fn push_text(out: &mut Vec<Component>, text: &str) {
     }
 }
 
+fn push_list(out: &mut Vec<Component>, list: &ListReply) {
+    let pages = list.entries.len().div_ceil(MAX_LIST_CARD_ITEMS);
+    for (index, chunk) in list.entries.chunks(MAX_LIST_CARD_ITEMS).enumerate() {
+        let title = if pages > 1 {
+            format!("{} ({}/{pages})", list.title, index + 1)
+        } else {
+            list.title.clone()
+        };
+        out.push(Component::ListCard(ListCard {
+            header: ListItem::new(title),
+            items: chunk.iter().map(list_item).collect(),
+            buttons: Vec::new(),
+            button_layout: None,
+        }));
+    }
+}
+
+fn list_item(entry: &ListEntry) -> ListItem {
+    ListItem {
+        description: (!entry.description.is_empty()).then(|| entry.description.clone()),
+        image_url: (!entry.image_url.is_empty()).then(|| entry.image_url.clone()),
+        link: (!entry.link.is_empty()).then(|| Link {
+            web: Some(entry.link.clone()),
+            ..Link::default()
+        }),
+        ..ListItem::new(entry.title.clone())
+    }
+}
+
 fn push_images(out: &mut Vec<Component>, run: &[Item], channel_chatroom: bool) {
     let urls = run.iter().filter_map(|item| match item {
         Item::Image(url) => Some(url.as_str()),
-        Item::Text(_) => None,
+        Item::Text(_) | Item::List(_) => None,
     });
     if channel_chatroom && run.len() > 1 {
         let cards: Vec<BasicCard> = urls.map(image_card).collect();

@@ -25,6 +25,20 @@ pub struct TextFile<'a> {
     pub reply_identity: Option<&'a str>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListReply {
+    pub title: String,
+    pub entries: Vec<ListEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListEntry {
+    pub title: String,
+    pub description: String,
+    pub image_url: String,
+    pub link: String,
+}
+
 pub trait ReplySink: Send + Sync {
     fn format(&self) -> Format;
 
@@ -69,6 +83,20 @@ pub trait ReplySink: Send + Sync {
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         self.send_text_file(room, file.name, file.text)
     }
+
+    fn list_capacity(&self) -> usize {
+        0
+    }
+
+    fn send_list(
+        &self,
+        _room: &str,
+        _list: ListReply,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        std::future::ready(Err(SendError::Failed(
+            "list replies are not supported by this sink".to_owned(),
+        )))
+    }
 }
 
 pub trait ScopedReplySink: Send + Sync {
@@ -89,6 +117,14 @@ pub struct DispatchContext<'a, R> {
 impl<'a, R: ReplySink> DispatchContext<'a, R> {
     pub fn supports_images(&self) -> bool {
         self.reply.supports_images()
+    }
+
+    pub fn list_capacity(&self) -> usize {
+        self.reply.list_capacity()
+    }
+
+    pub async fn send_list(&self, list: ListReply) -> Result<(), SendError> {
+        self.reply.send_list(&self.cmd.room, list).await
     }
 
     pub fn reply(&self) -> formatter::Reply<'a> {

@@ -22,7 +22,7 @@ use crate::bot::durability::{
     ImageType, InboxRepository, OfficialImageRepository, Store, message_identity,
     official_images_path,
 };
-use crate::bot::handlers::{ImageOptions, ReplySink};
+use crate::bot::handlers::{ImageOptions, ListEntry, ListReply, ReplySink};
 use crate::bot::messaging::Adapter;
 use crate::bot::runtime::durable::{Inbound, decode_stored_message};
 
@@ -189,6 +189,53 @@ fn channel_chat_image_runs_become_one_carousel() {
         CallbackReply::build(produced, callback, false),
         Err(ReplyBuildError::Invalid(_))
     ));
+}
+
+#[tokio::test]
+async fn list_replies_become_list_cards_of_five_with_links_and_thumbnails() {
+    let buffer = ReplyBuffer::new(ROOM, None);
+    assert_eq!(buffer.list_capacity(), 15);
+    let entries = (0..7)
+        .map(|index| ListEntry {
+            title: format!("멤버{index}"),
+            description: format!("방송 {index}"),
+            image_url: format!("https://i.ytimg.com/vi/v{index}/mqdefault.jpg"),
+            link: format!("https://youtube.com/watch?v=v{index}"),
+        })
+        .collect();
+    buffer
+        .send_list(
+            ROOM,
+            ListReply {
+                title: "방송 중 · 7개".to_owned(),
+                entries,
+            },
+        )
+        .await
+        .expect("list");
+    let produced = buffer.into_components(false);
+    let [Component::ListCard(first), Component::ListCard(second)] = produced.as_slice() else {
+        panic!("expected two list cards, got {produced:?}");
+    };
+    assert_eq!(first.header.title, "방송 중 · 7개 (1/2)");
+    assert_eq!(second.header.title, "방송 중 · 7개 (2/2)");
+    assert_eq!((first.items.len(), second.items.len()), (5, 2));
+    let last = &second.items[1];
+    assert_eq!(last.title, "멤버6");
+    assert_eq!(last.description.as_deref(), Some("방송 6"));
+    assert_eq!(
+        last.image_url.as_deref(),
+        Some("https://i.ytimg.com/vi/v6/mqdefault.jpg")
+    );
+    assert_eq!(
+        last.link.as_ref().and_then(|link| link.web.as_deref()),
+        Some("https://youtube.com/watch?v=v6")
+    );
+    let callback = Callback {
+        token: "cb-token-0001".to_owned(),
+        received_at_ms: 0,
+    };
+    CallbackReply::build(produced, callback, false).expect("valid group chat list reply");
 }
 
 #[tokio::test]

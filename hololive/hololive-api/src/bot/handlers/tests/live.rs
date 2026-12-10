@@ -157,6 +157,68 @@ async fn live_sends_text_with_collabs_for_all_group_and_member() {
     assert!(matches!(seen[2].scope, Scope::Member { .. }));
 }
 
+fn live_item(index: usize) -> Item {
+    Item {
+        video_id: format!("vid{index:08}"),
+        channel_id: format!("UC{index}"),
+        channel_name: format!("멤버{index}"),
+        org: "Hololive".to_owned(),
+        title: format!("방송 {index}"),
+        started_at: Some(test_now() - time::Duration::minutes(90)),
+        observed_at: test_now(),
+    }
+}
+
+#[tokio::test]
+async fn live_sends_a_list_to_sinks_with_list_capacity_and_text_beyond_it() {
+    let (_db, formatter) = test_formatter().await;
+    let mut collabs = FakeCollabs::default();
+    collabs
+        .names
+        .insert("vid00000000".to_owned(), vec!["마린".to_owned()]);
+    let reply = FakeReply::with_lists(2);
+    let command_ctx = cmd("room-live-list");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    for count in [2, 3] {
+        let items = (0..count).map(live_item).collect();
+        LiveHandler::new(
+            FakeLiveReader::ok(live_snapshot(Status::Complete, items)),
+            collabs.clone(),
+            FakeLookup::new(vec![]),
+        )
+        .execute(&ctx, "")
+        .await
+        .expect("live");
+    }
+
+    let lists = reply.lists();
+    assert_eq!(lists.len(), 1);
+    let list = &lists[0];
+    assert_eq!(list.title, "🔴 방송 중 · 2개");
+    assert_eq!(list.entries.len(), 2);
+    let first = &list.entries[0];
+    assert!(first.title.contains("멤버0"), "{}", first.title);
+    assert!(first.title.contains('째'), "{}", first.title);
+    assert!(
+        first.description.starts_with("방송 0\n"),
+        "{}",
+        first.description
+    );
+    assert!(first.description.contains("마린"), "{}", first.description);
+    assert_eq!(first.link, "https://youtube.com/watch?v=vid00000000");
+    assert_eq!(
+        first.image_url,
+        "https://i.ytimg.com/vi/vid00000000/mqdefault.jpg"
+    );
+    assert_eq!(reply.messages().len(), 1);
+    assert!(reply.messages()[0].contains("멤버2"));
+}
+
 #[tokio::test]
 async fn live_reports_query_and_collab_failures_and_partial_unavailable() {
     let (_db, formatter) = test_formatter().await;
