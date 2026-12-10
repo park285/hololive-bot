@@ -22,6 +22,8 @@ pub const IMAGE_ALT_TEXT: &str = "홀로봇 이미지";
 const TRUNCATED_MARKER: &str = "\n(이하 생략)";
 const MORE_LABEL: &str = "더보기";
 const ZERO_WIDTH_SPACE: char = '\u{200b}';
+const FOLD_MARKER: &str = "\u{200b}\u{200b}";
+const SEE_MORE_VISIBLE_CHARS: usize = 500;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -230,8 +232,37 @@ pub fn components(items: &[Item], channel_chatroom: bool) -> Vec<Component> {
 }
 
 fn push_text(out: &mut Vec<Component>, text: &str) {
-    let cleaned: String = text.chars().filter(|ch| *ch != ZERO_WIDTH_SPACE).collect();
-    let mut text = cleaned.trim();
+    let Some((head, body)) = text.split_once(FOLD_MARKER) else {
+        push_bubbles(out, without_zero_width(text).trim());
+        return;
+    };
+    let head = without_zero_width(head);
+    let body = without_zero_width(body);
+    let (head, body) = (head.trim(), body.trim());
+    let head_chars = head.chars().count();
+    if head.is_empty() || body.is_empty() || head_chars >= SEE_MORE_VISIBLE_CHARS {
+        push_bubbles(out, format!("{head}\n{body}").trim());
+        return;
+    }
+    let (shown, rest) = split_at_limit(body, SIMPLE_TEXT_MAX_CHARS - SEE_MORE_VISIBLE_CHARS - 1);
+    let mut folded = String::with_capacity(
+        head.len()
+            + (SEE_MORE_VISIBLE_CHARS - head_chars) * ZERO_WIDTH_SPACE.len_utf8()
+            + shown.len()
+            + 1,
+    );
+    folded.push_str(head);
+    folded.extend(std::iter::repeat_n(
+        ZERO_WIDTH_SPACE,
+        SEE_MORE_VISIBLE_CHARS - head_chars,
+    ));
+    folded.push('\n');
+    folded.push_str(shown.trim_end());
+    out.push(Component::SimpleText(SimpleText::new(folded)));
+    push_bubbles(out, rest.trim());
+}
+
+fn push_bubbles(out: &mut Vec<Component>, mut text: &str) {
     while !text.is_empty() && out.len() <= MAX_OUTPUTS {
         let (head, rest) = split_at_limit(text, SIMPLE_TEXT_MAX_CHARS);
         let head = head.trim_end();
@@ -240,6 +271,10 @@ fn push_text(out: &mut Vec<Component>, text: &str) {
         }
         text = rest.trim_start();
     }
+}
+
+fn without_zero_width(text: &str) -> String {
+    text.chars().filter(|ch| *ch != ZERO_WIDTH_SPACE).collect()
 }
 
 fn push_list(out: &mut Vec<Component>, list: &ListReply, more: Option<&str>) {

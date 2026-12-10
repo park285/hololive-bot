@@ -121,13 +121,46 @@ fn text_caps_bubbles_and_marks_the_truncated_tail() {
     assert!(produced.iter().all(|text| text.chars().count() <= 1_000));
 }
 
-#[test]
-fn text_drops_fold_padding_and_empty_messages() {
-    let folded = format!("head{}tail", "\u{200b}".repeat(500));
+#[tokio::test]
+async fn folded_text_hides_the_body_behind_see_more_at_500_chars() {
+    let head = "📅 페코라 방송기록\n총 30개";
+    let body: Vec<String> = (0..40)
+        .map(|index| format!("방송 {index:02} · 제목 {index}"))
+        .collect();
+    let folded = format!("{head}{}\n{}", "\u{200b}".repeat(500), body.join("\n"));
+    let buffer = ReplyBuffer::new(ROOM, None);
+    buffer.send_message(ROOM, &folded).await.expect("text");
+    let produced = texts(&buffer.into_components(false));
+
+    let first = &produced[0];
+    let cut = first
+        .char_indices()
+        .nth(500)
+        .map_or(first.len(), |(index, _)| index);
+    let (visible, shown) = first.split_at(cut);
+    assert!(visible.starts_with(head), "{visible}");
+    assert_eq!(visible.chars().count(), 500);
     assert_eq!(
-        texts(&components(&text_items(&[&folded, "  "]), false)),
-        vec!["headtail".to_owned()]
+        visible.chars().filter(|ch| *ch == '\u{200b}').count(),
+        500 - head.chars().count()
     );
+    assert!(shown.starts_with("\n방송 00 · 제목 0"), "{shown}");
+    assert!(first.chars().count() <= 1_000);
+    let rest = produced[1..].join("\n");
+    assert!(!rest.contains('\u{200b}'));
+    assert_eq!(
+        format!("{}\n{rest}", shown.trim_start()).trim_end(),
+        body.join("\n")
+    );
+}
+
+#[test]
+fn text_without_a_fold_drops_stray_padding_and_empty_messages() {
+    let produced = texts(&components(
+        &text_items(&["head\u{200b}tail", "  ", "only\u{200b}\u{200b}\u{200b}"]),
+        false,
+    ));
+    assert_eq!(produced, vec!["headtail".to_owned(), "only".to_owned()]);
 }
 
 #[test]
