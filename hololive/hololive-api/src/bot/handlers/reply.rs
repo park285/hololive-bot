@@ -29,6 +29,7 @@ pub struct TextFile<'a> {
 pub struct ListReply {
     pub title: String,
     pub entries: Vec<ListEntry>,
+    pub more_path: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -25,6 +25,10 @@ impl ImageHost {
         let published = self.images.put(bytes).await?;
         Ok(image_url(&self.base_url, published))
     }
+
+    pub fn page_url(&self, path: &str) -> String {
+        format!("{}{path}", self.base_url)
+    }
 }
 
 pub fn image_url(base_url: &str, image: PublishedImage) -> String {

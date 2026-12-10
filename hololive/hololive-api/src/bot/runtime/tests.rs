@@ -52,6 +52,7 @@ use crate::config::WebhookConfig;
 
 const WEBHOOK_TOKEN: &str = "secret-webhook-token";
 
+mod live_page;
 mod official_images;
 mod outbox_grants;
 mod shortlink_scrapers;

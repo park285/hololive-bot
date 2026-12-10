@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::hash::BuildHasher;
 
 use hololive_shared::template::{self as view, TemplateKey};
 use hololive_shared::{mekparkhost, messagestrings};
@@ -16,6 +17,7 @@ const TITLE_MAX_CHARS: usize = 100;
 const HOLOLIVE_ORG: &str = "Hololive";
 const WATCH_URL: &str = "https://youtube.com/watch?v=";
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
+pub const LIVE_PAGE_PATH: &str = "/live";
 const LIVE_LIST_TITLE: &str = "방송 중";
 const UPCOMING_LIST_TITLE: &str = "예정 방송";
 const SCHEDULE_LIST_TITLE: &str = "일정";
@@ -266,37 +268,6 @@ impl Reply<'_> {
         self.fold(rendered, templateview::should_fold_items(shown.len()))
     }
 
-    pub fn live_list(
-        self,
-        snapshot: &Snapshot,
-        collab_members: &HashMap<String, Vec<String>>,
-        capacity: usize,
-    ) -> Option<ListReply> {
-        if !fits_list(snapshot.items.len(), capacity) {
-            return None;
-        }
-        let streams = live_streams(snapshot, collab_members);
-        let shown = &streams[..streams.len().min(capacity)];
-        let count = shown_count(
-            channel_count(shown),
-            channel_count(&streams),
-            snapshot.truncated,
-        );
-        Some(ListReply {
-            title: format!("{LIVE_LIST_TITLE} {count}명"),
-            entries: shown
-                .iter()
-                .map(|stream| {
-                    list_entry(
-                        stream,
-                        stream_name(stream),
-                        live_elapsed(stream.start_actual, snapshot.as_of),
-                    )
-                })
-                .collect(),
-        })
-    }
-
     pub fn upcoming_list(
         self,
         streams: &[Stream],
@@ -309,6 +280,7 @@ impl Reply<'_> {
                 "{UPCOMING_LIST_TITLE} {}개 · {hours}시간 이내",
                 shown_count(shown.len(), streams.len(), false)
             ),
+            more_path: None,
             entries: shown
                 .iter()
                 .map(|stream| list_entry(stream, stream_name(stream), self.time_info(stream)))
@@ -328,6 +300,7 @@ impl Reply<'_> {
                 "{channel_name} {SCHEDULE_LIST_TITLE} {}개",
                 shown_count(shown.len(), streams.len(), false)
             ),
+            more_path: None,
             entries: shown
                 .iter()
                 .map(|stream| {
@@ -341,6 +314,38 @@ impl Reply<'_> {
                 .collect(),
         })
     }
+}
+
+pub fn live_list<S: BuildHasher>(
+    snapshot: &Snapshot,
+    collab_members: &HashMap<String, Vec<String>, S>,
+    capacity: usize,
+) -> Option<ListReply> {
+    if !fits_list(snapshot.items.len(), capacity) {
+        return None;
+    }
+    let streams = live_streams(snapshot, collab_members);
+    let shown = &streams[..streams.len().min(capacity)];
+    let count = shown_count(
+        channel_count(shown),
+        channel_count(&streams),
+        snapshot.truncated,
+    );
+    let more = shown.len() < streams.len() || snapshot.truncated;
+    Some(ListReply {
+        title: format!("{LIVE_LIST_TITLE} {count}명"),
+        more_path: more.then_some(LIVE_PAGE_PATH),
+        entries: shown
+            .iter()
+            .map(|stream| {
+                list_entry(
+                    stream,
+                    stream_name(stream),
+                    live_elapsed(stream.start_actual, snapshot.as_of),
+                )
+            })
+            .collect(),
+    })
 }
 
 fn channel_count(streams: &[Stream]) -> usize {
@@ -410,7 +415,10 @@ fn without_brackets(title: &str) -> String {
     }
 }
 
-fn live_streams(snapshot: &Snapshot, collab_members: &HashMap<String, Vec<String>>) -> Vec<Stream> {
+fn live_streams<S: BuildHasher>(
+    snapshot: &Snapshot,
+    collab_members: &HashMap<String, Vec<String>, S>,
+) -> Vec<Stream> {
     snapshot
         .items
         .iter()

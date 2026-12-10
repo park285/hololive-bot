@@ -1,5 +1,6 @@
 pub mod durable;
 pub mod imagehost;
+pub mod livepage;
 pub mod metrics;
 pub mod server;
 pub mod shortlink;

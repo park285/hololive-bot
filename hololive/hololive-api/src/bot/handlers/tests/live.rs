@@ -200,6 +200,8 @@ async fn live_lists_the_first_streams_up_to_the_sink_capacity() {
     assert_eq!(lists.len(), 2);
     assert_eq!(lists[1].title, "방송 중 2/3명");
     assert_eq!(lists[1].entries.len(), 2);
+    assert_eq!(lists[1].more_path, Some("/live"));
+    assert_eq!(lists[0].more_path, None);
     let list = &lists[0];
     assert_eq!(list.title, "방송 중 2명");
     assert_eq!(list.entries.len(), 2);

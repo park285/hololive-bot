@@ -5,6 +5,7 @@ use super::lookup::{self, LookupOutcome};
 use super::ports::{CollabMembersReader, LiveQueryReader, MemberLookup};
 use super::reply::{DispatchContext, ReplySink};
 use super::stream_map::live_collab_videos;
+use crate::bot::formatter;
 use crate::bot::livequery::{self, Diagnostics, Reason, Snapshot, Status};
 use crate::bot::messaging::ErrorKey;
 
@@ -93,7 +94,7 @@ async fn send_live<R: ReplySink>(
 ) -> Result<(), HandlerError> {
     let reply = ctx.reply();
     ctx.send_list_or(
-        reply.live_list(snapshot, collabs, ctx.list_capacity()),
+        formatter::live_list(snapshot, collabs, ctx.list_capacity()),
         || reply.live_query(snapshot, label, collabs),
     )
     .await?;

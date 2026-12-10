@@ -99,6 +99,7 @@ check_hop() {
     probe "${hop}" invalid "${origin}" /l/invalid 404
     if [[ "${SHORTLINK_SMOKE_OFFICIAL_IMAGES:-false}" == "true" ]]; then
         probe_image_route "${hop}" "${origin}"
+        probe_live_page "${hop}" "${origin}"
     fi
 }
 
@@ -118,6 +119,23 @@ probe_image_route() {
     [[ "${cache_control}" == "no-store" ]] \
         || fail "${hop}/image: Cache-Control ${cache_control:-<missing>}, expected the hololive-api no-store reply"
     echo "[PASS] ${hop}/image: ${status} from hololive-api"
+}
+
+probe_live_page() {
+    local hop="$1"
+    local origin="$2"
+    local headers="${tmp_dir}/${hop}-live.headers"
+    local status
+    if ! status="$(curl --silent --show-error --output /dev/null --dump-header "${headers}" \
+        --connect-timeout 5 --max-time 10 --write-out '%{http_code}' "${origin%/}/live")"; then
+        fail "${hop}/live: request failed"
+    fi
+    [[ "${status}" == "200" ]] || fail "${hop}/live: status ${status}, expected 200"
+    local content_type
+    content_type="$(header_value Content-Type "${headers}")"
+    [[ "${content_type}" == "text/html; charset=utf-8" ]] \
+        || fail "${hop}/live: Content-Type ${content_type:-<missing>}, expected the hololive-api live page"
+    echo "[PASS] ${hop}/live: ${status} from hololive-api"
 }
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"

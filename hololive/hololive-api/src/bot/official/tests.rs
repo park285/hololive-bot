@@ -6,7 +6,7 @@ use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
 use kakaotalk_bot::Component;
 use kakaotalk_bot::event::parse_dispatch;
-use kakaotalk_bot::model::{CarouselCards, SimpleImage, SimpleText};
+use kakaotalk_bot::model::{Button, CarouselCards, SimpleImage, SimpleText};
 use kakaotalk_bot_runtime::{AdmissionOutcome, EventEnvelope, EventSink, IngressSource};
 use tempfile::TempDir;
 use time::OffsetDateTime;
@@ -193,24 +193,15 @@ fn channel_chat_image_runs_become_one_carousel() {
 
 #[tokio::test]
 async fn list_replies_become_list_cards_of_five_with_links_and_thumbnails() {
-    let buffer = ReplyBuffer::new(ROOM, None);
+    let (_dir, store) = open_image_store().await;
+    let host = ImageHost::new(
+        OfficialImageRepository::new(store),
+        "https://short.example/",
+    );
+    let buffer = ReplyBuffer::new(ROOM, Some(Arc::new(host)));
     assert_eq!(buffer.list_capacity(), 15);
-    let entries = (0..7)
-        .map(|index| ListEntry {
-            title: format!("멤버{index}"),
-            description: format!("방송 {index}"),
-            image_url: format!("https://i.ytimg.com/vi/v{index}/mqdefault.jpg"),
-            link: format!("https://youtube.com/watch?v=v{index}"),
-        })
-        .collect();
     buffer
-        .send_list(
-            ROOM,
-            ListReply {
-                title: "방송 중 · 7개".to_owned(),
-                entries,
-            },
-        )
+        .send_list(ROOM, seven_entry_list(Some("/live")))
         .await
         .expect("list");
     let produced = buffer.into_components(false);
@@ -220,6 +211,11 @@ async fn list_replies_become_list_cards_of_five_with_links_and_thumbnails() {
     assert_eq!(first.header.title, "방송 중 · 7개 (1/2)");
     assert_eq!(second.header.title, "방송 중 · 7개 (2/2)");
     assert_eq!((first.items.len(), second.items.len()), (5, 2));
+    assert_eq!(first.buttons, Vec::new());
+    assert_eq!(
+        second.buttons,
+        vec![Button::web_link("더보기", "https://short.example/live")]
+    );
     let last = &second.items[1];
     assert_eq!(last.title, "멤버6");
     assert_eq!(last.description.as_deref(), Some("방송 6"));
@@ -236,6 +232,38 @@ async fn list_replies_become_list_cards_of_five_with_links_and_thumbnails() {
         received_at_ms: 0,
     };
     CallbackReply::build(produced, callback, false).expect("valid group chat list reply");
+}
+
+fn seven_entry_list(more_path: Option<&'static str>) -> ListReply {
+    ListReply {
+        title: "방송 중 · 7개".to_owned(),
+        entries: (0..7)
+            .map(|index| ListEntry {
+                title: format!("멤버{index}"),
+                description: format!("방송 {index}"),
+                image_url: format!("https://i.ytimg.com/vi/v{index}/mqdefault.jpg"),
+                link: format!("https://youtube.com/watch?v=v{index}"),
+            })
+            .collect(),
+        more_path,
+    }
+}
+
+#[tokio::test]
+async fn list_more_button_needs_a_public_origin() {
+    let buffer = ReplyBuffer::new(ROOM, None);
+    buffer
+        .send_list(ROOM, seven_entry_list(Some("/live")))
+        .await
+        .expect("list");
+    let produced = buffer.into_components(false);
+    assert!(
+        produced.iter().all(|component| matches!(
+            component,
+            Component::ListCard(card) if card.buttons.is_empty()
+        )),
+        "{produced:?}"
+    );
 }
 
 #[tokio::test]

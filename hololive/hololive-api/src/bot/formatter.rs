@@ -20,7 +20,7 @@ pub use history::{
     BroadcastHistoryEntry, BroadcastHistoryFilter, BroadcastTimeSummary, broadcast_history_empty,
 };
 pub use lists::{AlarmListEntry, CalendarEntry, DirectoryEntry, DirectoryGroup};
-pub use streams::Stream;
+pub use streams::{LIVE_PAGE_PATH, Stream, live_list};
 
 const DEFAULT_PREFIX: &str = "!";
 

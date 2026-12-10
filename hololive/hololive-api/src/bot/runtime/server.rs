@@ -9,9 +9,11 @@ use hololive_shared::valkey::Valkey;
 use http::request::Parts;
 
 use super::webhook::{self, WebhookHandler};
-use super::{imagehost, shortlink};
+use super::{imagehost, livepage, shortlink};
 use crate::bot::durability::{OfficialImageRepository, Store};
+use crate::bot::{collabmembers, livequery};
 use crate::config::BotPlaneConfig;
+use crate::officialidentity::Directory;
 use crate::readiness::{Check, Probe, postgres_check, responder, valkey_check};
 
 pub struct ServerInputs {
@@ -60,7 +62,13 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
         let public: Extra = match inputs.images.clone() {
             Some(images) => {
                 let image_route = imagehost::extra(images, Arc::clone(&inputs.closing));
-                Arc::new(move |parts: &Parts| shortlink_route(parts).or_else(|| image_route(parts)))
+                let page_route =
+                    livepage::extra(live_page(&inputs.pool), Arc::clone(&inputs.closing));
+                Arc::new(move |parts: &Parts| {
+                    shortlink_route(parts)
+                        .or_else(|| image_route(parts))
+                        .or_else(|| page_route(parts))
+                })
             }
             None => shortlink_route,
         };
@@ -68,6 +76,13 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
     });
     Bound::bind_with_short_link(&inputs.config.server, router, metrics, short_link_router)
         .context("bind bot HTTP servers")
+}
+
+fn live_page(pool: &Pool) -> Arc<livepage::LivePage<livequery::Repository, collabmembers::Reader>> {
+    Arc::new(livepage::LivePage::new(
+        livequery::Repository::new(pool.clone()),
+        collabmembers::Reader::new(pool.clone(), Arc::new(Directory::new(pool.clone()))),
+    ))
 }
 
 fn durable_store_check(store: Store) -> Check {
