@@ -97,7 +97,9 @@ check_hop() {
     probe "${hop}" regular "${origin}" "/l/${VIDEO_ID}" 302
     probe "${hop}" kakao-scraper "${origin}" "/l/${VIDEO_ID}" 403 "${KAKAO_SCRAPER_USER_AGENT}"
     probe "${hop}" invalid "${origin}" /l/invalid 404
-    probe_image_route "${hop}" "${origin}"
+    if [[ "${SHORTLINK_SMOKE_OFFICIAL_IMAGES:-false}" == "true" ]]; then
+        probe_image_route "${hop}" "${origin}"
+    fi
 }
 
 probe_image_route() {

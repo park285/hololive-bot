@@ -7,7 +7,7 @@
 ## Provider
 
 - Service: `hololive-api` bot plane
-- Store: bot durable SQLite `bot_official_images` (`hololive/hololive-api/src/bot/durability/images.rs`, migration `0002_kakao_official_images.sql`)
+- Store: `BOT_DURABLE_STORE_PATH`와 같은 디렉터리의 별도 SQLite 파일 `kakao-official-images.db`의 `bot_official_images` (`hololive/hololive-api/src/bot/durability/images.rs`, 자체 migration 원장 `official_images/0001_kakao_official_images.sql`). bot durable 저장소의 migration 원장은 바뀌지 않으므로 이 기능 이전 image로 rollback해도 저장소를 열 수 있습니다. `KAKAO_BOT_TOKEN`과 `KAKAO_BOT_IMAGE_BASE_URL`이 모두 있을 때만 열고, 이때만 short-link listener에 `/i/` route를 붙입니다.
 - Route owner: `hololive/hololive-api/src/bot/runtime/imagehost.rs`
 - URL builder and path parser: `hololive/hololive-api/src/bot/official/images.rs`
 
@@ -46,11 +46,11 @@
 
 ## Ingress
 
-`short.holoshi.com`의 공개 Nginx(meta `deploy/holoshi-nginx/host/nginx.conf`)와 중앙 `admin-dashboard-ingress`(`deploy/nginx/admin-dashboard-ingress.conf.template`, `30192`)는 `^/i/[0-9a-f]{64}\.(?:png|jpg|gif|webp)$`만 `hololive-api` short-link listener(`30101`)로 넘깁니다. 배포 확인은 `scripts/deploy/shortlink-smoke.sh`의 `image` 단계가 세 hop 모두 hololive-api의 `404`(`Cache-Control: no-store`)를 받는지로 봅니다. Nginx 적용과 reload는 별도 승인 작업입니다.
+`short.holoshi.com`의 공개 Nginx(meta `deploy/holoshi-nginx/host/nginx.conf`)와 중앙 `admin-dashboard-ingress`(`deploy/nginx/admin-dashboard-ingress.conf.template`, `30192`)는 `^/i/[0-9a-f]{64}\.(?:png|jpg|gif|webp)$`만 `hololive-api` short-link listener(`30101`)로 넘깁니다. 배포 확인은 `SHORTLINK_SMOKE_OFFICIAL_IMAGES=true scripts/deploy/shortlink-smoke.sh`의 `image` 단계가 세 hop 모두 hololive-api의 `404`(`Cache-Control: no-store`)를 받는지로 봅니다. Nginx 적용과 reload는 별도 승인 작업입니다.
 
 ## Tests
 
-- 저장·보관: `published_images_expire_seven_days_after_their_last_use`, `reply_buffer_publishes_images_at_content_addressed_urls` (`hololive/hololive-api/src/bot/official/tests.rs`)
+- 저장·보관: `image_store_keeps_the_bot_durable_ledger_openable_by_older_releases`, `published_images_expire_seven_days_after_their_last_use`, `reply_buffer_publishes_images_at_content_addressed_urls` (`hololive/hololive-api/src/bot/official/tests.rs`)
 - 응답 구성: `group_chat_images_are_simple_images_in_order`, `channel_chat_image_runs_become_one_carousel` (같은 파일)
 - Route: `hosted_images_are_served_to_the_kakao_scraper_by_digest_and_type` (`hololive/hololive-api/src/bot/runtime/tests/official_images.rs`)
 - 실행: `cargo test -p hololive-api --lib -- bot::official bot::runtime::tests::official_images`

@@ -20,6 +20,7 @@ use super::{
 use crate::bot::command::Command;
 use crate::bot::durability::{
     ImageType, InboxRepository, OfficialImageRepository, Store, message_identity,
+    official_images_path,
 };
 use crate::bot::handlers::{ImageOptions, ReplySink};
 use crate::bot::messaging::Adapter;
@@ -30,7 +31,7 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
 #[tokio::test]
 async fn published_images_expire_seven_days_after_their_last_use() {
-    let (_dir, store) = open_store().await;
+    let (_dir, store) = open_image_store().await;
     let start = OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("start");
     let week = time::Duration::days(7);
     let at = |offset: time::Duration| {
@@ -220,7 +221,7 @@ async fn reply_buffer_without_image_hosting_rejects_images() {
 
 #[tokio::test]
 async fn reply_buffer_publishes_images_at_content_addressed_urls() {
-    let (_dir, store) = open_store().await;
+    let (_dir, store) = open_image_store().await;
     let images = OfficialImageRepository::new(store.clone());
     let host = Arc::new(ImageHost::new(images.clone(), "https://img.example/"));
     let buffer = ReplyBuffer::new(ROOM, Some(host));
@@ -282,6 +283,51 @@ fn stored_official_messages_decode_by_identity_namespace() {
         Inbound::Official(decoded) => assert_eq!(decoded, message),
         Inbound::Iris(_) => panic!("official identity decoded as iris"),
     }
+}
+
+#[tokio::test]
+async fn image_store_keeps_the_bot_durable_ledger_openable_by_older_releases() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let durable_path = dir.path().join("durable").join("bot.sqlite");
+    let durable = Store::open(durable_path.clone())
+        .await
+        .expect("open durable");
+    let images = Store::open_official_images(official_images_path(&durable_path))
+        .await
+        .expect("open images");
+    OfficialImageRepository::new(images.clone())
+        .put(Bytes::from_static(PNG))
+        .await
+        .expect("put");
+    assert_eq!(migration_names(&durable).await, "0001_bot_plane.sql");
+    assert_eq!(
+        migration_names(&images).await,
+        "0001_kakao_official_images.sql"
+    );
+    images.close().await.expect("close images");
+    durable.close().await.expect("close durable");
+}
+
+async fn migration_names(store: &Store) -> String {
+    store
+        .read(|connection, _| {
+            connection.query_row(
+                "SELECT group_concat(name, ',') FROM sqlitedb_migrations",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+        })
+        .await
+        .expect("ledger")
+}
+
+async fn open_image_store() -> (TempDir, Store) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let durable = dir.path().join("durable").join("bot.sqlite");
+    let store = Store::open_official_images(official_images_path(&durable))
+        .await
+        .expect("open image store");
+    (dir, store)
 }
 
 async fn open_store() -> (TempDir, Store) {

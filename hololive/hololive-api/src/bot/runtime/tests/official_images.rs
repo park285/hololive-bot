@@ -7,8 +7,10 @@ use http::header::USER_AGENT;
 use http::{Method, Request, StatusCode};
 use http_body_util::Empty;
 
-use super::open_store;
+use tempfile::TempDir;
+
 use crate::bot::durability::OfficialImageRepository;
+use crate::bot::durability::Store;
 use crate::bot::official::image_url;
 use crate::bot::runtime::imagehost;
 
@@ -26,7 +28,11 @@ async fn fetch(router: &Router, method: Method, path: &str) -> Reply {
 
 #[tokio::test]
 async fn hosted_images_are_served_to_the_kakao_scraper_by_digest_and_type() {
-    let (_dir, store) = open_store().await;
+    let dir: TempDir = tempfile::tempdir().expect("tempdir");
+    let store =
+        Store::open_official_images(dir.path().join("durable").join("kakao-official-images.db"))
+            .await
+            .expect("open image store");
     let images = OfficialImageRepository::new(store.clone());
     let published = images.put(Bytes::from_static(PNG)).await.expect("put");
     let closing = Arc::new(AtomicBool::new(false));

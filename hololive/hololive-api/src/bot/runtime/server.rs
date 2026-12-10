@@ -19,6 +19,7 @@ pub struct ServerInputs {
     pub pool: Pool,
     pub valkey: Valkey,
     pub durable: Store,
+    pub images: Option<OfficialImageRepository>,
     pub health: Arc<Health>,
     pub webhook: Arc<WebhookHandler>,
     pub closing: Arc<AtomicBool>,
@@ -56,12 +57,13 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
     );
     let short_link_router = (!inputs.config.server.short_link_addr.trim().is_empty()).then(|| {
         let shortlink_route = shortlink::extra(Arc::clone(&inputs.closing));
-        let image_route = imagehost::extra(
-            OfficialImageRepository::new(inputs.durable.clone()),
-            Arc::clone(&inputs.closing),
-        );
-        let public: Extra =
-            Arc::new(move |parts: &Parts| shortlink_route(parts).or_else(|| image_route(parts)));
+        let public: Extra = match inputs.images.clone() {
+            Some(images) => {
+                let image_route = imagehost::extra(images, Arc::clone(&inputs.closing));
+                Arc::new(move |parts: &Parts| shortlink_route(parts).or_else(|| image_route(parts)))
+            }
+            None => shortlink_route,
+        };
         Router::extra_only(public, &skip_log_paths)
     });
     Bound::bind_with_short_link(&inputs.config.server, router, metrics, short_link_router)

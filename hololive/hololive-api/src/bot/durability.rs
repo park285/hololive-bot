@@ -52,9 +52,10 @@ const JOURNAL_SIZE_LIMIT: i64 = 64 << 20;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_mins(5);
 const MIGRATION_NAME: &str = "0001_bot_plane.sql";
 const MIGRATION_SQL: &str = include_str!("durability/migrations/0001_bot_plane.sql");
-const IMAGES_MIGRATION_NAME: &str = "0002_kakao_official_images.sql";
+const IMAGES_MIGRATION_NAME: &str = "0001_kakao_official_images.sql";
 const IMAGES_MIGRATION_SQL: &str =
-    include_str!("durability/migrations/0002_kakao_official_images.sql");
+    include_str!("durability/migrations/official_images/0001_kakao_official_images.sql");
+const OFFICIAL_IMAGES_FILE: &str = "kakao-official-images.db";
 
 type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 
@@ -169,6 +170,10 @@ pub fn store_path(env: &Env) -> Result<PathBuf, StorePathError> {
     }
 }
 
+pub fn official_images_path(store_path: &Path) -> PathBuf {
+    store_path.with_file_name(OFFICIAL_IMAGES_FILE)
+}
+
 fn is_clean_absolute(path: &Path) -> bool {
     path.is_absolute()
         && !path
@@ -179,16 +184,31 @@ fn is_clean_absolute(path: &Path) -> bool {
 
 impl Store {
     pub async fn open(path: PathBuf) -> Result<Self, Error> {
+        Self::open_with(
+            path,
+            &[Migration::from_static(MIGRATION_NAME, MIGRATION_SQL)],
+        )
+        .await
+    }
+
+    pub async fn open_official_images(path: PathBuf) -> Result<Self, Error> {
+        Self::open_with(
+            path,
+            &[Migration::from_static(
+                IMAGES_MIGRATION_NAME,
+                IMAGES_MIGRATION_SQL,
+            )],
+        )
+        .await
+    }
+
+    async fn open_with(path: PathBuf, migrations: &[Migration]) -> Result<Self, Error> {
         let db_path =
             DbPath::try_from(path).map_err(|source| Error::store(Operation::OpenStore, source))?;
         let db = Db::open(db_path, store_options())
             .await
             .map_err(|source| Error::store(Operation::OpenStore, source))?;
-        let migrations = [
-            Migration::from_static(MIGRATION_NAME, MIGRATION_SQL),
-            Migration::from_static(IMAGES_MIGRATION_NAME, IMAGES_MIGRATION_SQL),
-        ];
-        if let Err(source) = db.migrate(&migrations).await {
+        if let Err(source) = db.migrate(migrations).await {
             if let Err(error) = db.close().await {
                 tracing::warn!(%error, "durability: close store after a failed migration");
             }
