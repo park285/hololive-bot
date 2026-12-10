@@ -163,7 +163,7 @@ fn live_item(index: usize) -> Item {
         channel_id: format!("UC{index}"),
         channel_name: format!("멤버{index}"),
         org: "Hololive".to_owned(),
-        title: format!("방송 {index}"),
+        title: format!("【歌枠】방송 {index}【#테스트】"),
         started_at: Some(test_now() - time::Duration::minutes(90)),
         observed_at: test_now(),
     }
@@ -199,17 +199,12 @@ async fn live_sends_a_list_to_sinks_with_list_capacity_and_text_beyond_it() {
     let lists = reply.lists();
     assert_eq!(lists.len(), 1);
     let list = &lists[0];
-    assert_eq!(list.title, "🔴 방송 중 · 2개");
+    assert_eq!(list.title, "방송 중 2명");
     assert_eq!(list.entries.len(), 2);
     let first = &list.entries[0];
-    assert!(first.title.contains("멤버0"), "{}", first.title);
-    assert!(first.title.contains('째'), "{}", first.title);
-    assert!(
-        first.description.starts_with("방송 0\n"),
-        "{}",
-        first.description
-    );
-    assert!(first.description.contains("마린"), "{}", first.description);
+    assert_eq!(first.title, "멤버0");
+    assert_eq!(first.description, "1시간 30분째 · 콜라보 마린 · 방송 0");
+    assert_eq!(list.entries[1].description, "1시간 30분째 · 방송 1");
     assert_eq!(first.link, "https://youtube.com/watch?v=vid00000000");
     assert_eq!(
         first.image_url,

@@ -10,7 +10,7 @@
 
 - **카카오톡 공식 봇에서 명령을 받음:** `KAKAO_BOT_TOKEN`을 설정하면 bot plane이 카카오톡 공식 봇 gateway(WebSocket)에 접속해, 봇을 멘션한 메시지를 명령으로 처리하고 callback으로 답합니다. 멘션 본문은 접두사 없이 해석하며 `!라이브`처럼 접두사를 붙여도 받습니다. 방은 `botGroupKey`로 구분하고 ACL은 적용하지 않습니다. 메시지와 응답은 Iris와 같은 SQLite inbox·outbox를 거치며, 응답은 명령마다 말풍선 최대 3개를 callback 한 번에 보냅니다. callback 결과가 불명이면 중복을 막기 위해 다시 보내지 않고 `manual_review`로 둡니다. 알람 명령과 `!이벤트등급`은 미지원 안내로 답하고, 공식 봇 방으로 보내는 능동 알림은 아직 없습니다. 값이 비어 있으면 동작이 바뀌지 않습니다.
 - **공식 봇 응답 이미지를 short-link 주소로 공개함:** `KAKAO_BOT_IMAGE_BASE_URL`을 설정하면 도움말 앨범·달력·방송 썸네일·일정 포스터 이미지를 bot durable 디렉터리의 별도 SQLite 파일 `kakao-official-images.db`에 내용 해시로 저장하고 short-link listener의 `/i/<sha256>.<ext>`로 공개합니다. 공식 봇 응답은 그룹채팅에서 `simpleImage`, 채널채팅의 여러 장은 `basicCard` carousel로 이 주소를 가리킵니다. 이미지는 마지막 사용 뒤 7일 동안 제공합니다. 중앙 ingress 템플릿과 Seoul short-link 설정이 `/i/*`를 넘기고, `SHORTLINK_SMOKE_OFFICIAL_IMAGES=true shortlink-smoke.sh`가 세 hop의 image route를 확인합니다. 기존 bot durable 저장소의 migration 원장은 그대로라 r1.2.60으로 rollback할 수 있습니다. 값이 비어 있으면 도움말·달력은 텍스트로 답합니다.
-- **공식 봇 `라이브`를 리스트 카드로 답함:** 방송 중 결과가 15개 이하면 카드 한 장에 5개씩(최대 3장) 채널 이름·경과 시간·제목·썸네일·방송 링크를 보여 줍니다. 그보다 많거나 결과가 없으면 지금처럼 텍스트로 답합니다. Iris 응답은 바뀌지 않습니다.
+- **공식 봇 `라이브`를 리스트 카드로 답함:** 방송 중 결과가 15개 이하면 카드 한 장에 5개씩(최대 3장) 채널 이름을 제목으로, `경과 · 콜라보 · 방송 제목`(`【…】` 구간 제거)을 설명으로, 썸네일과 방송 링크를 붙여 보여 줍니다. 그보다 많거나 결과가 없으면 지금처럼 텍스트로 답합니다. Iris 응답은 바뀌지 않습니다.
 
 ## r1.2.60 - 2026-12-09
 

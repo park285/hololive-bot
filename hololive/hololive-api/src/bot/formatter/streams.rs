@@ -16,7 +16,7 @@ const TITLE_MAX_CHARS: usize = 100;
 const HOLOLIVE_ORG: &str = "Hololive";
 const WATCH_URL: &str = "https://youtube.com/watch?v=";
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
-const LIVE_LIST_TITLE: &str = "🔴 방송 중";
+const LIVE_LIST_TITLE: &str = "방송 중";
 const LIVE_UNAVAILABLE: &str = "현재 방송 상태를 확인할 수 없습니다.";
 const LIVE_TRUNCATED: &str = "표시 한도를 초과한 방송이 있습니다.";
 
@@ -274,34 +274,60 @@ impl Reply<'_> {
             return None;
         }
         let streams = live_streams(snapshot, collab_members);
+        let members = streams
+            .iter()
+            .map(|stream| stream.channel_id.as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .len();
         Some(ListReply {
-            title: format!("{LIVE_LIST_TITLE} · {}개", streams.len()),
+            title: format!("{LIVE_LIST_TITLE} {members}명"),
             entries: streams
                 .iter()
-                .map(|stream| self.live_entry(stream, snapshot.as_of))
+                .map(|stream| live_entry(stream, snapshot.as_of))
                 .collect(),
         })
     }
+}
 
-    fn live_entry(self, stream: &Stream, as_of: OffsetDateTime) -> ListEntry {
-        let view = self.live_view(stream, as_of);
-        let name = text::collapse(&text::without_zero_width(&view.channel_name));
-        let title = if view.elapsed.is_empty() {
-            name
+fn live_entry(stream: &Stream, as_of: OffsetDateTime) -> ListEntry {
+    let name = mekparkhost::display_name(&stream.channel_id, &stream.title, &stream.channel_name);
+    let collabs = stream.collab_members();
+    let parts = [
+        live_elapsed(stream.start_actual, as_of),
+        if collabs.is_empty() {
+            collabs
         } else {
-            format!("{name} · {}", view.elapsed)
-        };
-        let description = if view.collab_members.is_empty() {
-            view.title
-        } else {
-            format!("{}\n콜라보: {}", view.title, view.collab_members)
-        };
-        ListEntry {
-            title,
-            description,
-            image_url: format!("{THUMBNAIL_URL}{}/mqdefault.jpg", stream.id),
-            link: view.url,
+            format!("콜라보 {collabs}")
+        },
+        truncate_title(&without_brackets(&stream.title)),
+    ];
+    ListEntry {
+        title: text::collapse(&text::without_zero_width(&name)),
+        description: parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+        image_url: format!("{THUMBNAIL_URL}{}/mqdefault.jpg", stream.id),
+        link: stream.url(),
+    }
+}
+
+fn without_brackets(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    let mut depth = 0_usize;
+    for ch in title.chars() {
+        match ch {
+            '【' => depth += 1,
+            '】' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(ch),
+            _ => {}
         }
+    }
+    if out.trim().is_empty() {
+        title.to_owned()
+    } else {
+        out
     }
 }
 
