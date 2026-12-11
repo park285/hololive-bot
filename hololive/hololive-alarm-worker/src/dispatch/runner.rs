@@ -354,7 +354,7 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
         shutdown: &CancellationToken,
     ) -> Result<String, Cause> {
         let attempt = self.tracker.begin_attempt(std::time::Instant::now());
-        let delivery = deliver(&self.sender, request);
+        let delivery = Box::pin(deliver(&self.sender, request));
         let sent = tokio::select! {
             biased;
             () = shutdown.cancelled() => Err(Cause::Canceled),
