@@ -105,3 +105,36 @@ async fn collection_appends_another_accounts_quoted_post_within_the_limit() {
         ]
     );
 }
+
+#[tokio::test]
+async fn an_old_thread_head_does_not_end_collection_before_later_pages() {
+    let mut reply = status(302, 1_794_369_600, "水曜の追記");
+    reply["replying_to"] = json!({"status": "301"});
+    let first = json!({
+        "results": [status(303, 1_794_366_000, "水曜の告知"), status(301, 1_794_193_200, "週間スケジュール"), reply],
+        "cursor": {"bottom": "p2"}
+    })
+    .to_string();
+    let second = json!({
+        "results": [status(304, 1_794_300_000, "火曜の変更")],
+        "cursor": {"bottom": ""}
+    })
+    .to_string();
+    let fx = Pipeline::new(true, move |seen| {
+        if !seen.path().starts_with("/api.fxtwitter.com/") {
+            Reply::json(503, "")
+        } else if seen.uri.ends_with("&cursor=p2") {
+            Reply::json(200, second.as_str())
+        } else {
+            Reply::json(200, first.as_str())
+        }
+    })
+    .await;
+    fx.publish_rows().await;
+    fx.shared
+        .detect_changes(&mut ChangesLoop::default())
+        .await
+        .expect("paused cycle");
+    assert_eq!(fx.texts(BODIES).await, ["水曜の告知", "火曜の変更"]);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 2);
+}

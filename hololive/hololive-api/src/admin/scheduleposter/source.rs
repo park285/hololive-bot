@@ -98,7 +98,11 @@ struct Media {
 
 impl Status {
     pub(super) const fn original(&self) -> bool {
-        self.reposted_by.is_none() && self.replying_to.is_none()
+        !self.reposted() && self.replying_to.is_none()
+    }
+
+    pub(super) const fn reposted(&self) -> bool {
+        self.reposted_by.is_some()
     }
 
     pub(super) fn quoted(&self) -> Option<Quoted> {
@@ -227,11 +231,11 @@ impl Sources {
         cursor: &str,
     ) -> Result<StatusPage, SourceError> {
         let mut endpoint = format!(
-            "https://{FXTWITTER_HOST}/2/profile/id:{}/statuses",
+            "https://{FXTWITTER_HOST}/2/profile/id:{}/statuses?with_replies=1",
             path_escape(user_id)
         );
         if !cursor.is_empty() {
-            endpoint.push_str("?cursor=");
+            endpoint.push_str("&cursor=");
             endpoint.push_str(&query_escape(cursor));
         }
         decode_status_page(&self.get(&endpoint, MAX_PAGE_BYTES).await?)
