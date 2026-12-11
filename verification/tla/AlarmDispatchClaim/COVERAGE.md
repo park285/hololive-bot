@@ -1,6 +1,6 @@
 # 알람 발송: 오래된 선점 조회가 완료 행을 되살리는 경합
 
-동기화 커밋: 공식 봇 방 알림 카드 변경 (직전 동기화 419d09b1e). 원장 경로에 `kakaocard`가 더해졌고 발송 호출이 `deliver`로 옮겨졌을 뿐, 선점·발송 진입·정산 SQL과 그 순서는 바뀌지 않았다.
+동기화 커밋: a7b277970 (직전 동기화: 공식 봇 방 알림 카드 변경). `transmit`가 발송 future를 `Box::pin`으로 힙에 둘 뿐, 선점·발송 진입·정산 SQL과 그 순서는 바뀌지 않았다.
 
 epoch 4 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유일성, 상태 제약을 보존한다. `ClaimDue`의 최종 UPDATE는 단위 잠금(`FOR UPDATE OF u SKIP LOCKED`)과 멤버 행 잠금(`FOR UPDATE OF d`) 아래 대상 단위의 모든 멤버가 `pending`·`retry`이고(전원 준비) 단위 내 최소 한 멤버가 DB 시각 기준 due일 때만 단위 내 전원을 `leased`로 갱신한다. 이로써 다중 소비자 사이의 오래된 스냅샷 경합(H1)과 함께 다중 멤버 단위의 부분 분할 선점 및 스냅샷 뒤 미래 시각으로 재예약된 멤버 조기 선점을 모두 막는다. 기본 설정(`AlarmDispatchClaim.cfg`)과 다중 멤버 대칭 설정(`AlarmDispatchClaimUnitAtomicity.cfg`, `Members = {m1, m2}`, `SYMMETRY Sym`)은 `UnitAtomic`을 포함한 일곱 속성을 모두 검사하며, 상태 수는 아래 실행 결과에 적는다.
 
