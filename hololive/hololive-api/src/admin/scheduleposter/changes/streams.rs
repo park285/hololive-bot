@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use hololive_shared::member::{Member, Roster};
@@ -76,7 +76,10 @@ impl<'a> StreamCast<'a> {
     }
 
     fn resolve(&self, name: &str) -> &str {
-        self.roster.resolve(name).unwrap_or_default()
+        self.roster.find(name).map_or_else(
+            || self.roster.resolve(name).unwrap_or_default(),
+            |member| member.channel_id.as_str(),
+        )
     }
 
     fn joins(&self, stream: &OfficialStream, channel_id: &str) -> bool {
@@ -110,14 +113,18 @@ impl<'a> StreamCast<'a> {
             entry.push_str(host);
             with.push(host.to_owned());
         }
+        let mut listed = HashSet::new();
         for name in &stream.guests {
             let guest = self.resolve(name);
-            let name = one_line(name, MAX_AUTHOR_NAME_RUNES);
-            if !name.is_empty()
-                && guest != channel_id
-                && (guest.is_empty() || guest != stream.channel_id)
+            let known = !guest.is_empty();
+            if guest == channel_id || known && (guest == stream.channel_id || !listed.insert(guest))
             {
-                with.push(name);
+                continue;
+            }
+            let shown = self.names.get(name.as_str()).copied().unwrap_or(name);
+            let shown = one_line(shown, MAX_AUTHOR_NAME_RUNES);
+            if !shown.is_empty() {
+                with.push(shown);
             }
         }
         if with.len() > MAX_STREAM_CAST {

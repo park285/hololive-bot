@@ -1,8 +1,12 @@
+use std::collections::BTreeSet;
+
 use hololive_shared::contracts::sourceobservation::{
-    CollectionErrorCode, FailureClass, Provider, normalize_https_url,
+    CollectionErrorCode, FailureClass, MAX_SCHEDULE_COLLABO_TALENT_NAMES, Provider, ScheduleItemV1,
+    ScheduleSnapshotV1, normalize_https_url,
 };
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
 
+use super::mapper::{parse_live_rows, schedule_payload};
 use super::{HolodexClient, HolodexRunner};
 use crate::collection::{JobKind, JobRunner};
 use crate::testkit::{Fixed, http_client, observed, run_input};
@@ -217,7 +221,7 @@ fn client_builds_the_live_request() {
         HolodexClient::new(http_client(Provider::Holodex), BASE, "  key  ", 64).expect("client");
     assert_eq!(
         client.endpoint().as_str(),
-        "https://holodex.net/api/v2/live?org=Hololive&status=live%2Cupcoming"
+        "https://holodex.net/api/v2/live?org=Hololive&status=live%2Cupcoming&include=mentions"
     );
     let secrets = ["key"];
     let request = client.request(&secrets).expect("request");
@@ -286,4 +290,57 @@ async fn lenient_timestamps_drop_only_their_rows() {
             assert!(!payloads[0].contains(&id), "{job} kept {dropped}");
         }
     }
+}
+
+const MENTIONED: &str = r#"[
+  {"id":"m1","title":"Collab","status":"upcoming","start_scheduled":"2026-08-14T05:00:00Z","channel":{"id":"UC1","name":"One"},
+   "mentions":[{"id":"UC_A","org":"Hololive"},{"id":"UC_OUTSIDE","org":"Nijisanji"},{"id":"UC1"},{"id":" UC2 ","english_name":null},{"id":"UC_A"},{"id":null},{"id":"  "},{"name":"no id"}]},
+  {"id":"m2","title":"Solo","status":"upcoming","start_scheduled":"2026-08-14T06:00:00Z","channel":{"id":"UC2","name":"Two"},"mentions":null}
+]"#;
+
+fn schedule_guests(payload: &str) -> Vec<ScheduleItemV1> {
+    serde_json::from_str::<ScheduleSnapshotV1>(payload)
+        .expect("schedule payload")
+        .items
+}
+
+#[tokio::test]
+async fn schedule_items_name_rostered_mentions_as_guest_channels() {
+    let schedule = payloads("holodex_schedule", MENTIONED).await;
+    assert_eq!(schedule.len(), 1);
+    assert_eq!(
+        schedule_guests(&schedule[0])
+            .into_iter()
+            .map(|item| (item.video_id, item.collabo_talent_names))
+            .collect::<Vec<_>>(),
+        [
+            ("m1".to_owned(), vec!["UC2".to_owned(), "UC_A".to_owned()]),
+            ("m2".to_owned(), Vec::new()),
+        ]
+    );
+    let live = payloads("holodex_live", MENTIONED).await;
+    assert_eq!(live.len(), 2);
+    assert!(
+        live.iter().all(|payload| !payload.contains("UC_A")),
+        "{live:?}"
+    );
+}
+
+#[test]
+fn schedule_guests_stop_at_the_contract_limit() {
+    let mentions: Vec<String> = (0..40)
+        .map(|index| format!(r#"{{"id":"UC_G{index:02}"}}"#))
+        .collect();
+    let body = format!(
+        r#"[{{"id":"big","title":"Event","status":"upcoming","start_scheduled":"2026-08-14T05:00:00Z","channel":{{"id":"UC1"}},"mentions":[{}]}}]"#,
+        mentions.join(",")
+    );
+    let rows = parse_live_rows(body.as_bytes()).expect("rows");
+    let guests: Vec<String> = (0..40).map(|index| format!("UC_G{index:02}")).collect();
+    let allowed: BTreeSet<&str> = guests.iter().map(String::as_str).chain(["UC1"]).collect();
+    let snapshot = schedule_payload(&rows, &allowed);
+    assert_eq!(
+        snapshot.items[0].collabo_talent_names,
+        guests[..MAX_SCHEDULE_COLLABO_TALENT_NAMES]
+    );
 }

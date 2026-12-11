@@ -164,3 +164,54 @@ async fn a_moved_official_collab_arrives_as_a_new_post() {
         "{posts:?}"
     );
 }
+
+async fn mentioned(rows: &'static str) -> Pipeline {
+    let fx = Pipeline::new(true, routed).await;
+    fx.publish_rows().await;
+    run(&fx, rows).await;
+    run(
+        &fx,
+        "INSERT INTO youtube_live_sessions (video_id, channel_id, status, scheduled_start_time, lifecycle_origin) VALUES \
+         ('vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'UPCOMING', '2026-11-13T12:00:00Z', 'observed')",
+    )
+    .await;
+    fx
+}
+
+#[tokio::test]
+async fn a_holodex_mention_reaches_a_guest_the_official_schedule_left_out() {
+    for rows in [
+        "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
+         ('g1', 'hololive_official', 'o1', 'vRadenRoom1', '', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{}'), \
+         ('g1', 'holodex', 'h1', 'vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{UCROQtXcp2loQEmvpe5rhJzQ}')",
+        "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
+         ('g1', 'holodex', 'h1', 'vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{UCROQtXcp2loQEmvpe5rhJzQ}')",
+    ] {
+        let fx = mentioned(rows).await;
+        let mut state = ChangesLoop::default();
+        fx.shared.detect_changes(&mut state).await.expect("cycle");
+        assert_eq!(
+            fx.texts(POSTS).await,
+            [format!("UCROQtXcp2loQEmvpe5rhJzQ|matched|{ENTRY}")],
+            "{rows}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn holodex_mentions_join_official_guests_once_and_by_member_name() {
+    let fx = mentioned(
+        "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
+         ('g1', 'hololive_official', 'o1', 'vRadenRoom1', '', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{宙科そぴあ,さくらみこ}'), \
+         ('g1', 'holodex', 'h1', 'vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{UC-hM6YJuNYVAmUWxeIr9FeA,UCROQtXcp2loQEmvpe5rhJzQ,UCUKD-uaobj9jiqB-VXt71mA}')",
+    )
+    .await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    let posts = fx.texts(POSTS).await;
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert!(
+        posts[0].ends_with("With: 儒烏風亭らでん, さくらみこ, 獅白ぼたん"),
+        "{posts:?}"
+    );
+}

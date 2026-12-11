@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use hololive_shared::contracts::sourceobservation::{
     ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, FailureClass,
-    GlobalChannelCoverageV1, LiveFiltersV1, LiveSessionV1, LiveSnapshotV1, PhotoVariantV1,
-    ScheduleCoverageV1, ScheduleItemV1, ScheduleSnapshotV1, normalize_https_url,
+    GlobalChannelCoverageV1, LiveFiltersV1, LiveSessionV1, LiveSnapshotV1,
+    MAX_SCHEDULE_COLLABO_TALENT_NAMES, PhotoVariantV1, ScheduleCoverageV1, ScheduleItemV1,
+    ScheduleSnapshotV1, normalize_https_url,
 };
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::strictjson;
@@ -30,6 +31,13 @@ struct RowWire {
     start_actual: String,
     end_actual: String,
     channel: ChannelWire,
+    mentions: Option<Vec<MentionWire>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct MentionWire {
+    id: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -54,6 +62,7 @@ pub struct LiveRow {
     scheduled: Option<Timestamp>,
     started: Option<Timestamp>,
     ended: Option<Timestamp>,
+    mentions: BTreeSet<String>,
 }
 
 fn drift(message: &str) -> CollectError {
@@ -95,6 +104,14 @@ fn parse_row(raw: &RawValue) -> Option<LiveRow> {
         wire.channel_id.trim().to_owned(),
         channel.id.trim().to_owned(),
     )?;
+    let mentions = wire
+        .mentions
+        .into_iter()
+        .flatten()
+        .filter_map(|mention| mention.id)
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty() && *id != channel_id)
+        .collect();
     Some(LiveRow {
         id: (!id.is_empty()).then_some(id)?,
         channel_id,
@@ -107,6 +124,7 @@ fn parse_row(raw: &RawValue) -> Option<LiveRow> {
         scheduled: instant(&wire.start_scheduled).ok()?,
         started: instant(&wire.start_actual).ok()?,
         ended: instant(&wire.end_actual).ok()?,
+        mentions,
     })
 }
 
@@ -201,7 +219,7 @@ pub fn schedule_payload(rows: &[LiveRow], allowed: &BTreeSet<&str>) -> ScheduleS
     let items = rows
         .iter()
         .filter(|row| allowed.contains(row.channel_id.as_str()))
-        .filter_map(schedule_item)
+        .filter_map(|row| schedule_item(row, allowed))
         .collect();
     ScheduleSnapshotV1 {
         group_key: SCHEDULE_SUBJECT.to_owned(),
@@ -213,7 +231,7 @@ pub fn schedule_payload(rows: &[LiveRow], allowed: &BTreeSet<&str>) -> ScheduleS
     }
 }
 
-fn schedule_item(row: &LiveRow) -> Option<ScheduleItemV1> {
+fn schedule_item(row: &LiveRow, allowed: &BTreeSet<&str>) -> Option<ScheduleItemV1> {
     let scheduled_at = row.scheduled?;
     let title = [&row.title, &row.channel_name]
         .into_iter()
@@ -225,6 +243,13 @@ fn schedule_item(row: &LiveRow) -> Option<ScheduleItemV1> {
         title: title.clone(),
         scheduled_at,
         is_live: row.status == LIVE,
+        collabo_talent_names: row
+            .mentions
+            .iter()
+            .filter(|id| allowed.contains(id.as_str()))
+            .take(MAX_SCHEDULE_COLLABO_TALENT_NAMES)
+            .cloned()
+            .collect(),
         ..ScheduleItemV1::default()
     })
 }

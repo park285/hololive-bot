@@ -65,7 +65,8 @@ impl HolodexClient {
         let mut url = self.base.join(&["live"]);
         url.query_pairs_mut()
             .append_pair("org", "Hololive")
-            .append_pair("status", "live,upcoming");
+            .append_pair("status", "live,upcoming")
+            .append_pair("include", "mentions");
         url
     }
 
