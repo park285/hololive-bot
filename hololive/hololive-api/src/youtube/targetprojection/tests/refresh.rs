@@ -1,10 +1,10 @@
 use std::future::{Future, ready};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::ObservationKind;
-use hololive_shared::postgres::{Querier, Statement, Tx};
+use hololive_shared::postgres::{Querier, SqlState, Statement, Tx};
 use tokio::sync::Notify;
 
 use super::super::{
@@ -221,6 +221,45 @@ async fn refresh_rejects_conflicting_and_unbounded_targets_before_activation() {
         .await
         .expect_err("unbounded");
     assert!(error.is_invalid(), "{error:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_gives_up_the_guard_behind_a_stalled_reader() {
+    let f = Fixture::new().await;
+    let mut refresher = f.refresher(HOUR);
+    let spec = community();
+    let mut holder = f.db.pool().acquire().await.expect("reader lease");
+    let reader = holder.transaction().await.expect("begin reader");
+    reader
+        .batch_execute("SELECT * FROM lock_current_youtube_collection_projection()")
+        .await
+        .expect("shared reader");
+    let started = Instant::now();
+    let error = refresher
+        .refresh(
+            &Static::new(std::slice::from_ref(&spec), &[]),
+            projection_now(),
+            deadline(),
+        )
+        .await
+        .expect_err("writer behind a stalled reader");
+    let waited = started.elapsed();
+    let code = match &error {
+        Error::Query { source, .. } => source.code().cloned(),
+        other => panic!("unexpected refresh error: {}", chain(other)),
+    };
+    assert_eq!(
+        code,
+        Some(SqlState::LOCK_NOT_AVAILABLE),
+        "{}",
+        chain(&error)
+    );
+    assert!(
+        (Duration::from_secs(2)..Duration::from_secs(5)).contains(&waited),
+        "{waited:?}"
+    );
+    reader.rollback().await.expect("release reader");
+    must_refresh(&mut refresher, &Static::new(&[spec], &[]), projection_now()).await;
 }
 
 #[tokio::test]
