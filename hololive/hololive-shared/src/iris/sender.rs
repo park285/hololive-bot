@@ -7,6 +7,7 @@ use iris_client::{
 };
 
 use crate::failure::render;
+use crate::kakaobot;
 use crate::kakaoroom::{Catalog, RoomLister};
 
 #[cfg(test)]
@@ -80,12 +81,15 @@ pub enum SendError {
     NotQueued,
     #[error("iris reply admission outcome unknown: admission response has no request id")]
     NoRequestId,
+    #[error(transparent)]
+    Kakao(#[from] kakaobot::SendError),
 }
 
 impl SendError {
     pub fn outcome(&self) -> Outcome {
         match self {
             Self::NotQueued | Self::NoRequestId => Outcome::OutcomeUnknown,
+            Self::Kakao(error) if error.outcome_unknown() => Outcome::OutcomeUnknown,
             Self::Iris(error)
                 if error.http_error_code()
                     == Some(HTTP_ERROR_CODE_CLIENT_REQUEST_ID_OUTCOME_UNKNOWN) =>
@@ -95,7 +99,7 @@ impl SendError {
             Self::Iris(error) if !error.is_not_sent() && error.is_transport() => {
                 Outcome::TransportAmbiguous
             }
-            Self::Iris(_) => Outcome::Failed,
+            Self::Iris(_) | Self::Kakao(_) => Outcome::Failed,
         }
     }
 
@@ -118,6 +122,7 @@ pub fn admitted_request_id(accepted: &ReplyAcceptedResponse) -> Result<String, S
 pub struct Sender<L> {
     client: Client,
     markdown_rooms: Option<Arc<Catalog<L>>>,
+    kakao: Option<kakaobot::Sender>,
 }
 
 impl<L: RoomLister> Sender<L> {
@@ -125,13 +130,20 @@ impl<L: RoomLister> Sender<L> {
         Self {
             client,
             markdown_rooms,
+            kakao: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_kakao(mut self, kakao: Option<kakaobot::Sender>) -> Self {
+        self.kakao = kakao;
+        self
     }
 
     pub async fn prepare(&self, room_id: &str, plain: &str, rich_text: &str) -> Prepared {
         let markdown = match &self.markdown_rooms {
-            Some(rooms) => rooms.open_chat(room_id).await,
-            None => false,
+            Some(rooms) if !kakaobot::is_room(room_id) => rooms.open_chat(room_id).await,
+            Some(_) | None => false,
         };
         Prepared::new(markdown, plain, rich_text)
     }
@@ -142,6 +154,15 @@ impl<L: RoomLister> Sender<L> {
         prepared: &Prepared,
         client_request_id: &str,
     ) -> Result<String, SendError> {
+        if kakaobot::is_room(room_id) {
+            let kakao = self
+                .kakao
+                .as_ref()
+                .ok_or(kakaobot::SendError::Unconfigured)?;
+            return Ok(kakao
+                .send(room_id, &prepared.body, client_request_id)
+                .await?);
+        }
         let options = TextOptions::new().with_client_request_id(client_request_id);
         let body = prepared.body.as_str();
         let accepted = match prepared.route {

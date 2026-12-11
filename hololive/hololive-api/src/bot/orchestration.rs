@@ -127,6 +127,7 @@ pub struct BotDependencies {
     pub alarm: Arc<alarmhttp::Client>,
     pub event_grades: Option<Arc<alarmhttp::Client>>,
     pub acl: Arc<acl::Acl>,
+    pub official_images: Option<Arc<official::ImageHost>>,
 }
 
 pub struct ProdRuntime;
@@ -252,7 +253,8 @@ impl ProdBot {
             prerenderer,
             render_metrics,
             fallback_metrics,
-        }))
+        })
+        .with_official_images(deps.official_images))
     }
 }
 
@@ -332,7 +334,8 @@ fn build_notice_runner(init: &NoticeInit<'_>) -> BotNoticeRunner<ProdRuntime> {
         lookup: init.matcher.clone(),
         cards: init.schedule.clone(),
         rooms: Shared(Arc::clone(&init.deps.alarm)),
-        sink: NoticeReplySink::new(Arc::clone(init.transport)),
+        sink: NoticeReplySink::new(Arc::clone(init.transport))
+            .with_official_images(init.deps.official_images.clone()),
     }))
 }
 
@@ -422,7 +425,7 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
         &self,
         message: &official::Message,
     ) -> Result<(), ProcessError> {
-        let prepared = self.ingress.prepare_official(message);
+        let prepared = self.ingress.prepare_official(message).await;
         let replies =
             official::ReplyBuffer::new(&prepared.context.room, self.official_images.clone());
         let outcome = self.run_official(&prepared, &replies).await;
@@ -461,10 +464,6 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
         prepared: &PreparedCommand,
         replies: &official::ReplyBuffer,
     ) -> Result<(), ProcessError> {
-        if !official::supports(&prepared.command) {
-            replies.push_notice();
-            return Ok(());
-        }
         match self
             .router
             .execute(&prepared.context, &prepared.command, replies)

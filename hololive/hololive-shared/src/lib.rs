@@ -9,6 +9,7 @@ pub mod holodex;
 pub mod httpclientmetrics;
 pub mod httpserver;
 pub mod iris;
+pub mod kakaobot;
 pub mod kakaoroom;
 pub mod kakaotext;
 pub mod lifecycle;

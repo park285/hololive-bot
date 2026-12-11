@@ -67,6 +67,7 @@ YouTube dispatcher의 `Claimed`(`hololive/hololive-alarm-worker/src/youtube/engi
 | PostgreSQL YouTube outbox | claim, render, per-room delivery, and final send state | YouTube notification dispatch pauses |
 | Valkey | dispatch wakeup, cache, member epoch Pub/Sub | dispatch wakeup and cache coordination degrade |
 | `settings.json` + `PUT /internal/alarm/settings` | alarm advance minutes restore at startup and runtime apply from `hololive-api` | a failed apply keeps the previous target minutes until re-apply or restart |
+| 카카오톡 공식 봇 API (`KAKAO_BOT_TOKEN`, 선택) | `kakao:<botGroupKey>` 방으로 보내는 알림 | 값이 없으면 공식 봇 방 알림만 확정 실패로 닫힙니다. Iris 방은 영향이 없습니다 |
 
 ## Must not own
 
@@ -160,6 +161,14 @@ Alarm dispatch의 모든 소유자 전이(Load/Pin/Begin, mark_sent, 실패 정�
 YouTube의 freshness를 지난 known-unsent PENDING은 bounded sweep에서 ledger·logical owner·row version을 확인한 뒤 명시적 만료 사유로 FAILED 종료합니다. SENT/QUARANTINED 및 진행 중인 SENDING 증거를 우선하며, 만료로 unknown을 재발송 가능 상태로 바꾸지 않습니다. 부모 aggregate·terminal retention을 거쳐 정리하고 만료 행은 revive하지 않습니다.
 
 YouTube 부모 집계는 READ COMMITTED transaction에서 부모를 ID 오름차순 `FOR NO KEY UPDATE`로 잠근 뒤 **다음 statement**의 snapshot으로 자식을 집계합니다. Project·ProjectPending이 같은 순서를 쓰며, revive/발송 완료 transaction은 commit 뒤 별도로 Project합니다. handoff 실패 정산만 같은 잠금 문장을 자식 잠금 전에, 같은 집계 문장을 전이 뒤 자기 트랜잭션 끝에서 실행해(부모 재잠금 없음) 자식 전이와 함께 commit하거나 되돌립니다. 집계는 자식 행을 잠그지 않습니다. 상태 우선순위·`sent_at`/`terminal_at`·no-op UPDATE 억제·SENT ledger와 immutable request는 유지하며, 집계 snapshot 이후 확정된 자식은 그 변경의 후속 Project가 반영합니다.
+
+### 카카오톡 공식 봇 방
+
+`kakao:`로 시작하는 방은 `Sender::send`(`hololive/hololive-shared/src/iris/sender.rs`)가 Iris 대신 공식 봇 `send_message`(`hololive/hololive-shared/src/kakaobot.rs`)로 보냅니다. 서식은 항상 `text` 변형이고, 본문은 말풍선 1000자 단위로 최대 3개까지 나뉘며 넘치면 `(이하 생략)`을 붙입니다. 전체보기 패딩이 있으면 머리 줄을 500자로 채워 접습니다. dedupe·묶음·세대·격리 규칙은 Iris 방과 같은 원장을 씁니다.
+
+공식 API는 결과를 바로 돌려주므로 handoff 확인은 Iris를 조회하지 않습니다. 성공은 `kakao-official:delivered:<client request id>`, 봇이 방에 없음(`-880`)은 `kakao-official:absent:<client request id>`를 handoff request ID로 저장하고, 첫 확인에서 각각 완료와 `room_not_joined`(`kakao_room_delivery_pauses`에 방을 멈춤)로 닫습니다. 멈춘 방은 그 방에서 봇을 멘션한 메시지가 들어오면 bot plane이 풉니다.
+
+보내지 않았음이 확실한 실패(연결 실패, `-1`, `-10` 일일 한도)는 Iris의 미수락 재시도와 같이 다시 보냅니다. 응답을 해석할 수 없는 결과 불명은 공식 API에 멱등 키가 없으므로 다시 보내지 않고 격리합니다. 그 밖의 거절(`-401`·`-873` 인증, `-879` 방 알림 꺼짐, `-878` 말풍선 오류 등)은 확정 실패로 닫습니다. `-879`는 방을 멈추지 않으므로 알림마다 한 번씩 실패합니다.
 
 ### 운영 전환 제한
 

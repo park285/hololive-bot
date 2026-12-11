@@ -875,3 +875,62 @@ async fn official_outbox_settles_callback_receipts_without_iris() {
     );
     store.close().await.expect("close");
 }
+
+async fn stage_official_pushes(state: &DurableState<FakeBot, FakeIris>, rooms: &[&str]) {
+    let push = official::PushReply::build(official::components(
+        &[official::Item::Text("새 일정".to_owned())],
+        false,
+    ))
+    .expect("push reply");
+    let payload = serde_json::to_string(&push).expect("push json");
+    for (index, room_id) in rooms.iter().enumerate() {
+        state
+            .repos
+            .outbox
+            .insert(&ReplyOutboxEntry {
+                message_id: format!("schedule-notice:1:{room_id}"),
+                phase: "reply".to_owned(),
+                ordinal: 0,
+                room_id: (*room_id).to_owned(),
+                payload: payload.clone(),
+                client_request_id: format!("hololive:v1:notice-{index}:reply:0"),
+            })
+            .await
+            .expect("insert");
+    }
+}
+
+#[tokio::test]
+async fn official_outbox_pushes_staged_notices_to_their_group() {
+    let (_dir, store) = open_store().await;
+    let mock = MockSender::new();
+    mock.push_send_outcome(DeliveryOutcome::AllSent(SendReceipt {
+        total: 1,
+        sent: 1,
+        failed: 0,
+    }));
+    mock.push_send_outcome(DeliveryOutcome::NotSent {
+        detail: "connect refused".to_owned(),
+    });
+    let state = official_state(&store, &mock);
+    stage_official_pushes(&state, &["kakao:group-1", "kakao:group-2"]).await;
+
+    let stop = CancellationToken::new();
+    let wake = Arc::clone(&state.wakeups.outbox);
+    assert!(process_next_outbox(&state, &stop, &wake).await);
+    assert!(process_next_outbox(&state, &stop, &wake).await);
+
+    assert_eq!(
+        outbox_row(&store, "message:schedule-notice:1:kakao:group-1").await,
+        ("handoff_completed".to_owned(), true)
+    );
+    assert_eq!(
+        outbox_row(&store, "message:schedule-notice:1:kakao:group-2").await,
+        ("retryable_pre_dispatch".to_owned(), false)
+    );
+    let sends = mock.recorded_sends();
+    let groups: Vec<&str> = sends.iter().map(|send| send.group_key.as_str()).collect();
+    assert_eq!(groups, ["group-1", "group-2"]);
+    assert_eq!(mock.recorded_callbacks(), Vec::new());
+    store.close().await.expect("close");
+}

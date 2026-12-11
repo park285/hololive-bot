@@ -123,11 +123,15 @@ where
         })
     }
 
-    pub fn prepare_official(&self, message: &official::Message) -> PreparedCommand {
+    pub async fn prepare_official(&self, message: &official::Message) -> PreparedCommand {
+        let room = message.room_id();
+        if let Some(observer) = &self.observer {
+            observer.observe(&room, "", "").await;
+        }
         let parsed = self.adapter.parse_addressed(&message.content);
         PreparedCommand {
             context: CommandContext {
-                room: message.room_id(),
+                room,
                 thread_id: None,
                 user_id: message.user_id(),
                 user_name: String::new(),

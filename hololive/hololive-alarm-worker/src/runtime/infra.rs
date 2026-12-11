@@ -4,6 +4,7 @@ use envutil::Env;
 use hololive_shared::database::{self, RuntimePool};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::holodex::{self, Coordination};
+use hololive_shared::kakaobot;
 use hololive_shared::postgres::Pool;
 use hololive_shared::valkey::{self, SharedDeadline, SlidingWindow, Valkey};
 use iris_client::Client;
@@ -22,6 +23,7 @@ pub struct Infrastructure<S> {
     pub pool: Pool,
     pub valkey: Valkey,
     pub iris: Client,
+    pub kakao: Option<kakaobot::Sender>,
     pub holodex: S,
 }
 
@@ -55,11 +57,14 @@ pub(crate) async fn connect(
         .iris
         .client()
         .context("init alarm-worker notification egress iris client")?;
+    let kakao = kakaobot::Sender::connect(config.kakao_bot_token.expose())
+        .context("init alarm-worker kakao official sender")?;
     let holodex = holodex_client(config, &valkey)?;
     Ok(Infrastructure {
         pool,
         valkey,
         iris,
+        kakao,
         holodex,
     })
 }

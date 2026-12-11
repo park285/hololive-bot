@@ -358,6 +358,7 @@ async fn prod_bot_deps(
         alarm,
         event_grades: None,
         acl,
+        official_images: None,
     }
 }
 

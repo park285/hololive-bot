@@ -1021,6 +1021,7 @@ dependencies = [
  "iris-shared-kakaoformat",
  "iris-shared-logging",
  "iris-shared-workercontract",
+ "kakaotalk-bot",
  "minijinja",
  "percent-encoding",
  "postgres-protocol",

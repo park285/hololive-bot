@@ -130,7 +130,11 @@ async fn dispatch_official<B: Send + Sync, I: Send + Sync>(
     }
     let delivery = tokio::time::timeout(
         state.config.dispatch_budget,
-        official::deliver(sender, target.claim.payload.as_bytes()),
+        official::deliver(
+            sender,
+            &target.claim.room_id,
+            target.claim.payload.as_bytes(),
+        ),
     );
     tokio::select! {
         biased;

@@ -495,9 +495,9 @@ fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
         alarm: Arc::clone(input.alarm),
         event_grades: Some(Arc::clone(input.alarm)),
         acl: Arc::clone(&input.deps.acl),
+        official_images: input.official_images,
     })
-    .context("create bot orchestration")?
-    .with_official_images(input.official_images);
+    .context("create bot orchestration")?;
     Ok(Arc::new(bot))
 }
 

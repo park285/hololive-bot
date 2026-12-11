@@ -36,6 +36,7 @@ iris-h3.workspace = true
 icu_normalizer.workspace = true
 jsonv.workspace = true
 kakaoformat.workspace = true
+kakaotalk-bot.workspace = true
 minijinja.workspace = true
 postgres-protocol.workspace = true
 redis.workspace = true

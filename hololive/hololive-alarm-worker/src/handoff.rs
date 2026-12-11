@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use hololive_shared::exposition::{Families, Metric};
 use hololive_shared::iris::{Check, Decision, Lookup, decide, next_step};
+use hololive_shared::kakaobot::Receipt;
 use iris_client::{Client, Error as IrisError, ReplyStatusSnapshot};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -167,9 +168,22 @@ impl<L: Ledger, S: ReplyStatus> Reconciler<L, S> {
 impl<L: Ledger, S: ReplyStatus> Shared<L, S> {
     async fn reconcile(&self, claim: L::Claim, shutdown: &CancellationToken) {
         let due = self.ledger.due(&claim);
-        let Some(looked) = self.look(&due.request_id, shutdown).await else {
+        let Some(decision) = self.decide(&due, shutdown).await else {
             return;
         };
+        match self.settle(&claim, &due, &decision).await {
+            Ok(()) => self.observe(&due, &decision),
+            Err(failure) => self.observe_failure(&due, &decision, &failure),
+        }
+    }
+
+    async fn decide(&self, due: &Due, shutdown: &CancellationToken) -> Option<Decision> {
+        match Receipt::parse(&due.request_id) {
+            Some(Receipt::Delivered) => return Some(Decision::Complete),
+            Some(Receipt::BotNotInRoom) => return Some(Decision::RoomNotJoined),
+            None => {}
+        }
+        let looked = self.look(&due.request_id, shutdown).await?;
         let status = looked.lookup();
         let decision = decide(&Check {
             request_id: &due.request_id,
@@ -182,10 +196,7 @@ impl<L: Ledger, S: ReplyStatus> Shared<L, S> {
         if let (Decision::Reschedule, Some(failure)) = (&decision, status.failure()) {
             tracing::warn!(ledger = self.ledger.name(), subject = %due.subject, error = failure, "handoff status query deferred");
         }
-        match self.settle(&claim, &due, &decision).await {
-            Ok(()) => self.observe(&due, &decision),
-            Err(failure) => self.observe_failure(&due, &decision, &failure),
-        }
+        Some(decision)
     }
 
     async fn look(&self, request_id: &str, shutdown: &CancellationToken) -> Option<Looked> {

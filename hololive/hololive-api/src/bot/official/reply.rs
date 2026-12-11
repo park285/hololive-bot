@@ -2,13 +2,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
+use hololive_shared::kakaobot::{cap_outputs, push_text};
 use hololive_shared::template::Format;
-use kakaotalk_bot::model::limits::{
-    MAX_CAROUSEL_ITEMS, MAX_LIST_CARD_ITEMS, MAX_OUTPUTS, SIMPLE_TEXT_MAX_CHARS,
-};
+use kakaotalk_bot::model::limits::{MAX_CAROUSEL_ITEMS, MAX_LIST_CARD_ITEMS, MAX_OUTPUTS};
 use kakaotalk_bot::model::{
     BasicCard, Button, Carousel, CarouselCards, LimitError, Link, ListCard, ListItem, SimpleImage,
-    SimpleText, Thumbnail,
+    Thumbnail,
 };
 use kakaotalk_bot::{Component, Outputs, SkillResponse, ValidationError};
 use serde::{Deserialize, Serialize};
@@ -19,11 +18,7 @@ use crate::bot::handlers::{ImageOptions, ListEntry, ListReply, ReplySink, SendEr
 
 pub const UNSUPPORTED_NOTICE: &str = "이 기능은 공식 카카오톡 봇에서 아직 지원하지 않습니다.";
 pub const IMAGE_ALT_TEXT: &str = "홀로봇 이미지";
-const TRUNCATED_MARKER: &str = "\n(이하 생략)";
 const MORE_LABEL: &str = "더보기";
-const ZERO_WIDTH_SPACE: char = '\u{200b}';
-const FOLD_MARKER: &str = "\u{200b}\u{200b}";
-const SEE_MORE_VISIBLE_CHARS: usize = 500;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +44,20 @@ impl CallbackReply {
         let response = SkillResponse::new(Outputs::try_from_vec(components)?);
         response.validate_for_chatroom(channel_chatroom)?;
         Ok(Self { response, callback })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PushReply {
+    pub response: SkillResponse,
+}
+
+impl PushReply {
+    pub fn build(components: Vec<Component>) -> Result<Self, ReplyBuildError> {
+        let response = SkillResponse::new(Outputs::try_from_vec(components)?);
+        response.validate_for_chatroom(false)?;
+        Ok(Self { response })
     }
 }
 
@@ -222,59 +231,8 @@ pub fn components(items: &[Item], channel_chatroom: bool) -> Vec<Component> {
         };
         rest = &rest[run..];
     }
-    if out.len() > MAX_OUTPUTS {
-        out.truncate(MAX_OUTPUTS);
-        if let Some(Component::SimpleText(last)) = out.last_mut() {
-            last.text = with_marker(&last.text);
-        }
-    }
+    cap_outputs(&mut out);
     out
-}
-
-fn push_text(out: &mut Vec<Component>, text: &str) {
-    let Some((head, body)) = text.split_once(FOLD_MARKER) else {
-        push_bubbles(out, without_zero_width(text).trim());
-        return;
-    };
-    let head = without_zero_width(head);
-    let body = without_zero_width(body);
-    let (head, body) = (head.trim(), body.trim());
-    let head_chars = head.chars().count();
-    if head.is_empty() || body.is_empty() || head_chars >= SEE_MORE_VISIBLE_CHARS {
-        push_bubbles(out, format!("{head}\n{body}").trim());
-        return;
-    }
-    let (shown, rest) = split_at_limit(body, SIMPLE_TEXT_MAX_CHARS - SEE_MORE_VISIBLE_CHARS - 1);
-    let mut folded = String::with_capacity(
-        head.len()
-            + (SEE_MORE_VISIBLE_CHARS - head_chars) * ZERO_WIDTH_SPACE.len_utf8()
-            + shown.len()
-            + 1,
-    );
-    folded.push_str(head);
-    folded.extend(std::iter::repeat_n(
-        ZERO_WIDTH_SPACE,
-        SEE_MORE_VISIBLE_CHARS - head_chars,
-    ));
-    folded.push('\n');
-    folded.push_str(shown.trim_end());
-    out.push(Component::SimpleText(SimpleText::new(folded)));
-    push_bubbles(out, rest.trim());
-}
-
-fn push_bubbles(out: &mut Vec<Component>, mut text: &str) {
-    while !text.is_empty() && out.len() <= MAX_OUTPUTS {
-        let (head, rest) = split_at_limit(text, SIMPLE_TEXT_MAX_CHARS);
-        let head = head.trim_end();
-        if !head.is_empty() {
-            out.push(Component::SimpleText(SimpleText::new(head)));
-        }
-        text = rest.trim_start();
-    }
-}
-
-fn without_zero_width(text: &str) -> String {
-    text.chars().filter(|ch| *ch != ZERO_WIDTH_SPACE).collect()
 }
 
 fn push_list(out: &mut Vec<Component>, list: &ListReply, more: Option<&str>) {
@@ -340,24 +298,4 @@ fn image_card(url: &str) -> BasicCard {
         buttons: Vec::new(),
         button_layout: None,
     }
-}
-
-fn split_at_limit(text: &str, limit: usize) -> (&str, &str) {
-    let Some((end, _)) = text.char_indices().nth(limit) else {
-        return (text, "");
-    };
-    let cut = text[..end]
-        .rfind('\n')
-        .filter(|index| *index > 0)
-        .unwrap_or(end);
-    text.split_at(cut)
-}
-
-fn with_marker(text: &str) -> String {
-    let keep = SIMPLE_TEXT_MAX_CHARS - TRUNCATED_MARKER.chars().count();
-    let end = text
-        .char_indices()
-        .nth(keep)
-        .map_or(text.len(), |(index, _)| index);
-    format!("{}{TRUNCATED_MARKER}", text[..end].trim_end())
 }

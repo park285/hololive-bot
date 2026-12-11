@@ -13,7 +13,6 @@ use kakaotalk_bot::event::MessageCreateEvent;
 use kakaotalk_bot::model::{CallbackToken, TokenError};
 use serde::{Deserialize, Serialize};
 
-use crate::bot::command::Command;
 use crate::bot::durability::{MESSAGE_IDENTITY_PREFIX, message_identity};
 
 pub use delivery::{Delivery, classify, deliver};
@@ -21,36 +20,17 @@ pub use gateway::Gateway;
 pub use images::{IMAGE_PATH_PREFIX, ImageHost, image_url, parse_image_path};
 pub use ingress::InboxSink;
 pub use reply::{
-    CallbackReply, IMAGE_ALT_TEXT, Item, ReplyBuffer, ReplyBuildError, UNSUPPORTED_NOTICE,
-    components,
+    CallbackReply, IMAGE_ALT_TEXT, Item, PushReply, ReplyBuffer, ReplyBuildError,
+    UNSUPPORTED_NOTICE, components,
 };
 
-const KEY_PREFIX: &str = "kakao:";
-
-pub fn room_id(group_key: &str) -> String {
-    format!("{KEY_PREFIX}{group_key}")
-}
-
-pub fn is_room(room_id: &str) -> bool {
-    room_id.starts_with(KEY_PREFIX)
-}
+use hololive_shared::kakaobot::ROOM_PREFIX;
+pub use hololive_shared::kakaobot::{is_room, room_id};
 
 pub fn is_message_identity(identity: &str) -> bool {
     identity
         .strip_prefix(MESSAGE_IDENTITY_PREFIX)
-        .is_some_and(|key| key.starts_with(KEY_PREFIX))
-}
-
-pub const fn supports(command: &Command) -> bool {
-    !matches!(
-        command,
-        Command::AlarmAdd(_)
-            | Command::AlarmRemove(_)
-            | Command::AlarmList
-            | Command::AlarmClear
-            | Command::AlarmInvalid
-            | Command::EventGrade(_)
-    )
+        .is_some_and(is_room)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,7 +59,7 @@ impl Message {
     }
 
     pub fn key(&self) -> String {
-        format!("{KEY_PREFIX}{}", self.id)
+        format!("{ROOM_PREFIX}{}", self.id)
     }
 
     pub fn identity(&self) -> String {
@@ -91,7 +71,7 @@ impl Message {
     }
 
     pub fn user_id(&self) -> String {
-        format!("{KEY_PREFIX}{}", self.user_key)
+        format!("{ROOM_PREFIX}{}", self.user_key)
     }
 }
 

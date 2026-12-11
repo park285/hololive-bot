@@ -20,6 +20,7 @@ use crate::bot::handlers::{
     ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile, send_error,
 };
 use crate::bot::messaging::ErrorKey;
+use crate::bot::official::PushReply;
 use crate::bot::orchestration::transport::{
     MAX_TEXT_FILE_BYTES, NoticeReplySink, OutboxTransport, ReplyClient, RequestReplySink,
     RoomChatHint, StoredReply, StoredReplyKind, dispatch_stored_reply,
@@ -352,6 +353,70 @@ async fn a_notice_scope_keeps_every_identity_ordinal() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     assert_eq!(entries.last().map(|entry| entry.ordinal), Some(1));
+}
+
+fn staged_pushes(outbox: &MemoryOutbox) -> Vec<(String, u64, String)> {
+    let entries = outbox
+        .entries
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    entries
+        .iter()
+        .map(|entry| {
+            let push: PushReply = serde_json::from_str(&entry.payload).expect("push payload");
+            let value = serde_json::to_value(&push.response).expect("response json");
+            let text = value["template"]["outputs"][0]["simpleText"]["text"]
+                .as_str()
+                .expect("text")
+                .to_owned();
+            (entry.room_id.clone(), entry.ordinal, text)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn notices_to_official_rooms_stage_push_replies_in_order() {
+    let outbox = Arc::new(MemoryOutbox::default());
+    let transport = Arc::new(OutboxTransport::new(
+        Arc::clone(&outbox),
+        Some(FakeRoomDir::default()),
+        true,
+    ));
+    let holder = NoticeReplySink::new(Arc::clone(&transport));
+    let notice = holder.delivery_scope();
+    let room = "kakao:group-1";
+    let identity = Some("schedule-notice:1:kakao:group-1");
+    notice
+        .send_message_with_identity(room, "**페코라** 새 일정", identity)
+        .await
+        .expect("headline");
+    notice
+        .send_text_file_with_options(
+            room,
+            TextFile {
+                name: "schedule.txt",
+                text: "월 21:00 방송",
+                reply_identity: identity,
+            },
+        )
+        .await
+        .expect("schedule text");
+    let image = ImageOptions {
+        content_type: None,
+        reply_identity: identity,
+    };
+    let unhosted = notice
+        .send_images(room, &[Bytes::from_static(b"png")], image)
+        .await;
+    assert!(unhosted.is_err());
+
+    assert_eq!(
+        staged_pushes(&outbox),
+        [
+            (room.to_owned(), 0, "페코라 새 일정".to_owned()),
+            (room.to_owned(), 1, "월 21:00 방송".to_owned())
+        ]
+    );
 }
 
 #[tokio::test]
