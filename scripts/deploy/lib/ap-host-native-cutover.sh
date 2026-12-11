@@ -251,9 +251,10 @@ import hashlib, os, stat, sys, tempfile
 from pathlib import Path
 action, kind, live, old, new, expected = sys.argv[1:]
 live, old, new = map(Path, (live, old, new))
-healthcheck_trust = {b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n':
-                     b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem\n'}
-key, suffix, migrated = {'profile': (b'STACK_WORKER_PROFILE_FILE=', 'worker-profile.json', healthcheck_trust),
+host_env_migrations = {b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n':
+                       b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem\n',
+                       b'POSTGRES_POOL_MAX_CONNS=6\n': b'POSTGRES_POOL_MAX_CONNS=5\n'}
+key, suffix, migrated = {'profile': (b'STACK_WORKER_PROFILE_FILE=', 'worker-profile.json', host_env_migrations),
                          'issuer': (b'RootDirectory=', 'po-sandbox/rootfs', {})}[kind]
 def line(release):
     return key + os.fsencode(release / suffix) + b'\n'
