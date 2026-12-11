@@ -19,6 +19,7 @@ pub(super) const LOAD_REASONS: Statement =
     Statement::asset(include_str!("queries/load_reasons.sql"));
 pub(super) const LOAD_TARGETS: Statement =
     Statement::asset(include_str!("queries/load_targets.sql"));
+const LIMIT_LOCK_WAIT: Statement = Statement::asset(include_str!("queries/limit_lock_wait.sql"));
 const LOCK_CURRENT: Statement =
     Statement::asset(include_str!("queries/lock_current_generation.sql"));
 pub(super) const LOCK_GUARD: Statement =
@@ -49,6 +50,11 @@ fn column<'a, T: FromSql<'a>>(
 }
 
 pub(super) async fn lock_guard(tx: &Tx<'_>) -> Result<(), Error> {
+    tx.execute(&LIMIT_LOCK_WAIT, &[])
+        .await
+        .map_err(Error::query(
+            "refresh youtube target projection: limit lock wait",
+        ))?;
     tx.execute(&LOCK_GUARD, &[])
         .await
         .map(drop)
