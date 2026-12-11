@@ -177,7 +177,7 @@ def split_rows(rows):
 def pipeline(c_value):
     return make_pipeline(
         TfidfVectorizer(analyzer="char", ngram_range=(2, 5), sublinear_tf=True, lowercase=False, max_features=12000),
-        LogisticRegression(C=c_value, class_weight="balanced", max_iter=2000, random_state=SEED),
+        LogisticRegression(alpha=1 / c_value, class_weight="balanced", max_iter=2000, random_state=SEED),
     )
 
 

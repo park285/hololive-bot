@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **npm·Python 의존성 갱신:** po-sandbox `jsdom` 31.2.0(간접 `bcp-47` 3.0.1, `undici` 8.14.1 등), YouTube.js helper `@types/node` 26.6.12로 올렸습니다. mekpark-host 실험은 scikit-learn 1.10.0으로 올리고, 1.10에서 폐기 예정인 `LogisticRegression(C=…)`를 같은 결과를 내는 `alpha=1/C`로 바꿨습니다. 1.9.1과 비교해 holdout 지표·예측·fold·데이터셋이 같고, 직렬화된 모델 해시만 달라집니다. Fallback delta: none.
+
 - **의존성 갱신과 h3 패닉 노출 제거:** `iris-shared-h3` 0.3.1, `iris-shared-healthprobe` 0.3.1, `iris-shared-sqlitedb` 0.3.0, `iris-client-rs` 0.3.2로 올리고 호환 범위 의존성을 갱신했습니다. 이전 `iris-shared-h3` 0.3.0은 h3 0.0.8을 써서, HTTP/3 서버에 인증 전 상대가 잘린 DATA 프레임과 FIN을 보내면 요청 태스크가 h3 단언으로 패닉했습니다(hyperium/h3#386). 이제 연결이 `H3_FRAME_ERROR`로 닫힙니다. h3 0.0.9로 iris-client 전송 future가 커져 alarm-worker의 `transmit`가 그 future를 `Box::pin`으로 힙에 둡니다(clippy `large_futures`, 전송 시도마다 할당 1회). `cpufeatures` 0.3.2가 새로 들인 빌드 스크립트(`rustc --print target-features`로 `OUT_DIR`에 매크로 생성)를 검토해 `deny.toml` 허용 목록에 버전을 고정해 넣었습니다. `AlarmDispatchClaim` 모델의 `seal.sha256`을 갱신했습니다(모델 동작에 닿는 변경 없음). Fallback delta: none.
 
 ## r1.2.64 - 2026-12-11
