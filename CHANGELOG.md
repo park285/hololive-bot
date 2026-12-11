@@ -6,6 +6,8 @@
 
 ## 미출시
 
+## r1.2.62 - 2026-12-11
+
 - **일정 포스터의 X 수집이 답글 포함 목록을 읽음:** FxTwitter의 기본 게시물 목록(`/2/profile/id:<id>/statuses`)이 2026-12-10 21:52 UTC부터 모든 계정에 500을 돌려줘 포스터 수집과 변경 감지가 멈췄습니다. 답글 포함 목록(`with_replies=1`)은 같은 시각에도 200이라, 두 수집 모두 이 목록을 읽습니다. 답글과 리포스트는 기존처럼 걸러 본인 원글만 봅니다. 한 쪽에 답글이 섞여 같은 쪽수로 덮는 기간이 짧아지므로(2026-12-11 대상 4명 실측: 5쪽이 7.7~14.4일) 쪽 상한을 포스터 수집 5→10, 변경 감지 10→20으로 올려 8일·한 주 범위를 그대로 덮습니다. 두 수집은 기간 하한에 닿으면 멈추므로 평소 요청 수는 포스터 수집만 대상당 몇 쪽 늘어납니다. `count` 쿼리는 FxTwitter가 무시해 쪽 크기는 20건 남짓 그대로입니다. 답글 포함 목록은 대화 묶음의 첫 글을 함께 펼쳐, 오래된 본인 원글이 최근 답글 앞에 다시 나옵니다. 그래서 두 수집의 멈춤 판단은 원글이 아니라 리포스트를 뺀 본인 글 전체(답글 포함)로 합니다. 원글만 보면 포스터 아래 며칠 뒤 단 답글이 든 쪽에서 수집이 끝나 다음 쪽의 변경 글을 놓칩니다. 포스터 수집이 쪽 상한에 닿으면 Warn `Schedule poster collection stopped at the page limit`을 남깁니다. Fallback delta: none.
 
 ## r1.2.61 - 2026-12-10
@@ -33,8 +35,3 @@
 
 - **holo-postgres가 배포한 `pg_hba.conf`를 reload로 적용함:** holo-postgres는 `pg_hba.conf` 파일 하나만 bind했습니다. 배포 sync는 바뀐 파일을 새 inode로 교체하므로 컨테이너는 교체 전 파일을 계속 봤고, 접근 정책을 바꾼 배포는 reload가 아니라 holo-postgres 재시작으로만 적용됐습니다. 2026-12-09 r1.2.58 sync 뒤 운영 컨테이너도 지워진 이전 inode를 보고 있었습니다(내용은 같음). 이제 `deploy/postgres` 디렉터리를 bind합니다. 정책을 바꾼 배포는 sync 뒤 `pg_hba_file_rules` 오류가 없는지 확인하고 `pg_reload_conf()`로 적용합니다(`deploy/quadlet/README.md`). kapu 재현에서 파일 bind는 교체와 reload 뒤에도 이전 규칙으로 접속을 받았고, 디렉터리 bind는 새 규칙으로 거부했습니다. 이 unit 변경은 holo-postgres 재시작으로 적용됩니다. Fallback delta: none.
 - **배포 helper의 writer TLS 검사가 후보의 신뢰 루트로 확인함:** `quadlet-redeploy-service.sh`의 `writer-sql` 단계는 holo-postgres 컨테이너에 bind된 `postgres-ca.pem` 사본으로 `verify-full` 접속을 확인했습니다. 단일 파일 bind는 호스트 파일이 원자적으로 교체되어도 이전 inode를 계속 봅니다. 그래서 CA 전환 뒤 재시작하지 않은 holo-postgres가 이전 루트를 보였고, r1.2.57 배포가 `not_activated stage=writer-sql`로 멈췄습니다. 반대로 사본만 새것이고 후보가 bind할 호스트 파일이 틀린 경우에는 검사를 통과한 뒤 후보가 접속하지 못할 수 있었습니다. 이제 helper는 후보 unit이 bind하는 호스트 파일 `/etc/stack-secrets/hololive-bot/certs/postgres-ca.pem`의 내용을 `podman exec --env`로 넘기고, 컨테이너 안 임시 파일로 검증합니다. Fallback delta: none.
-
-## r1.2.58 - 2026-12-09
-
-- **공유 라이브러리 버전 상향:** `iris-client-rs` 0.3.1(웹훅 서명 검증과 서명 헤더 복사 축소), `iris-shared-logging` 0.2.2(로그 필드 병합 복사 축소), `iris-shared-httputil` 0.2.1(aws-lc-rs 상수 시간 비교)로 올렸습니다. Fallback delta: none.
-- **durability 쓰기 SQL 컴파일 재사용과 hex 변환 통일:** `bot/durability.rs`의 쓰기 트랜잭션이 `execute`·`query_row`를 연결의 prepared statement cache로 실행해, inbox claim·settle, reply outbox claim·handoff 같은 SQL을 호출마다 다시 컴파일하지 않습니다. 쓰기 SQL이 60개 남짓이라 기본 캐시 용량 16에서는 캐시가 계속 밀려날 수 있으므로(chat-bot-rs 스키마에서 용량이 모자라면 캐시를 쓰지 않을 때보다 느려지는 것을 쟀고, hololive 스키마로는 재지 않음) 쓰기 연결의 용량을 128로 잡습니다. 바이트마다 `write!`로 포맷하던 hex 변환 사본(alarm-worker `dispatch`·`ledger`, `privacylog`)은 `hololive_shared::youtube::hex`·`push_hex`의 표 조회 구현 하나로 합쳤고, 출력 문자열은 같습니다. 캘린더 캐시 키(`render/calendar/key.rs`)는 항목·멤버 필드마다 SHA-256에 조각을 넣던 방식 대신 같은 바이트를 버퍼에 모아 한 번 해시하며, 키 값은 같습니다. Fallback delta: none.
