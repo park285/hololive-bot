@@ -34,9 +34,13 @@ fn client(server: &Server, config: Config, coordination: Option<Coordination>) -
 fn trusting_both(first: &Server, second: &Server) -> rustls::ClientConfig {
     let mut roots = first.roots.clone();
     roots.roots.extend(second.roots.roots.iter().cloned());
-    rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth()
+    rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS protocol versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth()
 }
 
 fn always(reply: Reply) -> Script {

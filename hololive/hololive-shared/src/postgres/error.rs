@@ -16,6 +16,7 @@ pub enum ConfigError {
     RootCertRequired,
     RootCertUnreadable,
     RootCertInvalid,
+    TlsProtocolUnavailable,
     QueryExecModeInvalid,
     QueryExecModeUnsupported(&'static str),
     RuntimeParamInvalid,
@@ -40,6 +41,9 @@ impl ConfigError {
             Self::RootCertRequired => "postgres: sslmode verify-full requires sslrootcert",
             Self::RootCertUnreadable => "postgres: sslrootcert is not readable",
             Self::RootCertInvalid => "postgres: sslrootcert holds no usable CA certificate",
+            Self::TlsProtocolUnavailable => {
+                "postgres: the TLS crypto provider offers no default protocol version"
+            }
             Self::QueryExecModeInvalid => {
                 "postgres: invalid query exec mode (allowed: cache_statement)"
             }

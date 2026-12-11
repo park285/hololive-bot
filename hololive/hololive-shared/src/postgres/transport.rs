@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::path::Path;
+use std::sync::Arc;
 
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
@@ -94,7 +95,13 @@ fn client_config(root_cert: &Path) -> Result<ClientConfig, ConfigError> {
     if roots.is_empty() {
         return Err(ConfigError::RootCertInvalid);
     }
-    Ok(ClientConfig::builder()
+    Ok(
+        ClientConfig::builder_with_provider(
+            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+        )
+        .with_safe_default_protocol_versions()
+        .map_err(|_| ConfigError::TlsProtocolUnavailable)?
         .with_root_certificates(roots)
-        .with_no_client_auth())
+        .with_no_client_auth(),
+    )
 }

@@ -54,10 +54,14 @@ fn identity() -> Identity {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(authority.der().clone()).expect("trust ca");
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
-    let mut server = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![certificate.der().clone()], key)
-        .expect("server tls");
+    let mut server = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS protocol versions")
+    .with_no_client_auth()
+    .with_single_cert(vec![certificate.der().clone()], key)
+    .expect("server tls");
     server.alpn_protocols = vec![b"h2".to_vec()];
     Identity { roots, server }
 }
@@ -99,9 +103,13 @@ pub async fn provider(upstream: Upstream) -> Arc<Provider> {
         },
         ..defaults
     };
-    let tls = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS protocol versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     let client =
         holodex::Client::new(config, &Secret::new("test-key"), tls, None).expect("holodex");
     Arc::new(Provider::new(Arc::new(client), 2))
