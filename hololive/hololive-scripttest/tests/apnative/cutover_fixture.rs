@@ -319,14 +319,20 @@ busctl() {
   fi
   [[ "$3" == get-property && "$4" == org.freedesktop.systemd1 && "$5" == "$object" ]] || return 1
   if [[ "${!#}" == ExecConditionEx ]]; then
-    local count=1
-    if [[ -f "loaded-dropins-$n" ]]; then
-      count="$(wc -l < "loaded-dropins-$n")"
-      if (( count == 0 )); then count=1; fi
-    fi
-    python3 -I -B - "$current_link/native-window" "$native_recovery_dir/accepting" "$count" <<'PY_CONDITION'
-import json,sys
-print(json.dumps({"type":"a(sasasttttuii)", "data":[["/usr/bin/test",["/usr/bin/test","!","-e",p],["privileged"],0,0,0,0,0,0,0] for p in sys.argv[1:3]]*int(sys.argv[3])}))
+    local -a loaded=()
+    if [[ -f "loaded-dropins-$n" ]]; then mapfile -t loaded < "loaded-dropins-$n"; fi
+    python3 -I -B - "$current_link/native-window" "$native_recovery_dir/accepting" "${loaded[@]}" <<'PY_CONDITION'
+import json,shlex,sys
+rows=[]
+for path in sys.argv[3:]:
+    for line in open(path).read().splitlines():
+        if line.startswith("ExecCondition="):
+            command=line.removeprefix("ExecCondition=")
+            argv=shlex.split(command.removeprefix("+"))
+            rows.append([argv[0],argv,["privileged"] if command.startswith("+") else [],0,0,0,0,0,0,0])
+if not sys.argv[3:]:
+    rows=[["/usr/bin/test",["/usr/bin/test","!","-e",p],["privileged"],0,0,0,0,0,0,0] for p in sys.argv[1:3]]
+print(json.dumps({"type":"a(sasasttttuii)", "data":rows}))
 PY_CONDITION
     return
   fi
