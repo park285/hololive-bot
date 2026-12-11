@@ -30,8 +30,9 @@ const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 const PREVIEW_BYTES: usize = 256;
 
 pub fn platform_tls() -> Result<rustls::ClientConfig, Error> {
-    rustls::ClientConfig::builder()
-        .with_platform_verifier()
+    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .and_then(BuilderVerifierExt::with_platform_verifier)
         .map(rustls::ConfigBuilder::<rustls::ClientConfig, rustls::client::WantsClientCert>::with_no_client_auth)
         .map_err(|error| Error::Config(format!("load Holodex TLS trust roots: {error}")))
 }

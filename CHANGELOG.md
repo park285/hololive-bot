@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- **rustls 0.23.49:** `rustls`를 0.23.49로 올리고 `Cargo.toml` 하한도 같은 판으로 맞췄습니다. 0.23.45부터 TLS 1.3 서버가 HelloRetryRequest 뒤 `pre_shared_key`가 빠진 두 번째 ClientHello를 거부하던 회귀(rustls/rustls#3520)가 이 판에서 고쳐졌습니다. 이 판부터 TLS 1.3 클라이언트는 키 공유를 `X25519MLKEM768`과 `SECP384R1`로 보내고(이전 `X25519MLKEM768`·`X25519`), 서버는 클라이언트가 지원하는 그룹 가운데 가장 안전한 것을 고릅니다. 0.23.49에서 프로세스 기본 provider를 암묵적으로 쓰는 `ClientConfig::builder()`·`ServerConfig::builder()`·`WebPkiClientVerifier::builder()`가 폐기 예정이 되어, PostgreSQL TLS, Holodex·provider HTTP 클라이언트와 시험에서 쓰던 aws-lc-rs provider와 기본 프로토콜 버전을 `builder_with_provider(...)`와 `with_safe_default_protocol_versions()`로 명시했습니다. provider와 프로토콜 버전 집합이 같아 동작은 그대로입니다. PostgreSQL TLS 설정은 프로토콜 버전 구성 실패를 `ConfigError::TlsProtocolUnavailable`로 돌려줍니다(aws-lc-rs 기본 provider에서는 일어나지 않음). Fallback delta: none.
+
 ## r1.2.65 - 2026-12-11
 
 - **npm·Python 의존성 갱신:** po-sandbox `jsdom` 31.2.0(간접 `bcp-47`·`bcp-47-match` 3, `lru-cache` 11.6.0, `whatwg-url` 17.3.1), YouTube.js helper `@types/node` 26.6.12로 올렸습니다. mekpark-host 실험은 scikit-learn 1.10.0으로 올리고, 1.10에서 폐기 예정인 `LogisticRegression(C=…)`를 같은 결과를 내는 `alpha=1/C`로 바꿨습니다. 1.9.1과 비교해 holdout 지표·예측·fold·데이터셋이 같고, 직렬화된 모델 해시만 달라집니다. Fallback delta: none.

@@ -37,10 +37,14 @@ fn h2_preferring_server(
     cert: CertificateDer<'static>,
     key: PrivateKeyDer<'static>,
 ) -> rustls::ServerConfig {
-    let mut server = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)
-        .expect("server tls");
+    let mut server = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS protocol versions")
+    .with_no_client_auth()
+    .with_single_cert(vec![cert], key)
+    .expect("server tls");
     server.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     server
 }
@@ -56,9 +60,13 @@ async fn provider_requests_negotiate_http1_against_a_server_preferring_h2() {
     let negotiated = serve_once(h2_preferring_server(cert.clone(), key), listener);
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert).expect("root");
-    let tls = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS protocol versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     let client = ProviderHttpClient::with_tls(&config(), tls).expect("client");
     let fetched = fetch(&client, &base).await;
     let negotiated = negotiated.join().expect("server thread");

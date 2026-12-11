@@ -78,9 +78,13 @@ impl Server {
     }
 
     pub(super) fn client_tls(&self) -> rustls::ClientConfig {
-        rustls::ClientConfig::builder()
-            .with_root_certificates(self.roots.clone())
-            .with_no_client_auth()
+        rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .expect("TLS protocol versions")
+        .with_root_certificates(self.roots.clone())
+        .with_no_client_auth()
     }
 }
 
@@ -119,10 +123,14 @@ fn identity() -> Identity {
 
 pub(super) async fn serve(alpn: &[&[u8]], script: Script) -> Server {
     let identity = identity();
-    let mut tls = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(identity.chain, identity.key)
-        .expect("server tls");
+    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS protocol versions")
+    .with_no_client_auth()
+    .with_single_cert(identity.chain, identity.key)
+    .expect("server tls");
     tls.alpn_protocols = alpn.iter().map(|protocol| protocol.to_vec()).collect();
     let acceptor = TlsAcceptor::from(Arc::new(tls));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");

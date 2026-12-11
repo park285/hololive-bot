@@ -164,8 +164,9 @@ impl ProviderHttpClient {
 }
 
 fn tls_config() -> Result<rustls::ClientConfig, CollectError> {
-    rustls::ClientConfig::builder()
-        .with_platform_verifier()
+    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .and_then(BuilderVerifierExt::with_platform_verifier)
         .map(rustls::ConfigBuilder::<rustls::ClientConfig, rustls::client::WantsClientCert>::with_no_client_auth)
         .map_err(|error| configuration(&format!("load provider TLS trust roots: {error}")))
 }
