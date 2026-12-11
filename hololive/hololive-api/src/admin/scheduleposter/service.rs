@@ -29,7 +29,7 @@ use crate::scheduleposter::{
 #[cfg(test)]
 mod tests;
 
-const MAX_PAGES: usize = 5;
+const MAX_PAGES: usize = 10;
 pub(super) const LOOKBACK: Duration = Duration::from_hours(8 * 24);
 pub(super) const RETENTION: Duration = Duration::from_hours(60 * 24);
 pub(super) const PURGE_BATCH: i64 = 100;
@@ -477,10 +477,15 @@ impl Shared {
                 Err(error) => return (candidates, Some(error)),
             };
             if take_page(&page, target, cutoff, &mut candidates) {
-                break;
+                return (candidates, None);
             }
             cursor = page.cursor.bottom;
         }
+        tracing::warn!(
+            channel_id = target.channel_id,
+            pages = MAX_PAGES,
+            "Schedule poster collection stopped at the page limit"
+        );
         (candidates, None)
     }
 
@@ -536,12 +541,12 @@ fn take_page(
     cutoff: OffsetDateTime,
     candidates: &mut Vec<Candidate>,
 ) -> bool {
-    let mine: Vec<&Status> = page
+    let own: Vec<&Status> = page
         .results
         .iter()
-        .filter(|item| item.author.id == target.x_user_id && item.original())
+        .filter(|item| item.author.id == target.x_user_id && !item.reposted())
         .collect();
-    let recent: Vec<(&Status, OffsetDateTime)> = mine
+    let recent: Vec<(&Status, OffsetDateTime)> = own
         .iter()
         .map(|item| (*item, super::dates::unix(item.created_timestamp)))
         .filter(|(_, posted_at)| *posted_at >= cutoff)
@@ -549,11 +554,12 @@ fn take_page(
     candidates.extend(
         recent
             .iter()
+            .filter(|(item, _)| item.original())
             .filter_map(|(item, posted_at)| candidate_from(item, target, *posted_at)),
     );
     page.cursor.bottom.is_empty()
         || page.results.is_empty()
-        || (!mine.is_empty() && recent.is_empty())
+        || (!own.is_empty() && recent.is_empty())
 }
 
 fn candidate_from(item: &Status, target: &Target, posted_at: OffsetDateTime) -> Option<Candidate> {

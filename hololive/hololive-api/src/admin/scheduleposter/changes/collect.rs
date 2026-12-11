@@ -28,7 +28,7 @@ use crate::scheduleposter::{
 };
 use hololive_shared::failure::Failure;
 
-const MAX_CHANGE_PAGES: usize = 10;
+const MAX_CHANGE_PAGES: usize = 20;
 pub(super) const MAX_AUTHOR_NAME_RUNES: usize = 60;
 const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
 
@@ -128,10 +128,13 @@ impl Collected {
         for item in page
             .results
             .iter()
-            .filter(|item| item.author.id == target.x_user_id && item.original())
+            .filter(|item| item.author.id == target.x_user_id && !item.reposted())
         {
             let posted_at = unix(item.created_timestamp);
             last = Some(posted_at);
+            if !item.original() {
+                continue;
+            }
             self.newest = self.newest.max(Some(posted_at));
             if posted_at <= schedule.posted_at || posted_at < week_start {
                 continue;

@@ -1,6 +1,9 @@
+use serde_json::json;
 use time::OffsetDateTime;
 
-use super::purge_cutoff;
+use super::{purge_cutoff, take_page};
+use crate::admin::scheduleposter::config::Target;
+use crate::admin::scheduleposter::source::decode_status_page;
 use crate::admin::scheduleposter::tests::harness::{date, go_testdata};
 use crate::admin::scheduleposter::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER};
 use crate::admin::scheduleposter::tests::server::Reply;
@@ -19,7 +22,7 @@ fn page(cursor: &str) -> Reply {
 }
 
 fn cursor(uri: &str) -> &str {
-    uri.split_once("?cursor=").map_or("", |(_, cursor)| cursor)
+    uri.split_once("&cursor=").map_or("", |(_, cursor)| cursor)
 }
 
 #[tokio::test]
@@ -99,4 +102,35 @@ fn purge_cutoff_takes_the_seoul_calendar_day_sixty_days_back() {
     for (unix, want) in cases {
         assert_eq!(purge_cutoff(at(unix)), date(want), "{unix}");
     }
+}
+
+#[test]
+fn an_old_thread_head_above_a_recent_reply_does_not_end_the_page_walk() {
+    let target = Target {
+        x_user_id: SOPHIA_USER.to_owned(),
+        channel_id: SOPHIA_CHANNEL.to_owned(),
+        ..Target::default()
+    };
+    let cutoff = OffsetDateTime::from_unix_timestamp(1_794_000_000).expect("cutoff");
+    let page = |results: serde_json::Value| {
+        decode_status_page(
+            json!({"results": results, "cursor": {"bottom": "next"}})
+                .to_string()
+                .as_bytes(),
+        )
+        .expect("page")
+    };
+    let author = json!({"id": SOPHIA_USER});
+    let threaded = page(json!([
+        {"id": "401", "text": "週間スケジュール", "created_timestamp": 1_793_900_000, "author": author},
+        {"id": "402", "text": "追記", "created_timestamp": 1_794_100_000, "author": author, "replying_to": {"status": "401"}},
+    ]));
+    let mut candidates = Vec::new();
+    assert!(!take_page(&threaded, &target, cutoff, &mut candidates));
+    let old = page(json!([
+        {"id": "403", "text": "前の週", "created_timestamp": 1_793_800_000, "author": author},
+        {"id": "404", "text": "前の返信", "created_timestamp": 1_793_850_000, "author": author, "replying_to": {"status": "403"}},
+    ]));
+    assert!(take_page(&old, &target, cutoff, &mut candidates));
+    assert_eq!(candidates, Vec::<Candidate>::new());
 }
