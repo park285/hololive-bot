@@ -28,6 +28,7 @@ TITLE = {C: SLOT['collector_image'].rsplit('/', 1)[1], I: SLOT['issuer_image'].r
 NETWORK_UNIT, NETWORK = SLOT['network_unit'], SLOT['network']
 PORT = SLOT['port']
 UNIT = Path('/etc/containers/systemd')
+VAULT_GATE_DROPIN = '50-iris-vault-gate.conf'
 SYSTEM = Path('/etc/systemd/system')
 GEN = Path('/run/systemd/generator')
 QUADLET = Path('/usr/lib/systemd/system-generators/podman-system-generator')
@@ -54,6 +55,12 @@ PROFILE_ENV = {'STACK_WORKER_PROFILE_FILE': DEST + '/profile.json',
 HEX = r'[0-9a-f]{64}'
 LEVEL = r's0:c[0-9]+(?:,c[0-9]+)*'
 COMMAND_ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'HOME': '/root'}
+
+
+def vault_gate_dropin(name):
+    gate = f'iris-vault-gate@{name}.service'
+    return (f'[Unit]\nWants={gate}\nAfter={gate}\n\n[Service]\n'
+            f"ExecCondition=+/bin/sh -c '/usr/bin/systemctl start --no-ask-password {gate} || exit 255'\n").encode()
 
 
 class Refused(ValueError):
@@ -258,10 +265,13 @@ def policy(name):
                 if p.name not in names:
                     continue
                 for f in sorted(k for k in files if k.endswith('.conf')):
-                    need(p == dropdir and name == C and f in ('50-mcs-level.conf', '90-resolved-dns.conf'), '불명 Quadlet drop-in')
+                    need(p == dropdir and (f == VAULT_GATE_DROPIN or (name == C and f in ('50-mcs-level.conf', '90-resolved-dns.conf'))),
+                         '불명 Quadlet drop-in')
                     value = raw(p / f)
                     lines = [s.strip() for s in value.decode().splitlines() if s.strip() and not s.lstrip().startswith(('#',';'))]
-                    if f == '50-mcs-level.conf':
+                    if f == VAULT_GATE_DROPIN:
+                        need(value == vault_gate_dropin(name), '관문 drop-in 불일치')
+                    elif f == '50-mcs-level.conf':
                         need(len(lines) == 2 and lines[0] == '[Container]' and re.fullmatch('SecurityLabelLevel=' + LEVEL, lines[1]), 'MCS override 불일치')
                     else:
                         need(lines == ['[Container]', 'DNS=', 'DNS=127.0.0.53'], 'DNS override 불일치')

@@ -215,8 +215,9 @@ loads a server certificate issued by the `iris-stack internal CA` covering
 its tailnet FQDN, the central tailnet/private/public IPs, and `127.0.0.1`/`::1`.
 The certificate is a long-lived static file (the Seoul leaves are valid through 2031-10), not an
 auto-renewed short-TTL lease: the `stack-secrets` master owns it at
-`hosts/<host>/hololive-bot/postgres-tls/`, `tools/sync-host.sh <host> --apply`
-mirrors it to `/etc/stack-secrets/hololive-bot/postgres-tls/`, and Compose mounts
+`hosts/<host>/hololive-bot/postgres-tls/`, iris-stack `tools/ops/vault-publish.py`
+pins it in Azure Key Vault, the consumer's `iris-vault-gate@<unit>.service` writes
+it on every start to the tmpfs `/etc/stack-secrets/hololive-bot/postgres-tls/`, and Compose mounts
 that directory read-only at `/run/hololive-bot/postgres-tls/`. Reissuance and
 reload are approval-gated `stack-secrets-operations` work; no agent renews it in
 place.

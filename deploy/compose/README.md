@@ -343,8 +343,8 @@ coverage, budget non-evictable overhead, and explicitly accept write failures at
 Different logical DB numbers do not isolate instance-wide eviction. Nothing here claims readiness.
 
 
-Deploy this repo-side contract after `tools/sync-host.sh <host> --apply` has mirrored
-`compose.env` (central) plus the per-service env files to the target host.
+Deploy this repo-side contract after `compose.env` (central) plus the per-service env files are
+published to Azure Key Vault and pinned for the target host (iris-stack `tools/ops/vault-publish.py`).
 
 `scripts/deploy/lib/postgres-capacity.sh`는 공통 gate입니다. host env의 PostgreSQL pool override key만 읽고 stack 전체 connection
 budget을 다시 계산합니다. 비슈퍼유저 슬롯은 `max_connections=61`에서 superuser 예약
