@@ -110,13 +110,21 @@ async fn statuses_go_through_the_escaped_endpoint() {
     assert_eq!(seen[0].method, "GET");
     assert_eq!(
         seen[0].uri,
-        "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?cursor=a+b%2Cc"
+        "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?with_replies=1&cursor=a+b%2Cc"
     );
     assert_eq!(
         seen[0].header("user-agent"),
         Some(hololive_shared::useragent::KAKAOTALK_ANDROID)
     );
-    assert_eq!(server.seen().len(), 1);
+    sources
+        .statuses("2054825907916054528", "")
+        .await
+        .expect("first page");
+    assert_eq!(
+        server.seen()[1].uri,
+        "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?with_replies=1"
+    );
+    assert_eq!(server.seen().len(), 2);
 }
 
 #[tokio::test]
