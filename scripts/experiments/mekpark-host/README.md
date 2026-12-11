@@ -36,7 +36,7 @@ cmp .tmp/mekpark-host-ml/results.json .tmp/mekpark-host-ml-reproduce/results.jso
 cmp .tmp/mekpark-host-ml/dataset.json .tmp/mekpark-host-ml-reproduce/dataset.json
 ```
 
-실험 디렉터리의 `pyproject.toml`은 Python 3.15와 scikit-learn 1.9.1을 지정하고 `uv.lock`은
+실험 디렉터리의 `pyproject.toml`은 Python 3.15와 scikit-learn 1.10.0을 지정하고 `uv.lock`은
 간접 의존성까지 버전을 고정한다. 규칙 기준선은 `hololive-shared`의 `classify_titles` 예제로 실제 판별기를 호출한다.
 
 9월 6일 보고서는 당시 입력과 규칙으로 고정된 결과다. 현재 규칙·제목 표본으로 실행하면 결과와

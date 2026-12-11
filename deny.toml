@@ -49,6 +49,7 @@ interpreted = "deny"
 allow-build-scripts = [
     { name = "aws-lc-rs" },
     { name = "aws-lc-sys" },
+    { name = "cpufeatures", version = "=0.3.2" },
     { name = "crc32fast" },
     { name = "getrandom" },
     { name = "httparse" },
