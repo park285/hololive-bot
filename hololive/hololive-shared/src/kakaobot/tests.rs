@@ -94,6 +94,23 @@ async fn unreadable_replies_are_outcome_unknown_and_never_retried() {
 }
 
 #[tokio::test]
+async fn stored_cards_are_sent_and_corrupt_cards_fail_without_retry() {
+    let sender = kakao(200, r#"{"totalCount":1,"sendCount":1,"errorCount":0}"#).await;
+    let card = serde_json::to_string(&text_response("카드").expect("card")).expect("json");
+    let delivered = sender
+        .send_card(ROOM, &card, REQUEST)
+        .await
+        .expect("delivered");
+    assert_eq!(Receipt::parse(&delivered), Some(Receipt::Delivered));
+    let corrupt = sender
+        .send_card(ROOM, "{\"version\":", REQUEST)
+        .await
+        .expect_err("corrupt card");
+    assert!(matches!(corrupt, SendError::Card(_)));
+    assert!(!corrupt.retryable() && !corrupt.outcome_unknown() && !corrupt.not_sent());
+}
+
+#[tokio::test]
 async fn unreachable_kakao_is_retryable_and_bad_rooms_never_send() {
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
         .await

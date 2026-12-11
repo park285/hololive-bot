@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 use hololive_shared::httpserver::{Extra, Reply, Route};
+use hololive_shared::streampage;
 use http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, HeaderValue, REFERRER_POLICY,
     X_CONTENT_TYPE_OPTIONS,
@@ -34,6 +35,7 @@ enum Page {
     Live,
     Upcoming(Vec<String>),
     Schedule { channel_id: String, days: i64 },
+    Picked(Vec<String>),
 }
 
 impl Page {
@@ -52,6 +54,7 @@ impl Page {
                     days: days(query)?,
                 })
             }
+            streampage::PATH => streampage::video_ids(query).map(Self::Picked),
             _ => None,
         }
     }
@@ -61,6 +64,7 @@ impl Page {
             Self::Live => Some(LIVE_PAGE_PATH.to_owned()),
             Self::Upcoming(channels) => formatter::upcoming_page_path(channels),
             Self::Schedule { channel_id, days } => formatter::schedule_page_path(channel_id, *days),
+            Self::Picked(videos) => streampage::path(videos.iter().map(String::as_str)),
         }
         .unwrap_or_else(|| LIVE_PAGE_PATH.to_owned())
     }
@@ -146,6 +150,7 @@ where
             Page::Live => self.live_view().await,
             Page::Upcoming(channels) => self.upcoming_view(channels).await,
             Page::Schedule { channel_id, days } => self.schedule_view(channel_id, *days).await,
+            Page::Picked(videos) => self.picked_view(videos).await,
         };
         match view {
             Ok(view) => page_reply(render_page(&view, &page.href())),
@@ -231,6 +236,40 @@ where
             name,
             &to_formatter_streams(&raw, &names, &collabs),
             days,
+            OffsetDateTime::now_utc(),
+        ))
+    }
+
+    async fn picked_view(&self, video_ids: &[String]) -> Result<StreamPageView, StatusCode> {
+        let request = livequery::Request {
+            scope: Scope::All,
+            limit: livequery::MAX_ITEMS,
+        };
+        let (snapshot, upcoming) = tokio::join!(
+            self.live.query(&request),
+            self.streams.upcoming_streams(UPCOMING_HOURS),
+        );
+        let mut snapshot = snapshot.map_err(|error| unavailable("picked live", &error))?;
+        let mut upcoming = upcoming.map_err(|error| unavailable("picked upcoming", &error))?;
+        let wanted: HashSet<&str> = video_ids.iter().map(String::as_str).collect();
+        snapshot
+            .items
+            .retain(|item| wanted.contains(item.video_id.as_str()));
+        upcoming.retain(|stream| wanted.contains(stream.id.as_str()));
+        let mut videos = live_collab_videos(&snapshot.items);
+        videos.extend(collab_videos(&upcoming));
+        let channels = unique_channel_ids(&upcoming);
+        let (names, collabs) = tokio::join!(
+            self.lookup.member_display_names(&channels),
+            self.collabs.display_names(&videos),
+        );
+        let names = names.map_err(|error| unavailable("picked names", &error))?;
+        let collabs = collabs.map_err(|error| unavailable("picked collabs", &error))?;
+        let mut streams = formatter::live_streams(&snapshot, &collabs);
+        streams.extend(to_formatter_streams(&upcoming, &names, &collabs));
+        Ok(formatter::picked_page(
+            video_ids,
+            &streams,
             OffsetDateTime::now_utc(),
         ))
     }

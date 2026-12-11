@@ -15,6 +15,24 @@ pub fn markdown_literal(value: &str) -> String {
         .join("\n")
 }
 
+pub fn without_brackets(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    let mut depth = 0_usize;
+    for ch in title.chars() {
+        match ch {
+            '【' => depth += 1,
+            '】' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    if out.trim().is_empty() {
+        title.to_owned()
+    } else {
+        out
+    }
+}
+
 fn neutralize_code_indent(line: &str) -> String {
     let mut columns = 0;
     let mut indent = 0;

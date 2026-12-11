@@ -6,9 +6,9 @@ use hololive_shared::iris::Prepared;
 use hololive_shared::messagestrings;
 use hololive_shared::postgres::{Json, Pool, Querier, Statement};
 use hololive_shared::rfc3339::Timestamp;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{Error, Renderer, Strings, Variants, grade_message, group_minutes, valid_video_id};
+use super::{Error, Renderer, Strings, Variants, grade_message, group_minutes};
 use crate::dispatch::payload::{
     Broadcast, Celebration, Channel, Event, EventGrade, Outcome, Region, Stream, XSpace,
 };
@@ -113,13 +113,32 @@ async fn seed(db: &TestDatabase) {
 }
 
 async fn render_events(pool: &Pool, origin: Option<&str>, events: &[Event]) -> (Variants, u64) {
+    render_for(pool, origin, events, false).await
+}
+
+async fn render_for(
+    pool: &Pool,
+    origin: Option<&str>,
+    events: &[Event],
+    card: bool,
+) -> (Variants, u64) {
     let renderer = Renderer::load(pool.clone(), origin.map(str::to_owned))
         .await
         .expect("renderer");
     let refs: Vec<&Event> = events.iter().collect();
     let mut members = renderer.members();
-    let variants = renderer.render(&refs, &mut members).await.expect("render");
+    let variants = renderer
+        .render(&refs, &mut members, card)
+        .await
+        .expect("render");
     (variants, renderer.missing_names.load(Ordering::Relaxed))
+}
+
+async fn card(pool: &Pool, origin: Option<&str>, events: &[Event]) -> Option<Value> {
+    let (variants, _) = render_for(pool, origin, events, true).await;
+    variants
+        .card
+        .map(|body| serde_json::from_str(&body).expect("card json"))
 }
 
 fn broadcast(channel_id: &str, stream_id: &str, title: &str, minutes_until: i64) -> Broadcast {
@@ -391,7 +410,7 @@ async fn anniversaries_without_years_are_not_rendered() {
         date: "2030-01-01".to_owned(),
     });
     let error = renderer
-        .render(&[&event], &mut renderer.members())
+        .render(&[&event], &mut renderer.members(), false)
         .await
         .expect_err("zero years");
     assert!(matches!(error, Error::Anniversary(0)), "{error}");
@@ -447,15 +466,92 @@ fn group_minutes_keep_the_smallest_non_negative_lead() {
     }
 }
 
-#[test]
-fn short_links_accept_only_eleven_character_video_ids() {
-    for (video, valid) in [
-        ("dQw4w9WgXcQ", true),
-        ("a-b_c-d_e-f", true),
-        ("short", false),
-        ("dQw4w9WgXcQQ", false),
-        ("dQw4w9WgXc!", false),
-    ] {
-        assert_eq!(valid_video_id(video), valid, "{video}");
-    }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn official_rooms_get_a_thumbnail_card_that_opens_the_stream() {
+    let db = TestDatabase::new().await;
+    seed(&db).await;
+    let pool = db.open_role_pool(ROLE).await;
+    let mut item = broadcast(
+        "UCvectorAki000000000001",
+        "vecAki00001",
+        "【歌枠】Morning  stream",
+        5,
+    );
+    item.stream.as_mut().expect("stream").collabo_talent_names = vec!["Vector Bo".to_owned()];
+    let events = [Event::Broadcast(Box::new(item))];
+
+    let (plain_only, _) = render_events(&pool, None, &events).await;
+    assert_eq!(plain_only.card, None);
+
+    let output = card(&pool, None, &events).await.expect("card");
+    let basic = &output["template"]["outputs"][0]["basicCard"];
+    let watch = "https://youtube.com/watch?v=vecAki00001";
+    assert_eq!(basic["title"], "⏰ 아키 방송 5분 전");
+    assert_eq!(
+        basic["description"],
+        "【歌枠】Morning stream\n콜라보: 벡터 보"
+    );
+    assert_eq!(
+        basic["thumbnail"]["imageUrl"],
+        "https://i.ytimg.com/vi/vecAki00001/hqdefault.jpg"
+    );
+    assert_eq!(basic["thumbnail"]["link"]["web"], watch);
+    assert_eq!(basic["buttons"][0]["action"], "webLink");
+    assert_eq!(basic["buttons"][0]["webLinkUrl"], watch);
+
+    let unknown = [broadcast_event("UCvectorAki000000000001", "bad", "x", 5)];
+    assert_eq!(card(&pool, None, &unknown).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn grouped_official_alarms_list_five_and_link_the_rest() {
+    let db = TestDatabase::new().await;
+    seed(&db).await;
+    let pool = db.open_role_pool(ROLE).await;
+    let channels = [
+        "UCvectorAki000000000001",
+        "UCvectorBo0000000000002",
+        "UCvectorTwA000000000006",
+    ];
+    let events: Vec<Event> = (1..=7)
+        .map(|n| {
+            broadcast_event(
+                channels[n % channels.len()],
+                &format!("vecGrp0000{n}"),
+                &format!("【雑談】Talk {n}"),
+                if n == 7 { 10 } else { 5 },
+            )
+        })
+        .collect();
+
+    let output = card(&pool, Some("https://short.holoshi.com"), &events)
+        .await
+        .expect("card");
+    let list = &output["template"]["outputs"][0]["listCard"];
+    assert_eq!(list["header"]["title"], "⏰ 방송 5분 전 · 5+2개");
+    let items = list["items"].as_array().expect("items");
+    assert_eq!(items.len(), 5);
+    assert_eq!(items[0]["title"], "벡터 보");
+    assert_eq!(items[0]["description"], "Talk 1");
+    assert_eq!(
+        items[0]["imageUrl"],
+        "https://i.ytimg.com/vi/vecGrp00001/mqdefault.jpg"
+    );
+    assert_eq!(
+        items[0]["link"]["web"],
+        "https://youtube.com/watch?v=vecGrp00001"
+    );
+    let ids: Vec<String> = (1..=7).map(|n| format!("v=vecGrp0000{n}")).collect();
+    assert_eq!(list["buttons"][0]["label"], "더보기");
+    assert_eq!(
+        list["buttons"][0]["webLinkUrl"],
+        format!("https://short.holoshi.com/streams?{}", ids.join("&"))
+    );
+
+    let few = card(&pool, None, &events[5..]).await.expect("two");
+    let few = &few["template"]["outputs"][0]["listCard"];
+    assert_eq!(few["items"][1]["description"], "방송 10분 전 · Talk 7");
+    assert_eq!(few["buttons"], json!([]));
+
+    assert_eq!(card(&pool, None, &events).await, None);
 }

@@ -4,6 +4,7 @@ use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::exposition::{Families, Metric};
 use hololive_shared::mekparkhost;
 use hololive_shared::postgres::Pool;
+use hololive_shared::streampage;
 use hololive_shared::template::{
     self, AlarmDispatch, AlarmDispatchGroup, Context, Format, Request, TemplateKey, XSpaceStarted,
 };
@@ -12,6 +13,7 @@ use crate::dispatch::payload::{
     Broadcast, Celebration, Event, EventGrade, Outcome, Region, XSpace,
 };
 
+mod card;
 mod error;
 mod strings;
 #[cfg(test)]
@@ -27,7 +29,6 @@ const MEMBER_NAME_MISSING: Metric<'static> = Metric::counter(
 );
 const WATCH_URL: &str = "https://youtube.com/watch?v=";
 const SHORT_LINK_PATH: &str = "/l/";
-const VIDEO_ID_LENGTH: usize = 11;
 const NO_GROUP_MINUTES: i64 = -1;
 const BOUNDARY_LABEL: &str = "경계 동점—점수만으로 확정 불가.";
 const OUTSIDE_LABEL: &str = "순위권 밖";
@@ -37,6 +38,7 @@ const UNAVAILABLE_LABEL: &str = "공개 후 24시간 동안 최종 등급 컷을
 pub struct Variants {
     pub plain: String,
     pub rich_text: String,
+    pub card: Option<String>,
 }
 
 impl Variants {
@@ -44,6 +46,7 @@ impl Variants {
         Self {
             plain: message.clone(),
             rich_text: message,
+            card: None,
         }
     }
 }
@@ -81,13 +84,14 @@ impl Renderer {
         &self,
         events: &[&Event],
         members: &mut Members,
+        card: bool,
     ) -> Result<Variants, Error> {
         match events.first().copied() {
             None => Err(Error::Empty),
             Some(Event::EventGrade(grade)) => Ok(Variants::same(grade_message(grade))),
             Some(Event::XSpace(space)) => self.x_space(space, members).await,
             Some(Event::Celebration(celebration)) => self.celebration(celebration).await,
-            Some(Event::Broadcast(_)) => self.broadcasts(events, members).await,
+            Some(Event::Broadcast(_)) => self.broadcasts(events, members, card).await,
         }
     }
 
@@ -133,6 +137,7 @@ impl Renderer {
         &self,
         events: &[&Event],
         members: &mut Members,
+        card: bool,
     ) -> Result<Variants, Error> {
         let broadcasts: Vec<&Broadcast> = events
             .iter()
@@ -143,13 +148,22 @@ impl Renderer {
             .collect();
         if let [single] = broadcasts.as_slice() {
             let context = self.item(single, NO_GROUP_MINUTES, members).await?;
-            return self
+            let mut variants = self
                 .variants(TemplateKey::AlarmDispatchNotification, &context)
-                .await;
+                .await?;
+            if card {
+                variants.card = card::single(single, &context)?;
+            }
+            return Ok(variants);
         }
         let context = self.group(&broadcasts, members).await?;
-        self.variants(TemplateKey::AlarmDispatchNotificationGroup, &context)
-            .await
+        let mut variants = self
+            .variants(TemplateKey::AlarmDispatchNotificationGroup, &context)
+            .await?;
+        if card {
+            variants.card = card::group(&broadcasts, &context, self.short_link_origin.as_deref())?;
+        }
+        Ok(variants)
     }
 
     async fn group(
@@ -238,7 +252,7 @@ impl Renderer {
             return resolved;
         };
         let video = stream.id.trim();
-        if resolved.is_empty() || !valid_video_id(video) {
+        if resolved.is_empty() || !streampage::is_video_id(video) {
             return resolved;
         }
         format!("{origin}{SHORT_LINK_PATH}{video}")
@@ -280,6 +294,7 @@ impl Renderer {
         Ok(Variants {
             plain: next(Format::Plain)?,
             rich_text: next(Format::RichText)?,
+            card: None,
         })
     }
 }
@@ -337,11 +352,4 @@ fn watch_url(broadcast: &Broadcast) -> String {
         Some(stream) => format!("{WATCH_URL}{}", stream.id),
         None => String::new(),
     }
-}
-
-fn valid_video_id(video: &str) -> bool {
-    video.len() == VIDEO_ID_LENGTH
-        && video
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }

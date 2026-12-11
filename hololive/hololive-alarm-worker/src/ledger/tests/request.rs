@@ -83,6 +83,29 @@ async fn a_pinned_request_is_immutable() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn official_cards_pin_under_their_own_route() {
+    let fixture = Fixture::new().await;
+    let worker = fixture.store.worker("worker-a");
+    let leased = fixture
+        .lease_one(&worker, simple("kakao:group-1", "v1"))
+        .await;
+    let card = Draft {
+        body: r#"{"version":"2.0","template":{"outputs":[]}}"#.to_owned(),
+        route: Route::KakaoCard,
+    };
+    let request = worker
+        .pin_request(&leased.delivery.unit, &claims(&[&leased]), &card)
+        .await
+        .expect("pin card");
+    assert_eq!(request.route, Route::KakaoCard);
+    let loaded = worker
+        .load_request(&leased.delivery.unit, &claims(&[&leased]))
+        .await
+        .expect("load card");
+    assert_eq!(loaded, Some(request));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn begin_by_another_worker_misses_on_owner() {
     let fixture = Fixture::new().await;
     let worker = fixture.store.worker("worker-a");

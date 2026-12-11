@@ -101,6 +101,7 @@ check_hop() {
         probe_image_route "${hop}" "${origin}"
         probe_page "${hop}" "${origin}" live
         probe_page "${hop}" "${origin}" upcoming
+        probe_page "${hop}" "${origin}" "streams?v=${VIDEO_ID}"
     fi
 }
 

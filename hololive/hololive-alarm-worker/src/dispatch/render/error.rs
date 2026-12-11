@@ -2,6 +2,8 @@ use hololive_shared::template::{self, Format, TemplateKey};
 use hololive_shared::{member, messagestrings, postgres};
 use thiserror::Error;
 
+use super::card;
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("load alarm dispatch render data: {0}")]
@@ -14,6 +16,8 @@ pub enum Error {
     Anniversary(i64),
     #[error("alarm dispatch group is empty")]
     Empty,
+    #[error("render kakao official alarm card: {0}")]
+    Card(#[from] card::Error),
     #[error("{}", format_render(*key, *format, source))]
     Render {
         key: TemplateKey,

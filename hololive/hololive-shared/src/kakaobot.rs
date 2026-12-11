@@ -67,6 +67,8 @@ pub enum SendError {
     InvalidRoom(#[source] KeyError),
     #[error("build kakao official message: {0}")]
     Build(#[from] LimitError),
+    #[error("kakao official card body is unreadable: {0}")]
+    Card(#[source] serde_json::Error),
     #[error("kakao official send: {0}")]
     Api(#[from] ApiError),
     #[error("kakao official send delivered {} of {} messages", .0.sent, .0.total)]
@@ -147,8 +149,28 @@ impl Sender {
         client_request_id: &str,
     ) -> Result<String, SendError> {
         let key = group_key(room_id)?;
-        let response = text_response(text)?;
-        match self.client.send_message(&key, &response).await {
+        self.deliver(&key, &text_response(text)?, client_request_id)
+            .await
+    }
+
+    pub async fn send_card(
+        &self,
+        room_id: &str,
+        body: &str,
+        client_request_id: &str,
+    ) -> Result<String, SendError> {
+        let key = group_key(room_id)?;
+        let response: SkillResponse = serde_json::from_str(body).map_err(SendError::Card)?;
+        self.deliver(&key, &response, client_request_id).await
+    }
+
+    async fn deliver(
+        &self,
+        key: &BotGroupKey,
+        response: &SkillResponse,
+        client_request_id: &str,
+    ) -> Result<String, SendError> {
+        match self.client.send_message(key, response).await {
             Ok(receipt) if receipt.is_complete() && receipt.sent > 0 => {
                 Ok(Receipt::Delivered.request_id(client_request_id))
             }

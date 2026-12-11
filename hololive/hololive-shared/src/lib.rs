@@ -28,6 +28,7 @@ pub mod secret;
 pub mod settings;
 pub mod sha256;
 pub mod sqlsplit;
+pub mod streampage;
 pub mod strictjson;
 pub mod template;
 #[cfg(any(test, feature = "testing"))]

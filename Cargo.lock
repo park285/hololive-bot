@@ -835,6 +835,7 @@ dependencies = [
  "iris-shared-h3",
  "iris-shared-healthprobe",
  "iris-shared-workercontract",
+ "kakaotalk-bot",
  "proptest",
  "rcgen",
  "serde",

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
+use hololive_shared::kakaotext::without_brackets;
 use hololive_shared::template::{self as view, TemplateKey};
 use hololive_shared::{mekparkhost, messagestrings};
 use time::{Duration, OffsetDateTime};
@@ -36,6 +37,8 @@ const NO_UPCOMING: &str = "예정된 방송이 없습니다.";
 const NO_SCHEDULE: &str = "예정된 일정이 없습니다.";
 const TIME_UNKNOWN: &str = "시간 미정";
 const STARTING_SOON: &str = "곧 시작";
+const PICKED_PAGE_HEADING: &str = "알림 방송";
+const NO_PICKED: &str = "알림 방송이 끝났거나 아직 방송 정보가 없습니다.";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stream {
@@ -466,6 +469,27 @@ pub fn schedule_page(
     }
 }
 
+pub fn picked_page(
+    video_ids: &[String],
+    streams: &[Stream],
+    now: OffsetDateTime,
+) -> StreamPageView {
+    let picked: Vec<Stream> = video_ids
+        .iter()
+        .filter_map(|id| streams.iter().find(|stream| stream.id == *id))
+        .cloned()
+        .collect();
+    StreamPageView {
+        heading: PICKED_PAGE_HEADING.to_owned(),
+        count: picked.len().to_string(),
+        unit: "개",
+        live: !picked.is_empty() && picked.iter().all(|stream| stream.is_live),
+        empty: NO_PICKED,
+        updated_at: text::clock(now),
+        rows: page_rows(&picked, now),
+    }
+}
+
 fn page_rows(streams: &[Stream], now: OffsetDateTime) -> Vec<StreamRow> {
     streams
         .iter()
@@ -555,25 +579,7 @@ fn list_entry(stream: &Stream, title: String, lead: String) -> ListEntry {
     }
 }
 
-fn without_brackets(title: &str) -> String {
-    let mut out = String::with_capacity(title.len());
-    let mut depth = 0_usize;
-    for ch in title.chars() {
-        match ch {
-            '【' => depth += 1,
-            '】' if depth > 0 => depth -= 1,
-            _ if depth == 0 => out.push(ch),
-            _ => {}
-        }
-    }
-    if out.trim().is_empty() {
-        title.to_owned()
-    } else {
-        out
-    }
-}
-
-fn live_streams<S: BuildHasher>(
+pub fn live_streams<S: BuildHasher>(
     snapshot: &Snapshot,
     collab_members: &HashMap<String, Vec<String>, S>,
 ) -> Vec<Stream> {

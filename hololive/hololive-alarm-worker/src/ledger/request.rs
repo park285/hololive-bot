@@ -24,6 +24,7 @@ const REQUEST_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=160;
 pub enum Route {
     Text,
     RichText,
+    KakaoCard,
 }
 
 impl Route {
@@ -31,6 +32,7 @@ impl Route {
         match self {
             Self::Text => "text",
             Self::RichText => "richtext",
+            Self::KakaoCard => "kakaocard",
         }
     }
 }
@@ -43,11 +45,10 @@ impl FromStr for Route {
     type Err = ParseRouteError;
 
     fn from_str(label: &str) -> Result<Self, Self::Err> {
-        match label {
-            "text" => Ok(Self::Text),
-            "richtext" => Ok(Self::RichText),
-            _ => Err(ParseRouteError),
-        }
+        [Self::Text, Self::RichText, Self::KakaoCard]
+            .into_iter()
+            .find(|route| route.label() == label)
+            .ok_or(ParseRouteError)
     }
 }
 

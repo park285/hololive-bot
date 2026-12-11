@@ -155,11 +155,8 @@ impl<L: RoomLister> Sender<L> {
         client_request_id: &str,
     ) -> Result<String, SendError> {
         if kakaobot::is_room(room_id) {
-            let kakao = self
-                .kakao
-                .as_ref()
-                .ok_or(kakaobot::SendError::Unconfigured)?;
-            return Ok(kakao
+            return Ok(self
+                .kakao()?
                 .send(room_id, &prepared.body, client_request_id)
                 .await?);
         }
@@ -170,6 +167,22 @@ impl<L: RoomLister> Sender<L> {
             Route::RichText => self.client.send_rich_text(room_id, body, &options).await?,
         };
         admitted_request_id(&accepted)
+    }
+
+    pub async fn send_kakao_card(
+        &self,
+        room_id: &str,
+        body: &str,
+        client_request_id: &str,
+    ) -> Result<String, SendError> {
+        Ok(self
+            .kakao()?
+            .send_card(room_id, body, client_request_id)
+            .await?)
+    }
+
+    fn kakao(&self) -> Result<&kakaobot::Sender, kakaobot::SendError> {
+        self.kakao.as_ref().ok_or(kakaobot::SendError::Unconfigured)
     }
 
     pub async fn reply_status(&self, request_id: &str) -> Result<ReplyStatusSnapshot, Error> {

@@ -164,7 +164,9 @@ YouTube 부모 집계는 READ COMMITTED transaction에서 부모를 ID 오름차
 
 ### 카카오톡 공식 봇 방
 
-`kakao:`로 시작하는 방은 `Sender::send`(`hololive/hololive-shared/src/iris/sender.rs`)가 Iris 대신 공식 봇 `send_message`(`hololive/hololive-shared/src/kakaobot.rs`)로 보냅니다. 서식은 항상 `text` 변형이고, 본문은 말풍선 1000자 단위로 최대 3개까지 나뉘며 넘치면 `(이하 생략)`을 붙입니다. 전체보기 패딩이 있으면 머리 줄을 500자로 채워 접습니다. dedupe·묶음·세대·격리 규칙은 Iris 방과 같은 원장을 씁니다.
+`kakao:`로 시작하는 방은 `Sender::send`(`hololive/hololive-shared/src/iris/sender.rs`)가 Iris 대신 공식 봇 `send_message`(`hololive/hololive-shared/src/kakaobot.rs`)로 보냅니다. 기념일·X Spaces·이벤트 등급 알림의 서식은 `text` 변형이고, 본문은 말풍선 1000자 단위로 최대 3개까지 나뉘며 넘치면 `(이하 생략)`을 붙입니다. 전체보기 패딩이 있으면 머리 줄을 500자로 채워 접습니다. dedupe·묶음·세대·격리 규칙은 Iris 방과 같은 원장을 씁니다.
+
+방송 알림은 카드로 보냅니다(`hololive/hololive-alarm-worker/src/dispatch/render/card.rs`). 한 건은 `basicCard`로, 제목 `🔴 <멤버> 방송 시작`·`⏰ <멤버> 방송 5분 전`, 설명 `방송 제목`·`콜라보:`·일정 변경 문구, 썸네일(`hqdefault`)과 `방송 보기` 버튼이 모두 방송 링크를 엽니다. 묶음은 `listCard` 한 장에 헤더 `⏰ 방송 5분 전 · N개`, 항목마다 멤버 이름·`콜라보 · 방송 제목`(`【…】` 제거, 헤더와 다른 시각이면 앞에 `방송 10분 전`)·썸네일(`mqdefault`)·방송 링크를 붙입니다. 5개를 넘으면(묶음은 최대 10개) 다섯 개만 보이고 헤더 개수가 `5+2개`처럼 바뀌며 `더보기` 버튼이 `https://short.holoshi.com/streams?v=<영상>&…`(전체 영상, `hololive/hololive-shared/src/streampage.rs`)를 엽니다. 카드 본문은 원장에 `request_route = 'kakaocard'`(migration 021)로 고정해 재시도에도 같은 카드를 보냅니다. YouTube 영상 ID가 없는 방송이 섞였거나, 5개를 넘는데 `ALARM_SHORT_LINK_BASE_URL`이 꺼져 있으면 텍스트로 보냅니다.
 
 공식 API는 결과를 바로 돌려주므로 handoff 확인은 Iris를 조회하지 않습니다. 성공은 `kakao-official:delivered:<client request id>`, 봇이 방에 없음(`-880`)은 `kakao-official:absent:<client request id>`를 handoff request ID로 저장하고, 첫 확인에서 각각 완료와 `room_not_joined`(`kakao_room_delivery_pauses`에 방을 멈춤)로 닫습니다. 멈춘 방은 그 방에서 봇을 멘션한 메시지가 들어오면 bot plane이 풉니다.
 

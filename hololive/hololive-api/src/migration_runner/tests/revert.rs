@@ -4,6 +4,8 @@ use hololive_shared::postgres::{Querier, Statement};
 use super::support::{all_files, exec, migrate, truth};
 use crate::migration_runner::{Mode, Outcome};
 
+const REVERT_CARD_ROUTE: &str =
+    include_str!("../../../scripts/migrations/revert/021_epoch4_alarm_kakao_card_route.sql");
 const REVERT_BACKUP_DROP: &str = include_str!(
     "../../../scripts/migrations/revert/020_epoch4_drop_notification_template_go_backup.sql"
 );
@@ -13,11 +15,13 @@ const REVERT_TEMPLATES: &str = include_str!(
     "../../../scripts/migrations/revert/018_epoch4_notification_template_minijinja.sql"
 );
 const RELEASED_HEAD: &str =
-    "SELECT NOT EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^020_epoch4_')
-    AND NOT EXISTS (SELECT FROM public.schema_migration_checksums WHERE filename ~ '^020_epoch4_')
-    AND EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^019_epoch4_')
-    AND to_regclass('public.notification_templates_go_backup') IS NOT NULL
-    AND NOT EXISTS (SELECT FROM public.notification_templates_go_backup)";
+    "SELECT NOT EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^021_epoch4_')
+    AND NOT EXISTS (SELECT FROM public.schema_migration_checksums WHERE filename ~ '^021_epoch4_')
+    AND EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^020_epoch4_')
+    AND EXISTS (SELECT FROM pg_catalog.pg_constraint
+        WHERE conrelid = 'public.alarm_dispatch_send_units'::regclass
+          AND conname = 'chk_alarm_send_request_shape' AND convalidated
+          AND strpos(pg_get_constraintdef(oid), 'kakaocard') = 0)";
 const BODIES: Statement = Statement::asset(
     "SELECT template_key || '/' || format_variant || '/' || coalesce(channel_id, ''), body
      FROM notification_templates ORDER BY 1",
@@ -48,7 +52,7 @@ async fn reverting_the_suffix_restores_the_released_head_and_replays_it() {
     migrate(&db, &files, Mode::Migrate).await.expect("head");
     let migrated = bodies(&db).await;
 
-    exec(&db, REVERT_BACKUP_DROP).await;
+    exec(&db, REVERT_CARD_ROUTE).await;
     assert!(truth(&db, RELEASED_HEAD).await);
     assert_eq!(bodies(&db).await, migrated);
 
@@ -73,10 +77,10 @@ async fn earlier_reverts_wait_for_the_later_suffix() {
         .await
         .expect("head");
     let migrated = bodies(&db).await;
-    for revert in [REVERT_SETTLEMENT, REVERT_TEMPLATES] {
+    for revert in [REVERT_BACKUP_DROP, REVERT_SETTLEMENT, REVERT_TEMPLATES] {
         let error = refused(&db, revert).await;
         assert!(
-            error.contains("revert 020_epoch4_drop_notification_template_go_backup.sql first"),
+            error.contains("revert 021_epoch4_alarm_kakao_card_route.sql first"),
             "{error}"
         );
     }
@@ -90,6 +94,7 @@ async fn templates_revert_refuses_once_the_go_originals_are_dropped() {
         .await
         .expect("head");
     let migrated = bodies(&db).await;
+    exec(&db, REVERT_CARD_ROUTE).await;
     exec(&db, REVERT_BACKUP_DROP).await;
     exec(&db, REVERT_SETTLEMENT).await;
     let error = refused(&db, REVERT_TEMPLATES).await;

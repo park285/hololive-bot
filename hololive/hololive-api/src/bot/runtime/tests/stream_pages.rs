@@ -270,6 +270,39 @@ async fn schedule_page_serves_known_members_for_the_linked_days() {
 }
 
 #[tokio::test]
+async fn alarm_pages_list_the_linked_streams_in_order() {
+    let streams = Arc::new(FakeStreams {
+        upcoming: vec![
+            upcoming("upc00000001", "UC1"),
+            upcoming("upc00000002", "UC2"),
+        ],
+        ..FakeStreams::default()
+    });
+    let path = "/streams?v=upc00000001&v=vid00000002&v=gone0000000";
+    let served = fetch_with(FakeLive(Some(snapshot(3))), streams, Method::GET, path).await;
+    assert_eq!(served.status(), StatusCode::OK);
+    let html = body(&served);
+    assert!(html.contains("알림 방송 <em>2</em>개"), "{html}");
+    assert_eq!(html.matches("<li>").count(), 2);
+    let upcoming_at = html.find("watch?v=upc00000001").expect("upcoming row");
+    let live_at = html.find("watch?v=vid00000002").expect("live row");
+    assert!(upcoming_at < live_at, "{html}");
+    assert!(!html.contains("upc00000002") && !html.contains("vid00000001"));
+    assert!(
+        html.contains("href=\"/streams?v=upc00000001&amp;v=vid00000002&amp;v=gone0000000\""),
+        "{html}"
+    );
+
+    let gone = fetch(
+        FakeLive(Some(snapshot(1))),
+        Method::GET,
+        "/streams?v=gone0000000",
+    )
+    .await;
+    assert!(body(&gone).contains("알림 방송이 끝났거나"));
+}
+
+#[tokio::test]
 async fn stream_pages_reject_malformed_or_unknown_targets() {
     let streams = Arc::new(FakeStreams::default());
     for path in [
@@ -280,6 +313,9 @@ async fn stream_pages_reject_malformed_or_unknown_targets() {
         "/schedule?ch=UC9",
         "/upcoming?ch=",
         "/upcoming?ch=a%22b",
+        "/streams",
+        "/streams?v=short",
+        "/streams?v=%3Cscript%3E",
     ] {
         let served = fetch_with(FakeLive(None), Arc::clone(&streams), Method::GET, path).await;
         assert_eq!(served.status(), StatusCode::NOT_FOUND, "{path}");

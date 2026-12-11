@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use hololive_shared::exposition::Families;
 use hololive_shared::iris::{self, FIRST_CHECK_DELAY, Outcome, Prepared, Sender};
+use hololive_shared::kakaobot;
 use hololive_shared::kakaoroom::RoomLister;
 use hololive_shared::privacylog;
 use tokio::sync::Notify;
@@ -280,21 +281,31 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
                 Err(error) => return Err(Prepare::ledger("load immutable request", error)),
             }
         }
+        let draft = self.draft(group, members).await?;
+        self.observed(self.worker.pin_request(&group.unit, &claims, &draft).await)
+            .map_err(|error| Prepare::ledger("pin immutable request", error))
+    }
+
+    async fn draft(&self, group: &Group, members: &mut Members) -> Result<Draft, Prepare> {
         let variants = self
             .renderer
-            .render(&group.events(), members)
+            .render(&group.events(), members, kakaobot::is_room(&group.room_id))
             .await
             .map_err(|error| Prepare::Failed(Cause::Render(error)))?;
+        if let Some(body) = variants.card {
+            return Ok(Draft {
+                body,
+                route: Route::KakaoCard,
+            });
+        }
         let prepared = self
             .sender
             .prepare(&group.room_id, &variants.plain, &variants.rich_text)
             .await;
-        let draft = Draft {
+        Ok(Draft {
             body: prepared.body,
             route: stored_route(prepared.route),
-        };
-        self.observed(self.worker.pin_request(&group.unit, &claims, &draft).await)
-            .map_err(|error| Prepare::ledger("pin immutable request", error))
+        })
     }
 
     async fn send_prepared(
@@ -342,14 +353,8 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
         request: &SendRequest,
         shutdown: &CancellationToken,
     ) -> Result<String, Cause> {
-        let prepared = Prepared {
-            route: iris_route(request.route),
-            body: request.body.clone(),
-        };
         let attempt = self.tracker.begin_attempt(std::time::Instant::now());
-        let delivery = self
-            .sender
-            .send(&request.room_id, &prepared, &request.client_request_id);
+        let delivery = deliver(&self.sender, request);
         let sent = tokio::select! {
             biased;
             () = shutdown.cancelled() => Err(Cause::Canceled),
@@ -636,11 +641,26 @@ const fn stored_route(route: iris::Route) -> Route {
     }
 }
 
-const fn iris_route(route: Route) -> iris::Route {
-    match route {
+async fn deliver<L: RoomLister>(
+    sender: &Sender<L>,
+    request: &SendRequest,
+) -> Result<String, iris::SendError> {
+    let route = match request.route {
+        Route::KakaoCard => {
+            return sender
+                .send_kakao_card(&request.room_id, &request.body, &request.client_request_id)
+                .await;
+        }
         Route::Text => iris::Route::Text,
         Route::RichText => iris::Route::RichText,
-    }
+    };
+    let prepared = Prepared {
+        route,
+        body: request.body.clone(),
+    };
+    sender
+        .send(&request.room_id, &prepared, &request.client_request_id)
+        .await
 }
 
 async fn bounded(
