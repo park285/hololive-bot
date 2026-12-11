@@ -101,6 +101,46 @@ fn load_runtime_and_bot_plane_ignore_durable_store_path_and_generic_pools() {
 }
 
 #[test]
+fn kakao_image_base_url_must_be_an_https_origin_served_by_the_short_link_listener() {
+    let profile_path = profile_fixture_path().to_string_lossy().into_owned();
+    let load = |base_url: &'static str, short_link_addr: &'static str| {
+        let mut pairs = base_dev_env(&profile_path);
+        pairs.extend([
+            ("KAKAO_BOT_IMAGE_BASE_URL", base_url),
+            ("HOLOLIVE_SHORT_LINK_ADDR", short_link_addr),
+        ]);
+        load_bot_plane_runtime(&Env::from_pairs(pairs))
+            .map(|bot| bot.kakao_bot_image_base_url)
+            .map_err(|error| hololive_shared::failure::render(&error))
+    };
+    for accepted in [
+        "",
+        "https://short.holoshi.com",
+        "https://short.holoshi.com/",
+    ] {
+        assert_eq!(load(accepted, ":30101").as_deref(), Ok(accepted));
+    }
+    for rejected in [
+        "http://short.holoshi.com",
+        "https://short.holoshi.com/i",
+        "https://short.holoshi.com?x=1",
+        "https://user@short.holoshi.com",
+        "https://",
+    ] {
+        let error = load(rejected, ":30101").expect_err(rejected);
+        assert!(
+            error.contains("must be an https origin"),
+            "{rejected}: {error}"
+        );
+    }
+    let error = load("https://short.holoshi.com", "").expect_err("needs listener");
+    assert!(
+        error.contains("requires HOLOLIVE_SHORT_LINK_ADDR"),
+        "{error}"
+    );
+}
+
+#[test]
 fn load_runtime_config_rejects_pprof_listener_before_bind() {
     let profile_path = profile_fixture_path().to_string_lossy().into_owned();
     let mut pairs = base_dev_env(&profile_path);

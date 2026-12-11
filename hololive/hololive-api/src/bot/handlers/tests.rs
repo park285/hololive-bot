@@ -23,7 +23,9 @@ use hololive_shared::template::{Format, Renderer};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::{ImageOptions, MemberLookup, ReplySink, ScopedReplySink, SendError, TextFile};
+use super::{
+    ImageOptions, ListReply, MemberLookup, ReplySink, ScopedReplySink, SendError, TextFile,
+};
 use crate::bot::command;
 use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use crate::bot::matcher::{self, Group, Lookup};
@@ -81,6 +83,7 @@ struct ReplyState {
     messages: Vec<SentMessage>,
     images: Vec<SentImages>,
     text_files: Vec<SentTextFile>,
+    lists: Vec<ListReply>,
     next_image_err: VecDeque<SendError>,
     next_message_err: VecDeque<SendError>,
     next_text_file_err: VecDeque<SendError>,
@@ -90,6 +93,7 @@ struct ReplyState {
 #[derive(Clone)]
 pub struct FakeReply {
     format: Format,
+    list_capacity: usize,
     state: Arc<Mutex<ReplyState>>,
 }
 
@@ -97,8 +101,20 @@ impl FakeReply {
     pub fn plain() -> Self {
         Self {
             format: Format::Plain,
+            list_capacity: 0,
             state: Arc::new(Mutex::new(ReplyState::default())),
         }
+    }
+
+    pub fn with_lists(list_capacity: usize) -> Self {
+        Self {
+            list_capacity,
+            ..Self::plain()
+        }
+    }
+
+    pub fn lists(&self) -> Vec<ListReply> {
+        self.state.lock().expect("reply state").lists.clone()
     }
 
     pub fn fail_next_message(&self, error: SendError) {
@@ -259,6 +275,19 @@ impl ReplySink for FakeReply {
         file: TextFile<'_>,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         future::ready(self.push_text_file(room, file))
+    }
+
+    fn list_capacity(&self) -> usize {
+        self.list_capacity
+    }
+
+    fn send_list(
+        &self,
+        _room: &str,
+        list: ListReply,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        self.state.lock().expect("reply state").lists.push(list);
+        future::ready(Ok(()))
     }
 }
 

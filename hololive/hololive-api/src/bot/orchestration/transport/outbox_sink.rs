@@ -13,6 +13,7 @@ use crate::bot::durability::{
     Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
 };
 use crate::bot::handlers::{ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile};
+use crate::bot::official::{self, CallbackReply, ImageHost, PushReply, ReplyBuffer};
 
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
@@ -201,29 +202,42 @@ where
         self.record(spec).await
     }
 
+    pub async fn stage_kakao_callback(
+        &self,
+        room: &str,
+        identity: &str,
+        reply: &CallbackReply,
+    ) -> Result<(), SendError> {
+        let payload = serde_json::to_string(reply)
+            .map_err(|error| SendError::Failed(format!("encode kakao callback reply: {error}")))?;
+        self.write(outbox_entry(room, identity, 0, payload)?).await
+    }
+
+    pub async fn stage_kakao_push(
+        &self,
+        room: &str,
+        slot: (&str, u64),
+        reply: &PushReply,
+    ) -> Result<(), SendError> {
+        let payload = serde_json::to_string(reply)
+            .map_err(|error| SendError::Failed(format!("encode kakao push reply: {error}")))?;
+        self.write(outbox_entry(room, slot.0, slot.1, payload)?)
+            .await
+    }
+
     async fn record(&self, spec: EmissionSpec<'_>) -> Result<(), SendError> {
-        let identity = spec.identity.trim();
-        if identity.is_empty() {
-            return Err(SendError::Failed(
-                "reply identity is not configured".to_owned(),
-            ));
-        }
-        let client_request_id = reply_client_request_id(identity, spec.ordinal);
-        if client_request_id.is_empty() {
-            return Err(SendError::Failed(
-                "reply client request id could not be derived".to_owned(),
-            ));
-        }
         let payload = serde_json::to_string(&spec.reply)
             .map_err(|error| SendError::Failed(format!("encode stored reply: {error}")))?;
-        let entry = ReplyOutboxEntry {
-            message_id: identity.to_owned(),
-            phase: REPLY_PHASE.to_owned(),
-            ordinal: spec.ordinal,
-            room_id: spec.room.to_owned(),
+        self.write(outbox_entry(
+            spec.room,
+            spec.identity,
+            spec.ordinal,
             payload,
-            client_request_id,
-        };
+        )?)
+        .await
+    }
+
+    async fn write(&self, entry: ReplyOutboxEntry) -> Result<(), SendError> {
         let write = tokio::time::timeout(COMMAND_TIMEOUT, self.writer.record_reply(&entry)).await;
         match write {
             Ok(Ok(ReplyInsertOutcome::Inserted | ReplyInsertOutcome::AlreadyRecorded)) => Ok(()),
@@ -238,6 +252,34 @@ where
             )),
         }
     }
+}
+
+fn outbox_entry(
+    room: &str,
+    identity: &str,
+    ordinal: u64,
+    payload: String,
+) -> Result<ReplyOutboxEntry, SendError> {
+    let identity = identity.trim();
+    if identity.is_empty() {
+        return Err(SendError::Failed(
+            "reply identity is not configured".to_owned(),
+        ));
+    }
+    let client_request_id = reply_client_request_id(identity, ordinal);
+    if client_request_id.is_empty() {
+        return Err(SendError::Failed(
+            "reply client request id could not be derived".to_owned(),
+        ));
+    }
+    Ok(ReplyOutboxEntry {
+        message_id: identity.to_owned(),
+        phase: REPLY_PHASE.to_owned(),
+        ordinal,
+        room_id: room.to_owned(),
+        payload,
+        client_request_id,
+    })
 }
 
 #[derive(Default)]
@@ -376,11 +418,21 @@ where
 
 pub struct NoticeReplySink<W, L> {
     transport: Arc<OutboxTransport<W, L>>,
+    official_images: Option<Arc<ImageHost>>,
 }
 
 impl<W, L> NoticeReplySink<W, L> {
     pub const fn new(transport: Arc<OutboxTransport<W, L>>) -> Self {
-        Self { transport }
+        Self {
+            transport,
+            official_images: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_official_images(mut self, images: Option<Arc<ImageHost>>) -> Self {
+        self.official_images = images;
+        self
     }
 }
 
@@ -397,6 +449,7 @@ where
     fn delivery_scope(&self) -> Self::Scope<'_> {
         NoticeReplyScope {
             transport: &self.transport,
+            official_images: self.official_images.as_ref(),
             ordinals: OrdinalTracker::default(),
         }
     }
@@ -404,10 +457,11 @@ where
 
 pub struct NoticeReplyScope<'a, W, L> {
     transport: &'a OutboxTransport<W, L>,
+    official_images: Option<&'a Arc<ImageHost>>,
     ordinals: OrdinalTracker,
 }
 
-impl<W, L> NoticeReplyScope<'_, W, L> {
+impl<W: ReplyOutboxWriter, L: RoomChatLookup> NoticeReplyScope<'_, W, L> {
     fn require_identity<'b>(
         &self,
         reply_identity: Option<&'b str>,
@@ -417,6 +471,21 @@ impl<W, L> NoticeReplyScope<'_, W, L> {
             .filter(|value| !value.is_empty())
             .ok_or_else(|| SendError::Failed("reply identity is not configured".to_owned()))?;
         Ok((identity, self.ordinals.next(identity)))
+    }
+
+    fn official_buffer(&self, room: &str) -> ReplyBuffer {
+        ReplyBuffer::new(room, self.official_images.cloned())
+    }
+
+    async fn stage_official(
+        &self,
+        room: &str,
+        slot: (&str, u64),
+        buffer: ReplyBuffer,
+    ) -> Result<(), SendError> {
+        let reply = PushReply::build(buffer.into_components(false))
+            .map_err(|error| SendError::Failed(format!("build kakao push reply: {error}")))?;
+        self.transport.stage_kakao_push(room, slot, &reply).await
     }
 }
 
@@ -440,6 +509,11 @@ where
         reply_identity: Option<&str>,
     ) -> Result<(), SendError> {
         let (identity, ordinal) = self.require_identity(reply_identity)?;
+        if official::is_room(room) {
+            let buffer = self.official_buffer(room);
+            buffer.send_message(room, message).await?;
+            return self.stage_official(room, (identity, ordinal), buffer).await;
+        }
         let format = self.transport.reply_format(room, None).await;
         self.transport
             .stage_text(EmissionSpec {
@@ -459,6 +533,11 @@ where
         options: ImageOptions<'_>,
     ) -> Result<(), SendError> {
         let (identity, ordinal) = self.require_identity(options.reply_identity)?;
+        if official::is_room(room) {
+            let buffer = self.official_buffer(room);
+            buffer.send_images(room, images, options).await?;
+            return self.stage_official(room, (identity, ordinal), buffer).await;
+        }
         let format = self.transport.reply_format(room, None).await;
         self.transport
             .stage_images(
@@ -498,6 +577,11 @@ where
         file: TextFile<'_>,
     ) -> Result<(), SendError> {
         let (identity, ordinal) = self.require_identity(file.reply_identity)?;
+        if official::is_room(room) {
+            let buffer = self.official_buffer(room);
+            buffer.send_text_file(room, file.name, file.text).await?;
+            return self.stage_official(room, (identity, ordinal), buffer).await;
+        }
         let format = self.transport.reply_format(room, None).await;
         let mut reply = empty_reply("", file.text);
         reply.file_name = file.name.to_owned();

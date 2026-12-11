@@ -10,7 +10,10 @@ use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter, 
 use crate::bot::durability::{
     ReplyAcceptance, ReplyOutboxClaim, ReplyOutboxSettlement, SubmitStatus,
 };
+use crate::bot::official::{self, Delivery};
 use crate::bot::orchestration::transport::{TransportError, dispatch_stored_reply};
+
+type Settlement = (SubmitStatus, String, AttemptOutcome);
 
 const MAX_BACKOFF: Duration = Duration::from_mins(1);
 
@@ -69,6 +72,23 @@ where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
+    if official::is_room(&target.claim.room_id) {
+        let settlement = dispatch_official(state, shutdown, target).await;
+        return write_settlement(state, target, settlement).await;
+    }
+    let outcome = dispatch_iris(state, shutdown, target).await;
+    settle_claim(state, shutdown, target, outcome).await
+}
+
+async fn dispatch_iris<B, I>(
+    state: &Arc<DurableState<B, I>>,
+    shutdown: &CancellationToken,
+    target: &OutboxTarget<'_>,
+) -> DispatchResult
+where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
     let dispatch = tokio::time::timeout(
         state.config.dispatch_budget,
         dispatch_stored_reply(
@@ -78,7 +98,7 @@ where
             &target.claim.client_request_id,
         ),
     );
-    let outcome = tokio::select! {
+    tokio::select! {
         biased;
         () = shutdown.cancelled() => DispatchResult::Canceled,
         res = dispatch => match res {
@@ -86,8 +106,87 @@ where
             Ok(Ok(request_id)) => DispatchResult::Accepted(request_id),
             Ok(Err(error)) => DispatchResult::Failed(error),
         },
+    }
+}
+
+async fn dispatch_official<B: Send + Sync, I: Send + Sync>(
+    state: &Arc<DurableState<B, I>>,
+    shutdown: &CancellationToken,
+    target: &OutboxTarget<'_>,
+) -> Settlement {
+    let Some(sender) = state.official.as_ref() else {
+        return (
+            SubmitStatus::Dead,
+            "kakao official sender is not configured".to_owned(),
+            AttemptOutcome::Failed,
+        );
     };
-    settle_claim(state, shutdown, target, outcome).await
+    if shutdown.is_cancelled() {
+        return (
+            SubmitStatus::RetryablePreDispatch,
+            "kakao_dispatch_canceled_before_send".to_owned(),
+            AttemptOutcome::Canceled,
+        );
+    }
+    let delivery = tokio::time::timeout(
+        state.config.dispatch_budget,
+        official::deliver(
+            sender,
+            &target.claim.room_id,
+            target.claim.payload.as_bytes(),
+        ),
+    );
+    tokio::select! {
+        biased;
+        () = shutdown.cancelled() => (
+            SubmitStatus::ManualReview,
+            "kakao_dispatch_canceled".to_owned(),
+            AttemptOutcome::Canceled,
+        ),
+        res = delivery => match res {
+            Err(_) => (
+                SubmitStatus::ManualReview,
+                "kakao_dispatch_deadline_exceeded".to_owned(),
+                AttemptOutcome::Timeout,
+            ),
+            Ok(delivery) => classify_official(
+                target.claim.attempts,
+                max_attempts(state, target),
+                delivery,
+            ),
+        },
+    }
+}
+
+fn classify_official(attempts: u32, max_attempts: u32, delivery: Delivery) -> Settlement {
+    match delivery {
+        Delivery::Delivered => (
+            SubmitStatus::Delivered,
+            String::new(),
+            AttemptOutcome::Success,
+        ),
+        Delivery::NotSent(reason) if attempts < max_attempts => (
+            SubmitStatus::RetryablePreDispatch,
+            reason,
+            AttemptOutcome::Failed,
+        ),
+        Delivery::NotSent(reason) | Delivery::Failed(reason) => {
+            (SubmitStatus::Dead, reason, AttemptOutcome::Failed)
+        }
+        Delivery::Unknown(reason) => (
+            SubmitStatus::ManualReview,
+            reason,
+            AttemptOutcome::OutcomeUnknown,
+        ),
+    }
+}
+
+const fn max_attempts<B, I>(state: &DurableState<B, I>, target: &OutboxTarget<'_>) -> u32 {
+    state
+        .config
+        .outbox_max_attempts
+        .get()
+        .saturating_add(target.claim.operator_replay_grants)
 }
 
 enum DispatchResult {
@@ -106,15 +205,16 @@ async fn settle_claim<B: Send + Sync, I: Send + Sync>(
     if let DispatchResult::Accepted(request_id) = result {
         return settle_accepted(state, shutdown, target, &request_id).await;
     }
-    let (status, reason, attempt_outcome) = classify_dispatch_failure(
-        target.claim.attempts,
-        state
-            .config
-            .outbox_max_attempts
-            .get()
-            .saturating_add(target.claim.operator_replay_grants),
-        &result,
-    );
+    let settlement =
+        classify_dispatch_failure(target.claim.attempts, max_attempts(state, target), &result);
+    write_settlement(state, target, settlement).await
+}
+
+async fn write_settlement<B: Send + Sync, I: Send + Sync>(
+    state: &Arc<DurableState<B, I>>,
+    target: &OutboxTarget<'_>,
+    (status, reason, attempt_outcome): Settlement,
+) -> AttemptOutcome {
     let retry_after = retry_delay(
         status,
         target.claim.attempts,
@@ -133,7 +233,7 @@ async fn settle_claim<B: Send + Sync, I: Send + Sync>(
         .await
     {
         Ok(true) => {
-            log_deferred_or_terminal(status, target.claim.attempts);
+            log_settlement(status, target.claim.attempts);
             attempt_outcome
         }
         Ok(false) => {
@@ -198,7 +298,7 @@ fn classify_dispatch_failure(
     attempts: u32,
     max_attempts: u32,
     result: &DispatchResult,
-) -> (SubmitStatus, String, AttemptOutcome) {
+) -> Settlement {
     match result {
         DispatchResult::Canceled => (
             retry_or_review(attempts, max_attempts),
@@ -223,7 +323,7 @@ fn classify_transport_error(
     attempts: u32,
     max_attempts: u32,
     error: &TransportError,
-) -> (SubmitStatus, String, AttemptOutcome) {
+) -> Settlement {
     if error.is_outcome_unknown() {
         return (
             retry_or_review(attempts, max_attempts),
@@ -295,21 +395,24 @@ pub fn retry_delay(status: SubmitStatus, attempts: u32, base: Duration, jitter: 
     computed + Duration::from_millis(jitter_ms)
 }
 
-fn log_deferred_or_terminal(status: SubmitStatus, attempts: u32) {
-    if matches!(
-        status,
-        SubmitStatus::RetryablePreDispatch | SubmitStatus::OutcomeUnknown
-    ) {
-        tracing::warn!(
-            status = status.as_str(),
-            attempts,
-            "reply outbox dispatch deferred"
-        );
-    } else {
-        tracing::error!(
-            status = status.as_str(),
-            attempts,
-            "reply outbox dispatch reached non-success terminal state"
-        );
+fn log_settlement(status: SubmitStatus, attempts: u32) {
+    match status {
+        SubmitStatus::Delivered => {
+            tracing::debug!(attempts, "reply outbox delivered");
+        }
+        SubmitStatus::RetryablePreDispatch | SubmitStatus::OutcomeUnknown => {
+            tracing::warn!(
+                status = status.as_str(),
+                attempts,
+                "reply outbox dispatch deferred"
+            );
+        }
+        SubmitStatus::Dead | SubmitStatus::PermanentConflict | SubmitStatus::ManualReview => {
+            tracing::error!(
+                status = status.as_str(),
+                attempts,
+                "reply outbox dispatch reached non-success terminal state"
+            );
+        }
     }
 }

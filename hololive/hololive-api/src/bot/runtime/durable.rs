@@ -9,6 +9,7 @@ use hololive_shared::lifecycle::{Reporter, Supervisor};
 use hololive_shared::youtube::hex;
 use iris_client::Error as IrisError;
 use iris_client::webhook::{Message, decode_message};
+use kakaotalk_bot_runtime::Sender as OfficialSender;
 use time::OffsetDateTime;
 use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
@@ -24,23 +25,34 @@ use crate::bot::durability::{
     Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome,
     InboxRepository, ReplyOutboxRepository, ReplyPolicy, Store,
 };
+use crate::bot::official;
 use crate::bot::orchestration::ProcessError;
 use crate::config::BOT_COMMAND_STALE_AFTER;
 use worker_loop::run_durable_worker;
 
+pub enum Inbound {
+    Iris(Box<Message>),
+    Official(official::Message),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DecodeError {
+    #[error("decode iris webhook: {0}")]
+    Iris(#[from] IrisError),
+    #[error("decode kakao official message: {0}")]
+    Official(#[from] serde_json::Error),
+}
+
 pub trait MessageProcessor: Send + Sync {
-    fn process_message(
-        &self,
-        message: &Message,
-    ) -> impl Future<Output = Result<(), ProcessError>> + Send;
+    fn process(&self, message: &Inbound) -> impl Future<Output = Result<(), ProcessError>> + Send;
 }
 
 impl MessageProcessor for crate::bot::orchestration::ProdBot {
-    fn process_message(
-        &self,
-        message: &Message,
-    ) -> impl Future<Output = Result<(), ProcessError>> + Send {
-        Self::process_message(self, message)
+    async fn process(&self, message: &Inbound) -> Result<(), ProcessError> {
+        match message {
+            Inbound::Iris(message) => Box::pin(self.process_message(message)).await,
+            Inbound::Official(message) => Box::pin(self.process_official(message)).await,
+        }
     }
 }
 
@@ -75,8 +87,11 @@ pub fn random_jitter() -> Result<u64, Unspecified> {
     Ok(u64::from_le_bytes(raw))
 }
 
-pub fn decode_stored_webhook(raw: &str) -> Result<Message, IrisError> {
-    decode_message(raw.as_bytes())
+pub fn decode_stored_message(message_id: &str, raw: &str) -> Result<Inbound, DecodeError> {
+    if official::is_message_identity(message_id) {
+        return Ok(Inbound::Official(serde_json::from_str(raw)?));
+    }
+    Ok(Inbound::Iris(Box::new(decode_message(raw.as_bytes())?)))
 }
 
 pub mod handoff;
@@ -175,6 +190,7 @@ pub struct DurableStateInit<B, I> {
     pub repos: DurableRepos,
     pub bot: Arc<B>,
     pub iris: Arc<I>,
+    pub official: Option<OfficialSender>,
     pub outbox_wake: Arc<Notify>,
     pub outbox_totals: Arc<Counters>,
     pub metrics: Arc<DurableMetrics>,
@@ -185,6 +201,7 @@ pub struct DurableState<B, I> {
     pub repos: DurableRepos,
     pub bot: Arc<B>,
     pub iris: Arc<I>,
+    pub official: Option<OfficialSender>,
     pub wakeups: DurableWakeups,
     pub metrics: Arc<DurableMetrics>,
     pub inbox_tracker: Arc<ExecutorTracker>,
@@ -205,6 +222,7 @@ impl<B, I> DurableState<B, I> {
             repos: init.repos,
             bot: init.bot,
             iris: init.iris,
+            official: init.official,
             wakeups: DurableWakeups::new(init.outbox_wake),
             metrics: init.metrics,
             inbox_tracker: Arc::new(ExecutorTracker::new()),

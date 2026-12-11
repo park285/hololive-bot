@@ -25,8 +25,33 @@ pub struct TextFile<'a> {
     pub reply_identity: Option<&'a str>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListReply {
+    pub title: String,
+    pub entries: Vec<ListEntry>,
+    pub more_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListSpace {
+    pub capacity: usize,
+    pub more_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListEntry {
+    pub title: String,
+    pub description: String,
+    pub image_url: String,
+    pub link: String,
+}
+
 pub trait ReplySink: Send + Sync {
     fn format(&self) -> Format;
+
+    fn supports_images(&self) -> bool {
+        true
+    }
 
     fn send_message(
         &self,
@@ -65,6 +90,20 @@ pub trait ReplySink: Send + Sync {
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         self.send_text_file(room, file.name, file.text)
     }
+
+    fn list_capacity(&self) -> usize {
+        0
+    }
+
+    fn send_list(
+        &self,
+        _room: &str,
+        _list: ListReply,
+    ) -> impl Future<Output = Result<(), SendError>> + Send {
+        std::future::ready(Err(SendError::Failed(
+            "list replies are not supported by this sink".to_owned(),
+        )))
+    }
 }
 
 pub trait ScopedReplySink: Send + Sync {
@@ -83,6 +122,32 @@ pub struct DispatchContext<'a, R> {
 }
 
 impl<'a, R: ReplySink> DispatchContext<'a, R> {
+    pub fn supports_images(&self) -> bool {
+        self.reply.supports_images()
+    }
+
+    pub fn list_capacity(&self) -> usize {
+        self.reply.list_capacity()
+    }
+
+    pub fn list_space(&self, more_path: Option<String>) -> ListSpace {
+        ListSpace {
+            capacity: self.list_capacity(),
+            more_path,
+        }
+    }
+
+    pub async fn send_list_or<F: Future<Output = String>>(
+        &self,
+        list: Option<ListReply>,
+        text: impl FnOnce() -> F,
+    ) -> Result<(), SendError> {
+        match list {
+            Some(list) => self.reply.send_list(&self.cmd.room, list).await,
+            None => self.send_message(&text().await).await,
+        }
+    }
+
     pub fn reply(&self) -> formatter::Reply<'a> {
         self.formatter.reply(self.reply.format(), self.now)
     }

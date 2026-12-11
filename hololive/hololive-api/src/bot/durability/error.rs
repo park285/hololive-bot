@@ -27,6 +27,8 @@ pub enum Invalid {
     RetentionOrder,
     #[error("unsupported webhook nonce replay window {0:?}")]
     NonceWindow(Duration),
+    #[error("image bytes are not PNG, JPEG, GIF or WebP")]
+    UnsupportedImage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +67,8 @@ pub enum Operation {
     ListManualReview,
     CheckNonce,
     PruneLedgers,
+    StoreImage,
+    LoadImage,
 }
 
 impl Operation {
@@ -104,6 +108,8 @@ impl Operation {
             Self::ListManualReview => "select manual review reply outbox rows",
             Self::CheckNonce => "check webhook nonce",
             Self::PruneLedgers => "prune durable terminal ledgers",
+            Self::StoreImage => "store kakao official image",
+            Self::LoadImage => "load kakao official image",
         }
     }
 }

@@ -406,7 +406,7 @@ native_window_barriers() {
           [[ "$policy" == always && -z "$force" ]]
           if [[ "$n" == "$po_service" ]]; then [[ "$(native_window_prop "$n" RootDirectoryStartOnly)" == yes ]]; fi
           busctl --system --json=short get-property org.freedesktop.systemd1 "$object_path" org.freedesktop.systemd1.Service ExecConditionEx |
-            python3 -I -c 'import json,sys; row=json.load(sys.stdin); a,b,n=sys.argv[1:]; expected=[["/usr/bin/test",["/usr/bin/test","!","-e",p],["privileged"]] for p in (a,b)]; assert row["type"]=="a(sasasttttuii)" and [r[:3] for r in row["data"]]==expected*int(n)' "$current_link/native-window" "$native_recovery_dir/accepting" "${#drops[@]}"
+            python3 -I -c 'import json,sys; row=json.load(sys.stdin); a,b,gate,unit,*drops=sys.argv[1:]; tests=[["/usr/bin/test",["/usr/bin/test","!","-e",p],["privileged"]] for p in (a,b)]; command="/usr/bin/systemctl start --no-ask-password iris-vault-gate@"+unit.removesuffix(".service").replace("@","-")+".service || exit 255"; expected=[r for d in drops for r in ([["/bin/sh",["/bin/sh","-c",command],["privileged"]]] if d==gate else tests)]; assert row["type"]=="a(sasasttttuii)" and [r[:3] for r in row["data"]]==expected' "$current_link/native-window" "$native_recovery_dir/accepting" "${unit_file%/*}/$n.d/50-iris-vault-gate.conf" "$n" "${drops[@]}"
         elif [[ "$action" == observing && "$n" == "$po_service" ]]; then
           [[ "$policy" == no && -z "$force" && -z "$(native_window_prop "$n" SuccessExitStatus)" &&
              "$(native_window_prop "$n" RootDirectoryStartOnly)" == yes ]]

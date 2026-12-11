@@ -10,6 +10,7 @@ use hololive_shared::health::Health;
 use hololive_shared::httpserver::{
     Bound, Extra, Metrics, Responder, Router, Running, RuntimeRoutes,
 };
+use hololive_shared::kakaobot;
 use hololive_shared::kakaoroom::Catalog;
 use hololive_shared::lifecycle::{self, Options, Reporter};
 use hololive_shared::postgres::Pool;
@@ -79,12 +80,13 @@ async fn assemble<S: LiveSource>(
         pool,
         valkey,
         iris,
+        kakao,
         holodex,
     } = infra;
     let strings = Strings::load(&pool)
         .await
         .context("notification egress: load egress message strings")?;
-    let deps = deps(config, pool, &valkey, iris);
+    let deps = deps(config, pool, &valkey, (iris, kakao));
     let instruments = Instruments::default();
     let engine = youtube_engine(&deps, &instruments).await?;
     let mut assembly = Assembly::default();
@@ -114,8 +116,9 @@ fn deps<'a>(
     config: &'a RuntimeConfig,
     pool: Pool,
     valkey: &Valkey,
-    iris: iris_client::Client,
+    providers: (iris_client::Client, Option<kakaobot::Sender>),
 ) -> Deps<'a> {
+    let (iris, kakao) = providers;
     let wake = Arc::new(Notify::new());
     Deps {
         config,
@@ -125,6 +128,7 @@ fn deps<'a>(
             .markdown_replies
             .then(|| Arc::new(Catalog::new(pool.clone(), Some(iris.clone())))),
         iris,
+        kakao,
         publisher: Publisher::new(
             ledger::Store::new(pool.clone()),
             Arc::clone(&wake),

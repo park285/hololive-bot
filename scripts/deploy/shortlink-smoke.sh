@@ -7,6 +7,7 @@ readonly CENTRAL_ORIGIN="${SHORTLINK_CENTRAL_ORIGIN:-http://100.100.1.8:30192}"
 readonly PUBLIC_ORIGIN="${SHORTLINK_PUBLIC_ORIGIN:-https://short.holoshi.com}"
 readonly KAKAO_SCRAPER_USER_AGENT="facebookexternalhit/1.1; kakaotalk-scrap/1.0"
 readonly EXPECTED_LOCATION="https://youtube.com/watch?v=${VIDEO_ID}"
+readonly MISSING_IMAGE_PATH="/i/0000000000000000000000000000000000000000000000000000000000000000.png"
 
 tmp_dir="$(mktemp -d)"
 cleanup() {
@@ -96,6 +97,48 @@ check_hop() {
     probe "${hop}" regular "${origin}" "/l/${VIDEO_ID}" 302
     probe "${hop}" kakao-scraper "${origin}" "/l/${VIDEO_ID}" 403 "${KAKAO_SCRAPER_USER_AGENT}"
     probe "${hop}" invalid "${origin}" /l/invalid 404
+    if [[ "${SHORTLINK_SMOKE_OFFICIAL_IMAGES:-false}" == "true" ]]; then
+        probe_image_route "${hop}" "${origin}"
+        probe_page "${hop}" "${origin}" live
+        probe_page "${hop}" "${origin}" upcoming
+        probe_page "${hop}" "${origin}" "streams?v=${VIDEO_ID}"
+    fi
+}
+
+probe_image_route() {
+    local hop="$1"
+    local origin="$2"
+    local headers="${tmp_dir}/${hop}-image.headers"
+    local status
+    if ! status="$(curl --silent --show-error --output /dev/null --dump-header "${headers}" \
+        --connect-timeout 5 --max-time 10 --write-out '%{http_code}' \
+        --user-agent "${KAKAO_SCRAPER_USER_AGENT}" "${origin%/}${MISSING_IMAGE_PATH}")"; then
+        fail "${hop}/image: request failed"
+    fi
+    [[ "${status}" == "404" ]] || fail "${hop}/image: status ${status}, expected 404"
+    local cache_control
+    cache_control="$(header_value Cache-Control "${headers}")"
+    [[ "${cache_control}" == "no-store" ]] \
+        || fail "${hop}/image: Cache-Control ${cache_control:-<missing>}, expected the hololive-api no-store reply"
+    echo "[PASS] ${hop}/image: ${status} from hololive-api"
+}
+
+probe_page() {
+    local hop="$1"
+    local origin="$2"
+    local page="$3"
+    local headers="${tmp_dir}/${hop}-${page}.headers"
+    local status
+    if ! status="$(curl --silent --show-error --output /dev/null --dump-header "${headers}" \
+        --connect-timeout 5 --max-time 10 --write-out '%{http_code}' "${origin%/}/${page}")"; then
+        fail "${hop}/${page}: request failed"
+    fi
+    [[ "${status}" == "200" ]] || fail "${hop}/${page}: status ${status}, expected 200"
+    local content_type
+    content_type="$(header_value Content-Type "${headers}")"
+    [[ "${content_type}" == "text/html; charset=utf-8" ]] \
+        || fail "${hop}/${page}: Content-Type ${content_type:-<missing>}, expected the hololive-api stream page"
+    echo "[PASS] ${hop}/${page}: ${status} from hololive-api"
 }
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"

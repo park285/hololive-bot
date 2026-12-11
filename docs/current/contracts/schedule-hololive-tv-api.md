@@ -77,7 +77,7 @@ video identity는 검증된 `v` query입니다. output link는 `https://www.yout
 
 `collaboTalents`는 owner 판정에 사용하지 않습니다. talent icon URL도 현재 domain에 저장하지 않습니다.
 
-공식 collector는 `collaboTalents[].name`만 guest evidence로 보존합니다. 빈 배열은 솔로 일정으로 해석하며, 호스트 자신의 이름은 제외합니다. 이 값은 `youtube_schedule_items.collabo_talent_names`에 저장되고, 기존 호스트 live/upcoming Kakao 알림에 표시용 `콜라보:` 한 줄로만 붙습니다. collab 멤버 구독자에게 알림을 팬아웃하지 않습니다. Holodex mentions는 사용하지 않습니다.
+공식 collector는 `collaboTalents[].name`만 guest evidence로 보존합니다. 빈 배열은 솔로 일정으로 해석하며, 호스트 자신의 이름은 제외합니다. 이 값은 `youtube_schedule_items.collabo_talent_names`에 저장되고, 기존 호스트 live/upcoming Kakao 알림에 표시용 `콜라보:` 한 줄로만 붙습니다. collab 멤버 구독자에게 알림을 팬아웃하지 않습니다. 이 표시는 Holodex mentions를 쓰지 않습니다. Holodex collector는 mentions의 채널 ID를 holodex 행의 `collabo_talent_names`에 따로 담고, 일정 포스터 변경 감지만 이 값을 읽습니다([hololive-api](../services/hololive-api.md)의 2-1).
 
 ## Channel identity
 

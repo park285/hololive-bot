@@ -7,6 +7,7 @@ use thiserror::Error;
 
 use hololive_shared::exposition::Families;
 use hololive_shared::iris::{Code, Decision};
+use hololive_shared::kakaobot::Receipt;
 use iris_client::{Error as IrisError, ReplyStatusSnapshot};
 use tokio_util::sync::CancellationToken;
 
@@ -166,6 +167,32 @@ async fn each_claim_settles_by_its_reply_status() {
     assert!(
         rendered.contains("alarm_handoff_room_not_joined_total{ledger=\"test ledger\"} 1"),
         "{rendered}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn kakao_official_receipts_settle_without_an_iris_lookup() {
+    let early = Duration::from_secs(30);
+    let book = Book::with([vec![
+        due("sent", &Receipt::Delivered.request_id("crid-sent"), early),
+        due(
+            "absent",
+            &Receipt::BotNotInRoom.request_id("crid-absent"),
+            early,
+        ),
+    ]]);
+    let reconciler = Reconciler::new(Arc::clone(&book), iris(&[]), HORIZON, POLL);
+    assert_eq!(
+        reconciler.run_once(&CancellationToken::new()).await.ok(),
+        Some(2)
+    );
+    let step = Duration::from_mins(1);
+    assert_eq!(
+        book.settled(),
+        [
+            ("absent".to_owned(), Decision::RoomNotJoined, step),
+            ("sent".to_owned(), Decision::Complete, step),
+        ]
     );
 }
 

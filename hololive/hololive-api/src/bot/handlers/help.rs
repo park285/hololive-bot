@@ -26,6 +26,19 @@ impl<P: HelpImageProvider> HelpHandler<P> {
         &self,
         ctx: &DispatchContext<'_, R>,
     ) -> Result<(), HandlerError> {
+        if ctx.supports_images() {
+            self.send_album(ctx).await
+        } else {
+            let text = ctx.reply().help_content().await?;
+            ctx.send_message(&text).await?;
+            Ok(())
+        }
+    }
+
+    async fn send_album<R: ReplySink>(
+        &self,
+        ctx: &DispatchContext<'_, R>,
+    ) -> Result<(), HandlerError> {
         let images = match self.load_images().await {
             Ok(images) => images,
             Err(error) => {

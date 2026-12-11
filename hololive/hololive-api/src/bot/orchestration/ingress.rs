@@ -7,6 +7,7 @@ use iris_client::webhook::{MESSAGE_TYPE_TEXT, Message};
 use crate::acl;
 use crate::bot::command::{Command, Context as CommandContext};
 use crate::bot::messaging::Adapter;
+use crate::bot::official;
 
 pub trait RoomAccess: Send + Sync {
     fn is_room_allowed(&self, chat_id: &str) -> bool;
@@ -120,6 +121,27 @@ where
             room_type: message.json.room_type.trim().to_owned(),
             room_link_id: message.json.room_link_id.trim().to_owned(),
         })
+    }
+
+    pub async fn prepare_official(&self, message: &official::Message) -> PreparedCommand {
+        let room = message.room_id();
+        if let Some(observer) = &self.observer {
+            observer.observe(&room, "", "").await;
+        }
+        let parsed = self.adapter.parse_addressed(&message.content);
+        PreparedCommand {
+            context: CommandContext {
+                room,
+                thread_id: None,
+                user_id: message.user_id(),
+                user_name: String::new(),
+                message: parsed.raw_message,
+                message_id: message.key(),
+            },
+            command: parsed.command,
+            room_type: String::new(),
+            room_link_id: String::new(),
+        }
     }
 
     fn preflight<'a>(&self, message: &'a Message) -> Option<&'a str> {

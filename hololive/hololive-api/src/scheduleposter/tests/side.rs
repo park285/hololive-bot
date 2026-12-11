@@ -185,6 +185,33 @@ async fn official_streams_prefer_session_then_other_provider_times_and_channels(
 }
 
 #[tokio::test]
+async fn holodex_guests_survive_a_newer_row_from_another_provider() {
+    let fx = Fixture::new().await;
+    fx.exec(
+        "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
+         ('g7', 'holodex', 'h7', 'vMention', 'UC_holodex', '홀로덱스', '2026-11-10T15:00:00Z', false, NULL, '2026-11-02T00:00:00Z', '{UC_guest}'), \
+         ('g7', 'youtubejs', 'y7', 'vMention', 'UC_youtubejs', '유튜브', '2026-11-10T16:00:00Z', false, NULL, '2026-11-03T00:00:00Z', '{}')",
+        &[],
+    )
+    .await;
+    let streams = fx
+        .store
+        .official_streams(&["vMention".to_owned()])
+        .await
+        .expect("streams");
+    assert_eq!(
+        streams.get("vMention"),
+        Some(&OfficialStream {
+            video_id: "vMention".to_owned(),
+            title: "유튜브".to_owned(),
+            starts_at: utc("2026-11-10", 16),
+            guests: vec!["UC_guest".to_owned()],
+            channel_id: "UC_youtubejs".to_owned(),
+        })
+    );
+}
+
+#[tokio::test]
 async fn polishing_a_changed_slot_rewrites_the_change_that_set_its_korean() {
     let fx = Fixture::new().await;
     let (schedule, read) = published_with_post(&fx).await;

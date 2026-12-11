@@ -10,7 +10,7 @@ use super::reply::{DispatchContext, MAX_MESSAGE_CHARS, ReplySink};
 use super::stream_map::{collab_videos, to_formatter_streams};
 use crate::bot::collabmembers;
 use crate::bot::command::Schedule;
-use crate::bot::formatter::{GroupSchedule, MemberStreams};
+use crate::bot::formatter::{self, GroupSchedule, MemberStreams};
 use crate::bot::matcher::{self, Group};
 use crate::bot::messaging::ErrorKey;
 
@@ -92,11 +92,16 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
             return Ok(());
         };
         let streams = to_formatter_streams(&raw, &HashMap::new(), &collabs);
-        let message = ctx
-            .reply()
-            .channel_schedule(&channel.name, &streams, days)
-            .await;
-        ctx.send_message(&message).await?;
+        let reply = ctx.reply();
+        ctx.send_list_or(
+            reply.schedule_list(
+                &channel.name,
+                &streams,
+                ctx.list_space(formatter::schedule_page_path(&channel.id, days)),
+            ),
+            || reply.channel_schedule(&channel.name, &streams, days),
+        )
+        .await?;
         Ok(())
     }
 
@@ -200,7 +205,7 @@ pub const fn clamp_schedule_days(days: i64) -> i64 {
     days
 }
 
-fn schedule_hours(days: i64) -> u32 {
+pub fn schedule_hours(days: i64) -> u32 {
     u32::try_from(days * 24)
         .unwrap_or_else(|_| u32::try_from(MAX_SCHEDULE_DAYS * 24).unwrap_or(720))
 }

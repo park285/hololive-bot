@@ -133,6 +133,7 @@ Environment=NOTIFICATION_SCHEDULER_ROLE=off
 Environment=LOG_DIR=/app/logs
 Environment=IRIS_BASE_URL_ALLOWED_HOSTS=${IRIS_BASE_URL_ALLOWED_HOSTS}
 Environment=HOLOLIVE_SHORT_LINK_ADDR=:30101
+Environment=KAKAO_BOT_IMAGE_BASE_URL=https://short.holoshi.com
 Environment=CACHE_TLS_CA_FILE=/run/hololive-bot/certs/iris-ca.pem
 Environment=CACHE_USERNAME=hololive-api
 Environment=CACHE_PASSWORD_FILE=/run/hololive-bot/certs/valkey-api-password

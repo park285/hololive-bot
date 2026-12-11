@@ -11,7 +11,7 @@ use crate::bot::command::Upcoming;
 use crate::bot::formatter;
 use crate::bot::messaging::ErrorKey;
 
-const UPCOMING_HOURS: u32 = 24;
+pub const UPCOMING_HOURS: u32 = 24;
 const MAX_DISPLAY_LIMIT: usize = 100;
 
 pub struct UpcomingHandler<S, C, L> {
@@ -58,16 +58,15 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
             .filter(|stream| wanted.contains(stream.channel_id.as_str()))
             .collect();
         let hours = i64::from(UPCOMING_HOURS);
-        let message = if filtered.is_empty() {
-            ctx.reply().member_no_upcoming(&label, hours).await
-        } else {
-            let Some(formatted) = self.enrich_streams(ctx, &filtered).await? else {
-                return Ok(());
-            };
-            ctx.reply().upcoming_streams(&formatted, hours).await
+        if filtered.is_empty() {
+            let message = ctx.reply().member_no_upcoming(&label, hours).await;
+            ctx.send_message(&message).await?;
+            return Ok(());
+        }
+        let Some(formatted) = self.enrich_streams(ctx, &filtered).await? else {
+            return Ok(());
         };
-        ctx.send_message(&message).await?;
-        Ok(())
+        send_upcoming(ctx, &formatted, formatter::upcoming_page_path(&channel_ids)).await
     }
 
     async fn execute_all<R: ReplySink>(
@@ -81,17 +80,13 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         if display_limit > 0 && raw.len() > display_limit {
             raw.truncate(display_limit);
         }
-        let hours = i64::from(UPCOMING_HOURS);
-        let message = if raw.is_empty() {
-            ctx.reply().upcoming_streams(&[], hours).await
-        } else {
-            let Some(formatted) = self.enrich_streams(ctx, &raw).await? else {
-                return Ok(());
-            };
-            ctx.reply().upcoming_streams(&formatted, hours).await
+        if raw.is_empty() {
+            return send_upcoming(ctx, &[], None).await;
+        }
+        let Some(formatted) = self.enrich_streams(ctx, &raw).await? else {
+            return Ok(());
         };
-        ctx.send_message(&message).await?;
-        Ok(())
+        send_upcoming(ctx, &formatted, formatter::upcoming_page_path(&[])).await
     }
 
     async fn resolve_channels<R: ReplySink>(
@@ -171,7 +166,22 @@ pub fn normalize_display_limit(limit: i64, all: bool) -> usize {
         .min(MAX_DISPLAY_LIMIT)
 }
 
-fn unique_channel_ids(streams: &[holodex::Stream]) -> Vec<String> {
+async fn send_upcoming<R: ReplySink>(
+    ctx: &DispatchContext<'_, R>,
+    streams: &[formatter::Stream],
+    page: Option<String>,
+) -> Result<(), HandlerError> {
+    let hours = i64::from(UPCOMING_HOURS);
+    let reply = ctx.reply();
+    ctx.send_list_or(
+        reply.upcoming_list(streams, hours, ctx.list_space(page)),
+        || reply.upcoming_streams(streams, hours),
+    )
+    .await?;
+    Ok(())
+}
+
+pub fn unique_channel_ids(streams: &[holodex::Stream]) -> Vec<String> {
     let mut seen: HashSet<&str> = HashSet::with_capacity(streams.len());
     let mut ids = Vec::with_capacity(streams.len());
     for stream in streams {

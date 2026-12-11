@@ -157,6 +157,66 @@ async fn live_sends_text_with_collabs_for_all_group_and_member() {
     assert!(matches!(seen[2].scope, Scope::Member { .. }));
 }
 
+fn live_item(index: usize) -> Item {
+    Item {
+        video_id: format!("vid{index:08}"),
+        channel_id: format!("UC{index}"),
+        channel_name: format!("멤버{index}"),
+        org: "Hololive".to_owned(),
+        title: format!("【歌枠】방송 {index}【#테스트】"),
+        started_at: Some(test_now() - time::Duration::minutes(90)),
+        observed_at: test_now(),
+    }
+}
+
+#[tokio::test]
+async fn live_lists_the_first_streams_up_to_the_sink_capacity() {
+    let (_db, formatter) = test_formatter().await;
+    let mut collabs = FakeCollabs::default();
+    collabs
+        .names
+        .insert("vid00000000".to_owned(), vec!["마린".to_owned()]);
+    let reply = FakeReply::with_lists(2);
+    let command_ctx = cmd("room-live-list");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    for count in [2, 3] {
+        let items = (0..count).map(live_item).collect();
+        LiveHandler::new(
+            FakeLiveReader::ok(live_snapshot(Status::Complete, items)),
+            collabs.clone(),
+            FakeLookup::new(vec![]),
+        )
+        .execute(&ctx, "")
+        .await
+        .expect("live");
+    }
+
+    let lists = reply.lists();
+    assert_eq!(lists.len(), 2);
+    assert_eq!(lists[1].title, "방송 중 3명");
+    assert_eq!(lists[1].entries.len(), 2);
+    assert_eq!(lists[1].more_path.as_deref(), Some("/live"));
+    assert_eq!(lists[0].more_path, None);
+    let list = &lists[0];
+    assert_eq!(list.title, "방송 중 2명");
+    assert_eq!(list.entries.len(), 2);
+    let first = &list.entries[0];
+    assert_eq!(first.title, "멤버0");
+    assert_eq!(first.description, "1시간 30분째 · 콜라보 마린 · 방송 0");
+    assert_eq!(list.entries[1].description, "1시간 30분째 · 방송 1");
+    assert_eq!(first.link, "https://youtube.com/watch?v=vid00000000");
+    assert_eq!(
+        first.image_url,
+        "https://i.ytimg.com/vi/vid00000000/mqdefault.jpg"
+    );
+    assert_eq!(reply.messages(), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn live_reports_query_and_collab_failures_and_partial_unavailable() {
     let (_db, formatter) = test_formatter().await;
@@ -237,4 +297,64 @@ async fn live_blocks_graduated_and_reports_ambiguous_member() {
         formatter.resolve_error(ErrorKey::GraduatedMemberBlocked)
     );
     assert!(reply.messages()[1].contains("코코"));
+}
+
+#[tokio::test]
+async fn live_shows_one_card_of_five_and_links_the_rest() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::with_lists(15);
+    let command_ctx = cmd("room-live-more");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(
+            Status::Complete,
+            (0..7).map(live_item).collect(),
+        )),
+        FakeCollabs::default(),
+        FakeLookup::new(vec![]),
+    )
+    .execute(&ctx, "")
+    .await
+    .expect("live");
+
+    let lists = reply.lists();
+    let [list] = lists.as_slice() else {
+        panic!("expected one list, got {lists:?}");
+    };
+    assert_eq!(list.title, "방송 중 7명");
+    assert_eq!(list.entries.len(), 5);
+    assert_eq!(list.more_path.as_deref(), Some("/live"));
+}
+
+#[tokio::test]
+async fn live_hides_streams_running_for_more_than_three_days() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::with_lists(15);
+    let command_ctx = cmd("room-live-station");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut station = live_item(1);
+    station.started_at = Some(test_now() - time::Duration::days(19));
+    LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(Status::Complete, vec![live_item(0), station])),
+        FakeCollabs::default(),
+        FakeLookup::new(vec![]),
+    )
+    .execute(&ctx, "")
+    .await
+    .expect("live");
+
+    let lists = reply.lists();
+    assert_eq!(lists.len(), 1);
+    assert_eq!(lists[0].title, "방송 중 1명");
+    assert_eq!(lists[0].entries[0].title, "멤버0");
 }

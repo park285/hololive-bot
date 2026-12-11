@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use hololive_shared::iris::{Outcome, SendError};
+use hololive_shared::kakaobot;
 use iris_client::Error as IrisError;
 use thiserror::Error;
 
@@ -93,7 +94,7 @@ const fn retry(reason: &'static str, retry_after: Duration) -> Verdict {
 const fn iris(error: &SendError) -> Option<&IrisError> {
     match error {
         SendError::Iris(error) => Some(error),
-        SendError::NotQueued | SendError::NoRequestId => None,
+        SendError::NotQueued | SendError::NoRequestId | SendError::Kakao(_) => None,
     }
 }
 
@@ -109,7 +110,25 @@ fn retry_after(error: &IrisError, metrics: &Metrics) -> Duration {
     hinted
 }
 
+fn kakao(error: &kakaobot::SendError, metrics: &Metrics) -> Verdict {
+    if error.outcome_unknown() {
+        metrics.outcome_unknown(UNKNOWN_TRANSPORT);
+        Verdict::Unknown
+    } else if error.auth_failed() {
+        fail(Failure::Permanent, REASON_AUTH)
+    } else if error.quota_exceeded() {
+        retry(REASON_RATE_LIMITED, Duration::ZERO)
+    } else if error.retryable() {
+        retry(REASON_TRANSPORT, Duration::ZERO)
+    } else {
+        fail(Failure::Permanent, REASON_PERMANENT)
+    }
+}
+
 fn provider(error: &SendError, metrics: &Metrics) -> Verdict {
+    if let SendError::Kakao(error) = error {
+        return kakao(error, metrics);
+    }
     let Some(error) = iris(error).filter(|_| error.outcome() == Outcome::Failed) else {
         metrics.outcome_unknown(UNKNOWN_TRANSPORT);
         return Verdict::Unknown;

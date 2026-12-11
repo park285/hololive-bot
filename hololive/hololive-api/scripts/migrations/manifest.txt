@@ -18,3 +18,4 @@
 018 018_epoch4_notification_template_minijinja.sql
 019 019_epoch4_handoff_settlement_proof.sql
 020 020_epoch4_drop_notification_template_go_backup.sql
+021 021_epoch4_alarm_kakao_card_route.sql

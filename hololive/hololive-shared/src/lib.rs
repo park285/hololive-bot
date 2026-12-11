@@ -9,6 +9,7 @@ pub mod holodex;
 pub mod httpclientmetrics;
 pub mod httpserver;
 pub mod iris;
+pub mod kakaobot;
 pub mod kakaoroom;
 pub mod kakaotext;
 pub mod lifecycle;
@@ -27,6 +28,7 @@ pub mod secret;
 pub mod settings;
 pub mod sha256;
 pub mod sqlsplit;
+pub mod streampage;
 pub mod strictjson;
 pub mod template;
 #[cfg(any(test, feature = "testing"))]

@@ -59,6 +59,8 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
     let environment = strict.string("APP_ENV", ENVIRONMENT_PRODUCTION);
     let api_key = Secret::new(strict.string("API_SECRET_KEY", ""));
     let iris_webhook_token = Secret::new(strict.string("IRIS_WEBHOOK_TOKEN", ""));
+    let kakao_bot_token = Secret::new(strict.string("KAKAO_BOT_TOKEN", ""));
+    let kakao_bot_image_base_url = strict.string("KAKAO_BOT_IMAGE_BASE_URL", "");
     let alarm_service_url = strict.string("ALARM_INTERNAL_URL", "");
     let internal_h3 = load_internal_h3_options(&mut strict);
     let gemini_key_file = strict.raw("BROADCAST_TYPE_GEMINI_API_KEY_FILE");
@@ -88,6 +90,8 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
         internal_h3,
         iris,
         iris_webhook_token,
+        kakao_bot_token,
+        kakao_bot_image_base_url,
         kakao,
         holodex,
         official_schedule,

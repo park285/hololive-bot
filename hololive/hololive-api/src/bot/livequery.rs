@@ -14,6 +14,7 @@ const SNAPSHOT: Statement = Statement::asset(include_str!("livequery/queries/sna
 const QUERY_BUDGET: Duration = Duration::from_secs(1);
 const MAX_CHANNELS: usize = 10_000;
 pub const MAX_ITEMS: usize = 100;
+pub const ALWAYS_ON_AFTER: time::Duration = time::Duration::hours(72);
 
 const PROJECTION_VALID: u8 = 1;
 const TARGETS_COLLECTED: u8 = 1 << 1;
@@ -157,6 +158,16 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    #[must_use]
+    pub fn without_always_on(mut self) -> Self {
+        let as_of = self.as_of;
+        self.items.retain(|item| {
+            item.started_at
+                .is_none_or(|started| as_of - started < ALWAYS_ON_AFTER)
+        });
+        self
+    }
+
     pub fn reason_counts(&self) -> HashMap<Reason, usize> {
         let mut counts = HashMap::with_capacity(self.channels.len());
         for channel in &self.channels {

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use hololive_shared::alarmtiming::Targets;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::iris::Sender;
+use hololive_shared::kakaobot;
 use hololive_shared::kakaoroom::Catalog;
 use hololive_shared::postgres::Pool;
 use iris_client::Client;
@@ -34,6 +35,7 @@ pub struct Deps<'a> {
     pub pool: Pool,
     pub kv: Arc<ValkeyKv>,
     pub iris: Client,
+    pub kakao: Option<kakaobot::Sender>,
     pub rooms: Option<Arc<Catalog<Client>>>,
     pub publisher: Publisher,
     pub wake: Arc<Notify>,
@@ -41,7 +43,7 @@ pub struct Deps<'a> {
 
 impl Deps<'_> {
     pub fn sender(&self) -> Sender<Client> {
-        Sender::new(self.iris.clone(), self.rooms.clone())
+        Sender::new(self.iris.clone(), self.rooms.clone()).with_kakao(self.kakao.clone())
     }
 
     pub fn store(&self) -> ledger::Store {

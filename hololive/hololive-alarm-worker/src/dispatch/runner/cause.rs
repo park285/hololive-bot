@@ -67,8 +67,12 @@ impl Cause {
     }
 
     pub(super) fn not_admitted_retryable(&self) -> bool {
-        self.http_status()
-            .is_some_and(|status| NOT_ADMITTED_RETRYABLE.contains(&status))
+        match self {
+            Self::Send(SendError::Kakao(error)) => error.retryable(),
+            _ => self
+                .http_status()
+                .is_some_and(|status| NOT_ADMITTED_RETRYABLE.contains(&status)),
+        }
     }
 
     pub(super) fn ambiguous_retryable(&self) -> bool {
@@ -119,13 +123,18 @@ const fn database_code(error: &postgres::Error) -> &'static str {
 }
 
 fn send_code(error: &SendError) -> &'static str {
-    let SendError::Iris(error) = error else {
-        return CODE_UNKNOWN;
+    let (status, network) = match error {
+        SendError::Iris(error) => (
+            error.http_error().map(iris_client::HttpError::status),
+            error.is_transport() || error.is_not_sent(),
+        ),
+        SendError::Kakao(error) => (error.http_status(), error.not_sent()),
+        SendError::NotQueued | SendError::NoRequestId => return CODE_UNKNOWN,
     };
-    match error.http_error().map(iris_client::HttpError::status) {
+    match status {
         Some(500..) => CODE_HTTP_5XX,
         Some(400..) => CODE_HTTP_4XX,
-        None if error.is_transport() || error.is_not_sent() => CODE_NETWORK,
+        None if network => CODE_NETWORK,
         Some(_) | None => CODE_UNKNOWN,
     }
 }

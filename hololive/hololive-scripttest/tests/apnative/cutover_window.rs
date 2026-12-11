@@ -171,16 +171,19 @@ fn lines(path: &Path) -> Vec<String> {
     trimmed.split('\n').map(str::to_owned).collect()
 }
 
+const PERMANENT_DROP_IN: &str = "90-native-window-permanent.conf";
+const VAULT_GATE_DROP_IN: &str = "50-iris-vault-gate.conf";
+
 #[track_caller]
 pub fn require_permanent_drop_ins(case: &str, dir: &Path) {
     for unit in WINDOW_UNITS {
         let drop_ins = dir.join("system").join(format!("{unit}.d"));
         let entries = list_dir(&drop_ins);
         assert!(
-            entries == ["90-native-window-permanent.conf"],
+            entries == [PERMANENT_DROP_IN] || entries == [VAULT_GATE_DROP_IN, PERMANENT_DROP_IN],
             "{case}: {unit} drop-ins: {entries:?}"
         );
-        let meta = fs::symlink_metadata(drop_ins.join(&entries[0]))
+        let meta = fs::symlink_metadata(drop_ins.join(PERMANENT_DROP_IN))
             .unwrap_or_else(|e| panic!("{case}: stat {unit} drop-in: {e}"));
         assert!(
             meta.file_type().is_file() && meta.permissions().mode() & 0o777 == 0o644,
@@ -512,8 +515,24 @@ const fn rejects_fault(name: &'static str, fault: &'static str) -> AcceptanceCas
     }
 }
 
-const ACCEPTANCE_CASES: [AcceptanceCase; 19] = [
+const ACCEPTANCE_CASES: [AcceptanceCase; 21] = [
     accepts(NORMAL_MODE, &[]),
+    accepts(
+        "collector-vault-gate",
+        &[
+            r#"mkdir -m 0755 -p "${unit_file%/*}/$unit.d""#,
+            r#"; native_window_vault_gate_body "$unit" > "${unit_file%/*}/$unit.d/50-iris-vault-gate.conf""#,
+        ],
+    ),
+    AcceptanceCase {
+        name: "collector-foreign-gate",
+        mutation: &[
+            r#"mkdir -m 0755 -p "${unit_file%/*}/$unit.d""#,
+            r#"; native_window_vault_gate_body "$unit" | sed 's/|| exit 255/|| true/' > "${unit_file%/*}/$unit.d/50-iris-vault-gate.conf""#,
+        ],
+        fault: NORMAL_MODE,
+        accepted: false,
+    },
     accepts("issuer-rotation", &["retire_issuer rotate"]),
     AcceptanceCase {
         name: "issuer-failed",

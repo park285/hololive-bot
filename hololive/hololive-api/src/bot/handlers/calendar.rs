@@ -75,6 +75,9 @@ impl<F: CelebrationFinder, C: CalendarImageRenderer> CalendarHandler<F, C> {
         month: CalendarMonth,
         entries: &[CalendarEntry],
     ) -> Result<bool, HandlerError> {
+        if !ctx.supports_images() {
+            return Ok(false);
+        }
         let pages = match self.renderer.render_calendar(month, entries).await {
             Ok(pages) if valid_pages(&pages) => pages,
             Ok(_) => {

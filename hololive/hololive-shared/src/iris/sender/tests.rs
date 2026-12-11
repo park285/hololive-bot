@@ -120,3 +120,22 @@ async fn unreachable_iris_is_known_unsent() {
     }
     assert!(error.to_string().ends_with(&root.to_string()), "{error}");
 }
+
+#[tokio::test]
+async fn official_rooms_never_reach_iris() {
+    let sender = Sender::<Client>::new(serve(Script::Json(200, ACCEPTED)).await, None);
+    let prepared = sender
+        .prepare("kakao:group-1", "**plain**", "**rich**")
+        .await;
+    assert_eq!(prepared.route, Route::Text);
+    let error = sender
+        .send("kakao:group-1", &prepared, "hololive-alarm:abc")
+        .await
+        .expect_err("no kakao sender configured");
+    assert!(matches!(
+        error,
+        SendError::Kakao(crate::kakaobot::SendError::Unconfigured)
+    ));
+    assert_eq!(error.outcome(), Outcome::Failed);
+    assert!(!error.reissuable());
+}

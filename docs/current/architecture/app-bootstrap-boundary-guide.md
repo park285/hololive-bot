@@ -6,9 +6,9 @@
 
 | 경로 (`hololive/hololive-api/` 기준) | 책임 |
 |---|---|
-| `src/bot/runtime.rs`, `src/bot/runtime/{durable,server,webhook,shortlink,metrics}.rs` | bot 구성 조립(`BotPlane::build`), 시작·종료 순서, durable ingress/reply, runtime 시험(`src/bot/runtime/tests.rs`) |
+| `src/bot/runtime.rs`, `src/bot/runtime/{durable,server,webhook,shortlink,imagehost,metrics}.rs` | bot 구성 조립(`BotPlane::build`), 시작·종료 순서, durable ingress/reply, runtime 시험(`src/bot/runtime/tests.rs`) |
 | `src/bot/runtime.rs`의 `build_inner`·`assemble_plane` | provider·service·서버 구성과 bootstrap helper |
-| `src/bot/runtime/server.rs`, `src/bot/runtime/webhook.rs`, `src/bot/runtime/shortlink.rs` | router·middleware·route 및 shortlink handler |
+| `src/bot/runtime/server.rs`, `src/bot/runtime/webhook.rs`, `src/bot/runtime/shortlink.rs`, `src/bot/runtime/imagehost.rs` | router·middleware·route, shortlink·공식 봇 이미지 handler |
 
 HTTP 서버 시작·종료 helper는 `src/bot/runtime/server.rs`가 소유하며, 실제 runtime이
 같은 package의 private helper를 직접 사용합니다. raw HTTP/3의 정상 종료·listener 소실·진행 중 요청 처리 방식을

@@ -1,8 +1,11 @@
+use std::collections::HashMap;
+
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
 use super::ports::{CollabMembersReader, LiveQueryReader, MemberLookup};
 use super::reply::{DispatchContext, ReplySink};
 use super::stream_map::live_collab_videos;
+use crate::bot::formatter;
 use crate::bot::livequery::{self, Diagnostics, Reason, Snapshot, Status};
 use crate::bot::messaging::ErrorKey;
 
@@ -34,7 +37,7 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
             limit: livequery::MAX_ITEMS,
         };
         let snapshot = match self.live.query(&request).await {
-            Ok(snapshot) => snapshot,
+            Ok(snapshot) => snapshot.without_always_on(),
             Err(error) => {
                 tracing::error!(error = %error, "live stream query failed");
                 ctx.send_error(ErrorKey::LiveStreamQueryFailed).await?;
@@ -48,9 +51,7 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
             ctx.send_error(ErrorKey::LiveStreamQueryFailed).await?;
             return Ok(());
         };
-        let message = ctx.reply().live_query(&snapshot, &label, &collabs).await;
-        ctx.send_message(&message).await?;
-        Ok(())
+        send_live(ctx, &snapshot, &label, &collabs).await
     }
 
     async fn resolve_target<R: ReplySink>(
@@ -83,6 +84,21 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
             LookupOutcome::Handled => Ok(None),
         }
     }
+}
+
+async fn send_live<R: ReplySink>(
+    ctx: &DispatchContext<'_, R>,
+    snapshot: &Snapshot,
+    label: &str,
+    collabs: &HashMap<String, Vec<String>>,
+) -> Result<(), HandlerError> {
+    let reply = ctx.reply();
+    ctx.send_list_or(
+        formatter::live_list(snapshot, collabs, ctx.list_capacity()),
+        || reply.live_query(snapshot, label, collabs),
+    )
+    .await?;
+    Ok(())
 }
 
 fn log_diagnostics(snapshot: &Snapshot) {

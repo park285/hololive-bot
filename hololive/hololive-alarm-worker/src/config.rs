@@ -58,6 +58,7 @@ pub struct RuntimeConfig {
     pub postgres: PostgresSettings,
     pub cache: CacheSettings,
     pub iris: IrisSettings,
+    pub kakao_bot_token: Secret,
     pub holodex: Holodex,
     pub ownership: Ownership,
     pub profile: AlarmWorkerProfile,
@@ -80,6 +81,7 @@ impl RuntimeConfig {
         let mut strict = Strict::new(env);
         let environment = strict.string("APP_ENV", runtimepolicy::ENVIRONMENT_PRODUCTION);
         let api_key = Secret::new(strict.string("API_SECRET_KEY", ""));
+        let kakao_bot_token = Secret::new(strict.string("KAKAO_BOT_TOKEN", ""));
         let ownership = Ownership {
             notification_egress_role: strict.string(NOTIFICATION_EGRESS_ROLE_ENV, ""),
             notification_scheduler_role: strict.string(NOTIFICATION_SCHEDULER_ROLE_ENV, ""),
@@ -100,6 +102,7 @@ impl RuntimeConfig {
             logging: sections.logging,
             postgres: sections.postgres,
             cache: sections.cache,
+            kakao_bot_token,
             iris: sections.iris,
             holodex: sections.holodex,
             ownership,

@@ -59,6 +59,7 @@ async fn runtime(database: &TestDatabase, config: &RuntimeConfig) -> Runtime {
         pool: database.open_role_pool(ROLE).await,
         valkey,
         iris: FakeIris::start().await.client(),
+        kakao: None,
         holodex: NoLive,
     };
     build(config, Arc::new(Health::new("test")), infra)
