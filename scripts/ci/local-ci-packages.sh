@@ -40,7 +40,7 @@ scripttest_packages_for() {
             SCRIPTTEST_MATCHES+=(deployenv) ;;
     esac
     case "$1" in
-        build-all.sh|scripts/deploy/lib/source-revision.sh) SCRIPTTEST_MATCHES+=(buildscripts) ;;
+        build-all.sh|scripts/publish-release.sh|scripts/deploy/lib/source-revision.sh) SCRIPTTEST_MATCHES+=(buildscripts) ;;
     esac
     case "$1" in
         scripts/logs/*) SCRIPTTEST_MATCHES+=(logscripts) ;;

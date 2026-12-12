@@ -30,7 +30,25 @@ expected=$(jq -r --arg tag "$tag" --slurpfile before "$evidence/before.json" '
   | sort_by(.published_at) | last | .tag_name // empty' "$evidence/releases.json")
 [[ -z "$expected" || "$previous" == "$expected" ]] || fail "직전 게시 릴리즈는 $expected 입니다"
 gh api "repos/$repo/compare/$previous...$tag" > "$evidence/compare.json"
-jq -e '.status == "ahead"' "$evidence/compare.json" >/dev/null || fail '대상 tag가 비교 기준보다 앞선 동일 계보여야 합니다'
+if ! jq -e '.status == "ahead"' "$evidence/compare.json" >/dev/null; then
+  equivalent=$(jq -er '
+    select(.status == "diverged" and .ahead_by > 1 and .behind_by > 0
+        and .ahead_by == .total_commits and .total_commits == (.commits | length))
+    | select(all(.commits[]; (.sha | test("^[0-9a-f]{40}$")) and (.commit.tree.sha | test("^[0-9a-f]{40}$"))))
+    | .base_commit.commit.tree.sha as $tree
+    | select($tree | test("^[0-9a-f]{40}$"))
+    | [.commits[] | select(.commit.tree.sha == $tree) | .sha]
+    | select(length == 1) | .[0] | select(test("^[0-9a-f]{40}$"))
+  ' "$evidence/compare.json") || fail '직전 릴리즈와 트리가 같은 병합 커밋을 한 개로 확정하지 못했습니다'
+  gh api "repos/$repo/compare/$equivalent...$tag" > "$evidence/integrated.json"
+  jq -e --arg commit "$equivalent" --slurpfile original "$evidence/compare.json" '
+    .status == "ahead" and .ahead_by > 0 and .behind_by == 0
+      and .base_commit.sha == $commit and .merge_base_commit.sha == $commit
+      and .base_commit.commit.tree.sha == $original[0].base_commit.commit.tree.sha
+      and .commits[-1].sha == $original[0].commits[-1].sha
+  ' "$evidence/integrated.json" >/dev/null || fail '동일 트리 병합 커밋과 대상 태그의 계보가 일치하지 않습니다'
+  echo "[release] 직전 릴리즈와 동일한 트리의 선행 커밋 확인: $equivalent" >&2
+fi
 gh api "repos/$repo/releases/generate-notes" -f tag_name="$tag" -f previous_tag_name="$previous" > "$evidence/generated.json"
 jq -e '.body | type == "string" and length > 0' "$evidence/generated.json" >/dev/null || fail '자동 생성 본문이 비어 있습니다'
 jq -j '.body' "$evidence/generated.json" > "$evidence/notes.md"
