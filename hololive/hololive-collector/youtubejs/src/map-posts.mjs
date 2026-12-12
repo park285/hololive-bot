@@ -28,29 +28,19 @@ export function textOf(value) {
 }
 
 export function parseShortNumber(text) {
-  let value = String(text ?? "").trim();
-  if (value === "" || value === "No") {
-    return 0;
+  const value = String(text ?? "").trim();
+  if (/^No(?: (?:likes?|comments?))?$/.test(value)) return 0;
+  const match = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d+))?\s*([KMB만万억億]?)(?:\s+(?:likes?|comments?))?$/.exec(value);
+  if (match != null) {
+    const powers = { "": 0, K: 3, M: 6, B: 9, 만: 4, 万: 4, 억: 8, 億: 8 };
+    const fraction = match[2] ?? "";
+    const power = powers[match[3]];
+    const whole = match[1].replaceAll(",", "");
+    const digits = (whole + fraction.padEnd(power, "0")).slice(0, whole.length + power);
+    const count = Number(digits);
+    if (Number.isSafeInteger(count)) return count;
   }
-  let multiplier = 1;
-  /** @type {Array<[string, number]>} */
-  const suffixes = [
-    ["K", 1_000],
-    ["M", 1_000_000],
-    ["B", 1_000_000_000],
-  ];
-  for (const [suffix, factor] of suffixes) {
-    if (value.endsWith(suffix)) {
-      value = value.slice(0, -suffix.length);
-      multiplier = factor;
-      break;
-    }
-  }
-  const parsed = Number.parseFloat(value.replaceAll(",", ""));
-  if (!Number.isFinite(parsed)) {
-    return 0;
-  }
-  return Math.trunc(parsed * multiplier);
+  throw Object.assign(new Error("unrecognized upstream count"), { code: "parser_drift", failureClass: "DATA_CONTRACT" });
 }
 
 export function thumbnailsOf(value) {
@@ -100,8 +90,10 @@ export function mapPost(post) {
     authorPhoto: thumbnailsOf(post.author?.thumbnails),
     contentText: textOf(post.content),
     publishedText: textOf(post.published),
-    likeCount: parseShortNumber(textOf(post.vote_count)),
-    commentCount: parseShortNumber(textOf(post.action_buttons?.reply_button?.text)),
+    likeCount: post.vote_count == null ? 0 : parseShortNumber(textOf(post.vote_count)),
+    commentCount: post.action_buttons?.reply_button?.text == null
+      ? 0
+      : parseShortNumber(textOf(post.action_buttons.reply_button.text)),
     images: attachment.images,
     videoId: attachment.videoId,
   };

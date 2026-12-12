@@ -70,9 +70,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 exec 3>&2
 exec 2> >(tee "$evidence/stderr" >&3)
-postgres=docker.io/library/postgres@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
-valkey=docker.io/valkey/valkey@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
-base=gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0
+postgres=docker.io/library/postgres@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+valkey=docker.io/valkey/valkey@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+base=gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
 revision=$(git rev-parse HEAD)
 artifact() {
     sh "scripts/build/build-$1.sh" --output-dir "$fixture/$1" --version "$revision" --revision "$revision" \
@@ -89,7 +89,7 @@ sha256sum "$fixture/api" >"$evidence/api.sha256"
 cargo build --locked --quiet -p hololive-api --example verify_client
 cp -- target/debug/examples/verify_client "$fixture/client"
 sha256sum "$fixture/worker" >"$evidence/worker.sha256"
-cp -r hololive/hololive-api/scripts/migrations "$fixture/migrations"
+cp -R hololive/hololive-api/scripts/migrations "$fixture/migrations"
 cp hololive/hololive-alarm-worker/src/config/testdata/stack-worker-profile-alarm-worker.json "$fixture/profile.json"
 cp hololive/hololive-api/src/config/testdata/stack-worker-profile-api.json "$fixture/api-profile.json"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=c3-hololive-ca -keyout "$fixture/ca.key" -out "$fixture/ca.pem" 2>"$evidence/cert-generation"

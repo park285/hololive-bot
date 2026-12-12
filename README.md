@@ -73,13 +73,13 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 cargo build --workspace --locked
 ```
 
-### 2. 전체 단위 테스트 실행 (Test)
+### 2. 제품 및 스크립트 테스트 실행 (Test)
 
 ```bash
 bash scripts/ci/rust-gate.sh
 ```
 
-`rust-gate.sh`는 `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked`를 차례로 실행합니다. `RUST_GATE_PACKAGES="hololive-api hololive-shared"`처럼 crate를 고를 수 있습니다. DB가 필요한 시험은 이 스크립트 밖에서 `HOLOLIVE_TEST_POSTGRES_URL is required`로 실패합니다.
+`rust-gate.sh`는 `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey를 사용하는 `cargo test --locked --workspace --exclude hololive-scripttest`를 차례로 실행합니다. 스크립트 동작은 `bash scripts/ci/run-script-tests.sh`로 별도 검증합니다. `RUST_GATE_PACKAGES="hololive-api hololive-shared"`처럼 crate를 고를 수 있습니다. DB가 필요한 시험은 이 스크립트 밖에서 `HOLOLIVE_TEST_POSTGRES_URL is required`로 실패합니다.
 
 * 아키텍처 가드레일 정적 검사:
   ```bash
@@ -110,7 +110,7 @@ DB 기준선은 epoch-3입니다. 기존 epoch-2 DB는 372 head의 233개 파일
 RUST_GATE_PACKAGES="hololive-dbtest hololive-api" bash scripts/ci/rust-gate.sh
 ```
 
-`./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트와 Rust 워크스페이스 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`hololive/hololive-scripttest`)은 `local-ci.sh`에서 제품 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 시험 병렬도는 4로 제한합니다. 게시 전에는 스택 훅이 `scripts/ci/pre-push-gate.sh`를 호출해 해당 로컬 검사에 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)를 더합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
+`./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트와 Rust 워크스페이스 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`hololive/hololive-scripttest`)은 `local-ci.sh`에서 제품 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 시험 병렬도는 4로 제한합니다. 스택 훅이 호출하는 `scripts/ci/pre-push-gate.sh`는 기본적으로 변경 경로에 따라 주석 스캔, Rust 서식, Quadlet 생성을 검사합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 로컬 통합 검사와 함께 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)도 실행합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
 
 ---
 

@@ -50,6 +50,7 @@ sudo() {
 "#;
 
 pub const CUTOVER_RUN_VARS: &str = r#"
+slot_root="$CASE"
 native_recovery_dir="$CASE/recovery"
 release_dir="$CASE/new"
 old_target="$CASE/old"
@@ -143,6 +144,7 @@ pub const CUTOVER_WINDOW_SCRIPT: &str = r#"
 set -Eeuo pipefail
 umask 077
 cd "$CASE"
+slot_root="$PWD"
 releases_root="$PWD/releases" release_id=new window_old=old
 old_target="$releases_root/old" current_link="$PWD/current" previous_link="$PWD/previous"
 payload="$PWD/payload" host_env="$PWD/host.env" unit_file="$PWD/system/collector@.service"

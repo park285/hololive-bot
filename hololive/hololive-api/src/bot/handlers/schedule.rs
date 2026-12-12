@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use hololive_shared::holodex;
-use hololive_shared::member::normalize;
+use hololive_shared::member::{Member, normalize};
 
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
@@ -24,6 +24,17 @@ struct GroupReplyData {
     days: i64,
     active: GroupStreams,
     idle: Vec<String>,
+}
+
+impl GroupReplyData {
+    fn push(&mut self, member: &Member, streams: Vec<holodex::Stream>) {
+        let name = matcher::display_name(member).to_owned();
+        if streams.is_empty() {
+            self.idle.push(name);
+        } else {
+            self.active.push((name, streams));
+        }
+    }
 }
 
 pub struct ScheduleHandler<S, C, L> {
@@ -111,39 +122,43 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
         group: &Group,
         days: i64,
     ) -> Result<(), HandlerError> {
+        let Ok(data) = self.group_schedule(group, days).await else {
+            ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
+            return Ok(());
+        };
+        self.send_group_reply(ctx, data).await
+    }
+
+    async fn group_schedule(
+        &self,
+        group: &Group,
+        days: i64,
+    ) -> Result<GroupReplyData, holodex::Error> {
         let hours = schedule_hours(days);
-        let mut active: GroupStreams = Vec::with_capacity(group.members.len());
-        let mut idle = Vec::new();
-        for member in &group.members {
-            let name = matcher::display_name(member).to_owned();
-            let raw = match self
-                .streams
+        let fetch = async |member: &Member| {
+            self.streams
                 .channel_schedule(&member.channel_id, hours, true)
                 .await
-            {
-                Ok(raw) => raw,
-                Err(error) => {
+                .inspect_err(|error| {
                     tracing::error!(channel_id = member.channel_id, error = %error, "group schedule query failed");
-                    ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
-                    return Ok(());
-                }
-            };
-            if raw.is_empty() {
-                idle.push(name);
-            } else {
-                active.push((name, raw));
-            }
+                })
+        };
+        let mut data = GroupReplyData {
+            name: group.name.clone(),
+            days,
+            active: Vec::with_capacity(group.members.len()),
+            idle: Vec::new(),
+        };
+        let (pairs, tail) = group.members.as_chunks::<2>();
+        for [first, second] in pairs {
+            let (left, right) = tokio::try_join!(biased; fetch(first), fetch(second))?;
+            data.push(first, left);
+            data.push(second, right);
         }
-        self.send_group_reply(
-            ctx,
-            GroupReplyData {
-                name: group.name.clone(),
-                days,
-                active,
-                idle,
-            },
-        )
-        .await
+        if let [member] = tail {
+            data.push(member, fetch(member).await?);
+        }
+        Ok(data)
     }
 
     async fn send_group_reply<R: ReplySink>(

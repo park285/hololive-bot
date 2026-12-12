@@ -102,7 +102,10 @@ async fn staged_candidates_recover_until_unsubscribed_or_ended() {
     );
     let live = current(stream("v1", "live", start));
     assert_eq!(
-        state.recover(Some(&live), later).await.expect("ended"),
+        state
+            .recover(Some(&live), later + Duration::seconds(2))
+            .await
+            .expect("ended"),
         Vec::new()
     );
     assert_eq!(
@@ -144,4 +147,48 @@ async fn a_failed_stage_is_flushed_before_the_next_check() {
         .expect("stage");
     state.flush().await.expect("nothing left");
     assert_eq!(outcomes(&database).await, pairs(&[("room-a", "pending")]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resubscribed_room_recovers_its_unpublished_candidate() {
+    let database = Database::new().await;
+    database
+        .subscribe(&[Alarm::live("room-a", "UCchannel")])
+        .await;
+    let state = shared(&database.pool, Arc::new(TestKv::default()));
+    let now = at(NOW);
+    let selected = [notification(
+        "room-a",
+        &upcoming("v1", now + Duration::minutes(30)),
+        5,
+        None,
+    )];
+    state
+        .stage("UCchannel", now, &selected)
+        .await
+        .expect("stage");
+    database
+        .exec("DELETE FROM alarms WHERE room_id = 'room-a'", &[])
+        .await;
+    assert_eq!(
+        state
+            .recover(None, now + Duration::seconds(1))
+            .await
+            .expect("removed"),
+        Vec::new()
+    );
+    database
+        .subscribe(&[Alarm::live("room-a", "UCchannel")])
+        .await;
+    state
+        .stage("UCchannel", now + Duration::seconds(2), &selected)
+        .await
+        .expect("restage");
+    assert_eq!(
+        state
+            .recover(None, now + Duration::seconds(2))
+            .await
+            .expect("restored"),
+        selected
+    );
 }

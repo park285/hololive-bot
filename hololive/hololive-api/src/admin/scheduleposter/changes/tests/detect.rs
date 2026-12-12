@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use super::super::ChangesLoop;
+use crate::admin::scheduleposter::metrics::CollectionResult;
 use crate::admin::scheduleposter::tests::pipeline::{Pipeline, model_reply, now};
 use crate::admin::scheduleposter::tests::server::{Reply, Seen};
 
@@ -92,7 +93,7 @@ async fn a_relevant_post_is_matched_and_its_changes_recorded() {
 }
 
 #[tokio::test]
-async fn a_failing_timeline_page_still_completes_the_cycle_and_is_counted() {
+async fn a_failing_timeline_page_keeps_collection_incomplete_while_finishing_the_cycle() {
     let fx = Pipeline::new(true, |seen| {
         if seen.path().starts_with("/api.fxtwitter.com/") {
             Reply::json(503, "")
@@ -108,6 +109,7 @@ async fn a_failing_timeline_page_still_completes_the_cycle_and_is_counted() {
         .expect("cycle");
     let metrics = fx.metrics();
     for line in [
+        "hololive_schedule_poster_collection_last_completed_timestamp_seconds 0",
         r#"hololive_schedule_poster_change_cycles_total{result="completed"} 1"#,
         r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed"} 1"#,
         r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded"} 0"#,
@@ -205,4 +207,143 @@ async fn a_failed_translation_keeps_the_post_for_the_next_cycle() {
         ["잡담"]
     );
     assert_eq!(fx.server.requests("/v1beta/decisions").len(), 1);
+}
+
+#[tokio::test]
+async fn no_published_scope_does_not_advance_the_full_collection_timestamp() {
+    let fx = Pipeline::new(true, |_| Reply::json(503, "")).await;
+    fx.shared
+        .detect_changes(&mut ChangesLoop::default())
+        .await
+        .expect("empty cycle");
+    assert!(
+        fx.metrics()
+            .contains("hololive_schedule_poster_collection_last_completed_timestamp_seconds 0")
+    );
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 0);
+}
+
+fn timeline_page(result: CollectionResult, page: usize) -> Reply {
+    let cursor = match result {
+        CollectionResult::CursorLoop => "repeat".to_owned(),
+        CollectionResult::MaxPages => format!("page-{page}"),
+        CollectionResult::SourceError if page > 1 => return Reply::json(503, ""),
+        CollectionResult::SourceError => "more".to_owned(),
+        CollectionResult::Completed => String::new(),
+    };
+    let mut timeline: serde_json::Value = serde_json::from_str(POSTS_PAGE).expect("timeline");
+    timeline["results"][0]["created_timestamp"] =
+        (now() + time::Duration::minutes(1)).unix_timestamp().into();
+    timeline["cursor"]["bottom"] = cursor.into();
+    Reply::json(200, timeline.to_string())
+}
+
+async fn deferred_official_post(result: CollectionResult, available: Arc<AtomicBool>) -> Pipeline {
+    use std::sync::atomic::AtomicUsize;
+
+    let resumed = Arc::new(AtomicBool::new(false));
+    let after = Arc::clone(&resumed);
+    let pages = AtomicUsize::new(0);
+    let mut fx = Pipeline::new(true, move |seen| {
+        let resumed = after.load(Ordering::Relaxed);
+        if seen.path().starts_with("/api.fxtwitter.com/") {
+            if !resumed {
+                return Reply::json(200, r#"{"results":[],"cursor":{"bottom":""}}"#);
+            }
+            let result = if available.load(Ordering::Relaxed) {
+                CollectionResult::Completed
+            } else {
+                result
+            };
+            let page = pages.fetch_add(1, Ordering::Relaxed) + 1;
+            return timeline_page(result, page);
+        }
+        if seen.path() == "/v1beta/decisions" && !resumed {
+            return Reply::json(500, r#"{"error":{"code":500,"status":"INTERNAL"}}"#);
+        }
+        if seen.text().contains("らでんの部屋") && !seen.text().contains("明日の配信") {
+            return super::official::routed(seen);
+        }
+        routed(seen, (200, RELEVANT))
+    })
+    .await;
+    super::official::install_sources(&fx).await;
+    fx.shared
+        .detect_changes(&mut ChangesLoop::default())
+        .await
+        .expect("initial official post is deferred");
+    assert_eq!(fx.texts(STATUS).await, ["unjudged:"]);
+    resumed.store(true, Ordering::Relaxed);
+    fx.shared.clock = Arc::new(|| now() + time::Duration::minutes(2));
+    fx
+}
+
+async fn assert_change_scope(fx: &Pipeline, decisions: usize, complete: bool) {
+    let statuses = fx
+        .texts("SELECT status FROM schedule_poster_posts ORDER BY posted_at, post_id")
+        .await;
+    let changes = fx
+        .texts("SELECT kind FROM schedule_poster_changes ORDER BY post_id")
+        .await;
+    let notices = fx
+        .texts("SELECT count(*)::text FROM schedule_poster_notices WHERE kind = 'changed'")
+        .await;
+    let calls = fx.server.requests("/v1beta/decisions").len() - decisions;
+    let (x, kinds, expected) = if complete {
+        ("matched", vec!["added", "time_changed"], 2)
+    } else {
+        ("unjudged", vec!["added"], 1)
+    };
+    assert_eq!(statuses, ["matched", x]);
+    assert_eq!(changes, kinds);
+    assert_eq!((notices, calls), (vec![expected.to_string()], expected));
+}
+
+fn assert_collection_result(fx: &Pipeline, state: &ChangesLoop, result: CollectionResult) {
+    let complete = result == CollectionResult::Completed;
+    assert_eq!(state.incomplete, !complete);
+    let count = if complete { 2 } else { 1 };
+    let line = format!(
+        "hololive_schedule_poster_collection_total{{result=\"{}\"}} {count}",
+        result.label(),
+    );
+    assert!(counted(&fx.metrics(), &line));
+}
+
+async fn official_reload_preserves_collection_scope(result: CollectionResult) {
+    let recovered = Arc::new(AtomicBool::new(false));
+    let fx = Box::pin(deferred_official_post(result, Arc::clone(&recovered))).await;
+    let decisions = fx.server.requests("/v1beta/decisions").len();
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("resume");
+    assert_collection_result(&fx, &state, result);
+    assert_change_scope(&fx, decisions, result == CollectionResult::Completed).await;
+
+    recovered.store(true, Ordering::Relaxed);
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("full collection");
+    assert!(!state.incomplete);
+    assert_change_scope(&fx, decisions, true).await;
+}
+
+#[tokio::test]
+async fn official_reload_keeps_x_posts_pending_after_a_cursor_loop() {
+    official_reload_preserves_collection_scope(CollectionResult::CursorLoop).await;
+}
+
+#[tokio::test]
+async fn official_reload_keeps_x_posts_pending_after_the_page_limit() {
+    official_reload_preserves_collection_scope(CollectionResult::MaxPages).await;
+}
+
+#[tokio::test]
+async fn official_reload_keeps_x_posts_pending_after_a_source_error() {
+    official_reload_preserves_collection_scope(CollectionResult::SourceError).await;
+}
+
+#[tokio::test]
+async fn official_reload_processes_x_posts_after_complete_collection() {
+    official_reload_preserves_collection_scope(CollectionResult::Completed).await;
 }

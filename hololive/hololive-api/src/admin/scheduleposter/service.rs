@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::changes::ChangesLoop;
 use super::config::{Config, Target};
 use super::judge::Judge;
-use super::metrics::{Metrics, XPage};
+use super::metrics::{CollectionResult, Metrics, XPage};
 use super::models::Models;
 use super::retry::{Policy, TRANSLATION};
 use super::rows::RowsLoop;
@@ -42,6 +42,34 @@ pub(super) const POSTER_TEXT_EXPR: &str = "週間|今週|来週|スケジュー�
 
 pub(super) static POSTER_TEXT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!("(?i){POSTER_TEXT_EXPR}")).expect("poster text compiles"));
+
+pub(super) enum PageEnd {
+    Completed,
+    MaxPages,
+    CursorLoop,
+    SourceError(SourceError),
+}
+
+impl PageEnd {
+    pub(super) const fn result(&self) -> CollectionResult {
+        match self {
+            Self::Completed => CollectionResult::Completed,
+            Self::MaxPages => CollectionResult::MaxPages,
+            Self::CursorLoop => CollectionResult::CursorLoop,
+            Self::SourceError(_) => CollectionResult::SourceError,
+        }
+    }
+
+    fn into_error(self) -> Option<SourceError> {
+        match self {
+            Self::Completed => None,
+            Self::MaxPages | Self::CursorLoop => {
+                Some(SourceError::Incomplete(self.result().label()))
+            }
+            Self::SourceError(error) => Some(error),
+        }
+    }
+}
 
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 pub type Members = watch::Receiver<Option<Arc<Roster>>>;
@@ -355,18 +383,25 @@ impl Shared {
 
     async fn collect_x_targets(&self, now: OffsetDateTime, auto_review: bool) -> Vec<Failure> {
         let mut errors = Vec::new();
-        let targets: Vec<Target> = self
+        let cutoff = ago(now, LOOKBACK);
+        for target in self
             .config
             .targets
             .iter()
             .filter(|t| !t.x_user_id.is_empty())
-            .cloned()
-            .collect();
-        for target in &targets {
-            let (candidates, error) = self.collect_target(target, now).await;
-            errors.extend(
-                error.map(|e| Failure::wrap(format!("collect target {}", target.x_user_id), e)),
-            );
+        {
+            let mut candidates = Vec::new();
+            let end = self
+                .collect_pages(target, MAX_PAGES, |page| {
+                    take_page(page, target, cutoff, &mut candidates)
+                })
+                .await;
+            if let Some(error) = end.into_error() {
+                errors.push(Failure::wrap(
+                    format!("collect target {}", target.x_user_id),
+                    error,
+                ));
+            }
             let inserted = self.store.insert_candidates(&candidates, auto_review).await;
             match inserted {
                 Ok(0) => {}
@@ -448,11 +483,7 @@ impl Shared {
         Ok(())
     }
 
-    pub(super) async fn statuses(
-        &self,
-        target: &Target,
-        cursor: &str,
-    ) -> Result<StatusPage, SourceError> {
+    async fn statuses(&self, target: &Target, cursor: &str) -> Result<StatusPage, SourceError> {
         let page = self.sources.statuses(&target.x_user_id, cursor).await;
         let result = if page.is_ok() {
             XPage::Succeeded
@@ -463,30 +494,28 @@ impl Shared {
         page
     }
 
-    async fn collect_target(
+    pub(super) async fn collect_pages(
         &self,
         target: &Target,
-        now: OffsetDateTime,
-    ) -> (Vec<Candidate>, Option<SourceError>) {
-        let cutoff = ago(now, LOOKBACK);
-        let mut candidates = Vec::new();
+        max_pages: usize,
+        mut take: impl FnMut(&StatusPage) -> bool,
+    ) -> PageEnd {
         let mut cursor = String::new();
-        for _ in 0..MAX_PAGES {
+        let mut cursors = std::collections::HashSet::new();
+        for _ in 0..max_pages {
             let page = match self.statuses(target, &cursor).await {
                 Ok(page) => page,
-                Err(error) => return (candidates, Some(error)),
+                Err(error) => return PageEnd::SourceError(error),
             };
-            if take_page(&page, target, cutoff, &mut candidates) {
-                return (candidates, None);
+            if page.results.is_empty() || take(&page) || page.cursor.bottom.is_empty() {
+                return PageEnd::Completed;
+            }
+            if !cursors.insert(page.cursor.bottom.clone()) {
+                return PageEnd::CursorLoop;
             }
             cursor = page.cursor.bottom;
         }
-        tracing::warn!(
-            channel_id = target.channel_id,
-            pages = MAX_PAGES,
-            "Schedule poster collection stopped at the page limit"
-        );
-        (candidates, None)
+        PageEnd::MaxPages
     }
 
     async fn collect_thumbnails(
@@ -557,9 +586,7 @@ fn take_page(
             .filter(|(item, _)| item.original())
             .filter_map(|(item, posted_at)| candidate_from(item, target, *posted_at)),
     );
-    page.cursor.bottom.is_empty()
-        || page.results.is_empty()
-        || (!own.is_empty() && recent.is_empty())
+    !own.is_empty() && recent.is_empty()
 }
 
 fn candidate_from(item: &Status, target: &Target, posted_at: OffsetDateTime) -> Option<Candidate> {

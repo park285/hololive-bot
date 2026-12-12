@@ -112,6 +112,9 @@ upcoming 알람 선정은 채널별 확인 시각에 맞춥니다. 채널은 가
 
 선정된 upcoming 알람은 `alarm_upcoming_candidates`에 최초 category·본문 입력·방을 저장해 commit합니다. 저장할 후보가 없는 채널 평가는 DB에 쓰지 않습니다. 보장 시작점은 이 durable staging commit입니다. 평가 창이 지난 뒤에도 미발행 후보를 복구하되 예정 시작 시각 이후에는 분 전 알람을 만료시킵니다. 확인된 일정 변경·방송 종료·구독 해제는 사유를 남겨 종료하며, 단순 조회 목록 누락만으로 취소하지 않습니다. 최신 provider 응답은 과거 canonical 보강과 분리하고 canonical 종료는 선정 이후의 실제 상태·일정 관측 시각(`status_observed_at`, `schedule_observed_at`)만 사용합니다. 확정된 최초공개도 일반 방송과 같은 분 전·시작 알림 후보입니다(`contracts/alarm.md`). 예정 시각도 저장되는 `last_seen_at`은 이 최신성의 증거가 아닙니다. 과거 행의 관측 시각은 추정하지 않습니다. Claim 대기 뒤 발행 직전에도 미발행 후보의 기한을 재검사하며, 이미 수용된 delivery의 현행 재시도 정책은 별도로 유지합니다. 제목 변경은 기존 event key/hash의 collision 거절 계약을 유지합니다. 시청자 수처럼 관측마다 바뀌고 본문에 쓰지 않는 값은 event payload identity에서 제외하므로, 같은 event에 나중에 합류한 방의 delivery는 그 값 차이만으로 거절되지 않습니다.
 
+미발행 후보가 `schedule_changed` 또는 `subscription_removed`로 끝난 뒤 같은 키가 다시 선정되면, 더 새 선택 시각·기한·정본 상태·기존 delivery 부재·event payload 일치를 확인해 후보만 다시 엽니다. 다른 종료 사유와 모든 기존 delivery 상태는 보존합니다. 선정 시각이나 최근 검사 시각보다 오래된 검사·종료 요청은 현재 후보를 덮지 않습니다. 일정 복귀와 재구독, 종료 행 잠금 뒤 재선정, 발행과 재선정의 경합은 격리 PostgreSQL 시험으로 확인합니다.
+
+
 방송 checker는 LIVE의 `status_observed_at`, UPCOMING의
 `schedule_observed_at`을 각 최신성 창의 하한부터 현재까지로 제한합니다. 관측 시각이
 NULL이거나 미래이면 후보에서 제외합니다. LIVE guardrail 로그도 실제로 읽은 시각을

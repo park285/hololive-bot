@@ -7,6 +7,7 @@ use hololive_shared::member::Member;
 use hololive_shared::postgres::Error as PgError;
 use hololive_shared::rfc3339::Timestamp;
 use time::Duration;
+use tokio::sync::Notify;
 
 use super::{FakeLookup, FakeReply, test_formatter, test_now};
 use crate::bot::collabmembers;
@@ -23,6 +24,7 @@ type ChannelStreamMap = HashMap<String, Result<Vec<holodex::Stream>, bool>>;
 struct FakeScheduleStreams {
     by_channel: ChannelStreamMap,
     seen: SeenChannels,
+    first_response: Option<Arc<Notify>>,
 }
 
 impl StreamProvider for FakeScheduleStreams {
@@ -33,22 +35,24 @@ impl StreamProvider for FakeScheduleStreams {
         future::ready(Ok(Vec::new()))
     }
 
-    fn channel_schedule(
+    async fn channel_schedule(
         &self,
         channel_id: &str,
         hours: u32,
         _include_live: bool,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+    ) -> Result<Vec<holodex::Stream>, holodex::Error> {
         self.seen
             .lock()
             .expect("seen")
             .push((channel_id.to_owned(), hours));
-        let out = match self.by_channel.get(channel_id) {
+        if let (Some(gate), "UC1") = (&self.first_response, channel_id) {
+            gate.notified().await;
+        }
+        match self.by_channel.get(channel_id) {
             Some(Ok(items)) => Ok(items.clone()),
             Some(Err(_)) => Err(holodex::Error::CircuitOpen),
             None => Ok(Vec::new()),
-        };
-        future::ready(out)
+        }
     }
 }
 
@@ -216,6 +220,112 @@ async fn schedule_handles_single_group_idle_and_errors() {
         reply.messages()[1],
         formatter.resolve_error(ErrorKey::ScheduleQueryFailed)
     );
+}
+
+fn group_with_tail() -> FakeLookup {
+    let members = vec![
+        member(1, "UC1", "First", "첫째"),
+        member(2, "UC2", "Second", "둘째"),
+        member(3, "UC3", "Last", "셋째"),
+    ];
+    FakeLookup::new(members.clone()).with_group(
+        "팀",
+        Group {
+            name: "팀".to_owned(),
+            members,
+        },
+    )
+}
+
+fn team_schedule() -> Schedule {
+    Schedule {
+        member: "팀".to_owned(),
+        days: 2,
+        raw_command: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn group_waits_for_both_members_and_preserves_order_before_querying_the_odd_tail() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let cmd = super::cmd("room-slow");
+    let ctx = DispatchContext {
+        cmd: &cmd,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let gate = Arc::new(Notify::new());
+    let streams = FakeScheduleStreams {
+        first_response: Some(Arc::clone(&gate)),
+        by_channel: HashMap::from([
+            ("UC1".to_owned(), Ok(vec![scheduled("one", "UC1")])),
+            ("UC2".to_owned(), Ok(vec![scheduled("two", "UC2")])),
+        ]),
+        ..FakeScheduleStreams::default()
+    };
+    let seen = Arc::clone(&streams.seen);
+    let handler = ScheduleHandler::new(streams, FakeCollabs::default(), group_with_tail());
+    let command = team_schedule();
+    let task = handler.execute(&ctx, &command);
+    tokio::pin!(task);
+    tokio::select! {
+        biased;
+        _ = &mut task => panic!("replied without the first member"),
+        () = tokio::task::yield_now() => {}
+    }
+    assert_eq!(seen.lock().expect("seen").len(), 2);
+    assert_eq!(reply.messages(), Vec::<String>::new());
+    gate.notify_one();
+    task.await.expect("ordered schedule");
+    assert_eq!(
+        *seen.lock().expect("seen"),
+        [
+            ("UC1".to_owned(), 48),
+            ("UC2".to_owned(), 48),
+            ("UC3".to_owned(), 48)
+        ]
+    );
+    let messages = reply.messages();
+    assert_eq!(messages.len(), 1);
+    let text = &messages[0];
+    assert!(text.find("첫째").expect("first") < text.find("둘째").expect("second"));
+    assert!(text.contains("예정 없음: 셋째"));
+}
+
+#[tokio::test]
+async fn group_failure_cancels_its_peer_and_never_queries_another_pair() {
+    let (_db, formatter) = test_formatter().await;
+    for (failed, calls) in [("UC1", 1), ("UC2", 2)] {
+        let reply = FakeReply::plain();
+        let cmd = super::cmd("room-failure");
+        let ctx = DispatchContext {
+            cmd: &cmd,
+            reply: &reply,
+            formatter: &formatter,
+            now: test_now(),
+        };
+        let streams = FakeScheduleStreams {
+            first_response: (failed == "UC2").then(|| Arc::new(Notify::new())),
+            by_channel: HashMap::from([(failed.to_owned(), Err(true))]),
+            ..FakeScheduleStreams::default()
+        };
+        let seen = Arc::clone(&streams.seen);
+        let handler = ScheduleHandler::new(streams, FakeCollabs::default(), group_with_tail());
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            handler.execute(&ctx, &team_schedule()),
+        )
+        .await
+        .expect("pending peer cancelled")
+        .expect("failure reply");
+        assert_eq!(seen.lock().expect("seen").len(), calls);
+        assert_eq!(
+            reply.messages(),
+            [formatter.resolve_error(ErrorKey::ScheduleQueryFailed)]
+        );
+    }
 }
 
 fn large_group_fixture() -> (FakeScheduleStreams, FakeLookup) {

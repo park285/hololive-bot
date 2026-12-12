@@ -132,6 +132,7 @@ const REPO_PATHS: &[&str] = &[
     "scripts/deploy/lib/worker-profile-pair.py",
     "scripts/deploy/lib/systemd-stop-guard.py",
     "scripts/deploy/lib/postgres-capacity.sh",
+    "scripts/deploy/lib/nginx-image.sh",
     "scripts/ci/postgres-capacity-policy.tsv",
     "scripts/deploy/lib/admin-bind.sh",
     "scripts/deploy/lib/public-bind-mounts.sh",

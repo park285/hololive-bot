@@ -1,6 +1,6 @@
 # YouTube handoff 정산 사후 확인 단사성 증명
 
-`CommitUnknown` 뒤 DB 행을 다시 읽어 내 시도가 어떤 정산으로 끝났는지 사후 판정하는 `closed_by` / `confirms`가 `handoff_settled_action`과 `handoff_settled_claim_xid`를 함께 확인할 때에만 실제 정산 결과와 1:1(단사)로 대응함을 Lean 4로 증명한다.
+`CommitUnknown` 뒤 DB 행을 다시 읽어 내 시도가 어떤 정산으로 끝났는지 사후 판정하는 `closed_by` / `confirms`가 `handoff_settled_action`과 `handoff_settled_claim_xid`를 함께 확인할 때에만 정산 종류와 세대, 클레임 XID를 구분함을 Lean 4로 증명한다.
 
 ## 대상과 대응
 
@@ -10,18 +10,20 @@
 | --- | --- |
 | 각 정산 분기(`complete`, `reissue`, `exhaust`, `quarantine`, `pauseRoom`, `closed`)의 DB 투영과 사후 확인 일치 | `confirms_sound_self`: 임의의 `(action, c, t)`에 대해 `confirms action c (project action c t) = true`. |
 | 사후 확인 성공 시 기대 액션·세대·클레임 XID(비재발급 시 Iris 요청 ID 포함) 유일 복원 | `confirms_injective`: `confirms expected c1 (project actual c2 t) = true`이면 `expected = actual`, `c1.generation = c2.generation`, `c1.claimXid = c2.claimXid`이고 `actual ≠ .reissue`일 때 `c1.irisRequestId = c2.irisRequestId`. |
+| 임의의 조회 행에서 확인 성공의 필요충분조건 | `confirms_iff_project`는 일치하는 정산 시각이 존재하고 행의 여섯 필드가 그 정산 투영과 같을 때만 성공함을 보인다. 재발급은 시각과 이전 요청 ID를 지우므로 두 값의 유일성을 주장하지 않는다. |
+| 접수 커밋 불명 뒤 다른 워커가 먼저 정산한 경우 | `settled_after_project`는 같은 세대와 요청 ID, 재발급이면 이전 세대의 일치를 검사한다. `admit_not_settled`는 아직 정산하지 않은 새 접수를 배제한다. |
 | 새 접수(`admit`) 시 이전 정산 증적 초기화 | `admit_clears_confirmation`: `confirms expected c (admit irisId gen nextCheck) = false`. |
 | 기존 `legacyClosedBy`(액션·XID 미비교) 충돌 반례 | `legacy_closed_by_collides`: 서로 다른 `claimXid`를 가진 `c1`, `c2`가 `.pauseRoom` 투영에서 모두 `legacyClosedBy = true`로 충돌함을 보인다. |
 
 ## 가정과 제외 범위
 
 - SQL `handoff_{request_close,request_reissue,complete,reschedule}.sql`이 단일 트랜잭션에서 `handoff_settled_action`과 `handoff_settled_claim_xid`를 기록하고 `handoff_admit.sql`이 이를 `NULL`로 초기화한다고 가정한다(실제 PostgreSQL 시험 `settle_unknown_requires_matching_action_and_claim_xid`로 확인).
-- 비재발급 정산의 세부 내부 전이와 동시 워커 인터리빙은 범위 밖이다.
+- 세대는 자연수다. 실제 재발급 SQL은 `generation < 2`에서만 증가하므로 이 경로에서 Rust의 포화 덧셈은 자연수 덧셈과 같다. 비재발급 정산의 세부 내부 전이와 동시 워커 인터리빙, DB에서 읽은 액션 문자열의 파싱은 범위 밖이다.
 - `complete.rs`의 `confirm_sent`는 커밋 불명 뒤 같은 요청·세대, 또는 그 요청에서 재발급된 다음 세대(`iris_request_id`가 없음)에 정산 표식이 있으면 admission이 커밋된 것으로 본다(`settled_after`). 이 판정은 `admit_clears_confirmation`(admission이 표식을 지움)과 세대가 줄지 않는다는 SQL 성질에 기대며, 세대 단조성 자체는 이 증명이 다루지 않는다. 커밋 불명 뒤 정산이 먼저 끝난 경우는 PostgreSQL 시험 `a_completion_settled_by_a_later_handoff_check_is_still_confirmed`(`youtube/store/tests/handoff.rs`)가 확인한다.
 
 ## 반증 실험
 
-저장소 밖 복사본(`/tmp`)에서 `closedBy` 본문의 `decide (s.settledAction = some expected) &&` 한 줄을 제거하고 `lake build --wfail`를 실행했다. `HandoffSettleInjectivity.lean:96`의 `confirms_injective`가 서로 다른 `HandoffAction` 쌍(`.exhaust` vs `.reissue` 등)에서 반례로 막히며 종료 코드 **1**로 실패했다. 원본은 종료 코드 **0**이다.
+저장소 밖의 독립 복사본에서 `lake build --wfail`로 확인했다. `closedBy`에서 액션 비교를 빼면 `confirms_injective`가 실패한다. `reissuedFrom`에서 `nextCheckAt = none`을 빼는 변형은 이전 증명을 통과했지만, 예약 시각이 남은 행을 허용하므로 이제 `confirms_iff_project`에서 실패한다. `settledAfter`의 세대 증가를 없애거나 정산 표식 검사를 없애도 각각 `settled_after_project`, `admit_not_settled`에서 실패했다. 모두 종료 1이다.
 
 ## 실행
 
@@ -31,6 +33,12 @@
 TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 ```
 
-고정 Lean `v4.36.0`에서 `lake build --wfail` 및 `lean-axiom-audit` 종료 코드 **0**(`121 declarations, axioms limited to propext, Classical.choice, Quot.sound`).
+고정 Lean `v4.36.0`에서 `lake build --wfail` 및 `lean-axiom-audit` 종료 코드 **0**(`131 declarations, axioms limited to propext, Classical.choice, Quot.sound`).
+
+일회용 PostgreSQL 19에서 `settle_unknown_requires_matching_action_and_claim_xid`와 `a_completion_settled_by_a_later_handoff_check_is_still_confirmed`를 실행해 통과했다. 같은 테스트 인스턴스 환경에서 다음 명령으로 재현한다.
+
+```sh
+cargo test --locked -p hololive-alarm-worker --lib -- settle_unknown_requires_matching_action_and_claim_xid a_completion_settled_by_a_later_handoff_check_is_still_confirmed
+```
 
 동기화 커밋: 419d09b1e (직전 동기화 bf90a00a3)

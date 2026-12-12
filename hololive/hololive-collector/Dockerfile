@@ -1,24 +1,24 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 ARG ALPINE_VERSION=3.25
-ARG NODE_VERSION=26.14.0
+ARG NODE_VERSION=26.15.0
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS youtubejs-build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS youtubejs-build
 WORKDIR /app/youtubejs
 COPY hololive/hololive-collector/youtubejs/package.json hololive/hololive-collector/youtubejs/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm chmod u=rwX,go=rX package.json package-lock.json && \
-    npm exec --yes --package=corepack@0.36.0 -- corepack npm ci --omit=dev --no-audit --no-fund --ignore-scripts
+    npm exec --yes --package=corepack@0.37.0 -- corepack npm ci --omit=dev --no-audit --no-fund --ignore-scripts
 COPY hololive/hololive-collector/youtubejs/src ./src
 RUN chmod -R u=rwX,go=rX ./src && rm -f ./src/*.test.mjs
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS eventgrade-build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS eventgrade-build
 ARG NODE_VERSION
 WORKDIR /app/eventgrade
 COPY hololive/hololive-collector/eventgrade/server.mjs ./
 RUN test "$(node --version)" = "v${NODE_VERSION}" && chmod -R u=rwX,go=rX /app/eventgrade
 
-FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS youtubejs-runtime
+FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS youtubejs-runtime
 
-FROM --platform=$TARGETPLATFORM gcr.io/distroless/cc-debian13@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0 AS glibc-runtime
+FROM --platform=$TARGETPLATFORM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS glibc-runtime
 
 FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
 ARG TARGETARCH

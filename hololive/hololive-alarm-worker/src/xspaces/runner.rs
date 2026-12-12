@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::ops::ControlFlow;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use hololive_shared::failure;
 use hololive_shared::postgres::Pool;
@@ -25,6 +25,26 @@ const CYCLE: Duration = Duration::from_secs(15);
 const FRESH_PAST: time::Duration = time::Duration::minutes(15);
 const FRESH_FUTURE: time::Duration = time::Duration::minutes(1);
 const AUTH_REQUIRED: &str = "auth_required";
+
+#[derive(Clone, Copy)]
+struct PollTime {
+    started_at: OffsetDateTime,
+    timer: Instant,
+}
+
+struct ObservationTime {
+    started_at: OffsetDateTime,
+    observed_at: OffsetDateTime,
+}
+
+impl PollTime {
+    fn observed(self) -> ObservationTime {
+        ObservationTime {
+            started_at: self.started_at,
+            observed_at: self.started_at + self.timer.elapsed(),
+        }
+    }
+}
 
 pub struct Runner<C> {
     config: Config,
@@ -102,22 +122,30 @@ impl<C: Collector> Runner<C> {
     }
 
     pub async fn run_once(&self, now: OffsetDateTime) -> Result<(), Error> {
+        self.run_poll(PollTime {
+            started_at: now,
+            timer: Instant::now(),
+        })
+        .await
+    }
+
+    async fn run_poll(&self, poll: PollTime) -> Result<(), Error> {
         let snapshot = self.sessions.snapshot().await.map_err(Error::Session)?;
-        if !due(&snapshot, now) {
+        if !due(&snapshot, poll.started_at) {
             return Ok(());
         }
         if let Some(candidate) = &snapshot.candidate
             && self
-                .try_candidate(&snapshot, candidate, now)
+                .try_candidate(&snapshot, candidate, poll)
                 .await?
                 .is_break()
         {
             return Ok(());
         }
-        self.collect_active(&snapshot, now).await
+        self.collect_active(&snapshot, poll).await
     }
 
-    async fn collect_active(&self, snapshot: &Snapshot, now: OffsetDateTime) -> Result<(), Error> {
+    async fn collect_active(&self, snapshot: &Snapshot, poll: PollTime) -> Result<(), Error> {
         let Some(active) = snapshot
             .active
             .as_ref()
@@ -130,22 +158,26 @@ impl<C: Collector> Runner<C> {
             .collect(active, &self.config.user_ids())
             .await
             .map_err(|failure| confirm(failure, &snapshot.last_error));
-        self.finish(snapshot.active_revision, collected, now).await
+        self.finish(snapshot.active_revision, collected, poll.observed())
+            .await
     }
 
     async fn try_candidate(
         &self,
         snapshot: &Snapshot,
         candidate: &Cookies,
-        now: OffsetDateTime,
+        poll: PollTime,
     ) -> Result<ControlFlow<()>, Error> {
         match self
             .collector
             .collect(candidate, &self.config.user_ids())
             .await
         {
-            Ok(observations) => self.promote(snapshot.revision, observations, now).await,
-            Err(failure) => self.refuse(snapshot.revision, failure, now).await,
+            Ok(observations) => self.promote(snapshot.revision, observations, poll).await,
+            Err(failure) => {
+                self.refuse(snapshot.revision, failure, poll.started_at)
+                    .await
+            }
         }
     }
 
@@ -153,15 +185,16 @@ impl<C: Collector> Runner<C> {
         &self,
         revision: i64,
         observations: Vec<Observation>,
-        now: OffsetDateTime,
+        poll: PollTime,
     ) -> Result<ControlFlow<()>, Error> {
+        let time = poll.observed();
         if self
             .sessions
             .promote(revision)
             .await
             .map_err(Error::Session)?
         {
-            self.finish(revision, Ok(observations), now).await?;
+            self.finish(revision, Ok(observations), time).await?;
         }
         Ok(ControlFlow::Break(()))
     }
@@ -196,11 +229,11 @@ impl<C: Collector> Runner<C> {
         &self,
         revision: i64,
         collected: Result<Vec<Observation>, CollectionError>,
-        now: OffsetDateTime,
+        time: ObservationTime,
     ) -> Result<(), Error> {
         let failure = collected.as_ref().err();
         let next = self.next_check(
-            now,
+            time.started_at,
             failure.map_or(Duration::ZERO, |failure| failure.cooldown),
         );
         let current = self
@@ -211,7 +244,7 @@ impl<C: Collector> Runner<C> {
         if !current {
             return Ok(());
         }
-        self.publish(&collected.map_err(Error::Collection)?, now)
+        self.publish(&collected.map_err(Error::Collection)?, time.observed_at)
             .await?;
         self.starts.prune().await.map_err(Error::Starts)
     }

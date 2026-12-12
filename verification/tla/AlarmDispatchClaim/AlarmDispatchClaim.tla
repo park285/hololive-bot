@@ -37,7 +37,6 @@ ClockTick == /\ clock < LastTick /\ clock' = clock + 1
              /\ UNCHANGED rowVars
 
 BumpMemberFuture(m) ==
-    /\ unitLock = NoWorker
     /\ status[m] = "retry"
     /\ nextAt[m] = 0
     /\ version' = [version EXCEPT ![m] = @ + 1]
@@ -47,7 +46,8 @@ BumpMemberFuture(m) ==
                    snapVersion, futureRetryClaimed, invalidRelease>>
 
 ClaimSnapshot(w) == /\ pc[w] = "ready"
-                    /\ \E m \in Members : status[m] \in {"pending", "retry"}
+                    /\ \A m \in Members : status[m] \in {"pending", "retry"}
+                    /\ \E m \in Members : nextAt[m] <= LastTick
                     /\ pc' = [pc EXCEPT ![w] = "snapshot"]
                     /\ snapVersion' = [snapVersion EXCEPT ![w] = version]
                     /\ UNCHANGED <<clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet,
@@ -85,6 +85,8 @@ ClaimableAt(w) ==
        THEN \E m \in Members : RowClaimableAt(w, m)
     ELSE IF Mutation = "StaleFutureClaim"
        THEN AllReady
+    ELSE IF Mutation = "SkipStatusRecheck"
+       THEN AnyDue(w)
        ELSE AllReady /\ AnyDue(w)
 
 WillClaim(w, m) ==
@@ -98,7 +100,7 @@ ClaimDue(w) == /\ pc[w] = "picked" /\ unitLock = w /\ ClaimableAt(w)
                /\ expiresAt' = [m \in Members |-> IF WillClaim(w, m) THEN claimClock[w] + LeaseTTL ELSE expiresAt[m]]
                /\ unitLock' = NoWorker /\ pc' = [pc EXCEPT ![w] = "claimed"]
                /\ version' = [m \in Members |-> IF WillClaim(w, m) THEN version[m] + 1 ELSE version[m]]
-               /\ futureRetryClaimed' = (futureRetryClaimed \/ (~AnyDue(w) /\ \E m \in Members : WillClaim(w, m) /\ version[m] # snapVersion[w][m] /\ nextAt[m] > claimClock[w]))
+               /\ futureRetryClaimed' = (futureRetryClaimed \/ (\A m \in Members : nextAt[m] > claimClock[w]))
                /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, claimClock, calls, invalidBegin, invalidSettlement>>
                /\ UNCHANGED <<nextAt, snapVersion, invalidRelease>>
 
@@ -109,7 +111,8 @@ SkipUnclaimable(w) == /\ pc[w] = "picked" /\ unitLock = w /\ ~ClaimableAt(w)
                       /\ UNCHANGED rowVars
 
 BeginSendRequest(w) == /\ pc[w] = "claimed" /\ unitLock = NoWorker
-                       /\ \A m \in Members : status[m] = "leased" /\ lockedBy[m] = w /\ expiresAt[m] > clock
+                       /\ \A m \in Members : status[m] = "leased" /\ lockedBy[m] = w
+                           /\ (expiresAt[m] > clock \/ (Mutation = "BeginAtExpiry" /\ expiresAt[m] = clock))
                        /\ status' = [m \in Members |-> "sending"]
                        /\ sendingStartedAt' = [m \in Members |-> clock]
                        /\ expiresAt' = [m \in Members |-> clock + LeaseTTL]
@@ -126,7 +129,7 @@ SendPinnedRequest(w) == /\ pc[w] = "authorized" /\ calls' = calls \cup {w}
                         /\ UNCHANGED rowVars
 
 MarkSent(w) == /\ pc[w] = "sentRequest" /\ unitLock = NoWorker
-               /\ \A m \in Members : status[m] = "sending" /\ lockedBy[m] = w
+               /\ Mutation = "SettleWithoutSendingFence" \/ (\A m \in Members : status[m] = "sending" /\ lockedBy[m] = w)
                /\ status' = [m \in Members |-> "sent"]
                /\ sentAtSet' = [m \in Members |-> TRUE]
                /\ lockedBy' = [m \in Members |-> NoWorker]

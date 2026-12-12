@@ -99,4 +99,39 @@ theorem canonicalMembersUnique {left right : List (Name × α)}
     (r : right.Pairwise (fun a b => before a.1 b.1)) (permutation : left.Perm right) : left = right :=
   List.Perm.eq_of_pairwise (fun _ _ _ _ ab ba => False.elim (irreflexive _ (transitive ab ba))) l r permutation
 
+def keyLE (a b : Name × α) : Bool :=
+  decide (compareJSONNamesUTF16 a.1 b.1 ≠ .gt)
+
+private theorem keyLE_iff (a b : Name × α) :
+    keyLE a b = true ↔ ¬before b.1 a.1 := by
+  simp [keyLE, agreesWithUTF16, beforeIff, Std.compare_eq_gt]
+
+theorem canonicalMembersExist (members : List (Name × α))
+    (distinct : (members.map Prod.fst).Nodup) :
+    ∃ sorted : List (Name × α), sorted.Perm members ∧ sorted.Pairwise (fun a b => before a.1 b.1) := by
+  have perm := List.mergeSort_perm members keyLE
+  refine ⟨_, perm, ?_⟩
+  have ordered : (members.mergeSort keyLE).Pairwise (fun a b => keyLE a b = true) := by
+    apply List.pairwise_mergeSort
+    · intro a b c ab bc
+      rw [keyLE_iff] at ab bc ⊢
+      intro ca
+      rcases trichotomy a.1 b.1 with lt | eq | gt
+      · exact bc (transitive ca lt)
+      · rw [eq] at ca
+        exact bc ca
+      · exact ab gt
+    · intro a b
+      rw [Bool.or_eq_true, keyLE_iff, keyLE_iff]
+      by_cases h : before b.1 a.1
+      · exact Or.inr (fun ab => irreflexive _ (transitive h ab))
+      · exact Or.inl h
+  have keys := (perm.symm.map Prod.fst).nodup distinct
+  unfold List.Nodup at keys
+  rw [List.pairwise_map] at keys
+  apply (ordered.and keys).imp
+  intro a b h
+  exact (trichotomy a.1 b.1).resolve_right (fun disj =>
+    disj.elim h.2 ((keyLE_iff a b).mp h.1))
+
 end JSONNameOrder

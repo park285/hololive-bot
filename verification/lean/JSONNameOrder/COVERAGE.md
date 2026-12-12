@@ -12,6 +12,7 @@
 | `str::encode_utf16` | `prependUnits`와 `utf16`이 만드는 단일 단위 또는 상·하위 서로게이트 쌍이다. |
 | `Iterator::cmp`로 두 코드 단위 열 비교 | 사전식 비교다. 짧은 쪽이 접두사이면 그쪽이 작다. |
 | 정렬 결과의 유일성 | `compareJSONNamesUTF16`은 같은 순서를 스칼라 단위로 계산하는 비교기다. `agreesWithUTF16`이 두 비교의 일치를, `equalExactly`가 동등이 같은 이름일 때뿐임을 보인다. `irreflexive`, `transitive`, `trichotomy`로 전순서를 얻고, `canonicalMembersUnique`는 두 정렬 결과가 같은 멤버의 순열이면 값까지 포함해 동일함을 보인다. |
+| 정렬 결과의 존재 | `canonicalMembersExist`는 이름이 중복되지 않은 모든 입력에 대해 엄격히 정렬된 순열을 구성한다. `keyLE_iff`와 Lean `List.mergeSort`의 순열·정렬 성질을 사용한다. 이로써 두 정렬 결과가 이미 존재한다는 전제 없이 유일성 정리를 적용할 수 있다. |
 
 ## 가정과 제외 범위
 
@@ -23,13 +24,15 @@
 
 저장소 밖 복사본에서 U+E000..U+FFFF의 순위 `c.val + 0x110000`을 상수 `0xE000`으로 바꾸었다. 같은 `lake build`가 `rankInjective`와 `rankLtUnitsLt` 모두에서 종료 코드 **1**로 실패했다. 변형에서는 U+E000과 U+E001이 동률이며 U+E000을 U+10000보다 앞에 놓는다. 실제 UTF-16에서는 U+10000의 첫 단위 D800이 E000보다 작다. 원본 빌드는 종료 코드 **0**이었다.
 
+`keyLE` 인자의 순서를 뒤집으면 `keyLE_iff`가 종료 1로 실패했다. 원본은 공리 감사 55개 선언과 실제 정규화 시험 3건을 통과했다.
+
 ## 실행
 
 `hololive-bot` 저장소 루트에서 실행한다.
 
 ```sh
-(cd verification/lean/JSONNameOrder && bash /home/kapu/work/iris-stack/tools/lint/verify-tools.sh lake build)
-cargo test -p hololive-shared --lib -- contracts::sourceobservation::canonical
+bash scripts/ci/verify-tools.sh formal
+cargo test --locked -p hololive-shared --lib -- contracts::sourceobservation::canonical
 ```
 
 동기화 커밋: 419d09b1e (직전 동기화 bf90a00a3)

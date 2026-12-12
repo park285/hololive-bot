@@ -6,12 +6,13 @@ use time::OffsetDateTime;
 use super::super::config::Target;
 use super::super::dates::{jst_clock, jst_midnight, posted_date, unix};
 use super::super::judge::JudgeError;
+use super::super::metrics::CollectionResult;
 use super::super::period::matches_week;
 use super::super::prompt::{build_extract_prompt, name_table_members};
 use super::super::review::{CONFIRM_FROM, STAGE_DECISION, STAGE_PERIOD};
 use super::super::rows::{ExtractFailure, Poster, log_usage};
-use super::super::service::{POSTER_TEXT, Shared};
-use super::super::source::{IMAGE_HOST, Quoted, SourceError, StatusPage, https_host};
+use super::super::service::{POSTER_TEXT, PageEnd, Shared};
+use super::super::source::{IMAGE_HOST, Quoted, StatusPage, https_host};
 use super::super::text::rune_count;
 use super::super::vote::zone_key;
 use super::super::zone::JST_KEY;
@@ -38,6 +39,12 @@ pub(super) struct CollectMark {
     newest: Option<OffsetDateTime>,
 }
 
+#[derive(Clone, Copy)]
+struct Timeline<'a> {
+    target: &'a Target,
+    schedule: &'a PublishedSchedule,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Collected {
     pub posts: Vec<Post>,
@@ -46,7 +53,6 @@ pub(super) struct Collected {
     pub author: String,
     seen: HashSet<i64>,
     newest: Option<OffsetDateTime>,
-    reached: bool,
 }
 
 pub(super) fn clean_post_text(text: &str, limit: usize) -> String {
@@ -175,12 +181,13 @@ impl Collected {
 }
 
 impl Shared {
-    async fn collect_posts(
+    async fn fetch_posts(
         &self,
         state: &ChangesLoop,
-        target: &Target,
-        schedule: &PublishedSchedule,
-    ) -> Result<Collected, SourceError> {
+        timeline: Timeline<'_>,
+        collected: &mut Collected,
+    ) -> Result<PageEnd, ChangeError> {
+        let Timeline { target, schedule } = timeline;
         let mut floor = schedule.posted_at.max(jst_midnight(schedule.week.start()));
         if let Some(mark) = state
             .collected
@@ -189,41 +196,41 @@ impl Shared {
         {
             floor = floor.max(mark.newest.unwrap_or(floor));
         }
-        let mut collected = Collected::default();
-        let mut cursor = String::new();
-        for _ in 0..MAX_CHANGE_PAGES {
-            let page = self.statuses(target, &cursor).await?;
-            let last = collected.take(&page, target, schedule);
-            if page.results.is_empty()
-                || page.cursor.bottom.is_empty()
-                || last.is_some_and(|last| last <= floor)
-            {
-                collected.reached = true;
-                return Ok(collected);
-            }
-            cursor = page.cursor.bottom;
+        let end = self
+            .collect_pages(target, MAX_CHANGE_PAGES, |page| {
+                collected
+                    .take(page, target, schedule)
+                    .is_some_and(|last| last <= floor)
+            })
+            .await;
+        if let PageEnd::SourceError(error) = &end {
+            tracing::warn!(stage = PAUSE_COLLECT, channel_id = target.channel_id, error = %render(error), "Schedule poster collection incomplete");
         }
-        Ok(collected)
+        collected.mentions = self.attach_streams(target, collected).await?;
+        Ok(end)
     }
 
-    async fn fetch_posts(
+    async fn persist_change_posts(
         &self,
-        state: &ChangesLoop,
+        schedule: &PublishedSchedule,
+        posts: &[Post],
+    ) -> Result<i64, Stopped> {
+        self.store
+            .insert_posts(schedule.poster_id, posts)
+            .await
+            .map_err(|e| Stopped::store("store schedule poster posts", e))
+    }
+
+    async fn store_official_posts(
+        &self,
         target: &Target,
         schedule: &PublishedSchedule,
-    ) -> Result<Option<Collected>, Stopped> {
-        let mut collected = match self.collect_posts(state, target, schedule).await {
-            Ok(collected) => collected,
-            Err(error) => {
-                tracing::warn!(stage = PAUSE_COLLECT, channel_id = target.channel_id, error = %render(&error), "Schedule poster change detection paused");
-                return Ok(None);
-            }
-        };
-        collected.mentions = self
-            .attach_streams(target, &mut collected)
+    ) -> Result<i64, Stopped> {
+        let posts = self
+            .official_posts(target, schedule)
             .await
             .map_err(|error| Stopped { stage: None, error })?;
-        Ok(Some(collected))
+        self.persist_change_posts(schedule, &posts).await
     }
 
     pub(super) async fn store_posts(
@@ -231,35 +238,38 @@ impl Shared {
         state: &mut ChangesLoop,
         target: &Target,
         schedule: &PublishedSchedule,
-    ) -> Result<(), Stopped> {
-        let collected = if target.x_user_id.is_empty() {
-            None
+    ) -> Result<bool, Stopped> {
+        let timeline = Timeline { target, schedule };
+        let mut collected = Collected::default();
+        let has_timeline = !target.x_user_id.is_empty();
+        let end = if has_timeline {
+            self.fetch_posts(state, timeline, &mut collected).await
         } else {
-            self.fetch_posts(state, target, schedule).await?
+            Ok(PageEnd::Completed)
         };
-        let mut posts: Vec<Post> = collected
-            .iter()
-            .flat_map(|c| c.posts.iter().cloned())
-            .collect();
-        posts.extend(state.mentions_for(&target.channel_id));
-        posts.extend(
-            self.official_posts(target, schedule)
-                .await
-                .map_err(|error| Stopped { stage: None, error })?,
-        );
-        let stored = if collected.is_some() || !posts.is_empty() {
-            self.store
-                .insert_posts(schedule.poster_id, &posts)
-                .await
-                .map_err(|e| Stopped::store("store schedule poster posts", e))?
-        } else {
-            0
-        };
-        if let Some(collected) = collected {
-            remember_collection(state, target, schedule, collected);
+        let result = end
+            .as_ref()
+            .map_or(CollectionResult::SourceError, PageEnd::result);
+        let complete = result == CollectionResult::Completed;
+        collected
+            .posts
+            .extend(state.mentions_for(&target.channel_id));
+        let stored = self
+            .persist_change_posts(schedule, &collected.posts)
+            .await?;
+        if !collected.posts.is_empty() || (has_timeline && complete) {
+            self.metrics
+                .collection_stored_at(self.now().unix_timestamp());
+        }
+        if has_timeline {
+            self.metrics.collection(result);
+            remember_collection(state, timeline, collected, result);
         }
         log_stored(target, schedule, stored);
-        Ok(())
+        let official = self.store_official_posts(target, schedule).await;
+        end.map_err(|error| Stopped { stage: None, error })?;
+        log_stored(target, schedule, official?);
+        Ok(complete)
     }
 }
 
@@ -276,20 +286,21 @@ fn log_stored(target: &Target, schedule: &PublishedSchedule, stored: i64) {
 
 fn remember_collection(
     state: &mut ChangesLoop,
-    target: &Target,
-    schedule: &PublishedSchedule,
+    timeline: Timeline<'_>,
     collected: Collected,
+    result: CollectionResult,
 ) {
+    let Timeline { target, schedule } = timeline;
     state.stage_mentions(&target.channel_id, collected.mentions);
     for change in &schedule.changes {
         state.promote_mentions(&target.channel_id, change.post_id);
     }
-    if !collected.reached {
+    if result != CollectionResult::Completed {
         tracing::warn!(
             channel_id = target.channel_id,
             poster_id = schedule.poster_id,
-            pages = MAX_CHANGE_PAGES,
-            "Schedule poster posts collection stopped at the page limit"
+            reason = result.label(),
+            "Schedule poster posts collection incomplete"
         );
         return;
     }

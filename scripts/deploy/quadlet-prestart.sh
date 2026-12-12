@@ -104,7 +104,7 @@ wait_for_tailnet_address() {
         *) return 0 ;;
     esac
     for ((attempt = 0; attempt < 90; attempt++)); do
-        if ip "$family" -o addr show dev tailscale0 2>/dev/null | grep -qF " ${address}/"; then
+        if ip "$family" -o addr show dev tailscale0 2>/dev/null | grep -F " ${address}/" >/dev/null; then
             return 0
         fi
         sleep 1
@@ -282,6 +282,10 @@ case "$target" in
             'HOLODEX_API_KEY=HOLODEX_API_KEY'
         ;;
     admin-dashboard-ingress)
+        # shellcheck source=scripts/deploy/lib/nginx-image.sh
+        . "${self_dir}/lib/nginx-image.sh"
+        require_values NGINX_IMAGE
+        verify_nginx_image_version "$NGINX_IMAGE" 1.31.11 || die "nginx image does not match the verified release"
         compose_env_validate_file_format "$compose_env" || die "compose env file is invalid: ${compose_env}"
         require_values HOLOLIVE_BOT_PORT_BIND_IP
         admin_network_assert_firewall "${deploy_root}/scripts/systemd/admin-dashboard-ingress.nft" "$installed_firewall"

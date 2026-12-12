@@ -4,7 +4,7 @@ use crate::scheduleposter::{
     PostStatus, PublishedSchedule,
 };
 
-fn post(id: i64, posted_at: time::OffsetDateTime, body: &str) -> Post {
+pub(super) fn post(id: i64, posted_at: time::OffsetDateTime, body: &str) -> Post {
     Post {
         id,
         posted_at,
@@ -16,7 +16,7 @@ fn post(id: i64, posted_at: time::OffsetDateTime, body: &str) -> Post {
     }
 }
 
-fn relevant() -> PostDecision {
+pub(super) fn relevant() -> PostDecision {
     PostDecision {
         status: PostStatus::Relevant,
         reason: String::new(),
@@ -268,5 +268,41 @@ async fn request_rows_reschedules_only_finished_extractions_of_current_weeks() {
             .await
             .expect("pending"),
         []
+    );
+}
+
+#[tokio::test]
+async fn official_posts_remain_selectable_behind_a_full_batch_of_unjudged_x_posts() {
+    let fx = Fixture::new().await;
+    let (schedule, _) = published_with_post(&fx).await;
+    let mut posts: Vec<Post> = (300..330)
+        .map(|id| post(id, utc("2026-11-10", 4), "X change"))
+        .collect();
+    posts.push(post(
+        999,
+        utc("2026-11-10", 5),
+        &format!(
+            "{}https://www.youtube.com/watch?v=abcdefghijk",
+            crate::scheduleposter::OFFICIAL_POST_HEAD
+        ),
+    ));
+    fx.store
+        .insert_posts(101, &posts)
+        .await
+        .expect("insert posts");
+    let regular = fx
+        .store
+        .pending_posts(&schedule, 20)
+        .await
+        .expect("regular batch");
+    assert!(!regular.iter().any(|post| post.id == 999));
+    let official = fx
+        .store
+        .pending_official_posts(&schedule, 20)
+        .await
+        .expect("official batch");
+    assert_eq!(
+        official.iter().map(|post| post.id).collect::<Vec<_>>(),
+        [999]
     );
 }

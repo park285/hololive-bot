@@ -5,7 +5,7 @@ if [[ -n "${CONTAINER_HOST:-}${CONTAINER_CONNECTION:-}" ]] || [[ "$(podman info 
   exit 2
 fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-image="${POSTGRES_POLICY_TEST_IMAGE:-docker.io/library/postgres@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa}"
+image="${POSTGRES_POLICY_TEST_IMAGE:-docker.io/library/postgres@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89}"
 fixture="$(mktemp -d)"
 id="holo-policy-$(date +%s)-$$"
 server="${id}-server"
@@ -52,7 +52,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 podman exec "$server" psql -X -U postgres_admin -d hololive -v ON_ERROR_STOP=1 -Atc \
-  "SELECT current_setting('server_version_num') = '190000'" | tr -d '\r' | grep -qx t
+  "SELECT current_setting('server_version_num') = '190000'" | tr -d '\r' | grep -x t >/dev/null
 podman exec -i "$server" psql -X -U postgres_admin -d hololive -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
 CREATE ROLE hololive_migrator LOGIN PASSWORD 'fixture';
 CREATE ROLE hololive_runtime LOGIN PASSWORD 'fixture';
@@ -71,9 +71,9 @@ SQL
 podman exec -i "$server" psql -X -U postgres_admin -d hololive -v ON_ERROR_STOP=1 \
   <"$root/deploy/postgres/role-limits.sql" >/dev/null
 podman exec "$server" psql -X -U postgres_admin -d hololive -v ON_ERROR_STOP=1 -Atc \
-  "SELECT count(*) = 0 FROM pg_hba_file_rules WHERE error IS NOT NULL" | grep -qx t
+  "SELECT count(*) = 0 FROM pg_hba_file_rules WHERE error IS NOT NULL" | grep -x t >/dev/null
 podman exec "$server" psql -X -U postgres_admin -d hololive -v ON_ERROR_STOP=1 -Atc \
-  "SELECT count(*) = 10 AND bool_and(r.rolconnlimit = expected.maximum) AND bool_and(r.rolcanlogin = expected.can_login) FROM (VALUES ('hololive_runtime',17,true),('hololive_alarm_worker',8,true),('hololive_scraper',0,false),('hololive_collector_a',7,true),('hololive_collector_b',7,true),('hololive_collector_c',7,true),('hololive_collector_d',7,true),('hololive_migrator',1,true),('postgres_exporter',2,true),('iris_db_nightly',2,true)) expected(name,maximum,can_login) JOIN pg_roles r ON r.rolname=expected.name" | grep -qx t
+  "SELECT count(*) = 10 AND bool_and(r.rolconnlimit = expected.maximum) AND bool_and(r.rolcanlogin = expected.can_login) FROM (VALUES ('hololive_runtime',17,true),('hololive_alarm_worker',8,true),('hololive_scraper',0,false),('hololive_collector_a',7,true),('hololive_collector_b',7,true),('hololive_collector_c',7,true),('hololive_collector_d',7,true),('hololive_migrator',1,true),('postgres_exporter',2,true),('iris_db_nightly',2,true)) expected(name,maximum,can_login) JOIN pg_roles r ON r.rolname=expected.name" | grep -x t >/dev/null
 client() {
   local role="$1" mode="$2" database="${3:-hololive}"
   podman run --rm --pull never --security-opt label=disable --network "$network" \
@@ -106,7 +106,7 @@ podman run --rm --pull never --security-opt label=disable --network none \
   --entrypoint psql "$image" \
   'host=/var/run/postgresql dbname=hololive user=hololive_migrator sslmode=disable' \
   -X -v ON_ERROR_STOP=1 -c 'CREATE TABLE public.socket_migration_proof(id integer); DROP TABLE public.socket_migration_proof;' >/dev/null
-podman exec "$server" psql -X -U iris_db_nightly -d hololive -v ON_ERROR_STOP=1 -Atc 'SELECT 1' | grep -qx 1
+podman exec "$server" psql -X -U iris_db_nightly -d hololive -v ON_ERROR_STOP=1 -Atc 'SELECT 1' | grep -x 1 >/dev/null
 for role in postgres_admin hololive_migrator hololive_replicator; do
   if podman run --rm --pull never --security-opt label=disable --network "$network" \
     --mount "type=bind,src=$fixture/server/server.crt,dst=/ca.pem,readonly" \

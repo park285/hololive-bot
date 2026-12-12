@@ -28,6 +28,8 @@ case "$1" in
     cat "$FAKE_PODMAN_STATE/${ref//[\/:]/_}"
     ;;
   info) printf 'amd64\n' ;;
+  pull) printf 'sha256:fixture-nginx\n' ;;
+  run) printf 'nginx version: nginx/1.31.11\n' >&2 ;;
   *) exit 2 ;;
 esac
 "#;
@@ -63,6 +65,10 @@ impl BuildFixture {
         write(
             repo.join("scripts/deploy/lib/source-revision.sh"),
             read(path("scripts/deploy/lib/source-revision.sh")),
+        );
+        write(
+            repo.join("scripts/deploy/lib/nginx-image.sh"),
+            read(path("scripts/deploy/lib/nginx-image.sh")),
         );
         write(repo.join("hololive/hololive-api/VERSION"), "1.2.3\n");
         write(
@@ -304,4 +310,45 @@ fn build_context_holds_only_repository_files() {
         !listing.contains("host-mount"),
         "build context carries ignored checkout content:{listing}"
     );
+}
+
+#[test]
+fn upstream_nginx_build_rejects_a_mismatched_binary_version() {
+    let h = Harness::new();
+    let fixture = BuildFixture::new(&h);
+    let (valid, _) = fixture.build(&h, "", &["admin-dashboard-ingress"]);
+    succeeds("verified nginx image", &valid);
+    executable(
+        fixture.bin.join("podman"),
+        &FAKE_PODMAN.replace("nginx/1.31.11", "nginx/1.31.10"),
+    );
+    let (invalid, _) = fixture.build(&h, "", &["admin-dashboard-ingress"]);
+    fails("mismatched nginx image", &invalid);
+    assert!(
+        invalid.stderr.contains("nginx image version mismatch"),
+        "{}",
+        invalid.stderr
+    );
+}
+
+#[test]
+fn upstream_nginx_verification_uses_the_pulled_platform() {
+    let h = Harness::new();
+    let fixture = BuildFixture::new(&h);
+    let r = h.bash(
+        &Cmd::new(BUILD_ALL)
+            .dir(&fixture.repo)
+            .arg("admin-dashboard-ingress")
+            .env("FAKE_PODMAN_LOG", &fixture.log)
+            .env("FAKE_PODMAN_STATE", &fixture.state)
+            .env("HOLOLIVE_BUILD_PLATFORM", "linux/amd64")
+            .bin(&fixture.bin),
+    );
+    succeeds("platform-specific nginx verification", &r);
+    let calls = read(&fixture.log);
+    assert!(
+        calls.contains("pull --quiet --platform linux/amd64"),
+        "{calls}"
+    );
+    assert!(calls.contains("run --platform linux/amd64"), "{calls}");
 }

@@ -149,7 +149,7 @@ cmd_start() {
     exit 1
   fi
 
-  if ! podman ps | grep "holo-valkey" | grep -q "Up"; then
+  if ! podman ps | grep "holo-valkey" | grep "Up" >/dev/null; then
     echo "[WARN] Valkey container (holo-valkey) is not running!"
     echo "Start it with: podman start holo-valkey"
     exit 1
@@ -163,7 +163,7 @@ cmd_start() {
 
   echo "[CHECK] Checking Iris server..."
   iris_port="$(grep "^IRIS_BASE_URL=" .env | cut -d'=' -f2- | grep -oP ':\K\d+' || echo "3000")"
-  if ! ss -tuln | grep -q ":${iris_port} "; then
+  if ! ss -tuln | grep ":${iris_port} " >/dev/null; then
     echo "[WARN] Iris server is not running on port ${iris_port}!"
     echo "Make sure Iris server is started"
     exit 1
@@ -396,7 +396,7 @@ cmd_status() {
   echo "Dependencies:"
   echo "-------------"
 
-  if command -v podman >/dev/null 2>&1 && podman ps | grep "holo-valkey" | grep -q "Up"; then
+  if command -v podman >/dev/null 2>&1 && podman ps | grep "holo-valkey" | grep "Up" >/dev/null; then
     if timeout 2 podman exec holo-valkey valkey-cli ping >/dev/null 2>&1; then
       cache_port="$(grep "^CACHE_PORT=" .env 2>/dev/null | cut -d'=' -f2- || echo "6379")"
       echo "Redis: [CONNECTED] (host port ${cache_port} -> container port 6379)"
@@ -408,7 +408,7 @@ cmd_status() {
   fi
 
   iris_port="$(grep "^IRIS_BASE_URL=" .env 2>/dev/null | cut -d'=' -f2- | grep -oP ':\K\d+' || echo "3000")"
-  if ss -tuln | grep -q ":${iris_port} "; then
+  if ss -tuln | grep ":${iris_port} " >/dev/null; then
     echo "Iris: [LISTENING] (port ${iris_port})"
   else
     echo "Iris: [NOT LISTENING] (port ${iris_port})"

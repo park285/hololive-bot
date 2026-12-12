@@ -1,12 +1,22 @@
 # Hololive
 
-- Work from the repository root. Use the inherited iris-stack guidance. For service boundaries use [PROJECT_MAP](docs/current/PROJECT_MAP.md); the management UI belongs to `iris-console`.
-- For deployment use [current runbooks](docs/current/runbooks/README.md) and `hololive-bot-ops`, not historical handoffs. Compile/test/build only on kapu; remote cutovers use verified artifacts without rebuilding. Host `compose.env` owns bind addresses.
-- For development, run the affected crate tests (`RUST_GATE_PACKAGES="<crate>..." bash scripts/ci/rust-gate.sh`) or helper tests. Review docs directly. For image builds use `./build-all.sh --build-only --no-bump`; for authorized publication use `scripts/ci/pre-push-gate.sh`. See [verification ownership](README.md#개발-및-검증-development--test).
-- GitHub Release create/edit: follow the [release runbook](docs/current/runbooks/release.md) through `scripts/publish-release.sh` only (preview first, GitHub-generated notes only).
-- PR/main use the secret-free `fast-gate`. `security.yml` owns non-PR main/scheduled/manual scans. Local build CI excludes dependency hygiene; pre-push runs `scripts/ci/rust-gate.sh --audit` (cargo audit, cargo deny).
-- Language work must apply the corresponding installed modern-language skill (Rust: `use-modern-rust`; JavaScript/TypeScript: `modern-javascript-typescript`) alongside task skills.
-- No comments or doc comments (stack ban; machine directives only, enforced by `bash scripts/ci/verify-tools.sh scan`). Secrets stay in `hololive_shared::secret::Secret`; errors keep their cause in the `source` chain; log with `tracing` fields.
-- Fix causes before suppressing findings; existing debt needs scoped fix or command/finding report. Bypasses require named false positive or approved emergency, smallest scope/reason/linter and retained regression check. Never hide directories/classes/test files; existing generated/third-party exclusions may remain.
-- For gate changes, use the current `clippy.toml` and `scripts/ci/cargo-clippy-gate.py`, CI entry points and [gate inventory](docs/current/architecture/ci-gates.md). Keep clippy, the Rust tests, script tests and product checks blocking; a retired name alone is not a defect.
-- Migrations: [conventions](hololive/hololive-api/scripts/migrations/CONVENTIONS.md).
+In iris-stack, read `../AGENTS.md` once from this root (`../../../AGENTS.md` in `.worktrees/<group>/<repo>`).
+
+- Build and test only on kapu from this root. See [ownership](docs/current/PROJECT_MAP.md) and [migrations](hololive/hololive-api/scripts/migrations/CONVENTIONS.md). Management UI belongs in `iris-console`.
+- Apply `use-modern-rust` for Rust, `modern-javascript-typescript` for JS/TS. Only machine directives may be comments.
+
+## Verify
+
+- Products → `RUST_GATE_PACKAGES=hololive-api bash scripts/ci/rust-gate.sh`. Set the selector to `all` for all products. The gate starts disposable PostgreSQL and Valkey as needed.
+- Test deploy/runtime scripts separately. Choose [targets](scripts/ci/local-ci-packages.sh), e.g. `bash scripts/ci/run-script-tests.sh --test collectorpause`, or omit the filter for all. See [helpers](README.md#개발-및-검증-development--test).
+- `./build-all.sh --build-only --no-bump` includes local CI. `FULL_PRE_PUSH=true` adds audits at push. Preserve `fast-gate` and [security scans](.github/workflows/security.yml).
+- Keep [Clippy](scripts/ci/cargo-clippy-gate.py), tests and [product checks](docs/current/architecture/ci-gates.md) blocking. Fix causes or report unresolved commands and findings. Preserve vendor/generated exclusions without hiding tests or directories. Bypasses need a named false positive or approved emergency, minimal scope, reason, linter and regression coverage.
+
+## Code Review Rules
+
+- Preserve error `source` chains, structured `tracing` fields and `hololive_shared::secret::Secret`. Retired names alone are not defects.
+- [Quarantine closeout](docs/current/runbooks/alarm-dispatch-quarantine-closeout.md) records a decision against replay. Preserve delivery evidence and provider outcome.
+
+## Release
+
+For authorized [GitHub releases](docs/current/runbooks/release.md) use only `scripts/publish-release.sh`. Preview GitHub-generated notes first. Deploy verified artifacts via `hololive-bot-ops` and [runbooks](docs/current/runbooks/README.md) without remote rebuilds. Host `compose.env` owns bind addresses.

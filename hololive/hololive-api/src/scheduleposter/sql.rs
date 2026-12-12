@@ -20,6 +20,7 @@ macro_rules! filled {
 }
 
 const POST_WINDOW: &str = include_str!("queries/post_window.sql");
+const NOTICE_REVISION: &str = include_str!("queries/notice_revision.sql");
 const CURRENT_CHANGE: &str = include_str!("queries/current_change.sql");
 const PUBLISHED_POSTER_SQL: &str = include_str!("queries/published_poster.sql");
 const NOTICE_POSTER: &str = include_str!("queries/notice_poster.sql");
@@ -52,6 +53,8 @@ pub(super) const LOCK_UNREVIEWED_CANDIDATE: Statement = asset!("lock_unreviewed_
 pub(super) const MEMO: Statement = asset!("memo");
 pub(super) static NOTICE_CHANGE_POSTS: LazyLock<Statement> =
     filled!("notice_change_posts", "current_change", CURRENT_CHANGE);
+pub(super) static NOTICE_REVISIONS: LazyLock<Statement> =
+    filled!("notice_revisions", "notice_revision", NOTICE_REVISION);
 pub(super) const OFFICIAL_GUEST_VIDEOS: Statement = asset!("official_guest_videos");
 pub(super) const OFFICIAL_STREAMS: Statement = asset!("official_streams");
 pub(super) static PENDING_POSTS: LazyLock<Statement> =
@@ -83,8 +86,17 @@ pub(super) static REVOKE_POST: LazyLock<Statement> =
 pub(super) const SAVE_IMAGE: Statement = asset!("save_image");
 pub(super) const SAVE_MEMBER_TEMPLATE: Statement = asset!("save_member_template");
 pub(super) const SAVE_MEMO: Statement = asset!("save_memo");
-pub(super) static SETTLE_NOTICE: LazyLock<Statement> =
-    filled!("settle_notice", "current_change", CURRENT_CHANGE);
+pub(super) static SETTLE_NOTICE: LazyLock<Statement> = LazyLock::new(|| {
+    Template::asset(include_str!("queries/settle_notice.sql"))
+        .with(
+            "/* fragment:notice_revision */",
+            &Template::asset(NOTICE_REVISION),
+        )
+        .fill(
+            "/* fragment:current_change */",
+            &Template::asset(CURRENT_CHANGE),
+        )
+});
 pub(super) const SUMMARY: Statement = asset!("summary");
 pub(super) const UNREVIEWED_CANDIDATES: Statement = asset!("unreviewed_candidates");
 pub(super) const UPDATE_WEEK: Statement = asset!("update_week");

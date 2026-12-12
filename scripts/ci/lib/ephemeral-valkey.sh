@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DEFAULT_VALKEY_TEST_IMAGE="docker.io/valkey/valkey:9.2.1-alpine3.24@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66"
+DEFAULT_VALKEY_TEST_IMAGE="docker.io/valkey/valkey:9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
 VALKEY_TEST_CONTAINER=""
 VALKEY_TEST_TLS_DIR=""
 VALKEY_TEST_USER="hololive-rusttest"
@@ -114,7 +114,7 @@ start_ephemeral_valkey() {
 
   local deadline=$((SECONDS + ready_timeout))
   until podman exec "${VALKEY_TEST_CONTAINER}" valkey-cli --tls --cacert /tls/ca.pem -h localhost -p 6380 \
-    --user "${VALKEY_TEST_USER}" --pass "${password}" --no-auth-warning ping 2>/dev/null | grep -qx PONG; do
+    --user "${VALKEY_TEST_USER}" --pass "${password}" --no-auth-warning ping 2>/dev/null | grep -x PONG >/dev/null; do
     if (( SECONDS >= deadline )); then
       echo "[rust] valkey not ready after ${ready_timeout}s" >&2
       podman logs --tail 30 "${VALKEY_TEST_CONTAINER}" >&2 2>&1 || true

@@ -24,6 +24,7 @@ jobs:
       helpers: ${{ steps.detect.outputs.helpers }}
       rust_packages: ${{ steps.detect.outputs.rust_packages }}
       script_tests: ${{ steps.detect.outputs.script_tests }}
+      script_test_packages: ${{ steps.detect.outputs.script_test_packages }}
       artifacts: ${{ steps.detect.outputs.artifacts }}
     defaults:
       run:
@@ -45,11 +46,14 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           emit_all() {
-            echo "formal=true" >> "${GITHUB_OUTPUT}"
-            echo "helpers=true" >> "${GITHUB_OUTPUT}"
-            echo "rust_packages=all" >> "${GITHUB_OUTPUT}"
-            echo "script_tests=true" >> "${GITHUB_OUTPUT}"
-            echo 'artifacts=["hololive-api","hololive-alarm-worker","hololive-collector"]' >> "${GITHUB_OUTPUT}"
+            {
+              echo "formal=true"
+              echo "helpers=true"
+              echo "rust_packages=all"
+              echo "script_tests=true"
+              echo "script_test_packages=all"
+              echo 'artifacts=["hololive-api","hololive-alarm-worker","hololive-collector"]'
+            } >> "${GITHUB_OUTPUT}"
             exit 0
           }
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
@@ -62,25 +66,24 @@ jobs:
           if [[ -z "${base_ref}" || "${base_ref}" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
             emit_all
           fi
-          mapfile -t changed < <(git diff --name-only "${base_ref}...${HEAD_SHA}")
-          if (( ${#changed[@]} == 0 )); then
-            echo "formal=false" >> "${GITHUB_OUTPUT}"
-            echo "helpers=false" >> "${GITHUB_OUTPUT}"
-            echo "rust_packages=none" >> "${GITHUB_OUTPUT}"
-            echo "script_tests=false" >> "${GITHUB_OUTPUT}"
-            echo "artifacts=[]" >> "${GITHUB_OUTPUT}"
-            exit 0
+          paths=$(mktemp)
+          trap 'rm -f -- "$paths"' EXIT
+          range="${base_ref}...${HEAD_SHA}"
+          if [[ "$EVENT_NAME" == push ]]; then
+            range="${base_ref}..${HEAD_SHA}"
           fi
-
+          git diff --no-ext-diff --no-renames --name-only -z "$range" -- > "$paths"
+          mapfile -d '' -t changed < "$paths"
           formal=false
           helpers=false
           script_tests=false
           rust_all=false
           artifacts_all=false
           declare -A rust_set=()
+          source scripts/ci/local-ci-packages.sh
 
           for path in "${changed[@]}"; do
-            if [[ "${path}" == *.md || "${path}" == docs/* || "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
+            if { [[ "${path}" == *.md ]] && is_metadata_path "${path}"; } || [[ "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
               continue
             fi
             if [[ "${path}" == .github/workflows/ci.yml ]]; then
@@ -91,6 +94,12 @@ jobs:
             fi
             if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == .python-version || "${path}" == rust-toolchain.toml || "${path}" == Cargo.toml || "${path}" == Cargo.lock ]]; then
               script_tests=true
+            fi
+            if [[ "$script_tests" == false ]]; then
+              scripttest_packages_for "$path"
+              if (( ${#SCRIPTTEST_MATCHES[@]} )); then
+                script_tests=true
+              fi
             fi
             if [[ "${path}" == Cargo.toml || "${path}" == Cargo.lock || "${path}" == clippy.toml || "${path}" == rustfmt.toml || "${path}" == rust-toolchain.toml || "${path}" == scripts/ci/rust-gate.sh || "${path}" == scripts/ci/cargo-clippy-gate.py || "${path}" == scripts/ci/lib/* || "${path}" == runtime-config/* ]]; then
               rust_all=true
@@ -148,6 +157,18 @@ jobs:
             esac
           done
 
+          script_test_packages=all
+          if [[ "$EVENT_NAME" == pull_request && "$script_tests" == true ]]; then
+            configure_scripttest_packages --pull-request "${changed[@]}"
+            if [[ "${SCRIPTTEST_PACKAGES[0]:-}" == --test ]]; then
+              selected=()
+              for (( index=1; index<${#SCRIPTTEST_PACKAGES[@]}; index+=2 )); do
+                selected+=("${SCRIPTTEST_PACKAGES[index]}")
+              done
+              script_test_packages="${selected[*]}"
+            fi
+          fi
+
           if [[ "${rust_all}" == true ]]; then
             rust_out="all"
           elif (( ${#rust_set[@]} == 0 )); then
@@ -156,10 +177,13 @@ jobs:
             rust_out="$(printf '%s\n' "${!rust_set[@]}" | sort | paste -sd' ' -)"
           fi
 
-          echo "formal=${formal}" >> "${GITHUB_OUTPUT}"
-          echo "helpers=${helpers}" >> "${GITHUB_OUTPUT}"
-          echo "rust_packages=${rust_out}" >> "${GITHUB_OUTPUT}"
-          echo "script_tests=${script_tests}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "formal=${formal}"
+            echo "helpers=${helpers}"
+            echo "rust_packages=${rust_out}"
+            echo "script_tests=${script_tests}"
+            echo "script_test_packages=${script_test_packages}"
+          } >> "${GITHUB_OUTPUT}"
           artifacts=()
           for service in hololive-api hololive-alarm-worker hololive-collector; do
             if [[ "${rust_all}" == true || "${artifacts_all}" == true || -n "${rust_set[${service}]:-}" ]]; then
@@ -170,6 +194,8 @@ jobs:
 
   lint-formal:
     name: lint-formal
+    outputs:
+      formal_result: ${{ steps.formal.outcome }}
     needs: [changes]
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -190,15 +216,16 @@ jobs:
 
       - name: Provision Python runtime
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.13
+          python -m pip install --disable-pip-version-check uv==0.13.14
           bash scripts/ci/python-runner.sh --print-interpreter
 
       - name: Comment ban scan
         run: bash scripts/ci/verify-tools.sh scan
 
       - name: Formal verification
+        id: formal
         if: ${{ needs.changes.outputs.formal == 'true' }}
-        run: bash scripts/ci/verify-tools.sh formal
+        run: bash scripts/ci/verify-tools.sh formal --require tla/ReplyOutbox --require tla/CollectionJobLease --require tla/AlarmDispatchClaim --require lean/SendUnitClaimAtomicity --require lean/HandoffSettleInjectivity --require lean/JSONNameOrder
 
       - name: Architecture gates
         run: bash scripts/architecture/ci-boundary-gate.sh
@@ -225,7 +252,7 @@ jobs:
       - name: Setup Node for collector helper tests
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
           cache: npm
           cache-dependency-path: hololive/hololive-collector/youtubejs/package-lock.json
 
@@ -271,7 +298,7 @@ jobs:
 
       - name: Provision script test prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.13
+          python -m pip install --disable-pip-version-check uv==0.13.14
           bash scripts/ci/python-runner.sh --print-interpreter
           test -x /usr/libexec/podman/quadlet
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
@@ -283,15 +310,27 @@ jobs:
       - name: Shell syntax
         run: bash scripts/ci/shell-syntax-sweep.sh
 
-      - name: Script test format and lint
-        run: |
-          cargo fmt -p hololive-scripttest -- --check
-          bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . --package hololive-scripttest
+      - name: Script test format
+        if: ${{ needs.changes.outputs.rust_packages == 'none' }}
+        run: cargo fmt -p hololive-scripttest -- --check
+
+      - name: Script test lint
+        if: ${{ needs.changes.outputs.rust_packages != 'all' }}
+        run: bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . --package hololive-scripttest
 
       - name: Deploy and runtime script tests
         env:
           SCRIPTTEST_FORBID_SKIP: "1"
-        run: bash scripts/ci/run-script-tests.sh
+          SCRIPT_TEST_PACKAGES: ${{ needs.changes.outputs.script_test_packages }}
+        run: |
+          args=()
+          if [[ "$SCRIPT_TEST_PACKAGES" != all ]]; then
+            read -r -a packages <<< "$SCRIPT_TEST_PACKAGES"
+            for package in "${packages[@]}"; do
+              args+=(--test "$package")
+            done
+          fi
+          bash scripts/ci/run-script-tests.sh "${args[@]}"
 
   rust:
     name: rust
@@ -316,7 +355,7 @@ jobs:
 
       - name: Provision Rust gate prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.13
+          python -m pip install --disable-pip-version-check uv==0.13.14
           bash scripts/ci/python-runner.sh --print-interpreter
           rustup toolchain install
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
@@ -324,7 +363,7 @@ jobs:
       - name: Setup Node for the youtube.js helper tests
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
 
       - name: Rust workspace gate
         env:
@@ -358,7 +397,7 @@ jobs:
 
       - name: Provision release build prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.13
+          python -m pip install --disable-pip-version-check uv==0.13.14
           bash scripts/ci/python-runner.sh --print-interpreter
           rustup toolchain install
 
@@ -376,14 +415,24 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           LINT_FORMAL_RESULT: ${{ needs.lint-formal.result }}
+          FORMAL_REQUIRED: ${{ needs.changes.outputs.formal }}
+          FORMAL_RESULT: ${{ needs.lint-formal.outputs.formal_result }}
           HELPERS_RESULT: ${{ needs.helpers.result }}
           SCRIPT_TESTS_RESULT: ${{ needs.script-tests.result }}
           RUST_RESULT: ${{ needs.rust.result }}
           ARTIFACTS_RESULT: ${{ needs.artifacts.result }}
+          HELPERS: ${{ needs.changes.outputs.helpers }}
+          SCRIPT_TESTS: ${{ needs.changes.outputs.script_tests }}
+          RUST_PACKAGES: ${{ needs.changes.outputs.rust_packages }}
+          ARTIFACTS: ${{ needs.changes.outputs.artifacts }}
         run: |
           test "${CHANGES_RESULT}" = "success"
           test "${LINT_FORMAL_RESULT}" = "success"
-          test "${HELPERS_RESULT}" = "success" -o "${HELPERS_RESULT}" = "skipped"
-          test "${SCRIPT_TESTS_RESULT}" = "success" -o "${SCRIPT_TESTS_RESULT}" = "skipped"
-          test "${RUST_RESULT}" = "success" -o "${RUST_RESULT}" = "skipped"
-          test "${ARTIFACTS_RESULT}" = "success" -o "${ARTIFACTS_RESULT}" = "skipped"
+          case "$FORMAL_REQUIRED/$FORMAL_RESULT" in
+            true/success | false/skipped) ;;
+            *) echo "unexpected formal result: $FORMAL_REQUIRED/$FORMAL_RESULT" >&2; exit 1 ;;
+          esac
+          [[ "$HELPERS_RESULT" == success || ( "$HELPERS" == false && "$HELPERS_RESULT" == skipped ) ]]
+          [[ "$SCRIPT_TESTS_RESULT" == success || ( "$SCRIPT_TESTS" == false && "$SCRIPT_TESTS_RESULT" == skipped ) ]]
+          [[ "$RUST_RESULT" == success || ( "$RUST_PACKAGES" == none && "$RUST_RESULT" == skipped ) ]]
+          [[ "$ARTIFACTS_RESULT" == success || ( "$ARTIFACTS" == '[]' && "$ARTIFACTS_RESULT" == skipped ) ]]

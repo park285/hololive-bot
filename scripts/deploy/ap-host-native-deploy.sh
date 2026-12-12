@@ -207,7 +207,7 @@ build_native_payload() {
   rm -f "$artifact_dir/youtubejs/src/"*.test.mjs
   (
     cd "$artifact_dir/youtubejs"
-    npm_config_engine_strict=true npm exec --yes --package=corepack@0.36.0 -- corepack npm ci --omit=dev --no-audit --no-fund --ignore-scripts
+    npm_config_engine_strict=true npm exec --yes --package=corepack@0.37.0 -- corepack npm ci --omit=dev --no-audit --no-fund --ignore-scripts
   )
   write_host_env "$artifact_dir/${slot_host_env##*/}"
   cp "$UNIT_TEMPLATE" "$artifact_dir/${slot_collector_unit%%@*}@.service"

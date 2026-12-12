@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 native_recovery_dir="${slot_root:?collector slot preamble required}/cutover-recovery"
 native_claim_nonce=""
+native_slot_lock_fd=""
 
 native_recovery_require_clear() {
   local guard_status=0
@@ -11,14 +12,41 @@ native_recovery_require_clear() {
   fi
 }
 
+native_release_slot_lock() {
+  [[ -z "${native_slot_lock_fd:-}" ]] || exec {native_slot_lock_fd}<&-
+  native_slot_lock_fd=""
+}
+
+native_acquire_slot_lock() {
+  local lock_fd status=0
+  [[ -z "${native_slot_lock_fd:-}" ]] || return 1
+  exec {lock_fd}<"$slot_root" || return "$?"
+  python3 -I -B -c 'import fcntl; fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)' 3<&"$lock_fd" || status=$?
+  if (( status != 0 )); then
+    exec {lock_fd}<&-
+    echo "cannot acquire native release root lock (status $status): $slot_root" >&2
+    return "$status"
+  fi
+  native_slot_lock_fd="$lock_fd"
+}
+
 native_cutover_claim() {
-  local nonce
+  local nonce status
   native_claim_nonce=""
   IFS= read -r nonce < /proc/sys/kernel/random/uuid || return 1
   [[ "$nonce" =~ ^[0-9a-f-]{36}$ ]] || return 1
-  sudo -n mkdir -m 0700 "$native_recovery_dir" || return "$?"
+  native_acquire_slot_lock || return "$?"
+  sudo -n mkdir -m 0700 "$native_recovery_dir" || {
+    status=$?
+    native_release_slot_lock
+    return "$status"
+  }
   sudo -n sh -ec 'umask 077; printf "%s\n" "$1" > "$2/release"; printf "%s\n" "$3" > "$2/owner-pid"; printf "%s\n" "$4" > "$2/claim"' \
-    sh "$1" "$native_recovery_dir" "$BASHPID" "$nonce" || return "$?"
+    sh "$1" "$native_recovery_dir" "$BASHPID" "$nonce" || {
+    status=$?
+    native_release_slot_lock
+    return "$status"
+  }
   native_claim_nonce="$nonce"
 }
 
@@ -96,6 +124,7 @@ native_cutover_release_guard() {
     rmdir -- "$1"
   ' sh "$native_recovery_dir" "$native_claim_nonce" "$BASHPID" || return "$?"
   native_claim_nonce=""
+  native_release_slot_lock
 }
 
 native_cutover_run() {
@@ -122,6 +151,7 @@ native_cutover_run() {
   native_phase_started=true
   (
     set -Eeuo pipefail
+    native_release_slot_lock
     set +m
     trap - ERR
     trap 'exit 129' HUP

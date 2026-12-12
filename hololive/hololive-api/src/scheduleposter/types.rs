@@ -128,19 +128,40 @@ labeled!(NoticeStatus {
     Skipped => "skipped",
 });
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settlement {
     pub status: NoticeStatus,
     pub rooms: i32,
     pub absorb_siblings: bool,
+    pub rendered_extraction: Option<OffsetDateTime>,
+    pub rendered_posts: Option<Vec<i64>>,
+    pub rendered_revisions: Option<serde_json::Value>,
 }
 
 impl Settlement {
+    #[must_use]
+    pub fn rendered(mut self, schedule: &PublishedSchedule, revisions: &serde_json::Value) -> Self {
+        self.rendered_revisions = Some(revisions.clone());
+        self.rendered_extraction = Some(schedule.extracted_at);
+        self.rendered_posts = Some(
+            schedule
+                .changes
+                .iter()
+                .filter(|change| change.kind.applied())
+                .map(|change| change.post_id)
+                .collect(),
+        );
+        self
+    }
+
     pub const fn sent(rooms: i32, absorb_siblings: bool) -> Self {
         Self {
             status: NoticeStatus::Sent,
             rooms,
             absorb_siblings,
+            rendered_extraction: None,
+            rendered_posts: None,
+            rendered_revisions: None,
         }
     }
 
@@ -149,6 +170,9 @@ impl Settlement {
             status: NoticeStatus::Skipped,
             rooms: 0,
             absorb_siblings: false,
+            rendered_extraction: None,
+            rendered_posts: None,
+            rendered_revisions: None,
         }
     }
 }
@@ -556,4 +580,11 @@ pub struct CardRequest {
 pub struct Card {
     pub schedule: PublishedSchedule,
     pub template: Template,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoticeCard {
+    pub card: Card,
+    pub revisions: serde_json::Value,
+    pub changed_posts: Vec<i64>,
 }

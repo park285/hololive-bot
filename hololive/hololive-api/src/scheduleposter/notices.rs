@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use hololive_shared::postgres::Querier;
+use hololive_shared::postgres::{Json, Querier};
 
 use super::apply::post_url;
 use super::pg::Columns;
 use super::sql::{CLAIM_NOTICE, INSERT_NOTICE, NOTICE_CHANGE_POSTS, SETTLE_NOTICE};
 use super::types::{Notice, NoticeKind, NoticeStatus, Settlement};
-use super::{Error, Store, db};
+use super::{CardRequest, Error, NoticeCard, Store, begin, db, finish, read_only};
 
 pub(super) async fn insert_notice(
     tx: &impl Querier,
@@ -25,6 +25,51 @@ pub(super) async fn insert_notice(
 }
 
 impl Store {
+    pub async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<NoticeCard>, Error> {
+        let mut lease = self.lease().await?;
+        let tx = begin(&mut lease, read_only()).await?;
+        let result = async {
+            let row = tx
+                .query_one(&NOTICE_CHANGE_POSTS, &[&notice.id, &notice.claimed_at])
+                .await
+                .map_err(db("list schedule poster notice change posts"))?;
+            let changed_posts = Columns::new(&row, "load notice card").get(0)?;
+            let card = super::rows::card_rows(
+                &tx,
+                &super::sql::NOTICE_ROWS,
+                &[
+                    &request.channel_id,
+                    &request.on,
+                    &request.member_id,
+                    &hololive_render::schedulecard::Template::Classic.as_str(),
+                    &notice.poster_id,
+                ],
+            )
+            .await?;
+            let Some(card) = card else {
+                return Ok(None);
+            };
+            let revision = tx
+                .query_one(
+                    &super::sql::NOTICE_REVISIONS,
+                    &[&notice.poster_id, &card.schedule.extracted_at],
+                )
+                .await
+                .map_err(db("load notice content revisions"))?;
+            Ok(Some(NoticeCard {
+                card,
+                changed_posts,
+                revisions: Columns::new(&revision, "load notice content revisions").get(0)?,
+            }))
+        }
+        .await;
+        finish(tx, result).await
+    }
+
     pub async fn claim_notice(&self, lease: Duration) -> Result<Option<Notice>, Error> {
         const ACTION: &str = "claim schedule poster notice";
         let row = self
@@ -73,7 +118,11 @@ impl Store {
             status,
             rooms,
             absorb_siblings,
+            rendered_extraction,
+            rendered_posts,
+            rendered_revisions,
         } = settlement;
+        let revision_parameter = rendered_revisions.as_ref().map(Json);
         let sent_rooms = (status == NoticeStatus::Sent).then_some(rooms);
         let settled = self
             .lease()
@@ -89,6 +138,9 @@ impl Store {
                     &notice.claimed_at,
                     &notice.lease_until,
                     &absorb_siblings,
+                    &rendered_extraction,
+                    &rendered_posts,
+                    &revision_parameter,
                 ],
             )
             .await

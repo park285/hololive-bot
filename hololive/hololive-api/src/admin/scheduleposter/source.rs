@@ -26,6 +26,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
+    #[error("schedule collection incomplete: {0}")]
+    Incomplete(&'static str),
     #[error("guard schedule poster source request")]
     Guard(#[source] netguard::Error),
     #[error("send request")]

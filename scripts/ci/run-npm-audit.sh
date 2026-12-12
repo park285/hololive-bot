@@ -9,7 +9,7 @@ if [[ ! "$npm_package_manager" =~ ^npm@[0-9]+\.[0-9]+\.[0-9]+\+sha512\.[0-9a-f]{
   exit 1
 fi
 
-corepack_bin="$(cd "$root_dir" && npm exec --yes --package=corepack@0.36.0 -- sh -c 'command -v corepack')"
+corepack_bin="$(cd "$root_dir" && npm exec --yes --package=corepack@0.37.0 -- sh -c 'command -v corepack')"
 
 audit_lockfiles() {
   local file lockfile lock_path failed=0

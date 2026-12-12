@@ -107,11 +107,12 @@ replacement, and failed cutover restoration. No live operation is implied by the
 ## Infra images
 
 `holo-postgres`, `valkey-cache` and `admin-dashboard-ingress` run the official upstream images
-`docker.io/library/postgres:19.0-alpine`, `docker.io/valkey/valkey:9.2.1-alpine3.24` and
-`docker.io/library/nginx:1.31.10-alpine-slim` (`Pull=never`) without a local recipe.
+`docker.io/library/postgres:19.0-alpine`, `docker.io/valkey/valkey:9.2.2-alpine3.25` and
+`docker.io/library/nginx:1.31.11-alpine-slim` (`Pull=never`) without a local recipe.
 `./build-all.sh --no-bump --build-only` pulls each from the multi-arch index digest pinned in
 `UPSTREAM_BY_SERVICE` for the target platform and prints the pulled image ID. It does not retag the shared
 upstream name, so an arm64 build on kapu leaves the host-platform tag that other repositories' tests run in place.
+The pinned Nginx index resolves to Nginx 1.31.11 on both amd64 and arm64, verified with `nginx -v`. The build and Quadlet pre-start check reject a version mismatch.
 Host `compose.env` pins that ID, and the image moves with `podman save --format docker-archive sha256:<id>`.
 These upstream images are not in the final image scan manifest; security fixes arrive by moving the
 pinned digest to a newer upstream release. ChatBotRs loads the same Valkey image for its host architecture.
