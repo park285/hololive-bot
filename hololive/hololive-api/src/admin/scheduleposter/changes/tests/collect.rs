@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::super::ChangesLoop;
-use crate::admin::scheduleposter::tests::pipeline::{Pipeline, SOPHIA_USER};
+use crate::admin::scheduleposter::tests::pipeline::{Pipeline, SOPHIA_USER, interrupted_timeline};
 use crate::admin::scheduleposter::tests::server::Reply;
 use crate::scheduleposter::MAX_POST_CHARS;
 
@@ -217,6 +217,40 @@ async fn a_terminal_twentieth_page_advances_the_collection_mark() {
         .parse::<f64>()
         .expect("numeric timestamp");
     assert_eq!(completed.to_bits(), 1_794_398_400_f64.to_bits());
+}
+
+#[tokio::test]
+async fn next_poll_recovers_older_changes_after_a_second_page_500() {
+    use std::sync::atomic::Ordering;
+    let (fx, recovered) = interrupted_timeline(
+        true,
+        &status(602, 1_794_366_000, "recent"),
+        &status(601, 1_794_300_000, "earlier"),
+    )
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("partial poll");
+    assert_saved_prefix(&fx, "recent").await;
+    assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 2);
+    require_incomplete_metrics(&fx, &state, "source_error");
+    assert!(fx.server.requests("/v1beta/decisions").is_empty());
+    recovered.store(true, Ordering::Relaxed);
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("next poll");
+    assert_eq!(fx.texts(BODIES).await, ["earlier", "recent"]);
+    assert!(!state.incomplete);
+    assert_eq!(state.collected.len(), 1);
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 2);
+    assert_eq!(
+        fx.texts("SELECT status FROM schedule_poster_posts").await,
+        ["not_relevant"; 2]
+    );
 }
 
 #[tokio::test]

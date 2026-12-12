@@ -6,6 +6,9 @@
 
 ## 미출시
 
+## r1.2.67 - 2026-12-12
+
+- 일정 포스터와 일정 변경 글을 수집할 때 FxTwitter가 HTTP 500을 반환하면 같은 페이지를 한 번 더 읽습니다. 각 수집 주기에 계정마다 한 번만 허용하며, 원래 페이지의 30초 제한을 유지합니다. 계속 실패해도 이미 읽은 글은 보존하고 다음 주기에 누락분을 다시 확인합니다.
 - 발행된 직전 버전이 스쿼시 병합된 경우, 같은 트리의 선행 커밋을 검증하고 원래 태그로 릴리즈 노트를 생성합니다. 불완전하거나 모호한 비교 결과는 거절합니다.
 
 ## r1.2.66 - 2026-12-12
@@ -25,9 +28,3 @@
 - **npm·Python 의존성 갱신:** po-sandbox `jsdom` 31.2.0(간접 `bcp-47`·`bcp-47-match` 3, `lru-cache` 11.6.0, `whatwg-url` 17.3.1), YouTube.js helper `@types/node` 26.6.12로 올렸습니다. mekpark-host 실험은 scikit-learn 1.10.0으로 올리고, 1.10에서 폐기 예정인 `LogisticRegression(C=…)`를 같은 결과를 내는 `alpha=1/C`로 바꿨습니다. 1.9.1과 비교해 holdout 지표·예측·fold·데이터셋이 같고, 직렬화된 모델 해시만 달라집니다. Fallback delta: none.
 
 - **의존성 갱신과 h3 패닉 노출 제거:** `iris-shared-h3` 0.3.1, `iris-shared-healthprobe` 0.3.1, `iris-shared-sqlitedb` 0.3.0, `iris-client-rs` 0.3.2로 올리고 호환 범위 의존성을 갱신했습니다. 이전 `iris-shared-h3` 0.3.0은 h3 0.0.8을 써서, HTTP/3 서버에 인증 전 상대가 잘린 DATA 프레임과 FIN을 보내면 요청 태스크가 h3 단언으로 패닉했습니다(hyperium/h3#386). 이제 연결이 `H3_FRAME_ERROR`로 닫힙니다. h3 0.0.9로 iris-client 전송 future가 커져 alarm-worker의 `transmit`가 그 future를 `Box::pin`으로 힙에 둡니다(clippy `large_futures`, 전송 시도마다 할당 1회). `rusqlite` 0.44(`libsqlite3-sys` 0.41)로 번들 SQLite가 3.54.1에서 3.55.0으로 바뀝니다. `cpufeatures` 0.3.2가 새로 들인 빌드 스크립트(`rustc --print target-features`로 `OUT_DIR`에 매크로 생성)를 검토해 `deny.toml` 허용 목록에 버전을 고정해 넣었습니다. `AlarmDispatchClaim` 모델의 `seal.sha256`을 갱신했습니다(모델 동작에 닿는 변경 없음). Fallback delta: none.
-
-## r1.2.64 - 2026-12-11
-
-- **Holodex mentions로 콜라보 게스트를 일정 변경 감지에 반영함:** 공식 일정 출연 감지는 공식 일정(`hololive_official`)의 출연자 목록만 봤습니다. 그래서 공식 일정이 출연자를 적지 않은 콜라보는 게스트 멤버의 일정에 반영되지 않았습니다. 예를 들어 2026-12-11 18:00 JST 라덴 채널의 `f3YUur8iiP0`(제목에 `儒烏風亭らでん/宙科そぴあ`)은 공식 일정 카드에 라덴만 있었습니다. 이제 Holodex collector가 `/live` 요청에 `include=mentions`를 붙입니다. mentions 가운데 감시 채널 명단에 든 채널 ID만, 여는 채널을 빼고 정렬해 32개까지 holodex 일정 행의 `collabo_talent_names`에 담습니다. 공식 일정 출연 후보 조회와 공식 일정 블록은 공식 일정 출연자와 Holodex 채널 ID를 합쳐 보고, `With` 줄에는 같은 멤버를 한 번만 일본어 이름으로 적습니다. 2026-12-11 `/live` 실측 45건에서 mentions가 붙은 방송은 15건입니다. 그 가운데 공식 일정에 출연자가 적힌 5건은 Holodex 태그가 공식 출연자를 모두 담았고, 1건은 공식 채널(`hololive English`) 태그가 더 붙었습니다. 공식·유닛 채널도 `members`에 있어 감시 명단에 들면 함께 담기며, 일정 포스터 대상이 아니므로 `With` 줄에만 이름으로 보입니다. 응답은 약 28KB에서 40KB로 늘고 요청 수는 같습니다. 알림의 `콜라보:` 표시는 그대로 공식 일정만 씁니다. X 글이 링크한 방송에 붙이는 공식 일정 블록도 같은 조회를 쓰므로, 배포 뒤 Holodex 출연자가 처음 채워진 주기에 이미 수집한 글 가운데 블록이 새로 붙거나 `With` 줄이 길어지는 글이 다시 판정됩니다(프로세스가 다시 뜨거나 글을 다시 읽을 때). 옛 collector가 같은 영상을 다시 수집하면 holodex 행의 출연자를 빈 목록으로 덮으므로, `holodex_schedule`을 맡을 수 있는 collector를 모두 이 버전으로 올려야 합니다. hololive-api는 collector보다 먼저 배포해도 됩니다. Fallback delta: none.
-- **projection refresh의 배타 대기를 2초로 묶고 collector 풀 상한을 5로 내림:** API의 projection refresh는 guard 배타 잠금을 refresh 시한(기본 10초)까지 기다렸습니다. 기다리는 배타 요청 뒤에는 collector의 공유 요청이 모두 줄을 서므로, 공유 잠금을 쥔 collector 연결 하나가 tailnet 단절로 멈추면 네 collector가 함께 멈췄습니다(2026-12-10 09:10·16:02 UTC, 각 4초 남짓). 이제 refresh transaction은 `lock_timeout` 2초 안에 guard를 잡지 못하면 `55P03`으로 rollback하고 다음 주기(기본 5초)에 다시 시도합니다. 지난 7일 동안 배타 대기가 2초를 넘은 것은 12번입니다. 이때 refresh가 한 번 실패하고 `youtube plane projection refresh failed` 오류 로그가 남지만, projection validity(기본 1시간) 안이라 수집은 계속됩니다. 같은 단절에서 collector는 멈춘 연결을 버리고 새로 열었고, 서버에 남은 옛 연결과 겹쳐 역할 연결 한도(7)를 넘었습니다. collector a~d의 풀 상한을 6에서 5로 내려 한도까지 여유를 2개로 늘립니다(`postgres-capacity-policy.tsv`, collector-b·c·d unit). 지난 7일 collector별 실제 사용 중(active·idle in transaction) 연결은 최대 3~4개, 열린 연결의 99백분위는 5개였습니다. Fallback delta: none.
-- **collector a·d 교체 도구가 풀 상한 5와 Vault 관문 drop-in을 받아들임:** Osaka a 배포는 host env가 이전 release와 `STACK_WORKER_PROFILE_FILE` 줄만 달라야 해서, 풀 상한을 6에서 5로 바꾼 env를 이전 release 고정 검사에서 거부했습니다. 이제 `POSTGRES_POOL_MAX_CONNS=6`에서 `5`로 바뀐 줄만 허용합니다. 2026-12-10 Key Vault 관문이 설치한 `50-iris-vault-gate.conf`는 d 교체에서 불명 Quadlet drop-in으로 거부됐고(main #1041로 해결), a 수용 단계에서는 collector의 `ExecCondition`이 permanent drop-in 수 × `test` 두 줄과 같아야 해서 관문의 `/bin/sh` 줄 때문에 실패했습니다. 수용 검사는 이제 drop-in 순서대로 관문 drop-in에는 관문 명령 한 줄, permanent drop-in에는 `test` 두 줄을 기대합니다. Fallback delta: none.

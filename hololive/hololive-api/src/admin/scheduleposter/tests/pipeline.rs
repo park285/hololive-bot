@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hololive_dbtest::TestDatabase;
@@ -39,6 +40,39 @@ pub fn model_reply(text: &str) -> Reply {
 
 pub fn jpeg(name: &str) -> Vec<u8> {
     [b"\xff\xd8\xff\xe0".as_slice(), name.as_bytes()].concat()
+}
+
+pub async fn interrupted_timeline(
+    judged: bool,
+    first: &serde_json::Value,
+    second: &serde_json::Value,
+) -> (Pipeline, Arc<AtomicBool>) {
+    let ready = Arc::new(AtomicBool::new(false));
+    let available = Arc::clone(&ready);
+    let start = format!("/api.fxtwitter.com/2/profile/id:{SOPHIA_USER}/statuses?with_replies=1");
+    let next = format!("{start}&cursor=next%2Bpage");
+    let first =
+        serde_json::json!({"results": [first], "cursor": {"bottom": "next+page"}}).to_string();
+    let second = serde_json::json!({"results": [second], "cursor": {"bottom": ""}}).to_string();
+    let serve = move |seen: &Seen| {
+        if seen.uri == start {
+            Reply::json(200, first.as_str())
+        } else if seen.uri == next {
+            if available.load(Ordering::Relaxed) {
+                Reply::json(200, second.as_str())
+            } else {
+                Reply::json(500, r#"{"code":500,"results":[]}"#)
+            }
+        } else if seen.path() == "/v1beta/decisions" {
+            Reply::json(
+                200,
+                r#"{"answers":{"schedule_info":{"noul":0.1},"kind":{"choice":"other"}}}"#,
+            )
+        } else {
+            Reply::json(404, "")
+        }
+    };
+    (Pipeline::new(judged, serve).await, ready)
 }
 
 pub struct Pipeline {
