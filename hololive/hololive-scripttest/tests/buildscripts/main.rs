@@ -5,3 +5,6 @@
 
 #[cfg(test)]
 mod build_all;
+
+#[cfg(test)]
+mod release;
