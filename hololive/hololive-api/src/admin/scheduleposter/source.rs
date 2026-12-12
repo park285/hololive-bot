@@ -22,7 +22,7 @@ const MAX_PAGE_BYTES: usize = 2 << 20;
 const MAX_SOURCE_BYTES: usize = 8 << 20;
 const MAX_REDIRECTS: usize = 2;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
@@ -46,6 +46,34 @@ pub enum SourceError {
     ImageHost,
     #[error("poster image")]
     Image(#[source] store::Error),
+}
+
+#[derive(Debug)]
+pub(super) struct FetchError {
+    pub source: SourceError,
+    pub retryable: bool,
+}
+
+impl From<SourceError> for FetchError {
+    fn from(source: SourceError) -> Self {
+        Self {
+            source,
+            retryable: false,
+        }
+    }
+}
+
+impl FetchError {
+    fn status(response: &reqwest::Response) -> Self {
+        let status = response.status();
+        Self {
+            source: SourceError::Status(status.as_u16()),
+            retryable: status == reqwest::StatusCode::INTERNAL_SERVER_ERROR
+                && !response
+                    .headers()
+                    .contains_key(reqwest::header::RETRY_AFTER),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -205,7 +233,7 @@ impl Sources {
         }
     }
 
-    async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, SourceError> {
+    async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, FetchError> {
         let mut response = self
             .http
             .get(&self.target(url))
@@ -215,12 +243,12 @@ impl Sources {
             .await
             .map_err(SourceError::Send)?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(SourceError::Status(response.status().as_u16()));
+            return Err(FetchError::status(&response));
         }
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(SourceError::Read)? {
             if body.len().saturating_add(chunk.len()) > limit {
-                return Err(SourceError::TooLarge);
+                return Err(SourceError::TooLarge.into());
             }
             body.extend_from_slice(&chunk);
         }
@@ -231,7 +259,7 @@ impl Sources {
         &self,
         user_id: &str,
         cursor: &str,
-    ) -> Result<StatusPage, SourceError> {
+    ) -> Result<StatusPage, FetchError> {
         let mut endpoint = format!(
             "https://{FXTWITTER_HOST}/2/profile/id:{}/statuses?with_replies=1",
             path_escape(user_id)
@@ -240,7 +268,7 @@ impl Sources {
             endpoint.push_str("&cursor=");
             endpoint.push_str(&query_escape(cursor));
         }
-        decode_status_page(&self.get(&endpoint, MAX_PAGE_BYTES).await?)
+        decode_status_page(&self.get(&endpoint, MAX_PAGE_BYTES).await?).map_err(Into::into)
     }
 
     pub(super) async fn image(&self, raw_url: &str) -> Result<Image, SourceError> {
@@ -249,7 +277,10 @@ impl Sources {
             }
             _ => return Err(SourceError::ImageHost),
         }
-        let body = self.get(raw_url, MAX_SOURCE_BYTES).await?;
+        let body = self
+            .get(raw_url, MAX_SOURCE_BYTES)
+            .await
+            .map_err(|error| error.source)?;
         sniff_image(body).map_err(SourceError::Image)
     }
 }

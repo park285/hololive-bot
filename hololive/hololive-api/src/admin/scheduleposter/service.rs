@@ -15,10 +15,11 @@ use super::config::{Config, Target};
 use super::judge::Judge;
 use super::metrics::{CollectionResult, Metrics, XPage};
 use super::models::Models;
-use super::retry::{Policy, TRANSLATION};
+use super::retry::{self, Hooks, Policy, TRANSLATION, X_TIMELINE};
 use super::rows::RowsLoop;
 use super::source::{
-    IMAGE_HOST, SourceError, Sources, Status, StatusPage, THUMBNAIL_HOST, https_host,
+    FetchError, IMAGE_HOST, REQUEST_TIMEOUT, SourceError, Sources, Status, StatusPage,
+    THUMBNAIL_HOST, https_host,
 };
 use super::vertex::{Vertex, base_url};
 use crate::gemini::{self, adc::TokenSource};
@@ -483,8 +484,19 @@ impl Shared {
         Ok(())
     }
 
-    async fn statuses(&self, target: &Target, cursor: &str) -> Result<StatusPage, SourceError> {
-        let page = self.sources.statuses(&target.x_user_id, cursor).await;
+    async fn statuses(
+        &self,
+        target: &Target,
+        cursor: &str,
+        deadline: Instant,
+    ) -> Result<StatusPage, FetchError> {
+        if Instant::now() >= deadline {
+            return Err(SourceError::Incomplete("page deadline elapsed").into());
+        }
+        let request = self.sources.statuses(&target.x_user_id, cursor);
+        let page = tokio::time::timeout_at(deadline, request)
+            .await
+            .unwrap_or_else(|_| Err(SourceError::Incomplete("page deadline elapsed").into()));
         let result = if page.is_ok() {
             XPage::Succeeded
         } else {
@@ -502,11 +514,37 @@ impl Shared {
     ) -> PageEnd {
         let mut cursor = String::new();
         let mut cursors = std::collections::HashSet::new();
-        for _ in 0..max_pages {
-            let page = match self.statuses(target, &cursor).await {
-                Ok(page) => page,
-                Err(error) => return PageEnd::SourceError(error),
+        let mut retry_available = true;
+        for number in 1..=max_pages {
+            let deadline = Instant::now() + REQUEST_TIMEOUT;
+            let can_retry = retry_available;
+            let hooks = Hooks {
+                should_retry: |error: &FetchError| can_retry && error.retryable,
+                on_retry: |_: u32, _: &FetchError| {
+                    retry_available = false;
+                    tracing::warn!(
+                        channel_id = target.channel_id,
+                        page = number,
+                        status = 500,
+                        "Schedule poster timeline page eligible for retry"
+                    );
+                },
             };
+            let result = retry::retry(&X_TIMELINE, Some(deadline), hooks, || {
+                self.statuses(target, &cursor, deadline)
+            })
+            .await;
+            let page = match result {
+                Ok(page) => page,
+                Err(failure) => return PageEnd::SourceError(failure.into_error().source),
+            };
+            if can_retry && !retry_available {
+                tracing::info!(
+                    channel_id = target.channel_id,
+                    page = number,
+                    "Schedule poster timeline page recovered after retry"
+                );
+            }
             if page.results.is_empty() || take(&page) || page.cursor.bottom.is_empty() {
                 return PageEnd::Completed;
             }

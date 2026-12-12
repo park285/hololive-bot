@@ -1,11 +1,17 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
 use serde_json::json;
 use time::OffsetDateTime;
+use tokio::time::{Instant, advance, pause, resume, sleep, timeout_at};
 
 use super::{purge_cutoff, take_page};
 use crate::admin::scheduleposter::config::Target;
 use crate::admin::scheduleposter::source::decode_status_page;
 use crate::admin::scheduleposter::tests::harness::{date, go_testdata};
-use crate::admin::scheduleposter::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER};
+use crate::admin::scheduleposter::tests::pipeline::{
+    Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, interrupted_timeline,
+};
 use crate::admin::scheduleposter::tests::server::Reply;
 use crate::scheduleposter::{Candidate, ReviewStatus};
 
@@ -69,6 +75,178 @@ async fn collect_stores_only_recent_own_poster_originals() {
             .len(),
         1
     );
+}
+
+#[tokio::test]
+async fn next_poll_recovers_older_candidates_after_a_second_page_500() {
+    let poster = |id: i64, posted: i64| {
+        json!({
+            "id": id.to_string(), "text": "Weekly schedule", "created_timestamp": posted,
+            "author": {"id": SOPHIA_USER},
+            "media": {"photos": [{"type": "photo", "url": "https://pbs.twimg.com/media/weekly.jpg"}]}
+        })
+    };
+    let (fx, recovered) = interrupted_timeline(
+        false,
+        &poster(POSTER_ID, 1_794_231_008),
+        &poster(POSTER_ID - 1, 1_794_221_008),
+    )
+    .await;
+    let ids = "SELECT id::text FROM schedule_posters ORDER BY id";
+    let error = fx
+        .shared
+        .collect()
+        .await
+        .expect_err("second page unavailable");
+    assert!(hololive_shared::failure::render(&error).contains("unexpected status 500"));
+    assert_eq!(fx.texts(ids).await, [POSTER_ID.to_string()]);
+    assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 2);
+    recovered.store(true, Ordering::Relaxed);
+    fx.shared.collect().await.expect("next poll");
+    assert_eq!(
+        fx.texts(ids).await,
+        [(POSTER_ID - 1).to_string(), POSTER_ID.to_string()]
+    );
+}
+
+#[tokio::test]
+async fn timeline_retries_one_500_with_the_same_cursor_and_counts_both_attempts() {
+    let failed = AtomicBool::new(false);
+    let fx = Pipeline::new(false, move |seen| match cursor(&seen.uri) {
+        "page2" if !failed.swap(true, Ordering::Relaxed) => Reply::json(500, ""),
+        c => page(c),
+    })
+    .await;
+    fx.shared.collect().await.expect("recovered timeline");
+    let requests = fx.server.requests("/statuses");
+    let cursors: Vec<_> = requests.iter().map(|r| cursor(&r.uri)).collect();
+    assert_eq!(cursors, ["", "page2", "page2", "page3"]);
+    assert_eq!(requests[1].uri, requests[2].uri);
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.method == "GET" && r.uri.contains("?with_replies=1"))
+    );
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters").await,
+        [POSTER_ID.to_string()]
+    );
+    let metrics = fx.metrics();
+    for (result, count) in [("failed", 1), ("succeeded", 3)] {
+        let want = format!(
+            r#"hololive_schedule_poster_x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} {count}"#
+        );
+        assert!(metrics.lines().any(|line| line == want), "{metrics}");
+    }
+}
+
+#[tokio::test]
+async fn timeline_does_not_start_a_request_after_the_page_deadline() {
+    let fx = Pipeline::new(false, |_| {
+        Reply::json(200, "{}").delayed(Duration::from_secs(5))
+    })
+    .await;
+    let target = &fx.shared.config.targets[0];
+    let expired = fx
+        .shared
+        .statuses(target, "", Instant::now())
+        .await
+        .expect_err("expired deadline");
+    assert!(!expired.retryable);
+    assert!(fx.server.requests("/statuses").is_empty());
+
+    pause();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let slow = fx
+        .shared
+        .statuses(target, "", deadline)
+        .await
+        .expect_err("time limit");
+    std::assert_matches!(
+        slow.source,
+        super::SourceError::Incomplete("page deadline elapsed")
+    );
+    assert!(!slow.retryable);
+    resume();
+}
+
+async fn wait_for_failed_page(fx: &Pipeline) {
+    let marker = format!(
+        r#"hololive_schedule_poster_x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="failed"}} 1"#
+    );
+    while !fx.metrics().lines().any(|line| line == marker) {
+        sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test]
+async fn timeline_backoff_is_cancelled_with_the_scan() {
+    let fx = Pipeline::new(false, |_| Reply::json(500, "")).await;
+    let target = &fx.shared.config.targets[0];
+    tokio::select! {
+        _ = fx.shared.collect_pages(target, 1, |_| false) => panic!("scan ended before cancellation"),
+        () = wait_for_failed_page(&fx) => {}
+    }
+    pause();
+    advance(Duration::from_secs(35)).await;
+    tokio::task::yield_now().await;
+    resume();
+    assert_eq!(fx.server.requests("/statuses").len(), 1);
+}
+
+#[tokio::test]
+async fn timeline_retry_uses_the_original_page_deadline() {
+    let first = AtomicBool::new(true);
+    let fx = Pipeline::new(false, move |_| {
+        if first.swap(false, Ordering::Relaxed) {
+            Reply::json(500, "")
+        } else {
+            Reply::json(200, "{}").delayed(Duration::from_secs(60))
+        }
+    })
+    .await;
+    let start = Instant::now();
+    let target = &fx.shared.config.targets[0];
+    let scan = fx.shared.collect_pages(target, 1, |_| false);
+    tokio::pin!(scan);
+    tokio::select! {
+        _ = &mut scan => panic!("scan ended before retry"),
+        () = wait_for_failed_page(&fx) => {}
+    }
+    pause();
+    let end = timeout_at(
+        start + super::REQUEST_TIMEOUT + Duration::from_millis(500),
+        scan,
+    )
+    .await
+    .expect("retry must not get a new time budget");
+    resume();
+    assert!(matches!(
+        end,
+        super::PageEnd::SourceError(super::SourceError::Incomplete("page deadline elapsed"))
+    ));
+    assert!(fx.metrics().contains(r#"result="failed"} 2"#));
+}
+
+#[tokio::test]
+async fn timeline_limits_a_500_retry_to_one_page_per_account_per_poll() {
+    let starts = AtomicUsize::new(0);
+    let fx = Pipeline::new(false, move |seen| {
+        if cursor(&seen.uri).is_empty() && starts.fetch_add(1, Ordering::Relaxed) % 2 == 1 {
+            page("")
+        } else {
+            Reply::json(500, "")
+        }
+    })
+    .await;
+    for attempt in 1..=2 {
+        fx.shared
+            .collect()
+            .await
+            .expect_err("later page exhausted budget");
+        assert_eq!(fx.server.requests("/statuses").len(), attempt * 3);
+        assert_eq!(fx.server.requests("&cursor=page2").len(), attempt);
+    }
 }
 
 #[tokio::test]

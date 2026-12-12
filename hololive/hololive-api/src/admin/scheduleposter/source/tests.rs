@@ -1,4 +1,6 @@
-use super::{SourceError, Sources, decode_status_page, https_host, path_escape, query_escape};
+use super::{
+    FetchError, SourceError, Sources, decode_status_page, https_host, path_escape, query_escape,
+};
 use crate::admin::scheduleposter::tests::harness::go_testdata;
 use crate::admin::scheduleposter::tests::server::{Reply, serve};
 use crate::scheduleposter::ImageType;
@@ -125,6 +127,38 @@ async fn statuses_go_through_the_escaped_endpoint() {
         "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?with_replies=1"
     );
     assert_eq!(server.seen().len(), 2);
+}
+
+#[test]
+fn only_a_500_without_retry_after_allows_another_timeline_request() {
+    for (status, retry_after, retryable) in [
+        (500, None, true),
+        (500, Some("90"), false),
+        (500, Some("invalid"), false),
+        (404, None, false),
+        (429, None, false),
+        (503, None, false),
+    ] {
+        let mut builder = http::Response::builder().status(status);
+        if let Some(delay) = retry_after {
+            builder = builder.header("Retry-After", delay);
+        }
+        let response = builder.body("").expect("test response").into();
+        let error = FetchError::status(&response);
+        assert_eq!(error.retryable, retryable, "{status}, {retry_after:?}");
+        std::assert_matches!(error.source, SourceError::Status(code) if code == status);
+    }
+}
+
+#[tokio::test]
+async fn image_500_is_returned_without_another_request() {
+    let server = serve(|_| Reply::json(500, "")).await;
+    let sources = Sources::rewritten(&server.url);
+    std::assert_matches!(
+        sources.image("https://pbs.twimg.com/media/a.jpg").await,
+        Err(SourceError::Status(500))
+    );
+    assert_eq!(server.seen().len(), 1);
 }
 
 #[tokio::test]

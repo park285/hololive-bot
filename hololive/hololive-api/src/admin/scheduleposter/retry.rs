@@ -23,6 +23,13 @@ pub(super) const TRANSLATION: Policy = Policy {
     jitter: Duration::from_secs(2),
 };
 
+pub(super) const X_TIMELINE: Policy = Policy {
+    max_attempts: 2,
+    base: Duration::from_secs(1),
+    max: Duration::from_secs(2),
+    jitter: Duration::from_secs(1),
+};
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Failure<E> {
     Aborted(E),
