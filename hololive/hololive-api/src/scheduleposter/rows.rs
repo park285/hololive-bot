@@ -275,7 +275,7 @@ fn card_item(row: &PgRow) -> Result<Row, Error> {
     Ok(item)
 }
 
-async fn card_rows(
+pub(super) async fn card_rows(
     tx: &impl Querier,
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],

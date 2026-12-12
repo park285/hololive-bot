@@ -6,6 +6,16 @@
 
 ## 미출시
 
+## r1.2.66 - 2026-12-12
+
+- iris-client-rs 0.3.3, iris-shared-workercontract 0.2.1, Tokio 1.54.2, aws-lc-rs 1.20.0을 적용했습니다. 수집 도구는 Node 26.15.0과 새 쿠키 처리 의존성을 사용합니다.
+- 공지를 합칠 때 렌더링한 일정 변경 이력을 대조합니다. 후보를 다시 선택할 때는 최신 판정을 반영하고 이미 발송한 항목을 보호합니다.
+- 답글이 포함된 페이지의 시간 범위는 보존하고 포스터와 일정 변경 판정에는 원글을 사용합니다.
+- 빌드된 Nginx의 실제 버전을 확인하고, 배포가 중단되면 전환 단계에 맞춰 복구합니다.
+- X 글 수집이 중단된 경우 공식 일정을 반영한 뒤에도 해당 멤버의 X 글은 보류합니다. 다음 수집이 완료되면 보류한 글을 처리합니다.
+- 수집 도중 시작한 짧은 X Spaces 방송의 시작 알림이 누락되는 경우를 수정했습니다. 다음 조회 예약은 기존 간격을 유지합니다.
+- 그룹 일정은 한 번에 두 명까지 조회하고 원래 구성원 순서대로 표시합니다. 조회에 실패하면 다음 그룹원이 남아 있어도 중단합니다.
+- 포스터 후보와 변경 글을 수집할 때 마지막 페이지, 상한 도달, 반복 커서, 원천 오류를 같은 기준으로 구분합니다. 수집한 자료와 기존 지표 이름을 유지합니다.
 - **rustls 0.23.49:** `rustls`를 0.23.49로 올리고 `Cargo.toml` 하한도 같은 판으로 맞췄습니다. 0.23.45부터 TLS 1.3 서버가 HelloRetryRequest 뒤 `pre_shared_key`가 빠진 두 번째 ClientHello를 거부하던 회귀(rustls/rustls#3520)가 이 판에서 고쳐졌습니다. 이 판부터 TLS 1.3 클라이언트는 키 공유를 `X25519MLKEM768`과 `SECP384R1`로 보내고(이전 `X25519MLKEM768`·`X25519`), 서버는 클라이언트가 지원하는 그룹 가운데 가장 안전한 것을 고릅니다. 0.23.49에서 프로세스 기본 provider를 암묵적으로 쓰는 `ClientConfig::builder()`·`ServerConfig::builder()`·`WebPkiClientVerifier::builder()`가 폐기 예정이 되어, PostgreSQL TLS, Holodex·provider HTTP 클라이언트와 시험에서 쓰던 aws-lc-rs provider와 기본 프로토콜 버전을 `builder_with_provider(...)`와 `with_safe_default_protocol_versions()`로 명시했습니다. provider와 프로토콜 버전 집합이 같아 동작은 그대로입니다. PostgreSQL TLS 설정은 프로토콜 버전 구성 실패를 `ConfigError::TlsProtocolUnavailable`로 돌려줍니다(aws-lc-rs 기본 provider에서는 일어나지 않음). Fallback delta: none.
 
 ## r1.2.65 - 2026-12-11
@@ -19,11 +29,3 @@
 - **Holodex mentions로 콜라보 게스트를 일정 변경 감지에 반영함:** 공식 일정 출연 감지는 공식 일정(`hololive_official`)의 출연자 목록만 봤습니다. 그래서 공식 일정이 출연자를 적지 않은 콜라보는 게스트 멤버의 일정에 반영되지 않았습니다. 예를 들어 2026-12-11 18:00 JST 라덴 채널의 `f3YUur8iiP0`(제목에 `儒烏風亭らでん/宙科そぴあ`)은 공식 일정 카드에 라덴만 있었습니다. 이제 Holodex collector가 `/live` 요청에 `include=mentions`를 붙입니다. mentions 가운데 감시 채널 명단에 든 채널 ID만, 여는 채널을 빼고 정렬해 32개까지 holodex 일정 행의 `collabo_talent_names`에 담습니다. 공식 일정 출연 후보 조회와 공식 일정 블록은 공식 일정 출연자와 Holodex 채널 ID를 합쳐 보고, `With` 줄에는 같은 멤버를 한 번만 일본어 이름으로 적습니다. 2026-12-11 `/live` 실측 45건에서 mentions가 붙은 방송은 15건입니다. 그 가운데 공식 일정에 출연자가 적힌 5건은 Holodex 태그가 공식 출연자를 모두 담았고, 1건은 공식 채널(`hololive English`) 태그가 더 붙었습니다. 공식·유닛 채널도 `members`에 있어 감시 명단에 들면 함께 담기며, 일정 포스터 대상이 아니므로 `With` 줄에만 이름으로 보입니다. 응답은 약 28KB에서 40KB로 늘고 요청 수는 같습니다. 알림의 `콜라보:` 표시는 그대로 공식 일정만 씁니다. X 글이 링크한 방송에 붙이는 공식 일정 블록도 같은 조회를 쓰므로, 배포 뒤 Holodex 출연자가 처음 채워진 주기에 이미 수집한 글 가운데 블록이 새로 붙거나 `With` 줄이 길어지는 글이 다시 판정됩니다(프로세스가 다시 뜨거나 글을 다시 읽을 때). 옛 collector가 같은 영상을 다시 수집하면 holodex 행의 출연자를 빈 목록으로 덮으므로, `holodex_schedule`을 맡을 수 있는 collector를 모두 이 버전으로 올려야 합니다. hololive-api는 collector보다 먼저 배포해도 됩니다. Fallback delta: none.
 - **projection refresh의 배타 대기를 2초로 묶고 collector 풀 상한을 5로 내림:** API의 projection refresh는 guard 배타 잠금을 refresh 시한(기본 10초)까지 기다렸습니다. 기다리는 배타 요청 뒤에는 collector의 공유 요청이 모두 줄을 서므로, 공유 잠금을 쥔 collector 연결 하나가 tailnet 단절로 멈추면 네 collector가 함께 멈췄습니다(2026-12-10 09:10·16:02 UTC, 각 4초 남짓). 이제 refresh transaction은 `lock_timeout` 2초 안에 guard를 잡지 못하면 `55P03`으로 rollback하고 다음 주기(기본 5초)에 다시 시도합니다. 지난 7일 동안 배타 대기가 2초를 넘은 것은 12번입니다. 이때 refresh가 한 번 실패하고 `youtube plane projection refresh failed` 오류 로그가 남지만, projection validity(기본 1시간) 안이라 수집은 계속됩니다. 같은 단절에서 collector는 멈춘 연결을 버리고 새로 열었고, 서버에 남은 옛 연결과 겹쳐 역할 연결 한도(7)를 넘었습니다. collector a~d의 풀 상한을 6에서 5로 내려 한도까지 여유를 2개로 늘립니다(`postgres-capacity-policy.tsv`, collector-b·c·d unit). 지난 7일 collector별 실제 사용 중(active·idle in transaction) 연결은 최대 3~4개, 열린 연결의 99백분위는 5개였습니다. Fallback delta: none.
 - **collector a·d 교체 도구가 풀 상한 5와 Vault 관문 drop-in을 받아들임:** Osaka a 배포는 host env가 이전 release와 `STACK_WORKER_PROFILE_FILE` 줄만 달라야 해서, 풀 상한을 6에서 5로 바꾼 env를 이전 release 고정 검사에서 거부했습니다. 이제 `POSTGRES_POOL_MAX_CONNS=6`에서 `5`로 바뀐 줄만 허용합니다. 2026-12-10 Key Vault 관문이 설치한 `50-iris-vault-gate.conf`는 d 교체에서 불명 Quadlet drop-in으로 거부됐고(main #1041로 해결), a 수용 단계에서는 collector의 `ExecCondition`이 permanent drop-in 수 × `test` 두 줄과 같아야 해서 관문의 `/bin/sh` 줄 때문에 실패했습니다. 수용 검사는 이제 drop-in 순서대로 관문 drop-in에는 관문 명령 한 줄, permanent drop-in에는 `test` 두 줄을 기대합니다. Fallback delta: none.
-
-## r1.2.63 - 2026-12-11
-
-- **공식 봇 방의 방송 알림을 카드로 보냄(migration 021):** 공식 봇 방의 방송 알림은 한 건이면 썸네일 카드(`🔴 <멤버> 방송 시작` 제목, 방송 제목·콜라보 설명, 썸네일과 `방송 보기` 버튼이 방송을 엶)로, 묶음이면 리스트 카드(헤더 `⏰ 방송 5분 전 · N개`, 항목마다 멤버·제목·썸네일·방송 링크)로 옵니다. 묶음이 5개를 넘으면 다섯 개만 보이고 헤더에 `5+2개`처럼 나머지 수를 적으며 `더보기` 버튼이 새 페이지 `https://short.holoshi.com/streams?v=…`에서 그 알림의 방송 전체를 보여 줍니다. 기념일·X Spaces·이벤트 등급 알림과 Iris 방은 바뀌지 않습니다. `021_epoch4_alarm_kakao_card_route.sql`은 알림 원장 `alarm_dispatch_send_units`의 `request_route`에 `kakaocard`를 허용하며, `revert/021`은 이 경로의 행이 남아 있으면 거부합니다. 중앙 ingress와 Seoul short-link 설정이 `/streams`도 hololive-api로 넘깁니다. 배포에 migration이 포함되므로 별도 정비 창에서 적용합니다.
-
-## r1.2.62 - 2026-12-11
-
-- **일정 포스터의 X 수집이 답글 포함 목록을 읽음:** FxTwitter의 기본 게시물 목록(`/2/profile/id:<id>/statuses`)이 2026-12-10 21:52 UTC부터 모든 계정에 500을 돌려줘 포스터 수집과 변경 감지가 멈췄습니다. 답글 포함 목록(`with_replies=1`)은 같은 시각에도 200이라, 두 수집 모두 이 목록을 읽습니다. 답글과 리포스트는 기존처럼 걸러 본인 원글만 봅니다. 한 쪽에 답글이 섞여 같은 쪽수로 덮는 기간이 짧아지므로(2026-12-11 대상 4명 실측: 5쪽이 7.7~14.4일) 쪽 상한을 포스터 수집 5→10, 변경 감지 10→20으로 올려 8일·한 주 범위를 그대로 덮습니다. 두 수집은 기간 하한에 닿으면 멈추므로 평소 요청 수는 포스터 수집만 대상당 몇 쪽 늘어납니다. `count` 쿼리는 FxTwitter가 무시해 쪽 크기는 20건 남짓 그대로입니다. 답글 포함 목록은 대화 묶음의 첫 글을 함께 펼쳐, 오래된 본인 원글이 최근 답글 앞에 다시 나옵니다. 그래서 두 수집의 멈춤 판단은 원글이 아니라 리포스트를 뺀 본인 글 전체(답글 포함)로 합니다. 원글만 보면 포스터 아래 며칠 뒤 단 답글이 든 쪽에서 수집이 끝나 다음 쪽의 변경 글을 놓칩니다. 포스터 수집이 쪽 상한에 닿으면 Warn `Schedule poster collection stopped at the page limit`을 남깁니다. Fallback delta: none.

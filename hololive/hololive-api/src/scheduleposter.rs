@@ -29,9 +29,9 @@ pub use polish::{MAX_MEMO_CHARS, valid_memo};
 pub use rows::{MAX_ROWS, validate_rows};
 pub use types::{
     AutoConfirm, Candidate, Card, CardRequest, Change, ChangeKind, ChangeTarget, CommunityScan,
-    Image, ImageType, Korean, ManualUpload, MatchResult, Matched, Memo, Notice, NoticeKind,
-    NoticeStatus, OfficialStream, PendingRows, Post, PostAnswer, PostDecision, PostKind,
-    PostStatus, Poster, PosterPost, PosterSchedule, PublishedSchedule, ReviewCandidate,
+    Image, ImageType, Korean, ManualUpload, MatchResult, Matched, Memo, Notice, NoticeCard,
+    NoticeKind, NoticeStatus, OfficialStream, PendingRows, Post, PostAnswer, PostDecision,
+    PostKind, PostStatus, Poster, PosterPost, PosterSchedule, PublishedSchedule, ReviewCandidate,
     ReviewRequestReason, ReviewStatus, Reviewer, Row, RowStatus, RowsStatus, Settlement, Slot,
     SlotEdit, SlotKey, Step, Summary, Term, ThumbnailCandidate, Week,
 };

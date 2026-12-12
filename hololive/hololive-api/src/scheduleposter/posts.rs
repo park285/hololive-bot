@@ -430,13 +430,36 @@ impl Store {
         schedule: &PublishedSchedule,
         limit: i64,
     ) -> Result<Vec<Post>, Error> {
+        self.pending_posts_filtered(schedule, limit, false).await
+    }
+
+    pub async fn pending_official_posts(
+        &self,
+        schedule: &PublishedSchedule,
+        limit: i64,
+    ) -> Result<Vec<Post>, Error> {
+        self.pending_posts_filtered(schedule, limit, true).await
+    }
+
+    async fn pending_posts_filtered(
+        &self,
+        schedule: &PublishedSchedule,
+        limit: i64,
+        official_only: bool,
+    ) -> Result<Vec<Post>, Error> {
         let extracted_at = schedule.extracted_at;
         let rows = self
             .lease()
             .await?
             .query(
                 &PENDING_POSTS,
-                &[&schedule.poster_id, &extracted_at, &list_limit(limit)],
+                &[
+                    &schedule.poster_id,
+                    &extracted_at,
+                    &list_limit(limit),
+                    &official_only,
+                    &super::OFFICIAL_POST_HEAD,
+                ],
             )
             .await
             .map_err(db("list pending schedule poster posts"))?;

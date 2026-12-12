@@ -112,6 +112,8 @@ enum PostOutcome {
 #[derive(Default)]
 pub(super) struct ChangesLoop {
     collected: HashMap<String, CollectMark>,
+    incomplete: bool,
+    collection_attempted: bool,
     judging: HashMap<JudgeKey, OffsetDateTime>,
     matches: HashMap<MatchKey, MatchEntry>,
     mentions: HashMap<String, HashMap<i64, Post>>,
@@ -122,6 +124,12 @@ pub(super) struct ChangesLoop {
 struct Scope<'a> {
     target: &'a Target,
     today: Date,
+}
+
+struct PostBatch {
+    schedule: PublishedSchedule,
+    pending: VecDeque<Post>,
+    complete: bool,
 }
 
 struct Work<'a> {
@@ -151,6 +159,8 @@ fn posted_after(post: &Post, than: &Post) -> bool {
 impl Shared {
     pub(super) async fn detect_changes(&self, state: &mut ChangesLoop) -> Result<(), Failure> {
         let now = self.now();
+        state.incomplete = false;
+        state.collection_attempted = false;
         state.drop_mentions_before(ago(now, LOOKBACK));
         let (mut errors, paused) = self.detect_targets(state, posted_date(now)).await;
         if let Err(error) = self
@@ -167,7 +177,11 @@ impl Shared {
         };
         self.metrics.cycle(result);
         if result == CycleResult::Completed {
-            self.metrics.completed_at(self.now().unix_timestamp());
+            let completed = self.now().unix_timestamp();
+            self.metrics.completed_at(completed);
+            if state.collection_attempted && !state.incomplete {
+                self.metrics.collection_completed_at(completed);
+            }
         }
         Failure::join(errors).map_or(Ok(()), Err)
     }
@@ -215,10 +229,11 @@ impl Shared {
             );
             return Ok(());
         }
-        self.store_posts(state, target, &schedule).await?;
+        state.collection_attempted = true;
+        let complete = self.store_posts(state, target, &schedule).await?;
+        state.incomplete |= !complete;
         let pending = self
-            .store
-            .pending_posts(&schedule, CHANGE_BATCH)
+            .pending_change_posts(&schedule, complete)
             .await
             .map_err(|e| Stopped::store("load pending schedule poster posts", e))?;
         state.judging.retain(|key, _| {
@@ -234,39 +249,56 @@ impl Shared {
                         && MatchKey::new(target, &schedule, post) == *key
                 })
         });
-        self.process_posts(state, scope, (schedule, pending.into()))
-            .await
+        let batch = PostBatch {
+            schedule,
+            pending: pending.into(),
+            complete,
+        };
+        self.process_posts(state, scope, batch).await
+    }
+
+    async fn pending_change_posts(
+        &self,
+        schedule: &PublishedSchedule,
+        complete: bool,
+    ) -> Result<Vec<Post>, crate::scheduleposter::Error> {
+        if complete {
+            self.store.pending_posts(schedule, CHANGE_BATCH).await
+        } else {
+            self.store
+                .pending_official_posts(schedule, CHANGE_BATCH)
+                .await
+        }
     }
 
     async fn process_posts(
         &self,
         state: &mut ChangesLoop,
         scope: Scope<'_>,
-        (mut schedule, mut pending): (PublishedSchedule, VecDeque<Post>),
+        mut batch: PostBatch,
     ) -> Result<(), Stopped> {
         let target = scope.target;
-        let mut handled = 0;
-        while handled < CHANGE_BATCH
-            && let Some(mut post) = pending.pop_front()
-        {
-            handled += 1;
+        for _ in 0..CHANGE_BATCH {
+            let Some(mut post) = batch.pending.pop_front() else {
+                break;
+            };
             let outcome = self
-                .prepare_post(state, (target, &schedule), &mut post)
+                .prepare_post(state, (target, &batch.schedule), &mut post)
                 .await
                 .map_err(|e| Stopped::model(PAUSE_DECISION, e))?;
             match outcome {
                 PostOutcome::Stop => return Ok(()),
                 PostOutcome::Next => continue,
-                PostOutcome::Match if schedule.rows_pending => continue,
+                PostOutcome::Match if batch.schedule.rows_pending => continue,
                 PostOutcome::Match => {}
             }
-            let Some(current) = self.current_schedule(scope, &schedule).await? else {
+            let Some(current) = self.current_schedule(scope, &batch.schedule).await? else {
                 return Ok(());
             };
-            schedule = current;
+            batch.schedule = current;
             let case = Case {
                 target,
-                schedule: &schedule,
+                schedule: &batch.schedule,
                 post: &post,
             };
             let (recorded, applied) = self
@@ -278,11 +310,10 @@ impl Shared {
             }
             if applied {
                 let reloaded = self
-                    .store
-                    .pending_posts(&schedule, CHANGE_BATCH)
+                    .pending_change_posts(&batch.schedule, batch.complete)
                     .await
                     .map_err(|e| Stopped::store("reload pending schedule poster posts", e))?;
-                pending = reloaded
+                batch.pending = reloaded
                     .into_iter()
                     .filter(|next| posted_after(next, &post))
                     .collect();

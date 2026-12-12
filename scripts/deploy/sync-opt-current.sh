@@ -63,7 +63,7 @@ host_assets=(
   "scripts/systemd/admin-dashboard-ingress-firewall.service|/etc/systemd/system/admin-dashboard-ingress-firewall.service|644"
   "scripts/systemd/admin-dashboard-ingress.nft|/etc/nftables.d/admin-dashboard-ingress.nft|644"
 )
-for lib in admin-bind public-bind-mounts postgres-capacity compose-env postgres-endpoint collector-slots; do
+for lib in admin-bind public-bind-mounts postgres-capacity compose-env postgres-endpoint collector-slots nginx-image; do
   host_assets+=("scripts/deploy/lib/$lib.sh|$LIBEXEC_DIR/lib/$lib.sh|644")
 done
 host_assets+=("scripts/deploy/lib/collector-slots.tsv|$LIBEXEC_DIR/lib/collector-slots.tsv|644")

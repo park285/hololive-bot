@@ -12,7 +12,14 @@ test("textOf reads YouTube.js Text-like objects", () => {
 test("parseShortNumber matches the Go scraper compact counts", () => {
   assert.equal(parseShortNumber("1.2K"), 1200);
   assert.equal(parseShortNumber("7"), 7);
-  assert.equal(parseShortNumber(""), 0);
+  assert.equal(parseShortNumber("0"), 0);
+  assert.equal(parseShortNumber("No"), 0);
+  for (const [value, expected] of [["1.001K", 1001], ["1.2만", 12000], ["1.2万", 12000], ["1.2K likes", 1200], ["3.4M", 3400000], ["2B", 2000000000], ["1,234", 1234]]) {
+    assert.equal(parseShortNumber(value), expected);
+  }
+  for (const value of ["", "unknown", "1,2 K", "1.2W", "1.2K junk", "-1", "9007199254740992"]) {
+    assert.throws(() => parseShortNumber(value), { code: "parser_drift" });
+  }
 });
 
 test("thumbnailsOf keeps https urls", () => {
@@ -64,6 +71,8 @@ test("mapPost copies BackstagePost fields into the Go CommunityPost wire shape",
 test("mapPost reads attached video ids", () => {
   const mapped = mapPost({
     id: "post-2",
+    vote_count: "0",
+    action_buttons: { reply_button: { text: "0" } },
     author: { id: "UC_TEST", name: "Author", thumbnails: [] },
     content: "clip",
     published: "now",
@@ -74,4 +83,13 @@ test("mapPost reads attached video ids", () => {
 
 test("mapPost drops posts without ids", () => {
   assert.equal(mapPost({ content: "no id" }), null);
+});
+
+test("mapPost keeps omitted count defaults and rejects an unrecognized supplied display", () => {
+  const absent = mapPost({ id: "absent-counts" });
+  assert.equal(absent.likeCount, 0);
+  assert.equal(absent.commentCount, 0);
+  assert.throws(() => mapPost({ id: "unknown-likes", vote_count: "1.2W" }), { code: "parser_drift" });
+  assert.throws(() => mapPost({ id: "empty-likes", vote_count: "" }), { code: "parser_drift" });
+  assert.throws(() => mapPost({ id: "unknown-comments", action_buttons: { reply_button: { text: "many" } } }), { code: "parser_drift" });
 });

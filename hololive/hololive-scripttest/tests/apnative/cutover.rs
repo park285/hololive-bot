@@ -61,6 +61,7 @@ impl CutoverEnv {
             &helper,
             [
                 preamble.as_str(),
+                &format!("slot_root=\"{}\"\n", h.temp_dir().display()),
                 &source_line("scripts/deploy/lib/ap-host-native-cutover.sh"),
             ]
             .concat(),
@@ -706,4 +707,34 @@ fn recovery_guard_claim_and_release() {
     ] {
         require_guard_survives_release(&h, &e, kind, mutate);
     }
+}
+
+#[test]
+fn native_slot_lock_excludes_cleanup_and_does_not_escape_into_the_worker() {
+    let h = Harness::new();
+    let e = CutoverEnv::new(&h);
+    let script = [GUARD_SUDO, r#"
+native_cutover_claim release
+probe_locked() {
+python3 -I -B -c 'import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(0)
+sys.exit(1)' "$slot_root"
+}
+probe_locked
+native_cutover_run fd-test bash -c 'test ! -e "/proc/$$/fd/$1"' sh "$native_slot_lock_fd"
+probe_locked
+native_cutover_release_guard
+python3 -I -B -c 'import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY); fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$slot_root"
+exec {cleaner_fd}<"$slot_root"
+python3 -I -B -c 'import fcntl; fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)' 3<&"$cleaner_fd"
+if native_cutover_claim release; then exit 1; fi
+test ! -e "$native_recovery_dir"
+exec {cleaner_fd}<&-
+"#].concat();
+    let r = h.bash(&Cmd::new(script).arg(&e.helper));
+    succeeds("shared native slot lock", &r);
 }

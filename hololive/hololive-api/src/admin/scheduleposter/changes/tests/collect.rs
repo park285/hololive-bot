@@ -138,3 +138,246 @@ async fn an_old_thread_head_does_not_end_collection_before_later_pages() {
     assert_eq!(fx.texts(BODIES).await, ["水曜の告知", "火曜の変更"]);
     assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 2);
 }
+
+#[tokio::test]
+async fn page_limit_preserves_posts_without_advancing_the_completed_range_or_judging_them() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let pages = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&pages);
+    let fx = Pipeline::new(true, move |seen| {
+        if !seen.path().starts_with("/api.fxtwitter.com/") { return Reply::json(503, ""); }
+        let page = count.fetch_add(1, Ordering::SeqCst) + 1;
+        Reply::json(200, json!({"results": [status(500 + u64::try_from(page).expect("page index"), 1_794_279_600, "変更")], "cursor": {"bottom": format!("page-{page}")}}).to_string())
+    }).await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("partial cycle");
+    assert_eq!(pages.load(Ordering::SeqCst), 20);
+    assert_eq!(fx.texts(BODIES).await.len(), 20);
+    assert!(state.collected.is_empty());
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 0);
+    let metrics = fx.metrics();
+    assert!(
+        metrics.contains("hololive_schedule_poster_collection_total{result=\"max_pages\"} 1"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("hololive_schedule_poster_collection_last_completed_timestamp_seconds 0"),
+        "{metrics}"
+    );
+}
+
+#[tokio::test]
+async fn a_terminal_twentieth_page_advances_the_collection_mark() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = AtomicUsize::new(0);
+    let fx = Pipeline::new(true, move |seen| {
+        if !seen.path().starts_with("/api.fxtwitter.com/") {
+            return Reply::json(503, "");
+        }
+        let page = calls.fetch_add(1, Ordering::SeqCst) + 1;
+        let cursor = if page == 20 {
+            String::new()
+        } else {
+            format!("page-{page}")
+        };
+        let item = status(
+            u64::try_from(page).expect("page number"),
+            1_794_279_600,
+            " ",
+        );
+        Reply::json(
+            200,
+            json!({"results": [item], "cursor": {"bottom": cursor}}).to_string(),
+        )
+    })
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("completed cycle");
+    assert_eq!(fx.server.requests("/statuses").len(), 20);
+    assert_eq!(state.collected.len(), 1);
+    let metrics = fx.metrics();
+    assert!(metrics.contains("hololive_schedule_poster_collection_total{result=\"completed\"} 1"));
+    let completed = metrics
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix(
+                "hololive_schedule_poster_collection_last_completed_timestamp_seconds ",
+            )
+        })
+        .expect("completion time")
+        .parse::<f64>()
+        .expect("numeric timestamp");
+    assert_eq!(completed.to_bits(), 1_794_398_400_f64.to_bits());
+}
+
+#[tokio::test]
+async fn cursor_loops_and_midstream_source_errors_preserve_the_validated_prefix() {
+    Box::pin(incomplete_prefix(false, 2, "cursor_loop")).await;
+    Box::pin(incomplete_prefix(true, 1, "source_error")).await;
+}
+
+async fn incomplete_prefix(fail: bool, expected_count: usize, expected_result: &str) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let pages = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&pages);
+    let fx = Pipeline::new(true, move |seen| incomplete_page(seen, &count, fail)).await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("partial cycle");
+    assert_eq!(pages.load(Ordering::SeqCst), 2);
+    assert_eq!(fx.texts(BODIES).await.len(), expected_count);
+    require_incomplete_metrics(&fx, &state, expected_result);
+}
+
+fn incomplete_page(
+    seen: &crate::admin::scheduleposter::tests::server::Seen,
+    count: &std::sync::atomic::AtomicUsize,
+    fail: bool,
+) -> Reply {
+    use std::sync::atomic::Ordering;
+    if !seen.path().starts_with("/api.fxtwitter.com/") {
+        return Reply::json(503, "");
+    }
+    let page = count.fetch_add(1, Ordering::SeqCst) + 1;
+    if fail && page == 2 {
+        return Reply::json(503, "");
+    }
+    Reply::json(200, json!({"results": [status(600 + u64::try_from(page).expect("page index"), 1_794_279_600, "変更")], "cursor": {"bottom": "same-cursor"}}).to_string())
+}
+
+#[tokio::test]
+async fn validated_x_prefix_survives_official_and_enrichment_query_failures() {
+    Box::pin(prefix_after_dependency_failure(false)).await;
+    Box::pin(prefix_after_dependency_failure(true)).await;
+}
+
+async fn prefix_after_dependency_failure(linked: bool) {
+    use std::sync::atomic::Ordering;
+    let text = if linked {
+        "配信 https://youtu.be/abcdefghijk"
+    } else {
+        "配信"
+    };
+    let (fx, pages) = dependency_failure_fixture(text).await;
+    let mut state = ChangesLoop::default();
+    assert!(fx.shared.detect_changes(&mut state).await.is_err());
+    assert_saved_prefix(&fx, text).await;
+    assert_eq!(pages.load(Ordering::SeqCst), 2);
+    require_incomplete_metrics(&fx, &state, "source_error");
+}
+
+fn require_incomplete_metrics(fx: &Pipeline, state: &ChangesLoop, result: &str) {
+    assert!(state.collected.is_empty());
+    assert!(fx.metrics().contains(&format!(
+        "hololive_schedule_poster_collection_total{{result=\"{result}\"}} 1"
+    )));
+    assert!(
+        fx.metrics()
+            .contains("hololive_schedule_poster_collection_last_completed_timestamp_seconds 0")
+    );
+}
+
+async fn assert_saved_prefix(fx: &Pipeline, text: &str) {
+    assert_eq!(fx.texts(BODIES).await, [text]);
+    assert_eq!(
+        fx.texts("SELECT status FROM schedule_poster_posts").await,
+        ["unjudged"]
+    );
+}
+
+async fn dependency_failure_fixture(
+    text: &str,
+) -> (Pipeline, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use hololive_shared::postgres::{Querier, Statement};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let first =
+        json!({"results": [status(801, 1_794_279_600, text)], "cursor": {"bottom": "next-page"}})
+            .to_string();
+    let pages = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&pages);
+    let fx = Pipeline::new(true, move |seen| {
+        if seen.path().starts_with("/api.fxtwitter.com/")
+            && count.fetch_add(1, Ordering::SeqCst) == 0
+        {
+            Reply::json(200, first.as_str())
+        } else {
+            Reply::json(503, "")
+        }
+    })
+    .await;
+    fx.publish_rows().await;
+    fx.db
+        .pool()
+        .acquire()
+        .await
+        .expect("admin")
+        .execute(
+            &Statement::asset("REVOKE SELECT ON youtube_schedule_items FROM hololive_runtime"),
+            &[],
+        )
+        .await
+        .expect("fail independent official dependency");
+    (fx, pages)
+}
+
+#[tokio::test]
+async fn reply_timestamps_keep_the_twenty_page_walk_open_until_the_floor() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let calls = AtomicUsize::new(0);
+    let fx = Pipeline::new(false, move |seen| {
+        if !seen.path().starts_with("/api.fxtwitter.com/") {
+            return Reply::json(503, "");
+        }
+        assert!(seen.uri.contains("?with_replies=1"));
+        let page = calls.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut reply = status(302, 1_794_369_600, "水曜の追記");
+        reply["replying_to"] = json!({"status": "301"});
+        let head = status(301, 1_794_193_200, "週間スケジュール");
+        let results = if page == 20 {
+            reply["created_timestamp"] = json!(1_794_000_000);
+            vec![status(304, 1_794_300_000, "火曜の変更"), reply]
+        } else if page == 1 {
+            vec![status(303, 1_794_366_000, "水曜の告知"), head, reply]
+        } else {
+            vec![head, reply]
+        };
+        Reply::json(
+            200,
+            json!({"results": results, "cursor": {"bottom": format!("page-{page}")}}).to_string(),
+        )
+    })
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("complete range");
+    assert_eq!(fx.server.requests("/statuses").len(), 20);
+    assert_eq!(fx.texts(BODIES).await, ["水曜の告知", "火曜の変更"]);
+    assert_eq!(state.collected.len(), 1);
+    assert!(
+        fx.metrics()
+            .contains("hololive_schedule_poster_collection_total{result=\"completed\"} 1")
+    );
+    assert!(
+        !fx.metrics()
+            .contains("hololive_schedule_poster_collection_last_completed_timestamp_seconds 0")
+    );
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 0);
+}

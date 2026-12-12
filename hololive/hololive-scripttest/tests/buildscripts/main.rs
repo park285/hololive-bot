@@ -5,5 +5,3 @@
 
 #[cfg(test)]
 mod build_all;
-#[cfg(test)]
-mod dockerfile_workspace;

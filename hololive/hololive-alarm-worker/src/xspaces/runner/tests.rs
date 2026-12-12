@@ -169,6 +169,95 @@ async fn a_start_publishes_once_with_its_first_title() {
     assert_eq!(fixture.count(&COLLISIONS).await, 0);
 }
 
+#[test]
+fn future_tolerance_is_inclusive_at_sixty_seconds() {
+    let observed_at = OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("timestamp");
+    let target = Target {
+        user_id: "123".to_owned(),
+        channel_id: channel(),
+    };
+    for (seconds, expected) in [
+        (59, true),
+        (60, true),
+        (61, false),
+        (-900, true),
+        (-901, false),
+    ] {
+        let started_at =
+            Timestamp::new(observed_at + Duration::seconds(seconds)).expect("timestamp");
+        let space = target.space("1space".to_owned(), "Title".to_owned(), started_at);
+        assert_eq!(
+            super::fresh(&space, observed_at, super::FRESH_PAST),
+            expected,
+            "{seconds}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_space_seen_late_during_candidate_collection_is_not_lost() {
+    let (fixture, now) = short_space_fixture().await;
+    observe_short_space(&fixture, now).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_space_seen_late_during_active_collection_is_not_lost() {
+    let (fixture, now) = short_space_fixture().await;
+    fixture
+        .runner
+        .run_once(now - CYCLE)
+        .await
+        .expect("promote only");
+    assert_eq!(fixture.count(&DELIVERIES).await, 0);
+    observe_short_space(&fixture, now).await;
+}
+
+async fn short_space_fixture() -> (Fixture, OffsetDateTime) {
+    let now = OffsetDateTime::now_utc();
+    let fixture = Fixture::new(now + Duration::seconds(70)).await;
+    fixture.submit(&cookies('a', 'b'), 0).await;
+    (fixture, now)
+}
+
+async fn observe_short_space(fixture: &Fixture, now: OffsetDateTime) {
+    let calls = fixture.collector().calls();
+    let poll = super::PollTime {
+        started_at: now,
+        timer: std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(80))
+            .expect("poll started earlier"),
+    };
+    fixture
+        .runner
+        .run_poll(poll)
+        .await
+        .expect("slow observation");
+    fixture
+        .collector()
+        .observations
+        .lock()
+        .expect("observations")
+        .clear();
+    verify_next_poll(fixture, now, calls).await;
+    assert_eq!(fixture.count(&X_SPACE_EVENTS).await, 1);
+    assert_eq!(fixture.count(&DELIVERIES).await, 2);
+}
+
+async fn verify_next_poll(fixture: &Fixture, now: OffsetDateTime, calls: usize) {
+    fixture
+        .runner
+        .run_once(now + Duration::seconds(119))
+        .await
+        .expect("not due");
+    assert_eq!(fixture.collector().calls(), calls + 1);
+    fixture
+        .runner
+        .run_once(now + Duration::seconds(120))
+        .await
+        .expect("after space ended");
+    assert_eq!(fixture.collector().calls(), calls + 2);
+}
+
 async fn cycle(
     fixture: &Fixture,
     now: &mut OffsetDateTime,

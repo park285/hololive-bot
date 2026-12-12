@@ -13,7 +13,7 @@ const TRANSLATED: &str = r#"{"rows":[{"index":1,"title_ko":"라덴의 방","with
 const POSTS: &str = "SELECT channel_id || '|' || status || '|' || body FROM schedule_poster_posts ORDER BY posted_at, post_id";
 const ENTRY: &str = "Post by the hololive official schedule about a stream this streamer joins: https://www.youtube.com/watch?v=vRadenRoom1\n\nOfficial schedule entry (this streamer is a guest):\nStart: 2026-11-13 21:00 JST\nTitle: らでんの部屋\nChannel: 儒烏風亭らでん\nWith: 儒烏風亭らでん";
 
-fn routed(seen: &Seen) -> Reply {
+pub(super) fn routed(seen: &Seen) -> Reply {
     let path = seen.path();
     if path.starts_with("/api.fxtwitter.com/") {
         Reply::json(200, EMPTY_PAGE)
@@ -40,9 +40,14 @@ async fn run(fx: &Pipeline, sql: &'static str) {
 
 async fn listed() -> Pipeline {
     let fx = Pipeline::new(true, routed).await;
+    install_sources(&fx).await;
+    fx
+}
+
+pub(super) async fn install_sources(fx: &Pipeline) {
     fx.publish_rows().await;
     run(
-        &fx,
+        fx,
         "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
          ('g1', 'hololive_official', 'o1', 'vRadenRoom1', '', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{宙科そぴあ}'), \
          ('g2', 'hololive_official', 'o2', 'vMikoGuest1', '', 'みこの部屋', '2026-11-13T13:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{さくらみこ}'), \
@@ -53,13 +58,12 @@ async fn listed() -> Pipeline {
     )
     .await;
     run(
-        &fx,
+        fx,
         "INSERT INTO youtube_live_sessions (video_id, channel_id, status, scheduled_start_time, lifecycle_origin) VALUES \
          ('vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'UPCOMING', '2026-11-13T12:00:00Z', 'observed'), \
          ('vSophiaHost', 'UCROQtXcp2loQEmvpe5rhJzQ', 'UPCOMING', '2026-11-14T12:00:00Z', 'observed')",
     )
     .await;
-    fx
 }
 
 #[tokio::test]

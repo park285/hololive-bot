@@ -11,7 +11,7 @@ use super::sync_fixture::{
     podman_chown, put, remove_all, rename, same_file,
 };
 
-const DEFAULT_VALKEY_IMAGE: &str = "docker.io/valkey/valkey:9.2.1-alpine3.24";
+const DEFAULT_VALKEY_IMAGE: &str = "docker.io/valkey/valkey:9.2.2-alpine3.25";
 const PINNED_VALKEY_IMAGE: &str = "localhost/iris-stack-valkey:pinned";
 const STALE_START: &str =
     "installed Valkey start checks differ from the checkout; run a full sync first";
@@ -23,6 +23,7 @@ const INSTALLED_LIBS: &[&str] = &[
     "admin-bind.sh",
     "public-bind-mounts.sh",
     "postgres-capacity.sh",
+    "nginx-image.sh",
     "compose-env.sh",
     "postgres-endpoint.sh",
     "collector-slots.sh",

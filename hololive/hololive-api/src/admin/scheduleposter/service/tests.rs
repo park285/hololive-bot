@@ -72,6 +72,61 @@ async fn collect_stores_only_recent_own_poster_originals() {
 }
 
 #[tokio::test]
+async fn target_collection_keeps_candidates_and_distinguishes_the_last_page_from_a_cutoff() {
+    Box::pin(assert_pages(
+        &["1", "2", "3", "4", "5", "6", "7", "8", "9", ""],
+        10,
+        None,
+    ))
+    .await;
+    Box::pin(assert_pages(
+        &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+        10,
+        Some("max_pages"),
+    ))
+    .await;
+    Box::pin(assert_pages(&["1", "1"], 2, Some("cursor_loop"))).await;
+    Box::pin(assert_pages(&["1"], 2, Some(SOPHIA_USER))).await;
+}
+
+async fn assert_pages(
+    cursors: &'static [&'static str],
+    requests: usize,
+    expected_error: Option<&str>,
+) {
+    let fx = Pipeline::new(false, move |seen| {
+        let index = cursor(&seen.uri).parse::<usize>().unwrap_or_default();
+        let Some(bottom) = cursors.get(index) else {
+            return Reply::json(503, "");
+        };
+        let id = POSTER_ID + i64::try_from(index).expect("small index");
+        let page = serde_json::json!({
+            "results": [{
+                "id": id.to_string(), "text": "Weekly schedule", "created_timestamp": 1_794_231_008,
+                "author": {"id": SOPHIA_USER},
+                "media": {"photos": [{"type": "photo", "url": "https://pbs.twimg.com/media/weekly.jpg"}]}
+            }],
+            "cursor": {"bottom": bottom}
+        });
+        Reply::json(200, page.to_string())
+    }).await;
+    let result = fx.shared.collect().await;
+    if let Some(reason) = expected_error {
+        let error = hololive_shared::failure::render(&result.expect_err("incomplete pages"));
+        assert!(error.contains(reason), "{error}");
+    } else {
+        result.expect("complete at the limit");
+    }
+    assert_eq!(fx.server.requests("/statuses").len(), requests);
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters")
+            .await
+            .len(),
+        cursors.len()
+    );
+}
+
+#[tokio::test]
 async fn collect_reports_a_failing_page_and_keeps_going() {
     let fx = Pipeline::new(false, |_| Reply::json(503, "")).await;
     let error = fx.shared.collect().await.expect_err("page fails");

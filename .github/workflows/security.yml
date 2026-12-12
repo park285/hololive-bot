@@ -27,6 +27,7 @@ jobs:
     outputs:
       rust: ${{ steps.detect.outputs.rust }}
       npm: ${{ steps.detect.outputs.npm }}
+      inventory: ${{ steps.detect.outputs.inventory }}
     steps:
       - name: Checkout hololive-bot
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -44,8 +45,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           emit_all() {
-            echo "rust=true" >> "${GITHUB_OUTPUT}"
-            echo "npm=true" >> "${GITHUB_OUTPUT}"
+            printf '%s\n' rust=true npm=true inventory=true >> "${GITHUB_OUTPUT}"
             exit 0
           }
           if [[ "${EVENT_NAME}" == "schedule" || "${EVENT_NAME}" == "workflow_dispatch" ]]; then
@@ -55,9 +55,13 @@ jobs:
           if [[ -z "${base_ref}" || "${base_ref}" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
             emit_all
           fi
-          mapfile -t changed < <(git diff --name-only "${base_ref}...${HEAD_SHA}")
+          paths=$(mktemp)
+          trap 'rm -f -- "$paths"' EXIT
+          git diff --no-ext-diff --no-renames --name-only -z "$base_ref" "$HEAD_SHA" -- > "$paths"
+          mapfile -d '' -t changed < "$paths"
           rust=false
           npm=false
+          inventory=false
           for path in "${changed[@]}"; do
             if [[ "${path}" == .github/workflows/security.yml ]]; then
               emit_all
@@ -68,13 +72,17 @@ jobs:
                 ;;
             esac
             case "${path}" in
-              */package.json|*/package-lock.json|deploy/quadlet/*|scripts/ci/final-image-scan-manifest.txt|scripts/ci/check-recurring-security-scan-contract.sh|scripts/ci/run-npm-audit.sh)
+              package.json|package-lock.json|*/package.json|*/package-lock.json|scripts/ci/run-npm-audit.sh)
                 npm=true
                 ;;
             esac
+            case "${path}" in
+              deploy/quadlet/*|scripts/ci/final-image-scan-manifest.txt|scripts/ci/check-recurring-security-scan-contract.sh)
+                inventory=true
+                ;;
+            esac
           done
-          echo "rust=${rust}" >> "${GITHUB_OUTPUT}"
-          echo "npm=${npm}" >> "${GITHUB_OUTPUT}"
+          printf '%s\n' "rust=${rust}" "npm=${npm}" "inventory=${inventory}" >> "${GITHUB_OUTPUT}"
 
   rust-dependency-security:
     needs: [changes]
@@ -149,7 +157,7 @@ jobs:
 
   npm-security:
     needs: [changes]
-    if: ${{ needs.changes.outputs.npm == 'true' }}
+    if: ${{ needs.changes.outputs.npm == 'true' || needs.changes.outputs.inventory == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -162,15 +170,15 @@ jobs:
           persist-credentials: false
 
       - name: Validate final image inventory on main
-        if: github.event_name == 'push'
+        if: ${{ github.event_name == 'push' && needs.changes.outputs.inventory == 'true' }}
         run: bash scripts/ci/check-recurring-security-scan-contract.sh
 
       - name: Setup Node.js
-        if: ${{ !cancelled() && steps.repo.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.repo.outcome == 'success' && needs.changes.outputs.npm == 'true' }}
         id: node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.14.0"
+          node-version: "26.15.0"
           cache: npm
           cache-dependency-path: hololive-bot/**/package-lock.json
 

@@ -23,6 +23,7 @@ native_cutover_unknown 2>/dev/null
 touch "$window/blocked"
 rm "live-$po_service"; touch "down-$po_service" "failed-$po_service" "down-$po_socket" "failed-$po_socket"
 failed="$native_claim_nonce"; native_claim_nonce=""
+native_release_slot_lock
 printf '%s\n' 2147483646 | tee "$native_recovery_dir/owner-pid" "$native_recovery_dir/worker-pid" >/dev/null
 : > issuer.journal
 po_verify_units() { [[ "$1" == "$release_dir" ]]; }

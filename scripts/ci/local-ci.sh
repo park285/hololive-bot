@@ -23,7 +23,6 @@ check_scripttest_crate() {
     if (( ${#SCRIPTTEST_PACKAGES[@]} == 0 )); then
         return 0
     fi
-    run_step "cargo fmt --check: hololive-scripttest" cargo fmt -p hololive-scripttest -- --check
     run_step "clippy: hololive-scripttest" bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . --package hololive-scripttest
 }
 
@@ -35,8 +34,10 @@ run_local_ci() {
     run_step "Architecture gates" ./scripts/architecture/ci-boundary-gate.sh
     if [[ "${run_rust}" == true ]]; then
         run_step "Rust workspace gate" bash scripts/ci/rust-gate.sh
+        if [[ -n "${RUST_GATE_PACKAGES:-}" && "${RUST_GATE_PACKAGES}" != all ]]; then
+            check_scripttest_crate
+        fi
     fi
-    check_scripttest_crate
     if [[ "${run_collector_js}" == true ]]; then
         run_step "collector YouTube.js dependencies" bash scripts/ci/public-pr-collector-helper-install.sh
     fi

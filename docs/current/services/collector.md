@@ -220,3 +220,5 @@ API는 Holodex profile 계약을 수용하지 않습니다. Migration 031은 원
 031은 추가 trigger만 설치하며 이전 스키마를 제거하지 않습니다. 되돌릴 때도 migration은 취소하지 않고,
 직전 image/profile pair가 Holodex profile을 발행하지 않는지 확인한 뒤 owning rollback helper의 검사·승인 절차를 따릅니다.
 퇴역 profile을 다시 발행하는 image는 사용할 수 없으며 fix-forward합니다.
+
+커뮤니티 좋아요·댓글 표시는 영문 K·M·B, 만·万, 억·億과 정수 쉼표 묶음을 문자열 전체로 해석합니다. `likes`·`comments` 접미어도 허용하고 소수 자릿수를 문자열로 이동해 `1.001K`를 1001로 보존합니다. 표시값이 있는데 비었거나 지원하지 않는 단위·본문이 붙으면 `parser_drift/DATA_CONTRACT`로 거절합니다. 원천 필드 자체가 없는 경우의 기존 정수 0 기본값과 wire 형식은 유지합니다.

@@ -38,6 +38,7 @@ struct LoadedNotice {
     schedule: PublishedSchedule,
     template: Template,
     changed_posts: Vec<i64>,
+    revisions: serde_json::Value,
 }
 
 enum NoticeLoad {
@@ -109,7 +110,11 @@ where
         };
         let room_count = i32::try_from(rooms.len()).unwrap_or(i32::MAX);
         self.notices
-            .settle_notice(notice, Settlement::sent(room_count, !diverged))
+            .settle_notice(
+                notice,
+                Settlement::sent(room_count, !diverged)
+                    .rendered(&loaded.schedule, &loaded.revisions),
+            )
             .await?;
         tracing::info!(
             notice_id = notice.id,
@@ -123,38 +128,34 @@ where
     }
 
     async fn load(&self, notice: &Notice, member: &Member) -> Result<NoticeLoad, HandlerError> {
-        let changed_posts = match notice.kind {
-            NoticeKind::Published => Vec::new(),
-            NoticeKind::Changed => {
-                let posts = self.notices.notice_change_posts(notice).await?;
-                let Some(post_id) = notice.post_id else {
-                    self.skip(notice, "post_not_applied").await?;
-                    return Ok(NoticeLoad::Skipped);
-                };
-                if !posts.contains(&post_id) {
-                    self.skip(notice, "post_not_applied").await?;
-                    return Ok(NoticeLoad::Skipped);
-                }
-                posts
-            }
-        };
         let request = CardRequest {
             member_id: member.id,
             channel_id: notice.channel_id.clone(),
             on: jst_day(notice.created_at),
         };
-        let Some(card) = self
-            .notices
-            .member_poster_rows(notice.poster_id, &request)
-            .await?
-        else {
+        let Some(loaded) = self.notices.notice_card(notice, &request).await? else {
             self.skip(notice, "poster_unavailable").await?;
             return Ok(NoticeLoad::Skipped);
         };
+        let changed_posts = match notice.kind {
+            NoticeKind::Published => Vec::new(),
+            NoticeKind::Changed => {
+                if !notice
+                    .post_id
+                    .is_some_and(|id| loaded.changed_posts.contains(&id))
+                {
+                    self.skip(notice, "post_not_applied").await?;
+                    return Ok(NoticeLoad::Skipped);
+                }
+                loaded.changed_posts
+            }
+        };
+        let card = loaded.card;
         Ok(NoticeLoad::Ready(LoadedNotice {
             schedule: card.schedule,
             template: card.template,
             changed_posts,
+            revisions: loaded.revisions,
         }))
     }
 

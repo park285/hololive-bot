@@ -11,7 +11,7 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-image=docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+image=docker.io/library/postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
 lineage_fixture="$root/hololive/hololive-dbtest/testdata/epoch4-lineage.sql.gz"
 fixture_started='2026-12-09 00:34:20.224708+00'
 mkdir "$sock"

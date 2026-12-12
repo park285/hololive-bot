@@ -6,6 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
 cd "${REPO_ROOT}"
 . "${REPO_ROOT}/scripts/deploy/lib/source-revision.sh"
+. "${REPO_ROOT}/scripts/deploy/lib/nginx-image.sh"
 
 read_version() {
     local file="$1/VERSION"
@@ -29,13 +30,13 @@ declare -A IMAGE_BY_SERVICE=(
     [collector]=localhost/hololive-collector:prod
     [youtube-po-c]=localhost/hololive-youtube-po-sandbox:prod
     [holo-postgres]=docker.io/library/postgres:19.0-alpine
-    [valkey-cache]=docker.io/valkey/valkey:9.2.1-alpine3.24
-    [admin-dashboard-ingress]=docker.io/library/nginx:1.31.10-alpine-slim
+    [valkey-cache]=docker.io/valkey/valkey:9.2.2-alpine3.25
+    [admin-dashboard-ingress]=docker.io/library/nginx:1.31.11-alpine-slim
 )
 declare -A UPSTREAM_BY_SERVICE=(
-    [holo-postgres]=docker.io/library/postgres@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
-    [valkey-cache]=docker.io/valkey/valkey@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
-    [admin-dashboard-ingress]=docker.io/library/nginx@sha256:c293b28729906d97fa5302fce3bd79bd27a3ea9a5d9604e21c6ff0ebf14549fc
+    [holo-postgres]=docker.io/library/postgres@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+    [valkey-cache]=docker.io/valkey/valkey@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    [admin-dashboard-ingress]=docker.io/library/nginx@sha256:4914b6d4001f5e5b0543ff428395c5ed68f636cd0316559d5f510bc2ec07f8ca
 )
 declare -A DOCKERFILE_BY_SERVICE=(
     [hololive-api]=hololive/hololive-api/Dockerfile
@@ -190,6 +191,10 @@ build_service() {
     if [[ -n "${upstream}" ]]; then
         local id
         id="$(podman pull --quiet "${platform_args[@]}" "${upstream}")"
+        if [[ "$service" == admin-dashboard-ingress ]]; then
+            local expected="${image##*:}"
+            verify_nginx_image_version "$id" "${expected%%-*}" "${platform_args[@]}"
+        fi
         echo "[PULL] ${service} ${image} (${upstream}) -> sha256:${id}"
         return
     fi

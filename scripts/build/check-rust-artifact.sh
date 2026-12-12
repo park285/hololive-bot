@@ -11,9 +11,10 @@ if [ "${CI_PYTHON_RUNTIME_ROOT:-}" != "${repo_root}" ] || [ ! -f "${CI_PYTHON_BI
   echo "python-runtime: selected interpreter does not belong to this repository" >&2
   exit 1
 fi
+selected_python_version=$("${repo_root}/scripts/ci/python-runner.sh" --print-version)
 actual_python_version=$("${CI_PYTHON_BIN}" -I -S -c 'import platform; print(platform.python_version())')
-if [ "${actual_python_version}" != "3.15.2" ]; then
-  echo "python-runtime: expected Python 3.15.2, got ${actual_python_version:-unknown}" >&2
+if [ "${actual_python_version}" != "${selected_python_version}" ]; then
+  echo "python-runtime: expected Python ${selected_python_version}, got ${actual_python_version:-unknown}" >&2
   exit 1
 fi
 export CI_PYTHON_BIN CI_PYTHON_RUNTIME_ROOT

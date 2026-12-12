@@ -299,6 +299,12 @@ impl SchedulePosterReader for scheduleposter::Store {
 }
 
 pub trait ScheduleNoticeRepo: Send + Sync {
+    fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send;
+
     fn claim_notice(
         &self,
         lease: Duration,
@@ -323,6 +329,15 @@ pub trait ScheduleNoticeRepo: Send + Sync {
 }
 
 impl ScheduleNoticeRepo for scheduleposter::Store {
+    fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        Self::notice_card(self, notice, request)
+    }
+
     fn claim_notice(
         &self,
         lease: Duration,

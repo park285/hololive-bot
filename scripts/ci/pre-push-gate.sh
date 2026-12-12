@@ -27,19 +27,9 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 source "${SCRIPT_DIR}/local-ci-packages.sh"
 
 resolve_route() {
-  local route_range
+  local base_commit
   route_exact=false
   changed_files=()
-  if [[ -n "${BASE_SHA:-}" && -n "${HEAD_SHA:-}" ]]; then
-    route_range="${BASE_SHA}..${HEAD_SHA}"
-    require_checkout_head "${HEAD_SHA}" || return 1
-    if ! load_changed_files "${route_range}"; then
-      echo "failed to resolve exact pushed range ${route_range}" >&2
-      return 1
-    fi
-    route_exact=true
-  fi
-
   if [[ "${FULL_PRE_PUSH:-false}" == "true" ]]; then
     PRE_PUSH_MODE=full
   else
@@ -54,10 +44,14 @@ resolve_route() {
       ;;
   esac
 
-  if [[ "${PRE_PUSH_MODE}" == full || "${route_exact}" != true ]]; then
-    LOCAL_CI_SCRIPTTEST_SCOPE=all
-  else
+  if [[ "${PRE_PUSH_MODE}" == fast && -n "${BASE_SHA:-}" && -n "${HEAD_SHA:-}" ]]; then
+    require_checkout_head "${HEAD_SHA}" || return 1
+    base_commit="$(git rev-parse --verify --end-of-options "${BASE_SHA}^{commit}")" || return 1
+    load_changed_files "${base_commit}..HEAD" || return 1
+    route_exact=true
     LOCAL_CI_SCRIPTTEST_SCOPE="${LOCAL_CI_SCRIPTTEST_SCOPE:-changed}"
+  else
+    LOCAL_CI_SCRIPTTEST_SCOPE=all
   fi
 }
 
@@ -133,36 +127,27 @@ run_queued_tests() {
 }
 
 run_content_gates() {
+  local -x RUST_GATE_PACKAGES=all
   echo "[pre-push] stack lint rules and comment ban (ast-grep, SQL, TLA+, Lean)"
   bash scripts/ci/verify-tools.sh scan
   echo "[pre-push] formal verification (TLC, Lean)"
-  bash scripts/ci/verify-tools.sh formal
-  if inputs_changed Cargo.toml Cargo.lock clippy.toml rustfmt.toml rust-toolchain.toml deny.toml hololive \
-    scripts/ci/rust-gate.sh scripts/ci/lib/ephemeral-postgres.sh scripts/ci/lib/ephemeral-valkey.sh \
-    scripts/ci/cargo-clippy-gate.py; then
-    echo "[pre-push] Rust workspace (fmt, clippy, tests against ephemeral PostgreSQL and Valkey)"
-    bash scripts/ci/rust-gate.sh
-  fi
+  bash scripts/ci/verify-tools.sh formal --require tla/ReplyOutbox --require tla/CollectionJobLease --require tla/AlarmDispatchClaim --require lean/SendUnitClaimAtomicity --require lean/HandoffSettleInjectivity --require lean/JSONNameOrder
+  echo "[pre-push] Rust workspace (fmt, clippy, tests against ephemeral PostgreSQL and Valkey)"
+  bash scripts/ci/rust-gate.sh
 
-  if inputs_changed deploy/quadlet; then
-    QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
-  fi
+  QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
   run_if_changed scripts/ci/check-recurring-security-scan-contract.sh \
     scripts/ci/final-image-scan-manifest.txt deploy/quadlet
-  echo "[pre-push] deploy/runtime script tests (run when the test or its target changed)"
+  echo "[pre-push] deploy/runtime script tests"
   run_if_changed scripts/deploy/lib/worker-profile-pair_test.py scripts/deploy/lib/worker-profile-pair.py scripts/deploy/lib/collector-slots.tsv \
     deploy/quadlet/hololive-bot
   run_if_changed scripts/build/po-sandbox-manifest_test.py \
     scripts/build/po-sandbox-manifest.py scripts/deploy/lib/po-sandbox-image.sh
   run_queued_tests
 
-  local run_collector_js=false
-  if inputs_changed hololive/hololive-collector scripts/ci/public-pr-collector-helper-install.sh; then
-    run_collector_js=true
-  fi
   echo "[pre-push] mode=${PRE_PUSH_MODE} local_ci_scripttest_scope=${LOCAL_CI_SCRIPTTEST_SCOPE}"
   source "${SCRIPT_DIR}/local-ci.sh"
-  run_local_ci "${run_collector_js}" false
+  run_local_ci true false
 }
 
 run_dependency_hygiene() {

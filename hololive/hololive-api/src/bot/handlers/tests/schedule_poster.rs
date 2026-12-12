@@ -115,6 +115,22 @@ struct FakeNoticeRepo {
 }
 
 impl ScheduleNoticeRepo for FakeNoticeRepo {
+    async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
+        let changed_posts = self.notice_change_posts(notice).await?;
+        Ok(self
+            .member_poster_rows(notice.poster_id, request)
+            .await?
+            .map(|card| scheduleposter::NoticeCard {
+                card,
+                changed_posts,
+                revisions: serde_json::json!({}),
+            }))
+    }
+
     fn claim_notice(
         &self,
         _lease: Duration,

@@ -15,9 +15,9 @@ resolver = "3"
 [workspace.dependencies]
 cache = { package = "iris-shared-cache", version = "0.1.0" }
 envutil = { package = "iris-shared-envutil", version = "0.2.1" }
-workercontract = { package = "iris-shared-workercontract", version = "0.2.0" }
+workercontract = { package = "iris-shared-workercontract", version = "0.2.1" }
 iris-h3 = { package = "iris-shared-h3", version = "0.3.1" }
-iris-client = { package = "iris-client-rs", version = "0.3.2" }
+iris-client = { package = "iris-client-rs", version = "0.3.3" }
 healthprobe = { package = "iris-shared-healthprobe", version = "0.3.1" }
 httputil = { package = "iris-shared-httputil", version = "0.2.1" }
 jsonv = { package = "iris-shared-jsonv", version = "0.2.0" }
@@ -29,7 +29,7 @@ hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 hololive-render = { path = "hololive/hololive-render" }
-aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"
 flate2 = "1.1.11"
@@ -68,7 +68,7 @@ serde_json = "1.0.157"
 signal-hook = "0.4.6"
 skrifa = "0.50.0"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
-tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
+tokio = { version = "1.54.2", features = ["rt", "sync", "time"] }
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime", "with-serde_json-1", "with-time-0_3"] }
 tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
 tokio-rustls = { version = "0.26.6", default-features = false }

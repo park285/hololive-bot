@@ -116,6 +116,22 @@ async fn lifecycle_fails_fast_on_valkey_and_warns_through_iris_timeout() {
 struct ScriptedNotices(NoticeQueue);
 
 impl ScheduleNoticeRepo for ScriptedNotices {
+    async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
+        let changed_posts = self.notice_change_posts(notice).await?;
+        Ok(self
+            .member_poster_rows(notice.poster_id, request)
+            .await?
+            .map(|card| scheduleposter::NoticeCard {
+                card,
+                changed_posts,
+                revisions: serde_json::json!({}),
+            }))
+    }
+
     fn claim_notice(
         &self,
         _lease: Duration,
@@ -177,6 +193,22 @@ async fn notice_runner_drains_and_stops_on_cancellation() {
 struct StalledNotices;
 
 impl ScheduleNoticeRepo for StalledNotices {
+    async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
+        let changed_posts = self.notice_change_posts(notice).await?;
+        Ok(self
+            .member_poster_rows(notice.poster_id, request)
+            .await?
+            .map(|card| scheduleposter::NoticeCard {
+                card,
+                changed_posts,
+                revisions: serde_json::json!({}),
+            }))
+    }
+
     fn claim_notice(
         &self,
         _lease: Duration,
@@ -273,6 +305,22 @@ struct RetryNotices {
 }
 
 impl ScheduleNoticeRepo for RetryNotices {
+    async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
+        let changed_posts = self.notice_change_posts(notice).await?;
+        Ok(self
+            .member_poster_rows(notice.poster_id, request)
+            .await?
+            .map(|card| scheduleposter::NoticeCard {
+                card,
+                changed_posts,
+                revisions: serde_json::json!({}),
+            }))
+    }
+
     fn claim_notice(
         &self,
         _lease: Duration,
@@ -315,6 +363,22 @@ impl ScheduleNoticeRepo for RetryNotices {
 }
 
 impl ScheduleNoticeRepo for Arc<RetryNotices> {
+    async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
+        let changed_posts = self.notice_change_posts(notice).await?;
+        Ok(self
+            .member_poster_rows(notice.poster_id, request)
+            .await?
+            .map(|card| scheduleposter::NoticeCard {
+                card,
+                changed_posts,
+                revisions: serde_json::json!({}),
+            }))
+    }
+
     fn claim_notice(
         &self,
         lease: Duration,
@@ -544,7 +608,10 @@ async fn schedule_poster_notice_retry_dedupes_sent_room_without_payload_divergen
         .settled
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    assert_eq!(*settled, vec![(42, Settlement::sent(2, true))]);
+    assert_eq!(
+        *settled,
+        vec![(42, expected_notice_settlement(&notices, true))]
+    );
     let seeds = cards.seeds.lock().unwrap_or_else(PoisonError::into_inner);
     assert_eq!(*seeds, vec![Some(42), Some(42)]);
 }
@@ -619,12 +686,31 @@ async fn a_retry_that_renders_a_different_card_keeps_the_staged_rooms_and_absorb
         .settled
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    assert_eq!(*settled, vec![(42, Settlement::sent(2, false))]);
+    assert_eq!(
+        *settled,
+        vec![(42, expected_notice_settlement(&notices, false))]
+    );
 }
 
 struct CountingNotices(AtomicUsize);
 
 impl ScheduleNoticeRepo for CountingNotices {
+    async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
+        let changed_posts = self.notice_change_posts(notice).await?;
+        Ok(self
+            .member_poster_rows(notice.poster_id, request)
+            .await?
+            .map(|card| scheduleposter::NoticeCard {
+                card,
+                changed_posts,
+                revisions: serde_json::json!({}),
+            }))
+    }
+
     fn claim_notice(
         &self,
         _lease: Duration,
@@ -658,6 +744,22 @@ impl ScheduleNoticeRepo for CountingNotices {
 }
 
 impl ScheduleNoticeRepo for Arc<CountingNotices> {
+    async fn notice_card(
+        &self,
+        notice: &Notice,
+        request: &CardRequest,
+    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
+        let changed_posts = self.notice_change_posts(notice).await?;
+        Ok(self
+            .member_poster_rows(notice.poster_id, request)
+            .await?
+            .map(|card| scheduleposter::NoticeCard {
+                card,
+                changed_posts,
+                revisions: serde_json::json!({}),
+            }))
+    }
+
     fn claim_notice(
         &self,
         lease: Duration,
@@ -726,4 +828,15 @@ async fn notice_runner_avoids_back_to_back_startup_drain_and_clamps_zero_interva
         zero_trigger.cancel();
     });
     zero_runner.run(&zero_shutdown).await;
+}
+
+fn expected_notice_settlement(notices: &RetryNotices, absorb_siblings: bool) -> Settlement {
+    Settlement {
+        status: scheduleposter::NoticeStatus::Sent,
+        rooms: 2,
+        absorb_siblings,
+        rendered_extraction: Some(notices.card.schedule.extracted_at),
+        rendered_posts: Some(Vec::new()),
+        rendered_revisions: Some(serde_json::json!({})),
+    }
 }
