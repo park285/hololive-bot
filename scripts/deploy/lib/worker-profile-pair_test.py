@@ -842,6 +842,7 @@ class ResolvedPairTest(unittest.TestCase):
         self.assert_private_inputs()
 
     def test_generated_env_is_fresh_when_live_output_is_absent_or_stale(self):
+        (self.tool.parent / "nginx-image.sh").unlink(missing_ok=True)
         self.case("hololive-alarm-worker")
         self.check()
         self.assertEqual(self.consumed[-1][1]["POSTGRES_PASSWORD"], self.host["HOLOLIVE_ALARM_WORKER_PASSWORD"])

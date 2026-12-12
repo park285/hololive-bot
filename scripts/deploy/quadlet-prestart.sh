@@ -13,7 +13,6 @@ self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${self_dir}/lib/compose-env.sh"
 # shellcheck source=scripts/deploy/lib/collector-slots.sh
 . "${self_dir}/lib/collector-slots.sh"
-. "${self_dir}/lib/nginx-image.sh"
 
 die() { echo "[quadlet-prestart] $*" >&2; exit 1; }
 
@@ -283,6 +282,8 @@ case "$target" in
             'HOLODEX_API_KEY=HOLODEX_API_KEY'
         ;;
     admin-dashboard-ingress)
+        # shellcheck source=scripts/deploy/lib/nginx-image.sh
+        . "${self_dir}/lib/nginx-image.sh"
         require_values NGINX_IMAGE
         verify_nginx_image_version "$NGINX_IMAGE" 1.31.11 || die "nginx image does not match the verified release"
         compose_env_validate_file_format "$compose_env" || die "compose env file is invalid: ${compose_env}"

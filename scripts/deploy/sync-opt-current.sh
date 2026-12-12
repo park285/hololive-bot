@@ -199,7 +199,7 @@ programs = [
     "scripts/deploy/quadlet-prestart.sh", "scripts/ci/postgres-capacity-policy.tsv",
     *("scripts/deploy/lib/" + name for name in (
         "worker-profile-pair.py", "systemd-stop-guard.py", "writer-drain-guard.py", "admin-bind.sh",
-        "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh")),
+        "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh", "nginx-image.sh")),
     "hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql",
 ]
 slot_table = ("collector-slots.sh", "collector-slots.tsv")
@@ -207,7 +207,7 @@ files = {root / path for path in programs}
 installed = Path("/usr/local/libexec/hololive-bot")
 files.add(installed / "quadlet-prestart")
 files.update(installed / "lib" / name for name in (
-    "admin-bind.sh", "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh"))
+    "admin-bind.sh", "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh", "nginx-image.sh"))
 files.update(path for name in slot_table for path in (root / "scripts/deploy/lib" / name, installed / "lib" / name)
              if os.path.lexists(path))
 directories = {parent for path in files for parent in path.parents}
