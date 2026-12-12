@@ -108,4 +108,25 @@ theorem legacy_per_row_predicate_splits :
   · simp [applyLegacyRowClaim, legacyRowClaimable, isReadyStatus, isDue, m1, m2]
   · simp [applyLegacyRowClaim, legacyRowClaimable, isReadyStatus, isDue, m1, m2]
 
+def readyAndDue (now : Nat) (members : List Member) : Prop :=
+  (∀ m ∈ members, m.status = .pending ∨ m.status = .retry) ∧
+  ∃ m ∈ members, m.nextAttemptAt ≤ now
+
+theorem eligibility_exact (now : Nat) (members : List Member) :
+    unitEligible now members = true ↔ readyAndDue now members := by
+  have ready (s : DeliveryStatus) :
+      isReadyStatus s = true ↔ s = .pending ∨ s = .retry := by
+    cases s <;> decide
+  simp [unitEligible, allReady, anyDue, isDue, readyAndDue, ready]
+
+theorem eligible_claim_all (now : Nat) (members : List Member)
+    (h : readyAndDue now members) :
+    applyUnitClaim now members =
+      members.map (fun m => { m with status := .leased, claimed := true }) := by
+  rw [applyUnitClaim, ite_eq_left ((eligibility_exact now members).mpr h)]
+
+theorem ineligible_unchanged (now : Nat) (members : List Member)
+    (h : ¬readyAndDue now members) : applyUnitClaim now members = members := by
+  rw [applyUnitClaim, ite_eq_right (mt (eligibility_exact now members).mp h)]
+
 end SendUnitClaimAtomicity

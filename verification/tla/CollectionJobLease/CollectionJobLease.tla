@@ -33,8 +33,8 @@ IdleDue == IF nextDueAt < scheduledFor + PollInterval THEN nextDueAt ELSE schedu
 
 Acquire(w) ==
     /\ Len(proofs) < MaxGrants
-    /\ \/ /\ slotState = "IDLE" /\ IdleDue <= clock
-       \/ /\ slotState = "DEFERRED" /\ retryNotBefore <= clock
+    /\ \/ /\ slotState = "IDLE" /\ (IdleDue <= clock \/ Mutation = "IgnoreIdleDue")
+       \/ /\ slotState = "DEFERRED" /\ (retryNotBefore <= clock \/ Mutation = "IgnoreRetryTime")
        \/ /\ slotState = "ACTIVE" /\ leaseExpiresAt <= clock
     /\ ownerInstance = "" \/ leaseExpiresAt <= clock
     /\ slotState' = "ACTIVE"
@@ -46,12 +46,17 @@ Acquire(w) ==
     /\ proofs' = Append(proofs, [owner |-> w, epoch |-> fenceEpoch', slot |-> scheduledFor'])
     /\ earlyGrant' = CASE slotState = "ACTIVE" -> clock < leaseExpiresAt
                        [] slotState = "DEFERRED" -> clock < retryNotBefore
-                       [] OTHER -> FALSE
+                       [] OTHER -> clock < completedThrough + PollInterval
     /\ UNCHANGED <<clock, nextDueAt, completedThrough, staleWrite>>
 
-ActiveProof(i) == /\ slotState = "ACTIVE" /\ ownerInstance = proofs[i].owner
-                  /\ fenceEpoch = proofs[i].epoch /\ scheduledFor = proofs[i].slot
-                  /\ leaseExpiresAt > clock
+MatchesProof(i, release) ==
+    /\ slotState = "ACTIVE"
+    /\ ownerInstance = proofs[i].owner
+    /\ scheduledFor = proofs[i].slot
+    /\ fenceEpoch = proofs[i].epoch \/ (release /\ Mutation = "SkipFenceOnRelease")
+    /\ leaseExpiresAt > clock \/ (release /\ Mutation = "ReleaseAtExpiry" /\ leaseExpiresAt = clock)
+
+ActiveProof(i) == MatchesProof(i, FALSE)
 
 RecordWrite(i) == staleWrite' = (i # Len(proofs) \/ clock >= leaseExpiresAt \/ slotState # "ACTIVE")
 
@@ -64,7 +69,7 @@ ClearOwner == /\ ownerInstance' = "" /\ leaseExpiresAt' = -1
 
 CompleteCurrent(i) == /\ ActiveProof(i) /\ RecordWrite(i) /\ ClearOwner
                       /\ slotState' = "IDLE" /\ retryNotBefore' = -1
-                      /\ nextDueAt' = scheduledFor + PollInterval
+                      /\ nextDueAt' = IF Mutation = "RepeatCompletedSlot" THEN scheduledFor ELSE scheduledFor + PollInterval
                       /\ completedThrough' = scheduledFor
                       /\ UNCHANGED <<clock, fenceEpoch, scheduledFor, proofs, earlyGrant>>
 
@@ -74,14 +79,7 @@ DelayRetry(delay) == /\ ClearOwner /\ slotState' = "DEFERRED"
 
 Defer(i) == /\ ActiveProof(i) /\ RecordWrite(i) /\ DelayRetry(2)
 
-Release(i) ==
-    IF Mutation = "SkipFenceOnRelease"
-       THEN /\ i \in 1..Len(proofs)
-            /\ slotState = "ACTIVE"
-            /\ staleWrite' = (i # Len(proofs) \/ clock >= leaseExpiresAt \/ slotState # "ACTIVE")
-            /\ DelayRetry(1)
-            /\ UNCHANGED clock
-       ELSE /\ ActiveProof(i) /\ RecordWrite(i) /\ DelayRetry(1)
+Release(i) == /\ MatchesProof(i, TRUE) /\ RecordWrite(i) /\ DelayRetry(1)
 
 ReleaseSuperseded(i) == /\ ActiveProof(i) /\ RecordWrite(i) /\ ClearOwner
                         /\ slotState' = "IDLE" /\ retryNotBefore' = -1

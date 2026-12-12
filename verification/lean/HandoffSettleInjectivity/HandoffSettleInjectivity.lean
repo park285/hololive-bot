@@ -109,4 +109,32 @@ theorem legacy_closed_by_collides :
   let c2 : HandoffClaim := ⟨"iris-1", 0, "xid-worker-b"⟩
   exact ⟨c1, c2, by decide, by decide⟩
 
+theorem confirms_iff_project (a : HandoffAction) (c : HandoffClaim) (s : RequestState) :
+    confirms a c s = true ↔ ∃ t, s = project a c t := by
+  constructor
+  · rcases s with ⟨id, gen, next, checked, action, xid⟩
+    intro h
+    cases a <;> cases checked <;>
+      simp [confirms, closedBy, reissuedFrom] at h
+    all_goals
+      obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
+      first | exact ⟨0, rfl⟩ | exact ⟨_, rfl⟩
+  · rintro ⟨t, rfl⟩
+    exact confirms_sound_self a c t
+
+def settledAfter (id : String) (gen : Nat) (s : RequestState) : Bool :=
+  s.settledAction.isSome &&
+    ((decide (s.irisRequestId = some id) && decide (s.generation = gen)) ||
+     (decide (s.irisRequestId = none) && decide (s.generation = gen + 1)))
+
+theorem settled_after_project (id : String) (gen : Nat) (a : HandoffAction)
+    (c : HandoffClaim) (t : Nat) :
+    settledAfter id gen (project a c t) = true ↔
+      c.generation = gen ∧ (a ≠ .reissue → c.irisRequestId = id) := by
+  cases a <;> simp [settledAfter, project] <;> grind
+
+theorem admit_not_settled (id request : String) (gen generation next : Nat) :
+    settledAfter id gen (admit request generation next) = false := by
+  simp [settledAfter, admit]
+
 end HandoffSettleInjectivity
