@@ -1,0 +1,10 @@
+CREATE ROLE postgres_admin LOGIN SUPERUSER;
+CREATE ROLE hololive_migrator LOGIN;
+CREATE ROLE hololive_runtime LOGIN;
+CREATE ROLE hololive_alarm_worker LOGIN;
+CREATE ROLE hololive_scraper NOLOGIN;
+CREATE ROLE hololive_collector_a LOGIN IN ROLE hololive_scraper;
+CREATE ROLE hololive_collector_b LOGIN IN ROLE hololive_scraper;
+CREATE ROLE hololive_collector_c LOGIN IN ROLE hololive_scraper;
+CREATE ROLE hololive_collector_d LOGIN IN ROLE hololive_scraper;
+CREATE DATABASE base OWNER hololive_migrator;

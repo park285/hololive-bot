@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/ephemeral-service.sh"
+
 DEFAULT_POSTGRES_TEST_IMAGE="docker.io/library/postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89"
 POSTGRES_TEST_CONTAINER=""
 POSTGRES_TEST_TLS_DIR=""
@@ -24,21 +26,9 @@ cleanup_ephemeral_postgres() {
   unset HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL
 }
 
-issue_ephemeral_postgres_tls() {
-  local dir="$1"
-  local name
-  for name in ca other-ca; do
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
-      -subj "/CN=hololive rusttest ${name}" -keyout "${dir}/${name}.key" -out "${dir}/${name}.pem" \
-      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" >/dev/null 2>&1
-  done
-  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-    -subj "/CN=localhost" -keyout "${dir}/server.key" -out "${dir}/server.csr" >/dev/null 2>&1
-  printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" \
-    "extendedKeyUsage=serverAuth" "subjectAltName=DNS:localhost" >"${dir}/server.ext"
-  openssl x509 -req -in "${dir}/server.csr" -CA "${dir}/ca.pem" -CAkey "${dir}/ca.key" \
-    -CAcreateserial -days 2 -extfile "${dir}/server.ext" -out "${dir}/server.pem" >/dev/null 2>&1
-  rm -f -- "${dir}/ca.key" "${dir}/other-ca.key" "${dir}/server.csr" "${dir}/server.ext" "${dir}/ca.srl"
+postgres_ready() {
+  podman exec "$1" \
+    pg_isready --host 127.0.0.1 --username "${POSTGRES_TEST_USER}" --dbname postgres >/dev/null 2>&1
 }
 
 start_ephemeral_postgres() {
@@ -46,24 +36,13 @@ start_ephemeral_postgres() {
   local container_prefix="$2"
   local ready_timeout="$3"
 
-  [[ "${container_prefix}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || {
-    echo "[rust] invalid ephemeral postgres container prefix" >&2
-    exit 1
-  }
-  [[ "${ready_timeout}" =~ ^[1-9][0-9]*$ ]] || {
-    echo "[rust] invalid ephemeral postgres ready timeout" >&2
-    exit 1
-  }
+  validate_ephemeral_service postgres "$container_prefix" "$ready_timeout"
 
   local password
-  password="$(openssl rand -hex 24)"
-  [[ "${password}" =~ ^[0-9a-f]{48}$ ]] || {
-    echo "[rust] failed to generate ephemeral postgres password" >&2
-    exit 1
-  }
+  password="$(ephemeral_password postgres)"
 
   POSTGRES_TEST_TLS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-tls.XXXXXX")"
-  issue_ephemeral_postgres_tls "${POSTGRES_TEST_TLS_DIR}"
+  issue_ephemeral_tls "${POSTGRES_TEST_TLS_DIR}" postgres
   POSTGRES_TEST_SOCKET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-socket.XXXXXX")"
   chmod 0777 "${POSTGRES_TEST_SOCKET_DIR}"
 
@@ -94,28 +73,8 @@ start_ephemeral_postgres() {
     -c ssl=on -c ssl_cert_file=/tls/server.pem -c ssl_key_file=/tls/server.key \
     -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
 
-  local deadline=$((SECONDS + ready_timeout))
-  until podman exec "${POSTGRES_TEST_CONTAINER}" \
-    pg_isready --host 127.0.0.1 --username "${POSTGRES_TEST_USER}" --dbname postgres >/dev/null 2>&1; do
-    if (( SECONDS >= deadline )); then
-      echo "[rust] postgres not ready after ${ready_timeout}s" >&2
-      podman logs --tail 30 "${POSTGRES_TEST_CONTAINER}" >&2 2>&1 || true
-      exit 1
-    fi
-    if [[ "$(podman inspect --format '{{.State.Running}}' "${POSTGRES_TEST_CONTAINER}" 2>/dev/null || true)" != "true" ]]; then
-      echo "[rust] postgres container exited before becoming ready" >&2
-      exit 1
-    fi
-    sleep 0.2
-  done
-
-  local port_line port
-  port_line="$(podman port "${POSTGRES_TEST_CONTAINER}" 5432/tcp 2>/dev/null | head -n1 || true)"
-  port="${port_line##*:}"
-  if [[ ! "${port}" =~ ^[0-9]+$ ]]; then
-    echo "[rust] failed to resolve mapped host port for ${POSTGRES_TEST_CONTAINER}" >&2
-    exit 1
-  fi
+  local port
+  wait_for_ephemeral_service port postgres "$POSTGRES_TEST_CONTAINER" 5432 "$ready_timeout" postgres_ready
 
   local owner_token
   owner_token="$(openssl rand -hex 16)"

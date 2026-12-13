@@ -12,7 +12,7 @@ repo_python_init() {
     CI_PYTHON_BIN="$("${REPO_PYTHON_RUNNER}" --print-interpreter)"
     CI_PYTHON_RUNTIME_ROOT="${REPO_ROOT}"
   fi
-  if [[ "${CI_PYTHON_RUNTIME_ROOT:-}" != "${REPO_ROOT}" || ! -f "${CI_PYTHON_BIN}"     || ! -x "${CI_PYTHON_BIN}" ]]; then
+  if [[ "${CI_PYTHON_RUNTIME_ROOT:-}" != "${REPO_ROOT}" || ! -f "${CI_PYTHON_BIN}" || ! -x "${CI_PYTHON_BIN}" ]]; then
     echo "python-runtime: selected interpreter does not belong to this repository" >&2
     return 1
   fi
@@ -23,3 +23,8 @@ repo_python_init() {
   fi
   export CI_PYTHON_BIN CI_PYTHON_RUNTIME_ROOT
 }
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  repo_python_init
+  exec "${CI_PYTHON_BIN}" "$@"
+fi

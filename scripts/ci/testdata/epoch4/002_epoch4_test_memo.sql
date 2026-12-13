@@ -1,0 +1,14 @@
+BEGIN;
+CREATE TABLE public.fixture_memo(id boolean PRIMARY KEY, body text NOT NULL);
+INSERT INTO public.fixture_memo SELECT id,body FROM public.schedule_poster_translation_memo;
+CREATE TABLE public.fixture_parent(k integer PRIMARY KEY);
+CREATE TABLE public.fixture_child(k integer CONSTRAINT fixture_parent_fk REFERENCES public.fixture_parent(k) DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE public.fixture_immediate_child(k integer CONSTRAINT fixture_immediate_fk REFERENCES public.fixture_parent(k) DEFERRABLE INITIALLY IMMEDIATE);
+SET CONSTRAINTS public.fixture_immediate_fk DEFERRED;
+INSERT INTO public.fixture_immediate_child VALUES (1);
+INSERT INTO public.fixture_child VALUES (1);
+INSERT INTO public.fixture_parent VALUES (1);
+INSERT INTO public.fixture_child SELECT 2 FROM public.fixture_memo WHERE body = 'late_parent';
+SET LOCAL check_function_bodies = off;
+SET LOCAL search_path = pg_temp;
+COMMIT;

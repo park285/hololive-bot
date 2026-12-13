@@ -77,9 +77,7 @@ inputs_changed() {
   return 1
 }
 
-QUEUED_TESTS=()
-
-run_if_changed() {
+test_required() {
   local test="$1" input inputs_valid=true
   shift
   for input in "${test}" "$@"; do
@@ -90,36 +88,46 @@ run_if_changed() {
   done
   if [[ "${inputs_valid}" == true ]] && ! inputs_changed "${test}" "$@"; then
     echo "[pre-push] test skipped (inputs unchanged): ${test}"
-    return 0
+    return 1
   fi
-  QUEUED_TESTS+=("${test}")
+  return 0
 }
 
-run_queued_tests() {
+queue_test() {
+  if test_required "$@"; then
+    tests+=("$1")
+  fi
+}
+
+run_script_checks() {
+  local -a tests=()
+  queue_test scripts/ci/check-recurring-security-scan-contract.sh scripts/ci/final-image-scan-manifest.txt deploy/quadlet
+  queue_test scripts/deploy/lib/worker-profile-pair_test.py scripts/deploy/lib/worker-profile-pair.py \
+    scripts/deploy/lib/collector-slots.tsv deploy/quadlet/hololive-bot
+  queue_test scripts/build/po-sandbox-manifest_test.py scripts/build/po-sandbox-manifest.py scripts/deploy/lib/po-sandbox-image.sh
   local logs test index status
   local -a pids=() failed=()
-  (( ${#QUEUED_TESTS[@]} )) || return 0
+  (( ${#tests[@]} )) || return 0
   logs="$(mktemp -d)"
-  echo "[pre-push] running ${#QUEUED_TESTS[@]} script tests in parallel"
-  for test in "${QUEUED_TESTS[@]}"; do
+  echo "[pre-push] running ${#tests[@]} script tests in parallel"
+  for test in "${tests[@]}"; do
     case "${test}" in
       *.py) "${CI_PYTHON_BIN}" "${test}" ;;
       *) bash "${test}" ;;
     esac >"${logs}/${#pids[@]}.log" 2>&1 &
     pids+=("$!")
   done
-  for index in "${!QUEUED_TESTS[@]}"; do
+  for index in "${!tests[@]}"; do
     status=0
     wait "${pids[index]}" || status=$?
-    echo "[pre-push] test: ${QUEUED_TESTS[index]}"
+    echo "[pre-push] test: ${tests[index]}"
     cat "${logs}/${index}.log"
     if (( status != 0 )); then
-      echo "[pre-push] test failed (exit ${status}): ${QUEUED_TESTS[index]}" >&2
-      failed+=("${QUEUED_TESTS[index]}")
+      echo "[pre-push] test failed (exit ${status}): ${tests[index]}" >&2
+      failed+=("${tests[index]}")
     fi
   done
   rm -rf -- "${logs}"
-  QUEUED_TESTS=()
   if (( ${#failed[@]} )); then
     printf '[pre-push] failed script tests: %s\n' "${failed[*]}" >&2
     return 1
@@ -136,14 +144,7 @@ run_content_gates() {
   bash scripts/ci/rust-gate.sh
 
   QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
-  run_if_changed scripts/ci/check-recurring-security-scan-contract.sh \
-    scripts/ci/final-image-scan-manifest.txt deploy/quadlet
-  echo "[pre-push] deploy/runtime script tests"
-  run_if_changed scripts/deploy/lib/worker-profile-pair_test.py scripts/deploy/lib/worker-profile-pair.py scripts/deploy/lib/collector-slots.tsv \
-    deploy/quadlet/hololive-bot
-  run_if_changed scripts/build/po-sandbox-manifest_test.py \
-    scripts/build/po-sandbox-manifest.py scripts/deploy/lib/po-sandbox-image.sh
-  run_queued_tests
+  run_script_checks
 
   echo "[pre-push] mode=${PRE_PUSH_MODE} local_ci_scripttest_scope=${LOCAL_CI_SCRIPTTEST_SCOPE}"
   source "${SCRIPT_DIR}/local-ci.sh"
@@ -172,9 +173,10 @@ echo "════════════════════════�
 echo "  pre-push quality gate"
 echo "════════════════════════════════════════"
 resolve_route
-run_if_changed scripts/check-release-version.sh VERSION hololive/hololive-api/VERSION \
-  hololive/hololive-alarm-worker/VERSION
-run_queued_tests
+if test_required scripts/check-release-version.sh VERSION hololive/hololive-api/VERSION \
+  hololive/hololive-alarm-worker/VERSION; then
+  bash scripts/check-release-version.sh
+fi
 if is_metadata_only_route; then
   echo "[pre-push] documentation/version-only gate passed"
 elif [[ "${PRE_PUSH_MODE}" != "full" ]]; then
