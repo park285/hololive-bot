@@ -235,7 +235,7 @@ async fn next_poll_recovers_older_changes_after_a_second_page_500() {
         .await
         .expect("partial poll");
     assert_saved_prefix(&fx, "recent").await;
-    assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 2);
+    assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 3);
     require_incomplete_metrics(&fx, &state, "source_error");
     assert!(fx.server.requests("/v1beta/decisions").is_empty());
     recovered.store(true, Ordering::Relaxed);

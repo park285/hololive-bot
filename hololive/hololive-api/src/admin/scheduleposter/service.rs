@@ -31,6 +31,7 @@ use crate::scheduleposter::{
 mod tests;
 
 const MAX_PAGES: usize = 10;
+const MAX_TIMELINE_RETRIES_PER_ACCOUNT: u32 = 5;
 pub(super) const LOOKBACK: Duration = Duration::from_hours(8 * 24);
 pub(super) const RETENTION: Duration = Duration::from_hours(60 * 24);
 pub(super) const PURGE_BATCH: i64 = 100;
@@ -514,23 +515,26 @@ impl Shared {
     ) -> PageEnd {
         let mut cursor = String::new();
         let mut cursors = std::collections::HashSet::new();
-        let mut retry_available = true;
+        let mut retries_left = MAX_TIMELINE_RETRIES_PER_ACCOUNT;
         for number in 1..=max_pages {
             let deadline = Instant::now() + REQUEST_TIMEOUT;
-            let can_retry = retry_available;
+            let mut policy = X_TIMELINE;
+            policy.max_attempts = policy.max_attempts.min(1 + retries_left);
+            let mut page_retries = 0;
             let hooks = Hooks {
-                should_retry: |error: &FetchError| can_retry && error.retryable,
-                on_retry: |_: u32, _: &FetchError| {
-                    retry_available = false;
+                should_retry: |error: &FetchError| error.retryable,
+                on_retry: |attempt: u32, _: &FetchError| {
+                    page_retries = attempt;
                     tracing::warn!(
                         channel_id = target.channel_id,
                         page = number,
+                        attempt,
                         status = 500,
                         "Schedule poster timeline page eligible for retry"
                     );
                 },
             };
-            let result = retry::retry(&X_TIMELINE, Some(deadline), hooks, || {
+            let result = retry::retry(&policy, Some(deadline), hooks, || {
                 self.statuses(target, &cursor, deadline)
             })
             .await;
@@ -538,10 +542,12 @@ impl Shared {
                 Ok(page) => page,
                 Err(failure) => return PageEnd::SourceError(failure.into_error().source),
             };
-            if can_retry && !retry_available {
+            if page_retries > 0 {
+                retries_left -= page_retries;
                 tracing::info!(
                     channel_id = target.channel_id,
                     page = number,
+                    page_retries,
                     "Schedule poster timeline page recovered after retry"
                 );
             }

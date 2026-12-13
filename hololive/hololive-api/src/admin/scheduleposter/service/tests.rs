@@ -100,7 +100,7 @@ async fn next_poll_recovers_older_candidates_after_a_second_page_500() {
         .expect_err("second page unavailable");
     assert!(hololive_shared::failure::render(&error).contains("unexpected status 500"));
     assert_eq!(fx.texts(ids).await, [POSTER_ID.to_string()]);
-    assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 2);
+    assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 3);
     recovered.store(true, Ordering::Relaxed);
     fx.shared.collect().await.expect("next poll");
     assert_eq!(
@@ -229,24 +229,29 @@ async fn timeline_retry_uses_the_original_page_deadline() {
 }
 
 #[tokio::test]
-async fn timeline_limits_a_500_retry_to_one_page_per_account_per_poll() {
-    let starts = AtomicUsize::new(0);
+async fn timeline_shares_five_retries_across_pages_and_resets_on_the_next_poll() {
+    let calls = AtomicUsize::new(0);
     let fx = Pipeline::new(false, move |seen| {
-        if cursor(&seen.uri).is_empty() && starts.fetch_add(1, Ordering::Relaxed) % 2 == 1 {
-            page("")
-        } else {
-            Reply::json(500, "")
+        match calls.fetch_add(1, Ordering::Relaxed) {
+            2 | 5 | 9.. => page(cursor(&seen.uri)),
+            _ => Reply::json(500, ""),
         }
     })
     .await;
-    for attempt in 1..=2 {
-        fx.shared
-            .collect()
-            .await
-            .expect_err("later page exhausted budget");
-        assert_eq!(fx.server.requests("/statuses").len(), attempt * 3);
-        assert_eq!(fx.server.requests("&cursor=page2").len(), attempt);
-    }
+    fx.shared
+        .collect()
+        .await
+        .expect_err("retry limit on page 3");
+    let requests = fx.server.requests("/statuses");
+    let cursors: Vec<_> = requests.iter().map(|r| cursor(&r.uri)).collect();
+    assert_eq!(
+        cursors,
+        ["", "", "", "page2", "page2", "page2", "page3", "page3"]
+    );
+    fx.shared.collect().await.expect("fresh retry budget");
+    let requests = fx.server.requests("/statuses");
+    let cursors: Vec<_> = requests[8..].iter().map(|r| cursor(&r.uri)).collect();
+    assert_eq!(cursors, ["", "", "page2", "page3"]);
 }
 
 #[tokio::test]

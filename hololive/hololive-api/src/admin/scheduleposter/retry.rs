@@ -24,10 +24,10 @@ pub(super) const TRANSLATION: Policy = Policy {
 };
 
 pub(super) const X_TIMELINE: Policy = Policy {
-    max_attempts: 2,
+    max_attempts: 3,
     base: Duration::from_secs(1),
-    max: Duration::from_secs(2),
-    jitter: Duration::from_secs(1),
+    max: Duration::from_secs(4),
+    jitter: Duration::from_secs(2),
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -57,7 +57,7 @@ impl Policy {
         for _ in 0..attempt {
             delay = delay.saturating_mul(2);
         }
-        let jitter = u64::try_from(self.jitter.as_nanos()).unwrap_or(u64::MAX);
+        let jitter = u64::try_from(self.jitter.min(delay).as_nanos()).unwrap_or(u64::MAX);
         if jitter > 0 {
             let random = RandomState::new().hash_one(attempt) % jitter;
             delay = delay.saturating_add(Duration::from_nanos(random));
