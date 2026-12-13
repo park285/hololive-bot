@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/ephemeral-service.sh"
+
 DEFAULT_VALKEY_TEST_IMAGE="docker.io/valkey/valkey:9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
 VALKEY_TEST_CONTAINER=""
 VALKEY_TEST_TLS_DIR=""
@@ -27,16 +29,6 @@ cleanup_ephemeral_valkey() {
   unset HOLOLIVE_TEST_VALKEY_API_PASSWORD HOLOLIVE_TEST_VALKEY_WORKER_PASSWORD
 }
 
-ephemeral_valkey_password() {
-  local generated
-  generated="$(openssl rand -hex 24)"
-  [[ "${generated}" =~ ^[0-9a-f]{48}$ ]] || {
-    echo "[rust] failed to generate ephemeral valkey password" >&2
-    exit 1
-  }
-  printf '%s' "${generated}"
-}
-
 ephemeral_valkey_service_user() {
   local -n acl="$1"
   local name="$2" password="$3" commands="$4" keys="$5" item
@@ -49,18 +41,9 @@ ephemeral_valkey_service_user() {
   for item in "${items[@]}"; do acl+=("+${item}"); done
 }
 
-issue_ephemeral_valkey_tls() {
-  local dir="$1"
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
-    -subj "/CN=hololive rusttest valkey ca" -keyout "${dir}/ca.key" -out "${dir}/ca.pem" \
-    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" >/dev/null 2>&1
-  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-    -subj "/CN=localhost" -keyout "${dir}/server.key" -out "${dir}/server.csr" >/dev/null 2>&1
-  printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" \
-    "extendedKeyUsage=serverAuth" "subjectAltName=DNS:localhost" >"${dir}/server.ext"
-  openssl x509 -req -in "${dir}/server.csr" -CA "${dir}/ca.pem" -CAkey "${dir}/ca.key" \
-    -CAcreateserial -days 2 -extfile "${dir}/server.ext" -out "${dir}/server.pem" >/dev/null 2>&1
-  rm -f -- "${dir}/ca.key" "${dir}/server.csr" "${dir}/server.ext" "${dir}/ca.srl"
+valkey_ready() {
+  podman exec "$1" valkey-cli --tls --cacert /tls/ca.pem -h localhost -p 6380 \
+    --user "${VALKEY_TEST_USER}" --pass "$2" --no-auth-warning ping 2>/dev/null | grep -x PONG >/dev/null
 }
 
 start_ephemeral_valkey() {
@@ -68,25 +51,18 @@ start_ephemeral_valkey() {
   local container_prefix="$2"
   local ready_timeout="$3"
 
-  [[ "${container_prefix}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || {
-    echo "[rust] invalid ephemeral valkey container prefix" >&2
-    exit 1
-  }
-  [[ "${ready_timeout}" =~ ^[1-9][0-9]*$ ]] || {
-    echo "[rust] invalid ephemeral valkey ready timeout" >&2
-    exit 1
-  }
+  validate_ephemeral_service valkey "$container_prefix" "$ready_timeout"
 
   local password api_password worker_password
-  password="$(ephemeral_valkey_password)"
-  api_password="$(ephemeral_valkey_password)"
-  worker_password="$(ephemeral_valkey_password)"
+  password="$(ephemeral_password valkey)"
+  api_password="$(ephemeral_password valkey)"
+  worker_password="$(ephemeral_password valkey)"
   local -a service_users=()
   ephemeral_valkey_service_user service_users hololive-api "${api_password}" "${VALKEY_API_COMMANDS}" "${VALKEY_API_KEYS}"
   ephemeral_valkey_service_user service_users hololive-worker "${worker_password}" "${VALKEY_WORKER_COMMANDS}" "${VALKEY_WORKER_KEYS}"
 
   VALKEY_TEST_TLS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-tls.XXXXXX")"
-  issue_ephemeral_valkey_tls "${VALKEY_TEST_TLS_DIR}"
+  issue_ephemeral_tls "${VALKEY_TEST_TLS_DIR}" valkey
 
   local -a valkey_test_commands
   read -r -a valkey_test_commands <<<"${VALKEY_CONNECTION_COMMANDS} ${VALKEY_API_COMMANDS} ${VALKEY_WORKER_COMMANDS} llen pttl ttl"
@@ -112,28 +88,8 @@ start_ephemeral_valkey() {
     --user "${VALKEY_TEST_USER}" on ">${password}" '~*' '-@all' "${valkey_test_commands[@]/#/+}" \
     "${service_users[@]}" >/dev/null
 
-  local deadline=$((SECONDS + ready_timeout))
-  until podman exec "${VALKEY_TEST_CONTAINER}" valkey-cli --tls --cacert /tls/ca.pem -h localhost -p 6380 \
-    --user "${VALKEY_TEST_USER}" --pass "${password}" --no-auth-warning ping 2>/dev/null | grep -x PONG >/dev/null; do
-    if (( SECONDS >= deadline )); then
-      echo "[rust] valkey not ready after ${ready_timeout}s" >&2
-      podman logs --tail 30 "${VALKEY_TEST_CONTAINER}" >&2 2>&1 || true
-      exit 1
-    fi
-    if [[ "$(podman inspect --format '{{.State.Running}}' "${VALKEY_TEST_CONTAINER}" 2>/dev/null || true)" != "true" ]]; then
-      echo "[rust] valkey container exited before becoming ready" >&2
-      exit 1
-    fi
-    sleep 0.2
-  done
-
-  local port_line port
-  port_line="$(podman port "${VALKEY_TEST_CONTAINER}" 6380/tcp 2>/dev/null | head -n1 || true)"
-  port="${port_line##*:}"
-  if [[ ! "${port}" =~ ^[0-9]+$ ]]; then
-    echo "[rust] failed to resolve mapped host port for ${VALKEY_TEST_CONTAINER}" >&2
-    exit 1
-  fi
+  local port
+  wait_for_ephemeral_service port valkey "$VALKEY_TEST_CONTAINER" 6380 "$ready_timeout" valkey_ready "$password"
 
   export HOLOLIVE_TEST_VALKEY_HOST="localhost"
   export HOLOLIVE_TEST_VALKEY_PORT="${port}"

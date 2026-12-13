@@ -45,71 +45,11 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
   exit 2
 fi
 
-timestamp_column="$status"
-case "$status" in
-  sent) timestamp_column="sent_at" ;;
-  dlq) timestamp_column="dlq_at" ;;
-  quarantined) timestamp_column="quarantined_at" ;;
-  cancelled) timestamp_column="cancelled_at" ;;
-esac
-
+sql="$(dirname "${BASH_SOURCE[0]}")/sql/alarm-dispatch/retention.sql"
+[[ -s "$sql" ]] || { echo "missing or empty SQL: $sql" >&2; exit 2; }
 psql "$DATABASE_URL" \
   -v ON_ERROR_STOP=1 \
   -v status="$status" \
-  -v timestamp_column="$timestamp_column" \
+  -v timestamp_column="${status}_at" \
   -v retention_days="$retention_days" \
-  -v limit="$limit" <<'SQL'
-WITH picked AS (
-    SELECT id
-    FROM alarm_dispatch_deliveries
-    WHERE status = :'status'
-      AND CASE :'timestamp_column'
-            WHEN 'sent_at' THEN sent_at
-            WHEN 'dlq_at' THEN dlq_at
-            WHEN 'quarantined_at' THEN quarantined_at
-            WHEN 'cancelled_at' THEN cancelled_at
-          END < NOW() - (:'retention_days'::INT * INTERVAL '1 day')
-    ORDER BY
-      CASE :'timestamp_column'
-        WHEN 'sent_at' THEN sent_at
-        WHEN 'dlq_at' THEN dlq_at
-        WHEN 'quarantined_at' THEN quarantined_at
-        WHEN 'cancelled_at' THEN cancelled_at
-      END ASC,
-      id ASC
-    LIMIT :'limit'::INT
-)
-DELETE FROM alarm_dispatch_deliveries d
-USING picked
-WHERE d.id = picked.id
-  AND d.status = :'status'
-  AND CASE :'timestamp_column'
-        WHEN 'sent_at' THEN d.sent_at
-        WHEN 'dlq_at' THEN d.dlq_at
-        WHEN 'quarantined_at' THEN d.quarantined_at
-        WHEN 'cancelled_at' THEN d.cancelled_at
-      END < NOW() - (:'retention_days'::INT * INTERVAL '1 day')
-RETURNING d.id;
-SQL
-
-psql "$DATABASE_URL" \
-  -v ON_ERROR_STOP=1 \
-  -v retention_days="$retention_days" \
-  -v limit="$limit" <<'SQL'
-WITH picked AS (
-    SELECT e.id
-    FROM alarm_dispatch_events e
-    WHERE e.created_at < NOW() - (:'retention_days'::INT * INTERVAL '1 day')
-      AND NOT EXISTS (
-          SELECT 1
-          FROM alarm_dispatch_deliveries d
-          WHERE d.event_id = e.id
-      )
-    ORDER BY e.created_at ASC, e.id ASC
-    LIMIT :'limit'::INT
-)
-DELETE FROM alarm_dispatch_events e
-USING picked
-WHERE e.id = picked.id
-RETURNING e.id;
-SQL
+  -v limit="$limit" <"$sql"

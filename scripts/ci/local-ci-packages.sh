@@ -46,7 +46,10 @@ scripttest_packages_for() {
         scripts/logs/*) SCRIPTTEST_MATCHES+=(logscripts) ;;
     esac
     case "$1" in
-        scripts/runtime/set-iris-base-url.sh) SCRIPTTEST_MATCHES+=(runtimescripts) ;;
+        scripts/runtime/*|hololive/hololive-alarm-worker/src/ledger/queries/claim_due.sql|\
+        hololive/hololive-alarm-worker/src/ledger/queries/delivery_ready_predicate.sql|\
+        hololive/hololive-alarm-worker/src/youtube/queries/fanout_claim.sql)
+            SCRIPTTEST_MATCHES+=(runtimescripts) ;;
     esac
     case "$1" in
         scripts/deploy/collector-pause.sh|scripts/deploy/ap-completion-check.sh|scripts/deploy/lib/ap-host.sh|\
@@ -56,6 +59,7 @@ scripttest_packages_for() {
     case "$1" in
         scripts/deploy/quadlet-prestart.sh|\
         scripts/deploy/lib/admin-bind.sh|scripts/deploy/lib/public-bind-mounts.sh|scripts/deploy/lib/compose-env.sh|\
+        scripts/deploy/lib/postgres-endpoint.sh|scripts/deploy/lib/quadlet-environment.py|\
         scripts/deploy/lib/postgres-capacity.sh|scripts/deploy/lib/collector-slots.sh|scripts/deploy/lib/collector-slots.tsv|\
         scripts/ci/postgres-capacity-policy.tsv|scripts/systemd/admin-dashboard-ingress.nft|scripts/deploy/testdata/ingress-firewall.json|\
         deploy/topology/hosts.conf|deploy/quadlet/hololive-bot/*)
@@ -88,7 +92,7 @@ scripttest_packages_for() {
     esac
     case "$1" in
         scripts/build/build-hololive-collector.sh|scripts/build/check-hololive-collector-artifact.sh|\
-        scripts/build/build-rust-artifact.sh|scripts/build/check-rust-artifact.sh|\
+        scripts/build/build-rust-artifact.sh|scripts/build/check-rust-artifact.sh|scripts/build/check-rust-artifact.py|\
         scripts/ci/python-runtime.sh|scripts/ci/python-runner.sh|.python-version|rust-toolchain.toml)
             SCRIPTTEST_MATCHES+=(collectorartifact) ;;
     esac

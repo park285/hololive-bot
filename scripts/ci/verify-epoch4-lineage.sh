@@ -12,6 +12,7 @@ cleanup() {
 }
 trap cleanup EXIT
 image=docker.io/library/postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+fixtures="$root/scripts/ci/testdata/epoch4"
 lineage_fixture="$root/hololive/hololive-dbtest/testdata/epoch4-lineage.sql.gz"
 fixture_started='2026-12-09 00:34:20.224708+00'
 mkdir "$sock"
@@ -39,91 +40,17 @@ printf '001 %s\n' "$baseline" >"$future/manifest.txt"
 build_future epoch4
 step1=002_epoch4_test_memo.sql
 step2=003_epoch4_test_revision.sql
-cat >"$future/$step1" <<'SQL'
-BEGIN;
-CREATE TABLE public.fixture_memo(id boolean PRIMARY KEY, body text NOT NULL);
-INSERT INTO public.fixture_memo SELECT id,body FROM public.schedule_poster_translation_memo;
-CREATE TABLE public.fixture_parent(k integer PRIMARY KEY);
-CREATE TABLE public.fixture_child(k integer CONSTRAINT fixture_parent_fk REFERENCES public.fixture_parent(k) DEFERRABLE INITIALLY DEFERRED);
-CREATE TABLE public.fixture_immediate_child(k integer CONSTRAINT fixture_immediate_fk REFERENCES public.fixture_parent(k) DEFERRABLE INITIALLY IMMEDIATE);
-SET CONSTRAINTS public.fixture_immediate_fk DEFERRED;
-INSERT INTO public.fixture_immediate_child VALUES (1);
-INSERT INTO public.fixture_child VALUES (1);
-INSERT INTO public.fixture_parent VALUES (1);
-INSERT INTO public.fixture_child SELECT 2 FROM public.fixture_memo WHERE body = 'late_parent';
-SET LOCAL check_function_bodies = off;
-SET LOCAL search_path = pg_temp;
-COMMIT;
-SQL
-cat >"$future/contracts/$step1" <<'SQL'
-SELECT pg_catalog.to_regclass('public.fixture_memo') IS NOT NULL
-   AND pg_catalog.has_column_privilege('hololive_runtime', 'public.fixture_memo', 'body', 'UPDATE');
-SQL
+cp "$fixtures/$step1" "$future/$step1"
+cp "$fixtures/contracts/$step1" "$future/contracts/$step1"
 printf '002 %s\n' "$step1" >>"$future/manifest.txt"
 build_future plus1
-cat >"$future/$step2" <<'SQL'
-BEGIN;
-DO $settings$
-BEGIN
-    IF current_setting('check_function_bodies') <> 'on' OR current_setting('search_path') <> 'pg_catalog, public, pg_temp' THEN
-        RAISE EXCEPTION 'migration settings leaked';
-    END IF;
-END
-$settings$;
-DO $immediate$
-BEGIN
-    BEGIN
-        INSERT INTO public.fixture_immediate_child VALUES (2);
-        RAISE EXCEPTION 'initially immediate check leaked its previous deferred mode';
-    EXCEPTION WHEN foreign_key_violation THEN NULL;
-    END;
-END
-$immediate$;
-CREATE TABLE public.fixture_later_child(k integer CONSTRAINT fixture_later_fk REFERENCES public.fixture_parent(k) DEFERRABLE INITIALLY DEFERRED);
-INSERT INTO public.fixture_later_child VALUES (2);
-INSERT INTO public.fixture_child VALUES (2);
-INSERT INTO public.fixture_parent VALUES (2);
-ALTER TABLE public.fixture_memo ADD COLUMN revision integer NOT NULL DEFAULT 0;
-UPDATE public.fixture_memo SET revision=revision+1;
-ALTER TABLE public.fixture_memo ADD CONSTRAINT fixture_reviewed CHECK (body <> 'reject');
-COMMIT;
-SQL
-cat >"$future/contracts/$step2" <<'SQL'
-SELECT pg_catalog.has_column_privilege('hololive_runtime', 'public.fixture_memo', 'revision', 'UPDATE')
-   AND EXISTS (SELECT FROM pg_catalog.pg_constraint WHERE conrelid='public.fixture_memo'::regclass AND conname='fixture_reviewed' AND convalidated);
-SQL
+cp "$fixtures/$step2" "$future/$step2"
+cp "$fixtures/contracts/$step2" "$future/contracts/$step2"
 printf '003 %s\n' "$step2" >>"$future/manifest.txt"
 build_future plus2
 build_future plus2-deploy --features deployment-only
 step3=004_epoch4_test_preservation.sql
-cat >"$future/$step3" <<'SQL'
-BEGIN;
-CREATE FUNCTION public.fixture_late_ledger_write() RETURNS trigger LANGUAGE plpgsql AS $fn$
-BEGIN
-    IF NEW.body = 'late_timestamp' THEN
-        UPDATE public.schema_migrations SET applied_at = applied_at - interval '1 second' WHERE filename LIKE '001_%';
-    ELSE
-        UPDATE public.schema_migrations SET applied_at = applied_at WHERE filename = '003_epoch4_test_revision.sql';
-    END IF;
-    RETURN NULL;
-END
-$fn$;
-CREATE CONSTRAINT TRIGGER fixture_late_ledger_write AFTER UPDATE ON public.fixture_memo
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.fixture_late_ledger_write();
-DO $tamper$
-BEGIN
-    CASE (SELECT body FROM public.fixture_memo WHERE id)
-      WHEN 'timestamp' THEN UPDATE public.schema_migrations SET applied_at = applied_at - interval '1 second' WHERE filename LIKE '001_%';
-      WHEN 'checksum' THEN UPDATE public.schema_migration_checksums SET checksum_sha256 = repeat('0',64) WHERE filename LIKE '001_%';
-      WHEN 'same_call' THEN UPDATE public.schema_migrations SET applied_at = applied_at WHERE filename = '003_epoch4_test_revision.sql';
-      WHEN 'late_timestamp', 'late_same_call' THEN UPDATE public.fixture_memo SET revision=revision+1;
-      WHEN 'shape' THEN ALTER TABLE public.schema_migrations ADD COLUMN extra integer;
-      ELSE RAISE EXCEPTION 'unrecognized preservation fixture';
-    END CASE;
-END
-$tamper$;
-COMMIT;
-SQL
+cp "$fixtures/$step3" "$future/$step3"
 cp "$future/contracts/$step2" "$future/contracts/$step3"
 printf '004 %s\n' "$step3" >>"$future/manifest.txt"
 build_future altered
@@ -140,27 +67,8 @@ run() {
   env -i PATH="$PATH" PGHOST="$sock" PGUSER=hololive_migrator PGPASSWORD=fixture PGSSLMODE=disable \
     PGDATABASE="$db" PGOPTIONS="${fixture_options:-}" "$work/$bin" "$@"
 }
-sql postgres <<'SQL'
-CREATE ROLE postgres_admin LOGIN SUPERUSER;
-CREATE ROLE hololive_migrator LOGIN;
-CREATE ROLE hololive_runtime LOGIN;
-CREATE ROLE hololive_alarm_worker LOGIN;
-CREATE ROLE hololive_scraper NOLOGIN;
-CREATE ROLE hololive_collector_a LOGIN IN ROLE hololive_scraper;
-CREATE ROLE hololive_collector_b LOGIN IN ROLE hololive_scraper;
-CREATE ROLE hololive_collector_c LOGIN IN ROLE hololive_scraper;
-CREATE ROLE hololive_collector_d LOGIN IN ROLE hololive_scraper;
-CREATE DATABASE base OWNER hololive_migrator;
-SQL
-sql base <<'SQL'
-REVOKE ALL ON DATABASE base FROM PUBLIC;
-CREATE EXTENSION pg_stat_statements;
-REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO hololive_runtime, hololive_scraper;
-ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO hololive_runtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT SELECT,USAGE ON SEQUENCES TO hololive_runtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE hololive_migrator IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO hololive_runtime;
-SQL
+sql postgres <"$fixtures/postgres.sql"
+sql base <"$fixtures/base.sql"
 podman exec -i "$cid" psql -U postgres_admin -Xqv ON_ERROR_STOP=1 -d base <"$root/hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql"
 gzip -dc -- "$lineage_fixture" | podman exec -i "$cid" psql -U postgres -Xqv ON_ERROR_STOP=1 -d postgres >/dev/null
 clone() { sql postgres -c "CREATE DATABASE $1 TEMPLATE $2 OWNER hololive_migrator"; }
@@ -281,11 +189,7 @@ for lineage in hololive fresh; do
   diff -u "$work/grouped-rows" "$work/separate-rows"
 done
 clone ambiguous_timing fresh
-sql ambiguous_timing <<'SQL'
-CREATE TABLE public.fixture_owner(k int PRIMARY KEY);
-CREATE TABLE public.fixture_left(k int CONSTRAINT shared_timing REFERENCES public.fixture_owner(k) DEFERRABLE INITIALLY IMMEDIATE);
-CREATE TABLE public.fixture_right(k int CONSTRAINT shared_timing REFERENCES public.fixture_owner(k) DEFERRABLE INITIALLY DEFERRED);
-SQL
+sql ambiguous_timing <"$fixtures/ambiguous-timing.sql"
 candidate_bin=plus1 unchanged ambiguous_timing reject >"$work/refused-ambiguity" 2>&1
 grep -Fq 'conflicting initial timing for constraints named public.shared_timing' "$work/refused-ambiguity"
 clone future_empty base

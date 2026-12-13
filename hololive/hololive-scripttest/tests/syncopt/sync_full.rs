@@ -26,6 +26,7 @@ const INSTALLED_LIBS: &[&str] = &[
     "nginx-image.sh",
     "compose-env.sh",
     "postgres-endpoint.sh",
+    "quadlet-environment.py",
     "collector-slots.sh",
     "collector-slots.tsv",
 ];
@@ -46,6 +47,11 @@ const STALE_START_CHECKS: &[StaleStartCheck] = &[
         label: "stale Valkey bind check",
         installed: "usr-local-libexec/hololive-bot/lib/admin-bind.sh",
         source: "scripts/deploy/lib/admin-bind.sh",
+    },
+    StaleStartCheck {
+        label: "stale Quadlet environment check",
+        installed: "usr-local-libexec/hololive-bot/lib/quadlet-environment.py",
+        source: "scripts/deploy/lib/quadlet-environment.py",
     },
     StaleStartCheck {
         label: "stale Valkey topology",

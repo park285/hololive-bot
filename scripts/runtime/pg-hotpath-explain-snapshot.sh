@@ -2,35 +2,17 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CATALOG_SQL_LIB="${SCRIPT_DIR}/lib/pg-hotpath-catalog-sql.sh"
-CLAIM_WINDOW_LIB="${SCRIPT_DIR}/lib/pg-hotpath-claim-window.sh"
-
-if [[ ! -r "${CATALOG_SQL_LIB}" || ! -r "${CLAIM_WINDOW_LIB}" ]]; then
-  echo "required pg hotpath runtime library is missing or unreadable" >&2
-  exit 2
-fi
-
+snapshots=(invalid-indexes target-indexes mvcc-database-state dead-tuples-autovacuum
+  claim-statement-window alarm-dispatch-claim-explain youtube-outbox-claim-explain)
+for lib in pg-hotpath-catalog-sql pg-hotpath-claim-window; do
+  [[ -r "$SCRIPT_DIR/lib/$lib.sh" ]] || { echo "missing pg hotpath library: $lib" >&2; exit 2; }
+done
 # shellcheck source=scripts/runtime/lib/pg-hotpath-catalog-sql.sh
-source "${CATALOG_SQL_LIB}"
+source "$SCRIPT_DIR/lib/pg-hotpath-catalog-sql.sh"
 # shellcheck source=scripts/runtime/lib/pg-hotpath-claim-window.sh
-source "${CLAIM_WINDOW_LIB}"
-
-required_functions=(
-  invalid_indexes_sql
-  target_indexes_sql
-  mvcc_database_state_sql
-  dead_tuples_sql
-  claim_statement_window_sql
-  alarm_claim_sql
-  youtube_outbox_claim_sql
-  query_matches_all_patterns
-  claim_query_matches_target
-)
-for required_function in "${required_functions[@]}"; do
-  if ! declare -F "${required_function}" >/dev/null; then
-    echo "required pg hotpath runtime function is missing: ${required_function}" >&2
-    exit 2
-  fi
+source "$SCRIPT_DIR/lib/pg-hotpath-claim-window.sh"
+for required_function in load_hotpath_sql claim_plan query_matches_all_patterns claim_query_matches_target; do
+  declare -F "$required_function" >/dev/null || exit 2
 done
 
 usage() {
@@ -115,21 +97,15 @@ if [[ ! "${stats_window_seconds}" =~ ^[0-9]+$ ]] \
   exit 2
 fi
 
-if [[ "${print_sql}" == "true" ]]; then
-  printf '%s\n' '-- invalid-indexes.sql'
-  invalid_indexes_sql
-  printf '\n%s\n' '-- target-indexes.sql'
-  target_indexes_sql
-  printf '\n%s\n' '-- mvcc-database-state.sql'
-  mvcc_database_state_sql
-  printf '\n%s\n' '-- dead-tuples-autovacuum.sql'
-  dead_tuples_sql
-  printf '\n%s\n' '-- claim-statement-window.sql'
-  claim_statement_window_sql
-  printf '\n%s\n' '-- alarm-dispatch-claim-explain.sql'
-  alarm_claim_sql
-  printf '\n%s\n' '-- youtube-outbox-claim-explain.sql'
-  youtube_outbox_claim_sql
+declare -A queries=()
+load_hotpath_sql "$SCRIPT_DIR" queries "${snapshots[@]}"
+
+if [[ "$print_sql" == true ]]; then
+  separator=''
+  for name in "${snapshots[@]}"; do
+    printf '%s-- %s.sql\n%s\n' "$separator" "$name" "${queries[$name]}"
+    separator=$'\n'
+  done
   exit 0
 fi
 
@@ -182,16 +158,18 @@ run_psql() {
   echo "[PASS] wrote ${out_file}"
 }
 
-invalid_indexes_sql | run_psql invalid-indexes.txt -qAt
-target_indexes_sql | run_psql target-indexes.txt -qAt -F '|'
-mvcc_database_state_sql | run_psql mvcc-database-state.txt
-dead_tuples_sql | run_psql dead-tuples-autovacuum.txt
-claim_statement_window_sql | run_psql claim-statement-window.txt -qAt -F '|' \
-  -v stats_window_seconds="${stats_window_seconds}"
 claim_explain_options='(SETTINGS)'
-[[ "${analyze}" != true ]] || claim_explain_options='(ANALYZE, BUFFERS)'
-alarm_claim_sql | run_psql alarm-dispatch-claim-explain.txt -v claim_explain_options="${claim_explain_options}"
-youtube_outbox_claim_sql | run_psql youtube-outbox-claim-explain.txt -v claim_explain_options="${claim_explain_options}"
+[[ "$analyze" != true ]] || claim_explain_options='(ANALYZE, BUFFERS)'
+for name in "${snapshots[@]}"; do
+  case "$name" in
+    invalid-indexes) args=(-qAt) ;;
+    target-indexes) args=(-qAt -F '|') ;;
+    claim-statement-window) args=(-qAt -F '|' -v stats_window_seconds="$stats_window_seconds") ;;
+    *-claim-explain) args=(-v claim_explain_options="$claim_explain_options") ;;
+    *) args=() ;;
+  esac
+  run_psql "$name.txt" "${args[@]}" <<<"${queries[$name]}"
+done
 
 if [[ -s "${output_dir}/invalid-indexes.txt" ]]; then
   echo "[FAIL] invalid or unready indexes detected; see ${output_dir}/invalid-indexes.txt" >&2

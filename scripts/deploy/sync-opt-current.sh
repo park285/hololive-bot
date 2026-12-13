@@ -63,10 +63,10 @@ host_assets=(
   "scripts/systemd/admin-dashboard-ingress-firewall.service|/etc/systemd/system/admin-dashboard-ingress-firewall.service|644"
   "scripts/systemd/admin-dashboard-ingress.nft|/etc/nftables.d/admin-dashboard-ingress.nft|644"
 )
-for lib in admin-bind public-bind-mounts postgres-capacity compose-env postgres-endpoint collector-slots nginx-image; do
-  host_assets+=("scripts/deploy/lib/$lib.sh|$LIBEXEC_DIR/lib/$lib.sh|644")
+for lib in {admin-bind,public-bind-mounts,postgres-capacity,compose-env,collector-slots,nginx-image}.sh \
+  collector-slots.tsv quadlet-environment.py postgres-endpoint.sh; do
+  host_assets+=("scripts/deploy/lib/$lib|$LIBEXEC_DIR/lib/$lib|644")
 done
-host_assets+=("scripts/deploy/lib/collector-slots.tsv|$LIBEXEC_DIR/lib/collector-slots.tsv|644")
 require_valkey_stage_selected() {
   local stage_tool=/opt/iris-stack/valkey-ha/stage.py
   { [[ -f $stage_tool && ! -L $stage_tool ]] && bash "$REPO_ROOT/scripts/deploy/verify-exec-tree-ownership.sh" "$stage_tool"; } ||
@@ -199,7 +199,7 @@ programs = [
     "scripts/deploy/quadlet-prestart.sh", "scripts/ci/postgres-capacity-policy.tsv",
     *("scripts/deploy/lib/" + name for name in (
         "worker-profile-pair.py", "systemd-stop-guard.py", "writer-drain-guard.py", "admin-bind.sh",
-        "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh", "nginx-image.sh")),
+        "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh", "quadlet-environment.py", "nginx-image.sh")),
     "hololive/hololive-api/src/db_migrate/queries/bootstrap_writer_admission.sql",
 ]
 slot_table = ("collector-slots.sh", "collector-slots.tsv")
@@ -207,7 +207,7 @@ files = {root / path for path in programs}
 installed = Path("/usr/local/libexec/hololive-bot")
 files.add(installed / "quadlet-prestart")
 files.update(installed / "lib" / name for name in (
-    "admin-bind.sh", "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh", "nginx-image.sh"))
+    "admin-bind.sh", "public-bind-mounts.sh", "postgres-capacity.sh", "compose-env.sh", "postgres-endpoint.sh", "quadlet-environment.py", "nginx-image.sh"))
 files.update(path for name in slot_table for path in (root / "scripts/deploy/lib" / name, installed / "lib" / name)
              if os.path.lexists(path))
 directories = {parent for path in files for parent in path.parents}
