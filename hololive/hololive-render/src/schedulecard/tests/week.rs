@@ -402,6 +402,20 @@ fn shown_tags_skip_duplicates_blanks_and_words_already_in_the_title() {
 }
 
 #[test]
+fn schedule_text_equality_normalizes_without_truncating_or_dropping_glyphs() {
+    use crate::schedulecard::same_text;
+
+    assert!(same_text(
+        "  \u{1112}\u{1161}\u{11ab}글\t  방송\u{200b}",
+        "한글 방송"
+    ));
+    assert!(!same_text("한글방송", "한글 방송"));
+    assert!(!same_text("잡담", "잡담🎤"));
+    let prefix = "가".repeat(500);
+    assert!(!same_text(&format!("{prefix} 1"), &format!("{prefix} 2")));
+}
+
+#[test]
 fn clean_text_normalizes_and_clamps() {
     let cases = [
         ("노래\n방송\t\u{7}끝", "노래 방송 끝", 40),

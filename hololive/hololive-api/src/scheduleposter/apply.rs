@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 
+use hololive_render::schedulecard::same_text;
 use time::{Date, Duration};
 
 use super::Error;
-use super::types::{Change, ChangeKind, Row, RowStatus, Slot, Step};
+use super::types::{Change, ChangeKind, MatchResult, Row, RowStatus, Slot, Step};
 
 pub const MAX_POST_CHARS: usize = 4000;
 pub const MAX_CHANGE_ITEMS: i32 = 20;
@@ -126,8 +127,47 @@ fn original_slot(row: &Row) -> Slot {
     }
 }
 
+impl MatchResult {
+    pub(crate) fn resolve_content_changes(&mut self, rows: &[Row], prior: &[Change]) {
+        let mut slots = None;
+        for change in &mut self.changes {
+            if change.kind != ChangeKind::ContentChanged {
+                continue;
+            }
+            let current = slots.get_or_insert_with(|| apply_changes(rows, prior));
+            if current
+                .iter()
+                .any(|slot| change.targets(slot) && change.matches_korean(&slot.row))
+            {
+                change.kind = ChangeKind::Same;
+                change.title_ko.clear();
+                change.with_ko.clear();
+                change.place_ko.clear();
+                change.tags_ko.clear();
+                change.note_ko.clear();
+            } else {
+                change.day = None;
+                change.start = None;
+                change.status = None;
+            }
+        }
+    }
+}
+
+fn same_list(left: &[String], right: &[String]) -> bool {
+    left.len() == right.len() && left.iter().zip(right).all(|(a, b)| same_text(a, b))
+}
+
 impl Change {
-    const fn targets(&self, slot: &Slot) -> bool {
+    fn matches_korean(&self, row: &Row) -> bool {
+        same_text(&self.title_ko, &row.title_ko)
+            && same_list(&self.with_ko, &row.with_ko)
+            && same_text(&self.place_ko, &row.place_ko)
+            && same_list(&self.tags_ko, &row.tags_ko)
+            && same_text(&self.note_ko, &row.note_ko)
+    }
+
+    pub(crate) const fn targets(&self, slot: &Slot) -> bool {
         if self.slot > 0 {
             return slot.added_post_id == 0 && slot.row.ordinal == self.slot;
         }

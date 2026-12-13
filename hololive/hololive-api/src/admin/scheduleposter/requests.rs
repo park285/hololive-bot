@@ -189,46 +189,59 @@ pub(super) fn translate_schema() -> Schema {
     )
 }
 
+fn match_fields() -> [(&'static str, Schema); 9] {
+    [
+        (
+            "row",
+            Schema {
+                description: Some(
+                    "1-based number from Current schedule rows, or null for a stream with no matching row.",
+                ),
+                nullable: Some(true),
+                kind: "INTEGER",
+                ..Schema::default()
+            },
+        ),
+        ("date", Schema::string("Slot date as YYYY-MM-DD.")),
+        (
+            "start",
+            Schema::nullable_string("Start time the post states as 24-hour HH:MM, or null."),
+        ),
+        (
+            "tz",
+            Schema::nullable_string(
+                "Time zone the post gives for the time, as its usual abbreviation, or null.",
+            ),
+        ),
+        ("status", Schema::enumeration(statuses())),
+        (
+            "text",
+            Schema::string(
+                "For a matched row: what the post adds or changes about the stream beyond that row, copied exactly; empty when it only points at the stream or gives only a date, time, or status. For row null or a day-off row: everything the post says about the stream itself, copied exactly; empty when it says nothing about it.",
+            ),
+        ),
+        (
+            "evidence",
+            Schema::string("Exact contiguous substring of the post that states the fact."),
+        ),
+        (
+            "new_detail",
+            Schema::string(
+                "Shortest verbatim phrase in both the source and text identifying a new stream detail, or empty.",
+            ),
+        ),
+        (
+            "replaces",
+            Schema::string(
+                "Verbatim detail from the current row that new_detail replaces, or empty for additions and confirmations.",
+            ),
+        ),
+    ]
+}
+
 pub(super) fn match_schema() -> Schema {
-    const FIELDS: [&str; 7] = ["row", "date", "start", "tz", "status", "text", "evidence"];
-    let item = Schema::object(
-        &FIELDS,
-        [
-            (
-                "row",
-                Schema {
-                    description: Some(
-                        "1-based number from Current schedule rows, or null for a stream with no matching row.",
-                    ),
-                    nullable: Some(true),
-                    kind: "INTEGER",
-                    ..Schema::default()
-                },
-            ),
-            ("date", Schema::string("Slot date as YYYY-MM-DD.")),
-            (
-                "start",
-                Schema::nullable_string("Start time the post states as 24-hour HH:MM, or null."),
-            ),
-            (
-                "tz",
-                Schema::nullable_string(
-                    "Time zone the post gives for the time, as its usual abbreviation, or null.",
-                ),
-            ),
-            ("status", Schema::enumeration(statuses())),
-            (
-                "text",
-                Schema::string(
-                    "For a matched row: what the post adds or changes about the stream beyond that row, copied exactly; empty when it only points at the stream or gives only a date, time, or status. For row null or a day-off row: everything the post says about the stream itself, copied exactly; empty when it says nothing about it.",
-                ),
-            ),
-            (
-                "evidence",
-                Schema::string("Exact contiguous substring of the post that states the fact."),
-            ),
-        ],
-    );
+    let fields = match_fields();
+    let item = Schema::object(&fields.each_ref().map(|(key, _)| *key), fields);
     rows_object(
         "items",
         "Schedule facts stated in one X post, linked to current schedule rows.",

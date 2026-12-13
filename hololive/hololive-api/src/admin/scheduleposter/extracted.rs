@@ -112,6 +112,10 @@ pub(super) struct MatchItem {
     pub text: String,
     #[serde(default, deserialize_with = "null_default")]
     pub evidence: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub new_detail: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub replaces: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

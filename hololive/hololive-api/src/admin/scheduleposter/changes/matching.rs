@@ -20,7 +20,7 @@ use super::{
     REASON_INVALID_CHANGES, STAGE_CHANGE_MATCH, Work, give_up_at, log_post_failure,
 };
 use crate::scheduleposter::{
-    Change, MatchResult, Post, PostStatus, PublishedSchedule, apply_changes, validate_changes,
+    Change, MatchResult, Post, PostStatus, PublishedSchedule, Row, apply_changes, validate_changes,
 };
 
 const PHOTO_EXTRA: std::time::Duration = std::time::Duration::from_mins(2);
@@ -60,6 +60,20 @@ pub(super) enum MatchDone {
 }
 
 impl MatchDone {
+    fn resolved(&self, rows: &[Row]) -> Option<(MatchResult, Report)> {
+        let Self::Ready {
+            prior,
+            result,
+            report,
+        } = self
+        else {
+            return None;
+        };
+        let mut result = result.clone();
+        result.resolve_content_changes(rows, prior);
+        Some((result, *report))
+    }
+
     fn prior(&self) -> Option<&[Change]> {
         match self {
             Self::Unjudged => None,
@@ -134,11 +148,10 @@ impl Shared {
                 }
             }
         }
-        let MatchDone::Ready { result, report, .. } = &entry.done else {
+        let Some((result, report)) = entry.done.resolved(&case.schedule.rows) else {
             state.matches.insert(key, entry);
             return Ok((false, false));
         };
-        let (result, report) = (result.clone(), *report);
         match self.record_match(case, result, deadline).await {
             Ok(outcome) => {
                 if outcome.1.status == PostStatus::Matched {

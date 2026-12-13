@@ -93,6 +93,35 @@ async fn a_relevant_post_is_matched_and_its_changes_recorded() {
 }
 
 #[tokio::test]
+async fn repeated_announcements_keep_only_the_actual_change_in_the_schedule() {
+    let fx = Pipeline::new(true, |seen| {
+        if seen.path().starts_with("/api.fxtwitter.com/") {
+            return Reply::json(200, r#"{"results":[
+                {"id":"3000000000000000002","text":"明日22時から雑談です","created_timestamp":1794366060,"author":{"id":"2054825907916054528","name":"Sophia"}},
+                {"id":"3000000000000000001","text":"明日22時からに変更します","created_timestamp":1794366000,"author":{"id":"2054825907916054528","name":"Sophia"}}
+            ],"cursor":{"bottom":""}}"#);
+        }
+        routed(seen, (200, RELEVANT))
+    })
+    .await;
+    fx.publish_rows().await;
+    fx.shared
+        .detect_changes(&mut ChangesLoop::default())
+        .await
+        .expect("cycle");
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_changes ORDER BY post_id")
+            .await,
+        ["time_changed", "same"]
+    );
+    assert_eq!(
+        fx.texts("SELECT post_id::text FROM schedule_poster_notices WHERE kind = 'changed'")
+            .await,
+        ["3000000000000000001"]
+    );
+}
+
+#[tokio::test]
 async fn a_failing_timeline_page_keeps_collection_incomplete_while_finishing_the_cycle() {
     let fx = Pipeline::new(true, |seen| {
         if seen.path().starts_with("/api.fxtwitter.com/") {

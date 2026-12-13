@@ -410,13 +410,11 @@ pub fn title_states(title: &str, tag: &str) -> bool {
     false
 }
 
-pub fn clean_text(s: &str, max_runes: usize, drawable: &dyn Fn(char) -> bool) -> String {
-    let limit = max_runes * 4 * 2;
-    let s = if s.len() > limit {
-        &s[..s.floor_char_boundary(limit)]
-    } else {
-        s
-    };
+pub fn same_text(left: &str, right: &str) -> bool {
+    left == right || normalized_text(left, &|_| true) == normalized_text(right, &|_| true)
+}
+
+fn normalized_text(s: &str, drawable: &dyn Fn(char) -> bool) -> String {
     let normalized: Cow<'_, str> = ComposingNormalizerBorrowed::new_nfc().normalize(s);
     let mapped: String = normalized
         .chars()
@@ -433,7 +431,17 @@ pub fn clean_text(s: &str, max_runes: usize, drawable: &dyn Fn(char) -> bool) ->
             }
         })
         .collect();
-    let joined = mapped.split_whitespace().collect::<Vec<_>>().join(" ");
+    mapped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn clean_text(s: &str, max_runes: usize, drawable: &dyn Fn(char) -> bool) -> String {
+    let limit = max_runes * 4 * 2;
+    let s = if s.len() > limit {
+        &s[..s.floor_char_boundary(limit)]
+    } else {
+        s
+    };
+    let joined = normalized_text(s, drawable);
     if joined.chars().count() <= max_runes {
         return joined;
     }

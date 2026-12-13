@@ -8,8 +8,8 @@ use crate::admin::scheduleposter::tests::server::{Reply, Seen};
 
 const EMPTY_PAGE: &str = r#"{"results":[],"cursor":{"bottom":""}}"#;
 const RELEVANT: &str = r#"{"answers":{"schedule_info":{"noul":0.9},"kind":{"choice":"announce"}},"usage":{"total_input_tokens":12}}"#;
-const ADDED: &str = r#"{"items":[{"row":null,"date":"2026-11-13","start":"21:00","tz":"JST","status":"planned","text":"らでんの部屋","evidence":"Title: らでんの部屋"}]}"#;
-const TRANSLATED: &str = r#"{"rows":[{"index":1,"title_ko":"라덴의 방","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#;
+const ADDED: &str = r#"{"items":[{"row":null,"date":"2026-11-13","start":"21:00","tz":"JST","status":"planned","text":"らでんの部屋","evidence":"Title: らでんの部屋","new_detail":"らでんの部屋","replaces":""}]}"#;
+const TRANSLATED: &str = r#"{"rows":[{"index":1,"title_ko":"라덴의 방","with_ko":["라덴"],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#;
 const POSTS: &str = "SELECT channel_id || '|' || status || '|' || body FROM schedule_poster_posts ORDER BY posted_at, post_id";
 const ENTRY: &str = "Post by the hololive official schedule about a stream this streamer joins: https://www.youtube.com/watch?v=vRadenRoom1\n\nOfficial schedule entry (this streamer is a guest):\nStart: 2026-11-13 21:00 JST\nTitle: らでんの部屋\nChannel: 儒烏風亭らでん\nWith: 儒烏風亭らでん";
 
@@ -98,6 +98,52 @@ async fn an_official_collab_reaches_a_guest_who_posted_nothing() {
         )),
         "{urls:?}"
     );
+}
+
+#[tokio::test]
+async fn an_official_collab_already_on_the_poster_does_not_announce_a_change() {
+    let fx = listed().await;
+    run(
+        &fx,
+        "UPDATE schedule_poster_rows SET day = '2026-11-13', source_text = 'らでんの部屋 コラボ', title_ko = '라덴의 방 합방', with_ko = '{라덴}' WHERE ordinal = 1",
+    )
+    .await;
+    fx.shared
+        .detect_changes(&mut ChangesLoop::default())
+        .await
+        .expect("cycle");
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_notices").await,
+        ["published"]
+    );
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 1);
+    assert_eq!(
+        fx.texts("SELECT kind || '|' || slot || '|' || day || '|' || start_time || '|' || status FROM schedule_poster_changes WHERE title_ko IS NULL AND source_text <> ''").await,
+        ["same|1|2026-11-13|21:00|planned"]
+    );
+}
+
+#[tokio::test]
+async fn a_new_detail_at_the_same_time_is_announced_once() {
+    let fx = listed().await;
+    run(
+        &fx,
+        "UPDATE schedule_poster_rows SET day = '2026-11-13', source_text = 'コラボ', title_ko = '합방' WHERE ordinal = 1",
+    )
+    .await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    fx.shared.detect_changes(&mut state).await.expect("repeat");
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_notices ORDER BY id")
+            .await,
+        ["published", "changed"]
+    );
+    assert_eq!(
+        fx.texts("SELECT kind || '|' || title_ko FROM schedule_poster_changes WHERE start_time IS NULL AND day IS NULL AND status IS NULL").await,
+        ["content_changed|라덴의 방"]
+    );
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 2);
 }
 
 #[tokio::test]

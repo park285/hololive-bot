@@ -4,7 +4,7 @@ use time::{OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 use super::super::extracted::{ExtractedRow, MatchItem};
 use super::collect::{clean_post_text, display_name};
 use super::items::fold_item_text;
-use super::items::{Judged, judge_items};
+use super::items::{Judged, judge_candidates, judge_items};
 use super::own_words;
 use super::prompt::{
     PosterMatch, PosterWindow, build_match_prompt, build_poster_match_prompt,
@@ -13,7 +13,7 @@ use super::prompt::{
 use super::streams::{linked_videos, one_line};
 use crate::admin::scheduleposter::tests::harness::{date, go_testdata};
 use crate::scheduleposter::{
-    Change, Post, PostStatus, Row, RowStatus, Week, apply_changes, validate_changes,
+    Change, ChangeKind, Post, PostStatus, Row, RowStatus, Week, apply_changes, validate_changes,
 };
 
 mod collect;
@@ -208,7 +208,7 @@ impl Sample {
             rows: &rows,
             prior,
         };
-        let got = judge_items(&judged, &recorded.items);
+        let (got, _) = judge_candidates(&judged, &recorded.items);
         assert_eq!(outcomes(&got), expected(recorded), "{name}");
         validate_changes(&got).expect(name);
         prior.iter().cloned().chain(got).collect()
@@ -216,7 +216,7 @@ impl Sample {
 }
 
 #[test]
-fn judge_items_matches_the_recorded_harness() {
+fn candidate_changes_match_the_recorded_harness() {
     let sample = Sample::load();
     assert_eq!(sample.runs.len(), 3);
     assert_eq!(sample.probes.len(), 34);
@@ -241,6 +241,120 @@ fn judge_items_matches_the_recorded_harness() {
         sample.check((&probe.name, probe, id), &prior, &mut tails);
     }
     assert_eq!(tails, 38);
+}
+
+#[test]
+fn content_requires_a_new_fact_quoted_from_the_source_and_the_update() {
+    let mut row = Row::new(
+        date("2026-11-10"),
+        RowStatus::Planned,
+        "ロボ子とＭＩＮＥＣＲＡＦＴ",
+    );
+    row.ordinal = 1;
+    row.start = "20:00".to_owned();
+    let post = post(
+        7,
+        at("2026-11-10 09:00"),
+        "Minecraft ロボ子とコラボ！みこも参加",
+    );
+    let input = Judged {
+        post: &post,
+        rows: &[row],
+        prior: &[],
+        week: (date("2026-11-09"), date("2026-11-15")),
+    };
+    let item = MatchItem {
+        row: Some(1),
+        date: "2026-11-10".to_owned(),
+        start: Some("20:00".to_owned()),
+        status: "planned".to_owned(),
+        evidence: "ロボ子とコラボ".to_owned(),
+        text: "Minecraft ロボ子とコラボ！みこ マリオ".to_owned(),
+        ..MatchItem::default()
+    };
+    for (quote, replaces, expected) in [
+        ("", "", ChangeKind::Same),
+        ("Minecraft", "", ChangeKind::Same),
+        ("ロボ子", "", ChangeKind::Same),
+        ("マリオ", "", ChangeKind::Same),
+        ("参加", "", ChangeKind::Same),
+        ("みこ", "いろは", ChangeKind::Same),
+        ("みこ", "", ChangeKind::ContentChanged),
+    ] {
+        let item = MatchItem {
+            new_detail: quote.to_owned(),
+            replaces: replaces.to_owned(),
+            ..item.clone()
+        };
+        assert_eq!(judge_items(&input, &[item])[0].kind, expected, "{quote}");
+    }
+}
+
+#[test]
+fn the_same_source_cannot_trigger_a_second_translation_after_a_no_op() {
+    let mut row = Row::new(date("2026-11-10"), RowStatus::Planned, "？？？");
+    row.ordinal = 1;
+    let item = MatchItem {
+        row: Some(1),
+        date: "2026-11-10".to_owned(),
+        status: "planned".to_owned(),
+        evidence: "歌枠".to_owned(),
+        text: "歌枠".to_owned(),
+        new_detail: "歌枠".to_owned(),
+        replaces: "???".to_owned(),
+        ..MatchItem::default()
+    };
+    let input = Judged {
+        post: &post(7, at("2026-11-10 09:00"), "今日は歌枠！"),
+        rows: &[row],
+        prior: &[],
+        week: (date("2026-11-09"), date("2026-11-15")),
+    };
+    let mut prior = judge_items(&input, std::slice::from_ref(&item));
+    assert_eq!(prior[0].kind, ChangeKind::ContentChanged);
+    prior[0].kind = ChangeKind::Same;
+    let repeated = Judged {
+        post: &post(8, at("2026-11-10 10:00"), "歌枠です"),
+        prior: &prior,
+        ..input
+    };
+    assert_eq!(judge_items(&repeated, &[item])[0].kind, ChangeKind::Same);
+}
+
+#[test]
+fn a_source_reversion_must_replace_the_latest_value() {
+    let mut row = Row::new(date("2026-11-10"), RowStatus::Planned, "歌枠");
+    row.ordinal = 1;
+    let mut changed = Change::new(1, 1, ChangeKind::ContentChanged);
+    changed.slot = 1;
+    changed.text = "雑談".to_owned();
+    let mut item = MatchItem {
+        row: Some(1),
+        date: "2026-11-10".to_owned(),
+        status: "planned".to_owned(),
+        evidence: "歌枠".to_owned(),
+        text: "歌枠".to_owned(),
+        new_detail: "歌枠".to_owned(),
+        ..MatchItem::default()
+    };
+    let input = Judged {
+        post: &post(7, at("2026-11-10 09:00"), "歌枠に戻ります"),
+        rows: &[row],
+        prior: &[changed],
+        week: (date("2026-11-09"), date("2026-11-15")),
+    };
+    let kind = |item: &MatchItem| judge_items(&input, std::slice::from_ref(item))[0].kind;
+    assert_eq!(kind(&item), ChangeKind::Same);
+    item.replaces = "雑談".to_owned();
+    assert_eq!(kind(&item), ChangeKind::ContentChanged);
+    let restored = judge_items(&input, std::slice::from_ref(&item));
+    let mut history = input.prior.to_vec();
+    history.extend(restored);
+    let updated = Judged {
+        prior: &history,
+        ..input
+    };
+    assert_eq!(judge_items(&updated, &[item])[0].kind, ChangeKind::Same);
 }
 
 #[test]

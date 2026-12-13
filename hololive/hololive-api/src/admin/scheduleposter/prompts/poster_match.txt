@@ -22,6 +22,8 @@ Rules
 - tz: null (Updated weekly schedule poster rows are already in JST).
 - status: "planned", "tentative", "cancelled", or "off" from Updated weekly schedule poster rows.
 - text: what the updated poster adds or changes about the stream itself beyond the matched row, copied verbatim from the updated poster row; empty string "" when only the date, start time, or status changed and the stream content is the same. When row is null, when the matched row is off, or when the matched row only had a placeholder (such as "???" or "未定"), copy the concrete stream text from the updated poster row.
+- new_detail: the shortest exact quote in both text and the source that identifies one genuinely new or changed stream fact, such as a game, guest, channel, or access restriction. Compare the current row including all updates. A repeated announcement, a longer promotional title for the same plan, an alias, a date, a time, a status or a formatting change gives an empty string. Never quote a field label, an entire listing or promotional copy. Use an empty string for a new stream.
+- replaces: for a replacement, quote the previous value of that same fact exactly from the current row or its latest applicable update. For a newly supplied fact or no change, use an empty string.
 - evidence: an exact contiguous substring copied from the corresponding line of Updated weekly schedule poster rows (or Post text).
 - If a base row in Current schedule rows (not marked "[update: added by post ...]") is replaced by an "(off)" day or clearly removed from that day in Updated weekly schedule poster rows, report that row with status "off" or "cancelled" and copy that day's updated poster line as evidence. Do not cancel a row marked "[update: added by post ...]" merely because it is absent from the poster graphic.
 
@@ -43,8 +45,8 @@ Post text:
 今週のスケジュール！
 Output:
 {"items": [
-  {"row": 3, "date": "2026-03-05", "start": "19:00", "tz": null, "status": "planned", "text": "", "evidence": "2026-03-05 19:00 (planned) コラボ同時視聴 with なぎ"},
-  {"row": 4, "date": "2026-03-07", "start": "21:00", "tz": null, "status": "planned", "text": "Poly Bridge 3", "evidence": "2026-03-07 21:00 (planned) Poly Bridge 3"}
+  {"row": 3, "date": "2026-03-05", "start": "19:00", "tz": null, "status": "planned", "text": "", "evidence": "2026-03-05 19:00 (planned) コラボ同時視聴 with なぎ", "new_detail": "", "replaces": ""},
+  {"row": 4, "date": "2026-03-07", "start": "21:00", "tz": null, "status": "planned", "text": "Poly Bridge 3", "evidence": "2026-03-07 21:00 (planned) Poly Bridge 3", "new_detail": "Poly Bridge 3", "replaces": "???"}
 ]}
 
 Example 2
