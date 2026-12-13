@@ -231,6 +231,8 @@ PGOPTIONS='-c default_transaction_read_only=on' DATABASE_URL=... ./scripts/runti
   --output-dir artifacts/pg-hotpath-explain/$(date -u +%Y%m%dT%H%M%SZ)
 ```
 
+Run from a checkout containing `scripts/runtime/sql/pg-hotpath/` and the alarm worker SQL assets. The two plans use `PREPARE` and `EXPLAIN EXECUTE` with the worker’s `claim_due.sql` (including `delivery_ready_predicate.sql`) and `fanout_claim.sql`. Use `--print-sql` to inspect the seven query groups and their parameters offline.
+
 The script accepts `DATABASE_URL` or standard `PG*` variables and does not embed secrets. `DATABASE_URL` is passed to `psql` as a process argument, so it must be a `postgres://` or `postgresql://` URI that cannot carry a secret: a URL with a `:` before its first `@` (a user info password, including one with an unencoded `/`), a control character, or a query key outside the script's libpq allowlist is rejected. The allowlist covers connection, TLS, keepalive, and session keys such as `sslmode`, `sslrootcert`, `application_name`, `connect_timeout`, and `target_session_attrs`; `password`, `sslpassword`, `oauth_*`, `scram_*`, `replication`, `sslkeylogfile`, and JDBC aliases such as `ssl` are rejected. Supply the password through `PGPASSWORD` or a password file. The YouTube claim snapshot mirrors the current runtime defaults (`LockTimeout=5m`, `ClaimFreshnessWindow=2h`). It writes:
 
 - `invalid-indexes.txt`

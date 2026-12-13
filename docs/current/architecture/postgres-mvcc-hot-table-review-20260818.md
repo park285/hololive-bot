@@ -438,8 +438,7 @@ HOT·TOAST 추세를 별도 조회 없이 같은 snapshot에서 확인하기 위
 - `youtube_content_alarm_tracking`
 - `bot_reply_outbox`
 
-`table`, `toast`, `index` section은 같은 대상 목록을 씁니다. `pg-hotpath-catalog-sql_test.sh`가 세 목록이
-서로 같은지 검사합니다.
+`table`, `toast`, `index`는 [hot-tables.sql](../../../scripts/runtime/sql/pg-hotpath/hot-tables.sql)의 대상 목록을 공유합니다. TOAST의 dead tuple과 VACUUM 이력은 `pg_stat_all_tables`에서, 저장 옵션은 TOAST relation의 `pg_class.reloptions`에서 확인합니다.
 
 `transaction` section은 `idle in transaction` 세션만이 아니라 xmin을 잡고 있는 backend 전체를
 대상으로 합니다. VACUUM horizon을 붙잡는 주체는 idle 세션에 한정되지 않기 때문입니다.
