@@ -60,6 +60,14 @@ async fn waits_out_the_deadline_instead_of_sleeping_past_it() {
 }
 
 #[test]
+fn timeline_backoff_doubles_the_delay_and_jitter_window() {
+    for attempt in 0..2 {
+        let floor = Duration::from_secs(1 << attempt);
+        assert!((floor..floor * 2).contains(&X_TIMELINE.delay(attempt)));
+    }
+}
+
+#[test]
 fn delay_is_capped_and_jittered_within_bounds() {
     for attempt in 0..6 {
         let delay = TRANSLATION.delay(attempt);
