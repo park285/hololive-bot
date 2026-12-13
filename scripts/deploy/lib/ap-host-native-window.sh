@@ -1,6 +1,18 @@
 # shellcheck shell=bash
 native_release_window=W3
 
+if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+  native_window_program="$(<"$(dirname "${BASH_SOURCE[0]}")/ap-host-native-window.py")"
+fi
+
+native_window_guard() {
+  sudo -n python3 -I -B - "$@" <<<"${native_window_program:?}"
+}
+
+native_window_evidence() {
+  python3 -I -B -c "${native_window_program:?}" "$@"
+}
+
 native_payload_digest() (
   set -o pipefail
   LC_ALL=C tar --sort=name --format=gnu --hard-dereference --numeric-owner --owner=0 --group=0 --mtime=@0 \
@@ -8,54 +20,7 @@ native_payload_digest() (
 )
 
 native_window_identity() {
-  sudo -n python3 -I -B - "${current_link?}" "${releases_root?}" "${native_recovery_dir?}" "$native_release_window" "$@" <<'PY'
-from pathlib import Path
-import os, re, stat, sys
-
-current, root, guard = map(Path, sys.argv[1:4])
-family, action, expected_id, expected_rev = sys.argv[4:]
-
-def owned(path, kind):
-    s = path.lstat()
-    writable = s.st_mode & stat.S_IWOTH or (s.st_mode & stat.S_IWGRP and s.st_gid != os.getegid())
-    if not kind(s.st_mode) or s.st_uid != os.geteuid() or (not stat.S_ISLNK(s.st_mode) and writable):
-        sys.exit(f'수용 경로의 소유권·형식 불일치: {path}')
-    return s
-
-owned(root.parent, stat.S_ISDIR)
-owned(root, stat.S_ISDIR)
-owned(current, stat.S_ISLNK)
-release = current.resolve(strict=True)
-assert release.parent == root and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', release.name)
-assert Path(os.path.abspath(current.parent / os.readlink(current))) == release
-s = owned(release, stat.S_ISDIR)
-assert not expected_id or release.name == expected_id
-assert not os.path.lexists(release/'native-window')
-owned(release/'po-sandbox', stat.S_ISDIR)
-rev = release/'po-sandbox/revision'
-owned(rev, stat.S_ISREG)
-revision = rev.read_bytes().removesuffix(b'\n').decode('ascii')
-assert re.fullmatch('[0-9a-f]{40}', revision) and (not expected_rev or expected_rev == revision)
-marker = release/'accepted-window'
-
-def identity(w, record):
-    return f'{w}\n{release.name}\n{revision}\n{s.st_dev}:{s.st_ino}:{record.st_ino}\n'.encode('ascii')
-
-if action == 'stage':
-    assert family == 'W3' and expected_id and expected_rev and not os.path.lexists(marker)
-    owned(guard, stat.S_ISDIR)
-    with os.fdopen(os.open(guard/'accepted-window', os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o600), 'wb') as f:
-        f.write(identity(family, os.fstat(f.fileno())))
-        f.flush()
-        os.fsync(f.fileno())
-else:
-    assert action == 'apply' and family == 'W3'
-    record = owned(marker, stat.S_ISREG)
-    assert stat.S_IMODE(record.st_mode) == 0o600
-    data = marker.read_bytes()
-    assert data == identity(family, record), '현재 릴리스는 요청한 창에서 수용되지 않았습니다'
-    print(' '.join(data.decode('ascii').splitlines()[1:]))
-PY
+  native_window_guard identity "${current_link?}" "${releases_root?}" "${native_recovery_dir?}" "$native_release_window" "$@"
 }
 
 native_apply_preflight() {
@@ -224,96 +189,12 @@ native_window_ensure_dropin_dir() {
   ' sh "$1"
 }
 
-native_window_install_permanent_dropin() {
-  local n="$1" directory permanent_file
-  directory="${unit_file%/*}/$n.d"
+native_window_dropin() {
+  local action="$1" n="$2" permanent_file
   permanent_file="$(native_window_permanent_dropin "$n")"
-  native_window_ensure_dropin_dir "$directory"
-  native_window_barrier_body "$n" permanent | sudo -n python3 -I -B -c '
-from pathlib import Path
-import os, stat, sys, tempfile
-
-target = Path(sys.argv[1])
-body = sys.stdin.buffer.read()
-if not body:
-    sys.exit("empty permanent drop-in body")
-uid, gid = os.geteuid(), os.getegid()
-if os.path.lexists(target):
-    s = target.lstat()
-    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or (s.st_uid, s.st_gid) != (uid, gid) or stat.S_IMODE(s.st_mode) != 0o644:
-        sys.exit(f"unexpected permanent drop-in file metadata: {target}")
-    if target.read_bytes() == body:
-        sys.exit(0)
-with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".90-native-window-permanent.", delete=False) as tmp:
-    name = tmp.name
-    try:
-        tmp.write(body)
-        tmp.flush()
-        os.fchown(tmp.fileno(), uid, gid)
-        os.fchmod(tmp.fileno(), 0o644)
-        os.fsync(tmp.fileno())
-        os.replace(name, target)
-        fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    finally:
-        if os.path.lexists(name):
-            os.unlink(name)
-' "$permanent_file"
-}
-
-native_window_prune_legacy_dropins() {
-  local n="$1" directory permanent_file
-  directory="${unit_file%/*}/$n.d"
-  permanent_file="$(native_window_permanent_dropin "$n")"
-  native_window_barrier_body "$n" permanent | sudo -n python3 -I -B -c '
-from pathlib import Path
-import os, stat, sys
-
-directory, permanent = Path(sys.argv[1]), Path(sys.argv[2])
-expected = sys.stdin.buffer.read()
-if not expected:
-    sys.exit("empty permanent drop-in body")
-for entry in sorted(directory.iterdir()):
-    if entry == permanent or not (entry.name.startswith("90-native-window-") and entry.name.endswith(".conf")):
-        continue
-    if not stat.S_ISLNK(entry.lstat().st_mode):
-        sys.exit(f"unexpected non-symlink window drop-in: {entry}")
-    if entry.read_bytes() != expected:
-        sys.exit(f"refusing to remove non-permanent window drop-in: {entry}")
-    entry.unlink()
-fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-try:
-    os.fsync(fd)
-finally:
-    os.close(fd)
-' "$directory" "$permanent_file"
-}
-
-native_window_verify_permanent_dropin() {
-  local n="$1" directory permanent_file
-  directory="${unit_file%/*}/$n.d"
-  permanent_file="$(native_window_permanent_dropin "$n")"
-  native_window_barrier_body "$n" permanent | sudo -n python3 -I -B -c '
-from pathlib import Path
-import os, stat, sys
-
-directory, permanent = Path(sys.argv[1]), Path(sys.argv[2])
-expected = sys.stdin.buffer.read()
-if not expected:
-    sys.exit("empty permanent drop-in body")
-uid, gid = os.geteuid(), os.getegid()
-s = permanent.lstat()
-if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or (s.st_uid, s.st_gid) != (uid, gid) or stat.S_IMODE(s.st_mode) != 0o644:
-    sys.exit(f"permanent drop-in metadata mismatch: {permanent}")
-if permanent.read_bytes() != expected:
-    sys.exit(f"permanent drop-in content mismatch: {permanent}")
-for entry in sorted(directory.iterdir()):
-    if entry != permanent and entry.name.startswith("90-native-window-") and entry.name.endswith(".conf"):
-        sys.exit(f"unexpected window drop-in remains: {entry}")
-' "$directory" "$permanent_file"
+  if [[ "$action" == install ]]; then native_window_ensure_dropin_dir "${permanent_file%/*}"; fi
+  native_window_barrier_body "$n" permanent |
+    sudo -n python3 -I -B -c "${native_window_program:?}" dropin "$action" "$permanent_file"
 }
 
 native_window_barriers() {
@@ -329,7 +210,7 @@ native_window_barriers() {
     native_window_rotation_hook | sudo -n sh -ec 'umask 077; set -C; cat >"$1"' sh "$window/issuer-rotation.sh"
   elif [[ "$action" == finish ]]; then
     for n in "${window_units[@]}"; do
-      native_window_install_permanent_dropin "$n"
+      native_window_dropin install "$n"
     done
     sudo -n ln -sT permanent "$window/policy.permanent"
     sudo -n mv -T "$window/policy.permanent" "$window/policy"
@@ -340,7 +221,7 @@ native_window_barriers() {
       [[ " $paths " == *" $permanent_file "* ]]
     done
     for n in "${window_units[@]}"; do
-      native_window_prune_legacy_dropins "$n"
+      native_window_dropin prune "$n"
     done
     sudo -n systemctl daemon-reload
     return
@@ -370,7 +251,7 @@ native_window_barriers() {
         if sudo -n test -e "$file"; then
           native_window_barrier_body "$n" permanent | sudo -n cmp -s - "$file"
         fi
-        native_window_verify_permanent_dropin "$n"
+        native_window_dropin verify "$n"
         [[ "$(native_window_prop "$n" NeedDaemonReload)" == no ]]
         paths="$(native_window_prop "$n" DropInPaths)"
         [[ " $paths " == *" $permanent_file "* ]]
@@ -399,24 +280,21 @@ native_window_barriers() {
         else permit="$(native_window_permit "$n")"; fi
       fi
       busctl --system --json=short get-property org.freedesktop.systemd1 "$object_path" org.freedesktop.systemd1.Unit Conditions |
-        python3 -I -c 'import json,sys; a=json.load(sys.stdin); rows=[r[:4] for r in a["data"]]; assert a["type"]=="a(sbbsi)" and all(["ConditionPathExists",False,True,p] in rows for p in sys.argv[2:]) and (not sys.argv[1] or ["ConditionPathExists",False,False,sys.argv[1]] in rows)' "$permit" "${conditions[@]}"
+        native_window_evidence conditions "$permit" "${conditions[@]}"
       if [[ "$n" != "$po_socket" ]]; then
         policy="$(native_window_prop "$n" Restart)"; force="$(native_window_prop "$n" RestartForceExitStatus)"
         if [[ "$action" == permanent ]]; then
           [[ "$policy" == always && -z "$force" ]]
           if [[ "$n" == "$po_service" ]]; then [[ "$(native_window_prop "$n" RootDirectoryStartOnly)" == yes ]]; fi
           busctl --system --json=short get-property org.freedesktop.systemd1 "$object_path" org.freedesktop.systemd1.Service ExecConditionEx |
-            python3 -I -c 'import json,sys; row=json.load(sys.stdin); a,b,gate,unit,*drops=sys.argv[1:]; tests=[["/usr/bin/test",["/usr/bin/test","!","-e",p],["privileged"]] for p in (a,b)]; command="/usr/bin/systemctl start --no-ask-password iris-vault-gate@"+unit.removesuffix(".service").replace("@","-")+".service || exit 255"; expected=[r for d in drops for r in ([["/bin/sh",["/bin/sh","-c",command],["privileged"]]] if d==gate else tests)]; assert row["type"]=="a(sasasttttuii)" and [r[:3] for r in row["data"]]==expected' "$current_link/native-window" "$native_recovery_dir/accepting" "${unit_file%/*}/$n.d/50-iris-vault-gate.conf" "$n" "${drops[@]}"
+            native_window_evidence exec_conditions "$current_link/native-window" "$native_recovery_dir/accepting" "${unit_file%/*}/$n.d/50-iris-vault-gate.conf" "$n" "${drops[@]}"
         elif [[ "$action" == observing && "$n" == "$po_service" ]]; then
           [[ "$policy" == no && -z "$force" && -z "$(native_window_prop "$n" SuccessExitStatus)" &&
              "$(native_window_prop "$n" RootDirectoryStartOnly)" == yes ]]
           sudo -n sh -ec 'test -f "$1"; test ! -L "$1"; test "$(stat -c "%u:%g:%a" "$1")" = "$(id -u):$(id -g):600"' sh "$window/issuer-rotation.sh"
           native_window_rotation_hook | sudo -n cmp -s - "$window/issuer-rotation.sh"
           busctl --system --json=short get-property org.freedesktop.systemd1 "$object_path" org.freedesktop.systemd1.Service ExecStartPreEx ExecStopPostEx |
-            python3 -I -c 'import json,sys; w,p,n=sys.argv[1:]; rows=[json.loads(s) for s in sys.stdin]; assert len(rows)==2
-for row,action in zip(rows,("consume","grant")):
-    argv=["/usr/bin/bash",w+"/issuer-rotation.sh",action,p,n,w+"/blocked"]
-    assert row["type"]=="a(sasasttttuii)" and len(row["data"])==1 and row["data"][0][:3]==[argv[0],argv,["privileged"]]' "$window" "${permit%/next}" "$n"
+            native_window_evidence rotation "$window" "${permit%/next}" "$n"
         else
           [[ "$policy" == no && -z "$force" ]]
         fi
@@ -427,17 +305,7 @@ for row,action in zip(rows,("consume","grant")):
 }
 
 native_window_process_endpoint() {
-  sudo -n python3 -I -B - "$1" "$2" <<'PY'
-from pathlib import Path
-import sys
-entries = (Path('/proc') / sys.argv[1] / 'environ').read_bytes().split(b'\0')
-for key, expected in [(b'POSTGRES_HOST', b'100.100.1.8'), (b'POSTGRES_PORT', sys.argv[2].encode()),
-                      (b'POSTGRES_USER', b'hololive_collector_a'), (b'POSTGRES_SSLMODE', b'verify-full')]:
-    if [v.partition(b'=')[2] for v in entries if v.startswith(key+b'=')] != [expected]:
-        sys.exit('collector 프로세스의 DB endpoint 불일치')
-if any(v.startswith(b'POSTGRES_SOCKET_PATH=') and v != b'POSTGRES_SOCKET_PATH=' for v in entries):
-    sys.exit('collector 프로세스가 TCP endpoint를 사용하지 않음')
-PY
+  native_window_guard process_endpoint "$1" "$2"
 }
 
 native_window_verify_original() {
@@ -461,7 +329,7 @@ native_window_stop_receipt() {
   local n="$1" id="$2" since="$3" record
   record="$(native_journal "$since" --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,JOB_ID,JOB_RESULT \
     _PID=1 "UNIT=$n" "INVOCATION_ID=$id" JOB_TYPE=stop JOB_RESULT=done MESSAGE_ID=9d1aaa27d60140bd96365438aad20286)" || return 1
-  python3 -I -B -c 'import json,sys; r=json.load(sys.stdin); j=r["JOB_ID"]; assert r["INVOCATION_ID"]==sys.argv[1] and r["JOB_RESULT"]=="done" and j.isdecimal() and int(j)>0' "$id" <<< "$record" &&
+  native_window_evidence stop_receipt "$id" <<< "$record" &&
     printf '%s\n' "$record"
 }
 
@@ -479,40 +347,7 @@ native_window_issuer_chain() (
   lease="$(native_window_permit rotation)"
   native_journal "$since" --boot="$boot" --lines=4096 --quiet --no-pager -o json \
     --output-fields=_BOOT_ID,_PID,UNIT,INVOCATION_ID,MESSAGE_ID,JOB_ID,JOB_TYPE,JOB_RESULT,EXIT_CODE,EXIT_STATUS \
-    _PID=1 "UNIT=$po_service" | sudo -n python3 -I -B -c '
-from pathlib import Path
-import json, os, re, stat, sys
-boot, unit, first_job, first, current, lease = sys.argv[1:]
-start, clean = "39f53479d3a045ac8e11786248231fbf", "7ad2d189f7e94e70a38c781354912448"
-jobs, ids = set(), set()
-state, last = "initial", None
-for line in sys.stdin:
-    r = json.loads(line)
-    assert r["_BOOT_ID"] == boot and r["_PID"] == "1" and r["UNIT"] == unit
-    mid, inv, job = r.get("MESSAGE_ID"), r.get("INVOCATION_ID"), r.get("JOB_ID")
-    if mid == start:
-        assert r["JOB_TYPE"] == "start" and r["JOB_RESULT"] == "done"
-        assert state in ("initial","clean") and re.fullmatch("[1-9][0-9]*", job) and job not in jobs
-        assert re.fullmatch("[0-9a-f]{32}", inv) and int(inv,16) and inv not in ids
-        if state == "initial":
-            assert (job,inv) == (first_job,first)
-        else:
-            receipt = Path(lease) / inv
-            s = receipt.lstat()
-            assert (s.st_uid,s.st_gid) == (os.geteuid(),os.getegid()) and stat.S_ISREG(s.st_mode) and stat.S_IMODE(s.st_mode) == 0o600
-            assert receipt.read_text() == f"{job} {last}\n"
-        jobs.add(job); ids.add(inv)
-        state, last = "live", inv
-    elif mid == clean:
-        assert state == "live" and inv == last
-        state = "clean"
-    elif mid == "98e322203f7a4ed290d09fe03c09fe15":
-        assert r["EXIT_CODE"] == "exited" and r["EXIT_STATUS"] == "0"
-    else:
-        assert mid not in ("5eb03494b6584870a536b337290809b3","be02cf6855d2428ba40df7e9d022f03d","d9b373ed55a64feb8242e02dbe79a49c","de5b426a63be47a7b6ac3eaac82e2f6f") and not r.get("JOB_RESULT")
-assert last == current
-assert state == "live"
-' "$boot" "$po_service" "$job" "$first" "$current" "$lease"
+    _PID=1 "UNIT=$po_service" | sudo -n python3 -I -B -c "${native_window_program:?}" issuer_chain "$boot" "$po_service" "$job" "$first" "$current" "$lease"
 )
 
 native_window_lease_deadline() {
@@ -521,7 +356,7 @@ native_window_lease_deadline() {
   sudo -n test -d "$permit" && native_window_live_generation "$lease" | sudo -n cmp -s - "$window/issuer-lease" || return 1
   started="$(native_window_prop "$lease" ActiveEnterTimestampMonotonic)" || return 1
   [[ "$started" =~ ^[1-9][0-9]*$ ]] || return 1
-  python3 -I -B -c 'import sys,time; expires=int(sys.argv[1])+900_000_000; assert time.monotonic_ns()//1000 < expires; print(expires)' "$started"
+  native_window_evidence lease_deadline "$started"
 }
 
 native_window_lease_live() { native_window_lease_deadline >/dev/null; }
@@ -578,7 +413,7 @@ native_window_start_receipt() {
   if [[ -n "$job" ]]; then filter=("JOB_ID=$job"); fi
   record="$(native_journal "$since" --boot="$boot" --quiet --no-pager -o json --output-fields=_BOOT_ID,INVOCATION_ID,JOB_ID \
     _PID=1 "UNIT=$n" "${filter[@]}" JOB_TYPE=start JOB_RESULT=done MESSAGE_ID=39f53479d3a045ac8e11786248231fbf)" || return 1
-  python3 -I -B -c 'import json,re,sys; r=json.load(sys.stdin); i=r["INVOCATION_ID"]; j=r["JOB_ID"]; assert r["_BOOT_ID"]==sys.argv[1] and (not sys.argv[2] or j==sys.argv[2]) and re.fullmatch("[0-9a-f]{32}",i) and int(i,16) and re.fullmatch("[1-9][0-9]*",j); print(sys.argv[1],j,i)' "$boot" "$job" <<< "$record"
+  native_window_evidence start_receipt "$boot" "$job" <<< "$record"
 }
 
 native_window_start() {
@@ -658,7 +493,7 @@ native_window_issuer_ready() {
     esac
     start="$(native_window_prop "$po_service" ExecMainStartTimestampMonotonic)" || return 1
     [[ "$start" =~ ^[1-9][0-9]*$ ]] || return 1
-    python3 -I -B -c 'import sys,time; assert 0 <= time.monotonic_ns()//1000-int(sys.argv[1]) < 90_000_000' "$start" || return 1
+    native_window_evidence issuer_starting "$start" || return 1
     sleep 2
   done
   return 1
@@ -700,7 +535,7 @@ native_window_socket_trip() {
   since="@$(sudo -n stat -c %Y "$window/$po_socket.started")" || return 1
   record="$(native_journal "$since" --boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,UNIT_RESULT \
     _PID=1 "UNIT=$po_socket" "INVOCATION_ID=$id" UNIT_RESULT=trigger-limit-hit MESSAGE_ID=d9b373ed55a64feb8242e02dbe79a49c)" || return 1
-  python3 -I -B -c 'import json,sys; r=json.loads(sys.stdin.readline()); assert r["INVOCATION_ID"]==sys.argv[1] and r["UNIT_RESULT"]=="trigger-limit-hit"' "$id" <<< "$record"
+  native_window_evidence socket_trip "$id" <<< "$record"
 }
 
 native_window_issuer_down() {
@@ -847,32 +682,7 @@ native_window_accept_guard() {
   native_window_fenced_issuer_ready || { native_window_uncertain; return 1; }
   expires="$(native_window_lease_deadline)" || { native_window_uncertain; return 1; }
   permit="$(native_window_permit rotation)"
-  sudo -n python3 -I -B - "$native_recovery_dir" "$dest" "$native_claim_nonce" "$owner" "$release_dir" "$step" "$current_link" "$permit" "$expires" <<'PY' || status=$?
-from pathlib import Path
-import os, sys, time
-g, dest = map(Path, sys.argv[1:3])
-nonce, owner, release, step, current, permit, expires = sys.argv[3:]
-assert Path(current).resolve(strict=True) == Path(release)
-assert not os.path.lexists(dest) and not g.is_symlink()
-files = {'owner-pid','worker-pid','claim','release','step','terminal','accepted-window'}
-if step == 'accept':
-    files.add('accepting')
-    assert (g/'accepting').is_dir()
-assert {p.name for p in g.iterdir()} == files and all(not p.is_symlink() for p in g.iterdir())
-for name, value in zip(('claim','owner-pid','release','step','terminal'), (nonce,owner,release,step,'0')):
-    assert (g/name).read_text() == value+'\n'
-os.link(g/'accepted-window', Path(release)/'accepted-window')
-fd=os.open(release,os.O_RDONLY|os.O_DIRECTORY)
-try: os.fsync(fd)
-finally: os.close(fd)
-if not Path(permit).is_dir() or time.monotonic_ns()//1000 >= int(expires):
-    sys.exit(75)
-os.rename(g,dest)
-for path in (dest.parent, g.parent):
-    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY)
-    try: os.fsync(fd)
-    finally: os.close(fd)
-PY
+  native_window_guard accept "$native_recovery_dir" "$dest" "$native_claim_nonce" "$owner" "$release_dir" "$step" "$current_link" "$permit" "$expires" || status=$?
   if (( status == 75 )); then native_window_uncertain; fi
   return "$status"
 }
@@ -940,23 +750,7 @@ native_apply_verify_collector() {
 }
 
 native_recover_guard() {
-  sudo -n python3 -I -B - "$native_recovery_dir" "$1" "$release_dir" <<'PY'
-from pathlib import Path
-import os, sys
-guard, nonce, release = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-assert guard.is_dir() and not guard.is_symlink(), 'recovery guard is missing'
-entries = list(guard.iterdir())
-assert {p.name for p in entries} == {'owner-pid', 'worker-pid', 'claim', 'release', 'step', 'terminal', 'outcome'}, \
-    'recovery guard does not hold a finished outcome_unknown attempt'
-assert all(p.is_file() and not p.is_symlink() for p in entries)
-value = lambda name: (guard / name).read_text()
-expected = [nonce + '\n', release + '\n', 'collector-restart\n', '0\n', 'outcome_unknown\n']
-assert [value(n) for n in ('claim', 'release', 'step', 'terminal', 'outcome')] == expected, \
-    'recovery guard is not the failed window of the current release after collector restart'
-for name in ('owner-pid', 'worker-pid'):
-    pid = value(name).strip()
-    assert pid.isdecimal() and int(pid) > 0 and not os.path.exists('/proc/' + pid), f'{name} {pid} may still run'
-PY
+  native_window_guard recover "$native_recovery_dir" "$1" "$release_dir"
 }
 
 native_recover_verify() {
@@ -1024,7 +818,7 @@ native_recover_stop() {
   sudo -n systemctl --job-mode=fail stop "$unit"
   native_journal "$since" --boot --quiet --no-pager --grep='\bcollector_stopped\b' -o json \
     --output-fields=_SYSTEMD_INVOCATION_ID "_SYSTEMD_UNIT=$unit" "_SYSTEMD_INVOCATION_ID=$id" |
-    python3 -I -B -c 'import json,sys; assert json.load(sys.stdin)["_SYSTEMD_INVOCATION_ID"] == sys.argv[1]' "$id"
+    native_window_evidence stopped "$id"
   native_window_stop_receipt "$unit" "$id" "$since" | sudo -n tee "$window/$unit.stopped" >/dev/null
   for n in "$po_socket" "$po_service"; do
     if [[ "$(native_window_prop "$n" ActiveState)" == failed ]]; then sudo -n systemctl reset-failed "$n"; fi

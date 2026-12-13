@@ -137,6 +137,7 @@ const REPO_PATHS: &[&str] = &[
     "scripts/deploy/lib/admin-bind.sh",
     "scripts/deploy/lib/public-bind-mounts.sh",
     "scripts/deploy/lib/postgres-endpoint.sh",
+    "scripts/deploy/lib/quadlet-environment.py",
     "scripts/deploy/lib/source-revision.sh",
     "scripts/systemd/admin-dashboard-ingress-firewall.service",
     "scripts/systemd/admin-dashboard-ingress.nft",

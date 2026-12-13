@@ -55,7 +55,7 @@ const NATIVE_REVISIONS_SCRIPT: &str = r#"(
   tool="$fixture/tool" product="$fixture/product"
   mkdir -p "$tool/scripts/deploy/lib" "$product"/{deploy/topology,scripts/ci,scripts/deploy/{ap-hosts,lib}}
   cp "$DEPLOY" "$ROOT_DIR/scripts/deploy/verify-exec-tree-ownership.sh" "$tool/scripts/deploy/"
-  cp "$ROOT_DIR"/scripts/deploy/lib/{ap-host.sh,ap-host-native-*.sh,source-revision.sh,compose-env.sh,postgres-endpoint.sh,youtubejs-node-version.sh,ap-collector-readiness.sh,collector-slots.sh,collector-slots.tsv} "$tool/scripts/deploy/lib/"
+  cp "$ROOT_DIR"/scripts/deploy/lib/{ap-host.sh,ap-host-native-*.sh,ap-host-native-window.py,source-revision.sh,compose-env.sh,postgres-endpoint.sh,youtubejs-node-version.sh,ap-collector-readiness.sh,collector-slots.sh,collector-slots.tsv} "$tool/scripts/deploy/lib/"
   printf '\n: fixture-tool-window\n' >>"$tool/scripts/deploy/lib/ap-host-native-window.sh"
   grep '^native_release_window=' "$tool/scripts/deploy/lib/ap-host-native-window.sh" >"$product/scripts/deploy/lib/ap-host-native-window.sh"
   printf ': fixture-product-window\n' >>"$product/scripts/deploy/lib/ap-host-native-window.sh"
@@ -153,8 +153,8 @@ const NATIVE_APPLY_ORDER_SCRIPT: &str = r#"(
   mkdir -p "$tool/scripts/deploy/lib" "$tool/scripts/logs" \
     "$product"/{deploy/topology,scripts/build,scripts/ci,scripts/deploy/{ap-hosts,lib},hololive/hololive-collector/youtubejs/src}
   cp "$DEPLOY" "$ROOT_DIR/scripts/deploy/verify-exec-tree-ownership.sh" "$tool/scripts/deploy/"
-  cp "$ROOT_DIR"/scripts/deploy/lib/{ap-host.sh,ap-host-native-*.sh,source-revision.sh,compose-env.sh,postgres-endpoint.sh,youtubejs-node-version.sh,ap-collector-readiness.sh,collector-slots.sh,collector-slots.tsv} "$tool/scripts/deploy/lib/"
-  cp "$ROOT_DIR"/scripts/deploy/lib/{ap-host-native-*.sh,compose-env.sh,postgres-endpoint.sh,worker-profile-pair.py,hololive-collector.service,hololive-youtube-po.service,hololive-youtube-po.socket,collector-slots.tsv} "$product/scripts/deploy/lib/"
+  cp "$ROOT_DIR"/scripts/deploy/lib/{ap-host.sh,ap-host-native-*.sh,ap-host-native-window.py,source-revision.sh,compose-env.sh,postgres-endpoint.sh,youtubejs-node-version.sh,ap-collector-readiness.sh,collector-slots.sh,collector-slots.tsv} "$tool/scripts/deploy/lib/"
+  cp "$ROOT_DIR"/scripts/deploy/lib/{ap-host-native-*.sh,ap-host-native-window.py,compose-env.sh,postgres-endpoint.sh,worker-profile-pair.py,hololive-collector.service,hololive-youtube-po.service,hololive-youtube-po.socket,collector-slots.tsv} "$product/scripts/deploy/lib/"
   cp "$DEPLOY" "$product/scripts/deploy/"
   cp "$ROOT_DIR/deploy/topology/hosts.conf" "$product/deploy/topology/"
   cp "$ROOT_DIR/scripts/ci/postgres-capacity-policy.tsv" "$product/scripts/ci/"
@@ -298,41 +298,46 @@ else
 fi
 "#;
 
-const NATIVE_NO_CURRENT_SCRIPT: &str = r#"mkdir -p "${tmp}/bin" "${tmp}/success" "${tmp}/failure"
-touch "${tmp}/KR.key"
-
-printf '#!/usr/bin/env bash\nexit 1\n' > "${tmp}/bin/ssh"
-printf '#!/usr/bin/env bash\n[[ "$3" == status ]] && exit 0\nexec %q "$@"\n' "$(command -v git)" > "${tmp}/bin/git"
-chmod +x "${tmp}/bin/ssh" "${tmp}/bin/git"
+const NATIVE_NO_CURRENT_SCRIPT: &str = r#"tool="$tmp/no-current-tool"
+mkdir -p "$tool/scripts/ci" "$tool/deploy/topology"
+cp -R "$ROOT_DIR/scripts/deploy" "$tool/scripts/"
+cp "$ROOT_DIR/scripts/ci/postgres-capacity-policy.tsv" "$tool/scripts/ci/"
+cp "$ROOT_DIR/deploy/topology/hosts.conf" "$tool/deploy/topology/"
+touch "$tmp/KR.key"
+: >"$tool/scripts/deploy/verify-exec-tree-ownership.sh"
+cat >"$tool/scripts/deploy/lib/ap-host-native-remote-apply.sh" <<'REMOTE'
+hostname() { echo osaka1; }
+service=collector-a
+current_link="$NATIVE_TEST_BASE/current"
+releases_root="$NATIVE_TEST_BASE/releases"
+native_recovery_dir="$NATIVE_TEST_BASE/recovery"
+native_window_evidence stop_receipt invocation <<<'{"JOB_ID":"1","JOB_RESULT":"done","INVOCATION_ID":"invocation"}'
+touch "$NATIVE_TEST_BASE/checked"
+native_apply_preflight
+REMOTE
+git -C "$tool" init -q
+git -C "$tool" add .
+git -C "$tool" -c user.name=fixture -c user.email=fixture@example.invalid commit -qm fixture
 if (
-  export NATIVE_TEST_ROOT="$ROOT_DIR" NATIVE_TEST_BASE="$tmp/no-active-release"
+  export NATIVE_TEST_BASE="$tmp/no-active-release"
   mkdir -p "$NATIVE_TEST_BASE/releases"
   chmod 0700 "$NATIVE_TEST_BASE/releases"
   hostname() { echo kapu; }
-  git() { if [[ "$3" == status ]]; then return 0; fi; command git "$@"; }
+  sudo() { shift; "$@"; }
   ssh() {
-    cat >/dev/null
     case "${!#}" in
-      *' -- x86-64-v3') return 0 ;;
-      *' apply-origin '*)
-        hostname() { echo osaka1; }
-        sudo() { shift; "$@"; }
-        . "$NATIVE_TEST_ROOT/scripts/deploy/lib/ap-host-native-cutover.sh"
-        . "$NATIVE_TEST_ROOT/scripts/deploy/lib/ap-host-native-window.sh"
-        current_link="$NATIVE_TEST_BASE/current" releases_root="$NATIVE_TEST_BASE/releases"
-        # shellcheck disable=SC2178
-        native_recovery_dir="$NATIVE_TEST_BASE/recovery" service=collector-a
-        touch "$NATIVE_TEST_BASE/checked"
-        native_apply_preflight ;;
+      *' -- x86-64-v3') cat >/dev/null ;;
+      *' apply-origin '*) bash -s -- ;;
       *) return 91 ;;
     esac
   }
   sh() { return 92; }
   rsync() { touch "$NATIVE_TEST_BASE/transferred"; return 93; }
-  export -f hostname git ssh sh rsync
+  export -f hostname sudo ssh sh rsync
   SSH_KEY="$tmp/KR.key" RELEASE_ID=new HOLO_BOT_VERSION=123 ARTIFACT_DIR="$tmp/unadmitted-build" \
-    I_APPROVE_OSAKA_ACTIVE_ACTIVE_DEPLOY=true "$DEPLOY" osaka --apply
+    I_APPROVE_OSAKA_ACTIVE_ACTIVE_DEPLOY=true "$tool/scripts/deploy/ap-host-native-deploy.sh" osaka --apply
 ) >"$tmp/no-current.out" 2>&1 || [[ ! -e "$tmp/no-active-release/checked" || -e "$tmp/unadmitted-build" || -e "$tmp/no-active-release/transferred" ]]; then
+  cat "$tmp/no-current.out" >&2
   record_fail '오사카 첫 일반 apply가 수용된 원점 없이 빌드·전송 입구를 통과했습니다.'
 else
   pass '오사카 첫 일반 apply는 빌드·전송 전에 실제 원점 부재를 확인하고 거절합니다.'
