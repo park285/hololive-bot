@@ -8,6 +8,7 @@ mod smoke {
     use std::fs::File;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream, UdpSocket};
+    use std::os::unix::fs::OpenOptionsExt;
     use std::path::Path;
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::thread::sleep;
@@ -71,7 +72,14 @@ mod smoke {
 
         std::fs::write(dir.join("ca.pem"), ca.pem()).expect("ca");
         std::fs::write(dir.join("cert.pem"), leaf.pem()).expect("cert");
-        std::fs::write(dir.join("key.pem"), leaf_key.serialize_pem()).expect("key");
+        File::options()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(dir.join("key.pem"))
+            .expect("create PEM")
+            .write_all(leaf_key.serialize_pem().as_bytes())
+            .expect("write PEM");
     }
 
     fn fixtures(dir: &Path) {

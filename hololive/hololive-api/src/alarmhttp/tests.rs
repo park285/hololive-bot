@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -52,7 +54,14 @@ pub struct Fixture {
 
 fn write(directory: &TempDir, name: &str, contents: &str) -> PathBuf {
     let path = directory.path().join(name);
-    std::fs::write(&path, contents).expect("write pem");
+    std::fs::File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)
+        .expect("create PEM")
+        .write_all(contents.as_bytes())
+        .expect("write PEM");
     path
 }
 

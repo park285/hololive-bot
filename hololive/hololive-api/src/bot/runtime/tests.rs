@@ -471,6 +471,13 @@ impl Body for TimedOutBody {
 async fn webhook_body_read_timeout_is_request_timeout() {
     let (_dir, store) = open_store().await;
     let harness = build_webhook_harness(&store);
+    let mut unsigned = signed_webhook_request("m-unsigned", r#"{"messageId":"m-unsigned"}"#);
+    unsigned.headers_mut().remove("x-iris-signature");
+    let reply = harness
+        .router
+        .respond(unsigned.map(|_| TimedOutBody), None)
+        .await;
+    assert_eq!(reply.status(), StatusCode::UNAUTHORIZED);
     let signed = signed_webhook_request("m-slow", r#"{"messageId":"m-slow"}"#);
     let reply = harness
         .router
