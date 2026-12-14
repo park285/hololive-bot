@@ -1,4 +1,5 @@
 use super::fixture::{date, row, utc, week};
+use super::posts::retitle;
 use crate::scheduleposter::{
     Change, ChangeKind, Error, ImageType, OFFICIAL_POST_HEAD, PublishedSchedule, RowStatus, Week,
     apply_changes, normalize_day_time, post_url, sniff_image, split_attached_photo, valid_memo,
@@ -126,6 +127,92 @@ fn changes_apply_in_posting_order_onto_their_slots() {
             (3, 5, "20:00", "", RowStatus::Planned, "방송", false, 1),
         ]
     );
+}
+
+#[test]
+fn repeated_content_uses_the_current_slot_and_keeps_real_reversions() {
+    type Edit = fn(&mut Change);
+
+    let rows = numbered([row("2026-11-10", "잡담")]);
+    let mut prior = change(3, ChangeKind::ContentChanged, 1);
+    prior.title_ko = "합방".to_owned();
+    prior.with_ko = vec!["로보코".to_owned()];
+    prior.place_ko = "게스트 채널".to_owned();
+    prior.tags_ko = vec!["게임".to_owned()];
+    prior.note_ko = "후반 참여".to_owned();
+    let mut repeat = prior.clone();
+    repeat.post_id = 4;
+    repeat.text = "コラボ再告知".to_owned();
+    repeat.with_ko = vec!["로보코\u{200b}".to_owned()];
+    repeat.place_ko = "게스트  채널".to_owned();
+    repeat.doubt_ko = "표기 확인".to_owned();
+    let mut result = retitle(4, "합방");
+    let prior = [prior];
+    result.changes = vec![repeat.clone()];
+    result.resolve_content_changes(&rows, &prior);
+    validate_changes(&result.changes).expect("valid same");
+    assert_eq!(result.changes[0].kind, ChangeKind::Same);
+    assert_eq!(result.changes[0].doubt_ko, "표기 확인");
+    let before = apply_changes(&rows, &prior);
+    let mut history = prior.to_vec();
+    history.extend(result.changes);
+    assert_eq!(apply_changes(&rows, &history), before);
+
+    let edits: [Edit; 5] = [
+        |c| c.title_ko = "잡담".to_owned(),
+        |c| c.with_ko.clear(),
+        |c| c.place_ko.clear(),
+        |c| c.tags_ko.clear(),
+        |c| c.note_ko.clear(),
+    ];
+    for edit in edits {
+        let mut changed = repeat.clone();
+        edit(&mut changed);
+        changed.day = Some(rows[0].day);
+        changed.start = Some(rows[0].start.clone());
+        changed.status = Some(rows[0].status);
+        result.changes = vec![changed];
+        result.resolve_content_changes(&rows, &prior);
+        let actual = &result.changes[0];
+        assert_eq!(actual.kind, ChangeKind::ContentChanged, "{actual:?}");
+        assert_eq!(
+            (actual.day, &actual.start, actual.status),
+            (None, &None, None)
+        );
+    }
+    let mut reverted = retitle(5, "잡담");
+    reverted.resolve_content_changes(&rows, &prior);
+    assert_eq!(reverted.changes[0].kind, ChangeKind::ContentChanged);
+}
+
+#[test]
+fn a_mixed_post_only_marks_the_slots_it_changes() {
+    let rows = numbered([row("2026-11-10", "잡담")]);
+    let mut added = change(3, ChangeKind::Added, 0);
+    added.day = Some(date("2026-11-11"));
+    added.start = Some("20:00".to_owned());
+    added.status = Some(RowStatus::Planned);
+    added.title_ko = "합방".to_owned();
+    let mut result = retitle(4, "합방");
+    let repeat = &mut result.changes[0];
+    repeat.slot = 0;
+    repeat.target_post_id = 3;
+    repeat.target_item = 1;
+    repeat.start = added.start.clone();
+    let mut moved = change(4, ChangeKind::TimeChanged, 1);
+    moved.item = 2;
+    moved.title_ko = "잡담".to_owned();
+    moved.start = Some("22:00".to_owned());
+    result.changes.push(moved);
+    result.resolve_content_changes(&rows, std::slice::from_ref(&added));
+    validate_changes(&result.changes).expect("valid mixed changes");
+    assert_eq!(result.changes[0].kind, ChangeKind::Same);
+    assert_eq!(result.changes[1].kind, ChangeKind::TimeChanged);
+    let mut history = vec![added];
+    history.extend(result.changes);
+    let slots = apply_changes(&rows, &history);
+    assert_eq!(slots[0].row.start, "22:00");
+    assert_eq!(slots[1].steps.len(), 1);
 }
 
 #[test]

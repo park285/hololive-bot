@@ -4,8 +4,9 @@ use super::super::check::valid_clock;
 use super::super::dates::{jst_clock, parse_date, posted_date};
 use super::super::extracted::MatchItem;
 use super::super::prompt::forges_marker;
-use super::super::text::{drop_spaces, lower_char, rune_count};
+use super::super::text::{drop_spaces, loose, lower_char, nfkc, rune_count};
 use super::own_words;
+use super::translate::slot_line;
 use crate::scheduleposter::{
     Change, ChangeKind, MAX_CHANGE_TEXT_CHARS, MAX_ROWS, Post, Row, RowStatus, Slot, apply_changes,
     normalize_day_time,
@@ -110,6 +111,70 @@ pub(super) fn fold_item_text(text: &str) -> String {
 }
 
 pub(super) fn judge_items(input: &Judged<'_>, items: &[MatchItem]) -> Vec<Change> {
+    let (mut changes, base) = judge_candidates(input, items);
+    for (change, item) in changes.iter_mut().zip(items) {
+        if change.kind == ChangeKind::ContentChanged
+            && let Some(slot) = base.iter().find(|slot| change.targets(slot))
+            && !new_source_detail(input, item, slot)
+        {
+            change.kind = ChangeKind::Same;
+        }
+    }
+    changes
+}
+
+fn new_source_detail(input: &Judged<'_>, item: &MatchItem, slot: &Slot) -> bool {
+    let quote = item.new_detail.trim();
+    if quote.is_empty()
+        || !input.post.body.contains(quote)
+        || !item.text.contains(quote)
+        || quote.contains(['\n', '\r'])
+        || rune_count(&item.replaces) > MAX_CHANGE_TEXT_CHARS
+        || ["Title:", "Channel:", "With:", "Start:"]
+            .iter()
+            .any(|label| quote.starts_with(label))
+    {
+        return false;
+    }
+    let detail = loose(quote);
+    if detail.is_empty() || repeated_source(input.prior, item, slot) {
+        return false;
+    }
+    let replaces = item.replaces.trim();
+    let previous = loose(replaces);
+    let line = slot_line(slot);
+    for source in line.updates.iter().rev().chain([&line.text]) {
+        let normalized = loose(source);
+        if normalized.contains(&detail) {
+            return false;
+        }
+        if !previous.is_empty() && normalized.contains(&previous)
+            || !replaces.is_empty() && previous.is_empty() && nfkc(source).contains(&nfkc(replaces))
+        {
+            return true;
+        }
+    }
+    replaces.is_empty()
+        && !line
+            .badges
+            .iter()
+            .any(|badge| loose(badge).contains(&detail))
+}
+
+fn repeated_source(prior: &[Change], item: &MatchItem, slot: &Slot) -> bool {
+    prior
+        .iter()
+        .rev()
+        .find(|change| change.targets(slot) && !change.text.is_empty())
+        .is_some_and(|change| {
+            change.kind == ChangeKind::Same && loose(&change.text) == loose(&item.text)
+        })
+}
+
+pub(super) fn judge_candidates(
+    input: &Judged<'_>,
+    items: &[MatchItem],
+) -> (Vec<Change>, Vec<Slot>) {
     let post = input.post;
     let mut judge = ItemJudge {
         posted: jst_clock(post.posted_at),
@@ -147,7 +212,7 @@ pub(super) fn judge_items(input: &Judged<'_>, items: &[MatchItem]) -> Vec<Change
         })
         .collect();
     judge.reject_collisions(input, &mut changes, &candidates);
-    changes
+    (changes, judge.base)
 }
 
 fn base_change(post: &Post, index: usize, kind: ChangeKind) -> Change {
@@ -498,8 +563,8 @@ fn fill_values(change: &mut Change, slot: &Slot, candidate: &Candidate) {
         | ChangeKind::TimeChanged => {
             fill_moment(change, slot, candidate);
         }
-        ChangeKind::Same => same_values(change, slot, candidate),
-        ChangeKind::ContentChanged | ChangeKind::Rejected => {}
+        ChangeKind::Same | ChangeKind::ContentChanged => same_values(change, slot, candidate),
+        ChangeKind::Rejected => {}
     }
 }
 

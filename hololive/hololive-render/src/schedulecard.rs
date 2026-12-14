@@ -47,6 +47,7 @@ use crate::draw::image::Image;
 use crate::draw::text::{Fallback, FontSet, Fonts};
 
 pub use crate::draw::text::FontError;
+pub use prepare::same_text;
 
 #[cfg(test)]
 mod tests;

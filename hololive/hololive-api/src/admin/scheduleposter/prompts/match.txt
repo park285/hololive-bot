@@ -24,6 +24,8 @@ Rules
 - tz: the time zone the post gives for the time, as its usual abbreviation (JST when the post says 日本時間); null when it gives none. When the post writes the same moment in several zones, report the zone that the Post timestamp and Current schedule rows use when it is among them; otherwise report the one whose date is the stated date, normally the first one written. Leave date and start in that zone; the caller converts them.
 - status: "planned" when the post announces the stream or moves it to a stated time, "tentative" when it says the stream may not happen or that its time is undecided, approximate, or may change, "cancelled" when it calls off one announced stream or postpones it without giving a new day or time, "off" when it announces a day without a stream.
 - text: what the post adds or changes about the stream itself beyond what the matched row already says (a game or plan the row does not name, a participant, a place, its language or format), copied exactly as written; an empty string when the post only names the stream to point at it, or gives only a date, a time, or a status. A post that calls the row's stream by another or broader name (the kind of stream, a hashtag, a nickname), greets, promotes it, or describes what will happen within the game or plan the row already names only names the stream. For an item with row null, or with a row that is a day off, everything the post says about the stream itself, which is an empty string when it says nothing about it.
+- new_detail: the shortest exact quote in both text and the source that identifies one genuinely new or changed stream fact, such as a game, guest, channel, or access restriction. Compare the current row including all updates. A repeated announcement, a longer promotional title for the same plan, an alias, a date, a time, a status or a formatting change gives an empty string. Never quote a field label, an entire listing or promotional copy. Use an empty string for a new stream.
+- replaces: for a replacement, quote the previous value of that same fact exactly from the current row or its latest applicable update. For a newly supplied fact or no change, use an empty string.
 - evidence: an exact contiguous substring of the post, of the quoted post, or of the official schedule entry, that states the fact.
 - An official schedule entry is a stream the streamer hosts or joins, announced by this post. Report it as one item with the date and start from its Start line, on the row of that stream when Current schedule rows has it. Its text comes from the Title, Channel, and With lines, copied as written, leaving out a line that says nothing beyond the row. Where the post's own words give that stream a different day, time, or status, report theirs.
 
@@ -38,7 +40,7 @@ Post text:
 ＼ このあと１９時から配信！ ／
 🎮Lethal Company with なぎちゃ
 Output:
-{"items": [{"row": 1, "date": "2026-03-06", "start": "19:00", "tz": null, "status": "planned", "text": "", "evidence": "このあと１９時から配信！"}]}
+{"items": [{"row": 1, "date": "2026-03-06", "start": "19:00", "tz": null, "status": "planned", "text": "", "evidence": "このあと１９時から配信！", "new_detail": "", "replaces": ""}]}
 
 Example 2
 Post timestamp: 2026-03-04 14:30 JST
@@ -54,9 +56,9 @@ Post text:
 (呪われた旅館も時間変わると思う)
 Output:
 {"items": [
-  {"row": 4, "date": "2026-03-05", "start": "18:30", "tz": null, "status": "planned", "text": "", "evidence": "3/5 18:00⇒18:30~"},
-  {"row": 5, "date": "2026-03-06", "start": "20:00", "tz": null, "status": "planned", "text": "", "evidence": "3/6 19:00⇒20:00~"},
-  {"row": 6, "date": "2026-03-06", "start": null, "tz": null, "status": "tentative", "text": "", "evidence": "呪われた旅館も時間変わると思う"}
+  {"row": 4, "date": "2026-03-05", "start": "18:30", "tz": null, "status": "planned", "text": "", "evidence": "3/5 18:00⇒18:30~", "new_detail": "", "replaces": ""},
+  {"row": 5, "date": "2026-03-06", "start": "20:00", "tz": null, "status": "planned", "text": "", "evidence": "3/6 19:00⇒20:00~", "new_detail": "", "replaces": ""},
+  {"row": 6, "date": "2026-03-06", "start": null, "tz": null, "status": "tentative", "text": "", "evidence": "呪われた旅館も時間変わると思う", "new_detail": "", "replaces": ""}
 ]}
 
 Example 3
@@ -69,9 +71,9 @@ Post text:
 not feeling great, taking today off 🙏 tomorrow's members stream is still on, and I'm adding a guerrilla karaoke Thursday 7PM PT!
 Output:
 {"items": [
-  {"row": 2, "date": "2026-03-03", "start": null, "tz": null, "status": "off", "text": "", "evidence": "taking today off"},
-  {"row": 3, "date": "2026-03-04", "start": null, "tz": null, "status": "planned", "text": "", "evidence": "tomorrow's members stream is still on"},
-  {"row": null, "date": "2026-03-05", "start": "19:00", "tz": "PT", "status": "planned", "text": "guerrilla karaoke", "evidence": "adding a guerrilla karaoke Thursday 7PM PT"}
+  {"row": 2, "date": "2026-03-03", "start": null, "tz": null, "status": "off", "text": "", "evidence": "taking today off", "new_detail": "", "replaces": ""},
+  {"row": 3, "date": "2026-03-04", "start": null, "tz": null, "status": "planned", "text": "", "evidence": "tomorrow's members stream is still on", "new_detail": "", "replaces": ""},
+  {"row": null, "date": "2026-03-05", "start": "19:00", "tz": "PT", "status": "planned", "text": "guerrilla karaoke", "evidence": "adding a guerrilla karaoke Thursday 7PM PT", "new_detail": "", "replaces": ""}
 ]}
 
 Example 4
@@ -96,10 +98,10 @@ Post text:
 明日の朝活は中止、夜の歌枠はやります！
 Output:
 {"items": [
-  {"row": 5, "date": "2026-03-06", "start": null, "tz": null, "status": "planned", "text": "なぎちゃと呪われた旅館", "evidence": "今日のコラボはなぎちゃと呪われた旅館やるよ！"},
-  {"row": null, "date": "2026-03-06", "start": "25:00", "tz": null, "status": "planned", "text": "ASMR", "evidence": "25時からASMR"},
-  {"row": 6, "date": "2026-03-07", "start": null, "tz": null, "status": "cancelled", "text": "", "evidence": "明日の朝活は中止"},
-  {"row": 7, "date": "2026-03-07", "start": null, "tz": null, "status": "planned", "text": "", "evidence": "夜の歌枠はやります"}
+  {"row": 5, "date": "2026-03-06", "start": null, "tz": null, "status": "planned", "text": "なぎちゃと呪われた旅館", "evidence": "今日のコラボはなぎちゃと呪われた旅館やるよ！", "new_detail": "呪われた旅館", "replaces": ""},
+  {"row": null, "date": "2026-03-06", "start": "25:00", "tz": null, "status": "planned", "text": "ASMR", "evidence": "25時からASMR", "new_detail": "", "replaces": ""},
+  {"row": 6, "date": "2026-03-07", "start": null, "tz": null, "status": "cancelled", "text": "", "evidence": "明日の朝活は中止", "new_detail": "", "replaces": ""},
+  {"row": 7, "date": "2026-03-07", "start": null, "tz": null, "status": "planned", "text": "", "evidence": "夜の歌枠はやります", "new_detail": "", "replaces": ""}
 ]}
 
 Example 6
@@ -112,8 +114,8 @@ Post text:
 やっぱり今夜21時からゲリラ雑談します！あと明日の歌枠は土曜20時に延期です🙏
 Output:
 {"items": [
-  {"row": 4, "date": "2026-03-05", "start": "21:00", "tz": null, "status": "planned", "text": "ゲリラ雑談", "evidence": "今夜21時からゲリラ雑談します"},
-  {"row": 5, "date": "2026-03-07", "start": "20:00", "tz": null, "status": "planned", "text": "", "evidence": "明日の歌枠は土曜20時に延期です"}
+  {"row": 4, "date": "2026-03-05", "start": "21:00", "tz": null, "status": "planned", "text": "ゲリラ雑談", "evidence": "今夜21時からゲリラ雑談します", "new_detail": "", "replaces": ""},
+  {"row": 5, "date": "2026-03-07", "start": "20:00", "tz": null, "status": "planned", "text": "", "evidence": "明日の歌枠は土曜20時に延期です", "new_detail": "", "replaces": ""}
 ]}
 
 Example 7
@@ -131,7 +133,7 @@ Quoted post by 霧島なぎ🌙 at 2026-03-05 12:00 JST:
 あの企画が帰ってきました👀
 ひかりちゃんVSトウカ先輩
 Output:
-{"items": [{"row": 4, "date": "2026-03-06", "start": "20:00", "tz": null, "status": "planned", "text": "#クイズ王決定戦\nひかりちゃんVSトウカ先輩", "evidence": "#クイズ王決定戦"}]}
+{"items": [{"row": 4, "date": "2026-03-06", "start": "20:00", "tz": null, "status": "planned", "text": "#クイズ王決定戦\nひかりちゃんVSトウカ先輩", "evidence": "#クイズ王決定戦", "new_detail": "クイズ王決定戦", "replaces": ""}]}
 
 Example 8
 Post timestamp: 2026-03-05 22:10 JST
@@ -162,7 +164,7 @@ Title: 【クイズ】第3回クイズ王決定戦！【霧島なぎ】
 Channel: 霧島なぎ
 With: 霧島なぎ, 星野ひかり
 Output:
-{"items": [{"row": 4, "date": "2026-03-06", "start": "20:00", "tz": "JST", "status": "planned", "text": "Title: 【クイズ】第3回クイズ王決定戦！【霧島なぎ】\nChannel: 霧島なぎ\nWith: 霧島なぎ, 星野ひかり", "evidence": "Start: 2026-03-06 20:00 JST"}]}
+{"items": [{"row": 4, "date": "2026-03-06", "start": "20:00", "tz": "JST", "status": "planned", "text": "Title: 【クイズ】第3回クイズ王決定戦！【霧島なぎ】\nChannel: 霧島なぎ\nWith: 霧島なぎ, 星野ひかり", "evidence": "Start: 2026-03-06 20:00 JST", "new_detail": "クイズ王決定戦", "replaces": ""}]}
 
 Example 10
 Post timestamp: 2026-03-05 21:00 JST
@@ -178,6 +180,6 @@ Title: 【#春のホラー祭】呪われた旅館 4人で完走するまで終�
 Channel: 白波トウカ
 With: 白波トウカ, 霧島なぎ, and 2 others
 Output:
-{"items": [{"row": null, "date": "2026-03-07", "start": "15:30", "tz": "JST", "status": "planned", "text": "Title: 【#春のホラー祭】呪われた旅館 4人で完走するまで終われません\nChannel: 白波トウカ\nWith: 白波トウカ, 霧島なぎ, and 2 others", "evidence": "開始は15時半に変わりました"}]}
+{"items": [{"row": null, "date": "2026-03-07", "start": "15:30", "tz": "JST", "status": "planned", "text": "Title: 【#春のホラー祭】呪われた旅館 4人で完走するまで終われません\nChannel: 白波トウカ\nWith: 白波トウカ, 霧島なぎ, and 2 others", "evidence": "開始は15時半に変わりました", "new_detail": "", "replaces": ""}]}
 
 Post to process
