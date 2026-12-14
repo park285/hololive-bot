@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use hololive_shared::postgres::{Json, Querier, Row as PgRow, Statement, TxOptions};
+use hololive_shared::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
 use serde::Serialize;
 use time::OffsetDateTime;
 
@@ -21,6 +21,39 @@ use super::{Error, Store, begin, db, finish, list_limit, read_only};
 
 const MAX_ACTIONABLE_POSTER_POSTS: i64 = 200;
 const MAX_OTHER_POSTER_POSTS: i64 = 50;
+
+#[derive(Clone, Copy)]
+pub struct PostSources {
+    pub include_x: bool,
+    pub include_weekly: bool,
+}
+
+#[derive(Debug)]
+pub struct WeeklyPost {
+    pub id: i64,
+    pub body: String,
+    pub text: String,
+    pub starts_at: OffsetDateTime,
+    pub korean: super::Korean,
+}
+
+pub(super) fn past_weekly_posts(schedule: &PublishedSchedule, now: OffsetDateTime) -> Vec<i64> {
+    if !schedule
+        .changes
+        .iter()
+        .any(|change| change.post_id >= super::WEEKLY_POST_MIN)
+    {
+        return Vec::new();
+    }
+    schedule
+        .slots()
+        .into_iter()
+        .filter(|slot| slot.row.jst_start().is_some_and(|start| start <= now))
+        .flat_map(|slot| slot.steps)
+        .map(|step| step.change.post_id)
+        .filter(|&id| id >= super::WEEKLY_POST_MIN)
+        .collect()
+}
 
 fn validate_posts(posts: &[Post]) -> Result<(), String> {
     let mut seen = HashSet::with_capacity(posts.len());
@@ -291,14 +324,10 @@ async fn poster_posts(tx: &impl Querier, poster_id: i64) -> Result<Vec<PosterPos
 async fn set_post_state(
     tx: &impl Querier,
     statement: &Statement,
-    poster_id: i64,
-    post_id: i64,
+    params: &[&(dyn ToSql + Sync)],
 ) -> Result<String, Error> {
     const ACTION: &str = "set post state";
-    let row = tx
-        .query_one(statement, &[&poster_id, &post_id])
-        .await
-        .map_err(db(ACTION))?;
+    let row = tx.query_one(statement, params).await.map_err(db(ACTION))?;
     let c = Columns::new(&row, ACTION);
     let review: Option<String> = c.get(0)?;
     let status: Option<String> = c.get(1)?;
@@ -319,7 +348,17 @@ async fn set_post_state(
 }
 
 async fn revoke(tx: &impl Querier, poster_id: i64, post_id: i64) -> Result<String, Error> {
-    let channel_id = set_post_state(tx, &REVOKE_POST, poster_id, post_id).await?;
+    let channel_id = set_post_state(
+        tx,
+        &REVOKE_POST,
+        &[
+            &poster_id,
+            &post_id,
+            &super::WEEKLY_POST_MIN,
+            &super::WEEKLY_POST_HEAD,
+        ],
+    )
+    .await?;
     tx.execute(&DELETE_CHANGES, &[&post_id, &poster_id])
         .await
         .map_err(db("delete changes"))?;
@@ -358,6 +397,7 @@ async fn mark_matched(
                 &post.status.as_str(),
                 &read_poster,
                 &read_rows_at,
+                &post.body,
             ],
         )
         .await
@@ -407,6 +447,45 @@ async fn record_match(
 }
 
 impl Store {
+    pub(crate) async fn sync_weekly_posts(
+        &self,
+        schedule: &PublishedSchedule,
+        now: OffsetDateTime,
+        posts: &[WeeklyPost],
+    ) -> Result<i64, Error> {
+        const ACTION: &str = "synchronize weekly schedule collaborations";
+        let (ids, bodies): (Vec<i64>, Vec<&str>) = posts
+            .iter()
+            .filter(|post| post.starts_at > now)
+            .map(|post| (post.id, post.body.as_str()))
+            .unzip();
+        let past = past_weekly_posts(schedule, now);
+        let row = self
+            .lease()
+            .await?
+            .query_one(
+                &super::sql::SYNC_WEEKLY_POSTS,
+                &[
+                    &schedule.poster_id,
+                    &schedule.extracted_at,
+                    &ids,
+                    &bodies,
+                    &now,
+                    &past,
+                    &super::WEEKLY_POST_HEAD,
+                    &super::WEEKLY_POST_MIN,
+                ],
+            )
+            .await
+            .map_err(db(ACTION))?;
+        let columns = Columns::new(&row, ACTION);
+        let count = columns.get(0)?;
+        if count > 0 {
+            self.notify(ChangeTarget::channel(columns.get(1)?));
+        }
+        Ok(count)
+    }
+
     pub async fn insert_posts(&self, poster_id: i64, posts: &[Post]) -> Result<i64, Error> {
         const ACTION: &str = "insert schedule poster posts";
         validate_posts(posts).map_err(|detail| Error::Invalid(format!("{ACTION}: {detail}")))?;
@@ -430,7 +509,15 @@ impl Store {
         schedule: &PublishedSchedule,
         limit: i64,
     ) -> Result<Vec<Post>, Error> {
-        self.pending_posts_filtered(schedule, limit, false).await
+        self.pending_posts_filtered(
+            schedule,
+            limit,
+            PostSources {
+                include_x: true,
+                include_weekly: true,
+            },
+        )
+        .await
     }
 
     pub async fn pending_official_posts(
@@ -438,14 +525,22 @@ impl Store {
         schedule: &PublishedSchedule,
         limit: i64,
     ) -> Result<Vec<Post>, Error> {
-        self.pending_posts_filtered(schedule, limit, true).await
+        self.pending_posts_filtered(
+            schedule,
+            limit,
+            PostSources {
+                include_x: false,
+                include_weekly: false,
+            },
+        )
+        .await
     }
 
-    async fn pending_posts_filtered(
+    pub(crate) async fn pending_posts_filtered(
         &self,
         schedule: &PublishedSchedule,
         limit: i64,
-        official_only: bool,
+        sources: PostSources,
     ) -> Result<Vec<Post>, Error> {
         let extracted_at = schedule.extracted_at;
         let rows = self
@@ -457,8 +552,11 @@ impl Store {
                     &schedule.poster_id,
                     &extracted_at,
                     &list_limit(limit),
-                    &official_only,
+                    &sources.include_x,
                     &super::OFFICIAL_POST_HEAD,
+                    &super::WEEKLY_POST_MIN,
+                    &super::WEEKLY_POST_HEAD,
+                    &sources.include_weekly,
                 ],
             )
             .await
@@ -550,7 +648,7 @@ impl Store {
     pub async fn restore_post(&self, poster_id: i64, post_id: i64) -> Result<(), Error> {
         let mut lease = self.lease().await?;
         let tx = begin(&mut lease, TxOptions::default()).await?;
-        let result = set_post_state(&tx, &RESTORE_POST, poster_id, post_id).await;
+        let result = set_post_state(&tx, &RESTORE_POST, &[&poster_id, &post_id]).await;
         let channel_id = finish(tx, result).await?;
         self.notify(ChangeTarget::channel(channel_id));
         Ok(())

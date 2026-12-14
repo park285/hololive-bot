@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use hololive_render::schedulecard::same_text;
-use time::{Date, Duration};
+use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use super::Error;
 use super::types::{Change, ChangeKind, MatchResult, Row, RowStatus, Slot, Step};
@@ -21,7 +21,10 @@ const STREAM_TITLE_KO: &str = "방송";
 
 pub const OFFICIAL_POST_HEAD: &str =
     "Post by the hololive official schedule about a stream this streamer joins: ";
+pub const WEEKLY_POST_HEAD: &str = "주간 일정표 합방 · ";
+pub const WEEKLY_POST_MIN: i64 = 1 << 62;
 const WATCH_URL_HEAD: &str = "https://www.youtube.com/watch?v=";
+const X_URL_HEAD: &str = "https://x.com/i/status/";
 
 pub fn watch_url(video_id: &str) -> Option<String> {
     let valid = video_id.len() == 11
@@ -32,11 +35,29 @@ pub fn watch_url(video_id: &str) -> Option<String> {
 }
 
 pub fn post_url(post_id: i64, body: &str) -> String {
+    if post_id >= WEEKLY_POST_MIN
+        && let Some(url) = body
+            .strip_prefix(WEEKLY_POST_HEAD)
+            .and_then(|rest| rest.lines().next())
+        && weekly_source_url(url)
+    {
+        return url.to_owned();
+    }
     body.strip_prefix(OFFICIAL_POST_HEAD)
         .and_then(|rest| rest.lines().next())
         .and_then(|url| url.strip_prefix(WATCH_URL_HEAD))
         .and_then(watch_url)
-        .unwrap_or_else(|| format!("https://x.com/i/status/{post_id}"))
+        .unwrap_or_else(|| format!("{X_URL_HEAD}{post_id}"))
+}
+
+pub fn weekly_source_url(url: &str) -> bool {
+    url.strip_prefix(X_URL_HEAD).is_some_and(|id| {
+        id.parse::<i64>()
+            .is_ok_and(|value| value > 0 && value.to_string() == id)
+    }) || url
+        .strip_prefix(WATCH_URL_HEAD)
+        .and_then(watch_url)
+        .is_some()
 }
 
 pub fn split_attached_photo(body: &str) -> (String, String) {
@@ -81,6 +102,22 @@ pub fn normalize_day_time(day: Date, start: &str) -> (Date, String) {
         return (day, start.to_owned());
     };
     (rolled, format!("{:02}:{minute}", hour % 24))
+}
+
+pub fn jst() -> UtcOffset {
+    UtcOffset::from_whole_seconds(9 * 3600).unwrap_or(UtcOffset::UTC)
+}
+
+impl Row {
+    pub(crate) fn jst_start(&self) -> Option<OffsetDateTime> {
+        let (day, start) = normalize_day_time(self.day, &self.start);
+        let (hour, minute) = start.split_once(':')?;
+        Some(
+            day.with_hms(hour.parse().ok()?, minute.parse().ok()?, 0)
+                .ok()?
+                .assume_offset(jst()),
+        )
+    }
 }
 
 fn same_day_time(a: (Date, &str), b: (Date, &str)) -> bool {

@@ -1,10 +1,6 @@
-use time::{Date, Duration, Month, OffsetDateTime, UtcOffset};
+use time::{Date, Duration, Month, OffsetDateTime};
 
-const JST_SECONDS: i32 = 9 * 3600;
-
-pub(super) fn jst() -> UtcOffset {
-    UtcOffset::from_whole_seconds(JST_SECONDS).unwrap_or(UtcOffset::UTC)
-}
+pub(super) use crate::scheduleposter::jst;
 
 pub(super) fn parse_date(text: &str) -> Option<Date> {
     let bytes = text.as_bytes();

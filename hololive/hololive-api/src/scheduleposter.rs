@@ -24,8 +24,10 @@ pub use apply::{
     OFFICIAL_POST_HEAD, apply_changes, normalize_day_time, post_url, split_attached_photo,
     validate_changes, watch_url,
 };
+pub(crate) use apply::{WEEKLY_POST_HEAD, WEEKLY_POST_MIN, jst, weekly_source_url};
 pub use image::sniff_image;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};
+pub(crate) use posts::{PostSources, WeeklyPost};
 pub use rows::{MAX_ROWS, validate_rows};
 pub use types::{
     AutoConfirm, Candidate, Card, CardRequest, Change, ChangeKind, ChangeTarget, CommunityScan,

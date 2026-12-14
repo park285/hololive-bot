@@ -98,6 +98,8 @@ pub(super) static SETTLE_NOTICE: LazyLock<Statement> = LazyLock::new(|| {
         )
 });
 pub(super) const SUMMARY: Statement = asset!("summary");
+pub(super) static SYNC_WEEKLY_POSTS: LazyLock<Statement> =
+    filled!("sync_weekly_posts", "post_window", POST_WINDOW);
 pub(super) const UNREVIEWED_CANDIDATES: Statement = asset!("unreviewed_candidates");
 pub(super) const UPDATE_WEEK: Statement = asset!("update_week");
 pub(super) const WEEK_COVERAGE: Statement = asset!("week_coverage");

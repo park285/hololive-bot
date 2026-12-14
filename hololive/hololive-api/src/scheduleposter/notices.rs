@@ -37,7 +37,7 @@ impl Store {
                 .query_one(&NOTICE_CHANGE_POSTS, &[&notice.id, &notice.claimed_at])
                 .await
                 .map_err(db("list schedule poster notice change posts"))?;
-            let changed_posts = Columns::new(&row, "load notice card").get(0)?;
+            let mut changed_posts: Vec<i64> = Columns::new(&row, "load notice card").get(0)?;
             let card = super::rows::card_rows(
                 &tx,
                 &super::sql::NOTICE_ROWS,
@@ -53,6 +53,10 @@ impl Store {
             let Some(card) = card else {
                 return Ok(None);
             };
+            if changed_posts.iter().any(|&id| id >= super::WEEKLY_POST_MIN) {
+                let past = super::posts::past_weekly_posts(&card.schedule, notice.claimed_at);
+                changed_posts.retain(|id| !past.contains(id));
+            }
             let revision = tx
                 .query_one(
                     &super::sql::NOTICE_REVISIONS,
