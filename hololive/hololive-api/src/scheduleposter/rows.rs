@@ -272,6 +272,7 @@ fn card_item(row: &PgRow) -> Result<Row, Error> {
     let c = Columns::new(row, "load rows");
     let mut item = card_row(&c, 7)?;
     item.edited_at = c.get(21)?;
+    item.doubt_ko = c.get(23)?;
     Ok(item)
 }
 

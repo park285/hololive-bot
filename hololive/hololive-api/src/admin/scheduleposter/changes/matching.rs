@@ -28,7 +28,7 @@ const PHOTO_EXTRA: std::time::Duration = std::time::Duration::from_mins(2);
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct MatchKey {
     pub channel_id: String,
-    post_id: i64,
+    pub(super) post_id: i64,
     poster_id: i64,
     rows_at: i128,
 }
@@ -60,6 +60,18 @@ pub(super) enum MatchDone {
 }
 
 impl MatchDone {
+    const fn matched(prior: Vec<Change>, changes: Vec<Change>, report: Report) -> Self {
+        Self::Ready {
+            prior,
+            result: MatchResult {
+                status: PostStatus::Matched,
+                reason: String::new(),
+                changes,
+            },
+            report,
+        }
+    }
+
     fn resolved(&self, rows: &[Row]) -> Option<(MatchResult, Report)> {
         let Self::Ready {
             prior,
@@ -86,6 +98,30 @@ impl MatchDone {
 pub(super) struct MatchEntry {
     first_tried: Option<OffsetDateTime>,
     done: MatchDone,
+}
+
+impl MatchEntry {
+    fn prepare(
+        &mut self,
+        case: &Case<'_>,
+        prior: &[Change],
+        now: OffsetDateTime,
+    ) -> OffsetDateTime {
+        if self
+            .done
+            .prior()
+            .is_some_and(|kept| !same_prior(kept, prior))
+        {
+            self.done = MatchDone::Unjudged;
+        }
+        let first_tried = *self.first_tried.get_or_insert(now);
+        give_up_at(
+            case.post
+                .created_at
+                .max(case.schedule.extracted_at)
+                .max(first_tried),
+        )
+    }
 }
 
 pub(super) fn prior_changes(changes: &[Change], post: &Post) -> Vec<Change> {
@@ -118,25 +154,16 @@ impl Shared {
         &self,
         state: &mut ChangesLoop,
         case: &Case<'_>,
+        invitation: Option<&crate::scheduleposter::WeeklyPost>,
     ) -> Result<(bool, bool), ChangeError> {
         let prior = prior_changes(&case.schedule.changes, case.post);
         let key = MatchKey::new(case.target, case.schedule, case.post);
         let mut entry = state.matches.remove(&key).unwrap_or_default();
-        let first_tried = *entry.first_tried.get_or_insert_with(|| self.now());
-        let deadline = give_up_at(
-            case.post
-                .created_at
-                .max(case.schedule.extracted_at)
-                .max(first_tried),
-        );
-        if entry
-            .done
-            .prior()
-            .is_some_and(|kept| !same_prior(kept, &prior))
-        {
-            entry.done = MatchDone::Unjudged;
-        }
-        if !matches!(entry.done, MatchDone::Ready { .. }) {
+        let deadline = entry.prepare(case, &prior, self.now());
+        if let Some(invitation) = invitation {
+            let changes = super::weekly::match_changes(case, &prior, invitation);
+            entry.done = MatchDone::matched(prior, changes, Report::default());
+        } else if !matches!(entry.done, MatchDone::Ready { .. }) {
             match self
                 .compute_match(case, (prior, deadline), &mut entry.done)
                 .await
@@ -272,15 +299,7 @@ impl Shared {
         };
         let (changes, report) = self.translate_changes(work, (prior, changes)).await?;
         validate_changes(&changes).map_err(|e| ChangeError::fault(REASON_INVALID_CHANGES, e))?;
-        Ok(MatchDone::Ready {
-            prior: prior.clone(),
-            result: MatchResult {
-                status: PostStatus::Matched,
-                reason: String::new(),
-                changes,
-            },
-            report,
-        })
+        Ok(MatchDone::matched(prior.clone(), changes, report))
     }
 
     async fn judge_changes(

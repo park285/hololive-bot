@@ -5,6 +5,7 @@ mod matching;
 mod prompt;
 mod streams;
 mod translate;
+mod weekly;
 
 #[cfg(test)]
 mod tests;
@@ -19,7 +20,7 @@ use super::config::Target;
 use super::dates::posted_date;
 use super::metrics::CycleResult;
 use super::service::{LOOKBACK, PURGE_BATCH, RETENTION, Shared, ago};
-use crate::scheduleposter::{Post, PostStatus, PublishedSchedule};
+use crate::scheduleposter::{Post, PostSources, PostStatus, PublishedSchedule, WeeklyPost};
 use collect::CollectMark;
 use matching::{MatchEntry, MatchKey};
 use streams::GuestMention;
@@ -124,12 +125,71 @@ pub(super) struct ChangesLoop {
 struct Scope<'a> {
     target: &'a Target,
     today: Date,
+    weekly: Option<&'a [WeeklyPost]>,
 }
 
-struct PostBatch {
+impl<'a> Scope<'a> {
+    fn invitation(self, post: &Post) -> Option<&'a WeeklyPost> {
+        self.weekly?
+            .iter()
+            .find(|entry| entry.id == post.id && entry.body == post.body)
+    }
+}
+
+struct Budget {
+    remaining: i64,
+    complete: bool,
+}
+
+struct PostBatch<'a> {
     schedule: PublishedSchedule,
     pending: VecDeque<Post>,
-    complete: bool,
+    budget: &'a mut Budget,
+}
+
+struct PendingPost<'a> {
+    post: Post,
+    invitation: Option<&'a WeeklyPost>,
+}
+
+impl PostBatch<'_> {
+    fn next_post<'a>(&mut self, scope: Scope<'a>, now: OffsetDateTime) -> Option<PendingPost<'a>> {
+        while self.budget.remaining > 0 {
+            let post = self.pending.pop_front()?;
+            self.budget.remaining -= 1;
+            let invitation = scope.invitation(&post);
+            if !weekly::is_invitation(&post) || invitation.is_some_and(|post| post.starts_at > now)
+            {
+                return Some(PendingPost { post, invitation });
+            }
+        }
+        None
+    }
+}
+
+#[derive(Default)]
+struct Cycle {
+    budgets: HashMap<(i64, OffsetDateTime), Budget>,
+    errors: Vec<Failure>,
+    paused: bool,
+}
+
+impl Cycle {
+    fn can_link(&self) -> bool {
+        !self.paused && self.errors.is_empty() && !self.budgets.is_empty()
+    }
+
+    fn stopped(&mut self, target: &Target, stopped: Stopped) {
+        let Some(stage) = stopped.stage else {
+            self.errors.push(Failure::wrap(
+                format!("detect changes for {}", target.channel_id),
+                stopped.error,
+            ));
+            return;
+        };
+        tracing::warn!(stage, channel_id = target.channel_id, error = %render(&stopped.error), "Schedule poster change detection paused");
+        self.paused = matches!(stopped.error, ChangeError::ServiceFailed(_));
+    }
 }
 
 struct Work<'a> {
@@ -154,6 +214,18 @@ pub(super) fn own_words(body: &str) -> &str {
 
 fn posted_after(post: &Post, than: &Post) -> bool {
     (post.posted_at, post.id) > (than.posted_at, than.id)
+}
+
+fn supports_changes((target, schedule): &(&Target, PublishedSchedule)) -> bool {
+    if schedule.rows.iter().all(|row| row.source_zone.is_empty()) {
+        return true;
+    }
+    tracing::info!(
+        channel_id = target.channel_id,
+        reason = "unsupported_zone",
+        "Schedule poster change detection skipped"
+    );
+    false
 }
 
 impl Shared {
@@ -187,53 +259,121 @@ impl Shared {
     }
 
     async fn detect_targets(&self, state: &mut ChangesLoop, today: Date) -> (Vec<Failure>, bool) {
-        let mut errors = Vec::new();
-        for target in &self.config.targets {
-            let Err(stopped) = self.detect_target(state, Scope { target, today }).await else {
-                continue;
+        let mut cycle = Cycle::default();
+        let schedules = self.load_schedules(today, &mut cycle.errors).await;
+        for (target, schedule) in schedules.into_iter().filter(supports_changes) {
+            let scope = Scope {
+                target,
+                today,
+                weekly: None,
             };
-            let Some(paused_stage) = stopped.stage else {
-                errors.push(Failure::wrap(
-                    format!("detect changes for {}", target.channel_id),
-                    stopped.error,
-                ));
-                continue;
+            let key = (schedule.poster_id, schedule.extracted_at);
+            let mut budget = Budget {
+                remaining: CHANGE_BATCH,
+                complete: false,
             };
-            tracing::warn!(stage = paused_stage, channel_id = target.channel_id, error = %render(&stopped.error), "Schedule poster change detection paused");
-            if matches!(stopped.error, ChangeError::ServiceFailed(_)) {
-                return (errors, true);
+            match Box::pin(self.detect_target(state, scope, (schedule, &mut budget))).await {
+                Ok(true) => {
+                    cycle.budgets.insert(key, budget);
+                }
+                Ok(false) => {}
+                Err(stopped) => cycle.stopped(target, stopped),
+            }
+            if cycle.paused {
+                break;
             }
         }
-        (errors, false)
+        if cycle.can_link() {
+            self.link_schedules(state, &mut cycle, today).await;
+        }
+        (cycle.errors, cycle.paused)
+    }
+
+    async fn link_schedules(&self, state: &mut ChangesLoop, cycle: &mut Cycle, today: Date) {
+        let schedules = self.load_schedules(today, &mut cycle.errors).await;
+        if !cycle.errors.is_empty() {
+            return;
+        }
+        let ready = |schedule: &PublishedSchedule| {
+            !schedule.rows_pending
+                && cycle
+                    .budgets
+                    .contains_key(&(schedule.poster_id, schedule.extracted_at))
+        };
+        let invitations = match self.weekly_invitations(&schedules, ready).await {
+            Ok(links) => links,
+            Err(error) => {
+                cycle.errors.push(error);
+                return;
+            }
+        };
+        for (target, schedule) in schedules {
+            let Some(weekly) = invitations.get(&target.channel_id) else {
+                continue;
+            };
+            let Some(budget) = cycle
+                .budgets
+                .get_mut(&(schedule.poster_id, schedule.extracted_at))
+            else {
+                continue;
+            };
+            let scope = Scope {
+                target,
+                today,
+                weekly: Some(weekly),
+            };
+            if let Err(stopped) =
+                Box::pin(self.detect_target(state, scope, (schedule, budget))).await
+            {
+                cycle.stopped(target, stopped);
+            }
+            if cycle.paused {
+                break;
+            }
+        }
+    }
+
+    async fn load_schedules<'a>(
+        &'a self,
+        today: Date,
+        errors: &mut Vec<Failure>,
+    ) -> Vec<(&'a Target, PublishedSchedule)> {
+        let mut schedules = Vec::new();
+        for target in &self.config.targets {
+            match self.store.published_rows(&target.channel_id, today).await {
+                Ok(Some(schedule)) => schedules.push((target, schedule)),
+                Ok(None) => {}
+                Err(error) => errors.push(Failure::wrap(
+                    format!("load published schedule rows for {}", target.channel_id),
+                    error,
+                )),
+            }
+        }
+        schedules
     }
 
     async fn detect_target(
         &self,
         state: &mut ChangesLoop,
         scope: Scope<'_>,
-    ) -> Result<(), Stopped> {
+        (schedule, budget): (PublishedSchedule, &mut Budget),
+    ) -> Result<bool, Stopped> {
         let target = scope.target;
-        let schedule = self
-            .store
-            .published_rows(&target.channel_id, scope.today)
-            .await
-            .map_err(|e| Stopped::store("load published schedule rows for changes", e))?;
-        let Some(schedule) = schedule else {
-            return Ok(());
-        };
-        if schedule.rows.iter().any(|row| !row.source_zone.is_empty()) {
-            tracing::info!(
-                channel_id = target.channel_id,
-                reason = "unsupported_zone",
-                "Schedule poster change detection skipped"
-            );
-            return Ok(());
+        if let Some(posts) = scope.weekly {
+            self.store
+                .sync_weekly_posts(&schedule, self.now(), posts)
+                .await
+                .map_err(|e| Stopped::store("synchronize weekly collabs", e))?;
+            if budget.remaining == 0 {
+                return Ok(true);
+            }
+        } else {
+            state.collection_attempted = true;
+            budget.complete = self.store_posts(state, target, &schedule).await?;
+            state.incomplete |= !budget.complete;
         }
-        state.collection_attempted = true;
-        let complete = self.store_posts(state, target, &schedule).await?;
-        state.incomplete |= !complete;
         let pending = self
-            .pending_change_posts(&schedule, complete)
+            .pending_change_posts(&schedule, budget, scope)
             .await
             .map_err(|e| Stopped::store("load pending schedule poster posts", e))?;
         state.judging.retain(|key, _| {
@@ -244,6 +384,7 @@ impl Shared {
         });
         state.matches.retain(|key, _| {
             key.channel_id != target.channel_id
+                || (scope.weekly.is_none() && key.post_id >= crate::scheduleposter::WEEKLY_POST_MIN)
                 || pending.iter().any(|post| {
                     post.status != PostStatus::Unjudged
                         && MatchKey::new(target, &schedule, post) == *key
@@ -252,7 +393,7 @@ impl Shared {
         let batch = PostBatch {
             schedule,
             pending: pending.into(),
-            complete,
+            budget,
         };
         self.process_posts(state, scope, batch).await
     }
@@ -260,40 +401,42 @@ impl Shared {
     async fn pending_change_posts(
         &self,
         schedule: &PublishedSchedule,
-        complete: bool,
+        budget: &Budget,
+        scope: Scope<'_>,
     ) -> Result<Vec<Post>, crate::scheduleposter::Error> {
-        if complete {
-            self.store.pending_posts(schedule, CHANGE_BATCH).await
-        } else {
-            self.store
-                .pending_official_posts(schedule, CHANGE_BATCH)
-                .await
-        }
+        let sources = PostSources {
+            include_x: budget.complete,
+            include_weekly: scope.weekly.is_some(),
+        };
+        self.store
+            .pending_posts_filtered(schedule, budget.remaining, sources)
+            .await
     }
 
     async fn process_posts(
         &self,
         state: &mut ChangesLoop,
         scope: Scope<'_>,
-        mut batch: PostBatch,
-    ) -> Result<(), Stopped> {
+        mut batch: PostBatch<'_>,
+    ) -> Result<bool, Stopped> {
         let target = scope.target;
-        for _ in 0..CHANGE_BATCH {
-            let Some(mut post) = batch.pending.pop_front() else {
-                break;
-            };
+        while let Some(PendingPost {
+            mut post,
+            invitation,
+        }) = batch.next_post(scope, self.now())
+        {
             let outcome = self
                 .prepare_post(state, (target, &batch.schedule), &mut post)
                 .await
                 .map_err(|e| Stopped::model(PAUSE_DECISION, e))?;
             match outcome {
-                PostOutcome::Stop => return Ok(()),
+                PostOutcome::Stop => return Ok(false),
                 PostOutcome::Next => continue,
                 PostOutcome::Match if batch.schedule.rows_pending => continue,
                 PostOutcome::Match => {}
             }
             let Some(current) = self.current_schedule(scope, &batch.schedule).await? else {
-                return Ok(());
+                return Ok(false);
             };
             batch.schedule = current;
             let case = Case {
@@ -302,24 +445,54 @@ impl Shared {
                 post: &post,
             };
             let (recorded, applied) = self
-                .match_one(state, &case)
+                .match_one(state, &case, invitation)
                 .await
                 .map_err(|e| Stopped::model(PAUSE_MATCH, e))?;
             if !recorded {
-                return Ok(());
+                return Ok(false);
             }
-            if applied {
-                let reloaded = self
-                    .pending_change_posts(&batch.schedule, batch.complete)
-                    .await
-                    .map_err(|e| Stopped::store("reload pending schedule poster posts", e))?;
-                batch.pending = reloaded
-                    .into_iter()
-                    .filter(|next| posted_after(next, &post))
-                    .collect();
+            if applied && batch.budget.remaining > 0 {
+                self.reload_later_posts(&mut batch, scope, &post).await?;
             }
         }
+        self.batch_complete(scope, &batch).await
+    }
+
+    async fn reload_later_posts(
+        &self,
+        batch: &mut PostBatch<'_>,
+        scope: Scope<'_>,
+        post: &Post,
+    ) -> Result<(), Stopped> {
+        let reloaded = self
+            .pending_change_posts(&batch.schedule, batch.budget, scope)
+            .await
+            .map_err(|e| Stopped::store("reload pending schedule poster posts", e))?;
+        batch.pending = reloaded
+            .into_iter()
+            .filter(|next| posted_after(next, post))
+            .collect();
         Ok(())
+    }
+
+    async fn batch_complete(
+        &self,
+        scope: Scope<'_>,
+        batch: &PostBatch<'_>,
+    ) -> Result<bool, Stopped> {
+        if scope.weekly.is_some() || (batch.budget.complete && batch.budget.remaining > 0) {
+            return Ok(true);
+        }
+        let sources = PostSources {
+            include_x: true,
+            include_weekly: false,
+        };
+        let pending = self
+            .store
+            .pending_posts_filtered(&batch.schedule, 1, sources)
+            .await
+            .map_err(|e| Stopped::store("check outstanding schedule poster posts", e))?;
+        Ok(pending.is_empty())
     }
 
     async fn current_schedule(
