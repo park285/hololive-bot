@@ -4,7 +4,7 @@ WITH poster AS (
     WHERE id = $1 AND review_status = 'confirmed' AND rows_extracted_at = $2 AND rows_status <> 'pending'
       AND posted_at < $5 AND ($5::timestamptz AT TIME ZONE 'Asia/Tokyo')::date BETWEEN week_start AND week_end
 ), incoming AS (
-    SELECT d.*, p.channel_id
+    SELECT d.post_id, d.body, p.channel_id
     FROM poster p
     CROSS JOIN unnest($3::bigint[], $4::text[]) AS d(post_id, body)
 ), refreshed AS (
@@ -39,7 +39,9 @@ WITH poster AS (
       AND NOT EXISTS (SELECT FROM incoming i WHERE i.post_id = d.post_id)
     RETURNING d.post_id, d.channel_id
 ), changed AS (
-    SELECT * FROM stored UNION ALL SELECT * FROM withdrawn
+    SELECT post_id, channel_id FROM stored
+    UNION ALL
+    SELECT post_id, channel_id FROM withdrawn
 ), cleared AS (
     DELETE FROM schedule_poster_changes c
     USING changed
