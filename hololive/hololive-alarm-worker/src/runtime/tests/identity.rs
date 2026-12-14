@@ -1,4 +1,6 @@
+use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -40,7 +42,14 @@ pub fn identity(dir: &Path) -> Identity {
 
 fn write(dir: &Path, name: &str, contents: &str) -> String {
     let path = dir.join(name);
-    std::fs::write(&path, contents).expect("write pem");
+    std::fs::File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)
+        .expect("create PEM")
+        .write_all(contents.as_bytes())
+        .expect("write PEM");
     path.to_string_lossy().into_owned()
 }
 

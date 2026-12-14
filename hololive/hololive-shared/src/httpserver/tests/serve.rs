@@ -1,4 +1,6 @@
+use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,7 +73,14 @@ fn identity(metrics_addr: &str) -> Identity {
 
 fn write(directory: &Path, name: &str, contents: &str) -> String {
     let path = directory.join(name);
-    std::fs::write(&path, contents).expect("write pem");
+    std::fs::File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)
+        .expect("create PEM")
+        .write_all(contents.as_bytes())
+        .expect("write PEM");
     path.to_string_lossy().into_owned()
 }
 

@@ -1,4 +1,6 @@
+use std::io::Write;
 use std::net::SocketAddr;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -82,7 +84,14 @@ fn write_identity(dir: &Path) -> (String, String) {
     let cert = dir.join("server.crt");
     let key = dir.join("server.key");
     std::fs::write(&cert, certified.cert.pem()).expect("cert");
-    std::fs::write(&key, certified.signing_key.serialize_pem()).expect("key");
+    std::fs::File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&key)
+        .expect("create PEM")
+        .write_all(certified.signing_key.serialize_pem().as_bytes())
+        .expect("write PEM");
     (
         cert.to_string_lossy().into_owned(),
         key.to_string_lossy().into_owned(),
