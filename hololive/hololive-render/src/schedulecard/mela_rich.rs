@@ -10,7 +10,7 @@ use super::shapes::{checker, draw_flame, pose, puffy_star, rounded_diamond, seig
 use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Affine, Pt, Rect, Shape, circle, dash, deg, line, mv, outline, place, poly, pt, rect, xf,
+    Affine, Pt, Rect, Shape, circle, dash, deg, line, mv, place, poly, pt, rect, xf,
 };
 use crate::draw::text::{Face, center, right, tracked, txt};
 use std::f64::consts::PI;
@@ -94,7 +94,7 @@ fn shimenawa(c: &mut Canvas<'_>, span: (f64, f64, f64, f64), inks: [Rgba; 3]) {
             px - 1.0,
             py + 12.0,
         ]);
-        c.fill(&outline(&shide, 3.2, false), ink);
+        c.stroke(&shide, 3.2, ink);
         c.fill(&shide, WHITE);
     }
 }
@@ -103,7 +103,7 @@ fn talisman(c: &mut Canvas<'_>, at: Rect, angle: f64, inks: [Rgba; 3]) {
     let ([fill, ink, accent], w, h) = (inks, at.w, at.h);
     let m = place(at.x, at.y, 1.0, angle);
     let body = xf(&Rect::new(-w / 2.0, -h / 2.0, w, h).rrect(4.0), m);
-    c.fill(&outline(&body, 4.0, false), ink);
+    c.stroke(&body, 4.0, ink);
     c.fill(&body, fill);
     c.fill(&xf(&circle(0.0, -h * 0.32, w * 0.11), m), ink);
     c.fill(
@@ -299,7 +299,7 @@ fn group(c: &mut Canvas<'_>, st: &Style, block: Rect, at: (f64, f64, f64)) {
 }
 
 fn star_badge(c: &mut Canvas<'_>, s: &Shape, fill: Rgba) {
-    c.fill(&outline(s, 3.2, false), WHITE);
+    c.stroke(s, 3.2, WHITE);
     c.fill(s, fill);
 }
 
@@ -440,7 +440,7 @@ fn slot_badge(c: &mut Canvas<'_>, st: &Style, bc: (Rect, f64), first: bool) {
         );
     } else {
         let sp = sparkle(b.right() - 26.0, b.y + 8.0, (cap_h * 0.14).min(11.0));
-        c.fill(&outline(&sp, 3.4, false), st.cap_outline);
+        c.stroke(&sp, 3.4, st.cap_outline);
         c.fill(&sp, hex(0xFFA3D5));
     }
 }
@@ -546,7 +546,7 @@ fn diamond_date(c: &mut Canvas<'_>, at: Pt, dr: (&Day, f64, f64), cols: [Rgba; 3
         &c.text_mid_shape(txt(r * 0.74, Face::Fat), &d.date.day().to_string()),
         mv(cx - 2.0, cy - 2.0),
     );
-    c.fill(&outline(&num, 5.8, false), hex(0x1B3D92));
+    c.stroke(&num, 5.8, hex(0x1B3D92));
     c.fill(&num, WHITE);
     dow_tag(c, d, (cx, cy, r), out);
 }
@@ -596,7 +596,7 @@ fn talisman_date(c: &mut Canvas<'_>, at: Pt, s: f64, d: &Day) {
         &c.text_mid_shape(txt(38.0 * s, Face::Fat), &d.date.day().to_string()),
         mv(cx, cy - 8.0 * s),
     );
-    c.fill(&outline(&num, 4.2 * s, false), hex(0x1C144A));
+    c.stroke(&num, 4.2 * s, hex(0x1C144A));
     c.fill(&num, num_col);
     c.text_mid(
         center(
@@ -627,9 +627,10 @@ fn dark_title(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64), k: DarkInks)
     );
     let shown = c.f.clamp(name_t, &v.name, max_w - 20.0);
     let ns = xf(&c.text_mid_shape(name_t, &shown), mv(cx, y));
-    c.fill(&outline(&ns, 17.0, false), k.rim);
-    c.fill(&outline(&xf(&ns, mv(3.0, 5.0)), 11.0, false), k.shadow);
-    c.fill(&outline(&ns, 11.0, false), k.shadow);
+    c.stamp(&c.text_outline(&ns, 17.0), (0.0, 0.0), k.rim);
+    let inner = c.text_outline(&ns, 11.0);
+    c.stamp(&inner, (3.0, 5.0), k.shadow);
+    c.stamp(&inner, (0.0, 0.0), k.shadow);
     c.fill(&ns, WHITE);
     let per_t = tracked(24.0, Face::XBold, 1.0);
     let (pw, ph) = (c.f.width(per_t, &v.period) + 54.0, 42.0);
@@ -668,7 +669,7 @@ fn top_band(c: &mut Canvas<'_>, h: f64, cols: (Rgba, Rgba, f64), rule: (Rgba, f6
 fn sparkles(c: &mut Canvas<'_>, at: &[[f64; 3]], ring: f64, fill: Rgba) {
     for &[x, y, r] in at {
         let sp = sparkle(x, y, r);
-        c.fill(&outline(&sp, ring, false), WHITE);
+        c.stroke(&sp, ring, WHITE);
         c.fill(&sp, fill);
     }
 }

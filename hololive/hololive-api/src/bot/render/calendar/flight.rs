@@ -7,6 +7,7 @@ use tokio::time::Instant;
 
 use super::{CalendarError, CalendarKey, Inner, Plan, Rendered};
 use crate::bot::render::cache::Album;
+use crate::bot::render::draw::{Demand, Priority};
 use crate::bot::render::generation::Commit;
 use crate::bot::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
 use crate::bot::render::photos::CachePolicy;
@@ -46,6 +47,11 @@ impl Inner {
         started: Instant,
     ) -> Result<(Done, bool), CalendarError> {
         let path = plan.path;
+        let priority = match path {
+            Path::Request => Priority::Request,
+            Path::Prewarm => Priority::Prewarm,
+        };
+        let demand = self.draw.demand(&key, priority);
         let inner = Arc::clone(self);
         let task_key = key.clone();
         let waited = self
@@ -54,9 +60,12 @@ impl Inner {
                 key,
                 FlightOptions::abort_when_abandoned(),
                 move || async move {
-                    panicguard::guard("calendar-render", inner.render_once(&task_key, &plan))
-                        .await
-                        .unwrap_or(Err(CalendarError::Panicked))
+                    panicguard::guard(
+                        "calendar-render",
+                        inner.render_once(&task_key, &plan, &demand),
+                    )
+                    .await
+                    .unwrap_or(Err(CalendarError::Panicked))
                 },
             )
             .await;
@@ -80,7 +89,12 @@ impl Inner {
         Ok((done, shared))
     }
 
-    async fn render_once(&self, key: &CalendarKey, plan: &Plan) -> Result<Done, CalendarError> {
+    async fn render_once(
+        &self,
+        key: &CalendarKey,
+        plan: &Plan,
+        demand: &Demand,
+    ) -> Result<Done, CalendarError> {
         let cached = if plan.path == Path::Prewarm {
             self.cache.durable_pages(key)
         } else {
@@ -106,7 +120,7 @@ impl Inner {
                 stored: false,
             });
         }
-        let rendered = self.render_page(key, plan).await?;
+        let rendered = self.render_page(key, plan, demand).await?;
         let stored = self.store(key, &rendered, start).await;
         Ok(Done {
             pages: rendered.pages,
@@ -138,12 +152,18 @@ impl Inner {
         pages
     }
 
-    async fn render_page(&self, key: &CalendarKey, plan: &Plan) -> Result<Rendered, CalendarError> {
+    async fn render_page(
+        &self,
+        key: &CalendarKey,
+        plan: &Plan,
+        demand: &Demand,
+    ) -> Result<Rendered, CalendarError> {
         let fetched = if let Some(fetched) = &plan.prefetched {
             Arc::clone(fetched)
         } else {
             let (urls, truncated) = super::unique_photo_urls(&plan.entries, super::MAX_FETCHES);
-            Arc::new(self.photos.fetch(&urls, truncated).await)
+            let loader = self.photos.on(&self.draw.executor, demand);
+            Arc::new(loader.fetch(&urls, truncated).await)
         };
         let policy = if plan.global_truncated {
             CachePolicy::UNCACHEABLE
@@ -151,10 +171,9 @@ impl Inner {
             fetched.policy
         };
         let page = self.page(key.scope, plan, &fetched);
-        let draw = Arc::clone(&self.draw);
         let jpeg = self
-            .serial
-            .run("calendar-draw", move || draw.draw(&page))
+            .draw
+            .run("calendar-draw", demand, move |draw| draw.draw(&page))
             .await
             .map_err(|offloaded| match offloaded {
                 panicguard::Offloaded::Panicked(_) => CalendarError::Panicked,

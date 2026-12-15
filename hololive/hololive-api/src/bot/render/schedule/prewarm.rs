@@ -6,6 +6,7 @@ use hololive_shared::member::Member;
 use super::flight::{At, Job};
 use super::{Design, Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::bot::render::PrewarmError;
+use crate::bot::render::draw::{Demand, Priority};
 use crate::bot::render::metrics::Path;
 use crate::bot::render::shared::Kept;
 use crate::scheduleposter::PublishedSchedule;
@@ -83,7 +84,8 @@ impl Inner {
         schedule: &PublishedSchedule,
         missing: Vec<ScheduleKey>,
     ) -> Result<usize, PrewarmError<ScheduleError>> {
-        let fetched = Arc::new(self.member_photo(member).await);
+        let demand = Demand::new(Priority::Prewarm);
+        let fetched = Arc::new(self.member_photo(member, &demand).await);
         let photo_missing = !member.photo.is_empty() && !fetched.photos.contains_key(&member.photo);
         if !fetched.policy.memory || photo_missing {
             return Ok(0);
@@ -96,7 +98,7 @@ impl Inner {
                 schedule: schedule.clone(),
                 highlight: Vec::new(),
                 prefetched: Some(Arc::clone(&fetched)),
-                prewarm: true,
+                priority: Priority::Prewarm,
             };
             match self.flight(job, None).await {
                 Ok((_, true)) => warmed += 1,

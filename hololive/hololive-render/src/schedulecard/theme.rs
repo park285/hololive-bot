@@ -1,8 +1,14 @@
+use std::sync::Arc;
+
+use cache::concurrent::ConcurrentSieveCache;
+use cache::sieve::Limits;
+
 use super::Format;
 use super::prepare::View;
 use crate::draw::canvas::Canvas;
+use crate::draw::image::Backdrop;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Theme {
     Fallback,
     Tsuzuri,
@@ -80,27 +86,61 @@ pub fn poster_variants(channel_id: &str, format: Format) -> Vec<(&'static str, T
     out
 }
 
-pub fn paint(theme: Theme, c: &mut Canvas<'_>, v: &View<'_>) {
-    match theme {
-        Theme::Tsuzuri => super::tsuzuri::render(c, v),
-        Theme::TsuzuriPostageDiary => super::tsuzuri_rich::diary::render(c, v),
-        Theme::TsuzuriAirmailEnvelope => super::tsuzuri_rich::airmail::render(c, v),
-        Theme::TsuzuriRoyalPostUniform => super::tsuzuri_rich::royal::render(c, v),
-        Theme::Kyoko => super::kyoko::render(c, v),
-        Theme::KyokoPolishedLight => {
-            super::kyoko_polished::render(c, v, &super::kyoko_polished::LIGHT);
+type BackgroundKey = (Theme, Format);
+
+pub struct Backgrounds(ConcurrentSieveCache<BackgroundKey, Arc<Backdrop>>);
+
+pub struct Background<'a> {
+    cache: &'a Backgrounds,
+    key: BackgroundKey,
+}
+
+impl Background<'_> {
+    pub fn paint(self, canvas: &mut Canvas<'_>, draw: impl FnOnce(&mut Canvas<'_>)) {
+        let mut painted = false;
+        let backdrop = self.cache.0.get_or_insert_weighted(
+            self.key,
+            |image| image.bytes(),
+            || {
+                draw(canvas);
+                painted = true;
+                Arc::new(Backdrop::capture(&canvas.img))
+            },
+        );
+        if !painted {
+            backdrop.paint(&mut canvas.img);
         }
-        Theme::KyokoPolishedDark => {
-            super::kyoko_polished::render(c, v, &super::kyoko_polished::DARK);
+    }
+}
+
+impl Backgrounds {
+    pub fn new() -> Self {
+        Self(ConcurrentSieveCache::new(Limits::with_bytes(24, 32 << 20)))
+    }
+
+    pub fn paint(&self, key: BackgroundKey, c: &mut Canvas<'_>, v: &View<'_>) {
+        let bg = Background { cache: self, key };
+        match key.0 {
+            Theme::Tsuzuri => super::tsuzuri::render(c, v, bg),
+            Theme::TsuzuriPostageDiary => super::tsuzuri_rich::diary::render(c, v, bg),
+            Theme::TsuzuriAirmailEnvelope => super::tsuzuri_rich::airmail::render(c, v, bg),
+            Theme::TsuzuriRoyalPostUniform => super::tsuzuri_rich::royal::render(c, v, bg),
+            Theme::Kyoko => super::kyoko::render(c, v, bg),
+            Theme::KyokoPolishedLight => {
+                super::kyoko_polished::render(c, v, &super::kyoko_polished::LIGHT, bg);
+            }
+            Theme::KyokoPolishedDark => {
+                super::kyoko_polished::render(c, v, &super::kyoko_polished::DARK, bg);
+            }
+            Theme::Sopia => super::sopia::render(c, v, bg),
+            Theme::SopiaPastelOrbit => super::sopia_rich::pastel::render(c, v, bg),
+            Theme::SopiaDeepSpaceHud => super::sopia_rich::hud::render(c, v, bg),
+            Theme::SopiaCyberSciencePop => super::sopia_rich::cyber::render(c, v, bg),
+            Theme::Mela => super::mela::render(c, v, bg),
+            Theme::MelaAquaMatsuri => super::mela_rich::aqua::render(c, v, bg),
+            Theme::MelaHikeshiNight => super::mela_rich::hikeshi::render(c, v, bg),
+            Theme::MelaDualToneShrine => super::mela_rich::shrine::render(c, v, bg),
+            Theme::Fallback => super::fallback::render(c, v),
         }
-        Theme::Sopia => super::sopia::render(c, v),
-        Theme::SopiaPastelOrbit => super::sopia_rich::pastel::render(c, v),
-        Theme::SopiaDeepSpaceHud => super::sopia_rich::hud::render(c, v),
-        Theme::SopiaCyberSciencePop => super::sopia_rich::cyber::render(c, v),
-        Theme::Mela => super::mela::render(c, v),
-        Theme::MelaAquaMatsuri => super::mela_rich::aqua::render(c, v),
-        Theme::MelaHikeshiNight => super::mela_rich::hikeshi::render(c, v),
-        Theme::MelaDualToneShrine => super::mela_rich::shrine::render(c, v),
-        Theme::Fallback => super::fallback::render(c, v),
     }
 }

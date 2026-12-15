@@ -1,5 +1,5 @@
 use image_webp::WebPEncoder;
-use jpeg_encoder::{ColorType, Encoder};
+use libjpeg_turbo_rs::{PixelFormat, Subsampling, compress};
 
 use super::{DecodeError, Format, MAX_ENCODED_BYTES, Rgba8, decode};
 
@@ -45,11 +45,15 @@ fn opaque(rgba: &[u8]) -> Vec<u8> {
 
 fn jpeg_bytes(width: u16, height: u16) -> Vec<u8> {
     let rgb = opaque(&sample(u32::from(width), u32::from(height)));
-    let mut out = Vec::new();
-    Encoder::new(&mut out, 95)
-        .encode(&rgb, width, height, ColorType::Rgb)
-        .expect("encode jpeg");
-    out
+    compress(
+        &rgb,
+        usize::from(width),
+        usize::from(height),
+        PixelFormat::Rgb,
+        95,
+        Subsampling::S444,
+    )
+    .expect("encode jpeg")
 }
 
 fn png_bytes(width: u32, height: u32, data: Option<&[u8]>) -> Vec<u8> {

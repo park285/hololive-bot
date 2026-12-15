@@ -370,6 +370,20 @@ pub trait ScheduleCardRenderer: Send + Sync {
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
     ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send;
+
+    fn render_notice(
+        &self,
+        request: ScheduleRequest<'_>,
+        post_ids: &[i64],
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+        async move {
+            if post_ids.is_empty() {
+                self.render_schedule(request).await
+            } else {
+                self.render_changes(request, post_ids).await
+            }
+        }
+    }
 }
 
 impl ScheduleCardRenderer for Schedule {
@@ -386,6 +400,14 @@ impl ScheduleCardRenderer for Schedule {
         post_ids: &[i64],
     ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
         Self::render_changes(self, request, post_ids)
+    }
+
+    fn render_notice(
+        &self,
+        request: ScheduleRequest<'_>,
+        post_ids: &[i64],
+    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+        Self::render_notice(self, request, post_ids)
     }
 }
 

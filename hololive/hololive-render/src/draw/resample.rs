@@ -1,5 +1,14 @@
 use super::image::{IRect, Image};
-use super::num::{ceil, float, floor, index, trunc};
+use super::num::{ceil, floor, index, trunc};
+
+mod bilinear;
+mod half;
+
+#[cfg(test)]
+mod tests;
+
+pub use bilinear::approx_bilinear;
+pub use half::HalfScale;
 
 const SUPPORT: f64 = 2.0;
 
@@ -118,8 +127,17 @@ fn accumulate_row(row_acc: &mut [[f64; 4]], ring_row: &[[f64; 4]], weight: f64) 
     }
 }
 
-pub fn downscale(src: &Image, w: usize, h: usize) -> Image {
-    let mut dst = Image::sized(w, h);
+pub fn downscale(src: &Image, dst: &mut Image, scratch: &mut HalfScale) {
+    let (w, h) = (dst.width(), dst.height());
+    if w >= 4 && h >= 4 && src.width() == 2 * w && src.height() == 2 * h {
+        scratch.resize(src, dst);
+        return;
+    }
+    downscale_general(src, dst);
+}
+
+fn downscale_general(src: &Image, dst: &mut Image) {
+    let w = dst.width();
     let hz = distrib(dst.rect.dx(), src.rect.dx());
     let vt = distrib(dst.rect.dy(), src.rect.dy());
     let ring_rows = ring_capacity(&vt);
@@ -146,82 +164,6 @@ pub fn downscale(src: &Image, w: usize, h: usize) -> Image {
         let dst_row = &mut dst.pix[dy * dst_stride..dy * dst_stride + w * 4];
         for (px_out, p) in dst_row.as_chunks_mut::<4>().0.iter_mut().zip(&row_acc) {
             store(px_out, *p, s.inv);
-        }
-    }
-    dst
-}
-
-fn sample(src: &Image, sx: i32, sy: i32) -> [f64; 4] {
-    let o = index(sy) * src.stride() + index(sx) * 4;
-    [0, 1, 2, 3].map(|k| f64::from(u32::from(src.pix[o + k]) * 0x101))
-}
-
-fn lerp(a: [f64; 4], b: [f64; 4], f0: f64, f1: f64) -> [f64; 4] {
-    [0, 1, 2, 3].map(|k| f1 * a[k] + f0 * b[k])
-}
-
-struct Axis {
-    s0: i32,
-    s1: i32,
-    f0: f64,
-    f1: f64,
-}
-
-fn axis(d: i32, scale: f64, n: i32) -> Axis {
-    let s = (f64::from(d) + 0.5) * scale - 0.5;
-    let s0 = trunc(s);
-    let f0 = s - f64::from(s0);
-    if s < 0.0 {
-        Axis {
-            s0: 0,
-            s1: 0,
-            f0: 0.0,
-            f1: 1.0,
-        }
-    } else if s0 + 1 > n - 1 {
-        Axis {
-            s0: n - 1,
-            s1: n - 1,
-            f0: 1.0,
-            f1: 0.0,
-        }
-    } else {
-        Axis {
-            s0,
-            s1: s0 + 1,
-            f0,
-            f1: 1.0 - f0,
-        }
-    }
-}
-
-pub fn approx_bilinear(dst: &mut Image, src: &Image) {
-    let (sw, sh) = (src.rect.dx(), src.rect.dy());
-    let (dw, dh) = (dst.rect.dx(), dst.rect.dy());
-    let yscale = f64::from(sh) / f64::from(dh);
-    let xscale = f64::from(sw) / f64::from(dw);
-    let stride = dst.stride();
-    for dy in 0..dh {
-        let ay = axis(dy, yscale, sh);
-        for dx in 0..dw {
-            let ax = axis(dx, xscale, sw);
-            let top = lerp(
-                sample(src, ax.s0, ay.s0),
-                sample(src, ax.s1, ay.s0),
-                ax.f0,
-                ax.f1,
-            );
-            let bot = lerp(
-                sample(src, ax.s0, ay.s1),
-                sample(src, ax.s1, ay.s1),
-                ax.f0,
-                ax.f1,
-            );
-            let p = lerp(top, bot, ay.f0, ay.f1);
-            let o = index(dy) * stride + index(dx) * 4;
-            for (k, c) in dst.pix[o..o + 4].iter_mut().enumerate() {
-                *c = u32::try_from(trunc(p[k]).max(0)).unwrap_or(0).to_be_bytes()[2];
-            }
         }
     }
 }
@@ -308,25 +250,40 @@ impl Kernel1 {
     }
 }
 
-fn convolve(src: &Image, kx: &Kernel1, ky: &Kernel1) -> [f64; 4] {
-    let mut p = [0.0; 4];
-    for (yi, &yw) in ky.weights.iter().enumerate() {
+fn convolve(src: &Image, origin: (i32, i32), horizontal: &[f64], vertical: &[f64]) -> [f64; 4] {
+    let start = src.offset(origin.0, origin.1);
+    let rows = src.pix[start..].chunks(src.stride());
+    let mut result = [0.0; 4];
+    for (row, &yw) in rows.zip(vertical) {
         if yw == 0.0 {
             continue;
         }
-        let y = ky.lo + trunc(float(yi));
-        for (xi, &xw) in kx.weights.iter().enumerate() {
-            let w = xw * yw;
-            if w == 0.0 {
-                continue;
-            }
-            let o = src.offset(kx.lo + trunc(float(xi)), y);
-            for (k, v) in p.iter_mut().enumerate() {
-                *v += f64::from(u32::from(src.pix[o + k]) * 0x101) * w;
+        for (pixel, &xw) in row.as_chunks::<4>().0.iter().zip(horizontal) {
+            let weight = xw * yw;
+            for (out, &channel) in result.iter_mut().zip(pixel) {
+                *out += f64::from(u32::from(channel) * 257) * weight;
             }
         }
     }
-    p
+    result
+}
+
+fn cubic_weights(s: f64, first: i32) -> [f64; 4] {
+    let weights =
+        [first, first + 1, first + 2, first + 3].map(|i| catmull_rom((s - f64::from(i)).abs()));
+    let total: f64 = weights.iter().sum();
+    weights.map(|w| w / total)
+}
+
+fn interior_sample(src: &Image, sx: f64, sy: f64) -> Option<[f64; 4]> {
+    let x = floor(sx) - 1;
+    let y = floor(sy) - 1;
+    if !src.rect.contains(x, y) || !src.rect.contains(x + 3, y + 3) {
+        return None;
+    }
+    let xw = cubic_weights(sx, x);
+    let yw = cubic_weights(sy, y);
+    Some(convolve(src, (x, y), &xw, &yw))
 }
 
 fn fffftou(f: f64) -> u8 {
@@ -346,7 +303,7 @@ struct RowPlan {
 }
 
 fn transform_row_fast(src: &Image, sy: i32, plan: &ColPlan, out: &mut [[f64; 4]]) {
-    let base = src.offset(0, sy);
+    let base = src.offset(src.rect.x0, sy);
     let pix = &src.pix;
     for (dst, col) in out.iter_mut().zip(&plan.cols) {
         if !col.active {
@@ -594,9 +551,18 @@ fn transform_2d(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransform) {
             if !sr.contains(trunc(sx) + bx, trunc(sy) + by) {
                 continue;
             }
-            kx.fill(sx + f64::from(bx) - 0.5, xscale, (sr.x0, sr.x1));
-            ky.fill(sy + f64::from(by) - 0.5, yscale, (sr.y0, sr.y1));
-            let p = convolve(src, &kx, &ky);
+            let sx = sx + f64::from(bx) - 0.5;
+            let sy = sy + f64::from(by) - 0.5;
+            let interior = if xscale <= 1.0 && yscale <= 1.0 {
+                interior_sample(src, sx, sy)
+            } else {
+                None
+            };
+            let p = interior.unwrap_or_else(|| {
+                kx.fill(sx, xscale, (sr.x0, sr.x1));
+                ky.fill(sy, yscale, (sr.y0, sr.y1));
+                convolve(src, (kx.lo, ky.lo), &kx.weights, &ky.weights)
+            });
             let pa = p[3];
             let o = dst.offset(x, y);
             for (k, c) in dst.pix[o..o + 4].iter_mut().enumerate() {

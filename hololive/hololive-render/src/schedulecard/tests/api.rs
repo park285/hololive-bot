@@ -281,3 +281,87 @@ fn orbit_album_encodes_each_page_within_the_budget() {
     assert_eq!((info.width, info.height), (1080, 1440));
     assert!(pages[0].len() <= MAX_PAGE_BYTES);
 }
+
+#[test]
+fn orbit_pages_are_identical_with_a_busy_or_available_executor() {
+    let case = super::cases::find("orbit-busy");
+    let card = super::cases::card(&case);
+    let render = |r: &Renderer| {
+        r.render_pages(&card, case.format, Template::Orbit)
+            .expect("orbit pages")
+    };
+    let expected = render(renderer());
+    assert!(expected.len() > 1);
+    let busy = Renderer::new().expect("renderer").with_page_dispatch(drop);
+    assert_eq!(render(&busy), expected);
+    let yielding = Renderer::new()
+        .expect("renderer")
+        .with_page_dispatch(|task| {
+            let available = std::cell::Cell::new(true);
+            task.run_while(|| available.replace(false));
+        });
+    assert_eq!(render(&yielding), expected);
+    let (send, tasks) = std::sync::mpsc::channel::<crate::schedulecard::PageTask>();
+    std::thread::scope(|scope| {
+        scope.spawn(move || tasks.recv().expect("helper").run_while(|| true));
+        let available = Renderer::new()
+            .expect("renderer")
+            .with_page_dispatch(move |task| {
+                send.send(task).expect("submit helper");
+            });
+        assert_eq!(render(&available), expected);
+    });
+}
+
+#[test]
+fn single_page_orbit_never_reserves_a_helper() {
+    let renderer = Renderer::new()
+        .expect("renderer")
+        .with_page_dispatch(|_| panic!("single page dispatched a helper"));
+    let pages = renderer
+        .render_pages(&week(Vec::new()), Format::Portrait3x4, Template::Orbit)
+        .expect("render pages");
+    assert_eq!(pages.len(), 1);
+}
+
+#[test]
+fn cached_backgrounds_keep_dynamic_content_and_designs_separate() {
+    let renderer = Renderer::new().expect("renderer");
+    let mut first = super::cases::card(&super::cases::find("sopia-3x4"));
+    let portrait = Format::Portrait3x4;
+    let original = renderer.render(&first, portrait).expect("first card");
+    first.member_name = "다른 이름".to_owned();
+    first.photo = None;
+    first.items.clear();
+    let changed = renderer.render(&first, portrait).expect("new content");
+    assert_ne!(original, changed);
+    let fresh = Renderer::new().expect("renderer");
+    assert_eq!(changed, fresh.render(&first, portrait).expect("fresh card"));
+    let alternate = super::cases::card(&super::cases::find("sopia-pastel-orbit"));
+    let variant = renderer.render(&alternate, portrait).expect("variant");
+    assert_eq!(
+        variant,
+        fresh.render(&alternate, portrait).expect("fresh variant")
+    );
+    let landscape = Format::Landscape4x3;
+    let other_size = renderer.render(&first, landscape).expect("landscape");
+    assert_eq!(
+        other_size,
+        fresh.render(&first, landscape).expect("fresh landscape")
+    );
+}
+
+#[test]
+fn both_jpeg_errors_retain_the_encoder_source() {
+    use libjpeg_turbo_rs::JpegError;
+    let cause = || JpegError::BufferTooSmall { need: 12, got: 3 };
+    let calendar = crate::calendar::RenderError::from(cause());
+    let schedule = RenderError::from(cause());
+    for error in [&calendar as &dyn Error, &schedule as &dyn Error] {
+        let source = error.source().expect("encode error");
+        assert!(matches!(
+            source.downcast_ref::<JpegError>(),
+            Some(JpegError::BufferTooSmall { need: 12, got: 3 })
+        ));
+    }
+}

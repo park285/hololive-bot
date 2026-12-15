@@ -23,6 +23,7 @@ mod mela;
 mod mela_rich;
 mod orbit;
 mod orbit_layout;
+mod pages;
 mod prepare;
 mod shapes;
 mod smartrows;
@@ -33,20 +34,21 @@ mod tsuzuri;
 mod tsuzuri_rich;
 
 use std::str::FromStr;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 
-use jpeg_encoder::EncodingError;
+use libjpeg_turbo_rs::JpegError;
 use thiserror::Error;
 use time::{Date, OffsetDateTime};
 
 use crate::Photo;
 use crate::draw::canvas::Canvas;
 use crate::draw::encode_jpeg;
-use crate::draw::image::Image;
+use crate::draw::image::{Backdrop, Image};
 use crate::draw::text::{Fallback, FontSet, Fonts};
 
+pub use crate::draw::MAX_CONCURRENT_RENDERS;
 pub use crate::draw::text::FontError;
+pub use pages::PageTask;
 pub use prepare::same_text;
 
 #[cfg(test)]
@@ -56,7 +58,6 @@ pub const MAX_ITEMS: usize = 100;
 pub const MAX_PAGES: usize = 8;
 pub const MAX_PAGE_BYTES: usize = 20 << 20;
 pub const MAX_ALBUM_BYTES: usize = 30 << 20;
-pub const MAX_CONCURRENT_RENDERS: usize = 1;
 pub const JPEG_QUALITY: u8 = 85;
 
 const SUPERSAMPLE: f64 = 2.0;
@@ -262,7 +263,7 @@ pub enum RenderError {
     #[error("schedule exceeds image budget")]
     Budget,
     #[error("encode schedule card jpeg")]
-    Encode(#[from] EncodingError),
+    Encode(#[from] JpegError),
 }
 
 #[must_use]
@@ -315,11 +316,10 @@ fn classic_theme(card: &Card, format: Format) -> Result<theme::Theme, RenderErro
 }
 
 fn encode(img: &Image, limit: usize) -> Result<Vec<u8>, RenderError> {
-    let (Ok(w), Ok(h)) = (u16::try_from(img.width()), u16::try_from(img.height())) else {
+    if u16::try_from(img.width()).is_err() || u16::try_from(img.height()).is_err() {
         return Err(RenderError::Budget);
-    };
-    let out = encode_jpeg(&img.pix, (w, h), JPEG_QUALITY, limit.min(128 << 10))
-        .map_err(RenderError::Encode)?;
+    }
+    let out = encode_jpeg(img, JPEG_QUALITY)?;
     if out.len() > limit {
         return Err(RenderError::Budget);
     }
@@ -327,16 +327,29 @@ fn encode(img: &Image, limit: usize) -> Result<Vec<u8>, RenderError> {
 }
 
 pub struct Renderer {
-    fonts: FontSet,
-    backdrop: OnceLock<Image>,
+    fonts: Arc<FontSet>,
+    backdrop: OnceLock<Arc<Backdrop>>,
+    backgrounds: theme::Backgrounds,
+    dispatch: Option<Box<pages::Dispatch>>,
 }
 
 impl Renderer {
     pub fn new() -> Result<Self, FontError> {
         Ok(Self {
-            fonts: FontSet::load()?,
+            fonts: Arc::new(FontSet::load()?),
             backdrop: OnceLock::new(),
+            backgrounds: theme::Backgrounds::new(),
+            dispatch: None,
         })
+    }
+
+    #[must_use]
+    pub fn with_page_dispatch(
+        mut self,
+        dispatch: impl Fn(PageTask) + Send + Sync + 'static,
+    ) -> Self {
+        self.dispatch = Some(Box::new(dispatch));
+        self
     }
 
     pub fn render(&self, card: &Card, format: Format) -> Result<Vec<u8>, RenderError> {
@@ -355,21 +368,23 @@ impl Renderer {
         }
     }
 
-    fn orbit_backdrop(&self, fonts: &Fonts<'_>) -> &Image {
-        self.backdrop.get_or_init(|| {
+    fn orbit_backdrop(&self, fonts: &Fonts<'_>) -> Arc<Backdrop> {
+        Arc::clone(self.backdrop.get_or_init(|| {
             let (w, h) = Format::Portrait3x4.size();
             let mut c = Canvas::new(w, h, 1.0, fonts);
             orbit::backdrop(&mut c);
-            c.img
-        })
+            let mut backdrop = Canvas::new(w, h, SUPERSAMPLE, fonts);
+            crate::draw::resample::approx_bilinear(&mut backdrop.img, &c.img);
+            Arc::new(Backdrop::capture(&backdrop.img))
+        }))
     }
 
-    fn prepare_orbit<'s, 'c>(
-        &'s self,
+    fn prepare_orbit<'c>(
+        &self,
         card: &'c Card,
         format: Format,
         fonts: &Fonts<'_>,
-    ) -> Result<OrbitJob<'s, 'c>, RenderError> {
+    ) -> Result<OrbitJob<'c>, RenderError> {
         if let Some(variant) = variant_of(card) {
             return Err(RenderError::InvalidCard(InvalidCard::OrbitVariant(
                 variant.to_owned(),
@@ -392,27 +407,10 @@ impl Renderer {
         let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let OrbitJob { view, pages, bg } = self.prepare_orbit(card, format, &fonts)?;
         let (w, h) = format.size();
-        let total = pages.len();
-        let template_canvas = Canvas::new(w, h, SUPERSAMPLE, &fonts);
-        let assets = orbit::PageAssets::new(&template_canvas, bg, &view);
-        if total <= 1 {
-            return render_orbit_single(template_canvas, &assets, &view, &pages);
-        }
-        drop(template_canvas);
-        let workers = total.min(
-            std::thread::available_parallelism()
-                .map_or(4, std::num::NonZeroUsize::get)
-                .min(4),
-        );
-        let shared = OrbitShared {
-            font_set: &self.fonts,
-            assets: &assets,
-            view: &view,
-            pages: &pages,
-            size: (w, h),
-        };
-        let slots = spawn_orbit_workers(&shared, workers, total);
-        collect_orbit_pages(slots)
+        let mut canvas = Canvas::new(w, h, SUPERSAMPLE, &fonts);
+        let assets = orbit::PageAssets::new(&canvas, bg, view);
+        let batch = pages::Batch::new(Arc::clone(&self.fonts), assets, pages);
+        batch.render(&mut canvas, self.dispatch.as_deref())
     }
 
     fn paint_classic(&self, card: &Card, format: Format) -> Result<Image, RenderError> {
@@ -421,99 +419,13 @@ impl Renderer {
         let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let view = prepare::prepare(card, &|c| fonts.covers(c))?;
         let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
-        theme::paint(theme, &mut c, &view);
+        self.backgrounds.paint((theme, format), &mut c, &view);
         Ok(c.downscale(w, h))
     }
 }
 
-type PageSlot = Mutex<Option<Result<Vec<u8>, RenderError>>>;
-
-struct OrbitJob<'s, 'c> {
+struct OrbitJob<'c> {
     view: prepare::View<'c>,
     pages: Vec<orbit_layout::Page>,
-    bg: &'s Image,
-}
-
-struct OrbitShared<'a> {
-    font_set: &'a FontSet,
-    assets: &'a orbit::PageAssets<'a>,
-    view: &'a prepare::View<'a>,
-    pages: &'a [orbit_layout::Page],
-    size: (usize, usize),
-}
-
-fn spawn_orbit_workers(shared: &OrbitShared<'_>, workers: usize, total: usize) -> Vec<PageSlot> {
-    let next = AtomicUsize::new(0);
-    let slots: Vec<PageSlot> = (0..total).map(|_| Mutex::new(None)).collect();
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| render_orbit_worker(shared, &next, &slots));
-        }
-    });
-    slots
-}
-
-fn render_orbit_single(
-    mut c: Canvas<'_>,
-    assets: &orbit::PageAssets<'_>,
-    view: &prepare::View<'_>,
-    pages: &[orbit_layout::Page],
-) -> Result<Vec<Vec<u8>>, RenderError> {
-    let (w, h) = Format::Portrait3x4.size();
-    let total = pages.len();
-    let mut out = Vec::with_capacity(total);
-    let mut remaining = MAX_ALBUM_BYTES;
-    for (i, page) in pages.iter().enumerate() {
-        let no = orbit::PageNo {
-            number: i + 1,
-            pages: total,
-        };
-        orbit::paint_page(&mut c, assets, view, (page, no));
-        let encoded = encode(&c.downscale(w, h), remaining.min(MAX_PAGE_BYTES))?;
-        remaining -= encoded.len();
-        out.push(encoded);
-    }
-    Ok(out)
-}
-
-fn render_orbit_worker(shared: &OrbitShared<'_>, next: &AtomicUsize, slots: &[PageSlot]) {
-    let (w, h) = shared.size;
-    let fonts = Fonts::new(shared.font_set, Fallback::ScheduleCard);
-    let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
-    let total = shared.pages.len();
-    let mut first = true;
-    loop {
-        let i = next.fetch_add(1, Ordering::Relaxed);
-        if i >= total {
-            break;
-        }
-        if !first {
-            c.img.pix.fill(0);
-        }
-        first = false;
-        let no = orbit::PageNo {
-            number: i + 1,
-            pages: total,
-        };
-        orbit::paint_page(&mut c, shared.assets, shared.view, (&shared.pages[i], no));
-        let encoded = encode(&c.downscale(w, h), MAX_PAGE_BYTES);
-        *slots[i].lock().unwrap_or_else(PoisonError::into_inner) = Some(encoded);
-    }
-}
-
-fn collect_orbit_pages(slots: Vec<PageSlot>) -> Result<Vec<Vec<u8>>, RenderError> {
-    let mut remaining = MAX_ALBUM_BYTES;
-    let mut out = Vec::with_capacity(slots.len());
-    for slot in slots {
-        let page = slot
-            .into_inner()
-            .unwrap_or_else(PoisonError::into_inner)
-            .ok_or(RenderError::Budget)??;
-        if page.len() > remaining {
-            return Err(RenderError::Budget);
-        }
-        remaining -= page.len();
-        out.push(page);
-    }
-    Ok(out)
+    bg: Arc<Backdrop>,
 }

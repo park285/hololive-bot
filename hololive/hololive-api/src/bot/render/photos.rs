@@ -12,6 +12,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
+use super::draw::{Demand, RenderExecutor};
 use crate::bot::imagehost;
 use crate::netguard::{self, Options, Policy, Redirects, Resolver};
 
@@ -102,8 +103,25 @@ impl Photos {
         netguard::Client::new(avatar_options()).map(Self::new)
     }
 
+    pub(super) fn on(&self, executor: &RenderExecutor, demand: &Demand) -> PhotoLoader {
+        PhotoLoader {
+            photos: self.clone(),
+            executor: executor.clone(),
+            demand: demand.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct PhotoLoader {
+    photos: Photos,
+    executor: RenderExecutor,
+    demand: Demand,
+}
+
+impl PhotoLoader {
     pub(super) async fn fetch(&self, urls: &[String], truncated: bool) -> Fetched {
-        let deadline = Instant::now() + self.budget;
+        let deadline = Instant::now() + self.photos.budget;
         let permits = Arc::new(Semaphore::new(FETCH_WORKERS));
         let mut tasks = JoinSet::new();
         for (index, url) in urls.iter().enumerate() {
@@ -147,6 +165,7 @@ impl Photos {
     pub(super) async fn fetch_one(&self, url: &str) -> Result<Photo, FetchError> {
         let target = thumbnail_url(url, THUMBNAIL_SIZE);
         let mut response = self
+            .photos
             .client
             .get(&target)
             .map_err(FetchError::Url)?
@@ -172,7 +191,10 @@ impl Photos {
             }
             data.extend_from_slice(&chunk);
         }
-        panicguard::offload("calendar-photo-decode", move || decode_photo(&data, format))
+        self.executor
+            .run("calendar-photo-decode", &self.demand, move || {
+                decode_photo(&data, format)
+            })
             .await
             .map_err(FetchError::Offload)?
     }

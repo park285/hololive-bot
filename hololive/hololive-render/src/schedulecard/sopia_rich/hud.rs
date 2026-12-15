@@ -2,17 +2,17 @@ use super::ring_grad;
 use super::{CYAN, P, Style, WHITE, YELLOW, antenna_pin, table};
 use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
 use crate::draw::color::{hex, rgba};
-use crate::draw::geom::{Rect, Shape, circle, dash, deg, outline, pt, rect};
+use crate::draw::geom::{Rect, Shape, circle, dash, deg, pt, rect};
 use crate::draw::text::{Face, left, tracked};
 use crate::schedulecard::layout::{Pill, pill};
 use crate::schedulecard::orbit::stars;
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_rocket, draw_saturn, pose};
 use crate::schedulecard::sopia::sky;
+use crate::schedulecard::theme::Background;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    backdrop_b(c);
     let vb = Rect::new(30.0, 30.0, w - 60.0, 290.0);
     let tb = Rect::new(
         30.0,
@@ -20,7 +20,10 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
         w - 60.0,
         h - 28.0 - vb.bottom() - 20.0,
     );
-    header_frame_b(c, vb);
+    bg.paint(c, |c| {
+        backdrop_b(c);
+        header_frame_b(c, vb);
+    });
     let r = vb.h / 2.0 - 34.0;
     let pcx = vb.right() - 44.0 - r;
     avatar_b(c, v, vb, (pcx, r));
@@ -192,8 +195,8 @@ fn title_b(c: &mut Canvas<'_>, v: &View<'_>, vb: Rect, pr: (f64, f64)) {
         c.f.fit_size(tracked(88.0, Face::Round, 1.0), &v.name, (nw, 34.0));
     let shown = c.f.clamp(name_t, &v.name, nw);
     let ns = c.text_shape(left(name_t, &shown, nx, vb.cy() + 6.0 + c.f.mid(name_t)));
-    c.fill(&outline(&ns, 13.0, false), hex(0x121333));
-    c.fill(&outline(&ns, 7.0, false), CYAN);
+    c.stamp(&c.text_outline(&ns, 13.0), (0.0, 0.0), hex(0x121333));
+    c.stamp(&c.text_outline(&ns, 7.0), (0.0, 0.0), CYAN);
     c.fill(&ns, YELLOW);
     let per = Pill {
         x: nx,

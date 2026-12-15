@@ -9,16 +9,19 @@ use crate::schedulecard::shapes::{
     BellInks, EnvelopeStyle, bookmark_ribbon, dots, draw_bell, draw_envelope, draw_leaf_sprig,
     goat_postmark, goat_silhouette, pose,
 };
+use crate::schedulecard::theme::Background;
 use crate::schedulecard::tsuzuri::{COLORS, stamp};
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
     let board = Rect::new(24.0, 24.0, w - 48.0, h - 48.0);
-    uniform_board(c, board);
-    c.fill(
-        &xf(&goat_silhouette(), place(w * 0.62, h * 0.60, 7.2, 0.0)),
-        rgba(0xF0CA73, 0.055),
-    );
+    bg.paint(c, |c| {
+        uniform_board(c, board);
+        c.fill(
+            &xf(&goat_silhouette(), place(w * 0.62, h * 0.60, 7.2, 0.0)),
+            rgba(0xF0CA73, 0.055),
+        );
+    });
     let vb = Rect::new(board.x + 24.0, board.y + 24.0, board.w - 48.0, 274.0);
     let tb = Rect::new(
         board.x + 24.0,

@@ -1,4 +1,5 @@
 use std::f64::consts::PI;
+use std::sync;
 
 use super::Status;
 use super::layout::{Span, TimeKind, mark_band, mark_ink, strike, text_struck};
@@ -11,7 +12,7 @@ use super::shapes::sparkle;
 use crate::draw::canvas::{Canvas, Medallion, PreparedPhoto, Tint};
 use crate::draw::color::{Rgba, hex, mix, rgba};
 use crate::draw::geom::{Arc, Rect, Shape, circle, dash, line, mv, place, rect, xf};
-use crate::draw::image::{IRect, Image};
+use crate::draw::image::{Backdrop, IRect, Image};
 use crate::draw::num::{ceil, float, round, trunc};
 use crate::draw::resample::approx_bilinear;
 use crate::draw::text::{Face, center, left, right, txt};
@@ -136,29 +137,30 @@ pub struct PageNo {
     pub pages: usize,
 }
 
-pub struct PageAssets<'a> {
-    bg: &'a Image,
+pub struct PageAssets {
+    bg: sync::Arc<Backdrop>,
     photo: Option<PreparedPhoto>,
+    name: String,
+    period: String,
+    updated: String,
 }
 
-impl<'a> PageAssets<'a> {
-    pub fn new(c: &Canvas<'_>, bg: &'a Image, v: &View<'_>) -> Self {
+impl PageAssets {
+    pub fn new(c: &Canvas<'_>, bg: sync::Arc<Backdrop>, v: View<'_>) -> Self {
         Self {
             bg,
-            photo: header_photo(c, v),
+            photo: header_photo(c, &v),
+            name: v.name,
+            period: v.period,
+            updated: v.updated,
         }
     }
 }
 
-pub fn paint_page(
-    c: &mut Canvas<'_>,
-    assets: &PageAssets<'_>,
-    v: &View<'_>,
-    page: (&Page, PageNo),
-) {
+pub fn paint_page(c: &mut Canvas<'_>, assets: &PageAssets, page: (&Page, PageNo)) {
     let (page, no) = page;
-    approx_bilinear(&mut c.img, assets.bg);
-    header(c, v, assets.photo.as_ref());
+    assets.bg.paint(&mut c.img);
+    header(c, assets);
     for (i, g) in page.groups.iter().enumerate() {
         if g.total > 1 {
             wash(c, g);
@@ -186,7 +188,7 @@ pub fn paint_page(
             entry(c, r);
         }
     }
-    footer(c, &v.updated, no);
+    footer(c, &assets.updated, no);
 }
 
 const CX: f64 = 872.0;
@@ -218,7 +220,7 @@ fn header_photo(c: &Canvas<'_>, v: &View<'_>) -> Option<PreparedPhoto> {
     )
 }
 
-fn header(c: &mut Canvas<'_>, v: &View<'_>, photo: Option<&PreparedPhoto>) {
+fn header(c: &mut Canvas<'_>, v: &PageAssets) {
     const NAME_W: f64 = 636.0;
     let t =
         c.f.fit_size(txt(88.0, Face::XBold), &v.name, (NAME_W, 40.0));
@@ -243,7 +245,7 @@ fn header(c: &mut Canvas<'_>, v: &View<'_>, photo: Option<&PreparedPhoto>) {
             },
         },
     );
-    if let Some(photo) = photo {
+    if let Some(photo) = &v.photo {
         c.draw_prepared_photo(photo);
     }
     ring(c, (170.0, 58.0), (0.045 * PI, 0.94 * PI), (6.0, GOLD));

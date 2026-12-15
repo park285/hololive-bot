@@ -465,7 +465,7 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
         member: &pekora,
         schedule: &schedule,
         template: Template::Classic,
-        changed_posts: &[],
+        notice_posts: Some(&[]),
         variant_seed: None,
     };
     let slow = FakeRenderer {
@@ -493,7 +493,7 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
             member: &pekora,
             schedule: &schedule,
             template: Template::Orbit,
-            changed_posts: &[],
+            notice_posts: Some(&[]),
             variant_seed: None,
         },
         Some(tokio::time::Instant::now()),

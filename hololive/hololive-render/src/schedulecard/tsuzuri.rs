@@ -13,6 +13,7 @@ use crate::draw::geom::{
 };
 use crate::draw::num::trunc;
 use crate::draw::text::{Face, center, right, tracked, txt};
+use crate::schedulecard::theme::Background;
 
 pub struct Pal {
     pub bg: Rgba,
@@ -44,19 +45,21 @@ pub const COLORS: Pal = Pal {
 
 const PAGE_X: f64 = 46.0;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let p = &COLORS;
     let (w, h) = (c.w, c.h);
-    c.fill(&rect(0.0, 0.0, w, h), p.bg);
-    c.clip(&rect(0.0, 0.0, w, h), 1.0, |l| {
-        dots(
-            l,
-            Rect::new(0.0, 0.0, w, h),
-            (38.0, 3.4),
-            rgba(0xFFFFFF, 0.40),
-        );
+    bg.paint(c, |c| {
+        c.fill(&rect(0.0, 0.0, w, h), p.bg);
+        c.clip(&rect(0.0, 0.0, w, h), 1.0, |l| {
+            dots(
+                l,
+                Rect::new(0.0, 0.0, w, h),
+                (38.0, 3.4),
+                rgba(0xFFFFFF, 0.40),
+            );
+        });
+        page_rings(c, p, |_| {});
     });
-    page_rings(c, p, |_| {});
     let (vb, tb) = boxes(c);
     if c.tall() {
         let y = vb.bottom() + 2.0;

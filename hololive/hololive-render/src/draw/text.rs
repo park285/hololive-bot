@@ -11,11 +11,14 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::ReadError;
 use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection, charmap::Charmap};
 
-use super::canvas::Canvas;
+use super::canvas::{Canvas, OutlineCache};
 use super::color::Rgba;
 use super::geom::{Pt, Shape, pt};
 use super::unicode::{is_dash_punctuation, is_symbol};
 use crate::fonts;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
@@ -190,6 +193,7 @@ pub struct FontSet {
     jp: Source,
     mids: [[f64; 8]; 2],
     cache: SharedGlyphCache,
+    outlines: OutlineCache,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -224,6 +228,7 @@ impl FontSet {
             jp,
             mids: [[0.0; 8]; 2],
             cache: ConcurrentSieveCache::new(Limits::entries(MAX_CACHED_GLYPHS)),
+            outlines: OutlineCache::new(),
         };
         for fb in [Fallback::ScheduleCard, Fallback::Calendar] {
             for f in FACES {
@@ -340,6 +345,10 @@ pub struct Fonts<'r> {
 }
 
 impl<'r> Fonts<'r> {
+    pub(super) const fn outlines(&self) -> &OutlineCache {
+        &self.set.outlines
+    }
+
     pub fn new(set: &'r FontSet, fallback: Fallback) -> Self {
         Self {
             set,
@@ -362,6 +371,9 @@ impl<'r> Fonts<'r> {
     }
 
     pub fn adv(&self, fc: Face, c: char) -> f64 {
+        if let Some(glyph) = self.local.borrow().get(&(fc, c)) {
+            return glyph.adv;
+        }
         self.glyph(fc, c).adv
     }
 
@@ -389,50 +401,48 @@ impl<'r> Fonts<'r> {
         t
     }
 
-    fn break_point(&self, t: Txt, chars: &[char], max_w: f64) -> (usize, usize) {
+    fn break_point(&self, t: Txt, line: &str, max_w: f64) -> (usize, usize) {
         let (mut w, mut brk) = (0.0, 0);
-        for (i, &c) in chars.iter().enumerate() {
+        for (n, (i, c)) in line.char_indices().enumerate() {
             if c == ' ' {
                 brk = i + 1;
             } else if c == '(' && i > 0 {
                 brk = i;
             }
             w += self.adv(t.face, c) * t.size;
-            if w + t.track * super::num::float(i) > max_w {
+            if w + t.track * super::num::float(n) > max_w {
                 return (i, brk);
             }
         }
-        (chars.len(), brk)
+        (line.len(), brk)
     }
 
     pub fn wrap(&self, t: Txt, s: &str, limits: (f64, usize)) -> (Vec<String>, bool) {
         let (max_w, max_lines) = limits;
-        let mut rem = s.trim().to_owned();
+        let mut rem = s.trim();
         let mut lines = Vec::new();
         let mut cut = false;
         while lines.len() < max_lines {
-            if self.width(t, &rem) <= max_w {
-                lines.push(rem);
+            if self.width(t, rem) <= max_w {
+                lines.push(rem.to_owned());
                 return (lines, cut);
             }
             if lines.len() + 1 == max_lines {
-                lines.push(self.clamp(t, &rem, max_w));
+                lines.push(self.ellipsize(t, rem, max_w));
                 return (lines, true);
             }
-            let chars: Vec<char> = rem.chars().collect();
-            let (mut end, brk) = self.break_point(t, &chars, max_w);
+            let (mut end, brk) = self.break_point(t, rem, max_w);
             if end == 0 {
-                lines.push(self.clamp(t, &rem, max_w));
+                lines.push(self.ellipsize(t, rem, max_w));
                 return (lines, true);
             }
             if brk > 0 && brk <= end {
                 end = brk;
-            } else if chars.get(end) != Some(&' ') {
+            } else if !rem[end..].starts_with(' ') {
                 cut = true;
             }
-            lines.push(chars[..end].iter().collect::<String>().trim().to_owned());
-            let next: String = chars[end..].iter().collect();
-            next.trim().clone_into(&mut rem);
+            lines.push(rem[..end].trim().to_owned());
+            rem = rem[end..].trim();
         }
         (lines, cut)
     }
@@ -441,19 +451,27 @@ impl<'r> Fonts<'r> {
         if self.width(t, s) <= max_w {
             return s.to_owned();
         }
-        let mut chars: Vec<char> = s.chars().collect();
-        while chars.pop().is_some() {
-            let mut cand: String = chars
-                .iter()
-                .collect::<String>()
-                .trim_end_matches(' ')
-                .to_owned();
-            cand.push('…');
-            if self.width(t, &cand) <= max_w {
-                return cand;
+        self.ellipsize(t, s, max_w)
+    }
+
+    fn ellipsize(&self, t: Txt, s: &str, max_w: f64) -> String {
+        self.ellipsis_prefix(t, s, max_w)
+            .map_or_else(String::new, |prefix| format!("{prefix}…"))
+    }
+
+    pub fn ellipsis_prefix<'s>(&self, t: Txt, s: &'s str, max_w: f64) -> Option<&'s str> {
+        let ellipsis = self.adv(t.face, '…') * t.size;
+        let mut end = None;
+        let mut width = 0.0;
+        let mut space = false;
+        for (n, (i, c)) in s.char_indices().enumerate() {
+            if !space && width + ellipsis + t.track * super::num::float(n) <= max_w {
+                end = Some(i);
             }
+            width += self.adv(t.face, c) * t.size;
+            space = c == ' ';
         }
-        String::new()
+        end.map(|i| &s[..i])
     }
 }
 

@@ -405,7 +405,7 @@ pub fn find(name: &str) -> Case {
     *CASES.iter().find(|c| c.name == name).expect("golden case")
 }
 
-fn grad(seed: u32, x: u32, y: u32) -> [u32; 3] {
+const fn grad(seed: u32, x: u32, y: u32) -> [u32; 3] {
     [
         40 + seed * 61 % 160 + x * 50 / 127,
         30 + seed * 97 % 150 + y * 60 / 127,
@@ -413,7 +413,7 @@ fn grad(seed: u32, x: u32, y: u32) -> [u32; 3] {
     ]
 }
 
-fn pixel(look: Look, seed: u32, x: u32, y: u32) -> [u32; 3] {
+const fn pixel(look: Look, seed: u32, x: u32, y: u32) -> [u32; 3] {
     match look {
         Look::Grad => grad(seed, x, y),
         Look::Matte => {

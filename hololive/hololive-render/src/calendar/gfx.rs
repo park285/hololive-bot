@@ -170,22 +170,9 @@ pub fn clamp(f: &Fonts<'_>, t: Txt, s: &str, max_w: f64) -> String {
     if f.width(t, s) <= max_w {
         return s.to_owned();
     }
-    let mut chars: Vec<char> = s.chars().collect();
-    while chars.pop().is_some() {
-        let mut cand = chars
-            .iter()
-            .collect::<String>()
-            .trim_end_matches(' ')
-            .to_owned();
-        if cand.is_empty() {
-            return String::new();
-        }
-        cand.push('…');
-        if f.width(t, &cand) <= max_w {
-            return cand;
-        }
-    }
-    String::new()
+    f.ellipsis_prefix(t, s, max_w)
+        .filter(|prefix| !prefix.is_empty())
+        .map_or_else(String::new, |prefix| format!("{prefix}…"))
 }
 
 pub fn fill_all(c: &mut Canvas<'_>, col: Rgba) {

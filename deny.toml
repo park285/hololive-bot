@@ -17,7 +17,6 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "BSL-1.0",
-    "IJG",
     "Zlib",
 ]
 confidence-threshold = 0.8

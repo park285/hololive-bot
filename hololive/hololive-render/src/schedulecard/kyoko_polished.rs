@@ -9,10 +9,11 @@ use super::shapes::{paw_unit, shield_unit, stripes};
 use crate::draw::canvas::{Canvas, Linear, drop, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Pt, Rect, Shape, circle, dash, deg, ellipse, line, outline, place, poly, pt, rect, rot_at, xf,
+    Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, rect, rot_at, xf,
 };
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, Txt, center, left, right, tracked, txt};
+use crate::schedulecard::theme::Background;
 
 pub struct Look {
     pub bg: Rgba,
@@ -83,34 +84,36 @@ const fn border(p: &Look) -> Rgba {
     if p.dark { hex(0x3B425C) } else { p.ink }
 }
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>, p: &Look) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, p: &Look, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
     let b = Rect::new(28.0, 28.0, w - 56.0, h - 56.0);
-    c.fill(&rect(0.0, 0.0, w, h), p.bg);
-    let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
-    c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), p.cobalt);
-    let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
-    c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), p.orange);
-    hazard(
-        c,
-        &[0.0, 0.0, 170.0, 0.0, 0.0, 84.0],
-        Rect::new(0.0, 0.0, 176.0, 90.0),
-        p.yellow,
-    );
-    hazard(
-        c,
-        &[w, h, w - 185.0, h, w, h - 84.0],
-        Rect::new(w - 190.0, h - 90.0, 195.0, 95.0),
-        p.yellow,
-    );
-    let board = b.rrect(8.0);
-    c.shadow(&board, drop(0.0, 7.0, 14.0, rgba(0x000000, 0.38)));
-    c.fill(&board, p.paper);
-    c.stroke(&b.inset(1.5).rrect(7.0), 3.0, border(p));
-    let tape = Rect::new(b.cx() - 210.0, b.y + 3.0, 420.0, 15.0);
-    c.clip(&tape.shape(), 1.0, |l| {
-        l.fill(&tape.shape(), p.white);
-        stripes(l, tape, (11.0, 11.0, deg(38.0)), p.orange);
+    bg.paint(c, |c| {
+        c.fill(&rect(0.0, 0.0, w, h), p.bg);
+        let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
+        c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), p.cobalt);
+        let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
+        c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), p.orange);
+        hazard(
+            c,
+            &[0.0, 0.0, 170.0, 0.0, 0.0, 84.0],
+            Rect::new(0.0, 0.0, 176.0, 90.0),
+            p.yellow,
+        );
+        hazard(
+            c,
+            &[w, h, w - 185.0, h, w, h - 84.0],
+            Rect::new(w - 190.0, h - 90.0, 195.0, 95.0),
+            p.yellow,
+        );
+        let board = b.rrect(8.0);
+        c.shadow(&board, drop(0.0, 7.0, 14.0, rgba(0x000000, 0.38)));
+        c.fill(&board, p.paper);
+        c.stroke(&b.inset(1.5).rrect(7.0), 3.0, border(p));
+        let tape = Rect::new(b.cx() - 210.0, b.y + 3.0, 420.0, 15.0);
+        c.clip(&tape.shape(), 1.0, |l| {
+            l.fill(&tape.shape(), p.white);
+            stripes(l, tape, (11.0, 11.0, deg(38.0)), p.orange);
+        });
     });
     header(c, p, b, v);
     cells(
@@ -188,7 +191,7 @@ fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
     let pm = place(hb.x + 16.0, hb.bottom() - 14.0, 0.40, deg(-14.0));
     let blob = xf(&Rect::new(-48.0, -42.0, 96.0, 84.0).rrect(32.0), pm);
     c.shadow(&blob, drop(0.0, 2.5, 4.0, rgba(0x000000, 0.35)));
-    c.fill(&outline(&blob, 8.0, false), p.white);
+    c.stroke(&blob, 8.0, p.white);
     c.fill(&blob, p.yellow);
     c.fill(&xf(&paw_unit(), place(0.0, 5.0, 0.60, 0.0).then(pm)), BLACK);
 }
