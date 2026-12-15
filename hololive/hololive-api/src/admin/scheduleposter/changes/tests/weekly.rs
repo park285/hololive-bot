@@ -500,6 +500,63 @@ async fn a_reextracted_recipient_is_matched_again_without_a_second_notice() {
 }
 
 #[tokio::test]
+async fn refreshing_a_source_between_reads_does_not_withdraw_a_confirmed_collab() {
+    let fx = pair(&[bunny()], &[talk()]).await;
+    detect(&fx).await;
+    let mut errors = Vec::new();
+    let schedules = fx.shared.load_schedules(date(MONDAY), &mut errors).await;
+    assert_eq!(errors.len(), 0);
+    let previous = recipient_slots(&fx).await;
+    assert_eq!(previous.len(), 2);
+    replace_rows(&fx, SOURCE, &[bunny()]).await;
+    let links = fx
+        .shared
+        .weekly_invitations(&schedules, |_| true)
+        .await
+        .expect("invitations");
+    for (target, schedule) in &schedules {
+        if let Some(posts) = links.get(&target.channel_id) {
+            fx.shared
+                .store
+                .sync_weekly_posts(schedule, now(), posts)
+                .await
+                .expect("sync");
+        }
+    }
+    assert_eq!(recipient_slots(&fx).await, previous);
+    detect(&fx).await;
+    assert_eq!(recipient_slots(&fx).await.len(), 2);
+    assert_eq!(changed_count(&fx).await, "1");
+}
+
+#[tokio::test]
+async fn a_pending_source_with_the_same_extraction_time_defers_the_recipient() {
+    let fx = pair(&[bunny()], &[talk()]).await;
+    let mut errors = Vec::new();
+    let schedules = fx.shared.load_schedules(date(MONDAY), &mut errors).await;
+    assert_eq!(errors.len(), 0);
+    let (_, source) = schedules
+        .iter()
+        .find(|(_, schedule)| schedule.poster_id == SOURCE)
+        .expect("source");
+    fx.exec(
+        "UPDATE schedule_posters SET rows_status = 'pending', rows_revision = rows_revision + 1
+         WHERE rows_extracted_at = $1 AND channel_id = 'UCy9mgxB8pn2C4aNK_MPthDQ'",
+        source.extracted_at,
+    )
+    .await;
+    let links = fx
+        .shared
+        .weekly_invitations(&schedules, |_| true)
+        .await
+        .expect("invitations");
+    assert!(!links.contains_key(SOPHIA_CHANNEL));
+    record(&fx, SOURCE, &[bunny()]).await;
+    detect(&fx).await;
+    assert_eq!(recipient_slots(&fx).await.len(), 2);
+}
+
+#[tokio::test]
 async fn missing_roster_data_never_withdraws_a_link() {
     let mut fx = pair(&[bunny()], &[talk()]).await;
     detect(&fx).await;

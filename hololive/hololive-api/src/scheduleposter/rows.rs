@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use hololive_render::schedulecard::Template;
 use hololive_shared::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
 use serde::Serialize;
@@ -8,11 +10,12 @@ use super::apply::{
 };
 use super::notices::insert_notice;
 use super::pg::Columns;
-use super::posts::published_changes;
+use super::posts::{published_changes, published_changes_batch};
 use super::review::delete_rows;
 use super::sql::{
     INSERT_ROWS, NOTICE_ROWS, PENDING_ROWS, POSTER_ROWS, POSTER_SCHEDULE, PUBLISHED_POSTER,
-    PUBLISHED_ROWS, RECORD_ROWS, RECORD_ROWS_FAILURE, WEEK_TERMS,
+    PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS, RECORD_ROWS_FAILURE, WEEK_TERMS,
+    WEEKLY_SOURCES,
 };
 use super::templates::template;
 use super::types::{
@@ -250,9 +253,9 @@ fn poster_row(row: &PgRow) -> Result<Row, Error> {
     Ok(item)
 }
 
-fn card_schedule(row: &PgRow) -> Result<Card, Error> {
+fn schedule_header(row: &PgRow) -> Result<PublishedSchedule, Error> {
     let c = Columns::new(row, "load rows");
-    let schedule = PublishedSchedule {
+    Ok(PublishedSchedule {
         poster_id: c.get(0)?,
         week: Week::new(c.get(1)?, c.get(2)?)?,
         extracted_at: c.get(3)?,
@@ -261,10 +264,6 @@ fn card_schedule(row: &PgRow) -> Result<Card, Error> {
         rows_day_shift: c.small(6)?,
         rows: Vec::new(),
         changes: Vec::new(),
-    };
-    Ok(Card {
-        schedule,
-        template: template(&c, 22)?,
     })
 }
 
@@ -272,7 +271,7 @@ fn card_item(row: &PgRow) -> Result<Row, Error> {
     let c = Columns::new(row, "load rows");
     let mut item = card_row(&c, 7)?;
     item.edited_at = c.get(21)?;
-    item.doubt_ko = c.get(23)?;
+    item.doubt_ko = c.get(22)?;
     Ok(item)
 }
 
@@ -285,11 +284,43 @@ pub(super) async fn card_rows(
     let Some(first) = rows.first() else {
         return Ok(None);
     };
-    let mut card = card_schedule(first)?;
-    let schedule = &mut card.schedule;
+    let mut schedule = schedule_header(first)?;
+    let template = template(&Columns::new(first, "load rows"), 23)?;
     schedule.rows = rows.iter().map(card_item).collect::<Result<_, _>>()?;
     schedule.changes = published_changes(tx, schedule.poster_id, schedule.extracted_at).await?;
-    Ok(Some(card))
+    Ok(Some(Card { schedule, template }))
+}
+
+async fn schedules(
+    tx: &impl Querier,
+    channels: &[&str],
+    on: Date,
+) -> Result<Vec<Option<PublishedSchedule>>, Error> {
+    let rows = tx
+        .query(&PUBLISHED_SCHEDULES, &[&channels, &on])
+        .await
+        .map_err(db("load published schedules"))?;
+    let mut schedules: Vec<Option<PublishedSchedule>> = vec![None; channels.len()];
+    for row in &rows {
+        let position =
+            Columns::new(row, "load published schedules").position(23, channels.len())?;
+        let slot = &mut schedules[position];
+        let schedule = match slot {
+            Some(schedule) => schedule,
+            None => slot.insert(schedule_header(row)?),
+        };
+        schedule.rows.push(card_item(row)?);
+    }
+    let versions: Vec<_> = schedules
+        .iter()
+        .flatten()
+        .map(|schedule| (schedule.poster_id, schedule.extracted_at))
+        .collect();
+    let changes = published_changes_batch(tx, &versions).await?;
+    for (schedule, changes) in schedules.iter_mut().flatten().zip(changes) {
+        schedule.changes = changes;
+    }
+    Ok(schedules)
 }
 
 async fn record_rows(
@@ -406,15 +437,47 @@ impl Store {
         channel_id: &str,
         on: Date,
     ) -> Result<Option<PublishedSchedule>, Error> {
-        let request = CardRequest {
-            member_id: 0,
-            channel_id: channel_id.to_owned(),
-            on,
-        };
         Ok(self
-            .published_member_rows(&request)
+            .published_schedules(&[channel_id], on)
             .await?
-            .map(|card| card.schedule))
+            .pop()
+            .flatten())
+    }
+
+    pub(crate) async fn published_schedules(
+        &self,
+        channels: &[&str],
+        on: Date,
+    ) -> Result<Vec<Option<PublishedSchedule>>, Error> {
+        if channels.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut lease = self.lease().await?;
+        let tx = begin(&mut lease, read_only()).await?;
+        let result = schedules(&tx, channels, on).await;
+        finish(tx, result).await
+    }
+
+    pub(crate) async fn weekly_sources(
+        &self,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, (Option<OffsetDateTime>, String)>, Error> {
+        const ACTION: &str = "load weekly collab sources";
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = self
+            .lease()
+            .await?
+            .query(&WEEKLY_SOURCES, &[&ids])
+            .await
+            .map_err(db(ACTION))?;
+        rows.iter()
+            .map(|row| {
+                let c = Columns::new(row, ACTION);
+                Ok((c.get(0)?, (c.get(1)?, c.get(2)?)))
+            })
+            .collect()
     }
 
     pub async fn published_member_rows(

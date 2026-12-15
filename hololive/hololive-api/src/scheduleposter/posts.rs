@@ -235,11 +235,28 @@ pub(super) async fn published_changes(
     poster_id: i64,
     extracted_at: OffsetDateTime,
 ) -> Result<Vec<Change>, Error> {
+    let mut changes = published_changes_batch(tx, &[(poster_id, extracted_at)]).await?;
+    Ok(changes.pop().unwrap_or_default())
+}
+
+pub(super) async fn published_changes_batch(
+    tx: &impl Querier,
+    versions: &[(i64, OffsetDateTime)],
+) -> Result<Vec<Vec<Change>>, Error> {
+    if versions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (ids, timestamps): (Vec<_>, Vec<_>) = versions.iter().copied().unzip();
     let rows = tx
-        .query(&PUBLISHED_CHANGES, &[&poster_id, &extracted_at])
+        .query(&PUBLISHED_CHANGES, &[&ids, &timestamps])
         .await
         .map_err(db("load changes"))?;
-    rows.iter().map(published_change).collect()
+    let mut changes = vec![Vec::new(); versions.len()];
+    for row in &rows {
+        let position = Columns::new(row, "load changes").position(18, changes.len())?;
+        changes[position].push(published_change(row)?);
+    }
+    Ok(changes)
 }
 
 fn poster_post_change(row: &PgRow) -> Result<Change, Error> {

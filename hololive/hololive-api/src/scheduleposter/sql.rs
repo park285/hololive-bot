@@ -23,6 +23,7 @@ const POST_WINDOW: &str = include_str!("queries/post_window.sql");
 const NOTICE_REVISION: &str = include_str!("queries/notice_revision.sql");
 const CURRENT_CHANGE: &str = include_str!("queries/current_change.sql");
 const PUBLISHED_POSTER_SQL: &str = include_str!("queries/published_poster.sql");
+const SCHEDULE_COLUMNS: &str = include_str!("queries/schedule_columns.sql");
 const NOTICE_POSTER: &str = include_str!("queries/notice_poster.sql");
 
 pub(super) const CLAIM_NOTICE: Statement = asset!("claim_notice");
@@ -104,8 +105,38 @@ pub(super) const UNREVIEWED_CANDIDATES: Statement = asset!("unreviewed_candidate
 pub(super) const UPDATE_WEEK: Statement = asset!("update_week");
 pub(super) const WEEK_COVERAGE: Statement = asset!("week_coverage");
 pub(super) const WEEK_TERMS: Statement = asset!("week_terms");
-pub(super) const PUBLISHED_POSTER: Statement = Statement::asset(PUBLISHED_POSTER_SQL);
+pub(super) const WEEKLY_SOURCES: Statement = asset!("weekly_sources");
+
+fn published(query: &'static str) -> Template {
+    Template::asset(query)
+        .with(
+            "/* fragment:published_window */",
+            &Template::asset(include_str!("queries/published_window.sql")),
+        )
+        .with(
+            "/* fragment:published_order */",
+            &Template::asset(include_str!("queries/published_order.sql")),
+        )
+}
+
+fn card_rows(poster: &Template) -> Statement {
+    Template::asset(include_str!("queries/card_rows.sql"))
+        .with(
+            "/* fragment:schedule_columns */",
+            &Template::asset(SCHEDULE_COLUMNS),
+        )
+        .fill("/* fragment:card_poster */", poster)
+}
+
+pub(super) static PUBLISHED_POSTER: LazyLock<Statement> =
+    LazyLock::new(|| published(PUBLISHED_POSTER_SQL).finish());
 pub(super) static PUBLISHED_ROWS: LazyLock<Statement> =
-    filled!("card_rows", "card_poster", PUBLISHED_POSTER_SQL);
+    LazyLock::new(|| card_rows(&published(PUBLISHED_POSTER_SQL)));
 pub(super) static NOTICE_ROWS: LazyLock<Statement> =
-    filled!("card_rows", "card_poster", NOTICE_POSTER);
+    LazyLock::new(|| card_rows(&Template::asset(NOTICE_POSTER)));
+pub(super) static PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new(|| {
+    published(include_str!("queries/published_schedules.sql")).fill(
+        "/* fragment:schedule_columns */",
+        &Template::asset(SCHEDULE_COLUMNS),
+    )
+});

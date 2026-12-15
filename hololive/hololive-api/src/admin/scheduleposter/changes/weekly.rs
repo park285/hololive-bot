@@ -190,6 +190,34 @@ fn source_rows(schedule: &PublishedSchedule) -> Vec<Row> {
         .collect()
 }
 
+struct Collaboration<'a> {
+    schedule: &'a PublishedSchedule,
+    casts: Vec<(Row, Participants<'a>)>,
+}
+
+fn collaborations<'a>(
+    roster: &'a Roster,
+    schedules: &'a [(&Target, PublishedSchedule)],
+) -> Vec<Collaboration<'a>> {
+    let mut sources = Vec::new();
+    for (target, schedule) in schedules {
+        let Some(owner) = roster.find(&target.channel_id) else {
+            continue;
+        };
+        let casts: Vec<_> = source_rows(schedule)
+            .into_iter()
+            .filter_map(|row| {
+                let cast = Participants::read(owner, roster, &row);
+                (cast.channels.len() > 1).then_some((row, cast))
+            })
+            .collect();
+        if !casts.is_empty() {
+            sources.push(Collaboration { schedule, casts });
+        }
+    }
+    sources
+}
+
 impl Shared {
     pub(super) async fn weekly_invitations(
         &self,
@@ -208,34 +236,32 @@ impl Shared {
             .roster()
             .map_err(|error| Failure::wrap("load members for weekly collabs", error))?;
         let channels = published_weeks(schedules);
-        for (target, schedule) in schedules {
-            let Some(owner) = roster.find(&target.channel_id) else {
-                continue;
-            };
-            let rows = source_rows(schedule);
-            let casts: Vec<_> = rows
-                .iter()
-                .map(|row| (row, Participants::read(owner, &roster, row)))
-                .filter(|(_, cast)| cast.channels.len() > 1)
-                .collect();
-            if casts.is_empty() {
-                continue;
-            }
-            let poster = self
-                .store
-                .get(schedule.poster_id)
-                .await
-                .map_err(|error| Failure::wrap("load weekly collab source", error))?;
-            let url = &poster.candidate.post_url;
-            if !weekly_source_url(url) || poster.rows_extracted_at != Some(schedule.extracted_at) {
+        let sources = collaborations(&roster, schedules);
+        let ids: Vec<_> = sources
+            .iter()
+            .map(|source| source.schedule.poster_id)
+            .collect();
+        let posters = self
+            .store
+            .weekly_sources(&ids)
+            .await
+            .map_err(|error| Failure::wrap("load weekly collab sources", error))?;
+        for Collaboration { schedule, casts } in sources {
+            let (extracted_at, url) = posters.get(&schedule.poster_id).ok_or_else(|| {
+                Failure::wrap(
+                    "load weekly collab source",
+                    crate::scheduleposter::Error::NotFound,
+                )
+            })?;
+            if !weekly_source_url(url) {
                 continue;
             }
             let source = Source {
                 url,
-                ready: ready(schedule),
+                ready: *extracted_at == Some(schedule.extracted_at) && ready(schedule),
             };
             for (row, cast) in casts {
-                source.distribute((row, &cast), &channels, &mut invitations);
+                source.distribute((&row, &cast), &channels, &mut invitations);
             }
         }
         for posts in invitations.values_mut() {
