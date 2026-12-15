@@ -7,7 +7,7 @@ use time::macros::offset;
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
 use super::ports::{MemberLookup, ScheduleCardRenderer, SchedulePosterReader};
-use super::reply::{DispatchContext, ImageOptions, ReplySink, TextFile};
+use super::reply::{DispatchContext, ImageOptions, ReplyAttachment, ReplySink, TextFile};
 use super::schedule_poster_text::format_schedule_text;
 use crate::bot::matcher;
 use crate::bot::messaging::ErrorKey;
@@ -222,42 +222,38 @@ async fn send_schedule_replies<R: ReplySink>(
         }
     }
     for album in albums {
-        send_schedule_reply(sink, room, &ScheduleReply::Images(album), None).await?;
+        ScheduleReply::Images(album)
+            .attachment(None)
+            .send(sink, room)
+            .await?;
     }
     if !texts.is_empty() {
         let joined = texts.join("\n\n");
-        send_schedule_reply(sink, room, &ScheduleReply::Text(joined), None).await?;
+        ScheduleReply::Text(joined)
+            .attachment(None)
+            .send(sink, room)
+            .await?;
     }
     Ok(())
 }
 
-pub(super) async fn send_schedule_reply<R: ReplySink>(
-    sink: &R,
-    room: &str,
-    reply: &ScheduleReply,
-    reply_identity: Option<&str>,
-) -> Result<(), HandlerError> {
-    match reply {
-        ScheduleReply::Text(text) => {
-            sink.send_text_file_with_options(
-                room,
-                TextFile {
-                    name: "schedule.txt",
-                    text,
+impl ScheduleReply {
+    pub(super) fn attachment<'a>(&'a self, reply_identity: Option<&'a str>) -> ReplyAttachment<'a> {
+        match self {
+            Self::Text(text) => ReplyAttachment::File(TextFile {
+                name: "schedule.txt",
+                text,
+                reply_identity,
+            }),
+            Self::Images(pages) => ReplyAttachment::Images(
+                pages,
+                ImageOptions {
+                    content_type: (pages.len() == 1).then_some(SCHEDULE_CARD_CONTENT_TYPE),
                     reply_identity,
                 },
-            )
-            .await?;
-        }
-        ScheduleReply::Images(pages) => {
-            let options = ImageOptions {
-                content_type: (pages.len() == 1).then_some(SCHEDULE_CARD_CONTENT_TYPE),
-                reply_identity,
-            };
-            sink.send_images(room, pages, options).await?;
+            ),
         }
     }
-    Ok(())
 }
 
 fn append_schedule_album(albums: &mut Vec<Vec<Bytes>>, pages: &[Bytes]) {

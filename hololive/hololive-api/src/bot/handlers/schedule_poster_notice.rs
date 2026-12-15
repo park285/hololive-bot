@@ -4,12 +4,10 @@ use hololive_render::schedulecard::Template;
 use hololive_shared::member::Member;
 use hololive_shared::privacylog;
 
-use super::error::{HandlerError, SendError};
+use super::error::{HandlerError, NoticeStageError};
 use super::ports::{LiveRoomLister, MemberLookup, ScheduleCardRenderer, ScheduleNoticeRepo};
-use super::reply::{ReplySink, ScopedReplySink};
-use super::schedule_poster::{
-    RenderTarget, ScheduleReply, jst_day, render_schedule_reply, send_schedule_reply,
-};
+use super::reply::{NoticeReply, NoticeStage, NoticeStager};
+use super::schedule_poster::{RenderTarget, ScheduleReply, jst_day, render_schedule_reply};
 use crate::bot::matcher;
 use crate::scheduleposter::{CardRequest, Notice, NoticeKind, PublishedSchedule, Settlement};
 
@@ -52,13 +50,32 @@ struct NoticeDelivery<'a> {
     loaded: &'a LoadedNotice,
 }
 
+#[derive(Default)]
+struct NoticeFailures {
+    count: usize,
+    source: Option<NoticeStageError>,
+}
+
+impl NoticeFailures {
+    fn record(&mut self, error: NoticeStageError) {
+        self.count += 1;
+        if self
+            .source
+            .as_ref()
+            .is_none_or(|first| !first.is_outcome_unknown() && error.is_outcome_unknown())
+        {
+            self.source = Some(error);
+        }
+    }
+}
+
 impl<N, M, C, R, S> SchedulePosterNotifier<N, M, C, R, S>
 where
     N: ScheduleNoticeRepo,
     M: MemberLookup,
     C: ScheduleCardRenderer,
     R: LiveRoomLister,
-    S: ScopedReplySink,
+    S: NoticeStager,
 {
     pub fn new(deps: NoticeDeps<N, M, C, R, S>) -> Self {
         Self {
@@ -77,10 +94,10 @@ where
         match tokio::time::timeout(NOTICE_DEADLINE, self.process_notice(&notice)).await {
             Ok(Ok(())) => Ok(true),
             Ok(Err(error)) => Err(error),
-            Err(_) => Err(HandlerError::NoticeDelivery(format!(
-                "notice {}: deadline exceeded",
-                notice.id
-            ))),
+            Err(source) => Err(HandlerError::NoticeTimeout {
+                notice_id: notice.id,
+                source,
+            }),
         }
     }
 
@@ -182,34 +199,52 @@ where
             matcher::display_name(delivery.member),
             &delivery.loaded.schedule,
         );
-        let parts = NoticeParts {
-            headline: &headline,
-            reply: &reply,
-        };
-        let mut errors = Vec::new();
+        self.stage_rooms(delivery.notice.id, rooms, (&headline, &reply))
+            .await
+    }
+
+    async fn stage_rooms(
+        &self,
+        notice_id: i64,
+        rooms: &[String],
+        (headline, reply): (&str, &ScheduleReply),
+    ) -> Result<bool, HandlerError> {
+        let mut failures = NoticeFailures::default();
         let mut diverged = false;
         for room in rooms {
-            let identity = format!("schedule-notice:{}:{room}", delivery.notice.id);
-            let scope = self.sink.delivery_scope();
-            match stage_room(&scope, room, &identity, &parts).await {
-                Ok(true) => {
+            let identity = format!("schedule-notice:{notice_id}:{room}");
+            let notice = NoticeReply {
+                identity: &identity,
+                headline,
+                attachment: reply.attachment(Some(&identity)),
+            };
+            match self.sink.stage_notice(room, notice).await {
+                Ok(NoticeStage::EarlierPayload) => {
                     diverged = true;
                     tracing::warn!(
-                        notice_id = delivery.notice.id,
+                        notice_id,
                         room = %privacylog::pseudonym(room),
                         "schedule poster notice room kept an earlier payload"
                     );
                 }
-                Ok(false) => {}
-                Err(error) => errors.push(format!("room {}: {error}", privacylog::pseudonym(room))),
+                Ok(NoticeStage::Recorded) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        notice_id,
+                        room = %privacylog::pseudonym(room),
+                        error = %error,
+                        "schedule poster notice room staging failed"
+                    );
+                    failures.record(error);
+                }
             }
         }
-        if !errors.is_empty() {
-            return Err(HandlerError::NoticeDelivery(format!(
-                "notice {}: {}",
-                delivery.notice.id,
-                errors.join("; ")
-            )));
+        if let Some(source) = failures.source {
+            return Err(HandlerError::NoticeRooms {
+                notice_id,
+                failed_rooms: failures.count,
+                source,
+            });
         }
         Ok(diverged)
     }
@@ -227,32 +262,6 @@ where
             "schedule poster notice skipped"
         );
         Ok(())
-    }
-}
-
-struct NoticeParts<'a> {
-    headline: &'a str,
-    reply: &'a ScheduleReply,
-}
-
-async fn stage_room<P: ReplySink>(
-    scope: &P,
-    room: &str,
-    identity: &str,
-    parts: &NoticeParts<'_>,
-) -> Result<bool, String> {
-    let headline_diverged = match scope
-        .send_message_with_identity(room, parts.headline, Some(identity))
-        .await
-    {
-        Ok(()) => false,
-        Err(SendError::Diverged(_)) => true,
-        Err(error) => return Err(format!("send headline: {error}")),
-    };
-    match send_schedule_reply(scope, room, parts.reply, Some(identity)).await {
-        Ok(()) => Ok(headline_diverged),
-        Err(HandlerError::Send(SendError::Diverged(_))) => Ok(true),
-        Err(error) => Err(error.to_string()),
     }
 }
 

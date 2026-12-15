@@ -33,7 +33,8 @@ use super::durable::handoff::{
     HandoffDecision, HandoffOutcome, decide_handoff, next_step, reconcile_batch,
 };
 use super::durable::maintenance::maintain_once;
-use super::durable::outbox::{process_next as process_next_outbox, retry_delay};
+use super::durable::outbox::process_next as process_next_outbox;
+use super::durable::retry::retry_delay;
 use super::durable::{
     DurableConfig, DurableRepos, DurableState, DurableStateInit, Inbound, MessageProcessor,
     ReplyDeliveryClient, inbox::process_next as process_next_inbox,
@@ -52,6 +53,7 @@ use crate::config::WebhookConfig;
 
 const WEBHOOK_TOKEN: &str = "secret-webhook-token";
 
+mod inbox_ownership;
 mod official_images;
 mod outbox_grants;
 mod shortlink_scrapers;
@@ -79,7 +81,7 @@ type StatusResultQueue = Mutex<VecDeque<Result<ReplyStatusSnapshot, IrisError>>>
 
 struct FakeBot {
     calls: AtomicUsize,
-    delay: Duration,
+    wait_for_cancel: bool,
     result: BotResultQueue,
 }
 
@@ -87,16 +89,15 @@ impl FakeBot {
     fn succeed() -> Self {
         Self {
             calls: AtomicUsize::new(0),
-            delay: Duration::ZERO,
+            wait_for_cancel: false,
             result: Mutex::new(Some(Ok(()))),
         }
     }
 
-    fn delayed(delay: Duration) -> Self {
+    fn waiting_for_cancel() -> Self {
         Self {
-            calls: AtomicUsize::new(0),
-            delay,
-            result: Mutex::new(Some(Ok(()))),
+            wait_for_cancel: true,
+            ..Self::succeed()
         }
     }
 }
@@ -104,8 +105,8 @@ impl FakeBot {
 impl MessageProcessor for FakeBot {
     async fn process(&self, _message: &Inbound) -> Result<(), ProcessError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        if !self.delay.is_zero() {
-            tokio::time::sleep(self.delay).await;
+        if self.wait_for_cancel {
+            std::future::pending::<()>().await;
         }
         self.result
             .lock()
@@ -545,19 +546,30 @@ async fn durable_inbox_executes_handles_poison_and_cancels_on_lost_lease() {
 #[tokio::test]
 async fn durable_inbox_cancels_when_ownership_unconfirmed() {
     let (_dir, store) = open_store().await;
-    let mut short_cfg = test_durable_config();
-    short_cfg.ownership_safety_margin = Duration::from_secs(10);
-    let state = build_state(
+    let config = test_durable_config();
+    let lease = config.claim_lease;
+    let bot = Arc::new(FakeBot::waiting_for_cancel());
+    let mut state = build_state(
         &store,
-        short_cfg,
-        Arc::new(FakeBot::delayed(Duration::from_millis(200))),
+        config,
+        Arc::clone(&bot),
         Arc::new(FakeIris::new(vec![], vec![])),
     );
+    let before = time::OffsetDateTime::now_utc();
+    Arc::get_mut(&mut state).expect("exclusive state").now = Arc::new(move || {
+        if bot.calls.load(Ordering::SeqCst) == 0 {
+            before
+        } else {
+            time::OffsetDateTime::now_utc() + lease
+        }
+    });
     let payload = r#"{"messageId":"m-unc","text":"hi","room":"12","sender":"s","userId":"u"}"#;
     admit_test_inbox(&state, "m-unc", "12", payload).await;
     let stop = CancellationToken::new();
     let wake = Arc::clone(&state.wakeups.inbox);
     assert!(process_next_inbox(&state, &stop, &wake).await);
+    assert_eq!(state.bot.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(state.inbox_totals.snapshot().attempts.canceled, 1);
     let mut fam = Families::default();
     state.metrics.export(&mut fam);
     let text = String::from_utf8(fam.render()).expect("utf8");

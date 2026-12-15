@@ -90,20 +90,13 @@ impl IrisReady for OkIris {
 
 struct StubScheduleRepo;
 impl crate::bot::handlers::ScheduleNoticeRepo for StubScheduleRepo {
-    async fn notice_card(
+    fn notice_card(
         &self,
-        notice: &scheduleposter::Notice,
-        request: &scheduleposter::CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
+        _notice: &scheduleposter::Notice,
+        _request: &scheduleposter::CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        future::ready(Ok(None))
     }
 
     fn claim_notice(
@@ -113,26 +106,12 @@ impl crate::bot::handlers::ScheduleNoticeRepo for StubScheduleRepo {
     {
         future::ready(Ok(None))
     }
-    fn notice_change_posts(
-        &self,
-        _n: &scheduleposter::Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        future::ready(Ok(Vec::new()))
-    }
     fn settle_notice(
         &self,
         _n: &scheduleposter::Notice,
         _settlement: scheduleposter::Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
-    }
-    fn member_poster_rows(
-        &self,
-        _poster_id: i64,
-        _request: &scheduleposter::CardRequest,
-    ) -> impl Future<Output = Result<Option<scheduleposter::Card>, scheduleposter::Error>> + Send
-    {
-        future::ready(Ok(None))
     }
 }
 

@@ -7,5 +7,6 @@ mod ledger;
 mod nonce;
 mod operator;
 mod outbox;
+mod outbox_order;
 mod outbox_replay;
 mod store;

@@ -173,6 +173,234 @@ async fn an_expired_lease_requeues_the_stored_payload_and_the_last_attempt_goes_
 }
 
 #[tokio::test]
+async fn an_ignored_safety_review_does_not_report_queue_progress() {
+    let fixture = fixture::open().await;
+    let outbox = fixture.outbox();
+    let mut reply = entry("message:kakao:refused-review", 0, r#"{"body":"retained"}"#);
+    reply.room_id = "kakao:group".to_owned();
+    let claim = claim_one(&outbox, &reply).await;
+    fixture.exec(
+        "UPDATE bot_reply_outbox SET status = 'pending', claim_token = NULL, lease_until = NULL,
+         row_version = row_version + 1 WHERE id = ?1",
+        vec![claim.id.into()],
+    ).await;
+    fixture
+        .exec(
+            "CREATE TRIGGER ignore_review BEFORE UPDATE OF status ON bot_reply_outbox
+         WHEN NEW.status = 'manual_review' BEGIN SELECT RAISE(IGNORE); END",
+            vec![],
+        )
+        .await;
+    assert!(matches!(
+        outbox.claim_step("owner", LEASE).await,
+        Err(crate::bot::durability::Error::Database(_))
+    ));
+    let (status, payload, _) = row_status(&fixture, claim.id).await;
+    assert_eq!(status, "pending");
+    assert_eq!(payload.as_deref(), Some(reply.payload.as_str()));
+}
+
+#[tokio::test]
+async fn expired_official_submits_require_a_new_decision_even_after_a_grant() {
+    for (message, payload, form) in [
+        (
+            "message:kakao:callback",
+            r#"{"response":{},"callback":{}}"#,
+            "callback",
+        ),
+        (
+            "schedule-notice:42:kakao:group",
+            r#"{"response":{}}"#,
+            "push",
+        ),
+    ] {
+        let fixture = fixture::open().await;
+        let outbox = fixture.outbox();
+        let mut reply = entry(message, 0, payload);
+        reply.room_id = "kakao:group".to_owned();
+        let claim = claim_one(&outbox, &reply).await;
+        assert_expired_official(&fixture, claim.id, TOKEN, &reply.payload).await;
+        grant_official(&fixture, claim.id).await;
+        let granted = outbox
+            .claim("operator-replay", LEASE)
+            .await
+            .expect("claim")
+            .expect("granted");
+        assert_eq!(granted.client_request_id, reply.client_request_id);
+        assert_eq!(granted.attempts, 2);
+        assert_expired_official(&fixture, claim.id, "operator-replay", &reply.payload).await;
+        let reviews = fixture
+            .store
+            .manual_review_deliveries(nonzero(1))
+            .await
+            .expect("list");
+        let [review] = reviews.as_slice() else {
+            panic!("expected one delivery to review");
+        };
+        assert_eq!(review.id, claim.id);
+        assert_eq!(review.provider, "kakao");
+        assert_eq!(review.form, form);
+        assert_eq!(review.evidence, "submit_unconfirmed");
+        assert_eq!((review.attempts, review.operator_replay_grants), (2, 1));
+        let mut next = entry(message, 1, r#"{"body":"next"}"#);
+        next.room_id = reply.room_id;
+        assert_eq!(claim_one(&outbox, &next).await.ordinal, 1);
+    }
+}
+
+async fn grant_official(fixture: &fixture::Fixture, id: i64) {
+    let decision = OperatorDecision {
+        outbox_id: id,
+        actor: OPERATOR.to_owned(),
+        reason: "verified not delivered".to_owned(),
+    };
+    assert_eq!(
+        fixture
+            .store
+            .grant_manual_replay(&decision)
+            .await
+            .expect("grant"),
+        ManualReviewOutcome::Replayed
+    );
+    assert_eq!(
+        fixture
+            .outbox()
+            .ready_snapshot()
+            .await
+            .expect("ready")
+            .depth,
+        1
+    );
+}
+
+async fn assert_expired_official(
+    fixture: &fixture::Fixture,
+    id: i64,
+    token: &str,
+    expected_payload: &str,
+) {
+    let outbox = fixture.outbox();
+    expire_lease(fixture, id).await;
+    assert_eq!(
+        outbox.reclaim_expired(nonzero(10)).await.expect("reclaim"),
+        ReplyOutboxReclaim {
+            requeued: 0,
+            safety_manual_review: 1
+        }
+    );
+    assert!(
+        !outbox
+            .settle(&settlement(id, token, SubmitStatus::Delivered))
+            .await
+            .expect("stale delivery")
+    );
+    assert_official_review(fixture, id, expected_payload).await;
+}
+
+async fn assert_official_review(fixture: &fixture::Fixture, id: i64, expected_payload: &str) {
+    let (status, payload, owner) = row_status(fixture, id).await;
+    assert_eq!(
+        (status.as_str(), payload.as_deref(), owner),
+        ("manual_review", Some(expected_payload), None)
+    );
+    let reason = fixture
+        .text(
+            "SELECT last_error FROM bot_reply_outbox WHERE id = ?1",
+            vec![id.into()],
+        )
+        .await;
+    assert_eq!(reason, "kakao_submit_outcome_unknown");
+    assert!(
+        fixture
+            .outbox()
+            .claim("automatic", LEASE)
+            .await
+            .expect("claim")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_legacy_pending_row_cannot_spend_the_same_official_grant_twice() {
+    let fixture = fixture::open().await;
+    let outbox = fixture.outbox();
+    let mut reply = entry("message:kakao:old-grant", 0, r#"{"body":"retained"}"#);
+    reply.room_id = "kakao:group".to_owned();
+    let id = claim_one(&outbox, &reply).await.id;
+    assert_expired_official(&fixture, id, TOKEN, &reply.payload).await;
+    grant_official(&fixture, id).await;
+    outbox
+        .claim("granted-once", LEASE)
+        .await
+        .expect("claim")
+        .expect("granted");
+    fixture.exec(
+        "UPDATE bot_reply_outbox SET status = 'pending', claim_token = NULL, lease_until = NULL,
+         last_error = 'submit lease expired', row_version = row_version + 1 WHERE id = ?1",
+        vec![id.into()],
+    ).await;
+    assert_eq!(outbox.ready_snapshot().await.expect("ready").depth, 0);
+    assert!(
+        outbox
+            .claim("stale-grant", LEASE)
+            .await
+            .expect("claim")
+            .is_none()
+    );
+    assert_eq!(row_status(&fixture, id).await.0, "manual_review");
+    grant_official(&fixture, id).await;
+    let next = outbox
+        .claim("fresh-grant", LEASE)
+        .await
+        .expect("claim")
+        .expect("second grant");
+    assert_eq!(
+        (next.id, next.attempts, next.operator_replay_grants),
+        (id, 3, 2)
+    );
+    assert_eq!(
+        fixture
+            .int(
+                "SELECT count(*) FROM bot_reply_outbox_replay_audit WHERE outbox_id = ?1",
+                vec![id.into()],
+            )
+            .await,
+        4
+    );
+}
+
+#[tokio::test]
+async fn official_claim_guards_legacy_reclaims_but_allows_confirmed_unsent_retries() {
+    for (status, allowed) in [
+        ("pending", false),
+        ("outcome_unknown", false),
+        ("retryable_pre_dispatch", true),
+    ] {
+        let fixture = fixture::open().await;
+        let outbox = fixture.outbox();
+        let mut reply = entry("message:kakao:legacy", 0, r#"{"body":"retained"}"#);
+        reply.room_id = "kakao:group".to_owned();
+        let claim = claim_one(&outbox, &reply).await;
+        fixture
+            .exec(
+                "UPDATE bot_reply_outbox SET status = ?1, claim_token = NULL, lease_until = NULL,
+                last_error = 'submit lease expired', row_version = row_version + 1 WHERE id = ?2",
+                vec![status.to_owned().into(), claim.id.into()],
+            )
+            .await;
+        assert_eq!(
+            outbox.ready_snapshot().await.expect("ready depth").depth,
+            u64::from(allowed)
+        );
+        let retried = outbox.claim("next", LEASE).await.expect("claim");
+        assert_eq!(retried.is_some(), allowed, "{status}");
+        if !allowed {
+            assert_eq!(row_status(&fixture, claim.id).await.0, "manual_review");
+        }
+    }
+}
+
+#[tokio::test]
 async fn reclaim_preserves_operator_grants_and_the_horizon() {
     let fixture = fixture::open().await;
     let outbox = fixture.outbox();

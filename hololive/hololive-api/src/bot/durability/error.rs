@@ -272,6 +272,7 @@ pub enum StorePathError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Changed {
     InboxReclaimCandidate,
+    ReplyClaimCandidate,
     ReplyReclaimSnapshot,
     GrantLeftManualReview,
     DiscardLeftManualReview,
@@ -283,6 +284,7 @@ impl fmt::Display for Changed {
             Self::InboxReclaimCandidate => {
                 "reclaim expired webhook inbox: candidate changed inside the write transaction"
             }
+            Self::ReplyClaimCandidate => "reply candidate did not move to manual review",
             Self::ReplyReclaimSnapshot => "reply reclaim snapshot no longer eligible",
             Self::GrantLeftManualReview => "granted reply left manual review concurrently",
             Self::DiscardLeftManualReview => "discarded reply left manual review concurrently",

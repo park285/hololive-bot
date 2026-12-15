@@ -20,6 +20,7 @@ mod sql;
 #[cfg(test)]
 mod tests;
 
+pub(super) use commands::WebhookClaim;
 pub use commands::{
     CommandExecutionRepository, CommandExecutionState, CommandExecutionStatus, CommandOutcome,
 };
@@ -38,6 +39,7 @@ pub use outbox::{
     ReplyOutboxClaim, ReplyOutboxEntry, ReplyOutboxManualReviewStats, ReplyOutboxReclaim,
     ReplyOutboxRepository, ReplyOutboxSettlement, ReplyPolicy, SubmitStatus,
 };
+pub(super) use outbox::{ManualReviewDelivery, ReplyClaimStep};
 pub use sqlitedb::{Priority, WriteOptions};
 
 use error::ReadError;

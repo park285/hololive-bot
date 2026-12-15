@@ -23,7 +23,7 @@ const MAX_LIST_LIMIT: i64 = 1000;
 pub const USAGE: &str = "usage: bot-durable-admin <command> [flags]
 
 commands:
-  list-manual-review [--limit=N]
+  list-manual-review [--limit=N] [--view=requests|delivery]
   grant-replay   --outbox-id=ID --actor=ACTOR --reason=REASON
   discard        --outbox-id=ID --actor=ACTOR --reason=REASON --observed-iris-state=STATE
 
@@ -174,16 +174,32 @@ fn parse_request(decision: Decision, args: &[String]) -> Result<Option<Request>,
     }))
 }
 
+enum ListView {
+    Requests,
+    Delivery,
+}
+
+struct ListOptions {
+    limit: NonZeroU32,
+    view: ListView,
+}
+
 async fn run_list(args: &[String], env: &Env, console: &mut Console<'_>) -> Exit {
-    let limit = match parse_limit(args) {
-        Ok(Some(limit)) => limit,
+    let ListOptions { limit, view } = match parse_list(args) {
+        Ok(Some(options)) => options,
         Ok(None) => return help(console),
         Err(message) => return usage(console, &message),
     };
-    let attached =
-        with_attached_store(env, async |store| store.manual_review_rows(limit).await).await;
-    let rows = match (attached.value, attached.failure) {
-        (Some(rows), None) => rows,
+    let attached = with_attached_store(env, async |store| match view {
+        ListView::Requests => store.manual_review_rows(limit).await.map(table::requests),
+        ListView::Delivery => store
+            .manual_review_deliveries(limit)
+            .await
+            .map(table::delivery),
+    })
+    .await;
+    let listing = match (attached.value, attached.failure) {
+        (Some(listing), None) => listing,
         (_, failure) => {
             return report(
                 console,
@@ -192,7 +208,7 @@ async fn run_list(args: &[String], env: &Env, console: &mut Console<'_>) -> Exit
             );
         }
     };
-    match table::write_manual_review_rows(console.stdout, &rows) {
+    match console.stdout.write_all(listing.as_bytes()) {
         Ok(()) => Exit::Ok,
         Err(error) => report(
             console,
@@ -202,18 +218,30 @@ async fn run_list(args: &[String], env: &Env, console: &mut Console<'_>) -> Exit
     }
 }
 
-fn parse_limit(args: &[String]) -> Result<Option<NonZeroU32>, String> {
+fn parse_list(args: &[String]) -> Result<Option<ListOptions>, String> {
     const COMMAND: &str = "list-manual-review";
-    let Some(parsed) = flags::parse(COMMAND, args, &["limit"])? else {
+    let Some(parsed) = flags::parse(COMMAND, args, &["limit", "view"])? else {
         return Ok(None);
+    };
+    let view = match parsed.get("view") {
+        None | Some("requests") => ListView::Requests,
+        Some("delivery") => ListView::Delivery,
+        Some(_) => {
+            return Err(format!(
+                "{COMMAND} requires --view=requests or --view=delivery"
+            ));
+        }
     };
     let limit = parsed.int(COMMAND, "limit", DEFAULT_LIST_LIMIT)?;
     if !parsed.positional.is_empty() || !(1..=MAX_LIST_LIMIT).contains(&limit) {
         return Err(format!(
-            "{COMMAND} takes only --limit between 1 and {MAX_LIST_LIMIT}"
+            "{COMMAND} takes no positional arguments and --limit must be between 1 and {MAX_LIST_LIMIT}"
         ));
     }
-    Ok(u32::try_from(limit).ok().and_then(NonZeroU32::new))
+    Ok(u32::try_from(limit)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .map(|limit| ListOptions { limit, view }))
 }
 
 struct Attached<T> {

@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use hololive_shared::kakaobot::ROOM_PREFIX;
 use sqlitedb::rusqlite::{OptionalExtension, params};
 
 use crate::bot::durability::Tx;
@@ -69,8 +70,20 @@ pub struct ManualReviewRow {
     pub last_error: String,
 }
 
+pub(in crate::bot) struct ManualReviewDelivery {
+    pub id: i64,
+    pub provider: String,
+    pub form: String,
+    pub attempts: u32,
+    pub operator_replay_grants: u32,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+    pub evidence: String,
+}
+
 struct Target {
     in_manual_review: bool,
+    official: bool,
     created_at_ms: i64,
     replay_grants: u32,
 }
@@ -129,13 +142,14 @@ impl Store {
         let decision = decision.trimmed();
         let observed = observed_iris_state.trim_matches(' ').to_owned();
         self.write(move |tx, now| {
-            if let Err(outcome) = load_target(tx, decision.outbox_id)? {
-                return Ok(outcome);
-            }
+            let target = match load_target(tx, decision.outbox_id)? {
+                Ok(target) => target,
+                Err(outcome) => return Ok(outcome),
+            };
             if !decision.valid() {
                 return Ok(ManualReviewOutcome::InvalidOperatorMetadata);
             }
-            if !DISCARD_OBSERVED_STATES.contains(&observed.as_str()) {
+            if target.official || !DISCARD_OBSERVED_STATES.contains(&observed.as_str()) {
                 return Ok(ManualReviewOutcome::InvalidIrisState);
             }
             discard_tx(tx, &decision, &observed, now)?;
@@ -143,6 +157,34 @@ impl Store {
         })
         .await
         .map_err(|source| Error::write(Operation::DiscardManualReview, None, source))
+    }
+
+    pub(in crate::bot) async fn manual_review_deliveries(
+        &self,
+        limit: NonZeroU32,
+    ) -> Result<Vec<ManualReviewDelivery>, Error> {
+        self.read(move |connection, _| {
+            connection
+                .prepare_cached(sql::REPLY_OUTBOX_MANUAL_REVIEW_DELIVERIES)?
+                .query_map(
+                    params![limit.get(), ROOM_PREFIX, super::KAKAO_SUBMIT_UNCONFIRMED],
+                    |row| {
+                        Ok(ManualReviewDelivery {
+                            id: row.get(0)?,
+                            provider: row.get(1)?,
+                            form: row.get(2)?,
+                            attempts: row.get(3)?,
+                            operator_replay_grants: row.get(4)?,
+                            created_at: timestamp(5, row.get(5)?)?,
+                            updated_at: timestamp(6, row.get(6)?)?,
+                            evidence: row.get(7)?,
+                        })
+                    },
+                )?
+                .collect()
+        })
+        .await
+        .map_err(|source| Error::read(Operation::ListManualReview, None, source))
     }
 
     pub async fn manual_review_rows(
@@ -176,13 +218,18 @@ fn load_target(
     outbox_id: i64,
 ) -> Result<Result<Target, ManualReviewOutcome>, TxError> {
     let target = tx
-        .query_row(sql::REPLY_OUTBOX_OPERATOR_TARGET, [outbox_id], |row| {
-            Ok(Target {
-                in_manual_review: row.get::<_, String>(0)? == MANUAL_REVIEW,
-                created_at_ms: row.get(1)?,
-                replay_grants: row.get(2)?,
-            })
-        })
+        .query_row(
+            sql::REPLY_OUTBOX_OPERATOR_TARGET,
+            params![outbox_id, ROOM_PREFIX],
+            |row| {
+                Ok(Target {
+                    in_manual_review: row.get::<_, String>(0)? == MANUAL_REVIEW,
+                    created_at_ms: row.get(1)?,
+                    replay_grants: row.get(2)?,
+                    official: row.get(3)?,
+                })
+            },
+        )
         .optional()?;
     Ok(match target {
         None => Err(ManualReviewOutcome::NotFound),

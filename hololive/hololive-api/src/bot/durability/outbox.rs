@@ -1,23 +1,26 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use hololive_shared::kakaobot::ROOM_PREFIX;
 use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
 use sqlitedb::WriteError;
 use sqlitedb::rusqlite::types::Value;
-use sqlitedb::rusqlite::{OptionalExtension, params, params_from_iter};
+use sqlitedb::rusqlite::{params, params_from_iter};
 
 use crate::bot::durability::Tx;
 
-use super::error::{Error, Invalid, Operation, TxError};
+use super::error::{Changed, Error, Invalid, Operation, TxError};
 use super::identity::{self, LAST_ERROR_BYTES};
 use super::{ReadyQueueSnapshot, Store, millis_duration, sql};
 
 mod handoff;
 mod operator;
 pub(super) mod reclaim;
+pub(super) mod selection;
 
 pub use handoff::{HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement};
+pub(in crate::bot) use operator::ManualReviewDelivery;
 pub use operator::{MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow, OperatorDecision};
 pub use reclaim::ReplyOutboxReclaim;
 
@@ -132,6 +135,12 @@ pub struct ReplyOutboxClaim {
     pub operator_replay_grants: u32,
 }
 
+pub(in crate::bot) enum ReplyClaimStep {
+    Empty,
+    Reviewed,
+    Claimed(ReplyOutboxClaim),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReplyOutboxSettlement<'a> {
     pub id: i64,
@@ -186,7 +195,8 @@ impl ReplyOutboxRepository {
                         now,
                         policy.max_attempts.get(),
                         policy.replay_horizon_ms,
-                        policy.manual_replay_cutoff_ms
+                        policy.manual_replay_cutoff_ms,
+                        ROOM_PREFIX
                     ],
                     |row| {
                         Ok(ReadyQueueSnapshot {
@@ -209,11 +219,38 @@ impl ReplyOutboxRepository {
             .map_err(|source| Error::write(Operation::InsertReply, Some(&message_id), source))
     }
 
+    pub(in crate::bot) async fn insert_pair(
+        &self,
+        entries: &[ReplyOutboxEntry; 2],
+    ) -> Result<[ReplyInsertOutcome; 2], Error> {
+        let [first, second] = entries;
+        let pair = [normalize(first)?, normalize(second)?];
+        self.store
+            .write(move |tx, now| {
+                let first = insert_tx(tx, &pair[0], now)?;
+                let second = insert_tx(tx, &pair[1], now)?;
+                Ok([first, second])
+            })
+            .await
+            .map_err(|source| Error::write(Operation::InsertReply, Some(&first.message_id), source))
+    }
+
     pub async fn claim(
         &self,
         claim_token: &str,
         lease: Duration,
     ) -> Result<Option<ReplyOutboxClaim>, Error> {
+        Ok(match self.claim_step(claim_token, lease).await? {
+            ReplyClaimStep::Claimed(claim) => Some(claim),
+            ReplyClaimStep::Empty | ReplyClaimStep::Reviewed => None,
+        })
+    }
+
+    pub(in crate::bot) async fn claim_step(
+        &self,
+        claim_token: &str,
+        lease: Duration,
+    ) -> Result<ReplyClaimStep, Error> {
         let token = identity::claim_token(claim_token)?.to_owned();
         let lease_ms = identity::millis("lease duration", lease)?;
         let policy = self.policy;
@@ -348,30 +385,46 @@ fn insert_tx(
     }
 }
 
+const KAKAO_SUBMIT_UNCONFIRMED: &str = "kakao_submit_outcome_unknown";
+
+const fn review_reason(official_unconfirmed: bool) -> &'static str {
+    if official_unconfirmed {
+        KAKAO_SUBMIT_UNCONFIRMED
+    } else {
+        "automatic replay safety boundary reached"
+    }
+}
+
 fn claim_tx(
     tx: &Tx<'_>,
     policy: ReplyPolicy,
     token: &str,
     [now, lease_ms]: [i64; 2],
-) -> Result<Option<ReplyOutboxClaim>, TxError> {
-    let candidate = tx
-        .query_row(
-            &sql::REPLY_OUTBOX_CLAIM_CANDIDATE,
-            params![
-                now,
-                policy.max_attempts.get(),
-                policy.replay_horizon_ms,
-                policy.manual_replay_cutoff_ms
-            ],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
-        )
-        .optional()?;
-    let Some((id, safety_expired)) = candidate else {
-        return Ok(None);
+) -> Result<ReplyClaimStep, TxError> {
+    let Some(id) = selection::candidate(tx, now)? else {
+        return Ok(ReplyClaimStep::Empty);
     };
-    if safety_expired {
-        tx.execute(sql::REPLY_OUTBOX_CLAIM_SAFETY_REVIEW, params![id, now])?;
-        return Ok(None);
+    let (safety_expired, official_unconfirmed): (bool, bool) = tx.query_row(
+        &sql::REPLY_OUTBOX_CLAIM_POLICY,
+        params![
+            now,
+            policy.max_attempts.get(),
+            policy.replay_horizon_ms,
+            policy.manual_replay_cutoff_ms,
+            ROOM_PREFIX,
+            id
+        ],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if safety_expired || official_unconfirmed {
+        let affected = tx.execute(
+            sql::REPLY_OUTBOX_CLAIM_SAFETY_REVIEW,
+            params![id, now, review_reason(official_unconfirmed)],
+        )?;
+        if affected != 1 {
+            return Err(TxError::Changed(Changed::ReplyClaimCandidate));
+        }
+        return Ok(ReplyClaimStep::Reviewed);
     }
     let claim = tx.query_row(
         sql::REPLY_OUTBOX_CLAIM,
@@ -396,5 +449,5 @@ fn claim_tx(
             })
         },
     )?;
-    Ok(Some(claim))
+    Ok(ReplyClaimStep::Claimed(claim))
 }

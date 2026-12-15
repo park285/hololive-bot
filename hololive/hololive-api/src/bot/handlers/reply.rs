@@ -4,7 +4,7 @@ use bytes::Bytes;
 use hololive_shared::template::Format;
 use time::OffsetDateTime;
 
-use super::error::SendError;
+use super::error::{NoticeStageError, SendError};
 use super::lookup::LookupContext;
 use crate::bot::command;
 use crate::bot::formatter::{self, Formatter};
@@ -106,12 +106,47 @@ pub trait ReplySink: Send + Sync {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum ReplyAttachment<'a> {
+    Images(&'a [Bytes], ImageOptions<'a>),
+    File(TextFile<'a>),
+}
+
+impl ReplyAttachment<'_> {
+    pub async fn send(self, sink: &impl ReplySink, room: &str) -> Result<(), SendError> {
+        match self {
+            Self::Images(images, options) => sink.send_images(room, images, options).await,
+            Self::File(file) => sink.send_text_file_with_options(room, file).await,
+        }
+    }
+}
+
+pub struct NoticeReply<'a> {
+    pub identity: &'a str,
+    pub headline: &'a str,
+    pub attachment: ReplyAttachment<'a>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeStage {
+    Recorded,
+    EarlierPayload,
+}
+
 pub trait ScopedReplySink: Send + Sync {
     type Scope<'a>: ReplySink
     where
         Self: 'a;
 
     fn delivery_scope(&self) -> Self::Scope<'_>;
+}
+
+pub trait NoticeStager: Send + Sync {
+    fn stage_notice(
+        &self,
+        room: &str,
+        reply: NoticeReply<'_>,
+    ) -> impl Future<Output = Result<NoticeStage, NoticeStageError>> + Send;
 }
 
 pub struct DispatchContext<'a, R> {

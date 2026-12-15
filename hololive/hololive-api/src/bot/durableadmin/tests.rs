@@ -92,6 +92,8 @@ async fn malformed_invocations_print_the_usage_and_exit_2() {
         &["list-manual-review", "--limit=0"],
         &["list-manual-review", "--limit=1001"],
         &["list-manual-review", "--limit=x"],
+        &["list-manual-review", "--view=invalid"],
+        &["list-manual-review", "--view="],
         &["grant-replay", "--unknown=1"],
         &["grant-replay", "--outbox-id"],
     ] {
@@ -134,6 +136,116 @@ async fn integer_flags_accept_prefixed_and_grouped_digits() {
         let (_, stderr, exit) = invoke(&admin.env, &["list-manual-review", limit]).await;
         assert_eq!(exit, Exit::Ok, "{limit}: {stderr}");
     }
+}
+
+#[tokio::test]
+async fn the_delivery_view_shows_only_the_route_and_manual_review_metadata() {
+    let admin = admin().await;
+    manual_review_reply(&admin.store, 0).await;
+    for (ordinal, payload) in [
+        (
+            1,
+            r#"{"response":{"body":"synthetic-body"},"callback":{"token":"test-field"}}"#,
+        ),
+        (2, r#"{"response":{"body":"synthetic-body"}}"#),
+        (3, r#"{"response":null}"#),
+    ] {
+        official_review(&admin.store, ordinal, payload).await;
+    }
+    let (listing, stderr, exit) =
+        invoke(&admin.env, &["list-manual-review", "--view=delivery"]).await;
+    assert_eq!((exit, stderr.as_str()), (Exit::Ok, ""));
+    let routes: Vec<Vec<_>> = listing
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().skip(1).take(2).collect())
+        .collect();
+    assert_eq!(
+        routes,
+        [
+            ["iris", "reply"],
+            ["kakao", "callback"],
+            ["kakao", "push"],
+            ["kakao", "unknown"]
+        ]
+    );
+    for marker in [
+        "synthetic-body",
+        "test-field",
+        "synthetic-room",
+        "client-request",
+        "untrusted-detail",
+    ] {
+        assert!(!listing.contains(marker));
+    }
+    let (limited, _, _) = invoke(
+        &admin.env,
+        &["list-manual-review", "--view=delivery", "--limit=1"],
+    )
+    .await;
+    assert_eq!(limited.lines().count(), 2);
+    admin.store.close().await.expect("close");
+}
+
+async fn official_review(store: &Store, ordinal: u64, payload: &'static str) -> i64 {
+    let id = manual_review_reply(store, ordinal).await;
+    store
+        .write(move |tx, _| {
+            tx.execute(
+                "UPDATE bot_reply_outbox SET room_id = 'kakao:synthetic-room', payload = ?1,
+            last_error = 'untrusted-detail', row_version = row_version + 1 WHERE id = ?2",
+                sqlitedb::rusqlite::params![payload, id],
+            )
+            .map_err(crate::bot::durability::TxError::from)
+        })
+        .await
+        .expect("official row");
+    id
+}
+
+#[tokio::test]
+async fn iris_evidence_cannot_discard_an_official_manual_review() {
+    let admin = admin().await;
+    let id = official_review(&admin.store, 0, r#"{"response":{}}"#).await;
+    let args = [
+        "discard",
+        "--outbox-id",
+        &id.to_string(),
+        "--actor",
+        OPERATOR,
+        "--reason=confirmed by another provider",
+        "--observed-iris-state=not_found",
+    ];
+    let (stdout, _, exit) = invoke(&admin.env, &args).await;
+    assert_eq!(
+        (stdout.as_str(), exit),
+        ("outcome=invalid_iris_state\n", Exit::Failed)
+    );
+    let (status, payload_kept, audit_count) = admin
+        .store
+        .write(move |tx, _| {
+            tx.query_row(
+                "SELECT status, payload IS NOT NULL,
+            (SELECT count(*) FROM bot_reply_outbox_resolution_audit WHERE outbox_id = ?1)
+            FROM bot_reply_outbox WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .map_err(crate::bot::durability::TxError::from)
+        })
+        .await
+        .expect("review");
+    assert_eq!(
+        (status.as_str(), payload_kept, audit_count),
+        ("manual_review", true, 0)
+    );
+    admin.store.close().await.expect("close");
 }
 
 #[tokio::test]
@@ -222,13 +334,11 @@ fn row(id: i64, iris_request_id: &str, last_error: &str) -> ManualReviewRow {
 
 #[test]
 fn the_listing_aligns_manual_review_columns() {
-    let mut out = Vec::new();
-    table::write_manual_review_rows(
-        &mut out,
-        &[row(7, "", "응답 확인 실패"), row(12345, "iris-req-1", "")],
-    )
-    .expect("write");
-    assert_eq!(String::from_utf8(out).expect("utf-8"), LISTING);
+    let listing = table::requests(vec![
+        row(7, "", "응답 확인 실패"),
+        row(12345, "iris-req-1", ""),
+    ]);
+    assert_eq!(listing, LISTING);
 }
 
 const LISTING: &str = "id     client_request_id                    iris_request_id  attempts  replay_grants  created_at            updated_at            last_error\n7      hololive:v1:message:m-7:reply:0                       5         1              2026-08-01T00:30:15Z  2026-08-02T00:00:00Z  응답 확인 실패\n12345  hololive:v1:message:m-12345:reply:0  iris-req-1       5         1              2026-08-01T00:30:15Z  2026-08-02T00:00:00Z  \n";

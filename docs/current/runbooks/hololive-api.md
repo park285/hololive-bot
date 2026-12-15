@@ -269,6 +269,14 @@ Rollback:
 
 ### 2. Durable webhook or reply backlog grows
 
+수신함 임차를 잃은 처리기는 새 명령을 시작할 수 없습니다. 명령 선점 시 수신함의 `processing` 상태와 임차 토큰, 만료 시각을 같은 쓰기 트랜잭션에서 확인합니다. 처리 후 완료·포기·재대기 요청이 한 행도 바꾸지 못했다면 시도 결과를 미확정으로 집계합니다. 이미 확정한 명령 결과는 유지합니다. 명령의 결과가 미확정이면 수신함 정산이 실패해도 `bot_durable_command_outcome_unknown_total`에 반영합니다.
+
+명령 선점 후 처리기 진입 전에도 임차 만료까지 남은 시간을 확인합니다. 남은 시간이 `ownership_safety_margin_ms` 이하이면 처리기를 호출하지 않습니다. 실행 중 갱신을 확인하지 못했을 때와 같이 `ownership_unconfirmed`로 취소하고, 이미 선점한 명령은 `outcome_unknown`으로 기록합니다. 대기 시간과 갱신 지연을 함께 확인하고 명령을 자동으로 재실행하지 마십시오.
+
+답장은 방별로 가장 앞선 활성 행만 발송할 수 있습니다. 선두가 재시도 대기 중이거나 `submitting`·`accepted`라면 같은 방의 후속 답장은 기다립니다. `manual_review`는 뒤 답장을 막지 않습니다. 선점할 때는 예정 시각 순서와 방별 선두를 함께 확인하며, 발송 가능한 행 중 `(available_at, id)`가 가장 작은 행을 고릅니다.
+
+재시도 시각은 SQLite의 `available_at`에 저장합니다. 발송과 인계 확인을 깨우는 보조 타이머는 런타임당 합계 1,024개까지 허용합니다. 한도에 닿거나 재시작으로 타이머가 사라져도 주기 조회는 계속됩니다. 종료하면 남은 타이머를 취소합니다.
+
 `bot_webhook_inbox`의 `pending`/`retry`와 `bot_reply_outbox`의 `pending`/`retryable_pre_dispatch`가 지속 증가하면 SQLite 저장소, command handler, Iris 상태를 함께 확인합니다. `dead`는 poison payload 또는 bounded retry 소진, `outcome_unknown`은 부수 효과 결과를 확정할 수 없어 자동 재실행하지 않은 상태입니다. `accepted`는 Iris `202` admission과 `requestId` 저장을 마치고 lease 없이 handoff 확인을 기다리는 상태입니다. lease heartbeat가 살아 있는 command는 reclaim 대상이 아닙니다.
 
 Reply 발송은 admission(`202`)에서 끝나고 `/reply-status`를 polling하지 않습니다. 같은 API process의 `durable-reply-handoff-reconciler`가 `accepted` 행을 단일 writer 트랜잭션에서 batch로 골라 저장된 `iris_request_id`의 `/reply-status`를 조회합니다. 확인 간격은 봇 전용 250ms→500ms→1s→2s→5s→15s→60s이며 지평은 `bot_reply_outbox` executor `attempt_timeout`입니다(새 설정 key 없음). 알림 워커의 5s→15s→60s→5min과 다른 이유는 같은 방 순서(`accepted` 선행 행이 후속 응답을 막는 권고안 A)를 유지하기 때문입니다. 5초부터 확인하면 대화형 후속 응답이 매번 최소 5초 막힙니다. 결과는 다음과 같습니다.
@@ -285,14 +293,21 @@ Reply 발송은 admission(`202`)에서 끝나고 `/reply-status`를 polling하�
 | 진행 중 상태 또는 조회 오류, 지평 도달 | `manual_review`(payload 보존) | `handoff_unconfirmed` |
 | 조회 오류(timeout·5xx 등), 지평 전 | 전이 없이 다음 확인 예약 | 변경 없음 |
 
-Reply outbox의 `outcome_unknown`은 같은 `client_request_id`로 최대 5회, 최초 dispatch인 `first_attempt_at`부터 144시간 미만인 동안에만 durable backoff 후 재확인합니다. attempt 또는 시간 경계에 도달한 행과 위 표의 확인 불가 행은 자동 발송 없이 payload를 보존한 `manual_review`로 이동합니다. 만료 lease reclaim은 `submitting`만 다루며 attempt·시간 경계에 닿은 행만 `manual_review`로 옮깁니다. Reply outbox의 attempt `success`는 Iris admission(`202`) 완료를 뜻하며 handoff 완료를 뜻하지 않습니다. handoff 완료를 세는 지표는 없습니다. reconciler 결과는 `reply handoff failed; requeued for reissue`(WARN), `reply handoff reached non-success terminal state`(ERROR, `status`·`reason` 포함), `reply handoff status query deferred`(WARN) 로그와 `bot_reply_outbox_manual_review_backlog`·`bot_reply_outbox_manual_review_oldest_age_seconds`, `status = 'accepted'` 행 수로 관측합니다. `queue="reply_handoff"` label은 빈 claim 횟수(`bot_durable_claim_idle_total`)에만 붙습니다. Manual review는 Iris 수리 여부와 같은 `client_request_id`의 처리 이력을 조사합니다. 두 manual review 값은 durable maintenance 주기마다 갱신하며, 조회가 실패하면 마지막 성공 값을 유지한 채 `bot_reply_outbox_manual_review_snapshot_success`가 0이 되고 `bot_reply_outbox_manual_review_snapshot_last_success_timestamp_seconds`는 마지막 성공 시각에 머뭅니다. success가 0이거나 마지막 성공 시각이 오래됐으면 건수·경과를 현재 상태로 해석하지 않습니다. `bot_reply_outbox_accepted_reclaimed_total`은 엄격 CHECK 릴리스에서 삭제됐으므로 이 지표를 쓰는 대시보드·alert는 지웁니다.
+Iris 방의 `outcome_unknown`은 같은 `client_request_id`로 최대 5회, 최초 dispatch인 `first_attempt_at`부터 144시간 미만인 동안에만 durable backoff 후 재확인합니다. attempt 또는 시간 경계에 도달한 행과 위 표의 확인 불가 행은 자동 발송 없이 payload를 보존한 `manual_review`로 이동합니다. Iris 방의 만료 lease 회수는 `submitting`만 다루며 attempt·시간 경계에 닿은 행만 `manual_review`로 옮깁니다. Reply outbox의 attempt `success`는 Iris admission(`202`) 완료를 뜻하며 handoff 완료를 뜻하지 않습니다. handoff 완료를 세는 지표는 없습니다. reconciler 결과는 `reply handoff failed; requeued for reissue`(WARN), `reply handoff reached non-success terminal state`(ERROR, `status`·`reason` 포함), `reply handoff status query deferred`(WARN) 로그와 `bot_reply_outbox_manual_review_backlog`·`bot_reply_outbox_manual_review_oldest_age_seconds`, `status = 'accepted'` 행 수로 관측합니다. `queue="reply_handoff"` label은 빈 claim 횟수(`bot_durable_claim_idle_total`)에만 붙습니다. Manual review는 Iris 수리 여부와 같은 `client_request_id`의 처리 이력을 조사합니다. 두 manual review 값은 durable maintenance 주기마다 갱신하며, 조회가 실패하면 마지막 성공 값을 유지한 채 `bot_reply_outbox_manual_review_snapshot_success`가 0이 되고 `bot_reply_outbox_manual_review_snapshot_last_success_timestamp_seconds`는 마지막 성공 시각에 머뭅니다. success가 0이거나 마지막 성공 시각이 오래됐으면 건수·경과를 현재 상태로 해석하지 않습니다. `bot_reply_outbox_accepted_reclaimed_total`은 엄격 CHECK 릴리스에서 삭제됐으므로 이 지표를 쓰는 대시보드·alert는 지웁니다.
+
+공식 카카오 방에서 callback과 push를 발송하던 중 `submitting` 임차가 만료되면 시도 횟수와 관계없이 `manual_review`로 보냅니다. 이전 버전에서 다시 대기 중인 발송도 이미 시도했고 미사용 허가가 없으면 선점 단계에서 보류합니다. 이때 `last_error`는 `kakao_submit_outcome_unknown`입니다. 공식 카카오는 Iris의 요청 중복 제거와 상태 조회를 지원하지 않습니다. 기존 발송의 성공 여부를 확인할 수 없으면 재발송을 허가하지 않습니다. `retryable_pre_dispatch`는 발송 전에 실패한 건으로, 기존 한도 안에서 자동으로 재시도합니다. 운영자 허가로 발송한 건의 결과가 다시 불명확할 때도 새 판단이 필요합니다.
 
 Command claim이 만료되어 `outcome_unknown`으로 닫히면 `bot_durable_command_outcome_unknown_total`이 증가하고 `inspect bot_command_executions status=outcome_unknown` action log가 기록됩니다. 자동 재실행하지 말고 해당 시점의 부수 효과를 조사합니다. Inbox reclaim이 아직 살아 있는 command claim과 만난 경우에는 inbox payload를 완료·scrub하지 않고 command stale cutoff 이후로 미룹니다.
 
-조사할 행은 실행 중인 컨테이너에서 `bot-durable-admin list-manual-review`로 찾습니다. 명령은 같은 SQLite 파일에 소유 잠금 없이 붙어 오래 멈춘 순서로 `id`, `client_request_id`, `iris_request_id`, 시도 횟수, replay grant 수, 시각, `last_error`를 출력하며 payload는 출력하지 않습니다(`--limit` 기본 50, 최대 1000).
+먼저 `list-manual-review --view=delivery`로 발송 경로를 확인합니다. 오래 멈춘 순서로 원장 번호, 공급자, 발송 형태, 시도와 허가 횟수, 생성·변경 시각 및 분류된 검토 사유를 표시합니다. 방·요청 식별자, 본문, 원래 오류문은 표시하지 않습니다. `--limit`의 기본값은 50이고 최대 1,000입니다.
+
+- `iris reply`는 Iris의 접수·상태 조회 절차를 따릅니다.
+- `kakao callback`과 `kakao push`는 저장된 JSON의 형식으로 구분합니다. 해석할 수 없는 형태는 `kakao unknown`입니다. `submit_unconfirmed`, `dispatch_timeout`, `dispatch_canceled`는 발송 성공의 증거가 아닙니다. 미발송 여부를 확인할 수 없으면 수동 검토 상태를 유지합니다.
+- 카카오 행에 Iris 관측값을 넘겨 `discard`를 요청하면 `invalid_iris_state`로 거절합니다. 검토 상태, 본문과 기존 증거는 유지되며 폐기 기록을 만들지 않습니다. 기존의 수동 검토 보존 기한은 계속 적용됩니다.
+- Iris 요청 ID가 필요한 경우 `--view=requests`를 사용합니다. 이것은 옵션을 생략했을 때의 기존 목록입니다. 요청 ID와 오류문을 포함하므로 출력 전체를 외부에 공유하지 않습니다.
 
 ```bash
-sudo podman exec hololive-api ./bin/bot-durable-admin list-manual-review
+sudo podman exec hololive-api ./bin/bot-durable-admin list-manual-review --view=delivery
 ```
 
 조사 결과 재발송이 필요한 한 행만 골라 `grant-replay`를 실행합니다. 이 명령이 replay 가능 시간과 상태 전이의 유일한 소유자이며, 기존 `attempts` 이력을 보존한 채 `operator_replay_grants`를 1 증가시켜 추가 dispatch 한 번만 허용합니다. `--actor`는 64자 이하의 계정/handle, `--reason`은 256 bytes 이하의 ticket·incident 근거만 사용하며 secret이나 사용자 원문을 넣지 않습니다. 판정과 감사 기록은 writer를 얻은 뒤 한 트랜잭션에서 이뤄집니다. stdout의 `outcome=` 값은 `replayed`, `cutoff_expired`, `invalid_operator_metadata`, `not_manual_review`, `not_found` 중 하나이며 `replayed`가 아니면 종료 코드는 1입니다.

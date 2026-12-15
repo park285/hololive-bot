@@ -23,9 +23,7 @@ use hololive_shared::template::{Format, Renderer};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use super::{
-    ImageOptions, ListReply, MemberLookup, ReplySink, ScopedReplySink, SendError, TextFile,
-};
+use super::{ImageOptions, ListReply, MemberLookup, NoticeStager, ReplySink, SendError, TextFile};
 use crate::bot::command;
 use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use crate::bot::matcher::{self, Group, Lookup};
@@ -291,11 +289,25 @@ impl ReplySink for FakeReply {
     }
 }
 
-impl ScopedReplySink for FakeReply {
-    type Scope<'a> = Self;
-
-    fn delivery_scope(&self) -> Self::Scope<'_> {
-        self.clone()
+impl NoticeStager for FakeReply {
+    async fn stage_notice(
+        &self,
+        room: &str,
+        reply: super::NoticeReply<'_>,
+    ) -> Result<super::NoticeStage, super::NoticeStageError> {
+        let stage = match self
+            .send_message_with_identity(room, reply.headline, Some(reply.identity))
+            .await
+        {
+            Ok(()) => super::NoticeStage::Recorded,
+            Err(SendError::Diverged(_)) => super::NoticeStage::EarlierPayload,
+            Err(error) => return Err(error.into()),
+        };
+        match reply.attachment.send(self, room).await {
+            Ok(()) => Ok(stage),
+            Err(SendError::Diverged(_)) => Ok(super::NoticeStage::EarlierPayload),
+            Err(error) => Err(error.into()),
+        }
     }
 }
 

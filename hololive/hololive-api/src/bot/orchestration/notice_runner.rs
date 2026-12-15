@@ -4,8 +4,8 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
 
 use crate::bot::handlers::{
-    LiveRoomLister, MemberLookup, ScheduleCardRenderer, ScheduleNoticeRepo, SchedulePosterNotifier,
-    ScopedReplySink,
+    LiveRoomLister, MemberLookup, NoticeStager, ScheduleCardRenderer, ScheduleNoticeRepo,
+    SchedulePosterNotifier,
 };
 
 pub const DEFAULT_NOTICE_INTERVAL: Duration = Duration::from_secs(30);
@@ -22,7 +22,7 @@ where
     M: MemberLookup,
     C: ScheduleCardRenderer,
     R: LiveRoomLister,
-    S: ScopedReplySink,
+    S: NoticeStager,
 {
     pub const fn new(notifier: SchedulePosterNotifier<N, M, C, R, S>) -> Self {
         Self::with_interval(notifier, DEFAULT_NOTICE_INTERVAL)

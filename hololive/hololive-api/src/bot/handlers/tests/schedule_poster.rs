@@ -115,20 +115,21 @@ struct FakeNoticeRepo {
 }
 
 impl ScheduleNoticeRepo for FakeNoticeRepo {
-    async fn notice_card(
+    fn notice_card(
         &self,
-        notice: &Notice,
+        _notice: &Notice,
         request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        let mut state = self.state.lock().expect("notice");
+        state.card_requests.push(request.clone());
+        future::ready(Ok(state.card.clone().map(|card| {
+            scheduleposter::NoticeCard {
                 card,
-                changed_posts,
+                changed_posts: state.change_posts.clone(),
                 revisions: serde_json::json!({}),
-            }))
+            }
+        })))
     }
 
     fn claim_notice(
@@ -137,23 +138,6 @@ impl ScheduleNoticeRepo for FakeNoticeRepo {
     ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send {
         let notice = self.state.lock().expect("notice").notice.take();
         future::ready(Ok(notice))
-    }
-
-    fn notice_change_posts(
-        &self,
-        _notice: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        future::ready(Ok(self.state.lock().expect("notice").change_posts.clone()))
-    }
-
-    fn member_poster_rows(
-        &self,
-        _poster_id: i64,
-        request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        let mut state = self.state.lock().expect("notice");
-        state.card_requests.push(request.clone());
-        future::ready(Ok(state.card.clone()))
     }
 
     fn settle_notice(
@@ -352,17 +336,7 @@ async fn schedule_poster_handles_missing_and_render_failure_without_partial_send
 
 #[tokio::test]
 async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room_failure() {
-    let notice = Notice {
-        id: 42,
-        kind: NoticeKind::Changed,
-        poster_id: 77,
-        channel_id: "UC1".to_owned(),
-        post_id: Some(9001),
-        post_url: Some("https://x.com/i/status/9001".to_owned()),
-        created_at: test_now(),
-        claimed_at: test_now(),
-        lease_until: test_now() + time::Duration::minutes(5),
-    };
+    let notice = notice_fixture(42, NoticeKind::Changed, Some(9001));
     let repo = FakeNoticeRepo::default();
     {
         let mut state = repo.state.lock().expect("state");
@@ -371,6 +345,7 @@ async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room
         state.card = Some(sample_card());
     }
     let reply = FakeReply::plain();
+    reply.fail_room("room-prepare", SendError::Failed("invalid".to_owned()));
     reply.fail_room("room-fail", SendError::OutcomeUnknown("timeout".to_owned()));
     let renderer = FakeRenderer::default();
     let highlights = Arc::clone(&renderer.seen_highlights);
@@ -379,13 +354,23 @@ async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room
         lookup: FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]),
         cards: renderer,
         rooms: FakeRooms {
-            rooms: Ok(vec!["room-ok".to_owned(), "room-fail".to_owned()]),
+            rooms: Ok(["room-prepare", "room-fail", "room-ok"]
+                .map(str::to_owned)
+                .into()),
         },
         sink: reply.clone(),
     });
 
     let err = notifier.notify_next().await.expect_err("partial failure");
-    assert!(matches!(err, HandlerError::NoticeDelivery(msg) if !msg.contains("room-fail")));
+    assert!(err.is_outcome_unknown());
+    assert!(!err.to_string().contains("room-fail"));
+    assert!(matches!(
+        err,
+        HandlerError::NoticeRooms {
+            failed_rooms: 2,
+            ..
+        }
+    ));
     assert_eq!(repo.state.lock().expect("state").settled.len(), 0);
     assert_eq!(*highlights.lock().expect("hl"), vec![vec![9001, 9002]]);
     assert_eq!(
@@ -450,7 +435,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
 
 #[test]
 fn a_changed_notice_headline_links_the_post_source() {
-    let mut notice = notice_for_skip(63, NoticeKind::Changed, Some(5));
+    let mut notice = notice_fixture(63, NoticeKind::Changed, Some(5));
     notice.post_url = Some("https://www.youtube.com/watch?v=VCUUUBdtlG4".to_owned());
     assert_eq!(
         schedule_notice_headline(&notice, "소피아", &sample_schedule()),
@@ -458,7 +443,7 @@ fn a_changed_notice_headline_links_the_post_source() {
     );
 }
 
-fn notice_for_skip(id: i64, kind: NoticeKind, post_id: Option<i64>) -> Notice {
+fn notice_fixture(id: i64, kind: NoticeKind, post_id: Option<i64>) -> Notice {
     Notice {
         id,
         kind,
@@ -591,16 +576,16 @@ async fn notifier_skips_missing_cases_and_sends_shifted_headline_and_text_identi
         sink: reply.clone(),
     });
     repo.state.lock().expect("state").notice =
-        Some(notice_for_skip(60, NoticeKind::Changed, Some(123)));
+        Some(notice_fixture(60, NoticeKind::Changed, Some(123)));
     notifier.notify_next().await.expect("post_not_applied");
     repo.state.lock().expect("state").notice =
-        Some(notice_for_skip(61, NoticeKind::Published, None));
+        Some(notice_fixture(61, NoticeKind::Published, None));
     notifier.notify_next().await.expect("poster_unavailable");
 
     let mut shifted = sample_schedule();
     shifted.rows_day_shift = 1;
     let headline = schedule_notice_headline(
-        &notice_for_skip(62, NoticeKind::Published, None),
+        &notice_fixture(62, NoticeKind::Published, None),
         "페코라",
         &shifted,
     );
@@ -608,7 +593,7 @@ async fn notifier_skips_missing_cases_and_sends_shifted_headline_and_text_identi
 
     {
         let mut state = repo.state.lock().expect("state");
-        state.notice = Some(notice_for_skip(62, NoticeKind::Published, None));
+        state.notice = Some(notice_fixture(62, NoticeKind::Published, None));
         state.card = Some(Card {
             schedule: shifted,
             template: Template::Classic,
@@ -665,7 +650,7 @@ async fn a_headline_that_diverged_still_stages_the_card_and_absorbs_nothing() {
     let repo = FakeNoticeRepo::default();
     {
         let mut state = repo.state.lock().expect("state");
-        state.notice = Some(notice_for_skip(44, NoticeKind::Published, None));
+        state.notice = Some(notice_fixture(44, NoticeKind::Published, None));
         state.card = Some(sample_card());
     }
     let reply = FakeReply::plain();

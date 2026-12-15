@@ -1,12 +1,13 @@
 use std::num::NonZeroU32;
 
+use hololive_shared::kakaobot::ROOM_PREFIX;
 use sqlitedb::rusqlite::params;
 
 use crate::bot::durability::Tx;
 
 use super::super::error::{Changed, Error, Operation, TxError};
 use super::super::sql;
-use super::{ReplyOutboxRepository, ReplyPolicy};
+use super::{ReplyOutboxRepository, ReplyPolicy, review_reason};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReplyOutboxReclaim {
@@ -20,6 +21,7 @@ pub(in super::super) struct Candidate {
     pub(in super::super) attempts: u32,
     pub(in super::super) operator_replay_grants: u32,
     pub(in super::super) window_closed: bool,
+    official: bool,
 }
 
 impl ReplyOutboxRepository {
@@ -47,7 +49,8 @@ pub(in super::super) fn expired_candidates(
                 now,
                 batch,
                 policy.replay_horizon_ms,
-                policy.manual_replay_cutoff_ms
+                policy.manual_replay_cutoff_ms,
+                ROOM_PREFIX
             ],
             |row| {
                 Ok(Candidate {
@@ -55,6 +58,7 @@ pub(in super::super) fn expired_candidates(
                     attempts: row.get(1)?,
                     operator_replay_grants: row.get(2)?,
                     window_closed: row.get(3)?,
+                    official: row.get(4)?,
                 })
             },
         )?
@@ -70,7 +74,8 @@ pub(in super::super) fn apply(
 ) -> Result<ReplyOutboxReclaim, TxError> {
     let mut result = ReplyOutboxReclaim::default();
     for candidate in candidates {
-        let retry = !candidate.window_closed
+        let retry = !candidate.official
+            && !candidate.window_closed
             && u64::from(candidate.attempts)
                 < u64::from(policy.max_attempts.get())
                     + u64::from(candidate.operator_replay_grants);
@@ -87,7 +92,10 @@ pub(in super::super) fn apply(
             )?
         } else {
             result.safety_manual_review += 1;
-            tx.execute(sql::REPLY_OUTBOX_RECLAIM_REVIEW, params![candidate.id, now])?
+            tx.execute(
+                sql::REPLY_OUTBOX_RECLAIM_REVIEW,
+                params![candidate.id, now, review_reason(candidate.official)],
+            )?
         };
         if affected != 1 {
             return Err(TxError::Changed(Changed::ReplyReclaimSnapshot));
