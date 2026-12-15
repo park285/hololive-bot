@@ -1,6 +1,11 @@
+use hololive_shared::postgres::{Querier, Statement, Tx};
+
 use super::fixture::{Fixture, SOPHIA, utc};
 use super::posts::{published_with_post, retitle};
-use crate::scheduleposter::{ChangeTarget, Error, Korean, OfficialStream, SlotEdit, SlotKey};
+use crate::scheduleposter::sql::{OFFICIAL_GUEST_VIDEOS, OFFICIAL_STREAMS};
+use crate::scheduleposter::{
+    ChangeTarget, Error, Korean, OfficialStream, SlotEdit, SlotKey, read_only,
+};
 
 fn korean(title: &str) -> Korean {
     Korean {
@@ -209,6 +214,149 @@ async fn holodex_guests_survive_a_newer_row_from_another_provider() {
             channel_id: "UC_youtubejs".to_owned(),
         })
     );
+}
+
+#[tokio::test]
+async fn guest_candidates_use_an_open_window_and_ignore_other_rows_from_the_same_provider() {
+    let fx = Fixture::new().await;
+    let after = utc("2026-11-10", 0);
+    let before = utc("2026-11-11", 0);
+    let inside = utc("2026-11-10", 12);
+    fx.exec(
+        "INSERT INTO youtube_schedule_items
+         (group_key, provider, external_id, video_id, title, scheduled_at, collabo_talent_names) VALUES
+         ('a', 'holodex', '1', 'same', 'guest', $1, '{guest}'),
+         ('b', 'holodex', '2', 'same', 'other row', $3, '{}'),
+         ('a', 'hololive_official', '3', 'boundary', 'guest', $1, '{guest}'),
+         ('b', 'youtubejs', '4', 'boundary', 'end', $2, '{}'),
+         ('a', 'holodex', '5', 'moved', 'guest', $2, '{guest}'),
+         ('b', 'youtubejs', '6', 'moved', 'new time', $3, '{}'),
+         ('c', 'youtubejs', '7', 'moved', 'repeat', $3, '{}'),
+         ('a', 'youtubejs', '8', 'unlisted', 'no official guest', $3, '{guest}'),
+         ('a', 'hololive_official', '9', 'session', 'guest', $1, '{guest}'),
+         ('a', 'hololive_official', '10', 'started', 'guest', $1, '{guest}'),
+         ('a', 'hololive_official', '11', 'own', 'guest', $3, '{guest}'),
+         ('a', 'holodex', '12', 'own', 'guest', $3, '{guest}')",
+        &[&after, &before, &inside],
+    )
+    .await;
+    fx.exec(
+        "INSERT INTO youtube_live_sessions
+         (video_id, channel_id, status, lifecycle_origin, scheduled_start_time, started_at) VALUES
+         ('session', 'host', 'UPCOMING', 'observed', $1, NULL),
+         ('started', 'host', 'LIVE', 'observed', NULL, $1)",
+        &[&inside],
+    )
+    .await;
+    let videos = fx
+        .store
+        .official_guest_videos(after, before)
+        .await
+        .expect("guest candidates");
+    assert_eq!(videos, ["moved", "own", "session"]);
+}
+
+#[tokio::test]
+async fn latest_rows_break_ties_per_video_before_filtering_ended_streams_and_removed_guests() {
+    let fx = Fixture::new().await;
+    let start = utc("2026-11-10", 12);
+    let update = utc("2026-11-09", 18);
+    fx.exec(
+        "INSERT INTO youtube_schedule_items
+         (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, updated_at, ended_at, collabo_talent_names) VALUES
+         ('b', 'hololive_official', '2', 'kept', '', 'second', $1, $2, NULL, '{old}'),
+         ('b', 'hololive_official', '1', 'kept', '', 'first', $1, $2, NULL, '{name}'),
+         ('b', 'holodex', '3', 'kept', 'hd', 'mention', $1, $2, NULL, '{UC_guest}'),
+         ('a', 'youtubejs', '4', 'kept', 'yt', 'channel', $1, $2, NULL, '{}'),
+         ('a', 'holodex', '5', 'removed', 'hd', 'old', $1, $2, NULL, '{guest}'),
+         ('a', 'holodex', '6', 'removed', 'hd', 'latest', $1, $1, NULL, '{}'),
+         ('a', 'hololive_official', '7', 'ended', '', 'old', $1, $2, NULL, '{guest}'),
+         ('a', 'hololive_official', '8', 'ended', '', 'latest', $1, $1, $1, '{guest}'),
+         ('a', 'holodex', '9', 'otherEnded', 'hd', 'old', $1, $2, NULL, '{guest}'),
+         ('b', 'youtubejs', '10', 'otherEnded', 'yt', 'latest', $1, $1, $1, '{}')",
+        &[&start, &update],
+    )
+    .await;
+    let streams = fx
+        .store
+        .official_streams(&["removed", "ended", "otherEnded", "kept"].map(str::to_owned))
+        .await
+        .expect("streams");
+    assert_eq!(streams.len(), 1);
+    assert_eq!(
+        streams["kept"],
+        OfficialStream {
+            video_id: "kept".to_owned(),
+            title: "first".to_owned(),
+            starts_at: start,
+            guests: vec!["name".to_owned(), "UC_guest".to_owned()],
+            channel_id: "yt".to_owned(),
+        }
+    );
+}
+
+async fn schedule_rows_read(tx: &Tx<'_>) -> i64 {
+    tx.query_one(
+        &Statement::asset(
+            "SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_xact_user_tables
+             WHERE relid = 'youtube_schedule_items'::regclass",
+        ),
+        &[],
+    )
+    .await
+    .expect("transaction-local schedule reads")
+    .get(0)
+}
+
+#[tokio::test]
+async fn schedule_reads_stay_bounded_with_guest_history_and_many_requested_videos() {
+    let fx = Fixture::new().await;
+    let after = utc("2026-11-10", 0);
+    let before = utc("2026-11-11", 0);
+    let inserted = fx
+        .exec(
+            "INSERT INTO youtube_schedule_items
+             (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, collabo_talent_names)
+             SELECT 'g', provider, 'item' || i, 'video' || i, 'host', 'title',
+                    CASE WHEN i <= 24 THEN $1::timestamptz + interval '1 hour'
+                         ELSE $1::timestamptz - interval '1 day' END,
+                    CASE WHEN provider = 'youtubejs' THEN '{}'::text[] ELSE ARRAY['guest'] END
+             FROM generate_series(1, 512) i
+             CROSS JOIN (VALUES ('hololive_official'), ('holodex'), ('youtubejs')) sources(provider)",
+            &[&after],
+        )
+        .await;
+    let table_rows = i64::try_from(inserted).expect("schedule row count");
+    fx.exec("ANALYZE youtube_schedule_items", &[]).await;
+    for mode in ["force_generic_plan", "force_custom_plan"] {
+        let mut lease = fx.store.lease().await.expect("lease");
+        let tx = lease.transaction_with(read_only()).await.expect("begin");
+        tx.batch_execute(&format!("SET LOCAL plan_cache_mode = {mode}"))
+            .await
+            .expect("plan cache mode");
+        let initial_reads = schedule_rows_read(&tx).await;
+        let mut videos: Vec<String> = tx
+            .query(&OFFICIAL_GUEST_VIDEOS, &[&after, &before])
+            .await
+            .expect("candidates")
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(videos.len(), 24);
+        let candidate_reads = schedule_rows_read(&tx).await;
+        videos.push(videos[0].clone());
+        let streams = tx
+            .query(&OFFICIAL_STREAMS, &[&videos])
+            .await
+            .expect("streams");
+        assert_eq!(streams.len(), videos.len());
+        let candidates = candidate_reads - initial_reads;
+        let details = schedule_rows_read(&tx).await - candidate_reads;
+        assert!(
+            (1..=2 * table_rows).contains(&candidates) && (1..=table_rows).contains(&details),
+            "{mode}: {table_rows} schedule rows, read {candidates} for candidates and {details} for details"
+        );
+    }
 }
 
 #[tokio::test]
