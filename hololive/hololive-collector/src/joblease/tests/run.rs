@@ -102,7 +102,7 @@ async fn cooperative(
     answer
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_callback_result_finishes_the_run_while_renewals_succeed() {
     let lease = Fake::new(Renewal::Renewed);
     let shutdown = CancellationToken::new();
@@ -164,7 +164,7 @@ async fn cleanup_bounds_the_join_and_aborts_a_callback_that_ignores_cancellation
     assert!(!resumed.load(Ordering::SeqCst));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_lost_fence_stops_the_callback_without_releasing() {
     let lease = Fake::new(Renewal::FenceLost);
     let shutdown = CancellationToken::new();
@@ -182,6 +182,8 @@ async fn a_lost_fence_stops_the_callback_without_releasing() {
     })
     .await;
     assert_eq!(buffered.outcome, RunOutcome::CallbackCompleted);
+    assert!(buffered.renew.is_none());
+    assert_eq!(slow.renews.load(Ordering::SeqCst), 1);
     assert_eq!(slow.releases(), []);
 }
 
@@ -307,9 +309,8 @@ async fn a_callback_that_finishes_after_shutdown_is_completed_only_when_the_leas
 async fn a_lost_fence_from_the_callbacks_own_commit_counts_as_completed() {
     let lease = Fake::new(Renewal::FenceLost);
     let shutdown = CancellationToken::new();
-    let result = run(&config(), &lease, &shutdown, |_| async {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        Ok::<(), &str>(())
+    let result = run(&config(), &lease, &shutdown, |token| {
+        cooperative(token, Ok(()))
     })
     .await;
     assert_eq!(result.outcome, RunOutcome::CallbackCompleted);
