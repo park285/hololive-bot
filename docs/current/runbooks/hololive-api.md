@@ -394,7 +394,7 @@ bot/admin/YouTube plane을 한 프로세스에 묶었으므로 평균값보다 �
 
 - **RSS**: `podman stats`의 MEM USAGE가 **650MiB(limit 768m 대비)를 5분 이상 초과** 시 경고. limit(768m)·`pids: 512` 근접 시 OOM/pid-kill 위험 → incident. 2026-11-06 기준 30일 최대 RSS는 308MiB다.
 - **bot webhook p99**: Iris webhook 타임아웃(5s) 기준. **p99가 2s를 지속 초과하면 경고, 5s에 근접하면 reply drop → incident.**
-- **DB pool acquire latency**: plane별 pool 상한이 작아(운영 실행 값 bot 4·admin 3·YouTube 2) contention 민감. **acquire p99 > 50ms 지속 → 경고, > 500ms → pool 고갈 임박(incident).**
+- **DB 연결 획득 시간**은 풀별로 확인합니다. 현재 지표는 성공한 획득의 누적 시간과 횟수만 제공하므로 p99를 계산할 수 없습니다. 5분 평균은 `rate(hololive_db_pool_acquire_duration_seconds_total{service="hololive-api"}[5m]) / rate(hololive_db_pool_acquires_total{service="hololive-api"}[5m])`이며 단위는 초입니다. 획득이 없으면 평균을 보고하지 않습니다. 취소 건수와 풀 포화도도 함께 확인합니다. 별도로 분포를 측정한 경우에만 p99가 50ms를 계속 넘으면 경고로, 500ms를 넘으면 풀 고갈 위험으로 판단합니다.
 - **unit restart**: `systemctl show hololive-api.service -p NRestarts`가 1 이상이거나 journal에 unhealthy 정지·재시작이 남으면 **즉시 incident triage**(정상 운영 중에는 0이어야 함).
 
 ### 관찰 항목
