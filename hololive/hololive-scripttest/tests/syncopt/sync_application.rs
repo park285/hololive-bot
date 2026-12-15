@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime};
 use hololive_scripttest::{Cmd, Harness, exists, fails, path, read, remove, succeeds, symlink};
 
 use super::sync_fixture::{
-    SyncEnv, SyncHost, append_file, backups, commit, glob_prefix, head, overwrite, overwrite_text,
-    podman_chown, put, run, same_file, short_head,
+    SyncEnv, SyncHost, append_file, backups, chmod, commit, glob_prefix, head, overwrite,
+    overwrite_text, podman_chown, put, run, same_file, short_head,
 };
 use super::sync_guards::{RUNTIME_PATHS, unreviewed_runtime_repo, user_write_acl};
 
@@ -90,6 +90,9 @@ impl<'h> PoolWindow<'h> {
 
         let w2 = e.clone_tree(&base, "repo-card");
         put(w2.join("hololive/hololive-api/VERSION"), "card release\n");
+        put(w2.join("Cargo.toml"), "[workspace]\n");
+        put(w2.join("Cargo.lock"), "version = 3\n");
+        put(w2.join("Cargo.lock.bak"), "retained\n");
         commit(h, &w2, "writer-drain");
 
         Self {
@@ -238,6 +241,8 @@ impl PoolWindow<'_> {
             self.source_repo.join("hololive/hololive-api/VERSION"),
             "new release\n",
         );
+        append_file(self.source_repo.join("Cargo.toml"), "resolver = \"3\"\n");
+        overwrite_text(self.source_repo.join("Cargo.lock"), "version = 4\n");
         commit(h, &self.source_repo, "new-release");
 
         self.card_host = host;
@@ -282,7 +287,37 @@ impl PoolWindow<'_> {
             "regular-file modifications",
         );
 
+        self.assert_cargo_rejections(&source_only);
         self.assert_source_only_protected_paths(&source_only);
+    }
+
+    fn assert_cargo_rejections(&self, source_only: &[&str]) {
+        let (e, host) = (&self.e, &self.card_host);
+        let drift = SyncHost(e.clone_tree(&host.0, "host-cargo-drift"));
+        append_file(drift.at("opt/current/Cargo.lock"), "foreign\n");
+        e.rejects(
+            &drift.with(&self.source_repo, source_only),
+            "installed lockfile drift",
+            "content or path mismatch: Cargo.lock",
+        );
+
+        let executable = e.clone_tree(&self.source_repo, "repo-cargo-executable");
+        chmod(executable.join("Cargo.toml"), 0o755);
+        commit(e.h, &executable, "executable-manifest");
+        e.rejects(
+            &host.with(&executable, source_only),
+            "executable workspace manifest",
+            "regular-file modifications",
+        );
+
+        let sibling = e.clone_tree(&self.source_repo, "repo-source-sibling");
+        append_file(sibling.join("Cargo.lock.bak"), "changed\n");
+        commit(e.h, &sibling, "changed-sibling");
+        e.rejects(
+            &host.with(&sibling, source_only),
+            "lockfile backup",
+            "unapproved source-only path: Cargo.lock.bak",
+        );
     }
 
     fn assert_source_only_protected_paths(&self, source_only: &[&str]) {
@@ -437,6 +472,8 @@ impl PoolWindow<'_> {
             "missing source recovery point: {found:?}"
         );
         for rel in [
+            "Cargo.toml",
+            "Cargo.lock",
             "scripts/deploy/sync-opt-current.sh",
             "hololive/hololive-api/VERSION",
         ] {
