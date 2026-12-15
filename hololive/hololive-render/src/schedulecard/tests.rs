@@ -32,7 +32,7 @@ impl Renderer {
         let (w, h) = format.size();
         let total = pages.len();
         let mut c = Canvas::new(w, h, SUPERSAMPLE, &fonts);
-        let assets = super::orbit::PageAssets::new(&c, bg, &view);
+        let assets = super::orbit::PageAssets::new(&c, bg, view);
         let mut out = Vec::with_capacity(total);
         for (i, page) in pages.iter().enumerate() {
             if i > 0 {
@@ -42,7 +42,7 @@ impl Renderer {
                 number: i + 1,
                 pages: total,
             };
-            super::orbit::paint_page(&mut c, &assets, &view, (page, no));
+            super::orbit::paint_page(&mut c, &assets, (page, no));
             out.push(c.downscale(w, h));
         }
         Ok(out)

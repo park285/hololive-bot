@@ -1,3 +1,4 @@
+use crate::schedulecard::theme::Background;
 use std::f64::consts::PI;
 
 use super::layout::{
@@ -10,9 +11,7 @@ use super::shapes::{
 use crate::Photo;
 use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
 use crate::draw::color::{Rgba, hex, rgba};
-use crate::draw::geom::{
-    Affine, Arc, Pt, Rect, Shape, circle, dash, deg, mv, outline, place, pt, rect, xf,
-};
+use crate::draw::geom::{Affine, Arc, Pt, Rect, Shape, circle, dash, deg, mv, place, pt, rect, xf};
 use crate::draw::num::trunc;
 use crate::draw::text::{Face, center, right, tracked, txt};
 
@@ -50,48 +49,54 @@ impl Pal {
 
     pub fn sticker(&self, c: &mut Canvas<'_>, s: &Shape, fill: Rgba) {
         c.shadow(s, drop(0.0, 2.5, 4.0, rgba(0x1E2050, 0.40)));
-        c.fill(&outline(s, 9.0, false), self.white);
+        c.stroke(s, 9.0, self.white);
         c.fill(s, fill);
     }
 }
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    c.fill(&rect(0.0, 0.0, w, h), P.lav);
-    let mut st = Shape::default();
-    let mut x = 0.0;
-    while x < w {
-        st.add(rect(x, 0.0, 20.0, h));
-        x += 40.0;
-    }
-    c.fill(&st, hex(0xD6D9FD));
-    c.glow(
-        pt(w * 0.42, h * 0.55),
-        300.0,
-        Tint {
-            v: 0xFFF7A6,
-            alpha: 0.50,
-        },
-    );
-    c.glow(
-        pt(w * 0.66, h + 40.0),
-        320.0,
-        Tint {
-            v: 0xFFF7A6,
-            alpha: 0.42,
-        },
-    );
-    c.glow(
-        pt(w, 0.0),
-        280.0,
-        Tint {
-            v: 0xFFFFFF,
-            alpha: 0.55,
-        },
-    );
     let (vb, tb) = boxes(c);
+    bg.paint(c, |c| {
+        pinstripes(c, hex(0xD6D9FD));
+        c.glow(
+            pt(w * 0.42, h * 0.55),
+            300.0,
+            Tint {
+                v: 0xFFF7A6,
+                alpha: 0.50,
+            },
+        );
+        c.glow(
+            pt(w * 0.66, h + 40.0),
+            320.0,
+            Tint {
+                v: 0xFFF7A6,
+                alpha: 0.42,
+            },
+        );
+        c.glow(
+            pt(w, 0.0),
+            280.0,
+            Tint {
+                v: 0xFFFFFF,
+                alpha: 0.55,
+            },
+        );
+        c.shadow(&vb.rrect(46.0), drop(0.0, 7.0, 14.0, rgba(0x5C63C8, 0.40)));
+        c.fill(&vb.rrect(46.0), P.peri);
+        c.fill(&vb.inset(4.0).rrect(42.0), P.white);
+        sky(c, vb.inset(9.0));
+    });
     panel(c, vb, v);
     table(c, tb, v);
+}
+
+pub fn pinstripes(c: &mut Canvas<'_>, stripe: Rgba) {
+    c.tile((40.0, 1.0), |tile| {
+        tile.fill(&rect(0.0, 0.0, 20.0, 1.0), stripe);
+        tile.fill(&rect(20.0, 0.0, 20.0, 1.0), P.lav);
+    });
 }
 
 fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
@@ -180,10 +185,6 @@ pub fn sky(c: &mut Canvas<'_>, sky_box: Rect) {
 }
 
 fn panel(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    c.shadow(&vb.rrect(46.0), drop(0.0, 7.0, 14.0, rgba(0x5C63C8, 0.40)));
-    c.fill(&vb.rrect(46.0), P.peri);
-    c.fill(&vb.inset(4.0).rrect(42.0), P.white);
-    sky(c, vb.inset(9.0));
     if c.tall() {
         let r = vb.h / 2.0 - 34.0;
         let pcx = vb.x + 40.0 + r;
@@ -308,12 +309,10 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
     );
     let shown = c.f.clamp(name_t, &v.name, max_w - 18.0);
     let ns = xf(&c.text_mid_shape(name_t, &shown), mv(cx, cy));
-    c.shadow(
-        &outline(&ns, 17.0, false),
-        drop(0.0, 3.0, 5.0, rgba(0x0E1030, 0.5)),
-    );
-    c.fill(&outline(&ns, 17.0, false), P.white);
-    c.fill(&outline(&ns, 9.0, false), P.navy);
+    let outer = c.text_outline(&ns, 17.0);
+    c.outline_shadow(&outer, drop(0.0, 3.0, 5.0, rgba(0x0E1030, 0.5)));
+    c.stamp(&outer, (0.0, 0.0), P.white);
+    c.stamp(&c.text_outline(&ns, 9.0), (0.0, 0.0), P.navy);
     c.fill(&ns, P.yel);
     let per_t = tracked(25.0, Face::Round, 1.4);
     let pw = c.f.width(per_t, &v.period) + 84.0;

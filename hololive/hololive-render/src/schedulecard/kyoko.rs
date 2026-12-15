@@ -1,3 +1,4 @@
+use crate::schedulecard::theme::Background;
 use std::f64::consts::PI;
 
 use super::layout::{
@@ -10,7 +11,7 @@ use crate::Photo;
 use crate::draw::canvas::{Canvas, Linear, Tint, Vignette, drop, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Pt, Rect, Shape, circle, dash, deg, line, outline, place, poly, pt, rect, rot_at, xf,
+    Pt, Rect, Shape, circle, dash, deg, line, place, poly, pt, rect, rot_at, xf,
 };
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, center, left, right, tracked, txt};
@@ -41,18 +42,23 @@ pub const COLORS: Pal = Pal {
 
 const P: &Pal = &COLORS;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
     let b = board_box(c);
-    c.fill(&rect(0.0, 0.0, w, h), hex(0x24252C));
-    let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
-    c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), P.cobalt);
-    let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
-    c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), P.orange);
+    bg.paint(c, |c| {
+        c.fill(&rect(0.0, 0.0, w, h), hex(0x24252C));
+        let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
+        c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), P.cobalt);
+        let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
+        c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), P.orange);
+        if c.tall() {
+            board(c, b);
+        }
+    });
     if !c.tall() {
         side(c, v, h);
+        board(c, b);
     }
-    board(c, b);
     header(c, b, v);
     cells(c, grid(c, b), &v.days);
     let fy = b.bottom() - 23.0;
@@ -632,7 +638,7 @@ fn holder(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>) {
     );
     let blob = xf(&Rect::new(-54.0, -48.0, 108.0, 96.0).rrect(37.0), sm);
     c.shadow(&blob, drop(0.0, 4.0, 6.0, rgba(0x000000, 0.45)));
-    c.fill(&outline(&blob, 10.0, false), P.white);
+    c.stroke(&blob, 10.0, P.white);
     c.fill(&blob, P.yellow);
     c.fill(&xf(&paw_unit(), place(0.0, 6.0, 0.68, 0.0).then(sm)), P.ink);
 }

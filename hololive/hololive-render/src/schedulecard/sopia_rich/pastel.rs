@@ -1,17 +1,17 @@
 use super::{CYAN, P, Style, antenna_pin, signal_bars, table};
 use crate::draw::canvas::{Canvas, Tint, drop};
 use crate::draw::color::{Rgba, hex, rgba};
-use crate::draw::geom::{Arc, Rect, Shape, dash, deg, pt, rect};
+use crate::draw::geom::{Arc, Rect, Shape, dash, deg, pt};
 use crate::draw::text::{Face, tracked};
 use crate::schedulecard::layout::{Pill, pill};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_rocket, pose, puffy_star, sparkle};
-use crate::schedulecard::sopia::{name as sopia_name, porthole, sky};
+use crate::schedulecard::sopia::{name as sopia_name, pinstripes, porthole, sky};
+use crate::schedulecard::theme::Background;
 use std::f64::consts::PI;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    backdrop_a(c);
     let vb = Rect::new(28.0, 28.0, w - 56.0, 294.0);
     let tb = Rect::new(
         28.0,
@@ -19,7 +19,10 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
         w - 56.0,
         h - 26.0 - vb.bottom() - 20.0,
     );
-    header_frame_a(c, vb);
+    bg.paint(c, |c| {
+        backdrop_a(c);
+        header_frame_a(c, vb);
+    });
     header_content_a(c, v, vb);
     table(c, tb, v, &style_a());
 }
@@ -55,14 +58,7 @@ fn style_a() -> Style {
 
 fn backdrop_a(c: &mut Canvas<'_>) {
     let (w, h) = (c.w, c.h);
-    c.fill(&rect(0.0, 0.0, w, h), P.lav);
-    let mut st = Shape::default();
-    let mut x = 0.0;
-    while x < w {
-        st.add(rect(x, 0.0, 20.0, h));
-        x += 40.0;
-    }
-    c.fill(&st, hex(0xD8DBFD));
+    pinstripes(c, hex(0xD8DBFD));
     c.glow(
         pt(w * 0.35, h * 0.55),
         340.0,

@@ -508,7 +508,12 @@ pub fn fold_days(days: &[Day], limit: usize) -> Vec<Day> {
 }
 
 pub fn fit_folded<T>(days: &[Day], mut try_fit: impl FnMut(&[Day]) -> (T, bool)) -> (T, Vec<Day>) {
-    let mut limit = MAX_SLOTS_PER_DAY;
+    let mut limit = days
+        .iter()
+        .map(|day| day.slots.len())
+        .max()
+        .unwrap_or(1)
+        .clamp(1, MAX_SLOTS_PER_DAY);
     loop {
         let folded = fold_days(days, limit);
         let (r, ok) = try_fit(&folded);

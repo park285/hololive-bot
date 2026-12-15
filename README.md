@@ -112,6 +112,15 @@ DB 기준선은 epoch-3입니다. 기존 epoch-2 DB는 372 head의 233개 파일
 RUST_GATE_PACKAGES="hololive-dbtest hololive-api" bash scripts/ci/rust-gate.sh
 ```
 
+[달력과 일정표 렌더링](docs/current/services/hololive-api.md#달력과-일정표-렌더링)은 아래 명령으로 측정합니다. 두 번째 명령처럼 사례 이름을 지정할 수도 있습니다.
+
+```bash
+cargo bench --locked -p hololive-render --bench render
+cargo bench --locked -p hololive-render --bench render -- prism-bday sopia-3x4 orbit-overflow
+```
+
+CSV에는 사례별 페이지 수, JPEG 바이트 합계, 첫 호출 시간과 이어지는 5회 측정의 중앙값이 마이크로초 단위로 나옵니다. 같은 프로세스에서 렌더러를 재사용하므로 앞선 사례와 글꼴이나 배경 캐시를 공유할 수 있습니다. 특정 사례를 처음부터 측정할 때는 그 이름만 지정합니다. API 대기열, 네트워크와 완성 이미지 캐시는 측정 범위에서 제외합니다.
+
 `./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트와 Rust 워크스페이스 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`hololive/hololive-scripttest`)은 `local-ci.sh`에서 제품 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 시험 병렬도는 4로 제한합니다. 스택 훅이 호출하는 `scripts/ci/pre-push-gate.sh`는 기본적으로 변경 경로에 따라 주석 스캔, Rust 서식, Quadlet 생성을 검사합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 로컬 통합 검사와 함께 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)도 실행합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
 
 ---

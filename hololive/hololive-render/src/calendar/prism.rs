@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::sync::OnceLock;
 
 use super::gfx::{rounded_tri, sparkle};
 use super::layout::{Board, GRID_CELL_GAP, GRID_CELL_W, GRID_PAD_X, MonthGrid, multi_days};
@@ -8,7 +9,7 @@ use super::{prism_grid, prism_index};
 use crate::draw::canvas::{Canvas, Linear, Tint, stop};
 use crate::draw::color::{Rgba, hex, mix, rgba};
 use crate::draw::geom::{Arc, Rect, Shape, deg, mv, place, pt, rect, xf};
-use crate::draw::image::Image;
+use crate::draw::image::{Backdrop, Image};
 use crate::draw::num::{float, int};
 use crate::draw::resample::approx_bilinear;
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -210,7 +211,7 @@ pub struct Prism<'a, 'p> {
     pub by_day: &'a ByDay<'a, 'p>,
 }
 
-pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>) {
+pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, sky: &OnceLock<Backdrop>) {
     let by_day = group_by_day(&spec.entries);
     let th = look(spec.is_bday);
     let cal = MonthGrid::new(spec.year, spec.month);
@@ -221,7 +222,15 @@ pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>) {
         th: &th,
         by_day: &by_day,
     };
-    backdrop(c, &th);
+    let mut painted = false;
+    let cached = sky.get_or_init(|| {
+        backdrop(c, &th);
+        painted = true;
+        Backdrop::capture(&c.img)
+    });
+    if !painted {
+        cached.paint(&mut c.img);
+    }
     header(c, &px);
     weekdays(c, &px);
     let grid_bottom = prism_grid::month_grid(c, &px);

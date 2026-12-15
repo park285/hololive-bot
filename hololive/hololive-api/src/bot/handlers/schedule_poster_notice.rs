@@ -188,7 +188,7 @@ where
                 member: delivery.member,
                 schedule: &delivery.loaded.schedule,
                 template: delivery.loaded.template,
-                changed_posts: &delivery.loaded.changed_posts,
+                notice_posts: Some(&delivery.loaded.changed_posts),
                 variant_seed: u64::try_from(delivery.notice.id).ok(),
             },
             deadline,

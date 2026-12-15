@@ -7,10 +7,11 @@ use crate::Photo;
 use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Affine, Pt, Rect, Shape, circle, dash, deg, mv, outline, place, poly, pt, rect, xf,
+    Affine, Pt, Rect, Shape, circle, dash, deg, mv, place, poly, pt, rect, xf,
 };
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, Txt, right, tracked, txt};
+use crate::schedulecard::theme::Background;
 
 pub struct Pal {
     pub navy: Rgba,
@@ -36,23 +37,25 @@ pub const COLORS: Pal = Pal {
 
 const P: &Pal = &COLORS;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    let stops = [stop(0.0, hex(0xA9EEF8)), stop(1.0, hex(0x6ED3EE))];
-    c.fill_linear(
-        &rect(0.0, 0.0, w, h),
-        &Linear {
-            from: pt(0.0, 0.0),
-            to: pt(0.0, h),
-            stops: &stops,
-        },
-    );
-    checker(c, Rect::new(0.0, 0.0, w, h), 50.0, rgba(0xFFFFFF, 0.15));
-    c.clip(&rect(0.0, 0.0, w, 30.0), 1.0, |l| {
-        l.fill(&rect(0.0, 0.0, w, 30.0), hex(0x86E2DA));
-        checker(l, Rect::new(0.0, 0.0, w, 30.0), 15.0, rgba(0xFFFFFF, 0.55));
+    bg.paint(c, |c| {
+        let stops = [stop(0.0, hex(0xA9EEF8)), stop(1.0, hex(0x6ED3EE))];
+        c.fill_linear(
+            &rect(0.0, 0.0, w, h),
+            &Linear {
+                from: pt(0.0, 0.0),
+                to: pt(0.0, h),
+                stops: &stops,
+            },
+        );
+        checker(c, Rect::new(0.0, 0.0, w, h), 50.0, rgba(0xFFFFFF, 0.15));
+        c.clip(&rect(0.0, 0.0, w, 30.0), 1.0, |l| {
+            l.fill(&rect(0.0, 0.0, w, 30.0), hex(0x86E2DA));
+            checker(l, Rect::new(0.0, 0.0, w, 30.0), 15.0, rgba(0xFFFFFF, 0.55));
+        });
+        c.fill(&rect(0.0, 30.0, w, 3.0), rgba(0x1B3D92, 0.20));
     });
-    c.fill(&rect(0.0, 30.0, w, 3.0), rgba(0x1B3D92, 0.20));
     let (vb, tb) = boxes(c);
     if c.tall() {
         band(c, vb, v);
@@ -116,7 +119,7 @@ fn band(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
         (pcx - r - 34.0, vb.bottom() - 30.0, 10.0),
     ] {
         let sp = sparkle(x, y, r);
-        c.fill(&outline(&sp, 4.0, false), P.white);
+        c.stroke(&sp, 4.0, P.white);
         c.fill(&sp, P.pink);
     }
 }
@@ -152,7 +155,7 @@ pub fn window(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
         3.5,
     );
     let sp = sparkle(cx + r * 0.94, cy - r * 0.80, r * 0.09);
-    c.fill(&outline(&sp, 4.0, false), P.white);
+    c.stroke(&sp, 4.0, P.white);
     c.fill(&sp, P.pink);
 }
 
@@ -169,9 +172,9 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
         &c.text_mid_shape(name_t, &shown),
         place(cx, cy, 1.0, deg(TILT)),
     );
-    let no = outline(&ns, (name_t.size * 0.25).max(13.0), false);
-    c.fill(&xf(&no, mv(5.0, 6.0)), P.cyan_d);
-    c.fill(&no, P.navy);
+    let no = c.text_outline(&ns, (name_t.size * 0.25).max(13.0));
+    c.stamp(&no, (5.0, 6.0), P.cyan_d);
+    c.stamp(&no, (0.0, 0.0), P.navy);
     c.fill(&ns, P.white);
     let per_t = tracked(26.0, Face::XBold, 0.8);
     let pw = c.f.width(per_t, &v.period) + 50.0;
@@ -478,7 +481,7 @@ pub fn plate(c: &mut Canvas<'_>, at: Rect, d: &Day) {
         &c.text_mid_shape(num_t, &d.date.day().to_string()),
         mv(cx - w * 0.13, cy - 1.0),
     );
-    c.fill(&outline(&num, 7.0, false), P.navy);
+    c.stroke(&num, 7.0, P.navy);
     c.fill(&num, P.white);
     let ts = h * 0.40;
     let tm = place(cx + w * 0.27, cy + h * 0.14, 1.0, deg(8.0));

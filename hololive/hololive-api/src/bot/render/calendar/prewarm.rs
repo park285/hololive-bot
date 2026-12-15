@@ -6,6 +6,7 @@ use tokio::time::Instant;
 
 use super::{Calendar, CalendarError, CalendarKey, CalendarMonth, Inner, Plan, plan_pages, valid};
 use crate::bot::render::PrewarmError;
+use crate::bot::render::draw::{Demand, Priority};
 use crate::bot::render::metrics::Path;
 use crate::bot::render::shared::Kept;
 
@@ -97,7 +98,10 @@ impl Inner {
             return Ok(0);
         }
         let (urls, truncated) = super::unique_photo_urls(&first.plan.entries, super::MAX_FETCHES);
-        let fetched = Arc::new(self.photos.fetch(&urls, truncated).await);
+        let loader = self
+            .photos
+            .on(&self.draw.executor, &Demand::new(Priority::Prewarm));
+        let fetched = Arc::new(loader.fetch(&urls, truncated).await);
         if !fetched.policy.disk || !fetched.policy.memory {
             return Ok(0);
         }

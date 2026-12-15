@@ -8,12 +8,12 @@ use crate::schedulecard::shapes::{
     BellInks, EnvelopeStyle, bookmark_ribbon, dots, draw_bell, draw_envelope, draw_leaf_sprig,
     goat_postmark, goat_silhouette, heart, pose,
 };
+use crate::schedulecard::theme::Background;
 use crate::schedulecard::tsuzuri::{COLORS, Pal, name as tsuzuri_name, page_rings, stamp};
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let p = &COLORS;
     let (w, h, px) = (c.w, c.h, PAGE_X);
-    diary(c, p);
     let vb = Rect::new(px + 62.0, 40.0, w - px - 62.0 - 44.0, 286.0);
     let tb = Rect::new(
         vb.x,
@@ -21,12 +21,15 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
         vb.w,
         h - 38.0 - vb.bottom() - 14.0,
     );
-    let y = vb.bottom() + 2.0;
-    c.stroke_butt(
-        &dash(&line(&[vb.x, y, vb.right(), y]), 7.0, 7.0),
-        2.0,
-        p.line,
-    );
+    bg.paint(c, |c| {
+        diary(c, p);
+        let y = vb.bottom() + 2.0;
+        c.stroke_butt(
+            &dash(&line(&[vb.x, y, vb.right(), y]), 7.0, 7.0),
+            2.0,
+            p.line,
+        );
+    });
     header_a(c, p, v, vb);
     table(c, tb, v, &style_a(p));
 }

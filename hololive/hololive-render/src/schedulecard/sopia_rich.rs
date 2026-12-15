@@ -10,7 +10,7 @@ use super::smartrows::{Cell, Spec, fit_rows};
 use super::sopia::{BADGE_R, COLORS, Pal};
 use crate::draw::canvas::{Canvas, Linear, drop, stop};
 use crate::draw::color::{Rgba, hex, rgba};
-use crate::draw::geom::{Arc, Pt, Rect, Shape, circle, dash, deg, line, outline, place, pt, xf};
+use crate::draw::geom::{Arc, Pt, Rect, Shape, circle, dash, deg, line, place, pt, xf};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
 use std::f64::consts::PI;
 
@@ -54,7 +54,7 @@ fn signal_bars(c: &mut Canvas<'_>, at: Pt, pw: f64, inks: (Rgba, Rgba)) {
             let bh = 26.0 - f64::from(k) * 4.5;
             let bar = Rect::new(bx - 3.6, at.y - bh / 2.0, 7.2, bh).rrect(3.6);
             if outline_col.a > 0 {
-                c.fill(&outline(&bar, 3.2, false), outline_col);
+                c.stroke(&bar, 3.2, outline_col);
             }
             c.fill(&bar, bar_col);
         }
@@ -115,7 +115,7 @@ fn hex_patch(c: &mut Canvas<'_>, at: Pt, r: f64, d: &Day) {
         0 => (hex(0xC2285B), hex(0xFF7AC6), WHITE, WHITE),
         _ => (hex(0x2843C8), hex(0xFFE840), hex(0x162270), hex(0x162270)),
     };
-    c.fill(&outline(&outer_s, 4.5, false), WHITE);
+    c.stroke(&outer_s, 4.5, WHITE);
     c.fill(&outer_s, outer);
     c.fill(&inner_s, fill);
     c.text_mid(
@@ -339,7 +339,7 @@ fn off_row(c: &mut Canvas<'_>, st: &Style, dk: (&Day, f64), at: (Rect, f64, f64)
         st.sep,
     );
     let mc = crescent(start_x + 14.0, cy, 14.5, deg(-18.0));
-    c.fill(&outline(&mc, 3.4, false), WHITE);
+    c.stroke(&mc, 3.4, WHITE);
     c.fill(&mc, YELLOW);
     c.stroke(&mc, 1.3, hex(0x5F67D6));
     c.fill(&sparkle(start_x + 33.0, cy - 11.0, 6.5), CYAN);
@@ -445,7 +445,7 @@ fn footer(c: &mut Canvas<'_>, st: &Style, t: Rect, updated: &str) {
     };
     draw_saturn(c, pose(t.x + 36.0, fy - 1.0, 14.0, deg(-16.0)), sat);
     let sp = puffy_star(pt(t.x + 76.0, fy), (9.5, 4.8), deg(10.0));
-    c.fill(&outline(&sp, 4.5, false), WHITE);
+    c.stroke(&sp, 4.5, WHITE);
     c.fill(&sp, YELLOW);
     let wm = if st.dark {
         rgba(0x5CEAD8, 0.65)

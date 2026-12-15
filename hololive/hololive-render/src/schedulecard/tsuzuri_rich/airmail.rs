@@ -7,12 +7,12 @@ use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{
     BellInks, EnvelopeStyle, draw_bell, draw_envelope, goat_postmark, heart, pose, scallop,
 };
+use crate::schedulecard::theme::Background;
 use crate::schedulecard::tsuzuri::{COLORS, Pal, stamp};
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let p = &COLORS;
     let board = Rect::new(22.0, 22.0, c.w - 44.0, c.h - 44.0);
-    envelope_board(c, board);
     let vb = Rect::new(board.x + 24.0, board.y + 20.0, board.w - 48.0, 266.0);
     let tb = Rect::new(
         board.x + 24.0,
@@ -20,11 +20,14 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
         board.w - 48.0,
         board.bottom() - 18.0 - vb.bottom() - 30.0,
     );
-    let seal_y = board.y + 280.0;
-    let seal = scallop(pt(board.cx(), seal_y), 21.0, 2.2, 14);
-    c.shadow(&seal, drop(0.0, 3.0, 5.0, rgba(0x8A2D3B, 0.30)));
-    c.fill(&seal, POST_RED);
-    c.fill(&heart(board.cx(), seal_y, 8.2), hex(0xFFFFFF));
+    bg.paint(c, |c| {
+        envelope_board(c, board);
+        let seal_y = board.y + 280.0;
+        let seal = scallop(pt(board.cx(), seal_y), 21.0, 2.2, 14);
+        c.shadow(&seal, drop(0.0, 3.0, 5.0, rgba(0x8A2D3B, 0.30)));
+        c.fill(&seal, POST_RED);
+        c.fill(&heart(board.cx(), seal_y, 8.2), hex(0xFFFFFF));
+    });
     header_b(c, p, v, vb);
     table(c, tb, v, &style_b(p));
 }
@@ -69,7 +72,7 @@ const fn style_b(p: &Pal) -> Style {
 
 fn envelope_board(c: &mut Canvas<'_>, board: Rect) {
     let h = c.h;
-    stripes(c);
+    c.tile((56.0, 56.0), stripes);
     let br = board.rrect(22.0);
     c.shadow(&br, drop(0.0, 5.0, 14.0, rgba(0x3B1D24, 0.25)));
     c.fill(&br, hex(0xFFFBF7));
@@ -106,11 +109,13 @@ fn envelope_board(c: &mut Canvas<'_>, board: Rect) {
 }
 
 fn stripes(c: &mut Canvas<'_>) {
-    let (w, h) = (c.w, c.h);
-    c.fill(&rect(0.0, 0.0, w, h), hex(0xFFFBF6));
-    c.clip(&rect(0.0, 0.0, w, h), 0.94, |l| {
-        let mut d = -h;
-        while d < w + h {
+    let h = 56.0;
+    let phase = -(c.h % h);
+    let square = rect(0.0, 0.0, h, h);
+    c.fill(&square, hex(0xFFFBF6));
+    c.clip(&square, 0.94, |l| {
+        let mut d = phase;
+        while d < 2.0 * h {
             l.fill(
                 &poly(&[d, 0.0, d + 20.0, 0.0, d - h + 20.0, h, d - h, h]),
                 POST_RED,

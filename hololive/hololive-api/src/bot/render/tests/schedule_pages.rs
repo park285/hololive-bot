@@ -10,6 +10,7 @@ use super::support::{
     FakeSchedule, KYOKO_CHANNEL, PNG_SIGNATURE, PhotoServer, Reply, Rig, always, card_schedule,
     extracted_page, kyoko_member, photos, png_page, schedule_member, template_pages, unique_poster,
 };
+use crate::bot::render::draw::RenderExecutor;
 use crate::bot::render::record::{SHARED_MAX_BYTES, encode};
 use crate::bot::render::schedule::{Design, FORMAT, ScheduleError, ScheduleKey, validate_album};
 use crate::bot::render::variant::IndexFn;
@@ -52,7 +53,9 @@ async fn each_template_is_cached_as_one_bundle() {
 #[tokio::test]
 async fn only_matching_templates_are_coalesced() {
     let (fake, open) = FakeSchedule::gated(by_template);
-    let renderer = Rig::new(photos()).schedule(fake.clone(), 4);
+    let mut rig = Rig::new(photos());
+    rig.executor = RenderExecutor::new(2);
+    let renderer = rig.schedule(fake.clone(), 4);
     let requests = [Template::Classic, Template::Classic, Template::Orbit];
     let tasks: Vec<_> = requests
         .iter()
@@ -65,8 +68,9 @@ async fn only_matching_templates_are_coalesced() {
             })
         })
         .collect();
-    until(|| fake.calls() == 1).await;
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    tokio::time::timeout(Duration::from_secs(5), until(|| fake.calls() == 2))
+        .await
+        .expect("both templates started while the first draw was blocked");
     open.send(()).expect("open");
     for (task, template) in tasks.into_iter().zip(requests) {
         assert_eq!(

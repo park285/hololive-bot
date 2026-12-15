@@ -13,7 +13,7 @@ use hololive_shared::valkey::Valkey;
 use tokio::time::Instant;
 
 use super::cache::{CacheStats, ImageCache, Limits};
-use super::draw::{ScheduleDraw, Serialized};
+use super::draw::{Drawing, Priority, RenderExecutor, ScheduleDraw};
 use super::generation::Generations;
 use super::metrics::{CacheName, Metrics};
 use super::photos::Photos;
@@ -78,8 +78,7 @@ pub(super) struct Inner {
     shared: SharedCache,
     variants: VariantPicker<&'static str>,
     photos: Photos,
-    draw: Arc<dyn ScheduleDraw>,
-    serial: Serialized,
+    draw: Drawing<dyn ScheduleDraw, String>,
     metrics: Arc<Metrics>,
 }
 
@@ -90,9 +89,21 @@ pub struct Schedule {
 
 impl Schedule {
     pub fn new(config: ScheduleConfig) -> Result<Self, schedulecard::FontError> {
+        Self::with_executor(config, RenderExecutor::for_host())
+    }
+
+    pub(in crate::bot) fn with_executor(
+        config: ScheduleConfig,
+        executor: RenderExecutor,
+    ) -> Result<Self, schedulecard::FontError> {
         Ok(Self::with_draw(
             config,
-            Arc::new(schedulecard::Renderer::new()?),
+            Drawing::new(
+                Arc::new(
+                    schedulecard::Renderer::new()?.with_page_dispatch(executor.page_dispatch()),
+                ),
+                executor,
+            ),
             random_index,
             Limits {
                 entries: CACHE_LIMITS.0,
@@ -103,7 +114,7 @@ impl Schedule {
 
     pub(super) fn with_draw(
         config: ScheduleConfig,
-        draw: Arc<dyn ScheduleDraw>,
+        draw: Drawing<dyn ScheduleDraw, String>,
         index: IndexFn,
         limits: Limits,
     ) -> Self {
@@ -118,7 +129,6 @@ impl Schedule {
                 variants: VariantPicker::new(index),
                 photos: config.photos,
                 draw,
-                serial: Serialized::new(schedulecard::MAX_CONCURRENT_RENDERS),
                 metrics,
             }),
         }
@@ -145,7 +155,23 @@ impl Schedule {
     }
 
     pub async fn render(&self, request: ScheduleRequest<'_>) -> Result<Vec<Bytes>, ScheduleError> {
-        self.inner.render(request, Vec::new()).await
+        self.inner
+            .render(request, Vec::new(), Priority::Request)
+            .await
+    }
+
+    pub(in crate::bot) async fn render_notice(
+        &self,
+        request: ScheduleRequest<'_>,
+        post_ids: &[i64],
+    ) -> Result<Vec<Bytes>, ScheduleError> {
+        if post_ids.is_empty() {
+            self.inner
+                .render(request, Vec::new(), Priority::Notice)
+                .await
+        } else {
+            self.render_changes(request, post_ids).await
+        }
     }
 
     pub async fn render_changes(
@@ -158,7 +184,7 @@ impl Schedule {
         }
         let mut sorted = post_ids.to_vec();
         sorted.sort_unstable();
-        self.inner.render(request, sorted).await
+        self.inner.render(request, sorted, Priority::Notice).await
     }
 }
 
@@ -167,6 +193,7 @@ impl Inner {
         self: &Arc<Self>,
         request: ScheduleRequest<'_>,
         highlight: Vec<i64>,
+        priority: Priority,
     ) -> Result<Vec<Bytes>, ScheduleError> {
         let member = request.member;
         let pool = schedulecard::variants(&member.channel_id, self.format, request.template);
@@ -197,7 +224,7 @@ impl Inner {
             schedule: request.schedule.clone(),
             highlight,
             prefetched: None,
-            prewarm: false,
+            priority,
         };
         let (pages, _) = self.flight(job, request.deadline).await?;
         Ok(pages)

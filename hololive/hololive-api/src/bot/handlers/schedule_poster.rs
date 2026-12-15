@@ -32,7 +32,7 @@ pub(super) struct RenderTarget<'a> {
     pub member: &'a Member,
     pub schedule: &'a PublishedSchedule,
     pub template: Template,
-    pub changed_posts: &'a [i64],
+    pub notice_posts: Option<&'a [i64]>,
     pub variant_seed: Option<u64>,
 }
 
@@ -108,7 +108,7 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
                 member: &item.member,
                 schedule: &item.schedule,
                 template: item.template,
-                changed_posts: &[],
+                notice_posts: None,
                 variant_seed: None,
             };
             replies.push(render_schedule_reply(&self.cards, target, None).await?);
@@ -167,11 +167,11 @@ pub(super) async fn render_schedule_reply<C: ScheduleCardRenderer>(
     };
     let result = match deadline {
         Some(until) => {
-            tokio::time::timeout_at(until, run_card_render(cards, request, target.changed_posts))
+            tokio::time::timeout_at(until, run_card_render(cards, request, target.notice_posts))
                 .await
                 .unwrap_or(Err(crate::bot::render::ScheduleError::Timeout))
         }
-        None => run_card_render(cards, request, target.changed_posts).await,
+        None => run_card_render(cards, request, target.notice_posts).await,
     };
     match result {
         Ok(pages) => Ok(ScheduleReply::Images(pages)),
@@ -199,12 +199,11 @@ pub(super) async fn render_schedule_reply<C: ScheduleCardRenderer>(
 async fn run_card_render<C: ScheduleCardRenderer>(
     cards: &C,
     request: ScheduleRequest<'_>,
-    changed_posts: &[i64],
+    notice_posts: Option<&[i64]>,
 ) -> Result<Vec<Bytes>, crate::bot::render::ScheduleError> {
-    if changed_posts.is_empty() {
-        cards.render_schedule(request).await
-    } else {
-        cards.render_changes(request, changed_posts).await
+    match notice_posts {
+        Some(posts) => cards.render_notice(request, posts).await,
+        None => cards.render_schedule(request).await,
     }
 }
 

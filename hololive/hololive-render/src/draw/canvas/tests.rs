@@ -1,0 +1,91 @@
+use std::sync::Arc;
+
+use super::{Canvas, IRect, Image, drop, hex, mv, outline, xf};
+use crate::draw::color::rgba;
+use crate::draw::geom::{Shape, circle, rect};
+use crate::draw::text::{Fallback, FontSet, Fonts};
+
+#[test]
+fn repeating_tile_preserves_a_clipped_origin_and_partial_rows() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::ScheduleCard);
+    let mut c = Canvas::new(20, 20, 2.0, &fonts);
+    c.img = Image::new(IRect::new(-3, 5, 16, 18));
+    c.tile((3.0, 2.0), |tile| {
+        assert_eq!(tile.img.rect, IRect::new(-3, 5, 3, 9));
+        for (i, px) in tile.img.pix.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *px = [u8::try_from(i).expect("tile index"), 0, 0, 255];
+        }
+    });
+    for (i, px) in c.img.pix.as_chunks::<4>().0.iter().enumerate() {
+        let expected = (i / 19 % 4) * 6 + i % 19 % 6;
+        assert_eq!(usize::from(px[0]), expected);
+    }
+}
+
+fn concentric(x: f64, y: f64, radius: f64) -> Shape {
+    let mut curves = circle(x, y, radius);
+    curves.subs.extend(circle(x, y, radius * 0.8).subs);
+    curves
+}
+
+#[test]
+fn curved_strokes_share_coverage_across_colors_but_respect_width_and_scale() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::ScheduleCard);
+    let mut cached = Canvas::new(64, 64, 2.0, &fonts);
+    let mut direct = Canvas::new(64, 64, 2.0, &fonts);
+    let shape = concentric(21.5, 22.25, 15.75);
+    let mask = cached.stroke_mask(&shape, 2.0).expect("curve");
+    for color in [hex(0x0000_CAFE), rgba(0x0099_5577, 0.4)] {
+        cached.stroke(&shape, 2.0, color);
+        direct.fill(&outline(&shape, 2.0, false), color);
+        assert_eq!(cached.img, direct.img);
+    }
+    let hit = direct.stroke_mask(&shape, 2.0).expect("same curve");
+    assert!(Arc::ptr_eq(&mask, &hit));
+    let wide = direct.stroke_mask(&shape, 3.0).expect("wider curve");
+    assert!(!Arc::ptr_eq(&mask, &wide));
+    let small = Canvas::new(64, 64, 1.0, &fonts);
+    let scaled = small.stroke_mask(&shape, 2.0).expect("smaller scale");
+    assert!(!Arc::ptr_eq(&mask, &scaled));
+}
+
+#[test]
+fn clipped_simple_and_large_strokes_skip_the_cache() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::ScheduleCard);
+    let cached = Canvas::new(64, 64, 2.0, &fonts);
+    assert!(
+        cached
+            .stroke_mask(&concentric(5.0, 5.0, 16.0), 2.0)
+            .is_none()
+    );
+    assert!(cached.stroke_mask(&rect(1.0, 1.0, 8.0, 8.0), 1.0).is_none());
+    let big = Canvas::new(700, 700, 1.0, &fonts);
+    assert!(
+        big.stroke_mask(&concentric(350.0, 350.0, 300.0), 1.0)
+            .is_none()
+    );
+}
+
+#[test]
+fn translated_outline_is_clipped_at_the_destination_and_reused_by_shape() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::ScheduleCard);
+    let mut cached = Canvas::new(24, 24, 2.0, &fonts);
+    let mut direct = Canvas::new(24, 24, 2.0, &fonts);
+    let shape = rect(-4.0, 3.0, 19.0, 16.0);
+    let mask = cached.text_outline(&shape, 2.0);
+    assert!(Arc::ptr_eq(&mask, &direct.text_outline(&shape, 2.0)));
+    assert!(!Arc::ptr_eq(&mask, &direct.text_outline(&shape, 3.0)));
+    let shifted = xf(&shape, mv(8.0, 1.0));
+    assert!(!Arc::ptr_eq(&mask, &direct.text_outline(&shifted, 2.0)));
+    let d = drop(8.0, 1.0, 1.0, rgba(0x0033_55EE, 0.4));
+    cached.outline_shadow(&mask, d);
+    direct.shadow(&outline(&shape, 2.0, false), d);
+    assert_eq!(cached.img, direct.img);
+    cached.stamp(&mask, (8.0, 1.0), hex(0x0000_CAFE));
+    direct.stroke(&shifted, 2.0, hex(0x0000_CAFE));
+    assert_eq!(cached.img, direct.img);
+}

@@ -4,15 +4,22 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::support::{PhotoServer, Reply, always, photos, resolving_photos, uncompressed_png};
-use crate::bot::render::photos::{CachePolicy, FetchError, MAX_FETCHES, Photos};
+use crate::bot::render::draw::{Demand, Priority, RenderExecutor};
+use crate::bot::render::photos::{CachePolicy, FetchError, MAX_FETCHES, PhotoLoader, Photos};
 use hololive_render::decode::MAX_ENCODED_BYTES;
 
 const AVATAR: &str = "/avatar=s88-c";
 
+fn loader(photos: &Photos) -> PhotoLoader {
+    photos.on(&RenderExecutor::new(1), &Demand::new(Priority::Request))
+}
+
 #[tokio::test]
 async fn fetch_requests_the_high_resolution_thumbnail() {
     let server = PhotoServer::start(always(Reply::Png)).await;
-    let photo = server.photos().fetch_one(&server.url(AVATAR)).await;
+    let photo = loader(&server.photos())
+        .fetch_one(&server.url(AVATAR))
+        .await;
     assert!(photo.is_ok());
     assert_eq!(
         server.traffic.paths(),
@@ -28,7 +35,9 @@ async fn fetch_requests_the_high_resolution_thumbnail() {
 async fn wrong_content_type_is_rejected_after_one_request() {
     let server =
         PhotoServer::start(always(Reply::Body("text/plain", b"not an image".to_vec()))).await;
-    let photo = server.photos().fetch_one(&server.url(AVATAR)).await;
+    let photo = loader(&server.photos())
+        .fetch_one(&server.url(AVATAR))
+        .await;
     assert!(matches!(photo, Err(FetchError::ContentType(_))));
     assert_eq!(server.traffic.requests(), 1);
 }
@@ -37,11 +46,15 @@ async fn wrong_content_type_is_rejected_after_one_request() {
 async fn oversized_bodies_and_failed_statuses_are_rejected() {
     let body = vec![b'x'; MAX_ENCODED_BYTES + 1];
     let server = PhotoServer::start(always(Reply::Body("image/png", body))).await;
-    let photo = server.photos().fetch_one(&server.url(AVATAR)).await;
+    let photo = loader(&server.photos())
+        .fetch_one(&server.url(AVATAR))
+        .await;
     assert!(matches!(photo, Err(FetchError::TooLarge)));
 
     let missing = PhotoServer::start(always(Reply::Status(404))).await;
-    let photo = missing.photos().fetch_one(&missing.url(AVATAR)).await;
+    let photo = loader(&missing.photos())
+        .fetch_one(&missing.url(AVATAR))
+        .await;
     assert!(matches!(photo, Err(FetchError::Status(404))));
 }
 
@@ -54,7 +67,9 @@ async fn a_third_redirect_is_not_followed() {
         _ => Reply::Png,
     });
     let server = PhotoServer::start(route).await;
-    let photo = server.photos().fetch_one(&server.url(AVATAR)).await;
+    let photo = loader(&server.photos())
+        .fetch_one(&server.url(AVATAR))
+        .await;
     assert!(matches!(photo, Err(FetchError::Request(_))));
     assert_eq!(
         server.traffic.paths(),
@@ -74,7 +89,7 @@ async fn the_production_client_blocks_unsafe_urls_before_any_request() {
         "https://user@yt3.googleusercontent.com/avatar=s88-c",
         "https://example.com/avatar=s88-c",
     ] {
-        let photo = photos.fetch_one(url).await;
+        let photo = loader(&photos).fetch_one(url).await;
         assert!(matches!(photo, Err(FetchError::Url(_))), "{url}");
     }
 }
@@ -85,7 +100,7 @@ async fn photos_download_concurrently_within_the_worker_limit() {
     let urls: Vec<String> = (0..MAX_FETCHES)
         .map(|i| server.url(&format!("/avatar-{i}=s88-c")))
         .collect();
-    let fetched = server.photos().fetch(&urls, false).await;
+    let fetched = loader(&server.photos()).fetch(&urls, false).await;
     assert_eq!(fetched.photos.len(), MAX_FETCHES);
     assert_eq!(server.traffic.max_in_flight.load(Ordering::SeqCst), 4);
     assert_eq!(fetched.policy, CachePolicy::CACHEABLE);
@@ -94,7 +109,9 @@ async fn photos_download_concurrently_within_the_worker_limit() {
 #[tokio::test]
 async fn a_truncated_photo_set_is_not_cacheable() {
     let server = PhotoServer::start(always(Reply::Png)).await;
-    let fetched = server.photos().fetch(&[server.url(AVATAR)], true).await;
+    let fetched = loader(&server.photos())
+        .fetch(&[server.url(AVATAR)], true)
+        .await;
     assert_eq!(fetched.photos.len(), 1);
     assert_eq!(fetched.policy, CachePolicy::UNCACHEABLE);
 }
@@ -110,7 +127,7 @@ async fn an_ordinary_failure_keeps_the_result_out_of_the_shared_cache_only() {
     });
     let server = PhotoServer::start(route).await;
     let urls = [server.url(AVATAR), server.url("/bad=s88")];
-    let fetched = server.photos().fetch(&urls, false).await;
+    let fetched = loader(&server.photos()).fetch(&urls, false).await;
     assert_eq!(fetched.photos.len(), 1);
     assert_eq!(fetched.policy, CachePolicy::CACHEABLE.without_disk());
 }
@@ -127,7 +144,9 @@ async fn budget_expiry_keeps_finished_photos_but_makes_the_result_uncacheable() 
     let server = PhotoServer::start(route).await;
     let photos = server.photos().with_budget(Duration::from_millis(500));
     let (first, second) = (server.url("/first=s88-c"), server.url("/second=s88-c"));
-    let fetched = photos.fetch(&[first.clone(), second.clone()], false).await;
+    let fetched = loader(&photos)
+        .fetch(&[first.clone(), second.clone()], false)
+        .await;
     assert!(fetched.photos.contains_key(&first));
     assert!(!fetched.photos.contains_key(&second));
     assert_eq!(fetched.policy, CachePolicy::UNCACHEABLE);
@@ -135,7 +154,7 @@ async fn budget_expiry_keeps_finished_photos_but_makes_the_result_uncacheable() 
 
 #[tokio::test]
 async fn an_unreachable_host_is_an_ordinary_failure() {
-    let fetched = photos()
+    let fetched = loader(&photos())
         .fetch(&["http://photo.test:9/a=s88".to_owned()], false)
         .await;
     assert!(fetched.photos.is_empty());
@@ -157,7 +176,9 @@ async fn after_redirect(location: Location) -> (bool, usize) {
     }))
     .await;
     port.set(server.port).expect("port");
-    let photo = server.photos().fetch_one(&server.url(AVATAR)).await;
+    let photo = loader(&server.photos())
+        .fetch_one(&server.url(AVATAR))
+        .await;
     (photo.is_ok(), server.traffic.requests())
 }
 
@@ -184,7 +205,9 @@ async fn a_redirect_to_another_port_is_refused() {
     let server = PhotoServer::start(always(Reply::Png)).await;
     let other = server.url("/x");
     let bounce = PhotoServer::start(Arc::new(move |_: &str| Reply::Redirect(other.clone()))).await;
-    let photo = bounce.photos().fetch_one(&bounce.url(AVATAR)).await;
+    let photo = loader(&bounce.photos())
+        .fetch_one(&bounce.url(AVATAR))
+        .await;
     assert!(photo.is_err());
     assert_eq!(
         (bounce.traffic.requests(), server.traffic.requests()),
@@ -202,7 +225,7 @@ async fn an_allowlisted_host_resolving_to_a_blocked_address_is_never_contacted()
         "::ffff:10.0.0.1".parse().expect("mapped"),
     ] {
         let photos = resolving_photos(server.port, Duration::from_secs(2), answer);
-        let photo = photos.fetch_one(&server.url(AVATAR)).await;
+        let photo = loader(&photos).fetch_one(&server.url(AVATAR)).await;
         assert!(photo.is_err(), "{answer}");
     }
     assert_eq!(server.traffic.requests(), 0);
@@ -213,6 +236,38 @@ async fn a_large_thumbnail_payload_is_accepted() {
     let png = uncompressed_png(512, 300);
     assert!(png.len() > 512 * 1024 && png.len() <= MAX_ENCODED_BYTES);
     let server = PhotoServer::start(always(Reply::Body("image/png", png))).await;
-    let photo = server.photos().fetch_one(&server.url(AVATAR)).await;
+    let photo = loader(&server.photos())
+        .fetch_one(&server.url(AVATAR))
+        .await;
     assert!(photo.is_ok());
+}
+
+#[test]
+fn photo_decode_runs_while_the_tokio_blocking_pool_is_saturated() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        let server = PhotoServer::start(always(Reply::Png)).await;
+        let photos = server.photos();
+        let (release, held) = std::sync::mpsc::channel();
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let blocker = tokio::task::spawn_blocking(move || {
+            entered.send(()).expect("notify");
+            held.recv_timeout(Duration::from_secs(10)).expect("release");
+        });
+        ready.await.expect("occupied");
+        let result = tokio::time::timeout(
+            Duration::from_secs(4),
+            loader(&photos).fetch_one(&server.url(AVATAR)),
+        )
+        .await;
+        release.send(()).expect("release");
+        blocker.await.expect("join");
+        result
+            .expect("decode must not wait for Tokio's blocking pool")
+            .expect("photo");
+    });
 }

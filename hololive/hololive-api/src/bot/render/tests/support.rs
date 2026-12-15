@@ -17,7 +17,7 @@ use tokio::sync::Semaphore;
 
 use crate::bot::render::cache::Limits;
 use crate::bot::render::calendar::{Calendar, CalendarConfig};
-use crate::bot::render::draw::{CalendarDraw, ScheduleDraw};
+use crate::bot::render::draw::{CalendarDraw, Drawing, RenderExecutor, ScheduleDraw};
 use crate::bot::render::metrics::Metrics;
 use crate::bot::render::photos::Photos;
 use crate::bot::render::schedule::{Schedule, ScheduleConfig};
@@ -128,6 +128,7 @@ pub(super) async fn valkey() -> Valkey {
 }
 
 pub(super) struct Rig {
+    pub(super) executor: RenderExecutor,
     pub(super) metrics: Arc<Metrics>,
     pub(super) store: Option<Valkey>,
     pub(super) photos: Photos,
@@ -136,6 +137,7 @@ pub(super) struct Rig {
 impl Rig {
     pub(super) fn new(photos: Photos) -> Self {
         Self {
+            executor: RenderExecutor::for_host(),
             metrics: Arc::new(Metrics::default()),
             store: None,
             photos,
@@ -156,7 +158,7 @@ impl Rig {
             photos: self.photos.clone(),
             metrics: Arc::clone(&self.metrics),
         };
-        Calendar::with_draw(config, draw, |_| 0)
+        Calendar::with_draw(config, Drawing::new(draw, self.executor.clone()), |_| 0)
     }
 
     pub(super) fn schedule(&self, draw: Arc<dyn ScheduleDraw>, entries: usize) -> Schedule {
@@ -178,7 +180,12 @@ impl Rig {
             entries,
             bytes: 64 << 20,
         };
-        Schedule::with_draw(config, draw, index, limits)
+        Schedule::with_draw(
+            config,
+            Drawing::new(draw, self.executor.clone()),
+            index,
+            limits,
+        )
     }
 }
 

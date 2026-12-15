@@ -15,7 +15,7 @@ use time::Month;
 use tokio::time::Instant;
 
 use super::cache::{CacheStats, ImageCache, Limits};
-use super::draw::{CalendarDraw, Serialized};
+use super::draw::{CalendarDraw, Drawing, RenderExecutor};
 use super::generation::Generations;
 use super::metrics::{CacheName, Metrics, Outcome, Path};
 use super::photos::{CachePolicy, Fetched, MAX_FETCHES, Photos};
@@ -58,8 +58,7 @@ pub(super) struct Inner {
     variants: VariantPicker<Theme>,
     strings: Option<Arc<MessageStrings>>,
     photos: Photos,
-    draw: Arc<dyn CalendarDraw>,
-    serial: Serialized,
+    draw: Drawing<dyn CalendarDraw, CalendarKey>,
     metrics: Arc<Metrics>,
 }
 
@@ -93,16 +92,23 @@ pub(super) struct Rendered {
 
 impl Calendar {
     pub fn new(config: CalendarConfig) -> Result<Self, calendar::FontError> {
+        Self::with_executor(config, RenderExecutor::for_host())
+    }
+
+    pub(in crate::bot) fn with_executor(
+        config: CalendarConfig,
+        executor: RenderExecutor,
+    ) -> Result<Self, calendar::FontError> {
         Ok(Self::with_draw(
             config,
-            Arc::new(calendar::Renderer::new()?),
+            Drawing::new(Arc::new(calendar::Renderer::new()?), executor),
             random_index,
         ))
     }
 
     pub(super) fn with_draw(
         config: CalendarConfig,
-        draw: Arc<dyn CalendarDraw>,
+        draw: Drawing<dyn CalendarDraw, CalendarKey>,
         index: IndexFn,
     ) -> Self {
         let (entries, bytes) = CACHE_LIMITS;
@@ -121,7 +127,6 @@ impl Calendar {
                 strings: config.strings,
                 photos: config.photos,
                 draw,
-                serial: Serialized::new(calendar::MAX_CONCURRENT_RENDERS),
                 metrics,
             }),
         }

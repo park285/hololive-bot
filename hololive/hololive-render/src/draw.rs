@@ -20,17 +20,19 @@ pub mod resample;
 pub mod text;
 pub mod unicode;
 
-use jpeg_encoder::{ColorType, Encoder, EncodingError, SamplingFactor};
+use libjpeg_turbo_rs::{JpegError, PixelFormat, Subsampling, compress};
 
-pub fn encode_jpeg(
-    rgba: &[u8],
-    size: (u16, u16),
-    quality: u8,
-    capacity: usize,
-) -> Result<Vec<u8>, EncodingError> {
-    let mut out = Vec::with_capacity(capacity);
-    let mut enc = Encoder::new(&mut out, quality);
-    enc.set_sampling_factor(SamplingFactor::F_2_2);
-    enc.encode(rgba, size.0, size.1, ColorType::Rgba)?;
-    Ok(out)
+use self::image::Image;
+
+pub const MAX_CONCURRENT_RENDERS: usize = 2;
+
+pub fn encode_jpeg(img: &Image, quality: u8) -> Result<Vec<u8>, JpegError> {
+    compress(
+        &img.pix,
+        img.width(),
+        img.height(),
+        PixelFormat::Rgba,
+        quality,
+        Subsampling::S420,
+    )
 }
