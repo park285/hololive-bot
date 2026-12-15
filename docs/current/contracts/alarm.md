@@ -243,7 +243,7 @@ the stored target list is absent/empty under the existing settings contract.
 
 | Field | Value |
 |---|---|
-| HTTP paths | `/internal/alarm/add`, `/remove`, `/room/:id/view`, `/clear`, `/settings`, `/room-name`, `/keys`, `/count`, `/channel/:id/live-rooms` |
+| HTTP paths | `/internal/alarm/add`, `/remove`, `/room/:id/view`, `/clear`, `/settings`, `/room-name`, `/keys`, `/keys/page`, `/count`, `/channel/:id/live-rooms` |
 | Dispatch storage | `alarm_dispatch_events`, `alarm_dispatch_deliveries`; in-process wakeup (`Notify` in `hololive/hololive-alarm-worker/src/ledger/publisher.rs`) |
 | Method | mixed HTTP methods; PostgreSQL batch insert and leased claim; in-process wakeup after publish |
 | Version | HTTP unversioned; payload `VERSION: u8 = 1`; the publisher always writes this version and the consumer does not read it |
@@ -261,6 +261,14 @@ YouTube live/video/community/shorts rows are produced in `youtube_notification_o
 
 HTTP 요청·응답 wire 타입은 모듈 `hololive/hololive-shared/src/contracts/alarm/subscription.rs` 한 곳(`/count` 응답 `EntryCount` 포함)에 있으며 worker routes와 `alarmhttp` client가 같은 타입을 씁니다. 필수 값 검사는 worker의 `hololive/hololive-alarm-worker/src/subscription.rs`(`Subscription::parse`, `Removal::parse`, `RoomLabel::parse`)가 합니다.
 
+### 구독 목록의 페이지 조회
+
+`POST /internal/alarm/keys/page`는 목록을 읽는 요청입니다. 본문은 `{"limit":100}`으로 시작하고, 다음 요청은 응답 `data.next`의 두 키를 그대로 `after`에 넣습니다. 예를 들면 `{"limit":100,"after":{"room_id":"r1","channel_id":"UC1"}}`입니다. `limit`은 1~200입니다. 응답의 `data.entries`는 `GET /internal/alarm/keys`와 동일한 항목을 담습니다. 다음 키가 없으면 `data.next`는 `null`입니다.
+
+워커는 `(room_id, channel_id)` 순으로 커서 다음의 고유 키를 한 건 더 읽어 다음 페이지가 있는지 확인합니다. 방 이름과 멤버 이름은 선택한 키에만 결합합니다. 진행자별 상세는 기존 `GET /internal/alarm/room/:id/view`가 담당합니다. 빈 목록은 `[]`로 응답하며 목록의 누락이나 `null`은 조회 오류로 처리합니다.
+
+API는 페이지 크기 초과, 직전 커서 재포함, 중복되거나 유효하지 않은 방·채널 키, `next` 누락과 마지막 항목과 다른 다음 키를 조회 오류로 처리합니다. 마지막 페이지에 요청한 건수가 모두 들어 있더라도 `next`가 명시적으로 `null`이면 순회가 끝납니다. 각 페이지는 조회 시점의 구독을 반영합니다. 이미 통과한 키 앞에 새로 생긴 구독은 다음 전체 순회에서 보입니다.
+
 ### UNIT B member subscriptions
 
 구독 주체는 채팅방이다. `/add`와 `/remove`는 선택적인 `host_id`를 받으며,
@@ -269,13 +277,11 @@ HTTP 요청·응답 wire 타입은 모듈 `hololive/hololive-shared/src/contract
 저장 식별자는 `(room_id, channel_id, host_id)`이며 멤버별 `alarm_types`를 따로 보존한다.
 전체 채널 해지는 별도로 등록한 멤버 구독을 삭제하지 않는다.
 
-채널별 구독 방은 해당 방의 전체·멤버별 구독 합집합이다. UNIT B의 최종 수신 방은
-`Subscribers::event_rooms`(`hololive/hololive-alarm-worker/src/checker/targets.rs`)가 DB 구독 행과 제목으로 결정한다. 진행자가 확인되면
-해당 멤버와 전체 채널 구독 방을, 미상이면 해당 알림 종류를 구독한 모든 UNIT B 방을 포함한다.
-공동 진행자는 합집합이며 방 ID는 중복을 제거한다. 외부 유닛의 게스트를 UNIT B 진행자로
-취급하지 않는다. 구독 DB 오류나 손상된 outbox payload는 이 fail-open의 대상이 아니다.
+채널별 구독 방은 해당 방의 전체·멤버별 구독 합집합입니다. `ChannelRooms::for_title`(`hololive/hololive-alarm-worker/src/checker/targets.rs`)은 방송 제목으로 진행자를 판별합니다. 진행자가 확인되면 해당 멤버와 전체 채널 구독 방을 포함합니다. 공동 진행자는 합집합으로 처리하고, 진행자를 알 수 없으면 해당 알림 종류를 구독한 모든 UNIT B 방을 포함합니다. 외부 유닛의 게스트는 진행자에서 제외합니다. 필터를 통과한 구독만 등록 순서대로 방 ID 중복을 제거합니다. 구독 DB 오류나 손상된 payload는 진행자 미상으로 처리하지 않습니다.
 
 `alarm-worker` YouTube checker는 채널 registry(`queries/channel_registry.sql`)와 채널별 LIVE 구독 방(`queries/load_channel_subscriber_alarms_by_channels.sql`)을 주기마다 PostgreSQL에서 직접 읽는다(`hololive/hololive-alarm-worker/src/checker/targets.rs`의 `Subscribers`, 조회 예산 5초). Valkey 구독 set·registry 캐시는 없으므로 구독 추가·종류 변경·삭제·전체 해지는 DB 변경만으로 다음 주기부터 반영된다. 조회 오류는 해당 check 주기 오류로 반환하며, 확정하지 못한 채널을 구독 0으로 기록하지 않는다.
+
+한 검사 주기에서 방송별 알림 구성과 누락 점검은 같은 구독 목록을 사용합니다. 복구 작업은 `Subscribers::event_rooms`로 복구 시점의 구독을 다시 읽습니다. 복구와 주기 검사는 같은 기준으로 진행자를 판정합니다.
 
 UNIT B 구독 스키마(`alarms.host_id`와 그 어휘 CHECK, `(room_id, channel_id, host_id)` 고유 색인)는 epoch-3 baseline에
 포함되어 있다. `(room_id, channel_id)`만의 고유 색인은 없으므로 이전 `(room_id, channel_id)` upsert는 실행할 수 없다.

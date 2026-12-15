@@ -3,9 +3,10 @@ use std::sync::Arc;
 use hololive_shared::contracts::alarm::Envelope;
 use hololive_shared::contracts::alarm::subscription::{
     ADVANCE_PATH, AdvanceMinutes, BODY_LIMIT, CLEAR_PATH, COUNT_PATH, ClearRoom, Cleared,
-    ENTRIES_PATH, Entry, EntryCount, LiveRooms, ROOM_NAME_PATH, RoomName, RoomSubscription,
-    SUBSCRIBE_PATH, Subscribe, Subscribed, TargetMinutes, UNSUBSCRIBE_PATH, Unsubscribe,
-    Unsubscribed, live_rooms_target, room_view_target,
+    ENTRIES_PATH, ENTRY_PAGE_PATH, Entry, EntryCount, EntryPage, EntryPageRequest, LiveRooms,
+    ROOM_NAME_PATH, RoomName, RoomSubscription, SUBSCRIBE_PATH, Subscribe, Subscribed,
+    TargetMinutes, UNSUBSCRIBE_PATH, Unsubscribe, Unsubscribed, live_rooms_target,
+    room_view_target,
 };
 use hololive_shared::httpserver::{Extra, Handler, Payload, Reply, ReplyFuture, Route, json};
 use http::request::Parts;
@@ -37,6 +38,7 @@ enum Command {
 
 enum Query {
     Entries,
+    EntryPage,
     Count,
     RoomView(String),
     LiveRooms(String),
@@ -45,11 +47,9 @@ enum Query {
 impl Call {
     fn route(parts: &Parts) -> Option<Self> {
         let path = parts.uri.path();
-        if parts.method == Method::GET {
-            Query::route(path).map(Self::Query)
-        } else {
-            Command::route(&parts.method, path).map(Self::Command)
-        }
+        Query::route(&parts.method, path)
+            .map(Self::Query)
+            .or_else(|| Command::route(&parts.method, path).map(Self::Command))
     }
 }
 
@@ -67,13 +67,15 @@ impl Command {
 }
 
 impl Query {
-    fn route(path: &str) -> Option<Self> {
-        match path {
-            ENTRIES_PATH => Some(Self::Entries),
-            COUNT_PATH => Some(Self::Count),
-            _ => room_view_target(path)
+    fn route(method: &Method, path: &str) -> Option<Self> {
+        match (method, path) {
+            (&Method::GET, ENTRIES_PATH) => Some(Self::Entries),
+            (&Method::POST, ENTRY_PAGE_PATH) => Some(Self::EntryPage),
+            (&Method::GET, COUNT_PATH) => Some(Self::Count),
+            (&Method::GET, _) => room_view_target(path)
                 .map(Self::RoomView)
                 .or_else(|| live_rooms_target(path).map(Self::LiveRooms)),
+            _ => None,
         }
     }
 }
@@ -142,6 +144,14 @@ impl Subscriptions {
         Ok(self.store.entries().await?)
     }
 
+    async fn entry_page(&self, payload: &Payload) -> Result<EntryPage, Failure> {
+        let request = decode::<EntryPageRequest>(payload)?;
+        if !request.valid() {
+            return Err(Failure::Malformed);
+        }
+        Ok(self.store.entry_page(&request).await?)
+    }
+
     async fn count(&self) -> Result<EntryCount, Failure> {
         let count = self.store.count().await?;
         Ok(EntryCount { count })
@@ -161,9 +171,10 @@ impl Subscriptions {
         }
     }
 
-    async fn query(&self, query: Query) -> Reply {
+    async fn query(&self, query: Query, payload: &Payload) -> Reply {
         match query {
             Query::Entries => reply(self.entries().await),
+            Query::EntryPage => reply(self.entry_page(payload).await),
             Query::Count => reply(self.count().await),
             Query::RoomView(room) => reply(self.room_view(&room).await),
             Query::LiveRooms(channel) => reply(self.live_rooms(&channel).await),
@@ -173,7 +184,7 @@ impl Subscriptions {
     async fn respond(&self, call: Call, payload: Payload) -> Reply {
         match call {
             Call::Command(command) => self.command(command, &payload).await,
-            Call::Query(query) => self.query(query).await,
+            Call::Query(query) => self.query(query, &payload).await,
         }
     }
 }

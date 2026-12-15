@@ -30,6 +30,8 @@ Holodex 외부 API 클라이언트(`hololive/hololive-shared/src/holodex/client.
 
 `alarm.http`의 관리 통계는 `GET /internal/alarm/count`와 shared `EntryCount` 응답을 사용한다. worker가 방·채널 쌍을 집계하고 admin plane은 전체 알림 목록을 적재하지 않는다. provider를 먼저 배포한 뒤 consumer를 배포한다.
 
+관리 API의 [알람 페이지와 방별 상세](contracts/admin-api.md)는 워커의 [구독 조회](contracts/alarm.md#구독-목록의-페이지-조회)를 사용합니다. `POST /internal/alarm/keys/page`는 방·채널 고유 키를 반환하고 `GET /internal/alarm/room/:id/view`는 진행자까지 구분합니다. 콘솔은 진행자 해지에 `DELETE /api/holo/alarms/host`만 사용합니다. 기존 목록과 채널 해지 경로는 유지합니다.
+
 bot plane의 일정 알림은 `GET /internal/alarm/channel/:id/live-rooms`와 shared `LiveRooms`로 LIVE 구독 방을 받는다. 같은 순서로 worker를 먼저 배포한다.
 
 Source observation의 공용 envelope·canonical JSON·hash·lease 계약은 `hololive/hololive-shared/src/contracts/sourceobservation`이 소유합니다. Collector의 순수 수집 계약은 `hololive/hololive-collector/src/collection`, lease SQL은 `hololive/hololive-collector/src/joblease`, publish/checkpoint는 `hololive/hololive-collector/src/publish`가 소유합니다. API `hololive/hololive-api/src/youtube/sourceobservation`은 consume/replay/retention을, `hololive/hololive-api/src/youtube/canonicalwrite`는 transaction 전용 canonical 저장을 소유합니다. 실제 양 구현을 연결하는 교차 DB 시험은 API 시험(`hololive/hololive-api/src/youtube/sourceobservation/tests/`)이 `hololive_collector::publish`를 호출해 수행하며, upcoming candidate의 canonical clock 시험은 worker `hololive/hololive-alarm-worker/src/ledger/tests/upcoming.rs`에 있습니다. [Canonical JSON v1](contracts/source-observation-canonical-json-v1.md).

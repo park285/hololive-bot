@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use hololive_shared::mekparkhost;
 use hololive_shared::privacylog::identifier_token;
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
@@ -9,7 +8,7 @@ use super::dedup::{Hashes, Marker, ScheduleChange, Subject};
 use super::policy::{Window, minutes_until};
 use super::scan::{Context, Shared, Work};
 use super::tier::{LIVE_CATCHUP_SUPPRESS_WINDOW, LIVE_CATCHUP_WINDOW};
-use super::{Error, channel_of, ensure_scheduled, is_upcoming, unique};
+use super::{Error, channel_of, ensure_scheduled, is_upcoming};
 use crate::dispatch::payload::{Broadcast, Stream};
 use crate::kv::Kv;
 use crate::ledger::Notification;
@@ -96,13 +95,7 @@ impl<K: Kv + Hashes> Shared<K> {
     pub async fn build(&self, work: &Work, context: &Context) -> Result<Vec<Notification>, Error> {
         let mut notifications = Vec::new();
         for stream in &work.streams {
-            let rooms = if mekparkhost::supports_hosts(&work.channel) {
-                self.subscribers
-                    .event_rooms(&work.channel, &stream.title)
-                    .await?
-            } else {
-                work.rooms.clone()
-            };
+            let rooms = work.rooms.for_title(&stream.title);
             let target = Target {
                 channel: &work.channel,
                 stream,
@@ -184,10 +177,9 @@ impl<K: Kv + Hashes> Shared<K> {
                 changes: None,
             }));
         }
-        let rooms = unique(rooms.iter().cloned());
         let changes = self
             .dedup
-            .detect_changes(&rooms, subject(stream), start)
+            .detect_changes(rooms, subject(stream), start)
             .await?;
         Ok((!changes.is_empty()).then(|| Selection {
             minutes: current,

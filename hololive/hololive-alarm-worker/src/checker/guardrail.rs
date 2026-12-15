@@ -1,13 +1,14 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use hololive_shared::mekparkhost;
 use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 
 use super::dedup::Hashes;
 use super::scan::{Rooms, Shared, Streams};
 use super::sessions::{Session, Settlements, Windows};
-use super::{Error, channel_of, unique};
+use super::targets::ChannelRooms;
+use super::{Error, channel_of};
 use crate::dispatch::payload::Stream;
 use crate::kv::Kv;
 
@@ -46,13 +47,7 @@ impl Evidence {
 pub struct Loaded<'a> {
     pub sessions: &'a [Session],
     pub streams: &'a Streams,
-    pub rooms: &'a HashMap<String, Vec<String>>,
-}
-
-struct Proof<'a> {
-    streams: &'a Streams,
-    evidence: &'a Evidence,
-    windows: &'a Windows,
+    pub rooms: &'a HashMap<String, ChannelRooms>,
 }
 
 fn kept<T: Default>(outcome: Result<T, Error>, errors: &mut Vec<Error>) -> T {
@@ -63,11 +58,11 @@ fn kept<T: Default>(outcome: Result<T, Error>, errors: &mut Vec<Error>) -> T {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Meta {
-    stream_id: String,
-    channel_id: String,
+struct Meta<'a> {
+    stream_id: &'a str,
+    channel_id: &'a str,
     observed_at: Option<OffsetDateTime>,
-    rooms: Vec<String>,
+    rooms: Cow<'a, [String]>,
 }
 
 fn since(
@@ -124,12 +119,7 @@ fn missing(rooms: &[String], accounted: &[Option<&HashSet<String>>]) -> usize {
 
 impl<K: Kv + Hashes> Shared<K> {
     pub async fn guardrail(&self, loaded: Loaded<'_>, now: OffsetDateTime) -> Rooms {
-        let Loaded {
-            sessions,
-            streams,
-            rooms,
-        } = loaded;
-        let windows = windows(streams, sessions, now);
+        let windows = windows(loaded.streams, loaded.sessions, now);
         if windows.is_empty() {
             return Rooms::new();
         }
@@ -141,54 +131,11 @@ impl<K: Kv + Hashes> Shared<K> {
                 return Rooms::new();
             }
         };
-        let proof = Proof {
-            streams,
-            evidence: &evidence,
-            windows: &windows,
-        };
-        for meta in self.metas(sessions, rooms, now) {
-            self.inspect(meta, &proof).await;
+        for meta in self.metas(loaded, now) {
+            let since = windows.get(meta.stream_id).copied();
+            self.observe(&meta, &evidence, since);
         }
         evidence.settled_rooms()
-    }
-
-    async fn inspect(&self, mut meta: Meta, proof: &Proof<'_>) {
-        let stream = proof
-            .streams
-            .get(&meta.channel_id)
-            .and_then(|listed| listed.iter().find(|stream| stream.id == meta.stream_id));
-        if stream.is_some_and(|stream| !stream.is_live()) {
-            return;
-        }
-        match self.guardrail_rooms(&meta, stream).await {
-            Ok(rooms) if rooms.is_empty() => {}
-            Ok(rooms) => {
-                meta.rooms = rooms;
-                let since = proof.windows.get(&meta.stream_id).copied();
-                self.observe(&meta, proof.evidence, since);
-            }
-            Err(error) => {
-                self.metrics.guardrail("dispatch_check_error");
-                tracing::warn!(stream_id = %meta.stream_id, %error, "YouTube live guardrail subscriber check failed");
-            }
-        }
-    }
-
-    async fn guardrail_rooms(
-        &self,
-        meta: &Meta,
-        stream: Option<&Stream>,
-    ) -> Result<Vec<String>, Error> {
-        if !mekparkhost::supports_hosts(&meta.channel_id) {
-            return Ok(meta.rooms.clone());
-        }
-        let stream = stream.ok_or(Error::Identity {
-            field: "member subscription guardrail stream",
-            problem: "is missing",
-        })?;
-        self.subscribers
-            .event_rooms(&meta.channel_id, &stream.title)
-            .await
     }
 
     async fn evidence(&self, windows: &Windows) -> Result<Evidence, Error> {
@@ -217,15 +164,10 @@ impl<K: Kv + Hashes> Shared<K> {
         }
     }
 
-    fn metas(
-        &self,
-        sessions: &[Session],
-        rooms: &HashMap<String, Vec<String>>,
-        now: OffsetDateTime,
-    ) -> Vec<Meta> {
+    fn metas<'a>(&self, loaded: Loaded<'a>, now: OffsetDateTime) -> Vec<Meta<'a>> {
         let mut seen = HashSet::new();
         let mut metas = Vec::new();
-        for session in sessions {
+        for session in loaded.sessions {
             let stream = &session.stream;
             if !stream.is_live() || stream.id.is_empty() {
                 continue;
@@ -236,25 +178,50 @@ impl<K: Kv + Hashes> Shared<K> {
                 continue;
             }
             let channel = channel_of(stream);
-            let Some(subscribers) = rooms.get(channel).filter(|listed| {
-                !listed.is_empty() && !channel.is_empty() && !seen.contains(&stream.id)
-            }) else {
+            let Some(subscribers) = loaded.rooms.get(channel) else {
                 continue;
             };
-            seen.insert(stream.id.clone());
+            if channel.is_empty() || !seen.insert(stream.id.as_str()) {
+                continue;
+            }
+            let listed = loaded
+                .streams
+                .get(channel)
+                .and_then(|items| items.iter().find(|item| item.id == stream.id));
+            let Some(targets) = self.live_targets(subscribers, listed, &stream.id) else {
+                continue;
+            };
             metas.push(Meta {
-                stream_id: stream.id.clone(),
-                channel_id: channel.to_owned(),
+                stream_id: &stream.id,
+                channel_id: channel,
                 observed_at: session.observed_at,
-                rooms: unique(subscribers.iter().cloned()),
+                rooms: targets,
             });
         }
         metas
     }
 
-    fn observe(&self, meta: &Meta, evidence: &Evidence, since: Option<OffsetDateTime>) {
-        let sent = evidence.settled.sent.get(&meta.stream_id);
-        let failed = evidence.settled.failed.get(&meta.stream_id);
+    fn live_targets<'a>(
+        &self,
+        subscribers: &'a ChannelRooms,
+        listed: Option<&Stream>,
+        stream_id: &str,
+    ) -> Option<Cow<'a, [String]>> {
+        if listed.is_some_and(|item| !item.is_live()) {
+            return None;
+        }
+        if listed.is_none() && matches!(subscribers, ChannelRooms::Hosted { .. }) {
+            self.metrics.guardrail("dispatch_check_error");
+            tracing::warn!(%stream_id, "YouTube live guardrail member subscription stream is missing");
+            return None;
+        }
+        let rooms = subscribers.for_title(listed.map_or("", |item| &item.title));
+        (!rooms.is_empty()).then_some(rooms)
+    }
+
+    fn observe(&self, meta: &Meta<'_>, evidence: &Evidence, since: Option<OffsetDateTime>) {
+        let sent = evidence.settled.sent.get(meta.stream_id);
+        let failed = evidence.settled.failed.get(meta.stream_id);
         if missing(&meta.rooms, &[sent, failed]) == 0 {
             let result = if missing(&meta.rooms, &[sent]) > 0 {
                 "terminal_delivery"
@@ -269,8 +236,8 @@ impl<K: Kv + Hashes> Shared<K> {
             tracing::warn!(stream_id = %meta.stream_id, channel_id = %meta.channel_id, observed_at = ?meta.observed_at, dispatch_since = ?since, subscriber_rooms = meta.rooms.len(), sent_rooms = sent.map_or(0, HashSet::len), missing_rooms = missing(&meta.rooms, &[sent, failed]), "alarm.youtube.live_guardrail.partial_delivery");
             return;
         }
-        let dispatched = evidence.dispatched.contains(&meta.stream_id);
-        let notified = evidence.notified.contains(&meta.stream_id);
+        let dispatched = evidence.dispatched.contains(meta.stream_id);
+        let notified = evidence.notified.contains(meta.stream_id);
         let (result, warning) = match (evidence.delivery_failed, dispatched, notified) {
             (true, true, _) => ("has_recent_dispatch", None),
             (false, true, _) => (
