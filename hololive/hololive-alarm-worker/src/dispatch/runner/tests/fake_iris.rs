@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use iris_client::Client;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
 
 const EPOCH: &str = r#"{"epoch":"000102030405060708090a0b0c0d0e0f"}"#;
 const HEADER_END: &[u8] = b"\r\n\r\n";
@@ -28,6 +29,13 @@ struct Script {
     replies: VecDeque<Reply>,
     last: Option<Reply>,
     requests: Vec<String>,
+    pause: Option<Pause>,
+}
+
+#[derive(Debug)]
+struct Pause {
+    received: oneshot::Sender<()>,
+    resume: oneshot::Receiver<()>,
 }
 
 impl Script {
@@ -77,19 +85,38 @@ impl FakeIris {
     pub(super) fn requests(&self) -> Vec<String> {
         lock(&self.script).requests.clone()
     }
+
+    pub(super) fn pause_next(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (received, wait) = oneshot::channel();
+        let (release, resume) = oneshot::channel();
+        let prior = lock(&self.script).pause.replace(Pause { received, resume });
+        assert!(prior.is_none());
+        (wait, release)
+    }
 }
 
 fn lock(script: &Mutex<Script>) -> MutexGuard<'_, Script> {
     script.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+async fn next_reply(script: &Mutex<Script>, path: &str, body: String) -> Reply {
+    if path.ends_with("/auth/epoch") {
+        return Reply::Json(200, EPOCH);
+    }
+    let (reply, pause) = {
+        let mut state = lock(script);
+        (state.next(body), state.pause.take())
+    };
+    if let Some(pause) = pause {
+        let _ = pause.received.send(());
+        let _ = pause.resume.await;
+    }
+    reply
+}
+
 async fn connection(mut stream: TcpStream, script: Arc<Mutex<Script>>) {
     while let Some((path, body)) = read_request(&mut stream).await {
-        let reply = if path.ends_with("/auth/epoch") {
-            Reply::Json(200, EPOCH)
-        } else {
-            lock(&script).next(body)
-        };
+        let reply = next_reply(&script, &path, body).await;
         let written = match reply {
             Reply::Json(status, body) => respond(&mut stream, status, "", body).await,
             Reply::RetryAfter(status, seconds, body) => {

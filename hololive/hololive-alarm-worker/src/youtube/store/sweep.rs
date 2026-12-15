@@ -5,22 +5,23 @@ use hololive_shared::postgres::{Querier, Row, Statement};
 
 use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::claim::{blocked, fulfilled, key_hash, unresolved};
-use super::failure::{mutated, row_snapshot};
-use super::groups::{Requested, Resolved, UNSCOPED, member_key};
+use super::groups::{Requested, Resolved, UNSCOPED};
 use super::ledger::{LedgerWrite, load_ledger, record_ledger};
 use super::{
     ApplyError, ApplyOutcome, ApplyResult, Blocked, CommitAdjudication, Member, Store, StoreError,
     column, millis,
 };
-use crate::youtube::lifecycle::{ReviveInput, RevivePolicy, Rule, evaluate_revive};
 use crate::youtube::resolver::{DeliverySnapshot, InvariantReason, Outcome, Owned, Resolution};
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 use hololive_shared::youtube::contentid::LogicalKey;
 
+mod revive;
+
+pub(in crate::youtube) use revive::ReviveCursor;
+pub use revive::ReviveReport;
+
 const STALE_SENDING: Statement =
     Statement::asset(include_str!("../queries/transition_stale_sending.sql"));
-const REVIVE_CANDIDATES: Statement =
-    Statement::asset(include_str!("../queries/transition_revive_candidates.sql"));
 const EXPIRED_PENDING: Statement =
     Statement::asset(include_str!("../queries/transition_expired_pending.sql"));
 
@@ -33,23 +34,11 @@ const QUARANTINE_PLAN: Plan = Plan {
     action: "quarantine logical groups",
     mixed: "logical groups contain mixed pre-state and QUARANTINED post-state",
 };
-const REVIVE_PLAN: Plan = Plan {
-    action: "revive failed logical groups",
-    mixed: "logical groups contain mixed FAILED pre-state and PENDING post-state",
-};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuarantineReport {
     pub result: ApplyResult,
     pub quarantined: usize,
-    pub blocked: Vec<Blocked>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReviveReport {
-    pub result: ApplyResult,
-    pub revived_groups: usize,
-    pub revived_deliveries: usize,
     pub blocked: Vec<Blocked>,
 }
 
@@ -192,7 +181,6 @@ impl Quarantining {
 }
 
 type QuarantineValue = (QuarantineReport, Vec<LogicalKey>);
-type Revived = (Vec<Transition>, Rule);
 
 impl Store {
     async fn quarantine_changes(
@@ -321,211 +309,6 @@ impl Store {
                 error,
             });
         }
-        Ok(report)
-    }
-}
-
-#[derive(Default)]
-struct Reviving {
-    transitions: Vec<Transition>,
-    rules: Vec<Rule>,
-    blocked: Vec<Blocked>,
-    groups: usize,
-}
-
-struct ReviveScan<'a> {
-    policy: RevivePolicy,
-    at: SystemTime,
-    keys: &'a HashSet<LogicalKey>,
-    resolved: &'a Resolved,
-    lock_timeout: Duration,
-}
-
-impl ReviveScan<'_> {
-    fn input(&self, owned: &Owned, rows: &[&Member]) -> Result<ReviveInput, StoreError> {
-        let lead = self.resolved.member(&owned.owner)?;
-        Ok(ReviveInput {
-            owner: row_snapshot(&lead.delivery),
-            followers: owned
-                .followers
-                .iter()
-                .map(|row| {
-                    self.resolved
-                        .member(row)
-                        .map(|member| row_snapshot(&member.delivery))
-                })
-                .collect::<Result<_, _>>()?,
-            ledger_present: false,
-            outbox_never_sent: rows.iter().all(|row| row.outbox_sent_at.is_none()),
-            source_observed_at: lead.outbox_created_at,
-            active_lock: rows
-                .iter()
-                .any(|row| active_lock(row, self.at, self.lock_timeout)),
-        })
-    }
-
-    fn evaluate(&self, owned: &Owned) -> Result<Option<Revived>, StoreError> {
-        let members = owned.members();
-        let rows = members
-            .iter()
-            .map(|member| self.resolved.member(member))
-            .collect::<Result<Vec<_>, _>>()?;
-        let poisoned = rows.iter().any(|row| {
-            matches!(
-                row.delivery.error.as_str(),
-                EXPIRED_REASON | GENERATIONS_EXHAUSTED_REASON
-            )
-        });
-        if poisoned {
-            return Ok(None);
-        }
-        let input = self.input(owned, &rows)?;
-        let Ok(decision) = evaluate_revive(self.policy, &input, self.at) else {
-            return Ok(None);
-        };
-        let transitions = decision
-            .mutations
-            .iter()
-            .map(|mutation| {
-                let before = rows
-                    .iter()
-                    .find(|row| row.delivery.id == mutation.id)
-                    .ok_or_else(|| StoreError::Atomicity {
-                        action: REVIVE_PLAN.action,
-                        detail: "revive mutation escaped logical group".to_owned(),
-                    })?;
-                Ok(mutated(before.delivery.clone(), mutation, ""))
-            })
-            .collect::<Result<Vec<_>, StoreError>>()?;
-        Ok(Some((transitions, decision.rule)))
-    }
-}
-
-impl Reviving {
-    fn resolution(
-        &mut self,
-        scan: &ReviveScan<'_>,
-        resolution: &Resolution,
-    ) -> Result<(), StoreError> {
-        if !resolution.key().is_some_and(|key| scan.keys.contains(key)) {
-            return Ok(());
-        }
-        let (key, owned) = match resolution {
-            Resolution::Breach(_) => {
-                self.blocked.extend(blocked(resolution));
-                return Ok(());
-            }
-            Resolution::Group {
-                key,
-                outcome: Outcome::Failed(owned),
-            } => (key, owned),
-            Resolution::Group { .. } => return Ok(()),
-        };
-        if scan.resolved.ledger.contains_key(key) {
-            return Ok(());
-        }
-        if let Some((transitions, rule)) = scan.evaluate(owned)? {
-            self.transitions.extend(transitions);
-            self.rules.push(rule);
-            self.groups += 1;
-        }
-        Ok(())
-    }
-}
-
-impl Store {
-    async fn revive_tx(
-        &self,
-        policy: RevivePolicy,
-        limit: usize,
-        reviving: &mut Reviving,
-    ) -> Result<Vec<i64>, StoreError> {
-        let mut lease = self.lease().await?;
-        let tx = lease.transaction().await?;
-        let rows = tx
-            .query(
-                &REVIVE_CANDIDATES,
-                &[
-                    &DeliveryStatus::Failed.label(),
-                    &millis(self.config.lock_timeout),
-                    &millis(policy.freshness()),
-                    &limit_param(limit),
-                ],
-            )
-            .await?;
-        let Some(candidates) = checked(&rows)? else {
-            tx.commit().await.map_err(StoreError::Commit)?;
-            return Ok(Vec::new());
-        };
-        let keys = candidates
-            .rows
-            .iter()
-            .map(member_key)
-            .collect::<Result<HashSet<_>, _>>()?;
-        let resolved = self.resolve_members(&tx, &candidates.rows).await?;
-        let scan = ReviveScan {
-            policy,
-            at: candidates.at,
-            keys: &keys,
-            resolved: &resolved,
-            lock_timeout: self.config.lock_timeout,
-        };
-        for resolution in &resolved.resolutions {
-            reviving.resolution(&scan, resolution)?;
-        }
-        reviving
-            .transitions
-            .sort_by_key(|transition| transition.before.id);
-        let applied = apply_rows(&tx, REVIVE_PLAN.action, &reviving.transitions, None).await?;
-        tx.commit().await.map_err(StoreError::Commit)?;
-        Ok(applied.outbox_ids)
-    }
-
-    async fn revive_attempt(&self, policy: RevivePolicy, limit: usize) -> Attempted<ReviveReport> {
-        let mut reviving = Reviving::default();
-        let outcome = self.revive_tx(policy, limit, &mut reviving).await;
-        let report = ReviveReport {
-            result: ApplyResult::applied([]),
-            revived_groups: reviving.groups,
-            revived_deliveries: reviving.transitions.len(),
-            blocked: reviving.blocked,
-        };
-        Attempted {
-            value: Some(report),
-            transitions: reviving.transitions,
-            rules: reviving.rules,
-            outcome,
-        }
-    }
-
-    pub async fn revive_failed(
-        &self,
-        freshness: Duration,
-        limit: usize,
-    ) -> Result<ReviveReport, ApplyError> {
-        let conflict = |detail: &str| {
-            ApplyError::of(
-                ApplyOutcome::Conflict,
-                StoreError::Invalid(format!("revive failed logical groups: {detail}")),
-            )
-        };
-        let policy = RevivePolicy::new(true, freshness, self.config.logical_group_limit)
-            .map_err(|error| conflict(&error.to_string()))?;
-        if limit == 0 {
-            return Err(conflict("limit must be positive"));
-        }
-        let driven = self
-            .drive(&REVIVE_PLAN, move || async move {
-                self.revive_attempt(policy, limit).await
-            })
-            .await?;
-        let mut report = driven.value.unwrap_or_else(|| ReviveReport {
-            result: ApplyResult::applied([]),
-            revived_groups: 0,
-            revived_deliveries: 0,
-            blocked: Vec::new(),
-        });
-        report.result = driven.result;
         Ok(report)
     }
 }

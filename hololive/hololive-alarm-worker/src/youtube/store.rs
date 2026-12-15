@@ -40,6 +40,7 @@ pub use fanout::{Audience, FanoutReport, FanoutTargets};
 pub use handoff::{HandoffClaim, HandoffFailure, HandoffReason};
 pub use ledger::{LedgerRecord, LedgerWrite};
 pub use send_request::{FrozenRequest, MAX_GENERATION, RequestDraft, Route, message_hash};
+pub(super) use sweep::ReviveCursor;
 pub use sweep::{
     EXPIRED_REASON, ExpiryReport, GENERATIONS_EXHAUSTED_REASON, QuarantineReport, ReviveReport,
     STALE_SENDING_REASON,

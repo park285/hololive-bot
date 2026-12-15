@@ -1,11 +1,11 @@
 use std::time::Duration;
 
 use hololive_shared::contracts::youtube::OutboxKind;
-
 use hololive_shared::postgres::Statement;
 
 use super::iris::Reply;
 use super::{Fixture, community, config};
+use crate::youtube::store::ReviveCursor;
 
 const RATE_LIMITED: &str = r#"{"message":"slow down"}"#;
 const REJECTED: &str = r#"{"message":"bad request"}"#;
@@ -15,6 +15,8 @@ const RESUME: Statement =
 const AGE_OUTBOX: Statement = Statement::asset(
     "UPDATE youtube_notification_outbox SET created_at = now() - INTERVAL '2 hours' WHERE id = $1",
 );
+const DELIVERY_ERROR: Statement =
+    Statement::asset("SELECT error FROM youtube_notification_delivery WHERE outbox_id = $1");
 
 #[tokio::test]
 async fn same_room_same_kind_outboxes_go_out_as_one_grouped_message() {
@@ -91,12 +93,115 @@ async fn a_permanent_rejection_fails_the_row_and_revive_redelivers_it() {
     assert_eq!(fx.deliveries(outbox).await, ["room-a:FAILED"]);
     assert_eq!(fx.outbox_status(outbox).await, "FAILED");
 
-    fx.engine.revive_once().await;
+    fx.engine.revive_once(&mut ReviveCursor::default()).await;
     assert_eq!(fx.deliveries(outbox).await, ["room-a:PENDING"]);
     fx.retry_now(outbox).await;
     fx.process().await;
     assert_eq!(fx.deliveries(outbox).await, ["room-a:SENT"]);
     assert_eq!(fx.outbox_status(outbox).await, "SENT");
+}
+
+#[tokio::test]
+async fn confirmed_kakao_rejections_never_revive_a_failed_delivery() {
+    for (status, response, reason) in [
+        (
+            400,
+            r#"{"code":-879,"msg":"notifications off"}"#,
+            "provider_permanent",
+        ),
+        (
+            400,
+            r#"{"code":-878,"msg":"invalid bubble"}"#,
+            "provider_permanent",
+        ),
+        (
+            400,
+            r#"{"code":-401,"msg":"unauthorized"}"#,
+            "provider_auth",
+        ),
+        (400, r#"{"code":-873,"msg":"invalid bot"}"#, "provider_auth"),
+        (
+            200,
+            r#"{"totalCount":2,"sendCount":1,"errorCount":1}"#,
+            "provider_permanent",
+        ),
+    ] {
+        let fx = Fixture::new().await;
+        fx.subscribe("kakao:group", OutboxKind::NewVideo).await;
+        fx.iris.script([Reply::Json(status, response)]);
+        let outbox = fx
+            .video(OutboxKind::NewVideo, "vidkakao001", "official")
+            .await;
+        fx.process().await;
+        assert_eq!(
+            fx.deliveries(outbox).await,
+            ["kakao:group:FAILED"],
+            "{response}"
+        );
+        let stored: String = fx.scalar(&DELIVERY_ERROR, &[&outbox]).await;
+        assert_eq!(stored, reason, "{response}");
+        fx.engine.revive_once(&mut ReviveCursor::default()).await;
+        assert_eq!(
+            fx.deliveries(outbox).await,
+            ["kakao:group:FAILED"],
+            "{response}"
+        );
+        fx.retry_now(outbox).await;
+        fx.process().await;
+        assert_eq!(fx.iris.sent().len(), 1, "{response}");
+    }
+}
+
+#[tokio::test]
+async fn a_blocked_kakao_group_cannot_starve_other_failed_deliveries() {
+    const FAILED: Statement = Statement::asset(
+        "INSERT INTO youtube_notification_delivery (outbox_id, room_id, status, error, created_at)
+         VALUES ($1, $2, 'FAILED', $3, date_trunc('day', now()))",
+    );
+    let mut settings = config();
+    settings.batch_size = 1;
+    let fx = Fixture::with(settings).await;
+    let head = fx.outbox(OutboxKind::NewVideo, "video-0001", "{}").await;
+    let alias = fx.outbox(OutboxKind::NewVideo, " video-0001 ", "{}").await;
+    let other = fx.outbox(OutboxKind::NewVideo, "video-0002", "{}").await;
+    for (outbox, room, error) in [
+        (head, "kakao:group", "provider_rejected"),
+        (alias, "kakao:group", "provider_auth"),
+        (other, "room-a", "provider_rejected"),
+    ] {
+        fx.run(&FAILED, &[&outbox, &room, &error]).await;
+    }
+    let mut cursor = ReviveCursor::default();
+    fx.engine.revive_once(&mut cursor).await;
+    assert_eq!(fx.deliveries(other).await, ["room-a:FAILED"]);
+    fx.engine.revive_once(&mut cursor).await;
+    assert_eq!(fx.deliveries(other).await, ["room-a:PENDING"]);
+    assert_eq!(fx.deliveries(head).await, ["kakao:group:FAILED"]);
+    assert_eq!(fx.deliveries(alias).await, ["kakao:group:FAILED"]);
+}
+
+#[tokio::test]
+async fn kakao_transient_failures_can_retry_but_unknown_results_stay_in_sending() {
+    for (status, response, expected) in [
+        (
+            400,
+            r#"{"code":-1,"msg":"internal"}"#,
+            "kakao:group:PENDING",
+        ),
+        (429, r#"{"code":-10,"msg":"quota"}"#, "kakao:group:PENDING"),
+        (200, "malformed", "kakao:group:SENDING"),
+    ] {
+        let fx = Fixture::new().await;
+        fx.subscribe("kakao:group", OutboxKind::NewVideo).await;
+        fx.iris.script([Reply::Json(status, response)]);
+        let outbox = fx
+            .video(OutboxKind::NewVideo, "vidkakao002", "official")
+            .await;
+        fx.process().await;
+        fx.engine.revive_once(&mut ReviveCursor::default()).await;
+        assert_eq!(fx.deliveries(outbox).await, [expected], "{response}");
+        assert_eq!(fx.iris.sent().len(), 1);
+    }
 }
 
 #[tokio::test]

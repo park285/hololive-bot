@@ -126,7 +126,7 @@ impl Fixture {
         let engine = Engine::new(Parts {
             pool: db.open_role_pool(ROLE).await,
             kv: Arc::clone(&kv),
-            sender: Sender::new(iris.client(), None),
+            sender: Sender::new(iris.client(), None).with_kakao(Some(iris.kakao())),
             config,
             instrumentation: instrumentation.clone(),
         })

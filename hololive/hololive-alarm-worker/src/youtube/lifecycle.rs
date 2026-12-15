@@ -7,6 +7,10 @@ use thiserror::Error;
 
 use super::DeliveryStatus;
 
+pub(super) const REASON_AUTH: &str = "provider_auth";
+pub(super) const REASON_PERMANENT: &str = "provider_permanent";
+pub(super) const KAKAO_TERMINAL_REASONS: [&str; 2] = [REASON_AUTH, REASON_PERMANENT];
+
 #[cfg(test)]
 mod tests;
 

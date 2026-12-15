@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
+use super::super::Error;
 use super::fake_iris::{ACCEPTED, Reply};
 use super::support::{Fixture, delivery, policy, row};
 
@@ -28,10 +29,12 @@ async fn shutdown_during_the_send_quarantines_the_ambiguous_rows() {
     let fixture = Fixture::new([Reply::Hang]).await;
     fixture.publish(delivery("vecCancel01", &[])).await;
     let token = CancellationToken::new();
+    let (received, _resume) = fixture.iris.pause_next();
     let cancel = async {
-        while fixture.iris.requests().is_empty() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        tokio::time::timeout(Duration::from_secs(10), received)
+            .await
+            .expect("send started")
+            .expect("request received");
         token.cancel();
     };
     let (ran, ()) = tokio::join!(fixture.runner.run_once(&token), cancel);
@@ -62,9 +65,8 @@ async fn an_empty_poll_waits_until_the_publisher_wakes_the_runner() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dispatch_error_releases_remaining_unbegun_groups() {
-    let mut policy = policy();
-    policy.attempt_timeout = Duration::from_millis(300);
-    let fixture = Fixture::with_policy([Reply::Hang], policy).await;
+    let fixture = Fixture::new([Reply::Abort]).await;
+    let (received, resume) = fixture.iris.pause_next();
     let first = delivery("vecErrFirst", &[]);
     let mut second = delivery("vecErrSecnd", &[]);
     second.room_id = "room-b".to_owned();
@@ -81,17 +83,22 @@ async fn dispatch_error_releases_remaining_unbegun_groups() {
         )
         .await;
     let steal = async {
-        eventually(|| async { !fixture.iris.requests().is_empty() }).await;
+        tokio::time::timeout(Duration::from_secs(10), received)
+            .await
+            .expect("send started")
+            .expect("request received");
         fixture
             .exec(
                 "UPDATE alarm_dispatch_deliveries SET status = 'quarantined', quarantined_at = now() WHERE room_id = 'room-a'",
                 &[],
             )
             .await;
+        resume.send(()).expect("abort the paused send");
     };
     let token = CancellationToken::new();
     let (result, ()) = tokio::join!(fixture.runner.run_once(&token), steal);
-    assert!(result.is_err(), "expected route error on first group");
+    assert!(matches!(result, Err(Error::Route { .. })), "{result:?}");
+    assert_eq!(fixture.iris.requests().len(), 1);
     let next = fixture
         .store
         .worker("next-owner")
