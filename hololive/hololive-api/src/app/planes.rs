@@ -1,6 +1,5 @@
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 
 use envutil::Env;
 use hololive_shared::exposition::{Families, Gather, Sources};
@@ -23,8 +22,9 @@ use crate::bot::runtime::{self as bot_runtime, BotPlane, BotRuntime, RunningBotR
 use crate::config::RuntimeConfig;
 use crate::youtube::runtime as youtube_runtime;
 
-use super::infra::{Infrastructure, POOL_CLOSE_BUDGET};
+use super::infra::Infrastructure;
 use super::workers::build_registry;
+use crate::shutdown::POOL_CLOSE_BUDGET;
 
 pub struct AssembledPlanes {
     infra: Infrastructure,
@@ -297,8 +297,6 @@ pub fn dispatch_card_data_change(bot: &ProdBot, change: &CardDataChange) {
     }
 }
 
-const SHARED_CLOSE_RESERVE: Duration = POOL_CLOSE_BUDGET;
-
 pub(super) struct RunningYouTube {
     stop: youtube_runtime::Stop,
     join: JoinHandle<Option<Failure>>,
@@ -339,7 +337,7 @@ impl RunningPlanes {
     pub async fn shutdown(self, deadline: Instant) -> Result<(), Failure> {
         let iris = self.bot.iris_client();
         let planes_deadline = deadline
-            .checked_sub(SHARED_CLOSE_RESERVE)
+            .checked_sub(POOL_CLOSE_BUDGET)
             .unwrap_or_else(Instant::now)
             .max(Instant::now());
         let mut report = Box::pin(stop_planes(

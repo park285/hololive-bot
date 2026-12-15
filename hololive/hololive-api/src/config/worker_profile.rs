@@ -19,7 +19,6 @@ pub const BOT_COMMAND_STALE_AFTER: Duration = Duration::from_mins(5);
 const SOURCE_OBSERVATION_MIN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
 const SOURCE_OBSERVATION_MAX_TRANSACTION_TIMEOUT: Duration = Duration::from_mins(1);
 const SOURCE_OBSERVATION_CLAIM_LEASE_MARGIN_MS: i64 = 10_000;
-const SOURCE_OBSERVATION_MIN_SHUTDOWN_DRAIN: Duration = Duration::from_secs(5);
 const SOURCE_OBSERVATION_MAX_WORKERS: usize = 16;
 const SOURCE_OBSERVATION_MAX_CLAIM_BATCH: i64 = 100;
 
@@ -324,7 +323,7 @@ fn check_source_observation_timing(
                 .to_owned(),
         );
     }
-    if timeout * 2 + SOURCE_OBSERVATION_MIN_SHUTDOWN_DRAIN > crate::app::PLANES_SHUTDOWN_BUDGET {
+    if !crate::shutdown::fits_source_observation_shutdown(timeout) {
         problems.push(
             "source_observation transaction timeout must leave 5s of worker drain after claim and release within the plane shutdown budget"
                 .to_owned(),
