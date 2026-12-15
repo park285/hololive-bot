@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{
@@ -7,9 +8,10 @@ use hololive_shared::contracts::youtube::OutboxKind;
 use hololive_shared::postgres::{Querier, Statement};
 
 use super::super::consumer::content::bounded_title;
-use super::super::consumer::content::persist::{
-    CLOCK_COLUMNS, clock_unchanged, field_updates, notification, upsert_clock,
+use super::super::consumer::content::persist::clocks::{
+    CLOCK_COLUMNS, clock_unchanged, persist as clocks,
 };
+use super::super::consumer::content::persist::{field_updates, notification};
 use super::super::consumer::content::state::load_clocks;
 use super::contentkit::{Content, VIDEO, items, trusted, videos};
 use super::support::{CHANNEL, Fixture, at, back};
@@ -76,6 +78,108 @@ fn update(video_id: &str, title: &str) -> Entity {
         title: title.to_owned(),
         ..Entity::default()
     }
+}
+
+async fn watch_content_writes(fixture: &Fixture) {
+    for sql in [
+        "CREATE FUNCTION count_content_writes() RETURNS trigger LANGUAGE plpgsql AS $$
+         DECLARE
+             name text := 'test.write_' || TG_TABLE_NAME;
+             prior int := COALESCE(current_setting(name, true)::int, 0);
+         BEGIN
+             PERFORM set_config(name, (prior + 1)::text, true);
+             RETURN NULL;
+         END $$",
+        "CREATE TRIGGER count_video_updates AFTER UPDATE ON youtube_videos
+         FOR EACH STATEMENT EXECUTE FUNCTION count_content_writes()",
+        "CREATE TRIGGER count_clock_writes AFTER INSERT ON youtube_content_evidence_clocks
+         FOR EACH STATEMENT EXECUTE FUNCTION count_content_writes()",
+    ] {
+        fixture.execute(sql, &[]).await;
+    }
+}
+
+#[tokio::test]
+async fn a_large_observation_writes_fields_and_changed_clocks_in_bounded_batches() {
+    let fixture = Fixture::new().await;
+    fixture
+        .execute(
+            "INSERT INTO youtube_videos (video_id, channel_id, title, first_seen_at, last_seen_at)
+         SELECT 'field-' || i, 'UC_TEST', 'original', NOW(), NOW() FROM generate_series(1, 129) i",
+            &[],
+        )
+        .await;
+    watch_content_writes(&fixture).await;
+    let updates: Vec<_> = (1..=129)
+        .map(|i| update(&format!("field-{i}"), "updated"))
+        .collect();
+    let states: Vec<_> = updates
+        .iter()
+        .map(|entity| EntityState {
+            entity: entity.clone(),
+            last_absence_observation_id: 0,
+            ..populated_clock()
+        })
+        .collect();
+    let mut lease = fixture.runtime.acquire().await.expect("lease");
+    let tx = lease.transaction().await.expect("tx");
+    field_updates(&tx, SystemTime::now(), &updates)
+        .await
+        .expect("fields");
+    clocks(&tx, &BTreeMap::new(), &states)
+        .await
+        .expect("clocks");
+    let previous = states
+        .iter()
+        .map(|clock| (clock.entity.video_id.clone(), clock.clone()))
+        .collect();
+    clocks(&tx, &previous, &states)
+        .await
+        .expect("unchanged clocks");
+    let writes = tx.query_one(
+        &Statement::asset("SELECT current_setting('test.write_youtube_videos')::int,
+                                  current_setting('test.write_youtube_content_evidence_clocks')::int,
+                                  (SELECT count(*) FROM youtube_videos WHERE title = 'updated'),
+                                  (SELECT count(*) FROM youtube_content_evidence_clocks)"),
+        &[],
+    ).await.expect("counts");
+    assert_eq!(
+        (writes.get::<_, i64>(2), writes.get::<_, i64>(3)),
+        (129, 129)
+    );
+    assert_eq!((writes.get::<_, i32>(0), writes.get::<_, i32>(1)), (3, 3));
+    tx.rollback().await.expect("rollback");
+}
+
+#[tokio::test]
+async fn repeated_video_field_updates_preserve_input_order_and_the_last_known_date() {
+    let fixture = Fixture::new().await;
+    fixture
+        .execute(
+            "INSERT INTO youtube_videos (video_id, channel_id, title, first_seen_at, last_seen_at)
+         VALUES ('repeat', 'UC_TEST', 'original', NOW(), NOW())",
+            &[],
+        )
+        .await;
+    let published = time("2026-09-02T00:00:00Z");
+    let updates = [
+        Entity {
+            published_at: Some(published),
+            ..update("repeat", "first")
+        },
+        update("repeat", "next"),
+    ];
+    let lease = fixture.runtime.acquire().await.expect("lease");
+    field_updates(&lease, SystemTime::now(), &updates)
+        .await
+        .expect("update");
+    let names = fixture
+        .strings(
+            "SELECT title FROM youtube_videos WHERE published_at = $1",
+            &[&published],
+        )
+        .await;
+    assert_eq!(names, ["next"]);
 }
 
 #[tokio::test]
@@ -367,6 +471,13 @@ fn clock_comparison_detects_every_persisted_column() {
             "{column}"
         );
     }
+}
+
+async fn upsert_clock(
+    querier: &impl Querier,
+    clock: &EntityState,
+) -> Result<u64, super::super::error::Error> {
+    clocks(querier, &BTreeMap::new(), std::slice::from_ref(clock)).await
 }
 
 async fn clock_version(fixture: &Fixture, video_id: &str) -> (String, String) {

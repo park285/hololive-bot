@@ -2,12 +2,12 @@ use std::time::{Duration, SystemTime};
 
 use hololive_shared::contracts::sourceobservation::{
     ChannelListCoverageV1, Completeness, Continuity, LeaseProof, ObservationKind,
-    marshal_payload_v1,
+    ShortsListCoverageV1, marshal_payload_v1,
 };
 use hololive_shared::postgres::{Querier, Statement};
 
-use super::super::consumer::content::state::load_slots;
-use super::contentkit::{Content, VIDEO, videos};
+use super::super::consumer::content::state::{load, load_slots};
+use super::contentkit::{CONTENT_KINDS, Content, VIDEO, shorts, videos};
 use super::support::{CHANNEL, at, shift};
 use crate::youtube::model::system_time;
 use crate::youtube::reconcile::content::{self, Coverage, Entity, Evidence, State};
@@ -207,6 +207,71 @@ async fn loader_replays_absence_slots_in_scheduled_order() {
     );
     assert_eq!(clock.consecutive_absence_slots, 2);
     assert_eq!(clock.withdrawn_at, Some(second));
+}
+
+#[tokio::test]
+async fn only_absence_capable_observations_lock_unlisted_videos_and_clocks() {
+    for kind in CONTENT_KINDS {
+        let content = Content::for_kind(Duration::ZERO, kind).await;
+        let list = if kind == ObservationKind::ShortsList {
+            shorts
+        } else {
+            videos
+        };
+        content
+            .publish(list(&content.proof, COMPLETE, &[VIDEO, "vid-b"]))
+            .await;
+        content.consume().await;
+        let mut evidence = observed_video(kind);
+        let mut lease = content.fixture.runtime.acquire().await.expect("lease");
+        for (completeness, continuity, unlocked) in [
+            (
+                Completeness::Partial,
+                Continuity::GapUnresolved,
+                &["vid-b"][..],
+            ),
+            (COMPLETE, Continuity::GapUnresolved, &["vid-b"][..]),
+            (COMPLETE, Continuity::Contiguous, &[][..]),
+        ] {
+            evidence.completeness = completeness;
+            evidence.continuity = continuity;
+            let tx = lease.transaction().await.expect("tx");
+            let state = load(&tx, CHANNEL, &evidence).await.expect("load videos");
+            assert!(state.videos.contains_key(VIDEO));
+            assert_eq!(state.videos.len(), 2 - unlocked.len());
+            assert_unlocked(&content, &evidence, unlocked).await;
+            tx.rollback().await.expect("release locks");
+        }
+    }
+}
+
+fn observed_video(kind: ObservationKind) -> Evidence {
+    let mut evidence = late_positive(system_time(at(BASE)));
+    evidence.kind = kind;
+    if kind == ObservationKind::ShortsList {
+        evidence.videos[0].is_short = true;
+        evidence.coverage = Coverage::Shorts(ShortsListCoverageV1 {
+            channel_id: CHANNEL.to_owned(),
+            max_results: 10,
+            exhausted: true,
+            ..ShortsListCoverageV1::default()
+        });
+    }
+    evidence
+}
+
+async fn assert_unlocked(content: &Content, evidence: &Evidence, unlocked: &[&str]) {
+    for query in [
+        "SELECT video_id FROM youtube_videos FOR UPDATE SKIP LOCKED",
+        "SELECT video_id FROM youtube_content_evidence_clocks FOR UPDATE SKIP LOCKED",
+    ] {
+        let available = content.fixture.strings(query, &[]).await;
+        assert_eq!(
+            available, unlocked,
+            "{query} {:?} {:?} {:?}",
+            evidence.kind, evidence.completeness, evidence.continuity
+        );
+    }
 }
 
 #[tokio::test]

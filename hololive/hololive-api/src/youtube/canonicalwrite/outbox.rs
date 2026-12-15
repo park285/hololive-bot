@@ -6,10 +6,10 @@ use hololive_shared::postgres::{Json, Querier, Statement, Template, ToSql};
 use hololive_shared::youtube::contentid::short_video_id;
 use hololive_shared::youtube::timestamp::canonical;
 
+use super::column;
 use super::error::WriteError;
-use super::rows::{PLACEHOLDER, Rows};
-use super::{BATCH_MAX_SIZE, column};
 use crate::youtube::model::{Notification, Payload, Tracking};
+use crate::youtube::rows::{BATCH_MAX_SIZE, PLACEHOLDER, Rows};
 
 const KNOWN_SHORTS: Statement = Statement::asset(include_str!(
     "queries/drop_already_known_short_artifacts.sql"

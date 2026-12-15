@@ -15,9 +15,9 @@ INSERT INTO youtube_content_evidence_clocks (
     consecutive_absence_slots,
     withdrawn_at,
     novelty_pending
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
 )
+VALUES
+/* fragment:rows */
 ON CONFLICT (video_id) DO UPDATE
 SET first_positive_effective_at = EXCLUDED.first_positive_effective_at,
     last_positive_effective_at = EXCLUDED.last_positive_effective_at,

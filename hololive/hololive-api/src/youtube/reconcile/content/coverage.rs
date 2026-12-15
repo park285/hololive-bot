@@ -1,8 +1,7 @@
 use std::time::SystemTime;
 
 use hololive_shared::contracts::sourceobservation::{
-    ChannelListCoverageV1, CoverageRelation, ObservationKind, ShortsListCoverageV1,
-    VideoListItemV1, sha256_hex,
+    ChannelListCoverageV1, CoverageRelation, ObservationKind, ShortsListCoverageV1, sha256_hex,
 };
 use hololive_shared::youtube::timestamp;
 use serde::Serialize;
@@ -56,10 +55,13 @@ impl Coverage {
     }
 
     pub(super) fn covers(&self, entity: &Entity) -> bool {
-        let item = entity.item();
         match self {
-            Self::Videos(videos) => videos.covers_video(&item),
-            Self::Shorts(shorts) => shorts.covers_video(&item),
+            Self::Videos(videos) => videos.covers_publication(
+                &entity.channel_id,
+                entity.published_at.and_then(model::timestamp),
+                entity.scheduled_for.and_then(model::timestamp),
+            ),
+            Self::Shorts(shorts) => shorts.covers_channel(&entity.channel_id),
             Self::Empty => false,
         }
     }
@@ -77,20 +79,6 @@ impl Coverage {
             Self::Videos(videos) => Some(&videos.channel_id),
             Self::Shorts(shorts) => Some(&shorts.channel_id),
             Self::Empty => None,
-        }
-    }
-}
-
-impl Entity {
-    fn item(&self) -> VideoListItemV1 {
-        VideoListItemV1 {
-            video_id: self.video_id.clone(),
-            channel_id: self.channel_id.clone(),
-            title: self.title.clone(),
-            published_at: self.published_at.and_then(model::timestamp),
-            scheduled_for: self.scheduled_for.and_then(model::timestamp),
-            is_premiere: self.is_premiere,
-            publication: None,
         }
     }
 }

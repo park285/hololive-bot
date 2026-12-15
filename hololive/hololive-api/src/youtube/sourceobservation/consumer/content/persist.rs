@@ -1,32 +1,32 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::SystemTime;
 
 use hololive_shared::contracts::youtube::{OutboxKind, Short, Video as VideoPayload};
-use hololive_shared::postgres::{Json, Querier, Statement, ToSql};
+use hololive_shared::postgres::{Json, Querier, Statement};
 use hololive_shared::youtube::contentid::logical_id;
 use serde_json::value::RawValue;
 
 use super::super::super::error::Error;
 use super::super::super::observation::Observation;
-use super::super::{Conflict, persist_conflict, stored_clock};
+use super::super::{Conflict, persist_conflict};
 use super::bounded_title;
 use crate::youtube::canonicalwrite::{VideoBatch, persist_videos};
 use crate::youtube::model::{Notification, Payload, Tracking, Video, timestamp};
 use crate::youtube::reconcile::content::{
-    self, AbsenceSlot, Decision, Entity, EntityState, NotificationIntent, State,
+    self, AbsenceSlot, Decision, Entity, EntityState, NotificationIntent,
 };
+use crate::youtube::rows::BATCH_MAX_SIZE;
+
+pub(in crate::youtube::sourceobservation) mod clocks;
 
 const UPDATE_FIELDS: Statement = Statement::asset(include_str!(
     "../../queries/persist_content_field_updates.sql"
 ));
-const UPSERT_CLOCK: Statement =
-    Statement::asset(include_str!("../../queries/content_clock_statement.sql"));
 const INSERT_ABSENCE: Statement =
     Statement::asset(include_str!("../../queries/persist_content_absence.sql"));
 const UPSERT_HEAD: Statement =
     Statement::asset(include_str!("../../queries/persist_content_head.sql"));
 const VIDEO_ENTITY: &str = "youtube_video";
-pub(in crate::youtube::sourceobservation) const CLOCK_COLUMNS: usize = 16;
 
 fn video(entity: &Entity, seen_at: Option<SystemTime>) -> Video {
     Video {
@@ -102,12 +102,12 @@ fn batch(effective_at: SystemTime, decision: &Decision) -> Result<VideoBatch, Er
 pub(super) async fn decision(
     querier: &impl Querier,
     observation: &Observation,
-    loaded: &State,
+    stored_clocks: &BTreeMap<String, EntityState>,
     decision: &Decision,
 ) -> Result<(), Error> {
     persist_videos(querier, batch(observation.effective_at, decision)?).await?;
     field_updates(querier, observation.effective_at, &decision.field_updates).await?;
-    clocks(querier, &loaded.videos, &decision.clocks).await?;
+    clocks::persist(querier, stored_clocks, &decision.clocks).await?;
     if let Some(slot) = &decision.absence_slot {
         absence(querier, observation, slot).await?;
     }
@@ -120,20 +120,38 @@ pub(in crate::youtube::sourceobservation) async fn field_updates(
     effective_at: SystemTime,
     updates: &[Entity],
 ) -> Result<(), Error> {
-    for update in updates {
-        querier
-            .execute(
-                &UPDATE_FIELDS,
-                &[
-                    &update.video_id,
-                    &bounded_title(&update.title),
-                    &update.published_at,
-                    &effective_at,
-                ],
-            )
-            .await
-            .map_err(Error::query("update content video fields"))?;
+    for chunk in updates.chunks(BATCH_MAX_SIZE) {
+        let mut pending = chunk;
+        let mut seen = HashSet::with_capacity(chunk.len());
+        while !pending.is_empty() {
+            seen.clear();
+            let len = pending
+                .iter()
+                .take_while(|update| seen.insert(&update.video_id))
+                .count();
+            let (batch, rest) = pending.split_at(len);
+            update_fields(querier, effective_at, batch).await?;
+            pending = rest;
+        }
     }
+    Ok(())
+}
+
+async fn update_fields(
+    querier: &impl Querier,
+    effective_at: SystemTime,
+    batch: &[Entity],
+) -> Result<(), Error> {
+    let ids: Vec<_> = batch.iter().map(|value| value.video_id.as_str()).collect();
+    let titles: Vec<_> = batch
+        .iter()
+        .map(|value| bounded_title(&value.title))
+        .collect();
+    let published: Vec<_> = batch.iter().map(|value| value.published_at).collect();
+    querier
+        .execute(&UPDATE_FIELDS, &[&ids, &titles, &published, &effective_at])
+        .await
+        .map_err(Error::query("update content video fields"))?;
     Ok(())
 }
 
@@ -163,121 +181,6 @@ fn coverage_json(coverage: &content::Coverage) -> Result<Box<RawValue>, Error> {
             source,
         }
     })
-}
-
-struct ClockParams<'a> {
-    clock: &'a EntityState,
-    coverage: Json<Box<RawValue>>,
-    times: [SystemTime; 3],
-    last_absence: Option<i64>,
-    slots: i16,
-}
-
-impl<'a> ClockParams<'a> {
-    fn new(clock: &'a EntityState) -> Result<Self, Error> {
-        Ok(Self {
-            clock,
-            coverage: Json(coverage_json(&clock.last_positive_coverage)?),
-            times: [
-                stored_clock(clock.first_positive_effective_at),
-                stored_clock(clock.clock.last_positive_effective_at),
-                stored_clock(clock.clock.last_positive_received_at),
-            ],
-            last_absence: (clock.last_absence_observation_id != 0)
-                .then_some(clock.last_absence_observation_id),
-            slots: i16::try_from(clock.consecutive_absence_slots)
-                .map_err(|_| Error::Inconsistent("content absence slots exceed smallint"))?,
-        })
-    }
-
-    fn image(&self) -> impl PartialEq + '_ {
-        let clock = self.clock;
-        (
-            (&clock.entity.video_id, self.times, self.coverage.0.get()),
-            (
-                &clock.last_positive_value_sha256,
-                &clock.last_positive_scope_sha256,
-            ),
-            (
-                clock.clock.last_negative_effective_at,
-                clock.last_negative_received_at,
-            ),
-            (
-                clock.first_absence_scheduled_for,
-                clock.second_absence_scheduled_for,
-            ),
-            (
-                self.last_absence,
-                clock.clock.missing_since_effective_at,
-                self.slots,
-            ),
-            (clock.withdrawn_at, clock.novelty_pending),
-        )
-    }
-
-    fn values(&self) -> [&(dyn ToSql + Sync); CLOCK_COLUMNS] {
-        let clock = self.clock;
-        [
-            &clock.entity.video_id,
-            &self.times[0],
-            &self.times[1],
-            &self.times[2],
-            &clock.last_positive_value_sha256,
-            &clock.last_positive_scope_sha256,
-            &self.coverage,
-            &clock.clock.last_negative_effective_at,
-            &clock.last_negative_received_at,
-            &clock.first_absence_scheduled_for,
-            &clock.second_absence_scheduled_for,
-            &self.last_absence,
-            &clock.clock.missing_since_effective_at,
-            &self.slots,
-            &clock.withdrawn_at,
-            &clock.novelty_pending,
-        ]
-    }
-}
-
-pub(in crate::youtube::sourceobservation) fn clock_unchanged(
-    stored: &EntityState,
-    next: &EntityState,
-) -> Result<bool, Error> {
-    let stored = ClockParams::new(stored)?;
-    let next = ClockParams::new(next)?;
-    Ok(stored.image() == next.image())
-}
-
-pub(in crate::youtube::sourceobservation) async fn upsert_clock(
-    querier: &impl Querier,
-    clock: &EntityState,
-) -> Result<u64, Error> {
-    let params = ClockParams::new(clock)?;
-    querier
-        .execute(&UPSERT_CLOCK, &params.values())
-        .await
-        .map_err(Error::query("upsert content evidence clock"))
-}
-
-async fn clocks(
-    querier: &impl Querier,
-    loaded: &BTreeMap<String, EntityState>,
-    clocks: &[EntityState],
-) -> Result<(), Error> {
-    for clock in clocks
-        .iter()
-        .filter(|clock| !clock.last_positive_value_sha256.is_empty())
-    {
-        let stored = loaded
-            .get(&clock.entity.video_id)
-            .filter(|stored| !stored.last_positive_value_sha256.is_empty());
-        if let Some(stored) = stored
-            && clock_unchanged(stored, clock)?
-        {
-            continue;
-        }
-        upsert_clock(querier, clock).await?;
-    }
-    Ok(())
 }
 
 async fn absence(

@@ -4,10 +4,9 @@ use hololive_shared::contracts::youtube::Thumbnail;
 use hololive_shared::postgres::{Json, Querier, Statement, Template, ToSql};
 use hololive_shared::youtube::timestamp::canonical;
 
-use super::BATCH_MAX_SIZE;
 use super::error::WriteError;
-use super::rows::{PLACEHOLDER, Rows};
 use crate::youtube::model::{CommunityPost, Video, Watermark};
+use crate::youtube::rows::{BATCH_MAX_SIZE, PLACEHOLDER, Rows};
 
 const UPSERT_VIDEOS: Template = Template::asset(include_str!("queries/upsert_videos.sql"));
 const UPSERT_POSTS: Template = Template::asset(include_str!("queries/upsert_community_posts.sql"));

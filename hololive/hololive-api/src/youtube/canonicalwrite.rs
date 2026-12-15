@@ -9,7 +9,6 @@ mod content;
 mod derive;
 mod error;
 mod outbox;
-mod rows;
 mod sent_state;
 #[cfg(test)]
 mod tests;
@@ -17,8 +16,6 @@ mod tracking;
 mod validate;
 
 pub use error::{PayloadProblem, RecordProblem, Subject, WriteError};
-
-const BATCH_MAX_SIZE: usize = 50;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VideoBatch {

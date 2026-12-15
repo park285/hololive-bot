@@ -211,7 +211,54 @@ fn state_from_decision(previous: &State, decision: &Decision) -> State {
 fn step(state: &State, evidence: &Evidence, grace: Duration) -> (Decision, State) {
     let decision = reduce(state.clone(), evidence, grace).expect("reduce");
     let next = state_from_decision(state, &decision);
+    let update = super::reduce_observation(state.clone(), evidence, grace).expect("update clocks");
+    let mut delta = update.decision;
+    let merged = state_from_decision(state, &delta);
+    assert_eq!(merged, next);
+    delta.clocks = merged.videos.into_values().collect();
+    assert_eq!(delta, decision);
     (decision, next)
+}
+
+fn state_with_unlisted_videos() -> State {
+    let (_, mut state) = step(&seeded_state(), &positive_a(), Duration::ZERO);
+    let stored = state.videos["vid-a"].clone();
+    for index in 0..512 {
+        let mut prior = stored.clone();
+        prior.entity.video_id = format!("unlisted-{index}");
+        state.videos.insert(prior.entity.video_id.clone(), prior);
+    }
+    state
+}
+
+#[test]
+fn partial_updates_only_copy_observed_clocks_and_retain_new_absences() {
+    let grace = Duration::ZERO;
+    let state = state_with_unlisted_videos();
+    let mut partial = mid_positive_a();
+    partial.completeness = Completeness::Partial;
+    partial.videos.push(video_a());
+    let update = super::reduce_observation(state.clone(), &partial, grace).expect("partial");
+    assert_eq!(update.previous.len(), 1);
+    assert_eq!(update.previous["vid-a"], state.videos["vid-a"]);
+    assert_eq!(update.decision.clocks.len(), 1);
+    let state = state_from_decision(&state, &update.decision);
+    let narrow =
+        super::reduce_observation(state.clone(), &narrow_negative(), grace).expect("narrow");
+    assert!(narrow.previous.is_empty());
+    assert_eq!(narrow.decision.clocks, []);
+    assert_new_absences_are_written_once(&state, grace);
+}
+
+fn assert_new_absences_are_written_once(state: &State, grace: Duration) {
+    let wide = complete_negative_b();
+    let update = super::reduce_observation(state.clone(), &wide, grace).expect("negative");
+    assert!(update.previous.is_empty());
+    assert_eq!(update.decision.clocks.len(), state.videos.len());
+    let state = state_from_decision(state, &update.decision);
+    let replay = super::reduce_observation(state, &wide, grace).expect("replay");
+    assert!(replay.previous.is_empty());
+    assert_eq!(replay.decision.clocks, []);
 }
 
 fn reduce_all(state: &State, evidence: &[Evidence], grace: Duration) -> Decision {
