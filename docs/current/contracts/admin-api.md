@@ -15,8 +15,17 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
   나머지 성공 응답과 모든 오류 응답은 JSON입니다.
 - 오류: 성공이 아닌 응답은 `{"error": "<message>"}`이고, 호출자가 분기해야 하는 거절은 안정 `code`를 함께 둡니다
   (예: 방 변경의 `409 acl_mode_changed`). 생산자 오류 문구는 계약이 아닙니다.
-- 목록 응답(`rooms`·`alarms`·`members`)은 페이지 없이 전체 목록입니다. 생산자는 응답 크기 상한을 두지 않으며,
-  표시·본문 상한은 소비자가 소유합니다.
+- 기존 `rooms`·`alarms`·`members` 목록은 전체를 반환합니다. 알람 목록은 워커에서 API로 전달되는 본문이 4 MiB를 넘으면 실패합니다.
+  큰 목록은 `GET /api/holo/alarms/page`로 읽습니다. `limit`은 1~200이며 기본값은 100입니다.
+  응답은 `status`, `alarms`, `next`를 담습니다. `next`가 객체이면 그 안의 `roomId`와 `channelId`를 각각
+  `afterRoomId`, `afterChannelId`로 URL 인코딩해 함께 전달합니다. 마지막 응답은 `next: null`입니다.
+  키는 방·채널 조합이며 조회 도중 앞쪽에 추가된 키는 다음 순회에 반영됩니다.
+- `GET /api/holo/alarms/room?roomId=…`의 `subscriptions`는 채널 구독과 진행자 구독을 구분합니다. 각 항목에는
+  `channelId`, `memberName`, `alarmTypes`가 있고 진행자 구독에만 `hostId`가 있습니다. 해지할 때는 대상에 따라
+  채널 전체 구독은 `DELETE /api/holo/alarms`에 `roomId`, `channelId`를, 진행자 구독은 `DELETE /api/holo/alarms/host`에
+  세 번째 필드 `hostId`까지 JSON으로 보냅니다. 두 경로 모두 추가 필드와 쿼리를 거부합니다. 이미 없으면 `removed: false`입니다.
+  진행자 경로가 404여도 채널 해지로 재시도하면 안 됩니다. 다른 구독을 해지할 수 있습니다.
+  신규 경로는 [알람 계약](alarm.md)에 따라 워커, API, 콘솔 순으로 적용합니다. 되돌릴 때는 콘솔의 신규 경로 사용부터 중지합니다.
 - 방 변경(`POST/DELETE /api/holo/rooms`)은 필수 `mode`를 받고, 이미 원하는 상태면 `200 changed:false`입니다.
   상세 의미는 [settings 계약](settings.md)을 따릅니다.
 - 일정 포스터 operation은 목록·요약·상세 읽기, 저장한 그림 읽기(`GET /{id}/image`), 수집 예약(`POST /collect`), 관리자 그림 업로드(`POST /uploads`), 확정·주 범위 수정·거절

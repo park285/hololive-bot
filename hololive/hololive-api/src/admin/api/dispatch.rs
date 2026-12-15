@@ -45,7 +45,7 @@ const fn allowed_keys(route: Dispatch) -> &'static [&'static str] {
 }
 
 async fn respond(repository: &Repository, route: Dispatch, call: &Call) -> Reply {
-    if !query_allowed(call, allowed_keys(route)) {
+    if !call.query().single_values_only(allowed_keys(route)) {
         return reply::bad_request("invalid dispatch query");
     }
     match route {
@@ -71,14 +71,6 @@ async fn mutate(repository: &Repository, route: Dispatch, call: &Call) -> Reply 
     } else {
         settle(repository, call).await
     }
-}
-
-fn query_allowed(call: &Call, allowed: &[&str]) -> bool {
-    let query = call.query();
-    query.valid
-        && query.keys().into_iter().all(|key| {
-            allowed.contains(&key) && query.values(key).count() == 1 && !query.get(key).is_empty()
-        })
 }
 
 async fn detail(repository: &Repository, call: &Call) -> Reply {

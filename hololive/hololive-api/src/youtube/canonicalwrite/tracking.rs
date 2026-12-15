@@ -8,8 +8,8 @@ use hololive_shared::youtube::timestamp::canonical;
 use hololive_shared::youtube::tracking::{LATENCY_EXCEEDED_MILLIS, timing};
 
 use super::error::{RecordProblem, WriteError};
-use super::rows::{PLACEHOLDER, Rows};
 use crate::youtube::model::Tracking;
+use crate::youtube::rows::{PLACEHOLDER, Rows};
 
 const UPSERT_TRACKING: Statement =
     Statement::asset(include_str!("queries/upsert_tracking_batch.sql"));

@@ -8,6 +8,10 @@ pub(super) struct Parsed {
 }
 
 impl Parsed {
+    pub(super) fn get(&self, name: &str) -> Option<&str> {
+        self.values.get(name).map(String::as_str)
+    }
+
     pub(super) fn text(&self, name: &str) -> String {
         self.values.get(name).cloned().unwrap_or_default()
     }

@@ -29,7 +29,9 @@ use crate::bot::orchestration::lifecycle::{
     BotLifecycle, IrisReady, LifecycleConfig, LifecycleError, ReadyCache,
 };
 use crate::bot::orchestration::notice_runner::NoticeRunner;
-use crate::bot::orchestration::transport::{NoticeReplySink, OutboxTransport, ReplyOutboxWriter};
+use crate::bot::orchestration::transport::{
+    NoticeOutboxWriter, NoticeReplySink, OutboxTransport, ReplyOutboxWriter,
+};
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
     self, Card, CardRequest, Notice, NoticeKind, PublishedSchedule, Row, RowStatus, Settlement,
@@ -116,20 +118,13 @@ async fn lifecycle_fails_fast_on_valkey_and_warns_through_iris_timeout() {
 struct ScriptedNotices(NoticeQueue);
 
 impl ScheduleNoticeRepo for ScriptedNotices {
-    async fn notice_card(
+    fn notice_card(
         &self,
-        notice: &Notice,
-        request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
+        _notice: &Notice,
+        _request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        future::ready(Ok(None))
     }
 
     fn claim_notice(
@@ -145,27 +140,12 @@ impl ScheduleNoticeRepo for ScriptedNotices {
         )
     }
 
-    fn notice_change_posts(
-        &self,
-        _n: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        future::ready(Ok(Vec::new()))
-    }
-
     fn settle_notice(
         &self,
         _n: &Notice,
         _settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
-    }
-
-    fn member_poster_rows(
-        &self,
-        _poster_id: i64,
-        _request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        future::ready(Ok(None))
     }
 }
 
@@ -193,20 +173,13 @@ async fn notice_runner_drains_and_stops_on_cancellation() {
 struct StalledNotices;
 
 impl ScheduleNoticeRepo for StalledNotices {
-    async fn notice_card(
+    fn notice_card(
         &self,
-        notice: &Notice,
-        request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
+        _notice: &Notice,
+        _request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        future::ready(Ok(None))
     }
 
     fn claim_notice(
@@ -216,27 +189,12 @@ impl ScheduleNoticeRepo for StalledNotices {
         future::pending()
     }
 
-    fn notice_change_posts(
-        &self,
-        _n: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        future::ready(Ok(Vec::new()))
-    }
-
     fn settle_notice(
         &self,
         _n: &Notice,
         _settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
-    }
-
-    fn member_poster_rows(
-        &self,
-        _poster_id: i64,
-        _request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        future::ready(Ok(None))
     }
 }
 
@@ -276,21 +234,35 @@ impl ReplyOutboxWriter for Arc<FailOnceOutboxWriter> {
         &self,
         entry: &ReplyOutboxEntry,
     ) -> Result<ReplyInsertOutcome, DurabilityError> {
+        self.repo.record_reply(entry).await
+    }
+}
+
+impl NoticeOutboxWriter for Arc<FailOnceOutboxWriter> {
+    async fn record_pair(
+        &self,
+        entries: &[ReplyOutboxEntry; 2],
+    ) -> Result<[ReplyInsertOutcome; 2], DurabilityError> {
         let should_fail = {
             let mut target = self
                 .fail_room
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            target.as_deref() == Some(entry.room_id.as_str()) && target.take().is_some()
+            target.as_deref() == Some(entries[0].room_id.as_str()) && target.take().is_some()
         };
         if should_fail {
             return Err(DurabilityError::InvalidArgument(Invalid::EmptyPayload));
         }
-        let outcome = self.repo.record_reply(entry).await?;
+        let outcome = self.repo.record_pair(entries).await?;
         self.outcomes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((entry.room_id.clone(), entry.ordinal, outcome));
+            .extend(
+                entries
+                    .iter()
+                    .zip(outcome)
+                    .map(|(entry, result)| (entry.room_id.clone(), entry.ordinal, result)),
+            );
         Ok(outcome)
     }
 }
@@ -304,21 +276,18 @@ struct RetryNotices {
     card: Card,
 }
 
-impl ScheduleNoticeRepo for RetryNotices {
-    async fn notice_card(
+impl ScheduleNoticeRepo for Arc<RetryNotices> {
+    fn notice_card(
         &self,
-        notice: &Notice,
-        request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
+        _notice: &Notice,
+        _request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        future::ready(Ok(Some(scheduleposter::NoticeCard {
+            card: self.card.clone(),
+            changed_posts: self.changed_posts.clone(),
+            revisions: serde_json::json!({}),
+        })))
     }
 
     fn claim_notice(
@@ -334,13 +303,6 @@ impl ScheduleNoticeRepo for RetryNotices {
         )
     }
 
-    fn notice_change_posts(
-        &self,
-        _n: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        future::ready(Ok(self.changed_posts.clone()))
-    }
-
     fn settle_notice(
         &self,
         notice: &Notice,
@@ -351,62 +313,6 @@ impl ScheduleNoticeRepo for RetryNotices {
             .unwrap_or_else(PoisonError::into_inner)
             .push((notice.id, settlement));
         future::ready(Ok(()))
-    }
-
-    fn member_poster_rows(
-        &self,
-        _poster_id: i64,
-        _request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        future::ready(Ok(Some(self.card.clone())))
-    }
-}
-
-impl ScheduleNoticeRepo for Arc<RetryNotices> {
-    async fn notice_card(
-        &self,
-        notice: &Notice,
-        request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
-    }
-
-    fn claim_notice(
-        &self,
-        lease: Duration,
-    ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send {
-        (**self).claim_notice(lease)
-    }
-
-    fn notice_change_posts(
-        &self,
-        notice: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        (**self).notice_change_posts(notice)
-    }
-
-    fn settle_notice(
-        &self,
-        notice: &Notice,
-        settlement: Settlement,
-    ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
-        (**self).settle_notice(notice, settlement)
-    }
-
-    fn member_poster_rows(
-        &self,
-        poster_id: i64,
-        request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        (**self).member_poster_rows(poster_id, request)
     }
 }
 
@@ -694,21 +600,14 @@ async fn a_retry_that_renders_a_different_card_keeps_the_staged_rooms_and_absorb
 
 struct CountingNotices(AtomicUsize);
 
-impl ScheduleNoticeRepo for CountingNotices {
-    async fn notice_card(
+impl ScheduleNoticeRepo for Arc<CountingNotices> {
+    fn notice_card(
         &self,
-        notice: &Notice,
-        request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
+        _notice: &Notice,
+        _request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        future::ready(Ok(None))
     }
 
     fn claim_notice(
@@ -719,75 +618,12 @@ impl ScheduleNoticeRepo for CountingNotices {
         future::ready(Ok(None))
     }
 
-    fn notice_change_posts(
-        &self,
-        _n: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        future::ready(Ok(Vec::new()))
-    }
-
     fn settle_notice(
         &self,
         _n: &Notice,
         _settlement: Settlement,
     ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
         future::ready(Ok(()))
-    }
-
-    fn member_poster_rows(
-        &self,
-        _poster_id: i64,
-        _request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        future::ready(Ok(None))
-    }
-}
-
-impl ScheduleNoticeRepo for Arc<CountingNotices> {
-    async fn notice_card(
-        &self,
-        notice: &Notice,
-        request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
-    }
-
-    fn claim_notice(
-        &self,
-        lease: Duration,
-    ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send {
-        (**self).claim_notice(lease)
-    }
-
-    fn notice_change_posts(
-        &self,
-        notice: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        (**self).notice_change_posts(notice)
-    }
-
-    fn settle_notice(
-        &self,
-        notice: &Notice,
-        settlement: Settlement,
-    ) -> impl Future<Output = Result<(), scheduleposter::Error>> + Send {
-        (**self).settle_notice(notice, settlement)
-    }
-
-    fn member_poster_rows(
-        &self,
-        poster_id: i64,
-        request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        (**self).member_poster_rows(poster_id, request)
     }
 }
 
@@ -814,7 +650,7 @@ async fn notice_runner_avoids_back_to_back_startup_drain_and_clamps_zero_interva
     assert_eq!(notices.0.load(Ordering::SeqCst), 1);
 
     let zero_notifier = SchedulePosterNotifier::new(NoticeDeps {
-        notices: CountingNotices(AtomicUsize::new(0)),
+        notices: Arc::new(CountingNotices(AtomicUsize::new(0))),
         lookup: StubService::default(),
         cards: StubService::default(),
         rooms: StubService::default(),

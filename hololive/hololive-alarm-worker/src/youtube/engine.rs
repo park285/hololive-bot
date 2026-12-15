@@ -423,8 +423,9 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
 
     async fn revive_loop(&self, shutdown: &CancellationToken) {
         let mut ticker = ticker(self.inner.config.revive_interval);
+        let mut cursor = store::ReviveCursor::default();
         while tick(&mut ticker, shutdown).await {
-            self.revive_once().await;
+            self.revive_once(&mut cursor).await;
         }
     }
 

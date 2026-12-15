@@ -71,6 +71,13 @@ pub struct CommandExecutionState {
     pub claimed_at: OffsetDateTime,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::bot) enum WebhookClaim {
+    Acquired,
+    Existing(CommandExecutionState),
+    NotOwned,
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("unknown command execution status {0:?}")]
 struct UnknownStatus(String);
@@ -100,6 +107,36 @@ impl CommandExecutionRepository {
         )
         .await
         .map_err(|source| Error::write(Operation::ClaimCommand, Some(&id), source))
+    }
+
+    pub(in crate::bot) async fn claim_webhook(
+        &self,
+        message_id: &str,
+        claim_token: &str,
+    ) -> Result<WebhookClaim, Error> {
+        let id = identity::message_id(message_id)?;
+        let token = identity::claim_token(claim_token)?.to_owned();
+        let key = id.clone();
+        self.store
+            .write(move |tx, now| {
+                let owned: bool =
+                    tx.query_row(sql::INBOX_OWNED, params![key, token, now], |row| row.get(0))?;
+                if !owned {
+                    return Ok(WebhookClaim::NotOwned);
+                }
+                if tx.execute(
+                    sql::COMMAND_EXECUTION_CLAIM,
+                    params![key, "webhook", token, now],
+                )? == 1
+                {
+                    return Ok(WebhookClaim::Acquired);
+                }
+                tx.query_row(sql::COMMAND_EXECUTION_STATE, [key], state_row)
+                    .map(WebhookClaim::Existing)
+                    .map_err(TxError::from)
+            })
+            .await
+            .map_err(|source| Error::write(Operation::ClaimCommand, Some(&id), source))
     }
 
     pub async fn complete(

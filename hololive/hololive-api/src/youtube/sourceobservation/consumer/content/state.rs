@@ -6,7 +6,6 @@ use serde_json::value::RawValue;
 
 use super::super::super::column;
 use super::super::super::error::Error;
-use super::super::super::observation::Observation;
 use super::super::community::typed_watermark;
 use super::super::loaded_clock;
 use crate::youtube::model::WatermarkType;
@@ -17,6 +16,8 @@ use crate::youtube::reconcile::content::{
 const LOAD_HEAD: Statement = Statement::asset(include_str!("../../queries/load_content_head.sql"));
 const LOAD_VIDEOS: Statement =
     Statement::asset(include_str!("../../queries/load_content_videos.sql"));
+const LOAD_OBSERVED: Statement =
+    Statement::asset(include_str!("../../queries/load_observed_videos.sql"));
 const LOAD_KNOWN_ELSEWHERE: Statement =
     Statement::asset(include_str!("../../queries/load_known_elsewhere.sql"));
 const LOAD_CLOCKS: Statement =
@@ -27,13 +28,12 @@ const SCAN_VIDEO: &str = "scan content video";
 const SCAN_CLOCK: &str = "scan content clock";
 const SCAN_SLOT: &str = "scan content absence slot";
 
-pub(super) async fn load(
+pub(in crate::youtube::sourceobservation) async fn load(
     querier: &impl Querier,
-    observation: &Observation,
+    channel_id: &str,
     evidence: &Evidence,
 ) -> Result<State, Error> {
-    let kind = observation.kind();
-    let channel_id = observation.subject_key();
+    let kind = evidence.kind;
     let watermark = if kind == ObservationKind::ShortsList {
         WatermarkType::Short
     } else {
@@ -54,12 +54,10 @@ pub(super) async fn load(
         state.earliest_complete_at = column(&head, 0, "load content channel head")?;
         state.earliest_baseline_at = column(&head, 1, "load content channel head")?;
     }
-    let ids: Vec<&str> = evidence
-        .videos
-        .iter()
-        .map(|video| video.video_id.as_str())
-        .collect();
-    load_videos(querier, &mut state, kind, &ids).await?;
+    if evidence.videos.is_empty() && !evidence.scoped_negative() {
+        return Ok(state);
+    }
+    load_videos(querier, &mut state, evidence).await?;
     load_slots(querier, &mut state, kind, evidence).await?;
     Ok(state)
 }
@@ -101,12 +99,22 @@ fn video_row(row: &Row) -> Result<Entity, Error> {
 async fn load_videos(
     querier: &impl Querier,
     state: &mut State,
-    kind: ObservationKind,
-    evidence_ids: &[&str],
+    evidence: &Evidence,
 ) -> Result<(), Error> {
+    let kind = evidence.kind;
     let is_short = kind == ObservationKind::ShortsList;
+    let evidence_ids: Vec<&str> = evidence
+        .videos
+        .iter()
+        .map(|video| video.video_id.as_str())
+        .collect();
+    let query = if evidence.scoped_negative() {
+        &LOAD_VIDEOS
+    } else {
+        &LOAD_OBSERVED
+    };
     let rows = querier
-        .query(&LOAD_VIDEOS, &[&state.channel_id, &is_short, &evidence_ids])
+        .query(query, &[&state.channel_id, &is_short, &evidence_ids])
         .await
         .map_err(Error::query("load content videos"))?;
     let mut ids = Vec::with_capacity(rows.len());
@@ -185,11 +193,11 @@ pub(in crate::youtube::sourceobservation) async fn load_clocks(
         .map_err(Error::query("load content clocks"))?;
     for row in &rows {
         let video_id: String = column(row, 0, SCAN_CLOCK)?;
-        let entity = state
+        let existing = state
             .videos
-            .get(&video_id)
-            .map_or_else(Entity::default, |existing| existing.entity.clone());
-        state.videos.insert(video_id, clock_row(row, kind, entity)?);
+            .entry(video_id)
+            .or_insert_with(|| unclocked(Entity::default()));
+        *existing = clock_row(row, kind, std::mem::take(&mut existing.entity))?;
     }
     Ok(())
 }

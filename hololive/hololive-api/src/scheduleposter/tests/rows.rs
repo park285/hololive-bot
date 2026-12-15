@@ -189,6 +189,95 @@ async fn card(fx: &Fixture, request: &CardRequest) -> crate::scheduleposter::Car
 }
 
 #[tokio::test]
+async fn a_schedule_batch_matches_cards_in_request_order_without_using_templates() {
+    let fx = Fixture::new().await;
+    let request = card_fixture(&fx).await;
+    let expected = card(&fx, &request).await.schedule;
+    fx.exec(
+        "ALTER TABLE member_schedule_card_templates RENAME TO templates_unavailable",
+        &[],
+    )
+    .await;
+    let schedules = fx
+        .store
+        .published_schedules(&["UC_missing", SOPHIA, "UC_other", SOPHIA], request.on)
+        .await
+        .expect("batch independent of template table");
+    assert_eq!(
+        schedules,
+        [None, Some(expected.clone()), None, Some(expected)]
+    );
+    assert_eq!(
+        fx.store
+            .published_schedules(&[], request.on)
+            .await
+            .expect("no targets"),
+        []
+    );
+}
+
+async fn competing_posters(fx: &Fixture) -> CardRequest {
+    let request = card_fixture(fx).await;
+    fx.exec(
+        "INSERT INTO schedule_posters
+            (id, channel_id, x_user_id, post_url, image_url, posted_at, text_excerpt,
+             review_status, week_start, week_end, rows_status, rows_extracted_at, rows_day_shift)
+         SELECT s.id, s.channel, p.x_user_id, 'https://x.com/i/status/' || s.id, p.image_url,
+                p.posted_at, p.text_excerpt, p.review_status, p.week_start + s.days, p.week_end + s.days,
+                p.rows_status, p.rows_extracted_at, s.shift
+         FROM schedule_posters p CROSS JOIN (VALUES
+             (201, 'UC_tie', 0, 0), (202, 'UC_tie', 0, 0), (203, 'UC_tie', 7, 0),
+             (204, 'UC_next', 7, 0), (205, 'UC_empty', 0, 0), (206, 'UC_empty', 7, 0),
+             (207, 'UC_shift', 0, 0), (208, 'UC_shift', 2, -1)
+         ) AS s(id, channel, days, shift)
+         WHERE p.id = 101",
+        &[],
+    )
+    .await;
+    fx.exec(
+        "INSERT INTO schedule_poster_rows (poster_id, ordinal, day, status, source_text, title_ko)
+         SELECT id, 1, week_start, 'planned', 'schedule', channel_id
+         FROM schedule_posters WHERE id BETWEEN 201 AND 208 AND id <> 205",
+        &[],
+    )
+    .await;
+    request
+}
+
+#[tokio::test]
+async fn batch_winners_match_single_cards_across_weeks_ties_and_missing_rows() {
+    let fx = Fixture::new().await;
+    let request = competing_posters(&fx).await;
+    let channels = [
+        "UC_tie", SOPHIA, "UC_empty", "UC_shift", "UC_tie", "UC_next",
+    ];
+    let batch = fx
+        .store
+        .published_schedules(&channels, request.on)
+        .await
+        .expect("published schedules");
+    let ids: Vec<_> = batch
+        .iter()
+        .map(|value| value.as_ref().map(|schedule| schedule.poster_id))
+        .collect();
+    assert_eq!(
+        ids,
+        [Some(202), Some(101), None, Some(208), Some(202), Some(204)]
+    );
+    for (channel, schedule) in channels.into_iter().zip(batch) {
+        let single = fx
+            .store
+            .published_member_rows(&CardRequest {
+                channel_id: channel.to_owned(),
+                ..request.clone()
+            })
+            .await
+            .expect("single card");
+        assert_eq!(schedule, single.map(|value| value.schedule), "{channel}");
+    }
+}
+
+#[tokio::test]
 async fn member_cards_carry_the_member_template() {
     let fx = Fixture::new().await;
     let request = card_fixture(&fx).await;

@@ -32,7 +32,15 @@ pub(super) enum Member {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Alarm {
     List,
-    Delete,
+    Page,
+    Room,
+    Delete(AlarmTarget),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AlarmTarget {
+    Channel,
+    Host,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +91,7 @@ pub(super) enum Poster {
 
 type Entry = (Method, &'static str, Endpoint);
 
-const ROUTES: [Entry; 52] = [
+const ROUTES: [Entry; 55] = [
     (
         Method::GET,
         "/api/holo/members",
@@ -130,9 +138,24 @@ const ROUTES: [Entry; 52] = [
         Endpoint::Alarm(Alarm::List),
     ),
     (
+        Method::GET,
+        "/api/holo/alarms/page",
+        Endpoint::Alarm(Alarm::Page),
+    ),
+    (
+        Method::GET,
+        "/api/holo/alarms/room",
+        Endpoint::Alarm(Alarm::Room),
+    ),
+    (
         Method::DELETE,
         "/api/holo/alarms",
-        Endpoint::Alarm(Alarm::Delete),
+        Endpoint::Alarm(Alarm::Delete(AlarmTarget::Channel)),
+    ),
+    (
+        Method::DELETE,
+        "/api/holo/alarms/host",
+        Endpoint::Alarm(Alarm::Delete(AlarmTarget::Host)),
     ),
     (
         Method::GET,

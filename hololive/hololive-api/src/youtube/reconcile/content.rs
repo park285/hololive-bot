@@ -89,7 +89,7 @@ impl Evidence {
         negative_eligible(self.completeness, self.continuity)
     }
 
-    fn scoped_negative(&self) -> bool {
+    pub(in crate::youtube) fn scoped_negative(&self) -> bool {
         self.complete() && self.kind.absence_capability() == AbsenceCapability::Scoped
     }
 
@@ -163,7 +163,40 @@ struct Session<'a> {
     applications: Vec<Application>,
 }
 
+pub(in crate::youtube) struct ObservationUpdate {
+    pub decision: Decision,
+    pub previous: BTreeMap<String, EntityState>,
+}
+
+pub(in crate::youtube) fn reduce_observation(
+    state: State,
+    evidence: &Evidence,
+    grace: Duration,
+) -> Result<ObservationUpdate, ReduceError> {
+    let observed: HashSet<_> = evidence
+        .videos
+        .iter()
+        .map(|entity| entity.video_id.as_str())
+        .collect();
+    let previous = observed
+        .iter()
+        .filter_map(|&id| state.videos.get_key_value(id))
+        .map(|(id, entity)| (id.clone(), entity.clone()))
+        .collect();
+    let decision = reduce_with_clock_filter(state, evidence, grace, |id| observed.contains(id))?;
+    Ok(ObservationUpdate { decision, previous })
+}
+
 pub fn reduce(state: State, evidence: &Evidence, grace: Duration) -> Result<Decision, ReduceError> {
+    reduce_with_clock_filter(state, evidence, grace, |_| true)
+}
+
+fn reduce_with_clock_filter(
+    state: State,
+    evidence: &Evidence,
+    grace: Duration,
+    keep_clock: impl Fn(&str) -> bool,
+) -> Result<Decision, ReduceError> {
     if !matches!(
         evidence.kind,
         ObservationKind::VideoList | ObservationKind::ShortsList
@@ -182,9 +215,7 @@ pub fn reduce(state: State, evidence: &Evidence, grace: Duration) -> Result<Deci
     };
     session.state.channel_id = session.channel_id();
     session.apply_positives();
-    if evidence.scoped_negative() {
-        session.apply_negative();
-    }
+    session.apply_absences(keep_clock);
     if evidence.complete()
         && session
             .state

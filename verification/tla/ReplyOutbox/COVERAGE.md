@@ -1,8 +1,10 @@
 # 답장 outbox의 발송 펜싱·방 순서·자동 재발송 한도
 
-**결과:** 같은 방의 답장 2개, 발송 선점 3번, handoff 확인 선점 2번, 최대 시도 2, 운영자 재발송 허가 1번에서 여섯 규칙이 모두 통과했다. lease 회수, 결과 불명, 재시도, handoff 확인, 운영자 재발송이 섞여도 선점한 실행이 lease를 잃기 전에는 다른 실행의 정산이 그 행을 바꾸지 못하고, handoff 판정은 행이 지금 가리키는 Iris 요청의 상태와 어긋나지 않는다. 같은 방의 앞 답장이 아직 처리 중이면 뒤 답장은 발송되지 않는다. 자동 재발송은 시도 한도와 자동 시간 한도 안에서만 일어나고, 운영자가 허가한 재발송은 생성 후 144시간 cutoff 안에서만 일어난다.
+같은 방 답장 2개, 발송 선점 3번, handoff 확인 선점 2번, 기본 최대 시도 2번, 운영자 재발송 허가 1번으로 두 경로를 따로 검사했습니다. Iris 방은 접수·상태 조회와 재발송 한도를 확인합니다. 공식 카카오 방은 미발송이 확인됐거나 운영자가 새로 허가했을 때만 다시 발송할 수 있습니다. 결과를 확정하지 못한 발송과 회수한 발송은 `manual_review`에 보존합니다.
 
 동기화 커밋: 카카오톡 공식 봇 알림 발송 변경 (직전 동기화 1f037dbed). 재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다.
+
+직전 공식 봇 발송 변경 `16e7f2b69`를 임시 비교 기준으로 삼았습니다. 이번 작업의 커밋 전 소스와 모델은 `seal.sha256`에서 확인할 수 있습니다.
 
 ## 실행
 
@@ -10,18 +12,26 @@
 
 ```sh
 TLC_WORKERS=2 bash scripts/ci/verify-tools.sh tlc verification/tla/ReplyOutbox/ReplyOutbox.tla
+TLC_WORKERS=2 bash scripts/ci/verify-tools.sh tlc verification/tla/ReplyOutbox/ReplyOutbox.tla verification/tla/ReplyOutbox/ReplyOutboxOfficial.cfg
 for m in verification/tla/ReplyOutbox/mutations/*.cfg; do
   TLC_WORKERS=2 bash scripts/ci/verify-tools.sh tlc verification/tla/ReplyOutbox/ReplyOutbox.tla "$m"
 done
 ```
 
-`TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal`도 이 모델을 실행한다. 고정 `tla2tools` 1.7.4(TLC 2.19)와 작업자 4개로 생성 상태 115,184,512개, 고유 상태 24,028,378개, 깊이 26, 남은 상태 0개, 종료 코드 0이었다. 약 2분 15초 걸린다. `mutations/`의 네 설정은 모두 종료 코드 12로 해당 규칙을 위반해야 한다.
+`TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal`은 두 설정과 `mutations/`의 여섯 설정을 실행합니다. `tla2tools` 1.7.4(TLC 2.19), 작업자 2개로 다음 결과를 얻었습니다. 모든 변이는 지정한 규칙을 위반해 종료 코드 12를 반환했습니다.
+
+| 설정 | 생성 상태 | 고유 상태 | 깊이 | 남은 상태 | 종료 코드 |
+|---|---:|---:|---:|---:|---:|
+| `ReplyOutbox.cfg` (Iris) | 116,889,616 | 24,447,346 | 26 | 0 | 0 |
+| `ReplyOutboxOfficial.cfg` (공식 카카오) | 5,125,573 | 1,043,905 | 20 | 0 | 0 |
 
 ## 규칙과 위반 시 피해
 
 | 규칙 | 보장하려는 내용과 피해 | 결과 |
 |---|---|---|
 | `TypeOK` | 변수 범위. | 통과 |
+| `NoAutomaticOfficialReplay` | 공식 카카오 방에서 재시도 가능한 행은 직전 발송에서 미발송이 확인됐거나 직전 선점 때보다 허가 횟수가 늘어야 합니다. 이를 어기면 임차 만료나 결과 불명 뒤 같은 내용을 두 번 보낼 수 있습니다. | 통과 |
+| `OfficialHasNoHandoff` | 공식 카카오 방은 Iris 요청 번호를 받거나 `accepted`로 들어가지 않습니다. | 통과 |
 | `ClaimHolderKeepsRow` | 발송을 선점한 실행은 lease가 회수되거나 자기 정산을 마칠 때까지 행을 쥔다. 그동안 행은 `submitting`이고 claim 토큰은 그 실행의 것이다. 아니면 lease 회수 뒤 늦게 끝난 이전 실행이 새 실행의 행을 `accepted`나 종료 상태로 덮어 새 발송 결과를 잃는다. 관찰 변수 `holding`은 선점 때 참이 되고 그 행의 lease 회수와 그 실행의 정산 때 거짓이 된다. | 통과 |
 | `HandoffVerdictMatchesIris` | handoff 확인이 행에 남긴 판정(완료 또는 실패)은 행이 지금 가리키는 Iris 요청의 상태와 같다. 아니면 재발송으로 새로 접수된 요청을 이전 요청의 상태로 판정해, 살아 있는 요청의 행을 다시 보내거나 `dead`로 끝내거나 `handoff_completed`로 닫는다. 관찰 변수 `verdict`는 판정이 행에 적용될 때 그 근거가 된 Iris 상태를 적고, 새 요청이 접수되면 지운다. | 통과 |
 | `RoomOrder` | 같은 방에서 뒤 답장이 `submitting`이나 `accepted`이면, 앞 답장은 활성 상태(`pending`, `submitting`, `accepted`, `retryable_pre_dispatch`, `outcome_unknown`)가 아니다. 단, 운영자가 재발송을 허가한 앞 답장은 예외다. 아니면 답장이 방에서 순서가 바뀌어 보인다. `manual_review`는 운영자 보류라 뒤 답장을 막지 않는다(`docs/current/runbooks/hololive-api.md:319`). | 통과 |
@@ -33,17 +43,20 @@ done
 
 `D`는 `hololive/hololive-api/src/bot/durability`, `RT`는 `hololive/hololive-api/src/bot/runtime/durable`이다. SQL은 `D/queries/`에 있다. 쓰기는 모두 `Store::write`의 `BEGIN IMMEDIATE` 트랜잭션 하나이며, 시각은 writer를 기다린 뒤 그 트랜잭션 안에서 읽는다.
 
+`claim_step`은 후보가 없는 경우와 `ClaimSafetyReview`를 구분합니다. 수동 검토로 정확히 한 행을 바꾸면 워커는 발송 횟수를 늘리지 않고 다음 트랜잭션을 시작합니다. 갱신이 거부되면 트랜잭션을 취소하고 오류를 반환합니다. 공회전 대기 시간은 모델에서 다루지 않으며 두 경우의 처리 결과는 Rust 테스트로 확인합니다.
+
 | 동작 | 한 단계에 해당하는 소스 지점 |
 |---|---|
 | `WindowClosed` | 재발송 창 판정을 모은 SQL 조각이다. 허가가 있으면 `created_at <= now - MANUAL_REPLAY_CUTOFF`, 없으면 `first_attempt_at <= now - automatic_replay_horizon`이다. 선점 안전 판정(`reply_safety_expired.sql`), lease 회수 후보와 재대기열, handoff 선점의 `replay_window_closed`가 같은 조각을 쓴다. |
-| `Claim`, `ClaimSafetyReview` | `D/outbox.rs` `ReplyOutboxRepository::claim`(`claim_tx`)의 트랜잭션 하나다. `reply_outbox_claim_candidate.sql`(`reply_ready_relation.sql`, `reply_safety_expired.sql`)로 후보를 고른 뒤, 안전 한도가 지났으면 `reply_outbox_claim_safety_review.sql`로 `manual_review`, 아니면 `reply_outbox_claim.sql`로 선점한다. `reply_outbox_claim.sql`은 `WHERE id = ?1`만 보므로 후보 선택과 같은 트랜잭션이어야 한다. `available_at`은 추상화해 준비된 행은 언제든 선점할 수 있게 둔다. |
-| `Dispatch` | `RT/outbox.rs` `dispatch_claim`의 `dispatch_stored_reply`다. 트랜잭션 밖이다. 결과는 같은 파일의 `classify_dispatch_failure`·`classify_transport_error`·`retry_or_review`로 분류한다. 시간 초과와 종료 취소는 결과 불명이다. 모델의 결과 집합은 성공, 결과 불명, 저장 답장 오류, 재시도 가능 오류, 그 밖 오류다. `permanent_conflict`(`conflict`)는 그 밖 오류의 `dead`처럼 비활성 종료라 그 밖 오류로 묶었다. 결과 불명과 재시도 가능 오류의 시도 한도는 lease 회수·handoff 판정과 같은 `max_attempts + operator_replay_grants`다(`AttemptLimit`). `kakao:` 방의 행은 `dispatch_official`이 Iris 대신 공식 봇 API(callback 응답 또는 push)로 보내고 `classify_official`이 `handoff_completed`(전달 확인), 시도 한도 안의 미발송은 `retryable_pre_dispatch`, 거절은 `dead`, 결과 불명·시한 초과·발송 중 종료는 `manual_review`로 나눠 Iris 경로와 같은 `claim_token = ?2 AND status = 'submitting'` 정산(`write_settlement`, `D/outbox.rs` `SubmitStatus::Delivered`는 `reply_outbox_settle_terminal.sql`)으로 적는다. Iris 요청을 만들지 않으므로 모델에서는 비활성 종료로 가는 `SettleSubmit`(그 밖 오류)과 같고, handoff 판정 규칙의 대상이 아니다. |
+| `Eligible` | `D/outbox/selection.rs`에서 발송 시각과 ID 순으로 읽는 `reply_outbox_claim_candidate.sql`과 활성 방의 최소 ID를 찾는 `reply_outbox_room_heads.sql`을 같은 시각으로 조회합니다. 첫 경로는 `reply_is_head.sql`로 후보의 ID가 해당 방의 첫 활성 ID인지 비교합니다. 두 번째 경로는 방과 ID 순으로 다음 방의 첫 활성 행을 찾아 그 상태와 예정 시각을 확인합니다. 활성·대기 상태 목록은 각각 `reply_active_statuses.sql`, `reply_due_statuses.sql`을 공유합니다. |
+| `Claim`, `ClaimSafetyReview` | `D/outbox.rs`의 `claim_tx`에서 후보 선택부터 갱신까지 하나의 쓰기 트랜잭션으로 묶습니다. `reply_outbox_claim_policy.sql`에서 `reply_safety_expired.sql`과 `reply_official_unconfirmed.sql`로 한도 및 미확정 이력을 확인합니다. 한도를 넘었거나 이전 버전이 공식 카카오의 미확정 발송을 다시 대기시켰다면 `reply_outbox_claim_safety_review.sql`로 수동 검토에 보냅니다. 나머지는 `reply_outbox_claim.sql`로 선점합니다. 판정과 갱신은 ID만 비교하므로 트랜잭션을 나눌 수 없습니다. |
+| `Dispatch` | `RT/outbox.rs` `dispatch_claim`의 `dispatch_stored_reply`다. 트랜잭션 밖이다. 결과는 같은 파일의 `classify_dispatch_failure`·`classify_transport_error`·`retry_or_review`로 분류한다. 시간 초과와 종료 취소는 결과 불명이다. 모델의 결과 집합은 성공, 결과 불명, 저장 답장 오류, 재시도 가능 오류, 그 밖 오류다. `permanent_conflict`(`conflict`)는 그 밖 오류의 `dead`처럼 비활성 종료라 그 밖 오류로 묶었다. 결과 불명과 재시도 가능 오류의 시도 한도는 lease 회수·handoff 판정과 같은 `max_attempts + operator_replay_grants`다(`AttemptLimit`). `kakao:` 방의 행은 `dispatch_official`이 Iris 대신 공식 봇 API(callback 응답 또는 push)로 보내고 `classify_official`이 `handoff_completed`(전달 확인), 시도 한도 안의 미발송은 `retryable_pre_dispatch`, 거절은 `dead`, 결과 불명·시한 초과·발송 중 종료는 `manual_review`로 나눠 Iris 경로와 같은 `claim_token = ?2 AND status = 'submitting'` 정산(`write_settlement`, `D/outbox.rs` `SubmitStatus::Delivered`는 `reply_outbox_settle_terminal.sql`)으로 적는다. 모델의 `Official = TRUE`에서 `delivered`는 즉시 완료되며 `unknown`은 남은 시도 수와 관계없이 수동 검토로 갑니다. `retryable`은 발송 전 실패만 나타냅니다. |
 | `SettleSubmit` | `RT/outbox.rs` `settle_claim`·`settle_accepted` → `D/outbox.rs` `settle_accepted`(`reply_outbox_settle_accepted.sql`) 또는 `settle`(`reply_outbox_settle.sql`, `_retry`, `_terminal`)이다. 정산 쓰기가 시작조차 못 하면 결과 불명으로 남고 lease 회수가 처리한다. 모두 `claim_token = ?2 AND status = 'submitting'`일 때만 바꾼다. 접수되면 `iris_request_id`를 적는다. 행의 `client_request_id`는 바뀌지 않으므로, 이전 요청이 Iris에서 대기나 완료면 같은 ID를 다시 받고 실패면 새 ID를 받는다(Iris `verification/tla/ReplyAdmission/COVERAGE.md`의 `DuplicateOrConflict`: queued·handoff_completed는 같은 ID의 중복 성공, failed는 재발급 가능 충돌). 모델은 이전 요청이 대기·완료면 `req`를 그대로 두고, 아니면 실행 토큰을 새 요청 ID로 쓴다. |
-| `ReclaimExpired` | `D/outbox/reclaim.rs` `reclaim_expired`의 트랜잭션 하나다. `reply_outbox_reclaim_candidates.sql`로 lease가 지난 `submitting` 행을 고르고, 시간·시도 한도 안이면 `reply_outbox_reclaim_requeue.sql`로 `pending`, 아니면 `reply_outbox_reclaim_review.sql`로 `manual_review`로 보낸다. 한 행이라도 바뀌었으면 `Changed::ReplyReclaimSnapshot`으로 되돌린다. lease 만료는 처리 중 언제든 일어나게 두었다. |
+| `ReclaimExpired` | `D/outbox/reclaim.rs` `reclaim_expired`의 트랜잭션 하나다. `reply_outbox_reclaim_candidates.sql`로 lease가 지난 `submitting` 행을 고르고, Iris 방이고 시간·시도 한도 안이면 `reply_outbox_reclaim_requeue.sql`로 `pending`, 아니면 `reply_outbox_reclaim_review.sql`로 `manual_review`로 보낸다. 공식 카카오 방은 미발송을 증명할 수 없으므로 허가 이력과 관계없이 수동 검토로 갑니다. 한 행이라도 바뀌었으면 `Changed::ReplyReclaimSnapshot`으로 되돌린다. lease 만료는 처리 중 언제든 일어나게 두었다. |
 | `HandoffClaim` | `D/outbox/handoff.rs` `claim_handoff_due`(`reply_outbox_handoff_claim.sql`)다. `accepted` 행의 `handoff_next_check_at`과 `row_version`을 올리고 그 값과 `iris_request_id`, 시도 수, 허가 수, 시간 한도 여부를 가져간다. 소프트 선점 시간이 지나면 다른 확인이 같은 행을 다시 선점할 수 있으므로 확인 2개가 겹칠 수 있다. |
 | `HandoffSettle` | `RT/handoff.rs` `reconcile_one`이다. Iris `get_reply_status`는 트랜잭션 밖이고, `decide_handoff`는 선점 때 가져간 값만 쓴다. 그 뒤 `D/outbox/handoff.rs`의 `settle_handoff`(`reply_outbox_handoff_terminal.sql`, `_settle`, `_requeue`) 또는 `reschedule_handoff`(`reply_outbox_handoff_reschedule.sql`)가 id, `accepted`, `claim_token IS NULL`, `handoff_next_check_at`, `iris_request_id`, `row_version`이 모두 같을 때만 바꾼다. 모델의 `fresh` 표시는 `row_version`과 `handoff_next_check_at`을 함께 나타내며, 그 행에 다른 쓰기가 있으면 거짓이 된다. 확인 결과는 선점 때 가져간 요청의 Iris 상태(대기, 완료, 실패)나 조회 실패다. 404·요청 ID 불일치·영구 전송 오류·대기 시간 초과는 `manual_review`라 조회 실패로 묶었다. Iris 조회와 정산을 한 동작으로 합쳤으므로 조회 뒤 정산 전의 Iris 상태 변화는 따로 나누지 않는다. 완료와 실패는 끝 상태라 결과가 같다. `room_not_joined`는 시도 수와 관계없이 `dead`가 되는 비활성 종료라 모델에 넣지 않았다. 그래서 시도 한도 전의 `accepted` → `dead`는 탐색하지 않는다. |
 | `IrisFinishes` | Iris가 접수한 답장을 처리해 그 요청이 완료나 실패가 되는 시점이다. 한 번만 일어나고 되돌아가지 않는다. |
-| `GrantReplay` | `D/outbox/operator.rs` `Store::grant_manual_replay`(`reply_outbox_replay_grant.sql`, 감사 기록 포함)다. 코드는 cutoff 뒤 허가를 거부하지만 모델은 허가를 언제든 허용해 더 넓게 본다. 폐기(`discard_manual_review`)는 `manual_review`처럼 비활성 상태라 위 규칙에 영향이 없고 허가 가능성만 없애므로 뺐다. |
+| `GrantReplay` | `D/outbox/operator.rs` `Store::grant_manual_replay`에서 `reply_outbox_operator_target.sql`로 검토 상태·생성 시각·기존 허가 수를 읽고 `reply_outbox_replay_grant.sql`과 감사 기록을 함께 반영합니다. 공급자 표시는 별도 폐기 검증용이며 허가 전이에는 관여하지 않습니다. 코드는 cutoff 뒤 허가를 거부하지만 모델은 허가를 언제든 허용해 더 넓게 본다. 폐기(`discard_manual_review`)는 `manual_review`처럼 비활성 상태라 위 규칙에 영향이 없고 허가 가능성만 없애므로 뺐다. |
 | `HorizonPasses` | 시간이 흘러 `first_attempt_at <= now - automatic_replay_horizon`이 참이 되는 시점이다. 첫 시도 뒤 언제든 한 번 일어난다. |
 | `CutoffPasses` | 시간이 흘러 `created_at <= now - MANUAL_REPLAY_CUTOFF`가 참이 되는 시점이다. cutoff는 허가한 행의 창만 바꾸므로 허가 뒤 언제든 한 번 일어나게 둔다. 허가보다 cutoff가 먼저 지나는 실행은 허가 직후 cutoff가 지나는 실행과 같은 상태를 거친다. 자동 한도는 첫 시도부터 재므로 cutoff와 어느 쪽이 먼저 지날지 정해져 있지 않다. 기본값 144시간에서는 cutoff가 먼저이며 그 뒤의 자동 재발송은 정상이다. |
 
@@ -57,6 +70,8 @@ done
 | `SettleWithoutToken` | 발송 정산에서 `claim_token` 비교를 뺀다. | `ClaimHolderKeepsRow` |
 | `StaleHandoffVerdict` | handoff 정산에서 `row_version`·`handoff_next_check_at`과 `iris_request_id` 비교를 함께 뺀다. | `HandoffVerdictMatchesIris` |
 | `IgnoreRoomOrder` | 앞 답장 차단을 뺀다. | `RoomOrder` |
+| `RequeueOfficialExpiry` | 공식 카카오 방에서 임차 만료를 자동 재발송 대상으로 되돌립니다. 선점 → 임차 회수만으로 위반합니다. | `NoAutomaticOfficialReplay` |
+| `RetryOfficialUnknown` | 공식 카카오 방에서 발송 결과 불명을 재시도 가능한 상태로 정산합니다. 선점 → 발송 결과 불명 → 정산에서 위반합니다. | `NoAutomaticOfficialReplay` |
 
 아래 변이는 이전 모델의 저장소 밖 사본에 넣었던 기록이다.
 
@@ -71,9 +86,13 @@ done
 
 ## 범위와 한계
 
+- 발송 시각 순으로 한 묶음을 검사할 때마다 활성 방 한 곳의 선두를 확인합니다. 묶음 크기는 앞서 확인한 방 수를 4로 나눈 몫을 16~128로 제한한 값입니다. 시각 순 탐색에서 첫 유효 행을 찾으면 바로 선택합니다. 모든 방을 먼저 확인하면 유효한 선두 중 `(available_at, id)`가 가장 작은 행을 선택합니다. 두 경로 모두 유효한 행이 없으면 선점하지 않습니다. 교대로 읽는 간격은 탐색 비용에만 영향을 줍니다. 실제 선택 순서와 작업량은 `D/tests/outbox_order.rs`에서 별도의 기준 쿼리 및 SQLite 명령 수와 대조합니다.
+- `RT/retry.rs`의 알림은 다음 조회를 앞당깁니다. 타이머가 부족하거나 런타임이 재시작해도 발송 예정 시각은 원장에 남고 주기 조회가 이어집니다. 타이머와 조회 간격은 모델에 포함하지 않습니다.
 - 방 하나, 답장 2개, 발송 선점 3번, 확인 선점 2번, 최대 시도 2, 허가 1번이다. 실제 시간, 백오프, 배치 크기, 다른 방과의 `available_at` 순서는 추상화했다.
 - 같은 답장이 Iris에서 두 번 전달되지 않는 것은 Iris의 `client_request_id` 접수 기록이 막는다(Iris `verification/tla/ReplyAdmission`). 이 모델은 그 중복 제거를 가정하고 hololive 쪽의 선점·정산·판정만 검사한다. 재발송 창이 그 기록의 보존 기간 안에 있다는 시간 조건 자체는 모델 밖이다. cutoff는 `created_at`부터 144시간이라 Iris 보존 168시간 안이고, 자동 한도는 설정 검증(`hololive/hololive-api/src/config/worker_profile.rs`)이 `iris_client::REPLY_AUTOMATIC_REPLAY_HORIZON`(144시간) 이하로 막는다. 시험용 프로필 값은 518,400,000ms(144시간)이다(`hololive/hololive-api/src/config/testdata/stack-worker-profile-api.json:48`).
 - Iris 쪽은 행이 적은 요청 ID마다 대기에서 완료나 실패로 한 번 바뀌는 상태만 둔다. lease를 잃은 실행의 발송을 Iris가 접수했더라도 행에 적히지 않으면 모델에는 없다. 같은 `client_request_id`라 다음 접수가 그 요청의 ID를 받을 수 있지만, 그 요청도 대기에서 시작하므로 규칙 판정은 같다. Iris가 `sending`·`outcome_unknown`으로 돌려주는 미확정 충돌은 발송 결과 불명으로 묶인다.
 - 앞 답장이 재발송 허가로 다시 활성이 되면 뒤 답장과 동시에 처리될 수 있다. 운영자가 순서보다 전달을 고른 결과라 `RoomOrder`의 예외로 둔다.
 - 삽입과 내용 불일치 분류, 정리·보존, 준비 대기열 통계, 수동 검토 목록은 모델에 없다.
+- 수동 검토의 공급자·발송 형태 조회는 읽기 전용입니다. 공식 카카오 행에 Iris 상태를 근거로 폐기하려는 요청을 거절하는 동작과 폐기 증거 보존은 `bot/durableadmin/tests.rs`에서 검사합니다. 모델에서 `manual_review`와 `discarded`는 모두 발송을 막지 않는 비활성 상태입니다.
+- 모델은 신규 행부터 시작합니다. 이전 버전에서 회수한 `pending`과 `outcome_unknown` 선점 차단, 운영자가 허가한 행과 이미 사용한 허가의 구별은 `D/tests/outbox_replay.rs`에서 SQLite로 확인합니다. 공식 카카오에서 실제로 몇 번 전달됐는지, 운영자의 판단이 맞는지는 검사하지 않습니다.
 - 위 파일이 바뀌면 각 동작의 트랜잭션 경계와 SQL 조건을 다시 확인한다. 기본 설정의 통과와 위 변이의 위반을 다시 확인한 뒤에만 동기화 커밋을 옮긴다.

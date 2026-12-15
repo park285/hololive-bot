@@ -1,9 +1,7 @@
-use std::io::{self, Write};
-
 use hololive_shared::rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 
-use crate::bot::durability::ManualReviewRow;
+use crate::bot::durability::{ManualReviewDelivery, ManualReviewRow};
 
 const PADDING: usize = 2;
 const HEADER: [&str; 8] = [
@@ -17,26 +15,52 @@ const HEADER: [&str; 8] = [
     "last_error",
 ];
 
-pub(super) fn write_manual_review_rows(
-    out: &mut (dyn Write + Send),
-    rows: &[ManualReviewRow],
-) -> io::Result<()> {
-    let body = rows.iter().map(|row| {
+pub(super) fn requests(rows: Vec<ManualReviewRow>) -> String {
+    let body = rows.into_iter().map(|row| {
         [
             row.id.to_string(),
-            row.client_request_id.clone(),
-            row.iris_request_id.clone(),
+            row.client_request_id,
+            row.iris_request_id,
             row.attempts.to_string(),
             row.operator_replay_grants.to_string(),
             seconds(row.created_at),
             seconds(row.updated_at),
-            row.last_error.clone(),
+            row.last_error,
         ]
     });
     let table: Vec<[String; 8]> = std::iter::once(HEADER.map(str::to_owned))
         .chain(body)
         .collect();
-    out.write_all(tabulate(&table).as_bytes())
+    tabulate(&table)
+}
+
+pub(super) fn delivery(rows: Vec<ManualReviewDelivery>) -> String {
+    let header = [
+        "id",
+        "provider",
+        "form",
+        "attempts",
+        "replay_grants",
+        "created_at",
+        "updated_at",
+        "evidence",
+    ];
+    let body = rows.into_iter().map(|row| {
+        [
+            row.id.to_string(),
+            row.provider,
+            row.form,
+            row.attempts.to_string(),
+            row.operator_replay_grants.to_string(),
+            seconds(row.created_at),
+            seconds(row.updated_at),
+            row.evidence,
+        ]
+    });
+    let table: Vec<_> = std::iter::once(header.map(str::to_owned))
+        .chain(body)
+        .collect();
+    tabulate(&table)
 }
 
 fn seconds(at: OffsetDateTime) -> String {

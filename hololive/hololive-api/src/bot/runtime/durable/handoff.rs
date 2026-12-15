@@ -10,7 +10,7 @@ use iris_client::{
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use super::outbox::{retry_delay, schedule_wake};
+use super::retry::retry_delay;
 use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter};
 use crate::bot::durability::{
     HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement, SubmitStatus,
@@ -229,7 +229,7 @@ async fn apply_decision<B: Send + Sync, I: Send + Sync>(
                 .await
             {
                 Ok(Some(delay)) => {
-                    schedule_wake(Arc::clone(&state.wakeups.handoff), delay, shutdown.clone());
+                    state.wakeups.schedule_handoff(delay, shutdown);
                 }
                 Ok(None) => {
                     tracing::warn!("reply handoff check lost its claim; next check decides again");
@@ -276,11 +276,7 @@ async fn settle_handoff_decision<B: Send + Sync, I: Send + Sync>(
         Ok(true) => {
             log_handoff_settlement(claim.attempts, outcome);
             if outcome.status == HandoffStatus::RetryablePreDispatch {
-                schedule_wake(
-                    Arc::clone(&state.wakeups.outbox),
-                    retry_after,
-                    shutdown.clone(),
-                );
+                state.wakeups.schedule_outbox(retry_after, shutdown);
             } else {
                 state.wakeups.outbox.notify_one();
             }

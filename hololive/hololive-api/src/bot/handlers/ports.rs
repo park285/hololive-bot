@@ -310,17 +310,6 @@ pub trait ScheduleNoticeRepo: Send + Sync {
         lease: Duration,
     ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send;
 
-    fn notice_change_posts(
-        &self,
-        notice: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send;
-
-    fn member_poster_rows(
-        &self,
-        poster_id: i64,
-        request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send;
-
     fn settle_notice(
         &self,
         notice: &Notice,
@@ -343,21 +332,6 @@ impl ScheduleNoticeRepo for scheduleposter::Store {
         lease: Duration,
     ) -> impl Future<Output = Result<Option<Notice>, scheduleposter::Error>> + Send {
         Self::claim_notice(self, lease)
-    }
-
-    fn notice_change_posts(
-        &self,
-        notice: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        Self::notice_change_posts(self, notice)
-    }
-
-    fn member_poster_rows(
-        &self,
-        poster_id: i64,
-        request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        Self::member_poster_rows(self, poster_id, request)
     }
 
     fn settle_notice(

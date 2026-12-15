@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+pub(super) const INBOX_OWNED: &str = include_str!("queries/inbox_owned.sql");
 pub(super) const COMMAND_EXECUTION_CLAIM: &str =
     include_str!("queries/command_execution_claim.sql");
 pub(super) const COMMAND_EXECUTION_COMPLETE: &str =
@@ -37,6 +38,10 @@ pub(super) const OFFICIAL_IMAGE_PUT: &str = include_str!("queries/official_image
 pub(super) const PING: &str = include_str!("queries/ping.sql");
 pub(super) static REPLY_OUTBOX_CLAIM_CANDIDATE: LazyLock<String> =
     LazyLock::new(|| compose(include_str!("queries/reply_outbox_claim_candidate.sql")));
+pub(super) static REPLY_OUTBOX_ROOM_HEADS: LazyLock<String> =
+    LazyLock::new(|| compose(include_str!("queries/reply_outbox_room_heads.sql")));
+pub(super) static REPLY_OUTBOX_CLAIM_POLICY: LazyLock<String> =
+    LazyLock::new(|| compose(include_str!("queries/reply_outbox_claim_policy.sql")));
 pub(super) const REPLY_OUTBOX_CLAIM_SAFETY_REVIEW: &str =
     include_str!("queries/reply_outbox_claim_safety_review.sql");
 pub(super) const REPLY_OUTBOX_CLAIM: &str = include_str!("queries/reply_outbox_claim.sql");
@@ -57,6 +62,8 @@ pub(super) const REPLY_OUTBOX_HANDOFF_TERMINAL: &str =
 pub(super) const REPLY_OUTBOX_INSERT: &str = include_str!("queries/reply_outbox_insert.sql");
 pub(super) const REPLY_OUTBOX_MANUAL_REVIEW_LIST: &str =
     include_str!("queries/reply_outbox_manual_review_list.sql");
+pub(super) const REPLY_OUTBOX_MANUAL_REVIEW_DELIVERIES: &str =
+    include_str!("queries/reply_outbox_manual_review_deliveries.sql");
 pub(super) const REPLY_OUTBOX_MANUAL_REVIEW_STATS: &str =
     include_str!("queries/reply_outbox_manual_review_stats.sql");
 pub(super) const REPLY_OUTBOX_OPERATOR_TARGET: &str =
@@ -83,7 +90,7 @@ pub(super) const REPLY_OUTBOX_SETTLE_TERMINAL: &str =
 pub(super) const WEBHOOK_NONCE_PRUNE: &str = include_str!("queries/webhook_nonce_prune.sql");
 pub(super) const WEBHOOK_NONCE_RESERVE: &str = include_str!("queries/webhook_nonce_reserve.sql");
 
-const FRAGMENTS: [(&str, &str); 4] = [
+const FRAGMENTS: [(&str, &str); 9] = [
     (
         "{{inbox_ready_relation}}",
         include_str!("queries/inbox_ready_relation.sql"),
@@ -91,6 +98,26 @@ const FRAGMENTS: [(&str, &str); 4] = [
     (
         "{{reply_ready_relation}}",
         include_str!("queries/reply_ready_relation.sql"),
+    ),
+    (
+        "{{reply_due_relation}}",
+        include_str!("queries/reply_due_relation.sql"),
+    ),
+    (
+        "{{reply_is_head}}",
+        include_str!("queries/reply_is_head.sql"),
+    ),
+    (
+        "{{reply_active_statuses}}",
+        include_str!("queries/reply_active_statuses.sql"),
+    ),
+    (
+        "{{reply_due_statuses}}",
+        include_str!("queries/reply_due_statuses.sql"),
+    ),
+    (
+        "{{official_unconfirmed}}",
+        include_str!("queries/reply_official_unconfirmed.sql"),
     ),
     (
         "{{safety_expired}}",

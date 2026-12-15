@@ -309,22 +309,22 @@ async fn expected_heads(fixture: &Fixture) -> Vec<i64> {
         .await
         .query(
             &Statement::asset(
-                "SELECT queue.observation_id
-                 FROM source_observation_queue AS queue
-                 JOIN source_observations AS observation ON observation.id = queue.observation_id
-                 WHERE queue.status = 'PENDING'
-                   AND queue.available_at <= NOW()
-                   AND observation.observation_kind_id IN (SELECT id FROM source_observation_kinds WHERE name IN ('video_list', 'shorts_list'))
-                   AND NOT EXISTS (
-                       SELECT 1
-                       FROM source_observation_queue AS predecessor_queue
-                       JOIN source_observations AS predecessor ON predecessor.id = predecessor_queue.observation_id
-                       WHERE predecessor_queue.status IN ('PENDING', 'PROCESSING')
-                         AND predecessor.subject_key = observation.subject_key
-                         AND predecessor.observation_kind_id = observation.observation_kind_id
-                         AND (predecessor.scheduled_for, predecessor.id) < (observation.scheduled_for, observation.id)
-                   )
-                 ORDER BY queue.available_at, queue.observation_id
+                "SELECT observation_id
+                 FROM (
+                     SELECT queue.observation_id, queue.available_at, queue.status,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY observation.observation_kind_id, observation.subject_key
+                                ORDER BY observation.scheduled_for, observation.id
+                            ) AS position
+                     FROM source_observation_queue AS queue
+                     JOIN source_observations AS observation ON observation.id = queue.observation_id
+                     WHERE queue.status IN ('PENDING', 'PROCESSING')
+                       AND observation.observation_kind_id IN (
+                           SELECT id FROM source_observation_kinds WHERE name IN ('video_list', 'shorts_list')
+                       )
+                 ) AS ranked
+                 WHERE position = 1 AND status = 'PENDING' AND available_at <= NOW()
+                 ORDER BY available_at, observation_id
                  LIMIT 4",
             ),
             &[],
@@ -338,11 +338,28 @@ async fn expected_heads(fixture: &Fixture) -> Vec<i64> {
     heads
 }
 
+fn largest_sort_input(node: &Value) -> f64 {
+    let sorts = matches!(text(node, "Node Type"), "Sort" | "Incremental Sort");
+    children(node).fold(0.0, |largest, child| {
+        let rows = if sorts && text(child, "Parent Relationship") == "Outer" {
+            child["Actual Rows"].as_f64().expect("sort input rows")
+        } else {
+            0.0
+        };
+        largest.max(rows).max(largest_sort_input(child))
+    })
+}
+
 fn assert_claim_backlog_plan(plan: &Value, active_rows: f64) {
     assert_eq!(
         plan["Actual Rows"].as_f64(),
         Some(4.0),
         "backlog claim must still fill the batch"
+    );
+    let sorted = largest_sort_input(plan);
+    assert!(
+        sorted <= 400.0,
+        "two list kinds across 200 subjects must not sort the full backlog: {sorted} rows"
     );
     assert!(claim_visits(plan, &["CTE candidates"], false) <= 128.0);
     assert!(claim_visits(plan, &["CTE active_backlog"], false) <= 2.0 * active_rows);

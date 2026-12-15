@@ -6,7 +6,7 @@ use iris_client::Error as IrisError;
 use thiserror::Error;
 
 use super::metrics::Metrics;
-use crate::youtube::lifecycle::Failure;
+use crate::youtube::lifecycle::{Failure, REASON_AUTH, REASON_PERMANENT};
 use crate::youtube::store::{GENERATIONS_EXHAUSTED_REASON, StoreError};
 
 pub const MAX_RETRY_AFTER: Duration = Duration::from_mins(5);
@@ -17,10 +17,8 @@ pub const REASON_FORMAT: &str = "format_message";
 pub const REASON_MESSAGE: &str = "message_missing";
 pub const REASON_REQUEST: &str = "invalid_send_request";
 pub const REASON_LEASE_BUDGET: &str = "send_lease_budget";
-pub const REASON_AUTH: &str = "provider_auth";
 pub const REASON_RATE_LIMITED: &str = "provider_rate_limited";
 pub const REASON_TRANSPORT: &str = "provider_transport";
-pub const REASON_PERMANENT: &str = "provider_permanent";
 
 #[derive(Debug, Error)]
 pub enum SendFailure {

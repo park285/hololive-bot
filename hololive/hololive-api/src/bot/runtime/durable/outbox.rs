@@ -1,21 +1,20 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use workercontract::AttemptOutcome;
 
 use super::handoff::FIRST_CHECK;
+use super::retry::retry_delay;
 use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter, random_token};
 use crate::bot::durability::{
-    ReplyAcceptance, ReplyOutboxClaim, ReplyOutboxSettlement, SubmitStatus,
+    ReplyAcceptance, ReplyClaimStep, ReplyOutboxClaim, ReplyOutboxSettlement, SubmitStatus,
 };
 use crate::bot::official::{self, Delivery};
 use crate::bot::orchestration::transport::{TransportError, dispatch_stored_reply};
 
 type Settlement = (SubmitStatus, String, AttemptOutcome);
-
-const MAX_BACKOFF: Duration = Duration::from_mins(1);
 
 pub async fn process_next<B, I>(
     state: &Arc<DurableState<B, I>>,
@@ -35,11 +34,12 @@ where
     let claim = match state
         .repos
         .outbox
-        .claim(&token, state.config.outbox_claim_lease)
+        .claim_step(&token, state.config.outbox_claim_lease)
         .await
     {
-        Ok(Some(claim)) => claim,
-        Ok(None) => return false,
+        Ok(ReplyClaimStep::Claimed(claim)) => claim,
+        Ok(ReplyClaimStep::Reviewed) => return true,
+        Ok(ReplyClaimStep::Empty) => return false,
         Err(error) => {
             tracing::error!(error = %error, "claim reply outbox failed");
             return false;
@@ -74,7 +74,7 @@ where
 {
     if official::is_room(&target.claim.room_id) {
         let settlement = dispatch_official(state, shutdown, target).await;
-        return write_settlement(state, target, settlement).await;
+        return write_settlement(state, shutdown, target, settlement).await;
     }
     let outcome = dispatch_iris(state, shutdown, target).await;
     settle_claim(state, shutdown, target, outcome).await
@@ -207,11 +207,12 @@ async fn settle_claim<B: Send + Sync, I: Send + Sync>(
     }
     let settlement =
         classify_dispatch_failure(target.claim.attempts, max_attempts(state, target), &result);
-    write_settlement(state, target, settlement).await
+    write_settlement(state, shutdown, target, settlement).await
 }
 
 async fn write_settlement<B: Send + Sync, I: Send + Sync>(
     state: &Arc<DurableState<B, I>>,
+    shutdown: &CancellationToken,
     target: &OutboxTarget<'_>,
     (status, reason, attempt_outcome): Settlement,
 ) -> AttemptOutcome {
@@ -234,6 +235,9 @@ async fn write_settlement<B: Send + Sync, I: Send + Sync>(
     {
         Ok(true) => {
             log_settlement(status, target.claim.attempts);
+            if !retry_after.is_zero() {
+                state.wakeups.schedule_outbox(retry_after, shutdown);
+            }
             attempt_outcome
         }
         Ok(false) => {
@@ -264,11 +268,7 @@ async fn settle_accepted<B: Send + Sync, I: Send + Sync>(
         .await
     {
         Ok(true) => {
-            schedule_wake(
-                Arc::clone(&state.wakeups.handoff),
-                FIRST_CHECK,
-                shutdown.clone(),
-            );
+            state.wakeups.schedule_handoff(FIRST_CHECK, shutdown);
             AttemptOutcome::Success
         }
         Ok(false) => {
@@ -280,18 +280,6 @@ async fn settle_accepted<B: Send + Sync, I: Send + Sync>(
             AttemptOutcome::OutcomeUnknown
         }
     }
-}
-
-pub fn schedule_wake(wake: Arc<Notify>, delay: Duration, shutdown: CancellationToken) {
-    tokio::spawn(async move {
-        if shutdown
-            .run_until_cancelled(tokio::time::sleep(delay))
-            .await
-            .is_some()
-        {
-            wake.notify_one();
-        }
-    });
 }
 
 fn classify_dispatch_failure(
@@ -375,24 +363,6 @@ const fn retry_or_review(attempts: u32, max_attempts: u32) -> SubmitStatus {
     } else {
         SubmitStatus::OutcomeUnknown
     }
-}
-
-pub fn retry_delay(status: SubmitStatus, attempts: u32, base: Duration, jitter: u64) -> Duration {
-    if !matches!(
-        status,
-        SubmitStatus::RetryablePreDispatch | SubmitStatus::OutcomeUnknown
-    ) {
-        return Duration::ZERO;
-    }
-    let exp = attempts.saturating_sub(1).min(16);
-    let factor = 1_u32.checked_shl(exp).unwrap_or(u32::MAX);
-    let computed = base.saturating_mul(factor).min(MAX_BACKOFF);
-    let max_jitter_ms = u64::try_from((base / 2).as_millis()).unwrap_or(0);
-    if max_jitter_ms == 0 {
-        return computed;
-    }
-    let jitter_ms = jitter % (max_jitter_ms + 1);
-    computed + Duration::from_millis(jitter_ms)
 }
 
 fn log_settlement(status: SubmitStatus, attempts: u32) {

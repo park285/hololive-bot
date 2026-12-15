@@ -143,6 +143,12 @@ async fn a_match_applies_its_changes_queues_a_changed_notice_and_is_fenced_by_th
     );
     let updated = fx.published("2026-11-10").await;
     assert_eq!(updated.changes.len(), 1);
+    let batch = fx
+        .store
+        .published_schedules(&[SOPHIA, "missing", SOPHIA], date("2026-11-10"))
+        .await
+        .expect("ordered changes");
+    assert_eq!(batch, [Some(updated.clone()), None, Some(updated.clone())]);
     assert_eq!(updated.slots()[0].row.title_ko, "노래");
     assert!(
         !fx.store

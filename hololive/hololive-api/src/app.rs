@@ -6,14 +6,12 @@ use hololive_shared::lifecycle::{self, Options};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::RuntimeConfig;
+pub use crate::shutdown::{PLANES_SHUTDOWN_BUDGET, SHUTDOWN_TIMEOUT};
 
 use infra::Infrastructure;
 use planes::{AssembledPlanes, RunningPlanes};
 
 pub const RUNTIME_NAME: &str = "hololive-api";
-pub const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-pub const PLANES_SHUTDOWN_BUDGET: std::time::Duration =
-    SHUTDOWN_TIMEOUT.saturating_sub(infra::POOL_CLOSE_BUDGET);
 
 pub struct Runtime {
     planes: AssembledPlanes,

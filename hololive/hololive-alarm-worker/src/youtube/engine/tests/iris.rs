@@ -106,6 +106,14 @@ impl FakeIris {
             .expect("fake iris client")
     }
 
+    pub fn kakao(&self) -> hololive_shared::kakaobot::Sender {
+        let token = kakaotalk_bot::BotToken::new("test-token").expect("fixture");
+        let client = kakaotalk_bot::Client::new(token)
+            .expect("fake kakao client")
+            .with_base_url(format!("http://{}", self.address));
+        hololive_shared::kakaobot::Sender::from_client(client)
+    }
+
     pub fn script(&self, replies: impl IntoIterator<Item = Reply>) {
         self.lock().script.extend(replies);
     }

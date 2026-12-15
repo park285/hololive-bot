@@ -32,14 +32,12 @@ pub async fn run_durable_worker<F, Fut>(
             continue;
         }
         ctx.metrics.record_claim_idle(ctx.queue);
-        let Some(polled) =
-            wait_durable_idle(&shutdown, idle_delay, &ctx.wake, &ctx.poll_slot).await
-        else {
-            return;
+        idle_delay = match wait_durable_idle(&shutdown, idle_delay, &ctx.wake, &ctx.poll_slot).await
+        {
+            Wake::Shutdown => return,
+            Wake::Notified => ctx.poll_interval,
+            Wake::Poll => next_durable_idle_delay(idle_delay, ctx.poll_interval),
         };
-        if polled {
-            idle_delay = next_durable_idle_delay(idle_delay, ctx.poll_interval);
-        }
     }
 }
 
@@ -51,28 +49,63 @@ pub fn next_durable_idle_delay(current: Duration, minimum: Duration) -> Duration
     doubled.min(DURABLE_POLL_MAX.max(minimum))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Wake {
+    Shutdown,
+    Notified,
+    Poll,
+}
+
 async fn wait_durable_idle(
     shutdown: &CancellationToken,
     delay: Duration,
     wake: &Notify,
     poll_slot: &Semaphore,
-) -> Option<bool> {
-    if let Ok(_permit) = poll_slot.try_acquire() {
-        let ok = wait_durable_wake(shutdown, delay, wake).await;
-        return ok.then_some(true);
-    }
+) -> Wake {
+    let permit = poll_slot.try_acquire();
     tokio::select! {
         biased;
-        () = shutdown.cancelled() => None,
-        () = wake.notified() => Some(false),
+        () = shutdown.cancelled() => Wake::Shutdown,
+        () = wake.notified() => Wake::Notified,
+        () = tokio::time::sleep(delay), if permit.is_ok() => Wake::Poll,
     }
 }
 
-async fn wait_durable_wake(shutdown: &CancellationToken, delay: Duration, wake: &Notify) -> bool {
-    tokio::select! {
-        biased;
-        () = shutdown.cancelled() => false,
-        () = wake.notified() => true,
-        () = tokio::time::sleep(delay) => true,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::Instant;
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_timer_expiry_counts_as_an_idle_poll() {
+        let stop = CancellationToken::new();
+        let wake = Notify::new();
+        let poll = Semaphore::new(1);
+        let delay = Duration::from_secs(2);
+        let start = Instant::now();
+        wake.notify_one();
+        assert_eq!(
+            wait_durable_idle(&stop, delay, &wake, &poll).await,
+            Wake::Notified
+        );
+        assert_eq!(Instant::now(), start);
+        assert_eq!(
+            wait_durable_idle(&stop, delay, &wake, &poll).await,
+            Wake::Poll
+        );
+        assert_eq!(start.elapsed(), delay);
+        let _permit = poll.try_acquire().expect("reserve poll");
+        let later = async {
+            tokio::time::sleep(delay * 2).await;
+            wake.notify_one();
+        };
+        let (cause, ()) = tokio::join!(wait_durable_idle(&stop, delay, &wake, &poll), later);
+        assert_eq!(cause, Wake::Notified);
+        stop.cancel();
+        wake.notify_one();
+        assert_eq!(
+            wait_durable_idle(&stop, delay, &wake, &poll).await,
+            Wake::Shutdown
+        );
     }
 }

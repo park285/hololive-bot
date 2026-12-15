@@ -35,8 +35,8 @@ use router::{
 };
 pub use shared_adapters::Shared;
 use transport::{
-    NoticeReplySink, ObservedReplyOutbox, OutboxTransport, ReplyOutboxWriter, RequestReplySink,
-    RoomChatHint, RoomChatLookup,
+    NoticeOutboxWriter, NoticeReplySink, ObservedReplyOutbox, OutboxTransport, ReplyOutboxWriter,
+    RequestReplySink, RoomChatHint, RoomChatLookup,
 };
 
 use crate::acl;
@@ -63,7 +63,7 @@ use crate::officialidentity::Directory;
 use crate::scheduleposter;
 
 pub trait BotInfra: Send + Sync {
-    type Outbox: ReplyOutboxWriter;
+    type Outbox: ReplyOutboxWriter + NoticeOutboxWriter;
     type RoomChat: RoomChatLookup;
     type Access: RoomAccess;
     type Observer: RoomObserver;

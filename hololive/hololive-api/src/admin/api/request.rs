@@ -87,6 +87,16 @@ impl Query {
         self.values(key).next().is_some()
     }
 
+    pub(super) fn single_values_only(&self, allowed: &[&str]) -> bool {
+        self.valid
+            && self.pairs.len() <= allowed.len()
+            && self.pairs.iter().all(|(key, value)| {
+                allowed.contains(&key.as_str())
+                    && !value.is_empty()
+                    && self.values(key).count() == 1
+            })
+    }
+
     pub(super) fn keys(&self) -> Vec<&str> {
         let mut keys: Vec<&str> = Vec::new();
         for (name, _) in &self.pairs {

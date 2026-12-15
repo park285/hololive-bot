@@ -12,7 +12,7 @@ use super::metrics::Metrics;
 use super::policy::{Policy, Window};
 use super::recovery::Unstaged;
 use super::sessions::{Session, Sessions};
-use super::targets::Subscribers;
+use super::targets::{ChannelRooms, Subscribers};
 use super::tier::{Tiers, scheduled_check};
 use super::{Error, channel_of, concurrently, is_upcoming};
 use crate::dispatch::payload::Stream;
@@ -54,7 +54,7 @@ pub struct Context {
 pub struct Work {
     pub channel: String,
     pub streams: Vec<Stream>,
-    pub rooms: Vec<String>,
+    pub rooms: ChannelRooms,
     pub window: Window,
 }
 
@@ -63,7 +63,7 @@ struct Inputs {
     due: Vec<String>,
     streams: Streams,
     observed: HashMap<String, OffsetDateTime>,
-    rooms: HashMap<String, Vec<String>>,
+    rooms: HashMap<String, ChannelRooms>,
     settled: Rooms,
 }
 
@@ -373,11 +373,7 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
             let mut tiers = self.shared.tiers();
             for channel in inputs.due {
                 let streams = inputs.streams.remove(&channel).unwrap_or_default();
-                match inputs
-                    .rooms
-                    .remove(&channel)
-                    .filter(|rooms| !rooms.is_empty())
-                {
+                match inputs.rooms.remove(&channel) {
                     None => tiers.update(now, &channel, scheduled_check(now, &streams, policy)),
                     Some(rooms) => works.push(Work {
                         window: tiers.window(&channel, now, self.lookback),

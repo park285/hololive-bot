@@ -1,7 +1,7 @@
 ---- MODULE ReplyOutbox ----
 EXTENDS Naturals, FiniteSets
 
-CONSTANT Mutation
+CONSTANTS Mutation, Official
 
 Rows == {1, 2}
 Tokens == 1..3
@@ -13,10 +13,12 @@ PredecessorBlocking == Active
 Ready == {"pending", "retryable", "unknown"}
 InFlight == {"submitting", "accepted"}
 Statuses == Active \cup {"handoff_completed", "dead", "conflict", "manual_review", "discarded"}
-DispatchResults == {"accepted", "unknown", "invalid", "retryable", "fatal"}
+DispatchResults == IF Official
+                      THEN {"delivered", "unknown", "retryable", "fatal"}
+                      ELSE {"accepted", "unknown", "invalid", "retryable", "fatal"}
 IrisStates == {"none", "pending", "completed", "failed"}
 Verdicts == {"none", "completed", "failed"}
-NoSub == [row |-> 1, ph |-> "free", att |-> 0, res |-> "none"]
+NoSub == [row |-> 1, ph |-> "free", att |-> 0, grants |-> 0, res |-> "none"]
 NoChk == [row |-> 1, ph |-> "free", fresh |-> FALSE, req |-> 0, att |-> 0, grants |-> 0, hexp |-> FALSE]
 
 VARIABLES st, tok, att, grants, req, expired, cutoff, sub, chk, iris, granted, holding, verdict, attAtHorizon, attAtCutoff
@@ -72,7 +74,8 @@ Claim(t, r) ==
     /\ tok' = [tok EXCEPT ![r] = t]
     /\ att' = [att EXCEPT ![r] = @ + 1]
     /\ chk' = Touched(r)
-    /\ sub' = [sub EXCEPT ![t] = [row |-> r, ph |-> "sending", att |-> att[r] + 1, res |-> "none"]]
+    /\ sub' = [sub EXCEPT ![t] = [row |-> r, ph |-> "sending", att |-> att[r] + 1,
+                                  grants |-> grants[r], res |-> "none"]]
     /\ holding' = [holding EXCEPT ![t] = TRUE]
     /\ UNCHANGED <<grants, req, clockVars, iris, granted, verdict, attAtHorizon, attAtCutoff>>
 
@@ -83,7 +86,9 @@ Dispatch(t) ==
 
 DispatchStatus(res, a, limit) ==
     CASE res = "accepted" -> "accepted"
-      [] res = "unknown" -> IF a >= limit THEN "manual_review" ELSE "unknown"
+      [] res = "delivered" -> "handoff_completed"
+      [] res = "unknown" -> IF a >= limit \/ (Official /\ Mutation # "RetryOfficialUnknown")
+                               THEN "manual_review" ELSE "unknown"
       [] res = "invalid" -> "manual_review"
       [] res = "retryable" -> IF a >= limit THEN "dead" ELSE "retryable"
       [] OTHER -> "dead"
@@ -110,7 +115,8 @@ SettleSubmit(t) ==
 
 ReclaimExpired(r) ==
     /\ st[r] = "submitting"
-    /\ st' = [st EXCEPT ![r] = IF ~SafetyExpired(r) THEN "pending" ELSE "manual_review"]
+    /\ st' = [st EXCEPT ![r] = IF ~SafetyExpired(r) /\ (~Official \/ Mutation = "RequeueOfficialExpiry")
+                                  THEN "pending" ELSE "manual_review"]
     /\ tok' = [tok EXCEPT ![r] = 0]
     /\ chk' = Touched(r)
     /\ holding' = [holding EXCEPT ![tok[r]] = FALSE]
@@ -194,6 +200,7 @@ TypeOK ==
     /\ expired \in [Rows -> BOOLEAN]
     /\ cutoff \in [Rows -> BOOLEAN]
     /\ \A t \in Tokens : sub[t].row \in Rows /\ sub[t].ph \in {"free", "sending", "result", "done"}
+                          /\ sub[t].grants \in 0..MaxGrants
     /\ \A c \in Checks : chk[c].row \in Rows /\ chk[c].ph \in {"free", "checking", "done"} /\ chk[c].fresh \in BOOLEAN
     /\ iris \in [Tokens -> IrisStates]
     /\ granted \in [Rows -> BOOLEAN]
@@ -216,4 +223,13 @@ AttemptsBounded == \A r \in Rows : att[r] <= MaxAttempts + grants[r]
 NoAutomaticAttemptAfterHorizon == \A r \in Rows : expired[r] /\ grants[r] = 0 => att[r] = attAtHorizon[r]
 
 NoGrantedAttemptAfterCutoff == \A r \in Rows : cutoff[r] /\ grants[r] > 0 => att[r] = attAtCutoff[r]
+
+NoAutomaticOfficialReplay ==
+    \A r \in Rows : (Official /\ st[r] \in Ready /\ att[r] > 0) =>
+        \E t \in Tokens :
+            /\ sub[t].row = r /\ sub[t].att = att[r]
+            /\ \/ st[r] = "pending" /\ grants[r] > sub[t].grants
+               \/ st[r] = "retryable" /\ sub[t].ph = "done" /\ sub[t].res = "retryable"
+
+OfficialHasNoHandoff == Official => \A r \in Rows : req[r] = 0 /\ st[r] # "accepted"
 ====

@@ -91,7 +91,7 @@ sudo podman exec hololive-alarm-worker ./bin/healthcheck --api-key-env API_SECRE
 sudo podman exec hololive-alarm-worker ./bin/healthcheck --body-api-key-env API_SECRET_KEY http://127.0.0.1:30097/diagnostics/workers
 ```
 
-`/ready` fails closed when PostgreSQL or Valkey is unavailable. Worker enablement and effective executor/queue state are reported by the authenticated metrics-plane `/diagnostics/workers`; production requires all three profile executors enabled.
+`/ready` fails closed when PostgreSQL or Valkey is unavailable. In production, check the authenticated `/diagnostics/workers` response for both `alarm_dispatch` and `youtube_delivery`. Each executor must be enabled and its `runningWorkers` must match `configuredWorkers`. Check that `complete` and `profile.fileMatch` are true and each queue has a current snapshot.
 
 ## Metrics
 

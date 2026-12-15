@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::future::{self, Future};
 use std::num::NonZeroU32;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -16,17 +17,17 @@ use super::support::FakeRoomDir;
 use crate::alarmhttp;
 use crate::bot::durability::{
     Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
-    ReplyPolicy, Store,
+    ReplyPolicy, Store, TxError,
 };
 use crate::bot::handlers::{
-    LiveRoomLister, MemberLookup, NoticeDeps, ScheduleCardRenderer, ScheduleNoticeRepo,
-    SchedulePosterNotifier, SendError,
+    LiveRoomLister, MemberLookup, NoticeDeps, ReplySink, ScheduleCardRenderer, ScheduleNoticeRepo,
+    SchedulePosterNotifier, ScopedReplySink, SendError,
 };
 use crate::bot::matcher::{Group, Lookup};
 use crate::bot::orchestration::transport::outbox_sink::EmissionSpec;
 use crate::bot::orchestration::transport::{
-    NoticeReplySink, OutboxTransport, ReplyOutboxWriter, StoredReply, StoredReplyKind,
-    reply_client_request_id,
+    NoticeOutboxWriter, NoticeReplySink, OutboxTransport, ReplyOutboxWriter, StoredReply,
+    StoredReplyKind, reply_client_request_id,
 };
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
@@ -43,23 +44,17 @@ struct RecordedCall {
     outcome: ReplyInsertOutcome,
 }
 
-#[derive(Clone, Copy)]
-enum FailMode {
-    FailOrdinal(u64),
-    CommitThenDropOrdinal(u64),
-}
-
 struct RecordingWriter {
     repo: ReplyOutboxRepository,
-    mode: Mutex<Option<FailMode>>,
+    drop_next_ack: AtomicBool,
     calls: Mutex<Vec<RecordedCall>>,
 }
 
 impl RecordingWriter {
-    fn new(repo: ReplyOutboxRepository, mode: Option<FailMode>) -> Self {
+    fn new(repo: ReplyOutboxRepository) -> Self {
         Self {
             repo,
-            mode: Mutex::new(mode),
+            drop_next_ack: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -70,31 +65,8 @@ impl RecordingWriter {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
-}
 
-impl ReplyOutboxWriter for Arc<RecordingWriter> {
-    async fn record_reply(
-        &self,
-        entry: &ReplyOutboxEntry,
-    ) -> Result<ReplyInsertOutcome, DurabilityError> {
-        let active = {
-            let mut mode = self.mode.lock().unwrap_or_else(PoisonError::into_inner);
-            match *mode {
-                Some(FailMode::FailOrdinal(ord)) if entry.ordinal == ord => {
-                    *mode = None;
-                    Some(FailMode::FailOrdinal(ord))
-                }
-                Some(FailMode::CommitThenDropOrdinal(ord)) if entry.ordinal == ord => {
-                    *mode = None;
-                    Some(FailMode::CommitThenDropOrdinal(ord))
-                }
-                _ => None,
-            }
-        };
-        if matches!(active, Some(FailMode::FailOrdinal(_))) {
-            return Err(DurabilityError::InvalidArgument(Invalid::EmptyPayload));
-        }
-        let outcome = self.repo.insert(entry).await?;
+    fn record(&self, entry: &ReplyOutboxEntry, outcome: ReplyInsertOutcome) {
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -105,10 +77,33 @@ impl ReplyOutboxWriter for Arc<RecordingWriter> {
                 client_request_id: entry.client_request_id.clone(),
                 outcome,
             });
-        if matches!(active, Some(FailMode::CommitThenDropOrdinal(_))) {
+    }
+}
+
+impl ReplyOutboxWriter for Arc<RecordingWriter> {
+    async fn record_reply(
+        &self,
+        entry: &ReplyOutboxEntry,
+    ) -> Result<ReplyInsertOutcome, DurabilityError> {
+        let outcome = self.repo.insert(entry).await?;
+        self.record(entry, outcome);
+        Ok(outcome)
+    }
+}
+
+impl NoticeOutboxWriter for Arc<RecordingWriter> {
+    async fn record_pair(
+        &self,
+        entries: &[ReplyOutboxEntry; 2],
+    ) -> Result<[ReplyInsertOutcome; 2], DurabilityError> {
+        let outcomes = self.repo.insert_pair(entries).await?;
+        for (entry, result) in entries.iter().zip(outcomes) {
+            self.record(entry, result);
+        }
+        if self.drop_next_ack.swap(false, Ordering::SeqCst) {
             return Err(DurabilityError::InvalidArgument(Invalid::EmptyPayload));
         }
-        Ok(outcome)
+        Ok(outcomes)
     }
 }
 
@@ -121,20 +116,17 @@ struct FixedNoticeRepo {
 }
 
 impl ScheduleNoticeRepo for Arc<FixedNoticeRepo> {
-    async fn notice_card(
+    fn notice_card(
         &self,
-        notice: &Notice,
-        request: &CardRequest,
-    ) -> Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error> {
-        let changed_posts = self.notice_change_posts(notice).await?;
-        Ok(self
-            .member_poster_rows(notice.poster_id, request)
-            .await?
-            .map(|card| scheduleposter::NoticeCard {
-                card,
-                changed_posts,
-                revisions: serde_json::json!({}),
-            }))
+        _notice: &Notice,
+        _request: &CardRequest,
+    ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
+    {
+        future::ready(Ok(Some(scheduleposter::NoticeCard {
+            card: self.card.clone(),
+            changed_posts: vec![77],
+            revisions: serde_json::json!({}),
+        })))
     }
 
     fn claim_notice(
@@ -148,13 +140,6 @@ impl ScheduleNoticeRepo for Arc<FixedNoticeRepo> {
             .pop_front()))
     }
 
-    fn notice_change_posts(
-        &self,
-        _n: &Notice,
-    ) -> impl Future<Output = Result<Vec<i64>, scheduleposter::Error>> + Send {
-        future::ready(Ok(vec![77]))
-    }
-
     fn settle_notice(
         &self,
         notice: &Notice,
@@ -165,14 +150,6 @@ impl ScheduleNoticeRepo for Arc<FixedNoticeRepo> {
             .unwrap_or_else(PoisonError::into_inner)
             .push((notice.id, settlement.status, settlement.rooms));
         future::ready(Ok(()))
-    }
-
-    fn member_poster_rows(
-        &self,
-        _poster_id: i64,
-        _request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
-        future::ready(Ok(Some(self.card.clone())))
     }
 }
 
@@ -338,21 +315,85 @@ async fn outbox_row_count(store: &Store) -> i64 {
 }
 
 #[tokio::test]
-async fn headline_succeeds_image_fails_then_retry_preserves_ordinals_zero_and_one() {
+async fn missing_official_image_host_leaves_no_headline_and_other_rooms_still_commit() {
     let dir = tempdir().expect("tempdir");
     let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
-    let writer = Arc::new(RecordingWriter::new(
-        repo.clone(),
-        Some(FailMode::FailOrdinal(1)),
-    ));
-    let notice = notice_with_id(42);
+    let writer = Arc::new(RecordingWriter::new(repo));
     let notifier = build_notifier(
         Arc::clone(&writer),
-        vec![notice.clone(), notice],
+        vec![notice_with_id(42)],
+        vec!["kakao:group".to_owned(), "room-1".to_owned()],
+    );
+    let error = notifier.notify_next().await.expect_err("no image host");
+    assert!(!error.to_string().contains("kakao:group"));
+    assert_eq!(outbox_row_count(&store).await, 2);
+    assert!(
+        writer
+            .calls()
+            .iter()
+            .all(|call| call.message_id == "schedule-notice:42:room-1")
+    );
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn rejecting_the_second_outbox_insert_rolls_back_both_parts_then_retry_recovers() {
+    let dir = tempdir().expect("tempdir");
+    let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
+    store
+        .write(|tx, _| {
+            tx.execute(
+                "CREATE TRIGGER reject_card BEFORE INSERT ON bot_reply_outbox
+         WHEN NEW.ordinal = 1 BEGIN SELECT RAISE(ABORT, 'reject second part'); END",
+                [],
+            )
+            .map_err(TxError::from)
+        })
+        .await
+        .expect("reject card");
+    let writer = Arc::new(RecordingWriter::new(repo));
+    let notifier = build_notifier(
+        writer,
+        vec![notice_with_id(42), notice_with_id(42)],
         vec!["room-1".to_owned()],
     );
-
     assert!(notifier.notify_next().await.is_err());
+    assert_eq!(outbox_row_count(&store).await, 0);
+    store
+        .write(|tx, _| {
+            tx.execute("DROP TRIGGER reject_card", [])
+                .map_err(TxError::from)
+        })
+        .await
+        .expect("allow card");
+    assert!(notifier.notify_next().await.expect("retry"));
+    assert_eq!(outbox_row_count(&store).await, 2);
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn a_legacy_headline_without_a_card_recovers_ordinals_zero_and_one() {
+    let dir = tempdir().expect("tempdir");
+    let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
+    let writer = Arc::new(RecordingWriter::new(repo));
+    let notice = notice_with_id(42);
+    let (member, card) = fixture_member_and_card();
+    let headline = crate::bot::handlers::schedule_poster_notice::schedule_notice_headline(
+        &notice,
+        crate::bot::matcher::display_name(&member),
+        &card.schedule,
+    );
+    let sink = NoticeReplySink::new(Arc::new(OutboxTransport::new(
+        Arc::clone(&writer),
+        None::<FakeRoomDir>,
+        false,
+    )));
+    sink.delivery_scope()
+        .send_message_with_identity("room-1", &headline, Some("schedule-notice:42:room-1"))
+        .await
+        .expect("seed legacy headline");
+    let notifier = build_notifier(Arc::clone(&writer), vec![notice], vec!["room-1".to_owned()]);
+
     assert_eq!(outbox_row_count(&store).await, 1);
     assert!(notifier.notify_next().await.expect("retry succeeds"));
     assert_eq!(outbox_row_count(&store).await, 2);
@@ -379,10 +420,8 @@ async fn headline_succeeds_image_fails_then_retry_preserves_ordinals_zero_and_on
 async fn db_commit_succeeds_then_response_lost_dedupes_with_identical_client_request_id() {
     let dir = tempdir().expect("tempdir");
     let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
-    let writer = Arc::new(RecordingWriter::new(
-        repo.clone(),
-        Some(FailMode::CommitThenDropOrdinal(1)),
-    ));
+    let writer = Arc::new(RecordingWriter::new(repo));
+    writer.drop_next_ack.store(true, Ordering::SeqCst);
     let notice = notice_with_id(55);
     let notifier = build_notifier(
         Arc::clone(&writer),
@@ -394,11 +433,7 @@ async fn db_commit_succeeds_then_response_lost_dedupes_with_identical_client_req
         .notify_next()
         .await
         .expect_err("response lost surfaces");
-    assert!(
-        err.is_outcome_unknown()
-            || err.to_string().contains("unknown")
-            || err.to_string().contains("notice")
-    );
+    assert!(err.is_outcome_unknown());
     assert_eq!(outbox_row_count(&store).await, 2);
     assert!(
         notifier
@@ -421,7 +456,7 @@ async fn db_commit_succeeds_then_response_lost_dedupes_with_identical_client_req
 async fn repeated_notice_dedupes_and_payload_divergence_stays_outcome_unknown() {
     let dir = tempdir().expect("tempdir");
     let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
-    let writer = Arc::new(RecordingWriter::new(repo.clone(), None));
+    let writer = Arc::new(RecordingWriter::new(repo.clone()));
     let notice = notice_with_id(77);
     let notifier = build_notifier(
         Arc::clone(&writer),
@@ -469,7 +504,7 @@ async fn reprocessing_after_simulated_restart_keeps_outbox_key_and_client_reques
 
     {
         let (store, repo) = open_repo(&db_path).await;
-        let writer = Arc::new(RecordingWriter::new(repo, None));
+        let writer = Arc::new(RecordingWriter::new(repo));
         let notifier = build_notifier(
             Arc::clone(&writer),
             vec![notice_with_id(88)],
@@ -481,7 +516,7 @@ async fn reprocessing_after_simulated_restart_keeps_outbox_key_and_client_reques
     }
 
     let (store, repo) = open_repo(&db_path).await;
-    let writer = Arc::new(RecordingWriter::new(repo, None));
+    let writer = Arc::new(RecordingWriter::new(repo));
     let notifier = build_notifier(
         Arc::clone(&writer),
         vec![notice_with_id(88)],
@@ -506,7 +541,7 @@ async fn reprocessing_after_simulated_restart_keeps_outbox_key_and_client_reques
 async fn retry_after_more_than_512_identities_still_uses_ordinals_zero_and_one() {
     let dir = tempdir().expect("tempdir");
     let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
-    let writer = Arc::new(RecordingWriter::new(repo, None));
+    let writer = Arc::new(RecordingWriter::new(repo));
     let mut queue = Vec::with_capacity(523);
     queue.push(notice_with_id(1));
     for id in 2..=522 {

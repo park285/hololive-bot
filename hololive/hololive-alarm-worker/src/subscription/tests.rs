@@ -4,8 +4,8 @@ use bytes::Bytes;
 use hololive_dbtest::TestDatabase;
 use hololive_shared::contracts::alarm::AlarmKind::{self, Community, Live, Shorts};
 use hololive_shared::contracts::alarm::subscription::{
-    ADVANCE_PATH, Entry, RoomName, RoomSubscription, SUBSCRIBE_PATH, Subscribe, Unsubscribe,
-    live_rooms_path, room_view_path,
+    ADVANCE_PATH, ENTRY_PAGE_PATH, Entry, EntryPage, EntryPageRequest, RoomName, RoomSubscription,
+    SUBSCRIBE_PATH, Subscribe, Unsubscribe, live_rooms_path, room_view_path,
 };
 use hololive_shared::health::Health;
 use hololive_shared::httpserver::{Metrics, Router, RuntimeRoutes};
@@ -286,6 +286,42 @@ async fn room_view_names_members_and_unit_hosts() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn host_removal_leaves_other_hosts_and_the_channel_untouched() {
+    let fixture = Fixture::new().await;
+    for host in ["", "kiyosumi-lyra", "reimei-mira"] {
+        fixture
+            .subscribe(Subscribe {
+                host_id: host.to_owned(),
+                ..request("room", UNIT_B, &[Live, Shorts])
+            })
+            .await;
+    }
+    let remove = Removal::parse(&Unsubscribe {
+        room_id: "room".to_owned(),
+        channel_id: UNIT_B.to_owned(),
+        host_id: "kiyosumi-lyra".to_owned(),
+        ..Unsubscribe::default()
+    })
+    .expect("valid host");
+    assert!(fixture.store.unsubscribe(&remove).await.expect("remove"));
+    assert!(
+        !fixture
+            .store
+            .unsubscribe(&remove)
+            .await
+            .expect("already removed")
+    );
+    assert!(fixture.row("room", UNIT_B, "").await.is_some());
+    assert!(fixture.row("room", UNIT_B, "reimei-mira").await.is_some());
+    assert!(fixture.unsubscribe("room", UNIT_B, &[]).await);
+    assert!(!fixture.unsubscribe("room", UNIT_B, &[]).await);
+    assert_eq!(fixture.store.count().await.expect("room pairs"), 1);
+    let remaining = fixture.store.room_view("room").await.expect("view");
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].host_id, "reimei-mira");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn clearing_a_room_reports_the_subscriptions_it_deleted() {
     let fixture = Fixture::new().await;
     fixture.subscribe(request("room", PEKORA, &[Live])).await;
@@ -416,6 +452,95 @@ async fn call(router: &Router, method: Method, path: &str, body: &str) -> (Statu
     let reply = router.respond(request, None).await;
     let text = String::from_utf8(reply.body().to_vec()).expect("utf-8 body");
     (reply.status(), text)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pages_preserve_room_names_key_order_and_grouped_hosts_up_to_the_last_key() {
+    let fixture = Fixture::new().await;
+    fixture
+        .member(990_002, PEKORA, ("other", None, Some("나중 이름")))
+        .await;
+    fixture
+        .member(990_001, PEKORA, ("Pekora", Some("페코라"), Some("페코")))
+        .await;
+    fixture.member(990_003, MIKO, ("Miko", None, None)).await;
+    for room in ["a", "b", "방 1/2"] {
+        for channel in [PEKORA, MIKO, UNIT_B] {
+            fixture
+                .subscribe(Subscribe {
+                    room_name: format!("방 {room}"),
+                    ..request(room, channel, &[Live])
+                })
+                .await;
+        }
+        fixture
+            .subscribe(Subscribe {
+                host_id: "kiyosumi-lyra".to_owned(),
+                ..request(room, UNIT_B, &[Shorts])
+            })
+            .await;
+    }
+    let all = fixture.store.entries().await.expect("all");
+    assert_eq!(all.len(), 9);
+    for entry in &all {
+        match entry.channel_id.as_str() {
+            PEKORA => assert_eq!(entry.member_name, "페코"),
+            MIKO => assert_eq!(entry.member_name, "Miko"),
+            _ => assert_eq!(entry.channel_id, UNIT_B),
+        }
+    }
+    let (advance, _) = watch::channel(Targets::default());
+    let router = router(Subscriptions::new(fixture.store, advance));
+    for limit in [1, 2, 3, 9, 200] {
+        assert_pages(&router, limit, &all).await;
+    }
+}
+
+async fn assert_pages(router: &Router, limit: u16, all: &[Entry]) {
+    let mut entries = Vec::new();
+    let mut after = None;
+    loop {
+        let request = EntryPageRequest { limit, after };
+        let body = serde_json::to_string(&request).expect("encode page");
+        let (status, reply) = call(router, Method::POST, ENTRY_PAGE_PATH, &body).await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        let wire: serde_json::Value = serde_json::from_str(&reply).expect("page");
+        let page: EntryPage = serde_json::from_value(wire["data"].clone()).expect("data");
+        assert!(page.valid_for(&request));
+        assert!((1..=usize::from(limit)).contains(&page.entries.len()));
+        entries.extend(page.entries);
+        assert!(entries.len() <= all.len(), "cursor must advance");
+        after = page.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(entries, all, "limit {limit}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worker_rejects_bad_page_bounds_and_incomplete_keys() {
+    let fixture = Fixture::new().await;
+    let (advance, _) = watch::channel(Targets::default());
+    let router = router(Subscriptions::new(fixture.store, advance));
+    for body in [
+        r#"{"limit":0}"#,
+        r#"{"limit":201}"#,
+        r#"{"limit":1,"after":{"room_id":"a"}}"#,
+        r#"{"limit":1,"after":{"room_id":" ","channel_id":"UC"}}"#,
+        r#"{"limit":1,"after":{"room_id":"room\u0000","channel_id":"UC"}}"#,
+        r#"{"limit":1,"after":{"room_id":"a","channel_id":"UC\u0000"}}"#,
+        r#"{"limit":1,"after_room_id":"a"}"#,
+    ] {
+        let (status, _) = call(&router, Method::POST, ENTRY_PAGE_PATH, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (status, data) = call(&router, Method::POST, ENTRY_PAGE_PATH, r#"{"limit":1}"#).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        data,
+        r#"{"success":true,"data":{"entries":[],"next":null}}"#
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -536,6 +536,32 @@ async fn video_list_claims_keep_same_channel_order() {
     assert_eq!(content.claimed().await, [second]);
 }
 
+#[tokio::test]
+async fn a_deferred_list_head_blocks_ties_and_later_slots_even_with_lower_ids() {
+    let mut content = Content::for_kind(Duration::ZERO, ObservationKind::ShortsList).await;
+    let later = content.publish_window(&["later"]).await;
+    content.advance(MINUTE).await;
+    let head = content.publish_window(&["head"]).await;
+    content.advance(MINUTE).await;
+    let tied = content.publish_window(&["tied"]).await;
+    assert!(later < head && head < tied);
+    content
+        .fixture
+        .execute(
+            "UPDATE source_observations
+             SET scheduled_for = CASE WHEN id = $1 THEN NOW() ELSE NOW() - INTERVAL '1 hour' END
+             WHERE id IN ($1, $2, $3)",
+            &[&later, &head, &tied],
+        )
+        .await;
+    set_available(&content, head, DEFER).await;
+    assert_eq!(content.ready_depth().await, 0);
+    assert_eq!(content.claimed().await, Vec::<i64>::new());
+    set_available(&content, head, RELEASE).await;
+    assert_eq!(content.ready_depth().await, 1);
+    assert_eq!(content.claimed().await, [head]);
+}
+
 const DEFER: &str = "UPDATE source_observation_queue SET available_at = NOW() + INTERVAL '1 hour' WHERE observation_id = $1";
 const RELEASE: &str = "UPDATE source_observation_queue SET available_at = NOW() - INTERVAL '1 second' WHERE observation_id = $1";
 

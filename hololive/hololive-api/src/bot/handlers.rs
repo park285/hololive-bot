@@ -29,7 +29,7 @@ pub use broadcast_history_store::{
 };
 pub use broadcast_time::BroadcastTimeHandler;
 pub use calendar::CalendarHandler;
-pub use error::{HandlerError, HelpImageError, SendError};
+pub use error::{HandlerError, HelpImageError, NoticeStageError, SendError};
 pub use event_grade::EventGradeHandler;
 pub use help::HelpHandler;
 pub use live::LiveHandler;
@@ -43,8 +43,8 @@ pub use ports::{
     SchedulePosterReader, StaticHelpImages, StreamProvider, ThumbnailDownloader,
 };
 pub use reply::{
-    DispatchContext, ImageOptions, ListEntry, ListReply, ListSpace, MAX_MESSAGE_CHARS, ReplySink,
-    ScopedReplySink, TextFile, send_error,
+    DispatchContext, ImageOptions, ListEntry, ListReply, ListSpace, MAX_MESSAGE_CHARS, NoticeReply,
+    NoticeStage, NoticeStager, ReplyAttachment, ReplySink, ScopedReplySink, TextFile, send_error,
 };
 pub use schedule::ScheduleHandler;
 pub use schedule_poster::SchedulePosterHandler;

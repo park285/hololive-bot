@@ -5,7 +5,7 @@ use workercontract::DiscardReason;
 
 use super::Engine;
 use crate::kv::Kv;
-use crate::youtube::store::{ApplyOutcome, Blocked, CleanupCursor, QuarantineReport};
+use crate::youtube::store::{ApplyOutcome, Blocked, CleanupCursor, QuarantineReport, ReviveCursor};
 
 pub const CLEANUP_INTERVAL: Duration = Duration::from_hours(1);
 const CLEANUP_BATCH: usize = 1000;
@@ -237,8 +237,8 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         }
     }
 
-    pub(super) async fn revive_once(&self) {
-        match self.revive().await {
+    pub(super) async fn revive_once(&self, cursor: &mut ReviveCursor) {
+        match self.revive(cursor).await {
             Ok(0) => {}
             Ok(revived) => tracing::info!(
                 revived,
@@ -249,12 +249,12 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         }
     }
 
-    async fn revive(&self) -> Result<usize, String> {
+    async fn revive(&self, cursor: &mut ReviveCursor) -> Result<usize, String> {
         let inner = &self.inner;
         let (freshness, batch) = (inner.config.revive_freshness, inner.config.batch_size);
         let report = inner
             .store
-            .revive_failed(freshness, batch)
+            .revive_failed_page(freshness, batch, cursor)
             .await
             .map_err(|error| {
                 inner

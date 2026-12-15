@@ -13,6 +13,7 @@ use tokio::time::Instant;
 
 use crate::acl::Acl;
 use crate::config::RuntimeConfig;
+use crate::shutdown::POOL_CLOSE_BUDGET;
 
 pub const BOT_POOL: RuntimePool<'static> = RuntimePool {
     name: "bot",
@@ -28,7 +29,6 @@ pub const YOUTUBE_POOL: RuntimePool<'static> = RuntimePool {
 };
 
 const ABANDON_CLOSE: Duration = Duration::from_secs(5);
-pub(super) const POOL_CLOSE_BUDGET: Duration = Duration::from_secs(5);
 
 pub struct Infrastructure {
     pub bot_pool: Pool,

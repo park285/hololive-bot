@@ -47,6 +47,19 @@ impl EntityState {
         self.withdrawn_at = None;
         true
     }
+
+    fn update(&mut self, entity: &Entity, evidence: &super::Evidence) -> bool {
+        let digest = value_digest(entity);
+        let changed = digest != self.last_positive_value_sha256;
+        self.entity.clone_from(entity);
+        self.last_positive_value_sha256 = digest;
+        self.last_positive_scope_sha256
+            .clone_from(&evidence.scope_sha256);
+        self.last_positive_coverage.clone_from(&evidence.coverage);
+        self.clock.last_positive_effective_at = evidence.effective_at;
+        self.clock.last_positive_received_at = evidence.received_at;
+        changed
+    }
 }
 
 impl Session<'_> {
@@ -58,76 +71,54 @@ impl Session<'_> {
     }
 
     fn apply_positive(&mut self, entity: &Entity) {
-        let Some(existing) = self.state.videos.get(&entity.video_id).cloned() else {
-            let state = EntityState::first_seen(entity, value_digest(entity), self.evidence);
-            self.state.videos.insert(entity.video_id.clone(), state);
-            self.applied.insert(entity.video_id.clone(), entity.clone());
-            self.record(&entity.video_id, Outcome::Applied);
-            self.apply_stored_negatives(&entity.video_id);
+        let evidence = self.evidence;
+        let id = &entity.video_id;
+        let Some(existing) = self.state.videos.get_mut(id) else {
+            let state = EntityState::first_seen(entity, value_digest(entity), evidence);
+            self.state.videos.insert(id.clone(), state);
+            self.applied.insert(id.clone(), entity.clone());
+            self.record(id, Outcome::Applied);
+            self.apply_stored_negatives(id);
             return;
         };
-        match self
-            .evidence
+        let outcome = match evidence
             .effective_at
             .cmp(&existing.clock.last_positive_effective_at)
         {
-            Ordering::Less => self.apply_older_positive(existing, entity),
-            Ordering::Equal => self.apply_equal_time_positive(existing, entity),
-            Ordering::Greater => self.apply_newer_positive(existing, entity),
+            Ordering::Less => {
+                existing.first_positive_effective_at = existing
+                    .first_positive_effective_at
+                    .min(evidence.effective_at);
+                self.record(id, Outcome::OlderPositiveRetained);
+                return;
+            }
+            Ordering::Equal => {
+                let digest = value_digest(entity);
+                if digest != existing.last_positive_value_sha256 {
+                    self.conflicts.push(Conflict {
+                        video_id: id.clone(),
+                        existing_value_sha256: existing.last_positive_value_sha256.clone(),
+                        attempted_value_sha256: digest,
+                    });
+                    self.record(id, Outcome::ConflictKeep);
+                    return;
+                }
+                existing
+                    .clear_missing_if_due(evidence.effective_at)
+                    .then_some(Outcome::Replay)
+            }
+            Ordering::Greater => {
+                let changed = existing.update(entity, evidence);
+                if changed {
+                    self.field_updates.push(entity.clone());
+                }
+                let cleared = existing.clear_missing_if_due(evidence.effective_at);
+                (changed || cleared).then_some(Outcome::Applied)
+            }
+        };
+        self.apply_stored_negatives(id);
+        if let Some(outcome) = outcome {
+            self.record(id, outcome);
         }
-    }
-
-    fn apply_older_positive(&mut self, mut existing: EntityState, entity: &Entity) {
-        existing.first_positive_effective_at = existing
-            .first_positive_effective_at
-            .min(self.evidence.effective_at);
-        self.state.videos.insert(entity.video_id.clone(), existing);
-        self.record(&entity.video_id, Outcome::OlderPositiveRetained);
-    }
-
-    fn apply_equal_time_positive(&mut self, mut existing: EntityState, entity: &Entity) {
-        let digest = value_digest(entity);
-        if digest != existing.last_positive_value_sha256 {
-            self.conflicts.push(Conflict {
-                video_id: entity.video_id.clone(),
-                existing_value_sha256: existing.last_positive_value_sha256,
-                attempted_value_sha256: digest,
-            });
-            self.record(&entity.video_id, Outcome::ConflictKeep);
-            return;
-        }
-        let cleared = existing.clear_missing_if_due(self.evidence.effective_at);
-        self.commit_positive(existing);
-        if cleared {
-            self.record(&entity.video_id, Outcome::Replay);
-        }
-    }
-
-    fn apply_newer_positive(&mut self, mut existing: EntityState, entity: &Entity) {
-        let evidence = self.evidence;
-        let digest = value_digest(entity);
-        let changed = digest != existing.last_positive_value_sha256;
-        if changed {
-            self.field_updates.push(entity.clone());
-        }
-        existing.entity = entity.clone();
-        existing.last_positive_value_sha256 = digest;
-        existing
-            .last_positive_scope_sha256
-            .clone_from(&evidence.scope_sha256);
-        existing.last_positive_coverage = evidence.coverage.clone();
-        existing.clock.last_positive_effective_at = evidence.effective_at;
-        existing.clock.last_positive_received_at = evidence.received_at;
-        let cleared = existing.clear_missing_if_due(evidence.effective_at);
-        self.commit_positive(existing);
-        if changed || cleared {
-            self.record(&entity.video_id, Outcome::Applied);
-        }
-    }
-
-    fn commit_positive(&mut self, entity: EntityState) {
-        let video_id = entity.entity.video_id.clone();
-        self.state.videos.insert(video_id.clone(), entity);
-        self.apply_stored_negatives(&video_id);
     }
 }

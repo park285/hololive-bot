@@ -26,6 +26,25 @@ impl SendError {
 pub struct HelpImageError(pub String);
 
 #[derive(Debug, thiserror::Error)]
+pub enum NoticeStageError {
+    #[error("prepare notice: {0}")]
+    Prepare(#[from] SendError),
+    #[error("record notice: {0}")]
+    Record(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("record notice: {0}")]
+    Timeout(#[from] tokio::time::error::Elapsed),
+}
+
+impl NoticeStageError {
+    pub const fn is_outcome_unknown(&self) -> bool {
+        match self {
+            Self::Prepare(error) => error.is_outcome_unknown(),
+            Self::Record(_) | Self::Timeout(_) => true,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum HandlerError {
     #[error("{0}")]
     Send(#[from] SendError),
@@ -51,8 +70,19 @@ pub enum HandlerError {
     SchedulePoster(#[from] scheduleposter::Error),
     #[error("live subscriber rooms: {0}")]
     LiveRooms(#[from] alarmhttp::Error),
-    #[error("deliver schedule notice: {0}")]
-    NoticeDelivery(String),
+    #[error("deliver schedule notice {notice_id}: deadline exceeded")]
+    NoticeTimeout {
+        notice_id: i64,
+        #[source]
+        source: tokio::time::error::Elapsed,
+    },
+    #[error("deliver schedule notice {notice_id} failed for {failed_rooms} rooms: {source}")]
+    NoticeRooms {
+        notice_id: i64,
+        failed_rooms: usize,
+        #[source]
+        source: NoticeStageError,
+    },
     #[error("unsupported command: {0}")]
     UnsupportedCommand(CommandType),
 }
@@ -62,6 +92,8 @@ impl HandlerError {
         match self {
             Self::Send(error) | Self::ReplyOutcomeUnknown(error) => error.is_outcome_unknown(),
             Self::ImageAndFallbackFailed { fallback, .. } => fallback.is_outcome_unknown(),
+            Self::NoticeRooms { source, .. } => source.is_outcome_unknown(),
+            Self::NoticeTimeout { .. } => true,
             _ => false,
         }
     }

@@ -543,6 +543,81 @@ async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
 }
 
 #[tokio::test]
+async fn a_terminal_kakao_sibling_blocks_only_its_own_logical_group() {
+    const FAIL: Statement = Statement::asset(
+        "UPDATE youtube_notification_delivery SET status = 'FAILED', error = $2,
+         row_version = row_version + 1 WHERE id = $1",
+    );
+    let fx = Fixture::new().await;
+    let first = fx.outbox("video-0001", Duration::ZERO).await;
+    let alias = fx.outbox(" video-0001 ", Duration::ZERO).await;
+    let mut before = Vec::new();
+    for room in ["kakao:group", ROOM] {
+        for (outbox, failure) in [(first, "provider_rejected"), (alias, "provider_permanent")] {
+            let id = fx.delivery(outbox, room).await;
+            assert_eq!(fx.run(&FAIL, &[&id, &failure]).await, 1);
+            before.push((room, id, fx.state(id).await));
+        }
+    }
+    let report = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+    assert_eq!(report.blocked, []);
+    assert_eq!((report.revived_groups, report.revived_deliveries), (1, 2));
+    for (room, id, previous) in before {
+        let after = fx.state(id).await;
+        if room == ROOM {
+            assert_eq!(after.status, "PENDING");
+        } else {
+            assert_eq!(after, previous);
+        }
+    }
+}
+
+#[tokio::test]
+async fn revival_resumes_before_the_cursor_after_wrap_and_only_advances_on_commit() {
+    const REJECT: Statement = Statement::asset(
+        "ALTER TABLE youtube_notification_delivery ADD CONSTRAINT reject_revival
+         CHECK (status <> 'PENDING') NOT VALID",
+    );
+    const ALLOW: Statement = Statement::asset(
+        "ALTER TABLE youtube_notification_delivery DROP CONSTRAINT reject_revival",
+    );
+    let fx = Fixture::new().await;
+    let earlier = fx.pending("video-0001").await;
+    let later = fx.pending("video-0002").await;
+    fx.run(&SET_STATUS, &[&later, &"FAILED"]).await;
+    let mut cursor = super::ReviveCursor::default();
+    let freshness = Duration::from_hours(1);
+    fx.store
+        .revive_failed_page(freshness, 1, &mut cursor)
+        .await
+        .expect("later row");
+    assert_eq!(fx.state(later).await.status, "PENDING");
+    assert_ne!(cursor, super::ReviveCursor::default());
+
+    fx.run(&SET_STATUS, &[&earlier, &"FAILED"]).await;
+    let saved = cursor;
+    let before = fx.state(earlier).await;
+    fx.run(&REJECT, &[]).await;
+    fx.store
+        .revive_failed_page(freshness, 1, &mut cursor)
+        .await
+        .expect_err("injected refusal");
+    assert_eq!(cursor, saved);
+    assert_eq!(fx.state(earlier).await, before);
+    fx.run(&ALLOW, &[]).await;
+    fx.store
+        .revive_failed_page(freshness, 1, &mut cursor)
+        .await
+        .expect("wrap and retry");
+    assert_eq!(fx.state(earlier).await.status, "PENDING");
+    assert_ne!(cursor, saved);
+}
+
+#[tokio::test]
 async fn a_failure_in_a_paused_room_is_revived_only_after_the_room_resumes() {
     const PAUSE: Statement = Statement::asset(
         "INSERT INTO kakao_room_delivery_pauses (room_id, reason, paused_at) VALUES ($1, 'room_not_joined', now())",

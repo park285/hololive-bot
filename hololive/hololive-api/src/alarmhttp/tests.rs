@@ -6,7 +6,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
-use hololive_shared::contracts::alarm::subscription::{Subscribe, Unsubscribe};
+use hololive_shared::contracts::alarm::subscription::{
+    ENTRY_PAGE_PATH, EntryCursor, EntryPageRequest, Subscribe, Unsubscribe,
+};
 use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse, GradeRegion};
 use hololive_shared::exposition::Sources;
 use hololive_shared::health::Health;
@@ -235,6 +237,116 @@ const SCRIPTS: [Script; 5] = [
         r#"{"success":false,"error":"alarm_store_unavailable"}"#,
     ),
 ];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inconsistent_subscription_pages_do_not_advance_or_restart_a_cursor() {
+    let request = EntryPageRequest {
+        limit: 1,
+        after: Some(EntryCursor {
+            room_id: "r1".to_owned(),
+            channel_id: "UC".to_owned(),
+        }),
+    };
+    for data in [
+        r#"{"success":true,"data":{"entries":[],"next":{"room_id":"r1","channel_id":"UC"}}}"#,
+        r#"{"success":true,"data":{"entries":[{"room_id":"r1","channel_id":"UC","room_name":"r","member_name":"m"}],"next":null}}"#,
+        r#"{"success":true,"data":{"entries":[{"room_id":"r2","channel_id":"UC","room_name":"r","member_name":"m"}],"next":{"room_id":"r3","channel_id":"UC"}}}"#,
+        r#"{"success":true,"data":{"entries":[{"room_id":"r2","channel_id":"UC","room_name":"r","member_name":"m"},{"room_id":"r3","channel_id":"UC","room_name":"s","member_name":"n"}],"next":null}}"#,
+    ] {
+        let fx = fixture(&[(ENTRY_PAGE_PATH, 200, data)]);
+        assert!(matches!(
+            fx.client.entry_page(&request).await,
+            Err(Error::InvalidEntryPage)
+        ));
+        fx.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_omitted_cursor_is_not_the_end_of_the_subscription_list() {
+    let request = EntryPageRequest {
+        limit: 1,
+        after: None,
+    };
+    let fx = fixture(&[(
+        ENTRY_PAGE_PATH,
+        200,
+        r#"{"success":true,"data":{"entries":[{"room_id":"r1","channel_id":"UC","room_name":"r","member_name":"m"}]}}"#,
+    )]);
+    assert!(matches!(
+        fx.client.entry_page(&request).await,
+        Err(Error::Decode { .. })
+    ));
+    fx.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_page_rejects_duplicate_and_unusable_subscription_keys() {
+    let request = EntryPageRequest {
+        limit: 2,
+        after: None,
+    };
+    for data in [
+        r#"{"success":true,"data":{"entries":[{"room_id":"r1","channel_id":"UC","room_name":"r","member_name":"m"},{"room_id":"r1","channel_id":"UC","room_name":"s","member_name":"n"}],"next":null}}"#,
+        r#"{"success":true,"data":{"entries":[{"room_id":" ","channel_id":"UC","room_name":"r","member_name":"m"}],"next":null}}"#,
+        r#"{"success":true,"data":{"entries":[{"room_id":"r1","channel_id":"","room_name":"r","member_name":"m"}],"next":null}}"#,
+    ] {
+        let fx = fixture(&[(ENTRY_PAGE_PATH, 200, data)]);
+        assert!(matches!(
+            fx.client.entry_page(&request).await,
+            Err(Error::InvalidEntryPage)
+        ));
+        fx.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_page_allows_a_full_set_of_distinct_room_channel_pairs() {
+    let request = EntryPageRequest {
+        limit: 3,
+        after: Some(EntryCursor {
+            room_id: "r1".to_owned(),
+            channel_id: "UC1".to_owned(),
+        }),
+    };
+    let fx = fixture(&[(
+        ENTRY_PAGE_PATH,
+        200,
+        r#"{"success":true,"data":{"entries":[
+            {"room_id":"r1","channel_id":"UC2","room_name":"a","member_name":"m"},
+            {"room_id":"r2","channel_id":"UC1","room_name":"b","member_name":"n"},
+            {"room_id":"r2","channel_id":"UC2","room_name":"b","member_name":"m"}
+        ],"next":null}}"#,
+    )]);
+    let page = fx.client.entry_page(&request).await.expect("complete page");
+    assert_eq!((page.entries.len(), page.next), (3, None));
+    fx.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_subscription_lists_are_distinct_from_empty_lists() {
+    for missing in [r#"{"success":true}"#, r#"{"success":true,"data":null}"#] {
+        let fx = fixture(&[
+            ("/internal/alarm/keys", 200, missing),
+            ("/internal/alarm/room/1/view", 200, missing),
+            (
+                "/internal/alarm/room/2/view",
+                200,
+                r#"{"success":true,"data":[]}"#,
+            ),
+        ]);
+        assert!(matches!(
+            fx.client.entries().await,
+            Err(Error::Missing { .. })
+        ));
+        assert!(matches!(
+            fx.client.room_view("1").await,
+            Err(Error::Missing { .. })
+        ));
+        assert_eq!(fx.client.room_view("2").await.expect("empty view"), []);
+        fx.stop().await;
+    }
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn requests_carry_the_key_and_json_and_unwrap_envelopes() {

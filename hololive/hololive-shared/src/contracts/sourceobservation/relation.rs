@@ -108,15 +108,24 @@ impl ChannelListCoverageV1 {
     }
 
     pub fn covers_video(&self, video: &VideoListItemV1) -> bool {
-        if self.channel_id != video.channel_id {
+        self.covers_publication(&video.channel_id, video.published_at, video.scheduled_for)
+    }
+
+    pub fn covers_publication(
+        &self,
+        channel_id: &str,
+        published_at: Option<Timestamp>,
+        scheduled_for: Option<Timestamp>,
+    ) -> bool {
+        if self.channel_id != channel_id {
             return false;
         }
-        let upcoming_only = video.published_at.is_none() && video.scheduled_for.is_some();
+        let upcoming_only = published_at.is_none() && scheduled_for.is_some();
         if upcoming_only && !self.filters.include_upcoming {
             return false;
         }
         let filters = &self.filters;
-        match video.published_at {
+        match published_at {
             None => filters.published_after.is_none() && filters.published_before.is_none(),
             Some(published_at) => {
                 filters
@@ -150,6 +159,10 @@ impl ShortsListCoverageV1 {
     }
 
     pub fn covers_video(&self, video: &VideoListItemV1) -> bool {
-        self.channel_id == video.channel_id
+        self.covers_channel(&video.channel_id)
+    }
+
+    pub fn covers_channel(&self, channel_id: &str) -> bool {
+        self.channel_id == channel_id
     }
 }

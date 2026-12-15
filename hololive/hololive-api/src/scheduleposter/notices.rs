@@ -24,6 +24,15 @@ pub(super) async fn insert_notice(
     Ok(())
 }
 
+async fn change_posts(tx: &impl Querier, notice: &Notice) -> Result<Vec<i64>, Error> {
+    const ACTION: &str = "list schedule poster notice change posts";
+    let row = tx
+        .query_one(&NOTICE_CHANGE_POSTS, &[&notice.id, &notice.claimed_at])
+        .await
+        .map_err(db(ACTION))?;
+    Columns::new(&row, ACTION).get(0)
+}
+
 impl Store {
     pub async fn notice_card(
         &self,
@@ -33,11 +42,7 @@ impl Store {
         let mut lease = self.lease().await?;
         let tx = begin(&mut lease, read_only()).await?;
         let result = async {
-            let row = tx
-                .query_one(&NOTICE_CHANGE_POSTS, &[&notice.id, &notice.claimed_at])
-                .await
-                .map_err(db("list schedule poster notice change posts"))?;
-            let mut changed_posts: Vec<i64> = Columns::new(&row, "load notice card").get(0)?;
+            let mut changed_posts = change_posts(&tx, notice).await?;
             let card = super::rows::card_rows(
                 &tx,
                 &super::sql::NOTICE_ROWS,
@@ -103,14 +108,7 @@ impl Store {
     }
 
     pub async fn notice_change_posts(&self, notice: &Notice) -> Result<Vec<i64>, Error> {
-        const ACTION: &str = "list schedule poster notice change posts";
-        let row = self
-            .lease()
-            .await?
-            .query_one(&NOTICE_CHANGE_POSTS, &[&notice.id, &notice.claimed_at])
-            .await
-            .map_err(db(ACTION))?;
-        Columns::new(&row, ACTION).get(0)
+        change_posts(&self.lease().await?, notice).await
     }
 
     pub async fn settle_notice(

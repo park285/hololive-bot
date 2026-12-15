@@ -12,7 +12,7 @@ use super::{
     InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome, MessageProcessor, OwnershipReason,
     ReplyDeliveryClient, decode_stored_message, random_token,
 };
-use crate::bot::durability::Error as DurabilityError;
+use crate::bot::durability::{Error as DurabilityError, WebhookClaim};
 use crate::bot::orchestration::ProcessError;
 
 pub async fn process_next<B, I>(
@@ -97,13 +97,17 @@ where
         Err(error) => {
             let reason = "stored webhook payload is not decodable";
             let inbox = state.repos.inbox_high(state.config.settlement_timeout);
-            if let Err(abandon_err) = inbox.abandon(&claim.message_id, token, reason).await {
-                tracing::error!(
-                    message_token = %privacylog::pseudonym(&claim.message_id),
-                    error = %abandon_err,
-                    "abandon poison webhook failed"
-                );
-                return AttemptOutcome::OutcomeUnknown;
+            match inbox.abandon(&claim.message_id, token, reason).await {
+                Ok(true) => {}
+                Ok(false) => return lost_inbox(&claim.message_id, "abandon"),
+                Err(abandon_err) => {
+                    tracing::error!(
+                        message_token = %privacylog::pseudonym(&claim.message_id),
+                        error = %abandon_err,
+                        "abandon poison webhook failed"
+                    );
+                    return AttemptOutcome::OutcomeUnknown;
+                }
             }
             tracing::error!(
                 message_token = %privacylog::pseudonym(&claim.message_id),
@@ -134,18 +138,27 @@ where
     I: ReplyDeliveryClient + 'static,
 {
     let command_cancel = shutdown.child_token();
+    let initial_lease = lease.claim.lease_until;
+    if (state.now)() >= ownership_deadline(initial_lease, state.config.ownership_safety_margin) {
+        cancel_ownership(
+            state,
+            &lease.claim.message_id,
+            OwnershipReason::Unconfirmed,
+            &command_cancel,
+        );
+        return ExecOutcome::Canceled;
+    }
     let heartbeat_stop = command_cancel.child_token();
     let hb_state = Arc::clone(state);
     let hb_msg = lease.claim.message_id.clone();
     let hb_token = lease.token.to_owned();
-    let hb_lease = lease.claim.lease_until;
     let hb_cancel = command_cancel.clone();
     let hb_stop = heartbeat_stop.clone();
     let hb_task = tokio::spawn(async move {
         let ctx = HeartbeatContext {
             message_id: &hb_msg,
             token: &hb_token,
-            initial_lease: hb_lease,
+            initial_lease,
             stop: hb_stop,
             cancel_command: hb_cancel.clone(),
         };
@@ -189,59 +202,44 @@ async fn run_bot_command<B: MessageProcessor>(
     }
 }
 
+fn lost_inbox(message_id: &str, operation: &'static str) -> AttemptOutcome {
+    tracing::error!(
+        message_token = %privacylog::pseudonym(message_id),
+        operation,
+        "durable webhook lost its inbox claim"
+    );
+    AttemptOutcome::OutcomeUnknown
+}
+
 async fn claim_command<B: Send + Sync, I: Send + Sync>(
     state: &Arc<DurableState<B, I>>,
     claim: &InboxClaim,
     token: &str,
 ) -> Result<bool, AttemptOutcome> {
-    let claimed = match state
+    let existing = match state
         .repos
         .commands
-        .claim(&claim.message_id, "webhook", token)
+        .claim_webhook(&claim.message_id, token)
         .await
     {
-        Ok(claimed) => claimed,
-        Err(error) => {
-            release_inbox_on_error(state, claim, token, &error).await;
-            return Err(attempt_for_db_error(&error));
-        }
+        Ok(WebhookClaim::Acquired) => return Ok(true),
+        Ok(WebhookClaim::NotOwned) => return Err(lost_inbox(&claim.message_id, "claim_command")),
+        Ok(WebhookClaim::Existing(row)) => row,
+        Err(error) => return Err(release_inbox_on_error(state, claim, token, &error).await),
     };
-    if claimed {
-        return Ok(true);
-    }
-    resolve_claim_conflict(state, claim, token).await
-}
-
-async fn resolve_claim_conflict<B: Send + Sync, I: Send + Sync>(
-    state: &Arc<DurableState<B, I>>,
-    claim: &InboxClaim,
-    token: &str,
-) -> Result<bool, AttemptOutcome> {
-    let state_row = match state.repos.commands.state(&claim.message_id).await {
-        Ok(Some(row)) => row,
-        Ok(None) => {
-            tracing::error!(
-                message_token = %privacylog::pseudonym(&claim.message_id),
-                "command execution state disappeared after claim conflict"
-            );
-            release_inbox_with_failure(state, claim, token, InboxFailure::CommandClaimFailed).await;
-            return Err(AttemptOutcome::Failed);
-        }
-        Err(error) => {
-            release_inbox_on_error(state, claim, token, &error).await;
-            return Err(attempt_for_db_error(&error));
-        }
-    };
-    if state_row.status == CommandExecutionStatus::Claimed {
-        defer_for_claimed_command(state, claim, token, state_row.claimed_at).await?;
+    if existing.status == CommandExecutionStatus::Claimed {
+        defer_for_claimed_command(state, claim, token, existing.claimed_at).await?;
         return Ok(false);
     }
     let inbox = state.repos.inbox_high(state.config.settlement_timeout);
-    if let Err(error) = inbox.complete(&claim.message_id, token).await {
-        tracing::error!(error = %error, "complete already executed webhook failed");
-        return Err(attempt_for_db_error(&error));
+    match inbox.complete(&claim.message_id, token).await {
+        Ok(true) => Ok(false),
+        Ok(false) => Err(lost_inbox(&claim.message_id, "complete_existing")),
+        Err(error) => {
+            tracing::error!(error = %error, "complete already executed webhook failed");
+            Err(attempt_for_db_error(&error))
+        }
     }
-    Ok(false)
 }
 
 async fn defer_for_claimed_command<B: Send + Sync, I: Send + Sync>(
@@ -272,14 +270,17 @@ async fn defer_for_claimed_command<B: Send + Sync, I: Send + Sync>(
             tracing::error!(error = %error, "defer webhook behind active command claim failed");
             attempt_for_db_error(&error)
         })?;
-    if outcome == InboxReleaseOutcome::Abandoned {
-        tracing::error!(
-            message_token = %privacylog::pseudonym(&claim.message_id),
-            "webhook exhausted retries behind active command claim"
-        );
-        return Err(AttemptOutcome::Failed);
+    match outcome {
+        InboxReleaseOutcome::Retried => Ok(()),
+        InboxReleaseOutcome::NotOwned => Err(lost_inbox(&claim.message_id, "defer")),
+        InboxReleaseOutcome::Abandoned => {
+            tracing::error!(
+                message_token = %privacylog::pseudonym(&claim.message_id),
+                "webhook exhausted retries behind active command claim"
+            );
+            Err(AttemptOutcome::Failed)
+        }
     }
-    Ok(())
 }
 
 async fn complete_command_and_inbox<B: Send + Sync, I: Send + Sync>(
@@ -292,11 +293,6 @@ async fn complete_command_and_inbox<B: Send + Sync, I: Send + Sync>(
     if !settle_command_completion(state, message_id, token, command_outcome).await {
         return AttemptOutcome::OutcomeUnknown;
     }
-    let inbox = state.repos.inbox_high(state.config.settlement_timeout);
-    if let Err(error) = inbox.complete(message_id, token).await {
-        tracing::error!(error = %error, "complete durable webhook failed");
-        return AttemptOutcome::OutcomeUnknown;
-    }
     if command_outcome == CommandOutcome::OutcomeUnknown {
         state.metrics.inc_command_outcome_unknown(1);
         tracing::error!(
@@ -304,7 +300,15 @@ async fn complete_command_and_inbox<B: Send + Sync, I: Send + Sync>(
             "durable command outcome requires manual review"
         );
     }
-    exec.attempt()
+    let inbox = state.repos.inbox_high(state.config.settlement_timeout);
+    match inbox.complete(message_id, token).await {
+        Ok(true) => exec.attempt(),
+        Ok(false) => lost_inbox(message_id, "complete"),
+        Err(error) => {
+            tracing::error!(error = %error, "complete durable webhook failed");
+            AttemptOutcome::OutcomeUnknown
+        }
+    }
 }
 
 async fn settle_command_completion<B: Send + Sync, I: Send + Sync>(
@@ -338,6 +342,10 @@ struct HeartbeatContext<'a> {
     cancel_command: CancellationToken,
 }
 
+fn ownership_deadline(lease_until: OffsetDateTime, margin: Duration) -> OffsetDateTime {
+    lease_until.saturating_sub(time_duration(margin))
+}
+
 async fn run_heartbeat<B: Send + Sync, I: Send + Sync>(
     state: &Arc<DurableState<B, I>>,
     ctx: HeartbeatContext<'_>,
@@ -345,8 +353,8 @@ async fn run_heartbeat<B: Send + Sync, I: Send + Sync>(
     let mut lease_until = ctx.initial_lease;
     let mut pause = state.config.heartbeat_every;
     loop {
-        let ownership_deadline = lease_until - time_duration(state.config.ownership_safety_margin);
-        let remaining = ownership_deadline - (state.now)();
+        let deadline = ownership_deadline(lease_until, state.config.ownership_safety_margin);
+        let remaining = deadline - (state.now)();
         let Ok(remaining_std) = Duration::try_from(remaining) else {
             cancel_ownership(
                 state,
@@ -374,7 +382,7 @@ async fn run_heartbeat<B: Send + Sync, I: Send + Sync>(
         {
             return;
         }
-        match renew_claim(state, &ctx, ownership_deadline).await {
+        match renew_claim(state, &ctx, deadline).await {
             Renewal::Renewed(until) => {
                 lease_until = until;
                 pause = state.config.heartbeat_every;
@@ -534,21 +542,13 @@ async fn release_inbox_on_error<B: Send + Sync, I: Send + Sync>(
     claim: &InboxClaim,
     token: &str,
     cause: &DurabilityError,
-) {
+) -> AttemptOutcome {
+    tracing::error!(error = %cause, "claim durable webhook command failed");
     let failure = if cause.is_deadline() {
         InboxFailure::CommandClaimContextDeadline
     } else {
         InboxFailure::CommandClaimFailed
     };
-    release_inbox_with_failure(state, claim, token, failure).await;
-}
-
-async fn release_inbox_with_failure<B: Send + Sync, I: Send + Sync>(
-    state: &Arc<DurableState<B, I>>,
-    claim: &InboxClaim,
-    token: &str,
-    failure: InboxFailure,
-) {
     let inbox = state.repos.inbox_high(state.config.settlement_timeout);
     match inbox
         .release(&InboxRelease {
@@ -568,9 +568,11 @@ async fn release_inbox_with_failure<B: Send + Sync, I: Send + Sync>(
                 "durable webhook abandoned after max attempts"
             );
         }
-        Ok(_) => {}
+        Ok(InboxReleaseOutcome::Retried) => {}
+        Ok(InboxReleaseOutcome::NotOwned) => return lost_inbox(&claim.message_id, "release"),
         Err(error) => tracing::error!(error = %error, "release durable webhook failed"),
     }
+    attempt_for_db_error(cause)
 }
 
 fn attempt_for_db_error(error: &DurabilityError) -> AttemptOutcome {

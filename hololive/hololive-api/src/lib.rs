@@ -15,5 +15,6 @@ pub mod officialidentity;
 pub mod readiness;
 pub mod replay_epoch;
 pub mod scheduleposter;
+mod shutdown;
 pub mod templateview;
 pub mod youtube;

@@ -338,8 +338,30 @@ impl Shared {
         today: Date,
         errors: &mut Vec<Failure>,
     ) -> Vec<(&'a Target, PublishedSchedule)> {
+        let targets = &self.config.targets;
+        let channels: Vec<_> = targets
+            .iter()
+            .map(|target| target.channel_id.as_str())
+            .collect();
+        match self.store.published_schedules(&channels, today).await {
+            Ok(schedules) => {
+                return targets
+                    .iter()
+                    .zip(schedules)
+                    .filter_map(|(target, schedule)| Some((target, schedule?)))
+                    .collect();
+            }
+            Err(
+                crate::scheduleposter::Error::Corrupt { .. }
+                | crate::scheduleposter::Error::InvalidWeek,
+            ) if targets.len() > 1 => {}
+            Err(error) => {
+                errors.push(Failure::wrap("load published schedule rows", error));
+                return Vec::new();
+            }
+        }
         let mut schedules = Vec::new();
-        for target in &self.config.targets {
+        for target in targets {
             match self.store.published_rows(&target.channel_id, today).await {
                 Ok(Some(schedule)) => schedules.push((target, schedule)),
                 Ok(None) => {}

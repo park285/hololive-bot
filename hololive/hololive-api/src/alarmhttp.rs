@@ -4,9 +4,10 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hololive_shared::contracts::alarm::subscription::{
-    self, AdvanceMinutes, COUNT_PATH, ClearRoom, Cleared, ENTRIES_PATH, Entry, EntryCount,
-    LiveRooms, ROOM_NAME_PATH, RoomName, RoomSubscription, SUBSCRIBE_PATH, Subscribe, Subscribed,
-    TargetMinutes, UNSUBSCRIBE_PATH, Unsubscribe, Unsubscribed,
+    self, AdvanceMinutes, COUNT_PATH, ClearRoom, Cleared, ENTRIES_PATH, ENTRY_PAGE_PATH, Entry,
+    EntryCount, EntryPage, EntryPageRequest, LiveRooms, ROOM_NAME_PATH, RoomName, RoomSubscription,
+    SUBSCRIBE_PATH, Subscribe, Subscribed, TargetMinutes, UNSUBSCRIBE_PATH, Unsubscribe,
+    Unsubscribed,
 };
 use hololive_shared::contracts::alarm::{
     EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
@@ -56,6 +57,8 @@ pub enum Error {
     Failed { path: String, message: String },
     #[error("alarm-api: {path}: missing {field}")]
     Missing { path: String, field: &'static str },
+    #[error("alarm-api: inconsistent subscription page")]
+    InvalidEntryPage,
     #[error("update alarm advance minutes: {0}")]
     Advance(&'static str),
     #[error("configure alarm service H3 transport")]
@@ -164,13 +167,21 @@ fn status_code(body: &[u8]) -> String {
         .unwrap_or_default()
 }
 
+fn error_path(path: &str) -> String {
+    if subscription::room_view_target(path).is_some() {
+        "/internal/alarm/room/:id/view".to_owned()
+    } else {
+        path.to_owned()
+    }
+}
+
 fn failure<T>(path: &str, envelope: &Envelope<'_, T>) -> Error {
     let message = [envelope.message.trim(), envelope.error.trim()]
         .into_iter()
         .find(|text| !text.is_empty())
         .unwrap_or("provider returned unsuccessful response");
     Error::Failed {
-        path: path.to_owned(),
+        path: error_path(path),
         message: message.to_owned(),
     }
 }
@@ -226,7 +237,7 @@ impl Client {
             .map(serde_json::to_vec)
             .transpose()
             .map_err(|source| Error::Decode {
-                path: path.to_owned(),
+                path: error_path(path),
                 source,
             })?;
         let mut request = Request::builder()
@@ -245,13 +256,13 @@ impl Client {
         tokio::time::timeout(TIMEOUT, self.round_trip(path, request))
             .await
             .map_err(|_| Error::Timeout {
-                path: path.to_owned(),
+                path: error_path(path),
             })?
     }
 
     async fn round_trip(&self, path: &str, request: Request<Full<Bytes>>) -> Result<Bytes, Error> {
         let send = |source| Error::Send {
-            path: path.to_owned(),
+            path: error_path(path),
             source,
         };
         let mut response = self.h3.send(request).await.map_err(send)?;
@@ -259,7 +270,7 @@ impl Client {
         while let Some(chunk) = response.body.next().await.map_err(send)? {
             if body.len() + chunk.len() > BODY_LIMIT {
                 return Err(Error::TooLarge {
-                    path: path.to_owned(),
+                    path: error_path(path),
                 });
             }
             body.extend_from_slice(&chunk);
@@ -269,7 +280,7 @@ impl Client {
             Ok(Bytes::from(body))
         } else {
             Err(Error::Status {
-                path: path.to_owned(),
+                path: error_path(path),
                 status,
                 code: status_code(&body),
             })
@@ -285,7 +296,7 @@ impl Client {
         let raw = self.exchange(method, path, body).await?;
         let envelope: Envelope<'_, T> =
             serde_json::from_slice(&raw).map_err(|source| Error::Decode {
-                path: path.to_owned(),
+                path: error_path(path),
                 source,
             })?;
         if !envelope.success {
@@ -303,7 +314,7 @@ impl Client {
         self.call(Method::POST, path, Some(body))
             .await?
             .ok_or_else(|| Error::Missing {
-                path: path.to_owned(),
+                path: error_path(path),
                 field,
             })
     }
@@ -333,10 +344,11 @@ impl Client {
     }
 
     pub async fn room_view(&self, room_id: &str) -> Result<Vec<RoomSubscription>, Error> {
-        Ok(self
-            .get(&subscription::room_view_path(room_id))
-            .await?
-            .unwrap_or_default())
+        let path = subscription::room_view_path(room_id);
+        self.get(&path).await?.ok_or_else(|| Error::Missing {
+            path: error_path(&path),
+            field: "data",
+        })
     }
 
     pub async fn live_rooms(&self, channel_id: &str) -> Result<Vec<String>, Error> {
@@ -353,7 +365,10 @@ impl Client {
     }
 
     pub async fn entries(&self) -> Result<Vec<Entry>, Error> {
-        Ok(self.get(ENTRIES_PATH).await?.unwrap_or_default())
+        self.get(ENTRIES_PATH).await?.ok_or_else(|| Error::Missing {
+            path: ENTRIES_PATH.to_owned(),
+            field: "data",
+        })
     }
 
     pub async fn count(&self) -> Result<u64, Error> {
@@ -362,6 +377,14 @@ impl Client {
             path: COUNT_PATH.to_owned(),
             field: "count",
         })
+    }
+
+    pub(crate) async fn entry_page(&self, request: &EntryPageRequest) -> Result<EntryPage, Error> {
+        let page: EntryPage = self.post(ENTRY_PAGE_PATH, request, "data").await?;
+        if !page.valid_for(request) {
+            return Err(Error::InvalidEntryPage);
+        }
+        Ok(page)
     }
 
     pub async fn name_room(&self, room_id: &str, room_name: &str) -> Result<(), Error> {

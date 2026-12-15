@@ -1,13 +1,17 @@
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
 use hololive_shared::contracts::alarm::subscription::{
-    Entry, RoomName, RoomSubscription, Subscribe, Unsubscribe,
+    Entry, EntryCursor, EntryPage, EntryPageRequest, MAX_CHANNEL_ID_LENGTH, RoomName,
+    RoomSubscription, Subscribe, Unsubscribe,
 };
-use hololive_shared::contracts::alarm::{AlarmKind, RoomNameError, normalize_room_name};
+use hololive_shared::contracts::alarm::{
+    AlarmKind, MAX_ROOM_ID_LENGTH, RoomNameError, normalize_room_name,
+};
 use hololive_shared::mekparkhost;
-use hololive_shared::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement};
+use hololive_shared::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement, Template};
 
 mod routes;
 #[cfg(test)]
@@ -20,7 +24,19 @@ const UNSUBSCRIBE: Statement =
     Statement::asset(include_str!("subscription/queries/unsubscribe.sql"));
 const CLEAR_ROOM: Statement = Statement::asset(include_str!("subscription/queries/clear_room.sql"));
 const ROOM_VIEW: Statement = Statement::asset(include_str!("subscription/queries/room_view.sql"));
-const ENTRIES: Statement = Statement::asset(include_str!("subscription/queries/entries.sql"));
+const ENTRY_VIEW: Template = Template::asset(include_str!("subscription/queries/entries.sql"));
+static ENTRIES: LazyLock<Statement> = LazyLock::new(|| {
+    ENTRY_VIEW.fill(
+        "/* fragment:room_pairs */",
+        &Template::asset(include_str!("subscription/queries/room_pairs.sql")),
+    )
+});
+static ENTRIES_AFTER: LazyLock<Statement> = LazyLock::new(|| {
+    ENTRY_VIEW.fill(
+        "/* fragment:room_pairs */",
+        &Template::asset(include_str!("subscription/queries/room_pairs_after.sql")),
+    )
+});
 const COUNT: Statement = Statement::asset(include_str!("subscription/queries/count.sql"));
 const NAME_ROOM: Statement = Statement::asset(include_str!("subscription/queries/name_room.sql"));
 const UNNAME_ROOM: Statement =
@@ -28,17 +44,15 @@ const UNNAME_ROOM: Statement =
 const LIVE_ROOMS: Statement = Statement::asset(include_str!("subscription/queries/live_rooms.sql"));
 
 const STORE_DEADLINE: Duration = Duration::from_secs(10);
-const ROOM_ID_CHARS: usize = 100;
-const CHANNEL_ID_CHARS: usize = 64;
 const USER_ID_CHARS: usize = 64;
 const ROOM_NAME_CHARS: usize = 255;
 const USER_NAME_CHARS: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum Invalid {
-    #[error("room_id must be 1 to {ROOM_ID_CHARS} characters")]
+    #[error("room_id must be 1 to {MAX_ROOM_ID_LENGTH} characters")]
     RoomId,
-    #[error("channel_id must be 1 to {CHANNEL_ID_CHARS} characters")]
+    #[error("channel_id must be 1 to {MAX_CHANNEL_ID_LENGTH} characters")]
     ChannelId,
     #[error("host_id is not a subscription host of channel_id")]
     HostId,
@@ -80,11 +94,11 @@ fn required(value: &str, max: usize, invalid: Invalid) -> Result<String, Invalid
 }
 
 pub fn room_id(value: &str) -> Result<String, Invalid> {
-    required(value, ROOM_ID_CHARS, Invalid::RoomId)
+    required(value, MAX_ROOM_ID_LENGTH, Invalid::RoomId)
 }
 
 pub fn channel_id(value: &str) -> Result<String, Invalid> {
-    required(value, CHANNEL_ID_CHARS, Invalid::ChannelId)
+    required(value, MAX_CHANNEL_ID_LENGTH, Invalid::ChannelId)
 }
 
 fn kinds(requested: &[AlarmKind]) -> Result<Vec<&'static str>, Invalid> {
@@ -284,7 +298,23 @@ impl Store {
     }
 
     pub async fn entries(&self) -> Result<Vec<Entry>, StoreError> {
-        let rows = self.lease().await?.query(&ENTRIES, &[]).await?;
+        self.entry_rows(None, None).await
+    }
+
+    async fn entry_rows(
+        &self,
+        limit: Option<i64>,
+        after: Option<&EntryCursor>,
+    ) -> Result<Vec<Entry>, StoreError> {
+        let lease = self.lease().await?;
+        let rows = match after {
+            Some(key) => {
+                lease
+                    .query(&ENTRIES_AFTER, &[&limit, &key.room_id, &key.channel_id])
+                    .await?
+            }
+            None => lease.query(&ENTRIES, &[&limit]).await?,
+        };
         rows.iter()
             .map(|row| {
                 Ok(Entry {
@@ -295,6 +325,22 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    async fn entry_page(&self, request: &EntryPageRequest) -> Result<EntryPage, StoreError> {
+        let mut entries = self
+            .entry_rows(Some(i64::from(request.limit) + 1), request.after.as_ref())
+            .await?;
+        let next = if entries.len() > usize::from(request.limit) {
+            entries.pop();
+            entries.last().map(|last| EntryCursor {
+                room_id: last.room_id.clone(),
+                channel_id: last.channel_id.clone(),
+            })
+        } else {
+            None
+        };
+        Ok(EntryPage { entries, next })
     }
 
     pub async fn count(&self) -> Result<u64, StoreError> {

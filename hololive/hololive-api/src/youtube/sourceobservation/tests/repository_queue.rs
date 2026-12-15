@@ -328,6 +328,35 @@ async fn replay_epoch_allows_a_post_epoch_observation() {
 }
 
 #[tokio::test]
+async fn community_observations_for_one_subject_remain_independently_claimable() {
+    let fixture = Fixture::new().await;
+    let proof = community_lease(&fixture).await;
+    let first = fixture
+        .publish(&community_envelope(&proof, &["first"]))
+        .await;
+    let proof = fixture.advance_lease(&proof, MINUTE).await;
+    let second = fixture
+        .publish(&community_envelope(&proof, &["second"]))
+        .await;
+    let repository = fixture.repository();
+    let ready = repository
+        .ready_snapshot(&COMMUNITY, MAX_ATTEMPTS, deadline())
+        .await
+        .expect("snapshot");
+    assert_eq!(ready.depth, 2);
+    let batch = repository
+        .claim_batch(&claim_options(&COMMUNITY), deadline())
+        .await
+        .expect("claim");
+    let ids: Vec<_> = batch
+        .claims
+        .iter()
+        .map(|work| work.observation_id)
+        .collect();
+    assert_eq!(ids, [first, second]);
+}
+
+#[tokio::test]
 async fn ready_snapshot_locked_list_head_does_not_expose_its_follower() {
     let mut content = Content::for_kind(Duration::ZERO, ObservationKind::ShortsList).await;
     let first = content.publish_window(&["first"]).await;

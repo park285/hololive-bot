@@ -40,6 +40,17 @@ impl<'a> Columns<'a> {
         })
     }
 
+    pub(super) fn position(&self, index: usize, len: usize) -> Result<usize, Error> {
+        let raw: i64 = self.get(index)?;
+        usize::try_from(raw)
+            .ok()
+            .filter(|position| *position < len)
+            .ok_or_else(|| Error::Corrupt {
+                what: self.action,
+                value: raw.to_string(),
+            })
+    }
+
     pub(super) fn parsed<T: std::str::FromStr>(&self, index: usize) -> Result<T, Error> {
         let text: String = self.get(index)?;
         text.parse().map_err(|_| Error::Corrupt {

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
@@ -14,8 +15,11 @@ pub const CLEAR_PATH: &str = "/internal/alarm/clear";
 pub const ADVANCE_PATH: &str = "/internal/alarm/settings";
 pub const ROOM_NAME_PATH: &str = "/internal/alarm/room-name";
 pub const ENTRIES_PATH: &str = "/internal/alarm/keys";
+pub const ENTRY_PAGE_PATH: &str = "/internal/alarm/keys/page";
 pub const COUNT_PATH: &str = "/internal/alarm/count";
 pub const BODY_LIMIT: u64 = 4096;
+pub const MAX_CHANNEL_ID_LENGTH: usize = 64;
+pub const MAX_ENTRY_PAGE_SIZE: u16 = 200;
 
 const ROOM_PREFIX: &str = "/internal/alarm/room/";
 const ROOM_VIEW_SUFFIX: &str = "/view";
@@ -147,6 +151,81 @@ pub struct Entry {
     pub room_name: String,
     pub channel_id: String,
     pub member_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntryCursor {
+    pub room_id: String,
+    pub channel_id: String,
+}
+
+impl EntryCursor {
+    fn valid(&self) -> bool {
+        valid_key(&self.room_id, &self.channel_id)
+    }
+
+    fn matches(&self, entry: &Entry) -> bool {
+        self.room_id == entry.room_id && self.channel_id == entry.channel_id
+    }
+}
+
+fn valid_key(room: &str, channel: &str) -> bool {
+    !room.trim().is_empty()
+        && !room.contains('\0')
+        && room.chars().count() <= super::MAX_ROOM_ID_LENGTH
+        && !channel.trim().is_empty()
+        && !channel.contains('\0')
+        && channel.chars().count() <= MAX_CHANNEL_ID_LENGTH
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntryPageRequest {
+    pub limit: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<EntryCursor>,
+}
+
+impl EntryPageRequest {
+    pub fn valid(&self) -> bool {
+        (1..=MAX_ENTRY_PAGE_SIZE).contains(&self.limit)
+            && self.after.as_ref().is_none_or(EntryCursor::valid)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryPage {
+    pub entries: Vec<Entry>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub next: Option<EntryCursor>,
+}
+
+impl EntryPage {
+    pub fn valid_for(&self, request: &EntryPageRequest) -> bool {
+        let limit = usize::from(request.limit);
+        if !request.valid() || self.entries.len() > limit {
+            return false;
+        }
+        let mut seen = HashSet::with_capacity(self.entries.len() + 1);
+        if let Some(previous) = &request.after {
+            seen.insert((&previous.room_id, &previous.channel_id));
+        }
+        for entry in &self.entries {
+            if !valid_key(&entry.room_id, &entry.channel_id)
+                || !seen.insert((&entry.room_id, &entry.channel_id))
+            {
+                return false;
+            }
+        }
+        self.next.as_ref().is_none_or(|cursor| {
+            self.entries.len() == limit
+                && self
+                    .entries
+                    .last()
+                    .is_some_and(|entry| cursor.matches(entry))
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

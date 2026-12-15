@@ -98,6 +98,7 @@ pub mod handoff;
 pub mod inbox;
 pub mod maintenance;
 pub mod outbox;
+pub mod retry;
 pub mod worker_loop;
 
 type SampleFuture = Pin<Box<dyn Future<Output = Result<QueueValues, DurabilityError>> + Send>>;
@@ -170,6 +171,7 @@ pub struct DurableWakeups {
     pub inbox_poll: Arc<Semaphore>,
     pub outbox_poll: Arc<Semaphore>,
     pub handoff_poll: Arc<Semaphore>,
+    wake_timers: Arc<Semaphore>,
 }
 
 impl DurableWakeups {
@@ -181,6 +183,7 @@ impl DurableWakeups {
             inbox_poll: Arc::new(Semaphore::new(1)),
             outbox_poll: Arc::new(Semaphore::new(1)),
             handoff_poll: Arc::new(Semaphore::new(1)),
+            wake_timers: Arc::new(Semaphore::new(retry::MAX_WAKE_TIMERS)),
         }
     }
 }

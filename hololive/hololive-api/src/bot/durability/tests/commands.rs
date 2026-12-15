@@ -1,7 +1,10 @@
 use std::time::Duration;
 
-use super::fixture::{self, MESSAGE, TOKEN, nonzero};
-use crate::bot::durability::{CommandExecutionStatus, CommandOutcome, Invalid};
+use super::fixture::{self, LEASE, MESSAGE, ManualClock, ROOM, TOKEN, admit_one, message, nonzero};
+use crate::bot::durability::{
+    CommandExecutionRepository, CommandExecutionStatus, CommandOutcome, InboxRepository, Invalid,
+    WebhookClaim,
+};
 
 async fn status(fixture: &fixture::Fixture, message_id: &'static str) -> String {
     fixture
@@ -13,9 +16,33 @@ async fn status(fixture: &fixture::Fixture, message_id: &'static str) -> String 
 }
 
 #[tokio::test]
+async fn an_expired_inbox_token_cannot_start_a_command_even_before_reclaim() {
+    let fixture = fixture::open().await;
+    let clock = ManualClock::starting_now();
+    let store = clock.install(&fixture.store);
+    let inbox = InboxRepository::new(store.clone());
+    let commands = CommandExecutionRepository::new(store);
+    admit_one(&inbox, &message(MESSAGE, ROOM, "key")).await;
+    let claim = inbox
+        .claim(TOKEN, LEASE)
+        .await
+        .expect("claim")
+        .expect("inbox");
+    clock.set(crate::bot::durability::unix_millis(claim.lease_until));
+    assert_eq!(
+        commands
+            .claim_webhook(MESSAGE, TOKEN)
+            .await
+            .expect("command"),
+        WebhookClaim::NotOwned
+    );
+    assert_eq!(commands.state(MESSAGE).await.expect("state"), None);
+}
+
+#[tokio::test]
 async fn only_the_first_claim_for_a_message_wins() {
     let fixture = fixture::open().await;
-    let commands = crate::bot::durability::CommandExecutionRepository::new(fixture.store.clone());
+    let commands = CommandExecutionRepository::new(fixture.store.clone());
     assert!(
         commands
             .claim(MESSAGE, "broadcast_history", TOKEN)
@@ -50,7 +77,7 @@ async fn only_the_first_claim_for_a_message_wins() {
 #[tokio::test]
 async fn complete_is_fenced_and_transitions_once() {
     let fixture = fixture::open().await;
-    let commands = crate::bot::durability::CommandExecutionRepository::new(fixture.store.clone());
+    let commands = CommandExecutionRepository::new(fixture.store.clone());
     assert!(
         commands
             .claim(MESSAGE, "alarm", TOKEN)
@@ -87,7 +114,7 @@ async fn complete_is_fenced_and_transitions_once() {
 #[tokio::test]
 async fn heartbeat_renews_only_the_owner() {
     let fixture = fixture::open().await;
-    let commands = crate::bot::durability::CommandExecutionRepository::new(fixture.store.clone());
+    let commands = CommandExecutionRepository::new(fixture.store.clone());
     assert!(
         commands
             .claim(MESSAGE, "alarm", TOKEN)
@@ -119,7 +146,7 @@ async fn heartbeat_renews_only_the_owner() {
 #[tokio::test]
 async fn a_stale_claim_closes_as_outcome_unknown_and_never_reexecutes() {
     let fixture = fixture::open().await;
-    let commands = crate::bot::durability::CommandExecutionRepository::new(fixture.store.clone());
+    let commands = CommandExecutionRepository::new(fixture.store.clone());
     assert!(
         commands
             .claim("message:m-stale", "alarm", TOKEN)
@@ -162,7 +189,7 @@ async fn a_stale_claim_closes_as_outcome_unknown_and_never_reexecutes() {
 #[tokio::test]
 async fn invalid_command_arguments_are_rejected() {
     let fixture = fixture::open().await;
-    let commands = crate::bot::durability::CommandExecutionRepository::new(fixture.store.clone());
+    let commands = CommandExecutionRepository::new(fixture.store.clone());
     let blank = commands
         .claim("  ", "alarm", TOKEN)
         .await

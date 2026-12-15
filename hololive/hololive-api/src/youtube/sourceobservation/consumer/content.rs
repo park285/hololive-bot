@@ -35,10 +35,11 @@ pub(super) async fn reconcile(
         )
         .await
         .map_err(Error::query("lock content subject"))?;
-    let state = state::load(querier, observation, &evidence).await?;
-    let decision =
-        content::reduce(state.clone(), &evidence, grace).map_err(Error::ContentReduce)?;
-    persist::decision(querier, observation, &state, &decision).await?;
+    let state = state::load(querier, observation.subject_key(), &evidence).await?;
+    let update =
+        content::reduce_observation(state, &evidence, grace).map_err(Error::ContentReduce)?;
+    let decision = update.decision;
+    persist::decision(querier, observation, &update.previous, &decision).await?;
     let premieres = premiere::merge(querier, observation, &evidence).await?;
     Ok(Reconciled {
         notifications_queued: !decision.notifications.is_empty(),

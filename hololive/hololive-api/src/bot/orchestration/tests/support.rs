@@ -25,7 +25,7 @@ use crate::bot::matcher::{Group, Lookup};
 use crate::bot::orchestration::ingress::{RoomAccess, RoomObserver};
 use crate::bot::orchestration::prerender_sources::CelebrationRefresher;
 use crate::bot::orchestration::router::CommandRuntime;
-use crate::bot::orchestration::transport::{ReplyOutboxWriter, RoomChatLookup};
+use crate::bot::orchestration::transport::{NoticeOutboxWriter, ReplyOutboxWriter, RoomChatLookup};
 use crate::bot::render::calendar::CalendarMonth;
 use crate::bot::render::{CalendarError, ScheduleError, ScheduleRequest};
 use crate::bot::thumbnails::{Thumbnail, ThumbnailError};
@@ -79,11 +79,8 @@ pub struct MemoryOutbox {
     pub diverge: Mutex<bool>,
 }
 
-impl ReplyOutboxWriter for Arc<MemoryOutbox> {
-    fn record_reply(
-        &self,
-        entry: &ReplyOutboxEntry,
-    ) -> impl Future<Output = Result<ReplyInsertOutcome, DurabilityError>> + Send {
+impl MemoryOutbox {
+    fn append(&self, entries: &[ReplyOutboxEntry]) -> Result<ReplyInsertOutcome, DurabilityError> {
         if self
             .fail_next
             .lock()
@@ -91,16 +88,34 @@ impl ReplyOutboxWriter for Arc<MemoryOutbox> {
             .take()
             .is_some()
         {
-            return future::ready(Err(DurabilityError::InvalidArgument(Invalid::EmptyPayload)));
+            return Err(DurabilityError::InvalidArgument(Invalid::EmptyPayload));
         }
         if *self.diverge.lock().unwrap_or_else(PoisonError::into_inner) {
-            return future::ready(Ok(ReplyInsertOutcome::PayloadDiverged));
+            return Ok(ReplyInsertOutcome::PayloadDiverged);
         }
         self.entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(entry.clone());
-        future::ready(Ok(ReplyInsertOutcome::Inserted))
+            .extend_from_slice(entries);
+        Ok(ReplyInsertOutcome::Inserted)
+    }
+}
+
+impl ReplyOutboxWriter for Arc<MemoryOutbox> {
+    fn record_reply(
+        &self,
+        entry: &ReplyOutboxEntry,
+    ) -> impl Future<Output = Result<ReplyInsertOutcome, DurabilityError>> + Send {
+        future::ready(self.append(std::slice::from_ref(entry)))
+    }
+}
+
+impl NoticeOutboxWriter for Arc<MemoryOutbox> {
+    fn record_pair(
+        &self,
+        entries: &[ReplyOutboxEntry; 2],
+    ) -> impl Future<Output = Result<[ReplyInsertOutcome; 2], DurabilityError>> + Send {
+        future::ready(self.append(entries).map(|outcome| [outcome; 2]))
     }
 }
 

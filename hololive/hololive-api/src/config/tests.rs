@@ -260,6 +260,20 @@ fn production_accepts_a_postgres_socket_without_tls() {
 type ProfileCase = (&'static str, fn(&mut serde_json::Value));
 
 #[test]
+fn observation_shutdown_allows_two_ten_second_transactions_and_the_drain() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = write_mutated_profile(&dir, |doc| {
+        doc["workers"][WORKER_SOURCE_OBSERVATION]["executor"]["attempt_timeout"]["milliseconds"] =
+            serde_json::json!(10_000);
+    });
+    let env = Env::from_pairs([(
+        "STACK_WORKER_PROFILE_FILE",
+        path.to_string_lossy().into_owned(),
+    )]);
+    load_api_worker_profile(&env).expect("the exact shutdown boundary fits");
+}
+
+#[test]
 fn api_worker_profile_rejects_settings_the_runtime_cannot_use() {
     let dir = tempfile::tempdir().expect("tempdir");
     let cases: [ProfileCase; 4] = [
