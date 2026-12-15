@@ -360,7 +360,6 @@ async fn notice_and_card_keep_one_snapshot_across_a_concurrent_reextraction() {
     let fx = Fixture::new().await;
     let notice = claimed_changed_notice(&fx).await;
     let request = CardRequest {
-        member_id: 0,
         channel_id: SOPHIA.to_owned(),
         on: super::fixture::date("2026-11-10"),
     };
@@ -392,7 +391,6 @@ async fn notice_and_card_keep_one_snapshot_across_a_concurrent_reextraction() {
     assert_eq!(loaded, old);
     assert!(
         loaded
-            .card
             .schedule
             .changes
             .iter()
@@ -414,7 +412,6 @@ async fn settlement_does_not_absorb_a_change_rematched_to_a_new_card_generation(
     let rendered = rendered_notice(&fx, &published).await;
     assert!(
         rendered
-            .card
             .schedule
             .changes
             .iter()
@@ -429,7 +426,7 @@ async fn settlement_does_not_absorb_a_change_rematched_to_a_new_card_generation(
     fx.store
         .settle_notice(
             &published,
-            Settlement::sent(1, true).rendered(&rendered.card.schedule, &rendered.revisions),
+            Settlement::sent(1, true).rendered(&rendered.schedule, &rendered.revisions),
         )
         .await
         .expect("settle rendered card");
@@ -463,7 +460,7 @@ async fn settlement_absorbs_only_changes_applied_on_the_rendered_card() {
     fx.store
         .settle_notice(
             &published,
-            Settlement::sent(1, true).rendered(&rendered.card.schedule, &rendered.revisions),
+            Settlement::sent(1, true).rendered(&rendered.schedule, &rendered.revisions),
         )
         .await
         .expect("settle rendered card");
@@ -525,13 +522,10 @@ async fn assert_new_notice_generation(
         .await
         .expect("fresh load")
         .expect("fresh card");
-    assert_ne!(
-        fresh.card.schedule.extracted_at,
-        old.card.schedule.extracted_at
-    );
+    assert_ne!(fresh.schedule.extracted_at, old.schedule.extracted_at);
     assert_eq!(fresh.changed_posts, Vec::<i64>::new());
-    assert_eq!(fresh.card.schedule.changes, Vec::new());
-    assert_eq!(fresh.card.schedule.rows[0].title_ko, "new generation");
+    assert_eq!(fresh.schedule.changes, Vec::new());
+    assert_eq!(fresh.schedule.rows[0].title_ko, "new generation");
     fx.store
         .settle_notice(notice, Settlement::skipped())
         .await
@@ -555,7 +549,6 @@ async fn wait_for_card_reader(fx: &Fixture, pid: i32) {
 
 async fn rendered_notice(fx: &Fixture, notice: &Notice) -> NoticeCard {
     let request = CardRequest {
-        member_id: 0,
         channel_id: SOPHIA.to_owned(),
         on: super::fixture::date("2026-11-10"),
     };
@@ -579,12 +572,12 @@ async fn settlement_keeps_a_same_generation_change_rematched_after_a_post_extens
     let rendered = rendered_notice(&fx, &published).await;
     rematch_extended_post(&fx).await;
     let current = fx.published("2026-11-10").await;
-    assert_eq!(current.extracted_at, rendered.card.schedule.extracted_at);
+    assert_eq!(current.extracted_at, rendered.schedule.extracted_at);
     assert_eq!(current.slots()[0].row.title_ko, "새 내용");
     fx.store
         .settle_notice(
             &published,
-            Settlement::sent(1, true).rendered(&rendered.card.schedule, &rendered.revisions),
+            Settlement::sent(1, true).rendered(&rendered.schedule, &rendered.revisions),
         )
         .await
         .expect("settle old content");
@@ -640,7 +633,7 @@ async fn settlement_keeps_changes_edited_after_rendering_pending() {
     fx.store
         .settle_notice(
             &published,
-            Settlement::sent(1, true).rendered(&rendered.card.schedule, &rendered.revisions),
+            Settlement::sent(1, true).rendered(&rendered.schedule, &rendered.revisions),
         )
         .await
         .expect("settle old content");

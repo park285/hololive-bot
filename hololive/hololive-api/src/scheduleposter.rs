@@ -14,7 +14,6 @@ mod posts;
 mod review;
 mod rows;
 mod sql;
-mod templates;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -30,10 +29,10 @@ pub use polish::{MAX_MEMO_CHARS, valid_memo};
 pub(crate) use posts::{PostSources, WeeklyPost};
 pub use rows::{MAX_ROWS, validate_rows};
 pub use types::{
-    AutoConfirm, Candidate, Card, CardRequest, Change, ChangeKind, ChangeTarget, CommunityScan,
-    Image, ImageType, Korean, ManualUpload, MatchResult, Matched, Memo, Notice, NoticeCard,
-    NoticeKind, NoticeStatus, OfficialStream, PendingRows, Post, PostAnswer, PostDecision,
-    PostKind, PostStatus, Poster, PosterPost, PosterSchedule, PublishedSchedule, ReviewCandidate,
+    AutoConfirm, Candidate, CardRequest, Change, ChangeKind, ChangeTarget, CommunityScan, Image,
+    ImageType, Korean, ManualUpload, MatchResult, Matched, Memo, Notice, NoticeCard, NoticeKind,
+    NoticeStatus, OfficialStream, PendingRows, Post, PostAnswer, PostDecision, PostKind,
+    PostStatus, Poster, PosterPost, PosterSchedule, PublishedSchedule, ReviewCandidate,
     ReviewRequestReason, ReviewStatus, Reviewer, Row, RowStatus, RowsStatus, Settlement, Slot,
     SlotEdit, SlotKey, Step, Summary, Term, ThumbnailCandidate, Week,
 };

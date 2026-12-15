@@ -29,7 +29,7 @@ use crate::bot::orchestration::transport::{NoticeOutboxWriter, ReplyOutboxWriter
 use crate::bot::render::calendar::CalendarMonth;
 use crate::bot::render::{CalendarError, ScheduleError, ScheduleRequest};
 use crate::bot::thumbnails::{Thumbnail, ThumbnailError};
-use crate::scheduleposter::{self, Card, CardRequest};
+use crate::scheduleposter::{self, CardRequest, PublishedSchedule};
 use crate::{alarmhttp, bot::collabmembers};
 use bytes::Bytes;
 use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
@@ -318,7 +318,7 @@ impl SchedulePosterReader for StubService {
     fn published_member_rows(
         &self,
         _request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
+    ) -> impl Future<Output = Result<Option<PublishedSchedule>, scheduleposter::Error>> + Send {
         future::ready(Ok(None))
     }
 }
@@ -327,16 +327,16 @@ impl ScheduleCardRenderer for StubService {
     fn render_schedule(
         &self,
         _request: ScheduleRequest<'_>,
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
-        future::ready(Ok(Vec::new()))
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
+        future::ready(Ok(Bytes::new()))
     }
 
     fn render_changes(
         &self,
         _request: ScheduleRequest<'_>,
         _post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
-        future::ready(Ok(Vec::new()))
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
+        future::ready(Ok(Bytes::new()))
     }
 }
 

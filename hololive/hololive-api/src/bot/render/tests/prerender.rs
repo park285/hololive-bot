@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hololive_render::schedulecard::Template;
 use hololive_shared::member::{CalendarEntry, Member};
 use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime};
@@ -16,7 +15,7 @@ use crate::bot::render::calendar::{Calendar, CalendarMonth};
 use crate::bot::render::metrics::{Mode, PrerenderKind};
 use crate::bot::render::prerender::{Prerenderer, Sources};
 use crate::bot::render::schedule::Schedule;
-use crate::scheduleposter::Card;
+use crate::scheduleposter::PublishedSchedule;
 
 #[derive(Debug, thiserror::Error)]
 #[error("unavailable")]
@@ -76,13 +75,13 @@ impl Sources for Arc<Stub> {
         &self,
         member: &Member,
         day: Date,
-    ) -> impl Future<Output = Result<Option<Card>, Unavailable>> + Send {
+    ) -> impl Future<Output = Result<Option<PublishedSchedule>, Unavailable>> + Send {
         lock(&self.channels).push(member.channel_id.clone());
         lock(&self.days).push(day);
-        let card = self.posters.get(&member.channel_id).map(|poster| Card {
-            schedule: card_schedule(*poster),
-            template: Template::Classic,
-        });
+        let card = self
+            .posters
+            .get(&member.channel_id)
+            .map(|poster| card_schedule(*poster));
         std::future::ready(Ok(card))
     }
 }
@@ -273,7 +272,7 @@ async fn a_dirty_month_refreshes_only_that_month_and_member_work_is_requeued() {
     assert_eq!(s.stub.take_channels(), Vec::<String>::new());
 
     s.stub.members_fail.store(true, Ordering::SeqCst);
-    s.prerenderer.mark_schedule_member_dirty(1);
+    s.prerenderer.mark_schedule_channel_dirty("UCactive1");
     s.prerenderer.run_once().await;
     assert_eq!(s.stub.take_channels(), Vec::<String>::new());
     s.stub.members_fail.store(false, Ordering::SeqCst);

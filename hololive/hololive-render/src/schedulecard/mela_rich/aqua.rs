@@ -1,8 +1,8 @@
-use super::{Style, WHITE, matoi, shimenawa, sparkles, table, talisman, top_band};
+use super::{Style, WHITE, boxes, matoi, shimenawa, sparkles, table, talisman, top_band};
 use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{hex, rgba};
 use crate::draw::geom::{Rect, deg, pt, rect};
-use crate::schedulecard::mela::{COLORS, boxes, name as mela_name, window};
+use crate::schedulecard::mela::{COLORS, name as mela_name, window};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{checker, seigaiha, wafu_cloud_line};
 use crate::schedulecard::theme::Background;

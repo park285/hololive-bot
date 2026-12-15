@@ -6,7 +6,6 @@ use hololive_shared::panicguard;
 use tokio::time::Instant;
 
 use super::{CalendarError, CalendarKey, Inner, Plan, Rendered};
-use crate::bot::render::cache::Album;
 use crate::bot::render::draw::{Demand, Priority};
 use crate::bot::render::generation::Commit;
 use crate::bot::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
@@ -15,7 +14,7 @@ use crate::bot::render::record;
 
 #[derive(Clone, Debug)]
 pub(in crate::bot::render) struct Done {
-    pub(in crate::bot::render) pages: Album,
+    pub(in crate::bot::render) image: Bytes,
     pub(in crate::bot::render) rendered: bool,
     pub(in crate::bot::render) stored: bool,
 }
@@ -96,26 +95,26 @@ impl Inner {
         demand: &Demand,
     ) -> Result<Done, CalendarError> {
         let cached = if plan.path == Path::Prewarm {
-            self.cache.durable_pages(key)
+            self.cache.durable_image(key)
         } else {
             self.cache.get_quiet(key)
         };
-        if let Some(pages) = cached {
+        if let Some(image) = cached {
             return Ok(Done {
-                pages,
+                image,
                 rendered: false,
                 stored: false,
             });
         }
         let start = self.generations.current(&key.scope);
         if !plan.skip_shared_read
-            && let Some(pages) = self.shared_pages(key, plan.path).await
+            && let Some(image) = self.shared_image(key, plan.path).await
         {
             if !self.generations.is_stale(&key.scope, start) {
-                self.cache.put(key, &pages, start);
+                self.cache.put(key, &image, start);
             }
             return Ok(Done {
-                pages,
+                image,
                 rendered: false,
                 stored: false,
             });
@@ -123,33 +122,33 @@ impl Inner {
         let rendered = self.render_page(key, plan, demand).await?;
         let stored = self.store(key, &rendered, start).await;
         Ok(Done {
-            pages: rendered.pages,
+            image: rendered.image,
             rendered: true,
             stored,
         })
     }
 
-    pub(in crate::bot::render) async fn shared_pages(
+    pub(in crate::bot::render) async fn shared_image(
         &self,
         key: &CalendarKey,
         path: Path,
-    ) -> Option<Album> {
+    ) -> Option<Bytes> {
         if !self.shared.enabled() {
             return None;
         }
-        let pages = self
+        let image = self
             .shared
             .read(&key.album_key())
             .await
             .and_then(|r| record::open(r, &key.record_hash()));
-        let result = if pages.is_some() {
+        let result = if image.is_some() {
             Lookup::Hit
         } else {
             Lookup::Miss
         };
         self.metrics
             .lookup((CacheName::Calendar, Tier::Shared, path, result));
-        pages
+        image
     }
 
     async fn render_page(
@@ -171,7 +170,7 @@ impl Inner {
             fetched.policy
         };
         let page = self.page(key.scope, plan, &fetched);
-        let jpeg = self
+        let png = self
             .draw
             .run("calendar-draw", demand, move |draw| draw.draw(&page))
             .await
@@ -181,19 +180,19 @@ impl Inner {
             })?
             .map_err(|e| CalendarError::Draw(Arc::new(e)))?;
         Ok(Rendered {
-            pages: vec![Bytes::from(jpeg)],
+            image: Bytes::from(png.into_boxed_slice()),
             policy,
         })
     }
 
     async fn store(&self, key: &CalendarKey, rendered: &Rendered, start: u64) -> bool {
         let policy = rendered.policy;
-        if record::encoded_size(&rendered.pages).is_none() || (!policy.memory && !policy.disk) {
+        if record::encoded_size(&rendered.image).is_none() || (!policy.memory && !policy.disk) {
             return false;
         }
         let shared_key = key.album_key();
         let encoded = (policy.disk && self.shared.enabled())
-            .then(|| record::encode(&key.record_hash(), &rendered.pages))
+            .then(|| record::encode(&key.record_hash(), &rendered.image))
             .flatten();
         let commit = Commit {
             scope: &key.scope,
@@ -205,9 +204,9 @@ impl Inner {
             .generations
             .commit(commit, || async {
                 if policy.memory && policy.disk {
-                    self.cache.put(key, &rendered.pages, start);
+                    self.cache.put(key, &rendered.image, start);
                 } else if policy.memory {
-                    self.cache.put_memory_only(key, &rendered.pages, start);
+                    self.cache.put_memory_only(key, &rendered.image, start);
                 }
                 if let Some(encoded) = &encoded {
                     self.shared.write(&shared_key, encoded).await;

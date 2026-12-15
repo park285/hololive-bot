@@ -108,6 +108,21 @@ async fn api_key_and_not_found_replies_match_the_go_router() {
 }
 
 #[tokio::test]
+async fn retired_schedule_card_template_is_not_routed_or_redirected() {
+    let harness = Harness::new().await;
+    for path in [
+        "/api/holo/members/12/schedule-card-template",
+        "/api/holo/members/12/schedule-card-template/",
+    ] {
+        for method in ["GET", "PATCH"] {
+            let (code, _) = status(&harness, method, path, Some(KEY)).await;
+            assert_eq!(code, 404, "{method} {path}");
+        }
+    }
+    harness.stop().await;
+}
+
+#[tokio::test]
 async fn percent_encoded_segments_match_after_decoding() {
     let harness = Harness::new().await;
     let answer = harness.get("/api/holo/%6Dembers").await;

@@ -45,22 +45,21 @@ const P: &Pal = &COLORS;
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
     let b = board_box(c);
+    let holder = Rect::new(28.0, 36.0, 336.0, h - 72.0);
+    let card = holder_card(holder);
+    let photo = photo_box(card, true);
     bg.paint(c, |c| {
         c.fill(&rect(0.0, 0.0, w, h), hex(0x24252C));
         let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
         c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), P.cobalt);
         let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
         c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), P.orange);
-        if c.tall() {
-            board(c, b);
-        }
-    });
-    if !c.tall() {
-        side(c, v, h);
+        side(c, holder, card, photo);
         board(c, b);
-    }
+    });
+    portrait(c, photo, v.photo);
     header(c, b, v);
-    cells(c, grid(c, b), &v.days);
+    cells(c, grid(b), &v.days);
     let fy = b.bottom() - 23.0;
     for i in 0..16u8 {
         let x = b.x + 28.0 + f64::from(i) * 12.0;
@@ -77,7 +76,8 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     );
 }
 
-fn side(c: &mut Canvas<'_>, v: &View<'_>, h: f64) {
+fn side(c: &mut Canvas<'_>, holder: Rect, card: Rect, photo: Rect) {
+    let h = c.h;
     c.fill(&poly(&[0.0, h, 0.0, h - 114.0, 250.0, h]), P.orange);
     c.fill(&poly(&[0.0, h, 0.0, h - 64.0, 140.0, h]), P.cobalt);
     c.clip(&poly(&[0.0, 0.0, 210.0, 0.0, 0.0, 96.0]), 1.0, |l| {
@@ -89,7 +89,7 @@ fn side(c: &mut Canvas<'_>, v: &View<'_>, h: f64) {
             P.ink,
         );
     });
-    holder(c, Rect::new(28.0, 36.0, 336.0, h - 72.0), v.photo);
+    draw_holder(c, holder, card, photo);
 }
 
 fn board(c: &mut Canvas<'_>, b: Rect) {
@@ -105,33 +105,19 @@ fn board(c: &mut Canvas<'_>, b: Rect) {
 }
 
 fn board_box(c: &Canvas<'_>) -> Rect {
-    if c.tall() {
-        return Rect::new(28.0, 28.0, c.w - 56.0, c.h - 56.0);
-    }
     Rect::new(388.0, 28.0, c.w - 388.0 - 28.0, c.h - 56.0)
 }
 
-const fn head_h(c: &Canvas<'_>) -> f64 {
-    if c.tall() { 250.0 } else { 164.0 }
-}
+const HEADER_HEIGHT: f64 = 164.0;
 
-fn grid(c: &Canvas<'_>, b: Rect) -> Rect {
-    let hh = head_h(c);
+fn grid(b: Rect) -> Rect {
+    let hh = HEADER_HEIGHT;
     Rect::new(b.x + 22.0, b.y + hh, b.w - 44.0, b.h - hh - 44.0)
 }
 
 fn header(c: &mut Canvas<'_>, b: Rect, v: &View<'_>) {
-    let hh = head_h(c);
-    let (mut nx, mut name_max) = (b.x + 30.0, 78.0);
-    if c.tall() {
-        (nx, name_max) = (b.x + 262.0, 104.0);
-        id_card(
-            c,
-            Rect::new(b.x + 28.0, b.y + 34.0, 204.0, 204.0),
-            v.photo,
-            false,
-        );
-    }
+    let hh = HEADER_HEIGHT;
+    let (nx, name_max) = (b.x + 30.0, 78.0);
     let name_w = b.right() - 150.0 - nx;
     let name_t =
         c.f.fit_size(txt(name_max, Face::Impact), &v.name, (name_w, 40.0));
@@ -354,24 +340,16 @@ fn fit(f: &Fonts<'_>, cols: &[&[Day]], wa: (f64, f64), k_top: f64) -> (Plan, boo
 
 const COL_GAP: f64 = 14.0;
 
-fn plan_for(f: &Fonts<'_>, days: &[Day], g: Rect, tk: (bool, f64)) -> Plan {
-    let (tall, k_top) = tk;
-    let (plan, _) = fit_folded(days, |d| {
-        let half = d.len().div_ceil(2);
-        let cols: Vec<&[Day]> = if tall {
-            vec![d]
-        } else {
-            vec![&d[..half], &d[half..]]
-        };
-        let n = float(cols.len());
-        let cw = (g.w - COL_GAP * (n - 1.0)) / n;
-        fit(f, &cols, (cw, g.h), k_top)
-    });
-    plan
-}
-
 fn cells(c: &mut Canvas<'_>, g: Rect, days: &[Day]) {
-    let plan = plan_for(c.f, days, g, (c.tall(), c.k_max()));
+    let (plan, _) = fit_folded(days, |d| {
+        let columns: [&[Day]; 2] = d.split_at(d.len().div_ceil(2)).into();
+        fit(
+            c.f,
+            &columns,
+            ((g.w - COL_GAP) / 2.0, g.h),
+            super::layout::K_MAX,
+        )
+    });
     let first = plan.cells[0].len();
     for (ci, col) in plan.cells.iter().enumerate() {
         let b = Rect::new(
@@ -543,16 +521,28 @@ fn draw_slot(c: &mut Canvas<'_>, at: Pt, sb: &SlotBox, sk: (bool, f64)) {
     sb.tb.draw(c, pt(title_x, top), (P.ink, P.sub));
 }
 
-pub fn id_card(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>, strip: bool) {
+pub fn id_card(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>) {
+    let pb = photo_box(b, false);
+    frame(c, b, pb);
+    portrait(c, pb, photo);
+}
+
+fn frame(c: &mut Canvas<'_>, b: Rect, pb: Rect) {
     let card = b.rrect(18.0);
     c.shadow(&card, drop(0.0, 4.0, 8.0, rgba(0x000000, 0.30)));
     c.fill(&card, hex(0xEDEDEF));
-    let ph = if strip { b.h - 32.0 - 60.0 } else { b.h - 32.0 };
-    let pb = Rect::new(b.x + 16.0, b.y + 16.0, b.w - 32.0, ph);
     c.fill(
         &Rect::new(pb.x - 5.0, pb.y - 5.0, pb.w + 10.0, pb.h + 10.0).rrect(17.0),
         P.orange,
     );
+}
+
+fn photo_box(b: Rect, strip: bool) -> Rect {
+    let ph = if strip { b.h - 32.0 - 60.0 } else { b.h - 32.0 };
+    Rect::new(b.x + 16.0, b.y + 16.0, b.w - 32.0, ph)
+}
+
+fn portrait(c: &mut Canvas<'_>, pb: Rect, photo: Option<&Photo>) {
     match photo {
         None => c.fill(&pb.rrect(12.0), hex(0x3A3B44)),
         Some(photo) => c.photo(photo, &pb.rrect(12.0), (pb, 0.0)),
@@ -567,9 +557,6 @@ pub fn id_card(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>, strip: bool) 
         },
     };
     c.vignette(&pb.rrect(12.0), vg);
-    if strip {
-        barcode(c, pb);
-    }
 }
 
 const BARS: [f64; 37] = [
@@ -596,7 +583,16 @@ fn barcode(c: &mut Canvas<'_>, pb: Rect) {
     }
 }
 
-fn holder(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>) {
+fn holder_card(b: Rect) -> Rect {
+    Rect::new(
+        b.x + 28.0,
+        b.y + 58.0,
+        b.w - 56.0,
+        (b.w - 56.0 - 32.0) * 1.10 + 92.0,
+    )
+}
+
+fn draw_holder(c: &mut Canvas<'_>, b: Rect, card: Rect, photo: Rect) {
     let hd = b.rrect(28.0);
     c.shadow(&hd, drop(0.0, 8.0, 16.0, rgba(0x000000, 0.55)));
     let stops = [stop(0.0, hex(0x25262E)), stop(1.0, hex(0x121318))];
@@ -617,13 +613,8 @@ fn holder(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>) {
         &Rect::new(b.cx() - 36.0, b.y + 26.0, 72.0, 14.0).rrect(7.0),
         hex(0x08090B),
     );
-    let card = Rect::new(
-        b.x + 28.0,
-        b.y + 58.0,
-        b.w - 56.0,
-        (b.w - 56.0 - 32.0) * 1.10 + 92.0,
-    );
-    id_card(c, card, photo, true);
+    frame(c, card, photo);
+    barcode(c, photo);
     let rest = b.bottom() - card.bottom();
     badge(
         c,

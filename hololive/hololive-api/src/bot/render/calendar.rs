@@ -86,7 +86,7 @@ pub(super) struct Plan {
 }
 
 pub(super) struct Rendered {
-    pages: Vec<Bytes>,
+    image: Bytes,
     policy: CachePolicy,
 }
 
@@ -226,17 +226,13 @@ impl Inner {
         for plan in plans {
             let started = Instant::now();
             let key = CalendarKey::new(scope, plan.kind, plan.theme, &plan.entries);
-            if let Some(first) = self
-                .cache
-                .get(&key, Path::Request)
-                .and_then(|p| p.into_iter().next())
-            {
+            if let Some(first) = self.cache.get(&key, Path::Request) {
                 self.record(Path::Request, Outcome::Hit, started);
                 out.push(first);
                 continue;
             }
             let (outcome, _) = self.coalesced(key, plan, started).await?;
-            out.extend(outcome.pages);
+            out.push(outcome.image);
         }
         Ok(out)
     }

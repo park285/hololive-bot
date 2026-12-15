@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use hololive_render::schedulecard::{self, Template};
+use hololive_render::schedulecard;
 use hololive_shared::member::Member;
 
 use super::flight::{At, Job};
-use super::{Design, Inner, Schedule, ScheduleError, ScheduleKey};
+use super::{Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::bot::render::PrewarmError;
 use crate::bot::render::draw::{Demand, Priority};
 use crate::bot::render::metrics::Path;
@@ -16,12 +16,8 @@ impl Schedule {
         &self,
         member: &Member,
         schedule: &PublishedSchedule,
-        template: Template,
     ) -> Result<usize, PrewarmError<ScheduleError>> {
-        let missing = self
-            .inner
-            .missing_variants(member, schedule, template)
-            .await;
+        let missing = self.inner.missing_variants(member, schedule).await;
         if missing.is_empty() {
             return Ok(0);
         }
@@ -34,23 +30,14 @@ impl Inner {
         &self,
         member: &Member,
         schedule: &PublishedSchedule,
-        template: Template,
     ) -> Vec<ScheduleKey> {
-        let mut variants = schedulecard::variants(&member.channel_id, self.format, template);
+        let mut variants = schedulecard::variants(&member.channel_id);
         if variants.is_empty() {
             variants.push("");
         }
         let mut missing = Vec::with_capacity(variants.len());
         for variant in variants {
-            let key = ScheduleKey::new(
-                member,
-                schedule,
-                &Design {
-                    format: self.format,
-                    template,
-                    variant,
-                },
-            );
+            let key = ScheduleKey::new(member, schedule, variant);
             if !self.is_warm(&key, &member.channel_id).await {
                 missing.push(key);
             }
@@ -75,7 +62,7 @@ impl Inner {
             start: self.generations.current(channel),
             path: Path::Prewarm,
         };
-        self.shared_pages(key, &at).await.is_some()
+        self.shared_image(key, &at).await.is_some()
     }
 
     async fn prewarm_variants(
@@ -100,7 +87,7 @@ impl Inner {
                 prefetched: Some(Arc::clone(&fetched)),
                 priority: Priority::Prewarm,
             };
-            match self.flight(job, None).await {
+            match self.flight(job).await {
                 Ok((_, true)) => warmed += 1,
                 Ok((_, false)) => {}
                 Err(error) if error.is_budget() => return Ok(warmed),

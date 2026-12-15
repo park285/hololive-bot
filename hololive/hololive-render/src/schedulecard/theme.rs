@@ -3,9 +3,8 @@ use std::sync::Arc;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::sieve::Limits;
 
-use super::Format;
 use super::prepare::View;
-use crate::draw::canvas::Canvas;
+use crate::draw::canvas::{Canvas, Layout};
 use crate::draw::image::Backdrop;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -77,8 +76,8 @@ pub fn theme_for(channel_id: &str) -> Theme {
     poster(channel_id).map_or(Theme::Fallback, |p| p.original)
 }
 
-pub fn poster_variants(channel_id: &str, format: Format) -> Vec<(&'static str, Theme)> {
-    let Some(p) = poster(channel_id).filter(|_| format == Format::Portrait3x4) else {
+pub fn poster_variants(channel_id: &str) -> Vec<(&'static str, Theme)> {
+    let Some(p) = poster(channel_id) else {
         return Vec::new();
     };
     let mut out = vec![(ORIGINAL_VARIANT, p.original)];
@@ -86,13 +85,22 @@ pub fn poster_variants(channel_id: &str, format: Format) -> Vec<(&'static str, T
     out
 }
 
-type BackgroundKey = (Theme, Format);
+impl Theme {
+    pub const fn layout(self) -> Layout {
+        match self {
+            Self::Fallback | Self::Kyoko | Self::Mela | Self::Sopia | Self::Tsuzuri => {
+                Layout::Standard
+            }
+            _ => Layout::Poster,
+        }
+    }
+}
 
-pub struct Backgrounds(ConcurrentSieveCache<BackgroundKey, Arc<Backdrop>>);
+pub struct Backgrounds(ConcurrentSieveCache<Theme, Arc<Backdrop>>);
 
 pub struct Background<'a> {
     cache: &'a Backgrounds,
-    key: BackgroundKey,
+    key: Theme,
 }
 
 impl Background<'_> {
@@ -115,12 +123,12 @@ impl Background<'_> {
 
 impl Backgrounds {
     pub fn new() -> Self {
-        Self(ConcurrentSieveCache::new(Limits::with_bytes(24, 32 << 20)))
+        Self(ConcurrentSieveCache::new(Limits::with_bytes(16, 32 << 20)))
     }
 
-    pub fn paint(&self, key: BackgroundKey, c: &mut Canvas<'_>, v: &View<'_>) {
+    pub fn paint(&self, key: Theme, c: &mut Canvas<'_>, v: &View<'_>) {
         let bg = Background { cache: self, key };
-        match key.0 {
+        match key {
             Theme::Tsuzuri => super::tsuzuri::render(c, v, bg),
             Theme::TsuzuriPostageDiary => super::tsuzuri_rich::diary::render(c, v, bg),
             Theme::TsuzuriAirmailEnvelope => super::tsuzuri_rich::airmail::render(c, v, bg),

@@ -109,8 +109,8 @@ fn envelope_board(c: &mut Canvas<'_>, board: Rect) {
 }
 
 fn stripes(c: &mut Canvas<'_>) {
-    let h = 56.0;
-    let phase = -(c.h % h);
+    let h = f64::from(c.img.rect.dx()) / c.s;
+    let phase = -(c.h % 56.0);
     let square = rect(0.0, 0.0, h, h);
     c.fill(&square, hex(0xFFFBF6));
     c.clip(&square, 0.94, |l| {

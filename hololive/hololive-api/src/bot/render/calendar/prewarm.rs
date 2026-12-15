@@ -78,11 +78,11 @@ impl Inner {
             return self.shared.keep(&self.cache, &self.generations, kept).await;
         }
         let start = self.generations.current(&key.scope);
-        let Some(pages) = self.shared_pages(key, Path::Prewarm).await else {
+        let Some(image) = self.shared_image(key, Path::Prewarm).await else {
             return false;
         };
         if !self.generations.is_stale(&key.scope, start) {
-            self.cache.put(key, &pages, start);
+            self.cache.put(key, &image, start);
         }
         true
     }

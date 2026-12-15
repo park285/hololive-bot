@@ -394,7 +394,6 @@ async fn prod_bot_constructs_and_accepts_dirty_hooks() {
     );
     harness.bot.trigger_card_prerender();
     harness.bot.mark_schedule_channel_dirty("UC-1");
-    harness.bot.mark_schedule_member_dirty(1);
     harness
         .bot
         .mark_member_profile_dirty(1, &["UC-1".to_owned()]);

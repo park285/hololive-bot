@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::calendar::{Calendar, CalendarMonth};
 use super::metrics::{Metrics, Mode, PrerenderKind};
 use super::schedule::Schedule;
-use crate::scheduleposter::Card;
+use crate::scheduleposter::PublishedSchedule;
 
 pub(super) use dirty::{Dirty, adjacent_months, jst_day};
 
@@ -33,7 +33,7 @@ pub trait Sources: Send + Sync + 'static {
         &self,
         member: &Member,
         day: Date,
-    ) -> impl Future<Output = Result<Option<Card>, Self::Error>> + Send;
+    ) -> impl Future<Output = Result<Option<PublishedSchedule>, Self::Error>> + Send;
 }
 
 pub struct Prerenderer<Src> {
@@ -120,18 +120,6 @@ impl<Src: Sources> Prerenderer<Src> {
             d.schedule_channels.insert(channel_id.to_owned());
         });
         self.schedule.advance_channel_generation(channel_id);
-        self.wake.notify_one();
-    }
-
-    pub fn mark_schedule_member_dirty(&self, member_id: i32) {
-        if member_id <= 0 {
-            self.mark_all_schedule_dirty();
-            return;
-        }
-        self.update(|d| {
-            d.schedule_members.insert(member_id);
-        });
-        self.schedule.advance_all_generations();
         self.wake.notify_one();
     }
 
@@ -325,11 +313,7 @@ impl<Src: Sources> Prerenderer<Src> {
                 return 0;
             }
         };
-        match self
-            .schedule
-            .prewarm(member, &card.schedule, card.template)
-            .await
-        {
+        match self.schedule.prewarm(member, &card).await {
             Ok(warmed) => warmed,
             Err(error) => {
                 tracing::warn!(channel_id = %member.channel_id, warmed = error.warmed, error = %error.source, "Schedule prerender failed");

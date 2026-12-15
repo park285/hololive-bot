@@ -1,6 +1,5 @@
 use super::fixture::{Fixture, SOPHIA, date, row, utc, week};
 use crate::scheduleposter::{CardRequest, ChangeTarget, Error, RowStatus, Term};
-use hololive_render::schedulecard::Template;
 
 fn full_row() -> crate::scheduleposter::Row {
     let mut full = row("2026-11-10", "<노래> & 잡담");
@@ -161,16 +160,8 @@ async fn card_fixture(fx: &Fixture) -> CardRequest {
     fx.confirm_101().await;
     assert!(fx.record(101, "2026-11-09", "잡담").await);
     CardRequest {
-        member_id: fx.member_id().await,
         channel_id: SOPHIA.to_owned(),
         on: date("2026-11-10"),
-    }
-}
-
-const fn other(template: Template) -> Template {
-    match template {
-        Template::Classic => Template::Orbit,
-        Template::Orbit => Template::Classic,
     }
 }
 
@@ -180,29 +171,24 @@ async fn noticed(fx: &Fixture, request: &CardRequest) -> Option<i64> {
         .member_poster_rows(101, request)
         .await
         .expect("notice card");
-    card.map(|card| card.schedule.poster_id)
+    card.map(|card| card.poster_id)
 }
 
-async fn card(fx: &Fixture, request: &CardRequest) -> crate::scheduleposter::Card {
+async fn card(fx: &Fixture, request: &CardRequest) -> crate::scheduleposter::PublishedSchedule {
     let card = fx.store.published_member_rows(request).await.expect("card");
     card.expect("found")
 }
 
 #[tokio::test]
-async fn a_schedule_batch_matches_cards_in_request_order_without_using_templates() {
+async fn a_schedule_batch_matches_cards_in_request_order() {
     let fx = Fixture::new().await;
     let request = card_fixture(&fx).await;
-    let expected = card(&fx, &request).await.schedule;
-    fx.exec(
-        "ALTER TABLE member_schedule_card_templates RENAME TO templates_unavailable",
-        &[],
-    )
-    .await;
+    let expected = card(&fx, &request).await;
     let schedules = fx
         .store
         .published_schedules(&["UC_missing", SOPHIA, "UC_other", SOPHIA], request.on)
         .await
-        .expect("batch independent of template table");
+        .expect("batch");
     assert_eq!(
         schedules,
         [None, Some(expected.clone()), None, Some(expected)]
@@ -273,25 +259,15 @@ async fn batch_winners_match_single_cards_across_weeks_ties_and_missing_rows() {
             })
             .await
             .expect("single card");
-        assert_eq!(schedule, single.map(|value| value.schedule), "{channel}");
+        assert_eq!(schedule, single, "{channel}");
     }
 }
 
 #[tokio::test]
-async fn member_cards_carry_the_member_template() {
+async fn member_cards_match_the_requested_channel_and_week() {
     let fx = Fixture::new().await;
     let request = card_fixture(&fx).await;
-    let current = fx.store.member_card_template(request.member_id).await;
-    let published = card(&fx, &request).await;
-    assert_eq!(
-        (published.schedule.poster_id, Ok(published.template)),
-        (101, current.map_err(|e| e.to_string()))
-    );
-    let anonymous = CardRequest {
-        member_id: 0,
-        ..request.clone()
-    };
-    assert_eq!(card(&fx, &anonymous).await.template, Template::Classic);
+    assert_eq!(card(&fx, &request).await.poster_id, 101);
     assert_eq!(noticed(&fx, &request).await, Some(101));
     let ended = CardRequest {
         on: date("2026-11-16"),
@@ -303,47 +279,6 @@ async fn member_cards_carry_the_member_template() {
         ..request
     };
     assert_eq!(noticed(&fx, &elsewhere).await, None);
-}
-
-#[tokio::test]
-async fn member_template_writes_are_fenced_by_the_expected_template() {
-    let fx = Fixture::new().await;
-    let request = card_fixture(&fx).await;
-    let member = request.member_id;
-    let current = fx
-        .store
-        .member_card_template(member)
-        .await
-        .expect("template");
-    let set = |expected, selected| {
-        fx.store
-            .set_member_card_template(member, expected, selected)
-    };
-    assert!(matches!(
-        set(other(current), current).await,
-        Err(Error::RevisionConflict)
-    ));
-    fx.take_targets();
-    set(current, current).await.expect("unchanged");
-    assert_eq!(fx.take_targets(), []);
-    set(current, other(current)).await.expect("switch");
-    assert_eq!(fx.take_targets(), [ChangeTarget::Member(member)]);
-    let card = fx
-        .store
-        .published_member_rows(&request)
-        .await
-        .expect("card")
-        .expect("found");
-    assert_eq!(card.template, other(current));
-    assert!(matches!(
-        fx.store.member_card_template(-1).await,
-        Err(Error::UnknownMember)
-    ));
-    let unknown = fx
-        .store
-        .set_member_card_template(-1, current, other(current))
-        .await;
-    assert!(matches!(unknown, Err(Error::UnknownMember)));
 }
 
 #[tokio::test]

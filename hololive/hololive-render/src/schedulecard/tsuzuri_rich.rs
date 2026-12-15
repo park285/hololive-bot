@@ -122,6 +122,13 @@ struct Ctx {
 }
 
 fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
+    for (b, days) in super::layout::columns(t, &v.days) {
+        column(c, b, days, st);
+    }
+    footer(c, t, &v.updated, st);
+}
+
+fn column(c: &mut Canvas<'_>, t: Rect, days: &[Day], st: &Style) {
     let rs = row_style(st);
     let time_x = t.x + DATE_W + 22.0;
     let spec = Spec {
@@ -133,7 +140,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
         pad: 11.0,
         cap_h_base: 40.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, c.k_max());
+    let fit = fit_rows(c.f, days, &spec, super::layout::K_MAX);
     let ctx = Ctx {
         k: fit.k,
         bpw: fit.bpw,
@@ -170,7 +177,6 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
             slots(c, (st, &rs), cell, (ctx, y + (rh - cell.content) / 2.0));
         }
     }
-    footer(c, t, &v.updated, st);
 }
 
 fn row_frame(c: &mut Canvas<'_>, st: &Style, b: Rect, d: &Day) {

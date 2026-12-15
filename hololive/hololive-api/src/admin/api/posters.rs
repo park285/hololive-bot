@@ -32,8 +32,7 @@ static DATE: LazyLock<Regex> =
 
 pub(super) const fn body_limit(route: Poster) -> u64 {
     match route {
-        Poster::SetCardTemplate
-        | Poster::Collect
+        Poster::Collect
         | Poster::Revoke
         | Poster::Restore
         | Poster::RequestRows
@@ -42,8 +41,7 @@ pub(super) const fn body_limit(route: Poster) -> u64 {
         | Poster::Reject => CHANGE_BODY_LIMIT,
         Poster::SaveMemo | Poster::PolishRow | Poster::PolishChange => TEXT_BODY_LIMIT,
         Poster::Upload => UPLOAD_BODY_LIMIT,
-        Poster::CardTemplate
-        | Poster::Summary
+        Poster::Summary
         | Poster::Memo
         | Poster::List
         | Poster::Get
@@ -56,9 +54,6 @@ pub(super) const fn body_limit(route: Poster) -> u64 {
 pub(super) async fn handle(api: &Api, route: Poster, call: &Call) -> Reply {
     let store = &api.deps.posters;
     match route {
-        Poster::CardTemplate | Poster::SetCardTemplate => {
-            edits::card_template(store, route, call).await
-        }
         Poster::Collect => edits::collect(api.deps.collect.as_ref(), call),
         Poster::Upload
         | Poster::Memo

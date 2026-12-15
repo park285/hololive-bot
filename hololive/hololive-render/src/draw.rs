@@ -20,19 +20,25 @@ pub mod resample;
 pub mod text;
 pub mod unicode;
 
-use libjpeg_turbo_rs::{JpegError, PixelFormat, Subsampling, compress};
+use png::{BitDepth, ColorType, Compression, Encoder, EncodingError};
 
 use self::image::Image;
 
 pub const MAX_CONCURRENT_RENDERS: usize = 2;
 
-pub fn encode_jpeg(img: &Image, quality: u8) -> Result<Vec<u8>, JpegError> {
-    compress(
-        &img.pix,
-        img.width(),
-        img.height(),
-        PixelFormat::Rgba,
-        quality,
-        Subsampling::S420,
-    )
+pub fn encode_png(img: &Image) -> Result<Vec<u8>, EncodingError> {
+    let mut out = Vec::with_capacity(768 << 10);
+    let mut enc = Encoder::new(
+        &mut out,
+        u32::try_from(img.width()).expect("image width fits PNG"),
+        u32::try_from(img.height()).expect("image height fits PNG"),
+    );
+    enc.set_color(ColorType::Rgba);
+    enc.set_depth(BitDepth::Eight);
+    enc.set_compression(Compression::Fast);
+    enc.set_filter(png::Filter::Paeth);
+    let mut writer = enc.write_header()?;
+    writer.write_image_data(&img.pix)?;
+    writer.finish()?;
+    Ok(out)
 }

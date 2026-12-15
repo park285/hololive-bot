@@ -2,13 +2,11 @@ use super::image::{IRect, Image};
 use super::num::{ceil, floor, index, trunc};
 
 mod bilinear;
-mod half;
 
 #[cfg(test)]
 mod tests;
 
 pub use bilinear::approx_bilinear;
-pub use half::HalfScale;
 
 const SUPPORT: f64 = 2.0;
 
@@ -20,151 +18,12 @@ fn catmull_rom(t: f64) -> f64 {
     }
 }
 
-struct Source {
-    i: usize,
-    j: usize,
-    inv: f64,
-    inv_ffff: f64,
-}
-
-struct Contrib {
-    coord: usize,
-    weight: f64,
-}
-
-struct Distrib {
-    sources: Vec<Source>,
-    contribs: Vec<Contrib>,
-}
-
-fn distrib(dw: i32, sw: i32) -> Distrib {
-    let scale = f64::from(sw) / f64::from(dw);
-    let (half, arg_scale) = if scale > 1.0 {
-        (SUPPORT * scale, 1.0 / scale)
-    } else {
-        (SUPPORT, 1.0)
-    };
-    let mut sources = Vec::with_capacity(index(dw));
-    let mut contribs = Vec::new();
-    for x in 0..dw {
-        let center = (f64::from(x) + 0.5) * scale - 0.5;
-        let i = floor(center - half).max(0);
-        let mut j = ceil(center + half);
-        if j > sw {
-            j = sw.max(i);
-        }
-        let start = contribs.len();
-        let mut total = 0.0;
-        for coord in i..j {
-            let t = ((center - f64::from(coord)) * arg_scale).abs();
-            if t >= SUPPORT {
-                continue;
-            }
-            let weight = catmull_rom(t);
-            if weight == 0.0 {
-                continue;
-            }
-            total += weight;
-            contribs.push(Contrib {
-                coord: index(coord),
-                weight,
-            });
-        }
-        let inv = 1.0 / total;
-        sources.push(Source {
-            i: start,
-            j: contribs.len(),
-            inv,
-            inv_ffff: inv / 65535.0,
-        });
-    }
-    Distrib { sources, contribs }
-}
-
-fn fill_horizontal_row(src: &Image, hz: &Distrib, y: usize, out: &mut [[f64; 4]]) {
-    let row = &src.pix[y * src.stride()..];
-    for (dst, s) in out.iter_mut().zip(&hz.sources) {
-        let mut p = [0.0; 4];
-        for c in &hz.contribs[s.i..s.j] {
-            let o = c.coord * 4;
-            for (k, v) in p.iter_mut().enumerate() {
-                *v += f64::from(u32::from(row[o + k]) * 0x101) * c.weight;
-            }
-        }
-        *dst = p.map(|v| v * s.inv_ffff);
-    }
-}
-
-fn ring_capacity(vt: &Distrib) -> usize {
-    vt.sources
-        .iter()
-        .filter_map(|s| {
-            let span = &vt.contribs[s.i..s.j];
-            Some(span.last()?.coord - span.first()?.coord + 1)
-        })
-        .max()
-        .unwrap_or(1)
-}
-
-fn ftou(f: f64) -> u8 {
-    let i = trunc(65535.0 * f + 0.5).clamp(0, 0xffff);
-    u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
-}
-
-fn store(d: &mut [u8], p: [f64; 4], inv: f64) {
-    let pa = p[3];
-    for (k, c) in d.iter_mut().take(4).enumerate() {
-        *c = ftou(p[k].min(pa) * inv);
-    }
-}
-
 fn accumulate_row(row_acc: &mut [[f64; 4]], ring_row: &[[f64; 4]], weight: f64) {
     for (acc, px) in row_acc.iter_mut().zip(ring_row) {
         acc[0] += px[0] * weight;
         acc[1] += px[1] * weight;
         acc[2] += px[2] * weight;
         acc[3] += px[3] * weight;
-    }
-}
-
-pub fn downscale(src: &Image, dst: &mut Image, scratch: &mut HalfScale) {
-    let (w, h) = (dst.width(), dst.height());
-    if w >= 4 && h >= 4 && src.width() == 2 * w && src.height() == 2 * h {
-        scratch.resize(src, dst);
-        return;
-    }
-    downscale_general(src, dst);
-}
-
-fn downscale_general(src: &Image, dst: &mut Image) {
-    let w = dst.width();
-    let hz = distrib(dst.rect.dx(), src.rect.dx());
-    let vt = distrib(dst.rect.dy(), src.rect.dy());
-    let ring_rows = ring_capacity(&vt);
-    let mut ring = vec![[0.0; 4]; ring_rows * w];
-    let mut row_acc = vec![[0.0; 4]; w];
-    let mut computed_until = 0usize;
-    let dst_stride = dst.stride();
-    for (dy, s) in vt.sources.iter().enumerate() {
-        let span = &vt.contribs[s.i..s.j];
-        if let (Some(first), Some(last)) = (span.first(), span.last()) {
-            computed_until = computed_until.max(first.coord);
-            while computed_until <= last.coord {
-                let slot = computed_until % ring_rows;
-                let out_row = &mut ring[slot * w..(slot + 1) * w];
-                fill_horizontal_row(src, &hz, computed_until, out_row);
-                computed_until += 1;
-            }
-        }
-        row_acc.fill([0.0; 4]);
-        for c in span {
-            let src_slot = (c.coord % ring_rows) * w;
-            accumulate_row(&mut row_acc, &ring[src_slot..src_slot + w], c.weight);
-        }
-        let dst_row = &mut dst.pix[dy * dst_stride..dy * dst_stride + w * 4];
-        for (px_out, p) in dst_row.as_chunks_mut::<4>().0.iter_mut().zip(&row_acc) {
-            store(px_out, *p, s.inv);
-        }
     }
 }
 
@@ -304,19 +163,19 @@ struct RowPlan {
 
 fn transform_row_fast(src: &Image, sy: i32, plan: &ColPlan, out: &mut [[f64; 4]]) {
     let base = src.offset(src.rect.x0, sy);
-    let pix = &src.pix;
+    let row = src.pix[base..base + src.stride()].as_chunks::<4>().0;
     for (dst, col) in out.iter_mut().zip(&plan.cols) {
         if !col.active {
             continue;
         }
+        let weights = &plan.weights[col.w0..col.w1];
+        let first = index(col.x_lo - src.rect.x0);
+        let pixels = &row[first..first + weights.len()];
         let mut p = [0.0; 4];
-        let mut o = base + index(col.x_lo - src.rect.x0) * 4;
-        for &w in &plan.weights[col.w0..col.w1] {
-            p[0] += f64::from(pix[o]) * w;
-            p[1] += f64::from(pix[o + 1]) * w;
-            p[2] += f64::from(pix[o + 2]) * w;
-            p[3] += f64::from(pix[o + 3]) * w;
-            o += 4;
+        for (&w, px) in weights.iter().zip(pixels) {
+            for i in 0..4 {
+                p[i] += f64::from(px[i]) * w;
+            }
         }
         *dst = p;
     }

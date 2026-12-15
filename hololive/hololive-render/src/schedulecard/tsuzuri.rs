@@ -61,19 +61,9 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         page_rings(c, p, |_| {});
     });
     let (vb, tb) = boxes(c);
-    if c.tall() {
-        let y = vb.bottom() + 2.0;
-        c.stroke_butt(
-            &dash(&line(&[vb.x, y, vb.right(), y]), 7.0, 7.0),
-            2.0,
-            p.line,
-        );
-        band(c, p, vb, v);
-    } else {
-        let x = vb.right() + 19.0;
-        c.stroke_butt(&dash(&line(&[x, 62.0, x, h - 62.0]), 7.0, 7.0), 2.0, p.line);
-        column(c, p, vb, v);
-    }
+    let x = vb.right() + 19.0;
+    c.stroke_butt(&dash(&line(&[x, 62.0, x, h - 62.0]), 7.0, 7.0), 2.0, p.line);
+    column(c, p, vb, v);
     table(c, p, tb, v);
 }
 
@@ -107,18 +97,6 @@ pub fn page_rings(c: &mut Canvas<'_>, p: &Pal, extra: impl FnOnce(&mut Canvas<'_
 
 fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h, px) = (c.w, c.h, PAGE_X);
-    if c.tall() {
-        let vb = Rect::new(px + 62.0, 40.0, w - px - 62.0 - 44.0, 296.0);
-        return (
-            vb,
-            Rect::new(
-                vb.x,
-                vb.bottom() + 12.0,
-                vb.w,
-                h - 44.0 - vb.bottom() - 12.0,
-            ),
-        );
-    }
     let vb = Rect::new(px + 58.0, 44.0, 372.0, h - 88.0);
     (
         vb,
@@ -174,32 +152,6 @@ fn column(c: &mut Canvas<'_>, p: &Pal, vb: Rect, v: &View<'_>) {
         ),
         doodle_s,
     );
-}
-
-fn band(c: &mut Canvas<'_>, p: &Pal, vb: Rect, v: &View<'_>) {
-    const SW: f64 = 228.0;
-    stamp(c, p, v.photo, (vb.x + SW / 2.0 + 14.0, vb.cy(), SW));
-    let nx = vb.x + SW + 44.0;
-    let nw = vb.right() - nx - 110.0;
-    name(c, p, v, (pt(nx + nw / 2.0, vb.y + 112.0), nw, 96.0));
-    postmark(
-        c,
-        pt(vb.right() - 52.0, vb.y + 62.0),
-        40.0,
-        rgba(0x8A2D3B, 0.24),
-    );
-    let st = EnvelopeStyle {
-        fill: p.white,
-        ink: hex(0xE08C99),
-        seal: p.red,
-        line_w: 2.2,
-    };
-    draw_envelope(
-        c,
-        pose(vb.right() - 56.0, vb.bottom() - 62.0, 78.0, deg(10.0)),
-        st,
-    );
-    c.fill(&heart(vb.right() - 112.0, vb.bottom() - 110.0, 8.0), p.rose);
 }
 
 pub fn name(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>, at: (Pt, f64, f64)) {
@@ -456,20 +408,20 @@ const fn row_style() -> RowStyle {
 
 const DATE_W: f64 = 104.0;
 
-fn spec(c: &Canvas<'_>, t: Rect) -> TableSpec {
+fn spec(t: Rect) -> TableSpec {
     TableSpec {
         inner_w: t.w - DATE_W - 12.0 - 14.0,
         avail: t.h - 34.0,
         gap: 0.0,
         min_row: 66.0,
         pad: 9.0,
-        k_max: c.k_max(),
+        k_max: super::layout::K_MAX,
     }
 }
 
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec(c, t));
+    let (fit, days) = fit_week(c.f, &v.days, &st, spec(t));
     let time_x = t.x + DATE_W + 12.0;
     let mut y = t.y;
     for (i, d) in days.iter().enumerate() {

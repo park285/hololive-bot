@@ -234,6 +234,13 @@ struct Ctx {
 }
 
 fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
+    for (b, days) in super::layout::columns(t, &v.days) {
+        column(c, b, days, st);
+    }
+    footer(c, st, t, &v.updated);
+}
+
+fn column(c: &mut Canvas<'_>, t: Rect, days: &[Day], st: &Style) {
     let bcx = t.x + BADGE_R + 4.0;
     let sx = bcx + 14.0;
     let time_x = t.x + 2.0 * BADGE_R + 28.0;
@@ -246,7 +253,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
         pad: 12.0,
         cap_h_base: 42.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, c.k_max());
+    let fit = fit_rows(c.f, days, &spec, super::layout::K_MAX);
     if fit.cells.len() >= 2 {
         let y_first = t.y + fit.cells[0].h / 2.0;
         let y_last = t.y + (t.h - 46.0) - fit.cells[fit.cells.len() - 1].h / 2.0;
@@ -280,7 +287,6 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
             slots(c, st, (cell, ctx), (r, y + (rh - cell.content) / 2.0));
         }
     }
-    footer(c, st, t, &v.updated);
 }
 
 fn card_frame(c: &mut Canvas<'_>, st: &Style, r: Rect, d: &Day) {

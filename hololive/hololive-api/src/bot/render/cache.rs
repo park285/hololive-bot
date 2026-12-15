@@ -8,8 +8,6 @@ use cache::sieve::{EvictionReport, InsertOptions, Limits as SieveLimits, SieveCa
 
 use super::metrics::{CacheName, Eviction, Lookup, Metrics, Path, Tier};
 
-pub type Album = Vec<Bytes>;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheStats {
     pub hits: u64,
@@ -36,7 +34,7 @@ impl CacheStats {
 }
 
 struct Slot {
-    pages: Album,
+    image: Bytes,
     generation: u64,
     durable: bool,
 }
@@ -66,14 +64,9 @@ pub(super) struct ImageCache<K> {
 
 struct Put<'a, K> {
     key: &'a K,
-    pages: &'a [Bytes],
-    size: usize,
+    image: &'a Bytes,
     generation: u64,
     durable: bool,
-}
-
-pub(super) fn album_bytes(pages: &[Bytes]) -> usize {
-    pages.iter().map(Bytes::len).sum()
 }
 
 impl<K: Clone + Eq + Hash> ImageCache<K> {
@@ -93,23 +86,19 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         hit
     }
 
-    pub(super) fn has_quiet(&self, key: &K) -> bool {
-        self.cache.contains_key(key)
-    }
-
-    pub(super) fn get(&self, key: &K, path: Path) -> Option<Album> {
-        let found = self.cache.get_with(key, |slot| slot.pages.clone());
+    pub(super) fn get(&self, key: &K, path: Path) -> Option<Bytes> {
+        let found = self.cache.get_with(key, |slot| slot.image.clone());
         self.record_lookup(path, found.is_some());
         found
     }
 
-    pub(super) fn get_quiet(&self, key: &K) -> Option<Album> {
-        self.cache.peek_with(key, |slot| slot.pages.clone())
+    pub(super) fn get_quiet(&self, key: &K) -> Option<Bytes> {
+        self.cache.peek_with(key, |slot| slot.image.clone())
     }
 
-    pub(super) fn durable_pages(&self, key: &K) -> Option<Album> {
+    pub(super) fn durable_image(&self, key: &K) -> Option<Bytes> {
         self.cache
-            .peek_with(key, |slot| slot.durable.then(|| slot.pages.clone()))
+            .peek_with(key, |slot| slot.durable.then(|| slot.image.clone()))
             .flatten()
     }
 
@@ -130,28 +119,26 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         self.metrics.lookup((self.name, Tier::Memory, path, result));
     }
 
-    pub(super) fn put(&self, key: &K, pages: &[Bytes], generation: u64) -> bool {
+    pub(super) fn put(&self, key: &K, image: &Bytes, generation: u64) -> bool {
         self.insert(&Put {
             key,
-            pages,
-            size: album_bytes(pages),
+            image,
             generation,
             durable: true,
         })
     }
 
-    pub(super) fn put_memory_only(&self, key: &K, pages: &[Bytes], generation: u64) -> bool {
+    pub(super) fn put_memory_only(&self, key: &K, image: &Bytes, generation: u64) -> bool {
         self.insert(&Put {
             key,
-            pages,
-            size: album_bytes(pages),
+            image,
             generation,
             durable: false,
         })
     }
 
     fn insert(&self, put: &Put<'_, K>) -> bool {
-        if put.pages.is_empty() || self.limits.entries == 0 {
+        if put.image.is_empty() || self.limits.entries == 0 {
             return false;
         }
         self.cache.with_write(|cache| self.store_locked(cache, put))
@@ -166,22 +153,23 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
             self.metrics.stale_skip(self.name);
             return false;
         }
-        if put.size > self.limits.bytes {
+        if put.image.len() > self.limits.bytes {
             if cache.remove(put.key).is_some() {
                 self.metrics
                     .cache_state(self.name, cache.len(), cache.bytes());
             }
             return false;
         }
-        if put.size == 0 {
-            return false;
-        }
         let slot = Slot {
-            pages: put.pages.to_vec(),
+            image: put.image.clone(),
             generation: put.generation,
             durable: put.durable,
         };
-        let outcome = cache.insert_with(put.key.clone(), slot, InsertOptions::weighted(put.size));
+        let outcome = cache.insert_with(
+            put.key.clone(),
+            slot,
+            InsertOptions::weighted(put.image.len()),
+        );
         self.record_evictions(cache, outcome.evicted);
         outcome.stored
     }

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 
-use super::support::{jpeg, pages};
+use super::support::{image, png};
 use crate::bot::render::cache::{ImageCache, Limits};
 use crate::bot::render::generation::{COMMIT_STRIPES, Commit, Generations, stripe};
 use crate::bot::render::metrics::{CacheName, Lookup, Metrics, Path, Tier};
@@ -26,18 +26,18 @@ fn key(name: &str) -> String {
 #[test]
 fn byte_limit_evicts_least_recently_used_and_rejects_oversized_entries() {
     let (cache, _) = cache(10, 250);
-    assert!(cache.put(&key("a"), &pages(100, b'A'), 1));
-    assert!(cache.put(&key("b"), &pages(100, b'B'), 1));
+    assert!(cache.put(&key("a"), &image(100, b'A'), 1));
+    assert!(cache.put(&key("b"), &image(100, b'B'), 1));
     assert!(cache.has(&key("a"), Path::Request));
-    assert!(cache.put(&key("c"), &pages(100, b'C'), 1));
+    assert!(cache.put(&key("c"), &image(100, b'C'), 1));
     assert!(!cache.has(&key("b"), Path::Request));
     assert!(cache.has(&key("a"), Path::Request) && cache.has(&key("c"), Path::Request));
     oversized_entries_are_rejected(&cache);
 }
 
 fn oversized_entries_are_rejected(cache: &ImageCache<String>) {
-    assert!(!cache.put(&key("x"), &pages(300, b'X'), 1));
-    assert!(!cache.put(&key("a"), &pages(300, b'A'), 2));
+    assert!(!cache.put(&key("x"), &image(300, b'X'), 1));
+    assert!(!cache.put(&key("a"), &image(300, b'A'), 2));
     assert!(!cache.has(&key("a"), Path::Request));
 
     let stats = cache.stats();
@@ -52,19 +52,19 @@ fn oversized_entries_are_rejected(cache: &ImageCache<String>) {
 fn entry_limit_evicts_the_oldest_entry() {
     let (cache, _) = cache(2, 1 << 20);
     for name in ["1", "2", "3"] {
-        assert!(cache.put(&key(name), &pages(16, b'x'), 1));
+        assert!(cache.put(&key(name), &image(16, b'x'), 1));
     }
-    assert!(!cache.has_quiet(&key("1")));
-    assert!(cache.has_quiet(&key("2")) && cache.has_quiet(&key("3")));
+    assert!(cache.get_quiet(&key("1")).is_none());
+    assert!(cache.get_quiet(&key("2")).is_some() && cache.get_quiet(&key("3")).is_some());
     assert_eq!(cache.stats().evictions_count, 1);
 }
 
 #[test]
 fn an_older_generation_never_overwrites_a_newer_entry() {
     let (cache, _) = cache(8, 4096);
-    let fresh = pages(32, b'N');
+    let fresh = image(32, b'N');
     assert!(cache.put(&key("k"), &fresh, 5));
-    assert!(!cache.put(&key("k"), &pages(32, b'O'), 4));
+    assert!(!cache.put(&key("k"), &image(32, b'O'), 4));
     assert_eq!(cache.get_quiet(&key("k")), Some(fresh));
     assert_eq!(cache.stats().stale_skips, 1);
 }
@@ -72,9 +72,9 @@ fn an_older_generation_never_overwrites_a_newer_entry() {
 #[test]
 fn quiet_lookups_do_not_count_hits_or_metrics() {
     let (cache, metrics) = cache(8, 4096);
-    assert!(cache.put(&key("k"), &pages(8, 1), 1));
+    assert!(cache.put(&key("k"), &image(8, 1), 1));
     assert!(cache.get_quiet(&key("k")).is_some());
-    assert!(cache.has_quiet(&key("missing")).eq(&false));
+    assert!(cache.get_quiet(&key("missing")).is_none());
     assert_eq!((cache.stats().hits, cache.stats().misses), (0, 0));
     assert!(cache.get(&key("missing"), Path::Prewarm).is_none());
     let miss = (
@@ -88,13 +88,13 @@ fn quiet_lookups_do_not_count_hits_or_metrics() {
 }
 
 #[test]
-fn has_records_hits_and_misses_and_has_quiet_stays_silent() {
+fn has_records_hits_and_misses_and_get_quiet_stays_silent() {
     let (cache, metrics) = cache(8, 4096);
-    assert!(cache.put(&key("k"), &pages(8, 1), 1));
+    assert!(cache.put(&key("k"), &image(8, 1), 1));
     assert_eq!(
         (
-            cache.has_quiet(&key("k")),
-            cache.has_quiet(&key("missing")),
+            cache.get_quiet(&key("k")).is_some(),
+            cache.get_quiet(&key("missing")).is_some(),
             cache.stats().hits,
             cache.stats().misses,
         ),
@@ -131,15 +131,12 @@ fn has_records_hits_and_misses_and_has_quiet_stays_silent() {
 }
 
 #[test]
-fn returned_pages_cannot_change_the_cached_album() {
+fn slicing_a_returned_image_does_not_change_the_cache() {
     let (cache, _) = cache(8, 4096);
-    assert!(cache.put(&key("k"), &[Bytes::from(jpeg(8, 7))], 1));
+    assert!(cache.put(&key("k"), &Bytes::from(png(8, 7)), 1));
     let mut first = cache.get_quiet(&key("k")).expect("cached");
-    first[0] = Bytes::from_static(b"changed");
-    assert_eq!(
-        cache.get_quiet(&key("k")),
-        Some(vec![Bytes::from(jpeg(8, 7))])
-    );
+    first.truncate(1);
+    assert_eq!(cache.get_quiet(&key("k")), Some(Bytes::from(png(8, 7))));
 }
 
 async fn commit(generations: &Generations<String>, generation: u64, version: i64) -> bool {
@@ -193,8 +190,8 @@ fn commit_stripes_are_deterministic_and_bounded() {
     assert_eq!(COMMIT_STRIPES, 64);
     for key in [
         "",
-        "bot:calendar:album:v9:2026-03:birthday:prism-daylight",
-        "bot:schedule:card:v6:42:3x4:classic:",
+        "bot:calendar:album:v10:2026-03:birthday:prism_daylight",
+        "bot:schedule:card:v8:42:classic:",
     ] {
         let first = stripe(key);
         assert!(first < COMMIT_STRIPES, "{key}");

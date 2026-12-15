@@ -32,25 +32,16 @@ fn calendar_case(renderer: &calendar::Renderer, case: &calendars::Case) {
     measure(
         case.name,
         || renderer.render(&page).expect("calendar"),
-        |jpeg| (1, jpeg.len()),
+        |png| (1, png.len()),
     );
 }
 
 fn card_case(renderer: &schedulecard::Renderer, case: &cards::Case) {
     let card = cards::card(case);
-    let template = if case.name.starts_with("orbit-") {
-        schedulecard::Template::Orbit
-    } else {
-        schedulecard::Template::Classic
-    };
     measure(
         &case.name,
-        || {
-            renderer
-                .render_pages(&card, case.format, template)
-                .expect("card")
-        },
-        |album| (album.len(), album.iter().map(Vec::len).sum()),
+        || renderer.render(&card).expect("card"),
+        |png| (1, png.len()),
     );
 }
 
@@ -61,7 +52,7 @@ fn main() {
         .skip(1)
         .filter(|s| !s.starts_with('-'))
         .collect();
-    println!("case,pages,jpeg_bytes,first_us,median_us");
+    println!("case,pages,png_bytes,first_us,median_us");
     if names.is_empty() {
         for case in &calendars::CASES {
             calendar_case(&calendars, case);

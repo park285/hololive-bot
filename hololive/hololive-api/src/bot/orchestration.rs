@@ -550,10 +550,6 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
         self.prerenderer.mark_schedule_channel_dirty(channel_id);
     }
 
-    pub fn mark_schedule_member_dirty(&self, member_id: i32) {
-        self.prerenderer.mark_schedule_member_dirty(member_id);
-    }
-
     pub fn mark_member_profile_dirty(&self, member_id: i32, channel_ids: &[String]) {
         self.prerenderer
             .mark_member_profile_dirty(member_id, channel_ids);

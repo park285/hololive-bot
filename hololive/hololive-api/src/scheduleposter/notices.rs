@@ -46,31 +46,25 @@ impl Store {
             let card = super::rows::card_rows(
                 &tx,
                 &super::sql::NOTICE_ROWS,
-                &[
-                    &request.channel_id,
-                    &request.on,
-                    &request.member_id,
-                    &hololive_render::schedulecard::Template::Classic.as_str(),
-                    &notice.poster_id,
-                ],
+                &[&request.channel_id, &request.on, &notice.poster_id],
             )
             .await?;
             let Some(card) = card else {
                 return Ok(None);
             };
             if changed_posts.iter().any(|&id| id >= super::WEEKLY_POST_MIN) {
-                let past = super::posts::past_weekly_posts(&card.schedule, notice.claimed_at);
+                let past = super::posts::past_weekly_posts(&card, notice.claimed_at);
                 changed_posts.retain(|id| !past.contains(id));
             }
             let revision = tx
                 .query_one(
                     &super::sql::NOTICE_REVISIONS,
-                    &[&notice.poster_id, &card.schedule.extracted_at],
+                    &[&notice.poster_id, &card.extracted_at],
                 )
                 .await
                 .map_err(db("load notice content revisions"))?;
             Ok(Some(NoticeCard {
-                card,
+                schedule: card,
                 changed_posts,
                 revisions: Columns::new(&revision, "load notice content revisions").get(0)?,
             }))

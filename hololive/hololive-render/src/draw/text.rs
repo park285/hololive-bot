@@ -14,6 +14,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection, charmap
 use super::canvas::{Canvas, OutlineCache};
 use super::color::Rgba;
 use super::geom::{Pt, Shape, pt};
+use super::image::{Alpha, IRect};
 use super::unicode::{is_dash_punctuation, is_symbol};
 use crate::fonts;
 
@@ -188,7 +189,21 @@ const MAX_CACHED_GLYPHS: usize = 4096;
 
 type SharedGlyphCache = ConcurrentSieveCache<(Fallback, Face, char), Arc<Glyph>>;
 
+#[derive(Clone, Eq, PartialEq, Hash)]
+struct LabelKey {
+    face: Face,
+    fallback: Fallback,
+    value: Box<str>,
+    align: Align,
+    position: [u64; 2],
+    size: u64,
+    tracking: u64,
+    scale: u64,
+    clip: IRect,
+}
+
 pub struct FontSet {
+    labels: ConcurrentSieveCache<LabelKey, Arc<Alpha>>,
     faces: Vec<Source>,
     jp: Source,
     mids: [[f64; 8]; 2],
@@ -229,6 +244,7 @@ impl FontSet {
             mids: [[0.0; 8]; 2],
             cache: ConcurrentSieveCache::new(Limits::entries(MAX_CACHED_GLYPHS)),
             outlines: OutlineCache::new(),
+            labels: ConcurrentSieveCache::new(Limits::with_bytes(384, 2 << 20)),
         };
         for fb in [Fallback::ScheduleCard, Fallback::Calendar] {
             for f in FACES {
@@ -475,7 +491,7 @@ impl<'r> Fonts<'r> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Align {
     L,
     C,
@@ -564,8 +580,23 @@ impl Canvas<'_> {
     }
 
     pub fn text(&mut self, l: Label<'_>, col: Rgba) {
-        let s = self.text_shape(l);
-        self.fill(&s, col);
+        let key = LabelKey {
+            face: l.t.face,
+            fallback: self.f.fallback,
+            value: l.s.into(),
+            align: l.al,
+            position: [l.x.to_bits(), l.y.to_bits()],
+            size: l.t.size.to_bits(),
+            tracking: l.t.track.to_bits(),
+            scale: self.s.to_bits(),
+            clip: self.img.rect,
+        };
+        let alpha = self.f.set.labels.get_or_insert_weighted(
+            key,
+            |a| size_of::<LabelKey>() + l.s.len() + size_of::<Alpha>() + a.pix.capacity(),
+            || Arc::new(self.text_mask(&self.text_shape(l))),
+        );
+        self.stamp(&alpha, (0.0, 0.0), col);
     }
 
     pub fn text_mid(&mut self, l: Label<'_>, col: Rgba) {

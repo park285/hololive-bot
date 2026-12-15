@@ -116,12 +116,10 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, p: &Look, bg: Background<'_>) {
         });
     });
     header(c, p, b, v);
-    cells(
-        c,
-        p,
-        Rect::new(b.x + 22.0, b.y + HEAD_H, b.w - 44.0, b.h - HEAD_H - 44.0),
-        &v.days,
-    );
+    let grid = Rect::new(b.x + 22.0, b.y + HEAD_H, b.w - 44.0, b.h - HEAD_H - 44.0);
+    for (b, days) in super::layout::columns(grid, &v.days) {
+        cells(c, p, b, days);
+    }
     footer(c, p, b, &v.updated);
 }
 
@@ -185,7 +183,6 @@ fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
         c,
         Rect::new(hb.x + 17.0, hb.y + 28.0, hb.w - 34.0, hb.h - 45.0),
         v.photo,
-        false,
     );
     badge_mini(c, pt(hb.right() - 10.0, hb.bottom() - 16.0), 0.54);
     let pm = place(hb.x + 16.0, hb.bottom() - 14.0, 0.40, deg(-14.0));
@@ -445,7 +442,7 @@ fn fit(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> ((Layout, f64),
 
 fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
     let hl = has_lang(days);
-    let ((l, k), _) = fit_folded(days, |d| fit(c.f, g, d, (c.k_max(), hl)));
+    let ((l, k), _) = fit_folded(days, |d| fit(c.f, g, d, (super::layout::K_MAX, hl)));
     let wt = |cell: &Cell| float(cell.slots.len().max(1));
     let mut total = CELL_GAP * (float(l.cells.len()) - 1.0);
     let mut weight = 0.0;
