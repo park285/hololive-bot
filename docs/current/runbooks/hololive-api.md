@@ -201,7 +201,10 @@ curl -s --config <(printf 'header "X-API-Key: %s"\n' "$(sudo podman exec hololiv
 
 ### DB pool·YouTube plane DB 슬롯 지표
 
-- `hololive_db_pool_*{pool}`: deadpool-postgres pool 통계를 scrape마다 읽습니다. API는 `bot`·`admin`·`youtube_plane`, alarm-worker는 `alarm_worker`, collector는 `collector` pool을 냅니다. 일회성 CLI(`source-observation-replay-epoch`)는 내지 않습니다. counter는 `acquires_total`, `acquire_duration_seconds_total`, `empty_acquires_total`(idle 연결이 없어 기다린 획득), `empty_acquire_wait_seconds_total`, `canceled_acquires_total`이고, gauge는 `conns{state=acquired|idle|constructing}`, `max_conns`입니다. pool 포화는 `conns{state="acquired"} / max_conns`, 빈 pool 대기는 `rate(…_empty_acquire_wait_seconds_total[5m]) / rate(…_empty_acquires_total[5m])`로 봅니다.
+- `hololive_db_pool_*{pool}`은 API의 `bot`·`admin`·`youtube_plane`, 알람 워커의 `alarm_worker`, 수집기의 `collector`별로 기록합니다. 일회성 CLI인 `source-observation-replay-epoch`는 이 지표를 노출하지 않습니다.
+- `hololive_db_pool_conns{state="acquired"} / ignoring(state) hololive_db_pool_max_conns`로 풀별 사용 비율을 봅니다. `conns`는 수집 순간의 값이므로 `max_over_time`도 수집 사이의 최고치는 놓칠 수 있습니다. 제어용 연결을 예약한 풀은 이 비율이 1보다 낮아도 일반 작업이 기다릴 수 있습니다.
+- `empty_acquires_total`은 획득을 시작할 때 유휴 연결이 없거나 일반 작업의 허가가 소진된 상태에서 **성공한** 횟수입니다. `empty_acquire_wait_seconds_total`은 해당 시도에 걸린 전체 시간입니다. 새 연결을 여는 시간과 풀 앞에서 허가를 기다린 시간도 포함될 수 있습니다. 5분 평균은 `rate(hololive_db_pool_empty_acquire_wait_seconds_total[5m]) / rate(hololive_db_pool_empty_acquires_total[5m])`로 계산하며 분모가 0이면 보고하지 않습니다.
+- `youtube_plane`·`alarm_worker`·`collector`는 제어 작업용으로 한 자리씩 남깁니다. `bot`·`admin`에는 이 예약이 없습니다. 기본 획득 제한 시간인 5초에는 일반 작업이 허가를 기다리는 시간도 포함됩니다. 획득 시간 초과와 호출자 취소는 `canceled_acquires_total`에 함께 집계합니다. [획득 순서](../../../hololive/hololive-shared/src/postgres/pool.rs)와 [일반 작업 대기 테스트](../../../hololive/hololive-shared/src/postgres/tests/pool.rs)를 참고하십시오.
 - `hololive_youtube_plane_db_slot_wait_seconds{operation}`, `hololive_youtube_plane_db_slot_hold_seconds{operation}`: YouTube plane 앱 DB 슬롯(`db_operation_concurrency`)의 대기와 보유 시간입니다. operation은 `probe`, `claim`, `consume`, `retry`, `release`(종료 시 in-flight 반납), `dead_letter`, `live_end`, `projection_refresh`, `retention_source`, `retention_projection`, `queue_snapshot`, `collection_snapshot`입니다. 대기는 획득에 실패한 경우(`acquire DB slot: deadline exceeded`)도 포함하고, 보유는 획득한 작업만 기록합니다. 전용 pool의 최대 연결 수가 슬롯 수보다 커서 슬롯 포화는 `pool="youtube_plane"` 지표에 드러나지 않으므로, 슬롯 고갈은 이 두 지표의 operation별 분포로 진단합니다.
 - 슬롯을 잡는 claim·consume·retry·dead letter·live end·projection refresh·retention은 슬롯 대기와 실행을 합쳐 `transaction_timeout`(기본 10초) 안에 끝나야 합니다. 넘으면 슬롯을 돌려주고 `acquire DB slot: deadline exceeded` 또는 `youtube plane transaction deadline exceeded` 오류를 남기며, 각 loop는 기존 분류대로 오류 로그를 남기고 다음 주기를 계속합니다. 기동 중 첫 projection refresh가 이 시한을 넘으면 YouTube plane 생성이 실패합니다. startup claim probe와 queue·collection 관측 조회는 이 시한을 쓰지 않습니다. 종료는 plane 종료 예산 25초(30초에서 공유 자원 정리 5초를 뺀 값) 안에서 claim 정리와 in-flight 반납에 이 시한을 하나씩 남기므로, 기동 검증은 `transaction_timeout`의 두 배에 worker 정지 5초를 더한 값이 25초를 넘는 프로필(10초 초과)을 거부합니다.
 - `hololive_youtube_plane_consume_total{result}`, `hololive_youtube_plane_retention_errors_total{table}`, `hololive_youtube_plane_retention_deleted_total{table}`는 알려진 라벨 값을 기동 때 0으로 노출하므로, 재시작 뒤 첫 retry·dead letter·retention 실패도 `increase()`에 잡힙니다.
@@ -225,8 +228,19 @@ sudo podman exec holo-postgres psql -U postgres_admin -d hololive -c \
     GROUP BY application_name, usename, state ORDER BY application_name, usename, state;"
 ```
 
-- runtime pool은 `application_name`을 `<PGAPPNAME>/<pool>`로 설정합니다. 예: `hololive-api/bot`, `hololive-api/admin`, `hololive-api/youtube_plane`, `hololive-alarm-worker/alarm_worker`, `collector-a/collector`. 같은 process·usename·`client_addr`인 plane도 이 값으로 구분합니다. `postgres_exporter` 연결은 observability-stack의 exporter DSN이 `application_name`을 주지 않아 이름이 비어 있습니다. plane별 budget의 정의값은 bot/admin 각 max 4, YouTube max 2(합 최대 10)이고, 운영 host 설정은 admin을 3으로 낮춰 실행 값은 bot 4·admin 3·YouTube 2입니다(`hololive_db_pool_max_conns`, 2026-11-13 확인). `hololive_db_pool_conns{pool,state}`는 scrape 시점의 순간값이라 `max_over_time`도 표본 사이의 최고치를 놓칩니다. `hololive_db_pool_empty_acquires_total`은 idle 연결이 없어 기다린 뒤 성공한 획득 수이며, 상한 아래에서 새 연결을 만드는 대기도 포함하고 취소된 획득(`hololive_db_pool_canceled_acquires_total`)은 제외합니다. control 예약 연결을 둔 pool(YouTube plane·alarm-worker·collector, 예약 1; bot은 예약 0)은 일반 작업이 pool 앞에서 `max_conns - reserved_conns` 허가를 먼저 기다립니다. 이 대기가 성공하면 어느 pool 지표에도 남지 않고, acquire timeout(5초)으로 끝나면 호출자 취소와 구분 없이 `canceled_acquires_total`에 더해집니다. 따라서 이 지표만으로 포화 여부를 확정하지 않습니다.
-- 전체 budget은 `scripts/ci/check-postgres-capacity.sh`가 `hololive-api` bot/admin 8 + YouTube plane 2 + `alarm-worker` 8 + collector 4×7=28 + migrator 1 + postgres_exporter 2 + nightly 2 = 51로 셉니다. reserve는 `max_connections=61`에서 superuser 예약 3(`superuser_reserved_connections` PostgreSQL 기본값, policy `@superuser-reserved|3`)을 뺀 비슈퍼유저 슬롯 58 대비 여유이며, 앱 역할(NOSUPERUSER)이 실제로 접속 거부당하는 조건과 같은 기준입니다. 현재 여유는 policy 기본값 기준 7(운영 host 값 기준 8, 배포 helper의 `pg-capacity` 출력)이고 gate 하한은 3입니다. exporter 2는 postgres_exporter 0.20.x가 legacy 연결 1개를 유지한 채 scrape마다 collector 연결 1개를 더 여는 동작에 맞춘 값으로, 1이면 매 scrape가 `too many connections for role`로 끝나 pg_up만 남습니다(2026-10-19~24 실측). 하한 상향과 collector 기본 max 축소는 풀 사용 지표(acquire 대기, 최대 사용 연결)를 확인한 뒤 같은 변경에서 결정합니다. 2026-11-13 측정(15초 scrape)에서 collector의 7일 최대 사용 연결은 a 5·b 6·d 4·c 2이고 30일 최대는 a 7(상한 도달)이어서 상한 축소만으로는 여유를 만들지 않았습니다. `holo-postgres.container`가 `superuser_reserved_connections`를 바꾸면 `scripts/ci/check-postgres-capacity.sh`가 policy pin과 불일치로 거부합니다.
+런타임 풀은 `application_name`에 `<PGAPPNAME>/<pool>`을 기록합니다. 같은 프로세스와 DB 역할을 쓰는 `hololive-api/bot`, `hololive-api/admin`, `hololive-api/youtube_plane`도 이 값으로 구분합니다. 알람 워커는 `hololive-alarm-worker/alarm_worker`, 수집기 a는 `collector-a/collector`입니다. `postgres_exporter`는 연결 문자열에 이름을 지정하지 않으면 빈 값으로 보입니다.
+
+#### 연결 예산 확인
+
+|확인할 값|확인 방법|
+|---|---|
+|저장소 기본값|저장소 루트에서 `bash scripts/ci/check-postgres-capacity.sh`를 실행합니다. [할당 정책](../../../scripts/ci/postgres-capacity-policy.tsv)과 Quadlet 기본값이 일치하는지 확인하고 출력에서 `allocated`와 `reserve`를 읽습니다.|
+|배포 대상의 연결 예산|[배포 전 검사](../../../scripts/deploy/lib/postgres-capacity.sh)가 대상 호스트의 설정을 적용한 뒤 출력한 `[pg-capacity]` 값을 확인합니다. API 세 풀과 알람 워커, 수집기 네 곳, 마이그레이션, `postgres_exporter`와 야간 작업을 포함합니다.|
+|실행 중인 풀별 상한|Prometheus에서 `hololive_db_pool_max_conns`를 호스트·서비스·풀별로 확인합니다. 현재 사용량은 `hololive_db_pool_conns`와 위의 `pg_stat_activity` 조회로 대조합니다.|
+
+일반 연결 여유는 `max_connections`에서 `superuser_reserved_connections`와 총 배정량을 뺀 값입니다. 검사기는 여유가 3개 미만이거나 역할별 한도와 수집기 점검용 예약을 지키지 못하면 배포를 거부합니다. 여러 풀이 공유하는 역할의 상한을 풀마다 더하면 배정량을 과대 계산합니다.
+
+`postgres_exporter` 0.20.x는 기존 연결을 유지하면서 수집 때 연결을 하나 더 엽니다. 역할 한도를 1개로 두면 수집 때마다 `too many connections for role`이 발생했습니다(2026-10-19~24 관측). 풀 상한을 조정할 때는 실제 최대 사용량, 획득 대기와 취소를 함께 확인합니다.
 
 ### Valkey latency / slowlog
 
@@ -401,7 +415,7 @@ bot/admin/YouTube plane을 한 프로세스에 묶었으므로 평균값보다 �
 
 - 런타임: `process_resident_memory_bytes`, `process_cpu_seconds_total` 증가율 — `Metrics` 절 명령 사용
 - 렌더 뒤 RSS: 이미지는 `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072`로 기동합니다. 이 값은 glibc 기본값(128KiB)이며, 명시해야 mmap·trim 기준의 자동 상향이 꺼집니다. 자동 상향이 켜지면 23.7MiB 캔버스를 한 번 해제한 뒤 mmap 기준이 그 크기로, trim 기준이 약 47MiB로 올라 렌더 버퍼가 arena에 남고, RSS가 렌더 묶음마다 올라 300MiB를 넘습니다. 2코어 재현에서 이 값으로 렌더 묶음 6번 뒤 유휴 RSS가 34~35MiB에 머물렀습니다. 컨테이너에서 `GLIBC_TUNABLES`를 덮어쓰지 않습니다.
-- PostgreSQL connection 수 — plane별 pool 합산(정의값 bot/admin 각 4 + YouTube 2 = 10, 운영 실행 값 bot 4·admin 3·YouTube 2 = 9) + alarm-worker(max 8)·collector 4×7=28·migrator 1·exporter 2·nightly 2를 포함한 전체 budget. plane은 `application_name`(`<PGAPPNAME>/<pool>`)으로 구분합니다(`Metrics` 절 참조)
+- PostgreSQL 연결은 [연결 예산 확인](#연결-예산-확인)에 따라 정책 기본값, 배포 대상의 배정량, 실행 중인 풀별 상한과 사용량을 각각 대조합니다.
 - DB pool acquire latency, Valkey command latency(slowlog/--latency), H3 handshake error rate
 - bot webhook p95/p99, admin API p95/p99
 - unit 재시작 빈도(`NRestarts`) — 잦은 재시작은 H3 listener hang/5s 타임아웃을 의심
