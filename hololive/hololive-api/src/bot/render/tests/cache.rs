@@ -206,7 +206,7 @@ fn commit_stripes_are_deterministic_and_bounded() {
 
 #[test]
 fn cache_limits_and_ttls_match_configured_bounds() {
-    assert_eq!(calendar::CACHE_LIMITS, (64, 32 << 20));
+    assert_eq!(calendar::CACHE_LIMITS, (64, 96 << 20));
     assert_eq!(calendar::CACHE_TTL, Duration::from_hours(30 * 24));
     assert_eq!(schedule::CACHE_LIMITS, (128, 64 << 20));
     assert_eq!(schedule::CACHE_TTL, Duration::from_hours(7 * 24));

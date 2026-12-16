@@ -2,6 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
+use cache::concurrent::ConcurrentSieveCache;
+use cache::sieve::{InsertOptions, Limits};
 use hololive_render::Photo;
 use hololive_render::decode::{self, DecodeError, Format, MAX_ENCODED_BYTES};
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
@@ -12,7 +15,8 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
-use super::draw::{Demand, RenderExecutor};
+use super::draw::{Demand, Priority, RenderExecutor};
+use super::metrics::{CacheName, Eviction, Lookup, Metrics, Path, Tier};
 use crate::bot::imagehost;
 use crate::netguard::{self, Options, Policy, Redirects, Resolver};
 
@@ -22,6 +26,8 @@ const FETCH_WORKERS: usize = 4;
 const THUMBNAIL_SIZE: u32 = 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_REDIRECTS: usize = 2;
+const SOURCE_TTL: Duration = Duration::from_hours(24);
+const SOURCE_LIMITS: Limits = Limits::with_ttl(256, SOURCE_TTL).with_max_bytes(32 << 20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CachePolicy {
@@ -73,10 +79,17 @@ pub(super) enum FetchError {
     Offload(#[source] panicguard::Offloaded),
 }
 
+#[derive(Clone)]
+struct Source {
+    data: Bytes,
+    format: Format,
+}
+
 #[derive(Clone, Debug)]
 pub struct Photos {
     client: netguard::Client,
     budget: Duration,
+    sources: Arc<ConcurrentSieveCache<String, Source>>,
 }
 
 enum Slot {
@@ -86,10 +99,11 @@ enum Slot {
 }
 
 impl Photos {
-    pub const fn new(client: netguard::Client) -> Self {
+    pub fn new(client: netguard::Client) -> Self {
         Self {
             client,
             budget: FETCH_BUDGET,
+            sources: Arc::new(ConcurrentSieveCache::new(SOURCE_LIMITS)),
         }
     }
 
@@ -103,11 +117,17 @@ impl Photos {
         netguard::Client::new(avatar_options()).map(Self::new)
     }
 
-    pub(super) fn on(&self, executor: &RenderExecutor, demand: &Demand) -> PhotoLoader {
+    pub(super) fn on(
+        &self,
+        executor: &RenderExecutor,
+        demand: &Demand,
+        metrics: &Arc<Metrics>,
+    ) -> PhotoLoader {
         PhotoLoader {
             photos: self.clone(),
             executor: executor.clone(),
             demand: demand.clone(),
+            metrics: Arc::clone(metrics),
         }
     }
 }
@@ -117,6 +137,7 @@ pub(super) struct PhotoLoader {
     photos: Photos,
     executor: RenderExecutor,
     demand: Demand,
+    metrics: Arc<Metrics>,
 }
 
 impl PhotoLoader {
@@ -164,10 +185,32 @@ impl PhotoLoader {
 
     pub(super) async fn fetch_one(&self, url: &str) -> Result<Photo, FetchError> {
         let target = thumbnail_url(url, THUMBNAIL_SIZE);
+        let cached = self.photos.sources.get_with(&target, Source::clone);
+        let fresh = cached.is_none();
+        self.lookup(if fresh { Lookup::Miss } else { Lookup::Hit });
+        let source = match cached {
+            Some(source) => source,
+            None => self.download(&target).await?,
+        };
+        let encoded = source.clone();
+        let photo = self
+            .executor
+            .run("calendar-photo-decode", &self.demand, move || {
+                decode_photo(&encoded.data, encoded.format)
+            })
+            .await
+            .map_err(FetchError::Offload)??;
+        if fresh {
+            self.remember(target, source);
+        }
+        Ok(photo)
+    }
+
+    async fn download(&self, target: &str) -> Result<Source, FetchError> {
         let mut response = self
             .photos
             .client
-            .get(&target)
+            .get(target)
             .map_err(FetchError::Url)?
             .header(USER_AGENT, KAKAOTALK_ANDROID)
             .send()
@@ -191,12 +234,34 @@ impl PhotoLoader {
             }
             data.extend_from_slice(&chunk);
         }
-        self.executor
-            .run("calendar-photo-decode", &self.demand, move || {
-                decode_photo(&data, format)
-            })
-            .await
-            .map_err(FetchError::Offload)?
+        Ok(Source {
+            data: Bytes::from(data.into_boxed_slice()),
+            format,
+        })
+    }
+
+    fn lookup(&self, result: Lookup) {
+        let path = if self.demand.current() == Priority::Prewarm {
+            Path::Prewarm
+        } else {
+            Path::Request
+        };
+        self.metrics
+            .lookup((CacheName::Photo, Tier::Memory, path, result));
+    }
+
+    fn remember(&self, target: String, source: Source) {
+        let weight = source.data.len();
+        let sources = &self.photos.sources;
+        let outcome = sources.insert_with(target, source, InsertOptions::weighted(weight));
+        for _ in 0..outcome.evicted.by_bytes {
+            self.metrics.eviction(CacheName::Photo, Eviction::Bytes);
+        }
+        for _ in 0..outcome.evicted.by_count {
+            self.metrics.eviction(CacheName::Photo, Eviction::Count);
+        }
+        self.metrics
+            .cache_state(CacheName::Photo, sources.len(), sources.bytes());
     }
 }
 

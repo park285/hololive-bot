@@ -54,7 +54,7 @@ macro_rules! label {
     };
 }
 
-label!(CacheName { Calendar => "calendar", Schedule => "schedule" });
+label!(CacheName { Calendar => "calendar", Schedule => "schedule", Photo => "photo" });
 label!(Tier { Memory => "memory", Shared => "shared" });
 label!(Path { Request => "request", Prewarm => "prewarm" });
 label!(Lookup { Hit => "hit", Miss => "miss" });

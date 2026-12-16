@@ -48,7 +48,7 @@ impl Demand {
         Self(Arc::new(watch::Sender::new(priority)))
     }
 
-    fn current(&self) -> Priority {
+    pub(super) fn current(&self) -> Priority {
         *self.0.borrow()
     }
 }

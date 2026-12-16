@@ -255,7 +255,7 @@ impl Inner {
             .cloned()
             .collect();
         self.photos
-            .on(&self.draw.executor, demand)
+            .on(&self.draw.executor, demand, &self.metrics)
             .fetch(&urls, false)
             .await
     }

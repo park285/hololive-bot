@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use super::{Calendar, CalendarError, CalendarKey, CalendarMonth, Inner, Plan, plan_pages, valid};
 use crate::bot::render::PrewarmError;
 use crate::bot::render::draw::{Demand, Priority};
-use crate::bot::render::metrics::Path;
+use crate::bot::render::metrics::{CacheName, Lookup, Path, Tier};
 use crate::bot::render::shared::Kept;
 
 struct Missing {
@@ -66,25 +66,26 @@ impl Inner {
     }
 
     async fn is_warm(&self, key: &CalendarKey) -> bool {
+        let shared_key = key.album_key();
+        let hash = key.record_hash();
         if self.cache.has(key, Path::Prewarm) {
-            let shared_key = key.album_key();
             let kept = Kept {
                 key,
                 scope: &key.scope,
                 shared_key: &shared_key,
-                hash: &key.record_hash(),
+                hash: &hash,
                 content_version: 0,
             };
             return self.shared.keep(&self.cache, &self.generations, kept).await;
         }
-        let start = self.generations.current(&key.scope);
-        let Some(image) = self.shared_image(key, Path::Prewarm).await else {
+        if !self.shared.enabled() {
             return false;
-        };
-        if !self.generations.is_stale(&key.scope, start) {
-            self.cache.put(key, &image, start);
         }
-        true
+        let held = self.shared.holds(&shared_key, &hash).await;
+        let result = if held { Lookup::Hit } else { Lookup::Miss };
+        self.metrics
+            .lookup((CacheName::Calendar, Tier::Shared, Path::Prewarm, result));
+        held
     }
 
     async fn prewarm_kind(
@@ -98,9 +99,11 @@ impl Inner {
             return Ok(0);
         }
         let (urls, truncated) = super::unique_photo_urls(&first.plan.entries, super::MAX_FETCHES);
-        let loader = self
-            .photos
-            .on(&self.draw.executor, &Demand::new(Priority::Prewarm));
+        let loader = self.photos.on(
+            &self.draw.executor,
+            &Demand::new(Priority::Prewarm),
+            &self.metrics,
+        );
         let fetched = Arc::new(loader.fetch(&urls, truncated).await);
         if !fetched.policy.disk || !fetched.policy.memory {
             return Ok(0);

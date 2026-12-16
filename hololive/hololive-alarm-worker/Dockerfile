@@ -48,7 +48,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     find hololive -type f -exec touch -- {} + && \
     . /usr/local/share/hololive/target.env && \
     cpu="${TARGET_CPU}" && \
-    if [ -z "${cpu}" ]; then case "${CARGO_BUILD_TARGET}" in x86_64-*) cpu=x86-64 ;; *) cpu=generic ;; esac; fi && \
+    if [ -z "${cpu}" ]; then case "${CARGO_BUILD_TARGET}" in x86_64-*) cpu=x86-64 ;; *) cpu=neoverse-n1 ;; esac; fi && \
     extra= && if [ "${REVISION}" = "unknown" ]; then extra=--allow-unknown-revision; fi && \
     sh scripts/build/build-hololive-alarm-worker.sh \
       --output-dir /dist \

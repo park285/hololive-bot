@@ -5,13 +5,18 @@ use std::time::Duration;
 
 use super::support::{PhotoServer, Reply, always, photos, resolving_photos, uncompressed_png};
 use crate::bot::render::draw::{Demand, Priority, RenderExecutor};
+use crate::bot::render::metrics::{CacheName, Lookup, Metrics, Path, Tier};
 use crate::bot::render::photos::{CachePolicy, FetchError, MAX_FETCHES, PhotoLoader, Photos};
 use hololive_render::decode::MAX_ENCODED_BYTES;
 
 const AVATAR: &str = "/avatar=s88-c";
 
 fn loader(photos: &Photos) -> PhotoLoader {
-    photos.on(&RenderExecutor::new(1), &Demand::new(Priority::Request))
+    photos.on(
+        &RenderExecutor::new(1),
+        &Demand::new(Priority::Request),
+        &Arc::new(Metrics::default()),
+    )
 }
 
 #[tokio::test]
@@ -29,6 +34,38 @@ async fn fetch_requests_the_high_resolution_thumbnail() {
         server.traffic.user_agents(),
         [hololive_shared::useragent::KAKAOTALK_ANDROID]
     );
+}
+
+#[tokio::test]
+async fn a_loaded_photo_is_reused_without_another_request() {
+    let server = PhotoServer::start(always(Reply::Png)).await;
+    let photos = server.photos();
+    let metrics = Arc::new(Metrics::default());
+    for _ in 0..2 {
+        let photo = photos
+            .on(
+                &RenderExecutor::new(1),
+                &Demand::new(Priority::Request),
+                &metrics,
+            )
+            .fetch_one(&server.url(AVATAR))
+            .await;
+        assert!(photo.is_ok());
+    }
+    assert_eq!(server.traffic.requests(), 1);
+    let count = |result| metrics.lookups((CacheName::Photo, Tier::Memory, Path::Request, result));
+    assert_eq!((count(Lookup::Miss), count(Lookup::Hit)), (1, 1));
+}
+
+#[tokio::test]
+async fn a_photo_that_fails_to_decode_is_requested_again() {
+    let server = PhotoServer::start(always(Reply::Body("image/png", b"broken".to_vec()))).await;
+    let photos = server.photos();
+    for _ in 0..2 {
+        let photo = loader(&photos).fetch_one(&server.url(AVATAR)).await;
+        assert!(matches!(photo, Err(FetchError::Decode(_))));
+    }
+    assert_eq!(server.traffic.requests(), 2);
 }
 
 #[tokio::test]
