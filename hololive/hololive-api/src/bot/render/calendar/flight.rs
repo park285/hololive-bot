@@ -161,7 +161,7 @@ impl Inner {
             Arc::clone(fetched)
         } else {
             let (urls, truncated) = super::unique_photo_urls(&plan.entries, super::MAX_FETCHES);
-            let loader = self.photos.on(&self.draw.executor, demand);
+            let loader = self.photos.on(&self.draw.executor, demand, &self.metrics);
             Arc::new(loader.fetch(&urls, truncated).await)
         };
         let policy = if plan.global_truncated {

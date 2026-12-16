@@ -231,6 +231,30 @@ async fn prewarm_restores_a_shared_card_that_memory_still_holds() {
 }
 
 #[tokio::test]
+async fn prewarm_checks_cards_beyond_the_memory_budget_without_reloading_them() {
+    let rig = Rig::shared(photos()).await;
+    let fake = FakeSchedule::new(|_, _| Ok(png_page("M")));
+    let renderer = rig.schedule(fake.clone(), 1);
+    let second = Member {
+        channel_id: "UCsecondWithoutPosterVariants".to_owned(),
+        ..schedule_member()
+    };
+    let cards = [
+        (schedule_member(), card_schedule(unique_poster())),
+        (second, card_schedule(unique_poster())),
+    ];
+    for (member, schedule) in &cards {
+        assert_eq!(renderer.prewarm(member, schedule).await.expect("cold"), 1);
+    }
+    let evictions = renderer.cache_stats().evictions_count;
+    for (member, schedule) in &cards {
+        assert_eq!(renderer.prewarm(member, schedule).await.expect("warm"), 0);
+    }
+    assert_eq!(renderer.cache_stats().evictions_count, evictions);
+    assert_eq!(fake.calls(), 2);
+}
+
+#[tokio::test]
 async fn lookups_are_counted_per_path_and_tier() {
     let rig = Rig::shared(photos()).await;
     let renderer = rig.schedule(FakeSchedule::new(|_, _| Ok(png_page("M"))), 16);

@@ -43,6 +43,20 @@ impl SharedCache {
         }
     }
 
+    pub(super) async fn holds(&self, key: &str, hash: &[u8; 32]) -> bool {
+        let Some(store) = &self.store else {
+            return false;
+        };
+        match store.refresh_matching(key, hash, self.ttl).await {
+            Ok(Refresh::Extended) => true,
+            Ok(Refresh::Missing | Refresh::Mismatched) => false,
+            Err(error) => {
+                self.failed("refresh", key, &error);
+                false
+            }
+        }
+    }
+
     pub(super) async fn write(&self, key: &str, value: &[u8]) -> bool {
         let Some(store) = &self.store else {
             return false;

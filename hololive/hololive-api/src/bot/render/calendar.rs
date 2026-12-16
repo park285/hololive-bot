@@ -28,7 +28,7 @@ pub use key::CalendarMonth;
 pub(super) use key::hash_entries;
 pub(super) use key::{CalendarKey, unique_photo_urls};
 
-pub const CACHE_LIMITS: (usize, usize) = (64, 32 << 20);
+pub const CACHE_LIMITS: (usize, usize) = (64, 96 << 20);
 pub const CACHE_TTL: Duration = Duration::from_hours(30 * 24);
 
 #[derive(Clone, Debug, thiserror::Error)]
