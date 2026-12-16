@@ -18,6 +18,8 @@ const STALE_START: &str =
 pub const UNSUPPORTED_ORIGIN: &str = "unsupported Quadlet/systemd override origin";
 const MCS_LEVEL: &str = "[Container]\nSecurityLabelLevel=s0:c900,c901\n";
 const VALKEY_ONLY: &[&str] = &["--valkey-only"];
+const LOCAL_DROPIN: &str = "expected an existing Valkey unit without local drop-ins";
+const VAULT_GATE: &str = "[Unit]\nWants=iris-vault-gate@valkey-cache.service\nAfter=iris-vault-gate@valkey-cache.service\n\n[Service]\nExecCondition=+/bin/sh -c '/usr/bin/systemctl start --no-ask-password iris-vault-gate@valkey-cache.service || exit 255'\n";
 
 const INSTALLED_LIBS: &[&str] = &[
     "admin-bind.sh",
@@ -436,12 +438,9 @@ fn assert_valkey_overrides(e: &SyncEnv<'_>, host: &SyncHost, repo: &Path) {
         host.installed("valkey-cache.container.d/50-mcs-level.conf"),
         MCS_LEVEL,
     );
-    e.rejects(
-        &valkey_only,
-        "local Valkey drop-in",
-        "expected an existing Valkey unit without local drop-ins",
-    );
+    e.rejects(&valkey_only, "local Valkey drop-in", LOCAL_DROPIN);
     remove_all(host.installed("valkey-cache.container.d"));
+    assert_valkey_vault_gate(e, host, repo);
 
     put(
         host.at("etc-systemd-system/valkey-cache.service.d/override.conf"),
@@ -458,6 +457,51 @@ fn assert_valkey_overrides(e: &SyncEnv<'_>, host: &SyncHost, repo: &Path) {
 
     assert_valkey_masks(e, host, repo);
     assert_valkey_neighbours(e, host, repo);
+}
+
+fn assert_valkey_vault_gate(e: &SyncEnv<'_>, host: &SyncHost, repo: &Path) {
+    let valkey_only = host.with(repo, VALKEY_ONLY);
+    let unit = host.installed("valkey-cache.container");
+    let dropins = host.installed("valkey-cache.container.d");
+    let gate = dropins.join("50-iris-vault-gate.conf");
+
+    put(&gate, VAULT_GATE);
+    chmod(&gate, 0o644);
+    append_file(&unit, "\n");
+    e.syncs(&valkey_only, "Vault gate drop-in");
+    assert!(
+        same_file(
+            &unit,
+            repo.join("deploy/quadlet/hololive-bot/valkey-cache.container")
+        ) && read(&gate) == VAULT_GATE,
+        "Valkey unit beside the Vault gate was not published as-is"
+    );
+
+    append_file(&unit, "\n");
+    put(&gate, VAULT_GATE.replace("|| exit 255", "|| true"));
+    e.rejects(&valkey_only, "altered Vault gate drop-in", LOCAL_DROPIN);
+    put(&gate, VAULT_GATE);
+    chmod(&gate, 0o664);
+    e.rejects(&valkey_only, "writable Vault gate drop-in", LOCAL_DROPIN);
+    chmod(&gate, 0o644);
+
+    put(
+        dropins.join("60-start.conf"),
+        "[Service]\nExecStartPre=/bin/true\n",
+    );
+    e.rejects(&valkey_only, "drop-in beside the Vault gate", LOCAL_DROPIN);
+    remove(dropins.join("60-start.conf"));
+
+    let real = e.tmp.join("vault-gate/50-iris-vault-gate.conf");
+    put(&real, VAULT_GATE);
+    chmod(&real, 0o644);
+    remove(&gate);
+    symlink(&real, &gate);
+    e.rejects(&valkey_only, "symlinked Vault gate drop-in", LOCAL_DROPIN);
+    remove_all(&dropins);
+    symlink(e.tmp.join("vault-gate"), &dropins);
+    e.rejects(&valkey_only, "symlinked Vault gate directory", LOCAL_DROPIN);
+    remove(&dropins);
 }
 
 fn assert_valkey_neighbours(e: &SyncEnv<'_>, host: &SyncHost, repo: &Path) {
