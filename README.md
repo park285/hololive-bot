@@ -10,7 +10,7 @@
 
 ## 주간 일정 포스터
 
-`!스케쥴 미코`처럼 멤버 이름으로 이번 주 포스터를 조회합니다. 주간 일정표와 월간 달력은 모두 가로 16:9의 2560×1440 무손실 PNG입니다. 주간 일정표는 멤버별로 Classic 카드 한 장을 그립니다. 쿄코·소피아·메라·츠즈리는 요청마다 직전 디자인을 제외한 시안 중 하나를 선택합니다. `!일정`은 별도의 일정 조회 명령입니다.
+`!스케쥴 미코`처럼 멤버 이름으로 이번 주 포스터를 조회합니다. 주간 일정표와 월간 달력은 모두 세로 3:4의 2880×3840 무손실 PNG입니다. 주간 일정표는 멤버별로 Classic 카드 한 장을 그립니다. 쿄코·소피아·메라·츠즈리는 요청마다 직전 디자인을 제외한 시안 중 하나를 선택합니다. `!일정`은 별도의 일정 조회 명령입니다.
 
 변경 감지가 켜져 있고 두 멤버의 확정 일정표가 게시 중이면, 한쪽 포스터에 적힌 합방을 상대의 `!스케쥴`에도 반영합니다. 참여자나 방송 채널이 명확하고 시작 시각이 정해진 경우에만 빈 시간이나 미정 칸을 채웁니다. 본인이 공지한 다른 방송이나 휴방은 유지합니다. [반영 조건과 철회 방법](docs/current/services/hololive-api.md#주간-일정표-간-합방-연동)을 참고하세요.
 
@@ -114,7 +114,7 @@ RUST_GATE_PACKAGES="hololive-dbtest hololive-api" bash scripts/ci/rust-gate.sh
 
 ```bash
 cargo bench --locked -p hololive-render --bench render
-cargo bench --locked -p hololive-render --bench render -- prism-bday sopia-16x9 overflow-kyoko-16x9
+cargo bench --locked -p hololive-render --bench render -- prism-bday sopia-3x4 overflow-kyoko-3x4
 ```
 
 CSV에는 사례별 페이지 수, PNG 바이트 합계, 첫 호출 시간과 이어지는 5회 측정의 중앙값이 마이크로초 단위로 나옵니다. 같은 프로세스에서 렌더러를 재사용하므로 앞선 사례와 글꼴이나 배경 캐시를 공유할 수 있습니다. 특정 사례를 처음부터 측정할 때는 그 이름만 지정합니다. API 대기열, 네트워크와 완성 이미지 캐시는 측정 범위에서 제외합니다.

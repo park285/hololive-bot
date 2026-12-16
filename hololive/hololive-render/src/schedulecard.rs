@@ -228,7 +228,7 @@ impl Renderer {
         let theme = classic_theme(card)?;
         let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let view = prepare::prepare(card, &|c| fonts.covers(c))?;
-        let mut c = Canvas::card(&fonts, theme.layout());
+        let mut c = Canvas::card(&fonts);
         self.backgrounds.paint(theme, &mut c, &view);
         Ok(c.img)
     }

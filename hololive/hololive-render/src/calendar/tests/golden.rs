@@ -1,7 +1,7 @@
 use super::{cases, renderer};
 use crate::golden::compare;
 
-const DIR: &str = "src/calendar/tests/golden-2560x1440";
+const DIR: &str = "src/calendar/tests/golden-2880x3840";
 
 fn golden(name: &str) {
     let case = cases::find(name);

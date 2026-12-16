@@ -1,14 +1,14 @@
 use super::Theme;
 use super::gfx::{Hatch, fill_all, fill_hatch, stroke_inset_rect};
 use super::layout::{
-    MonthGrid, POSTER_BOARD_H, POSTER_BOARD_W, POSTER_BOARD_X, POSTER_COL_W, POSTER_GRID_X,
-    POSTER_OBI_H, Poster,
+    MonthGrid, POSTER_BOARD_W, POSTER_BOARD_X, POSTER_COL_W, POSTER_GRID_W, POSTER_GRID_X,
+    POSTER_OBI_H, Poster, multi_days,
 };
 use super::model::{Spec, group_by_day};
 use super::palette::{Palette, palette, spot_color};
 use super::poster_cells;
+use super::poster_index::{Colophon, colophon_lines, draw_colophon, roster_rows};
 use super::prism::{ByDay, DOW_KO, WIDTH};
-use super::sidebar::Sidebar;
 use crate::draw::canvas::Canvas;
 use crate::draw::geom::{Rect, mv, rect, xf};
 use crate::draw::num::float;
@@ -35,16 +35,20 @@ impl Sheet<'_, '_> {
     }
 }
 
-pub fn column_x(sh: &Sheet<'_, '_>, col: i32) -> f64 {
-    POSTER_GRID_X + f64::from(col) * sh.lay.col_w
+pub fn column_x(col: i32) -> f64 {
+    POSTER_GRID_X + f64::from(col) * POSTER_COL_W
 }
 
 pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, theme: Theme) {
     let by_day = group_by_day(&spec.entries);
     let p = palette(theme, spec.is_bday);
+    let lines = colophon_lines(&by_day, spec.is_bday);
+    let cal = MonthGrid::new(spec.year, spec.month);
     let lay = Poster::new(
-        MonthGrid::new(spec.year, spec.month),
-        spec.entries.is_empty(),
+        cal,
+        multi_days(&by_day),
+        !spec.entries.is_empty(),
+        lines.len(),
     );
     let sh = Sheet {
         spec,
@@ -53,12 +57,7 @@ pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, theme: Theme) {
         by_day: &by_day,
     };
     fill_all(c, p.outer_canvas);
-    let bd = Rect::new(
-        POSTER_BOARD_X,
-        lay.board_top,
-        POSTER_BOARD_W,
-        POSTER_BOARD_H,
-    );
+    let bd = Rect::new(POSTER_BOARD_X, lay.board_top, POSTER_BOARD_W, lay.board_h());
     c.fill(&bd.shape(), p.board_paper);
     let split_w = POSTER_GRID_X + POSTER_COL_W * 5.0 - POSTER_BOARD_X;
     c.fill(&rect(bd.x, bd.y, split_w, POSTER_OBI_H), p.obi_primary);
@@ -67,36 +66,28 @@ pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, theme: Theme) {
         p.obi_second,
     );
     masthead(c, &sh);
-    let tb = Rect::new(POSTER_GRID_X, lay.grid_top(), lay.grid_w, lay.table_h());
+    let tb = Rect::new(POSTER_GRID_X, lay.grid_top(), POSTER_GRID_W, lay.table_h());
     c.fill(&tb.shape(), p.quiet_cell_bg);
     weekdays(c, &sh);
     base_cells(c, &sh);
     grid_lines(c, &sh);
     if sh.has_entries() {
+        draw_colophon(
+            c,
+            &sh,
+            &Colophon {
+                b: colophon_box(&sh),
+                lines: &lines,
+            },
+        );
         poster_cells::active_cells(c, &sh);
-        sidebar(c, &sh, tb);
+        let cal_h = lay.cal.weeks_f() * lay.row_h;
+        roster_rows(c, &sh, sh.cells_top() + cal_h + lay.extra_idx_h);
     } else {
         empty_banner(c, &sh);
     }
     stroke_inset_rect(c, tb, 1.5, p.strong_line);
     stroke_inset_rect(c, bd, 1.5, p.board_border);
-}
-
-fn sidebar(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, tb: Rect) {
-    let p = sh.p;
-    let side = Sidebar {
-        paper: p.index_bg,
-        rule: p.grid_line,
-        ink: p.ink,
-        sub: p.sub_ink,
-        accent: p.obi_primary,
-        round: false,
-    };
-    side.draw(
-        c,
-        (sh.spec, sh.by_day),
-        Rect::new(tb.right() + 20.0, tb.y, 1564.0 - tb.right() - 20.0, tb.h),
-    );
 }
 
 fn month_number(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, top_y: f64, scale: f64) {
@@ -162,7 +153,7 @@ fn masthead(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
     c.text_mid(left(tt, &title, tx, top_y + 73.0 * scale), p.ink);
     let st = tracked(14.0, Face::XBold, 0.1);
     let sw = (c.f.width(st, &stamp) + 28.0).max(116.0);
-    let rx = 1564.0;
+    let rx = POSTER_GRID_X + POSTER_GRID_W;
     let sb = Rect::new(rx - sw, top_y + 28.0 * scale, sw, 32.0);
     c.fill(&sb.shape(), p.mast_stamp_bg);
     c.text_mid(center(st, &stamp, sb.cx(), sb.cy()), p.mast_stamp_fg);
@@ -191,13 +182,13 @@ fn weekdays(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
     let (p, lay) = (sh.p, sh.lay);
     let top = lay.grid_top();
     for (i, label) in (0..).zip(DOW_KO) {
-        let x = column_x(sh, i);
+        let x = column_x(i);
         let fg = match i {
             0 => p.dow_sun_fg,
             6 => p.dow_sat_fg,
             _ => p.dow_fg,
         };
-        c.fill(&rect(x, top, lay.col_w, lay.dow_h), p.dow_bg);
+        c.fill(&rect(x, top, POSTER_COL_W, lay.dow_h), p.dow_bg);
         let t = tracked(14.0, Face::XBold, 0.5);
         c.text_mid(left(t, label, x + 12.0, top + lay.dow_h / 2.0 - 0.5), fg);
     }
@@ -210,7 +201,11 @@ fn base_cells(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
         let ry = sh.cells_top() + f64::from(wk) * lay.row_h;
         for col in 0..7 {
             let day = cal.day_at(wk, col);
-            let cb = Rect::new(column_x(sh, col), ry, lay.col_w, lay.row_h);
+            let cb = Rect::new(column_x(col), ry, POSTER_COL_W, lay.row_h);
+            let merged = day > cal.days && wk == cal.weeks - 1 && cal.trailing >= 3;
+            if merged && sh.has_entries() {
+                continue;
+            }
             if day < 1 || day > cal.days {
                 let hatch = Hatch {
                     base: p.hatch_base,
@@ -245,23 +240,33 @@ fn grid_lines(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
     let (p, lay) = (sh.p, sh.lay);
     let (top, cal) = (lay.grid_top(), lay.cal);
     c.fill(
-        &rect(POSTER_GRID_X, top + lay.dow_h - 1.5, lay.grid_w, 1.5),
+        &rect(POSTER_GRID_X, top + lay.dow_h - 1.5, POSTER_GRID_W, 1.5),
         p.dow_rule,
     );
     let bar_y = top + lay.dow_h - 3.0;
     c.fill(
-        &rect(POSTER_GRID_X + 1.0, bar_y, lay.col_w - 1.0, 3.0),
+        &rect(POSTER_GRID_X + 1.0, bar_y, POSTER_COL_W - 1.0, 3.0),
         p.dow_sun_bar,
     );
-    let sat_x = POSTER_GRID_X + 6.0 * lay.col_w + 1.0;
-    c.fill(&rect(sat_x, bar_y, lay.col_w - 2.0, 3.0), p.dow_sat_bar);
+    let sat_x = POSTER_GRID_X + 6.0 * POSTER_COL_W + 1.0;
+    c.fill(&rect(sat_x, bar_y, POSTER_COL_W - 2.0, 3.0), p.dow_sat_bar);
     for wk in 1..cal.weeks {
         let y = (sh.cells_top() + f64::from(wk) * lay.row_h).round();
-        c.fill(&rect(POSTER_GRID_X, y, lay.grid_w, 1.0), p.grid_line);
+        c.fill(&rect(POSTER_GRID_X, y, POSTER_GRID_W, 1.0), p.grid_line);
     }
+    let merge_start = if cal.trailing >= 3 && sh.has_entries() {
+        7 - cal.trailing
+    } else {
+        7
+    };
     for col in 1..7 {
-        let x = column_x(sh, col).round();
-        let h = lay.table_h();
+        let x = column_x(col).round();
+        let weeks = if col > merge_start {
+            cal.weeks - 1
+        } else {
+            cal.weeks
+        };
+        let h = lay.dow_h + f64::from(weeks) * lay.row_h;
         c.fill(&rect(x, top, 1.0, h), p.grid_line);
     }
 }
@@ -281,4 +286,24 @@ fn empty_banner(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
         center(txt(17.5, Face::XBold), text, bb.cx(), bb.cy() + 1.0),
         p.ink,
     );
+}
+
+fn colophon_box(sh: &Sheet<'_, '_>) -> Rect {
+    let lay = sh.lay;
+    let cal = lay.cal;
+    if cal.trailing >= 3 {
+        let start = 7 - cal.trailing;
+        return Rect::new(
+            column_x(start) + 1.0,
+            sh.cells_top() + f64::from(cal.weeks - 1) * lay.row_h,
+            f64::from(cal.trailing) * POSTER_COL_W - 1.0,
+            lay.row_h,
+        );
+    }
+    Rect::new(
+        POSTER_GRID_X,
+        sh.cells_top() + cal.weeks_f() * lay.row_h,
+        POSTER_GRID_W,
+        lay.extra_idx_h,
+    )
 }

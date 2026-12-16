@@ -4,7 +4,7 @@ use cache::concurrent::ConcurrentSieveCache;
 use cache::sieve::Limits;
 
 use super::prepare::View;
-use crate::draw::canvas::{Canvas, Layout};
+use crate::draw::canvas::Canvas;
 use crate::draw::image::Backdrop;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -83,17 +83,6 @@ pub fn poster_variants(channel_id: &str) -> Vec<(&'static str, Theme)> {
     let mut out = vec![(ORIGINAL_VARIANT, p.original)];
     out.extend_from_slice(p.variants);
     out
-}
-
-impl Theme {
-    pub const fn layout(self) -> Layout {
-        match self {
-            Self::Fallback | Self::Kyoko | Self::Mela | Self::Sopia | Self::Tsuzuri => {
-                Layout::Standard
-            }
-            _ => Layout::Poster,
-        }
-    }
 }
 
 pub struct Backgrounds(ConcurrentSieveCache<Theme, Arc<Backdrop>>);

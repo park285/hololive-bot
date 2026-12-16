@@ -124,7 +124,7 @@ pub fn decode_page(data: &[u8]) -> Image {
         .expect("PNG header");
     let mut image = Image::sized(crate::OUTPUT_WIDTH, crate::OUTPUT_HEIGHT);
     let info = reader.next_frame(&mut image.pix).expect("PNG frame");
-    assert_eq!((info.width, info.height), (2560, 1440));
+    assert_eq!((info.width, info.height), (2880, 3840));
     assert_eq!(info.color_type, png::ColorType::Rgba);
     assert_eq!(info.bit_depth, png::BitDepth::Eight);
     assert_eq!(info.buffer_size(), image.pix.len());

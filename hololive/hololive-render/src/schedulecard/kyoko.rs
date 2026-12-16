@@ -1,18 +1,15 @@
 use crate::schedulecard::theme::Background;
-use std::f64::consts::PI;
 
 use super::layout::{
     K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, layout_off, layout_title,
     pill, text_struck, time_label,
 };
 use super::prepare::{DOW_EN, Day, Slot, View, fit_folded, weekday};
-use super::shapes::{dots, paw_unit, shield_unit, stripes};
+use super::shapes::{paw_unit, stripes};
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Linear, Tint, Vignette, drop, stop};
+use crate::draw::canvas::{Canvas, Tint, Vignette, drop};
 use crate::draw::color::{Rgba, hex, rgba};
-use crate::draw::geom::{
-    Pt, Rect, Shape, circle, dash, deg, line, place, poly, pt, rect, rot_at, xf,
-};
+use crate::draw::geom::{Pt, Rect, circle, dash, deg, line, place, poly, pt, rect, rot_at, xf};
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, center, left, right, tracked, txt};
 
@@ -25,7 +22,6 @@ pub struct Pal {
     pub sub: Rgba,
     pub rule: Rgba,
     pub white: Rgba,
-    pub yellow: Rgba,
 }
 
 pub const COLORS: Pal = Pal {
@@ -37,25 +33,23 @@ pub const COLORS: Pal = Pal {
     sub: hex(0x55565C),
     rule: hex(0xD8D4CC),
     white: hex(0xFFFFFF),
-    yellow: hex(0xFFC41F),
 };
 
 const P: &Pal = &COLORS;
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    let b = board_box(c);
-    let holder = Rect::new(28.0, 36.0, 336.0, h - 72.0);
-    let card = holder_card(holder);
-    let photo = photo_box(card, true);
+    let b = Rect::new(28.0, 28.0, w - 56.0, h - 56.0);
+    let card = Rect::new(b.x + 28.0, b.y + 34.0, 204.0, 204.0);
+    let photo = card.inset(16.0);
     bg.paint(c, |c| {
         c.fill(&rect(0.0, 0.0, w, h), hex(0x24252C));
         let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
         c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), P.cobalt);
         let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
         c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), P.orange);
-        side(c, holder, card, photo);
         board(c, b);
+        frame(c, card, photo);
     });
     portrait(c, photo, v.photo);
     header(c, b, v);
@@ -76,22 +70,6 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     );
 }
 
-fn side(c: &mut Canvas<'_>, holder: Rect, card: Rect, photo: Rect) {
-    let h = c.h;
-    c.fill(&poly(&[0.0, h, 0.0, h - 114.0, 250.0, h]), P.orange);
-    c.fill(&poly(&[0.0, h, 0.0, h - 64.0, 140.0, h]), P.cobalt);
-    c.clip(&poly(&[0.0, 0.0, 210.0, 0.0, 0.0, 96.0]), 1.0, |l| {
-        l.fill(&rect(0.0, 0.0, 220.0, 100.0), P.yellow);
-        stripes(
-            l,
-            Rect::new(0.0, 0.0, 220.0, 100.0),
-            (16.0, 16.0, deg(40.0)),
-            P.ink,
-        );
-    });
-    draw_holder(c, holder, card, photo);
-}
-
 fn board(c: &mut Canvas<'_>, b: Rect) {
     let bd = b.rrect(8.0);
     c.shadow(&bd, drop(0.0, 7.0, 14.0, rgba(0x000000, 0.38)));
@@ -104,11 +82,7 @@ fn board(c: &mut Canvas<'_>, b: Rect) {
     });
 }
 
-fn board_box(c: &Canvas<'_>) -> Rect {
-    Rect::new(388.0, 28.0, c.w - 388.0 - 28.0, c.h - 56.0)
-}
-
-const HEADER_HEIGHT: f64 = 164.0;
+const HEADER_HEIGHT: f64 = 250.0;
 
 fn grid(b: Rect) -> Rect {
     let hh = HEADER_HEIGHT;
@@ -117,7 +91,7 @@ fn grid(b: Rect) -> Rect {
 
 fn header(c: &mut Canvas<'_>, b: Rect, v: &View<'_>) {
     let hh = HEADER_HEIGHT;
-    let (nx, name_max) = (b.x + 30.0, 78.0);
+    let (nx, name_max) = (b.x + 262.0, 104.0);
     let name_w = b.right() - 150.0 - nx;
     let name_t =
         c.f.fit_size(txt(name_max, Face::Impact), &v.name, (name_w, 40.0));
@@ -180,7 +154,6 @@ pub struct Cell {
 pub const HEAD_W: f64 = 98.0;
 pub const CELL_GAP: f64 = 12.0;
 pub const CAP_H: f64 = 38.0;
-const STAMP_MIN: f64 = 118.0;
 
 pub const fn row_style() -> RowStyle {
     RowStyle {
@@ -275,126 +248,56 @@ fn cell_for(f: &Fonts<'_>, d: &Day, wk: (f64, f64)) -> (Cell, usize, bool) {
 }
 
 struct Built {
-    cells: Vec<Vec<Cell>>,
+    cells: Vec<Cell>,
+    total: f64,
     ok: bool,
-    fits: bool,
     lines: usize,
 }
 
-fn build(f: &Fonts<'_>, cols: &[&[Day]], wa: (f64, f64), k: f64) -> Built {
-    let (cell_w, avail) = wa;
-    let mut out = Vec::with_capacity(cols.len());
-    let (mut ok, mut fits, mut lines) = (true, true, 0);
-    for days in cols {
-        let mut total = CELL_GAP * (float(days.len()) - 1.0);
-        let mut col = Vec::with_capacity(days.len());
-        for d in *days {
-            let (cell, n, cell_ok) = cell_for(f, d, (cell_w, k));
-            total += cell.h;
-            lines += n;
-            ok = ok && cell_ok;
-            col.push(cell);
-        }
-        if days.len() < cols[0].len() {
-            total += CELL_GAP + STAMP_MIN;
-        }
-        fits = fits && total <= avail;
-        out.push(col);
+fn build(f: &Fonts<'_>, days: &[Day], g: Rect, k: f64) -> Built {
+    let mut cells = Vec::with_capacity(days.len());
+    let mut total = CELL_GAP * float(days.len().saturating_sub(1));
+    let (mut ok, mut lines) = (true, 0);
+    for d in days {
+        let (cell, n, cell_ok) = cell_for(f, d, (g.w, k));
+        total += cell.h;
+        lines += n;
+        ok &= cell_ok;
+        cells.push(cell);
     }
     Built {
-        cells: out,
-        ok: ok && fits,
-        fits,
+        cells,
+        total,
+        ok,
         lines,
     }
 }
 
-struct Plan {
-    k: f64,
-    cells: Vec<Vec<Cell>>,
-    cell_w: f64,
-}
-
-fn fit(f: &Fonts<'_>, cols: &[&[Day]], wa: (f64, f64), k_top: f64) -> (Plan, bool) {
-    let mut base: Option<usize> = None;
-    let mut k = k_top;
+fn fit(f: &Fonts<'_>, days: &[Day], g: Rect) -> ((Built, f64), bool) {
+    let mut base = None;
+    let mut k = super::layout::K_MAX;
     loop {
-        let mut l = build(f, cols, wa, k);
-        if k > 1.0 {
-            let base = *base.get_or_insert_with(|| build(f, cols, wa, 1.0).lines);
-            l.ok = l.ok && l.lines <= base;
-        }
-        if l.ok || k <= K_MIN {
-            return (
-                Plan {
-                    k,
-                    cells: l.cells,
-                    cell_w: wa.0,
-                },
-                l.fits,
-            );
+        let built = build(f, days, g, k);
+        let fits = built.total <= g.h;
+        let wraps =
+            k > 1.0 && built.lines > *base.get_or_insert_with(|| build(f, days, g, 1.0).lines);
+        if (fits && built.ok && !wraps) || k <= K_MIN {
+            return ((built, k), fits);
         }
         k -= 0.03;
     }
 }
 
-const COL_GAP: f64 = 14.0;
-
 fn cells(c: &mut Canvas<'_>, g: Rect, days: &[Day]) {
-    let (plan, _) = fit_folded(days, |d| {
-        let columns: [&[Day]; 2] = d.split_at(d.len().div_ceil(2)).into();
-        fit(
-            c.f,
-            &columns,
-            ((g.w - COL_GAP) / 2.0, g.h),
-            super::layout::K_MAX,
-        )
-    });
-    let first = plan.cells[0].len();
-    for (ci, col) in plan.cells.iter().enumerate() {
-        let b = Rect::new(
-            g.x + float(ci) * (plan.cell_w + COL_GAP),
-            g.y,
-            plan.cell_w,
-            g.h,
-        );
-        column(c, b, col, (col.len() < first, plan.k));
-    }
-}
-
-fn weight(cell: &Cell) -> f64 {
-    float(cell.slots.len().max(1))
-}
-
-fn column(c: &mut Canvas<'_>, g: Rect, col: &[Cell], sk: (bool, f64)) {
-    let (short, k) = sk;
-    let mut total = CELL_GAP * (float(col.len()) - 1.0);
-    let mut wsum = 0.0;
-    for cell in col {
-        total += cell.h;
-        wsum += weight(cell);
-    }
-    let mut slack = (g.h - total).max(0.0);
-    let mut stamp_h = 0.0;
-    if short && slack >= STAMP_MIN + CELL_GAP {
-        (stamp_h, slack) = (
-            (slack - CELL_GAP).min(190.0),
-            (slack - CELL_GAP - 190.0).max(0.0),
-        );
-    }
+    let ((built, k), _) = fit_folded(days, |d| fit(c.f, d, g));
+    let weight = |cell: &Cell| float(cell.slots.len().max(1));
+    let wsum: f64 = built.cells.iter().map(weight).sum();
+    let slack = (g.h - built.total).max(0.0);
     let mut y = g.y;
-    for cell in col {
+    for cell in &built.cells {
         let h = cell.h + slack * weight(cell) / wsum;
         draw_cell(c, Rect::new(g.x, y, g.w, h), cell, k);
         y += h + CELL_GAP;
-    }
-    if stamp_h > 0.0 {
-        let sb = Rect::new(g.x, y, g.w, stamp_h);
-        c.fill(&sb.shape(), P.cell);
-        c.stroke(&sb.shape(), 2.4, P.ink);
-        c.clip(&sb.inset(2.0).shape(), 1.0, |l| {
-            stamp(l, pt(sb.cx(), sb.cy()), ((stamp_h - 16.0) / 190.0).min(1.0));
-        });
     }
 }
 
@@ -522,7 +425,7 @@ fn draw_slot(c: &mut Canvas<'_>, at: Pt, sb: &SlotBox, sk: (bool, f64)) {
 }
 
 pub fn id_card(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>) {
-    let pb = photo_box(b, false);
+    let pb = b.inset(16.0);
     frame(c, b, pb);
     portrait(c, pb, photo);
 }
@@ -535,11 +438,6 @@ fn frame(c: &mut Canvas<'_>, b: Rect, pb: Rect) {
         &Rect::new(pb.x - 5.0, pb.y - 5.0, pb.w + 10.0, pb.h + 10.0).rrect(17.0),
         P.orange,
     );
-}
-
-fn photo_box(b: Rect, strip: bool) -> Rect {
-    let ph = if strip { b.h - 32.0 - 60.0 } else { b.h - 32.0 };
-    Rect::new(b.x + 16.0, b.y + 16.0, b.w - 32.0, ph)
 }
 
 fn portrait(c: &mut Canvas<'_>, pb: Rect, photo: Option<&Photo>) {
@@ -557,159 +455,4 @@ fn portrait(c: &mut Canvas<'_>, pb: Rect, photo: Option<&Photo>) {
         },
     };
     c.vignette(&pb.rrect(12.0), vg);
-}
-
-const BARS: [f64; 37] = [
-    3.0, 1.5, 5.0, 2.0, 1.5, 4.0, 2.5, 1.5, 6.0, 2.0, 3.5, 1.5, 2.5, 5.0, 1.5, 3.0, 2.0, 4.5, 1.5,
-    2.5, 6.0, 2.0, 1.5, 3.5, 2.5, 4.0, 1.5, 5.0, 2.0, 1.5, 3.0, 2.5, 6.0, 1.5, 2.0, 4.0, 3.0,
-];
-
-fn barcode(c: &mut Canvas<'_>, pb: Rect) {
-    let y0 = pb.bottom() + 18.0;
-    c.clip(&Rect::new(pb.x, y0, 96.0, 42.0).rrect(5.0), 1.0, |l| {
-        stripes(
-            l,
-            Rect::new(pb.x, y0, 96.0, 42.0),
-            (12.0, 12.0, deg(38.0)),
-            P.ink,
-        );
-    });
-    let mut bx = pb.x + 112.0;
-    for (i, w) in BARS.iter().enumerate() {
-        if i % 2 == 0 && bx + w <= pb.right() {
-            c.fill(&rect(bx, y0, *w, 42.0), P.ink);
-        }
-        bx += w + 1.7;
-    }
-}
-
-fn holder_card(b: Rect) -> Rect {
-    Rect::new(
-        b.x + 28.0,
-        b.y + 58.0,
-        b.w - 56.0,
-        (b.w - 56.0 - 32.0) * 1.10 + 92.0,
-    )
-}
-
-fn draw_holder(c: &mut Canvas<'_>, b: Rect, card: Rect, photo: Rect) {
-    let hd = b.rrect(28.0);
-    c.shadow(&hd, drop(0.0, 8.0, 16.0, rgba(0x000000, 0.55)));
-    let stops = [stop(0.0, hex(0x25262E)), stop(1.0, hex(0x121318))];
-    c.fill_linear(
-        &hd,
-        &Linear {
-            from: pt(0.0, b.y),
-            to: pt(0.0, b.bottom()),
-            stops: &stops,
-        },
-    );
-    c.stroke_butt(
-        &dash(&b.inset(12.0).rrect(18.0), 11.0, 8.0),
-        2.2,
-        rgba(0xFFFFFF, 0.78),
-    );
-    c.fill(
-        &Rect::new(b.cx() - 36.0, b.y + 26.0, 72.0, 14.0).rrect(7.0),
-        hex(0x08090B),
-    );
-    frame(c, card, photo);
-    barcode(c, photo);
-    let rest = b.bottom() - card.bottom();
-    badge(
-        c,
-        pt(b.x + b.w * 0.40, card.bottom() + rest * 0.37),
-        ((rest * 0.52) / 122.0).min(1.9),
-    );
-    let sm = place(
-        b.x + b.w * 0.72,
-        card.bottom() + rest * 0.80,
-        (rest / 420.0).min(1.0),
-        deg(13.0),
-    );
-    let blob = xf(&Rect::new(-54.0, -48.0, 108.0, 96.0).rrect(37.0), sm);
-    c.shadow(&blob, drop(0.0, 4.0, 6.0, rgba(0x000000, 0.45)));
-    c.stroke(&blob, 10.0, P.white);
-    c.fill(&blob, P.yellow);
-    c.fill(&xf(&paw_unit(), place(0.0, 6.0, 0.68, 0.0).then(sm)), P.ink);
-}
-
-fn badge(c: &mut Canvas<'_>, at: Pt, s: f64) {
-    let (bcx, bcy) = (at.x, at.y);
-    let outer = xf(&shield_unit(), place(bcx, bcy, s * 1.07, 0.0));
-    c.shadow(&outer, drop(0.0, 8.0, 12.0, rgba(0x000000, 0.55)));
-    c.fill(&outer, hex(0x8E6212));
-    let body = xf(&shield_unit(), place(bcx, bcy, s, 0.0));
-    let stops = [
-        stop(0.0, hex(0xFFE894)),
-        stop(0.45, hex(0xF0BE3C)),
-        stop(1.0, hex(0xC98F1E)),
-    ];
-    c.fill_linear(
-        &body,
-        &Linear {
-            from: pt(bcx - 54.0 * s, bcy - 66.0 * s),
-            to: pt(bcx + 54.0 * s, bcy + 66.0 * s),
-            stops: &stops,
-        },
-    );
-    c.clip(&body, 0.22, |l| {
-        dots(
-            l,
-            Rect::new(bcx - 60.0 * s, bcy - 72.0 * s, 120.0 * s, 144.0 * s),
-            (9.0, 2.2),
-            P.white,
-        );
-    });
-    c.stroke(
-        &xf(&shield_unit(), place(bcx, bcy, s * 0.87, 0.0)),
-        2.2,
-        rgba(0xFFF4C4, 0.9),
-    );
-    let ecy = bcy - 4.0 * s;
-    c.fill(&circle(bcx, ecy, 36.0 * s), hex(0x8E6212));
-    c.fill(&circle(bcx, ecy, 34.0 * s), P.white);
-    c.fill(&circle(bcx, ecy, 30.0 * s), P.cobalt);
-    c.stroke_butt(
-        &dash(&circle(bcx, ecy, 26.0 * s), 2.2, 5.3),
-        2.4,
-        rgba(0xFFFFFF, 0.55),
-    );
-    c.fill(
-        &xf(&paw_unit(), place(bcx, ecy + 2.5 * s, 0.37 * s, 0.0)),
-        P.white,
-    );
-}
-
-fn stamp(c: &mut Canvas<'_>, at: Pt, s: f64) {
-    let oc = rgba(0xF26B1D, 0.84);
-    let (ox, oy) = (at.x - 58.0 * s, at.y);
-    c.stroke(&circle(ox, oy, 86.0 * s), 5.0 * s, oc);
-    c.stroke_butt(
-        &dash(&circle(ox, oy, 76.0 * s), 2.6 * s, 7.35 * s),
-        7.0 * s,
-        oc,
-    );
-    c.stroke(&circle(ox, oy, 66.0 * s), 2.0 * s, oc);
-    c.fill(
-        &xf(&paw_unit(), place(ox, oy + 6.0 * s, 0.84 * s, deg(-14.0))),
-        oc,
-    );
-    let bc = rgba(0x2142E3, 0.80);
-    let (sx, sy) = (at.x + 92.0 * s, at.y + 34.0 * s);
-    c.stroke(&circle(sx, sy, 42.0 * s), 4.0 * s, bc);
-    c.stroke(&circle(sx, sy, 33.0 * s), 1.6 * s, bc);
-    let mut star = Shape::default();
-    for i in 0..10u8 {
-        let r = if i % 2 == 1 { 9.0 * s } else { 21.0 * s };
-        let a = deg(10.0) - PI / 2.0 + f64::from(i) * PI / 5.0;
-        let (x, y) = (sx + r * a.cos(), sy + r * a.sin());
-        if i == 0 {
-            star.move_to(x, y);
-        } else {
-            star.line_to(x, y);
-        }
-    }
-    star.close();
-    c.fill(&star, bc);
 }

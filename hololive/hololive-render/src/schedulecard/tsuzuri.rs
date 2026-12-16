@@ -61,9 +61,13 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         page_rings(c, p, |_| {});
     });
     let (vb, tb) = boxes(c);
-    let x = vb.right() + 19.0;
-    c.stroke_butt(&dash(&line(&[x, 62.0, x, h - 62.0]), 7.0, 7.0), 2.0, p.line);
-    column(c, p, vb, v);
+    let y = vb.bottom() + 2.0;
+    c.stroke_butt(
+        &dash(&line(&[vb.x, y, vb.right(), y]), 7.0, 7.0),
+        2.0,
+        p.line,
+    );
+    band(c, p, vb, v);
     table(c, p, tb, v);
 }
 
@@ -97,14 +101,14 @@ pub fn page_rings(c: &mut Canvas<'_>, p: &Pal, extra: impl FnOnce(&mut Canvas<'_
 
 fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h, px) = (c.w, c.h, PAGE_X);
-    let vb = Rect::new(px + 58.0, 44.0, 372.0, h - 88.0);
+    let vb = Rect::new(px + 62.0, 40.0, w - px - 62.0 - 44.0, 296.0);
     (
         vb,
         Rect::new(
-            vb.right() + 38.0,
-            44.0,
-            w - 46.0 - vb.right() - 38.0,
-            h - 88.0,
+            vb.x,
+            vb.bottom() + 12.0,
+            vb.w,
+            h - 44.0 - vb.bottom() - 12.0,
         ),
     )
 }
@@ -134,24 +138,30 @@ fn rings(c: &mut Canvas<'_>, x: f64, span: (f64, f64)) {
     }
 }
 
-fn column(c: &mut Canvas<'_>, p: &Pal, vb: Rect, v: &View<'_>) {
-    const NAME_H: f64 = 150.0;
-    let sw = (vb.w - 24.0).min(348.0);
-    let sh = sw * 1.13;
-    let doodle_s = (vb.h - sh - NAME_H - 60.0).min(250.0);
-    let gap = (vb.h - sh - NAME_H - doodle_s) / 3.0;
-    let top = vb.y + gap * 0.7;
-    stamp(c, p, v.photo, (vb.cx(), top + sh / 2.0, sw));
-    name(c, p, v, (pt(vb.cx(), top + sh + gap + 46.0), vb.w, 72.0));
-    doodle(
+fn band(c: &mut Canvas<'_>, p: &Pal, vb: Rect, v: &View<'_>) {
+    const SW: f64 = 228.0;
+    stamp(c, p, v.photo, (vb.x + SW / 2.0 + 14.0, vb.cy(), SW));
+    let nx = vb.x + SW + 44.0;
+    let nw = vb.right() - nx - 110.0;
+    name(c, p, v, (pt(nx + nw / 2.0, vb.y + 112.0), nw, 96.0));
+    postmark(
         c,
-        p,
-        pt(
-            vb.cx(),
-            top + sh + gap + NAME_H + gap * 0.9 + doodle_s / 2.0,
-        ),
-        doodle_s,
+        pt(vb.right() - 52.0, vb.y + 62.0),
+        40.0,
+        rgba(0x8A2D3B, 0.24),
     );
+    let st = EnvelopeStyle {
+        fill: p.white,
+        ink: hex(0xE08C99),
+        seal: p.red,
+        line_w: 2.2,
+    };
+    draw_envelope(
+        c,
+        pose(vb.right() - 56.0, vb.bottom() - 62.0, 78.0, deg(10.0)),
+        st,
+    );
+    c.fill(&heart(vb.right() - 112.0, vb.bottom() - 110.0, 8.0), p.rose);
 }
 
 pub fn name(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>, at: (Pt, f64, f64)) {
@@ -352,45 +362,6 @@ pub fn gingham(l: &mut Canvas<'_>, m: Affine, spec: (Rgba, f64, f64)) {
         s.add(rect(-200.0, f64::from(j) * step - t / 2.0, 400.0, t));
     }
     l.fill(&xf(&s, m), col);
-}
-
-fn doodle(c: &mut Canvas<'_>, p: &Pal, at: Pt, size: f64) {
-    let (cx, cy) = (at.x, at.y);
-    postmark(
-        c,
-        pt(cx - size * 0.40, cy + size * 0.12),
-        size * 0.27,
-        rgba(0x8A2D3B, 0.24),
-    );
-    let ew = size * 0.66;
-    let at_env = place(cx + size * 0.10, cy + size * 0.04, 1.0, deg(-8.0));
-    let env = xf(
-        &Rect::new(-ew / 2.0, -ew * 0.34, ew, ew * 0.68).rrect(ew * 0.06),
-        at_env,
-    );
-    c.shadow(&env, drop(2.0, 6.0, 9.0, rgba(0x8A2D3B, 0.20)));
-    let st = EnvelopeStyle {
-        fill: p.white,
-        ink: hex(0xE08C99),
-        seal: p.red,
-        line_w: 2.6,
-    };
-    draw_envelope(
-        c,
-        pose(cx + size * 0.10, cy + size * 0.04, ew, deg(-8.0)),
-        st,
-    );
-    for hh in [
-        [0.50, -0.34, 0.058],
-        [0.36, -0.44, 0.040],
-        [0.58, -0.16, 0.034],
-        [-0.44, -0.30, 0.036],
-    ] {
-        c.fill(
-            &heart(cx + size * hh[0], cy + size * hh[1], size * hh[2]),
-            p.rose,
-        );
-    }
 }
 
 const fn row_style() -> RowStyle {

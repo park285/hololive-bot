@@ -323,19 +323,8 @@ pub struct TableSpec {
 }
 
 pub const SOFT_MIN: f64 = 0.86;
-pub const K_MAX: f64 = 1.12;
+pub const K_MAX: f64 = 1.24;
 pub const K_MIN: f64 = 0.62;
-
-type DayColumn<'a> = (Rect, &'a [Day]);
-
-pub fn columns(b: Rect, days: &[Day]) -> [DayColumn<'_>; 2] {
-    let (first, second) = days.split_at(days.len().div_ceil(2));
-    let width = (b.w - 28.0) / 2.0;
-    [
-        (Rect::new(b.x, b.y, width, b.h), first),
-        (Rect::new(b.right() - width, b.y, width, b.h), second),
-    ]
-}
 
 fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
     let mut w: f64 = 0.0;

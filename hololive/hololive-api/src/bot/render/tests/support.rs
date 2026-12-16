@@ -52,8 +52,8 @@ pub(super) fn png16() -> Vec<u8> {
 
 pub(super) fn assert_card_png(data: &[u8]) {
     assert!(data.starts_with(PNG_SIGNATURE));
-    assert_eq!(&data[16..20], &2560_u32.to_be_bytes());
-    assert_eq!(&data[20..24], &1440_u32.to_be_bytes());
+    assert_eq!(&data[16..20], &2880_u32.to_be_bytes());
+    assert_eq!(&data[20..24], &3840_u32.to_be_bytes());
 }
 
 pub(super) fn png(size: usize, tag: u8) -> Vec<u8> {

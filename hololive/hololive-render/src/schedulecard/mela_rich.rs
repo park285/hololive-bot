@@ -147,31 +147,8 @@ fn matoi(c: &mut Canvas<'_>, cx: f64, top_y: f64, col: Rgba) {
 
 const DAY_GAP: f64 = 11.0;
 
-fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
-    let vb = Rect::new(28.0, 46.0, c.w - 56.0, 290.0);
-    (
-        vb,
-        Rect::new(vb.x, vb.bottom() + 20.0, vb.w, c.h - 76.0 - vb.bottom()),
-    )
-}
-
 fn table(c: &mut Canvas<'_>, t: Rect, v: (&[Day], &str, f64), st: &Style) {
     let (all, updated, h) = v;
-    for (b, days) in super::layout::columns(t, all) {
-        column(c, b, days, st);
-    }
-    c.text_mid(
-        right(
-            tracked(19.0, Face::Bold, 0.2),
-            updated,
-            t.right() - 4.0,
-            h - 24.0,
-        ),
-        st.foot_ink,
-    );
-}
-
-fn column(c: &mut Canvas<'_>, t: Rect, all: &[Day], st: &Style) {
     let usable = Rect::new(t.x, t.y, t.w, t.h - DAY_GAP * gaps(all.len()));
     let k_max = super::layout::K_MAX;
     let (rows, days) = fit_folded(all, |d| lines(c.f, k_max, d, usable));
@@ -211,6 +188,15 @@ fn column(c: &mut Canvas<'_>, t: Rect, all: &[Day], st: &Style) {
         );
         day_plate(c, st, d, (pt(pcx, cy), step, lane.cap_h));
     }
+    c.text_mid(
+        right(
+            tracked(19.0, Face::Bold, 0.2),
+            updated,
+            t.right() - 4.0,
+            h - 24.0,
+        ),
+        st.foot_ink,
+    );
 }
 
 fn gaps(days: usize) -> f64 {

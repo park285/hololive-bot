@@ -211,7 +211,7 @@ fn themed() -> Vec<Case> {
     for (i, (name, id)) in CHANNELS.iter().enumerate() {
         out.push(Case {
             photo: i % 2 == 0,
-            ..case(&format!("{name}-16x9"), id, Items::Busy)
+            ..case(&format!("{name}-3x4"), id, Items::Busy)
         });
     }
     for [name, id, v] in VARIANTS {
@@ -243,11 +243,11 @@ impl Case {
 fn edge_cases() -> [Case; 6] {
     use Items::{Empty, Overflow};
     [
-        case("empty-fallback-16x9", FALLBACK, Empty),
+        case("empty-fallback-3x4", FALLBACK, Empty),
         case("empty-mela-hikeshi", MELA, Empty).variant("hikeshi-night"),
-        case("overflow-kyoko-16x9", KYOKO, Overflow),
+        case("overflow-kyoko-3x4", KYOKO, Overflow),
         case("overflow-tsuzuri-airmail", TSUZURI, Overflow).variant("airmail-envelope"),
-        case("overflow-sopia-16x9", SOPIA, Overflow).photo(),
-        case("overflow-mela-16x9", MELA, Overflow),
+        case("overflow-sopia-3x4", SOPIA, Overflow).photo(),
+        case("overflow-mela-3x4", MELA, Overflow),
     ]
 }
