@@ -12,6 +12,8 @@ mod compose_env;
 #[cfg(test)]
 mod compose_services;
 #[cfg(test)]
+mod healthcheck;
+#[cfg(test)]
 mod public_bind_mounts;
 #[cfg(test)]
 mod quic_udp_buffer;

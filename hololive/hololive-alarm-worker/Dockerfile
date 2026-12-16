@@ -92,7 +92,7 @@ COPY --from=xspaces-build --link --chown=1000:1000 /app/xspaces ./xspaces
 EXPOSE 30007/tcp 30007/udp 30097/tcp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD ["./bin/healthcheck", "https://127.0.0.1:30007/health"]
+    CMD ["./bin/healthcheck", "--container", "https://127.0.0.1:30007/health"]
 
 USER 1000:1000
 

@@ -27,6 +27,8 @@ Completion is `scripts/deploy/ap-completion-check.sh <host>` for host-native APs
 
 ## Normal status
 
+Podman 수집기는 `./bin/healthcheck --container`로 B·D의 `https://127.0.0.1:30015/ready` 또는 C의 `https://127.0.0.1:30025/ready`를 확인합니다. D는 기존 정기 점검만 유지합니다. 네이티브 A의 진단 명령은 바뀌지 않습니다. PID 1의 서비스가 매번 CA 파일을 읽고 새 HTTP/3 연결로 확인합니다. 독립 진단 시에는 `--container`를 생략합니다. 이전 이미지로 복구할 때는 해당 버전의 Quadlet도 함께 복원합니다.
+
 | Check | Expected |
 |---|---|
 | Health | `https://127.0.0.1:<port>/health` returns success over H3 |

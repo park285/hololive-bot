@@ -109,6 +109,24 @@ async fn bootstrap(env: &Env, stderr: &mut impl Write) -> u8 {
         Ok(guard) => guard,
         Err(error) => return entrypoint::report(stderr, "Failed to initialize logger", &error),
     };
+    #[cfg(target_os = "linux")]
+    let _probe = match healthprobe::ContainerProbe::start(
+        env,
+        &[
+            "--api-key-env",
+            "API_SECRET_KEY",
+            &format!(
+                "https://127.0.0.1:{}/internal/ready",
+                config.bot.server.port
+            ),
+            &format!("https://127.0.0.1:{}/health", config.admin.server.port),
+        ],
+    ) {
+        Ok(probe) => probe,
+        Err(error) => {
+            return entrypoint::report(stderr, "Failed to start container healthcheck", &error);
+        }
+    };
     tracing::info!(
         version = VERSION,
         revision = REVISION,
