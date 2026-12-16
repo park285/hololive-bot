@@ -35,7 +35,7 @@ sudo systemctl daemon-reload
 
 ## 배포
 
-kapu에서 실행한다. 원장(migration 222) 증명은 중앙 주 서버에서만 할 수 있으므로 같은 release의 c를 먼저 배포한다.
+kapu에서 실행합니다. 마이그레이션 이력과 실제 DB 경로는 중앙 주 서버에서 검증하므로 같은 릴리스의 C를 먼저 배포합니다. 다음은 **기본 unit이 그대로인 일반 B 배포**에만 사용합니다.
 
 ```bash
 PO_B_SSH_TARGET=iris-seoul APPROVE_PO_B_DEPLOY=true scripts/deploy/po-central-cutover.sh b deploy
@@ -49,7 +49,19 @@ PO_B_SSH_TARGET=iris-seoul APPROVE_PO_B_ROLLBACK=true scripts/deploy/po-central-
 
 `b quiesce`와 `b resume`은 모두 `<clean-candidate-tree> <trusted-receipt-dir> <b-staging-timestamp> <owner-window-id> <trusted-origin-pair-dir>` 다섯 인자를 받습니다. `b quiesce`는 여섯째 인자로 재개 grant 파일도 받습니다. 정지 grant에서 단계만 `resume`으로 바꾼 한 줄을 담은 일반 파일이어야 하며, 검사한 줄은 영수증 디렉터리의 `b.<owner-window-id>.resume-grant`에 남습니다. backup 하나만 주는 `b resume <backup>`은 `staged-po-b-*` backup을 받지 않습니다.
 
-봉인한 ARM64 pair를 먼저 B에 stage합니다. `b/current`는 release pair 저장소이므로 `.source-revision`을 만들지 않습니다. `source-files.sha256`은 `po-central-files.txt`와 `manifest.txt`의 002 이후 migration·계약 SQL을 포함하며, C의 `quiesce-verified`에 쓴 pair와 같은 seal이어야 합니다. 전송된 이미지·매니페스트·도구·후보 unit과 원본의 체크섬을 대조한 뒤에만 stage 완료 영수증을 남깁니다. `b quiesce`는 stage 완료 영수증을, `resume`·`check`·`rollback`은 같은 revision과 seal의 `c.accepted`도 확인합니다. `c.accepted`는 C의 실제 수용을 확인한 뒤에만 기록합니다.
+현재 C의 실행 세대에 `po-c.card-active`가 있으면 일반 `c deploy`와 `c check`로 같은 릴리스를 수용합니다. 이전 pair의 `card-origin`과 활성 포인터, 두 이미지 ID를 확인합니다. 최초 전환용 `quiesce-verified` 경로는 이전 발급기로의 `rollback`을 거부하므로 기존 C의 일반 교체에 사용하지 않습니다.
+
+C가 수용한 원본 ARM64 pair를 B에도 사용합니다. 일반 전환이면 C의 보존된 `po-staging-<timestamp>`에서 `candidate-inputs.sha256`(해당 backup에 보존)과 두 이미지의 체크섬, 실행 이미지 ID를 먼저 대조합니다. 같은 파일을 kapu의 `arm64/`에 보존하고 아래 순서로 `transport-files.sha256`을 만들어 그 파일의 SHA-256을 seal로 사용합니다. 최초 전환에서 이미 봉인했다면 처음 검증한 seal과 같아야 합니다.
+
+```bash
+sha256sum source-files.sha256 rootfs-manifest.json collector-manifest.json image-id collector-image-id \
+  image.tar.sha256 collector-image.tar.sha256 > transport-files.sha256
+sha256sum transport-files.sha256
+```
+
+kapu의 같은 소스에서 `c verify-pair <arm64-dir> <seal>`과 `b verify-pair <arm64-dir> <seal>`로 대조합니다. `source-files.sha256`에는 `po-central-files.txt`에 명시된 파일과 `manifest.txt`의 002 이후 migration·계약 SQL을 포함합니다. B의 staging으로 전송한 이미지·매니페스트·도구·후보 unit과 원본의 체크섬을 대조한 뒤에만 stage 완료 영수증을 남깁니다. `b/current`는 release pair 저장소이므로 `.source-revision`을 만들지 않습니다.
+
+`b quiesce`는 stage 완료 영수증을, `resume`·`check`·`rollback`은 같은 revision과 seal의 `c.accepted`도 확인합니다. `c.accepted`는 C의 실제 수용과 위 대조가 끝난 뒤에만 `<revision> <seal>` 한 줄로 기록합니다.
 
 kapu의 영수증 디렉터리는 실행 사용자 소유 0700이며 심볼릭 링크 없는 절대 경로로 지정합니다. 이 디렉터리에는 b staging이 남긴 `arm64/` archive와 `b.stage.<b-staging-timestamp>.finished`(`<revision> <seal> <b-staging-timestamp>` 한 줄), 승인 주체가 쓴 정지 grant `b.current-grant`가 있어야 하며, 영수증 파일은 모두 실행 사용자 소유 0600 일반 파일입니다. 승인 주체는 grant를 게시하거나 회수할 때 영수증 디렉터리의 `receipts.lock`을 `flock -n`으로 잡고, `b quiesce`·`b resume`도 같은 잠금 안에서 grant를 다시 검증하고 소비합니다. grant는 하드 링크가 1개인 한 줄 `PO_B_PAIR_V1 iris-seoul <owner-window-id> quiesce <b-staging-timestamp> <tool-revision> <revision> <seal> <origin-revision> <origin-collector-id> <origin-issuer-id> <origin-digest> <expires>`입니다. 재개 grant는 `quiesce`만 `resume`으로 바꾼 같은 줄이므로 `expires`(Unix 초)가 정지부터 b 재개까지를 덮어야 합니다. `b quiesce`는 `expires`가 1시간 이상, `b preflight`는 1시간 30분 이상 남았을 때만 통과합니다.
 
