@@ -3,7 +3,6 @@ use std::sync::LazyLock;
 use base64::Engine as _;
 use base64::alphabet;
 use base64::engine::{GeneralPurpose, GeneralPurposeConfig};
-use hololive_render::schedulecard::Template;
 use hololive_shared::httpserver::Reply;
 use hololive_shared::rfc3339::Timestamp;
 use http::StatusCode;
@@ -17,7 +16,7 @@ use super::super::router::Poster;
 use super::views::timestamp;
 use super::{INVALID_BODY, decode, parse_id, poster_id, store_error};
 use crate::scheduleposter::{
-    self, Error, Korean, MAX_CHANGE_ITEMS, MAX_ROWS, ManualUpload, SlotEdit, SlotKey, Store,
+    self, Korean, MAX_CHANGE_ITEMS, MAX_ROWS, ManualUpload, SlotEdit, SlotKey, Store,
 };
 
 const MAX_IMAGE_BYTES: usize = 750_000;
@@ -37,54 +36,6 @@ static IMAGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$")
         .expect("base64 pattern compiles")
 });
-
-#[derive(Serialize)]
-struct TemplateView {
-    template: &'static str,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-struct TemplateChange {
-    expected_template: String,
-    template: String,
-}
-
-pub(super) async fn card_template(store: &Store, route: Poster, call: &Call) -> Reply {
-    let Some(member_id) = call
-        .param
-        .parse::<i32>()
-        .ok()
-        .filter(|id| *id > 0 && id.to_string() == call.param)
-    else {
-        return reply::bad_request("invalid member id");
-    };
-    let outcome = if route == Poster::CardTemplate {
-        store.member_card_template(member_id).await
-    } else {
-        let request = match decode::<TemplateChange>(call) {
-            Ok(request) => request,
-            Err(rejected) => return rejected,
-        };
-        let (Ok(expected), Ok(selected)) = (
-            request.expected_template.parse::<Template>(),
-            request.template.parse::<Template>(),
-        ) else {
-            return reply::bad_request("invalid schedule card template");
-        };
-        store
-            .set_member_card_template(member_id, expected, selected)
-            .await
-            .map(|()| selected)
-    };
-    match outcome {
-        Ok(template) => reply::ok(&TemplateView {
-            template: template.as_str(),
-        }),
-        Err(Error::UnknownMember) => reply::error(StatusCode::NOT_FOUND, "member not found"),
-        Err(error) => store_error("member schedule card template", &error),
-    }
-}
 
 #[derive(Serialize)]
 struct Queued {

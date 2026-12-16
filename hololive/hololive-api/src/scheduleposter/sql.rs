@@ -32,7 +32,6 @@ pub(super) const DELETE_CHANGES: Statement = asset!("delete_changes");
 pub(super) const DELETE_ROWS: Statement = asset!("delete_rows");
 pub(super) const EXPIRE_CANDIDATE: Statement = asset!("expire_candidate");
 pub(super) const EXPIRE_PENDING: Statement = asset!("expire_pending");
-pub(super) const GET_MEMBER_TEMPLATE: Statement = asset!("get_member_template");
 pub(super) const GET: Statement = asset!("get");
 pub(super) const HAND_OVER_UNREVIEWED: Statement = asset!("hand_over_unreviewed");
 pub(super) const IMAGE: Statement = asset!("image");
@@ -49,7 +48,6 @@ pub(super) const LIST: Statement = asset!("list");
 pub(super) const LIST_WEEK: Statement = asset!("list_week");
 pub(super) const LOCK_CHANNEL_CONFIRM: Statement = asset!("lock_channel_confirm");
 pub(super) const LOCK_POSTER_SCHEDULE: Statement = asset!("lock_poster_schedule");
-pub(super) const LOCK_TEMPLATE_MEMBER: Statement = asset!("lock_template_member");
 pub(super) const LOCK_UNREVIEWED_CANDIDATE: Statement = asset!("lock_unreviewed_candidate");
 pub(super) const MEMO: Statement = asset!("memo");
 pub(super) static NOTICE_CHANGE_POSTS: LazyLock<Statement> =
@@ -85,7 +83,6 @@ pub(super) static RESTORE_POST: LazyLock<Statement> =
 pub(super) static REVOKE_POST: LazyLock<Statement> =
     filled!("revoke_post", "post_window", POST_WINDOW);
 pub(super) const SAVE_IMAGE: Statement = asset!("save_image");
-pub(super) const SAVE_MEMBER_TEMPLATE: Statement = asset!("save_member_template");
 pub(super) const SAVE_MEMO: Statement = asset!("save_memo");
 pub(super) static SETTLE_NOTICE: LazyLock<Statement> = LazyLock::new(|| {
     Template::asset(include_str!("queries/settle_notice.sql"))

@@ -8,7 +8,7 @@ use super::cached_calendar::{CachedCelebrationFinder, CalendarCacheStore};
 use crate::bot::handlers::{CelebrationFinder, MemberLookup, SchedulePosterReader};
 use crate::bot::render::Sources;
 use crate::bot::render::calendar::CalendarMonth;
-use crate::scheduleposter::{self, Card, CardRequest};
+use crate::scheduleposter::{self, CardRequest, PublishedSchedule};
 
 pub trait CelebrationRefresher: CelebrationFinder {
     fn refresh_celebrations_in_month(
@@ -83,9 +83,8 @@ where
         &self,
         member: &Member,
         day: Date,
-    ) -> Result<Option<Card>, Self::Error> {
+    ) -> Result<Option<PublishedSchedule>, Self::Error> {
         let request = CardRequest {
-            member_id: member.id,
             channel_id: member.channel_id.clone(),
             on: day,
         };

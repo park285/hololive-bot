@@ -3,7 +3,7 @@ use std::f64::consts::PI;
 use std::sync::OnceLock;
 
 use super::gfx::{rounded_tri, sparkle};
-use super::layout::{Board, GRID_CELL_GAP, GRID_CELL_W, GRID_PAD_X, MonthGrid, multi_days};
+use super::layout::{Board, GRID_CELL_GAP, GRID_PAD_X, MonthGrid};
 use super::model::{Celebrant, Spec, col_alpha, group_by_day};
 use super::{prism_grid, prism_index};
 use crate::draw::canvas::{Canvas, Linear, Tint, stop};
@@ -14,7 +14,7 @@ use crate::draw::num::{float, int};
 use crate::draw::resample::approx_bilinear;
 use crate::draw::text::{Face, center, left, right, tracked, txt};
 
-pub const WIDTH: f64 = 1080.0;
+pub const WIDTH: f64 = 1600.0;
 pub const DOW_KO: [&str; 7] = ["일", "월", "화", "수", "목", "금", "토"];
 
 pub struct Look {
@@ -215,7 +215,7 @@ pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, sky: &OnceLock<Backdrop>) {
     let by_day = group_by_day(&spec.entries);
     let th = look(spec.is_bday);
     let cal = MonthGrid::new(spec.year, spec.month);
-    let lay = Board::new(cal, multi_days(&by_day), spec.entries.len());
+    let lay = Board::new(cal, spec.entries.is_empty());
     let px = Prism {
         spec,
         lay: &lay,
@@ -233,12 +233,24 @@ pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, sky: &OnceLock<Backdrop>) {
     }
     header(c, &px);
     weekdays(c, &px);
-    let grid_bottom = prism_grid::month_grid(c, &px);
+    prism_grid::month_grid(c, &px);
     if spec.entries.is_empty() {
         prism_index::empty_banner(c, &px);
     } else {
-        let below = prism_index::month_index(c, &px, grid_bottom);
-        prism_index::multi_day_cards(c, &px, below);
+        let side = super::sidebar::Sidebar {
+            paper: th.index_fill,
+            rule: th.quiet_border,
+            ink: th.ink,
+            sub: th.sub_ink,
+            accent: th.index_bar_end,
+            round: true,
+        };
+        let bounds = Rect::new(1158.0, 132.0, 402.0, 726.0);
+        c.shadow(
+            &bounds.rrect(18.0),
+            crate::draw::canvas::drop(0.0, 4.0, 12.0, th.index_shadow),
+        );
+        side.draw(c, (spec, &by_day), bounds);
     }
     footer(c, &px);
 }
@@ -416,15 +428,15 @@ fn header(c: &mut Canvas<'_>, px: &Prism<'_, '_>) {
     c.fill(&sparkle(WIDTH - GRID_PAD_X, hy, 6.2), th.accent);
 }
 
-pub fn column_x(col: i32) -> f64 {
-    GRID_PAD_X + f64::from(col) * (GRID_CELL_W + GRID_CELL_GAP)
+pub fn column_x(lay: &Board, col: i32) -> f64 {
+    GRID_PAD_X + f64::from(col) * (lay.width + GRID_CELL_GAP)
 }
 
 fn weekdays(c: &mut Canvas<'_>, px: &Prism<'_, '_>) {
     let (lay, th) = (px.lay, px.th);
     let top = lay.head_top + lay.head_h + lay.horizon_gap;
     for (i, label) in (0..).zip(DOW_KO) {
-        let db = Rect::new(column_x(i), top, GRID_CELL_W, lay.dow_h);
+        let db = Rect::new(column_x(lay, i), top, lay.width, lay.dow_h);
         let (bg, fg) = match i {
             0 => (th.dow_sun_bg, th.dow_sun_fg),
             6 => (th.dow_sat_bg, th.dow_sat_fg),

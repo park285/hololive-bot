@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::schedulecard::{self, Card, Status, Template};
+use hololive_render::schedulecard::{self, Card, Status};
 use hololive_shared::member::Member;
 
 use super::schedule_card::{at, ch, changed_schedule};
@@ -16,13 +16,10 @@ use crate::scheduleposter::{ChangeKind, PublishedSchedule, RowStatus};
 pub(super) const fn req<'a>(
     member: &'a Member,
     schedule: &'a PublishedSchedule,
-    template: Template,
 ) -> ScheduleRequest<'a> {
     ScheduleRequest {
         member,
         schedule,
-        template,
-        deadline: None,
         variant_seed: None,
     }
 }
@@ -31,10 +28,8 @@ pub(super) async fn classic(
     renderer: &Schedule,
     member: &Member,
     schedule: &PublishedSchedule,
-) -> Result<Vec<Bytes>, ScheduleError> {
-    renderer
-        .render(req(member, schedule, Template::Classic))
-        .await
+) -> Result<Bytes, ScheduleError> {
+    renderer.render(req(member, schedule)).await
 }
 
 pub(super) async fn until(done: impl Fn() -> bool) {
@@ -230,7 +225,7 @@ async fn a_renamed_member_is_redrawn() {
 
 #[tokio::test]
 async fn failures_are_not_cached() {
-    let fake = FakeSchedule::new(|_, _, _| Ok(Vec::new()));
+    let fake = FakeSchedule::new(|_, _| Ok(Vec::new()));
     let renderer = Rig::new(photos()).schedule(fake.clone(), 4);
     for _ in 0..2 {
         let result = classic(&renderer, &schedule_member(), &card_schedule(1)).await;
@@ -241,9 +236,9 @@ async fn failures_are_not_cached() {
 
 #[tokio::test]
 async fn a_draw_panic_is_an_error_and_the_next_render_draws_again() {
-    let fake = FakeSchedule::new(|n, card, template| {
+    let fake = FakeSchedule::new(|n, card| {
         assert!(n > 0, "draw exploded");
-        extracted_page(n, card, template)
+        extracted_page(n, card)
     });
     let renderer = Rig::new(photos()).schedule(fake.clone(), 4);
     assert!(
@@ -251,15 +246,16 @@ async fn a_draw_panic_is_an_error_and_the_next_render_draws_again() {
             .await
             .is_err()
     );
-    let pages = classic(&renderer, &schedule_member(), &card_schedule(1))
+    let image = classic(&renderer, &schedule_member(), &card_schedule(1))
         .await
         .expect("after");
-    assert_eq!((pages.len(), fake.calls()), (1, 2));
+    assert!(image.starts_with(super::support::PNG_SIGNATURE));
+    assert_eq!(fake.calls(), 2);
 }
 
 #[tokio::test]
 async fn waiters_share_one_draw_even_when_the_first_caller_leaves() {
-    let (fake, open) = FakeSchedule::gated(|_, card, _| Ok(vec![png_page(&card.member_name)]));
+    let (fake, open) = FakeSchedule::gated(|_, card| Ok(png_page(&card.member_name)));
     let renderer = Rig::new(photos()).schedule(fake.clone(), 4);
     let spawn = || {
         let renderer = renderer.clone();
@@ -274,7 +270,7 @@ async fn waiters_share_one_draw_even_when_the_first_caller_leaves() {
     for waiter in waiters {
         assert_eq!(
             waiter.await.expect("join").expect("render"),
-            [Bytes::from(png_page("쿄코"))]
+            Bytes::from(png_page("쿄코"))
         );
     }
     classic(&renderer, &schedule_member(), &card_schedule(1))
@@ -287,16 +283,12 @@ async fn waiters_share_one_draw_even_when_the_first_caller_leaves() {
     clippy::unnecessary_wraps,
     reason = "matches the ScheduleReply signature"
 )]
-fn title_and_status(
-    _n: usize,
-    card: &Card,
-    _t: Template,
-) -> Result<Vec<Vec<u8>>, schedulecard::RenderError> {
-    Ok(vec![png_page(&format!(
+fn title_and_status(_n: usize, card: &Card) -> Result<Vec<u8>, schedulecard::RenderError> {
+    Ok(png_page(&format!(
         "{}{}",
         card.items[0].title,
         card.items[2].status.as_str()
-    ))])
+    )))
 }
 
 fn in_flight_variants() -> Vec<(&'static str, PublishedSchedule)> {
@@ -328,7 +320,7 @@ fn in_flight_variants() -> Vec<(&'static str, PublishedSchedule)> {
     ]
 }
 
-type Pending = tokio::task::JoinHandle<Result<Vec<Bytes>, ScheduleError>>;
+type Pending = tokio::task::JoinHandle<Result<Bytes, ScheduleError>>;
 
 fn spawn_classic(renderer: &Schedule, schedule: PublishedSchedule) -> Pending {
     let renderer = renderer.clone();
@@ -349,7 +341,7 @@ async fn a_changed_schedule_never_joins_an_in_flight_draw() {
         let got = pending.await.expect("join").expect("next");
         let want = super::schedule_card::plain(&next);
         let expected = format!("{}{}", want.items[0].title, want.items[2].status.as_str());
-        assert_eq!(got, [Bytes::from(png_page(&expected))], "{name}");
+        assert_eq!(got, Bytes::from(png_page(&expected)), "{name}");
         assert_eq!(fake.calls(), 2, "{name}");
     }
 }
@@ -394,14 +386,14 @@ async fn only_the_noticed_posts_are_highlighted() {
         (vec![102, 101], vec!["잡담", "게임", "추가 방송"]),
     ] {
         renderer
-            .render_changes(req(&member, &schedule, Template::Classic), &posts)
+            .render_changes(req(&member, &schedule), &posts)
             .await
             .expect("render");
         assert_eq!(highlighted_titles(fake.cards().last().expect("card")), want);
     }
     for posts in [vec![], vec![0]] {
         let result = renderer
-            .render_changes(req(&member, &schedule, Template::Classic), &posts)
+            .render_changes(req(&member, &schedule), &posts)
             .await;
         assert!(matches!(result, Err(ScheduleError::InvalidHighlight(_))));
     }
@@ -410,21 +402,19 @@ async fn only_the_noticed_posts_are_highlighted() {
 async fn warm(renderer: Schedule) -> usize {
     let schedule = card_schedule(701);
     renderer
-        .prewarm(&schedule_member(), &schedule, Template::Orbit)
+        .prewarm(&schedule_member(), &schedule)
         .await
         .expect("prewarm")
 }
 
-async fn request(renderer: Schedule) -> usize {
+async fn request(renderer: Schedule) -> Bytes {
     let schedule = card_schedule(701);
-    let pages = renderer
-        .render(req(&schedule_member(), &schedule, Template::Orbit))
-        .await;
-    pages.expect("request").len()
+    let image = renderer.render(req(&schedule_member(), &schedule)).await;
+    image.expect("request")
 }
 
-async fn prewarm_and_request(prewarm_first: bool) -> (usize, usize, usize) {
-    let (fake, open) = FakeSchedule::gated(|_, _, _| Ok(vec![png_page("S")]));
+async fn prewarm_and_request(prewarm_first: bool) -> (usize, Bytes, usize) {
+    let (fake, open) = FakeSchedule::gated(|_, _| Ok(png_page("S")));
     let renderer = Rig::new(photos()).schedule(fake.clone(), 16);
     let (warm, request) = if prewarm_first {
         let warm = tokio::spawn(warm(renderer.clone()));
@@ -438,38 +428,41 @@ async fn prewarm_and_request(prewarm_first: bool) -> (usize, usize, usize) {
     tokio::time::sleep(Duration::from_millis(20)).await;
     open.send(()).expect("open");
     let warmed = warm.await.expect("join");
-    let pages = request.await.expect("join");
-    (warmed, pages, fake.calls())
+    let image = request.await.expect("join");
+    (warmed, image, fake.calls())
 }
 
 #[tokio::test]
 async fn prewarm_and_requests_share_one_draw_in_either_order() {
-    assert_eq!(prewarm_and_request(true).await, (1, 1, 1));
-    assert_eq!(prewarm_and_request(false).await, (0, 1, 1));
+    assert_eq!(
+        prewarm_and_request(true).await,
+        (1, Bytes::from(png_page("S")), 1)
+    );
+    assert_eq!(
+        prewarm_and_request(false).await,
+        (0, Bytes::from(png_page("S")), 1)
+    );
 }
 
 #[tokio::test]
 async fn warm_requests_hit_memory_quickly() {
-    let fake = FakeSchedule::new(|_, _, _| Ok(vec![super::support::jpeg(128 << 10, 1)]));
+    let fake = FakeSchedule::new(|_, _| Ok(super::support::png(128 << 10, 1)));
     let renderer = Rig::new(photos()).schedule(fake, 64);
     let members: Vec<Member> = (1..=8)
         .map(|i| super::support::member(i, &format!("UCperf{i:02}"), &format!("Perf {i:02}")))
         .collect();
     let schedules: Vec<PublishedSchedule> = (0..8).map(|i| card_schedule(800 + i)).collect();
     for (member, schedule) in members.iter().zip(&schedules) {
-        renderer
-            .prewarm(member, schedule, Template::Orbit)
-            .await
-            .expect("prewarm");
+        renderer.prewarm(member, schedule).await.expect("prewarm");
     }
     let mut took = Vec::with_capacity(400);
     for i in 0..400 {
         let started = std::time::Instant::now();
-        let pages = renderer
-            .render(req(&members[i % 8], &schedules[i % 8], Template::Orbit))
+        let image = renderer
+            .render(req(&members[i % 8], &schedules[i % 8]))
             .await;
         took.push(started.elapsed());
-        assert_eq!(pages.expect("render").len(), 1);
+        assert_eq!(image.expect("render").len(), 128 << 10);
     }
     took.sort_unstable();
     let stats = renderer.cache_stats();

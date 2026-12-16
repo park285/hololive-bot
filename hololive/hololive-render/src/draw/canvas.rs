@@ -4,7 +4,7 @@ use super::color::{Rgba, hex};
 use super::geom::{Pt, Rect, Shape, circle, mv, outline, pt, xf};
 use super::image::{Alpha, AlphaRef, IRect, Image};
 use super::num::{byte, ceil, floor, index, narrow, trunc};
-use super::resample::{Aff3, HalfScale, downscale, transform};
+use super::resample::{Aff3, transform};
 use super::text::Fonts;
 use crate::Photo;
 
@@ -22,7 +22,6 @@ struct Scratch {
     layer: Vec<u8>,
     radial_x: Vec<f64>,
     blur: blur::Blur,
-    half: HalfScale,
 }
 
 impl Scratch {
@@ -92,11 +91,6 @@ pub struct Vignette {
     pub r0: f64,
     pub r1: f64,
     pub tint: Tint,
-}
-
-pub struct PreparedPhoto {
-    layer: Image,
-    mask: Alpha,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -185,7 +179,30 @@ fn aligned_rect(s: &Shape, scale: f64) -> Option<IRect> {
     Some(IRect::canon(x0, y0, x1, y1))
 }
 
+#[derive(Clone, Copy)]
+pub enum Layout {
+    Standard,
+    Poster,
+}
+
 impl<'a> Canvas<'a> {
+    pub fn card(f: &'a Fonts<'a>, layout: Layout) -> Self {
+        const SCALE: f64 = super::num::float(crate::OUTPUT_WIDTH) / 1600.0;
+        let (w, h, s) = match layout {
+            Layout::Standard => (1600.0, 900.0, SCALE),
+            Layout::Poster => (2000.0, 1125.0, SCALE * 0.8),
+        };
+        Self {
+            img: Image::sized(crate::OUTPUT_WIDTH, crate::OUTPUT_HEIGHT),
+            s,
+            f,
+            w,
+            h,
+            scratch: Scratch::default(),
+        }
+    }
+
+    #[cfg(test)]
     pub fn new(w: usize, h: usize, s: f64, f: &'a Fonts<'a>) -> Self {
         Self {
             img: Image::sized(
@@ -198,14 +215,6 @@ impl<'a> Canvas<'a> {
             h: super::num::float(h),
             scratch: Scratch::default(),
         }
-    }
-
-    pub const fn tall(&self) -> bool {
-        self.h > self.w
-    }
-
-    pub const fn k_max(&self) -> f64 {
-        if self.tall() { 1.24 } else { 1.12 }
     }
 
     fn device_bounds(&self, s: &Shape, pad: f64) -> IRect {
@@ -234,6 +243,15 @@ impl<'a> Canvas<'a> {
         Some(r)
     }
 
+    pub(super) fn text_mask(&self, shape: &Shape) -> Alpha {
+        let rect = self.dev_rect(shape, 0.0);
+        let mut pix = Vec::new();
+        if !rect.empty() {
+            fill_coverage(self.s, shape, rect, &mut pix);
+        }
+        Alpha { rect, pix }
+    }
+
     pub fn fill(&mut self, s: &Shape, col: Rgba) {
         if let Some(r) = aligned_rect(s, self.s) {
             self.img.fill_over(r, col.wide());
@@ -256,8 +274,17 @@ impl<'a> Canvas<'a> {
         if r.empty() {
             return;
         }
-        let w = trunc(period.0 * self.s).min(r.dx());
-        let h = trunc(period.1 * self.s).min(r.dy());
+        let count = (1..=25)
+            .find(|&n| {
+                let whole = |p: f64| {
+                    let exact = p * self.s * f64::from(n);
+                    (exact - exact.round()).abs() < 1e-8
+                };
+                whole(period.0) && whole(period.1)
+            })
+            .expect("tile period at supported resolution");
+        let w = trunc((period.0 * self.s * f64::from(count)).round()).min(r.dx());
+        let h = trunc((period.1 * self.s * f64::from(count)).round()).min(r.dy());
         if w <= 0 || h <= 0 {
             return;
         }
@@ -425,19 +452,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    pub fn prepare_photo(
-        &self,
-        src: &Photo,
-        clip: &Shape,
-        frame: (Rect, f64),
-    ) -> Option<PreparedPhoto> {
-        let r = self.dev_rect(clip, 0.0);
-        if r.empty() {
-            return None;
-        }
-        let mut pix = Vec::new();
-        fill_coverage(self.s, clip, r, &mut pix);
-        let mask = Alpha { rect: r, pix };
+    pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
         let (b, angle) = frame;
         let img = src.image();
         let (sw, sh) = (f64::from(img.rect.dx()), f64::from(img.rect.dy()));
@@ -456,19 +471,7 @@ impl<'a> Canvas<'a> {
             cs,
             cy - (sn * scx + cs * scy),
         ]);
-        let layer = render_photo_layer(img, mask.rect, &aff, Vec::new());
-        Some(PreparedPhoto { layer, mask })
-    }
-
-    pub fn draw_prepared_photo(&mut self, prepared: &PreparedPhoto) {
-        self.img
-            .draw_image(prepared.mask.rect, &prepared.layer, prepared.mask.as_ref());
-    }
-
-    pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
-        if let Some(prepared) = self.prepare_photo(src, clip, frame) {
-            self.draw_prepared_photo(&prepared);
-        }
+        self.photo_affine(img, clip, &aff);
     }
 
     pub fn photo_affine(&mut self, img: &Image, clip: &Shape, aff: &Aff3) {
@@ -529,15 +532,5 @@ impl<'a> Canvas<'a> {
                 tint: md.tint,
             },
         );
-    }
-
-    pub fn downscale(&mut self, w: usize, h: usize) -> Image {
-        let mut dst = Image::sized(w, h);
-        self.downscale_into(&mut dst);
-        dst
-    }
-
-    pub fn downscale_into(&mut self, dst: &mut Image) {
-        downscale(&self.img, dst, &mut self.scratch.half);
     }
 }

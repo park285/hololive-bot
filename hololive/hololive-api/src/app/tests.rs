@@ -31,7 +31,6 @@ struct CardChangeRecording {
     prerenders: usize,
     profile_dirty: Vec<ProfileDirtyRecord>,
     schedule_channels: Vec<String>,
-    schedule_members: Vec<i32>,
 }
 
 fn dispatch_recording(rec: &Mutex<CardChangeRecording>, change: &CardDataChange) {
@@ -46,8 +45,6 @@ fn dispatch_recording(rec: &Mutex<CardChangeRecording>, change: &CardDataChange)
         state
             .schedule_channels
             .push(change.schedule_channel_id.clone());
-    } else if change.schedule_member_id > 0 {
-        state.schedule_members.push(change.schedule_member_id);
     } else {
         state.prerenders += 1;
     }
@@ -62,14 +59,7 @@ fn card_data_change_routing_matches_all_branches() {
         &recorded,
         &CardDataChange::profile_channels(vec!["UC1".to_owned()]),
     );
-    dispatch_recording(&recorded, &CardDataChange::schedule("UC2".to_owned(), 9));
-    dispatch_recording(
-        &recorded,
-        &CardDataChange {
-            schedule_member_id: 11,
-            ..CardDataChange::default()
-        },
-    );
+    dispatch_recording(&recorded, &CardDataChange::schedule("UC2".to_owned()));
     dispatch_recording(&recorded, &CardDataChange::default());
 
     let state = recorded.into_inner().expect("lock");
@@ -79,7 +69,6 @@ fn card_data_change_routing_matches_all_branches() {
         vec![(7, vec![]), (0, vec!["UC1".to_owned()])]
     );
     assert_eq!(state.schedule_channels, vec!["UC2".to_owned()]);
-    assert_eq!(state.schedule_members, vec![11]);
 }
 
 async fn stop_with_youtube(

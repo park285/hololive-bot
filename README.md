@@ -10,9 +10,7 @@
 
 ## 주간 일정 포스터
 
-`!스케쥴 미코`처럼 멤버 이름으로 이번 주 포스터를 조회합니다. 카드 디자인은 채팅에서 고르지 않습니다. 관리자는 Iris Console의 **홀로라이브 → 멤버 관리**에서 멤버별로 **기존** 또는 **궤도**를 저장합니다. 다음 조회부터 적용되며 다른 멤버에게 영향을 주지 않습니다. 최초 설정은 소피아만 궤도이고 나머지는 기존입니다.
-
-궤도 카드는 하루 방송을 시간순으로 묶고 1~8장의 PNG를 한 앨범으로 보냅니다. 이미지 예산(8장·개별 20 MiB·합계 30 MiB·공유 작업 12초)을 넘거나 명령의 남은 시간 중 ¾ 안에 이미지를 준비하지 못한 경우, 또는 참가자·태그를 생략해야 하는 편성은 전체 일정을 `schedule.txt` 하나로 보냅니다. `!일정`은 별도의 일정 조회 명령입니다.
+`!스케쥴 미코`처럼 멤버 이름으로 이번 주 포스터를 조회합니다. 주간 일정표와 월간 달력은 모두 가로 16:9의 2560×1440 무손실 PNG입니다. 주간 일정표는 멤버별로 Classic 카드 한 장을 그립니다. 쿄코·소피아·메라·츠즈리는 요청마다 직전 디자인을 제외한 시안 중 하나를 선택합니다. `!일정`은 별도의 일정 조회 명령입니다.
 
 변경 감지가 켜져 있고 두 멤버의 확정 일정표가 게시 중이면, 한쪽 포스터에 적힌 합방을 상대의 `!스케쥴`에도 반영합니다. 참여자나 방송 채널이 명확하고 시작 시각이 정해진 경우에만 빈 시간이나 미정 칸을 채웁니다. 본인이 공지한 다른 방송이나 휴방은 유지합니다. [반영 조건과 철회 방법](docs/current/services/hololive-api.md#주간-일정표-간-합방-연동)을 참고하세요.
 
@@ -116,10 +114,10 @@ RUST_GATE_PACKAGES="hololive-dbtest hololive-api" bash scripts/ci/rust-gate.sh
 
 ```bash
 cargo bench --locked -p hololive-render --bench render
-cargo bench --locked -p hololive-render --bench render -- prism-bday sopia-3x4 orbit-overflow
+cargo bench --locked -p hololive-render --bench render -- prism-bday sopia-16x9 overflow-kyoko-16x9
 ```
 
-CSV에는 사례별 페이지 수, JPEG 바이트 합계, 첫 호출 시간과 이어지는 5회 측정의 중앙값이 마이크로초 단위로 나옵니다. 같은 프로세스에서 렌더러를 재사용하므로 앞선 사례와 글꼴이나 배경 캐시를 공유할 수 있습니다. 특정 사례를 처음부터 측정할 때는 그 이름만 지정합니다. API 대기열, 네트워크와 완성 이미지 캐시는 측정 범위에서 제외합니다.
+CSV에는 사례별 페이지 수, PNG 바이트 합계, 첫 호출 시간과 이어지는 5회 측정의 중앙값이 마이크로초 단위로 나옵니다. 같은 프로세스에서 렌더러를 재사용하므로 앞선 사례와 글꼴이나 배경 캐시를 공유할 수 있습니다. 특정 사례를 처음부터 측정할 때는 그 이름만 지정합니다. API 대기열, 네트워크와 완성 이미지 캐시는 측정 범위에서 제외합니다.
 
 `./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트와 Rust 워크스페이스 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`hololive/hololive-scripttest`)은 `local-ci.sh`에서 제품 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 시험 병렬도는 4로 제한합니다. 스택 훅이 호출하는 `scripts/ci/pre-push-gate.sh`는 기본적으로 변경 경로에 따라 주석 스캔, Rust 서식, Quadlet 생성을 검사합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 로컬 통합 검사와 함께 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)도 실행합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
 

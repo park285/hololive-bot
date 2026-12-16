@@ -59,11 +59,7 @@ fn map_change_target_preserves_variants() {
     assert_eq!(map_change_target(ChangeTarget::All), CardDataChange::all());
     assert_eq!(
         map_change_target(ChangeTarget::Channel("UC1".to_owned())),
-        CardDataChange::schedule("UC1".to_owned(), 0)
-    );
-    assert_eq!(
-        map_change_target(ChangeTarget::Member(42)),
-        CardDataChange::schedule(String::new(), 42)
+        CardDataChange::schedule("UC1".to_owned())
     );
 }
 

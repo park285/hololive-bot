@@ -89,3 +89,49 @@ fn translated_outline_is_clipped_at_the_destination_and_reused_by_shape() {
     direct.stroke(&shifted, 2.0, hex(0x0000_CAFE));
     assert_eq!(cached.img, direct.img);
 }
+
+#[test]
+fn fractional_pattern_periods_repeat_on_pixel_boundaries() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::ScheduleCard);
+    let mut c = Canvas::card(&fonts, super::Layout::Poster);
+    c.tile((40.0, 1.0 / c.s), |tile| {
+        assert_eq!((tile.img.width(), tile.img.height()), (256, 5));
+        tile.img.pix.fill(255);
+    });
+    assert!(c.img.pix.iter().all(|value| *value == 255));
+    c.tile((56.0, 56.0), |tile| {
+        assert_eq!((tile.img.width(), tile.img.height()), (1792, 1440));
+    });
+}
+
+#[test]
+fn cached_labels_follow_position_scale_clip_and_font_but_allow_recoloring() {
+    let set = FontSet::load().expect("fonts");
+    for family in [Fallback::ScheduleCard, Fallback::Calendar] {
+        let fonts = Fonts::new(&set, family);
+        for (w, scale) in [(64, 1.6), (220, 1.6), (220, 1.28)] {
+            compare_labels(&fonts, w, scale);
+        }
+    }
+}
+
+fn compare_labels(fonts: &Fonts<'_>, w: usize, scale: f64) {
+    use crate::draw::text::{Face, center, left, tracked};
+    let t = tracked(17.5, Face::Bold, 0.0);
+    let mut cached = Canvas::new(w, 48, scale, fonts);
+    let mut direct = Canvas::new(w, 48, scale, fonts);
+    for label in [
+        left(t, "가나다 歌枠", 17.0, 30.0),
+        left(t, "가나다 歌枠", 17.25, 30.0),
+        center(t, "가나다 歌枠", 17.0, 30.0),
+        left(tracked(17.5, Face::Bold, 0.5), "가나다 歌枠", 17.0, 30.0),
+        left(t, "다른 방송", 17.0, 30.0),
+    ] {
+        for color in [hex(0x0055_8844), rgba(0x00FF_AA11, 0.5)] {
+            cached.text(label, color);
+            direct.fill(&direct.text_shape(label), color);
+            assert_eq!(cached.img, direct.img);
+        }
+    }
+}

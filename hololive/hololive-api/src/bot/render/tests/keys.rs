@@ -1,5 +1,4 @@
 use hololive_render::calendar::{PageKind, Theme};
-use hololive_render::schedulecard::{Format, Template};
 use hololive_shared::contracts::alarm::CelebrationKind;
 use hololive_shared::member::{CalendarEntry, Member};
 use hololive_shared::sha256::sha256;
@@ -7,7 +6,7 @@ use hololive_shared::sha256::sha256;
 use super::support::{card_schedule, entry, member, schedule_member};
 use crate::bot::render::calendar::{CalendarKey, CalendarMonth, hash_entries, unique_photo_urls};
 use crate::bot::render::photos::thumbnail_url;
-use crate::bot::render::schedule::{Design, ScheduleKey};
+use crate::bot::render::schedule::ScheduleKey;
 
 const fn month(year: i32, month: u8) -> CalendarMonth {
     CalendarMonth { year, month }
@@ -67,12 +66,12 @@ fn calendar_album_keys_follow_the_documented_format() {
     );
     assert_eq!(
         birthday.album_key(),
-        "bot:calendar:album:v9:2026-03:birthday:prism_daylight"
+        "bot:calendar:album:v10:2026-03:birthday:prism_daylight"
     );
     let stage = CalendarKey::new(month(987, 11), PageKind::Anniversary, Theme::POOL[6], &[]);
     assert_eq!(
         stage.album_key(),
-        "bot:calendar:album:v9:0987-11:anniversary:holo_stage"
+        "bot:calendar:album:v10:0987-11:anniversary:holo_stage"
     );
     let names: Vec<&str> = Theme::POOL.iter().map(|t| t.as_str()).collect();
     assert_eq!(
@@ -164,8 +163,6 @@ fn sample_key() -> ScheduleKey {
         changed_at_ns: 5,
         edited_at_ns: -7,
         changes: 2,
-        format: Format::Portrait3x4,
-        template: Template::Orbit,
         variant: "kyoko-night".to_owned(),
         member_name: "페코 \"q\"\n\t\u{1}\u{7f}\u{85}é".to_owned(),
         photo: "https://yt3.ggpht.com/a=s88".to_owned(),
@@ -176,12 +173,12 @@ fn sample_key() -> ScheduleKey {
 #[test]
 fn schedule_key_text_quotes_free_text_fields() {
     let mut key = sample_key();
-    let text = r#"42:1700000000123456789:5:-7:2:3x4:orbit:"kyoko-night":"페코 \"q\"\n\t\u{1}\u{7f}\u{85}é":"https://yt3.ggpht.com/a=s88""#;
+    let text = r#"42:1700000000123456789:5:-7:2:"kyoko-night":"페코 \"q\"\n\t\u{1}\u{7f}\u{85}é":"https://yt3.ggpht.com/a=s88""#;
     assert_eq!(key.text(), text);
     "3,11".clone_into(&mut key.highlight);
     assert_eq!(key.text(), format!("{text}:highlight=3,11"));
     let (shared, hash) = key.shared();
-    assert_eq!(shared, "bot:schedule:card:v7:42:3x4:orbit:kyoko-night");
+    assert_eq!(shared, "bot:schedule:card:v8:42:kyoko-night");
     assert_eq!(hash, sha256(key.text().as_bytes()));
     assert_eq!(key.content_version(), 1_700_000_000_123_456_789);
 }
@@ -198,28 +195,19 @@ fn schedule_key_fields_cannot_bleed_into_each_other() {
 
 #[test]
 fn schedule_keys_change_with_rows_names_and_photos() {
-    let design = Design {
-        format: Format::Portrait3x4,
-        template: Template::Classic,
-        variant: "",
-    };
     let schedule = card_schedule(1);
-    let base = ScheduleKey::new(&schedule_member(), &schedule, &design);
+    let base = ScheduleKey::new(&schedule_member(), &schedule, "");
     let mut renamed = schedule_member();
     "쿄코쨩".clone_into(&mut renamed.short_korean_name);
     let mut photo = schedule_member();
     "https://yt3.ggpht.com/p=s88".clone_into(&mut photo.photo);
     let mut later = card_schedule(1);
     later.extracted_at += time::Duration::minutes(1);
-    let orbit = Design {
-        template: Template::Orbit,
-        ..design
-    };
     for other in [
-        ScheduleKey::new(&renamed, &schedule, &design),
-        ScheduleKey::new(&photo, &schedule, &design),
-        ScheduleKey::new(&schedule_member(), &later, &design),
-        ScheduleKey::new(&schedule_member(), &schedule, &orbit),
+        ScheduleKey::new(&renamed, &schedule, ""),
+        ScheduleKey::new(&photo, &schedule, ""),
+        ScheduleKey::new(&schedule_member(), &later, ""),
+        ScheduleKey::new(&schedule_member(), &schedule, "polished-dark"),
     ] {
         assert_ne!(other.text(), base.text());
     }

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use hololive_render::schedulecard::Template;
 use hololive_shared::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
 use serde::Serialize;
 use time::{Date, OffsetDateTime};
@@ -17,10 +16,9 @@ use super::sql::{
     PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS, RECORD_ROWS_FAILURE, WEEK_TERMS,
     WEEKLY_SOURCES,
 };
-use super::templates::template;
 use super::types::{
-    Card, CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule,
-    PublishedSchedule, Row, RowStatus, Slot, Term, Week,
+    CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule, PublishedSchedule,
+    Row, RowStatus, Slot, Term, Week,
 };
 use super::{Error, Store, apply_changes, begin, db, finish, list_limit, read_only};
 
@@ -279,16 +277,15 @@ pub(super) async fn card_rows(
     tx: &impl Querier,
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
-) -> Result<Option<Card>, Error> {
+) -> Result<Option<PublishedSchedule>, Error> {
     let rows = tx.query(statement, params).await.map_err(db("load rows"))?;
     let Some(first) = rows.first() else {
         return Ok(None);
     };
     let mut schedule = schedule_header(first)?;
-    let template = template(&Columns::new(first, "load rows"), 23)?;
     schedule.rows = rows.iter().map(card_item).collect::<Result<_, _>>()?;
     schedule.changes = published_changes(tx, schedule.poster_id, schedule.extracted_at).await?;
-    Ok(Some(Card { schedule, template }))
+    Ok(Some(schedule))
 }
 
 async fn schedules(
@@ -483,32 +480,19 @@ impl Store {
     pub async fn published_member_rows(
         &self,
         request: &CardRequest,
-    ) -> Result<Option<Card>, Error> {
-        let classic = Template::Classic.as_str();
-        let on = request.on;
-        self.card_rows(
-            &PUBLISHED_ROWS,
-            &[&request.channel_id, &on, &request.member_id, &classic],
-        )
-        .await
+    ) -> Result<Option<PublishedSchedule>, Error> {
+        self.card_rows(&PUBLISHED_ROWS, &[&request.channel_id, &request.on])
+            .await
     }
 
     pub async fn member_poster_rows(
         &self,
         poster_id: i64,
         request: &CardRequest,
-    ) -> Result<Option<Card>, Error> {
-        let classic = Template::Classic.as_str();
-        let on = request.on;
+    ) -> Result<Option<PublishedSchedule>, Error> {
         self.card_rows(
             &NOTICE_ROWS,
-            &[
-                &request.channel_id,
-                &on,
-                &request.member_id,
-                &classic,
-                &poster_id,
-            ],
+            &[&request.channel_id, &request.on, &poster_id],
         )
         .await
     }
@@ -517,7 +501,7 @@ impl Store {
         &self,
         statement: &Statement,
         params: &[&(dyn ToSql + Sync)],
-    ) -> Result<Option<Card>, Error> {
+    ) -> Result<Option<PublishedSchedule>, Error> {
         let mut lease = self.lease().await?;
         let tx = begin(&mut lease, read_only()).await?;
         let result = card_rows(&tx, statement, params).await;

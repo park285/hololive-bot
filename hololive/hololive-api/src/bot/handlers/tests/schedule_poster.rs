@@ -4,14 +4,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::schedulecard::Template;
 use hololive_shared::member::Member;
 use hololive_shared::postgres::Error as PgError;
 use time::macros::date;
 
 use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
 use crate::alarmhttp;
-use crate::bot::handlers::schedule_poster::{RenderTarget, render_schedule_reply};
+use crate::bot::handlers::schedule_poster::{
+    RenderTarget, render_schedule_reply, starts_new_album,
+};
 use crate::bot::handlers::schedule_poster_notice::schedule_notice_headline;
 use crate::bot::handlers::schedule_poster_text::format_schedule_text;
 use crate::bot::handlers::{
@@ -23,13 +24,13 @@ use crate::bot::matcher::Group;
 use crate::bot::messaging::ErrorKey;
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
-    self, Card, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
+    self, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
     Settlement, Week,
 };
 
 #[derive(Clone, Default)]
 struct FakePosters {
-    cards: HashMap<i32, Option<Card>>,
+    cards: HashMap<String, Option<PublishedSchedule>>,
     fail: bool,
     seen_requests: Arc<Mutex<Vec<CardRequest>>>,
 }
@@ -38,7 +39,7 @@ impl SchedulePosterReader for FakePosters {
     fn published_member_rows(
         &self,
         request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
+    ) -> impl Future<Output = Result<Option<PublishedSchedule>, scheduleposter::Error>> + Send {
         self.seen_requests
             .lock()
             .expect("requests")
@@ -46,18 +47,18 @@ impl SchedulePosterReader for FakePosters {
         let out = if self.fail {
             Err(scheduleposter::Error::NotFound)
         } else {
-            Ok(self.cards.get(&request.member_id).cloned().flatten())
+            Ok(self.cards.get(&request.channel_id).cloned().flatten())
         };
         future::ready(out)
     }
 }
 
-type MemberPages = HashMap<i32, Result<Vec<Bytes>, ScheduleError>>;
+type MemberImages = HashMap<i32, Result<Bytes, ScheduleError>>;
 type SeenHighlights = Arc<Mutex<Vec<Vec<i64>>>>;
 
 #[derive(Clone)]
 struct FakeRenderer {
-    pages_by_member: MemberPages,
+    image_by_member: MemberImages,
     seen_highlights: SeenHighlights,
     delay: Duration,
 }
@@ -65,7 +66,7 @@ struct FakeRenderer {
 impl Default for FakeRenderer {
     fn default() -> Self {
         Self {
-            pages_by_member: HashMap::new(),
+            image_by_member: HashMap::new(),
             seen_highlights: Arc::new(Mutex::new(Vec::new())),
             delay: Duration::ZERO,
         }
@@ -73,24 +74,21 @@ impl Default for FakeRenderer {
 }
 
 impl ScheduleCardRenderer for FakeRenderer {
-    async fn render_schedule(
-        &self,
-        request: ScheduleRequest<'_>,
-    ) -> Result<Vec<Bytes>, ScheduleError> {
+    async fn render_schedule(&self, request: ScheduleRequest<'_>) -> Result<Bytes, ScheduleError> {
         if !self.delay.is_zero() {
             tokio::time::sleep(self.delay).await;
         }
-        self.pages_by_member
+        self.image_by_member
             .get(&request.member.id)
             .cloned()
-            .unwrap_or_else(|| Ok(vec![Bytes::from_static(b"page")]))
+            .unwrap_or_else(|| Ok(Bytes::from_static(b"page")))
     }
 
     fn render_changes(
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         self.seen_highlights
             .lock()
             .expect("highlights")
@@ -103,7 +101,7 @@ impl ScheduleCardRenderer for FakeRenderer {
 struct FakeNoticeState {
     notice: Option<Notice>,
     change_posts: Vec<i64>,
-    card: Option<Card>,
+    card: Option<PublishedSchedule>,
     settled: Vec<(NoticeStatus, i32)>,
     absorbs: Vec<bool>,
     card_requests: Vec<CardRequest>,
@@ -125,7 +123,7 @@ impl ScheduleNoticeRepo for FakeNoticeRepo {
         state.card_requests.push(request.clone());
         future::ready(Ok(state.card.clone().map(|card| {
             scheduleposter::NoticeCard {
-                card,
+                schedule: card,
                 changed_posts: state.change_posts.clone(),
                 revisions: serde_json::json!({}),
             }
@@ -193,13 +191,6 @@ fn sample_schedule() -> PublishedSchedule {
     }
 }
 
-fn sample_card() -> Card {
-    Card {
-        schedule: sample_schedule(),
-        template: Template::Classic,
-    }
-}
-
 fn member(id: i32, channel_id: &str, name: &str, short_ko: &str) -> Member {
     Member {
         id,
@@ -226,14 +217,18 @@ fn group_poster_lookup() -> FakeLookup {
 async fn schedule_poster_handles_single_group_albums_and_text_budget_fallback() {
     let (_db, formatter) = test_formatter().await;
     let mut posters = FakePosters::default();
-    posters.cards.insert(1, Some(sample_card()));
-    posters.cards.insert(2, Some(sample_card()));
+    posters
+        .cards
+        .insert("UC1".to_owned(), Some(sample_schedule()));
+    posters
+        .cards
+        .insert("UC2".to_owned(), Some(sample_schedule()));
     let mut renderer = FakeRenderer::default();
     renderer
-        .pages_by_member
-        .insert(1, Ok(vec![Bytes::from_static(b"p1")]));
+        .image_by_member
+        .insert(1, Ok(Bytes::from_static(b"p1")));
     renderer
-        .pages_by_member
+        .image_by_member
         .insert(2, Err(ScheduleError::Budget));
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-sp-1");
@@ -254,10 +249,7 @@ async fn schedule_poster_handles_single_group_albums_and_text_budget_fallback() 
         date!(2026 - 11 - 14)
     );
     assert_eq!(reply.images().len(), 1);
-    assert_eq!(
-        reply.images()[0].content_type.as_deref(),
-        Some("image/jpeg")
-    );
+    assert_eq!(reply.images()[0].content_type.as_deref(), Some("image/png"));
     assert_eq!(reply.text_files().len(), 1);
     assert_eq!(reply.text_files()[0].name, "schedule.txt");
     assert!(reply.text_files()[0].text.contains("노래 방송"));
@@ -276,10 +268,12 @@ async fn schedule_poster_propagates_text_file_outcome_unknown() {
         now: test_now(),
     };
     let mut posters = FakePosters::default();
-    posters.cards.insert(1, Some(sample_card()));
+    posters
+        .cards
+        .insert("UC1".to_owned(), Some(sample_schedule()));
     let mut renderer = FakeRenderer::default();
     renderer
-        .pages_by_member
+        .image_by_member
         .insert(1, Err(ScheduleError::Budget));
     let err = SchedulePosterHandler::new(
         posters,
@@ -314,10 +308,12 @@ async fn schedule_poster_handles_missing_and_render_failure_without_partial_send
     assert_eq!(reply.messages()[0], formatter.schedule_poster_not_found());
 
     let mut posters = FakePosters::default();
-    posters.cards.insert(1, Some(sample_card()));
+    posters
+        .cards
+        .insert("UC1".to_owned(), Some(sample_schedule()));
     let mut renderer = FakeRenderer::default();
     renderer
-        .pages_by_member
+        .image_by_member
         .insert(1, Err(ScheduleError::MissingPage));
     let err = SchedulePosterHandler::new(
         posters,
@@ -342,7 +338,7 @@ async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room
         let mut state = repo.state.lock().expect("state");
         state.notice = Some(notice);
         state.change_posts = vec![9001, 9002];
-        state.card = Some(sample_card());
+        state.card = Some(sample_schedule());
     }
     let reply = FakeReply::plain();
     reply.fail_room("room-prepare", SendError::Failed("invalid".to_owned()));
@@ -425,7 +421,7 @@ async fn notifier_handles_skip_reasons_and_zero_rooms() {
         claimed_at: test_now(),
         lease_until: test_now() + time::Duration::minutes(5),
     });
-    repo.state.lock().expect("state").card = Some(sample_card());
+    repo.state.lock().expect("state").card = Some(sample_schedule());
     assert!(notifier.notify_next().await.expect("zero rooms"));
     assert_eq!(
         repo.state.lock().expect("state").settled[1],
@@ -464,7 +460,6 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
     let target = RenderTarget {
         member: &pekora,
         schedule: &schedule,
-        template: Template::Classic,
         notice_posts: Some(&[]),
         variant_seed: None,
     };
@@ -485,14 +480,13 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
 
     let mut budget_renderer = FakeRenderer::default();
     budget_renderer
-        .pages_by_member
+        .image_by_member
         .insert(1, Err(ScheduleError::Budget));
     let expired = render_schedule_reply(
         &budget_renderer,
         RenderTarget {
             member: &pekora,
             schedule: &schedule,
-            template: Template::Orbit,
             notice_posts: Some(&[]),
             variant_seed: None,
         },
@@ -503,6 +497,34 @@ async fn render_schedule_reply_enforces_deadline_and_expired_budget() {
         expired,
         Err(HandlerError::ScheduleRender(ScheduleError::Timeout))
     ));
+}
+
+#[test]
+fn a_group_album_splits_at_eight_cards_or_over_thirty_mib() {
+    assert!(!starts_new_album(7, 29 << 20, 1 << 20));
+    assert!(starts_new_album(8, 8 << 20, 1 << 20));
+    assert!(starts_new_album(1, 15 << 20, (15 << 20) + 1));
+}
+
+fn nine_schedules() -> (FakePosters, FakeLookup) {
+    let mut posters = FakePosters::default();
+    let members: Vec<_> = (1..=9)
+        .map(|id| {
+            let channel = format!("UC{id}");
+            posters
+                .cards
+                .insert(channel.clone(), Some(sample_schedule()));
+            member(id, &channel, "member", "멤버")
+        })
+        .collect();
+    let lookup = FakeLookup::new(members.clone()).with_group(
+        "후와모코",
+        Group {
+            name: "후와모코".to_owned(),
+            members,
+        },
+    );
+    (posters, lookup)
 }
 
 #[tokio::test]
@@ -516,17 +538,8 @@ async fn schedule_poster_splits_albums_and_validates_empty_or_query_errors() {
         formatter: &formatter,
         now: test_now(),
     };
-    let mut posters = FakePosters::default();
-    posters.cards.insert(1, Some(sample_card()));
-    posters.cards.insert(2, Some(sample_card()));
-    let mut renderer = FakeRenderer::default();
-    renderer
-        .pages_by_member
-        .insert(1, Ok(vec![Bytes::from(vec![b'a'; 64]); 6]));
-    renderer
-        .pages_by_member
-        .insert(2, Ok(vec![Bytes::from(vec![b'b'; 64]); 6]));
-    let handler = SchedulePosterHandler::new(posters, renderer, group_poster_lookup());
+    let (posters, lookup) = nine_schedules();
+    let handler = SchedulePosterHandler::new(posters, FakeRenderer::default(), lookup);
     handler.execute(&ctx, "").await.expect("empty query");
     handler
         .execute(&ctx, "후와모코")
@@ -537,8 +550,8 @@ async fn schedule_poster_splits_albums_and_validates_empty_or_query_errors() {
         formatter.resolve_error(ErrorKey::SchedulePosterNeedMemberName)
     );
     assert_eq!(reply.images().len(), 2);
-    assert_eq!(reply.images()[0].images.len(), 6);
-    assert_eq!(reply.images()[1].images.len(), 6);
+    assert_eq!(reply.images()[0].images.len(), 8);
+    assert_eq!(reply.images()[1].images.len(), 1);
 
     let failing_posters = FakePosters {
         fail: true,
@@ -564,7 +577,7 @@ async fn notifier_skips_missing_cases_and_sends_shifted_headline_and_text_identi
     let reply = FakeReply::plain();
     let mut renderer = FakeRenderer::default();
     renderer
-        .pages_by_member
+        .image_by_member
         .insert(1, Err(ScheduleError::Budget));
     let notifier = SchedulePosterNotifier::new(NoticeDeps {
         notices: repo.clone(),
@@ -594,10 +607,7 @@ async fn notifier_skips_missing_cases_and_sends_shifted_headline_and_text_identi
     {
         let mut state = repo.state.lock().expect("state");
         state.notice = Some(notice_fixture(62, NoticeKind::Published, None));
-        state.card = Some(Card {
-            schedule: shifted,
-            template: Template::Classic,
-        });
+        state.card = Some(shifted);
     }
     notifier.notify_next().await.expect("text fallback sent");
     assert_eq!(
@@ -622,7 +632,7 @@ async fn a_retried_notice_renders_the_day_it_was_created() {
             claimed_at: test_now() + time::Duration::minutes(190),
             lease_until: test_now() + time::Duration::minutes(195),
         });
-        state.card = Some(sample_card());
+        state.card = Some(sample_schedule());
     }
     let notifier = SchedulePosterNotifier::new(NoticeDeps {
         notices: repo.clone(),
@@ -651,7 +661,7 @@ async fn a_headline_that_diverged_still_stages_the_card_and_absorbs_nothing() {
     {
         let mut state = repo.state.lock().expect("state");
         state.notice = Some(notice_fixture(44, NoticeKind::Published, None));
-        state.card = Some(sample_card());
+        state.card = Some(sample_schedule());
     }
     let reply = FakeReply::plain();
     reply.fail_next_message(SendError::Diverged("payload diverged".to_owned()));

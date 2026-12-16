@@ -164,11 +164,11 @@ fn days_outside_one_to_thirty_one_are_not_drawn() {
 }
 
 #[test]
-fn render_produces_a_full_size_jpeg() {
+fn render_produces_a_full_size_png() {
     let case = cases::find("kurokami-anniv");
-    let jpeg = renderer().render(&cases::page(&case)).expect("render");
-    let img = decode(&jpeg, Format::Jpeg).expect("decode rendered jpeg");
-    assert_eq!((img.width, img.height), (1080, 1440));
+    let png = renderer().render(&cases::page(&case)).expect("render");
+    let img = decode(&png, Format::Png).expect("decode rendered png");
+    assert_eq!((img.width, img.height), (2560, 1440));
 }
 
 fn translucent_png(width: u32, height: u32) -> Vec<u8> {
@@ -205,8 +205,8 @@ fn decoded_photos_render_on_prism_and_poster_pages() {
             theme,
             ..page(vec![with_photo(3), with_photo(3), with_photo(9)], "", "")
         };
-        let jpeg = renderer().render(&p).expect("render");
-        let out = decode(&jpeg, Format::Jpeg).expect("decode rendered jpeg");
-        assert_eq!((out.width, out.height), (1080, 1440), "{theme:?}");
+        let png = renderer().render(&p).expect("render");
+        let out = decode(&png, Format::Png).expect("decode rendered png");
+        assert_eq!((out.width, out.height), (2560, 1440), "{theme:?}");
     }
 }

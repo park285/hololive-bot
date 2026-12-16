@@ -3,14 +3,13 @@ use std::borrow::Cow;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use time::{Date, Duration, UtcOffset};
 
-use super::{Card, InvalidCard, Item, ItemError, RenderError, Status, Template};
+use super::{Card, InvalidCard, Item, ItemError, RenderError, Status};
 use crate::Photo;
 use crate::draw::unicode::{is_decimal_digit, is_format, is_letter};
 
 pub const DAYS_PER_WEEK: usize = 7;
 const MAX_NAME_RUNES: usize = 40;
 const MAX_TITLE_RUNES: usize = 120;
-const MAX_ORBIT_TITLE_RUNES: usize = 1000;
 const MAX_WITH_RUNES: usize = 30;
 const MAX_PLACE_RUNES: usize = 60;
 const MAX_NOTE_RUNES: usize = 80;
@@ -78,33 +77,17 @@ impl Slot {
     }
 }
 
-pub fn prepare<'c>(
-    card: &'c Card,
-    drawable: &dyn Fn(char) -> bool,
-) -> Result<View<'c>, RenderError> {
-    let mut v = prepare_week(card, drawable, Template::Classic)?;
-    for d in &mut v.days {
-        d.slots = cap_slots(std::mem::take(&mut d.slots), MAX_SLOTS_PER_DAY);
-    }
-    Ok(v)
-}
-
 const fn invalid(reason: InvalidCard) -> RenderError {
     RenderError::InvalidCard(reason)
 }
 
-pub fn prepare_week<'c>(
+pub fn prepare<'c>(
     card: &'c Card,
     drawable: &dyn Fn(char) -> bool,
-    template: Template,
 ) -> Result<View<'c>, RenderError> {
     let (start, end) = (card.week_start, card.week_end);
     validate_week(card)?;
-    let day_count = match template {
-        Template::Orbit => usize::try_from((end - start).whole_days() + 1).unwrap_or(DAYS_PER_WEEK),
-        Template::Classic => DAYS_PER_WEEK,
-    };
-    let mut days: Vec<Day> = (0..day_count)
+    let mut days: Vec<Day> = (0..DAYS_PER_WEEK)
         .map(|i| Day {
             date: start
                 .checked_add(Duration::days(i64::try_from(i).unwrap_or(0)))
@@ -117,12 +100,11 @@ pub fn prepare_week<'c>(
         let Some(edge) = card_day(it, start, end) else {
             continue;
         };
-        let mut s = to_slot(it, drawable, template).map_err(|e| match e {
-            SlotError::Budget => RenderError::Budget,
-            SlotError::Item(source) => invalid(InvalidCard::Item {
+        let mut s = to_slot(it, drawable).map_err(|source| {
+            invalid(InvalidCard::Item {
                 number: i + 1,
                 source,
-            }),
+            })
         })?;
         if it.day != edge {
             s.start = format!("{} {}", DOW_KO[weekday(it.day)], s.start);
@@ -135,7 +117,7 @@ pub fn prepare_week<'c>(
     for (i, d) in days.iter_mut().enumerate() {
         let mut slots = std::mem::take(&mut d.slots);
         slots.sort_by_key(|s| s.minutes);
-        d.slots = merge_off(slots, from_post[i]);
+        d.slots = cap_slots(merge_off(slots, from_post[i]), MAX_SLOTS_PER_DAY);
     }
     Ok(View {
         name: clean_text(&card.member_name, MAX_NAME_RUNES, drawable),
@@ -194,38 +176,15 @@ fn card_day(it: &Item, start: Date, end: Date) -> Option<Date> {
     None
 }
 
-enum SlotError {
-    Budget,
-    Item(ItemError),
-}
-
-fn exceeds_orbit_budget(it: &Item) -> bool {
-    let long = |limit: usize| move |s: &String| s.chars().nth(limit).is_some();
-    it.with.len() > MAX_WITH_SHOWN
-        || it.tags.len() > MAX_TAGS_SHOWN
-        || it.with.iter().any(long(MAX_WITH_RUNES))
-        || it.tags.iter().any(long(MAX_TAG_RUNES))
-}
-
-fn to_slot(
-    it: &Item,
-    drawable: &dyn Fn(char) -> bool,
-    template: Template,
-) -> Result<Slot, SlotError> {
-    let (start, minutes) = clock_text(&it.start).map_err(SlotError::Item)?;
-    clock_text(&it.end).map_err(SlotError::Item)?;
-    let (prev, _) = clock_text(&it.prev_start)
-        .map_err(|e| SlotError::Item(ItemError::PreviousStart(Box::new(e))))?;
-    let orbit = template == Template::Orbit;
-    let title_limit = if orbit {
-        MAX_ORBIT_TITLE_RUNES
-    } else {
-        MAX_TITLE_RUNES
-    };
+fn to_slot(it: &Item, drawable: &dyn Fn(char) -> bool) -> Result<Slot, ItemError> {
+    let (start, minutes) = clock_text(&it.start)?;
+    clock_text(&it.end)?;
+    let (prev, _) =
+        clock_text(&it.prev_start).map_err(|e| ItemError::PreviousStart(Box::new(e)))?;
     let mut s = Slot {
         start,
         minutes,
-        main: clean_text(&it.title, title_limit, drawable),
+        main: clean_text(&it.title, MAX_TITLE_RUNES, drawable),
         highlight: it.highlight,
         ..Slot::titled("", it.status)
     };
@@ -242,15 +201,7 @@ fn to_slot(
         };
         fill.clone_into(&mut s.main);
     }
-    let (place_limit, note_limit) = if orbit {
-        if exceeds_orbit_budget(it) {
-            return Err(SlotError::Budget);
-        }
-        (MAX_ORBIT_TITLE_RUNES, MAX_ORBIT_TITLE_RUNES)
-    } else {
-        (MAX_PLACE_RUNES, MAX_NOTE_RUNES)
-    };
-    s.sub = subtitle(it, drawable, place_limit, note_limit);
+    s.sub = subtitle(it, drawable);
     s.tags = shown_tags(&it.tags, &format!("{} {}", s.main, s.sub), drawable);
     Ok(s)
 }
@@ -273,22 +224,17 @@ pub fn clock_text(v: &str) -> Result<(String, i32), ItemError> {
     Ok((format!("{hour:02}:{minute:02}"), hour * 60 + minute))
 }
 
-fn subtitle(
-    it: &Item,
-    drawable: &dyn Fn(char) -> bool,
-    place_limit: usize,
-    note_limit: usize,
-) -> String {
+fn subtitle(it: &Item, drawable: &dyn Fn(char) -> bool) -> String {
     let mut parts = Vec::new();
     let w = with_phrase(&it.with, drawable);
     if !w.is_empty() {
         parts.push(w);
     }
-    let p = clean_text(&it.place, place_limit, drawable);
+    let p = clean_text(&it.place, MAX_PLACE_RUNES, drawable);
     if !p.is_empty() {
         parts.push(p + "에서");
     }
-    let n = clean_text(&it.note, note_limit, drawable);
+    let n = clean_text(&it.note, MAX_NOTE_RUNES, drawable);
     if !n.is_empty() {
         parts.push(n);
     }

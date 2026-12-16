@@ -1,7 +1,7 @@
 use time::{Date, Month, PrimitiveDateTime, Time};
 
 use crate::Photo;
-use crate::schedulecard::{Card, Format, Item, Status};
+use crate::schedulecard::{Card, Item, Status};
 
 pub fn date(d: u8) -> Date {
     Date::from_calendar_date(2026, Month::January, d).expect("valid test date")
@@ -139,7 +139,6 @@ pub struct Case {
     pub name: String,
     pub channel: &'static str,
     pub variant: Option<&'static str>,
-    pub format: Format,
     pub items: Items,
     pub photo: bool,
 }
@@ -184,12 +183,11 @@ const VARIANTS: [[&str; 3]; 11] = [
     ["mela", MELA, "dual-tone-shrine"],
 ];
 
-fn case(name: &str, channel: &'static str, format: Format, items: Items) -> Case {
+fn case(name: &str, channel: &'static str, items: Items) -> Case {
     Case {
         name: name.to_owned(),
         channel,
         variant: None,
-        format,
         items,
         photo: false,
     }
@@ -210,24 +208,17 @@ pub fn find(name: &str) -> Case {
 
 fn themed() -> Vec<Case> {
     let mut out = Vec::new();
-    let formats = [
-        Format::Landscape16x9,
-        Format::Landscape4x3,
-        Format::Portrait3x4,
-    ];
     for (i, (name, id)) in CHANNELS.iter().enumerate() {
-        for (j, f) in formats.iter().enumerate() {
-            out.push(Case {
-                photo: (i + j) % 2 == 0,
-                ..case(&format!("{name}-{}", f.as_str()), id, *f, Items::Busy)
-            });
-        }
+        out.push(Case {
+            photo: i % 2 == 0,
+            ..case(&format!("{name}-16x9"), id, Items::Busy)
+        });
     }
     for [name, id, v] in VARIANTS {
         out.push(Case {
             variant: Some(v),
             photo: true,
-            ..case(&format!("{name}-{v}"), id, Format::Portrait3x4, Items::Busy)
+            ..case(&format!("{name}-{v}"), id, Items::Busy)
         });
     }
     out
@@ -249,18 +240,14 @@ impl Case {
     }
 }
 
-fn edge_cases() -> [Case; 8] {
-    use Format::{Landscape4x3, Landscape16x9, Portrait3x4};
-    use Items::{Busy, Empty, Overflow};
+fn edge_cases() -> [Case; 6] {
+    use Items::{Empty, Overflow};
     [
-        case("empty-fallback-16x9", FALLBACK, Landscape16x9, Empty),
-        case("empty-mela-hikeshi", MELA, Portrait3x4, Empty).variant("hikeshi-night"),
-        case("overflow-kyoko-4x3", KYOKO, Landscape4x3, Overflow),
-        case("overflow-tsuzuri-airmail", TSUZURI, Portrait3x4, Overflow)
-            .variant("airmail-envelope"),
-        case("overflow-sopia-16x9", SOPIA, Landscape16x9, Overflow).photo(),
-        case("overflow-mela-3x4", MELA, Portrait3x4, Overflow),
-        case("orbit-busy", SOPIA, Portrait3x4, Busy).photo(),
-        case("orbit-overflow", KYOKO, Portrait3x4, Overflow),
+        case("empty-fallback-16x9", FALLBACK, Empty),
+        case("empty-mela-hikeshi", MELA, Empty).variant("hikeshi-night"),
+        case("overflow-kyoko-16x9", KYOKO, Overflow),
+        case("overflow-tsuzuri-airmail", TSUZURI, Overflow).variant("airmail-envelope"),
+        case("overflow-sopia-16x9", SOPIA, Overflow).photo(),
+        case("overflow-mela-16x9", MELA, Overflow),
     ]
 }

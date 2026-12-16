@@ -39,11 +39,7 @@ impl Pal {
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
     let p = Pal::new(v.photo);
     c.fill(&rect(0.0, 0.0, c.w, c.h), p.soft);
-    if c.tall() {
-        band(c, &p, v);
-    } else {
-        column(c, &p, v);
-    }
+    column(c, &p, v);
     table(c, &p, table_box(c), v);
 }
 
@@ -72,39 +68,9 @@ fn ring(c: &mut Canvas<'_>, p: &Pal, photo: Option<&Photo>, at: (f64, f64, f64))
 
 const PERIOD_SIZE: f64 = 24.0;
 
-fn band(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>) {
-    let w = c.w;
-    c.fill(&rect(0.0, 0.0, w, 306.0), p.tint);
-    c.fill(&rect(0.0, 0.0, w, 10.0), p.accent);
-    ring(c, p, v.photo, (152.0, 160.0, 104.0));
-    let name_w = w - 300.0 - 40.0;
-    let name_t =
-        c.f.fit_size(tracked(84.0, Face::XBold, -0.5), &v.name, (name_w, 40.0));
-    let name = c.f.clamp(name_t, &v.name, name_w);
-    c.text_mid(left(name_t, &name, 300.0, 132.0), p.ink);
-    let period_t = tracked(PERIOD_SIZE, Face::XBold, 0.6);
-    let cy = 132.0 + name_t.size * 0.5 + 42.0;
-    pill(
-        c,
-        Pill {
-            x: 300.0,
-            cy,
-            h: 44.0,
-            pad: 20.0,
-            t: period_t,
-            s: &v.period,
-        },
-        p.accent,
-        p.white,
-    );
-}
-
 const COLUMN_W: f64 = 396.0;
 
 fn table_box(c: &Canvas<'_>) -> Rect {
-    if c.tall() {
-        return Rect::new(28.0, 330.0, c.w - 56.0, c.h - 28.0 - 330.0);
-    }
     Rect::new(
         COLUMN_W + 28.0,
         28.0,
@@ -153,14 +119,14 @@ const fn row_style() -> RowStyle {
 const GAP: f64 = 10.0;
 const DATE_W: f64 = 118.0;
 
-fn spec(c: &Canvas<'_>, t: Rect) -> TableSpec {
+fn spec(t: Rect) -> TableSpec {
     TableSpec {
         inner_w: t.right() - 26.0 - (t.x + DATE_W + 26.0),
         avail: t.h - 34.0,
         gap: GAP,
         min_row: 78.0,
         pad: 13.0,
-        k_max: c.k_max(),
+        k_max: super::layout::K_MAX,
     }
 }
 
@@ -189,7 +155,7 @@ const fn slot_paint(p: &Pal) -> SlotPaint<'static> {
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
     let time_x = t.x + DATE_W + 26.0;
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec(c, t));
+    let (fit, days) = fit_week(c.f, &v.days, &st, spec(t));
     let mut row_y = t.y;
     for (i, d) in days.iter().enumerate() {
         let (rh, y) = (fit.heights[i], row_y);

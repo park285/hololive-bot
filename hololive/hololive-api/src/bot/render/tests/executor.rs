@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_render::calendar::Theme;
-use hololive_render::schedulecard::Template;
 use tokio::time::timeout;
 
 use super::schedule::{classic, req, until};
@@ -36,18 +35,14 @@ async fn calendar_and_schedule_share_priority_and_promote_one_in_flight_drawing(
         .expect("running");
 
     let warm = schedule.clone();
-    let low = tokio::spawn(async move {
-        warm.prewarm(&schedule_member(), &card_schedule(2), Template::Classic)
-            .await
-    });
+    let low =
+        tokio::spawn(async move { warm.prewarm(&schedule_member(), &card_schedule(2)).await });
     queued(&rig, &[Prewarm]).await;
     let delivery = schedule.clone();
     let normal = tokio::spawn(async move {
         let member = schedule_member();
         let card = card_schedule(3);
-        delivery
-            .render_notice(req(&member, &card, Template::Classic), &[])
-            .await
+        delivery.render_notice(req(&member, &card), &[]).await
     });
     queued(&rig, &[Prewarm, Notice]).await;
     let calendar = rig.calendar(Arc::new(FakeCalendar::default()));
@@ -91,11 +86,7 @@ async fn expired_prewarm_removes_photo_decode_from_the_shared_render_queue() {
         .expect("running");
     let mut member = schedule_member();
     member.photo = server.url("/photo=s88-c");
-    let warming = tokio::spawn(async move {
-        schedule
-            .prewarm(&member, &card_schedule(2), Template::Classic)
-            .await
-    });
+    let warming = tokio::spawn(async move { schedule.prewarm(&member, &card_schedule(2)).await });
     queued(&rig, &[Priority::Prewarm]).await;
     tokio::time::pause();
     tokio::time::advance(super::super::photos::FETCH_BUDGET).await;

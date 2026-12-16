@@ -17,7 +17,6 @@ pub(in crate::bot::render) struct Dirty {
     pub(in crate::bot::render) full_calendar: bool,
     pub(in crate::bot::render) full_schedule: bool,
     pub(in crate::bot::render) calendar_months: BTreeSet<CalendarMonth>,
-    pub(in crate::bot::render) schedule_members: HashSet<i32>,
     pub(in crate::bot::render) schedule_channels: HashSet<String>,
     pub(in crate::bot::render) profile_members: HashSet<i32>,
     pub(in crate::bot::render) profile_channels: HashSet<String>,
@@ -35,10 +34,7 @@ impl Dirty {
     }
 
     pub(in crate::bot::render) fn needs_members(&self) -> bool {
-        self.full_schedule
-            || !self.schedule_members.is_empty()
-            || !self.schedule_channels.is_empty()
-            || self.has_profile()
+        self.full_schedule || !self.schedule_channels.is_empty() || self.has_profile()
     }
 
     pub(in crate::bot::render) fn has_profile(&self) -> bool {
@@ -47,7 +43,6 @@ impl Dirty {
 
     pub(in crate::bot::render) fn merge_member_work(&mut self, other: Self) {
         self.full_schedule |= other.full_schedule;
-        self.schedule_members.extend(other.schedule_members);
         self.schedule_channels.extend(other.schedule_channels);
         self.profile_members.extend(other.profile_members);
         self.profile_channels.extend(other.profile_channels);
@@ -109,7 +104,6 @@ impl Dirty {
         !member.is_graduated
             && (self.full_schedule
                 || profile_hit
-                || self.schedule_members.contains(&member.id)
                 || self.schedule_channels.contains(&member.channel_id))
     }
 }

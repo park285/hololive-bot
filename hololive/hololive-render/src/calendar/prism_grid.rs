@@ -1,5 +1,5 @@
 use super::gfx::{clamp, photo, sparkle};
-use super::layout::{GRID_CELL_GAP, GRID_CELL_W};
+use super::layout::GRID_CELL_GAP;
 use super::model::{
     Celebrant, MemberColors, col_alpha, initial, member_palette, shared_group_info,
 };
@@ -43,11 +43,7 @@ pub fn month_grid(c: &mut Canvas<'_>, px: &Prism<'_, '_>) -> f64 {
         let cy = top + f64::from(wk) * (lay.row_h + GRID_CELL_GAP);
         for col in 0..7 {
             let day = cal.day_at(wk, col);
-            let b = Rect::new(column_x(col), cy, GRID_CELL_W, lay.row_h);
-            let merged = day > cal.days && wk == cal.weeks - 1 && cal.trailing >= 3;
-            if merged && !px.spec.entries.is_empty() {
-                continue;
-            }
+            let b = Rect::new(column_x(lay, col), cy, lay.width, lay.row_h);
             day_cell(
                 c,
                 px,
@@ -109,7 +105,7 @@ fn card(c: &mut Canvas<'_>, th: &Look, b: Rect, mp: &MemberColors) -> (f64, f64)
             stops: &[stop(0.0, th.card_fill0), stop(1.0, th.card_fill1)],
         },
     );
-    let scale = (b.h / 172.0).min(1.0);
+    let scale = (b.h / 153.0).clamp(0.86, 1.0);
     let plate_h = 48.0 * scale;
     let plate_top = b.bottom() - plate_h;
     c.clip(&sh, 1.0, |l| {
@@ -205,7 +201,12 @@ fn multi_stage(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>, st: 
         &tag,
     );
     let stage_cy = f64::midpoint(b.y + 27.0 * s, st.plate_top);
-    multi_portraits(c, th, cell, (stage_cy, s));
+    multi_portraits(
+        c,
+        th,
+        cell,
+        (stage_cy, s.min((st.plate_top - b.y - 24.0) / 68.0)),
+    );
     multi_labels(c, px, cell, st);
 }
 

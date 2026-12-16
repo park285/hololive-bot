@@ -88,31 +88,25 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         c.fill(&vb.inset(4.0).rrect(42.0), P.white);
         sky(c, vb.inset(9.0));
     });
-    panel(c, vb, v);
+    column_decor(c, vb, v);
     table(c, tb, v);
 }
 
 pub fn pinstripes(c: &mut Canvas<'_>, stripe: Rgba) {
-    c.tile((40.0, 1.0), |tile| {
-        tile.fill(&rect(0.0, 0.0, 20.0, 1.0), stripe);
-        tile.fill(&rect(20.0, 0.0, 20.0, 1.0), P.lav);
+    let h = 1.0 / c.s;
+    c.tile((40.0, h), |tile| {
+        tile.img.fill_over(tile.img.rect, P.lav.wide());
+        let mut x = 0.0;
+        let right = f64::from(tile.img.rect.dx()) / tile.s;
+        while x < right - 1e-8 {
+            tile.fill(&rect(x, 0.0, 20.0, h), stripe);
+            x += 40.0;
+        }
     });
 }
 
 fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h) = (c.w, c.h);
-    if c.tall() {
-        let vb = Rect::new(28.0, 28.0, w - 56.0, 292.0);
-        return (
-            vb,
-            Rect::new(
-                28.0,
-                vb.bottom() + 24.0,
-                w - 56.0,
-                h - 28.0 - vb.bottom() - 24.0,
-            ),
-        );
-    }
     let vb = Rect::new(28.0, 28.0, 376.0, h - 56.0);
     (
         vb,
@@ -182,33 +176,6 @@ pub fn sky(c: &mut Canvas<'_>, sky_box: Rect) {
         );
         stars(l, b);
     });
-}
-
-fn panel(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    if c.tall() {
-        let r = vb.h / 2.0 - 34.0;
-        let pcx = vb.x + 40.0 + r;
-        porthole(c, v.photo, pt(pcx, vb.cy()), r);
-        let nx = pcx + r + 44.0;
-        let nw = vb.right() - 150.0 - nx;
-        name(c, v, (pt(nx + nw / 2.0, vb.cy() - 30.0), nw, 92.0));
-        draw_rocket(
-            c,
-            pose(vb.right() - 88.0, vb.cy() + 6.0, 1.18, deg(30.0)),
-            P.peri_d,
-        );
-        P.sticker(
-            c,
-            &puffy_star(pt(vb.right() - 150.0, vb.y + 52.0), (15.0, 7.5), deg(-10.0)),
-            P.yel,
-        );
-        c.fill(
-            &sparkle(vb.right() - 40.0, vb.bottom() - 48.0, 9.0),
-            P.white,
-        );
-        return;
-    }
-    column_decor(c, vb, v);
 }
 
 fn column_decor(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
@@ -357,7 +324,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>) {
         gap: GAP,
         min_row: 2.0 * BADGE_R - 2.0,
         pad: 12.0,
-        k_max: c.k_max(),
+        k_max: super::layout::K_MAX,
     };
     let (fit, days) = fit_week(c.f, &v.days, &st, spec);
     let mut row_y = t.y;

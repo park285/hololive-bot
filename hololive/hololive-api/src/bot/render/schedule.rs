@@ -7,26 +7,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::schedulecard::{self, Format, Template};
+use hololive_render::schedulecard;
 use hololive_shared::member::Member;
 use hololive_shared::valkey::Valkey;
-use tokio::time::Instant;
 
 use super::cache::{CacheStats, ImageCache, Limits};
 use super::draw::{Drawing, Priority, RenderExecutor, ScheduleDraw};
 use super::generation::Generations;
 use super::metrics::{CacheName, Metrics};
 use super::photos::Photos;
-use super::record::is_card_image;
 use super::shared::SharedCache;
 use super::variant::{IndexFn, VariantPicker, random_index};
 use crate::scheduleposter::PublishedSchedule;
 
 pub(super) use card::{CardInput, card};
 use flight::Flights;
-pub(super) use key::{Design, ScheduleKey, highlight_key};
+pub(super) use key::{ScheduleKey, highlight_key};
 
-pub const FORMAT: Format = Format::Portrait3x4;
 pub const CACHE_LIMITS: (usize, usize) = (128, 64 << 20);
 pub const CACHE_TTL: Duration = Duration::from_hours(7 * 24);
 pub(super) const DRAW_BUDGET: Duration = Duration::from_secs(12);
@@ -65,13 +62,10 @@ pub struct ScheduleConfig {
 pub struct ScheduleRequest<'a> {
     pub member: &'a Member,
     pub schedule: &'a PublishedSchedule,
-    pub template: Template,
-    pub deadline: Option<Instant>,
     pub variant_seed: Option<u64>,
 }
 
 pub(super) struct Inner {
-    format: Format,
     cache: ImageCache<ScheduleKey>,
     generations: Generations<String>,
     flights: Flights,
@@ -98,12 +92,7 @@ impl Schedule {
     ) -> Result<Self, schedulecard::FontError> {
         Ok(Self::with_draw(
             config,
-            Drawing::new(
-                Arc::new(
-                    schedulecard::Renderer::new()?.with_page_dispatch(executor.page_dispatch()),
-                ),
-                executor,
-            ),
+            Drawing::new(Arc::new(schedulecard::Renderer::new()?), executor),
             random_index,
             Limits {
                 entries: CACHE_LIMITS.0,
@@ -121,7 +110,6 @@ impl Schedule {
         let metrics = config.metrics;
         Self {
             inner: Arc::new(Inner {
-                format: FORMAT,
                 cache: ImageCache::new(CacheName::Schedule, limits, Arc::clone(&metrics)),
                 generations: Generations::new(),
                 flights: Flights::new(),
@@ -154,7 +142,7 @@ impl Schedule {
         self.inner.cache.stats()
     }
 
-    pub async fn render(&self, request: ScheduleRequest<'_>) -> Result<Vec<Bytes>, ScheduleError> {
+    pub async fn render(&self, request: ScheduleRequest<'_>) -> Result<Bytes, ScheduleError> {
         self.inner
             .render(request, Vec::new(), Priority::Request)
             .await
@@ -164,7 +152,7 @@ impl Schedule {
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
-    ) -> Result<Vec<Bytes>, ScheduleError> {
+    ) -> Result<Bytes, ScheduleError> {
         if post_ids.is_empty() {
             self.inner
                 .render(request, Vec::new(), Priority::Notice)
@@ -178,7 +166,7 @@ impl Schedule {
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
-    ) -> Result<Vec<Bytes>, ScheduleError> {
+    ) -> Result<Bytes, ScheduleError> {
         if post_ids.is_empty() || post_ids.iter().any(|id| *id <= 0) {
             return Err(ScheduleError::InvalidHighlight(post_ids.to_vec()));
         }
@@ -194,9 +182,9 @@ impl Inner {
         request: ScheduleRequest<'_>,
         highlight: Vec<i64>,
         priority: Priority,
-    ) -> Result<Vec<Bytes>, ScheduleError> {
+    ) -> Result<Bytes, ScheduleError> {
         let member = request.member;
-        let pool = schedulecard::variants(&member.channel_id, self.format, request.template);
+        let pool = schedulecard::variants(&member.channel_id);
         let variant = match request.variant_seed {
             Some(seed) if !pool.is_empty() => {
                 let len = u64::try_from(pool.len()).unwrap_or(1);
@@ -208,15 +196,7 @@ impl Inner {
                 .pick(&member.channel_id, &pool)
                 .unwrap_or_default(),
         };
-        let mut key = ScheduleKey::new(
-            member,
-            request.schedule,
-            &Design {
-                format: self.format,
-                template: request.template,
-                variant,
-            },
-        );
+        let mut key = ScheduleKey::new(member, request.schedule, variant);
         key.highlight = highlight_key(&highlight);
         let job = flight::Job {
             key,
@@ -226,24 +206,7 @@ impl Inner {
             prefetched: None,
             priority,
         };
-        let (pages, _) = self.flight(job, request.deadline).await?;
-        Ok(pages)
+        let (image, _) = self.flight(job).await?;
+        Ok(image)
     }
-}
-
-pub(super) fn validate_album(pages: &[Bytes]) -> Result<(), ScheduleError> {
-    if pages.is_empty() || pages.iter().any(|p| !is_card_image(p)) {
-        return Err(ScheduleError::MissingPage);
-    }
-    if pages.len() > schedulecard::MAX_PAGES {
-        return Err(ScheduleError::Budget);
-    }
-    let mut remaining = schedulecard::MAX_ALBUM_BYTES;
-    for page in pages {
-        if page.len() > remaining.min(schedulecard::MAX_PAGE_BYTES) {
-            return Err(ScheduleError::Budget);
-        }
-        remaining -= page.len();
-    }
-    Ok(())
 }

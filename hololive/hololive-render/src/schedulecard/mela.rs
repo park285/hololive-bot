@@ -57,11 +57,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         c.fill(&rect(0.0, 30.0, w, 3.0), rgba(0x1B3D92, 0.20));
     });
     let (vb, tb) = boxes(c);
-    if c.tall() {
-        band(c, vb, v);
-    } else {
-        column(c, vb, v);
-    }
+    column(c, vb, v);
     table(c, tb, &v.days);
     c.text_mid(
         right(
@@ -76,18 +72,6 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
 
 pub fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h) = (c.w, c.h);
-    if c.tall() {
-        let vb = Rect::new(28.0, 46.0, w - 56.0, 290.0);
-        return (
-            vb,
-            Rect::new(
-                28.0,
-                vb.bottom() + 20.0,
-                w - 56.0,
-                h - 56.0 - vb.bottom() - 20.0,
-            ),
-        );
-    }
     let vb = Rect::new(w - 28.0 - 372.0, 48.0, 372.0, h - 48.0 - 28.0);
     (
         vb,
@@ -106,22 +90,6 @@ fn column(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
         c,
         Rect::new(vb.x + 6.0, top, vb.w - 12.0, vb.bottom() - top),
     );
-}
-
-fn band(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    let r = vb.h / 2.0 - 26.0;
-    let pcx = vb.right() - r - 34.0;
-    window(c, v.photo, pt(pcx, vb.cy()), r);
-    let nw = pcx - r - 60.0 - vb.x;
-    name(c, v, (pt(vb.x + nw / 2.0 + 8.0, vb.cy() - 34.0), nw, 104.0));
-    for (x, y, r) in [
-        (vb.x + 30.0, vb.y + 34.0, 11.0),
-        (pcx - r - 34.0, vb.bottom() - 30.0, 10.0),
-    ] {
-        let sp = sparkle(x, y, r);
-        c.stroke(&sp, 4.0, P.white);
-        c.fill(&sp, P.pink);
-    }
 }
 
 pub fn window(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
@@ -401,7 +369,7 @@ fn capsule_w(t: Rect) -> f64 {
 }
 
 fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day]) {
-    let k_max = c.k_max();
+    let k_max = super::layout::K_MAX;
     let (rows, days) = fit_folded(all, |d| lines(c.f, k_max, d, t));
     let (pitch, cap_h) = (rows.pitch, rows.cap_h);
     let pcx = t.x + PLATE_W / 2.0;
@@ -615,7 +583,7 @@ fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
         c.f,
         s,
         (b.right() - 66.0 - tx, b.h - 16.0),
-        c.k_max().min((cap_h / 84.0).max(1.0)),
+        super::layout::K_MAX.min((cap_h / 84.0).max(1.0)),
     );
     tb.draw(c, pt(tx, b.cy() - tb.height() / 2.0 - 1.0), (P.navy, P.sub));
 }

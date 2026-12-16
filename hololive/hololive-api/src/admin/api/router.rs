@@ -67,8 +67,6 @@ pub(super) enum Room {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Poster {
-    CardTemplate,
-    SetCardTemplate,
     Summary,
     Collect,
     Upload,
@@ -91,7 +89,7 @@ pub(super) enum Poster {
 
 type Entry = (Method, &'static str, Endpoint);
 
-const ROUTES: [Entry; 55] = [
+const ROUTES: [Entry; 53] = [
     (
         Method::GET,
         "/api/holo/members",
@@ -239,16 +237,6 @@ const ROUTES: [Entry; 55] = [
         Endpoint::SubmitXSession,
     ),
     (Method::POST, "/api/holo/names/room", Endpoint::RoomName),
-    (
-        Method::GET,
-        "/api/holo/members/:id/schedule-card-template",
-        Endpoint::Poster(Poster::CardTemplate),
-    ),
-    (
-        Method::PATCH,
-        "/api/holo/members/:id/schedule-card-template",
-        Endpoint::Poster(Poster::SetCardTemplate),
-    ),
     (
         Method::GET,
         "/api/holo/schedule-posters/summary",

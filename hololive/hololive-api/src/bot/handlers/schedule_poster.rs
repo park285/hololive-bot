@@ -1,5 +1,4 @@
 use bytes::Bytes;
-use hololive_render::schedulecard::{self, Template};
 use hololive_shared::member::Member;
 use time::OffsetDateTime;
 use time::macros::offset;
@@ -14,7 +13,8 @@ use crate::bot::messaging::ErrorKey;
 use crate::bot::render::ScheduleRequest;
 use crate::scheduleposter::{CardRequest, PublishedSchedule};
 
-const SCHEDULE_CARD_CONTENT_TYPE: &str = "image/jpeg";
+const MAX_ALBUM_IMAGES: usize = 8;
+const MAX_ALBUM_BYTES: usize = 30 << 20;
 
 pub struct SchedulePosterHandler<P, C, L> {
     posters: P,
@@ -25,19 +25,17 @@ pub struct SchedulePosterHandler<P, C, L> {
 struct LoadedMemberSchedule {
     member: Member,
     schedule: PublishedSchedule,
-    template: Template,
 }
 
 pub(super) struct RenderTarget<'a> {
     pub member: &'a Member,
     pub schedule: &'a PublishedSchedule,
-    pub template: Template,
     pub notice_posts: Option<&'a [i64]>,
     pub variant_seed: Option<u64>,
 }
 
 pub(super) enum ScheduleReply {
-    Images(Vec<Bytes>),
+    Image(Bytes),
     Text(String),
 }
 
@@ -107,13 +105,12 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
             let target = RenderTarget {
                 member: &item.member,
                 schedule: &item.schedule,
-                template: item.template,
                 notice_posts: None,
                 variant_seed: None,
             };
             replies.push(render_schedule_reply(&self.cards, target, None).await?);
         }
-        send_schedule_replies(ctx.reply, &ctx.cmd.room, &replies).await
+        send_schedule_replies(ctx.reply, &ctx.cmd.room, replies).await
     }
 
     async fn load_published<R: ReplySink>(
@@ -125,7 +122,6 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
         let mut published = Vec::with_capacity(members.len());
         for member in members {
             let request = CardRequest {
-                member_id: member.id,
                 channel_id: member.channel_id.clone(),
                 on: day,
             };
@@ -140,8 +136,7 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
             if let Some(card) = card {
                 published.push(LoadedMemberSchedule {
                     member: member.clone(),
-                    schedule: card.schedule,
-                    template: card.template,
+                    schedule: card,
                 });
             }
         }
@@ -161,8 +156,6 @@ pub(super) async fn render_schedule_reply<C: ScheduleCardRenderer>(
     let request = ScheduleRequest {
         member: target.member,
         schedule: target.schedule,
-        template: target.template,
-        deadline,
         variant_seed: target.variant_seed,
     };
     let result = match deadline {
@@ -174,7 +167,7 @@ pub(super) async fn render_schedule_reply<C: ScheduleCardRenderer>(
         None => run_card_render(cards, request, target.notice_posts).await,
     };
     match result {
-        Ok(pages) => Ok(ScheduleReply::Images(pages)),
+        Ok(image) => Ok(ScheduleReply::Image(image)),
         Err(error) if error.is_budget() => {
             if deadline.is_some_and(|until| tokio::time::Instant::now() >= until) {
                 return Err(HandlerError::ScheduleRender(
@@ -200,32 +193,50 @@ async fn run_card_render<C: ScheduleCardRenderer>(
     cards: &C,
     request: ScheduleRequest<'_>,
     notice_posts: Option<&[i64]>,
-) -> Result<Vec<Bytes>, crate::bot::render::ScheduleError> {
+) -> Result<Bytes, crate::bot::render::ScheduleError> {
     match notice_posts {
         Some(posts) => cards.render_notice(request, posts).await,
         None => cards.render_schedule(request).await,
     }
 }
 
+pub(super) const fn starts_new_album(count: usize, size: usize, next: usize) -> bool {
+    count > 0 && (count >= MAX_ALBUM_IMAGES || size + next > MAX_ALBUM_BYTES)
+}
+
 async fn send_schedule_replies<R: ReplySink>(
     sink: &R,
     room: &str,
-    replies: &[ScheduleReply],
+    replies: Vec<ScheduleReply>,
 ) -> Result<(), HandlerError> {
-    let mut texts: Vec<&str> = Vec::new();
-    let mut albums: Vec<Vec<Bytes>> = Vec::with_capacity(replies.len());
+    let mut texts = Vec::new();
+    let mut album = Vec::with_capacity(replies.len().min(MAX_ALBUM_IMAGES));
+    let mut size = 0;
     for reply in replies {
         match reply {
             ScheduleReply::Text(text) => texts.push(text),
-            ScheduleReply::Images(pages) => append_schedule_album(&mut albums, pages),
+            ScheduleReply::Image(image) => {
+                if starts_new_album(album.len(), size, image.len()) {
+                    schedule_images(&album, None).send(sink, room).await?;
+                    album.clear();
+                    size = 0;
+                }
+                size += image.len();
+                album.push(image);
+            }
         }
     }
-    for album in albums {
-        ScheduleReply::Images(album)
-            .attachment(None)
-            .send(sink, room)
-            .await?;
+    if !album.is_empty() {
+        schedule_images(&album, None).send(sink, room).await?;
     }
+    send_schedule_texts(sink, room, &texts).await
+}
+
+async fn send_schedule_texts<R: ReplySink>(
+    sink: &R,
+    room: &str,
+    texts: &[String],
+) -> Result<(), HandlerError> {
     if !texts.is_empty() {
         let joined = texts.join("\n\n");
         ScheduleReply::Text(joined)
@@ -244,29 +255,20 @@ impl ScheduleReply {
                 text,
                 reply_identity,
             }),
-            Self::Images(pages) => ReplyAttachment::Images(
-                pages,
-                ImageOptions {
-                    content_type: (pages.len() == 1).then_some(SCHEDULE_CARD_CONTENT_TYPE),
-                    reply_identity,
-                },
-            ),
+            Self::Image(image) => schedule_images(std::slice::from_ref(image), reply_identity),
         }
     }
 }
 
-fn append_schedule_album(albums: &mut Vec<Vec<Bytes>>, pages: &[Bytes]) {
-    if let Some(last) = albums.last_mut()
-        && fits_schedule_album(last, pages)
-    {
-        last.extend_from_slice(pages);
-        return;
-    }
-    albums.push(pages.to_vec());
-}
-
-fn fits_schedule_album(current: &[Bytes], incoming: &[Bytes]) -> bool {
-    let count = current.len() + incoming.len();
-    let total: usize = current.iter().chain(incoming.iter()).map(Bytes::len).sum();
-    count <= schedulecard::MAX_PAGES && total <= schedulecard::MAX_ALBUM_BYTES
+fn schedule_images<'a>(
+    images: &'a [Bytes],
+    reply_identity: Option<&'a str>,
+) -> ReplyAttachment<'a> {
+    ReplyAttachment::Images(
+        images,
+        ImageOptions {
+            content_type: (images.len() == 1).then_some(hololive_render::CARD_CONTENT_TYPE),
+            reply_identity,
+        },
+    )
 }

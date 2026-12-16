@@ -133,15 +133,6 @@ pub struct Alpha {
     pub pix: Vec<u8>,
 }
 
-impl Alpha {
-    pub fn as_ref(&self) -> AlphaRef<'_> {
-        AlphaRef {
-            rect: self.rect,
-            pix: &self.pix,
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub struct AlphaRef<'a> {
     pub rect: IRect,

@@ -34,7 +34,6 @@ mod tests;
 pub struct CardDataChange {
     pub all: bool,
     pub schedule_channel_id: String,
-    pub schedule_member_id: i32,
     pub profile_member_id: i32,
     pub profile_channel_ids: Vec<String>,
 }
@@ -47,10 +46,9 @@ impl CardDataChange {
         }
     }
 
-    pub fn schedule(channel_id: String, member_id: i32) -> Self {
+    pub fn schedule(channel_id: String) -> Self {
         Self {
             schedule_channel_id: channel_id,
-            schedule_member_id: member_id,
             ..Self::default()
         }
     }

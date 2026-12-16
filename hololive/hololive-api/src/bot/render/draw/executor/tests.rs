@@ -1,5 +1,4 @@
-use std::sync::{Arc, mpsc};
-use std::thread::{self, ThreadId};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::timeout;
@@ -16,7 +15,7 @@ fn long_waits_are_promoted_to_prevent_starvation() {
         state.waiting.push_back(Entry {
             id: turn,
             turn,
-            work: Box::new(|_, _| {}),
+            work: Box::new(|_| {}),
             demand: Demand::new(priority),
         });
     }
@@ -43,33 +42,6 @@ async fn promotion_unblocks_admission_even_when_the_prewarm_queue_is_full() {
     drop(admitted);
 }
 
-fn run_helper(queue: &super::Queue) -> (ThreadId, Result<ThreadId, mpsc::RecvTimeoutError>) {
-    let (tx, rx) = mpsc::channel();
-    queue.help(Box::new(move |_, _| {
-        tx.send(thread::current().id()).expect("notify");
-    }));
-    (thread::current().id(), rx.recv_timeout(WAIT))
-}
-
-#[tokio::test]
-async fn page_helpers_use_an_idle_worker_or_are_dropped_immediately() {
-    for capacity in [1, 2] {
-        let executor = RenderExecutor::new(capacity);
-        let queue = Arc::clone(&executor.0.queue);
-        let work = move || run_helper(&queue);
-        let priority = Demand::new(Priority::Request);
-        let (caller, helper) = timeout(WAIT, executor.run("pages", &priority, work))
-            .await
-            .expect("scheduled")
-            .expect("render");
-        if capacity == 1 {
-            assert_eq!(helper, Err(mpsc::RecvTimeoutError::Disconnected));
-        } else {
-            assert_ne!(caller, helper.expect("spare thread"));
-        }
-    }
-}
-
 #[tokio::test]
 async fn dropping_the_last_owner_stops_idle_workers() {
     let executor = RenderExecutor::new(2);
@@ -86,22 +58,4 @@ async fn dropping_the_last_owner_stops_idle_workers() {
     })
     .await
     .expect("workers stopped");
-}
-
-#[test]
-fn a_page_helper_yields_only_to_more_urgent_work_and_observes_promotions() {
-    let mut state = State::default();
-    let owner = Demand::new(Priority::Notice);
-    let waiting = Demand::new(Priority::Prewarm);
-    state.waiting.push_back(Entry {
-        id: 0,
-        turn: 0,
-        demand: waiting.clone(),
-        work: Box::new(|_, _| {}),
-    });
-    assert!(state.can_continue(&owner));
-    waiting.0.send_replace(Priority::Request);
-    assert!(!state.can_continue(&owner));
-    owner.0.send_replace(Priority::Request);
-    assert!(state.can_continue(&owner));
 }

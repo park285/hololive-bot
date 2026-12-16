@@ -5,11 +5,32 @@ use crate::draw::color::{hex, rgba};
 use crate::draw::geom::{Rect, Shape, circle, dash, deg, pt, rect};
 use crate::draw::text::{Face, left, tracked};
 use crate::schedulecard::layout::{Pill, pill};
-use crate::schedulecard::orbit::stars;
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_rocket, draw_saturn, pose};
 use crate::schedulecard::sopia::sky;
 use crate::schedulecard::theme::Background;
+
+fn stars(c: &mut Canvas<'_>) {
+    let mut seed: u32 = 47;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from(seed >> 8) / f64::from(1u32 << 24)
+    };
+    let (mut dim, mut bright) = (Shape::default(), Shape::default());
+    for _ in 0..288 {
+        let x = next() * c.w;
+        let y = next() * c.h;
+        let r = 0.65 + next() * 1.15;
+        let star = circle(x, y, r);
+        if !(262.0..=1159.0).contains(&x) || y < 226.0 {
+            bright.add(star);
+        } else {
+            dim.add(star);
+        }
+    }
+    c.fill(&dim, hex(0x453A66));
+    c.fill(&bright, hex(0x655984));
+}
 
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);

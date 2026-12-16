@@ -6,8 +6,7 @@ WITH poster AS (
 
     )
 )
-SELECT /* fragment:schedule_columns */,
-       COALESCE((SELECT t.template FROM member_schedule_card_templates t WHERE t.member_id = $3::integer), $4)
+SELECT /* fragment:schedule_columns */
 FROM poster
 JOIN schedule_poster_rows r ON r.poster_id = poster.id
 ORDER BY r.ordinal

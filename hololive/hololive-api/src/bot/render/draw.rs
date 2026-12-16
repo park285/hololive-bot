@@ -24,22 +24,12 @@ impl CalendarDraw for calendar::Renderer {
 }
 
 pub trait ScheduleDraw: Send + Sync + 'static {
-    fn draw(
-        &self,
-        card: &schedulecard::Card,
-        format: schedulecard::Format,
-        template: schedulecard::Template,
-    ) -> Result<Vec<Vec<u8>>, schedulecard::RenderError>;
+    fn draw(&self, card: &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError>;
 }
 
 impl ScheduleDraw for schedulecard::Renderer {
-    fn draw(
-        &self,
-        card: &schedulecard::Card,
-        format: schedulecard::Format,
-        template: schedulecard::Template,
-    ) -> Result<Vec<Vec<u8>>, schedulecard::RenderError> {
-        self.render_pages(card, format, template)
+    fn draw(&self, card: &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError> {
+        self.render(card)
     }
 }
 

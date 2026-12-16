@@ -86,8 +86,7 @@ pub fn build_schedule_poster_service(
 pub fn map_change_target(target: ChangeTarget) -> CardDataChange {
     match target {
         ChangeTarget::All => CardDataChange::all(),
-        ChangeTarget::Channel(channel_id) => CardDataChange::schedule(channel_id, 0),
-        ChangeTarget::Member(member_id) => CardDataChange::schedule(String::new(), member_id),
+        ChangeTarget::Channel(channel_id) => CardDataChange::schedule(channel_id),
     }
 }
 

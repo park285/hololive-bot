@@ -92,7 +92,7 @@ async fn calendar_resolves_month_offsets_and_single_page_content_type() {
     let finder = FakeFinder::ok(vec![sample_entry()]);
     let seen = Arc::clone(&finder.seen);
     let renderer = FakeRenderer {
-        result: Ok(vec![Bytes::from_static(b"jpeg-one")]),
+        result: Ok(vec![Bytes::from_static(b"png-one")]),
     };
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-cal-1");
@@ -117,7 +117,7 @@ async fn calendar_resolves_month_offsets_and_single_page_content_type() {
     assert_eq!(*seen.lock().expect("seen"), vec![(1, 2027)]);
     let images = reply.images();
     assert_eq!(images.len(), 1);
-    assert_eq!(images[0].content_type.as_deref(), Some("image/jpeg"));
+    assert_eq!(images[0].content_type.as_deref(), Some("image/png"));
     assert_eq!(reply.messages().len(), 0);
 }
 
@@ -218,7 +218,7 @@ async fn calendar_falls_back_on_image_send_failure() {
     CalendarHandler::new(
         FakeFinder::ok(vec![sample_entry()]),
         FakeRenderer {
-            result: Ok(vec![Bytes::from_static(b"jpeg-one")]),
+            result: Ok(vec![Bytes::from_static(b"png-one")]),
         },
         Arc::clone(&metrics),
     )

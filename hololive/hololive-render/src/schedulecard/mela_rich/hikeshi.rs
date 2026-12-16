@@ -1,9 +1,9 @@
+use super::boxes;
 use super::{DarkInks, Style, WHITE, dark_title, shimenawa, sparkles, table, top_band};
 use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, circle, deg, place, pt, rect, xf};
 use crate::draw::text::{Face, txt};
-use crate::schedulecard::mela::boxes;
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_flame, pose, seigaiha, wafu_cloud_line};
 use crate::schedulecard::theme::Background;

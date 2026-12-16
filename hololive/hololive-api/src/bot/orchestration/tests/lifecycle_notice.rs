@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::schedulecard::Template;
 use hololive_shared::member::{self, Member, Roster};
 use hololive_shared::valkey::Error as ValkeyError;
 use iris_client::Error as IrisError;
@@ -34,8 +33,7 @@ use crate::bot::orchestration::transport::{
 };
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
-    self, Card, CardRequest, Notice, NoticeKind, PublishedSchedule, Row, RowStatus, Settlement,
-    Week,
+    self, CardRequest, Notice, NoticeKind, PublishedSchedule, Row, RowStatus, Settlement, Week,
 };
 
 type NoticeQueue = Mutex<VecDeque<Result<Option<Notice>, scheduleposter::Error>>>;
@@ -273,7 +271,7 @@ struct RetryNotices {
     queue: NoticeQueue,
     settled: SettledLog,
     changed_posts: Vec<i64>,
-    card: Card,
+    card: PublishedSchedule,
 }
 
 impl ScheduleNoticeRepo for Arc<RetryNotices> {
@@ -284,7 +282,7 @@ impl ScheduleNoticeRepo for Arc<RetryNotices> {
     ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
     {
         future::ready(Ok(Some(scheduleposter::NoticeCard {
-            card: self.card.clone(),
+            schedule: self.card.clone(),
             changed_posts: self.changed_posts.clone(),
             revisions: serde_json::json!({}),
         })))
@@ -361,22 +359,22 @@ impl ScheduleCardRenderer for SeededCards {
     fn render_schedule(
         &self,
         request: ScheduleRequest<'_>,
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         let seed = request.variant_seed;
         self.seeds
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(seed);
-        future::ready(Ok(vec![Bytes::from(
+        future::ready(Ok(Bytes::from(
             format!("card-seed:{}", seed.unwrap_or(0)).into_bytes(),
-        )]))
+        )))
     }
 
     fn render_changes(
         &self,
         request: ScheduleRequest<'_>,
         _post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         self.render_schedule(request)
     }
 }
@@ -385,7 +383,7 @@ impl ScheduleCardRenderer for Arc<SeededCards> {
     fn render_schedule(
         &self,
         request: ScheduleRequest<'_>,
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         (**self).render_schedule(request)
     }
 
@@ -393,7 +391,7 @@ impl ScheduleCardRenderer for Arc<SeededCards> {
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         (**self).render_changes(request, post_ids)
     }
 }
@@ -409,7 +407,7 @@ impl LiveRoomLister for StaticRooms {
     }
 }
 
-fn sample_changed_notice() -> (Notice, Member, Card) {
+fn sample_changed_notice() -> (Notice, Member, PublishedSchedule) {
     let now = datetime!(2026 - 11 - 14 12:00:00 UTC);
     let notice = Notice {
         id: 42,
@@ -431,18 +429,15 @@ fn sample_changed_notice() -> (Notice, Member, Card) {
     let mut row = Row::new(date!(2026 - 11 - 09), RowStatus::Planned, "stream");
     row.ordinal = 1;
     row.start = "21:00".to_owned();
-    let card = Card {
-        schedule: PublishedSchedule {
-            poster_id: 9,
-            week: Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week"),
-            extracted_at: now,
-            posted_at: now,
-            rows_day_shift: 0,
-            rows_pending: false,
-            rows: vec![row],
-            changes: Vec::new(),
-        },
-        template: Template::Classic,
+    let card = PublishedSchedule {
+        poster_id: 9,
+        week: Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week"),
+        extracted_at: now,
+        posted_at: now,
+        rows_day_shift: 0,
+        rows_pending: false,
+        rows: vec![row],
+        changes: Vec::new(),
     };
     (notice, member, card)
 }
@@ -529,18 +524,16 @@ impl ScheduleCardRenderer for Arc<VaryingCards> {
     fn render_schedule(
         &self,
         _request: ScheduleRequest<'_>,
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         let version = self.0.fetch_add(1, Ordering::SeqCst);
-        future::ready(Ok(vec![Bytes::from(
-            format!("card-v{version}").into_bytes(),
-        )]))
+        future::ready(Ok(Bytes::from(format!("card-v{version}").into_bytes())))
     }
 
     fn render_changes(
         &self,
         request: ScheduleRequest<'_>,
         _post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         self.render_schedule(request)
     }
 }
@@ -671,7 +664,7 @@ fn expected_notice_settlement(notices: &RetryNotices, absorb_siblings: bool) -> 
         status: scheduleposter::NoticeStatus::Sent,
         rooms: 2,
         absorb_siblings,
-        rendered_extraction: Some(notices.card.schedule.extracted_at),
+        rendered_extraction: Some(notices.card.extracted_at),
         rendered_posts: Some(Vec::new()),
         rendered_revisions: Some(serde_json::json!({})),
     }

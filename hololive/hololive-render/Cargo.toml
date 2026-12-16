@@ -10,13 +10,15 @@ publish.workspace = true
 cache.workspace = true
 icu_normalizer.workspace = true
 image-webp.workspace = true
-libjpeg-turbo-rs.workspace = true
 png.workspace = true
 skrifa.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tiny-skia.workspace = true
 zune-jpeg.workspace = true
+
+[dev-dependencies]
+libjpeg-turbo-rs.workspace = true
 
 [lints]
 workspace = true

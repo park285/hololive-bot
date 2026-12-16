@@ -198,14 +198,13 @@ async fn sopias_tentative_sunday_becomes_a_confirmed_collab_in_the_original_slot
         .shared
         .store
         .published_member_rows(&crate::scheduleposter::CardRequest {
-            member_id: 26,
             channel_id: SOPHIA_CHANNEL.to_owned(),
             on: date(MONDAY),
         })
         .await
         .expect("card")
         .expect("published");
-    let slots = card.schedule.slots();
+    let slots = card.slots();
     assert_eq!(slots.len(), 7);
     let slot = &slots[6];
     assert_eq!(slot.added_post_id, 0);
@@ -885,7 +884,6 @@ async fn a_change_notice_claimed_after_the_broadcast_starts_is_no_longer_eligibl
         }
     };
     let request = crate::scheduleposter::CardRequest {
-        member_id: 26,
         channel_id: SOPHIA_CHANNEL.to_owned(),
         on: date(SUNDAY),
     };
@@ -903,7 +901,7 @@ async fn a_change_notice_claimed_after_the_broadcast_starts_is_no_longer_eligibl
         .await
         .expect("card")
         .expect("late");
-    assert_eq!(late.card.schedule.slots(), early.card.schedule.slots());
+    assert_eq!(late.schedule.slots(), early.schedule.slots());
     assert_eq!(late.changed_posts, Vec::<i64>::new());
 }
 

@@ -1,4 +1,4 @@
-use super::{HalfScale, IRect, Image, approx_bilinear, bilinear, downscale, downscale_general};
+use super::{IRect, Image, approx_bilinear, bilinear};
 use crate::draw::num::int;
 
 fn pixels(w: usize, h: usize) -> Image {
@@ -10,57 +10,6 @@ fn pixels(w: usize, h: usize) -> Image {
         *px = [r.min(a), g.min(a), b.min(a), a];
     }
     image
-}
-
-#[test]
-fn half_scale_matches_catmull_rom_across_edges_and_reused_rows() {
-    let mut scratch = HalfScale::default();
-    for (w, h) in [(4, 4), (5, 8), (31, 23), (17, 29), (4, 19), (128, 73)] {
-        let src = pixels(w * 2, h * 2);
-        let mut output = Image::sized(w, h);
-        output.pix.fill(0xff);
-        downscale(&src, &mut output, &mut scratch);
-        let mut expected = Image::sized(w, h);
-        downscale_general(&src, &mut expected);
-        for (i, (&a, &b)) in output.pix.iter().zip(&expected.pix).enumerate() {
-            assert!(
-                a == b || (a, b) == (128, 127),
-                "{w}x{h} byte {i}: {a} vs {b}"
-            );
-        }
-        for &[r, g, b, a] in output.pix.as_chunks::<4>().0 {
-            assert!(r <= a && g <= a && b <= a);
-        }
-    }
-}
-
-#[test]
-fn half_scale_preserves_constants_and_rounds_half_up() {
-    let mut src = Image::sized(26, 30);
-    let mut dst = Image::sized(13, 15);
-    let mut scratch = HalfScale::default();
-    for color in [[0; 4], [39, 81, 127, 137], [255; 4]] {
-        src.pix.as_chunks_mut::<4>().0.fill(color);
-        downscale(&src, &mut dst, &mut scratch);
-        assert!(dst.pix.as_chunks::<4>().0.iter().all(|&px| px == color));
-    }
-    for pair in src.pix.as_chunks_mut::<8>().0 {
-        pair[..4].fill(0);
-    }
-    downscale(&src, &mut dst, &mut scratch);
-    assert_eq!(&dst.pix[dst.offset(6, 7)..][..4], &[128; 4]);
-}
-
-#[test]
-fn other_ratios_and_small_images_use_the_full_filter() {
-    let src = pixels(12, 6);
-    for (w, h) in [(6, 3), (7, 3), (1, 1), (12, 6), (9, 8)] {
-        let mut output = Image::sized(w, h);
-        downscale(&src, &mut output, &mut HalfScale::default());
-        let mut expected = Image::sized(w, h);
-        downscale_general(&src, &mut expected);
-        assert_eq!(output, expected);
-    }
 }
 
 #[test]
