@@ -73,6 +73,14 @@ require_valkey_stage_selected() {
     die "Valkey stage tool is missing or writable by a non-root user: $stage_tool"
   python3 -I "$stage_tool" selected hololive || die "Valkey standalone stage is not admitted"
 }
+valkey_dropins_admitted() {
+  local dir=$1 gate=50-iris-vault-gate.conf
+  [[ -e $dir || -L $dir ]] || return 0
+  [[ -d $dir && ! -L $dir && $(ls -A -- "$dir") == "$gate" &&
+    $(stat -c %F:%u:%g:%a -- "$dir/$gate") == 'regular file:0:0:644' ]] || return 1
+  # shellcheck source=scripts/deploy/lib/ap-host-native-window.sh
+  cmp -s -- <(. "$REPO_ROOT/scripts/deploy/lib/ap-host-native-window.sh" && native_window_vault_gate_body valkey-cache) "$dir/$gate"
+}
 
 if [[ $valkey_only == true ]]; then
   [[ $OPT_ROOT == /opt/hololive-bot/compose ]] || die "Valkey-only publication checks the runtime tree that the prestart reads: /opt/hololive-bot/compose"
@@ -84,8 +92,8 @@ if [[ $valkey_only == true ]]; then
   require_valkey_stage_selected
   unit=valkey-cache.container
   target="$QUADLET_DIR/$unit"
-  [[ -f $target && ! -L $target && $(realpath -e "$target") == "$target" && ! -e $target.d && ! -L $target.d ]] ||
-    die "expected an existing Valkey unit without local drop-ins"
+  { [[ -f $target && ! -L $target && $(realpath -e "$target") == "$target" ]] && valkey_dropins_admitted "$target.d"; } ||
+    die "expected an existing Valkey unit without local drop-ins other than the Vault gate"
   quadlet_override_origins "$target" || die "Valkey unit has unreviewed Quadlet or systemd overrides"
   start_checks=("deploy/topology/hosts.conf|$OPT_CURRENT/deploy/topology/hosts.conf|644")
   for asset in "${host_assets[@]}"; do
