@@ -7,7 +7,7 @@ use super::{
     Alpha, AlphaRef, Canvas, Drop, IRect, Rgba, Shape, fill_coverage, index, outline, trunc,
 };
 
-const MAX_STROKE_AREA: usize = 100 << 10;
+const MAX_STROKE_AREA: usize = 300 << 10;
 const MIN_STROKE_POINTS: usize = 80;
 
 #[derive(PartialEq, Eq, Hash)]
@@ -33,8 +33,8 @@ pub(in crate::draw) struct OutlineCache {
 impl OutlineCache {
     pub(in crate::draw) fn new() -> Self {
         Self {
-            titles: Masks::new(Limits::with_bytes(32, 4 << 20)),
-            strokes: Masks::new(Limits::with_bytes(192, 2 << 20)),
+            titles: Masks::new(Limits::with_bytes(32, 12 << 20)),
+            strokes: Masks::new(Limits::with_bytes(192, 16 << 20)),
         }
     }
 }

@@ -244,7 +244,7 @@ impl FontSet {
             mids: [[0.0; 8]; 2],
             cache: ConcurrentSieveCache::new(Limits::entries(MAX_CACHED_GLYPHS)),
             outlines: OutlineCache::new(),
-            labels: ConcurrentSieveCache::new(Limits::with_bytes(384, 2 << 20)),
+            labels: ConcurrentSieveCache::new(Limits::with_bytes(384, 6 << 20)),
         };
         for fb in [Fallback::ScheduleCard, Fallback::Calendar] {
             for f in FACES {
