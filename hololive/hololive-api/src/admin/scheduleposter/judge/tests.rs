@@ -5,11 +5,12 @@ use serde_json::Value;
 
 use super::{ClassifyError, Judge, JudgeError, Scores};
 use crate::admin::scheduleposter::tests::fixture;
-use crate::admin::scheduleposter::tests::harness::go_testdata;
+use crate::admin::scheduleposter::tests::harness::{date, go_testdata};
 use crate::admin::scheduleposter::tests::server::{Reply, Server, serve};
 use crate::gemini::{self, Endpoint};
 use crate::scheduleposter::{Image, ImageType, PostAnswer, PostKind};
 
+const NOV9: &str = "2026-11-09";
 const DECIDE_BODY: &str = "明日は21時から歌枠！\n\"引用\" と改行";
 
 fn image(data: &[u8]) -> Image {
@@ -48,57 +49,102 @@ fn go_fixture(name: &str) -> Value {
         .expect("go fixture json")
 }
 
-const ANSWERED: &str = r#"{"answers":{"is_schedule":{"type":"noul","noul":0.93,"confidence":0.93},"one_week":{"type":"noul","noul":0.91,"confidence":0.91},"one_streamer":{"type":"noul","noul":0.92,"confidence":0.92}},"usage":{"total_tokens":1533,"total_input_tokens":1533,"total_output_tokens":0}}"#;
+const ANSWERED: &str = r#"{"answers":{"is_schedule":{"type":"noul","noul":0.93,"confidence":0.93},"one_week":{"type":"noul","noul":0.91,"confidence":0.91},"one_streamer":{"type":"noul","noul":0.92,"confidence":0.92},"year_mismatch":{"noul":0.03}},"usage":{"total_tokens":1533,"total_input_tokens":1533,"total_output_tokens":0}}"#;
 
 #[tokio::test]
-async fn judge_sends_the_go_request_bytes_and_reads_scores() {
+async fn judge_sends_the_dated_request_and_reads_all_four_scores() {
     let (server, judge) = decision_server(200, ANSWERED).await;
-    let (scores, spent) = judge.judge(&image(b"jpeg-bytes")).await;
+    let (scores, spent) = judge.judge(&image(b"jpeg-bytes"), date(NOV9)).await;
     assert_eq!(
         scores.expect("scores"),
         Scores {
             schedule: 0.93,
             one_week: 0.91,
             one_streamer: 0.92,
+            year_mismatch: 0.03,
         }
     );
     assert_eq!((spent.model.as_str(), spent.prompt), (gemini::MODEL, 1533));
     let seen = server.seen();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].text(), own_fixture("request_judge_poster.json"));
-    let (_, _) = judge.judge(&image(b"jpeg")).await;
+    let (_, _) = judge.judge(&image(b"jpeg"), date(NOV9)).await;
     let body: Value = serde_json::from_str(&server.seen()[1].text()).expect("json body");
     assert_eq!(body, go_fixture("poster_decision_request.json"));
+}
+
+#[tokio::test]
+async fn the_week_start_window_selects_years_on_both_sides_of_new_year() {
+    let (server, judge) = decision_server(200, ANSWERED).await;
+    for (index, (posted, rule)) in [
+        ("2026-12-24", "other than 2026?"),
+        (
+            "2026-12-25",
+            "December start should be in 2026 and a January start in 2027.",
+        ),
+        (
+            "2027-01-06",
+            "December start should be in 2026 and a January start in 2027.",
+        ),
+        ("2027-01-07", "other than 2027?"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        judge
+            .judge(&image(b"jpeg"), date(posted))
+            .await
+            .0
+            .expect("judged");
+        let body: Value = serde_json::from_str(&server.seen()[index].text()).expect("body");
+        let questions = body["questions"].as_object().expect("questions");
+        assert_eq!(questions.len(), 4);
+        let conflict = &questions["year_mismatch"];
+        assert!(
+            conflict["instructions"]
+                .as_str()
+                .expect("year")
+                .ends_with(rule)
+        );
+        assert!(
+            conflict["criteria"]["false_description"]
+                .as_str()
+                .expect("exceptions")
+                .contains("Ignore years in program names, credits and copyright notices.")
+        );
+    }
 }
 
 #[tokio::test]
 async fn noul_answers_accept_full_zero_to_one_range() {
     let (_server, judge) = decision_server(
         200,
-        r#"{"answers":{"is_schedule":{"type":"noul","noul":0.0,"confidence":1.0},"one_week":{"type":"noul","noul":1.0,"confidence":1.0},"one_streamer":{"type":"noul","noul":0.0,"confidence":1.0}}}"#,
+        r#"{"answers":{"is_schedule":{"type":"noul","noul":0.0,"confidence":1.0},"one_week":{"type":"noul","noul":1.0,"confidence":1.0},"one_streamer":{"type":"noul","noul":0.0,"confidence":1.0},"year_mismatch":{"noul":1.0}}}"#,
     )
     .await;
-    let (scores, _) = judge.judge(&image(b"jpeg")).await;
+    let (scores, _) = judge.judge(&image(b"jpeg"), date(NOV9)).await;
     assert_eq!(
         scores.expect("boundary scores"),
         Scores {
             schedule: 0.0,
             one_week: 1.0,
-            one_streamer: 0.0
+            one_streamer: 0.0,
+            year_mismatch: 1.0,
         }
     );
     let (_server, judge) = decision_server(
         200,
-        r#"{"answers":{"is_schedule":{"type":"noul","noul":0.997,"confidence":0.997},"one_week":{"type":"noul","noul":0.004,"confidence":0.996},"one_streamer":{"type":"noul","noul":1.0,"confidence":1.0}},"usage":{"total_input_tokens":15}}"#,
+        r#"{"answers":{"is_schedule":{"type":"noul","noul":0.997,"confidence":0.997},"one_week":{"type":"noul","noul":0.004,"confidence":0.996},"one_streamer":{"type":"noul","noul":1.0,"confidence":1.0},"year_mismatch":{"noul":0.0}},"usage":{"total_input_tokens":15}}"#,
     )
     .await;
-    let (scores, _) = judge.judge(&image(b"jpeg")).await;
+    let (scores, _) = judge.judge(&image(b"jpeg"), date(NOV9)).await;
     assert_eq!(
         scores.expect("scores"),
         Scores {
             schedule: 0.997,
             one_week: 0.004,
             one_streamer: 1.0,
+            year_mismatch: 0.0,
         }
     );
     let (_server, judge) = decision_server(
@@ -118,7 +164,17 @@ async fn noul_answers_accept_full_zero_to_one_range() {
 
 type StatusCase = (u16, &'static str, &'static str);
 
-const JUDGE_FAILURES: [StatusCase; 13] = [
+const JUDGE_FAILURES: [StatusCase; 15] = [
+    (
+        200,
+        r#"{"answers":{"is_schedule":{"noul":1},"one_week":{"noul":1},"one_streamer":{"noul":1}}}"#,
+        "candidate",
+    ),
+    (
+        200,
+        r#"{"answers":{"is_schedule":{"noul":1},"one_week":{"noul":1},"one_streamer":{"noul":1},"year_mismatch":{"noul":-0.01}}}"#,
+        "candidate",
+    ),
     (
         400,
         r#"{"error":{"status":"FAILED_PRECONDITION","details":42}}"#,
@@ -183,7 +239,11 @@ async fn judge_failures_blame_the_candidate_the_service_or_nobody() {
     let cases = JUDGE_FAILURES;
     for (status, body, want) in cases {
         let (_server, judge) = decision_server(status, body).await;
-        let error = judge.judge(&image(b"jpeg")).await.0.expect_err(body);
+        let error = judge
+            .judge(&image(b"jpeg"), date(NOV9))
+            .await
+            .0
+            .expect_err(body);
         let got = match error {
             JudgeError::Unjudgeable(_) => "candidate",
             JudgeError::Unavailable(_) => "unavailable",
@@ -348,6 +408,10 @@ async fn classify_post_blames_a_refused_connection_on_the_service() {
     let judge = Judge::new(decisions, fixture::vertex(&endpoint.base_url));
     let error = judge.classify_post("本文").await.0.expect_err("refused");
     assert_eq!(classified(&error), "service");
-    let judged = judge.judge(&image(b"jpeg")).await.0.expect_err("refused");
+    let judged = judge
+        .judge(&image(b"jpeg"), date(NOV9))
+        .await
+        .0
+        .expect_err("refused");
     assert!(judged.unavailable());
 }
