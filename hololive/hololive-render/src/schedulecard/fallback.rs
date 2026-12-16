@@ -7,7 +7,7 @@ use crate::draw::canvas::{Canvas, Medallion, Tint, drop};
 use crate::draw::color::{Rgba, hex, hsl, rgba};
 use crate::draw::geom::{Pt, Rect, circle, rect};
 use crate::draw::num::trunc;
-use crate::draw::text::{Face, center, left, right, tracked, txt};
+use crate::draw::text::{Face, left, right, tracked, txt};
 
 struct Pal {
     accent: Rgba,
@@ -39,7 +39,7 @@ impl Pal {
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
     let p = Pal::new(v.photo);
     c.fill(&rect(0.0, 0.0, c.w, c.h), p.soft);
-    column(c, &p, v);
+    band(c, &p, v);
     table(c, &p, table_box(c), v);
 }
 
@@ -68,39 +68,35 @@ fn ring(c: &mut Canvas<'_>, p: &Pal, photo: Option<&Photo>, at: (f64, f64, f64))
 
 const PERIOD_SIZE: f64 = 24.0;
 
-const COLUMN_W: f64 = 396.0;
-
-fn table_box(c: &Canvas<'_>) -> Rect {
-    Rect::new(
-        COLUMN_W + 28.0,
-        28.0,
-        c.w - 28.0 - COLUMN_W - 28.0,
-        c.h - 56.0,
-    )
+fn band(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>) {
+    let w = c.w;
+    c.fill(&rect(0.0, 0.0, w, 306.0), p.tint);
+    c.fill(&rect(0.0, 0.0, w, 10.0), p.accent);
+    ring(c, p, v.photo, (152.0, 160.0, 104.0));
+    let name_w = w - 300.0 - 40.0;
+    let name_t =
+        c.f.fit_size(tracked(84.0, Face::XBold, -0.5), &v.name, (name_w, 40.0));
+    let name = c.f.clamp(name_t, &v.name, name_w);
+    c.text_mid(left(name_t, &name, 300.0, 132.0), p.ink);
+    let period_t = tracked(PERIOD_SIZE, Face::XBold, 0.6);
+    let cy = 132.0 + name_t.size * 0.5 + 42.0;
+    pill(
+        c,
+        Pill {
+            x: 300.0,
+            cy,
+            h: 44.0,
+            pad: 20.0,
+            t: period_t,
+            s: &v.period,
+        },
+        p.accent,
+        p.white,
+    );
 }
 
-fn column(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>) {
-    let (vw, r, h) = (COLUMN_W, 150.0, c.h);
-    c.fill(&rect(0.0, 0.0, vw, h), p.tint);
-    c.fill(&rect(0.0, 0.0, 10.0, h), p.accent);
-    let cy = h * 0.40 - 20.0;
-    ring(c, p, v.photo, (vw / 2.0 + 5.0, cy, r));
-    let name_t =
-        c.f.fit_size(tracked(58.0, Face::XBold, -0.3), &v.name, (vw - 56.0, 32.0));
-    let name = c.f.clamp(name_t, &v.name, vw - 56.0);
-    c.text_mid(center(name_t, &name, vw / 2.0 + 5.0, cy + r + 76.0), p.ink);
-    let period_t = tracked(PERIOD_SIZE, Face::XBold, 0.6);
-    let pw = c.f.width(period_t, &v.period) + 40.0;
-    let pcy = cy + r + 76.0 + name_t.size * 0.5 + 40.0;
-    let pl = Pill {
-        x: vw / 2.0 + 5.0 - pw / 2.0,
-        cy: pcy,
-        h: 44.0,
-        pad: 20.0,
-        t: period_t,
-        s: &v.period,
-    };
-    pill(c, pl, p.accent, p.white);
+fn table_box(c: &Canvas<'_>) -> Rect {
+    Rect::new(28.0, 330.0, c.w - 56.0, c.h - 28.0 - 330.0)
 }
 
 const fn row_style() -> RowStyle {

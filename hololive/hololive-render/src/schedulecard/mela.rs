@@ -2,7 +2,7 @@ use super::layout::{
     TimeKind, TitleBlock, TitleLimits, layout_off, layout_title, mark_ink, time_label,
 };
 use super::prepare::{DOW_KO, Day, Slot, View, fit_folded, weekday};
-use super::shapes::{checker, draw_flame, pose, puffy_star, seigaiha, sparkle};
+use super::shapes::{checker, draw_flame, pose, seigaiha, sparkle};
 use crate::Photo;
 use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
@@ -57,7 +57,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         c.fill(&rect(0.0, 30.0, w, 3.0), rgba(0x1B3D92, 0.20));
     });
     let (vb, tb) = boxes(c);
-    column(c, vb, v);
+    band(c, vb, v);
     table(c, tb, &v.days);
     c.text_mid(
         right(
@@ -72,24 +72,32 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
 
 pub fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h) = (c.w, c.h);
-    let vb = Rect::new(w - 28.0 - 372.0, 48.0, 372.0, h - 48.0 - 28.0);
+    let vb = Rect::new(28.0, 46.0, w - 56.0, 290.0);
     (
         vb,
-        Rect::new(28.0, 52.0, vb.x - 36.0 - 28.0, h - 52.0 - 56.0),
+        Rect::new(
+            28.0,
+            vb.bottom() + 20.0,
+            w - 56.0,
+            h - 56.0 - vb.bottom() - 20.0,
+        ),
     )
 }
 
-fn column(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    let r = (vb.w / 2.0 - 34.0).min(150.0);
-    let pcy = vb.y + 24.0 + r;
-    window(c, v.photo, pt(vb.cx(), pcy), r);
-    let ny = pcy + r + 74.0;
-    name(c, v, (pt(vb.cx(), ny), vb.w - 6.0, 72.0));
-    let top = ny + 126.0;
-    waves(
-        c,
-        Rect::new(vb.x + 6.0, top, vb.w - 12.0, vb.bottom() - top),
-    );
+fn band(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
+    let r = vb.h / 2.0 - 26.0;
+    let pcx = vb.right() - r - 34.0;
+    window(c, v.photo, pt(pcx, vb.cy()), r);
+    let nw = pcx - r - 60.0 - vb.x;
+    name(c, v, (pt(vb.x + nw / 2.0 + 8.0, vb.cy() - 34.0), nw, 104.0));
+    for (x, y, r) in [
+        (vb.x + 30.0, vb.y + 34.0, 11.0),
+        (pcx - r - 34.0, vb.bottom() - 30.0, 10.0),
+    ] {
+        let sp = sparkle(x, y, r);
+        c.stroke(&sp, 4.0, P.white);
+        c.fill(&sp, P.pink);
+    }
 }
 
 pub fn window(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
@@ -166,48 +174,6 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
         P.cream,
     );
     c.fill(&xf(&c.text_mid_shape(per_t, &v.period), pm), P.navy);
-}
-
-fn waves(c: &mut Canvas<'_>, b: Rect) {
-    if b.h < 120.0 {
-        return;
-    }
-    let wh = (b.h * 0.5).min(170.0);
-    let wb = Rect::new(b.x, b.bottom() - wh, b.w, wh);
-    let fh = ((b.h - wh - 6.0) / 0.88).min(250.0);
-    draw_flame(
-        c,
-        pose(b.cx() - b.w * 0.30, wb.y - fh * 0.12, fh * 0.62, deg(-10.0)),
-        P.navy,
-        4.0,
-    );
-    draw_flame(
-        c,
-        pose(b.cx() + b.w * 0.31, wb.y - fh * 0.16, fh * 0.70, deg(9.0)),
-        P.navy,
-        4.0,
-    );
-    draw_flame(c, pose(b.cx(), wb.y - fh * 0.30, fh, 0.0), P.navy, 5.0);
-    c.fill(
-        &Rect::new(wb.x + 5.0, wb.y + 6.0, wb.w, wb.h).rrect(26.0),
-        P.cyan_d,
-    );
-    c.fill(&wb.rrect(26.0), P.navy_d);
-    let inner = wb.inset(4.0).rrect(22.0);
-    c.clip(&inner, 1.0, |l| {
-        l.fill(&inner, P.navy);
-        seigaiha(l, wb, (30.0, 1.8), (P.navy, hex(0x3F66C4)));
-    });
-    for (sx, sy) in [(0.16, 0.36), (0.84, 0.30), (0.60, 0.74)] {
-        c.fill(
-            &puffy_star(
-                pt(wb.x + wb.w * sx, wb.y + wb.h * sy),
-                (11.0, 5.5),
-                deg(10.0),
-            ),
-            hex(0x8FC2FA),
-        );
-    }
 }
 
 pub const PLATE_W: f64 = 124.0;

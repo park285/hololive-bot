@@ -31,7 +31,7 @@ pub fn active_cells(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
             let Some(list) = sh.by_day.get(&day).filter(|l| !l.is_empty()) else {
                 continue;
             };
-            let slot = Rect::new(column_x(sh, col), ry, lay.col_w, lay.row_h);
+            let slot = Rect::new(column_x(col), ry, super::layout::POSTER_COL_W, lay.row_h);
             active_cell(
                 c,
                 sh,
@@ -64,8 +64,8 @@ fn active_cell(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, base: Rect, at: &Cell<'_,
     c.fill(&base.shape(), p.board_paper);
     let cb = cell_box(base, at.col, p.cream_cards);
     let head_h = 27.0;
-    let cap_h = 42.0;
-    let photo_h = cb.h - head_h - cap_h;
+    let cap_h = if p.cream_cards { 47.0 } else { 45.0 };
+    let photo_h = 52f64.max(cb.h - head_h - cap_h);
     let cap_y = cb.y + head_h + photo_h;
     c.fill(&cb.shape(), p.active_body_bg);
     c.fill(&rect(cb.x, cb.y, cb.w, head_h), p.active_head_bg);

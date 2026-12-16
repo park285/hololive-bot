@@ -117,9 +117,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, p: &Look, bg: Background<'_>) {
     });
     header(c, p, b, v);
     let grid = Rect::new(b.x + 22.0, b.y + HEAD_H, b.w - 44.0, b.h - HEAD_H - 44.0);
-    for (b, days) in super::layout::columns(grid, &v.days) {
-        cells(c, p, b, days);
-    }
+    cells(c, p, grid, &v.days);
     footer(c, p, b, &v.updated);
 }
 

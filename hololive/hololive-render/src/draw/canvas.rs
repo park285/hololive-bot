@@ -179,25 +179,17 @@ fn aligned_rect(s: &Shape, scale: f64) -> Option<IRect> {
     Some(IRect::canon(x0, y0, x1, y1))
 }
 
-#[derive(Clone, Copy)]
-pub enum Layout {
-    Standard,
-    Poster,
-}
-
 impl<'a> Canvas<'a> {
-    pub fn card(f: &'a Fonts<'a>, layout: Layout) -> Self {
-        const SCALE: f64 = super::num::float(crate::OUTPUT_WIDTH) / 1600.0;
-        let (w, h, s) = match layout {
-            Layout::Standard => (1600.0, 900.0, SCALE),
-            Layout::Poster => (2000.0, 1125.0, SCALE * 0.8),
-        };
+    pub const CARD_WIDTH: f64 = 1080.0;
+    pub const CARD_HEIGHT: f64 = 1440.0;
+
+    pub fn card(f: &'a Fonts<'a>) -> Self {
         Self {
             img: Image::sized(crate::OUTPUT_WIDTH, crate::OUTPUT_HEIGHT),
-            s,
+            s: super::num::float(crate::OUTPUT_WIDTH) / Self::CARD_WIDTH,
             f,
-            w,
-            h,
+            w: Self::CARD_WIDTH,
+            h: Self::CARD_HEIGHT,
             scratch: Scratch::default(),
         }
     }

@@ -88,7 +88,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         c.fill(&vb.inset(4.0).rrect(42.0), P.white);
         sky(c, vb.inset(9.0));
     });
-    column_decor(c, vb, v);
+    panel(c, vb, v);
     table(c, tb, v);
 }
 
@@ -107,14 +107,14 @@ pub fn pinstripes(c: &mut Canvas<'_>, stripe: Rgba) {
 
 fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h) = (c.w, c.h);
-    let vb = Rect::new(28.0, 28.0, 376.0, h - 56.0);
+    let vb = Rect::new(28.0, 28.0, w - 56.0, 292.0);
     (
         vb,
         Rect::new(
-            vb.right() + 30.0,
             28.0,
-            w - 28.0 - vb.right() - 30.0,
-            h - 56.0,
+            vb.bottom() + 24.0,
+            w - 56.0,
+            h - 28.0 - vb.bottom() - 24.0,
         ),
     )
 }
@@ -178,41 +178,26 @@ pub fn sky(c: &mut Canvas<'_>, sky_box: Rect) {
     });
 }
 
-fn column_decor(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    let r = (vb.w / 2.0 - 46.0).min(146.0);
-    let pcy = vb.y + 46.0 + r;
-    porthole(c, v.photo, pt(vb.cx(), pcy), r);
-    let ny = pcy + r + 76.0;
-    name(c, v, (pt(vb.cx(), ny), vb.w - 48.0, 66.0));
-    let top = ny + 112.0;
-    let rest = vb.bottom() - 22.0 - top;
-    let s = (rest / 176.0).min(1.7);
+fn panel(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
+    let r = vb.h / 2.0 - 34.0;
+    let pcx = vb.x + 40.0 + r;
+    porthole(c, v.photo, pt(pcx, vb.cy()), r);
+    let nx = pcx + r + 44.0;
+    let nw = vb.right() - 150.0 - nx;
+    name(c, v, (pt(nx + nw / 2.0, vb.cy() - 30.0), nw, 92.0));
     draw_rocket(
         c,
-        pose(vb.cx() + 8.0, top + rest * 0.5, s, deg(32.0)),
+        pose(vb.right() - 88.0, vb.cy() + 6.0, 1.18, deg(30.0)),
         P.peri_d,
-    );
-    draw_saturn(
-        c,
-        pose(vb.x + 62.0, vb.bottom() - 70.0, 22.0, deg(-18.0)),
-        P.saturn(),
     );
     P.sticker(
         c,
-        &puffy_star(
-            pt(vb.right() - 58.0, top + rest * 0.2),
-            (17.0, 8.5),
-            deg(12.0),
-        ),
+        &puffy_star(pt(vb.right() - 150.0, vb.y + 52.0), (15.0, 7.5), deg(-10.0)),
         P.yel,
     );
     c.fill(
-        &sparkle(vb.right() - 46.0, vb.bottom() - 64.0, 10.0),
+        &sparkle(vb.right() - 40.0, vb.bottom() - 48.0, 9.0),
         P.white,
-    );
-    c.fill(
-        &sparkle(vb.x + 48.0, top + rest * 0.22, 7.0),
-        rgba(0xFFFFFF, 0.9),
     );
 }
 

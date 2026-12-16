@@ -104,15 +104,14 @@ fn rendering_rejects_unknown_variants() {
 }
 
 #[test]
-fn all_card_layouts_have_the_same_backing_dimensions() {
-    use crate::draw::canvas::{Canvas, Layout};
+fn portrait_card_draws_directly_at_full_resolution() {
+    use crate::draw::canvas::Canvas;
     use crate::draw::text::{Fallback, Fonts};
     let fonts = Fonts::new(&renderer().fonts, Fallback::ScheduleCard);
-    for layout in [Layout::Standard, Layout::Poster] {
-        let c = Canvas::card(&fonts, layout);
-        assert_eq!((c.img.width(), c.img.height()), (2560, 1440));
-        assert!((c.w * c.s - 2560.0).abs() < 1e-9 && (c.h * c.s - 1440.0).abs() < 1e-9);
-    }
+    let c = Canvas::card(&fonts);
+    assert_eq!((c.img.width(), c.img.height()), (2880, 3840));
+    assert!((c.w - 1080.0).abs() < 1e-9 && (c.h - 1440.0).abs() < 1e-9);
+    assert!((c.w * c.s - 2880.0).abs() < 1e-9 && (c.h * c.s - 3840.0).abs() < 1e-9);
 }
 
 #[test]
@@ -179,7 +178,7 @@ fn classic_png_matches_the_full_resolution_canvas() {
 #[test]
 fn cached_backgrounds_keep_dynamic_content_and_designs_separate() {
     let renderer = Renderer::new().expect("renderer");
-    let mut first = super::cases::card(&super::cases::find("sopia-16x9"));
+    let mut first = super::cases::card(&super::cases::find("sopia-3x4"));
     let original = renderer.render(&first).expect("first card");
     first.member_name = "다른 이름".to_owned();
     first.photo = None;
@@ -191,7 +190,7 @@ fn cached_backgrounds_keep_dynamic_content_and_designs_separate() {
     let alternate = super::cases::card(&super::cases::find("sopia-pastel-orbit"));
     let variant = renderer.render(&alternate).expect("variant");
     assert_eq!(variant, fresh.render(&alternate).expect("fresh variant"));
-    let mut kyoko = super::cases::card(&super::cases::find("kyoko-16x9"));
+    let mut kyoko = super::cases::card(&super::cases::find("kyoko-3x4"));
     let with_photo = renderer.render(&kyoko).expect("with photo");
     kyoko.photo = None;
     let without_photo = renderer.render(&kyoko).expect("without photo");

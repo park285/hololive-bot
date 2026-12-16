@@ -17,10 +17,10 @@ mod model;
 mod palette;
 mod poster;
 mod poster_cells;
+mod poster_index;
 mod prism;
 mod prism_grid;
 mod prism_index;
-mod sidebar;
 
 use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
@@ -30,7 +30,7 @@ use thiserror::Error;
 use time::Month;
 
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Layout};
+use crate::draw::canvas::Canvas;
 use crate::draw::encode_png;
 use crate::draw::image::{Backdrop, Image};
 use crate::draw::text::{Fallback, FontSet, Fonts};
@@ -237,7 +237,7 @@ impl Renderer {
     fn paint(&self, page: &Page) -> Image {
         let fonts = Fonts::new(&self.fonts, Fallback::Calendar);
         let spec = model::Spec::new(page);
-        let mut c = Canvas::card(&fonts, Layout::Standard);
+        let mut c = Canvas::card(&fonts);
         if page.theme == Theme::PrismDaylight {
             prism::paint(&mut c, &spec, &self.skies[usize::from(spec.is_bday)]);
         } else {

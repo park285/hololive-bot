@@ -1,7 +1,7 @@
 use super::{cases, renderer};
 use crate::golden::compare;
 
-const DIR: &str = "src/schedulecard/tests/golden-2560x1440";
+const DIR: &str = "src/schedulecard/tests/golden-2880x3840";
 
 fn classic(name: &str) {
     let case = cases::find(name);
@@ -23,11 +23,11 @@ macro_rules! classic_goldens {
 }
 
 classic_goldens! {
-    fallback_16x9 => "fallback-16x9",
-    tsuzuri_16x9 => "tsuzuri-16x9",
-    kyoko_16x9 => "kyoko-16x9",
-    sopia_16x9 => "sopia-16x9",
-    mela_16x9 => "mela-16x9",
+    fallback_3x4 => "fallback-3x4",
+    tsuzuri_3x4 => "tsuzuri-3x4",
+    kyoko_3x4 => "kyoko-3x4",
+    sopia_3x4 => "sopia-3x4",
+    mela_3x4 => "mela-3x4",
     tsuzuri_postage_diary => "tsuzuri-postage-diary",
     tsuzuri_airmail_envelope => "tsuzuri-airmail-envelope",
     tsuzuri_royal_post_uniform => "tsuzuri-royal-post-uniform",
@@ -39,10 +39,10 @@ classic_goldens! {
     mela_aqua_matsuri => "mela-aqua-matsuri",
     mela_hikeshi_night => "mela-hikeshi-night",
     mela_dual_tone_shrine => "mela-dual-tone-shrine",
-    empty_fallback_16x9 => "empty-fallback-16x9",
+    empty_fallback_3x4 => "empty-fallback-3x4",
     empty_mela_hikeshi => "empty-mela-hikeshi",
-    overflow_kyoko_16x9 => "overflow-kyoko-16x9",
-    overflow_mela_16x9 => "overflow-mela-16x9",
+    overflow_kyoko_3x4 => "overflow-kyoko-3x4",
+    overflow_mela_3x4 => "overflow-mela-3x4",
     overflow_tsuzuri_airmail => "overflow-tsuzuri-airmail",
-    overflow_sopia_16x9 => "overflow-sopia-16x9",
+    overflow_sopia_3x4 => "overflow-sopia-3x4",
 }
