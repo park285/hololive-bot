@@ -1,9 +1,44 @@
 use std::sync::Arc;
 
-use super::{Canvas, IRect, Image, drop, hex, mv, outline, xf};
+use super::{Canvas, IRect, Image, drop, fill_coverage, hex, mv, outline, rasterize, xf};
 use crate::draw::color::rgba;
 use crate::draw::geom::{Shape, circle, rect};
+use crate::draw::num::{ceil, floor, trunc};
 use crate::draw::text::{Fallback, FontSet, Fonts};
+
+pub(super) struct Lcg(pub(super) u64);
+
+impl Lcg {
+    pub(super) fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        f64::from(u32::try_from(self.0 >> 40).expect("24 bits")) / f64::from(1_u32 << 24)
+    }
+
+    pub(super) fn below(&mut self, n: u32) -> usize {
+        usize::try_from(trunc(self.next() * f64::from(n))).expect("non-negative sample")
+    }
+}
+
+pub(super) fn padded(s: &Shape, scale: f64, pad: i32) -> IRect {
+    let (x0, y0, x1, y1) = s.bounds();
+    IRect::canon(
+        floor(x0 * scale) - 1 - pad,
+        floor(y0 * scale) - 1 - pad,
+        ceil(x1 * scale) + 1 + pad,
+        ceil(y1 * scale) + 1 + pad,
+    )
+}
+
+pub(super) fn reference(s: &Shape, scale: f64, r: IRect) -> (Vec<u8>, Vec<u8>) {
+    let (mut fast, mut expected) = (vec![7; 3], Vec::new());
+    fill_coverage(scale, s, r, &mut fast);
+    expected.resize(fast.len(), 0);
+    rasterize(scale, s, r, &mut expected);
+    (fast, expected)
+}
 
 #[test]
 fn repeating_tile_preserves_a_clipped_origin_and_partial_rows() {

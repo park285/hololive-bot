@@ -112,7 +112,7 @@ impl Background<'_> {
 
 impl Backgrounds {
     pub fn new() -> Self {
-        Self(ConcurrentSieveCache::new(Limits::with_bytes(16, 32 << 20)))
+        Self(ConcurrentSieveCache::new(Limits::with_bytes(16, 48 << 20)))
     }
 
     pub fn paint(&self, key: Theme, c: &mut Canvas<'_>, v: &View<'_>) {

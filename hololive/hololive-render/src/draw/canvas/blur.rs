@@ -8,50 +8,38 @@ const PASSES: usize = 3;
 #[derive(Clone, Copy)]
 struct BlurDiv {
     rad: usize,
-    div: u64,
-    recip: u64,
+    div: u32,
+    recip: u32,
 }
 
 impl BlurDiv {
     fn new(rad: usize) -> Self {
-        let div = u64::try_from(2 * rad + 1).unwrap_or(1);
+        let div = u32::try_from(2 * rad + 1).unwrap_or(u32::MAX);
         let recip = if div < 4096 {
-            ((1_u64 << 32) / div) + 1
+            u32::try_from((1_u64 << 32) / u64::from(div) + 1).unwrap_or(0)
         } else {
             0
         };
         Self { rad, div, recip }
     }
 
-    #[inline]
-    fn byte(self, sum: u32) -> u8 {
-        let avg = if self.recip != 0 {
-            (u64::from(sum) * self.recip) >> 32
+    fn store(self, out: &mut [u8], sums: &[u32]) {
+        let byte = |avg: u32| u8::try_from(avg.min(255)).unwrap_or(u8::MAX);
+        if self.recip == 0 {
+            for (o, &s) in out.iter_mut().zip(sums) {
+                *o = byte(s / self.div);
+            }
         } else {
-            u64::from(sum) / self.div
-        };
-        u8::try_from(avg.min(255)).unwrap_or(u8::MAX)
+            let recip = u64::from(self.recip);
+            for (o, &s) in out.iter_mut().zip(sums) {
+                *o = byte(u32::try_from((u64::from(s) * recip) >> 32).unwrap_or(u32::MAX));
+            }
+        }
     }
 }
 
-fn box_horiz_row(row: &mut [u8], tmp: &mut [u8], d: BlurDiv) {
-    let n = row.len();
-    if n == 0 || !row.iter().any(|&v| v != 0) {
-        return;
-    }
-    let rad = d.rad;
-    let div = 2 * rad + 1;
-    for _ in 0..PASSES {
-        let mut sum: u32 = (0..div)
-            .map(|k| u32::from(row[k.saturating_sub(rad).min(n - 1)]))
-            .sum();
-        for (i, t) in tmp[..n].iter_mut().enumerate() {
-            *t = d.byte(sum);
-            sum += u32::from(row[(i + rad + 1).min(n - 1)]);
-            sum -= u32::from(row[i.saturating_sub(rad)]);
-        }
-        row.copy_from_slice(&tmp[..n]);
-    }
+fn transpose(src: &[u8], dst: &mut [u8], width: usize) {
+    transpose::transpose(src, dst, width, src.len() / width);
 }
 
 fn box_vert_step(src: &[u8], dst: &mut [u8], col_sum: &mut [u32], d: BlurDiv) {
@@ -67,10 +55,7 @@ fn box_vert_step(src: &[u8], dst: &mut [u8], col_sum: &mut [u32], d: BlurDiv) {
         }
     }
     for y in 0..h {
-        let dst_row = &mut dst[y * w..(y + 1) * w];
-        for (out, &acc) in dst_row.iter_mut().zip(col_sum.iter()) {
-            *out = d.byte(acc);
-        }
+        d.store(&mut dst[y * w..(y + 1) * w], col_sum);
         let y_add = (y + rad + 1).min(h - 1);
         let y_sub = y.saturating_sub(rad);
         let add_row = &src[y_add * w..(y_add + 1) * w];
@@ -79,6 +64,12 @@ fn box_vert_step(src: &[u8], dst: &mut [u8], col_sum: &mut [u32], d: BlurDiv) {
             *acc = *acc + u32::from(a) - u32::from(s);
         }
     }
+}
+
+fn three_passes(a: &mut [u8], b: &mut [u8], columns: &mut [u32], d: BlurDiv) {
+    box_vert_step(a, b, columns, d);
+    box_vert_step(b, a, columns, d);
+    box_vert_step(a, b, columns, d);
 }
 
 fn redundant_rows(pix: &[u8], width: usize, radius: usize) -> Range<usize> {
@@ -121,21 +112,23 @@ impl Blur {
             pix.copy_within(skip.end.., skip.start);
         }
         let len = pix.len() - skip.len();
+        let height = len / width;
         let d = BlurDiv::new(radius);
         self.tmp.resize(len, 0);
-        self.columns.resize(width, 0);
         let compact = &mut pix[..len];
-        for row in compact.chunks_exact_mut(width) {
-            box_horiz_row(row, &mut self.tmp[..width], d);
+        transpose(compact, &mut self.tmp, width);
+        self.columns.resize(height, 0);
+        three_passes(&mut self.tmp, compact, &mut self.columns, d);
+        transpose(compact, &mut self.tmp, height);
+        self.columns.resize(width, 0);
+        three_passes(&mut self.tmp, compact, &mut self.columns, d);
+        if skip.is_empty() {
+            return;
         }
-        box_vert_step(compact, &mut self.tmp, &mut self.columns, d);
-        box_vert_step(&self.tmp, compact, &mut self.columns, d);
-        box_vert_step(compact, &mut self.tmp, &mut self.columns, d);
-        pix[..skip.start].copy_from_slice(&self.tmp[..skip.start]);
-        pix[skip.end..].copy_from_slice(&self.tmp[skip.start..]);
-        let start = skip.start;
-        for row in pix[skip].chunks_exact_mut(width) {
-            row.copy_from_slice(&self.tmp[start..start + width]);
+        pix.copy_within(skip.start..len, skip.end);
+        let (head, tail) = pix.split_at_mut(skip.end);
+        for row in head[skip.start..].chunks_exact_mut(width) {
+            row.copy_from_slice(&tail[..width]);
         }
     }
 }

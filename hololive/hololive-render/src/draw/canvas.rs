@@ -10,6 +10,7 @@ use crate::Photo;
 
 mod blur;
 mod outlines;
+mod scan;
 
 #[cfg(test)]
 mod tests;
@@ -123,6 +124,14 @@ fn fill_coverage(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
     let need = w * h;
     buf.resize(need, 0);
     buf.fill(0);
+    match scan::fill(scale, s, r, buf) {
+        scan::Scan::Drawn => {}
+        scan::Scan::Unsupported => rasterize(scale, s, r, buf),
+    }
+}
+
+fn rasterize(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
+    let (w, h) = (index(r.dx()), index(r.dy()));
     let (ox, oy) = (f64::from(r.x0), f64::from(r.y0));
     let mut pb = PathBuilder::new();
     for sb in s.subs.iter().filter(|sb| sb.pts.len() >= 2) {
