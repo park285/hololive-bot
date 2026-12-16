@@ -82,10 +82,10 @@ fn invalid_change_and_row_settings_are_rejected() {
         (r#","change_poll_seconds":-1"#, ""),
         (r#","change_poll_seconds":86401"#, ""),
         (r#","change_poll_seconds":"600""#, ""),
+        ("", r#""decide":{"schedule_info_min":-0.1}"#),
         ("", r#""decide":{"schedule_info_min":0}"#),
-        ("", r#""decide":{"schedule_info_min":0.005}"#),
-        ("", r#""decide":{"schedule_info_min":0.995}"#),
         ("", r#""decide":{"schedule_info_min":1}"#),
+        ("", r#""decide":{"schedule_info_min":1.1}"#),
         ("", r#""decide":{"schedule_info_min":0.7,"kind_min":0.5}"#),
         ("", r#""match":{"thinking_level":"low"}"#),
         ("", r#""match":{"timeout_seconds":29}"#),
@@ -96,6 +96,15 @@ fn invalid_change_and_row_settings_are_rejected() {
         (r#","change_seconds":600"#, ""),
     ] {
         assert!(change_config(top, rows).is_err(), "{top} {rows}");
+    }
+}
+
+#[test]
+fn schedule_info_min_accepts_open_unit_interval_tails() {
+    for value in [0.005, 0.995] {
+        let config = change_config("", &format!(r#""decide":{{"schedule_info_min":{value}}}"#))
+            .expect("valid tail threshold");
+        assert!((config.translation.rows.decide.schedule_info_min - value).abs() < f64::EPSILON);
     }
 }
 

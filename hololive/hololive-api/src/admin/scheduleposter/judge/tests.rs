@@ -71,6 +71,51 @@ async fn judge_sends_the_go_request_bytes_and_reads_scores() {
     assert_eq!(body, go_fixture("poster_decision_request.json"));
 }
 
+#[tokio::test]
+async fn noul_answers_accept_full_zero_to_one_range() {
+    let (_server, judge) = decision_server(
+        200,
+        r#"{"answers":{"is_schedule":{"type":"noul","noul":0.0,"confidence":1.0},"one_week":{"type":"noul","noul":1.0,"confidence":1.0},"one_streamer":{"type":"noul","noul":0.0,"confidence":1.0}}}"#,
+    )
+    .await;
+    let (scores, _) = judge.judge(&image(b"jpeg")).await;
+    assert_eq!(
+        scores.expect("boundary scores"),
+        Scores {
+            schedule: 0.0,
+            one_week: 1.0,
+            one_streamer: 0.0
+        }
+    );
+    let (_server, judge) = decision_server(
+        200,
+        r#"{"answers":{"is_schedule":{"type":"noul","noul":0.997,"confidence":0.997},"one_week":{"type":"noul","noul":0.004,"confidence":0.996},"one_streamer":{"type":"noul","noul":1.0,"confidence":1.0}},"usage":{"total_input_tokens":15}}"#,
+    )
+    .await;
+    let (scores, _) = judge.judge(&image(b"jpeg")).await;
+    assert_eq!(
+        scores.expect("scores"),
+        Scores {
+            schedule: 0.997,
+            one_week: 0.004,
+            one_streamer: 1.0,
+        }
+    );
+    let (_server, judge) = decision_server(
+        200,
+        r#"{"answers":{"schedule_info":{"type":"noul","noul":0.998,"confidence":0.998},"kind":{"type":"choice","choice":"announce"}},"usage":{"total_input_tokens":15}}"#,
+    )
+    .await;
+    let (answer, _) = judge.classify_post(DECIDE_BODY).await;
+    assert_eq!(
+        answer.expect("answer"),
+        PostAnswer {
+            schedule_info: 0.998,
+            kind: PostKind::Announce,
+        }
+    );
+}
+
 type StatusCase = (u16, &'static str, &'static str);
 
 const JUDGE_FAILURES: [StatusCase; 13] = [
@@ -287,9 +332,11 @@ async fn classify_post_separates_service_from_unknown_failures() {
 
 #[tokio::test]
 async fn classify_post_blames_a_refused_connection_on_the_service() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = listener.local_addr().expect("address");
-    drop(listener);
+    let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+    socket
+        .bind((std::net::Ipv4Addr::LOCALHOST, 0).into())
+        .expect("bind");
+    let address = socket.local_addr().expect("address");
     let key = "test-key-0123456789abcdef".parse().expect("key");
     let endpoint = Endpoint {
         base_url: format!("http://{address}"),
