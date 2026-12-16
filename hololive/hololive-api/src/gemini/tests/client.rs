@@ -205,6 +205,12 @@ async fn connect_failures_are_unavailable_but_response_timeouts_are_unknown() {
 }
 
 #[test]
+fn decisions_use_a_thirty_second_request_deadline() {
+    let client = Client::new(KEY.parse().expect("key")).expect("default client");
+    assert_eq!(client.timeout, Duration::from_secs(30));
+}
+
+#[test]
 fn api_keys_are_never_formatted() {
     let key: ApiKey = KEY.parse().expect("key");
     assert_eq!(format!("{key:?}"), "ApiKey(..)");

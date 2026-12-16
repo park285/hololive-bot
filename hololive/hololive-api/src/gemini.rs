@@ -21,11 +21,11 @@ pub use request::{Content, Input, Question, Request, Resolution};
 pub use response::{Answer, Feedback, Outcome, Response, Usage};
 pub use settings::Settings;
 
-pub const MODEL: &str = "gemini-decision-1";
+pub const MODEL: &str = "gemini-decision-2";
 
 const API_HOST: &str = "generativelanguage.googleapis.com";
 const DECISIONS_PATH: &str = "/v1beta/decisions";
-const REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: usize = 64 << 10;
 
