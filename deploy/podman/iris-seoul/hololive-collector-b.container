@@ -86,13 +86,13 @@ Volume=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem:/run/hololive-bot/certs
 Volume=/etc/stack-secrets/hololive-bot/certs/hololive-h3.key:/run/hololive-bot/certs/hololive-h3.key:ro
 Volume=/etc/stack-secrets/hololive-bot/worker-profiles:/run/hololive-bot/worker-profiles:ro
 Volume=hololive-youtube-po-b.volume:/run/hololive-youtube-po:ro
-HealthCmd=["./bin/healthcheck","https://127.0.0.1:30015/ready"]
+HealthCmd=["./bin/healthcheck","--container","https://127.0.0.1:30015/ready"]
 HealthInterval=30s
 HealthTimeout=7s
 HealthRetries=3
 # 이전 인스턴스의 60초 lease 만료와 첫 publish가 끝날 때까지 기동 유예를 둔다.
 HealthStartPeriod=180s
-HealthStartupCmd=["./bin/healthcheck","https://127.0.0.1:30015/ready"]
+HealthStartupCmd=["./bin/healthcheck","--container","https://127.0.0.1:30015/ready"]
 HealthStartupInterval=5s
 HealthStartupTimeout=7s
 # 배포 도구(po-central-cutover.sh b)는 systemctl restart가 healthy까지 기다리는 것을 전제로 한다.

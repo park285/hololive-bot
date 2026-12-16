@@ -109,6 +109,13 @@ async fn bootstrap(env: &Env, stderr: &mut impl Write) -> u8 {
         Ok(guard) => guard,
         Err(error) => return entrypoint::report(stderr, "Failed to initialize logger", &error),
     };
+    #[cfg(target_os = "linux")]
+    let _probe = match start_container_probe(env, &config) {
+        Ok(probe) => probe,
+        Err(error) => {
+            return entrypoint::report(stderr, "Failed to start container healthcheck", &error);
+        }
+    };
     tracing::info!(
         version = VERSION,
         revision = REVISION,
@@ -131,6 +138,25 @@ async fn bootstrap(env: &Env, stderr: &mut impl Write) -> u8 {
             FAILURE
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn start_container_probe(
+    env: &Env,
+    config: &RuntimeConfig,
+) -> std::io::Result<Option<healthprobe::ContainerProbe>> {
+    healthprobe::ContainerProbe::start(
+        env,
+        &[
+            "--api-key-env",
+            "API_SECRET_KEY",
+            &format!(
+                "https://127.0.0.1:{}/internal/ready",
+                config.bot.server.port
+            ),
+            &format!("https://127.0.0.1:{}/health", config.admin.server.port),
+        ],
+    )
 }
 
 async fn build_with_timeout(

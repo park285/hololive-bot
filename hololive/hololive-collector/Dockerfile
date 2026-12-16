@@ -99,7 +99,7 @@ COPY --from=eventgrade-build --chown=1000:1000 /app/eventgrade ./eventgrade
 EXPOSE 30025/tcp 30025/udp 30096/tcp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD ["./bin/healthcheck", "https://127.0.0.1:30025/ready"]
+    CMD ["./bin/healthcheck", "--container", "https://127.0.0.1:30025/ready"]
 
 USER 1000:1000
 

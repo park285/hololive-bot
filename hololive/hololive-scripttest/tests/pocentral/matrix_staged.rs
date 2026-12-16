@@ -7,13 +7,14 @@ use hololive_scripttest::{Output, exists, remove, symlink};
 use super::central::{MODE_QUIESCE, MODE_RESUME, NEW_REVISION, OLD_ID, OLD_REVISION, run};
 use super::matrix::{
     GUARDED_HOLD, HELD_START, MatrixCase, OP_ROLLBACK, SC_CANDIDATE_CHECK, SC_DATABASE_QUERY,
-    SC_ERROR_LOG, SC_FOREIGN_HOLD, SC_OTHER_INVOCATION, SC_SUCCESS, ST_NEW, ST_OLD, ST_TRUE,
-    UNCONFIRMED, activates_previous, chmod, is_file, is_symlink, mkdir, mutated, prefixed, rd,
-    rename, touch, with_prefix, wr,
+    SC_ERROR_LOG, SC_FOREIGN_HOLD, SC_OTHER_INVOCATION, SC_SUCCESS, SC_UNIT_NOT_STAGED, ST_NEW,
+    ST_OLD, ST_TRUE, UNCONFIRMED, activates_previous, chmod, is_file, is_symlink, mkdir, mutated,
+    prefixed, rd, rename, touch, with_prefix, wr,
 };
 use super::transfer::sha256_hex;
 
-const UNPROVEN_STAGING: [&str; 8] = [
+const UNPROVEN_STAGING: [&str; 9] = [
+    SC_UNIT_NOT_STAGED,
     "archive_drift",
     "partial_transport",
     "origin_stale",
@@ -167,6 +168,7 @@ impl StagedRun<'_, '_> {
     fn prepare_unproven(&mut self) {
         let m = self.m;
         match self.scenario.as_str() {
+            SC_UNIT_NOT_STAGED => wr(m.unit_file(), m.installed.replace(r#""--container","#, "")),
             "archive_drift" => wr(
                 format!("{}/image.tar", m.staging),
                 "substituted archive with same manifest",
@@ -217,6 +219,8 @@ impl StagedRun<'_, '_> {
                 r.exit_code != 0
                     && !exists(&self.hold)
                     && !exists(&m.backup)
+                    && (self.scenario != SC_UNIT_NOT_STAGED
+                        || r.stderr.contains("install the staged"))
                     && self.both_running(ST_TRUE)
                     && !mutated(&calls)
                     && rd(&m.active) == self.expected_active,

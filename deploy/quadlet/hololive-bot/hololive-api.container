@@ -140,12 +140,12 @@ Environment=CACHE_PASSWORD_FILE=/run/hololive-bot/certs/valkey-api-password
 # APP_VERSION과 비밀번호·API key는 prestart가 root 전용 env 파일로 넘긴다.
 EnvironmentFile=/run/hololive-bot/quadlet-env/hololive-api.env
 # 두 endpoint를 순차 검사하므로 URL별 5s 제한의 합보다 길어야 한다.
-HealthCmd=["./bin/healthcheck","--api-key-env","API_SECRET_KEY","https://127.0.0.1:30001/internal/ready","https://127.0.0.1:30006/health"]
+HealthCmd=["./bin/healthcheck","--container","--api-key-env","API_SECRET_KEY","https://127.0.0.1:30001/internal/ready","https://127.0.0.1:30006/health"]
 HealthInterval=30s
 HealthTimeout=20s
 HealthRetries=3
 HealthStartPeriod=45s
-HealthStartupCmd=["./bin/healthcheck","--api-key-env","API_SECRET_KEY","https://127.0.0.1:30001/internal/ready","https://127.0.0.1:30006/health"]
+HealthStartupCmd=["./bin/healthcheck","--container","--api-key-env","API_SECRET_KEY","https://127.0.0.1:30001/internal/ready","https://127.0.0.1:30006/health"]
 HealthStartupInterval=5s
 HealthStartupTimeout=20s
 # unhealthy면 SIGTERM·StopTimeout(45초)으로 정지한 뒤 Restart=always가 다시 띄운다.

@@ -628,14 +628,18 @@ verify_candidate_images() {
   [[ "$(image_label "$collector_candidate" version)" == "$version" ]]
 }
 
+require_staged_collector_unit() {
+  cmp -- "$staging/$slot_unit_dir/$collector_container.container" "$unit_dir/$collector_container.container" || {
+    echo "$host_label install the staged $slot_unit_dir/$collector_container.container before $mode" >&2
+    return 1
+  }
+}
+
 prepare_candidate_pair() {
   local candidate_image env_file=- expected previous_revision
   candidate_image="$(image_id "$collector_candidate")"
   if [[ "$slot" != c ]]; then
-    cmp -- "$staging/$slot_unit_dir/$collector_container.container" "$unit_dir/$collector_container.container" || {
-      echo "$host_label install the staged $slot_unit_dir/$collector_container.container before $mode" >&2
-      return 1
-    }
+    require_staged_collector_unit || return 1
   fi
   if [[ "$mode" == resume ]]; then
     if [[ "$slot" == c ]]; then
@@ -1086,7 +1090,7 @@ if [[ "$card_transition" == false ]]; then
       archives+=("$staging/${prefix}image.tar")
     done
     [[ ! -e "$profile_release" && ! -L "$profile_release" ]]
-    cmp -- "$staging/$slot_unit_dir/$collector_container.container" "$unit_dir/$collector_container.container"
+    require_staged_collector_unit || exit 1
     [[ "$(collector_database_endpoint "$collector_container")" == '100.100.1.8|5433' ]] || {
       echo 'running b collector does not use the direct endpoint 100.100.1.8:5433' >&2; exit 1;
     }
