@@ -18,10 +18,10 @@
     },
     "one_streamer": {
       "type": "noul",
-      "instructions": "Is the schedule in this image for one streamer's own channel?",
+      "instructions": "Is this weekly lineup for a single streamer's channel? Read the headings and captions about where the broadcasts air before counting names. A person appearing on a stream is not necessarily a channel owner.",
       "criteria": {
-        "true_description": "The schedule belongs to a single streamer; collab streams may appear as entries on that streamer's schedule.",
-        "false_description": "The schedule lists streams for a group or unit of several members together, or the image shows no schedule at all."
+        "true_description": "One host channel. A label identifying a personal channel or listing guests (ゲスト, 초대 손님, guest appearances) means one channel even when multiple names appear in the heading and different names are shown on different days. Also includes an ordinary solo schedule.",
+        "false_description": "A group timetable combining the separate schedules of multiple channels. Look for separate channel assignments, different host channels, or a unit roster with no single host. Also false if there is no schedule."
       }
     },
     "one_week": {
@@ -30,6 +30,14 @@
       "criteria": {
         "true_description": "The days shown span roughly one week, such as Monday to Sunday or seven consecutive dates.",
         "false_description": "The image shows a whole month calendar, a single day, a multi-day event timetable, or no schedule at all."
+      }
+    },
+    "year_mismatch": {
+      "type": "noul",
+      "instructions": "Does the timetable explicitly date the start of its week to a calendar year other than 2026?",
+      "criteria": {
+        "true_description": "The first date of the schedule explicitly belongs to a different year.",
+        "false_description": "Its year is 2026 or not printed. Ignore years in program names, credits and copyright notices."
       }
     }
   }
