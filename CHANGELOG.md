@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- 일정 포스터 검토와 변경 글 판별, 방송 유형 판정에 `gemini-decision-2`를 사용합니다. Decisions 요청 제한 시간을 2분에서 30초로 줄였습니다. `translation.rows.decide.schedule_info_min`에 0 초과 1 미만의 유한한 값을 허용합니다. 기본값은 0.7입니다.
+
 ## r1.2.77 - 2026-12-16
 
 - API·알람 워커·수집기 B·C·D의 컨테이너 점검에서 매번 암호 라이브러리를 초기화하고 UDP 수신 버퍼를 할당하던 비용을 줄였습니다. `iris-shared-h3`와 `iris-shared-healthprobe` 0.3.3을 사용합니다.
