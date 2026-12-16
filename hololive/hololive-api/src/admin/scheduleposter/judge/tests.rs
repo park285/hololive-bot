@@ -332,9 +332,11 @@ async fn classify_post_separates_service_from_unknown_failures() {
 
 #[tokio::test]
 async fn classify_post_blames_a_refused_connection_on_the_service() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = listener.local_addr().expect("address");
-    drop(listener);
+    let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+    socket
+        .bind((std::net::Ipv4Addr::LOCALHOST, 0).into())
+        .expect("bind");
+    let address = socket.local_addr().expect("address");
     let key = "test-key-0123456789abcdef".parse().expect("key");
     let endpoint = Endpoint {
         base_url: format!("http://{address}"),

@@ -177,11 +177,11 @@ async fn invalid_blocked_and_oversized_responses_are_distinguished() {
 
 #[tokio::test]
 async fn connect_failures_are_unavailable_but_response_timeouts_are_unknown() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
+    let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+    socket
+        .bind((std::net::Ipv4Addr::LOCALHOST, 0).into())
         .expect("bind");
-    let url = format!("http://{}", listener.local_addr().expect("addr"));
-    drop(listener);
+    let url = format!("http://{}", socket.local_addr().expect("addr"));
     let error = client(&url, Duration::from_secs(5))
         .decide(&request())
         .await
