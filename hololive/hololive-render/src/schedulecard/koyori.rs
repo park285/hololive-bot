@@ -1,0 +1,674 @@
+pub mod candy;
+pub mod chalkboard;
+pub mod dream_spark;
+pub mod editorial;
+pub mod labcoat;
+pub mod morning;
+
+use std::f64::consts::PI;
+
+use super::Status;
+use super::layout::{
+    RowStyle, SlotBox, TimeKind, TitleBlock, chip_gap, chip_pad, layout_off, mark_band, strike,
+    text_struck, time_label,
+};
+use super::prepare::Slot;
+use super::shapes::{Pose, heart};
+use super::smartrows::Cell;
+use crate::Photo;
+use crate::draw::canvas::Canvas;
+use crate::draw::color::{Rgba, hex, rgba};
+use crate::draw::geom::{
+    Arc, Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, xf,
+};
+use crate::draw::num::float;
+use crate::draw::text::{Face, Label, Txt, center, left, txt};
+
+pub const CHANNEL_ID: &str = "UC6eWCld0KwmyHFbAqK3V-Rw";
+pub const HASHTAG: &str = "#こより実験中";
+
+#[derive(Clone, Copy)]
+pub struct SlotPalette {
+    pub ink: Rgba,
+    pub sub: Rgba,
+    pub muted: Rgba,
+    pub time_bg: Rgba,
+    pub time_fg: Rgba,
+    pub time_border: Option<Rgba>,
+    pub unsure_bg: Rgba,
+    pub unsure_fg: Rgba,
+    pub unsure_border: Rgba,
+    pub changed_bg: Rgba,
+    pub changed_fg: Rgba,
+    pub changed_border: Option<Rgba>,
+    pub cancelled_bg: Rgba,
+    pub tag_bg: Rgba,
+    pub tag_border: Option<Rgba>,
+    pub tag_fg: Rgba,
+    pub mark: Rgba,
+    pub sep: Rgba,
+    pub sep_solid: bool,
+    pub cap_rx: f64,
+    pub cap_h_base: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct RowCtx {
+    pub k: f64,
+    pub time_x: f64,
+    pub right: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct KokoroInks {
+    pub line: Rgba,
+    pub body: Rgba,
+    pub ear: Rgba,
+    pub eye: Rgba,
+    pub blush: Rgba,
+}
+
+#[derive(Clone, Copy)]
+pub struct OffInks {
+    pub main: Rgba,
+    pub sub: Rgba,
+    pub mark: Rgba,
+}
+
+#[derive(Clone, Copy)]
+pub struct StickerLayer {
+    pub col: Rgba,
+    pub stroke: f64,
+    pub offset: Pt,
+}
+
+#[derive(Clone, Copy)]
+pub struct ClockInks {
+    pub rim: Rgba,
+    pub face: Rgba,
+    pub hand: Rgba,
+    pub accent: Rgba,
+}
+
+pub fn hex_ring(cx: f64, cy: f64, r: f64, rot_deg: f64) -> Shape {
+    let mut coords = [0.0; 12];
+    for i in 0..6usize {
+        let a = deg(rot_deg + float(i) * 60.0);
+        coords[i * 2] = cx + r * a.cos();
+        coords[i * 2 + 1] = cy + r * a.sin();
+    }
+    poly(&coords)
+}
+
+pub fn needle_star(cx: f64, cy: f64, rx: f64, ry: f64) -> Shape {
+    let (kx, ky) = (rx * 0.14, ry * 0.14);
+    poly(&[
+        cx,
+        cy - ry,
+        cx + kx,
+        cy - ky,
+        cx + rx,
+        cy,
+        cx + kx,
+        cy + ky,
+        cx,
+        cy + ry,
+        cx - kx,
+        cy + ky,
+        cx - rx,
+        cy,
+        cx - kx,
+        cy - ky,
+    ])
+}
+
+pub fn crescent_moon(cx: f64, cy: f64, r: f64) -> Shape {
+    let k = r / 12.0;
+    let mut s = Shape::default();
+    s.move_to(cx + 6.0 * k, cy - 12.0 * k);
+    s.cube_to(
+        pt(cx - 10.0 * k, cy - 12.0 * k),
+        pt(cx - 10.0 * k, cy + 12.0 * k),
+        pt(cx + 6.0 * k, cy + 12.0 * k),
+    );
+    s.cube_to(
+        pt(cx - 1.5 * k, cy + 8.0 * k),
+        pt(cx - 1.5 * k, cy - 8.0 * k),
+        pt(cx + 6.0 * k, cy - 12.0 * k),
+    );
+    s.close();
+    s
+}
+
+pub fn wave_top(span: (f64, f64, f64), y_wave: f64, amp: f64, periods: usize) -> Shape {
+    let (x0, x1, y_top) = span;
+    let step = (x1 - x0) / float(periods);
+    let mut s = Shape::default();
+    s.move_to(x0, y_top);
+    s.line_to(x1, y_top);
+    s.line_to(x1, y_wave);
+    for k in 0..periods {
+        let sx = x1 - float(k) * step;
+        let ex = sx - step;
+        let mx = f64::midpoint(sx, ex);
+        let cy = y_wave + if k % 2 == 0 { amp } else { -amp * 0.72 };
+        s.quad_to(pt(mx, cy), pt(ex, y_wave));
+    }
+    s.close();
+    s
+}
+
+pub fn benzene_double(c: &mut Canvas<'_>, p: Pose, col: Rgba, sw: f64) {
+    let m = place(p.x, p.y, 1.0, p.angle);
+    let r = p.size;
+    let dx = r * 3.0_f64.sqrt();
+    for ox in [0.0, dx] {
+        c.stroke(&xf(&hex_ring(ox, 0.0, r, 30.0), m), sw, col);
+        benzene_inner(c, (ox, r), m, (sw * 0.72, col));
+    }
+    let sticks = [
+        [-r * 0.866, -r * 0.5, -r * 1.40, -r * 0.82],
+        [-r * 0.866, r * 0.5, -r * 1.40, r * 0.82],
+        [dx + r * 0.866, -r * 0.5, dx + r * 1.40, -r * 0.82],
+        [dx, -r, dx, -r * 1.48],
+    ];
+    for seg in sticks {
+        c.stroke(&xf(&line(&seg), m), sw, col);
+    }
+}
+
+fn benzene_inner(
+    c: &mut Canvas<'_>,
+    hex: (f64, f64),
+    m: crate::draw::geom::Affine,
+    pen: (f64, Rgba),
+) {
+    let (ox, r) = hex;
+    let ir = r * 0.68;
+    for seg in [0u8, 2, 4] {
+        let a0 = deg(30.0 + f64::from(seg) * 60.0);
+        let a1 = deg(30.0 + f64::from(seg + 1) * 60.0);
+        let seg_line = line(&[
+            ox + ir * a0.cos(),
+            ir * a0.sin(),
+            ox + ir * a1.cos(),
+            ir * a1.sin(),
+        ]);
+        c.stroke(&xf(&seg_line, m), pen.0, pen.1);
+    }
+}
+
+fn tube_body(half_w: f64, top: f64, bot: f64) -> Shape {
+    let mut s = Shape::default();
+    s.move_to(-half_w, top);
+    s.line_to(-half_w, bot);
+    s.arc(Arc {
+        cx: 0.0,
+        cy: bot,
+        rx: half_w,
+        ry: half_w,
+        a0: PI,
+        a1: 0.0,
+    });
+    s.line_to(half_w, top);
+    s.close();
+    s
+}
+
+pub fn isw_test_tube(c: &mut Canvas<'_>, p: Pose, liquid: Rgba, outline: Rgba) {
+    let m = p.affine();
+    let glass = xf(&tube_body(11.0, -28.0, 22.0), m);
+    c.fill(&glass, hex(0xFFFFFF));
+    c.fill(&xf(&tube_body(8.5, -2.0, 21.5), m), liquid);
+    c.fill(&xf(&circle(-2.5, 14.0, 2.6), m), hex(0xFFFFFF));
+    c.fill(&xf(&circle(3.5, 6.0, 1.9), m), hex(0xFFFFFF));
+    c.stroke(&glass, 3.6 * p.size, outline);
+    let lip = xf(&Rect::new(-15.0, -33.0, 30.0, 5.5).rrect(2.7), m);
+    c.fill(&lip, hex(0xFFFFFF));
+    c.stroke(&lip, 3.2 * p.size, outline);
+    c.fill(&xf(&circle(-2.0, -42.0, 4.2), m), liquid);
+    c.fill(&xf(&circle(7.0, -50.0, 2.8), m), rgba(liquid.rgb24(), 0.8));
+}
+
+fn round_flask_body() -> Shape {
+    let mut s = Shape::default();
+    s.move_to(-8.0, -30.0);
+    s.line_to(-8.0, -10.0);
+    s.arc(Arc {
+        cx: 0.0,
+        cy: 12.6,
+        rx: 24.0,
+        ry: 24.0,
+        a0: PI + 1.231,
+        a1: -1.231,
+    });
+    s.line_to(8.0, -30.0);
+    s.close();
+    s
+}
+
+fn round_flask_liquid() -> Shape {
+    let mut s = Shape::default();
+    s.move_to(-20.2, 12.0);
+    s.arc(Arc {
+        cx: 0.0,
+        cy: 12.6,
+        rx: 20.5,
+        ry: 20.5,
+        a0: PI,
+        a1: 0.0,
+    });
+    s.close();
+    s
+}
+
+pub fn isw_round_flask(c: &mut Canvas<'_>, p: Pose, liquid: Rgba, outline: Rgba) {
+    let m = p.affine();
+    let body = xf(&round_flask_body(), m);
+    c.fill(&body, hex(0xFFFFFF));
+    c.fill(&xf(&round_flask_liquid(), m), liquid);
+    c.fill(&xf(&circle(-6.0, 21.0, 2.8), m), hex(0xFFFFFF));
+    c.fill(&xf(&circle(7.0, 17.0, 2.0), m), hex(0xFFFFFF));
+    c.stroke(&body, 3.6 * p.size, outline);
+    let lip = xf(&Rect::new(-12.0, -35.0, 24.0, 5.0).rrect(2.5), m);
+    c.fill(&lip, hex(0xFFFFFF));
+    c.stroke(&lip, 3.0 * p.size, outline);
+    c.fill(&xf(&circle(3.0, -44.0, 3.8), m), liquid);
+}
+
+fn kokoro_head() -> Shape {
+    let mut s = Shape::default();
+    s.move_to(-27.0, 3.0);
+    s.quad_to(pt(-27.0, -21.0), pt(0.0, -21.0));
+    s.quad_to(pt(27.0, -21.0), pt(27.0, 3.0));
+    s.quad_to(pt(27.0, 22.0), pt(0.0, 23.0));
+    s.quad_to(pt(-27.0, 22.0), pt(-27.0, 3.0));
+    s.close();
+    s
+}
+
+pub fn kokoro(c: &mut Canvas<'_>, p: Pose, inks: KokoroInks) {
+    let m = p.affine();
+    let ears = [
+        poly(&[-22.0, -8.0, -30.0, -37.0, -7.0, -21.0]),
+        poly(&[22.0, -8.0, 30.0, -37.0, 7.0, -21.0]),
+    ];
+    for ear in &ears {
+        let sh = xf(ear, m);
+        c.fill(&sh, inks.ear);
+        c.stroke(&sh, 3.6 * p.size, inks.line);
+    }
+    let head = xf(&kokoro_head(), m);
+    c.fill(&head, inks.body);
+    c.stroke(&head, 3.6 * p.size, inks.line);
+    kokoro_face(c, m, p.size, inks);
+}
+
+fn kokoro_face(c: &mut Canvas<'_>, m: crate::draw::geom::Affine, sz: f64, inks: KokoroInks) {
+    let mut tuft = Shape::default();
+    tuft.move_to(-18.0, -13.0);
+    tuft.quad_to(pt(0.0, -20.0), pt(18.0, -13.0));
+    tuft.quad_to(pt(7.0, -7.0), pt(0.0, -11.0));
+    tuft.quad_to(pt(-7.0, -7.0), pt(-18.0, -13.0));
+    tuft.close();
+    c.fill(&xf(&tuft, m), inks.ear);
+    for (ex, hx) in [(-10.0, -11.3), (10.0, 8.7)] {
+        c.fill(&xf(&circle(ex, 1.5, 4.0), m), inks.eye);
+        c.fill(&xf(&circle(hx, 0.2, 1.4), m), hex(0xFFFFFF));
+    }
+    for bx in [-17.0, 17.0] {
+        c.fill(&xf(&ellipse(bx, 8.5, 3.8, 2.2), m), inks.blush);
+    }
+    c.fill(
+        &xf(&poly(&[0.0, 5.0, -3.2, 8.2, 3.2, 8.2]), m),
+        hex(0xFE5586),
+    );
+    let mut mouth = Shape::default();
+    mouth.move_to(-4.8, 12.5);
+    mouth.quad_to(pt(0.0, 16.2), pt(4.8, 12.5));
+    c.stroke(&xf(&mouth, m), 2.2 * sz, inks.line);
+}
+
+pub fn studio_clock(c: &mut Canvas<'_>, at: (f64, f64, f64), inks: ClockInks) {
+    let (cx, cy, r) = at;
+    c.fill(&circle(cx, cy, r + 3.5), inks.rim);
+    c.fill(&circle(cx, cy, r), inks.face);
+    for k in 0..12u8 {
+        let a = deg(f64::from(k) * 30.0);
+        let r0 = r * if k % 3 == 0 { 0.72 } else { 0.80 };
+        let r1 = r * 0.88;
+        c.stroke(
+            &line(&[
+                cx + r0 * a.cos(),
+                cy + r0 * a.sin(),
+                cx + r1 * a.cos(),
+                cy + r1 * a.sin(),
+            ]),
+            if k % 3 == 0 { 2.0 } else { 1.2 },
+            inks.hand,
+        );
+    }
+    let ha = deg(120.0);
+    c.stroke(&line(&[cx, cy, cx, cy - r * 0.58]), 2.4, inks.accent);
+    c.stroke(
+        &line(&[cx, cy, cx + r * 0.44 * ha.cos(), cy + r * 0.44 * ha.sin()]),
+        3.0,
+        inks.hand,
+    );
+    c.fill(&circle(cx, cy, 2.6), inks.hand);
+}
+
+pub fn necktie_charm(c: &mut Canvas<'_>, p: Pose, fill: Rgba, border: Rgba) {
+    let m = p.affine();
+    let tie = xf(
+        &poly(&[
+            -12.0, -19.0, 12.0, -19.0, 15.0, 18.0, 0.0, 31.0, -15.0, 18.0,
+        ]),
+        m,
+    );
+    c.stroke(&tie, 2.8 * p.size, border);
+    c.fill(&tie, fill);
+    c.fill(&xf(&heart(0.0, 12.0, 6.8), m), border);
+}
+
+pub fn draw_photo_clipped(
+    c: &mut Canvas<'_>,
+    photo: Option<&Photo>,
+    clip: &Shape,
+    frame: (Rect, Rgba),
+) {
+    let (bounds, fallback_bg) = frame;
+    if let Some(src) = photo {
+        c.photo(src, clip, (bounds, 0.0));
+        return;
+    }
+    c.fill(clip, fallback_bg);
+    let r = bounds.w.min(bounds.h) * 0.22;
+    c.fill(&heart(bounds.cx(), bounds.cy(), r), rgba(0xFFFFFF, 0.45));
+}
+
+pub fn draw_sticker_name(
+    c: &mut Canvas<'_>,
+    label: Label<'_>,
+    fill: Rgba,
+    layers: &[StickerLayer],
+) {
+    let base = Label {
+        y: label.y + c.f.mid(label.t),
+        ..label
+    };
+    let shape = c.text_shape(base);
+    for layer in layers {
+        if layer.stroke > 0.0 {
+            let mask = c.text_outline(&shape, layer.stroke);
+            c.stamp(&mask, (layer.offset.x, layer.offset.y), layer.col);
+        }
+        if layer.offset != Pt::default() {
+            c.text(
+                Label {
+                    x: base.x + layer.offset.x,
+                    y: base.y + layer.offset.y,
+                    ..base
+                },
+                layer.col,
+            );
+        }
+    }
+    c.text(base, fill);
+}
+
+pub fn fit_name(c: &Canvas<'_>, base: Txt, name: &str, max_w: f64) -> (Txt, String) {
+    let fitted = c.f.fit_size(base, name, (max_w, 38.0));
+    let shown = c.f.clamp(fitted, name, max_w);
+    (fitted, shown)
+}
+
+pub fn draw_slot_list(
+    c: &mut Canvas<'_>,
+    cell: &Cell,
+    ctx: RowCtx,
+    style: (&SlotPalette, &RowStyle, f64),
+) {
+    let (pal, rs, mut sy) = style;
+    let k = ctx.k;
+    for (j, sb) in cell.slots.iter().enumerate() {
+        if j > 0 {
+            draw_slot_sep(c, ctx, sy - rs.slot_gap * k / 2.0, pal);
+        }
+        draw_single_slot(
+            c,
+            (sb, cell.stack[j], cell.cap_w[j], cell.title_xs[j]),
+            (ctx, sy),
+            (pal, rs),
+        );
+        sy += sb.h + rs.slot_gap * k;
+    }
+}
+
+fn draw_slot_sep(c: &mut Canvas<'_>, ctx: RowCtx, gy: f64, pal: &SlotPalette) {
+    let seg = line(&[ctx.time_x, gy, ctx.right, gy]);
+    if pal.sep_solid {
+        c.stroke(&seg, 1.4, pal.sep);
+    } else {
+        c.stroke_butt(&dash(&seg, 4.5, 5.0), 1.3, pal.sep);
+    }
+}
+
+fn draw_single_slot(
+    c: &mut Canvas<'_>,
+    slot: (&SlotBox, bool, f64, f64),
+    pos: (RowCtx, f64),
+    style: (&SlotPalette, &RowStyle),
+) {
+    let ((sb, stacked, cap_w, title_x), (ctx, sy), (pal, rs)) = (slot, pos, style);
+    let k = ctx.k;
+    let cap_h = pal.cap_h_base * k;
+    let (cy, title_top) = if stacked {
+        (sy + cap_h / 2.0, sy + cap_h + 7.0 * k)
+    } else {
+        let mid_y = sy + sb.h / 2.0;
+        (mid_y, mid_y - sb.tb.height() / 2.0)
+    };
+    draw_time_capsule(c, &sb.s, (ctx.time_x, cy, cap_w, cap_h), (pal, rs, k));
+    draw_title_block(c, &sb.tb, pt(ctx.time_x + title_x, title_top), pal);
+}
+
+pub fn draw_time_capsule(
+    c: &mut Canvas<'_>,
+    s: &Slot,
+    box_spec: (f64, f64, f64, f64),
+    style: (&SlotPalette, &RowStyle, f64),
+) {
+    let ((x, cy, w, h), (pal, rs, k)) = (box_spec, style);
+    let (label, kind) = time_label(s);
+    if kind == TimeKind::None {
+        return;
+    }
+    let rx = pal.cap_rx * k;
+    let r = Rect::new(x, cy - h / 2.0, w, h).rrect(rx);
+    match kind {
+        TimeKind::Plain => {
+            c.fill(&r, pal.time_bg);
+            if let Some(bdr) = pal.time_border {
+                c.stroke(&r, 1.6, bdr);
+            }
+            c.text_mid(
+                center(rs.time.scaled(k), &label, x + w / 2.0, cy),
+                pal.time_fg,
+            );
+        }
+        TimeKind::Unsure => {
+            c.fill(&r, pal.unsure_bg);
+            c.stroke_butt(&dash(&r, 5.5, 4.0), 2.0, pal.unsure_border);
+            c.text_mid(
+                center(rs.pill.scaled(k), &label, x + w / 2.0, cy),
+                pal.unsure_fg,
+            );
+        }
+        TimeKind::Changed => {
+            c.fill(&r, pal.changed_bg);
+            if let Some(bdr) = pal.changed_border {
+                c.stroke(&r, 1.8, bdr);
+            }
+            c.text_mid(
+                center(rs.pill.scaled(k), &label, x + w / 2.0, cy),
+                pal.changed_fg,
+            );
+        }
+        TimeKind::Cancelled => {
+            c.fill(&r, pal.cancelled_bg);
+            let t = rs.time.scaled(k);
+            let lx = x + (w - c.f.width(t, &label)) / 2.0;
+            text_struck(c, left(t, &label, lx, cy), pal.muted);
+        }
+        TimeKind::None => {}
+    }
+}
+
+pub fn draw_title_block(c: &mut Canvas<'_>, tb: &TitleBlock, at: Pt, pal: &SlotPalette) {
+    let struck = tb.status == Status::Cancelled;
+    let main_col = if struck || tb.more > 0 {
+        pal.muted
+    } else {
+        pal.ink
+    };
+    let (x, mut y) = (at.x, at.y);
+    let mut last_cy = at.y;
+    let sub_mid = c.f.mid(tb.sub_t);
+    for (i, line_str) in tb.main.iter().enumerate() {
+        last_cy = y + tb.main_lh / 2.0;
+        let is_last = i + 1 == tb.main.len();
+        draw_main_line(c, tb, (line_str, is_last, pt(x, last_cy)), (main_col, pal));
+        y += tb.main_lh;
+    }
+    for sub_str in &tb.sub {
+        last_cy = y + tb.sub_lh / 2.0;
+        c.text(left(tb.sub_t, sub_str, x, last_cy + sub_mid - 1.0), pal.sub);
+        y += tb.sub_lh;
+    }
+    if !tb.tags.is_empty() {
+        let tag_pt = if tb.tag_row {
+            pt(x, y + tb.tag_lh - tb.tag_t.size * 0.75)
+        } else {
+            pt(x + tb.tag_x, last_cy)
+        };
+        draw_tag_chips(c, tb.tag_t, &tb.tags, (tag_pt, pal));
+    }
+}
+
+fn draw_main_line(
+    c: &mut Canvas<'_>,
+    tb: &TitleBlock,
+    spec: (&str, bool, Pt),
+    inks: (Rgba, &SlotPalette),
+) {
+    let ((l, last, at), (main_col, pal)) = (spec, inks);
+    let main_mid = c.f.mid(tb.main_t);
+    let base = at.y + main_mid;
+    let lw = c.f.width(tb.main_t, l);
+    let inline = last && !tb.inline.is_empty();
+    if tb.marked {
+        let mark_w = if inline {
+            lw + tb.main_t.size * 0.35 + c.f.width(tb.sub_t, &tb.inline)
+        } else {
+            lw
+        };
+        c.fill(&mark_band(at.x, base, mark_w, tb.main_t), pal.mark);
+    }
+    c.text(left(tb.main_t, l, at.x, base), main_col);
+    if inline {
+        let ix = at.x + lw + tb.main_t.size * 0.35;
+        let sub_base = base - main_mid + c.f.mid(tb.sub_t);
+        c.text(left(tb.sub_t, &tb.inline, ix, sub_base), pal.sub);
+    }
+    if tb.status == Status::Cancelled {
+        strike(
+            c,
+            super::layout::Span {
+                x: at.x,
+                cy: at.y,
+                w: lw,
+            },
+            tb.main_t,
+            main_col,
+        );
+    }
+}
+
+fn draw_tag_chips(c: &mut Canvas<'_>, t: Txt, tags: &[String], at: (Pt, &SlotPalette)) {
+    let (Pt { mut x, y: cy }, pal) = at;
+    let h = t.size * 1.54;
+    for tag in tags {
+        let w = c.f.width(t, tag) + 2.0 * chip_pad(t);
+        let r = Rect::new(x, cy - h / 2.0, w, h).rrect(h / 2.0);
+        c.fill(&r, pal.tag_bg);
+        if let Some(bdr) = pal.tag_border {
+            c.stroke(&r, 1.4, bdr);
+        }
+        c.text_mid(center(t, tag, x + w / 2.0, cy), pal.tag_fg);
+        x += w + chip_gap(t);
+    }
+}
+
+pub fn draw_off_inline(c: &mut Canvas<'_>, slot: &Slot, at: (Pt, f64), style: (Txt, Txt, OffInks)) {
+    let ((pos, max_w), (main_t, sub_t, inks)) = (at, style);
+    let off = layout_off(c.f, slot, (main_t, sub_t), max_w);
+    let mark = off.mark_shape(c, pos);
+    c.fill(&mark, inks.mark);
+    let (main_s, sub_s) = off.shape(c, pos);
+    c.fill(&main_s, inks.main);
+    c.fill(&sub_s, inks.sub);
+}
+
+pub fn empty_dash(c: &mut Canvas<'_>, x: f64, cy: f64, col: Rgba) {
+    c.fill(&Rect::new(x, cy - 2.0, 28.0, 4.0).rrect(2.0), col);
+}
+
+pub fn cap_left_rounded(b: Rect, r: f64, slant: f64) -> Shape {
+    let r = r.min(b.w).min(b.h / 2.0);
+    let mut s = Shape::default();
+    s.move_to(b.x + r, b.y);
+    s.line_to(b.right(), b.y);
+    s.line_to(b.right() - slant, b.bottom());
+    s.line_to(b.x + r, b.bottom());
+    s.arc(Arc {
+        cx: b.x + r,
+        cy: b.bottom() - r,
+        rx: r,
+        ry: r,
+        a0: PI / 2.0,
+        a1: PI,
+    });
+    s.line_to(b.x, b.y + r);
+    s.arc(Arc {
+        cx: b.x + r,
+        cy: b.y + r,
+        rx: r,
+        ry: r,
+        a0: PI,
+        a1: 1.5 * PI,
+    });
+    s.close();
+    s
+}
+
+pub const fn std_row_style(main_face: Face, sub_face: Face) -> RowStyle {
+    RowStyle {
+        main: txt(29.5, main_face),
+        sub: txt(18.8, sub_face),
+        time: Txt {
+            face: Face::XBold,
+            size: 21.0,
+            track: 0.2,
+        },
+        pill: Txt {
+            face: Face::XBold,
+            size: 18.8,
+            track: 0.2,
+        },
+        cap_pad: 12.0,
+        gutter: 17.0,
+        min_slot: 38.0,
+        slot_gap: 8.8,
+    }
+}

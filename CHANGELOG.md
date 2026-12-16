@@ -6,6 +6,7 @@
 
 ## 미출시
 
+- 하쿠이 코요리(`UC6eWCld0KwmyHFbAqK3V-Rw`) 주간 일정표 디자인 6종(`original`, `asakoyo-morning`, `editorial-pink`, `dream-spark`, `labcoat-editorial`, `lab-chalkboard`)을 추가했습니다. 고정 배경 캐시 한도는 21개 테마 실측(43.08MiB)에 맞춰 16개·48MiB에서 24개·56MiB로 올렸습니다.
 - `sync-opt-current.sh --valkey-only`가 Vault 관문 drop-in(`50-iris-vault-gate.conf`)이 설치된 중앙 Valkey unit을 늘 거부하던 문제를 고쳤습니다. 관문 정의와 바이트 단위로 같은 root 소유 0644 파일 하나만 허용하고, 다른 drop-in은 계속 거부합니다.
 
 ## r1.2.80 - 2026-12-16

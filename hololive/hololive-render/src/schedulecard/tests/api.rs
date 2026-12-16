@@ -1,15 +1,18 @@
 use std::error::Error;
 
+use super::cases::{date, photo};
 use super::renderer;
 use super::week::{planned, week};
 use crate::draw::image::{IRect, Image};
-use crate::schedulecard::theme::Theme;
+use crate::schedulecard::theme::{BACKDROP_CACHE_BYTES, Theme};
 use crate::schedulecard::{
-    Card, InvalidCard, ItemError, MAX_PAGE_BYTES, RenderError, Renderer, classic_theme, variants,
+    Card, InvalidCard, Item, ItemError, MAX_PAGE_BYTES, RenderError, Renderer, Status,
+    classic_theme, variants,
 };
 use crate::{Photo, PhotoSizeError};
 
 const KYOKO: &str = "UCSjQDxud2HkAO2DVD3lwxmw";
+const KOYORI: &str = "UC6eWCld0KwmyHFbAqK3V-Rw";
 
 #[test]
 fn renderer_is_shareable_across_blocking_tasks() {
@@ -48,6 +51,17 @@ fn classic_offers_all_poster_designs() {
             "postage-diary",
             "airmail-envelope",
             "royal-post-uniform"
+        ]
+    );
+    assert_eq!(
+        variants(KOYORI),
+        [
+            "original",
+            "asakoyo-morning",
+            "editorial-pink",
+            "dream-spark",
+            "labcoat-editorial",
+            "lab-chalkboard"
         ]
     );
     assert_eq!(variants("UC-unknown"), [] as [&str; 0]);
@@ -91,6 +105,32 @@ fn classic_theme_resolves_only_offered_variants() {
         classic_theme(&poster_card("", None)).ok(),
         Some(Theme::Fallback)
     );
+}
+
+#[test]
+fn classic_theme_resolves_koyori_variants() {
+    let resolved = [
+        (None, Theme::Koyori),
+        (Some(""), Theme::Koyori),
+        (Some("original"), Theme::Koyori),
+        (Some("asakoyo-morning"), Theme::KoyoriAsakoyoMorning),
+        (Some("editorial-pink"), Theme::KoyoriEditorialPink),
+        (Some("dream-spark"), Theme::KoyoriDreamSpark),
+        (Some("labcoat-editorial"), Theme::KoyoriLabcoatEditorial),
+        (Some("lab-chalkboard"), Theme::KoyoriLabChalkboard),
+    ];
+    for (variant, want) in resolved {
+        let theme = classic_theme(&poster_card(KOYORI, variant)).expect("offered koyori variant");
+        assert_eq!(theme, want, "{variant:?}");
+    }
+    for variant in ["pastel-orbit", "unknown"] {
+        let err =
+            classic_theme(&poster_card(KOYORI, Some(variant))).expect_err("unoffered variant");
+        assert!(matches!(
+            err,
+            RenderError::InvalidCard(InvalidCard::UnknownVariant { variant: ref v }) if v == variant
+        ));
+    }
 }
 
 #[test]
@@ -202,6 +242,75 @@ fn cached_backgrounds_keep_dynamic_content_and_designs_separate() {
             .render(&kyoko)
             .expect("fresh")
     );
+    let mut koyori = super::cases::card(&super::cases::find("koyori-lab-chalkboard"));
+    let koyori_first = renderer.render(&koyori).expect("koyori first");
+    koyori.member_name = "코요리 테스트".to_owned();
+    koyori.photo = None;
+    koyori.items.clear();
+    let koyori_changed = renderer.render(&koyori).expect("koyori changed");
+    assert_ne!(koyori_first, koyori_changed);
+    assert_eq!(koyori_changed, fresh.render(&koyori).expect("fresh koyori"));
+}
+
+#[test]
+fn all_cached_backdrops_fit_within_cache_limits() {
+    let renderer = Renderer::new().expect("renderer");
+    let channels = [
+        super::cases::TSUZURI,
+        super::cases::KYOKO,
+        super::cases::SOPIA,
+        super::cases::MELA,
+        KOYORI,
+    ];
+    let mut expected = 0usize;
+    for channel in channels {
+        for variant in variants(channel) {
+            let card = poster_card(channel, Some(variant));
+            let theme = classic_theme(&card).expect("theme");
+            let _ = renderer.paint_classic(&card).expect("paint");
+            let size = renderer
+                .backgrounds
+                .entry_bytes(theme)
+                .expect("cached backdrop");
+            assert!(size > 0, "{theme:?}: non-empty backdrop");
+            expected += 1;
+        }
+    }
+    let (entries, total_bytes) = renderer.backgrounds.stats();
+    assert_eq!(entries, expected);
+    assert!(
+        total_bytes <= BACKDROP_CACHE_BYTES,
+        "cached backdrops {total_bytes} exceed {BACKDROP_CACHE_BYTES}"
+    );
+}
+
+#[test]
+fn koyori_variants_isolate_backdrops_and_handle_edge_states() {
+    let cached = Renderer::new().expect("cached");
+    let fresh = Renderer::new().expect("fresh");
+    let edge_items = vec![
+        Item {
+            note: "리허설".to_owned(),
+            highlight: true,
+            ..Item::new(date(6), Status::Off)
+        },
+        planned(8, "20:00", "방송"),
+    ];
+    for variant in variants(KOYORI) {
+        let mut card = poster_card(KOYORI, Some(variant));
+        card.week_start = date(5);
+        card.week_end = date(11);
+        card.member_name = "하쿠이 코요리 (Hakui Koyori) 연구실".to_owned();
+        card.items.clone_from(&edge_items);
+        card.photo = Some(photo());
+        let with_photo = cached.paint_classic(&card).expect("with photo");
+        card.photo = None;
+        card.member_name = "하쿠이 코요리".to_owned();
+        let no_photo = cached.paint_classic(&card).expect("without photo");
+        assert_ne!(with_photo.pix, no_photo.pix, "{variant}: photo isolation");
+        let fresh_img = fresh.paint_classic(&card).expect("fresh");
+        assert_eq!(no_photo.pix, fresh_img.pix, "{variant}: backdrop isolation");
+    }
 }
 
 #[test]

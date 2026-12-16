@@ -16,6 +16,7 @@
 )]
 
 mod fallback;
+mod koyori;
 mod kyoko;
 mod kyoko_polished;
 mod layout;
