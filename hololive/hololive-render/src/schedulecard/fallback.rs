@@ -3,7 +3,7 @@ use super::layout::{
 };
 use super::prepare::{DOW_KO, Day, View, weekday};
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Medallion, Tint, drop};
+use crate::draw::canvas::{Canvas, Medallion, Tint};
 use crate::draw::color::{Rgba, hex, hsl, rgba};
 use crate::draw::geom::{Pt, Rect, circle, rect};
 use crate::draw::num::trunc;
@@ -45,10 +45,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
 
 fn ring(c: &mut Canvas<'_>, p: &Pal, photo: Option<&Photo>, at: (f64, f64, f64)) {
     let (cx, cy, r) = at;
-    c.shadow(
-        &circle(cx, cy, r + 7.0),
-        drop(0.0, 8.0, 14.0, rgba(0x000000, 0.16)),
-    );
+    c.shadow(&circle(cx, cy, r + 7.0), (0.0, 8.0), rgba(0x000000, 0.16));
     c.fill(&circle(cx, cy, r + 7.0), p.white);
     let tint = Tint {
         v: p.tint.rgb24(),
@@ -158,7 +155,7 @@ fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
         row_y += rh + GAP;
         let cy = y + rh / 2.0;
         let row = Rect::new(t.x, y, t.w, rh).rrect(20.0);
-        c.shadow(&row, drop(0.0, 3.0, 7.0, rgba(0x000000, 0.07)));
+        c.shadow(&row, (0.0, 3.0), rgba(0x000000, 0.07));
         c.fill(&row, p.white);
         date(c, p, d, (t.x, cy));
         let bar_h = (rh - 36.0).max(8.0);

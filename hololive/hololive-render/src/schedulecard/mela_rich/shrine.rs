@@ -1,5 +1,5 @@
 use super::{DarkInks, Style, WHITE, dark_title, table};
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, circle, deg, line, pt, rect};
 use crate::schedulecard::prepare::View;
@@ -25,10 +25,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
             },
         );
         checker(c, Rect::new(0.0, 0.0, w, h), 44.0, rgba(0xFFFFFF, 0.10));
-        c.shadow(
-            &board.rrect(30.0),
-            drop(0.0, 8.0, 16.0, rgba(0x0E0B28, 0.45)),
-        );
+        c.shadow(&board.rrect(30.0), (0.0, 8.0), rgba(0x0E0B28, 0.45));
         c.fill(&board.rrect(30.0), hex(0x18153E));
         c.stroke(&board.rrect(30.0), 4.0, hex(0x66EEFF));
         c.stroke(&board.inset(6.0).rrect(25.0), 1.6, rgba(0xFF72BA, 0.55));

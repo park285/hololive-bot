@@ -328,7 +328,7 @@ async fn provisional_cards_share_unified_cache_prewarm_and_rotate_koyori_variant
             .expect("koyori render");
         assert_eq!(bytes, Bytes::from(png_page(variant)));
         let (key, _) = ScheduleKey::new(&member, &schedule, variant).shared();
-        assert!(key.starts_with("bot:schedule:card:v10:"));
+        assert!(key.starts_with("bot:schedule:card:v11:"));
         assert!(key.ends_with(&format!(":{variant}")));
     }
     assert_eq!(fake.calls(), 6);

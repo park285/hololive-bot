@@ -7,7 +7,7 @@ use super::layout::{
 use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, stripes};
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Tint, Vignette, drop};
+use crate::draw::canvas::{Canvas, Tint, Vignette};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Pt, Rect, circle, dash, deg, line, place, poly, pt, rect, rot_at, xf};
 use crate::draw::num::float;
@@ -72,7 +72,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
 
 fn board(c: &mut Canvas<'_>, b: Rect) {
     let bd = b.rrect(8.0);
-    c.shadow(&bd, drop(0.0, 7.0, 14.0, rgba(0x000000, 0.38)));
+    c.shadow(&bd, (0.0, 7.0), rgba(0x000000, 0.38));
     c.fill(&bd, P.paper);
     c.stroke(&b.inset(1.5).rrect(7.0), 3.0, P.ink);
     let tape = Rect::new(b.cx() - 200.0, b.y + 3.0, 400.0, 15.0);
@@ -447,7 +447,7 @@ pub fn id_card(c: &mut Canvas<'_>, b: Rect, photo: Option<&Photo>) {
 
 fn frame(c: &mut Canvas<'_>, b: Rect, pb: Rect) {
     let card = b.rrect(18.0);
-    c.shadow(&card, drop(0.0, 4.0, 8.0, rgba(0x000000, 0.30)));
+    c.shadow(&card, (0.0, 4.0), rgba(0x000000, 0.30));
     c.fill(&card, hex(0xEDEDEF));
     c.fill(
         &Rect::new(pb.x - 5.0, pb.y - 5.0, pb.w + 10.0, pb.h + 10.0).rrect(17.0),

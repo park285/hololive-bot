@@ -1,6 +1,4 @@
-use super::layout::{
-    TimeKind, TitleBlock, TitleLimits, layout_off, layout_title, mark_ink, time_label,
-};
+use super::layout::{TimeKind, TitleBlock, TitleLimits, layout_off, layout_title, time_label};
 use super::prepare::{DOW_KO, Day, Slot, View, weekday};
 use super::shapes::{checker, draw_flame, pose, seigaiha, sparkle};
 use crate::Photo;
@@ -686,13 +684,7 @@ fn off_bar(c: &mut Canvas<'_>, b: Rect, s: &Slot) {
         ),
         hex(0xA9DCFF),
     );
-    c.fill(
-        &xf(&label.mark_shape(c, pt(-lw / 2.0, 0.0)), tm),
-        mark_ink(),
-    );
-    let (main_s, sub_s) = label.shape(c, pt(-lw / 2.0, 0.0));
-    c.fill(&xf(&main_s, tm), P.navy);
-    c.fill(&xf(&sub_s, tm), P.sub);
+    label.draw_transformed(c, (pt(-lw / 2.0, 0.0), tm), (P.navy, P.sub));
 }
 
 pub fn off_text_w(b: Rect) -> f64 {

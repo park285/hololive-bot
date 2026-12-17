@@ -118,6 +118,28 @@ pub fn compare(dir: &str, name: &str, img: &Image) {
     );
 }
 
+pub fn compare_text(dir: &str, name: &str, img: &Image, at: (usize, usize)) {
+    let (x, y) = at;
+    let g = golden(dir, name);
+    assert_eq!(
+        (img.width(), img.height()),
+        (crate::OUTPUT_WIDTH, crate::OUTPUT_HEIGHT)
+    );
+    assert!(x + g.width <= img.width() && y + g.height <= img.height());
+    for (dy, expected) in g.rgb.chunks_exact(g.width * 3).enumerate() {
+        let start = (img.width() * (y + dy) + x) * 4;
+        let row = &img.pix[start..start + g.width * 4];
+        let pixels = row
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<3>().0);
+        for (dx, (actual, want)) in pixels.enumerate() {
+            assert_eq!(&actual[..3], want, "{name} at ({}, {})", x + dx, y + dy);
+        }
+    }
+}
+
 pub fn decode_page(data: &[u8]) -> Image {
     let mut reader = png::Decoder::new(std::io::Cursor::new(data))
         .read_info()

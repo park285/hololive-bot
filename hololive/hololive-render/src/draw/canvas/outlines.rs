@@ -3,9 +3,7 @@ use std::sync::Arc;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::sieve::Limits;
 
-use super::{
-    Alpha, AlphaRef, Canvas, Drop, IRect, Rgba, Shape, fill_coverage, index, outline, trunc,
-};
+use super::{Alpha, AlphaRef, Canvas, Rgba, Shape, fill_coverage, index, outline, trunc};
 
 const MAX_STROKE_AREA: usize = 300 << 10;
 const MIN_STROKE_POINTS: usize = 80;
@@ -107,28 +105,5 @@ impl Canvas<'_> {
         };
         self.img
             .draw_uniform(rect.intersect(self.img.rect), col.wide(), mask);
-    }
-
-    pub fn outline_shadow(&mut self, alpha: &Alpha, d: Drop) {
-        let src = alpha
-            .rect
-            .offset_by(trunc(d.dx * self.s), trunc(d.dy * self.s));
-        let pad = trunc(d.blur * 2.0 * self.s);
-        let r = IRect::new(src.x0 - pad, src.y0 - pad, src.x1 + pad, src.y1 + pad)
-            .intersect(self.img.rect);
-        let visible = src.intersect(r);
-        if visible.empty() {
-            return;
-        }
-        let stride = index(r.dx());
-        self.scratch.mask.clear();
-        self.scratch.mask.resize(stride * index(r.dy()), 0);
-        let w = index(visible.dx());
-        for y in visible.y0..visible.y1 {
-            let from = index(y - src.y0) * index(src.dx()) + index(visible.x0 - src.x0);
-            let to = index(y - r.y0) * stride + index(visible.x0 - r.x0);
-            self.scratch.mask[to..to + w].copy_from_slice(&alpha.pix[from..from + w]);
-        }
-        self.blur_shadow(r, d);
     }
 }

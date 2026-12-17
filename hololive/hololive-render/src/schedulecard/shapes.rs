@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, SQRT_2};
 
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
     Affine, Arc, Pt, Rect, Shape, Subpath, circle, dash, deg, ellipse, line, mv, place, poly, pt,
@@ -378,7 +378,7 @@ pub struct Tape {
 
 pub fn washi(c: &mut Canvas<'_>, t: Tape, pattern: impl FnOnce(&mut Canvas<'_>, Affine)) {
     let tape = xf(&washi_shape(t.w, t.h), t.m);
-    c.shadow(&tape, drop(0.0, 1.5, 3.0, rgba(0x7A4B50, 0.16)));
+    c.shadow(&tape, (0.0, 1.5), rgba(0x7A4B50, 0.16));
     c.clip(&tape, 0.9, |l| {
         l.fill(&tape, t.base);
         pattern(l, t.m);
@@ -502,10 +502,7 @@ pub fn draw_rocket(c: &mut Canvas<'_>, p: Pose, ink: Rgba) {
         sil.add(part.clone());
     }
     let sil = xf(&sil, m);
-    c.shadow(
-        &sil,
-        drop(0.0, 3.0 * scale, 5.0 * scale, rgba(0x5C63C8, 0.35)),
-    );
+    c.shadow(&sil, (0.0, 3.0 * scale), rgba(0x5C63C8, 0.35));
     c.stroke(&sil, 13.0 * scale, ink);
     c.stroke(&sil, 8.0 * scale, hex(0xFFFFFF));
     let fills = [

@@ -6,7 +6,7 @@ use super::layout::{
 };
 use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, shield_unit, stripes};
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
     Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, rect, rot_at, xf,
@@ -106,7 +106,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, p: &Look, bg: Background<'_>) {
             p.yellow,
         );
         let board = b.rrect(8.0);
-        c.shadow(&board, drop(0.0, 7.0, 14.0, rgba(0x000000, 0.38)));
+        c.shadow(&board, (0.0, 7.0), rgba(0x000000, 0.38));
         c.fill(&board, p.paper);
         c.stroke(&b.inset(1.5).rrect(7.0), 3.0, border(p));
         let tape = Rect::new(b.cx() - 210.0, b.y + 3.0, 420.0, 15.0);
@@ -158,7 +158,7 @@ fn header(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
 fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
     let hb = Rect::new(b.x + 24.0, b.y + 24.0, 218.0, 216.0);
     let holder = hb.rrect(22.0);
-    c.shadow(&holder, drop(0.0, 5.0, 11.0, rgba(0x000000, 0.36)));
+    c.shadow(&holder, (0.0, 5.0), rgba(0x000000, 0.36));
     let stops = [stop(0.0, hex(0x272933)), stop(1.0, hex(0x14151B))];
     c.fill_linear(
         &holder,
@@ -185,7 +185,7 @@ fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
     badge_mini(c, pt(hb.right() - 10.0, hb.bottom() - 16.0), 0.54);
     let pm = place(hb.x + 16.0, hb.bottom() - 14.0, 0.40, deg(-14.0));
     let blob = xf(&Rect::new(-48.0, -42.0, 96.0, 84.0).rrect(32.0), pm);
-    c.shadow(&blob, drop(0.0, 2.5, 4.0, rgba(0x000000, 0.35)));
+    c.shadow(&blob, (0.0, 2.5), rgba(0x000000, 0.35));
     c.stroke(&blob, 8.0, p.white);
     c.fill(&blob, p.yellow);
     c.fill(&xf(&paw_unit(), place(0.0, 5.0, 0.60, 0.0).then(pm)), BLACK);
@@ -671,7 +671,7 @@ fn lang_tag(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&str, bool), at: Pt) 
 fn badge_mini(c: &mut Canvas<'_>, at: Pt, s: f64) {
     let (bcx, bcy) = (at.x, at.y);
     let outer = xf(&shield_unit(), place(bcx, bcy, s * 1.08, 0.0));
-    c.shadow(&outer, drop(0.0, 4.0 * s, 8.0 * s, rgba(0x000000, 0.5)));
+    c.shadow(&outer, (0.0, 4.0 * s), rgba(0x000000, 0.5));
     c.fill(&outer, hex(0x8E6212));
     let body = xf(&shield_unit(), place(bcx, bcy, s, 0.0));
     let stops = [

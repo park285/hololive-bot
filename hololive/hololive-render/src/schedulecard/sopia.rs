@@ -9,7 +9,7 @@ use super::shapes::{
     SaturnStyle, checker, draw_rocket, draw_saturn, pose, puffy_star, scallop, sparkle,
 };
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Affine, Arc, Pt, Rect, Shape, circle, dash, deg, mv, place, pt, rect, xf};
 use crate::draw::num::trunc;
@@ -48,7 +48,7 @@ impl Pal {
     }
 
     pub fn sticker(&self, c: &mut Canvas<'_>, s: &Shape, fill: Rgba) {
-        c.shadow(s, drop(0.0, 2.5, 4.0, rgba(0x1E2050, 0.40)));
+        c.shadow(s, (0.0, 2.5), rgba(0x1E2050, 0.40));
         c.stroke(s, 9.0, self.white);
         c.fill(s, fill);
     }
@@ -83,7 +83,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
                 alpha: 0.55,
             },
         );
-        c.shadow(&vb.rrect(46.0), drop(0.0, 7.0, 14.0, rgba(0x5C63C8, 0.40)));
+        c.shadow(&vb.rrect(46.0), (0.0, 7.0), rgba(0x5C63C8, 0.40));
         c.fill(&vb.rrect(46.0), P.peri);
         c.fill(&vb.inset(4.0).rrect(42.0), P.white);
         sky(c, vb.inset(9.0));
@@ -203,10 +203,7 @@ fn panel(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
 
 pub fn porthole(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
     let (cx, cy) = (at.x, at.y);
-    c.shadow(
-        &circle(cx, cy, r + 17.0),
-        drop(0.0, 5.0, 10.0, rgba(0x0E1030, 0.55)),
-    );
+    c.shadow(&circle(cx, cy, r + 17.0), (0.0, 5.0), rgba(0x0E1030, 0.55));
     c.fill(&circle(cx, cy, r + 17.0), P.peri);
     c.fill(&circle(cx, cy, r + 12.0), P.white);
     c.fill(&circle(cx, cy, r + 5.0), P.peri_d);
@@ -225,7 +222,8 @@ pub fn porthole(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
     );
     c.shadow(
         &circle(cx - r * 0.80, cy - r * 0.72, r * 0.30),
-        drop(0.0, 3.0, 5.0, rgba(0x0E1030, 0.45)),
+        (0.0, 3.0),
+        rgba(0x0E1030, 0.45),
     );
     draw_saturn(
         c,
@@ -262,7 +260,7 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
     let shown = c.f.clamp(name_t, &v.name, max_w - 18.0);
     let ns = xf(&c.text_mid_shape(name_t, &shown), mv(cx, cy));
     let outer = c.text_outline(&ns, 17.0);
-    c.outline_shadow(&outer, drop(0.0, 3.0, 5.0, rgba(0x0E1030, 0.5)));
+    c.stamp(&outer, (0.0, 3.0), rgba(0x0E1030, 0.5));
     c.stamp(&outer, (0.0, 0.0), P.white);
     c.stamp(&c.text_outline(&ns, 9.0), (0.0, 0.0), P.navy);
     c.fill(&ns, P.yel);
@@ -418,7 +416,7 @@ fn badge(c: &mut Canvas<'_>, at: Pt, d: &Day) {
         ring(c, ring_m, PI, 2.0 * PI);
     }
     let sc = scallop(at, BADGE_R, 3.0, 12);
-    c.shadow(&sc, drop(0.0, 2.5, 4.0, rgba(0x5C63C8, 0.30)));
+    c.shadow(&sc, (0.0, 2.5), rgba(0x5C63C8, 0.30));
     c.fill(&scallop(at, BADGE_R + 3.4, 3.0, 12), P.peri);
     c.fill(&sc, P.white);
     let inner = circle(bcx, cy, BADGE_R - 7.5);

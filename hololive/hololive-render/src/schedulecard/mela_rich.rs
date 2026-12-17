@@ -3,7 +3,7 @@ pub mod hikeshi;
 pub mod shrine;
 
 use super::Status;
-use super::layout::{TimeKind, layout_off, mark_ink, time_label};
+use super::layout::{TimeKind, layout_off, time_label};
 use super::mela::{PLATE_W, lines, off_text_w, tag_size, title};
 use super::prepare::{DOW_KO, Day, Slot, View, weekday};
 use super::shapes::{checker, draw_flame, pose, puffy_star, rounded_diamond, seigaiha, sparkle};
@@ -370,13 +370,11 @@ fn off_label(c: &mut Canvas<'_>, st: &Style, d: &Day, b: Rect) {
         ),
         st.off_pill_bg,
     );
-    c.fill(
-        &xf(&label.mark_shape(c, pt(-lw / 2.0, 0.0)), tm),
-        mark_ink(),
+    label.draw_transformed(
+        c,
+        (pt(-lw / 2.0, 0.0), tm),
+        (st.off_pill_ink, st.off_pill_ink),
     );
-    let (main_s, sub_s) = label.shape(c, pt(-lw / 2.0, 0.0));
-    c.fill(&xf(&main_s, tm), st.off_pill_ink);
-    c.fill(&xf(&sub_s, tm), st.off_pill_ink);
 }
 
 fn slot(c: &mut Canvas<'_>, st: &Style, sf: (&Slot, bool), bc: (Rect, f64)) {

@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 
 use crate::scheduleposter::PublishedSchedule;
 
-pub(in crate::bot::render) const CACHE_VERSION: &str = "v10";
+pub(in crate::bot::render) const CACHE_VERSION: &str = "v11";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::bot::render) struct ScheduleKey {

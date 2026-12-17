@@ -6,7 +6,7 @@ use super::shapes::{
     EnvelopeStyle, Tape, dots, draw_envelope, heart, perforated, pose, scallop, washi,
 };
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
     Affine, Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, rect, xf,
@@ -74,7 +74,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
 pub fn page_rings(c: &mut Canvas<'_>, p: &Pal, extra: impl FnOnce(&mut Canvas<'_>)) {
     let (w, h, px) = (c.w, c.h, PAGE_X);
     let pg = Rect::new(px, 20.0, w - px - 20.0, h - 40.0).rrect(24.0);
-    c.shadow(&pg, drop(0.0, 5.0, 14.0, rgba(0xB8606A, 0.30)));
+    c.shadow(&pg, (0.0, 5.0), rgba(0xB8606A, 0.30));
     c.fill(&pg, p.page);
     c.clip(&pg, 1.0, |l| {
         let mut g = Shape::default();
@@ -122,7 +122,7 @@ fn rings(c: &mut Canvas<'_>, x: f64, span: (f64, f64)) {
         c.fill(&ellipse(x + 27.0, y, 8.5, 7.5), hex(0xE3B7B3));
         for dy in [-5.5, 5.5] {
             let wire = Rect::new(x - 24.0, y + dy - 3.2, 56.0, 6.4).rrect(3.2);
-            c.shadow(&wire, drop(0.0, 1.6, 2.0, rgba(0x7A4B50, 0.28)));
+            c.shadow(&wire, (0.0, 1.6), rgba(0x7A4B50, 0.28));
             let stops = [
                 stop(0.0, hex(0xEFD7B8)),
                 stop(0.5, hex(0xCFA57C)),
@@ -218,7 +218,7 @@ fn ribbon(c: &mut Canvas<'_>, p: &Pal, at: Pt, period: &str) {
         );
     }
     let band = Rect::new(cx - pw / 2.0, ry - 22.0, pw, 44.0).rrect(4.0);
-    c.shadow(&band, drop(0.0, 2.0, 4.0, rgba(0x8A2D3B, 0.20)));
+    c.shadow(&band, (0.0, 2.0), rgba(0x8A2D3B, 0.20));
     c.fill(&band, p.ribbon);
     for dy in [-16.0, 16.0] {
         let l = line(&[cx - pw / 2.0 + 8.0, ry + dy, cx + pw / 2.0 - 8.0, ry + dy]);
@@ -239,7 +239,7 @@ pub fn stamp(c: &mut Canvas<'_>, p: &Pal, photo: Option<&Photo>, at: (f64, f64, 
         usize::try_from(ny).unwrap_or(0),
     );
     let body = xf(&perforated((w, h), w / f64::from(nx) * 0.27, (ux, uy)), m);
-    c.shadow(&body, drop(2.0, 8.0, 12.0, rgba(0x8A2D3B, 0.26)));
+    c.shadow(&body, (2.0, 8.0), rgba(0x8A2D3B, 0.26));
     c.fill(&body, p.white);
     let inset = w * 0.075;
     stamp_frame(c, m, (w, h, inset));

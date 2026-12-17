@@ -1,5 +1,5 @@
 use super::{PAGE_X, Style, table, wavy_cancel_lines};
-use crate::draw::canvas::{Canvas, drop};
+use crate::draw::canvas::Canvas;
 use crate::draw::color::{hex, rgba};
 use crate::draw::geom::{Rect, dash, deg, line, place, pt, rect, xf};
 use crate::draw::text::{Face, tracked, txt};
@@ -88,7 +88,7 @@ fn diary(c: &mut Canvas<'_>, p: &Pal) {
         );
     });
     let rb = bookmark_ribbon(Rect::new(w - 98.0, 20.0, 56.0, 86.0), 16.0);
-    c.shadow(&rb, drop(0.0, 3.0, 5.0, rgba(0x8A2D3B, 0.22)));
+    c.shadow(&rb, (0.0, 3.0), rgba(0x8A2D3B, 0.22));
     c.fill(&rb, p.ribbon);
     for x in [w - 92.0, w - 48.0] {
         c.stroke_butt(

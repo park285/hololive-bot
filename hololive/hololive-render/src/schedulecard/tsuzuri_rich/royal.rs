@@ -1,5 +1,5 @@
 use super::{Style, table};
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::Rgba;
 use crate::draw::color::{hex, rgba};
 use crate::draw::geom::{Rect, circle, deg, line, place, pt, rect, xf};
@@ -93,7 +93,7 @@ fn uniform_board(c: &mut Canvas<'_>, board: Rect) {
         rgba(0xF0CA73, 0.16),
     );
     let br = board.rrect(28.0);
-    c.shadow(&br, drop(0.0, 8.0, 18.0, rgba(0x000000, 0.5)));
+    c.shadow(&br, (0.0, 8.0), rgba(0x000000, 0.5));
     let fill = [stop(0.0, hex(0x1E2544)), stop(1.0, hex(0x2A1725))];
     c.fill_linear(
         &br,
@@ -123,7 +123,7 @@ fn trim(c: &mut Canvas<'_>, board: Rect) {
         );
     }
     let rb = bookmark_ribbon(Rect::new(board.right() - 96.0, board.y, 52.0, 82.0), 15.0);
-    c.shadow(&rb, drop(0.0, 4.0, 6.0, rgba(0x000000, 0.35)));
+    c.shadow(&rb, (0.0, 4.0), rgba(0x000000, 0.35));
     c.fill(&rb, UNI_RED);
     c.stroke(&rb, 2.0, UNI_GOLD);
     let env = EnvelopeStyle {

@@ -1,6 +1,6 @@
 use super::ring_grad;
 use super::{CYAN, P, Style, WHITE, YELLOW, antenna_pin, table};
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{hex, rgba};
 use crate::draw::geom::{Rect, Shape, circle, dash, deg, pt, rect};
 use crate::draw::text::{Face, left, tracked};
@@ -142,7 +142,7 @@ fn glows(c: &mut Canvas<'_>, w: f64, h: f64) {
 }
 
 fn header_frame_b(c: &mut Canvas<'_>, vb: Rect) {
-    c.shadow(&vb.rrect(40.0), drop(0.0, 8.0, 18.0, rgba(0x07081C, 0.55)));
+    c.shadow(&vb.rrect(40.0), (0.0, 8.0), rgba(0x07081C, 0.55));
     c.fill(&vb.rrect(40.0), CYAN);
     c.fill(&vb.inset(3.0).rrect(37.0), hex(0x161945));
     sky(c, vb.inset(7.0));

@@ -1,5 +1,5 @@
 use super::{CYAN, P, Style, antenna_pin, signal_bars, table};
-use crate::draw::canvas::{Canvas, Tint, drop};
+use crate::draw::canvas::{Canvas, Tint};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Arc, Rect, Shape, dash, deg, pt};
 use crate::draw::text::{Face, tracked};
@@ -95,7 +95,7 @@ fn backdrop_a(c: &mut Canvas<'_>) {
 }
 
 fn header_frame_a(c: &mut Canvas<'_>, vb: Rect) {
-    c.shadow(&vb.rrect(46.0), drop(0.0, 8.0, 16.0, rgba(0x5C63C8, 0.42)));
+    c.shadow(&vb.rrect(46.0), (0.0, 8.0), rgba(0x5C63C8, 0.42));
     c.fill(&vb.rrect(46.0), P.peri);
     c.fill(&vb.inset(4.0).rrect(42.0), P.white);
     sky(c, vb.inset(9.0));

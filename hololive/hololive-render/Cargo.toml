@@ -15,7 +15,6 @@ skrifa.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tiny-skia.workspace = true
-transpose.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]

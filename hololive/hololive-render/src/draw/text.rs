@@ -13,7 +13,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection, charmap
 
 use super::canvas::{Canvas, OutlineCache};
 use super::color::Rgba;
-use super::geom::{Pt, Shape, pt};
+use super::geom::{Affine, Pt, Shape, pt, xf};
 use super::image::{Alpha, IRect};
 use super::unicode::{is_dash_punctuation, is_symbol};
 use crate::fonts;
@@ -596,6 +596,12 @@ impl Canvas<'_> {
             |a| size_of::<LabelKey>() + l.s.len() + size_of::<Alpha>() + a.pix.capacity(),
             || Arc::new(self.text_mask(&self.text_shape(l))),
         );
+        self.stamp(&alpha, (0.0, 0.0), col);
+    }
+
+    pub fn transformed_text(&mut self, l: Label<'_>, transform: Affine, col: Rgba) {
+        let shape = xf(&self.text_shape(l), transform);
+        let alpha = self.text_mask(&shape);
         self.stamp(&alpha, (0.0, 0.0), col);
     }
 

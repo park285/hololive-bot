@@ -2,7 +2,7 @@ use super::Status;
 use super::prepare::{Day, Slot};
 use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, rgba};
-use crate::draw::geom::{Pt, Rect, Shape, dash};
+use crate::draw::geom::{Affine, Pt, Rect, Shape, dash, xf};
 use crate::draw::num::float;
 use crate::draw::text::{Fonts, Label, Txt, center, left};
 
@@ -465,6 +465,13 @@ pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> TableFit {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct OffInks {
+    pub main: Rgba,
+    pub sub: Rgba,
+    pub mark: Rgba,
+}
+
 pub struct OffLine {
     pub main: String,
     pub sub: String,
@@ -506,39 +513,58 @@ impl OffLine {
         w
     }
 
-    pub fn shape(&self, c: &Canvas<'_>, at: Pt) -> (Shape, Shape) {
-        let main = c.text_shape(left(
-            self.main_t,
-            &self.main,
-            at.x,
-            at.y + c.f.mid(self.main_t),
-        ));
-        if self.sub.is_empty() {
-            return (main, Shape::default());
-        }
-        let sx = at.x + c.f.width(self.main_t, &self.main) + self.gap();
-        let sub = c.text_shape(left(self.sub_t, &self.sub, sx, at.y + c.f.mid(self.sub_t)));
+    fn labels(&self, f: &Fonts<'_>, at: Pt) -> (Label<'_>, Option<Label<'_>>) {
+        let main = left(self.main_t, &self.main, at.x, at.y + f.mid(self.main_t));
+        let sub = (!self.sub.is_empty()).then(|| {
+            let x = at.x + f.width(self.main_t, &self.main) + self.gap();
+            left(self.sub_t, &self.sub, x, at.y + f.mid(self.sub_t))
+        });
         (main, sub)
     }
 
-    pub fn mark_shape(&self, c: &Canvas<'_>, at: Pt) -> Shape {
-        if !self.marked {
-            return Shape::default();
-        }
-        mark_band(
-            at.x,
-            at.y + c.f.mid(self.main_t),
-            self.width(c.f),
-            self.main_t,
-        )
+    fn mark_shape(&self, f: &Fonts<'_>, at: Pt) -> Shape {
+        mark_band(at.x, at.y + f.mid(self.main_t), self.width(f), self.main_t)
     }
 
     pub fn draw(&self, c: &mut Canvas<'_>, at: Pt, inks: (Rgba, Rgba)) {
-        let mark = self.mark_shape(c, at);
-        c.fill(&mark, mark_ink());
-        let (main, sub) = self.shape(c, at);
-        c.fill(&main, inks.0);
-        c.fill(&sub, inks.1);
+        let (main, sub) = inks;
+        self.draw_with_inks(
+            c,
+            at,
+            OffInks {
+                main,
+                sub,
+                mark: mark_ink(),
+            },
+        );
+    }
+
+    pub fn draw_with_inks(&self, c: &mut Canvas<'_>, at: Pt, inks: OffInks) {
+        if self.marked {
+            c.fill(&self.mark_shape(c.f, at), inks.mark);
+        }
+        let (main, sub) = self.labels(c.f, at);
+        c.text(main, inks.main);
+        if let Some(sub) = sub {
+            c.text(sub, inks.sub);
+        }
+    }
+
+    pub fn draw_transformed(
+        &self,
+        c: &mut Canvas<'_>,
+        placement: (Pt, Affine),
+        inks: (Rgba, Rgba),
+    ) {
+        let (at, transform) = placement;
+        if self.marked {
+            c.fill(&xf(&self.mark_shape(c.f, at), transform), mark_ink());
+        }
+        let (main, sub) = self.labels(c.f, at);
+        c.transformed_text(main, transform, inks.0);
+        if let Some(sub) = sub {
+            c.transformed_text(sub, transform, inks.1);
+        }
     }
 }
 
