@@ -56,6 +56,7 @@ pub(super) static NOTICE_REVISIONS: LazyLock<Statement> =
     filled!("notice_revisions", "notice_revision", NOTICE_REVISION);
 pub(super) const OFFICIAL_GUEST_VIDEOS: Statement = asset!("official_guest_videos");
 pub(super) const OFFICIAL_STREAMS: Statement = asset!("official_streams");
+pub(super) const OTHER_PUBLISHED_CHANGES: Statement = asset!("other_published_changes");
 pub(super) static PENDING_POSTS: LazyLock<Statement> =
     filled!("pending_posts", "post_window", POST_WINDOW);
 pub(super) const PENDING_ROWS: Statement = asset!("pending_rows");
@@ -133,6 +134,12 @@ pub(super) static NOTICE_ROWS: LazyLock<Statement> =
     LazyLock::new(|| card_rows(&Template::asset(NOTICE_POSTER)));
 pub(super) static PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new(|| {
     published(include_str!("queries/published_schedules.sql")).fill(
+        "/* fragment:schedule_columns */",
+        &Template::asset(SCHEDULE_COLUMNS),
+    )
+});
+pub(super) static OTHER_PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new(|| {
+    Template::asset(include_str!("queries/other_published_schedules.sql")).fill(
         "/* fragment:schedule_columns */",
         &Template::asset(SCHEDULE_COLUMNS),
     )

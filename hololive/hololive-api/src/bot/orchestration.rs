@@ -143,6 +143,7 @@ impl CommandRuntime for ProdRuntime {
     type Thumbnails = thumbnails::Downloader;
     type HelpImages = StaticHelpImages;
     type SchedulePosters = scheduleposter::Store;
+    type CollectedSchedules = crate::bot::collectedschedule::Reader;
     type ScheduleCards = Schedule;
     type Celebrations = CachedCelebrationFinder<PgCelebrationFinder, Valkey>;
     type CalendarCards = Calendar;
@@ -582,6 +583,11 @@ fn build_handlers(
     refs: &HandlerRefs<'_>,
 ) -> Result<CommandHandlers<ProdRuntime>, OrchestrationError> {
     let collab = collabmembers::Reader::new(deps.pool.clone(), Arc::clone(&deps.directory));
+    let collected = crate::bot::collectedschedule::Reader::new(
+        deps.pool.clone(),
+        Arc::clone(&deps.directory),
+        refs.posters.clone(),
+    );
     let thumbnails = thumbnails::Downloader::new()?;
     let streams = Shared(Arc::clone(&deps.holodex));
     Ok(CommandHandlers::new(
@@ -596,6 +602,7 @@ fn build_handlers(
             thumbnails,
             help_images: StaticHelpImages,
             schedule_posters: refs.posters.clone(),
+            collected_schedules: collected,
             schedule_cards: refs.schedule.clone(),
             celebrations: refs.calendar_finder.as_ref().clone(),
             calendar_cards: refs.calendar.clone(),

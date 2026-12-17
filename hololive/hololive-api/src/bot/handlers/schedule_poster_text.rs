@@ -3,7 +3,8 @@ use std::fmt::Write as _;
 
 use time::{Date, Duration};
 
-use crate::scheduleposter::{PublishedSchedule, RowStatus, Slot};
+use crate::bot::collectedschedule::CollectedSchedule;
+use crate::scheduleposter::{PublishedSchedule, Row, RowStatus, Slot};
 
 pub fn format_schedule_text(member_name: &str, schedule: &PublishedSchedule) -> String {
     let slots = schedule.slots();
@@ -29,6 +30,30 @@ pub fn format_schedule_text(member_name: &str, schedule: &PublishedSchedule) -> 
     out
 }
 
+pub fn format_collected_schedule_text(member_name: &str, schedule: &CollectedSchedule) -> String {
+    let mut ordered: Vec<&Row> = schedule.rows.iter().collect();
+    ordered.sort_by(|left, right| {
+        left.day
+            .cmp(&right.day)
+            .then_with(|| cmp_clock(&left.start, &right.start))
+    });
+    let start = schedule.week.start();
+    let end = schedule.week.end();
+    let mut out = format!(
+        "{member_name} 수집 일정 · {start} ~ {end}\n(확정 스케쥴표 미등록 · 수집된 방송 기준)\n"
+    );
+    let mut current_day: Option<Date> = None;
+    for row in ordered {
+        if current_day != Some(row.day) {
+            current_day = Some(row.day);
+            let _ = writeln!(out, "\n{}", row.day);
+        }
+        write_row_heading(&mut out, row);
+        write_row_details(&mut out, row);
+    }
+    out
+}
+
 fn clock_bytes(clock: &str) -> impl Iterator<Item = u8> + '_ {
     let bytes = clock.as_bytes();
     let (head, tail): (&[u8], &[u8]) = match bytes.len() {
@@ -44,7 +69,19 @@ fn cmp_clock(left: &str, right: &str) -> Ordering {
 }
 
 fn write_schedule_slot(out: &mut String, slot: &Slot) {
-    let row = &slot.row;
+    write_row_heading(out, &slot.row);
+    if slot.time_changed
+        && let Some(orig_day) = slot.orig_day
+    {
+        let _ = writeln!(out, "  변경 전: {orig_day} {}", slot.orig_start);
+    }
+    if let Some(moved_to) = slot.moved_to {
+        let _ = writeln!(out, "  이동: {moved_to}");
+    }
+    write_row_details(out, &slot.row);
+}
+
+fn write_row_heading(out: &mut String, row: &Row) {
     let mut clock = if row.start.is_empty() {
         "시각 미정".to_owned()
     } else {
@@ -62,19 +99,9 @@ fn write_schedule_slot(out: &mut String, slot: &Slot) {
     };
     clock.push_str(suffix);
     let _ = writeln!(out, "{clock}  {}", row.title_ko);
-    write_slot_details(out, slot);
 }
 
-fn write_slot_details(out: &mut String, slot: &Slot) {
-    let row = &slot.row;
-    if slot.time_changed
-        && let Some(orig_day) = slot.orig_day
-    {
-        let _ = writeln!(out, "  변경 전: {orig_day} {}", slot.orig_start);
-    }
-    if let Some(moved_to) = slot.moved_to {
-        let _ = writeln!(out, "  이동: {moved_to}");
-    }
+fn write_row_details(out: &mut String, row: &Row) {
     if !row.with_ko.is_empty() {
         let _ = writeln!(out, "  함께: {}", row.with_ko.join(", "));
     }

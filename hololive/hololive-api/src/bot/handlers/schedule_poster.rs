@@ -5,26 +5,36 @@ use time::macros::offset;
 
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
-use super::ports::{MemberLookup, ScheduleCardRenderer, SchedulePosterReader};
+use super::ports::{
+    CollectedScheduleCardRenderer, CollectedScheduleReader, MemberLookup, ScheduleCardRenderer,
+    SchedulePosterReader,
+};
 use super::reply::{DispatchContext, ImageOptions, ReplyAttachment, ReplySink, TextFile};
-use super::schedule_poster_text::format_schedule_text;
+use super::schedule_poster_text::{format_collected_schedule_text, format_schedule_text};
+use crate::bot::collectedschedule::{self, CollectedRequest, CollectedSchedule};
 use crate::bot::matcher;
 use crate::bot::messaging::ErrorKey;
-use crate::bot::render::ScheduleRequest;
+use crate::bot::render::{CollectedScheduleRequest, ScheduleRequest};
 use crate::scheduleposter::{CardRequest, PublishedSchedule};
 
 const MAX_ALBUM_IMAGES: usize = 8;
 const MAX_ALBUM_BYTES: usize = 30 << 20;
 
-pub struct SchedulePosterHandler<P, C, L> {
+pub struct SchedulePosterHandler<P, F, C, L> {
     posters: P,
+    collected: F,
     cards: C,
     lookup: L,
 }
 
+enum LoadedSchedule {
+    Confirmed(PublishedSchedule),
+    Collected(CollectedSchedule),
+}
+
 struct LoadedMemberSchedule {
     member: Member,
-    schedule: PublishedSchedule,
+    schedule: LoadedSchedule,
 }
 
 pub(super) struct RenderTarget<'a> {
@@ -39,12 +49,17 @@ pub(super) enum ScheduleReply {
     Text(String),
 }
 
-impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
-    SchedulePosterHandler<P, C, L>
+impl<
+    P: SchedulePosterReader,
+    F: CollectedScheduleReader,
+    C: ScheduleCardRenderer + CollectedScheduleCardRenderer,
+    L: MemberLookup,
+> SchedulePosterHandler<P, F, C, L>
 {
-    pub const fn new(posters: P, cards: C, lookup: L) -> Self {
+    pub const fn new(posters: P, collected: F, cards: C, lookup: L) -> Self {
         Self {
             posters,
+            collected,
             cards,
             lookup,
         }
@@ -102,13 +117,21 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
         }
         let mut replies = Vec::with_capacity(published.len());
         for item in &published {
-            let target = RenderTarget {
-                member: &item.member,
-                schedule: &item.schedule,
-                notice_posts: None,
-                variant_seed: None,
+            let reply = match &item.schedule {
+                LoadedSchedule::Confirmed(schedule) => {
+                    let target = RenderTarget {
+                        member: &item.member,
+                        schedule,
+                        notice_posts: None,
+                        variant_seed: None,
+                    };
+                    render_schedule_reply(&self.cards, target, None).await?
+                }
+                LoadedSchedule::Collected(schedule) => {
+                    render_collected_reply(&self.cards, &item.member, schedule).await?
+                }
             };
-            replies.push(render_schedule_reply(&self.cards, target, None).await?);
+            replies.push(reply);
         }
         send_schedule_replies(ctx.reply, &ctx.cmd.room, replies).await
     }
@@ -121,26 +144,87 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
         let day = jst_day(ctx.now);
         let mut published = Vec::with_capacity(members.len());
         for member in members {
-            let request = CardRequest {
-                channel_id: member.channel_id.clone(),
-                on: day,
+            let Some(loaded) = self.load_member_schedule(ctx, member, day).await? else {
+                return Ok(None);
             };
-            let card = match self.posters.published_member_rows(&request).await {
-                Ok(card) => card,
-                Err(error) => {
-                    tracing::error!(channel_id = member.channel_id, error = %error, "failed to load schedule poster");
-                    ctx.send_error(ErrorKey::SchedulePosterQueryFailed).await?;
-                    return Ok(None);
-                }
-            };
-            if let Some(card) = card {
+            if let Some(schedule) = loaded {
                 published.push(LoadedMemberSchedule {
                     member: member.clone(),
-                    schedule: card,
+                    schedule,
                 });
             }
         }
         Ok(Some(published))
+    }
+
+    async fn load_member_schedule<R: ReplySink>(
+        &self,
+        ctx: &DispatchContext<'_, R>,
+        member: &Member,
+        day: time::Date,
+    ) -> Result<Option<Option<LoadedSchedule>>, HandlerError> {
+        let request = CardRequest {
+            channel_id: member.channel_id.clone(),
+            on: day,
+        };
+        let card = match self.posters.published_member_rows(&request).await {
+            Ok(card) => card,
+            Err(error) => {
+                tracing::error!(channel_id = member.channel_id, error = %error, "failed to load schedule poster");
+                ctx.send_error(ErrorKey::SchedulePosterQueryFailed).await?;
+                return Ok(None);
+            }
+        };
+        if let Some(card) = card {
+            return Ok(Some(Some(LoadedSchedule::Confirmed(card))));
+        }
+        if !collectedschedule::is_fallback_allowed(&member.channel_id) {
+            return Ok(Some(None));
+        }
+        let collected_request = CollectedRequest {
+            channel_id: member.channel_id.clone(),
+            on: day,
+            now: ctx.now,
+        };
+        match self
+            .collected
+            .collected_member_week(&collected_request)
+            .await
+        {
+            Ok(collected) => Ok(Some(collected.map(LoadedSchedule::Collected))),
+            Err(error) => {
+                tracing::error!(channel_id = member.channel_id, error = %error, "failed to load collected schedule");
+                ctx.send_error(ErrorKey::SchedulePosterQueryFailed).await?;
+                Ok(None)
+            }
+        }
+    }
+}
+
+async fn render_collected_reply<C: CollectedScheduleCardRenderer>(
+    cards: &C,
+    member: &Member,
+    schedule: &CollectedSchedule,
+) -> Result<ScheduleReply, HandlerError> {
+    let request = CollectedScheduleRequest {
+        member,
+        schedule,
+        variant_seed: None,
+    };
+    match cards.render_collected_schedule(request).await {
+        Ok(image) => Ok(ScheduleReply::Image(image)),
+        Err(error) if error.is_budget() => {
+            tracing::info!(
+                channel_id = member.channel_id,
+                member_id = member.id,
+                "sending collected schedule as text file"
+            );
+            let name = matcher::display_name(member);
+            Ok(ScheduleReply::Text(format_collected_schedule_text(
+                name, schedule,
+            )))
+        }
+        Err(error) => Err(HandlerError::ScheduleRender(error)),
     }
 }
 

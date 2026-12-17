@@ -141,6 +141,7 @@ pub struct Card {
     pub items: Vec<Item>,
     pub photo: Option<Photo>,
     pub variant: Option<String>,
+    pub provisional: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]

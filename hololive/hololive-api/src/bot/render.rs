@@ -20,7 +20,9 @@ pub use draw::{CalendarDraw, ScheduleDraw};
 pub use metrics::Metrics;
 pub use photos::Photos;
 pub use prerender::{Prerenderer, Sources};
-pub use schedule::{Schedule, ScheduleConfig, ScheduleError, ScheduleRequest};
+pub use schedule::{
+    CollectedScheduleRequest, Schedule, ScheduleConfig, ScheduleError, ScheduleRequest,
+};
 
 #[derive(Debug, thiserror::Error)]
 #[error("prewarm stopped after {warmed} images")]

@@ -314,6 +314,30 @@ fn koyori_variants_isolate_backdrops_and_handle_edge_states() {
 }
 
 #[test]
+fn provisional_card_renders_distinct_png_across_custom_themes() {
+    let renderer = renderer();
+    for name in [
+        "tsuzuri-3x4",
+        "kyoko-3x4",
+        "sopia-3x4",
+        "mela-3x4",
+        "koyori-3x4",
+        "koyori-asakoyo-morning",
+        "koyori-editorial-pink",
+        "koyori-dream-spark",
+        "koyori-labcoat-editorial",
+        "koyori-lab-chalkboard",
+    ] {
+        let confirmed = super::cases::card(&super::cases::find(name));
+        let mut collected = confirmed.clone();
+        collected.provisional = true;
+        let confirmed_png = renderer.render(&confirmed).expect("confirmed render");
+        let collected_png = renderer.render(&collected).expect("collected render");
+        assert_ne!(confirmed_png, collected_png, "{name}");
+    }
+}
+
+#[test]
 fn both_png_errors_retain_the_encoder_source() {
     let cause = || png::EncodingError::IoError(std::io::Error::other("write failed"));
     let calendar = crate::calendar::RenderError::from(cause());

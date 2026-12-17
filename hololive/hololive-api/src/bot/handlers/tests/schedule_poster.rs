@@ -10,19 +10,22 @@ use time::macros::date;
 
 use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
 use crate::alarmhttp;
+use crate::bot::collectedschedule::{self, CollectedRequest, CollectedSchedule};
 use crate::bot::handlers::schedule_poster::{
     RenderTarget, render_schedule_reply, starts_new_album,
 };
 use crate::bot::handlers::schedule_poster_notice::schedule_notice_headline;
-use crate::bot::handlers::schedule_poster_text::format_schedule_text;
+use crate::bot::handlers::schedule_poster_text::{
+    format_collected_schedule_text, format_schedule_text,
+};
 use crate::bot::handlers::{
-    DispatchContext, HandlerError, LiveRoomLister, NoticeDeps, ScheduleCardRenderer,
-    ScheduleNoticeRepo, SchedulePosterHandler, SchedulePosterNotifier, SchedulePosterReader,
-    SendError,
+    CollectedScheduleCardRenderer, CollectedScheduleReader, DispatchContext, HandlerError,
+    LiveRoomLister, NoticeDeps, ScheduleCardRenderer, ScheduleNoticeRepo, SchedulePosterHandler,
+    SchedulePosterNotifier, SchedulePosterReader, SendError,
 };
 use crate::bot::matcher::Group;
 use crate::bot::messaging::ErrorKey;
-use crate::bot::render::{ScheduleError, ScheduleRequest};
+use crate::bot::render::{CollectedScheduleRequest, ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
     self, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
     Settlement, Week,
@@ -53,6 +56,34 @@ impl SchedulePosterReader for FakePosters {
     }
 }
 
+#[derive(Clone, Default)]
+struct FakeCollected {
+    schedules: HashMap<String, Option<CollectedSchedule>>,
+    fail: bool,
+    seen_requests: Arc<Mutex<Vec<CollectedRequest>>>,
+}
+
+impl CollectedScheduleReader for FakeCollected {
+    fn collected_member_week(
+        &self,
+        request: &CollectedRequest,
+    ) -> impl Future<Output = Result<Option<CollectedSchedule>, collectedschedule::Error>> + Send
+    {
+        self.seen_requests
+            .lock()
+            .expect("collected requests")
+            .push(request.clone());
+        let out = if self.fail {
+            Err(collectedschedule::Error::Posters(
+                scheduleposter::Error::NotFound,
+            ))
+        } else {
+            Ok(self.schedules.get(&request.channel_id).cloned().flatten())
+        };
+        future::ready(out)
+    }
+}
+
 type MemberImages = HashMap<i32, Result<Bytes, ScheduleError>>;
 type SeenHighlights = Arc<Mutex<Vec<Vec<i64>>>>;
 
@@ -60,6 +91,7 @@ type SeenHighlights = Arc<Mutex<Vec<Vec<i64>>>>;
 struct FakeRenderer {
     image_by_member: MemberImages,
     seen_highlights: SeenHighlights,
+    seen_collected: Arc<Mutex<Vec<String>>>,
     delay: Duration,
 }
 
@@ -68,6 +100,7 @@ impl Default for FakeRenderer {
         Self {
             image_by_member: HashMap::new(),
             seen_highlights: Arc::new(Mutex::new(Vec::new())),
+            seen_collected: Arc::new(Mutex::new(Vec::new())),
             delay: Duration::ZERO,
         }
     }
@@ -94,6 +127,25 @@ impl ScheduleCardRenderer for FakeRenderer {
             .expect("highlights")
             .push(post_ids.to_vec());
         self.render_schedule(request)
+    }
+}
+
+impl CollectedScheduleCardRenderer for FakeRenderer {
+    async fn render_collected_schedule(
+        &self,
+        request: CollectedScheduleRequest<'_>,
+    ) -> Result<Bytes, ScheduleError> {
+        self.seen_collected
+            .lock()
+            .expect("collected renders")
+            .push(request.schedule.channel_id.clone());
+        if !self.delay.is_zero() {
+            tokio::time::sleep(self.delay).await;
+        }
+        self.image_by_member
+            .get(&request.member.id)
+            .cloned()
+            .unwrap_or_else(|| Ok(Bytes::from_static(b"collected-page")))
     }
 }
 
@@ -239,10 +291,15 @@ async fn schedule_poster_handles_single_group_albums_and_text_budget_fallback() 
         now: test_now(),
     };
 
-    SchedulePosterHandler::new(posters.clone(), renderer, group_poster_lookup())
-        .execute(&ctx, "후와모코")
-        .await
-        .expect("group poster");
+    SchedulePosterHandler::new(
+        posters.clone(),
+        FakeCollected::default(),
+        renderer,
+        group_poster_lookup(),
+    )
+    .execute(&ctx, "후와모코")
+    .await
+    .expect("group poster");
 
     assert_eq!(
         posters.seen_requests.lock().expect("req")[0].on,
@@ -277,6 +334,7 @@ async fn schedule_poster_propagates_text_file_outcome_unknown() {
         .insert(1, Err(ScheduleError::Budget));
     let err = SchedulePosterHandler::new(
         posters,
+        FakeCollected::default(),
         renderer,
         FakeLookup::new(vec![member(1, "UC1", "Fuwawa", "후와와")]),
     )
@@ -301,10 +359,15 @@ async fn schedule_poster_handles_missing_and_render_failure_without_partial_send
         now: test_now(),
     };
     let lookup = FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]);
-    SchedulePosterHandler::new(FakePosters::default(), FakeRenderer::default(), lookup)
-        .execute(&ctx, "페코라")
-        .await
-        .expect("not found");
+    SchedulePosterHandler::new(
+        FakePosters::default(),
+        FakeCollected::default(),
+        FakeRenderer::default(),
+        lookup,
+    )
+    .execute(&ctx, "페코라")
+    .await
+    .expect("not found");
     assert_eq!(reply.messages()[0], formatter.schedule_poster_not_found());
 
     let mut posters = FakePosters::default();
@@ -317,6 +380,7 @@ async fn schedule_poster_handles_missing_and_render_failure_without_partial_send
         .insert(1, Err(ScheduleError::MissingPage));
     let err = SchedulePosterHandler::new(
         posters,
+        FakeCollected::default(),
         renderer,
         FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]),
     )
@@ -539,7 +603,12 @@ async fn schedule_poster_splits_albums_and_validates_empty_or_query_errors() {
         now: test_now(),
     };
     let (posters, lookup) = nine_schedules();
-    let handler = SchedulePosterHandler::new(posters, FakeRenderer::default(), lookup);
+    let handler = SchedulePosterHandler::new(
+        posters,
+        FakeCollected::default(),
+        FakeRenderer::default(),
+        lookup,
+    );
     handler.execute(&ctx, "").await.expect("empty query");
     handler
         .execute(&ctx, "후와모코")
@@ -559,6 +628,7 @@ async fn schedule_poster_splits_albums_and_validates_empty_or_query_errors() {
     };
     SchedulePosterHandler::new(
         failing_posters,
+        FakeCollected::default(),
         FakeRenderer::default(),
         group_poster_lookup(),
     )
@@ -680,4 +750,283 @@ async fn a_headline_that_diverged_still_stages_the_card_and_absorbs_nothing() {
     let state = repo.state.lock().expect("state");
     assert_eq!(state.settled, vec![(NoticeStatus::Sent, 1)]);
     assert_eq!(state.absorbs, vec![false]);
+}
+
+fn sample_collected(channel_id: &str) -> CollectedSchedule {
+    let mut row = Row::new(date!(2026 - 11 - 15), RowStatus::Planned, "src");
+    row.start = "21:00".to_owned();
+    row.title_ko = "수집 잡담 방송".to_owned();
+    CollectedSchedule {
+        channel_id: channel_id.to_owned(),
+        week: Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week"),
+        collected_at: test_now(),
+        rows: vec![row],
+    }
+}
+
+const SOPIA_CHANNEL: &str = "UCROQtXcp2loQEmvpe5rhJzQ";
+const MELA_CHANNEL: &str = "UC8eitCE9Z6EwUCs-VUi1blg";
+const KOYORI_CHANNEL: &str = "UC6eWCld0KwmyHFbAqK3V-Rw";
+const ASOBI_UNIT_CHANNEL: &str = "UCAHwWUotyS3l2qBetFDsjgQ";
+
+fn custom_and_plain_lookup() -> FakeLookup {
+    FakeLookup::new(vec![
+        member(1, SOPIA_CHANNEL, "Sopia", "소피아"),
+        member(2, KOYORI_CHANNEL, "Hakui Koyori", "코요리"),
+        member(3, MELA_CHANNEL, "Mela", "메라"),
+        member(4, "UC1", "Pekora", "페코라"),
+        member(5, ASOBI_UNIT_CHANNEL, "ASOBI", "아소비"),
+    ])
+}
+
+#[tokio::test]
+async fn collected_fallback_applies_only_to_the_five_allowed_members_without_confirmed_poster() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-sp-collected");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut collected = FakeCollected::default();
+    for ch in [
+        SOPIA_CHANNEL,
+        KOYORI_CHANNEL,
+        MELA_CHANNEL,
+        "UC1",
+        ASOBI_UNIT_CHANNEL,
+    ] {
+        collected
+            .schedules
+            .insert(ch.to_owned(), Some(sample_collected(ch)));
+    }
+    let renderer = FakeRenderer::default();
+    let handler = SchedulePosterHandler::new(
+        FakePosters::default(),
+        collected.clone(),
+        renderer.clone(),
+        custom_and_plain_lookup(),
+    );
+
+    for query in ["소피아", "코요리", "메라"] {
+        handler.execute(&ctx, query).await.expect("allowed member");
+    }
+    assert_eq!(reply.images().len(), 3);
+    assert_eq!(
+        *renderer.seen_collected.lock().expect("collected"),
+        vec![
+            SOPIA_CHANNEL.to_owned(),
+            KOYORI_CHANNEL.to_owned(),
+            MELA_CHANNEL.to_owned(),
+        ]
+    );
+    for query in ["페코라", "아소비"] {
+        handler.execute(&ctx, query).await.expect("blocked member");
+    }
+    assert_eq!(reply.messages().len(), 2);
+    assert_eq!(reply.messages()[0], formatter.schedule_poster_not_found());
+    assert_eq!(reply.messages()[1], formatter.schedule_poster_not_found());
+    assert_eq!(collected.seen_requests.lock().expect("req").len(), 3);
+    assert!(collectedschedule::is_fallback_allowed(TSUZURI_CHANNEL));
+    assert!(collectedschedule::is_fallback_allowed(KYOKO_CHANNEL));
+    assert!(!collectedschedule::is_fallback_allowed(ASOBI_UNIT_CHANNEL));
+}
+
+#[tokio::test]
+async fn confirmed_poster_takes_precedence_over_collected_fallback() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-sp-confirmed");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut posters = FakePosters::default();
+    posters
+        .cards
+        .insert(SOPIA_CHANNEL.to_owned(), Some(sample_schedule()));
+    let collected = FakeCollected::default();
+    SchedulePosterHandler::new(
+        posters,
+        collected.clone(),
+        FakeRenderer::default(),
+        custom_and_plain_lookup(),
+    )
+    .execute(&ctx, "소피아")
+    .await
+    .expect("confirmed wins");
+    assert!(collected.seen_requests.lock().expect("req").is_empty());
+    assert_eq!(reply.images().len(), 1);
+}
+
+fn sopia_only_lookup() -> FakeLookup {
+    FakeLookup::new(vec![member(1, SOPIA_CHANNEL, "Sopia", "소피아")])
+}
+
+#[tokio::test]
+async fn collected_fallback_handles_budget_text() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-sp-collected-budget");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let mut collected = FakeCollected::default();
+    collected.schedules.insert(
+        SOPIA_CHANNEL.to_owned(),
+        Some(sample_collected(SOPIA_CHANNEL)),
+    );
+    let mut renderer = FakeRenderer::default();
+    renderer
+        .image_by_member
+        .insert(1, Err(ScheduleError::Budget));
+    SchedulePosterHandler::new(
+        FakePosters::default(),
+        collected,
+        renderer,
+        sopia_only_lookup(),
+    )
+    .execute(&ctx, "소피아")
+    .await
+    .expect("budget text fallback");
+    assert_eq!(reply.text_files().len(), 1);
+    assert!(reply.text_files()[0].text.contains("소피아 수집 일정"));
+    assert!(
+        format_collected_schedule_text("소피아", &sample_collected(SOPIA_CHANNEL))
+            .contains("확정 스케쥴표 미등록")
+    );
+}
+
+#[tokio::test]
+async fn collected_fallback_handles_empty_and_query_error() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-sp-collected-edge");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    SchedulePosterHandler::new(
+        FakePosters::default(),
+        FakeCollected::default(),
+        FakeRenderer::default(),
+        sopia_only_lookup(),
+    )
+    .execute(&ctx, "소피아")
+    .await
+    .expect("empty collected");
+    assert_eq!(reply.messages()[0], formatter.schedule_poster_not_found());
+
+    let failing = FakeCollected {
+        fail: true,
+        ..FakeCollected::default()
+    };
+    SchedulePosterHandler::new(
+        FakePosters::default(),
+        failing,
+        FakeRenderer::default(),
+        sopia_only_lookup(),
+    )
+    .execute(&ctx, "소피아")
+    .await
+    .expect("error handled");
+    assert_eq!(
+        reply.messages()[1],
+        formatter.resolve_error(ErrorKey::SchedulePosterQueryFailed)
+    );
+}
+
+const TSUZURI_CHANNEL: &str = "UCy9mgxB8pn2C4aNK_MPthDQ";
+const KYOKO_CHANNEL: &str = "UCSjQDxud2HkAO2DVD3lwxmw";
+
+fn mixed_group_lookup() -> FakeLookup {
+    let members = vec![
+        member(1, TSUZURI_CHANNEL, "Tsuzuri", "츠즈리"),
+        member(2, SOPIA_CHANNEL, "Sopia", "소피아"),
+        member(3, KYOKO_CHANNEL, "Kyoko", "쿄코"),
+        member(4, "UC1", "Pekora", "페코라"),
+    ];
+    FakeLookup::new(members.clone()).with_group(
+        "믹스그룹",
+        Group {
+            name: "믹스그룹".to_owned(),
+            members,
+        },
+    )
+}
+
+fn mixed_group_deps() -> (FakePosters, FakeCollected, FakeRenderer) {
+    let mut posters = FakePosters::default();
+    posters
+        .cards
+        .insert(TSUZURI_CHANNEL.to_owned(), Some(sample_schedule()));
+    let mut collected = FakeCollected::default();
+    collected.schedules.insert(
+        SOPIA_CHANNEL.to_owned(),
+        Some(sample_collected(SOPIA_CHANNEL)),
+    );
+    collected
+        .schedules
+        .insert("UC1".to_owned(), Some(sample_collected("UC1")));
+    let mut renderer = FakeRenderer::default();
+    renderer
+        .image_by_member
+        .insert(1, Ok(Bytes::from_static(b"confirmed-tsuzuri")));
+    renderer
+        .image_by_member
+        .insert(2, Ok(Bytes::from_static(b"collected-sopia")));
+    (posters, collected, renderer)
+}
+
+#[tokio::test]
+async fn schedule_poster_group_mixes_confirmed_collected_empty_and_plain_members() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-sp-mixed-group");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let (posters, collected, renderer) = mixed_group_deps();
+    SchedulePosterHandler::new(
+        posters,
+        collected.clone(),
+        renderer.clone(),
+        mixed_group_lookup(),
+    )
+    .execute(&ctx, "믹스그룹")
+    .await
+    .expect("mixed group");
+
+    assert_eq!(reply.images().len(), 1);
+    assert_eq!(
+        reply.images()[0].images,
+        vec![b"confirmed-tsuzuri".to_vec(), b"collected-sopia".to_vec()]
+    );
+    let queried: Vec<_> = collected
+        .seen_requests
+        .lock()
+        .expect("req")
+        .iter()
+        .map(|req| req.channel_id.clone())
+        .collect();
+    assert_eq!(
+        queried,
+        vec![SOPIA_CHANNEL.to_owned(), KYOKO_CHANNEL.to_owned()]
+    );
+    assert_eq!(
+        *renderer.seen_collected.lock().expect("collected"),
+        vec![SOPIA_CHANNEL.to_owned()]
+    );
 }

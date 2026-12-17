@@ -1,6 +1,7 @@
 pub mod broadcasttype;
 pub mod broadcasttypedecision;
 pub mod collabmembers;
+pub mod collectedschedule;
 pub mod command;
 pub mod durability;
 pub mod durableadmin;

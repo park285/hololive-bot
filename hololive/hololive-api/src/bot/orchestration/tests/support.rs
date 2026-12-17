@@ -17,8 +17,9 @@ use crate::bot::handlers::broadcast_history_store::{
 };
 use crate::bot::handlers::ports::{
     AlarmService, BroadcastHistoryStore, CalendarImageRenderer, CelebrationFinder, CollabMap,
-    CollabMembersReader, EventGradeRegistrar, HelpImageProvider, LiveQueryReader, LiveRoomLister,
-    MemberLookup, ScheduleCardRenderer, SchedulePosterReader, StreamProvider, ThumbnailDownloader,
+    CollabMembersReader, CollectedScheduleCardRenderer, CollectedScheduleReader,
+    EventGradeRegistrar, HelpImageProvider, LiveQueryReader, LiveRoomLister, MemberLookup,
+    ScheduleCardRenderer, SchedulePosterReader, StreamProvider, ThumbnailDownloader,
 };
 use crate::bot::livequery;
 use crate::bot::matcher::{Group, Lookup};
@@ -27,10 +28,13 @@ use crate::bot::orchestration::prerender_sources::CelebrationRefresher;
 use crate::bot::orchestration::router::CommandRuntime;
 use crate::bot::orchestration::transport::{NoticeOutboxWriter, ReplyOutboxWriter, RoomChatLookup};
 use crate::bot::render::calendar::CalendarMonth;
-use crate::bot::render::{CalendarError, ScheduleError, ScheduleRequest};
+use crate::bot::render::{CalendarError, CollectedScheduleRequest, ScheduleError, ScheduleRequest};
 use crate::bot::thumbnails::{Thumbnail, ThumbnailError};
 use crate::scheduleposter::{self, CardRequest, PublishedSchedule};
-use crate::{alarmhttp, bot::collabmembers};
+use crate::{
+    alarmhttp,
+    bot::{collabmembers, collectedschedule},
+};
 use bytes::Bytes;
 use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
 use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse};
@@ -323,6 +327,17 @@ impl SchedulePosterReader for StubService {
     }
 }
 
+impl CollectedScheduleReader for StubService {
+    fn collected_member_week(
+        &self,
+        _request: &collectedschedule::CollectedRequest,
+    ) -> impl Future<
+        Output = Result<Option<collectedschedule::CollectedSchedule>, collectedschedule::Error>,
+    > + Send {
+        future::ready(Ok(None))
+    }
+}
+
 impl ScheduleCardRenderer for StubService {
     fn render_schedule(
         &self,
@@ -335,6 +350,15 @@ impl ScheduleCardRenderer for StubService {
         &self,
         _request: ScheduleRequest<'_>,
         _post_ids: &[i64],
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
+        future::ready(Ok(Bytes::new()))
+    }
+}
+
+impl CollectedScheduleCardRenderer for StubService {
+    fn render_collected_schedule(
+        &self,
+        _request: CollectedScheduleRequest<'_>,
     ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         future::ready(Ok(Bytes::new()))
     }
@@ -392,6 +416,7 @@ impl CommandRuntime for StubRuntime {
     type Thumbnails = StubService;
     type HelpImages = StubService;
     type SchedulePosters = StubService;
+    type CollectedSchedules = StubService;
     type ScheduleCards = StubService;
     type Celebrations = StubService;
     type CalendarCards = StubService;

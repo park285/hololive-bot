@@ -159,6 +159,7 @@ pub fn card(c: &Case) -> Card {
         },
         photo: c.photo.then(photo),
         variant: c.variant.map(str::to_owned),
+        provisional: false,
     }
 }
 
