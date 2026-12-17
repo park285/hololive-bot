@@ -1101,6 +1101,186 @@ fn ended_guest_streams_sharing_a_third_member_stay_separate_rows() {
     );
 }
 
+fn evening_ctx(roster: &Roster) -> BuildContext<'_> {
+    BuildContext {
+        target_channel: TARGET_CH,
+        now: datetime!(2026-12-18 03:00 UTC),
+        roster,
+    }
+}
+
+fn same_slot_topic_pair(own_topic: &str, guest_topic: &str) -> Vec<CollectedRawStream> {
+    let mut own = ended_stream(
+        ("topic_own01", TARGET_CH, "マリカ練習"),
+        (
+            datetime!(2026-12-17 09:59:50 UTC),
+            datetime!(2026-12-17 13:55 UTC),
+        ),
+        &["京子"],
+    );
+    own.scheduled_at = Some(datetime!(2026-12-17 10:00 UTC));
+    own_topic.clone_into(&mut own.topic_id);
+    let mut guest = ended_stream(
+        ("topic_frd01", FRIEND_CH, "凸待ち"),
+        (
+            datetime!(2026-12-17 10:00:19 UTC),
+            datetime!(2026-12-17 11:00 UTC),
+        ),
+        &["空科そぴあ", "京子", "エクストラ4"],
+    );
+    guest_topic.clone_into(&mut guest.topic_id);
+    vec![own, guest]
+}
+
+fn row_casts(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .map(|row| format!("{} {} [{}]", row.start, row.title_ko, row.with_ko.join("·")))
+        .collect()
+}
+
+#[test]
+fn same_slot_streams_on_different_topics_stay_separate_rows() {
+    let roster = sample_roster();
+    let streams = same_slot_topic_pair("Mario_Kart", "totsu");
+    let rows = built_rows(&evening_ctx(&roster), streams, Vec::new());
+    assert_eq!(
+        row_casts(&rows),
+        [
+            "19:00 マリカ練習 [쿄코]",
+            "19:00 凸待ち [츠즈리·쿄코·엑스트라4]"
+        ]
+    );
+}
+
+#[test]
+fn same_slot_streams_on_one_topic_merge_into_one_row() {
+    let roster = sample_roster();
+    let streams = same_slot_topic_pair("Spelunky", "spelunky");
+    let rows = built_rows(&evening_ctx(&roster), streams, Vec::new());
+    assert_eq!(
+        row_casts(&rows),
+        ["19:00 マリカ練習 [쿄코·츠즈리·엑스트라4]"]
+    );
+}
+
+fn started_stream(
+    (id, title): (&str, &str),
+    scheduled: OffsetDateTime,
+    actual: OffsetDateTime,
+) -> CollectedRawStream {
+    let mut stream = ended_stream(
+        (id, TARGET_CH, title),
+        (actual, actual + Duration::hours(1)),
+        &[],
+    );
+    stream.scheduled_at = Some(scheduled);
+    stream
+}
+
+#[test]
+fn rows_show_the_planned_minute_only_for_on_time_starts() {
+    let roster = sample_roster();
+    let streams = vec![
+        started_stream(
+            ("early000001", "早め"),
+            datetime!(2026-12-16 10:00 UTC),
+            datetime!(2026-12-16 09:59:50 UTC),
+        ),
+        started_stream(
+            ("late0000001", "遅め"),
+            datetime!(2026-12-16 12:30 UTC),
+            datetime!(2026-12-16 12:34:30 UTC),
+        ),
+        started_stream(
+            ("moved000001", "大遅刻"),
+            datetime!(2026-12-16 13:30 UTC),
+            datetime!(2026-12-16 13:40 UTC),
+        ),
+        started_stream(
+            ("midnight001", "日付跨ぎ"),
+            datetime!(2026-12-16 14:58 UTC),
+            datetime!(2026-12-16 15:02 UTC),
+        ),
+    ];
+    let rows = built_rows(&evening_ctx(&roster), streams, Vec::new());
+    let summary: Vec<_> = rows
+        .iter()
+        .map(|row| (row.day, row.start.as_str(), row.title_ko.as_str()))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (date!(2026 - 12 - 16), "19:00", "早め"),
+            (date!(2026 - 12 - 16), "21:30", "遅め"),
+            (date!(2026 - 12 - 16), "22:40", "大遅刻"),
+            (date!(2026 - 12 - 17), "00:02", "日付跨ぎ"),
+        ]
+    );
+}
+
+fn topical_stream(id: &str, title: &str, topic: &str, at: OffsetDateTime) -> CollectedRawStream {
+    let mut stream = base_stream(id, TARGET_CH, title, at);
+    topic.clone_into(&mut stream.topic_id);
+    stream
+}
+
+fn topic_badge_streams() -> Vec<CollectedRawStream> {
+    let mut members_only = topical_stream(
+        "badge000005",
+        "【Minecraft】建築",
+        "minecraft",
+        datetime!(2026-12-17 14:00 UTC),
+    );
+    members_only.availability = Some("MEMBERS_ONLY".to_owned());
+    vec![
+        topical_stream(
+            "badge000001",
+            "【 ハイシン -Haishin- 】今日は配信部屋を紹介します!!!!!",
+            "Haishin",
+            datetime!(2026-12-17 10:00 UTC),
+        ),
+        topical_stream(
+            "badge000002",
+            "マリカ練習",
+            "Mario_Kart",
+            datetime!(2026-12-17 11:00 UTC),
+        ),
+        topical_stream(
+            "badge000003",
+            "【Mario Kart 8 DX】練習",
+            "Mario_Kart",
+            datetime!(2026-12-17 12:00 UTC),
+        ),
+        topical_stream(
+            "badge000004",
+            "Dark Souls III",
+            "ark",
+            datetime!(2026-12-17 13:00 UTC),
+        ),
+        members_only,
+    ]
+}
+
+#[test]
+fn topic_spelled_in_the_title_reaches_translation_as_a_badge() {
+    let roster = sample_roster();
+    let ctx = BuildContext {
+        target_channel: TARGET_CH,
+        now: datetime!(2026-12-16 09:00 UTC),
+        roster: &roster,
+    };
+    let rows = built_rows(&ctx, topic_badge_streams(), Vec::new());
+    let badges: Vec<_> = rows.iter().map(|row| row.badges.as_slice()).collect();
+    let expected: [&[&str]; 5] = [
+        &["Haishin"],
+        &[],
+        &["Mario Kart"],
+        &[],
+        &[MEMBERS_ONLY_BADGE, "Minecraft"],
+    ];
+    assert_eq!(badges, expected);
+}
+
 #[test]
 fn poster_collab_does_not_upgrade_own_stream_that_ended_before_it_starts() {
     let roster = sample_roster();
