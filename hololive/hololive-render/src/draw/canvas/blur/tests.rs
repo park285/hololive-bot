@@ -29,7 +29,11 @@ fn check_mask(blur: &mut Blur, pixels: &mut [u8], width: usize, radius: usize) {
     }
     blur.apply(pixels, width, radius);
     let height = pixels.len() / width;
-    assert_eq!(pixels, expected.as_slice(), "{width}x{height} radius {radius}");
+    assert_eq!(
+        pixels,
+        expected.as_slice(),
+        "{width}x{height} radius {radius}"
+    );
 }
 
 #[test]
