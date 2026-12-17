@@ -6,6 +6,15 @@ use super::extracted::PrintedPeriod;
 #[cfg(test)]
 mod tests;
 
+const DAYS_IN_WEEK: i64 = 7;
+
+pub(super) fn possible_start_years(posted: Date) -> (i32, i32) {
+    (
+        add_days(posted, 1 - DAYS_IN_WEEK).year(),
+        add_days(posted, DAYS_IN_WEEK).year(),
+    )
+}
+
 fn iso_weekday(day: Date) -> i64 {
     i64::from(day.weekday().number_from_monday())
 }
@@ -34,11 +43,11 @@ impl PrintedPeriod {
         let first = self
             .first_date(posted)
             .ok_or("printed first date does not exist")?;
-        let last = add_days(first, 6);
+        let last = add_days(first, DAYS_IN_WEEK - 1);
         if !matches_printed(last, self.last_month, self.last_day, self.last_weekday) {
             return Err("printed period is not seven days");
         }
-        if days_apart(first, posted) > 7 || posted > last {
+        if days_apart(first, posted) > DAYS_IN_WEEK || posted > last {
             return Err("printed week is neither the posting week nor the next");
         }
         Ok((first, last))
