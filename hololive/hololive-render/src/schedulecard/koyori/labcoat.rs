@@ -1,6 +1,6 @@
 use super::{
-    HASHTAG, OffInks, RowCtx, SlotPalette, draw_off_inline, draw_photo_clipped, draw_slot_list,
-    empty_dash, fit_name, necktie_charm, std_row_style,
+    HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, draw_off_inline, draw_photo_clipped,
+    draw_slot_list, empty_dash, fit_name, necktie_charm, std_row_style,
 };
 use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, hex, rgba};
@@ -28,23 +28,19 @@ fn slot_pal() -> SlotPalette {
         ink: COAT,
         sub: SUB,
         muted: MUTED,
-        time_bg: COAT,
-        time_fg: OBS,
-        time_border: None,
-        unsure_bg: OBS,
+        time_fg: hex(0xEAEBF2),
         unsure_fg: CYAN,
-        unsure_border: CYAN,
+        unsure_line: CYAN,
         changed_bg: MAGENTA,
-        changed_fg: WHITE,
-        changed_border: None,
-        cancelled_bg: hex(0x242636),
-        tag_bg: hex(0x232536),
-        tag_border: Some(hex(0x4B506E)),
-        tag_fg: CYAN,
+        changed_fg: hex(0xFF5A94),
+        time_mode: TimeMode::MinimalRule(hex(0x3A3D54)),
+        tag_mode: TagMode::BoldText {
+            fg: CYAN,
+            dot: hex(0x525878),
+        },
         mark: rgba(0xF43B7D, 0.44),
         sep: hex(0x252738),
         sep_solid: true,
-        cap_rx: 4.0,
         cap_h_base: 32.0,
     }
 }
@@ -85,12 +81,7 @@ fn header(c: &mut Canvas<'_>, v: &View<'_>) {
         WHITE,
     );
     c.text_mid(
-        left(
-            tracked(14.5, Face::XBold, 2.2),
-            "HAKUI KOYORI  /  NO. 06",
-            152.0,
-            53.0,
-        ),
+        left(tracked(14.5, Face::XBold, 2.2), "HAKUI KOYORI", 152.0, 53.0),
         OBS,
     );
     let (name_t, shown) = fit_name(c, tracked(88.0, Face::Impact, 1.5), &v.name, 708.0);
@@ -133,7 +124,7 @@ fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
             c.fill(&rect(area.x, ry, area.w, cell.h), OBS_ALT);
         }
         if i > 0 {
-            c.stroke(&line(&[area.x, ry, area.right(), ry]), 1.8, RULE);
+            c.stroke(&line(&[area.x, ry, area.right(), ry]), 1.6, RULE);
         }
         day_row(c, cell, (ctx, ry), &pal);
         ry += cell.h;
@@ -171,35 +162,37 @@ fn date_column(c: &mut Canvas<'_>, d: &Day, at: (f64, f64, f64)) {
         0 => (MAGENTA, hex(0xFF82AF), MAGENTA),
         _ => (COAT, SUB, hex(0x41455E)),
     };
-    c.fill(&rect(48.0, ry + 12.0, 5.0, (rh - 24.0).max(20.0)), bar_c);
+    let dk = (rh / 76.0).min(1.0);
+    let pad = (12.0 * dk).max(4.0);
+    c.fill(
+        &rect(48.0, ry + pad, 5.0, (rh - 2.0 * pad).max(12.0)),
+        bar_c,
+    );
     let day = format!("{:02}", d.date.day());
     let dow = format!("{} / {}", DOW_EN[wd], DOW_KO[wd]);
     c.text_mid(
-        center(txt(50.0, Face::Impact), &day, 114.0, cy - 10.0),
+        center(txt(50.0 * dk, Face::Impact), &day, 114.0, cy - 10.0 * dk),
         num_c,
     );
     c.text_mid(
-        center(tracked(13.0, Face::XBold, 1.2), &dow, 114.0, cy + 24.0),
+        center(
+            tracked(13.0 * dk, Face::XBold, 1.2 * dk),
+            &dow,
+            114.0,
+            cy + 24.0 * dk,
+        ),
         dow_c,
     );
 }
 
 fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
     let (ctx, cy) = at;
-    c.fill(
-        &Rect::new(ctx.time_x, cy - 15.0, 54.0, 30.0).rrect(3.0),
+    c.text_mid(
+        left(tracked(18.5, Face::Sign, 1.4), "OFF", ctx.time_x, cy),
         MAGENTA,
     );
-    c.text_mid(
-        center(
-            tracked(13.0, Face::XBold, 1.2),
-            "OFF",
-            ctx.time_x + 27.0,
-            cy,
-        ),
-        WHITE,
-    );
-    let max_w = (ctx.right - ctx.time_x - 84.0).max(120.0);
+    c.fill(&rect(ctx.time_x + 54.0, cy - 9.0, 1.8, 18.0), hex(0x3A3D54));
+    let max_w = (ctx.right - ctx.time_x - 74.0).max(120.0);
     let off_inks = OffInks {
         main: COAT,
         sub: SUB,
@@ -208,7 +201,7 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
     draw_off_inline(
         c,
         &d.slots[0],
-        (pt(ctx.time_x + 72.0, cy), max_w),
+        (pt(ctx.time_x + 70.0, cy), max_w),
         (ROW.main.scaled(ctx.k), ROW.sub.scaled(ctx.k), off_inks),
     );
 }
@@ -217,7 +210,7 @@ fn footer(c: &mut Canvas<'_>, updated: &str) {
     c.text_mid(
         left(
             tracked(15.0, Face::XBold, 1.8),
-            "06 / HAKUI KOYORI  ·  SECRET SOCIETY holoX",
+            "HAKUI KOYORI  ·  SECRET SOCIETY holoX",
             50.0,
             1396.0,
         ),

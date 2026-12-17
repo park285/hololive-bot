@@ -151,9 +151,9 @@ const fn slot_paint(p: &Pal) -> SlotPaint<'static> {
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
     let time_x = t.x + DATE_W + 26.0;
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec(t));
+    let fit = fit_week(c.f, &v.days, &st, spec(t));
     let mut row_y = t.y;
-    for (i, d) in days.iter().enumerate() {
+    for (i, d) in v.days.iter().enumerate() {
         let (rh, y) = (fit.heights[i], row_y);
         row_y += rh + GAP;
         let cy = y + rh / 2.0;
@@ -161,8 +161,9 @@ fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
         c.shadow(&row, drop(0.0, 3.0, 7.0, rgba(0x000000, 0.07)));
         c.fill(&row, p.white);
         date(c, p, d, (t.x, cy));
+        let bar_h = (rh - 36.0).max(8.0);
         c.fill(
-            &Rect::new(t.x + DATE_W, y + 18.0, 3.0, rh - 36.0).rrect(1.5),
+            &Rect::new(t.x + DATE_W, y + (rh - bar_h) / 2.0, 3.0, bar_h).rrect(1.5),
             p.rule,
         );
         if d.slots.is_empty() {

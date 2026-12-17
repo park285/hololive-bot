@@ -1,7 +1,7 @@
 use super::layout::{
     TimeKind, TitleBlock, TitleLimits, layout_off, layout_title, mark_ink, time_label,
 };
-use super::prepare::{DOW_KO, Day, Slot, View, fit_folded, weekday};
+use super::prepare::{DOW_KO, Day, Slot, View, weekday};
 use super::shapes::{checker, draw_flame, pose, seigaiha, sparkle};
 use crate::Photo;
 use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
@@ -177,7 +177,7 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
 }
 
 pub const PLATE_W: f64 = 124.0;
-const MIN_CAP_H: f64 = 40.0;
+const MIN_CAP_H: f64 = 36.0;
 const MIN_K: f64 = 0.8;
 const FIT_ROUNDS: usize = 6;
 
@@ -190,7 +190,7 @@ pub struct Rows {
     pub cap_h: f64,
 }
 
-pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> (Rows, bool) {
+pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> Rows {
     let mut r = Rows {
         days: days.to_vec(),
         day_units: days.iter().map(|d| float(d.slots.len().max(1))).collect(),
@@ -200,7 +200,7 @@ pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> (Rows, bool) {
     };
     r.measure(t);
     if r.cap_h < MIN_CAP_H {
-        return (r, false);
+        return r;
     }
     for _ in 0..FIT_ROUNDS {
         let mut next = r.clone();
@@ -213,7 +213,7 @@ pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> (Rows, bool) {
         }
         r = next;
     }
-    (r, true)
+    r
 }
 
 impl Rows {
@@ -223,7 +223,8 @@ impl Rows {
             total += u;
         }
         self.pitch = t.h / total;
-        self.cap_h = (self.pitch - 16.0).min(104.0);
+        let gap = (self.pitch * 0.18).clamp(3.0, 16.0);
+        self.cap_h = (self.pitch - gap).clamp(16.0, 104.0);
     }
 
     fn grow(&mut self, f: &Fonts<'_>, k_max: f64, t: Rect) -> bool {
@@ -285,8 +286,10 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
     ) {
         return 1.0;
     }
+    let target_k = if cap_h < 64.0 { MIN_K } else { k_top.min(1.0) };
+    let max_h = (3.0 * cap_h).max(180.0);
     let mut h = cap_h + 4.0;
-    while h <= 3.0 * cap_h {
+    while h <= max_h {
         if fits(
             f,
             s,
@@ -295,7 +298,7 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
                 h,
                 cap_h,
                 k_top,
-                k_min: k_top.min(1.0),
+                k_min: target_k,
             },
         ) {
             return 1.0 + ((h - cap_h) / u.pitch * 8.0).ceil() / 8.0;
@@ -308,26 +311,16 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
 fn fits(f: &Fonts<'_>, s: &Slot, x: Fits) -> bool {
     let b = Rect::new(x.t.x + PLATE_W + 34.0, 0.0, capsule_w(x.t), x.h);
     let w = b.right() - 66.0 - title_x(f, b, x.cap_h, s);
+    let vpad = (x.h * 0.24).clamp(6.0, 16.0);
     let ft = TitleFit {
         w,
-        max_h: x.h - 16.0,
+        max_h: x.h - vpad,
         k_top: x.k_top,
         k_min: x.k_min,
+        max_main: 2,
         with_tags: true,
     };
-    if fit_title(f, s, ft).is_some() {
-        return true;
-    }
-    !s.tags.is_empty()
-        && fit_title(
-            f,
-            s,
-            TitleFit {
-                with_tags: false,
-                ..ft
-            },
-        )
-        .is_some()
+    fit_title(f, s, ft).is_some()
 }
 
 fn capsule_w(t: Rect) -> f64 {
@@ -336,7 +329,8 @@ fn capsule_w(t: Rect) -> f64 {
 
 fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day]) {
     let k_max = super::layout::K_MAX;
-    let (rows, days) = fit_folded(all, |d| lines(c.f, k_max, d, t));
+    let rows = lines(c.f, k_max, all, t);
+    let days = all;
     let (pitch, cap_h) = (rows.pitch, rows.cap_h);
     let pcx = t.x + PLATE_W / 2.0;
     let (x0, x1) = (t.x + PLATE_W + 34.0, t.right());
@@ -449,14 +443,15 @@ struct TitleFit {
     max_h: f64,
     k_top: f64,
     k_min: f64,
+    max_main: usize,
     with_tags: bool,
 }
 
 fn fit_title(f: &Fonts<'_>, s: &Slot, x: TitleFit) -> Option<TitleBlock> {
     let lim = TitleLimits {
         max_w: x.w,
-        max_main: 2,
-        max_sub: 2,
+        max_main: x.max_main,
+        max_sub: if x.max_main == 1 { 1 } else { 2 },
         with_tags: x.with_tags,
     };
     let base = layout_title(f, s, style(1.0), lim);
@@ -472,31 +467,24 @@ fn fit_title(f: &Fonts<'_>, s: &Slot, x: TitleFit) -> Option<TitleBlock> {
     None
 }
 
-pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock {
+fn fallback_title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64)) -> TitleBlock {
     let (w, max_h) = wh;
-    let ft = TitleFit {
-        w,
-        max_h,
-        k_top,
-        k_min: MIN_K,
+    let lim = TitleLimits {
+        max_w: w,
+        max_main: 1,
+        max_sub: 1,
         with_tags: true,
     };
-    if let Some(tb) = fit_title(f, s, ft) {
-        return tb;
+    let mut k = 0.62;
+    while k >= 0.20 {
+        let tb = layout_title(f, s, style(k), lim);
+        if tb.height() <= max_h {
+            return tb;
+        }
+        k -= 0.04;
     }
-    if !s.tags.is_empty()
-        && let Some(tb) = fit_title(
-            f,
-            s,
-            TitleFit {
-                with_tags: false,
-                ..ft
-            },
-        )
-    {
-        return tb;
-    }
-    let (main_t, sub_t) = style(MIN_K);
+    let k_fall = (max_h / (37.0 * 1.24)).clamp(0.20, MIN_K);
+    let (main_t, sub_t) = style(k_fall);
     let mut tb = TitleBlock::new(s, main_t, sub_t);
     tb.main = vec![f.clamp(main_t, &s.main, w)];
     let rest = w - f.width(main_t, &s.main) - main_t.size * 0.35;
@@ -513,6 +501,37 @@ pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock 
     tb
 }
 
+pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock {
+    let (w, max_h) = wh;
+    let k_min = (max_h / 74.0).clamp(0.24, MIN_K);
+    let ft = TitleFit {
+        w,
+        max_h,
+        k_top: k_top.max(k_min),
+        k_min,
+        max_main: 2,
+        with_tags: true,
+    };
+    if let Some(tb) = fit_title(f, s, ft) {
+        return tb;
+    }
+    let compact = TitleFit {
+        k_min: k_min.min(0.44),
+        ..ft
+    };
+    if let Some(tb) = fit_title(f, s, compact) {
+        return tb;
+    }
+    let tight = TitleFit {
+        max_main: 1,
+        ..compact
+    };
+    if let Some(tb) = fit_title(f, s, tight) {
+        return tb;
+    }
+    fallback_title(f, s, wh)
+}
+
 fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
     let r = b.h / 2.0;
     c.fill(
@@ -521,14 +540,16 @@ fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
     );
     c.fill(&b.rrect(r), P.navy);
     c.fill(
-        &Rect::new(b.x + 3.5, b.y + 3.5, b.w - 7.0, b.h - 7.0).rrect(r - 3.5),
+        &Rect::new(b.x + 3.5, b.y + 3.5, b.w - 7.0, b.h - 7.0).rrect((r - 3.5).max(3.0)),
         P.white,
     );
-    c.stroke(
-        &Rect::new(b.x + 9.5, b.y + 9.5, b.w - 19.0, b.h - 19.0).rrect(r - 9.5),
-        1.8,
-        hex(0xBFE9F8),
-    );
+    if b.h > 24.0 {
+        c.stroke(
+            &Rect::new(b.x + 9.5, b.y + 9.5, b.w - 19.0, b.h - 19.0).rrect((r - 9.5).max(2.0)),
+            1.8,
+            hex(0xBFE9F8),
+        );
+    }
     draw_flame(
         c,
         pose(
@@ -545,10 +566,11 @@ fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
         tag(c, b, cap_h, (&label, kind));
     }
     let tx = title_x(c.f, b, cap_h, s);
+    let vpad = (b.h * 0.24).clamp(6.0, 16.0);
     let tb = title(
         c.f,
         s,
-        (b.right() - 66.0 - tx, b.h - 16.0),
+        (b.right() - 66.0 - tx, b.h - vpad),
         super::layout::K_MAX.min((cap_h / 84.0).max(1.0)),
     );
     tb.draw(c, pt(tx, b.cy() - tb.height() / 2.0 - 1.0), (P.navy, P.sub));

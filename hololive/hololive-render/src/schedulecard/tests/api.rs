@@ -349,3 +349,28 @@ fn both_png_errors_retain_the_encoder_source() {
         );
     }
 }
+
+#[test]
+fn dense_overflow_cards_render_within_budget_across_all_layout_families() {
+    let r = renderer();
+    for (channel, variant) in [
+        (super::cases::FALLBACK, None),
+        (super::cases::TSUZURI, None),
+        (super::cases::TSUZURI, Some("airmail-envelope")),
+        (KYOKO, None),
+        (KYOKO, Some("polished-light")),
+        (super::cases::SOPIA, None),
+        (super::cases::SOPIA, Some("pastel-orbit")),
+        (super::cases::MELA, None),
+        (super::cases::MELA, Some("aqua-matsuri")),
+        (KOYORI, None),
+        (KOYORI, Some("editorial-pink")),
+    ] {
+        let mut card = poster_card(channel, variant);
+        card.week_start = date(5);
+        card.week_end = date(11);
+        card.items = super::cases::overflow();
+        let png = r.render(&card).expect("overflow render");
+        assert!(png.len() <= MAX_PAGE_BYTES, "{channel} {variant:?}");
+    }
+}

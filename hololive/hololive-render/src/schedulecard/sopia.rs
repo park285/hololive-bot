@@ -311,9 +311,9 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>) {
         pad: 12.0,
         k_max: super::layout::K_MAX,
     };
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec);
+    let fit = fit_week(c.f, &v.days, &st, spec);
     let mut row_y = t.y;
-    for (i, d) in days.iter().enumerate() {
+    for (i, d) in v.days.iter().enumerate() {
         let (rh, y) = (fit.heights[i], row_y);
         row_y += rh + GAP;
         let cy = y + rh / 2.0;

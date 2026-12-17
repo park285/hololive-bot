@@ -1,10 +1,10 @@
 use crate::schedulecard::theme::Background;
 
 use super::layout::{
-    K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, layout_off, layout_title,
-    pill, text_struck, time_label,
+    K_FLOOR, K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
+    compact_scale, k_step, layout_off, layout_title, pill, text_struck, time_label,
 };
-use super::prepare::{DOW_EN, Day, Slot, View, fit_folded, weekday};
+use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, stripes};
 use crate::Photo;
 use crate::draw::canvas::{Canvas, Tint, Vignette, drop};
@@ -184,14 +184,14 @@ fn title_w(f: &Fonts<'_>, cell_w: f64, k: f64, s: Option<&Slot>) -> f64 {
     w - pill_w(f, k, &label) - ROW.gutter * k
 }
 
-fn slot_box(f: &Fonts<'_>, d: &Day, s: &Slot, wk: (f64, f64)) -> (SlotBox, bool) {
-    let (cell_w, k) = wk;
+fn slot_box(f: &Fonts<'_>, d: &Day, s: &Slot, spec: (f64, f64, bool)) -> (SlotBox, bool) {
+    let (cell_w, k, tight) = spec;
     let ts = (ROW.main.scaled(k), ROW.sub.scaled(k));
     let (label, _) = time_label(s);
     let pw = pill_w(f, k, &label);
     let mut lim = TitleLimits {
         max_w: title_w(f, cell_w, k, Some(s)),
-        max_main: 2,
+        max_main: if tight && d.slots.len() > 1 { 1 } else { 2 },
         max_sub: 1,
         with_tags: true,
     };
@@ -225,8 +225,8 @@ fn slot_box(f: &Fonts<'_>, d: &Day, s: &Slot, wk: (f64, f64)) -> (SlotBox, bool)
     )
 }
 
-fn cell_for(f: &Fonts<'_>, d: &Day, wk: (f64, f64)) -> (Cell, usize, bool) {
-    let k = wk.1;
+fn cell_for(f: &Fonts<'_>, d: &Day, spec: (f64, f64, bool)) -> (Cell, usize, bool) {
+    let k = spec.1;
     let mut cell = Cell {
         d: d.clone(),
         slots: Vec::new(),
@@ -236,14 +236,15 @@ fn cell_for(f: &Fonts<'_>, d: &Day, wk: (f64, f64)) -> (Cell, usize, bool) {
     let (mut ok, mut lines) = (true, 0);
     let mut content = ROW.slot_gap * k * float(d.slots.len().saturating_sub(1));
     for s in &d.slots {
-        let (sb, stack) = slot_box(f, d, s, wk);
+        let (sb, stack) = slot_box(f, d, s, spec);
         content += sb.h;
         lines += sb.tb.main.len();
         ok = ok && (!sb.tb.cut || k <= SOFT_MIN);
         cell.slots.push(sb);
         cell.stack.push(stack);
     }
-    cell.h = (content + 26.0).max(92.0);
+    let cs = compact_scale(k);
+    cell.h = (content + 26.0 * cs).max(92.0 * cs);
     (cell, lines, ok)
 }
 
@@ -254,12 +255,13 @@ struct Built {
     lines: usize,
 }
 
-fn build(f: &Fonts<'_>, days: &[Day], g: Rect, k: f64) -> Built {
+fn build(f: &Fonts<'_>, days: &[Day], g: Rect, mode: (f64, bool)) -> Built {
+    let (k, tight) = mode;
     let mut cells = Vec::with_capacity(days.len());
     let mut total = CELL_GAP * float(days.len().saturating_sub(1));
     let (mut ok, mut lines) = (true, 0);
     for d in days {
-        let (cell, n, cell_ok) = cell_for(f, d, (g.w, k));
+        let (cell, n, cell_ok) = cell_for(f, d, (g.w, k, tight));
         total += cell.h;
         lines += n;
         ok &= cell_ok;
@@ -273,23 +275,35 @@ fn build(f: &Fonts<'_>, days: &[Day], g: Rect, k: f64) -> Built {
     }
 }
 
-fn fit(f: &Fonts<'_>, days: &[Day], g: Rect) -> ((Built, f64), bool) {
+fn fit(f: &Fonts<'_>, days: &[Day], g: Rect) -> (Built, f64) {
     let mut base = None;
     let mut k = super::layout::K_MAX;
     loop {
-        let built = build(f, days, g, k);
+        let built = build(f, days, g, (k, false));
         let fits = built.total <= g.h;
-        let wraps =
-            k > 1.0 && built.lines > *base.get_or_insert_with(|| build(f, days, g, 1.0).lines);
-        if (fits && built.ok && !wraps) || k <= K_MIN {
-            return ((built, k), fits);
+        let wraps = k > 1.0
+            && built.lines > *base.get_or_insert_with(|| build(f, days, g, (1.0, false)).lines);
+        if fits && built.ok && !wraps {
+            return (built, k);
         }
-        k -= 0.03;
+        if k <= K_MIN {
+            break;
+        }
+        k -= k_step(k);
+    }
+    let mut k = TIGHT_START;
+    loop {
+        let built = build(f, days, g, (k, true));
+        let fits = built.total <= g.h;
+        if fits || k <= K_FLOOR {
+            return (built, k);
+        }
+        k -= 0.02;
     }
 }
 
 fn cells(c: &mut Canvas<'_>, g: Rect, days: &[Day]) {
-    let ((built, k), _) = fit_folded(days, |d| fit(c.f, d, g));
+    let (built, k) = fit(c.f, days, g);
     let weight = |cell: &Cell| float(cell.slots.len().max(1));
     let wsum: f64 = built.cells.iter().map(weight).sum();
     let slack = (g.h - built.total).max(0.0);
