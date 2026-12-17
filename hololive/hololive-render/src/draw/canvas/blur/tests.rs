@@ -1,5 +1,5 @@
 use super::super::tests::Lcg;
-use super::{Blur, MAX_DIV_24, average_24};
+use super::{Blur, MAX_NARROW_RADIUS, narrow_average};
 
 fn average(pix: &[u8], w: usize, rad: usize, vertical: bool) -> Vec<u8> {
     let h = pix.len() / w;
@@ -37,11 +37,12 @@ fn check_mask(blur: &mut Blur, pixels: &mut [u8], width: usize, radius: usize) {
 }
 
 #[test]
-fn small_reciprocals_match_division_for_every_mask_sum() {
-    for div in (3..=MAX_DIV_24).step_by(2) {
-        let average = average_24(div);
+fn narrow_averages_match_division_for_every_mask_sum() {
+    for radius in 1..=MAX_NARROW_RADIUS {
+        let div = u16::try_from(2 * radius + 1).expect("narrow divisor");
+        let average = narrow_average(radius);
         for sum in 0..=255 * div {
-            assert_eq!(u32::from(average(sum)), sum / div, "{sum} / {div}");
+            assert_eq!(u16::from(average(sum)), sum / div, "{sum} / {div}");
         }
     }
 }
@@ -73,7 +74,7 @@ fn repeated_columns_and_rows_preserve_the_full_six_pass_blur() {
 #[test]
 fn division_paths_handle_radii_wider_than_the_mask() {
     let mut blur = Blur::default();
-    for radius in [0, 128, 129, 133, 2047, 2048, 2100] {
+    for radius in [0, MAX_NARROW_RADIUS, MAX_NARROW_RADIUS + 1, 128, 2100] {
         let mut pixels: Vec<_> = (0..36_u8).map(|i| i.wrapping_mul(37)).collect();
         check_mask(&mut blur, &mut pixels, 6, radius);
     }

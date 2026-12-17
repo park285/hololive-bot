@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- 일정표와 달력의 그림자 블러에서 가운데의 반복 열도 행처럼 계산에서 빼고, 누적합을 16비트로 줄였습니다. ARM에서 47개 사례를 돌려 가며 렌더한 시간이 3.99초에서 3.76초로 줄었고 출력 픽셀은 같습니다.
+
 ## r1.2.82 - 2026-12-17
 
 - 하쿠이 코요리(`UC6eWCld0KwmyHFbAqK3V-Rw`) 주간 일정표 디자인 6종(`original`, `asakoyo-morning`, `editorial-pink`, `dream-spark`, `labcoat-editorial`, `lab-chalkboard`)을 추가했습니다. 고정 배경 캐시 한도는 21개 테마 실측(43.08MiB)에 맞춰 16개·48MiB에서 24개·56MiB로 올렸습니다.
