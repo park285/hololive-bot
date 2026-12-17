@@ -1,8 +1,9 @@
 WITH poster AS (
     SELECT DISTINCT ON (channel_id, week_start, week_end)
-           id, channel_id, week_start, week_end, rows_extracted_at, posted_at, rows_status, rows_day_shift
+           id, source, channel_id, week_start, week_end, rows_extracted_at, posted_at, rows_status, rows_day_shift
     FROM schedule_posters
     WHERE channel_id <> $1
+      AND source <> 'collected'
       AND review_status = 'confirmed'
       AND rows_extracted_at IS NOT NULL
       AND week_start + rows_day_shift <= $3::date + 1

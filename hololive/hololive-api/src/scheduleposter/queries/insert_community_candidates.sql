@@ -14,7 +14,7 @@ FROM posts
 WHERE posts.public_id ~ '^[A-Za-z0-9_-]+$' AND posts.image_url LIKE 'https://yt3.ggpht.com/%'
   AND NOT EXISTS (
     SELECT 1 FROM schedule_posters confirmed
-    WHERE confirmed.channel_id = posts.channel_id AND confirmed.review_status = 'confirmed'
+    WHERE confirmed.channel_id = posts.channel_id AND confirmed.source <> 'collected' AND confirmed.review_status = 'confirmed'
       AND (posts.posted_at AT TIME ZONE 'Asia/Tokyo')::date >= confirmed.week_start
       AND (posts.posted_at AT TIME ZONE 'Asia/Tokyo')::date < confirmed.week_end
 )

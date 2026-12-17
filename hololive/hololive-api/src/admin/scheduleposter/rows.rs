@@ -31,6 +31,7 @@ mod tests;
 
 const STAGE_EXTRACT: &str = "rows_extract";
 const STAGE_TRANSLATE: &str = "rows_translate";
+pub(super) const STAGE_COLLECTED_TRANSLATE: &str = "collected_translate";
 const STAGE_BACKOFF: Duration = Duration::from_secs(150);
 pub(super) const TRANSLATE_BATCH: i64 = 5;
 const REASON_EXTRACTION_FAILED: &str = "extraction_failed";
@@ -51,10 +52,14 @@ pub(super) struct RowsLoop {
     done: HashMap<(i64, i64), Outcome>,
 }
 
+pub(super) fn translate_budget(config: &RowsConfig) -> Duration {
+    config.translate.timeout() * 2 + STAGE_BACKOFF
+}
+
 impl RowsLoop {
     pub(super) fn new(config: &RowsConfig) -> Self {
         let extract = config.extract.timeout() * 2 + STAGE_BACKOFF;
-        let translate = config.translate.timeout() * 2 + STAGE_BACKOFF;
+        let translate = translate_budget(config);
         Self {
             budget: extract + translate,
             translate_budget: translate,
@@ -378,7 +383,8 @@ impl Shared {
     ) -> Result<T, retry::Failure<StageError>> {
         let hooks = Hooks {
             should_retry: |e: &StageError| {
-                e.retryable() && !(stage != STAGE_TRANSLATE && e.unreachable())
+                (!e.unreachable() || matches!(stage, STAGE_TRANSLATE | STAGE_COLLECTED_TRANSLATE))
+                    && e.retryable()
             },
             on_retry: |attempt: u32, e: &StageError| {
                 retry_warning(poster_id, stage, attempt, e);

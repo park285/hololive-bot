@@ -1,15 +1,18 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 
 use hololive_shared::member::Roster;
 use time::macros::offset;
 use time::{Duration, OffsetDateTime};
 
 use super::filter::{is_cancelled_before_live, is_noise};
-use super::query::{RawStream, start_gap};
 use super::reverse::ReverseCollab;
-use super::title::{auto_tags, clean_title, normalize_spaces};
-use crate::scheduleposter::{MAX_ROWS, Row, RowStatus};
+use super::title::{
+    MAX_TITLE_CHARS, MEMBERS_ONLY_BADGE, MEMBERS_ONLY_TAG_KO, clean_title, is_members_only,
+    normalize_spaces, truncate_chars,
+};
+use crate::scheduleposter::{CollectedRawStream, MAX_ROWS, Row, RowStatus, start_gap_between};
 
 pub(super) const MAX_GUEST_CAST: usize = 8;
 const MATCH_WINDOW: Duration = Duration::minutes(30);
@@ -56,7 +59,19 @@ impl HostKind {
     }
 }
 
-struct PreparedEntry {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Audience {
+    Public,
+    MembersOnly,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pov {
+    Single,
+    Multi,
+}
+
+pub(super) struct PreparedEntry {
     starts_at: OffsetDateTime,
     scheduled_at: Option<OffsetDateTime>,
     ended_at: Option<OffsetDateTime>,
@@ -65,15 +80,16 @@ struct PreparedEntry {
     provider_rank: u8,
     participant_channels: Vec<String>,
     external_guests: HashSet<String>,
-    observed_at: Option<OffsetDateTime>,
-    multi_pov: bool,
-    upgraded: bool,
-    row: Row,
+    external_guest_names: Vec<String>,
+    pov: Pov,
+    audience: Audience,
+    pub(super) upgraded: bool,
+    pub(super) row: Row,
 }
 
 impl PreparedEntry {
     fn start_gap(&self, at: OffsetDateTime) -> Duration {
-        start_gap(self.starts_at, self.scheduled_at, at)
+        start_gap_between(self.starts_at, self.scheduled_at, at)
     }
 }
 
@@ -83,11 +99,11 @@ pub(super) struct BuildContext<'a> {
     pub(super) roster: &'a Roster,
 }
 
-pub(super) fn build_schedule_rows(
+pub(super) fn build_collected_entries(
     ctx: &BuildContext<'_>,
-    raw_streams: Vec<RawStream>,
+    raw_streams: Vec<CollectedRawStream>,
     reverse_collabs: Vec<ReverseCollab>,
-) -> (Vec<Row>, Option<OffsetDateTime>) {
+) -> Vec<PreparedEntry> {
     let (cancelled, streams): (Vec<_>, Vec<_>) = merge_by_video_id(raw_streams)
         .into_iter()
         .filter(|stream| is_eligible_for_target(stream, ctx.target_channel, ctx.roster))
@@ -109,16 +125,89 @@ pub(super) fn build_schedule_rows(
     );
     sort_entries(&mut entries);
     entries.truncate(MAX_ROWS);
-    let watermark = entries.iter().filter_map(|entry| entry.observed_at).max();
-    let rows = entries
-        .into_iter()
-        .enumerate()
-        .map(|(index, mut entry)| {
-            entry.row.ordinal = i32::try_from(index + 1).unwrap_or(i32::MAX);
-            entry.row
-        })
-        .collect();
-    (rows, watermark)
+    for (index, entry) in entries.iter_mut().enumerate() {
+        entry.row.ordinal = i32::try_from(index + 1).unwrap_or(i32::MAX);
+        if !entry.upgraded {
+            finalize_source_for_translation(entry, ctx.target_channel, ctx.roster);
+        }
+    }
+    entries
+}
+
+fn finalize_source_for_translation(
+    entry: &mut PreparedEntry,
+    target_channel: &str,
+    roster: &Roster,
+) {
+    let base = if entry.row.title_ko.is_empty() {
+        "配信"
+    } else {
+        entry.row.title_ko.as_str()
+    };
+    let co_participants = source_participants(entry, target_channel, roster);
+    let mut suffix = String::new();
+    if !co_participants.is_empty() {
+        let _ = write!(suffix, " / with {}", co_participants.join("、"));
+    }
+    if entry.pov == Pov::Single
+        && let HostKind::Roster(ref host_id) = entry.host
+        && host_id != target_channel
+        && let Some(host) = roster.find(host_id)
+    {
+        let host_name = member_source_name(host);
+        if !host_name.is_empty() {
+            let _ = write!(suffix, " / ＠{host_name}ch.");
+        }
+    }
+    let suffix_chars = suffix.chars().count();
+    entry.row.source_text = if suffix_chars >= MAX_TITLE_CHARS {
+        truncate_chars(&suffix, MAX_TITLE_CHARS)
+    } else if suffix.is_empty() {
+        truncate_chars(base, MAX_TITLE_CHARS)
+    } else {
+        let head = truncate_chars(base, MAX_TITLE_CHARS - suffix_chars);
+        format!("{head}{suffix}")
+    };
+    entry.row.badges = if entry.audience == Audience::MembersOnly {
+        vec![MEMBERS_ONLY_BADGE.to_owned()]
+    } else {
+        Vec::new()
+    };
+}
+
+fn member_source_name(member: &hololive_shared::member::Member) -> String {
+    let raw = if member.name_ja.is_empty() {
+        member.name.as_str()
+    } else {
+        member.name_ja.as_str()
+    };
+    normalize_spaces(raw)
+}
+
+fn source_participants(
+    entry: &PreparedEntry,
+    target_channel: &str,
+    roster: &Roster,
+) -> Vec<String> {
+    let mut names = Vec::new();
+    for channel in &entry.participant_channels {
+        if channel == target_channel {
+            continue;
+        }
+        if let Some(member) = roster.find(channel) {
+            let name = member_source_name(member);
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    for ext in &entry.external_guest_names {
+        let name = normalize_spaces(ext);
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 fn sort_entries(entries: &mut [PreparedEntry]) {
@@ -141,7 +230,7 @@ fn provider_rank(provider: &str) -> u8 {
     }
 }
 
-fn stream_priority(stream: &RawStream) -> (bool, u8, Option<OffsetDateTime>) {
+fn stream_priority(stream: &CollectedRawStream) -> (bool, u8, Option<OffsetDateTime>) {
     (
         stream.from_session,
         provider_rank(&stream.provider),
@@ -149,7 +238,10 @@ fn stream_priority(stream: &RawStream) -> (bool, u8, Option<OffsetDateTime>) {
     )
 }
 
-fn merge_pair(mut primary: RawStream, secondary: RawStream) -> RawStream {
+fn merge_pair(
+    mut primary: CollectedRawStream,
+    secondary: CollectedRawStream,
+) -> CollectedRawStream {
     merge_flags(&mut primary, &secondary);
     fill_empty(&mut primary.host_channel_id, secondary.host_channel_id);
     if primary.title.trim().is_empty() {
@@ -172,7 +264,7 @@ fn fill_empty(target: &mut String, fallback: String) {
     }
 }
 
-fn merge_flags(primary: &mut RawStream, secondary: &RawStream) {
+fn merge_flags(primary: &mut CollectedRawStream, secondary: &CollectedRawStream) {
     if matches!(secondary.is_premiere, Some(true)) || primary.is_premiere.is_none() {
         primary.is_premiere = secondary.is_premiere;
     }
@@ -192,8 +284,8 @@ fn merge_flags(primary: &mut RawStream, secondary: &RawStream) {
     }
 }
 
-fn merge_by_video_id(streams: Vec<RawStream>) -> Vec<RawStream> {
-    let mut by_id: BTreeMap<String, RawStream> = BTreeMap::new();
+fn merge_by_video_id(streams: Vec<CollectedRawStream>) -> Vec<CollectedRawStream> {
+    let mut by_id: BTreeMap<String, CollectedRawStream> = BTreeMap::new();
     let mut blank = Vec::new();
     for stream in streams {
         if stream.video_id.is_empty() {
@@ -225,7 +317,11 @@ fn resolve_channel<'a>(roster: &'a Roster, name: &str) -> Option<&'a str> {
         .or_else(|| roster.resolve(name))
 }
 
-fn is_eligible_for_target(stream: &RawStream, target_channel: &str, roster: &Roster) -> bool {
+fn is_eligible_for_target(
+    stream: &CollectedRawStream,
+    target_channel: &str,
+    roster: &Roster,
+) -> bool {
     if stream.host_channel_id == target_channel {
         return true;
     }
@@ -249,7 +345,7 @@ fn is_eligible_for_target(stream: &RawStream, target_channel: &str, roster: &Ros
         && participants.len() + unknown_host <= MAX_GUEST_CAST
 }
 
-fn suppress_blank_video_duplicates(streams: Vec<RawStream>) -> Vec<RawStream> {
+fn suppress_blank_video_duplicates(streams: Vec<CollectedRawStream>) -> Vec<CollectedRawStream> {
     let (mut kept, mut blank): (Vec<_>, Vec<_>) = streams
         .into_iter()
         .partition(|stream| !stream.video_id.is_empty());
@@ -271,7 +367,26 @@ fn suppress_blank_video_duplicates(streams: Vec<RawStream>) -> Vec<RawStream> {
     kept
 }
 
-fn stream_to_entry(stream: RawStream, target_channel: &str, roster: &Roster) -> PreparedEntry {
+fn classify_host(
+    host_channel_id: String,
+    host_member: Option<&hololive_shared::member::Member>,
+) -> HostKind {
+    if host_channel_id.is_empty() {
+        HostKind::Unknown {
+            count_in_cast: true,
+        }
+    } else if host_member.is_some() {
+        HostKind::Roster(host_channel_id)
+    } else {
+        HostKind::External(host_channel_id)
+    }
+}
+
+fn stream_to_entry(
+    stream: CollectedRawStream,
+    target_channel: &str,
+    roster: &Roster,
+) -> PreparedEntry {
     let host_member = (!stream.host_channel_id.is_empty())
         .then(|| roster.find(&stream.host_channel_id))
         .flatten();
@@ -283,26 +398,25 @@ fn stream_to_entry(stream: RawStream, target_channel: &str, roster: &Roster) -> 
     } else {
         host_member.map_or_default(|member| format!("{} 채널", member.display_name()))
     };
-    let tags_ko = auto_tags(
+    let audience = if is_members_only(
         stream.availability.as_deref(),
         stream.broadcast_type.as_deref(),
-    );
-    let mut row = Row::new(jst.date(), RowStatus::Planned, stream.title);
+    ) {
+        Audience::MembersOnly
+    } else {
+        Audience::Public
+    };
+    let mut row = Row::new(jst.date(), RowStatus::Planned, title.clone());
     row.start = format!("{:02}:{:02}", jst.hour(), jst.minute());
     "JST".clone_into(&mut row.tz);
     row.title_ko = title;
     row.with_ko = cast.with_ko;
     row.place_ko = place_ko;
-    row.tags_ko = tags_ko;
-    let host = if stream.host_channel_id.is_empty() {
-        HostKind::Unknown {
-            count_in_cast: true,
-        }
-    } else if host_member.is_some() {
-        HostKind::Roster(stream.host_channel_id)
-    } else {
-        HostKind::External(stream.host_channel_id)
-    };
+    if audience == Audience::MembersOnly {
+        row.badges = vec![MEMBERS_ONLY_BADGE.to_owned()];
+        row.tags_ko = vec![MEMBERS_ONLY_TAG_KO.to_owned()];
+    }
+    let host = classify_host(stream.host_channel_id, host_member);
     PreparedEntry {
         starts_at: stream.starts_at,
         scheduled_at: stream.scheduled_at,
@@ -312,8 +426,9 @@ fn stream_to_entry(stream: RawStream, target_channel: &str, roster: &Roster) -> 
         provider_rank: provider_rank(&stream.provider),
         participant_channels: cast.channels,
         external_guests: cast.external,
-        observed_at: stream.observed_at,
-        multi_pov: false,
+        external_guest_names: cast.external_names,
+        pov: Pov::Single,
+        audience,
         upgraded: false,
         row,
     }
@@ -394,7 +509,7 @@ fn absorb_pov(primary: &mut PreparedEntry, secondary: PreparedEntry, target_chan
         && !secondary_ch.is_empty()
         && primary_ch != secondary_ch
     {
-        primary.multi_pov = true;
+        primary.pov = Pov::Multi;
         primary.row.place_ko.clear();
     }
     if let HostKind::Unknown { count_in_cast } = &mut primary.host {
@@ -405,12 +520,16 @@ fn absorb_pov(primary: &mut PreparedEntry, secondary: PreparedEntry, target_chan
             primary.participant_channels.push(ch);
         }
     }
+    for name in secondary.external_guest_names {
+        let key = normalize_spaces(&name).to_lowercase();
+        if !key.is_empty() && primary.external_guests.insert(key) {
+            primary.external_guest_names.push(name);
+        }
+    }
     primary.external_guests.extend(secondary.external_guests);
     for guest in secondary.row.with_ko {
         push_unique_with_ko(&mut primary.row.with_ko, guest);
     }
-    merge_tags(&mut primary.row.tags_ko, &secondary.row.tags_ko);
-    primary.observed_at = primary.observed_at.max(secondary.observed_at);
 }
 
 fn within_guest_cast_limit(entry: &PreparedEntry) -> bool {
@@ -465,18 +584,25 @@ fn collapse_multi_pov(entries: Vec<PreparedEntry>, target_channel: &str) -> Vec<
 struct SeenGuests<'a> {
     channels: HashSet<&'a str>,
     external: HashSet<String>,
+    external_names: Vec<String>,
 }
 
 struct StreamCast {
     with_ko: Vec<String>,
     channels: Vec<String>,
     external: HashSet<String>,
+    external_names: Vec<String>,
 }
 
-fn stream_participants(stream: &RawStream, target_channel: &str, roster: &Roster) -> StreamCast {
+fn stream_participants(
+    stream: &CollectedRawStream,
+    target_channel: &str,
+    roster: &Roster,
+) -> StreamCast {
     let mut seen = SeenGuests {
         channels: HashSet::from([target_channel]),
         external: HashSet::new(),
+        external_names: Vec::new(),
     };
     let mut with_ko = Vec::new();
     let mut channels = vec![target_channel.to_owned()];
@@ -494,6 +620,7 @@ fn stream_participants(stream: &RawStream, target_channel: &str, roster: &Roster
         with_ko,
         channels,
         external: seen.external,
+        external_names: seen.external_names,
     }
 }
 
@@ -518,8 +645,11 @@ fn push_guest_name<'a>(
         }
     } else {
         let normalized = normalize_spaces(trimmed);
-        if seen.external.insert(normalized.to_lowercase()) && names.len() < MAX_WITH_ITEMS {
-            names.push(normalized);
+        if !normalized.is_empty() && seen.external.insert(normalized.to_lowercase()) {
+            if names.len() < MAX_WITH_ITEMS {
+                names.push(normalized.clone());
+            }
+            seen.external_names.push(normalized);
         }
     }
 }
@@ -567,14 +697,14 @@ fn host_match_tier(
             matched.then_some(1)
         }
         HostKind::Roster(host_id) => {
-            if entry.multi_pov {
+            if entry.pov == Pov::Multi {
                 return shared_cast.then_some(0);
             }
             let host_ok = rev.host.as_deref().is_none_or(|host| host == host_id);
             (host_ok && rev.cast_channels.contains(host_id)).then_some(0)
         }
         HostKind::External(_) => {
-            let matched = if entry.multi_pov {
+            let matched = if entry.pov == Pov::Multi {
                 shared_cast
             } else {
                 rev.host.is_none() && shared_cast
@@ -585,7 +715,11 @@ fn host_match_tier(
     }
 }
 
-fn cancels_only_venue(stream: &RawStream, rev: &ReverseCollab, target_channel: &str) -> bool {
+fn cancels_only_venue(
+    stream: &CollectedRawStream,
+    rev: &ReverseCollab,
+    target_channel: &str,
+) -> bool {
     let host = stream.host_channel_id.as_str();
     let only_venue = match rev.host.as_deref() {
         Some(venue) => venue == host,
@@ -607,7 +741,7 @@ fn cancels_only_venue(stream: &RawStream, rev: &ReverseCollab, target_channel: &
 fn merge_reverse_collabs(
     entries: &mut Vec<PreparedEntry>,
     reverse_collabs: Vec<ReverseCollab>,
-    cancelled: &[RawStream],
+    cancelled: &[CollectedRawStream],
     target_channel: &str,
 ) {
     let mut unmatched = Vec::new();
@@ -634,36 +768,52 @@ fn merge_reverse_collabs(
     entries.retain(|entry| entry.host.is_target(target_channel) || within_guest_cast_limit(entry));
 }
 
-fn upgrade_with_reverse(entry: &mut PreparedEntry, rev: ReverseCollab, target_channel: &str) {
-    entry.upgraded = true;
+fn merge_reverse_cast(entry: &mut PreparedEntry, rev: &mut ReverseCollab) {
     if let HostKind::Unknown { count_in_cast } = &mut entry.host {
         *count_in_cast &= rev.host.is_none();
     }
-    for ch in rev.cast_channels {
+    for ch in rev.cast_channels.drain(..) {
         if !entry.participant_channels.contains(&ch) {
             entry.participant_channels.push(ch);
         }
     }
-    entry.external_guests.extend(rev.external_guests);
+    entry.external_guests.extend(rev.external_guests.drain());
+}
+
+fn apply_reverse_place(entry: &mut PreparedEntry, place_ko: String, target_channel: &str) {
+    if entry.host.is_target(target_channel) || entry.pov == Pov::Multi {
+        entry.row.place_ko.clear();
+    } else if entry.row.place_ko.is_empty() && !place_ko.is_empty() {
+        entry.row.place_ko = place_ko;
+    }
+}
+
+fn upgrade_with_reverse(entry: &mut PreparedEntry, mut rev: ReverseCollab, target_channel: &str) {
+    entry.upgraded = true;
+    merge_reverse_cast(entry, &mut rev);
+    entry.row.source_text = rev.source_text;
+    entry.row.badges = if entry.audience == Audience::MembersOnly {
+        vec![MEMBERS_ONLY_BADGE.to_owned()]
+    } else {
+        Vec::new()
+    };
     entry.row.title_ko = rev.korean.title_ko;
     let mut with_ko = rev.korean.with_ko;
     for existing in &entry.row.with_ko {
         push_unique_with_ko(&mut with_ko, existing.clone());
     }
     entry.row.with_ko = with_ko;
-    if entry.host.is_target(target_channel) || entry.multi_pov {
-        entry.row.place_ko.clear();
-    } else if entry.row.place_ko.is_empty() && !rev.korean.place_ko.is_empty() {
-        entry.row.place_ko = rev.korean.place_ko;
-    }
+    apply_reverse_place(entry, rev.korean.place_ko, target_channel);
     let mut tags_ko = rev.korean.tags_ko;
-    merge_tags(&mut tags_ko, &entry.row.tags_ko);
+    if entry.audience == Audience::MembersOnly {
+        merge_tags(&mut tags_ko, &[MEMBERS_ONLY_TAG_KO.to_owned()]);
+    }
     entry.row.tags_ko = tags_ko;
-    entry.observed_at = entry.observed_at.max(Some(rev.updated_at));
+    entry.row.note_ko = rev.korean.note_ko;
 }
 
 fn reverse_to_entry(rev: ReverseCollab) -> PreparedEntry {
-    let mut row = Row::new(rev.day, RowStatus::Planned, rev.korean.title_ko.clone());
+    let mut row = Row::new(rev.day, RowStatus::Planned, rev.source_text);
     row.start = rev.start;
     row.end = rev.end;
     "JST".clone_into(&mut row.tz);
@@ -671,6 +821,7 @@ fn reverse_to_entry(rev: ReverseCollab) -> PreparedEntry {
     row.with_ko = rev.korean.with_ko;
     row.place_ko = rev.korean.place_ko;
     row.tags_ko = rev.korean.tags_ko;
+    row.note_ko = rev.korean.note_ko;
     let host = match rev.host {
         Some(id) => HostKind::Roster(id),
         None => HostKind::Unknown {
@@ -686,8 +837,9 @@ fn reverse_to_entry(rev: ReverseCollab) -> PreparedEntry {
         provider_rank: 0,
         participant_channels: rev.cast_channels,
         external_guests: rev.external_guests,
-        observed_at: Some(rev.updated_at),
-        multi_pov: false,
+        external_guest_names: Vec::new(),
+        pov: Pov::Single,
+        audience: Audience::Public,
         upgraded: true,
         row,
     }

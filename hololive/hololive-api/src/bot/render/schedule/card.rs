@@ -3,8 +3,7 @@ use hololive_render::schedulecard::{Card, Item, Status};
 use hololive_shared::member::Member;
 use time::Duration;
 
-use crate::bot::collectedschedule::CollectedSchedule;
-use crate::scheduleposter::{ChangeKind, PublishedSchedule, Row, RowStatus, Slot};
+use crate::scheduleposter::{ChangeKind, PublishedSchedule, RowStatus, Slot};
 
 const fn status(row: RowStatus) -> Status {
     match row {
@@ -50,39 +49,6 @@ fn item(slot: &Slot, highlight: &[i64]) -> Item {
     item
 }
 
-fn collected_item(row: &Row) -> Item {
-    let mut item = Item::new(row.day, status(row.status));
-    item.start.clone_from(&row.start);
-    item.end.clone_from(&row.end);
-    item.title.clone_from(&row.title_ko);
-    item.with.clone_from(&row.with_ko);
-    item.place.clone_from(&row.place_ko);
-    item.tags.clone_from(&row.tags_ko);
-    item.note.clone_from(&row.note_ko);
-    item
-}
-
-pub(in crate::bot::render) struct CollectedCardInput<'a> {
-    pub(in crate::bot::render) member: &'a Member,
-    pub(in crate::bot::render) schedule: &'a CollectedSchedule,
-    pub(in crate::bot::render) photo: Option<&'a Photo>,
-}
-
-pub(in crate::bot::render) fn collected_card(input: &CollectedCardInput<'_>) -> Card {
-    let schedule = input.schedule;
-    Card {
-        channel_id: input.member.channel_id.clone(),
-        member_name: input.member.display_name().to_owned(),
-        week_start: schedule.week.start(),
-        week_end: schedule.week.end(),
-        extracted_at: schedule.collected_at,
-        items: schedule.rows.iter().map(collected_item).collect(),
-        photo: input.photo.cloned(),
-        variant: None,
-        provisional: true,
-    }
-}
-
 pub(in crate::bot::render) struct CardInput<'a> {
     pub(in crate::bot::render) member: &'a Member,
     pub(in crate::bot::render) schedule: &'a PublishedSchedule,
@@ -106,6 +72,6 @@ pub(in crate::bot::render) fn card(input: &CardInput<'_>) -> Card {
             .collect(),
         photo: input.photo.cloned(),
         variant: None,
-        provisional: false,
+        provisional: schedule.provisional,
     }
 }

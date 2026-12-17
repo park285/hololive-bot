@@ -5,6 +5,7 @@ use hololive_shared::member::Roster;
 use time::{Date, Duration, OffsetDateTime};
 
 use super::dedup::{MAX_GUEST_CAST, SAME_SLOT_WINDOW};
+use super::title::{MAX_TITLE_CHARS, normalize_spaces, truncate_chars};
 use crate::scheduleposter::{
     Korean, Participants, PublishedSchedule, Row, RowStatus, WEEKLY_POST_MIN, Week, apply_changes,
     normalize_day_time,
@@ -21,6 +22,7 @@ pub(super) struct ReverseCollab {
     pub(super) host: Option<String>,
     pub(super) cast_channels: Vec<String>,
     pub(super) external_guests: HashSet<String>,
+    pub(super) source_text: String,
     pub(super) korean: Korean,
     pub(super) updated_at: OffsetDateTime,
 }
@@ -136,6 +138,18 @@ fn normalized_end(row: &Row, normalized_day: Date) -> String {
     }
 }
 
+fn reverse_source_text(row: &Row, title_ko: &str) -> String {
+    let normalized = normalize_spaces(&row.source_text);
+    if !normalized.is_empty() {
+        return truncate_chars(&normalized, MAX_TITLE_CHARS);
+    }
+    let fallback = normalize_spaces(title_ko);
+    if !fallback.is_empty() {
+        return truncate_chars(&fallback, MAX_TITLE_CHARS);
+    }
+    "コラボ".to_owned()
+}
+
 fn reverse_collab_from_row(
     target_channel: &str,
     week: Week,
@@ -162,6 +176,8 @@ fn reverse_collab_from_row(
     }
     let mut cast_channels: Vec<String> = cast.channels.iter().map(|id| (*id).to_owned()).collect();
     cast_channels.sort_unstable();
+    let korean = cast.for_channel(target_channel, row);
+    let source_text = reverse_source_text(row, &korean.title_ko);
     Some(ReverseCollab {
         starts_at,
         day,
@@ -170,7 +186,8 @@ fn reverse_collab_from_row(
         host: cast.host.map(str::to_owned),
         cast_channels,
         external_guests,
-        korean: cast.for_channel(target_channel, row),
+        source_text,
+        korean,
         updated_at,
     })
 }

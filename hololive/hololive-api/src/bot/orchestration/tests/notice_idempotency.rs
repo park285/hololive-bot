@@ -253,6 +253,7 @@ fn fixture_member_and_card() -> (Member, PublishedSchedule) {
         posted_at: now,
         rows_day_shift: 0,
         rows_pending: false,
+        provisional: false,
         rows: vec![row],
         changes: Vec::new(),
     };

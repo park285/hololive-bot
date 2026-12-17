@@ -7,6 +7,8 @@
 ## 미출시
 
 - 일정표와 달력의 그림자 블러에서 가운데의 반복 열도 행처럼 계산에서 빼고, 누적합을 16비트로 줄였습니다. ARM에서 47개 사례를 돌려 가며 렌더한 시간이 3.99초에서 3.76초로 줄었고 출력 픽셀은 같습니다.
+- 수집 일정을 별도 읽기 전용 `bot/collectedschedule` 계층 대신 `schedule_posters`(`source='collected'`, epoch 4 migration 022)와 `schedule_poster_rows`로 통합했습니다. `schedule-poster-collected` 백그라운드 루프가 지정 5멤버(아소비대 4명·코요리)의 수집 방송을 공식 포스터와 같은 번역 파이프라인(`rows.translate`, 이름표, `glossary`, `week_terms`, `translation_memo`, `RowChecker`)으로 증분 번역해 저장하고, 공식 포스터 행 추출 시 자동 만료합니다. 변경 감지·알림·타 멤버 역참조·`week_terms`에서는 격리되며, `!스케쥴` 조회·렌더링·캐시·사전 렌더링은 `PublishedSchedule` 단일 경로를 공유합니다.
+
 
 ## r1.2.82 - 2026-12-17
 

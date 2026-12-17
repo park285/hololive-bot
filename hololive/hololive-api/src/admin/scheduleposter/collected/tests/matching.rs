@@ -1,20 +1,18 @@
-use std::sync::Arc;
-
 use hololive_dbtest::TestDatabase;
 use hololive_shared::postgres::Querier;
 use time::OffsetDateTime;
 use time::macros::{date, datetime};
 
+use super::super::dedup::{BuildContext, build_collected_entries};
+use super::super::reverse::collect_reverse_collabs;
+use super::super::{jst_week_window, week_bounds};
 use super::{
-    FRIEND_CH, ROLE, TARGET_CH, THIRD_CH, base_stream, confirm_friend_poster_row, planned_row,
-    sample_roster,
+    FRIEND_CH, ROLE, TARGET_CH, THIRD_CH, base_stream, confirm_friend_poster_row,
+    official_schedule, planned_row, sample_roster,
 };
-use crate::bot::collectedschedule::dedup::{BuildContext, build_schedule_rows};
-use crate::bot::collectedschedule::query::{RawStream, StreamStatus};
-use crate::bot::collectedschedule::reverse::collect_reverse_collabs;
-use crate::bot::collectedschedule::{CollectedRequest, CollectedSchedule, Reader, week_bounds};
-use crate::officialidentity::Directory;
-use crate::scheduleposter::{OFFICIAL_POST_HEAD, PublishedSchedule, Row, Store, Week};
+use crate::scheduleposter::{
+    CollectedRawStream, OFFICIAL_POST_HEAD, PublishedSchedule, Row, Store, StreamStatus, Week,
+};
 
 const EVENING: OffsetDateTime = datetime!(2026-12-17 12:00 UTC);
 
@@ -23,17 +21,10 @@ fn week() -> Week {
 }
 
 fn poster(owner: &str, poster_id: i64, row: Row) -> (String, PublishedSchedule) {
-    let schedule = PublishedSchedule {
-        poster_id,
-        week: week(),
-        extracted_at: datetime!(2026-12-15 01:00 UTC),
-        posted_at: datetime!(2026-12-15 00:00 UTC),
-        rows_pending: false,
-        rows_day_shift: 0,
-        rows: vec![row],
-        changes: Vec::new(),
-    };
-    (owner.to_owned(), schedule)
+    (
+        owner.to_owned(),
+        official_schedule(poster_id, week(), vec![row], Vec::new()),
+    )
 }
 
 fn evening_row(title: &str, with: &[&str], place: &str) -> Row {
@@ -42,20 +33,20 @@ fn evening_row(title: &str, with: &[&str], place: &str) -> Row {
     row
 }
 
-fn collab(id: &str, host: &str, cast: &[&str]) -> RawStream {
+fn collab(id: &str, host: &str, cast: &[&str]) -> CollectedRawStream {
     let mut stream = base_stream(id, host, "コラボ配信", EVENING);
     stream.collabo_talent_names = cast.iter().map(|name| (*name).to_owned()).collect();
     stream
 }
 
-fn cancelled(mut stream: RawStream) -> RawStream {
+fn cancelled(mut stream: CollectedRawStream) -> CollectedRawStream {
     stream.status = StreamStatus::Ended;
     stream.end_reason = Some("CANCELLED_BEFORE_LIVE".to_owned());
     stream
 }
 
 fn summary(
-    streams: Vec<RawStream>,
+    streams: Vec<CollectedRawStream>,
     others: &[(String, PublishedSchedule)],
 ) -> Vec<(String, String, String)> {
     let roster = sample_roster();
@@ -75,10 +66,9 @@ fn summary(
             stream
         })
         .collect();
-    build_schedule_rows(&ctx, live, reverse)
-        .0
+    build_collected_entries(&ctx, live, reverse)
         .into_iter()
-        .map(|row| (row.start, row.title_ko, row.place_ko))
+        .map(|entry| (entry.row.start, entry.row.title_ko, entry.row.place_ko))
         .collect()
 }
 
@@ -180,11 +170,7 @@ async fn seed_moved_collab(db: &TestDatabase) {
     let admin = db.pool().acquire().await.expect("admin");
     admin
         .batch_execute(&format!(
-            "INSERT INTO members(id,slug,channel_id,english_name,japanese_name,short_korean_name,org,sync_source) VALUES
-             (980901,'sopia','{TARGET_CH}','Sorashina Sopia','空科そぴあ','소피아','Hololive','manual'),
-             (980902,'tsuzuri','{FRIEND_CH}','Tsuzuri','綴理','츠즈리','Hololive','manual'),
-             (980903,'kyoko','{THIRD_CH}','Kyoko','京子','쿄코','Hololive','manual');
-             INSERT INTO youtube_live_sessions(video_id,channel_id,status,title,scheduled_start_time,topic_id,is_premiere,lifecycle_origin,schedule_observed_at) VALUES
+            "INSERT INTO youtube_live_sessions(video_id,channel_id,status,title,scheduled_start_time,topic_id,is_premiere,lifecycle_origin,schedule_observed_at) VALUES
              ('movedcollab','{THIRD_CH}','UPCOMING','Moved Collab','2026-12-17 13:00:00+00','',false,'observed','2026-12-16 01:00:00+00');
              INSERT INTO youtube_schedule_items(group_key,provider,external_id,video_id,channel_id,title,scheduled_at,is_live,collabo_talent_names,updated_at) VALUES
              ('g','hololive_official','movedcollab','movedcollab','','Moved Collab','2026-12-17 13:00:00+00',false,ARRAY['空科そぴあ','綴理'],'2026-12-16 02:00:00+00');"
@@ -211,24 +197,11 @@ async fn seed_official_correction(db: &TestDatabase, poster_id: i64) {
         .expect("seed official correction");
 }
 
-async fn collected(reader: &Reader) -> CollectedSchedule {
-    reader
-        .collected_member_week(&CollectedRequest {
-            channel_id: TARGET_CH.to_owned(),
-            on: date!(2026 - 12 - 16),
-            now: datetime!(2026-12-16 09:00 UTC),
-        })
-        .await
-        .expect("collected query")
-        .expect("collected schedule")
-}
-
 #[tokio::test]
-async fn reader_follows_corrections_on_friend_posters_without_their_added_slots() {
+async fn collected_build_follows_corrections_on_friend_posters_without_added_slots() {
     let db = TestDatabase::new().await;
     seed_moved_collab(&db).await;
-    let pool = db.open_role_pool(ROLE).await;
-    let store = Store::new(pool.clone());
+    let store = Store::new(db.open_role_pool(ROLE).await);
     let mut planned = planned_row(
         date!(2026 - 12 - 17),
         "20:00",
@@ -240,37 +213,37 @@ async fn reader_follows_corrections_on_friend_posters_without_their_added_slots(
     confirm_friend_poster_row(&store, meta, planned).await;
     seed_official_correction(&db, 7901).await;
 
-    let reader = Reader::new(pool.clone(), Arc::new(Directory::new(pool)), store);
-    let schedule = collected(&reader).await;
-    let rows: Vec<_> = schedule
-        .rows
-        .iter()
-        .map(|row| (row.day, row.start.as_str(), row.title_ko.as_str()))
-        .collect();
-    assert_eq!(rows, [(date!(2026 - 12 - 17), "22:00", "3인 합방")]);
-}
-
-#[tokio::test]
-async fn collected_at_stays_put_across_polls_within_ten_minutes() {
-    let db = TestDatabase::new().await;
-    seed_moved_collab(&db).await;
-    let pool = db.open_role_pool(ROLE).await;
-    let store = Store::new(pool.clone());
-    let reader = Reader::new(pool.clone(), Arc::new(Directory::new(pool)), store);
-    let poll_at = async |at: &str| {
-        let admin = db.pool().acquire().await.expect("admin");
-        admin
-            .batch_execute(&format!(
-                "UPDATE youtube_schedule_items SET updated_at = '{at}'"
-            ))
-            .await
-            .expect("poll");
-        collected(&reader).await
+    let batch = store
+        .collected_streams_for_channels(&[TARGET_CH], jst_week_window(week()))
+        .await
+        .expect("streams");
+    let mut raw = batch
+        .member_streams
+        .get(TARGET_CH)
+        .cloned()
+        .unwrap_or_default();
+    raw.extend(batch.guest_streams);
+    let others = store
+        .other_published_schedules(TARGET_CH, week())
+        .await
+        .expect("others");
+    let roster = sample_roster();
+    let reverse = collect_reverse_collabs(TARGET_CH, week(), &roster, &others);
+    let ctx = BuildContext {
+        target_channel: TARGET_CH,
+        now: datetime!(2026-12-16 09:00 UTC),
+        roster: &roster,
     };
-
-    let first = poll_at("2026-12-16 02:01:00+00").await;
-    assert_eq!(first.collected_at, datetime!(2026-12-16 02:00 UTC));
-    assert_eq!(poll_at("2026-12-16 02:09:59+00").await, first);
-    let next = poll_at("2026-12-16 02:10:00+00").await;
-    assert_eq!(next.collected_at, datetime!(2026-12-16 02:10 UTC));
+    let rows: Vec<_> = build_collected_entries(&ctx, raw, reverse)
+        .into_iter()
+        .map(|entry| (entry.row.day, entry.row.start, entry.row.title_ko))
+        .collect();
+    assert_eq!(
+        rows,
+        [(
+            date!(2026 - 12 - 17),
+            "22:00".to_owned(),
+            "3인 합방".to_owned()
+        )]
+    );
 }

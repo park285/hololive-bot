@@ -126,6 +126,10 @@ fn rows_are_copied_into_the_card() {
         (november(9), november(15))
     );
     assert_eq!(card.extracted_at, schedule.extracted_at);
+    assert!(!card.provisional);
+    let mut provisional_schedule = card_schedule(1);
+    provisional_schedule.provisional = true;
+    assert!(plain(&provisional_schedule).provisional);
     let mut first = item(9, "21:00", Status::Planned, "잡담");
     LATE23.clone_into(&mut first.end);
     first.with = vec!["미코".to_owned()];

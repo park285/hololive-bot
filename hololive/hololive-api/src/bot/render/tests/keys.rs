@@ -4,11 +4,9 @@ use hololive_shared::member::{CalendarEntry, Member};
 use hololive_shared::sha256::sha256;
 
 use super::support::{card_schedule, entry, member, schedule_member};
-use crate::bot::collectedschedule::CollectedSchedule;
 use crate::bot::render::calendar::{CalendarKey, CalendarMonth, hash_entries, unique_photo_urls};
 use crate::bot::render::photos::thumbnail_url;
 use crate::bot::render::schedule::ScheduleKey;
-use crate::scheduleposter::{Row, RowStatus, Week};
 
 const fn month(year: i32, month: u8) -> CalendarMonth {
     CalendarMonth { year, month }
@@ -159,17 +157,18 @@ fn unique_photo_urls_skip_blanks_and_duplicates_and_report_truncation() {
 }
 
 fn sample_confirmed_key() -> ScheduleKey {
-    ScheduleKey::Confirmed(crate::bot::render::schedule::ConfirmedKey {
+    ScheduleKey {
         poster_id: 42,
         extracted_at_ns: 1_700_000_000_123_456_789,
         changed_at_ns: 5,
         edited_at_ns: -7,
         changes: 2,
+        provisional: false,
         variant: "kyoko-night".to_owned(),
         member_name: "페코 \"q\"\n\t\u{1}\u{7f}\u{85}é".to_owned(),
         photo: "https://yt3.ggpht.com/a=s88".to_owned(),
         highlight: String::new(),
-    })
+    }
 }
 
 #[test]
@@ -182,65 +181,38 @@ fn schedule_key_text_quotes_free_text_fields() {
     let (shared, hash) = key.shared();
     assert_eq!(shared, "bot:schedule:card:v9:42:kyoko-night");
     assert_eq!(hash, sha256(key.text().as_bytes()));
-    assert_eq!(
-        key.confirmed_content_version(),
-        Some(1_700_000_000_123_456_789)
-    );
+    assert_eq!(key.content_version(), 1_700_000_000_123_456_789);
 }
 
 #[test]
 fn schedule_key_fields_cannot_bleed_into_each_other() {
     let split = |variant: &str, name: &str| {
-        let ScheduleKey::Confirmed(mut inner) = sample_confirmed_key() else {
-            panic!("expected confirmed key");
-        };
-        variant.clone_into(&mut inner.variant);
-        name.clone_into(&mut inner.member_name);
-        ScheduleKey::Confirmed(inner)
+        let mut key = sample_confirmed_key();
+        variant.clone_into(&mut key.variant);
+        name.clone_into(&mut key.member_name);
+        key
     };
     assert_ne!(split("a\":\"b", "c").text(), split("a", "b\":\"c").text());
 }
 
 #[test]
-fn collected_schedule_keys_isolate_namespace_and_track_rows() {
-    let monday = time::macros::date!(2026 - 11 - 09);
-    let sunday = time::macros::date!(2026 - 11 - 15);
-    let mut row = Row::new(monday, RowStatus::Planned, "src");
-    row.start = "20:00".to_owned();
-    row.title_ko = "잡담".to_owned();
-    let base_sched = CollectedSchedule {
-        channel_id: "UC-sopia".to_owned(),
-        week: Week::new(monday, sunday).expect("week"),
-        collected_at: time::macros::datetime!(2026-11-10 03:00 UTC),
-        rows: vec![row],
-    };
+fn provisional_schedule_keys_preserve_card_namespace_and_distinguish_text() {
     let member = schedule_member();
-    let base = ScheduleKey::collected(&member, &base_sched, "pastel-orbit");
-    let (shared, hash) = base.shared();
+    let official_sched = card_schedule(1);
+    let mut provisional_sched = card_schedule(1);
+    provisional_sched.provisional = true;
+    let official = ScheduleKey::new(&member, &official_sched, "pastel-orbit");
+    let provisional = ScheduleKey::new(&member, &provisional_sched, "pastel-orbit");
+    assert_eq!(official.shared().0, provisional.shared().0);
     assert_eq!(
-        (
-            shared.as_str(),
-            hash,
-            base.text().starts_with("collected:"),
-            base.confirmed_content_version(),
-        ),
-        (
-            "bot:schedule:collected:v1:UC-sopia:2026-11-09:pastel-orbit",
-            sha256(base.text().as_bytes()),
-            true,
-            None,
-        )
+        provisional.shared().0,
+        "bot:schedule:card:v9:1:pastel-orbit"
     );
-
-    let mut changed = base_sched;
-    changed.rows[0].title_ko = "게임".to_owned();
-    let changed_key = ScheduleKey::collected(&member, &changed, "pastel-orbit");
-    assert_ne!(changed_key.text(), base.text());
-    assert_ne!(changed_key.shared().1, hash);
-
-    let confirmed = ScheduleKey::new(&member, &card_schedule(1), "pastel-orbit");
-    assert_ne!(confirmed.shared().0, shared);
-    assert_ne!(confirmed.text(), base.text());
+    assert_eq!(
+        provisional.text(),
+        format!("{}:provisional", official.text())
+    );
+    assert_ne!(official.shared().1, provisional.shared().1);
 }
 
 #[test]

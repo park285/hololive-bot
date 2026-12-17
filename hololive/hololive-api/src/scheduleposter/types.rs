@@ -421,6 +421,7 @@ pub struct PublishedSchedule {
     pub posted_at: OffsetDateTime,
     pub rows_pending: bool,
     pub rows_day_shift: i32,
+    pub provisional: bool,
     pub rows: Vec<Row>,
     pub changes: Vec<Change>,
 }

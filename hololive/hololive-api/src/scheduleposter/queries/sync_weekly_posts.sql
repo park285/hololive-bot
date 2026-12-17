@@ -1,7 +1,7 @@
 WITH poster AS (
     SELECT id, channel_id, posted_at, week_start, week_end
     FROM schedule_posters
-    WHERE id = $1 AND review_status = 'confirmed' AND rows_extracted_at = $2 AND rows_status <> 'pending'
+    WHERE id = $1 AND source <> 'collected' AND review_status = 'confirmed' AND rows_extracted_at = $2 AND rows_status <> 'pending'
       AND posted_at < $5 AND ($5::timestamptz AT TIME ZONE 'Asia/Tokyo')::date BETWEEN week_start AND week_end
 ), incoming AS (
     SELECT d.post_id, d.body, p.channel_id

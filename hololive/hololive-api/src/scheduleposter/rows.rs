@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use hololive_shared::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
 use serde::Serialize;
-use time::{Date, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime};
 
 use super::apply::{
     MAX_ROW_LIST_ITEMS, MAX_ROW_TEXT_CHARS, MAX_ROW_TZ_CHARS, storable, valid_clock,
@@ -12,9 +12,10 @@ use super::pg::Columns;
 use super::posts::{published_changes, published_changes_batch};
 use super::review::delete_rows;
 use super::sql::{
-    INSERT_ROWS, NOTICE_ROWS, OTHER_PUBLISHED_SCHEDULES, PENDING_ROWS, POSTER_ROWS,
-    POSTER_SCHEDULE, PUBLISHED_POSTER, PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS,
-    RECORD_ROWS_FAILURE, WEEK_TERMS, WEEKLY_SOURCES,
+    EXPIRE_COLLECTED_FOR_WEEK, INSERT_ROWS, LOCK_CHANNEL_NAME, NOTICE_ROWS,
+    OTHER_PUBLISHED_SCHEDULES, PENDING_ROWS, POSTER_ROWS, POSTER_SCHEDULE, PUBLISHED_POSTER,
+    PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS, RECORD_ROWS_FAILURE, WEEK_TERMS,
+    WEEKLY_SOURCES,
 };
 use super::types::{
     CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule, PublishedSchedule,
@@ -209,7 +210,7 @@ fn latest_edit(extracted_at: OffsetDateTime, rows: &[Row], changes: &[Change]) -
     edits.chain(changes).fold(extracted_at, OffsetDateTime::max)
 }
 
-fn list(columns: &Columns<'_>, index: usize) -> Result<Vec<String>, Error> {
+pub(super) fn list(columns: &Columns<'_>, index: usize) -> Result<Vec<String>, Error> {
     Ok(columns
         .get::<Option<Vec<String>>>(index)?
         .unwrap_or_default())
@@ -226,7 +227,7 @@ pub(super) fn week(start: Option<Date>, end: Option<Date>) -> Result<Option<Week
     }
 }
 
-fn card_row(c: &Columns<'_>, offset: usize) -> Result<Row, Error> {
+pub(super) fn card_row(c: &Columns<'_>, offset: usize) -> Result<Row, Error> {
     let mut row = Row::new(
         c.get(offset + 1)?,
         status(c, offset + 6)?,
@@ -264,6 +265,7 @@ fn schedule_header(row: &PgRow) -> Result<PublishedSchedule, Error> {
         posted_at: c.get(4)?,
         rows_pending: c.get(5)?,
         rows_day_shift: c.small(6)?,
+        provisional: c.get(7)?,
         rows: Vec::new(),
         changes: Vec::new(),
     })
@@ -271,9 +273,9 @@ fn schedule_header(row: &PgRow) -> Result<PublishedSchedule, Error> {
 
 fn card_item(row: &PgRow) -> Result<Row, Error> {
     let c = Columns::new(row, "load rows");
-    let mut item = card_row(&c, 7)?;
-    item.edited_at = c.get(21)?;
-    item.doubt_ko = c.get(22)?;
+    let mut item = card_row(&c, 8)?;
+    item.edited_at = c.get(22)?;
+    item.doubt_ko = c.get(23)?;
     Ok(item)
 }
 
@@ -304,7 +306,7 @@ async fn schedules(
     let mut schedules: Vec<Option<PublishedSchedule>> = vec![None; channels.len()];
     for row in &rows {
         let position =
-            Columns::new(row, "load published schedules").position(23, channels.len())?;
+            Columns::new(row, "load published schedules").position(24, channels.len())?;
         let slot = &mut schedules[position];
         let schedule = match slot {
             Some(schedule) => schedule,
@@ -342,7 +344,7 @@ async fn other_schedules(
     for row in &rows {
         let c = Columns::new(row, ACTION);
         let poster_id: i64 = c.get(0)?;
-        let channel: String = c.get(23)?;
+        let channel: String = c.get(24)?;
         let item = card_item(row)?;
         if let Some((_, schedule)) = schedules.last_mut()
             && schedule.poster_id == poster_id
@@ -372,6 +374,9 @@ async fn record_rows(
     day_shift: i16,
 ) -> Result<bool, Error> {
     const ACTION: &str = "mark rows extracted";
+    tx.execute(&LOCK_CHANNEL_NAME, &[&item.channel_id])
+        .await
+        .map_err(db("lock schedule poster channel"))?;
     let marked = tx
         .query_opt(&RECORD_ROWS, &[&item.id, &item.rows_revision, &day_shift])
         .await
@@ -384,6 +389,14 @@ async fn record_rows(
     tx.execute(&INSERT_ROWS, &[&item.id, &Json(payload)])
         .await
         .map_err(db("insert rows"))?;
+    let shift = Duration::days(i64::from(day_shift));
+    let (start, end) = (item.week.start() + shift, item.week.end() + shift);
+    tx.execute(
+        &EXPIRE_COLLECTED_FOR_WEEK,
+        &[&item.channel_id, &start, &end],
+    )
+    .await
+    .map_err(db("expire collected schedule poster"))?;
     if first_rows {
         insert_notice(tx, NoticeKind::Published, item.id, None).await?;
     }
@@ -414,12 +427,20 @@ impl Store {
     }
 
     pub async fn week_terms(&self, item: &PendingRows) -> Result<Vec<Term>, Error> {
+        self.week_terms_for(item.id, item.week).await
+    }
+
+    pub(crate) async fn week_terms_for(
+        &self,
+        poster_id: i64,
+        week: Week,
+    ) -> Result<Vec<Term>, Error> {
         const ACTION: &str = "list schedule poster week terms";
-        let (start, end) = (item.week.start(), item.week.end());
+        let (start, end) = (week.start(), week.end());
         let rows = self
             .lease()
             .await?
-            .query(&WEEK_TERMS, &[&item.id, &start, &end])
+            .query(&WEEK_TERMS, &[&poster_id, &start, &end])
             .await
             .map_err(db(ACTION))?;
         rows.iter()

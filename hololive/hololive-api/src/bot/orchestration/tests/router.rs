@@ -44,7 +44,6 @@ fn stub_handlers() -> CommandHandlers<StubRuntime> {
             thumbnails: stub.clone(),
             help_images: stub.clone(),
             schedule_posters: stub.clone(),
-            collected_schedules: stub.clone(),
             schedule_cards: stub.clone(),
             celebrations: stub.clone(),
             calendar_cards: stub.clone(),

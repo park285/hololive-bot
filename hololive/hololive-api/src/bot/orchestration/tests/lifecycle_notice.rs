@@ -436,6 +436,7 @@ fn sample_changed_notice() -> (Notice, Member, PublishedSchedule) {
         posted_at: now,
         rows_day_shift: 0,
         rows_pending: false,
+        provisional: false,
         rows: vec![row],
         changes: Vec::new(),
     };

@@ -2,7 +2,7 @@ WITH target AS (
     SELECT d.post_id, d.channel_id, d.status, p.review_status
     FROM schedule_posters p
     JOIN schedule_poster_posts d ON d.channel_id = p.channel_id
-    WHERE p.id = $1 AND d.post_id = $2
+    WHERE p.id = $1 AND p.source <> 'collected' AND d.post_id = $2
       AND /* fragment:post_window */
 
     FOR UPDATE OF d

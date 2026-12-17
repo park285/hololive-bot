@@ -3,8 +3,9 @@ use std::cmp::Reverse;
 use hololive_shared::member::{Member, Roster};
 use icu_normalizer::ComposingNormalizerBorrowed;
 
-const MAX_TITLE_CHARS: usize = 1000;
-const MAX_AUTO_TAGS: usize = 3;
+pub(super) const MAX_TITLE_CHARS: usize = 1000;
+pub(super) const MEMBERS_ONLY_BADGE: &str = "メン限";
+pub(super) const MEMBERS_ONLY_TAG_KO: &str = "멤버십 한정";
 
 const SIGNATURE_MARKERS: &[&str] = &[
     "hololive",
@@ -44,7 +45,17 @@ const SIGNATURE_AFFIXES: &[&str] = &[
 
 pub(super) fn normalize_spaces(text: &str) -> String {
     let normalized = ComposingNormalizerBorrowed::new_nfkc().normalize(text);
-    normalized.split_whitespace().collect::<Vec<_>>().join(" ")
+    let cleaned: String = normalized
+        .chars()
+        .map(|c| {
+            if c.is_control() || c == '\u{2028}' || c == '\u{2029}' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub(super) fn clean_title(raw: &str, host: Option<&Member>, roster: &Roster) -> String {
@@ -69,6 +80,10 @@ pub(super) fn clean_title(raw: &str, host: Option<&Member>, roster: &Roster) -> 
         current
     };
     truncate_chars(cleaned, MAX_TITLE_CHARS)
+}
+
+pub(super) fn is_members_only(availability: Option<&str>, broadcast_type: Option<&str>) -> bool {
+    availability == Some("MEMBERS_ONLY") || broadcast_type == Some("membership")
 }
 
 struct Signature<'a> {
@@ -188,30 +203,9 @@ fn trim_trailing_separators(text: &str) -> &str {
     })
 }
 
-fn truncate_chars(text: &str, max_chars: usize) -> String {
+pub(super) fn truncate_chars(text: &str, max_chars: usize) -> String {
     match text.char_indices().nth(max_chars) {
         Some((idx, _)) => text[..idx].to_owned(),
         None => text.to_owned(),
     }
-}
-
-pub(super) fn auto_tags(availability: Option<&str>, broadcast_type: Option<&str>) -> Vec<String> {
-    let mut tags = Vec::new();
-    if availability == Some("MEMBERS_ONLY") || broadcast_type == Some("membership") {
-        tags.push("멤버십".to_owned());
-    }
-    let genre = match broadcast_type {
-        Some("watchalong") => Some("동시시청"),
-        Some("singing") => Some("노래"),
-        Some("asmr") => Some("ASMR"),
-        Some("event") => Some("이벤트"),
-        _ => None,
-    };
-    if let Some(label) = genre
-        && !tags.iter().any(|existing| existing == label)
-        && tags.len() < MAX_AUTO_TAGS
-    {
-        tags.push(label.to_owned());
-    }
-    tags
 }
