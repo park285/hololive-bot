@@ -25,6 +25,12 @@ pub enum Theme {
     MelaAquaMatsuri,
     MelaHikeshiNight,
     MelaDualToneShrine,
+    Koyori,
+    KoyoriAsakoyoMorning,
+    KoyoriEditorialPink,
+    KoyoriDreamSpark,
+    KoyoriLabcoatEditorial,
+    KoyoriLabChalkboard,
 }
 
 pub const ORIGINAL_VARIANT: &str = "original";
@@ -65,6 +71,16 @@ fn poster(channel_id: &str) -> Option<Poster> {
                 ("aqua-matsuri", Theme::MelaAquaMatsuri),
                 ("hikeshi-night", Theme::MelaHikeshiNight),
                 ("dual-tone-shrine", Theme::MelaDualToneShrine),
+            ],
+        },
+        super::koyori::CHANNEL_ID => Poster {
+            original: Theme::Koyori,
+            variants: &[
+                ("asakoyo-morning", Theme::KoyoriAsakoyoMorning),
+                ("editorial-pink", Theme::KoyoriEditorialPink),
+                ("dream-spark", Theme::KoyoriDreamSpark),
+                ("labcoat-editorial", Theme::KoyoriLabcoatEditorial),
+                ("lab-chalkboard", Theme::KoyoriLabChalkboard),
             ],
         },
         _ => return None,
@@ -110,9 +126,25 @@ impl Background<'_> {
     }
 }
 
+pub const BACKDROP_CACHE_ENTRIES: usize = 24;
+pub const BACKDROP_CACHE_BYTES: usize = 56 << 20;
+
 impl Backgrounds {
     pub fn new() -> Self {
-        Self(ConcurrentSieveCache::new(Limits::with_bytes(16, 48 << 20)))
+        Self(ConcurrentSieveCache::new(Limits::with_bytes(
+            BACKDROP_CACHE_ENTRIES,
+            BACKDROP_CACHE_BYTES,
+        )))
+    }
+
+    #[cfg(test)]
+    pub fn stats(&self) -> (usize, usize) {
+        self.0.with_read(|cache| (cache.len(), cache.bytes()))
+    }
+
+    #[cfg(test)]
+    pub fn entry_bytes(&self, key: Theme) -> Option<usize> {
+        self.0.peek_with(&key, |backdrop| backdrop.bytes())
     }
 
     pub fn paint(&self, key: Theme, c: &mut Canvas<'_>, v: &View<'_>) {
@@ -137,6 +169,12 @@ impl Backgrounds {
             Theme::MelaAquaMatsuri => super::mela_rich::aqua::render(c, v, bg),
             Theme::MelaHikeshiNight => super::mela_rich::hikeshi::render(c, v, bg),
             Theme::MelaDualToneShrine => super::mela_rich::shrine::render(c, v, bg),
+            Theme::Koyori => super::koyori::candy::render(c, v, bg),
+            Theme::KoyoriAsakoyoMorning => super::koyori::morning::render(c, v, bg),
+            Theme::KoyoriEditorialPink => super::koyori::editorial::render(c, v, bg),
+            Theme::KoyoriDreamSpark => super::koyori::dream_spark::render(c, v, bg),
+            Theme::KoyoriLabcoatEditorial => super::koyori::labcoat::render(c, v, bg),
+            Theme::KoyoriLabChalkboard => super::koyori::chalkboard::render(c, v, bg),
             Theme::Fallback => super::fallback::render(c, v),
         }
     }

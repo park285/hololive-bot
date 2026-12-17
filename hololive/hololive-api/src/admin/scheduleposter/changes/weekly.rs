@@ -2,140 +2,62 @@ use std::collections::HashMap;
 
 use hololive_render::schedulecard::same_text;
 use hololive_shared::failure::Failure;
-use hololive_shared::member::{Member, Roster};
+use hololive_shared::member::Roster;
 use hololive_shared::sha256::sha256;
 
 use super::super::config::Target;
 use super::super::dates::jst_clock;
 use super::super::extracted::MatchItem;
 use super::super::service::Shared;
-use super::super::text::{nfkc, rune_count};
+use super::super::text::rune_count;
 use super::Case;
 use super::items::{Judged, clock_stamp, judge_candidates};
 use crate::scheduleposter::{
-    Change, Korean, MAX_POST_CHARS, PublishedSchedule, Row, RowStatus, Slot, WEEKLY_POST_HEAD,
-    WEEKLY_POST_MIN, Week, WeeklyPost, apply_changes, weekly_source_url,
+    Change, Korean, MAX_POST_CHARS, Participants, PublishedSchedule, Row, RowStatus, Slot,
+    WEEKLY_POST_HEAD, WEEKLY_POST_MIN, Week, WeeklyPost, apply_changes, weekly_source_url,
 };
 
 pub(super) type Invitations = HashMap<String, Vec<WeeklyPost>>;
 
-struct Participants<'a> {
-    owner: &'a Member,
-    roster: &'a Roster,
-    channels: Vec<&'a str>,
-    host: Option<&'a str>,
-}
-
-fn participant(name: &str) -> &str {
-    let name = name.trim().trim_prefix('@');
-    let name = [" (게스트)", " (호스트)", " (진행자)"]
-        .iter()
-        .find_map(|suffix| name.strip_suffix(suffix))
-        .unwrap_or(name);
-    name.trim_suffix(" 선배")
-}
-
-impl<'a> Participants<'a> {
-    fn printed_mentions(roster: &'a Roster, row: &Row) -> Vec<&'a str> {
-        if !row.with_ko.is_empty()
-            || !row.place_ko.is_empty()
-            || !row.note_ko.trim().is_empty()
-            || !row.badges.iter().any(|badge| badge == "コラボ")
-        {
-            return Vec::new();
-        }
-        nfkc(&row.source_text)
-            .split_whitespace()
-            .rev()
-            .map_while(|word| roster.resolve(word.strip_prefix('@')?))
-            .collect()
+fn invitation(
+    cast: &Participants<'_>,
+    channel: &str,
+    source: &Source<'_>,
+    row: &Row,
+) -> Option<WeeklyPost> {
+    let starts_at = row.jst_start()?;
+    let korean = cast.for_channel(channel, row);
+    let time = jst_clock(starts_at);
+    let mut channels = cast.channels.clone();
+    channels.sort_unstable();
+    let key = format!("weekly_collab:{}:{time}", channels.join(","));
+    let digest = sha256(key.as_bytes());
+    let id = WEEKLY_POST_MIN + (u64::from_be_bytes(*digest.first_chunk::<8>()?) >> 4).cast_signed();
+    let text = [
+        korean.title_ko.clone(),
+        format!("함께 {}", korean.with_ko.join(", ")),
+        korean.place_ko.clone(),
+        korean.tags_ko.join(", "),
+    ]
+    .into_iter()
+    .filter(|field| !field.is_empty())
+    .collect::<Vec<_>>()
+    .join(" / ");
+    let body = format!(
+        "{WEEKLY_POST_HEAD}{}\n{} · {time} JST\n{text}",
+        source.url,
+        cast.owner.display_name(),
+    );
+    if rune_count(&body) > MAX_POST_CHARS || korean.with_ko.len() > 40 {
+        return None;
     }
-
-    fn read(owner: &'a Member, roster: &'a Roster, row: &Row) -> Self {
-        let host = row
-            .place_ko
-            .trim()
-            .strip_suffix(" 채널")
-            .and_then(|name| roster.resolve(participant(name)));
-        let mut channels = vec![owner.channel_id.as_str()];
-        let mentions = row
-            .with_ko
-            .iter()
-            .filter_map(|name| roster.resolve(participant(name)));
-        for channel in mentions
-            .chain(host)
-            .chain(Self::printed_mentions(roster, row))
-        {
-            if !channels.contains(&channel) {
-                channels.push(channel);
-            }
-        }
-        Self {
-            owner,
-            roster,
-            channels,
-            host,
-        }
-    }
-
-    fn for_channel(&self, channel: &str, row: &Row) -> Korean {
-        let with_ko = self
-            .channels
-            .iter()
-            .filter(|&&id| id != channel)
-            .filter_map(|id| self.roster.find(id))
-            .map(|member| member.display_name().to_owned())
-            .collect();
-        let place_ko = if self.host == Some(channel) {
-            String::new()
-        } else {
-            row.place_ko.clone()
-        };
-        Korean {
-            title_ko: row.title_ko.clone(),
-            with_ko,
-            place_ko,
-            tags_ko: row.tags_ko.clone(),
-            note_ko: String::new(),
-        }
-    }
-
-    fn invitation(&self, channel: &str, source: &Source<'_>, row: &Row) -> Option<WeeklyPost> {
-        let starts_at = row.jst_start()?;
-        let korean = self.for_channel(channel, row);
-        let time = jst_clock(starts_at);
-        let mut channels = self.channels.clone();
-        channels.sort_unstable();
-        let key = format!("weekly_collab:{}:{time}", channels.join(","));
-        let digest = sha256(key.as_bytes());
-        let id =
-            WEEKLY_POST_MIN + (u64::from_be_bytes(*digest.first_chunk::<8>()?) >> 4).cast_signed();
-        let text = [
-            korean.title_ko.clone(),
-            format!("함께 {}", korean.with_ko.join(", ")),
-            korean.place_ko.clone(),
-            korean.tags_ko.join(", "),
-        ]
-        .into_iter()
-        .filter(|field| !field.is_empty())
-        .collect::<Vec<_>>()
-        .join(" / ");
-        let body = format!(
-            "{WEEKLY_POST_HEAD}{}\n{} · {time} JST\n{text}",
-            source.url,
-            self.owner.display_name(),
-        );
-        if rune_count(&body) > MAX_POST_CHARS || korean.with_ko.len() > 40 {
-            return None;
-        }
-        Some(WeeklyPost {
-            id,
-            body,
-            text,
-            starts_at,
-            korean,
-        })
-    }
+    Some(WeeklyPost {
+        id,
+        body,
+        text,
+        starts_at,
+        korean,
+    })
 }
 
 struct Source<'a> {
@@ -154,7 +76,7 @@ impl Source<'_> {
             let Some(week) = channels.get(channel) else {
                 continue;
             };
-            let Some(post) = cast.invitation(channel, self, row) else {
+            let Some(post) = invitation(cast, channel, self, row) else {
                 continue;
             };
             if !(week.start()..=week.end()).contains(&post.starts_at.date()) {

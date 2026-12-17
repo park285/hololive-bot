@@ -21,7 +21,16 @@ pub fn week(items: Vec<Item>) -> Card {
         items,
         photo: None,
         variant: None,
+        provisional: false,
     }
+}
+
+#[test]
+fn provisional_card_uses_collected_updated_label() {
+    let mut card = week(Vec::new());
+    assert_eq!(view(&card).updated, "2026.11.12 19:30 업데이트");
+    card.provisional = true;
+    assert_eq!(view(&card).updated, "수집 일정 · 2026.11.12 19:30");
 }
 
 pub fn planned(d: u8, start: &str, title: &str) -> Item {

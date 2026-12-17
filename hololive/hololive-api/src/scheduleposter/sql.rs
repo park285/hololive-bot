@@ -137,3 +137,9 @@ pub(super) static PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new(|| {
         &Template::asset(SCHEDULE_COLUMNS),
     )
 });
+pub(super) static OTHER_PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new(|| {
+    Template::asset(include_str!("queries/other_published_schedules.sql")).fill(
+        "/* fragment:schedule_columns */",
+        &Template::asset(SCHEDULE_COLUMNS),
+    )
+});

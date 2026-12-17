@@ -313,3 +313,174 @@ async fn week_terms_skip_the_poster_being_extracted() {
     assert_eq!(fx.store.week_terms(&pending_101).await.expect("terms"), []);
     assert_eq!(first.rows_count, 1);
 }
+
+async fn insert_confirmed_other(
+    fx: &Fixture,
+    meta: (i64, &str, &str),
+    span: (&str, &str),
+    shift: Option<i32>,
+) {
+    let (id, channel, posted) = meta;
+    let (start, end) = span;
+    let posted_at = utc(posted, 1);
+    fx.exec(
+        "INSERT INTO schedule_posters (id, channel_id, x_user_id, post_url, image_url, posted_at, text_excerpt, review_status, week_start, week_end, reviewed_at, reviewed_by) VALUES ($1, $2, '1', $3, 'https://pbs.twimg.com/media/o.jpg?name=orig', $4, '', 'confirmed', $5::date, $6::date, now(), 'admin')",
+        &[&id, &channel, &format!("https://x.com/i/status/{id}"), &posted_at, &date(start), &date(end)],
+    )
+    .await;
+    if let Some(day_shift) = shift {
+        let item = fx.pending(id, end).await;
+        assert!(
+            fx.store
+                .record_rows(&item, &[row(start, "합방")], day_shift)
+                .await
+                .expect("record")
+        );
+    }
+}
+
+async fn seed_other_schedule_cases(fx: &Fixture) {
+    let cases = [
+        (
+            (801, SOPHIA, "2026-11-08"),
+            ("2026-11-09", "2026-11-15"),
+            Some(0),
+        ),
+        (
+            (802, "UC_A", "2026-11-01"),
+            ("2026-11-02", "2026-11-08"),
+            Some(0),
+        ),
+        (
+            (803, "UC_A", "2026-11-08"),
+            ("2026-11-09", "2026-11-15"),
+            Some(0),
+        ),
+        (
+            (804, "UC_B", "2026-11-15"),
+            ("2026-11-16", "2026-11-22"),
+            Some(0),
+        ),
+        (
+            (805, "UC_C", "2026-11-16"),
+            ("2026-11-17", "2026-11-23"),
+            Some(-1),
+        ),
+        (
+            (806, "UC_D", "2026-11-01"),
+            ("2026-11-01", "2026-11-07"),
+            Some(1),
+        ),
+        (
+            (807, "UC_E", "2026-11-08"),
+            ("2026-11-09", "2026-11-15"),
+            None,
+        ),
+        (
+            (808, "UC_F", "2026-10-25"),
+            ("2026-10-26", "2026-11-01"),
+            Some(0),
+        ),
+    ];
+    for (meta, span, shift) in cases {
+        insert_confirmed_other(fx, meta, span, shift).await;
+    }
+}
+
+#[tokio::test]
+async fn other_published_schedules_handles_exclusion_day_shift_and_unextracted_posters() {
+    let fx = Fixture::new().await;
+    seed_other_schedule_cases(&fx).await;
+
+    let found = fx
+        .store
+        .other_published_schedules(SOPHIA, week("2026-11-09", "2026-11-15"))
+        .await
+        .expect("other schedules");
+    let got: Vec<_> = found
+        .iter()
+        .map(|(ch, s)| (ch.as_str(), s.poster_id))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("UC_A", 802),
+            ("UC_A", 803),
+            ("UC_B", 804),
+            ("UC_C", 805),
+            ("UC_D", 806),
+        ]
+    );
+}
+
+async fn seed_derived_post_changes(fx: &Fixture, poster_id: i64) {
+    let extracted_at = fx
+        .store
+        .get(poster_id)
+        .await
+        .expect("get")
+        .rows_extracted_at
+        .expect("at");
+    let posted = utc("2026-11-09", 2);
+    let official_body = format!(
+        "{}https://www.youtube.com/watch?v=v1234567890\n\nOfficial",
+        crate::scheduleposter::OFFICIAL_POST_HEAD
+    );
+    let propagated_body = "Post by 코요리 about a stream this streamer joins.\n\nEntry";
+    let weekly_body = format!(
+        "{}https://x.com/i/status/1\n합방",
+        crate::scheduleposter::WEEKLY_POST_HEAD
+    );
+    let weekly_id = crate::scheduleposter::WEEKLY_POST_MIN + 7;
+    fx.exec(
+        "INSERT INTO schedule_poster_posts (post_id, channel_id, posted_at, body, status, reason, schedule_info, kind, matched_poster_id, matched_rows_at) VALUES
+         (1001, 'UC_FRIEND', $1, '오늘 합방 취소합니다', 'matched', '', 0.9, 'change', $2, $3),
+         (1002, 'UC_FRIEND', $1, $4, 'matched', '', 0.9, 'announce', $2, $3),
+         (1003, 'UC_FRIEND', $1, $5, 'matched', '', 0.9, 'change', $2, $3),
+         ($6, 'UC_FRIEND', $1, $7, 'matched', '', 0.9, 'announce', $2, $3)",
+        &[
+            &posted,
+            &poster_id,
+            &extracted_at,
+            &official_body,
+            &propagated_body,
+            &weekly_id,
+            &weekly_body,
+        ],
+    )
+    .await;
+    fx.exec(
+        "INSERT INTO schedule_poster_changes (post_id, channel_id, item, kind, reason, slot, day, start_time, status, source_text, title_ko) VALUES
+         (1001, 'UC_FRIEND', 1, 'cancelled', '', 1, NULL, NULL, 'cancelled', '취소', '합방'),
+         (1002, 'UC_FRIEND', 1, 'added', '', NULL, '2026-11-10'::date, '21:00', 'planned', '공식', '공식일정 유령'),
+         (1003, 'UC_FRIEND', 1, 'content_changed', '', 1, NULL, NULL, NULL, '전파', '전파 변경'),
+         ($1, 'UC_FRIEND', 1, 'added', '', NULL, '2026-11-11'::date, '21:00', 'planned', '주간', '주간 연동')",
+        &[&weekly_id],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn other_published_schedules_carry_every_matched_change() {
+    let fx = Fixture::new().await;
+    insert_confirmed_other(
+        &fx,
+        (811, "UC_FRIEND", "2026-11-08"),
+        ("2026-11-09", "2026-11-15"),
+        Some(0),
+    )
+    .await;
+    seed_derived_post_changes(&fx, 811).await;
+
+    let found = fx
+        .store
+        .other_published_schedules(SOPHIA, week("2026-11-09", "2026-11-15"))
+        .await
+        .expect("other schedules");
+    assert_eq!(found.len(), 1);
+    let post_ids: Vec<_> = found[0].1.changes.iter().map(|c| c.post_id).collect();
+    assert_eq!(
+        post_ids,
+        [1001, 1002, 1003, crate::scheduleposter::WEEKLY_POST_MIN + 7]
+    );
+}

@@ -17,10 +17,13 @@ use super::broadcast_history_store::{
 use super::error::HelpImageError;
 use crate::alarmhttp;
 use crate::bot::collabmembers;
+use crate::bot::collectedschedule::{self, CollectedRequest, CollectedSchedule};
 use crate::bot::livequery;
 use crate::bot::matcher::{Group, Lookup, Matcher};
 use crate::bot::render::calendar::CalendarMonth;
-use crate::bot::render::{Calendar, CalendarError, Schedule, ScheduleError, ScheduleRequest};
+use crate::bot::render::{
+    Calendar, CalendarError, CollectedScheduleRequest, Schedule, ScheduleError, ScheduleRequest,
+};
 use crate::bot::thumbnails::{Downloader, Thumbnail, ThumbnailError};
 use crate::scheduleposter::{self, CardRequest, Notice, PublishedSchedule, Settlement};
 
@@ -298,6 +301,23 @@ impl SchedulePosterReader for scheduleposter::Store {
     }
 }
 
+pub trait CollectedScheduleReader: Send + Sync {
+    fn collected_member_week(
+        &self,
+        request: &CollectedRequest,
+    ) -> impl Future<Output = Result<Option<CollectedSchedule>, collectedschedule::Error>> + Send;
+}
+
+impl CollectedScheduleReader for collectedschedule::Reader {
+    fn collected_member_week(
+        &self,
+        request: &CollectedRequest,
+    ) -> impl Future<Output = Result<Option<CollectedSchedule>, collectedschedule::Error>> + Send
+    {
+        Self::collected_member_week(self, request)
+    }
+}
+
 pub trait ScheduleNoticeRepo: Send + Sync {
     fn notice_card(
         &self,
@@ -408,6 +428,22 @@ impl ScheduleCardRenderer for Schedule {
         post_ids: &[i64],
     ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         Self::render_notice(self, request, post_ids)
+    }
+}
+
+pub trait CollectedScheduleCardRenderer: Send + Sync {
+    fn render_collected_schedule(
+        &self,
+        request: CollectedScheduleRequest<'_>,
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send;
+}
+
+impl CollectedScheduleCardRenderer for Schedule {
+    fn render_collected_schedule(
+        &self,
+        request: CollectedScheduleRequest<'_>,
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
+        Self::render_collected(self, request)
     }
 }
 

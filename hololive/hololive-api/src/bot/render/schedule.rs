@@ -4,6 +4,7 @@ mod key;
 mod prewarm;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -18,14 +19,18 @@ use super::metrics::{CacheName, Metrics};
 use super::photos::Photos;
 use super::shared::SharedCache;
 use super::variant::{IndexFn, VariantPicker, random_index};
+use crate::bot::collectedschedule::CollectedSchedule;
 use crate::scheduleposter::PublishedSchedule;
 
-pub(super) use card::{CardInput, card};
-use flight::Flights;
+pub(super) use card::{CardInput, CollectedCardInput, card, collected_card};
+use flight::{Flights, JobSchedule};
+#[cfg(test)]
+pub(super) use key::ConfirmedKey;
 pub(super) use key::{ScheduleKey, highlight_key};
 
 pub const CACHE_LIMITS: (usize, usize) = (128, 64 << 20);
 pub const CACHE_TTL: Duration = Duration::from_hours(7 * 24);
+pub const COLLECTED_CACHE_TTL: Duration = Duration::from_mins(10);
 pub(super) const DRAW_BUDGET: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -65,11 +70,20 @@ pub struct ScheduleRequest<'a> {
     pub variant_seed: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct CollectedScheduleRequest<'a> {
+    pub member: &'a Member,
+    pub schedule: &'a CollectedSchedule,
+    pub variant_seed: Option<u64>,
+}
+
 pub(super) struct Inner {
     cache: ImageCache<ScheduleKey>,
     generations: Generations<String>,
     flights: Flights,
     shared: SharedCache,
+    collected_shared: SharedCache,
+    collected_seq: AtomicI64,
     variants: VariantPicker<&'static str>,
     photos: Photos,
     draw: Drawing<dyn ScheduleDraw, String>,
@@ -108,12 +122,19 @@ impl Schedule {
         limits: Limits,
     ) -> Self {
         let metrics = config.metrics;
+        let collected_store = config.store.clone();
         Self {
             inner: Arc::new(Inner {
                 cache: ImageCache::new(CacheName::Schedule, limits, Arc::clone(&metrics)),
                 generations: Generations::new(),
                 flights: Flights::new(),
                 shared: SharedCache::new(config.store, CACHE_TTL, "schedule_card_cache_failed"),
+                collected_shared: SharedCache::new(
+                    collected_store,
+                    COLLECTED_CACHE_TTL,
+                    "collected_schedule_card_cache_failed",
+                ),
+                collected_seq: AtomicI64::new(0),
                 variants: VariantPicker::new(index),
                 photos: config.photos,
                 draw,
@@ -148,6 +169,13 @@ impl Schedule {
             .await
     }
 
+    pub async fn render_collected(
+        &self,
+        request: CollectedScheduleRequest<'_>,
+    ) -> Result<Bytes, ScheduleError> {
+        self.inner.render_collected(request).await
+    }
+
     pub(in crate::bot) async fn render_notice(
         &self,
         request: ScheduleRequest<'_>,
@@ -177,6 +205,26 @@ impl Schedule {
 }
 
 impl Inner {
+    pub(super) const fn shared_cache(&self, key: &ScheduleKey) -> &SharedCache {
+        if key.is_collected() {
+            &self.collected_shared
+        } else {
+            &self.shared
+        }
+    }
+
+    fn pick_variant(&self, channel_id: &str, variant_seed: Option<u64>) -> &'static str {
+        let pool = schedulecard::variants(channel_id);
+        match variant_seed {
+            Some(seed) if !pool.is_empty() => {
+                let len = u64::try_from(pool.len()).unwrap_or(1);
+                let index = usize::try_from(seed % len).unwrap_or(0);
+                pool[index]
+            }
+            _ => self.variants.pick(channel_id, &pool).unwrap_or_default(),
+        }
+    }
+
     async fn render(
         self: &Arc<Self>,
         request: ScheduleRequest<'_>,
@@ -184,27 +232,39 @@ impl Inner {
         priority: Priority,
     ) -> Result<Bytes, ScheduleError> {
         let member = request.member;
-        let pool = schedulecard::variants(&member.channel_id);
-        let variant = match request.variant_seed {
-            Some(seed) if !pool.is_empty() => {
-                let len = u64::try_from(pool.len()).unwrap_or(1);
-                let index = usize::try_from(seed % len).unwrap_or(0);
-                pool[index]
-            }
-            _ => self
-                .variants
-                .pick(&member.channel_id, &pool)
-                .unwrap_or_default(),
-        };
-        let mut key = ScheduleKey::new(member, request.schedule, variant);
-        key.highlight = highlight_key(&highlight);
+        let variant = self.pick_variant(&member.channel_id, request.variant_seed);
+        let key = ScheduleKey::new(member, request.schedule, variant)
+            .with_highlight(highlight_key(&highlight));
+        let commit_version = key.confirmed_content_version().unwrap_or(0);
         let job = flight::Job {
             key,
             member: member.clone(),
-            schedule: request.schedule.clone(),
+            schedule: JobSchedule::Confirmed(request.schedule.clone()),
+            commit_version,
             highlight,
             prefetched: None,
             priority,
+        };
+        let (image, _) = self.flight(job).await?;
+        Ok(image)
+    }
+
+    async fn render_collected(
+        self: &Arc<Self>,
+        request: CollectedScheduleRequest<'_>,
+    ) -> Result<Bytes, ScheduleError> {
+        let member = request.member;
+        let variant = self.pick_variant(&member.channel_id, request.variant_seed);
+        let key = ScheduleKey::collected(member, request.schedule, variant);
+        let commit_version = self.collected_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let job = flight::Job {
+            key,
+            member: member.clone(),
+            schedule: JobSchedule::Collected(request.schedule.clone()),
+            commit_version,
+            highlight: Vec::new(),
+            prefetched: None,
+            priority: Priority::Request,
         };
         let (image, _) = self.flight(job).await?;
         Ok(image)

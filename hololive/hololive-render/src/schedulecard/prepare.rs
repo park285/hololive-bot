@@ -122,7 +122,7 @@ pub fn prepare<'c>(
     Ok(View {
         name: clean_text(&card.member_name, MAX_NAME_RUNES, drawable),
         period: format!("{} – {}", month_day(start), month_day(end)),
-        updated: updated_label(card.extracted_at),
+        updated: updated_label(card.extracted_at, card.provisional),
         days,
         photo: card.photo.as_ref().filter(|p| p.usable()),
     })
@@ -132,17 +132,28 @@ fn month_day(d: Date) -> String {
     format!("{:02}.{:02}", u8::from(d.month()), d.day())
 }
 
-fn updated_label(at: time::OffsetDateTime) -> String {
+fn updated_label(at: time::OffsetDateTime, provisional: bool) -> String {
     let jst = UtcOffset::from_hms(9, 0, 0).unwrap_or(UtcOffset::UTC);
     let t = at.checked_to_offset(jst).unwrap_or(at);
-    format!(
-        "{:04}.{:02}.{:02} {:02}:{:02} 업데이트",
-        t.year(),
-        u8::from(t.month()),
-        t.day(),
-        t.hour(),
-        t.minute()
-    )
+    if provisional {
+        format!(
+            "수집 일정 · {:04}.{:02}.{:02} {:02}:{:02}",
+            t.year(),
+            u8::from(t.month()),
+            t.day(),
+            t.hour(),
+            t.minute()
+        )
+    } else {
+        format!(
+            "{:04}.{:02}.{:02} {:02}:{:02} 업데이트",
+            t.year(),
+            u8::from(t.month()),
+            t.day(),
+            t.hour(),
+            t.minute()
+        )
+    }
 }
 
 fn validate_week(card: &Card) -> Result<(), RenderError> {

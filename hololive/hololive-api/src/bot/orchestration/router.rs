@@ -10,11 +10,11 @@ use crate::bot::formatter::Formatter;
 use crate::bot::handlers::{
     AlarmHandler, AlarmService, BroadcastHistoryHandler, BroadcastHistoryStore,
     BroadcastThumbnailHandler, BroadcastTimeHandler, CalendarHandler, CalendarImageRenderer,
-    CelebrationFinder, CollabMembersReader, DispatchContext, EventGradeHandler,
-    EventGradeRegistrar, FallbackMetrics, HandlerError, HelpHandler, HelpImageProvider,
-    LiveHandler, LiveQueryReader, MemberInfoHandler, MemberLookup, ReplySink, ScheduleCardRenderer,
-    ScheduleHandler, SchedulePosterHandler, SchedulePosterReader, SendError, StreamProvider,
-    ThumbnailDownloader, UpcomingHandler, send_error,
+    CelebrationFinder, CollabMembersReader, CollectedScheduleCardRenderer, CollectedScheduleReader,
+    DispatchContext, EventGradeHandler, EventGradeRegistrar, FallbackMetrics, HandlerError,
+    HelpHandler, HelpImageProvider, LiveHandler, LiveQueryReader, MemberInfoHandler, MemberLookup,
+    ReplySink, ScheduleCardRenderer, ScheduleHandler, SchedulePosterHandler, SchedulePosterReader,
+    SendError, StreamProvider, ThumbnailDownloader, UpcomingHandler, send_error,
 };
 use crate::bot::messaging::ErrorKey;
 
@@ -29,7 +29,8 @@ pub trait CommandRuntime: Send + Sync {
     type Thumbnails: ThumbnailDownloader;
     type HelpImages: HelpImageProvider;
     type SchedulePosters: SchedulePosterReader;
-    type ScheduleCards: ScheduleCardRenderer;
+    type CollectedSchedules: CollectedScheduleReader;
+    type ScheduleCards: ScheduleCardRenderer + CollectedScheduleCardRenderer;
     type Celebrations: CelebrationFinder;
     type CalendarCards: CalendarImageRenderer;
 }
@@ -45,6 +46,7 @@ pub struct HandlersInit<B: CommandRuntime> {
     pub thumbnails: B::Thumbnails,
     pub help_images: B::HelpImages,
     pub schedule_posters: B::SchedulePosters,
+    pub collected_schedules: B::CollectedSchedules,
     pub schedule_cards: B::ScheduleCards,
     pub celebrations: B::Celebrations,
     pub calendar_cards: B::CalendarCards,
@@ -68,6 +70,7 @@ type RouterScheduleHandler<B> = ScheduleHandler<
 >;
 type RouterSchedulePosterHandler<B> = SchedulePosterHandler<
     <B as CommandRuntime>::SchedulePosters,
+    <B as CommandRuntime>::CollectedSchedules,
     <B as CommandRuntime>::ScheduleCards,
     <B as CommandRuntime>::Lookup,
 >;
@@ -104,6 +107,7 @@ impl<B: CommandRuntime> CommandHandlers<B> {
             ),
             schedule_poster: SchedulePosterHandler::new(
                 init.schedule_posters,
+                init.collected_schedules,
                 init.schedule_cards,
                 init.lookup.clone(),
             ),

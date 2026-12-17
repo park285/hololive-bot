@@ -8,6 +8,7 @@ mod apply;
 mod image;
 mod notices;
 mod official;
+mod participants;
 mod pg;
 mod polish;
 mod posts;
@@ -25,6 +26,7 @@ pub use apply::{
 };
 pub(crate) use apply::{WEEKLY_POST_HEAD, WEEKLY_POST_MIN, jst, weekly_source_url};
 pub use image::sniff_image;
+pub(crate) use participants::Participants;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};
 pub(crate) use posts::{PostSources, WeeklyPost};
 pub use rows::{MAX_ROWS, validate_rows};

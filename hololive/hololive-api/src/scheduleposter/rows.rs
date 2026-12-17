@@ -12,9 +12,9 @@ use super::pg::Columns;
 use super::posts::{published_changes, published_changes_batch};
 use super::review::delete_rows;
 use super::sql::{
-    INSERT_ROWS, NOTICE_ROWS, PENDING_ROWS, POSTER_ROWS, POSTER_SCHEDULE, PUBLISHED_POSTER,
-    PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS, RECORD_ROWS_FAILURE, WEEK_TERMS,
-    WEEKLY_SOURCES,
+    INSERT_ROWS, NOTICE_ROWS, OTHER_PUBLISHED_SCHEDULES, PENDING_ROWS, POSTER_ROWS,
+    POSTER_SCHEDULE, PUBLISHED_POSTER, PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS,
+    RECORD_ROWS_FAILURE, WEEK_TERMS, WEEKLY_SOURCES,
 };
 use super::types::{
     CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule, PublishedSchedule,
@@ -182,6 +182,10 @@ impl PublishedSchedule {
     pub fn updated_at(&self) -> OffsetDateTime {
         latest_edit(self.extracted_at, &self.rows, &self.changes)
     }
+
+    pub(crate) fn updated_at_with(&self, changes: &[Change]) -> OffsetDateTime {
+        latest_edit(self.extracted_at, &self.rows, changes)
+    }
 }
 
 impl PosterSchedule {
@@ -320,6 +324,47 @@ async fn schedules(
     Ok(schedules)
 }
 
+async fn other_schedules(
+    tx: &impl Querier,
+    exclude_channel: &str,
+    week: Week,
+) -> Result<Vec<(String, PublishedSchedule)>, Error> {
+    const ACTION: &str = "load other published schedules";
+    let (start, end) = (week.start(), week.end());
+    let rows = tx
+        .query(
+            &OTHER_PUBLISHED_SCHEDULES,
+            &[&exclude_channel, &start, &end],
+        )
+        .await
+        .map_err(db(ACTION))?;
+    let mut schedules: Vec<(String, PublishedSchedule)> = Vec::new();
+    for row in &rows {
+        let c = Columns::new(row, ACTION);
+        let poster_id: i64 = c.get(0)?;
+        let channel: String = c.get(23)?;
+        let item = card_item(row)?;
+        if let Some((_, schedule)) = schedules.last_mut()
+            && schedule.poster_id == poster_id
+        {
+            schedule.rows.push(item);
+        } else {
+            let mut schedule = schedule_header(row)?;
+            schedule.rows.push(item);
+            schedules.push((channel, schedule));
+        }
+    }
+    let versions: Vec<_> = schedules
+        .iter()
+        .map(|(_, schedule)| (schedule.poster_id, schedule.extracted_at))
+        .collect();
+    let changes = published_changes_batch(tx, &versions).await?;
+    for ((_, schedule), changes) in schedules.iter_mut().zip(changes) {
+        schedule.changes = changes;
+    }
+    Ok(schedules)
+}
+
 async fn record_rows(
     tx: &impl Querier,
     item: &PendingRows,
@@ -452,6 +497,17 @@ impl Store {
         let mut lease = self.lease().await?;
         let tx = begin(&mut lease, read_only()).await?;
         let result = schedules(&tx, channels, on).await;
+        finish(tx, result).await
+    }
+
+    pub(crate) async fn other_published_schedules(
+        &self,
+        exclude_channel: &str,
+        week: Week,
+    ) -> Result<Vec<(String, PublishedSchedule)>, Error> {
+        let mut lease = self.lease().await?;
+        let tx = begin(&mut lease, read_only()).await?;
+        let result = other_schedules(&tx, exclude_channel, week).await;
         finish(tx, result).await
     }
 
