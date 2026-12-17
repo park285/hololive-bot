@@ -4,7 +4,7 @@ use super::{
     HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, benzene_ring, chalk_kokoro,
     chalk_stroke, draw_off_inline, draw_slot_list, fit_name,
 };
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Arc, Rect, Shape, circle, deg, line, place, pt, rect, rot_at, xf};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -314,7 +314,7 @@ fn taped_photo(c: &mut Canvas<'_>, v: &View<'_>) {
     let card = Rect::new(68.0, 74.0, 168.0, 186.0);
     let m = rot_at(angle, card.cx(), card.cy());
     let paper = xf(&card.rrect(3.0), m);
-    c.shadow(&paper, drop(4.0, 7.0, 10.0, rgba(0x08130F, 0.45)));
+    c.shadow(&paper, (4.0, 7.0), rgba(0x08130F, 0.45));
     c.fill(&paper, hex(0xF5F1E6));
     let inner = Rect::new(card.x + 11.0, card.y + 11.0, card.w - 22.0, card.w - 22.0);
     let clip = xf(&inner.rrect(2.0), m);

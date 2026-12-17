@@ -8,7 +8,7 @@ use super::prepare::{DOW_EN, Day, View, weekday};
 use super::shapes::{SaturnStyle, crescent, dots, draw_saturn, pose, puffy_star, scallop, sparkle};
 use super::smartrows::{Cell, Spec, fit_rows};
 use super::sopia::{BADGE_R, COLORS, Pal};
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Arc, Pt, Rect, Shape, circle, dash, deg, line, place, pt, xf};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -109,7 +109,7 @@ fn hex_patch(c: &mut Canvas<'_>, at: Pt, r: f64, d: &Day) {
     }
     outer_s.close();
     inner_s.close();
-    c.shadow(&outer_s, drop(0.0, 3.0, 6.0, rgba(0x121848, 0.34)));
+    c.shadow(&outer_s, (0.0, 3.0), rgba(0x121848, 0.34));
     let (outer, fill, dow, num) = match weekday(d.date) {
         6 => (hex(0x162270), hex(0x4CE6D8), hex(0x162270), hex(0x162270)),
         0 => (hex(0xC2285B), hex(0xFF7AC6), WHITE, WHITE),
@@ -161,7 +161,7 @@ fn badge(c: &mut Canvas<'_>, at: Pt, d: &Day, st: &Style) {
         badge_ring(c, at, PI, 2.0 * PI);
     }
     let sc = scallop(at, BADGE_R, 3.2, 12);
-    c.shadow(&sc, drop(0.0, 3.0, 5.0, rgba(0x1E2050, 0.34)));
+    c.shadow(&sc, (0.0, 3.0), rgba(0x1E2050, 0.34));
     let outer = if sun {
         hex(0xEE6D9D)
     } else if st.dark {
@@ -294,7 +294,7 @@ fn card_frame(c: &mut Canvas<'_>, st: &Style, r: Rect, d: &Day) {
         st.card_fill
     };
     let sh = r.rrect(cr);
-    c.shadow(&sh, drop(0.0, 3.5, 7.0, rgba(0x161845, 0.16)));
+    c.shadow(&sh, (0.0, 3.5), rgba(0x161845, 0.16));
     c.fill(&sh, fill);
     c.stroke(&sh, 2.6, st.card_border);
     if st.hud_rail && !d.off() {

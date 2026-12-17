@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::{Canvas, IRect, Image, drop, fill_coverage, hex, mv, outline, rasterize, xf};
+use super::{Alpha, Canvas, IRect, Image, fill_coverage, hex, mv, outline, rasterize, xf};
 use crate::draw::color::rgba;
 use crate::draw::geom::{Shape, circle, rect};
 use crate::draw::num::{ceil, floor, trunc};
@@ -116,13 +116,27 @@ fn translated_outline_is_clipped_at_the_destination_and_reused_by_shape() {
     assert!(!Arc::ptr_eq(&mask, &direct.text_outline(&shape, 3.0)));
     let shifted = xf(&shape, mv(8.0, 1.0));
     assert!(!Arc::ptr_eq(&mask, &direct.text_outline(&shifted, 2.0)));
-    let d = drop(8.0, 1.0, 1.0, rgba(0x0033_55EE, 0.4));
-    cached.outline_shadow(&mask, d);
-    direct.shadow(&outline(&shape, 2.0, false), d);
+    let color = rgba(0x0033_55EE, 0.4);
+    cached.stamp(&mask, (8.0, 1.0), color);
+    direct.shadow(&outline(&shape, 2.0, false), (8.0, 1.0), color);
     assert_eq!(cached.img, direct.img);
     cached.stamp(&mask, (8.0, 1.0), hex(0x0000_CAFE));
     direct.stroke(&shifted, 2.0, hex(0x0000_CAFE));
     assert_eq!(cached.img, direct.img);
+}
+
+#[test]
+fn shadow_matches_the_translated_shape_without_a_halo() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::Calendar);
+    let mut actual = Canvas::new(40, 36, 1.75, &fonts);
+    let mut direct = Canvas::new(40, 36, 1.75, &fonts);
+    let color = rgba(0x0014_2038, 0.14);
+    actual.shadow(&rect(5.0, 7.0, 12.0, 8.0), (2.5, 3.0), color);
+    actual.shadow(&circle(36.5, 33.0, 6.0), (2.5, 3.0), color);
+    direct.fill(&rect(7.5, 10.0, 12.0, 8.0), color);
+    direct.fill(&circle(39.0, 36.0, 6.0), color);
+    assert_eq!(actual.img, direct.img);
 }
 
 #[test]
@@ -151,6 +165,26 @@ fn cached_labels_follow_position_scale_clip_and_font_but_allow_recoloring() {
     }
 }
 
+fn reference_text(c: &Canvas<'_>, shape: &Shape) -> Alpha {
+    let rect = c.img.rect;
+    let high = IRect::new(rect.x0 * 2, rect.y0 * 2, rect.x1 * 2, rect.y1 * 2);
+    let width = c.img.width();
+    let mut samples = vec![0; width * c.img.height() * 4];
+    rasterize(c.s * 2.0, shape, high, &mut samples);
+    let mut pix = Vec::new();
+    for y in 0..c.img.height() {
+        for x in 0..width {
+            let i = y * width * 4 + x * 2;
+            let sum: u16 = [i, i + 1, i + width * 2, i + width * 2 + 1]
+                .map(|j| u16::from(samples[j]))
+                .into_iter()
+                .sum();
+            pix.push(u8::try_from((sum + 2) / 4).expect("averaged alpha"));
+        }
+    }
+    Alpha { rect, pix }
+}
+
 fn compare_labels(fonts: &Fonts<'_>, w: usize, scale: f64) {
     use crate::draw::text::{Face, center, left, tracked};
     let t = tracked(17.5, Face::Bold, 0.0);
@@ -162,10 +196,13 @@ fn compare_labels(fonts: &Fonts<'_>, w: usize, scale: f64) {
         center(t, "가나다 歌枠", 17.0, 30.0),
         left(tracked(17.5, Face::Bold, 0.5), "가나다 歌枠", 17.0, 30.0),
         left(t, "다른 방송", 17.0, 30.0),
+        left(t, "   ", 17.0, 30.0),
+        left(t, "가나다", 240.0, 30.0),
     ] {
+        let mask = reference_text(&direct, &direct.text_shape(label));
         for color in [hex(0x0055_8844), rgba(0x00FF_AA11, 0.5)] {
             cached.text(label, color);
-            direct.fill(&direct.text_shape(label), color);
+            direct.stamp(&mask, (0.0, 0.0), color);
             assert_eq!(cached.img, direct.img);
         }
     }

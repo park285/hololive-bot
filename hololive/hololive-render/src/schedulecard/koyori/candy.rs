@@ -3,7 +3,7 @@ use super::{
     benzene_ring, draw_off_inline, draw_slot_list, draw_sticker_name, empty_dash, fit_name,
     isw_round_flask, isw_test_tube, kokoro, std_row_style, wave_top,
 };
-use crate::draw::canvas::{Canvas, drop};
+use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, Shape, circle, dash, deg, line, poly, pt, rect};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -62,7 +62,7 @@ fn backdrop(c: &mut Canvas<'_>, sheet: Rect) {
     lab_accents(c);
     equalizer(c, w, h);
     let card = sheet.rrect(32.0);
-    c.shadow(&card, drop(0.0, 8.0, 14.0, rgba(0xE89BB8, 0.34)));
+    c.shadow(&card, (0.0, 8.0), rgba(0xE89BB8, 0.34));
     c.fill(&card, WHITE);
 }
 

@@ -4,7 +4,7 @@ use super::{
     HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, draw_off_inline, draw_photo_clipped,
     draw_slot_list, empty_dash, fit_name, necktie_charm,
 };
-use crate::draw::canvas::{Canvas, Linear, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Arc, Rect, Shape, dash, deg, line, poly, pt, rect};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -152,7 +152,7 @@ fn backdrop(c: &mut Canvas<'_>, sheet: Rect) {
         },
     );
     let card = ticket_sheet(sheet, 18.0, NOTCH_Y, NOTCH_R);
-    c.shadow(&card, drop(0.0, 10.0, 18.0, rgba(0x05030A, 0.55)));
+    c.shadow(&card, (0.0, 10.0), rgba(0x05030A, 0.55));
     c.fill(&card, SHEET);
     curtain_flutes(c, sheet, &card);
     c.stroke(&card, 2.0, rgba(0xE6C474, 0.72));

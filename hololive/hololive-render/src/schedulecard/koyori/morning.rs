@@ -3,7 +3,7 @@ use super::{
     draw_off_inline, draw_photo_clipped, draw_slot_list, draw_sticker_name, empty_dash, fit_name,
     std_row_style,
 };
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, Shape, circle, deg, line, poly, pt, rect};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -66,7 +66,7 @@ fn backdrop(c: &mut Canvas<'_>, board: Rect) {
     top_studio_bar(c, w);
     sun_crown(c);
     let panel = board.rrect(20.0);
-    c.shadow(&panel, drop(0.0, 6.0, 12.0, rgba(0xD9A994, 0.30)));
+    c.shadow(&panel, (0.0, 6.0), rgba(0xD9A994, 0.30));
     c.fill(&panel, WHITE);
     c.stroke(&panel, 1.8, hex(0xEED5BF));
     c.fill(&rect(0.0, 1386.0, w, 54.0), ESPRESSO);

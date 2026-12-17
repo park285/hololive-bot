@@ -380,9 +380,9 @@ fn lockup(c: &mut Canvas<'_>, px: &Prism<'_, '_>, tx: f64, ink: &Ink) {
         center(pill_t, &count, pill_x + pill_w / 2.0, pill_cy),
         th.head_badge.fg,
     );
-    let raw = c.text_shape(left(tracked(42.0 * s, Face::XBold, -0.9), &title, tx, 0.0));
-    let (_, _, _, ty1) = raw.bounds();
-    c.fill(&xf(&raw, mv(0.0, ink.bottom - ty1)), th.ink);
+    let title_t = tracked(42.0 * s, Face::XBold, -0.9);
+    let (_, _, _, bottom) = c.text_shape(left(title_t, &title, tx, 0.0)).bounds();
+    c.text(left(title_t, &title, tx, ink.bottom - bottom), th.ink);
 }
 
 fn header(c: &mut Canvas<'_>, px: &Prism<'_, '_>) {

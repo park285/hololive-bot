@@ -4,7 +4,7 @@ use super::model::{
     Celebrant, MemberColors, col_alpha, initial, member_palette, shared_group_info,
 };
 use super::prism::{Badge, Look, Prism, column_x};
-use crate::draw::canvas::{Canvas, Drop, Linear, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, circle, pt, rect};
 use crate::draw::num::float;
@@ -92,15 +92,7 @@ fn quiet_cell(c: &mut Canvas<'_>, th: &Look, cell: &Cell<'_, '_>) {
 
 fn card(c: &mut Canvas<'_>, th: &Look, b: Rect, mp: &MemberColors) -> (f64, f64) {
     let sh = b.rrect(15.0);
-    c.shadow(
-        &sh,
-        Drop {
-            dx: 0.0,
-            dy: 6.0,
-            blur: 14.0,
-            col: th.card_shadow,
-        },
-    );
+    c.shadow(&sh, (0.0, 6.0), th.card_shadow);
     c.fill_linear(
         &sh,
         &Linear {
@@ -315,26 +307,18 @@ pub fn cell_badge(c: &mut Canvas<'_>, badge: &Badge, anchor: (f64, f64, f64), ta
 }
 
 pub fn hero_portrait(c: &mut Canvas<'_>, d: Disc, e: &Celebrant<'_>, ring: Rgba) {
-    let shadow = Drop {
-        dx: 0.0,
-        dy: 3.0,
-        blur: 6.0,
-        col: rgba(0x142038, 0.14),
-    };
-    c.shadow(&circle(d.cx, d.cy, d.r + 3.8), shadow);
+    c.shadow(
+        &circle(d.cx, d.cy, d.r + 3.8),
+        (0.0, 3.0),
+        rgba(0x142038, 0.14),
+    );
     c.fill(&circle(d.cx, d.cy, d.r + 4.0), ring);
     c.fill(&circle(d.cx, d.cy, d.r + 1.8), WHITE);
     portrait_fill(c, d, e, ring);
 }
 
 fn cutout_portrait(c: &mut Canvas<'_>, th: &Look, d: Disc, e: &Celebrant<'_>) {
-    let shadow = Drop {
-        dx: 0.0,
-        dy: 2.0,
-        blur: 4.0,
-        col: th.cutout_outer,
-    };
-    c.shadow(&circle(d.cx, d.cy, d.r + 2.2), shadow);
+    c.shadow(&circle(d.cx, d.cy, d.r + 2.2), (0.0, 2.0), th.cutout_outer);
     c.fill(&circle(d.cx, d.cy, d.r + 2.4), th.cutout_inner);
     portrait_fill(c, d, e, colors(th, e).bar);
 }

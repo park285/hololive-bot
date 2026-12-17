@@ -1,6 +1,6 @@
 use super::ring_grad;
 use super::{P, Style, WHITE, antenna_pin, signal_bars, table};
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, circle, deg, poly, pt, rect};
 use crate::draw::text::{Face, tracked};
@@ -79,7 +79,7 @@ fn backdrop_c(c: &mut Canvas<'_>, board: Rect) {
     c.fill(&poly(&[w, h, w - 200.0, h, w, h - 160.0]), POP_CYAN);
     c.fill(&poly(&[w, 0.0, w - 190.0, 0.0, w, 170.0]), POP_PINK);
     let br = board.rrect(28.0);
-    c.shadow(&br, drop(0.0, 8.0, 18.0, rgba(0x0B1040, 0.48)));
+    c.shadow(&br, (0.0, 8.0), rgba(0x0B1040, 0.48));
     c.fill(&br, hex(0xF7F8FF));
     c.stroke(&br, 4.2, POP_NAVY);
     let tape = Rect::new(board.cx() - 180.0, board.y + 4.0, 360.0, 12.0);

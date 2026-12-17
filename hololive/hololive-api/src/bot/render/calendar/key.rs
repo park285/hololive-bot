@@ -3,7 +3,7 @@ use hololive_shared::member::{CalendarEntry, Member};
 use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
 
-pub(in crate::bot::render) const CACHE_VERSION: &str = "v11";
+pub(in crate::bot::render) const CACHE_VERSION: &str = "v12";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CalendarMonth {

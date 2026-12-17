@@ -1,5 +1,5 @@
 use super::{Style, table, wavy_cancel_lines};
-use crate::draw::canvas::{Canvas, drop};
+use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, Shape, deg, line, poly, pt, rect};
 use crate::draw::text::{Face, center, left, tracked, txt};
@@ -24,7 +24,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         envelope_board(c, board);
         let seal_y = board.y + 280.0;
         let seal = scallop(pt(board.cx(), seal_y), 21.0, 2.2, 14);
-        c.shadow(&seal, drop(0.0, 3.0, 5.0, rgba(0x8A2D3B, 0.30)));
+        c.shadow(&seal, (0.0, 3.0), rgba(0x8A2D3B, 0.30));
         c.fill(&seal, POST_RED);
         c.fill(&heart(board.cx(), seal_y, 8.2), hex(0xFFFFFF));
     });
@@ -74,7 +74,7 @@ fn envelope_board(c: &mut Canvas<'_>, board: Rect) {
     let h = c.h;
     c.tile((56.0, 56.0), stripes);
     let br = board.rrect(22.0);
-    c.shadow(&br, drop(0.0, 5.0, 14.0, rgba(0x3B1D24, 0.25)));
+    c.shadow(&br, (0.0, 5.0), rgba(0x3B1D24, 0.25));
     c.fill(&br, hex(0xFFFBF7));
     c.stroke(&br, 2.5, POST_NAVY);
     c.clip(&br, 1.0, |l| {

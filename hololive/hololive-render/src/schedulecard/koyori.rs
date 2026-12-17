@@ -9,8 +9,8 @@ use std::f64::consts::PI;
 
 use super::Status;
 use super::layout::{
-    RowStyle, SlotBox, TimeKind, TitleBlock, chip_gap, layout_off, mark_band, strike, text_struck,
-    time_label,
+    OffInks, RowStyle, SlotBox, TimeKind, TitleBlock, chip_gap, layout_off, mark_band, strike,
+    text_struck, time_label,
 };
 use super::prepare::Slot;
 use super::shapes::{Pose, heart};
@@ -72,13 +72,6 @@ pub struct KokoroInks {
     pub ear: Rgba,
     pub eye: Rgba,
     pub blush: Rgba,
-}
-
-#[derive(Clone, Copy)]
-pub struct OffInks {
-    pub main: Rgba,
-    pub sub: Rgba,
-    pub mark: Rgba,
 }
 
 #[derive(Clone, Copy)]
@@ -681,11 +674,7 @@ fn draw_tag_chips(c: &mut Canvas<'_>, t: Txt, tags: &[String], at: (Pt, &SlotPal
 pub fn draw_off_inline(c: &mut Canvas<'_>, slot: &Slot, at: (Pt, f64), style: (Txt, Txt, OffInks)) {
     let ((pos, max_w), (main_t, sub_t, inks)) = (at, style);
     let off = layout_off(c.f, slot, (main_t, sub_t), max_w);
-    let mark = off.mark_shape(c, pos);
-    c.fill(&mark, inks.mark);
-    let (main_s, sub_s) = off.shape(c, pos);
-    c.fill(&main_s, inks.main);
-    c.fill(&sub_s, inks.sub);
+    off.draw_with_inks(c, pos, inks);
 }
 
 pub fn empty_dash(c: &mut Canvas<'_>, x: f64, cy: f64, col: Rgba) {

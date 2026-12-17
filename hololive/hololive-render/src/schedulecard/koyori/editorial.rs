@@ -4,7 +4,7 @@ use super::{
     HASHTAG, OffInks, SlotPalette, TagMode, TimeMode, benzene_ring, draw_off_inline,
     draw_photo_clipped, draw_time_mark, draw_title_block, empty_dash, fit_name, necktie_charm,
 };
-use crate::draw::canvas::{Canvas, drop};
+use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Arc, Rect, Shape, circle, dash, deg, line, poly, pt, rect};
 use crate::draw::num::float;
@@ -101,7 +101,7 @@ fn backdrop(c: &mut Canvas<'_>) {
         t.fill(&dots, rgba(0xFFFFFF, 0.55));
     });
     let page = Rect::new(34.0, 28.0, 1012.0, 1380.0).rrect(8.0);
-    c.shadow(&page, drop(6.0, 6.0, 12.0, rgba(0xCFA6B7, 0.38)));
+    c.shadow(&page, (6.0, 6.0), rgba(0xCFA6B7, 0.38));
     c.fill(&page, IVORY);
     c.stroke(&Rect::new(46.0, 40.0, 988.0, 1356.0).rrect(4.0), 1.6, GOLD);
     c.stroke(

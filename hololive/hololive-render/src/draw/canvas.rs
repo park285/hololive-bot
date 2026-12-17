@@ -8,7 +8,6 @@ use super::resample::{Aff3, transform};
 use super::text::Fonts;
 use crate::Photo;
 
-mod blur;
 mod outlines;
 mod scan;
 
@@ -22,7 +21,6 @@ struct Scratch {
     mask: Vec<u8>,
     layer: Vec<u8>,
     radial_x: Vec<f64>,
-    blur: blur::Blur,
 }
 
 impl Scratch {
@@ -69,18 +67,6 @@ pub struct Linear<'s> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Drop {
-    pub dx: f64,
-    pub dy: f64,
-    pub blur: f64,
-    pub col: Rgba,
-}
-
-pub const fn drop(dx: f64, dy: f64, blur: f64, col: Rgba) -> Drop {
-    Drop { dx, dy, blur, col }
-}
-
-#[derive(Clone, Copy, Debug)]
 pub struct Tint {
     pub v: u32,
     pub alpha: f64,
@@ -122,12 +108,25 @@ fn alpha_byte(a: f64) -> u8 {
 fn fill_coverage(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
     let (w, h) = (index(r.dx()), index(r.dy()));
     let need = w * h;
+    buf.clear();
     buf.resize(need, 0);
-    buf.fill(0);
     match scan::fill(scale, s, r, buf) {
         scan::Scan::Drawn => {}
         scan::Scan::Unsupported => rasterize(scale, s, r, buf),
     }
+}
+
+fn downsample_text(samples: &[u8], stride: usize) -> Vec<u8> {
+    let mut pix = Vec::with_capacity(samples.len() / 4);
+    for rows in samples.chunks_exact(2 * stride) {
+        let (top, bottom) = rows.split_at(stride);
+        let pairs = top.as_chunks::<2>().0.iter().zip(bottom.as_chunks::<2>().0);
+        pix.extend(pairs.map(|(&[a, b], &[c, d])| {
+            let sum = u16::from(a) + u16::from(b) + u16::from(c) + u16::from(d);
+            u8::try_from((sum + 2) / 4).expect("average of four bytes")
+        }));
+    }
+    pix
 }
 
 fn rasterize(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
@@ -231,12 +230,12 @@ impl<'a> Canvas<'a> {
         )
     }
 
-    fn dev_rect(&self, s: &Shape, pad: f64) -> IRect {
-        self.device_bounds(s, pad).intersect(self.img.rect)
+    fn dev_rect(&self, s: &Shape) -> IRect {
+        self.device_bounds(s, 0.0).intersect(self.img.rect)
     }
 
-    fn mask_into(&mut self, s: &Shape, pad: f64) -> Option<IRect> {
-        let r = self.dev_rect(s, pad);
+    fn mask_into(&mut self, s: &Shape) -> Option<IRect> {
+        let r = self.dev_rect(s);
         if r.empty() {
             return None;
         }
@@ -244,12 +243,18 @@ impl<'a> Canvas<'a> {
         Some(r)
     }
 
-    pub(super) fn text_mask(&self, shape: &Shape) -> Alpha {
-        let rect = self.dev_rect(shape, 0.0);
-        let mut pix = Vec::new();
-        if !rect.empty() {
-            fill_coverage(self.s, shape, rect, &mut pix);
+    pub(super) fn text_mask(&mut self, shape: &Shape) -> Alpha {
+        let rect = self.dev_rect(shape);
+        if rect.empty() {
+            return Alpha {
+                rect,
+                pix: Vec::new(),
+            };
         }
+        let high = IRect::new(rect.x0 * 2, rect.y0 * 2, rect.x1 * 2, rect.y1 * 2);
+        let samples = &mut self.scratch.mask;
+        fill_coverage(self.s * 2.0, shape, high, samples);
+        let pix = downsample_text(samples, index(high.dx()));
         Alpha { rect, pix }
     }
 
@@ -258,7 +263,7 @@ impl<'a> Canvas<'a> {
             self.img.fill_over(r, col.wide());
             return;
         }
-        if let Some(r) = self.mask_into(s, 0.0) {
+        if let Some(r) = self.mask_into(s) {
             self.img.draw_uniform(
                 r,
                 col.wide(),
@@ -341,7 +346,7 @@ impl<'a> Canvas<'a> {
             }
             return;
         }
-        let Some(r) = self.mask_into(s, 0.0) else {
+        let Some(r) = self.mask_into(s) else {
             return;
         };
         let mut layer = Image::with_buffer(r, std::mem::take(&mut self.scratch.layer));
@@ -396,30 +401,12 @@ impl<'a> Canvas<'a> {
         );
     }
 
-    pub fn shadow(&mut self, s: &Shape, d: Drop) {
-        let Some(r) = self.mask_into(&xf(s, mv(d.dx, d.dy)), d.blur * 2.0) else {
-            return;
-        };
-        self.blur_shadow(r, d);
-    }
-
-    fn blur_shadow(&mut self, r: IRect, d: Drop) {
-        let rad = index(trunc(d.blur * self.s / 2.0).max(1));
-        self.scratch
-            .blur
-            .apply(&mut self.scratch.mask, index(r.dx()), rad);
-        self.img.draw_uniform(
-            r,
-            d.col.wide(),
-            AlphaRef {
-                rect: r,
-                pix: &self.scratch.mask,
-            },
-        );
+    pub fn shadow(&mut self, s: &Shape, offset: (f64, f64), col: Rgba) {
+        self.fill(&xf(s, mv(offset.0, offset.1)), col);
     }
 
     pub fn clip(&mut self, s: &Shape, opacity: f64, paint: impl FnOnce(&mut Self)) {
-        let Some(r) = self.mask_into(s, 0.0) else {
+        let Some(r) = self.mask_into(s) else {
             return;
         };
         let mut mask_pix = std::mem::take(&mut self.scratch.mask);
@@ -476,7 +463,7 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn photo_affine(&mut self, img: &Image, clip: &Shape, aff: &Aff3) {
-        if let Some(r) = self.mask_into(clip, 0.0) {
+        if let Some(r) = self.mask_into(clip) {
             let layer = render_photo_layer(img, r, aff, std::mem::take(&mut self.scratch.layer));
             self.img.draw_image(
                 r,
@@ -491,7 +478,7 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn vignette(&mut self, clip: &Shape, v: Vignette) {
-        let Some(r) = self.mask_into(clip, 0.0) else {
+        let Some(r) = self.mask_into(clip) else {
             return;
         };
         self.scratch

@@ -7,7 +7,7 @@ use super::layout::{RowStyle, TimeKind, layout_off, mark_band, mark_ink, text_st
 use super::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use super::shapes::{EnvelopeStyle, crescent, draw_envelope, heart, pose};
 use super::smartrows::{Cell, Spec, fit_rows};
-use crate::draw::canvas::{Canvas, drop};
+use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Pt, Rect, Shape, circle, dash, deg, line, pt};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -181,9 +181,9 @@ fn row_frame(c: &mut Canvas<'_>, st: &Style, b: Rect, d: &Day) {
         st.row_fill
     };
     if st.dark {
-        c.shadow(&sh, drop(0.0, 4.0, 10.0, rgba(0x000000, 0.34)));
+        c.shadow(&sh, (0.0, 4.0), rgba(0x000000, 0.34));
     } else {
-        c.shadow(&sh, drop(0.0, 2.5, 6.0, rgba(0x8A2D3B, 0.10)));
+        c.shadow(&sh, (0.0, 2.5), rgba(0x8A2D3B, 0.10));
     }
     c.fill(&sh, fill);
     c.stroke(&sh, 2.0, st.row_border);
