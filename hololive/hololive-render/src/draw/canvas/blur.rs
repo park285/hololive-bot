@@ -5,6 +5,7 @@ mod tests;
 
 const PASSES: usize = 3;
 const MAX_NARROW_RADIUS: usize = 90;
+const _: () = assert!(255 * (2 * MAX_NARROW_RADIUS + 1) <= 0xFFFF);
 
 fn narrow_average(radius: usize) -> impl Fn(u16) -> u8 + Copy {
     let div = u32::try_from(2 * radius + 1).expect("narrow radius");

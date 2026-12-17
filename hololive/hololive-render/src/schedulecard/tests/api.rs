@@ -350,6 +350,20 @@ fn both_png_errors_retain_the_encoder_source() {
     }
 }
 
+fn crowded(per_day: u8) -> Vec<Item> {
+    let template = super::cases::overflow().swap_remove(0);
+    (5..=11)
+        .flat_map(|d| {
+            let template = template.clone();
+            (0..per_day).map(move |i| Item {
+                day: date(d),
+                start: format!("{:02}:10", 8 + i),
+                ..template.clone()
+            })
+        })
+        .collect()
+}
+
 #[test]
 fn dense_overflow_cards_render_within_budget_across_all_layout_families() {
     let r = renderer();
@@ -366,11 +380,19 @@ fn dense_overflow_cards_render_within_budget_across_all_layout_families() {
         (KOYORI, None),
         (KOYORI, Some("editorial-pink")),
     ] {
-        let mut card = poster_card(channel, variant);
-        card.week_start = date(5);
-        card.week_end = date(11);
-        card.items = super::cases::overflow();
-        let png = r.render(&card).expect("overflow render");
-        assert!(png.len() <= MAX_PAGE_BYTES, "{channel} {variant:?}");
+        for items in [super::cases::overflow(), crowded(10)] {
+            let mut card = poster_card(channel, variant);
+            card.week_start = date(5);
+            card.week_end = date(11);
+            card.items = items;
+            super::super::layout::FLOOR_MISSES.with(|misses| misses.set(0));
+            let png = r.render(&card).expect("overflow render");
+            assert!(png.len() <= MAX_PAGE_BYTES, "{channel} {variant:?}");
+            assert_eq!(
+                super::super::layout::FLOOR_MISSES.with(std::cell::Cell::get),
+                0,
+                "{channel} {variant:?}"
+            );
+        }
     }
 }

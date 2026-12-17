@@ -1,7 +1,7 @@
 use super::Status;
 use super::layout::{
     K_FLOOR, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits, compact_scale,
-    k_step, layout_title, time_label,
+    k_step, layout_title, settle_floor, time_label,
 };
 use super::prepare::{Day, Slot};
 use crate::draw::num::float;
@@ -213,6 +213,7 @@ fn fit_scale(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, k_max: f64) -> Fit {
     loop {
         let l = build(f, days, spec, (k, true));
         if l.ok || k <= K_FLOOR {
+            settle_floor(l.ok);
             return Fit {
                 cells: l.cells,
                 k,

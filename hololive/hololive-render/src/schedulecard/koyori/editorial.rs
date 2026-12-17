@@ -11,7 +11,7 @@ use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, center, left, right, tracked, txt};
 use crate::schedulecard::layout::{
     K_FLOOR, K_MAX, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
-    compact_scale, k_step, layout_title, time_label,
+    compact_scale, k_step, layout_title, settle_floor, time_label,
 };
 use crate::schedulecard::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::schedulecard::shapes::{heart, pose};
@@ -305,6 +305,7 @@ fn fit_right_scale(f: &Fonts<'_>, days: &[Day], area: Rect) -> RightFit {
     loop {
         let (cells, _, raw_ok) = build_right(f, days, area, (k, true));
         if raw_ok || k <= K_FLOOR {
+            settle_floor(raw_ok);
             return RightFit { cells, k };
         }
         k -= 0.02;

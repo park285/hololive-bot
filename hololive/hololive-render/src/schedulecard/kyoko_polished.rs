@@ -2,7 +2,7 @@ use super::Status;
 use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style};
 use super::layout::{
     K_FLOOR, K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
-    compact_scale, k_step, layout_off, layout_title, pill, text_struck, time_label,
+    compact_scale, k_step, layout_off, layout_title, pill, settle_floor, text_struck, time_label,
 };
 use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, shield_unit, stripes};
@@ -445,6 +445,7 @@ fn fit(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> (Layout, f64) {
     loop {
         let l = build(f, g, days, (k, has_lang, true));
         if l.ok || k <= K_FLOOR {
+            settle_floor(l.ok);
             return (l, k);
         }
         k -= 0.02;

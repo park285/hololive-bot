@@ -330,6 +330,21 @@ pub fn compact_scale(k: f64) -> f64 {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub static FLOOR_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn settle_floor(fits: bool) {
+    if !fits {
+        FLOOR_MISSES.with(|misses| misses.set(misses.get() + 1));
+    }
+}
+
+#[cfg(not(test))]
+pub const fn settle_floor(_: bool) {}
+
 pub fn k_step(k: f64) -> f64 {
     if k > TIGHT_START { 0.03 } else { 0.02 }
 }
@@ -443,6 +458,7 @@ pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> TableFit {
     loop {
         let (t, total, _) = build_table(f, tb, k, true);
         if total <= avail || k <= K_FLOOR {
+            settle_floor(total <= avail);
             return spread(t, total, avail);
         }
         k -= 0.02;

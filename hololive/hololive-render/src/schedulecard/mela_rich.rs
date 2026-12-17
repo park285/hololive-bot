@@ -272,7 +272,10 @@ fn day_body(c: &mut Canvas<'_>, st: &Style, lane: Lane, day: DayRow<'_>) {
 fn day_plate(c: &mut Canvas<'_>, st: &Style, d: &Day, at: (Pt, f64, f64)) {
     let (p, step, cap_h) = at;
     if st.talisman_plate {
-        talisman_date(c, p, ((step - 14.0) / 92.0).clamp(0.45, 1.0), d);
+        let scale = ((step - 14.0) / 92.0)
+            .clamp(0.45, 1.0)
+            .min((step - 2.0) / 92.0);
+        talisman_date(c, p, scale, d);
     } else {
         diamond_date(
             c,

@@ -2,7 +2,7 @@ use crate::schedulecard::theme::Background;
 
 use super::layout::{
     K_FLOOR, K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
-    compact_scale, k_step, layout_off, layout_title, pill, text_struck, time_label,
+    compact_scale, k_step, layout_off, layout_title, pill, settle_floor, text_struck, time_label,
 };
 use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, stripes};
@@ -296,6 +296,7 @@ fn fit(f: &Fonts<'_>, days: &[Day], g: Rect) -> (Built, f64) {
         let built = build(f, days, g, (k, true));
         let fits = built.total <= g.h;
         if fits || k <= K_FLOOR {
+            settle_floor(fits);
             return (built, k);
         }
         k -= 0.02;
