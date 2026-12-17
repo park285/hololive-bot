@@ -7,8 +7,8 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 
 - 정적 문구의 정본은 DB 카탈로그 `notification_templates`(minijinja 문법 본문)와 `message_strings`(namespace/key/value)입니다. 방송 이력처럼 기존 formatter가 구조를 조합하는 표면은 해당 formatter가 소유하며 카탈로그와 같은 문자 보호·강조·링크·접기 규칙을 적용합니다.
 - `message_strings`는 bot plane·alarm-worker가 기동 때 한 번 적재하고, 코드가 쓰는 타입 있는 key(`hololive/hololive-shared/src/messagestrings.rs`의 `Key`)와 동적 조회 namespace를 검증한다. 누락되면 기동에 실패하며, 코드 대체 문구·조회 중 재적재·sentinel 대체 값은 없다. 템플릿 렌더 실패 응답은 `error/command_processing_failed` 문구를 쓰고, 예약 알림은 렌더에 실패하면 발송하지 않는다. 새 key를 추가하면 `messagestrings` key 목록과 시드 SQL 계약 테스트(format 인자 수 포함)를 함께 갱신한다.
-- 소비 plane은 3곳: bot plane formatter(`hololive/hololive-api/src/bot/formatter/`), alarm-worker(`hololive/hololive-alarm-worker/src/dispatch/render.rs`), alarm-worker YouTube outbox formatter(`hololive/hololive-alarm-worker/src/youtube/engine/format.rs`). 같은 키를 복수 plane이 렌더하므로 문구 변경 전에 §11 소비자 매트릭스를 확인한다.
-- 템플릿 렌더러(`hololive/hololive-shared/src/template/store.rs`의 `Renderer`)는 호출마다 현재 template `row_version`을 확인하고, YouTube outbox 포맷터(`hololive/hololive-alarm-worker/src/youtube/engine/format.rs`)는 `Renderer::render_batch`로 묶음 전체의 버전을 한 SQL 문장에서 확인한다. 본문·렌더 결과는 각각 64KiB(`SOURCE_LIMIT`·`OUTPUT_LIMIT`), 실행 예산은 minijinja fuel 200,000(`hololive/hololive-shared/src/template/engine.rs`의 `FUEL`)이다. 초과는 부분 결과 없이 실패한다. fuel은 템플릿 명령 단위로 차감되므로 실행 중인 필터를 강제 중단하는 sandbox는 아니다.
+- 소비 plane은 3곳: bot plane formatter(`hololive/hololive-bot-commands/src/formatter/`), alarm-worker(`hololive/hololive-alarm-worker/src/dispatch/render.rs`), alarm-worker YouTube outbox formatter(`hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`). 같은 키를 복수 plane이 렌더하므로 문구 변경 전에 §11 소비자 매트릭스를 확인한다.
+- 템플릿 렌더러(`hololive/hololive-shared/src/template/store.rs`의 `Renderer`)는 호출마다 현재 template `row_version`을 확인하고, YouTube outbox 포맷터(`hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`)는 `Renderer::render_batch`로 묶음 전체의 버전을 한 SQL 문장에서 확인한다. 본문·렌더 결과는 각각 64KiB(`SOURCE_LIMIT`·`OUTPUT_LIMIT`), 실행 예산은 minijinja fuel 200,000(`hololive/hololive-shared/src/template/engine.rs`의 `FUEL`)이다. 초과는 부분 결과 없이 실패한다. fuel은 템플릿 명령 단위로 차감되므로 실행 중인 필터를 강제 중단하는 sandbox는 아니다.
 - 프로젝트 필터는 `displayline`·`mdsafe`·`mdescape`·`truncate`·`trustedlink`(`hololive/hololive-shared/src/template/filters.rs`)이고 나머지는 minijinja 기본 필터다. 중간 값 크기는 따로 제한하지 않으며 최종 출력의 64KiB 검사와 fuel이 상한이다. 애플리케이션이 전달한 대형 데이터 자체의 할당은 이 제한의 격리 대상이 아니다.
 
 ## 2. 톤 원칙
@@ -75,7 +75,7 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 ## 5. org 라벨 정책 — unmarked default
 
 - Hololive 소속은 무표기(브래킷 억제). 그 외 org만 `[니지산지] 이름` 형식으로 표기한다.
-- 라벨 값의 SSOT는 `message_strings`의 `org` 네임스페이스. Hololive 억제는 `hololive/hololive-api/src/bot/formatter/streams.rs`의 `HOLOLIVE_ORG` 비교 단일 헬퍼(도메인 규칙)로 구현하고, org 미등록 값은 raw passthrough(`[VSPO]` 등)한다.
+- 라벨 값의 SSOT는 `message_strings`의 `org` 네임스페이스. Hololive 억제는 `hololive/hololive-bot-commands/src/formatter/streams.rs`의 `HOLOLIVE_ORG` 비교 단일 헬퍼(도메인 규칙)로 구현하고, org 미등록 값은 raw passthrough(`[VSPO]` 등)한다.
 - streams 경로의 `[Holo]` 표기(및 해당 테스트 기대치)는 정책 적용 커밋에서 함께 제거한다.
 
 ## 6. 명령어 표기 canon
@@ -96,7 +96,7 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 
 ## 8. '전체보기' 접기(fold) 정책
 
-- `hololive/hololive-api/src/templateview.rs`의 `fold_for_see_more(text)`는 글자 수 임계 없이 머리 문단(첫 빈 줄 앞, 최대 4줄) 끝에 ZWSP 500개를 붙입니다. 4줄 안에 빈 줄이 없으면 첫 줄만 남깁니다. 빈 본문·한 줄 본문·이미 패딩된 본문은 그대로 유지합니다.
+- `hololive/hololive-bot-commands/src/templateview.rs`의 `fold_for_see_more(text)`는 글자 수 임계 없이 머리 문단(첫 빈 줄 앞, 최대 4줄) 끝에 ZWSP 500개를 붙입니다. 4줄 안에 빈 줄이 없으면 첫 줄만 남깁니다. 빈 본문·한 줄 본문·이미 패딩된 본문은 그대로 유지합니다.
 - `BOT_SEE_MORE_FOLD`는 bot plane의 기능별 접기 스위치입니다. 기본 `true`이며 `false`이면 프로그램이 자동 패딩을 넣지 않습니다. 카카오톡 자체의 긴 메시지 접기는 제어하지 않습니다.
 - 라이브·예정 방송·채널 일정·방송 이력·알람 목록·멤버 목록·캘린더 텍스트는 표시 결과 0건이면 안내문, 1건이면 펼침, 2건 이상이면 접습니다. 멤버 지정 조회에도 동일하게 적용합니다. 멤버 목록은 정규화 후 유효 멤버 수, 캘린더는 nil 멤버를 제외한 표시 건수를 셉니다. 표시 한도·필터 안내는 별도 항목으로 세지 않습니다.
 - 방송시간은 머리 문단(기간·방송 시간 합계·횟수)이 요약이므로 1건이어도 접고, 방송 목록은 전체보기 뒤에 둡니다.

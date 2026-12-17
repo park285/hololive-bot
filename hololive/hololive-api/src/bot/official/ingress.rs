@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_bot_durability::durability::{InboxMessage, InboxRepository};
 use hololive_shared::privacylog;
 use kakaotalk_bot::Event;
 use kakaotalk_bot_runtime::{AdmissionOutcome, EventEnvelope, EventSink, SinkError};
@@ -8,7 +9,6 @@ use tokio::sync::Notify;
 use workercontract::{AdmissionResult, Counters};
 
 use super::{Message, room_id};
-use crate::bot::durability::{InboxMessage, InboxRepository};
 
 const ADMIT_BUDGET: Duration = Duration::from_secs(4);
 

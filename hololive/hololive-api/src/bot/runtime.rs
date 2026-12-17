@@ -15,6 +15,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_api_shared::acl::Acl;
+use hololive_api_shared::alarmhttp;
+use hololive_api_shared::gemini;
+use hololive_api_shared::officialidentity::Directory;
+use hololive_bot_commands::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
+use hololive_bot_commands::messaging::{Adapter, ErrorKey};
+use hololive_bot_durability::durability::{
+    OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
+    WebhookNonceStore, official_images_path, store_path,
+};
 use hololive_shared::exposition::{Families, Gather};
 use hololive_shared::failure::{Context, Failure, render};
 use hololive_shared::health::Health;
@@ -36,21 +46,11 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use workercontract::{Counters, ProfileFileChecker, Registration};
 
-use crate::acl::Acl;
-use crate::alarmhttp;
 use crate::bot::broadcasttypedecision::{self, GeminiJudge, PgStore, ThumbnailDownloader};
-use crate::bot::durability::{
-    OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
-    WebhookNonceStore, official_images_path, store_path,
-};
-use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
-use crate::bot::messaging::{Adapter, ErrorKey};
 use crate::bot::official;
 use crate::bot::orchestration::transport::{ObservedReplyOutbox, OutboxWriteObserver};
 use crate::bot::orchestration::{BotConfig, BotDependencies, ProdBot};
 use crate::config::{BotPlaneConfig, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX};
-use crate::gemini;
-use crate::officialidentity::Directory;
 
 use durable::{
     DurableConfig, DurableRepos, DurableRuntime, DurableState, DurableStateInit, RunningDurable,
@@ -593,7 +593,7 @@ fn build_bot_webhook(input: WebhookBuildInput<'_>) -> Result<Arc<WebhookHandler>
     })
 }
 
-type InboxRepositoryAlias = crate::bot::durability::InboxRepository;
+type InboxRepositoryAlias = hololive_bot_durability::durability::InboxRepository;
 
 pub struct BotRuntime {
     plane: BotPlane,

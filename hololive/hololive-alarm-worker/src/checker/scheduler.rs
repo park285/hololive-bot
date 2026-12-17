@@ -2,13 +2,14 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_shared::exposition::Families;
 use hololive_shared::postgres::Pool;
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use super::dedup::{Dedup, Hashes};
+use super::dedup::Dedup;
 use super::holodex::LiveSource;
 use super::metrics::Metrics;
 use super::notifier::Notifier;
@@ -18,7 +19,6 @@ use super::sessions::Sessions;
 use super::targets::Subscribers;
 use super::{Clock, Error};
 use crate::config::RuntimeConfig;
-use crate::kv::Kv;
 use crate::ledger::{self, Notification};
 use hololive_shared::alarmtiming::Targets;
 

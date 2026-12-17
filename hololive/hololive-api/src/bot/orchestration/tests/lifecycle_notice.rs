@@ -6,6 +6,20 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use hololive_api_shared::alarmhttp;
+use hololive_api_shared::scheduleposter::{
+    self, CardRequest, Notice, NoticeKind, PublishedSchedule, Row, RowStatus, Settlement, Week,
+};
+use hololive_bot_commands::handlers::{
+    LiveRoomLister, MemberLookup, NoticeDeps, ScheduleCardRenderer, ScheduleNoticeRepo,
+    SchedulePosterNotifier,
+};
+use hololive_bot_commands::matcher::{Group, Lookup};
+use hololive_bot_commands::render::{ScheduleError, ScheduleRequest};
+use hololive_bot_durability::durability::{
+    Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
+    ReplyPolicy, Store,
+};
 use hololive_shared::member::{self, Member, Roster};
 use hololive_shared::valkey::Error as ValkeyError;
 use iris_client::Error as IrisError;
@@ -13,27 +27,13 @@ use tempfile::tempdir;
 use time::macros::{date, datetime};
 use tokio_util::sync::CancellationToken;
 
-use super::support::{FakeRoomDir, MemoryOutbox, StubService};
-use crate::alarmhttp;
-use crate::bot::durability::{
-    Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
-    ReplyPolicy, Store,
-};
-use crate::bot::handlers::{
-    LiveRoomLister, MemberLookup, NoticeDeps, ScheduleCardRenderer, ScheduleNoticeRepo,
-    SchedulePosterNotifier,
-};
-use crate::bot::matcher::{Group, Lookup};
+use super::support::{FakeRoomDir, MemoryOutbox, Shared, StubService};
 use crate::bot::orchestration::lifecycle::{
     BotLifecycle, IrisReady, LifecycleConfig, LifecycleError, ReadyCache,
 };
 use crate::bot::orchestration::notice_runner::NoticeRunner;
 use crate::bot::orchestration::transport::{
     NoticeOutboxWriter, NoticeReplySink, OutboxTransport, ReplyOutboxWriter,
-};
-use crate::bot::render::{ScheduleError, ScheduleRequest};
-use crate::scheduleposter::{
-    self, CardRequest, Notice, NoticeKind, PublishedSchedule, Row, RowStatus, Settlement, Week,
 };
 
 type NoticeQueue = Mutex<VecDeque<Result<Option<Notice>, scheduleposter::Error>>>;
@@ -274,7 +274,7 @@ struct RetryNotices {
     card: PublishedSchedule,
 }
 
-impl ScheduleNoticeRepo for Arc<RetryNotices> {
+impl ScheduleNoticeRepo for Shared<RetryNotices> {
     fn notice_card(
         &self,
         _notice: &Notice,
@@ -379,7 +379,7 @@ impl ScheduleCardRenderer for SeededCards {
     }
 }
 
-impl ScheduleCardRenderer for Arc<SeededCards> {
+impl ScheduleCardRenderer for Shared<SeededCards> {
     fn render_schedule(
         &self,
         request: ScheduleRequest<'_>,
@@ -477,22 +477,22 @@ async fn schedule_poster_notice_retry_dedupes_sent_room_without_payload_divergen
         outcomes: Mutex::new(Vec::new()),
     });
     let (notice, member, card) = sample_changed_notice();
-    let notices = Arc::new(RetryNotices {
+    let notices = Shared::new(RetryNotices {
         queue: Mutex::new(VecDeque::from([Ok(Some(notice.clone())), Ok(Some(notice))])),
         settled: Mutex::new(Vec::new()),
         changed_posts: vec![77],
         card,
     });
-    let cards = Arc::new(SeededCards::default());
+    let cards = Shared::new(SeededCards::default());
     let sink = NoticeReplySink::new(Arc::new(OutboxTransport::new(
         Arc::clone(&writer),
         None::<FakeRoomDir>,
         false,
     )));
     let notifier = SchedulePosterNotifier::new(NoticeDeps {
-        notices: Arc::clone(&notices),
+        notices: notices.clone(),
         lookup: FixedMember(member),
-        cards: Arc::clone(&cards),
+        cards: cards.clone(),
         rooms: StaticRooms(vec!["room-1".to_owned(), "room-2".to_owned()]),
         sink,
     });
@@ -521,7 +521,7 @@ async fn schedule_poster_notice_retry_dedupes_sent_room_without_payload_divergen
 #[derive(Default)]
 struct VaryingCards(AtomicUsize);
 
-impl ScheduleCardRenderer for Arc<VaryingCards> {
+impl ScheduleCardRenderer for Shared<VaryingCards> {
     fn render_schedule(
         &self,
         _request: ScheduleRequest<'_>,
@@ -548,16 +548,16 @@ async fn a_retry_that_renders_a_different_card_keeps_the_staged_rooms_and_absorb
         outcomes: Mutex::new(Vec::new()),
     });
     let (notice, member, card) = sample_changed_notice();
-    let notices = Arc::new(RetryNotices {
+    let notices = Shared::new(RetryNotices {
         queue: Mutex::new(VecDeque::from([Ok(Some(notice.clone())), Ok(Some(notice))])),
         settled: Mutex::new(Vec::new()),
         changed_posts: vec![77],
         card,
     });
     let notifier = SchedulePosterNotifier::new(NoticeDeps {
-        notices: Arc::clone(&notices),
+        notices: notices.clone(),
         lookup: FixedMember(member),
-        cards: Arc::new(VaryingCards::default()),
+        cards: Shared::new(VaryingCards::default()),
         rooms: StaticRooms(vec!["room-1".to_owned(), "room-2".to_owned()]),
         sink: NoticeReplySink::new(Arc::new(OutboxTransport::new(
             Arc::clone(&writer),
@@ -594,7 +594,7 @@ async fn a_retry_that_renders_a_different_card_keeps_the_staged_rooms_and_absorb
 
 struct CountingNotices(AtomicUsize);
 
-impl ScheduleNoticeRepo for Arc<CountingNotices> {
+impl ScheduleNoticeRepo for Shared<CountingNotices> {
     fn notice_card(
         &self,
         _notice: &Notice,
@@ -625,9 +625,9 @@ impl ScheduleNoticeRepo for Arc<CountingNotices> {
 async fn notice_runner_avoids_back_to_back_startup_drain_and_clamps_zero_interval() {
     let outbox = Arc::new(MemoryOutbox::default());
     let transport = Arc::new(OutboxTransport::new(outbox, None::<FakeRoomDir>, false));
-    let notices = Arc::new(CountingNotices(AtomicUsize::new(0)));
+    let notices = Shared::new(CountingNotices(AtomicUsize::new(0)));
     let notifier = SchedulePosterNotifier::new(NoticeDeps {
-        notices: Arc::clone(&notices),
+        notices: notices.clone(),
         lookup: StubService::default(),
         cards: StubService::default(),
         rooms: StubService::default(),
@@ -644,7 +644,7 @@ async fn notice_runner_avoids_back_to_back_startup_drain_and_clamps_zero_interva
     assert_eq!(notices.0.load(Ordering::SeqCst), 1);
 
     let zero_notifier = SchedulePosterNotifier::new(NoticeDeps {
-        notices: Arc::new(CountingNotices(AtomicUsize::new(0))),
+        notices: Shared::new(CountingNotices(AtomicUsize::new(0))),
         lookup: StubService::default(),
         cards: StubService::default(),
         rooms: StubService::default(),

@@ -24,7 +24,7 @@ use crate::ledger::PUBLISH_CHUNK;
 pub use holodex::Holodex;
 pub use profile::{
     AlarmDispatchPolicy, AlarmDispatchSettings, AlarmWorkerProfile, IDENTITY,
-    WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY, YouTubeDeliveryPolicy, YouTubeDeliverySettings,
+    WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY, YouTubeDeliverySettings,
     decode as decode_profile,
 };
 pub use runners::{Celebration, DispatchRetention, XSpaces};

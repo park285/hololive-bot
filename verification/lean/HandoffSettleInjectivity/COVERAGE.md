@@ -4,7 +4,7 @@
 
 ## 대상과 대응
 
-대상: `hololive/hololive-alarm-worker/src/youtube/store/handoff/settle.rs`, `youtube/store/complete.rs`, `youtube/queries/handoff_{admit,complete,request_close,request_reissue,reschedule,request_state}.sql`, 마이그레이션 `019_epoch4_handoff_settlement_proof.sql`.
+대상: `hololive/hololive-alarm-youtube/src/youtube/store/handoff/settle.rs`, `youtube/store/complete.rs`, `youtube/queries/handoff_{admit,complete,request_close,request_reissue,reschedule,request_state}.sql`, 마이그레이션 `019_epoch4_handoff_settlement_proof.sql`.
 
 | 코드 계약 | `HandoffSettleInjectivity.lean`의 정리 |
 | --- | --- |

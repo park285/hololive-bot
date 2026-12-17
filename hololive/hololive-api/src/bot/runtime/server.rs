@@ -1,6 +1,11 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use hololive_api_shared::officialidentity::Directory;
+use hololive_api_shared::readiness::{Check, Probe, postgres_check, responder, valkey_check};
+use hololive_bot_commands::matcher::Matcher;
+use hololive_bot_commands::{collabmembers, livequery};
+use hololive_bot_durability::durability::{OfficialImageRepository, Store};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
@@ -12,13 +17,8 @@ use http::request::Parts;
 use super::streampage::StreamPages;
 use super::webhook::{self, WebhookHandler};
 use super::{imagehost, shortlink};
-use crate::bot::durability::{OfficialImageRepository, Store};
-use crate::bot::matcher::Matcher;
 use crate::bot::orchestration::Shared;
-use crate::bot::{collabmembers, livequery};
 use crate::config::BotPlaneConfig;
-use crate::officialidentity::Directory;
-use crate::readiness::{Check, Probe, postgres_check, responder, valkey_check};
 
 pub struct ServerInputs {
     pub config: BotPlaneConfig,

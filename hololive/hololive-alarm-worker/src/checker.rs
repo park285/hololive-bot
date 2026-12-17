@@ -29,7 +29,7 @@ mod tier;
 #[cfg(test)]
 mod testing;
 
-pub use dedup::{DedupError, Hashes, NOTIFICATION_TTL};
+pub use dedup::{DedupError, NOTIFICATION_TTL};
 pub use holodex::LiveSource;
 pub use metrics::Metrics;
 pub use policy::Policy;

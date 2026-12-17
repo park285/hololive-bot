@@ -124,6 +124,10 @@ jobs:
                 ;;
               hololive/hololive-render/*)
                 rust_set[hololive-render]=1
+                rust_set[hololive-api-shared]=1
+                rust_set[hololive-schedule-poster]=1
+                rust_set[hololive-admin]=1
+                rust_set[hololive-bot-commands]=1
                 rust_set[hololive-api]=1
                 ;;
               hololive/hololive-po-broker/*)
@@ -138,12 +142,52 @@ jobs:
                 rust_set[hololive-api]=1
                 formal=true
                 ;;
+              hololive/hololive-api-shared/*)
+                rust_set[hololive-api-shared]=1
+                rust_set[hololive-schedule-poster]=1
+                rust_set[hololive-admin]=1
+                rust_set[hololive-bot-commands]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-schedule-poster/*)
+                rust_set[hololive-schedule-poster]=1
+                rust_set[hololive-admin]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-admin/*)
+                rust_set[hololive-admin]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-bot-commands/*)
+                rust_set[hololive-bot-commands]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-bot-durability/*)
+                rust_set[hololive-bot-durability]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-youtube/*)
+                rust_set[hololive-youtube]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-alarm-youtube/*)
+                rust_set[hololive-alarm-youtube]=1
+                rust_set[hololive-alarm-worker]=1
+                formal=true
+                ;;
               hololive/hololive-alarm-worker/*)
                 rust_set[hololive-alarm-worker]=1
                 formal=true
                 ;;
               hololive/hololive-collector/*)
                 rust_set[hololive-collector]=1
+                rust_set[hololive-youtube]=1
                 rust_set[hololive-api]=1
                 formal=true
                 ;;

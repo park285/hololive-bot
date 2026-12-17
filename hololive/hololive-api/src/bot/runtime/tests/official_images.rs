@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
+use hololive_bot_durability::durability::OfficialImageRepository;
+use hololive_bot_durability::durability::Store;
 use hololive_shared::httpserver::{Reply, Router};
 use http::header::USER_AGENT;
 use http::{Method, Request, StatusCode};
@@ -9,8 +11,6 @@ use http_body_util::Empty;
 
 use tempfile::TempDir;
 
-use crate::bot::durability::OfficialImageRepository;
-use crate::bot::durability::Store;
 use crate::bot::official::image_url;
 use crate::bot::runtime::imagehost;
 

@@ -1,4 +1,5 @@
-use hololive_shared::sha256::{Sha256, sha256};
+use hololive_alarm_youtube::requestid::digest;
+use hololive_shared::sha256::sha256;
 
 use super::hex;
 use super::payload::{Broadcast, Event};
@@ -14,8 +15,6 @@ const GROUP_PREFIX: &str = "alarm-group-v1:";
 const GROUP_DOMAIN: &str = "alarm-dispatch-group-v1";
 const SEND_UNIT_DOMAIN: &str = "alarm-send-unit-v1";
 const SEND_UNIT_REQUEST_PREFIX: &str = "hololive-alarm:";
-const OUTBOX_DOMAIN: &str = "youtube-outbox-delivery-v1";
-const OUTBOX_REQUEST_PREFIX: &str = "hololive-outbox:";
 
 impl Event {
     pub fn key(&self) -> String {
@@ -176,23 +175,4 @@ pub fn send_units(deliveries: &[(&str, &str)]) -> Vec<SendUnit> {
             }
         })
         .collect()
-}
-
-pub fn outbox_request_id(room: &str, dedupe_keys: &[&str]) -> String {
-    let parts: Vec<&str> = [OUTBOX_DOMAIN, room.trim()]
-        .into_iter()
-        .chain(dedupe_keys.iter().map(|key| key.trim()))
-        .collect();
-    format!("{OUTBOX_REQUEST_PREFIX}{}", hex(&digest(&parts)[..16]))
-}
-
-fn digest(parts: &[&str]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    for (index, part) in parts.iter().enumerate() {
-        if index > 0 {
-            hasher.update(&[0_u8]);
-        }
-        hasher.update(part.as_bytes());
-    }
-    hasher.finish()
 }

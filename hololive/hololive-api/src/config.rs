@@ -1,14 +1,14 @@
-use std::path::PathBuf;
 use std::time::Duration;
 
+use hololive_admin::config::AdminPlaneConfig;
+use hololive_api_shared::acl;
+use hololive_api_shared::alarmhttp::InternalH3Options;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::{
     BotSettings, CacheSettings, HolodexSettings, IrisSettings, LoggingSettings,
-    NotificationSettings, OfficialScheduleSettings, PostgresSettings, ServerSettings,
+    OfficialScheduleSettings, PostgresSettings, ServerSettings,
 };
-
-use crate::acl;
-use crate::youtube::runtime::config::Config as YouTubePlaneConfig;
+use hololive_youtube::runtime::config::Config as YouTubePlaneConfig;
 
 pub mod listeners;
 mod load;
@@ -36,21 +36,10 @@ pub use youtube::{
 pub const DEFAULT_ADMIN_API_PORT: i64 = 30006;
 pub const MAX_API_PROCESS_POSTGRES_CONNS: usize = 16;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct InternalH3Options {
-    pub ca_cert_file: String,
-    pub server_name: String,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WebhookConfig {
     pub max_body_bytes: usize,
     pub dedup_timeout: Duration,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IngestionConfig {
-    pub photo_sync_enabled: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -72,21 +61,6 @@ pub struct BotPlaneConfig {
     pub api_worker_profile: ApiWorkerProfile,
     pub alarm_service_url: String,
     pub broadcast_type_gemini_key_file: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct AdminPlaneConfig {
-    pub environment: String,
-    pub server: ServerSettings,
-    pub internal_h3: InternalH3Options,
-    pub postgres: PostgresSettings,
-    pub notification: NotificationSettings,
-    pub ingestion: IngestionConfig,
-    pub settings_file_path: PathBuf,
-    pub alarm_service_url: String,
-    pub x_spaces_key_file: String,
-    pub schedule_poster_config_file: String,
-    pub schedule_poster_gemini_key_file: String,
 }
 
 #[derive(Clone, Debug)]

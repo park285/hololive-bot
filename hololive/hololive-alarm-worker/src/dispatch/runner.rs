@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_alarm_youtube::kv::Kv;
 use thiserror::Error;
 
 use hololive_shared::exposition::Families;
@@ -15,7 +16,6 @@ use workercontract::{AttemptOutcome, Counters, ExecutorTracker};
 use crate::config::AlarmDispatchPolicy;
 use crate::dispatch::maintenance::Recovery;
 use crate::dispatch::render::{Members, Renderer};
-use crate::kv::Kv;
 use crate::ledger::{
     self, Admitted, Claim, Draft, Drained, Failure, Miss, Reason, Requeue, Route, SendRequest,
     StoredError, Terminal, Unreleased, Worker,
@@ -27,7 +27,7 @@ mod idle;
 mod metrics;
 mod plan;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use cause::{CODE_UNKNOWN, Cause};
 use group::Group;

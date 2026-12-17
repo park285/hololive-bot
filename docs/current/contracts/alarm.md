@@ -23,7 +23,7 @@ X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한
 
 ## Provider
 
-- HTTP provider: `alarm-worker` registers the `/internal/alarm/*` routes in `hololive/hololive-alarm-worker/src/subscription/routes.rs` (`routes`). The bot/admin client stays in `hololive/hololive-api/src/alarmhttp.rs`.
+- HTTP provider: `alarm-worker` registers the `/internal/alarm/*` routes in `hololive/hololive-alarm-worker/src/subscription/routes.rs` (`routes`). The bot/admin client stays in `hololive/hololive-api-shared/src/alarmhttp.rs`.
 - Domain owner: `alarm-worker`.
 - The actual subscription service is `hololive/hololive-alarm-worker/src/subscription.rs` (`Store`) and `hololive/hololive-alarm-worker/src/subscription/routes.rs`. The same instance supplies the local scheduler's target/cache-warm port and the HTTP handler's route-specific ports.
 - `hololive-api` bot/admin planes require `ALARM_INTERNAL_URL` and construct worker clients. They do not register a second `/internal/alarm/*` provider or construct an in-process subscription service.
@@ -35,7 +35,7 @@ X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한
 - HTTP consumers: `hololive-api` bot/admin clients.
 - Dispatch outbox consumer: `alarm-worker` (`hololive/hololive-alarm-worker/src/dispatch/runner.rs`, claim in `hololive/hololive-alarm-worker/src/ledger/claim.rs`).
 - `alarm_state` read consumer: `hololive-api` — `alarms` 테이블을 다음 경로로 직접 읽습니다.
-  - YouTube plane: `hololive/hololive-api/src/youtube/runtime/queries/notification_channel_ids.sql`을 projection transaction 안에서 실행합니다. `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`hololive/hololive-api/src/youtube/targetprojection.rs`)로 상한을 둡니다.
+  - YouTube plane: `hololive/hololive-youtube/src/runtime/queries/notification_channel_ids.sql`을 projection transaction 안에서 실행합니다. `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`hololive/hololive-youtube/src/targetprojection.rs`)로 상한을 둡니다.
   - bot/admin plane은 `alarm.http`를 사용합니다. 통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane의 builder가 빈 `ALARM_INTERNAL_URL`을 거부합니다. `--check-config`와 기동은 같은 `alarmhttp::check_endpoint`를 써서, 자격 증명·경로·쿼리 없는 `https` origin과 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`·`HOLOLIVE_INTERNAL_H3_SERVER_NAME`을 환경과 관계없이 요구합니다. URL 미설정 시 in-process service/repository를 주입하는 분기는 없습니다.
   - `subscribe`/`unsubscribe`/`clear_room`을 함께 노출하는 alarms 저장소 `Store`는 alarm-worker의 `hololive/hololive-alarm-worker/src/subscription.rs`에 있고 어떤 crate도 `hololive-alarm-worker`에 의존하지 않으므로, collector와 hololive-api는 import할 수 없습니다.
 - Usage: alarm CRUD/query, next stream lookup, settings updates, dispatch delivery
@@ -143,7 +143,7 @@ after the soft claim decides again under the token CAS, so it is logged as a war
 may see a unit whose handoff is still unconfirmed for up to the horizon.
 
 YouTube delivery keeps the check on its pinned request, `youtube_notification_send_request` (migrations 336 and
-339), because one Iris request carries every pinned member of a room. `complete_sent`(`hololive/hololive-alarm-worker/src/youtube/store/complete.rs`) locks the pinned request before
+339), because one Iris request carries every pinned member of a room. `complete_sent`(`hololive/hololive-alarm-youtube/src/youtube/store/complete.rs`) locks the pinned request before
 its member deliveries (the claim order), requires the request generation and member set to equal the started
 owners, and in the same transaction as the `SENT` transition, tracking marks and the `SENT` ledger stores
 the 202 Iris request ID in `handoff_request_id` and schedules `handoff_next_check_at` min(5s, `youtube_delivery`
@@ -247,7 +247,7 @@ the stored target list is absent/empty under the existing settings contract.
 | Dispatch storage | `alarm_dispatch_events`, `alarm_dispatch_deliveries`; in-process wakeup (`Notify` in `hololive/hololive-alarm-worker/src/ledger/publisher.rs`) |
 | Method | mixed HTTP methods; PostgreSQL batch insert and leased claim; in-process wakeup after publish |
 | Version | HTTP unversioned; payload `VERSION: u8 = 1`; the publisher always writes this version and the consumer does not read it |
-| Contract package | `hololive/hololive-shared/src/contracts/alarm.rs` and `hololive/hololive-shared/src/contracts/alarm/subscription.rs` own the route constants, the single request/response wire types (`Subscribe`, `Unsubscribe`, `ClearRoom`, `AdvanceMinutes`, `RoomName`, `Subscribed`, `Unsubscribed`, `Cleared`, `EntryCount`, `Entry`, `LiveRooms`, `Envelope`) used by both the `alarmhttp` client and the worker routes, the `alarm_dispatch_deliveries.status` values (`Status` in `hololive/hololive-alarm-worker/src/ledger.rs` for the worker and `hololive/hololive-api/src/admin/dispatchops/model.rs` for the API admin `dispatchops`, spelled as in `alarm_dispatch_deliveries_status_check`), and the Iris handoff result codes (`Code` in `hololive/hololive-shared/src/iris/handoff.rs`); SQL assets keep the same values as literals; the queue payload type `Event`, its canonical validation and the payload fixtures are in `hololive/hololive-alarm-worker/src/dispatch/payload.rs` and `hololive/hololive-alarm-worker/src/dispatch/payload/fixtures/`; required-field checks (`room_id`, `channel_id`, `minutes >= 1`, present `room_name`) live in the worker's `hololive/hololive-alarm-worker/src/subscription.rs` (`Subscription::parse`, `Removal::parse`, `RoomLabel::parse`) and `hololive/hololive-alarm-worker/src/subscription/routes.rs` |
+| Contract package | `hololive/hololive-shared/src/contracts/alarm.rs` and `hololive/hololive-shared/src/contracts/alarm/subscription.rs` own the route constants, the single request/response wire types (`Subscribe`, `Unsubscribe`, `ClearRoom`, `AdvanceMinutes`, `RoomName`, `Subscribed`, `Unsubscribed`, `Cleared`, `EntryCount`, `Entry`, `LiveRooms`, `Envelope`) used by both the `alarmhttp` client and the worker routes, the `alarm_dispatch_deliveries.status` values (`Status` in `hololive/hololive-alarm-worker/src/ledger.rs` for the worker and `hololive/hololive-admin/src/dispatchops/model.rs` for the API admin `dispatchops`, spelled as in `alarm_dispatch_deliveries_status_check`), and the Iris handoff result codes (`Code` in `hololive/hololive-shared/src/iris/handoff.rs`); SQL assets keep the same values as literals; the queue payload type `Event`, its canonical validation and the payload fixtures are in `hololive/hololive-alarm-worker/src/dispatch/payload.rs` and `hololive/hololive-alarm-worker/src/dispatch/payload/fixtures/`; required-field checks (`room_id`, `channel_id`, `minutes >= 1`, present `room_name`) live in the worker's `hololive/hololive-alarm-worker/src/subscription.rs` (`Subscription::parse`, `Removal::parse`, `RoomLabel::parse`) and `hololive/hololive-alarm-worker/src/subscription/routes.rs` |
 | Envelope fixtures | `hololive/hololive-alarm-worker/src/dispatch/payload/fixtures/*.json` |
 
 ## Request
@@ -257,7 +257,7 @@ payload JSON은 `hololive/hololive-alarm-worker/src/dispatch/payload.rs`의 `Eve
 Live alarm notifications keep using `Notification` and the live-route validation in `TryFrom<WireIn> for Event` (`hololive/hololive-alarm-worker/src/dispatch/payload.rs`).
 Celebration notifications use `SourceKind=celebration` with `Celebration.Kind` `birthday` or `anniversary` only. Any other kind is rejected by the `TryFrom<WireIn> for Event` validation (`hololive/hololive-alarm-worker/src/dispatch/payload.rs`) before publish and by the egress envelope check before send, including deliveries whose request body is already pinned, so it ends as a pre-send failure (retry, then DLQ) and is never sent.
 YouTube 예정 최초공개는 발견 시 알리지 않는다. hololive-api는 `UPCOMING_PREMIERE` 영상에 `NEW_VIDEO` outbox를 만들지 않으며, 공개 전환 뒤에도 만들지 않는다. 구독자 알림은 live 세션(`youtube_live_sessions.is_premiere=true`)이 일반 방송과 같은 규칙으로 소유한다: upcoming 분 전 알림(`선행공개 N분 전`)과 일정 변경 알림, 그리고 분 전 target을 모두 지난 뒤 발견돼 분 전 알림을 받지 못한 방의 live catchup 시작 알림(`선행공개 시작`)이다. 이 계약은 기존 `NEW_VIDEO` 소유와 live 후보 제외를 대체한다.
-YouTube live/video/community/shorts rows are produced in `youtube_notification_outbox`; `alarm-worker` claims those rows, resolves rooms, renders with `hololive/hololive-alarm-worker/src/youtube/engine/format.rs`, sends through Iris/Kakao, and writes per-room delivery state. After committing rows `hololive-api` sends a payload-free Valkey wakeup (`youtube:delivery:wakeup`); polling still claims rows without it (`QUEUE_AND_PUBSUB_CONTRACTS.md`).
+YouTube live/video/community/shorts rows are produced in `youtube_notification_outbox`; `alarm-worker` claims those rows, resolves rooms, renders with `hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`, sends through Iris/Kakao, and writes per-room delivery state. After committing rows `hololive-api` sends a payload-free Valkey wakeup (`youtube:delivery:wakeup`); polling still claims rows without it (`QUEUE_AND_PUBSUB_CONTRACTS.md`).
 
 HTTP 요청·응답 wire 타입은 모듈 `hololive/hololive-shared/src/contracts/alarm/subscription.rs` 한 곳(`/count` 응답 `EntryCount` 포함)에 있으며 worker routes와 `alarmhttp` client가 같은 타입을 씁니다. 필수 값 검사는 worker의 `hololive/hololive-alarm-worker/src/subscription.rs`(`Subscription::parse`, `Removal::parse`, `RoomLabel::parse`)가 합니다.
 
@@ -301,12 +301,12 @@ members 한국어 표시명을 가졌다. 그래서 중간 단계(최신 `alarms
 | 순서 | members(`short_korean_name`→`korean_name`) → 표시 단계 `misc/vtuber_fallback` 문구(종단) |
 | 한도 | 표시 전용. 식별·dedup·라우팅에 쓰지 않고 외부 호출·재시도가 없음. 조회 오류는 trigger가 아님 |
 | Telemetry | `hololive_youtube_outbox_member_name_missing_total`(YouTube outbox 알림), `hololive_alarm_dispatch_member_name_missing_total`(방송·X 스페이스 알림)이 종단 문구로 알림을 만든 횟수 |
-| Owner | hololive-bot alarm(`hololive/hololive-alarm-worker/src/youtube/engine/format.rs`의 `member_name`·`display_name`, `hololive/hololive-alarm-worker/src/dispatch/render.rs`의 `member_name`) |
+| Owner | hololive-bot alarm(`hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`의 `member_name`·`display_name`, `hololive/hololive-alarm-worker/src/dispatch/render.rs`의 `member_name`) |
 | 검토 조건 | 지표가 0이 아니면 해당 채널의 members 한국어 표시명을 등록한다. 90일 동안 0이면 종단 문구 대신 포맷 실패로 바꿀지 다시 결정한다 |
 
-코드 근거는 `hololive/hololive-alarm-worker/src/youtube/engine/format.rs`의 `member_name`과 `hololive/hololive-alarm-worker/src/youtube/engine/queries/member_name.sql`이다.
+코드 근거는 `hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`의 `member_name`과 `hololive/hololive-alarm-youtube/src/youtube/engine/queries/member_name.sql`이다.
 
-YouTube outbox dispatch의 `member_name`(`hololive/hololive-alarm-worker/src/youtube/engine/format.rs`)은 `queries/member_name.sql`로 PostgreSQL 정본을
+YouTube outbox dispatch의 `member_name`(`hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`)은 `queries/member_name.sql`로 PostgreSQL 정본을
 조회한다(2026-10-02). 개별 발송 사전 포맷은 배치마다 채널당 한 번, 묶음 발송은 묶음마다 한 번 조회한다.
 조회 오류는 이 예외 계약의 trigger가 아니다. 대체 문구로 보내지 않고
 재시도 가능한 `format_message` 실패로 전이하며, grouped 발송이면 group 전체를 같은 실패로 전이한다. 조회 결과가 빈
@@ -334,7 +334,7 @@ migration 269가 컬럼과 읽지 않는 `misc/alarm_unknown_member` 문구를 �
 봇 명령 응답(`!라이브`, `!예정`, `!일정`, 알람 추가·해제, 방송기록, 동명이인 후보, 캘린더)은 members 정본
 `short_korean_name`→`korean_name`→`english_name` 순서로 멤버 이름을 표시한다(2026-10-05). 알림의 위 예외 계약과 달리
 `english_name`까지 쓰며 종단 문구는 없다. 담당은 `Member::display_name`(`hololive/hololive-shared/src/member.rs`)이고, SQL로 이름을 만드는 `!라이브` 목록
-(`hololive/hololive-api/src/bot/livequery/queries/snapshot.sql`)과 방송기록(`hololive/hololive-api/src/bot/handlers/queries/broadcast_history_list_page_template.sql`)이 같은 순서를 쓴다.
+(`hololive/hololive-bot-commands/src/livequery/queries/snapshot.sql`)과 방송기록(`hololive/hololive-bot-commands/src/handlers/queries/broadcast_history_list_page_template.sql`)이 같은 순서를 쓴다.
 
 - 식별·검색·dedup은 `channel_id`와 matcher 검색 키로 한다. 동명이인 안내의 복사 예시는 검색 키 형식
   `english_name (그룹)`(`Member::qualified_name`, `hololive/hololive-shared/src/member.rs`)을 유지한다.
@@ -345,7 +345,7 @@ migration 269가 컬럼과 읽지 않는 `misc/alarm_unknown_member` 문구를 �
 
 ### Live catchup 억제 marker의 실패 처리
 
-upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 증거입니다. marker를 읽지 못한 사실을 이미 알림을 받았다는 증거로 쓰지 않습니다. 다음은 기존 동작과 `hololive/hololive-alarm-worker/src/youtube/payload/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`가 재현하는 예외입니다.
+upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 증거입니다. marker를 읽지 못한 사실을 이미 알림을 받았다는 증거로 쓰지 않습니다. 다음은 기존 동작과 `hololive/hololive-alarm-youtube/src/youtube/payload/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`가 재현하는 예외입니다.
 
 | 항목 | 계약 |
 |---|---|
@@ -353,7 +353,7 @@ upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 �
 | 한도 | 해당 LIVE_STREAM outbox의 기존 구독 방에만 적용합니다. 정상 marker의 억제 창은 `LIVE_CATCHUP_SUPPRESS_WINDOW` 15분이며, 이 예외가 새 수집·재시도·수신 방을 만들지 않습니다. |
 | 종단 동작 | 억제를 적용하지 않고 기존 delivery 원장·멱등성·발송 상태 전이를 따릅니다. 별도 upcoming 알림 뒤 catchup 알림이 추가될 수 있습니다. |
 | Telemetry | `hololive_youtube_outbox_live_catchup_suppression_total{result="cache_error"}` 또는 `result="invalid_marker"`와 기존 Warn 로그 |
-| Owner | alarm-worker의 YouTube outbox 그룹 포맷(`hololive/hololive-alarm-worker/src/youtube/engine/format.rs`의 `group`) |
+| Owner | alarm-worker의 YouTube outbox 그룹 포맷(`hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`의 `group`) |
 | 재검토 조건 | 억제 증거 저장소 변경, 중복 upcoming/catchup 사례 확인, 또는 delivery 원장만으로 억제를 판정할 수 있게 될 때 이 예외를 재검토합니다. |
 
 2026-10-02 운영 조회에서 이 metric의 시계열이 30일 동안 없었습니다(억제·오류 모두 0회). 같은 기간 관련 Warn 로그도 0건이었습니다.
@@ -414,11 +414,11 @@ Dispatch publish has no response body; delivery outcome is represented by delive
 - Payload fixtures: `hololive/hololive-alarm-worker/src/dispatch/payload/fixtures/*.json`; decode and canonical validation tests: `hololive/hololive-alarm-worker/src/dispatch/payload/tests.rs` (`cargo test -p hololive-alarm-worker --lib -- dispatch::payload`)
 - Publish validation: `hololive/hololive-alarm-worker/src/ledger/tests/publish.rs` (`cargo test -p hololive-alarm-worker --lib -- ledger::tests::publish`)
 - Dispatch outbox and canonical clock: `hololive/hololive-alarm-worker/src/ledger/tests/*.rs` (`cargo test -p hololive-alarm-worker --lib -- ledger::tests`)
-- Actual subscription service and worker/client roundtrip: `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`cargo test -p hololive-alarm-worker --lib -- subscription::tests`) and `hololive/hololive-api/src/alarmhttp/tests.rs`.
-- Alarm runner and formatter: `hololive/hololive-alarm-worker/src/dispatch/runner/tests/*.rs`, `hololive/hololive-alarm-worker/src/youtube/engine/tests/*.rs` (`cargo test -p hololive-alarm-worker --lib -- dispatch::runner::tests youtube::engine::tests`)
+- Actual subscription service and worker/client roundtrip: `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`cargo test -p hololive-alarm-worker --lib -- subscription::tests`) and `hololive/hololive-api-shared/src/alarmhttp/tests.rs`.
+- Alarm runner and formatter: `hololive/hololive-alarm-worker/src/dispatch/runner/tests/*.rs`, `hololive/hololive-alarm-youtube/src/youtube/engine/tests/*.rs` (`cargo test -p hololive-alarm-worker -p hololive-alarm-youtube --lib -- dispatch::runner::tests youtube::engine::tests`)
 - HTTP handler: `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`internal_routes_refuse_invalid_requests_and_report_an_unavailable_store`)
-- HTTP client: `hololive/hololive-api/src/alarmhttp/tests.rs` (`cargo test -p hololive-api --lib -- alarmhttp::tests`)
+- HTTP client: `hololive/hololive-api-shared/src/alarmhttp/tests.rs` (`cargo test -p hololive-api-shared --lib -- alarmhttp::tests`)
 - Alarm route registrar: `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`internal_routes_serve_the_subscription_contract`)
-- Handler/client envelope roundtrip: `hololive/hololive-api/src/alarmhttp/tests.rs` (`failed_envelopes_and_statuses_surface_their_codes`)
+- Handler/client envelope roundtrip: `hololive/hololive-api-shared/src/alarmhttp/tests.rs` (`failed_envelopes_and_statuses_surface_their_codes`)
 - Member subscription HTTP roundtrip: `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`internal_routes_serve_the_subscription_contract`)
-- Member selection and fail-open: `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`subscribing_merges_kinds_and_reports_only_new_ones`) and `hololive/hololive-alarm-worker/src/youtube/resolver/tests.rs`
+- Member selection and fail-open: `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`subscribing_merges_kinds_and_reports_only_new_ones`) and `hololive/hololive-alarm-youtube/src/youtube/resolver/tests.rs`

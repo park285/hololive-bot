@@ -10,13 +10,13 @@ use hololive_process::goflag::{self, FlagError, Kind};
 use hololive_shared::database::open_maintenance;
 use hololive_shared::failure::render;
 use hololive_shared::postgres::Pool;
+use hololive_youtube::sourceobservation::{ReplayEpochInput, Repository};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio::time::Instant;
 
 use crate::config::load_bot_plane_runtime;
-use crate::youtube::sourceobservation::{ReplayEpochInput, Repository};
 
 const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);

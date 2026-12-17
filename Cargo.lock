@@ -787,10 +787,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-admin"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "bytes",
+ "hololive-api-shared",
+ "hololive-dbtest",
+ "hololive-schedule-poster",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "rcgen",
+ "regex",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "hololive-alarm-worker"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "hololive-alarm-youtube",
  "hololive-dbtest",
  "hololive-shared",
  "http",
@@ -815,50 +847,136 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-alarm-youtube"
+version = "0.1.0"
+dependencies = [
+ "hololive-dbtest",
+ "hololive-shared",
+ "iris-client-rs",
+ "iris-shared-workercontract",
+ "kakaotalk-bot",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "hololive-api"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64",
  "bytes",
- "hololive-collector",
+ "hololive-admin",
+ "hololive-api-shared",
+ "hololive-bot-commands",
+ "hololive-bot-durability",
  "hololive-dbtest",
  "hololive-process",
  "hololive-render",
  "hololive-shared",
+ "hololive-youtube",
  "http",
  "http-body-util",
  "hyper",
- "hyper-util",
- "icu_casemap",
- "icu_normalizer",
  "iris-client-rs",
- "iris-shared-cache",
  "iris-shared-envutil",
  "iris-shared-h3",
  "iris-shared-healthprobe",
  "iris-shared-kakaoformat",
- "iris-shared-sqlitedb",
  "iris-shared-workercontract",
- "jiff",
  "kakaotalk-bot",
  "kakaotalk-bot-runtime",
- "percent-encoding",
- "rcgen",
- "regex",
- "reqwest",
- "rustix",
- "rustls",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
  "time",
  "tokio",
- "tokio-rustls",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "hololive-api-shared"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
+ "hololive-dbtest",
+ "hololive-render",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "icu_normalizer",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "rcgen",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
  "zeroize",
+]
+
+[[package]]
+name = "hololive-bot-commands"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-api-shared",
+ "hololive-dbtest",
+ "hololive-render",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "icu_normalizer",
+ "iris-client-rs",
+ "iris-shared-cache",
+ "iris-shared-kakaoformat",
+ "percent-encoding",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-bot-durability"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-process",
+ "hololive-shared",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-sqlitedb",
+ "iris-shared-workercontract",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -954,6 +1072,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-schedule-poster"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
+ "hololive-api-shared",
+ "hololive-dbtest",
+ "hololive-render",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "icu_casemap",
+ "icu_normalizer",
+ "jiff",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "hololive-scripttest"
 version = "0.1.0"
 dependencies = [
@@ -1014,6 +1162,25 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "hololive-youtube"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "hololive-collector",
+ "hololive-dbtest",
+ "hololive-shared",
+ "iris-shared-workercontract",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

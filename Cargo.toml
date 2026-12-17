@@ -4,9 +4,16 @@ members = [
     "hololive/hololive-shared",
     "hololive/hololive-dbtest",
     "hololive/hololive-api",
+    "hololive/hololive-api-shared",
+    "hololive/hololive-admin",
+    "hololive/hololive-schedule-poster",
+    "hololive/hololive-bot-commands",
+    "hololive/hololive-bot-durability",
+    "hololive/hololive-youtube",
     "hololive/hololive-collector",
     "hololive/hololive-po-broker",
     "hololive/hololive-alarm-worker",
+    "hololive/hololive-alarm-youtube",
     "hololive/hololive-render",
     "hololive/hololive-scripttest",
 ]
@@ -29,6 +36,13 @@ hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 hololive-render = { path = "hololive/hololive-render" }
+hololive-youtube = { path = "hololive/hololive-youtube" }
+hololive-api-shared = { path = "hololive/hololive-api-shared" }
+hololive-admin = { path = "hololive/hololive-admin" }
+hololive-schedule-poster = { path = "hololive/hololive-schedule-poster" }
+hololive-alarm-youtube = { path = "hololive/hololive-alarm-youtube" }
+hololive-bot-commands = { path = "hololive/hololive-bot-commands" }
+hololive-bot-durability = { path = "hololive/hololive-bot-durability" }
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"

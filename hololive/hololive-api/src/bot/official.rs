@@ -9,11 +9,10 @@ mod tests;
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hololive_bot_durability::durability::{MESSAGE_IDENTITY_PREFIX, message_identity};
 use kakaotalk_bot::event::MessageCreateEvent;
 use kakaotalk_bot::model::{CallbackToken, TokenError};
 use serde::{Deserialize, Serialize};
-
-use crate::bot::durability::{MESSAGE_IDENTITY_PREFIX, message_identity};
 
 pub use delivery::{Delivery, classify, deliver};
 pub use gateway::Gateway;

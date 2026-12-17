@@ -1,6 +1,8 @@
 use std::path::Path;
 
 use envutil::Env;
+use hololive_admin::config::AdminPlaneConfig;
+use hololive_api_shared::alarmhttp::{self, InternalH3Options};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{
     NOTIFICATION_EGRESS_ROLE_ENV, NOTIFICATION_SCHEDULER_ROLE_ENV, POSTGRES_RUNTIME_ROLE_USER,
@@ -12,11 +14,7 @@ use hololive_shared::settings::{PostgresSettings, ServerSettings, validate_serve
 use super::listeners::validate_listener_ports;
 use super::worker_profile::validate_api_worker_profile;
 use super::youtube::validate_youtube_production_retention;
-use super::{
-    AdminPlaneConfig, BotPlaneConfig, InternalH3Options, MAX_API_PROCESS_POSTGRES_CONNS,
-    RuntimeConfig,
-};
-use crate::alarmhttp;
+use super::{BotPlaneConfig, MAX_API_PROCESS_POSTGRES_CONNS, RuntimeConfig};
 
 impl BotPlaneConfig {
     pub fn validate(&self, env: &Env) -> Result<(), Failure> {
@@ -67,23 +65,21 @@ impl BotPlaneConfig {
     }
 }
 
-impl AdminPlaneConfig {
-    pub fn validate(&self, env: &Env) -> Result<(), Failure> {
-        validate_server_runtime(&self.environment, &self.server)?;
-        validate_postgres_ssl_mode(
-            &self.environment,
-            &self.postgres.ssl_mode,
-            &self.postgres.socket_path,
-        )
-        .map_err(|error| Failure::wrap("validate postgres ssl mode", error))?;
-        validate_no_notification_ownership(RUNTIME_ADMIN_API, env)
-    }
+pub fn validate_admin_plane(admin: &AdminPlaneConfig, env: &Env) -> Result<(), Failure> {
+    validate_server_runtime(&admin.environment, &admin.server)?;
+    validate_postgres_ssl_mode(
+        &admin.environment,
+        &admin.postgres.ssl_mode,
+        &admin.postgres.socket_path,
+    )
+    .map_err(|error| Failure::wrap("validate postgres ssl mode", error))?;
+    validate_no_notification_ownership(RUNTIME_ADMIN_API, env)
 }
 
 impl RuntimeConfig {
     pub fn validate(&self, env: &Env) -> Result<(), Failure> {
         self.bot.validate(env)?;
-        self.admin.validate(env)?;
+        validate_admin_plane(&self.admin, env)?;
         validate_alarm_provider_url(&self.bot.alarm_service_url, &self.bot.internal_h3)?;
         validate_plane_pool("bot", &self.bot.postgres)?;
         validate_plane_pool("admin", &self.admin.postgres)?;

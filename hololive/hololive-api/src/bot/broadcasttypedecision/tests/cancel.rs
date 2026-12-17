@@ -2,13 +2,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use hololive_api_shared::gemini;
+use hololive_bot_commands::thumbnails::{Thumbnail, ThumbnailError};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use super::super::{Judge, Thumbnails, Worker, WorkerError};
 use super::{FakeJudge, FakeStore, FakeThumbnails, test_now, unknown_rows};
-use crate::bot::thumbnails::{Thumbnail, ThumbnailError};
-use crate::gemini;
 
 #[derive(Clone, Default)]
 struct BlockingThumbnails {

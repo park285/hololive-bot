@@ -46,9 +46,16 @@ Crate directories stay stable and are the members of the root `Cargo.toml` works
 - `hololive/hololive-shared/`
 - `hololive/hololive-dbtest/`
 - `hololive/hololive-api/`
+- `hololive/hololive-api-shared/`
+- `hololive/hololive-admin/`
+- `hololive/hololive-schedule-poster/`
+- `hololive/hololive-bot-commands/`
+- `hololive/hololive-bot-durability/`
+- `hololive/hololive-youtube/`
 - `hololive/hololive-collector/`
 - `hololive/hololive-po-broker/`
 - `hololive/hololive-alarm-worker/`
+- `hololive/hololive-alarm-youtube/`
 - `hololive/hololive-render/`
 - `hololive/hololive-scripttest/` (스크립트 동작 시험 전용, 배포하지 않음)
 

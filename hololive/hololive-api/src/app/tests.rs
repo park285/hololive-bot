@@ -5,8 +5,10 @@ use std::time::Duration;
 use std::future::Future;
 use std::pin::Pin;
 
+use hololive_admin::runtime::CardDataChange;
 use hololive_shared::failure::{Failure, render};
 use hololive_shared::lifecycle::{Reporter, ShutdownReport};
+use hololive_youtube::runtime::{self as youtube_runtime, config::PoolBounds};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -14,11 +16,9 @@ use workercontract::{
     Counters, QueueScope, QueueSnapshot, QueueTarget, QueueValues, Registration, SampleTime, Totals,
 };
 
-use crate::admin::runtime::CardDataChange;
 use crate::config::{
     RuntimeConfig, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX, WORKER_SOURCE_OBSERVATION,
 };
-use crate::youtube::runtime::{self as youtube_runtime, config::PoolBounds};
 
 use super::infra::youtube_postgres_settings;
 use super::planes::{spawn_youtube, stop_planes};

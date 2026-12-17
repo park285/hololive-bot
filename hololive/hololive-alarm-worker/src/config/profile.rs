@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_alarm_youtube::youtube::engine::YouTubeDeliveryPolicy;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{join_worker_profile_problems, positive_value_problems};
 use iris_client::REPLY_AUTOMATIC_REPLAY_HORIZON;
@@ -78,27 +79,6 @@ pub struct AlarmDispatchPolicy {
     pub idle_backoff_min: Duration,
     pub idle_backoff_max: Duration,
     pub wakeup_enabled: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct YouTubeDeliveryPolicy {
-    pub enabled: bool,
-    pub workers: usize,
-    pub attempt_timeout: Duration,
-    pub max_age: Duration,
-    pub batch_size: usize,
-    pub lock_timeout: Duration,
-    pub poll_interval: Duration,
-    pub max_retries: usize,
-    pub retry_backoff: Duration,
-    pub cleanup_after: Duration,
-    pub cleanup_enabled: bool,
-    pub revive_enabled: bool,
-    pub revive_interval: Duration,
-    pub revive_freshness_window: Duration,
-    pub subscriber_lookup_parallelism: usize,
-    pub aggregate_sync_interval: Duration,
-    pub handoff_horizon: Duration,
 }
 
 #[derive(Clone, Debug)]

@@ -4,11 +4,10 @@ use envutil::Env;
 use hololive_shared::failure::Failure;
 use hololive_shared::runtimepolicy::is_production;
 use hololive_shared::settings::Strict;
-
-use crate::youtube::runtime::config::{
+use hololive_youtube::runtime::config::{
     Config, LiveEndFinalizer, PoolBounds, Retention, RetentionAges, TargetProjection,
 };
-use crate::youtube::sourceobservation::{ChannelPolicy, Graces};
+use hololive_youtube::sourceobservation::{ChannelPolicy, Graces};
 
 use super::worker_profile::{ApiWorkerProfile, WORKER_SOURCE_OBSERVATION};
 

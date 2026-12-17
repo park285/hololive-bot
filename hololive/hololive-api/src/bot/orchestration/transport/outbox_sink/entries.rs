@@ -1,11 +1,11 @@
 use bytes::Bytes;
+use hololive_bot_commands::handlers::SendError;
+use hololive_bot_durability::durability::ReplyOutboxEntry;
 use hololive_shared::template::Format;
 
 use super::super::reply_request_id::{REPLY_PHASE, reply_client_request_id};
 use super::super::stored_reply::{StoredReply, StoredReplyKind};
 use super::{EmissionSpec, MAX_TEXT_FILE_BYTES};
-use crate::bot::durability::ReplyOutboxEntry;
-use crate::bot::handlers::SendError;
 use crate::bot::official::PushReply;
 
 pub(super) fn text_entry(mut spec: EmissionSpec<'_>) -> Result<ReplyOutboxEntry, SendError> {

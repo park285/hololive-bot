@@ -7,6 +7,10 @@
 ## 미출시
 
 - 주간 일정표와 월간 달력의 그림자에서 블러를 제거하고, 일반 글자는 가로세로 2배로 그려 가장자리를 매끄럽게 했습니다. 출력은 기존 2880×3840 PNG를 유지합니다.
+- `hololive-api`의 YouTube plane(`src/youtube`)을 새 워크스페이스 크레이트 `hololive/hololive-youtube`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 1줄 수정 뒤 `hololive-api`의 `clippy --all-targets`는 17.3~18.1초에서 11.4~11.8초로 줄었고, YouTube plane만 고칠 때는 새 크레이트만 검증해 5.4~5.6초에 끝납니다. YouTube plane 시험은 `cargo test -p hololive-youtube`로 실행합니다.
+- `hololive-api`의 admin plane(`src/admin`)을 새 크레이트 `hololive/hololive-admin`으로, admin·bot plane이 함께 쓰던 ACL·알람 HTTP client·Gemini 판정 client·외부 요청 차단·준비 상태 검사·일정 포스터 저장소를 `hololive/hololive-api-shared`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. admin plane 시험은 `cargo test -p hololive-admin`, 공용 코드 시험은 `cargo test -p hololive-api-shared`로 실행합니다.
+- bot plane의 명령 처리·답장 문구·이미지 렌더링을 새 크레이트 `hololive/hololive-bot-commands`로, bot durable 저장소와 운영 명령을 `hololive/hololive-bot-durability`로, 알람 워커의 YouTube 발송을 `hololive/hololive-alarm-youtube`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 각 시험은 `cargo test -p <크레이트 이름>`으로 실행합니다.
+- admin plane의 일정 포스터 수집·행 추출·변경 감지를 새 크레이트 `hololive/hololive-schedule-poster`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 이번 분리를 모두 마친 뒤 1줄 수정의 `clippy --workspace --all-targets`는 17.3~18.0초에서 7.2~8.3초로 줄었고, `hololive-api` 바이너리는 5.1% 커졌습니다.
 
 ## r1.2.85 - 2026-12-17
 

@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
+use hololive_bot_commands::handlers::{ImageOptions, ListEntry, ListReply, ReplySink, SendError};
 use hololive_shared::kakaobot::{cap_outputs, push_text};
 use hololive_shared::template::Format;
 use kakaotalk_bot::model::limits::{MAX_CAROUSEL_ITEMS, MAX_LIST_CARD_ITEMS, MAX_OUTPUTS};
@@ -14,7 +15,6 @@ use serde::{Deserialize, Serialize};
 
 use super::Callback;
 use super::images::ImageHost;
-use crate::bot::handlers::{ImageOptions, ListEntry, ListReply, ReplySink, SendError};
 
 pub const UNSUPPORTED_NOTICE: &str = "이 기능은 공식 카카오톡 봇에서 아직 지원하지 않습니다.";
 pub const IMAGE_ALT_TEXT: &str = "홀로봇 이미지";

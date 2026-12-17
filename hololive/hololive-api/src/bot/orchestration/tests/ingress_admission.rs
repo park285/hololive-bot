@@ -2,12 +2,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use hololive_bot_commands::command::{Command, CommandType, Context as CommandContext};
+use hololive_bot_commands::messaging::Adapter;
 use hololive_shared::testvalkey;
 use hololive_shared::valkey::{DualSlidingWindow, Valkey};
 
 use super::support::{FakeRoomDir, text_msg};
-use crate::bot::command::{Command, CommandType, Context as CommandContext};
-use crate::bot::messaging::Adapter;
 use crate::bot::orchestration::admission::{
     ADMISSION_KEY_PREFIX, AdmissionError, AdmissionLimiter, CommandAdmission, EXPENSIVE_ROOM_LIMIT,
     EXPENSIVE_USER_LIMIT,

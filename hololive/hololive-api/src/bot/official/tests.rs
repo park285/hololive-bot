@@ -2,6 +2,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
+use hololive_bot_commands::command::Command;
+use hololive_bot_commands::handlers::{ImageOptions, ListEntry, ListReply, ReplySink};
+use hololive_bot_commands::messaging::Adapter;
+use hololive_bot_durability::durability::fixture;
+use hololive_bot_durability::durability::{
+    ImageType, InboxRepository, OfficialImageRepository, Store, message_identity,
+    official_images_path,
+};
 use hololive_shared::sha256::sha256;
 use hololive_shared::youtube::hex;
 use kakaotalk_bot::Component;
@@ -17,13 +25,6 @@ use super::{
     Callback, CallbackReply, IMAGE_ALT_TEXT, ImageHost, InboxSink, Item, Message, ReplyBuffer,
     ReplyBuildError, UNSUPPORTED_NOTICE, components, is_message_identity, parse_image_path,
 };
-use crate::bot::command::Command;
-use crate::bot::durability::{
-    ImageType, InboxRepository, OfficialImageRepository, Store, message_identity,
-    official_images_path,
-};
-use crate::bot::handlers::{ImageOptions, ListEntry, ListReply, ReplySink};
-use crate::bot::messaging::Adapter;
 use crate::bot::runtime::durable::{Inbound, decode_stored_message};
 
 const ROOM: &str = "kakao:group-1";
@@ -417,16 +418,15 @@ async fn image_store_keeps_the_bot_durable_ledger_openable_by_older_releases() {
 }
 
 async fn migration_names(store: &Store) -> String {
-    store
-        .read(|connection, _| {
-            connection.query_row(
-                "SELECT group_concat(name, ',') FROM sqlitedb_migrations",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-        })
-        .await
-        .expect("ledger")
+    fixture::read(store, |connection| {
+        connection.query_row(
+            "SELECT group_concat(name, ',') FROM sqlitedb_migrations",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+    })
+    .await
+    .expect("ledger")
 }
 
 async fn open_image_store() -> (TempDir, Store) {

@@ -1,10 +1,10 @@
 use std::time::Duration;
 
+use hololive_alarm_youtube::kv::Kv;
 use tokio_util::sync::CancellationToken;
 
 use super::fake_iris::{ACCEPTED, BUSY, OUTCOME_UNKNOWN, PRE_HANDOFF, Reply};
 use super::support::{CLAIM_KEY, Fixture, delivery, policy, row};
-use crate::kv::Kv;
 
 async fn dispatched(fixture: &Fixture) {
     let processed = fixture

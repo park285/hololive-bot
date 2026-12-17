@@ -44,7 +44,7 @@ mod hotpath {
             &read(ledger.join("delivery_ready_predicate.sql")),
         );
         let youtube = read(path(
-            "hololive/hololive-alarm-worker/src/youtube/queries/fanout_claim.sql",
+            "hololive/hololive-alarm-youtube/src/youtube/queries/fanout_claim.sql",
         ));
         for (target, query) in [("alarm_dispatch", alarm), ("youtube_outbox", youtube)] {
             let classify = |query: &str| {

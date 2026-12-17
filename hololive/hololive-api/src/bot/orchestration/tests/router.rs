@@ -2,13 +2,13 @@ use std::future::{self, Future};
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_bot_commands::command::{Command, CommandType, Context as CommandContext};
+use hololive_bot_commands::handlers::FallbackMetrics;
 use hololive_shared::holodex;
 use hololive_shared::member::Member;
 use hololive_shared::valkey::{DualWindowDecision, Error as ValkeyError};
 
 use super::support::{FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter};
-use crate::bot::command::{Command, CommandType, Context as CommandContext};
-use crate::bot::handlers::FallbackMetrics;
 use crate::bot::orchestration::admission::{AdmissionLimiter, CommandAdmission};
 use crate::bot::orchestration::router::{
     CollabHandlers, CommandHandlers, CommandRouter, HandlersInit, RouteError,
@@ -67,7 +67,7 @@ fn router_test_ctx() -> CommandContext {
 }
 
 fn router_with_limiter(
-    formatter: Arc<crate::bot::formatter::Formatter>,
+    formatter: Arc<hololive_bot_commands::formatter::Formatter>,
     limiter: Option<RejectingLimiter>,
 ) -> CommandRouter<StubRuntime, RejectingLimiter> {
     CommandRouter::new(stub_handlers(), formatter, CommandAdmission::new(limiter))

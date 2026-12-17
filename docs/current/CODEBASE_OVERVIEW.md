@@ -28,7 +28,7 @@
 └── deploy/compose/                 # shared runtime contracts (README only)
 ```
 
-루트 `Cargo.toml` 워크스페이스는 `hololive/` 아래 8개 Rust 크레이트(`hololive-process`, `hololive-shared`, `hololive-dbtest`, `hololive-api`, `hololive-collector`, `hololive-po-broker`, `hololive-alarm-worker`, `hololive-render`)를 묶습니다. `collector`는 Rust 바이너리이며, `hololive-api`는 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있고, `alarm-worker`도 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있습니다. 웹 구현·자격 증명·SSR·네이티브 배포는 `../iris-console`이 소유합니다.
+루트 `Cargo.toml` 워크스페이스는 `hololive/` 아래 16개 Rust 크레이트(`hololive-process`, `hololive-shared`, `hololive-dbtest`, `hololive-api`, `hololive-api-shared`, `hololive-admin`, `hololive-schedule-poster`, `hololive-bot-commands`, `hololive-bot-durability`, `hololive-youtube`, `hololive-collector`, `hololive-po-broker`, `hololive-alarm-worker`, `hololive-alarm-youtube`, `hololive-render`, 스크립트 시험 전용 `hololive-scripttest`)를 묶습니다. `collector`는 Rust 바이너리이며, `hololive-api`는 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있고, `alarm-worker`도 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있습니다. 웹 구현·자격 증명·SSR·네이티브 배포는 `../iris-console`이 소유합니다.
 
 ## Runtime Services
 
@@ -51,7 +51,7 @@ The current production runtime set is three runtimes (`collector`, `hololive-api
 - runtime contracts under `hololive/hololive-shared/src/contracts`;
 - PostgreSQL/Valkey clients in `hololive/hololive-shared/src/{postgres,valkey}.rs`; the Holodex API client in `hololive/hololive-shared/src/holodex/`, template sample data in `hololive/hololive-shared/src/template/fixtures/`, worker observability in `hololive/hololive-alarm-worker/src/checker/metrics.rs`.
 
-실행 구현의 조립은 각 module이 소유합니다. Rust `hololive-api`는 설정 적재의 `src/config`, process 자원과 3-Plane 조립의 `src/app`(및 `src/cmd`, `src/bin/hololive-api.rs`), `src/admin`, `src/bot`, `src/youtube`, `src/scheduleposter`에 구현되어 있습니다.
+실행 구현의 조립은 각 module이 소유합니다. Rust `hololive-api`는 설정 적재의 `src/config`, process 자원과 3-Plane 조립의 `src/app`(및 `src/cmd`, `src/bin/hololive-api.rs`), `src/bot`에, bot 명령과 이미지 렌더링은 `hololive/hololive-bot-commands`, bot durable 저장소는 `hololive/hololive-bot-durability`, admin plane은 `hololive/hololive-admin`, 일정 포스터 수집·행 추출·변경 감지는 `hololive/hololive-schedule-poster`, YouTube plane은 `hololive/hololive-youtube`, admin·bot plane이 함께 쓰는 코드는 `hololive/hololive-api-shared` 크레이트에 구현되어 있습니다.
 Observation publish는 Rust `hololive-collector/src/`, consume와 private reducer는 `hololive-api` YouTube plane이 소유합니다. Worker의 구독 서비스·private cache,
 dedup·queue·dispatch outbox, alarm dispatch runner·formatter는 worker의 `hololive/hololive-alarm-worker/src/{checker/dedup.rs,ledger.rs,dispatch}`가 소유합니다.
 공용 strict 환경 파싱은 `iris-shared-envutil` crate, 순수 정책은 shared `hololive/hololive-shared/src/runtimepolicy.rs`, 설정 구획 타입·loader·순수 검증은
@@ -147,8 +147,8 @@ Live deploy, restart, rollback, secret writes, and production config mutation re
 | Change YouTube collection | `hololive/hololive-collector/`, `docs/current/services/collector.md`, `docs/current/runbooks/collector.md` |
 | Change Community collection | `hololive/hololive-collector/`, `docs/current/services/collector.md`, `docs/current/runbooks/collector.md` |
 | Change final notification delivery | `docs/current/contracts/alarm.md`, `docs/current/QUEUE_AND_PUBSUB_CONTRACTS.md`, `docs/current/runbooks/alarm-worker.md`, `docs/current/runbooks/dlq-replay.md`, `hololive/hololive-alarm-worker/` |
-| Change command handling | `hololive/hololive-api/src/bot/` |
-| Change Hololive admin API / web | API: `hololive/hololive-api/src/admin/`; web: `../iris-console/`; operations: `docs/current/runbooks/admin-dashboard.md` |
+| Change command handling | `hololive/hololive-bot-commands/src/handlers/`, `hololive/hololive-api/src/bot/orchestration/` |
+| Change Hololive admin API / web | API: `hololive/hololive-admin/src/`; web: `../iris-console/`; operations: `docs/current/runbooks/admin-dashboard.md` |
 | Run architecture checks | `scripts/architecture/` |
 | Run deploy/status checks | `scripts/deploy/`, `scripts/logs/` |
 

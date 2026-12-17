@@ -17,7 +17,7 @@ pub(super) const PRE_HANDOFF: &str = r#"{"message":"x","code":"CLIENT_REQUEST_ID
 pub(super) const BUSY: &str = r#"{"message":"busy"}"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Reply {
+pub enum Reply {
     Json(u16, &'static str),
     RetryAfter(u16, u64, &'static str),
     Abort,
@@ -49,13 +49,13 @@ impl Script {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct FakeIris {
+pub struct FakeIris {
     script: Arc<Mutex<Script>>,
     address: SocketAddr,
 }
 
 impl FakeIris {
-    pub(super) async fn start(replies: impl IntoIterator<Item = Reply>) -> Self {
+    pub async fn start(replies: impl IntoIterator<Item = Reply>) -> Self {
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .await
             .expect("bind fake iris");
@@ -73,7 +73,7 @@ impl FakeIris {
         Self { script, address }
     }
 
-    pub(super) fn client(&self) -> Client {
+    pub fn client(&self) -> Client {
         Client::builder()
             .base_url(format!("http://{}", self.address))
             .bot_token("test-token")

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
+use hololive_alarm_youtube::keys::{self, Category};
+use hololive_alarm_youtube::kv::Kv;
 use time::{Duration, OffsetDateTime};
 
 use super::{Dedup, Marker, Subject, format_scheduled};
 use crate::checker::testing::{TestKv, at};
-use crate::keys::{self, Category};
-use crate::kv::Kv;
 
 const GO_UPCOMING_MARKER: &str = r#"{"notified_at":"2026-04-14T03:00:07Z"}"#;
 const GO_LOGICAL_MARKER: &str = r#"{"stream_id":"vid-1","start_scheduled":"2026-04-14T03:05:00Z","notified_at":"2026-04-14T03:00:07Z"}"#;

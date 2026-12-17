@@ -61,7 +61,7 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
 
 ## Provider
 
-- Service: `hololive-api` admin plane (`hololive/hololive-api/src/admin`)
+- Service: `hololive-api` admin plane (`hololive/hololive-admin/src`)
 
 ## Consumers
 
@@ -69,7 +69,7 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
 
 ## Producer verification
 
-- `hololive/hololive-api/src/admin/api/tests/contract.rs`·`contract_changes.rs`·`contract_rows.rs`(`cargo test -p hololive-api --lib -- admin::api::tests::contract`)가 `harness.rs`의 `router`, 곧 process 조립과 같은 `Mount`의 router로 실제
+- `hololive/hololive-admin/src/api/tests/contract.rs`·`contract_changes.rs`·`contract_rows.rs`(`cargo test -p hololive-admin --lib -- api::tests::contract`)가 `harness.rs`의 `router`, 곧 process 조립과 같은 `Mount`의 router로 실제
   handler를 호출하고 `openapi.rs`가 응답과 요청을 이 파일의 schema로 검사합니다. 응답 본문은 그 status의 응답 schema를 지켜야 하고(그림 응답은 Content-Type이 계약의 그림 형식 가운데 하나여야 하고), 요청 본문은 생산자가 받아들였으면
   requestBody schema를 지키고 400으로 거절했으면 schema도 거절해야 합니다.
 - operation을 이 파일에 추가할 때는 같은 커밋에서 생산자 원본 응답(정규화 전)으로 이 시험을 넓힙니다.

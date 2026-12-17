@@ -120,21 +120,21 @@ hololive/hololive-collector/src/publish/                         # collector 발
   repository.rs
   queries/*.sql
 
-hololive/hololive-api/src/youtube/sourceobservation/             # API 소비
+hololive/hololive-youtube/src/sourceobservation/                 # API 소비
   claim.rs
   finalize.rs
   retention.rs
   consumer/
   queries/*.sql
 
-hololive/hololive-api/src/youtube/reconcile/
+hololive/hololive-youtube/src/reconcile/
   content/
   live/
   profile/
   photo/
   schedule/
 
-hololive/hololive-api/src/youtube/community/
+hololive/hololive-youtube/src/community/
 
 hololive/hololive-collector/src/
   runtime/
@@ -143,7 +143,7 @@ hololive/hololive-collector/src/
   officialcollector/
   youtubejscollector/
 
-hololive/hololive-api/src/youtube/
+hololive/hololive-youtube/src/
   runtime/
   targetprojection/
 ```

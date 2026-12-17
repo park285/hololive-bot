@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_alarm_youtube::kv::memory::MemoryKv;
 use hololive_dbtest::TestDatabase;
 use hololive_shared::iris::Sender;
 use hololive_shared::postgres::{Querier, Statement, ToSql};
@@ -13,7 +14,6 @@ use crate::config::AlarmDispatchPolicy;
 use crate::dispatch::payload::{Broadcast, Channel, DeliveryContext, Event, Stream};
 use crate::dispatch::render::Renderer;
 use crate::dispatch::runner::{Parts, Runner};
-use crate::kv::memory::MemoryKv;
 use crate::ledger::{Delivery, Store};
 
 pub(super) const ROLE: &str = "hololive_alarm_worker";

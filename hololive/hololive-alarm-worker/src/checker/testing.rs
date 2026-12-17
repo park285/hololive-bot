@@ -4,21 +4,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use hololive_alarm_youtube::kv::memory::MemoryKv;
+use hololive_alarm_youtube::kv::{Hashes, Kv, KvError};
 use hololive_dbtest::TestDatabase;
 use hololive_shared::holodex;
 use hololive_shared::postgres::{Pool, Querier, Row, Statement, ToSql};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
-use super::dedup::{Dedup, Hashes};
+use super::dedup::Dedup;
 use super::holodex::LiveSource;
 use super::metrics::Metrics;
 use super::scan::Shared;
 use super::sessions::Sessions;
 use super::targets::Subscribers;
 use crate::dispatch::payload::{Channel, Stream};
-use crate::kv::memory::MemoryKv;
-use crate::kv::{Kv, KvError};
 use crate::ledger::Store;
 
 type Hash = HashMap<String, String>;

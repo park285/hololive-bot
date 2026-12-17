@@ -1,4 +1,7 @@
 use envutil::Env;
+use hololive_admin::config::{AdminPlaneConfig, IngestionConfig};
+use hololive_api_shared::acl;
+use hololive_api_shared::alarmhttp::InternalH3Options;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::ENVIRONMENT_PRODUCTION;
 use hololive_shared::secret::Secret;
@@ -8,14 +11,10 @@ use hololive_shared::settings::{
     comma_separated, settings_file_path,
 };
 
-use crate::acl;
-
+use super::validate::validate_admin_plane;
 use super::worker_profile::load_api_worker_profile;
 use super::youtube::{apply_source_observation_worker_profile, load_youtube_plane_config};
-use super::{
-    AdminPlaneConfig, BotPlaneConfig, DEFAULT_ADMIN_API_PORT, IngestionConfig, InternalH3Options,
-    RuntimeConfig, WebhookConfig,
-};
+use super::{BotPlaneConfig, DEFAULT_ADMIN_API_PORT, RuntimeConfig, WebhookConfig};
 
 pub fn load_runtime_config(env: &Env) -> Result<RuntimeConfig, Failure> {
     let mut strict = Strict::new(env);
@@ -50,7 +49,7 @@ pub fn load_bot_plane_runtime(env: &Env) -> Result<BotPlaneConfig, Failure> {
 
 pub fn load_admin_plane_runtime(env: &Env) -> Result<AdminPlaneConfig, Failure> {
     let admin = load_admin_plane_section(env)?;
-    admin.validate(env)?;
+    validate_admin_plane(&admin, env)?;
     Ok(admin)
 }
 

@@ -1,16 +1,15 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 
-use super::dedup::Hashes;
 use super::scan::{Rooms, Shared, Streams};
 use super::sessions::{Session, Settlements, Windows};
 use super::targets::ChannelRooms;
 use super::{Error, channel_of};
 use crate::dispatch::payload::Stream;
-use crate::kv::Kv;
 
 #[cfg(test)]
 mod tests;

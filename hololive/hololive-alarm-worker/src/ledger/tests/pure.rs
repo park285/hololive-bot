@@ -1,4 +1,5 @@
-use crate::keys;
+use hololive_alarm_youtube::keys;
+
 use crate::ledger::{reissued_client_request_id, releasable};
 
 #[test]

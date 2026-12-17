@@ -60,18 +60,18 @@ fixture의 `cases`는 input, expected canonical UTF-8 text와 lowercase SHA-256�
 |---|---|---|
 | Collector core | `hololive/hololive-collector/src/collection` | SQL에 의존하지 않는 job·target snapshot·수집 입력/결과·retry 값 |
 | Collector storage | `hololive/hololive-collector/src/{joblease,publish}`, SQL은 `hololive/hololive-collector/src/{joblease,publish}/queries` | collection lease, observation publish, checkpoint |
-| API | `hololive/hololive-api/src/youtube/{sourceobservation,canonicalwrite}` | claim/consume, transaction 전용 canonical persist, retention |
-| API private reducers | `hololive/hololive-api/src/youtube/reconcile`, `hololive/hololive-api/src/youtube/community.rs` | content/live/viewer/schedule/profile/photo와 community 처리 |
-| Upcoming candidate facts | `hololive/hololive-api/src/youtube/sourceobservation/tests/content_premiere.rs`, `hololive/hololive-alarm-worker/src/ledger/tests/upcoming.rs` | consumer가 남기는 관측 시각·Premiere 사실과, 그 행을 읽는 worker 후보 종료·일정 변경 판정 |
+| API | `hololive/hololive-youtube/src/{sourceobservation,canonicalwrite}` | claim/consume, transaction 전용 canonical persist, retention |
+| API private reducers | `hololive/hololive-youtube/src/reconcile`, `hololive/hololive-youtube/src/community.rs` | content/live/viewer/schedule/profile/photo와 community 처리 |
+| Upcoming candidate facts | `hololive/hololive-youtube/src/sourceobservation/tests/content_premiere.rs`, `hololive/hololive-alarm-worker/src/ledger/tests/upcoming.rs` | consumer가 남기는 관측 시각·Premiere 사실과, 그 행을 읽는 worker 후보 종료·일정 변경 판정 |
 
-교차 DB 시험은 API 시험(`hololive/hololive-api/src/youtube/sourceobservation/tests/`)이 collector crate의 `hololive_collector::publish`로 publisher를 호출하고 API consumer를 같은 crate 안에서 실행합니다. 이 publisher는 `hololive/hololive-collector/src/publish/queries`를 실행합니다. alarm-worker는 consumer가 쓴 canonical 행을 SQL로 세워 자기 판정만 시험합니다. private fault hook을 공개하거나 runtime alias를 남기는 방식은 사용하지 않습니다. 저장소 루트에서 다음 owner 시험을 실행합니다. DB를 쓰는 시험은 `scripts/ci/rust-gate.sh`가 올리는 서비스가 필요합니다.
+교차 DB 시험은 `hololive-youtube` 시험(`hololive/hololive-youtube/src/sourceobservation/tests/`)이 collector crate의 `hololive_collector::publish`로 publisher를 호출하고 consumer를 같은 crate 안에서 실행합니다. 이 publisher는 `hololive/hololive-collector/src/publish/queries`를 실행합니다. alarm-worker는 consumer가 쓴 canonical 행을 SQL로 세워 자기 판정만 시험합니다. private fault hook을 공개하거나 runtime alias를 남기는 방식은 사용하지 않습니다. 저장소 루트에서 다음 owner 시험을 실행합니다. DB를 쓰는 시험은 `scripts/ci/rust-gate.sh`가 올리는 서비스가 필요합니다.
 
 ```bash
 cargo test -p hololive-shared --lib -- contracts::sourceobservation && \
   cargo test -p hololive-collector --lib -- collection:: && \
   cargo test -p hololive-collector --lib -- publish:: && \
-  cargo test -p hololive-api --lib -- youtube::sourceobservation && \
-  cargo test -p hololive-api --lib -- youtube::canonicalwrite && \
+  cargo test -p hololive-youtube --lib -- sourceobservation:: && \
+  cargo test -p hololive-youtube --lib -- canonicalwrite:: && \
   cargo test -p hololive-alarm-worker --lib -- ledger::
 ```
 

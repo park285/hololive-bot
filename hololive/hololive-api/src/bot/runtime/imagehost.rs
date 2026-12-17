@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
+use hololive_bot_durability::durability::{OfficialImageRepository, StoredImage};
 use hololive_shared::httpserver::{Extra, Reply, Route};
 use http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderName, HeaderValue, X_CONTENT_TYPE_OPTIONS};
 use http::request::Parts;
 use http::{Method, StatusCode};
 
-use crate::bot::durability::{OfficialImageRepository, StoredImage};
 use crate::bot::official::{IMAGE_PATH_PREFIX, parse_image_path};
 
 const HEADER_ROBOTS: HeaderName = HeaderName::from_static("x-robots-tag");

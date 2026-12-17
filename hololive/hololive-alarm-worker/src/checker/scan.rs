@@ -2,10 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
-use super::dedup::{Dedup, Hashes};
+use super::dedup::Dedup;
 use super::guardrail::Loaded;
 use super::holodex::LiveSource;
 use super::metrics::Metrics;
@@ -16,7 +17,6 @@ use super::targets::{ChannelRooms, Subscribers};
 use super::tier::{Tiers, scheduled_check};
 use super::{Error, channel_of, concurrently, is_upcoming};
 use crate::dispatch::payload::Stream;
-use crate::kv::Kv;
 use crate::ledger::{self, Notification};
 
 #[cfg(test)]

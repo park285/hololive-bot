@@ -1,4 +1,4 @@
-mod fake_iris;
+pub mod fake_iris;
 mod flow;
 mod shutdown;
 mod support;

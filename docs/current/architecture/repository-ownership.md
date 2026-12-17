@@ -35,10 +35,10 @@ Structured table (doc-only, no gate reads it): `repository-ownership.allowlist`.
 | `hololive-api` YouTube plane | Observation consume, canonical persist, notification intent | External scraping, proactive egress |
 
 Duplicated polling prevention is enforced by PostgreSQL collection leases. Each collector uses a slot-specific Stack Worker Profile v1 with `collection.executor.enabled=true`. Consume/canonical persist is owned by the `hololive-api` YouTube plane.
-중복 발송은 dispatch 원장의 claim·fence·정산 동작으로 제어하며, Iris proactive sender는 `hololive/hololive-alarm-worker/src/runtime/egress.rs`와 `hololive/hololive-alarm-worker/src/youtube`가 소유합니다.
-Canonical 저장 함수는 `hololive/hololive-api/src/youtube/canonicalwrite.rs`에 있으므로 collector가 의존할 수 없습니다.
+중복 발송은 dispatch 원장의 claim·fence·정산 동작으로 제어하며, Iris proactive sender는 `hololive/hololive-alarm-worker/src/runtime/egress.rs`와 `hololive/hololive-alarm-youtube/src/youtube`가 소유합니다.
+Canonical 저장 함수는 `hololive/hololive-youtube/src/canonicalwrite.rs`에 있으므로 collector가 의존할 수 없습니다.
 
-YouTube outbox dispatcher도 `hololive/hololive-alarm-worker/src/youtube`에 있어 Cargo 의존 그래프가 교차 크레이트 import를 거절합니다. `hololive/hololive-shared/src/iris/sender.rs`의 요청·결과 타입(`Prepared`, `Outcome`)과 `Sender`는 shared에 있고 worker가 씁니다.
+YouTube outbox dispatcher도 `hololive/hololive-alarm-youtube/src/youtube`에 있어 Cargo 의존 그래프가 교차 크레이트 import를 거절합니다. `hololive/hololive-shared/src/iris/sender.rs`의 요청·결과 타입(`Prepared`, `Outcome`)과 `Sender`는 shared에 있고 worker가 씁니다.
 
 ## Compiler and Gate Guarantees
 

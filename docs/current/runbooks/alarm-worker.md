@@ -342,7 +342,7 @@ Symptoms:
 - 또는 `선행공개 N분 전`을 받은 방에 같은 `stream_id`의 시작 알림이 또 나갔다.
 
 Diagnosis:
-- 예정 최초공개의 `NEW_VIDEO`는 계약 위반이다. `youtube_notification_outbox`의 `created_at`이 v9.3.0 hololive-api 교체 이후인지 보고, 이후라면 `hololive/hololive-api/src/youtube/reconcile/content.rs`의 `notifications`(예정 Premiere 제외)가 빠진 revision인지 확인한다. 교체 전에 만들어진 행은 이전 계약의 정상 결과다.
+- 예정 최초공개의 `NEW_VIDEO`는 계약 위반이다. `youtube_notification_outbox`의 `created_at`이 v9.3.0 hololive-api 교체 이후인지 보고, 이후라면 `hololive/hololive-youtube/src/reconcile/content.rs`의 `notifications`(예정 Premiere 제외)가 빠진 revision인지 확인한다. 교체 전에 만들어진 행은 이전 계약의 정상 결과다.
 - 분 전 알림이 없으면 `alarm_upcoming_candidates`의 해당 `stream_id` outcome을 본다. 후보가 아예 없으면 Holodex/저장 세션의 `UPCOMING` 예정 시각이 target 창 안에 있었는지 확인한다. 가장 늦은 target 이후에 발견됐다면 시작 알림이 대신 나가야 한다.
 - 시작 알림 중복은 live catchup 억제 marker(`LIVE_CATCHUP_SUPPRESS_WINDOW`) 조회 실패·만료 경로를 본다(`contracts/alarm.md`의 Live catchup 억제 marker의 실패 처리).
 - `is_premiere`가 아직 분류되지 않은 상태에서 선정된 후보는 일반 방송 문구(`방송 5분 전`)로 나갈 수 있다. 남은 공백이며 계약 위반이 아니다.

@@ -8,6 +8,11 @@ use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
+use hololive_bot_durability::durability::fixture;
+use hololive_bot_durability::durability::{
+    CommandExecutionStatus, HandoffStatus, InboxMessage, ReplyOutboxEntry, ReplyOutboxRepository,
+    ReplyPolicy, Store, SubmitStatus, WebhookNonceStore, message_identity,
+};
 use hololive_shared::exposition::Families;
 use hololive_shared::health::Health;
 use hololive_shared::httpserver::{Extra, Router, RuntimeRoutes, Trust};
@@ -42,10 +47,6 @@ use super::durable::{
 use super::metrics::{DurableMetrics, DurableQueue, OwnershipReason, WebhookMetrics};
 use super::shortlink;
 use super::webhook::{self, AcceptFn, DurableAdmitter, HandlerParams};
-use crate::bot::durability::{
-    CommandExecutionStatus, HandoffStatus, InboxMessage, ReplyHandoffClaim, ReplyOutboxEntry,
-    ReplyOutboxRepository, ReplyPolicy, Store, SubmitStatus, WebhookNonceStore, message_identity,
-};
 use crate::bot::official;
 use crate::bot::orchestration::ProcessError;
 use crate::bot::orchestration::transport::{ReplyClient, StoredReply, StoredReplyKind};
@@ -349,7 +350,7 @@ fn build_webhook_harness(store: &Store) -> WebhookHarness {
     let metrics = Arc::new(WebhookMetrics::default());
     let accept: AcceptFn = Arc::new(|_| true);
     let admitter = DurableAdmitter::new(
-        crate::bot::durability::InboxRepository::new(store.clone()),
+        hololive_bot_durability::durability::InboxRepository::new(store.clone()),
         wake,
         Some(accept),
         Arc::clone(&totals),
@@ -690,7 +691,7 @@ fn retry_delay_doubles_per_attempt_and_adds_the_drawn_jitter() {
 
 #[test]
 fn handoff_decision_covers_iris_errors_and_failed_statuses() {
-    let base_claim = ReplyHandoffClaim::for_test(1, Duration::from_secs(1), false);
+    let base_claim = fixture::handoff_claim(1, Duration::from_secs(1), false);
     let not_found = IrisError::http(HttpError::new(404, "/status", "not found"));
     assert_eq!(
         decide_handoff(&base_claim, Err(&not_found), Duration::from_secs(30), 3),
@@ -729,7 +730,7 @@ fn handoff_decision_covers_iris_errors_and_failed_statuses() {
 
 #[test]
 fn handoff_decision_covers_retries_exhaustion_and_horizon() {
-    let base_claim = ReplyHandoffClaim::for_test(1, Duration::from_secs(1), false);
+    let base_claim = fixture::handoff_claim(1, Duration::from_secs(1), false);
     let failed_retry = status_snapshot("req-1", ReplyState::Failed, None);
     assert_eq!(
         decide_handoff(
@@ -743,7 +744,7 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
             last_error: "handoff_failed",
         })
     );
-    let exhausted = ReplyHandoffClaim::for_test(3, Duration::from_secs(1), false);
+    let exhausted = fixture::handoff_claim(3, Duration::from_secs(1), false);
     assert_eq!(
         decide_handoff(
             &exhausted,
@@ -766,7 +767,7 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
         ),
         HandoffDecision::Reschedule
     );
-    let past_horizon = ReplyHandoffClaim::for_test(1, Duration::from_secs(30), false);
+    let past_horizon = fixture::handoff_claim(1, Duration::from_secs(30), false);
     assert_eq!(
         decide_handoff(&past_horizon, Ok(Some(pending)), Duration::from_secs(30), 3),
         HandoffDecision::Settle(HandoffOutcome {
@@ -797,16 +798,15 @@ fn official_callback_json(token: &str) -> String {
 }
 
 async fn outbox_row(store: &Store, message_id: &'static str) -> (String, bool) {
-    store
-        .read(move |connection, _| {
-            connection.query_row(
-                "SELECT status, payload IS NULL FROM bot_reply_outbox WHERE message_id = ?1",
-                [message_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-        })
-        .await
-        .expect("outbox row")
+    fixture::read(store, move |connection| {
+        connection.query_row(
+            "SELECT status, payload IS NULL FROM bot_reply_outbox WHERE message_id = ?1",
+            [message_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    })
+    .await
+    .expect("outbox row")
 }
 
 fn official_state(store: &Store, mock: &Arc<MockSender>) -> Arc<DurableState<FakeBot, FakeIris>> {

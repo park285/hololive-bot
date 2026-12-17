@@ -294,7 +294,7 @@ Ledger는 초기 범위에서 자동 삭제하지 않습니다. Retention은 pro
 결정 당시 `hololive-shared/pkg/service/youtube/outbox/store`의 production importer는 alarm-worker 하나였습니다. 이 store는 아래 위치로 옮겼고 shared 경로는 남아 있지 않습니다.
 
 ```text
-hololive/hololive-alarm-worker/src/youtube/store/
+hololive/hololive-alarm-youtube/src/youtube/store/
 ```
 
 Claim/transition SQL, group query, aggregate sync, tracking transaction, worker row DTO를 internal owner로 이동합니다. Cross-runtime 계약과 진성 다중 소비자만 shared에 남깁니다.

@@ -2,12 +2,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{MutexGuard, PoisonError};
 use std::time::SystemTime;
 
+use hololive_alarm_youtube::kv::{Hashes, Kv};
 use time::OffsetDateTime;
 
-use super::dedup::Hashes;
 use super::scan::{Shared, Streams};
 use super::{Error, is_past, ledger_error};
-use crate::kv::Kv;
 use crate::ledger::{Candidate, CandidateOutcome, Notification};
 
 #[cfg(test)]

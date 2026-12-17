@@ -1,4 +1,4 @@
-use super::{dedupe_key, outbox_request_id, send_units};
+use super::{dedupe_key, send_units};
 use crate::dispatch::payload::{Broadcast, Event, Stream};
 
 const LIVE: &[u8] = include_bytes!("../payload/fixtures/live.json");
@@ -159,17 +159,5 @@ fn send_units_chunk_each_group_in_dedupe_order_like_go() {
                 "hololive-alarm:fd22ef84b440c3a63c97ae48946ca03f",
             ),
         ]
-    );
-}
-
-#[test]
-fn outbox_request_ids_trim_and_keep_caller_order_like_go() {
-    assert_eq!(
-        outbox_request_id(" room 1 ", &["k2", " k1 "]),
-        "hololive-outbox:6b14dd9d2c8eaf7d219725cb9a468204"
-    );
-    assert_eq!(
-        outbox_request_id("room", &["only"]),
-        "hololive-outbox:07a84246e93f0ad89f60c393bc44c3f3"
     );
 }

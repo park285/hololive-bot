@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
 use std::sync::Arc;
 
+use hololive_alarm_youtube::keys;
+use hololive_alarm_youtube::kv::{Hashes, Kv, KvError};
 use hololive_shared::privacylog::pseudonym;
 use hololive_shared::rfc3339::{self, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -9,8 +10,6 @@ use thiserror::Error;
 use time::{Duration, OffsetDateTime, UtcOffset};
 
 use super::policy::schedule_change_message;
-use crate::keys;
-use crate::kv::{Kv, KvError};
 
 #[cfg(test)]
 mod tests;
@@ -18,19 +17,6 @@ mod tests;
 pub const NOTIFICATION_TTL: std::time::Duration = std::time::Duration::from_hours(24);
 const CLAIMED: &str = "1";
 const START_FIELD: &str = "start_scheduled";
-
-pub type Hash = HashMap<String, String>;
-
-pub trait Hashes: Send + Sync + 'static {
-    fn hash_all(&self, keys: &[String]) -> impl Future<Output = Result<Vec<Hash>, KvError>> + Send;
-
-    fn hash_merge(
-        &self,
-        key: &str,
-        fields: &[(String, String)],
-        ttl: std::time::Duration,
-    ) -> impl Future<Output = Result<(), KvError>> + Send;
-}
 
 #[derive(Debug, Error)]
 pub enum DedupError {

@@ -8,7 +8,7 @@
 
 ### Admin API
 
-hololive-api admin plane의 `/api/holo/*` handler는 `hololive/hololive-api/src/admin/api/reply.rs`의 `error`(500은 `internal`)로 오류를 응답합니다.
+hololive-api admin plane의 `/api/holo/*` handler는 `hololive/hololive-admin/src/api/reply.rs`의 `error`(500은 `internal`)로 오류를 응답합니다.
 
 ```json
 {"error":"human readable message"}
@@ -22,7 +22,7 @@ hololive-api admin plane의 `/api/holo/*` handler는 `hololive/hololive-api/src/
 
 ### Shared Middleware
 
-`hololive/hololive-shared/src/httpserver/client.rs`의 API key 인증(`authorize`), `hololive/hololive-api/src/admin/api.rs`의 admin plane no-route, `hololive/hololive-shared/src/httpserver.rs`의 panic 복구 응답은 `error`에 안정 code를, `message`에 사람용 문구를 둡니다. admin API와 alarm API의 인증 실패도 handler보다 먼저 이 형태로 응답합니다.
+`hololive/hololive-shared/src/httpserver/client.rs`의 API key 인증(`authorize`), `hololive/hololive-admin/src/api.rs`의 admin plane no-route, `hololive/hololive-shared/src/httpserver.rs`의 panic 복구 응답은 `error`에 안정 code를, `message`에 사람용 문구를 둡니다. admin API와 alarm API의 인증 실패도 handler보다 먼저 이 형태로 응답합니다.
 
 ```json
 {"error":"unauthorized","message":"API key required"}
@@ -62,8 +62,8 @@ admin handler 오류는 `acl_mode_changed`(409)를 빼면 status(400, 404, 409, 
 
 ## Client Interpretation Rules
 
-- Clients must not parse the rendered text of `alarmhttp::Error` (`hololive/hololive-api/src/alarmhttp.rs`).
-- Clients should match `alarmhttp::Error::Status { status, code, .. }` (`hololive/hololive-api/src/alarmhttp.rs`) and branch on its `status` and `code` fields.
+- Clients must not parse the rendered text of `alarmhttp::Error` (`hololive/hololive-api-shared/src/alarmhttp.rs`).
+- Clients should match `alarmhttp::Error::Status { status, code, .. }` (`hololive/hololive-api-shared/src/alarmhttp.rs`) and branch on its `status` and `code` fields.
 - Clients may map a specific stable body code only when the contract document lists it.
 - Status code remains the first branch key; body parsing is a secondary contract-specific step.
 - Production code must not use substring parsing for `status 404` or `status 409`.
@@ -76,5 +76,5 @@ admin handler 오류는 `acl_mode_changed`(409)를 빼면 status(400, 404, 409, 
 
 ## Known Gaps
 
-- `hololive/hololive-api/src/alarmhttp.rs`의 `Error::Status`는 본문의 `error`만 `code`로 읽고(`status_code`) admin의 `code` field는 읽지 않습니다. 그래서 admin handler 오류의 `Error::Status`의 `code`는 사람용 문구이며 분기 키로 쓸 수 없습니다.
+- `hololive/hololive-api-shared/src/alarmhttp.rs`의 `Error::Status`는 본문의 `error`만 `code`로 읽고(`status_code`) admin의 `code` field는 읽지 않습니다. 그래서 admin handler 오류의 `Error::Status`의 `code`는 사람용 문구이며 분기 키로 쓸 수 없습니다.
 - `Error::Status`는 `request_id`와 `details`를 읽지 않으며 현재 이 두 field를 보내는 생산자도 없습니다.

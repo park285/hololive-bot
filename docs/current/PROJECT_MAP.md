@@ -9,7 +9,14 @@ Module and runtime inventory for the `hololive-bot` workspace.
 | Module | Language | Path | Role | Port |
 |--------|----------|------|------|------|
 | `hololive-alarm-worker` | Rust (edition 2024) | `hololive/hololive-alarm-worker/` | Alarm checker, dispatch queue consumer, and proactive egress worker | 30007 |
+| `hololive-alarm-youtube` | Rust (edition 2024) | `hololive/hololive-alarm-youtube/` | YouTube delivery library linked by `hololive-alarm-worker`: outbox fan-out, dispatch, Iris handoff settlement, delivery ledger SQL, and the Valkey key and store helpers the worker shares with it | - |
 | `hololive-api` | Rust (edition 2024) | `hololive/hololive-api/` | Unified runtime hosting bot/admin planes and the YouTube consume plane | 30001/30006 |
+| `hololive-admin` | Rust (edition 2024) | `hololive/hololive-admin/` | Admin plane library linked by `hololive-api`: `/api/holo/*` router, dispatch operations, PhotoSync, settings apply | - |
+| `hololive-schedule-poster` | Rust (edition 2024) | `hololive/hololive-schedule-poster/` | Schedule poster pipeline library linked by `hololive-admin`: X poster collection, Vertex AI row extraction and translation, row checks, schedule change detection | - |
+| `hololive-api-shared` | Rust (edition 2024) | `hololive/hololive-api-shared/` | Library shared by the admin and bot planes: ACL, alarm HTTP client, Gemini decisions client, outbound request guard, readiness checks, schedule poster store | - |
+| `hololive-bot-commands` | Rust (edition 2024) | `hololive/hololive-bot-commands/` | Bot command library linked by `hololive-api`: message parser, member matching, command handlers, text formatting, calendar and schedule image rendering, live queries, thumbnails | - |
+| `hololive-bot-durability` | Rust (edition 2024) | `hololive/hololive-bot-durability/` | Bot durable store linked by `hololive-api`: SQLite inbox, reply outbox, command ledger, webhook nonces, official image store, and the operator console behind `bot-durable-admin` | - |
+| `hololive-youtube` | Rust (edition 2024) | `hololive/hololive-youtube/` | YouTube consume plane library linked by `hololive-api`: observation consume, canonical write, reconcile, target projection, retention | - |
 | `hololive-dbtest` | Rust (edition 2024) | `hololive/hololive-dbtest/` | PostgreSQL test harness (`HOLOLIVE_TEST_POSTGRES_URL` temporary databases) and production migration replay support | - |
 | `hololive-collector` | Rust + collector-owned YouTube.js helper | `hololive/hololive-collector/` | AP-fleet collector: Holodex / Official / YouTube.js fetch, normalize, collection lease, checkpoint, and observation Publish. No canonical tables, no notification outbox, no egress | 30005/30015/30025/30015(kapu) |
 | `hololive-shared` | Rust (edition 2024) | `hololive/hololive-shared/` | Shared Rust library (hololive domain, contracts, shared services) | - |
@@ -76,14 +83,16 @@ deployment baseline for the terminated Osaka VM (its boot volume was deleted on
 | Owner | Current source paths | Responsibility |
 |---|---|---|
 | API composition | Rust `hololive/hololive-api/src/config` | API plane 설정·profile 적재와 검증 |
-| API admin HTTP | Rust `hololive/hololive-api/src/admin` | admin 조립·수명과 router·admin 전용 Stream handler. 제품 API handler는 `src/admin/api` |
+| API admin HTTP | Rust `hololive/hololive-admin/src` | admin 조립·수명과 router·admin 전용 Stream handler. 제품 API handler는 `hololive/hololive-admin/src/api` |
 | API plane 조립 | Rust `hololive/hololive-api/src/app`, `src/cmd` | process 자원(`bot`·`admin`·`youtube_plane` pool, Valkey client 1개, bot·admin plane이 빌려 쓰는 단일 ACL Service·Holodex·공식 일정 서비스)의 생성·borrower join·최종 close, plane 사이 in-process 주입(admin→bot Iris 방 목록). |
-| API bot runtime | Rust `hololive/hololive-api/src/bot` | Bot durable SQLite inbox/outbox/handoff 루프, Iris 웹훅 ingress, 명령 라우팅, short-link 및 `:30091/metrics` |
-| API 이미지 렌더링 | Rust `hololive/hololive-api/src/bot/render`, `hololive/hololive-render` | [달력과 일정표](services/hololive-api.md#달력과-일정표-렌더링)의 요청 병합·우선순위·결과 캐시와 CPU 렌더링 |
-| API 일정 포스터 | Rust `hololive/hololive-api/src/scheduleposter` | admin·bot plane이 함께 쓰는 `schedule_poster*` 테이블 SQL, 일정표 행·변경 적용 |
-| API YouTube | Rust `hololive/hololive-api/src/youtube/{sourceobservation,canonicalwrite,reconcile,community,targetprojection,runtime}` | observation consume, transaction 전용 canonical persist, replay·retention 및 private reducer |
-| Worker | `hololive/hololive-alarm-worker/src/{config,subscription,checker,eventgrade,dispatch,ledger,handoff,youtube}`, `hololive/hololive-shared/src/iris/sender.rs` | worker `RuntimeConfig`·`AlarmWorkerProfile`, 구독 서비스, `/internal/alarm/*` HTTP handler·route registrar·요청 필수 값 검사(wire 타입은 shared `hololive/hololive-shared/src/contracts/alarm.rs`), 이벤트 등급 관측 소비·판정, dispatch 저장/발행·runner, Iris 발송 결과 분류, 실제 formatter |
-| Collector | Rust `hololive/hololive-collector/src/{config,collection,joblease,publish,runtime,youtubejs,youtubejscollector}`. hololive-api 교차 시험은 dev-dependency `hololive-collector`를 사용 | collector 설정·profile·tracing slot 정책, 순수 수집 계약, lease/checkpoint/observation publish, 스케줄러, helper RPC·로컬 pacing·pagination |
+| API bot runtime | Rust `hololive/hololive-api/src/bot` | Bot inbox/outbox/handoff 루프, Iris 웹훅 ingress, 명령 라우팅, short-link 및 `:30091/metrics` |
+| API bot 명령 | Rust `hololive/hololive-bot-commands/src` | 메시지 해석, 멤버 조회, 명령 handler와 답장 문구 |
+| API bot 저장소 | Rust `hololive/hololive-bot-durability/src` | Bot durable SQLite inbox·reply outbox·명령 원장·웹훅 nonce·공식 이미지 저장과 `bot-durable-admin` 운영 명령 |
+| API 이미지 렌더링 | Rust `hololive/hololive-bot-commands/src/render`, `hololive/hololive-render` | [달력과 일정표](services/hololive-api.md#달력과-일정표-렌더링)의 요청 병합·우선순위·결과 캐시와 CPU 렌더링 |
+| API 일정 포스터 | Rust `hololive/hololive-schedule-poster/src`, `hololive/hololive-api-shared/src/scheduleposter` | 포스터 수집·행 추출·변경 감지는 전자, admin·bot plane이 함께 쓰는 `schedule_poster*` 테이블 SQL과 일정표 행·변경 적용은 후자 |
+| API YouTube | Rust `hololive/hololive-youtube/src/{sourceobservation,canonicalwrite,reconcile,community,targetprojection,runtime}` | observation consume, transaction 전용 canonical persist, replay·retention 및 private reducer |
+| Worker | `hololive/hololive-alarm-worker/src/{config,subscription,checker,eventgrade,dispatch,ledger}`, `hololive/hololive-alarm-youtube/src/{handoff,youtube}`, `hololive/hololive-shared/src/iris/sender.rs` | worker `RuntimeConfig`·`AlarmWorkerProfile`, 구독 서비스, `/internal/alarm/*` HTTP handler·route registrar·요청 필수 값 검사(wire 타입은 shared `hololive/hololive-shared/src/contracts/alarm.rs`), 이벤트 등급 관측 소비·판정, dispatch 저장/발행·runner, Iris 발송 결과 분류, 실제 formatter |
+| Collector | Rust `hololive/hololive-collector/src/{config,collection,joblease,publish,runtime,youtubejs,youtubejscollector}`. `hololive-youtube` 교차 시험은 dev-dependency `hololive-collector`를 사용 | collector 설정·profile·tracing slot 정책, 순수 수집 계약, lease/checkpoint/observation publish, 스케줄러, helper RPC·로컬 pacing·pagination |
 | Shared foundation | `hololive/hololive-shared/src/{runtimepolicy,settings,entrypoint,rfc3339,alarmtiming,database,holodex,iris}.rs`, `iris-shared-envutil` crate | strict 환경 파싱, 여러 runtime이 읽는 설정 구획 타입·loader·순수 검증, 세 runtime main의 `--check-worker-profile` 출력·파일 logger 조립, 순수 정책·시간 계산, typed infra 생성자. runtime 설정 집계와 단일 runtime 전용 구획(hololive-api의 `PHOTO_SYNC_ENABLED`·`KAKAO_ROOMS`·`KAKAO_ACL_*` room ACL seed·내부 H3 client 옵션)은 각 크레이트의 `src/config`가, 한 plane만 쓰는 상수(`/api/holo` rate limit, bot 기동 시 Iris 대기, 방송 제목 길이)는 그 plane 패키지가 소유 |
 
 Alarm HTTP provider는 worker이며 API bot·admin plane은 `ALARM_INTERNAL_URL`의 client입니다. 내부 HTTP/H3 client는 시작 시 적재한 `BotPlaneConfig::internal_h3`·`AdminPlaneConfig::internal_h3` 옵션을 명시적으로 받고, transport와 timeout은 각 plane이 소유합니다. Iris URL 파일의 동적 reload는 별도 기존 경로를 유지합니다.

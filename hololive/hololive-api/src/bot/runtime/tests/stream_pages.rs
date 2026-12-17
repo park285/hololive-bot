@@ -4,6 +4,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
+use hololive_bot_commands::collabmembers;
+use hololive_bot_commands::handlers::fixture::FakeLookup;
+use hololive_bot_commands::handlers::{CollabMembersReader, LiveQueryReader, StreamProvider};
+use hololive_bot_commands::livequery::{self, Item, Snapshot, Status};
 use hololive_shared::holodex::{self, StreamsError};
 use hololive_shared::httpserver::{Reply, Router};
 use hololive_shared::member::Member;
@@ -14,10 +18,6 @@ use http::{Method, Request, StatusCode};
 use http_body_util::Empty;
 use time::{Duration, OffsetDateTime};
 
-use crate::bot::collabmembers;
-use crate::bot::handlers::tests::FakeLookup;
-use crate::bot::handlers::{CollabMembersReader, LiveQueryReader, StreamProvider};
-use crate::bot::livequery::{self, Item, Snapshot, Status};
 use crate::bot::runtime::streampage::StreamPages;
 
 type ScheduleCalls = Mutex<Vec<(String, u32)>>;
@@ -50,6 +50,9 @@ impl CollabMembersReader for FakeCollabs {
     }
 }
 
+#[derive(Clone)]
+struct SharedStreams(Arc<FakeStreams>);
+
 #[derive(Default)]
 struct FakeStreams {
     upcoming: Vec<holodex::Stream>,
@@ -57,12 +60,12 @@ struct FakeStreams {
     schedule_calls: ScheduleCalls,
 }
 
-impl StreamProvider for Arc<FakeStreams> {
+impl StreamProvider for SharedStreams {
     fn upcoming_streams(
         &self,
         _hours: u32,
     ) -> impl Future<Output = Result<Vec<holodex::Stream>, StreamsError>> + Send {
-        future::ready(Ok(self.upcoming.clone()))
+        future::ready(Ok(self.0.upcoming.clone()))
     }
 
     fn channel_schedule(
@@ -71,11 +74,12 @@ impl StreamProvider for Arc<FakeStreams> {
         hours: u32,
         _include_live: bool,
     ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
-        self.schedule_calls
+        self.0
+            .schedule_calls
             .lock()
             .expect("calls")
             .push((channel_id.to_owned(), hours));
-        future::ready(Ok(self.schedule.clone()))
+        future::ready(Ok(self.0.schedule.clone()))
     }
 }
 
@@ -136,8 +140,13 @@ async fn fetch_with(
     method: Method,
     path: &str,
 ) -> Reply {
-    let route = StreamPages::new(live, streams, FakeCollabs, FakeLookup::new(vec![pekora()]))
-        .route(Arc::new(AtomicBool::new(false)));
+    let route = StreamPages::new(
+        live,
+        SharedStreams(streams),
+        FakeCollabs,
+        FakeLookup::new(vec![pekora()]),
+    )
+    .route(Arc::new(AtomicBool::new(false)));
     let router = Router::extra_only(route, &[]);
     let request = Request::builder()
         .method(method)

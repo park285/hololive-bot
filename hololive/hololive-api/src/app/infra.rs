@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_api_shared::acl::Acl;
 use hololive_shared::database::{self, RuntimePool};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::holodex::{self, Coordination, official};
@@ -11,7 +12,6 @@ use hololive_shared::settings::{HolodexSettings, OfficialScheduleSettings, Postg
 use hololive_shared::valkey::{self, SharedDeadline, SlidingWindow, Valkey};
 use tokio::time::Instant;
 
-use crate::acl::Acl;
 use crate::config::RuntimeConfig;
 use crate::shutdown::POOL_CLOSE_BUDGET;
 

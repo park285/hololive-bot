@@ -48,7 +48,7 @@ scripttest_packages_for() {
     case "$1" in
         scripts/runtime/*|hololive/hololive-alarm-worker/src/ledger/queries/claim_due.sql|\
         hololive/hololive-alarm-worker/src/ledger/queries/delivery_ready_predicate.sql|\
-        hololive/hololive-alarm-worker/src/youtube/queries/fanout_claim.sql)
+        hololive/hololive-alarm-youtube/src/youtube/queries/fanout_claim.sql)
             SCRIPTTEST_MATCHES+=(runtimescripts) ;;
     esac
     case "$1" in

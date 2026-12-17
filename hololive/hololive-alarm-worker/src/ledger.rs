@@ -218,9 +218,9 @@ pub fn releasable(claim_keys: &[String]) -> Vec<String> {
         .map(|key| key.trim())
         .filter(|key| {
             [
-                crate::keys::CLAIM,
-                crate::keys::ROOM_TRANSITION,
-                crate::keys::SCHEDULE_TRANSITION,
+                hololive_alarm_youtube::keys::CLAIM,
+                hololive_alarm_youtube::keys::ROOM_TRANSITION,
+                hololive_alarm_youtube::keys::SCHEDULE_TRANSITION,
             ]
             .iter()
             .any(|prefix| key.starts_with(prefix))

@@ -21,9 +21,9 @@ use super::{PROFILE_FIXTURE, env};
 use crate::checker::LiveSource;
 use crate::config::RuntimeConfig;
 use crate::dispatch::payload::Stream;
+use crate::dispatch::runner::tests::fake_iris::FakeIris;
 use crate::runtime::infra::connect;
 use crate::runtime::{Infrastructure, Runtime, build};
-use crate::youtube::engine::tests::iris::FakeIris;
 
 const KEY: &str = "fixture-key";
 const ROLE: &str = "hololive_alarm_worker";
@@ -58,7 +58,7 @@ async fn runtime(database: &TestDatabase, config: &RuntimeConfig) -> Runtime {
     let infra = Infrastructure {
         pool: database.open_role_pool(ROLE).await,
         valkey,
-        iris: FakeIris::start().await.client(),
+        iris: FakeIris::start([]).await.client(),
         kakao: None,
         holodex: NoLive,
     };
