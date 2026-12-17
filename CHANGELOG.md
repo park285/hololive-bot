@@ -6,6 +6,10 @@
 
 ## 미출시
 
+## r1.2.84 - 2026-12-17
+
+- X 포스터 후보 수집의 페이지 상한을 10에서 20으로 올려 같은 타임라인을 읽는 변경 감지와 한 상한(`MAX_TIMELINE_PAGES`)을 쓰게 했습니다. 답글을 포함해 하루 20건 안팎을 올리는 계정은 8일 수집 범위가 11쪽에 걸쳐, 매 수집 주기가 `collect target <X 사용자 ID>: schedule collection incomplete: max_pages` 오류로 끝났습니다. 운영 문서의 상한 도달 로그 설명도 실제 Error 로그로 바로잡았습니다.
+
 ## r1.2.83 - 2026-12-17
 
 - 수집 일정을 별도 읽기 전용 `bot/collectedschedule` 계층 대신 `schedule_posters`(`source='collected'`, epoch 4 migration 022)와 `schedule_poster_rows`로 통합했습니다. `schedule-poster-collected` 백그라운드 루프가 지정 5멤버(아소비대 4명·코요리)의 수집 방송을 공식 포스터와 같은 번역 파이프라인(`rows.translate`, 이름표, `glossary`, `week_terms`, `translation_memo`, `RowChecker`)으로 증분 번역해 저장하고, 공식 포스터 행 추출 시 자동 만료합니다. 변경 감지·알림·타 멤버 역참조·`week_terms`에서는 격리되며, `!스케쥴` 조회·렌더링·캐시·사전 렌더링은 `PublishedSchedule` 단일 경로를 공유합니다. 수집 주 전체를 덮는 공식 포스터만 수집 포스터를 만료하므로, 일부 날만 덮는 공식 포스터가 나와도 나머지 날의 수집 일정은 계속 보입니다. 번역에 실패한 행은 묶음을 반씩 나눠(주기당 12회까지) 그 행만 떼어 내고 나머지 행을 저장합니다.
@@ -17,10 +21,3 @@
 
 - 하쿠이 코요리(`UC6eWCld0KwmyHFbAqK3V-Rw`) 주간 일정표 디자인 6종(`original`, `asakoyo-morning`, `editorial-pink`, `dream-spark`, `labcoat-editorial`, `lab-chalkboard`)을 추가했습니다. 고정 배경 캐시 한도는 21개 테마 실측(43.08MiB)에 맞춰 16개·48MiB에서 24개·56MiB로 올렸습니다.
 - 확정 주간 일정표가 없는 주에도 지정 5멤버(아소비대 4명·코요리)는 `!스케쥴` 조회 시 수집된 방송 일정과 타 멤버 확정 일정표의 소규모 합방(8명 이하) 언급을 읽기 전용으로 조합해 임시 주간 카드(`수집 일정 · YYYY.MM.DD HH:MM`)를 렌더링하도록 추가했습니다. Free Chat·Shorts·프리미어 공개·시작 전 비공개·취소·소실 종료·유령 대기방·초단기 테스트 방송을 걸러내고, 전용 Valkey 캐시(`bot:schedule:collected:v1:…`, TTL 10분)로 분리해 사전 렌더링과 변경 알림에는 영향을 주지 않습니다.
-
-## r1.2.81 - 2026-12-17
-
-- 일정표에 게스트가 여러 명 나와도 한 채널에서 송출하는지 따로 판정합니다. 게시일과 인쇄된 첫날의 연도가 맞지 않으면 자동 확정을 보류합니다. 변경 글에 첨부된 일정표에도 같은 기준을 적용합니다.
-- 예정대로 진행하는 공지와 실제 변경·취소를 구분하고, 방송 이력에서 시청 제한과 채팅 제한, 같은 장소에서 진행하는 합방과 원격 출연을 구분합니다.
-- `sync-opt-current.sh --source-only`로 앱을 갱신할 때 기존 Quadlet 안내서의 내용 변경도 함께 반영합니다. 유닛 변경은 계속 거부합니다.
-- `sync-opt-current.sh --valkey-only`가 Vault 관문 drop-in(`50-iris-vault-gate.conf`)이 설치된 중앙 Valkey unit을 늘 거부하던 문제를 고쳤습니다. 관문 정의와 바이트 단위로 같은 root 소유 0644 파일 하나만 허용하고, 다른 drop-in은 계속 거부합니다.
