@@ -173,6 +173,7 @@ jobs:
                 ;;
               hololive/hololive-youtube/*)
                 rust_set[hololive-youtube]=1
+                rust_set[hololive-dbtest]=1
                 rust_set[hololive-api]=1
                 formal=true
                 ;;

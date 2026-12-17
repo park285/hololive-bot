@@ -1,6 +1,7 @@
 use hololive_shared::member::{Aliases, Member};
 
-use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, test_formatter, test_now};
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{DispatchContext, MemberInfoHandler, ReplySink};
 use crate::messaging::ErrorKey;
 

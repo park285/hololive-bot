@@ -8,10 +8,11 @@ use hololive_shared::member::Member;
 use hololive_shared::postgres::{Pool, Querier, Statement};
 use time::Duration;
 
-use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::broadcasttype::Type;
 use crate::command::BroadcastHistory;
 use crate::handlers::broadcast_history::{to_formatter_entries, verified_ended_at};
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{
     BroadcastHistoryHandler, BroadcastHistoryQuery, BroadcastHistoryResult, BroadcastHistoryStore,
     BroadcastHistoryStoreError, BroadcastThumbnailHandler, DispatchContext, EndedBroadcast,

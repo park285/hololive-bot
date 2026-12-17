@@ -6,8 +6,9 @@ use hololive_shared::contracts::alarm::AlarmKind;
 use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
 use hololive_shared::member::Member;
 
-use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::command::{AlarmSelection, AlarmTarget};
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{AlarmHandler, AlarmService, DispatchContext};
 use crate::messaging::ErrorKey;
 

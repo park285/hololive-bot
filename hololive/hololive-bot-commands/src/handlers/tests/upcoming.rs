@@ -7,9 +7,10 @@ use hololive_shared::postgres::Error as PgError;
 use hololive_shared::rfc3339::Timestamp;
 use time::Duration;
 
-use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::collabmembers;
 use crate::command::Upcoming;
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::upcoming::normalize_display_limit;
 use crate::handlers::{CollabMembersReader, DispatchContext, StreamProvider, UpcomingHandler};
 use crate::matcher::Group;

@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 use hololive_shared::member::Member;
 use hololive_shared::postgres::Error as PgError;
 
-use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::collabmembers;
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{CollabMembersReader, DispatchContext, LiveHandler, LiveQueryReader};
 use crate::livequery::{
     self, Channel, Diagnostics, Item, Reason, Request, Scope, Snapshot, Status,

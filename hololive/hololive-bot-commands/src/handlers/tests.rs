@@ -21,7 +21,6 @@ use hololive_shared::template::{Format, Renderer};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-pub use super::fixture::FakeLookup;
 use super::{ImageOptions, ListReply, NoticeStager, ReplySink, SendError, TextFile};
 use crate::command;
 use crate::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};

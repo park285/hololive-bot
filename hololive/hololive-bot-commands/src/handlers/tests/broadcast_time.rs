@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 use hololive_shared::member::Member;
 use time::Duration;
 
-use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::command::BroadcastTime;
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{
     BroadcastHistoryQuery, BroadcastHistoryResult, BroadcastHistoryStore,
     BroadcastHistoryStoreError, BroadcastTimeHandler, DispatchContext, EndedBroadcast,

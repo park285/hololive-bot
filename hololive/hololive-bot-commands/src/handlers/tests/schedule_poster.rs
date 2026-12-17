@@ -13,7 +13,8 @@ use hololive_shared::member::Member;
 use hololive_shared::postgres::Error as PgError;
 use time::macros::date;
 
-use super::{FakeLookup, FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, test_formatter, test_now};
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::schedule_poster::{RenderTarget, render_schedule_reply, starts_new_album};
 use crate::handlers::schedule_poster_notice::schedule_notice_headline;
 use crate::handlers::schedule_poster_text::format_schedule_text;

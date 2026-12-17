@@ -38,7 +38,7 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 일회용 PostgreSQL 19에서 `settle_unknown_requires_matching_action_and_claim_xid`와 `a_completion_settled_by_a_later_handoff_check_is_still_confirmed`를 실행해 통과했다. 같은 테스트 인스턴스 환경에서 다음 명령으로 재현한다.
 
 ```sh
-cargo test --locked -p hololive-alarm-worker --lib -- settle_unknown_requires_matching_action_and_claim_xid a_completion_settled_by_a_later_handoff_check_is_still_confirmed
+cargo test --locked -p hololive-alarm-youtube --lib -- settle_unknown_requires_matching_action_and_claim_xid a_completion_settled_by_a_later_handoff_check_is_still_confirmed
 ```
 
 동기화 커밋: 419d09b1e (직전 동기화 bf90a00a3)

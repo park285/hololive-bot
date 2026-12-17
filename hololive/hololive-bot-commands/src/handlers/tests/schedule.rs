@@ -9,9 +9,10 @@ use hololive_shared::rfc3339::Timestamp;
 use time::Duration;
 use tokio::sync::Notify;
 
-use super::{FakeLookup, FakeReply, test_formatter, test_now};
+use super::{FakeReply, test_formatter, test_now};
 use crate::collabmembers;
 use crate::command::{self, Schedule};
+use crate::handlers::fixture::FakeLookup;
 use crate::handlers::schedule::clamp_schedule_days;
 use crate::handlers::{CollabMembersReader, DispatchContext, ScheduleHandler, StreamProvider};
 use crate::matcher::Group;
