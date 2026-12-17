@@ -13,8 +13,8 @@ use super::super::text::rune_count;
 use super::collect::{Collected, MAX_AUTHOR_NAME_RUNES, clean_post_text};
 use super::{ChangeError, ChangesLoop, ENTRY_HEAD, JudgeKey};
 use crate::scheduleposter::{
-    MAX_POST_CHARS, OFFICIAL_POST_HEAD, OfficialStream, PROPAGATED_POST_HEAD,
-    PROPAGATED_POST_MARKER, Post, PostStatus, PublishedSchedule, watch_url,
+    MAX_POST_CHARS, OFFICIAL_POST_HEAD, OfficialStream, Post, PostStatus, PublishedSchedule,
+    watch_url,
 };
 
 const MAX_POST_VIDEOS: usize = 3;
@@ -313,7 +313,7 @@ fn route_entry(
     (target, author): (&Target, &str),
 ) {
     if channel_id != target.channel_id {
-        let body = format!("{PROPAGATED_POST_HEAD}{author}{PROPAGATED_POST_MARKER}\n\n{text}");
+        let body = format!("Post by {author} about a stream this streamer joins.\n\n{text}");
         let mut mention = post.clone();
         mention.body = clean_post_text(&body, MAX_POST_CHARS);
         mentions.entry(post.id).or_default().push(GuestMention {

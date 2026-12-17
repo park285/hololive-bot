@@ -1,5 +1,5 @@
 use hololive_shared::postgres::{Error as PgError, Querier, Row as PgRow, Statement};
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 const MEMBER_STREAMS: Statement = Statement::asset(include_str!("queries/member_streams.sql"));
 const GUEST_STREAMS: Statement = Statement::asset(include_str!("queries/guest_streams.sql"));
@@ -40,6 +40,22 @@ pub(super) struct RawStream {
     pub(super) collabo_talent_names: Vec<String>,
     pub(super) observed_at: Option<OffsetDateTime>,
     pub(super) end_reason: Option<String>,
+    pub(super) scheduled_at: Option<OffsetDateTime>,
+}
+
+impl RawStream {
+    pub(super) fn start_gap(&self, at: OffsetDateTime) -> Duration {
+        start_gap(self.starts_at, self.scheduled_at, at)
+    }
+}
+
+pub(super) fn start_gap(
+    starts_at: OffsetDateTime,
+    scheduled_at: Option<OffsetDateTime>,
+    at: OffsetDateTime,
+) -> Duration {
+    let actual = (starts_at - at).abs();
+    scheduled_at.map_or(actual, |scheduled| actual.min((scheduled - at).abs()))
 }
 
 pub(super) async fn load_member_streams(
@@ -81,5 +97,6 @@ fn parse_stream(row: &PgRow) -> Result<RawStream, PgError> {
         collabo_talent_names: row.try_get(14).map_err(PgError::Db)?,
         observed_at: row.try_get(15).map_err(PgError::Db)?,
         end_reason: row.try_get(16).map_err(PgError::Db)?,
+        scheduled_at: row.try_get(17).map_err(PgError::Db)?,
     })
 }

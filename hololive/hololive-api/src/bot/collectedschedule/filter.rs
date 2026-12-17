@@ -45,16 +45,20 @@ const fn is_short_or_premiere(stream: &RawStream) -> bool {
 }
 
 fn is_unavailable_or_ghost(stream: &RawStream, now: OffsetDateTime) -> bool {
-    if stream.availability.as_deref() == Some("PUBLIC_UNAVAILABLE") {
-        return true;
+    if stream.started_at.is_some() {
+        return false;
     }
-    stream.status == StreamStatus::Upcoming
-        && stream.started_at.is_none()
-        && stream.starts_at < now - GHOST_UPCOMING_GRACE
+    stream.availability.as_deref() == Some("PUBLIC_UNAVAILABLE")
+        || (stream.status == StreamStatus::Upcoming
+            && stream.starts_at < now - GHOST_UPCOMING_GRACE)
+}
+
+pub(super) fn is_cancelled_before_live(stream: &RawStream) -> bool {
+    stream.end_reason.as_deref() == Some("CANCELLED_BEFORE_LIVE")
 }
 
 fn is_cancelled_or_short_ended(stream: &RawStream) -> bool {
-    if stream.end_reason.as_deref() == Some("CANCELLED_BEFORE_LIVE") {
+    if is_cancelled_before_live(stream) {
         return true;
     }
     if stream.status != StreamStatus::Ended {

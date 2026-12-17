@@ -18,8 +18,7 @@ use crate::officialidentity::Directory;
 use crate::scheduleposter::{self, Row, Week};
 
 const QUERY_DEADLINE: Duration = Duration::from_secs(10);
-const MINUTE_SECS: i64 = 60;
-const FALLBACK_BUCKET_SECS: i64 = 600;
+const COLLECTED_AT_BUCKET_SECS: i64 = 600;
 
 pub const ALLOWED_CHANNELS: [&str; 5] = [
     "UCy9mgxB8pn2C4aNK_MPthDQ",
@@ -102,10 +101,8 @@ impl Reader {
         if rows.is_empty() {
             return Ok(None);
         }
-        let collected_at = match watermark {
-            Some(at) => floor_timestamp(at, MINUTE_SECS),
-            None => floor_timestamp(request.now, FALLBACK_BUCKET_SECS),
-        };
+        let collected_at =
+            floor_timestamp(watermark.unwrap_or(request.now), COLLECTED_AT_BUCKET_SECS);
         Ok(Some(CollectedSchedule {
             channel_id: request.channel_id.clone(),
             week,

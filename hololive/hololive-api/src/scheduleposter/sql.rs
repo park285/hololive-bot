@@ -56,7 +56,6 @@ pub(super) static NOTICE_REVISIONS: LazyLock<Statement> =
     filled!("notice_revisions", "notice_revision", NOTICE_REVISION);
 pub(super) const OFFICIAL_GUEST_VIDEOS: Statement = asset!("official_guest_videos");
 pub(super) const OFFICIAL_STREAMS: Statement = asset!("official_streams");
-pub(super) const OTHER_PUBLISHED_CHANGES: Statement = asset!("other_published_changes");
 pub(super) static PENDING_POSTS: LazyLock<Statement> =
     filled!("pending_posts", "post_window", POST_WINDOW);
 pub(super) const PENDING_ROWS: Statement = asset!("pending_rows");

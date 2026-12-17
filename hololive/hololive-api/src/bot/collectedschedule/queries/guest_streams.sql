@@ -69,7 +69,8 @@ SELECT c.video_id,
            h.updated_at,
            m.updated_at
        ) AS observed_at,
-       r.end_reason
+       r.end_reason,
+       COALESCE(s.scheduled_start_time, h.scheduled_at, o.scheduled_at) AS scheduled_at
 FROM candidate_ids c
 LEFT JOIN o ON o.video_id = c.video_id
 LEFT JOIN h ON h.video_id = c.video_id
@@ -106,7 +107,8 @@ SELECT i.video_id,
        NULL::text AS broadcast_type,
        i.collabo_talent_names,
        i.updated_at AS observed_at,
-       NULL::text AS end_reason
+       NULL::text AS end_reason,
+       i.scheduled_at
 FROM youtube_schedule_items i
 WHERE i.video_id = ''
   AND i.provider IN ('hololive_official', 'holodex')

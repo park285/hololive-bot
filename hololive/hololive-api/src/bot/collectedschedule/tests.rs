@@ -12,6 +12,8 @@ use super::query::{RawStream, StreamStatus};
 use super::reverse::collect_reverse_collabs;
 use super::title::{auto_tags, clean_title};
 use super::{CollectedRequest, Reader, week_bounds};
+mod matching;
+
 use crate::officialidentity::Directory;
 use crate::scheduleposter::{
     Candidate, Change, ChangeKind, PublishedSchedule, Row, RowStatus, Store, WEEKLY_POST_MIN, Week,
@@ -72,6 +74,7 @@ fn base_stream(video_id: &str, host: &str, title: &str, starts_at: OffsetDateTim
         collabo_talent_names: Vec::new(),
         observed_at: Some(datetime!(2026-12-16 01:23:45 UTC)),
         end_reason: None,
+        scheduled_at: Some(starts_at),
     }
 }
 
@@ -264,13 +267,29 @@ fn week_bounds_aligns_every_day_to_monday_through_sunday() {
     }
 }
 
+fn title_roster() -> Roster {
+    Roster::new(vec![
+        member(
+            10,
+            "UC6eWCld0KwmyHFbAqK3V-Rw",
+            ("Hakui Koyori", "博衣こより", "코요리"),
+        ),
+        member(
+            11,
+            "UC_LAPLUS",
+            ("La+ Darknesss", "ラプラス・ダークネス", "라플라스"),
+        ),
+        member(12, "UC_LUI", ("Takane Lui", "鷹嶺ルイ", "루이")),
+    ])
+}
+
+fn koyori_title(raw: &str) -> String {
+    let roster = title_roster();
+    clean_title(raw, roster.find("UC6eWCld0KwmyHFbAqK3V-Rw"), &roster)
+}
+
 #[test]
 fn title_cleanup_strips_trailing_signatures_and_hashtags_only() {
-    let koyori = member(
-        10,
-        "UC6eWCld0KwmyHFbAqK3V-Rw",
-        ("Hakui Koyori", "博衣こより", "코요리"),
-    );
     let cases = [
         (
             "【Minecraft】ダイヤ探しの旅！【博衣こより/ホロライブ】 #こより実験中 #hololive",
@@ -297,7 +316,38 @@ fn title_cleanup_strips_trailing_signatures_and_hashtags_only() {
         ("【ホロライブ】", "【ホロライブ】"),
     ];
     for (raw, want) in cases {
-        assert_eq!(clean_title(raw, Some(&koyori)), want);
+        assert_eq!(koyori_title(raw), want);
+    }
+}
+
+#[test]
+fn title_signatures_hold_nothing_but_names_and_affiliations() {
+    let signed = [
+        (
+            "【歌枠】アニソン / 博衣こより【ホロライブ6期生/秘密結社holoX】",
+            "【歌枠】アニソン",
+        ),
+        ("Singing | Hakui Koyori Ch. hololive-ID", "Singing"),
+        (
+            "同時視聴【ラプラス・ダークネス・鷹嶺ルイ・博衣こより/ホロライブ】",
+            "同時視聴",
+        ),
+        (
+            "日本語講座【ホロライブ/アソビ★まわり隊!/博衣こより】",
+            "日本語講座",
+        ),
+    ];
+    for (raw, want) in signed {
+        assert_eq!(koyori_title(raw), want);
+    }
+    for kept in [
+        "ASMR | 博衣こよりの寝かしつけ",
+        "【Minecraft】準備【ホロライブ運動会】",
+        "雑談 / ホロライブ甲子園の話",
+        "歌枠 | hololive ERROR を遊ぶ",
+        "【コラボ】雑談 / 鷹嶺ルイ",
+    ] {
+        assert_eq!(koyori_title(kept), kept);
     }
 }
 
@@ -359,12 +409,23 @@ fn noise_filter_drops_unavailable_ghosts_and_short_ended() {
     short_ended.status = StreamStatus::Ended;
     short_ended.started_at = Some(now - Duration::hours(1));
     short_ended.ended_at = Some(now - Duration::hours(1) + Duration::seconds(90));
+    let mut unarchived = base_stream(
+        "vid00000009",
+        TARGET_CH,
+        "アーカイブなし歌枠",
+        now - Duration::hours(5),
+    );
+    unarchived.status = StreamStatus::Ended;
+    unarchived.started_at = Some(now - Duration::hours(5));
+    unarchived.ended_at = Some(now - Duration::hours(3));
+    unarchived.availability = Some("PUBLIC_UNAVAILABLE".to_owned());
     let flags = [
         is_noise(&unavail, now),
         is_noise(&ghost, now),
         is_noise(&short_ended, now),
+        is_noise(&unarchived, now),
     ];
-    assert_eq!(flags, [true, true, true]);
+    assert_eq!(flags, [true, true, true, false]);
 }
 
 #[test]

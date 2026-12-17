@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use hololive_shared::member::Roster;
 use time::{Date, Duration, OffsetDateTime};
 
-use super::dedup::MAX_GUEST_CAST;
+use super::dedup::{MAX_GUEST_CAST, SAME_SLOT_WINDOW};
 use crate::scheduleposter::{
     Korean, Participants, PublishedSchedule, Row, RowStatus, WEEKLY_POST_MIN, Week, apply_changes,
     normalize_day_time,
@@ -271,10 +271,11 @@ fn dedup_reverse_collabs(
 }
 
 fn same_collab(left: &ReverseCollab, right: &ReverseCollab) -> bool {
-    if (left.starts_at - right.starts_at).abs() > REVERSE_DEDUP_WINDOW {
+    let gap = (left.starts_at - right.starts_at).abs();
+    if gap > REVERSE_DEDUP_WINDOW {
         return false;
     }
-    if left.cast_channels == right.cast_channels {
+    if gap <= SAME_SLOT_WINDOW || left.cast_channels == right.cast_channels {
         return true;
     }
     let overlap = left

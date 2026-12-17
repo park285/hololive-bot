@@ -5,15 +5,16 @@ use hololive_shared::member::Roster;
 use time::macros::offset;
 use time::{Duration, OffsetDateTime};
 
-use super::filter::is_noise;
-use super::query::RawStream;
+use super::filter::{is_cancelled_before_live, is_noise};
+use super::query::{RawStream, start_gap};
 use super::reverse::ReverseCollab;
 use super::title::{auto_tags, clean_title, normalize_spaces};
 use crate::scheduleposter::{MAX_ROWS, Row, RowStatus};
 
 pub(super) const MAX_GUEST_CAST: usize = 8;
 const MATCH_WINDOW: Duration = Duration::minutes(30);
-const SAME_SLOT_WINDOW: Duration = Duration::minutes(5);
+pub(super) const SAME_SLOT_WINDOW: Duration = Duration::minutes(5);
+const SAME_SLOT_TIER: u8 = 3;
 const MAX_WITH_ITEMS: usize = 40;
 const MAX_TAG_ITEMS: usize = 3;
 
@@ -57,6 +58,7 @@ impl HostKind {
 
 struct PreparedEntry {
     starts_at: OffsetDateTime,
+    scheduled_at: Option<OffsetDateTime>,
     ended_at: Option<OffsetDateTime>,
     host: HostKind,
     from_session: bool,
@@ -67,6 +69,12 @@ struct PreparedEntry {
     multi_pov: bool,
     upgraded: bool,
     row: Row,
+}
+
+impl PreparedEntry {
+    fn start_gap(&self, at: OffsetDateTime) -> Duration {
+        start_gap(self.starts_at, self.scheduled_at, at)
+    }
 }
 
 pub(super) struct BuildContext<'a> {
@@ -80,19 +88,25 @@ pub(super) fn build_schedule_rows(
     raw_streams: Vec<RawStream>,
     reverse_collabs: Vec<ReverseCollab>,
 ) -> (Vec<Row>, Option<OffsetDateTime>) {
-    let merged = merge_by_video_id(raw_streams);
-    let surviving: Vec<RawStream> = merged
+    let (cancelled, streams): (Vec<_>, Vec<_>) = merge_by_video_id(raw_streams)
+        .into_iter()
+        .filter(|stream| is_eligible_for_target(stream, ctx.target_channel, ctx.roster))
+        .partition(is_cancelled_before_live);
+    let surviving = streams
         .into_iter()
         .filter(|stream| !is_noise(stream, ctx.now))
-        .filter(|stream| is_eligible_for_target(stream, ctx.target_channel, ctx.roster))
         .collect();
-    let deduped = suppress_blank_video_duplicates(surviving);
-    let entries: Vec<PreparedEntry> = deduped
+    let entries: Vec<PreparedEntry> = suppress_blank_video_duplicates(surviving)
         .into_iter()
         .map(|stream| stream_to_entry(stream, ctx.target_channel, ctx.roster))
         .collect();
     let mut entries = collapse_multi_pov(entries, ctx.target_channel);
-    merge_reverse_collabs(&mut entries, reverse_collabs, ctx.target_channel);
+    merge_reverse_collabs(
+        &mut entries,
+        reverse_collabs,
+        &cancelled,
+        ctx.target_channel,
+    );
     sort_entries(&mut entries);
     entries.truncate(MAX_ROWS);
     let watermark = entries.iter().filter_map(|entry| entry.observed_at).max();
@@ -148,6 +162,7 @@ fn merge_pair(mut primary: RawStream, secondary: RawStream) -> RawStream {
         }
     }
     primary.observed_at = primary.observed_at.max(secondary.observed_at);
+    primary.scheduled_at = primary.scheduled_at.or(secondary.scheduled_at);
     primary
 }
 
@@ -247,7 +262,7 @@ fn suppress_blank_video_duplicates(streams: Vec<RawStream>) -> Vec<RawStream> {
     for candidate in blank {
         let duplicate = kept.iter().any(|existing| {
             existing.host_channel_id == candidate.host_channel_id
-                && (existing.starts_at - candidate.starts_at).abs() <= MATCH_WINDOW
+                && existing.start_gap(candidate.starts_at) <= MATCH_WINDOW
         });
         if !duplicate {
             kept.push(candidate);
@@ -261,7 +276,7 @@ fn stream_to_entry(stream: RawStream, target_channel: &str, roster: &Roster) -> 
         .then(|| roster.find(&stream.host_channel_id))
         .flatten();
     let jst = stream.starts_at.to_offset(offset!(+9));
-    let title = clean_title(&stream.title, host_member);
+    let title = clean_title(&stream.title, host_member, roster);
     let cast = stream_participants(&stream, target_channel, roster);
     let place_ko = if stream.host_channel_id == target_channel {
         String::new()
@@ -290,6 +305,7 @@ fn stream_to_entry(stream: RawStream, target_channel: &str, roster: &Roster) -> 
     };
     PreparedEntry {
         starts_at: stream.starts_at,
+        scheduled_at: stream.scheduled_at,
         ended_at: stream.ended_at,
         host,
         from_session: stream.from_session,
@@ -523,7 +539,8 @@ fn reverse_match_tier(
     rev: &ReverseCollab,
     target_channel: &str,
 ) -> Option<u8> {
-    if entry.upgraded || (entry.starts_at - rev.starts_at).abs() > MATCH_WINDOW {
+    let gap = entry.start_gap(rev.starts_at);
+    if entry.upgraded || gap > MATCH_WINDOW {
         return None;
     }
     let shared_cast = shares_other_member(
@@ -531,17 +548,23 @@ fn reverse_match_tier(
         &rev.cast_channels,
         target_channel,
     );
+    let same_slot = shared_cast && gap <= SAME_SLOT_WINDOW;
+    host_match_tier(entry, rev, (target_channel, shared_cast))
+        .or_else(|| same_slot.then_some(SAME_SLOT_TIER))
+}
+
+fn host_match_tier(
+    entry: &PreparedEntry,
+    rev: &ReverseCollab,
+    (target_channel, shared_cast): (&str, bool),
+) -> Option<u8> {
     match &entry.host {
         HostKind::Roster(host_id) if host_id == target_channel => {
-            if rev
-                .host
-                .as_deref()
-                .is_some_and(|host| host != target_channel)
-            {
-                return None;
-            }
-            let target_collab = shared_cast || rev.host.as_deref() == Some(target_channel);
-            target_collab.then_some(1)
+            let matched = match rev.host.as_deref() {
+                Some(host) => host == target_channel,
+                None => shared_cast,
+            };
+            matched.then_some(1)
         }
         HostKind::Roster(host_id) => {
             if entry.multi_pov {
@@ -562,9 +585,29 @@ fn reverse_match_tier(
     }
 }
 
+fn cancels_only_venue(stream: &RawStream, rev: &ReverseCollab, target_channel: &str) -> bool {
+    let host = stream.host_channel_id.as_str();
+    let only_venue = match rev.host.as_deref() {
+        Some(venue) => venue == host,
+        None => {
+            host != target_channel
+                && rev.external_guests.is_empty()
+                && rev.cast_channels.iter().any(|ch| ch == host)
+                && rev
+                    .cast_channels
+                    .iter()
+                    .all(|ch| ch == host || ch == target_channel)
+        }
+    };
+    only_venue
+        && stream.start_gap(rev.starts_at) <= MATCH_WINDOW
+        && stream.observed_at.is_some_and(|at| at > rev.updated_at)
+}
+
 fn merge_reverse_collabs(
     entries: &mut Vec<PreparedEntry>,
     reverse_collabs: Vec<ReverseCollab>,
+    cancelled: &[RawStream],
     target_channel: &str,
 ) {
     let mut unmatched = Vec::new();
@@ -574,14 +617,16 @@ fn merge_reverse_collabs(
             .enumerate()
             .filter_map(|(idx, entry)| {
                 let tier = reverse_match_tier(entry, &rev, target_channel)?;
-                let delta = (entry.starts_at - rev.starts_at).abs();
-                Some((tier, delta, entry.starts_at, idx))
+                Some((tier, entry.start_gap(rev.starts_at), entry.starts_at, idx))
             })
             .min()
             .map(|(_, _, _, idx)| idx);
         if let Some(idx) = best {
             upgrade_with_reverse(&mut entries[idx], rev, target_channel);
-        } else {
+        } else if !cancelled
+            .iter()
+            .any(|stream| cancels_only_venue(stream, &rev, target_channel))
+        {
             unmatched.push(reverse_to_entry(rev));
         }
     }
@@ -634,6 +679,7 @@ fn reverse_to_entry(rev: ReverseCollab) -> PreparedEntry {
     };
     PreparedEntry {
         starts_at: rev.starts_at,
+        scheduled_at: None,
         ended_at: None,
         host,
         from_session: false,

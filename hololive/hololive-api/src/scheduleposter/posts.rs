@@ -9,9 +9,9 @@ use super::notices::insert_notice;
 use super::pg::Columns;
 use super::rows::iso_date;
 use super::sql::{
-    DELETE_CHANGES, GET, INSERT_CHANGES, INSERT_POSTS, OTHER_PUBLISHED_CHANGES, PENDING_POSTS,
-    POSTER_POST_CHANGES, POSTER_POSTS, PUBLISHED_CHANGES, PURGE_POSTS, RECORD_DECISION,
-    RECORD_MATCH, REQUEUE_LATER_POSTS, RESTORE_POST, REVOKE_POST,
+    DELETE_CHANGES, GET, INSERT_CHANGES, INSERT_POSTS, PENDING_POSTS, POSTER_POST_CHANGES,
+    POSTER_POSTS, PUBLISHED_CHANGES, PURGE_POSTS, RECORD_DECISION, RECORD_MATCH,
+    REQUEUE_LATER_POSTS, RESTORE_POST, REVOKE_POST,
 };
 use super::types::{
     Change, ChangeTarget, MatchResult, Matched, NoticeKind, Post, PostDecision, PostStatus,
@@ -239,15 +239,6 @@ pub(super) async fn published_changes(
     Ok(changes.pop().unwrap_or_default())
 }
 
-fn collect_changes_by_position(rows: &[PgRow], count: usize) -> Result<Vec<Vec<Change>>, Error> {
-    let mut changes = vec![Vec::new(); count];
-    for row in rows {
-        let position = Columns::new(row, "load changes").position(18, changes.len())?;
-        changes[position].push(published_change(row)?);
-    }
-    Ok(changes)
-}
-
 pub(super) async fn published_changes_batch(
     tx: &impl Querier,
     versions: &[(i64, OffsetDateTime)],
@@ -260,33 +251,12 @@ pub(super) async fn published_changes_batch(
         .query(&PUBLISHED_CHANGES, &[&ids, &timestamps])
         .await
         .map_err(db("load changes"))?;
-    collect_changes_by_position(&rows, versions.len())
-}
-
-pub(super) async fn other_published_changes_batch(
-    tx: &impl Querier,
-    versions: &[(i64, OffsetDateTime)],
-) -> Result<Vec<Vec<Change>>, Error> {
-    if versions.is_empty() {
-        return Ok(Vec::new());
+    let mut changes = vec![Vec::new(); versions.len()];
+    for row in &rows {
+        let position = Columns::new(row, "load changes").position(18, changes.len())?;
+        changes[position].push(published_change(row)?);
     }
-    let (ids, timestamps): (Vec<_>, Vec<_>) = versions.iter().copied().unzip();
-    let rows = tx
-        .query(
-            &OTHER_PUBLISHED_CHANGES,
-            &[
-                &ids,
-                &timestamps,
-                &super::WEEKLY_POST_MIN,
-                &super::WEEKLY_POST_HEAD,
-                &super::OFFICIAL_POST_HEAD,
-                &super::PROPAGATED_POST_HEAD,
-                &super::PROPAGATED_POST_MARKER,
-            ],
-        )
-        .await
-        .map_err(db("load changes"))?;
-    collect_changes_by_position(&rows, versions.len())
+    Ok(changes)
 }
 
 fn poster_post_change(row: &PgRow) -> Result<Change, Error> {

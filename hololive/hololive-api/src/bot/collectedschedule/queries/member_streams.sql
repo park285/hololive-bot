@@ -1,7 +1,7 @@
 WITH session_base AS MATERIALIZED (
     SELECT s.video_id, s.channel_id, s.status, COALESCE(s.title, '') AS title,
            COALESCE(s.started_at, s.scheduled_start_time) AS effective_start,
-           s.started_at, s.ended_at, s.topic_id, s.is_premiere,
+           s.scheduled_start_time, s.started_at, s.ended_at, s.topic_id, s.is_premiere,
            GREATEST(s.title_observed_at, s.schedule_observed_at, s.status_observed_at, s.started_at, s.ended_at) AS session_observed_at
     FROM youtube_live_sessions s
     WHERE s.channel_id = $1
@@ -39,7 +39,8 @@ SELECT s.video_id::text,
        d.broadcast_type,
        COALESCE(o.collabo_talent_names, '{}') || COALESCE(h.collabo_talent_names, '{}') AS collabo_talent_names,
        GREATEST(s.session_observed_at, o.updated_at, h.updated_at) AS observed_at,
-       r.end_reason
+       r.end_reason,
+       s.scheduled_start_time AS scheduled_at
 FROM session_base s
 LEFT JOIN o ON o.video_id = s.video_id
 LEFT JOIN h ON h.video_id = s.video_id
@@ -85,7 +86,8 @@ SELECT i.video_id,
            s.ended_at,
            i.updated_at
        ) AS observed_at,
-       r.end_reason
+       r.end_reason,
+       i.scheduled_at
 FROM youtube_schedule_items i
 LEFT JOIN youtube_live_sessions s ON i.video_id <> '' AND s.video_id = i.video_id
 LEFT JOIN youtube_video_availability a ON i.video_id <> '' AND a.video_id = i.video_id

@@ -9,7 +9,7 @@ use super::apply::{
 };
 use super::notices::insert_notice;
 use super::pg::Columns;
-use super::posts::{other_published_changes_batch, published_changes, published_changes_batch};
+use super::posts::{published_changes, published_changes_batch};
 use super::review::delete_rows;
 use super::sql::{
     INSERT_ROWS, NOTICE_ROWS, OTHER_PUBLISHED_SCHEDULES, PENDING_ROWS, POSTER_ROWS,
@@ -358,7 +358,7 @@ async fn other_schedules(
         .iter()
         .map(|(_, schedule)| (schedule.poster_id, schedule.extracted_at))
         .collect();
-    let changes = other_published_changes_batch(tx, &versions).await?;
+    let changes = published_changes_batch(tx, &versions).await?;
     for ((_, schedule), changes) in schedules.iter_mut().zip(changes) {
         schedule.changes = changes;
     }

@@ -426,11 +426,7 @@ async fn seed_derived_post_changes(fx: &Fixture, poster_id: i64) {
         "{}https://www.youtube.com/watch?v=v1234567890\n\nOfficial",
         crate::scheduleposter::OFFICIAL_POST_HEAD
     );
-    let propagated_body = format!(
-        "{}코요리{}\n\nEntry",
-        crate::scheduleposter::PROPAGATED_POST_HEAD,
-        crate::scheduleposter::PROPAGATED_POST_MARKER
-    );
+    let propagated_body = "Post by 코요리 about a stream this streamer joins.\n\nEntry";
     let weekly_body = format!(
         "{}https://x.com/i/status/1\n합방",
         crate::scheduleposter::WEEKLY_POST_HEAD
@@ -465,7 +461,7 @@ async fn seed_derived_post_changes(fx: &Fixture, poster_id: i64) {
 }
 
 #[tokio::test]
-async fn other_published_schedules_filters_derived_posts_but_keeps_owner_x_changes() {
+async fn other_published_schedules_carry_every_matched_change() {
     let fx = Fixture::new().await;
     insert_confirmed_other(
         &fx,
@@ -483,5 +479,8 @@ async fn other_published_schedules_filters_derived_posts_but_keeps_owner_x_chang
         .expect("other schedules");
     assert_eq!(found.len(), 1);
     let post_ids: Vec<_> = found[0].1.changes.iter().map(|c| c.post_id).collect();
-    assert_eq!(post_ids, [1001]);
+    assert_eq!(
+        post_ids,
+        [1001, 1002, 1003, crate::scheduleposter::WEEKLY_POST_MIN + 7]
+    );
 }

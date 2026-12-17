@@ -23,8 +23,6 @@ pub const OFFICIAL_POST_HEAD: &str =
     "Post by the hololive official schedule about a stream this streamer joins: ";
 pub const WEEKLY_POST_HEAD: &str = "주간 일정표 합방 · ";
 pub const WEEKLY_POST_MIN: i64 = 1 << 62;
-pub const PROPAGATED_POST_HEAD: &str = "Post by ";
-pub const PROPAGATED_POST_MARKER: &str = " about a stream this streamer joins.";
 const WATCH_URL_HEAD: &str = "https://www.youtube.com/watch?v=";
 const X_URL_HEAD: &str = "https://x.com/i/status/";
 
