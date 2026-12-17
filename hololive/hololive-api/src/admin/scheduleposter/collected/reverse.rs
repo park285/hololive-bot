@@ -19,6 +19,7 @@ pub(super) struct ReverseCollab {
     pub(super) day: Date,
     pub(super) start: String,
     pub(super) end: String,
+    pub(super) owner: String,
     pub(super) host: Option<String>,
     pub(super) cast_channels: Vec<String>,
     pub(super) external_guests: HashSet<String>,
@@ -183,6 +184,7 @@ fn reverse_collab_from_row(
         day,
         start,
         end: normalized_end(row, day),
+        owner: owner.channel_id.clone(),
         host: cast.host.map(str::to_owned),
         cast_channels,
         external_guests,
@@ -288,17 +290,12 @@ fn dedup_reverse_collabs(
 }
 
 fn same_collab(left: &ReverseCollab, right: &ReverseCollab) -> bool {
-    let gap = (left.starts_at - right.starts_at).abs();
-    if gap > REVERSE_DEDUP_WINDOW {
+    if left.owner == right.owner {
         return false;
     }
-    if gap <= SAME_SLOT_WINDOW || left.cast_channels == right.cast_channels {
-        return true;
-    }
-    let overlap = left
-        .cast_channels
-        .iter()
-        .filter(|ch| right.cast_channels.contains(ch))
-        .count();
-    overlap >= 2
+    let gap = (left.starts_at - right.starts_at).abs();
+    gap <= SAME_SLOT_WINDOW
+        || (gap <= REVERSE_DEDUP_WINDOW
+            && left.cast_channels.contains(&right.owner)
+            && right.cast_channels.contains(&left.owner))
 }

@@ -1,4 +1,4 @@
-use super::fixture::{Fixture, SOPHIA, date, row, utc, week};
+use super::fixture::{Fixture, SOPHIA, candidate, date, posted, row, utc, week};
 use crate::scheduleposter::{
     AutoConfirm, COLLECTED_POST_URL, CardRequest, ChangeTarget, CollectedSaveOutcome,
     CollectedSaveRequest, Error, Image, ImageType, Korean, ReviewStatus, RowStatus, SlotEdit,
@@ -607,14 +607,7 @@ async fn collected_poster_is_isolated_from_official_paths_and_notices() {
             .await,
         Err(Error::InvalidState)
     ));
-    assert_eq!(
-        fx.insert(
-            &[super::fixture::candidate(101, super::fixture::posted())],
-            false
-        )
-        .await,
-        1
-    );
+    assert_eq!(fx.insert(&[candidate(101, posted())], false).await, 1);
 }
 
 async fn polish_collected_first_row(fx: &Fixture, poster_id: i64, title: &str) {
@@ -766,7 +759,7 @@ async fn collected_poster_does_not_block_official_candidate_coverage() {
             .expect("thumb"),
         1
     );
-    let cand = [super::fixture::candidate(101, super::fixture::posted())];
+    let cand = [candidate(101, posted())];
     assert_eq!(fx.insert(&cand, true).await, 1);
     let rev = fx.store.get(101).await.expect("get 101").revision;
     assert!(matches!(
@@ -855,5 +848,56 @@ async fn official_poster_record_rows_atomically_supersedes_collected_poster() {
     assert_eq!(
         save_collected(&fx, (collected_id, span), Some(before.expected()), &late).await,
         CollectedSaveOutcome::SupersededByOfficial
+    );
+}
+
+#[tokio::test]
+async fn partially_overlapping_official_poster_keeps_collected_days_it_does_not_cover() {
+    let fx = Fixture::new().await;
+    let span = week("2026-11-09", "2026-11-15");
+    let collected_id = collected_poster_id(SOPHIA, span);
+    assert_eq!(
+        save_collected(
+            &fx,
+            (collected_id, span),
+            None,
+            &[row("2026-11-14", "수집 토요일")]
+        )
+        .await,
+        CollectedSaveOutcome::Saved
+    );
+    fx.insert(&[candidate(101, posted())], false).await;
+    fx.confirm(101, "2026-11-07", "2026-11-13").await;
+    assert!(fx.record(101, "2026-11-10", "공식 화요일").await);
+
+    let state = fx
+        .store
+        .collected_week_state(SOPHIA, span)
+        .await
+        .expect("collected week state");
+    assert!(!state.official_exists);
+    let kept = state.poster.expect("collected snapshot");
+    assert_eq!(kept.review_status, ReviewStatus::Confirmed);
+    let on = |day| CardRequest {
+        channel_id: SOPHIA.to_owned(),
+        on: date(day),
+    };
+    let official = card(&fx, &on("2026-11-10")).await;
+    assert_eq!((official.poster_id, official.provisional), (101, false));
+    let collected = card(&fx, &on("2026-11-14")).await;
+    assert_eq!(
+        (collected.poster_id, collected.provisional),
+        (collected_id, true)
+    );
+    assert_eq!(collected.rows[0].title_ko, "수집 토요일");
+    assert_eq!(
+        save_collected(
+            &fx,
+            (collected_id, span),
+            Some(kept.expected()),
+            &[row("2026-11-15", "수집 일요일")]
+        )
+        .await,
+        CollectedSaveOutcome::Saved
     );
 }

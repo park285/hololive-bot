@@ -445,17 +445,15 @@ fn is_same_collab_pov(
     target_channel: &str,
 ) -> bool {
     let delta = (primary.starts_at - other.starts_at).abs();
-    if delta > MATCH_WINDOW {
+    if delta > MATCH_WINDOW || is_disjoint_run(primary, other) {
         return false;
     }
-    if shares_other_member(
-        &primary.participant_channels,
-        &other.participant_channels,
-        target_channel,
-    ) {
-        return true;
-    }
-    delta <= SAME_SLOT_WINDOW && !is_disjoint_run(primary, other)
+    delta <= SAME_SLOT_WINDOW
+        || shares_other_member(
+            &primary.participant_channels,
+            &other.participant_channels,
+            target_channel,
+        )
 }
 
 fn find_matching_pov(
@@ -670,7 +668,10 @@ fn reverse_match_tier(
     target_channel: &str,
 ) -> Option<u8> {
     let gap = entry.start_gap(rev.starts_at);
-    if entry.upgraded || gap > MATCH_WINDOW {
+    if entry.upgraded
+        || gap > MATCH_WINDOW
+        || entry.ended_at.is_some_and(|end| end <= rev.starts_at)
+    {
         return None;
     }
     let shared_cast = shares_other_member(

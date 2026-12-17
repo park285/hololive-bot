@@ -40,7 +40,7 @@ pub(super) const ALLOWED_CHANNELS: [&str; 5] = [
     "UC6eWCld0KwmyHFbAqK3V-Rw",
 ];
 
-const MAX_ISOLATE_ROWS: usize = 8;
+const MAX_ISOLATE_CALLS: usize = 12;
 
 pub(super) fn week_bounds(day: Date) -> Week {
     let from_monday = i64::from(day.weekday().number_days_from_monday());
@@ -422,30 +422,37 @@ impl Shared {
         resolved: &mut [Option<Row>],
     ) -> Result<IsolateOutcome, Failure> {
         let poster_id = item.state.poster_id;
-        if runnable.len() <= 1 || runnable.len() > MAX_ISOLATE_ROWS {
+        if runnable.len() <= 1 {
             self.record_rows_backoff(poster_id, (entries, runnable), ctx.now);
             return Ok(IsolateOutcome::Done(0));
         }
-        let mut succeeded = 0;
-        for &idx in runnable {
+        let mut groups = Vec::new();
+        push_halves(&mut groups, runnable);
+        let (mut calls, mut succeeded) = (0, 0);
+        while let Some(group) = groups.pop() {
+            if calls == MAX_ISOLATE_CALLS {
+                self.record_rows_backoff(poster_id, (entries, group), ctx.now);
+                continue;
+            }
+            calls += 1;
             match self
-                .translate_pending_collected(ctx, item, (entries, &[idx]))
+                .translate_pending_collected(ctx, item, (entries, group))
                 .await
             {
-                Ok(mut rows) => {
-                    self.backoff().clear_row(poster_id, &entries[idx].row);
-                    resolved[idx] = rows.pop();
-                    succeeded += usize::from(resolved[idx].is_some());
+                Ok(translated) => {
+                    self.clear_rows_backoff(poster_id, entries, group);
+                    succeeded += translated.len();
+                    merge_translated(resolved, group.to_vec(), translated);
                 }
                 Err(SyncFault::Unavailable(error)) => {
                     log_paused(item, &error);
                     return Ok(IsolateOutcome::Pause);
                 }
-                Err(SyncFault::Failed(error)) => {
+                Err(SyncFault::Failed(error)) if group.len() == 1 => {
                     log_failed(item, &error);
-                    self.backoff()
-                        .record_failure(poster_id, &entries[idx].row, ctx.now);
+                    self.record_rows_backoff(poster_id, (entries, group), ctx.now);
                 }
+                Err(SyncFault::Failed(_)) => push_halves(&mut groups, group),
                 Err(SyncFault::Store(error)) => return Err(error),
             }
         }
@@ -600,6 +607,12 @@ fn classify_translate_fault(failure: super::retry::Failure<StageError>) -> SyncF
     } else {
         SyncFault::Failed(wrapped)
     }
+}
+
+fn push_halves<'a>(groups: &mut Vec<&'a [usize]>, group: &'a [usize]) {
+    let (left, right) = group.split_at(group.len() / 2);
+    groups.push(right);
+    groups.push(left);
 }
 
 fn merge_translated(resolved: &mut [Option<Row>], pending: Vec<usize>, translated: Vec<Row>) {

@@ -9,7 +9,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::dedup::{BuildContext, PreparedEntry, build_collected_entries};
 use super::filter::is_noise;
-use super::reverse::collect_reverse_collabs;
+use super::reverse::{ReverseCollab, collect_reverse_collabs};
 use super::title::{MEMBERS_ONLY_BADGE, MEMBERS_ONLY_TAG_KO, clean_title, is_members_only};
 use super::{plan_rows, week_bounds};
 mod matching;
@@ -118,7 +118,7 @@ fn official_schedule(
 fn built_rows(
     ctx: &BuildContext<'_>,
     streams: Vec<CollectedRawStream>,
-    reverse: Vec<super::reverse::ReverseCollab>,
+    reverse: Vec<ReverseCollab>,
 ) -> Vec<Row> {
     build_collected_entries(ctx, streams, reverse)
         .into_iter()
@@ -981,6 +981,166 @@ fn multi_pov_collapses_into_target_pov_without_merging_prior_solo_stream() {
     assert_eq!(rows[1].with_ko, ["츠즈리", "쿄코"]);
 }
 
+#[test]
+fn reverse_collabs_merge_across_posters_but_not_within_one_poster() {
+    let roster = sample_roster();
+    let week = week_bounds(date!(2026 - 12 - 16));
+    let day = date!(2026 - 12 - 18);
+    let friend_poster = official_schedule(
+        612,
+        week,
+        vec![
+            planned_row(day, "19:00", "노래 합방", &["소피아"]),
+            planned_row(day, "19:30", "잡담 합방", &["소피아"]),
+            planned_row(day, "22:00", "셋이서 합방", &["소피아", "쿄코"]),
+        ],
+        Vec::new(),
+    );
+    let third_poster = official_schedule(
+        613,
+        week,
+        vec![planned_row(day, "22:10", "3인 합방", &["소피아", "츠즈리"])],
+        Vec::new(),
+    );
+    let reverse = collect_reverse_collabs(
+        TARGET_CH,
+        week,
+        &roster,
+        &[
+            (FRIEND_CH.to_owned(), friend_poster),
+            (THIRD_CH.to_owned(), third_poster),
+        ],
+    );
+    let starts: Vec<_> = reverse.iter().map(|c| c.start.as_str()).collect();
+    assert_eq!(starts, ["19:00", "19:30", "22:00"]);
+    assert_eq!(reverse[2].cast_channels, [TARGET_CH, THIRD_CH, FRIEND_CH]);
+}
+
+fn ended_stream(
+    (video_id, host, title): (&str, &str, &str),
+    (starts_at, ended_at): (OffsetDateTime, OffsetDateTime),
+    cast: &[&str],
+) -> CollectedRawStream {
+    let mut stream = base_stream(video_id, host, title, starts_at);
+    stream.status = StreamStatus::Ended;
+    stream.started_at = Some(starts_at);
+    stream.ended_at = Some(ended_at);
+    stream.collabo_talent_names = cast.iter().map(|name| (*name).to_owned()).collect();
+    stream
+}
+
+fn row_starts(rows: &[Row]) -> Vec<(&str, &str)> {
+    rows.iter()
+        .map(|r| (r.start.as_str(), r.title_ko.as_str()))
+        .collect()
+}
+
+#[test]
+fn ended_relay_streams_sharing_a_member_stay_separate_rows() {
+    let roster = sample_roster();
+    let ctx = BuildContext {
+        target_channel: TARGET_CH,
+        now: datetime!(2026-12-17 14:00 UTC),
+        roster: &roster,
+    };
+    let streams = vec![
+        ended_stream(
+            ("relay_own01", TARGET_CH, "릴레이 1부"),
+            (
+                datetime!(2026-12-17 11:00 UTC),
+                datetime!(2026-12-17 11:30 UTC),
+            ),
+            &["綴理"],
+        ),
+        ended_stream(
+            ("relay_frd01", FRIEND_CH, "릴레이 2부"),
+            (
+                datetime!(2026-12-17 11:30 UTC),
+                datetime!(2026-12-17 12:00 UTC),
+            ),
+            &["空科そぴあ"],
+        ),
+    ];
+    let rows = built_rows(&ctx, streams, Vec::new());
+    assert_eq!(
+        row_starts(&rows),
+        [("20:00", "릴레이 1부"), ("20:30", "릴레이 2부")]
+    );
+}
+
+#[test]
+fn ended_guest_streams_sharing_a_third_member_stay_separate_rows() {
+    let roster = sample_roster();
+    let ctx = BuildContext {
+        target_channel: TARGET_CH,
+        now: datetime!(2026-12-17 15:00 UTC),
+        roster: &roster,
+    };
+    let streams = vec![
+        ended_stream(
+            ("share_frd01", FRIEND_CH, "츠즈리 합방"),
+            (
+                datetime!(2026-12-17 13:00 UTC),
+                datetime!(2026-12-17 13:20 UTC),
+            ),
+            &["空科そぴあ", "京子"],
+        ),
+        ended_stream(
+            ("share_thd01", THIRD_CH, "쿄코 합방"),
+            (
+                datetime!(2026-12-17 13:25 UTC),
+                datetime!(2026-12-17 14:00 UTC),
+            ),
+            &["空科そぴあ", "エクストラ4"],
+        ),
+    ];
+    let rows = built_rows(&ctx, streams, Vec::new());
+    assert_eq!(
+        row_starts(&rows),
+        [("22:00", "츠즈리 합방"), ("22:25", "쿄코 합방")]
+    );
+}
+
+#[test]
+fn poster_collab_does_not_upgrade_own_stream_that_ended_before_it_starts() {
+    let roster = sample_roster();
+    let ctx = BuildContext {
+        target_channel: TARGET_CH,
+        now: datetime!(2026-12-17 14:00 UTC),
+        roster: &roster,
+    };
+    let solo = ended_stream(
+        ("solo_end_01", TARGET_CH, "솔로 잡담"),
+        (
+            datetime!(2026-12-17 11:00 UTC),
+            datetime!(2026-12-17 11:28 UTC),
+        ),
+        &[],
+    );
+    let collab = ReverseCollab {
+        starts_at: datetime!(2026-12-17 11:30 UTC),
+        day: date!(2026 - 12 - 17),
+        start: "20:30".to_owned(),
+        end: String::new(),
+        owner: FRIEND_CH.to_owned(),
+        host: Some(TARGET_CH.to_owned()),
+        cast_channels: vec![TARGET_CH.to_owned(), FRIEND_CH.to_owned()],
+        external_guests: std::collections::HashSet::new(),
+        source_text: "そぴあ枠コラボ".to_owned(),
+        korean: Korean {
+            title_ko: "츠즈리 합방".to_owned(),
+            with_ko: vec!["츠즈리".to_owned()],
+            ..Korean::default()
+        },
+        updated_at: datetime!(2026-12-15 01:00 UTC),
+    };
+    let rows = built_rows(&ctx, vec![solo], vec![collab]);
+    assert_eq!(
+        row_starts(&rows),
+        [("20:00", "솔로 잡담"), ("20:30", "츠즈리 합방")]
+    );
+}
+
 fn guest_only_multi_pov_streams() -> Vec<CollectedRawStream> {
     let mut g1 = base_stream(
         "gpov_000001",
@@ -1751,6 +1911,72 @@ fn poison_vertex_handler(
             r#"{"rows":[{"index":1,"title_ko":"정상 방송","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
         )
     }
+}
+
+fn row_counting_poison_handler(
+    calls: &Arc<AtomicUsize>,
+) -> impl Fn(&Seen) -> Reply + Send + Sync + 'static {
+    let calls = Arc::clone(calls);
+    move |seen: &Seen| {
+        if !seen.path().ends_with(":streamGenerateContent") {
+            return Reply::json(404, "");
+        }
+        calls.fetch_add(1, Ordering::SeqCst);
+        let body = std::str::from_utf8(&seen.body).unwrap_or_default();
+        if body.contains("POISON_TITLE") {
+            return Reply::json(400, r#"{"error":{"code":400,"message":"blocked"}}"#);
+        }
+        let rows = body.rsplit_once("Rows:").map_or("", |(_, rest)| rest);
+        let translated: Vec<String> = (1..=rows.matches("\\n").count())
+            .take_while(|k| rows.contains(&format!("\\n{k}. ")))
+            .map(|k| {
+                format!(
+                    r#"{{"index":{k},"title_ko":"정상 방송","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}}"#
+                )
+            })
+            .collect();
+        model_reply(&format!(r#"{{"rows":[{}]}}"#, translated.join(",")))
+    }
+}
+
+#[tokio::test]
+async fn collected_sync_isolates_a_failing_row_from_a_batch_above_eight_rows() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let clock = Arc::new(std::sync::Mutex::new(datetime!(2026-11-11 12:00 UTC)));
+    let clock_ref = Arc::clone(&clock);
+    let mut pipeline = Pipeline::new(false, row_counting_poison_handler(&calls)).await;
+    pipeline.shared.clock = Arc::new(move || *clock_ref.lock().expect("clock"));
+    let week = Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week");
+    let id = collected_poster_id(SOPHIA_CHANNEL, week);
+    let on = date!(2026 - 11 - 11);
+
+    for n in 1..=9 {
+        seed_session(
+            &pipeline.db,
+            (&format!("ok{n:09}"), SOPHIA_CHANNEL),
+            (
+                &format!("通常雑談{n}"),
+                &format!("2026-11-12 {n:02}:00:00+00"),
+            ),
+        )
+        .await;
+    }
+    seed_session(
+        &pipeline.db,
+        ("bad00000001", SOPHIA_CHANNEL),
+        ("POISON_TITLE", "2026-11-13 12:00:00+00"),
+    )
+    .await;
+    run_collected_sync(&pipeline).await;
+    let rows = poster_rows_at(&pipeline, id, on).await.rows;
+    assert_eq!(rows.len(), 9);
+    assert!(rows.iter().all(|row| row.title_ko == "정상 방송"));
+
+    let after_isolate = calls.load(Ordering::SeqCst);
+    *clock.lock().expect("clock") = datetime!(2026-11-11 12:01 UTC);
+    run_collected_sync(&pipeline).await;
+    assert_eq!(calls.load(Ordering::SeqCst), after_isolate);
+    assert_eq!(poster_rows_at(&pipeline, id, on).await.rows.len(), 9);
 }
 
 #[tokio::test]
