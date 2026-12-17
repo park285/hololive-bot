@@ -10,7 +10,7 @@ use crate::admin::scheduleposter::config::Target;
 use crate::admin::scheduleposter::source::decode_status_page;
 use crate::admin::scheduleposter::tests::harness::{date, go_testdata};
 use crate::admin::scheduleposter::tests::pipeline::{
-    Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, interrupted_timeline,
+    Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, interrupted_timeline, now,
 };
 use crate::admin::scheduleposter::tests::server::Reply;
 use crate::scheduleposter::{Candidate, ReviewStatus};
@@ -255,28 +255,47 @@ async fn timeline_shares_five_retries_across_pages_and_resets_on_the_next_poll()
 }
 
 #[tokio::test]
-async fn target_collection_keeps_candidates_and_distinguishes_the_last_page_from_a_cutoff() {
-    Box::pin(assert_pages(
-        &["1", "2", "3", "4", "5", "6", "7", "8", "9", ""],
-        10,
-        None,
-    ))
+async fn lookback_spanning_twelve_pages_completes_and_keeps_every_recent_poster() {
+    let fx = Pipeline::new(false, |seen| {
+        let index = cursor(&seen.uri).parse::<i64>().unwrap_or_default();
+        let page = json!({
+            "results": [{
+                "id": (POSTER_ID + index).to_string(), "text": "Weekly schedule",
+                "created_timestamp": now().unix_timestamp() - (index * 18 + 1) * 3600,
+                "author": {"id": SOPHIA_USER},
+                "media": {"photos": [{"type": "photo", "url": "https://pbs.twimg.com/media/weekly.jpg"}]}
+            }],
+            "cursor": {"bottom": (index + 1).to_string()}
+        });
+        Reply::json(200, page.to_string())
+    })
     .await;
-    Box::pin(assert_pages(
-        &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
-        10,
-        Some("max_pages"),
-    ))
-    .await;
-    Box::pin(assert_pages(&["1", "1"], 2, Some("cursor_loop"))).await;
-    Box::pin(assert_pages(&["1"], 2, Some(SOPHIA_USER))).await;
+    fx.shared
+        .collect()
+        .await
+        .expect("lookback reached on page 12");
+    assert_eq!(fx.server.requests("/statuses").len(), 12);
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters")
+            .await
+            .len(),
+        11
+    );
 }
 
-async fn assert_pages(
-    cursors: &'static [&'static str],
-    requests: usize,
-    expected_error: Option<&str>,
-) {
+#[tokio::test]
+async fn target_collection_keeps_candidates_and_distinguishes_the_last_page_from_a_cutoff() {
+    let numbered = |pages: usize| (1..=pages).map(|page| page.to_string());
+    let last_page = numbered(19).chain([String::new()]).collect();
+    Box::pin(assert_pages(last_page, 20, None)).await;
+    Box::pin(assert_pages(numbered(20).collect(), 20, Some("max_pages"))).await;
+    let repeated = vec!["1".to_owned(), "1".to_owned()];
+    Box::pin(assert_pages(repeated, 2, Some("cursor_loop"))).await;
+    Box::pin(assert_pages(vec!["1".to_owned()], 2, Some(SOPHIA_USER))).await;
+}
+
+async fn assert_pages(cursors: Vec<String>, requests: usize, expected_error: Option<&str>) {
+    let pages = cursors.len();
     let fx = Pipeline::new(false, move |seen| {
         let index = cursor(&seen.uri).parse::<usize>().unwrap_or_default();
         let Some(bottom) = cursors.get(index) else {
@@ -305,7 +324,7 @@ async fn assert_pages(
         fx.texts("SELECT id::text FROM schedule_posters")
             .await
             .len(),
-        cursors.len()
+        pages
     );
 }
 
