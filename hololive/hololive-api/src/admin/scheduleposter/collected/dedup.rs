@@ -83,6 +83,7 @@ pub(super) struct PreparedEntry {
     external_guest_names: Vec<String>,
     pov: Pov,
     audience: Audience,
+    topic_id: String,
     pub(super) upgraded: bool,
     pub(super) row: Row,
 }
@@ -168,11 +169,32 @@ fn finalize_source_for_translation(
         let head = truncate_chars(base, MAX_TITLE_CHARS - suffix_chars);
         format!("{head}{suffix}")
     };
-    entry.row.badges = if entry.audience == Audience::MembersOnly {
-        vec![MEMBERS_ONLY_BADGE.to_owned()]
-    } else {
-        Vec::new()
-    };
+    entry.row.badges = source_badges(entry.audience, &entry.topic_id, base);
+}
+
+fn source_badges(audience: Audience, topic_id: &str, title: &str) -> Vec<String> {
+    let mut badges = Vec::new();
+    if audience == Audience::MembersOnly {
+        badges.push(MEMBERS_ONLY_BADGE.to_owned());
+    }
+    if let Some(name) = topic_in_title(topic_id, title) {
+        badges.push(name.to_owned());
+    }
+    badges
+}
+
+fn topic_in_title<'a>(topic_id: &str, title: &'a str) -> Option<&'a str> {
+    let needle = topic_id.replace('_', " ").trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return None;
+    }
+    let haystack = title.to_ascii_lowercase();
+    haystack.match_indices(&needle).find_map(|(start, _)| {
+        let end = start + needle.len();
+        let bounded = !haystack[..start].ends_with(|c: char| c.is_ascii_alphanumeric())
+            && !haystack[end..].starts_with(|c: char| c.is_ascii_alphanumeric());
+        bounded.then(|| &title[start..end])
+    })
 }
 
 fn member_source_name(member: &hololive_shared::member::Member) -> String {
@@ -390,7 +412,7 @@ fn stream_to_entry(
     let host_member = (!stream.host_channel_id.is_empty())
         .then(|| roster.find(&stream.host_channel_id))
         .flatten();
-    let jst = stream.starts_at.to_offset(offset!(+9));
+    let jst = display_start(&stream);
     let title = clean_title(&stream.title, host_member, roster);
     let cast = stream_participants(&stream, target_channel, roster);
     let place_ko = if stream.host_channel_id == target_channel {
@@ -429,9 +451,21 @@ fn stream_to_entry(
         external_guest_names: cast.external_names,
         pov: Pov::Single,
         audience,
+        topic_id: stream.topic_id,
         upgraded: false,
         row,
     }
+}
+
+fn display_start(stream: &CollectedRawStream) -> OffsetDateTime {
+    let actual = stream.starts_at.to_offset(offset!(+9));
+    stream
+        .scheduled_at
+        .map(|at| at.to_offset(offset!(+9)))
+        .filter(|planned| {
+            (*planned - actual).abs() <= SAME_SLOT_WINDOW && planned.date() == actual.date()
+        })
+        .unwrap_or(actual)
 }
 
 fn is_disjoint_run(left: &PreparedEntry, right: &PreparedEntry) -> bool {
@@ -445,7 +479,7 @@ fn is_same_collab_pov(
     target_channel: &str,
 ) -> bool {
     let delta = (primary.starts_at - other.starts_at).abs();
-    if delta > MATCH_WINDOW || is_disjoint_run(primary, other) {
+    if delta > MATCH_WINDOW || is_disjoint_run(primary, other) || topics_differ(primary, other) {
         return false;
     }
     delta <= SAME_SLOT_WINDOW
@@ -454,6 +488,12 @@ fn is_same_collab_pov(
             &other.participant_channels,
             target_channel,
         )
+}
+
+fn topics_differ(left: &PreparedEntry, right: &PreparedEntry) -> bool {
+    !left.topic_id.is_empty()
+        && !right.topic_id.is_empty()
+        && !left.topic_id.eq_ignore_ascii_case(&right.topic_id)
 }
 
 fn find_matching_pov(
@@ -528,6 +568,7 @@ fn absorb_pov(primary: &mut PreparedEntry, secondary: PreparedEntry, target_chan
     for guest in secondary.row.with_ko {
         push_unique_with_ko(&mut primary.row.with_ko, guest);
     }
+    fill_empty(&mut primary.topic_id, secondary.topic_id);
 }
 
 fn within_guest_cast_limit(entry: &PreparedEntry) -> bool {
@@ -841,6 +882,7 @@ fn reverse_to_entry(rev: ReverseCollab) -> PreparedEntry {
         external_guest_names: Vec::new(),
         pov: Pov::Single,
         audience: Audience::Public,
+        topic_id: String::new(),
         upgraded: true,
         row,
     }
