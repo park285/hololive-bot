@@ -21,7 +21,7 @@ SELECT c.id, 'youtube_thumbnail', c.channel_id, '', 'https://www.youtube.com/wat
 FROM candidate AS c
 WHERE NOT EXISTS (
     SELECT 1 FROM schedule_posters confirmed
-    WHERE confirmed.channel_id = c.channel_id AND confirmed.review_status = 'confirmed'
+    WHERE confirmed.channel_id = c.channel_id AND confirmed.source <> 'collected' AND confirmed.review_status = 'confirmed'
       AND (c.posted_at AT TIME ZONE 'Asia/Tokyo')::date >= confirmed.week_start
       AND (c.posted_at AT TIME ZONE 'Asia/Tokyo')::date < confirmed.week_end
 )

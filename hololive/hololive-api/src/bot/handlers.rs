@@ -38,10 +38,9 @@ pub use member_info::MemberInfoHandler;
 pub use metrics::{FallbackCommand, FallbackMetrics, FallbackReason};
 pub use ports::{
     AlarmService, BroadcastHistoryStore, CalendarImageRenderer, CelebrationFinder,
-    CollabMembersReader, CollectedScheduleCardRenderer, CollectedScheduleReader,
-    EventGradeRegistrar, HelpImageProvider, LiveQueryReader, LiveRoomLister, MemberLookup,
-    PgCelebrationFinder, ScheduleCardRenderer, ScheduleNoticeRepo, SchedulePosterReader,
-    StaticHelpImages, StreamProvider, ThumbnailDownloader,
+    CollabMembersReader, EventGradeRegistrar, HelpImageProvider, LiveQueryReader, LiveRoomLister,
+    MemberLookup, PgCelebrationFinder, ScheduleCardRenderer, ScheduleNoticeRepo,
+    SchedulePosterReader, StaticHelpImages, StreamProvider, ThumbnailDownloader,
 };
 pub use reply::{
     DispatchContext, ImageOptions, ListEntry, ListReply, ListSpace, MAX_MESSAGE_CHARS, NoticeReply,

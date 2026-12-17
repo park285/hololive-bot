@@ -5,6 +5,7 @@ use hololive_shared::member::Roster;
 use time::{Date, Duration, OffsetDateTime};
 
 use super::dedup::{MAX_GUEST_CAST, SAME_SLOT_WINDOW};
+use super::title::{MAX_TITLE_CHARS, normalize_spaces, truncate_chars};
 use crate::scheduleposter::{
     Korean, Participants, PublishedSchedule, Row, RowStatus, WEEKLY_POST_MIN, Week, apply_changes,
     normalize_day_time,
@@ -18,9 +19,11 @@ pub(super) struct ReverseCollab {
     pub(super) day: Date,
     pub(super) start: String,
     pub(super) end: String,
+    pub(super) owner: String,
     pub(super) host: Option<String>,
     pub(super) cast_channels: Vec<String>,
     pub(super) external_guests: HashSet<String>,
+    pub(super) source_text: String,
     pub(super) korean: Korean,
     pub(super) updated_at: OffsetDateTime,
 }
@@ -136,6 +139,18 @@ fn normalized_end(row: &Row, normalized_day: Date) -> String {
     }
 }
 
+fn reverse_source_text(row: &Row, title_ko: &str) -> String {
+    let normalized = normalize_spaces(&row.source_text);
+    if !normalized.is_empty() {
+        return truncate_chars(&normalized, MAX_TITLE_CHARS);
+    }
+    let fallback = normalize_spaces(title_ko);
+    if !fallback.is_empty() {
+        return truncate_chars(&fallback, MAX_TITLE_CHARS);
+    }
+    "コラボ".to_owned()
+}
+
 fn reverse_collab_from_row(
     target_channel: &str,
     week: Week,
@@ -162,15 +177,19 @@ fn reverse_collab_from_row(
     }
     let mut cast_channels: Vec<String> = cast.channels.iter().map(|id| (*id).to_owned()).collect();
     cast_channels.sort_unstable();
+    let korean = cast.for_channel(target_channel, row);
+    let source_text = reverse_source_text(row, &korean.title_ko);
     Some(ReverseCollab {
         starts_at,
         day,
         start,
         end: normalized_end(row, day),
+        owner: owner.channel_id.clone(),
         host: cast.host.map(str::to_owned),
         cast_channels,
         external_guests,
-        korean: cast.for_channel(target_channel, row),
+        source_text,
+        korean,
         updated_at,
     })
 }
@@ -271,17 +290,12 @@ fn dedup_reverse_collabs(
 }
 
 fn same_collab(left: &ReverseCollab, right: &ReverseCollab) -> bool {
-    let gap = (left.starts_at - right.starts_at).abs();
-    if gap > REVERSE_DEDUP_WINDOW {
+    if left.owner == right.owner {
         return false;
     }
-    if gap <= SAME_SLOT_WINDOW || left.cast_channels == right.cast_channels {
-        return true;
-    }
-    let overlap = left
-        .cast_channels
-        .iter()
-        .filter(|ch| right.cast_channels.contains(ch))
-        .count();
-    overlap >= 2
+    let gap = (left.starts_at - right.starts_at).abs();
+    gap <= SAME_SLOT_WINDOW
+        || (gap <= REVERSE_DEDUP_WINDOW
+            && left.cast_channels.contains(&right.owner)
+            && right.cast_channels.contains(&left.owner))
 }

@@ -132,3 +132,43 @@ fn random_masks_match_the_reference_six_pass_blur() {
         check_mask(&mut blur, &mut pixels, w, r);
     }
 }
+
+#[test]
+fn boundary_radii_match_the_reference_six_pass_blur() {
+    let mut rng = Lcg(0x5eed_u64 << 9);
+    let mut blur = Blur::default();
+    for radius in [
+        0,
+        1,
+        2,
+        23,
+        24,
+        25,
+        MAX_NARROW_RADIUS - 1,
+        MAX_NARROW_RADIUS,
+        MAX_NARROW_RADIUS + 1,
+        128,
+    ] {
+        let run = 6 * radius;
+        for (width, height) in [
+            (1, 1),
+            (2, 3),
+            (radius.max(1), 3),
+            (2 * radius + 1, 2),
+            (2 * radius + 2, 3),
+            (run + 1, 2),
+            (run + 2, 2),
+        ] {
+            let mut random: Vec<u8> = (0..width * height)
+                .map(|_| u8::try_from(rng.below(256)).expect("byte"))
+                .collect();
+            check_mask(&mut blur, &mut random, width, radius);
+            let mut saturated = vec![u8::MAX; width * height];
+            check_mask(&mut blur, &mut saturated, width, radius);
+            let mut edged: Vec<u8> = (0..width * height)
+                .map(|i| if i % width == 0 { 0 } else { u8::MAX })
+                .collect();
+            check_mask(&mut blur, &mut edged, width, radius);
+        }
+    }
+}

@@ -9,7 +9,7 @@ FROM (
                               ORDER BY d.posted_at DESC, d.post_id DESC) AS n
     FROM schedule_posters p
     JOIN schedule_poster_posts d ON d.channel_id = p.channel_id
-    WHERE p.id = $1 AND /* fragment:post_window */
+    WHERE p.id = $1 AND p.source <> 'collected' AND /* fragment:post_window */
 
 ) listed
 WHERE n <= CASE WHEN actionable THEN $2::bigint ELSE $3::bigint END

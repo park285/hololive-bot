@@ -1,7 +1,7 @@
 use time::{Duration, OffsetDateTime};
 
-use super::query::{RawStream, StreamStatus};
 use super::title::normalize_spaces;
+use crate::scheduleposter::{CollectedRawStream, StreamStatus};
 
 const GHOST_UPCOMING_GRACE: Duration = Duration::hours(2);
 const MIN_ENDED_DURATION: Duration = Duration::minutes(3);
@@ -18,7 +18,7 @@ const FREE_CHAT_KEYWORDS: &[&str] = &[
     "フリースペース",
 ];
 
-pub(super) fn is_noise(stream: &RawStream, now: OffsetDateTime) -> bool {
+pub(super) fn is_noise(stream: &CollectedRawStream, now: OffsetDateTime) -> bool {
     is_empty_title(stream)
         || is_free_chat(stream)
         || is_short_or_premiere(stream)
@@ -26,11 +26,11 @@ pub(super) fn is_noise(stream: &RawStream, now: OffsetDateTime) -> bool {
         || is_cancelled_or_short_ended(stream)
 }
 
-fn is_empty_title(stream: &RawStream) -> bool {
+fn is_empty_title(stream: &CollectedRawStream) -> bool {
     stream.title.trim().is_empty()
 }
 
-fn is_free_chat(stream: &RawStream) -> bool {
+fn is_free_chat(stream: &CollectedRawStream) -> bool {
     if stream.topic_id.eq_ignore_ascii_case("FreeChat") {
         return true;
     }
@@ -40,11 +40,11 @@ fn is_free_chat(stream: &RawStream) -> bool {
         .any(|keyword| normalized.contains(keyword))
 }
 
-const fn is_short_or_premiere(stream: &RawStream) -> bool {
+const fn is_short_or_premiere(stream: &CollectedRawStream) -> bool {
     stream.is_short || matches!(stream.is_premiere, Some(true))
 }
 
-fn is_unavailable_or_ghost(stream: &RawStream, now: OffsetDateTime) -> bool {
+fn is_unavailable_or_ghost(stream: &CollectedRawStream, now: OffsetDateTime) -> bool {
     if stream.started_at.is_some() {
         return false;
     }
@@ -53,11 +53,11 @@ fn is_unavailable_or_ghost(stream: &RawStream, now: OffsetDateTime) -> bool {
             && stream.starts_at < now - GHOST_UPCOMING_GRACE)
 }
 
-pub(super) fn is_cancelled_before_live(stream: &RawStream) -> bool {
+pub(super) fn is_cancelled_before_live(stream: &CollectedRawStream) -> bool {
     stream.end_reason.as_deref() == Some("CANCELLED_BEFORE_LIVE")
 }
 
-fn is_cancelled_or_short_ended(stream: &RawStream) -> bool {
+fn is_cancelled_or_short_ended(stream: &CollectedRawStream) -> bool {
     if is_cancelled_before_live(stream) {
         return true;
     }

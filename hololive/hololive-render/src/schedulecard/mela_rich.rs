@@ -5,7 +5,7 @@ pub mod shrine;
 use super::Status;
 use super::layout::{TimeKind, layout_off, mark_ink, time_label};
 use super::mela::{PLATE_W, lines, off_text_w, tag_size, title};
-use super::prepare::{DOW_KO, Day, Slot, View, fit_folded, weekday};
+use super::prepare::{DOW_KO, Day, Slot, View, weekday};
 use super::shapes::{checker, draw_flame, pose, puffy_star, rounded_diamond, seigaiha, sparkle};
 use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
@@ -151,7 +151,8 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: (&[Day], &str, f64), st: &Style) {
     let (all, updated, h) = v;
     let usable = Rect::new(t.x, t.y, t.w, t.h - DAY_GAP * gaps(all.len()));
     let k_max = super::layout::K_MAX;
-    let (rows, days) = fit_folded(all, |d| lines(c.f, k_max, d, usable));
+    let rows = lines(c.f, k_max, all, usable);
+    let days = all;
     let lane = Lane {
         x0: t.x + PLATE_W + 38.0,
         x1: t.right(),
@@ -271,12 +272,15 @@ fn day_body(c: &mut Canvas<'_>, st: &Style, lane: Lane, day: DayRow<'_>) {
 fn day_plate(c: &mut Canvas<'_>, st: &Style, d: &Day, at: (Pt, f64, f64)) {
     let (p, step, cap_h) = at;
     if st.talisman_plate {
-        talisman_date(c, p, ((step - 14.0) / 92.0).min(1.0), d);
+        let scale = ((step - 14.0) / 92.0)
+            .clamp(0.45, 1.0)
+            .min((step - 2.0) / 92.0);
+        talisman_date(c, p, scale, d);
     } else {
         diamond_date(
             c,
             p,
-            (d, (cap_h * 0.52).min(46.0), (step - 7.0) / 2.0),
+            (d, (cap_h * 0.52).min(46.0), ((step - 7.0) / 2.0).max(16.0)),
             [st.diamond_a, st.diamond_b, st.diamond_out],
         );
     }
@@ -406,10 +410,11 @@ fn slot(c: &mut Canvas<'_>, st: &Style, sf: (&Slot, bool), bc: (Rect, f64)) {
         tag(c, st, (kind, &label), (b, cap_h))
     };
     let tx = b.x + 34.0;
+    let vpad = (b.h * 0.24).clamp(6.0, 18.0);
     let tb = title(
         c.f,
         s,
-        (b.right() - reserve - tx, b.h - 18.0),
+        (b.right() - reserve - tx, b.h - vpad),
         super::layout::K_MAX.min((cap_h / 84.0).max(1.0)),
     );
     let ink = if cancelled { st.muted } else { st.ink };

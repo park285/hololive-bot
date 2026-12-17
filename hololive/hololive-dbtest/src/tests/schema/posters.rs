@@ -335,3 +335,47 @@ async fn new_posters_default_to_an_admin_review_request() {
         .await
         .expect("auto-review rows clear the request");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn collected_posters_keep_their_text_source_without_stored_images() {
+    let database = TestDatabase::new().await;
+    let lease = lease(&database).await;
+    lease
+        .execute(
+            &INSERT_SOURCE,
+            &[&50_i64, &"collected", &"", &"수집 일정", &""],
+        )
+        .await
+        .expect("collected poster");
+    violates(
+        update(
+            &lease,
+            r"image_data = '\x01'::bytea, image_mime = 'image/jpeg'",
+            50,
+        )
+        .await,
+        "chk_schedule_posters_source",
+        "collected image_data",
+    );
+    for (id, (user, post, image, digest)) in (60_i64..).zip([
+        ("1", "수집 일정", "", None),
+        ("", "", "", None),
+        ("", " 수집 일정", "", None),
+        ("", "수집\n일정", "", None),
+        ("", "수집 일정", COMMUNITY_IMAGE, None),
+        ("", "수집 일정", "", Some(HASH)),
+    ]) {
+        let statement = Statement::asset(
+            "INSERT INTO schedule_posters (id, source, channel_id, x_user_id, post_url, image_url, image_sha256, posted_at, text_excerpt)
+             VALUES ($1, 'collected', 'UC8eitCE9Z6EwUCs-VUi1blg', $2, $3, $4, $5, now(), '')",
+        );
+        let result = lease
+            .execute(&statement, &[&id, &user, &post, &image, &digest])
+            .await;
+        violates(
+            result,
+            "chk_schedule_posters_source",
+            &format!("collected {id}"),
+        );
+    }
+}

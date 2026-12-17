@@ -3,7 +3,7 @@ use std::sync::Arc;
 use hololive_render::schedulecard;
 use hololive_shared::member::Member;
 
-use super::flight::{Job, JobSchedule};
+use super::flight::Job;
 use super::{Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::bot::render::PrewarmError;
 use crate::bot::render::draw::{Demand, Priority};
@@ -53,7 +53,7 @@ impl Inner {
                 scope: channel,
                 shared_key: &shared_key,
                 hash: &hash,
-                content_version: key.confirmed_content_version().unwrap_or(0),
+                content_version: key.content_version(),
             };
             return self.shared.keep(&self.cache, &self.generations, kept).await;
         }
@@ -81,12 +81,10 @@ impl Inner {
         }
         let mut warmed = 0;
         for key in missing {
-            let commit_version = key.confirmed_content_version().unwrap_or(0);
             let job = Job {
                 key,
                 member: member.clone(),
-                schedule: JobSchedule::Confirmed(schedule.clone()),
-                commit_version,
+                schedule: schedule.clone(),
                 highlight: Vec::new(),
                 prefetched: Some(Arc::clone(&fetched)),
                 priority: Priority::Prewarm,

@@ -376,6 +376,7 @@ pub(super) fn published(
         posted_at: extracted_at,
         rows_pending: false,
         rows_day_shift: 0,
+        provisional: false,
         rows,
         changes: Vec::new(),
     }

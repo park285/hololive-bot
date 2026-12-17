@@ -10,6 +10,7 @@ use super::support::{
     FakeSchedule, Hold, PhotoServer, Reply, Rig, always, card_schedule, extracted_page,
     kyoko_member, photos, png_page, schedule_member, unique_poster,
 };
+use crate::bot::render::ScheduleRequest;
 use crate::bot::render::metrics::{CacheName, Lookup, Path, Tier};
 use crate::bot::render::schedule::ScheduleKey;
 use crate::scheduleposter::PublishedSchedule;
@@ -285,175 +286,14 @@ async fn lookups_are_counted_per_path_and_tier() {
     assert_eq!(count(Tier::Shared, Path::Request, Lookup::Miss), 1);
 }
 
-fn sample_collected_schedule(channel_id: &str) -> crate::bot::collectedschedule::CollectedSchedule {
-    use crate::scheduleposter::{Row, RowStatus, Week};
-    use time::macros::{date, datetime};
-
-    let mut row = Row::new(date!(2026 - 11 - 09), RowStatus::Planned, "src");
-    "20:00".clone_into(&mut row.start);
-    "수집 방송".clone_into(&mut row.title_ko);
-    crate::bot::collectedschedule::CollectedSchedule {
-        channel_id: channel_id.to_owned(),
-        week: Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week"),
-        collected_at: datetime!(2026-11-09 05:00 UTC),
-        rows: vec![row],
-    }
+fn sample_provisional_schedule(poster_id: i64) -> PublishedSchedule {
+    let mut schedule = card_schedule(poster_id);
+    schedule.provisional = true;
+    schedule
 }
 
 #[tokio::test]
-async fn collected_cards_share_dedicated_cache_namespace_and_mark_provisional() {
-    use crate::bot::render::CollectedScheduleRequest;
-
-    let rig = Rig::shared(photos()).await;
-    let fake = FakeSchedule::new(|_, card| {
-        assert!(card.provisional);
-        Ok(png_page(&card.items[0].title))
-    });
-    let member = kyoko_member();
-    let schedule = sample_collected_schedule(&member.channel_id);
-    let req = CollectedScheduleRequest {
-        member: &member,
-        schedule: &schedule,
-        variant_seed: Some(0),
-    };
-    let first = rig
-        .schedule(fake.clone(), 4)
-        .render_collected(req)
-        .await
-        .expect("first collected");
-    let again = rig
-        .schedule(fake.clone(), 4)
-        .render_collected(req)
-        .await
-        .expect("cached collected");
-    assert_eq!((again, fake.calls()), (first, 1));
-    let (key, _) = ScheduleKey::collected(&member, &schedule, "original").shared();
-    assert!(key.starts_with("bot:schedule:collected:v1:"));
-    let bytes = rig
-        .store
-        .as_ref()
-        .expect("store")
-        .get_bytes(&key)
-        .await
-        .expect("valkey get");
-    assert!(bytes.is_some());
-
-    let mut updated = schedule;
-    "변경된 수집 방송".clone_into(&mut updated.rows[0].title_ko);
-    rig.schedule(fake.clone(), 4)
-        .render_collected(CollectedScheduleRequest {
-            member: &member,
-            schedule: &updated,
-            variant_seed: Some(0),
-        })
-        .await
-        .expect("re-render updated");
-    assert_eq!(fake.calls(), 2);
-}
-
-#[tokio::test]
-async fn collected_cards_commit_even_when_collected_at_moves_backward() {
-    use crate::bot::render::CollectedScheduleRequest;
-
-    let rig = Rig::shared(photos()).await;
-    let fake = FakeSchedule::new(|_, card| Ok(png_page(&card.items[0].title)));
-    let renderer = rig.schedule(fake.clone(), 4);
-    let member = kyoko_member();
-    let mut later = sample_collected_schedule(&member.channel_id);
-    later.collected_at += time::Duration::hours(1);
-    "최신 수집 방송".clone_into(&mut later.rows[0].title_ko);
-    let mut earlier = sample_collected_schedule(&member.channel_id);
-    "이전 수집 방송".clone_into(&mut earlier.rows[0].title_ko);
-    let req_for = |schedule| CollectedScheduleRequest {
-        member: &member,
-        schedule,
-        variant_seed: Some(0),
-    };
-
-    renderer
-        .render_collected(req_for(&later))
-        .await
-        .expect("later");
-    let first = renderer
-        .render_collected(req_for(&earlier))
-        .await
-        .expect("earlier");
-    let mem_hit = renderer
-        .render_collected(req_for(&earlier))
-        .await
-        .expect("earlier mem hit");
-    let shared_hit = rig
-        .schedule(fake.clone(), 4)
-        .render_collected(req_for(&earlier))
-        .await
-        .expect("earlier shared hit");
-    assert_eq!((mem_hit, shared_hit), (first.clone(), first));
-    assert_eq!(fake.calls(), 2);
-    assert_eq!(rig.metrics.stale_skips(CacheName::Schedule), 0);
-}
-
-fn collected_gen_fixture(
-    server: &PhotoServer,
-    path: &str,
-    title: &str,
-) -> (Member, crate::bot::collectedschedule::CollectedSchedule) {
-    let member = Member {
-        photo: server.url(path),
-        ..kyoko_member()
-    };
-    let mut schedule = sample_collected_schedule(&member.channel_id);
-    title.clone_into(&mut schedule.rows[0].title_ko);
-    (member, schedule)
-}
-
-#[tokio::test]
-async fn a_generation_bump_keeps_a_late_collected_render_out_of_both_caches() {
-    use crate::bot::render::CollectedScheduleRequest;
-
-    let hold = Hold::new("/cv1");
-    let server = PhotoServer::start_with(always(Reply::Png), Some(hold.clone())).await;
-    let rig = Rig::shared(server.photos()).await;
-    let fake = FakeSchedule::new(|_, card| Ok(png_page(&card.items[0].title)));
-    let renderer = rig.schedule(fake.clone(), 16);
-    let (m1, s1) = collected_gen_fixture(&server, "/cv1-kyoko", "1");
-    let (m2, s2) = collected_gen_fixture(&server, "/cv2-kyoko", "2");
-    let old = {
-        let (renderer, m1, s1) = (renderer.clone(), m1.clone(), s1.clone());
-        tokio::spawn(async move {
-            let req = CollectedScheduleRequest {
-                member: &m1,
-                schedule: &s1,
-                variant_seed: Some(0),
-            };
-            renderer.render_collected(req).await
-        })
-    };
-    server.traffic.wait_for(1).await;
-    renderer.advance_channel_generation(&m1.channel_id);
-    let req2 = CollectedScheduleRequest {
-        member: &m2,
-        schedule: &s2,
-        variant_seed: Some(0),
-    };
-    assert_eq!(
-        renderer.render_collected(req2).await.expect("v2"),
-        Bytes::from(png_page("2"))
-    );
-    hold.release();
-    assert_eq!(
-        old.await.expect("join").expect("v1"),
-        Bytes::from(png_page("1"))
-    );
-    let (key, hash) = ScheduleKey::collected(&m2, &s2, "original").shared();
-    let stored = rig.store.as_ref().expect("store").get_bytes(&key).await;
-    assert_eq!(stored.expect("valkey").expect("stored")[..32], hash);
-    assert_eq!(rig.metrics.stale_skips(CacheName::Schedule), 1);
-}
-
-#[tokio::test]
-async fn koyori_collected_cards_rotate_across_all_six_custom_variants() {
-    use crate::bot::render::CollectedScheduleRequest;
-
+async fn provisional_cards_share_unified_cache_prewarm_and_rotate_koyori_variants() {
     let koyori_channel = "UC6eWCld0KwmyHFbAqK3V-Rw";
     let expected = hololive_render::schedulecard::variants(koyori_channel);
     assert_eq!(expected.len(), 6);
@@ -468,30 +308,41 @@ async fn koyori_collected_cards_rotate_across_all_six_custom_variants() {
         name_ko: "하쿠이 코요리".to_owned(),
         ..kyoko_member()
     };
-    let schedule = sample_collected_schedule(koyori_channel);
+    let schedule = sample_provisional_schedule(unique_poster());
     let renderer = rig.schedule(fake.clone(), 8);
+    assert_eq!(
+        renderer.prewarm(&member, &schedule).await.expect("prewarm"),
+        6
+    );
+    assert_eq!(fake.calls(), 6);
+
+    let cold = rig.schedule(fake.clone(), 8);
     for (seed, &variant) in expected.iter().enumerate() {
-        let req = CollectedScheduleRequest {
-            member: &member,
-            schedule: &schedule,
-            variant_seed: Some(seed as u64),
-        };
-        let bytes = renderer.render_collected(req).await.expect("koyori render");
+        let bytes = cold
+            .render(ScheduleRequest {
+                member: &member,
+                schedule: &schedule,
+                variant_seed: Some(seed as u64),
+            })
+            .await
+            .expect("koyori render");
         assert_eq!(bytes, Bytes::from(png_page(variant)));
-        let (key, _) = ScheduleKey::collected(&member, &schedule, variant).shared();
-        assert!(key.starts_with("bot:schedule:collected:v1:"));
+        let (key, _) = ScheduleKey::new(&member, &schedule, variant).shared();
+        assert!(key.starts_with("bot:schedule:card:v10:"));
         assert!(key.ends_with(&format!(":{variant}")));
     }
     assert_eq!(fake.calls(), 6);
 
     let mut last = Bytes::new();
     for _ in 0..6 {
-        let req = CollectedScheduleRequest {
-            member: &member,
-            schedule: &schedule,
-            variant_seed: None,
-        };
-        let next = renderer.render_collected(req).await.expect("unseeded");
+        let next = cold
+            .render(ScheduleRequest {
+                member: &member,
+                schedule: &schedule,
+                variant_seed: None,
+            })
+            .await
+            .expect("unseeded");
         assert_ne!(next, last);
         last = next;
     }

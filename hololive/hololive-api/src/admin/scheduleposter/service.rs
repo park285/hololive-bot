@@ -1,4 +1,4 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use hololive_shared::failure::{Failure, render};
@@ -11,6 +11,7 @@ use tokio::time::{Instant, Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use super::changes::ChangesLoop;
+use super::collected::CollectedBackoff;
 use super::config::{Config, Target};
 use super::judge::Judge;
 use super::metrics::{CollectionResult, Metrics, XPage};
@@ -37,8 +38,10 @@ pub(super) const RETENTION: Duration = Duration::from_hours(60 * 24);
 pub(super) const PURGE_BATCH: i64 = 100;
 const EXCERPT_RUNES: usize = 500;
 const TRANSLATE_INTERVAL: Duration = Duration::from_mins(1);
+const COLLECTED_INTERVAL: Duration = Duration::from_mins(1);
 const INITIAL_COLLECT_WAIT: Duration = Duration::from_secs(30);
 const INITIAL_TRANSLATE: Duration = Duration::from_secs(15);
+const INITIAL_COLLECTED: Duration = Duration::from_secs(20);
 const HAND_OVER_AFTER: Duration = Duration::from_hours(6);
 pub(super) const POSTER_TEXT_EXPR: &str = "週間|今週|来週|スケジュール|schedule|weekly";
 
@@ -109,6 +112,7 @@ pub(super) struct Shared {
     pub metrics: Arc<Metrics>,
     pub clock: Clock,
     pub retry: Policy,
+    pub collected_backoff: Mutex<CollectedBackoff>,
 }
 
 impl Shared {
@@ -206,6 +210,7 @@ impl Service {
                 metrics,
                 clock: Arc::new(OffsetDateTime::now_utc),
                 retry: TRANSLATION,
+                collected_backoff: Mutex::default(),
             },
             trigger,
             requests,
@@ -238,6 +243,11 @@ impl Service {
         let translate = rows_loop(Arc::clone(&shared), rows, shutdown.clone());
         supervisor.spawn(&mut tasks, "schedule-poster-rows", async move {
             translate.await;
+            Ok(())
+        });
+        let collected = collected_loop(Arc::clone(&shared), shutdown.clone());
+        supervisor.spawn(&mut tasks, "schedule-poster-collected", async move {
+            collected.await;
             Ok(())
         });
         if shared.detects_changes() {
@@ -329,6 +339,23 @@ async fn rows_loop(shared: Arc<Shared>, mut state: RowsLoop, shutdown: Cancellat
             return;
         };
         report("rows", outcome);
+    }
+}
+
+async fn collected_loop(shared: Arc<Shared>, shutdown: CancellationToken) {
+    let Some(mut ticker) =
+        start_ticker(shutdown.clone(), INITIAL_COLLECTED, COLLECTED_INTERVAL).await
+    else {
+        return;
+    };
+    while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
+        let Some(outcome) = shutdown
+            .run_until_cancelled(Box::pin(shared.sync_collected_schedules()))
+            .await
+        else {
+            return;
+        };
+        report("collected", outcome);
     }
 }
 

@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use http::Method;
 use serde_json::{Value, json};
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
@@ -7,7 +8,10 @@ use time::{Duration, OffsetDateTime};
 use hololive_shared::postgres::{Querier, Statement};
 
 use super::harness::{Harness, Setup};
-use crate::scheduleposter::{Candidate, Image, ImageType, Store, ThumbnailCandidate, Week};
+use crate::scheduleposter::{
+    COLLECTED_POST_URL, Candidate, CollectedSaveOutcome, CollectedSaveRequest, Image, ImageType,
+    Row, RowStatus, Store, ThumbnailCandidate, Week, collected_poster_id,
+};
 
 const CHANNEL: &str = "UCROQtXcp2loQEmvpe5rhJzQ";
 const EXTRACTED: Statement = Statement::asset(
@@ -200,6 +204,91 @@ async fn image_serves_the_stored_bytes_and_type() {
             .await
             .status,
         400
+    );
+    harness.stop().await;
+}
+
+async fn seed_collected_poster(harness: &Harness) -> (i64, Week) {
+    let week = Week::new(
+        datetime!(2099-11-09 00:00 UTC).date(),
+        datetime!(2099-11-15 00:00 UTC).date(),
+    )
+    .expect("week");
+    let id = collected_poster_id(CHANNEL, week);
+    let mut row = Row::new(week.start(), RowStatus::Planned, "雑談");
+    "21:00".clone_into(&mut row.start);
+    "JST".clone_into(&mut row.tz);
+    "수집 잡담".clone_into(&mut row.title_ko);
+    let store = Store::new(harness.admin.clone());
+    let outcome = store
+        .save_collected_poster(&CollectedSaveRequest {
+            poster_id: id,
+            channel_id: CHANNEL,
+            week,
+            expected: None,
+            rows: &[row],
+        })
+        .await
+        .expect("save collected");
+    assert_eq!(outcome, CollectedSaveOutcome::Saved);
+    (id, week)
+}
+
+async fn post_json(harness: &Harness, path: &str, body: &Value) -> u16 {
+    let encoded = body.to_string();
+    harness
+        .send(Method::POST, path, Some(&encoded))
+        .await
+        .status
+}
+
+#[tokio::test]
+async fn admin_http_endpoints_serve_and_guard_collected_posters() {
+    let harness = Harness::new().await;
+    let (id, _) = seed_collected_poster(&harness).await;
+    let base = format!("/api/holo/schedule-posters/{id}");
+
+    let poster = harness.get(&base).await;
+    assert_eq!(poster.status, 200);
+    assert_eq!(poster.json()["postUrl"], COLLECTED_POST_URL);
+    assert_eq!(poster.json()["imageUrl"], "");
+    assert_eq!(harness.get(&format!("{base}/image")).await.status, 404);
+
+    let fetched = harness.get(&format!("{base}/rows")).await;
+    assert_eq!(fetched.status, 200);
+    let seen = fetched.json()["updatedAt"]
+        .as_str()
+        .expect("updatedAt")
+        .to_owned();
+    let polish_body = json!({
+        "ordinal": 1,
+        "expectedUpdatedAt": seen,
+        "titleKo": "관리자 수정 수집 잡담",
+        "withKo": [],
+        "placeKo": "",
+        "tagsKo": [],
+        "noteKo": ""
+    });
+    assert_eq!(
+        post_json(&harness, &format!("{base}/rows/polish"), &polish_body).await,
+        200
+    );
+
+    let week_body =
+        json!({"expectedRevision": "1", "weekStart": "2099-11-16", "weekEnd": "2099-11-22"});
+    assert_eq!(
+        post_json(&harness, &format!("{base}/week"), &week_body).await,
+        409
+    );
+
+    let rev = json!({"expectedRevision": "1"});
+    assert_eq!(
+        post_json(&harness, &format!("{base}/rows"), &rev).await,
+        200
+    );
+    assert_eq!(
+        post_json(&harness, &format!("{base}/reject"), &rev).await,
+        200
     );
     harness.stop().await;
 }

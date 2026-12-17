@@ -3,7 +3,6 @@ use std::fmt::Write as _;
 
 use time::{Date, Duration};
 
-use crate::bot::collectedschedule::CollectedSchedule;
 use crate::scheduleposter::{PublishedSchedule, Row, RowStatus, Slot};
 
 pub fn format_schedule_text(member_name: &str, schedule: &PublishedSchedule) -> String {
@@ -18,7 +17,13 @@ pub fn format_schedule_text(member_name: &str, schedule: &PublishedSchedule) -> 
     let shift = Duration::days(i64::from(schedule.rows_day_shift));
     let start = schedule.week.start() + shift;
     let end = schedule.week.end() + shift;
-    let mut out = format!("{member_name} 일정표 · {start} ~ {end}\n");
+    let mut out = if schedule.provisional {
+        format!(
+            "{member_name} 수집 일정 · {start} ~ {end}\n(확정 스케쥴표 미등록 · 수집된 방송 기준)\n"
+        )
+    } else {
+        format!("{member_name} 일정표 · {start} ~ {end}\n")
+    };
     let mut current_day: Option<Date> = None;
     for slot in ordered {
         if current_day != Some(slot.row.day) {
@@ -26,30 +31,6 @@ pub fn format_schedule_text(member_name: &str, schedule: &PublishedSchedule) -> 
             let _ = writeln!(out, "\n{}", slot.row.day);
         }
         write_schedule_slot(&mut out, slot);
-    }
-    out
-}
-
-pub fn format_collected_schedule_text(member_name: &str, schedule: &CollectedSchedule) -> String {
-    let mut ordered: Vec<&Row> = schedule.rows.iter().collect();
-    ordered.sort_by(|left, right| {
-        left.day
-            .cmp(&right.day)
-            .then_with(|| cmp_clock(&left.start, &right.start))
-    });
-    let start = schedule.week.start();
-    let end = schedule.week.end();
-    let mut out = format!(
-        "{member_name} 수집 일정 · {start} ~ {end}\n(확정 스케쥴표 미등록 · 수집된 방송 기준)\n"
-    );
-    let mut current_day: Option<Date> = None;
-    for row in ordered {
-        if current_day != Some(row.day) {
-            current_day = Some(row.day);
-            let _ = writeln!(out, "\n{}", row.day);
-        }
-        write_row_heading(&mut out, row);
-        write_row_details(&mut out, row);
     }
     out
 }

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use hololive_shared::postgres::{self, Lease, Pool, Tx, TxOptions};
 
 mod apply;
+mod collected;
 mod image;
 mod notices;
 mod official;
@@ -25,6 +26,12 @@ pub use apply::{
     validate_changes, watch_url,
 };
 pub(crate) use apply::{WEEKLY_POST_HEAD, WEEKLY_POST_MIN, jst, weekly_source_url};
+#[cfg(test)]
+pub(crate) use collected::{COLLECTED_POST_URL, CollectedExpected, collected_poster_id};
+pub(crate) use collected::{
+    CollectedPosterSnapshot, CollectedRawStream, CollectedSaveOutcome, CollectedSaveRequest,
+    CollectedWeekState, StreamStatus, start_gap_between,
+};
 pub use image::sniff_image;
 pub(crate) use participants::Participants;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};

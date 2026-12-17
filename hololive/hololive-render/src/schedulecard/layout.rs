@@ -1,5 +1,5 @@
 use super::Status;
-use super::prepare::{Day, Slot, fit_folded};
+use super::prepare::{Day, Slot};
 use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, rgba};
 use crate::draw::geom::{Pt, Rect, Shape, dash};
@@ -16,7 +16,7 @@ pub enum TimeKind {
 }
 
 pub fn time_label(s: &Slot) -> (String, TimeKind) {
-    if s.more > 0 || s.status == Status::Off {
+    if s.status == Status::Off {
         return (String::new(), TimeKind::None);
     }
     if s.status == Status::Cancelled {
@@ -55,7 +55,6 @@ pub struct TitleBlock {
     pub tag_x: f64,
     pub tag_row: bool,
     pub status: Status,
-    pub more: i32,
     pub marked: bool,
     pub cut: bool,
 }
@@ -84,7 +83,6 @@ impl TitleBlock {
             tag_x: 0.0,
             tag_row: false,
             status: s.status,
-            more: s.more,
             marked: s.highlight,
             cut: false,
         }
@@ -132,10 +130,6 @@ impl TitleBlock {
         self.status == Status::Cancelled
     }
 
-    fn muted(&self) -> bool {
-        self.struck() || self.more > 0
-    }
-
     fn draw_main_line(&self, c: &mut Canvas<'_>, line: (&str, bool, Pt), inks: (Rgba, Rgba)) {
         let ((l, last, at), (main_col, sub_col)) = (line, inks);
         let (x, cy) = (at.x, at.y);
@@ -164,7 +158,7 @@ impl TitleBlock {
 
     pub fn draw(&self, c: &mut Canvas<'_>, at: Pt, inks: (Rgba, Rgba)) {
         let sub_col = inks.1;
-        let main_col = if self.muted() { sub_col } else { inks.0 };
+        let main_col = if self.struck() { sub_col } else { inks.0 };
         let (x, mut y) = (at.x, at.y);
         let mut last_cy = at.y;
         let sub_mid = c.f.mid(self.sub_t);
@@ -324,7 +318,36 @@ pub struct TableSpec {
 
 pub const SOFT_MIN: f64 = 0.86;
 pub const K_MAX: f64 = 1.24;
-pub const K_MIN: f64 = 0.62;
+pub const K_MIN: f64 = 0.46;
+pub const K_FLOOR: f64 = 0.16;
+pub const TIGHT_START: f64 = 0.62;
+
+pub fn compact_scale(k: f64) -> f64 {
+    if k < SOFT_MIN {
+        (k / SOFT_MIN).max(0.25)
+    } else {
+        1.0
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub static FLOOR_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn settle_floor(fits: bool) {
+    if !fits {
+        FLOOR_MISSES.with(|misses| misses.set(misses.get() + 1));
+    }
+}
+
+#[cfg(not(test))]
+pub const fn settle_floor(_: bool) {}
+
+pub fn k_step(k: f64) -> f64 {
+    if k > TIGHT_START { 0.03 } else { 0.02 }
+}
 
 fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
     let mut w: f64 = 0.0;
@@ -353,7 +376,7 @@ fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
     } else if d.slots.len() == 1 {
         lim.max_sub = 2;
     } else if tight {
-        (lim.max_main, lim.with_tags) = (1, false);
+        lim.max_main = 1;
     }
     lim
 }
@@ -392,26 +415,27 @@ fn build_table(f: &Fonts<'_>, tb: &Table<'_>, k: f64, tight: bool) -> (TableFit,
         }
         t.slots.push(boxes);
         t.totals.push(h);
-        let row = sp.min_row.max(h + 2.0 * sp.pad);
+        let cs = compact_scale(k);
+        let row = (sp.min_row * cs).max(h + 2.0 * sp.pad * cs);
         t.heights.push(row);
         total += row;
     }
     (t, total, cut)
 }
 
-pub fn fit_week(f: &Fonts<'_>, days: &[Day], st: &RowStyle, sp: TableSpec) -> (TableFit, Vec<Day>) {
-    fit_folded(days, |d| fit_table(f, &Table { days: d, st, sp }))
+pub fn fit_week(f: &Fonts<'_>, days: &[Day], st: &RowStyle, sp: TableSpec) -> TableFit {
+    fit_table(f, &Table { days, st, sp })
 }
 
-fn spread(mut t: TableFit, total: f64, avail: f64) -> (TableFit, bool) {
+fn spread(mut t: TableFit, total: f64, avail: f64) -> TableFit {
     let n = float(t.heights.len());
     for h in &mut t.heights {
         *h += (avail - total).max(0.0) / n;
     }
-    (t, total <= avail)
+    t
 }
 
-pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> (TableFit, bool) {
+pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> TableFit {
     let avail = tb.sp.avail;
     let mut base: Option<usize> = None;
     let mut k = tb.sp.k_max;
@@ -424,13 +448,20 @@ pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> (TableFit, bool) {
             }
         } else if total <= avail && (!cut || k <= SOFT_MIN) {
             return spread(t, total, avail);
-        } else if k <= SOFT_MIN {
-            let (t, total, _) = build_table(f, tb, k, true);
-            if total <= avail || k <= K_MIN {
-                return spread(t, total, avail);
-            }
         }
-        k -= 0.03;
+        if k <= K_MIN {
+            break;
+        }
+        k -= k_step(k);
+    }
+    let mut k = TIGHT_START;
+    loop {
+        let (t, total, _) = build_table(f, tb, k, true);
+        if total <= avail || k <= K_FLOOR {
+            settle_floor(total <= avail);
+            return spread(t, total, avail);
+        }
+        k -= 0.02;
     }
 }
 

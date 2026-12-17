@@ -1,9 +1,7 @@
 use time::{Date, Duration, Month, PrimitiveDateTime, Time};
 
 use crate::schedulecard::layout::{TimeKind, time_label};
-use crate::schedulecard::prepare::{
-    MAX_SLOTS_PER_DAY, NO_TIME, Slot, View, clean_text, prepare, title_states,
-};
+use crate::schedulecard::prepare::{NO_TIME, Slot, View, clean_text, prepare, title_states};
 use crate::schedulecard::{Card, InvalidCard, Item, ItemError, RenderError, Status};
 
 pub fn day(d: u8) -> Date {
@@ -112,7 +110,7 @@ fn short_week_still_draws_seven_days() {
 }
 
 #[test]
-fn busy_day_is_capped_with_a_summary_slot() {
+fn busy_day_keeps_all_slots_without_folding() {
     let hours = [
         "22:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00",
     ];
@@ -120,19 +118,22 @@ fn busy_day_is_capped_with_a_summary_slot() {
         .iter()
         .map(|h| planned(13, h, &format!("방송 {h}")))
         .collect();
-    let card = week(items.clone());
+    let card = week(items);
     let v = view(&card);
     let slots = &v.days[4].slots;
-    assert_eq!(slots.len(), MAX_SLOTS_PER_DAY);
+    assert_eq!(slots.len(), hours.len());
     assert_eq!(
-        titles(&slots[..4]),
-        ["방송 10:00", "방송 12:00", "방송 14:00", "방송 16:00"]
+        titles(slots),
+        [
+            "방송 10:00",
+            "방송 12:00",
+            "방송 14:00",
+            "방송 16:00",
+            "방송 18:00",
+            "방송 20:00",
+            "방송 22:00",
+        ]
     );
-    assert_eq!((slots[4].more, slots[4].main.as_str()), (3, "외 3건"));
-    let card = week(items[..5].to_vec());
-    let v = view(&card);
-    assert_eq!(v.days[4].slots.len(), 5);
-    assert_eq!(v.days[4].slots[4].more, 0);
 }
 
 #[test]
@@ -262,11 +263,10 @@ fn change_marks_show_the_previous_time_or_day() {
     );
 }
 
-fn slot(status: Status, start: &str, from: &str, more: i32) -> Slot {
+fn slot(status: Status, start: &str, from: &str) -> Slot {
     Slot {
         start: start.to_owned(),
         from: from.to_owned(),
-        more,
         ..Slot::titled("", status)
     }
 }
@@ -276,34 +276,28 @@ fn time_labels_follow_status_and_change() {
     use Status::{Cancelled, Off, Planned, Tentative};
     use TimeKind::{Changed, None, Plain, Unsure};
     let cases = [
-        (slot(Planned, "21:00", "", 0), "21:00", Plain),
-        (slot(Planned, "", "", 0), "미정", Unsure),
-        (slot(Tentative, "21:00", "", 0), "21:00 ?", Unsure),
-        (slot(Tentative, "", "", 0), "미정", Unsure),
-        (slot(Off, "21:00", "", 0), "", None),
+        (slot(Planned, "21:00", ""), "21:00", Plain),
+        (slot(Planned, "", ""), "미정", Unsure),
+        (slot(Tentative, "21:00", ""), "21:00 ?", Unsure),
+        (slot(Tentative, "", ""), "미정", Unsure),
+        (slot(Off, "21:00", ""), "", None),
+        (slot(Cancelled, "21:00", ""), "21:00", TimeKind::Cancelled),
+        (slot(Cancelled, "", ""), "", None),
+        (slot(Planned, "22:00", "21:30"), "21:30 → 22:00", Changed),
+        (slot(Planned, "", "21:30"), "21:30 → 미정", Changed),
         (
-            slot(Cancelled, "21:00", "", 0),
-            "21:00",
-            TimeKind::Cancelled,
-        ),
-        (slot(Cancelled, "", "", 0), "", None),
-        (slot(Planned, "", "", 2), "", None),
-        (slot(Planned, "22:00", "21:30", 0), "21:30 → 22:00", Changed),
-        (slot(Planned, "", "21:30", 0), "21:30 → 미정", Changed),
-        (
-            slot(Tentative, "22:00", "21:30", 0),
+            slot(Tentative, "22:00", "21:30"),
             "21:30 → 22:00 ?",
             Changed,
         ),
-        (slot(Planned, "20:00", "금", 0), "금 → 20:00", Changed),
-        (slot(Tentative, "", "금", 0), "금 → 미정", Changed),
+        (slot(Planned, "20:00", "금"), "금 → 20:00", Changed),
+        (slot(Tentative, "", "금"), "금 → 미정", Changed),
         (
-            slot(Cancelled, "22:00", "21:30", 0),
+            slot(Cancelled, "22:00", "21:30"),
             "22:00",
             TimeKind::Cancelled,
         ),
-        (slot(Off, "", "21:30", 0), "", None),
-        (slot(Planned, "22:00", "21:30", 2), "", None),
+        (slot(Off, "", "21:30"), "", None),
     ];
     for (s, label, kind) in cases {
         assert_eq!(time_label(&s), (label.to_owned(), kind), "{s:?}");
@@ -449,7 +443,7 @@ fn clean_text_normalizes_and_clamps() {
 }
 
 #[test]
-fn highlight_survives_merged_and_folded_slots() {
+fn highlight_survives_merged_and_busy_slots() {
     let marked = |it: Item| Item {
         highlight: true,
         ..it
@@ -465,13 +459,9 @@ fn highlight_survives_merged_and_folded_slots() {
         }),
         planned(11, "20:00", "그대로"),
     ];
-    for i in 0..=MAX_SLOTS_PER_DAY {
+    for i in 0..7u8 {
         let item = planned(12, &format!("{:02}:00", 14 + i), &format!("방송 {}", i + 1));
-        items.push(if i == MAX_SLOTS_PER_DAY {
-            marked(item)
-        } else {
-            item
-        });
+        items.push(if i == 6 { marked(item) } else { item });
     }
     let card = week(items);
     let v = view(&card);
@@ -479,9 +469,11 @@ fn highlight_survives_merged_and_folded_slots() {
     assert_eq!(marks(&v.days[1].slots), [true]);
     assert_eq!(marks(&v.days[2].slots), [false]);
     let thursday = &v.days[3].slots;
-    let last = &thursday[thursday.len() - 1];
-    assert!(last.more > 0 && last.highlight);
-    assert!(!marks(&thursday[..thursday.len() - 1]).contains(&true));
+    assert_eq!(thursday.len(), 7);
+    assert_eq!(
+        marks(thursday),
+        [false, false, false, false, false, false, true]
+    );
 }
 
 fn rejected(card: &Card) -> InvalidCard {

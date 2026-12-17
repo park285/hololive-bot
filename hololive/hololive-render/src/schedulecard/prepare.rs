@@ -16,7 +16,6 @@ const MAX_NOTE_RUNES: usize = 80;
 const MAX_TAG_RUNES: usize = 20;
 const MAX_WITH_SHOWN: usize = 6;
 const MAX_TAGS_SHOWN: usize = 3;
-pub const MAX_SLOTS_PER_DAY: usize = 5;
 const MAX_FOLD_DAYS: i64 = 2;
 const OTHERS_MARKER: &str = "그 외 참가자";
 pub const NO_TIME: i32 = 30 * 60;
@@ -56,7 +55,6 @@ pub struct Slot {
     pub main: String,
     pub sub: String,
     pub tags: Vec<String>,
-    pub more: i32,
     pub highlight: bool,
     pub from: String,
 }
@@ -70,7 +68,6 @@ impl Slot {
             main: main.to_owned(),
             sub: String::new(),
             tags: Vec::new(),
-            more: 0,
             highlight: false,
             from: String::new(),
         }
@@ -117,7 +114,7 @@ pub fn prepare<'c>(
     for (i, d) in days.iter_mut().enumerate() {
         let mut slots = std::mem::take(&mut d.slots);
         slots.sort_by_key(|s| s.minutes);
-        d.slots = cap_slots(merge_off(slots, from_post[i]), MAX_SLOTS_PER_DAY);
+        d.slots = merge_off(slots, from_post[i]);
     }
     Ok(View {
         name: clean_text(&card.member_name, MAX_NAME_RUNES, drawable),
@@ -438,45 +435,4 @@ fn merge_off(slots: Vec<Slot>, from_post: bool) -> Vec<Slot> {
         return offs;
     }
     slots
-}
-
-pub fn cap_slots(mut slots: Vec<Slot>, limit: usize) -> Vec<Slot> {
-    if slots.len() <= limit {
-        return slots;
-    }
-    let tail = slots.split_off(limit - 1);
-    let rest: i32 = tail.iter().map(|s| s.more.max(1)).sum();
-    let marked = tail.iter().any(|s| s.highlight);
-    slots.push(Slot {
-        more: rest,
-        highlight: marked,
-        ..Slot::titled(&format!("외 {rest}건"), Status::Planned)
-    });
-    slots
-}
-
-pub fn fold_days(days: &[Day], limit: usize) -> Vec<Day> {
-    days.iter()
-        .map(|d| Day {
-            date: d.date,
-            slots: cap_slots(d.slots.clone(), limit),
-        })
-        .collect()
-}
-
-pub fn fit_folded<T>(days: &[Day], mut try_fit: impl FnMut(&[Day]) -> (T, bool)) -> (T, Vec<Day>) {
-    let mut limit = days
-        .iter()
-        .map(|day| day.slots.len())
-        .max()
-        .unwrap_or(1)
-        .clamp(1, MAX_SLOTS_PER_DAY);
-    loop {
-        let folded = fold_days(days, limit);
-        let (r, ok) = try_fit(&folded);
-        if ok || limit == 1 {
-            return (r, folded);
-        }
-        limit -= 1;
-    }
 }

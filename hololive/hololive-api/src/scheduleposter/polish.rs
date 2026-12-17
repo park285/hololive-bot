@@ -120,6 +120,7 @@ async fn locked_schedule(
         posted_at: schedule.posted_at,
         rows_pending: schedule.rows_pending,
         rows_day_shift: schedule.rows_day_shift,
+        provisional: false,
         rows: schedule.rows,
         changes: schedule.changes,
     };

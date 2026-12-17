@@ -392,10 +392,10 @@ fn spec(t: Rect) -> TableSpec {
 
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec(t));
+    let fit = fit_week(c.f, &v.days, &st, spec(t));
     let time_x = t.x + DATE_W + 12.0;
     let mut y = t.y;
-    for (i, d) in days.iter().enumerate() {
+    for (i, d) in v.days.iter().enumerate() {
         let rh = fit.heights[i];
         if i > 0 {
             c.stroke_butt(

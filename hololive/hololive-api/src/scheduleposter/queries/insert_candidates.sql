@@ -4,7 +4,7 @@ FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $6::ti
     AS c(id, channel_id, x_user_id, post_url, image_url, posted_at, text_excerpt)
 WHERE NOT EXISTS (
     SELECT 1 FROM schedule_posters confirmed
-    WHERE confirmed.channel_id = c.channel_id AND confirmed.review_status = 'confirmed'
+    WHERE confirmed.channel_id = c.channel_id AND confirmed.source <> 'collected' AND confirmed.review_status = 'confirmed'
       AND (c.posted_at AT TIME ZONE 'Asia/Tokyo')::date >= confirmed.week_start
       AND (c.posted_at AT TIME ZONE 'Asia/Tokyo')::date < confirmed.week_end
 )

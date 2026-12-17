@@ -7,10 +7,7 @@ use hololive_shared::member::Member;
 use hololive_shared::panicguard;
 use tokio::time::Instant;
 
-use super::{
-    CardInput, CollectedCardInput, Inner, ScheduleError, ScheduleKey, card, collected_card,
-};
-use crate::bot::collectedschedule::CollectedSchedule;
+use super::{CardInput, Inner, ScheduleError, ScheduleKey, card};
 use crate::bot::render::draw::{Demand, Priority};
 use crate::bot::render::generation::Commit;
 use crate::bot::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
@@ -28,17 +25,10 @@ pub(in crate::bot::render) struct Done {
 pub(super) type Flights = SingleFlight<String, Result<Done, ScheduleError>>;
 
 #[derive(Clone)]
-pub(in crate::bot::render) enum JobSchedule {
-    Confirmed(PublishedSchedule),
-    Collected(CollectedSchedule),
-}
-
-#[derive(Clone)]
 pub(in crate::bot::render) struct Job {
     pub(in crate::bot::render) key: ScheduleKey,
     pub(in crate::bot::render) member: Member,
-    pub(in crate::bot::render) schedule: JobSchedule,
-    pub(in crate::bot::render) commit_version: i64,
+    pub(in crate::bot::render) schedule: PublishedSchedule,
     pub(in crate::bot::render) highlight: Vec<i64>,
     pub(in crate::bot::render) prefetched: Option<Arc<Fetched>>,
     pub(in crate::bot::render) priority: Priority,
@@ -183,12 +173,12 @@ impl Inner {
         key: &ScheduleKey,
         at: &At<'_>,
     ) -> Option<Bytes> {
-        let shared = self.shared_cache(key);
-        if !shared.enabled() {
+        if !self.shared.enabled() {
             return None;
         }
         let (shared_key, hash) = key.shared();
-        let image = shared
+        let image = self
+            .shared
             .read(&shared_key)
             .await
             .and_then(|r| record::open(r, &hash));
@@ -218,20 +208,13 @@ impl Inner {
             None => Arc::new(self.member_photo(member, demand).await),
         };
         let photo = fetched.photos.get(&member.photo).cloned();
-        let mut card = match &job.schedule {
-            JobSchedule::Confirmed(schedule) => card(&CardInput {
-                member,
-                schedule,
-                photo: photo.as_deref(),
-                highlight: &job.highlight,
-            }),
-            JobSchedule::Collected(schedule) => collected_card(&CollectedCardInput {
-                member,
-                schedule,
-                photo: photo.as_deref(),
-            }),
-        };
-        card.variant = Some(job.key.variant().to_owned()).filter(|v| !v.is_empty());
+        let mut card = card(&CardInput {
+            member,
+            schedule: &job.schedule,
+            photo: photo.as_deref(),
+            highlight: &job.highlight,
+        });
+        card.variant = Some(job.key.variant.clone()).filter(|v| !v.is_empty());
         let png = self
             .draw
             .run("schedule-card-draw", demand, move |draw| draw.draw(&card))
@@ -280,9 +263,9 @@ impl Inner {
         if record::encoded_size(image).is_none() {
             return false;
         }
-        let shared = self.shared_cache(&job.key);
         let (shared_key, hash) = job.key.shared();
-        let encoded = shared
+        let encoded = self
+            .shared
             .enabled()
             .then(|| record::encode(&hash, image))
             .flatten();
@@ -290,14 +273,14 @@ impl Inner {
             scope: &job.member.channel_id,
             shared_key: &shared_key,
             generation: start,
-            content_version: job.commit_version,
+            content_version: job.key.content_version(),
         };
         let committed = self
             .generations
             .commit(commit, || async {
                 self.cache.put(&job.key, image, start);
                 if let Some(encoded) = &encoded {
-                    shared.write(&shared_key, encoded).await;
+                    self.shared.write(&shared_key, encoded).await;
                 }
             })
             .await;

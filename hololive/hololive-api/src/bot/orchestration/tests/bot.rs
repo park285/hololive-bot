@@ -131,7 +131,6 @@ fn stub_command_handlers(
             thumbnails: stub.clone(),
             help_images: stub.clone(),
             schedule_posters: stub.clone(),
-            collected_schedules: stub.clone(),
             schedule_cards: stub.clone(),
             celebrations: stub.clone(),
             calendar_cards: stub.clone(),

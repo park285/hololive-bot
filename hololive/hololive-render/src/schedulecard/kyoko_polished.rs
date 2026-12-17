@@ -1,10 +1,10 @@
 use super::Status;
 use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style};
 use super::layout::{
-    K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, layout_off, layout_title,
-    pill, text_struck, time_label,
+    K_FLOOR, K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
+    compact_scale, k_step, layout_off, layout_title, pill, settle_floor, text_struck, time_label,
 };
-use super::prepare::{DOW_EN, Day, Slot, View, fit_folded, weekday};
+use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, shield_unit, stripes};
 use crate::draw::canvas::{Canvas, Linear, drop, stop};
 use crate::draw::color::{Rgba, hex, rgba};
@@ -336,6 +336,7 @@ struct Measure {
     k: f64,
     base_pw: f64,
     has_lang: bool,
+    tight: bool,
 }
 
 fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> (SlotBox, bool) {
@@ -352,7 +353,7 @@ fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> (SlotBox, bool) {
     }
     let mut lim = TitleLimits {
         max_w: tw,
-        max_main: 2,
+        max_main: if m.tight && d.slots.len() > 1 { 1 } else { 2 },
         max_sub: 1,
         with_tags: true,
     };
@@ -389,17 +390,19 @@ fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
         cell.langs.push(lang);
         cell.stack.push(stack);
     }
-    cell.h = (content + 24.0).max(90.0);
+    let cs = compact_scale(k);
+    cell.h = (content + 24.0 * cs).max(90.0 * cs);
     (cell, lines, ok)
 }
 
-fn build(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> Layout {
-    let (k, has_lang) = kl;
+fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Layout {
+    let (k, has_lang, tight) = mode;
     let m = Measure {
         gw: g.w,
         k,
         base_pw: base_pw(f, days, k),
         has_lang,
+        tight,
     };
     let mut cells = Vec::with_capacity(days.len());
     let mut total = CELL_GAP * (float(days.len()) - 1.0);
@@ -419,28 +422,39 @@ fn build(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> Layout {
     }
 }
 
-fn fit(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> ((Layout, f64), bool) {
+fn fit(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> (Layout, f64) {
     let (k_max, has_lang) = kl;
     let mut base: Option<usize> = None;
     let mut k = k_max;
     loop {
-        let l = build(f, g, days, (k, has_lang));
+        let l = build(f, g, days, (k, has_lang, false));
         let mut ok = l.ok;
         if k > 1.0 {
-            let base = *base.get_or_insert_with(|| build(f, g, days, (1.0, has_lang)).lines);
+            let base = *base.get_or_insert_with(|| build(f, g, days, (1.0, has_lang, false)).lines);
             ok = ok && l.lines <= base;
         }
-        if ok || k <= K_MIN {
-            let layout_ok = l.ok;
-            return ((l, k), layout_ok);
+        if ok {
+            return (l, k);
         }
-        k -= 0.03;
+        if k <= K_MIN {
+            break;
+        }
+        k -= k_step(k);
+    }
+    let mut k = TIGHT_START;
+    loop {
+        let l = build(f, g, days, (k, has_lang, true));
+        if l.ok || k <= K_FLOOR {
+            settle_floor(l.ok);
+            return (l, k);
+        }
+        k -= 0.02;
     }
 }
 
 fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
     let hl = has_lang(days);
-    let ((l, k), _) = fit_folded(days, |d| fit(c.f, g, d, (super::layout::K_MAX, hl)));
+    let (l, k) = fit(c.f, g, days, (super::layout::K_MAX, hl));
     let wt = |cell: &Cell| float(cell.slots.len().max(1));
     let mut total = CELL_GAP * (float(l.cells.len()) - 1.0);
     let mut weight = 0.0;

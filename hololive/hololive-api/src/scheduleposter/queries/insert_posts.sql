@@ -3,7 +3,7 @@ WITH stored AS (
     SELECT d.post_id, p.channel_id, d.posted_at, d.body
     FROM schedule_posters p
     CROSS JOIN unnest($2::bigint[], $3::timestamptz[], $4::text[]) AS d(post_id, posted_at, body)
-    WHERE p.id = $1 AND p.review_status = 'confirmed' AND /* fragment:post_window */
+    WHERE p.id = $1 AND p.source <> 'collected' AND p.review_status = 'confirmed' AND /* fragment:post_window */
 
     ON CONFLICT (post_id, channel_id) DO UPDATE
     SET body = EXCLUDED.body, status = 'unjudged', reason = '', schedule_info = NULL, kind = NULL,
