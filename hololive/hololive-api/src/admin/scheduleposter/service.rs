@@ -31,7 +31,7 @@ use crate::scheduleposter::{
 #[cfg(test)]
 mod tests;
 
-const MAX_PAGES: usize = 10;
+pub(super) const MAX_TIMELINE_PAGES: usize = 20;
 const MAX_TIMELINE_RETRIES_PER_ACCOUNT: u32 = 5;
 pub(super) const LOOKBACK: Duration = Duration::from_hours(8 * 24);
 pub(super) const RETENTION: Duration = Duration::from_hours(60 * 24);
@@ -421,7 +421,7 @@ impl Shared {
         {
             let mut candidates = Vec::new();
             let end = self
-                .collect_pages(target, MAX_PAGES, |page| {
+                .collect_pages(target, MAX_TIMELINE_PAGES, |page| {
                     take_page(page, target, cutoff, &mut candidates)
                 })
                 .await;
