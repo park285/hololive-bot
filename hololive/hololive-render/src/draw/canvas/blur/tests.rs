@@ -1,5 +1,5 @@
 use super::super::tests::Lcg;
-use super::Blur;
+use super::{Blur, MAX_NARROW_RADIUS, narrow_average};
 
 fn average(pix: &[u8], w: usize, rad: usize, vertical: bool) -> Vec<u8> {
     let h = pix.len() / w;
@@ -20,6 +20,64 @@ fn average(pix: &[u8], w: usize, rad: usize, vertical: bool) -> Vec<u8> {
             u8::try_from(sum / diameter).expect("average fits in one byte")
         })
         .collect()
+}
+
+fn check_mask(blur: &mut Blur, pixels: &mut [u8], width: usize, radius: usize) {
+    let mut expected = pixels.to_vec();
+    for vertical in [false, false, false, true, true, true] {
+        expected = average(&expected, width, radius, vertical);
+    }
+    blur.apply(pixels, width, radius);
+    let height = pixels.len() / width;
+    assert_eq!(
+        pixels,
+        expected.as_slice(),
+        "{width}x{height} radius {radius}"
+    );
+}
+
+#[test]
+fn narrow_averages_match_division_for_every_mask_sum() {
+    for radius in 1..=MAX_NARROW_RADIUS {
+        let div = u16::try_from(2 * radius + 1).expect("narrow divisor");
+        let average = narrow_average(radius);
+        for sum in 0..=255 * div {
+            assert_eq!(u16::from(average(sum)), sum / div, "{sum} / {div}");
+        }
+    }
+}
+
+#[test]
+fn repeated_columns_and_rows_preserve_the_full_six_pass_blur() {
+    let mut blur = Blur::default();
+    for (width, height, radius, xs, ys) in [
+        (23, 7, 2, 3..16, 0..0),
+        (23, 7, 2, 3..17, 0..0),
+        (97, 31, 4, 5..77, 0..0),
+        (83, 54, 3, 0..83, 11..49),
+        (79, 64, 4, 15..74, 3..51),
+        (63, 40, 3, 6..63, 0..40),
+        (49, 1, 2, 0..49, 0..0),
+    ] {
+        let mut pixels: Vec<_> = (0..width * height)
+            .map(|i| {
+                let (x, y) = (i % width, i / width);
+                let x = if xs.contains(&x) { xs.start } else { x };
+                let y = if ys.contains(&y) { ys.start } else { y };
+                (x * 19_usize + y * 47).to_le_bytes()[0]
+            })
+            .collect();
+        check_mask(&mut blur, &mut pixels, width, radius);
+    }
+}
+
+#[test]
+fn division_paths_handle_radii_wider_than_the_mask() {
+    let mut blur = Blur::default();
+    for radius in [0, MAX_NARROW_RADIUS, MAX_NARROW_RADIUS + 1, 128, 2100] {
+        let mut pixels: Vec<_> = (0..36_u8).map(|i| i.wrapping_mul(37)).collect();
+        check_mask(&mut blur, &mut pixels, 6, radius);
+    }
 }
 
 #[test]
@@ -44,12 +102,7 @@ fn repeated_rows_preserve_the_full_six_pass_blur() {
                 (i % w * 19_usize + y * 47).to_le_bytes()[0]
             })
             .collect();
-        let mut expected = pixels.clone();
-        for vertical in [false, false, false, true, true, true] {
-            expected = average(&expected, w, r, vertical);
-        }
-        blur.apply(&mut pixels, w, r);
-        assert_eq!(pixels, expected, "{w}x{h} radius {r}");
+        check_mask(&mut blur, &mut pixels, w, r);
     }
 }
 
@@ -76,18 +129,6 @@ fn random_masks_match_the_reference_six_pass_blur() {
                 pixels[y * w..(y + 1) * w].copy_from_slice(&row);
             }
         }
-        let mut expected = pixels.clone();
-        for vertical in [false, false, false, true, true, true] {
-            expected = average(&expected, w, r, vertical);
-        }
-        blur.apply(&mut pixels, w, r);
-        assert_eq!(pixels, expected, "{w}x{h} radius {r}");
+        check_mask(&mut blur, &mut pixels, w, r);
     }
-    let mut wide: Vec<u8> = (0..36_u8).map(|i| i.wrapping_mul(37)).collect();
-    let mut expected = wide.clone();
-    for vertical in [false, false, false, true, true, true] {
-        expected = average(&expected, 6, 2100, vertical);
-    }
-    blur.apply(&mut wide, 6, 2100);
-    assert_eq!(wide, expected);
 }

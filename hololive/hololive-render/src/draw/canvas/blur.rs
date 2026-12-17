@@ -1,133 +1,174 @@
-use std::ops::Range;
+use std::ops::{Add, Range, Sub};
 
 #[cfg(test)]
 mod tests;
 
 const PASSES: usize = 3;
+const MAX_NARROW_RADIUS: usize = 90;
 
-#[derive(Clone, Copy)]
-struct BlurDiv {
-    rad: usize,
-    div: u32,
-    recip: u32,
+fn narrow_average(radius: usize) -> impl Fn(u16) -> u8 + Copy {
+    let div = u32::try_from(2 * radius + 1).expect("narrow radius");
+    let shift = div.ilog2();
+    let recip = u16::try_from((1 << (16 + shift)) / div + 1).expect("narrow radius");
+    move |sum| {
+        let [_, _, low, high] = (u32::from(sum) * u32::from(recip)).to_le_bytes();
+        (u16::from_le_bytes([low, high]) >> shift).to_le_bytes()[0]
+    }
 }
 
-impl BlurDiv {
-    fn new(rad: usize) -> Self {
-        let div = u32::try_from(2 * rad + 1).unwrap_or(u32::MAX);
-        let recip = if div < 4096 {
-            u32::try_from((1_u64 << 32) / u64::from(div) + 1).unwrap_or(0)
-        } else {
-            0
-        };
-        Self { rad, div, recip }
+fn wide_average(radius: usize) -> impl Fn(u32) -> u8 + Copy {
+    let div = u32::try_from(2 * radius + 1).unwrap_or(u32::MAX);
+    move |sum| u8::try_from(sum / div).unwrap_or(u8::MAX)
+}
+
+struct BoxBlur<'a, S, F> {
+    radius: usize,
+    sums: &'a mut [S],
+    average: F,
+}
+
+impl<S, F> BoxBlur<'_, S, F>
+where
+    S: Copy + From<u8> + Add<Output = S> + Sub<Output = S>,
+    F: Fn(S) -> u8,
+{
+    fn three_passes(&mut self, a: &mut [u8], b: &mut [u8]) {
+        self.step(a, b);
+        self.step(b, a);
+        self.step(a, b);
     }
 
-    fn store(self, out: &mut [u8], sums: &[u32]) {
-        let byte = |avg: u32| u8::try_from(avg.min(255)).unwrap_or(u8::MAX);
-        if self.recip == 0 {
-            for (o, &s) in out.iter_mut().zip(sums) {
-                *o = byte(s / self.div);
+    fn step(&mut self, src: &[u8], dst: &mut [u8]) {
+        let w = self.sums.len();
+        let h = src.len() / w;
+        let rad = self.radius;
+        let row = |y: usize| &src[y.min(h - 1) * w..][..w];
+        self.sums.fill(S::from(0));
+        for k in 0..=2 * rad {
+            for (sum, &v) in self.sums.iter_mut().zip(row(k.saturating_sub(rad))) {
+                *sum = *sum + S::from(v);
             }
-        } else {
-            let recip = u64::from(self.recip);
-            for (o, &s) in out.iter_mut().zip(sums) {
-                *o = byte(u32::try_from((u64::from(s) * recip) >> 32).unwrap_or(u32::MAX));
+        }
+        let (rows, last) = dst.split_at_mut(dst.len() - w);
+        for (y, out) in rows.chunks_exact_mut(w).enumerate() {
+            let edges = row(y + rad + 1).iter().zip(row(y.saturating_sub(rad)));
+            for ((out, sum), (&add, &sub)) in out.iter_mut().zip(self.sums.iter_mut()).zip(edges) {
+                *out = (self.average)(*sum);
+                *sum = *sum - S::from(sub) + S::from(add);
             }
         }
-    }
-}
-
-fn transpose(src: &[u8], dst: &mut [u8], width: usize) {
-    transpose::transpose(src, dst, width, src.len() / width);
-}
-
-fn box_vert_step(src: &[u8], dst: &mut [u8], col_sum: &mut [u32], d: BlurDiv) {
-    let w = col_sum.len();
-    let h = src.len() / w;
-    let rad = d.rad;
-    let div = 2 * rad + 1;
-    col_sum.fill(0);
-    for k in 0..div {
-        let sy = k.saturating_sub(rad).min(h - 1);
-        for (acc, &v) in col_sum.iter_mut().zip(&src[sy * w..(sy + 1) * w]) {
-            *acc += u32::from(v);
-        }
-    }
-    for y in 0..h {
-        d.store(&mut dst[y * w..(y + 1) * w], col_sum);
-        let y_add = (y + rad + 1).min(h - 1);
-        let y_sub = y.saturating_sub(rad);
-        let add_row = &src[y_add * w..(y_add + 1) * w];
-        let sub_row = &src[y_sub * w..(y_sub + 1) * w];
-        for ((acc, &a), &s) in col_sum.iter_mut().zip(add_row).zip(sub_row) {
-            *acc = *acc + u32::from(a) - u32::from(s);
+        for (out, &sum) in last.iter_mut().zip(self.sums.iter()) {
+            *out = (self.average)(sum);
         }
     }
 }
 
-fn three_passes(a: &mut [u8], b: &mut [u8], columns: &mut [u32], d: BlurDiv) {
-    box_vert_step(a, b, columns, d);
-    box_vert_step(b, a, columns, d);
-    box_vert_step(a, b, columns, d);
+fn redundant(run: &Range<usize>, len: usize, radius: usize) -> Range<usize> {
+    let margin = PASSES * radius;
+    if run.len() <= 2 * margin + 1 {
+        return len..len;
+    }
+    run.start + margin..run.end - margin - 1
 }
 
 fn redundant_rows(pix: &[u8], width: usize, radius: usize) -> Range<usize> {
     let height = pix.len() / width;
-    let margin = PASSES * radius;
-    if height <= 2 * margin + 1 {
-        return 0..0;
+    let center = height / 2;
+    let (head, tail) = pix.split_at(center * width);
+    let row = &tail[..width];
+    let above = head.rchunks_exact(width).take_while(|r| *r == row).count();
+    let below = tail.chunks_exact(width).take_while(|r| *r == row).count();
+    redundant(&(center - above..center + below), height, radius)
+}
+
+fn redundant_columns<'a>(
+    rows: impl Iterator<Item = &'a [u8]>,
+    width: usize,
+    radius: usize,
+) -> Range<usize> {
+    let center = width / 2;
+    let mut run = 0..width;
+    for row in rows {
+        let same = &row[run.clone()];
+        if same[1..] == same[..same.len() - 1] {
+            continue;
+        }
+        let differs = |v: &u8| *v != row[center];
+        let left = row[run.start..center].iter().rposition(differs);
+        let right = row[center..run.end].iter().position(differs);
+        run.start += left.map_or(0, |i| i + 1);
+        run.end = right.map_or(run.end, |i| center + i);
+        if redundant(&run, width, radius).is_empty() {
+            break;
+        }
     }
-    let center = (height / 2) * width;
-    let row = &pix[center..center + width];
-    let above = pix[..center]
-        .rchunks_exact(width)
-        .take_while(|r| *r == row)
-        .count();
-    let below = pix[center + width..]
-        .chunks_exact(width)
-        .take_while(|r| *r == row)
-        .count();
-    if above + below <= 2 * margin {
-        return 0..0;
-    }
-    let first = center - above * width;
-    let last = center + below * width;
-    first + margin * width..last - margin * width
+    redundant(&run, width, radius)
 }
 
 #[derive(Default)]
 pub(super) struct Blur {
+    compact: Vec<u8>,
     tmp: Vec<u8>,
-    columns: Vec<u32>,
+    sums: Vec<u16>,
 }
 
 impl Blur {
+    fn transposed_passes(&mut self, width: usize, radius: usize) {
+        let height = self.compact.len() / width;
+        transpose::transpose(&self.compact, &mut self.tmp, width, height);
+        let (a, b) = (&mut self.tmp, &mut self.compact);
+        if (1..=MAX_NARROW_RADIUS).contains(&radius) {
+            self.sums.resize(height, 0);
+            BoxBlur {
+                radius,
+                sums: &mut self.sums,
+                average: narrow_average(radius),
+            }
+            .three_passes(a, b);
+        } else {
+            BoxBlur {
+                radius,
+                sums: &mut vec![0; height],
+                average: wide_average(radius),
+            }
+            .three_passes(a, b);
+        }
+    }
+
     pub(super) fn apply(&mut self, pix: &mut [u8], width: usize, radius: usize) {
         if pix.is_empty() {
             return;
         }
-        let skip = redundant_rows(pix, width, radius);
-        if !skip.is_empty() {
-            pix.copy_within(skip.end.., skip.start);
+        let height = pix.len() / width;
+        let rows = redundant_rows(pix, width, radius);
+        let kept = || {
+            (0..rows.start)
+                .chain(rows.end..height)
+                .map(|y| y * width..(y + 1) * width)
+        };
+        let columns = redundant_columns(kept().map(|row| &pix[row]), width, radius);
+
+        self.compact.clear();
+        for row in kept().map(|row| &pix[row]) {
+            self.compact.extend_from_slice(&row[..columns.start]);
+            self.compact.extend_from_slice(&row[columns.end..]);
         }
-        let len = pix.len() - skip.len();
-        let height = len / width;
-        let d = BlurDiv::new(radius);
-        self.tmp.resize(len, 0);
-        let compact = &mut pix[..len];
-        transpose(compact, &mut self.tmp, width);
-        self.columns.resize(height, 0);
-        three_passes(&mut self.tmp, compact, &mut self.columns, d);
-        transpose(compact, &mut self.tmp, height);
-        self.columns.resize(width, 0);
-        three_passes(&mut self.tmp, compact, &mut self.columns, d);
-        if skip.is_empty() {
-            return;
+        self.tmp.resize(self.compact.len(), 0);
+        let compact_width = width - columns.len();
+        self.transposed_passes(compact_width, radius);
+        self.transposed_passes(height - rows.len(), radius);
+
+        for (row, blurred) in kept().zip(self.compact.chunks_exact(compact_width)) {
+            let row = &mut pix[row];
+            let (left, right) = blurred.split_at(columns.start);
+            row[..columns.start].copy_from_slice(left);
+            row[columns.end..].copy_from_slice(right);
+            if let Some(&value) = right.first() {
+                row[columns.clone()].fill(value);
+            }
         }
-        pix.copy_within(skip.start..len, skip.end);
-        let (head, tail) = pix.split_at_mut(skip.end);
-        for row in head[skip.start..].chunks_exact_mut(width) {
+        let (head, tail) = pix.split_at_mut(rows.end * width);
+        for row in head[rows.start * width..].chunks_exact_mut(width) {
             row.copy_from_slice(&tail[..width]);
         }
     }
