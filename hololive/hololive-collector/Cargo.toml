@@ -17,25 +17,14 @@ hololive-collector-providers.workspace = true
 hololive-collector-lease.workspace = true
 hololive-model.workspace = true
 hololive-db.workspace = true
-hololive-holodex.workspace = true
 hololive-http.workspace = true
 healthprobe.workspace = true
 http.workspace = true
-httpdate.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true
 hololive-shared.workspace = true
 logging.workspace = true
-http-body-util.workspace = true
-hyper = { workspace = true, features = ["client", "http1", "server"] }
-hyper-util.workspace = true
-httputil.workspace = true
-jsonv.workspace = true
-reqwest.workspace = true
-rustls.workspace = true
-rustls-platform-verifier.workspace = true
-rustix = { workspace = true, features = ["fs", "process"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
@@ -45,7 +34,6 @@ tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 workercontract.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 hololive-collector-lease = { workspace = true, features = ["test-support"] }

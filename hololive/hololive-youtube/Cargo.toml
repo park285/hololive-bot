@@ -16,10 +16,7 @@ hololive-youtube-projection.workspace = true
 hololive-model.workspace = true
 hololive-db.workspace = true
 hololive-valkey.workspace = true
-aws-lc-rs.workspace = true
 hololive-shared.workspace = true
-reqwest.workspace = true
-serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 time.workspace = true

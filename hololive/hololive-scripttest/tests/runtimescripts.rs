@@ -65,4 +65,30 @@ claim_query_matches_target "$1" "$2""#,
             );
         }
     }
+
+    #[test]
+    fn print_sql_resolves_every_hotpath_input() {
+        let h = Harness::new();
+        let out = h.bash(&Cmd::new(
+            r#""$SCRIPTTEST_ROOT/scripts/runtime/pg-hotpath-explain-snapshot.sh" --print-sql"#,
+        ));
+        succeeds("print-sql", &out);
+        for name in [
+            "alarm-dispatch-claim-explain",
+            "youtube-outbox-claim-explain",
+            "dead-tuples-autovacuum",
+            "claim-statement-window",
+        ] {
+            assert!(
+                out.stdout.contains(&format!("-- {name}.sql\n")),
+                "{name} missing: {}",
+                out.stdout
+            );
+        }
+        assert!(
+            !out.stdout.contains("/* fragment:"),
+            "unresolved fragment: {}",
+            out.stdout
+        );
+    }
 }

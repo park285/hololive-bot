@@ -13,13 +13,13 @@ claim_plan() {
 
 load_hotpath_sql() {
   local -n results="$2"
-  local sql_dir="$1/sql/pg-hotpath" worker="$1/../../hololive/hololive-alarm-worker/src"
+  local sql_dir="$1/sql/pg-hotpath" crates="$1/../../hololive"
   local name path sql marker fragment
   shift 2
   local -A inputs=(
-    [claim_due]="$worker/ledger/queries/claim_due.sql"
-    [ready_predicate]="$worker/ledger/queries/delivery_ready_predicate.sql"
-    [fanout_claim]="$worker/youtube/queries/fanout_claim.sql"
+    [claim_due]="$crates/hololive-alarm-core/src/ledger/queries/claim_due.sql"
+    [ready_predicate]="$crates/hololive-alarm-core/src/ledger/queries/delivery_ready_predicate.sql"
+    [fanout_claim]="$crates/hololive-alarm-youtube/src/youtube/queries/fanout_claim.sql"
     [hot_tables]="$sql_dir/hot-tables.sql"
     [claim_fingerprint]="$sql_dir/claim-fingerprint.sql"
   )

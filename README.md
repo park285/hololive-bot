@@ -88,7 +88,7 @@ bash scripts/ci/rust-gate.sh
 * 로컬 통합 품질 게이트: `./scripts/ci/local-ci.sh`
 
 `scripts/architecture/check-sql-ownership.sh`는 SQL 소유권과 함께 지정 경로의 시계 선택을 검사합니다.
-Collector `joblease/queries/repository_lease_*`와 alarm의 member fence·sending·실패 전이는
+Collector `hololive-collector-lease/src/queries/repository_lease_*`와 alarm의 member fence·sending·실패 전이는
 `clock_timestamp()`를, collector 후보·target·현재 projection 및 API의 collection/live-check/time-finalization
 조회는 `statement_timestamp()`를 사용합니다. 정확한 경로 규칙은 검사기의 `CLOCK_QUERY_POLICIES`가 소유합니다.
 주석·문자열은 제외하며 그 밖의 기록용 `NOW()`나 기존 migration을 일괄 금지하지 않습니다.

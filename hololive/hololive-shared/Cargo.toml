@@ -12,29 +12,18 @@ path = "src/lib.rs"
 
 [dependencies]
 aws-lc-rs.workspace = true
-base64.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true
 logging.workspace = true
 percent-encoding.workspace = true
-flate2.workspace = true
 http.workspace = true
-http-body-util.workspace = true
-httpdate.workspace = true
-httputil.workspace = true
-hyper = { workspace = true, features = ["http1", "server"] }
-hyper-util.workspace = true
 iris-client.workspace = true
-iris-h3.workspace = true
 icu_normalizer.workspace = true
 jsonv.workspace = true
 kakaoformat.workspace = true
 kakaotalk-bot.workspace = true
 regex.workspace = true
-reqwest.workspace = true
-rustls.workspace = true
-rustls-platform-verifier.workspace = true
 ryu.workspace = true
 rustix = { workspace = true, features = ["net", "param", "process"] }
 serde.workspace = true
@@ -49,7 +38,9 @@ workercontract.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
+hyper-util.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }
 rustix = { workspace = true, features = ["process"] }
 tempfile.workspace = true
