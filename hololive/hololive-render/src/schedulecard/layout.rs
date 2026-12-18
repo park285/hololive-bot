@@ -40,6 +40,27 @@ pub fn time_label(s: &Slot) -> (String, TimeKind) {
     (now, TimeKind::Plain)
 }
 
+pub fn time_column_widths(days: &[Day], measure: impl Fn(&str) -> f64) -> (f64, f64) {
+    let mut base = measure("00:00");
+    let mut widest = base;
+    for slot in days
+        .iter()
+        .filter(|day| !day.off())
+        .flat_map(|day| &day.slots)
+    {
+        let (label, kind) = time_label(slot);
+        if kind == TimeKind::None {
+            continue;
+        }
+        let width = measure(&label);
+        widest = widest.max(width);
+        if kind != TimeKind::Changed {
+            base = base.max(width);
+        }
+    }
+    (base, widest)
+}
+
 #[derive(Clone, Debug)]
 pub struct TitleBlock {
     pub main: Vec<String>,

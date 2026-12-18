@@ -116,8 +116,8 @@ const fn row_style(st: &Style) -> RowStyle {
 #[derive(Clone, Copy)]
 struct Ctx {
     k: f64,
-    bpw: f64,
     time_x: f64,
+    title_x: f64,
     right: f64,
 }
 
@@ -131,13 +131,12 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
         gap: 10.0,
         min_row: 80.0,
         pad: 11.0,
-        cap_h_base: 40.0,
     };
     let fit = fit_rows(c.f, &v.days, &spec, super::layout::K_MAX);
     let ctx = Ctx {
         k: fit.k,
-        bpw: fit.bpw,
         time_x,
+        title_x: fit.title_x,
         right: t.right(),
     };
     let mut row_y = t.y;
@@ -274,7 +273,6 @@ fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f6
     let k = ctx.k;
     let cap_h = 40.0 * k;
     for (j, sb) in cell.slots.iter().enumerate() {
-        let stacked = cell.stack[j];
         if j > 0 {
             let gy = sy - rs.slot_gap * k / 2.0;
             c.stroke_butt(
@@ -283,31 +281,18 @@ fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f6
                 st.sep,
             );
         }
-        let (top, pcy) = if stacked {
-            (sy + cap_h + 7.0 * k, sy + cap_h / 2.0)
-        } else {
-            (sy + (sb.h - sb.tb.height()) / 2.0, sy + sb.h / 2.0)
-        };
+        let top = sy + (sb.h - sb.tb.height()) / 2.0;
+        let pcy = sy + sb.h / 2.0;
         let (label, kind) = time_label(&sb.s);
-        let cw = if !stacked && kind != TimeKind::Changed {
-            ctx.bpw
-        } else {
-            cell.cap_w[j]
-        };
         let cap = Cap {
             x: ctx.time_x,
             cy: pcy,
-            w: cw,
+            w: cell.cap_w[j],
             h: cap_h,
             k,
         };
         time(c, (st, rs), (&sb.s, kind, &label), cap);
-        title(
-            c,
-            (st, rs),
-            sb,
-            (pt(ctx.time_x + cell.title_xs[j], top), pcy, k),
-        );
+        title(c, (st, rs), sb, (pt(ctx.time_x + ctx.title_x, top), pcy, k));
         sy += sb.h + rs.slot_gap * k;
     }
 }

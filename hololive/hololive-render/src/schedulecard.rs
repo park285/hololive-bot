@@ -224,12 +224,26 @@ impl Renderer {
         Ok(out)
     }
 
-    fn paint_classic(&self, card: &Card) -> Result<Image, RenderError> {
+    fn paint_canvas<'a>(
+        &self,
+        card: &Card,
+        fonts: &'a Fonts<'a>,
+    ) -> Result<Canvas<'a>, RenderError> {
         let theme = classic_theme(card)?;
-        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         let view = prepare::prepare(card, &|c| fonts.covers(c))?;
-        let mut c = Canvas::card(&fonts);
-        self.backgrounds.paint(theme, &mut c, &view);
-        Ok(c.img)
+        let mut canvas = Canvas::card(fonts);
+        self.backgrounds.paint(theme, &mut canvas, &view);
+        Ok(canvas)
+    }
+
+    fn paint_classic(&self, card: &Card) -> Result<Image, RenderError> {
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
+        Ok(self.paint_canvas(card, &fonts)?.img)
+    }
+
+    #[cfg(test)]
+    fn drawn_text(&self, card: &Card) -> Result<Vec<crate::draw::canvas::DrawnText>, RenderError> {
+        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
+        Ok(self.paint_canvas(card, &fonts)?.drawn_text)
     }
 }

@@ -2,6 +2,7 @@ use std::sync::OnceLock;
 
 use super::Renderer;
 
+mod alignment;
 mod api;
 mod cases;
 mod golden;

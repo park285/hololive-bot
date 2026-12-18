@@ -9,7 +9,7 @@ use super::shapes::{paw_unit, stripes};
 use crate::Photo;
 use crate::draw::canvas::{Canvas, Tint, Vignette};
 use crate::draw::color::{Rgba, hex, rgba};
-use crate::draw::geom::{Pt, Rect, circle, dash, deg, line, place, poly, pt, rect, rot_at, xf};
+use crate::draw::geom::{Rect, circle, dash, deg, line, place, poly, pt, rect, rot_at, xf};
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, center, left, right, tracked, txt};
 
@@ -147,7 +147,6 @@ fn header_rule(c: &mut Canvas<'_>, b: Rect, at: (f64, f64), period: &str) {
 pub struct Cell {
     pub d: Day,
     pub slots: Vec<SlotBox>,
-    pub stack: Vec<bool>,
     pub h: f64,
 }
 
@@ -175,23 +174,33 @@ pub fn pill_w(f: &Fonts<'_>, k: f64, label: &str) -> f64 {
     f.width(t, "00:00").max(f.width(t, label)) + 2.0 * ROW.cap_pad * k
 }
 
-fn title_w(f: &Fonts<'_>, cell_w: f64, k: f64, s: Option<&Slot>) -> f64 {
-    let w = cell_w - HEAD_W - 24.0 - 16.0;
-    let Some(s) = s else {
-        return w;
-    };
-    let (label, _) = time_label(s);
-    w - pill_w(f, k, &label) - ROW.gutter * k
+pub fn time_widths(f: &Fonts<'_>, days: &[Day], k: f64) -> (f64, f64) {
+    super::layout::time_column_widths(days, |label| pill_w(f, k, label))
 }
 
-fn slot_box(f: &Fonts<'_>, d: &Day, s: &Slot, spec: (f64, f64, bool)) -> (SlotBox, bool) {
-    let (cell_w, k, tight) = spec;
+#[derive(Clone, Copy)]
+struct Measure {
+    cell_w: f64,
+    time_w: f64,
+    k: f64,
+    tight: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Frame {
+    x0: f64,
+    k: f64,
+    base_pw: f64,
+    time_w: f64,
+}
+
+fn slot_box(f: &Fonts<'_>, d: &Day, s: &Slot, m: Measure) -> SlotBox {
+    let k = m.k;
     let ts = (ROW.main.scaled(k), ROW.sub.scaled(k));
-    let (label, _) = time_label(s);
-    let pw = pill_w(f, k, &label);
+    let max_w = m.cell_w - HEAD_W - 40.0 - m.time_w - ROW.gutter * k;
     let mut lim = TitleLimits {
-        max_w: title_w(f, cell_w, k, Some(s)),
-        max_main: if tight && d.slots.len() > 1 { 1 } else { 2 },
+        max_w,
+        max_main: if m.tight && d.slots.len() > 1 { 1 } else { 2 },
         max_sub: 1,
         with_tags: true,
     };
@@ -199,49 +208,29 @@ fn slot_box(f: &Fonts<'_>, d: &Day, s: &Slot, spec: (f64, f64, bool)) -> (SlotBo
         (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
     }
     let tb = layout_title(f, s, ts, lim);
-    if !d.off() && pw > pill_w(f, k, "") && (tb.cut || tb.main.len() > 1) {
-        lim.max_w = title_w(f, cell_w, k, None);
-        let up = layout_title(f, s, ts, lim);
-        if !up.cut && (up.main.len() < tb.main.len() || tb.cut) {
-            let h = CAP_H * k + 5.0 * k + up.height();
-            return (
-                SlotBox {
-                    s: s.clone(),
-                    tb: up,
-                    h,
-                },
-                true,
-            );
-        }
-    }
     let h = tb.height().max(ROW.min_slot * k);
-    (
-        SlotBox {
-            s: s.clone(),
-            tb,
-            h,
-        },
-        false,
-    )
+    SlotBox {
+        s: s.clone(),
+        tb,
+        h,
+    }
 }
 
-fn cell_for(f: &Fonts<'_>, d: &Day, spec: (f64, f64, bool)) -> (Cell, usize, bool) {
-    let k = spec.1;
+fn cell_for(f: &Fonts<'_>, d: &Day, m: Measure) -> (Cell, usize, bool) {
+    let k = m.k;
     let mut cell = Cell {
         d: d.clone(),
         slots: Vec::new(),
-        stack: Vec::new(),
         h: 0.0,
     };
     let (mut ok, mut lines) = (true, 0);
     let mut content = ROW.slot_gap * k * float(d.slots.len().saturating_sub(1));
     for s in &d.slots {
-        let (sb, stack) = slot_box(f, d, s, spec);
+        let sb = slot_box(f, d, s, m);
         content += sb.h;
         lines += sb.tb.main.len();
         ok = ok && (!sb.tb.cut || k <= SOFT_MIN);
         cell.slots.push(sb);
-        cell.stack.push(stack);
     }
     let cs = compact_scale(k);
     cell.h = (content + 26.0 * cs).max(92.0 * cs);
@@ -253,15 +242,24 @@ struct Built {
     total: f64,
     ok: bool,
     lines: usize,
+    base_pw: f64,
+    time_w: f64,
 }
 
 fn build(f: &Fonts<'_>, days: &[Day], g: Rect, mode: (f64, bool)) -> Built {
     let (k, tight) = mode;
+    let (base_pw, time_w) = time_widths(f, days, k);
+    let m = Measure {
+        cell_w: g.w,
+        time_w,
+        k,
+        tight,
+    };
     let mut cells = Vec::with_capacity(days.len());
     let mut total = CELL_GAP * float(days.len().saturating_sub(1));
     let (mut ok, mut lines) = (true, 0);
     for d in days {
-        let (cell, n, cell_ok) = cell_for(f, d, (g.w, k, tight));
+        let (cell, n, cell_ok) = cell_for(f, d, m);
         total += cell.h;
         lines += n;
         ok &= cell_ok;
@@ -272,6 +270,8 @@ fn build(f: &Fonts<'_>, days: &[Day], g: Rect, mode: (f64, bool)) -> Built {
         total,
         ok,
         lines,
+        base_pw,
+        time_w,
     }
 }
 
@@ -308,10 +308,16 @@ fn cells(c: &mut Canvas<'_>, g: Rect, days: &[Day]) {
     let weight = |cell: &Cell| float(cell.slots.len().max(1));
     let wsum: f64 = built.cells.iter().map(weight).sum();
     let slack = (g.h - built.total).max(0.0);
+    let frame = Frame {
+        x0: g.x + 5.0 + HEAD_W + 16.0,
+        k,
+        base_pw: built.base_pw,
+        time_w: built.time_w,
+    };
     let mut y = g.y;
     for cell in &built.cells {
         let h = cell.h + slack * weight(cell) / wsum;
-        draw_cell(c, Rect::new(g.x, y, g.w, h), cell, k);
+        draw_cell(c, Rect::new(g.x, y, g.w, h), cell, frame);
         y += h + CELL_GAP;
     }
 }
@@ -361,12 +367,11 @@ fn draw_head(c: &mut Canvas<'_>, b: Rect, d: &Day) {
     );
 }
 
-fn draw_cell(c: &mut Canvas<'_>, b: Rect, cell: &Cell, k: f64) {
-    let d = &cell.d;
+fn draw_cell(c: &mut Canvas<'_>, b: Rect, cell: &Cell, fr: Frame) {
+    let (d, k, x0) = (&cell.d, fr.k, fr.x0);
     c.fill(&b.shape(), P.cell);
     c.stroke(&b.shape(), 2.4, P.ink);
     draw_head(c, b, d);
-    let x0 = b.x + 5.0 + HEAD_W + 16.0;
     if d.slots.is_empty() {
         c.fill(&Rect::new(x0, b.cy() - 2.0, 30.0, 4.0).rrect(2.0), P.rule);
         return;
@@ -396,22 +401,18 @@ fn draw_cell(c: &mut Canvas<'_>, b: Rect, cell: &Cell, k: f64) {
             let gy = sy - ROW.slot_gap * k / 2.0;
             c.fill(&rect(x0, gy - 0.7, b.right() - 14.0 - x0, 1.4), P.rule);
         }
-        draw_slot(c, pt(x0, sy), sb, (cell.stack[j], k));
+        draw_slot(c, sy, sb, fr);
         sy += sb.h + ROW.slot_gap * k;
     }
 }
 
-fn draw_slot(c: &mut Canvas<'_>, at: Pt, sb: &SlotBox, sk: (bool, f64)) {
-    let ((x0, sy), (stacked, k)) = ((at.x, at.y), sk);
+fn draw_slot(c: &mut Canvas<'_>, sy: f64, sb: &SlotBox, fr: Frame) {
+    let (x0, k) = (fr.x0, fr.k);
     let cap_h = CAP_H * k;
-    let (top, pcy) = if stacked {
-        (sy + cap_h + 5.0 * k, sy + cap_h / 2.0)
-    } else {
-        let top = sy + (sb.h - sb.tb.height()) / 2.0;
-        (top, top + sb.tb.main_lh / 2.0)
-    };
+    let top = sy + (sb.h - sb.tb.height()) / 2.0;
+    let pcy = top + sb.tb.main_lh / 2.0;
     let (label, kind) = time_label(&sb.s);
-    let w = pill_w(c.f, k, &label);
+    let w = pill_w(c.f, k, &label).max(fr.base_pw);
     let body = Rect::new(x0, pcy - cap_h / 2.0, w, cap_h).rrect(cap_h / 2.0);
     let cap_t = ROW.pill.scaled(k);
     match kind {
@@ -435,7 +436,7 @@ fn draw_slot(c: &mut Canvas<'_>, at: Pt, sb: &SlotBox, sk: (bool, f64)) {
         }
         TimeKind::None => {}
     }
-    let title_x = if stacked { x0 } else { x0 + w + ROW.gutter * k };
+    let title_x = x0 + fr.time_w + ROW.gutter * k;
     sb.tb.draw(c, pt(title_x, top), (P.ink, P.sub));
 }
 

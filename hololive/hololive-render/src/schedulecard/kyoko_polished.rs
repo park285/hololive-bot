@@ -1,5 +1,5 @@
 use super::Status;
-use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style};
+use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style, time_widths};
 use super::layout::{
     K_FLOOR, K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
     compact_scale, k_step, layout_off, layout_title, pill, settle_floor, text_struck, time_label,
@@ -271,7 +271,6 @@ struct Cell {
     d: Day,
     slots: Vec<SlotBox>,
     langs: Vec<&'static str>,
-    stack: Vec<bool>,
     h: f64,
 }
 
@@ -280,6 +279,7 @@ struct Layout {
     lines: usize,
     ok: bool,
     base_pw: f64,
+    time_w: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -287,6 +287,7 @@ struct Frame {
     x0: f64,
     k: f64,
     base_pw: f64,
+    time_w: f64,
     cap_h: f64,
     lang_w: f64,
     has_lang: bool,
@@ -310,23 +311,9 @@ fn lang_w(f: &Fonts<'_>, k: f64) -> f64 {
     f.width(ROW.pill.scaled(k * 0.92), "EN") + 18.0 * k
 }
 
-fn base_pw(f: &Fonts<'_>, days: &[Day], k: f64) -> f64 {
-    let mut w = pill_w(f, k, "00:00");
-    for s in days
-        .iter()
-        .filter(|d| !d.off())
-        .flat_map(|d| d.slots.iter())
-    {
-        let (label, kind) = time_label(s);
-        if kind != TimeKind::Changed {
-            w = w.max(pill_w(f, k, &label));
-        }
-    }
-    w
-}
-
 fn has_lang(days: &[Day]) -> bool {
     days.iter()
+        .filter(|d| !d.off())
         .flat_map(|d| d.slots.iter())
         .any(|s| s.tags.iter().any(|t| t == "EN" || t == "JP"))
 }
@@ -334,22 +321,16 @@ fn has_lang(days: &[Day]) -> bool {
 struct Measure {
     gw: f64,
     k: f64,
-    base_pw: f64,
+    time_w: f64,
     has_lang: bool,
     tight: bool,
 }
 
-fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> (SlotBox, bool) {
+fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> SlotBox {
     let k = m.k;
-    let (label, kind) = time_label(&s);
-    let pw = pill_w(f, k, &label);
-    let stack = !d.off() && kind == TimeKind::Changed && pw > m.base_pw * 1.15;
-    let mut tw = m.gw - HEAD_W - 40.0;
-    if !stack {
-        tw -= m.base_pw.max(pw) + ROW.gutter * k;
-        if m.has_lang {
-            tw -= lang_w(f, k) + 9.0 * k;
-        }
+    let mut tw = m.gw - HEAD_W - 40.0 - m.time_w - ROW.gutter * k;
+    if m.has_lang {
+        tw -= lang_w(f, k) + 9.0 * k;
     }
     let mut lim = TitleLimits {
         max_w: tw,
@@ -361,12 +342,8 @@ fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> (SlotBox, bool) {
         (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
     }
     let tb = layout_title(f, &s, (ROW.main.scaled(k), ROW.sub.scaled(k)), lim);
-    let h = if stack {
-        CAP_H * k + 6.0 * k + tb.height()
-    } else {
-        tb.height().max(ROW.min_slot * k)
-    };
-    (SlotBox { s, tb, h }, stack)
+    let h = tb.height().max(ROW.min_slot * k);
+    SlotBox { s, tb, h }
 }
 
 fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
@@ -375,20 +352,18 @@ fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
         d: d.clone(),
         slots: Vec::new(),
         langs: Vec::new(),
-        stack: Vec::new(),
         h: 0.0,
     };
     let mut content = ROW.slot_gap * k * float(d.slots.len().saturating_sub(1));
     let (mut ok, mut lines) = (true, 0);
     for raw in &d.slots {
         let (lang, s) = split_lang(raw);
-        let (sb, stack) = slot_box(f, d, s, m);
+        let sb = slot_box(f, d, s, m);
         content += sb.h;
         lines += sb.tb.main.len();
         ok = ok && (!sb.tb.cut || k <= SOFT_MIN);
         cell.slots.push(sb);
         cell.langs.push(lang);
-        cell.stack.push(stack);
     }
     let cs = compact_scale(k);
     cell.h = (content + 24.0 * cs).max(90.0 * cs);
@@ -397,10 +372,11 @@ fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
 
 fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Layout {
     let (k, has_lang, tight) = mode;
+    let (base_pw, time_w) = time_widths(f, days, k);
     let m = Measure {
         gw: g.w,
         k,
-        base_pw: base_pw(f, days, k),
+        time_w,
         has_lang,
         tight,
     };
@@ -418,7 +394,8 @@ fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Layou
         cells,
         lines,
         ok: ok && total <= g.h,
-        base_pw: m.base_pw,
+        base_pw,
+        time_w,
     }
 }
 
@@ -467,6 +444,7 @@ fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
         x0: g.x + 5.0 + HEAD_W + 16.0,
         k,
         base_pw: l.base_pw,
+        time_w: l.time_w,
         cap_h: CAP_H * k,
         lang_w: lang_w(c.f, k),
         has_lang: hl,
@@ -572,25 +550,18 @@ fn draw_cell(c: &mut Canvas<'_>, p: &Look, b: Rect, cf: (&Cell, Frame)) {
             let gy = sy - ROW.slot_gap * k / 2.0;
             c.fill(&rect(x0, gy - 0.7, b.right() - 14.0 - x0, 1.4), p.rule);
         }
-        slot(c, (p, fr), (sb, cell.langs[j], cell.stack[j]), sy);
+        slot(c, (p, fr), (sb, cell.langs[j]), sy);
         sy += sb.h + ROW.slot_gap * k;
     }
 }
 
-fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str, bool), sy: f64) {
-    let ((p, fr), (sb, lang, stacked)) = (pf, what);
+fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str), sy: f64) {
+    let ((p, fr), (sb, lang)) = (pf, what);
     let (k, x0) = (fr.k, fr.x0);
-    let (top, pcy) = if stacked {
-        (sy + fr.cap_h + 6.0 * k, sy + fr.cap_h / 2.0)
-    } else {
-        let top = sy + (sb.h - sb.tb.height()) / 2.0;
-        (top, top + sb.tb.main_lh / 2.0)
-    };
+    let top = sy + (sb.h - sb.tb.height()) / 2.0;
+    let pcy = top + sb.tb.main_lh / 2.0;
     let (label, kind) = time_label(&sb.s);
-    let mut w = pill_w(c.f, k, &label);
-    if !stacked {
-        w = w.max(fr.base_pw);
-    }
+    let w = pill_w(c.f, k, &label).max(fr.base_pw);
     let body = Rect::new(x0, pcy - fr.cap_h / 2.0, w, fr.cap_h).rrect(fr.cap_h / 2.0);
     time_pill(
         c,
@@ -599,17 +570,13 @@ fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str, bool), sy
         (pt(x0 + w / 2.0, pcy), ROW.pill.scaled(k)),
     );
     let canceled = sb.s.status == Status::Cancelled;
-    let lang_at = pt(x0 + w + 9.0 * k, pcy);
-    let mut title_x = x0;
-    if stacked {
-        lang_tag(c, (p, fr), (lang, canceled), lang_at);
+    let title_x = if fr.has_lang {
+        let lang_x = x0 + fr.time_w + 9.0 * k;
+        lang_tag(c, (p, fr), (lang, canceled), pt(lang_x, pcy));
+        lang_x + fr.lang_w + ROW.gutter * k
     } else {
-        title_x = x0 + w + ROW.gutter * k;
-        if fr.has_lang {
-            lang_tag(c, (p, fr), (lang, canceled), lang_at);
-            title_x = x0 + w + 9.0 * k + fr.lang_w + ROW.gutter * k;
-        }
-    }
+        x0 + fr.time_w + ROW.gutter * k
+    };
     let main = if canceled { p.muted } else { p.ink };
     sb.tb.draw(c, pt(title_x, top), (main, p.sub));
 }

@@ -55,7 +55,6 @@ fn slot_pal() -> SlotPalette {
         mark: rgba(0xFFE080, 0.65),
         sep: hex(0xF0DAE3),
         sep_solid: false,
-        cap_h_base: 30.5,
     }
 }
 

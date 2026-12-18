@@ -507,6 +507,16 @@ pub struct Label<'s> {
     pub al: Align,
 }
 
+impl Label<'_> {
+    fn left_x(self, fonts: &Fonts<'_>) -> f64 {
+        match self.al {
+            Align::L => self.x,
+            Align::C => self.x - fonts.width(self.t, self.s) / 2.0,
+            Align::R => self.x - fonts.width(self.t, self.s),
+        }
+    }
+}
+
 pub const fn left(t: Txt, s: &str, x: f64, y: f64) -> Label<'_> {
     Label {
         t,
@@ -561,12 +571,7 @@ fn append_glyph(out: &mut Shape, g: &Glyph, origin: Pt, size: f64) {
 impl Canvas<'_> {
     pub fn text_shape(&self, l: Label<'_>) -> Shape {
         let f = self.f;
-        let mut x = l.x;
-        match l.al {
-            Align::C => x -= f.width(l.t, l.s) / 2.0,
-            Align::R => x -= f.width(l.t, l.s),
-            Align::L => {}
-        }
+        let mut x = l.left_x(f);
         let mut out = Shape::default();
         for c in l.s.chars() {
             let g = f.glyph(l.t.face, c);
@@ -580,6 +585,17 @@ impl Canvas<'_> {
     }
 
     pub fn text(&mut self, l: Label<'_>, col: Rgba) {
+        #[cfg(test)]
+        {
+            let width = self.f.width(l.t, l.s);
+            let left = l.left_x(self.f);
+            self.drawn_text.push(super::canvas::DrawnText {
+                value: l.s.to_owned(),
+                left,
+                right: left + width,
+                y: l.y,
+            });
+        }
         let key = LabelKey {
             face: l.t.face,
             fallback: self.f.fallback,
