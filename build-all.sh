@@ -34,9 +34,9 @@ declare -A IMAGE_BY_SERVICE=(
     [admin-dashboard-ingress]=docker.io/library/nginx:1.31.11-alpine-slim
 )
 declare -A UPSTREAM_BY_SERVICE=(
-    [holo-postgres]=docker.io/library/postgres@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+    [holo-postgres]=docker.io/library/postgres@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     [valkey-cache]=docker.io/valkey/valkey@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
-    [admin-dashboard-ingress]=docker.io/library/nginx@sha256:4914b6d4001f5e5b0543ff428395c5ed68f636cd0316559d5f510bc2ec07f8ca
+    [admin-dashboard-ingress]=docker.io/library/nginx@sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865
 )
 declare -A DOCKERFILE_BY_SERVICE=(
     [hololive-api]=hololive/hololive-api/Dockerfile
