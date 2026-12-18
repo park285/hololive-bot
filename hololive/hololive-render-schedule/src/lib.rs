@@ -227,17 +227,18 @@ impl Renderer {
         &self,
         card: &Card,
         fonts: &'a Fonts<'a>,
+        canvas: impl FnOnce(&'a Fonts<'a>) -> Canvas<'a>,
     ) -> Result<Canvas<'a>, RenderError> {
         let theme = classic_theme(card)?;
         let view = prepare::prepare(card, &|c| fonts.covers(c))?;
-        let mut canvas = Canvas::card(fonts);
+        let mut canvas = canvas(fonts);
         self.backgrounds.paint(theme, &mut canvas, &view);
         Ok(canvas)
     }
 
     fn paint_classic(&self, card: &Card) -> Result<Image, RenderError> {
         let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
-        Ok(self.paint_canvas(card, &fonts)?.img)
+        Ok(self.paint_canvas(card, &fonts, Canvas::card)?.img)
     }
 
     #[cfg(test)]
@@ -246,6 +247,9 @@ impl Renderer {
         card: &Card,
     ) -> Result<Vec<hololive_render::draw::canvas::DrawnText>, RenderError> {
         let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
-        Ok(self.paint_canvas(card, &fonts)?.drawn_text)
+        Ok(self
+            .paint_canvas(card, &fonts, Canvas::recording_card)?
+            .drawn_text
+            .unwrap_or_default())
     }
 }

@@ -36,7 +36,7 @@ pub struct Canvas<'a> {
     pub h: f64,
     scratch: Scratch,
     #[cfg(any(test, feature = "test-support"))]
-    pub drawn_text: Vec<DrawnText>,
+    pub drawn_text: Option<Vec<DrawnText>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,7 +183,15 @@ impl<'a> Canvas<'a> {
             h: Self::CARD_HEIGHT,
             scratch: Scratch::default(),
             #[cfg(any(test, feature = "test-support"))]
-            drawn_text: Vec::new(),
+            drawn_text: None,
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn recording_card(f: &'a Fonts<'a>) -> Self {
+        Self {
+            drawn_text: Some(Vec::new()),
+            ..Self::card(f)
         }
     }
 
@@ -199,7 +207,7 @@ impl<'a> Canvas<'a> {
             w: super::num::float(w),
             h: super::num::float(h),
             scratch: Scratch::default(),
-            drawn_text: Vec::new(),
+            drawn_text: None,
         }
     }
 
@@ -288,7 +296,7 @@ impl<'a> Canvas<'a> {
             h: self.h,
             scratch: Scratch::default(),
             #[cfg(any(test, feature = "test-support"))]
-            drawn_text: Vec::new(),
+            drawn_text: None,
         };
         paint(&mut tile);
         let stride = self.img.stride();
@@ -395,7 +403,7 @@ impl<'a> Canvas<'a> {
             h: self.h,
             scratch: Scratch::default(),
             #[cfg(any(test, feature = "test-support"))]
-            drawn_text: Vec::new(),
+            drawn_text: None,
         };
         paint(&mut layer);
         if opacity < 1.0 {

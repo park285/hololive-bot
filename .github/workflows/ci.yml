@@ -166,6 +166,7 @@ jobs:
                 ;;
               hololive/hololive-render-calendar/*)
                 rust_set[hololive-render-calendar]=1
+                rust_set[hololive-render-schedule]=1
                 rust_set[hololive-api]=1
                 rust_set[hololive-bot-commands]=1
                 ;;
