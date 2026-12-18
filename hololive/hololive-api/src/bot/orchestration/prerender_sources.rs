@@ -5,7 +5,7 @@ use hololive_api_shared::scheduleposter::{self, CardRequest, PublishedSchedule};
 use hololive_bot_commands::handlers::{CelebrationFinder, MemberLookup, SchedulePosterReader};
 use hololive_bot_commands::render::Sources;
 use hololive_bot_commands::render::calendar::CalendarMonth;
-use hololive_shared::member::{self, CalendarEntry, Member};
+use hololive_store::member::{self, CalendarEntry, Member};
 use time::Date;
 
 use super::cached_calendar::{CachedCelebrationFinder, CalendarCacheStore};

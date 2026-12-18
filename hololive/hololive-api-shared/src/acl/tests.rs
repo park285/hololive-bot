@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::{Pool, Querier, Statement};
 
 use super::{Acl, Error, Mode, Settings, State, is_chat_id};
 

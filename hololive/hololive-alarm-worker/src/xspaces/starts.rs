@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{self, Json, Lease, Pool, Querier, Statement};
+use hololive_db::postgres::{self, Json, Lease, Pool, Querier, Statement};
 use thiserror::Error;
 
 use crate::payload::XSpace;

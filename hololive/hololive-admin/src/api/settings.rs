@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use hololive_http::httpserver::Reply;
 use hololive_shared::alarmtiming::{Settings, Targets};
-use hololive_shared::httpserver::Reply;
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::youtube::{
+use hololive_model::contracts::youtube::{
     Community, OutboxKind, Short, Video, VideoFields, decode,
 };
 use hololive_shared::rfc3339::Timestamp;

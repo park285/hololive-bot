@@ -1,4 +1,4 @@
-use hololive_shared::contracts::alarm::{
+use hololive_model::contracts::alarm::{
     EventGradeRequest, EventGradeResponse, EventType, GradeRegion, Window,
 };
 use time::OffsetDateTime;

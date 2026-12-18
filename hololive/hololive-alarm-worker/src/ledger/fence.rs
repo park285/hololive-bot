@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use hololive_shared::postgres::{Querier, Row, Statement, ToSql};
+use hololive_db::postgres::{Querier, Row, Statement, ToSql};
 
 use super::{Error, Status, column, status};
 

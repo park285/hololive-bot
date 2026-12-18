@@ -1,10 +1,10 @@
+use hololive_db::postgres::{Lease, Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::contracts::alarm::CelebrationKind;
-use hololive_shared::kakaoroom::DeliveryPauses;
-use hololive_shared::member::{self, AliasKind, Error, NewMember};
-use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
+use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_shared::secret::Secret;
-use hololive_shared::xspaces::{Cipher, Cookies, Sessions, Status};
+use hololive_store::kakaoroom::DeliveryPauses;
+use hololive_store::member::{self, AliasKind, Error, NewMember};
+use hololive_store::xspaces::{Cipher, Cookies, Sessions, Status};
 use time::{Date, Month};
 
 const ROLE: &str = "hololive_runtime";
@@ -257,10 +257,10 @@ async fn session_status_reports_defaults_then_the_pending_candidate() {
 
 #[test]
 fn revisions_must_be_canonical_non_negative_integers() {
-    assert_eq!(hololive_shared::xspaces::parse_revision("12"), Some(12));
+    assert_eq!(hololive_store::xspaces::parse_revision("12"), Some(12));
     for raw in ["", "-1", "01", "+1", " 1", "1.0", "9223372036854775808"] {
         assert_eq!(
-            hololive_shared::xspaces::parse_revision(raw),
+            hololive_store::xspaces::parse_revision(raw),
             None,
             "{raw:?}"
         );

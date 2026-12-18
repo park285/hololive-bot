@@ -1,5 +1,5 @@
 use hololive_api_shared::scheduleposter::Term;
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 
 use super::super::extracted::ExtractedRow;
 use super::{earlier_renderings, forges_marker, name_table_members, poster_zone, row_line};

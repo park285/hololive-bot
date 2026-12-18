@@ -1,4 +1,4 @@
-use hololive_shared::postgres::Querier;
+use hololive_db::postgres::Querier;
 
 use super::pg::Columns;
 use super::sql::{IMAGE, SAVE_IMAGE};

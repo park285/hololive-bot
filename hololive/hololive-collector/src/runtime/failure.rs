@@ -1,15 +1,14 @@
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use std::sync::OnceLock;
 
+use hololive_collector_core::collecterr::{CollectError, RetryHintKind};
+use hololive_collector_core::collection::{RetryBounds, RetrySchedule, Revoked};
+use hololive_collector_lease::publish;
+use hololive_collector_lease::{Joined, RunOutcome, RunResult};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use hololive_shared::rfc3339::Timestamp;
 use thiserror::Error;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
-
-use crate::collecterr::{CollectError, RetryHintKind};
-use crate::collection::{RetryBounds, RetrySchedule, Revoked};
-use crate::joblease::{self, Joined, RunOutcome, RunResult};
-use crate::publish;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeasePhase {
@@ -33,7 +32,7 @@ pub enum RunError {
     Collect(CollectError),
     Lease {
         phase: LeasePhase,
-        error: joblease::Error,
+        error: hololive_collector_lease::Error,
     },
     Publish(publish::Error),
     Validation(CollectError),
@@ -83,9 +82,9 @@ impl RunError {
     }
 }
 
-pub fn lease_cause(error: &joblease::Error) -> CollectError {
+pub fn lease_cause(error: &hololive_collector_lease::Error) -> CollectError {
     match error {
-        joblease::Error::Timeout(_) => CollectError::new(
+        hololive_collector_lease::Error::Timeout(_) => CollectError::new(
             CollectionErrorCode::CollectionTimeout,
             FailureClass::Timeout,
             error.to_string(),
@@ -94,12 +93,11 @@ pub fn lease_cause(error: &joblease::Error) -> CollectError {
     }
 }
 
-fn lease_invalid_tuple(error: &joblease::Error) -> bool {
+fn lease_invalid_tuple(error: &hololive_collector_lease::Error) -> bool {
     match error {
-        joblease::Error::Collect(error) | joblease::Error::CandidateContract(error) => {
-            error.is_invalid_tuple()
-        }
-        joblease::Error::Rollback { cause, .. } => lease_invalid_tuple(cause),
+        hololive_collector_lease::Error::Collect(error)
+        | hololive_collector_lease::Error::CandidateContract(error) => error.is_invalid_tuple(),
+        hololive_collector_lease::Error::Rollback { cause, .. } => lease_invalid_tuple(cause),
         _ => false,
     }
 }
@@ -286,7 +284,9 @@ pub fn fatal_evidence(result: &RunResult<RunError>) -> bool {
     callback || lease_errors(result).any(|error| is_fatal(&lease_cause(error)))
 }
 
-fn lease_errors<E>(result: &RunResult<E>) -> impl Iterator<Item = &joblease::Error> {
+fn lease_errors<E>(
+    result: &RunResult<E>,
+) -> impl Iterator<Item = &hololive_collector_lease::Error> {
     result.renew.iter().chain(result.release.iter())
 }
 
@@ -359,7 +359,7 @@ fn superseded(result: &RunResult<RunError>) -> bool {
     };
     callback
         .into_iter()
-        .chain(lease_errors(result).filter_map(joblease::Error::revoked))
+        .chain(lease_errors(result).filter_map(hololive_collector_lease::Error::revoked))
         .any(|revoked| matches!(revoked, Revoked::ProjectionStale | Revoked::TargetDisabled))
 }
 

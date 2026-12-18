@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::future::{self, Future};
 use std::sync::Arc;
 
-use hololive_shared::member::{self, Member, Roster};
-use hololive_shared::postgres::Error as PgError;
+use hololive_db::postgres::Error as PgError;
+use hololive_store::member::{self, Member, Roster};
 
 use super::MemberLookup;
 use crate::matcher::{self, Group, Lookup};

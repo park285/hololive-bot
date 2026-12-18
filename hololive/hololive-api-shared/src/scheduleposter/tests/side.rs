@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Querier, Statement, Tx};
+use hololive_db::postgres::{Querier, Statement, Tx};
 
 use super::fixture::{Fixture, SOPHIA, utc};
 use super::posts::{published_with_post, retitle};

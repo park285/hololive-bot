@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::postgres::{Json, Querier, Statement};
+use hololive_db::postgres::{Json, Querier, Statement};
 use serde::Serialize;
 
 use super::fence::{self, Action, Step};

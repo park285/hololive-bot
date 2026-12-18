@@ -8,8 +8,8 @@ use hololive_bot_commands::handlers::{ImageOptions, ReplySink, SendError, TextFi
 use hololive_bot_durability::durability::{
     Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
 };
-use hololive_shared::kakaoroom::{Catalog, RoomLister};
-use hololive_shared::template::Format;
+use hololive_store::kakaoroom::{Catalog, RoomLister};
+use hololive_store::template::Format;
 
 use self::entries::{
     empty_reply, images_entry, outbox_entry, push_entry, text_entry, text_file_entry,

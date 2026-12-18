@@ -3,8 +3,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_shared::contracts::sourceobservation::{ObservationKind, Status};
+use hololive_model::contracts::sourceobservation::{ObservationKind, Status};
 use hololive_shared::health::{Component, Health};
+use hololive_youtube_observation::{
+    Claim, ClaimOptions, ClaimWork, ClaimedBatch, DeadLetterInput, ReleaseInput, RetentionBudget,
+    RetentionConfig, RetentionResult, RetryInput,
+};
+use hololive_youtube_projection::{Refreshed, RetentionRequest};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use workercontract::QueueValues;
@@ -16,18 +21,14 @@ use super::super::error::{Error, Fault};
 use super::super::metrics::QueueObservation;
 use super::super::store::{Project, Store};
 use super::super::supervisor::{HEALTH_COMPONENT, Supervisor};
-use crate::sourceobservation::{
-    self, Claim, ClaimOptions, ClaimWork, ClaimedBatch, DeadLetterInput, ReleaseInput,
-    RetentionBudget, RetentionConfig, RetentionResult, RetryInput,
-};
-use crate::targetprojection::{self, Refreshed, RetentionRequest};
 
 pub type Reply<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 pub type Handler<I, T> = Box<dyn Fn(I) -> Reply<T> + Send + Sync>;
-type SourceResult<T> = Result<T, sourceobservation::Error>;
+type SourceResult<T> = Result<T, hololive_youtube_observation::Error>;
 pub type SourceCall = (SystemTime, Instant);
 pub type ProjectionCall = (RetentionRequest, Instant);
-type ProjectionRetention = Result<targetprojection::RetentionResult, targetprojection::Error>;
+type ProjectionRetention =
+    Result<hololive_youtube_projection::RetentionResult, hololive_youtube_projection::Error>;
 
 pub struct Hook<I, T>(pub Option<Handler<I, T>>);
 
@@ -122,7 +123,7 @@ impl Store for Fake {
         call(
             &self.retain_projection,
             (request, deadline),
-            Ok(targetprojection::RetentionResult::default()),
+            Ok(hololive_youtube_projection::RetentionResult::default()),
         )
         .await
     }
@@ -146,7 +147,7 @@ impl Store for Fake {
 
 #[derive(Default)]
 pub struct FakeProjector {
-    pub refresh: Hook<(), Result<Refreshed, targetprojection::Error>>,
+    pub refresh: Hook<(), Result<Refreshed, hololive_youtube_projection::Error>>,
 }
 
 pub fn refreshed() -> Refreshed {
@@ -163,7 +164,7 @@ impl Project for FakeProjector {
         &mut self,
         _: SystemTime,
         _: Instant,
-    ) -> Result<Refreshed, targetprojection::Error> {
+    ) -> Result<Refreshed, hololive_youtube_projection::Error> {
         call(&self.refresh, (), Ok(refreshed())).await
     }
 }
@@ -273,13 +274,13 @@ impl<T: Clone> Recorder<T> {
     }
 }
 
-pub fn retryable() -> sourceobservation::Error {
-    sourceobservation::Error::Query {
+pub fn retryable() -> hololive_youtube_observation::Error {
+    hololive_youtube_observation::Error::Query {
         action: "fake transient failure",
-        source: hololive_shared::postgres::Error::DeadlineExceeded,
+        source: hololive_db::postgres::Error::DeadlineExceeded,
     }
 }
 
-pub fn fatal(message: &'static str) -> sourceobservation::Error {
-    sourceobservation::Error::Inconsistent(message)
+pub fn fatal(message: &'static str) -> hololive_youtube_observation::Error {
+    hololive_youtube_observation::Error::Inconsistent(message)
 }

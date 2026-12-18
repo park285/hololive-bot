@@ -8,11 +8,10 @@ use hololive_api_shared::alarmhttp;
 use hololive_api_shared::scheduleposter::{
     self, CardRequest, Notice, PublishedSchedule, Settlement,
 };
-use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
-use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse};
-use hololive_shared::holodex;
-use hololive_shared::member::{self, CalendarEntry, Member, Roster, celebrations_in_month};
-use hololive_shared::postgres::Pool;
+use hololive_db::postgres::Pool;
+use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
+use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse};
+use hololive_store::member::{self, CalendarEntry, Member, Roster, celebrations_in_month};
 
 use super::broadcast_history_store::{
     BroadcastHistoryQuery, BroadcastHistoryResult, BroadcastHistoryStoreError, EndedBroadcast,
@@ -222,22 +221,23 @@ pub trait StreamProvider: Send + Sync {
     fn upcoming_streams(
         &self,
         hours: u32,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::StreamsError>> + Send;
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::StreamsError>> + Send;
 
     fn channel_schedule(
         &self,
         channel_id: &str,
         hours: u32,
         include_live: bool,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send;
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send;
 }
 
-impl StreamProvider for holodex::Provider {
+impl StreamProvider for hololive_holodex::Provider {
     fn upcoming_streams(
         &self,
         hours: u32,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::StreamsError>> + Send {
-        self.upcoming_by_org(hours, holodex::Org::Hololive)
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::StreamsError>> + Send
+    {
+        self.upcoming_by_org(hours, hololive_holodex::Org::Hololive)
     }
 
     fn channel_schedule(
@@ -245,7 +245,8 @@ impl StreamProvider for holodex::Provider {
         channel_id: &str,
         hours: u32,
         include_live: bool,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send
+    {
         Self::channel_schedule(self, channel_id, hours, include_live)
     }
 }

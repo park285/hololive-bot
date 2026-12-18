@@ -3,11 +3,12 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use hololive_render::decode::MAX_ENCODED_BYTES;
+
 use super::support::{PhotoServer, Reply, always, photos, resolving_photos, uncompressed_png};
 use crate::render::draw::{Demand, Priority, RenderExecutor};
 use crate::render::metrics::{CacheName, Lookup, Metrics, Path, Tier};
 use crate::render::photos::{CachePolicy, FetchError, MAX_FETCHES, PhotoLoader, Photos};
-use hololive_render::decode::MAX_ENCODED_BYTES;
 
 const AVATAR: &str = "/avatar=s88-c";
 

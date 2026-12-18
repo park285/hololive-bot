@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 use hololive_bot_durability::durability::{OfficialImageRepository, StoredImage};
-use hololive_shared::httpserver::{Extra, Reply, Route};
+use hololive_http::httpserver::{Extra, Reply, Route};
 use http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderName, HeaderValue, X_CONTENT_TYPE_OPTIONS};
 use http::request::Parts;
 use http::{Method, StatusCode};

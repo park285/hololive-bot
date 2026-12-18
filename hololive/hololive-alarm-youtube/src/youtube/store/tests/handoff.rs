@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
+use hololive_model::contracts::youtube::OutboxKind;
 
 use super::{Fixture, HANDOFF, ROOM, SET_STATUS, admission, started};
 use crate::youtube::store::{
@@ -485,7 +485,7 @@ async fn a_completion_settled_by_a_later_handoff_check_is_still_confirmed() {
 async fn a_delivery_cancelled_by_a_room_pause_is_not_revived_after_the_resume() {
     let fx = Fixture::new().await;
     let (claim, owner, _) = sent_claim(&fx, "video-0001").await;
-    let decision = hololive_shared::iris::Decision::RoomNotJoined;
+    let decision = hololive_store::iris::Decision::RoomNotJoined;
     let reason = HandoffReason {
         code: decision.code().map_or("", |code| code.as_str()),
         detail: decision.detail(),

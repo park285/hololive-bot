@@ -1,6 +1,7 @@
 use hololive_api_shared::scheduleposter::{
     Post, PostAnswer, PostDecision, PostKind, PostStatus, PublishedSchedule,
 };
+use hololive_shared::failure::Failure;
 
 use super::super::config::Target;
 use super::super::judge::ClassifyError;
@@ -11,7 +12,6 @@ use super::{
     Case, ChangeError, ChangesLoop, JudgeKey, PostOutcome, REASON_BAD_ANSWER, REASON_BLOCKED,
     STAGE_CHANGE_DECISION, give_up_at, log_post_failure,
 };
-use hololive_shared::failure::Failure;
 
 pub(super) fn decision(
     answer: PostAnswer,

@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::iris::{Code, Decision};
-use hololive_shared::postgres::Statement;
+use hololive_db::postgres::Statement;
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_store::iris::{Code, Decision};
 
 use super::Fixture;
 use crate::handoff::{Ledger, LedgerError, Settlement};

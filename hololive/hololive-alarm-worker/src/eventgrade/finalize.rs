@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use hololive_shared::contracts::alarm::GradeRegion;
-use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Tx};
+use hololive_db::postgres::{self, Pool, Querier, Row, Statement, Tx};
+use hololive_model::contracts::alarm::GradeRegion;
 use thiserror::Error;
 
 use crate::ledger::{Delivery, PublishError, PublishOutcome, Publisher, Receipt};

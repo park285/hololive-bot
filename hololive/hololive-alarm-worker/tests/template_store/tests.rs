@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::{TestDatabase, install, migrations_dir, read_migrations};
-use hololive_shared::postgres::{Pool, Querier, Statement};
-use hololive_shared::template::{
+use hololive_store::template::{
     AlarmAdded, AlarmCleared, AlarmDispatch, AlarmDispatchGroup, AlarmList, AlarmRemoved,
     AmbiguousMember, Calendar, Celebration, ChannelSchedule, Context, Error, Format, Help,
     LiveStreams, MemberDirectory, MemberLookup, MemberNoUpcoming, OutboxGroup, OutboxPost, Profile,
@@ -70,14 +70,14 @@ struct Vector {
 
 fn seeds() -> Vec<Seed> {
     serde_json::from_str(include_str!(
-        "../../../hololive-shared/src/template/fixtures/seeds.json"
+        "../../../hololive-store/src/template/fixtures/seeds.json"
     ))
     .expect("seed fixture")
 }
 
 fn vectors() -> Vec<Vector> {
     serde_json::from_str(include_str!(
-        "../../../hololive-shared/src/template/fixtures/vectors.json"
+        "../../../hololive-store/src/template/fixtures/vectors.json"
     ))
     .expect("vector fixture")
 }
@@ -153,7 +153,7 @@ fn not_found(channel_id: &str, format: Format) -> Request {
 
 async fn write(pool: &Pool, statement: &Statement, channel_id: Option<&str>, body: &str) {
     let lease = pool.acquire().await.expect("admin lease");
-    let params: [&(dyn hololive_shared::postgres::ToSql + Sync); 4] = [
+    let params: [&(dyn hololive_db::postgres::ToSql + Sync); 4] = [
         &TemplateKey::CmdMemberNotFound.as_str(),
         &channel_id,
         &Format::Plain.as_str(),

@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use hololive_api_shared::scheduleposter::{self as store, Row, RowStatus, Term};
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 use regex::Regex;
 
 use super::dates::parse_date;

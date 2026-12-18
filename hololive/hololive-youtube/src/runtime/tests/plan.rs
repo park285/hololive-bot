@@ -1,5 +1,5 @@
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::refresh_all_live_runtime_state;
-use hololive_shared::postgres::{Pool, Querier, Statement};
 
 use super::super::collection::CollectionSample;
 use super::collection::state_visits;
@@ -162,7 +162,7 @@ async fn assert_observability(querier: &impl Querier, query: &str) {
 }
 
 async fn assert_membership(querier: &impl Querier, query: &str, channels: &[String]) {
-    let ids = |rows: Vec<hololive_shared::postgres::Row>| -> Vec<String> {
+    let ids = |rows: Vec<hololive_db::postgres::Row>| -> Vec<String> {
         rows.iter().map(|row| row.get(0)).collect()
     };
     let actual = ids(querier

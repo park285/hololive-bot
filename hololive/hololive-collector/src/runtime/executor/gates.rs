@@ -1,10 +1,9 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
+use hololive_collector_core::collecterr::CollectError;
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::timeout;
-
-use crate::collecterr::CollectError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inflight {

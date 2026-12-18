@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::contracts::youtube::OutboxKind;
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_model::youtube::contentid::LogicalKey;
+use hololive_model::youtube::timestamp::canonical;
 use thiserror::Error;
 
 use super::lifecycle::RowSnapshot;
 use super::{DeliveryStatus, LedgerStatus};
-use hololive_shared::youtube::contentid::LogicalKey;
-use hololive_shared::youtube::timestamp::canonical;
 
 #[cfg(test)]
 mod tests;
@@ -45,7 +45,7 @@ impl DeliverySnapshot {
 
     pub fn logical_key(
         &self,
-    ) -> Result<LogicalKey, hololive_shared::youtube::contentid::IdentityError> {
+    ) -> Result<LogicalKey, hololive_model::youtube::contentid::IdentityError> {
         LogicalKey::for_delivery(self.kind, &self.content_id, &self.payload, &self.room_id)
     }
 

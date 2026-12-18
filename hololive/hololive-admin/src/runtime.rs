@@ -4,16 +4,15 @@ use std::sync::Arc;
 use envutil::Env;
 use hololive_api_shared::acl::Acl;
 use hololive_api_shared::officialidentity::Directory;
+use hololive_db::postgres::Pool;
+use hololive_http::exposition::Gather;
+use hololive_http::httpserver;
 use hololive_schedule_poster as poster;
-use hololive_shared::exposition::Gather;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
-use hololive_shared::holodex;
-use hololive_shared::httpserver;
 use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
-use hololive_shared::member::Roster;
-use hololive_shared::postgres::Pool;
-use hololive_shared::valkey::Valkey;
+use hololive_store::member::Roster;
+use hololive_valkey::Valkey;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -74,7 +73,7 @@ pub struct Dependencies {
     pub pool: Pool,
     pub valkey: Valkey,
     pub acl: Arc<Acl>,
-    pub holodex: Arc<holodex::Provider>,
+    pub holodex: Arc<hololive_holodex::Provider>,
     pub iris_rooms: Option<iris_client::Client>,
     pub health: Arc<Health>,
     pub on_card_data_changed: Option<OnCardDataChanged>,

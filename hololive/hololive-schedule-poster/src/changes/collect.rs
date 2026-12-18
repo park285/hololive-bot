@@ -4,6 +4,7 @@ use hololive_api_shared::scheduleposter::{
     ATTACHED_PHOTO_HEAD, Change, Image, MAX_POST_CHARS, Post, PostKind, PostStatus,
     PublishedSchedule, apply_changes, split_attached_photo,
 };
+use hololive_shared::failure::Failure;
 use hololive_shared::failure::render;
 use time::OffsetDateTime;
 
@@ -27,7 +28,6 @@ use super::prompt::{
 };
 use super::streams::{GuestMention, linked_videos};
 use super::{Case, ChangeError, ChangesLoop, PAUSE_COLLECT, QUOTE_HEAD, Stopped, Work};
-use hololive_shared::failure::Failure;
 
 pub(super) const MAX_AUTHOR_NAME_RUNES: usize = 60;
 const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";

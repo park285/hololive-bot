@@ -1,15 +1,14 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_shared::postgres::{self, Querier, Row, Statement, Tx};
-
-use crate::sourceobservation::{
+use hololive_db::postgres::Interval;
+use hololive_db::postgres::{self, Querier, Row, Statement, Tx};
+use hololive_youtube_observation::{
     TIME_FINALIZATION_FIRST_ATTEMPT_DELAY, TIME_FINALIZATION_NEW_WINDOW,
 };
-use crate::targetprojection::{
+use hololive_youtube_projection::{
     Error, InputReader, Invalid, LiveCheckVideo, LiveCheckVideoQuery, MAX_INPUT_CHANNEL_COUNT,
     MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, TimeFinalizationVideo,
 };
-use hololive_shared::postgres::Interval;
 
 const NOTIFICATION_CHANNEL_IDS: Statement =
     Statement::asset(include_str!("queries/notification_channel_ids.sql"));

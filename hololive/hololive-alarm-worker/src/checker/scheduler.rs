@@ -3,8 +3,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hololive_alarm_youtube::kv::{Hashes, Kv};
+use hololive_db::postgres::Pool;
+use hololive_shared::alarmtiming::Targets;
 use hololive_shared::metrics::Families;
-use hololive_shared::postgres::Pool;
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -20,7 +21,6 @@ use super::targets::Subscribers;
 use super::{Clock, Error};
 use crate::config::RuntimeConfig;
 use crate::ledger::{self, Notification};
-use hololive_shared::alarmtiming::Targets;
 
 #[cfg(test)]
 mod tests;

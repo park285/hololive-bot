@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::{Check, Probe, postgres_check, responder, valkey_check};
 
-fn decode_body(reply: &hololive_shared::httpserver::Reply) -> Value {
+fn decode_body(reply: &hololive_http::httpserver::Reply) -> Value {
     assert_eq!(
         reply
             .headers()

@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::messagestrings::MessageStrings;
-use hololive_shared::template::{Format, Renderer};
+use hololive_store::messagestrings::MessageStrings;
+use hololive_store::template::{Format, Renderer};
 use time::OffsetDateTime;
 use time::macros::datetime;
 

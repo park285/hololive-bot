@@ -4,10 +4,10 @@ use hololive_api_shared::scheduleposter::{
     Change, Korean, MAX_POST_CHARS, Participants, PublishedSchedule, Row, RowStatus, Slot,
     WEEKLY_POST_HEAD, WEEKLY_POST_MIN, Week, WeeklyPost, apply_changes, weekly_source_url,
 };
-use hololive_render::schedulecard::same_text;
+use hololive_render_schedule::same_text;
 use hololive_shared::failure::Failure;
-use hololive_shared::member::Roster;
 use hololive_shared::sha256::sha256;
+use hololive_store::member::Roster;
 
 use super::super::config::Target;
 use super::super::dates::jst_clock;

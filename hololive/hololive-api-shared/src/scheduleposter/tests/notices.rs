@@ -1,4 +1,5 @@
-use hololive_shared::postgres::{Querier, Statement, Tx};
+use hololive_db::postgres::{Querier, Statement, Tx};
+
 use std::time::Duration;
 
 use super::fixture::{Fixture, SOPHIA};

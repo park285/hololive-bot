@@ -1,4 +1,4 @@
-use hololive_shared::contracts::youtube::OutboxKind::{
+use hololive_model::contracts::youtube::OutboxKind::{
     CommunityPost, LiveStream, NewShort, NewVideo,
 };
 use time::macros::datetime;

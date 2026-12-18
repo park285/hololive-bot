@@ -2,7 +2,7 @@ use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
 use hololive_api_shared::alarmhttp;
-use hololive_shared::contracts::alarm::{
+use hololive_model::contracts::alarm::{
     EventGradeRequest, EventGradeResponse, EventType, GradeRegion, Window,
 };
 use hololive_shared::rfc3339::Timestamp;
@@ -51,9 +51,9 @@ impl EventGradeRegistrar for FakeRegistrar {
     }
 }
 
-fn minimal_formatter(db_pool: hololive_shared::postgres::Pool) -> crate::formatter::Formatter {
-    let strings = hololive_shared::messagestrings::MessageStrings::from_entries([]);
-    let renderer = hololive_shared::template::Renderer::new(db_pool);
+fn minimal_formatter(db_pool: hololive_db::postgres::Pool) -> crate::formatter::Formatter {
+    let strings = hololive_store::messagestrings::MessageStrings::from_entries([]);
+    let renderer = hololive_store::template::Renderer::new(db_pool);
     crate::formatter::Formatter::new("!", renderer, strings, false)
 }
 

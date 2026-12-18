@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
 
 use super::super::ChangesLoop;
 use crate::tests::pipeline::{Pipeline, model_reply};

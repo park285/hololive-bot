@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_shared::postgres::{Config, Endpoint, Options, Pool, PoolOptions, RuntimeParams, Tls};
+use hololive_db::postgres::{Config, Endpoint, Options, Pool, PoolOptions, RuntimeParams, Tls};
 use hololive_shared::secret::Secret;
 use http::header::LOCATION;
 use http::{Method, Request, Response, StatusCode};

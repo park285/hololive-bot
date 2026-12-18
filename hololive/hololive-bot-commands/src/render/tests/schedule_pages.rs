@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::schedulecard;
 
 use super::schedule::{classic, req};
 use super::schedule_shared::stored;
@@ -17,7 +16,10 @@ use crate::render::variant::IndexFn;
     clippy::unnecessary_wraps,
     reason = "matches the ScheduleReply signature"
 )]
-fn oversized(_n: usize, _card: &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError> {
+fn oversized(
+    _n: usize,
+    _card: &hololive_render_schedule::Card,
+) -> Result<Vec<u8>, hololive_render_schedule::RenderError> {
     let mut page = vec![0; SHARED_MAX_BYTES + 1];
     page[..PNG_SIGNATURE.len()].copy_from_slice(PNG_SIGNATURE);
     Ok(page)
@@ -102,7 +104,7 @@ async fn an_invalid_shared_bundle_is_redrawn() {
 
 #[tokio::test]
 async fn a_render_budget_error_is_returned_and_not_cached() {
-    let fake = FakeSchedule::new(|_, _| Err(schedulecard::RenderError::Budget));
+    let fake = FakeSchedule::new(|_, _| Err(hololive_render_schedule::RenderError::Budget));
     let renderer = Rig::new(photos()).schedule(fake.clone(), 4);
     let (member, schedule) = (schedule_member(), card_schedule(1));
     for _ in 0..2 {
@@ -118,8 +120,8 @@ async fn a_render_budget_error_is_returned_and_not_cached() {
 )]
 fn variant_page(
     _n: usize,
-    card: &schedulecard::Card,
-) -> Result<Vec<u8>, schedulecard::RenderError> {
+    card: &hololive_render_schedule::Card,
+) -> Result<Vec<u8>, hololive_render_schedule::RenderError> {
     Ok(png_page(&format!(
         "variant={}",
         card.variant.as_deref().unwrap_or_default()
@@ -127,7 +129,7 @@ fn variant_page(
 }
 
 fn kyoko_pool() -> Vec<&'static str> {
-    schedulecard::variants(KYOKO_CHANNEL)
+    hololive_render_schedule::variants(KYOKO_CHANNEL)
 }
 
 #[tokio::test]
@@ -218,7 +220,7 @@ async fn prewarm_draws_every_design_once_and_survives_a_restart() {
 
 #[tokio::test]
 async fn prewarm_skips_a_render_budget_error() {
-    let fake = FakeSchedule::new(|_, _| Err(schedulecard::RenderError::Budget));
+    let fake = FakeSchedule::new(|_, _| Err(hololive_render_schedule::RenderError::Budget));
     let renderer = Rig::new(photos()).schedule(fake, 8);
     let warmed = renderer
         .prewarm(&schedule_member(), &card_schedule(99))
@@ -231,7 +233,7 @@ async fn prewarm_skips_a_member_whose_photo_fails() {
     let server = PhotoServer::start(always(Reply::Status(503))).await;
     let rig = Rig::shared(server.photos()).await;
     let fake = FakeSchedule::new(extracted_page);
-    let member = hololive_shared::member::Member {
+    let member = hololive_store::member::Member {
         photo: server.url("/schedule-fail=s88-c"),
         ..schedule_member()
     };

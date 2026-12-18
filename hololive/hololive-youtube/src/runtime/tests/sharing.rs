@@ -1,5 +1,5 @@
+use hololive_db::postgres::{Lease, Pool, Querier, Statement};
 use hololive_dbtest::{TestDatabase, refresh_all_live_runtime_state_in};
-use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
 
 use super::review::{
     ORACLE, assert_rows_equal, assert_semantic_equivalence, insert_legacy_format_receipt,

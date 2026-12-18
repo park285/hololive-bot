@@ -11,6 +11,12 @@ name = "hololive_alarm_worker"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-model.workspace = true
+hololive-db.workspace = true
+hololive-store.workspace = true
+hololive-holodex.workspace = true
+hololive-valkey.workspace = true
+hololive-http.workspace = true
 envutil.workspace = true
 healthprobe.workspace = true
 hololive-alarm-youtube.workspace = true
@@ -29,10 +35,11 @@ workercontract.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+hololive-valkey = { workspace = true, features = ["testing"] }
 bytes.workspace = true
 hololive-alarm-youtube = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
-hololive-shared = { workspace = true, features = ["testing"] }
+hololive-shared.workspace = true
 http-body-util.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }
 iris-h3.workspace = true

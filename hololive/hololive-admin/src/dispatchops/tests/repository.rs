@@ -1,5 +1,5 @@
+use hololive_db::postgres::{Lease, Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
 
 use super::super::{
     DeliveryId, Detail, Error, FailureCount, Filter, PAGE_SIZE, Replay, Repository, RequeueRequest,

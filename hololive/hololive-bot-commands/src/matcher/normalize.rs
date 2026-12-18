@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use hololive_shared::member::normalize;
+use hololive_store::member::normalize;
 use regex::Regex;
 
 const SUFFIXES: [&str; 2] = ["짱", "쨩"];

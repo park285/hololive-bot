@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use hololive_shared::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
+use hololive_db::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
 use serde::Serialize;
 use time::OffsetDateTime;
 

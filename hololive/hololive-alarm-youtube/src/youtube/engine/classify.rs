@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use hololive_shared::iris::{Outcome, SendError};
 use hololive_shared::kakaobot;
+use hololive_store::iris::{Outcome, SendError};
 use iris_client::Error as IrisError;
 use thiserror::Error;
 

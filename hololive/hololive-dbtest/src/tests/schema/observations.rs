@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Querier, SqlState, Statement};
+use hololive_db::postgres::{Querier, SqlState, Statement};
 
 use super::{lease, rejected, violates};
 use crate::TestDatabase;

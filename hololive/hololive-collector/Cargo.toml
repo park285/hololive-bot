@@ -11,6 +11,14 @@ name = "hololive_collector"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-collector-core.workspace = true
+hololive-collector-youtubejs.workspace = true
+hololive-collector-providers.workspace = true
+hololive-collector-lease.workspace = true
+hololive-model.workspace = true
+hololive-db.workspace = true
+hololive-holodex.workspace = true
+hololive-http.workspace = true
 healthprobe.workspace = true
 http.workspace = true
 httpdate.workspace = true
@@ -40,6 +48,8 @@ workercontract.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+hololive-collector-lease = { workspace = true, features = ["test-support"] }
+hololive-collector-youtubejs = { workspace = true, features = ["test-support"] }
 flate2.workspace = true
 hololive-dbtest.workspace = true
 rcgen.workspace = true

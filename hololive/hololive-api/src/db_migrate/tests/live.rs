@@ -1,7 +1,7 @@
 use hololive_dbtest::{TestDatabase, cluster_lock};
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{Lease, Pool, Querier, SqlState, Statement};
+use hololive_db::postgres::{Lease, Pool, Querier, SqlState, Statement};
 
 use super::env;
 use crate::db_migrate::bootstrap::{LOGIN_ROLES, SCRAPER_GROUP, apply, credentials};

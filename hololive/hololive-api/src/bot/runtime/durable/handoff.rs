@@ -5,7 +5,7 @@ use std::time::Duration;
 use hololive_bot_durability::durability::{
     HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement, SubmitStatus,
 };
-use hololive_shared::iris::Code;
+use hololive_store::iris::Code;
 use iris_client::{
     ErrorKind, ReplyStatusClass, ReplyStatusSnapshot, classify_reply_status,
     reply_status_room_not_joined,

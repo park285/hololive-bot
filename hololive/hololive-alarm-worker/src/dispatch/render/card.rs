@@ -1,6 +1,6 @@
 use hololive_shared::kakaotext::{ZERO_WIDTH_SPACE, without_brackets};
 use hololive_shared::streampage;
-use hololive_shared::template::{AlarmDispatch, AlarmDispatchGroup};
+use hololive_store::template::{AlarmDispatch, AlarmDispatchGroup};
 use kakaotalk_bot::model::limits::{
     BASIC_CARD_DESCRIPTION_MAX_CHARS, CARD_TITLE_MAX_CHARS, MAX_LIST_CARD_ITEMS,
 };

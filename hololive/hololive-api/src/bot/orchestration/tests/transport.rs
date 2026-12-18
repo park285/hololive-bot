@@ -11,8 +11,8 @@ use hololive_bot_commands::handlers::{
 };
 use hololive_bot_commands::messaging::ErrorKey;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::messagestrings::MessageStrings;
-use hololive_shared::template::{Format, Renderer};
+use hololive_store::messagestrings::MessageStrings;
+use hololive_store::template::{Format, Renderer};
 use iris_client::{
     AUTH_EPOCH_MISMATCH_CODE, Error as IrisError, FileOptions, HttpError,
     ImageOptions as IrisImageOptions, MediaContentType, REPLY_REISSUE_MAX_GENERATIONS,

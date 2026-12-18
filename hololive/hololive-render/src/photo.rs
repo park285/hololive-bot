@@ -78,21 +78,21 @@ impl Photo {
         }
     }
 
-    pub(crate) const fn image(&self) -> &Image {
+    pub const fn image(&self) -> &Image {
         &self.img
     }
 
-    pub(crate) const fn size(&self) -> (i32, i32) {
+    pub const fn size(&self) -> (i32, i32) {
         (self.img.rect.width(), self.img.rect.height())
     }
 
-    pub(crate) fn rgba16(&self, x: i32, y: i32) -> [u32; 4] {
+    pub fn rgba16(&self, x: i32, y: i32) -> [u32; 4] {
         let o = self.img.offset(self.img.rect.x0 + x, self.img.rect.y0 + y);
         let p = &self.img.pixels[o..o + 4];
         [p[0], p[1], p[2], p[3]].map(|v| u32::from(v) * 0x101)
     }
 
-    pub(crate) const fn usable(&self) -> bool {
+    pub const fn usable(&self) -> bool {
         !self.img.rect.is_empty()
     }
 }

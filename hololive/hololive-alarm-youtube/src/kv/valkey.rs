@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use hololive_shared::valkey::{Queue, Valkey};
+use hololive_valkey::{Queue, Valkey};
 
 use super::{Hashes, Kv, KvError};
 

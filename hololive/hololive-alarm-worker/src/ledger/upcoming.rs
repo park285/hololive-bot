@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
-use hololive_shared::contracts::alarm::AlarmKind;
-use hololive_shared::postgres::{Json, Querier, Row, Statement};
+use hololive_db::postgres::{Json, Querier, Row, Statement};
+use hololive_model::contracts::alarm::AlarmKind;
 use hololive_shared::rfc3339::Timestamp;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

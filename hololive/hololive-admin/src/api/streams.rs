@@ -1,5 +1,5 @@
-use hololive_shared::holodex::{Org, Provider, SUPPORTED_ORG_PARAMS, Stream};
-use hololive_shared::httpserver::{self, Reply};
+use hololive_holodex::{Org, Provider, SUPPORTED_ORG_PARAMS, Stream};
+use hololive_http::httpserver::{self, Reply};
 use http::StatusCode;
 use serde::Serialize;
 

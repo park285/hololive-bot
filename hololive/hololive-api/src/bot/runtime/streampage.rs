@@ -18,7 +18,7 @@ use hololive_bot_commands::handlers::{
 };
 use hololive_bot_commands::livequery::{self, Scope};
 use hololive_bot_commands::matcher;
-use hololive_shared::httpserver::{Extra, Reply, Route};
+use hololive_http::httpserver::{Extra, Reply, Route};
 use hololive_shared::streampage;
 use http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, HeaderValue, REFERRER_POLICY,

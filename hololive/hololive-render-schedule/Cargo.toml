@@ -1,0 +1,28 @@
+[package]
+name = "hololive-render-schedule"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cache.workspace = true
+hololive-render.workspace = true
+icu_normalizer.workspace = true
+png.workspace = true
+thiserror.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+hololive-render = { workspace = true, features = ["test-support"] }
+hololive-render-calendar.workspace = true
+image-webp.workspace = true
+libjpeg-turbo-rs.workspace = true
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "render"
+harness = false

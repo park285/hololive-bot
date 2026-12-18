@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
-use hololive_shared::messagestrings;
+use hololive_store::messagestrings;
 use regex::Regex;
 use time::{Duration, OffsetDateTime};
 

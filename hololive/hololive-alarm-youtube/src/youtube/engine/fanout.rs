@@ -2,10 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-use hololive_shared::contracts::alarm::AlarmKind;
-use hololive_shared::contracts::youtube::Video;
-use hololive_shared::kakaoroom::RoomLister;
+use hololive_model::contracts::alarm::AlarmKind;
+use hololive_model::contracts::youtube::Video;
 use hololive_shared::mekparkhost;
+use hololive_store::kakaoroom::RoomLister;
 use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;

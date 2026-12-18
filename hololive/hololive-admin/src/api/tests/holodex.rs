@@ -2,7 +2,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use hololive_shared::holodex::{self, Provider};
+use hololive_holodex::Provider;
 use hololive_shared::secret::Secret;
 use http::{Request, Response, StatusCode};
 use http_body_util::Full;
@@ -94,10 +94,10 @@ pub async fn provider(upstream: Upstream) -> Arc<Provider> {
         TlsAcceptor::from(Arc::new(server)),
         upstream,
     ));
-    let defaults = holodex::Config::default();
-    let config = holodex::Config {
+    let defaults = hololive_holodex::Config::default();
+    let config = hololive_holodex::Config {
         base_url: format!("https://localhost:{port}/api/v2"),
-        distributed: holodex::DistributedRateLimit {
+        distributed: hololive_holodex::DistributedRateLimit {
             enabled: false,
             ..defaults.distributed.clone()
         },
@@ -110,7 +110,7 @@ pub async fn provider(upstream: Upstream) -> Arc<Provider> {
     .expect("TLS protocol versions")
     .with_root_certificates(roots)
     .with_no_client_auth();
-    let client =
-        holodex::Client::new(config, &Secret::new("test-key"), tls, None).expect("holodex");
+    let client = hololive_holodex::Client::new(config, &Secret::new("test-key"), tls, None)
+        .expect("holodex");
     Arc::new(Provider::new(Arc::new(client), 2))
 }

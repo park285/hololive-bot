@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use hololive_alarm_youtube::handoff::{Claims, Due, Ledger, LedgerError, Settlement};
 use hololive_alarm_youtube::kv::{Kv, KvError};
-use hololive_shared::iris::Decision;
+use hololive_store::iris::Decision;
 use tokio::task::JoinError;
 
 use super::{Error, HandoffClaim, Store, StoredError};

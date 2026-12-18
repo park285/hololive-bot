@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_shared::member::{CalendarEntry, Member};
+use hololive_store::member::{CalendarEntry, Member};
 use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime};
 use tokio_util::sync::CancellationToken;

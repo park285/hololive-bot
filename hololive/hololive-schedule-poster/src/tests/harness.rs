@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use hololive_shared::member::{Aliases, Member};
+use hololive_store::member::{Aliases, Member};
 use serde::Deserialize;
 use time::{Date, Month};
 

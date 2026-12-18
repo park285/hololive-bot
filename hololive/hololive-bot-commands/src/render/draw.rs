@@ -1,11 +1,9 @@
 mod executor;
 
+use hololive_shared::panicguard;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-
-use hololive_render::{calendar, schedulecard};
-use hololive_shared::panicguard;
 use tokio::sync::watch;
 
 pub use executor::RenderExecutor;
@@ -14,21 +12,33 @@ pub use executor::RenderExecutor;
 mod tests;
 
 pub trait CalendarDraw: Send + Sync + 'static {
-    fn draw(&self, page: &calendar::Page) -> Result<Vec<u8>, calendar::RenderError>;
+    fn draw(
+        &self,
+        page: &hololive_render_calendar::Page,
+    ) -> Result<Vec<u8>, hololive_render_calendar::RenderError>;
 }
 
-impl CalendarDraw for calendar::Renderer {
-    fn draw(&self, page: &calendar::Page) -> Result<Vec<u8>, calendar::RenderError> {
+impl CalendarDraw for hololive_render_calendar::Renderer {
+    fn draw(
+        &self,
+        page: &hololive_render_calendar::Page,
+    ) -> Result<Vec<u8>, hololive_render_calendar::RenderError> {
         self.render(page)
     }
 }
 
 pub trait ScheduleDraw: Send + Sync + 'static {
-    fn draw(&self, card: &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError>;
+    fn draw(
+        &self,
+        card: &hololive_render_schedule::Card,
+    ) -> Result<Vec<u8>, hololive_render_schedule::RenderError>;
 }
 
-impl ScheduleDraw for schedulecard::Renderer {
-    fn draw(&self, card: &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError> {
+impl ScheduleDraw for hololive_render_schedule::Renderer {
+    fn draw(
+        &self,
+        card: &hololive_render_schedule::Card,
+    ) -> Result<Vec<u8>, hololive_render_schedule::RenderError> {
         self.render(card)
     }
 }

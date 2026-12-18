@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{self, Pool, Querier, Statement};
+use hololive_db::postgres::{self, Pool, Querier, Statement};
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;

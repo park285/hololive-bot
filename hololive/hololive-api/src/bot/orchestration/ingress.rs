@@ -3,8 +3,8 @@ use std::future::Future;
 use hololive_api_shared::acl;
 use hololive_bot_commands::command::{Command, Context as CommandContext};
 use hololive_bot_commands::messaging::Adapter;
-use hololive_shared::kakaoroom::{Catalog, RoomLister};
 use hololive_shared::privacylog;
+use hololive_store::kakaoroom::{Catalog, RoomLister};
 use iris_client::webhook::{MESSAGE_TYPE_TEXT, Message};
 
 use crate::bot::official;

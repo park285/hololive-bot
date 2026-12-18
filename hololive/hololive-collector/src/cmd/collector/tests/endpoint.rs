@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_db::postgres::{Config, Direct, Endpoint, Querier, RuntimeParams, Tls};
 use hololive_dbtest::{TestDatabase, cluster_lock};
-use hololive_shared::postgres::{Config, Direct, Endpoint, Querier, RuntimeParams, Tls};
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::PostgresSettings;
 

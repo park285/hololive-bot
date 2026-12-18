@@ -1,7 +1,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use hololive_api_shared::scheduleposter::{Image, ImageType, Store, ThumbnailCandidate};
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
 use http::Method;
 use iris_client::RoomSummary;
 use serde_json::json;

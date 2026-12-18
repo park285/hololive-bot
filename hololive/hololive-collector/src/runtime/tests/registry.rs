@@ -2,8 +2,9 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::collecterr::CollectError;
-use crate::collection::{CollectResult, JobKind, JobRunner, RunInput};
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collection::{CollectResult, JobKind, JobRunner, RunInput};
+
 use crate::runtime::{
     Collector, ExecutionProfile, ProfileError, ProfileInput, Registered, Registry, RegistryError,
 };

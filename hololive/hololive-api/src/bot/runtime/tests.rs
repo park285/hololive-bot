@@ -13,8 +13,8 @@ use hololive_bot_durability::durability::{
     CommandExecutionStatus, HandoffStatus, InboxMessage, ReplyOutboxEntry, ReplyOutboxRepository,
     ReplyPolicy, Store, SubmitStatus, WebhookNonceStore, message_identity,
 };
+use hololive_http::httpserver::{Extra, Router, RuntimeRoutes, Trust};
 use hololive_shared::health::Health;
-use hololive_shared::httpserver::{Extra, Router, RuntimeRoutes, Trust};
 use hololive_shared::metrics::Families;
 use hololive_shared::secret::Secret;
 use http::header::{CONTENT_TYPE, LOCATION, REFERER, USER_AGENT, VARY};
@@ -252,7 +252,7 @@ fn build_state(
 fn runtime_with_extra(extra: Extra) -> Router {
     Router::runtime(
         Arc::new(Health::new("test")),
-        hololive_shared::exposition::Sources::default().metrics(),
+        hololive_http::exposition::Sources::default().metrics(),
         RuntimeRoutes {
             api_key: Secret::new("api-secret"),
             extra: Some(extra),

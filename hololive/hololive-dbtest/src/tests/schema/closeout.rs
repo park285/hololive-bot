@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Error, IsolationLevel, Lease, Querier, Statement, TxOptions};
+use hololive_db::postgres::{Error, IsolationLevel, Lease, Querier, Statement, TxOptions};
 use tokio_postgres::types::ToSql;
 
 use super::lease;

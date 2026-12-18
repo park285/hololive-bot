@@ -1,9 +1,8 @@
 use std::collections::HashSet;
 
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, Envelope, FailureClass};
-
-use crate::collecterr::CollectError;
-use crate::collection::{CollectResult, JobMembership, RunInput};
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collection::{CollectResult, JobMembership, RunInput};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, Envelope, FailureClass};
 
 pub fn validate_result(input: &RunInput, result: &CollectResult) -> Result<(), CollectError> {
     let mut seen = HashSet::new();

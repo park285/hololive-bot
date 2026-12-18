@@ -1,7 +1,11 @@
 use std::time::{Duration, Instant, SystemTime};
 
+use hololive_db::postgres::{self, Lease, Pool, Querier, Statement, Tx};
 use hololive_dbtest::{TestDatabase, refresh_all_live_runtime_state};
-use hololive_shared::postgres::{self, Lease, Pool, Querier, Statement, Tx};
+use hololive_youtube_projection::{
+    Builder, Error, MAX_TARGET_COUNT, PolicyBuilder, Projection, Refreshed, Refresher,
+    default_policy_schedules,
+};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -9,10 +13,6 @@ use super::super::roster::Roster;
 use super::diagnostics::seed_lifecycle_receipts;
 use super::livecheck::ROSTER;
 use super::support::{database, deadline, exec};
-use crate::targetprojection::{
-    Builder, Error, MAX_TARGET_COUNT, PolicyBuilder, Projection, Refreshed, Refresher,
-    default_policy_schedules,
-};
 
 const GUARD_POPULATION: &str = "DELETE FROM alarms;
     UPDATE members SET status='graduated',is_graduated=true;

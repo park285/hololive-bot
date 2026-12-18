@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
+use hololive_model::contracts::youtube::OutboxKind;
 
 use super::apply::RETRY_LIMIT;
 use super::{

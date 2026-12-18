@@ -6,9 +6,8 @@ use std::time::Duration;
 
 use hololive_alarm_youtube::kv::memory::MemoryKv;
 use hololive_alarm_youtube::kv::{Hashes, Kv, KvError};
+use hololive_db::postgres::{Pool, Querier, Row, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::holodex;
-use hololive_shared::postgres::{Pool, Querier, Row, Statement, ToSql};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
@@ -283,11 +282,11 @@ impl LiveSource for FakeHolodex {
     fn live_status(
         &self,
         channels: &[String],
-    ) -> impl Future<Output = Result<Vec<Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<Stream>, hololive_holodex::Error>> + Send {
         guard(&self.calls).push(channels.to_vec());
         let delay = *guard(&self.delay);
         let outcome = if self.failing.load(Ordering::SeqCst) {
-            Err(holodex::Error::CircuitOpen)
+            Err(hololive_holodex::Error::CircuitOpen)
         } else {
             Ok(guard(&self.streams).clone())
         };
@@ -302,7 +301,7 @@ impl<T: LiveSource> LiveSource for Arc<T> {
     fn live_status(
         &self,
         channels: &[String],
-    ) -> impl Future<Output = Result<Vec<Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<Stream>, hololive_holodex::Error>> + Send {
         T::live_status(self, channels)
     }
 }

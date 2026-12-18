@@ -1,7 +1,7 @@
 use hololive_api_shared::scheduleposter::{ChangeKind, PublishedSchedule, RowStatus, Slot};
 use hololive_render::Photo;
-use hololive_render::schedulecard::{Card, Item, Status};
-use hololive_shared::member::Member;
+use hololive_render_schedule::{Card, Item, Status};
+use hololive_store::member::Member;
 use time::Duration;
 
 const fn status(row: RowStatus) -> Status {

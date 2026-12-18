@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
 use thiserror::Error;
 
 use super::{Delivery, Store, StoreError, column, millis, sorted_unique, truncated};

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
 
 use super::{ApplyError, ApplyOutcome, ApplyResult, Store, StoreError, column, millis};
 use crate::youtube::fence::{self, FenceMiss, Observation};
@@ -103,7 +103,7 @@ impl HandoffClaim {
         extra: Option<&Reschedule>,
     ) -> Result<RequestFence, StoreError> {
         let base = [
-            &self.base_id as &(dyn hololive_shared::postgres::ToSql + Sync),
+            &self.base_id as &(dyn hololive_db::postgres::ToSql + Sync),
             &self.check_token,
             &self.iris_request_id,
             &self.generation,
@@ -116,7 +116,7 @@ impl HandoffClaim {
             Some(more) => {
                 let mut params = base.to_vec();
                 params.extend([
-                    &more.ids as &(dyn hololive_shared::postgres::ToSql + Sync),
+                    &more.ids as &(dyn hololive_db::postgres::ToSql + Sync),
                     &more.versions,
                     &more.step,
                     &more.horizon,

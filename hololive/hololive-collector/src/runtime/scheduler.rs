@@ -11,7 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collection::JobKind;
+use hololive_collector_lease::{CandidatePage, CandidateRequest, JobSpec};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
@@ -21,28 +24,29 @@ use self::polls::Polls;
 use self::queue::Queue;
 use self::streaks::Streaks;
 use super::{Enqueue, Executor, FatalPhase};
-use crate::collecterr::CollectError;
-use crate::collection::JobKind;
-use crate::joblease::{self, CandidatePage, CandidateRequest, JobSpec};
 
 pub trait CandidateSource: Send + Sync + 'static {
-    fn current_generation(&self) -> impl Future<Output = Result<i64, joblease::Error>> + Send;
+    fn current_generation(
+        &self,
+    ) -> impl Future<Output = Result<i64, hololive_collector_lease::Error>> + Send;
 
     fn candidates(
         &self,
         request: &CandidateRequest<'_>,
-    ) -> impl Future<Output = Result<CandidatePage, joblease::Error>> + Send;
+    ) -> impl Future<Output = Result<CandidatePage, hololive_collector_lease::Error>> + Send;
 }
 
-impl CandidateSource for joblease::Repository {
-    fn current_generation(&self) -> impl Future<Output = Result<i64, joblease::Error>> + Send {
+impl CandidateSource for hololive_collector_lease::Repository {
+    fn current_generation(
+        &self,
+    ) -> impl Future<Output = Result<i64, hololive_collector_lease::Error>> + Send {
         self.current_projection_generation()
     }
 
     fn candidates(
         &self,
         request: &CandidateRequest<'_>,
-    ) -> impl Future<Output = Result<CandidatePage, joblease::Error>> + Send {
+    ) -> impl Future<Output = Result<CandidatePage, hololive_collector_lease::Error>> + Send {
         self.candidates_for_projection(request)
     }
 }
@@ -149,7 +153,7 @@ struct Discovery {
     truncated: bool,
 }
 
-pub struct Scheduler<S = joblease::Repository> {
+pub struct Scheduler<S = hololive_collector_lease::Repository> {
     executor: Arc<Executor>,
     source: S,
     config: SchedulerConfig,

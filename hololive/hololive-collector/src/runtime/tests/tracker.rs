@@ -1,4 +1,4 @@
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, Status};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, Status};
 
 use crate::runtime::{HandoffState, MAX_HANDOFF_CANDIDATES, Tracker};
 

@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Error, Pool, Querier, SqlState, Statement};
+use hololive_db::postgres::{Error, Pool, Querier, SqlState, Statement};
 
 use super::{lease, rejected};
 use crate::TestDatabase;

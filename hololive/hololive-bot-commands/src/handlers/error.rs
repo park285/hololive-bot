@@ -1,5 +1,5 @@
 use hololive_api_shared::{alarmhttp, scheduleposter};
-use hololive_shared::member;
+use hololive_store::member;
 
 use crate::command::CommandType;
 use crate::formatter::HelpError;

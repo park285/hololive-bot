@@ -5,8 +5,8 @@ mod streaks;
 
 use std::time::Duration;
 
-use crate::collection::JobKind;
-use crate::joblease::JobSpec;
+use hololive_collector_core::collection::JobKind;
+use hololive_collector_lease::JobSpec;
 
 fn spec(index: usize) -> JobSpec {
     JobSpec::new(

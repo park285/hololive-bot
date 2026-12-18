@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
 use hololive_api_shared::alarmhttp;
-use hololive_shared::contracts::alarm::normalize_room_name;
-use hololive_shared::httpserver::Reply;
+use hololive_http::httpserver::Reply;
+use hololive_model::contracts::alarm::normalize_room_name;
 use hololive_shared::privacylog;
 use serde::{Deserialize, Serialize};
 

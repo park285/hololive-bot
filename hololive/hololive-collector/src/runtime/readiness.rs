@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_shared::httpserver::Reply;
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_youtubejs::{Helper, PROTOCOL_VERSION};
+use hololive_http::httpserver::Reply;
 use http::StatusCode;
 use http::header::{CONTENT_TYPE, HeaderValue};
 use serde::Serialize;
@@ -18,8 +20,6 @@ use super::{
     CandidateSource, HandoffRow, HandoffState, Scheduler, SchedulerSnapshot, SchedulerState,
     Snapshot, Tracker,
 };
-use crate::collecterr::CollectError;
-use crate::youtubejs::{Helper, PROTOCOL_VERSION};
 
 pub const RUNTIME_NAME: &str = "collector";
 pub const PENDING_QUEUE_CAP: usize = 10_000;

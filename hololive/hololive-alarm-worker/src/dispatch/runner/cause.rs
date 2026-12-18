@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use thiserror::Error;
 
-use hololive_shared::iris::{Outcome, SendError};
-use hololive_shared::postgres;
+use hololive_db::postgres;
+use hololive_store::iris::{Outcome, SendError};
 use workercontract::AttemptOutcome;
 
 use crate::dispatch::render;

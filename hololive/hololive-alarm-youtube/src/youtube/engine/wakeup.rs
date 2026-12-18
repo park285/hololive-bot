@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::valkey::YOUTUBE_DELIVERY;
+use hololive_valkey::YOUTUBE_DELIVERY;
 use tokio_util::sync::CancellationToken;
 
 use super::metrics::{Metrics, WakeupResult};

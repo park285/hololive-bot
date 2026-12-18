@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_holodex::{Config, MAX_RETRY_ATTEMPTS};
 use hololive_shared::failure::Failure;
-use hololive_shared::holodex::{Config, MAX_RETRY_ATTEMPTS};
 use hololive_shared::runtimepolicy;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::Strict;

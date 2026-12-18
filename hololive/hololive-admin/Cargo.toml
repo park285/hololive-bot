@@ -11,6 +11,12 @@ name = "hololive_admin"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-model.workspace = true
+hololive-db.workspace = true
+hololive-store.workspace = true
+hololive-holodex.workspace = true
+hololive-valkey.workspace = true
+hololive-http.workspace = true
 base64.workspace = true
 bytes.workspace = true
 envutil.workspace = true
@@ -31,6 +37,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+hololive-valkey = { workspace = true, features = ["testing"] }
 hololive-api-shared = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
 http-body-util.workspace = true

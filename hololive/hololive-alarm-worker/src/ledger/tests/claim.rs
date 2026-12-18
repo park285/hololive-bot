@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use hololive_shared::postgres::{Querier, Statement, Tx};
+use hololive_db::postgres::{Querier, Statement, Tx};
 
 use super::support::{Fixture, LEASE, broadcast, delivery, simple};
 use crate::ledger::Status;

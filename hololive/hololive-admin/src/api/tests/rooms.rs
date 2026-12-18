@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
 use http::Method;
 use iris_client::RoomSummary;
 use serde_json::json;

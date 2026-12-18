@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use hololive_api_shared::scheduleposter::{
     CollectedRawStream, MAX_ROWS, Row, RowStatus, start_gap_between,
 };
-use hololive_shared::member::Roster;
+use hololive_store::member::Roster;
 use time::macros::offset;
 use time::{Duration, OffsetDateTime};
 
@@ -199,7 +199,7 @@ fn topic_in_title<'a>(topic_id: &str, title: &'a str) -> Option<&'a str> {
     })
 }
 
-fn member_source_name(member: &hololive_shared::member::Member) -> String {
+fn member_source_name(member: &hololive_store::member::Member) -> String {
     let raw = if member.name_ja.is_empty() {
         member.name.as_str()
     } else {
@@ -393,7 +393,7 @@ fn suppress_blank_video_duplicates(streams: Vec<CollectedRawStream>) -> Vec<Coll
 
 fn classify_host(
     host_channel_id: String,
-    host_member: Option<&hololive_shared::member::Member>,
+    host_member: Option<&hololive_store::member::Member>,
 ) -> HostKind {
     if host_channel_id.is_empty() {
         HostKind::Unknown {

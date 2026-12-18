@@ -2,11 +2,11 @@ use std::collections::HashSet;
 use std::fmt;
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_shared::contracts::alarm::GradeRegion;
-use hololive_shared::contracts::eventgrade::{
+use hololive_db::postgres::{self, Pool, Querier, Row, Statement, Tx};
+use hololive_model::contracts::alarm::GradeRegion;
+use hololive_model::contracts::eventgrade::{
     self as contract, Binding, CatalogObservation, Chapter, CutoffObservation,
 };
-use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Tx};
 
 use super::observation::{self, Border, Rejected};
 use thiserror::Error;

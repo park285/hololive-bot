@@ -1,17 +1,17 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_shared::postgres::{Interval, Pool, Querier, Statement};
+use hololive_db::postgres::{Interval, Pool, Querier, Statement};
+use hololive_youtube_observation::TIME_FINALIZATION_FIRST_ATTEMPT_DELAY;
+use hololive_youtube_projection::{
+    InputReader, PolicyBuilder, Refreshed, Refresher, default_policy_schedules,
+};
 
 use super::super::collection::CollectionMetrics;
 use super::super::roster::Roster;
 use super::super::store::{Postgres, Project, Projector, Store};
 use super::exposition::{exposition, sample};
 use super::support::{config, database, deadline, exec};
-use crate::sourceobservation::TIME_FINALIZATION_FIRST_ATTEMPT_DELAY;
-use crate::targetprojection::{
-    InputReader, PolicyBuilder, Refreshed, Refresher, default_policy_schedules,
-};
 
 type Videos = BTreeMap<String, Option<SystemTime>>;
 

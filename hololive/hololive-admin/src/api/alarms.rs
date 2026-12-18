@@ -1,9 +1,9 @@
 use hololive_api_shared::alarmhttp;
-use hololive_shared::contracts::alarm::subscription::{
+use hololive_http::httpserver::Reply;
+use hololive_model::contracts::alarm::subscription::{
     Entry, EntryCursor, EntryPageRequest, MAX_CHANNEL_ID_LENGTH, RoomSubscription, Unsubscribe,
 };
-use hololive_shared::contracts::alarm::{AlarmKind, MAX_ROOM_ID_LENGTH};
-use hololive_shared::httpserver::Reply;
+use hololive_model::contracts::alarm::{AlarmKind, MAX_ROOM_ID_LENGTH};
 use hololive_shared::{mekparkhost, privacylog};
 use serde::{Deserialize, Serialize};
 

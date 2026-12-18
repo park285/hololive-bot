@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use hololive_shared::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
+use hololive_model::youtube::contentid::LogicalKey;
 
 use super::{StoreError, column, parsed};
 use crate::youtube::LedgerStatus;
 use crate::youtube::resolver::LedgerEvidence;
-use hololive_shared::youtube::contentid::LogicalKey;
 
 const LEDGER_ROWS: Statement =
     Statement::asset(include_str!("../queries/transition_ledger_rows.sql"));

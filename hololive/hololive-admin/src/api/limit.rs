@@ -2,10 +2,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use hololive_shared::holodex::Limiter;
-use hololive_shared::httpserver::Reply;
+use hololive_holodex::Limiter;
+use hololive_http::httpserver::Reply;
 use hololive_shared::metrics::{Families, Metric};
-use hololive_shared::valkey::{self, SlidingWindow, Valkey};
+use hololive_valkey::{SlidingWindow, Valkey};
 use http::{HeaderValue, StatusCode};
 
 use super::reply;
@@ -38,7 +38,7 @@ pub struct RateLimit {
 }
 
 impl RateLimit {
-    pub fn sliding(valkey: &Valkey) -> Result<Self, valkey::Error> {
+    pub fn sliding(valkey: &Valkey) -> Result<Self, hololive_valkey::Error> {
         Ok(Self::new(Arc::new(SlidingWindow::new(valkey, PREFIX)?)))
     }
 

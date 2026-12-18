@@ -6,7 +6,7 @@ use base64::engine::{GeneralPurpose, GeneralPurposeConfig};
 use hololive_api_shared::scheduleposter::{
     self, Korean, MAX_CHANGE_ITEMS, MAX_ROWS, ManualUpload, SlotEdit, SlotKey, Store,
 };
-use hololive_shared::httpserver::Reply;
+use hololive_http::httpserver::Reply;
 use hololive_shared::rfc3339::Timestamp;
 use http::StatusCode;
 use regex::Regex;

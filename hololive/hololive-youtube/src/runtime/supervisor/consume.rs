@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
-use hololive_shared::contracts::sourceobservation::Status;
+use hololive_model::contracts::sourceobservation::Status;
 use hololive_shared::failure::render;
 use hololive_shared::panicguard::guard;
+use hololive_youtube_observation::{
+    ClaimWork, DeadLetterInput, ReleaseInput, RetryInput, bounded_error_detail,
+};
 use tokio::time::Instant;
 use workercontract::AttemptOutcome;
 
@@ -10,9 +13,6 @@ use super::super::error::{Error, Fault, Wrap, claim_lost, retryable, timed_out};
 use super::super::metrics::{Consume, Operation};
 use super::super::store::Store;
 use super::Supervisor;
-use crate::sourceobservation::{
-    ClaimWork, DeadLetterInput, ReleaseInput, RetryInput, bounded_error_detail,
-};
 
 const CONSUME_ACTION: &str = "consume community observation";
 pub(super) const WORKER_TASK: &str = "youtube-consumer-worker";

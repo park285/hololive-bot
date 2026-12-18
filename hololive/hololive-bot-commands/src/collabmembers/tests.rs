@@ -1,7 +1,7 @@
 use std::time::Duration;
 
+use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::Querier;
 
 use super::*;
 

@@ -2,31 +2,31 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hololive_shared::contracts::sourceobservation::Status;
+use hololive_db::postgres::{self, Pool, Querier, Statement};
+use hololive_model::contracts::sourceobservation::Status;
 use hololive_shared::failure::render;
-use hololive_shared::postgres::{self, Pool, Querier, Statement};
+use hololive_youtube_observation::DeadLetterInput;
 
 use super::super::error::{Fault, retryable, transient_sql_state};
 use super::super::metrics::QueueObservation;
 use super::fake::{Fake, FakeProjector, Recorder, fatal, harness, on, refreshed, work};
 use super::support::database;
-use crate::sourceobservation::{self, DeadLetterInput};
 
-fn source(error: sourceobservation::Error) -> Fault {
+fn source(error: hololive_youtube_observation::Error) -> Fault {
     Fault::Source {
         action: "consume observation",
         source: error,
     }
 }
 
-fn query(error: postgres::Error) -> sourceobservation::Error {
-    sourceobservation::Error::Query {
+fn query(error: postgres::Error) -> hololive_youtube_observation::Error {
+    hololive_youtube_observation::Error::Query {
         action: "finalize",
         source: error,
     }
 }
 
-fn broken_pipe() -> sourceobservation::Error {
+fn broken_pipe() -> hololive_youtube_observation::Error {
     query(postgres::Error::Dial(io::Error::from(
         io::ErrorKind::BrokenPipe,
     )))
@@ -34,12 +34,12 @@ fn broken_pipe() -> sourceobservation::Error {
 
 #[test]
 fn constructed_failures_are_classified_like_go() {
-    let nested_retention = sourceobservation::Error::Retention {
+    let nested_retention = hololive_youtube_observation::Error::Retention {
         table: "source_observations",
         partial: Box::default(),
         source: Box::new(query(postgres::Error::DeadlineExceeded)),
     };
-    let conflict = sourceobservation::Error::LiveSessionConflict {
+    let conflict = hololive_youtube_observation::Error::LiveSessionConflict {
         video_id: "vid".to_owned(),
         operation: "update live session",
     };
@@ -66,7 +66,7 @@ fn constructed_failures_are_classified_like_go() {
         ),
         (
             "claim lost",
-            source(sourceobservation::Error::ClaimLost),
+            source(hololive_youtube_observation::Error::ClaimLost),
             false,
         ),
         (
@@ -160,7 +160,7 @@ async fn database_failures_from_the_runtime_role_are_classified_by_sql_state() {
 }
 
 fn dead_letter_fake(
-    consume: fn() -> sourceobservation::Error,
+    consume: fn() -> hololive_youtube_observation::Error,
     letters: &Recorder<DeadLetterInput>,
     retries: &Arc<AtomicUsize>,
 ) -> Fake {
@@ -232,7 +232,9 @@ async fn dead_letter_detail_is_bounded_on_a_character_boundary() {
 async fn dead_letter_claim_lost_does_not_degrade() {
     let fake = Fake {
         consume: on(|_| std::future::ready(Err(fatal("unexpected canonical write failure")))),
-        dead_letter: on(|_| std::future::ready(Err(sourceobservation::Error::ClaimLost))),
+        dead_letter: on(|_| {
+            std::future::ready(Err(hololive_youtube_observation::Error::ClaimLost))
+        }),
         ..Fake::default()
     };
     let harness = harness(fake);

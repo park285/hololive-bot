@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::Status;
+use hololive_model::contracts::sourceobservation::Status;
 use http::StatusCode;
 use tokio::time::Instant;
 

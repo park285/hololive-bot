@@ -1,7 +1,7 @@
-use hololive_shared::messagestrings::{
+use hololive_db::postgres::Pool;
+use hololive_store::messagestrings::{
     self, MISC_ALARM_NO_STREAM, MISC_ALARM_NO_TITLE, MISC_VTUBER_FALLBACK, MessageStrings,
 };
-use hololive_shared::postgres::Pool;
 
 use super::Error;
 

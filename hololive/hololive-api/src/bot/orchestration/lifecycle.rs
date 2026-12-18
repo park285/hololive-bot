@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use hololive_shared::valkey::{Error as ValkeyError, Valkey};
+use hololive_valkey::{Error as ValkeyError, Valkey};
 use iris_client::{Client, Error as IrisError};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;

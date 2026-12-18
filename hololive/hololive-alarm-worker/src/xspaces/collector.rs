@@ -13,7 +13,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use hololive_shared::rfc3339::Timestamp;
-use hololive_shared::xspaces::{Cookies, ErrorCode};
+use hololive_store::xspaces::{Cookies, ErrorCode};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};

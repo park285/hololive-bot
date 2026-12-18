@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::future::{self, Future};
 
-use hololive_shared::holodex::{self, Operation, StreamsError};
-use hololive_shared::member::Member;
-use hololive_shared::postgres::Error as PgError;
+use hololive_db::postgres::Error as PgError;
+use hololive_holodex::{Operation, StreamsError};
 use hololive_shared::rfc3339::Timestamp;
+use hololive_store::member::Member;
 use time::Duration;
 
 use super::{FakeReply, cmd, test_formatter, test_now};
@@ -18,14 +18,14 @@ use crate::messaging::ErrorKey;
 
 #[derive(Clone)]
 struct FakeStreams {
-    upcoming: Result<Vec<holodex::Stream>, bool>,
+    upcoming: Result<Vec<hololive_holodex::Stream>, bool>,
 }
 
 impl StreamProvider for FakeStreams {
     fn upcoming_streams(
         &self,
         _hours: u32,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, StreamsError>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, StreamsError>> + Send {
         let out = match &self.upcoming {
             Ok(items) => Ok(items.clone()),
             Err(_) => Err(StreamsError::Failed {
@@ -42,7 +42,8 @@ impl StreamProvider for FakeStreams {
         _channel_id: &str,
         _hours: u32,
         _include_live: bool,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send
+    {
         future::ready(Ok(Vec::new()))
     }
 }
@@ -68,8 +69,13 @@ impl CollabMembersReader for FakeCollabs {
     }
 }
 
-fn stream(id: &str, channel_id: &str, channel_name: &str, offset_hours: i64) -> holodex::Stream {
-    holodex::Stream {
+fn stream(
+    id: &str,
+    channel_id: &str,
+    channel_name: &str,
+    offset_hours: i64,
+) -> hololive_holodex::Stream {
+    hololive_holodex::Stream {
         id: id.to_owned(),
         title: format!("Title {id}"),
         channel_id: channel_id.to_owned(),
@@ -82,11 +88,11 @@ fn stream(id: &str, channel_id: &str, channel_name: &str, offset_hours: i64) -> 
         link: String::new(),
         topic_id: None,
         viewer_count: None,
-        channel: Some(holodex::Channel {
+        channel: Some(hololive_holodex::Channel {
             id: channel_id.to_owned(),
             name: channel_name.to_owned(),
             org: Some("Hololive".to_owned()),
-            ..holodex::Channel::default()
+            ..hololive_holodex::Channel::default()
         }),
     }
 }

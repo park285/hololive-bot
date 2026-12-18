@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_db::postgres::{Pool, Querier, Statement};
+use hololive_youtube_observation::ClaimWork;
 
 use super::super::claim_options;
 use super::super::store::{Postgres, Store};
 use super::fake::{Fake, Harness, Recorder, fatal, harness_with, on, retryable};
 use super::support::{config, database, deadline, queue_row, seed_recovery_queue};
-use crate::sourceobservation::{self, ClaimWork};
 
 const EXPIRE_LEASE: Statement = Statement::asset(
     "UPDATE source_observation_queue SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE observation_id=$1",
@@ -19,7 +19,7 @@ enum Recording {
 }
 
 impl Recording {
-    fn cause(self) -> sourceobservation::Error {
+    fn cause(self) -> hololive_youtube_observation::Error {
         match self {
             Self::Retry => retryable(),
             Self::DeadLetter => fatal("invalid observation"),
@@ -38,7 +38,7 @@ fn recovering(store: &Arc<Postgres>, recording: Recording, attempts: &Recorder<i
                 Ok(batch.claims)
             }
         }),
-        consume: on(move |claim: sourceobservation::Claim| {
+        consume: on(move |claim: hololive_youtube_observation::Claim| {
             let store = Arc::clone(&consumer);
             attempts.push(claim.observation_id);
             let first = attempts.take().len() == 1;

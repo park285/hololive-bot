@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
 
 use super::{Store, StoreError, column, millis, sorted_unique};
 use crate::youtube::{DeliveryStatus, OutboxStatus};

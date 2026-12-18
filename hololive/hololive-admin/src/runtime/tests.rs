@@ -7,12 +7,11 @@ use hololive_api_shared::acl::Acl;
 use hololive_api_shared::alarmhttp::InternalH3Options;
 use hololive_api_shared::officialidentity::Directory;
 use hololive_api_shared::scheduleposter::ChangeTarget;
-use hololive_shared::exposition::Sources;
+use hololive_http::exposition::Sources;
 use hololive_shared::health::Health;
-use hololive_shared::holodex;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::{NotificationSettings, PostgresSettings, ServerSettings};
-use hololive_shared::valkey::Valkey;
+use hololive_valkey::Valkey;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, KeyUsagePurpose};
 use tokio::sync::{Notify, watch};
 
@@ -99,8 +98,8 @@ async fn x_spaces_empty_and_schedule_poster_disabled_short_circuit_without_adc()
 async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {
     let db = hololive_dbtest::TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
-    let valkey = Valkey::connect(&hololive_shared::testvalkey::service(
-        hololive_shared::testvalkey::Service::Api,
+    let valkey = Valkey::connect(&hololive_valkey::testvalkey::service(
+        hololive_valkey::testvalkey::Service::Api,
         11,
     ))
     .await
@@ -117,18 +116,18 @@ async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {
         .await
         .expect("acl"),
     );
-    let tls = holodex::platform_tls().expect("tls");
-    let mut holodex_cfg = holodex::Config::default();
+    let tls = hololive_holodex::platform_tls().expect("tls");
+    let mut holodex_cfg = hololive_holodex::Config::default();
     holodex_cfg.distributed.enabled = false;
     let client = Arc::new(
-        holodex::Client::new(holodex_cfg, &Secret::new("holodex-key"), tls, None)
+        hololive_holodex::Client::new(holodex_cfg, &Secret::new("holodex-key"), tls, None)
             .expect("holodex client"),
     );
     let deps = Dependencies {
         pool,
         valkey,
         acl,
-        holodex: Arc::new(holodex::Provider::new(client, 2)),
+        holodex: Arc::new(hololive_holodex::Provider::new(client, 2)),
         iris_rooms: None,
         health: Arc::new(Health::new("test")),
         on_card_data_changed: None,
@@ -186,7 +185,8 @@ async fn photo_sync_arc_photos_and_dual_hook() {
     impl Photos for StubPhotos {
         fn channel_photos(
             &self,
-        ) -> impl Future<Output = Result<HashMap<String, String>, holodex::Error>> + Send {
+        ) -> impl Future<Output = Result<HashMap<String, String>, hololive_holodex::Error>> + Send
+        {
             std::future::ready(Ok(HashMap::new()))
         }
     }

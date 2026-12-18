@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Instant;
 
-use hololive_render::schedulecard::MAX_CONCURRENT_RENDERS;
+use hololive_render_schedule::MAX_CONCURRENT_RENDERS;
 use hololive_shared::panicguard::{self, Offloaded};
 use tokio::sync::{Semaphore, SemaphorePermit, oneshot};
 

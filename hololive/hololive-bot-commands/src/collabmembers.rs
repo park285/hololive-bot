@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use hololive_api_shared::officialidentity::Directory;
-use hololive_shared::member;
-use hololive_shared::postgres::{self, Pool, Querier, Statement};
+use hololive_db::postgres::{self, Pool, Querier, Statement};
+use hololive_store::member;
 
 #[cfg(test)]
 mod tests;

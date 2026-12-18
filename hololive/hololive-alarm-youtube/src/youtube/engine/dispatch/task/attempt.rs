@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use hololive_shared::iris::{Outcome, SendError};
+use hololive_store::iris::{Outcome, SendError};
 use tokio::time::error::Elapsed;
 use workercontract::{AttemptGuard, AttemptOutcome, Counters};
 

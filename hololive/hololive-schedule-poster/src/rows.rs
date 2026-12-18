@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::{Image, PendingRows, Row, Term, Week, validate_rows};
 use hololive_shared::failure::{Failure, render};
-use hololive_shared::member::{Member, Roster};
+use hololive_store::member::{Member, Roster};
 use tokio::time::Instant;
 
 use super::check::{

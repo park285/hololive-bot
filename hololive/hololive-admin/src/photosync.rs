@@ -1,9 +1,8 @@
+use hololive_db::postgres;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
-
-use hololive_shared::holodex;
-use hololive_shared::postgres;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
@@ -30,23 +29,23 @@ pub enum Error {
         source: postgres::Error,
     },
     #[error("fetch hololive channel photos")]
-    Photos(#[source] holodex::Error),
+    Photos(#[source] hololive_holodex::Error),
 }
 
 pub trait Photos: Sync {
     fn channel_photos(
         &self,
-    ) -> impl Future<Output = Result<HashMap<String, String>, holodex::Error>> + Send;
+    ) -> impl Future<Output = Result<HashMap<String, String>, hololive_holodex::Error>> + Send;
 }
 
-impl Photos for holodex::Provider {
-    async fn channel_photos(&self) -> Result<HashMap<String, String>, holodex::Error> {
+impl Photos for hololive_holodex::Provider {
+    async fn channel_photos(&self) -> Result<HashMap<String, String>, hololive_holodex::Error> {
         Self::channel_photos(self).await
     }
 }
 
 impl<P: Photos + Send> Photos for std::sync::Arc<P> {
-    async fn channel_photos(&self) -> Result<HashMap<String, String>, holodex::Error> {
+    async fn channel_photos(&self) -> Result<HashMap<String, String>, hololive_holodex::Error> {
         (**self).channel_photos().await
     }
 }

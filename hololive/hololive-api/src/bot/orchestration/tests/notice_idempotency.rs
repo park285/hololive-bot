@@ -23,8 +23,8 @@ use hololive_bot_durability::durability::{
     Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
     ReplyPolicy, Store,
 };
-use hololive_shared::member::{self, Member, Roster};
-use hololive_shared::template::Format;
+use hololive_store::member::{self, Member, Roster};
+use hololive_store::template::Format;
 use tempfile::tempdir;
 use time::macros::{date, datetime};
 

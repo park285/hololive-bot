@@ -10,6 +10,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_bot_durability::durability::{MESSAGE_IDENTITY_PREFIX, message_identity};
+use hololive_shared::kakaobot::ROOM_PREFIX;
 use kakaotalk_bot::event::MessageCreateEvent;
 use kakaotalk_bot::model::{CallbackToken, TokenError};
 use serde::{Deserialize, Serialize};
@@ -23,7 +24,6 @@ pub use reply::{
     UNSUPPORTED_NOTICE, components,
 };
 
-use hololive_shared::kakaobot::ROOM_PREFIX;
 pub use hololive_shared::kakaobot::{is_room, room_id};
 
 pub fn is_message_identity(identity: &str) -> bool {

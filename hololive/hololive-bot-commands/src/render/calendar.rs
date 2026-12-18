@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::calendar::{self, PageKind, Theme};
-use hololive_shared::contracts::alarm::CelebrationKind;
-use hololive_shared::member::CalendarEntry;
-use hololive_shared::messagestrings::{self, MessageStrings};
-use hololive_shared::valkey::Valkey;
+use hololive_model::contracts::alarm::CelebrationKind;
+use hololive_render_calendar::{PageKind, Theme};
+use hololive_store::member::CalendarEntry;
+use hololive_store::messagestrings::{self, MessageStrings};
+use hololive_valkey::Valkey;
 use time::Month;
 use tokio::time::Instant;
 
@@ -36,7 +36,7 @@ pub enum CalendarError {
     #[error("calendar album render request: month {0}")]
     InvalidMonth(u8),
     #[error("render calendar album")]
-    Draw(#[source] Arc<calendar::RenderError>),
+    Draw(#[source] Arc<hololive_render_calendar::RenderError>),
     #[error("render calendar album: panicked")]
     Panicked,
     #[error("await calendar render: abandoned")]
@@ -91,17 +91,20 @@ pub(super) struct Rendered {
 }
 
 impl Calendar {
-    pub fn new(config: CalendarConfig) -> Result<Self, calendar::FontError> {
+    pub fn new(config: CalendarConfig) -> Result<Self, hololive_render_calendar::FontError> {
         Self::with_executor(config, RenderExecutor::for_host())
     }
 
     pub fn with_executor(
         config: CalendarConfig,
         executor: RenderExecutor,
-    ) -> Result<Self, calendar::FontError> {
+    ) -> Result<Self, hololive_render_calendar::FontError> {
         Ok(Self::with_draw(
             config,
-            Drawing::new(Arc::new(calendar::Renderer::new()?), executor),
+            Drawing::new(
+                Arc::new(hololive_render_calendar::Renderer::new()?),
+                executor,
+            ),
             random_index,
         ))
     }
@@ -247,13 +250,13 @@ impl Inner {
         scope: CalendarMonth,
         plan: &Plan,
         fetched: &Fetched,
-    ) -> calendar::Page {
+    ) -> hololive_render_calendar::Page {
         let text = |key| {
             self.strings
                 .as_ref()
                 .map_or_else(String::new, |s| s.text(key).to_owned())
         };
-        calendar::Page {
+        hololive_render_calendar::Page {
             year: scope.year,
             month: Month::try_from(scope.month).unwrap_or(Month::January),
             kind: plan.kind,
@@ -269,16 +272,16 @@ impl Inner {
     }
 }
 
-fn page_entry(entry: &CalendarEntry, fetched: &Fetched) -> calendar::Entry {
+fn page_entry(entry: &CalendarEntry, fetched: &Fetched) -> hololive_render_calendar::Entry {
     let member = &entry.member;
-    calendar::Entry {
+    hololive_render_calendar::Entry {
         day: entry.day,
         kind: match entry.kind {
-            CelebrationKind::Birthday => calendar::Kind::Birthday,
-            CelebrationKind::Anniversary => calendar::Kind::Anniversary,
+            CelebrationKind::Birthday => hololive_render_calendar::Kind::Birthday,
+            CelebrationKind::Anniversary => hololive_render_calendar::Kind::Anniversary,
         },
         ordinal: entry.ordinal,
-        member: Some(calendar::Member {
+        member: Some(hololive_render_calendar::Member {
             short_korean_name: member.short_korean_name.clone(),
             name_ko: member.name_ko.clone(),
             name: member.name.clone(),

@@ -2,8 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{ObservationKind, Status};
+use hololive_model::contracts::sourceobservation::{ObservationKind, Status};
 use hololive_shared::failure::render;
+use hololive_youtube_observation::{ClaimWork, DeadLetterInput, ReleaseInput, RetryInput};
 use tokio::sync::Notify;
 
 use super::super::CLAIM_KINDS;
@@ -12,7 +13,6 @@ use super::fake::{
     Fake, FakeProjector, Hook, Recorder, Started, fake_config, fatal, harness, harness_with, on,
     retryable, work,
 };
-use crate::sourceobservation::{self, ClaimWork, DeadLetterInput, ReleaseInput, RetryInput};
 
 const fn claimed(kind: ObservationKind) -> bool {
     match kind {
@@ -50,7 +50,7 @@ fn claim_kinds_cover_every_observation_kind() {
 
 fn stalled_consume(
     entered: &Arc<Notify>,
-) -> Hook<sourceobservation::Claim, Result<(), sourceobservation::Error>> {
+) -> Hook<hololive_youtube_observation::Claim, Result<(), hololive_youtube_observation::Error>> {
     let entered = Arc::clone(entered);
     on(move |_| {
         let entered = Arc::clone(&entered);
@@ -64,7 +64,7 @@ fn stalled_consume(
 fn recorded_retry(
     retries: &Recorder<RetryInput>,
     status: Status,
-) -> Hook<RetryInput, Result<Status, sourceobservation::Error>> {
+) -> Hook<RetryInput, Result<Status, hololive_youtube_observation::Error>> {
     let retries = retries.clone();
     on(move |input| {
         retries.push(input);
@@ -72,7 +72,7 @@ fn recorded_retry(
     })
 }
 
-type ClaimHook = Hook<(), Result<Vec<ClaimWork>, sourceobservation::Error>>;
+type ClaimHook = Hook<(), Result<Vec<ClaimWork>, hololive_youtube_observation::Error>>;
 
 fn batch_once(claims: Vec<ClaimWork>) -> ClaimHook {
     let calls = AtomicUsize::new(0);
@@ -84,7 +84,7 @@ fn batch_once(claims: Vec<ClaimWork>) -> ClaimHook {
 
 fn recorded_release(
     releases: &Recorder<ReleaseInput>,
-) -> Hook<ReleaseInput, Result<(), sourceobservation::Error>> {
+) -> Hook<ReleaseInput, Result<(), hololive_youtube_observation::Error>> {
     let releases = releases.clone();
     on(move |input| {
         releases.push(input);
@@ -177,7 +177,7 @@ async fn unknown_claim_error_fails_the_supervisor() {
 }
 
 fn single_worker_release(
-    release: Hook<ReleaseInput, Result<(), sourceobservation::Error>>,
+    release: Hook<ReleaseInput, Result<(), hololive_youtube_observation::Error>>,
     entered: &Arc<Notify>,
 ) -> Started {
     let mut config = fake_config();
@@ -330,7 +330,7 @@ async fn retry_reporting_dead_letter_degrades_the_plane() {
 async fn lost_claim_is_not_retried() {
     let retries = Recorder::default();
     let fake = Fake {
-        consume: on(|_| std::future::ready(Err(sourceobservation::Error::ClaimLost))),
+        consume: on(|_| std::future::ready(Err(hololive_youtube_observation::Error::ClaimLost))),
         retry: recorded_retry(&retries, Status::Pending),
         ..Fake::default()
     };

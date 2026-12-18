@@ -24,18 +24,17 @@ use hololive_bot_durability::durability::{
     Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry,
 };
 use hololive_dbtest::TestDatabase;
-use hololive_shared::member::{self, CalendarEntry, Member, Roster};
-use hololive_shared::messagestrings::MessageStrings;
-use hololive_shared::template::Renderer;
+use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
+use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse};
+use hololive_store::member::{self, CalendarEntry, Member, Roster};
+use hololive_store::messagestrings::MessageStrings;
+use hololive_store::template::Renderer;
 
 use crate::bot::orchestration::ingress::{RoomAccess, RoomObserver};
 use crate::bot::orchestration::prerender_sources::CelebrationRefresher;
 use crate::bot::orchestration::router::CommandRuntime;
 use crate::bot::orchestration::transport::{NoticeOutboxWriter, ReplyOutboxWriter, RoomChatLookup};
 use bytes::Bytes;
-use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
-use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse};
-use hololive_shared::holodex;
 
 pub struct Shared<T> {
     inner: Arc<T>,
@@ -205,7 +204,8 @@ impl StreamProvider for StubService {
     fn upcoming_streams(
         &self,
         _hours: u32,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::StreamsError>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::StreamsError>> + Send
+    {
         future::ready(Ok(Vec::new()))
     }
 
@@ -214,7 +214,8 @@ impl StreamProvider for StubService {
         _channel_id: &str,
         _hours: u32,
         _include_live: bool,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send
+    {
         future::ready(Ok(Vec::new()))
     }
 }

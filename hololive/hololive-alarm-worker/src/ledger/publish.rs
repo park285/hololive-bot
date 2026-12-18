@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use hololive_shared::postgres::{Json, Querier, SqlState, Statement};
+use hololive_db::postgres::{Json, Querier, SqlState, Statement};
 use serde::Serialize;
 use serde_json::Value;
 

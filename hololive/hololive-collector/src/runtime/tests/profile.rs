@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use crate::collection::JobKind;
+use hololive_collector_core::collection::JobKind;
+
 use crate::runtime::{ExecutionProfile, ProfileError, ProfileInput};
 
 const fn input(max_calls: usize, inflight: usize) -> ProfileInput {

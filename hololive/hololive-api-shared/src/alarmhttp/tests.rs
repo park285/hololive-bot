@@ -1,7 +1,7 @@
-use hololive_shared::contracts::alarm::subscription::{
+use hololive_model::contracts::alarm::subscription::{
     ENTRY_PAGE_PATH, EntryCursor, EntryPageRequest, Subscribe, Unsubscribe,
 };
-use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse, GradeRegion};
+use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse, GradeRegion};
 
 use super::fixture::{KEY, Script, fixture};
 use super::{Advance, Client, Error, Trust};

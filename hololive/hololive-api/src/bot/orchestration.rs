@@ -34,13 +34,12 @@ use hololive_bot_commands::render::{
 };
 use hololive_bot_commands::thumbnails;
 use hololive_bot_durability::durability;
-use hololive_shared::holodex;
-use hololive_shared::kakaoroom;
-use hololive_shared::messagestrings::MessageStrings;
+use hololive_db::postgres::Pool;
 use hololive_shared::panicguard;
-use hololive_shared::postgres::Pool;
 use hololive_shared::privacylog;
-use hololive_shared::valkey::{DualSlidingWindow, Valkey};
+use hololive_store::kakaoroom;
+use hololive_store::messagestrings::MessageStrings;
+use hololive_valkey::{DualSlidingWindow, Valkey};
 use iris_client::Client as IrisClient;
 use iris_client::webhook::Message;
 use tokio_util::sync::CancellationToken;
@@ -80,13 +79,13 @@ pub trait BotInfra: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 pub enum OrchestrationError {
     #[error("valkey admission window: {0}")]
-    Valkey(#[from] hololive_shared::valkey::Error),
+    Valkey(#[from] hololive_valkey::Error),
     #[error("avatar photo client: {0}")]
     PhotoClient(#[from] netguard::Error),
     #[error("calendar card renderer: {0}")]
-    CalendarRenderer(hololive_render::calendar::FontError),
+    CalendarRenderer(hololive_render_calendar::FontError),
     #[error("schedule card renderer: {0}")]
-    ScheduleRenderer(hololive_render::schedulecard::FontError),
+    ScheduleRenderer(hololive_render_schedule::FontError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -123,7 +122,7 @@ pub struct BotDependencies {
     pub cache: Arc<Valkey>,
     pub pool: Pool,
     pub directory: Arc<Directory>,
-    pub holodex: Arc<holodex::Provider>,
+    pub holodex: Arc<hololive_holodex::Provider>,
     pub alarm: Arc<alarmhttp::Client>,
     pub event_grades: Option<Arc<alarmhttp::Client>>,
     pub acl: Arc<acl::Acl>,
@@ -133,7 +132,7 @@ pub struct BotDependencies {
 pub struct ProdRuntime;
 
 impl CommandRuntime for ProdRuntime {
-    type Streams = Shared<holodex::Provider>;
+    type Streams = Shared<hololive_holodex::Provider>;
     type LiveQuery = livequery::Repository;
     type CollabMembers = collabmembers::Reader;
     type Alarms = Shared<alarmhttp::Client>;

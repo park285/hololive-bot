@@ -1,17 +1,17 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::refresh_all_live_runtime_state;
-use hololive_shared::postgres::{Pool, Querier, Statement};
 use hololive_shared::rfc3339::Timestamp;
+use hololive_youtube_projection::{
+    InputReader, LiveCheckVideo, LiveCheckVideoQuery, PolicyBuilder, Refreshed, Refresher,
+    default_policy_schedules,
+};
 use time::OffsetDateTime;
 
 use super::super::roster::{Freshness, Roster};
 use super::support::{database, deadline, exec, live_budget};
-use crate::targetprojection::{
-    InputReader, LiveCheckVideo, LiveCheckVideoQuery, PolicyBuilder, Refreshed, Refresher,
-    default_policy_schedules,
-};
 
 const OPS_CHANNEL: &str = "UC_tp_stale_ops";
 const FRESH_BOUNDARY_MARGIN: Duration = Duration::from_secs(10);

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use hololive_render::calendar::{PageKind, Theme};
-use hololive_shared::member::CalendarEntry;
+use hololive_render_calendar::{PageKind, Theme};
+use hololive_store::member::CalendarEntry;
 use tokio::time::Instant;
 
 use super::{Calendar, CalendarError, CalendarKey, CalendarMonth, Inner, Plan, plan_pages, valid};

@@ -3,14 +3,11 @@ mod leak {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
-    use hololive_collector::youtubejs::{
+    use hololive_collector_youtubejs::{
         Config, DEFAULT_REQUEST_BODY_LIMIT, DEFAULT_RESPONSE_BODY_LIMIT, Helper,
     };
 
-    const FIXTURE: &str = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/youtubejs/testdata/fixture-helper.mjs"
-    );
+    const FIXTURE: &str = hololive_collector_youtubejs::FIXTURE_HELPER;
     const WARMUP: usize = 10;
     const CYCLES: usize = 100;
 

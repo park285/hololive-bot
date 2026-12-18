@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::failure::render;
+use hololive_youtube_observation::{RetentionResult, retention_tables};
 use tokio::time::Instant;
 
 use super::super::error::{Fault, retryable as is_retryable};
@@ -11,7 +12,6 @@ use super::exposition::{exposition, sample};
 use super::fake::{
     Fake, FakeProjector, Hook, fake_config, fatal, harness, harness_with, on, retryable, work,
 };
-use crate::sourceobservation::{self, RetentionResult, retention_tables};
 
 fn text(metrics: &Metrics) -> String {
     exposition(|families| metrics.export(families))
@@ -226,7 +226,7 @@ enum Recording {
 
 fn recording_fake(
     recording: Recording,
-    failure: fn() -> sourceobservation::Error,
+    failure: fn() -> hololive_youtube_observation::Error,
     calls: &Arc<AtomicUsize>,
     writes: &Arc<AtomicUsize>,
 ) -> Fake {
@@ -253,13 +253,13 @@ fn recording_fake(
     }
 }
 
-fn invariant() -> sourceobservation::Error {
+fn invariant() -> hololive_youtube_observation::Error {
     fatal("invalid queue state")
 }
 
 async fn record_failure(
     recording: Recording,
-    failure: fn() -> sourceobservation::Error,
+    failure: fn() -> hololive_youtube_observation::Error,
 ) -> (bool, usize, usize, f64) {
     let (calls, writes) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let harness = harness(recording_fake(recording, failure, &calls, &writes));

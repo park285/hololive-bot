@@ -335,7 +335,8 @@ async fn assert_saved_prefix(fx: &Pipeline, text: &str) {
 async fn dependency_failure_fixture(
     text: &str,
 ) -> (Pipeline, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-    use hololive_shared::postgres::{Querier, Statement};
+    use hololive_db::postgres::{Querier, Statement};
+
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let first =

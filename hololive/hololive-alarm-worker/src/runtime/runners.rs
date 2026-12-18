@@ -3,7 +3,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use hololive_shared::exposition::Gather;
+use hololive_http::exposition::Gather;
 use hololive_shared::failure::Failure;
 use hololive_shared::lifecycle::Reporter;
 use hololive_shared::metrics::Families;

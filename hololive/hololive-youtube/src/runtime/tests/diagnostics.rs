@@ -1,7 +1,11 @@
 use std::time::{Duration, Instant, SystemTime};
 
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::refresh_all_live_runtime_state;
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_youtube_projection::{
+    InputReader, LiveCheckVideoQuery, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, PolicyBuilder, Refresher,
+    default_policy_schedules,
+};
 
 use super::super::collection::{CollectionMetrics, CollectionSample};
 use super::super::store::{Postgres, Store};
@@ -9,10 +13,6 @@ use super::collection::{FIXTURE, snapshot};
 use super::exposition::{exposition, sample};
 use super::livecheck::{MEMBERS, ROSTER};
 use super::support::{config, database, deadline, exec, live_budget};
-use crate::targetprojection::{
-    self, InputReader, LiveCheckVideoQuery, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, PolicyBuilder,
-    Refresher, default_policy_schedules,
-};
 
 pub async fn lifecycle_text(pool: &Pool) -> String {
     let full = snapshot(pool).await.expect("snapshot");
@@ -284,12 +284,12 @@ const CURRENT_VIDEOS: Statement = Statement::asset(
      GROUP BY g.generation",
 );
 
-fn invalid_input(error: &targetprojection::Error) -> bool {
+fn invalid_input(error: &hololive_youtube_projection::Error) -> bool {
     let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(node) = current {
         if matches!(
             node.downcast_ref(),
-            Some(targetprojection::Error::Invalid(_))
+            Some(hololive_youtube_projection::Error::Invalid(_))
         ) {
             return true;
         }

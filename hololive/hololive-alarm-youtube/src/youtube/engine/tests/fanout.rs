@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::youtube::{OutboxKind, Video, VideoFields};
-use hololive_shared::postgres::Statement;
+use hololive_db::postgres::Statement;
+use hololive_model::contracts::youtube::{OutboxKind, Video, VideoFields};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 

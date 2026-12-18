@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Querier, ToSql, TxOptions};
+use hololive_db::postgres::{Querier, ToSql, TxOptions};
 
 use super::apply::{MAX_ROW_LIST_ITEMS, MAX_ROW_TEXT_CHARS};
 use super::pg::Columns;

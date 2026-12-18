@@ -2,8 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_api_shared::officialidentity::Directory;
-use hololive_shared::holodex;
-use hololive_shared::member::Roster;
+use hololive_store::member::Roster;
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
@@ -85,7 +84,7 @@ impl RosterBridge {
     }
 }
 
-pub type AdminPhotoSync = photosync::Service<Arc<holodex::Provider>, AdminPhotosUpdated>;
+pub type AdminPhotoSync = photosync::Service<Arc<hololive_holodex::Provider>, AdminPhotosUpdated>;
 
 pub fn build_photo_sync(
     config: &AdminPlaneConfig,

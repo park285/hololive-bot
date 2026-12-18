@@ -1,4 +1,4 @@
-use hololive_shared::contracts::alarm::GradeRegion;
+use hololive_model::contracts::alarm::GradeRegion;
 use time::Duration;
 
 use super::{Pending, Rejection, decide, pending, publish, settle};

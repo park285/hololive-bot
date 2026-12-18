@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use hololive_shared::httpserver::Reply;
+use hololive_http::httpserver::Reply;
 use http::header::LOCATION;
 use http::{HeaderMap, HeaderValue, StatusCode};
 

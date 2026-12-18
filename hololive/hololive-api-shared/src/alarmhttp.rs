@@ -3,13 +3,13 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use hololive_shared::contracts::alarm::subscription::{
+use hololive_model::contracts::alarm::subscription::{
     self, AdvanceMinutes, COUNT_PATH, ClearRoom, Cleared, ENTRIES_PATH, ENTRY_PAGE_PATH, Entry,
     EntryCount, EntryPage, EntryPageRequest, LiveRooms, ROOM_NAME_PATH, RoomName, RoomSubscription,
     SUBSCRIBE_PATH, Subscribe, Subscribed, TargetMinutes, UNSUBSCRIBE_PATH, Unsubscribe,
     Unsubscribed,
 };
-use hololive_shared::contracts::alarm::{
+use hololive_model::contracts::alarm::{
     EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
 };
 use hololive_shared::secret::Secret;

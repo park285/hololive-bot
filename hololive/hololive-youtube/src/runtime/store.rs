@@ -2,9 +2,17 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_shared::contracts::sourceobservation::{ObservationKind, Status};
-use hololive_shared::postgres::{self, Interval, Pool, Querier, Statement};
-use hololive_shared::valkey::Signaler;
+use hololive_db::postgres::{self, Interval, Pool, Querier, Statement};
+use hololive_model::contracts::sourceobservation::{ObservationKind, Status};
+use hololive_valkey::Signaler;
+use hololive_youtube_observation::{
+    Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, MAX_ATTEMPTS, ReleaseInput,
+    Repository, RetentionBudget, RetentionConfig, RetentionResult, RetryInput,
+    TIME_FINALIZATION_NEW_WINDOW,
+};
+use hololive_youtube_projection::{
+    PolicyBuilder, Refreshed, Refresher, Retainer, RetentionRequest, default_policy_schedules,
+};
 use workercontract::QueueValues;
 
 use super::collection::{CollectionSample, FinalizationSample, Snapshot};
@@ -12,14 +20,6 @@ use super::config::Config;
 use super::error::Fault;
 use super::metrics::QueueObservation;
 use super::roster::Roster;
-use crate::sourceobservation::{
-    self, Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, MAX_ATTEMPTS, ReleaseInput,
-    Repository, RetentionBudget, RetentionConfig, RetentionResult, RetryInput,
-    TIME_FINALIZATION_NEW_WINDOW,
-};
-use crate::targetprojection::{
-    self, PolicyBuilder, Refreshed, Refresher, Retainer, RetentionRequest, default_policy_schedules,
-};
 
 const QUEUE_OBSERVABILITY: Statement =
     Statement::asset(include_str!("queries/queue_observability.sql"));
@@ -33,56 +33,61 @@ pub(super) trait Store: Send + Sync + 'static {
         &self,
         options: &ClaimOptions,
         deadline: Instant,
-    ) -> impl Future<Output = Result<(), sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<(), hololive_youtube_observation::Error>> + Send;
 
     fn claim(
         &self,
         options: &ClaimOptions,
         deadline: Instant,
-    ) -> impl Future<Output = Result<ClaimedBatch, sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<ClaimedBatch, hololive_youtube_observation::Error>> + Send;
 
     fn consume(
         &self,
         claim: &Claim,
         transaction_timeout: Duration,
         deadline: Instant,
-    ) -> impl Future<Output = Result<(), sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<(), hololive_youtube_observation::Error>> + Send;
 
     fn retry(
         &self,
         input: &RetryInput,
         deadline: Instant,
-    ) -> impl Future<Output = Result<Status, sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<Status, hololive_youtube_observation::Error>> + Send;
 
     fn release(
         &self,
         input: &ReleaseInput,
         deadline: Instant,
-    ) -> impl Future<Output = Result<(), sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<(), hololive_youtube_observation::Error>> + Send;
 
     fn dead_letter(
         &self,
         input: &DeadLetterInput,
         deadline: Instant,
-    ) -> impl Future<Output = Result<(), sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<(), hololive_youtube_observation::Error>> + Send;
 
     fn finalize_live_end(
         &self,
         grace: Duration,
         deadline: Instant,
-    ) -> impl Future<Output = Result<bool, sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<bool, hololive_youtube_observation::Error>> + Send;
 
     fn retain_source(
         &self,
         config: &RetentionConfig,
         budget: &RetentionBudget<'_>,
-    ) -> impl Future<Output = Result<RetentionResult, sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<RetentionResult, hololive_youtube_observation::Error>> + Send;
 
     fn retain_projection(
         &self,
         request: RetentionRequest,
         deadline: Instant,
-    ) -> impl Future<Output = Result<targetprojection::RetentionResult, targetprojection::Error>> + Send;
+    ) -> impl Future<
+        Output = Result<
+            hololive_youtube_projection::RetentionResult,
+            hololive_youtube_projection::Error,
+        >,
+    > + Send;
 
     fn queue_snapshot(
         &self,
@@ -99,7 +104,7 @@ pub(super) trait Store: Send + Sync + 'static {
         &self,
         kinds: &[ObservationKind],
         deadline: Instant,
-    ) -> impl Future<Output = Result<QueueValues, sourceobservation::Error>> + Send;
+    ) -> impl Future<Output = Result<QueueValues, hololive_youtube_observation::Error>> + Send;
 }
 
 pub(super) trait Project: Send + 'static {
@@ -107,7 +112,7 @@ pub(super) trait Project: Send + 'static {
         &mut self,
         now: SystemTime,
         deadline: Instant,
-    ) -> impl Future<Output = Result<Refreshed, targetprojection::Error>> + Send;
+    ) -> impl Future<Output = Result<Refreshed, hololive_youtube_projection::Error>> + Send;
 }
 
 pub(super) struct Postgres {
@@ -144,7 +149,7 @@ impl Store for Postgres {
         &self,
         options: &ClaimOptions,
         deadline: Instant,
-    ) -> Result<(), sourceobservation::Error> {
+    ) -> Result<(), hololive_youtube_observation::Error> {
         self.repository.probe_claim(options, deadline).await
     }
 
@@ -152,7 +157,7 @@ impl Store for Postgres {
         &self,
         options: &ClaimOptions,
         deadline: Instant,
-    ) -> Result<ClaimedBatch, sourceobservation::Error> {
+    ) -> Result<ClaimedBatch, hololive_youtube_observation::Error> {
         self.repository.claim_batch(options, deadline).await
     }
 
@@ -161,7 +166,7 @@ impl Store for Postgres {
         claim: &Claim,
         transaction_timeout: Duration,
         deadline: Instant,
-    ) -> Result<(), sourceobservation::Error> {
+    ) -> Result<(), hololive_youtube_observation::Error> {
         self.repository
             .ensure_claim_budget(claim, transaction_timeout, deadline)
             .await?;
@@ -172,7 +177,7 @@ impl Store for Postgres {
         &self,
         input: &RetryInput,
         deadline: Instant,
-    ) -> Result<Status, sourceobservation::Error> {
+    ) -> Result<Status, hololive_youtube_observation::Error> {
         self.repository.retry(input, deadline).await
     }
 
@@ -180,7 +185,7 @@ impl Store for Postgres {
         &self,
         input: &ReleaseInput,
         deadline: Instant,
-    ) -> Result<(), sourceobservation::Error> {
+    ) -> Result<(), hololive_youtube_observation::Error> {
         self.repository.release(input, deadline).await
     }
 
@@ -188,7 +193,7 @@ impl Store for Postgres {
         &self,
         input: &DeadLetterInput,
         deadline: Instant,
-    ) -> Result<(), sourceobservation::Error> {
+    ) -> Result<(), hololive_youtube_observation::Error> {
         self.repository.dead_letter(input, deadline).await
     }
 
@@ -196,7 +201,7 @@ impl Store for Postgres {
         &self,
         grace: Duration,
         deadline: Instant,
-    ) -> Result<bool, sourceobservation::Error> {
+    ) -> Result<bool, hololive_youtube_observation::Error> {
         self.repository
             .finalize_next_due_live_end(grace, deadline)
             .await
@@ -206,7 +211,7 @@ impl Store for Postgres {
         &self,
         config: &RetentionConfig,
         budget: &RetentionBudget<'_>,
-    ) -> Result<RetentionResult, sourceobservation::Error> {
+    ) -> Result<RetentionResult, hololive_youtube_observation::Error> {
         self.repository
             .run_retention_tick_until(config, budget)
             .await
@@ -216,7 +221,8 @@ impl Store for Postgres {
         &self,
         request: RetentionRequest,
         deadline: Instant,
-    ) -> Result<targetprojection::RetentionResult, targetprojection::Error> {
+    ) -> Result<hololive_youtube_projection::RetentionResult, hololive_youtube_projection::Error>
+    {
         self.retainer.retain(request, deadline).await
     }
 
@@ -288,7 +294,7 @@ impl Store for Postgres {
         &self,
         kinds: &[ObservationKind],
         deadline: Instant,
-    ) -> Result<QueueValues, sourceobservation::Error> {
+    ) -> Result<QueueValues, hololive_youtube_observation::Error> {
         self.repository
             .ready_snapshot(kinds, MAX_ATTEMPTS, deadline)
             .await
@@ -301,7 +307,10 @@ pub(super) struct Projector {
 }
 
 impl Projector {
-    pub(super) fn new(pool: Pool, config: &Config) -> Result<Self, targetprojection::Error> {
+    pub(super) fn new(
+        pool: Pool,
+        config: &Config,
+    ) -> Result<Self, hololive_youtube_projection::Error> {
         let backlog =
             i32::try_from(config.time_finalization_backlog_batch_size).unwrap_or(i32::MAX);
         Ok(Self {
@@ -321,7 +330,7 @@ impl Project for Projector {
         &mut self,
         now: SystemTime,
         deadline: Instant,
-    ) -> Result<Refreshed, targetprojection::Error> {
+    ) -> Result<Refreshed, hololive_youtube_projection::Error> {
         self.refresher.refresh(&self.builder, now, deadline).await
     }
 }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use hololive_shared::member::{Aliases, Member, Roster};
+use hololive_store::member::{Aliases, Member, Roster};
 
 use super::snapshot::Snapshot;
 use super::*;

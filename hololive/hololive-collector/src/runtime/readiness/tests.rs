@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use hololive_collector_core::collecterr::CollectError;
 use tokio::time::Instant;
 
 use super::{BoundedCount, HelperHealth, Probe, QueueStore, SchedulerView};
-use crate::collecterr::CollectError;
 use crate::runtime::{HandoffRow, SchedulerSnapshot, SchedulerState, Tracker};
 
 pub struct View(pub SchedulerState);

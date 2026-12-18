@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use hololive_shared::member::CalendarEntry;
+use hololive_store::member::CalendarEntry;
 use time::OffsetDateTime;
 use time::macros::offset;
 

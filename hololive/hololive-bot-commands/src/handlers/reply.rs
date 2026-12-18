@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use bytes::Bytes;
-use hololive_shared::template::Format;
+use hololive_store::template::Format;
 use time::OffsetDateTime;
 
 use super::error::{NoticeStageError, SendError};

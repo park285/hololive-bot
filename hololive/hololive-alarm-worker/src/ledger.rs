@@ -2,8 +2,8 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
-use hololive_shared::contracts::sourceobservation::sha256_hex;
-use hololive_shared::postgres::{self, FromSql, Lease, Pool, Row};
+use hololive_db::postgres::{self, FromSql, Lease, Pool, Row};
+use hololive_model::contracts::sourceobservation::sha256_hex;
 use serde::Serialize;
 use thiserror::Error;
 

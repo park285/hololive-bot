@@ -2,9 +2,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_shared::postgres::{
-    self, AcquirePolicy, Config, Lease, Pool, Querier, Quoted, Template,
-};
+use hololive_db::postgres::{self, AcquirePolicy, Config, Lease, Pool, Querier, Quoted, Template};
 use hololive_shared::secret::Secret;
 
 use crate::migrations::{Error, apply_migrations, db};

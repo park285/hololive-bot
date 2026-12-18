@@ -1,31 +1,31 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::contracts::sourceobservation::{
+use hololive_collector_core::collecterr::{CollectError, RetryHint};
+use hololive_collector_core::collection::{
+    CollectResult, EnvelopeSpec, JobKind, RetryBounds, RunInput, RunOutput, envelope,
+};
+use hololive_collector_lease::JobSpec;
+use hololive_collector_lease::fixture::{
+    CHANNEL_A, DATABASE_NOW, DEFERRED_STATE, DISABLE_TARGETS, Fixture, LEASE_ROW, community,
+    fixture,
+};
+use hololive_collector_lease::publish::fixture::{Page, community_page};
+use hololive_collector_lease::publish::{Publisher, PublisherConfig};
+use hololive_db::postgres::{
+    AcquirePolicy, Options, Pool, PoolOptions, Querier, RuntimeParams, Statement,
+};
+use hololive_model::contracts::sourceobservation::{
     ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, Completeness, Continuity,
     FailureClass, ObservationKind as Kind, Provider, Status,
 };
 use hololive_shared::metrics::Families;
-use hololive_shared::postgres::{
-    AcquirePolicy, Options, Pool, PoolOptions, Querier, RuntimeParams, Statement,
-};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use workercontract::AttemptTotals;
 
-use crate::collecterr::{CollectError, RetryHint};
-use crate::collection::{
-    CollectResult, EnvelopeSpec, JobKind, RetryBounds, RunInput, RunOutput, envelope,
-};
-use crate::joblease::JobSpec;
-use crate::joblease::tests::support::{
-    CHANNEL_A, DATABASE_NOW, DEFERRED_STATE, DISABLE_TARGETS, Fixture, LEASE_ROW, community,
-    fixture,
-};
-use crate::publish::tests::{Page, community_page};
-use crate::publish::{Publisher, PublisherConfig};
 use crate::runtime::readiness::{PENDING_QUEUE_CAP, PostgresQueue, QueueStore};
 use crate::runtime::{
     CollectFuture, Collector, ExecutionProfile, Executor, FatalPhase, Inflight, Observers, Parts,

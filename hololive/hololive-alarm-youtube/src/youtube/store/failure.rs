@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use hololive_shared::postgres::Querier;
+use hololive_db::postgres::Querier;
 
 use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::claim::{StartedGroup, StartedOperation, active_group};

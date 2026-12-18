@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{self, Lease, Pool, Querier, Statement};
+use hololive_db::postgres::{self, Lease, Pool, Querier, Statement};
 use time::OffsetDateTime;
 
 use super::Error;

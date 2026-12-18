@@ -1,7 +1,7 @@
+use hololive_http::httpserver::Reply;
 use hololive_shared::failure;
-use hololive_shared::httpserver::Reply;
 use hololive_shared::secret::Secret;
-use hololive_shared::xspaces::{self, Cookies, Sessions, Status};
+use hololive_store::xspaces::{self, Cookies, Sessions, Status};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 

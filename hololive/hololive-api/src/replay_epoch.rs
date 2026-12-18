@@ -6,11 +6,11 @@ use std::io::Write;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_db::database::open_maintenance;
+use hololive_db::postgres::Pool;
 use hololive_process::goflag::{self, FlagError, Kind};
-use hololive_shared::database::open_maintenance;
 use hololive_shared::failure::render;
-use hololive_shared::postgres::Pool;
-use hololive_youtube::sourceobservation::{ReplayEpochInput, Repository};
+use hololive_youtube_observation::{ReplayEpochInput, Repository};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;

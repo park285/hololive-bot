@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hololive_render::calendar::Theme;
+use hololive_render_calendar::Theme;
 use tokio::time::timeout;
 
 use super::schedule::{classic, req, until};

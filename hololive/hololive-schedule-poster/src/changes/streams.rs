@@ -5,8 +5,8 @@ use hololive_api_shared::scheduleposter::{
     MAX_POST_CHARS, OFFICIAL_POST_HEAD, OfficialStream, Post, PostStatus, PublishedSchedule,
     watch_url,
 };
-use hololive_shared::member::{Member, Roster};
 use hololive_shared::sha256::sha256;
+use hololive_store::member::{Member, Roster};
 use regex::Regex;
 use time::OffsetDateTime;
 

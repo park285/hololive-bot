@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use hololive_api_shared::scheduleposter::{CardRequest, PublishedSchedule};
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 use time::OffsetDateTime;
 use time::macros::offset;
 

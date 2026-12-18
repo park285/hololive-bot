@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use hololive_db::postgres::{Pool, Querier};
 use hololive_shared::health::Health;
-use hololive_shared::postgres::{Pool, Querier};
 use tokio::time::Instant;
 
 use super::super::Plane;

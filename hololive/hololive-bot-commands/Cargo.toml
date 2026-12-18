@@ -11,6 +11,13 @@ name = "hololive_bot_commands"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-render-schedule.workspace = true
+hololive-render-calendar.workspace = true
+hololive-model.workspace = true
+hololive-db.workspace = true
+hololive-store.workspace = true
+hololive-holodex.workspace = true
+hololive-valkey.workspace = true
 bytes.workspace = true
 cache = { workspace = true, features = ["tokio"] }
 hololive-api-shared.workspace = true
@@ -34,6 +41,7 @@ tracing.workspace = true
 test-support = []
 
 [dev-dependencies]
+hololive-valkey = { workspace = true, features = ["testing"] }
 hololive-api-shared = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
 http.workspace = true

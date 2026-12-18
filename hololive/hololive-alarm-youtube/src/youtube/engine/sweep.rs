@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::kakaoroom::RoomLister;
+use hololive_store::kakaoroom::RoomLister;
 use workercontract::DiscardReason;
 
 use super::Engine;

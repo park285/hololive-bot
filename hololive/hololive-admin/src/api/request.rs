@@ -1,4 +1,4 @@
-use hololive_shared::httpserver::Payload;
+use hololive_http::httpserver::Payload;
 use hololive_shared::{mediatype, strictjson};
 use serde::de::DeserializeOwned;
 

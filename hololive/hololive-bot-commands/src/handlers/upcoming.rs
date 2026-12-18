@@ -1,7 +1,5 @@
 use std::collections::HashSet;
 
-use hololive_shared::holodex;
-
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
 use super::ports::{CollabMembersReader, MemberLookup, StreamProvider};
@@ -53,7 +51,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
             return Ok(());
         };
         let wanted: HashSet<&str> = channel_ids.iter().map(String::as_str).collect();
-        let filtered: Vec<holodex::Stream> = raw
+        let filtered: Vec<hololive_holodex::Stream> = raw
             .into_iter()
             .filter(|stream| wanted.contains(stream.channel_id.as_str()))
             .collect();
@@ -111,7 +109,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
     async fn fetch_upcoming<R: ReplySink>(
         &self,
         ctx: &DispatchContext<'_, R>,
-    ) -> Result<Option<Vec<holodex::Stream>>, HandlerError> {
+    ) -> Result<Option<Vec<hololive_holodex::Stream>>, HandlerError> {
         match self.streams.upcoming_streams(UPCOMING_HOURS).await {
             Ok(streams) => Ok(Some(streams)),
             Err(error) => {
@@ -125,7 +123,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
     async fn enrich_streams<R: ReplySink>(
         &self,
         ctx: &DispatchContext<'_, R>,
-        streams: &[holodex::Stream],
+        streams: &[hololive_holodex::Stream],
     ) -> Result<Option<Vec<formatter::Stream>>, HandlerError> {
         let channel_ids = unique_channel_ids(streams);
         let videos = collab_videos(streams);
@@ -181,7 +179,7 @@ async fn send_upcoming<R: ReplySink>(
     Ok(())
 }
 
-pub fn unique_channel_ids(streams: &[holodex::Stream]) -> Vec<String> {
+pub fn unique_channel_ids(streams: &[hololive_holodex::Stream]) -> Vec<String> {
     let mut seen: HashSet<&str> = HashSet::with_capacity(streams.len());
     let mut ids = Vec::with_capacity(streams.len());
     for stream in streams {

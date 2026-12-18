@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use crate::joblease::{CandidatePage, JobSpec};
+use hololive_collector_lease::{CandidatePage, JobSpec};
+
 use crate::runtime::Enqueue;
 
 use super::queue::Room;

@@ -1,7 +1,7 @@
 mod view;
 
-use hololive_shared::httpserver::Reply;
-use hololive_shared::member::{self, AliasKind, Error};
+use hololive_http::httpserver::Reply;
+use hololive_store::member::{self, AliasKind, Error};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
@@ -295,7 +295,7 @@ async fn committed(api: &Api, change: MemberChange, replayed: bool) {
 }
 
 fn mutation(status: StatusCode, id: i32, replayed: bool, message: &str) -> Reply {
-    hololive_shared::httpserver::json(
+    hololive_http::httpserver::json(
         status,
         &Mutation {
             persisted: true,

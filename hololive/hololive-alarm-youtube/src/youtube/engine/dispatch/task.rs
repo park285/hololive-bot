@@ -1,9 +1,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use hololive_shared::iris::{self, Prepared};
-use hololive_shared::kakaoroom::RoomLister;
+use hololive_model::youtube::contentid::LogicalKey;
 use hololive_shared::privacylog::identifier_token;
+use hololive_store::iris::{self, Prepared};
+use hololive_store::kakaoroom::RoomLister;
 
 use super::{
     Formatted, Meta, RETRY_NOW, Started, Tally, dedupe_keys, iris_route, mode_of, same_members,
@@ -23,7 +24,6 @@ use crate::youtube::store::{
     ApplyError, ApplyOutcome, ApplyResult, Delivery, FailureCause, FrozenRequest, MAX_GENERATION,
     Outbox, RequestDraft, StartedOperation,
 };
-use hololive_shared::youtube::contentid::LogicalKey;
 
 mod attempt;
 mod outcome;

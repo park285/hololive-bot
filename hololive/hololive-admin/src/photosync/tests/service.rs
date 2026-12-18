@@ -1,9 +1,8 @@
+use hololive_db::postgres::{Querier, Statement};
+
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
-
-use hololive_shared::holodex;
-use hololive_shared::postgres::{Querier, Statement};
 use tokio_util::sync::CancellationToken;
 
 use super::repository::{fixture, photo};
@@ -25,10 +24,10 @@ struct Stub {
 impl Photos for Stub {
     fn channel_photos(
         &self,
-    ) -> impl Future<Output = Result<HashMap<String, String>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<HashMap<String, String>, hololive_holodex::Error>> + Send {
         *self.calls.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         std::future::ready(if self.fail {
-            Err(holodex::Error::CircuitOpen)
+            Err(hololive_holodex::Error::CircuitOpen)
         } else {
             Ok(self.photos.clone())
         })

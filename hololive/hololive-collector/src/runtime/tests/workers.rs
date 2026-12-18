@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_collector_lease::Repository;
+use hololive_collector_lease::fixture::{CHANNEL_A, community, fixture};
 use hololive_shared::failure::render;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -9,8 +11,6 @@ use workercontract::{QueueScope, SampleTime};
 use super::executor::{executor_for, executor_with, idle_registry, settings};
 use crate::config::WORKER_COLLECTION;
 use crate::config::tests::{fixture_profile, profile_with};
-use crate::joblease::Repository;
-use crate::joblease::tests::support::{CHANNEL_A, community, fixture};
 use crate::runtime::{Enqueue, Scheduler, SchedulerConfig, Settings, workers};
 
 fn config() -> SchedulerConfig {

@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_api_shared::scheduleposter::{ChangeKind, PublishedSchedule, RowStatus};
-use hololive_render::schedulecard::{self, Card, Status};
-use hololive_shared::member::Member;
+use hololive_render_schedule::{Card, Status};
+use hololive_store::member::Member;
 
 use super::schedule_card::{at, ch, changed_schedule};
 use super::support::{
@@ -283,7 +283,10 @@ async fn waiters_share_one_draw_even_when_the_first_caller_leaves() {
     clippy::unnecessary_wraps,
     reason = "matches the ScheduleReply signature"
 )]
-fn title_and_status(_n: usize, card: &Card) -> Result<Vec<u8>, schedulecard::RenderError> {
+fn title_and_status(
+    _n: usize,
+    card: &Card,
+) -> Result<Vec<u8>, hololive_render_schedule::RenderError> {
     Ok(png_page(&format!(
         "{}{}",
         card.items[0].title,

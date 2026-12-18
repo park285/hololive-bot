@@ -1,5 +1,5 @@
-use hololive_shared::contracts::alarm::AlarmKind;
-use hololive_shared::contracts::alarm::subscription::{Subscribe, Unsubscribe};
+use hololive_model::contracts::alarm::AlarmKind;
+use hololive_model::contracts::alarm::subscription::{Subscribe, Unsubscribe};
 use hololive_shared::{mekparkhost, privacylog};
 
 use super::error::HandlerError;

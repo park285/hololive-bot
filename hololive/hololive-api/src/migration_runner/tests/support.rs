@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use hololive_db::migration::{File, load};
+use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::migration::{File, load};
-use hololive_shared::postgres::Querier;
 
 use crate::migration_runner::{BoxError, Config, Error, Mode, Outcome, run};
 use crate::migrations::embedded;

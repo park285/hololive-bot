@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use hololive_shared::kakaotext::{ZERO_WIDTH_SPACE, markdown_literal};
-use hololive_shared::template as view;
+use hololive_store::template as view;
 
 use super::Reply;
 use super::streams::Stream;

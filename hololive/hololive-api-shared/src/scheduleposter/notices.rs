@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::postgres::{Json, Querier};
+use hololive_db::postgres::{Json, Querier};
 
 use super::apply::post_url;
 use super::pg::Columns;

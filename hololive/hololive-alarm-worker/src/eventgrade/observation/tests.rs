@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::contracts::eventgrade::{
+use hololive_model::contracts::eventgrade::{
     Binding, CatalogObservation, Chapter, CutoffObservation, Rank, Score,
 };
 use hololive_shared::rfc3339::Timestamp;

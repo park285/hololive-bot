@@ -1,10 +1,10 @@
 use std::time::SystemTime;
 
+use hololive_db::postgres::{Pool, Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::contracts::eventgrade::{
+use hololive_model::contracts::eventgrade::{
     BOARD_KIND_SCORE, Binding, CatalogObservation, Chapter, CutoffObservation, Rank, Score,
 };
-use hololive_shared::postgres::{Pool, Querier, Statement, ToSql};
 use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 

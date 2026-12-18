@@ -2,10 +2,10 @@ use std::collections::HashMap;
 
 use thiserror::Error;
 
-use hololive_shared::contracts::youtube::{Community, OutboxKind, Video};
+use hololive_db::postgres::{self, Pool, Querier, Statement};
+use hololive_model::contracts::youtube::{Community, OutboxKind, Video};
 use hololive_shared::mekparkhost;
-use hololive_shared::postgres::{self, Pool, Querier, Statement};
-use hololive_shared::template::{
+use hololive_store::template::{
     self, Format, OutboxGroup, OutboxGroupItem, OutboxPost, Renderer, Request, TemplateKey,
 };
 use time::OffsetDateTime;

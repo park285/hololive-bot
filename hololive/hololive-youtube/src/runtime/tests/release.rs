@@ -2,16 +2,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use hololive_youtube_observation::ReleaseInput;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use super::super::error::{Error, Fault};
 use super::fake::{Fake, Hook, Started, fake_config, harness_with, on, work};
-use crate::sourceobservation::{self, ReleaseInput};
 
 const TRANSACTION_TIMEOUT: Duration = Duration::from_millis(25);
 
-type ReleaseHook = Hook<ReleaseInput, Result<(), sourceobservation::Error>>;
+type ReleaseHook = Hook<ReleaseInput, Result<(), hololive_youtube_observation::Error>>;
 
 struct Fixture {
     started: Started,
@@ -20,7 +20,10 @@ struct Fixture {
     releases: Arc<AtomicUsize>,
 }
 
-type ClaimHook = Hook<(), Result<Vec<sourceobservation::ClaimWork>, sourceobservation::Error>>;
+type ClaimHook = Hook<
+    (),
+    Result<Vec<hololive_youtube_observation::ClaimWork>, hololive_youtube_observation::Error>,
+>;
 
 fn paused_claim(entered: &Arc<Notify>, resume: &Arc<Notify>) -> ClaimHook {
     let entered = Arc::clone(entered);

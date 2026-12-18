@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 use time::{Month, OffsetDateTime, UtcOffset};
 
 use crate::render::calendar::CalendarMonth;

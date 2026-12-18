@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_shared::member::{CalendarEntry, Member};
+use hololive_store::member::{CalendarEntry, Member};
 use time::{Date, OffsetDateTime};
 use tokio::sync::Notify;
 use tokio::time::Instant;

@@ -1,15 +1,15 @@
 use std::collections::BTreeSet;
 use std::time::SystemTime;
 
-use hololive_shared::contracts::youtube::OutboxKind;
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_model::youtube::contentid::{self, Reason};
+use hololive_model::youtube::timestamp;
+use hololive_model::youtube::tracking::{Timing, timing};
 use hololive_shared::privacylog::identifier_token;
 
 use super::Claimed;
 use crate::youtube::OutboxStatus;
 use crate::youtube::store::{Delivery, TerminalResult, Tracking};
-use hololive_shared::youtube::contentid::{self, Reason};
-use hololive_shared::youtube::timestamp;
-use hololive_shared::youtube::tracking::{Timing, timing};
 
 pub const DELIVERY_PATH: &str = "youtube_outbox_dispatcher";
 const TELEMETRY_SOURCE: &str = "outbox_final_result";

@@ -1,11 +1,11 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use hololive_shared::contracts::alarm::CelebrationKind;
+use hololive_db::postgres::Pool;
+use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_shared::mekparkhost;
 use hololive_shared::metrics::{Families, Metric};
-use hololive_shared::postgres::Pool;
 use hololive_shared::streampage;
-use hololive_shared::template::{
+use hololive_store::template::{
     self, AlarmDispatch, AlarmDispatchGroup, Context, Format, Request, TemplateKey, XSpaceStarted,
 };
 
@@ -18,7 +18,7 @@ mod strings;
 mod tests;
 
 pub use error::Error;
-pub use hololive_shared::member::Members;
+pub use hololive_store::member::Members;
 pub use strings::Strings;
 
 const MEMBER_NAME_MISSING: Metric<'static> = Metric::counter(

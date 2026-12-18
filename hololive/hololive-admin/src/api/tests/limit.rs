@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 
-use hololive_shared::holodex::{CoordinationError, CoordinationFuture, Decision, Limiter};
+use hololive_holodex::{CoordinationError, CoordinationFuture, Decision, Limiter};
 use hololive_shared::metrics::Families;
 use http::{Method, Request};
 use hyper::body::{Body, Frame};

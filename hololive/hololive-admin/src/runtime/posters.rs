@@ -4,10 +4,9 @@ use std::sync::Arc;
 use envutil::Env;
 use hololive_api_shared::gemini;
 use hololive_api_shared::scheduleposter::{ChangeTarget, Store};
+use hololive_db::postgres::Pool;
 use hololive_schedule_poster::{BASE_URL_ENV, ConfigError, Deps, Members, Service, load_config};
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::holodex;
-use hololive_shared::postgres::Pool;
 
 use crate::config::AdminPlaneConfig;
 
@@ -55,7 +54,7 @@ pub fn build_schedule_poster_service(
         gemini::adc::TokenSource::new(account)
             .map_err(|error| Failure::wrap("create schedule poster token source", error))?,
     );
-    let tls = holodex::platform_tls()
+    let tls = hololive_holodex::platform_tls()
         .map_err(|error| Failure::wrap("build schedule poster TLS config", error))?;
     let http = reqwest::Client::builder()
         .tls_backend_preconfigured(tls)

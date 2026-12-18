@@ -4,9 +4,8 @@ use std::time::Duration;
 
 use hololive_bot_commands::command::{Command, CommandType, Context as CommandContext};
 use hololive_bot_commands::handlers::FallbackMetrics;
-use hololive_shared::holodex;
-use hololive_shared::member::Member;
-use hololive_shared::valkey::{DualWindowDecision, Error as ValkeyError};
+use hololive_store::member::Member;
+use hololive_valkey::{DualWindowDecision, Error as ValkeyError};
 
 use super::support::{FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter};
 use crate::bot::orchestration::admission::{AdmissionLimiter, CommandAdmission};
@@ -21,7 +20,7 @@ struct RejectingLimiter;
 impl AdmissionLimiter for RejectingLimiter {
     fn admit(
         &self,
-        _request: hololive_shared::valkey::DualWindowRequest<'_>,
+        _request: hololive_valkey::DualWindowRequest<'_>,
     ) -> impl Future<Output = Result<DualWindowDecision, ValkeyError>> + Send {
         future::ready(Ok(DualWindowDecision {
             allowed: false,
@@ -83,7 +82,7 @@ async fn router_executes_help_sends_rate_limit_and_propagates_outcome_unknown() 
         &transport,
         "message:m1",
         None,
-        hololive_shared::template::Format::Plain,
+        hololive_store::template::Format::Plain,
     );
     let ctx = router_test_ctx();
     let router = router_with_limiter(Arc::clone(&formatter), None);
@@ -136,7 +135,7 @@ async fn shared_adapter_sanity_and_misc_types_compile() {
     let _ = (
         shared,
         size_of::<RouteError>(),
-        size_of::<holodex::Stream>(),
+        size_of::<hololive_holodex::Stream>(),
         size_of::<Member>(),
         size_of::<BotDependencies>(),
     );

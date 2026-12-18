@@ -9,12 +9,12 @@ mod supervisor;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use hololive_shared::contracts::sourceobservation::ObservationKind;
+use hololive_db::postgres::Pool;
+use hololive_model::contracts::sourceobservation::ObservationKind;
 use hololive_shared::health::Health;
 use hololive_shared::metrics::Families;
-use hololive_shared::postgres::Pool;
 use hololive_shared::runtimepolicy::POSTGRES_RUNTIME_ROLE_USER;
-use hololive_shared::valkey::Signaler;
+use hololive_valkey::Signaler;
 use tokio_util::sync::CancellationToken;
 use workercontract::{QueueSampler, QueueScope, QueueTarget, Registration, Totals};
 
@@ -24,11 +24,10 @@ pub use config::{
 pub use error::{Error, Fault};
 
 use error::input_read;
+use hololive_youtube_observation::ClaimOptions;
+use hololive_youtube_projection::{default_policy_schedules, live_freshness_budget};
 use store::{Postgres, Project, Projector, Store};
 use supervisor::{SampleSource, Settings, Shared, Supervisor};
-
-use crate::sourceobservation::ClaimOptions;
-use crate::targetprojection::{default_policy_schedules, live_freshness_budget};
 
 pub const WORKER_ID: &str = "source_observation";
 const CONSUMER_NAME: &str = "hololive-api-youtube";

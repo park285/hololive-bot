@@ -2,6 +2,7 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use hololive_shared::alarmtiming::Targets;
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
@@ -11,7 +12,6 @@ use crate::checker::policy::Policy;
 use crate::checker::testing::{Alarm, Database, FakeHolodex, TestKv, at, upcoming};
 use crate::checker::{Clock, Error};
 use crate::ledger;
-use hololive_shared::alarmtiming::Targets;
 
 #[test]
 fn the_first_run_waits_for_the_next_aligned_boundary() {

@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hololive_api_shared::alarmhttp::fixture::{Answer, Responder, Seen};
+use hololive_model::contracts::alarm::subscription::{ADVANCE_PATH, AdvanceMinutes};
 use hololive_shared::alarmtiming::Targets;
-use hololive_shared::contracts::alarm::subscription::{ADVANCE_PATH, AdvanceMinutes};
 use serde_json::json;
 use tokio::sync::{Notify, Semaphore};
 

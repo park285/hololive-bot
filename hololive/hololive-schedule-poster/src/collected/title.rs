@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use hololive_shared::member::{Member, Roster};
+use hololive_store::member::{Member, Roster};
 use icu_normalizer::ComposingNormalizerBorrowed;
 
 pub(super) const MAX_TITLE_CHARS: usize = 1000;

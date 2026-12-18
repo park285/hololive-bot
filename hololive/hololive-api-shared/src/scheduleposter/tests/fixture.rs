@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
+use hololive_db::postgres::{Pool, Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::{Pool, Querier, Statement, ToSql};
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
 use crate::scheduleposter::{

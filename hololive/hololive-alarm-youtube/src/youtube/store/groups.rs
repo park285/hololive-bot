@@ -1,15 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_model::youtube::contentid::LogicalKey;
 
 use super::ledger::{LedgerRecord, load_ledger};
 use super::{Delivery, Member, Outbox, Store, StoreError};
 use crate::youtube::DeliveryStatus;
 use crate::youtube::fence::{self, Observation};
 use crate::youtube::resolver::{DeliverySnapshot, Resolution};
-use hololive_shared::youtube::contentid::LogicalKey;
 
 static GROUP_PARENTS: LazyLock<Statement> = LazyLock::new(|| {
     super::compose(

@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use hololive_shared::failure::render;
+use hololive_youtube_observation::{RetentionBudget, RetentionResult};
+use hololive_youtube_projection::RetentionRequest;
 use tokio::time::Instant;
 
 use super::super::error::{Error, Fault, Wrap, retryable};
@@ -9,12 +11,10 @@ use super::super::metrics::{Operation, Phase};
 use super::super::store::Store;
 use super::loops::ticker;
 use super::{Supervisor, now};
-use crate::sourceobservation::{self, RetentionBudget, RetentionResult};
-use crate::targetprojection::{self, RetentionRequest};
 
 const PROJECTION_RETENTION_MAX_BATCHES: usize = 64;
 
-type ProjectionTotal = targetprojection::RetentionResult;
+type ProjectionTotal = hololive_youtube_projection::RetentionResult;
 
 const fn accumulate(total: &mut ProjectionTotal, part: &ProjectionTotal) {
     total.leases_deleted += part.leases_deleted;
@@ -23,9 +23,9 @@ const fn accumulate(total: &mut ProjectionTotal, part: &ProjectionTotal) {
     total.generations_deleted += part.generations_deleted;
 }
 
-fn partial_projection(error: &targetprojection::Error) -> ProjectionTotal {
+fn partial_projection(error: &hololive_youtube_projection::Error) -> ProjectionTotal {
     match error {
-        targetprojection::Error::Retention { partial, .. } => *partial,
+        hololive_youtube_projection::Error::Retention { partial, .. } => *partial,
         _ => ProjectionTotal::default(),
     }
 }
@@ -104,13 +104,15 @@ impl<S: Store> Supervisor<S> {
                 metrics.source_retention(&result, false);
                 None
             }
-            Ok(Err(sourceobservation::Error::Stopping { partial })) => {
+            Ok(Err(hololive_youtube_observation::Error::Stopping { partial })) => {
                 metrics.source_retention(&partial, false);
                 Some(Fault::Stopping)
             }
             Ok(Err(error)) => {
                 let partial = match &error {
-                    sourceobservation::Error::Retention { partial, .. } => partial.as_ref().clone(),
+                    hololive_youtube_observation::Error::Retention { partial, .. } => {
+                        partial.as_ref().clone()
+                    }
                     _ => RetentionResult::default(),
                 };
                 metrics.source_retention(&partial, true);

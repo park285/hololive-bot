@@ -19,7 +19,7 @@ mod tests;
 
 pub(super) use outlines::OutlineCache;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug)]
 pub struct DrawnText {
     pub value: String,
@@ -35,7 +35,7 @@ pub struct Canvas<'a> {
     pub w: f64,
     pub h: f64,
     scratch: Scratch,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub drawn_text: Vec<DrawnText>,
 }
 
@@ -182,7 +182,7 @@ impl<'a> Canvas<'a> {
             w: Self::CARD_WIDTH,
             h: Self::CARD_HEIGHT,
             scratch: Scratch::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             drawn_text: Vec::new(),
         }
     }
@@ -287,7 +287,7 @@ impl<'a> Canvas<'a> {
             w: self.w,
             h: self.h,
             scratch: Scratch::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             drawn_text: Vec::new(),
         };
         paint(&mut tile);
@@ -394,7 +394,7 @@ impl<'a> Canvas<'a> {
             w: self.w,
             h: self.h,
             scratch: Scratch::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             drawn_text: Vec::new(),
         };
         paint(&mut layer);

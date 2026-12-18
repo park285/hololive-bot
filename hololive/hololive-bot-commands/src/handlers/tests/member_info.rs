@@ -1,4 +1,4 @@
-use hololive_shared::member::{Aliases, Member};
+use hololive_store::member::{Aliases, Member};
 
 use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::handlers::fixture::FakeLookup;

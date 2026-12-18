@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
 
 use super::support::{Fixture, simple};
 use crate::ledger::{RETENTION_LOCK_KEY, Retention, Swept};

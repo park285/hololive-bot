@@ -1,6 +1,6 @@
 use std::fmt;
 
-use hololive_shared::contracts::alarm::{AlarmKind, GradeRegion};
+use hololive_model::contracts::alarm::{AlarmKind, GradeRegion};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CommandType {

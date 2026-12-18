@@ -7,7 +7,7 @@ use hololive_api_shared::scheduleposter::{
 };
 use hololive_shared::failure::{Failure, render};
 use hololive_shared::lifecycle::Supervisor;
-use hololive_shared::member::Roster;
+use hololive_store::member::Roster;
 use regex::Regex;
 use time::OffsetDateTime;
 use tokio::sync::{mpsc, watch};

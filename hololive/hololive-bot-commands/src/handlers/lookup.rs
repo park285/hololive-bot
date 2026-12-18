@@ -1,4 +1,4 @@
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 use time::OffsetDateTime;
 
 use super::error::HandlerError;

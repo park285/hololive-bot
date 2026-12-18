@@ -3,9 +3,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
 
 use bytes::Bytes;
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::member::Member;
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_store::member::Member;
 use time::Duration;
 
 use super::{FakeReply, cmd, test_formatter, test_now};

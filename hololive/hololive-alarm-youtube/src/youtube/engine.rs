@@ -3,10 +3,10 @@ use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
-use hololive_shared::iris::Sender;
-use hololive_shared::kakaoroom::RoomLister;
+use hololive_db::postgres::Pool;
 use hololive_shared::metrics::Families;
-use hololive_shared::postgres::Pool;
+use hololive_store::iris::Sender;
+use hololive_store::kakaoroom::RoomLister;
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;

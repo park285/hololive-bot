@@ -1,7 +1,6 @@
-use std::collections::HashMap;
+use hololive_store::member::{Member, normalize};
 
-use hololive_shared::holodex;
-use hololive_shared::member::{Member, normalize};
+use std::collections::HashMap;
 
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
@@ -17,7 +16,7 @@ use crate::messaging::ErrorKey;
 const DEFAULT_SCHEDULE_DAYS: i64 = 7;
 const MAX_SCHEDULE_DAYS: i64 = 30;
 
-type GroupStreams = Vec<(String, Vec<holodex::Stream>)>;
+type GroupStreams = Vec<(String, Vec<hololive_holodex::Stream>)>;
 
 struct GroupReplyData {
     name: String,
@@ -27,7 +26,7 @@ struct GroupReplyData {
 }
 
 impl GroupReplyData {
-    fn push(&mut self, member: &Member, streams: Vec<holodex::Stream>) {
+    fn push(&mut self, member: &Member, streams: Vec<hololive_holodex::Stream>) {
         let name = matcher::display_name(member).to_owned();
         if streams.is_empty() {
             self.idle.push(name);
@@ -133,7 +132,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
         &self,
         group: &Group,
         days: i64,
-    ) -> Result<GroupReplyData, holodex::Error> {
+    ) -> Result<GroupReplyData, hololive_holodex::Error> {
         let hours = schedule_hours(days);
         let fetch = async |member: &Member| {
             self.streams

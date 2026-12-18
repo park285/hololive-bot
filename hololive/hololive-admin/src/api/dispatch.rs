@@ -1,4 +1,4 @@
-use hololive_shared::httpserver::Reply;
+use hololive_http::httpserver::Reply;
 use http::{HeaderValue, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use hololive_shared::postgres::{Statement, Template};
+use hololive_db::postgres::{Statement, Template};
 
 macro_rules! asset {
     ($name:literal) => {

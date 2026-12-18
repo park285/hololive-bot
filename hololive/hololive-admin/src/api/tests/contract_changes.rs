@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use hololive_api_shared::scheduleposter::{Candidate, Store, Week, post_url};
-use hololive_shared::postgres::{Querier, Statement, ToSql};
+use hololive_db::postgres::{Querier, Statement, ToSql};
 use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
 use time::macros::offset;

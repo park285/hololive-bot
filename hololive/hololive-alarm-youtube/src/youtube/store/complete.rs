@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_model::youtube::contentid::logical_id;
+use hololive_model::youtube::timestamp::canonical;
+use hololive_model::youtube::tracking::LATENCY_EXCEEDED_MILLIS;
 
 use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::claim::{HandoffAdmission, StartedOperation, completion_transitions, transitioned_at};
@@ -12,9 +15,6 @@ use super::{
     parsed,
 };
 use crate::youtube::LedgerStatus;
-use hololive_shared::youtube::contentid::logical_id;
-use hololive_shared::youtube::timestamp::canonical;
-use hololive_shared::youtube::tracking::LATENCY_EXCEEDED_MILLIS;
 
 const ADMIT_LOCK: Statement = Statement::asset(include_str!("../queries/handoff_admit_lock.sql"));
 const ADMIT: Statement = Statement::asset(include_str!("../queries/handoff_admit.sql"));

@@ -1,9 +1,9 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
-use hololive_shared::holodex::Limiter;
-use hololive_shared::testvalkey;
-use hololive_shared::valkey::{SlidingWindow, Valkey};
+use hololive_holodex::Limiter;
+use hololive_valkey::testvalkey;
+use hololive_valkey::{SlidingWindow, Valkey};
 
 use super::super::RateLimit;
 

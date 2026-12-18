@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::time::SystemTime;
 
-use hololive_shared::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
+use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
 use thiserror::Error;
 
@@ -12,7 +13,6 @@ use super::failure::failure_transitions;
 use super::{Delivery, Store, StoreError, column, millis, parsed, sorted_unique};
 use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::Failure;
-use hololive_shared::hex::hex;
 
 const INSERT: Statement = Statement::asset(include_str!("../queries/send_request_insert.sql"));
 const GET: Statement = Statement::asset(include_str!("../queries/send_request_get.sql"));
@@ -299,7 +299,7 @@ async fn verify_owners(
             )
             .await?
             .try_get(0)
-            .map_err(|error| StoreError::Db(hololive_shared::postgres::Error::Db(error)))?;
+            .map_err(|error| StoreError::Db(hololive_db::postgres::Error::Db(error)))?;
         if valid != Some(true) {
             return Err(invalid("advance request generation: stale owner"));
         }

@@ -1,10 +1,9 @@
-use std::path::Path;
-use std::time::Duration;
-
-use hololive_shared::holodex;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::CacheSettings;
+
 use iris_client::TransportKind;
+use std::path::Path;
+use std::time::Duration;
 
 use super::super::{Celebration, DispatchRetention, SHORT_LINK_ORIGIN, XSpaces};
 use super::{MISSING_SETTINGS_DIR, Overrides, assert_rejections, env_with, load};
@@ -239,7 +238,7 @@ fn scheduler_defaults() {
 #[test]
 fn egress_defaults() {
     let config = load(&[]).expect("default config");
-    assert_eq!(config.holodex.config, holodex::Config::default());
+    assert_eq!(config.holodex.config, hololive_holodex::Config::default());
     assert_eq!(config.iris.transport, TransportKind::H3);
     assert!(!config.iris.markdown_replies);
     assert_eq!(config.server.port, 30_001);
@@ -320,7 +319,7 @@ fn holodex_values_reach_the_client_config() {
         ("HOLODEX_REQUEST_DELAY_MS", "0"),
     ])
     .expect("explicit holodex config");
-    let want = holodex::Config {
+    let want = hololive_holodex::Config {
         timeout: Duration::from_secs(40),
         per_attempt_timeout: Duration::from_secs(15),
         max_retry_attempts: 0,
@@ -328,7 +327,7 @@ fn holodex_values_reach_the_client_config() {
         idle_conn_timeout: Duration::ZERO,
         max_concurrent_requests: 6,
         request_delay: Duration::ZERO,
-        ..holodex::Config::default()
+        ..hololive_holodex::Config::default()
     };
     assert_eq!(config.holodex.config, want);
     assert_eq!(config.holodex.api_key.expose(), "dummy-holodex");

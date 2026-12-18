@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use hololive_shared::health::{Component, Health};
 use hololive_shared::metrics::Families;
+use hololive_youtube_observation::{ClaimKey, ClaimOptions, ClaimWork};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
@@ -22,12 +23,11 @@ use super::config::Config;
 use super::error::{Error, Fault, Wrap};
 use super::metrics::{Metrics, Operation};
 use super::store::Store;
-use crate::sourceobservation::{self, ClaimKey, ClaimOptions, ClaimWork};
 
 pub(super) const HEALTH_COMPONENT: &str = "youtube";
 
 pub(super) type SampleFuture =
-    Pin<Box<dyn Future<Output = Result<QueueValues, sourceobservation::Error>> + Send>>;
+    Pin<Box<dyn Future<Output = Result<QueueValues, hololive_youtube_observation::Error>> + Send>>;
 pub(super) type SampleSource = Box<dyn Fn() -> SampleFuture + Send + Sync>;
 pub(super) type Sampler = QueueSampler<SampleSource>;
 
@@ -292,7 +292,8 @@ impl<S: Store> Supervisor<S> {
     pub(in crate::runtime) async fn store_claim_for_test(
         &self,
         deadline: std::time::Instant,
-    ) -> Result<sourceobservation::ClaimedBatch, sourceobservation::Error> {
+    ) -> Result<hololive_youtube_observation::ClaimedBatch, hololive_youtube_observation::Error>
+    {
         self.store.claim(&self.settings.claim, deadline).await
     }
 

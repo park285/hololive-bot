@@ -10,16 +10,10 @@ publish.workspace = true
 name = "hololive_shared"
 path = "src/lib.rs"
 
-[features]
-testing = []
-
 [dependencies]
 aws-lc-rs.workspace = true
 base64.workspace = true
 bytes.workspace = true
-cache.workspace = true
-deadpool.workspace = true
-deadpool-postgres.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true
 logging.workspace = true
@@ -37,9 +31,6 @@ icu_normalizer.workspace = true
 jsonv.workspace = true
 kakaoformat.workspace = true
 kakaotalk-bot.workspace = true
-minijinja.workspace = true
-postgres-protocol.workspace = true
-redis.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
@@ -49,15 +40,11 @@ rustix = { workspace = true, features = ["net", "param", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
-stringprep.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["macros", "parsing"] }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal"] }
-tokio-postgres.workspace = true
-tokio-postgres-rustls.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-uuid.workspace = true
 workercontract.workspace = true
 zeroize.workspace = true
 

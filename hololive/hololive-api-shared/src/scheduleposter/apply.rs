@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use hololive_render::schedulecard::same_text;
+use hololive_render_schedule::same_text;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use super::Error;

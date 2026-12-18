@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Lease, Querier, Statement};
+use hololive_db::postgres::{Lease, Querier, Statement};
 
 use crate::{TestDatabase, apply_migrations, migrations_dir, read_migrations};
 

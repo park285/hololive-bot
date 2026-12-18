@@ -113,8 +113,10 @@ RUST_GATE_PACKAGES="hololive-dbtest hololive-api" bash scripts/ci/rust-gate.sh
 [달력과 일정표 렌더링](docs/current/services/hololive-api.md#달력과-일정표-렌더링)은 아래 명령으로 측정합니다. 두 번째 명령처럼 사례 이름을 지정할 수도 있습니다.
 
 ```bash
-cargo bench --locked -p hololive-render --bench render
-cargo bench --locked -p hololive-render --bench render -- prism-bday sopia-3x4 overflow-kyoko-3x4
+cargo bench --locked -p hololive-render-calendar --bench render
+cargo bench --locked -p hololive-render-schedule --bench render
+cargo bench --locked -p hololive-render-calendar --bench render -- prism-bday
+cargo bench --locked -p hololive-render-schedule --bench render -- sopia-3x4 overflow-kyoko-3x4
 ```
 
 CSV에는 사례별 페이지 수, PNG 바이트 합계, 첫 호출 시간과 이어지는 5회 측정의 중앙값이 마이크로초 단위로 나옵니다. 같은 프로세스에서 렌더러를 재사용하므로 앞선 사례와 글꼴이나 배경 캐시를 공유할 수 있습니다. 특정 사례를 처음부터 측정할 때는 그 이름만 지정합니다. API 대기열, 네트워크와 완성 이미지 캐시는 측정 범위에서 제외합니다.

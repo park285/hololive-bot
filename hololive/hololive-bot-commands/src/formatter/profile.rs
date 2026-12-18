@@ -1,5 +1,5 @@
-use hololive_shared::member::Member;
-use hololive_shared::template::{self as view, TemplateKey};
+use hololive_store::member::Member;
+use hololive_store::template::{self as view, TemplateKey};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Url;
 use time::Date;

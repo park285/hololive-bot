@@ -12,10 +12,9 @@ use hololive_bot_commands::handlers::{
 use hololive_bot_commands::matcher::{Group, Lookup};
 use hololive_bot_commands::render::CalendarError;
 use hololive_bot_commands::render::calendar::CalendarMonth;
-use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
-use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse};
-use hololive_shared::holodex;
-use hololive_shared::member::{self, CalendarEntry, Roster};
+use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
+use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse};
+use hololive_store::member::{self, CalendarEntry, Roster};
 use iris_client::Error as IrisError;
 
 use super::ingress::{RoomAccess, RoomObserver};
@@ -41,7 +40,8 @@ impl<T: StreamProvider> StreamProvider for Shared<T> {
     fn upcoming_streams(
         &self,
         hours: u32,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::StreamsError>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::StreamsError>> + Send
+    {
         self.0.upcoming_streams(hours)
     }
 
@@ -50,7 +50,8 @@ impl<T: StreamProvider> StreamProvider for Shared<T> {
         channel_id: &str,
         hours: u32,
         include_live: bool,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send
+    {
         self.0.channel_schedule(channel_id, hours, include_live)
     }
 }
@@ -168,7 +169,7 @@ impl<T: RoomObserver> RoomObserver for Shared<T> {
 }
 
 impl<T: ReadyCache> ReadyCache for Shared<T> {
-    fn ping(&self) -> impl Future<Output = Result<(), hololive_shared::valkey::Error>> + Send {
+    fn ping(&self) -> impl Future<Output = Result<(), hololive_valkey::Error>> + Send {
         self.0.ping()
     }
 }

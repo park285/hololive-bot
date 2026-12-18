@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use hololive_shared::member::{Member, Roster};
+use hololive_store::member::{Member, Roster};
 
 use super::Lookup;
 use super::normalize::normalize_suffix;

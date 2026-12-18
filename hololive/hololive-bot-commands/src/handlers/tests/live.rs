@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
-use hololive_shared::member::Member;
-use hololive_shared::postgres::Error as PgError;
+use hololive_db::postgres::Error as PgError;
+use hololive_store::member::Member;
 
 use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::collabmembers;

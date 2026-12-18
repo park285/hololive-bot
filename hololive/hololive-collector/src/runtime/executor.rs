@@ -6,7 +6,11 @@ mod settle;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{FailureClass, LeaseProof};
+use hololive_collector_core::collecterr::{CollectError, OperationCode};
+use hololive_collector_core::collection::{JobKind, RetryBounds, Revoked};
+use hololive_collector_lease::publish::Publisher;
+use hololive_collector_lease::{JobLease, JobSpec, Joined, RunResult};
+use hololive_model::contracts::sourceobservation::{FailureClass, LeaseProof};
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 use workercontract::{AttemptOutcome, Counters, ExecutorTracker};
@@ -17,10 +21,6 @@ use super::{
     Acquire, Attempt, FatalSink, Metrics, Registered, Registry, RunError, Tracker, attempt,
     invalid_tuple, lease_cause,
 };
-use crate::collecterr::{CollectError, OperationCode};
-use crate::collection::{JobKind, RetryBounds, Revoked};
-use crate::joblease::{self, JobLease, JobSpec, Joined, RunResult};
-use crate::publish::Publisher;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -36,7 +36,7 @@ pub struct Settings {
 }
 
 pub struct Parts {
-    pub repository: joblease::Repository,
+    pub repository: hololive_collector_lease::Repository,
     pub registry: Registry,
     pub publisher: Publisher,
     pub owner: String,
@@ -54,7 +54,7 @@ pub struct Observers {
 }
 
 pub struct Executor {
-    repository: joblease::Repository,
+    repository: hololive_collector_lease::Repository,
     registry: Registry,
     publisher: Publisher,
     owner: String,
@@ -184,7 +184,7 @@ impl Executor {
         let metrics = &self.observers.metrics;
         let acquired = timeout_at(deadline, self.repository.acquire(spec, &self.owner))
             .await
-            .unwrap_or(Err(joblease::Error::Timeout(
+            .unwrap_or(Err(hololive_collector_lease::Error::Timeout(
                 "acquire collection job lease",
             )));
         let result = match acquired {
@@ -192,7 +192,7 @@ impl Executor {
                 metrics.acquire(spec.kind(), Acquire::Acquired);
                 return Some(lease);
             }
-            Err(joblease::Error::NotAcquired) => Acquire::NotAcquired,
+            Err(hololive_collector_lease::Error::NotAcquired) => Acquire::NotAcquired,
             Err(error) if superseded(error.revoked()) => Acquire::Superseded,
             Err(error) => {
                 let failure = Failure {
@@ -214,7 +214,7 @@ impl Executor {
         let executor = Arc::clone(self);
         let callback = acquired.clone();
         let config = *self.repository.config();
-        let result = joblease::run(
+        let result = hololive_collector_lease::run(
             &config,
             &acquired.lease,
             shutdown,

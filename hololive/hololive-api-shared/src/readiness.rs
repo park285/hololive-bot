@@ -4,10 +4,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_db::postgres::Pool;
+use hololive_http::httpserver::{Reply, Responder, json};
 use hololive_shared::health::Health;
-use hololive_shared::httpserver::{Reply, Responder, json};
-use hololive_shared::postgres::Pool;
-use hololive_shared::valkey::Valkey;
+use hololive_valkey::Valkey;
 use http::StatusCode;
 use serde::Serialize;
 use tokio::task::JoinSet;

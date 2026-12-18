@@ -1,4 +1,4 @@
-use hololive_shared::contracts::alarm::AlarmKind;
+use hololive_model::contracts::alarm::AlarmKind;
 
 use super::{Parsed, normalize, parsed};
 use crate::command::{AlarmSelection, AlarmTarget, Command};

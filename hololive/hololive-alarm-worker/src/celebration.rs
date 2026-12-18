@@ -1,7 +1,7 @@
 use std::time::Instant;
 
-use hololive_shared::contracts::alarm::CelebrationKind;
-use hololive_shared::postgres::{self, Pool, Querier, Row, Statement};
+use hololive_db::postgres::{self, Pool, Querier, Row, Statement};
+use hololive_model::contracts::alarm::CelebrationKind;
 use thiserror::Error;
 use time::{Date, Duration, Month, OffsetDateTime, Time, UtcOffset};
 use tokio_util::sync::CancellationToken;

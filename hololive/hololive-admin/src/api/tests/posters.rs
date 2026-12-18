@@ -4,12 +4,11 @@ use hololive_api_shared::scheduleposter::{
     COLLECTED_POST_URL, Candidate, CollectedSaveOutcome, CollectedSaveRequest, Image, ImageType,
     Row, RowStatus, Store, ThumbnailCandidate, Week, collected_poster_id,
 };
+use hololive_db::postgres::{Querier, Statement};
 use http::Method;
 use serde_json::{Value, json};
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
-
-use hololive_shared::postgres::{Querier, Statement};
 
 use super::harness::{Harness, Setup};
 

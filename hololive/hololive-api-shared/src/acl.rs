@@ -3,7 +3,7 @@ use std::fmt;
 use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{self, Lease, Pool, Querier, Statement};
+use hololive_db::postgres::{self, Lease, Pool, Querier, Statement};
 use tokio::sync::Mutex;
 
 mod settings;

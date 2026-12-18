@@ -3,9 +3,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_shared::metrics::{Families, Metric, Observations};
-
-use crate::sourceobservation::{RetentionResult, retention_tables};
-use crate::targetprojection;
+use hololive_youtube_observation::{RetentionResult, retention_tables};
 
 const CLAIM_LOST: Metric<'static> = Metric::counter(
     "hololive_youtube_plane_claim_lost_total",
@@ -413,7 +411,7 @@ impl Metrics {
 
     pub(super) fn projection_retention(
         &self,
-        result: &targetprojection::RetentionResult,
+        result: &hololive_youtube_projection::RetentionResult,
         failed: bool,
     ) {
         let mut state = self.lock();

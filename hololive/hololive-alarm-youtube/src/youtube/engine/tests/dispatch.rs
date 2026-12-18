@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::Statement;
+use hololive_db::postgres::Statement;
+use hololive_model::contracts::youtube::OutboxKind;
 
 use super::iris::Reply;
 use super::{Fixture, community, config};

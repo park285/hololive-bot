@@ -1,13 +1,12 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use hololive_shared::postgres;
+use hololive_db::postgres;
+use hololive_shared::rfc3339::Timestamp;
 use thiserror::Error;
 use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
-
-use hololive_shared::rfc3339::Timestamp;
 
 use crate::ledger;
 use crate::payload::Stream;
@@ -117,7 +116,7 @@ pub enum Error {
     #[error("dedup: {0}")]
     Dedup(#[from] DedupError),
     #[error("fetch channels live status: {0}")]
-    Holodex(#[source] hololive_shared::holodex::Error),
+    Holodex(#[source] hololive_holodex::Error),
     #[error("fetch channels live status: deadline exceeded")]
     HolodexBudget,
     #[error("live alarm persistence: {field} {problem}")]

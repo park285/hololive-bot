@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use hololive_shared::contracts::alarm::GradeRegion;
+use hololive_model::contracts::alarm::GradeRegion;
 use regex::Regex;
 
 use super::{Parsed, join, normalize, parse_int, parsed};

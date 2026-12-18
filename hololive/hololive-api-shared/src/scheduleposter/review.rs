@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Querier, Row, ToSql, TxOptions};
+use hololive_db::postgres::{Querier, Row, ToSql, TxOptions};
 use time::{Date, OffsetDateTime};
 
 use super::pg::Columns;
@@ -375,7 +375,7 @@ async fn lock_unreviewed(tx: &impl Querier, id: i64) -> Result<(), Error> {
 
 async fn change_week(
     tx: &impl Querier,
-    statement: &hololive_shared::postgres::Statement,
+    statement: &hololive_db::postgres::Statement,
     (id, expected_revision, week): (i64, i64, Week),
     extra: &[&(dyn ToSql + Sync)],
 ) -> Result<i64, Error> {
@@ -424,7 +424,7 @@ pub(super) async fn delete_rows(tx: &impl Querier, id: i64) -> Result<(), Error>
 
 pub(super) async fn mutate(
     querier: &impl Querier,
-    (action, statement): (&'static str, &hololive_shared::postgres::Statement),
+    (action, statement): (&'static str, &hololive_db::postgres::Statement),
     (id, expected_revision): (i64, i64),
     extra: &[&(dyn ToSql + Sync)],
 ) -> Result<i64, Error> {

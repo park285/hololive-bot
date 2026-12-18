@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::member::{Member, Roster};
-use hololive_shared::postgres::Querier;
+use hololive_store::member::{Member, Roster};
 use time::macros::{date, datetime};
 use time::{Duration, OffsetDateTime};
 

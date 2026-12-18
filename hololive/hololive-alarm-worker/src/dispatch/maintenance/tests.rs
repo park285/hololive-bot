@@ -1,8 +1,8 @@
 use std::time::Duration;
 
+use hololive_db::postgres::{Querier, Statement};
 use hololive_dbtest::TestDatabase;
 use hololive_shared::metrics::Families;
-use hololive_shared::postgres::{Querier, Statement};
 use tokio_util::sync::CancellationToken;
 
 use super::{BacklogObserver, Maintenance, Recovery};

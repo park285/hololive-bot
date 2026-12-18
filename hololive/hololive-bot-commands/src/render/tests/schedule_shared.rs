@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 
 use super::schedule::{classic, highlighted, highlighted_titles, req};
 use super::support::{
@@ -295,7 +295,7 @@ fn sample_provisional_schedule(poster_id: i64) -> PublishedSchedule {
 #[tokio::test]
 async fn provisional_cards_share_unified_cache_prewarm_and_rotate_koyori_variants() {
     let koyori_channel = "UC6eWCld0KwmyHFbAqK3V-Rw";
-    let expected = hololive_render::schedulecard::variants(koyori_channel);
+    let expected = hololive_render_schedule::variants(koyori_channel);
     assert_eq!(expected.len(), 6);
     let rig = Rig::shared(photos()).await;
     let fake = FakeSchedule::new(|_, card| {

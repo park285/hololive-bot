@@ -3,9 +3,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use cache::flight::{FlightError, FlightOptions, FlightOutcome, SingleFlight};
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_render::schedulecard;
-use hololive_shared::member::Member;
 use hololive_shared::panicguard;
+use hololive_store::member::Member;
 use tokio::time::Instant;
 
 use super::{CardInput, Inner, ScheduleError, ScheduleKey, card};
@@ -60,9 +59,9 @@ const fn outcome(coalesced: bool, rendered: bool) -> Outcome {
     }
 }
 
-fn draw_error(error: schedulecard::RenderError) -> ScheduleError {
+fn draw_error(error: hololive_render_schedule::RenderError) -> ScheduleError {
     match error {
-        schedulecard::RenderError::Budget => ScheduleError::Budget,
+        hololive_render_schedule::RenderError::Budget => ScheduleError::Budget,
         other => ScheduleError::Draw(Arc::new(other)),
     }
 }

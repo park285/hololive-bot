@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{self, Lease, Pool, Tx, TxOptions};
+use hololive_db::postgres::{self, Lease, Pool, Tx, TxOptions};
 
 mod apply;
 mod collected;

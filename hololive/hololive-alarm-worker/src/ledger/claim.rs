@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::postgres::{Querier, Row, Statement, Template};
+use hololive_db::postgres::{Querier, Row, Statement, Template};
 use serde::Deserialize;
 use serde_json::Value;
 

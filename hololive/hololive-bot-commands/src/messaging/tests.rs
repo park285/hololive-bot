@@ -1,4 +1,4 @@
-use hololive_shared::contracts::alarm::{AlarmKind, GradeRegion};
+use hololive_model::contracts::alarm::{AlarmKind, GradeRegion};
 use serde::Deserialize;
 
 use super::*;

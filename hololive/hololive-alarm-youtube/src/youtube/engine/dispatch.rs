@@ -2,9 +2,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::iris;
-use hololive_shared::kakaoroom::RoomLister;
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_store::iris;
+use hololive_store::kakaoroom::RoomLister;
 use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;

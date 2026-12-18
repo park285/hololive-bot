@@ -1,14 +1,15 @@
+use hololive_db::postgres::{Querier, Statement};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::{Querier, Statement};
 use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
 const MIDNIGHT: Time = Time::MIDNIGHT;
+
+use hololive_model::contracts::alarm::CelebrationKind;
 
 use super::{
     Cycle, Member, Schedule, birthday_ordinal, celebrate, celebrations, due, first_run_at, kst,
     next_run_at, run, run_cycle,
 };
-use hololive_shared::contracts::alarm::CelebrationKind;
 use tokio_util::sync::CancellationToken;
 
 use crate::ledger::{Publisher, Store};

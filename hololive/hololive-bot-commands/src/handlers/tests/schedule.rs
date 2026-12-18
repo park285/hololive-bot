@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
-use hololive_shared::holodex::{self, StreamsError};
-use hololive_shared::member::Member;
-use hololive_shared::postgres::Error as PgError;
+use hololive_db::postgres::Error as PgError;
+use hololive_holodex::StreamsError;
 use hololive_shared::rfc3339::Timestamp;
+use hololive_store::member::Member;
 use time::Duration;
 use tokio::sync::Notify;
 
@@ -19,7 +19,7 @@ use crate::matcher::Group;
 use crate::messaging::ErrorKey;
 
 type SeenChannels = Arc<Mutex<Vec<(String, u32)>>>;
-type ChannelStreamMap = HashMap<String, Result<Vec<holodex::Stream>, bool>>;
+type ChannelStreamMap = HashMap<String, Result<Vec<hololive_holodex::Stream>, bool>>;
 
 #[derive(Clone, Default)]
 struct FakeScheduleStreams {
@@ -32,7 +32,7 @@ impl StreamProvider for FakeScheduleStreams {
     fn upcoming_streams(
         &self,
         _hours: u32,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, StreamsError>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, StreamsError>> + Send {
         future::ready(Ok(Vec::new()))
     }
 
@@ -41,7 +41,7 @@ impl StreamProvider for FakeScheduleStreams {
         channel_id: &str,
         hours: u32,
         _include_live: bool,
-    ) -> Result<Vec<holodex::Stream>, holodex::Error> {
+    ) -> Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error> {
         self.seen
             .lock()
             .expect("seen")
@@ -51,7 +51,7 @@ impl StreamProvider for FakeScheduleStreams {
         }
         match self.by_channel.get(channel_id) {
             Some(Ok(items)) => Ok(items.clone()),
-            Some(Err(_)) => Err(holodex::Error::CircuitOpen),
+            Some(Err(_)) => Err(hololive_holodex::Error::CircuitOpen),
             None => Ok(Vec::new()),
         }
     }
@@ -87,8 +87,8 @@ fn member(id: i32, channel_id: &str, name: &str, short_ko: &str) -> Member {
     }
 }
 
-fn scheduled(id: &str, channel_id: &str) -> holodex::Stream {
-    holodex::Stream {
+fn scheduled(id: &str, channel_id: &str) -> hololive_holodex::Stream {
+    hololive_holodex::Stream {
         id: id.to_owned(),
         title: format!("Stream {id}"),
         channel_id: channel_id.to_owned(),
@@ -341,8 +341,8 @@ fn large_group_fixture() -> (FakeScheduleStreams, FakeLookup) {
             &format!("Member{i}"),
             &format!("멤버{i}-{suffix}"),
         );
-        let list: Vec<holodex::Stream> = (0..5)
-            .map(|j| holodex::Stream {
+        let list: Vec<hololive_holodex::Stream> = (0..5)
+            .map(|j| hololive_holodex::Stream {
                 title: format!("Broadcast-{i}-{j}-{suffix}"),
                 ..scheduled(&format!("s-{i}-{j}"), &cid)
             })

@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use hololive_api_shared::scheduleposter::{RowStatus, Term, Week};
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 use regex::Regex;
 
 use super::config::glossary_text;

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_db::postgres::{FromSql, Pool, Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::contracts::youtube::{Community, OutboxKind, Short, Video, VideoFields};
-use hololive_shared::iris::Sender;
-use hololive_shared::postgres::{FromSql, Pool, Querier, Statement, ToSql};
+use hololive_model::contracts::youtube::{Community, OutboxKind, Short, Video, VideoFields};
+use hololive_store::iris::Sender;
 use iris_client::Client;
 use tokio_util::sync::CancellationToken;
 

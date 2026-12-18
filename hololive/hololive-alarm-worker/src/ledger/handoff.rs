@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::postgres::{Querier, Row, Statement, Template, ToSql};
+use hololive_db::postgres::{Querier, Row, Statement, Template, ToSql};
 
 use super::fence::{self, Action, Checks, Observation, Step};
 use super::{

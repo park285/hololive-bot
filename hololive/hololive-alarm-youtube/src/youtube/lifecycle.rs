@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::youtube::timestamp::canonical;
+use hololive_model::youtube::timestamp::canonical;
 use thiserror::Error;
 
 use super::DeliveryStatus;

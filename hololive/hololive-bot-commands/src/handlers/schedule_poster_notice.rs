@@ -3,8 +3,8 @@ use std::time::Duration;
 use hololive_api_shared::scheduleposter::{
     CardRequest, Notice, NoticeKind, PublishedSchedule, Settlement,
 };
-use hololive_shared::member::Member;
 use hololive_shared::privacylog;
+use hololive_store::member::Member;
 
 use super::error::{HandlerError, NoticeStageError};
 use super::ports::{LiveRoomLister, MemberLookup, ScheduleCardRenderer, ScheduleNoticeRepo};

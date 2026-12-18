@@ -230,7 +230,7 @@ async fn stats_count_members_and_alarm_entries_without_the_alarm_list() {
     let answer = harness.get("/api/holo/stats").await;
     assert_eq!(answer.status, 200);
     let stats = answer.json();
-    let members = hololive_shared::member::count(&harness.admin.acquire().await.expect("lease"))
+    let members = hololive_store::member::count(&harness.admin.acquire().await.expect("lease"))
         .await
         .expect("count");
     assert_eq!(stats["status"], "ok");

@@ -4,13 +4,13 @@ use std::time::{Duration, Instant};
 
 use hololive_shared::health::Health;
 use hololive_shared::runtimepolicy::POSTGRES_RUNTIME_ROLE_USER;
+use hololive_youtube_observation::RetentionResult;
 use tokio_util::sync::CancellationToken;
 use workercontract::{ExecutorSnapshot, QueueSnapshotStatus, QueueValues};
 
 use super::super::{Handle, Parts, Runtime};
 use super::fake::{Fake, FakeProjector, Hook, component, fake_config, harness_with, on, refreshed};
 use super::support::{config, database, pending_count, seed_recovery_queue};
-use crate::sourceobservation::RetentionResult;
 
 const QUEUE_SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
 

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_db::postgres::Pool;
 use hololive_shared::failure::render;
 use hololive_shared::health::Health;
-use hololive_shared::postgres::Pool;
 use hololive_shared::runtimepolicy::{POSTGRES_RUNTIME_ROLE_USER, POSTGRES_SCRAPER_ROLE_USER};
 use tokio_util::sync::CancellationToken;
 

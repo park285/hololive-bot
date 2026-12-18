@@ -1,8 +1,8 @@
 use hololive_api_shared::scheduleposter::{
     CollectedRawStream, OFFICIAL_POST_HEAD, PublishedSchedule, Row, Store, StreamStatus, Week,
 };
+use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::Querier;
 use time::OffsetDateTime;
 use time::macros::{date, datetime};
 

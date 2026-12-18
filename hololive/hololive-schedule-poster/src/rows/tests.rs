@@ -1,6 +1,6 @@
 use hololive_api_shared::scheduleposter::{RowsStatus, Term, Week};
+use hololive_store::member::Member;
 
-use hololive_shared::member::Member;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;

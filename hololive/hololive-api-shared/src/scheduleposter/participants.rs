@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use hololive_shared::member::{Member, Roster};
+use hololive_store::member::{Member, Roster};
 use icu_normalizer::ComposingNormalizerBorrowed;
 
 use super::{Korean, Row};
@@ -120,7 +120,7 @@ impl<'a> Participants<'a> {
 mod tests {
     use std::collections::HashSet;
 
-    use hololive_shared::member::{Member, Roster};
+    use hololive_store::member::{Member, Roster};
     use time::macros::date;
 
     use super::Participants;

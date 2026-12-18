@@ -2,6 +2,12 @@
 members = [
     "hololive/hololive-process",
     "hololive/hololive-shared",
+    "hololive/hololive-model",
+    "hololive/hololive-db",
+    "hololive/hololive-store",
+    "hololive/hololive-holodex",
+    "hololive/hololive-valkey",
+    "hololive/hololive-http",
     "hololive/hololive-dbtest",
     "hololive/hololive-api",
     "hololive/hololive-api-shared",
@@ -10,11 +16,21 @@ members = [
     "hololive/hololive-bot-commands",
     "hololive/hololive-bot-durability",
     "hololive/hololive-youtube",
+    "hololive/hololive-youtube-canonical",
+    "hololive/hololive-youtube-reconcile",
+    "hololive/hololive-youtube-observation",
+    "hololive/hololive-youtube-projection",
     "hololive/hololive-collector",
+    "hololive/hololive-collector-core",
+    "hololive/hololive-collector-youtubejs",
+    "hololive/hololive-collector-providers",
+    "hololive/hololive-collector-lease",
     "hololive/hololive-po-broker",
     "hololive/hololive-alarm-worker",
     "hololive/hololive-alarm-youtube",
     "hololive/hololive-render",
+    "hololive/hololive-render-schedule",
+    "hololive/hololive-render-calendar",
     "hololive/hololive-scripttest",
 ]
 resolver = "3"
@@ -34,15 +50,31 @@ sqlitedb = { package = "iris-shared-sqlitedb", version = "0.3.2" }
 ryu = "1.0.23"
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
+hololive-model = { path = "hololive/hololive-model" }
+hololive-db = { path = "hololive/hololive-db" }
+hololive-store = { path = "hololive/hololive-store" }
+hololive-holodex = { path = "hololive/hololive-holodex" }
+hololive-valkey = { path = "hololive/hololive-valkey" }
+hololive-http = { path = "hololive/hololive-http" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 hololive-render = { path = "hololive/hololive-render" }
+hololive-render-schedule = { path = "hololive/hololive-render-schedule" }
+hololive-render-calendar = { path = "hololive/hololive-render-calendar" }
 hololive-youtube = { path = "hololive/hololive-youtube" }
+hololive-youtube-canonical = { path = "hololive/hololive-youtube-canonical" }
+hololive-youtube-reconcile = { path = "hololive/hololive-youtube-reconcile" }
+hololive-youtube-observation = { path = "hololive/hololive-youtube-observation" }
+hololive-youtube-projection = { path = "hololive/hololive-youtube-projection" }
 hololive-api-shared = { path = "hololive/hololive-api-shared" }
 hololive-admin = { path = "hololive/hololive-admin" }
 hololive-schedule-poster = { path = "hololive/hololive-schedule-poster" }
 hololive-alarm-youtube = { path = "hololive/hololive-alarm-youtube" }
 hololive-bot-commands = { path = "hololive/hololive-bot-commands" }
 hololive-bot-durability = { path = "hololive/hololive-bot-durability" }
+hololive-collector-core = { path = "hololive/hololive-collector-core" }
+hololive-collector-youtubejs = { path = "hololive/hololive-collector-youtubejs" }
+hololive-collector-providers = { path = "hololive/hololive-collector-providers" }
+hololive-collector-lease = { path = "hololive/hololive-collector-lease" }
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"

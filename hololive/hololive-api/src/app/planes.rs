@@ -6,15 +6,14 @@ use hololive_admin::runtime::{
     self as admin_runtime, AdminPlane, AdminRuntime, CardDataChange, OnCardDataChanged,
     RunningAdminRuntime,
 };
-use hololive_shared::exposition::{Gather, Sources};
+use hololive_http::exposition::{Gather, Sources};
+use hololive_http::httpserver;
 use hololive_shared::failure::{Failure, render};
 use hololive_shared::health::Health;
-use hololive_shared::holodex;
-use hololive_shared::httpserver;
 use hololive_shared::lifecycle::{Reporter, ShutdownReport};
 use hololive_shared::metrics::Families;
 use hololive_shared::panicguard;
-use hololive_shared::valkey::{self, Signaler};
+use hololive_valkey::Signaler;
 use hololive_youtube::runtime as youtube_runtime;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -103,7 +102,10 @@ async fn assemble_remaining(
             return Err(abandon(error, Some(bot_plane), infra).await);
         }
     };
-    let wakeup = Arc::new(Signaler::new(&infra.valkey, valkey::YOUTUBE_DELIVERY));
+    let wakeup = Arc::new(Signaler::new(
+        &infra.valkey,
+        hololive_valkey::YOUTUBE_DELIVERY,
+    ));
     let youtube = match build_youtube(ctx.config, ctx.health, &infra, Arc::clone(&wakeup)).await {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -274,7 +276,7 @@ fn youtube_gatherer(handle: youtube_runtime::Handle, wakeup: Arc<Signaler>) -> G
         Box::pin(async move {
             handle.export(&mut families);
             wakeup.export(&mut families);
-            holodex::export(&mut families);
+            hololive_holodex::export(&mut families);
             families
         })
     })

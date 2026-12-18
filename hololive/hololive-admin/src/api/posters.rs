@@ -4,7 +4,7 @@ mod views;
 use std::sync::LazyLock;
 
 use hololive_api_shared::scheduleposter::{Error, ReviewStatus, Store, Week};
-use hololive_shared::httpserver::Reply;
+use hololive_http::httpserver::Reply;
 use http::StatusCode;
 use http::header::CONTENT_TYPE;
 use regex::Regex;

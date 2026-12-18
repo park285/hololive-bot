@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{Envelope, Provider};
+use hololive_collector_core::collection::JobKind;
+use hololive_model::contracts::sourceobservation::{Envelope, Provider};
 use hololive_shared::metrics::{Families, Metric, Observations};
 use time::OffsetDateTime;
 
 use super::{Attempt, LeasePhase};
-use crate::collection::JobKind;
 
 const ATTEMPTS: Metric<'static> = Metric::counter(
     "youtube_collection_attempts_total",

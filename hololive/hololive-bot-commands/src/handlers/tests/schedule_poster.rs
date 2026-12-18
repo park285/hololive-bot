@@ -9,8 +9,8 @@ use hololive_api_shared::scheduleposter::{
     self, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
     Settlement, Week,
 };
-use hololive_shared::member::Member;
-use hololive_shared::postgres::Error as PgError;
+use hololive_db::postgres::Error as PgError;
+use hololive_store::member::Member;
 use time::macros::date;
 
 use super::{FakeReply, cmd, test_formatter, test_now};

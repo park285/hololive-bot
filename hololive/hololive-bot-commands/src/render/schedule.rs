@@ -8,9 +8,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_render::schedulecard;
-use hololive_shared::member::Member;
-use hololive_shared::valkey::Valkey;
+use hololive_store::member::Member;
+use hololive_valkey::Valkey;
 
 use super::cache::{CacheStats, ImageCache, Limits};
 use super::draw::{Drawing, Priority, RenderExecutor, ScheduleDraw};
@@ -37,7 +36,7 @@ pub enum ScheduleError {
     #[error("render schedule card: deadline exceeded")]
     Timeout,
     #[error("draw schedule card")]
-    Draw(#[source] Arc<schedulecard::RenderError>),
+    Draw(#[source] Arc<hololive_render_schedule::RenderError>),
     #[error("draw schedule card: missing image page")]
     MissingPage,
     #[error("run shared schedule card render: panicked")]
@@ -82,17 +81,20 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    pub fn new(config: ScheduleConfig) -> Result<Self, schedulecard::FontError> {
+    pub fn new(config: ScheduleConfig) -> Result<Self, hololive_render_schedule::FontError> {
         Self::with_executor(config, RenderExecutor::for_host())
     }
 
     pub fn with_executor(
         config: ScheduleConfig,
         executor: RenderExecutor,
-    ) -> Result<Self, schedulecard::FontError> {
+    ) -> Result<Self, hololive_render_schedule::FontError> {
         Ok(Self::with_draw(
             config,
-            Drawing::new(Arc::new(schedulecard::Renderer::new()?), executor),
+            Drawing::new(
+                Arc::new(hololive_render_schedule::Renderer::new()?),
+                executor,
+            ),
             random_index,
             Limits {
                 entries: CACHE_LIMITS.0,
@@ -178,7 +180,7 @@ impl Schedule {
 
 impl Inner {
     fn pick_variant(&self, channel_id: &str, variant_seed: Option<u64>) -> &'static str {
-        let pool = schedulecard::variants(channel_id);
+        let pool = hololive_render_schedule::variants(channel_id);
         match variant_seed {
             Some(seed) if !pool.is_empty() => {
                 let len = u64::try_from(pool.len()).unwrap_or(1);

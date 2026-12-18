@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 
 use super::error::HandlerError;
 use super::ports::MemberLookup;

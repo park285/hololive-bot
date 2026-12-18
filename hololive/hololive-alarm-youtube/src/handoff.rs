@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use hololive_shared::iris::{Check, Decision, Lookup, decide, next_step};
 use hololive_shared::kakaobot::Receipt;
 use hololive_shared::metrics::{Families, Metric};
+use hololive_store::iris::{Check, Decision, Lookup, decide, next_step};
 use iris_client::{Client, Error as IrisError, ReplyStatusSnapshot};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;

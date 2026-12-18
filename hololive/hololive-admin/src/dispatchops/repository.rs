@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{
+use hololive_db::postgres::{
     self, FromSql, IsolationLevel, Querier, Row, Statement, ToSql, Tx, TxOptions,
 };
 use hololive_shared::rfc3339::Timestamp;

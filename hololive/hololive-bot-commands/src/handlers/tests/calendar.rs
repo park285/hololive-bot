@@ -2,9 +2,9 @@ use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use hololive_shared::contracts::alarm::CelebrationKind;
-use hololive_shared::member::{self, CalendarEntry, Member};
-use hololive_shared::postgres::Error as PgError;
+use hololive_db::postgres::Error as PgError;
+use hololive_model::contracts::alarm::CelebrationKind;
+use hololive_store::member::{self, CalendarEntry, Member};
 
 use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::command::Calendar;

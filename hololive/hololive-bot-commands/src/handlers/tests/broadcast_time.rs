@@ -1,7 +1,7 @@
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 use time::Duration;
 
 use super::{FakeReply, cmd, test_formatter, test_now};

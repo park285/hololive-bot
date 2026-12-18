@@ -14,7 +14,7 @@ use hololive_api_shared::scheduleposter::{
     CollectedWeekState, ReviewStatus, Row, RowsStatus, Week, validate_rows,
 };
 use hololive_shared::failure::{Failure, render};
-use hololive_shared::member::{Member, Roster};
+use hololive_store::member::{Member, Roster};
 use time::macros::offset;
 use time::{Date, OffsetDateTime, PrimitiveDateTime, Time};
 use tokio::time::Instant;

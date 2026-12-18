@@ -1,5 +1,5 @@
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::iris::Prepared;
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_store::iris::Prepared;
 use time::OffsetDateTime;
 
 use super::{CHANNEL, Fixture, MEMBER_ROW};

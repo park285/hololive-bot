@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hololive_api_shared::alarmhttp::fixture::{Answer, Seen, scripted};
-use hololive_shared::postgres::Querier;
+use hololive_db::postgres::Querier;
 use serde_json::json;
 use tokio::sync::Semaphore;
 

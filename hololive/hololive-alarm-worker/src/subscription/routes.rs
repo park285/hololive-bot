@@ -1,14 +1,15 @@
 use std::sync::Arc;
 
-use hololive_shared::contracts::alarm::Envelope;
-use hololive_shared::contracts::alarm::subscription::{
+use hololive_http::httpserver::{Extra, Handler, Payload, Reply, ReplyFuture, Route, json};
+use hololive_model::contracts::alarm::Envelope;
+use hololive_model::contracts::alarm::subscription::{
     ADVANCE_PATH, AdvanceMinutes, BODY_LIMIT, CLEAR_PATH, COUNT_PATH, ClearRoom, Cleared,
     ENTRIES_PATH, ENTRY_PAGE_PATH, Entry, EntryCount, EntryPage, EntryPageRequest, LiveRooms,
     ROOM_NAME_PATH, RoomName, RoomSubscription, SUBSCRIBE_PATH, Subscribe, Subscribed,
     TargetMinutes, UNSUBSCRIBE_PATH, Unsubscribe, Unsubscribed, live_rooms_target,
     room_view_target,
 };
-use hololive_shared::httpserver::{Extra, Handler, Payload, Reply, ReplyFuture, Route, json};
+use hololive_shared::alarmtiming::Targets;
 use http::request::Parts;
 use http::{Method, StatusCode};
 use serde::Serialize;
@@ -16,7 +17,6 @@ use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 
 use super::{Invalid, Removal, RoomLabel, Store, StoreError, Subscription, channel_id, room_id};
-use hololive_shared::alarmtiming::Targets;
 
 pub struct Subscriptions {
     store: Store,

@@ -1,8 +1,8 @@
 use std::time::Duration;
 
+use hololive_db::postgres::{AcquirePolicy, Pool, Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{AcquirePolicy, Pool, Querier, Statement, ToSql};
+use hololive_model::contracts::youtube::OutboxKind;
 
 use super::{
     ApplyOutcome, Config, Delivery, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
@@ -132,7 +132,7 @@ impl Fixture {
         self.delivery(outbox, ROOM).await
     }
 
-    async fn scalar<T: for<'a> hololive_shared::postgres::FromSql<'a>>(
+    async fn scalar<T: for<'a> hololive_db::postgres::FromSql<'a>>(
         &self,
         statement: &Statement,
         params: &[&(dyn ToSql + Sync)],

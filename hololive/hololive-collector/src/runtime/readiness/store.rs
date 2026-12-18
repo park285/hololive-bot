@@ -1,9 +1,9 @@
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
-use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
+use hololive_collector_core::collecterr::CollectError;
+use hololive_db::postgres::{Lease, Pool, Querier, Statement};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
 use tokio::time::{Instant, timeout_at};
 
 use super::QueueStore;
-use crate::collecterr::CollectError;
 use crate::runtime::{HandoffRow, MAX_HANDOFF_CANDIDATES};
 
 const HANDOFF_STATUS: Statement =

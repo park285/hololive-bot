@@ -2,9 +2,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hololive_api_shared::alarmhttp;
+use hololive_db::postgres::Pool;
 use hololive_shared::failure::Failure;
-use hololive_shared::postgres::Pool;
-use hololive_shared::xspaces;
+use hololive_store::xspaces;
 
 use crate::config::AdminPlaneConfig;
 use crate::settings as adminsettings;

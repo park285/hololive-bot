@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use hololive_shared::postgres::Querier;
+use hololive_db::postgres::Querier;
 use time::OffsetDateTime;
 
 use super::pg::Columns;

@@ -1,5 +1,5 @@
-use hololive_shared::contracts::alarm::GradeRegion;
-use hololive_shared::contracts::eventgrade::{Binding, CatalogObservation, Chapter};
+use hololive_model::contracts::alarm::GradeRegion;
+use hololive_model::contracts::eventgrade::{Binding, CatalogObservation, Chapter};
 use time::Duration;
 
 use super::{Consumed, Stop, consume};

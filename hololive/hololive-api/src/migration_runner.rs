@@ -5,8 +5,8 @@ mod tests;
 
 use std::time::Duration;
 
-use hololive_shared::migration::{File, LockConfig, SessionSettings, with_advisory_lock};
-use hololive_shared::postgres::{Lease, Pool, TxOptions};
+use hololive_db::migration::{File, LockConfig, SessionSettings, with_advisory_lock};
+use hololive_db::postgres::{Lease, Pool, TxOptions};
 
 pub use error::{BoxError, Error, Refusal};
 

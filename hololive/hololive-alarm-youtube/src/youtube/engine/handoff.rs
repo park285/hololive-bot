@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hololive_shared::iris::Decision;
+use hololive_store::iris::Decision;
 use thiserror::Error;
 
 use super::metrics::Metrics;

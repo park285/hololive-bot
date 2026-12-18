@@ -7,9 +7,9 @@ mod streams;
 mod tests;
 mod text;
 
-use hololive_shared::contracts::alarm::AlarmKind;
-use hololive_shared::messagestrings::{self, Key, MessageStrings, Requirements};
-use hololive_shared::template::{self as view, Context, Format, Renderer, Request, TemplateKey};
+use hololive_model::contracts::alarm::AlarmKind;
+use hololive_store::messagestrings::{self, Key, MessageStrings, Requirements};
+use hololive_store::template::{self as view, Context, Format, Renderer, Request, TemplateKey};
 use time::OffsetDateTime;
 
 use crate::messaging::ErrorKey;

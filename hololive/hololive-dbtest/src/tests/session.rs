@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use hololive_shared::migration::{LedgerTable, SessionSettings};
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::migration::{LedgerTable, SessionSettings};
+use hololive_db::postgres::{Querier, Statement};
 
 use super::backend;
 use crate::TestDatabase;

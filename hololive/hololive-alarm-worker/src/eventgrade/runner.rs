@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::alarm::GradeRegion;
-use hololive_shared::postgres::Pool;
+use hololive_db::postgres::Pool;
+use hololive_model::contracts::alarm::GradeRegion;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 

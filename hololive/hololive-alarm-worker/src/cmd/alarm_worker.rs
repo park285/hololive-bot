@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::database;
+use hololive_db::database;
 use hololive_shared::entrypoint;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;

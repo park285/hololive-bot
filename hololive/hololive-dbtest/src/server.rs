@@ -2,15 +2,14 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use hololive_shared::postgres::{
+use hololive_db::postgres::{
     self, CancelPolicy, Config, Endpoint, Options, Pool, PoolOptions, Querier, RuntimeParams,
     Statement, Tls,
 };
+use hololive_db::testdb::{self, URL_ENV};
 use hololive_shared::secret::Secret;
 use tokio::sync::OnceCell;
 use tokio_postgres::config::Host;
-
-use hololive_shared::testdb::{self, URL_ENV};
 
 const FIXTURE_DATABASE: &str = "postgres";
 const FIXTURE_ROLES: Statement = Statement::asset(include_str!("queries/fixture_roles.sql"));

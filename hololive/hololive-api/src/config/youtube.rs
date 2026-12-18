@@ -7,7 +7,7 @@ use hololive_shared::settings::Strict;
 use hololive_youtube::runtime::config::{
     Config, LiveEndFinalizer, PoolBounds, Retention, RetentionAges, TargetProjection,
 };
-use hololive_youtube::sourceobservation::{ChannelPolicy, Graces};
+use hololive_youtube_observation::{ChannelPolicy, Graces};
 
 use super::worker_profile::{ApiWorkerProfile, WORKER_SOURCE_OBSERVATION};
 

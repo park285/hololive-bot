@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::calendar::{PageKind, Theme};
-use hololive_shared::member::CalendarEntry;
-use hololive_shared::testvalkey;
-use hololive_shared::valkey::Valkey;
+use hololive_render_calendar::{PageKind, Theme};
+use hololive_store::member::CalendarEntry;
+use hololive_valkey::Valkey;
+use hololive_valkey::testvalkey;
 
 use super::support::{
     FakeCalendar, Hold, PhotoServer, Reply, Rig, Route, always, birthday, unique_year,

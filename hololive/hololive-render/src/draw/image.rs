@@ -39,6 +39,7 @@ impl PixelRect {
         self.x0 >= self.x1 || self.y0 >= self.y1
     }
 
+    #[must_use]
     pub fn intersect(self, o: Self) -> Self {
         let r = Self::new(
             self.x0.max(o.x0),
@@ -53,6 +54,7 @@ impl PixelRect {
         self.x0 <= x && x < self.x1 && self.y0 <= y && y < self.y1
     }
 
+    #[must_use]
     pub const fn offset_by(self, dx: i32, dy: i32) -> Self {
         Self::new(self.x0 + dx, self.y0 + dy, self.x1 + dx, self.y1 + dy)
     }

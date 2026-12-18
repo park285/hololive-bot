@@ -5,7 +5,7 @@ use hololive_api_shared::scheduleposter::{
     Korean, Participants, PublishedSchedule, Row, RowStatus, WEEKLY_POST_MIN, Week, apply_changes,
     normalize_day_time,
 };
-use hololive_shared::member::Roster;
+use hololive_store::member::Roster;
 use time::{Date, Duration, OffsetDateTime};
 
 use super::dedup::{MAX_GUEST_CAST, SAME_SLOT_WINDOW};
@@ -95,7 +95,7 @@ fn is_visible_poster_day(schedule: &PublishedSchedule, row: &Row) -> bool {
 
 fn append_poster_collabs(
     ctx: &PosterContext<'_>,
-    owner: &hololive_shared::member::Member,
+    owner: &hololive_store::member::Member,
     schedule: &PublishedSchedule,
     found: &mut Vec<ReverseCollab>,
 ) {
@@ -154,7 +154,7 @@ fn reverse_source_text(row: &Row, title_ko: &str) -> String {
 fn reverse_collab_from_row(
     target_channel: &str,
     week: Week,
-    people: (&hololive_shared::member::Member, &Roster),
+    people: (&hololive_store::member::Member, &Roster),
     item: (&Row, OffsetDateTime),
 ) -> Option<ReverseCollab> {
     let (owner, roster) = people;

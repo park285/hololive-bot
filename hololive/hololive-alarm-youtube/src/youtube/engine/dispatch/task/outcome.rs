@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use hololive_shared::kakaoroom::RoomLister;
 use hololive_shared::privacylog::identifier_token;
+use hololive_store::kakaoroom::RoomLister;
 
 use super::Task;
 use crate::kv::Kv;

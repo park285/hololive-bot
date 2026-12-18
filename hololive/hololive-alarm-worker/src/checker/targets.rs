@@ -2,8 +2,8 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use hololive_db::postgres::{self, Lease, Pool, Querier, Row, Statement};
 use hololive_shared::mekparkhost;
-use hololive_shared::postgres::{self, Lease, Pool, Querier, Row, Statement};
 
 use super::{Error, db, unique};
 

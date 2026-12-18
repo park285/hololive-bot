@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 
 use super::normalize::{normalize_key, normalize_suffix};
 use super::snapshot::Snapshot;

@@ -6,7 +6,7 @@ use hololive_api_shared::gemini::{self, ApiKey};
 use hololive_api_shared::netguard;
 use hololive_bot_commands::broadcasttype::{Decision, Signals, Type, VideoInput, classify_video};
 use hololive_bot_commands::thumbnails::{Downloader, Thumbnail, ThumbnailError};
-use hololive_shared::postgres::Pool;
+use hololive_db::postgres::Pool;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 

@@ -20,8 +20,8 @@ use hololive_bot_durability::durability::{
     Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
     ReplyPolicy, Store,
 };
-use hololive_shared::member::{self, Member, Roster};
-use hololive_shared::valkey::Error as ValkeyError;
+use hololive_store::member::{self, Member, Roster};
+use hololive_valkey::Error as ValkeyError;
 use iris_client::Error as IrisError;
 use tempfile::tempdir;
 use time::macros::{date, datetime};

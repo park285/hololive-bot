@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use hololive_shared::migration::{File, LockConfig, sha256_hex, with_advisory_lock};
-use hololive_shared::postgres::{Lease, Pool, Querier, Quoted, Statement};
+use hololive_db::migration::{File, LockConfig, sha256_hex, with_advisory_lock};
+use hololive_db::postgres::{Lease, Pool, Querier, Quoted, Statement};
 use tokio::sync::OnceCell;
 
 use crate::database::drop_database;

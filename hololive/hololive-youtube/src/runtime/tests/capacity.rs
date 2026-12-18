@@ -1,10 +1,10 @@
 use std::time::{Instant, SystemTime};
 
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_db::postgres::{Pool, Querier, Statement};
+use hololive_youtube_projection::Retainer;
 
 use super::fake::{Fake, harness, on};
 use super::support::database;
-use crate::targetprojection::Retainer;
 
 const GENERATION: Statement = Statement::asset(
     "INSERT INTO youtube_collection_projection_generations(status,row_count,projection_sha256,valid_until,activated_at)

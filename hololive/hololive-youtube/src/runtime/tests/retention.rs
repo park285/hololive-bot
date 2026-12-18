@@ -3,8 +3,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::contracts::sourceobservation::ObservationKind;
-use hololive_shared::postgres;
+use hololive_db::postgres;
+use hololive_model::contracts::sourceobservation::ObservationKind;
+use hololive_youtube_observation::RetentionResult;
+use hololive_youtube_projection::RetentionRequest;
 use tokio::sync::Notify;
 
 use super::super::CLAIM_KINDS;
@@ -13,10 +15,8 @@ use super::super::error::{Fault, retryable, timed_out};
 use super::super::metrics::Metrics;
 use super::exposition::{exposition, sample};
 use super::fake::{Fake, Harness, component, fake_config, fatal, harness, harness_with, on};
-use crate::sourceobservation::RetentionResult;
-use crate::targetprojection::{self, RetentionRequest};
 
-type ProjectionTotal = targetprojection::RetentionResult;
+type ProjectionTotal = hololive_youtube_projection::RetentionResult;
 
 fn text(metrics: &Metrics) -> String {
     exposition(|families| metrics.export(families))
@@ -51,7 +51,7 @@ async fn projection_retention_failure_keeps_source_cleanup_running() {
     let counted = Arc::clone(&ticks);
     let fake = Fake {
         retain_projection: on(|_| {
-            std::future::ready(Err(targetprojection::Error::RetentionRequest))
+            std::future::ready(Err(hololive_youtube_projection::Error::RetentionRequest))
         }),
         retain_source: on(move |_| {
             counted.fetch_add(1, Ordering::SeqCst);
@@ -186,7 +186,7 @@ trait IntoFault {
     fn into_fault(self) -> Fault;
 }
 
-impl IntoFault for crate::sourceobservation::Error {
+impl IntoFault for hololive_youtube_observation::Error {
     fn into_fault(self) -> Fault {
         Fault::Source {
             action: "run retention tick",
@@ -373,12 +373,12 @@ async fn projection_retention_preserves_committed_counts_on_failure() {
                     ..ProjectionTotal::default()
                 })
             } else {
-                Err(targetprojection::Error::Retention {
+                Err(hololive_youtube_projection::Error::Retention {
                     partial: ProjectionTotal {
                         leases_deleted: 3,
                         ..ProjectionTotal::default()
                     },
-                    source: Box::new(targetprojection::Error::RetentionRequest),
+                    source: Box::new(hololive_youtube_projection::Error::RetentionRequest),
                 })
             })
         }),
@@ -461,10 +461,10 @@ async fn projection_retention_deadline_keeps_source_cleanup_independent() {
 async fn stall_unless(
     first: bool,
     deadline: std::time::Instant,
-) -> Result<ProjectionTotal, targetprojection::Error> {
+) -> Result<ProjectionTotal, hololive_youtube_projection::Error> {
     if !first {
         tokio::time::sleep_until(deadline.into()).await;
-        return Err(targetprojection::Error::Query {
+        return Err(hololive_youtube_projection::Error::Query {
             action: "delete retired targets",
             source: postgres::Error::DeadlineExceeded,
         });
@@ -475,8 +475,8 @@ async fn stall_unless(
     })
 }
 
-fn partial_source_timeout() -> crate::sourceobservation::Error {
-    crate::sourceobservation::Error::Retention {
+fn partial_source_timeout() -> hololive_youtube_observation::Error {
+    hololive_youtube_observation::Error::Retention {
         table: "source_observation_collisions",
         partial: Box::new(RetentionResult {
             table: Some("source_observation_queue"),
@@ -485,7 +485,7 @@ fn partial_source_timeout() -> crate::sourceobservation::Error {
             by_table: vec![part("source_observation_queue", 4)],
             ..RetentionResult::default()
         }),
-        source: Box::new(crate::sourceobservation::Error::Query {
+        source: Box::new(hololive_youtube_observation::Error::Query {
             action: "delete source observation retention batch",
             source: postgres::Error::DeadlineExceeded,
         }),
@@ -623,7 +623,7 @@ async fn retention_loop_stepwise_cancellation_flushes_partial_metrics_without_st
 async fn wait_projection_gate(
     entered: Arc<Notify>,
     release: Arc<Notify>,
-) -> Result<ProjectionTotal, targetprojection::Error> {
+) -> Result<ProjectionTotal, hololive_youtube_projection::Error> {
     entered.notify_one();
     release.notified().await;
     Ok(ProjectionTotal::default())
@@ -666,7 +666,7 @@ async fn mid_tick_stop_preserves_prior_retention_failure_state() {
 async fn source_retention_stopping_records_partial_metrics_without_errors() {
     let harness = harness(Fake {
         retain_source: on(|_| {
-            std::future::ready(Err(crate::sourceobservation::Error::Stopping {
+            std::future::ready(Err(hololive_youtube_observation::Error::Stopping {
                 partial: Box::new(RetentionResult {
                     table: Some("source_observation_queue"),
                     deleted: 4,

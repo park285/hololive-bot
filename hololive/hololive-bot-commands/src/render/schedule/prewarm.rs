@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_render::schedulecard;
-use hololive_shared::member::Member;
+use hololive_store::member::Member;
 
 use super::flight::Job;
 use super::{Inner, Schedule, ScheduleError, ScheduleKey};
@@ -31,7 +30,7 @@ impl Inner {
         member: &Member,
         schedule: &PublishedSchedule,
     ) -> Vec<ScheduleKey> {
-        let mut variants = schedulecard::variants(&member.channel_id);
+        let mut variants = hololive_render_schedule::variants(&member.channel_id);
         if variants.is_empty() {
             variants.push("");
         }

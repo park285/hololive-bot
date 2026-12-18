@@ -1,8 +1,7 @@
+use hololive_shared::rfc3339::Timestamp;
+
 use std::collections::HashMap;
 use std::hash::BuildHasher;
-
-use hololive_shared::holodex;
-use hololive_shared::rfc3339::Timestamp;
 
 use crate::{collabmembers, formatter, livequery};
 
@@ -16,7 +15,7 @@ pub fn live_collab_videos(items: &[livequery::Item]) -> Vec<collabmembers::Video
         .collect()
 }
 
-pub fn collab_videos(streams: &[holodex::Stream]) -> Vec<collabmembers::Video> {
+pub fn collab_videos(streams: &[hololive_holodex::Stream]) -> Vec<collabmembers::Video> {
     streams
         .iter()
         .map(|stream| collabmembers::Video {
@@ -27,7 +26,7 @@ pub fn collab_videos(streams: &[holodex::Stream]) -> Vec<collabmembers::Video> {
 }
 
 pub fn to_formatter_streams<S1: BuildHasher, S2: BuildHasher>(
-    streams: &[holodex::Stream],
+    streams: &[hololive_holodex::Stream],
     display_names: &HashMap<String, String, S1>,
     collabs: &HashMap<String, Vec<String>, S2>,
 ) -> Vec<formatter::Stream> {
@@ -60,7 +59,7 @@ pub fn to_formatter_streams<S1: BuildHasher, S2: BuildHasher>(
         .collect()
 }
 
-fn fallback_channel_name(stream: &holodex::Stream) -> String {
+fn fallback_channel_name(stream: &hololive_holodex::Stream) -> String {
     if !stream.channel_name.is_empty() {
         return stream.channel_name.clone();
     }

@@ -7,7 +7,7 @@ mod schema;
 mod session;
 mod template;
 
-use hololive_shared::postgres::{Lease, Querier, Statement};
+use hololive_db::postgres::{Lease, Querier, Statement};
 
 const BACKEND: Statement = Statement::asset("SELECT pg_backend_pid()");
 const DATABASE_EXISTS: Statement =

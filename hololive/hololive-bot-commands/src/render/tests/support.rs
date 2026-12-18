@@ -7,10 +7,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use hololive_api_shared::netguard::{self, Options, Policy, Redirects, Resolver};
 use hololive_api_shared::scheduleposter::{Change, PublishedSchedule, Row, RowStatus, Week};
-use hololive_render::{calendar, schedulecard};
-use hololive_shared::contracts::alarm::CelebrationKind;
-use hololive_shared::member::{CalendarEntry, Member};
-use hololive_shared::valkey::Valkey;
+use hololive_model::contracts::alarm::CelebrationKind;
+use hololive_store::member::{CalendarEntry, Member};
+use hololive_valkey::Valkey;
 use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -125,8 +124,8 @@ pub(super) fn photos() -> Photos {
 }
 
 pub(super) async fn valkey() -> Valkey {
-    Valkey::connect(&hololive_shared::testvalkey::service(
-        hololive_shared::testvalkey::Service::Api,
+    Valkey::connect(&hololive_valkey::testvalkey::service(
+        hololive_valkey::testvalkey::Service::Api,
         6,
     ))
     .await
@@ -244,7 +243,10 @@ impl FakeCalendar {
 }
 
 impl CalendarDraw for FakeCalendar {
-    fn draw(&self, page: &calendar::Page) -> Result<Vec<u8>, calendar::RenderError> {
+    fn draw(
+        &self,
+        page: &hololive_render_calendar::Page,
+    ) -> Result<Vec<u8>, hololive_render_calendar::RenderError> {
         self.gate.pass();
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         let photo = page
@@ -259,8 +261,10 @@ impl CalendarDraw for FakeCalendar {
     }
 }
 
-pub(super) type ScheduleReply =
-    fn(usize, &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError>;
+pub(super) type ScheduleReply = fn(
+    usize,
+    &hololive_render_schedule::Card,
+) -> Result<Vec<u8>, hololive_render_schedule::RenderError>;
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -268,15 +272,15 @@ pub(super) type ScheduleReply =
 )]
 pub(super) fn extracted_page(
     _n: usize,
-    card: &schedulecard::Card,
-) -> Result<Vec<u8>, schedulecard::RenderError> {
+    card: &hololive_render_schedule::Card,
+) -> Result<Vec<u8>, hololive_render_schedule::RenderError> {
     Ok(png_page(&card.extracted_at.to_string()))
 }
 
 pub(super) struct FakeSchedule {
     calls: AtomicUsize,
     gate: Gate,
-    cards: Mutex<Vec<schedulecard::Card>>,
+    cards: Mutex<Vec<hololive_render_schedule::Card>>,
     reply: ScheduleReply,
 }
 
@@ -305,7 +309,7 @@ impl FakeSchedule {
         self.calls.load(Ordering::SeqCst)
     }
 
-    pub(super) fn cards(&self) -> Vec<schedulecard::Card> {
+    pub(super) fn cards(&self) -> Vec<hololive_render_schedule::Card> {
         self.cards
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -314,7 +318,10 @@ impl FakeSchedule {
 }
 
 impl ScheduleDraw for FakeSchedule {
-    fn draw(&self, card: &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError> {
+    fn draw(
+        &self,
+        card: &hololive_render_schedule::Card,
+    ) -> Result<Vec<u8>, hololive_render_schedule::RenderError> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         self.cards
             .lock()

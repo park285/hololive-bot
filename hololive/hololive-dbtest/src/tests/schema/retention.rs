@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::postgres::{Lease, Querier, SqlState, Statement};
+use hololive_db::postgres::{Lease, Querier, SqlState, Statement};
 
 use super::{finalize_live_session, lease, rejected};
 use crate::{TestDatabase, apply_migrations};

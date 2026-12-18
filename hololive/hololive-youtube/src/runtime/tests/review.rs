@@ -1,5 +1,5 @@
+use hololive_db::postgres::{IsolationLevel, Pool, Querier, Statement, ToSql, TxOptions};
 use hololive_dbtest::{TestDatabase, refresh_all_live_runtime_state};
-use hololive_shared::postgres::{IsolationLevel, Pool, Querier, Statement, ToSql, TxOptions};
 
 use super::collection::{FIXTURE, OBSERVABILITY};
 use super::diagnostics::{lifecycle_text, records, state_mismatch};

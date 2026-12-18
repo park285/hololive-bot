@@ -1,23 +1,22 @@
 use std::error::Error as StdError;
 use std::fmt;
 
-use hololive_shared::contracts::sourceobservation::Status;
+use hololive_db::postgres;
+use hololive_model::contracts::sourceobservation::Status;
 use hololive_shared::panicguard::Recovered;
-use hololive_shared::postgres;
 use hololive_shared::runtimepolicy::POSTGRES_RUNTIME_ROLE_USER;
 
 use super::config::Invalid;
-use crate::{sourceobservation, targetprojection};
 
 #[derive(Debug)]
 pub enum Fault {
     Source {
         action: &'static str,
-        source: sourceobservation::Error,
+        source: hololive_youtube_observation::Error,
     },
     Projection {
         action: &'static str,
-        source: targetprojection::Error,
+        source: hololive_youtube_projection::Error,
     },
     Query {
         action: &'static str,
@@ -91,7 +90,7 @@ pub(super) trait Wrap {
     fn wrap(self, action: &'static str) -> Fault;
 }
 
-impl Wrap for sourceobservation::Error {
+impl Wrap for hololive_youtube_observation::Error {
     fn wrap(self, action: &'static str) -> Fault {
         Fault::Source {
             action,
@@ -100,7 +99,7 @@ impl Wrap for sourceobservation::Error {
     }
 }
 
-impl Wrap for targetprojection::Error {
+impl Wrap for hololive_youtube_projection::Error {
     fn wrap(self, action: &'static str) -> Fault {
         Fault::Projection {
             action,
@@ -125,15 +124,15 @@ fn chain<'a>(
 
 pub(super) fn claim_lost(error: &(dyn StdError + 'static)) -> bool {
     chain(error).any(|node| {
-        node.downcast_ref::<sourceobservation::Error>()
-            .is_some_and(sourceobservation::Error::is_claim_lost)
+        node.downcast_ref::<hololive_youtube_observation::Error>()
+            .is_some_and(hololive_youtube_observation::Error::is_claim_lost)
     })
 }
 
 pub(super) fn input_read(error: &(dyn StdError + 'static)) -> bool {
     chain(error).any(|node| {
-        node.downcast_ref::<targetprojection::Error>()
-            .is_some_and(targetprojection::Error::is_input_read)
+        node.downcast_ref::<hololive_youtube_projection::Error>()
+            .is_some_and(hololive_youtube_projection::Error::is_input_read)
     })
 }
 
@@ -155,7 +154,8 @@ pub(super) fn retryable(error: &(dyn StdError + 'static)) -> bool {
             if let Some(fault) = node.downcast_ref::<Fault>() {
                 return matches!(fault, Fault::SlotTimeout | Fault::Deadline).then_some(true);
             }
-            if let Some(sourceobservation::Error::LiveSessionConflict { .. }) = node.downcast_ref()
+            if let Some(hololive_youtube_observation::Error::LiveSessionConflict { .. }) =
+                node.downcast_ref()
             {
                 return Some(true);
             }
@@ -198,7 +198,7 @@ pub(in crate::runtime) fn transient_sql_state(code: &str) -> bool {
 pub enum Error {
     Invalid(Invalid),
     Role,
-    Refresher(targetprojection::Error),
+    Refresher(hololive_youtube_projection::Error),
     Prepare {
         step: &'static str,
         source: Fault,

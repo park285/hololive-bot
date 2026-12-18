@@ -7,10 +7,9 @@ mod tests;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hololive_shared::member::{self, Member, Roster};
-use hololive_shared::privacylog;
-
 use hololive_api_shared::officialidentity::Directory;
+use hololive_shared::privacylog;
+use hololive_store::member::{self, Member, Roster};
 use snapshot::Snapshot;
 
 pub use group::Group;

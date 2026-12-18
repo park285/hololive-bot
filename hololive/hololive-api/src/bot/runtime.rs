@@ -25,19 +25,18 @@ use hololive_bot_durability::durability::{
     OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
     WebhookNonceStore, official_images_path, store_path,
 };
-use hololive_shared::exposition::Gather;
+use hololive_db::postgres::Pool;
+use hololive_http::exposition::Gather;
+use hololive_http::httpserver::{self, Bound, Running};
 use hololive_shared::failure::{Context, Failure, render};
 use hololive_shared::health::Health;
-use hololive_shared::holodex;
-use hololive_shared::httpserver::{self, Bound, Running};
 use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
-use hololive_shared::messagestrings::{
+use hololive_shared::metrics::Families;
+use hololive_store::messagestrings::{
     CALENDAR_KEYS, Key, MessageStrings, NAMESPACE_ERROR, Requirements,
 };
-use hololive_shared::metrics::Families;
-use hololive_shared::postgres::Pool;
-use hololive_shared::template::Renderer;
-use hololive_shared::valkey::Valkey;
+use hololive_store::template::Renderer;
+use hololive_valkey::Valkey;
 use iris_client::Client as IrisClient;
 use kakaotalk_bot::BotToken;
 use kakaotalk_bot_runtime::Sender as OfficialSender;
@@ -64,7 +63,7 @@ pub struct Dependencies {
     pub pool: Pool,
     pub valkey: Arc<Valkey>,
     pub acl: Arc<Acl>,
-    pub holodex: Arc<holodex::Provider>,
+    pub holodex: Arc<hololive_holodex::Provider>,
     pub health: Arc<Health>,
 }
 
@@ -77,7 +76,7 @@ pub struct BotPlane {
     config: BotPlaneConfig,
     pool: Pool,
     valkey: Arc<Valkey>,
-    holodex: Arc<holodex::Provider>,
+    holodex: Arc<hololive_holodex::Provider>,
     health: Arc<Health>,
     iris_client: Arc<IrisClient>,
     bot: Arc<ProdBot>,

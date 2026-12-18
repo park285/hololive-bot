@@ -6,7 +6,7 @@ use hololive_bot_commands::handlers::{
     ReplySink, ScopedReplySink, SendError, TextFile,
 };
 use hololive_bot_durability::durability::{ReplyInsertOutcome, ReplyOutboxEntry};
-use hololive_shared::template::Format;
+use hololive_store::template::Format;
 
 use super::entries::{empty_reply, images_entry, push_entry, text_entry, text_file_entry};
 use super::{

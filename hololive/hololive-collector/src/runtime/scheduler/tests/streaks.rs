@@ -1,8 +1,7 @@
 use std::time::Duration;
 
+use hololive_collector_core::collection::JobKind;
 use time::OffsetDateTime;
-
-use crate::collection::JobKind;
 
 use super::super::streaks::{LOG_INTERVAL, Streaks};
 

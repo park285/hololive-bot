@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use hololive_shared::postgres::{Fragment, Statement, Template};
+use hololive_db::postgres::{Fragment, Statement, Template};
 
 const ERROR_CODE: Template = Template::asset(include_str!("queries/error_code_expression.sql"));
 const LIST: Template = Template::asset(include_str!("queries/list.sql"));

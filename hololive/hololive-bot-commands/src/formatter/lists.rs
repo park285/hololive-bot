@@ -1,7 +1,7 @@
-use hololive_shared::contracts::alarm::{AlarmKind, CelebrationKind};
-use hololive_shared::member::Member;
-use hololive_shared::messagestrings;
-use hololive_shared::template::{self as view, TemplateKey};
+use hololive_model::contracts::alarm::{AlarmKind, CelebrationKind};
+use hololive_store::member::Member;
+use hololive_store::messagestrings;
+use hololive_store::template::{self as view, TemplateKey};
 
 use super::{Reply, count};
 use crate::templateview;

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_shared::testvalkey::{self, Service};
-use hololive_shared::valkey::Valkey;
+use hololive_valkey::Valkey;
+use hololive_valkey::testvalkey::{self, Service};
 
 use super::ValkeyKv;
 use crate::keys;

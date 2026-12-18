@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Template};
+use hololive_db::postgres::{self, Pool, Querier, Row, Statement, Template};
 use time::OffsetDateTime;
 
 use crate::broadcasttype::{

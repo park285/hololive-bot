@@ -1,24 +1,25 @@
 use std::future::Future;
 
-use hololive_shared::holodex;
-
 use crate::payload::{Channel, Stream};
 
 pub trait LiveSource: Send + Sync + 'static {
     fn live_status(
         &self,
         channels: &[String],
-    ) -> impl Future<Output = Result<Vec<Stream>, holodex::Error>> + Send;
+    ) -> impl Future<Output = Result<Vec<Stream>, hololive_holodex::Error>> + Send;
 }
 
-impl LiveSource for holodex::Client {
-    async fn live_status(&self, channels: &[String]) -> Result<Vec<Stream>, holodex::Error> {
+impl LiveSource for hololive_holodex::Client {
+    async fn live_status(
+        &self,
+        channels: &[String],
+    ) -> Result<Vec<Stream>, hololive_holodex::Error> {
         let streams = Self::live_status(self, channels).await?;
         Ok(streams.into_iter().map(stream).collect())
     }
 }
 
-fn stream(source: holodex::Stream) -> Stream {
+fn stream(source: hololive_holodex::Stream) -> Stream {
     Stream {
         id: source.id,
         title: source.title,
@@ -37,7 +38,7 @@ fn stream(source: holodex::Stream) -> Stream {
     }
 }
 
-fn channel(source: holodex::Channel) -> Channel {
+fn channel(source: hololive_holodex::Channel) -> Channel {
     Channel {
         id: source.id,
         name: source.name,

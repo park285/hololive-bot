@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use hololive_alarm_youtube::handoff::{Ledger, LedgerError, Reconciler, ReplyStatus, Settlement};
 use hololive_alarm_youtube::kv::Kv;
 use hololive_alarm_youtube::kv::memory::MemoryKv;
-use hololive_shared::iris::Decision;
+use hololive_store::iris::Decision;
 use iris_client::{Error as IrisError, ReplyStatusSnapshot};
 use tokio_util::sync::CancellationToken;
 

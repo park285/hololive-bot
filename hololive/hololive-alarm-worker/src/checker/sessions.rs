@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_shared::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement};
+use hololive_db::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 

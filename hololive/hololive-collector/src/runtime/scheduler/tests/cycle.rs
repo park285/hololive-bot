@@ -1,4 +1,5 @@
-use crate::joblease::CandidatePage;
+use hololive_collector_lease::CandidatePage;
+
 use crate::runtime::Enqueue;
 
 use super::super::cycle::{Cycle, Halt, discovery_limit};

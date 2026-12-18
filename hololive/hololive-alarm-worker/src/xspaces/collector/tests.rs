@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use hololive_shared::xspaces::ErrorCode;
+use hololive_store::xspaces::ErrorCode;
 use tokio::sync::Mutex;
 
 use super::{CollectionError, Collector, Decoded, ProcessCollector, decode};

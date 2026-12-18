@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_db::database::{self, RuntimePool};
 use hololive_process::duration;
 use hololive_process::goflag::{self, FlagError, Kind};
-use hololive_shared::database::{self, RuntimePool};
 use hololive_shared::entrypoint;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;

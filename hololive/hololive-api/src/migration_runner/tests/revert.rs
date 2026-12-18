@@ -1,5 +1,5 @@
+use hololive_db::postgres::{Querier, Statement};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::postgres::{Querier, Statement};
 
 use super::support::{all_files, exec, migrate, truth};
 use crate::migration_runner::{Mode, Outcome};

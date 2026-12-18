@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hololive_shared::member::{self, Roster};
-use hololive_shared::postgres::Pool;
+use hololive_db::postgres::Pool;
+use hololive_store::member::{self, Roster};
 use tokio::sync::Mutex;
 
 #[cfg(test)]

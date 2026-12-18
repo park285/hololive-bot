@@ -2,12 +2,12 @@ use std::future::Future;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::contracts::alarm::AlarmKind;
-use hololive_shared::contracts::alarm::subscription::Subscribe;
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_model::contracts::alarm::AlarmKind;
+use hololive_model::contracts::alarm::subscription::Subscribe;
 use hololive_shared::rfc3339::Timestamp;
-use hololive_shared::xspaces::{Cookies, ErrorCode};
+use hololive_store::xspaces::{Cookies, ErrorCode};
 use time::{Duration, OffsetDateTime};
 
 use super::{Error, Runner};

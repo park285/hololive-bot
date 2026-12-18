@@ -1,7 +1,7 @@
 use std::str::FromStr;
 use std::time::Duration;
 
-use hololive_shared::postgres::{Json, Querier, Row, Statement, ToSql};
+use hololive_db::postgres::{Json, Querier, Row, Statement, ToSql};
 
 use super::fence::{self, Action, Checks, Observation, Step};
 use super::transition::RouteRow;

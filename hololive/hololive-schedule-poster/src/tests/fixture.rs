@@ -14,7 +14,7 @@ pub const TOKEN_PATH: &str = "/token";
 pub const ACCESS_TOKEN: &str = "vertex-token";
 
 pub fn http() -> reqwest::Client {
-    let tls = hololive_shared::holodex::platform_tls().expect("tls");
+    let tls = hololive_holodex::platform_tls().expect("tls");
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
         .build()

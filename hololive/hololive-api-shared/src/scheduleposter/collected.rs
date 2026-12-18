@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use aws_lc_rs::digest::{SHA256, digest};
-use hololive_shared::postgres::{Json, Querier, Row as PgRow, TxOptions};
+use hololive_db::postgres::{Json, Querier, Row as PgRow, TxOptions};
 use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};

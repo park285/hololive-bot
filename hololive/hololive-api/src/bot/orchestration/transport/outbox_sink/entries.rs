@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use hololive_bot_commands::handlers::SendError;
 use hololive_bot_durability::durability::ReplyOutboxEntry;
-use hololive_shared::template::Format;
+use hololive_store::template::Format;
 
 use super::super::reply_request_id::{REPLY_PHASE, reply_client_request_id};
 use super::super::stored_reply::{StoredReply, StoredReplyKind};

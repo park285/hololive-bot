@@ -9,15 +9,17 @@ use hololive_api_shared::alarmhttp::Client;
 use hololive_api_shared::alarmhttp::fixture::{self as alarm, Responder, Script};
 use hololive_api_shared::officialidentity::Directory;
 use hololive_api_shared::scheduleposter::Store;
+use hololive_db::postgres::Pool;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::exposition::Sources;
+use hololive_holodex::Provider;
+use hololive_holodex::{CoordinationFuture, Decision, Limiter};
+use hololive_http::exposition::Sources;
+use hololive_http::httpserver::{BoxError, Router, Running, RuntimeRoutes, Trust};
+use hololive_shared::alarmtiming::Settings;
 use hololive_shared::health::Health;
-use hololive_shared::holodex::{CoordinationFuture, Decision, Limiter};
-use hololive_shared::httpserver::{BoxError, Router, Running, RuntimeRoutes, Trust};
-use hololive_shared::kakaoroom::DeliveryPauses;
-use hololive_shared::postgres::Pool;
 use hololive_shared::secret::Secret;
-use hololive_shared::xspaces::{Cipher, Sessions};
+use hololive_store::kakaoroom::DeliveryPauses;
+use hololive_store::xspaces::{Cipher, Sessions};
 use http::{HeaderMap, Method, Request};
 use http_body_util::Full;
 use hyper::body::Body;
@@ -28,8 +30,6 @@ use time::macros::datetime;
 use super::super::{Deps, MemberChange, RateLimit, mount_with};
 use crate::dispatchops;
 use crate::settings::{Applier, Service};
-use hololive_shared::alarmtiming::Settings;
-use hololive_shared::holodex::{self, Provider};
 
 pub const KEY: &str = "admin-key";
 const ROLE: &str = "hololive_runtime";
@@ -82,17 +82,18 @@ impl Limiter for Allow {
 }
 
 fn streams() -> Provider {
-    let defaults = holodex::Config::default();
-    let config = holodex::Config {
+    let defaults = hololive_holodex::Config::default();
+    let config = hololive_holodex::Config {
         base_url: "https://127.0.0.1:9/".to_owned(),
-        distributed: holodex::DistributedRateLimit {
+        distributed: hololive_holodex::DistributedRateLimit {
             enabled: false,
             ..defaults.distributed.clone()
         },
         ..defaults
     };
-    let tls = holodex::platform_tls().expect("tls");
-    let client = holodex::Client::new(config, &Secret::new("key"), tls, None).expect("holodex");
+    let tls = hololive_holodex::platform_tls().expect("tls");
+    let client =
+        hololive_holodex::Client::new(config, &Secret::new("key"), tls, None).expect("holodex");
     Provider::new(Arc::new(client), 2)
 }
 

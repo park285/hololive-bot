@@ -196,7 +196,7 @@ impl Cycle {
 
 struct Work<'a> {
     case: &'a Case<'a>,
-    members: &'a [hololive_shared::member::Member],
+    members: &'a [hololive_store::member::Member],
     deadline: tokio::time::Instant,
 }
 

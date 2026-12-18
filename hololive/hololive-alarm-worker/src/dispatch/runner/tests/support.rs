@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_alarm_youtube::kv::memory::MemoryKv;
+use hololive_db::postgres::{Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::iris::Sender;
-use hololive_shared::postgres::{Querier, Statement, ToSql};
+use hololive_store::iris::Sender;
 use iris_client::Client;
 use tokio::sync::Notify;
 use workercontract::{Counters, ExecutorTracker};

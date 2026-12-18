@@ -2,9 +2,9 @@ use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
 use hololive_api_shared::alarmhttp;
-use hololive_shared::contracts::alarm::AlarmKind;
-use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
-use hololive_shared::member::Member;
+use hololive_model::contracts::alarm::AlarmKind;
+use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
+use hololive_store::member::Member;
 
 use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::command::{AlarmSelection, AlarmTarget};

@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::Statement;
+use hololive_db::postgres::Statement;
+use hololive_model::contracts::youtube::OutboxKind;
 
 use super::{Fixture, ROOM};
 use crate::youtube::store::{ApplyOutcome, Audience, FanoutTargets, Outbox, StoreError};

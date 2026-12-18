@@ -1,5 +1,5 @@
 use hololive_api_shared::scheduleposter::{Change, ChangeKind, PublishedSchedule, RowStatus};
-use hololive_render::schedulecard::{Item, Status};
+use hololive_render_schedule::{Item, Status};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
@@ -30,7 +30,7 @@ fn posted(mut item: Item) -> Item {
     item
 }
 
-pub(super) fn plain(schedule: &PublishedSchedule) -> hololive_render::schedulecard::Card {
+pub(super) fn plain(schedule: &PublishedSchedule) -> hololive_render_schedule::Card {
     card(&CardInput {
         member: &schedule_member(),
         schedule,

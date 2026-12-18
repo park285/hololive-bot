@@ -352,7 +352,7 @@ async fn restaging_preserves_terminal_candidates_and_every_existing_delivery() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restaging_waits_for_a_concurrent_termination_and_publishes_only_one_delivery() {
-    use hololive_shared::postgres::{Querier, Statement};
+    use hololive_db::postgres::{Querier, Statement};
     let fixture = Fixture::new().await;
     let selected = epoch(SCHEDULED - 86_400);
     let finished = epoch(SCHEDULED - 80_000);

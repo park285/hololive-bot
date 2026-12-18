@@ -2,9 +2,9 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant, SystemTime};
 
+use hololive_db::postgres::Pool;
 use hololive_shared::failure;
-use hololive_shared::postgres::Pool;
-use hololive_shared::xspaces::{self, Cookies, ErrorCode, KeyError, Sessions, Snapshot};
+use hololive_store::xspaces::{self, Cookies, ErrorCode, KeyError, Sessions, Snapshot};
 use thiserror::Error;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;

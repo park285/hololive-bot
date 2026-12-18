@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use hololive_dbtest::TestDatabase;
 use hololive_shared::health::Health;
-use hololive_shared::holodex;
 use hololive_shared::secret::Secret;
-use hololive_shared::testvalkey;
-use hololive_shared::valkey::Valkey;
+use hololive_valkey::Valkey;
+use hololive_valkey::testvalkey;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -36,7 +35,7 @@ impl LiveSource for NoLive {
     fn live_status(
         &self,
         _channels: &[String],
-    ) -> impl Future<Output = Result<Vec<Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<Stream>, hololive_holodex::Error>> + Send {
         ready(Ok(Vec::new()))
     }
 }

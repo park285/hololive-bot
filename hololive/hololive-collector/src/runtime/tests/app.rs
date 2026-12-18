@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_db::postgres::Endpoint;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::contracts::sourceobservation::Provider;
+use hololive_model::contracts::sourceobservation::Provider;
 use hololive_shared::failure::render;
 use hololive_shared::health::Health;
-use hololive_shared::postgres::Endpoint;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::PostgresSettings;
 use tempfile::TempDir;
@@ -26,10 +26,7 @@ use crate::runtime::app::build;
 use crate::runtime::infra::{DatabaseWait, open_database, start_helper, transport};
 
 const METRICS_KEY: &str = "test-metrics-key";
-const FIXTURE_HELPER: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/src/youtubejs/testdata/fixture-helper.mjs"
-);
+const FIXTURE_HELPER: &str = hololive_collector_youtubejs::FIXTURE_HELPER;
 
 fn env() -> Env {
     Env::from_pairs::<&str, &str>([])

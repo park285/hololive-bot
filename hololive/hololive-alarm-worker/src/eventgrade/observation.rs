@@ -1,11 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use thiserror::Error;
-
-use hololive_shared::contracts::eventgrade::{
+use hololive_model::contracts::eventgrade::{
     BOARD_KIND_SCORE, Binding, CatalogObservation, Chapter, CutoffObservation, Rank,
 };
+use thiserror::Error;
 
 #[cfg(test)]
 mod tests;

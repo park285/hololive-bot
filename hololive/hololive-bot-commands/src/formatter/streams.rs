@@ -3,8 +3,9 @@ use std::hash::BuildHasher;
 
 use hololive_api_shared::officialidentity;
 use hololive_shared::kakaotext::without_brackets;
-use hololive_shared::template::{self as view, TemplateKey};
-use hololive_shared::{mekparkhost, messagestrings};
+use hololive_shared::mekparkhost;
+use hololive_store::messagestrings;
+use hololive_store::template::{self as view, TemplateKey};
 use time::{Duration, OffsetDateTime};
 
 use super::text;

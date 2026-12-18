@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use hololive_shared::contracts::alarm::{AlarmKind, CelebrationKind};
+use hololive_model::contracts::alarm::{AlarmKind, CelebrationKind};
 use hololive_shared::hex::hex;
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::sha256::sha256;

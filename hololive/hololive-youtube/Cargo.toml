@@ -11,6 +11,11 @@ name = "hololive_youtube"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-youtube-observation.workspace = true
+hololive-youtube-projection.workspace = true
+hololive-model.workspace = true
+hololive-db.workspace = true
+hololive-valkey.workspace = true
 aws-lc-rs.workspace = true
 hololive-shared.workspace = true
 reqwest.workspace = true
@@ -24,6 +29,7 @@ tracing.workspace = true
 workercontract.workspace = true
 
 [dev-dependencies]
+hololive-valkey = { workspace = true, features = ["testing"] }
 hololive-collector = { path = "../hololive-collector" }
 hololive-dbtest.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

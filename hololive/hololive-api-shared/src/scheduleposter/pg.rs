@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{self, FromSql, Row};
+use hololive_db::postgres::{self, FromSql, Row};
 
 use super::Error;
 

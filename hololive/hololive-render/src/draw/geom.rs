@@ -184,6 +184,7 @@ impl Affine {
         }
     }
 
+    #[must_use]
     pub const fn inverse(self) -> Self {
         let xx = self.yy;
         let xy = -self.xy;
@@ -206,6 +207,7 @@ impl Affine {
         clippy::suspicious_operation_groupings,
         reason = "row-by-column product of two affine matrices"
     )]
+    #[must_use]
     pub fn then(self, n: Self) -> Self {
         let m = self;
         Self {
@@ -435,6 +437,7 @@ impl Rect {
         s
     }
 
+    #[must_use]
     pub fn inset(self, d: f64) -> Self {
         Self::new(self.x + d, self.y + d, self.w - 2.0 * d, self.h - 2.0 * d)
     }

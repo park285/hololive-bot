@@ -1,6 +1,6 @@
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_shared::member::Member;
 use hololive_shared::sha256::sha256;
+use hololive_store::member::Member;
 use time::OffsetDateTime;
 
 pub(in crate::render) const CACHE_VERSION: &str = "v12";

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
 use http::Method;
 use serde_json::{Value, json};
 use tokio::task::JoinSet;

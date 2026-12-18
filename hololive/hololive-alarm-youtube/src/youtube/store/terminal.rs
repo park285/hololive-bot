@@ -1,12 +1,12 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::SystemTime;
 
-use hololive_shared::contracts::youtube::OutboxKind;
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::postgres::{Querier, Statement};
+use hololive_model::contracts::youtube::OutboxKind;
+use hololive_model::youtube::contentid::logical_id;
 
 use super::{Outbox, Store, StoreError, column, parsed};
 use crate::youtube::{DeliveryStatus, OutboxStatus};
-use hololive_shared::youtube::contentid::logical_id;
 
 const OUTBOXES: Statement = Statement::asset(include_str!(
     "../queries/load_terminal_community_shorts_outbox_results.sql"

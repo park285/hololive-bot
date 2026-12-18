@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hololive_shared::privacylog::redact_cache_key;
-use hololive_shared::valkey::{Refresh, Valkey};
+use hololive_valkey::{Refresh, Valkey};
 
 use super::cache::ImageCache;
 use super::generation::{Commit, Generations};

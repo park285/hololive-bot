@@ -6,18 +6,16 @@ use std::time::Duration;
 
 use hololive_alarm_youtube::kv::ValkeyKv;
 use hololive_alarm_youtube::youtube::engine::{self, Engine};
-use hololive_shared::exposition::{Gather, Sources};
+use hololive_db::postgres::Pool;
+use hololive_http::exposition::{Gather, Sources};
+use hololive_http::httpserver::{Bound, Extra, Metrics, Responder, Router, Running, RuntimeRoutes};
+use hololive_http::readiness::Probe;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
-use hololive_shared::httpserver::{
-    Bound, Extra, Metrics, Responder, Router, Running, RuntimeRoutes,
-};
 use hololive_shared::kakaobot;
-use hololive_shared::kakaoroom::Catalog;
 use hololive_shared::lifecycle::{self, Options, Reporter};
-use hololive_shared::postgres::Pool;
-use hololive_shared::readiness::Probe;
-use hololive_shared::valkey::Valkey;
+use hololive_store::kakaoroom::Catalog;
+use hololive_valkey::Valkey;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -171,7 +169,7 @@ fn runners(
     assembly.export(move |families| {
         publisher.export(families);
         exported.export(families);
-        hololive_shared::holodex::export(families);
+        hololive_holodex::export(families);
     });
     egress::background(deps, assembly).context("background runners")
 }

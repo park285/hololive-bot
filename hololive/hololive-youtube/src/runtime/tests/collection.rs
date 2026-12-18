@@ -1,7 +1,7 @@
 use std::time::{Duration, SystemTime};
 
+use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::refresh_all_live_runtime_state;
-use hololive_shared::postgres::{Pool, Querier, Statement};
 
 use super::super::collection::{CollectionMetrics, CollectionSample, Snapshot};
 use super::super::error::Fault;
@@ -390,7 +390,7 @@ const EXPIRE: Statement = Statement::asset(
 );
 
 const CANDIDATES: Statement = Statement::asset(include_str!(
-    "../../../../hololive-collector/src/joblease/queries/subject_candidates_for_projection.sql"
+    "../../../../hololive-collector-lease/src/queries/subject_candidates_for_projection.sql"
 ));
 
 const NOW: Statement = Statement::asset("SELECT statement_timestamp()");

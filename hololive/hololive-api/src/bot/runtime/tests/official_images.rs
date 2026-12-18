@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bytes::Bytes;
 use hololive_bot_durability::durability::OfficialImageRepository;
 use hololive_bot_durability::durability::Store;
-use hololive_shared::httpserver::{Reply, Router};
+use hololive_http::httpserver::{Reply, Router};
 use http::header::USER_AGENT;
 use http::{Method, Request, StatusCode};
 use http_body_util::Empty;

@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 
-use hololive_shared::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
+use hololive_model::youtube::contentid::LogicalKey;
 
 use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::claim::{blocked, fulfilled, key_hash, unresolved};
@@ -13,7 +14,6 @@ use super::{
 };
 use crate::youtube::resolver::{DeliverySnapshot, InvariantReason, Outcome, Owned, Resolution};
 use crate::youtube::{DeliveryStatus, LedgerStatus};
-use hololive_shared::youtube::contentid::LogicalKey;
 
 mod revive;
 
