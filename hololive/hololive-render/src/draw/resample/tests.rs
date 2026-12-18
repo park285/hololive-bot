@@ -27,17 +27,21 @@ fn doubled_bilinear_matches_the_general_filter_on_every_channel() {
 
 #[test]
 fn translated_source_origins_preserve_the_same_photo_transform() {
-    use super::{Aff3, transform};
+    use super::{Affine, transform};
     let mut source = pixels(13, 19);
     let mut translated = Image::sized(26, 38);
     transform(
         &mut translated,
-        &Aff3([2.0, 0.0, -14.0, 0.0, 2.0, 10.0]),
+        &Affine::from_rows([2.0, 0.0, -14.0], [0.0, 2.0, 10.0]),
         &source,
     );
     source.rect = PixelRect::new(0, 0, 13, 19);
     let mut origin = Image::sized(26, 38);
-    transform(&mut origin, &Aff3([2.0, 0.0, 0.0, 0.0, 2.0, 0.0]), &source);
+    transform(
+        &mut origin,
+        &Affine::from_rows([2.0, 0.0, 0.0], [0.0, 2.0, 0.0]),
+        &source,
+    );
     assert_eq!(translated, origin);
 }
 

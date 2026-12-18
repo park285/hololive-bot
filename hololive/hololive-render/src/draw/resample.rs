@@ -1,3 +1,4 @@
+use super::geom::Affine;
 use super::image::{Image, PixelRect};
 use super::num::{ceil, floor, index, trunc};
 
@@ -27,11 +28,7 @@ fn accumulate_row(row_acc: &mut [[f64; 4]], ring_row: &[[f64; 4]], weight: f64) 
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Aff3(pub [f64; 6]);
-
-fn transform_rect(m: &Aff3, sr: PixelRect) -> PixelRect {
-    let m = m.0;
+fn transform_rect(m: &Affine, sr: PixelRect) -> PixelRect {
     let corners = [
         (sr.x0, sr.y0),
         (sr.x1, sr.y0),
@@ -41,8 +38,8 @@ fn transform_rect(m: &Aff3, sr: PixelRect) -> PixelRect {
     let mut dr = PixelRect::default();
     for (i, &(px, py)) in corners.iter().enumerate() {
         let (sx, sy) = (f64::from(px), f64::from(py));
-        let dx = floor(m[0] * sx + m[1] * sy + m[2]);
-        let dy = floor(m[3] * sx + m[4] * sy + m[5]);
+        let point = m.pt(sx, sy);
+        let (dx, dy) = (floor(point.x), floor(point.y));
         if i == 0 {
             dr = PixelRect::new(dx, dy, dx + 1, dy + 1);
             continue;
@@ -53,25 +50,6 @@ fn transform_rect(m: &Aff3, sr: PixelRect) -> PixelRect {
         dr.y1 = dr.y1.max(dy + 1);
     }
     dr
-}
-
-fn invert(m: &Aff3) -> Aff3 {
-    let m = m.0;
-    let m00 = m[4];
-    let m01 = -m[1];
-    let m02 = m[5] * m[1] - m[4] * m[2];
-    let m10 = -m[3];
-    let m11 = m[0];
-    let m12 = m[3] * m[2] - m[5] * m[0];
-    let det = m00 * m11 - m10 * m01;
-    Aff3([
-        m00 / det,
-        m01 / det,
-        m02 / det,
-        m10 / det,
-        m11 / det,
-        m12 / det,
-    ])
 }
 
 struct FilterKernel1D {
@@ -222,13 +200,13 @@ fn fill_axis_weights(
     (i, w0, w1)
 }
 
-fn build_col_kernels(sr: PixelRect, adr: PixelRect, d2s: &[f64; 6], bx: i32) -> ColPlan {
-    let xscale = d2s[0].abs();
+fn build_col_kernels(sr: PixelRect, adr: PixelRect, d2s: &Affine, bx: i32) -> ColPlan {
+    let xscale = d2s.xx.abs();
     let dw = index(adr.width());
     let mut cols = Vec::with_capacity(dw);
     let mut weights = Vec::new();
     for x in adr.x0..adr.x1 {
-        let sx = d2s[0] * (f64::from(x) + 0.5) + d2s[2];
+        let sx = d2s.xx * (f64::from(x) + 0.5) + d2s.tx;
         let ix = trunc(sx) + bx;
         if ix < sr.x0 || ix >= sr.x1 {
             cols.push(ColKernel {
@@ -255,14 +233,14 @@ fn build_col_kernels(sr: PixelRect, adr: PixelRect, d2s: &[f64; 6], bx: i32) -> 
     ColPlan { cols, weights }
 }
 
-fn build_row_kernels(sr: PixelRect, adr: PixelRect, d2s: &[f64; 6], by: i32) -> RowPlan {
-    let yscale = d2s[4].abs();
+fn build_row_kernels(sr: PixelRect, adr: PixelRect, d2s: &Affine, by: i32) -> RowPlan {
+    let yscale = d2s.yy.abs();
     let dh = index(adr.height());
     let mut rows = Vec::with_capacity(dh);
     let mut weights = Vec::new();
     let mut ring_rows = 1usize;
     for y in adr.y0..adr.y1 {
-        let sy = d2s[4] * (f64::from(y) + 0.5) + d2s[5];
+        let sy = d2s.yy * (f64::from(y) + 0.5) + d2s.ty;
         let iy = trunc(sy) + by;
         if iy < sr.y0 || iy >= sr.y1 {
             rows.push(RowKernel {
@@ -313,7 +291,7 @@ fn store_separable_row(dst_row: &mut [u8], cols: &[ColKernel], row_acc: &[[f64; 
 }
 
 struct InvTransform {
-    m: [f64; 6],
+    m: Affine,
     bx: i32,
     by: i32,
 }
@@ -397,16 +375,16 @@ fn transform_separable(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTr
 fn transform_2d(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTransform) {
     let sr = src.rect;
     let (m, bx, by) = (&inv.m, inv.bx, inv.by);
-    let xscale = m[0].abs().max(m[1].abs());
-    let yscale = m[3].abs().max(m[4].abs());
+    let xscale = m.xx.abs().max(m.xy.abs());
+    let yscale = m.yx.abs().max(m.yy.abs());
     let mut kx = FilterKernel1D::new();
     let mut ky = FilterKernel1D::new();
     for y in adr.y0..adr.y1 {
         let dyf = f64::from(y) + 0.5;
         for x in adr.x0..adr.x1 {
             let dxf = f64::from(x) + 0.5;
-            let sx = m[0] * dxf + m[1] * dyf + m[2];
-            let sy = m[3] * dxf + m[4] * dyf + m[5];
+            let point = m.pt(dxf, dyf);
+            let (sx, sy) = (point.x, point.y);
             if !sr.contains(trunc(sx) + bx, trunc(sy) + by) {
                 continue;
             }
@@ -431,20 +409,20 @@ fn transform_2d(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTransform
     }
 }
 
-pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
+pub fn transform(dst: &mut Image, s2d: &Affine, src: &Image) {
     let sr = src.rect;
     let dr = transform_rect(s2d, sr);
     let adr = dst.rect.intersect(dr);
     if adr.is_empty() || sr.is_empty() {
         return;
     }
-    let mut d2s = invert(s2d);
+    let mut d2s = s2d.inverse();
     let bias = transform_rect(&d2s, adr);
     let (bx, by) = (bias.x0 - 1, bias.y0 - 1);
-    d2s.0[2] -= f64::from(bx);
-    d2s.0[5] -= f64::from(by);
-    let inv = InvTransform { m: d2s.0, bx, by };
-    if inv.m[1] == 0.0 && inv.m[3] == 0.0 && inv.m[0] > 0.0 && inv.m[4] > 0.0 {
+    d2s.tx -= f64::from(bx);
+    d2s.ty -= f64::from(by);
+    let inv = InvTransform { m: d2s, bx, by };
+    if inv.m.is_positive_axis_aligned() {
         transform_separable(dst, src, adr, &inv);
     } else {
         transform_2d(dst, src, adr, &inv);

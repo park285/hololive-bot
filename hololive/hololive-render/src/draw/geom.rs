@@ -130,49 +130,78 @@ impl Shape {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine {
-    a: f64,
-    b: f64,
-    c: f64,
-    d: f64,
-    e: f64,
-    f: f64,
+    pub xx: f64,
+    pub xy: f64,
+    pub tx: f64,
+    pub yx: f64,
+    pub yy: f64,
+    pub ty: f64,
 }
 
 pub const fn mv(tx: f64, ty: f64) -> Affine {
     Affine {
-        a: 1.0,
-        b: 0.0,
-        c: tx,
-        d: 0.0,
-        e: 1.0,
-        f: ty,
+        xx: 1.0,
+        xy: 0.0,
+        tx,
+        yx: 0.0,
+        yy: 1.0,
+        ty,
     }
 }
 
 pub const fn scl(sx: f64, sy: f64) -> Affine {
     Affine {
-        a: sx,
-        b: 0.0,
-        c: 0.0,
-        d: 0.0,
-        e: sy,
-        f: 0.0,
+        xx: sx,
+        xy: 0.0,
+        tx: 0.0,
+        yx: 0.0,
+        yy: sy,
+        ty: 0.0,
     }
 }
 
 pub fn rot(a: f64) -> Affine {
     let (s, c) = a.sin_cos();
     Affine {
-        a: c,
-        b: -s,
-        c: 0.0,
-        d: s,
-        e: c,
-        f: 0.0,
+        xx: c,
+        xy: -s,
+        tx: 0.0,
+        yx: s,
+        yy: c,
+        ty: 0.0,
     }
 }
 
 impl Affine {
+    pub const fn from_rows([xx, xy, tx]: [f64; 3], [yx, yy, ty]: [f64; 3]) -> Self {
+        Self {
+            xx,
+            xy,
+            tx,
+            yx,
+            yy,
+            ty,
+        }
+    }
+
+    pub const fn inverse(self) -> Self {
+        let xx = self.yy;
+        let xy = -self.xy;
+        let tx = self.ty * self.xy - self.yy * self.tx;
+        let yx = -self.yx;
+        let yy = self.xx;
+        let ty = self.yx * self.tx - self.ty * self.xx;
+        let det = xx * yy - yx * xy;
+        Self::from_rows(
+            [xx / det, xy / det, tx / det],
+            [yx / det, yy / det, ty / det],
+        )
+    }
+
+    pub const fn is_positive_axis_aligned(self) -> bool {
+        self.xy == 0.0 && self.yx == 0.0 && self.xx > 0.0 && self.yy > 0.0
+    }
+
     #[expect(
         clippy::suspicious_operation_groupings,
         reason = "row-by-column product of two affine matrices"
@@ -180,19 +209,19 @@ impl Affine {
     pub fn then(self, n: Self) -> Self {
         let m = self;
         Self {
-            a: n.a * m.a + n.b * m.d,
-            b: n.a * m.b + n.b * m.e,
-            c: n.a * m.c + n.b * m.f + n.c,
-            d: n.d * m.a + n.e * m.d,
-            e: n.d * m.b + n.e * m.e,
-            f: n.d * m.c + n.e * m.f + n.f,
+            xx: n.xx * m.xx + n.xy * m.yx,
+            xy: n.xx * m.xy + n.xy * m.yy,
+            tx: n.xx * m.tx + n.xy * m.ty + n.tx,
+            yx: n.yx * m.xx + n.yy * m.yx,
+            yy: n.yx * m.xy + n.yy * m.yy,
+            ty: n.yx * m.tx + n.yy * m.ty + n.ty,
         }
     }
 
     pub fn pt(self, x: f64, y: f64) -> Pt {
         pt(
-            self.a * x + self.b * y + self.c,
-            self.d * x + self.e * y + self.f,
+            self.xx * x + self.xy * y + self.tx,
+            self.yx * x + self.yy * y + self.ty,
         )
     }
 }

@@ -1,10 +1,10 @@
 use tiny_skia::{FillRule, IntSize, Mask, PathBuilder, Transform};
 
 use super::color::{Rgba, hex};
-use super::geom::{Pt, Rect, Shape, circle, mv, outline, pt, xf};
+use super::geom::{Affine, Pt, Rect, Shape, circle, mv, outline, pt, xf};
 use super::image::{AlphaMask, Image, MaskView, PixelRect};
 use super::num::{byte, ceil, floor, index, narrow, trunc};
-use super::resample::{Aff3, transform};
+use super::resample::transform;
 use super::text::Fonts;
 use crate::Photo;
 
@@ -163,7 +163,7 @@ fn rasterize(scale: f64, s: &Shape, r: PixelRect, buf: &mut Vec<u8>) {
     }
 }
 
-fn render_photo_layer(img: &Image, mask_rect: PixelRect, aff: &Aff3, pixels: Vec<u8>) -> Image {
+fn render_photo_layer(img: &Image, mask_rect: PixelRect, aff: &Affine, pixels: Vec<u8>) -> Image {
     let mut layer = Image::with_buffer(mask_rect, pixels);
     transform(&mut layer, aff, img);
     layer
@@ -451,18 +451,14 @@ impl<'a> Canvas<'a> {
         );
         let (cx, cy) = (b.cx() * self.s, b.cy() * self.s);
         let (cs, sn) = (angle.cos() * k, angle.sin() * k);
-        let aff = Aff3([
-            cs,
-            -sn,
-            cx - (cs * scx - sn * scy),
-            sn,
-            cs,
-            cy - (sn * scx + cs * scy),
-        ]);
+        let aff = Affine::from_rows(
+            [cs, -sn, cx - (cs * scx - sn * scy)],
+            [sn, cs, cy - (sn * scx + cs * scy)],
+        );
         self.photo_affine(img, clip, &aff);
     }
 
-    pub fn photo_affine(&mut self, img: &Image, clip: &Shape, aff: &Aff3) {
+    pub fn photo_affine(&mut self, img: &Image, clip: &Shape, aff: &Affine) {
         if let Some(r) = self.mask_into(clip) {
             let layer = render_photo_layer(img, r, aff, std::mem::take(&mut self.scratch.layer));
             self.img.draw_image(
