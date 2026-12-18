@@ -1,5 +1,5 @@
-use hololive_shared::migration::{File, LedgerTable, receipts, settle_constraints};
-use hololive_shared::postgres::{FromSql, Querier, Row, Statement, Tx};
+use hololive_db::migration::{File, LedgerTable, receipts, settle_constraints};
+use hololive_db::postgres::{FromSql, Querier, Row, Statement, Tx};
 
 use super::{BoxError, Error, Mode, Outcome, Refusal};
 

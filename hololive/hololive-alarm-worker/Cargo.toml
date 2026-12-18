@@ -11,31 +11,41 @@ name = "hololive_alarm_worker"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-alarm-core.workspace = true
+hololive-alarm-dispatch.workspace = true
+hololive-alarm-checker.workspace = true
+hololive-alarm-sources.workspace = true
+hololive-db.workspace = true
+hololive-store.workspace = true
+hololive-holodex.workspace = true
+hololive-valkey.workspace = true
+hololive-http.workspace = true
 envutil.workspace = true
 healthprobe.workspace = true
+hololive-alarm-youtube.workspace = true
 hololive-shared.workspace = true
 http.workspace = true
 iris-client.workspace = true
-kakaotalk-bot.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "signal"] }
 tokio-util.workspace = true
 tracing.workspace = true
 workercontract.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
+hololive-alarm-dispatch = { workspace = true, features = ["test-support"] }
+hololive-valkey = { workspace = true, features = ["testing"] }
 bytes.workspace = true
+hololive-alarm-youtube = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
-hololive-shared = { workspace = true, features = ["testing"] }
+hololive-shared.workspace = true
 http-body-util.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }
 iris-h3.workspace = true
-proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 rcgen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 

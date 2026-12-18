@@ -5,9 +5,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
+use hololive_bot_commands::formatter::Formatter;
+use hololive_bot_commands::handlers::{
+    ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile, send_error,
+};
+use hololive_bot_commands::messaging::ErrorKey;
 use hololive_dbtest::TestDatabase;
-use hololive_shared::messagestrings::MessageStrings;
-use hololive_shared::template::{Format, Renderer};
+use hololive_store::messagestrings::MessageStrings;
+use hololive_store::template::{Format, Renderer};
 use iris_client::{
     AUTH_EPOCH_MISMATCH_CODE, Error as IrisError, FileOptions, HttpError,
     ImageOptions as IrisImageOptions, MediaContentType, REPLY_REISSUE_MAX_GENERATIONS,
@@ -15,11 +20,6 @@ use iris_client::{
 };
 
 use super::support::{FakeRoomDir, MemoryOutbox};
-use crate::bot::formatter::Formatter;
-use crate::bot::handlers::{
-    ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile, send_error,
-};
-use crate::bot::messaging::ErrorKey;
 use crate::bot::official::PushReply;
 use crate::bot::orchestration::transport::{
     MAX_TEXT_FILE_BYTES, NoticeReplySink, OutboxTransport, ReplyClient, RequestReplySink,

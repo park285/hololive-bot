@@ -11,8 +11,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::migration::LoadError;
-use hololive_shared::postgres::{self, Pool};
+use hololive_db::migration::LoadError;
+use hololive_db::postgres::{self, Pool};
 
 use crate::migration_runner::{self, BoxError, Mode};
 use crate::migrations;

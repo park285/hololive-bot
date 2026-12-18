@@ -41,7 +41,7 @@ done
 
 ## 코드와 모델의 대응
 
-`D`는 `hololive/hololive-api/src/bot/durability`, `RT`는 `hololive/hololive-api/src/bot/runtime/durable`이다. SQL은 `D/queries/`에 있다. 쓰기는 모두 `Store::write`의 `BEGIN IMMEDIATE` 트랜잭션 하나이며, 시각은 writer를 기다린 뒤 그 트랜잭션 안에서 읽는다.
+`D`는 `hololive/hololive-bot-durability/src/durability`, `RT`는 `hololive/hololive-api/src/bot/runtime/durable`이다. SQL은 `D/queries/`에 있다. 쓰기는 모두 `Store::write`의 `BEGIN IMMEDIATE` 트랜잭션 하나이며, 시각은 writer를 기다린 뒤 그 트랜잭션 안에서 읽는다.
 
 `claim_step`은 후보가 없는 경우와 `ClaimSafetyReview`를 구분합니다. 수동 검토로 정확히 한 행을 바꾸면 워커는 발송 횟수를 늘리지 않고 다음 트랜잭션을 시작합니다. 갱신이 거부되면 트랜잭션을 취소하고 오류를 반환합니다. 공회전 대기 시간은 모델에서 다루지 않으며 두 경우의 처리 결과는 Rust 테스트로 확인합니다.
 

@@ -1,6 +1,6 @@
 use std::fmt;
 
-use hololive_shared::postgres::{Lease, Pool, Querier, Statement};
+use hololive_db::postgres::{Lease, Pool, Querier, Statement};
 
 use crate::server;
 

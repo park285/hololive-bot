@@ -2,11 +2,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collection::{
+    CollectResult, JobContract, JobKind, JobRunner, RunInput,
+};
 use thiserror::Error;
 
 use super::{ExecutionProfile, ProfileError};
-use crate::collecterr::CollectError;
-use crate::collection::{CollectResult, JobContract, JobKind, JobRunner, RunInput};
 
 pub type CollectFuture<'a> =
     Pin<Box<dyn Future<Output = Result<CollectResult, CollectError>> + Send + 'a>>;

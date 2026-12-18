@@ -2,12 +2,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hololive_shared::testvalkey;
-use hololive_shared::valkey::{DualSlidingWindow, Valkey};
+use hololive_bot_commands::command::{Command, CommandType, Context as CommandContext};
+use hololive_bot_commands::messaging::Adapter;
+use hololive_valkey::testvalkey;
+use hololive_valkey::{DualSlidingWindow, Valkey};
 
 use super::support::{FakeRoomDir, text_msg};
-use crate::bot::command::{Command, CommandType, Context as CommandContext};
-use crate::bot::messaging::Adapter;
 use crate::bot::orchestration::admission::{
     ADMISSION_KEY_PREFIX, AdmissionError, AdmissionLimiter, CommandAdmission, EXPENSIVE_ROOM_LIMIT,
     EXPENSIVE_USER_LIMIT,
@@ -63,13 +63,9 @@ struct CountingLimiter {
 impl AdmissionLimiter for CountingLimiter {
     fn admit(
         &self,
-        request: hololive_shared::valkey::DualWindowRequest<'_>,
-    ) -> impl Future<
-        Output = Result<
-            hololive_shared::valkey::DualWindowDecision,
-            hololive_shared::valkey::Error,
-        >,
-    > + Send {
+        request: hololive_valkey::DualWindowRequest<'_>,
+    ) -> impl Future<Output = Result<hololive_valkey::DualWindowDecision, hololive_valkey::Error>> + Send
+    {
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -78,7 +74,7 @@ impl AdmissionLimiter for CountingLimiter {
                 request.primary_limit,
                 request.secondary_limit,
             ));
-        std::future::ready(Ok(hololive_shared::valkey::DualWindowDecision {
+        std::future::ready(Ok(hololive_valkey::DualWindowDecision {
             allowed: true,
             retry_after: std::time::Duration::ZERO,
         }))

@@ -13,13 +13,33 @@ pub mod transport;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hololive_shared::holodex;
-use hololive_shared::kakaoroom;
-use hololive_shared::messagestrings::MessageStrings;
+use hololive_api_shared::acl;
+use hololive_api_shared::alarmhttp;
+use hololive_api_shared::netguard;
+use hololive_api_shared::officialidentity::Directory;
+use hololive_api_shared::scheduleposter;
+use hololive_bot_commands::collabmembers;
+use hololive_bot_commands::formatter::Formatter;
+use hololive_bot_commands::handlers::{
+    FallbackMetrics, HandlerError, LiveRoomLister, MemberLookup, NoticeDeps,
+    PgBroadcastHistoryStore, PgCelebrationFinder, ReplySink, ScheduleCardRenderer,
+    ScheduleNoticeRepo, SchedulePosterNotifier, SendError, StaticHelpImages, send_error,
+};
+use hololive_bot_commands::livequery;
+use hololive_bot_commands::matcher::Matcher;
+use hololive_bot_commands::messaging::{Adapter, ErrorKey};
+use hololive_bot_commands::render::{
+    Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, RenderExecutor,
+    Schedule, ScheduleConfig, Sources,
+};
+use hololive_bot_commands::thumbnails;
+use hololive_bot_durability::durability;
+use hololive_db::postgres::Pool;
 use hololive_shared::panicguard;
-use hololive_shared::postgres::Pool;
 use hololive_shared::privacylog;
-use hololive_shared::valkey::{DualSlidingWindow, Valkey};
+use hololive_store::kakaoroom;
+use hololive_store::messagestrings::MessageStrings;
+use hololive_valkey::{DualSlidingWindow, Valkey};
 use iris_client::Client as IrisClient;
 use iris_client::webhook::Message;
 use tokio_util::sync::CancellationToken;
@@ -39,28 +59,7 @@ use transport::{
     RequestReplySink, RoomChatHint, RoomChatLookup,
 };
 
-use crate::acl;
-use crate::alarmhttp;
-use crate::bot::collabmembers;
-use crate::bot::durability;
-use crate::bot::formatter::Formatter;
-use crate::bot::handlers::{
-    FallbackMetrics, HandlerError, LiveRoomLister, MemberLookup, NoticeDeps,
-    PgBroadcastHistoryStore, PgCelebrationFinder, ReplySink, ScheduleCardRenderer,
-    ScheduleNoticeRepo, SchedulePosterNotifier, SendError, StaticHelpImages, send_error,
-};
-use crate::bot::livequery;
-use crate::bot::matcher::Matcher;
-use crate::bot::messaging::{Adapter, ErrorKey};
 use crate::bot::official;
-use crate::bot::render::{
-    Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, RenderExecutor,
-    Schedule, ScheduleConfig, Sources,
-};
-use crate::bot::thumbnails;
-use crate::netguard;
-use crate::officialidentity::Directory;
-use crate::scheduleposter;
 
 pub trait BotInfra: Send + Sync {
     type Outbox: ReplyOutboxWriter + NoticeOutboxWriter;
@@ -80,13 +79,13 @@ pub trait BotInfra: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 pub enum OrchestrationError {
     #[error("valkey admission window: {0}")]
-    Valkey(#[from] hololive_shared::valkey::Error),
+    Valkey(#[from] hololive_valkey::Error),
     #[error("avatar photo client: {0}")]
     PhotoClient(#[from] netguard::Error),
     #[error("calendar card renderer: {0}")]
-    CalendarRenderer(hololive_render::calendar::FontError),
+    CalendarRenderer(hololive_render_calendar::FontError),
     #[error("schedule card renderer: {0}")]
-    ScheduleRenderer(hololive_render::schedulecard::FontError),
+    ScheduleRenderer(hololive_render_schedule::FontError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -123,7 +122,7 @@ pub struct BotDependencies {
     pub cache: Arc<Valkey>,
     pub pool: Pool,
     pub directory: Arc<Directory>,
-    pub holodex: Arc<holodex::Provider>,
+    pub holodex: Arc<hololive_holodex::Provider>,
     pub alarm: Arc<alarmhttp::Client>,
     pub event_grades: Option<Arc<alarmhttp::Client>>,
     pub acl: Arc<acl::Acl>,
@@ -133,7 +132,7 @@ pub struct BotDependencies {
 pub struct ProdRuntime;
 
 impl CommandRuntime for ProdRuntime {
-    type Streams = Shared<holodex::Provider>;
+    type Streams = Shared<hololive_holodex::Provider>;
     type LiveQuery = livequery::Repository;
     type CollabMembers = collabmembers::Reader;
     type Alarms = Shared<alarmhttp::Client>;

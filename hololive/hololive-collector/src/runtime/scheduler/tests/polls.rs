@@ -1,10 +1,9 @@
 use std::time::Duration;
 
+use hololive_collector_core::collection::JobKind;
+use hololive_collector_lease::CandidatePage;
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
-
-use crate::collection::JobKind;
-use crate::joblease::CandidatePage;
 
 use super::super::polls::{MAX_CANDIDATE_POLL_SKIP, Observed, Polls};
 use super::spec;

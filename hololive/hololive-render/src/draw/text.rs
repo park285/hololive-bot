@@ -343,6 +343,7 @@ pub const fn tracked(size: f64, face: Face, track: f64) -> Txt {
 }
 
 impl Txt {
+    #[must_use]
     pub fn scaled(self, k: f64) -> Self {
         Self {
             size: self.size * k,
@@ -585,11 +586,11 @@ impl Canvas<'_> {
     }
 
     pub fn text(&mut self, l: Label<'_>, col: Rgba) {
-        #[cfg(test)]
-        {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(drawn) = &mut self.drawn_text {
             let width = self.f.width(l.t, l.s);
             let left = l.left_x(self.f);
-            self.drawn_text.push(super::canvas::DrawnText {
+            drawn.push(super::canvas::DrawnText {
                 value: l.s.to_owned(),
                 left,
                 right: left + width,

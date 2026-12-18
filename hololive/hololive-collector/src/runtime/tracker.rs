@@ -1,10 +1,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
-
+use hololive_collector_core::collecterr::CollectError;
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
 use serde::Serialize;
-
-use crate::collecterr::CollectError;
 
 pub const MAX_HANDOFF_CANDIDATES: usize = 32;
 

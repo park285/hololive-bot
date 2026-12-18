@@ -4,18 +4,24 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::exposition::{Gather, Sources};
+use hololive_alarm_checker::LiveSource;
+use hololive_alarm_core::config::RuntimeConfig;
+use hololive_alarm_core::ledger::{self, Publisher};
+use hololive_alarm_dispatch::render::Strings;
+use hololive_alarm_sources::eventgrade;
+use hololive_alarm_sources::subscription::{self, Subscriptions};
+use hololive_alarm_youtube::kv::ValkeyKv;
+use hololive_alarm_youtube::youtube::engine::{self, Engine};
+use hololive_db::postgres::Pool;
+use hololive_http::exposition::{Gather, Sources};
+use hololive_http::httpserver::{Bound, Extra, Metrics, Responder, Router, Running, RuntimeRoutes};
+use hololive_http::readiness::Probe;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
-use hololive_shared::httpserver::{
-    Bound, Extra, Metrics, Responder, Router, Running, RuntimeRoutes,
-};
 use hololive_shared::kakaobot;
-use hololive_shared::kakaoroom::Catalog;
 use hololive_shared::lifecycle::{self, Options, Reporter};
-use hololive_shared::postgres::Pool;
-use hololive_shared::readiness::Probe;
-use hololive_shared::valkey::Valkey;
+use hololive_store::kakaoroom::Catalog;
+use hololive_valkey::Valkey;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -25,14 +31,6 @@ use super::egress::{self, Deps};
 use super::infra::{DATABASE_POOL, Infrastructure, close_pool, instance_id};
 use super::runners::{Assembly, Group, Runner};
 use super::workers::{self, Instruments};
-use crate::checker::LiveSource;
-use crate::config::RuntimeConfig;
-use crate::dispatch::render::Strings;
-use crate::eventgrade;
-use crate::kv::ValkeyKv;
-use crate::ledger::{self, Publisher};
-use crate::subscription::{self, Subscriptions};
-use crate::youtube::engine::{self, Engine};
 
 pub const RUNTIME_NAME: &str = "alarm-worker";
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -171,7 +169,7 @@ fn runners(
     assembly.export(move |families| {
         publisher.export(families);
         exported.export(families);
-        hololive_shared::holodex::export(families);
+        hololive_holodex::export(families);
     });
     egress::background(deps, assembly).context("background runners")
 }

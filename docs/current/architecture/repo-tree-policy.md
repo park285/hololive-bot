@@ -44,12 +44,39 @@ Crate directories stay stable and are the members of the root `Cargo.toml` works
 
 - `hololive/hololive-process/`
 - `hololive/hololive-shared/`
+- `hololive/hololive-model/`
+- `hololive/hololive-db/`
+- `hololive/hololive-store/`
+- `hololive/hololive-holodex/`
+- `hololive/hololive-valkey/`
+- `hololive/hololive-http/`
 - `hololive/hololive-dbtest/`
 - `hololive/hololive-api/`
+- `hololive/hololive-api-shared/`
+- `hololive/hololive-admin/`
+- `hololive/hololive-schedule-poster/`
+- `hololive/hololive-bot-commands/`
+- `hololive/hololive-bot-durability/`
+- `hololive/hololive-youtube/`
+- `hololive/hololive-youtube-canonical/`
+- `hololive/hololive-youtube-reconcile/`
+- `hololive/hololive-youtube-observation/`
+- `hololive/hololive-youtube-projection/`
 - `hololive/hololive-collector/`
+- `hololive/hololive-collector-core/`
+- `hololive/hololive-collector-youtubejs/`
+- `hololive/hololive-collector-providers/`
+- `hololive/hololive-collector-lease/`
 - `hololive/hololive-po-broker/`
 - `hololive/hololive-alarm-worker/`
+- `hololive/hololive-alarm-core/`
+- `hololive/hololive-alarm-dispatch/`
+- `hololive/hololive-alarm-checker/`
+- `hololive/hololive-alarm-sources/`
+- `hololive/hololive-alarm-youtube/`
 - `hololive/hololive-render/`
+- `hololive/hololive-render-schedule/`
+- `hololive/hololive-render-calendar/`
 - `hololive/hololive-scripttest/` (스크립트 동작 시험 전용, 배포하지 않음)
 
 Shared Iris crates come from the registry through `Cargo.lock`; no sibling checkout is part of the build.

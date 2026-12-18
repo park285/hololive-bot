@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
+use hololive_db::postgres::{Lease, Pool, Querier, SqlState, Statement};
 use hololive_dbtest::{TestDatabase, cluster_lock};
-use hololive_shared::postgres::{Lease, Pool, Querier, SqlState, Statement};
 
 use super::support::exec;
 use crate::migration_runner::lineage::{EMPTY_DATABASE, open_window};

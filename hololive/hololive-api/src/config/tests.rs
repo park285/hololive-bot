@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_admin::config::AdminPlaneConfig;
+use hololive_api_shared::alarmhttp::InternalH3Options;
 use hololive_shared::settings::{PostgresSettings, ServerSettings};
 
 use super::listeners::validate_listener_ports;
@@ -18,7 +20,7 @@ use super::youtube::{
     apply_source_observation_worker_profile, default_youtube_plane_config,
     load_youtube_plane_config, validate_youtube_production_retention,
 };
-use super::{AdminPlaneConfig, BotPlaneConfig, InternalH3Options, RuntimeConfig};
+use super::{BotPlaneConfig, RuntimeConfig};
 
 fn profile_fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

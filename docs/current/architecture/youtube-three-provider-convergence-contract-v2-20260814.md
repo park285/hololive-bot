@@ -104,7 +104,7 @@ retention 기간, 기존 product grace, provider별 request budget처럼 snapsho
 규범 파일 경계는 다음과 같다.
 
 ```text
-hololive/hololive-shared/src/contracts/sourceobservation/
+hololive/hololive-model/src/contracts/sourceobservation/
   envelope.rs
   canonical.rs
   coverage.rs
@@ -115,26 +115,26 @@ hololive/hololive-shared/src/contracts/sourceobservation/
   profile.rs
   schedule.rs
 
-hololive/hololive-collector/src/publish/                         # collector 발행
+hololive/hololive-collector-lease/src/publish/                         # collector 발행
   publisher.rs
   repository.rs
   queries/*.sql
 
-hololive/hololive-api/src/youtube/sourceobservation/             # API 소비
+hololive/hololive-youtube-observation/src/                 # API 소비
   claim.rs
   finalize.rs
   retention.rs
   consumer/
   queries/*.sql
 
-hololive/hololive-api/src/youtube/reconcile/
+hololive/hololive-youtube-reconcile/src/
   content/
   live/
   profile/
   photo/
   schedule/
 
-hololive/hololive-api/src/youtube/community/
+hololive/hololive-youtube-canonical/src/community/
 
 hololive/hololive-collector/src/
   runtime/
@@ -143,7 +143,7 @@ hololive/hololive-collector/src/
   officialcollector/
   youtubejscollector/
 
-hololive/hololive-api/src/youtube/
+hololive/hololive-youtube/src/
   runtime/
   targetprojection/
 ```
@@ -318,7 +318,7 @@ type Envelope struct {
 
 `scope_sha256`, `payload_sha256`, `evidence_sha256`과 `observation_key`의 JSON input은 [`source-observation-canonical-json-v1`](../contracts/source-observation-canonical-json-v1.md)을 사용한다. 이 profile은 RFC 8785/JCS 출력과 일치하는 safe-integer strict subset이며 Go `encoding/json`의 map ordering, number spelling 또는 HTML escaping을 identity 계약으로 사용하지 않는다.
 
-language conformance 기준은 `hololive/hololive-shared/src/contracts/sourceobservation/canonical/testdata/canonical_json_v1.json` 하나다. 허용된 모든 implementation은 fixture의 canonical bytes와 SHA-256을 동일하게 만들고 rejection case를 fail closed해야 한다. profile 변경은 fixture와 source observation contract generation을 함께 version-up한다.
+language conformance 기준은 `hololive/hololive-model/src/contracts/sourceobservation/canonical/testdata/canonical_json_v1.json` 하나다. 허용된 모든 implementation은 fixture의 canonical bytes와 SHA-256을 동일하게 만들고 rejection case를 fail closed해야 한다. profile 변경은 fixture와 source observation contract generation을 함께 version-up한다.
 
 ### 4.2 필드 의미
 

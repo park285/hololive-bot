@@ -12,7 +12,7 @@ mod workers;
 
 use std::collections::BTreeMap;
 
-use hololive_shared::contracts::sourceobservation::{
+use hololive_model::contracts::sourceobservation::{
     Completeness, Continuity, Envelope, LeaseProof, ObservationKind as Kind, Provider,
 };
 

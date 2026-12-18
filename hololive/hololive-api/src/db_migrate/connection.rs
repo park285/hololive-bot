@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::postgres::{
+use hololive_db::postgres::{
     Config, ConfigError, Endpoint, Options, PoolOptions, RuntimeParams, Tls,
 };
 use hololive_shared::secret::Secret;

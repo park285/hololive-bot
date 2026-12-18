@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_collector_core::collecterr::{CollectError, RetryHint};
+use hololive_collector_core::collection::{RetryBounds, RetrySchedule};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use crate::collecterr::{CollectError, RetryHint};
-use crate::collection::{RetryBounds, RetrySchedule};
 use crate::runtime::{invariant_schedule, retry_schedule};
 
 const NOW: OffsetDateTime = datetime!(2026-12-04 10:00:00 UTC);

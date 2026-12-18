@@ -1,5 +1,6 @@
 mod bot;
 mod cached_calendar;
+mod help;
 mod ingress_admission;
 mod lifecycle_notice;
 mod lifecycle_readiness;

@@ -1,4 +1,4 @@
-use hololive_shared::postgres::{Pool, Querier, Statement};
+use hololive_db::postgres::{Pool, Querier, Statement};
 
 const REFRESH_ALL: Statement =
     Statement::asset(include_str!("queries/refresh_all_live_runtime_state.sql"));

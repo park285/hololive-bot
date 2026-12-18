@@ -1,5 +1,5 @@
 use envutil::Env;
-use hololive_shared::postgres::{
+use hololive_db::postgres::{
     self, ConfigError, Lease, Pool, Querier, Quoted, Statement, StoredVerifierError, Template, Tx,
     scram_equivalent, scram_verifier, scram_verifier_matches,
 };

@@ -1,0 +1,23 @@
+[package]
+name = "hololive-youtube-canonical"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hololive-db.workspace = true
+hololive-model.workspace = true
+hololive-shared.workspace = true
+thiserror.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+hololive-dbtest.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

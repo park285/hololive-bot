@@ -54,4 +54,4 @@ Fallback delta: 활성 세션의 첫 인증 거부에 동일한 읽기 경로로
 
 ## 검증
 
-Node 모의 응답 테스트는 비용 경로·redirect·응답 크기·호스트·상태·인증 오류와, 고정된 요청 ID 라이브러리가 실제로 요청하는 앱 셸 주소의 허용 여부를 검사한다. 실패 보고 테스트는 예외 원문·임의 오류 이름이 결과 문서에 남지 않는지 검사하고, `hololive/hololive-alarm-worker/src/xspaces/collector/tests.rs`는 허용 목록 밖 진단의 거부, 분류되지 않은 실패의 단계·오류 종류 보존과 helper 재사용·교체를 검사한다. `hololive/hololive-alarm-worker/src/xspaces/tests.rs`의 DB 테스트는 revision 경쟁, 암호문 변조, 인증 대기 상태 보존, 기존 시작 기록의 재사용을 검사한다. 실계정 성공과 지정 방 발송 확인은 별도 실제 증거로 기록한다.
+Node 모의 응답 테스트는 비용 경로·redirect·응답 크기·호스트·상태·인증 오류와, 고정된 요청 ID 라이브러리가 실제로 요청하는 앱 셸 주소의 허용 여부를 검사한다. 실패 보고 테스트는 예외 원문·임의 오류 이름이 결과 문서에 남지 않는지 검사하고, `hololive/hololive-alarm-sources/src/xspaces/collector/tests.rs`는 허용 목록 밖 진단의 거부, 분류되지 않은 실패의 단계·오류 종류 보존과 helper 재사용·교체를 검사한다. `hololive/hololive-alarm-sources/src/xspaces/tests.rs`의 DB 테스트는 revision 경쟁, 암호문 변조, 인증 대기 상태 보존, 기존 시작 기록의 재사용을 검사한다. 실계정 성공과 지정 방 발송 확인은 별도 실제 증거로 기록한다.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use hololive_shared::valkey::Error as ValkeyError;
+use hololive_valkey::Error as ValkeyError;
 use iris_client::Error as IrisError;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;

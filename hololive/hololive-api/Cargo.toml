@@ -12,53 +12,55 @@ name = "hololive_api"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-render-schedule.workspace = true
+hololive-render-calendar.workspace = true
+hololive-youtube-observation.workspace = true
+hololive-model.workspace = true
+hololive-db.workspace = true
+hololive-store.workspace = true
+hololive-holodex.workspace = true
+hololive-valkey.workspace = true
+hololive-http.workspace = true
 aws-lc-rs.workspace = true
 base64.workspace = true
 bytes.workspace = true
-cache = { workspace = true, features = ["tokio"] }
 envutil.workspace = true
 healthprobe.workspace = true
+hololive-admin.workspace = true
+hololive-api-shared.workspace = true
+hololive-bot-commands.workspace = true
+hololive-bot-durability.workspace = true
 hololive-process.workspace = true
-hololive-render.workspace = true
 hololive-shared.workspace = true
-http-body-util.workspace = true
-icu_normalizer.workspace = true
+hololive-youtube.workspace = true
 iris-client.workspace = true
-iris-h3.workspace = true
 kakaoformat.workspace = true
 kakaotalk-bot.workspace = true
 kakaotalk-bot-runtime.workspace = true
 http.workspace = true
-icu_casemap.workspace = true
-jiff.workspace = true
-regex.workspace = true
-percent-encoding.workspace = true
-reqwest.workspace = true
-rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-sqlitedb.workspace = true
-tempfile.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tokio-util.workspace = true
 tracing.workspace = true
 workercontract.workspace = true
-zeroize.workspace = true
 
 [features]
 deployment-only = []
 
 [dev-dependencies]
-hololive-collector = { path = "../hololive-collector" }
+hololive-valkey = { workspace = true, features = ["testing"] }
+hololive-api-shared = { workspace = true, features = ["test-support"] }
+hololive-bot-commands = { workspace = true, features = ["test-support"] }
+hololive-bot-durability = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
+http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
-hyper-util.workspace = true
-rcgen.workspace = true
-rustls.workspace = true
+iris-h3.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
-tokio-rustls.workspace = true
 
 [lints]
 workspace = true

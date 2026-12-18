@@ -796,67 +796,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "hololive-alarm-worker"
+name = "hololive-admin"
 version = "0.1.0"
 dependencies = [
- "bytes",
- "hololive-dbtest",
- "hololive-shared",
- "http",
- "http-body-util",
- "iris-client-rs",
- "iris-shared-envutil",
- "iris-shared-h3",
- "iris-shared-healthprobe",
- "iris-shared-workercontract",
- "kakaotalk-bot",
- "proptest",
- "rcgen",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "time",
- "tokio",
- "tokio-util",
- "tracing",
- "zeroize",
-]
-
-[[package]]
-name = "hololive-api"
-version = "0.1.0"
-dependencies = [
- "aws-lc-rs",
  "base64",
  "bytes",
- "hololive-collector",
+ "hololive-api-shared",
+ "hololive-db",
  "hololive-dbtest",
- "hololive-process",
- "hololive-render",
+ "hololive-holodex",
+ "hololive-http",
+ "hololive-model",
+ "hololive-schedule-poster",
  "hololive-shared",
+ "hololive-store",
+ "hololive-valkey",
  "http",
  "http-body-util",
  "hyper",
  "hyper-util",
- "icu_casemap",
- "icu_normalizer",
  "iris-client-rs",
- "iris-shared-cache",
  "iris-shared-envutil",
- "iris-shared-h3",
- "iris-shared-healthprobe",
- "iris-shared-kakaoformat",
- "iris-shared-sqlitedb",
- "iris-shared-workercontract",
- "jiff",
- "kakaotalk-bot",
- "kakaotalk-bot-runtime",
- "percent-encoding",
  "rcgen",
  "regex",
  "reqwest",
- "rustix",
  "rustls",
  "serde",
  "serde_json",
@@ -867,7 +830,288 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "hololive-alarm-checker"
+version = "0.1.0"
+dependencies = [
+ "hololive-alarm-core",
+ "hololive-alarm-youtube",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-shared",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-alarm-core"
+version = "0.1.0"
+dependencies = [
+ "hololive-alarm-youtube",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-model",
+ "hololive-shared",
+ "hololive-store",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-workercontract",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "hololive-alarm-dispatch"
+version = "0.1.0"
+dependencies = [
+ "hololive-alarm-core",
+ "hololive-alarm-youtube",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "hololive-store",
+ "iris-client-rs",
+ "iris-shared-workercontract",
+ "kakaotalk-bot",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-alarm-sources"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-alarm-core",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-http",
+ "hololive-model",
+ "hololive-shared",
+ "hololive-store",
+ "http",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "zeroize",
+]
+
+[[package]]
+name = "hololive-alarm-worker"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-alarm-checker",
+ "hololive-alarm-core",
+ "hololive-alarm-dispatch",
+ "hololive-alarm-sources",
+ "hololive-alarm-youtube",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-http",
+ "hololive-shared",
+ "hololive-store",
+ "hololive-valkey",
+ "http",
+ "http-body-util",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "iris-shared-healthprobe",
+ "iris-shared-workercontract",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-alarm-youtube"
+version = "0.1.0"
+dependencies = [
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "hololive-store",
+ "hololive-valkey",
+ "iris-client-rs",
+ "iris-shared-workercontract",
+ "kakaotalk-bot",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-api"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
+ "hololive-admin",
+ "hololive-api-shared",
+ "hololive-bot-commands",
+ "hololive-bot-durability",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-http",
+ "hololive-model",
+ "hololive-process",
+ "hololive-render-calendar",
+ "hololive-render-schedule",
+ "hololive-shared",
+ "hololive-store",
+ "hololive-valkey",
+ "hololive-youtube",
+ "hololive-youtube-observation",
+ "http",
+ "http-body-util",
+ "hyper",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "iris-shared-healthprobe",
+ "iris-shared-kakaoformat",
+ "iris-shared-workercontract",
+ "kakaotalk-bot",
+ "kakaotalk-bot-runtime",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-api-shared"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-http",
+ "hololive-model",
+ "hololive-render-schedule",
+ "hololive-shared",
+ "hololive-store",
+ "hololive-valkey",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "icu_normalizer",
+ "iris-shared-envutil",
+ "iris-shared-h3",
+ "rcgen",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
+name = "hololive-bot-commands"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-api-shared",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-model",
+ "hololive-render",
+ "hololive-render-calendar",
+ "hololive-render-schedule",
+ "hololive-shared",
+ "hololive-store",
+ "hololive-valkey",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "icu_normalizer",
+ "iris-client-rs",
+ "iris-shared-cache",
+ "iris-shared-kakaoformat",
+ "percent-encoding",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-bot-durability"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-process",
+ "hololive-shared",
+ "iris-client-rs",
+ "iris-shared-envutil",
+ "iris-shared-sqlitedb",
+ "iris-shared-workercontract",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -875,26 +1119,99 @@ name = "hololive-collector"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "flate2",
+ "hololive-collector-core",
+ "hololive-collector-lease",
+ "hololive-collector-providers",
+ "hololive-collector-youtubejs",
+ "hololive-db",
  "hololive-dbtest",
+ "hololive-http",
+ "hololive-model",
  "hololive-process",
+ "hololive-shared",
+ "http",
+ "iris-shared-envutil",
+ "iris-shared-healthprobe",
+ "iris-shared-logging",
+ "iris-shared-workercontract",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "hololive-collector-core"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "flate2",
+ "hololive-db",
+ "hololive-model",
  "hololive-shared",
  "http",
  "http-body-util",
  "httpdate",
  "hyper",
  "hyper-util",
- "iris-shared-envutil",
- "iris-shared-healthprobe",
  "iris-shared-httputil",
- "iris-shared-jsonv",
  "iris-shared-logging",
- "iris-shared-workercontract",
  "rcgen",
  "reqwest",
  "rustix",
  "rustls",
  "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "hololive-collector-lease"
+version = "0.1.0"
+dependencies = [
+ "hololive-collector-core",
+ "hololive-collector-youtubejs",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "iris-shared-jsonv",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "hololive-collector-providers"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-collector-core",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-model",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "iris-shared-httputil",
+ "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -908,14 +1225,133 @@ dependencies = [
 ]
 
 [[package]]
+name = "hololive-collector-youtubejs"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-collector-core",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "iris-shared-httputil",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "hololive-db"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
+ "deadpool",
+ "deadpool-postgres",
+ "hololive-shared",
+ "iris-shared-envutil",
+ "postgres-protocol",
+ "rustix",
+ "rustls",
+ "serde_json",
+ "stringprep",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-postgres",
+ "tokio-postgres-rustls",
+ "tokio-util",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "hololive-dbtest"
 version = "0.1.0"
 dependencies = [
+ "hololive-db",
  "hololive-shared",
  "iris-shared-envutil",
  "thiserror",
  "tokio",
  "tokio-postgres",
+]
+
+[[package]]
+name = "hololive-holodex"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "bytes",
+ "hololive-shared",
+ "hololive-store",
+ "http",
+ "http-body-util",
+ "httpdate",
+ "hyper",
+ "hyper-util",
+ "iris-shared-httputil",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-http"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "flate2",
+ "hololive-db",
+ "hololive-shared",
+ "hololive-valkey",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "iris-shared-h3",
+ "iris-shared-httputil",
+ "iris-shared-logging",
+ "iris-shared-workercontract",
+ "rcgen",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "hololive-model"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hololive-shared",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
 ]
 
 [[package]]
@@ -950,16 +1386,72 @@ dependencies = [
 name = "hololive-render"
 version = "0.1.0"
 dependencies = [
- "icu_normalizer",
  "image-webp",
  "iris-shared-cache",
  "libjpeg-turbo-rs",
  "png",
  "skrifa",
  "thiserror",
- "time",
  "tiny-skia",
  "zune-jpeg",
+]
+
+[[package]]
+name = "hololive-render-calendar"
+version = "0.1.0"
+dependencies = [
+ "hololive-render",
+ "png",
+ "thiserror",
+ "time",
+]
+
+[[package]]
+name = "hololive-render-schedule"
+version = "0.1.0"
+dependencies = [
+ "hololive-render",
+ "hololive-render-calendar",
+ "icu_normalizer",
+ "image-webp",
+ "iris-shared-cache",
+ "libjpeg-turbo-rs",
+ "png",
+ "thiserror",
+ "time",
+]
+
+[[package]]
+name = "hololive-schedule-poster"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
+ "hololive-api-shared",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-holodex",
+ "hololive-render-schedule",
+ "hololive-shared",
+ "hololive-store",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "icu_casemap",
+ "icu_normalizer",
+ "jiff",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -975,54 +1467,162 @@ name = "hololive-shared"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
- "base64",
  "bytes",
- "deadpool",
- "deadpool-postgres",
- "flate2",
  "hololive-process",
  "http",
  "http-body-util",
- "httpdate",
  "hyper",
  "hyper-util",
  "icu_normalizer",
  "iris-client-rs",
- "iris-shared-cache",
  "iris-shared-envutil",
- "iris-shared-h3",
- "iris-shared-httputil",
  "iris-shared-jsonv",
  "iris-shared-kakaoformat",
  "iris-shared-logging",
  "iris-shared-workercontract",
  "kakaotalk-bot",
- "minijinja",
  "percent-encoding",
- "postgres-protocol",
- "rcgen",
- "redis",
  "regex",
- "reqwest",
  "rustix",
- "rustls",
- "rustls-platform-verifier",
  "ryu",
  "serde",
  "serde_json",
  "signal-hook",
- "stringprep",
  "tempfile",
  "thiserror",
  "time",
  "tokio",
- "tokio-postgres",
- "tokio-postgres-rustls",
- "tokio-rustls",
  "tokio-util",
  "tracing",
- "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "hololive-store"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "bytes",
+ "hololive-db",
+ "hololive-model",
+ "hololive-shared",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "iris-client-rs",
+ "iris-shared-cache",
+ "iris-shared-kakaoformat",
+ "minijinja",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
+name = "hololive-valkey"
+version = "0.1.0"
+dependencies = [
+ "hololive-holodex",
+ "hololive-shared",
+ "rcgen",
+ "redis",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "hololive-youtube"
+version = "0.1.0"
+dependencies = [
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "hololive-valkey",
+ "hololive-youtube-observation",
+ "hololive-youtube-projection",
+ "iris-shared-workercontract",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "hololive-youtube-canonical"
+version = "0.1.0"
+dependencies = [
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "hololive-youtube-observation"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "hololive-collector-core",
+ "hololive-collector-lease",
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "hololive-valkey",
+ "hololive-youtube-canonical",
+ "hololive-youtube-reconcile",
+ "iris-shared-workercontract",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "hololive-youtube-projection"
+version = "0.1.0"
+dependencies = [
+ "hololive-db",
+ "hololive-dbtest",
+ "hololive-model",
+ "hololive-shared",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "hololive-youtube-reconcile"
+version = "0.1.0"
+dependencies = [
+ "hololive-model",
+ "hololive-shared",
+ "hololive-youtube-canonical",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
 ]
 
 [[package]]

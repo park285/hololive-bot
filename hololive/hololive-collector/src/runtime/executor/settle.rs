@@ -1,12 +1,12 @@
-use hololive_shared::contracts::sourceobservation::LeaseProof;
+use hololive_collector_core::collecterr::{CollectError, OperationCode};
+use hololive_collector_core::collection::{DeferCollectionInput, RetrySchedule, Revoked};
+use hololive_collector_lease::{JobLease, JobSpec, ReleaseReason, RunResult};
+use hololive_model::contracts::sourceobservation::LeaseProof;
 use time::OffsetDateTime;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use super::{Executor, Failure, log_failure};
-use crate::collecterr::{CollectError, OperationCode};
-use crate::collection::{DeferCollectionInput, RetrySchedule, Revoked};
-use crate::joblease::{self, JobLease, JobSpec, ReleaseReason, RunResult};
 use crate::runtime::{
     FailureAction, FatalPhase, RunError, decide_failure, decide_lease_run, fatal_evidence,
     fence_lost_phase, invariant_schedule, is_fatal, lease_cause, retry_schedule, run_cause,
@@ -107,7 +107,7 @@ impl Executor {
             context.lease.release(ReleaseReason::Superseded),
         )
         .await
-        .unwrap_or(Err(joblease::Error::Timeout(
+        .unwrap_or(Err(hololive_collector_lease::Error::Timeout(
             "release collection job lease",
         )));
         if let Err(error) = released
@@ -159,7 +159,9 @@ impl Executor {
             };
         let deferred = timeout(self.settings.cleanup_timeout, context.lease.defer(&input))
             .await
-            .unwrap_or(Err(joblease::Error::Timeout("defer collection job lease")));
+            .unwrap_or(Err(hololive_collector_lease::Error::Timeout(
+                "defer collection job lease",
+            )));
         match deferred {
             Ok(()) => true,
             Err(error) if error.revoked() == Some(Revoked::FenceLost) => true,

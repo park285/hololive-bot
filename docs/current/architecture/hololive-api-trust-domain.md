@@ -25,7 +25,7 @@ Template 본문을 HTTP로 저장·미리보기하는 관리 경로는 없습니
 process primitive를 제공하지 않습니다. 본문·출력은 각각 64KiB, 실행 예산은 minijinja fuel 200,000이며, 초과하면
 부분 결과 없이 실패합니다. fuel은 템플릿 명령 단위로 차감되고 중간 값 크기는 따로 제한하지 않으므로, 최종 출력의
 64KiB 검사와 fuel이 상한입니다. 이는 app-owned data의 filter 실행을 강제 중단하거나 격리하는 sandbox가
-아닙니다(`hololive/hololive-shared/src/template/engine.rs`).
+아닙니다(`hololive/hololive-store/src/template/engine.rs`).
 
 
 Repository security contract tests는 Compose listener/network/secret wiring을 검증합니다.

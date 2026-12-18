@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;

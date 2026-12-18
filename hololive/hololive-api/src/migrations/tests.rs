@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use hololive_shared::migration::load_dir;
+use hololive_db::migration::load_dir;
 
 use super::{EMBEDDED, embedded};
 

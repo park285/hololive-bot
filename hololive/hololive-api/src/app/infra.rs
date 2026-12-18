@@ -2,16 +2,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::database::{self, RuntimePool};
+use hololive_api_shared::acl::Acl;
+use hololive_db::database::{self, RuntimePool};
+use hololive_db::postgres::Pool;
+use hololive_holodex::{Coordination, official};
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::holodex::{self, Coordination, official};
-use hololive_shared::member::Roster;
-use hololive_shared::postgres::Pool;
 use hololive_shared::settings::{HolodexSettings, OfficialScheduleSettings, PostgresSettings};
-use hololive_shared::valkey::{self, SharedDeadline, SlidingWindow, Valkey};
+use hololive_store::member::Roster;
+use hololive_valkey::{SharedDeadline, SlidingWindow, Valkey};
 use tokio::time::Instant;
 
-use crate::acl::Acl;
 use crate::config::RuntimeConfig;
 use crate::shutdown::POOL_CLOSE_BUDGET;
 
@@ -36,7 +36,7 @@ pub struct Infrastructure {
     pub youtube_pool: Pool,
     pub valkey: Arc<Valkey>,
     pub acl: Arc<Acl>,
-    pub holodex: Arc<holodex::Provider>,
+    pub holodex: Arc<hololive_holodex::Provider>,
 }
 
 impl Infrastructure {
@@ -88,9 +88,9 @@ pub fn youtube_postgres_settings(config: &RuntimeConfig) -> Result<PostgresSetti
 async fn connect_shared(
     config: &RuntimeConfig,
     bot_pool: &Pool,
-) -> Result<(Arc<Valkey>, Arc<Acl>, Arc<holodex::Provider>), Failure> {
-    let cache_cfg =
-        valkey::Config::try_from(&config.bot.valkey).context("build valkey cache config")?;
+) -> Result<(Arc<Valkey>, Arc<Acl>, Arc<hololive_holodex::Provider>), Failure> {
+    let cache_cfg = hololive_valkey::Config::try_from(&config.bot.valkey)
+        .context("build valkey cache config")?;
     let valkey = Arc::new(
         Valkey::connect(&cache_cfg)
             .await
@@ -109,13 +109,13 @@ async fn build_holodex_provider(
     config: &RuntimeConfig,
     bot_pool: &Pool,
     valkey: &Arc<Valkey>,
-) -> Result<Arc<holodex::Provider>, Failure> {
+) -> Result<Arc<hololive_holodex::Provider>, Failure> {
     let settings = &config.bot.holodex;
     let holodex_cfg = to_holodex_config(settings)?;
     let coordination = build_coordination(settings, valkey)?;
-    let tls = holodex::platform_tls().context("build Holodex TLS config")?;
+    let tls = hololive_holodex::platform_tls().context("build Holodex TLS config")?;
     let client = Arc::new(
-        holodex::Client::new(holodex_cfg, &settings.api_key, tls, coordination)
+        hololive_holodex::Client::new(holodex_cfg, &settings.api_key, tls, coordination)
             .context("build Holodex client")?,
     );
     let parallelism = usize::try_from(settings.concurrency.org_all_parallelism)
@@ -125,12 +125,13 @@ async fn build_holodex_provider(
         .await
         .context("load roster for official schedule source")?;
     let official_cfg = to_official_config(&config.bot.official_schedule)?;
-    let official_tls = holodex::platform_tls().context("build official schedule TLS config")?;
+    let official_tls =
+        hololive_holodex::platform_tls().context("build official schedule TLS config")?;
     let official = official::Official::new(official_cfg, roster, official_tls)
         .context("build official schedule source")?;
     Ok(Arc::new(
-        holodex::Provider::new(client, parallelism)
-            .with_cache(Arc::clone(valkey) as Arc<dyn holodex::Cache>)
+        hololive_holodex::Provider::new(client, parallelism)
+            .with_cache(Arc::clone(valkey) as Arc<dyn hololive_holodex::Cache>)
             .with_official(official),
     ))
 }
@@ -150,15 +151,15 @@ fn build_coordination(
     }))
 }
 
-fn to_holodex_config(settings: &HolodexSettings) -> Result<holodex::Config, Failure> {
-    let defaults = holodex::Config::default();
+fn to_holodex_config(settings: &HolodexSettings) -> Result<hololive_holodex::Config, Failure> {
+    let defaults = hololive_holodex::Config::default();
     let max_retry_attempts = u32::try_from(settings.max_retry_attempts)
         .map_err(|_| Failure::new("HOLODEX_MAX_RETRY_ATTEMPTS must be non-negative"))?;
     let max_idle_conns_per_host = usize::try_from(settings.transport.max_idle_conns_per_host)
         .map_err(|_| Failure::new("HOLODEX_MAX_IDLE_CONNS_PER_HOST must be non-negative"))?;
     let max_concurrent_requests = usize::try_from(settings.concurrency.max_concurrent_requests)
         .map_err(|_| Failure::new("HOLODEX_MAX_CONCURRENT_REQUESTS must be non-negative"))?;
-    Ok(holodex::Config {
+    Ok(hololive_holodex::Config {
         base_url: settings.base_url.clone(),
         timeout: settings.timeout,
         per_attempt_timeout: settings.per_attempt_timeout,
@@ -167,7 +168,7 @@ fn to_holodex_config(settings: &HolodexSettings) -> Result<holodex::Config, Fail
         idle_conn_timeout: settings.transport.idle_conn_timeout,
         max_concurrent_requests,
         request_delay: settings.concurrency.request_delay,
-        distributed: holodex::DistributedRateLimit {
+        distributed: hololive_holodex::DistributedRateLimit {
             enabled: settings.distributed_rate_limit.enabled,
             limit: settings.distributed_rate_limit.limit,
             window: settings.distributed_rate_limit.window,

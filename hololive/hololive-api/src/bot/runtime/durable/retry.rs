@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_bot_durability::durability::SubmitStatus;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::DurableWakeups;
-use crate::bot::durability::SubmitStatus;
 
 const MAX_BACKOFF: Duration = Duration::from_mins(1);
 pub(super) const MAX_WAKE_TIMERS: usize = 1024;

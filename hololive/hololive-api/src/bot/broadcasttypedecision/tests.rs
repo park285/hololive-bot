@@ -10,6 +10,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
+use hololive_api_shared::gemini;
+use hololive_api_shared::gemini::fixture::{Reply, serve};
+use hololive_api_shared::netguard;
+use hololive_bot_commands::broadcasttype::{Decision, Type};
+use hololive_bot_commands::thumbnails::{Thumbnail, ThumbnailError};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -21,11 +26,6 @@ use super::{
     BadAnswerError, Candidate, CandidateQuery, GeminiJudge, Judge, Outcome, QUESTION_KEY, Store,
     StoreError, StoredDecision, TYPE_CRITERIA, Thumbnails, Worker, WorkerError, parse_answer,
 };
-use crate::bot::broadcasttype::{Decision, Type};
-use crate::bot::thumbnails::{Thumbnail, ThumbnailError};
-use crate::gemini;
-use crate::gemini::tests::server::{Reply, serve};
-use crate::netguard;
 
 const UNKNOWN_0001: &str = "unknown0001";
 const UNKNOWN_0002: &str = "unknown0002";

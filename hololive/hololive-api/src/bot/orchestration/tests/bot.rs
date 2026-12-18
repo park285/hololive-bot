@@ -3,22 +3,27 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
-use hololive_shared::holodex;
-use hololive_shared::member::Roster;
+use hololive_api_shared::acl::{self, Settings as AclSettings};
+use hololive_api_shared::alarmhttp;
+use hololive_api_shared::officialidentity::Directory;
+use hololive_api_shared::scheduleposter;
+use hololive_bot_commands::handlers::{FallbackMetrics, NoticeDeps, SchedulePosterNotifier};
+use hololive_bot_commands::matcher::Matcher;
+use hololive_bot_commands::messaging::Adapter;
+use hololive_bot_commands::render::{
+    Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, Schedule,
+    ScheduleConfig,
+};
+use hololive_bot_durability::durability::{ReplyOutboxRepository, ReplyPolicy, Store};
 use hololive_shared::secret::Secret;
-use hololive_shared::testvalkey;
-use hololive_shared::valkey::Valkey;
+use hololive_store::member::Roster;
+use hololive_valkey::Valkey;
+use hololive_valkey::testvalkey;
 use iris_client::Client as IrisClient;
 
 use super::support::{
     FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter, text_msg,
 };
-use crate::acl::{self, Settings as AclSettings};
-use crate::alarmhttp;
-use crate::bot::durability::{ReplyOutboxRepository, ReplyPolicy, Store};
-use crate::bot::handlers::{FallbackMetrics, NoticeDeps, SchedulePosterNotifier};
-use crate::bot::matcher::Matcher;
-use crate::bot::messaging::Adapter;
 use crate::bot::orchestration::admission::{AdmissionLimiter, CommandAdmission};
 use crate::bot::orchestration::ingress::MessageIngress;
 use crate::bot::orchestration::lifecycle::{BotLifecycle, IrisReady, ReadyCache};
@@ -31,12 +36,6 @@ use crate::bot::orchestration::transport::{NoticeReplySink, OutboxTransport};
 use crate::bot::orchestration::{
     Bot, BotConfig, BotDependencies, BotInfra, BotParts, ProcessError, ProdBot,
 };
-use crate::bot::render::{
-    Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, Schedule,
-    ScheduleConfig,
-};
-use crate::officialidentity::Directory;
-use crate::scheduleposter;
 
 struct TestInfra;
 
@@ -59,14 +58,10 @@ struct NoopLimiter;
 impl AdmissionLimiter for NoopLimiter {
     fn admit(
         &self,
-        _r: hololive_shared::valkey::DualWindowRequest<'_>,
-    ) -> impl Future<
-        Output = Result<
-            hololive_shared::valkey::DualWindowDecision,
-            hololive_shared::valkey::Error,
-        >,
-    > + Send {
-        future::ready(Ok(hololive_shared::valkey::DualWindowDecision {
+        _r: hololive_valkey::DualWindowRequest<'_>,
+    ) -> impl Future<Output = Result<hololive_valkey::DualWindowDecision, hololive_valkey::Error>> + Send
+    {
+        future::ready(Ok(hololive_valkey::DualWindowDecision {
             allowed: true,
             retry_after: Duration::ZERO,
         }))
@@ -75,7 +70,7 @@ impl AdmissionLimiter for NoopLimiter {
 
 struct OkCache;
 impl ReadyCache for OkCache {
-    fn ping(&self) -> impl Future<Output = Result<(), hololive_shared::valkey::Error>> + Send {
+    fn ping(&self) -> impl Future<Output = Result<(), hololive_valkey::Error>> + Send {
         future::ready(Ok(()))
     }
 }
@@ -89,7 +84,7 @@ impl IrisReady for OkIris {
 }
 
 struct StubScheduleRepo;
-impl crate::bot::handlers::ScheduleNoticeRepo for StubScheduleRepo {
+impl hololive_bot_commands::handlers::ScheduleNoticeRepo for StubScheduleRepo {
     fn notice_card(
         &self,
         _notice: &scheduleposter::Notice,
@@ -265,40 +260,40 @@ struct ProdHarness {
     _db: hololive_dbtest::TestDatabase,
     _temp: tempfile::TempDir,
     _alarm_dir: tempfile::TempDir,
-    _alarm_running: hololive_shared::httpserver::Running,
+    _alarm_running: hololive_http::httpserver::Running,
     bot: ProdBot,
 }
 
-fn test_holodex_provider() -> Arc<holodex::Provider> {
-    let defaults = holodex::Config::default();
-    let config = holodex::Config {
+fn test_holodex_provider() -> Arc<hololive_holodex::Provider> {
+    let defaults = hololive_holodex::Config::default();
+    let config = hololive_holodex::Config {
         base_url: "https://127.0.0.1:9/".to_owned(),
-        distributed: holodex::DistributedRateLimit {
+        distributed: hololive_holodex::DistributedRateLimit {
             enabled: false,
             ..defaults.distributed.clone()
         },
         ..defaults
     };
-    let tls = holodex::platform_tls().expect("tls");
-    let client =
-        holodex::Client::new(config, &Secret::new("holodex-key"), tls, None).expect("holodex");
-    Arc::new(holodex::Provider::new(Arc::new(client), 2))
+    let tls = hololive_holodex::platform_tls().expect("tls");
+    let client = hololive_holodex::Client::new(config, &Secret::new("holodex-key"), tls, None)
+        .expect("holodex");
+    Arc::new(hololive_holodex::Provider::new(Arc::new(client), 2))
 }
 
 async fn load_strings_and_formatter(
-    pool: &hololive_shared::postgres::Pool,
+    pool: &hololive_db::postgres::Pool,
 ) -> (
-    Arc<hololive_shared::messagestrings::MessageStrings>,
-    Arc<crate::bot::formatter::Formatter>,
+    Arc<hololive_store::messagestrings::MessageStrings>,
+    Arc<hololive_bot_commands::formatter::Formatter>,
 ) {
     let strings = Arc::new(
-        hololive_shared::messagestrings::MessageStrings::load(pool)
+        hololive_store::messagestrings::MessageStrings::load(pool)
             .await
             .expect("strings"),
     );
-    let formatter = Arc::new(crate::bot::formatter::Formatter::new(
+    let formatter = Arc::new(hololive_bot_commands::formatter::Formatter::new(
         "!",
-        hololive_shared::template::Renderer::new(pool.clone()),
+        hololive_store::template::Renderer::new(pool.clone()),
         (*strings).clone(),
         true,
     ));
@@ -306,7 +301,7 @@ async fn load_strings_and_formatter(
 }
 
 async fn prod_bot_deps(
-    pool: hololive_shared::postgres::Pool,
+    pool: hololive_db::postgres::Pool,
     valkey: Arc<Valkey>,
     alarm: Arc<alarmhttp::Client>,
     temp: &tempfile::TempDir,
@@ -366,12 +361,12 @@ async fn prod_bot_harness() -> ProdHarness {
             .expect("valkey"),
     );
     let temp = tempfile::tempdir().expect("tempdir");
-    let alarmhttp::tests::Fixture {
+    let alarmhttp::fixture::Fixture {
         directory: alarm_dir,
         running: alarm_running,
         client,
         ..
-    } = alarmhttp::tests::fixture(&[]);
+    } = alarmhttp::fixture::fixture(&[]);
     let alarm = Arc::new(client);
     let _sizes = (size_of::<Matcher>(), size_of::<Roster>());
     let bot = ProdBot::new(prod_bot_deps(pool, valkey, alarm, &temp).await).expect("prod bot");

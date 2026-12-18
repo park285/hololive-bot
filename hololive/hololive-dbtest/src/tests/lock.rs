@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
-use hololive_shared::migration::{
+use hololive_db::migration::{
     LockConfig, LockError, ReleaseError, SessionSettings, with_advisory_lock,
 };
-use hololive_shared::postgres::{Lease, Querier, Statement};
+use hololive_db::postgres::{Lease, Querier, Statement};
 
 use super::backend;
 use crate::TestDatabase;

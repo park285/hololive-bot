@@ -116,10 +116,10 @@ HTTP 400/404/413/415/503은 각각 잘못된 입력, 없는 상세 대상, 본�
 `scripts/ci/rust-gate.sh`가 임시 PostgreSQL을 띄운 검증 환경에서 실행합니다.
 
 ```bash
-RUST_GATE_PACKAGES=hololive-api bash scripts/ci/rust-gate.sh
+RUST_GATE_PACKAGES=hololive-admin bash scripts/ci/rust-gate.sh
 ```
 
-`admin::dispatchops::tests`(모델·저장소), `admin::api::tests::sequence`, `admin::api::tests::router`가 이 동작을 검사합니다.
+`dispatchops::tests`(모델·저장소), `api::tests::sequence`, `api::tests::router`가 이 동작을 검사합니다.
 저장소 시험은 `hololive_dbtest::TestDatabase::new`로 전체 제품 migration을 적용한 고유 DB를 만들고 종료 시 회수합니다.
 외부 테스트 DB를 지정하려면 서버의 `ci_ephemeral_sentinel`과 `HOLOLIVE_TEST_POSTGRES_OWNER_TOKEN` 검증을 충족하거나 전용 일회용 서버에서 `HOLOLIVE_TEST_POSTGRES_ALLOW_EXTERNAL=true`로 명시해야 합니다.
 묶음의 원자적 재처리, 부분 선택 차단, 감사 실패 롤백, 동시 요청의 단일 승자,

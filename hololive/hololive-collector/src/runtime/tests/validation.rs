@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collection::{
+    CollectResult, ContractSnapshot, JobKind, RunInput, RunOutput, RunPlan, TargetSnapshot,
+};
+use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, Envelope, FailureClass, LeaseProof, ObservationKind as Kind, Provider,
 };
 use hololive_shared::rfc3339::Timestamp;
 use time::macros::datetime;
 
-use crate::collecterr::CollectError;
-use crate::collection::{
-    CollectResult, ContractSnapshot, JobKind, RunInput, RunOutput, RunPlan, TargetSnapshot,
-};
 use crate::runtime::validate_result;
 
 const SUBJECT: &str = "UC_A";

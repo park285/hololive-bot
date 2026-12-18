@@ -15,18 +15,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::exposition::{Families, Gather};
+use hololive_api_shared::acl::Acl;
+use hololive_api_shared::alarmhttp;
+use hololive_api_shared::gemini;
+use hololive_api_shared::officialidentity::Directory;
+use hololive_bot_commands::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
+use hololive_bot_commands::messaging::{Adapter, ErrorKey};
+use hololive_bot_durability::durability::{
+    OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
+    WebhookNonceStore, official_images_path, store_path,
+};
+use hololive_db::postgres::Pool;
+use hololive_http::exposition::Gather;
+use hololive_http::httpserver::{self, Bound, Running};
 use hololive_shared::failure::{Context, Failure, render};
 use hololive_shared::health::Health;
-use hololive_shared::holodex;
-use hololive_shared::httpserver::{self, Bound, Running};
 use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
-use hololive_shared::messagestrings::{
+use hololive_shared::metrics::Families;
+use hololive_store::messagestrings::{
     CALENDAR_KEYS, Key, MessageStrings, NAMESPACE_ERROR, Requirements,
 };
-use hololive_shared::postgres::Pool;
-use hololive_shared::template::Renderer;
-use hololive_shared::valkey::Valkey;
+use hololive_store::template::Renderer;
+use hololive_valkey::Valkey;
 use iris_client::Client as IrisClient;
 use kakaotalk_bot::BotToken;
 use kakaotalk_bot_runtime::Sender as OfficialSender;
@@ -36,21 +46,11 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use workercontract::{Counters, ProfileFileChecker, Registration};
 
-use crate::acl::Acl;
-use crate::alarmhttp;
 use crate::bot::broadcasttypedecision::{self, GeminiJudge, PgStore, ThumbnailDownloader};
-use crate::bot::durability::{
-    OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
-    WebhookNonceStore, official_images_path, store_path,
-};
-use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
-use crate::bot::messaging::{Adapter, ErrorKey};
 use crate::bot::official;
 use crate::bot::orchestration::transport::{ObservedReplyOutbox, OutboxWriteObserver};
 use crate::bot::orchestration::{BotConfig, BotDependencies, ProdBot};
 use crate::config::{BotPlaneConfig, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX};
-use crate::gemini;
-use crate::officialidentity::Directory;
 
 use durable::{
     DurableConfig, DurableRepos, DurableRuntime, DurableState, DurableStateInit, RunningDurable,
@@ -63,7 +63,7 @@ pub struct Dependencies {
     pub pool: Pool,
     pub valkey: Arc<Valkey>,
     pub acl: Arc<Acl>,
-    pub holodex: Arc<holodex::Provider>,
+    pub holodex: Arc<hololive_holodex::Provider>,
     pub health: Arc<Health>,
 }
 
@@ -76,7 +76,7 @@ pub struct BotPlane {
     config: BotPlaneConfig,
     pool: Pool,
     valkey: Arc<Valkey>,
-    holodex: Arc<holodex::Provider>,
+    holodex: Arc<hololive_holodex::Provider>,
     health: Arc<Health>,
     iris_client: Arc<IrisClient>,
     bot: Arc<ProdBot>,
@@ -593,7 +593,7 @@ fn build_bot_webhook(input: WebhookBuildInput<'_>) -> Result<Arc<WebhookHandler>
     })
 }
 
-type InboxRepositoryAlias = crate::bot::durability::InboxRepository;
+type InboxRepositoryAlias = hololive_bot_durability::durability::InboxRepository;
 
 pub struct BotRuntime {
     plane: BotPlane,

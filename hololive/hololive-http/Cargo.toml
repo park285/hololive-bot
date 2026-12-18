@@ -1,0 +1,40 @@
+[package]
+name = "hololive-http"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes.workspace = true
+flate2.workspace = true
+hololive-db.workspace = true
+hololive-shared.workspace = true
+hololive-valkey.workspace = true
+http-body-util.workspace = true
+http.workspace = true
+httputil.workspace = true
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util.workspace = true
+iris-h3.workspace = true
+logging.workspace = true
+rustix = { workspace = true, features = ["net", "param", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+workercontract.workspace = true
+
+[dev-dependencies]
+hololive-db = { workspace = true, features = ["testing"] }
+hololive-valkey = { workspace = true, features = ["testing"] }
+hyper = { workspace = true, features = ["http1", "http2", "server"] }
+rcgen.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

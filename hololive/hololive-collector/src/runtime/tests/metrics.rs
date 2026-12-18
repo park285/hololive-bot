@@ -1,12 +1,10 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{
-    LeaseProof, ObservationKind as Kind, Provider,
-};
-use hololive_shared::exposition::Families;
+use hololive_collector_core::collection::JobKind;
+use hololive_model::contracts::sourceobservation::{LeaseProof, ObservationKind as Kind, Provider};
+use hololive_shared::metrics::Families;
 use time::macros::datetime;
 
-use crate::collection::JobKind;
 use crate::runtime::{Acquire, Attempt, Enqueue, LeasePhase, Metrics, PublishOutcome};
 
 const GOLDEN: &str = include_str!("../testdata/metrics.prom");

@@ -1,10 +1,8 @@
 use envutil::Env;
-use thiserror::Error;
 
 use super::Strict;
 use crate::failure::{Context, Failure};
 use crate::secret::Secret;
-use crate::valkey;
 
 const DEFAULT_HOST: &str = "localhost";
 const DEFAULT_PORT: i64 = 6379;
@@ -40,30 +38,5 @@ impl CacheSettings {
             .finish("load valkey config")
             .map_err(|error| Failure::new(error.to_string()))?;
         Ok(settings)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("CACHE_PORT {port} is outside 0..=65535")]
-pub struct PortOutOfRange {
-    pub port: i64,
-}
-
-impl TryFrom<&CacheSettings> for valkey::Config {
-    type Error = PortOutOfRange;
-
-    fn try_from(settings: &CacheSettings) -> Result<Self, Self::Error> {
-        let port = u16::try_from(settings.port).map_err(|_| PortOutOfRange {
-            port: settings.port,
-        })?;
-        Ok(Self {
-            host: settings.host.clone(),
-            port,
-            username: settings.username.clone(),
-            password: settings.password.clone(),
-            db: settings.db,
-            socket_path: settings.socket_path.clone(),
-            tls_ca_file: settings.tls_ca_file.clone(),
-        })
     }
 }

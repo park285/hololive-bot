@@ -122,9 +122,53 @@ jobs:
                 rust_all=true
                 formal=true
                 ;;
+              hololive/hololive-model/*)
+                rust_all=true
+                formal=true
+                ;;
+              hololive/hololive-db/*)
+                rust_all=true
+                formal=true
+                ;;
+              hololive/hololive-store/*)
+                rust_all=true
+                formal=true
+                ;;
+              hololive/hololive-holodex/*)
+                rust_all=true
+                formal=true
+                ;;
+              hololive/hololive-valkey/*)
+                rust_all=true
+                formal=true
+                ;;
+              hololive/hololive-http/*)
+                rust_all=true
+                formal=true
+                ;;
               hololive/hololive-render/*)
                 rust_set[hololive-render]=1
                 rust_set[hololive-api]=1
+                rust_set[hololive-admin]=1
+                rust_set[hololive-api-shared]=1
+                rust_set[hololive-render-schedule]=1
+                rust_set[hololive-schedule-poster]=1
+                rust_set[hololive-bot-commands]=1
+                rust_set[hololive-render-calendar]=1
+                ;;
+              hololive/hololive-render-schedule/*)
+                rust_set[hololive-render-schedule]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-admin]=1
+                rust_set[hololive-api-shared]=1
+                rust_set[hololive-schedule-poster]=1
+                rust_set[hololive-bot-commands]=1
+                ;;
+              hololive/hololive-render-calendar/*)
+                rust_set[hololive-render-calendar]=1
+                rust_set[hololive-render-schedule]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-bot-commands]=1
                 ;;
               hololive/hololive-po-broker/*)
                 rust_set[hololive-po-broker]=1
@@ -138,13 +182,136 @@ jobs:
                 rust_set[hololive-api]=1
                 formal=true
                 ;;
+              hololive/hololive-api-shared/*)
+                rust_set[hololive-api-shared]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-admin]=1
+                rust_set[hololive-schedule-poster]=1
+                rust_set[hololive-bot-commands]=1
+                formal=true
+                ;;
+              hololive/hololive-schedule-poster/*)
+                rust_set[hololive-schedule-poster]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-admin]=1
+                formal=true
+                ;;
+              hololive/hololive-admin/*)
+                rust_set[hololive-admin]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-bot-commands/*)
+                rust_set[hololive-bot-commands]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-bot-durability/*)
+                rust_set[hololive-bot-durability]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-youtube/*)
+                rust_set[hololive-youtube]=1
+                rust_set[hololive-api]=1
+                formal=true
+                ;;
+              hololive/hololive-youtube-canonical/*)
+                rust_set[hololive-youtube-canonical]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-youtube]=1
+                rust_set[hololive-youtube-observation]=1
+                rust_set[hololive-youtube-reconcile]=1
+                formal=true
+                ;;
+              hololive/hololive-youtube-reconcile/*)
+                rust_set[hololive-youtube-reconcile]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-youtube]=1
+                rust_set[hololive-youtube-observation]=1
+                formal=true
+                ;;
+              hololive/hololive-youtube-observation/*)
+                rust_set[hololive-youtube-observation]=1
+                rust_set[hololive-dbtest]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-youtube]=1
+                formal=true
+                ;;
+              hololive/hololive-youtube-projection/*)
+                rust_set[hololive-youtube-projection]=1
+                rust_set[hololive-api]=1
+                rust_set[hololive-youtube]=1
+                formal=true
+                ;;
+              hololive/hololive-alarm-youtube/*)
+                rust_set[hololive-alarm-youtube]=1
+                rust_set[hololive-alarm-worker]=1
+                rust_set[hololive-alarm-checker]=1
+                rust_set[hololive-alarm-core]=1
+                rust_set[hololive-alarm-dispatch]=1
+                rust_set[hololive-alarm-sources]=1
+                formal=true
+                ;;
               hololive/hololive-alarm-worker/*)
+                rust_set[hololive-alarm-worker]=1
+                formal=true
+                ;;
+              hololive/hololive-alarm-core/*)
+                rust_set[hololive-alarm-core]=1
+                rust_set[hololive-alarm-worker]=1
+                rust_set[hololive-alarm-checker]=1
+                rust_set[hololive-alarm-dispatch]=1
+                rust_set[hololive-alarm-sources]=1
+                formal=true
+                ;;
+              hololive/hololive-alarm-dispatch/*)
+                rust_set[hololive-alarm-dispatch]=1
+                rust_set[hololive-alarm-worker]=1
+                formal=true
+                ;;
+              hololive/hololive-alarm-checker/*)
+                rust_set[hololive-alarm-checker]=1
+                rust_set[hololive-alarm-worker]=1
+                formal=true
+                ;;
+              hololive/hololive-alarm-sources/*)
+                rust_set[hololive-alarm-sources]=1
                 rust_set[hololive-alarm-worker]=1
                 formal=true
                 ;;
               hololive/hololive-collector/*)
                 rust_set[hololive-collector]=1
-                rust_set[hololive-api]=1
+                rust_set[hololive-collector-youtubejs]=1
+                rust_set[hololive-collector-providers]=1
+                formal=true
+                ;;
+              hololive/hololive-collector-core/*)
+                rust_set[hololive-collector-core]=1
+                rust_set[hololive-youtube-observation]=1
+                rust_set[hololive-collector-lease]=1
+                rust_set[hololive-collector-youtubejs]=1
+                rust_set[hololive-collector]=1
+                rust_set[hololive-collector-providers]=1
+                formal=true
+                ;;
+              hololive/hololive-collector-youtubejs/*)
+                rust_set[hololive-collector-youtubejs]=1
+                rust_set[hololive-youtube-observation]=1
+                rust_set[hololive-collector-lease]=1
+                rust_set[hololive-collector]=1
+                formal=true
+                ;;
+              hololive/hololive-collector-providers/*)
+                rust_set[hololive-collector-providers]=1
+                rust_set[hololive-collector]=1
+                formal=true
+                ;;
+              hololive/hololive-collector-lease/*)
+                rust_set[hololive-collector-lease]=1
+                rust_set[hololive-youtube]=1
+                rust_set[hololive-youtube-observation]=1
+                rust_set[hololive-collector]=1
                 formal=true
                 ;;
               hololive/hololive-scripttest/*)

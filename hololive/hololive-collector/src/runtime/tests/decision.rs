@@ -1,9 +1,9 @@
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collection::Revoked;
+use hololive_collector_lease::publish;
+use hololive_collector_lease::{Joined, RunOutcome, RunResult};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 
-use crate::collecterr::CollectError;
-use crate::collection::Revoked;
-use crate::joblease::{self, Joined, RunOutcome, RunResult};
-use crate::publish;
 use crate::runtime::{
     Attempt, FailureAction, FailureDecision, FatalPhase, LeaseDecision, LeasePhase, RunError,
     Supervision, attempt, decide_failure, decide_lease_run, fence_lost_phase,
@@ -23,7 +23,7 @@ fn protocol() -> CollectError {
 fn lease(phase: LeasePhase, revoked: Revoked) -> RunError {
     RunError::Lease {
         phase,
-        error: joblease::Error::Revoked(revoked),
+        error: hololive_collector_lease::Error::Revoked(revoked),
     }
 }
 
@@ -123,8 +123,8 @@ fn classified_internal_protocol_and_validation_failures_are_fatal() {
 fn run(
     outcome: RunOutcome,
     callback: Joined<RunError>,
-    renew: Option<joblease::Error>,
-    release: Option<joblease::Error>,
+    renew: Option<hololive_collector_lease::Error>,
+    release: Option<hololive_collector_lease::Error>,
 ) -> RunResult<RunError> {
     RunResult {
         outcome,
@@ -147,7 +147,7 @@ const fn handled(
 
 #[test]
 fn lease_run_outcomes_record_lost_phase_and_supervision_from_all_evidence() {
-    let fatal_renew = || Some(joblease::Error::Collect(protocol()));
+    let fatal_renew = || Some(hololive_collector_lease::Error::Collect(protocol()));
     let cases = [
         (RunOutcome::CallbackFailed, LeaseDecision::default()),
         (RunOutcome::CallbackCompleted, handled(None, None)),
@@ -188,7 +188,9 @@ fn supervision_without_fatal_evidence_stays_quiet_and_panics_are_fatal() {
     let quiet = run(
         RunOutcome::ReleasedAfterSuperseded,
         Joined::Returned(Ok(())),
-        Some(joblease::Error::Revoked(Revoked::TargetDisabled)),
+        Some(hololive_collector_lease::Error::Revoked(
+            Revoked::TargetDisabled,
+        )),
         None,
     );
     assert_eq!(decide_lease_run(&quiet), handled(None, None));
@@ -210,7 +212,7 @@ fn an_unmarked_fence_loss_during_release_is_counted_against_collect() {
         RunOutcome::ReleasedAfterParentCancel,
         Joined::Returned(Ok(())),
         None,
-        Some(joblease::Error::Revoked(Revoked::FenceLost)),
+        Some(hololive_collector_lease::Error::Revoked(Revoked::FenceLost)),
     );
     assert_eq!(fence_lost_phase(&result), Some(LeasePhase::Collect));
     let clean = run(
@@ -237,7 +239,7 @@ fn lifecycle_attempts() -> [AttemptCase; 4] {
             run(
                 RunOutcome::CallbackCompleted,
                 Joined::Returned(Ok(())),
-                Some(joblease::Error::Revoked(Revoked::FenceLost)),
+                Some(hololive_collector_lease::Error::Revoked(Revoked::FenceLost)),
                 None,
             ),
             Attempt::Success,
@@ -264,7 +266,9 @@ fn supersession_attempts() -> [AttemptCase; 2] {
             run(
                 RunOutcome::CallbackCompleted,
                 Joined::Returned(Ok(())),
-                Some(joblease::Error::Revoked(Revoked::ProjectionStale)),
+                Some(hololive_collector_lease::Error::Revoked(
+                    Revoked::ProjectionStale,
+                )),
                 None,
             ),
             Attempt::Success,
@@ -276,7 +280,9 @@ fn supersession_attempts() -> [AttemptCase; 2] {
                     CollectionErrorCode::CollectionCanceled,
                     FailureClass::Transient,
                 ))),
-                Some(joblease::Error::Revoked(Revoked::ProjectionStale)),
+                Some(hololive_collector_lease::Error::Revoked(
+                    Revoked::ProjectionStale,
+                )),
                 None,
             ),
             Attempt::Superseded,
@@ -303,7 +309,7 @@ fn failure_attempts() -> [AttemptCase; 3] {
                 RunOutcome::CallbackFailed,
                 failed(RunError::Lease {
                     phase: LeasePhase::Collect,
-                    error: joblease::Error::Timeout("load"),
+                    error: hololive_collector_lease::Error::Timeout("load"),
                 }),
                 None,
                 None,

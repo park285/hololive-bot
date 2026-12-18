@@ -4,7 +4,21 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
-use hololive_shared::httpserver::{Extra, Reply, Route};
+use hololive_bot_commands::formatter::{
+    self, LIVE_PAGE_PATH, MAX_PAGE_CHANNELS, PAGE_CHANNEL_PARAM, PAGE_DAYS_PARAM,
+    SCHEDULE_PAGE_PATH, StreamPageView, StreamRow, UPCOMING_PAGE_PATH,
+};
+use hololive_bot_commands::handlers::schedule::{clamp_schedule_days, schedule_hours};
+use hololive_bot_commands::handlers::stream_map::{
+    collab_videos, live_collab_videos, to_formatter_streams,
+};
+use hololive_bot_commands::handlers::upcoming::{UPCOMING_HOURS, unique_channel_ids};
+use hololive_bot_commands::handlers::{
+    CollabMembersReader, LiveQueryReader, MemberLookup, StreamProvider,
+};
+use hololive_bot_commands::livequery::{self, Scope};
+use hololive_bot_commands::matcher;
+use hololive_http::httpserver::{Extra, Reply, Route};
 use hololive_shared::streampage;
 use http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, HeaderValue, REFERRER_POLICY,
@@ -13,17 +27,6 @@ use http::header::{
 use http::request::Parts;
 use http::{Method, StatusCode};
 use time::OffsetDateTime;
-
-use crate::bot::formatter::{
-    self, LIVE_PAGE_PATH, MAX_PAGE_CHANNELS, PAGE_CHANNEL_PARAM, PAGE_DAYS_PARAM,
-    SCHEDULE_PAGE_PATH, StreamPageView, StreamRow, UPCOMING_PAGE_PATH,
-};
-use crate::bot::handlers::schedule::{clamp_schedule_days, schedule_hours};
-use crate::bot::handlers::stream_map::{collab_videos, live_collab_videos, to_formatter_streams};
-use crate::bot::handlers::upcoming::{UPCOMING_HOURS, unique_channel_ids};
-use crate::bot::handlers::{CollabMembersReader, LiveQueryReader, MemberLookup, StreamProvider};
-use crate::bot::livequery::{self, Scope};
-use crate::bot::matcher;
 
 const HEADER_ROBOTS: HeaderName = HeaderName::from_static("x-robots-tag");
 const PAGE_CSP: &str = "default-src 'none'; img-src https://i.ytimg.com; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

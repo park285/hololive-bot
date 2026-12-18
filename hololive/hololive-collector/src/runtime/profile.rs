@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::Provider;
+use hololive_collector_core::collection::JobKind;
+use hololive_collector_youtubejs::CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS;
+use hololive_collector_youtubejs::youtubejscollector::CONTENT_PUBLICATION_MAX_CALLS;
+use hololive_model::contracts::sourceobservation::Provider;
 use thiserror::Error;
 
-use crate::collection::JobKind;
 use crate::config::Config;
-use crate::youtubejs::CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS;
-use crate::youtubejscollector::CONTENT_PUBLICATION_MAX_CALLS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProfileInput {

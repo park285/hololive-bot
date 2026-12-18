@@ -1,6 +1,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use hololive_bot_durability::durability::{
+    ReplyAcceptance, ReplyClaimStep, ReplyOutboxClaim, ReplyOutboxSettlement, SubmitStatus,
+};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use workercontract::AttemptOutcome;
@@ -8,9 +11,6 @@ use workercontract::AttemptOutcome;
 use super::handoff::FIRST_CHECK;
 use super::retry::retry_delay;
 use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter, random_token};
-use crate::bot::durability::{
-    ReplyAcceptance, ReplyClaimStep, ReplyOutboxClaim, ReplyOutboxSettlement, SubmitStatus,
-};
 use crate::bot::official::{self, Delivery};
 use crate::bot::orchestration::transport::{TransportError, dispatch_stored_reply};
 

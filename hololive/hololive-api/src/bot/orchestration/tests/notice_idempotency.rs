@@ -7,31 +7,32 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_shared::member::{self, Member, Roster};
-use hololive_shared::template::Format;
-use tempfile::tempdir;
-use time::macros::{date, datetime};
-
-use super::support::FakeRoomDir;
-use crate::alarmhttp;
-use crate::bot::durability::{
-    Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
-    ReplyPolicy, Store, TxError,
+use hololive_api_shared::alarmhttp;
+use hololive_api_shared::scheduleposter::{
+    self, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
+    Settlement, Week,
 };
-use crate::bot::handlers::{
+use hololive_bot_commands::handlers::{
     LiveRoomLister, MemberLookup, NoticeDeps, ReplySink, ScheduleCardRenderer, ScheduleNoticeRepo,
     SchedulePosterNotifier, ScopedReplySink, SendError,
 };
-use crate::bot::matcher::{Group, Lookup};
+use hololive_bot_commands::matcher::{Group, Lookup};
+use hololive_bot_commands::render::{ScheduleError, ScheduleRequest};
+use hololive_bot_durability::durability::fixture;
+use hololive_bot_durability::durability::{
+    Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
+    ReplyPolicy, Store,
+};
+use hololive_store::member::{self, Member, Roster};
+use hololive_store::template::Format;
+use tempfile::tempdir;
+use time::macros::{date, datetime};
+
+use super::support::{FakeRoomDir, Shared};
 use crate::bot::orchestration::transport::outbox_sink::EmissionSpec;
 use crate::bot::orchestration::transport::{
     NoticeOutboxWriter, NoticeReplySink, OutboxTransport, ReplyOutboxWriter, StoredReply,
     StoredReplyKind, reply_client_request_id,
-};
-use crate::bot::render::{ScheduleError, ScheduleRequest};
-use crate::scheduleposter::{
-    self, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
-    Settlement, Week,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,7 +115,7 @@ struct FixedNoticeRepo {
     card: PublishedSchedule,
 }
 
-impl ScheduleNoticeRepo for Arc<FixedNoticeRepo> {
+impl ScheduleNoticeRepo for Shared<FixedNoticeRepo> {
     fn notice_card(
         &self,
         _notice: &Notice,
@@ -272,7 +273,7 @@ async fn open_repo(path: &Path) -> (Store, ReplyOutboxRepository) {
 }
 
 type TestNotifier = SchedulePosterNotifier<
-    Arc<FixedNoticeRepo>,
+    Shared<FixedNoticeRepo>,
     StaticMember,
     DeterministicCard,
     OneRoom,
@@ -285,7 +286,7 @@ fn build_notifier(
     rooms: Vec<String>,
 ) -> TestNotifier {
     let (member, card) = fixture_member_and_card();
-    let repo = Arc::new(FixedNoticeRepo {
+    let repo = Shared::new(FixedNoticeRepo {
         queue: Mutex::new(VecDeque::from(notices)),
         settled: Mutex::new(Vec::new()),
         card,
@@ -301,14 +302,13 @@ fn build_notifier(
 }
 
 async fn outbox_row_count(store: &Store) -> i64 {
-    store
-        .read(|conn, _| {
-            conn.query_row("SELECT count(*) FROM bot_reply_outbox", [], |row| {
-                row.get(0)
-            })
+    fixture::read(store, |conn| {
+        conn.query_row("SELECT count(*) FROM bot_reply_outbox", [], |row| {
+            row.get(0)
         })
-        .await
-        .expect("count outbox rows")
+    })
+    .await
+    .expect("count outbox rows")
 }
 
 #[tokio::test]
@@ -337,17 +337,15 @@ async fn missing_official_image_host_leaves_no_headline_and_other_rooms_still_co
 async fn rejecting_the_second_outbox_insert_rolls_back_both_parts_then_retry_recovers() {
     let dir = tempdir().expect("tempdir");
     let (store, repo) = open_repo(&dir.path().join("durable").join("bot.sqlite")).await;
-    store
-        .write(|tx, _| {
-            tx.execute(
-                "CREATE TRIGGER reject_card BEFORE INSERT ON bot_reply_outbox
+    fixture::write(&store, |tx, _| {
+        tx.execute(
+            "CREATE TRIGGER reject_card BEFORE INSERT ON bot_reply_outbox
          WHEN NEW.ordinal = 1 BEGIN SELECT RAISE(ABORT, 'reject second part'); END",
-                [],
-            )
-            .map_err(TxError::from)
-        })
-        .await
-        .expect("reject card");
+            [],
+        )
+    })
+    .await
+    .expect("reject card");
     let writer = Arc::new(RecordingWriter::new(repo));
     let notifier = build_notifier(
         writer,
@@ -356,11 +354,7 @@ async fn rejecting_the_second_outbox_insert_rolls_back_both_parts_then_retry_rec
     );
     assert!(notifier.notify_next().await.is_err());
     assert_eq!(outbox_row_count(&store).await, 0);
-    store
-        .write(|tx, _| {
-            tx.execute("DROP TRIGGER reject_card", [])
-                .map_err(TxError::from)
-        })
+    fixture::write(&store, |tx, _| tx.execute("DROP TRIGGER reject_card", []))
         .await
         .expect("allow card");
     assert!(notifier.notify_next().await.expect("retry"));
@@ -375,11 +369,12 @@ async fn a_legacy_headline_without_a_card_recovers_ordinals_zero_and_one() {
     let writer = Arc::new(RecordingWriter::new(repo));
     let notice = notice_with_id(42);
     let (member, card) = fixture_member_and_card();
-    let headline = crate::bot::handlers::schedule_poster_notice::schedule_notice_headline(
-        &notice,
-        crate::bot::matcher::display_name(&member),
-        &card,
-    );
+    let headline =
+        hololive_bot_commands::handlers::schedule_poster_notice::schedule_notice_headline(
+            &notice,
+            hololive_bot_commands::matcher::display_name(&member),
+            &card,
+        );
     let sink = NoticeReplySink::new(Arc::new(OutboxTransport::new(
         Arc::clone(&writer),
         None::<FakeRoomDir>,

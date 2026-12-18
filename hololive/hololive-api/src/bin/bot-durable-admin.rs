@@ -2,7 +2,7 @@ use std::io;
 use std::process::ExitCode;
 
 use envutil::Env;
-use hololive_api::bot::durableadmin::{self, Console};
+use hololive_bot_durability::durableadmin::{self, Console};
 use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main(flavor = "current_thread")]

@@ -42,7 +42,7 @@ pub fn pseudonym(value: &str) -> String {
     let digest = hmac::sign(&PSEUDONYM_KEY, trimmed.as_bytes());
     let mut token = String::with_capacity(PSEUDONYM_PREFIX.len() + PSEUDONYM_BYTES * 2);
     token.push_str(PSEUDONYM_PREFIX);
-    crate::youtube::push_hex(&mut token, &digest.as_ref()[..PSEUDONYM_BYTES]);
+    crate::hex::push_hex(&mut token, &digest.as_ref()[..PSEUDONYM_BYTES]);
     token
 }
 

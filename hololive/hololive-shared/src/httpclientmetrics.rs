@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use http::{Method, Response, StatusCode};
 
-use crate::exposition::{Families, Metric, Observations};
+use crate::metrics::{Families, Metric, Observations};
 
 const TRANSPORT_ERROR: &str = "error";
 const BUCKETS: [f64; 9] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0];

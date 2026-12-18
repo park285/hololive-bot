@@ -1,5 +1,5 @@
+use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
-use hololive_shared::youtube::hex;
 use iris_client::{ReissueError, reissued_client_request_id, validate_client_request_id};
 
 const REPLY_ID_SERVICE: &str = "hololive";

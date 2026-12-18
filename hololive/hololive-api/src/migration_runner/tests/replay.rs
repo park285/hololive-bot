@@ -1,5 +1,5 @@
+use hololive_db::migration::{BASELINE, File, sha256_hex};
 use hololive_dbtest::TestDatabase;
-use hololive_shared::migration::{BASELINE, File, sha256_hex};
 
 use super::support::{all_files, complete, exec, migrate, migrate_untouched, table_exists, truth};
 use crate::migration_runner::{Error, Mode, Outcome, Refusal};

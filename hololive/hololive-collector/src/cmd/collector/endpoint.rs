@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::database;
-use hololive_shared::postgres::{Config, Direct, RuntimeParams, Statement, Tls, Transaction};
+use hololive_db::database;
+use hololive_db::postgres::{Config, Direct, RuntimeParams, Statement, Tls, Transaction};
 use hololive_shared::runtimepolicy::postgres_collector_role_user;
 use hololive_shared::settings::PostgresSettings;
 use thiserror::Error;

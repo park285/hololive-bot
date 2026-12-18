@@ -2,39 +2,67 @@ use std::collections::HashMap;
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hololive_dbtest::TestDatabase;
-use hololive_shared::member::{self, CalendarEntry, Member, Roster};
-use hololive_shared::messagestrings::MessageStrings;
-use hololive_shared::template::Renderer;
-
-use crate::bot::durability::{
-    Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry,
-};
-use crate::bot::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
-use crate::bot::handlers::HelpImageError;
-use crate::bot::handlers::broadcast_history_store::{
+use hololive_api_shared::alarmhttp;
+use hololive_api_shared::scheduleposter::{self, CardRequest, PublishedSchedule};
+use hololive_bot_commands::collabmembers;
+use hololive_bot_commands::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
+use hololive_bot_commands::handlers::HelpImageError;
+use hololive_bot_commands::handlers::broadcast_history_store::{
     BroadcastHistoryQuery, BroadcastHistoryResult, BroadcastHistoryStoreError, EndedBroadcast,
 };
-use crate::bot::handlers::ports::{
+use hololive_bot_commands::handlers::ports::{
     AlarmService, BroadcastHistoryStore, CalendarImageRenderer, CelebrationFinder, CollabMap,
     CollabMembersReader, EventGradeRegistrar, HelpImageProvider, LiveQueryReader, LiveRoomLister,
     MemberLookup, ScheduleCardRenderer, SchedulePosterReader, StreamProvider, ThumbnailDownloader,
 };
-use crate::bot::livequery;
-use crate::bot::matcher::{Group, Lookup};
+use hololive_bot_commands::livequery;
+use hololive_bot_commands::matcher::{Group, Lookup};
+use hololive_bot_commands::render::calendar::CalendarMonth;
+use hololive_bot_commands::render::{CalendarError, ScheduleError, ScheduleRequest};
+use hololive_bot_commands::thumbnails::{Thumbnail, ThumbnailError};
+use hololive_bot_durability::durability::{
+    Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry,
+};
+use hololive_dbtest::TestDatabase;
+use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
+use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse};
+use hololive_store::member::{self, CalendarEntry, Member, Roster};
+use hololive_store::messagestrings::MessageStrings;
+use hololive_store::template::Renderer;
+
 use crate::bot::orchestration::ingress::{RoomAccess, RoomObserver};
 use crate::bot::orchestration::prerender_sources::CelebrationRefresher;
 use crate::bot::orchestration::router::CommandRuntime;
 use crate::bot::orchestration::transport::{NoticeOutboxWriter, ReplyOutboxWriter, RoomChatLookup};
-use crate::bot::render::calendar::CalendarMonth;
-use crate::bot::render::{CalendarError, ScheduleError, ScheduleRequest};
-use crate::bot::thumbnails::{Thumbnail, ThumbnailError};
-use crate::scheduleposter::{self, CardRequest, PublishedSchedule};
-use crate::{alarmhttp, bot::collabmembers};
 use bytes::Bytes;
-use hololive_shared::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
-use hololive_shared::contracts::alarm::{EventGradeRequest, EventGradeResponse};
-use hololive_shared::holodex;
+
+pub struct Shared<T> {
+    inner: Arc<T>,
+}
+
+impl<T> Shared<T> {
+    pub fn new(inner: T) -> Self {
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+}
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+        }
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.inner
+    }
+}
 
 const ROLE: &str = "hololive_runtime";
 
@@ -176,7 +204,8 @@ impl StreamProvider for StubService {
     fn upcoming_streams(
         &self,
         _hours: u32,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::StreamsError>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::StreamsError>> + Send
+    {
         future::ready(Ok(Vec::new()))
     }
 
@@ -185,7 +214,8 @@ impl StreamProvider for StubService {
         _channel_id: &str,
         _hours: u32,
         _include_live: bool,
-    ) -> impl Future<Output = Result<Vec<holodex::Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send
+    {
         future::ready(Ok(Vec::new()))
     }
 }

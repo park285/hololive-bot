@@ -19,7 +19,7 @@ mod tests;
 
 pub(super) use outlines::OutlineCache;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug)]
 pub struct DrawnText {
     pub value: String,
@@ -35,8 +35,8 @@ pub struct Canvas<'a> {
     pub w: f64,
     pub h: f64,
     scratch: Scratch,
-    #[cfg(test)]
-    pub drawn_text: Vec<DrawnText>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub drawn_text: Option<Vec<DrawnText>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -182,8 +182,16 @@ impl<'a> Canvas<'a> {
             w: Self::CARD_WIDTH,
             h: Self::CARD_HEIGHT,
             scratch: Scratch::default(),
-            #[cfg(test)]
-            drawn_text: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            drawn_text: None,
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn recording_card(f: &'a Fonts<'a>) -> Self {
+        Self {
+            drawn_text: Some(Vec::new()),
+            ..Self::card(f)
         }
     }
 
@@ -199,7 +207,7 @@ impl<'a> Canvas<'a> {
             w: super::num::float(w),
             h: super::num::float(h),
             scratch: Scratch::default(),
-            drawn_text: Vec::new(),
+            drawn_text: None,
         }
     }
 
@@ -287,8 +295,8 @@ impl<'a> Canvas<'a> {
             w: self.w,
             h: self.h,
             scratch: Scratch::default(),
-            #[cfg(test)]
-            drawn_text: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            drawn_text: None,
         };
         paint(&mut tile);
         let stride = self.img.stride();
@@ -394,8 +402,8 @@ impl<'a> Canvas<'a> {
             w: self.w,
             h: self.h,
             scratch: Scratch::default(),
-            #[cfg(test)]
-            drawn_text: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            drawn_text: None,
         };
         paint(&mut layer);
         if opacity < 1.0 {

@@ -3,28 +3,28 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::contracts::sourceobservation::{
+use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collection::{JobKind, Revoked};
+use hololive_collector_lease::fixture::{
+    CHANNEL_A, Fixture, HOLD_ROW, LEASE_ROW, community, fixture,
+};
+use hololive_collector_lease::{CandidatePage, CandidateRequest, JobSpec};
+use hololive_db::postgres::Querier;
+use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, ObservationKind as Kind,
 };
-use hololive_shared::exposition::Families;
-use hololive_shared::postgres::Querier;
+use hololive_shared::metrics::Families;
 use time::OffsetDateTime;
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 
 use super::executor::{completing_registry, executor_for, idle_registry, pending_registry};
-use crate::collecterr::CollectError;
-use crate::collection::{JobKind, Revoked};
-use crate::joblease::tests::support::{
-    CHANNEL_A, Fixture, HOLD_ROW, LEASE_ROW, community, fixture,
-};
-use crate::joblease::{self, CandidatePage, CandidateRequest, JobSpec};
 use crate::runtime::{
     CandidateSource, Enqueue, FatalPhase, Scheduler, SchedulerConfig, SchedulerState,
 };
 
-type Generation = fn() -> Result<i64, joblease::Error>;
-type Answer = fn() -> Result<CandidatePage, joblease::Error>;
+type Generation = fn() -> Result<i64, hololive_collector_lease::Error>;
+type Answer = fn() -> Result<CandidatePage, hololive_collector_lease::Error>;
 
 struct Fake {
     generation: Generation,
@@ -52,7 +52,9 @@ impl Fake {
 }
 
 impl CandidateSource for Arc<Fake> {
-    fn current_generation(&self) -> impl Future<Output = Result<i64, joblease::Error>> + Send {
+    fn current_generation(
+        &self,
+    ) -> impl Future<Output = Result<i64, hololive_collector_lease::Error>> + Send {
         self.generations.fetch_add(1, Ordering::Relaxed);
         std::future::ready((self.generation)())
     }
@@ -60,7 +62,7 @@ impl CandidateSource for Arc<Fake> {
     fn candidates(
         &self,
         request: &CandidateRequest<'_>,
-    ) -> impl Future<Output = Result<CandidatePage, joblease::Error>> + Send {
+    ) -> impl Future<Output = Result<CandidatePage, hololive_collector_lease::Error>> + Send {
         self.queried
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -157,11 +159,13 @@ async fn discovery_queues_a_due_candidate_once() {
 async fn a_local_contract_failure_keeps_the_cycle_going() {
     let mut answers: HashMap<JobKind, Answer> = HashMap::new();
     answers.insert(first_kind(), || {
-        Err(joblease::Error::CandidateContract(CollectError::new(
-            CollectionErrorCode::InternalInvariant,
-            FailureClass::Internal,
-            "candidate row is invalid",
-        )))
+        Err(hololive_collector_lease::Error::CandidateContract(
+            CollectError::new(
+                CollectionErrorCode::InternalInvariant,
+                FailureClass::Internal,
+                "candidate row is invalid",
+            ),
+        ))
     });
     let (_fixture, fake, scheduler) = faked(answers).await;
     scheduler.discover_once(&CancellationToken::new()).await;
@@ -174,7 +178,9 @@ async fn a_global_failure_stops_the_cycle_and_keeps_the_cursor() {
     let failing = first_kind();
     let mut answers: HashMap<JobKind, Answer> = HashMap::new();
     answers.insert(failing, || {
-        Err(joblease::Error::Timeout("list collection job candidates"))
+        Err(hololive_collector_lease::Error::Timeout(
+            "list collection job candidates",
+        ))
     });
     let (_fixture, fake, scheduler) = faked(answers).await;
     let stop = CancellationToken::new();
@@ -188,7 +194,11 @@ async fn a_global_failure_stops_the_cycle_and_keeps_the_cursor() {
 async fn a_stale_projection_skips_the_cycle_without_failing_it() {
     let fixture = fixture(&[(CHANNEL_A, "community_page")]).await;
     let fake = Fake::new(
-        || Err(joblease::Error::Revoked(Revoked::ProjectionStale)),
+        || {
+            Err(hololive_collector_lease::Error::Revoked(
+                Revoked::ProjectionStale,
+            ))
+        },
         HashMap::new(),
     );
     let executor = executor_for(&fixture, idle_registry());

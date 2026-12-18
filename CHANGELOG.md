@@ -6,6 +6,14 @@
 
 ## 미출시
 
+- `hololive-api`의 YouTube plane(`src/youtube`)을 새 워크스페이스 크레이트 `hololive/hololive-youtube`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 1줄 수정 뒤 `hololive-api`의 `clippy --all-targets`는 17.3~18.1초에서 11.4~11.8초로 줄었고, YouTube plane만 고칠 때는 새 크레이트만 검증해 5.4~5.6초에 끝납니다. YouTube plane 시험은 `cargo test -p hololive-youtube`로 실행합니다.
+- `hololive-api`의 admin plane(`src/admin`)을 새 크레이트 `hololive/hololive-admin`으로, admin·bot plane이 함께 쓰던 ACL·알람 HTTP client·Gemini 판정 client·외부 요청 차단·준비 상태 검사·일정 포스터 저장소를 `hololive/hololive-api-shared`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. admin plane 시험은 `cargo test -p hololive-admin`, 공용 코드 시험은 `cargo test -p hololive-api-shared`로 실행합니다.
+- bot plane의 명령 처리·답장 문구·이미지 렌더링을 새 크레이트 `hololive/hololive-bot-commands`로, bot durable 저장소와 운영 명령을 `hololive/hololive-bot-durability`로, 알람 워커의 YouTube 발송을 `hololive/hololive-alarm-youtube`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 각 시험은 `cargo test -p <크레이트 이름>`으로 실행합니다.
+- admin plane의 일정 포스터 수집·행 추출·변경 감지를 새 크레이트 `hololive/hololive-schedule-poster`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 이번 분리를 모두 마친 뒤 1줄 수정의 `clippy --workspace --all-targets`는 17.3~18.0초에서 7.2~8.3초로 줄었고, `hololive-api` 바이너리는 5.1% 커졌습니다.
+- 공용 크레이트 `hololive-shared`에서 계약과 YouTube 값 타입을 `hololive/hololive-model`로, DB 연결·마이그레이션을 `hololive/hololive-db`로, Iris 발송·카카오 방·멤버·템플릿 저장소를 `hololive/hololive-store`로, Holodex client를 `hololive/hololive-holodex`로, Valkey client를 `hololive/hololive-valkey`로, 지표 노출·HTTP 서버·준비 상태 검사를 `hololive/hololive-http`로 분리했습니다. YouTube plane은 `hololive-youtube-canonical`·`hololive-youtube-reconcile`·`hololive-youtube-observation`·`hololive-youtube-projection`으로, 렌더링은 `hololive-render-calendar`·`hololive-render-schedule`로, collector는 `hololive-collector-core`·`hololive-collector-youtubejs`·`hololive-collector-providers`·`hololive-collector-lease`로, 알람 워커는 `hololive-alarm-core`·`hololive-alarm-dispatch`·`hololive-alarm-checker`·`hololive-alarm-sources`로 더 나눴습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 렌더링 벤치마크는 `cargo bench -p hololive-render-calendar`와 `cargo bench -p hololive-render-schedule`로 실행합니다.
+- 달력·일정표 사진 변환 오류(`PhotoError`)를 크기 0, 해상도 한도 초과, 바이트 길이 불일치로 나눴습니다. 전에는 한도를 넘는 사진도 길이 불일치로 보고해 `photo has 1638400 bytes, want 1638400`처럼 두 값이 같은 오류가 나올 수 있었습니다. 렌더링 결과와 캐시 키는 그대로입니다.
+- 릴리스 전 PostgreSQL 실행 계획 점검(`scripts/runtime/pg-hotpath-explain-snapshot.sh`)이 옮겨진 알람 발송·YouTube outbox 점유 SQL을 찾지 못해 입력 확인 단계에서 항상 종료 코드 2로 끝나던 문제를 고쳤습니다. YouTube outbox 경로는 이번 분리 전부터 맞지 않았습니다. `--print-sql`이 모든 입력과 조각을 해석하는지 스크립트 시험으로 확인합니다.
+
 ## r1.2.87 - 2026-12-18
 
 - Holodex가 일시적으로 응답하지 않을 때 멤버 사진 갱신을 7일 뒤로 미루던 문제를 고쳤습니다. 기존 사진을 유지하면서 1분부터 최대 15분 간격으로 다시 시도합니다. 요청이 몰리지 않도록 각 대기에 최대 30초를 더합니다. 갱신이 끝나면 원래의 주간 일정으로 돌아갑니다.

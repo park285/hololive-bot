@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use hololive_shared::migration::{self, File, LoadError, load_dir, settle_constraints};
-use hololive_shared::postgres::{self, Pool, Querier, Statement, Tx};
+use hololive_db::migration::{self, File, LoadError, load_dir, settle_constraints};
+use hololive_db::postgres::{self, Pool, Querier, Statement, Tx};
 use thiserror::Error;
 
 const MIGRATIONS_DIR_ENV: &str = "HOLOLIVE_MIGRATIONS_DIR";

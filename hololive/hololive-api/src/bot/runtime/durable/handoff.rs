@@ -2,7 +2,10 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hololive_shared::iris::Code;
+use hololive_bot_durability::durability::{
+    HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement, SubmitStatus,
+};
+use hololive_store::iris::Code;
 use iris_client::{
     ErrorKind, ReplyStatusClass, ReplyStatusSnapshot, classify_reply_status,
     reply_status_room_not_joined,
@@ -12,9 +15,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::retry::retry_delay;
 use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter};
-use crate::bot::durability::{
-    HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement, SubmitStatus,
-};
 
 pub const FIRST_CHECK: Duration = Duration::from_millis(250);
 const BATCH_SIZE: u32 = 32;

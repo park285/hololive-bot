@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use hololive_shared::postgres::{Lease, Querier, SqlState, Statement};
+use hololive_db::postgres::{Lease, Querier, SqlState, Statement};
 
 use super::{lease, rejected};
 use crate::{TestDatabase, apply_migrations};

@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use hololive_collector_core::collection::JobKind;
+use hololive_collector_lease::CandidatePage;
 use time::OffsetDateTime;
-
-use crate::collection::JobKind;
-use crate::joblease::CandidatePage;
 
 pub(super) const MAX_CANDIDATE_POLL_SKIP: Duration = Duration::from_secs(10);
 

@@ -1,16 +1,17 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use hololive_shared::exposition::Families;
+use hololive_bot_durability::durability::fixture;
+use hololive_bot_durability::durability::{
+    CommandExecutionStatus, CommandOutcome, Store, message_identity,
+};
+use hololive_shared::metrics::Families;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
 use super::{
     FakeBot, FakeIris, admit_test_inbox, build_state, open_store, process_next_inbox,
     test_durable_config,
-};
-use crate::bot::durability::{
-    CommandExecutionStatus, CommandOutcome, Store, TxError, message_identity,
 };
 use crate::bot::orchestration::ProcessError;
 use crate::bot::runtime::durable::DurableState;
@@ -23,8 +24,7 @@ async fn prepare(
     trigger: &'static str,
     payload: &str,
 ) -> Arc<DurableState<FakeBot, FakeIris>> {
-    store
-        .write(move |tx, _| tx.execute(trigger, []).map_err(TxError::from))
+    fixture::write(store, move |tx, _| tx.execute(trigger, []))
         .await
         .expect("install ownership change");
     let state = build_state(

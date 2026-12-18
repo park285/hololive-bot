@@ -1,16 +1,15 @@
 use std::sync::Arc;
 
 use envutil::Env;
-use hololive_shared::database::{self, RuntimePool};
+use hololive_alarm_core::config::RuntimeConfig;
+use hololive_db::database::{self, RuntimePool};
+use hololive_db::postgres::Pool;
+use hololive_holodex::Coordination;
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::holodex::{self, Coordination};
 use hololive_shared::kakaobot;
-use hololive_shared::postgres::Pool;
-use hololive_shared::valkey::{self, SharedDeadline, SlidingWindow, Valkey};
+use hololive_valkey::{SharedDeadline, SlidingWindow, Valkey};
 use iris_client::Client;
 use tokio::time::Instant;
-
-use crate::config::RuntimeConfig;
 
 pub const DATABASE_POOL: RuntimePool<'static> = RuntimePool {
     name: "alarm_worker",
@@ -27,7 +26,7 @@ pub struct Infrastructure<S> {
     pub holodex: S,
 }
 
-impl Infrastructure<holodex::Client> {
+impl Infrastructure<hololive_holodex::Client> {
     pub async fn open(config: &RuntimeConfig, env: &Env) -> Result<Self, Failure> {
         let pool = database::open_runtime(&config.postgres, DATABASE_POOL, env)
             .await
@@ -48,8 +47,9 @@ impl Infrastructure<holodex::Client> {
 pub(crate) async fn connect(
     config: &RuntimeConfig,
     pool: Pool,
-) -> Result<Infrastructure<holodex::Client>, Failure> {
-    let cache = valkey::Config::try_from(&config.cache).context("build infra module: cache")?;
+) -> Result<Infrastructure<hololive_holodex::Client>, Failure> {
+    let cache =
+        hololive_valkey::Config::try_from(&config.cache).context("build infra module: cache")?;
     let valkey = Valkey::connect(&cache)
         .await
         .context("build infra module: connect cache")?;
@@ -69,7 +69,10 @@ pub(crate) async fn connect(
     })
 }
 
-fn holodex_client(config: &RuntimeConfig, valkey: &Valkey) -> Result<holodex::Client, Failure> {
+fn holodex_client(
+    config: &RuntimeConfig,
+    valkey: &Valkey,
+) -> Result<hololive_holodex::Client, Failure> {
     let settings = &config.holodex;
     let distributed = &settings.config.distributed;
     let coordination = if distributed.enabled {
@@ -82,8 +85,8 @@ fn holodex_client(config: &RuntimeConfig, valkey: &Valkey) -> Result<holodex::Cl
     } else {
         None
     };
-    let tls = holodex::platform_tls().context("provide holodex service: TLS")?;
-    holodex::Client::new(
+    let tls = hololive_holodex::platform_tls().context("provide holodex service: TLS")?;
+    hololive_holodex::Client::new(
         settings.config.clone(),
         &settings.api_key,
         tls,

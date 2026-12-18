@@ -3,18 +3,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::contracts::sourceobservation::Provider;
-use hololive_shared::database::{self, DatabaseError, RuntimePool};
+use hololive_collector_core::providerhttp::{ProviderHttpClient, TransportConfig};
+use hololive_collector_providers::eventgrade;
+use hololive_collector_providers::holodexcollector::HolodexClient;
+use hololive_collector_providers::officialcollector::OfficialClient;
+use hololive_collector_youtubejs::{
+    DEFAULT_REQUEST_BODY_LIMIT, Helper, RateLimiter, Rpc, RpcMetrics,
+};
+use hololive_db::database::{self, DatabaseError, RuntimePool};
+use hololive_db::postgres::{self, Pool};
+use hololive_model::contracts::sourceobservation::Provider;
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::postgres::{self, Pool};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use crate::config::{Config, RuntimeConfig};
-use crate::eventgrade;
-use crate::holodexcollector::HolodexClient;
-use crate::officialcollector::OfficialClient;
-use crate::providerhttp::{ProviderHttpClient, TransportConfig};
-use crate::youtubejs::{self, DEFAULT_REQUEST_BODY_LIMIT, Helper, RateLimiter, Rpc, RpcMetrics};
 
 pub const EVENT_GRADE_SCRIPT: &str = "/app/eventgrade/server.mjs";
 pub const DATABASE_POOL: RuntimePool<'static> = RuntimePool {
@@ -193,7 +195,7 @@ pub async fn start_helper(collector: &Config) -> Result<Started, Failure> {
     let limits = &collector.limits;
     let max_inflight = u16::try_from(collector.policy.youtubejs_max_inflight)
         .map_err(|_| Failure::new("youtube.js max inflight exceeds the helper limit"))?;
-    let config = youtubejs::Config {
+    let config = hololive_collector_youtubejs::Config {
         node_path: limits.youtubejs_node_path.clone().into(),
         script_path: limits.youtubejs_script_path.clone().into(),
         runtime_base_dir: None,

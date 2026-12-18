@@ -1,6 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_bot_durability::durability::fixture;
+use hololive_bot_durability::durability::{
+    ManualReviewOutcome, OperatorDecision, ReplyOutboxEntry, Store, message_identity,
+};
 use iris_client::{Error as IrisError, HttpError};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -10,9 +14,6 @@ use super::super::durable::outbox::process_next as process_next_outbox;
 use super::{
     FakeBot, FakeIris, accepted_reply, build_state, open_store, outbox_row, sample_text_reply_json,
     test_durable_config,
-};
-use crate::bot::durability::{
-    ManualReviewOutcome, OperatorDecision, ReplyOutboxEntry, Store, TxError, message_identity,
 };
 
 #[tokio::test]
@@ -35,17 +36,15 @@ async fn reviewing_a_legacy_submission_keeps_the_worker_busy_until_the_queue_is_
         };
         state.repos.outbox.insert(&entry).await.expect("insert");
     }
-    store
-        .write(|tx, now| {
-            tx.execute(
-                "UPDATE bot_reply_outbox SET row_version = row_version + 1, attempts = 1,
+    fixture::write(&store, |tx, now| {
+        tx.execute(
+            "UPDATE bot_reply_outbox SET row_version = row_version + 1, attempts = 1,
                  first_attempt_at = ?1 WHERE room_id = 'kakao:group'",
-                [now],
-            )
-            .map_err(TxError::from)
-        })
-        .await
-        .expect("legacy submit");
+            [now],
+        )
+    })
+    .await
+    .expect("legacy submit");
     let stop = CancellationToken::new();
     let wake = Notify::new();
     let progressed = process_next_outbox(&state, &stop, &wake).await;
@@ -76,14 +75,12 @@ async fn a_granted_reply_keeps_its_extra_attempt_after_a_retryable_dispatch_fail
     let stop = CancellationToken::new();
     let before = tokio::time::Instant::now();
     assert!(process_next_outbox(&state, &stop, &Notify::new()).await);
-    let (status, attempts, delay_ms) = store
-        .write(move |tx, _| {
+    let (status, attempts, delay_ms) = fixture::write(&store, move |tx, _| {
             tx.query_row(
                 "SELECT status, attempts, available_at - updated_at FROM bot_reply_outbox WHERE id = ?1",
                 [id],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, u32>(2)?)),
             )
-            .map_err(TxError::from)
         })
         .await
         .expect("read row");
@@ -105,14 +102,12 @@ async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Sto
         client_request_id: "req_granted_0001".to_owned(),
     };
     state.repos.outbox.insert(&entry).await.expect("insert");
-    let id = store
-        .write(|tx, _| {
+    let id = fixture::write(store, |tx, _| {
             tx.query_row(
                 "UPDATE bot_reply_outbox SET row_version = row_version + 1, status = 'manual_review', attempts = 2 RETURNING id",
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map_err(TxError::from)
         })
         .await
         .expect("seed manual review");

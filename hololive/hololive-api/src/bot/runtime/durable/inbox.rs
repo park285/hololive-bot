@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use hololive_bot_durability::durability::{Error as DurabilityError, WebhookClaim};
 use hololive_shared::{panicguard, privacylog};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
@@ -12,7 +13,6 @@ use super::{
     InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome, MessageProcessor, OwnershipReason,
     ReplyDeliveryClient, decode_stored_message, random_token,
 };
-use crate::bot::durability::{Error as DurabilityError, WebhookClaim};
 use crate::bot::orchestration::ProcessError;
 
 pub async fn process_next<B, I>(

@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_collector_core::collecterr::{CollectError, OperationCode};
+use hololive_collector_core::collection::{JobKind, Revoked};
+use hololive_collector_lease::{CandidatePage, CandidateRequest};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use time::OffsetDateTime;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 use tokio_util::sync::CancellationToken;
@@ -8,21 +11,21 @@ use tokio_util::sync::CancellationToken;
 use super::cycle::{Cycle, Halt};
 use super::polls::Observed;
 use super::{CandidateSource, Scheduler, lock};
-use crate::collecterr::{CollectError, OperationCode};
-use crate::collection::{JobKind, Revoked};
-use crate::joblease::{self, CandidatePage, CandidateRequest};
 use crate::runtime::{Registered, RunError, lease_cause};
 
 #[derive(Debug)]
 pub(super) enum DiscoveryError {
-    Lease(joblease::Error),
+    Lease(hololive_collector_lease::Error),
     Timeout,
     Cancelled,
 }
 
 impl DiscoveryError {
     const fn local(&self) -> bool {
-        matches!(self, Self::Lease(joblease::Error::CandidateContract(_)))
+        matches!(
+            self,
+            Self::Lease(hololive_collector_lease::Error::CandidateContract(_))
+        )
     }
 
     const fn superseded(&self) -> bool {

@@ -1,6 +1,6 @@
 use envutil::Env;
-use hololive_shared::database::{RuntimePool, open_maintenance, open_runtime};
-use hololive_shared::postgres::{Endpoint, Querier, Statement};
+use hololive_db::database::{RuntimePool, open_maintenance, open_runtime};
+use hololive_db::postgres::{Endpoint, Querier, Statement};
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::PostgresSettings;
 
@@ -30,7 +30,7 @@ fn settings(database: &TestDatabase) -> PostgresSettings {
     }
 }
 
-async fn session(pool: &hololive_shared::postgres::Pool) -> (String, String) {
+async fn session(pool: &hololive_db::postgres::Pool) -> (String, String) {
     let lease = pool.acquire().await.expect("lease");
     let row = lease.query_one(&SESSION, &[]).await.expect("session");
     (row.get(0), row.get(1))

@@ -5,8 +5,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aws_lc_rs::error::Unspecified;
+use hololive_bot_durability::durability::{
+    CommandExecutionRepository, CommandExecutionStatus, CommandOutcome, DurableLedgerRepository,
+    Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome,
+    InboxRepository, ReplyOutboxRepository, ReplyPolicy, Store,
+};
+use hololive_shared::hex::hex;
 use hololive_shared::lifecycle::{Reporter, Supervisor};
-use hololive_shared::youtube::hex;
 use iris_client::Error as IrisError;
 use iris_client::webhook::{Message, decode_message};
 use kakaotalk_bot_runtime::Sender as OfficialSender;
@@ -20,11 +25,6 @@ use workercontract::{
 };
 
 use super::metrics::{DurableMetrics, DurableQueue, OwnershipReason};
-use crate::bot::durability::{
-    CommandExecutionRepository, CommandExecutionStatus, CommandOutcome, DurableLedgerRepository,
-    Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome,
-    InboxRepository, ReplyOutboxRepository, ReplyPolicy, Store,
-};
 use crate::bot::official;
 use crate::bot::orchestration::ProcessError;
 use crate::config::BOT_COMMAND_STALE_AFTER;
@@ -242,14 +242,17 @@ impl<B, I> DurableState<B, I> {
 trait ReadySnapshotRepo: Send + Sync + Clone + 'static {
     fn snapshot(
         &self,
-    ) -> impl Future<Output = Result<crate::bot::durability::ReadyQueueSnapshot, DurabilityError>> + Send;
+    ) -> impl Future<
+        Output = Result<hololive_bot_durability::durability::ReadyQueueSnapshot, DurabilityError>,
+    > + Send;
 }
 
 impl ReadySnapshotRepo for InboxRepository {
     fn snapshot(
         &self,
-    ) -> impl Future<Output = Result<crate::bot::durability::ReadyQueueSnapshot, DurabilityError>> + Send
-    {
+    ) -> impl Future<
+        Output = Result<hololive_bot_durability::durability::ReadyQueueSnapshot, DurabilityError>,
+    > + Send {
         self.ready_snapshot()
     }
 }
@@ -257,8 +260,9 @@ impl ReadySnapshotRepo for InboxRepository {
 impl ReadySnapshotRepo for ReplyOutboxRepository {
     fn snapshot(
         &self,
-    ) -> impl Future<Output = Result<crate::bot::durability::ReadyQueueSnapshot, DurabilityError>> + Send
-    {
+    ) -> impl Future<
+        Output = Result<hololive_bot_durability::durability::ReadyQueueSnapshot, DurabilityError>,
+    > + Send {
         self.ready_snapshot()
     }
 }

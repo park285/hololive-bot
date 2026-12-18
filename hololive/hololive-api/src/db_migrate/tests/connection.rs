@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::postgres::{ConfigError, Endpoint, Tls};
+use hololive_db::postgres::{ConfigError, Endpoint, Tls};
 use hololive_shared::secret::Secret;
 
 use super::env;
@@ -51,7 +51,7 @@ fn deployment_defaults_reach_the_socket_with_one_connection() {
     assert_eq!(config.database, "hololive");
     assert_eq!(options.pool.max_conns, 1);
     assert_eq!(options.startup_ping_timeout, Duration::from_secs(5));
-    let expected = hololive_shared::postgres::RuntimeParams::default()
+    let expected = hololive_db::postgres::RuntimeParams::default()
         .set("application_name", "hololive-db-migrate")
         .expect("params");
     assert_eq!(options.runtime_params, expected);
@@ -147,7 +147,7 @@ fn libpq_environment_is_honoured_or_refused() {
         ("PGPORT", "6543"),
     ]))
     .expect("libpq settings");
-    let expected = hololive_shared::postgres::RuntimeParams::default()
+    let expected = hololive_db::postgres::RuntimeParams::default()
         .set("default_transaction_read_only", "on")
         .and_then(|params| params.set("search_path", "decoy,public"))
         .and_then(|params| params.set("timezone", "UTC"))

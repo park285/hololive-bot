@@ -2,9 +2,8 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::time::Duration;
 
+use hololive_collector_core::collection::JobKind;
 use time::OffsetDateTime;
-
-use crate::collection::JobKind;
 
 pub(super) const LOG_INTERVAL: Duration = Duration::from_mins(1);
 

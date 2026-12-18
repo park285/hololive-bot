@@ -1,7 +1,7 @@
 use std::fmt;
 
-use hololive_shared::migration::{self, LockError};
-use hololive_shared::postgres;
+use hololive_db::migration::{self, LockError};
+use hololive_db::postgres;
 
 use super::Outcome;
 

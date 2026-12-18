@@ -4,7 +4,7 @@ use std::time::Duration;
 use http::{Method, Response};
 
 use super::{Call, Client, Recorder};
-use crate::exposition::Families;
+use crate::metrics::Families;
 
 fn render(recorder: &Recorder) -> String {
     let mut families = Families::default();

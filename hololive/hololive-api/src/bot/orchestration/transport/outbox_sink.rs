@@ -4,17 +4,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_shared::kakaoroom::{Catalog, RoomLister};
-use hololive_shared::template::Format;
+use hololive_bot_commands::handlers::{ImageOptions, ReplySink, SendError, TextFile};
+use hololive_bot_durability::durability::{
+    Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
+};
+use hololive_store::kakaoroom::{Catalog, RoomLister};
+use hololive_store::template::Format;
 
 use self::entries::{
     empty_reply, images_entry, outbox_entry, push_entry, text_entry, text_file_entry,
 };
 use super::stored_reply::StoredReply;
-use crate::bot::durability::{
-    Error as DurabilityError, ReplyInsertOutcome, ReplyOutboxEntry, ReplyOutboxRepository,
-};
-use crate::bot::handlers::{ImageOptions, ReplySink, SendError, TextFile};
 use crate::bot::official::{CallbackReply, PushReply};
 
 mod entries;

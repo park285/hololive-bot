@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use hololive_shared::migration::BASELINE;
-use hololive_shared::postgres::{Querier, Statement};
+use hololive_db::migration::BASELINE;
+use hololive_db::postgres::{Querier, Statement};
 
 use crate::{Error, TestDatabase, apply_migrations_from};
 

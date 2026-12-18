@@ -38,7 +38,7 @@ struct Golden {
 }
 
 fn golden(dir: &str, name: &str) -> Golden {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("{dir}/{name}.png"));
+    let path = PathBuf::from(dir).join(format!("{name}.png"));
     let file = File::open(&path).unwrap_or_else(|e| panic!("open {}: {e}", path.display()));
     let mut reader = png::Decoder::new(BufReader::new(file))
         .read_info()

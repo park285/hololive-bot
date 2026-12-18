@@ -4,11 +4,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_shared::exposition::{Families, Gather, Sources};
+use hololive_collector_core::collection::RetryBounds;
+use hololive_collector_lease::publish::{Publisher, PublisherConfig};
+use hololive_collector_providers::eventgrade;
+use hololive_collector_providers::holodexcollector::HolodexRunner;
+use hololive_collector_providers::officialcollector::OfficialRunner;
+use hololive_collector_youtubejs::youtubejscollector::{
+    ChannelLiveCheckRunner, ChannelLiveRunner, ChannelMetadataRunner, CommunityRunner,
+    ContentRunner, VideoLiveCheckRunner,
+};
+use hololive_http::exposition::{Gather, Sources};
+use hololive_http::httpserver::{Bound, Metrics, Responder, Router, Running, RuntimeRoutes};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
-use hololive_shared::httpserver::{Bound, Metrics, Responder, Router, Running, RuntimeRoutes};
 use hololive_shared::lifecycle::{self, Options, Reporter};
+use hololive_shared::metrics::Families;
 use time::OffsetDateTime;
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
@@ -23,17 +33,7 @@ use super::{
     Collector, ExecutionProfile, Executor, Inflight, Observers, Parts, Registry, Scheduler,
     SchedulerConfig, Settings, Workers, profile_input, workers,
 };
-use crate::collection::RetryBounds;
 use crate::config::{RuntimeConfig, WORKER_COLLECTION};
-use crate::eventgrade;
-use crate::holodexcollector::HolodexRunner;
-use crate::joblease;
-use crate::officialcollector::OfficialRunner;
-use crate::publish::{Publisher, PublisherConfig};
-use crate::youtubejscollector::{
-    ChannelLiveCheckRunner, ChannelLiveRunner, ChannelMetadataRunner, CommunityRunner,
-    ContentRunner, VideoLiveCheckRunner,
-};
 
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 const INFRA_CLOSE_RESERVE: Duration = Duration::from_secs(4);
@@ -95,7 +95,7 @@ pub async fn build(
 }
 
 fn disabled(config: &RuntimeConfig, health: Arc<Health>) -> Result<Runtime, Failure> {
-    let built = workers::<joblease::Repository>(&config.profile, None)
+    let built = workers::<hololive_collector_lease::Repository>(&config.profile, None)
         .context("collector worker registry")?;
     let body = Body::disabled(
         &config.collector.instance_id,
@@ -189,11 +189,11 @@ fn collector_families(observers: &Observers, infra: &Infrastructure) -> Gather {
 fn executor_repository(
     config: &RuntimeConfig,
     infra: &Infrastructure,
-) -> Result<joblease::Repository, Failure> {
+) -> Result<hololive_collector_lease::Repository, Failure> {
     let policy = &config.collector.policy;
-    joblease::Repository::new(
+    hololive_collector_lease::Repository::new(
         infra.pool.clone(),
-        joblease::Config {
+        hololive_collector_lease::Config {
             lease_ttl: policy.lease_ttl,
             renew_interval: policy.renew_interval,
             renew_timeout: policy.renew_timeout,

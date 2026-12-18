@@ -1,14 +1,12 @@
-pub mod calendar;
 pub mod decode;
-mod draw;
+pub mod draw;
 pub mod fonts;
-#[cfg(test)]
-mod golden;
+#[cfg(feature = "test-support")]
+pub mod golden;
 pub mod help;
 mod photo;
-pub mod schedulecard;
 
-pub use photo::{Photo, PhotoSizeError};
+pub use photo::{Photo, PhotoError, Premultiplied16};
 
 pub const OUTPUT_WIDTH: usize = 2880;
 pub const OUTPUT_HEIGHT: usize = 3840;

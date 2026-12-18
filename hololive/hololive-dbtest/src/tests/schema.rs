@@ -10,7 +10,7 @@ mod seeds;
 mod triggers;
 mod vocabulary;
 
-use hololive_shared::postgres::{Error, Lease, Querier, SqlState, Statement};
+use hololive_db::postgres::{Error, Lease, Querier, SqlState, Statement};
 use tokio_postgres::error::DbError;
 
 use crate::TestDatabase;
@@ -53,7 +53,7 @@ fn violates<T>(result: Result<T, Error>, constraint: &str, context: &str) {
 }
 
 const FINALIZE_APPLICATIONS: Statement = Statement::asset(include_str!(
-    "../../../hololive-api/src/youtube/sourceobservation/queries/write_finalize_applications.sql"
+    "../../../hololive-youtube-observation/src/queries/write_finalize_applications.sql"
 ));
 const PROTECTED: Statement = Statement::asset("SELECT source_observation_retention_protected($1)");
 

@@ -1,6 +1,6 @@
 use std::io;
 
-use hololive_shared::migration::{self, File, LoadError};
+use hololive_db::migration::{self, File, LoadError};
 
 type Embedded = (&'static str, &'static [u8]);
 

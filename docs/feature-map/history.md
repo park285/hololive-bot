@@ -8,14 +8,14 @@
 
 ## 사용자 경로
 
-- `!방송이력 미코 기간:7` (`방송기록`, `종료방송`, `이전방송`, `history`, `broadcast_history`); `전체` 및 `종류`, `토픽`, `기간`, `개수`, `멤버` 필터. 별칭은 `hololive/hololive-api/src/bot/messaging/broadcast.rs`의 `FILTERS`에 있다.
+- `!방송이력 미코 기간:7` (`방송기록`, `종료방송`, `이전방송`, `history`, `broadcast_history`); `전체` 및 `종류`, `토픽`, `기간`, `개수`, `멤버` 필터. 별칭은 `hololive/hololive-bot-commands/src/messaging/broadcast.rs`의 `FILTERS`에 있다.
 - `!방송시간 미코 7일` 또는 `!broadcast_time 미코 7일`.
 - `!방송썸네일 abcdefghijk` 또는 `!방송이력 썸네일 abcdefghijk`. 독립 명령은 `썸네일`, `썸네일다운`, `썸네일다운로드`, `thumbnail`, `thumbnail_download`, `thumbnaildownload`, `broadcast_thumbnail`; 이력 하위 동사는 `썸네일`, `thumbnail`, `thumb`, `다운로드`, `download`. 영상 ID 또는 YouTube URL을 받는다.
 
 ## Rust 핸들러 테스트로 구동
 
 ```bash
-cargo test -p hololive-api --lib -- bot::handlers::tests::broadcast_history::broadcast_history_handler_validates_type_and_formats_entries bot::handlers::tests::broadcast_history::verified_ended_at_enforces_uncertainty_and_legacy_origin bot::handlers::tests::broadcast_history::broadcast_thumbnail_handler_handles_usage_and_success
+cargo test -p hololive-bot-commands --lib -- handlers::tests::broadcast_history::broadcast_history_handler_validates_type_and_formats_entries handlers::tests::broadcast_history::verified_ended_at_enforces_uncertainty_and_legacy_origin handlers::tests::broadcast_history::broadcast_thumbnail_handler_handles_usage_and_success
 ```
 
 준비된 종료 세션·미리보기 입력을 대상으로 조건과 출력이 대응하는지 본다. 서명된 채팅·실제 이미지 파일 전송은 이 검사가 아니다.

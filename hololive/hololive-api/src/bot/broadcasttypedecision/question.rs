@@ -1,8 +1,8 @@
+use hololive_api_shared::gemini;
+use hololive_bot_commands::broadcasttype::{Decision, Type};
 use serde::Serialize;
 
 use super::store::Candidate;
-use crate::bot::broadcasttype::{Decision, Type};
-use crate::gemini;
 
 pub const QUESTION_KEY: &str = "broadcast_type";
 

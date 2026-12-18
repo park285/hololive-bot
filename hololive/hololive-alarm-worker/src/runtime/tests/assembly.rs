@@ -3,12 +3,15 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
+use hololive_alarm_checker::LiveSource;
+use hololive_alarm_core::config::RuntimeConfig;
+use hololive_alarm_core::payload::Stream;
+use hololive_alarm_dispatch::runner::fake_iris::FakeIris;
 use hololive_dbtest::TestDatabase;
 use hololive_shared::health::Health;
-use hololive_shared::holodex;
 use hololive_shared::secret::Secret;
-use hololive_shared::testvalkey;
-use hololive_shared::valkey::Valkey;
+use hololive_valkey::Valkey;
+use hololive_valkey::testvalkey;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -18,12 +21,8 @@ use tokio::sync::oneshot;
 
 use super::identity::{Call, Identity, call, client, identity};
 use super::{PROFILE_FIXTURE, env};
-use crate::checker::LiveSource;
-use crate::config::RuntimeConfig;
-use crate::dispatch::payload::Stream;
 use crate::runtime::infra::connect;
 use crate::runtime::{Infrastructure, Runtime, build};
-use crate::youtube::engine::tests::iris::FakeIris;
 
 const KEY: &str = "fixture-key";
 const ROLE: &str = "hololive_alarm_worker";
@@ -36,7 +35,7 @@ impl LiveSource for NoLive {
     fn live_status(
         &self,
         _channels: &[String],
-    ) -> impl Future<Output = Result<Vec<Stream>, holodex::Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<Stream>, hololive_holodex::Error>> + Send {
         ready(Ok(Vec::new()))
     }
 }
@@ -58,7 +57,7 @@ async fn runtime(database: &TestDatabase, config: &RuntimeConfig) -> Runtime {
     let infra = Infrastructure {
         pool: database.open_role_pool(ROLE).await,
         valkey,
-        iris: FakeIris::start().await.client(),
+        iris: FakeIris::start([]).await.client(),
         kakao: None,
         holodex: NoLive,
     };

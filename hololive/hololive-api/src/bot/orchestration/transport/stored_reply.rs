@@ -3,7 +3,7 @@ use std::future::Future;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use hololive_shared::iris::admitted_request_id;
+use hololive_store::iris::admitted_request_id;
 use iris_client::{
     Client, Error as IrisError, FileOptions, ImageOptions, MediaContentType, ReissueFailure,
     ReplyAcceptedResponse, ReplyFile, ReplyMeta, TextOptions, send_with_reissue,

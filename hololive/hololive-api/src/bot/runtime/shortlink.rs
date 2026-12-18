@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
-use hololive_shared::httpserver::{Extra, Reply, Route};
+use hololive_http::httpserver::{Extra, Reply, Route};
 use http::header::{CACHE_CONTROL, HeaderName, HeaderValue, LOCATION, PRAGMA, USER_AGENT, VARY};
 use http::request::Parts;
 use http::{Method, StatusCode};
