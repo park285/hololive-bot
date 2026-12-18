@@ -121,7 +121,7 @@ pub fn prepare<'c>(
         period: format!("{} – {}", month_day(start), month_day(end)),
         updated: updated_label(card.extracted_at, card.provisional),
         days,
-        photo: card.photo.as_ref().filter(|p| p.usable()),
+        photo: card.photo.as_ref(),
     })
 }
 

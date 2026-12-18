@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use hololive_render::draw::image::{Image, PixelRect};
-use hololive_render::{Photo, PhotoSizeError};
+use hololive_render::{Photo, PhotoError};
 
 use super::cases::{date, photo};
 use super::renderer;
@@ -187,7 +187,7 @@ fn error_display_names_only_its_own_layer() {
 fn photo_bytes_must_match_the_dimensions() {
     assert_eq!(
         Photo::from_rgba8(2, 2, &[0; 15]),
-        Err(PhotoSizeError {
+        Err(PhotoError::InvalidSize {
             expected: 16,
             actual: 15
         })

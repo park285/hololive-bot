@@ -1,10 +1,10 @@
 use std::f64::consts::PI;
 
-use hololive_render::Photo;
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::color::Rgba;
 use hololive_render::draw::geom::{Affine, Pt, Rect, Shape, poly, pt, rect};
 use hololive_render::draw::text::{Fonts, Txt};
+use hololive_render::{Photo, Premultiplied16};
 
 pub fn sparkle(cx: f64, cy: f64, r: f64) -> Shape {
     let k = r * 0.19;
@@ -102,7 +102,7 @@ pub fn photo(c: &mut Canvas<'_>, src: &Photo, clip: &Shape, b: Rect) {
 }
 
 fn white_matte(src: &Photo, x: i32, y: i32) -> bool {
-    let [r, g, b, a] = src.rgba16(x, y);
+    let Premultiplied16 { r, g, b, a } = src.premultiplied16(x, y);
     a < 32768 || (r > 60000 && g > 60000 && b > 60000)
 }
 

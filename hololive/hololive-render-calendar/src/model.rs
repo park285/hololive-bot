@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use hololive_render::Photo;
 use hololive_render::draw::color::{Rgba, hex, mix};
+use hololive_render::{Photo, Premultiplied16};
 use time::{Date, Duration, Month};
 
 use super::{DEFAULT_EMPTY_TEXT, DEFAULT_UNKNOWN_NAME, Entry, Page, PageKind};
@@ -178,12 +178,12 @@ pub fn hsl(h: f64, s: f64, l: f64) -> Rgba {
     hololive_render::draw::color::hsl(h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
 }
 
-fn sample_hue(px: [u32; 4], rad: f64) -> Option<(f64, f64)> {
-    if px[3] < 16384 {
+fn sample_hue(px: Premultiplied16, rad: f64) -> Option<(f64, f64)> {
+    if px.a < 16384 {
         return None;
     }
-    let ch = |v: u32| f64::from(v) / 65535.0;
-    let (h, s, v) = rgb_to_hsv(ch(px[0]), ch(px[1]), ch(px[2]));
+    let ch = |v: u16| f64::from(v) / 65535.0;
+    let (h, s, v) = rgb_to_hsv(ch(px.r), ch(px.g), ch(px.b));
     if s < 0.24 || v < 0.22 {
         return None;
     }
@@ -215,7 +215,7 @@ fn hue_histogram(photo: &Photo) -> ([f64; 36], f64, f64) {
         for x in (0..w).step_by(step) {
             samples += 1.0;
             let rad = ((f64::from(x) - cx) / w_span).hypot((f64::from(y) - cy) / h_span);
-            if let Some((hue, weight)) = sample_hue(photo.rgba16(x, y), rad) {
+            if let Some((hue, weight)) = sample_hue(photo.premultiplied16(x, y), rad) {
                 hist[bucket(hue)] += weight;
                 total += weight;
             }

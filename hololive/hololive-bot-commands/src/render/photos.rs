@@ -74,7 +74,7 @@ pub(super) enum FetchError {
     #[error("decode calendar photo")]
     Decode(#[source] DecodeError),
     #[error("decode calendar photo")]
-    Size(#[source] hololive_render::PhotoSizeError),
+    Size(#[source] hololive_render::PhotoError),
     #[error("decode calendar photo")]
     Offload(#[source] panicguard::Offloaded),
 }
