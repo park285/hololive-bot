@@ -7,6 +7,8 @@ proactive notification egress의 배타성은 별도 lease가 아니라 PostgreS
 
 ## Normal status
 
+기동과 정기 점검은 `./bin/healthcheck --container https://127.0.0.1:30007/health`를 실행합니다. 워커 준비 상태와 프로필은 따로 확인합니다. PID 1의 서비스가 매번 CA 파일을 읽고 새 HTTP/3 연결로 확인합니다. 독립 진단 시에는 `--container`를 생략합니다. 이전 이미지로 복구할 때는 해당 버전의 Quadlet도 함께 복원합니다.
+
 | Check | Expected |
 |---|---|
 | Health | `https://127.0.0.1:30007/health` returns success over H3 |

@@ -1,10 +1,10 @@
 use std::f64::consts::{PI, SQRT_2};
 
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Affine, Arc, Pt, Rect, Shape, Subpath, circle, dash, deg, ellipse, line, mv, outline, place,
-    poly, pt, rect, rot, rot_at, xf,
+    Affine, Arc, Pt, Rect, Shape, Subpath, circle, dash, deg, ellipse, line, mv, place, poly, pt,
+    rect, rot, rot_at, xf,
 };
 use crate::draw::num::float;
 
@@ -144,7 +144,7 @@ pub fn draw_flame(c: &mut Canvas<'_>, p: Pose, ink: Rgba, line_w: f64) {
     let m = place(p.x, p.y, p.size / 120.0, p.angle);
     let body = xf(&flame_unit(), m);
     if line_w > 0.0 {
-        c.fill(&outline(&body, line_w * 2.0, false), ink);
+        c.stroke(&body, line_w * 2.0, ink);
     }
     let (_, y0, _, y1) = body.bounds();
     let stops = [
@@ -318,12 +318,19 @@ pub fn checker(c: &mut Canvas<'_>, b: Rect, cell: f64, col: Rgba) {
 }
 
 pub fn seigaiha(c: &mut Canvas<'_>, b: Rect, wave: (f64, f64), inks: (Rgba, Rgba)) {
+    let (r, _) = wave;
+    c.tile((2.0 * r, r), |tile| wave_tile(tile, b, wave, inks));
+}
+
+fn wave_tile(c: &mut Canvas<'_>, b: Rect, wave: (f64, f64), inks: (Rgba, Rgba)) {
     let ((r, lw), (bg, ink)) = (wave, inks);
+    let bottom = f64::from(c.img.rect.y1) / c.s;
+    let right = f64::from(c.img.rect.x1) / c.s;
     let (mut j, mut yy) = (0u32, b.y);
-    while yy < b.bottom() + r * 1.5 {
+    while yy < bottom + r * 1.5 {
         let off = if j % 2 == 1 { r } else { 0.0 };
         let mut xx = b.x - r + off;
-        while xx < b.right() + r {
+        while xx < right + r {
             c.fill(&circle(xx, yy, r), bg);
             for k in [1.0, 0.68, 0.36] {
                 c.stroke(&circle(xx, yy, r * k - lw / 2.0), lw, ink);
@@ -371,7 +378,7 @@ pub struct Tape {
 
 pub fn washi(c: &mut Canvas<'_>, t: Tape, pattern: impl FnOnce(&mut Canvas<'_>, Affine)) {
     let tape = xf(&washi_shape(t.w, t.h), t.m);
-    c.shadow(&tape, drop(0.0, 1.5, 3.0, rgba(0x7A4B50, 0.16)));
+    c.shadow(&tape, (0.0, 1.5), rgba(0x7A4B50, 0.16));
     c.clip(&tape, 0.9, |l| {
         l.fill(&tape, t.base);
         pattern(l, t.m);
@@ -495,12 +502,9 @@ pub fn draw_rocket(c: &mut Canvas<'_>, p: Pose, ink: Rgba) {
         sil.add(part.clone());
     }
     let sil = xf(&sil, m);
-    c.shadow(
-        &sil,
-        drop(0.0, 3.0 * scale, 5.0 * scale, rgba(0x5C63C8, 0.35)),
-    );
-    c.fill(&outline(&sil, 13.0 * scale, false), ink);
-    c.fill(&outline(&sil, 8.0 * scale, false), hex(0xFFFFFF));
+    c.shadow(&sil, (0.0, 3.0 * scale), rgba(0x5C63C8, 0.35));
+    c.stroke(&sil, 13.0 * scale, ink);
+    c.stroke(&sil, 8.0 * scale, hex(0xFFFFFF));
     let fills = [
         (&parts.fire, hex(0xFFA9D2)),
         (&parts.fire_in, hex(0xFFF06A)),
@@ -546,7 +550,7 @@ pub fn draw_bell(c: &mut Canvas<'_>, p: Pose, k: BellInks) {
         c.stroke(&ring, w * s, k.ink);
     }
     let tb = xf(&bell_body(), m);
-    c.fill(&outline(&tb, 4.4 * s, false), k.ink);
+    c.stroke(&tb, 4.4 * s, k.ink);
     let stops = [
         stop(0.0, hex(0xFFF0B5)),
         stop(0.55, k.gold),

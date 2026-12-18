@@ -9,9 +9,9 @@ use super::super::judge::JudgeError;
 use super::super::metrics::CollectionResult;
 use super::super::period::matches_week;
 use super::super::prompt::{build_extract_prompt, name_table_members};
-use super::super::review::{CONFIRM_FROM, STAGE_DECISION, STAGE_PERIOD};
+use super::super::review::{STAGE_DECISION, STAGE_PERIOD, can_read_period};
 use super::super::rows::{ExtractFailure, Poster, log_usage};
-use super::super::service::{POSTER_TEXT, PageEnd, Shared};
+use super::super::service::{MAX_TIMELINE_PAGES, POSTER_TEXT, PageEnd, Shared};
 use super::super::source::{IMAGE_HOST, Quoted, StatusPage, https_host};
 use super::super::text::rune_count;
 use super::super::vote::zone_key;
@@ -29,7 +29,6 @@ use crate::scheduleposter::{
 };
 use hololive_shared::failure::Failure;
 
-const MAX_CHANGE_PAGES: usize = 20;
 pub(super) const MAX_AUTHOR_NAME_RUNES: usize = 60;
 const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
 
@@ -197,7 +196,7 @@ impl Shared {
             floor = floor.max(mark.newest.unwrap_or(floor));
         }
         let end = self
-            .collect_pages(target, MAX_CHANGE_PAGES, |page| {
+            .collect_pages(target, MAX_TIMELINE_PAGES, |page| {
                 collected
                     .take(page, target, schedule)
                     .is_some_and(|last| last <= floor)
@@ -386,20 +385,18 @@ impl Shared {
             .map_err(|e| {
                 ChangeError::OutcomeUnknown(Failure::wrap("fetch weekly poster photo", e))
             })?;
-        let (scores, spent) = judge.judge(&original).await;
+        let posted = posted_date(post.posted_at);
+        let (scores, spent) = judge.judge(&original, posted).await;
         log_usage(schedule.poster_id, STAGE_DECISION, &spent);
-        if scores
-            .map_err(|e| poster_review_error("judge weekly poster photo", e))?
-            .lowest()
-            < CONFIRM_FROM
-        {
+        let scores = scores.map_err(|e| poster_review_error("judge weekly poster photo", e))?;
+        if !can_read_period(scores) {
             return Ok(None);
         }
         let (period, spent) = judge.read_period(&original).await;
         log_usage(schedule.poster_id, STAGE_PERIOD, &spent);
         let period = period.map_err(|e| poster_review_error("read weekly poster period", e))?;
         let (start, end) = (schedule.week.start(), schedule.week.end());
-        Ok(matches_week(&period, posted_date(post.posted_at), start, end).then_some(original))
+        Ok(matches_week(&period, posted, start, end).then_some(original))
     }
 
     async fn extract_change_poster_block(

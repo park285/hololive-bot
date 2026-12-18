@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 
-use hololive_render::schedulecard::Template;
 use hololive_shared::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
 use serde::Serialize;
-use time::{Date, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime};
 
 use super::apply::{
     MAX_ROW_LIST_ITEMS, MAX_ROW_TEXT_CHARS, MAX_ROW_TZ_CHARS, storable, valid_clock,
@@ -13,14 +12,14 @@ use super::pg::Columns;
 use super::posts::{published_changes, published_changes_batch};
 use super::review::delete_rows;
 use super::sql::{
-    INSERT_ROWS, NOTICE_ROWS, PENDING_ROWS, POSTER_ROWS, POSTER_SCHEDULE, PUBLISHED_POSTER,
+    EXPIRE_COLLECTED_FOR_WEEK, INSERT_ROWS, LOCK_CHANNEL_NAME, NOTICE_ROWS,
+    OTHER_PUBLISHED_SCHEDULES, PENDING_ROWS, POSTER_ROWS, POSTER_SCHEDULE, PUBLISHED_POSTER,
     PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS, RECORD_ROWS_FAILURE, WEEK_TERMS,
     WEEKLY_SOURCES,
 };
-use super::templates::template;
 use super::types::{
-    Card, CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule,
-    PublishedSchedule, Row, RowStatus, Slot, Term, Week,
+    CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule, PublishedSchedule,
+    Row, RowStatus, Slot, Term, Week,
 };
 use super::{Error, Store, apply_changes, begin, db, finish, list_limit, read_only};
 
@@ -184,6 +183,10 @@ impl PublishedSchedule {
     pub fn updated_at(&self) -> OffsetDateTime {
         latest_edit(self.extracted_at, &self.rows, &self.changes)
     }
+
+    pub(crate) fn updated_at_with(&self, changes: &[Change]) -> OffsetDateTime {
+        latest_edit(self.extracted_at, &self.rows, changes)
+    }
 }
 
 impl PosterSchedule {
@@ -207,7 +210,7 @@ fn latest_edit(extracted_at: OffsetDateTime, rows: &[Row], changes: &[Change]) -
     edits.chain(changes).fold(extracted_at, OffsetDateTime::max)
 }
 
-fn list(columns: &Columns<'_>, index: usize) -> Result<Vec<String>, Error> {
+pub(super) fn list(columns: &Columns<'_>, index: usize) -> Result<Vec<String>, Error> {
     Ok(columns
         .get::<Option<Vec<String>>>(index)?
         .unwrap_or_default())
@@ -224,7 +227,7 @@ pub(super) fn week(start: Option<Date>, end: Option<Date>) -> Result<Option<Week
     }
 }
 
-fn card_row(c: &Columns<'_>, offset: usize) -> Result<Row, Error> {
+pub(super) fn card_row(c: &Columns<'_>, offset: usize) -> Result<Row, Error> {
     let mut row = Row::new(
         c.get(offset + 1)?,
         status(c, offset + 6)?,
@@ -262,6 +265,7 @@ fn schedule_header(row: &PgRow) -> Result<PublishedSchedule, Error> {
         posted_at: c.get(4)?,
         rows_pending: c.get(5)?,
         rows_day_shift: c.small(6)?,
+        provisional: c.get(7)?,
         rows: Vec::new(),
         changes: Vec::new(),
     })
@@ -269,9 +273,9 @@ fn schedule_header(row: &PgRow) -> Result<PublishedSchedule, Error> {
 
 fn card_item(row: &PgRow) -> Result<Row, Error> {
     let c = Columns::new(row, "load rows");
-    let mut item = card_row(&c, 7)?;
-    item.edited_at = c.get(21)?;
-    item.doubt_ko = c.get(22)?;
+    let mut item = card_row(&c, 8)?;
+    item.edited_at = c.get(22)?;
+    item.doubt_ko = c.get(23)?;
     Ok(item)
 }
 
@@ -279,16 +283,15 @@ pub(super) async fn card_rows(
     tx: &impl Querier,
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
-) -> Result<Option<Card>, Error> {
+) -> Result<Option<PublishedSchedule>, Error> {
     let rows = tx.query(statement, params).await.map_err(db("load rows"))?;
     let Some(first) = rows.first() else {
         return Ok(None);
     };
     let mut schedule = schedule_header(first)?;
-    let template = template(&Columns::new(first, "load rows"), 23)?;
     schedule.rows = rows.iter().map(card_item).collect::<Result<_, _>>()?;
     schedule.changes = published_changes(tx, schedule.poster_id, schedule.extracted_at).await?;
-    Ok(Some(Card { schedule, template }))
+    Ok(Some(schedule))
 }
 
 async fn schedules(
@@ -303,7 +306,7 @@ async fn schedules(
     let mut schedules: Vec<Option<PublishedSchedule>> = vec![None; channels.len()];
     for row in &rows {
         let position =
-            Columns::new(row, "load published schedules").position(23, channels.len())?;
+            Columns::new(row, "load published schedules").position(24, channels.len())?;
         let slot = &mut schedules[position];
         let schedule = match slot {
             Some(schedule) => schedule,
@@ -323,6 +326,47 @@ async fn schedules(
     Ok(schedules)
 }
 
+async fn other_schedules(
+    tx: &impl Querier,
+    exclude_channel: &str,
+    week: Week,
+) -> Result<Vec<(String, PublishedSchedule)>, Error> {
+    const ACTION: &str = "load other published schedules";
+    let (start, end) = (week.start(), week.end());
+    let rows = tx
+        .query(
+            &OTHER_PUBLISHED_SCHEDULES,
+            &[&exclude_channel, &start, &end],
+        )
+        .await
+        .map_err(db(ACTION))?;
+    let mut schedules: Vec<(String, PublishedSchedule)> = Vec::new();
+    for row in &rows {
+        let c = Columns::new(row, ACTION);
+        let poster_id: i64 = c.get(0)?;
+        let channel: String = c.get(24)?;
+        let item = card_item(row)?;
+        if let Some((_, schedule)) = schedules.last_mut()
+            && schedule.poster_id == poster_id
+        {
+            schedule.rows.push(item);
+        } else {
+            let mut schedule = schedule_header(row)?;
+            schedule.rows.push(item);
+            schedules.push((channel, schedule));
+        }
+    }
+    let versions: Vec<_> = schedules
+        .iter()
+        .map(|(_, schedule)| (schedule.poster_id, schedule.extracted_at))
+        .collect();
+    let changes = published_changes_batch(tx, &versions).await?;
+    for ((_, schedule), changes) in schedules.iter_mut().zip(changes) {
+        schedule.changes = changes;
+    }
+    Ok(schedules)
+}
+
 async fn record_rows(
     tx: &impl Querier,
     item: &PendingRows,
@@ -330,6 +374,9 @@ async fn record_rows(
     day_shift: i16,
 ) -> Result<bool, Error> {
     const ACTION: &str = "mark rows extracted";
+    tx.execute(&LOCK_CHANNEL_NAME, &[&item.channel_id])
+        .await
+        .map_err(db("lock schedule poster channel"))?;
     let marked = tx
         .query_opt(&RECORD_ROWS, &[&item.id, &item.rows_revision, &day_shift])
         .await
@@ -342,6 +389,14 @@ async fn record_rows(
     tx.execute(&INSERT_ROWS, &[&item.id, &Json(payload)])
         .await
         .map_err(db("insert rows"))?;
+    let shift = Duration::days(i64::from(day_shift));
+    let (start, end) = (item.week.start() + shift, item.week.end() + shift);
+    tx.execute(
+        &EXPIRE_COLLECTED_FOR_WEEK,
+        &[&item.channel_id, &start, &end],
+    )
+    .await
+    .map_err(db("expire collected schedule poster"))?;
     if first_rows {
         insert_notice(tx, NoticeKind::Published, item.id, None).await?;
     }
@@ -372,12 +427,20 @@ impl Store {
     }
 
     pub async fn week_terms(&self, item: &PendingRows) -> Result<Vec<Term>, Error> {
+        self.week_terms_for(item.id, item.week).await
+    }
+
+    pub(crate) async fn week_terms_for(
+        &self,
+        poster_id: i64,
+        week: Week,
+    ) -> Result<Vec<Term>, Error> {
         const ACTION: &str = "list schedule poster week terms";
-        let (start, end) = (item.week.start(), item.week.end());
+        let (start, end) = (week.start(), week.end());
         let rows = self
             .lease()
             .await?
-            .query(&WEEK_TERMS, &[&item.id, &start, &end])
+            .query(&WEEK_TERMS, &[&poster_id, &start, &end])
             .await
             .map_err(db(ACTION))?;
         rows.iter()
@@ -458,6 +521,17 @@ impl Store {
         finish(tx, result).await
     }
 
+    pub(crate) async fn other_published_schedules(
+        &self,
+        exclude_channel: &str,
+        week: Week,
+    ) -> Result<Vec<(String, PublishedSchedule)>, Error> {
+        let mut lease = self.lease().await?;
+        let tx = begin(&mut lease, read_only()).await?;
+        let result = other_schedules(&tx, exclude_channel, week).await;
+        finish(tx, result).await
+    }
+
     pub(crate) async fn weekly_sources(
         &self,
         ids: &[i64],
@@ -483,32 +557,19 @@ impl Store {
     pub async fn published_member_rows(
         &self,
         request: &CardRequest,
-    ) -> Result<Option<Card>, Error> {
-        let classic = Template::Classic.as_str();
-        let on = request.on;
-        self.card_rows(
-            &PUBLISHED_ROWS,
-            &[&request.channel_id, &on, &request.member_id, &classic],
-        )
-        .await
+    ) -> Result<Option<PublishedSchedule>, Error> {
+        self.card_rows(&PUBLISHED_ROWS, &[&request.channel_id, &request.on])
+            .await
     }
 
     pub async fn member_poster_rows(
         &self,
         poster_id: i64,
         request: &CardRequest,
-    ) -> Result<Option<Card>, Error> {
-        let classic = Template::Classic.as_str();
-        let on = request.on;
+    ) -> Result<Option<PublishedSchedule>, Error> {
         self.card_rows(
             &NOTICE_ROWS,
-            &[
-                &request.channel_id,
-                &on,
-                &request.member_id,
-                &classic,
-                &poster_id,
-            ],
+            &[&request.channel_id, &request.on, &poster_id],
         )
         .await
     }
@@ -517,7 +578,7 @@ impl Store {
         &self,
         statement: &Statement,
         params: &[&(dyn ToSql + Sync)],
-    ) -> Result<Option<Card>, Error> {
+    ) -> Result<Option<PublishedSchedule>, Error> {
         let mut lease = self.lease().await?;
         let tx = begin(&mut lease, read_only()).await?;
         let result = card_rows(&tx, statement, params).await;

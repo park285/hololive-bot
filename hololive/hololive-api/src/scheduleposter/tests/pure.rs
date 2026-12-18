@@ -312,6 +312,7 @@ fn a_schedule_is_updated_by_row_edits_and_applied_changes_only() {
         posted_at: utc("2026-11-09", 3),
         rows_pending: false,
         rows_day_shift: 0,
+        provisional: false,
         rows: vec![edited],
         changes: vec![applied, same],
     };

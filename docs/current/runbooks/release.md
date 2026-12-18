@@ -60,6 +60,8 @@ build host 생성·검증, image와 deploy tree 전송, runtime host Quadlet 기
 
 검토된 revision에서 clean worktree로 빌드하고, 세 항목이 모두 맞는지 확인합니다. x86_64 build host의
 arm64 빌드는 등록된 qemu-aarch64 binfmt가 있어야 하며 없으면 `build-all.sh`가 빌드 전에 멈춥니다.
+arm64 image는 `-C target-cpu=neoverse-n1`로 빌드합니다. 중앙 호스트와 같은 pair를 쓰는 서울 AP 호스트의 collector `b`가 모두 OCI A1(Ampere Altra, Neoverse-N1)이기 때문입니다.
+Neoverse-N1 명령어(Armv8.2)를 지원하지 않는 arm64 호스트에 올릴 image는 `--build-arg TARGET_CPU=generic`으로 다시 빌드합니다.
 
 ```bash
 HOLOLIVE_BUILD_PLATFORM=linux/arm64 ./build-all.sh --no-bump --build-only

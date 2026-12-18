@@ -15,7 +15,7 @@ use time::Month;
 use tokio::time::Instant;
 
 use super::cache::{CacheStats, ImageCache, Limits};
-use super::draw::{CalendarDraw, Serialized};
+use super::draw::{CalendarDraw, Drawing, RenderExecutor};
 use super::generation::Generations;
 use super::metrics::{CacheName, Metrics, Outcome, Path};
 use super::photos::{CachePolicy, Fetched, MAX_FETCHES, Photos};
@@ -28,7 +28,7 @@ pub use key::CalendarMonth;
 pub(super) use key::hash_entries;
 pub(super) use key::{CalendarKey, unique_photo_urls};
 
-pub const CACHE_LIMITS: (usize, usize) = (64, 32 << 20);
+pub const CACHE_LIMITS: (usize, usize) = (64, 96 << 20);
 pub const CACHE_TTL: Duration = Duration::from_hours(30 * 24);
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -58,8 +58,7 @@ pub(super) struct Inner {
     variants: VariantPicker<Theme>,
     strings: Option<Arc<MessageStrings>>,
     photos: Photos,
-    draw: Arc<dyn CalendarDraw>,
-    serial: Serialized,
+    draw: Drawing<dyn CalendarDraw, CalendarKey>,
     metrics: Arc<Metrics>,
 }
 
@@ -87,22 +86,29 @@ pub(super) struct Plan {
 }
 
 pub(super) struct Rendered {
-    pages: Vec<Bytes>,
+    image: Bytes,
     policy: CachePolicy,
 }
 
 impl Calendar {
     pub fn new(config: CalendarConfig) -> Result<Self, calendar::FontError> {
+        Self::with_executor(config, RenderExecutor::for_host())
+    }
+
+    pub(in crate::bot) fn with_executor(
+        config: CalendarConfig,
+        executor: RenderExecutor,
+    ) -> Result<Self, calendar::FontError> {
         Ok(Self::with_draw(
             config,
-            Arc::new(calendar::Renderer::new()?),
+            Drawing::new(Arc::new(calendar::Renderer::new()?), executor),
             random_index,
         ))
     }
 
     pub(super) fn with_draw(
         config: CalendarConfig,
-        draw: Arc<dyn CalendarDraw>,
+        draw: Drawing<dyn CalendarDraw, CalendarKey>,
         index: IndexFn,
     ) -> Self {
         let (entries, bytes) = CACHE_LIMITS;
@@ -121,7 +127,6 @@ impl Calendar {
                 strings: config.strings,
                 photos: config.photos,
                 draw,
-                serial: Serialized::new(calendar::MAX_CONCURRENT_RENDERS),
                 metrics,
             }),
         }
@@ -221,17 +226,13 @@ impl Inner {
         for plan in plans {
             let started = Instant::now();
             let key = CalendarKey::new(scope, plan.kind, plan.theme, &plan.entries);
-            if let Some(first) = self
-                .cache
-                .get(&key, Path::Request)
-                .and_then(|p| p.into_iter().next())
-            {
+            if let Some(first) = self.cache.get(&key, Path::Request) {
                 self.record(Path::Request, Outcome::Hit, started);
                 out.push(first);
                 continue;
             }
             let (outcome, _) = self.coalesced(key, plan, started).await?;
-            out.extend(outcome.pages);
+            out.push(outcome.image);
         }
         Ok(out)
     }

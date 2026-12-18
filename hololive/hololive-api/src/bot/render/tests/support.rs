@@ -17,7 +17,7 @@ use tokio::sync::Semaphore;
 
 use crate::bot::render::cache::Limits;
 use crate::bot::render::calendar::{Calendar, CalendarConfig};
-use crate::bot::render::draw::{CalendarDraw, ScheduleDraw};
+use crate::bot::render::draw::{CalendarDraw, Drawing, RenderExecutor, ScheduleDraw};
 use crate::bot::render::metrics::Metrics;
 use crate::bot::render::photos::Photos;
 use crate::bot::render::schedule::{Schedule, ScheduleConfig};
@@ -50,9 +50,15 @@ pub(super) fn png16() -> Vec<u8> {
         .collect()
 }
 
-pub(super) fn jpeg(size: usize, tag: u8) -> Vec<u8> {
-    let mut data = vec![tag; size.max(4)];
-    data[..3].copy_from_slice(&[0xff, 0xd8, 0xff]);
+pub(super) fn assert_card_png(data: &[u8]) {
+    assert!(data.starts_with(PNG_SIGNATURE));
+    assert_eq!(&data[16..20], &2880_u32.to_be_bytes());
+    assert_eq!(&data[20..24], &3840_u32.to_be_bytes());
+}
+
+pub(super) fn png(size: usize, tag: u8) -> Vec<u8> {
+    let mut data = vec![tag; size.max(PNG_SIGNATURE.len())];
+    data[..PNG_SIGNATURE.len()].copy_from_slice(PNG_SIGNATURE);
     data
 }
 
@@ -60,8 +66,8 @@ pub(super) fn png_page(text: &str) -> Vec<u8> {
     [PNG_SIGNATURE, text.as_bytes()].concat()
 }
 
-pub(super) fn pages(size: usize, tag: u8) -> Vec<Bytes> {
-    vec![Bytes::from(jpeg(size, tag))]
+pub(super) fn image(size: usize, tag: u8) -> Bytes {
+    Bytes::from(png(size, tag))
 }
 
 pub(super) fn member(id: i32, channel: &str, name: &str) -> Member {
@@ -128,6 +134,7 @@ pub(super) async fn valkey() -> Valkey {
 }
 
 pub(super) struct Rig {
+    pub(super) executor: RenderExecutor,
     pub(super) metrics: Arc<Metrics>,
     pub(super) store: Option<Valkey>,
     pub(super) photos: Photos,
@@ -136,6 +143,7 @@ pub(super) struct Rig {
 impl Rig {
     pub(super) fn new(photos: Photos) -> Self {
         Self {
+            executor: RenderExecutor::for_host(),
             metrics: Arc::new(Metrics::default()),
             store: None,
             photos,
@@ -156,7 +164,7 @@ impl Rig {
             photos: self.photos.clone(),
             metrics: Arc::clone(&self.metrics),
         };
-        Calendar::with_draw(config, draw, |_| 0)
+        Calendar::with_draw(config, Drawing::new(draw, self.executor.clone()), |_| 0)
     }
 
     pub(super) fn schedule(&self, draw: Arc<dyn ScheduleDraw>, entries: usize) -> Schedule {
@@ -178,7 +186,12 @@ impl Rig {
             entries,
             bytes: 64 << 20,
         };
-        Schedule::with_draw(config, draw, index, limits)
+        Schedule::with_draw(
+            config,
+            Drawing::new(draw, self.executor.clone()),
+            index,
+            limits,
+        )
     }
 }
 
@@ -242,15 +255,12 @@ impl CalendarDraw for FakeCalendar {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(photo);
-        Ok(jpeg(64, u8::try_from(n % 200).unwrap_or(0)))
+        Ok(png(64, u8::try_from(n % 200).unwrap_or(0)))
     }
 }
 
-pub(super) type ScheduleReply = fn(
-    usize,
-    &schedulecard::Card,
-    schedulecard::Template,
-) -> Result<Vec<Vec<u8>>, schedulecard::RenderError>;
+pub(super) type ScheduleReply =
+    fn(usize, &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError>;
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -259,18 +269,8 @@ pub(super) type ScheduleReply = fn(
 pub(super) fn extracted_page(
     _n: usize,
     card: &schedulecard::Card,
-    _template: schedulecard::Template,
-) -> Result<Vec<Vec<u8>>, schedulecard::RenderError> {
-    Ok(vec![png_page(&card.extracted_at.to_string())])
-}
-
-pub(super) fn template_pages(template: schedulecard::Template) -> Vec<Vec<u8>> {
-    let mut pages = vec![png_page(template.as_str())];
-    if template == schedulecard::Template::Orbit {
-        pages.push(png_page("두 번째"));
-        pages.push(png_page("세 번째"));
-    }
-    pages
+) -> Result<Vec<u8>, schedulecard::RenderError> {
+    Ok(png_page(&card.extracted_at.to_string()))
 }
 
 pub(super) struct FakeSchedule {
@@ -314,19 +314,14 @@ impl FakeSchedule {
 }
 
 impl ScheduleDraw for FakeSchedule {
-    fn draw(
-        &self,
-        card: &schedulecard::Card,
-        _format: schedulecard::Format,
-        template: schedulecard::Template,
-    ) -> Result<Vec<Vec<u8>>, schedulecard::RenderError> {
+    fn draw(&self, card: &schedulecard::Card) -> Result<Vec<u8>, schedulecard::RenderError> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         self.cards
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(card.clone());
         self.gate.pass();
-        (self.reply)(n, card, template)
+        (self.reply)(n, card)
     }
 }
 
@@ -381,6 +376,7 @@ pub(super) fn published(
         posted_at: extracted_at,
         rows_pending: false,
         rows_day_shift: 0,
+        provisional: false,
         rows,
         changes: Vec::new(),
     }

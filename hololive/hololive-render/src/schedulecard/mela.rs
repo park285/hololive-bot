@@ -1,16 +1,15 @@
-use super::layout::{
-    TimeKind, TitleBlock, TitleLimits, layout_off, layout_title, mark_ink, time_label,
-};
-use super::prepare::{DOW_KO, Day, Slot, View, fit_folded, weekday};
-use super::shapes::{checker, draw_flame, pose, puffy_star, seigaiha, sparkle};
+use super::layout::{TimeKind, TitleBlock, TitleLimits, layout_off, layout_title, time_label};
+use super::prepare::{DOW_KO, Day, Slot, View, weekday};
+use super::shapes::{checker, draw_flame, pose, seigaiha, sparkle};
 use crate::Photo;
 use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Affine, Pt, Rect, Shape, circle, dash, deg, mv, outline, place, poly, pt, rect, xf,
+    Affine, Pt, Rect, Shape, circle, dash, deg, mv, place, poly, pt, rect, xf,
 };
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, Txt, right, tracked, txt};
+use crate::schedulecard::theme::Background;
 
 pub struct Pal {
     pub navy: Rgba,
@@ -36,29 +35,27 @@ pub const COLORS: Pal = Pal {
 
 const P: &Pal = &COLORS;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    let stops = [stop(0.0, hex(0xA9EEF8)), stop(1.0, hex(0x6ED3EE))];
-    c.fill_linear(
-        &rect(0.0, 0.0, w, h),
-        &Linear {
-            from: pt(0.0, 0.0),
-            to: pt(0.0, h),
-            stops: &stops,
-        },
-    );
-    checker(c, Rect::new(0.0, 0.0, w, h), 50.0, rgba(0xFFFFFF, 0.15));
-    c.clip(&rect(0.0, 0.0, w, 30.0), 1.0, |l| {
-        l.fill(&rect(0.0, 0.0, w, 30.0), hex(0x86E2DA));
-        checker(l, Rect::new(0.0, 0.0, w, 30.0), 15.0, rgba(0xFFFFFF, 0.55));
+    bg.paint(c, |c| {
+        let stops = [stop(0.0, hex(0xA9EEF8)), stop(1.0, hex(0x6ED3EE))];
+        c.fill_linear(
+            &rect(0.0, 0.0, w, h),
+            &Linear {
+                from: pt(0.0, 0.0),
+                to: pt(0.0, h),
+                stops: &stops,
+            },
+        );
+        checker(c, Rect::new(0.0, 0.0, w, h), 50.0, rgba(0xFFFFFF, 0.15));
+        c.clip(&rect(0.0, 0.0, w, 30.0), 1.0, |l| {
+            l.fill(&rect(0.0, 0.0, w, 30.0), hex(0x86E2DA));
+            checker(l, Rect::new(0.0, 0.0, w, 30.0), 15.0, rgba(0xFFFFFF, 0.55));
+        });
+        c.fill(&rect(0.0, 30.0, w, 3.0), rgba(0x1B3D92, 0.20));
     });
-    c.fill(&rect(0.0, 30.0, w, 3.0), rgba(0x1B3D92, 0.20));
     let (vb, tb) = boxes(c);
-    if c.tall() {
-        band(c, vb, v);
-    } else {
-        column(c, vb, v);
-    }
+    band(c, vb, v);
     table(c, tb, &v.days);
     c.text_mid(
         right(
@@ -73,36 +70,16 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
 
 pub fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h) = (c.w, c.h);
-    if c.tall() {
-        let vb = Rect::new(28.0, 46.0, w - 56.0, 290.0);
-        return (
-            vb,
-            Rect::new(
-                28.0,
-                vb.bottom() + 20.0,
-                w - 56.0,
-                h - 56.0 - vb.bottom() - 20.0,
-            ),
-        );
-    }
-    let vb = Rect::new(w - 28.0 - 372.0, 48.0, 372.0, h - 48.0 - 28.0);
+    let vb = Rect::new(28.0, 46.0, w - 56.0, 290.0);
     (
         vb,
-        Rect::new(28.0, 52.0, vb.x - 36.0 - 28.0, h - 52.0 - 56.0),
+        Rect::new(
+            28.0,
+            vb.bottom() + 20.0,
+            w - 56.0,
+            h - 56.0 - vb.bottom() - 20.0,
+        ),
     )
-}
-
-fn column(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    let r = (vb.w / 2.0 - 34.0).min(150.0);
-    let pcy = vb.y + 24.0 + r;
-    window(c, v.photo, pt(vb.cx(), pcy), r);
-    let ny = pcy + r + 74.0;
-    name(c, v, (pt(vb.cx(), ny), vb.w - 6.0, 72.0));
-    let top = ny + 126.0;
-    waves(
-        c,
-        Rect::new(vb.x + 6.0, top, vb.w - 12.0, vb.bottom() - top),
-    );
 }
 
 fn band(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
@@ -116,7 +93,7 @@ fn band(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
         (pcx - r - 34.0, vb.bottom() - 30.0, 10.0),
     ] {
         let sp = sparkle(x, y, r);
-        c.fill(&outline(&sp, 4.0, false), P.white);
+        c.stroke(&sp, 4.0, P.white);
         c.fill(&sp, P.pink);
     }
 }
@@ -152,7 +129,7 @@ pub fn window(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
         3.5,
     );
     let sp = sparkle(cx + r * 0.94, cy - r * 0.80, r * 0.09);
-    c.fill(&outline(&sp, 4.0, false), P.white);
+    c.stroke(&sp, 4.0, P.white);
     c.fill(&sp, P.pink);
 }
 
@@ -169,9 +146,9 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
         &c.text_mid_shape(name_t, &shown),
         place(cx, cy, 1.0, deg(TILT)),
     );
-    let no = outline(&ns, (name_t.size * 0.25).max(13.0), false);
-    c.fill(&xf(&no, mv(5.0, 6.0)), P.cyan_d);
-    c.fill(&no, P.navy);
+    let no = c.text_outline(&ns, (name_t.size * 0.25).max(13.0));
+    c.stamp(&no, (5.0, 6.0), P.cyan_d);
+    c.stamp(&no, (0.0, 0.0), P.navy);
     c.fill(&ns, P.white);
     let per_t = tracked(26.0, Face::XBold, 0.8);
     let pw = c.f.width(per_t, &v.period) + 50.0;
@@ -197,50 +174,8 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
     c.fill(&xf(&c.text_mid_shape(per_t, &v.period), pm), P.navy);
 }
 
-fn waves(c: &mut Canvas<'_>, b: Rect) {
-    if b.h < 120.0 {
-        return;
-    }
-    let wh = (b.h * 0.5).min(170.0);
-    let wb = Rect::new(b.x, b.bottom() - wh, b.w, wh);
-    let fh = ((b.h - wh - 6.0) / 0.88).min(250.0);
-    draw_flame(
-        c,
-        pose(b.cx() - b.w * 0.30, wb.y - fh * 0.12, fh * 0.62, deg(-10.0)),
-        P.navy,
-        4.0,
-    );
-    draw_flame(
-        c,
-        pose(b.cx() + b.w * 0.31, wb.y - fh * 0.16, fh * 0.70, deg(9.0)),
-        P.navy,
-        4.0,
-    );
-    draw_flame(c, pose(b.cx(), wb.y - fh * 0.30, fh, 0.0), P.navy, 5.0);
-    c.fill(
-        &Rect::new(wb.x + 5.0, wb.y + 6.0, wb.w, wb.h).rrect(26.0),
-        P.cyan_d,
-    );
-    c.fill(&wb.rrect(26.0), P.navy_d);
-    let inner = wb.inset(4.0).rrect(22.0);
-    c.clip(&inner, 1.0, |l| {
-        l.fill(&inner, P.navy);
-        seigaiha(l, wb, (30.0, 1.8), (P.navy, hex(0x3F66C4)));
-    });
-    for (sx, sy) in [(0.16, 0.36), (0.84, 0.30), (0.60, 0.74)] {
-        c.fill(
-            &puffy_star(
-                pt(wb.x + wb.w * sx, wb.y + wb.h * sy),
-                (11.0, 5.5),
-                deg(10.0),
-            ),
-            hex(0x8FC2FA),
-        );
-    }
-}
-
 pub const PLATE_W: f64 = 124.0;
-const MIN_CAP_H: f64 = 40.0;
+const MIN_CAP_H: f64 = 36.0;
 const MIN_K: f64 = 0.8;
 const FIT_ROUNDS: usize = 6;
 
@@ -251,42 +186,57 @@ pub struct Rows {
     pub slot_units: Vec<Vec<f64>>,
     pub pitch: f64,
     pub cap_h: f64,
+    base_tag_w: f64,
+    max_tag_w: f64,
+    shared_tag: bool,
 }
 
-pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> (Rows, bool) {
+pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> Rows {
+    build_rows(f, (k_max, false), days, t)
+}
+
+fn build_rows(f: &Fonts<'_>, mode: (f64, bool), days: &[Day], t: Rect) -> Rows {
+    let (k_max, shared_tag) = mode;
     let mut r = Rows {
         days: days.to_vec(),
         day_units: days.iter().map(|d| float(d.slots.len().max(1))).collect(),
         slot_units: days.iter().map(|d| vec![1.0; d.slots.len()]).collect(),
         pitch: 0.0,
         cap_h: 0.0,
+        base_tag_w: 0.0,
+        max_tag_w: 0.0,
+        shared_tag,
     };
-    r.measure(t);
+    r.measure(f, t);
     if r.cap_h < MIN_CAP_H {
-        return (r, false);
+        return r;
     }
     for _ in 0..FIT_ROUNDS {
         let mut next = r.clone();
         if !next.grow(f, k_max, t) {
             break;
         }
-        next.measure(t);
+        next.measure(f, t);
         if next.cap_h < MIN_CAP_H {
             break;
         }
         r = next;
     }
-    (r, true)
+    r
 }
 
 impl Rows {
-    fn measure(&mut self, t: Rect) {
+    fn measure(&mut self, f: &Fonts<'_>, t: Rect) {
         let mut total = 0.0;
         for u in &self.day_units {
             total += u;
         }
         self.pitch = t.h / total;
-        self.cap_h = (self.pitch - 16.0).min(104.0);
+        let gap = (self.pitch * 0.18).clamp(3.0, 16.0);
+        self.cap_h = (self.pitch - gap).clamp(16.0, 104.0);
+        if self.shared_tag {
+            (self.base_tag_w, self.max_tag_w) = tag_widths(f, &self.days, self.cap_h);
+        }
     }
 
     fn grow(&mut self, f: &Fonts<'_>, k_max: f64, t: Rect) -> bool {
@@ -296,6 +246,7 @@ impl Rows {
             t,
             pitch: self.pitch,
             cap_h: self.cap_h,
+            shared_tag_w: self.shared_tag.then_some(self.max_tag_w),
         };
         let slots = self
             .days
@@ -321,6 +272,7 @@ struct UnitSpec {
     t: Rect,
     pitch: f64,
     cap_h: f64,
+    shared_tag_w: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -330,6 +282,7 @@ struct Fits {
     cap_h: f64,
     k_top: f64,
     k_min: f64,
+    shared_tag_w: Option<f64>,
 }
 
 fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
@@ -344,12 +297,15 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
             cap_h,
             k_top,
             k_min: MIN_K,
+            shared_tag_w: u.shared_tag_w,
         },
     ) {
         return 1.0;
     }
+    let target_k = if cap_h < 64.0 { MIN_K } else { k_top.min(1.0) };
+    let max_h = (3.0 * cap_h).max(180.0);
     let mut h = cap_h + 4.0;
-    while h <= 3.0 * cap_h {
+    while h <= max_h {
         if fits(
             f,
             s,
@@ -358,7 +314,8 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
                 h,
                 cap_h,
                 k_top,
-                k_min: k_top.min(1.0),
+                k_min: target_k,
+                shared_tag_w: u.shared_tag_w,
             },
         ) {
             return 1.0 + ((h - cap_h) / u.pitch * 8.0).ceil() / 8.0;
@@ -370,27 +327,21 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
 
 fn fits(f: &Fonts<'_>, s: &Slot, x: Fits) -> bool {
     let b = Rect::new(x.t.x + PLATE_W + 34.0, 0.0, capsule_w(x.t), x.h);
-    let w = b.right() - 66.0 - title_x(f, b, x.cap_h, s);
+    let tx = match x.shared_tag_w {
+        Some(tag_w) => aligned_title_x(b, tag_w),
+        None => title_x(f, b, x.cap_h, s),
+    };
+    let w = b.right() - 66.0 - tx;
+    let vpad = (x.h * 0.24).clamp(6.0, 16.0);
     let ft = TitleFit {
         w,
-        max_h: x.h - 16.0,
+        max_h: x.h - vpad,
         k_top: x.k_top,
         k_min: x.k_min,
+        max_main: 2,
         with_tags: true,
     };
-    if fit_title(f, s, ft).is_some() {
-        return true;
-    }
-    !s.tags.is_empty()
-        && fit_title(
-            f,
-            s,
-            TitleFit {
-                with_tags: false,
-                ..ft
-            },
-        )
-        .is_some()
+    fit_title(f, s, ft).is_some()
 }
 
 fn capsule_w(t: Rect) -> f64 {
@@ -398,8 +349,9 @@ fn capsule_w(t: Rect) -> f64 {
 }
 
 fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day]) {
-    let k_max = c.k_max();
-    let (rows, days) = fit_folded(all, |d| lines(c.f, k_max, d, t));
+    let k_max = super::layout::K_MAX;
+    let rows = build_rows(c.f, (k_max, true), all, t);
+    let days = all;
     let (pitch, cap_h) = (rows.pitch, rows.cap_h);
     let pcx = t.x + PLATE_W / 2.0;
     let (x0, x1) = (t.x + PLATE_W + 34.0, t.right());
@@ -438,7 +390,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day]) {
                         x1 - x0,
                         h,
                     ),
-                    cap_h,
+                    (cap_h, rows.base_tag_w, rows.max_tag_w),
                     s,
                 );
                 before += u;
@@ -478,7 +430,7 @@ pub fn plate(c: &mut Canvas<'_>, at: Rect, d: &Day) {
         &c.text_mid_shape(num_t, &d.date.day().to_string()),
         mv(cx - w * 0.13, cy - 1.0),
     );
-    c.fill(&outline(&num, 7.0, false), P.navy);
+    c.stroke(&num, 7.0, P.navy);
     c.fill(&num, P.white);
     let ts = h * 0.40;
     let tm = place(cx + w * 0.27, cy + h * 0.14, 1.0, deg(8.0));
@@ -512,14 +464,15 @@ struct TitleFit {
     max_h: f64,
     k_top: f64,
     k_min: f64,
+    max_main: usize,
     with_tags: bool,
 }
 
 fn fit_title(f: &Fonts<'_>, s: &Slot, x: TitleFit) -> Option<TitleBlock> {
     let lim = TitleLimits {
         max_w: x.w,
-        max_main: 2,
-        max_sub: 2,
+        max_main: x.max_main,
+        max_sub: if x.max_main == 1 { 1 } else { 2 },
         with_tags: x.with_tags,
     };
     let base = layout_title(f, s, style(1.0), lim);
@@ -535,31 +488,24 @@ fn fit_title(f: &Fonts<'_>, s: &Slot, x: TitleFit) -> Option<TitleBlock> {
     None
 }
 
-pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock {
+fn fallback_title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64)) -> TitleBlock {
     let (w, max_h) = wh;
-    let ft = TitleFit {
-        w,
-        max_h,
-        k_top,
-        k_min: MIN_K,
+    let lim = TitleLimits {
+        max_w: w,
+        max_main: 1,
+        max_sub: 1,
         with_tags: true,
     };
-    if let Some(tb) = fit_title(f, s, ft) {
-        return tb;
+    let mut k = 0.62;
+    while k >= 0.20 {
+        let tb = layout_title(f, s, style(k), lim);
+        if tb.height() <= max_h {
+            return tb;
+        }
+        k -= 0.04;
     }
-    if !s.tags.is_empty()
-        && let Some(tb) = fit_title(
-            f,
-            s,
-            TitleFit {
-                with_tags: false,
-                ..ft
-            },
-        )
-    {
-        return tb;
-    }
-    let (main_t, sub_t) = style(MIN_K);
+    let k_fall = (max_h / (37.0 * 1.24)).clamp(0.20, MIN_K);
+    let (main_t, sub_t) = style(k_fall);
     let mut tb = TitleBlock::new(s, main_t, sub_t);
     tb.main = vec![f.clamp(main_t, &s.main, w)];
     let rest = w - f.width(main_t, &s.main) - main_t.size * 0.35;
@@ -576,7 +522,39 @@ pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock 
     tb
 }
 
-fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
+pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock {
+    let (w, max_h) = wh;
+    let k_min = (max_h / 74.0).clamp(0.24, MIN_K);
+    let ft = TitleFit {
+        w,
+        max_h,
+        k_top: k_top.max(k_min),
+        k_min,
+        max_main: 2,
+        with_tags: true,
+    };
+    if let Some(tb) = fit_title(f, s, ft) {
+        return tb;
+    }
+    let compact = TitleFit {
+        k_min: k_min.min(0.44),
+        ..ft
+    };
+    if let Some(tb) = fit_title(f, s, compact) {
+        return tb;
+    }
+    let tight = TitleFit {
+        max_main: 1,
+        ..compact
+    };
+    if let Some(tb) = fit_title(f, s, tight) {
+        return tb;
+    }
+    fallback_title(f, s, wh)
+}
+
+fn capsule(c: &mut Canvas<'_>, b: Rect, dims: (f64, f64, f64), s: &Slot) {
+    let (cap_h, base_tag_w, max_tag_w) = dims;
     let r = b.h / 2.0;
     c.fill(
         &Rect::new(b.x + 5.0, b.y + 6.0, b.w, b.h).rrect(r),
@@ -584,14 +562,16 @@ fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
     );
     c.fill(&b.rrect(r), P.navy);
     c.fill(
-        &Rect::new(b.x + 3.5, b.y + 3.5, b.w - 7.0, b.h - 7.0).rrect(r - 3.5),
+        &Rect::new(b.x + 3.5, b.y + 3.5, b.w - 7.0, b.h - 7.0).rrect((r - 3.5).max(3.0)),
         P.white,
     );
-    c.stroke(
-        &Rect::new(b.x + 9.5, b.y + 9.5, b.w - 19.0, b.h - 19.0).rrect(r - 9.5),
-        1.8,
-        hex(0xBFE9F8),
-    );
+    if b.h > 24.0 {
+        c.stroke(
+            &Rect::new(b.x + 9.5, b.y + 9.5, b.w - 19.0, b.h - 19.0).rrect((r - 9.5).max(2.0)),
+            1.8,
+            hex(0xBFE9F8),
+        );
+    }
     draw_flame(
         c,
         pose(
@@ -605,14 +585,15 @@ fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
     );
     let (label, kind) = time_label(s);
     if kind != TimeKind::None {
-        tag(c, b, cap_h, (&label, kind));
+        tag(c, b, (cap_h, base_tag_w), (&label, kind));
     }
-    let tx = title_x(c.f, b, cap_h, s);
+    let tx = aligned_title_x(b, max_tag_w);
+    let vpad = (b.h * 0.24).clamp(6.0, 16.0);
     let tb = title(
         c.f,
         s,
-        (b.right() - 66.0 - tx, b.h - 16.0),
-        c.k_max().min((cap_h / 84.0).max(1.0)),
+        (b.right() - 66.0 - tx, b.h - vpad),
+        super::layout::K_MAX.min((cap_h / 84.0).max(1.0)),
     );
     tb.draw(c, pt(tx, b.cy() - tb.height() / 2.0 - 1.0), (P.navy, P.sub));
 }
@@ -622,13 +603,21 @@ pub fn tag_size(f: &Fonts<'_>, cap_h: f64, label: &str) -> (Txt, f64) {
     (t, f.width(t, label) + t.size * 1.15)
 }
 
+fn tag_widths(f: &Fonts<'_>, days: &[Day], cap_h: f64) -> (f64, f64) {
+    super::layout::time_column_widths(days, |label| tag_size(f, cap_h, label).1)
+}
+
+const fn aligned_title_x(b: Rect, tag_w: f64) -> f64 {
+    b.x - 10.0 + tag_w + 18.0
+}
+
 fn title_x(f: &Fonts<'_>, b: Rect, cap_h: f64, s: &Slot) -> f64 {
     let (label, kind) = time_label(s);
     if kind == TimeKind::None {
         return b.x + b.h / 2.0;
     }
     let (_, tag_w) = tag_size(f, cap_h, &label);
-    b.x - 10.0 + tag_w + 18.0
+    aligned_title_x(b, tag_w)
 }
 
 fn tag_body(c: &mut Canvas<'_>, tm: Affine, size: (f64, f64), fill: Rgba) {
@@ -656,9 +645,10 @@ fn tag_body(c: &mut Canvas<'_>, tm: Affine, size: (f64, f64), fill: Rgba) {
     );
 }
 
-fn tag(c: &mut Canvas<'_>, b: Rect, cap_h: f64, what: (&str, TimeKind)) {
-    let (label, kind) = what;
-    let (tag_t, tag_w) = tag_size(c.f, cap_h, label);
+fn tag(c: &mut Canvas<'_>, b: Rect, dims: (f64, f64), what: (&str, TimeKind)) {
+    let ((cap_h, base_tag_w), (label, kind)) = (dims, what);
+    let (tag_t, natural_w) = tag_size(c.f, cap_h, label);
+    let tag_w = natural_w.max(base_tag_w);
     let th = tag_t.size * 1.56;
     let tm = place(b.x - 10.0 + tag_w / 2.0, b.cy() - 1.0, 1.0, deg(-3.0));
     let fill = match kind {
@@ -727,13 +717,7 @@ fn off_bar(c: &mut Canvas<'_>, b: Rect, s: &Slot) {
         ),
         hex(0xA9DCFF),
     );
-    c.fill(
-        &xf(&label.mark_shape(c, pt(-lw / 2.0, 0.0)), tm),
-        mark_ink(),
-    );
-    let (main_s, sub_s) = label.shape(c, pt(-lw / 2.0, 0.0));
-    c.fill(&xf(&main_s, tm), P.navy);
-    c.fill(&xf(&sub_s, tm), P.sub);
+    label.draw_transformed(c, (pt(-lw / 2.0, 0.0), tm), (P.navy, P.sub));
 }
 
 pub fn off_text_w(b: Rect) -> f64 {

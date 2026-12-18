@@ -11,6 +11,7 @@
     reason = "curve and pattern stepping accumulates float deltas across geometry loops"
 )]
 
+mod blend;
 pub mod canvas;
 pub mod color;
 pub mod geom;
@@ -20,17 +21,25 @@ pub mod resample;
 pub mod text;
 pub mod unicode;
 
-use jpeg_encoder::{ColorType, Encoder, EncodingError, SamplingFactor};
+use png::{BitDepth, ColorType, Compression, Encoder, EncodingError};
 
-pub fn encode_jpeg(
-    rgba: &[u8],
-    size: (u16, u16),
-    quality: u8,
-    capacity: usize,
-) -> Result<Vec<u8>, EncodingError> {
-    let mut out = Vec::with_capacity(capacity);
-    let mut enc = Encoder::new(&mut out, quality);
-    enc.set_sampling_factor(SamplingFactor::F_2_2);
-    enc.encode(rgba, size.0, size.1, ColorType::Rgba)?;
+use self::image::Image;
+
+pub const MAX_CONCURRENT_RENDERS: usize = 2;
+
+pub fn encode_png(img: &Image) -> Result<Vec<u8>, EncodingError> {
+    let mut out = Vec::with_capacity(768 << 10);
+    let mut enc = Encoder::new(
+        &mut out,
+        u32::try_from(img.width()).expect("image width fits PNG"),
+        u32::try_from(img.height()).expect("image height fits PNG"),
+    );
+    enc.set_color(ColorType::Rgba);
+    enc.set_depth(BitDepth::Eight);
+    enc.set_compression(Compression::Fast);
+    enc.set_filter(png::Filter::Paeth);
+    let mut writer = enc.write_header()?;
+    writer.write_image_data(&img.pixels)?;
+    writer.finish()?;
     Ok(out)
 }

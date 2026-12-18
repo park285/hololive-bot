@@ -3,7 +3,7 @@ use super::layout::{GRID_CELL_GAP, GRID_CELL_W, GRID_PAD_X};
 use super::model::{Celebrant, col_alpha, dow_ko, shared_group_info};
 use super::prism::{Look, Prism, WIDTH};
 use super::prism_grid::{Disc, cell_badge, colors, hero_portrait};
-use crate::draw::canvas::{Canvas, Drop, Linear, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::geom::{Rect, circle, pt, rect};
 use crate::draw::num::float;
 use crate::draw::text::{Face, center, left, right, txt};
@@ -17,15 +17,7 @@ pub fn empty_banner(c: &mut Canvas<'_>, px: &Prism<'_, '_>) {
     let (bw, bh) = (460.0, 84.0);
     let bb = Rect::new(WIDTH / 2.0 - bw / 2.0, cy - bh / 2.0, bw, bh);
     let sh = bb.rrect(20.0);
-    c.shadow(
-        &sh,
-        Drop {
-            dx: 0.0,
-            dy: 6.0,
-            blur: 16.0,
-            col: th.card_shadow,
-        },
-    );
+    c.shadow(&sh, (0.0, 6.0), th.card_shadow);
     c.fill(&sh, th.index_fill);
     c.stroke(&sh, 1.6, th.index_border);
     c.text_mid(
@@ -59,15 +51,7 @@ fn index_box(px: &Prism<'_, '_>, grid_bottom: f64) -> (Rect, f64) {
 fn chrome(c: &mut Canvas<'_>, px: &Prism<'_, '_>, mb: Rect) {
     let (spec, th) = (px.spec, px.th);
     let sh = mb.rrect(15.0);
-    c.shadow(
-        &sh,
-        Drop {
-            dx: 0.0,
-            dy: 5.0,
-            blur: 13.0,
-            col: th.index_shadow,
-        },
-    );
+    c.shadow(&sh, (0.0, 5.0), th.index_shadow);
     c.fill(&sh, th.index_fill);
     c.clip(&sh, 1.0, |l| {
         l.fill(&rect(mb.x, mb.y, mb.w, 38.0), col_alpha(th.accent, 0.10));
@@ -262,15 +246,7 @@ fn day_card(c: &mut Canvas<'_>, px: &Prism<'_, '_>, at: (Rect, f64, i32), list: 
     let th = px.th;
     let (sb, s, day) = at;
     let sh = sb.rrect(16.0);
-    c.shadow(
-        &sh,
-        Drop {
-            dx: 0.0,
-            dy: 5.0,
-            blur: 13.0,
-            col: th.card_shadow,
-        },
-    );
+    c.shadow(&sh, (0.0, 5.0), th.card_shadow);
     c.fill_linear(
         &sh,
         &Linear {

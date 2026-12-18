@@ -6,13 +6,14 @@ use super::shapes::{
     EnvelopeStyle, Tape, dots, draw_envelope, heart, perforated, pose, scallop, washi,
 };
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
     Affine, Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, rect, xf,
 };
 use crate::draw::num::trunc;
 use crate::draw::text::{Face, center, right, tracked, txt};
+use crate::schedulecard::theme::Background;
 
 pub struct Pal {
     pub bg: Rgba,
@@ -44,40 +45,36 @@ pub const COLORS: Pal = Pal {
 
 const PAGE_X: f64 = 46.0;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let p = &COLORS;
     let (w, h) = (c.w, c.h);
-    c.fill(&rect(0.0, 0.0, w, h), p.bg);
-    c.clip(&rect(0.0, 0.0, w, h), 1.0, |l| {
-        dots(
-            l,
-            Rect::new(0.0, 0.0, w, h),
-            (38.0, 3.4),
-            rgba(0xFFFFFF, 0.40),
-        );
+    bg.paint(c, |c| {
+        c.fill(&rect(0.0, 0.0, w, h), p.bg);
+        c.clip(&rect(0.0, 0.0, w, h), 1.0, |l| {
+            dots(
+                l,
+                Rect::new(0.0, 0.0, w, h),
+                (38.0, 3.4),
+                rgba(0xFFFFFF, 0.40),
+            );
+        });
+        page_rings(c, p, |_| {});
     });
-    page_rings(c, p, |_| {});
     let (vb, tb) = boxes(c);
-    if c.tall() {
-        let y = vb.bottom() + 2.0;
-        c.stroke_butt(
-            &dash(&line(&[vb.x, y, vb.right(), y]), 7.0, 7.0),
-            2.0,
-            p.line,
-        );
-        band(c, p, vb, v);
-    } else {
-        let x = vb.right() + 19.0;
-        c.stroke_butt(&dash(&line(&[x, 62.0, x, h - 62.0]), 7.0, 7.0), 2.0, p.line);
-        column(c, p, vb, v);
-    }
+    let y = vb.bottom() + 2.0;
+    c.stroke_butt(
+        &dash(&line(&[vb.x, y, vb.right(), y]), 7.0, 7.0),
+        2.0,
+        p.line,
+    );
+    band(c, p, vb, v);
     table(c, p, tb, v);
 }
 
 pub fn page_rings(c: &mut Canvas<'_>, p: &Pal, extra: impl FnOnce(&mut Canvas<'_>)) {
     let (w, h, px) = (c.w, c.h, PAGE_X);
     let pg = Rect::new(px, 20.0, w - px - 20.0, h - 40.0).rrect(24.0);
-    c.shadow(&pg, drop(0.0, 5.0, 14.0, rgba(0xB8606A, 0.30)));
+    c.shadow(&pg, (0.0, 5.0), rgba(0xB8606A, 0.30));
     c.fill(&pg, p.page);
     c.clip(&pg, 1.0, |l| {
         let mut g = Shape::default();
@@ -104,26 +101,14 @@ pub fn page_rings(c: &mut Canvas<'_>, p: &Pal, extra: impl FnOnce(&mut Canvas<'_
 
 fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h, px) = (c.w, c.h, PAGE_X);
-    if c.tall() {
-        let vb = Rect::new(px + 62.0, 40.0, w - px - 62.0 - 44.0, 296.0);
-        return (
-            vb,
-            Rect::new(
-                vb.x,
-                vb.bottom() + 12.0,
-                vb.w,
-                h - 44.0 - vb.bottom() - 12.0,
-            ),
-        );
-    }
-    let vb = Rect::new(px + 58.0, 44.0, 372.0, h - 88.0);
+    let vb = Rect::new(px + 62.0, 40.0, w - px - 62.0 - 44.0, 296.0);
     (
         vb,
         Rect::new(
-            vb.right() + 38.0,
-            44.0,
-            w - 46.0 - vb.right() - 38.0,
-            h - 88.0,
+            vb.x,
+            vb.bottom() + 12.0,
+            vb.w,
+            h - 44.0 - vb.bottom() - 12.0,
         ),
     )
 }
@@ -137,7 +122,7 @@ fn rings(c: &mut Canvas<'_>, x: f64, span: (f64, f64)) {
         c.fill(&ellipse(x + 27.0, y, 8.5, 7.5), hex(0xE3B7B3));
         for dy in [-5.5, 5.5] {
             let wire = Rect::new(x - 24.0, y + dy - 3.2, 56.0, 6.4).rrect(3.2);
-            c.shadow(&wire, drop(0.0, 1.6, 2.0, rgba(0x7A4B50, 0.28)));
+            c.shadow(&wire, (0.0, 1.6), rgba(0x7A4B50, 0.28));
             let stops = [
                 stop(0.0, hex(0xEFD7B8)),
                 stop(0.5, hex(0xCFA57C)),
@@ -151,26 +136,6 @@ fn rings(c: &mut Canvas<'_>, x: f64, span: (f64, f64)) {
             c.fill_linear(&wire, &g);
         }
     }
-}
-
-fn column(c: &mut Canvas<'_>, p: &Pal, vb: Rect, v: &View<'_>) {
-    const NAME_H: f64 = 150.0;
-    let sw = (vb.w - 24.0).min(348.0);
-    let sh = sw * 1.13;
-    let doodle_s = (vb.h - sh - NAME_H - 60.0).min(250.0);
-    let gap = (vb.h - sh - NAME_H - doodle_s) / 3.0;
-    let top = vb.y + gap * 0.7;
-    stamp(c, p, v.photo, (vb.cx(), top + sh / 2.0, sw));
-    name(c, p, v, (pt(vb.cx(), top + sh + gap + 46.0), vb.w, 72.0));
-    doodle(
-        c,
-        p,
-        pt(
-            vb.cx(),
-            top + sh + gap + NAME_H + gap * 0.9 + doodle_s / 2.0,
-        ),
-        doodle_s,
-    );
 }
 
 fn band(c: &mut Canvas<'_>, p: &Pal, vb: Rect, v: &View<'_>) {
@@ -253,7 +218,7 @@ fn ribbon(c: &mut Canvas<'_>, p: &Pal, at: Pt, period: &str) {
         );
     }
     let band = Rect::new(cx - pw / 2.0, ry - 22.0, pw, 44.0).rrect(4.0);
-    c.shadow(&band, drop(0.0, 2.0, 4.0, rgba(0x8A2D3B, 0.20)));
+    c.shadow(&band, (0.0, 2.0), rgba(0x8A2D3B, 0.20));
     c.fill(&band, p.ribbon);
     for dy in [-16.0, 16.0] {
         let l = line(&[cx - pw / 2.0 + 8.0, ry + dy, cx + pw / 2.0 - 8.0, ry + dy]);
@@ -274,7 +239,7 @@ pub fn stamp(c: &mut Canvas<'_>, p: &Pal, photo: Option<&Photo>, at: (f64, f64, 
         usize::try_from(ny).unwrap_or(0),
     );
     let body = xf(&perforated((w, h), w / f64::from(nx) * 0.27, (ux, uy)), m);
-    c.shadow(&body, drop(2.0, 8.0, 12.0, rgba(0x8A2D3B, 0.26)));
+    c.shadow(&body, (2.0, 8.0), rgba(0x8A2D3B, 0.26));
     c.fill(&body, p.white);
     let inset = w * 0.075;
     stamp_frame(c, m, (w, h, inset));
@@ -399,45 +364,6 @@ pub fn gingham(l: &mut Canvas<'_>, m: Affine, spec: (Rgba, f64, f64)) {
     l.fill(&xf(&s, m), col);
 }
 
-fn doodle(c: &mut Canvas<'_>, p: &Pal, at: Pt, size: f64) {
-    let (cx, cy) = (at.x, at.y);
-    postmark(
-        c,
-        pt(cx - size * 0.40, cy + size * 0.12),
-        size * 0.27,
-        rgba(0x8A2D3B, 0.24),
-    );
-    let ew = size * 0.66;
-    let at_env = place(cx + size * 0.10, cy + size * 0.04, 1.0, deg(-8.0));
-    let env = xf(
-        &Rect::new(-ew / 2.0, -ew * 0.34, ew, ew * 0.68).rrect(ew * 0.06),
-        at_env,
-    );
-    c.shadow(&env, drop(2.0, 6.0, 9.0, rgba(0x8A2D3B, 0.20)));
-    let st = EnvelopeStyle {
-        fill: p.white,
-        ink: hex(0xE08C99),
-        seal: p.red,
-        line_w: 2.6,
-    };
-    draw_envelope(
-        c,
-        pose(cx + size * 0.10, cy + size * 0.04, ew, deg(-8.0)),
-        st,
-    );
-    for hh in [
-        [0.50, -0.34, 0.058],
-        [0.36, -0.44, 0.040],
-        [0.58, -0.16, 0.034],
-        [-0.44, -0.30, 0.036],
-    ] {
-        c.fill(
-            &heart(cx + size * hh[0], cy + size * hh[1], size * hh[2]),
-            p.rose,
-        );
-    }
-}
-
 const fn row_style() -> RowStyle {
     RowStyle {
         main: txt(49.0, Face::Hand),
@@ -453,23 +379,23 @@ const fn row_style() -> RowStyle {
 
 const DATE_W: f64 = 104.0;
 
-fn spec(c: &Canvas<'_>, t: Rect) -> TableSpec {
+fn spec(t: Rect) -> TableSpec {
     TableSpec {
         inner_w: t.w - DATE_W - 12.0 - 14.0,
         avail: t.h - 34.0,
         gap: 0.0,
         min_row: 66.0,
         pad: 9.0,
-        k_max: c.k_max(),
+        k_max: super::layout::K_MAX,
     }
 }
 
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec(c, t));
+    let fit = fit_week(c.f, &v.days, &st, spec(t));
     let time_x = t.x + DATE_W + 12.0;
     let mut y = t.y;
-    for (i, d) in days.iter().enumerate() {
+    for (i, d) in v.days.iter().enumerate() {
         let rh = fit.heights[i];
         if i > 0 {
             c.stroke_butt(

@@ -11,6 +11,7 @@ use super::sync_fixture::{
 use super::sync_guards::{RUNTIME_PATHS, unreviewed_runtime_repo, user_write_acl};
 
 const MIGRATOR_PATH: &str = "deploy/quadlet/hololive-bot/hololive-db-migrate.container";
+const QUADLET_README: &str = "deploy/quadlet/README.md";
 
 const PROTECTED_SNAPSHOT: &str = r#"cd "$1"
 find etc-containers-systemd usr-local-libexec etc-systemd-system etc-nftables.d etc-stack-secrets run/hololive-bot \
@@ -243,6 +244,7 @@ impl PoolWindow<'_> {
         );
         append_file(self.source_repo.join("Cargo.toml"), "resolver = \"3\"\n");
         overwrite_text(self.source_repo.join("Cargo.lock"), "version = 4\n");
+        append_file(self.source_repo.join(QUADLET_README), "\nUpdated runbook\n");
         commit(h, &self.source_repo, "new-release");
 
         self.card_host = host;
@@ -345,6 +347,16 @@ impl PoolWindow<'_> {
             "unapproved source-only path",
         );
         self.assert_canary();
+
+        let host_change = e.clone_tree(&self.source_repo, "repo-source-unit");
+        let unit = "deploy/quadlet/hololive-bot/hololive-api.container";
+        append_file(host_change.join(unit), "\n");
+        commit(e.h, &host_change, "unit-change");
+        e.rejects(
+            &host.with(&host_change, source_only),
+            "changed API unit alongside Quadlet documentation",
+            &format!("unapproved source-only path: {unit}"),
+        );
 
         let lineage = e.clone_tree(&self.source_repo, "repo-source-lineage");
         append_file(
@@ -474,6 +486,7 @@ impl PoolWindow<'_> {
         for rel in [
             "Cargo.toml",
             "Cargo.lock",
+            QUADLET_README,
             "scripts/deploy/sync-opt-current.sh",
             "hololive/hololive-api/VERSION",
         ] {

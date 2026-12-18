@@ -177,6 +177,8 @@ sudo journalctl -u hololive-api.service -f
 
 ### Container resource / health
 
+기동과 정기 점검은 `./bin/healthcheck --container --api-key-env API_SECRET_KEY https://127.0.0.1:30001/internal/ready https://127.0.0.1:30006/health`를 사용합니다. 두 포트 모두 응답해야 성공합니다. API 키는 서비스 환경에서 읽으며 소켓으로 전달하지 않습니다. PID 1의 서비스가 매번 CA 파일을 읽고 새 HTTP/3 연결로 확인합니다. 독립 진단 시에는 `--container`를 생략합니다. 이전 이미지로 복구할 때는 해당 버전의 Quadlet도 함께 복원합니다.
+
 ```bash
 sudo podman stats --no-stream hololive-api hololive-alarm-worker valkey-cache holo-postgres
 sudo podman inspect hololive-api --format '{{json .State.Health}}'

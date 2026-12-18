@@ -5,34 +5,37 @@ use crate::draw::geom::{Rect, deg, pt, rect};
 use crate::schedulecard::mela::{COLORS, boxes, name as mela_name, window};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{checker, seigaiha, wafu_cloud_line};
+use crate::schedulecard::theme::Background;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    let stops = [stop(0.0, hex(0xA9EEF8)), stop(1.0, hex(0x6ED3EE))];
-    c.fill_linear(
-        &rect(0.0, 0.0, w, h),
-        &Linear {
-            from: pt(0.0, 0.0),
-            to: pt(0.0, h),
-            stops: &stops,
-        },
-    );
-    checker(c, Rect::new(0.0, 0.0, w, h), 50.0, rgba(0xFFFFFF, 0.15));
-    matoi(c, 92.0, 180.0, rgba(0xFFFFFF, 0.22));
-    c.clip(&rect(0.0, h - 210.0, w, 210.0), 0.22, |l| {
-        seigaiha(
-            l,
-            Rect::new(0.0, h - 210.0, w, 210.0),
-            (34.0, 2.0),
-            (hex(0x2A9FD8), WHITE),
+    bg.paint(c, |c| {
+        let stops = [stop(0.0, hex(0xA9EEF8)), stop(1.0, hex(0x6ED3EE))];
+        c.fill_linear(
+            &rect(0.0, 0.0, w, h),
+            &Linear {
+                from: pt(0.0, 0.0),
+                to: pt(0.0, h),
+                stops: &stops,
+            },
+        );
+        checker(c, Rect::new(0.0, 0.0, w, h), 50.0, rgba(0xFFFFFF, 0.15));
+        matoi(c, 92.0, 180.0, rgba(0xFFFFFF, 0.22));
+        c.clip(&rect(0.0, h - 210.0, w, 210.0), 0.22, |l| {
+            seigaiha(
+                l,
+                Rect::new(0.0, h - 210.0, w, 210.0),
+                (34.0, 2.0),
+                (hex(0x2A9FD8), WHITE),
+            );
+        });
+        top_band(
+            c,
+            30.0,
+            (hex(0x86E2DA), rgba(0xFFFFFF, 0.55), 1.0),
+            (rgba(0x1B3D92, 0.24), 0.0),
         );
     });
-    top_band(
-        c,
-        30.0,
-        (hex(0x86E2DA), rgba(0xFFFFFF, 0.55), 1.0),
-        (rgba(0x1B3D92, 0.24), 0.0),
-    );
     let (vb, tb) = boxes(c);
     header_a(c, v, vb);
     table(c, tb, (&v.days, &v.updated, h), &style_a());

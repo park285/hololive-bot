@@ -22,7 +22,7 @@ use crate::bot::matcher::{Group, Lookup, Matcher};
 use crate::bot::render::calendar::CalendarMonth;
 use crate::bot::render::{Calendar, CalendarError, Schedule, ScheduleError, ScheduleRequest};
 use crate::bot::thumbnails::{Downloader, Thumbnail, ThumbnailError};
-use crate::scheduleposter::{self, Card, CardRequest, Notice, Settlement};
+use crate::scheduleposter::{self, CardRequest, Notice, PublishedSchedule, Settlement};
 
 const CALENDAR_DB_DEADLINE: Duration = Duration::from_secs(10);
 const COLLAB_MEMBERS_DEADLINE: Duration = Duration::from_secs(10);
@@ -286,14 +286,14 @@ pub trait SchedulePosterReader: Send + Sync {
     fn published_member_rows(
         &self,
         request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send;
+    ) -> impl Future<Output = Result<Option<PublishedSchedule>, scheduleposter::Error>> + Send;
 }
 
 impl SchedulePosterReader for scheduleposter::Store {
     fn published_member_rows(
         &self,
         request: &CardRequest,
-    ) -> impl Future<Output = Result<Option<Card>, scheduleposter::Error>> + Send {
+    ) -> impl Future<Output = Result<Option<PublishedSchedule>, scheduleposter::Error>> + Send {
         Self::published_member_rows(self, request)
     }
 }
@@ -363,20 +363,34 @@ pub trait ScheduleCardRenderer: Send + Sync {
     fn render_schedule(
         &self,
         request: ScheduleRequest<'_>,
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send;
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send;
 
     fn render_changes(
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send;
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send;
+
+    fn render_notice(
+        &self,
+        request: ScheduleRequest<'_>,
+        post_ids: &[i64],
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
+        async move {
+            if post_ids.is_empty() {
+                self.render_schedule(request).await
+            } else {
+                self.render_changes(request, post_ids).await
+            }
+        }
+    }
 }
 
 impl ScheduleCardRenderer for Schedule {
     fn render_schedule(
         &self,
         request: ScheduleRequest<'_>,
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         self.render(request)
     }
 
@@ -384,8 +398,16 @@ impl ScheduleCardRenderer for Schedule {
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         Self::render_changes(self, request, post_ids)
+    }
+
+    fn render_notice(
+        &self,
+        request: ScheduleRequest<'_>,
+        post_ids: &[i64],
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
+        Self::render_notice(self, request, post_ids)
     }
 }
 

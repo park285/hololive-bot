@@ -10,7 +10,6 @@ publish.workspace = true
 cache.workspace = true
 icu_normalizer.workspace = true
 image-webp.workspace = true
-jpeg-encoder.workspace = true
 png.workspace = true
 skrifa.workspace = true
 thiserror.workspace = true
@@ -18,5 +17,16 @@ time.workspace = true
 tiny-skia.workspace = true
 zune-jpeg.workspace = true
 
+[dev-dependencies]
+libjpeg-turbo-rs.workspace = true
+
 [lints]
 workspace = true
+
+[[bench]]
+name = "render"
+harness = false
+
+[[bench]]
+name = "photo"
+harness = false

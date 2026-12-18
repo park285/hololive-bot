@@ -27,17 +27,24 @@ const SCHEDULE_COLUMNS: &str = include_str!("queries/schedule_columns.sql");
 const NOTICE_POSTER: &str = include_str!("queries/notice_poster.sql");
 
 pub(super) const CLAIM_NOTICE: Statement = asset!("claim_notice");
+pub(super) const COLLECTED_GUEST_STREAMS: Statement = asset!("collected_guest_streams");
+pub(super) const COLLECTED_MEMBER_STREAMS: Statement = asset!("collected_member_streams");
+pub(super) const COLLECTED_POSTER_ROWS: Statement = asset!("collected_poster_rows");
+pub(super) const COLLECTED_WEEK_STATE: Statement = asset!("collected_week_state");
 pub(super) const CONFIRM: Statement = asset!("confirm");
 pub(super) const DELETE_CHANGES: Statement = asset!("delete_changes");
 pub(super) const DELETE_ROWS: Statement = asset!("delete_rows");
 pub(super) const EXPIRE_CANDIDATE: Statement = asset!("expire_candidate");
+pub(super) const EXPIRE_COLLECTED_FOR_WEEK: Statement = asset!("expire_collected_for_week");
+pub(super) const EXPIRE_COLLECTED_POSTER: Statement = asset!("expire_collected_poster");
 pub(super) const EXPIRE_PENDING: Statement = asset!("expire_pending");
-pub(super) const GET_MEMBER_TEMPLATE: Statement = asset!("get_member_template");
 pub(super) const GET: Statement = asset!("get");
 pub(super) const HAND_OVER_UNREVIEWED: Statement = asset!("hand_over_unreviewed");
+pub(super) const HAS_OFFICIAL_WEEK_POSTER: Statement = asset!("has_official_week_poster");
 pub(super) const IMAGE: Statement = asset!("image");
 pub(super) const INSERT_CANDIDATES: Statement = asset!("insert_candidates");
 pub(super) const INSERT_CHANGES: Statement = asset!("insert_changes");
+pub(super) const INSERT_COLLECTED_ROWS: Statement = asset!("insert_collected_rows");
 pub(super) const INSERT_COMMUNITY_CANDIDATES: Statement = asset!("insert_community_candidates");
 pub(super) const INSERT_MANUAL: Statement = asset!("insert_manual");
 pub(super) const INSERT_NOTICE: Statement = asset!("insert_notice");
@@ -48,8 +55,9 @@ pub(super) const INSERT_THUMBNAIL_CANDIDATES: Statement = asset!("insert_thumbna
 pub(super) const LIST: Statement = asset!("list");
 pub(super) const LIST_WEEK: Statement = asset!("list_week");
 pub(super) const LOCK_CHANNEL_CONFIRM: Statement = asset!("lock_channel_confirm");
+pub(super) const LOCK_CHANNEL_NAME: Statement = asset!("lock_channel_name");
+pub(super) const LOCK_COLLECTED_POSTER: Statement = asset!("lock_collected_poster");
 pub(super) const LOCK_POSTER_SCHEDULE: Statement = asset!("lock_poster_schedule");
-pub(super) const LOCK_TEMPLATE_MEMBER: Statement = asset!("lock_template_member");
 pub(super) const LOCK_UNREVIEWED_CANDIDATE: Statement = asset!("lock_unreviewed_candidate");
 pub(super) const MEMO: Statement = asset!("memo");
 pub(super) static NOTICE_CHANGE_POSTS: LazyLock<Statement> =
@@ -71,6 +79,7 @@ pub(super) const POSTER_SCHEDULE: Statement = asset!("poster_schedule");
 pub(super) const PUBLISHED_CHANGES: Statement = asset!("published_changes");
 pub(super) const PURGE_POSTS: Statement = asset!("purge_posts");
 pub(super) const PURGE: Statement = asset!("purge");
+pub(super) const RECORD_COLLECTED_ROWS_FAILURE: Statement = asset!("record_collected_rows_failure");
 pub(super) const RECORD_DECISION: Statement = asset!("record_decision");
 pub(super) static RECORD_MATCH: LazyLock<Statement> =
     filled!("record_match", "post_window", POST_WINDOW);
@@ -85,7 +94,6 @@ pub(super) static RESTORE_POST: LazyLock<Statement> =
 pub(super) static REVOKE_POST: LazyLock<Statement> =
     filled!("revoke_post", "post_window", POST_WINDOW);
 pub(super) const SAVE_IMAGE: Statement = asset!("save_image");
-pub(super) const SAVE_MEMBER_TEMPLATE: Statement = asset!("save_member_template");
 pub(super) const SAVE_MEMO: Statement = asset!("save_memo");
 pub(super) static SETTLE_NOTICE: LazyLock<Statement> = LazyLock::new(|| {
     Template::asset(include_str!("queries/settle_notice.sql"))
@@ -103,6 +111,7 @@ pub(super) static SYNC_WEEKLY_POSTS: LazyLock<Statement> =
     filled!("sync_weekly_posts", "post_window", POST_WINDOW);
 pub(super) const UNREVIEWED_CANDIDATES: Statement = asset!("unreviewed_candidates");
 pub(super) const UPDATE_WEEK: Statement = asset!("update_week");
+pub(super) const UPSERT_COLLECTED_POSTER: Statement = asset!("upsert_collected_poster");
 pub(super) const WEEK_COVERAGE: Statement = asset!("week_coverage");
 pub(super) const WEEK_TERMS: Statement = asset!("week_terms");
 pub(super) const WEEKLY_SOURCES: Statement = asset!("weekly_sources");
@@ -136,6 +145,12 @@ pub(super) static NOTICE_ROWS: LazyLock<Statement> =
     LazyLock::new(|| card_rows(&Template::asset(NOTICE_POSTER)));
 pub(super) static PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new(|| {
     published(include_str!("queries/published_schedules.sql")).fill(
+        "/* fragment:schedule_columns */",
+        &Template::asset(SCHEDULE_COLUMNS),
+    )
+});
+pub(super) static OTHER_PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new(|| {
+    Template::asset(include_str!("queries/other_published_schedules.sql")).fill(
         "/* fragment:schedule_columns */",
         &Template::asset(SCHEDULE_COLUMNS),
     )

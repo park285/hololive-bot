@@ -1,5 +1,6 @@
 mod cache;
 mod calendar;
+mod executor;
 mod keys;
 mod metrics;
 mod photos;

@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::schedulecard::Template;
 use hololive_shared::member::{self, Member, Roster};
 use hololive_shared::template::Format;
 use tempfile::tempdir;
@@ -31,7 +30,7 @@ use crate::bot::orchestration::transport::{
 };
 use crate::bot::render::{ScheduleError, ScheduleRequest};
 use crate::scheduleposter::{
-    self, Card, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
+    self, CardRequest, Notice, NoticeKind, NoticeStatus, PublishedSchedule, Row, RowStatus,
     Settlement, Week,
 };
 
@@ -112,7 +111,7 @@ type SettledLog = Mutex<Vec<(i64, NoticeStatus, i32)>>;
 struct FixedNoticeRepo {
     queue: Mutex<VecDeque<Notice>>,
     settled: SettledLog,
-    card: Card,
+    card: PublishedSchedule,
 }
 
 impl ScheduleNoticeRepo for Arc<FixedNoticeRepo> {
@@ -123,7 +122,7 @@ impl ScheduleNoticeRepo for Arc<FixedNoticeRepo> {
     ) -> impl Future<Output = Result<Option<scheduleposter::NoticeCard>, scheduleposter::Error>> + Send
     {
         future::ready(Ok(Some(scheduleposter::NoticeCard {
-            card: self.card.clone(),
+            schedule: self.card.clone(),
             changed_posts: vec![77],
             revisions: serde_json::json!({}),
         })))
@@ -195,17 +194,17 @@ impl ScheduleCardRenderer for DeterministicCard {
     fn render_schedule(
         &self,
         request: ScheduleRequest<'_>,
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
-        future::ready(Ok(vec![Bytes::from(
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
+        future::ready(Ok(Bytes::from(
             format!("card-seed:{}", request.variant_seed.unwrap_or(0)).into_bytes(),
-        )]))
+        )))
     }
 
     fn render_changes(
         &self,
         request: ScheduleRequest<'_>,
         _post_ids: &[i64],
-    ) -> impl Future<Output = Result<Vec<Bytes>, ScheduleError>> + Send {
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         self.render_schedule(request)
     }
 }
@@ -236,7 +235,7 @@ fn notice_with_id(id: i64) -> Notice {
     }
 }
 
-fn fixture_member_and_card() -> (Member, Card) {
+fn fixture_member_and_card() -> (Member, PublishedSchedule) {
     let now = datetime!(2026 - 11 - 14 12:00:00 UTC);
     let member = Member {
         id: 7,
@@ -247,18 +246,16 @@ fn fixture_member_and_card() -> (Member, Card) {
     let mut row = Row::new(date!(2026 - 11 - 09), RowStatus::Planned, "stream");
     row.ordinal = 1;
     row.start = "21:00".to_owned();
-    let card = Card {
-        schedule: PublishedSchedule {
-            poster_id: 9,
-            week: Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week"),
-            extracted_at: now,
-            posted_at: now,
-            rows_day_shift: 0,
-            rows_pending: false,
-            rows: vec![row],
-            changes: Vec::new(),
-        },
-        template: Template::Classic,
+    let card = PublishedSchedule {
+        poster_id: 9,
+        week: Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week"),
+        extracted_at: now,
+        posted_at: now,
+        rows_day_shift: 0,
+        rows_pending: false,
+        provisional: false,
+        rows: vec![row],
+        changes: Vec::new(),
     };
     (member, card)
 }
@@ -381,7 +378,7 @@ async fn a_legacy_headline_without_a_card_recovers_ordinals_zero_and_one() {
     let headline = crate::bot::handlers::schedule_poster_notice::schedule_notice_headline(
         &notice,
         crate::bot::matcher::display_name(&member),
-        &card.schedule,
+        &card,
     );
     let sink = NoticeReplySink::new(Arc::new(OutboxTransport::new(
         Arc::clone(&writer),

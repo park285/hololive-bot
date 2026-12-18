@@ -5,16 +5,17 @@ use std::time::{Duration, Instant};
 use hololive_shared::postgres::{self, Lease, Pool, Tx, TxOptions};
 
 mod apply;
+mod collected;
 mod image;
 mod notices;
 mod official;
+mod participants;
 mod pg;
 mod polish;
 mod posts;
 mod review;
 mod rows;
 mod sql;
-mod templates;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -25,15 +26,22 @@ pub use apply::{
     validate_changes, watch_url,
 };
 pub(crate) use apply::{WEEKLY_POST_HEAD, WEEKLY_POST_MIN, jst, weekly_source_url};
+#[cfg(test)]
+pub(crate) use collected::{COLLECTED_POST_URL, CollectedExpected, collected_poster_id};
+pub(crate) use collected::{
+    CollectedPosterSnapshot, CollectedRawStream, CollectedSaveOutcome, CollectedSaveRequest,
+    CollectedWeekState, StreamStatus, start_gap_between,
+};
 pub use image::sniff_image;
+pub(crate) use participants::Participants;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};
 pub(crate) use posts::{PostSources, WeeklyPost};
 pub use rows::{MAX_ROWS, validate_rows};
 pub use types::{
-    AutoConfirm, Candidate, Card, CardRequest, Change, ChangeKind, ChangeTarget, CommunityScan,
-    Image, ImageType, Korean, ManualUpload, MatchResult, Matched, Memo, Notice, NoticeCard,
-    NoticeKind, NoticeStatus, OfficialStream, PendingRows, Post, PostAnswer, PostDecision,
-    PostKind, PostStatus, Poster, PosterPost, PosterSchedule, PublishedSchedule, ReviewCandidate,
+    AutoConfirm, Candidate, CardRequest, Change, ChangeKind, ChangeTarget, CommunityScan, Image,
+    ImageType, Korean, ManualUpload, MatchResult, Matched, Memo, Notice, NoticeCard, NoticeKind,
+    NoticeStatus, OfficialStream, PendingRows, Post, PostAnswer, PostDecision, PostKind,
+    PostStatus, Poster, PosterPost, PosterSchedule, PublishedSchedule, ReviewCandidate,
     ReviewRequestReason, ReviewStatus, Reviewer, Row, RowStatus, RowsStatus, Settlement, Slot,
     SlotEdit, SlotKey, Step, Summary, Term, ThumbnailCandidate, Week,
 };

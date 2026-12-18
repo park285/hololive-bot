@@ -1,18 +1,39 @@
 use super::ring_grad;
 use super::{CYAN, P, Style, WHITE, YELLOW, antenna_pin, table};
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{hex, rgba};
-use crate::draw::geom::{Rect, Shape, circle, dash, deg, outline, pt, rect};
+use crate::draw::geom::{Rect, Shape, circle, dash, deg, pt, rect};
 use crate::draw::text::{Face, left, tracked};
 use crate::schedulecard::layout::{Pill, pill};
-use crate::schedulecard::orbit::stars;
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_rocket, draw_saturn, pose};
 use crate::schedulecard::sopia::sky;
+use crate::schedulecard::theme::Background;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+fn stars(c: &mut Canvas<'_>) {
+    let mut seed: u32 = 47;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from(seed >> 8) / f64::from(1u32 << 24)
+    };
+    let (mut dim, mut bright) = (Shape::default(), Shape::default());
+    for _ in 0..288 {
+        let x = next() * c.w;
+        let y = next() * c.h;
+        let r = 0.65 + next() * 1.15;
+        let star = circle(x, y, r);
+        if !(262.0..=1159.0).contains(&x) || y < 226.0 {
+            bright.add(star);
+        } else {
+            dim.add(star);
+        }
+    }
+    c.fill(&dim, hex(0x453A66));
+    c.fill(&bright, hex(0x655984));
+}
+
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    backdrop_b(c);
     let vb = Rect::new(30.0, 30.0, w - 60.0, 290.0);
     let tb = Rect::new(
         30.0,
@@ -20,7 +41,10 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
         w - 60.0,
         h - 28.0 - vb.bottom() - 20.0,
     );
-    header_frame_b(c, vb);
+    bg.paint(c, |c| {
+        backdrop_b(c);
+        header_frame_b(c, vb);
+    });
     let r = vb.h / 2.0 - 34.0;
     let pcx = vb.right() - 44.0 - r;
     avatar_b(c, v, vb, (pcx, r));
@@ -118,7 +142,7 @@ fn glows(c: &mut Canvas<'_>, w: f64, h: f64) {
 }
 
 fn header_frame_b(c: &mut Canvas<'_>, vb: Rect) {
-    c.shadow(&vb.rrect(40.0), drop(0.0, 8.0, 18.0, rgba(0x07081C, 0.55)));
+    c.shadow(&vb.rrect(40.0), (0.0, 8.0), rgba(0x07081C, 0.55));
     c.fill(&vb.rrect(40.0), CYAN);
     c.fill(&vb.inset(3.0).rrect(37.0), hex(0x161945));
     sky(c, vb.inset(7.0));
@@ -192,8 +216,8 @@ fn title_b(c: &mut Canvas<'_>, v: &View<'_>, vb: Rect, pr: (f64, f64)) {
         c.f.fit_size(tracked(88.0, Face::Round, 1.0), &v.name, (nw, 34.0));
     let shown = c.f.clamp(name_t, &v.name, nw);
     let ns = c.text_shape(left(name_t, &shown, nx, vb.cy() + 6.0 + c.f.mid(name_t)));
-    c.fill(&outline(&ns, 13.0, false), hex(0x121333));
-    c.fill(&outline(&ns, 7.0, false), CYAN);
+    c.stamp(&c.text_outline(&ns, 13.0), (0.0, 0.0), hex(0x121333));
+    c.stamp(&c.text_outline(&ns, 7.0), (0.0, 0.0), CYAN);
     c.fill(&ns, YELLOW);
     let per = Pill {
         x: nx,

@@ -23,33 +23,27 @@ mod prism_grid;
 mod prism_index;
 
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use jpeg_encoder::EncodingError;
+use png::EncodingError;
 use thiserror::Error;
 use time::Month;
 
 use crate::Photo;
 use crate::draw::canvas::Canvas;
-use crate::draw::encode_jpeg;
-use crate::draw::image::Image;
+use crate::draw::encode_png;
+use crate::draw::image::{Backdrop, Image};
 use crate::draw::text::{Fallback, FontSet, Fonts};
 
+pub use crate::draw::MAX_CONCURRENT_RENDERS;
 pub use crate::draw::text::FontError;
 
 #[cfg(test)]
 mod tests;
 
-pub const OUTPUT_WIDTH: usize = 1080;
-pub const OUTPUT_HEIGHT: usize = 1440;
-pub const JPEG_QUALITY: u8 = 85;
-pub const MAX_CONCURRENT_RENDERS: usize = 1;
+pub use crate::{OUTPUT_HEIGHT, OUTPUT_WIDTH};
 pub const DEFAULT_EMPTY_TEXT: &str = "등록된 기념일이 없습니다.";
 pub const DEFAULT_UNKNOWN_NAME: &str = "알 수 없음";
-
-const SUPERSAMPLE: f64 = 2.0;
-const JPEG_SIZE: (u16, u16) = (1080, 1440);
-const JPEG_CAPACITY: usize = 128 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Theme {
@@ -218,35 +212,37 @@ pub fn split_pages(entries: Vec<Entry>) -> Vec<PageEntries> {
 
 #[derive(Debug, Error)]
 pub enum RenderError {
-    #[error("encode calendar jpeg")]
+    #[error("encode calendar png")]
     Encode(#[from] EncodingError),
 }
 
 pub struct Renderer {
     fonts: FontSet,
+    skies: [OnceLock<Backdrop>; 2],
 }
 
 impl Renderer {
     pub fn new() -> Result<Self, FontError> {
         Ok(Self {
             fonts: FontSet::load()?,
+            skies: [const { OnceLock::new() }; 2],
         })
     }
 
     pub fn render(&self, page: &Page) -> Result<Vec<u8>, RenderError> {
         let img = self.paint(page);
-        encode_jpeg(&img.pix, JPEG_SIZE, JPEG_QUALITY, JPEG_CAPACITY).map_err(RenderError::Encode)
+        encode_png(&img).map_err(RenderError::Encode)
     }
 
     fn paint(&self, page: &Page) -> Image {
         let fonts = Fonts::new(&self.fonts, Fallback::Calendar);
         let spec = model::Spec::new(page);
-        let mut c = Canvas::new(OUTPUT_WIDTH, OUTPUT_HEIGHT, SUPERSAMPLE, &fonts);
+        let mut c = Canvas::card(&fonts);
         if page.theme == Theme::PrismDaylight {
-            prism::paint(&mut c, &spec);
+            prism::paint(&mut c, &spec, &self.skies[usize::from(spec.is_bday)]);
         } else {
             poster::paint(&mut c, &spec, page.theme);
         }
-        c.downscale(OUTPUT_WIDTH, OUTPUT_HEIGHT)
+        c.img
     }
 }

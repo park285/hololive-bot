@@ -14,8 +14,6 @@ use crate::bot::formatter;
 use crate::bot::messaging::ErrorKey;
 use crate::bot::render::calendar::CalendarMonth;
 
-const CALENDAR_CARD_CONTENT_TYPE: &str = "image/jpeg";
-
 pub struct CalendarHandler<F, C> {
     finder: F,
     renderer: C,
@@ -94,7 +92,7 @@ impl<F: CelebrationFinder, C: CalendarImageRenderer> CalendarHandler<F, C> {
             }
         };
         let options = ImageOptions {
-            content_type: (pages.len() == 1).then_some(CALENDAR_CARD_CONTENT_TYPE),
+            content_type: (pages.len() == 1).then_some(hololive_render::CARD_CONTENT_TYPE),
             reply_identity: None,
         };
         if let Err(error) = ctx.send_images(&pages, options).await {

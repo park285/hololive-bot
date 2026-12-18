@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use hololive_render::schedulecard::Template;
 use hololive_shared::member::Member;
 use hololive_shared::privacylog;
 
@@ -34,7 +33,6 @@ pub struct SchedulePosterNotifier<N, M, C, R, S> {
 
 struct LoadedNotice {
     schedule: PublishedSchedule,
-    template: Template,
     changed_posts: Vec<i64>,
     revisions: serde_json::Value,
 }
@@ -108,7 +106,7 @@ where
         let Some(member) = self.lookup.member_by_channel_id(&notice.channel_id).await? else {
             return self.skip(notice, "member_not_found").await;
         };
-        let NoticeLoad::Ready(loaded) = self.load(notice, &member).await? else {
+        let NoticeLoad::Ready(loaded) = self.load(notice).await? else {
             return Ok(());
         };
         let rooms = self.rooms.live_rooms(&notice.channel_id).await?;
@@ -144,9 +142,8 @@ where
         Ok(())
     }
 
-    async fn load(&self, notice: &Notice, member: &Member) -> Result<NoticeLoad, HandlerError> {
+    async fn load(&self, notice: &Notice) -> Result<NoticeLoad, HandlerError> {
         let request = CardRequest {
-            member_id: member.id,
             channel_id: notice.channel_id.clone(),
             on: jst_day(notice.created_at),
         };
@@ -167,10 +164,8 @@ where
                 loaded.changed_posts
             }
         };
-        let card = loaded.card;
         Ok(NoticeLoad::Ready(LoadedNotice {
-            schedule: card.schedule,
-            template: card.template,
+            schedule: loaded.schedule,
             changed_posts,
             revisions: loaded.revisions,
         }))
@@ -187,8 +182,7 @@ where
             RenderTarget {
                 member: delivery.member,
                 schedule: &delivery.loaded.schedule,
-                template: delivery.loaded.template,
-                changed_posts: &delivery.loaded.changed_posts,
+                notice_posts: Some(&delivery.loaded.changed_posts),
                 variant_seed: u64::try_from(delivery.notice.id).ok(),
             },
             deadline,

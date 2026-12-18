@@ -32,8 +32,6 @@ const MAX_ROWS_TEMPERATURE: f32 = 2.0;
 const MIN_CHANGE_POLL_SECONDS: i64 = 300;
 const MAX_CHANGE_POLL_SECONDS: i64 = 86400;
 const DEFAULT_SCHEDULE_INFO_MIN: f64 = 0.7;
-const MIN_SCHEDULE_INFO_MIN: f64 = 0.01;
-const MAX_SCHEDULE_INFO_MIN: f64 = 0.99;
 
 fn pattern(expression: &str) -> Regex {
     Regex::new(expression).expect("config pattern compiles")
@@ -309,10 +307,10 @@ impl RawRows {
         let translate = self.translate.validate("translate")?;
         let matching = self.matching.validate("match")?;
         let minimum = self.decide.schedule_info_min;
-        if !(MIN_SCHEDULE_INFO_MIN..=MAX_SCHEDULE_INFO_MIN).contains(&minimum) {
-            return Err(invalid(format!(
-                "schedule poster rows.decide.schedule_info_min must be {MIN_SCHEDULE_INFO_MIN:.2}-{MAX_SCHEDULE_INFO_MIN:.2}"
-            )));
+        if !minimum.is_finite() || minimum <= 0.0 || minimum >= 1.0 {
+            return Err(invalid(
+                "schedule poster rows.decide.schedule_info_min must be between 0 and 1 (exclusive)",
+            ));
         }
         Ok(RowsConfig {
             extract,

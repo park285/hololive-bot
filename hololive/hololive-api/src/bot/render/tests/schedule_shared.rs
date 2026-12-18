@@ -3,30 +3,24 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render::schedulecard::Template;
 use hololive_shared::member::Member;
 
 use super::schedule::{classic, highlighted, highlighted_titles, req};
 use super::support::{
-    FakeSchedule, Hold, PhotoServer, Reply, Rig, always, card_schedule, extracted_page, photos,
-    png_page, schedule_member, unique_poster,
+    FakeSchedule, Hold, PhotoServer, Reply, Rig, always, card_schedule, extracted_page,
+    kyoko_member, photos, png_page, schedule_member, unique_poster,
 };
+use crate::bot::render::ScheduleRequest;
 use crate::bot::render::metrics::{CacheName, Lookup, Path, Tier};
-use crate::bot::render::schedule::{Design, FORMAT, ScheduleKey};
+use crate::bot::render::schedule::ScheduleKey;
 use crate::scheduleposter::PublishedSchedule;
 
 pub(super) async fn stored(
     rig: &Rig,
     member: &Member,
     schedule: &PublishedSchedule,
-    template: Template,
 ) -> Option<Vec<u8>> {
-    let design = Design {
-        format: FORMAT,
-        template,
-        variant: "",
-    };
-    let (key, _) = ScheduleKey::new(member, schedule, &design).shared();
+    let (key, _) = ScheduleKey::new(member, schedule, "").shared();
     rig.store
         .as_ref()
         .expect("store")
@@ -76,11 +70,7 @@ async fn a_card_drawn_without_its_photo_is_not_shared() {
             .expect("render");
     }
     assert_eq!(fake.calls(), 2);
-    assert!(
-        stored(&rig, &member, &schedule, Template::Classic)
-            .await
-            .is_none()
-    );
+    assert!(stored(&rig, &member, &schedule).await.is_none());
 }
 
 #[tokio::test]
@@ -157,7 +147,7 @@ async fn highlighted_cards_stay_out_of_both_caches() {
     assert_eq!(highlighted_titles(&fake.cards()[0]), Vec::<String>::new());
     for i in 0..2 {
         renderer
-            .render_changes(req(&member, &schedule, Template::Classic), &[102])
+            .render_changes(req(&member, &schedule), &[102])
             .await
             .expect("change");
         assert_eq!(fake.calls(), 2 + i);
@@ -172,15 +162,8 @@ async fn highlighted_cards_stay_out_of_both_caches() {
 }
 
 async fn assert_holds(rig: &Rig, member: &Member, schedule: &PublishedSchedule) {
-    let record = stored(rig, member, schedule, Template::Orbit)
-        .await
-        .expect("stored");
-    let design = Design {
-        format: FORMAT,
-        template: Template::Orbit,
-        variant: "",
-    };
-    let (_, hash) = ScheduleKey::new(member, schedule, &design).shared();
+    let record = stored(rig, member, schedule).await.expect("stored");
+    let (_, hash) = ScheduleKey::new(member, schedule, "").shared();
     assert_eq!(record[..32], hash);
 }
 
@@ -189,12 +172,12 @@ async fn a_generation_bump_keeps_a_late_render_out_of_both_caches() {
     let hold = Hold::new("/v1");
     let server = PhotoServer::start_with(always(Reply::Png), Some(hold.clone())).await;
     let rig = Rig::shared(server.photos()).await;
-    let fake = FakeSchedule::new(|_, card, _| {
-        Ok(vec![png_page(if card.extracted_at.hour() == 10 {
+    let fake = FakeSchedule::new(|_, card| {
+        Ok(png_page(if card.extracted_at.hour() == 10 {
             "1"
         } else {
             "2"
-        })])
+        }))
     });
     let renderer = rig.schedule(fake.clone(), 16);
     let old_at = time::macros::datetime!(2026-12-01 10:00 UTC);
@@ -212,47 +195,30 @@ async fn a_generation_bump_keeps_a_late_render_out_of_both_caches() {
     };
     let old = {
         let (renderer, m1, v1) = (renderer.clone(), m1.clone(), v1.clone());
-        tokio::spawn(async move { renderer.render(req(&m1, &v1, Template::Orbit)).await })
+        tokio::spawn(async move { renderer.render(req(&m1, &v1)).await })
     };
     server.traffic.wait_for(1).await;
     renderer.advance_channel_generation(&m1.channel_id);
-    let fresh = renderer
-        .render(req(&m2, &v2, Template::Orbit))
-        .await
-        .expect("v2");
-    assert_eq!(fresh, [Bytes::from(png_page("2"))]);
+    let fresh = renderer.render(req(&m2, &v2)).await.expect("v2");
+    assert_eq!(fresh, Bytes::from(png_page("2")));
     hold.release();
     let late = old.await.expect("join").expect("v1");
-    assert_eq!(late, [Bytes::from(png_page("1"))]);
+    assert_eq!(late, Bytes::from(png_page("1")));
     assert_holds(&rig, &m2, &v2).await;
     assert_eq!(rig.metrics.stale_skips(CacheName::Schedule), 1);
-    renderer
-        .render(req(&m1, &v1, Template::Orbit))
-        .await
-        .expect("v1 again");
+    renderer.render(req(&m1, &v1)).await.expect("v1 again");
     assert_eq!(fake.calls(), 3);
 }
 
 #[tokio::test]
 async fn prewarm_restores_a_shared_card_that_memory_still_holds() {
     let rig = Rig::shared(photos()).await;
-    let fake = FakeSchedule::new(|_, _, _| Ok(vec![png_page("M")]));
+    let fake = FakeSchedule::new(|_, _| Ok(png_page("M")));
     let renderer = rig.schedule(fake.clone(), 16);
     let member = schedule_member();
     let schedule = card_schedule(unique_poster());
-    assert_eq!(
-        renderer
-            .prewarm(&member, &schedule, Template::Orbit)
-            .await
-            .expect("cold"),
-        1
-    );
-    let design = Design {
-        format: FORMAT,
-        template: Template::Orbit,
-        variant: "",
-    };
-    let (key, _) = ScheduleKey::new(&member, &schedule, &design).shared();
+    assert_eq!(renderer.prewarm(&member, &schedule).await.expect("cold"), 1);
+    let (key, _) = ScheduleKey::new(&member, &schedule, "").shared();
     renderer.advance_channel_generation(&member.channel_id);
     rig.store
         .as_ref()
@@ -260,50 +226,52 @@ async fn prewarm_restores_a_shared_card_that_memory_still_holds() {
         .delete(&[key])
         .await
         .expect("lose shared card");
-    assert_eq!(
-        renderer
-            .prewarm(&member, &schedule, Template::Orbit)
-            .await
-            .expect("warm"),
-        0
-    );
-    assert!(
-        stored(&rig, &member, &schedule, Template::Orbit)
-            .await
-            .is_some()
-    );
+    assert_eq!(renderer.prewarm(&member, &schedule).await.expect("warm"), 0);
+    assert!(stored(&rig, &member, &schedule).await.is_some());
     assert_eq!(fake.calls(), 1);
+}
+
+#[tokio::test]
+async fn prewarm_checks_cards_beyond_the_memory_budget_without_reloading_them() {
+    let rig = Rig::shared(photos()).await;
+    let fake = FakeSchedule::new(|_, _| Ok(png_page("M")));
+    let renderer = rig.schedule(fake.clone(), 1);
+    let second = Member {
+        channel_id: "UCsecondWithoutPosterVariants".to_owned(),
+        ..schedule_member()
+    };
+    let cards = [
+        (schedule_member(), card_schedule(unique_poster())),
+        (second, card_schedule(unique_poster())),
+    ];
+    for (member, schedule) in &cards {
+        assert_eq!(renderer.prewarm(member, schedule).await.expect("cold"), 1);
+    }
+    let evictions = renderer.cache_stats().evictions_count;
+    for (member, schedule) in &cards {
+        assert_eq!(renderer.prewarm(member, schedule).await.expect("warm"), 0);
+    }
+    assert_eq!(renderer.cache_stats().evictions_count, evictions);
+    assert_eq!(fake.calls(), 2);
 }
 
 #[tokio::test]
 async fn lookups_are_counted_per_path_and_tier() {
     let rig = Rig::shared(photos()).await;
-    let renderer = rig.schedule(FakeSchedule::new(|_, _, _| Ok(vec![png_page("M")])), 16);
+    let renderer = rig.schedule(FakeSchedule::new(|_, _| Ok(png_page("M"))), 16);
     let member = schedule_member();
     let (warm, cold) = (
         card_schedule(unique_poster()),
         card_schedule(unique_poster()),
     );
-    assert_eq!(
-        renderer
-            .prewarm(&member, &warm, Template::Orbit)
-            .await
-            .expect("cold"),
-        1
-    );
-    assert_eq!(
-        renderer
-            .prewarm(&member, &warm, Template::Orbit)
-            .await
-            .expect("warm"),
-        0
-    );
+    assert_eq!(renderer.prewarm(&member, &warm).await.expect("cold"), 1);
+    assert_eq!(renderer.prewarm(&member, &warm).await.expect("warm"), 0);
     renderer
-        .render(req(&member, &warm, Template::Orbit))
+        .render(req(&member, &warm))
         .await
         .expect("warm render");
     renderer
-        .render(req(&member, &cold, Template::Orbit))
+        .render(req(&member, &cold))
         .await
         .expect("cold render");
     let count = |tier, path, result| {
@@ -316,4 +284,66 @@ async fn lookups_are_counted_per_path_and_tier() {
     assert_eq!(count(Tier::Memory, Path::Request, Lookup::Hit), 1);
     assert_eq!(count(Tier::Memory, Path::Request, Lookup::Miss), 1);
     assert_eq!(count(Tier::Shared, Path::Request, Lookup::Miss), 1);
+}
+
+fn sample_provisional_schedule(poster_id: i64) -> PublishedSchedule {
+    let mut schedule = card_schedule(poster_id);
+    schedule.provisional = true;
+    schedule
+}
+
+#[tokio::test]
+async fn provisional_cards_share_unified_cache_prewarm_and_rotate_koyori_variants() {
+    let koyori_channel = "UC6eWCld0KwmyHFbAqK3V-Rw";
+    let expected = hololive_render::schedulecard::variants(koyori_channel);
+    assert_eq!(expected.len(), 6);
+    let rig = Rig::shared(photos()).await;
+    let fake = FakeSchedule::new(|_, card| {
+        assert!(card.provisional);
+        Ok(png_page(card.variant.as_deref().unwrap_or_default()))
+    });
+    let member = Member {
+        channel_id: koyori_channel.to_owned(),
+        name: "Hakui Koyori".to_owned(),
+        name_ko: "하쿠이 코요리".to_owned(),
+        ..kyoko_member()
+    };
+    let schedule = sample_provisional_schedule(unique_poster());
+    let renderer = rig.schedule(fake.clone(), 8);
+    assert_eq!(
+        renderer.prewarm(&member, &schedule).await.expect("prewarm"),
+        6
+    );
+    assert_eq!(fake.calls(), 6);
+
+    let cold = rig.schedule(fake.clone(), 8);
+    for (seed, &variant) in expected.iter().enumerate() {
+        let bytes = cold
+            .render(ScheduleRequest {
+                member: &member,
+                schedule: &schedule,
+                variant_seed: Some(seed as u64),
+            })
+            .await
+            .expect("koyori render");
+        assert_eq!(bytes, Bytes::from(png_page(variant)));
+        let (key, _) = ScheduleKey::new(&member, &schedule, variant).shared();
+        assert!(key.starts_with("bot:schedule:card:v12:"));
+        assert!(key.ends_with(&format!(":{variant}")));
+    }
+    assert_eq!(fake.calls(), 6);
+
+    let mut last = Bytes::new();
+    for _ in 0..6 {
+        let next = cold
+            .render(ScheduleRequest {
+                member: &member,
+                schedule: &schedule,
+                variant_seed: None,
+            })
+            .await
+            .expect("unseeded");
+        assert_ne!(next, last);
+        last = next;
+    }
 }

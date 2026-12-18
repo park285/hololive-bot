@@ -14,7 +14,7 @@ pub const POSTER_COL_W: f64 = 144.0;
 pub const POSTER_GRID_W: f64 = 1008.0;
 pub const POSTER_OBI_H: f64 = 7.0;
 
-const MAX_H: f64 = 1440.0;
+const MAX_H: f64 = crate::draw::canvas::Canvas::CARD_HEIGHT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonthGrid {

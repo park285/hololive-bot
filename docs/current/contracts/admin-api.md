@@ -94,7 +94,3 @@ console은 다음 생성에서 그 revision을 고정합니다.
 `POST /api/holo/members`의 `aliases.ko`·`aliases.ja`는 `POST /api/holo/members/{id}/aliases`와 같은 규칙으로 저장합니다. 연속 공백을 하나로 줄이고 앞뒤 공백을 지우며, 같은 언어의 중복은 한 번만 남깁니다. 정리한 별칭이 비었거나 100자를 넘으면 400입니다. 그래서 생성 때 넣은 별칭도 같은 문자열로 삭제할 수 있습니다.
 
 졸업·이름·채널·별칭 변경(`/api/holo/members/{id}/…`)은 멤버가 없으면(저장 범위를 넘는 id 포함) 404 `{"error":"member not found"}`입니다.
-
-## 멤버별 일정 카드 양식
-
-`GET /api/holo/members/{id}/schedule-card-template`는 `{"template":"classic"}` 또는 `{"template":"orbit"}`를 반환합니다. 같은 경로의 `PATCH`는 `expectedTemplate`과 `template`을 필수로 받아 현재값과 일치할 때만 저장합니다. 값이 잘못됐으면 400, 멤버가 없으면 404, 읽은 뒤 다른 관리자가 바꿨으면 409입니다. 카드 응답은 매번 해당 멤버의 저장값을 읽으며 조회 명령으로 수정할 수 없습니다.

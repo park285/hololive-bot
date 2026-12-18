@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::sync::OnceLock;
 
 use super::gfx::{rounded_tri, sparkle};
 use super::layout::{Board, GRID_CELL_GAP, GRID_CELL_W, GRID_PAD_X, MonthGrid, multi_days};
@@ -8,12 +9,12 @@ use super::{prism_grid, prism_index};
 use crate::draw::canvas::{Canvas, Linear, Tint, stop};
 use crate::draw::color::{Rgba, hex, mix, rgba};
 use crate::draw::geom::{Arc, Rect, Shape, deg, mv, place, pt, rect, xf};
-use crate::draw::image::Image;
+use crate::draw::image::{Backdrop, Image};
 use crate::draw::num::{float, int};
 use crate::draw::resample::approx_bilinear;
 use crate::draw::text::{Face, center, left, right, tracked, txt};
 
-pub const WIDTH: f64 = 1080.0;
+pub const WIDTH: f64 = Canvas::CARD_WIDTH;
 pub const DOW_KO: [&str; 7] = ["일", "월", "화", "수", "목", "금", "토"];
 
 pub struct Look {
@@ -210,7 +211,7 @@ pub struct Prism<'a, 'p> {
     pub by_day: &'a ByDay<'a, 'p>,
 }
 
-pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>) {
+pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, sky: &OnceLock<Backdrop>) {
     let by_day = group_by_day(&spec.entries);
     let th = look(spec.is_bday);
     let cal = MonthGrid::new(spec.year, spec.month);
@@ -221,7 +222,15 @@ pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>) {
         th: &th,
         by_day: &by_day,
     };
-    backdrop(c, &th);
+    let mut painted = false;
+    let cached = sky.get_or_init(|| {
+        backdrop(c, &th);
+        painted = true;
+        Backdrop::capture(&c.img)
+    });
+    if !painted {
+        cached.paint(&mut c.img);
+    }
     header(c, &px);
     weekdays(c, &px);
     let grid_bottom = prism_grid::month_grid(c, &px);
@@ -253,7 +262,7 @@ fn backdrop(c: &mut Canvas<'_>, th: &Look) {
         for x in 0..mw {
             let col = sky_pixel(th, float(x) / float(mw - 1), v);
             let o = sky.offset(int(x), int(y));
-            sky.pix[o..o + 4].copy_from_slice(&[col.r, col.g, col.b, col.a]);
+            sky.pixels[o..o + 4].copy_from_slice(&[col.r, col.g, col.b, col.a]);
         }
     }
     approx_bilinear(&mut c.img, &sky);
@@ -371,9 +380,9 @@ fn lockup(c: &mut Canvas<'_>, px: &Prism<'_, '_>, tx: f64, ink: &Ink) {
         center(pill_t, &count, pill_x + pill_w / 2.0, pill_cy),
         th.head_badge.fg,
     );
-    let raw = c.text_shape(left(tracked(42.0 * s, Face::XBold, -0.9), &title, tx, 0.0));
-    let (_, _, _, ty1) = raw.bounds();
-    c.fill(&xf(&raw, mv(0.0, ink.bottom - ty1)), th.ink);
+    let title_t = tracked(42.0 * s, Face::XBold, -0.9);
+    let (_, _, _, bottom) = c.text_shape(left(title_t, &title, tx, 0.0)).bounds();
+    c.text(left(title_t, &title, tx, ink.bottom - bottom), th.ink);
 }
 
 fn header(c: &mut Canvas<'_>, px: &Prism<'_, '_>) {

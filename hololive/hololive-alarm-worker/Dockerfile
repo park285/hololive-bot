@@ -48,7 +48,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     find hololive -type f -exec touch -- {} + && \
     . /usr/local/share/hololive/target.env && \
     cpu="${TARGET_CPU}" && \
-    if [ -z "${cpu}" ]; then case "${CARGO_BUILD_TARGET}" in x86_64-*) cpu=x86-64 ;; *) cpu=generic ;; esac; fi && \
+    if [ -z "${cpu}" ]; then case "${CARGO_BUILD_TARGET}" in x86_64-*) cpu=x86-64 ;; *) cpu=neoverse-n1 ;; esac; fi && \
     extra= && if [ "${REVISION}" = "unknown" ]; then extra=--allow-unknown-revision; fi && \
     sh scripts/build/build-hololive-alarm-worker.sh \
       --output-dir /dist \
@@ -92,7 +92,7 @@ COPY --from=xspaces-build --link --chown=1000:1000 /app/xspaces ./xspaces
 EXPOSE 30007/tcp 30007/udp 30097/tcp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD ["./bin/healthcheck", "https://127.0.0.1:30007/health"]
+    CMD ["./bin/healthcheck", "--container", "https://127.0.0.1:30007/health"]
 
 USER 1000:1000
 

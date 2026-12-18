@@ -1,4 +1,3 @@
-use hololive_render::schedulecard::Template;
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
 
@@ -194,7 +193,6 @@ pub enum AutoConfirm {
 pub enum ChangeTarget {
     All,
     Channel(String),
-    Member(i32),
 }
 
 impl ChangeTarget {
@@ -423,6 +421,7 @@ pub struct PublishedSchedule {
     pub posted_at: OffsetDateTime,
     pub rows_pending: bool,
     pub rows_day_shift: i32,
+    pub provisional: bool,
     pub rows: Vec<Row>,
     pub changes: Vec<Change>,
 }
@@ -571,20 +570,13 @@ pub struct CommunityScan {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardRequest {
-    pub member_id: i32,
     pub channel_id: String,
     pub on: Date,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Card {
-    pub schedule: PublishedSchedule,
-    pub template: Template,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoticeCard {
-    pub card: Card,
+    pub schedule: PublishedSchedule,
     pub revisions: serde_json::Value,
     pub changed_posts: Vec<i64>,
 }

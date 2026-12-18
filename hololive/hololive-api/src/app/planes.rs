@@ -290,8 +290,6 @@ pub fn dispatch_card_data_change(bot: &ProdBot, change: &CardDataChange) {
         bot.mark_member_profile_dirty(change.profile_member_id, &change.profile_channel_ids);
     } else if !change.schedule_channel_id.is_empty() {
         bot.mark_schedule_channel_dirty(&change.schedule_channel_id);
-    } else if change.schedule_member_id > 0 {
-        bot.mark_schedule_member_dirty(change.schedule_member_id);
     } else {
         bot.trigger_card_prerender();
     }

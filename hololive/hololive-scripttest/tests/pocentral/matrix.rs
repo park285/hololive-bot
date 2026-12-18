@@ -218,7 +218,8 @@ const MAINTENANCE_CASES: [&str; 72] = [
     "rollback_replaced",
 ];
 
-const STAGED_SCENARIOS: [&str; 27] = [
+const STAGED_SCENARIOS: [&str; 28] = [
+    SC_UNIT_NOT_STAGED,
     "success",
     "already_loaded",
     "error_log",

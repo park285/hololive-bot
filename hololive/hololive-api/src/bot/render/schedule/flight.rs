@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use cache::flight::{FlightError, FlightOptions, FlightOutcome, SingleFlight};
-use hololive_render::schedulecard::{self, Template};
+use hololive_render::schedulecard;
 use hololive_shared::member::Member;
 use hololive_shared::panicguard;
 use tokio::time::Instant;
 
-use super::{CardInput, Inner, ScheduleError, ScheduleKey, card, validate_album};
-use crate::bot::render::cache::Album;
+use super::{CardInput, Inner, ScheduleError, ScheduleKey, card};
+use crate::bot::render::draw::{Demand, Priority};
 use crate::bot::render::generation::Commit;
 use crate::bot::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
 use crate::bot::render::photos::{FETCH_BUDGET, Fetched};
@@ -17,7 +17,7 @@ use crate::scheduleposter::PublishedSchedule;
 
 #[derive(Clone, Debug)]
 pub(in crate::bot::render) struct Done {
-    pages: Album,
+    image: Bytes,
     rendered: bool,
     stored: bool,
 }
@@ -31,12 +31,12 @@ pub(in crate::bot::render) struct Job {
     pub(in crate::bot::render) schedule: PublishedSchedule,
     pub(in crate::bot::render) highlight: Vec<i64>,
     pub(in crate::bot::render) prefetched: Option<Arc<Fetched>>,
-    pub(in crate::bot::render) prewarm: bool,
+    pub(in crate::bot::render) priority: Priority,
 }
 
 impl Job {
     const fn path(&self) -> Path {
-        if self.prewarm {
+        if matches!(self.priority, Priority::Prewarm) {
             Path::Prewarm
         } else {
             Path::Request
@@ -69,22 +69,10 @@ fn draw_error(error: schedulecard::RenderError) -> ScheduleError {
 
 const fn flight_error(error: FlightError) -> ScheduleError {
     match error {
-        FlightError::TimedOut => ScheduleError::Budget,
+        FlightError::TimedOut => ScheduleError::Timeout,
         FlightError::Panicked => ScheduleError::Panicked,
         FlightError::Abandoned => ScheduleError::Abandoned,
     }
-}
-
-fn flight_options(template: Template, deadline: Option<Instant>) -> FlightOptions {
-    let options = FlightOptions::detach();
-    if template == Template::Orbit
-        && let Some(deadline) = deadline
-    {
-        let now = Instant::now();
-        let until = now + deadline.saturating_duration_since(now) * 3 / 4;
-        return options.with_deadline(until);
-    }
-    options
 }
 
 impl Inner {
@@ -96,24 +84,29 @@ impl Inner {
     pub(in crate::bot::render) async fn flight(
         self: &Arc<Self>,
         job: Job,
-        deadline: Option<Instant>,
-    ) -> Result<(Album, bool), ScheduleError> {
-        let (started, path, prewarm) = (Instant::now(), job.path(), job.prewarm);
+    ) -> Result<(Bytes, bool), ScheduleError> {
+        let (started, path, prewarm) = (
+            Instant::now(),
+            job.path(),
+            job.priority == Priority::Prewarm,
+        );
         let cached = if prewarm {
-            self.cache.has_quiet(&job.key).then(Vec::new)
+            self.cache.get_quiet(&job.key)
         } else {
             self.cache.get(&job.key, Path::Request)
         };
-        if let Some(pages) = cached {
+        if let Some(image) = cached {
             self.record(path, Outcome::Hit, started);
-            return Ok((pages, false));
+            return Ok((image, false));
         }
-        let options = flight_options(job.key.template, deadline);
         let text = job.key.text();
+        let demand = self.draw.demand(&text, job.priority);
         let inner = Arc::clone(self);
         let waited = self
             .flights
-            .run(text, options, move || async move { inner.run(&job).await })
+            .run(text, FlightOptions::detach(), move || async move {
+                inner.run(&job, &demand).await
+            })
             .await;
         match waited {
             Ok(FlightOutcome {
@@ -122,8 +115,7 @@ impl Inner {
             }) => {
                 let leader = !coalesced;
                 self.record(path, outcome(coalesced, done.rendered), started);
-                let pages = if prewarm { Vec::new() } else { done.pages };
-                Ok((pages, done.stored && leader))
+                Ok((done.image, done.stored && leader))
             }
             Ok(FlightOutcome {
                 value: Err(error), ..
@@ -138,26 +130,20 @@ impl Inner {
         }
     }
 
-    async fn run(&self, job: &Job) -> Result<Done, ScheduleError> {
-        let orbit = job.key.template == Template::Orbit;
-        let budget = if orbit {
-            super::DRAW_BUDGET
-        } else {
-            FETCH_BUDGET + super::DRAW_BUDGET
-        };
-        let work = panicguard::guard("schedule-card-render", self.render_and_store(job));
+    async fn run(&self, job: &Job, demand: &Demand) -> Result<Done, ScheduleError> {
+        let budget = FETCH_BUDGET + super::DRAW_BUDGET;
+        let work = panicguard::guard("schedule-card-render", self.render_and_store(job, demand));
         match tokio::time::timeout(budget, work).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(ScheduleError::Panicked),
-            Err(_) if orbit => Err(ScheduleError::Budget),
             Err(_) => Err(ScheduleError::Timeout),
         }
     }
 
-    async fn render_and_store(&self, job: &Job) -> Result<Done, ScheduleError> {
-        if let Some(pages) = self.cache.get_quiet(&job.key) {
+    async fn render_and_store(&self, job: &Job, demand: &Demand) -> Result<Done, ScheduleError> {
+        if let Some(image) = self.cache.get_quiet(&job.key) {
             return Ok(Done {
-                pages,
+                image,
                 rendered: false,
                 stored: false,
             });
@@ -170,114 +156,118 @@ impl Inner {
             path: job.path(),
         };
         if job.highlight.is_empty()
-            && !job.prewarm
-            && let Some(pages) = self.shared_pages(&job.key, &at).await
+            && job.priority != Priority::Prewarm
+            && let Some(image) = self.shared_image(&job.key, &at).await
         {
             return Ok(Done {
-                pages,
+                image,
                 rendered: false,
                 stored: false,
             });
         }
-        self.draw_and_store(job, start).await
+        self.draw_and_store(job, start, demand).await
     }
 
-    pub(in crate::bot::render) async fn shared_pages(
+    pub(in crate::bot::render) async fn shared_image(
         &self,
         key: &ScheduleKey,
         at: &At<'_>,
-    ) -> Option<Album> {
+    ) -> Option<Bytes> {
         if !self.shared.enabled() {
             return None;
         }
         let (shared_key, hash) = key.shared();
-        let pages = self
+        let image = self
             .shared
             .read(&shared_key)
             .await
             .and_then(|r| record::open(r, &hash));
-        let result = if pages.is_some() {
+        let result = if image.is_some() {
             Lookup::Hit
         } else {
             Lookup::Miss
         };
         self.metrics
             .lookup((CacheName::Schedule, Tier::Shared, at.path, result));
-        let pages = pages?;
+        let image = image?;
         if !self.generations.is_stale(at.channel, at.start) {
-            self.cache.put(key, &pages, at.start);
+            self.cache.put(key, &image, at.start);
         }
-        Some(pages)
+        Some(image)
     }
 
-    async fn draw_and_store(&self, job: &Job, start: u64) -> Result<Done, ScheduleError> {
+    async fn draw_and_store(
+        &self,
+        job: &Job,
+        start: u64,
+        demand: &Demand,
+    ) -> Result<Done, ScheduleError> {
         let member = &job.member;
         let fetched = match &job.prefetched {
             Some(fetched) => Arc::clone(fetched),
-            None => Arc::new(self.member_photo(member).await),
+            None => Arc::new(self.member_photo(member, demand).await),
         };
         let photo = fetched.photos.get(&member.photo).cloned();
-        let input = CardInput {
+        let mut card = card(&CardInput {
             member,
             schedule: &job.schedule,
             photo: photo.as_deref(),
             highlight: &job.highlight,
-        };
-        let mut card = card(&input);
+        });
         card.variant = Some(job.key.variant.clone()).filter(|v| !v.is_empty());
-        let template = job.key.template;
-        if template == Template::Orbit && card.items.len() > schedulecard::MAX_ITEMS {
-            return Err(ScheduleError::Budget);
-        }
-        let (draw, format) = (Arc::clone(&self.draw), self.format);
-        let pages: Album = self
-            .serial
-            .run("schedule-card-draw", move || {
-                draw.draw(&card, format, template)
-            })
+        let png = self
+            .draw
+            .run("schedule-card-draw", demand, move |draw| draw.draw(&card))
             .await
             .map_err(|offloaded| match offloaded {
                 panicguard::Offloaded::Panicked(_) => ScheduleError::Panicked,
                 panicguard::Offloaded::Cancelled => ScheduleError::Abandoned,
             })?
-            .map_err(draw_error)?
-            .into_iter()
-            .map(Bytes::from)
-            .collect();
-        validate_album(&pages)?;
+            .map_err(draw_error)?;
+        if !record::is_card_image(&png) {
+            return Err(ScheduleError::MissingPage);
+        }
+        let image = Bytes::from(png.into_boxed_slice());
         let photo_missing = !member.photo.is_empty() && photo.is_none();
         if !job.highlight.is_empty() || !fetched.policy.memory || photo_missing {
             return Ok(Done {
-                pages,
+                image,
                 rendered: true,
                 stored: false,
             });
         }
-        let stored = self.store(job, &pages, start).await;
+        let stored = self.store(job, &image, start).await;
         Ok(Done {
-            pages,
+            image,
             rendered: true,
             stored,
         })
     }
 
-    pub(in crate::bot::render) async fn member_photo(&self, member: &Member) -> Fetched {
+    pub(in crate::bot::render) async fn member_photo(
+        &self,
+        member: &Member,
+        demand: &Demand,
+    ) -> Fetched {
         let urls: Vec<String> = std::iter::once(&member.photo)
             .filter(|p| !p.is_empty())
             .cloned()
             .collect();
-        self.photos.fetch(&urls, false).await
+        self.photos
+            .on(&self.draw.executor, demand, &self.metrics)
+            .fetch(&urls, false)
+            .await
     }
 
-    async fn store(&self, job: &Job, pages: &[Bytes], start: u64) -> bool {
-        if record::encoded_size(pages).is_none() {
+    async fn store(&self, job: &Job, image: &Bytes, start: u64) -> bool {
+        if record::encoded_size(image).is_none() {
             return false;
         }
         let (shared_key, hash) = job.key.shared();
         let encoded = self
             .shared
             .enabled()
-            .then(|| record::encode(&hash, pages))
+            .then(|| record::encode(&hash, image))
             .flatten();
         let commit = Commit {
             scope: &job.member.channel_id,
@@ -288,7 +278,7 @@ impl Inner {
         let committed = self
             .generations
             .commit(commit, || async {
-                self.cache.put(&job.key, pages, start);
+                self.cache.put(&job.key, image, start);
                 if let Some(encoded) = &encoded {
                     self.shared.write(&shared_key, encoded).await;
                 }

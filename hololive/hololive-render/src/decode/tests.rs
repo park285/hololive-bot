@@ -1,5 +1,6 @@
-use image_webp::WebPEncoder;
-use jpeg_encoder::{ColorType, Encoder};
+mod fixtures;
+
+use fixtures::{jpeg_bytes, opaque, png_bytes, sample, webp_bytes};
 
 use super::{DecodeError, Format, MAX_ENCODED_BYTES, Rgba8, decode};
 
@@ -22,60 +23,6 @@ fn formats_are_chosen_by_media_type() {
     ] {
         assert_eq!(Format::from_media_type(media), None, "{media}");
     }
-}
-
-fn sample(width: u32, height: u32) -> Vec<u8> {
-    (0..height)
-        .flat_map(|y| (0..width).map(move |x| (x, y)))
-        .flat_map(|(x, y)| {
-            let r = u8::try_from(x * 255 / width.max(2)).expect("red");
-            let g = u8::try_from(y * 255 / height.max(2)).expect("green");
-            [r, g, 128, u8::try_from(64 + (x + y) % 128).expect("alpha")]
-        })
-        .collect()
-}
-
-fn opaque(rgba: &[u8]) -> Vec<u8> {
-    rgba.as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| [p[0], p[1], p[2]])
-        .collect()
-}
-
-fn jpeg_bytes(width: u16, height: u16) -> Vec<u8> {
-    let rgb = opaque(&sample(u32::from(width), u32::from(height)));
-    let mut out = Vec::new();
-    Encoder::new(&mut out, 95)
-        .encode(&rgb, width, height, ColorType::Rgb)
-        .expect("encode jpeg");
-    out
-}
-
-fn png_bytes(width: u32, height: u32, data: Option<&[u8]>) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().expect("png header");
-    if let Some(data) = data {
-        writer.write_image_data(data).expect("png data");
-    }
-    drop(writer);
-    out
-}
-
-fn webp_bytes(width: u32, height: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    WebPEncoder::new(&mut out)
-        .encode(
-            &sample(width, height),
-            width,
-            height,
-            image_webp::ColorType::Rgba8,
-        )
-        .expect("encode webp");
-    out
 }
 
 fn expect_size(result: Result<Rgba8, DecodeError>, width: u16, height: u16) -> Rgba8 {
@@ -324,4 +271,14 @@ fn largest_accepted_png_decodes_within_the_crate_limit() {
     let img = decode(&out, Format::Png).expect("max-size png");
     assert_eq!((img.width, img.height), (4096, 2048));
     assert!(img.pixels.iter().all(|&v| v == 0x80));
+}
+
+#[test]
+fn rgba_decoder_keeps_storage_and_truncates_only_padding() {
+    let raw = vec![1, 2, 3, 4, 5, 6, 7, 8, 9];
+    let ptr = raw.as_ptr();
+    let photo = super::rgba((2, 1), raw, 4).expect("padded RGBA");
+    assert_eq!(ptr, photo.pixels.as_ptr());
+    assert_eq!(photo.pixels, [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(super::rgba((2, 1), vec![255; 7], 4).is_err());
 }

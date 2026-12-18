@@ -1,5 +1,6 @@
 mod changes;
 mod check;
+mod collected;
 mod config;
 mod dates;
 mod extracted;

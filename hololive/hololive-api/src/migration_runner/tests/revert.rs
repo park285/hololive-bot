@@ -4,6 +4,9 @@ use hololive_shared::postgres::{Querier, Statement};
 use super::support::{all_files, exec, migrate, truth};
 use crate::migration_runner::{Mode, Outcome};
 
+const REVERT_COLLECTED_SOURCE: &str = include_str!(
+    "../../../scripts/migrations/revert/022_epoch4_schedule_poster_collected_source.sql"
+);
 const REVERT_CARD_ROUTE: &str =
     include_str!("../../../scripts/migrations/revert/021_epoch4_alarm_kakao_card_route.sql");
 const REVERT_BACKUP_DROP: &str = include_str!(
@@ -15,13 +18,13 @@ const REVERT_TEMPLATES: &str = include_str!(
     "../../../scripts/migrations/revert/018_epoch4_notification_template_minijinja.sql"
 );
 const RELEASED_HEAD: &str =
-    "SELECT NOT EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^021_epoch4_')
-    AND NOT EXISTS (SELECT FROM public.schema_migration_checksums WHERE filename ~ '^021_epoch4_')
-    AND EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^020_epoch4_')
+    "SELECT NOT EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^022_epoch4_')
+    AND NOT EXISTS (SELECT FROM public.schema_migration_checksums WHERE filename ~ '^022_epoch4_')
+    AND EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^021_epoch4_')
     AND EXISTS (SELECT FROM pg_catalog.pg_constraint
-        WHERE conrelid = 'public.alarm_dispatch_send_units'::regclass
-          AND conname = 'chk_alarm_send_request_shape' AND convalidated
-          AND strpos(pg_get_constraintdef(oid), 'kakaocard') = 0)";
+        WHERE conrelid = 'public.schedule_posters'::regclass
+          AND conname = 'chk_schedule_posters_source' AND convalidated
+          AND strpos(pg_get_constraintdef(oid), 'collected') = 0)";
 const BODIES: Statement = Statement::asset(
     "SELECT template_key || '/' || format_variant || '/' || coalesce(channel_id, ''), body
      FROM notification_templates ORDER BY 1",
@@ -52,7 +55,7 @@ async fn reverting_the_suffix_restores_the_released_head_and_replays_it() {
     migrate(&db, &files, Mode::Migrate).await.expect("head");
     let migrated = bodies(&db).await;
 
-    exec(&db, REVERT_CARD_ROUTE).await;
+    exec(&db, REVERT_COLLECTED_SOURCE).await;
     assert!(truth(&db, RELEASED_HEAD).await);
     assert_eq!(bodies(&db).await, migrated);
 
@@ -77,10 +80,15 @@ async fn earlier_reverts_wait_for_the_later_suffix() {
         .await
         .expect("head");
     let migrated = bodies(&db).await;
-    for revert in [REVERT_BACKUP_DROP, REVERT_SETTLEMENT, REVERT_TEMPLATES] {
+    for revert in [
+        REVERT_CARD_ROUTE,
+        REVERT_BACKUP_DROP,
+        REVERT_SETTLEMENT,
+        REVERT_TEMPLATES,
+    ] {
         let error = refused(&db, revert).await;
         assert!(
-            error.contains("revert 021_epoch4_alarm_kakao_card_route.sql first"),
+            error.contains("revert 022_epoch4_schedule_poster_collected_source.sql first"),
             "{error}"
         );
     }
@@ -94,10 +102,38 @@ async fn templates_revert_refuses_once_the_go_originals_are_dropped() {
         .await
         .expect("head");
     let migrated = bodies(&db).await;
+    exec(&db, REVERT_COLLECTED_SOURCE).await;
     exec(&db, REVERT_CARD_ROUTE).await;
     exec(&db, REVERT_BACKUP_DROP).await;
     exec(&db, REVERT_SETTLEMENT).await;
     let error = refused(&db, REVERT_TEMPLATES).await;
     assert!(error.contains("has no backed up original"), "{error}");
     assert_eq!(bodies(&db).await, migrated);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn collected_source_revert_refuses_when_collected_posters_exist() {
+    let db = TestDatabase::blank().await;
+    migrate(&db, &all_files(), Mode::Migrate)
+        .await
+        .expect("head");
+    exec(
+        &db,
+        "INSERT INTO schedule_posters (
+             id, source, channel_id, x_user_id, post_url, image_url, posted_at, text_excerpt,
+             review_status, week_start, week_end, reviewed_at, reviewed_by, review_requested_at
+         ) VALUES (
+             555001, 'collected', 'UCROQtXcp2loQEmvpe5rhJzQ', '', '수집 일정', '', now(), '',
+             'confirmed', '2026-11-09', '2026-11-15', now(), 'auto', NULL
+         )",
+    )
+    .await;
+    let error = refused(&db, REVERT_COLLECTED_SOURCE).await;
+    assert!(
+        error.contains("still carry the collected source"),
+        "{error}"
+    );
+    exec(&db, "DELETE FROM schedule_posters WHERE id = 555001").await;
+    exec(&db, REVERT_COLLECTED_SOURCE).await;
+    assert!(truth(&db, RELEASED_HEAD).await);
 }

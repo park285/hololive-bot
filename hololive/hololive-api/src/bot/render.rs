@@ -13,8 +13,9 @@ mod variant;
 #[cfg(test)]
 mod tests;
 
-pub use cache::{Album, CacheStats};
+pub use cache::CacheStats;
 pub use calendar::{Calendar, CalendarConfig, CalendarError};
+pub(super) use draw::RenderExecutor;
 pub use draw::{CalendarDraw, ScheduleDraw};
 pub use metrics::Metrics;
 pub use photos::Photos;

@@ -16,9 +16,17 @@ mod tests;
 const REVIEW_BATCH: i64 = 20;
 const REJECT_BELOW: f64 = 0.5;
 pub(super) const CONFIRM_FROM: f64 = 0.8;
+const SINGLE_CHANNEL_FROM: f64 = 0.95;
+const YEAR_MISMATCH_FROM: f64 = 0.8;
 pub(super) const STAGE_DECISION: &str = "decision";
 pub(super) const STAGE_PERIOD: &str = "period";
 const CONFIRM_ACTION: &str = "confirm auto reviewed schedule poster";
+
+pub(super) const fn can_read_period(scores: Scores) -> bool {
+    scores.lowest() >= CONFIRM_FROM
+        && scores.one_streamer >= SINGLE_CHANNEL_FROM
+        && scores.year_mismatch < YEAR_MISMATCH_FROM
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
@@ -89,7 +97,7 @@ impl Shared {
     }
 
     async fn review_image(&self, judge: &Judge, item: &ReviewCandidate, image: &Image) -> Reviewed {
-        let (scores, spent) = judge.judge(image).await;
+        let (scores, spent) = judge.judge(image, posted_date(item.posted_at)).await;
         log_usage(item.id, STAGE_DECISION, &spent);
         match scores {
             Ok(scores) => self.review_scores(judge, item, (image, scores)).await,
@@ -123,7 +131,7 @@ impl Shared {
                 ("reject auto reviewed schedule poster", None),
             );
         }
-        if scores.lowest() < CONFIRM_FROM {
+        if !can_read_period(scores) {
             return self
                 .request_review(item, scores, (ReviewRequestReason::Uncertain, None))
                 .await;
@@ -243,6 +251,7 @@ impl Shared {
             is_schedule = scores.schedule,
             one_week = scores.one_week,
             one_streamer = scores.one_streamer,
+            year_mismatch = scores.year_mismatch,
             request_reason = reason.as_str(),
             reason = detail,
             "Schedule poster auto reviewed"
@@ -290,6 +299,7 @@ fn log_review(
         is_schedule = scores.schedule,
         one_week = scores.one_week,
         one_streamer = scores.one_streamer,
+        year_mismatch = scores.year_mismatch,
         week_start = week.map(|w| w.start().to_string()),
         week_end = week.map(|w| w.end().to_string()),
         reason,

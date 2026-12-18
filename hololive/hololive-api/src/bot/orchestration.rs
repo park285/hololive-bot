@@ -54,8 +54,8 @@ use crate::bot::matcher::Matcher;
 use crate::bot::messaging::{Adapter, ErrorKey};
 use crate::bot::official;
 use crate::bot::render::{
-    Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, Schedule,
-    ScheduleConfig, Sources,
+    Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, RenderExecutor,
+    Schedule, ScheduleConfig, Sources,
 };
 use crate::bot::thumbnails;
 use crate::netguard;
@@ -304,18 +304,25 @@ fn init_renderers(
     render_metrics: &Arc<RenderMetrics>,
 ) -> Result<(Calendar, Schedule), OrchestrationError> {
     let photos = Photos::avatar()?;
-    let calendar = Calendar::new(CalendarConfig {
-        store: Some(deps.cache.as_ref().clone()),
-        strings: Some(Arc::clone(&deps.message_strings)),
-        photos: photos.clone(),
-        metrics: Arc::clone(render_metrics),
-    })
+    let executor = RenderExecutor::for_host();
+    let calendar = Calendar::with_executor(
+        CalendarConfig {
+            store: Some(deps.cache.as_ref().clone()),
+            strings: Some(Arc::clone(&deps.message_strings)),
+            photos: photos.clone(),
+            metrics: Arc::clone(render_metrics),
+        },
+        executor.clone(),
+    )
     .map_err(OrchestrationError::CalendarRenderer)?;
-    let schedule = Schedule::new(ScheduleConfig {
-        store: Some(deps.cache.as_ref().clone()),
-        photos,
-        metrics: Arc::clone(render_metrics),
-    })
+    let schedule = Schedule::with_executor(
+        ScheduleConfig {
+            store: Some(deps.cache.as_ref().clone()),
+            photos,
+            metrics: Arc::clone(render_metrics),
+        },
+        executor,
+    )
     .map_err(OrchestrationError::ScheduleRenderer)?;
     Ok((calendar, schedule))
 }
@@ -541,10 +548,6 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
 
     pub fn mark_schedule_channel_dirty(&self, channel_id: &str) {
         self.prerenderer.mark_schedule_channel_dirty(channel_id);
-    }
-
-    pub fn mark_schedule_member_dirty(&self, member_id: i32) {
-        self.prerenderer.mark_schedule_member_dirty(member_id);
     }
 
     pub fn mark_member_profile_dirty(&self, member_id: i32, channel_ids: &[String]) {

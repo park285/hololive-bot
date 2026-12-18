@@ -153,16 +153,4 @@ impl Fixture {
             .expect("published rows")
             .expect("published schedule")
     }
-
-    pub async fn member_id(&self) -> i32 {
-        let lease = self.admin().acquire().await.expect("lease");
-        let row = lease
-            .query_one(
-                &Statement::asset("SELECT min(id) FROM members WHERE channel_id = $1"),
-                &[&SOPHIA],
-            )
-            .await
-            .expect("member");
-        row.get(0)
-    }
 }

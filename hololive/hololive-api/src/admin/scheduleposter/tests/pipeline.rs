@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hololive_dbtest::TestDatabase;
@@ -119,6 +119,7 @@ impl Pipeline {
                 max: Duration::from_millis(1),
                 jitter: Duration::ZERO,
             },
+            collected_backoff: Mutex::default(),
             config,
         };
         Self { db, server, shared }

@@ -1,12 +1,15 @@
 use super::{cases, renderer};
-use crate::golden::compare;
+use crate::draw::image::Image;
+use crate::golden::{compare, compare_text};
 
-const DIR: &str = "src/calendar/tests/golden";
+const DIR: &str = "src/calendar/tests/golden-2880x3840";
+const TEXT_DIR: &str = "src/calendar/tests/golden-text";
 
-fn golden(name: &str) {
+fn golden(name: &str) -> Image {
     let case = cases::find(name);
     let img = renderer().paint(&cases::page(&case));
     compare(DIR, name, &img);
+    img
 }
 
 macro_rules! calendar_goldens {
@@ -21,7 +24,6 @@ macro_rules! calendar_goldens {
 }
 
 calendar_goldens! {
-    prism_bday => "prism-bday",
     prism_anniv => "prism-anniv",
     prism_empty => "prism-empty",
     prism_crowded => "prism-crowded",
@@ -38,4 +40,10 @@ calendar_goldens! {
     holo_bday => "holo-bday",
     holo_anniv => "holo-anniv",
     poster_empty => "poster-empty",
+}
+
+#[test]
+fn prism_bday() {
+    let img = golden("prism-bday");
+    compare_text(TEXT_DIR, "prism-heading", &img, (552, 256));
 }

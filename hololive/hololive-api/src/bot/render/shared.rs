@@ -43,6 +43,20 @@ impl SharedCache {
         }
     }
 
+    pub(super) async fn holds(&self, key: &str, hash: &[u8; 32]) -> bool {
+        let Some(store) = &self.store else {
+            return false;
+        };
+        match store.refresh_matching(key, hash, self.ttl).await {
+            Ok(Refresh::Extended) => true,
+            Ok(Refresh::Missing | Refresh::Mismatched) => false,
+            Err(error) => {
+                self.failed("refresh", key, &error);
+                false
+            }
+        }
+    }
+
     pub(super) async fn write(&self, key: &str, value: &[u8]) -> bool {
         let Some(store) = &self.store else {
             return false;
@@ -67,7 +81,7 @@ impl SharedCache {
         S: Eq + Hash + Send + Sync,
     {
         let start = generations.current(kept.scope);
-        let Some(pages) = memory.durable_pages(kept.key) else {
+        let Some(image) = memory.durable_image(kept.key) else {
             return false;
         };
         let Some(store) = &self.store else {
@@ -84,7 +98,7 @@ impl SharedCache {
                 return true;
             }
         }
-        let Some(encoded) = record::encode(kept.hash, &pages) else {
+        let Some(encoded) = record::encode(kept.hash, &image) else {
             return true;
         };
         let commit = Commit {

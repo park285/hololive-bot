@@ -1291,12 +1291,12 @@
             "type": "string",
             "maxLength": 2048,
             "pattern": "^[^\\x00-\\x20\\x7F](?:[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F])?$",
-            "description": "원본 게시물 주소입니다. 수집한 포스터는 https://x.com/i/status/<번호>, https://www.youtube.com/post/<ID>, https://www.youtube.com/watch?v=<영상 ID> 가운데 하나이고, 관리자가 올린 포스터는 올릴 때 적은 출처 글(주소일 수도, 아닐 수도 있음)입니다."
+            "description": "원본 게시물 주소입니다. 수집한 포스터는 https://x.com/i/status/<번호>, https://www.youtube.com/post/<ID>, https://www.youtube.com/watch?v=<영상 ID> 가운데 하나이고, 수집 일정은 '수집 일정', 관리자가 올린 포스터는 올릴 때 적은 출처 글(주소일 수도, 아닐 수도 있음)입니다."
           },
           "imageUrl": {
             "type": "string",
             "pattern": "^(https://(pbs\\.twimg\\.com|yt3\\.ggpht\\.com|i\\.ytimg\\.com)/|$)",
-            "description": "수집한 원본 그림 주소입니다. 관리자가 올린 포스터는 원본 주소가 없어 빈 문자열이며, 그림은 저장한 그림 읽기로만 볼 수 있습니다."
+            "description": "수집한 원본 그림 주소입니다. 수집 일정과 관리자가 올린 포스터는 원본 주소가 없어 빈 문자열이며, 관리자가 올린 포스터의 그림은 저장한 그림 읽기로만 볼 수 있고 수집 일정은 저장 그림이 없어 404를 돌려줍니다."
           },
           "postedAt": {
             "type": "string",

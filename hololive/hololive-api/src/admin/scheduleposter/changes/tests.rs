@@ -12,6 +12,7 @@ use super::prompt::{
 };
 use super::streams::{linked_videos, one_line};
 use crate::admin::scheduleposter::tests::harness::{date, go_testdata};
+use crate::admin::scheduleposter::tests::server::{Reply, Seen};
 use crate::scheduleposter::{
     Change, ChangeKind, Post, PostStatus, Row, RowStatus, Week, apply_changes, validate_changes,
 };
@@ -22,6 +23,118 @@ mod official;
 mod weekly;
 
 const MATCH_PROMPT: &str = include_str!("../prompts/match.txt");
+
+#[test]
+fn schedule_posts_require_both_relevance_and_sufficient_evidence() {
+    use super::decision::decision;
+    use crate::scheduleposter::{PostAnswer, PostKind};
+
+    let minimum = 0.7_f64;
+    let below = minimum.next_down();
+    for (kind, score, photo, expected) in [
+        (PostKind::Announce, minimum, false, PostStatus::Relevant),
+        (PostKind::Change, minimum, false, PostStatus::Relevant),
+        (PostKind::Cancel, minimum, false, PostStatus::Relevant),
+        (PostKind::Change, below, false, PostStatus::NotRelevant),
+        (PostKind::Weekly, minimum, true, PostStatus::Relevant),
+        (PostKind::Weekly, below, true, PostStatus::NotRelevant),
+        (PostKind::Weekly, 1.0, false, PostStatus::NotRelevant),
+        (PostKind::Other, 1.0, true, PostStatus::NotRelevant),
+    ] {
+        let answer = PostAnswer {
+            kind,
+            schedule_info: score,
+        };
+        let result = decision(answer, minimum, photo);
+        assert_eq!(result.status, expected, "{answer:?}, photo={photo}");
+        assert_eq!(result.answer, Some(answer));
+    }
+}
+
+fn weekly_attachment_reply(seen: &Seen) -> Reply {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    use crate::admin::scheduleposter::tests::pipeline::{jpeg, model_reply};
+
+    match seen.path() {
+        "/pbs.twimg.com/media/uncertain.jpg" => Reply::bytes(jpeg("uncertain")),
+        "/pbs.twimg.com/media/past.jpg" => Reply::bytes(jpeg("past")),
+        "/pbs.twimg.com/media/next.jpg" => Reply::bytes(jpeg("next")),
+        "/v1beta/decisions" => {
+            let body = seen.text();
+            let score = if body.contains(&STANDARD.encode(jpeg("uncertain"))) {
+                0.944
+            } else {
+                0.95
+            };
+            let year = if body.contains(&STANDARD.encode(jpeg("past"))) {
+                0.99
+            } else {
+                0.01
+            };
+            let scores = serde_json::json!({"answers": {
+                "is_schedule": {"noul": 0.99},
+                "one_week": {"noul": 0.99},
+                "one_streamer": {"noul": score},
+                "year_mismatch": {"noul": year}
+            }});
+            Reply::json(200, scores.to_string())
+        }
+        path if path.contains(":streamGenerateContent") => model_reply(
+            r#"{"first_month":11,"first_day":16,"first_weekday":1,"last_month":11,"last_day":22,"last_weekday":7}"#,
+        ),
+        _ => Reply::json(404, ""),
+    }
+}
+
+#[tokio::test]
+async fn weekly_attachment_checks_channel_year_and_week_and_preserves_text_changes() {
+    use super::{Case, Work, collect};
+    use crate::admin::scheduleposter::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, now};
+    use crate::scheduleposter::PostKind;
+
+    let fx = Pipeline::new(true, weekly_attachment_reply).await;
+    fx.publish_rows().await;
+    let schedule = fx
+        .shared
+        .store
+        .published_rows(SOPHIA_CHANNEL, date("2026-11-11"))
+        .await
+        .expect("load schedule")
+        .expect("published");
+    for (kind, image, expected, readings) in [
+        (PostKind::Weekly, "uncertain", Some(Vec::new()), 0),
+        (PostKind::Change, "uncertain", None, 0),
+        (PostKind::Weekly, "past", Some(Vec::new()), 0),
+        (PostKind::Cancel, "past", None, 0),
+        (PostKind::Weekly, "next", Some(Vec::new()), 1),
+    ] {
+        let photo = format!("https://pbs.twimg.com/media/{image}.jpg");
+        let body = "配信予定を更新しました";
+        let mut notice = post(31, now(), &collect::with_photo(body, &photo));
+        notice.kind = Some(kind);
+        notice.status = PostStatus::Relevant;
+        let case = Case {
+            target: &fx.shared.config.targets[0],
+            schedule: &schedule,
+            post: &notice,
+        };
+        let work = Work {
+            case: &case,
+            members: &[],
+            deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(15),
+        };
+        let outcome = fx
+            .shared
+            .judge_weekly_poster(&work, (body, &photo), &[])
+            .await
+            .expect("attachment");
+        assert_eq!(outcome, expected);
+        assert_eq!(fx.server.requests(":streamGenerateContent").len(), readings);
+    }
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 5);
+}
 
 #[derive(Deserialize)]
 struct PosterRow {

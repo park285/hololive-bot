@@ -3,8 +3,7 @@ use std::f64::consts::PI;
 use crate::Photo;
 use crate::draw::canvas::Canvas;
 use crate::draw::color::Rgba;
-use crate::draw::geom::{Pt, Rect, Shape, poly, pt, rect};
-use crate::draw::resample::Aff3;
+use crate::draw::geom::{Affine, Pt, Rect, Shape, poly, pt, rect};
 use crate::draw::text::{Fonts, Txt};
 
 pub fn sparkle(cx: f64, cy: f64, r: f64) -> Shape {
@@ -98,7 +97,7 @@ pub fn photo(c: &mut Canvas<'_>, src: &Photo, clip: &Shape, b: Rect) {
     let k = (b.w * c.s / sw).max(b.h * c.s / sh);
     let (scx, scy) = (sw / 2.0, sh / 2.0);
     let (cx, cy) = (b.cx() * c.s, b.cy() * c.s);
-    let aff = Aff3([k, 0.0, cx - k * scx, 0.0, k, cy - k * scy]);
+    let aff = Affine::from_rows([k, 0.0, cx - k * scx], [0.0, k, cy - k * scy]);
     c.photo_affine(src.image(), clip, &aff);
 }
 
@@ -159,7 +158,7 @@ pub fn photo_focus(c: &mut Canvas<'_>, src: &Photo, b: Rect, bias_y: f64) {
         scy = half_vis.max((f64::from(h) - half_vis).min(scy));
     }
     let (cx, cy) = (b.cx() * c.s, b.cy() * c.s);
-    let aff = Aff3([k, 0.0, cx - k * scx, 0.0, k, cy - k * scy]);
+    let aff = Affine::from_rows([k, 0.0, cx - k * scx], [0.0, k, cy - k * scy]);
     c.photo_affine(src.image(), &b.shape(), &aff);
 }
 
@@ -170,26 +169,13 @@ pub fn clamp(f: &Fonts<'_>, t: Txt, s: &str, max_w: f64) -> String {
     if f.width(t, s) <= max_w {
         return s.to_owned();
     }
-    let mut chars: Vec<char> = s.chars().collect();
-    while chars.pop().is_some() {
-        let mut cand = chars
-            .iter()
-            .collect::<String>()
-            .trim_end_matches(' ')
-            .to_owned();
-        if cand.is_empty() {
-            return String::new();
-        }
-        cand.push('…');
-        if f.width(t, &cand) <= max_w {
-            return cand;
-        }
-    }
-    String::new()
+    f.ellipsis_prefix(t, s, max_w)
+        .filter(|prefix| !prefix.is_empty())
+        .map_or_else(String::new, |prefix| format!("{prefix}…"))
 }
 
 pub fn fill_all(c: &mut Canvas<'_>, col: Rgba) {
-    for px in c.img.pix.as_chunks_mut::<4>().0 {
+    for px in c.img.pixels.as_chunks_mut::<4>().0 {
         *px = [col.r, col.g, col.b, col.a];
     }
 }

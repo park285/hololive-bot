@@ -24,7 +24,7 @@ fn contents_and_choice_questions_encode_expected_payload() {
     assert_eq!(
         encoded_json(&request),
         json!({
-            "model": "gemini-decision-1",
+            "model": "gemini-decision-2",
             "input": [
                 {"type": "text", "text": "hello"},
                 {
@@ -52,7 +52,7 @@ fn text_input_and_noul_questions_encode_expected_payload() {
     assert_eq!(
         encoded_json(&request),
         json!({
-            "model": "gemini-decision-1",
+            "model": "gemini-decision-2",
             "input": "post\t\"q\" <&> \u{2028} é",
             "questions": {
                 "schedule": {
@@ -92,7 +92,7 @@ fn questions_and_choices_keep_the_given_order() {
     assert_eq!(
         encoded(&request),
         concat!(
-            r#"{"model":"gemini-decision-1","input":[{"type":"image","mime_type":"image/png","data":"AQID"},{"type":"text","text":"x"}],"#,
+            r#"{"model":"gemini-decision-2","input":[{"type":"image","mime_type":"image/png","data":"AQID"},{"type":"text","text":"x"}],"#,
             r#""questions":{"c":{"type":"choice","instructions":"C?","criteria":{"q":"Q"}},"#,
             r#""b":{"type":"choice","instructions":"B?","criteria":{"z":"Z","x":"X","y":"Y"}},"#,
             r#""a":{"type":"noul","instructions":"A?","criteria":{"true_description":"t","false_description":"f"}}}}"#

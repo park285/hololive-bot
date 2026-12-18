@@ -3,14 +3,14 @@ pub mod cyber;
 pub mod hud;
 pub mod pastel;
 
-use super::layout::{Pill, RowStyle, TimeKind, layout_off, pill, text_struck, time_label};
+use super::layout::{RowStyle, TimeKind, layout_off, text_struck, time_label};
 use super::prepare::{DOW_EN, Day, View, weekday};
 use super::shapes::{SaturnStyle, crescent, dots, draw_saturn, pose, puffy_star, scallop, sparkle};
 use super::smartrows::{Cell, Spec, fit_rows};
 use super::sopia::{BADGE_R, COLORS, Pal};
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
-use crate::draw::geom::{Arc, Pt, Rect, Shape, circle, dash, deg, line, outline, place, pt, xf};
+use crate::draw::geom::{Arc, Pt, Rect, Shape, circle, dash, deg, line, place, pt, xf};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
 use std::f64::consts::PI;
 
@@ -54,7 +54,7 @@ fn signal_bars(c: &mut Canvas<'_>, at: Pt, pw: f64, inks: (Rgba, Rgba)) {
             let bh = 26.0 - f64::from(k) * 4.5;
             let bar = Rect::new(bx - 3.6, at.y - bh / 2.0, 7.2, bh).rrect(3.6);
             if outline_col.a > 0 {
-                c.fill(&outline(&bar, 3.2, false), outline_col);
+                c.stroke(&bar, 3.2, outline_col);
             }
             c.fill(&bar, bar_col);
         }
@@ -109,13 +109,13 @@ fn hex_patch(c: &mut Canvas<'_>, at: Pt, r: f64, d: &Day) {
     }
     outer_s.close();
     inner_s.close();
-    c.shadow(&outer_s, drop(0.0, 3.0, 6.0, rgba(0x121848, 0.34)));
+    c.shadow(&outer_s, (0.0, 3.0), rgba(0x121848, 0.34));
     let (outer, fill, dow, num) = match weekday(d.date) {
         6 => (hex(0x162270), hex(0x4CE6D8), hex(0x162270), hex(0x162270)),
         0 => (hex(0xC2285B), hex(0xFF7AC6), WHITE, WHITE),
         _ => (hex(0x2843C8), hex(0xFFE840), hex(0x162270), hex(0x162270)),
     };
-    c.fill(&outline(&outer_s, 4.5, false), WHITE);
+    c.stroke(&outer_s, 4.5, WHITE);
     c.fill(&outer_s, outer);
     c.fill(&inner_s, fill);
     c.text_mid(
@@ -161,7 +161,7 @@ fn badge(c: &mut Canvas<'_>, at: Pt, d: &Day, st: &Style) {
         badge_ring(c, at, PI, 2.0 * PI);
     }
     let sc = scallop(at, BADGE_R, 3.2, 12);
-    c.shadow(&sc, drop(0.0, 3.0, 5.0, rgba(0x1E2050, 0.34)));
+    c.shadow(&sc, (0.0, 3.0), rgba(0x1E2050, 0.34));
     let outer = if sun {
         hex(0xEE6D9D)
     } else if st.dark {
@@ -229,8 +229,8 @@ const ROW: RowStyle = row_style();
 #[derive(Clone, Copy)]
 struct Ctx {
     k: f64,
-    bpw: f64,
     time_x: f64,
+    title_x: f64,
 }
 
 fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
@@ -244,9 +244,8 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
         gap: 12.0,
         min_row: 2.0 * BADGE_R - 2.0,
         pad: 12.0,
-        cap_h_base: 42.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, c.k_max());
+    let fit = fit_rows(c.f, &v.days, &spec, super::layout::K_MAX);
     if fit.cells.len() >= 2 {
         let y_first = t.y + fit.cells[0].h / 2.0;
         let y_last = t.y + (t.h - 46.0) - fit.cells[fit.cells.len() - 1].h / 2.0;
@@ -258,8 +257,8 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
     }
     let ctx = Ctx {
         k: fit.k,
-        bpw: fit.bpw,
         time_x,
+        title_x: fit.title_x,
     };
     let mut row_y = t.y;
     for cell in &fit.cells {
@@ -294,7 +293,7 @@ fn card_frame(c: &mut Canvas<'_>, st: &Style, r: Rect, d: &Day) {
         st.card_fill
     };
     let sh = r.rrect(cr);
-    c.shadow(&sh, drop(0.0, 3.5, 7.0, rgba(0x161845, 0.16)));
+    c.shadow(&sh, (0.0, 3.5), rgba(0x161845, 0.16));
     c.fill(&sh, fill);
     c.stroke(&sh, 2.6, st.card_border);
     if st.hud_rail && !d.off() {
@@ -339,7 +338,7 @@ fn off_row(c: &mut Canvas<'_>, st: &Style, dk: (&Day, f64), at: (Rect, f64, f64)
         st.sep,
     );
     let mc = crescent(start_x + 14.0, cy, 14.5, deg(-18.0));
-    c.fill(&outline(&mc, 3.4, false), WHITE);
+    c.stroke(&mc, 3.4, WHITE);
     c.fill(&mc, YELLOW);
     c.stroke(&mc, 1.3, hex(0x5F67D6));
     c.fill(&sparkle(start_x + 33.0, cy - 11.0, 6.5), CYAN);
@@ -351,7 +350,6 @@ fn slots(c: &mut Canvas<'_>, st: &Style, cc: (&Cell, Ctx), at: (Rect, f64)) {
     let (k, time_x) = (ctx.k, ctx.time_x);
     let cap_h = 42.0 * k;
     for (j, sb) in cell.slots.iter().enumerate() {
-        let stacked = cell.stack[j];
         if j > 0 {
             let gy = sy - ROW.slot_gap * k / 2.0;
             c.stroke_butt(
@@ -368,25 +366,17 @@ fn slots(c: &mut Canvas<'_>, st: &Style, cc: (&Cell, Ctx), at: (Rect, f64)) {
                 st.sep_dot,
             );
         }
-        let (top, pcy) = if stacked {
-            (sy + cap_h + 7.0 * k, sy + cap_h / 2.0)
-        } else {
-            (sy + (sb.h - sb.tb.height()) / 2.0, sy + sb.h / 2.0)
-        };
+        let top = sy + (sb.h - sb.tb.height()) / 2.0;
+        let pcy = sy + sb.h / 2.0;
         let (label, kind) = time_label(&sb.s);
-        let cw = if !stacked && kind != TimeKind::Changed {
-            ctx.bpw
-        } else {
-            cell.cap_w[j]
-        };
         time(
             c,
             st,
             (kind, &label),
-            (Rect::new(time_x, pcy, cw, cap_h), k),
+            (Rect::new(time_x, pcy, cell.cap_w[j], cap_h), k),
         );
         sb.tb
-            .draw(c, pt(time_x + cell.title_xs[j], top), (st.ink, st.sub));
+            .draw(c, pt(time_x + ctx.title_x, top), (st.ink, st.sub));
         sy += sb.h + ROW.slot_gap * k;
     }
 }
@@ -408,15 +398,11 @@ fn time(c: &mut Canvas<'_>, st: &Style, what: (TimeKind, &str), at: (Rect, f64))
                 &Rect::new(x - 2.5, cy - h / 2.0 - 2.5, w + 5.0, h + 5.0).rrect(h / 2.0 + 2.5),
                 st.change_ring,
             );
-            let pl = Pill {
-                x,
-                cy,
-                h,
-                pad: ROW.cap_pad * k,
-                t: ROW.pill.scaled(k),
-                s: label,
-            };
-            pill(c, pl, st.change_bg, st.change_fg);
+            c.fill(&body, st.change_bg);
+            c.text_mid(
+                center(ROW.pill.scaled(k), label, x + w / 2.0, cy),
+                st.change_fg,
+            );
         }
         TimeKind::Cancelled => {
             let t = ROW.time.scaled(k);
@@ -445,7 +431,7 @@ fn footer(c: &mut Canvas<'_>, st: &Style, t: Rect, updated: &str) {
     };
     draw_saturn(c, pose(t.x + 36.0, fy - 1.0, 14.0, deg(-16.0)), sat);
     let sp = puffy_star(pt(t.x + 76.0, fy), (9.5, 4.8), deg(10.0));
-    c.fill(&outline(&sp, 4.5, false), WHITE);
+    c.stroke(&sp, 4.5, WHITE);
     c.fill(&sp, YELLOW);
     let wm = if st.dark {
         rgba(0x5CEAD8, 0.65)

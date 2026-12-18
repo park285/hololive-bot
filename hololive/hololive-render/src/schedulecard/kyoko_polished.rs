@@ -1,18 +1,19 @@
 use super::Status;
-use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style};
+use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style, time_widths};
 use super::layout::{
-    K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, layout_off, layout_title,
-    pill, text_struck, time_label,
+    K_FLOOR, K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
+    compact_scale, k_step, layout_off, layout_title, pill, settle_floor, text_struck, time_label,
 };
-use super::prepare::{DOW_EN, Day, Slot, View, fit_folded, weekday};
+use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, shield_unit, stripes};
-use crate::draw::canvas::{Canvas, Linear, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Pt, Rect, Shape, circle, dash, deg, ellipse, line, outline, place, poly, pt, rect, rot_at, xf,
+    Pt, Rect, Shape, circle, dash, deg, ellipse, line, place, poly, pt, rect, rot_at, xf,
 };
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, Txt, center, left, right, tracked, txt};
+use crate::schedulecard::theme::Background;
 
 pub struct Look {
     pub bg: Rgba,
@@ -83,42 +84,40 @@ const fn border(p: &Look) -> Rgba {
     if p.dark { hex(0x3B425C) } else { p.ink }
 }
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>, p: &Look) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, p: &Look, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
     let b = Rect::new(28.0, 28.0, w - 56.0, h - 56.0);
-    c.fill(&rect(0.0, 0.0, w, h), p.bg);
-    let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
-    c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), p.cobalt);
-    let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
-    c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), p.orange);
-    hazard(
-        c,
-        &[0.0, 0.0, 170.0, 0.0, 0.0, 84.0],
-        Rect::new(0.0, 0.0, 176.0, 90.0),
-        p.yellow,
-    );
-    hazard(
-        c,
-        &[w, h, w - 185.0, h, w, h - 84.0],
-        Rect::new(w - 190.0, h - 90.0, 195.0, 95.0),
-        p.yellow,
-    );
-    let board = b.rrect(8.0);
-    c.shadow(&board, drop(0.0, 7.0, 14.0, rgba(0x000000, 0.38)));
-    c.fill(&board, p.paper);
-    c.stroke(&b.inset(1.5).rrect(7.0), 3.0, border(p));
-    let tape = Rect::new(b.cx() - 210.0, b.y + 3.0, 420.0, 15.0);
-    c.clip(&tape.shape(), 1.0, |l| {
-        l.fill(&tape.shape(), p.white);
-        stripes(l, tape, (11.0, 11.0, deg(38.0)), p.orange);
+    bg.paint(c, |c| {
+        c.fill(&rect(0.0, 0.0, w, h), p.bg);
+        let back = Rect::new(b.x - 46.0, b.y - 60.0, b.w + 130.0, b.h + 120.0).rrect(6.0);
+        c.fill(&xf(&back, rot_at(deg(-2.2), b.cx(), b.cy())), p.cobalt);
+        let mid = Rect::new(b.x + 30.0, b.y - 24.0, b.w + 36.0, b.h + 48.0).rrect(6.0);
+        c.fill(&xf(&mid, rot_at(deg(1.6), b.cx(), b.cy())), p.orange);
+        hazard(
+            c,
+            &[0.0, 0.0, 170.0, 0.0, 0.0, 84.0],
+            Rect::new(0.0, 0.0, 176.0, 90.0),
+            p.yellow,
+        );
+        hazard(
+            c,
+            &[w, h, w - 185.0, h, w, h - 84.0],
+            Rect::new(w - 190.0, h - 90.0, 195.0, 95.0),
+            p.yellow,
+        );
+        let board = b.rrect(8.0);
+        c.shadow(&board, (0.0, 7.0), rgba(0x000000, 0.38));
+        c.fill(&board, p.paper);
+        c.stroke(&b.inset(1.5).rrect(7.0), 3.0, border(p));
+        let tape = Rect::new(b.cx() - 210.0, b.y + 3.0, 420.0, 15.0);
+        c.clip(&tape.shape(), 1.0, |l| {
+            l.fill(&tape.shape(), p.white);
+            stripes(l, tape, (11.0, 11.0, deg(38.0)), p.orange);
+        });
     });
     header(c, p, b, v);
-    cells(
-        c,
-        p,
-        Rect::new(b.x + 22.0, b.y + HEAD_H, b.w - 44.0, b.h - HEAD_H - 44.0),
-        &v.days,
-    );
+    let grid = Rect::new(b.x + 22.0, b.y + HEAD_H, b.w - 44.0, b.h - HEAD_H - 44.0);
+    cells(c, p, grid, &v.days);
     footer(c, p, b, &v.updated);
 }
 
@@ -159,7 +158,7 @@ fn header(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
 fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
     let hb = Rect::new(b.x + 24.0, b.y + 24.0, 218.0, 216.0);
     let holder = hb.rrect(22.0);
-    c.shadow(&holder, drop(0.0, 5.0, 11.0, rgba(0x000000, 0.36)));
+    c.shadow(&holder, (0.0, 5.0), rgba(0x000000, 0.36));
     let stops = [stop(0.0, hex(0x272933)), stop(1.0, hex(0x14151B))];
     c.fill_linear(
         &holder,
@@ -182,13 +181,12 @@ fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
         c,
         Rect::new(hb.x + 17.0, hb.y + 28.0, hb.w - 34.0, hb.h - 45.0),
         v.photo,
-        false,
     );
     badge_mini(c, pt(hb.right() - 10.0, hb.bottom() - 16.0), 0.54);
     let pm = place(hb.x + 16.0, hb.bottom() - 14.0, 0.40, deg(-14.0));
     let blob = xf(&Rect::new(-48.0, -42.0, 96.0, 84.0).rrect(32.0), pm);
-    c.shadow(&blob, drop(0.0, 2.5, 4.0, rgba(0x000000, 0.35)));
-    c.fill(&outline(&blob, 8.0, false), p.white);
+    c.shadow(&blob, (0.0, 2.5), rgba(0x000000, 0.35));
+    c.stroke(&blob, 8.0, p.white);
     c.fill(&blob, p.yellow);
     c.fill(&xf(&paw_unit(), place(0.0, 5.0, 0.60, 0.0).then(pm)), BLACK);
 }
@@ -273,7 +271,6 @@ struct Cell {
     d: Day,
     slots: Vec<SlotBox>,
     langs: Vec<&'static str>,
-    stack: Vec<bool>,
     h: f64,
 }
 
@@ -282,6 +279,7 @@ struct Layout {
     lines: usize,
     ok: bool,
     base_pw: f64,
+    time_w: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -289,6 +287,7 @@ struct Frame {
     x0: f64,
     k: f64,
     base_pw: f64,
+    time_w: f64,
     cap_h: f64,
     lang_w: f64,
     has_lang: bool,
@@ -312,23 +311,9 @@ fn lang_w(f: &Fonts<'_>, k: f64) -> f64 {
     f.width(ROW.pill.scaled(k * 0.92), "EN") + 18.0 * k
 }
 
-fn base_pw(f: &Fonts<'_>, days: &[Day], k: f64) -> f64 {
-    let mut w = pill_w(f, k, "00:00");
-    for s in days
-        .iter()
-        .filter(|d| !d.off())
-        .flat_map(|d| d.slots.iter())
-    {
-        let (label, kind) = time_label(s);
-        if kind != TimeKind::Changed {
-            w = w.max(pill_w(f, k, &label));
-        }
-    }
-    w
-}
-
 fn has_lang(days: &[Day]) -> bool {
     days.iter()
+        .filter(|d| !d.off())
         .flat_map(|d| d.slots.iter())
         .any(|s| s.tags.iter().any(|t| t == "EN" || t == "JP"))
 }
@@ -336,38 +321,26 @@ fn has_lang(days: &[Day]) -> bool {
 struct Measure {
     gw: f64,
     k: f64,
-    base_pw: f64,
+    time_w: f64,
     has_lang: bool,
+    tight: bool,
 }
 
-fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> (SlotBox, bool) {
+fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> SlotBox {
     let k = m.k;
-    let (label, kind) = time_label(&s);
-    let pw = pill_w(f, k, &label);
-    let stack = !d.off() && kind == TimeKind::Changed && pw > m.base_pw * 1.15;
-    let mut tw = m.gw - HEAD_W - 40.0;
-    if !stack {
-        tw -= m.base_pw.max(pw) + ROW.gutter * k;
-        if m.has_lang {
-            tw -= lang_w(f, k) + 9.0 * k;
-        }
+    let mut tw = m.gw - HEAD_W - 40.0 - m.time_w - ROW.gutter * k;
+    if m.has_lang {
+        tw -= lang_w(f, k) + 9.0 * k;
     }
-    let mut lim = TitleLimits {
+    let lim = TitleLimits {
         max_w: tw,
-        max_main: 2,
+        max_main: if m.tight && d.slots.len() > 1 { 1 } else { 2 },
         max_sub: 1,
         with_tags: true,
     };
-    if d.off() {
-        (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
-    }
     let tb = layout_title(f, &s, (ROW.main.scaled(k), ROW.sub.scaled(k)), lim);
-    let h = if stack {
-        CAP_H * k + 6.0 * k + tb.height()
-    } else {
-        tb.height().max(ROW.min_slot * k)
-    };
-    (SlotBox { s, tb, h }, stack)
+    let h = tb.height().max(ROW.min_slot * k);
+    SlotBox { s, tb, h }
 }
 
 fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
@@ -376,32 +349,33 @@ fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
         d: d.clone(),
         slots: Vec::new(),
         langs: Vec::new(),
-        stack: Vec::new(),
         h: 0.0,
     };
-    let mut content = ROW.slot_gap * k * float(d.slots.len().saturating_sub(1));
+    let (slots, mut content) = ROW.slots_and_base_height(d, k);
     let (mut ok, mut lines) = (true, 0);
-    for raw in &d.slots {
+    for raw in slots {
         let (lang, s) = split_lang(raw);
-        let (sb, stack) = slot_box(f, d, s, m);
+        let sb = slot_box(f, d, s, m);
         content += sb.h;
         lines += sb.tb.main.len();
         ok = ok && (!sb.tb.cut || k <= SOFT_MIN);
         cell.slots.push(sb);
         cell.langs.push(lang);
-        cell.stack.push(stack);
     }
-    cell.h = (content + 24.0).max(90.0);
+    let cs = compact_scale(k);
+    cell.h = (content + 24.0 * cs).max(90.0 * cs);
     (cell, lines, ok)
 }
 
-fn build(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> Layout {
-    let (k, has_lang) = kl;
+fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Layout {
+    let (k, has_lang, tight) = mode;
+    let (base_pw, time_w) = time_widths(f, days, k);
     let m = Measure {
         gw: g.w,
         k,
-        base_pw: base_pw(f, days, k),
+        time_w,
         has_lang,
+        tight,
     };
     let mut cells = Vec::with_capacity(days.len());
     let mut total = CELL_GAP * (float(days.len()) - 1.0);
@@ -417,32 +391,44 @@ fn build(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> Layout {
         cells,
         lines,
         ok: ok && total <= g.h,
-        base_pw: m.base_pw,
+        base_pw,
+        time_w,
     }
 }
 
-fn fit(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> ((Layout, f64), bool) {
+fn fit(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> (Layout, f64) {
     let (k_max, has_lang) = kl;
     let mut base: Option<usize> = None;
     let mut k = k_max;
     loop {
-        let l = build(f, g, days, (k, has_lang));
+        let l = build(f, g, days, (k, has_lang, false));
         let mut ok = l.ok;
         if k > 1.0 {
-            let base = *base.get_or_insert_with(|| build(f, g, days, (1.0, has_lang)).lines);
+            let base = *base.get_or_insert_with(|| build(f, g, days, (1.0, has_lang, false)).lines);
             ok = ok && l.lines <= base;
         }
-        if ok || k <= K_MIN {
-            let layout_ok = l.ok;
-            return ((l, k), layout_ok);
+        if ok {
+            return (l, k);
         }
-        k -= 0.03;
+        if k <= K_MIN {
+            break;
+        }
+        k -= k_step(k);
+    }
+    let mut k = TIGHT_START;
+    loop {
+        let l = build(f, g, days, (k, has_lang, true));
+        if l.ok || k <= K_FLOOR {
+            settle_floor(l.ok);
+            return (l, k);
+        }
+        k -= 0.02;
     }
 }
 
 fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
     let hl = has_lang(days);
-    let ((l, k), _) = fit_folded(days, |d| fit(c.f, g, d, (c.k_max(), hl)));
+    let (l, k) = fit(c.f, g, days, (super::layout::K_MAX, hl));
     let wt = |cell: &Cell| float(cell.slots.len().max(1));
     let mut total = CELL_GAP * (float(l.cells.len()) - 1.0);
     let mut weight = 0.0;
@@ -455,6 +441,7 @@ fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
         x0: g.x + 5.0 + HEAD_W + 16.0,
         k,
         base_pw: l.base_pw,
+        time_w: l.time_w,
         cap_h: CAP_H * k,
         lang_w: lang_w(c.f, k),
         has_lang: hl,
@@ -560,25 +547,18 @@ fn draw_cell(c: &mut Canvas<'_>, p: &Look, b: Rect, cf: (&Cell, Frame)) {
             let gy = sy - ROW.slot_gap * k / 2.0;
             c.fill(&rect(x0, gy - 0.7, b.right() - 14.0 - x0, 1.4), p.rule);
         }
-        slot(c, (p, fr), (sb, cell.langs[j], cell.stack[j]), sy);
+        slot(c, (p, fr), (sb, cell.langs[j]), sy);
         sy += sb.h + ROW.slot_gap * k;
     }
 }
 
-fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str, bool), sy: f64) {
-    let ((p, fr), (sb, lang, stacked)) = (pf, what);
+fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str), sy: f64) {
+    let ((p, fr), (sb, lang)) = (pf, what);
     let (k, x0) = (fr.k, fr.x0);
-    let (top, pcy) = if stacked {
-        (sy + fr.cap_h + 6.0 * k, sy + fr.cap_h / 2.0)
-    } else {
-        let top = sy + (sb.h - sb.tb.height()) / 2.0;
-        (top, top + sb.tb.main_lh / 2.0)
-    };
+    let top = sy + (sb.h - sb.tb.height()) / 2.0;
+    let pcy = top + sb.tb.main_lh / 2.0;
     let (label, kind) = time_label(&sb.s);
-    let mut w = pill_w(c.f, k, &label);
-    if !stacked {
-        w = w.max(fr.base_pw);
-    }
+    let w = pill_w(c.f, k, &label).max(fr.base_pw);
     let body = Rect::new(x0, pcy - fr.cap_h / 2.0, w, fr.cap_h).rrect(fr.cap_h / 2.0);
     time_pill(
         c,
@@ -587,17 +567,13 @@ fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str, bool), sy
         (pt(x0 + w / 2.0, pcy), ROW.pill.scaled(k)),
     );
     let canceled = sb.s.status == Status::Cancelled;
-    let lang_at = pt(x0 + w + 9.0 * k, pcy);
-    let mut title_x = x0;
-    if stacked {
-        lang_tag(c, (p, fr), (lang, canceled), lang_at);
+    let title_x = if fr.has_lang {
+        let lang_x = x0 + fr.time_w + 9.0 * k;
+        lang_tag(c, (p, fr), (lang, canceled), pt(lang_x, pcy));
+        lang_x + fr.lang_w + ROW.gutter * k
     } else {
-        title_x = x0 + w + ROW.gutter * k;
-        if fr.has_lang {
-            lang_tag(c, (p, fr), (lang, canceled), lang_at);
-            title_x = x0 + w + 9.0 * k + fr.lang_w + ROW.gutter * k;
-        }
-    }
+        x0 + fr.time_w + ROW.gutter * k
+    };
     let main = if canceled { p.muted } else { p.ink };
     sb.tb.draw(c, pt(title_x, top), (main, p.sub));
 }
@@ -659,7 +635,7 @@ fn lang_tag(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&str, bool), at: Pt) 
 fn badge_mini(c: &mut Canvas<'_>, at: Pt, s: f64) {
     let (bcx, bcy) = (at.x, at.y);
     let outer = xf(&shield_unit(), place(bcx, bcy, s * 1.08, 0.0));
-    c.shadow(&outer, drop(0.0, 4.0 * s, 8.0 * s, rgba(0x000000, 0.5)));
+    c.shadow(&outer, (0.0, 4.0 * s), rgba(0x000000, 0.5));
     c.fill(&outer, hex(0x8E6212));
     let body = xf(&shield_unit(), place(bcx, bcy, s, 0.0));
     let stops = [

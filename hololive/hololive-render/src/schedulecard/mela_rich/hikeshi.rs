@@ -6,35 +6,38 @@ use crate::draw::text::{Face, txt};
 use crate::schedulecard::mela::boxes;
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{draw_flame, pose, seigaiha, wafu_cloud_line};
+use crate::schedulecard::theme::Background;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    let stops = [stop(0.0, hex(0x132663)), stop(1.0, hex(0x091334))];
-    c.fill_linear(
-        &rect(0.0, 0.0, w, h),
-        &Linear {
-            from: pt(0.0, 0.0),
-            to: pt(0.0, h),
-            stops: &stops,
-        },
-    );
-    c.clip(&rect(0.0, 0.0, w, h), 0.14, |l| {
-        seigaiha(
-            l,
-            Rect::new(0.0, 0.0, w, h),
-            (40.0, 1.6),
-            (hex(0x0D1E52), hex(0x5EE9F6)),
+    bg.paint(c, |c| {
+        let stops = [stop(0.0, hex(0x132663)), stop(1.0, hex(0x091334))];
+        c.fill_linear(
+            &rect(0.0, 0.0, w, h),
+            &Linear {
+                from: pt(0.0, 0.0),
+                to: pt(0.0, h),
+                stops: &stops,
+            },
+        );
+        c.clip(&rect(0.0, 0.0, w, h), 0.14, |l| {
+            seigaiha(
+                l,
+                Rect::new(0.0, 0.0, w, h),
+                (40.0, 1.6),
+                (hex(0x0D1E52), hex(0x5EE9F6)),
+            );
+        });
+        c.fill(&rect(0.0, 0.0, 18.0, h), hex(0x0D1B4A));
+        c.fill(&rect(18.0, 0.0, 3.0, h), hex(0xF0CA73));
+        glows(c, w, h);
+        top_band(
+            c,
+            28.0,
+            (hex(0x1B5488), rgba(0xF0CA73, 0.45), 0.9),
+            (hex(0xF0CA73), 0.0),
         );
     });
-    c.fill(&rect(0.0, 0.0, 18.0, h), hex(0x0D1B4A));
-    c.fill(&rect(18.0, 0.0, 3.0, h), hex(0xF0CA73));
-    glows(c, w, h);
-    top_band(
-        c,
-        28.0,
-        (hex(0x1B5488), rgba(0xF0CA73, 0.45), 0.9),
-        (hex(0xF0CA73), 0.0),
-    );
     let (vb, tb) = boxes(c);
     header_b(c, v, vb);
     table(c, tb, (&v.days, &v.updated, h), &style_b());

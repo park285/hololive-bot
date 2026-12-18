@@ -1,3 +1,4 @@
+use crate::schedulecard::theme::Background;
 use std::f64::consts::PI;
 
 use super::layout::{
@@ -8,11 +9,9 @@ use super::shapes::{
     SaturnStyle, checker, draw_rocket, draw_saturn, pose, puffy_star, scallop, sparkle,
 };
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
-use crate::draw::geom::{
-    Affine, Arc, Pt, Rect, Shape, circle, dash, deg, mv, outline, place, pt, rect, xf,
-};
+use crate::draw::geom::{Affine, Arc, Pt, Rect, Shape, circle, dash, deg, mv, place, pt, rect, xf};
 use crate::draw::num::trunc;
 use crate::draw::text::{Face, center, right, tracked, txt};
 
@@ -49,73 +48,73 @@ impl Pal {
     }
 
     pub fn sticker(&self, c: &mut Canvas<'_>, s: &Shape, fill: Rgba) {
-        c.shadow(s, drop(0.0, 2.5, 4.0, rgba(0x1E2050, 0.40)));
-        c.fill(&outline(s, 9.0, false), self.white);
+        c.shadow(s, (0.0, 2.5), rgba(0x1E2050, 0.40));
+        c.stroke(s, 9.0, self.white);
         c.fill(s, fill);
     }
 }
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    c.fill(&rect(0.0, 0.0, w, h), P.lav);
-    let mut st = Shape::default();
-    let mut x = 0.0;
-    while x < w {
-        st.add(rect(x, 0.0, 20.0, h));
-        x += 40.0;
-    }
-    c.fill(&st, hex(0xD6D9FD));
-    c.glow(
-        pt(w * 0.42, h * 0.55),
-        300.0,
-        Tint {
-            v: 0xFFF7A6,
-            alpha: 0.50,
-        },
-    );
-    c.glow(
-        pt(w * 0.66, h + 40.0),
-        320.0,
-        Tint {
-            v: 0xFFF7A6,
-            alpha: 0.42,
-        },
-    );
-    c.glow(
-        pt(w, 0.0),
-        280.0,
-        Tint {
-            v: 0xFFFFFF,
-            alpha: 0.55,
-        },
-    );
     let (vb, tb) = boxes(c);
+    bg.paint(c, |c| {
+        pinstripes(c, hex(0xD6D9FD));
+        c.glow(
+            pt(w * 0.42, h * 0.55),
+            300.0,
+            Tint {
+                v: 0xFFF7A6,
+                alpha: 0.50,
+            },
+        );
+        c.glow(
+            pt(w * 0.66, h + 40.0),
+            320.0,
+            Tint {
+                v: 0xFFF7A6,
+                alpha: 0.42,
+            },
+        );
+        c.glow(
+            pt(w, 0.0),
+            280.0,
+            Tint {
+                v: 0xFFFFFF,
+                alpha: 0.55,
+            },
+        );
+        c.shadow(&vb.rrect(46.0), (0.0, 7.0), rgba(0x5C63C8, 0.40));
+        c.fill(&vb.rrect(46.0), P.peri);
+        c.fill(&vb.inset(4.0).rrect(42.0), P.white);
+        sky(c, vb.inset(9.0));
+    });
     panel(c, vb, v);
     table(c, tb, v);
 }
 
+pub fn pinstripes(c: &mut Canvas<'_>, stripe: Rgba) {
+    let h = 1.0 / c.s;
+    c.tile((40.0, h), |tile| {
+        tile.img.fill_over(tile.img.rect, P.lav);
+        let mut x = 0.0;
+        let right = f64::from(tile.img.rect.width()) / tile.s;
+        while x < right - 1e-8 {
+            tile.fill(&rect(x, 0.0, 20.0, h), stripe);
+            x += 40.0;
+        }
+    });
+}
+
 fn boxes(c: &Canvas<'_>) -> (Rect, Rect) {
     let (w, h) = (c.w, c.h);
-    if c.tall() {
-        let vb = Rect::new(28.0, 28.0, w - 56.0, 292.0);
-        return (
-            vb,
-            Rect::new(
-                28.0,
-                vb.bottom() + 24.0,
-                w - 56.0,
-                h - 28.0 - vb.bottom() - 24.0,
-            ),
-        );
-    }
-    let vb = Rect::new(28.0, 28.0, 376.0, h - 56.0);
+    let vb = Rect::new(28.0, 28.0, w - 56.0, 292.0);
     (
         vb,
         Rect::new(
-            vb.right() + 30.0,
             28.0,
-            w - 28.0 - vb.right() - 30.0,
-            h - 56.0,
+            vb.bottom() + 24.0,
+            w - 56.0,
+            h - 28.0 - vb.bottom() - 24.0,
         ),
     )
 }
@@ -180,80 +179,31 @@ pub fn sky(c: &mut Canvas<'_>, sky_box: Rect) {
 }
 
 fn panel(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    c.shadow(&vb.rrect(46.0), drop(0.0, 7.0, 14.0, rgba(0x5C63C8, 0.40)));
-    c.fill(&vb.rrect(46.0), P.peri);
-    c.fill(&vb.inset(4.0).rrect(42.0), P.white);
-    sky(c, vb.inset(9.0));
-    if c.tall() {
-        let r = vb.h / 2.0 - 34.0;
-        let pcx = vb.x + 40.0 + r;
-        porthole(c, v.photo, pt(pcx, vb.cy()), r);
-        let nx = pcx + r + 44.0;
-        let nw = vb.right() - 150.0 - nx;
-        name(c, v, (pt(nx + nw / 2.0, vb.cy() - 30.0), nw, 92.0));
-        draw_rocket(
-            c,
-            pose(vb.right() - 88.0, vb.cy() + 6.0, 1.18, deg(30.0)),
-            P.peri_d,
-        );
-        P.sticker(
-            c,
-            &puffy_star(pt(vb.right() - 150.0, vb.y + 52.0), (15.0, 7.5), deg(-10.0)),
-            P.yel,
-        );
-        c.fill(
-            &sparkle(vb.right() - 40.0, vb.bottom() - 48.0, 9.0),
-            P.white,
-        );
-        return;
-    }
-    column_decor(c, vb, v);
-}
-
-fn column_decor(c: &mut Canvas<'_>, vb: Rect, v: &View<'_>) {
-    let r = (vb.w / 2.0 - 46.0).min(146.0);
-    let pcy = vb.y + 46.0 + r;
-    porthole(c, v.photo, pt(vb.cx(), pcy), r);
-    let ny = pcy + r + 76.0;
-    name(c, v, (pt(vb.cx(), ny), vb.w - 48.0, 66.0));
-    let top = ny + 112.0;
-    let rest = vb.bottom() - 22.0 - top;
-    let s = (rest / 176.0).min(1.7);
+    let r = vb.h / 2.0 - 34.0;
+    let pcx = vb.x + 40.0 + r;
+    porthole(c, v.photo, pt(pcx, vb.cy()), r);
+    let nx = pcx + r + 44.0;
+    let nw = vb.right() - 150.0 - nx;
+    name(c, v, (pt(nx + nw / 2.0, vb.cy() - 30.0), nw, 92.0));
     draw_rocket(
         c,
-        pose(vb.cx() + 8.0, top + rest * 0.5, s, deg(32.0)),
+        pose(vb.right() - 88.0, vb.cy() + 6.0, 1.18, deg(30.0)),
         P.peri_d,
-    );
-    draw_saturn(
-        c,
-        pose(vb.x + 62.0, vb.bottom() - 70.0, 22.0, deg(-18.0)),
-        P.saturn(),
     );
     P.sticker(
         c,
-        &puffy_star(
-            pt(vb.right() - 58.0, top + rest * 0.2),
-            (17.0, 8.5),
-            deg(12.0),
-        ),
+        &puffy_star(pt(vb.right() - 150.0, vb.y + 52.0), (15.0, 7.5), deg(-10.0)),
         P.yel,
     );
     c.fill(
-        &sparkle(vb.right() - 46.0, vb.bottom() - 64.0, 10.0),
+        &sparkle(vb.right() - 40.0, vb.bottom() - 48.0, 9.0),
         P.white,
-    );
-    c.fill(
-        &sparkle(vb.x + 48.0, top + rest * 0.22, 7.0),
-        rgba(0xFFFFFF, 0.9),
     );
 }
 
 pub fn porthole(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
     let (cx, cy) = (at.x, at.y);
-    c.shadow(
-        &circle(cx, cy, r + 17.0),
-        drop(0.0, 5.0, 10.0, rgba(0x0E1030, 0.55)),
-    );
+    c.shadow(&circle(cx, cy, r + 17.0), (0.0, 5.0), rgba(0x0E1030, 0.55));
     c.fill(&circle(cx, cy, r + 17.0), P.peri);
     c.fill(&circle(cx, cy, r + 12.0), P.white);
     c.fill(&circle(cx, cy, r + 5.0), P.peri_d);
@@ -272,7 +222,8 @@ pub fn porthole(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
     );
     c.shadow(
         &circle(cx - r * 0.80, cy - r * 0.72, r * 0.30),
-        drop(0.0, 3.0, 5.0, rgba(0x0E1030, 0.45)),
+        (0.0, 3.0),
+        rgba(0x0E1030, 0.45),
     );
     draw_saturn(
         c,
@@ -308,12 +259,10 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
     );
     let shown = c.f.clamp(name_t, &v.name, max_w - 18.0);
     let ns = xf(&c.text_mid_shape(name_t, &shown), mv(cx, cy));
-    c.shadow(
-        &outline(&ns, 17.0, false),
-        drop(0.0, 3.0, 5.0, rgba(0x0E1030, 0.5)),
-    );
-    c.fill(&outline(&ns, 17.0, false), P.white);
-    c.fill(&outline(&ns, 9.0, false), P.navy);
+    let outer = c.text_outline(&ns, 17.0);
+    c.stamp(&outer, (0.0, 3.0), rgba(0x0E1030, 0.5));
+    c.stamp(&outer, (0.0, 0.0), P.white);
+    c.stamp(&c.text_outline(&ns, 9.0), (0.0, 0.0), P.navy);
     c.fill(&ns, P.yel);
     let per_t = tracked(25.0, Face::Round, 1.4);
     let pw = c.f.width(per_t, &v.period) + 84.0;
@@ -358,11 +307,11 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>) {
         gap: GAP,
         min_row: 2.0 * BADGE_R - 2.0,
         pad: 12.0,
-        k_max: c.k_max(),
+        k_max: super::layout::K_MAX,
     };
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec);
+    let fit = fit_week(c.f, &v.days, &st, spec);
     let mut row_y = t.y;
-    for (i, d) in days.iter().enumerate() {
+    for (i, d) in v.days.iter().enumerate() {
         let (rh, y) = (fit.heights[i], row_y);
         row_y += rh + GAP;
         let cy = y + rh / 2.0;
@@ -467,7 +416,7 @@ fn badge(c: &mut Canvas<'_>, at: Pt, d: &Day) {
         ring(c, ring_m, PI, 2.0 * PI);
     }
     let sc = scallop(at, BADGE_R, 3.0, 12);
-    c.shadow(&sc, drop(0.0, 2.5, 4.0, rgba(0x5C63C8, 0.30)));
+    c.shadow(&sc, (0.0, 2.5), rgba(0x5C63C8, 0.30));
     c.fill(&scallop(at, BADGE_R + 3.4, 3.0, 12), P.peri);
     c.fill(&sc, P.white);
     let inner = circle(bcx, cy, BADGE_R - 7.5);

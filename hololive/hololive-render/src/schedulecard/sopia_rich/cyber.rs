@@ -1,17 +1,17 @@
 use super::ring_grad;
 use super::{P, Style, WHITE, antenna_pin, signal_bars, table};
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, circle, deg, poly, pt, rect};
 use crate::draw::text::{Face, tracked};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{dots, draw_rocket, draw_saturn, pose, puffy_star, stripes};
 use crate::schedulecard::sopia::name as sopia_name;
+use crate::schedulecard::theme::Background;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
     let board = Rect::new(26.0, 26.0, w - 52.0, h - 52.0);
-    backdrop_c(c, board);
     let vb = Rect::new(board.x + 20.0, board.y + 24.0, board.w - 40.0, 268.0);
     let tb = Rect::new(
         board.x + 20.0,
@@ -19,6 +19,12 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
         board.w - 40.0,
         board.bottom() - 18.0 - vb.bottom() - 18.0,
     );
+    bg.paint(c, |c| {
+        backdrop_c(c, board);
+        c.fill(&vb.rrect(24.0), POP_COBALT);
+        c.clip(&vb.rrect(24.0), 0.18, |l| dots(l, vb, (18.0, 3.0), WHITE));
+        c.stroke(&vb.rrect(24.0), 3.4, POP_NAVY);
+    });
     header_c(c, v, vb);
     table(c, tb, v, &style_c());
 }
@@ -73,7 +79,7 @@ fn backdrop_c(c: &mut Canvas<'_>, board: Rect) {
     c.fill(&poly(&[w, h, w - 200.0, h, w, h - 160.0]), POP_CYAN);
     c.fill(&poly(&[w, 0.0, w - 190.0, 0.0, w, 170.0]), POP_PINK);
     let br = board.rrect(28.0);
-    c.shadow(&br, drop(0.0, 8.0, 18.0, rgba(0x0B1040, 0.48)));
+    c.shadow(&br, (0.0, 8.0), rgba(0x0B1040, 0.48));
     c.fill(&br, hex(0xF7F8FF));
     c.stroke(&br, 4.2, POP_NAVY);
     let tape = Rect::new(board.cx() - 180.0, board.y + 4.0, 360.0, 12.0);
@@ -84,9 +90,6 @@ fn backdrop_c(c: &mut Canvas<'_>, board: Rect) {
 }
 
 fn header_c(c: &mut Canvas<'_>, v: &View<'_>, vb: Rect) {
-    c.fill(&vb.rrect(24.0), POP_COBALT);
-    c.clip(&vb.rrect(24.0), 0.18, |l| dots(l, vb, (18.0, 3.0), WHITE));
-    c.stroke(&vb.rrect(24.0), 3.4, POP_NAVY);
     let r = vb.h / 2.0 - 28.0;
     let pcx = vb.x + 36.0 + r;
     let cy = vb.cy();

@@ -102,8 +102,10 @@
   "method": "GET",
   "path": "/api/holo/members//",
   "prefix": "",
-  "status": 301,
-  "location": "/api/holo/members/"
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
  },
  {
   "method": "GET",
@@ -222,15 +224,19 @@
   "method": "GET",
   "path": "/api/holo/members/12/schedule-card-template/",
   "prefix": "",
-  "status": 301,
-  "location": "/api/holo/members/12/schedule-card-template"
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
  },
  {
   "method": "PATCH",
   "path": "/api/holo/members/12/schedule-card-template/",
   "prefix": "",
-  "status": 307,
-  "location": "/api/holo/members/12/schedule-card-template"
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
  },
  {
   "method": "GET",
@@ -302,8 +308,10 @@
   "method": "GET",
   "path": "/api/holo/members/1/",
   "prefix": "",
-  "status": 301,
-  "location": "/api/holo/members/1"
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
  },
  {
   "method": "GET",
@@ -346,7 +354,9 @@
   "method": "GET",
   "path": "/api/holo/members/ab%20c/schedule-card-template/",
   "prefix": "",
-  "status": 301,
-  "location": "/api/holo/members/ab%20c/schedule-card-template"
+  "status": 401,
+  "location": "",
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
  }
 ]

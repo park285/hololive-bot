@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use hololive_render::schedulecard::{self, Template};
+use hololive_render::schedulecard;
 use hololive_shared::member::Member;
 
-use super::flight::{At, Job};
-use super::{Design, Inner, Schedule, ScheduleError, ScheduleKey};
+use super::flight::Job;
+use super::{Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::bot::render::PrewarmError;
-use crate::bot::render::metrics::Path;
+use crate::bot::render::draw::{Demand, Priority};
+use crate::bot::render::metrics::{CacheName, Lookup, Path, Tier};
 use crate::bot::render::shared::Kept;
 use crate::scheduleposter::PublishedSchedule;
 
@@ -15,12 +16,8 @@ impl Schedule {
         &self,
         member: &Member,
         schedule: &PublishedSchedule,
-        template: Template,
     ) -> Result<usize, PrewarmError<ScheduleError>> {
-        let missing = self
-            .inner
-            .missing_variants(member, schedule, template)
-            .await;
+        let missing = self.inner.missing_variants(member, schedule).await;
         if missing.is_empty() {
             return Ok(0);
         }
@@ -33,23 +30,14 @@ impl Inner {
         &self,
         member: &Member,
         schedule: &PublishedSchedule,
-        template: Template,
     ) -> Vec<ScheduleKey> {
-        let mut variants = schedulecard::variants(&member.channel_id, self.format, template);
+        let mut variants = schedulecard::variants(&member.channel_id);
         if variants.is_empty() {
             variants.push("");
         }
         let mut missing = Vec::with_capacity(variants.len());
         for variant in variants {
-            let key = ScheduleKey::new(
-                member,
-                schedule,
-                &Design {
-                    format: self.format,
-                    template,
-                    variant,
-                },
-            );
+            let key = ScheduleKey::new(member, schedule, variant);
             if !self.is_warm(&key, &member.channel_id).await {
                 missing.push(key);
             }
@@ -58,8 +46,8 @@ impl Inner {
     }
 
     async fn is_warm(&self, key: &ScheduleKey, channel: &String) -> bool {
+        let (shared_key, hash) = key.shared();
         if self.cache.has(key, Path::Prewarm) {
-            let (shared_key, hash) = key.shared();
             let kept = Kept {
                 key,
                 scope: channel,
@@ -69,12 +57,14 @@ impl Inner {
             };
             return self.shared.keep(&self.cache, &self.generations, kept).await;
         }
-        let at = At {
-            channel,
-            start: self.generations.current(channel),
-            path: Path::Prewarm,
-        };
-        self.shared_pages(key, &at).await.is_some()
+        if !self.shared.enabled() {
+            return false;
+        }
+        let held = self.shared.holds(&shared_key, &hash).await;
+        let result = if held { Lookup::Hit } else { Lookup::Miss };
+        self.metrics
+            .lookup((CacheName::Schedule, Tier::Shared, Path::Prewarm, result));
+        held
     }
 
     async fn prewarm_variants(
@@ -83,7 +73,8 @@ impl Inner {
         schedule: &PublishedSchedule,
         missing: Vec<ScheduleKey>,
     ) -> Result<usize, PrewarmError<ScheduleError>> {
-        let fetched = Arc::new(self.member_photo(member).await);
+        let demand = Demand::new(Priority::Prewarm);
+        let fetched = Arc::new(self.member_photo(member, &demand).await);
         let photo_missing = !member.photo.is_empty() && !fetched.photos.contains_key(&member.photo);
         if !fetched.policy.memory || photo_missing {
             return Ok(0);
@@ -96,9 +87,9 @@ impl Inner {
                 schedule: schedule.clone(),
                 highlight: Vec::new(),
                 prefetched: Some(Arc::clone(&fetched)),
-                prewarm: true,
+                priority: Priority::Prewarm,
             };
-            match self.flight(job, None).await {
+            match self.flight(job).await {
                 Ok((_, true)) => warmed += 1,
                 Ok((_, false)) => {}
                 Err(error) if error.is_budget() => return Ok(warmed),

@@ -11,11 +11,15 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::ReadError;
 use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection, charmap::Charmap};
 
-use super::canvas::Canvas;
+use super::canvas::{Canvas, OutlineCache};
 use super::color::Rgba;
-use super::geom::{Pt, Shape, pt};
+use super::geom::{Affine, Pt, Shape, pt, xf};
+use super::image::{AlphaMask, PixelRect};
 use super::unicode::{is_dash_punctuation, is_symbol};
 use crate::fonts;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
@@ -185,11 +189,26 @@ const MAX_CACHED_GLYPHS: usize = 4096;
 
 type SharedGlyphCache = ConcurrentSieveCache<(Fallback, Face, char), Arc<Glyph>>;
 
+#[derive(Clone, Eq, PartialEq, Hash)]
+struct LabelKey {
+    face: Face,
+    fallback: Fallback,
+    value: Box<str>,
+    align: Align,
+    position: [u64; 2],
+    size: u64,
+    tracking: u64,
+    scale: u64,
+    clip: PixelRect,
+}
+
 pub struct FontSet {
+    labels: ConcurrentSieveCache<LabelKey, Arc<AlphaMask>>,
     faces: Vec<Source>,
     jp: Source,
     mids: [[f64; 8]; 2],
     cache: SharedGlyphCache,
+    outlines: OutlineCache,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -224,6 +243,8 @@ impl FontSet {
             jp,
             mids: [[0.0; 8]; 2],
             cache: ConcurrentSieveCache::new(Limits::entries(MAX_CACHED_GLYPHS)),
+            outlines: OutlineCache::new(),
+            labels: ConcurrentSieveCache::new(Limits::with_bytes(384, 6 << 20)),
         };
         for fb in [Fallback::ScheduleCard, Fallback::Calendar] {
             for f in FACES {
@@ -340,6 +361,10 @@ pub struct Fonts<'r> {
 }
 
 impl<'r> Fonts<'r> {
+    pub(super) const fn outlines(&self) -> &OutlineCache {
+        &self.set.outlines
+    }
+
     pub fn new(set: &'r FontSet, fallback: Fallback) -> Self {
         Self {
             set,
@@ -362,6 +387,9 @@ impl<'r> Fonts<'r> {
     }
 
     pub fn adv(&self, fc: Face, c: char) -> f64 {
+        if let Some(glyph) = self.local.borrow().get(&(fc, c)) {
+            return glyph.adv;
+        }
         self.glyph(fc, c).adv
     }
 
@@ -389,50 +417,48 @@ impl<'r> Fonts<'r> {
         t
     }
 
-    fn break_point(&self, t: Txt, chars: &[char], max_w: f64) -> (usize, usize) {
+    fn break_point(&self, t: Txt, line: &str, max_w: f64) -> (usize, usize) {
         let (mut w, mut brk) = (0.0, 0);
-        for (i, &c) in chars.iter().enumerate() {
+        for (n, (i, c)) in line.char_indices().enumerate() {
             if c == ' ' {
                 brk = i + 1;
             } else if c == '(' && i > 0 {
                 brk = i;
             }
             w += self.adv(t.face, c) * t.size;
-            if w + t.track * super::num::float(i) > max_w {
+            if w + t.track * super::num::float(n) > max_w {
                 return (i, brk);
             }
         }
-        (chars.len(), brk)
+        (line.len(), brk)
     }
 
     pub fn wrap(&self, t: Txt, s: &str, limits: (f64, usize)) -> (Vec<String>, bool) {
         let (max_w, max_lines) = limits;
-        let mut rem = s.trim().to_owned();
+        let mut rem = s.trim();
         let mut lines = Vec::new();
         let mut cut = false;
         while lines.len() < max_lines {
-            if self.width(t, &rem) <= max_w {
-                lines.push(rem);
+            if self.width(t, rem) <= max_w {
+                lines.push(rem.to_owned());
                 return (lines, cut);
             }
             if lines.len() + 1 == max_lines {
-                lines.push(self.clamp(t, &rem, max_w));
+                lines.push(self.ellipsize(t, rem, max_w));
                 return (lines, true);
             }
-            let chars: Vec<char> = rem.chars().collect();
-            let (mut end, brk) = self.break_point(t, &chars, max_w);
+            let (mut end, brk) = self.break_point(t, rem, max_w);
             if end == 0 {
-                lines.push(self.clamp(t, &rem, max_w));
+                lines.push(self.ellipsize(t, rem, max_w));
                 return (lines, true);
             }
             if brk > 0 && brk <= end {
                 end = brk;
-            } else if chars.get(end) != Some(&' ') {
+            } else if !rem[end..].starts_with(' ') {
                 cut = true;
             }
-            lines.push(chars[..end].iter().collect::<String>().trim().to_owned());
-            let next: String = chars[end..].iter().collect();
-            next.trim().clone_into(&mut rem);
+            lines.push(rem[..end].trim().to_owned());
+            rem = rem[end..].trim();
         }
         (lines, cut)
     }
@@ -441,23 +467,31 @@ impl<'r> Fonts<'r> {
         if self.width(t, s) <= max_w {
             return s.to_owned();
         }
-        let mut chars: Vec<char> = s.chars().collect();
-        while chars.pop().is_some() {
-            let mut cand: String = chars
-                .iter()
-                .collect::<String>()
-                .trim_end_matches(' ')
-                .to_owned();
-            cand.push('…');
-            if self.width(t, &cand) <= max_w {
-                return cand;
+        self.ellipsize(t, s, max_w)
+    }
+
+    fn ellipsize(&self, t: Txt, s: &str, max_w: f64) -> String {
+        self.ellipsis_prefix(t, s, max_w)
+            .map_or_else(String::new, |prefix| format!("{prefix}…"))
+    }
+
+    pub fn ellipsis_prefix<'s>(&self, t: Txt, s: &'s str, max_w: f64) -> Option<&'s str> {
+        let ellipsis = self.adv(t.face, '…') * t.size;
+        let mut end = None;
+        let mut width = 0.0;
+        let mut space = false;
+        for (n, (i, c)) in s.char_indices().enumerate() {
+            if !space && width + ellipsis + t.track * super::num::float(n) <= max_w {
+                end = Some(i);
             }
+            width += self.adv(t.face, c) * t.size;
+            space = c == ' ';
         }
-        String::new()
+        end.map(|i| &s[..i])
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Align {
     L,
     C,
@@ -471,6 +505,16 @@ pub struct Label<'s> {
     pub x: f64,
     pub y: f64,
     pub al: Align,
+}
+
+impl Label<'_> {
+    fn left_x(self, fonts: &Fonts<'_>) -> f64 {
+        match self.al {
+            Align::L => self.x,
+            Align::C => self.x - fonts.width(self.t, self.s) / 2.0,
+            Align::R => self.x - fonts.width(self.t, self.s),
+        }
+    }
 }
 
 pub const fn left(t: Txt, s: &str, x: f64, y: f64) -> Label<'_> {
@@ -527,12 +571,7 @@ fn append_glyph(out: &mut Shape, g: &Glyph, origin: Pt, size: f64) {
 impl Canvas<'_> {
     pub fn text_shape(&self, l: Label<'_>) -> Shape {
         let f = self.f;
-        let mut x = l.x;
-        match l.al {
-            Align::C => x -= f.width(l.t, l.s) / 2.0,
-            Align::R => x -= f.width(l.t, l.s),
-            Align::L => {}
-        }
+        let mut x = l.left_x(f);
         let mut out = Shape::default();
         for c in l.s.chars() {
             let g = f.glyph(l.t.face, c);
@@ -546,8 +585,40 @@ impl Canvas<'_> {
     }
 
     pub fn text(&mut self, l: Label<'_>, col: Rgba) {
-        let s = self.text_shape(l);
-        self.fill(&s, col);
+        #[cfg(test)]
+        {
+            let width = self.f.width(l.t, l.s);
+            let left = l.left_x(self.f);
+            self.drawn_text.push(super::canvas::DrawnText {
+                value: l.s.to_owned(),
+                left,
+                right: left + width,
+                y: l.y,
+            });
+        }
+        let key = LabelKey {
+            face: l.t.face,
+            fallback: self.f.fallback,
+            value: l.s.into(),
+            align: l.al,
+            position: [l.x.to_bits(), l.y.to_bits()],
+            size: l.t.size.to_bits(),
+            tracking: l.t.track.to_bits(),
+            scale: self.s.to_bits(),
+            clip: self.img.rect,
+        };
+        let alpha = self.f.set.labels.get_or_insert_weighted(
+            key,
+            |a| size_of::<LabelKey>() + l.s.len() + size_of::<AlphaMask>() + a.pixels.capacity(),
+            || Arc::new(self.text_mask(&self.text_shape(l))),
+        );
+        self.stamp(&alpha, (0.0, 0.0), col);
+    }
+
+    pub fn transformed_text(&mut self, l: Label<'_>, transform: Affine, col: Rgba) {
+        let shape = xf(&self.text_shape(l), transform);
+        let alpha = self.text_mask(&shape);
+        self.stamp(&alpha, (0.0, 0.0), col);
     }
 
     pub fn text_mid(&mut self, l: Label<'_>, col: Rgba) {

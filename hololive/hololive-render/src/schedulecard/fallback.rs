@@ -3,11 +3,11 @@ use super::layout::{
 };
 use super::prepare::{DOW_KO, Day, View, weekday};
 use crate::Photo;
-use crate::draw::canvas::{Canvas, Medallion, Tint, drop};
+use crate::draw::canvas::{Canvas, Medallion, Tint};
 use crate::draw::color::{Rgba, hex, hsl, rgba};
 use crate::draw::geom::{Pt, Rect, circle, rect};
 use crate::draw::num::trunc;
-use crate::draw::text::{Face, center, left, right, tracked, txt};
+use crate::draw::text::{Face, left, right, tracked, txt};
 
 struct Pal {
     accent: Rgba,
@@ -39,20 +39,13 @@ impl Pal {
 pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
     let p = Pal::new(v.photo);
     c.fill(&rect(0.0, 0.0, c.w, c.h), p.soft);
-    if c.tall() {
-        band(c, &p, v);
-    } else {
-        column(c, &p, v);
-    }
+    band(c, &p, v);
     table(c, &p, table_box(c), v);
 }
 
 fn ring(c: &mut Canvas<'_>, p: &Pal, photo: Option<&Photo>, at: (f64, f64, f64)) {
     let (cx, cy, r) = at;
-    c.shadow(
-        &circle(cx, cy, r + 7.0),
-        drop(0.0, 8.0, 14.0, rgba(0x000000, 0.16)),
-    );
+    c.shadow(&circle(cx, cy, r + 7.0), (0.0, 8.0), rgba(0x000000, 0.16));
     c.fill(&circle(cx, cy, r + 7.0), p.white);
     let tint = Tint {
         v: p.tint.rgb24(),
@@ -99,42 +92,8 @@ fn band(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>) {
     );
 }
 
-const COLUMN_W: f64 = 396.0;
-
 fn table_box(c: &Canvas<'_>) -> Rect {
-    if c.tall() {
-        return Rect::new(28.0, 330.0, c.w - 56.0, c.h - 28.0 - 330.0);
-    }
-    Rect::new(
-        COLUMN_W + 28.0,
-        28.0,
-        c.w - 28.0 - COLUMN_W - 28.0,
-        c.h - 56.0,
-    )
-}
-
-fn column(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>) {
-    let (vw, r, h) = (COLUMN_W, 150.0, c.h);
-    c.fill(&rect(0.0, 0.0, vw, h), p.tint);
-    c.fill(&rect(0.0, 0.0, 10.0, h), p.accent);
-    let cy = h * 0.40 - 20.0;
-    ring(c, p, v.photo, (vw / 2.0 + 5.0, cy, r));
-    let name_t =
-        c.f.fit_size(tracked(58.0, Face::XBold, -0.3), &v.name, (vw - 56.0, 32.0));
-    let name = c.f.clamp(name_t, &v.name, vw - 56.0);
-    c.text_mid(center(name_t, &name, vw / 2.0 + 5.0, cy + r + 76.0), p.ink);
-    let period_t = tracked(PERIOD_SIZE, Face::XBold, 0.6);
-    let pw = c.f.width(period_t, &v.period) + 40.0;
-    let pcy = cy + r + 76.0 + name_t.size * 0.5 + 40.0;
-    let pl = Pill {
-        x: vw / 2.0 + 5.0 - pw / 2.0,
-        cy: pcy,
-        h: 44.0,
-        pad: 20.0,
-        t: period_t,
-        s: &v.period,
-    };
-    pill(c, pl, p.accent, p.white);
+    Rect::new(28.0, 330.0, c.w - 56.0, c.h - 28.0 - 330.0)
 }
 
 const fn row_style() -> RowStyle {
@@ -153,14 +112,14 @@ const fn row_style() -> RowStyle {
 const GAP: f64 = 10.0;
 const DATE_W: f64 = 118.0;
 
-fn spec(c: &Canvas<'_>, t: Rect) -> TableSpec {
+fn spec(t: Rect) -> TableSpec {
     TableSpec {
         inner_w: t.right() - 26.0 - (t.x + DATE_W + 26.0),
         avail: t.h - 34.0,
         gap: GAP,
         min_row: 78.0,
         pad: 13.0,
-        k_max: c.k_max(),
+        k_max: super::layout::K_MAX,
     }
 }
 
@@ -189,18 +148,19 @@ const fn slot_paint(p: &Pal) -> SlotPaint<'static> {
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
     let time_x = t.x + DATE_W + 26.0;
-    let (fit, days) = fit_week(c.f, &v.days, &st, spec(c, t));
+    let fit = fit_week(c.f, &v.days, &st, spec(t));
     let mut row_y = t.y;
-    for (i, d) in days.iter().enumerate() {
+    for (i, d) in v.days.iter().enumerate() {
         let (rh, y) = (fit.heights[i], row_y);
         row_y += rh + GAP;
         let cy = y + rh / 2.0;
         let row = Rect::new(t.x, y, t.w, rh).rrect(20.0);
-        c.shadow(&row, drop(0.0, 3.0, 7.0, rgba(0x000000, 0.07)));
+        c.shadow(&row, (0.0, 3.0), rgba(0x000000, 0.07));
         c.fill(&row, p.white);
         date(c, p, d, (t.x, cy));
+        let bar_h = (rh - 36.0).max(8.0);
         c.fill(
-            &Rect::new(t.x + DATE_W, y + 18.0, 3.0, rh - 36.0).rrect(1.5),
+            &Rect::new(t.x + DATE_W, y + (rh - bar_h) / 2.0, 3.0, bar_h).rrect(1.5),
             p.rule,
         );
         if d.slots.is_empty() {
@@ -258,12 +218,12 @@ fn date(c: &mut Canvas<'_>, p: &Pal, d: &Day, at: (f64, f64)) {
 fn dominant_hue(photo: &Photo) -> f64 {
     let img = photo.image();
     let mut hist = [0.0f64; 36];
-    let (w, h) = (img.rect.dx(), img.rect.dy());
+    let (w, h) = (img.rect.width(), img.rect.height());
     let step = usize::try_from((w / 96).max(h / 96).max(1)).unwrap_or(1);
     for y in (0..h).step_by(step) {
         for x in (0..w).step_by(step) {
             let o = img.offset(x, y);
-            let ch = |k: usize| f64::from(u32::from(img.pix[o + k]) * 0x101) / 65535.0;
+            let ch = |k: usize| f64::from(u32::from(img.pixels[o + k]) * 0x101) / 65535.0;
             let (hue, s, val) = rgb_to_hsv(ch(0), ch(1), ch(2));
             if s < 0.35 || val < 0.35 {
                 continue;

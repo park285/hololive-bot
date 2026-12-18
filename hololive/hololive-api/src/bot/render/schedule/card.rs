@@ -72,5 +72,6 @@ pub(in crate::bot::render) fn card(input: &CardInput<'_>) -> Card {
             .collect(),
         photo: input.photo.cloned(),
         variant: None,
+        provisional: schedule.provisional,
     }
 }

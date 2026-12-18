@@ -3,11 +3,11 @@ pub mod diary;
 pub mod royal;
 
 use super::Status;
-use super::layout::{RowStyle, TimeKind, layout_off, mark_band, mark_ink, text_struck, time_label};
+use super::layout::{RowStyle, TimeKind, layout_off, text_struck, time_label};
 use super::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use super::shapes::{EnvelopeStyle, crescent, draw_envelope, heart, pose};
 use super::smartrows::{Cell, Spec, fit_rows};
-use crate::draw::canvas::{Canvas, drop};
+use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Pt, Rect, Shape, circle, dash, deg, line, pt};
 use crate::draw::text::{Face, center, left, right, tracked, txt};
@@ -116,8 +116,8 @@ const fn row_style(st: &Style) -> RowStyle {
 #[derive(Clone, Copy)]
 struct Ctx {
     k: f64,
-    bpw: f64,
     time_x: f64,
+    title_x: f64,
     right: f64,
 }
 
@@ -131,13 +131,12 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
         gap: 10.0,
         min_row: 80.0,
         pad: 11.0,
-        cap_h_base: 40.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, c.k_max());
+    let fit = fit_rows(c.f, &v.days, &spec, super::layout::K_MAX);
     let ctx = Ctx {
         k: fit.k,
-        bpw: fit.bpw,
         time_x,
+        title_x: fit.title_x,
         right: t.right(),
     };
     let mut row_y = t.y;
@@ -181,9 +180,9 @@ fn row_frame(c: &mut Canvas<'_>, st: &Style, b: Rect, d: &Day) {
         st.row_fill
     };
     if st.dark {
-        c.shadow(&sh, drop(0.0, 4.0, 10.0, rgba(0x000000, 0.34)));
+        c.shadow(&sh, (0.0, 4.0), rgba(0x000000, 0.34));
     } else {
-        c.shadow(&sh, drop(0.0, 2.5, 6.0, rgba(0x8A2D3B, 0.10)));
+        c.shadow(&sh, (0.0, 2.5), rgba(0x8A2D3B, 0.10));
     }
     c.fill(&sh, fill);
     c.stroke(&sh, 2.0, st.row_border);
@@ -274,7 +273,6 @@ fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f6
     let k = ctx.k;
     let cap_h = 40.0 * k;
     for (j, sb) in cell.slots.iter().enumerate() {
-        let stacked = cell.stack[j];
         if j > 0 {
             let gy = sy - rs.slot_gap * k / 2.0;
             c.stroke_butt(
@@ -283,31 +281,18 @@ fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f6
                 st.sep,
             );
         }
-        let (top, pcy) = if stacked {
-            (sy + cap_h + 7.0 * k, sy + cap_h / 2.0)
-        } else {
-            (sy + (sb.h - sb.tb.height()) / 2.0, sy + sb.h / 2.0)
-        };
+        let top = sy + (sb.h - sb.tb.height()) / 2.0;
+        let pcy = sy + sb.h / 2.0;
         let (label, kind) = time_label(&sb.s);
-        let cw = if !stacked && kind != TimeKind::Changed {
-            ctx.bpw
-        } else {
-            cell.cap_w[j]
-        };
         let cap = Cap {
             x: ctx.time_x,
             cy: pcy,
-            w: cw,
+            w: cell.cap_w[j],
             h: cap_h,
             k,
         };
         time(c, (st, rs), (&sb.s, kind, &label), cap);
-        title(
-            c,
-            (st, rs),
-            sb,
-            (pt(ctx.time_x + cell.title_xs[j], top), pcy, k),
-        );
+        title(c, st, sb, (pt(ctx.time_x + ctx.title_x, top), pcy, k));
         sy += sb.h + rs.slot_gap * k;
     }
 }
@@ -356,31 +341,15 @@ fn time(
     }
 }
 
-fn title(
-    c: &mut Canvas<'_>,
-    sty: (&Style, &RowStyle),
-    sb: &super::layout::SlotBox,
-    at: (Pt, f64, f64),
-) {
-    let ((st, rs), (at, pcy, k)) = (sty, at);
+fn title(c: &mut Canvas<'_>, st: &Style, sb: &super::layout::SlotBox, at: (Pt, f64, f64)) {
+    let (at, pcy, k) = at;
     let s = &sb.s;
     if s.status == Status::Off && s.main == "휴방" && s.sub.is_empty() && sb.tb.tags.is_empty() {
-        let mc = crescent(at.x + 13.0, pcy, 11.5, deg(-16.0));
+        sb.tb.draw(c, at, (st.sub, st.sub));
+        let x = at.x + c.f.width(sb.tb.main_t, &s.main) + 21.0 * k;
+        let mc = crescent(x, pcy, 11.5 * k, deg(-16.0));
         c.fill(&mc, hex(0xE8BA54));
-        c.stroke(&mc, 1.2, hex(0xB88222));
-        let main_t = rs.main.scaled(k);
-        if s.highlight {
-            c.fill(
-                &mark_band(
-                    at.x + 34.0,
-                    pcy + c.f.mid(main_t),
-                    c.f.width(main_t, "휴방"),
-                    main_t,
-                ),
-                mark_ink(),
-            );
-        }
-        c.text_mid(left(main_t, "휴방", at.x + 34.0, pcy), st.sub);
+        c.stroke(&mc, 1.2 * k, hex(0xB88222));
         return;
     }
     let main = if s.status == Status::Cancelled {

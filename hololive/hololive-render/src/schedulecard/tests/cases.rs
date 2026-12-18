@@ -1,7 +1,7 @@
 use time::{Date, Month, PrimitiveDateTime, Time};
 
 use crate::Photo;
-use crate::schedulecard::{Card, Format, Item, Status};
+use crate::schedulecard::{Card, Item, Status};
 
 pub fn date(d: u8) -> Date {
     Date::from_calendar_date(2026, Month::January, d).expect("valid test date")
@@ -127,6 +127,7 @@ pub const TSUZURI: &str = "UCy9mgxB8pn2C4aNK_MPthDQ";
 pub const KYOKO: &str = "UCSjQDxud2HkAO2DVD3lwxmw";
 pub const SOPIA: &str = "UCROQtXcp2loQEmvpe5rhJzQ";
 pub const MELA: &str = "UC8eitCE9Z6EwUCs-VUi1blg";
+pub const KOYORI: &str = "UC6eWCld0KwmyHFbAqK3V-Rw";
 
 #[derive(Clone, Copy)]
 pub enum Items {
@@ -139,7 +140,6 @@ pub struct Case {
     pub name: String,
     pub channel: &'static str,
     pub variant: Option<&'static str>,
-    pub format: Format,
     pub items: Items,
     pub photo: bool,
 }
@@ -159,18 +159,20 @@ pub fn card(c: &Case) -> Card {
         },
         photo: c.photo.then(photo),
         variant: c.variant.map(str::to_owned),
+        provisional: false,
     }
 }
 
-const CHANNELS: [(&str, &str); 5] = [
+const CHANNELS: [(&str, &str); 6] = [
     ("fallback", FALLBACK),
     ("tsuzuri", TSUZURI),
     ("kyoko", KYOKO),
     ("sopia", SOPIA),
     ("mela", MELA),
+    ("koyori", KOYORI),
 ];
 
-const VARIANTS: [[&str; 3]; 11] = [
+const VARIANTS: [[&str; 3]; 16] = [
     ["tsuzuri", TSUZURI, "postage-diary"],
     ["tsuzuri", TSUZURI, "airmail-envelope"],
     ["tsuzuri", TSUZURI, "royal-post-uniform"],
@@ -182,14 +184,18 @@ const VARIANTS: [[&str; 3]; 11] = [
     ["mela", MELA, "aqua-matsuri"],
     ["mela", MELA, "hikeshi-night"],
     ["mela", MELA, "dual-tone-shrine"],
+    ["koyori", KOYORI, "asakoyo-morning"],
+    ["koyori", KOYORI, "editorial-pink"],
+    ["koyori", KOYORI, "dream-spark"],
+    ["koyori", KOYORI, "labcoat-editorial"],
+    ["koyori", KOYORI, "lab-chalkboard"],
 ];
 
-fn case(name: &str, channel: &'static str, format: Format, items: Items) -> Case {
+fn case(name: &str, channel: &'static str, items: Items) -> Case {
     Case {
         name: name.to_owned(),
         channel,
         variant: None,
-        format,
         items,
         photo: false,
     }
@@ -210,24 +216,17 @@ pub fn find(name: &str) -> Case {
 
 fn themed() -> Vec<Case> {
     let mut out = Vec::new();
-    let formats = [
-        Format::Landscape16x9,
-        Format::Landscape4x3,
-        Format::Portrait3x4,
-    ];
     for (i, (name, id)) in CHANNELS.iter().enumerate() {
-        for (j, f) in formats.iter().enumerate() {
-            out.push(Case {
-                photo: (i + j) % 2 == 0,
-                ..case(&format!("{name}-{}", f.as_str()), id, *f, Items::Busy)
-            });
-        }
+        out.push(Case {
+            photo: i % 2 == 0,
+            ..case(&format!("{name}-3x4"), id, Items::Busy)
+        });
     }
     for [name, id, v] in VARIANTS {
         out.push(Case {
             variant: Some(v),
             photo: true,
-            ..case(&format!("{name}-{v}"), id, Format::Portrait3x4, Items::Busy)
+            ..case(&format!("{name}-{v}"), id, Items::Busy)
         });
     }
     out
@@ -250,17 +249,17 @@ impl Case {
 }
 
 fn edge_cases() -> [Case; 8] {
-    use Format::{Landscape4x3, Landscape16x9, Portrait3x4};
-    use Items::{Busy, Empty, Overflow};
+    use Items::{Empty, Overflow};
     [
-        case("empty-fallback-16x9", FALLBACK, Landscape16x9, Empty),
-        case("empty-mela-hikeshi", MELA, Portrait3x4, Empty).variant("hikeshi-night"),
-        case("overflow-kyoko-4x3", KYOKO, Landscape4x3, Overflow),
-        case("overflow-tsuzuri-airmail", TSUZURI, Portrait3x4, Overflow)
-            .variant("airmail-envelope"),
-        case("overflow-sopia-16x9", SOPIA, Landscape16x9, Overflow).photo(),
-        case("overflow-mela-3x4", MELA, Portrait3x4, Overflow),
-        case("orbit-busy", SOPIA, Portrait3x4, Busy).photo(),
-        case("orbit-overflow", KYOKO, Portrait3x4, Overflow),
+        case("empty-fallback-3x4", FALLBACK, Empty),
+        case("empty-mela-hikeshi", MELA, Empty).variant("hikeshi-night"),
+        case("empty-koyori-chalkboard", KOYORI, Empty).variant("lab-chalkboard"),
+        case("overflow-kyoko-3x4", KYOKO, Overflow),
+        case("overflow-tsuzuri-airmail", TSUZURI, Overflow).variant("airmail-envelope"),
+        case("overflow-sopia-3x4", SOPIA, Overflow).photo(),
+        case("overflow-mela-3x4", MELA, Overflow),
+        case("overflow-koyori-editorial", KOYORI, Overflow)
+            .variant("editorial-pink")
+            .photo(),
     ]
 }

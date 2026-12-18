@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     find hololive -type f -exec touch -- {} + && \
     . /usr/local/share/hololive/target.env && \
     cpu="${TARGET_CPU}" && \
-    if [ -z "${cpu}" ]; then case "${CARGO_BUILD_TARGET}" in x86_64-*) cpu=x86-64 ;; *) cpu=generic ;; esac; fi && \
+    if [ -z "${cpu}" ]; then case "${CARGO_BUILD_TARGET}" in x86_64-*) cpu=x86-64 ;; *) cpu=neoverse-n1 ;; esac; fi && \
     extra= && if [ "${REVISION}" = "unknown" ]; then extra=--allow-unknown-revision; fi && \
     sh scripts/build/build-hololive-api.sh \
       --output-dir /dist \
@@ -73,7 +73,7 @@ COPY --from=builder --link --chown=1000:1000 /dist ./
 EXPOSE 30001/tcp 30001/udp 30006/tcp 30006/udp 30091/tcp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
-    CMD ["./bin/healthcheck", "--api-key-env", "API_SECRET_KEY", \
+    CMD ["./bin/healthcheck", "--container", "--api-key-env", "API_SECRET_KEY", \
          "https://127.0.0.1:30001/internal/ready", "https://127.0.0.1:30006/health"]
 
 USER 1000:1000

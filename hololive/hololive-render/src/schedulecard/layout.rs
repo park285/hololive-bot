@@ -1,8 +1,8 @@
 use super::Status;
-use super::prepare::{Day, Slot, fit_folded};
+use super::prepare::{Day, Slot};
 use crate::draw::canvas::Canvas;
 use crate::draw::color::{Rgba, rgba};
-use crate::draw::geom::{Pt, Rect, Shape, dash};
+use crate::draw::geom::{Affine, Pt, Rect, Shape, dash, xf};
 use crate::draw::num::float;
 use crate::draw::text::{Fonts, Label, Txt, center, left};
 
@@ -16,7 +16,7 @@ pub enum TimeKind {
 }
 
 pub fn time_label(s: &Slot) -> (String, TimeKind) {
-    if s.more > 0 || s.status == Status::Off {
+    if s.status == Status::Off {
         return (String::new(), TimeKind::None);
     }
     if s.status == Status::Cancelled {
@@ -40,6 +40,27 @@ pub fn time_label(s: &Slot) -> (String, TimeKind) {
     (now, TimeKind::Plain)
 }
 
+pub fn time_column_widths(days: &[Day], measure: impl Fn(&str) -> f64) -> (f64, f64) {
+    let mut base = measure("00:00");
+    let mut widest = base;
+    for slot in days
+        .iter()
+        .filter(|day| !day.off())
+        .flat_map(|day| &day.slots)
+    {
+        let (label, kind) = time_label(slot);
+        if kind == TimeKind::None {
+            continue;
+        }
+        let width = measure(&label);
+        widest = widest.max(width);
+        if kind != TimeKind::Changed {
+            base = base.max(width);
+        }
+    }
+    (base, widest)
+}
+
 #[derive(Clone, Debug)]
 pub struct TitleBlock {
     pub main: Vec<String>,
@@ -55,7 +76,6 @@ pub struct TitleBlock {
     pub tag_x: f64,
     pub tag_row: bool,
     pub status: Status,
-    pub more: i32,
     pub marked: bool,
     pub cut: bool,
 }
@@ -68,6 +88,10 @@ pub struct TitleLimits {
     pub with_tags: bool,
 }
 
+const fn main_line_height(t: Txt) -> f64 {
+    t.size * 1.24
+}
+
 impl TitleBlock {
     pub fn new(s: &Slot, main_t: Txt, sub_t: Txt) -> Self {
         Self {
@@ -78,13 +102,12 @@ impl TitleBlock {
             main_t,
             sub_t,
             tag_t: sub_t.scaled(0.8),
-            main_lh: main_t.size * 1.24,
+            main_lh: main_line_height(main_t),
             sub_lh: sub_t.size * 1.32,
             tag_lh: 0.0,
             tag_x: 0.0,
             tag_row: false,
             status: s.status,
-            more: s.more,
             marked: s.highlight,
             cut: false,
         }
@@ -132,10 +155,6 @@ impl TitleBlock {
         self.status == Status::Cancelled
     }
 
-    fn muted(&self) -> bool {
-        self.struck() || self.more > 0
-    }
-
     fn draw_main_line(&self, c: &mut Canvas<'_>, line: (&str, bool, Pt), inks: (Rgba, Rgba)) {
         let ((l, last, at), (main_col, sub_col)) = (line, inks);
         let (x, cy) = (at.x, at.y);
@@ -164,7 +183,7 @@ impl TitleBlock {
 
     pub fn draw(&self, c: &mut Canvas<'_>, at: Pt, inks: (Rgba, Rgba)) {
         let sub_col = inks.1;
-        let main_col = if self.muted() { sub_col } else { inks.0 };
+        let main_col = if self.struck() { sub_col } else { inks.0 };
         let (x, mut y) = (at.x, at.y);
         let mut last_cy = at.y;
         let sub_mid = c.f.mid(self.sub_t);
@@ -294,6 +313,17 @@ pub struct RowStyle {
     pub slot_gap: f64,
 }
 
+impl RowStyle {
+    pub fn slots_and_base_height<'a>(&self, day: &'a Day, k: f64) -> (&'a [Slot], f64) {
+        if day.off() {
+            let line = main_line_height(self.main.scaled(k));
+            return (&[], line.max(self.min_slot * k));
+        }
+        let gaps = day.slots.len().saturating_sub(1);
+        (&day.slots, self.slot_gap * k * float(gaps))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SlotBox {
     pub s: Slot,
@@ -323,7 +353,37 @@ pub struct TableSpec {
 }
 
 pub const SOFT_MIN: f64 = 0.86;
-pub const K_MIN: f64 = 0.62;
+pub const K_MAX: f64 = 1.24;
+pub const K_MIN: f64 = 0.46;
+pub const K_FLOOR: f64 = 0.16;
+pub const TIGHT_START: f64 = 0.62;
+
+pub fn compact_scale(k: f64) -> f64 {
+    if k < SOFT_MIN {
+        (k / SOFT_MIN).max(0.25)
+    } else {
+        1.0
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub static FLOOR_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn settle_floor(fits: bool) {
+    if !fits {
+        FLOOR_MISSES.with(|misses| misses.set(misses.get() + 1));
+    }
+}
+
+#[cfg(not(test))]
+pub const fn settle_floor(_: bool) {}
+
+pub fn k_step(k: f64) -> f64 {
+    if k > TIGHT_START { 0.03 } else { 0.02 }
+}
 
 fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
     let mut w: f64 = 0.0;
@@ -340,19 +400,17 @@ fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
     w
 }
 
-fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
+pub const fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
     let mut lim = TitleLimits {
         max_w: title_w,
         max_main: 2,
         max_sub: 1,
         with_tags: true,
     };
-    if d.off() {
-        (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
-    } else if d.slots.len() == 1 {
+    if d.slots.len() == 1 {
         lim.max_sub = 2;
     } else if tight {
-        (lim.max_main, lim.with_tags) = (1, false);
+        lim.max_main = 1;
     }
     lim
 }
@@ -375,9 +433,9 @@ fn build_table(f: &Fonts<'_>, tb: &Table<'_>, k: f64, tight: bool) -> (TableFit,
     let mut cut = false;
     for d in tb.days {
         let lim = day_limits(d, t.title_w, tight);
-        let mut boxes = Vec::with_capacity(d.slots.len());
-        let mut h = st.slot_gap * k * float(d.slots.len().saturating_sub(1));
-        for s in &d.slots {
+        let (slots, mut h) = st.slots_and_base_height(d, k);
+        let mut boxes = Vec::with_capacity(slots.len());
+        for s in slots {
             let b = layout_title(f, s, (st.main.scaled(k), st.sub.scaled(k)), lim);
             let sh = b.height().max(st.min_slot * k);
             h += sh;
@@ -391,26 +449,27 @@ fn build_table(f: &Fonts<'_>, tb: &Table<'_>, k: f64, tight: bool) -> (TableFit,
         }
         t.slots.push(boxes);
         t.totals.push(h);
-        let row = sp.min_row.max(h + 2.0 * sp.pad);
+        let cs = compact_scale(k);
+        let row = (sp.min_row * cs).max(h + 2.0 * sp.pad * cs);
         t.heights.push(row);
         total += row;
     }
     (t, total, cut)
 }
 
-pub fn fit_week(f: &Fonts<'_>, days: &[Day], st: &RowStyle, sp: TableSpec) -> (TableFit, Vec<Day>) {
-    fit_folded(days, |d| fit_table(f, &Table { days: d, st, sp }))
+pub fn fit_week(f: &Fonts<'_>, days: &[Day], st: &RowStyle, sp: TableSpec) -> TableFit {
+    fit_table(f, &Table { days, st, sp })
 }
 
-fn spread(mut t: TableFit, total: f64, avail: f64) -> (TableFit, bool) {
+fn spread(mut t: TableFit, total: f64, avail: f64) -> TableFit {
     let n = float(t.heights.len());
     for h in &mut t.heights {
         *h += (avail - total).max(0.0) / n;
     }
-    (t, total <= avail)
+    t
 }
 
-pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> (TableFit, bool) {
+pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> TableFit {
     let avail = tb.sp.avail;
     let mut base: Option<usize> = None;
     let mut k = tb.sp.k_max;
@@ -423,14 +482,28 @@ pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> (TableFit, bool) {
             }
         } else if total <= avail && (!cut || k <= SOFT_MIN) {
             return spread(t, total, avail);
-        } else if k <= SOFT_MIN {
-            let (t, total, _) = build_table(f, tb, k, true);
-            if total <= avail || k <= K_MIN {
-                return spread(t, total, avail);
-            }
         }
-        k -= 0.03;
+        if k <= K_MIN {
+            break;
+        }
+        k -= k_step(k);
     }
+    let mut k = TIGHT_START;
+    loop {
+        let (t, total, _) = build_table(f, tb, k, true);
+        if total <= avail || k <= K_FLOOR {
+            settle_floor(total <= avail);
+            return spread(t, total, avail);
+        }
+        k -= 0.02;
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct OffInks {
+    pub main: Rgba,
+    pub sub: Rgba,
+    pub mark: Rgba,
 }
 
 pub struct OffLine {
@@ -474,39 +547,58 @@ impl OffLine {
         w
     }
 
-    pub fn shape(&self, c: &Canvas<'_>, at: Pt) -> (Shape, Shape) {
-        let main = c.text_shape(left(
-            self.main_t,
-            &self.main,
-            at.x,
-            at.y + c.f.mid(self.main_t),
-        ));
-        if self.sub.is_empty() {
-            return (main, Shape::default());
-        }
-        let sx = at.x + c.f.width(self.main_t, &self.main) + self.gap();
-        let sub = c.text_shape(left(self.sub_t, &self.sub, sx, at.y + c.f.mid(self.sub_t)));
+    fn labels(&self, f: &Fonts<'_>, at: Pt) -> (Label<'_>, Option<Label<'_>>) {
+        let main = left(self.main_t, &self.main, at.x, at.y + f.mid(self.main_t));
+        let sub = (!self.sub.is_empty()).then(|| {
+            let x = at.x + f.width(self.main_t, &self.main) + self.gap();
+            left(self.sub_t, &self.sub, x, at.y + f.mid(self.sub_t))
+        });
         (main, sub)
     }
 
-    pub fn mark_shape(&self, c: &Canvas<'_>, at: Pt) -> Shape {
-        if !self.marked {
-            return Shape::default();
-        }
-        mark_band(
-            at.x,
-            at.y + c.f.mid(self.main_t),
-            self.width(c.f),
-            self.main_t,
-        )
+    fn mark_shape(&self, f: &Fonts<'_>, at: Pt) -> Shape {
+        mark_band(at.x, at.y + f.mid(self.main_t), self.width(f), self.main_t)
     }
 
     pub fn draw(&self, c: &mut Canvas<'_>, at: Pt, inks: (Rgba, Rgba)) {
-        let mark = self.mark_shape(c, at);
-        c.fill(&mark, mark_ink());
-        let (main, sub) = self.shape(c, at);
-        c.fill(&main, inks.0);
-        c.fill(&sub, inks.1);
+        let (main, sub) = inks;
+        self.draw_with_inks(
+            c,
+            at,
+            OffInks {
+                main,
+                sub,
+                mark: mark_ink(),
+            },
+        );
+    }
+
+    pub fn draw_with_inks(&self, c: &mut Canvas<'_>, at: Pt, inks: OffInks) {
+        if self.marked {
+            c.fill(&self.mark_shape(c.f, at), inks.mark);
+        }
+        let (main, sub) = self.labels(c.f, at);
+        c.text(main, inks.main);
+        if let Some(sub) = sub {
+            c.text(sub, inks.sub);
+        }
+    }
+
+    pub fn draw_transformed(
+        &self,
+        c: &mut Canvas<'_>,
+        placement: (Pt, Affine),
+        inks: (Rgba, Rgba),
+    ) {
+        let (at, transform) = placement;
+        if self.marked {
+            c.fill(&xf(&self.mark_shape(c.f, at), transform), mark_ink());
+        }
+        let (main, sub) = self.labels(c.f, at);
+        c.transformed_text(main, transform, inks.0);
+        if let Some(sub) = sub {
+            c.transformed_text(sub, transform, inks.1);
+        }
     }
 }
 

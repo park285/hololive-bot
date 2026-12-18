@@ -3,14 +3,14 @@ pub mod hikeshi;
 pub mod shrine;
 
 use super::Status;
-use super::layout::{TimeKind, layout_off, mark_ink, time_label};
+use super::layout::{TimeKind, layout_off, time_label};
 use super::mela::{PLATE_W, lines, off_text_w, tag_size, title};
-use super::prepare::{DOW_KO, Day, Slot, View, fit_folded, weekday};
+use super::prepare::{DOW_KO, Day, Slot, View, weekday};
 use super::shapes::{checker, draw_flame, pose, puffy_star, rounded_diamond, seigaiha, sparkle};
 use crate::draw::canvas::{Canvas, Linear, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{
-    Affine, Pt, Rect, Shape, circle, dash, deg, line, mv, outline, place, poly, pt, rect, xf,
+    Affine, Pt, Rect, Shape, circle, dash, deg, line, mv, place, poly, pt, rect, xf,
 };
 use crate::draw::text::{Face, center, right, tracked, txt};
 use std::f64::consts::PI;
@@ -94,7 +94,7 @@ fn shimenawa(c: &mut Canvas<'_>, span: (f64, f64, f64, f64), inks: [Rgba; 3]) {
             px - 1.0,
             py + 12.0,
         ]);
-        c.fill(&outline(&shide, 3.2, false), ink);
+        c.stroke(&shide, 3.2, ink);
         c.fill(&shide, WHITE);
     }
 }
@@ -103,7 +103,7 @@ fn talisman(c: &mut Canvas<'_>, at: Rect, angle: f64, inks: [Rgba; 3]) {
     let ([fill, ink, accent], w, h) = (inks, at.w, at.h);
     let m = place(at.x, at.y, 1.0, angle);
     let body = xf(&Rect::new(-w / 2.0, -h / 2.0, w, h).rrect(4.0), m);
-    c.fill(&outline(&body, 4.0, false), ink);
+    c.stroke(&body, 4.0, ink);
     c.fill(&body, fill);
     c.fill(&xf(&circle(0.0, -h * 0.32, w * 0.11), m), ink);
     c.fill(
@@ -150,8 +150,9 @@ const DAY_GAP: f64 = 11.0;
 fn table(c: &mut Canvas<'_>, t: Rect, v: (&[Day], &str, f64), st: &Style) {
     let (all, updated, h) = v;
     let usable = Rect::new(t.x, t.y, t.w, t.h - DAY_GAP * gaps(all.len()));
-    let k_max = c.k_max();
-    let (rows, days) = fit_folded(all, |d| lines(c.f, k_max, d, usable));
+    let k_max = super::layout::K_MAX;
+    let rows = lines(c.f, k_max, all, usable);
+    let days = all;
     let lane = Lane {
         x0: t.x + PLATE_W + 38.0,
         x1: t.right(),
@@ -271,12 +272,15 @@ fn day_body(c: &mut Canvas<'_>, st: &Style, lane: Lane, day: DayRow<'_>) {
 fn day_plate(c: &mut Canvas<'_>, st: &Style, d: &Day, at: (Pt, f64, f64)) {
     let (p, step, cap_h) = at;
     if st.talisman_plate {
-        talisman_date(c, p, ((step - 14.0) / 92.0).min(1.0), d);
+        let scale = ((step - 14.0) / 92.0)
+            .clamp(0.45, 1.0)
+            .min((step - 2.0) / 92.0);
+        talisman_date(c, p, scale, d);
     } else {
         diamond_date(
             c,
             p,
-            (d, (cap_h * 0.52).min(46.0), (step - 7.0) / 2.0),
+            (d, (cap_h * 0.52).min(46.0), ((step - 7.0) / 2.0).max(16.0)),
             [st.diamond_a, st.diamond_b, st.diamond_out],
         );
     }
@@ -299,7 +303,7 @@ fn group(c: &mut Canvas<'_>, st: &Style, block: Rect, at: (f64, f64, f64)) {
 }
 
 fn star_badge(c: &mut Canvas<'_>, s: &Shape, fill: Rgba) {
-    c.fill(&outline(s, 3.2, false), WHITE);
+    c.stroke(s, 3.2, WHITE);
     c.fill(s, fill);
 }
 
@@ -366,13 +370,11 @@ fn off_label(c: &mut Canvas<'_>, st: &Style, d: &Day, b: Rect) {
         ),
         st.off_pill_bg,
     );
-    c.fill(
-        &xf(&label.mark_shape(c, pt(-lw / 2.0, 0.0)), tm),
-        mark_ink(),
+    label.draw_transformed(
+        c,
+        (pt(-lw / 2.0, 0.0), tm),
+        (st.off_pill_ink, st.off_pill_ink),
     );
-    let (main_s, sub_s) = label.shape(c, pt(-lw / 2.0, 0.0));
-    c.fill(&xf(&main_s, tm), st.off_pill_ink);
-    c.fill(&xf(&sub_s, tm), st.off_pill_ink);
 }
 
 fn slot(c: &mut Canvas<'_>, st: &Style, sf: (&Slot, bool), bc: (Rect, f64)) {
@@ -406,11 +408,12 @@ fn slot(c: &mut Canvas<'_>, st: &Style, sf: (&Slot, bool), bc: (Rect, f64)) {
         tag(c, st, (kind, &label), (b, cap_h))
     };
     let tx = b.x + 34.0;
+    let vpad = (b.h * 0.24).clamp(6.0, 18.0);
     let tb = title(
         c.f,
         s,
-        (b.right() - reserve - tx, b.h - 18.0),
-        c.k_max().min((cap_h / 84.0).max(1.0)),
+        (b.right() - reserve - tx, b.h - vpad),
+        super::layout::K_MAX.min((cap_h / 84.0).max(1.0)),
     );
     let ink = if cancelled { st.muted } else { st.ink };
     tb.draw(c, pt(tx, b.cy() - tb.height() / 2.0 - 1.0), (ink, st.sub));
@@ -440,7 +443,7 @@ fn slot_badge(c: &mut Canvas<'_>, st: &Style, bc: (Rect, f64), first: bool) {
         );
     } else {
         let sp = sparkle(b.right() - 26.0, b.y + 8.0, (cap_h * 0.14).min(11.0));
-        c.fill(&outline(&sp, 3.4, false), st.cap_outline);
+        c.stroke(&sp, 3.4, st.cap_outline);
         c.fill(&sp, hex(0xFFA3D5));
     }
 }
@@ -546,7 +549,7 @@ fn diamond_date(c: &mut Canvas<'_>, at: Pt, dr: (&Day, f64, f64), cols: [Rgba; 3
         &c.text_mid_shape(txt(r * 0.74, Face::Fat), &d.date.day().to_string()),
         mv(cx - 2.0, cy - 2.0),
     );
-    c.fill(&outline(&num, 5.8, false), hex(0x1B3D92));
+    c.stroke(&num, 5.8, hex(0x1B3D92));
     c.fill(&num, WHITE);
     dow_tag(c, d, (cx, cy, r), out);
 }
@@ -596,7 +599,7 @@ fn talisman_date(c: &mut Canvas<'_>, at: Pt, s: f64, d: &Day) {
         &c.text_mid_shape(txt(38.0 * s, Face::Fat), &d.date.day().to_string()),
         mv(cx, cy - 8.0 * s),
     );
-    c.fill(&outline(&num, 4.2 * s, false), hex(0x1C144A));
+    c.stroke(&num, 4.2 * s, hex(0x1C144A));
     c.fill(&num, num_col);
     c.text_mid(
         center(
@@ -627,9 +630,10 @@ fn dark_title(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64), k: DarkInks)
     );
     let shown = c.f.clamp(name_t, &v.name, max_w - 20.0);
     let ns = xf(&c.text_mid_shape(name_t, &shown), mv(cx, y));
-    c.fill(&outline(&ns, 17.0, false), k.rim);
-    c.fill(&outline(&xf(&ns, mv(3.0, 5.0)), 11.0, false), k.shadow);
-    c.fill(&outline(&ns, 11.0, false), k.shadow);
+    c.stamp(&c.text_outline(&ns, 17.0), (0.0, 0.0), k.rim);
+    let inner = c.text_outline(&ns, 11.0);
+    c.stamp(&inner, (3.0, 5.0), k.shadow);
+    c.stamp(&inner, (0.0, 0.0), k.shadow);
     c.fill(&ns, WHITE);
     let per_t = tracked(24.0, Face::XBold, 1.0);
     let (pw, ph) = (c.f.width(per_t, &v.period) + 54.0, 42.0);
@@ -668,7 +672,7 @@ fn top_band(c: &mut Canvas<'_>, h: f64, cols: (Rgba, Rgba, f64), rule: (Rgba, f6
 fn sparkles(c: &mut Canvas<'_>, at: &[[f64; 3]], ring: f64, fill: Rgba) {
     for &[x, y, r] in at {
         let sp = sparkle(x, y, r);
-        c.fill(&outline(&sp, ring, false), WHITE);
+        c.stroke(&sp, ring, WHITE);
         c.fill(&sp, fill);
     }
 }

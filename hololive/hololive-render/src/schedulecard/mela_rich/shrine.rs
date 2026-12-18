@@ -1,48 +1,48 @@
 use super::{DarkInks, Style, WHITE, dark_title, table};
-use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, drop, stop};
+use crate::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use crate::draw::color::{Rgba, hex, rgba};
 use crate::draw::geom::{Rect, circle, deg, line, pt, rect};
 use crate::schedulecard::prepare::View;
 use crate::schedulecard::shapes::{checker, draw_flame, pose, wafu_cloud_line};
+use crate::schedulecard::theme::Background;
 
-pub fn render(c: &mut Canvas<'_>, v: &View<'_>) {
+pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     let (w, h) = (c.w, c.h);
-    let stops = [
-        stop(0.0, hex(0x3B237A)),
-        stop(0.48, hex(0x282975)),
-        stop(0.52, hex(0x1E7CA8)),
-        stop(1.0, hex(0x5CE0EB)),
-    ];
-    c.fill_linear(
-        &rect(0.0, 0.0, w, h),
-        &Linear {
-            from: pt(0.0, 0.0),
-            to: pt(w, h),
-            stops: &stops,
-        },
-    );
-    checker(c, Rect::new(0.0, 0.0, w, h), 44.0, rgba(0xFFFFFF, 0.10));
     let board = Rect::new(22.0, 22.0, w - 44.0, h - 44.0);
-    c.shadow(
-        &board.rrect(30.0),
-        drop(0.0, 8.0, 16.0, rgba(0x0E0B28, 0.45)),
-    );
-    c.fill(&board.rrect(30.0), hex(0x18153E));
-    c.stroke(&board.rrect(30.0), 4.0, hex(0x66EEFF));
-    c.stroke(&board.inset(6.0).rrect(25.0), 1.6, rgba(0xFF72BA, 0.55));
-    c.fill(&circle(board.cx(), board.y + 16.0, 6.5), hex(0xFF72BA));
-    c.stroke(
-        &line(&[
-            board.cx() - 110.0,
-            board.y,
-            board.cx(),
-            board.y + 16.0,
-            board.cx() + 110.0,
-            board.y,
-        ]),
-        3.4,
-        hex(0xFF72BA),
-    );
+    bg.paint(c, |c| {
+        let stops = [
+            stop(0.0, hex(0x3B237A)),
+            stop(0.48, hex(0x282975)),
+            stop(0.52, hex(0x1E7CA8)),
+            stop(1.0, hex(0x5CE0EB)),
+        ];
+        c.fill_linear(
+            &rect(0.0, 0.0, w, h),
+            &Linear {
+                from: pt(0.0, 0.0),
+                to: pt(w, h),
+                stops: &stops,
+            },
+        );
+        checker(c, Rect::new(0.0, 0.0, w, h), 44.0, rgba(0xFFFFFF, 0.10));
+        c.shadow(&board.rrect(30.0), (0.0, 8.0), rgba(0x0E0B28, 0.45));
+        c.fill(&board.rrect(30.0), hex(0x18153E));
+        c.stroke(&board.rrect(30.0), 4.0, hex(0x66EEFF));
+        c.stroke(&board.inset(6.0).rrect(25.0), 1.6, rgba(0xFF72BA, 0.55));
+        c.fill(&circle(board.cx(), board.y + 16.0, 6.5), hex(0xFF72BA));
+        c.stroke(
+            &line(&[
+                board.cx() - 110.0,
+                board.y,
+                board.cx(),
+                board.y + 16.0,
+                board.cx() + 110.0,
+                board.y,
+            ]),
+            3.4,
+            hex(0xFF72BA),
+        );
+    });
     let vb = Rect::new(board.x + 20.0, board.y + 24.0, board.w - 40.0, 272.0);
     let tb = Rect::new(
         board.x + 20.0,
