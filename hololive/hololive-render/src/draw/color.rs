@@ -75,3 +75,8 @@ pub fn hsl(h: f64, s: f64, l: f64) -> Rgba {
         a: 255,
     }
 }
+
+pub const fn normalize_blend(sum: u16) -> u8 {
+    let wide = sum + (sum >> 8);
+    (wide + 1 + (wide >> 8)).to_le_bytes()[1]
+}

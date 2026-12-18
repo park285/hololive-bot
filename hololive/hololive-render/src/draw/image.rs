@@ -1,3 +1,4 @@
+use super::color::normalize_blend;
 use super::num::{index, int};
 
 mod backdrop;
@@ -155,11 +156,6 @@ fn blend_over(d: &mut [u8; 4], s: [u32; 4], coverage: u8) {
     for (c, sc) in d.iter_mut().zip(s) {
         *c = ((u32::from(*c) * a + sc * ma) / 255).to_be_bytes()[2];
     }
-}
-
-const fn normalize_blend(sum: u16) -> u8 {
-    let wide = sum + (sum >> 8);
-    (wide + 1 + (wide >> 8)).to_le_bytes()[1]
 }
 
 fn fill_row(row: &mut [[u8; 4]], color: [u8; 4]) {

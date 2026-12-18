@@ -329,3 +329,13 @@ fn largest_accepted_png_decodes_within_the_crate_limit() {
     assert_eq!((img.width, img.height), (4096, 2048));
     assert!(img.pixels.iter().all(|&v| v == 0x80));
 }
+
+#[test]
+fn rgba_decoder_keeps_storage_and_truncates_only_padding() {
+    let raw = vec![1, 2, 3, 4, 5, 6, 7, 8, 9];
+    let ptr = raw.as_ptr();
+    let photo = super::rgba((2, 1), raw, 4).expect("padded RGBA");
+    assert_eq!(ptr, photo.pixels.as_ptr());
+    assert_eq!(photo.pixels, [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(super::rgba((2, 1), vec![255; 7], 4).is_err());
+}
