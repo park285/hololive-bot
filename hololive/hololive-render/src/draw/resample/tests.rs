@@ -1,10 +1,10 @@
-use super::{IRect, Image, approx_bilinear, bilinear};
+use super::{Image, PixelRect, approx_bilinear, bilinear};
 use crate::draw::num::int;
 
 fn pixels(w: usize, h: usize) -> Image {
-    let mut image = Image::new(IRect::new(7, -5, 7 + int(w), int(h) - 5));
+    let mut image = Image::new(PixelRect::new(7, -5, 7 + int(w), int(h) - 5));
     let mut seed = 312_427_u32;
-    for px in image.pix.as_chunks_mut::<4>().0 {
+    for px in image.pixels.as_chunks_mut::<4>().0 {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let [r, g, b, a] = seed.to_be_bytes();
         *px = [r.min(a), g.min(a), b.min(a), a];
@@ -17,11 +17,11 @@ fn doubled_bilinear_matches_the_general_filter_on_every_channel() {
     for (w, h) in [(1, 1), (1, 7), (7, 1), (2, 2), (13, 31), (105, 82)] {
         let src = pixels(w, h);
         let mut output = Image::sized(2 * w, 2 * h);
-        output.pix.fill(0xff);
+        output.pixels.fill(0xff);
         let mut expected = Image::sized(2 * w, 2 * h);
         approx_bilinear(&mut output, &src);
         bilinear::interpolate_image(&mut expected, &src);
-        assert_eq!(output.pix, expected.pix);
+        assert_eq!(output.pixels, expected.pixels);
     }
 }
 
@@ -35,7 +35,7 @@ fn translated_source_origins_preserve_the_same_photo_transform() {
         &Aff3([2.0, 0.0, -14.0, 0.0, 2.0, 10.0]),
         &source,
     );
-    source.rect = IRect::new(0, 0, 13, 19);
+    source.rect = PixelRect::new(0, 0, 13, 19);
     let mut origin = Image::sized(26, 38);
     transform(&mut origin, &Aff3([2.0, 0.0, 0.0, 0.0, 2.0, 0.0]), &source);
     assert_eq!(translated, origin);
@@ -43,11 +43,11 @@ fn translated_source_origins_preserve_the_same_photo_transform() {
 
 #[test]
 fn four_tap_photo_filter_matches_normalized_cubic_weights() {
-    use super::{Kernel1, convolve, interior_sample};
+    use super::{FilterKernel1D, convolve, interior_sample};
 
     let src = pixels(42, 34);
-    let mut col = Kernel1::new();
-    let mut row = Kernel1::new();
+    let mut col = FilterKernel1D::new();
+    let mut row = FilterKernel1D::new();
     for i in 0..=128 {
         let (x, y) = (9.0 + f64::from(i) / 7.0, -3.0 + f64::from(i) / 12.0);
         col.fill(x, 0.7, (src.rect.x0, src.rect.x1));

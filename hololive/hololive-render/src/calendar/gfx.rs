@@ -176,7 +176,7 @@ pub fn clamp(f: &Fonts<'_>, t: Txt, s: &str, max_w: f64) -> String {
 }
 
 pub fn fill_all(c: &mut Canvas<'_>, col: Rgba) {
-    for px in c.img.pix.as_chunks_mut::<4>().0 {
+    for px in c.img.pixels.as_chunks_mut::<4>().0 {
         *px = [col.r, col.g, col.b, col.a];
     }
 }

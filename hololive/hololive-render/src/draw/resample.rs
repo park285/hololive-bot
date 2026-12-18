@@ -1,4 +1,4 @@
-use super::image::{IRect, Image};
+use super::image::{Image, PixelRect};
 use super::num::{ceil, floor, index, trunc};
 
 mod bilinear;
@@ -30,7 +30,7 @@ fn accumulate_row(row_acc: &mut [[f64; 4]], ring_row: &[[f64; 4]], weight: f64) 
 #[derive(Clone, Copy)]
 pub struct Aff3(pub [f64; 6]);
 
-fn transform_rect(m: &Aff3, sr: IRect) -> IRect {
+fn transform_rect(m: &Aff3, sr: PixelRect) -> PixelRect {
     let m = m.0;
     let corners = [
         (sr.x0, sr.y0),
@@ -38,13 +38,13 @@ fn transform_rect(m: &Aff3, sr: IRect) -> IRect {
         (sr.x0, sr.y1),
         (sr.x1, sr.y1),
     ];
-    let mut dr = IRect::default();
+    let mut dr = PixelRect::default();
     for (i, &(px, py)) in corners.iter().enumerate() {
         let (sx, sy) = (f64::from(px), f64::from(py));
         let dx = floor(m[0] * sx + m[1] * sy + m[2]);
         let dy = floor(m[3] * sx + m[4] * sy + m[5]);
         if i == 0 {
-            dr = IRect::new(dx, dy, dx + 1, dy + 1);
+            dr = PixelRect::new(dx, dy, dx + 1, dy + 1);
             continue;
         }
         dr.x0 = dr.x0.min(dx);
@@ -74,12 +74,12 @@ fn invert(m: &Aff3) -> Aff3 {
     ])
 }
 
-struct Kernel1 {
+struct FilterKernel1D {
     lo: i32,
     weights: Vec<f64>,
 }
 
-impl Kernel1 {
+impl FilterKernel1D {
     const fn new() -> Self {
         Self {
             lo: 0,
@@ -111,7 +111,7 @@ impl Kernel1 {
 
 fn convolve(src: &Image, origin: (i32, i32), horizontal: &[f64], vertical: &[f64]) -> [f64; 4] {
     let start = src.offset(origin.0, origin.1);
-    let rows = src.pix[start..].chunks(src.stride());
+    let rows = src.pixels[start..].chunks(src.stride());
     let mut result = [0.0; 4];
     for (row, &yw) in rows.zip(vertical) {
         if yw == 0.0 {
@@ -145,7 +145,7 @@ fn interior_sample(src: &Image, sx: f64, sy: f64) -> Option<[f64; 4]> {
     Some(convolve(src, (x, y), &xw, &yw))
 }
 
-fn fffftou(f: f64) -> u8 {
+fn rounded_wide_to_u8(f: f64) -> u8 {
     let i = trunc(f + 0.5).clamp(0, 0xffff);
     u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
 }
@@ -163,7 +163,7 @@ struct RowPlan {
 
 fn transform_row_fast(src: &Image, sy: i32, plan: &ColPlan, out: &mut [[f64; 4]]) {
     let base = src.offset(src.rect.x0, sy);
-    let row = src.pix[base..base + src.stride()].as_chunks::<4>().0;
+    let row = src.pixels[base..base + src.stride()].as_chunks::<4>().0;
     for (dst, col) in out.iter_mut().zip(&plan.cols) {
         if !col.active {
             continue;
@@ -222,9 +222,9 @@ fn fill_axis_weights(
     (i, w0, w1)
 }
 
-fn build_col_kernels(sr: IRect, adr: IRect, d2s: &[f64; 6], bx: i32) -> ColPlan {
+fn build_col_kernels(sr: PixelRect, adr: PixelRect, d2s: &[f64; 6], bx: i32) -> ColPlan {
     let xscale = d2s[0].abs();
-    let dw = index(adr.dx());
+    let dw = index(adr.width());
     let mut cols = Vec::with_capacity(dw);
     let mut weights = Vec::new();
     for x in adr.x0..adr.x1 {
@@ -255,9 +255,9 @@ fn build_col_kernels(sr: IRect, adr: IRect, d2s: &[f64; 6], bx: i32) -> ColPlan 
     ColPlan { cols, weights }
 }
 
-fn build_row_kernels(sr: IRect, adr: IRect, d2s: &[f64; 6], by: i32) -> RowPlan {
+fn build_row_kernels(sr: PixelRect, adr: PixelRect, d2s: &[f64; 6], by: i32) -> RowPlan {
     let yscale = d2s[4].abs();
-    let dh = index(adr.dy());
+    let dh = index(adr.height());
     let mut rows = Vec::with_capacity(dh);
     let mut weights = Vec::new();
     let mut ring_rows = 1usize;
@@ -307,7 +307,7 @@ fn store_separable_row(dst_row: &mut [u8], cols: &[ColKernel], row_acc: &[[f64; 
         }
         let pa = p[3] * 257.0;
         for (c, &v) in px_out.iter_mut().zip(p) {
-            *c = fffftou((v * 257.0).min(pa));
+            *c = rounded_wide_to_u8((v * 257.0).min(pa));
         }
     }
 }
@@ -318,7 +318,7 @@ struct InvTransform {
     by: i32,
 }
 
-struct SepRing {
+struct RowRingBuffer {
     ring: Vec<[f64; 4]>,
     row_acc: Vec<[f64; 4]>,
     next_sy: i32,
@@ -326,7 +326,7 @@ struct SepRing {
     sr_y0: i32,
 }
 
-impl SepRing {
+impl RowRingBuffer {
     fn new(sr_y0: i32, ring_rows: usize, dw: usize) -> Self {
         Self {
             ring: vec![[0.0; 4]; ring_rows * dw],
@@ -372,12 +372,12 @@ impl SepRing {
     }
 }
 
-fn transform_separable(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransform) {
+fn transform_separable(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTransform) {
     let sr = src.rect;
     let col_plan = build_col_kernels(sr, adr, &inv.m, inv.bx);
     let row_plan = build_row_kernels(sr, adr, &inv.m, inv.by);
     let dw = col_plan.cols.len();
-    let mut state = SepRing::new(sr.y0, row_plan.ring_rows, dw);
+    let mut state = RowRingBuffer::new(sr.y0, row_plan.ring_rows, dw);
     let stride = dst.stride();
     let mut d_off = dst.offset(adr.x0, adr.y0);
     for rk in &row_plan.rows {
@@ -385,7 +385,7 @@ fn transform_separable(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransf
             state.fill(src, rk, &col_plan);
             state.blend(rk, &row_plan);
             store_separable_row(
-                &mut dst.pix[d_off..d_off + dw * 4],
+                &mut dst.pixels[d_off..d_off + dw * 4],
                 &col_plan.cols,
                 &state.row_acc,
             );
@@ -394,13 +394,13 @@ fn transform_separable(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransf
     }
 }
 
-fn transform_2d(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransform) {
+fn transform_2d(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTransform) {
     let sr = src.rect;
     let (m, bx, by) = (&inv.m, inv.bx, inv.by);
     let xscale = m[0].abs().max(m[1].abs());
     let yscale = m[3].abs().max(m[4].abs());
-    let mut kx = Kernel1::new();
-    let mut ky = Kernel1::new();
+    let mut kx = FilterKernel1D::new();
+    let mut ky = FilterKernel1D::new();
     for y in adr.y0..adr.y1 {
         let dyf = f64::from(y) + 0.5;
         for x in adr.x0..adr.x1 {
@@ -424,8 +424,8 @@ fn transform_2d(dst: &mut Image, src: &Image, adr: IRect, inv: &InvTransform) {
             });
             let pa = p[3];
             let o = dst.offset(x, y);
-            for (k, c) in dst.pix[o..o + 4].iter_mut().enumerate() {
-                *c = fffftou(p[k].min(pa));
+            for (k, c) in dst.pixels[o..o + 4].iter_mut().enumerate() {
+                *c = rounded_wide_to_u8(p[k].min(pa));
             }
         }
     }
@@ -435,7 +435,7 @@ pub fn transform(dst: &mut Image, s2d: &Aff3, src: &Image) {
     let sr = src.rect;
     let dr = transform_rect(s2d, sr);
     let adr = dst.rect.intersect(dr);
-    if adr.empty() || sr.empty() {
+    if adr.is_empty() || sr.is_empty() {
         return;
     }
     let mut d2s = invert(s2d);

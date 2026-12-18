@@ -86,7 +86,7 @@ fn arch_shape(x0: f64, y_top: f64, r: f64, bot: f64) -> Shape {
 
 fn backdrop(c: &mut Canvas<'_>) {
     c.tile((24.0, 24.0), |t| {
-        let side = f64::from(t.img.rect.dx()) / t.s;
+        let side = f64::from(t.img.rect.width()) / t.s;
         t.fill(&rect(0.0, 0.0, side, side), BLUSH);
         let mut dots = Shape::default();
         let mut y = 12.0;

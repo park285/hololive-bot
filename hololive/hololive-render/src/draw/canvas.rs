@@ -2,7 +2,7 @@ use tiny_skia::{FillRule, IntSize, Mask, PathBuilder, Transform};
 
 use super::color::{Rgba, hex};
 use super::geom::{Pt, Rect, Shape, circle, mv, outline, pt, xf};
-use super::image::{Alpha, AlphaRef, IRect, Image};
+use super::image::{AlphaMask, Image, MaskView, PixelRect};
 use super::num::{byte, ceil, floor, index, narrow, trunc};
 use super::resample::{Aff3, transform};
 use super::text::Fonts;
@@ -24,14 +24,14 @@ struct Scratch {
 }
 
 impl Scratch {
-    fn radial(&mut self, rect: IRect, origin: (Pt, f64), alpha: impl Fn(f64, u8) -> u8) {
+    fn radial(&mut self, rect: PixelRect, origin: (Pt, f64), alpha: impl Fn(f64, u8) -> u8) {
         let (center, scale) = origin;
         let square = |pos: i32, offset: f64| (f64::from(pos) / scale - offset).powi(2);
         self.radial_x.clear();
         self.radial_x
             .extend((rect.x0..rect.x1).map(|x| square(x, center.x)));
         let width = self.radial_x.len();
-        self.mask.resize(width * index(rect.dy()), 0);
+        self.mask.resize(width * index(rect.height()), 0);
         for (y, row) in (rect.y0..rect.y1).zip(self.mask.chunks_exact_mut(width)) {
             let dy = square(y, center.y);
             for (px, &dx) in row.iter_mut().zip(&self.radial_x) {
@@ -105,8 +105,8 @@ fn alpha_byte(a: f64) -> u8 {
     byte(a.clamp(0.0, 1.0) * 255.0 + 0.5)
 }
 
-fn fill_coverage(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
-    let (w, h) = (index(r.dx()), index(r.dy()));
+fn fill_coverage(scale: f64, s: &Shape, r: PixelRect, buf: &mut Vec<u8>) {
+    let (w, h) = (index(r.width()), index(r.height()));
     let need = w * h;
     buf.clear();
     buf.resize(need, 0);
@@ -117,20 +117,20 @@ fn fill_coverage(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
 }
 
 fn downsample_text(samples: &[u8], stride: usize) -> Vec<u8> {
-    let mut pix = Vec::with_capacity(samples.len() / 4);
+    let mut pixels = Vec::with_capacity(samples.len() / 4);
     for rows in samples.chunks_exact(2 * stride) {
         let (top, bottom) = rows.split_at(stride);
         let pairs = top.as_chunks::<2>().0.iter().zip(bottom.as_chunks::<2>().0);
-        pix.extend(pairs.map(|(&[a, b], &[c, d])| {
+        pixels.extend(pairs.map(|(&[a, b], &[c, d])| {
             let sum = u16::from(a) + u16::from(b) + u16::from(c) + u16::from(d);
             u8::try_from((sum + 2) / 4).expect("average of four bytes")
         }));
     }
-    pix
+    pixels
 }
 
-fn rasterize(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
-    let (w, h) = (index(r.dx()), index(r.dy()));
+fn rasterize(scale: f64, s: &Shape, r: PixelRect, buf: &mut Vec<u8>) {
+    let (w, h) = (index(r.width()), index(r.height()));
     let (ox, oy) = (f64::from(r.x0), f64::from(r.y0));
     let mut pb = PathBuilder::new();
     for sb in s.subs.iter().filter(|sb| sb.pts.len() >= 2) {
@@ -163,13 +163,13 @@ fn rasterize(scale: f64, s: &Shape, r: IRect, buf: &mut Vec<u8>) {
     }
 }
 
-fn render_photo_layer(img: &Image, mask_rect: IRect, aff: &Aff3, pix: Vec<u8>) -> Image {
-    let mut layer = Image::with_buffer(mask_rect, pix);
+fn render_photo_layer(img: &Image, mask_rect: PixelRect, aff: &Aff3, pixels: Vec<u8>) -> Image {
+    let mut layer = Image::with_buffer(mask_rect, pixels);
     transform(&mut layer, aff, img);
     layer
 }
 
-fn aligned_rect(s: &Shape, scale: f64) -> Option<IRect> {
+fn aligned_rect(s: &Shape, scale: f64) -> Option<PixelRect> {
     let [path] = s.subs.as_slice() else {
         return None;
     };
@@ -184,7 +184,7 @@ fn aligned_rect(s: &Shape, scale: f64) -> Option<IRect> {
         return None;
     }
     let [x0, y0, x1, y1] = coords.map(trunc);
-    Some(IRect::canon(x0, y0, x1, y1))
+    Some(PixelRect::from_corners(x0, y0, x1, y1))
 }
 
 impl<'a> Canvas<'a> {
@@ -217,12 +217,12 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    fn device_bounds(&self, s: &Shape, pad: f64) -> IRect {
+    fn device_bounds(&self, s: &Shape, pad: f64) -> PixelRect {
         let (x0, y0, x1, y1) = s.bounds();
         if x0.is_infinite() || (x0 + y0 + x1 + y1).is_nan() {
-            return IRect::default();
+            return PixelRect::default();
         }
-        IRect::canon(
+        PixelRect::from_corners(
             floor((x0 - pad) * self.s) - 1,
             floor((y0 - pad) * self.s) - 1,
             ceil((x1 + pad) * self.s) + 1,
@@ -230,32 +230,32 @@ impl<'a> Canvas<'a> {
         )
     }
 
-    fn dev_rect(&self, s: &Shape) -> IRect {
+    fn dev_rect(&self, s: &Shape) -> PixelRect {
         self.device_bounds(s, 0.0).intersect(self.img.rect)
     }
 
-    fn mask_into(&mut self, s: &Shape) -> Option<IRect> {
+    fn mask_into(&mut self, s: &Shape) -> Option<PixelRect> {
         let r = self.dev_rect(s);
-        if r.empty() {
+        if r.is_empty() {
             return None;
         }
         fill_coverage(self.s, s, r, &mut self.scratch.mask);
         Some(r)
     }
 
-    pub(super) fn text_mask(&mut self, shape: &Shape) -> Alpha {
+    pub(super) fn text_mask(&mut self, shape: &Shape) -> AlphaMask {
         let rect = self.dev_rect(shape);
-        if rect.empty() {
-            return Alpha {
+        if rect.is_empty() {
+            return AlphaMask {
                 rect,
-                pix: Vec::new(),
+                pixels: Vec::new(),
             };
         }
-        let high = IRect::new(rect.x0 * 2, rect.y0 * 2, rect.x1 * 2, rect.y1 * 2);
+        let high = PixelRect::new(rect.x0 * 2, rect.y0 * 2, rect.x1 * 2, rect.y1 * 2);
         let samples = &mut self.scratch.mask;
         fill_coverage(self.s * 2.0, shape, high, samples);
-        let pix = downsample_text(samples, index(high.dx()));
-        Alpha { rect, pix }
+        let pixels = downsample_text(samples, index(high.width()));
+        AlphaMask { rect, pixels }
     }
 
     pub fn fill(&mut self, s: &Shape, col: Rgba) {
@@ -267,9 +267,9 @@ impl<'a> Canvas<'a> {
             self.img.draw_uniform(
                 r,
                 col.wide(),
-                AlphaRef {
+                MaskView {
                     rect: r,
-                    pix: &self.scratch.mask,
+                    pixels: &self.scratch.mask,
                 },
             );
         }
@@ -277,7 +277,7 @@ impl<'a> Canvas<'a> {
 
     pub fn tile(&mut self, period: (f64, f64), paint: impl FnOnce(&mut Self)) {
         let r = self.img.rect;
-        if r.empty() {
+        if r.is_empty() {
             return;
         }
         let count = (1..=25)
@@ -289,13 +289,13 @@ impl<'a> Canvas<'a> {
                 whole(period.0) && whole(period.1)
             })
             .expect("tile period at supported resolution");
-        let w = trunc((period.0 * self.s * f64::from(count)).round()).min(r.dx());
-        let h = trunc((period.1 * self.s * f64::from(count)).round()).min(r.dy());
+        let w = trunc((period.0 * self.s * f64::from(count)).round()).min(r.width());
+        let h = trunc((period.1 * self.s * f64::from(count)).round()).min(r.height());
         if w <= 0 || h <= 0 {
             return;
         }
         let mut tile = Self {
-            img: Image::new(IRect::new(r.x0, r.y0, r.x0 + w, r.y0 + h)),
+            img: Image::new(PixelRect::new(r.x0, r.y0, r.x0 + w, r.y0 + h)),
             s: self.s,
             f: self.f,
             w: self.w,
@@ -304,8 +304,8 @@ impl<'a> Canvas<'a> {
         };
         paint(&mut tile);
         let stride = self.img.stride();
-        let rows = tile.img.pix.chunks_exact(tile.img.stride()).cycle();
-        for (out, src) in self.img.pix.chunks_exact_mut(stride).zip(rows) {
+        let rows = tile.img.pixels.chunks_exact(tile.img.stride()).cycle();
+        for (out, src) in self.img.pixels.chunks_exact_mut(stride).zip(rows) {
             for chunk in out.chunks_mut(src.len()) {
                 chunk.copy_from_slice(&src[..chunk.len()]);
             }
@@ -342,7 +342,7 @@ impl<'a> Canvas<'a> {
                 let t = (f64::from(y) - y0s) * dy / den;
                 let color = lut[index(trunc(t * 255.0 + 0.5).clamp(0, 255))];
                 self.img
-                    .fill_over(IRect::new(r.x0, y, r.x1, y + 1), color.wide());
+                    .fill_over(PixelRect::new(r.x0, y, r.x1, y + 1), color.wide());
             }
             return;
         }
@@ -354,19 +354,19 @@ impl<'a> Canvas<'a> {
         let start_dx = f64::from(r.x0) - x0s;
         for y in r.y0..r.y1 {
             let t0 = (start_dx * dx + (f64::from(y) - y0s) * dy) / den;
-            for x in 0..r.dx() {
+            for x in 0..r.width() {
                 let i = trunc((t0 + f64::from(x) * t_step) * 255.0 + 0.5).clamp(0, 255);
                 let c = lut[index(i)];
                 let o = layer.offset(r.x0 + x, y);
-                layer.pix[o..o + 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
+                layer.pixels[o..o + 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
             }
         }
         self.img.draw_image(
             r,
             &layer,
-            AlphaRef {
+            MaskView {
                 rect: r,
-                pix: &self.scratch.mask,
+                pixels: &self.scratch.mask,
             },
         );
         self.scratch.layer = layer.into_buffer();
@@ -374,14 +374,14 @@ impl<'a> Canvas<'a> {
 
     pub fn glow(&mut self, c: Pt, radius: f64, tint: Tint) {
         let s = self.s;
-        let r = IRect::canon(
+        let r = PixelRect::from_corners(
             trunc((c.x - radius) * s),
             trunc((c.y - radius) * s),
             trunc((c.x + radius) * s) + 1,
             trunc((c.y + radius) * s) + 1,
         )
         .intersect(self.img.rect);
-        if r.empty() {
+        if r.is_empty() {
             return;
         }
         self.scratch.radial(r, (c, s), |dist_squared, _| {
@@ -394,9 +394,9 @@ impl<'a> Canvas<'a> {
         self.img.draw_uniform(
             r,
             hex(tint.v).wide(),
-            AlphaRef {
+            MaskView {
                 rect: r,
-                pix: &self.scratch.mask,
+                pixels: &self.scratch.mask,
             },
         );
     }
@@ -427,9 +427,9 @@ impl<'a> Canvas<'a> {
         self.img.draw_image(
             r,
             &layer.img,
-            AlphaRef {
+            MaskView {
                 rect: r,
-                pix: &mask_pix,
+                pixels: &mask_pix,
             },
         );
         self.scratch.layer = layer.img.into_buffer();
@@ -443,7 +443,7 @@ impl<'a> Canvas<'a> {
     pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
         let (b, angle) = frame;
         let img = src.image();
-        let (sw, sh) = (f64::from(img.rect.dx()), f64::from(img.rect.dy()));
+        let (sw, sh) = (f64::from(img.rect.width()), f64::from(img.rect.height()));
         let k = (b.w * self.s / sw).max(b.h * self.s / sh);
         let (scx, scy) = (
             f64::from(img.rect.x0) + sw / 2.0,
@@ -468,9 +468,9 @@ impl<'a> Canvas<'a> {
             self.img.draw_image(
                 r,
                 &layer,
-                AlphaRef {
+                MaskView {
                     rect: r,
-                    pix: &self.scratch.mask,
+                    pixels: &self.scratch.mask,
                 },
             );
             self.scratch.layer = layer.into_buffer();
@@ -496,9 +496,9 @@ impl<'a> Canvas<'a> {
         self.img.draw_uniform(
             r,
             hex(v.tint.v).wide(),
-            AlphaRef {
+            MaskView {
                 rect: r,
-                pix: &self.scratch.mask,
+                pixels: &self.scratch.mask,
             },
         );
     }

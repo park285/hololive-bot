@@ -38,7 +38,7 @@ pub fn encode_png(img: &Image) -> Result<Vec<u8>, EncodingError> {
     enc.set_compression(Compression::Fast);
     enc.set_filter(png::Filter::Paeth);
     let mut writer = enc.write_header()?;
-    writer.write_image_data(&img.pix)?;
+    writer.write_image_data(&img.pixels)?;
     writer.finish()?;
     Ok(out)
 }

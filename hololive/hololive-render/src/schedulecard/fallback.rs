@@ -218,12 +218,12 @@ fn date(c: &mut Canvas<'_>, p: &Pal, d: &Day, at: (f64, f64)) {
 fn dominant_hue(photo: &Photo) -> f64 {
     let img = photo.image();
     let mut hist = [0.0f64; 36];
-    let (w, h) = (img.rect.dx(), img.rect.dy());
+    let (w, h) = (img.rect.width(), img.rect.height());
     let step = usize::try_from((w / 96).max(h / 96).max(1)).unwrap_or(1);
     for y in (0..h).step_by(step) {
         for x in (0..w).step_by(step) {
             let o = img.offset(x, y);
-            let ch = |k: usize| f64::from(u32::from(img.pix[o + k]) * 0x101) / 65535.0;
+            let ch = |k: usize| f64::from(u32::from(img.pixels[o + k]) * 0x101) / 65535.0;
             let (hue, s, val) = rgb_to_hsv(ch(0), ch(1), ch(2));
             if s < 0.35 || val < 0.35 {
                 continue;

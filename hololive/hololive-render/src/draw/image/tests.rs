@@ -1,4 +1,4 @@
-use super::{AlphaRef, IRect, Image};
+use super::{Image, MaskView, PixelRect};
 use crate::draw::color::{hex, rgba};
 
 fn expected(dst: [u8; 4], src: [u32; 4], coverage: u8) -> [u8; 4] {
@@ -12,32 +12,32 @@ fn expected(dst: [u8; 4], src: [u32; 4], coverage: u8) -> [u8; 4] {
 
 #[test]
 fn mask_blocks_and_tails_preserve_wide_alpha_compositing() {
-    let rect = IRect::new(11, -3, 11 + 291, -2);
+    let rect = PixelRect::new(11, -3, 11 + 291, -2);
     let coverages: Vec<_> = [0; 16]
         .into_iter()
         .chain([255; 16])
         .chain(0..=255)
         .chain([255, 130, 0])
         .collect();
-    let mask = AlphaRef {
+    let mask = MaskView {
         rect,
-        pix: &coverages,
+        pixels: &coverages,
     };
     let background = [17, 127, 209, 218];
     for color in [hex(0x0038_A5E1), rgba(0x0038_A5E1, 0.37), rgba(0, 0.0)] {
         let mut dst = Image::new(rect);
-        dst.pix.as_chunks_mut::<4>().0.fill(background);
+        dst.pixels.as_chunks_mut::<4>().0.fill(background);
         let mut other = dst.clone();
         let mut source = Image::new(rect);
         source
-            .pix
+            .pixels
             .as_chunks_mut::<4>()
             .0
             .fill([color.r, color.g, color.b, color.a]);
         dst.draw_uniform(rect, color.wide(), mask);
         other.draw_image(rect, &source, mask);
         assert_eq!(dst, other);
-        for (&pixel, &coverage) in dst.pix.as_chunks::<4>().0.iter().zip(&coverages) {
+        for (&pixel, &coverage) in dst.pixels.as_chunks::<4>().0.iter().zip(&coverages) {
             assert_eq!(pixel, expected(background, color.wide(), coverage));
         }
     }
@@ -47,10 +47,10 @@ fn mask_blocks_and_tails_preserve_wide_alpha_compositing() {
 fn backdrop_keeps_long_runs_and_row_boundaries_exact() {
     let mut source = Image::sized(513, 257);
     let head = source.offset(0, 1);
-    source.pix[head..head + 4].copy_from_slice(&[10, 25, 33, 50]);
-    source.pix[head + 4..].fill(255);
+    source.pixels[head..head + 4].copy_from_slice(&[10, 25, 33, 50]);
+    source.pixels[head + 4..].fill(255);
     let mut restored = Image::sized(source.width(), source.height());
-    restored.pix.fill(17);
+    restored.pixels.fill(17);
     super::Backdrop::capture(&source).paint(&mut restored);
     assert_eq!(source, restored);
 }
@@ -65,22 +65,22 @@ fn integer_blend_matches_the_wide_division_for_every_possible_sum() {
 
 #[test]
 fn flat_masks_keep_all_alpha_levels_and_tail_pixels_in_sync() {
-    let rect = IRect::new(-3, 1, 256, 2);
+    let rect = PixelRect::new(-3, 1, 256, 2);
     let mut dst = Image::new(rect);
-    let mask = AlphaRef {
+    let mask = MaskView {
         rect,
-        pix: &[255; 259],
+        pixels: &[255; 259],
     };
     for alpha in 0..=255_u8 {
         let color = rgba(0x00F8_8013, f64::from(alpha) / 255.0);
-        for (i, p) in dst.pix.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        for (i, p) in dst.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             *p = [i.to_le_bytes()[0], 73, 99, 255];
         }
         let mut filled = dst.clone();
         dst.draw_uniform(rect, color.wide(), mask);
         filled.fill_over(rect, color.wide());
         assert_eq!(dst, filled);
-        for (i, p) in dst.pix.as_chunks::<4>().0.iter().enumerate() {
+        for (i, p) in dst.pixels.as_chunks::<4>().0.iter().enumerate() {
             let src = [i.to_le_bytes()[0], 73, 99, 255];
             assert_eq!(*p, expected(src, color.wide(), 255));
         }

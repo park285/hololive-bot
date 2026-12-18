@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::draw::image::{IRect, Image};
+use crate::draw::image::{Image, PixelRect};
 
 const MAX_PHOTO_DIMENSION: u16 = 4096;
 const MAX_PHOTO_PIXELS: usize = 4096 * 4096;
@@ -40,9 +40,9 @@ impl Photo {
                 actual: rgba.len(),
             });
         }
-        let mut img = Image::new(IRect::new(0, 0, i32::from(width), i32::from(height)));
+        let mut img = Image::new(PixelRect::new(0, 0, i32::from(width), i32::from(height)));
         for (dst, src) in img
-            .pix
+            .pixels
             .as_chunks_mut::<4>()
             .0
             .iter_mut()
@@ -63,16 +63,16 @@ impl Photo {
     }
 
     pub(crate) const fn size(&self) -> (i32, i32) {
-        (self.img.rect.dx(), self.img.rect.dy())
+        (self.img.rect.width(), self.img.rect.height())
     }
 
     pub(crate) fn rgba16(&self, x: i32, y: i32) -> [u32; 4] {
         let o = self.img.offset(self.img.rect.x0 + x, self.img.rect.y0 + y);
-        let p = &self.img.pix[o..o + 4];
+        let p = &self.img.pixels[o..o + 4];
         [p[0], p[1], p[2], p[3]].map(|v| u32::from(v) * 0x101)
     }
 
     pub(crate) const fn usable(&self) -> bool {
-        !self.img.rect.empty()
+        !self.img.rect.is_empty()
     }
 }

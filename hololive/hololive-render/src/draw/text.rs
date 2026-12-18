@@ -14,7 +14,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection, charmap
 use super::canvas::{Canvas, OutlineCache};
 use super::color::Rgba;
 use super::geom::{Affine, Pt, Shape, pt, xf};
-use super::image::{Alpha, IRect};
+use super::image::{AlphaMask, PixelRect};
 use super::unicode::{is_dash_punctuation, is_symbol};
 use crate::fonts;
 
@@ -199,11 +199,11 @@ struct LabelKey {
     size: u64,
     tracking: u64,
     scale: u64,
-    clip: IRect,
+    clip: PixelRect,
 }
 
 pub struct FontSet {
-    labels: ConcurrentSieveCache<LabelKey, Arc<Alpha>>,
+    labels: ConcurrentSieveCache<LabelKey, Arc<AlphaMask>>,
     faces: Vec<Source>,
     jp: Source,
     mids: [[f64; 8]; 2],
@@ -593,7 +593,7 @@ impl Canvas<'_> {
         };
         let alpha = self.f.set.labels.get_or_insert_weighted(
             key,
-            |a| size_of::<LabelKey>() + l.s.len() + size_of::<Alpha>() + a.pix.capacity(),
+            |a| size_of::<LabelKey>() + l.s.len() + size_of::<AlphaMask>() + a.pixels.capacity(),
             || Arc::new(self.text_mask(&self.text_shape(l))),
         );
         self.stamp(&alpha, (0.0, 0.0), col);

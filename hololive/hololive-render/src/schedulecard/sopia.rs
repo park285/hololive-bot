@@ -97,7 +97,7 @@ pub fn pinstripes(c: &mut Canvas<'_>, stripe: Rgba) {
     c.tile((40.0, h), |tile| {
         tile.img.fill_over(tile.img.rect, P.lav.wide());
         let mut x = 0.0;
-        let right = f64::from(tile.img.rect.dx()) / tile.s;
+        let right = f64::from(tile.img.rect.width()) / tile.s;
         while x < right - 1e-8 {
             tile.fill(&rect(x, 0.0, 20.0, h), stripe);
             x += 40.0;

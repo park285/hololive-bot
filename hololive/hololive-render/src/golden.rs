@@ -59,7 +59,7 @@ fn box_sum(img: &Image, at: (usize, usize), ch: usize, k: usize) -> u32 {
     let w = img.width();
     (oy * k..oy * k + k)
         .map(|y| {
-            let row = &img.pix[(y * w + ox * k) * 4..(y * w + ox * k + k) * 4];
+            let row = &img.pixels[(y * w + ox * k) * 4..(y * w + ox * k + k) * 4];
             row.iter()
                 .skip(ch)
                 .step_by(4)
@@ -84,7 +84,7 @@ fn box_down(img: &Image, k: usize) -> Vec<u8> {
 
 pub fn compare(dir: &str, name: &str, img: &Image) {
     assert!(
-        img.pix.iter().skip(3).step_by(4).all(|&a| a == 255),
+        img.pixels.iter().skip(3).step_by(4).all(|&a| a == 255),
         "{name}: card must be opaque"
     );
     let g = golden(dir, name);
@@ -128,7 +128,7 @@ pub fn compare_text(dir: &str, name: &str, img: &Image, at: (usize, usize)) {
     assert!(x + g.width <= img.width() && y + g.height <= img.height());
     for (dy, expected) in g.rgb.chunks_exact(g.width * 3).enumerate() {
         let start = (img.width() * (y + dy) + x) * 4;
-        let row = &img.pix[start..start + g.width * 4];
+        let row = &img.pixels[start..start + g.width * 4];
         let pixels = row
             .as_chunks::<4>()
             .0
@@ -145,11 +145,11 @@ pub fn decode_page(data: &[u8]) -> Image {
         .read_info()
         .expect("PNG header");
     let mut image = Image::sized(crate::OUTPUT_WIDTH, crate::OUTPUT_HEIGHT);
-    let info = reader.next_frame(&mut image.pix).expect("PNG frame");
+    let info = reader.next_frame(&mut image.pixels).expect("PNG frame");
     assert_eq!((info.width, info.height), (2880, 3840));
     assert_eq!(info.color_type, png::ColorType::Rgba);
     assert_eq!(info.bit_depth, png::BitDepth::Eight);
-    assert_eq!(info.buffer_size(), image.pix.len());
-    assert!(image.pix.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+    assert_eq!(info.buffer_size(), image.pixels.len());
+    assert!(image.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     image
 }
