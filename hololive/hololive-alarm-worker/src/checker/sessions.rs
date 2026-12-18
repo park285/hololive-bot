@@ -6,7 +6,7 @@ use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
 use super::{Error, db, unique};
-use crate::dispatch::payload::{Channel, Stream};
+use crate::payload::{Channel, Stream};
 
 #[cfg(test)]
 mod tests;

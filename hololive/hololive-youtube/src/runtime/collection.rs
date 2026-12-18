@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
-use hololive_shared::exposition::{Families, Metric};
+use hololive_shared::metrics::{Families, Metric};
 use hololive_shared::postgres::{self, Row};
 
 use super::metrics::{float, unix_seconds};

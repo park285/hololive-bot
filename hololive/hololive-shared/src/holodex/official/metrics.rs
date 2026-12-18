@@ -3,7 +3,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::Reason;
-use crate::exposition::{Families, Metric, Observations};
+use crate::metrics::{Families, Metric, Observations};
 
 const FALLBACK: Metric<'static> = Metric::counter(
     "hololive_holodex_official_schedule_fallback_total",

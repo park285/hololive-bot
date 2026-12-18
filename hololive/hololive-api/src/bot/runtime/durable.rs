@@ -10,8 +10,8 @@ use hololive_bot_durability::durability::{
     Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome,
     InboxRepository, ReplyOutboxRepository, ReplyPolicy, Store,
 };
+use hololive_shared::hex::hex;
 use hololive_shared::lifecycle::{Reporter, Supervisor};
-use hololive_shared::youtube::hex;
 use iris_client::Error as IrisError;
 use iris_client::webhook::{Message, decode_message};
 use kakaotalk_bot_runtime::Sender as OfficialSender;

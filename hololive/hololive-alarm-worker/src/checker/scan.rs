@@ -16,8 +16,8 @@ use super::sessions::{Session, Sessions};
 use super::targets::{ChannelRooms, Subscribers};
 use super::tier::{Tiers, scheduled_check};
 use super::{Error, channel_of, concurrently, is_upcoming};
-use crate::dispatch::payload::Stream;
 use crate::ledger::{self, Notification};
+use crate::payload::Stream;
 
 #[cfg(test)]
 mod tests;

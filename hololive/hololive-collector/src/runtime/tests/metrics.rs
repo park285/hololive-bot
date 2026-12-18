@@ -3,7 +3,7 @@ use std::time::Duration;
 use hololive_shared::contracts::sourceobservation::{
     LeaseProof, ObservationKind as Kind, Provider,
 };
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 use time::macros::datetime;
 
 use crate::collection::JobKind;

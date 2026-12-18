@@ -1,5 +1,5 @@
 use super::{dedupe_key, send_units};
-use crate::dispatch::payload::{Broadcast, Event, Stream};
+use crate::payload::{Broadcast, Event, Stream};
 
 const LIVE: &[u8] = include_bytes!("../payload/fixtures/live.json");
 const LIVE_CATCHUP: &[u8] = include_bytes!("../payload/fixtures/live_catchup.json");

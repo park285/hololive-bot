@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::exposition::{Families, Metric, Observations};
+use hololive_shared::metrics::{Families, Metric, Observations};
 
 use super::idle::Woken;
 use crate::ledger::{Miss, Reason};

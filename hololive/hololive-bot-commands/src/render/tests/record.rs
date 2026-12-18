@@ -1,6 +1,6 @@
 use bytes::Bytes;
+use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
-use hololive_shared::youtube::hex;
 
 use super::support::png;
 use crate::render::record::{SHARED_MAX_BYTES, encode, encoded_size, is_card_image, open};

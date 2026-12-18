@@ -14,8 +14,8 @@ use super::{
     Starts,
 };
 use crate::config::XSpaces;
-use crate::dispatch::payload::{DeliveryContext, Event, XSpace};
 use crate::ledger::{self, Delivery, PublishError};
+use crate::payload::{DeliveryContext, Event, XSpace};
 use crate::subscription::{self, StoreError};
 
 #[cfg(test)]

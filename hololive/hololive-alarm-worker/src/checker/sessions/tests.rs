@@ -5,8 +5,8 @@ use time::{Duration, OffsetDateTime};
 
 use super::{Session, Sessions, Settlements, Windows};
 use crate::checker::testing::{Database, at};
-use crate::dispatch::payload::{Broadcast, Channel, DeliveryContext, Event, Stream};
 use crate::ledger::{Delivery, Store};
+use crate::payload::{Broadcast, Channel, DeliveryContext, Event, Stream};
 
 const NOW: &str = "2026-05-24T10:00:00Z";
 

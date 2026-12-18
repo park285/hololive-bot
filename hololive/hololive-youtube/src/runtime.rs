@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use hololive_shared::contracts::sourceobservation::ObservationKind;
-use hololive_shared::exposition::Families;
 use hololive_shared::health::Health;
+use hololive_shared::metrics::Families;
 use hololive_shared::postgres::Pool;
 use hololive_shared::runtimepolicy::POSTGRES_RUNTIME_ROLE_USER;
 use hololive_shared::valkey::Signaler;

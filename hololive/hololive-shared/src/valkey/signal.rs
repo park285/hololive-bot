@@ -6,7 +6,7 @@ use tokio::time::Instant;
 use redis::aio::ConnectionManager;
 
 use super::{Error, Valkey, command};
-use crate::exposition::{Families, Metric};
+use crate::metrics::{Families, Metric};
 
 const GUARD_TTL_SECONDS: u64 = 3;
 const QUEUE_TTL_SECONDS: u64 = 5;

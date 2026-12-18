@@ -192,7 +192,7 @@ impl Pipeline {
     }
 
     pub fn metrics(&self) -> String {
-        let mut families = hololive_shared::exposition::Families::default();
+        let mut families = hololive_shared::metrics::Families::default();
         self.shared.metrics.export(&mut families);
         String::from_utf8(families.render()).expect("utf8")
     }

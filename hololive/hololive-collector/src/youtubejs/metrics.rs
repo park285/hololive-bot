@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use hololive_shared::contracts::sourceobservation::CollectionErrorCode;
-use hololive_shared::exposition::{Families, Metric, Observations};
+use hololive_shared::metrics::{Families, Metric, Observations};
 
 use super::control::HealthResponse;
 use crate::collecterr::CollectError;

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
-use hololive_shared::exposition::{Families, Metric};
+use hololive_shared::metrics::{Families, Metric};
 
 const FALLBACK_TOTAL: Metric<'static> = Metric::counter(
     "hololive_bot_image_text_fallback_total",

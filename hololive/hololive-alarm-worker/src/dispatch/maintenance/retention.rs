@@ -1,4 +1,4 @@
-use hololive_shared::exposition::{Families, Metric};
+use hololive_shared::metrics::{Families, Metric};
 use tokio_util::sync::CancellationToken;
 
 use super::{Counter, pause};

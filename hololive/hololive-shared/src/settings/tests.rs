@@ -1,5 +1,4 @@
 mod api_settings;
-mod cache;
 mod golden;
 
 use envutil::Env;

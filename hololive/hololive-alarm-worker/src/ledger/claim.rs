@@ -10,7 +10,7 @@ use super::{
     Claim, Error, MAX_PER_SEND_UNIT, Status, Store, StoredError, Terminal, Worker, column, limit,
     millis, releasable, status,
 };
-use crate::dispatch::payload::{DeliveryContext, Event};
+use crate::payload::{DeliveryContext, Event};
 
 const PAYLOAD_ERROR: &str = "payload";
 const READY_PREDICATE: &str = "/* fragment:ready_predicate */";

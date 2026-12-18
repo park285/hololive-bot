@@ -8,7 +8,7 @@ use kakaotalk_bot::model::{BasicCard, Button, LimitError, Link, ListCard, ListIt
 use kakaotalk_bot::{Component, Outputs, SkillResponse, ValidationError};
 
 use super::watch_url;
-use crate::dispatch::payload::Broadcast;
+use crate::payload::Broadcast;
 
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
 const CARD_THUMBNAIL: &str = "hqdefault.jpg";

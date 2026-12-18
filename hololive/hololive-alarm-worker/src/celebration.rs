@@ -6,8 +6,8 @@ use thiserror::Error;
 use time::{Date, Duration, Month, OffsetDateTime, Time, UtcOffset};
 use tokio_util::sync::CancellationToken;
 
-use crate::dispatch::payload::{Celebration, DeliveryContext, Event};
 use crate::ledger::{Delivery, PublishCounts, PublishError, Publisher};
+use crate::payload::{Celebration, DeliveryContext, Event};
 
 #[cfg(test)]
 mod tests;

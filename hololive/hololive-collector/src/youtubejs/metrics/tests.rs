@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 
 use super::{RpcMetrics, export_proof};
 use crate::youtubejs::testkit::{Answer, serve};

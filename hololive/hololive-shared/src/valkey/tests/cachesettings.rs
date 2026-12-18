@@ -1,6 +1,6 @@
 use crate::secret::Secret;
-use crate::settings::{CacheSettings, PortOutOfRange};
-use crate::valkey;
+use crate::settings::CacheSettings;
+use crate::valkey::{Config, PortOutOfRange};
 
 fn settings(port: i64) -> CacheSettings {
     CacheSettings {
@@ -16,7 +16,7 @@ fn settings(port: i64) -> CacheSettings {
 
 #[test]
 fn cache_settings_carry_every_field_into_the_valkey_config() {
-    let config = valkey::Config::try_from(&settings(6380)).expect("in range");
+    let config = Config::try_from(&settings(6380)).expect("in range");
 
     assert_eq!(
         (
@@ -44,13 +44,13 @@ fn cache_settings_carry_every_field_into_the_valkey_config() {
 fn cache_ports_outside_the_u16_range_are_refused_by_value() {
     for port in [0, 65_535] {
         assert_eq!(
-            valkey::Config::try_from(&settings(port)).map(|config| config.port),
+            Config::try_from(&settings(port)).map(|config| config.port),
             Ok(u16::try_from(port).expect("edge fits")),
             "{port}"
         );
     }
     for port in [-1, 65_536] {
-        let refused = valkey::Config::try_from(&settings(port)).map(|config| config.port);
+        let refused = Config::try_from(&settings(port)).map(|config| config.port);
         assert_eq!(refused, Err(PortOutOfRange { port }));
         assert_eq!(
             PortOutOfRange { port }.to_string(),

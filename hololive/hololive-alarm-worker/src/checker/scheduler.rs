@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hololive_alarm_youtube::kv::{Hashes, Kv};
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 use hololive_shared::postgres::Pool;
 use time::OffsetDateTime;
 use tokio::sync::watch;

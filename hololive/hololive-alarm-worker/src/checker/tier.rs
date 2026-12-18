@@ -5,7 +5,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::is_upcoming;
 use super::policy::{Policy, Window};
-use crate::dispatch::payload::Stream;
+use crate::payload::Stream;
 
 #[cfg(test)]
 mod tests;

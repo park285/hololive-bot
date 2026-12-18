@@ -268,7 +268,7 @@ fn projection_hash_matches_go_encoding() {
 
 #[test]
 fn reasons_hash_matches_go_length_prefixed_encoding() {
-    let hex = |bytes: [u8; 32]| hololive_shared::youtube::hex(&bytes);
+    let hex = |bytes: [u8; 32]| hololive_shared::hex::hex(&bytes);
     assert_eq!(
         hex(hash_reasons(&[])),
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

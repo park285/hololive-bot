@@ -20,8 +20,8 @@ use super::identity::{Call, Identity, call, client, identity};
 use super::{PROFILE_FIXTURE, env};
 use crate::checker::LiveSource;
 use crate::config::RuntimeConfig;
-use crate::dispatch::payload::Stream;
 use crate::dispatch::runner::tests::fake_iris::FakeIris;
+use crate::payload::Stream;
 use crate::runtime::infra::connect;
 use crate::runtime::{Infrastructure, Runtime, build};
 

@@ -1,7 +1,7 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::exposition::{Families, Metric};
+use hololive_shared::metrics::{Families, Metric};
 use tokio::time::Instant;
 
 use super::{Counter, unix_seconds};

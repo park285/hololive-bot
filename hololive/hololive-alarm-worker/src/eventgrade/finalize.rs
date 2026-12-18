@@ -4,8 +4,8 @@ use hololive_shared::contracts::alarm::GradeRegion;
 use hololive_shared::postgres::{self, Pool, Querier, Row, Statement, Tx};
 use thiserror::Error;
 
-use crate::dispatch::payload::{DeliveryContext, Event, EventGrade, Region};
 use crate::ledger::{Delivery, PublishError, PublishOutcome, Publisher, Receipt};
+use crate::payload::{DeliveryContext, Event, EventGrade, Region};
 
 #[cfg(test)]
 mod tests;

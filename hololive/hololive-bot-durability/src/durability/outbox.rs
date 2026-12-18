@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use hololive_shared::hex::hex;
 use hololive_shared::kakaobot::ROOM_PREFIX;
 use hololive_shared::sha256::sha256;
-use hololive_shared::youtube::hex;
 use sqlitedb::WriteError;
 use sqlitedb::rusqlite::types::Value;
 use sqlitedb::rusqlite::{params, params_from_iter};

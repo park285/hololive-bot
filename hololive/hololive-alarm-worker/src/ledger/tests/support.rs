@@ -4,8 +4,8 @@ use hololive_dbtest::TestDatabase;
 use hololive_shared::postgres::{AcquirePolicy, Pool, Querier, Row, Statement, ToSql};
 use hololive_shared::rfc3339::Timestamp;
 
-use crate::dispatch::payload::{Broadcast, Channel, DeliveryContext, Event, Stream};
 use crate::ledger::{Claim, Delivery, Drained, Leased, Store, Worker};
+use crate::payload::{Broadcast, Channel, DeliveryContext, Event, Stream};
 
 pub(super) const ROLE: &str = "hololive_alarm_worker";
 pub(super) const CHANNEL: &str = "UCledger";

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::exposition::{Families, Metric, Observations};
+use hololive_shared::metrics::{Families, Metric, Observations};
 
 const REQUESTS: Metric<'static> = Metric::counter(
     "bot_render_cache_requests_total",

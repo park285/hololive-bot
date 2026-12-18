@@ -25,7 +25,7 @@ use hololive_bot_durability::durability::{
     OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
     WebhookNonceStore, official_images_path, store_path,
 };
-use hololive_shared::exposition::{Families, Gather};
+use hololive_shared::exposition::Gather;
 use hololive_shared::failure::{Context, Failure, render};
 use hololive_shared::health::Health;
 use hololive_shared::holodex;
@@ -34,6 +34,7 @@ use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
 use hololive_shared::messagestrings::{
     CALENDAR_KEYS, Key, MessageStrings, NAMESPACE_ERROR, Requirements,
 };
+use hololive_shared::metrics::Families;
 use hololive_shared::postgres::Pool;
 use hololive_shared::template::Renderer;
 use hololive_shared::valkey::Valkey;

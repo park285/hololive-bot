@@ -126,7 +126,7 @@ pub fn capacity_targets(count: usize) -> (Vec<TargetSpec>, Vec<TargetReason>) {
     (0..count)
         .map(|index| {
             let digest = sha256(format!("capacity-subject-{index}").as_bytes());
-            let subject = format!("UC{}", hololive_shared::youtube::hex(&digest[..11]));
+            let subject = format!("UC{}", hololive_shared::hex::hex(&digest[..11]));
             let spec = target(
                 &subject,
                 KINDS[index % KINDS.len()],

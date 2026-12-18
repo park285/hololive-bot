@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::exposition::{Families, Metric, Observations};
+use hololive_shared::metrics::{Families, Metric, Observations};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 

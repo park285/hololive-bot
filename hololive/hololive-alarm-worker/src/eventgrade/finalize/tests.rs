@@ -2,10 +2,10 @@ use hololive_shared::contracts::alarm::GradeRegion;
 use time::Duration;
 
 use super::{Pending, Rejection, decide, pending, publish, settle};
-use crate::dispatch::payload::{EventGrade, Outcome, Region};
 use crate::eventgrade::consume;
 use crate::eventgrade::testsupport::{Fixture, LADDER, catalog, chapter, cutoff, now};
 use crate::ledger::{Publisher, Store};
+use crate::payload::{EventGrade, Outcome, Region};
 
 const IN_FLIGHT: &str = "INSERT INTO event_grade_collection_leases(job_key,region,kind,event_id,chapter_id,fence_epoch,owner_instance,claimed_at,lease_expires_at)
      VALUES ('cutoff:test','jp','cutoff',$1,$2,1,'collector-c:test',statement_timestamp(),statement_timestamp()+interval '1 minute')";

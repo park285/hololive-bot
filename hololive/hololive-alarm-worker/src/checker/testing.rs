@@ -18,8 +18,8 @@ use super::metrics::Metrics;
 use super::scan::Shared;
 use super::sessions::Sessions;
 use super::targets::Subscribers;
-use crate::dispatch::payload::{Channel, Stream};
 use crate::ledger::Store;
+use crate::payload::{Channel, Stream};
 
 type Hash = HashMap<String, String>;
 

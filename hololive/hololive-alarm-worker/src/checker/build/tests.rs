@@ -3,8 +3,8 @@ use time::Duration;
 use super::{live_start, notification, observed_recently, selection_label};
 use crate::checker::dedup::ScheduleChange;
 use crate::checker::testing::{at, stream, upcoming};
-use crate::dispatch::payload::Broadcast;
 use crate::ledger::Notification;
+use crate::payload::Broadcast;
 
 #[test]
 fn selection_labels_match_the_go_metric_values() {

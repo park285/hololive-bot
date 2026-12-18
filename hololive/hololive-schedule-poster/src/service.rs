@@ -143,7 +143,7 @@ impl Shared {
             .await
             .map_err(ImageError::Unavailable)?;
         if !collected_sha256.is_empty()
-            && hololive_shared::youtube::hex(&hololive_shared::sha256::sha256(&fetched.data))
+            && hololive_shared::hex::hex(&hololive_shared::sha256::sha256(&fetched.data))
                 != collected_sha256
         {
             return Err(ImageError::Changed);

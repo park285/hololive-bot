@@ -2,13 +2,12 @@ use std::fmt;
 use std::str::FromStr;
 
 use hololive_shared::contracts::alarm::{AlarmKind, CelebrationKind};
+use hololive_shared::hex::hex;
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::sha256::sha256;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
-
-use super::hex;
 
 #[cfg(test)]
 mod tests;

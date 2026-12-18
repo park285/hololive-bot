@@ -293,7 +293,7 @@ youtubejs_po_proof_upstream_requests_total 4
 ";
 
 async fn proof(helper: &Helper) -> String {
-    let mut families = hololive_shared::exposition::Families::default();
+    let mut families = hololive_shared::metrics::Families::default();
     helper.export_proof(&mut families).await;
     String::from_utf8(families.render()).expect("utf8")
 }

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::checker::policy::Policy;
 use crate::checker::testing::{at, upcoming};
-use crate::dispatch::payload::Stream;
+use crate::payload::Stream;
 
 const CHANNEL: &str = "UC_A";
 

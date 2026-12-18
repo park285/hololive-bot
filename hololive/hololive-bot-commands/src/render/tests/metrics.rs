@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 
 use crate::render::metrics::{
     CacheName, DURATION_BUCKETS, Eviction, Lookup, Metrics, Mode, Outcome, Path, PrerenderKind,

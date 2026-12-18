@@ -5,7 +5,7 @@ use hololive_shared::contracts::sourceobservation::{
     ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, Completeness, Continuity,
     FailureClass, ObservationKind as Kind, Provider, Status,
 };
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 use hololive_shared::postgres::{
     AcquirePolicy, Options, Pool, PoolOptions, Querier, RuntimeParams, Statement,
 };

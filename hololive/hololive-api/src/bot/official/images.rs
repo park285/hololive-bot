@@ -2,7 +2,7 @@ use bytes::Bytes;
 use hololive_bot_durability::durability::{
     Error, ImageDigest, ImageType, OfficialImageRepository, PublishedImage,
 };
-use hololive_shared::youtube::push_hex;
+use hololive_shared::hex::push_hex;
 
 pub const IMAGE_PATH_PREFIX: &str = "/i/";
 

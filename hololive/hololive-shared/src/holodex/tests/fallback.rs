@@ -236,7 +236,7 @@ async fn official_and_fallback_metrics_render_with_go_names_labels_and_buckets()
         .upcoming_by_org(24, Org::Hololive)
         .await
         .expect_err("both fail");
-    let mut families = crate::exposition::Families::default();
+    let mut families = crate::metrics::Families::default();
 
     crate::holodex::export(&mut families);
 

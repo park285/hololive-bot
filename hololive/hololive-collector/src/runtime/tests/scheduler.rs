@@ -6,7 +6,7 @@ use std::time::Duration;
 use hololive_shared::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, ObservationKind as Kind,
 };
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 use hololive_shared::postgres::Querier;
 use time::OffsetDateTime;
 use tokio::time::{Instant, sleep};

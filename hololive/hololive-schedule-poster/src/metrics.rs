@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hololive_api_shared::scheduleposter::PostStatus;
-use hololive_shared::exposition::{Families, Metric};
+use hololive_shared::metrics::{Families, Metric};
 
 use super::config::Target;
 

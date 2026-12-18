@@ -2,7 +2,7 @@ use std::future::Future;
 
 use hololive_shared::holodex;
 
-use crate::dispatch::payload::{Channel, Stream};
+use crate::payload::{Channel, Stream};
 
 pub trait LiveSource: Send + Sync + 'static {
     fn live_status(

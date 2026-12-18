@@ -11,8 +11,8 @@ use super::super::idle::{Idle, Woken};
 use super::super::metrics::Metrics;
 use super::super::plan::{Plan, retry_after};
 use super::support::{delivery, policy};
-use crate::dispatch::payload::{Event, Stream};
 use crate::ledger::{Claim, Claimed, Disposition, Leased, Unit};
+use crate::payload::{Event, Stream};
 
 type Shape<'a> = (i64, Option<&'a str>, Vec<i64>);
 

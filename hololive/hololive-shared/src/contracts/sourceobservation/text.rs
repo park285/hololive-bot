@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use super::error::{Checked, reject};
+use crate::hex::hex;
 use crate::rfc3339::Timestamp;
 use crate::sha256::sha256;
-use crate::youtube::hex;
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&sha256(bytes))

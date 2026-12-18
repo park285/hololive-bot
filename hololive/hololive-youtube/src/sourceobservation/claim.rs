@@ -2,8 +2,8 @@ use std::time::{Duration, Instant};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use hololive_shared::contracts::sourceobservation::ObservationKind;
+use hololive_shared::hex::hex;
 use hololive_shared::postgres::{Querier, Row, Statement};
-use hololive_shared::youtube::hex;
 use workercontract::QueueValues;
 
 use super::error::{Error, Invalid};

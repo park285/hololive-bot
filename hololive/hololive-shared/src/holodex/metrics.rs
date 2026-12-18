@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use crate::exposition::{Families, Metric};
+use crate::metrics::{Families, Metric};
 
 const SHARED_STATE_FAILURES: Metric<'static> = Metric::counter(
     "hololive_holodex_shared_state_failures_total",

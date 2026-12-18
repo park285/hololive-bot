@@ -11,8 +11,8 @@ use super::{
 use hololive_shared::contracts::alarm::CelebrationKind;
 use tokio_util::sync::CancellationToken;
 
-use crate::dispatch::payload::Celebration;
 use crate::ledger::{Publisher, Store};
+use crate::payload::Celebration;
 
 fn day(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("calendar date")

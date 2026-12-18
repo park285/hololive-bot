@@ -8,7 +8,7 @@ use crate::checker::Error;
 use crate::checker::build::notification;
 use crate::checker::sessions::Session;
 use crate::checker::testing::{FakeHolodex, at, stream, upcoming};
-use crate::dispatch::payload::Stream;
+use crate::payload::Stream;
 
 fn owned(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()

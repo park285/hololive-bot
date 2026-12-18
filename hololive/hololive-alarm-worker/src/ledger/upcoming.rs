@@ -9,8 +9,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use super::{Error, Invalid, Status, Store, column};
-use crate::dispatch::identity::dedupe_key;
-use crate::dispatch::payload::{Broadcast, Channel, Event, Stream};
+use crate::identity::dedupe_key;
+use crate::payload::{Broadcast, Channel, Event, Stream};
 
 pub const UPCOMING_LIMIT: u16 = 1000;
 const UPCOMING_STATUS: &str = "upcoming";

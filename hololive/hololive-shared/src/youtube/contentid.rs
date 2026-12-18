@@ -1,8 +1,8 @@
 use crate::contracts::youtube::OutboxKind;
+use crate::hex::hex;
 use serde::Deserialize;
 use thiserror::Error;
 
-use super::hex;
 use crate::sha256::Sha256;
 
 #[cfg(test)]

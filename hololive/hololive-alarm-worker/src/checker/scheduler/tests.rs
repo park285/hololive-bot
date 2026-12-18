@@ -195,7 +195,7 @@ async fn a_crossed_upcoming_bucket_is_published_once_per_room_and_wakes_the_runn
     checker.clock = Clock::paused(at("2026-05-24T10:01:00Z"));
     checker.iteration(&policy).await.expect("second iteration");
     assert_eq!(harness.deliveries().await, expected);
-    let mut families = hololive_shared::exposition::Families::default();
+    let mut families = hololive_shared::metrics::Families::default();
     checker.export(&mut families);
     harness.publisher.export(&mut families);
     let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");

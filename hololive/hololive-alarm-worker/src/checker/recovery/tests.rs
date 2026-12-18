@@ -18,7 +18,7 @@ fn candidate(start: OffsetDateTime) -> Candidate {
     }
 }
 
-fn current(stream: crate::dispatch::payload::Stream) -> Streams {
+fn current(stream: crate::payload::Stream) -> Streams {
     Streams::from([("UCchannel".to_owned(), vec![stream])])
 }
 

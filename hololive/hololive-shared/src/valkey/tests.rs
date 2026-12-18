@@ -1,3 +1,5 @@
+mod cachesettings;
+
 use std::time::{Duration, SystemTime};
 
 use crate::holodex::{Limiter, SharedState};
@@ -479,7 +481,7 @@ async fn wakeup_signals_push_once_per_guard_window_with_short_ttls() {
     let guard_ttl = int(&raw(&valkey, &["TTL", guard]).await);
     assert!((1..=5).contains(&queue_ttl), "{queue_ttl}");
     assert!((1..=3).contains(&guard_ttl), "{guard_ttl}");
-    let mut families = crate::exposition::Families::default();
+    let mut families = crate::metrics::Families::default();
     signaler.export(&mut families);
     let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
     assert!(

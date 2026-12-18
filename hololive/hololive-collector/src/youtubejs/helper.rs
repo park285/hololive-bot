@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use hololive_shared::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 use rustix::process::Signal;
 use thiserror::Error;
 use tokio::process::Command;

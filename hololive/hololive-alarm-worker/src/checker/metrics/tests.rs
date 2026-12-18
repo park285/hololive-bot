@@ -1,4 +1,4 @@
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 
 use super::{Metrics, minute_label};
 use crate::checker::policy::Window;

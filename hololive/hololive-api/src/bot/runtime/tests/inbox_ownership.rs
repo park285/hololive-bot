@@ -5,7 +5,7 @@ use hololive_bot_durability::durability::fixture;
 use hololive_bot_durability::durability::{
     CommandExecutionStatus, CommandOutcome, Store, message_identity,
 };
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 

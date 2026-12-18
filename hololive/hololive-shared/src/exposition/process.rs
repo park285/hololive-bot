@@ -1,7 +1,7 @@
 use std::fs;
 use std::num::NonZeroU64;
 
-use super::{Families, Metric};
+use crate::metrics::{Families, Metric};
 use crate::panicguard;
 
 #[cfg(test)]

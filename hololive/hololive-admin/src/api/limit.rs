@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use hololive_shared::exposition::{Families, Metric};
 use hololive_shared::holodex::Limiter;
 use hololive_shared::httpserver::Reply;
+use hololive_shared::metrics::{Families, Metric};
 use hololive_shared::valkey::{self, SlidingWindow, Valkey};
 use http::{HeaderValue, StatusCode};
 

@@ -9,7 +9,7 @@ use hololive_shared::rfc3339::Timestamp;
 use serde_json::{Value, json};
 
 use super::{Error, Renderer, Strings, Variants, grade_message, group_minutes};
-use crate::dispatch::payload::{
+use crate::payload::{
     Broadcast, Celebration, Channel, Event, EventGrade, Outcome, Region, Stream, XSpace,
 };
 

@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::exposition::{Families, Metric, Observations};
+use hololive_shared::metrics::{Families, Metric, Observations};
 use iris_client::webhook::{Metrics, SignatureVersionDiagnostics};
 
 const WEBHOOK_DECODE_BUCKETS: [f64; 12] = [

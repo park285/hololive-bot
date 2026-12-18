@@ -9,8 +9,8 @@ use tokio::task::JoinSet;
 
 use hololive_shared::rfc3339::Timestamp;
 
-use crate::dispatch::payload::Stream;
 use crate::ledger;
+use crate::payload::Stream;
 
 mod build;
 mod dedup;

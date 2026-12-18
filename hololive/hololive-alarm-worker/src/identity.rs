@@ -1,7 +1,7 @@
 use hololive_alarm_youtube::requestid::digest;
+use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
 
-use super::hex;
 use super::payload::{Broadcast, Event};
 
 #[cfg(test)]

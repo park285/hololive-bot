@@ -6,7 +6,7 @@ use hololive_shared::secret::Secret;
 use hololive_shared::xspaces::{Cipher, Cookies, Error, ErrorCode, SealError, Sessions};
 
 use super::{StartError, Starts};
-use crate::dispatch::payload::XSpace;
+use crate::payload::XSpace;
 
 pub(super) const ROLE: &str = "hololive_alarm_worker";
 pub(super) const SESSION_STATE: Statement =

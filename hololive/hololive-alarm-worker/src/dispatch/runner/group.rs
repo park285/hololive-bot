@@ -1,5 +1,5 @@
-use crate::dispatch::payload::Event;
 use crate::ledger::{Claim, Leased, Unit};
+use crate::payload::Event;
 
 const NO_STREAM: &str = "alarm notification stream is nil";
 const NO_TARGET: &str = "alarm notification has no YouTube target";

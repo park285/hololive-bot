@@ -12,7 +12,7 @@ use super::failure::failure_transitions;
 use super::{Delivery, Store, StoreError, column, millis, parsed, sorted_unique};
 use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::Failure;
-use hololive_shared::youtube::hex;
+use hololive_shared::hex::hex;
 
 const INSERT: Statement = Statement::asset(include_str!("../queries/send_request_insert.sql"));
 const GET: Statement = Statement::asset(include_str!("../queries/send_request_get.sql"));

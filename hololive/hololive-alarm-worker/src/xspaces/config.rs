@@ -10,7 +10,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use time::OffsetDateTime;
 
-use crate::dispatch::payload::XSpace;
+use crate::payload::XSpace;
 
 #[cfg(test)]
 mod tests;

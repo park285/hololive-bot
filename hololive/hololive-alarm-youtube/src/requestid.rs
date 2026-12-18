@@ -1,5 +1,5 @@
+use hololive_shared::hex::hex;
 use hololive_shared::sha256::Sha256;
-use hololive_shared::youtube::hex;
 
 #[cfg(test)]
 mod tests;

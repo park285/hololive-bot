@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use hololive_shared::postgres::{self, Json, Lease, Pool, Querier, Statement};
 use thiserror::Error;
 
-use crate::dispatch::payload::XSpace;
+use crate::payload::XSpace;
 
 const INSERT_START: Statement = Statement::asset(include_str!("queries/insert_start.sql"));
 const LOAD_START: Statement = Statement::asset(include_str!("queries/load_start.sql"));

@@ -5,8 +5,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{Error, Invalid, Status, Store, column};
-use crate::dispatch::identity::{dedupe_key, send_units};
-use crate::dispatch::payload::{DeliveryContext, Event};
+use crate::identity::{dedupe_key, send_units};
+use crate::payload::{DeliveryContext, Event};
 
 pub const PUBLISH_CHUNK: usize = 1000;
 

@@ -10,8 +10,8 @@ use super::policy::{Window, minutes_until};
 use super::scan::{Context, Shared, Work};
 use super::tier::{LIVE_CATCHUP_SUPPRESS_WINDOW, LIVE_CATCHUP_WINDOW};
 use super::{Error, channel_of, ensure_scheduled, is_upcoming};
-use crate::dispatch::payload::{Broadcast, Stream};
 use crate::ledger::Notification;
+use crate::payload::{Broadcast, Stream};
 
 #[cfg(test)]
 mod tests;

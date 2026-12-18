@@ -1,4 +1,4 @@
-use hololive_shared::exposition::Families;
+use hololive_shared::metrics::Families;
 
 pub fn exposition(export: impl FnOnce(&mut Families)) -> String {
     let mut families = Families::default();

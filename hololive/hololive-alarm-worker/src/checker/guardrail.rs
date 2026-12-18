@@ -9,7 +9,7 @@ use super::scan::{Rooms, Shared, Streams};
 use super::sessions::{Session, Settlements, Windows};
 use super::targets::ChannelRooms;
 use super::{Error, channel_of};
-use crate::dispatch::payload::Stream;
+use crate::payload::Stream;
 
 #[cfg(test)]
 mod tests;

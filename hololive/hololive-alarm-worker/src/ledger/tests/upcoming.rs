@@ -4,8 +4,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::support::{CHANNEL, Fixture, broadcast, delivery, live};
-use crate::dispatch::payload::Event;
 use crate::ledger::{CandidateOutcome, Error, Invalid, Notification};
+use crate::payload::Event;
 
 const SCHEDULED: u64 = 1_893_499_200;
 
@@ -389,7 +389,7 @@ async fn preserve_delivery(fixture: &Fixture, status: &str, times: [SystemTime; 
     let [selected, finished, returned] = times;
     let item = notification(status);
     stage(fixture, selected, &item).await;
-    let key = crate::dispatch::identity::dedupe_key(
+    let key = crate::identity::dedupe_key(
         "room-a",
         &Event::Broadcast(Box::new(item.broadcast.clone())).key(),
     );
@@ -440,7 +440,7 @@ async fn preserve_terminal_candidate(
     let [selected, finished, returned] = times;
     let item = notification(&format!("terminal-{index}"));
     stage(fixture, selected, &item).await;
-    let key = crate::dispatch::identity::dedupe_key(
+    let key = crate::identity::dedupe_key(
         "room-a",
         &Event::Broadcast(Box::new(item.broadcast.clone())).key(),
     );

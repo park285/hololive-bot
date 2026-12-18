@@ -9,9 +9,9 @@ use time::OffsetDateTime;
 use super::dedup::Dedup;
 use super::policy::Policy;
 use super::{Clock, Error, concurrently, ensure_scheduled, is_upcoming};
-use crate::dispatch::payload::{DeliveryContext, Event, Stream};
 use crate::ledger::Publisher;
 use crate::ledger::{Delivery, Notification, Publication, PublishOutcome};
+use crate::payload::{DeliveryContext, Event, Stream};
 
 #[cfg(test)]
 mod tests;

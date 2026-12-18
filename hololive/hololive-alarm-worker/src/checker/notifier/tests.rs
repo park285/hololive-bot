@@ -11,8 +11,8 @@ use crate::checker::dedup::Dedup;
 use crate::checker::policy::Policy;
 use crate::checker::testing::{Database, TestKv, at, stream, upcoming};
 use crate::checker::{Clock, Error};
-use crate::dispatch::payload::{Broadcast, Stream};
 use crate::ledger::{Notification, Publisher, Store};
+use crate::payload::{Broadcast, Stream};
 
 const NOW: &str = "2026-05-24T10:00:00Z";
 const START: &str = "2026-05-24T10:05:00Z";

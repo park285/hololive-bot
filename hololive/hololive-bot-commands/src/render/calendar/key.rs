@@ -1,7 +1,7 @@
 use hololive_render::calendar::{PageKind, Theme};
+use hololive_shared::hex::hex;
 use hololive_shared::member::{CalendarEntry, Member};
 use hololive_shared::sha256::sha256;
-use hololive_shared::youtube::hex;
 
 pub(in crate::render) const CACHE_VERSION: &str = "v12";
 

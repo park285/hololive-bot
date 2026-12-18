@@ -10,8 +10,8 @@ use hololive_bot_durability::durability::{
     ImageType, InboxRepository, OfficialImageRepository, Store, message_identity,
     official_images_path,
 };
+use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
-use hololive_shared::youtube::hex;
 use kakaotalk_bot::Component;
 use kakaotalk_bot::event::parse_dispatch;
 use kakaotalk_bot::model::{Button, CarouselCards, SimpleImage, SimpleText};
