@@ -184,7 +184,7 @@ Go 표준 라이브러리를 옮겨 쓴 코드가 남아 있고, 같은 기능�
 
 - 수동 `Error` 구현이 남아 있습니다. 직접 센 것은 16곳(api 13, collector 2, shared 1)이고, `api/replay_epoch.rs:51-64`는 이번 브랜치에서 새로 생겼습니다. 에이전트는 `api/bot/render.rs:32,38`과 알람 워커의 `Display`만 수동인 오류 타입 6곳을 추가로 보고했습니다.
 - 구현이 하나뿐인 트레이트가 테스트 이음매로 쓰입니다. `api/bot/handlers/ports.rs` 약 15개, `col/youtubejscollector/client.rs:13-55`, `aw/eventgrade.rs:40-42`, `aw/kv.rs`, `shared/holodex/coordination.rs:7-42`가 해당합니다(에이전트).
-- 운영 코드에 테스트 전용 이음매가 있습니다(`api/bot/thumbnails.rs:126-129,320-325`, `api/admin/photosync.rs:192`, `api/admin/photosync/retry.rs:27,68`, `hololive/hololive-render/src/schedulecard.rs:417`)(확인).
+- 운영 코드에 테스트 전용 이음매가 있습니다(`api/bot/thumbnails.rs:126-129,320-325`, `api/admin/photosync.rs:192`, `api/admin/photosync/retry.rs:27,68`, `hololive/hololive-render-schedule/src/lib.rs`)(확인).
 - 같은 기능이 여러 벌입니다. Iris 핸드오프 판정 두 벌(`shared/iris/handoff.rs:130`, `api/bot/runtime/durable/handoff.rs:60`), single-flight 네 벌, 시각 검증 두 벌(`api/scheduleposter/apply.rs:55`, `api/admin/scheduleposter/check.rs:75`)이 있습니다(에이전트).
 - 린트 한도를 피하려는 구조가 있습니다. 튜플로 묶은 인자(`api/admin/scheduleposter/rows.rs:368`, `api/admin/scheduleposter/vertex.rs:77,133` 등 7곳, 에이전트), 한 번만 쓰는 입력 구조체(`api/bot/runtime.rs:219,346,387,450`, 확인), `unreachable!`로 끝나는 하위 분배 함수(`api/bot/orchestration/router.rs`, 에이전트)입니다.
 - `#[expect]`의 사유가 Go 기준으로 적혀 있습니다(`hololive/hololive-render/src/draw/num.rs:3,24,40`, `api/bot/render/metrics.rs:181`, `api/youtube/runtime/metrics.rs:311`)(에이전트).

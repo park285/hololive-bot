@@ -42,12 +42,12 @@ jobs:
           mkdir "$work/base"
           git -C "$(git rev-parse --show-toplevel)" archive "$BASELINE_SHA" | tar -x -C "$work/base"
           test -f "$work/base/Cargo.toml"
-          test_file=hololive/hololive-render/tests/render_parity.rs
+          test_file=hololive/hololive-render-schedule/tests/render_parity.rs
           install -D -m 644 "$test_file" "$work/base/$test_file"
           export HOLO_RENDER_BASELINE="$work/png"
-          compare=(cargo test --locked --release -p hololive-render --test render_parity -- --include-ignored --nocapture)
+          compare=(cargo test --locked --release -p hololive-render-schedule --test render_parity -- --include-ignored --nocapture)
           echo "Comparing $BASELINE_SHA → $GITHUB_SHA"
           (cd "$work/base" && HOLO_RENDER_ACTION=record "${compare[@]}")
           test -s "$HOLO_RENDER_BASELINE/cases.txt"
           HOLO_RENDER_ACTION=check "${compare[@]}"
-          cargo test --locked --release -p hololive-render --test decoded_photos
+          cargo test --locked --release -p hololive-render-schedule --test decoded_photos

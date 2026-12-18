@@ -4,7 +4,7 @@
 
 ## 대상과 대응
 
-대상: Rust 정본 `hololive/hololive-alarm-worker/src/ledger/queries/claim_due.sql`의 단위 선점 조건식.
+대상: Rust 정본 `hololive/hololive-alarm-core/src/ledger/queries/claim_due.sql`의 단위 선점 조건식.
 
 | SQL 계약 | `SendUnitClaimAtomicity.lean`의 정리 |
 | --- | --- |
@@ -40,7 +40,7 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 일회용 PostgreSQL 19에서 혼합 단위, 기한 경계, 오래된 조회와 다중 멤버 속성 시험을 통과했다. 한 명이 미래 시각이어도 다른 한 명이 기한에 도달한 준비 단위는 둘 다 선점한다.
 
 ```sh
-cargo test --locked -p hololive-alarm-worker --lib -- ledger::tests::claim:: claim_due_never_splits_multi_member_send_units
+cargo test --locked -p hololive-alarm-core --lib -- ledger::tests::claim:: claim_due_never_splits_multi_member_send_units
 ```
 
 동기화 커밋: 419d09b1e (직전 동기화 bf90a00a3)

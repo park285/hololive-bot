@@ -74,7 +74,7 @@ Bot plane 내구 상태는 r1.2.22부터 `BOT_DURABLE_STORE_PATH`의 SQLite 파�
 | `BOT_DURABLE_STORE_PATH` | bot plane inbox·outbox·명령 기록·webhook nonce를 담는 SQLite 파일의 절대 경로. 상위 디렉터리는 실행 uid 소유 `0700`이어야 하고, `<path>.lock` 배타 잠금으로 한 프로세스만 소유합니다. 중앙 Quadlet 값은 `/app/bot-durable/bot-durable.db`(호스트 `/opt/hololive-bot/compose/bot-durable/`). 이 디렉터리는 `hololive-api`에만 마운트하며, `current/data`를 함께 쓰는 collector·alarm-worker는 읽거나 쓸 수 없습니다. 배포 동기화는 `current` 밖에 있는 이 디렉터리를 지우거나 백업 사본에 넣지 않습니다 | yes |
 | `PHOTO_SYNC_ENABLED=true` | admin plane `members.photo` Holodex PhotoSync | yes |
 | `BOT_SEE_MORE_FOLD` | bot plane의 조회·보고서 2건 이상과 프로필·전체 도움말 텍스트에 전체보기 패딩 적용; 0·1건 목록과 알림은 펼침. 기본 `true`, `false`는 자동 패딩 차단 (`docs/current/architecture/MESSAGE_STYLE_GUIDE.md` §8) | no |
-| `BOT_MARKDOWN_REPLIES` | 확인된 오픈채팅의 새 응답을 `Route::RichText`(`hololive/hololive-shared/src/iris/sender.rs`)로 전송. 미설정은 `false`; RichText 운영 시 API·알람 워커 양쪽에 `true` 명시 | RichText 운영 시 필수 |
+| `BOT_MARKDOWN_REPLIES` | 확인된 오픈채팅의 새 응답을 `Route::RichText`(`hololive/hololive-store/src/iris/sender.rs`)로 전송. 미설정은 `false`; RichText 운영 시 API·알람 워커 양쪽에 `true` 명시 | RichText 운영 시 필수 |
 | `CACHE_*`, `POSTGRES_*` | state dependencies | yes |
 | `YOUTUBE_PLANE_RETENTION_LIVE_ABSENCE_SLOTS_DAYS` | `youtube_live_absence_slots` 보존 기간; 소스 기본 14일, production에서는 양수 | production YouTube plane |
 | `YOUTUBE_PLANE_RETENTION_CONTENT_ABSENCE_SLOTS_DAYS` | `youtube_content_absence_slots` 보존 기간; 소스 기본 14일, production에서는 양수 | production YouTube plane |
@@ -188,7 +188,7 @@ sudo journalctl -u hololive-api.service -n 300
 
 ### Runtime metrics (Prometheus)
 
-`/metrics`는 **bot plane만** 평문 HTTP/1.1로 `:30091`에 노출합니다(admin plane은 metrics listener 없음). `process_*` collector(`hololive/hololive-shared/src/exposition/process.rs`)가 프로세스 전체(3 plane 합산)를 커버합니다. prod에서는 `API_SECRET_KEY`가 설정되어 있어 `:30091`이 loopback bypass 대상이 아니므로 `X-API-Key` 헤더가 필요합니다.
+`/metrics`는 **bot plane만** 평문 HTTP/1.1로 `:30091`에 노출합니다(admin plane은 metrics listener 없음). `process_*` collector(`hololive/hololive-http/src/exposition/process.rs`)가 프로세스 전체(3 plane 합산)를 커버합니다. prod에서는 `API_SECRET_KEY`가 설정되어 있어 `:30091`이 loopback bypass 대상이 아니므로 `X-API-Key` 헤더가 필요합니다.
 
 ```bash
 # 키 출처는 실행 중 컨테이너의 실제 env(metrics 서버가 검증에 쓰는 값과 동일).
@@ -206,7 +206,7 @@ curl -s --config <(printf 'header "X-API-Key: %s"\n' "$(sudo podman exec hololiv
 - `hololive_db_pool_*{pool}`은 API의 `bot`·`admin`·`youtube_plane`, 알람 워커의 `alarm_worker`, 수집기의 `collector`별로 기록합니다. 일회성 CLI인 `source-observation-replay-epoch`는 이 지표를 노출하지 않습니다.
 - `hololive_db_pool_conns{state="acquired"} / ignoring(state) hololive_db_pool_max_conns`로 풀별 사용 비율을 봅니다. `conns`는 수집 순간의 값이므로 `max_over_time`도 수집 사이의 최고치는 놓칠 수 있습니다. 제어용 연결을 예약한 풀은 이 비율이 1보다 낮아도 일반 작업이 기다릴 수 있습니다.
 - `empty_acquires_total`은 획득을 시작할 때 유휴 연결이 없거나 일반 작업의 허가가 소진된 상태에서 **성공한** 횟수입니다. `empty_acquire_wait_seconds_total`은 해당 시도에 걸린 전체 시간입니다. 새 연결을 여는 시간과 풀 앞에서 허가를 기다린 시간도 포함될 수 있습니다. 5분 평균은 `rate(hololive_db_pool_empty_acquire_wait_seconds_total[5m]) / rate(hololive_db_pool_empty_acquires_total[5m])`로 계산하며 분모가 0이면 보고하지 않습니다.
-- `youtube_plane`·`alarm_worker`·`collector`는 제어 작업용으로 한 자리씩 남깁니다. `bot`·`admin`에는 이 예약이 없습니다. 기본 획득 제한 시간인 5초에는 일반 작업이 허가를 기다리는 시간도 포함됩니다. 획득 시간 초과와 호출자 취소는 `canceled_acquires_total`에 함께 집계합니다. [획득 순서](../../../hololive/hololive-shared/src/postgres/pool.rs)와 [일반 작업 대기 테스트](../../../hololive/hololive-shared/src/postgres/tests/pool.rs)를 참고하십시오.
+- `youtube_plane`·`alarm_worker`·`collector`는 제어 작업용으로 한 자리씩 남깁니다. `bot`·`admin`에는 이 예약이 없습니다. 기본 획득 제한 시간인 5초에는 일반 작업이 허가를 기다리는 시간도 포함됩니다. 획득 시간 초과와 호출자 취소는 `canceled_acquires_total`에 함께 집계합니다. [획득 순서](../../../hololive/hololive-db/src/postgres/pool.rs)와 [일반 작업 대기 테스트](../../../hololive/hololive-db/src/postgres/tests/pool.rs)를 참고하십시오.
 - `hololive_youtube_plane_db_slot_wait_seconds{operation}`, `hololive_youtube_plane_db_slot_hold_seconds{operation}`: YouTube plane 앱 DB 슬롯(`db_operation_concurrency`)의 대기와 보유 시간입니다. operation은 `probe`, `claim`, `consume`, `retry`, `release`(종료 시 in-flight 반납), `dead_letter`, `live_end`, `projection_refresh`, `retention_source`, `retention_projection`, `queue_snapshot`, `collection_snapshot`입니다. 대기는 획득에 실패한 경우(`acquire DB slot: deadline exceeded`)도 포함하고, 보유는 획득한 작업만 기록합니다. 전용 pool의 최대 연결 수가 슬롯 수보다 커서 슬롯 포화는 `pool="youtube_plane"` 지표에 드러나지 않으므로, 슬롯 고갈은 이 두 지표의 operation별 분포로 진단합니다.
 - 슬롯을 잡는 claim·consume·retry·dead letter·live end·projection refresh·retention은 슬롯 대기와 실행을 합쳐 `transaction_timeout`(기본 10초) 안에 끝나야 합니다. 넘으면 슬롯을 돌려주고 `acquire DB slot: deadline exceeded` 또는 `youtube plane transaction deadline exceeded` 오류를 남기며, 각 loop는 기존 분류대로 오류 로그를 남기고 다음 주기를 계속합니다. 기동 중 첫 projection refresh가 이 시한을 넘으면 YouTube plane 생성이 실패합니다. startup claim probe와 queue·collection 관측 조회는 이 시한을 쓰지 않습니다. 종료는 plane 종료 예산 25초(30초에서 공유 자원 정리 5초를 뺀 값) 안에서 claim 정리와 in-flight 반납에 이 시한을 하나씩 남기므로, 기동 검증은 `transaction_timeout`의 두 배에 worker 정지 5초를 더한 값이 25초를 넘는 프로필(10초 초과)을 거부합니다.
 - `hololive_youtube_plane_consume_total{result}`, `hololive_youtube_plane_retention_errors_total{table}`, `hololive_youtube_plane_retention_deleted_total{table}`는 알려진 라벨 값을 기동 때 0으로 노출하므로, 재시작 뒤 첫 retry·dead letter·retention 실패도 `increase()`에 잡힙니다.

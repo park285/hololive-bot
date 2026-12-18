@@ -36,7 +36,7 @@ if (( ${#packages[@]} > 0 )); then
     clippy_args+=(--package "${pkg}")
     test_args+=(-p "${pkg}")
     case "${pkg}" in
-      hololive-process | hololive-po-broker | hololive-render) ;;
+      hololive-process | hololive-po-broker | hololive-render | hololive-render-schedule | hololive-render-calendar) ;;
       *) needs_services=true ;;
     esac
   done

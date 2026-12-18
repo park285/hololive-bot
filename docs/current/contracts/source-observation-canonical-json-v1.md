@@ -13,7 +13,7 @@
 구현의 기준은 다음 language-neutral fixture다.
 
 ```text
-hololive/hololive-shared/src/contracts/sourceobservation/canonical/testdata/canonical_json_v1.json
+hololive/hololive-model/src/contracts/sourceobservation/canonical/testdata/canonical_json_v1.json
 ```
 
 ## 입력 계약
@@ -42,7 +42,7 @@ SHA-256은 canonical output bytes 전체에 newline이나 profile prefix를 덧�
 
 ## Fixture conformance
 
-fixture의 `cases`는 input, expected canonical UTF-8 text와 lowercase SHA-256을 제공한다. `rejections`는 모든 구현이 fail closed해야 하는 입력을 제공한다. Rust 구현(`hololive/hololive-shared/src/contracts/sourceobservation/canonical/tests.rs`의 `canonical_json_matches_the_v1_contract_vector`)과 향후 다른 언어 구현은 같은 fixture를 수정 없이 읽어 모든 case를 통과해야 한다.
+fixture의 `cases`는 input, expected canonical UTF-8 text와 lowercase SHA-256을 제공한다. `rejections`는 모든 구현이 fail closed해야 하는 입력을 제공한다. Rust 구현(`hololive/hololive-model/src/contracts/sourceobservation/canonical/tests.rs`의 `canonical_json_matches_the_v1_contract_vector`)과 향후 다른 언어 구현은 같은 fixture를 수정 없이 읽어 모든 case를 통과해야 한다.
 
 새 fixture case는 최소 다음 경계를 보존해야 한다.
 
@@ -54,25 +54,25 @@ fixture의 `cases`는 input, expected canonical UTF-8 text와 lowercase SHA-256�
 
 ## 언어와 runtime 경계
 
-공용 envelope·schema·canonical JSON·hash·lease 값은 `hololive/hololive-shared/src/contracts/sourceobservation`에 있습니다. 실행 구현은 다음 owner가 소유하며 이 이관은 저장 schema나 canonical bytes 계약을 바꾸지 않습니다.
+공용 envelope·schema·canonical JSON·hash·lease 값은 `hololive/hololive-model/src/contracts/sourceobservation`에 있습니다. 실행 구현은 다음 owner가 소유하며 이 이관은 저장 schema나 canonical bytes 계약을 바꾸지 않습니다.
 
 | Owner | Source | Responsibility |
 |---|---|---|
-| Collector core | `hololive/hololive-collector/src/collection` | SQL에 의존하지 않는 job·target snapshot·수집 입력/결과·retry 값 |
-| Collector storage | `hololive/hololive-collector/src/{joblease,publish}`, SQL은 `hololive/hololive-collector/src/{joblease,publish}/queries` | collection lease, observation publish, checkpoint |
-| API | `hololive/hololive-youtube/src/{sourceobservation,canonicalwrite}` | claim/consume, transaction 전용 canonical persist, retention |
-| API private reducers | `hololive/hololive-youtube/src/reconcile`, `hololive/hololive-youtube/src/community.rs` | content/live/viewer/schedule/profile/photo와 community 처리 |
-| Upcoming candidate facts | `hololive/hololive-youtube/src/sourceobservation/tests/content_premiere.rs`, `hololive/hololive-alarm-worker/src/ledger/tests/upcoming.rs` | consumer가 남기는 관측 시각·Premiere 사실과, 그 행을 읽는 worker 후보 종료·일정 변경 판정 |
+| Collector core | `hololive/hololive-collector-core/src/collection` | SQL에 의존하지 않는 job·target snapshot·수집 입력/결과·retry 값 |
+| Collector storage | `hololive/hololive-collector-lease/src/{lib.rs,publish}`, SQL은 `hololive/hololive-collector-lease/src/{queries,publish/queries}` | collection lease, observation publish, checkpoint |
+| API | `hololive/hololive-youtube-observation/src`, `hololive/hololive-youtube-canonical/src/canonicalwrite` | claim/consume, transaction 전용 canonical persist, retention |
+| API private reducers | `hololive/hololive-youtube-reconcile/src`, `hololive/hololive-youtube-canonical/src/community.rs` | content/live/viewer/schedule/profile/photo와 community 처리 |
+| Upcoming candidate facts | `hololive/hololive-youtube-observation/src/tests/content_premiere.rs`, `hololive/hololive-alarm-core/src/ledger/tests/upcoming.rs` | consumer가 남기는 관측 시각·Premiere 사실과, 그 행을 읽는 worker 후보 종료·일정 변경 판정 |
 
-교차 DB 시험은 `hololive-youtube` 시험(`hololive/hololive-youtube/src/sourceobservation/tests/`)이 collector crate의 `hololive_collector::publish`로 publisher를 호출하고 consumer를 같은 crate 안에서 실행합니다. 이 publisher는 `hololive/hololive-collector/src/publish/queries`를 실행합니다. alarm-worker는 consumer가 쓴 canonical 행을 SQL로 세워 자기 판정만 시험합니다. private fault hook을 공개하거나 runtime alias를 남기는 방식은 사용하지 않습니다. 저장소 루트에서 다음 owner 시험을 실행합니다. DB를 쓰는 시험은 `scripts/ci/rust-gate.sh`가 올리는 서비스가 필요합니다.
+교차 DB 시험은 `hololive-youtube` 시험(`hololive/hololive-youtube-observation/src/tests/`)이 `hololive-collector-lease` crate의 `hololive_collector_lease::publish`로 publisher를 호출하고 consumer를 같은 crate 안에서 실행합니다. 이 publisher는 `hololive/hololive-collector-lease/src/publish/queries`를 실행합니다. alarm-worker는 consumer가 쓴 canonical 행을 SQL로 세워 자기 판정만 시험합니다. private fault hook을 공개하거나 runtime alias를 남기는 방식은 사용하지 않습니다. 저장소 루트에서 다음 owner 시험을 실행합니다. DB를 쓰는 시험은 `scripts/ci/rust-gate.sh`가 올리는 서비스가 필요합니다.
 
 ```bash
-cargo test -p hololive-shared --lib -- contracts::sourceobservation && \
-  cargo test -p hololive-collector --lib -- collection:: && \
-  cargo test -p hololive-collector --lib -- publish:: && \
-  cargo test -p hololive-youtube --lib -- sourceobservation:: && \
-  cargo test -p hololive-youtube --lib -- canonicalwrite:: && \
-  cargo test -p hololive-alarm-worker --lib -- ledger::
+cargo test -p hololive-model --lib -- contracts::sourceobservation && \
+  cargo test -p hololive-collector-core --lib -- collection:: && \
+  cargo test -p hololive-collector-lease --lib -- publish:: && \
+  cargo test -p hololive-youtube-observation --lib && \
+  cargo test -p hololive-youtube-canonical --lib -- canonicalwrite:: && \
+  cargo test -p hololive-alarm-core --lib -- ledger::
 ```
 
-collector는 r1.2.46부터 Rust로 운영한다(`cargo test -p hololive-collector`). TypeScript collector는 언어 선호 때문에 도입하지 않는다. YouTube.js의 8개 kind가 실제 활성화된 뒤 helper RPC call 수·latency·CPU 또는 failure amplification이 material bottleneck이라는 동일 workload evidence가 있을 때만 검토한다. 그 검토 전에 Rust와 TypeScript 양쪽이 이 fixture를 통과해야 한다.
+collector는 r1.2.46부터 Rust로 운영한다(`cargo test -p 'hololive-collector*'`). TypeScript collector는 언어 선호 때문에 도입하지 않는다. YouTube.js의 8개 kind가 실제 활성화된 뒤 helper RPC call 수·latency·CPU 또는 failure amplification이 material bottleneck이라는 동일 workload evidence가 있을 때만 검토한다. 그 검토 전에 Rust와 TypeScript 양쪽이 이 fixture를 통과해야 한다.

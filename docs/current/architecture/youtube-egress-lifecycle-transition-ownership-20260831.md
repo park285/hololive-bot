@@ -301,7 +301,7 @@ Claim/transition SQL, group query, aggregate sync, tracking transaction, worker 
 
 다만 결정 당시 `hololive-shared/pkg/service/youtube/poller/runtime/batchrepo`는 store를 import하지 않고도 FAILED outbox/delivery를 직접 `PENDING/SENT`로 변경했습니다. `repository_batch_writes_0244_06.sql`, `repository_batch_delivery_state_0198_02.sql`, `repository_batch_completed_finalize_*.sql`을 writer inventory에 포함하고, compatibility writer 가동과 fixed-high-water 캡처 전에 lifecycle field mutation을 제거합니다. Post-level tracking은 same-room delivery 증거가 아니므로 이 경로에서 delivery `SENT`를 추정할 수 없습니다. Group-safe worker revive가 준비되기 전에는 이 rearm의 liveness를 일시 중단합니다. 이 package와 위 SQL은 이후 삭제되어 현재 tree에 없습니다.
 
-Community/Shorts canonicalization은 hololive-api와 alarm-worker가 함께 사용합니다. 결정 당시 `hololive-shared/internal/service/youtube/contentid`에 있던 구현을 하나의 cross-runtime public pure package로 옮기고 모든 caller를 한 번에 전환한 뒤 store를 이동합니다. Old-path re-export나 raw-ID fallback은 두지 않습니다. 현재 위치는 `hololive/hololive-shared/src/youtube/contentid.rs`입니다.
+Community/Shorts canonicalization은 hololive-api와 alarm-worker가 함께 사용합니다. 결정 당시 `hololive-shared/internal/service/youtube/contentid`에 있던 구현을 하나의 cross-runtime public pure package로 옮기고 모든 caller를 한 번에 전환한 뒤 store를 이동합니다. Old-path re-export나 raw-ID fallback은 두지 않습니다. 현재 위치는 `hololive/hololive-model/src/youtube/contentid.rs`입니다.
 
 ### D-019. 범용 FSM library를 현재 도입하지 않는다
 

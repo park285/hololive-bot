@@ -56,7 +56,7 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 | `SplitUnitClaim` | `UnitAtomic` | 행별 판정으로 한 멤버만 선점한다. |
 | `StaleFutureClaim` | `StaleClaimLeavesFutureRetry` | 기한 재검사를 생략해 전원이 미래 시각인 단위를 선점한다. |
 
-일회용 PostgreSQL 19에서 `cargo test --locked -p hololive-alarm-worker --lib -- ledger::tests::claim:: claim_due_never_splits_multi_member_send_units`가 통과했다. 특히 혼합 단위는 격리 행이 하나라도 있으면 0건, 기한이 지난 준비 행과 미래 재시도 행이면 2건을 반환했다.
+일회용 PostgreSQL 19에서 `cargo test --locked -p hololive-alarm-core --lib -- ledger::tests::claim:: claim_due_never_splits_multi_member_send_units`가 통과했다. 특히 혼합 단위는 격리 행이 하나라도 있으면 0건, 기한이 지난 준비 행과 미래 재시도 행이면 2건을 반환했다.
 
 ## 범위와 해석
 

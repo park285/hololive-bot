@@ -2,7 +2,7 @@
 
 **상태: 1단계 처리량 개선(v12.2.0, migration 341)을 2026-10-25 운영에 적용했고 24시간·7일 관찰 중입니다. 2·3단계는 미실행입니다.**
 
-본문의 Go 경로와 migration 번호는 2026-10-25 기준입니다. 현재 원본 정리는 `hololive/hololive-youtube/src/sourceobservation/retention.rs`, 실행 주기와 DB 예산은 `hololive/hololive-youtube/src/runtime/supervisor/retention.rs`가 맡습니다.
+본문의 Go 경로와 migration 번호는 2026-10-25 기준입니다. 현재 원본 정리는 `hololive/hololive-youtube-observation/src/retention.rs`, 실행 주기와 DB 예산은 `hololive/hololive-youtube/src/runtime/supervisor/retention.rs`가 맡습니다.
 
 collector 경계 작업과의 실행 순서와 의존은 [통합 계획](2026-10-25-youtube-collection-and-retention-remediation.md)이 소유합니다. 이 문서는 DB 단계의 관측 근거, 보호 불변식, 세부 체크리스트를 계속 소유합니다.
 

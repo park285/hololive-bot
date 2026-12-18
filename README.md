@@ -54,7 +54,7 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 
 ## 워크스페이스 구성 (Workspace)
 
-루트 `Cargo.toml` 워크스페이스가 `hololive/` 아래 열여섯 crate(`hololive-process`, `hololive-shared`, `hololive-dbtest`, `hololive-api`, `hololive-api-shared`, `hololive-admin`, `hololive-schedule-poster`, `hololive-bot-commands`, `hololive-bot-durability`, `hololive-youtube`, `hololive-collector`, `hololive-po-broker`, `hololive-alarm-worker`, `hololive-alarm-youtube`, `hololive-render`, 스크립트 시험 전용 `hololive-scripttest`)를 묶습니다. 외부 crate와 `iris-shared-*`·`iris-client-rs`는 레지스트리 판본을 `Cargo.lock`으로 고정하며 형제 저장소 소스를 읽지 않습니다. 운영 산출물과 CI는 `--locked`로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md#1921-의존성-수용-기준)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
+루트 `Cargo.toml` 워크스페이스가 `hololive/` 아래 서른여섯 crate(`hololive-process`, `hololive-shared`, `hololive-model`, `hololive-db`, `hololive-store`, `hololive-holodex`, `hololive-valkey`, `hololive-http`, `hololive-dbtest`, `hololive-api`, `hololive-api-shared`, `hololive-admin`, `hololive-schedule-poster`, `hololive-bot-commands`, `hololive-bot-durability`, `hololive-youtube`, `hololive-youtube-canonical`, `hololive-youtube-reconcile`, `hololive-youtube-observation`, `hololive-youtube-projection`, `hololive-collector`, `hololive-collector-core`, `hololive-collector-youtubejs`, `hololive-collector-providers`, `hololive-collector-lease`, `hololive-po-broker`, `hololive-alarm-worker`, `hololive-alarm-core`, `hololive-alarm-dispatch`, `hololive-alarm-checker`, `hololive-alarm-sources`, `hololive-alarm-youtube`, `hololive-render`, `hololive-render-schedule`, `hololive-render-calendar`, 스크립트 시험 전용 `hololive-scripttest`)를 묶습니다. 외부 crate와 `iris-shared-*`·`iris-client-rs`는 레지스트리 판본을 `Cargo.lock`으로 고정하며 형제 저장소 소스를 읽지 않습니다. 운영 산출물과 CI는 `--locked`로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md#1921-의존성-수용-기준)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
 
 세 runtime의 `--check-worker-profile`은 같은 runtime 환경과 로컬 CA를 받아 profile 관계·DB 옵션·제어 예약을 무접속으로 검증합니다. 출력은 기존 식별 형식을 유지하며 성공이 원격 TLS·권한의 증거는 아닙니다. 로그는 임의 map/slice 대신 승인된 최소 필드와 count를 같은 키 아래 typed group으로 투영합니다.
 
@@ -123,9 +123,9 @@ CSV에는 사례별 페이지 수, PNG 바이트 합계, 첫 호출 시간과 �
 
 사진 처리 시간은 `cargo bench --locked -p hololive-render --bench photo`로 측정합니다. 1024×1024 테스트 사진을 JPEG, PNG, WebP로 미리 인코딩한 다음, 각 형식을 디코딩하고 `Photo`로 변환하는 데 걸린 시간을 잽니다. CSV에는 입력 크기와 첫 호출 시간, 이후 15회 측정의 중앙값이 나옵니다. 시간 단위는 마이크로초입니다.
 
-일반 테스트와 수동 비교에서 JPEG·PNG·WebP 사진을 각각 디코딩한 뒤, 기존 슬라이스를 복사하는 방식과 디코딩한 버퍼를 재사용하는 방식으로 달력과 일정표를 그립니다. 두 방식의 PNG 바이트가 일치하는지, 사진을 뺀 결과와는 다른지 확인합니다. 이 검사만 실행하려면 `cargo test --locked --release -p hololive-render --test decoded_photos`를 사용합니다.
+일반 테스트와 수동 비교에서 JPEG·PNG·WebP 사진을 각각 디코딩한 뒤, 기존 슬라이스를 복사하는 방식과 디코딩한 버퍼를 재사용하는 방식으로 달력과 일정표를 그립니다. 두 방식의 PNG 바이트가 일치하는지, 사진을 뺀 결과와는 다른지 확인합니다. 이 검사만 실행하려면 `cargo test --locked --release -p hololive-render-schedule --test decoded_photos`를 사용합니다.
 
-출력이 유지되어야 하는 변경은 GitHub Actions의 **Render PNG parity**에서 확인합니다. 비교할 브랜치나 태그를 선택하고 `baseline`에 그보다 앞선 커밋의 전체 SHA를 입력합니다. 같은 Rust 도구와 비교 테스트로 두 버전을 빌드해 일정표 30개, 달력 17개, 반투명 사진을 넣은 일정표 2개를 비교합니다. 사례 목록이나 PNG 바이트가 달라지면 실패하며, 픽셀 차이가 있으면 첫 좌표와 채널별 차이의 최댓값을 출력합니다. 레이아웃을 의도적으로 바꿨다면 그 변경이 들어간 커밋을 기준으로 선택합니다.
+출력이 유지되어야 하는 변경은 GitHub Actions의 **Render PNG parity**에서 확인합니다. 비교할 브랜치나 태그를 선택하고 `baseline`에 그보다 앞선 커밋의 전체 SHA를 입력합니다. 기준 커밋에도 `hololive-render-schedule`과 `hololive-render-calendar` 크레이트가 있어야 합니다. 같은 Rust 도구와 비교 테스트로 두 버전을 빌드해 일정표 30개, 달력 17개, 반투명 사진을 넣은 일정표 2개를 비교합니다. 사례 목록이나 PNG 바이트가 달라지면 실패하며, 픽셀 차이가 있으면 첫 좌표와 채널별 차이의 최댓값을 출력합니다. 레이아웃을 의도적으로 바꿨다면 그 변경이 들어간 커밋을 기준으로 선택합니다.
 
 `./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트와 Rust 워크스페이스 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`hololive/hololive-scripttest`)은 `local-ci.sh`에서 제품 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 시험 병렬도는 4로 제한합니다. 스택 훅이 호출하는 `scripts/ci/pre-push-gate.sh`는 기본적으로 변경 경로에 따라 주석 스캔, Rust 서식, Quadlet 생성을 검사합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 로컬 통합 검사와 함께 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)도 실행합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
 

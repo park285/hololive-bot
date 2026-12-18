@@ -22,7 +22,7 @@ hololive-api admin plane의 `/api/holo/*` handler는 `hololive/hololive-admin/sr
 
 ### Shared Middleware
 
-`hololive/hololive-shared/src/httpserver/client.rs`의 API key 인증(`authorize`), `hololive/hololive-admin/src/api.rs`의 admin plane no-route, `hololive/hololive-shared/src/httpserver.rs`의 panic 복구 응답은 `error`에 안정 code를, `message`에 사람용 문구를 둡니다. admin API와 alarm API의 인증 실패도 handler보다 먼저 이 형태로 응답합니다.
+`hololive/hololive-http/src/httpserver/client.rs`의 API key 인증(`authorize`), `hololive/hololive-admin/src/api.rs`의 admin plane no-route, `hololive/hololive-http/src/httpserver.rs`의 panic 복구 응답은 `error`에 안정 code를, `message`에 사람용 문구를 둡니다. admin API와 alarm API의 인증 실패도 handler보다 먼저 이 형태로 응답합니다.
 
 ```json
 {"error":"unauthorized","message":"API key required"}
@@ -38,7 +38,7 @@ hololive-api admin plane의 `/api/holo/*` handler는 `hololive/hololive-admin/sr
 
 ### Alarm API
 
-alarm-worker의 alarm HTTP API handler는 성공과 실패 모두 `hololive/hololive-shared/src/contracts/alarm.rs`의 `Envelope` 형태로 응답합니다. 실패하면 `success`는 `false`, `error`는 안정 code, `message`는 사람용 문구입니다. code 목록은 [alarm 계약](contracts/alarm.md)의 "Error codes" 표가 소유합니다.
+alarm-worker의 alarm HTTP API handler는 성공과 실패 모두 `hololive/hololive-model/src/contracts/alarm.rs`의 `Envelope` 형태로 응답합니다. 실패하면 `success`는 `false`, `error`는 안정 code, `message`는 사람용 문구입니다. code 목록은 [alarm 계약](contracts/alarm.md)의 "Error codes" 표가 소유합니다.
 
 ```json
 {"success":false,"error":"stable_error_code","message":"error message"}

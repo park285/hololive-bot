@@ -113,7 +113,7 @@ application, preserving the distinction from a confirmed worker rejection.
 - Actual partial-file-write failure: `hololive/hololive-admin/src/settings/tests/service.rs` (`failed_update_on_a_read_only_directory_keeps_file_and_published_settings`)
 - Total client apply budget and cancellation before dispatch: `hololive/hololive-admin/src/api/tests/settings.rs` (`the_budget_includes_the_wait_for_the_running_operation`)
 - Saved settings and unknown outcome after the worker applies but loses its response: `hololive/hololive-admin/src/settings/tests/applier.rs` (`unknown_and_rejected_outcomes_keep_the_worker_error_and_a_reason`)
-- Worker/client result classification and concurrent request ordering: `hololive/hololive-api-shared/src/alarmhttp/tests.rs` (`advance_confirms_rejects_or_forgets_targets`), `hololive/hololive-alarm-worker/src/subscription/tests.rs` (`internal_routes_serve_the_subscription_contract`)
+- Worker/client result classification and concurrent request ordering: `hololive/hololive-api-shared/src/alarmhttp/tests.rs` (`advance_confirms_rejects_or_forgets_targets`), `hololive/hololive-alarm-sources/src/subscription/tests.rs` (`internal_routes_serve_the_subscription_contract`)
 - Zero rejection before persistence/apply: `hololive/hololive-admin/src/api/tests/settings.rs` (`zero_and_empty_requests_touch_neither_the_file_nor_the_worker`).
 - Response wire and `settings.json` shape: `hololive/hololive-admin/src/api/tests/settings.rs` (`update_applies_once_writes_once_and_keeps_the_go_shapes`).
 - Persist-before-publish: `hololive/hololive-admin/src/settings/tests/service.rs` (`cargo test -p hololive-admin --lib -- settings::tests`).

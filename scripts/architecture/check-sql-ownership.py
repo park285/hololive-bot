@@ -41,11 +41,11 @@ DDL_RE = re.compile(
 )
 SELECT_RE = re.compile(r"\bSELECT\b", re.IGNORECASE)
 
-COLLECTOR_LEASE_QUERIES = "hololive/hololive-collector/src/joblease/queries"
-ALARM_DISPATCH_QUERIES = "hololive/hololive-alarm-worker/src/ledger/queries"
+COLLECTOR_LEASE_QUERIES = "hololive/hololive-collector-lease/src/queries"
+ALARM_DISPATCH_QUERIES = "hololive/hololive-alarm-core/src/ledger/queries"
 YOUTUBE_RUNTIME_QUERIES = "hololive/hololive-youtube/src/runtime/queries"
 YOUTUBE_DELIVERY_QUERIES = "hololive/hololive-alarm-youtube/src/youtube/queries"
-CANONICAL_OUTBOX_QUERIES = "hololive/hololive-youtube/src/canonicalwrite/queries/"
+CANONICAL_OUTBOX_QUERIES = "hololive/hololive-youtube-canonical/src/canonicalwrite/queries/"
 CLOCK_QUERY_POLICIES = (
     (f"{COLLECTOR_LEASE_QUERIES}/repository_lease_*.sql", "clock_timestamp"),
     *((f"{COLLECTOR_LEASE_QUERIES}/{name}", "clock_timestamp") for name in (
@@ -206,7 +206,7 @@ def migration_command_asset(path: Path) -> bool:
         (
             "hololive/hololive-api/src/db_migrate/queries/",
             "hololive/hololive-api/src/migration_runner/queries/",
-            "hololive/hololive-shared/src/migration/queries/",
+            "hololive/hololive-db/src/migration/queries/",
         )
     )
 

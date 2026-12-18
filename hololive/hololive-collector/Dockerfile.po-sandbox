@@ -24,6 +24,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 COPY --link Cargo.toml Cargo.lock ./
 COPY --link hololive/hololive-process ./hololive/hololive-process
 COPY --link hololive/hololive-shared ./hololive/hololive-shared
+COPY --link hololive/hololive-model ./hololive/hololive-model
+COPY --link hololive/hololive-db ./hololive/hololive-db
+COPY --link hololive/hololive-store ./hololive/hololive-store
+COPY --link hololive/hololive-holodex ./hololive/hololive-holodex
+COPY --link hololive/hololive-valkey ./hololive/hololive-valkey
+COPY --link hololive/hololive-http ./hololive/hololive-http
 COPY --link hololive/hololive-dbtest ./hololive/hololive-dbtest
 COPY --link hololive/hololive-api ./hololive/hololive-api
 COPY --link hololive/hololive-api-shared ./hololive/hololive-api-shared
@@ -33,10 +39,24 @@ COPY --link hololive/hololive-alarm-youtube ./hololive/hololive-alarm-youtube
 COPY --link hololive/hololive-bot-commands ./hololive/hololive-bot-commands
 COPY --link hololive/hololive-bot-durability ./hololive/hololive-bot-durability
 COPY --link hololive/hololive-youtube ./hololive/hololive-youtube
+COPY --link hololive/hololive-youtube-canonical ./hololive/hololive-youtube-canonical
+COPY --link hololive/hololive-youtube-reconcile ./hololive/hololive-youtube-reconcile
+COPY --link hololive/hololive-youtube-observation ./hololive/hololive-youtube-observation
+COPY --link hololive/hololive-youtube-projection ./hololive/hololive-youtube-projection
 COPY --link hololive/hololive-alarm-worker ./hololive/hololive-alarm-worker
+COPY --link hololive/hololive-alarm-core ./hololive/hololive-alarm-core
+COPY --link hololive/hololive-alarm-dispatch ./hololive/hololive-alarm-dispatch
+COPY --link hololive/hololive-alarm-checker ./hololive/hololive-alarm-checker
+COPY --link hololive/hololive-alarm-sources ./hololive/hololive-alarm-sources
 COPY --link hololive/hololive-collector ./hololive/hololive-collector
+COPY --link hololive/hololive-collector-core ./hololive/hololive-collector-core
+COPY --link hololive/hololive-collector-youtubejs ./hololive/hololive-collector-youtubejs
+COPY --link hololive/hololive-collector-providers ./hololive/hololive-collector-providers
+COPY --link hololive/hololive-collector-lease ./hololive/hololive-collector-lease
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 COPY --link hololive/hololive-render ./hololive/hololive-render
+COPY --link hololive/hololive-render-schedule ./hololive/hololive-render-schedule
+COPY --link hololive/hololive-render-calendar ./hololive/hololive-render-calendar
 COPY --link hololive/hololive-scripttest ./hololive/hololive-scripttest
 ARG REVISION=unknown
 ARG VERSION

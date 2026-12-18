@@ -18,7 +18,7 @@ policy.
 ## Policy
 
 Hololive database access uses explicit SQL through `tokio-postgres` behind
-`hololive_shared::postgres` (`Pool`, `Lease`, `Statement`, `Template`, `Querier`):
+`hololive_db::postgres` (`Pool`, `Lease`, `Statement`, `Template`, `Querier`):
 
 - tests create schema from production migration SQL through `hololive-dbtest`;
 - rows are read by explicit column access;
@@ -27,7 +27,7 @@ Hololive database access uses explicit SQL through `tokio-postgres` behind
 ## Allowed SQL Surfaces
 
 Migration SQL remains the schema source of truth. Module-local SQL assets loaded
-with `include_str!` into `Statement::asset`/`Template::asset`, `hololive_shared::postgres`
+with `include_str!` into `Statement::asset`/`Template::asset`, `hololive_db::postgres`
 calls, and allowlisted SQL templates remain allowed. This policy does not ban SQL asset
 embedding or reviewed SQL templates.
 
