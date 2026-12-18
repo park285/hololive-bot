@@ -33,7 +33,7 @@
 TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 ```
 
-고정 Lean `v4.36.0`에서 `lake build --wfail` 및 `lean-axiom-audit` 종료 코드 **0**(`131 declarations, axioms limited to propext, Classical.choice, Quot.sound`).
+고정 Lean `v4.37.1`에서 `lake build --wfail` 및 `lean-axiom-audit` 종료 코드 **0**(`135 declarations, axioms limited to propext, Classical.choice, Quot.sound`).
 
 일회용 PostgreSQL 19에서 `settle_unknown_requires_matching_action_and_claim_xid`와 `a_completion_settled_by_a_later_handoff_check_is_still_confirmed`를 실행해 통과했다. 같은 테스트 인스턴스 환경에서 다음 명령으로 재현한다.
 
