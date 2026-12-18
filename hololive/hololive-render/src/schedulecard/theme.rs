@@ -92,13 +92,10 @@ pub fn theme_for(channel_id: &str) -> Theme {
     poster(channel_id).map_or(Theme::Fallback, |p| p.original)
 }
 
-pub fn poster_variants(channel_id: &str) -> Vec<(&'static str, Theme)> {
-    let Some(p) = poster(channel_id) else {
-        return Vec::new();
-    };
-    let mut out = vec![(ORIGINAL_VARIANT, p.original)];
-    out.extend_from_slice(p.variants);
-    out
+pub fn poster_variants(channel_id: &str) -> impl Iterator<Item = (&'static str, Theme)> {
+    poster(channel_id).into_iter().flat_map(|p| {
+        std::iter::once((ORIGINAL_VARIANT, p.original)).chain(p.variants.iter().copied())
+    })
 }
 
 pub struct Backgrounds(ConcurrentSieveCache<Theme, Arc<Backdrop>>);

@@ -1,4 +1,5 @@
-use super::color::normalize_blend;
+use super::blend::{draw_image_row, draw_uniform_row, fill_row};
+use super::color::Rgba;
 use super::num::{index, int};
 
 mod backdrop;
@@ -140,130 +141,55 @@ pub struct MaskView<'a> {
     pub pixels: &'a [u8],
 }
 
-impl MaskView<'_> {
-    pub const fn stride(self) -> usize {
-        index(self.rect.width())
-    }
-
-    pub const fn offset(self, x: i32, y: i32) -> usize {
-        index(y - self.rect.y0) * self.stride() + index(x - self.rect.x0)
-    }
-}
-
-fn blend_over(d: &mut [u8; 4], s: [u32; 4], coverage: u8) {
-    let ma = u32::from(coverage);
-    let a = 0xffff - s[3] * ma / 255;
-    for (c, sc) in d.iter_mut().zip(s) {
-        *c = ((u32::from(*c) * a + sc * ma) / 255).to_be_bytes()[2];
-    }
-}
-
-fn fill_row(row: &mut [[u8; 4]], color: [u8; 4]) {
-    if color[3] == 255 {
-        row.fill(color);
-        return;
-    }
-    let remaining = 255 - u16::from(color[3]);
-    for pixel in row {
-        for k in 0..4 {
-            let sum = u16::from(pixel[k]) * remaining + u16::from(color[k]) * 255;
-            pixel[k] = normalize_blend(sum);
-        }
-    }
-}
-
-fn blend_mask(row: &mut [[u8; 4]], mask: &[u8], src: [u32; 4], color: [u8; 4]) {
-    if color[3] == 255 {
-        for (pixel, &coverage) in row.iter_mut().zip(mask) {
-            let alpha = u16::from(coverage);
-            for k in 0..4 {
-                let sum = u16::from(pixel[k]) * (255 - alpha) + u16::from(color[k]) * alpha;
-                pixel[k] = normalize_blend(sum);
-            }
-        }
-    } else {
-        for (pixel, &coverage) in row.iter_mut().zip(mask) {
-            blend_over(pixel, src, coverage);
-        }
-    }
-}
-
-fn draw_uniform_row(row: &mut [[u8; 4]], mask: &[u8], src: [u32; 4]) {
-    let color = src.map(|c| c.to_be_bytes()[2]);
-    let (blocks, tail) = row.as_chunks_mut::<16>();
-    let (masks, rest) = mask.as_chunks::<16>();
-    for (pixels, m) in blocks.iter_mut().zip(masks) {
-        if *m == [255; 16] {
-            fill_row(pixels, color);
-        } else if *m != [0; 16] {
-            blend_mask(pixels, m, src, color);
-        }
-    }
-    blend_mask(tail, rest, src, color);
-}
-
-fn draw_image_row(d_row: &mut [[u8; 4]], s_row: &[[u8; 4]], m_row: &[u8]) {
-    for ((d, sp), &ma) in d_row.iter_mut().zip(s_row).zip(m_row) {
-        match (ma, sp[3]) {
-            (0, _) | (_, 0) => {}
-            (255, 255) => *d = *sp,
-            _ => blend_over(d, sp.map(|v| u32::from(v) * 0x101), ma),
-        }
+impl<'a> MaskView<'a> {
+    fn row_in(self, rect: PixelRect, y: i32) -> &'a [u8] {
+        let start =
+            index(y - self.rect.y0) * index(self.rect.width()) + index(rect.x0 - self.rect.x0);
+        &self.pixels[start..start + index(rect.width())]
     }
 }
 
 impl Image {
-    pub fn draw_uniform(&mut self, r: PixelRect, src: [u32; 4], mask: MaskView<'_>) {
-        if r.is_empty() {
+    fn row_range(&self, rect: PixelRect, y: i32) -> std::ops::Range<usize> {
+        let start = self.offset(rect.x0, y);
+        start..start + index(rect.width()) * 4
+    }
+
+    pub fn row_in(&self, rect: PixelRect, y: i32) -> &[[u8; 4]] {
+        self.pixels[self.row_range(rect, y)].as_chunks::<4>().0
+    }
+
+    pub fn row_in_mut(&mut self, rect: PixelRect, y: i32) -> &mut [[u8; 4]] {
+        let range = self.row_range(rect, y);
+        self.pixels[range].as_chunks_mut::<4>().0
+    }
+
+    pub fn draw_uniform(&mut self, rect: PixelRect, color: Rgba, mask: MaskView<'_>) {
+        if rect.is_empty() {
             return;
         }
-        let w = index(r.width());
-        let dst_stride = self.stride();
-        let mask_stride = mask.stride();
-        let mut d_off = self.offset(r.x0, r.y0);
-        let mut m_off = mask.offset(r.x0, r.y0);
-        for _ in r.y0..r.y1 {
-            let (d_row, _) = self.pixels[d_off..d_off + w * 4].as_chunks_mut::<4>();
-            let m_row = &mask.pixels[m_off..m_off + w];
-            draw_uniform_row(d_row, m_row, src);
-            d_off += dst_stride;
-            m_off += mask_stride;
+        for y in rect.y0..rect.y1 {
+            draw_uniform_row(self.row_in_mut(rect, y), mask.row_in(rect, y), color);
         }
     }
 
-    pub fn draw_image(&mut self, r: PixelRect, src: &Self, mask: MaskView<'_>) {
-        if r.is_empty() {
+    pub fn draw_image(&mut self, rect: PixelRect, src: &Self, mask: MaskView<'_>) {
+        if rect.is_empty() {
             return;
         }
-        let w = index(r.width());
-        let dst_stride = self.stride();
-        let src_stride = src.stride();
-        let mask_stride = mask.stride();
-        let mut d_off = self.offset(r.x0, r.y0);
-        let mut s_off = src.offset(r.x0, r.y0);
-        let mut m_off = mask.offset(r.x0, r.y0);
-        for _ in r.y0..r.y1 {
-            let (d_row, _) = self.pixels[d_off..d_off + w * 4].as_chunks_mut::<4>();
-            let (s_row, _) = src.pixels[s_off..s_off + w * 4].as_chunks::<4>();
-            draw_image_row(d_row, s_row, &mask.pixels[m_off..m_off + w]);
-            d_off += dst_stride;
-            s_off += src_stride;
-            m_off += mask_stride;
+        for y in rect.y0..rect.y1 {
+            draw_image_row(
+                self.row_in_mut(rect, y),
+                src.row_in(rect, y),
+                mask.row_in(rect, y),
+            );
         }
     }
 
-    pub fn fill_over(&mut self, r: PixelRect, src: [u32; 4]) {
-        let r = r.intersect(self.rect);
-        if r.is_empty() {
-            return;
-        }
-        let w = index(r.width());
-        let dst_stride = self.stride();
-        let mut d_off = self.offset(r.x0, r.y0);
-        for _ in r.y0..r.y1 {
-            let (d_row, _) = self.pixels[d_off..d_off + w * 4].as_chunks_mut::<4>();
-            fill_row(d_row, src.map(|c| c.to_be_bytes()[2]));
-            d_off += dst_stride;
+    pub fn fill_over(&mut self, rect: PixelRect, color: Rgba) {
+        let rect = rect.intersect(self.rect);
+        for y in rect.y0..rect.y1 {
+            fill_row(self.row_in_mut(rect, y), color.channels());
         }
     }
 }

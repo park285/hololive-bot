@@ -181,7 +181,6 @@ pub enum RenderError {
 #[must_use]
 pub fn variants(channel_id: &str) -> Vec<&'static str> {
     theme::poster_variants(channel_id)
-        .into_iter()
         .map(|(name, _)| name)
         .collect()
 }
@@ -195,7 +194,6 @@ fn classic_theme(card: &Card) -> Result<theme::Theme, RenderError> {
         return Ok(theme::theme_for(&card.channel_id));
     };
     theme::poster_variants(&card.channel_id)
-        .into_iter()
         .find(|(name, _)| *name == variant)
         .map(|(_, t)| t)
         .ok_or_else(|| {

@@ -11,6 +11,7 @@
     reason = "curve and pattern stepping accumulates float deltas across geometry loops"
 )]
 
+mod blend;
 pub mod canvas;
 pub mod color;
 pub mod geom;

@@ -260,13 +260,13 @@ impl<'a> Canvas<'a> {
 
     pub fn fill(&mut self, s: &Shape, col: Rgba) {
         if let Some(r) = aligned_rect(s, self.s) {
-            self.img.fill_over(r, col.wide());
+            self.img.fill_over(r, col);
             return;
         }
         if let Some(r) = self.mask_into(s) {
             self.img.draw_uniform(
                 r,
-                col.wide(),
+                col,
                 MaskView {
                     rect: r,
                     pixels: &self.scratch.mask,
@@ -342,7 +342,7 @@ impl<'a> Canvas<'a> {
                 let t = (f64::from(y) - y0s) * dy / den;
                 let color = lut[index(trunc(t * 255.0 + 0.5).clamp(0, 255))];
                 self.img
-                    .fill_over(PixelRect::new(r.x0, y, r.x1, y + 1), color.wide());
+                    .fill_over(PixelRect::new(r.x0, y, r.x1, y + 1), color);
             }
             return;
         }
@@ -393,7 +393,7 @@ impl<'a> Canvas<'a> {
         });
         self.img.draw_uniform(
             r,
-            hex(tint.v).wide(),
+            hex(tint.v),
             MaskView {
                 rect: r,
                 pixels: &self.scratch.mask,
@@ -495,7 +495,7 @@ impl<'a> Canvas<'a> {
             });
         self.img.draw_uniform(
             r,
-            hex(v.tint.v).wide(),
+            hex(v.tint.v),
             MaskView {
                 rect: r,
                 pixels: &self.scratch.mask,

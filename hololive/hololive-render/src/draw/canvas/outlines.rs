@@ -104,6 +104,6 @@ impl Canvas<'_> {
             pixels: &alpha.pixels,
         };
         self.img
-            .draw_uniform(rect.intersect(self.img.rect), col.wide(), mask);
+            .draw_uniform(rect.intersect(self.img.rect), col, mask);
     }
 }

@@ -1,7 +1,8 @@
 use super::{Image, MaskView, PixelRect};
-use crate::draw::color::{hex, rgba};
+use crate::draw::color::{Rgba, hex, normalize_blend, rgba};
 
-fn expected(dst: [u8; 4], src: [u32; 4], coverage: u8) -> [u8; 4] {
+fn expected(dst: [u8; 4], color: Rgba, coverage: u8) -> [u8; 4] {
+    let src = color.channels().map(|c| u32::from(c) * 257);
     let ma = u64::from(coverage) * 257;
     let remaining = 65535 - u64::from(src[3]) * ma / 65535;
     std::array::from_fn(|k| {
@@ -34,11 +35,11 @@ fn mask_blocks_and_tails_preserve_wide_alpha_compositing() {
             .as_chunks_mut::<4>()
             .0
             .fill([color.r, color.g, color.b, color.a]);
-        dst.draw_uniform(rect, color.wide(), mask);
+        dst.draw_uniform(rect, color, mask);
         other.draw_image(rect, &source, mask);
         assert_eq!(dst, other);
         for (&pixel, &coverage) in dst.pixels.as_chunks::<4>().0.iter().zip(&coverages) {
-            assert_eq!(pixel, expected(background, color.wide(), coverage));
+            assert_eq!(pixel, expected(background, color, coverage));
         }
     }
 }
@@ -59,7 +60,7 @@ fn backdrop_keeps_long_runs_and_row_boundaries_exact() {
 fn integer_blend_matches_the_wide_division_for_every_possible_sum() {
     for sum in 0_u16..=255 * 255 {
         let expected = (u32::from(sum) * 257 / 255).to_be_bytes()[2];
-        assert_eq!(super::normalize_blend(sum), expected, "sum {sum}");
+        assert_eq!(normalize_blend(sum), expected, "sum {sum}");
     }
 }
 
@@ -77,12 +78,37 @@ fn flat_masks_keep_all_alpha_levels_and_tail_pixels_in_sync() {
             *p = [i.to_le_bytes()[0], 73, 99, 255];
         }
         let mut filled = dst.clone();
-        dst.draw_uniform(rect, color.wide(), mask);
-        filled.fill_over(rect, color.wide());
+        dst.draw_uniform(rect, color, mask);
+        filled.fill_over(rect, color);
         assert_eq!(dst, filled);
         for (i, p) in dst.pixels.as_chunks::<4>().0.iter().enumerate() {
             let src = [i.to_le_bytes()[0], 73, 99, 255];
-            assert_eq!(*p, expected(src, color.wide(), 255));
+            assert_eq!(*p, expected(src, color, 255));
         }
+    }
+}
+
+#[test]
+fn cropped_rows_respect_independent_origins_and_strides() {
+    let rect = PixelRect::new(-2, 4, 2, 6);
+    let mut dst = Image::new(PixelRect::new(-3, 3, 3, 7));
+    let mut src = Image::new(PixelRect::new(-4, 2, 4, 6));
+    let mask = MaskView {
+        rect: PixelRect::new(-2, 4, 3, 6),
+        pixels: &[255, 0, 255, 0, 0, 0, 255, 0, 255, 0],
+    };
+    let mut uniform = dst.clone();
+    let color = hex(0x0012_3456);
+    src.fill_over(rect, color);
+    dst.draw_image(rect, &src, mask);
+    uniform.draw_uniform(rect, color, mask);
+    assert_eq!(dst, uniform);
+    for (i, pixel) in dst.pixels.as_chunks::<4>().0.iter().enumerate() {
+        let want = if matches!(i, 7 | 9 | 14 | 16) {
+            color.channels()
+        } else {
+            [0; 4]
+        };
+        assert_eq!(*pixel, want, "pixel {i}");
     }
 }
