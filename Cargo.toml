@@ -27,6 +27,10 @@ members = [
     "hololive/hololive-collector-lease",
     "hololive/hololive-po-broker",
     "hololive/hololive-alarm-worker",
+    "hololive/hololive-alarm-core",
+    "hololive/hololive-alarm-dispatch",
+    "hololive/hololive-alarm-checker",
+    "hololive/hololive-alarm-sources",
     "hololive/hololive-alarm-youtube",
     "hololive/hololive-render",
     "hololive/hololive-render-schedule",
@@ -75,6 +79,10 @@ hololive-collector-core = { path = "hololive/hololive-collector-core" }
 hololive-collector-youtubejs = { path = "hololive/hololive-collector-youtubejs" }
 hololive-collector-providers = { path = "hololive/hololive-collector-providers" }
 hololive-collector-lease = { path = "hololive/hololive-collector-lease" }
+hololive-alarm-core = { path = "hololive/hololive-alarm-core" }
+hololive-alarm-dispatch = { path = "hololive/hololive-alarm-dispatch" }
+hololive-alarm-checker = { path = "hololive/hololive-alarm-checker" }
+hololive-alarm-sources = { path = "hololive/hololive-alarm-sources" }
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"

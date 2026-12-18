@@ -1,0 +1,30 @@
+[package]
+name = "hololive-alarm-checker"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hololive-alarm-core.workspace = true
+hololive-alarm-youtube.workspace = true
+hololive-db.workspace = true
+hololive-holodex.workspace = true
+hololive-shared.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "signal"] }
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+hololive-alarm-youtube = { workspace = true, features = ["test-support"] }
+hololive-dbtest.workspace = true
+hololive-shared.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

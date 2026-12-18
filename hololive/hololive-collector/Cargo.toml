@@ -50,7 +50,6 @@ zeroize.workspace = true
 [dev-dependencies]
 hololive-collector-lease = { workspace = true, features = ["test-support"] }
 hololive-collector-youtubejs = { workspace = true, features = ["test-support"] }
-flate2.workspace = true
 hololive-dbtest.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true

@@ -1,5 +1,12 @@
 use std::sync::Arc;
 
+use hololive_alarm_checker::{Checker, LiveSource};
+use hololive_alarm_core::config::{RuntimeConfig, WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY};
+use hololive_alarm_core::ledger::{self, Publisher, Reconciled};
+use hololive_alarm_dispatch::maintenance::{BacklogObserver, Maintenance};
+use hololive_alarm_dispatch::render::{Renderer, Strings};
+use hololive_alarm_dispatch::runner::{self, Runner};
+use hololive_alarm_sources::{celebration, eventgrade, xspaces};
 use hololive_alarm_youtube::handoff::Reconciler;
 use hololive_alarm_youtube::kv::ValkeyKv;
 use hololive_alarm_youtube::youtube::engine::Engine;
@@ -15,13 +22,6 @@ use tokio::sync::{Notify, watch};
 use super::infra::instance_id;
 use super::runners::Assembly;
 use super::workers::{Instruments, configured_workers};
-use crate::checker::{self, Checker, LiveSource};
-use crate::config::{RuntimeConfig, WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY};
-use crate::dispatch::maintenance::{BacklogObserver, Maintenance};
-use crate::dispatch::render::{Renderer, Strings};
-use crate::dispatch::runner::{self, Runner};
-use crate::ledger::{self, Publisher, Reconciled};
-use crate::{celebration, eventgrade, xspaces};
 
 const RUNTIME_ROLE_WORKER: &str = "worker";
 
@@ -68,7 +68,7 @@ pub fn scheduler<S: LiveSource>(
     }
     let checker = Arc::new(Checker::new(
         deps.config,
-        checker::Parts {
+        hololive_alarm_checker::Parts {
             pool: deps.pool.clone(),
             holodex,
             kv: Arc::clone(&deps.kv),
@@ -79,7 +79,7 @@ pub fn scheduler<S: LiveSource>(
     let run = Arc::clone(&checker);
     assembly.run("alarm-worker-scheduler", move |token| async move {
         tracing::info!("Alarm runtime scheduler started");
-        checker::run(&run, token).await;
+        hololive_alarm_checker::run(&run, token).await;
     });
     assembly.export(move |families| checker.export(families));
 }

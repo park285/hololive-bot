@@ -38,7 +38,7 @@ mod hotpath {
     #[test]
     fn identifies_current_claims_and_excludes_observer_traffic() {
         let h = Harness::new();
-        let ledger = path("hololive/hololive-alarm-worker/src/ledger/queries");
+        let ledger = path("hololive/hololive-alarm-core/src/ledger/queries");
         let alarm = read(ledger.join("claim_due.sql")).replace(
             "/* fragment:ready_predicate */",
             &read(ledger.join("delivery_ready_predicate.sql")),

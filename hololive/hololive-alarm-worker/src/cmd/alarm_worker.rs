@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_alarm_core::config::RuntimeConfig;
 use hololive_db::database;
 use hololive_shared::entrypoint;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
 
 use super::VERSION;
-use crate::config::RuntimeConfig;
 use crate::runtime::{self, DATABASE_POOL, Infrastructure, RUNTIME_NAME, Runtime};
 
 const FAILURE: u8 = 1;

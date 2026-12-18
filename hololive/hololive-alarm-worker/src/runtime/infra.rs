@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use envutil::Env;
+use hololive_alarm_core::config::RuntimeConfig;
 use hololive_db::database::{self, RuntimePool};
 use hololive_db::postgres::Pool;
 use hololive_holodex::Coordination;
@@ -9,8 +10,6 @@ use hololive_shared::kakaobot;
 use hololive_valkey::{SharedDeadline, SlidingWindow, Valkey};
 use iris_client::Client;
 use tokio::time::Instant;
-
-use crate::config::RuntimeConfig;
 
 pub const DATABASE_POOL: RuntimePool<'static> = RuntimePool {
     name: "alarm_worker",
