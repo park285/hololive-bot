@@ -35,7 +35,7 @@
 TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 ```
 
-고정 Lean `v4.36.0`에서 `lake build --wfail` 및 `lean-axiom-audit` 종료 코드 **0**(`114 declarations, axioms limited to propext, Classical.choice, Quot.sound`).
+고정 Lean `v4.37.1`에서 `lake build --wfail` 및 `lean-axiom-audit` 종료 코드 **0**(`118 declarations, axioms limited to propext, Classical.choice, Quot.sound`).
 
 일회용 PostgreSQL 19에서 혼합 단위, 기한 경계, 오래된 조회와 다중 멤버 속성 시험을 통과했다. 한 명이 미래 시각이어도 다른 한 명이 기한에 도달한 준비 단위는 둘 다 선점한다.
 
