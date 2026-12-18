@@ -147,7 +147,7 @@ impl<'a> MaskView<'a> {
 }
 
 impl Image {
-    fn row_range(&self, rect: PixelRect, y: i32) -> std::ops::Range<usize> {
+    const fn row_range(&self, rect: PixelRect, y: i32) -> std::ops::Range<usize> {
         let start = self.offset(rect.x0, y);
         start..start + index(rect.width()) * 4
     }
