@@ -198,15 +198,12 @@ fn slot_box(f: &Fonts<'_>, d: &Day, s: &Slot, m: Measure) -> SlotBox {
     let k = m.k;
     let ts = (ROW.main.scaled(k), ROW.sub.scaled(k));
     let max_w = m.cell_w - HEAD_W - 40.0 - m.time_w - ROW.gutter * k;
-    let mut lim = TitleLimits {
+    let lim = TitleLimits {
         max_w,
         max_main: if m.tight && d.slots.len() > 1 { 1 } else { 2 },
         max_sub: 1,
         with_tags: true,
     };
-    if d.off() {
-        (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
-    }
     let tb = layout_title(f, s, ts, lim);
     let h = tb.height().max(ROW.min_slot * k);
     SlotBox {
@@ -224,8 +221,8 @@ fn cell_for(f: &Fonts<'_>, d: &Day, m: Measure) -> (Cell, usize, bool) {
         h: 0.0,
     };
     let (mut ok, mut lines) = (true, 0);
-    let mut content = ROW.slot_gap * k * float(d.slots.len().saturating_sub(1));
-    for s in &d.slots {
+    let (slots, mut content) = ROW.slots_and_base_height(d, k);
+    for s in slots {
         let sb = slot_box(f, d, s, m);
         content += sb.h;
         lines += sb.tb.main.len();

@@ -3,7 +3,7 @@ pub mod diary;
 pub mod royal;
 
 use super::Status;
-use super::layout::{RowStyle, TimeKind, layout_off, mark_band, mark_ink, text_struck, time_label};
+use super::layout::{RowStyle, TimeKind, layout_off, text_struck, time_label};
 use super::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use super::shapes::{EnvelopeStyle, crescent, draw_envelope, heart, pose};
 use super::smartrows::{Cell, Spec, fit_rows};
@@ -292,7 +292,7 @@ fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f6
             k,
         };
         time(c, (st, rs), (&sb.s, kind, &label), cap);
-        title(c, (st, rs), sb, (pt(ctx.time_x + ctx.title_x, top), pcy, k));
+        title(c, st, sb, (pt(ctx.time_x + ctx.title_x, top), pcy, k));
         sy += sb.h + rs.slot_gap * k;
     }
 }
@@ -341,31 +341,15 @@ fn time(
     }
 }
 
-fn title(
-    c: &mut Canvas<'_>,
-    sty: (&Style, &RowStyle),
-    sb: &super::layout::SlotBox,
-    at: (Pt, f64, f64),
-) {
-    let ((st, rs), (at, pcy, k)) = (sty, at);
+fn title(c: &mut Canvas<'_>, st: &Style, sb: &super::layout::SlotBox, at: (Pt, f64, f64)) {
+    let (at, pcy, k) = at;
     let s = &sb.s;
     if s.status == Status::Off && s.main == "휴방" && s.sub.is_empty() && sb.tb.tags.is_empty() {
-        let mc = crescent(at.x + 13.0, pcy, 11.5, deg(-16.0));
+        sb.tb.draw(c, at, (st.sub, st.sub));
+        let x = at.x + c.f.width(sb.tb.main_t, &s.main) + 21.0 * k;
+        let mc = crescent(x, pcy, 11.5 * k, deg(-16.0));
         c.fill(&mc, hex(0xE8BA54));
-        c.stroke(&mc, 1.2, hex(0xB88222));
-        let main_t = rs.main.scaled(k);
-        if s.highlight {
-            c.fill(
-                &mark_band(
-                    at.x + 34.0,
-                    pcy + c.f.mid(main_t),
-                    c.f.width(main_t, "휴방"),
-                    main_t,
-                ),
-                mark_ink(),
-            );
-        }
-        c.text_mid(left(main_t, "휴방", at.x + 34.0, pcy), st.sub);
+        c.stroke(&mc, 1.2 * k, hex(0xB88222));
         return;
     }
     let main = if s.status == Status::Cancelled {

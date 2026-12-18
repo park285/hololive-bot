@@ -88,6 +88,10 @@ pub struct TitleLimits {
     pub with_tags: bool,
 }
 
+const fn main_line_height(t: Txt) -> f64 {
+    t.size * 1.24
+}
+
 impl TitleBlock {
     pub fn new(s: &Slot, main_t: Txt, sub_t: Txt) -> Self {
         Self {
@@ -98,7 +102,7 @@ impl TitleBlock {
             main_t,
             sub_t,
             tag_t: sub_t.scaled(0.8),
-            main_lh: main_t.size * 1.24,
+            main_lh: main_line_height(main_t),
             sub_lh: sub_t.size * 1.32,
             tag_lh: 0.0,
             tag_x: 0.0,
@@ -309,6 +313,17 @@ pub struct RowStyle {
     pub slot_gap: f64,
 }
 
+impl RowStyle {
+    pub fn slots_and_base_height<'a>(&self, day: &'a Day, k: f64) -> (&'a [Slot], f64) {
+        if day.off() {
+            let line = main_line_height(self.main.scaled(k));
+            return (&[], line.max(self.min_slot * k));
+        }
+        let gaps = day.slots.len().saturating_sub(1);
+        (&day.slots, self.slot_gap * k * float(gaps))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SlotBox {
     pub s: Slot,
@@ -385,16 +400,14 @@ fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
     w
 }
 
-fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
+pub fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
     let mut lim = TitleLimits {
         max_w: title_w,
         max_main: 2,
         max_sub: 1,
         with_tags: true,
     };
-    if d.off() {
-        (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
-    } else if d.slots.len() == 1 {
+    if d.slots.len() == 1 {
         lim.max_sub = 2;
     } else if tight {
         lim.max_main = 1;
@@ -420,9 +433,9 @@ fn build_table(f: &Fonts<'_>, tb: &Table<'_>, k: f64, tight: bool) -> (TableFit,
     let mut cut = false;
     for d in tb.days {
         let lim = day_limits(d, t.title_w, tight);
-        let mut boxes = Vec::with_capacity(d.slots.len());
-        let mut h = st.slot_gap * k * float(d.slots.len().saturating_sub(1));
-        for s in &d.slots {
+        let (slots, mut h) = st.slots_and_base_height(d, k);
+        let mut boxes = Vec::with_capacity(slots.len());
+        for s in slots {
             let b = layout_title(f, s, (st.main.scaled(k), st.sub.scaled(k)), lim);
             let sh = b.height().max(st.min_slot * k);
             h += sh;

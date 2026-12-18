@@ -1,7 +1,7 @@
 use super::cases::{FALLBACK, KOYORI, KYOKO, MELA, SOPIA, TSUZURI, date};
 use super::renderer;
 use super::week::{day, planned, week};
-use crate::draw::canvas::DrawnText;
+use crate::draw::canvas::{Canvas, DrawnText};
 use crate::schedulecard::{Card, Item, Status, variants};
 
 fn all_theme_cards(items: &[Item]) -> Vec<(String, Card)> {
@@ -395,5 +395,63 @@ fn crowded_changed_and_tagged_week_stays_aligned_within_budget() {
                 first.left
             );
         }
+    }
+}
+
+#[test]
+fn off_day_title_length_does_not_shrink_other_days() {
+    let r = renderer();
+    let long = "개인 일정으로 인해 오늘은 방송을 쉽니다";
+    let items = [
+        Item {
+            prev_start: "21:00".to_owned(),
+            tags: vec!["EN".to_owned()],
+            ..slot(5, "22:00", Status::Planned, "방송제목")
+        },
+        Item::new(date(6), Status::Off),
+    ];
+    for (name, mut card) in all_theme_cards(&items) {
+        let before = r.drawn_text(&card).expect("short off day");
+        card.items[1].title = long.to_owned();
+        let after = r.drawn_text(&card).expect("long off day");
+        let first = find_text(&before, "방송제목");
+        let second = find_text(&after, "방송제목");
+        assert!(
+            (first.left - second.left).abs() < 1e-6 && (first.right - second.right).abs() < 1e-6,
+            "{name}: other day changed from {first:?} to {second:?}"
+        );
+        if card.channel_id == KYOKO {
+            assert!(
+                find_text(&after, long).right <= Canvas::CARD_WIDTH,
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn tsuzuri_default_off_title_lines_up_with_streams_on_the_same_day() {
+    let r = renderer();
+    for variant in variants(TSUZURI) {
+        let card = Card {
+            channel_id: TSUZURI.to_owned(),
+            variant: Some(variant.to_owned()),
+            ..week(vec![
+                Item {
+                    highlight: true,
+                    ..Item::new(day(10), Status::Off)
+                },
+                planned(10, "22:00", "방송제목"),
+            ])
+        };
+        let draws = r.drawn_text(&card).expect("mixed off day");
+        let off = find_text(&draws, "휴방");
+        let stream = find_text(&draws, "방송제목");
+        assert!(
+            (off.left - stream.left).abs() < 1e-6,
+            "{variant}: off={} stream={}",
+            off.left,
+            stream.left
+        );
     }
 }

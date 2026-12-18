@@ -332,15 +332,12 @@ fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> SlotBox {
     if m.has_lang {
         tw -= lang_w(f, k) + 9.0 * k;
     }
-    let mut lim = TitleLimits {
+    let lim = TitleLimits {
         max_w: tw,
         max_main: if m.tight && d.slots.len() > 1 { 1 } else { 2 },
         max_sub: 1,
         with_tags: true,
     };
-    if d.off() {
-        (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
-    }
     let tb = layout_title(f, &s, (ROW.main.scaled(k), ROW.sub.scaled(k)), lim);
     let h = tb.height().max(ROW.min_slot * k);
     SlotBox { s, tb, h }
@@ -354,9 +351,9 @@ fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
         langs: Vec::new(),
         h: 0.0,
     };
-    let mut content = ROW.slot_gap * k * float(d.slots.len().saturating_sub(1));
+    let (slots, mut content) = ROW.slots_and_base_height(d, k);
     let (mut ok, mut lines) = (true, 0);
-    for raw in &d.slots {
+    for raw in slots {
         let (lang, s) = split_lang(raw);
         let sb = slot_box(f, d, s, m);
         content += sb.h;

@@ -1,6 +1,6 @@
 use super::Status;
 use super::layout::{
-    K_FLOOR, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits, compact_scale,
+    K_FLOOR, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, compact_scale, day_limits,
     k_step, layout_title, settle_floor, time_label,
 };
 use super::prepare::{Day, Slot};
@@ -69,23 +69,6 @@ fn col_widths(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> (f64, f64) 
     (bpw, time_w)
 }
 
-fn limits(d: &Day, max_w: f64, tight: bool) -> TitleLimits {
-    let mut lim = TitleLimits {
-        max_w,
-        max_main: 2,
-        max_sub: 1,
-        with_tags: true,
-    };
-    if d.off() {
-        (lim.max_main, lim.max_sub, lim.with_tags) = (1, 0, false);
-    } else if d.slots.len() == 1 {
-        lim.max_sub = 2;
-    } else if tight {
-        lim.max_main = 1;
-    }
-    lim
-}
-
 #[derive(Clone, Copy)]
 struct State {
     k: f64,
@@ -104,10 +87,10 @@ fn measure_cell(f: &Fonts<'_>, spec: &Spec<'_>, d: &Day, state: State) -> (Cell,
         h: 0.0,
         content: 0.0,
     };
-    let lim = limits(d, spec.inner_w - state.title_x, state.tight);
-    let mut content = st.slot_gap * k * float(d.slots.len().saturating_sub(1));
+    let lim = day_limits(d, spec.inner_w - state.title_x, state.tight);
+    let (slots, mut content) = st.slots_and_base_height(d, k);
     let (mut ok, mut lines) = (true, 0);
-    for s in &d.slots {
+    for s in slots {
         let tb = layout_title(f, s, ts, lim);
         let sh = tb.height().max(st.min_slot * k);
         content += sh;
