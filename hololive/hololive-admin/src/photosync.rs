@@ -90,7 +90,7 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         if !retry::pause(&shutdown, INITIAL_SYNC_DELAY).await {
             return;
         }
-        self.run_loop(shutdown).await;
+        retry::run(&shutdown, self.interval, || self.sync_once()).await;
         tracing::info!("Photo sync service stopped");
     }
 
@@ -98,17 +98,14 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         self.run(shutdown).await;
     }
 
-    async fn run_loop(&self, shutdown: CancellationToken) {
-        let _ = self.sync_with_retry(&shutdown).await;
-        let stop = &shutdown;
-        retry::every(stop, self.interval, move || async move {
-            let _ = self.sync_with_retry(stop).await;
-        })
-        .await;
+    async fn sync_once(&self) -> Result<(), Error> {
+        self.sync().await.map(drop)
     }
 
     pub async fn sync_with_retry(&self, shutdown: &CancellationToken) -> Attempts {
-        retry::retried(shutdown, move || async move { self.sync().await.map(drop) }).await
+        retry::Backoff::default()
+            .retried(shutdown, || self.sync_once())
+            .await
     }
 
     pub async fn sync(&self) -> Result<Synced, Error> {

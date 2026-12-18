@@ -116,7 +116,10 @@ async fn holodex_failures_fail_the_sync_without_touching_members() {
         fail: true,
         ..Stub::default()
     };
-    let service = Service::new(failing, Repository::new(fx.pool.clone()), ());
+    let before = photo(&fx.admin, "UC_PHOTO_STALE").await;
+    let seen = Seen::default();
+    let mut service = Service::new(failing, Repository::new(fx.pool.clone()), &seen);
+    service.stale = Duration::from_hours(1);
 
     let error = service.sync().await.expect_err("holodex failure");
 
@@ -124,6 +127,25 @@ async fn holodex_failures_fail_the_sync_without_touching_members() {
     assert!(matches!(error, Error::Photos(_)));
     assert_eq!(error.to_string(), "fetch hololive channel photos");
     assert_eq!(photo(&fx.admin, "UC_PHOTO_NULL").await.0, None);
+    assert_eq!(photo(&fx.admin, "UC_PHOTO_STALE").await, before);
+    assert!(
+        seen.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
+
+    service.photos = stub(&[("UC_PHOTO_STALE", "https://example.com/restored=s88")]);
+    let synced = service.sync().await.expect("recovered");
+    assert_eq!(synced.updated, ["UC_PHOTO_STALE"]);
+    assert_eq!(
+        photo(&fx.admin, "UC_PHOTO_STALE").await.0.as_deref(),
+        Some("https://example.com/restored=s1024")
+    );
+    assert_eq!(
+        *seen.0.lock().unwrap_or_else(PoisonError::into_inner),
+        [vec!["UC_PHOTO_STALE".to_owned()]]
+    );
 }
 
 #[tokio::test]

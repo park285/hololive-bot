@@ -198,16 +198,16 @@ Rust 구현(`hololive/hololive-api/src/`)은 동일한 3-Plane 계약을 따릅�
 
 ## PhotoSync 재시도 예외 계약
 
-admin plane PhotoSync는 `PHOTO_SYNC_ENABLED`(admin plane 기본 true)가 켜져 있으면 기동 10초 뒤 한 번, 그 뒤 7일마다 `members.photo`를 Holodex 채널 사진으로 갱신합니다. 한 주기가 실패하면 아래 범위에서만 같은 주기를 다시 시도합니다(2026-11-11 계약화).
+admin plane의 PhotoSync는 `PHOTO_SYNC_ENABLED`가 켜져 있으면 기동 10초 뒤에 처음 실행합니다. 이후에는 정상 동기화를 마치거나 갱신 대상이 없음을 확인한 시점부터 7일 뒤에 실행합니다. 2026-12-18에는 Holodex에서 522를 받은 뒤 공유 차단 시간이 각각 15.7초와 4.1초 남아 있어 두 번의 재시도가 모두 차단됐습니다. 이때 7일을 기다리던 문제를 다음과 같이 고쳤습니다.
 
 | 항목 | 계약 |
 |---|---|
-| Trigger | 한 주기의 실패입니다. 갱신 대상(`channel_id`가 있고 `photo`나 `photo_updated_at`이 NULL이거나 7일보다 오래된 멤버) 조회 실패, 또는 대상이 있을 때의 Holodex 채널 목록 조회 실패가 해당합니다. 채널별 `members.photo` 저장 실패는 실패 수로만 세고 재시도하지 않습니다. 호출자 취소로 끝난 시도도 해당하지 않습니다. |
-| 한도 | 주기마다 최대 3번 시도합니다. 재시도 전 대기는 5초와 10초이며 각각 0~2초 jitter를 더합니다. 각 시도의 Holodex 호출은 Holodex client의 자체 재시도와 circuit breaker를 그대로 거칩니다. |
-| 종단 | 어느 단계든 3번 모두 실패하면 그 주기를 포기합니다. 다음 시도는 다음 7일 주기이거나 재기동 뒤 첫 동기화입니다. |
-| Telemetry | 재시도 직전 Warn 로그 `Photo sync failed, will retry`(`attempt`, `max_attempts`), 최종 실패 Error 로그 `Photo sync failed after all retries`, 완료 Info 로그 `Photo sync completed`(`success`, `failed`, `total`)입니다. 전용 metric은 없습니다. |
-| Owner | `hololive-api` admin plane의 PhotoSync(`hololive/hololive-admin/src/photosync.rs`) |
-| 제거 조건 | 90일 동안 `Photo sync failed, will retry` 뒤 같은 주기가 `Photo sync completed`로 끝난 기록이 없으면 재시도를 지웁니다. 지우면 Holodex 일시 장애 때 다음 시도가 7일 주기 뒤로 밀리므로, 그 동작 변경을 CHANGELOG에 남깁니다. |
+| 대상과 데이터 | 매 시도에 `channel_id`가 있고 사진이나 갱신 시각이 NULL이거나 사진이 7일보다 오래된 멤버를 다시 조회합니다. Holodex 채널 목록 조회가 실패하면 사진과 갱신 시각을 유지합니다. 채널별 저장 실패는 실패 수로만 세고 재시도하지 않습니다. |
+| Holodex 일시 장애 | 채널 목록 조회가 서버 오류(5xx), 통신 오류 또는 열린 서킷 브레이커로 실패하면 1분, 2분, 4분, 8분, 이후 15분을 기다립니다. 각 대기에 0초 이상 30초 미만의 무작위 지연을 더합니다. Holodex 클라이언트의 요청 제한과 공유 차단 정책은 계속 적용됩니다. |
+| 한도와 종료 | 한 번에 최대 3회 시도합니다. 마지막 실패가 위 일시 장애에 해당하면 백그라운드 작업은 다음 묶음까지 대기 간격을 이어 갑니다. 성공이나 다른 오류가 나오면 장애 대기를 초기화합니다. 종료 요청은 대기를 중단합니다. |
+| 그 밖의 오류 | 대상 조회 실패나 그 밖의 Holodex 오류에는 기존대로 5초와 10초를 기다리고 각각 0초 이상 2초 미만의 무작위 지연을 더합니다. 마지막 시도도 이 사유로 실패하면 7일 뒤에 다시 실행합니다. |
+| 관측 | 재시도 직전 `Photo sync failed, will retry`에 `reason`, `attempt`, `max_attempts`, `retry_in`을 남깁니다. 세 번째 실패로 다음 묶음을 예약하면 `Holodex unavailable, deferring photo sync`에 `retry_in`을 남깁니다. 그 밖의 최종 실패는 `Photo sync failed after all retries`, 완료는 `Photo sync completed`의 `success`, `failed`, `total`로 확인합니다. |
+| 담당과 검토 | `hololive-api` admin plane의 PhotoSync가 담당합니다. 90일 동안 장애 대기 뒤 7일 안에 갱신을 완료한 사례가 없다면 장애 대기를 유지할 필요가 있는지 검토합니다. 제거할 때는 갱신이 7일 밀릴 수 있다는 점을 변경 이력에 남깁니다. |
 
 ## 주간 일정 포스터
 
