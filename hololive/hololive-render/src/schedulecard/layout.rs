@@ -400,7 +400,7 @@ fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
     w
 }
 
-pub fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
+pub const fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
     let mut lim = TitleLimits {
         max_w: title_w,
         max_main: 2,
