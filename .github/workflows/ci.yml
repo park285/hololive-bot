@@ -383,7 +383,7 @@ jobs:
 
       - name: Provision Python runtime
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.15
+          python -m pip install --disable-pip-version-check uv==0.14.0
           bash scripts/ci/python-runner.sh --print-interpreter
 
       - name: Comment ban scan
@@ -419,7 +419,7 @@ jobs:
       - name: Setup Node for collector helper tests
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.15.0"
+          node-version: "26.15.1"
           cache: npm
           cache-dependency-path: hololive/hololive-collector/youtubejs/package-lock.json
 
@@ -465,7 +465,7 @@ jobs:
 
       - name: Provision script test prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.15
+          python -m pip install --disable-pip-version-check uv==0.14.0
           bash scripts/ci/python-runner.sh --print-interpreter
           test -x /usr/libexec/podman/quadlet
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
@@ -522,7 +522,7 @@ jobs:
 
       - name: Provision Rust gate prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.15
+          python -m pip install --disable-pip-version-check uv==0.14.0
           bash scripts/ci/python-runner.sh --print-interpreter
           rustup toolchain install
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
@@ -530,7 +530,7 @@ jobs:
       - name: Setup Node for the youtube.js helper tests
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: "26.15.0"
+          node-version: "26.15.1"
 
       - name: Rust workspace gate
         env:
@@ -564,7 +564,7 @@ jobs:
 
       - name: Provision release build prerequisites
         run: |
-          python -m pip install --disable-pip-version-check uv==0.13.15
+          python -m pip install --disable-pip-version-check uv==0.14.0
           bash scripts/ci/python-runner.sh --print-interpreter
           rustup toolchain install
 

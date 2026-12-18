@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 ARG ALPINE_VERSION=3.25
-ARG NODE_VERSION=26.15.0
+ARG NODE_VERSION=26.15.1
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS youtubejs-build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS youtubejs-build
 WORKDIR /app/youtubejs
 COPY hololive/hololive-collector/youtubejs/package.json hololive/hololive-collector/youtubejs/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm chmod u=rwX,go=rX package.json package-lock.json && \
@@ -10,17 +10,17 @@ RUN --mount=type=cache,target=/root/.npm chmod u=rwX,go=rX package.json package-
 COPY hololive/hololive-collector/youtubejs/src ./src
 RUN chmod -R u=rwX,go=rX ./src && rm -f ./src/*.test.mjs
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS eventgrade-build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS eventgrade-build
 ARG NODE_VERSION
 WORKDIR /app/eventgrade
 COPY hololive/hololive-collector/eventgrade/server.mjs ./
 RUN test "$(node --version)" = "v${NODE_VERSION}" && chmod -R u=rwX,go=rX /app/eventgrade
 
-FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS youtubejs-runtime
+FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS youtubejs-runtime
 
 FROM --platform=$TARGETPLATFORM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS glibc-runtime
 
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:996ea1f6b13cbc7c6af06cca5e109a178aadc9717bfcd58ca64240f9bbc15e7c AS builder
 ARG TARGETARCH
 ARG BUILDARCH
 ARG CARGO_AUDITABLE_VERSION=0.7.8
