@@ -50,3 +50,4 @@ jobs:
           (cd "$work/base" && HOLO_RENDER_ACTION=record "${compare[@]}")
           test -s "$HOLO_RENDER_BASELINE/cases.txt"
           HOLO_RENDER_ACTION=check "${compare[@]}"
+          cargo test --locked --release -p hololive-render --test decoded_photos
