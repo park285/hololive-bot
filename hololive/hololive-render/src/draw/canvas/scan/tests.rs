@@ -1,22 +1,22 @@
 use super::super::super::geom::{Shape, circle, dash, ellipse, outline, poly, rot_at, xf};
-use super::super::super::image::IRect;
+use super::super::super::image::PixelRect;
 use super::super::super::num::{index, trunc};
 use super::super::tests::{Lcg, padded, reference};
 use super::{Scan, fill};
 
 const ITERATIONS: usize = 600;
 
-fn scanned(s: &Shape, scale: f64, r: IRect) -> bool {
-    let mut buf = vec![0; index(r.dx()) * index(r.dy())];
+fn scanned(s: &Shape, scale: f64, r: PixelRect) -> bool {
+    let mut buf = vec![0; index(r.width()) * index(r.height())];
     matches!(fill(scale, s, r, &mut buf), Scan::Drawn) && buf.iter().any(|&v| v != 0)
 }
 
-fn assert_same_as_tiny_skia(s: &Shape, scale: f64, r: IRect) {
+fn assert_same_as_tiny_skia(s: &Shape, scale: f64, r: PixelRect) {
     let (fast, expected) = reference(s, scale, r);
     assert_eq!(fast, expected, "{scale} {r:?} {:?}", s.subs);
 }
 
-fn same_as_tiny_skia(s: &Shape, scale: f64, r: IRect) -> bool {
+fn same_as_tiny_skia(s: &Shape, scale: f64, r: PixelRect) -> bool {
     assert_same_as_tiny_skia(s, scale, r);
     scanned(s, scale, r)
 }
@@ -125,7 +125,7 @@ fn curves_strokes_and_dashes_match_tiny_skia_coverage_bytes() {
                 scanned += usize::from(same_as_tiny_skia(s, scale, padded(s, scale, pad)));
             }
             let (x0, y0, x1, y1) = s.bounds();
-            let clipped = IRect::new(
+            let clipped = PixelRect::new(
                 trunc(x0 * scale) + 3,
                 trunc(y0 * scale) + 2,
                 trunc(x1 * scale) - 3,

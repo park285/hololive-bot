@@ -191,7 +191,7 @@ fn commit_stripes_are_deterministic_and_bounded() {
     for key in [
         "",
         "bot:calendar:album:v12:2026-03:birthday:prism_daylight",
-        "bot:schedule:card:v11:42:classic:",
+        "bot:schedule:card:v12:42:classic:",
     ] {
         let first = stripe(key);
         assert!(first < COMMIT_STRIPES, "{key}");

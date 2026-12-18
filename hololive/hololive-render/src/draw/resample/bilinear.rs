@@ -1,8 +1,9 @@
-use super::{Image, index, trunc};
+use super::super::num::{index, trunc};
+use super::Image;
 
 fn sample(src: &Image, sx: i32, sy: i32) -> [f64; 4] {
     let o = index(sy) * src.stride() + index(sx) * 4;
-    [0, 1, 2, 3].map(|k| f64::from(u32::from(src.pix[o + k]) * 0x101))
+    [0, 1, 2, 3].map(|k| f64::from(u32::from(src.pixels[o + k]) * 0x101))
 }
 
 fn lerp(a: [f64; 4], b: [f64; 4], f0: f64, f1: f64) -> [f64; 4] {
@@ -45,7 +46,7 @@ fn axis(d: i32, scale: f64, n: i32) -> Axis {
 }
 
 pub fn approx_bilinear(dst: &mut Image, src: &Image) {
-    if dst.rect.empty() {
+    if dst.rect.is_empty() {
         return;
     }
     if dst.width() == src.width() * 2 && dst.height() == src.height() * 2 {
@@ -56,15 +57,15 @@ pub fn approx_bilinear(dst: &mut Image, src: &Image) {
 }
 
 pub(super) fn interpolate_image(dst: &mut Image, src: &Image) {
-    let (sw, sh) = (src.rect.dx(), src.rect.dy());
-    let (dw, dh) = (dst.rect.dx(), dst.rect.dy());
+    let (sw, sh) = (src.rect.width(), src.rect.height());
+    let (dw, dh) = (dst.rect.width(), dst.rect.height());
     let yscale = f64::from(sh) / f64::from(dh);
     let xscale = f64::from(sw) / f64::from(dw);
     let cols: Vec<_> = (0..dw).map(|x| axis(x, xscale, sw)).collect();
     let mut rows = [vec![[0.0; 4]; index(dw)], vec![[0.0; 4]; index(dw)]];
     let mut next = 0;
     let stride = dst.stride();
-    for (y, row) in (0..dh).zip(dst.pix.chunks_exact_mut(stride)) {
+    for (y, row) in (0..dh).zip(dst.pixels.chunks_exact_mut(stride)) {
         let ay = axis(y, yscale, sh);
         next = next.max(ay.s0);
         while next <= ay.s1 {
@@ -114,11 +115,11 @@ fn double(dst: &mut Image, src: &Image) {
     let stride = dst.stride();
     let mut current = vec![[0; 4]; dst.width()];
     let mut next = vec![[0; 4]; dst.width()];
-    let mut input = src.pix.chunks_exact(src.stride());
+    let mut input = src.pixels.chunks_exact(src.stride());
     let first = input.next().expect("nonempty double-size image");
     expand(first.as_chunks::<4>().0, &mut current);
-    blend(&mut dst.pix[..stride], &current, &current);
-    let mut out = dst.pix[stride..].chunks_exact_mut(stride);
+    blend(&mut dst.pixels[..stride], &current, &current);
+    let mut out = dst.pixels[stride..].chunks_exact_mut(stride);
     for row in input {
         expand(row.as_chunks::<4>().0, &mut next);
         blend(out.next().expect("upper row"), &current, &next);

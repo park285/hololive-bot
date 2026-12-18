@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::{Alpha, Canvas, IRect, Image, fill_coverage, hex, mv, outline, rasterize, xf};
+use super::{AlphaMask, Canvas, Image, PixelRect, fill_coverage, hex, mv, outline, rasterize, xf};
 use crate::draw::color::rgba;
 use crate::draw::geom::{Shape, circle, rect};
 use crate::draw::num::{ceil, floor, trunc};
@@ -22,9 +22,9 @@ impl Lcg {
     }
 }
 
-pub(super) fn padded(s: &Shape, scale: f64, pad: i32) -> IRect {
+pub(super) fn padded(s: &Shape, scale: f64, pad: i32) -> PixelRect {
     let (x0, y0, x1, y1) = s.bounds();
-    IRect::canon(
+    PixelRect::from_corners(
         floor(x0 * scale) - 1 - pad,
         floor(y0 * scale) - 1 - pad,
         ceil(x1 * scale) + 1 + pad,
@@ -32,7 +32,7 @@ pub(super) fn padded(s: &Shape, scale: f64, pad: i32) -> IRect {
     )
 }
 
-pub(super) fn reference(s: &Shape, scale: f64, r: IRect) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn reference(s: &Shape, scale: f64, r: PixelRect) -> (Vec<u8>, Vec<u8>) {
     let (mut fast, mut expected) = (vec![7; 3], Vec::new());
     fill_coverage(scale, s, r, &mut fast);
     expected.resize(fast.len(), 0);
@@ -45,14 +45,21 @@ fn repeating_tile_preserves_a_clipped_origin_and_partial_rows() {
     let set = FontSet::load().expect("fonts");
     let fonts = Fonts::new(&set, Fallback::ScheduleCard);
     let mut c = Canvas::new(20, 20, 2.0, &fonts);
-    c.img = Image::new(IRect::new(-3, 5, 16, 18));
+    c.img = Image::new(PixelRect::new(-3, 5, 16, 18));
     c.tile((3.0, 2.0), |tile| {
-        assert_eq!(tile.img.rect, IRect::new(-3, 5, 3, 9));
-        for (i, px) in tile.img.pix.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        assert_eq!(tile.img.rect, PixelRect::new(-3, 5, 3, 9));
+        for (i, px) in tile
+            .img
+            .pixels
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             *px = [u8::try_from(i).expect("tile index"), 0, 0, 255];
         }
     });
-    for (i, px) in c.img.pix.as_chunks::<4>().0.iter().enumerate() {
+    for (i, px) in c.img.pixels.as_chunks::<4>().0.iter().enumerate() {
         let expected = (i / 19 % 4) * 6 + i % 19 % 6;
         assert_eq!(usize::from(px[0]), expected);
     }
@@ -146,9 +153,9 @@ fn fractional_pattern_periods_repeat_on_pixel_boundaries() {
     let mut c = Canvas::card(&fonts);
     c.tile((40.0, 1.0 / c.s), |tile| {
         assert_eq!((tile.img.width(), tile.img.height()), (320, 3));
-        tile.img.pix.fill(255);
+        tile.img.pixels.fill(255);
     });
-    assert!(c.img.pix.iter().all(|value| *value == 255));
+    assert!(c.img.pixels.iter().all(|value| *value == 255));
     c.tile((56.0, 56.0), |tile| {
         assert_eq!((tile.img.width(), tile.img.height()), (448, 448));
     });
@@ -165,13 +172,13 @@ fn cached_labels_follow_position_scale_clip_and_font_but_allow_recoloring() {
     }
 }
 
-fn reference_text(c: &Canvas<'_>, shape: &Shape) -> Alpha {
+fn reference_text(c: &Canvas<'_>, shape: &Shape) -> AlphaMask {
     let rect = c.img.rect;
-    let high = IRect::new(rect.x0 * 2, rect.y0 * 2, rect.x1 * 2, rect.y1 * 2);
+    let high = PixelRect::new(rect.x0 * 2, rect.y0 * 2, rect.x1 * 2, rect.y1 * 2);
     let width = c.img.width();
     let mut samples = vec![0; width * c.img.height() * 4];
     rasterize(c.s * 2.0, shape, high, &mut samples);
-    let mut pix = Vec::new();
+    let mut pixels = Vec::new();
     for y in 0..c.img.height() {
         for x in 0..width {
             let i = y * width * 4 + x * 2;
@@ -179,10 +186,10 @@ fn reference_text(c: &Canvas<'_>, shape: &Shape) -> Alpha {
                 .map(|j| u16::from(samples[j]))
                 .into_iter()
                 .sum();
-            pix.push(u8::try_from((sum + 2) / 4).expect("averaged alpha"));
+            pixels.push(u8::try_from((sum + 2) / 4).expect("averaged alpha"));
         }
     }
-    Alpha { rect, pix }
+    AlphaMask { rect, pixels }
 }
 
 fn compare_labels(fonts: &Fonts<'_>, w: usize, scale: f64) {
@@ -206,4 +213,24 @@ fn compare_labels(fonts: &Fonts<'_>, w: usize, scale: f64) {
             assert_eq!(cached.img, direct.img);
         }
     }
+}
+
+#[test]
+fn nested_clips_clear_reused_layers_and_keep_the_outer_mask() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::ScheduleCard);
+    let mut reused = Canvas::new(48, 48, 1.0, &fonts);
+    let mut fresh = Canvas::new(48, 48, 1.0, &fonts);
+    let outer = circle(18.0, 18.0, 13.0);
+    let inner = rect(9.0, 10.0, 20.0, 19.0);
+    let color = hex(0x0066_33CC);
+    reused.clip(&rect(0.0, 0.0, 48.0, 48.0), 0.0, |layer| {
+        layer.img.pixels.fill(255);
+    });
+    reused.clip(&outer, 0.5, |layer| {
+        layer.clip(&inner, 1.0, |nested| nested.fill(&inner, color));
+    });
+    fresh.clip(&outer, 0.5, |layer| layer.fill(&inner, color));
+    assert_eq!(reused.img, fresh.img);
+    assert!(fresh.img.pixels.iter().any(|&byte| byte != 0));
 }

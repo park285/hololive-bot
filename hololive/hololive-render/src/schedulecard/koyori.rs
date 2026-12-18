@@ -55,13 +55,14 @@ pub struct SlotPalette {
     pub mark: Rgba,
     pub sep: Rgba,
     pub sep_solid: bool,
-    pub cap_h_base: f64,
 }
 
 #[derive(Clone, Copy)]
 pub struct RowCtx {
     pub k: f64,
     pub time_x: f64,
+    pub time_w: f64,
+    pub title_x: f64,
     pub right: f64,
 }
 
@@ -399,12 +400,7 @@ pub fn draw_slot_list(
         if j > 0 {
             draw_slot_sep(c, ctx, sy - rs.slot_gap * k / 2.0, pal);
         }
-        draw_single_slot(
-            c,
-            (sb, cell.stack[j], cell.cap_w[j], cell.title_xs[j]),
-            (ctx, sy),
-            (pal, rs),
-        );
+        draw_single_slot(c, sb, (ctx, sy), (pal, rs));
         sy += sb.h + rs.slot_gap * k;
     }
 }
@@ -420,21 +416,20 @@ fn draw_slot_sep(c: &mut Canvas<'_>, ctx: RowCtx, gy: f64, pal: &SlotPalette) {
 
 fn draw_single_slot(
     c: &mut Canvas<'_>,
-    slot: (&SlotBox, bool, f64, f64),
+    sb: &SlotBox,
     pos: (RowCtx, f64),
     style: (&SlotPalette, &RowStyle),
 ) {
-    let ((sb, stacked, cap_w, title_x), (ctx, sy), (pal, rs)) = (slot, pos, style);
-    let k = ctx.k;
-    let cap_h = pal.cap_h_base * k;
-    let (cy, title_top) = if stacked {
-        (sy + cap_h / 2.0, sy + cap_h + 7.0 * k)
-    } else {
-        let mid_y = sy + sb.h / 2.0;
-        (mid_y, mid_y - sb.tb.height() / 2.0)
-    };
-    draw_time_mark(c, &sb.s, (ctx.time_x, cy, cap_w, false), (pal, rs, k));
-    draw_title_block(c, &sb.tb, pt(ctx.time_x + title_x, title_top), pal);
+    let ((ctx, sy), (pal, rs)) = (pos, style);
+    let mid_y = sy + sb.h / 2.0;
+    let title_top = mid_y - sb.tb.height() / 2.0;
+    draw_time_mark(
+        c,
+        &sb.s,
+        (ctx.time_x, mid_y, ctx.time_w, false),
+        (pal, rs, ctx.k),
+    );
+    draw_title_block(c, &sb.tb, pt(ctx.time_x + ctx.title_x, title_top), pal);
 }
 
 pub fn draw_time_mark(

@@ -1,0 +1,53 @@
+name: Render PNG parity
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: '기준 커밋의 전체 SHA (선택한 브랜치 또는 태그의 이전 커밋)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout renderer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare rendered PNGs
+        env:
+          BASELINE_SHA: ${{ inputs.baseline }}
+        run: |
+          if [[ ! "$BASELINE_SHA" =~ ^[0-9a-f]{40}$ || "$BASELINE_SHA" == "$GITHUB_SHA" ]] ||
+             ! git merge-base --is-ancestor "$BASELINE_SHA" "$GITHUB_SHA"; then
+            echo "Expected the full SHA of an earlier commit on the selected ref" >&2
+            exit 1
+          fi
+          rustup toolchain install --no-self-update
+          toolchain=$(rustup show active-toolchain)
+          export RUSTUP_TOOLCHAIN="${toolchain%% *}"
+          work=$(mktemp -d "$RUNNER_TEMP/render-parity.XXXXXXXX")
+          mkdir "$work/base"
+          git -C "$(git rev-parse --show-toplevel)" archive "$BASELINE_SHA" | tar -x -C "$work/base"
+          test -f "$work/base/Cargo.toml"
+          test_file=hololive/hololive-render/tests/render_parity.rs
+          install -D -m 644 "$test_file" "$work/base/$test_file"
+          export HOLO_RENDER_BASELINE="$work/png"
+          compare=(cargo test --locked --release -p hololive-render --test render_parity -- --include-ignored --nocapture)
+          echo "Comparing $BASELINE_SHA → $GITHUB_SHA"
+          (cd "$work/base" && HOLO_RENDER_ACTION=record "${compare[@]}")
+          test -s "$HOLO_RENDER_BASELINE/cases.txt"
+          HOLO_RENDER_ACTION=check "${compare[@]}"
+          cargo test --locked --release -p hololive-render --test decoded_photos
