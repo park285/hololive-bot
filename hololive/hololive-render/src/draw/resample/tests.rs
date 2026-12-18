@@ -62,3 +62,37 @@ fn four_tap_photo_filter_matches_normalized_cubic_weights() {
     }
     assert!(interior_sample(&src, 7.0, -5.0).is_none());
 }
+
+#[test]
+fn shifted_and_rotated_photos_keep_clipped_pixels_untouched() {
+    use super::{Affine, transform};
+
+    let mut src = pixels(3, 2);
+    src.rect = PixelRect::new(0, 0, 3, 2);
+    for (matrix, order) in [
+        (
+            Affine::from_rows([1.0, 0.0, 1.0], [0.0, 1.0, 1.0]),
+            [0, 1, 2, 3, 4, 5],
+        ),
+        (
+            Affine::from_rows([0.0, -1.0, 3.0], [1.0, 0.0, 1.0]),
+            [3, 0, 4, 1, 5, 2],
+        ),
+    ] {
+        let mut dst = Image::sized(5, 5);
+        dst.pixels.fill(255);
+        transform(&mut dst, &matrix, &src);
+        let mut expected = Image::sized(5, 5);
+        expected.pixels.fill(255);
+        let width = if matrix.is_positive_axis_aligned() {
+            3
+        } else {
+            2
+        };
+        for (i, source) in order.into_iter().enumerate() {
+            let offset = (1 + i / width) * 5 + 1 + i % width;
+            expected.pixels.as_chunks_mut::<4>().0[offset] = src.pixels.as_chunks::<4>().0[source];
+        }
+        assert_eq!(dst, expected);
+    }
+}

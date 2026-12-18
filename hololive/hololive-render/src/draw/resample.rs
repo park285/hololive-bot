@@ -1,32 +1,17 @@
 use super::geom::Affine;
 use super::image::{Image, PixelRect};
-use super::num::{ceil, floor, index, trunc};
+use super::num::{floor, trunc};
+use kernel::{FilterKernel1D, cubic_weights};
+use separable::transform_separable;
 
 mod bilinear;
+mod kernel;
+mod separable;
 
 #[cfg(test)]
 mod tests;
 
 pub use bilinear::approx_bilinear;
-
-const SUPPORT: f64 = 2.0;
-
-fn catmull_rom(t: f64) -> f64 {
-    if t < 1.0 {
-        (1.5 * t - 2.5) * t * t + 1.0
-    } else {
-        ((-0.5 * t + 2.5) * t - 4.0) * t + 2.0
-    }
-}
-
-fn accumulate_row(row_acc: &mut [[f64; 4]], ring_row: &[[f64; 4]], weight: f64) {
-    for (acc, px) in row_acc.iter_mut().zip(ring_row) {
-        acc[0] += px[0] * weight;
-        acc[1] += px[1] * weight;
-        acc[2] += px[2] * weight;
-        acc[3] += px[3] * weight;
-    }
-}
 
 fn transform_rect(m: &Affine, sr: PixelRect) -> PixelRect {
     let corners = [
@@ -52,41 +37,6 @@ fn transform_rect(m: &Affine, sr: PixelRect) -> PixelRect {
     dr
 }
 
-struct FilterKernel1D {
-    lo: i32,
-    weights: Vec<f64>,
-}
-
-impl FilterKernel1D {
-    const fn new() -> Self {
-        Self {
-            lo: 0,
-            weights: Vec::new(),
-        }
-    }
-
-    fn fill(&mut self, s: f64, scale: f64, bounds: (i32, i32)) {
-        let (lo, hi) = bounds;
-        let (half, arg) = if scale > 1.0 {
-            (SUPPORT * scale, 1.0 / scale)
-        } else {
-            (SUPPORT, 1.0)
-        };
-        let i = floor(s - half).max(lo);
-        let j = ceil(s + half).min(hi);
-        self.lo = i;
-        self.weights.clear();
-        self.weights.extend((i..j).map(|k| {
-            let t = ((s - f64::from(k)) * arg).abs();
-            if t < SUPPORT { catmull_rom(t) } else { 0.0 }
-        }));
-        let total: f64 = self.weights.iter().sum();
-        for w in &mut self.weights {
-            *w /= total;
-        }
-    }
-}
-
 fn convolve(src: &Image, origin: (i32, i32), horizontal: &[f64], vertical: &[f64]) -> [f64; 4] {
     let start = src.offset(origin.0, origin.1);
     let rows = src.pixels[start..].chunks(src.stride());
@@ -105,13 +55,6 @@ fn convolve(src: &Image, origin: (i32, i32), horizontal: &[f64], vertical: &[f64
     result
 }
 
-fn cubic_weights(s: f64, first: i32) -> [f64; 4] {
-    let weights =
-        [first, first + 1, first + 2, first + 3].map(|i| catmull_rom((s - f64::from(i)).abs()));
-    let total: f64 = weights.iter().sum();
-    weights.map(|w| w / total)
-}
-
 fn interior_sample(src: &Image, sx: f64, sy: f64) -> Option<[f64; 4]> {
     let x = floor(sx) - 1;
     let y = floor(sy) - 1;
@@ -128,248 +71,10 @@ fn rounded_wide_to_u8(f: f64) -> u8 {
     u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
 }
 
-struct ColPlan {
-    cols: Vec<ColKernel>,
-    weights: Vec<f64>,
-}
-
-struct RowPlan {
-    rows: Vec<RowKernel>,
-    weights: Vec<f64>,
-    ring_rows: usize,
-}
-
-fn transform_row_fast(src: &Image, sy: i32, plan: &ColPlan, out: &mut [[f64; 4]]) {
-    let base = src.offset(src.rect.x0, sy);
-    let row = src.pixels[base..base + src.stride()].as_chunks::<4>().0;
-    for (dst, col) in out.iter_mut().zip(&plan.cols) {
-        if !col.active {
-            continue;
-        }
-        let weights = &plan.weights[col.w0..col.w1];
-        let first = index(col.x_lo - src.rect.x0);
-        let pixels = &row[first..first + weights.len()];
-        let mut p = [0.0; 4];
-        for (&w, px) in weights.iter().zip(pixels) {
-            for i in 0..4 {
-                p[i] += f64::from(px[i]) * w;
-            }
-        }
-        *dst = p;
-    }
-}
-
-struct ColKernel {
-    active: bool,
-    x_lo: i32,
-    w0: usize,
-    w1: usize,
-}
-
-struct RowKernel {
-    active: bool,
-    y_lo: i32,
-    w0: usize,
-    w1: usize,
-}
-
-fn fill_axis_weights(
-    s: f64,
-    scale: f64,
-    bounds: (i32, i32),
-    out_weights: &mut Vec<f64>,
-) -> (i32, usize, usize) {
-    let (lo, hi) = bounds;
-    let (half, arg) = if scale > 1.0 {
-        (SUPPORT * scale, 1.0 / scale)
-    } else {
-        (SUPPORT, 1.0)
-    };
-    let i = floor(s - half).max(lo);
-    let j = ceil(s + half).min(hi);
-    let w0 = out_weights.len();
-    out_weights.extend((i..j).map(|k| {
-        let t = ((s - f64::from(k)) * arg).abs();
-        if t < SUPPORT { catmull_rom(t) } else { 0.0 }
-    }));
-    let w1 = out_weights.len();
-    let total: f64 = out_weights[w0..w1].iter().sum();
-    for w in &mut out_weights[w0..w1] {
-        *w /= total;
-    }
-    (i, w0, w1)
-}
-
-fn build_col_kernels(sr: PixelRect, adr: PixelRect, d2s: &Affine, bx: i32) -> ColPlan {
-    let xscale = d2s.xx.abs();
-    let dw = index(adr.width());
-    let mut cols = Vec::with_capacity(dw);
-    let mut weights = Vec::new();
-    for x in adr.x0..adr.x1 {
-        let sx = d2s.xx * (f64::from(x) + 0.5) + d2s.tx;
-        let ix = trunc(sx) + bx;
-        if ix < sr.x0 || ix >= sr.x1 {
-            cols.push(ColKernel {
-                active: false,
-                x_lo: 0,
-                w0: 0,
-                w1: 0,
-            });
-            continue;
-        }
-        let (x_lo, w0, w1) = fill_axis_weights(
-            sx + f64::from(bx) - 0.5,
-            xscale,
-            (sr.x0, sr.x1),
-            &mut weights,
-        );
-        cols.push(ColKernel {
-            active: true,
-            x_lo,
-            w0,
-            w1,
-        });
-    }
-    ColPlan { cols, weights }
-}
-
-fn build_row_kernels(sr: PixelRect, adr: PixelRect, d2s: &Affine, by: i32) -> RowPlan {
-    let yscale = d2s.yy.abs();
-    let dh = index(adr.height());
-    let mut rows = Vec::with_capacity(dh);
-    let mut weights = Vec::new();
-    let mut ring_rows = 1usize;
-    for y in adr.y0..adr.y1 {
-        let sy = d2s.yy * (f64::from(y) + 0.5) + d2s.ty;
-        let iy = trunc(sy) + by;
-        if iy < sr.y0 || iy >= sr.y1 {
-            rows.push(RowKernel {
-                active: false,
-                y_lo: 0,
-                w0: 0,
-                w1: 0,
-            });
-            continue;
-        }
-        let (y_lo, w0, w1) = fill_axis_weights(
-            sy + f64::from(by) - 0.5,
-            yscale,
-            (sr.y0, sr.y1),
-            &mut weights,
-        );
-        ring_rows = ring_rows.max(w1 - w0);
-        rows.push(RowKernel {
-            active: true,
-            y_lo,
-            w0,
-            w1,
-        });
-    }
-    RowPlan {
-        rows,
-        weights,
-        ring_rows,
-    }
-}
-
-fn store_separable_row(dst_row: &mut [u8], cols: &[ColKernel], row_acc: &[[f64; 4]]) {
-    for ((px_out, col), p) in dst_row
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(cols)
-        .zip(row_acc)
-    {
-        if !col.active {
-            continue;
-        }
-        let pa = p[3] * 257.0;
-        for (c, &v) in px_out.iter_mut().zip(p) {
-            *c = rounded_wide_to_u8((v * 257.0).min(pa));
-        }
-    }
-}
-
 struct InvTransform {
     m: Affine,
     bx: i32,
     by: i32,
-}
-
-struct RowRingBuffer {
-    ring: Vec<[f64; 4]>,
-    row_acc: Vec<[f64; 4]>,
-    next_sy: i32,
-    ring_rows: usize,
-    sr_y0: i32,
-}
-
-impl RowRingBuffer {
-    fn new(sr_y0: i32, ring_rows: usize, dw: usize) -> Self {
-        Self {
-            ring: vec![[0.0; 4]; ring_rows * dw],
-            row_acc: vec![[0.0; 4]; dw],
-            next_sy: sr_y0,
-            ring_rows,
-            sr_y0,
-        }
-    }
-
-    fn fill(&mut self, src: &Image, rk: &RowKernel, plan: &ColPlan) {
-        let dw = plan.cols.len();
-        let span_len = i32::try_from(rk.w1 - rk.w0).unwrap_or(0);
-        let last_sy = rk.y_lo + span_len - 1;
-        self.next_sy = self.next_sy.max(rk.y_lo);
-        while self.next_sy <= last_sy {
-            let slot = usize::try_from(self.next_sy - self.sr_y0).unwrap_or(0) % self.ring_rows;
-            transform_row_fast(
-                src,
-                self.next_sy,
-                plan,
-                &mut self.ring[slot * dw..(slot + 1) * dw],
-            );
-            self.next_sy += 1;
-        }
-    }
-
-    fn blend(&mut self, rk: &RowKernel, plan: &RowPlan) {
-        let dw = self.row_acc.len();
-        self.row_acc.fill([0.0; 4]);
-        for (yi, &yw) in plan.weights[rk.w0..rk.w1].iter().enumerate() {
-            if yw == 0.0 {
-                continue;
-            }
-            let sy = rk.y_lo + i32::try_from(yi).unwrap_or(0);
-            let slot = usize::try_from(sy - self.sr_y0).unwrap_or(0) % self.ring_rows;
-            accumulate_row(
-                &mut self.row_acc,
-                &self.ring[slot * dw..(slot + 1) * dw],
-                yw,
-            );
-        }
-    }
-}
-
-fn transform_separable(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTransform) {
-    let sr = src.rect;
-    let col_plan = build_col_kernels(sr, adr, &inv.m, inv.bx);
-    let row_plan = build_row_kernels(sr, adr, &inv.m, inv.by);
-    let dw = col_plan.cols.len();
-    let mut state = RowRingBuffer::new(sr.y0, row_plan.ring_rows, dw);
-    let stride = dst.stride();
-    let mut d_off = dst.offset(adr.x0, adr.y0);
-    for rk in &row_plan.rows {
-        if rk.active {
-            state.fill(src, rk, &col_plan);
-            state.blend(rk, &row_plan);
-            store_separable_row(
-                &mut dst.pixels[d_off..d_off + dw * 4],
-                &col_plan.cols,
-                &state.row_acc,
-            );
-        }
-        d_off += stride;
-    }
 }
 
 fn transform_2d(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTransform) {

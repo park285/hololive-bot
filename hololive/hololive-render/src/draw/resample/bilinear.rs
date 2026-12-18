@@ -1,4 +1,5 @@
-use super::{Image, index, trunc};
+use super::super::num::{index, trunc};
+use super::Image;
 
 fn sample(src: &Image, sx: i32, sy: i32) -> [f64; 4] {
     let o = index(sy) * src.stride() + index(sx) * 4;
