@@ -179,7 +179,7 @@ fn schedule_key_text_quotes_free_text_fields() {
     let key = key.with_highlight("3,11".to_owned());
     assert_eq!(key.text(), format!("{text}:highlight=3,11"));
     let (shared, hash) = key.shared();
-    assert_eq!(shared, "bot:schedule:card:v11:42:kyoko-night");
+    assert_eq!(shared, "bot:schedule:card:v12:42:kyoko-night");
     assert_eq!(hash, sha256(key.text().as_bytes()));
     assert_eq!(key.content_version(), 1_700_000_000_123_456_789);
 }
@@ -206,7 +206,7 @@ fn provisional_schedule_keys_preserve_card_namespace_and_distinguish_text() {
     assert_eq!(official.shared().0, provisional.shared().0);
     assert_eq!(
         provisional.shared().0,
-        "bot:schedule:card:v11:1:pastel-orbit"
+        "bot:schedule:card:v12:1:pastel-orbit"
     );
     assert_eq!(
         provisional.text(),

@@ -3,7 +3,7 @@ use std::error::Error;
 use super::cases::{date, photo};
 use super::renderer;
 use super::week::{planned, week};
-use crate::draw::image::{IRect, Image};
+use crate::draw::image::{Image, PixelRect};
 use crate::schedulecard::theme::{BACKDROP_CACHE_BYTES, Theme};
 use crate::schedulecard::{
     Card, InvalidCard, Item, ItemError, MAX_PAGE_BYTES, RenderError, Renderer, Status,
@@ -200,8 +200,14 @@ fn oversized_photo_dimensions_and_empty_images_are_handled_safely() {
     let oversized_row = vec![0u8; 4097 * 4];
     assert!(Photo::from_rgba8(4097, 1, &oversized_row).is_err());
     assert!(Photo::from_rgba8(1, 4097, &oversized_row).is_err());
-    assert_eq!(Image::new(IRect::new(10, 10, 5, 5)).pix, Vec::<u8>::new());
-    assert_eq!(Image::new(IRect::new(0, 0, 0, 0)).pix, Vec::<u8>::new());
+    assert_eq!(
+        Image::new(PixelRect::new(10, 10, 5, 5)).pixels,
+        Vec::<u8>::new()
+    );
+    assert_eq!(
+        Image::new(PixelRect::new(0, 0, 0, 0)).pixels,
+        Vec::<u8>::new()
+    );
 }
 
 #[test]
@@ -211,8 +217,8 @@ fn classic_png_matches_the_full_resolution_canvas() {
     assert!(png.len() <= MAX_PAGE_BYTES);
     let image = crate::golden::decode_page(&png);
     let expected = renderer().paint_classic(&card).expect("paint");
-    assert_eq!(image.pix.len(), expected.pix.len());
-    assert!(image.pix == expected.pix);
+    assert_eq!(image.pixels.len(), expected.pixels.len());
+    assert!(image.pixels == expected.pixels);
 }
 
 #[test]
@@ -307,9 +313,15 @@ fn koyori_variants_isolate_backdrops_and_handle_edge_states() {
         card.photo = None;
         card.member_name = "하쿠이 코요리".to_owned();
         let no_photo = cached.paint_classic(&card).expect("without photo");
-        assert_ne!(with_photo.pix, no_photo.pix, "{variant}: photo isolation");
+        assert_ne!(
+            with_photo.pixels, no_photo.pixels,
+            "{variant}: photo isolation"
+        );
         let fresh_img = fresh.paint_classic(&card).expect("fresh");
-        assert_eq!(no_photo.pix, fresh_img.pix, "{variant}: backdrop isolation");
+        assert_eq!(
+            no_photo.pixels, fresh_img.pixels,
+            "{variant}: backdrop isolation"
+        );
     }
 }
 

@@ -287,7 +287,7 @@ fn avatar_options() -> Options {
 
 fn decode_photo(data: &[u8], format: Format) -> Result<Photo, FetchError> {
     let rgba = decode::decode(data, format).map_err(FetchError::Decode)?;
-    Photo::from_rgba8(rgba.width, rgba.height, &rgba.pixels).map_err(FetchError::Size)
+    Photo::try_from(rgba).map_err(FetchError::Size)
 }
 
 fn collect(urls: &[String], slots: Vec<Option<Slot>>, mut policy: CachePolicy) -> Fetched {

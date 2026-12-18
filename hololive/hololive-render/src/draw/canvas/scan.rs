@@ -1,6 +1,6 @@
 use super::super::geom::{Pt, Shape};
 use super::super::num::{index, narrow};
-use super::IRect;
+use super::PixelRect;
 
 #[cfg(test)]
 mod tests;
@@ -406,8 +406,8 @@ fn edges(shape: &Shape, point: impl Fn(&Pt) -> [f32; 2]) -> Option<List> {
     Some(List(edges))
 }
 
-pub(super) fn fill(scale: f64, shape: &Shape, r: IRect, buf: &mut [u8]) -> Scan {
-    let size = (index(r.dx()), index(r.dy()));
+pub(super) fn fill(scale: f64, shape: &Shape, r: PixelRect, buf: &mut [u8]) -> Scan {
+    let size = (index(r.width()), index(r.height()));
     if size.0 > MAX_UNTILED_SIDE || size.1 > MAX_UNTILED_SIDE {
         return Scan::Unsupported;
     }

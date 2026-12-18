@@ -186,17 +186,28 @@ pub struct Rows {
     pub slot_units: Vec<Vec<f64>>,
     pub pitch: f64,
     pub cap_h: f64,
+    base_tag_w: f64,
+    max_tag_w: f64,
+    shared_tag: bool,
 }
 
 pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> Rows {
+    build_rows(f, (k_max, false), days, t)
+}
+
+fn build_rows(f: &Fonts<'_>, mode: (f64, bool), days: &[Day], t: Rect) -> Rows {
+    let (k_max, shared_tag) = mode;
     let mut r = Rows {
         days: days.to_vec(),
         day_units: days.iter().map(|d| float(d.slots.len().max(1))).collect(),
         slot_units: days.iter().map(|d| vec![1.0; d.slots.len()]).collect(),
         pitch: 0.0,
         cap_h: 0.0,
+        base_tag_w: 0.0,
+        max_tag_w: 0.0,
+        shared_tag,
     };
-    r.measure(t);
+    r.measure(f, t);
     if r.cap_h < MIN_CAP_H {
         return r;
     }
@@ -205,7 +216,7 @@ pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> Rows {
         if !next.grow(f, k_max, t) {
             break;
         }
-        next.measure(t);
+        next.measure(f, t);
         if next.cap_h < MIN_CAP_H {
             break;
         }
@@ -215,7 +226,7 @@ pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> Rows {
 }
 
 impl Rows {
-    fn measure(&mut self, t: Rect) {
+    fn measure(&mut self, f: &Fonts<'_>, t: Rect) {
         let mut total = 0.0;
         for u in &self.day_units {
             total += u;
@@ -223,6 +234,9 @@ impl Rows {
         self.pitch = t.h / total;
         let gap = (self.pitch * 0.18).clamp(3.0, 16.0);
         self.cap_h = (self.pitch - gap).clamp(16.0, 104.0);
+        if self.shared_tag {
+            (self.base_tag_w, self.max_tag_w) = tag_widths(f, &self.days, self.cap_h);
+        }
     }
 
     fn grow(&mut self, f: &Fonts<'_>, k_max: f64, t: Rect) -> bool {
@@ -232,6 +246,7 @@ impl Rows {
             t,
             pitch: self.pitch,
             cap_h: self.cap_h,
+            shared_tag_w: self.shared_tag.then_some(self.max_tag_w),
         };
         let slots = self
             .days
@@ -257,6 +272,7 @@ struct UnitSpec {
     t: Rect,
     pitch: f64,
     cap_h: f64,
+    shared_tag_w: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -266,6 +282,7 @@ struct Fits {
     cap_h: f64,
     k_top: f64,
     k_min: f64,
+    shared_tag_w: Option<f64>,
 }
 
 fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
@@ -280,6 +297,7 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
             cap_h,
             k_top,
             k_min: MIN_K,
+            shared_tag_w: u.shared_tag_w,
         },
     ) {
         return 1.0;
@@ -297,6 +315,7 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
                 cap_h,
                 k_top,
                 k_min: target_k,
+                shared_tag_w: u.shared_tag_w,
             },
         ) {
             return 1.0 + ((h - cap_h) / u.pitch * 8.0).ceil() / 8.0;
@@ -308,7 +327,11 @@ fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
 
 fn fits(f: &Fonts<'_>, s: &Slot, x: Fits) -> bool {
     let b = Rect::new(x.t.x + PLATE_W + 34.0, 0.0, capsule_w(x.t), x.h);
-    let w = b.right() - 66.0 - title_x(f, b, x.cap_h, s);
+    let tx = match x.shared_tag_w {
+        Some(tag_w) => aligned_title_x(b, tag_w),
+        None => title_x(f, b, x.cap_h, s),
+    };
+    let w = b.right() - 66.0 - tx;
     let vpad = (x.h * 0.24).clamp(6.0, 16.0);
     let ft = TitleFit {
         w,
@@ -327,7 +350,7 @@ fn capsule_w(t: Rect) -> f64 {
 
 fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day]) {
     let k_max = super::layout::K_MAX;
-    let rows = lines(c.f, k_max, all, t);
+    let rows = build_rows(c.f, (k_max, true), all, t);
     let days = all;
     let (pitch, cap_h) = (rows.pitch, rows.cap_h);
     let pcx = t.x + PLATE_W / 2.0;
@@ -367,7 +390,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day]) {
                         x1 - x0,
                         h,
                     ),
-                    cap_h,
+                    (cap_h, rows.base_tag_w, rows.max_tag_w),
                     s,
                 );
                 before += u;
@@ -530,7 +553,8 @@ pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock 
     fallback_title(f, s, wh)
 }
 
-fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
+fn capsule(c: &mut Canvas<'_>, b: Rect, dims: (f64, f64, f64), s: &Slot) {
+    let (cap_h, base_tag_w, max_tag_w) = dims;
     let r = b.h / 2.0;
     c.fill(
         &Rect::new(b.x + 5.0, b.y + 6.0, b.w, b.h).rrect(r),
@@ -561,9 +585,9 @@ fn capsule(c: &mut Canvas<'_>, b: Rect, cap_h: f64, s: &Slot) {
     );
     let (label, kind) = time_label(s);
     if kind != TimeKind::None {
-        tag(c, b, cap_h, (&label, kind));
+        tag(c, b, (cap_h, base_tag_w), (&label, kind));
     }
-    let tx = title_x(c.f, b, cap_h, s);
+    let tx = aligned_title_x(b, max_tag_w);
     let vpad = (b.h * 0.24).clamp(6.0, 16.0);
     let tb = title(
         c.f,
@@ -579,13 +603,21 @@ pub fn tag_size(f: &Fonts<'_>, cap_h: f64, label: &str) -> (Txt, f64) {
     (t, f.width(t, label) + t.size * 1.15)
 }
 
+fn tag_widths(f: &Fonts<'_>, days: &[Day], cap_h: f64) -> (f64, f64) {
+    super::layout::time_column_widths(days, |label| tag_size(f, cap_h, label).1)
+}
+
+const fn aligned_title_x(b: Rect, tag_w: f64) -> f64 {
+    b.x - 10.0 + tag_w + 18.0
+}
+
 fn title_x(f: &Fonts<'_>, b: Rect, cap_h: f64, s: &Slot) -> f64 {
     let (label, kind) = time_label(s);
     if kind == TimeKind::None {
         return b.x + b.h / 2.0;
     }
     let (_, tag_w) = tag_size(f, cap_h, &label);
-    b.x - 10.0 + tag_w + 18.0
+    aligned_title_x(b, tag_w)
 }
 
 fn tag_body(c: &mut Canvas<'_>, tm: Affine, size: (f64, f64), fill: Rgba) {
@@ -613,9 +645,10 @@ fn tag_body(c: &mut Canvas<'_>, tm: Affine, size: (f64, f64), fill: Rgba) {
     );
 }
 
-fn tag(c: &mut Canvas<'_>, b: Rect, cap_h: f64, what: (&str, TimeKind)) {
-    let (label, kind) = what;
-    let (tag_t, tag_w) = tag_size(c.f, cap_h, label);
+fn tag(c: &mut Canvas<'_>, b: Rect, dims: (f64, f64), what: (&str, TimeKind)) {
+    let ((cap_h, base_tag_w), (label, kind)) = (dims, what);
+    let (tag_t, natural_w) = tag_size(c.f, cap_h, label);
+    let tag_w = natural_w.max(base_tag_w);
     let th = tag_t.size * 1.56;
     let tm = place(b.x - 10.0 + tag_w / 2.0, b.cy() - 1.0, 1.0, deg(-3.0));
     let fill = match kind {

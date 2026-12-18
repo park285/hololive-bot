@@ -8,14 +8,26 @@ pub struct Rgba {
     pub a: u8,
 }
 
+#[derive(Clone, Copy)]
+pub struct PremulRgba16([u32; 4]);
+
+impl PremulRgba16 {
+    pub fn from_pixel(pixel: [u8; 4]) -> Self {
+        Self(pixel.map(|v| u32::from(v) * 257))
+    }
+
+    pub const fn channels(self) -> [u32; 4] {
+        self.0
+    }
+}
+
 impl Rgba {
-    pub const fn wide(self) -> [u32; 4] {
-        [
-            self.r as u32 * 0x101,
-            self.g as u32 * 0x101,
-            self.b as u32 * 0x101,
-            self.a as u32 * 0x101,
-        ]
+    pub const fn channels(self) -> [u8; 4] {
+        [self.r, self.g, self.b, self.a]
+    }
+
+    pub fn wide(self) -> PremulRgba16 {
+        PremulRgba16::from_pixel(self.channels())
     }
 
     pub const fn rgb24(self) -> u32 {
@@ -74,4 +86,9 @@ pub fn hsl(h: f64, s: f64, l: f64) -> Rgba {
         b: byte((b + m) * 255.0 + 0.5),
         a: 255,
     }
+}
+
+pub const fn normalize_blend(sum: u16) -> u8 {
+    let wide = sum + (sum >> 8);
+    (wide + 1 + (wide >> 8)).to_le_bytes()[1]
 }

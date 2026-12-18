@@ -262,7 +262,7 @@ fn backdrop(c: &mut Canvas<'_>, th: &Look) {
         for x in 0..mw {
             let col = sky_pixel(th, float(x) / float(mw - 1), v);
             let o = sky.offset(int(x), int(y));
-            sky.pix[o..o + 4].copy_from_slice(&[col.r, col.g, col.b, col.a]);
+            sky.pixels[o..o + 4].copy_from_slice(&[col.r, col.g, col.b, col.a]);
         }
     }
     approx_bilinear(&mut c.img, &sky);

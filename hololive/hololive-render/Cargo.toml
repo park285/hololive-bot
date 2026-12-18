@@ -26,3 +26,7 @@ workspace = true
 [[bench]]
 name = "render"
 harness = false
+
+[[bench]]
+name = "photo"
+harness = false

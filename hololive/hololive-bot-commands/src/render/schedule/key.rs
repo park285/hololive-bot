@@ -3,7 +3,7 @@ use hololive_shared::member::Member;
 use hololive_shared::sha256::sha256;
 use time::OffsetDateTime;
 
-pub(in crate::render) const CACHE_VERSION: &str = "v11";
+pub(in crate::render) const CACHE_VERSION: &str = "v12";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::render) struct ScheduleKey {

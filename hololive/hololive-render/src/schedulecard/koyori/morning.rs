@@ -39,7 +39,6 @@ fn slot_pal() -> SlotPalette {
         mark: rgba(0xFFD84D, 0.72),
         sep: hex(0xF0DEC8),
         sep_solid: false,
-        cap_h_base: 32.0,
     }
 }
 
@@ -186,12 +185,13 @@ fn rows(c: &mut Canvas<'_>, board: Rect, v: &View<'_>) {
         gap: 0.0,
         min_row: 76.0,
         pad: 12.0,
-        cap_h_base: pal.cap_h_base,
     };
     let fit = fit_rows(c.f, &v.days, &spec, K_MAX);
     let ctx = RowCtx {
         k: fit.k,
         time_x,
+        time_w: fit.time_w,
+        title_x: fit.title_x,
         right: right_x,
     };
     let mut ry = board.y + pad_v;

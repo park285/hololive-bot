@@ -10,8 +10,8 @@ use crate::draw::geom::{Arc, Rect, Shape, circle, dash, deg, line, poly, pt, rec
 use crate::draw::num::float;
 use crate::draw::text::{Face, Fonts, center, left, right, tracked, txt};
 use crate::schedulecard::layout::{
-    K_FLOOR, K_MAX, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
-    compact_scale, k_step, layout_title, settle_floor, time_label,
+    K_FLOOR, K_MAX, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, compact_scale,
+    day_limits, k_step, layout_title, settle_floor, time_label,
 };
 use crate::schedulecard::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::schedulecard::shapes::{heart, pose};
@@ -55,7 +55,6 @@ fn slot_pal() -> SlotPalette {
         mark: rgba(0xFFE080, 0.65),
         sep: hex(0xF0DAE3),
         sep_solid: false,
-        cap_h_base: 30.5,
     }
 }
 
@@ -86,7 +85,7 @@ fn arch_shape(x0: f64, y_top: f64, r: f64, bot: f64) -> Shape {
 
 fn backdrop(c: &mut Canvas<'_>) {
     c.tile((24.0, 24.0), |t| {
-        let side = f64::from(t.img.rect.dx()) / t.s;
+        let side = f64::from(t.img.rect.width()) / t.s;
         t.fill(&rect(0.0, 0.0, side, side), BLUSH);
         let mut dots = Shape::default();
         let mut y = 12.0;
@@ -223,29 +222,14 @@ fn measure_right_day(
     mode: (f64, bool),
 ) -> (RightCell, usize, bool) {
     let ((inner_w, base_w), (k, tight)) = (widths, mode);
-    let mut slots = Vec::with_capacity(d.slots.len());
-    let mut cap_w = Vec::with_capacity(d.slots.len());
-    let mut content = ROW.slot_gap * k * float(d.slots.len().saturating_sub(1));
+    let (row_slots, mut content) = ROW.slots_and_base_height(d, k);
+    let mut slots = Vec::with_capacity(row_slots.len());
+    let mut cap_w = Vec::with_capacity(row_slots.len());
     let (mut lines, mut ok) = (0usize, true);
-    for s in &d.slots {
+    for s in row_slots {
         let cw = slot_cap_w(f, s, k, base_w);
         let max_w = (inner_w - cw - ROW.gutter * k).max(160.0);
-        let lim = TitleLimits {
-            max_w,
-            max_main: if d.off() || (tight && d.slots.len() > 1) {
-                1
-            } else {
-                2
-            },
-            max_sub: if d.off() {
-                0
-            } else if d.slots.len() == 1 {
-                2
-            } else {
-                1
-            },
-            with_tags: !d.off(),
-        };
+        let lim = day_limits(d, max_w, tight);
         let tb = layout_title(f, s, (ROW.main.scaled(k), ROW.sub.scaled(k)), lim);
         let sh = tb.height().max(ROW.min_slot * k);
         content += sh;

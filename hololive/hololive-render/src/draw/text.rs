@@ -14,7 +14,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection, charmap
 use super::canvas::{Canvas, OutlineCache};
 use super::color::Rgba;
 use super::geom::{Affine, Pt, Shape, pt, xf};
-use super::image::{Alpha, IRect};
+use super::image::{AlphaMask, PixelRect};
 use super::unicode::{is_dash_punctuation, is_symbol};
 use crate::fonts;
 
@@ -199,11 +199,11 @@ struct LabelKey {
     size: u64,
     tracking: u64,
     scale: u64,
-    clip: IRect,
+    clip: PixelRect,
 }
 
 pub struct FontSet {
-    labels: ConcurrentSieveCache<LabelKey, Arc<Alpha>>,
+    labels: ConcurrentSieveCache<LabelKey, Arc<AlphaMask>>,
     faces: Vec<Source>,
     jp: Source,
     mids: [[f64; 8]; 2],
@@ -507,6 +507,16 @@ pub struct Label<'s> {
     pub al: Align,
 }
 
+impl Label<'_> {
+    fn left_x(self, fonts: &Fonts<'_>) -> f64 {
+        match self.al {
+            Align::L => self.x,
+            Align::C => self.x - fonts.width(self.t, self.s) / 2.0,
+            Align::R => self.x - fonts.width(self.t, self.s),
+        }
+    }
+}
+
 pub const fn left(t: Txt, s: &str, x: f64, y: f64) -> Label<'_> {
     Label {
         t,
@@ -561,12 +571,7 @@ fn append_glyph(out: &mut Shape, g: &Glyph, origin: Pt, size: f64) {
 impl Canvas<'_> {
     pub fn text_shape(&self, l: Label<'_>) -> Shape {
         let f = self.f;
-        let mut x = l.x;
-        match l.al {
-            Align::C => x -= f.width(l.t, l.s) / 2.0,
-            Align::R => x -= f.width(l.t, l.s),
-            Align::L => {}
-        }
+        let mut x = l.left_x(f);
         let mut out = Shape::default();
         for c in l.s.chars() {
             let g = f.glyph(l.t.face, c);
@@ -580,6 +585,17 @@ impl Canvas<'_> {
     }
 
     pub fn text(&mut self, l: Label<'_>, col: Rgba) {
+        #[cfg(test)]
+        {
+            let width = self.f.width(l.t, l.s);
+            let left = l.left_x(self.f);
+            self.drawn_text.push(super::canvas::DrawnText {
+                value: l.s.to_owned(),
+                left,
+                right: left + width,
+                y: l.y,
+            });
+        }
         let key = LabelKey {
             face: l.t.face,
             fallback: self.f.fallback,
@@ -593,7 +609,7 @@ impl Canvas<'_> {
         };
         let alpha = self.f.set.labels.get_or_insert_weighted(
             key,
-            |a| size_of::<LabelKey>() + l.s.len() + size_of::<Alpha>() + a.pix.capacity(),
+            |a| size_of::<LabelKey>() + l.s.len() + size_of::<AlphaMask>() + a.pixels.capacity(),
             || Arc::new(self.text_mask(&self.text_shape(l))),
         );
         self.stamp(&alpha, (0.0, 0.0), col);

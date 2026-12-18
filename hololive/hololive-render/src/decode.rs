@@ -117,10 +117,18 @@ fn validate(width: u32, height: u32) -> Result<(u16, u16), DecodeError> {
     }
 }
 
-fn rgba(size: (u16, u16), raw: &[u8], channels: usize) -> Result<Rgba8, DecodeError> {
+fn rgba(size: (u16, u16), mut raw: Vec<u8>, channels: usize) -> Result<Rgba8, DecodeError> {
     let expected = usize::from(size.0) * usize::from(size.1) * channels;
     if raw.len() < expected {
         return Err(pixels(Malformed::UnexpectedLayout));
+    }
+    if channels == 4 {
+        raw.truncate(expected);
+        return Ok(Rgba8 {
+            width: size.0,
+            height: size.1,
+            pixels: raw,
+        });
     }
     let mut out = Vec::with_capacity(usize::from(size.0) * usize::from(size.1) * 4);
     for px in raw[..expected].chunks_exact(channels) {
@@ -128,7 +136,6 @@ fn rgba(size: (u16, u16), raw: &[u8], channels: usize) -> Result<Rgba8, DecodeEr
             [g] => [g, g, g, 255],
             [g, a] => [g, g, g, a],
             [r, g, b] => [r, g, b, 255],
-            [r, g, b, a] => [r, g, b, a],
             _ => return Err(pixels(Malformed::UnexpectedLayout)),
         });
     }
@@ -152,7 +159,7 @@ fn jpeg(data: &[u8]) -> Result<Rgba8, DecodeError> {
         .ok_or_else(|| header(Malformed::MissingHeader))?;
     let size = validate(u32::from(info.width), u32::from(info.height))?;
     let raw = decoder.decode().map_err(pixels)?;
-    rgba(size, &raw, 4)
+    rgba(size, raw, 4)
 }
 
 fn png(data: &[u8]) -> Result<Rgba8, DecodeError> {
@@ -169,7 +176,7 @@ fn png(data: &[u8]) -> Result<Rgba8, DecodeError> {
     let mut raw = vec![0; len];
     let frame = reader.next_frame(&mut raw).map_err(pixels)?;
     raw.truncate(frame.buffer_size());
-    rgba(size, &raw, frame.color_type.samples())
+    rgba(size, raw, frame.color_type.samples())
 }
 
 fn webp(data: &[u8]) -> Result<Rgba8, DecodeError> {
@@ -187,5 +194,5 @@ fn webp(data: &[u8]) -> Result<Rgba8, DecodeError> {
         .ok_or_else(|| pixels(Malformed::UnexpectedLayout))?;
     let mut raw = vec![0; len];
     decoder.read_image(&mut raw).map_err(pixels)?;
-    rgba(size, &raw, if decoder.has_alpha() { 4 } else { 3 })
+    rgba(size, raw, if decoder.has_alpha() { 4 } else { 3 })
 }
