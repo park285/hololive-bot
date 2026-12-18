@@ -80,13 +80,10 @@ impl Image {
     }
 
     pub fn with_buffer(rect: PixelRect, mut pixels: Vec<u8>) -> Self {
-        if rect.is_empty() {
-            pixels.clear();
-            return Self { rect, pixels };
+        pixels.clear();
+        if !rect.is_empty() {
+            pixels.resize(buffer_len(rect), 0);
         }
-        let len = buffer_len(rect);
-        pixels.resize(len, 0);
-        pixels.fill(0);
         Self { rect, pixels }
     }
 

@@ -10,36 +10,14 @@ use crate::Photo;
 
 mod outlines;
 mod scan;
+mod scratch;
+
+use scratch::Scratch;
 
 #[cfg(test)]
 mod tests;
 
 pub(super) use outlines::OutlineCache;
-
-#[derive(Default)]
-struct Scratch {
-    mask: Vec<u8>,
-    layer: Vec<u8>,
-    radial_x: Vec<f64>,
-}
-
-impl Scratch {
-    fn radial(&mut self, rect: PixelRect, origin: (Pt, f64), alpha: impl Fn(f64, u8) -> u8) {
-        let (center, scale) = origin;
-        let square = |pos: i32, offset: f64| (f64::from(pos) / scale - offset).powi(2);
-        self.radial_x.clear();
-        self.radial_x
-            .extend((rect.x0..rect.x1).map(|x| square(x, center.x)));
-        let width = self.radial_x.len();
-        self.mask.resize(width * index(rect.height()), 0);
-        for (y, row) in (rect.y0..rect.y1).zip(self.mask.chunks_exact_mut(width)) {
-            let dy = square(y, center.y);
-            for (px, &dx) in row.iter_mut().zip(&self.radial_x) {
-                *px = alpha(dx + dy, *px);
-            }
-        }
-    }
-}
 
 pub struct Canvas<'a> {
     pub img: Image,
@@ -161,12 +139,6 @@ fn rasterize(scale: f64, s: &Shape, r: PixelRect, buf: &mut Vec<u8>) {
         m.fill_path(&path, FillRule::Winding, true, Transform::identity());
         *buf = m.take();
     }
-}
-
-fn render_photo_layer(img: &Image, mask_rect: PixelRect, aff: &Affine, pixels: Vec<u8>) -> Image {
-    let mut layer = Image::with_buffer(mask_rect, pixels);
-    transform(&mut layer, aff, img);
-    layer
 }
 
 fn aligned_rect(s: &Shape, scale: f64) -> Option<PixelRect> {
@@ -349,27 +321,17 @@ impl<'a> Canvas<'a> {
         let Some(r) = self.mask_into(s) else {
             return;
         };
-        let mut layer = Image::with_buffer(r, std::mem::take(&mut self.scratch.layer));
+        let mut layer = self.scratch.take_layer(r);
         let t_step = dx / den;
         let start_dx = f64::from(r.x0) - x0s;
         for y in r.y0..r.y1 {
             let t0 = (start_dx * dx + (f64::from(y) - y0s) * dy) / den;
-            for x in 0..r.width() {
+            for (x, pixel) in (0..r.width()).zip(layer.row_in_mut(r, y)) {
                 let i = trunc((t0 + f64::from(x) * t_step) * 255.0 + 0.5).clamp(0, 255);
-                let c = lut[index(i)];
-                let o = layer.offset(r.x0 + x, y);
-                layer.pixels[o..o + 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
+                *pixel = lut[index(i)].channels();
             }
         }
-        self.img.draw_image(
-            r,
-            &layer,
-            MaskView {
-                rect: r,
-                pixels: &self.scratch.mask,
-            },
-        );
-        self.scratch.layer = layer.into_buffer();
+        self.scratch.composite(&mut self.img, layer);
     }
 
     pub fn glow(&mut self, c: Pt, radius: f64, tint: Tint) {
@@ -409,9 +371,8 @@ impl<'a> Canvas<'a> {
         let Some(r) = self.mask_into(s) else {
             return;
         };
-        let mut mask_pix = std::mem::take(&mut self.scratch.mask);
         let mut layer = Canvas {
-            img: Image::with_buffer(r, std::mem::take(&mut self.scratch.layer)),
+            img: self.scratch.take_layer(r),
             s: self.s,
             f: self.f,
             w: self.w,
@@ -420,24 +381,12 @@ impl<'a> Canvas<'a> {
         };
         paint(&mut layer);
         if opacity < 1.0 {
-            for v in &mut mask_pix {
+            for v in &mut self.scratch.mask {
                 *v = byte(f64::from(*v) * opacity);
             }
         }
-        self.img.draw_image(
-            r,
-            &layer.img,
-            MaskView {
-                rect: r,
-                pixels: &mask_pix,
-            },
-        );
-        self.scratch.layer = layer.img.into_buffer();
-        if layer.scratch.mask.capacity() > mask_pix.capacity() {
-            self.scratch.mask = layer.scratch.mask;
-        } else {
-            self.scratch.mask = mask_pix;
-        }
+        self.scratch.composite(&mut self.img, layer.img);
+        self.scratch.retain_larger_mask(layer.scratch);
     }
 
     pub fn photo(&mut self, src: &Photo, clip: &Shape, frame: (Rect, f64)) {
@@ -460,16 +409,9 @@ impl<'a> Canvas<'a> {
 
     pub fn photo_affine(&mut self, img: &Image, clip: &Shape, aff: &Affine) {
         if let Some(r) = self.mask_into(clip) {
-            let layer = render_photo_layer(img, r, aff, std::mem::take(&mut self.scratch.layer));
-            self.img.draw_image(
-                r,
-                &layer,
-                MaskView {
-                    rect: r,
-                    pixels: &self.scratch.mask,
-                },
-            );
-            self.scratch.layer = layer.into_buffer();
+            let mut layer = self.scratch.take_layer(r);
+            transform(&mut layer, aff, img);
+            self.scratch.composite(&mut self.img, layer);
         }
     }
 

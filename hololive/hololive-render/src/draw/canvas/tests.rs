@@ -214,3 +214,23 @@ fn compare_labels(fonts: &Fonts<'_>, w: usize, scale: f64) {
         }
     }
 }
+
+#[test]
+fn nested_clips_clear_reused_layers_and_keep_the_outer_mask() {
+    let set = FontSet::load().expect("fonts");
+    let fonts = Fonts::new(&set, Fallback::ScheduleCard);
+    let mut reused = Canvas::new(48, 48, 1.0, &fonts);
+    let mut fresh = Canvas::new(48, 48, 1.0, &fonts);
+    let outer = circle(18.0, 18.0, 13.0);
+    let inner = rect(9.0, 10.0, 20.0, 19.0);
+    let color = hex(0x0066_33CC);
+    reused.clip(&rect(0.0, 0.0, 48.0, 48.0), 0.0, |layer| {
+        layer.img.pixels.fill(255);
+    });
+    reused.clip(&outer, 0.5, |layer| {
+        layer.clip(&inner, 1.0, |nested| nested.fill(&inner, color));
+    });
+    fresh.clip(&outer, 0.5, |layer| layer.fill(&inner, color));
+    assert_eq!(reused.img, fresh.img);
+    assert!(fresh.img.pixels.iter().any(|&byte| byte != 0));
+}
