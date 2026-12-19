@@ -41,7 +41,7 @@ tracing.workspace = true
 test-support = []
 
 [dev-dependencies]
-hololive-valkey = { workspace = true, features = ["testing"] }
+hololive-valkey = { workspace = true, features = ["test-support"] }
 hololive-api-shared = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
 http.workspace = true

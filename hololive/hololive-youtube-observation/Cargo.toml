@@ -24,7 +24,7 @@ workercontract.workspace = true
 hololive-collector-core.workspace = true
 hololive-collector-lease.workspace = true
 hololive-dbtest.workspace = true
-hololive-valkey = { workspace = true, features = ["testing"] }
+hololive-valkey = { workspace = true, features = ["test-support"] }
 time.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 

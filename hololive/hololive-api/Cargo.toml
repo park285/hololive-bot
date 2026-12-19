@@ -51,7 +51,7 @@ workercontract.workspace = true
 deployment-only = []
 
 [dev-dependencies]
-hololive-valkey = { workspace = true, features = ["testing"] }
+hololive-valkey = { workspace = true, features = ["test-support"] }
 hololive-api-shared = { workspace = true, features = ["test-support"] }
 hololive-bot-commands = { workspace = true, features = ["test-support"] }
 hololive-bot-durability = { workspace = true, features = ["test-support"] }

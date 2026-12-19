@@ -26,7 +26,6 @@ tracing.workspace = true
 workercontract.workspace = true
 
 [dev-dependencies]
-hololive-valkey = { workspace = true, features = ["testing"] }
 hololive-dbtest.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
