@@ -59,7 +59,7 @@ admin·bot ACL)은 `hololive/hololive-api/src/app/planes.rs`가 같은 프로세
 Observation consume·canonical/retention과 private reducer는 `crates/youtube/src/`가 소유합니다.
 Bot·admin은 필수 `ALARM_INTERNAL_URL`의 worker provider를 사용하며 in-process alarm service를 생성하지 않습니다.
 
-Rust 구현(`hololive/hololive-api/src/`)은 동일한 3-Plane 계약을 따릅니다. 설정 적재와 사전 검사는 `src/config`·`src/cmd.rs`, 3개 PG 풀(`bot`·`admin`·`youtube_plane`)과 공유 `Valkey`·`Acl`·`holodex::Provider`·`workercontract::Registry` 조립은 `src/app`(`infra.rs`, `workers.rs`, `planes.rs`), Admin API 라우터·PhotoSync는 `hololive/hololive-admin` 크레이트, 일정 포스터 수집·행 추출·변경 감지는 `hololive/hololive-schedule-poster` 크레이트, Bot durable 런타임·웹훅·short-link·Prometheus 메트릭은 `src/bot/runtime`, Bot durable 저장소는 `hololive/hololive-bot-durability` 크레이트, 명령 handler·답장 문구·이미지 렌더링은 `hololive/hololive-bot-commands` 크레이트, YouTube 관측 소비·보존은 `hololive/hololive-youtube` 크레이트, 일정 포스터 저장소·알림은 `crates/api-shared/src/scheduleposter.rs`가 소유합니다.
+Rust 구현(`hololive/hololive-api/src/`)은 동일한 3-Plane 계약을 따릅니다. 설정 적재와 사전 검사는 `src/config`·`src/cmd.rs`, 3개 PG 풀(`bot`·`admin`·`youtube_plane`)과 공유 `Valkey`·`Acl`·`holodex::Provider`·`workercontract::Registry` 조립은 `src/app`(`infra.rs`, `workers.rs`, `planes.rs`), Admin API 라우터·PhotoSync는 `crates/admin` 크레이트, 일정 포스터 수집·행 추출·변경 감지는 `crates/schedule-poster` 크레이트, Bot durable 런타임·웹훅·short-link·Prometheus 메트릭은 `src/bot/runtime`, Bot durable 저장소는 `crates/bot-durability` 크레이트, 명령 handler·답장 문구·이미지 렌더링은 `crates/bot-commands` 크레이트, YouTube 관측 소비·보존은 `crates/youtube` 크레이트, 일정 포스터 저장소·알림은 `crates/api-shared/src/scheduleposter.rs`가 소유합니다.
 
 ### Iris webhook 재전송 판정
 
