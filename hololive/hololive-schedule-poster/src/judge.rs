@@ -8,6 +8,7 @@ use serde::Deserialize;
 use time::Date;
 use tokio::time::Instant;
 
+use super::config::HELIUM_MODEL;
 use super::extracted::{PrintedPeriod, decode_period};
 use super::period::possible_start_years;
 use super::requests;
@@ -16,7 +17,7 @@ use super::vertex::{Call, Usage, Vertex, VertexError};
 #[cfg(test)]
 mod tests;
 
-pub const PERIOD_MODEL: &str = "gemini-4-hydrogen";
+pub const PERIOD_MODEL: &str = HELIUM_MODEL;
 const REVIEW_TIMEOUT: Duration = Duration::from_mins(2);
 pub const QUESTION_SCHEDULE: &str = "is_schedule";
 pub const QUESTION_ONE_WEEK: &str = "one_week";
