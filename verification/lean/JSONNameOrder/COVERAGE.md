@@ -4,7 +4,7 @@
 
 ## 대상과 대응
 
-대상: `hololive/hololive-model/src/contracts/sourceobservation/canonical.rs`의 `write_object`. 객체 멤버를 `left.0.encode_utf16().cmp(right.0.encode_utf16())`로 정렬한다. 이 비교는 명세(UTF-16 코드 단위의 사전식 비교)를 그대로 계산한다.
+대상: `crates/model/src/contracts/sourceobservation/canonical.rs`의 `write_object`. 객체 멤버를 `left.0.encode_utf16().cmp(right.0.encode_utf16())`로 정렬한다. 이 비교는 명세(UTF-16 코드 단위의 사전식 비교)를 그대로 계산한다.
 
 | Rust 연산 | `JSONNameOrder.lean`의 대응 |
 | --- | --- |

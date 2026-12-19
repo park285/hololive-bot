@@ -1,15 +1,15 @@
 # Message Style Guide
 
 KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안내 단문)의 단일 스타일 규범.
-기본 템플릿 키 26개(`hololive/hololive-store/src/template.rs`의 `TemplateKey::ALL`)는 방 유형별 두 변형(일반 텍스트 `plain`, RichText `richtext`, migration 353~358)을 가지며, 이 문서는 두 변형의 현재 표현 계약입니다.
+기본 템플릿 키 26개(`crates/store/src/template.rs`의 `TemplateKey::ALL`)는 방 유형별 두 변형(일반 텍스트 `plain`, RichText `richtext`, migration 353~358)을 가지며, 이 문서는 두 변형의 현재 표현 계약입니다.
 
 ## 1. 범위와 SSOT
 
 - 정적 문구의 정본은 DB 카탈로그 `notification_templates`(minijinja 문법 본문)와 `message_strings`(namespace/key/value)입니다. 방송 이력처럼 기존 formatter가 구조를 조합하는 표면은 해당 formatter가 소유하며 카탈로그와 같은 문자 보호·강조·링크·접기 규칙을 적용합니다.
-- `message_strings`는 bot plane·alarm-worker가 기동 때 한 번 적재하고, 코드가 쓰는 타입 있는 key(`hololive/hololive-store/src/messagestrings.rs`의 `Key`)와 동적 조회 namespace를 검증한다. 누락되면 기동에 실패하며, 코드 대체 문구·조회 중 재적재·sentinel 대체 값은 없다. 템플릿 렌더 실패 응답은 `error/command_processing_failed` 문구를 쓰고, 예약 알림은 렌더에 실패하면 발송하지 않는다. 새 key를 추가하면 `messagestrings` key 목록과 시드 SQL 계약 테스트(format 인자 수 포함)를 함께 갱신한다.
-- 소비 plane은 3곳: bot plane formatter(`hololive/hololive-bot-commands/src/formatter/`), alarm-worker(`hololive/hololive-alarm-dispatch/src/render.rs`), alarm-worker YouTube outbox formatter(`hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`). 같은 키를 복수 plane이 렌더하므로 문구 변경 전에 §11 소비자 매트릭스를 확인한다.
-- 템플릿 렌더러(`hololive/hololive-store/src/template/store.rs`의 `Renderer`)는 호출마다 현재 template `row_version`을 확인하고, YouTube outbox 포맷터(`hololive/hololive-alarm-youtube/src/youtube/engine/format.rs`)는 `Renderer::render_batch`로 묶음 전체의 버전을 한 SQL 문장에서 확인한다. 본문·렌더 결과는 각각 64KiB(`SOURCE_LIMIT`·`OUTPUT_LIMIT`), 실행 예산은 minijinja fuel 200,000(`hololive/hololive-store/src/template/engine.rs`의 `FUEL`)이다. 초과는 부분 결과 없이 실패한다. fuel은 템플릿 명령 단위로 차감되므로 실행 중인 필터를 강제 중단하는 sandbox는 아니다.
-- 프로젝트 필터는 `displayline`·`mdsafe`·`mdescape`·`truncate`·`trustedlink`(`hololive/hololive-store/src/template/filters.rs`)이고 나머지는 minijinja 기본 필터다. 중간 값 크기는 따로 제한하지 않으며 최종 출력의 64KiB 검사와 fuel이 상한이다. 애플리케이션이 전달한 대형 데이터 자체의 할당은 이 제한의 격리 대상이 아니다.
+- `message_strings`는 bot plane·alarm-worker가 기동 때 한 번 적재하고, 코드가 쓰는 타입 있는 key(`crates/store/src/messagestrings.rs`의 `Key`)와 동적 조회 namespace를 검증한다. 누락되면 기동에 실패하며, 코드 대체 문구·조회 중 재적재·sentinel 대체 값은 없다. 템플릿 렌더 실패 응답은 `error/command_processing_failed` 문구를 쓰고, 예약 알림은 렌더에 실패하면 발송하지 않는다. 새 key를 추가하면 `messagestrings` key 목록과 시드 SQL 계약 테스트(format 인자 수 포함)를 함께 갱신한다.
+- 소비 plane은 3곳: bot plane formatter(`crates/bot-commands/src/formatter/`), alarm-worker(`crates/alarm-dispatch/src/render.rs`), alarm-worker YouTube outbox formatter(`crates/alarm-youtube/src/youtube/engine/format.rs`). 같은 키를 복수 plane이 렌더하므로 문구 변경 전에 §11 소비자 매트릭스를 확인한다.
+- 템플릿 렌더러(`crates/store/src/template/store.rs`의 `Renderer`)는 호출마다 현재 template `row_version`을 확인하고, YouTube outbox 포맷터(`crates/alarm-youtube/src/youtube/engine/format.rs`)는 `Renderer::render_batch`로 묶음 전체의 버전을 한 SQL 문장에서 확인한다. 본문·렌더 결과는 각각 64KiB(`SOURCE_LIMIT`·`OUTPUT_LIMIT`), 실행 예산은 minijinja fuel 200,000(`crates/store/src/template/engine.rs`의 `FUEL`)이다. 초과는 부분 결과 없이 실패한다. fuel은 템플릿 명령 단위로 차감되므로 실행 중인 필터를 강제 중단하는 sandbox는 아니다.
+- 프로젝트 필터는 `displayline`·`mdsafe`·`mdescape`·`truncate`·`trustedlink`(`crates/store/src/template/filters.rs`)이고 나머지는 minijinja 기본 필터다. 중간 값 크기는 따로 제한하지 않으며 최종 출력의 64KiB 검사와 fuel이 상한이다. 애플리케이션이 전달한 대형 데이터 자체의 할당은 이 제한의 격리 대상이 아니다.
 
 ## 2. 톤 원칙
 
@@ -52,7 +52,7 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 카카오 일반채팅은 RichText 서식을 표시하지 않습니다. 그래서 `notification_templates`의 각 행은 `format_variant`(`plain`·`richtext`)를 가지며, 기본값과 채널 override 모두 변형마다 한 행입니다.
 
 - 확인된 오픈채팅(room type이 `O`로 시작하거나 room link가 있음)이고 `BOT_MARKDOWN_REPLIES=true`일 때만 `richtext` 변형을 RichText 경로로 보냅니다. 일반채팅·방 유형 미확인·비활성은 `plain` 변형을 `kakaoformat::render`로 바꿔 텍스트 경로로 보냅니다.
-- 방 유형 판정은 한 곳에서 한 번만 합니다. 알람 워커는 두 변형을 렌더해 `hololive/hololive-alarm-dispatch/src/render.rs`의 `Variants`로 넘기고 `hololive/hololive-store/src/iris/sender.rs`의 `Prepared::new`가 하나를 고릅니다. bot plane은 요청 진입 때 `hololive/hololive-api/src/bot/orchestration/transport/outbox_sink.rs`의 `OutboxTransport::reply_format`으로 판정해 `Format`을 `RequestReplySink`에 고정하며, formatter의 변형 선택과 저장되는 답장 종류(`stage_text`)가 같은 값을 씁니다. 판정할 수 없는 경로는 `plain`을 씁니다.
+- 방 유형 판정은 한 곳에서 한 번만 합니다. 알람 워커는 두 변형을 렌더해 `crates/alarm-dispatch/src/render.rs`의 `Variants`로 넘기고 `crates/store/src/iris/sender.rs`의 `Prepared::new`가 하나를 고릅니다. bot plane은 요청 진입 때 `hololive/hololive-api/src/bot/orchestration/transport/outbox_sink.rs`의 `OutboxTransport::reply_format`으로 판정해 `Format`을 `RequestReplySink`에 고정하며, formatter의 변형 선택과 저장되는 답장 종류(`stage_text`)가 같은 값을 씁니다. 판정할 수 없는 경로는 `plain`을 씁니다.
 - 요청한 변형 행이 없으면 다른 변형으로 대체하지 않고 `template::Error::NotFound`로 실패합니다. 채널 override를 추가할 때는 두 변형을 함께 넣습니다.
 - `plain` 변형은 347 이전 일반 텍스트 본문입니다. 강조 없이 항목을 `N · ` 번호로 구분하고 동적 필드 보호는 아래 규칙을 따릅니다.
 - 두 변형은 같은 줄 구성(머리 문단의 요약 줄, 시간·날짜 위치, 항목 행의 필드 순서)을 가집니다. `plain`은 강조를 빼고 항목 번호 `N · `를 붙이며, 동적 값으로 시작하는 줄 앞에 ZWSP 보호를 둡니다(migration 370). 그 밖의 차이를 두지 않습니다.
@@ -75,7 +75,7 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 ## 5. org 라벨 정책 — unmarked default
 
 - Hololive 소속은 무표기(브래킷 억제). 그 외 org만 `[니지산지] 이름` 형식으로 표기한다.
-- 라벨 값의 SSOT는 `message_strings`의 `org` 네임스페이스. Hololive 억제는 `hololive/hololive-bot-commands/src/formatter/streams.rs`의 `HOLOLIVE_ORG` 비교 단일 헬퍼(도메인 규칙)로 구현하고, org 미등록 값은 raw passthrough(`[VSPO]` 등)한다.
+- 라벨 값의 SSOT는 `message_strings`의 `org` 네임스페이스. Hololive 억제는 `crates/bot-commands/src/formatter/streams.rs`의 `HOLOLIVE_ORG` 비교 단일 헬퍼(도메인 규칙)로 구현하고, org 미등록 값은 raw passthrough(`[VSPO]` 등)한다.
 - streams 경로의 `[Holo]` 표기(및 해당 테스트 기대치)는 정책 적용 커밋에서 함께 제거한다.
 
 ## 6. 명령어 표기 canon
@@ -92,11 +92,11 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 - 절대 시각: `01/02 15:04` (KST, 24시간제). 요일·연도는 표면이 요구할 때만.
 - 상대 시간: `(N분 후)` / `(N시간 M분 후)` / `(N일 후)`. 미정: `시간 미정`.
 - 시간 조각 문자열은 `message_strings`의 `timefmt` 네임스페이스가 SSOT. 절대시각+상대 복합형(streams, `stream_time_*`)만 필수 key다. bare 상대형 `relative_*`는 알람 다음 방송 표시(migration 233에서 제거)만 썼으므로 **미사용 시드 잔존**이다.
-- 큰 수 전용 템플릿 필터는 없으며 `hololive/hololive-store/src/template/filters.rs`는 `displayline`·`mdsafe`·`mdescape`·`truncate`·`trustedlink`만 등록한다.
+- 큰 수 전용 템플릿 필터는 없으며 `crates/store/src/template/filters.rs`는 `displayline`·`mdsafe`·`mdescape`·`truncate`·`trustedlink`만 등록한다.
 
 ## 8. '전체보기' 접기(fold) 정책
 
-- `hololive/hololive-bot-commands/src/templateview.rs`의 `fold_for_see_more(text)`는 글자 수 임계 없이 머리 문단(첫 빈 줄 앞, 최대 4줄) 끝에 ZWSP 500개를 붙입니다. 4줄 안에 빈 줄이 없으면 첫 줄만 남깁니다. 빈 본문·한 줄 본문·이미 패딩된 본문은 그대로 유지합니다.
+- `crates/bot-commands/src/templateview.rs`의 `fold_for_see_more(text)`는 글자 수 임계 없이 머리 문단(첫 빈 줄 앞, 최대 4줄) 끝에 ZWSP 500개를 붙입니다. 4줄 안에 빈 줄이 없으면 첫 줄만 남깁니다. 빈 본문·한 줄 본문·이미 패딩된 본문은 그대로 유지합니다.
 - `BOT_SEE_MORE_FOLD`는 bot plane의 기능별 접기 스위치입니다. 기본 `true`이며 `false`이면 프로그램이 자동 패딩을 넣지 않습니다. 카카오톡 자체의 긴 메시지 접기는 제어하지 않습니다.
 - 라이브·예정 방송·채널 일정·방송 이력·알람 목록·멤버 목록·캘린더 텍스트는 표시 결과 0건이면 안내문, 1건이면 펼침, 2건 이상이면 접습니다. 멤버 지정 조회에도 동일하게 적용합니다. 멤버 목록은 정규화 후 유효 멤버 수, 캘린더는 nil 멤버를 제외한 표시 건수를 셉니다. 표시 한도·필터 안내는 별도 항목으로 세지 않습니다.
 - 방송시간은 머리 문단(기간·방송 시간 합계·횟수)이 요약이므로 1건이어도 접고, 방송 목록은 전체보기 뒤에 둡니다.
@@ -119,7 +119,7 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 - 채널 override 대상 방은 조회 SQL artifact `docs/current/runbooks/sql/template_list_overrides.sql`을 승인된 읽기 경로(`stack-platform-ops`)로 운영 DB에서 실행해(`$1`=template_key) 기록합니다. 관리 HTTP 조회 경로는 없습니다.
 - `manifest.txt`의 기존 순서를 유지하고 신규 항목을 등록합니다. 반복 적용은 본문·ID·버전·갱신 시각을 다시 변경하지 않아야 합니다.
 - 문구·배치를 복제한 golden이나 템플릿 원문 검사 대신 실제 렌더링의 동적 문자·URL·명령 복사, 빈 상태·상태 전환, 사용자 본문·저장 요청 보존을 검증합니다. 이전 표현만 고정하는 assertions는 새 문구로 재고정하지 않고 제거합니다.
-- 템플릿 `validate` 통과(`hololive/hololive-store/src/template/engine.rs`)는 Iris 네이티브 서식의 안전성 증명이 아닙니다. `richtext` 변형의 최종 본문을 실제 RichText 변환기로 실행해 UTF-16 서식 범위, literal 기호·코드 경계·빈 강조·접기 패딩을 확인합니다.
+- 템플릿 `validate` 통과(`crates/store/src/template/engine.rs`)는 Iris 네이티브 서식의 안전성 증명이 아닙니다. `richtext` 변형의 최종 본문을 실제 RichText 변환기로 실행해 UTF-16 서식 범위, literal 기호·코드 경계·빈 강조·접기 패딩을 확인합니다.
 - 기본 템플릿 변경은 `row_version`에 따라 다음 렌더부터 반영됩니다. `message_strings` 변경은 프로세스별 기동 캐시 때문에 API·워커를 모두 재시작해야 합니다. helper 의미가 바뀌는 RichText 전환도 두 런타임을 함께 교체합니다.
 - 활성화 시 API·워커의 `BOT_MARKDOWN_REPLIES=true`를 명시하고 확인된 오픈채팅의 신규 RichText 요청을 검증합니다. 일반채팅·방 유형 미확인·명시적 비활성은 `plain` 변형의 텍스트 경로이며, 기존 원장의 본문·route·ID는 변경하지 않습니다.
 
@@ -133,6 +133,6 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 | `CELEBRATION_*` | 2 | 알람 워커 |
 | `X_SPACE_STARTED` | 1 | 알람 워커 |
 
-이 26개 키와 표본 데이터는 `hololive/hololive-store/src/template/context.rs`의 `sample`·`probes`가 소유합니다. 각 키는 `plain`·`richtext` 기본 행을 하나씩 가집니다.
+이 26개 키와 표본 데이터는 `crates/store/src/template/context.rs`의 `sample`·`probes`가 소유합니다. 각 키는 `plain`·`richtext` 기본 행을 하나씩 가집니다.
 문자열 카탈로그의 타입 있는 key·format 인자 계약과 이미지 렌더 경로는 별도 소유 경계를 유지합니다.
 이번 RichText 전환은 이미지 발송을 바꾸지 않으며, 기존 이미지 실패 시 텍스트 경로에도 동일한 템플릿·문자 보호 계약이 적용됩니다.

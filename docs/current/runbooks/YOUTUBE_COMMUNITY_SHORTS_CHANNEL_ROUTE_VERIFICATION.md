@@ -62,7 +62,7 @@ Community/shorts 수집 evidence는 `collector` observation, canonical consume�
 
 ## 근거 코드
 
-- 신규 경로 상수: `hololive/hololive-alarm-youtube/src/youtube/engine/audit.rs`의 `DELIVERY_PATH`
+- 신규 경로 상수: `crates/alarm-youtube/src/youtube/engine/audit.rs`의 `DELIVERY_PATH`
 - 실제 경로 조회: `docs/current/runbooks/YOUTUBE_COMMUNITY_SHORTS_ROUTE_USAGE_LAST_24H.md`의 SQL (저장소 코드에는 경로별 조회 메서드가 없음)
 - 최종 egress owner: `alarm-worker`
 

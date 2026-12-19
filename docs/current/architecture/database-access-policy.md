@@ -6,7 +6,7 @@ The Rust workspace manifests have no ORM or query-framework crate (`diesel`,
 `sea-orm`, `sqlx`). Re-check the owned surfaces with:
 
 ```bash
-rg -n 'diesel|sea-orm|sea_orm|sqlx' Cargo.toml hololive/*/Cargo.toml
+rg -n 'diesel|sea-orm|sea_orm|sqlx' Cargo.toml hololive/*/Cargo.toml crates/*/Cargo.toml
 ```
 
 ## Workspace Scope Note

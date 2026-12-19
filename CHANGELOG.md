@@ -6,6 +6,8 @@
 
 ## 미출시
 
+- 기능별 라이브러리 27개를 `crates/`로 옮겼습니다. Holodex와 Valkey가 공유하는 캐시와 호출 제한 인터페이스를 `hololive-shared`에 두어 Valkey가 Holodex 구현에 의존하지 않습니다. 기존 패키지명과 실행 파일 경로는 유지했습니다.
+
 ## r1.2.88 - 2026-12-19
 
 - 일정 포스터 자동 검토 기간 판독 모델(`PERIOD_MODEL`)과 변경 감지 대응 단계(`translation.rows.match`) 기본 모델을 `gemini-helium`으로 바꿉니다.

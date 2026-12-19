@@ -90,7 +90,7 @@ cargo build --locked --quiet -p hololive-api --example verify_client
 cp -- target/debug/examples/verify_client "$fixture/client"
 sha256sum "$fixture/worker" >"$evidence/worker.sha256"
 cp -R hololive/hololive-api/scripts/migrations "$fixture/migrations"
-cp hololive/hololive-alarm-core/src/config/testdata/stack-worker-profile-alarm-worker.json "$fixture/profile.json"
+cp crates/alarm-core/src/config/testdata/stack-worker-profile-alarm-worker.json "$fixture/profile.json"
 cp hololive/hololive-api/src/config/testdata/stack-worker-profile-api.json "$fixture/api-profile.json"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=c3-hololive-ca -keyout "$fixture/ca.key" -out "$fixture/ca.pem" 2>"$evidence/cert-generation"
 openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=c3-hololive -keyout "$fixture/key.pem" -out "$fixture/leaf.csr" 2>>"$evidence/cert-generation"

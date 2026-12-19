@@ -70,14 +70,14 @@ struct Vector {
 
 fn seeds() -> Vec<Seed> {
     serde_json::from_str(include_str!(
-        "../../../hololive-store/src/template/fixtures/seeds.json"
+        "../../../../crates/store/src/template/fixtures/seeds.json"
     ))
     .expect("seed fixture")
 }
 
 fn vectors() -> Vec<Vector> {
     serde_json::from_str(include_str!(
-        "../../../hololive-store/src/template/fixtures/vectors.json"
+        "../../../../crates/store/src/template/fixtures/vectors.json"
     ))
     .expect("vector fixture")
 }

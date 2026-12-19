@@ -34,8 +34,8 @@ Community/shorts 수집 evidence는 `collector` observation, canonical consume�
 
 ## 기준 코드
 
-- typed 구독 SSOT: `hololive/hololive-alarm-youtube/src/youtube/queries/fanout_subscribers.sql`과 `hololive/hololive-model/src/contracts/alarm/kind.rs`의 `AlarmKind`
-- delivery path SSOT: `hololive/hololive-alarm-youtube/src/youtube/engine/audit.rs`의 `DELIVERY_PATH`
+- typed 구독 SSOT: `crates/alarm-youtube/src/youtube/queries/fanout_subscribers.sql`과 `crates/model/src/contracts/alarm/kind.rs`의 `AlarmKind`
+- delivery path SSOT: `crates/alarm-youtube/src/youtube/engine/audit.rs`의 `DELIVERY_PATH`
 - 최종 egress owner: `alarm-worker`
 - Community/shorts canonical consume: `hololive-api` YouTube plane
 

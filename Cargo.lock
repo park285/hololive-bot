@@ -1528,7 +1528,6 @@ dependencies = [
 name = "hololive-valkey"
 version = "0.1.0"
 dependencies = [
- "hololive-holodex",
  "hololive-shared",
  "rcgen",
  "redis",

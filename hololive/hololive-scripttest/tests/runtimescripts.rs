@@ -38,13 +38,13 @@ mod hotpath {
     #[test]
     fn identifies_current_claims_and_excludes_observer_traffic() {
         let h = Harness::new();
-        let ledger = path("hololive/hololive-alarm-core/src/ledger/queries");
+        let ledger = path("crates/alarm-core/src/ledger/queries");
         let alarm = read(ledger.join("claim_due.sql")).replace(
             "/* fragment:ready_predicate */",
             &read(ledger.join("delivery_ready_predicate.sql")),
         );
         let youtube = read(path(
-            "hololive/hololive-alarm-youtube/src/youtube/queries/fanout_claim.sql",
+            "crates/alarm-youtube/src/youtube/queries/fanout_claim.sql",
         ));
         for (target, query) in [("alarm_dispatch", alarm), ("youtube_outbox", youtube)] {
             let classify = |query: &str| {
