@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-testing = ["tokio/io-util"]
+test-support = ["tokio/io-util"]
 
 [dependencies]
 aws-lc-rs.workspace = true

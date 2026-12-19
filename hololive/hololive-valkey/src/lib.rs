@@ -3,7 +3,7 @@ mod dual_window;
 mod kv;
 mod queue;
 mod signal;
-#[cfg(any(test, feature = "testing"))]
+#[cfg(any(test, feature = "test-support"))]
 pub mod testvalkey;
 mod window;
 

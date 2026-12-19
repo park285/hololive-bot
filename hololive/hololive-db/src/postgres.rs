@@ -24,7 +24,7 @@ pub use tokio_postgres::error::SqlState;
 pub use tokio_postgres::types::{FromSql, Json, ToSql};
 pub use tokio_postgres::{Client, IsolationLevel, Row, Transaction};
 
-#[cfg(any(test, feature = "testing"))]
+#[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 #[cfg(test)]
 pub(crate) mod tests;
