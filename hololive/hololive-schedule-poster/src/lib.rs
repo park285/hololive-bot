@@ -23,7 +23,7 @@ mod vote;
 mod zone;
 
 pub use config::{
-    CARBON_MODEL, Config, ConfigError, DecideConfig, HYDROGEN_MODEL, NEON_MODEL, RowStageConfig,
+    CARBON_MODEL, Config, ConfigError, DecideConfig, HELIUM_MODEL, NEON_MODEL, RowStageConfig,
     RowsConfig, Target, ThinkingLevel, TranslationConfig, load_config,
 };
 pub use metrics::Metrics;

@@ -127,7 +127,7 @@ async fn period_request_matches_its_recording_and_takes_the_caller_deadline() {
     let request = requests::period_request(&image());
     let (result, _) = vertex
         .generate(&Call {
-            model: "gemini-4-hydrogen",
+            model: "gemini-helium",
             contents: &request.0,
             config: &request.1,
             timeout: None,

@@ -35,7 +35,7 @@ fn defaults_fill_every_omitted_key() {
         RowsConfig {
             extract: stage(CARBON_MODEL, ThinkingLevel::Low, 900),
             translate: stage(NEON_MODEL, ThinkingLevel::Medium, 180),
-            matching: stage(HYDROGEN_MODEL, ThinkingLevel::Low, 180),
+            matching: stage(HELIUM_MODEL, ThinkingLevel::Low, 180),
             decide: DecideConfig {
                 schedule_info_min: 0.7
             },
@@ -55,7 +55,7 @@ fn partial_stage_keeps_the_stage_defaults() {
         config.translation.rows.matching,
         RowStageConfig {
             temperature: Some(0.2),
-            ..stage(HYDROGEN_MODEL, ThinkingLevel::Medium, 180)
+            ..stage(HELIUM_MODEL, ThinkingLevel::Medium, 180)
         }
     );
     assert!((config.translation.rows.decide.schedule_info_min - 0.8).abs() < f64::EPSILON);
@@ -92,7 +92,7 @@ fn invalid_change_and_row_settings_are_rejected() {
         ("", r#""match":{"model":"Gemini 4"}"#),
         ("", r#""match":{"top_p":0.9}"#),
         ("", r#""match":{"temperature":2.5}"#),
-        ("", r#""judge":{"model":"gemini-4-hydrogen"}"#),
+        ("", r#""judge":{"model":"gemini-helium"}"#),
         (r#","change_seconds":600"#, ""),
     ] {
         assert!(change_config(top, rows).is_err(), "{top} {rows}");

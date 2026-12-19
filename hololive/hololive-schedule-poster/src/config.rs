@@ -21,7 +21,7 @@ const MAX_THUMBNAIL_VIDEOS: usize = 5;
 const MAX_TARGETS: usize = 60;
 const MIN_POLL_SECONDS: i64 = 600;
 const MAX_POLL_SECONDS: i64 = 86400;
-pub const HYDROGEN_MODEL: &str = "gemini-4-hydrogen";
+pub const HELIUM_MODEL: &str = "gemini-helium";
 pub const NEON_MODEL: &str = "gemini-4-neon";
 pub const CARBON_MODEL: &str = "gemini-4-carbon";
 const DEFAULT_ROWS_TIMEOUT: i64 = 180;
@@ -208,7 +208,7 @@ fn defaults() -> Value {
             "rows": {
                 "extract": stage_defaults(CARBON_MODEL, "LOW", DEFAULT_EXTRACT_TIMEOUT),
                 "translate": stage_defaults(NEON_MODEL, "MEDIUM", DEFAULT_ROWS_TIMEOUT),
-                "match": stage_defaults(HYDROGEN_MODEL, "LOW", DEFAULT_ROWS_TIMEOUT),
+                "match": stage_defaults(HELIUM_MODEL, "LOW", DEFAULT_ROWS_TIMEOUT),
                 "decide": {"schedule_info_min": DEFAULT_SCHEDULE_INFO_MIN},
             },
         },
