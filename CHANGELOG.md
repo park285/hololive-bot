@@ -6,6 +6,8 @@
 
 ## 미출시
 
+## r1.2.88 - 2026-12-19
+
 - 일정 포스터 자동 검토 기간 판독 모델(`PERIOD_MODEL`)과 변경 감지 대응 단계(`translation.rows.match`) 기본 모델을 `gemini-helium`으로 바꿉니다.
 - `hololive-api`의 YouTube plane(`src/youtube`)을 새 워크스페이스 크레이트 `hololive/hololive-youtube`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 1줄 수정 뒤 `hololive-api`의 `clippy --all-targets`는 17.3~18.1초에서 11.4~11.8초로 줄었고, YouTube plane만 고칠 때는 새 크레이트만 검증해 5.4~5.6초에 끝납니다. YouTube plane 시험은 `cargo test -p hololive-youtube`로 실행합니다.
 - `hololive-api`의 admin plane(`src/admin`)을 새 크레이트 `hololive/hololive-admin`으로, admin·bot plane이 함께 쓰던 ACL·알람 HTTP client·Gemini 판정 client·외부 요청 차단·준비 상태 검사·일정 포스터 저장소를 `hololive/hololive-api-shared`로 분리했습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. admin plane 시험은 `cargo test -p hololive-admin`, 공용 코드 시험은 `cargo test -p hololive-api-shared`로 실행합니다.
@@ -25,9 +27,3 @@
 - 휴방 문구가 길어도 다른 날의 글자 크기는 유지합니다. 츠즈리 테마에서 같은 날에 휴방과 방송이 함께 있으면 달 아이콘을 `휴방` 뒤에 그려 제목 시작점을 맞춥니다.
 - 일정표와 달력의 사진을 처리할 때 디코딩한 RGBA 버퍼를 재사용해 메모리 복사를 줄였습니다.
 - 주간 일정표와 월간 달력의 그림자에서 블러를 제거하고, 일반 글자는 가로세로 2배로 그려 가장자리를 매끄럽게 했습니다. 출력은 기존 2880×3840 PNG를 유지합니다.
-
-## r1.2.85 - 2026-12-17
-
-- 수집 일정에서 같은 시각에 시작한 다른 채널 방송을 주제가 달라도 같은 합방으로 합쳐, 그 방송 출연자가 본인 방송 행에 섞이던 문제를 고쳤습니다(예: 코요리의 마리오 카트 연습과 스우의 토츠마치). 두 방송의 Holodex 주제가 모두 있고 서로 다르면 따로 둡니다.
-- 수집 일정 행이 실제 시작 시각(18:59, 21:34)으로 표시되던 것을, 예정 시각과 5분 이내이고 날짜가 같으면 예정 시각(19:00, 21:30)으로 표시합니다.
-- 수집 방송 제목에 Holodex 주제가 로마자로 들어 있으면 번역 입력 배지로 넘겨, `ハイシン -Haishin-` 같은 게임 이름을 일반 단어로 번역하던 문제를 줄입니다.
