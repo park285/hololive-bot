@@ -4,16 +4,14 @@ use std::time::Duration;
 
 use hololive_bot_commands::command::{Command, CommandType, Context as CommandContext};
 use hololive_bot_commands::handlers::FallbackMetrics;
-use hololive_store::member::Member;
 use hololive_valkey::{DualWindowDecision, Error as ValkeyError};
 
 use super::support::{FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter};
 use crate::bot::orchestration::admission::{AdmissionLimiter, CommandAdmission};
 use crate::bot::orchestration::router::{
-    CollabHandlers, CommandHandlers, CommandRouter, HandlersInit, RouteError,
+    CollabHandlers, CommandHandlers, CommandRouter, HandlersInit,
 };
 use crate::bot::orchestration::transport::{OutboxTransport, RequestReplySink};
-use crate::bot::orchestration::{BotDependencies, Shared};
 
 struct RejectingLimiter;
 
@@ -124,19 +122,10 @@ async fn router_executes_help_sends_rate_limit_and_propagates_outcome_unknown() 
     assert_eq!(entries_len, 3);
 }
 
-#[tokio::test]
-async fn shared_adapter_sanity_and_misc_types_compile() {
-    let dir = Arc::new(FakeRoomDir::default());
-    let shared = Shared(dir);
+#[test]
+fn broadcast_history_has_a_separate_admission_scope() {
     assert_eq!(
         crate::bot::orchestration::admission::admission_scope(CommandType::BroadcastHistory),
         Some("history")
-    );
-    let _ = (
-        shared,
-        size_of::<RouteError>(),
-        size_of::<hololive_holodex::Stream>(),
-        size_of::<Member>(),
-        size_of::<BotDependencies>(),
     );
 }

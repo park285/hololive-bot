@@ -5,13 +5,12 @@ mod mapper;
 
 use std::time::Instant;
 
-use bytes::Bytes;
 use hololive_collector_core::collecterr::CollectError;
 use hololive_collector_core::collection::{
     CollectResult, EnvelopeSpec, JobKind, JobRunner, RunInput, SCHEDULE_SUBJECT, envelope,
 };
 use hololive_collector_core::providerhttp::{
-    BaseUrl, Fetch, JsonRequest, ProviderHttpClient, configuration,
+    BaseUrl, Fetch, JsonDocument, JsonRequest, ProviderHttpClient, configuration,
 };
 use hololive_model::contracts::sourceobservation::{
     Completeness, Continuity, ObservationKind as Kind, Provider,
@@ -59,7 +58,7 @@ impl OfficialClient {
 }
 
 impl Fetch for OfficialClient {
-    async fn fetch(&self) -> Result<Bytes, CollectError> {
+    async fn fetch(&self) -> Result<JsonDocument, CollectError> {
         self.http.get_json(self.request()).await
     }
 }

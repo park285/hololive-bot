@@ -2,29 +2,28 @@ use std::collections::BTreeSet;
 
 use hololive_collector_core::collecterr::CollectError;
 use hololive_collector_core::collection::SCHEDULE_SUBJECT;
+use hololive_collector_core::providerhttp::JsonDocument;
 use hololive_holodex::official::{scheduled_at, video_id};
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, HttpsUrl, MAX_SCHEDULE_COLLABO_TALENT_NAME_BYTES,
     MAX_SCHEDULE_COLLABO_TALENT_NAMES, ScheduleCoverageV1, ScheduleItemV1, ScheduleSnapshotV1,
 };
 use hololive_shared::rfc3339::Timestamp;
-use hololive_shared::strictjson;
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Root {
-    #[serde(rename = "dateGroupList")]
-    date_group_list: Option<Box<RawValue>>,
+struct Root<'a> {
+    #[serde(borrow, rename = "dateGroupList")]
+    date_group_list: Option<&'a RawValue>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Group {
-    #[serde(rename = "videoList")]
-    video_list: Option<Box<RawValue>>,
+struct Group<'a> {
+    #[serde(borrow, rename = "videoList")]
+    video_list: Option<&'a RawValue>,
 }
 
 #[derive(Default, Deserialize)]
@@ -57,8 +56,8 @@ fn decode<'a, T: Deserialize<'a>>(text: &'a str, context: &str) -> Result<T, Col
     serde_json::from_str(text).map_err(|error| drift(&format!("{context}: {error}")))
 }
 
-fn decode_object<T: DeserializeOwned>(text: &str, context: &str) -> Result<T, CollectError> {
-    strictjson::decode(text.as_bytes()).map_err(|error| drift(&format!("{context}: {error}")))
+fn decode_object<'a, T: Deserialize<'a>>(text: &'a str, context: &str) -> Result<T, CollectError> {
+    crate::decode_object(text).map_err(|error| drift(&format!("{context}: {error}")))
 }
 
 pub struct Parsed {
@@ -67,17 +66,16 @@ pub struct Parsed {
     pub dropped: usize,
 }
 
-pub fn parse_schedule_snapshot(body: &[u8]) -> Result<Parsed, CollectError> {
-    let text = std::str::from_utf8(body.trim_ascii())
-        .ok()
-        .filter(|text| text.starts_with('{'))
-        .ok_or_else(|| drift("official schedule response is not a JSON object"))?;
-    let root: Root = decode_object(text, "decode official schedule")?;
+pub fn parse_schedule_snapshot(body: &JsonDocument) -> Result<Parsed, CollectError> {
+    let text = body.as_str().trim_ascii();
+    if !text.starts_with('{') {
+        return Err(drift("official schedule response is not a JSON object"));
+    }
+    let root: Root<'_> = decode_object(text, "decode official schedule")?;
     let groups = root
         .date_group_list
         .ok_or_else(|| drift("official schedule dateGroupList is missing"))?;
-    let groups: Vec<Box<RawValue>> =
-        decode(groups.get(), "decode official schedule dateGroupList")?;
+    let groups: Vec<&RawValue> = decode(groups.get(), "decode official schedule dateGroupList")?;
     let rows = schedule_items(&groups)?;
     Ok(Parsed {
         snapshot: ScheduleSnapshotV1 {
@@ -105,38 +103,34 @@ enum RowOutcome {
     Invalid,
 }
 
-fn schedule_items(groups: &[Box<RawValue>]) -> Result<Rows, CollectError> {
-    let mut rows = Vec::new();
-    for (index, group) in groups.iter().enumerate() {
-        rows.extend(group_rows(group, index)?);
-    }
-    let mut items = Vec::new();
+fn schedule_items(groups: &[&RawValue]) -> Result<Rows, CollectError> {
+    let mut parsed = Rows {
+        items: Vec::new(),
+        total: 0,
+        dropped: 0,
+    };
     let mut seen = BTreeSet::new();
-    let (mut valid, mut dropped) = (0_usize, 0_usize);
-    for row in &rows {
-        match parse_row(row) {
-            RowOutcome::Item(item) => {
-                valid += 1;
-                if seen.insert(item.external_id.clone()) {
-                    items.push(item);
+    for (index, group) in groups.iter().enumerate() {
+        let rows = group_rows(group, index)?;
+        parsed.total += rows.len();
+        for row in rows {
+            match parse_row(row) {
+                RowOutcome::Item(item) if seen.insert(item.external_id.clone()) => {
+                    parsed.items.push(item);
                 }
+                RowOutcome::Item(_) | RowOutcome::Elsewhere => {}
+                RowOutcome::Invalid => parsed.dropped += 1,
             }
-            RowOutcome::Elsewhere => {}
-            RowOutcome::Invalid => dropped += 1,
         }
     }
-    if !rows.is_empty() && valid == 0 {
+    if parsed.total > 0 && parsed.items.is_empty() {
         return Err(drift("official schedule has no valid rows"));
     }
-    Ok(Rows {
-        items,
-        total: rows.len(),
-        dropped,
-    })
+    Ok(parsed)
 }
 
-fn group_rows(group: &RawValue, index: usize) -> Result<Vec<Box<RawValue>>, CollectError> {
-    let group: Group = decode_object(
+fn group_rows(group: &RawValue, index: usize) -> Result<Vec<&RawValue>, CollectError> {
+    let group: Group<'_> = decode_object(
         group.get(),
         &format!("decode official schedule group {index}"),
     )?;
@@ -147,7 +141,7 @@ fn group_rows(group: &RawValue, index: usize) -> Result<Vec<Box<RawValue>>, Coll
 }
 
 fn parse_row(raw: &RawValue) -> RowOutcome {
-    let Ok::<RowWire, _>(row) = strictjson::decode(raw.get().as_bytes()) else {
+    let Ok::<RowWire, _>(row) = crate::decode_object(raw.get()) else {
         return RowOutcome::Invalid;
     };
     if !on_youtube(&row.url) {
@@ -168,12 +162,13 @@ fn schedule_item(row: RowWire) -> Option<ScheduleItemV1> {
     let scheduled_at = scheduled_at(&row.datetime)
         .and_then(Timestamp::new)
         .map(Timestamp::utc)?;
-    let name = row.name.trim().to_owned();
-    let talent = row.talent.name.trim().to_owned();
-    let title = [row.title.trim().to_owned(), name.clone(), talent.clone()]
+    let name = row.name.trim();
+    let talent = row.talent.name.trim();
+    let title = [row.title.trim(), name, talent]
         .into_iter()
-        .find(|title| !title.is_empty())?;
-    let collabo_talent_names = collabo_names(row.collabo_talents, [&name, &talent])?;
+        .find(|title| !title.is_empty())?
+        .to_owned();
+    let collabo_talent_names = collabo_names(row.collabo_talents, [name, talent])?;
     Some(ScheduleItemV1 {
         external_id: video_id.clone(),
         video_id,

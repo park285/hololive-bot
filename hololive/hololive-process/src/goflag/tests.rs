@@ -93,7 +93,7 @@ fn integers_accept_go_base_prefixes() {
 }
 
 #[test]
-fn durations_follow_go_time_parse_duration() {
+fn durations_accept_compound_values_and_one_optional_sign() {
     assert_eq!(
         parse_duration("1m30s"),
         Some((false, Duration::from_secs(90)))
@@ -102,7 +102,43 @@ fn durations_follow_go_time_parse_duration() {
         parse_duration("-1.5h"),
         Some((true, Duration::from_mins(90)))
     );
-    assert_eq!(parse_duration("0"), Some((false, Duration::ZERO)));
-    assert_eq!(parse_duration("1"), None);
-    assert_eq!(parse_duration("2562048h"), None);
+    for zero in ["0", "-0", "+0", ".00000000001h"] {
+        assert_eq!(parse_duration(zero), Some((false, Duration::ZERO)));
+    }
+}
+
+#[test]
+fn durations_reject_incomplete_signs_and_overflow() {
+    for invalid in [
+        "",
+        "+",
+        "-",
+        "+-0",
+        "-+0",
+        "++0",
+        "--0",
+        ".",
+        "1",
+        "2562048h",
+        "2562047h47m16.854775808s",
+        "-9223372036854775809ns",
+    ] {
+        assert_eq!(parse_duration(invalid), None, "{invalid}");
+    }
+}
+
+#[test]
+fn durations_preserve_signed_limits_and_fractional_precision() {
+    assert_eq!(
+        parse_duration("-2562047h47m16.854775808s"),
+        Some((true, Duration::from_nanos(1 << 63)))
+    );
+    assert_eq!(
+        parse_duration("0.0000000001h"),
+        Some((false, Duration::from_nanos(360)))
+    );
+    assert_eq!(
+        parse_duration("1us2µs3μs"),
+        Some((false, Duration::from_micros(6)))
+    );
 }

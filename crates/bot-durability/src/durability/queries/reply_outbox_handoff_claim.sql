@@ -7,6 +7,7 @@ WHERE id IN (
     WHERE status = 'accepted'
       AND claim_token IS NULL
       AND handoff_next_check_at <= ?1
+      AND handoff_next_check_at < ?6
     ORDER BY handoff_next_check_at ASC, id ASC
     LIMIT ?2
 )

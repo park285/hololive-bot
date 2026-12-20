@@ -66,7 +66,7 @@ fn summary(
             stream
         })
         .collect();
-    build_collected_entries(&ctx, live, reverse)
+    build_collected_entries(&ctx, live, &[], reverse)
         .into_iter()
         .map(|entry| (entry.row.start, entry.row.title_ko, entry.row.place_ko))
         .collect()
@@ -74,6 +74,35 @@ fn summary(
 
 fn row(start: &str, title: &str, place: &str) -> (String, String, String) {
     (start.to_owned(), title.to_owned(), place.to_owned())
+}
+
+#[test]
+fn borrowed_guests_merge_before_cast_checks_without_mutating_later_targets() {
+    let roster = sample_roster();
+    let ctx = BuildContext {
+        target_channel: TARGET_CH,
+        now: datetime!(2026-12-17 11:00 UTC),
+        roster: &roster,
+    };
+    let mut member = collab("samevideo01", FRIEND_CH, &[]);
+    member.title = "先に取得".into();
+    let guests = [
+        collab("samevideo01", FRIEND_CH, &[TARGET_CH]),
+        collab("notfortarget", THIRD_CH, &[FRIEND_CH]),
+        collab("", FRIEND_CH, &[TARGET_CH]),
+    ];
+    let original = guests.clone();
+    let together = std::iter::once(member.clone())
+        .chain(guests.iter().cloned())
+        .collect();
+    let expected = build_collected_entries(&ctx, together, &[], Vec::new());
+    let borrowed = build_collected_entries(&ctx, vec![member], &guests, Vec::new());
+    assert!(!expected.is_empty());
+    assert_eq!(borrowed.len(), expected.len());
+    for (actual, expected) in borrowed.iter().zip(expected) {
+        assert_eq!(actual.row, expected.row);
+    }
+    assert_eq!(guests, original);
 }
 
 #[test]
@@ -234,7 +263,7 @@ async fn collected_build_follows_corrections_on_friend_posters_without_added_slo
         now: datetime!(2026-12-16 09:00 UTC),
         roster: &roster,
     };
-    let rows: Vec<_> = build_collected_entries(&ctx, raw, reverse)
+    let rows: Vec<_> = build_collected_entries(&ctx, raw, &[], reverse)
         .into_iter()
         .map(|entry| (entry.row.day, entry.row.start, entry.row.title_ko))
         .collect();

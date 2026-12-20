@@ -99,6 +99,47 @@ pub(super) async fn complete_handoff(
     );
 }
 
+#[tokio::test]
+async fn refilling_excludes_the_live_batch_even_after_its_soft_claim_expires() {
+    let fixture = fixture::open().await;
+    let clock = fixture::ManualClock::starting_now();
+    let outbox = fixture::outbox_with(&clock.install(&fixture.store));
+    let (first, second) = accept_two_rooms(&fixture, &outbox).await;
+    clock.set(clock.now() + 1);
+    let soft_claim = Duration::from_secs(15);
+    let claimed = outbox
+        .claim_handoff_due(nonzero(1), soft_claim)
+        .await
+        .expect("first");
+    assert_eq!(claimed[0].id, first);
+    clock.set(clock.now() + 15_001);
+    let refill = outbox
+        .claim_handoff_before(nonzero(2), soft_claim, Some(claimed[0].check_at()))
+        .await
+        .expect("refill");
+    assert_eq!(refill.len(), 1);
+    assert_eq!(refill[0].id, second);
+    let recovered = outbox
+        .claim_handoff_due(nonzero(2), soft_claim)
+        .await
+        .expect("recover");
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0].id, first);
+    let status = HandoffStatus::HandoffCompleted;
+    assert!(
+        !outbox
+            .settle_handoff(&settle(&claimed[0], status, ""))
+            .await
+            .expect("stale")
+    );
+    assert!(
+        outbox
+            .settle_handoff(&settle(&recovered[0], status, ""))
+            .await
+            .expect("live")
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_handoff_claims_are_disjoint_and_soft_claimed() {
     let fixture = fixture::open().await;

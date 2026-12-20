@@ -5,6 +5,10 @@ use bytes::Bytes;
 use hololive_model::contracts::sourceobservation::{LeaseProof, ObservationKind as Kind, Provider};
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
+
+use crate::collecterr::CollectError;
+use crate::providerhttp::{Fetch, JsonDocument};
+
 pub struct Fixed(pub Bytes);
 
 impl Fixed {
@@ -13,9 +17,16 @@ impl Fixed {
     }
 }
 
-impl crate::providerhttp::Fetch for Fixed {
-    fn fetch(&self) -> impl Future<Output = Result<Bytes, crate::collecterr::CollectError>> + Send {
-        std::future::ready(Ok(self.0.clone()))
+impl Fetch for Fixed {
+    fn fetch(&self) -> impl Future<Output = Result<JsonDocument, CollectError>> + Send {
+        use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+        std::future::ready(JsonDocument::parse(self.0.clone()).ok_or_else(|| {
+            CollectError::new(
+                CollectionErrorCode::CollectionFailed,
+                FailureClass::Protocol,
+                "response is not a single JSON document",
+            )
+        }))
     }
 }
 

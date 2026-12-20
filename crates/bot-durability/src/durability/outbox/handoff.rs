@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 
 use super::super::error::{Error, Operation, TxError};
 use super::super::identity::{self, LAST_ERROR_BYTES};
-use super::super::{millis_duration, sql, timestamp};
+use super::super::{millis_duration, sql, timestamp, unix_millis};
 use super::ReplyOutboxRepository;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +92,16 @@ impl ReplyOutboxRepository {
         batch: NonZeroU32,
         soft_claim: Duration,
     ) -> Result<Vec<ReplyHandoffClaim>, Error> {
+        self.claim_handoff_before(batch, soft_claim, None).await
+    }
+
+    pub async fn claim_handoff_before(
+        &self,
+        batch: NonZeroU32,
+        soft_claim: Duration,
+        before: Option<OffsetDateTime>,
+    ) -> Result<Vec<ReplyHandoffClaim>, Error> {
+        let before_ms = before.map_or(i64::MAX, unix_millis);
         let soft_claim_ms = identity::millis("handoff soft claim", soft_claim)?;
         let horizon_ms = self.policy.replay_horizon_ms;
         let cutoff_ms = self.policy.manual_replay_cutoff_ms;
@@ -99,7 +109,14 @@ impl ReplyOutboxRepository {
             .write(move |tx, now| {
                 tx.prepare_cached(&sql::REPLY_OUTBOX_HANDOFF_CLAIM)?
                     .query_map(
-                        params![now, batch.get(), horizon_ms, cutoff_ms, soft_claim_ms],
+                        params![
+                            now,
+                            batch.get(),
+                            horizon_ms,
+                            cutoff_ms,
+                            soft_claim_ms,
+                            before_ms
+                        ],
                         |row| {
                             Ok(ReplyHandoffClaim {
                                 id: row.get(0)?,

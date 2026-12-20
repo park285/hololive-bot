@@ -5,7 +5,6 @@ pub mod lifecycle;
 pub mod notice_runner;
 pub mod prerender_sources;
 pub mod router;
-mod shared_adapters;
 #[cfg(test)]
 mod tests;
 pub mod transport;
@@ -53,7 +52,6 @@ use prerender_sources::BotPrerenderSources;
 use router::{
     CollabHandlers, CommandHandlers, CommandRouter, CommandRuntime, HandlersInit, RouteError,
 };
-pub use shared_adapters::Shared;
 use transport::{
     NoticeOutboxWriter, NoticeReplySink, ObservedReplyOutbox, OutboxTransport, ReplyOutboxWriter,
     RequestReplySink, RoomChatHint, RoomChatLookup,
@@ -132,12 +130,12 @@ pub struct BotDependencies {
 pub struct ProdRuntime;
 
 impl CommandRuntime for ProdRuntime {
-    type Streams = Shared<hololive_holodex::Provider>;
+    type Streams = Arc<hololive_holodex::Provider>;
     type LiveQuery = livequery::Repository;
     type CollabMembers = collabmembers::Reader;
-    type Alarms = Shared<alarmhttp::Client>;
-    type EventGrades = Shared<alarmhttp::Client>;
-    type Lookup = Shared<Matcher>;
+    type Alarms = Arc<alarmhttp::Client>;
+    type EventGrades = Arc<alarmhttp::Client>;
+    type Lookup = Arc<Matcher>;
     type BroadcastHistory = PgBroadcastHistoryStore;
     type Thumbnails = thumbnails::Downloader;
     type HelpImages = StaticHelpImages;
@@ -149,19 +147,19 @@ impl CommandRuntime for ProdRuntime {
 
 impl BotInfra for ProdRuntime {
     type Outbox = ObservedReplyOutbox;
-    type RoomChat = Shared<kakaoroom::Catalog<IrisClient>>;
-    type Access = Shared<acl::Acl>;
-    type Observer = Shared<kakaoroom::Catalog<IrisClient>>;
+    type RoomChat = Arc<kakaoroom::Catalog<IrisClient>>;
+    type Access = Arc<acl::Acl>;
+    type Observer = Arc<kakaoroom::Catalog<IrisClient>>;
     type Limiter = DualSlidingWindow;
-    type CachePing = Shared<Valkey>;
-    type IrisPing = Shared<IrisClient>;
+    type CachePing = Arc<Valkey>;
+    type IrisPing = Arc<IrisClient>;
     type Notices = scheduleposter::Store;
-    type NoticeLookup = Shared<Matcher>;
+    type NoticeLookup = Arc<Matcher>;
     type NoticeCards = Schedule;
-    type NoticeRooms = Shared<alarmhttp::Client>;
+    type NoticeRooms = Arc<alarmhttp::Client>;
     type PrerenderSources = BotPrerenderSources<
         CachedCelebrationFinder<PgCelebrationFinder, Valkey>,
-        Shared<Matcher>,
+        Matcher,
         scheduleposter::Store,
     >;
 }
@@ -169,7 +167,7 @@ impl BotInfra for ProdRuntime {
 pub type ProdBot = Bot<ProdRuntime, ProdRuntime>;
 
 type TransportArc<G> = Arc<OutboxTransport<<G as BotInfra>::Outbox, <G as BotInfra>::RoomChat>>;
-type ProdIngress = MessageIngress<Shared<acl::Acl>, Shared<kakaoroom::Catalog<IrisClient>>>;
+type ProdIngress = MessageIngress<Arc<acl::Acl>, Arc<kakaoroom::Catalog<IrisClient>>>;
 type ProdRouter = CommandRouter<ProdRuntime, DualSlidingWindow>;
 type BotNoticeRunner<G> = NoticeRunner<
     <G as BotInfra>::Notices,
@@ -210,7 +208,7 @@ impl ProdBot {
         let fallback_metrics = Arc::new(FallbackMetrics::new());
         let (calendar, schedule) = init_renderers(&deps, &render_metrics)?;
         let (transport, ingress) = init_messaging(&deps);
-        let matcher = Shared(Arc::new(Matcher::new(Arc::clone(&deps.directory))));
+        let matcher = Arc::new(Matcher::new(Arc::clone(&deps.directory)));
         let posters = scheduleposter::Store::new(deps.pool.clone());
         let calendar_finder = init_calendar_finder(&deps);
         let router = init_router(
@@ -232,16 +230,12 @@ impl ProdBot {
             transport: &transport,
         });
         let prerenderer = Prerenderer::new(
-            BotPrerenderSources::new(calendar_finder, Arc::new(matcher), Arc::new(posters)),
+            BotPrerenderSources::new(calendar_finder, matcher, Arc::new(posters)),
             calendar,
             schedule,
             Arc::clone(&render_metrics),
         );
-        let lifecycle = BotLifecycle::new(
-            Shared(deps.cache),
-            Shared(deps.iris_client),
-            deps.config.iris_base_url,
-        );
+        let lifecycle = BotLifecycle::new(deps.cache, deps.iris_client, deps.config.iris_base_url);
         Ok(Self::from_parts(BotParts {
             formatter: deps.formatter,
             transport,
@@ -286,14 +280,14 @@ fn init_messaging(deps: &BotDependencies) -> (TransportArc<ProdRuntime>, ProdIng
     ));
     let transport = Arc::new(OutboxTransport::new(
         deps.reply_outbox.clone(),
-        Some(Shared(Arc::clone(&rooms))),
+        Some(Arc::clone(&rooms)),
         deps.config.markdown_replies,
     ));
     let ingress = MessageIngress::new(
         deps.adapter.clone(),
-        Shared(Arc::clone(&deps.acl)),
+        Arc::clone(&deps.acl),
         &deps.config.bot_self_user,
-        Some(Shared(rooms)),
+        Some(rooms),
     );
     (transport, ingress)
 }
@@ -328,7 +322,7 @@ fn init_renderers(
 
 struct NoticeInit<'a> {
     deps: &'a BotDependencies,
-    matcher: &'a Shared<Matcher>,
+    matcher: &'a Arc<Matcher>,
     posters: &'a scheduleposter::Store,
     schedule: &'a Schedule,
     transport: &'a TransportArc<ProdRuntime>,
@@ -337,9 +331,9 @@ struct NoticeInit<'a> {
 fn build_notice_runner(init: &NoticeInit<'_>) -> BotNoticeRunner<ProdRuntime> {
     NoticeRunner::new(SchedulePosterNotifier::new(NoticeDeps {
         notices: init.posters.clone(),
-        lookup: init.matcher.clone(),
+        lookup: Arc::clone(init.matcher),
         cards: init.schedule.clone(),
-        rooms: Shared(Arc::clone(&init.deps.alarm)),
+        rooms: Arc::clone(&init.deps.alarm),
         sink: NoticeReplySink::new(Arc::clone(init.transport))
             .with_official_images(init.deps.official_images.clone()),
     }))
@@ -568,7 +562,7 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
 }
 
 struct HandlerRefs<'a> {
-    matcher: &'a Shared<Matcher>,
+    matcher: &'a Arc<Matcher>,
     posters: &'a scheduleposter::Store,
     calendar_finder: &'a Arc<CachedCelebrationFinder<PgCelebrationFinder, Valkey>>,
     calendar: &'a Calendar,
@@ -582,15 +576,15 @@ fn build_handlers(
 ) -> Result<CommandHandlers<ProdRuntime>, OrchestrationError> {
     let collab = collabmembers::Reader::new(deps.pool.clone(), Arc::clone(&deps.directory));
     let thumbnails = thumbnails::Downloader::new()?;
-    let streams = Shared(Arc::clone(&deps.holodex));
+    let streams = Arc::clone(&deps.holodex);
     Ok(CommandHandlers::new(
         HandlersInit {
-            streams: streams.clone(),
+            streams: Arc::clone(&streams),
             live_query: livequery::Repository::new(deps.pool.clone()),
             collab_members: collab.clone(),
-            alarms: Shared(Arc::clone(&deps.alarm)),
-            event_grades: deps.event_grades.clone().map(Shared),
-            lookup: refs.matcher.clone(),
+            alarms: Arc::clone(&deps.alarm),
+            event_grades: deps.event_grades.clone(),
+            lookup: Arc::clone(refs.matcher),
             broadcast_history: PgBroadcastHistoryStore::new(deps.pool.clone()),
             thumbnails,
             help_images: StaticHelpImages,

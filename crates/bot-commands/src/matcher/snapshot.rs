@@ -4,25 +4,32 @@ use std::sync::Arc;
 use hololive_store::member::{Member, Roster};
 
 use super::Lookup;
-use super::normalize::normalize_suffix;
+use super::normalize::{normalize_key, normalize_suffix};
 
 const PREFERRED_ORG: &str = "Hololive";
 const MAX_AMBIGUOUS_CANDIDATES: usize = 10;
 
 #[derive(Debug)]
-pub(super) struct Entry {
-    pub(super) member: usize,
+struct Entry {
+    member: usize,
     name: String,
     aliases: Vec<String>,
 }
 
 #[derive(Debug)]
+pub(super) struct Unit {
+    pub(super) name: String,
+    pub(super) entries: Vec<usize>,
+}
+
+#[derive(Debug)]
 pub(super) struct Snapshot {
     roster: Arc<Roster>,
-    pub(super) entries: Vec<Entry>,
+    entries: Vec<Entry>,
     exact_names: HashMap<String, Vec<usize>>,
     exact_aliases: HashMap<String, Vec<usize>>,
     by_channel: HashMap<String, usize>,
+    units: HashMap<String, Unit>,
 }
 
 impl Snapshot {
@@ -32,6 +39,7 @@ impl Snapshot {
             exact_names: HashMap::new(),
             exact_aliases: HashMap::new(),
             by_channel: HashMap::new(),
+            units: HashMap::new(),
             roster,
         };
         let roster = Arc::clone(&snapshot.roster);
@@ -63,6 +71,18 @@ impl Snapshot {
         for alias in &aliases {
             append(&mut self.exact_aliases, alias, entry_index);
         }
+        for unit in &member.units {
+            let group = self
+                .units
+                .entry(normalize_key(unit))
+                .or_insert_with(|| Unit {
+                    name: unit.clone(),
+                    entries: Vec::new(),
+                });
+            if group.entries.last() != Some(&entry_index) {
+                group.entries.push(entry_index);
+            }
+        }
         self.entries.push(Entry {
             member: index,
             name,
@@ -82,6 +102,10 @@ impl Snapshot {
         self.by_channel
             .get(channel_id)
             .map(|&entry| self.member(entry))
+    }
+
+    pub(super) fn unit(&self, key: &str) -> Option<&Unit> {
+        self.units.get(key)
     }
 
     pub(super) fn exact_names(&self, key: &str) -> &[usize] {

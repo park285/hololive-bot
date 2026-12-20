@@ -125,9 +125,9 @@ pub trait RoomChatLookup: Send + Sync {
     fn open_chat(&self, room_id: &str) -> impl Future<Output = bool> + Send;
 }
 
-impl<L: RoomLister> RoomChatLookup for Catalog<L> {
+impl<L: RoomLister> RoomChatLookup for Arc<Catalog<L>> {
     fn open_chat(&self, room_id: &str) -> impl Future<Output = bool> + Send {
-        Self::open_chat(self, room_id)
+        Catalog::open_chat(self, room_id)
     }
 }
 

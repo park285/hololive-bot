@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_valkey::{Error as ValkeyError, Valkey};
@@ -15,9 +16,9 @@ pub trait ReadyCache: Send + Sync {
     fn ping(&self) -> impl Future<Output = Result<(), ValkeyError>> + Send;
 }
 
-impl ReadyCache for Valkey {
+impl ReadyCache for Arc<Valkey> {
     fn ping(&self) -> impl Future<Output = Result<(), ValkeyError>> + Send {
-        Self::ping(self)
+        Valkey::ping(self)
     }
 }
 
@@ -25,9 +26,9 @@ pub trait IrisReady: Send + Sync {
     fn ping(&self) -> impl Future<Output = Result<(), IrisError>> + Send;
 }
 
-impl IrisReady for Client {
+impl IrisReady for Arc<Client> {
     fn ping(&self) -> impl Future<Output = Result<(), IrisError>> + Send {
-        Self::ping(self)
+        Client::ping(self)
     }
 }
 

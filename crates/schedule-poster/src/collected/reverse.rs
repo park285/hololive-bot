@@ -1,5 +1,6 @@
+use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use hololive_api_shared::scheduleposter::{
     Korean, Participants, PublishedSchedule, Row, RowStatus, WEEKLY_POST_MIN, Week, apply_changes,
@@ -32,7 +33,7 @@ struct PosterContext<'a> {
     target_channel: &'a str,
     week: Week,
     roster: &'a Roster,
-    others: &'a [(String, PublishedSchedule)],
+    by_owner: HashMap<&'a str, Vec<&'a PublishedSchedule>>,
 }
 
 pub(super) fn collect_reverse_collabs(
@@ -41,11 +42,15 @@ pub(super) fn collect_reverse_collabs(
     roster: &Roster,
     others: &[(String, PublishedSchedule)],
 ) -> Vec<ReverseCollab> {
+    let mut by_owner: HashMap<&str, Vec<&PublishedSchedule>> = HashMap::new();
+    for (channel, schedule) in others {
+        by_owner.entry(channel).or_default().push(schedule);
+    }
     let ctx = PosterContext {
         target_channel,
         week,
         roster,
-        others,
+        by_owner,
     };
     let mut found = Vec::new();
     for (owner_channel, schedule) in others {
@@ -66,14 +71,13 @@ fn shifted_span(schedule: &PublishedSchedule) -> (Date, Date) {
 }
 
 fn is_superseded_day(
-    others: &[(String, PublishedSchedule)],
-    owner_channel: &str,
+    others: &[&PublishedSchedule],
     current: &PublishedSchedule,
     day: Date,
 ) -> bool {
     let current_order = poster_order(current);
-    others.iter().any(|(channel, candidate)| {
-        if channel != owner_channel || poster_order(candidate) <= current_order {
+    others.iter().any(|candidate| {
+        if poster_order(candidate) <= current_order {
             return false;
         }
         let (start, end) = shifted_span(candidate);
@@ -99,17 +103,31 @@ fn append_poster_collabs(
     schedule: &PublishedSchedule,
     found: &mut Vec<ReverseCollab>,
 ) {
-    let changes: Vec<_> = schedule
+    let same_owner = ctx
+        .by_owner
+        .get(owner.channel_id.as_str())
+        .map_or(&[][..], Vec::as_slice);
+    let changes = if schedule
         .changes
         .iter()
-        .filter(|change| change.post_id < WEEKLY_POST_MIN)
-        .cloned()
-        .collect();
+        .all(|change| change.post_id < WEEKLY_POST_MIN)
+    {
+        Cow::Borrowed(schedule.changes.as_slice())
+    } else {
+        Cow::Owned(
+            schedule
+                .changes
+                .iter()
+                .filter(|change| change.post_id < WEEKLY_POST_MIN)
+                .cloned()
+                .collect(),
+        )
+    };
     let updated_at = schedule.updated_at_with(&changes);
     for slot in apply_changes(&schedule.rows, &changes) {
         if slot.added_post_id != 0
             || !is_visible_poster_day(schedule, &slot.row)
-            || is_superseded_day(ctx.others, &owner.channel_id, schedule, slot.row.day)
+            || is_superseded_day(same_owner, schedule, slot.row.day)
         {
             continue;
         }

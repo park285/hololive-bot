@@ -1,6 +1,6 @@
 use hololive_db::postgres;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -149,20 +149,25 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
     }
 }
 
-async fn update_each<'a, E: fmt::Display, F: Future<Output = Result<(), E>>>(
+async fn update_each<'a, E: fmt::Display, F: Future<Output = Result<u64, E>>>(
     targets: &'a [String],
     photos: &HashMap<String, String>,
     mut update: impl FnMut(&'a str, String) -> F,
 ) -> (Vec<String>, usize) {
     let mut updated = Vec::with_capacity(targets.len());
+    let mut seen = HashSet::with_capacity(targets.len());
     let mut failed = 0;
     for channel_id in targets {
+        if !seen.insert(channel_id.as_str()) {
+            continue;
+        }
         let Some(photo) = photos.get(channel_id) else {
             tracing::debug!(channel_id, "No photo found for channel");
             continue;
         };
         match update(channel_id, upgrade_resolution(photo)).await {
-            Ok(()) => updated.push(channel_id.clone()),
+            Ok(0) => tracing::debug!(channel_id, "Photo target no longer exists"),
+            Ok(_) => updated.push(channel_id.clone()),
             Err(error) => {
                 tracing::warn!(channel_id, %error, "Failed to update photo");
                 failed += 1;

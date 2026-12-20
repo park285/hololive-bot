@@ -27,12 +27,29 @@ pub fn allowed_json(header: &str) -> bool {
     mediatype::essence(header).is_some_and(|media| media == "application/json")
 }
 
+#[cfg_attr(test, derive(Debug))]
+pub struct JsonDocument(String);
+
+impl JsonDocument {
+    pub fn parse(body: Bytes) -> Option<Self> {
+        let text = String::from_utf8(body.into()).ok()?;
+        hololive_shared::strictjson::GO_SYNTAX
+            .validate(&text)
+            .ok()?;
+        Some(Self(text))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 pub trait Fetch: Send + Sync {
-    fn fetch(&self) -> impl Future<Output = Result<Bytes, CollectError>> + Send;
+    fn fetch(&self) -> impl Future<Output = Result<JsonDocument, CollectError>> + Send;
 }
 
 impl<T: Fetch> Fetch for Arc<T> {
-    fn fetch(&self) -> impl Future<Output = Result<Bytes, CollectError>> + Send {
+    fn fetch(&self) -> impl Future<Output = Result<JsonDocument, CollectError>> + Send {
         T::fetch(self)
     }
 }
@@ -124,7 +141,7 @@ impl ProviderHttpClient {
         })
     }
 
-    pub async fn get_json(&self, request: JsonRequest<'_>) -> Result<Bytes, CollectError> {
+    pub async fn get_json(&self, request: JsonRequest<'_>) -> Result<JsonDocument, CollectError> {
         let action = request.action;
         let secrets = request.secrets;
         let outcome = tokio::time::timeout(self.request_timeout, self.exchange(&request))
@@ -133,7 +150,7 @@ impl ProviderHttpClient {
         outcome.map_err(|error| error.redacted(|text| status::redact_request_text(text, secrets)))
     }
 
-    async fn exchange(&self, request: &JsonRequest<'_>) -> Result<Bytes, CollectError> {
+    async fn exchange(&self, request: &JsonRequest<'_>) -> Result<JsonDocument, CollectError> {
         let _permit = self
             .permits
             .acquire()

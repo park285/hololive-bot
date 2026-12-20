@@ -14,18 +14,20 @@ static NAME_WITH_ORG: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn normalize_suffix(value: &str) -> String {
-    let normalized = normalize(value);
-    SUFFIXES
+    let mut normalized = normalize(value);
+    if let Some(suffix) = SUFFIXES
         .iter()
-        .find_map(|suffix| normalized.strip_suffix(suffix))
-        .map_or_else(|| normalized.clone(), str::to_owned)
+        .find(|suffix| normalized.ends_with(**suffix))
+    {
+        normalized.truncate(normalized.len() - suffix.len());
+    }
+    normalized
 }
 
 pub fn normalize_key(value: &str) -> String {
-    normalize(value)
-        .chars()
-        .filter(|ch| !KEY_IGNORED.contains(ch))
-        .collect()
+    let mut normalized = normalize(value);
+    normalized.retain(|ch| !KEY_IGNORED.contains(&ch));
+    normalized
 }
 
 pub fn parse_name_with_org(input: &str) -> (&str, Option<String>) {

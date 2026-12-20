@@ -346,7 +346,7 @@ pub(super) enum Resolution {
 }
 
 pub(super) fn resolve(method: &Method, raw_path: &str) -> Resolution {
-    let Some(path) = decode(raw_path.as_bytes()) else {
+    let Some(path) = super::percent_decode(raw_path, b'+') else {
         return Resolution::BadRequest;
     };
     if let Some(matched) = find(method, &path) {
@@ -365,30 +365,6 @@ pub(super) fn resolve(method: &Method, raw_path: &str) -> Resolution {
             }
         }
         _ => Resolution::NotFound,
-    }
-}
-
-fn decode(raw: &[u8]) -> Option<Vec<u8>> {
-    let mut decoded = Vec::with_capacity(raw.len());
-    let mut bytes = raw.iter();
-    while let Some(&byte) = bytes.next() {
-        if byte != b'%' {
-            decoded.push(byte);
-            continue;
-        }
-        let high = bytes.next().and_then(|digit| hex(*digit))?;
-        let low = bytes.next().and_then(|digit| hex(*digit))?;
-        decoded.push(high << 4 | low);
-    }
-    Some(decoded)
-}
-
-const fn hex(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        b'A'..=b'F' => Some(digit - b'A' + 10),
-        _ => None,
     }
 }
 

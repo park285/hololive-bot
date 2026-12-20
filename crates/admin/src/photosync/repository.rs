@@ -53,12 +53,11 @@ impl Repository {
         channel_id: &str,
         photo_url: &str,
         at: OffsetDateTime,
-    ) -> Result<(), Error> {
+    ) -> Result<u64, Error> {
         self.lease()
             .await?
             .execute(&UPDATE_PHOTO, &[&channel_id, &photo_url, &at])
             .await
-            .map(drop)
             .map_err(db("update photo"))
     }
 }

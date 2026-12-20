@@ -121,7 +121,7 @@ fn built_rows(
     streams: Vec<CollectedRawStream>,
     reverse: Vec<ReverseCollab>,
 ) -> Vec<Row> {
-    build_collected_entries(ctx, streams, reverse)
+    build_collected_entries(ctx, streams, &[], reverse)
         .into_iter()
         .map(|entry| entry.row)
         .collect()
@@ -648,7 +648,7 @@ fn dedup_merges_sources_caps_guests_and_prepares_translation_source_text() {
         now: datetime!(2026-12-16 09:00 UTC),
         roster: &roster,
     };
-    let entries = build_collected_entries(&ctx, sample_dedup_streams(), reverse);
+    let entries = build_collected_entries(&ctx, sample_dedup_streams(), &[], reverse);
     assert_eq!(
         summarize_entries(&entries),
         [
@@ -691,7 +691,7 @@ fn finalize_source_appends_participants_host_and_members_only_badge() {
         now: datetime!(2026-12-16 09:00 UTC),
         roster: &roster,
     };
-    let entries = build_collected_entries(&ctx, vec![guest], Vec::new());
+    let entries = build_collected_entries(&ctx, vec![guest], &[], Vec::new());
     assert_eq!(entries.len(), 1);
     assert!(!entries[0].upgraded);
     assert_eq!(
@@ -725,7 +725,7 @@ fn upgraded_members_only_stream_merges_membership_tag() {
         now: datetime!(2026-12-16 09:00 UTC),
         roster: &roster,
     };
-    let entries = build_collected_entries(&ctx, vec![guest], reverse);
+    let entries = build_collected_entries(&ctx, vec![guest], &[], reverse);
     assert_eq!(entries.len(), 1);
     assert!(entries[0].upgraded);
     assert_eq!(entries[0].row.badges, [MEMBERS_ONLY_BADGE]);
@@ -1586,7 +1586,7 @@ fn sample_plan_entries() -> Vec<PreparedEntry> {
         now: datetime!(2026-12-16 09:00 UTC),
         roster: &roster,
     };
-    build_collected_entries(&ctx, vec![shifted, added], reverse)
+    build_collected_entries(&ctx, vec![shifted, added], &[], reverse)
 }
 
 #[test]

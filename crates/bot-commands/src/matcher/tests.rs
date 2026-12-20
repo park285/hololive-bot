@@ -64,6 +64,26 @@ fn group_roster() -> Snapshot {
 type GroupCase = (&'static str, &'static str, &'static [i32]);
 
 #[test]
+fn group_index_keeps_first_spelling_and_first_active_member_per_channel() {
+    let mut graduated = in_unit(member(10, "old", "old"), "Flow-Glow");
+    graduated.is_graduated = true;
+    let mut repeated = in_unit(member(5, "ch", "first"), "Flow Glow");
+    repeated.units.push("FLOW_GLOW".into());
+    let roster = snapshot(vec![
+        in_unit(member(0, "", "invalid"), "FLOW_GLOW"),
+        graduated,
+        repeated,
+        in_unit(member(1, "ch", "duplicate"), "flowglow"),
+        member(2, "by-name", "Flow-Glow"),
+    ]);
+    let found = group::find(&roster, "flowglow").expect("unit");
+    assert_eq!(found.name, "Flow-Glow");
+    assert_eq!(found.channel_ids(), ["by-name", "ch"]);
+    assert_eq!(found.members[1].id, 5);
+    assert!(group::find(&roster, "missing").is_none());
+}
+
+#[test]
 fn find_group_resolves_units_and_aliases() {
     let snapshot = group_roster();
     let cases: [GroupCase; 12] = [

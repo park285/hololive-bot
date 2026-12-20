@@ -86,6 +86,40 @@ impl MemberLookup for Matcher {
     }
 }
 
+impl<T: MemberLookup> MemberLookup for Arc<T> {
+    fn find_member_profile(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Lookup<Member>, member::Error>> + Send {
+        self.as_ref().find_member_profile(query)
+    }
+
+    fn member_by_channel_id(
+        &self,
+        channel_id: &str,
+    ) -> impl Future<Output = Result<Option<Member>, member::Error>> + Send {
+        self.as_ref().member_by_channel_id(channel_id)
+    }
+
+    fn find_group(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Option<Group>, member::Error>> + Send {
+        self.as_ref().find_group(query)
+    }
+
+    fn member_display_names(
+        &self,
+        channel_ids: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, String>, member::Error>> + Send {
+        self.as_ref().member_display_names(channel_ids)
+    }
+
+    fn roster(&self) -> impl Future<Output = Result<Arc<Roster>, member::Error>> + Send {
+        self.as_ref().roster()
+    }
+}
+
 pub trait AlarmService: Send + Sync {
     fn subscribe(
         &self,
@@ -105,30 +139,30 @@ pub trait AlarmService: Send + Sync {
     fn clear(&self, room_id: &str) -> impl Future<Output = Result<u64, alarmhttp::Error>> + Send;
 }
 
-impl AlarmService for alarmhttp::Client {
+impl AlarmService for Arc<alarmhttp::Client> {
     fn subscribe(
         &self,
         request: &Subscribe,
     ) -> impl Future<Output = Result<bool, alarmhttp::Error>> + Send {
-        Self::subscribe(self, request)
+        alarmhttp::Client::subscribe(self, request)
     }
 
     fn unsubscribe(
         &self,
         request: &Unsubscribe,
     ) -> impl Future<Output = Result<bool, alarmhttp::Error>> + Send {
-        Self::unsubscribe(self, request)
+        alarmhttp::Client::unsubscribe(self, request)
     }
 
     fn room_view(
         &self,
         room_id: &str,
     ) -> impl Future<Output = Result<Vec<RoomSubscription>, alarmhttp::Error>> + Send {
-        Self::room_view(self, room_id)
+        alarmhttp::Client::room_view(self, room_id)
     }
 
     fn clear(&self, room_id: &str) -> impl Future<Output = Result<u64, alarmhttp::Error>> + Send {
-        Self::clear(self, room_id)
+        alarmhttp::Client::clear(self, room_id)
     }
 }
 
@@ -139,7 +173,7 @@ pub trait EventGradeRegistrar: Send + Sync {
     ) -> impl Future<Output = Result<EventGradeResponse, alarmhttp::Error>> + Send;
 }
 
-impl EventGradeRegistrar for alarmhttp::Client {
+impl EventGradeRegistrar for Arc<alarmhttp::Client> {
     fn register(
         &self,
         request: &EventGradeRequest,
@@ -231,7 +265,7 @@ pub trait StreamProvider: Send + Sync {
     ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send;
 }
 
-impl StreamProvider for hololive_holodex::Provider {
+impl StreamProvider for Arc<hololive_holodex::Provider> {
     fn upcoming_streams(
         &self,
         hours: u32,
@@ -247,7 +281,7 @@ impl StreamProvider for hololive_holodex::Provider {
         include_live: bool,
     ) -> impl Future<Output = Result<Vec<hololive_holodex::Stream>, hololive_holodex::Error>> + Send
     {
-        Self::channel_schedule(self, channel_id, hours, include_live)
+        hololive_holodex::Provider::channel_schedule(self, channel_id, hours, include_live)
     }
 }
 
@@ -353,12 +387,12 @@ pub trait LiveRoomLister: Send + Sync {
     ) -> impl Future<Output = Result<Vec<String>, alarmhttp::Error>> + Send;
 }
 
-impl LiveRoomLister for alarmhttp::Client {
+impl LiveRoomLister for Arc<alarmhttp::Client> {
     fn live_rooms(
         &self,
         channel_id: &str,
     ) -> impl Future<Output = Result<Vec<String>, alarmhttp::Error>> + Send {
-        Self::live_rooms(self, channel_id)
+        alarmhttp::Client::live_rooms(self, channel_id)
     }
 }
 

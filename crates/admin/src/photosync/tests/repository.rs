@@ -58,10 +58,21 @@ async fn photo_updates_and_stale_selection_keep_go_semantics() {
     let repository = Repository::new(fx.pool.clone());
     let at = OffsetDateTime::now_utc();
 
-    repository
-        .update_photo("UC_PHOTO_NULL", "https://example.com/photo=s1024", at)
-        .await
-        .expect("update");
+    let url = "https://example.com/photo=s1024";
+    assert_eq!(
+        repository
+            .update_photo("UC_PHOTO_NULL", url, at)
+            .await
+            .expect("update"),
+        1
+    );
+    assert_eq!(
+        repository
+            .update_photo("UC_PHOTO_REMOVED", url, at)
+            .await
+            .expect("removed"),
+        0
+    );
     let needing = repository
         .needing_sync(OffsetDateTime::now_utc() - Duration::from_hours(1))
         .await

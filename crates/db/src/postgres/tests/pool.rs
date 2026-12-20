@@ -105,6 +105,7 @@ async fn acquire_control_until_uses_the_reserved_lane_and_hands_the_deadline_to_
     .await
     .expect("open pool");
     let held = pool.acquire().await.expect("ordinary");
+    drop(pool.acquire_control().await.expect("warm control slot"));
     let started = Instant::now();
     assert!(matches!(
         pool.acquire_until(started + Duration::from_millis(300))
@@ -116,6 +117,7 @@ async fn acquire_control_until_uses_the_reserved_lane_and_hands_the_deadline_to_
         .acquire_control_until(deadline)
         .await
         .expect("reserved control slot");
+    assert_eq!(lease.deadline(), Some(deadline));
     assert!(matches!(
         pool.acquire_control_until(Instant::now() + Duration::from_millis(100))
             .await,

@@ -1,4 +1,6 @@
+use std::borrow::Cow;
 use std::cmp::Reverse;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
@@ -105,16 +107,21 @@ pub(super) struct BuildContext<'a> {
 pub(super) fn build_collected_entries(
     ctx: &BuildContext<'_>,
     raw_streams: Vec<CollectedRawStream>,
+    guests: &[CollectedRawStream],
     reverse_collabs: Vec<ReverseCollab>,
 ) -> Vec<PreparedEntry> {
-    let (cancelled, streams): (Vec<_>, Vec<_>) = merge_by_video_id(raw_streams)
-        .into_iter()
-        .filter(|stream| is_eligible_for_target(stream, ctx.target_channel, ctx.roster))
-        .partition(is_cancelled_before_live);
-    let surviving = streams
-        .into_iter()
-        .filter(|stream| !is_noise(stream, ctx.now))
-        .collect();
+    let mut cancelled = Vec::new();
+    let mut surviving = Vec::new();
+    for stream in merge_by_video_id(raw_streams, guests) {
+        if !is_eligible_for_target(&stream, ctx.target_channel, ctx.roster) {
+            continue;
+        }
+        if is_cancelled_before_live(&stream) {
+            cancelled.push(stream.into_owned());
+        } else if !is_noise(&stream, ctx.now) {
+            surviving.push(stream.into_owned());
+        }
+    }
     let entries: Vec<PreparedEntry> = suppress_blank_video_duplicates(surviving)
         .into_iter()
         .map(|stream| stream_to_entry(stream, ctx.target_channel, ctx.roster))
@@ -262,11 +269,8 @@ fn stream_priority(stream: &CollectedRawStream) -> (bool, u8, Option<OffsetDateT
     )
 }
 
-fn merge_pair(
-    mut primary: CollectedRawStream,
-    secondary: CollectedRawStream,
-) -> CollectedRawStream {
-    merge_flags(&mut primary, &secondary);
+fn merge_pair(primary: &mut CollectedRawStream, secondary: CollectedRawStream) {
+    merge_flags(primary, &secondary);
     fill_empty(&mut primary.host_channel_id, secondary.host_channel_id);
     if primary.title.trim().is_empty() {
         primary.title = secondary.title;
@@ -279,7 +283,6 @@ fn merge_pair(
     }
     primary.observed_at = primary.observed_at.max(secondary.observed_at);
     primary.scheduled_at = primary.scheduled_at.or(secondary.scheduled_at);
-    primary
 }
 
 fn fill_empty(target: &mut String, fallback: String) {
@@ -308,30 +311,40 @@ fn merge_flags(primary: &mut CollectedRawStream, secondary: &CollectedRawStream)
     }
 }
 
-fn merge_by_video_id(streams: Vec<CollectedRawStream>) -> Vec<CollectedRawStream> {
-    let mut by_id: BTreeMap<String, CollectedRawStream> = BTreeMap::new();
+fn merge_by_video_id(
+    streams: Vec<CollectedRawStream>,
+    guests: &[CollectedRawStream],
+) -> impl Iterator<Item = Cow<'_, CollectedRawStream>> {
+    let mut by_id = BTreeMap::new();
     let mut blank = Vec::new();
-    for stream in streams {
+    for stream in streams
+        .into_iter()
+        .map(Cow::Owned)
+        .chain(guests.iter().map(Cow::Borrowed))
+    {
         if stream.video_id.is_empty() {
             blank.push(stream);
             continue;
         }
-        match by_id.remove(&stream.video_id) {
-            None => {
-                by_id.insert(stream.video_id.clone(), stream);
+        let key = match &stream {
+            Cow::Borrowed(guest) => Cow::Borrowed(guest.video_id.as_str()),
+            Cow::Owned(member) => Cow::Owned(member.video_id.clone()),
+        };
+        match by_id.entry(key) {
+            Entry::Vacant(entry) => {
+                entry.insert(stream);
             }
-            Some(existing) => {
-                let merged = if stream_priority(&stream) > stream_priority(&existing) {
-                    merge_pair(stream, existing)
-                } else {
-                    merge_pair(existing, stream)
-                };
-                by_id.insert(merged.video_id.clone(), merged);
+            Entry::Occupied(mut entry) => {
+                let primary = entry.get_mut().to_mut();
+                let mut secondary = stream.into_owned();
+                if stream_priority(&secondary) > stream_priority(primary) {
+                    std::mem::swap(primary, &mut secondary);
+                }
+                merge_pair(primary, secondary);
             }
         }
     }
-    blank.extend(by_id.into_values());
-    blank
+    blank.into_iter().chain(by_id.into_values())
 }
 
 fn resolve_channel<'a>(roster: &'a Roster, name: &str) -> Option<&'a str> {

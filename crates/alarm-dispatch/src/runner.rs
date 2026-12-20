@@ -459,8 +459,7 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
 
     async fn pre_send_failure(&self, group: &Group, cause: &Cause) -> Result<(), Error> {
         let plan = self.plan(group, cause);
-        let routed = self.state.route_failures(&plan.routed()).await;
-        self.finalize(&plan, routed, Routing::PreSend).await
+        self.finalize(&plan, Routing::PreSend).await
     }
 
     async fn post_send_failure(
@@ -494,8 +493,7 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
         if quarantine_terminal && plan.terminal() {
             return self.post_send_quarantine(group, &cause.stored()).await;
         }
-        let routed = self.state.route_sending_failures(&plan.routed()).await;
-        self.finalize(&plan, routed, Routing::Sending).await
+        self.finalize(&plan, Routing::Sending).await
     }
 
     async fn post_send_quarantine(&self, group: &Group, error: &StoredError) -> Result<(), Error> {
@@ -538,13 +536,20 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
         plan
     }
 
-    async fn finalize(
+    async fn route(
         &self,
-        plan: &Plan,
-        routed: Result<Vec<String>, ledger::Error>,
+        failures: &[Failure],
         routing: Routing,
-    ) -> Result<(), Error> {
-        let routed = self.counted(&plan.routed(), routed);
+    ) -> Result<Vec<String>, ledger::Error> {
+        let routed = match routing {
+            Routing::PreSend => self.state.route_failures(failures).await,
+            Routing::Sending => self.state.route_sending_failures(failures).await,
+        };
+        self.counted(failures, routed)
+    }
+
+    async fn finalize(&self, plan: &Plan, routing: Routing) -> Result<(), Error> {
+        let routed = self.route(&plan.routed(), routing).await;
         let error = match routed {
             Ok(keys) => return self.release(keys).await.map_err(Error::Release),
             Err(error) => error,
@@ -560,12 +565,7 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
     }
 
     async fn fallback(&self, plan: &Plan, routing: Routing, source: ledger::Error) -> Error {
-        let requeued = plan.requeued();
-        let routed = match routing {
-            Routing::PreSend => self.state.route_failures(&requeued).await,
-            Routing::Sending => self.state.route_sending_failures(&requeued).await,
-        };
-        match self.counted(&requeued, routed) {
+        match self.route(&plan.requeued(), routing).await {
             Ok(_) => Error::Route {
                 source,
                 unreleased: None,

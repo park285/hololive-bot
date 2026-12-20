@@ -2,6 +2,8 @@
 
 동기화 커밋: a7b277970 (직전 동기화: 공식 봇 방 알림 카드 변경). `transmit`가 발송 future를 `Box::pin`으로 힙에 둘 뿐, 선점·발송 진입·정산 SQL과 그 순서는 바뀌지 않았다.
 
+실패를 저장할 때 전달한 행 목록을 그대로 지표 집계에 사용합니다. 선점 상태와 발송 상태에 따른 저장 경로와 실패 시 대체 재대기열, 일부만 반영된 경우의 집계·해제 조건은 동일합니다. 메모리 복사와 지표 수치는 모델 밖입니다.
+
 epoch 4 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유일성, 상태 제약을 보존한다. `ClaimDue`의 최종 UPDATE는 단위 잠금(`FOR UPDATE OF u SKIP LOCKED`)과 멤버 행 잠금(`FOR UPDATE OF d`) 아래 대상 단위의 모든 멤버가 `pending`·`retry`이고(전원 준비) 단위 내 최소 한 멤버가 DB 시각 기준 due일 때만 단위 내 전원을 `leased`로 갱신한다. 이로써 다중 소비자 사이의 오래된 스냅샷 경합(H1)과 함께 다중 멤버 단위의 부분 분할 선점 및 전원이 미래 시각으로 재예약된 단위의 조기 선점을 모두 막는다. 기본 설정(`AlarmDispatchClaim.cfg`)과 다중 멤버 대칭 설정(`AlarmDispatchClaimUnitAtomicity.cfg`, `Members = {m1, m2}`, `SYMMETRY Sym`)은 `UnitAtomic`을 포함한 일곱 속성을 모두 검사하며, 상태 수는 아래 실행 결과에 적는다.
 
 **H1 (해소됨).** 한 소비자가 `ClaimDue`의 조회 스냅샷을 얻고 잠시 멈춘 사이 다른 소비자가 같은 delivery를 선점하고 성공 정산할 수 있다. 재검사 전에는 앞의 소비자가 재개하면서 `sent_at`이 있는 행을 다시 `leased`로 바꾸고 발송 진입까지 할 수 있었다. 배포 구성은 활성 `alarm_dispatch` worker를 하나만 허용하므로 운영에서는 도달하지 않았다. 다만 SQL 자체는 단일 소비자를 강제하지 않는다. 지금은 아래 두 Rust 통합 시험이 일회용 PostgreSQL에서 이 경합을 재현한다. `claim_due.sql`의 `HAVING` 재검사를 `HAVING true`로 바꾼 음성 대조에서는 두 시험 모두 실패했다.

@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::num::NonZeroU32;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
@@ -76,6 +76,7 @@ fn default_policy() -> ReplyPolicy {
     ReplyPolicy::new(NonZeroU32::new(3).expect("nz"), Duration::from_hours(1)).expect("policy")
 }
 
+type TestState = Arc<DurableState<FakeBot, FakeIris>>;
 type BotResultQueue = Mutex<Option<Result<(), ProcessError>>>;
 type SendResultQueue = Mutex<VecDeque<Result<ReplyAcceptedResponse, IrisError>>>;
 type StatusResultQueue = Mutex<VecDeque<Result<ReplyStatusSnapshot, IrisError>>>;
@@ -117,9 +118,15 @@ impl MessageProcessor for FakeBot {
     }
 }
 
+struct ObservedStatus {
+    request: String,
+    finish: tokio::sync::oneshot::Sender<()>,
+}
+
 struct FakeIris {
     send_results: SendResultQueue,
     status_results: StatusResultQueue,
+    observe_status: Option<tokio::sync::mpsc::UnboundedSender<ObservedStatus>>,
 }
 
 impl FakeIris {
@@ -130,6 +137,7 @@ impl FakeIris {
         Self {
             send_results: Mutex::new(VecDeque::from(sends)),
             status_results: Mutex::new(VecDeque::from(statuses)),
+            observe_status: None,
         }
     }
 }
@@ -188,17 +196,27 @@ impl ReplyClient for FakeIris {
 }
 
 impl ReplyDeliveryClient for FakeIris {
-    fn get_reply_status(
-        &self,
-        _request_id: &str,
-    ) -> impl Future<Output = Result<ReplyStatusSnapshot, IrisError>> {
-        std::future::ready(
-            self.status_results
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pop_front()
-                .expect("status result"),
-        )
+    async fn get_reply_status(&self, request_id: &str) -> Result<ReplyStatusSnapshot, IrisError> {
+        if let Some(observe) = &self.observe_status {
+            let (finish, resume) = tokio::sync::oneshot::channel();
+            observe
+                .send(ObservedStatus {
+                    request: request_id.to_owned(),
+                    finish,
+                })
+                .expect("observer");
+            let _ = resume.await;
+            return Ok(status_snapshot(
+                request_id,
+                ReplyState::HandoffCompleted,
+                None,
+            ));
+        }
+        self.status_results
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .expect("status result")
     }
 }
 
@@ -234,7 +252,7 @@ fn build_state(
     config: DurableConfig,
     bot: Arc<FakeBot>,
     iris: Arc<FakeIris>,
-) -> Arc<DurableState<FakeBot, FakeIris>> {
+) -> TestState {
     let outbox = ReplyOutboxRepository::new(store.clone(), default_policy());
     let repos = DurableRepos::new(store, outbox);
     DurableState::new(DurableStateInit {
@@ -616,6 +634,135 @@ fn sample_text_reply_json() -> String {
     .expect("json")
 }
 
+async fn stage_handoff(state: &TestState, stop: &CancellationToken, i: usize) {
+    let entry = ReplyOutboxEntry {
+        message_id: message_identity(&format!("m-{i}")),
+        phase: "reply".to_owned(),
+        ordinal: 0,
+        room_id: (100 + i).to_string(),
+        payload: sample_text_reply_json(),
+        client_request_id: format!("req_out_{i:04}"),
+    };
+    state.repos.outbox.insert(&entry).await.expect("insert");
+    assert!(process_next_outbox(state, stop, &state.wakeups.outbox).await);
+}
+
+fn observed_handoffs(
+    store: &Store,
+    count: usize,
+    config: DurableConfig,
+) -> (
+    TestState,
+    tokio::sync::mpsc::UnboundedReceiver<ObservedStatus>,
+) {
+    let (observe, seen) = tokio::sync::mpsc::unbounded_channel();
+    let sends = (0..count)
+        .map(|i| Ok(accepted_reply(&format!("iris-{i}"))))
+        .collect();
+    let mut iris = FakeIris::new(sends, vec![]);
+    iris.observe_status = Some(observe);
+    (
+        build_state(store, config, Arc::new(FakeBot::succeed()), Arc::new(iris)),
+        seen,
+    )
+}
+
+#[tokio::test]
+async fn a_slow_status_does_not_hold_the_next_handoff_batch_past_the_write_deadline() {
+    let (_dir, store) = open_store().await;
+    let budget = Duration::from_secs(1);
+    let (state, mut seen) = observed_handoffs(
+        &store,
+        33,
+        DurableConfig {
+            settlement_timeout: budget,
+            ..test_durable_config()
+        },
+    );
+    let stop = CancellationToken::new();
+    for i in 0..33 {
+        stage_handoff(&state, &stop, i).await;
+    }
+    tokio::time::sleep(Duration::from_millis(270)).await;
+    let run = reconcile_batch(&state, &stop);
+    tokio::pin!(run);
+    let observe_all = async {
+        let mut batch = std::collections::HashMap::new();
+        for _ in 0..32 {
+            let status = seen.recv().await.expect("status request");
+            assert!(batch.insert(status.request, status.finish).is_none());
+        }
+        tokio::time::sleep(budget + Duration::from_millis(50)).await;
+        batch
+            .remove("iris-1")
+            .expect("first released check")
+            .send(())
+            .expect("release");
+        let last = seen.recv().await.expect("refill");
+        assert_eq!(last.request, "iris-32");
+        (batch, last)
+    };
+    let _held = tokio::select! {
+        held = observe_all => held,
+        _ = &mut run => panic!("the slow query must still be running"),
+        () = tokio::time::sleep(Duration::from_secs(4)) => panic!("refill waited for the slow query"),
+    };
+    stop.cancel();
+    assert!(run.await);
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn a_finished_check_does_not_block_new_rooms_while_another_check_is_live() {
+    let (_dir, store) = open_store().await;
+    let elapsed = Arc::new(AtomicU64::new(0));
+    let clock = Arc::clone(&elapsed);
+    let start = time::OffsetDateTime::now_utc();
+    let store =
+        store.with_clock(move || start + Duration::from_millis(clock.load(Ordering::SeqCst)));
+    let (state, mut seen) = observed_handoffs(&store, 3, test_durable_config());
+    let producer = build_state(
+        &store,
+        test_durable_config(),
+        Arc::clone(&state.bot),
+        Arc::clone(&state.iris),
+    );
+    let stop = CancellationToken::new();
+    stage_handoff(&producer, &stop, 0).await;
+    elapsed.store(300, Ordering::SeqCst);
+    let run = reconcile_batch(&state, &stop);
+    tokio::pin!(run);
+    let overlap = async {
+        let first = seen.recv().await.expect("first");
+        assert_eq!(first.request, "iris-0");
+        elapsed.store(10_000, Ordering::SeqCst);
+        stage_handoff(&producer, &stop, 1).await;
+        elapsed.store(10_300, Ordering::SeqCst);
+        state.wakeups.handoff.notify_one();
+        let second = seen.recv().await.expect("second");
+        assert_eq!(second.request, "iris-1");
+        elapsed.store(16_000, Ordering::SeqCst);
+        stage_handoff(&producer, &stop, 2).await;
+        elapsed.store(16_300, Ordering::SeqCst);
+        first.finish.send(()).expect("complete first");
+        let third = seen.recv().await.expect("automatic refill");
+        assert_eq!(third.request, "iris-2");
+        assert_eq!(
+            outbox_row(&store, "message:m-0").await.0,
+            "handoff_completed"
+        );
+        (second, third)
+    };
+    let _held = tokio::select! {
+        held = overlap => held,
+        _ = &mut run => panic!("the second check must still be running"),
+        () = tokio::time::sleep(Duration::from_secs(4)) => panic!("completed claim blocked the third room"),
+    };
+    stop.cancel();
+    assert!(run.await);
+    store.close().await.expect("close");
+}
+
 #[tokio::test]
 async fn durable_outbox_and_handoff_cover_dispatch_decisions_and_maintenance() {
     let (_dir, store) = open_store().await;
@@ -809,7 +956,7 @@ async fn outbox_row(store: &Store, message_id: &'static str) -> (String, bool) {
     .expect("outbox row")
 }
 
-fn official_state(store: &Store, mock: &Arc<MockSender>) -> Arc<DurableState<FakeBot, FakeIris>> {
+fn official_state(store: &Store, mock: &Arc<MockSender>) -> TestState {
     let outbox = ReplyOutboxRepository::new(store.clone(), default_policy());
     DurableState::new(DurableStateInit {
         config: test_durable_config(),

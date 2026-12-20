@@ -10,9 +10,7 @@ use std::time::Duration;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
 use http::HeaderMap;
 
-use super::{
-    BaseUrl, JsonRequest, ProviderHttpClient, TransportConfig, allowed_json, response, status,
-};
+use super::{BaseUrl, JsonRequest, ProviderHttpClient, TransportConfig, allowed_json, status};
 use crate::collecterr::{CollectError, RetryHintKind};
 
 const SECRET: &str = "secret-key";
@@ -175,7 +173,10 @@ fn redact_request_text_and_single_json_document_enforce_boundaries() {
     );
 
     for valid in [b"{}".as_slice(), b" [1, 2] \n", b"null", b"\"ok\""] {
-        assert!(response::single_json_document(valid), "{valid:?}");
+        assert!(
+            super::JsonDocument::parse(bytes::Bytes::copy_from_slice(valid)).is_some(),
+            "{valid:?}"
+        );
     }
     for invalid in [
         b"".as_slice(),
@@ -184,8 +185,12 @@ fn redact_request_text_and_single_json_document_enforce_boundaries() {
         b"[1] trailing",
         b"{",
         b"\xff",
+        br#"[{"nested":{"tag":0,"\u0074ag":1}}]"#,
     ] {
-        assert!(!response::single_json_document(invalid), "{invalid:?}");
+        assert!(
+            super::JsonDocument::parse(bytes::Bytes::copy_from_slice(invalid)).is_none(),
+            "{invalid:?}"
+        );
     }
 }
 
@@ -215,7 +220,10 @@ fn client(config: &TransportConfig) -> ProviderHttpClient {
     ProviderHttpClient::new(config).expect("client")
 }
 
-async fn fetch(client: &ProviderHttpClient, base: &str) -> Result<bytes::Bytes, CollectError> {
+async fn fetch(
+    client: &ProviderHttpClient,
+    base: &str,
+) -> Result<super::JsonDocument, CollectError> {
     let url = reqwest::Url::parse(&format!("{base}/live?key={SECRET}")).expect("url");
     let request = JsonRequest {
         action: "request holodex live",
@@ -289,8 +297,8 @@ async fn error_bodies_are_drained_for_connection_reuse() {
     assert_eq!(error.to_string().len(), 2048);
     assert!(error.to_string().starts_with("holodex status 404: xxx"));
     assert_eq!(
-        fetch(&client, &server.base).await.expect("json").as_ref(),
-        b"{}"
+        fetch(&client, &server.base).await.expect("json").as_str(),
+        "{}"
     );
     assert_eq!(server.connections.load(Ordering::SeqCst), 1);
 }
@@ -334,7 +342,14 @@ async fn success_bodies_respect_limits_and_shape() {
     ])
     .await;
     let client = client(&config());
-    assert_eq!(fetch(&client, &server.base).await.expect("exact").len(), 64);
+    assert_eq!(
+        fetch(&client, &server.base)
+            .await
+            .expect("exact")
+            .as_str()
+            .len(),
+        64
+    );
     let too_large = fetch(&client, &server.base).await.expect_err("65 bytes");
     assert_eq!(too_large.code(), CollectionErrorCode::ResponseTooLarge);
     for message in [

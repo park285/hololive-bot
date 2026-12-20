@@ -7,7 +7,7 @@ use http::{HeaderMap, Response, StatusCode};
 use http_body_util::BodyExt;
 use hyper::body::Body;
 
-use super::{allowed_json, status, transport_error};
+use super::{JsonDocument, allowed_json, status, transport_error};
 use crate::collecterr::{BoxError, CollectError, MAX_DETAIL_BYTES};
 
 const MAX_DRAIN_BYTES: usize = 64 << 10;
@@ -113,7 +113,7 @@ pub(super) async fn read_json<B>(
     response: Response<B>,
     provider: Provider,
     max_body: u64,
-) -> Result<Bytes, CollectError>
+) -> Result<JsonDocument, CollectError>
 where
     B: Body,
     B::Error: Into<BoxError>,
@@ -141,16 +141,6 @@ where
             return Err(body_error(&format!("read {}", provider.as_str()), error));
         }
     };
-    if !single_json_document(&data) {
-        return Err(protocol(provider, "response is not a single JSON document"));
-    }
-    Ok(data)
-}
-
-pub(super) fn single_json_document(data: &[u8]) -> bool {
-    std::str::from_utf8(data).is_ok_and(|text| {
-        hololive_shared::strictjson::GO_SYNTAX
-            .validate(text)
-            .is_ok()
-    })
+    JsonDocument::parse(data)
+        .ok_or_else(|| protocol(provider, "response is not a single JSON document"))
 }

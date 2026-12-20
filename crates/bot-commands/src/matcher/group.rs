@@ -71,35 +71,29 @@ pub(super) fn target(query: &str) -> Option<String> {
 }
 
 #[derive(Default)]
-struct Collected {
-    seen: HashSet<String>,
+struct Collected<'a> {
+    seen: HashSet<&'a str>,
     members: Vec<Member>,
 }
 
-impl Collected {
-    fn add(&mut self, member: &Member) {
-        if !member.is_graduated && self.seen.insert(member.channel_id.clone()) {
+impl<'a> Collected<'a> {
+    fn add(&mut self, member: &'a Member) {
+        if !member.is_graduated && self.seen.insert(member.channel_id.as_str()) {
             self.members.push(super::snapshot::candidate(member));
         }
     }
 }
 
 pub(super) fn find(snapshot: &Snapshot, target: &str) -> Option<Group> {
+    let unit = snapshot.unit(target)?;
     let mut collected = Collected::default();
-    let mut name: Option<&str> = None;
-    for index in 0..snapshot.entries.len() {
-        let member = snapshot.member(index);
-        if let Some(unit) = member
-            .units
-            .iter()
-            .find(|unit| normalize_key(unit) == target)
-        {
-            name.get_or_insert(unit);
-            collected.add(member);
-        }
+    for &entry in &unit.entries {
+        collected.add(snapshot.member(entry));
     }
-    let name = name.filter(|_| !collected.members.is_empty())?.to_owned();
-    let unit_term = normalize_suffix(&name);
+    if collected.members.is_empty() {
+        return None;
+    }
+    let unit_term = normalize_suffix(&unit.name);
     for &entry in snapshot
         .exact_names(&unit_term)
         .iter()
@@ -109,5 +103,8 @@ pub(super) fn find(snapshot: &Snapshot, target: &str) -> Option<Group> {
     }
     let mut members = collected.members;
     members.sort_by_key(|member| member.id);
-    Some(Group { name, members })
+    Some(Group {
+        name: unit.name.clone(),
+        members,
+    })
 }

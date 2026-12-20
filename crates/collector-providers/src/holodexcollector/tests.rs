@@ -335,7 +335,8 @@ fn schedule_guests_stop_at_the_contract_limit() {
         r#"[{{"id":"big","title":"Event","status":"upcoming","start_scheduled":"2026-08-14T05:00:00Z","channel":{{"id":"UC1"}},"mentions":[{}]}}]"#,
         mentions.join(",")
     );
-    let rows = parse_live_rows(body.as_bytes()).expect("rows");
+    let document = super::JsonDocument::parse(body.into()).expect("document");
+    let rows = parse_live_rows(&document).expect("rows");
     let guests: Vec<String> = (0..40).map(|index| format!("UC_G{index:02}")).collect();
     let allowed: BTreeSet<&str> = guests.iter().map(String::as_str).chain(["UC1"]).collect();
     let snapshot = schedule_payload(&rows, &allowed);
@@ -343,4 +344,23 @@ fn schedule_guests_stop_at_the_contract_limit() {
         snapshot.items[0].collabo_talent_names,
         guests[..MAX_SCHEDULE_COLLABO_TALENT_NAMES]
     );
+}
+
+#[test]
+fn a_document_rejects_duplicate_keys_before_ignoring_unusable_rows() {
+    let bytes = bytes::Bytes::from_static(
+        br#"[{"id":"a","status":"live","channel_id":"UC1"},{"id":"ignored","i\u0064":"also"}]"#,
+    );
+    assert!(super::JsonDocument::parse(bytes).is_none());
+}
+
+#[test]
+fn mixed_live_rows_still_skip_invalid_shapes_and_default_nulls() {
+    let bytes = bytes::Bytes::from_static(
+        br#"[[],{"id":"a","status":"live","channel_id":"UC1","title":null,"channel":null}]"#,
+    );
+    let document = super::JsonDocument::parse(bytes).expect("valid syntax");
+    let parsed = parse_live_rows(&document).expect("one valid row");
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].channel_id, "UC1");
 }

@@ -73,6 +73,7 @@ struct SyncContext<'a> {
     now: OffsetDateTime,
     roster: &'a Roster,
     named: &'a [&'a Member],
+    guests: &'a [CollectedRawStream],
     memo: Option<String>,
 }
 
@@ -119,7 +120,7 @@ impl Shared {
             return Failure::join(errors).map_or(Ok(()), Err);
         }
         let channel_ids: Vec<&str> = active.iter().map(|item| item.channel_id).collect();
-        let batch = self
+        let mut batch = self
             .store
             .collected_streams_for_channels(&channel_ids, window)
             .await
@@ -130,15 +131,14 @@ impl Shared {
             now,
             roster: &roster,
             named: &named,
+            guests: &batch.guest_streams,
             memo: None,
         };
         for item in active {
-            let mut raw = batch
+            let raw = batch
                 .member_streams
-                .get(item.channel_id)
-                .cloned()
+                .remove(item.channel_id)
                 .unwrap_or_default();
-            raw.extend(batch.guest_streams.iter().cloned());
             match self.sync_collected_channel(&mut ctx, &item, raw).await {
                 Ok(ControlFlow::Continue(())) => {}
                 Ok(ControlFlow::Break(())) => break,
@@ -242,7 +242,8 @@ impl Shared {
             now: ctx.now,
             roster: ctx.roster,
         };
-        let entries = dedup::build_collected_entries(&build, raw_streams, reverse_collabs);
+        let entries =
+            dedup::build_collected_entries(&build, raw_streams, ctx.guests, reverse_collabs);
         if entries.is_empty() {
             self.expire_confirmed_collected(&item.state, item.channel_id)
                 .await?;

@@ -109,27 +109,5 @@ impl Query {
 }
 
 fn unescape(text: &str) -> Option<String> {
-    let mut decoded = Vec::with_capacity(text.len());
-    let mut bytes = text.bytes();
-    while let Some(byte) = bytes.next() {
-        match byte {
-            b'+' => decoded.push(b' '),
-            b'%' => {
-                let high = bytes.next().and_then(hex)?;
-                let low = bytes.next().and_then(hex)?;
-                decoded.push(high << 4 | low);
-            }
-            other => decoded.push(other),
-        }
-    }
-    String::from_utf8(decoded).ok()
-}
-
-const fn hex(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        b'A'..=b'F' => Some(digit - b'A' + 10),
-        _ => None,
-    }
+    String::from_utf8(super::percent_decode(text, b' ')?).ok()
 }

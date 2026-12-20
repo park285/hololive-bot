@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use hololive_collector_core::collecterr::CollectError;
 use hololive_collector_core::collection::SCHEDULE_SUBJECT;
+use hololive_collector_core::providerhttp::JsonDocument;
 use hololive_model::contracts::sourceobservation::{
     ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, FailureClass,
     GlobalChannelCoverageV1, LiveFiltersV1, LiveSessionV1, LiveSnapshotV1,
@@ -9,7 +10,6 @@ use hololive_model::contracts::sourceobservation::{
     ScheduleSnapshotV1, normalize_https_url,
 };
 use hololive_shared::rfc3339::Timestamp;
-use hololive_shared::strictjson;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -72,12 +72,12 @@ fn drift(message: &str) -> CollectError {
     )
 }
 
-pub fn parse_live_rows(body: &[u8]) -> Result<Vec<LiveRow>, CollectError> {
-    let trimmed = body.trim_ascii();
-    if trimmed.first() != Some(&b'[') {
+pub fn parse_live_rows(body: &JsonDocument) -> Result<Vec<LiveRow>, CollectError> {
+    let trimmed = body.as_str().trim_ascii();
+    if !trimmed.starts_with('[') {
         return Err(drift("holodex live response is not a JSON array"));
     }
-    let raw: Vec<&RawValue> = serde_json::from_slice(trimmed)
+    let raw: Vec<&RawValue> = serde_json::from_str(trimmed)
         .map_err(|error| drift(&format!("decode holodex live: {error}")))?;
     let mut seen = BTreeSet::new();
     let mut valid = 0_usize;
@@ -95,7 +95,7 @@ pub fn parse_live_rows(body: &[u8]) -> Result<Vec<LiveRow>, CollectError> {
 }
 
 fn parse_row(raw: &RawValue) -> Option<LiveRow> {
-    let wire: RowWire = strictjson::decode(raw.get().as_bytes()).ok()?;
+    let wire: RowWire = crate::decode_object(raw.get()).ok()?;
     let id = wire.id.trim().to_owned();
     let status = live_status(&wire.status)?;
     let channel = wire.channel;

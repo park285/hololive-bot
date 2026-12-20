@@ -166,7 +166,7 @@ async fn a_cancelled_service_stops_before_the_initial_sync() {
 
 #[tokio::test]
 async fn update_failures_are_counted_once_and_not_retried() {
-    let targets = ["channel-1".to_owned(), "channel-2".to_owned()];
+    let targets = ["channel-1", "channel-2", "channel-1"].map(str::to_owned);
     let photos = HashMap::from([(
         "channel-1".to_owned(),
         "https://example.com/photo.jpg".to_owned(),
@@ -190,6 +190,24 @@ async fn update_failures_are_counted_once_and_not_retried() {
             "https://example.com/photo.jpg".to_owned()
         )]
     );
+}
+
+#[tokio::test]
+async fn multiple_members_trigger_one_write_and_missing_rows_do_not_invalidate() {
+    let targets = ["shared", "gone", "shared"].map(str::to_owned);
+    let photos = HashMap::from([
+        ("shared".into(), "one".into()),
+        ("gone".into(), "two".into()),
+    ]);
+    let mut writes = Vec::new();
+    let (updated, failed) = update_each(&targets, &photos, |id, _| {
+        writes.push(id);
+        std::future::ready(Ok::<_, &str>(if id == "gone" { 0 } else { 2 }))
+    })
+    .await;
+    assert_eq!(writes, ["shared", "gone"]);
+    assert_eq!(updated, ["shared"]);
+    assert_eq!(failed, 0);
 }
 
 #[test]

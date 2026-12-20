@@ -148,9 +148,30 @@ fn rows_hosted_elsewhere_are_skipped_without_counting_as_dropped() {
         {"datetime":"bad","url":"https://www.youtube.com/watch?v=a2","title":"T","name":"Host"},
         {"datetime":"2026/08/14 23:00:00","url":"https://youtu.be/a3","title":"T","name":"Host"}
     ]}]}"#;
-    let parsed = parse_schedule_snapshot(body).expect("snapshot");
+    let document = super::JsonDocument::parse(bytes::Bytes::from_static(body)).expect("document");
+    let parsed = parse_schedule_snapshot(&document).expect("snapshot");
     assert_eq!(
         (parsed.snapshot.items.len(), parsed.rows, parsed.dropped),
         (1, 5, 2)
+    );
+}
+
+#[test]
+fn borrowed_official_rows_keep_object_shape_and_null_defaults() {
+    let body = br#"{"dateGroupList":[{"videoList":[
+        [],
+        {"datetime":"2026/08/14 22:00:00","url":"https://www.youtube.com/watch?v=ok","title":"T","isLive":null,"name":"Host","collaboTalents":null}
+    ]}]}"#;
+    let document =
+        super::JsonDocument::parse(bytes::Bytes::from_static(body)).expect("valid syntax");
+    let parsed = parse_schedule_snapshot(&document).expect("one valid row");
+    assert!(!parsed.snapshot.items[0].is_live);
+    assert_eq!(
+        parsed.snapshot.items[0].collabo_talent_names,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        (parsed.snapshot.items.len(), parsed.rows, parsed.dropped),
+        (1, 2, 1)
     );
 }

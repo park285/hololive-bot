@@ -6,7 +6,6 @@ mod mapper;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-use bytes::Bytes;
 use hololive_model::contracts::sourceobservation::{
     Completeness, Continuity, Envelope, ObservationKind as Kind, Provider,
 };
@@ -22,7 +21,7 @@ use hololive_collector_core::collection::{
     CollectResult, EnvelopeSpec, JobKind, JobRunner, RunInput, SCHEDULE_SUBJECT, envelope,
 };
 use hololive_collector_core::providerhttp::{
-    BaseUrl, Fetch, JsonRequest, ProviderHttpClient, configuration,
+    BaseUrl, Fetch, JsonDocument, JsonRequest, ProviderHttpClient, configuration,
 };
 use mapper::{LiveRow, live_payload, parse_live_rows, photo_payload, schedule_payload};
 
@@ -88,7 +87,7 @@ impl HolodexClient {
 }
 
 impl Fetch for HolodexClient {
-    async fn fetch(&self) -> Result<Bytes, CollectError> {
+    async fn fetch(&self) -> Result<JsonDocument, CollectError> {
         let secrets = [self.api_key.expose()];
         self.http.get_json(self.request(&secrets)?).await
     }

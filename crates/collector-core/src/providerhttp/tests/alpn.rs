@@ -71,5 +71,5 @@ async fn provider_requests_negotiate_http1_against_a_server_preferring_h2() {
     let fetched = fetch(&client, &base).await;
     let negotiated = negotiated.join().expect("server thread");
     assert_eq!(negotiated.as_deref(), Some(&b"http/1.1"[..]));
-    assert_eq!(fetched.expect("fetch").as_ref(), b"{}");
+    assert_eq!(fetched.expect("fetch").as_str(), "{}");
 }

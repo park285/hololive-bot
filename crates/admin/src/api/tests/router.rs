@@ -147,3 +147,21 @@ async fn query_values_that_decode_to_invalid_utf8_are_rejected() {
     assert_eq!(code, 400, "{body}");
     harness.stop().await;
 }
+
+#[test]
+fn path_and_query_decoding_differ_only_on_literal_plus_before_utf8_conversion() {
+    use super::super::percent_decode;
+
+    assert_eq!(
+        percent_decode("a+%2b%2F%FF", b'+'),
+        Some(b"a++/\xff".to_vec())
+    );
+    assert_eq!(
+        percent_decode("a+%2b%2F%FF", b' '),
+        Some(b"a +/\xff".to_vec())
+    );
+    for malformed in ["%", "%x", "%2", "%XZ", "ok+%f!"] {
+        assert!(percent_decode(malformed, b'+').is_none());
+        assert!(percent_decode(malformed, b' ').is_none());
+    }
+}
