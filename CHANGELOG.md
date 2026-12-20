@@ -6,6 +6,10 @@
 
 ## 미출시
 
+## r1.2.90 - 2026-12-20
+
+- `worker-profile-pair.py`의 `hololive-api templates check` 사전 검사 컨테이너에 비공개 쓰기 가능 `/tmp` tmpfs(`--tmpfs /tmp:rw,size=64m,mode=1777,noexec,nosuid,nodev`)를 연결해 실행 중인 `hololive-api`가 WAL 모드로 열어 둔 `templates.db`를 읽기 전용 마운트에서 검사할 때 `Read-only file system`으로 실패하던 문제를 고쳤습니다.
+
 ## r1.2.89 - 2026-12-20
 
 - 메시지 템플릿 저장소를 PostgreSQL에서 SQLite(`templates.db`)와 읽기 전용 워커 스냅샷(`templates.snapshot.json`) 구조로 전환하고, `hololive-api templates` 관리 명령·읽기 전용 배포 전 검사·라이브 WAL 무결성 사본 조회를 추가했습니다.
@@ -23,7 +27,3 @@
 - 공용 크레이트 `hololive-shared`에서 계약과 YouTube 값 타입을 `hololive/hololive-model`로, DB 연결·마이그레이션을 `hololive/hololive-db`로, Iris 발송·카카오 방·멤버·템플릿 저장소를 `hololive/hololive-store`로, Holodex client를 `hololive/hololive-holodex`로, Valkey client를 `hololive/hololive-valkey`로, 지표 노출·HTTP 서버·준비 상태 검사를 `hololive/hololive-http`로 분리했습니다. YouTube plane은 `hololive-youtube-canonical`·`hololive-youtube-reconcile`·`hololive-youtube-observation`·`hololive-youtube-projection`으로, 렌더링은 `hololive-render-calendar`·`hololive-render-schedule`로, collector는 `hololive-collector-core`·`hololive-collector-youtubejs`·`hololive-collector-providers`·`hololive-collector-lease`로, 알람 워커는 `hololive-alarm-core`·`hololive-alarm-dispatch`·`hololive-alarm-checker`·`hololive-alarm-sources`로 더 나눴습니다. 실행 동작, 바이너리와 이미지 구성은 같습니다. 렌더링 벤치마크는 `cargo bench -p hololive-render-calendar`와 `cargo bench -p hololive-render-schedule`로 실행합니다.
 - 달력·일정표 사진 변환 오류(`PhotoError`)를 크기 0, 해상도 한도 초과, 바이트 길이 불일치로 나눴습니다. 전에는 한도를 넘는 사진도 길이 불일치로 보고해 `photo has 1638400 bytes, want 1638400`처럼 두 값이 같은 오류가 나올 수 있었습니다. 렌더링 결과와 캐시 키는 그대로입니다.
 - 릴리스 전 PostgreSQL 실행 계획 점검(`scripts/runtime/pg-hotpath-explain-snapshot.sh`)이 옮겨진 알람 발송·YouTube outbox 점유 SQL을 찾지 못해 입력 확인 단계에서 항상 종료 코드 2로 끝나던 문제를 고쳤습니다. YouTube outbox 경로는 이번 분리 전부터 맞지 않았습니다. `--print-sql`이 모든 입력과 조각을 해석하는지 스크립트 시험으로 확인합니다.
-
-## r1.2.87 - 2026-12-18
-
-- Holodex가 일시적으로 응답하지 않을 때 멤버 사진 갱신을 7일 뒤로 미루던 문제를 고쳤습니다. 기존 사진을 유지하면서 1분부터 최대 15분 간격으로 다시 시도합니다. 요청이 몰리지 않도록 각 대기에 최대 30초를 더합니다. 갱신이 끝나면 원래의 주간 일정으로 돌아갑니다.
