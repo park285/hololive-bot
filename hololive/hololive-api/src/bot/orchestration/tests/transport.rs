@@ -12,7 +12,7 @@ use hololive_bot_commands::handlers::{
 use hololive_bot_commands::messaging::ErrorKey;
 use hololive_dbtest::TestDatabase;
 use hololive_store::messagestrings::MessageStrings;
-use hololive_store::template::{Format, Renderer};
+use hololive_store::template::Format;
 use iris_client::{
     AUTH_EPOCH_MISMATCH_CODE, Error as IrisError, FileOptions, HttpError,
     ImageOptions as IrisImageOptions, MediaContentType, REPLY_REISSUE_MAX_GENERATIONS,
@@ -491,7 +491,12 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
 async fn send_error_rejects_empty_error_text_without_recording_outbox() {
     let db = TestDatabase::new().await;
     let pool = db.open_role_pool("hololive_runtime").await;
-    let formatter = Formatter::new("!", Renderer::new(pool), MessageStrings::default(), true);
+    let formatter = Formatter::new(
+        "!",
+        hololive_dbtest::messages::renderer(&pool).await,
+        MessageStrings::default(),
+        true,
+    );
     let outbox = Arc::new(MemoryOutbox::default());
     let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
     let sink = RequestReplySink::new(&transport, "message:m1", None, Format::Plain);

@@ -2,39 +2,39 @@
 members = [
     "hololive/hololive-process",
     "hololive/hololive-shared",
-    "hololive/hololive-model",
-    "hololive/hololive-db",
-    "hololive/hololive-store",
-    "hololive/hololive-holodex",
-    "hololive/hololive-valkey",
-    "hololive/hololive-http",
+    "crates/model",
+    "crates/db",
+    "crates/store",
+    "crates/holodex",
+    "crates/valkey",
+    "crates/http",
     "hololive/hololive-dbtest",
     "hololive/hololive-api",
-    "hololive/hololive-api-shared",
-    "hololive/hololive-admin",
-    "hololive/hololive-schedule-poster",
-    "hololive/hololive-bot-commands",
-    "hololive/hololive-bot-durability",
-    "hololive/hololive-youtube",
-    "hololive/hololive-youtube-canonical",
-    "hololive/hololive-youtube-reconcile",
-    "hololive/hololive-youtube-observation",
-    "hololive/hololive-youtube-projection",
+    "crates/api-shared",
+    "crates/admin",
+    "crates/schedule-poster",
+    "crates/bot-commands",
+    "crates/bot-durability",
+    "crates/youtube",
+    "crates/youtube-canonical",
+    "crates/youtube-reconcile",
+    "crates/youtube-observation",
+    "crates/youtube-projection",
     "hololive/hololive-collector",
-    "hololive/hololive-collector-core",
-    "hololive/hololive-collector-youtubejs",
-    "hololive/hololive-collector-providers",
-    "hololive/hololive-collector-lease",
+    "crates/collector-core",
+    "crates/collector-youtube-js",
+    "crates/collector-providers",
+    "crates/collector-lease",
     "hololive/hololive-po-broker",
     "hololive/hololive-alarm-worker",
-    "hololive/hololive-alarm-core",
-    "hololive/hololive-alarm-dispatch",
-    "hololive/hololive-alarm-checker",
-    "hololive/hololive-alarm-sources",
-    "hololive/hololive-alarm-youtube",
+    "crates/alarm-core",
+    "crates/alarm-dispatch",
+    "crates/alarm-checker",
+    "crates/alarm-sources",
+    "crates/alarm-youtube",
     "hololive/hololive-render",
-    "hololive/hololive-render-schedule",
-    "hololive/hololive-render-calendar",
+    "crates/render-schedule",
+    "crates/render-calendar",
     "hololive/hololive-scripttest",
 ]
 resolver = "3"
@@ -43,46 +43,48 @@ resolver = "3"
 cache = { package = "iris-shared-cache", version = "0.1.1" }
 envutil = { package = "iris-shared-envutil", version = "0.2.1" }
 workercontract = { package = "iris-shared-workercontract", version = "0.2.2" }
-iris-h3 = { package = "iris-shared-h3", version = "0.3.3" }
-iris-client = { package = "iris-client-rs", version = "0.3.5" }
-healthprobe = { package = "iris-shared-healthprobe", version = "0.3.3" }
+iris-h3 = { package = "iris-shared-h3", version = "0.3.4" }
+iris-client = { package = "iris-client-rs", version = "0.3.6" }
+healthprobe = { package = "iris-shared-healthprobe", version = "0.3.4" }
 httputil = { package = "iris-shared-httputil", version = "0.2.2" }
 jsonv = { package = "iris-shared-jsonv", version = "0.2.1" }
 kakaoformat = { package = "iris-shared-kakaoformat", version = "0.2.1" }
 logging = { package = "iris-shared-logging", version = "0.2.3" }
 sqlitedb = { package = "iris-shared-sqlitedb", version = "0.3.2" }
+templates = { package = "iris-shared-templates", version = "0.1.0", features = ["minijinja"] }
+templates-sqlite = { package = "iris-shared-templates-sqlite", version = "0.1.0", features = ["minijinja"] }
 ryu = "1.0.23"
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
-hololive-model = { path = "hololive/hololive-model" }
-hololive-db = { path = "hololive/hololive-db" }
-hololive-store = { path = "hololive/hololive-store" }
-hololive-holodex = { path = "hololive/hololive-holodex" }
-hololive-valkey = { path = "hololive/hololive-valkey" }
-hololive-http = { path = "hololive/hololive-http" }
+hololive-model = { path = "crates/model" }
+hololive-db = { path = "crates/db" }
+hololive-store = { path = "crates/store" }
+hololive-holodex = { path = "crates/holodex" }
+hololive-valkey = { path = "crates/valkey" }
+hololive-http = { path = "crates/http" }
 hololive-dbtest = { path = "hololive/hololive-dbtest" }
 hololive-render = { path = "hololive/hololive-render" }
-hololive-render-schedule = { path = "hololive/hololive-render-schedule" }
-hololive-render-calendar = { path = "hololive/hololive-render-calendar" }
-hololive-youtube = { path = "hololive/hololive-youtube" }
-hololive-youtube-canonical = { path = "hololive/hololive-youtube-canonical" }
-hololive-youtube-reconcile = { path = "hololive/hololive-youtube-reconcile" }
-hololive-youtube-observation = { path = "hololive/hololive-youtube-observation" }
-hololive-youtube-projection = { path = "hololive/hololive-youtube-projection" }
-hololive-api-shared = { path = "hololive/hololive-api-shared" }
-hololive-admin = { path = "hololive/hololive-admin" }
-hololive-schedule-poster = { path = "hololive/hololive-schedule-poster" }
-hololive-alarm-youtube = { path = "hololive/hololive-alarm-youtube" }
-hololive-bot-commands = { path = "hololive/hololive-bot-commands" }
-hololive-bot-durability = { path = "hololive/hololive-bot-durability" }
-hololive-collector-core = { path = "hololive/hololive-collector-core" }
-hololive-collector-youtubejs = { path = "hololive/hololive-collector-youtubejs" }
-hololive-collector-providers = { path = "hololive/hololive-collector-providers" }
-hololive-collector-lease = { path = "hololive/hololive-collector-lease" }
-hololive-alarm-core = { path = "hololive/hololive-alarm-core" }
-hololive-alarm-dispatch = { path = "hololive/hololive-alarm-dispatch" }
-hololive-alarm-checker = { path = "hololive/hololive-alarm-checker" }
-hololive-alarm-sources = { path = "hololive/hololive-alarm-sources" }
+hololive-render-schedule = { path = "crates/render-schedule" }
+hololive-render-calendar = { path = "crates/render-calendar" }
+hololive-youtube = { path = "crates/youtube" }
+hololive-youtube-canonical = { path = "crates/youtube-canonical" }
+hololive-youtube-reconcile = { path = "crates/youtube-reconcile" }
+hololive-youtube-observation = { path = "crates/youtube-observation" }
+hololive-youtube-projection = { path = "crates/youtube-projection" }
+hololive-api-shared = { path = "crates/api-shared" }
+hololive-admin = { path = "crates/admin" }
+hololive-schedule-poster = { path = "crates/schedule-poster" }
+hololive-alarm-youtube = { path = "crates/alarm-youtube" }
+hololive-bot-commands = { path = "crates/bot-commands" }
+hololive-bot-durability = { path = "crates/bot-durability" }
+hololive-collector-core = { path = "crates/collector-core" }
+hololive-collector-youtubejs = { path = "crates/collector-youtube-js" }
+hololive-collector-providers = { path = "crates/collector-providers" }
+hololive-collector-lease = { path = "crates/collector-lease" }
+hololive-alarm-core = { path = "crates/alarm-core" }
+hololive-alarm-dispatch = { path = "crates/alarm-dispatch" }
+hololive-alarm-checker = { path = "crates/alarm-checker" }
+hololive-alarm-sources = { path = "crates/alarm-sources" }
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 bytes = "1.12.2"

@@ -10,6 +10,8 @@ use hololive_store::template::{
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use templates::{Entry, Key, Scope};
+use templates_sqlite::{Operation, SnapshotPublisher, TemplateReader};
 
 const ALARM_WORKER: &str = "hololive_alarm_worker";
 const RUNTIME: &str = "hololive_runtime";
@@ -70,14 +72,14 @@ struct Vector {
 
 fn seeds() -> Vec<Seed> {
     serde_json::from_str(include_str!(
-        "../../../hololive-store/src/template/fixtures/seeds.json"
+        "../../../../crates/store/src/template/fixtures/seeds.json"
     ))
     .expect("seed fixture")
 }
 
 fn vectors() -> Vec<Vector> {
     serde_json::from_str(include_str!(
-        "../../../hololive-store/src/template/fixtures/vectors.json"
+        "../../../../crates/store/src/template/fixtures/vectors.json"
     ))
     .expect("vector fixture")
 }
@@ -132,7 +134,7 @@ async fn reader(db: &TestDatabase, role: &str) -> Renderer {
     } else {
         db.open_role_pool(role).await
     };
-    Renderer::new(pool)
+    hololive_dbtest::messages::renderer(&pool).await
 }
 
 fn lookup(name: &str) -> MemberLookup {
@@ -255,6 +257,17 @@ fn vector_batch() -> (Vec<Request>, Vec<Expected>) {
 }
 
 #[tokio::test]
+async fn sqlite_preserves_every_literal_and_its_namespace() {
+    let db = TestDatabase::new().await;
+    let pool = db.open_session_pool(RUNTIME).await;
+    let source = hololive_store::messagestrings::MessageStrings::load(&pool)
+        .await
+        .unwrap();
+    let imported = hololive_dbtest::messages::renderer(&pool).await;
+    assert_eq!(imported.strings().unwrap(), source);
+}
+
+#[tokio::test]
 async fn every_reading_role_renders_the_go_outputs_from_the_migrated_rows() {
     let db = TestDatabase::new().await;
     let (requests, outputs) = vector_batch();
@@ -302,57 +315,142 @@ async fn channel_rows_override_the_default_for_their_channel_and_format_only() {
     }
 }
 
+fn operation(base: i64, id: &str) -> Operation {
+    Operation {
+        expected_generation: base,
+        id: id.into(),
+        actor: "fixture".into(),
+        reason: "template cutover".into(),
+    }
+}
+
+async fn publish_channel_override(store: &templates_sqlite::SqliteStore) {
+    let mut next = store.snapshot().bundle().clone();
+    next.id = "updated".into();
+    let channel = Scope::Channel(CHANNEL.into());
+    next.entries.retain(|entry| entry.scope != channel);
+    next.entries.push(Entry {
+        key: Key::new(TemplateKey::CmdMemberNotFound.as_str(), "ko", "plain"),
+        scope: channel,
+        body: "둘 {{ member_name|displayline|mdsafe }}".into(),
+    });
+    let op = operation(1, "edit");
+    let receipt = store.publish(op.clone(), next.clone()).await.unwrap();
+    assert_eq!(store.publish(op, next).await.unwrap(), receipt);
+}
+
 #[tokio::test]
-async fn edits_and_deletions_are_seen_by_a_warm_renderer() {
+async fn sqlite_publications_survive_restart_and_never_mix_with_postgres() {
     let db = TestDatabase::new().await;
-    let renderer = reader(&db, ALARM_WORKER).await;
-    let default = renderer
-        .render(&not_found(CHANNEL, Format::Plain))
-        .await
-        .expect("default");
+    let pool = db.open_session_pool(RUNTIME).await;
     write(db.pool(), &INSERT, Some(CHANNEL), "첫 {{ member_name }}").await;
-    assert_eq!(
-        renderer
-            .render(&not_found(CHANNEL, Format::Plain))
-            .await
-            .expect("insert"),
-        "첫 페코라"
-    );
-    write(db.pool(), &UPDATE, Some(CHANNEL), "둘 {{ member_name }}").await;
-    assert_eq!(
-        renderer
-            .render(&not_found(CHANNEL, Format::Plain))
-            .await
-            .expect("update"),
-        "둘 페코라"
-    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("private/templates.db");
+    let shared = dir.path().join("published");
+    let store = hololive_dbtest::messages::install(&pool, &path).await;
+    let publisher = SnapshotPublisher::open(&shared).await.unwrap();
+    store.attach_publisher(publisher).await.unwrap();
+    let worker = TemplateReader::open(&shared, hololive_store::template::contract().unwrap())
+        .await
+        .unwrap();
+    let original = Renderer::new(worker.snapshot());
+    let request = not_found(CHANNEL, Format::Plain);
+    let before = original.render(&request).await.unwrap();
+    assert_eq!(before, "첫 페코라");
+    write(
+        db.pool(),
+        &UPDATE,
+        Some(CHANNEL),
+        "이관 이후 {{ member_name }}",
+    )
+    .await;
+    delete(db.pool(), None).await;
+    publish_channel_override(&store).await;
+    assert_eq!(worker.refresh().await.unwrap(), 2);
+    assert_eq!(original.render(&request).await.unwrap(), before);
+    let updated = Renderer::new(worker.snapshot());
+    assert_eq!(updated.render(&request).await.unwrap(), "둘 페코라");
+    store.close().await.unwrap();
+    let reopened = Renderer::open_owner(&path, &shared).await.unwrap();
+    assert_eq!(reopened.snapshot().generation, 2);
+    let mut stale = reopened.bundle_at(1).await.unwrap();
+    stale.id = "stale".into();
+    assert!(matches!(
+        reopened.publish(operation(1, "stale"), stale).await,
+        Err(templates_sqlite::Error::Conflict {
+            expected: 1,
+            actual: 2
+        })
+    ));
+    reopened.rollback(operation(2, "undo"), 1).await.unwrap();
+    assert_eq!(worker.refresh().await.unwrap(), 3);
+    let rolled_back = Renderer::reader(&shared).await.unwrap();
+    assert_eq!(rolled_back.render(&request).await.unwrap(), before);
+    assert_eq!(updated.render(&request).await.unwrap(), "둘 페코라");
+    assert_eq!(reopened.history(None, 10).await.unwrap().len(), 3);
+    reopened.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn import_rejects_invalid_overrides_and_missing_defaults() {
+    let db = TestDatabase::new().await;
+    write(db.pool(), &INSERT, Some(CHANNEL), "{% if member_name %}").await;
+    let contract = hololive_store::template::contract().unwrap();
+    let load = async || hololive_store::template::import(db.pool()).await.unwrap();
+    assert!(contract.validate(load().await).is_err());
     delete(db.pool(), Some(CHANNEL)).await;
-    assert_eq!(
-        renderer
-            .render(&not_found(CHANNEL, Format::Plain))
-            .await
-            .expect("delete"),
-        default
+    delete(db.pool(), None).await;
+    assert!(matches!(
+        contract.validate(load().await),
+        Err(templates::Error::Template {
+            problem: templates::Problem::MissingBase,
+            ..
+        })
+    ));
+}
+
+async fn remove_rich_template(pool: &Pool) {
+    let remove = Statement::asset(
+        "DELETE FROM notification_templates WHERE template_key = $1 AND format_variant = 'richtext'",
     );
+    pool.acquire()
+        .await
+        .unwrap()
+        .execute(&remove, &[&TemplateKey::CmdMemberNotLive.as_str()])
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn missing_and_invalid_templates_fail_per_request() {
     let db = TestDatabase::new().await;
-    write(db.pool(), &INSERT, Some(CHANNEL), "{% if member_name %}").await;
-    delete(db.pool(), None).await;
-    let renderer = reader(&db, ALARM_WORKER).await;
+    write(
+        db.pool(),
+        &INSERT,
+        Some(CHANNEL),
+        "{% if member_name == '페코라' %}{{ 1 / 0 }}{% endif %}",
+    )
+    .await;
+    remove_rich_template(db.pool()).await;
+    let renderer = hololive_dbtest::messages::incomplete(db.pool()).await;
+    let missing = Request::new(
+        TemplateKey::CmdMemberNotLive,
+        "",
+        Format::RichText,
+        &lookup("페코라"),
+    )
+    .unwrap();
     let outcomes = renderer
         .render_batch(&[
             not_found(CHANNEL, Format::Plain),
-            not_found("", Format::Plain),
+            missing.clone(),
             not_found("", Format::RichText),
         ])
         .await
         .expect("batch");
     assert!(matches!(
         &outcomes[0],
-        Err(Error::Invalid {
+        Err(Error::Render {
             key: TemplateKey::CmdMemberNotFound,
             ..
         })
@@ -360,7 +458,7 @@ async fn missing_and_invalid_templates_fail_per_request() {
     assert!(matches!(
         &outcomes[1],
         Err(Error::NotFound {
-            key: TemplateKey::CmdMemberNotFound
+            key: TemplateKey::CmdMemberNotLive
         })
     ));
     assert!(
@@ -368,8 +466,12 @@ async fn missing_and_invalid_templates_fail_per_request() {
             .as_ref()
             .is_ok_and(|text| text.contains("페코라"))
     );
-    let single = renderer.render(&not_found("", Format::Plain)).await;
+    let single = renderer.render(&missing).await;
     assert!(matches!(single, Err(Error::NotFound { .. })));
+}
+
+#[test]
+fn context_mismatch_is_rejected_before_rendering() {
     let mismatch = Request::new(
         TemplateKey::CmdMemberNoUpcoming,
         "",

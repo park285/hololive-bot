@@ -4,6 +4,8 @@
 
 동기화 커밋: 카카오톡 공식 봇 알림 발송 변경 (직전 동기화 1f037dbed). 재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다.
 
+상태 확인 작업은 최대 32개를 실행합니다. 모두 찬 경우 절반이 끝나거나 첫 확인 간격이 지난 뒤 비어 있는 수만큼 다시 선점합니다. 실행 중인 조회의 다음 확인 시각 중 가장 이른 시각보다 앞선 행만 추가로 선점합니다. 조회가 끝나면 해당 시각을 제외하고, 가장 이른 시각이 달라지면 남은 자리를 다시 채웁니다. 한 행의 임시 점유가 만료된 경우에도 새 작업자가 인수하면 이전 작업자의 정산은 기존 시각·요청 ID·버전 검사로 거절됩니다. 추가 선점마다 DB 쓰기 기한을 새로 계산합니다. Rust 시험에서는 시계 이동, 첫 쓰기 기한이 지난 뒤 33번째 요청의 진행, 알림 없이 한 자리가 빈 경우, 이전 확인이 끝나고 다른 확인이 남은 동안 새로운 방의 처리, 연속 알림과 완료의 순서를 확인합니다. 처리량과 스케줄링은 모델 밖입니다.
+
 직전 공식 봇 발송 변경 `16e7f2b69`를 임시 비교 기준으로 삼았습니다. 이번 작업의 커밋 전 소스와 모델은 `seal.sha256`에서 확인할 수 있습니다.
 
 ## 실행
@@ -41,7 +43,7 @@ done
 
 ## 코드와 모델의 대응
 
-`D`는 `hololive/hololive-bot-durability/src/durability`, `RT`는 `hololive/hololive-api/src/bot/runtime/durable`이다. SQL은 `D/queries/`에 있다. 쓰기는 모두 `Store::write`의 `BEGIN IMMEDIATE` 트랜잭션 하나이며, 시각은 writer를 기다린 뒤 그 트랜잭션 안에서 읽는다.
+`D`는 `crates/bot-durability/src/durability`, `RT`는 `hololive/hololive-api/src/bot/runtime/durable`이다. SQL은 `D/queries/`에 있다. 쓰기는 모두 `Store::write`의 `BEGIN IMMEDIATE` 트랜잭션 하나이며, 시각은 writer를 기다린 뒤 그 트랜잭션 안에서 읽는다.
 
 `claim_step`은 후보가 없는 경우와 `ClaimSafetyReview`를 구분합니다. 수동 검토로 정확히 한 행을 바꾸면 워커는 발송 횟수를 늘리지 않고 다음 트랜잭션을 시작합니다. 갱신이 거부되면 트랜잭션을 취소하고 오류를 반환합니다. 공회전 대기 시간은 모델에서 다루지 않으며 두 경우의 처리 결과는 Rust 테스트로 확인합니다.
 

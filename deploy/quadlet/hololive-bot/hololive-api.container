@@ -36,6 +36,7 @@ AddHost=vnic-kapu-iris-seoul-fk:100.100.1.5
 AddHost=vnic-kapu-iris-seoul-fk.tail742dd8.ts.net:100.100.1.5
 Volume=/opt/hololive-bot/compose/current/data:/app/data:idmap
 Volume=/opt/hololive-bot/compose/bot-durable:/app/bot-durable:idmap
+Volume=/opt/hololive-bot/compose/template-snapshots:/app/template-snapshots:idmap
 Volume=${LIVE_LOGS_PATH}:/app/logs:idmap
 # IRIS_BASE_URL_FILE은 소유자가 root이거나 실행 uid여야 한다. idmap이 없으면 root 소유 파일이 overflow uid(65534)로 보여 기동하지 못한다.
 Volume=/opt/hololive-bot/compose/current/runtime-config:/app/runtime-config:ro,idmap
@@ -130,6 +131,7 @@ Environment=KAKAO_ACL_ENABLED=${KAKAO_ACL_ENABLED}
 Environment=KAKAO_ACL_MODE=${KAKAO_ACL_MODE}
 Environment=NOTIFICATION_EGRESS_ROLE=producer
 Environment=NOTIFICATION_SCHEDULER_ROLE=off
+Environment=HOLOLIVE_TEMPLATE_SNAPSHOT_DIR=/app/template-snapshots
 Environment=LOG_DIR=/app/logs
 Environment=IRIS_BASE_URL_ALLOWED_HOSTS=${IRIS_BASE_URL_ALLOWED_HOSTS}
 Environment=HOLOLIVE_SHORT_LINK_ADDR=:30101

@@ -8,7 +8,7 @@
 
 ## 사용자 경로
 
-허용된 일회용 방에서 `!도움말`을 보낸다. `!도움`, `!help`, `!명령어`, `!commands`도 같다. 수신기는 bot 평면의 `POST /webhook/iris`이다. `hololive/hololive-bot-commands/src/messaging.rs`의 파서는 설정한 접두어만 받으며, 미등록 명령은 도움말과 다르다.
+허용된 일회용 방에서 `!도움말`을 보낸다. `!도움`, `!help`, `!명령어`, `!commands`도 같다. 수신기는 bot 평면의 `POST /webhook/iris`이다. `crates/bot-commands/src/messaging.rs`의 파서는 설정한 접두어만 받으며, 미등록 명령은 도움말과 다르다.
 
 ## Rust 핸들러 테스트로 구동
 

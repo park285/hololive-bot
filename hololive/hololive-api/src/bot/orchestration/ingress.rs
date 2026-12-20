@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::sync::Arc;
 
 use hololive_api_shared::acl;
 use hololive_bot_commands::command::{Command, Context as CommandContext};
@@ -13,9 +14,9 @@ pub trait RoomAccess: Send + Sync {
     fn is_room_allowed(&self, chat_id: &str) -> bool;
 }
 
-impl RoomAccess for acl::Acl {
+impl RoomAccess for Arc<acl::Acl> {
     fn is_room_allowed(&self, chat_id: &str) -> bool {
-        Self::is_room_allowed(self, chat_id)
+        acl::Acl::is_room_allowed(self, chat_id)
     }
 }
 
@@ -28,14 +29,14 @@ pub trait RoomObserver: Send + Sync {
     ) -> impl Future<Output = ()> + Send;
 }
 
-impl<L: RoomLister> RoomObserver for Catalog<L> {
+impl<L: RoomLister> RoomObserver for Arc<Catalog<L>> {
     fn observe(
         &self,
         room_id: &str,
         room_type: &str,
         room_link_id: &str,
     ) -> impl Future<Output = ()> + Send {
-        Self::observe(self, room_id, room_type, room_link_id)
+        Catalog::observe(self, room_id, room_type, room_link_id)
     }
 }
 

@@ -11,10 +11,10 @@
 |---|---|
 | `workerruntime/runtime_alarm_worker.go`, `egress/lease.go` | `hololive/hololive-alarm-worker/src/runtime/{app,runners,egress,workers}.rs` |
 | `config/ownership.go`, `hololive-shared/pkg/config/runtimepolicy/roles.go` | `hololive/hololive-shared/src/runtimepolicy.rs` |
-| `dispatchoutbox/repository_claim.go`, `claim_due.sql` | `hololive/hololive-alarm-core/src/ledger/claim.rs`, `hololive/hololive-alarm-core/src/ledger/queries/claim_due.sql` |
-| `dispatch_group.go`의 `assignSendUnits` | `hololive/hololive-alarm-core/src/ledger/queries/ensure_send_units.sql`, `hololive/hololive-alarm-dispatch/src/runner/group.rs` |
-| `alarm_dispatch_metrics.go` | `hololive/hololive-alarm-dispatch/src/runner/metrics.rs` |
-| `youtubedispatch/store`, `transition_claim_pending.sql` | `hololive/hololive-alarm-youtube/src/youtube/{engine,store}.rs`, `hololive/hololive-alarm-youtube/src/youtube/queries/transition_claim_pending.sql` |
+| `dispatchoutbox/repository_claim.go`, `claim_due.sql` | `crates/alarm-core/src/ledger/claim.rs`, `crates/alarm-core/src/ledger/queries/claim_due.sql` |
+| `dispatch_group.go`의 `assignSendUnits` | `crates/alarm-core/src/ledger/queries/ensure_send_units.sql`, `crates/alarm-dispatch/src/runner/group.rs` |
+| `alarm_dispatch_metrics.go` | `crates/alarm-dispatch/src/runner/metrics.rs` |
+| `youtubedispatch/store`, `transition_claim_pending.sql` | `crates/alarm-youtube/src/youtube/{engine,store}.rs`, `crates/alarm-youtube/src/youtube/queries/transition_claim_pending.sql` |
 | `egress/notificationdelivery`, `outbox_claim_ready.sql` | 없음. #779(2026-11-12, `0ce5030d1`)가 LLM 기능과 함께 지웠으므로 (h) 표의 이 행은 더 이상 게이트가 아닙니다. |
 
 ---

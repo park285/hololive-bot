@@ -42,10 +42,14 @@ jobs:
           mkdir "$work/base"
           git -C "$(git rev-parse --show-toplevel)" archive "$BASELINE_SHA" | tar -x -C "$work/base"
           test -f "$work/base/Cargo.toml"
-          test_file=hololive/hololive-render-schedule/tests/render_parity.rs
+          test_file=crates/render-schedule/tests/render_parity.rs
           base_package=hololive-render-schedule
-          if [[ -f "$work/base/hololive/hololive-render-schedule/Cargo.toml" ]]; then
+          if [[ -f "$work/base/crates/render-schedule/Cargo.toml" ]]; then
             install -D -m 644 "$test_file" "$work/base/$test_file"
+          elif [[ -f "$work/base/hololive/hololive-render-schedule/Cargo.toml" ]]; then
+            mkdir -p "$work/base/hololive/hololive-render-schedule/tests"
+            sed 's|\.\./\.\./render-calendar/|../../hololive-render-calendar/|g' "$test_file" \
+              > "$work/base/hololive/hololive-render-schedule/tests/render_parity.rs"
           else
             base_package=hololive-render
             test -f "$work/base/hololive/hololive-render/tests/render_parity.rs"

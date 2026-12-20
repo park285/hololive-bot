@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import tempfile
 LABEL = "io.hololive.worker-profile-pair"
 TARGET = "/run/hololive-bot/worker-profiles"
 RELEASE_TARGET = "/run/hololive-bot/worker-profile-release"
+TEMPLATE_ROOT = Path("/opt/hololive-bot/compose")
 SOURCE = "/etc/stack-secrets/hololive-bot/worker-profiles"
 PROFILES = {
     "hololive-api": "hololive-api.json",
@@ -282,7 +284,7 @@ def collector_probe_network(directory, pair, values):
     return network
 
 
-def check_pair(directory, pair, *, database_check=False):
+def check_pair(directory, pair, *, database_check=False, template_check=False):
     values = unit_values(directory / UNIT_RECORD)
     if database_check:
         collector_probe_network(directory, pair, values["Container"])
@@ -293,7 +295,8 @@ def check_pair(directory, pair, *, database_check=False):
             command.append("--property=EnvironmentFile=" + value)
         elif key == "Environment":
             command.append("--setenv=" + value)
-    command.extend((sys.executable, str(Path(__file__).resolve()), "check-database-resolved" if database_check else "check-resolved",
+    action = "check-templates-resolved" if template_check else "check-database-resolved" if database_check else "check-resolved"
+    command.extend((sys.executable, str(Path(__file__).resolve()), action,
                     pair["service"], str(directory)))
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=65)
 
@@ -364,8 +367,56 @@ def profile_security_level(unit):
     return dict(native).get("SecurityLabelLevel")
 
 
-def check_resolved_pair(directory, pair, *, database_check=False):
+def check_template_mounts(service, values):
+    worker = service == "hololive-alarm-worker"
+    targets = {
+        "/app/template-snapshots": ("template-snapshots", "ro,idmap" if worker else "idmap"),
+    }
+    paths = {"HOLOLIVE_TEMPLATE_SNAPSHOT_DIR": "/app/template-snapshots"}
+    if not worker:
+        targets["/app/bot-durable"] = ("bot-durable", "idmap")
+        paths["BOT_DURABLE_STORE_PATH"] = "/app/bot-durable/bot-durable.db"
+    volumes = {path: [] for path in targets}
+    for key, raw in values:
+        if key not in ("Volume", "Tmpfs", "Mount", "PodmanArgs"):
+            continue
+        value = expand_unit_value(raw)
+        if key == "PodmanArgs":
+            if any(arg.startswith("-v") or arg.partition("=")[0] in
+                   ("--volume", "--volumes-from", "--mount", "--tmpfs", "--rootfs") for arg in shlex.split(value)):
+                raise ValueError("unsupported template storage mount argument")
+            continue
+        if key == "Mount":
+            destinations = [field.split("=", 1)[1] for field in value.split(",")
+                            if field.startswith(("target=", "destination=", "dst="))]
+            if len(destinations) != 1:
+                raise ValueError("missing template storage mount target")
+            target = destinations[0].strip("\"'")
+        else:
+            fields = value.split(":")
+            if key == "Volume" and len(fields) < 2:
+                raise ValueError("missing template storage mount target")
+            target = fields[1] if key == "Volume" else fields[0]
+        normalized = Path(os.path.normpath("/" + target.lstrip("/")))
+        if any(normalized.is_relative_to(parent) or Path(parent).is_relative_to(normalized) for parent in targets):
+            if key != "Volume" or target not in targets:
+                raise ValueError("overlapping template storage mount")
+            volumes[target].append(value)
+    for destination, (name, options) in targets.items():
+        source = TEMPLATE_ROOT / name
+        if volumes[destination] != [f"{source}:{destination}:{options}"] or not source.is_dir() or source.is_symlink():
+            raise ValueError("unexpected template storage mount")
+    for name, path in paths.items():
+        assigned = [expand_unit_value(raw) for key, raw in values
+                    if key == "Environment" and raw.startswith(name + "=")]
+        if assigned != [name + "=" + path]:
+            raise ValueError("unexpected template storage path")
+
+
+def check_resolved_pair(directory, pair, *, database_check=False, template_check=False):
     values = unit_values(directory / UNIT_RECORD)["Container"]
+    if template_check:
+        check_template_mounts(pair["service"], values)
     environment = dict(os.environ)
     network = collector_probe_network(directory, pair, values) if database_check else "none"
     command = [CLI, "run", "--rm", "--pull=never", "--network", network, "--read-only",
@@ -418,11 +469,15 @@ def check_resolved_pair(directory, pair, *, database_check=False):
         level = profile_security_level(unit)
         if level:
             command.extend(("--security-opt", "label=level:" + expand_unit_value(level)))
+        if template_check:
+            arguments = {"hololive-api": ("templates", "check"), "hololive-alarm-worker": ("--check-templates",)}[pair["service"]]
+        else:
+            arguments = ("--check-database-endpoint" if database_check else "--check-worker-profile",)
         command.extend(("--user", user + ":" + group,
                         "--mount", "type=bind,src=" + str(directory) + ",dst=" + RELEASE_TARGET + ",readonly",
                         "--env", "STACK_WORKER_PROFILE_FILE=" + RELEASE_TARGET + "/profile.json",
                         "--unsetenv", "STACK_WORKER_PROFILE_SOURCE_FILE",
-                        pair["image"], "--check-database-endpoint" if database_check else "--check-worker-profile"))
+                        pair["image"], *arguments))
         subprocess.run(command, env=environment, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
 
 
@@ -802,10 +857,12 @@ def main():
         verify(directory, service, rest[0] if rest else None)
     elif action == "verify-dropin":
         verify_dropin(directory, service, verify(directory, service), Path(rest[0]) if rest else None)
-    elif action in ("check", "check-database"):
-        check_pair(directory, verify(directory, service), database_check=action == "check-database")
-    elif action in ("check-resolved", "check-database-resolved"):
-        check_resolved_pair(directory, verify(directory, service), database_check=action == "check-database-resolved")
+    elif action in ("check", "check-database", "check-templates"):
+        check_pair(directory, verify(directory, service), database_check=action == "check-database",
+                   template_check=action == "check-templates")
+    elif action in ("check-resolved", "check-database-resolved", "check-templates-resolved"):
+        check_resolved_pair(directory, verify(directory, service), database_check=action == "check-database-resolved",
+                            template_check=action == "check-templates-resolved")
     elif action in ("verify-live", "verify-captured"):
         verify_writer(directory, service, rest[0], captured=action == "verify-captured")
     elif action == "activate":

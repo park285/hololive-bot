@@ -8,6 +8,7 @@
 |---|---|
 | `hololive-api` | `hololive-api.md` |
 | `alarm-worker` | `alarm-worker.md` |
+| API와 워커의 메시지 | [SQLite 게시와 복구](message-templates.md) |
 | `collector` | `collector.md` |
 
 Collector runbook은 중앙 `c`·iris-seoul `b`·kapu `d`의 Podman Quadlet과 Osaka `a`의 native systemd 절차를 함께 소유합니다.

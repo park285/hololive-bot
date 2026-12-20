@@ -11,7 +11,7 @@
 | Compose service aliases | `build-all.sh`, `compose-redeploy-service.sh`, and logs tooling had separate alias maps | `build-all.sh`는 Dockerfile 목록에 있는 서비스 이름만 build target으로 받음. `scripts/deploy/lib/compose-services.sh`는 로그 대상 이름 해석만 소유 | `hololive/hololive-scripttest`의 `buildscripts`·`deployenv` 시험 |
 | Compose env source | build, redeploy, and direct compose could diverge on env resolution | `scripts/deploy/lib/compose-env.sh`가 host `compose.env` 형식 검사와 값 읽기를 소유하고 `scripts/deploy/sync-opt-current.sh`가 설치 전에 사용. Compose wrapper `scripts/deploy/compose.sh`는 #747에서 삭제 | `hololive/hololive-scripttest`의 `deployenv` 시험 |
 | Current docs root drift | `docs/current/` mixed core SSOT files with runbooks, architecture guidance, review bundle policy, and historical YouTube records | moved operational YouTube docs to `docs/current/runbooks/`, governance docs to `docs/current/architecture/` | active `rg` scan |
-| Repo-wide module tree depth | Large crate roots exposed implementation files directly | Implementations live in role-named modules owned by each crate, such as `hololive-collector-core/src/collection`, `hololive-collector-lease/src/publish`, `hololive-alarm-core/src/ledger` and `hololive-alarm-youtube/src/youtube` | targeted module tests, active `rg` scan |
+| Repo-wide module tree depth | Large crate roots exposed implementation files directly | Implementations live in role-named modules owned by each crate, such as `crates/collector-core/src/collection`, `crates/collector-lease/src/publish`, `crates/alarm-core/src/ledger` and `crates/alarm-youtube/src/youtube` | targeted module tests, active `rg` scan |
 
 ## Active Findings
 

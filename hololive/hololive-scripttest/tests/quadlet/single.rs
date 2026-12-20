@@ -49,6 +49,7 @@ const SUCCESS_ORDER: &[&str] = &[
     "pair candidate hololive-api candidate",
     "pair check hololive-api candidate",
     "pair verify-source hololive-api candidate",
+    "pair check-templates hololive-api candidate",
     "systemctl daemon-reload",
     "systemctl start hololive-db-migrate.service",
     "writer-sql hololive_runtime",
@@ -168,6 +169,50 @@ fn first_adoption_pins_the_running_image() {
             && c.installed_pair(WORKER) == PAIR_CANDIDATE,
         "first adoption did not migrate with the API image and activate the candidate"
     );
+}
+
+#[test]
+fn worker_replacement_requires_matching_private_and_public_templates() {
+    let h = Harness::new();
+    let c = DeployCase::new(&h, WORKER, true, REVISION);
+    let name = "owner_mismatch";
+    let outcome = c.run(
+        name,
+        &worker_hex(),
+        &[&helper(), WORKER, WORKER_IMAGE, API_CANDIDATE],
+    );
+    fails(name, &outcome);
+    c.assert_order(
+        name,
+        &[
+            "pair check-templates hololive-alarm-worker candidate",
+            "pair check-templates hololive-api template-owner",
+        ],
+    );
+    c.assert_no_call(
+        name,
+        r"^(pair activate |systemctl (restart|stop|mask|start hololive-db-migrate))",
+    );
+}
+
+#[test]
+fn an_invalid_publication_prevents_migration_and_restart() {
+    let h = Harness::new();
+    let c = DeployCase::new(&h, API, true, REVISION);
+    let name = "template_check_failure";
+    fails(name, &c.deploy(name));
+    c.assert_order(
+        name,
+        &[
+            "pair check hololive-api candidate",
+            "pair check-templates hololive-api candidate",
+        ],
+    );
+    c.assert_no_call(
+        name,
+        r"^(pair activate |systemctl (restart|stop|mask|start hololive-db-migrate))",
+    );
+    assert_eq!(read_line(c.state("runtime")), PAIR_BASELINE);
 }
 
 #[test]

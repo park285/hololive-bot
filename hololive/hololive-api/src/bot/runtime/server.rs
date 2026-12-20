@@ -16,7 +16,6 @@ use http::request::Parts;
 use super::streampage::StreamPages;
 use super::webhook::{self, WebhookHandler};
 use super::{imagehost, shortlink};
-use crate::bot::orchestration::Shared;
 use crate::config::BotPlaneConfig;
 
 pub struct ServerInputs {
@@ -33,7 +32,7 @@ pub struct ServerInputs {
 
 type ProdStreamPages = StreamPages<
     livequery::Repository,
-    Shared<hololive_holodex::Provider>,
+    Arc<hololive_holodex::Provider>,
     collabmembers::Reader,
     Matcher,
 >;
@@ -92,7 +91,7 @@ fn stream_pages(inputs: &ServerInputs) -> ProdStreamPages {
     let directory = Arc::new(Directory::new(inputs.pool.clone()));
     StreamPages::new(
         livequery::Repository::new(inputs.pool.clone()),
-        Shared(Arc::clone(&inputs.holodex)),
+        Arc::clone(&inputs.holodex),
         collabmembers::Reader::new(inputs.pool.clone(), Arc::clone(&directory)),
         Matcher::new(directory),
     )

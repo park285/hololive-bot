@@ -1,4 +1,5 @@
 pub mod alarmtiming;
+pub mod coordination;
 pub mod entrypoint;
 pub mod failure;
 pub mod health;

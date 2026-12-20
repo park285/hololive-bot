@@ -12,7 +12,7 @@ alarm-worker의 grouped message path는 방 유형과 무관하게 YouTube 원�
 
 - Service: `hololive-api` bot plane
 - Route owner: `hololive/hololive-api/src/bot/runtime/shortlink.rs`
-- Contract package: none; the route path and video ID rule are in `hololive/hololive-api/src/bot/runtime/shortlink.rs` and the alarm-worker origin rule is `short_link_origin` in `hololive/hololive-alarm-core/src/config/scheduler.rs`
+- Contract package: none; the route path and video ID rule are in `hololive/hololive-api/src/bot/runtime/shortlink.rs` and the alarm-worker origin rule is `short_link_origin` in `crates/alarm-core/src/config/scheduler.rs`
 
 ## Consumers
 
@@ -67,9 +67,9 @@ Provider-first 순서를 지켜 아래 단계를 앞 단계가 검증된 뒤에�
 ## Tests
 
 - Route: `hololive/hololive-api/src/bot/runtime/shortlink.rs` (`route_for`), exercised by `shortlink_redirects_blocks_scraper_and_respects_closing` in `hololive/hololive-api/src/bot/runtime/tests.rs`
-- Origin and video ID validation: `short_links_accept_only_eleven_character_video_ids` in `hololive/hololive-alarm-dispatch/src/render/tests.rs` and the `ALARM_SHORT_LINK_BASE_URL` cases in `hololive/hololive-alarm-core/src/config/tests/loading.rs`; run with `cargo test -p hololive-alarm-worker --lib -- short_links_accept_only_eleven_character_video_ids each_invalid_setting_fails_the_load_with_its_name`
+- Origin and video ID validation: `short_links_accept_only_eleven_character_video_ids` in `crates/alarm-dispatch/src/render/tests.rs` and the `ALARM_SHORT_LINK_BASE_URL` cases in `crates/alarm-core/src/config/tests/loading.rs`; run with `cargo test -p hololive-alarm-worker --lib -- short_links_accept_only_eleven_character_video_ids each_invalid_setting_fails_the_load_with_its_name`
 - Redirect and scraper rejection: `hololive/hololive-api/src/bot/runtime/tests.rs` (`shortlink_redirects_blocks_scraper_and_respects_closing`); run with `cargo test -p hololive-api --lib -- shortlink_redirects_blocks_scraper_and_respects_closing`
-- Alarm URL selection and startup validation: `kakao_bodies_match_the_go_renderer_byte_for_byte` in `hololive/hololive-alarm-dispatch/src/render/tests.rs` (cases carry `short_link_origin`) and `explicit_notification_values_are_typed` in `hololive/hololive-alarm-core/src/config/tests/loading.rs`; run with `cargo test -p hololive-alarm-worker --lib -- kakao_bodies_match_the_go_renderer_byte_for_byte explicit_notification_values_are_typed`
+- Alarm URL selection and startup validation: `kakao_bodies_match_the_go_renderer_byte_for_byte` in `crates/alarm-dispatch/src/render/tests.rs` (cases carry `short_link_origin`) and `explicit_notification_values_are_typed` in `crates/alarm-core/src/config/tests/loading.rs`; run with `cargo test -p hololive-alarm-worker --lib -- kakao_bodies_match_the_go_renderer_byte_for_byte explicit_notification_values_are_typed`
 - Deployed three-hop contract: `scripts/deploy/shortlink-smoke.sh`
 
 ## Compatibility

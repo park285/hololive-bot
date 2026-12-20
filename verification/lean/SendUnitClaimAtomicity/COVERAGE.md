@@ -4,7 +4,7 @@
 
 ## 대상과 대응
 
-대상: Rust 정본 `hololive/hololive-alarm-core/src/ledger/queries/claim_due.sql`의 단위 선점 조건식.
+대상: Rust 정본 `crates/alarm-core/src/ledger/queries/claim_due.sql`의 단위 선점 조건식.
 
 | SQL 계약 | `SendUnitClaimAtomicity.lean`의 정리 |
 | --- | --- |

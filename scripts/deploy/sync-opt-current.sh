@@ -184,8 +184,8 @@ if [[ -n "$source_base" ]]; then
     read -r old_mode new_mode old_blob new_blob status <<<"${header#:}"
     [[ "$status" == M && "$old_mode" == "$new_mode" && "$old_mode" =~ ^100(644|755)$ ]] || die "source-only requires regular-file modifications"
     case "$path" in
-      hololive/*/scripts/*|hololive/hololive-api/src/migration_runner/*|scripts/ci/postgres-capacity-policy.tsv) die "protected source path: $path" ;;
-      README.md|CHANGELOG.md|VERSION|Cargo.toml|Cargo.lock|.github/workflows/*.yml|docs/*|deploy/compose/README.md|deploy/quadlet/README.md|hololive/*|scripts/README.md|scripts/ci/*|scripts/deploy/sync-opt-current.sh) ;;
+      hololive/*/scripts/*|crates/*/scripts/*|hololive/hololive-api/src/migration_runner/*|scripts/ci/postgres-capacity-policy.tsv) die "protected source path: $path" ;;
+      README.md|CHANGELOG.md|VERSION|Cargo.toml|Cargo.lock|.github/workflows/*.yml|docs/*|deploy/compose/README.md|deploy/quadlet/README.md|hololive/*|crates/*|scripts/README.md|scripts/ci/*|scripts/deploy/sync-opt-current.sh) ;;
       *) die "unapproved source-only path: $path" ;;
     esac
     live="$OPT_CURRENT/$path"
@@ -473,6 +473,8 @@ else
   chown root:root "$OPT_ROOT" "$(dirname "$OPT_ROOT")"
   install -Z -d -m 0700 -- "$OPT_ROOT/bot-durable"
   chown 1000:1000 "$OPT_ROOT/bot-durable"
+  install -Z -d -m 0750 -- "$OPT_ROOT/template-snapshots"
+  chown 1000:1000 "$OPT_ROOT/template-snapshots"
   log "ownership normalized (exec tree root, runtime data uid 1000, bot durable store 0700)"
 fi
 

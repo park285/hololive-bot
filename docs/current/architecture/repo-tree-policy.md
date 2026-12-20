@@ -12,12 +12,12 @@ Allowed at root:
 
 - Entrypoints and readme: `README.md`, `AGENTS.md`, `LICENSE`
 - Release versioning: `VERSION` (release SSOT read by `scripts/check-release-version.sh`), `CHANGELOG.md`
-- Rust workspace: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`. The root holds no crate; every crate lives under `hololive/`
+- Rust workspace: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`. The root is a virtual workspace. Service entry points, shared infrastructure and test harnesses live under `hololive/`. Feature libraries live under `crates/`.
 - Repository config: `.gitignore`, `.python-version`, `.dockerignore`, `sgconfig.yml`, `.ast-grep/`
 - Build entry script: `build-all.sh`
 - Canonical env sample: `.env.example`
 - Reserved local-runtime placeholders: `logs/`, `runtime-config/`, `artifacts/` (see §Local Runtime Data and §Artifacts)
-- Module and content directories: `.github/`, `hololive/`, `deploy/`, `docs/`, `scripts/`, `verification/`
+- Module and content directories: `.github/`, `hololive/`, `crates/`, `deploy/`, `docs/`, `scripts/`, `verification/`
 
 Not at root — these were relocated and must not return:
 
@@ -44,39 +44,39 @@ Crate directories stay stable and are the members of the root `Cargo.toml` works
 
 - `hololive/hololive-process/`
 - `hololive/hololive-shared/`
-- `hololive/hololive-model/`
-- `hololive/hololive-db/`
-- `hololive/hololive-store/`
-- `hololive/hololive-holodex/`
-- `hololive/hololive-valkey/`
-- `hololive/hololive-http/`
+- `crates/model/`
+- `crates/db/`
+- `crates/store/`
+- `crates/holodex/`
+- `crates/valkey/`
+- `crates/http/`
 - `hololive/hololive-dbtest/`
 - `hololive/hololive-api/`
-- `hololive/hololive-api-shared/`
-- `hololive/hololive-admin/`
-- `hololive/hololive-schedule-poster/`
-- `hololive/hololive-bot-commands/`
-- `hololive/hololive-bot-durability/`
-- `hololive/hololive-youtube/`
-- `hololive/hololive-youtube-canonical/`
-- `hololive/hololive-youtube-reconcile/`
-- `hololive/hololive-youtube-observation/`
-- `hololive/hololive-youtube-projection/`
+- `crates/api-shared/`
+- `crates/admin/`
+- `crates/schedule-poster/`
+- `crates/bot-commands/`
+- `crates/bot-durability/`
+- `crates/youtube/`
+- `crates/youtube-canonical/`
+- `crates/youtube-reconcile/`
+- `crates/youtube-observation/`
+- `crates/youtube-projection/`
 - `hololive/hololive-collector/`
-- `hololive/hololive-collector-core/`
-- `hololive/hololive-collector-youtubejs/`
-- `hololive/hololive-collector-providers/`
-- `hololive/hololive-collector-lease/`
+- `crates/collector-core/`
+- `crates/collector-youtube-js/`
+- `crates/collector-providers/`
+- `crates/collector-lease/`
 - `hololive/hololive-po-broker/`
 - `hololive/hololive-alarm-worker/`
-- `hololive/hololive-alarm-core/`
-- `hololive/hololive-alarm-dispatch/`
-- `hololive/hololive-alarm-checker/`
-- `hololive/hololive-alarm-sources/`
-- `hololive/hololive-alarm-youtube/`
+- `crates/alarm-core/`
+- `crates/alarm-dispatch/`
+- `crates/alarm-checker/`
+- `crates/alarm-sources/`
+- `crates/alarm-youtube/`
 - `hololive/hololive-render/`
-- `hololive/hololive-render-schedule/`
-- `hololive/hololive-render-calendar/`
+- `crates/render-schedule/`
+- `crates/render-calendar/`
 - `hololive/hololive-scripttest/` (스크립트 동작 시험 전용, 배포하지 않음)
 
 Shared Iris crates come from the registry through `Cargo.lock`; no sibling checkout is part of the build.

@@ -159,7 +159,7 @@ run_dependency_hygiene() {
 run_fast_local_checks() {
   echo "[pre-push] stack lint rules and comment ban (ast-grep, SQL, TLA+, Lean)"
   bash scripts/ci/verify-tools.sh scan
-  if inputs_changed Cargo.toml Cargo.lock clippy.toml rustfmt.toml rust-toolchain.toml deny.toml hololive; then
+  if inputs_changed Cargo.toml Cargo.lock clippy.toml rustfmt.toml rust-toolchain.toml deny.toml hololive crates; then
     echo "[pre-push] cargo fmt --check"
     cargo fmt --all -- --check
   fi

@@ -8,7 +8,7 @@
 
 ## 사용자 경로
 
-Console → 홀로봇 → 설정 → X 스페이스 연결: `GET /api/holo/x-spaces/session`, `POST /api/holo/x-spaces/session`. API는 후보를 저장하고 `hololive/hololive-alarm-sources/src/xspaces/runner.rs`의 worker는 설정된 간격에 대상 계정을 확인한다. 사용자가 알림을 요청하는 별도 스페이스 채팅 명령은 없다.
+Console → 홀로봇 → 설정 → X 스페이스 연결: `GET /api/holo/x-spaces/session`, `POST /api/holo/x-spaces/session`. API는 후보를 저장하고 `crates/alarm-sources/src/xspaces/runner.rs`의 worker는 설정된 간격에 대상 계정을 확인한다. 사용자가 알림을 요청하는 별도 스페이스 채팅 명령은 없다.
 
 ## Rust 핸들러 테스트로 구동
 

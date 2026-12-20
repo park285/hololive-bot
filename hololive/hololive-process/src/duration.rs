@@ -6,7 +6,7 @@ const NANOS_PER_MILLI: u128 = 1_000_000;
 const NANOS_PER_SEC: u128 = 1_000_000_000;
 const NANOS_PER_MIN: u128 = 60 * NANOS_PER_SEC;
 const NANOS_PER_HOUR: u128 = 60 * NANOS_PER_MIN;
-const MAX_ABS_NEG_NANOS: u128 = (i64::MAX as u128) + 1;
+const MAX_FRACTION_DIGITS: usize = 10;
 
 pub fn format(duration: Duration) -> String {
     let nanos = duration.as_nanos();
@@ -51,33 +51,26 @@ fn push_fraction(out: &mut String, frac: u128, width: usize) {
     if frac == 0 {
         return;
     }
-    let digits = format!("{frac:0width$}");
-    out.push('.');
-    out.push_str(digits.trim_end_matches('0'));
+    let _ = write!(out, ".{frac:0width$}");
+    out.truncate(out.trim_end_matches('0').len());
 }
 
 pub fn parse(text: &str) -> Option<i64> {
     let (neg, mut rest) = strip_sign(text);
-    if matches!(rest, "0" | "+0" | "-0") || rest.is_empty() {
-        return (text == "0" || text == "+0" || text == "-0").then_some(0);
+    if rest == "0" {
+        return Some(0);
     }
-    let mut total: u128 = 0;
-    let limit = if neg {
-        MAX_ABS_NEG_NANOS
-    } else {
-        i64::MAX as u128
-    };
+    if rest.is_empty() {
+        return None;
+    }
+    let mut total = 0_u64;
     while !rest.is_empty() {
-        let (part, next) = parse_segment(rest, limit)?;
-        total = total.checked_add(part).filter(|&v| v <= limit)?;
+        let (part, next) = parse_segment(rest)?;
+        total = total.checked_add(part)?;
         rest = next;
     }
     if neg {
-        if total == MAX_ABS_NEG_NANOS {
-            Some(i64::MIN)
-        } else {
-            i64::try_from(total).ok().map(|v| -v)
-        }
+        0_i64.checked_sub_unsigned(total)
     } else {
         i64::try_from(total).ok()
     }
@@ -93,82 +86,31 @@ fn strip_sign(text: &str) -> (bool, &str) {
     }
 }
 
-struct ParsedNumber<'a> {
-    whole: u128,
-    frac: u128,
-    scale: u128,
-    rest: &'a str,
-}
-
-struct Digits<'a> {
-    value: u128,
-    rest: &'a str,
-    non_empty: bool,
-}
-
-fn parse_segment(input: &str, limit: u128) -> Option<(u128, &str)> {
-    let parsed = parse_number(input, limit)?;
-    let (unit_ns, rest) = parse_unit(parsed.rest)?;
-    let whole_ns = parsed.whole.checked_mul(unit_ns).filter(|&v| v <= limit)?;
-    let frac_ns = parsed.frac.checked_mul(unit_ns)? / parsed.scale;
-    let total = whole_ns.checked_add(frac_ns).filter(|&v| v <= limit)?;
-    Some((total, rest))
-}
-
-fn parse_number(input: &str, limit: u128) -> Option<ParsedNumber<'_>> {
-    let int_part = read_digits(input, limit)?;
-    let Some(after_dot) = int_part.rest.strip_prefix('.') else {
-        return int_part.non_empty.then_some(ParsedNumber {
-            whole: int_part.value,
-            frac: 0,
-            scale: 1,
-            rest: int_part.rest,
-        });
+fn parse_segment(input: &str) -> Option<(u64, &str)> {
+    let (whole, rest) = leading_digits(input);
+    let (fraction, rest) = rest.strip_prefix('.').map_or(("", rest), leading_digits);
+    if whole.is_empty() && fraction.is_empty() {
+        return None;
+    }
+    let (unit, rest) = parse_unit(rest)?;
+    let whole = if whole.is_empty() {
+        0
+    } else {
+        whole.parse::<u128>().ok()?
     };
-    let (frac, scale, rest, has_frac) = read_fraction(after_dot);
-    (int_part.non_empty || has_frac).then_some(ParsedNumber {
-        whole: int_part.value,
-        frac,
-        scale,
-        rest,
-    })
+    let nanos = fraction
+        .bytes()
+        .take(MAX_FRACTION_DIGITS)
+        .rev()
+        .fold(0, |carry, digit| {
+            (u128::from(digit - b'0') * unit + carry) / 10
+        });
+    let value = whole.checked_mul(unit)?.checked_add(nanos)?;
+    Some((u64::try_from(value).ok()?, rest))
 }
 
-fn read_digits(input: &str, limit: u128) -> Option<Digits<'_>> {
-    let mut value: u128 = 0;
-    let mut count = 0;
-    for byte in input.bytes() {
-        if !byte.is_ascii_digit() {
-            break;
-        }
-        value = value
-            .checked_mul(10)?
-            .checked_add(u128::from(byte - b'0'))
-            .filter(|&v| v <= limit)?;
-        count += 1;
-    }
-    Some(Digits {
-        value,
-        rest: &input[count..],
-        non_empty: count > 0,
-    })
-}
-
-fn read_fraction(input: &str) -> (u128, u128, &str, bool) {
-    let mut frac: u128 = 0;
-    let mut scale: u128 = 1;
-    let mut count = 0;
-    for byte in input.bytes() {
-        if !byte.is_ascii_digit() {
-            break;
-        }
-        if scale <= 1_000_000_000 {
-            frac = frac * 10 + u128::from(byte - b'0');
-            scale *= 10;
-        }
-        count += 1;
-    }
-    (frac, scale, &input[count..], count > 0)
+fn leading_digits(text: &str) -> (&str, &str) {
+    text.split_at(text.bytes().take_while(u8::is_ascii_digit).count())
 }
 
 fn parse_unit(input: &str) -> Option<(u128, &str)> {
@@ -182,10 +124,7 @@ fn parse_unit(input: &str) -> Option<(u128, &str)> {
         ("m", NANOS_PER_MIN),
         ("h", NANOS_PER_HOUR),
     ];
-    for (suffix, nanos) in UNITS {
-        if let Some(rest) = input.strip_prefix(suffix) {
-            return Some((nanos, rest));
-        }
-    }
-    None
+    UNITS
+        .into_iter()
+        .find_map(|(unit, nanos)| input.strip_prefix(unit).map(|rest| (nanos, rest)))
 }

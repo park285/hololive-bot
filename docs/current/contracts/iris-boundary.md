@@ -19,7 +19,7 @@ Iris / Redroid is an external KakaoTalk automation boundary used for webhook ing
 - Service: `hololive-api` bot plane
 - Service: `alarm-worker`
 - Usage: Kakao webhook ingress/reply and alarm dispatch send. Proactive alarm egress is owned by `alarm-worker`; exclusivity comes from PostgreSQL `FOR UPDATE SKIP LOCKED` row claims on the dispatch/delivery/YouTube outboxes plus the single Quadlet alarm-worker instance.
-- `IrisSettings::client` and `IrisSettings::builder` (`hololive/hololive-shared/src/settings/iris.rs`) are low-level Iris client construction helpers, not proactive notification sender ownership. The proactive sender is wired in `hololive/hololive-alarm-worker/src/runtime/egress.rs` (`Deps::sender`, built on `hololive/hololive-store/src/iris/sender.rs`), and the alarm dispatch runner (`hololive/hololive-alarm-dispatch/src/`) and the YouTube delivery dispatcher (`hololive/hololive-alarm-youtube/src/youtube/`) are alarm-worker crates. 소유 규칙상 proactive egress는 `hololive-alarm-dispatch`·`hololive-alarm-youtube`만 수행합니다. 이 dispatcher는 `hololive-api`·`hololive-collector`의 `Cargo.toml`이 `hololive-alarm-dispatch`·`hololive-alarm-youtube`에 의존하지 않아 다른 crate가 import할 수 없으며, helper 사용을 따로 검사하는 CI gate는 없습니다.
+- `IrisSettings::client` and `IrisSettings::builder` (`hololive/hololive-shared/src/settings/iris.rs`) are low-level Iris client construction helpers, not proactive notification sender ownership. The proactive sender is wired in `hololive/hololive-alarm-worker/src/runtime/egress.rs` (`Deps::sender`, built on `crates/store/src/iris/sender.rs`), and the alarm dispatch runner (`crates/alarm-dispatch/src/`) and the YouTube delivery dispatcher (`crates/alarm-youtube/src/youtube/`) are alarm-worker crates. 소유 규칙상 proactive egress는 `hololive-alarm-dispatch`·`hololive-alarm-youtube`만 수행합니다. 이 dispatcher는 `hololive-api`·`hololive-collector`의 `Cargo.toml`이 `hololive-alarm-dispatch`·`hololive-alarm-youtube`에 의존하지 않아 다른 crate가 import할 수 없으며, helper 사용을 따로 검사하는 CI gate는 없습니다.
 
 ## Transport
 
@@ -83,7 +83,7 @@ SDK `Client`가 `send_rich_text`를 제공하고, `hololive-api`의 소비자 �
 
 - Bot webhook route and router tests: `hololive/hololive-api/src/bot/runtime/tests.rs` (`webhook_route_admits_dedupes_enforces_limit_and_reports_metrics`, `webhook_body_read_timeout_is_request_timeout`); run with `cargo test -p hololive-api --lib -- bot::runtime::tests`
 - Bot reply transport tests: `hololive/hololive-api/src/bot/orchestration/tests/transport.rs`; run with `cargo test -p hololive-api --lib -- bot::orchestration::tests::transport`
-- Alarm-worker Iris egress sender tests: `hololive/hololive-store/src/iris/sender/tests.rs`, `hololive/hololive-alarm-dispatch/src/runner/fake_iris.rs`, `hololive/hololive-alarm-youtube/src/youtube/engine/tests/iris.rs`; run with `cargo test -p hololive-shared --lib -- iris::sender` and `cargo test -p hololive-alarm-worker -p hololive-alarm-youtube --lib -- dispatch::runner youtube::engine::tests`
+- Alarm-worker Iris egress sender tests: `crates/store/src/iris/sender/tests.rs`, `crates/alarm-dispatch/src/runner/fake_iris.rs`, `crates/alarm-youtube/src/youtube/engine/tests/iris.rs`; run with `cargo test -p hololive-shared --lib -- iris::sender` and `cargo test -p hololive-alarm-worker -p hololive-alarm-youtube --lib -- dispatch::runner youtube::engine::tests`
 
 ## Known gaps
 

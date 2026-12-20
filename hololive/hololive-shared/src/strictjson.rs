@@ -4,6 +4,7 @@ mod tests;
 
 use jsonv::Syntax;
 use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
 
 pub const GO_SYNTAX: Syntax = Syntax {
     max_depth: 128,
@@ -17,7 +18,13 @@ pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, serde_json::Error>
         .validate(text)
         .map_err(serde_json::Error::custom)?;
     let mut deserializer = serde_json::Deserializer::from_str(text);
-    let value = T::deserialize(objects::Objects(&mut deserializer))?;
+    let value = deserialize(&mut deserializer)?;
     deserializer.end()?;
     Ok(value)
+}
+
+pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    T::deserialize(objects::Objects(deserializer))
 }

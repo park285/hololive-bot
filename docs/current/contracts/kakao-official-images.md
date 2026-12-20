@@ -7,7 +7,7 @@
 ## Provider
 
 - Service: `hololive-api` bot plane
-- Store: `BOT_DURABLE_STORE_PATH`와 같은 디렉터리의 별도 SQLite 파일 `kakao-official-images.db`의 `bot_official_images` (`hololive/hololive-bot-durability/src/durability/images.rs`, 자체 migration 원장 `official_images/0001_kakao_official_images.sql`). bot durable 저장소의 migration 원장은 바뀌지 않으므로 이 기능 이전 image로 rollback해도 저장소를 열 수 있습니다. `KAKAO_BOT_TOKEN`과 `KAKAO_BOT_IMAGE_BASE_URL`이 모두 있을 때만 열고, 이때만 short-link listener에 `/i/` route를 붙입니다.
+- Store: `BOT_DURABLE_STORE_PATH`와 같은 디렉터리의 별도 SQLite 파일 `kakao-official-images.db`의 `bot_official_images` (`crates/bot-durability/src/durability/images.rs`, 자체 migration 원장 `official_images/0001_kakao_official_images.sql`). bot durable 저장소의 migration 원장은 바뀌지 않으므로 이 기능 이전 image로 rollback해도 저장소를 열 수 있습니다. `KAKAO_BOT_TOKEN`과 `KAKAO_BOT_IMAGE_BASE_URL`이 모두 있을 때만 열고, 이때만 short-link listener에 `/i/` route를 붙입니다.
 - Route owner: `hololive/hololive-api/src/bot/runtime/imagehost.rs`
 - URL builder and path parser: `hololive/hololive-api/src/bot/official/images.rs`
 

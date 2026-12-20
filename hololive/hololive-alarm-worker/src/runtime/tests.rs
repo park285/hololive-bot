@@ -10,7 +10,7 @@ use workercontract::PROFILE_FILE_ENV;
 
 pub const PROFILE_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../hololive-alarm-core/src/config/testdata/stack-worker-profile-alarm-worker.json"
+    "/../../crates/alarm-core/src/config/testdata/stack-worker-profile-alarm-worker.json"
 );
 
 pub fn env(settings_dir: &Path, overrides: &[(&str, &str)]) -> Env {

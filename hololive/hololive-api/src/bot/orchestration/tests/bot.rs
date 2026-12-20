@@ -286,14 +286,11 @@ async fn load_strings_and_formatter(
     Arc<hololive_store::messagestrings::MessageStrings>,
     Arc<hololive_bot_commands::formatter::Formatter>,
 ) {
-    let strings = Arc::new(
-        hololive_store::messagestrings::MessageStrings::load(pool)
-            .await
-            .expect("strings"),
-    );
+    let templates = hololive_dbtest::messages::renderer(pool).await;
+    let strings = Arc::new(templates.strings().expect("strings"));
     let formatter = Arc::new(hololive_bot_commands::formatter::Formatter::new(
         "!",
-        hololive_store::template::Renderer::new(pool.clone()),
+        templates,
         (*strings).clone(),
         true,
     ));

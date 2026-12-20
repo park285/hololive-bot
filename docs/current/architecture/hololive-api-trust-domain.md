@@ -19,13 +19,13 @@ One process is one trust domain.
   user-controlled native commands. 일반 사용자 입력은 data로만 처리하며 runtime
   extension, shell command, script, 또는 plugin entry point로 해석하지 않습니다.
 
-Template 본문을 HTTP로 저장·미리보기하는 관리 경로는 없습니다(Console 계약에 없어 삭제). 운영자가 DB에 넣은
-`notification_templates` 본문은 renderer가 app-owned notification data에 대해서만 실행합니다. 사용할 수 있는
+Template 본문을 HTTP로 저장·미리보기하는 관리 경로는 없습니다(Console 계약에 없어 삭제). 신뢰할 수 있는 운영자가 SQLite에 게시한
+MiniJinja 본문은 renderer가 app-owned notification data에 대해서만 실행합니다. 사용할 수 있는
 등록된 minijinja filter는 문자열·형식 변환 helper의 고정 allowlist이며 file, network, native command, plugin,
 process primitive를 제공하지 않습니다. 본문·출력은 각각 64KiB, 실행 예산은 minijinja fuel 200,000이며, 초과하면
 부분 결과 없이 실패합니다. fuel은 템플릿 명령 단위로 차감되고 중간 값 크기는 따로 제한하지 않으므로, 최종 출력의
 64KiB 검사와 fuel이 상한입니다. 이는 app-owned data의 filter 실행을 강제 중단하거나 격리하는 sandbox가
-아닙니다(`hololive/hololive-store/src/template/engine.rs`).
+아닙니다(`crates/store/src/template/engine.rs`).
 
 
 Repository security contract tests는 Compose listener/network/secret wiring을 검증합니다.

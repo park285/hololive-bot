@@ -4,7 +4,7 @@ use hololive_alarm_checker::{Checker, LiveSource};
 use hololive_alarm_core::config::{RuntimeConfig, WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY};
 use hololive_alarm_core::ledger::{self, Publisher, Reconciled};
 use hololive_alarm_dispatch::maintenance::{BacklogObserver, Maintenance};
-use hololive_alarm_dispatch::render::{Renderer, Strings};
+use hololive_alarm_dispatch::render::Renderer;
 use hololive_alarm_dispatch::runner::{self, Runner};
 use hololive_alarm_sources::{celebration, eventgrade, xspaces};
 use hololive_alarm_youtube::handoff::Reconciler;
@@ -87,7 +87,7 @@ pub fn scheduler<S: LiveSource>(
 pub fn alarm_dispatch(
     deps: &Deps<'_>,
     assembly: &mut Assembly,
-    strings: Strings,
+    templates: hololive_store::template::Renderer,
     instruments: &Instruments,
 ) -> Result<(), Failure> {
     let policy = deps.config.profile.alarm_dispatch;
@@ -103,7 +103,7 @@ pub fn alarm_dispatch(
         sender: deps.sender(),
         renderer: Renderer::new(
             deps.pool.clone(),
-            strings,
+            templates,
             deps.config.short_link_origin.clone(),
         ),
         kv: Arc::clone(&deps.kv),

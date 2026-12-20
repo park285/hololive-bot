@@ -25,7 +25,7 @@ load_changed_files() {
 
 is_metadata_path() {
     case "$1" in
-        hololive/*/queries/*|hololive/*/testqueries/*|hololive/*/testdata/*) return 1 ;;
+        hololive/*/queries/*|hololive/*/testqueries/*|hololive/*/testdata/*|crates/*/queries/*|crates/*/testqueries/*|crates/*/testdata/*) return 1 ;;
         *.md|VERSION|hololive/hololive-api/VERSION|hololive/hololive-alarm-worker/VERSION) return 0 ;;
         *) return 1 ;;
     esac
@@ -46,9 +46,9 @@ scripttest_packages_for() {
         scripts/logs/*) SCRIPTTEST_MATCHES+=(logscripts) ;;
     esac
     case "$1" in
-        scripts/runtime/*|hololive/hololive-alarm-core/src/ledger/queries/claim_due.sql|\
-        hololive/hololive-alarm-core/src/ledger/queries/delivery_ready_predicate.sql|\
-        hololive/hololive-alarm-youtube/src/youtube/queries/fanout_claim.sql)
+        scripts/runtime/*|hololive/hololive-alarm-core/src/ledger/queries/claim_due.sql|crates/alarm-core/src/ledger/queries/claim_due.sql|\
+        hololive/hololive-alarm-core/src/ledger/queries/delivery_ready_predicate.sql|crates/alarm-core/src/ledger/queries/delivery_ready_predicate.sql|\
+        hololive/hololive-alarm-youtube/src/youtube/queries/fanout_claim.sql|crates/alarm-youtube/src/youtube/queries/fanout_claim.sql)
             SCRIPTTEST_MATCHES+=(runtimescripts) ;;
     esac
     case "$1" in

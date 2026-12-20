@@ -1,3 +1,4 @@
+mod templates;
 #[cfg(test)]
 mod tests;
 
@@ -56,6 +57,17 @@ pub fn run(invocation: &Invocation<'_>, stderr: &mut impl Write) -> u8 {
         .enable_all()
         .build()
     {
+        Ok(runtime)
+            if invocation
+                .args
+                .first()
+                .is_some_and(|arg| arg == "templates") =>
+        {
+            match runtime.block_on(templates::run(env, &invocation.args[1..])) {
+                Ok(()) => 0,
+                Err(error) => entrypoint::report(stderr, "Template command failed", &error),
+            }
+        }
         Ok(runtime) => runtime.block_on(bootstrap(env, stderr)),
         Err(error) => entrypoint::report(stderr, "Failed to start async runtime", &error),
     }

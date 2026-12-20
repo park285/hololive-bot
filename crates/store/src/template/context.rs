@@ -1,0 +1,449 @@
+use hololive_model::contracts::alarm::CelebrationKind;
+use hololive_model::contracts::youtube::OutboxKind;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::TemplateKey;
+
+pub trait Context: Serialize + Default {
+    const KEYS: &'static [TemplateKey];
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxPost {
+    pub member_name: String,
+    pub kind: OutboxKind,
+    pub title: String,
+    pub url: String,
+    pub content_text: String,
+    pub video_id: String,
+    pub post_id: String,
+    pub is_premiere: bool,
+    pub is_upcoming_premiere: bool,
+    pub minutes_until_premiere: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxGroup {
+    pub member_name: String,
+    pub kind: OutboxKind,
+    pub count: i64,
+    pub items: Vec<OutboxGroupItem>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxGroupItem {
+    pub title: String,
+    pub content_text: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmDispatch {
+    pub member_name: String,
+    pub title: String,
+    pub url: String,
+    pub collab_members: String,
+    pub schedule_message: String,
+    pub minutes_until: i64,
+    pub is_starting: bool,
+    pub is_scheduled: bool,
+    pub is_premiere: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmDispatchGroup {
+    pub minutes_until: i64,
+    pub is_starting: bool,
+    pub all_premiere: bool,
+    pub entries: Vec<AlarmDispatch>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XSpaceStarted {
+    pub member_name: String,
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Celebration {
+    pub kind: CelebrationKind,
+    pub member_id: i64,
+    pub member_name: String,
+    pub channel_id: String,
+    pub photo: String,
+    pub ordinal: i64,
+    pub years: i64,
+    pub date: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmAdded {
+    pub member_name: String,
+    pub added: bool,
+    pub prefix: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmRemoved {
+    pub member_name: String,
+    pub removed: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmList {
+    pub count: i64,
+    pub prefix: String,
+    pub alarms: Vec<AlarmListEntry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmListEntry {
+    pub member_name: String,
+    pub types_label: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmCleared {
+    pub count: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmbiguousMember {
+    pub prefix: String,
+    pub command_example: String,
+    pub first_name: String,
+    pub candidates: Vec<AmbiguousCandidate>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmbiguousCandidate {
+    pub index: i64,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Calendar {
+    pub year: i64,
+    pub month: i64,
+    pub count: i64,
+    pub days: Vec<CalendarDay>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CalendarDay {
+    pub month: i64,
+    pub day: i64,
+    pub entries: Vec<CalendarEntry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CalendarEntry {
+    pub name: String,
+    pub is_birthday: bool,
+    pub years: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberDirectory {
+    pub total: i64,
+    pub groups: Vec<DirectoryGroup>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectoryGroup {
+    pub group_name: String,
+    pub members: Vec<DirectoryEntry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectoryEntry {
+    pub primary: String,
+    pub secondary: String,
+    pub show_both: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    pub names: Vec<String>,
+    pub catchphrase: String,
+    pub summary: String,
+    pub highlights: Vec<String>,
+    pub data_rows: Vec<ProfileRow>,
+    pub social_links: Vec<ProfileLink>,
+    pub official_url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileRow {
+    pub label: String,
+    pub value: String,
+    pub multiline: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Help {
+    pub prefix: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveStreams {
+    pub count: i64,
+    pub streams: Vec<LiveStream>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveStream {
+    pub channel_name: String,
+    pub title: String,
+    pub url: String,
+    pub elapsed: String,
+    pub collab_members: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpcomingStreams {
+    pub count: i64,
+    pub hours: i64,
+    pub streams: Vec<UpcomingStream>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpcomingStream {
+    pub channel_name: String,
+    pub title: String,
+    pub time_info: String,
+    pub url: String,
+    pub collab_members: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelSchedule {
+    pub channel_name: String,
+    pub days: i64,
+    pub count: i64,
+    pub streams: Vec<ScheduleEntry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduleEntry {
+    pub is_live: bool,
+    pub title: String,
+    pub time_info: String,
+    pub url: String,
+    pub collab_members: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberLookup {
+    pub member_name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberNoUpcoming {
+    pub member_name: String,
+    pub hours: i64,
+}
+
+impl Context for OutboxPost {
+    const KEYS: &'static [TemplateKey] = &[
+        TemplateKey::OutboxVideo,
+        TemplateKey::OutboxShorts,
+        TemplateKey::OutboxCommunity,
+    ];
+}
+
+impl Context for OutboxGroup {
+    const KEYS: &'static [TemplateKey] = &[
+        TemplateKey::OutboxVideoGroup,
+        TemplateKey::OutboxShortsGroup,
+        TemplateKey::OutboxCommunityGroup,
+    ];
+}
+
+impl Context for AlarmDispatch {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::AlarmDispatchNotification];
+}
+
+impl Context for AlarmDispatchGroup {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::AlarmDispatchNotificationGroup];
+}
+
+impl Context for XSpaceStarted {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::XSpaceStarted];
+}
+
+impl Context for Celebration {
+    const KEYS: &'static [TemplateKey] = &[
+        TemplateKey::CelebrationBirthday,
+        TemplateKey::CelebrationAnniversary,
+    ];
+}
+
+impl Context for AlarmAdded {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdAlarmAdded];
+}
+
+impl Context for AlarmRemoved {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdAlarmRemoved];
+}
+
+impl Context for AlarmList {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdAlarmList];
+}
+
+impl Context for AlarmCleared {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdAlarmCleared];
+}
+
+impl Context for AmbiguousMember {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdAmbiguousMember];
+}
+
+impl Context for Calendar {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdCalendar];
+}
+
+impl Context for MemberDirectory {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdMemberDirectory];
+}
+
+impl Context for Profile {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdProfile];
+}
+
+impl Context for Help {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdHelp];
+}
+
+impl Context for LiveStreams {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdLiveStreams];
+}
+
+impl Context for UpcomingStreams {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdUpcomingStreams];
+}
+
+impl Context for ChannelSchedule {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdChannelSchedule];
+}
+
+impl Context for MemberLookup {
+    const KEYS: &'static [TemplateKey] = &[
+        TemplateKey::CmdMemberNotLive,
+        TemplateKey::CmdMemberNotFound,
+    ];
+}
+
+impl Context for MemberNoUpcoming {
+    const KEYS: &'static [TemplateKey] = &[TemplateKey::CmdMemberNoUpcoming];
+}
+
+pub(super) fn probes(key: TemplateKey) -> [Value; 2] {
+    let empty = sample(key);
+    let filled = filled(&empty);
+    [empty, filled]
+}
+
+fn filled(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .map(|(name, item)| (name.clone(), filled(item)))
+            .collect(),
+        Value::Array(items) => items.iter().map(filled).collect(),
+        Value::String(_) => Value::from("x"),
+        Value::Bool(_) => Value::from(true),
+        Value::Number(_) => Value::from(1),
+        Value::Null => Value::Null,
+    }
+}
+
+fn one<T: Default>() -> Vec<T> {
+    vec![T::default()]
+}
+
+fn sample(key: TemplateKey) -> Value {
+    match key {
+        TemplateKey::OutboxVideo | TemplateKey::OutboxShorts | TemplateKey::OutboxCommunity => {
+            json!(OutboxPost::default())
+        }
+        TemplateKey::OutboxVideoGroup
+        | TemplateKey::OutboxShortsGroup
+        | TemplateKey::OutboxCommunityGroup => json!(OutboxGroup {
+            items: one(),
+            ..OutboxGroup::default()
+        }),
+        TemplateKey::AlarmDispatchNotification => json!(AlarmDispatch::default()),
+        TemplateKey::AlarmDispatchNotificationGroup => json!(AlarmDispatchGroup {
+            entries: one(),
+            ..AlarmDispatchGroup::default()
+        }),
+        TemplateKey::XSpaceStarted => json!(XSpaceStarted::default()),
+        TemplateKey::CelebrationBirthday | TemplateKey::CelebrationAnniversary => {
+            json!(Celebration::default())
+        }
+        TemplateKey::CmdAlarmAdded => json!(AlarmAdded::default()),
+        TemplateKey::CmdAlarmRemoved => json!(AlarmRemoved::default()),
+        TemplateKey::CmdAlarmCleared => json!(AlarmCleared::default()),
+        TemplateKey::CmdHelp => json!(Help::default()),
+        TemplateKey::CmdMemberNotLive | TemplateKey::CmdMemberNotFound => {
+            json!(MemberLookup::default())
+        }
+        TemplateKey::CmdMemberNoUpcoming => json!(MemberNoUpcoming::default()),
+        _ => command_sample(key),
+    }
+}
+
+fn command_sample(key: TemplateKey) -> Value {
+    match key {
+        TemplateKey::CmdAlarmList => json!(AlarmList {
+            alarms: one(),
+            ..AlarmList::default()
+        }),
+        TemplateKey::CmdAmbiguousMember => json!(AmbiguousMember {
+            candidates: one(),
+            ..AmbiguousMember::default()
+        }),
+        TemplateKey::CmdCalendar => json!(Calendar {
+            days: vec![CalendarDay {
+                entries: one(),
+                ..CalendarDay::default()
+            }],
+            ..Calendar::default()
+        }),
+        TemplateKey::CmdMemberDirectory => json!(MemberDirectory {
+            groups: vec![DirectoryGroup {
+                members: one(),
+                ..DirectoryGroup::default()
+            }],
+            ..MemberDirectory::default()
+        }),
+        TemplateKey::CmdProfile => json!(Profile {
+            names: one(),
+            highlights: one(),
+            data_rows: one(),
+            social_links: one(),
+            ..Profile::default()
+        }),
+        TemplateKey::CmdLiveStreams => json!(LiveStreams {
+            streams: one(),
+            ..LiveStreams::default()
+        }),
+        TemplateKey::CmdUpcomingStreams => json!(UpcomingStreams {
+            streams: one(),
+            ..UpcomingStreams::default()
+        }),
+        _ => json!(ChannelSchedule {
+            streams: one(),
+            ..ChannelSchedule::default()
+        }),
+    }
+}

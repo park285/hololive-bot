@@ -1,23 +1,27 @@
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_bot_durability::durability::{
-    HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement, SubmitStatus,
+    Error as DurabilityError, HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement,
+    SubmitStatus,
 };
 use hololive_store::iris::Code;
 use iris_client::{
     ErrorKind, ReplyStatusClass, ReplyStatusSnapshot, classify_reply_status,
     reply_status_room_not_joined,
 };
-use tokio::task::JoinSet;
+use time::OffsetDateTime;
+use tokio::sync::Notify;
+use tokio::task::{Id, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use super::retry::retry_delay;
 use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter};
 
 pub const FIRST_CHECK: Duration = Duration::from_millis(250);
-const BATCH_SIZE: u32 = 32;
+const BATCH_SIZE: usize = 32;
 const SOFT_CLAIM: Duration = Duration::from_secs(15);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 const CHECK_STEPS: [Duration; 7] = [
@@ -142,32 +146,106 @@ where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
-    let batch = NonZeroU32::new(BATCH_SIZE).unwrap_or(NonZeroU32::MIN);
-    let outbox = state.repos.outbox_high(state.config.settlement_timeout);
-    let claims = match outbox.claim_handoff_due(batch, SOFT_CLAIM).await {
-        Ok(claims) => claims,
-        Err(error) => {
-            tracing::error!(error = %error, "claim reply handoff checks failed");
-            return false;
+    let mut pending = PendingChecks::default();
+    let mut worked = false;
+    while !shutdown.is_cancelled() {
+        match fill_handoffs(state, shutdown, &mut pending).await {
+            Ok(claimed) => worked |= claimed,
+            Err(error) => {
+                tracing::error!(error = %error, "claim reply handoff checks failed");
+                break;
+            }
         }
-    };
-    if claims.is_empty() {
-        return false;
+        if !pending.refill_ready(&state.wakeups.handoff, shutdown).await {
+            break;
+        }
     }
-    let mut set = JoinSet::new();
+    pending.drain().await;
+    worked
+}
+
+#[derive(Default)]
+struct PendingChecks {
+    tasks: JoinSet<()>,
+    deadlines: HashMap<Id, OffsetDateTime>,
+}
+
+impl PendingChecks {
+    fn spawn(&mut self, deadline: OffsetDateTime, task: impl Future<Output = ()> + Send + 'static) {
+        let handle = self.tasks.spawn(task);
+        self.deadlines.insert(handle.id(), deadline);
+    }
+
+    fn earliest(&self) -> Option<OffsetDateTime> {
+        self.deadlines.values().copied().min()
+    }
+
+    async fn drain(mut self) {
+        while !self.tasks.is_empty() {
+            self.join_one().await;
+        }
+    }
+
+    async fn join_one(&mut self) {
+        let id = match self.tasks.join_next_with_id().await {
+            Some(Ok((id, ()))) => id,
+            Some(Err(error)) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Some(Err(error)) => error.id(),
+            None => return,
+        };
+        self.deadlines.remove(&id);
+    }
+
+    async fn refill_ready(&mut self, wake: &Notify, shutdown: &CancellationToken) -> bool {
+        let full = self.tasks.len() == BATCH_SIZE;
+        let before = self.earliest();
+        let refill = tokio::time::sleep(FIRST_CHECK);
+        tokio::pin!(refill);
+        while !self.tasks.is_empty() {
+            let available = self.tasks.len() < BATCH_SIZE;
+            tokio::select! {
+                biased;
+                () = shutdown.cancelled() => return false,
+                () = self.join_one() => {}
+                () = wake.notified(), if available => return true,
+                () = &mut refill, if available => return true,
+            }
+            if (full && self.tasks.len() <= BATCH_SIZE / 2)
+                || (!self.tasks.is_empty() && self.earliest() != before)
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+async fn fill_handoffs<B, I>(
+    state: &Arc<DurableState<B, I>>,
+    shutdown: &CancellationToken,
+    pending: &mut PendingChecks,
+) -> Result<bool, DurabilityError>
+where
+    B: MessageProcessor + 'static,
+    I: ReplyDeliveryClient + 'static,
+{
+    let free = BATCH_SIZE - pending.tasks.len();
+    let Some(batch) = u32::try_from(free).ok().and_then(NonZeroU32::new) else {
+        return Ok(false);
+    };
+    let outbox = state.repos.outbox_high(state.config.settlement_timeout);
+    let claims = outbox
+        .claim_handoff_before(batch, SOFT_CLAIM, pending.earliest())
+        .await?;
+    let claimed = !claims.is_empty();
     for claim in claims {
         let state = Arc::clone(state);
         let cancel = shutdown.clone();
-        set.spawn(async move { reconcile_one(&state, &cancel, claim).await });
+        pending.spawn(claim.check_at(), async move {
+            reconcile_one(&state, &cancel, claim).await;
+        });
     }
-    while let Some(joined) = set.join_next().await {
-        if let Err(error) = joined
-            && error.is_panic()
-        {
-            std::panic::resume_unwind(error.into_panic());
-        }
-    }
-    true
+    Ok(claimed)
 }
 
 async fn reconcile_one<B, I>(
@@ -305,5 +383,57 @@ fn log_handoff_settlement(attempts: u32, outcome: HandoffOutcome) {
                 "reply handoff reached non-success terminal state"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ready_completions_do_not_starve_under_repeated_wakeups() {
+        let shutdown = CancellationToken::new();
+        let wake = Notify::new();
+        let mut pending = PendingChecks::default();
+        let (done, finished) = tokio::sync::oneshot::channel();
+        pending.spawn(OffsetDateTime::UNIX_EPOCH, async move {
+            done.send(()).expect("completion");
+        });
+        finished.await.expect("finished task");
+        wake.notify_one();
+        assert!(!pending.refill_ready(&wake, &shutdown).await);
+        assert!(pending.tasks.is_empty());
+        assert!(pending.deadlines.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refill_timer_reopens_a_single_slot_even_without_a_notification() {
+        let shutdown = CancellationToken::new();
+        let wake = Notify::new();
+        let mut pending = PendingChecks::default();
+        let check = OffsetDateTime::UNIX_EPOCH;
+        for _ in 1..BATCH_SIZE {
+            pending.spawn(check, std::future::pending());
+        }
+        pending.spawn(check, async {});
+        let start = tokio::time::Instant::now();
+        assert!(pending.refill_ready(&wake, &shutdown).await);
+        assert_eq!(start.elapsed(), FIRST_CHECK);
+        assert_eq!(pending.tasks.len(), BATCH_SIZE - 1);
+        assert_eq!(pending.earliest(), Some(check));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refill_timer_reopens_partial_batch_without_notification() {
+        let shutdown = CancellationToken::new();
+        let wake = Notify::new();
+        let mut pending = PendingChecks::default();
+        let check = OffsetDateTime::UNIX_EPOCH;
+        pending.spawn(check, std::future::pending());
+        let start = tokio::time::Instant::now();
+        assert!(pending.refill_ready(&wake, &shutdown).await);
+        assert_eq!(start.elapsed(), FIRST_CHECK);
+        assert_eq!(pending.tasks.len(), 1);
+        assert_eq!(pending.earliest(), Some(check));
     }
 }
