@@ -5,6 +5,7 @@ use thiserror::Error;
 use hololive_db::postgres::{self, Pool, Querier, Statement};
 use hololive_model::contracts::youtube::{Community, OutboxKind, Video};
 use hololive_shared::mekparkhost;
+use hololive_store::messagestrings::{self, MISC_VTUBER_FALLBACK};
 use hololive_store::template::{
     self, Format, OutboxGroup, OutboxGroupItem, OutboxPost, Renderer, Request, TemplateKey,
 };
@@ -14,10 +15,6 @@ use super::metrics::Metrics;
 use crate::youtube::store::Outbox;
 
 const MEMBER_NAME: Statement = Statement::asset(include_str!("queries/member_name.sql"));
-const MESSAGE_STRINGS: Statement = Statement::asset(include_str!("queries/message_strings.sql"));
-const FALLBACK_NAMESPACE: &str = "misc";
-const FALLBACK_KEY: &str = "vtuber_fallback";
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub plain: String,
@@ -35,7 +32,7 @@ pub enum FormatError {
     #[error("get member name: {0}")]
     MemberName(#[source] postgres::Error),
     #[error("message strings missing required entries: misc/vtuber_fallback")]
-    FallbackMissing,
+    FallbackMissing(#[source] messagestrings::Error),
     #[error("get member name: lookup failed for this channel")]
     NameUnavailable,
     #[error("render template: {0}")]
@@ -213,32 +210,19 @@ type Prepared = Result<[Request; 2], FormatError>;
 pub struct Formatter {
     pool: Pool,
     renderer: Renderer,
-    fallback: String,
+}
+
+pub(super) struct Batch {
+    renderer: Renderer,
+    names: Names,
 }
 
 impl Formatter {
-    pub async fn load(pool: Pool) -> Result<Self, FormatError> {
-        let rows = pool
-            .acquire()
-            .await
-            .map_err(FormatError::MemberName)?
-            .query(&MESSAGE_STRINGS, &[])
-            .await
-            .map_err(FormatError::MemberName)?;
-        let mut fallback = None;
-        for row in &rows {
-            if text(row, 0)? == FALLBACK_NAMESPACE && text(row, 1)? == FALLBACK_KEY {
-                fallback = Some(text(row, 2)?);
-            }
-        }
-        let fallback = fallback
-            .filter(|value| !value.trim().is_empty())
-            .ok_or(FormatError::FallbackMissing)?;
-        Ok(Self {
-            renderer: Renderer::new(pool.clone()),
-            pool,
-            fallback,
-        })
+    pub fn new(pool: Pool, renderer: Renderer) -> Result<Self, FormatError> {
+        renderer
+            .literal(MISC_VTUBER_FALLBACK)
+            .map_err(FormatError::FallbackMissing)?;
+        Ok(Self { pool, renderer })
     }
 
     pub async fn member_name(&self, channel_id: &str) -> Result<String, FormatError> {
@@ -253,13 +237,19 @@ impl Formatter {
         row.map_or_else(|| Ok(String::new()), |row| text(&row, 0))
     }
 
-    pub fn display_name(&self, name: &str, metrics: &Metrics) -> String {
+    fn display_name(
+        renderer: &Renderer,
+        name: &str,
+        metrics: &Metrics,
+    ) -> Result<String, FormatError> {
         let name = name.trim();
         if name.is_empty() {
             metrics.member_name_missing();
-            return self.fallback.clone();
+            return renderer
+                .literal(MISC_VTUBER_FALLBACK)
+                .map_err(FormatError::FallbackMissing);
         }
-        name.to_owned()
+        Ok(name.to_owned())
     }
 
     async fn names(&self, outboxes: &[&Outbox]) -> Names {
@@ -281,14 +271,14 @@ impl Formatter {
     }
 
     fn prepare(
-        &self,
+        renderer: &Renderer,
         outbox: &Outbox,
         name: Option<&String>,
         context: (OffsetDateTime, &Metrics),
     ) -> Prepared {
         let (now, metrics) = context;
         let name = name.ok_or(FormatError::NameUnavailable)?;
-        let context = post(&self.display_name(name, metrics), outbox, now)?;
+        let context = post(&Self::display_name(renderer, name, metrics)?, outbox, now)?;
         requests(post_key(outbox.kind), &outbox.channel_id, &context)
     }
 
@@ -298,13 +288,49 @@ impl Formatter {
         now: OffsetDateTime,
         metrics: &Metrics,
     ) -> Result<Vec<Result<Message, FormatError>>, FormatError> {
-        let names = self.names(outboxes).await;
+        self.batch(outboxes)
+            .await
+            .posts(outboxes, now, metrics)
+            .await
+    }
+
+    pub(super) async fn batch(&self, outboxes: &[&Outbox]) -> Batch {
+        Batch {
+            renderer: Renderer::new(self.renderer.snapshot()),
+            names: self.names(outboxes).await,
+        }
+    }
+
+    pub async fn grouped(
+        &self,
+        kind: OutboxKind,
+        items: &[&Outbox],
+        metrics: &Metrics,
+    ) -> Result<Message, FormatError> {
+        let first = items.first().ok_or(FormatError::Empty)?;
+        let renderer = Renderer::new(self.renderer.snapshot());
+        let name = self.member_name(&first.channel_id).await?;
+        let batch = Batch {
+            renderer,
+            names: HashMap::from([(first.channel_id.clone(), Some(name))]),
+        };
+        batch.grouped(kind, items, metrics).await
+    }
+}
+
+impl Batch {
+    pub(super) async fn posts(
+        &self,
+        outboxes: &[&Outbox],
+        now: OffsetDateTime,
+        metrics: &Metrics,
+    ) -> Result<Vec<Result<Message, FormatError>>, FormatError> {
         let mut results = Vec::with_capacity(outboxes.len());
         let mut pending = Vec::new();
         let mut batch = Vec::new();
         for (index, outbox) in outboxes.iter().enumerate() {
-            let name = names.get(&outbox.channel_id).and_then(Option::as_ref);
-            match self.prepare(outbox, name, (now, metrics)) {
+            let name = self.names.get(&outbox.channel_id).and_then(Option::as_ref);
+            match Formatter::prepare(&self.renderer, outbox, name, (now, metrics)) {
                 Ok(pair) => {
                     batch.extend(pair);
                     pending.push(index);
@@ -316,21 +342,21 @@ impl Formatter {
         if batch.is_empty() {
             return Ok(results);
         }
-        let mut rendered = self
+        let mut results_iter = self
             .renderer
-            .render_batch(&batch)
+            .render_batch(batch)
             .await
             .map_err(FormatError::Template)?
             .into_iter();
         for index in pending {
-            if let (Some(plain), Some(rich)) = (rendered.next(), rendered.next()) {
+            if let (Some(plain), Some(rich)) = (results_iter.next(), results_iter.next()) {
                 results[index] = message(plain, rich);
             }
         }
         Ok(results)
     }
 
-    pub async fn grouped(
+    pub(super) async fn grouped(
         &self,
         kind: OutboxKind,
         items: &[&Outbox],
@@ -340,16 +366,24 @@ impl Formatter {
             .first()
             .map(|outbox| outbox.channel_id.as_str())
             .ok_or(FormatError::Empty)?;
-        let name = self.member_name(channel_id).await?;
-        let context = group(&self.display_name(&name, metrics), kind, items)?;
+        let name = self
+            .names
+            .get(channel_id)
+            .and_then(Option::as_ref)
+            .ok_or(FormatError::NameUnavailable)?;
+        let context = group(
+            &Formatter::display_name(&self.renderer, name, metrics)?,
+            kind,
+            items,
+        )?;
         let batch = requests(group_key(kind), channel_id, &context)?;
-        let mut rendered = self
+        let mut results_iter = self
             .renderer
-            .render_batch(&batch)
+            .render_batch(batch)
             .await
             .map_err(FormatError::Template)?
             .into_iter();
-        let (Some(plain), Some(rich)) = (rendered.next(), rendered.next()) else {
+        let (Some(plain), Some(rich)) = (results_iter.next(), results_iter.next()) else {
             return Err(FormatError::Empty);
         };
         message(plain, rich)

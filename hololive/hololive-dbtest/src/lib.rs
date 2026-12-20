@@ -1,6 +1,7 @@
 mod cluster;
 mod database;
 mod live_runtime_state;
+pub mod messages;
 mod migrations;
 mod server;
 mod template;

@@ -34,6 +34,8 @@ tracing.workspace = true
 workercontract.workspace = true
 
 [dev-dependencies]
+templates.workspace = true
+templates-sqlite.workspace = true
 hololive-alarm-dispatch = { workspace = true, features = ["test-support"] }
 hololive-valkey = { workspace = true, features = ["test-support"] }
 bytes.workspace = true

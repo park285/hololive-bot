@@ -1,19 +1,15 @@
-use std::{fmt, io};
+use minijinja::ErrorKind;
+use templates::{Bundle, Contract, Engine, Entry, Key, Problem, Scope, Spec};
+use thiserror::Error;
 
-use minijinja::syntax::SyntaxConfig;
-use minijinja::{AutoEscape, Environment, ErrorKind, UndefinedBehavior, Value};
-
-use super::{TemplateKey, context, filters};
+use super::{Format, TemplateKey, context, filters, strings};
 
 #[cfg(test)]
 mod tests;
 
-const NAME: &str = "notification";
+pub(super) const CONTRACT: &str = "hololive/ko/v1";
 pub(super) const SOURCE_LIMIT: usize = 64 * 1024;
 pub(super) const OUTPUT_LIMIT: usize = 64 * 1024;
-const FUEL: u64 = 200_000;
-
-use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Invalid {
@@ -29,133 +25,115 @@ pub enum Invalid {
     Budget(#[source] RenderError),
     #[error("template fails on sample data: {0}")]
     Render(#[source] minijinja::Error),
+    #[error(transparent)]
+    Catalog(#[from] templates::Error),
 }
 
 #[derive(Debug, Error)]
 pub enum RenderError {
     #[error("execute template: {0}")]
     Engine(#[source] minijinja::Error),
-    #[error("template output {bytes} bytes exceeds {OUTPUT_LIMIT}")]
+    #[error("template output needs at least {bytes} bytes, exceeding {OUTPUT_LIMIT}")]
     OutputTooLarge { bytes: usize },
+    #[error(transparent)]
+    Catalog(templates::Error),
 }
 
-pub(super) struct Compiled {
-    env: Environment<'static>,
-}
-
-impl fmt::Debug for Compiled {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Compiled").finish_non_exhaustive()
+impl From<templates::Error> for RenderError {
+    fn from(error: templates::Error) -> Self {
+        match error {
+            templates::Error::Template {
+                problem: Problem::Jinja(source),
+                ..
+            } => Self::Engine(source),
+            templates::Error::Template {
+                problem: Problem::TooLong,
+                ..
+            } => Self::OutputTooLarge {
+                bytes: OUTPUT_LIMIT + 1,
+            },
+            other => Self::Catalog(other),
+        }
     }
 }
 
-impl Compiled {
-    pub(super) fn new(body: String) -> Result<Self, Invalid> {
-        if body.len() > SOURCE_LIMIT {
-            return Err(Invalid::TooLarge { bytes: body.len() });
-        }
-        let mut env = environment().map_err(Invalid::Syntax)?;
-        env.add_template_owned(NAME, body)
-            .map_err(Invalid::Syntax)?;
-        Ok(Self { env })
-    }
+pub(super) fn key(name: TemplateKey, format: Format) -> Key {
+    Key::new(name.as_str(), "ko", format.as_str())
+}
 
-    pub(super) fn render(&self, context: &Value) -> Result<String, RenderError> {
-        let mut output = Bounded::default();
-        let rendered = self
-            .env
-            .get_template(NAME)
-            .and_then(|template| template.render_captured_to(context, &mut output).map(drop));
-        if let Some(bytes) = output.overflow {
-            return Err(RenderError::OutputTooLarge { bytes });
-        }
-        rendered.map_err(RenderError::Engine)?;
-        String::from_utf8(output.bytes).map_err(|_| {
-            RenderError::Engine(minijinja::Error::new(
-                ErrorKind::WriteFailure,
-                "template output is not UTF-8",
-            ))
+fn notification(name: TemplateKey, format: Format) -> Spec {
+    let mut spec = Spec::simple(key(name, format), &[]);
+    spec.engine = Engine::MiniJinja;
+    spec.max_source_bytes = SOURCE_LIMIT;
+    spec.max_output_bytes = OUTPUT_LIMIT;
+    spec.samples = context::probes(name).into();
+    spec.optional = spec.samples[0]
+        .as_object()
+        .expect("notification context is a struct")
+        .keys()
+        .cloned()
+        .collect();
+    spec
+}
+
+pub fn contract() -> Result<Contract, templates::Error> {
+    let notifications = TemplateKey::ALL
+        .into_iter()
+        .flat_map(|name| Format::ALL.map(|format| notification(name, format)));
+    let literals = strings::KEYS.iter().map(|name| {
+        let mut spec = Spec::simple(Key::new(name, "ko", "plain"), &[]);
+        spec.engine = Engine::Literal;
+        spec
+    });
+    Ok(Contract::new(CONTRACT, notifications.chain(literals))?
+        .with_jinja_filters(filters::register))
+}
+
+pub fn validate(name: TemplateKey, body: &str) -> Result<(), Invalid> {
+    if body.len() > SOURCE_LIMIT {
+        return Err(Invalid::TooLarge { bytes: body.len() });
+    }
+    let spec = notification(name, Format::Plain);
+    let entry = Entry {
+        key: spec.key.clone(),
+        scope: Scope::Base,
+        body: body.to_owned(),
+    };
+    let contract = Contract::new(CONTRACT, [spec])?.with_jinja_filters(filters::register);
+    contract
+        .validate(Bundle {
+            id: "preview".into(),
+            defaults_ref: "preview".into(),
+            contract_id: CONTRACT.into(),
+            entries: vec![entry],
         })
-    }
-
-    fn unknown_variable(&self, context: &Value) -> Option<String> {
-        let template = self.env.get_template(NAME).ok()?;
-        let mut names: Vec<String> = template.undeclared_variables(false).into_iter().collect();
-        names.sort_unstable();
-        names.into_iter().find(|name| {
-            self.env.globals().all(|(global, _)| global != name)
-                && context
-                    .get_attr(name)
-                    .is_ok_and(|value| value.is_undefined())
-        })
-    }
+        .map(drop)
+        .map_err(invalid)
 }
 
-#[derive(Default)]
-struct Bounded {
-    bytes: Vec<u8>,
-    overflow: Option<usize>,
-}
-
-impl io::Write for Bounded {
-    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
-        let attempted = self.bytes.len().saturating_add(chunk.len());
-        if attempted > OUTPUT_LIMIT {
-            self.overflow = Some(attempted);
-            return Err(io::Error::other("template output limit reached"));
-        }
-        self.bytes.extend_from_slice(chunk);
-        Ok(chunk.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn environment() -> Result<Environment<'static>, minijinja::Error> {
-    let mut env = Environment::new();
-    env.set_syntax(
-        SyntaxConfig::builder()
-            .keep_trailing_newline(true)
-            .build()?,
-    );
-    env.set_auto_escape_callback(|_| AutoEscape::None);
-    env.set_undefined_behavior(UndefinedBehavior::Strict);
-    env.set_fuel(Some(FUEL));
-    filters::register(&mut env);
-    Ok(env)
-}
-
-pub fn validate(key: TemplateKey, body: &str) -> Result<(), Invalid> {
-    let compiled = Compiled::new(body.to_owned())?;
-    let probes = context::probes(key);
-    if let Some(name) = compiled.unknown_variable(&probes[0]) {
-        return Err(Invalid::UnknownVariable(name));
-    }
-    for probe in &probes {
-        match compiled.render(probe) {
-            Err(RenderError::Engine(error)) if unresolved(error.kind()) => {
-                return Err(Invalid::Unresolved(error));
-            }
-            Err(error @ RenderError::OutputTooLarge { .. }) => return Err(Invalid::Budget(error)),
-            Err(RenderError::Engine(error)) if error.kind() == ErrorKind::OutOfFuel => {
-                return Err(Invalid::Budget(RenderError::Engine(error)));
-            }
-            Err(RenderError::Engine(error)) => return Err(Invalid::Render(error)),
-            Ok(_) => {}
-        }
-    }
-    Ok(())
-}
-
-const fn unresolved(kind: ErrorKind) -> bool {
-    matches!(
-        kind,
-        ErrorKind::UndefinedError
+fn invalid(error: templates::Error) -> Invalid {
+    match error {
+        templates::Error::Template {
+            problem: Problem::Unknown(name),
+            ..
+        } => Invalid::UnknownVariable(name),
+        templates::Error::Template {
+            problem: Problem::Jinja(error),
+            ..
+        } => match error.kind() {
+            ErrorKind::SyntaxError => Invalid::Syntax(error),
+            ErrorKind::UndefinedError
             | ErrorKind::UnknownFilter
             | ErrorKind::UnknownTest
             | ErrorKind::UnknownFunction
-            | ErrorKind::UnknownMethod
-    )
+            | ErrorKind::UnknownMethod => Invalid::Unresolved(error),
+            ErrorKind::OutOfFuel => Invalid::Budget(RenderError::Engine(error)),
+            _ => Invalid::Render(error),
+        },
+        error @ templates::Error::Template {
+            problem: Problem::TooLong,
+            ..
+        } => Invalid::Budget(error.into()),
+        other => Invalid::Catalog(other),
+    }
 }

@@ -11,6 +11,10 @@ name = "hololive_dbtest"
 path = "src/lib.rs"
 
 [dependencies]
+hololive-store.workspace = true
+tempfile.workspace = true
+templates.workspace = true
+templates-sqlite.workspace = true
 hololive-db = { workspace = true, features = ["test-support"] }
 hololive-shared.workspace = true
 thiserror.workspace = true

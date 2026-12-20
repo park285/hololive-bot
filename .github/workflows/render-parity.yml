@@ -47,6 +47,7 @@ jobs:
           if [[ -f "$work/base/crates/render-schedule/Cargo.toml" ]]; then
             install -D -m 644 "$test_file" "$work/base/$test_file"
           elif [[ -f "$work/base/hololive/hololive-render-schedule/Cargo.toml" ]]; then
+            mkdir -p "$work/base/hololive/hololive-render-schedule/tests"
             sed 's|\.\./\.\./render-calendar/|../../hololive-render-calendar/|g' "$test_file" \
               > "$work/base/hololive/hololive-render-schedule/tests/render_parity.rs"
           else

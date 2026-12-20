@@ -91,7 +91,8 @@ fn profile(member: &Member) -> view::Profile {
 
 impl Reply<'_> {
     pub async fn member_info(self, member: &Member) -> String {
-        self.render_response(TemplateKey::CmdProfile, &profile(member), true)
+        self.for_channel(&member.channel_id)
+            .render_response(TemplateKey::CmdProfile, &profile(member), true)
             .await
     }
 }

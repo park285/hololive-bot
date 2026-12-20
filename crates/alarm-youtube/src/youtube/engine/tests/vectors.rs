@@ -187,6 +187,39 @@ const CASES: [Case; 10] = [
 ];
 
 #[tokio::test]
+async fn post_and_group_rendering_share_one_member_lookup_per_channel() {
+    use hololive_db::postgres::Statement;
+    let fx = Fixture::new().await;
+    let case = CASES
+        .iter()
+        .find(|case| case.name == "group-community")
+        .unwrap();
+    let outboxes = stored(&fx, case).await;
+    let items: Vec<_> = outboxes.iter().collect();
+    let formatter = &fx.engine.inner.formatter;
+    let metrics = Metrics::default();
+    let batch = formatter.batch(&items).await;
+    let rename =
+        Statement::asset("UPDATE members SET short_korean_name='다음 이름' WHERE channel_id=$1");
+    assert_eq!(fx.run(&rename, &[&CHANNEL]).await, 1);
+    let posts = batch
+        .posts(&items, OffsetDateTime::now_utc(), &metrics)
+        .await
+        .unwrap();
+    for post in posts {
+        assert!(post.unwrap().plain.contains(super::MEMBER));
+    }
+    let group = batch.grouped(case.kind, &items, &metrics).await.unwrap();
+    assert_eq!(group.plain, case.plain);
+    assert_eq!(group.rich, case.rich);
+    let refreshed = formatter
+        .grouped(case.kind, &items, &metrics)
+        .await
+        .unwrap();
+    assert!(refreshed.plain.contains("다음 이름"));
+}
+
+#[tokio::test]
 async fn youtube_outbox_formatting_renders_plain_and_richtext_routes() {
     let fx = Fixture::new().await;
     fx.run(&MEMBER_ROW, &[&"UC_literal", &"||멤버|| **끝**"])

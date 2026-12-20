@@ -12,6 +12,9 @@ name = "hololive_api"
 path = "src/lib.rs"
 
 [dependencies]
+sqlitedb.workspace = true
+templates.workspace = true
+templates-sqlite.workspace = true
 hololive-render-schedule.workspace = true
 hololive-render-calendar.workspace = true
 hololive-youtube-observation.workspace = true

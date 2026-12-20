@@ -11,7 +11,7 @@ use hololive_store::iris::Prepared;
 use hololive_store::messagestrings;
 use serde_json::{Value, json};
 
-use super::{Error, Renderer, Strings, Variants, grade_message, group_minutes};
+use super::{Error, Renderer, Variants, grade_message, group_channel, group_minutes};
 
 const ROLE: &str = "hololive_alarm_worker";
 const INSERT_MEMBER: Statement = Statement::asset(
@@ -122,9 +122,8 @@ async fn render_for(
     events: &[Event],
     card: bool,
 ) -> (Variants, u64) {
-    let renderer = Renderer::load(pool.clone(), origin.map(str::to_owned))
-        .await
-        .expect("renderer");
+    let templates = hololive_dbtest::messages::renderer(pool).await;
+    let renderer = Renderer::new(pool.clone(), templates, origin.map(str::to_owned));
     let refs: Vec<&Event> = events.iter().collect();
     let mut members = renderer.members();
     let variants = renderer
@@ -384,11 +383,16 @@ async fn a_missing_message_string_refuses_to_load() {
         .execute(&DROP_STRING, &[])
         .await
         .expect("drop message string");
-    let error = Strings::load(&db.open_role_pool(ROLE).await)
+    let pool = db.open_role_pool(ROLE).await;
+    let templates = hololive_dbtest::messages::incomplete(&pool).await;
+    let renderer = Renderer::new(pool, templates, None);
+    let event = broadcast_event("UCtest", "abcdefghijk", "", 1);
+    let error = renderer
+        .render(&[&event], &mut renderer.members(), false)
         .await
         .expect_err("missing misc/alarm_no_title");
     assert!(
-        matches!(&error, Error::Strings(messagestrings::Error::Missing(missing)) if missing == &["misc/alarm_no_title"]),
+        matches!(&error, Error::Strings(messagestrings::Error::Template(_))),
         "{error}"
     );
 }
@@ -396,9 +400,9 @@ async fn a_missing_message_string_refuses_to_load() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn anniversaries_without_years_are_not_rendered() {
     let db = TestDatabase::new().await;
-    let renderer = Renderer::load(db.open_role_pool(ROLE).await, None)
-        .await
-        .expect("renderer");
+    let pool = db.open_role_pool(ROLE).await;
+    let templates = hololive_dbtest::messages::renderer(&pool).await;
+    let renderer = Renderer::new(pool, templates, None);
     let event = Event::Celebration(Celebration {
         kind: CelebrationKind::Anniversary,
         member_id: 1,
@@ -554,4 +558,57 @@ async fn grouped_official_alarms_list_five_and_link_the_rest() {
     assert_eq!(few["buttons"], json!([]));
 
     assert_eq!(card(&pool, None, &events).await, None);
+}
+
+#[test]
+fn grouped_notifications_only_use_an_override_shared_by_every_broadcast() {
+    let first = broadcast("A", "first", "", 1);
+    let same = broadcast("A", "second", "", 1);
+    let other = broadcast("B", "third", "", 1);
+    assert_eq!(group_channel(&[&first, &same]), "A");
+    assert_eq!(group_channel(&[&first, &other]), "");
+    assert_eq!(group_channel(&[&other, &first]), "");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_channel_override_applies_to_the_right_broadcast_and_format() {
+    let db = TestDatabase::new().await;
+    let insert = Statement::asset(
+        "INSERT INTO notification_templates (template_key, channel_id, format_variant, body)
+         VALUES ('ALARM_DISPATCH_NOTIFICATION', 'UCtarget', 'plain', $1)",
+    );
+    db.pool()
+        .acquire()
+        .await
+        .unwrap()
+        .execute(&insert, &[&"채널 {{ title }}"])
+        .await
+        .unwrap();
+    let pool = db.open_role_pool(ROLE).await;
+    let templates = hololive_dbtest::messages::renderer(&pool).await;
+    db.pool()
+        .acquire()
+        .await
+        .unwrap()
+        .execute(
+            &Statement::asset("DELETE FROM notification_templates WHERE channel_id = 'UCtarget'"),
+            &[],
+        )
+        .await
+        .unwrap();
+    let renderer = Renderer::new(pool, templates, None);
+    let mut members = renderer.members();
+    let target = broadcast_event("UCtarget", "abcdefghijk", "제목", 1);
+    let other = broadcast_event("UCother", "abcdefghijk", "제목", 1);
+    let scoped = renderer
+        .render(&[&target], &mut members, false)
+        .await
+        .unwrap();
+    let common = renderer
+        .render(&[&other], &mut members, false)
+        .await
+        .unwrap();
+    assert_eq!(scoped.plain, "채널 제목");
+    assert_ne!(common.plain, scoped.plain);
+    assert_eq!(common.rich_text, scoped.rich_text);
 }

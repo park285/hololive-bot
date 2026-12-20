@@ -92,6 +92,7 @@ deployment baseline for the terminated Osaka VM (its boot volume was deleted on
 | API plane 조립 | Rust `hololive/hololive-api/src/app`, `src/cmd` | process 자원(`bot`·`admin`·`youtube_plane` pool, Valkey client 1개, bot·admin plane이 빌려 쓰는 단일 ACL Service·Holodex·공식 일정 서비스)의 생성·borrower join·최종 close, plane 사이 in-process 주입(admin→bot Iris 방 목록). |
 | API bot runtime | Rust `hololive/hololive-api/src/bot` | Bot inbox/outbox/handoff 루프, Iris 웹훅 ingress, 명령 라우팅, short-link 및 `:30091/metrics` |
 | API bot 명령 | Rust `crates/bot-commands/src` | 메시지 해석, 멤버 조회, 명령 handler와 답장 문구 |
+| 메시지 템플릿 | Rust `crates/store/src/template`, `hololive/hololive-api/src/cmd/templates.rs` | [SQLite 게시 이력과 워커 스냅샷](runbooks/message-templates.md), 채널별 두 서식과 단문 검증 |
 | API bot 저장소 | Rust `crates/bot-durability/src` | Bot durable SQLite inbox·reply outbox·명령 원장·웹훅 nonce·공식 이미지 저장과 `bot-durable-admin` 운영 명령 |
 | API 이미지 렌더링 | Rust `crates/bot-commands/src/render`, `hololive/hololive-render`(공용 그리기·사진), `crates/render-calendar`, `crates/render-schedule` | [달력과 일정표](services/hololive-api.md#달력과-일정표-렌더링)의 요청 병합·우선순위·결과 캐시와 CPU 렌더링 |
 | API 일정 포스터 | Rust `crates/schedule-poster/src`, `crates/api-shared/src/scheduleposter` | 포스터 수집·행 추출·변경 감지는 전자, admin·bot plane이 함께 쓰는 `schedule_poster*` 테이블 SQL과 일정표 행·변경 적용은 후자 |

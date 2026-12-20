@@ -153,7 +153,6 @@ where
             Ok(claimed) => worked |= claimed,
             Err(error) => {
                 tracing::error!(error = %error, "claim reply handoff checks failed");
-                worked = false;
                 break;
             }
         }
@@ -209,7 +208,7 @@ impl PendingChecks {
                 () = shutdown.cancelled() => return false,
                 () = self.join_one() => {}
                 () = wake.notified(), if available => return true,
-                () = &mut refill, if full && available => return true,
+                () = &mut refill, if available => return true,
             }
             if (full && self.tasks.len() <= BATCH_SIZE / 2)
                 || (!self.tasks.is_empty() && self.earliest() != before)
@@ -421,6 +420,20 @@ mod tests {
         assert!(pending.refill_ready(&wake, &shutdown).await);
         assert_eq!(start.elapsed(), FIRST_CHECK);
         assert_eq!(pending.tasks.len(), BATCH_SIZE - 1);
+        assert_eq!(pending.earliest(), Some(check));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refill_timer_reopens_partial_batch_without_notification() {
+        let shutdown = CancellationToken::new();
+        let wake = Notify::new();
+        let mut pending = PendingChecks::default();
+        let check = OffsetDateTime::UNIX_EPOCH;
+        pending.spawn(check, std::future::pending());
+        let start = tokio::time::Instant::now();
+        assert!(pending.refill_ready(&wake, &shutdown).await);
+        assert_eq!(start.elapsed(), FIRST_CHECK);
+        assert_eq!(pending.tasks.len(), 1);
         assert_eq!(pending.earliest(), Some(check));
     }
 }

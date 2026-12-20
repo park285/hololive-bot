@@ -27,8 +27,6 @@ use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
 use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse};
 use hololive_store::member::{self, CalendarEntry, Member, Roster};
-use hololive_store::messagestrings::MessageStrings;
-use hololive_store::template::Renderer;
 
 use crate::bot::orchestration::ingress::{RoomAccess, RoomObserver};
 use crate::bot::orchestration::prerender_sources::CelebrationRefresher;
@@ -69,11 +67,12 @@ const ROLE: &str = "hololive_runtime";
 pub async fn seeded_formatter() -> (TestDatabase, Formatter) {
     let db = TestDatabase::new().await;
     let pool = db.open_role_pool(ROLE).await;
-    let strings = MessageStrings::load(&pool).await.expect("message strings");
+    let templates = hololive_dbtest::messages::renderer(&pool).await;
+    let strings = templates.strings().expect("message strings");
     strings
         .validate(&REQUIRED_MESSAGE_STRINGS)
         .expect("required message strings");
-    let formatter = Formatter::new("!", Renderer::new(pool), strings, true);
+    let formatter = Formatter::new("!", templates, strings, true);
     (db, formatter)
 }
 

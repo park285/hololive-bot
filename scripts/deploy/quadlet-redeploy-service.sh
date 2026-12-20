@@ -604,6 +604,14 @@ for service in "${services[@]}"; do
   if [[ "$mode" == resume || "$mode" == quiesce ]]; then
     python3 "$pair_tool" verify-retained "$service" "$release/previous" "$release/candidate" "$deploy_root"
   fi
+  if [[ "$service" == hololive-api || "$service" == hololive-alarm-worker ]]; then
+    python3 "$pair_tool" check-templates "$service" "$release/candidate"
+  fi
+  if [[ "$mode" == deploy && "$service" == hololive-alarm-worker ]]; then
+    python3 "$pair_tool" candidate hololive-api "$release/template-owner" "$migrator_id" <"$quadlet_dir/hololive-api.container"
+    python3 "$pair_tool" check-templates hololive-api "$release/template-owner"
+    python3 "$pair_tool" verify-source hololive-api "$release/template-owner"
+  fi
 done
 
 if [[ "$mode" == quiesce ]]; then

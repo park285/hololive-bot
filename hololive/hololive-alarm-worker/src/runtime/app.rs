@@ -7,7 +7,6 @@ use std::time::Duration;
 use hololive_alarm_checker::LiveSource;
 use hololive_alarm_core::config::RuntimeConfig;
 use hololive_alarm_core::ledger::{self, Publisher};
-use hololive_alarm_dispatch::render::Strings;
 use hololive_alarm_sources::eventgrade;
 use hololive_alarm_sources::subscription::{self, Subscriptions};
 use hololive_alarm_youtube::kv::ValkeyKv;
@@ -20,7 +19,9 @@ use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
 use hololive_shared::kakaobot;
 use hololive_shared::lifecycle::{self, Options, Reporter};
+use hololive_shared::metrics::Metric;
 use hololive_store::kakaoroom::Catalog;
+use hololive_store::template::Renderer;
 use hololive_valkey::Valkey;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
@@ -81,12 +82,12 @@ async fn assemble<S: LiveSource>(
         kakao,
         holodex,
     } = infra;
-    let strings = Strings::load(&pool)
+    let templates = Renderer::reader(&config.template_snapshot_dir)
         .await
-        .context("notification egress: load egress message strings")?;
+        .context("open published notification templates")?;
     let deps = deps(config, pool, &valkey, (iris, kakao));
     let instruments = Instruments::default();
-    let engine = youtube_engine(&deps, &instruments).await?;
+    let engine = youtube_engine(&deps, &instruments, templates.clone())?;
     let mut assembly = Assembly::default();
     let registry = workers::registry(
         &config.profile,
@@ -97,7 +98,7 @@ async fn assemble<S: LiveSource>(
     .context("worker registry")?;
     let (advance, targets) = watch::channel(config.scheduler.target_minutes.clone());
     egress::scheduler(&deps, &mut assembly, holodex, targets);
-    runners(&deps, &mut assembly, strings, (&engine, &instruments))?;
+    runners(&deps, &mut assembly, templates, (&engine, &instruments))?;
     let internal = internal_routes(&deps.pool, advance);
     let (runners, gather) = assembly.into_parts();
     let served = Served {
@@ -138,35 +139,52 @@ fn deps<'a>(
     }
 }
 
-async fn youtube_engine(
+fn youtube_engine(
     deps: &Deps<'_>,
     instruments: &Instruments,
+    templates: Renderer,
 ) -> Result<Engine<ValkeyKv, iris_client::Client>, Failure> {
     let owner = instance_id("youtube-dispatcher").context("create youtube outbox dispatcher")?;
     Engine::new(engine::Parts {
+        templates,
         pool: deps.pool.clone(),
         kv: Arc::clone(&deps.kv),
         sender: deps.sender(),
         config: engine::Config::from_policy(&deps.config.profile.youtube_delivery, &owner),
         instrumentation: instruments.youtube_delivery.clone(),
     })
-    .await
     .context("create youtube outbox dispatcher")
 }
 
 fn runners(
     deps: &Deps<'_>,
     assembly: &mut Assembly,
-    strings: Strings,
+    templates: Renderer,
     youtube: (&Engine<ValkeyKv, iris_client::Client>, &Instruments),
 ) -> Result<(), Failure> {
     let (engine, instruments) = youtube;
-    egress::alarm_dispatch(deps, assembly, strings, instruments)
+    egress::alarm_dispatch(deps, assembly, templates.clone(), instruments)
         .context("notification egress: alarm dispatch")?;
     egress::maintenance(deps, assembly);
     egress::youtube(deps, assembly, engine, instruments);
     let (publisher, exported) = (deps.publisher.clone(), engine.clone());
     assembly.export(move |families| {
+        families.add_count(
+            Metric::gauge(
+                "hololive_template_generation",
+                "Message template generation used by the alarm worker.",
+            ),
+            &[],
+            templates.snapshot().generation.unsigned_abs(),
+        );
+        families.add_count(
+            Metric::counter(
+                "hololive_template_refresh_failures_total",
+                "Failed reads of the published message templates.",
+            ),
+            &[],
+            templates.refresh_failures(),
+        );
         publisher.export(families);
         exported.export(families);
         hololive_holodex::export(families);

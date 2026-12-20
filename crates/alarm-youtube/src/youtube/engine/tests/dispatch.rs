@@ -323,6 +323,32 @@ async fn survivor_is_sent_alone(fx: &Fixture, stale: i64, fresh: i64, fresh_id: 
 }
 
 #[tokio::test]
+async fn a_rate_limited_group_can_still_fall_back_after_a_confirmed_rejection() {
+    let fx = Fixture::new().await;
+    let (first, second) = rate_limited_group(&fx, "shrtfb00001", "shrtfb00002").await;
+    fx.retry_now(first).await;
+    fx.retry_now(second).await;
+    fx.iris.script([Reply::Json(400, REJECTED)]);
+    fx.process().await;
+    assert_eq!(fx.deliveries(first).await, ["room-a:SENT"]);
+    assert_eq!(fx.deliveries(second).await, ["room-a:SENT"]);
+    let sent = fx.iris.sent();
+    assert_eq!(sent.len(), 4);
+    assert_eq!(sent[0].client_request_id, sent[1].client_request_id);
+    assert_eq!(sent[0].data, sent[1].data);
+    assert_ne!(sent[2].client_request_id, sent[3].client_request_id);
+    for id in ["shrtfb00001", "shrtfb00002"] {
+        assert_eq!(
+            sent[2..]
+                .iter()
+                .filter(|entry| entry.data.contains(id))
+                .count(),
+            1
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_grouped_retry_still_delivers_its_fresh_member_after_another_expires() {
     let fx = Fixture::new().await;
     let (stale, fresh) = rate_limited_group(&fx, "shrtexp0001", "shrtexp0002").await;

@@ -42,6 +42,7 @@ impl LiveSource for NoLive {
 
 fn config(dir: &Path, identity: &Identity, overrides: &[(&str, &str)]) -> RuntimeConfig {
     let mut config = RuntimeConfig::load(&env(dir, overrides)).expect("runtime config");
+    config.template_snapshot_dir = dir.join("templates");
     config.server.h3_addr = "127.0.0.1:0".to_owned();
     config.server.h3_cert_file.clone_from(&identity.cert_file);
     config.server.h3_key_file.clone_from(&identity.key_file);
@@ -54,6 +55,7 @@ async fn runtime(database: &TestDatabase, config: &RuntimeConfig) -> Runtime {
     let valkey = Valkey::connect(&testvalkey::service(testvalkey::Service::Worker, VALKEY_DB))
         .await
         .expect("valkey");
+    hololive_dbtest::messages::publish(database.pool(), &config.template_snapshot_dir).await;
     let infra = Infrastructure {
         pool: database.open_role_pool(ROLE).await,
         valkey,
@@ -155,6 +157,8 @@ fn assert_families(exposition: &str) {
     assert!(exposition.starts_with("HTTP/1.1 200"), "{exposition}");
     for family in [
         "\nhololive_db_pool_acquires_total{pool=\"alarm_worker\"}",
+        "\nhololive_template_generation 1",
+        "\nhololive_template_refresh_failures_total 0",
         "\nalarm_dispatch_publish_requested_deliveries_total 0",
         "\nalarm_dispatch_wakeup_sent_total 0",
         "\nalarm_dispatch_runner_empty_polls_total",
@@ -307,6 +311,7 @@ async fn the_production_connect_path_builds_a_runtime_with_real_clients() {
     let config = config(dir.path(), &identity, &overrides);
     assert!(config.holodex.config.distributed.enabled);
 
+    hololive_dbtest::messages::publish(database.pool(), &config.template_snapshot_dir).await;
     let infra = connect(&config, database.open_role_pool(ROLE).await)
         .await
         .expect("connect production clients");

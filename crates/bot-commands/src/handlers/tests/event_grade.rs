@@ -51,16 +51,16 @@ impl EventGradeRegistrar for FakeRegistrar {
     }
 }
 
-fn minimal_formatter(db_pool: hololive_db::postgres::Pool) -> crate::formatter::Formatter {
+async fn minimal_formatter(db_pool: hololive_db::postgres::Pool) -> crate::formatter::Formatter {
     let strings = hololive_store::messagestrings::MessageStrings::from_entries([]);
-    let renderer = hololive_store::template::Renderer::new(db_pool);
+    let renderer = hololive_dbtest::messages::renderer(&db_pool).await;
     crate::formatter::Formatter::new("!", renderer, strings, false)
 }
 
 #[tokio::test]
 async fn event_grade_validates_inputs_and_handles_missing_registrar() {
     let db = hololive_dbtest::TestDatabase::new().await;
-    let formatter = minimal_formatter(db.pool().clone());
+    let formatter = minimal_formatter(db.pool().clone()).await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-eg-1");
     let ctx = DispatchContext {
@@ -121,7 +121,7 @@ fn relay_registrar(now: OffsetDateTime) -> FakeRegistrar {
 #[tokio::test]
 async fn event_grade_formats_registered_window_and_error_outcomes() {
     let db = hololive_dbtest::TestDatabase::new().await;
-    let formatter = minimal_formatter(db.pool().clone());
+    let formatter = minimal_formatter(db.pool().clone()).await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-eg-2");
     let now = test_now();
@@ -165,7 +165,7 @@ async fn event_grade_formats_registered_window_and_error_outcomes() {
 #[tokio::test]
 async fn event_grade_rejects_mismatched_region_and_rounds_subsecond() {
     let db = hololive_dbtest::TestDatabase::new().await;
-    let formatter = minimal_formatter(db.pool().clone());
+    let formatter = minimal_formatter(db.pool().clone()).await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-eg-3");
     let now = test_now();

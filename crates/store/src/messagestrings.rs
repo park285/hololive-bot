@@ -102,6 +102,8 @@ pub const ALARM_WORKER_EGRESS: Requirements<'static> = Requirements {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("invalid message string: {0}")]
+    Template(#[from] templates::Error),
     #[error("load message strings")]
     Query(#[source] postgres::Error),
     #[error("message strings missing required entries: {}", .0.join(", "))]
@@ -121,11 +123,7 @@ impl MessageStrings {
             .acquire_until(Instant::now() + LOAD_TIMEOUT)
             .await
             .map_err(Error::Query)?;
-        let rows = lease.query(&LOAD, &[]).await.map_err(Error::Query)?;
-        rows.iter()
-            .map(entry)
-            .collect::<Result<Vec<_>, _>>()
-            .map(Self::from_entries)
+        entries(&lease).await.map(Self::from_entries)
     }
 
     pub fn from_entries(entries: impl IntoIterator<Item = Entry>) -> Self {
@@ -173,6 +171,15 @@ impl MessageStrings {
             .and_then(|values| values.get(key))
             .map_or("", String::as_str)
     }
+}
+
+pub(crate) async fn entries(db: &impl Querier) -> Result<Vec<Entry>, Error> {
+    db.query(&LOAD, &[])
+        .await
+        .map_err(Error::Query)?
+        .iter()
+        .map(entry)
+        .collect()
 }
 
 fn entry(row: &Row) -> Result<Entry, Error> {

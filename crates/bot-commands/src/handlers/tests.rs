@@ -16,8 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use hololive_dbtest::TestDatabase;
-use hololive_store::messagestrings::MessageStrings;
-use hololive_store::template::{Format, Renderer};
+use hololive_store::template::Format;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
@@ -43,11 +42,12 @@ pub fn cmd(room: &str) -> command::Context {
 pub async fn test_formatter() -> (TestDatabase, Formatter) {
     let db = TestDatabase::new().await;
     let pool = db.open_role_pool(ROLE).await;
-    let strings = MessageStrings::load(&pool).await.expect("message strings");
+    let templates = hololive_dbtest::messages::renderer(&pool).await;
+    let strings = templates.strings().expect("message strings");
     strings
         .validate(&REQUIRED_MESSAGE_STRINGS)
         .expect("required message strings");
-    let formatter = Formatter::new("!", Renderer::new(pool), strings, true);
+    let formatter = Formatter::new("!", templates, strings, true);
     (db, formatter)
 }
 

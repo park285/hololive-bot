@@ -102,7 +102,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
             return Ok(());
         };
         let streams = to_formatter_streams(&raw, &HashMap::new(), &collabs);
-        let reply = ctx.reply();
+        let reply = ctx.reply().for_channel(&channel.id);
         ctx.send_list_or(
             reply.schedule_list(
                 &channel.name,

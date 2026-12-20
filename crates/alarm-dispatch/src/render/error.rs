@@ -36,15 +36,11 @@ fn format_render(key: TemplateKey, format: Option<Format>, source: &template::Er
 }
 
 impl Error {
-    pub fn database(&self) -> Option<&postgres::Error> {
+    pub const fn database(&self) -> Option<&postgres::Error> {
         match self {
             Self::Query(error)
             | Self::Strings(messagestrings::Error::Query(error))
             | Self::Members(member::Error::Query(error)) => Some(error),
-            Self::Render {
-                source: template::Error::Query(error),
-                ..
-            } => Some(error),
             _ => None,
         }
     }

@@ -238,6 +238,7 @@ pub struct Instrumentation {
 }
 
 pub struct Parts<K, L> {
+    pub templates: hololive_store::template::Renderer,
     pub pool: Pool,
     pub kv: Arc<K>,
     pub sender: Sender<L>,
@@ -279,8 +280,9 @@ fn ticker(period: Duration) -> tokio::time::Interval {
 }
 
 impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
-    pub async fn new(parts: Parts<K, L>) -> Result<Self, EngineError> {
+    pub fn new(parts: Parts<K, L>) -> Result<Self, EngineError> {
         let Parts {
+            templates,
             pool,
             kv,
             sender,
@@ -289,7 +291,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         } = parts;
         config.validate()?;
         let store = Store::new(pool.clone(), config.store()).map_err(EngineError::Store)?;
-        let formatter = Formatter::load(pool).await.map_err(EngineError::Format)?;
+        let formatter = Formatter::new(pool, templates).map_err(EngineError::Format)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 store,

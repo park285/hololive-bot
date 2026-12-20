@@ -4,8 +4,7 @@ use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_store::member::Member;
-use hololive_store::messagestrings::MessageStrings;
-use hololive_store::template::{Format, Renderer};
+use hololive_store::template::Format;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -592,7 +591,8 @@ async fn formatter_matches_reference_outputs() {
     let clock = Clock(OffsetDateTime::parse(&fixture.now, &Rfc3339).expect("fixture now"));
     let db = TestDatabase::new().await;
     let pool = db.open_role_pool(ROLE).await;
-    let strings = MessageStrings::load(&pool).await.expect("message strings");
+    let templates = hololive_dbtest::messages::renderer(&pool).await;
+    let strings = templates.strings().expect("message strings");
     strings
         .validate(&REQUIRED_MESSAGE_STRINGS)
         .expect("required message strings");
@@ -600,7 +600,11 @@ async fn formatter_matches_reference_outputs() {
         drop_templates(&db, &case.drop).await;
         let formatter = Formatter::new(
             &case.prefix,
-            Renderer::new(pool.clone()),
+            if case.drop.is_empty() {
+                templates.clone()
+            } else {
+                hololive_dbtest::messages::incomplete(&pool).await
+            },
             strings.clone(),
             !case.no_fold,
         );

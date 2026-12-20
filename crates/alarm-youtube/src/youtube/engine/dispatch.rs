@@ -10,7 +10,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::audit::{self, Mode};
-use super::format::Message;
+use super::format::{Batch, Message};
 use super::{Claimed, Engine};
 use crate::kv::Kv;
 use crate::youtube::lifecycle::Failure;
@@ -47,8 +47,8 @@ impl Tally {
     }
 }
 
-#[derive(Default)]
 struct Formatted {
+    batch: Batch,
     messages: HashMap<i64, Message>,
     failures: HashSet<i64>,
 }
@@ -312,17 +312,25 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         Ok(())
     }
 
-    async fn preformat(&self, rows: &[Delivery], outboxes: &HashMap<i64, Outbox>) -> Formatted {
-        let ids = unique(rows.iter().map(|row| row.outbox_id));
-        let items: Vec<&Outbox> = ids.iter().filter_map(|id| outboxes.get(id)).collect();
-        let mut formatted = Formatted::default();
+    async fn preformat(&self, groups: &[Group]) -> Formatted {
+        let mut seen = HashSet::new();
+        let items: Vec<&Outbox> = groups
+            .iter()
+            .filter(|group| group.frozen.is_none() || group.claimed.len() > 1)
+            .flat_map(|group| &group.claimed.outboxes)
+            .filter(|outbox| seen.insert(outbox.id))
+            .collect();
+        let mut formatted = Formatted {
+            batch: self.inner.formatter.batch(&items).await,
+            messages: HashMap::with_capacity(items.len()),
+            failures: HashSet::new(),
+        };
         if items.is_empty() {
             return formatted;
         }
         let now = OffsetDateTime::now_utc();
-        let results = match self
-            .inner
-            .formatter
+        let results = match formatted
+            .batch
             .posts(&items, now, &self.inner.metrics)
             .await
         {
@@ -350,7 +358,6 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
     }
 
     async fn dispatch_rows(&self, rows: Vec<Delivery>, outboxes: HashMap<i64, Outbox>) -> Tally {
-        let formatted = Arc::new(self.preformat(&rows, &outboxes).await);
         let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
         let frozen = match self.inner.store.load_frozen_requests(&ids).await {
             Ok(frozen) => frozen,
@@ -362,6 +369,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         let (mut groups, remaining) = frozen_groups(&rows, &outboxes, frozen);
         let (unfrozen, orphans) = group_rows(remaining, &outboxes);
         groups.extend(unfrozen);
+        let formatted = Arc::new(self.preformat(&groups).await);
         let mut tally = Tally::default();
         for orphan in orphans {
             tally.fail(orphan.outbox_id);

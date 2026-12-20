@@ -57,14 +57,24 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
             .collect();
         let hours = i64::from(UPCOMING_HOURS);
         if filtered.is_empty() {
-            let message = ctx.reply().member_no_upcoming(&label, hours).await;
+            let message = ctx
+                .reply()
+                .for_channels(&channel_ids)
+                .member_no_upcoming(&label, hours)
+                .await;
             ctx.send_message(&message).await?;
             return Ok(());
         }
         let Some(formatted) = self.enrich_streams(ctx, &filtered).await? else {
             return Ok(());
         };
-        send_upcoming(ctx, &formatted, formatter::upcoming_page_path(&channel_ids)).await
+        send_upcoming(
+            ctx,
+            &formatted,
+            formatter::upcoming_page_path(&channel_ids),
+            &channel_ids,
+        )
+        .await
     }
 
     async fn execute_all<R: ReplySink>(
@@ -79,12 +89,12 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
             raw.truncate(display_limit);
         }
         if raw.is_empty() {
-            return send_upcoming(ctx, &[], None).await;
+            return send_upcoming(ctx, &[], None, &[]).await;
         }
         let Some(formatted) = self.enrich_streams(ctx, &raw).await? else {
             return Ok(());
         };
-        send_upcoming(ctx, &formatted, formatter::upcoming_page_path(&[])).await
+        send_upcoming(ctx, &formatted, formatter::upcoming_page_path(&[]), &[]).await
     }
 
     async fn resolve_channels<R: ReplySink>(
@@ -168,9 +178,10 @@ async fn send_upcoming<R: ReplySink>(
     ctx: &DispatchContext<'_, R>,
     streams: &[formatter::Stream],
     page: Option<String>,
+    channels: &[String],
 ) -> Result<(), HandlerError> {
     let hours = i64::from(UPCOMING_HOURS);
-    let reply = ctx.reply();
+    let reply = ctx.reply().for_channels(channels);
     ctx.send_list_or(
         reply.upcoming_list(streams, hours, ctx.list_space(page)),
         || reply.upcoming_streams(streams, hours),

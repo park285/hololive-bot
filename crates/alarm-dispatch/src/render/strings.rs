@@ -1,31 +1,33 @@
-use hololive_db::postgres::Pool;
 use hololive_store::messagestrings::{
-    self, MISC_ALARM_NO_STREAM, MISC_ALARM_NO_TITLE, MISC_VTUBER_FALLBACK, MessageStrings,
+    MISC_ALARM_NO_STREAM, MISC_ALARM_NO_TITLE, MISC_VTUBER_FALLBACK,
 };
 
-use super::Error;
+use std::sync::atomic::Ordering;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Strings {
-    pub vtuber_fallback: String,
-    pub alarm_no_title: String,
-    pub alarm_no_stream: String,
-}
+use super::{Batch, Broadcast, Error, Members};
 
-impl Strings {
-    pub async fn load(pool: &Pool) -> Result<Self, Error> {
-        let loaded = MessageStrings::load(pool).await.map_err(Error::Strings)?;
-        Self::from_store(&loaded)
+impl Batch<'_> {
+    pub(super) async fn member_name(
+        &self,
+        members: &mut Members,
+        channel_id: &str,
+    ) -> Result<String, Error> {
+        let name = members.display_name(channel_id).await?;
+        if !name.is_empty() {
+            return Ok(name);
+        }
+        self.missing_names.fetch_add(1, Ordering::Relaxed);
+        self.templates
+            .literal(MISC_VTUBER_FALLBACK)
+            .map_err(Error::Strings)
     }
 
-    pub fn from_store(loaded: &MessageStrings) -> Result<Self, Error> {
-        loaded
-            .validate(&messagestrings::ALARM_WORKER_EGRESS)
-            .map_err(Error::Strings)?;
-        Ok(Self {
-            vtuber_fallback: loaded.text(MISC_VTUBER_FALLBACK).to_owned(),
-            alarm_no_title: loaded.text(MISC_ALARM_NO_TITLE).to_owned(),
-            alarm_no_stream: loaded.text(MISC_ALARM_NO_STREAM).to_owned(),
-        })
+    pub(super) fn title(&self, broadcast: &Broadcast) -> Result<String, Error> {
+        let key = match &broadcast.stream {
+            None => MISC_ALARM_NO_STREAM,
+            Some(stream) if stream.title.trim().is_empty() => MISC_ALARM_NO_TITLE,
+            Some(stream) => return Ok(stream.title.trim().to_owned()),
+        };
+        self.templates.literal(key).map_err(Error::Strings)
     }
 }

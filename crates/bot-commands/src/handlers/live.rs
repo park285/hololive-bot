@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
 use super::ports::{CollabMembersReader, LiveQueryReader, MemberLookup};
@@ -51,7 +49,17 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
             ctx.send_error(ErrorKey::LiveStreamQueryFailed).await?;
             return Ok(());
         };
-        send_live(ctx, &snapshot, &label, &collabs).await
+        let channels = match &request.scope {
+            livequery::Scope::All => &[][..],
+            livequery::Scope::Member { channel_ids, .. } => channel_ids.as_slice(),
+        };
+        let reply = ctx.reply().for_channels(channels);
+        ctx.send_list_or(
+            formatter::live_list(&snapshot, &collabs, ctx.list_capacity()),
+            || reply.live_query(&snapshot, &label, &collabs),
+        )
+        .await?;
+        Ok(())
     }
 
     async fn resolve_target<R: ReplySink>(
@@ -84,21 +92,6 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
             LookupOutcome::Handled => Ok(None),
         }
     }
-}
-
-async fn send_live<R: ReplySink>(
-    ctx: &DispatchContext<'_, R>,
-    snapshot: &Snapshot,
-    label: &str,
-    collabs: &HashMap<String, Vec<String>>,
-) -> Result<(), HandlerError> {
-    let reply = ctx.reply();
-    ctx.send_list_or(
-        formatter::live_list(snapshot, collabs, ctx.list_capacity()),
-        || reply.live_query(snapshot, label, collabs),
-    )
-    .await?;
-    Ok(())
 }
 
 fn log_diagnostics(snapshot: &Snapshot) {

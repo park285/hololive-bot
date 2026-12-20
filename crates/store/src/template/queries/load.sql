@@ -1,4 +1,3 @@
-SELECT body, row_version
+SELECT template_key, format_variant, channel_id, body
 FROM notification_templates
-WHERE id = $1 AND template_key = $2
-  AND channel_id IS NOT DISTINCT FROM NULLIF($3, '')
+ORDER BY template_key, format_variant, channel_id NULLS FIRST

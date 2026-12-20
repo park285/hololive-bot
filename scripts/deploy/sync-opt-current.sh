@@ -473,6 +473,8 @@ else
   chown root:root "$OPT_ROOT" "$(dirname "$OPT_ROOT")"
   install -Z -d -m 0700 -- "$OPT_ROOT/bot-durable"
   chown 1000:1000 "$OPT_ROOT/bot-durable"
+  install -Z -d -m 0750 -- "$OPT_ROOT/template-snapshots"
+  chown 1000:1000 "$OPT_ROOT/template-snapshots"
   log "ownership normalized (exec tree root, runtime data uid 1000, bot durable store 0700)"
 fi
 

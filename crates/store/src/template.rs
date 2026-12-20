@@ -4,7 +4,10 @@ use std::str::FromStr;
 mod context;
 mod engine;
 mod filters;
+mod migration;
+mod reader;
 mod store;
+mod strings;
 #[cfg(test)]
 mod tests;
 
@@ -16,8 +19,11 @@ pub use context::{
     OutboxPost, Profile, ProfileLink, ProfileRow, ScheduleEntry, UpcomingStream, UpcomingStreams,
     XSpaceStarted,
 };
+pub use engine::contract;
 pub use engine::{Invalid, RenderError, validate};
-pub use store::{Error, Renderer, Request};
+pub use filters::register as register_filters;
+pub use migration::{ImportError, channel_target, check_entries, import};
+pub use store::{Error, Renderer, Request, SNAPSHOT_DIR_ENV, snapshot_directory};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TemplateKey {

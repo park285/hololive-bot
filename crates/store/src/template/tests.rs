@@ -1,9 +1,9 @@
-use minijinja::Value;
-use minijinja::value::Serde;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
+use templates::{Bundle, Entry, Scope};
 
-use super::engine::Compiled;
+use super::engine::{CONTRACT, key as message_key};
 use super::*;
 
 #[derive(Deserialize)]
@@ -17,7 +17,7 @@ struct Seed {
 struct Vector {
     key: String,
     name: String,
-    context: serde_json::Value,
+    context: Value,
     plain: String,
     richtext: String,
 }
@@ -30,13 +30,13 @@ fn vectors() -> Vec<Vector> {
     serde_json::from_str(include_str!("fixtures/vectors.json")).expect("vector fixture")
 }
 
-fn typed<C: Context + DeserializeOwned>(key: TemplateKey, raw: serde_json::Value) -> Value {
+fn typed<C: Context + DeserializeOwned>(key: TemplateKey, raw: Value) -> Value {
     assert!(C::KEYS.contains(&key), "{key} context");
     let context: C = serde_json::from_value(raw).expect("typed context");
-    Value::from(Serde(context))
+    serde_json::to_value(context).expect("serialize typed context")
 }
 
-fn context(key: TemplateKey, raw: serde_json::Value) -> Value {
+fn context(key: TemplateKey, raw: Value) -> Value {
     match key {
         TemplateKey::OutboxVideo | TemplateKey::OutboxShorts | TemplateKey::OutboxCommunity => {
             typed::<OutboxPost>(key, raw)
@@ -78,6 +78,24 @@ fn seed_body(seeds: &[Seed], key: TemplateKey, format: Format) -> &str {
 }
 
 #[test]
+fn publication_budget_counts_json_escapes_and_reserves_space_for_later_rollbacks() {
+    let bundle = Bundle {
+        id: "publish".into(),
+        contract_id: CONTRACT.into(),
+        defaults_ref: "initial".into(),
+        entries: vec![Entry {
+            key: message_key(TemplateKey::OutboxVideo, Format::Plain),
+            scope: Scope::Channel("채널".into()),
+            body: "한글\n\"제목\"\u{1}".into(),
+        }],
+    };
+    let snapshot = serde_json::json!({"version": 1, "generation": i64::MAX, "bundle": &bundle});
+    let bytes = serde_json::to_vec(&snapshot).unwrap().len();
+    migration::check_snapshot_size(&bundle, bytes).unwrap();
+    assert!(migration::check_snapshot_size(&bundle, bytes - 1).is_err());
+}
+
+#[test]
 fn every_template_key_has_both_seed_variants() {
     let seeds = seeds();
     for key in TemplateKey::ALL {
@@ -102,6 +120,28 @@ fn migrated_seed_bodies_validate() {
 #[test]
 fn migrated_seeds_render_expected_outputs() {
     let seeds = seeds();
+    let mut entries: Vec<_> = seeds
+        .into_iter()
+        .map(|seed| Entry {
+            key: message_key(seed.key.parse().unwrap(), seed.format.parse().unwrap()),
+            scope: Scope::Base,
+            body: seed.body,
+        })
+        .collect();
+    entries.extend(strings::KEYS.iter().map(|name| Entry {
+        key: templates::Key::new(name, "ko", "plain"),
+        scope: Scope::Base,
+        body: "%s {literal}".into(),
+    }));
+    let catalog = contract()
+        .unwrap()
+        .validate(Bundle {
+            id: "test".into(),
+            contract_id: CONTRACT.into(),
+            defaults_ref: "tests".into(),
+            entries,
+        })
+        .expect("all seed variants and filters");
     for vector in vectors() {
         let key: TemplateKey = vector.key.parse().expect("vector key");
         let context = context(key, vector.context);
@@ -109,10 +149,9 @@ fn migrated_seeds_render_expected_outputs() {
             (Format::Plain, &vector.plain),
             (Format::RichText, &vector.richtext),
         ] {
-            let compiled =
-                Compiled::new(seed_body(&seeds, key, format).to_owned()).expect("compile seed");
-            let rendered = compiled
-                .render(&context)
+            let rendered = catalog
+                .for_channel("", "ko", format.as_str())
+                .render_key(key.as_str(), &context)
                 .unwrap_or_else(|error| panic!("{key} {format} {}: {error}", vector.name));
             assert_eq!(&rendered, expected, "{key} {format} {}", vector.name);
         }

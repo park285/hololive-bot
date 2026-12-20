@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use hololive_alarm_core::payload::Event;
 use hololive_alarm_youtube::kv::Kv;
 use tokio_util::sync::CancellationToken;
 
@@ -78,13 +79,12 @@ async fn an_exhausted_retry_budget_moves_to_dlq_and_releases_the_claim_key() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_render_failure_is_routed_before_anything_is_sent() {
     let fixture = Fixture::new([Reply::Json(200, ACCEPTED)]).await;
-    fixture
-        .exec(
-            "DELETE FROM notification_templates WHERE template_key = 'ALARM_DISPATCH_NOTIFICATION'",
-            &[],
-        )
-        .await;
-    fixture.publish(delivery("vecRender01", &[])).await;
+    let mut oversized = delivery("vecRender01", &[]);
+    let Event::Broadcast(broadcast) = &mut oversized.event else {
+        panic!("expected broadcast");
+    };
+    broadcast.schedule_change_message = "x".repeat(64 * 1024);
+    fixture.publish(oversized).await;
     dispatched(&fixture).await;
     assert_eq!(fixture.row().await, row("retry", 1, "unknown"));
     assert_eq!(fixture.iris.requests(), Vec::<String>::new());

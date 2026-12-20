@@ -33,10 +33,11 @@
 ### 공유 라이브러리 (Shared Libraries)
 
 * **hololive-shared:** 홀로라이브 도메인 도큐먼트, 데이터 스키마 및 공통 비즈니스 로직 정의
-* **shared-rs:** 스택 공용 crate(`iris-shared-*`, crates.io 버전 고정)가 logging·환경 변수·H3·health probe·worker 계약·SQLite·cache 같은 중립 경계를 제공합니다. 각 업무 crate는 필요한 crate만 의존합니다.
+* **shared-rs:** 스택 공용 crate(`iris-shared-*`)가 logging·환경 변수·H3·health probe·worker 계약·SQLite·cache를 제공합니다. 메시지 템플릿 두 crate는 [shared-rs 42번 PR](https://github.com/park285/shared-rs/pull/42)의 Git 리비전에 고정하고, SQLite 연결 관리는 기존 crates.io의 `iris-shared-sqlitedb`를 공유합니다.
 
 ### 핵심 데이터 흐름 (Core Flow)
 
+* [메시지 템플릿](docs/current/runbooks/message-templates.md)은 API의 `templates.db`에서 관리합니다. 최초 전환 때 PostgreSQL 원문과 채널별 설정을 이관합니다. 알람 워커는 별도 읽기 전용 디렉터리에서 게시본을 읽습니다.
 * 인바운드 메시지 처리: `Iris Core -> hololive-api (bot plane) -> Command/Service -> PostgreSQL & Valkey`
 * 실시간 알림 발송: `alarm-worker -> PostgreSQL dispatch outbox (Valkey wakeup) -> alarm-worker egress -> Iris Core -> 카카오톡`
 * 유튜브 신작 감지: `collector -> source_observations -> hololive-api YouTube plane -> alarm-worker`

@@ -29,6 +29,7 @@ AddHost=host.docker.internal:host-gateway
 AddHost=vnic-kapu-iris-seoul-fk:100.100.1.5
 AddHost=vnic-kapu-iris-seoul-fk.tail742dd8.ts.net:100.100.1.5
 Volume=/opt/hololive-bot/compose/current/data:/app/data:idmap
+Volume=/opt/hololive-bot/compose/template-snapshots:/app/template-snapshots:ro,idmap
 Volume=${LIVE_LOGS_PATH}:/app/logs:idmap
 # IRIS_BASE_URL_FILE은 소유자가 root이거나 실행 uid여야 한다. idmap이 없으면 root 소유 파일이 overflow uid(65534)로 보여 기동하지 못한다.
 Volume=/opt/hololive-bot/compose/current/runtime-config:/app/runtime-config:ro,idmap
@@ -97,6 +98,7 @@ Environment=ALARM_DISPATCH_RETENTION_DLQ_DAYS=${ALARM_DISPATCH_RETENTION_DLQ_DAY
 Environment=ALARM_DISPATCH_RETENTION_QUARANTINED_DAYS=${ALARM_DISPATCH_RETENTION_QUARANTINED_DAYS}
 Environment=ALARM_DISPATCH_RETENTION_CANCELLED_DAYS=${ALARM_DISPATCH_RETENTION_CANCELLED_DAYS}
 Environment=ALARM_DISPATCH_RETENTION_EVENT_DAYS=${ALARM_DISPATCH_RETENTION_EVENT_DAYS}
+Environment=HOLOLIVE_TEMPLATE_SNAPSHOT_DIR=/app/template-snapshots
 Environment=LOG_DIR=/app/logs
 Environment=APP_ENV=production
 Environment=IRIS_BASE_URL_ALLOWED_HOSTS=${IRIS_BASE_URL_ALLOWED_HOSTS}

@@ -7,3 +7,4 @@ pub mod migration_runner;
 pub mod migrations;
 pub mod replay_epoch;
 mod shutdown;
+mod template_store;

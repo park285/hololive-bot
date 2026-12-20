@@ -11,6 +11,7 @@ use hololive_db::database;
 use hololive_shared::entrypoint;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
+use hololive_store::template::{self, Renderer};
 
 use super::VERSION;
 use crate::runtime::{self, DATABASE_POOL, Infrastructure, RUNTIME_NAME, Runtime};
@@ -37,6 +38,16 @@ pub fn run(invocation: &Invocation<'_>, stderr: &mut impl Write) -> u8 {
         .enable_all()
         .build()
     {
+        Ok(runtime) if invocation.args == ["--check-templates"] => {
+            let result = runtime.block_on(async {
+                let directory = template::snapshot_directory(env.path(template::SNAPSHOT_DIR_ENV))?;
+                Renderer::reader(&directory).await
+            });
+            match result {
+                Ok(_) => 0,
+                Err(error) => entrypoint::report(stderr, "Invalid worker templates", &error),
+            }
+        }
         Ok(runtime) => runtime.block_on(bootstrap(env, stderr)),
         Err(error) => entrypoint::report(stderr, "Failed to start async runtime", &error),
     }

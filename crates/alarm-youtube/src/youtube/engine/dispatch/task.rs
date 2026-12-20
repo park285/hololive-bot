@@ -82,8 +82,9 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     async fn format_group(&mut self, members: Claimed) {
         let inner = &self.engine.inner;
         let items: Vec<&Outbox> = members.outboxes.iter().collect();
-        match inner
-            .formatter
+        match self
+            .formatted
+            .batch
             .grouped(self.meta.kind, &items, &inner.metrics)
             .await
         {

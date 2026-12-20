@@ -40,6 +40,7 @@ use hololive_valkey::Valkey;
 use iris_client::Client as IrisClient;
 use kakaotalk_bot::BotToken;
 use kakaotalk_bot_runtime::Sender as OfficialSender;
+use templates_sqlite::SqliteStore;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -80,9 +81,8 @@ pub struct BotPlane {
     health: Arc<Health>,
     iris_client: Arc<IrisClient>,
     bot: Arc<ProdBot>,
-    durable_store: Store,
+    stores: BotStores,
     durable: ProdDurableRuntime,
-    image_store: Option<Store>,
     webhook: Arc<WebhookHandler>,
     official_gateway: Option<official::Gateway>,
     closing: Arc<AtomicBool>,
@@ -97,22 +97,10 @@ impl BotPlane {
         env: &Env,
         deps: Dependencies,
     ) -> Result<Self, Failure> {
-        let store = open_durable_store(env).await?;
-        let image_store = match open_official_image_store(config, env).await {
-            Ok(image_store) => image_store,
-            Err(error) => {
-                return Err(with_cleanup(
-                    error,
-                    store.close().await.context("close bot durable store"),
-                ));
-            }
-        };
-        match build_inner(config, deps, store.clone(), image_store.clone()).await {
+        let stores = BotStores::open(config, env).await?;
+        match build_inner(config, deps, &stores) {
             Ok(plane) => Ok(plane),
-            Err(error) => Err(with_cleanup(
-                error,
-                close_stores(&store, image_store.as_ref()).await,
-            )),
+            Err(error) => Err(with_cleanup(error, stores.close().await)),
         }
     }
 
@@ -166,8 +154,8 @@ impl BotPlane {
                 pool: self.pool.clone(),
                 valkey: Arc::clone(&self.valkey).as_ref().clone(),
                 holodex: Arc::clone(&self.holodex),
-                durable: self.durable_store.clone(),
-                images: self.image_store.clone().map(OfficialImageRepository::new),
+                durable: self.stores.durable.clone(),
+                images: self.stores.images.clone().map(OfficialImageRepository::new),
                 health: Arc::clone(&self.health),
                 webhook: Arc::clone(&self.webhook),
                 closing: Arc::clone(&self.closing),
@@ -185,7 +173,7 @@ impl BotPlane {
     }
 
     pub async fn close(self) -> Result<(), Failure> {
-        let closed = close_stores(&self.durable_store, self.image_store.as_ref()).await;
+        let closed = self.stores.close().await;
         self.iris_client.close().await;
         closed
     }
@@ -235,31 +223,80 @@ async fn close_stores(durable: &Store, images: Option<&Store>) -> Result<(), Fai
     }
 }
 
-async fn build_inner(
+#[derive(Clone)]
+struct BotStores {
+    durable: Store,
+    images: Option<Store>,
+    templates: SqliteStore,
+}
+
+impl BotStores {
+    async fn open(config: &BotPlaneConfig, env: &Env) -> Result<Self, Failure> {
+        let paths = crate::template_store::Paths::load(env)?;
+        let durable = open_durable_store(env).await?;
+        let images = match open_official_image_store(config, env).await {
+            Ok(images) => images,
+            Err(error) => {
+                return Err(with_cleanup(
+                    error,
+                    durable.close().await.context("close bot durable store"),
+                ));
+            }
+        };
+        match paths.open().await {
+            Ok(templates) => Ok(Self {
+                durable,
+                images,
+                templates,
+            }),
+            Err(error) => Err(with_cleanup(
+                error,
+                close_stores(&durable, images.as_ref()).await,
+            )),
+        }
+    }
+
+    async fn close(&self) -> Result<(), Failure> {
+        let closed = close_stores(&self.durable, self.images.as_ref()).await;
+        let templates = self
+            .templates
+            .close()
+            .await
+            .context("close template database");
+        match closed {
+            Ok(()) => templates,
+            Err(error) => Err(with_cleanup(error, templates)),
+        }
+    }
+}
+
+fn build_inner(
     config: &BotPlaneConfig,
     deps: Dependencies,
-    store: Store,
-    image_store: Option<Store>,
+    stores: &BotStores,
 ) -> Result<BotPlane, Failure> {
     let iris_client = Arc::new(config.iris.client()?);
     let official_token = official_token(config)?;
     let official_sender = official_sender(official_token.as_ref())?;
-    let official_images = image_store
+    let official_images = stores
+        .images
         .as_ref()
         .map(|store| official_image_host(config, store));
     let alarm = Arc::new(connect_alarm_client(config)?);
     let broadcast_decisions = build_broadcast_worker(&deps.pool, config)?;
-    let strings = Arc::new(load_message_strings(&deps.pool).await?);
+    let renderer = Renderer::new(stores.templates.snapshot());
+    let strings = Arc::new(load_message_strings(&renderer)?);
     let outbox_wake = Arc::new(Notify::new());
     let outbox_totals = Arc::new(Counters::default());
     let (outbox_repo, observed_outbox) =
-        build_observed_outbox(&store, config, &outbox_wake, &outbox_totals)?;
+        build_observed_outbox(&stores.durable, config, &outbox_wake, &outbox_totals)?;
     let bot = build_prod_bot(BotBuildInput {
         config,
         deps: &deps,
         iris_client: &iris_client,
         alarm: &alarm,
         strings: &strings,
+        renderer,
         observed_outbox,
         official_images,
     })?;
@@ -267,7 +304,7 @@ async fn build_inner(
     let webhook_metrics = Arc::new(WebhookMetrics::default());
     let durable = DurableRuntime::new(build_durable_state(DurableBuildInput {
         config,
-        store: &store,
+        store: &stores.durable,
         outbox_repo,
         bot: &bot,
         iris_client: &iris_client,
@@ -279,8 +316,7 @@ async fn build_inner(
     assemble_plane(PlaneAssemblyInput {
         config,
         deps,
-        store,
-        image_store,
+        stores,
         iris_client,
         bot,
         durable,
@@ -294,8 +330,7 @@ async fn build_inner(
 struct PlaneAssemblyInput<'a> {
     config: &'a BotPlaneConfig,
     deps: Dependencies,
-    store: Store,
-    image_store: Option<Store>,
+    stores: &'a BotStores,
     iris_client: Arc<IrisClient>,
     bot: Arc<ProdBot>,
     durable: ProdDurableRuntime,
@@ -308,14 +343,14 @@ struct PlaneAssemblyInput<'a> {
 fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
     let webhook = build_bot_webhook(WebhookBuildInput {
         config: input.config,
-        store: &input.store,
+        store: &input.stores.durable,
         durable: &input.durable,
         bot: &input.bot,
         metrics: &input.webhook_metrics,
     })?;
     let official_gateway = input.official_token.map(|token| {
         let sink = official::InboxSink::new(
-            InboxRepositoryAlias::new(input.store.clone()),
+            InboxRepositoryAlias::new(input.stores.durable.clone()),
             input.durable.inbox_wake(),
             input.durable.inbox_totals(),
         );
@@ -329,8 +364,7 @@ fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
         health: input.deps.health,
         iris_client: input.iris_client,
         bot: input.bot,
-        durable_store: input.store,
-        image_store: input.image_store,
+        stores: input.stores.clone(),
         durable: input.durable,
         webhook,
         official_gateway,
@@ -401,10 +435,8 @@ fn build_broadcast_worker(
         .context("build broadcast type decision worker")
 }
 
-async fn load_message_strings(pool: &Pool) -> Result<MessageStrings, Failure> {
-    let strings = MessageStrings::load(pool)
-        .await
-        .context("load bot message strings")?;
+fn load_message_strings(renderer: &Renderer) -> Result<MessageStrings, Failure> {
+    let strings = renderer.strings().context("load bot message strings")?;
     let mut keys: Vec<Key> = REQUIRED_MESSAGE_STRINGS.keys.to_vec();
     keys.extend_from_slice(&CALENDAR_KEYS);
     for err_key in ErrorKey::ALL {
@@ -464,6 +496,7 @@ struct BotBuildInput<'a> {
     iris_client: &'a Arc<IrisClient>,
     alarm: &'a Arc<alarmhttp::Client>,
     strings: &'a Arc<MessageStrings>,
+    renderer: Renderer,
     observed_outbox: ObservedReplyOutbox,
     official_images: Option<Arc<official::ImageHost>>,
 }
@@ -471,7 +504,7 @@ struct BotBuildInput<'a> {
 fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
     let formatter = Arc::new(Formatter::new(
         &input.config.bot.prefix,
-        Renderer::new(input.deps.pool.clone()),
+        input.renderer,
         (**input.strings).clone(),
         input.config.bot.see_more_fold,
     ));
@@ -636,8 +669,7 @@ impl BotRuntime {
             closing: self.plane.closing,
             webhook: self.plane.webhook,
             durable: Some(durable),
-            durable_store: self.plane.durable_store,
-            image_store: self.plane.image_store,
+            stores: self.plane.stores,
             iris_client: self.plane.iris_client,
             shutdown,
             tasks,
@@ -673,8 +705,7 @@ pub struct RunningBotRuntime {
     closing: Arc<AtomicBool>,
     webhook: Arc<WebhookHandler>,
     durable: Option<RunningDurable>,
-    durable_store: Store,
-    image_store: Option<Store>,
+    stores: BotStores,
     iris_client: Arc<IrisClient>,
     shutdown: CancellationToken,
     tasks: JoinSet<()>,
@@ -691,8 +722,7 @@ impl RunningBotRuntime {
             closing,
             webhook,
             durable,
-            durable_store,
-            image_store,
+            stores,
             iris_client: _,
             shutdown,
             mut tasks,
@@ -722,7 +752,7 @@ impl RunningBotRuntime {
         errors.extend(http_res.err());
         errors.extend(webhook_res.err());
         collect_timeout_errors(&mut errors, durable_ok, tasks_ok);
-        finalize_shutdown(joined, &durable_store, image_store.as_ref(), errors).await
+        finalize_shutdown(joined, &stores, errors).await
     }
 }
 
@@ -737,8 +767,7 @@ fn collect_timeout_errors(errors: &mut Vec<Failure>, durable_ok: bool, tasks_ok:
 
 async fn finalize_shutdown(
     joined: bool,
-    durable_store: &Store,
-    image_store: Option<&Store>,
+    stores: &BotStores,
     mut errors: Vec<Failure>,
 ) -> ShutdownReport {
     if !joined {
@@ -747,7 +776,7 @@ async fn finalize_shutdown(
         ));
         return ShutdownReport { joined, errors };
     }
-    if let Err(error) = close_stores(durable_store, image_store).await {
+    if let Err(error) = stores.close().await {
         errors.push(error);
     }
     ShutdownReport { joined, errors }

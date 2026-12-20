@@ -59,6 +59,8 @@ Activation 뒤에는 epoch row를 update/delete하거나 pre-epoch API image를 
 
 ## Bot durable store
 
+메시지 게시 이력은 같은 전용 디렉터리의 별도 파일 `templates.db`에 있습니다. 첫 기동 전 [SQLite 메시지 이관과 게시](message-templates.md)를 완료하고 워커에 `HOLOLIVE_TEMPLATE_SNAPSHOT_DIR`을 읽기 전용으로 연결합니다.
+
 Bot plane 내구 상태는 r1.2.22부터 `BOT_DURABLE_STORE_PATH`의 SQLite 파일에 있습니다. PostgreSQL에 있던 같은 이름의 표 7개와 `reserve_bot_webhook_nonce`·replay·discard 함수는 migration 014가 지웠습니다. PostgreSQL에서 옮기던 `bot-durable-admin import-postgres` 명령도 없앴습니다. 이 저장소의 배포 스크립트와 스택 도구는 SQLite 파일을 백업하지 않습니다.
 
 ## Key environment variables

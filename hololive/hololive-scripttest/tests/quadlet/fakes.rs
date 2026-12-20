@@ -468,6 +468,7 @@ case "${action}" in
     ;;
   candidate)
     expected="${FAKE_CANDIDATE_ID}"
+    if [[ "${dir##*/}" == template-owner && "$service" == hololive-api ]]; then expected="${FAKE_API_ID}"; fi
     if [[ "${FAKE_COORDINATED:-false}" == true ]]; then
       expected="${FAKE_WORKER_ID}"
       [[ "${service}" != hololive-api ]] || expected="${FAKE_API_ID}"
@@ -482,6 +483,9 @@ case "${action}" in
     [[ -f "${dir}/profile.json" ]] || exit 3
     [[ "${FAKE_CASE}" != candidate_check_failure || "${dir##*/}" != candidate ]]
     ;;
+  check-templates)
+    [[ -f "${dir}/profile.json" && "${FAKE_CASE}" != template_check_failure ]] || exit 3
+    [[ "${dir##*/}" == candidate || ( "${dir##*/}" == template-owner && "$service" == hololive-api && "$FAKE_CASE" != owner_mismatch ) ]] ;;
   verify|verify-source) [[ -f "${dir}/profile.json" ]] ;;
   verify-dropin)
     [[ -f "$4" && "$(<"$4")" == $'pair=previous\napp_version=captured' ]] ;;

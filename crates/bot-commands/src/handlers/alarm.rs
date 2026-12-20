@@ -77,7 +77,11 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
                 return Ok(());
             }
         };
-        let message = ctx.reply().alarm_added(&channel.name, added).await;
+        let message = ctx
+            .reply()
+            .for_channel(&request.channel_id)
+            .alarm_added(&channel.name, added)
+            .await;
         ctx.send_message(&message).await?;
         Ok(())
     }
@@ -117,7 +121,11 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
                 return Ok(());
             }
         };
-        let message = ctx.reply().alarm_removed(&channel.name, removed).await;
+        let message = ctx
+            .reply()
+            .for_channel(&request.channel_id)
+            .alarm_removed(&channel.name, removed)
+            .await;
         ctx.send_message(&message).await?;
         Ok(())
     }

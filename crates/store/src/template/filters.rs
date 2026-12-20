@@ -19,7 +19,7 @@ const TRUSTED_LINK_PREFIXES: [&str; 10] = [
     "https://chzzk.naver.com/live/",
 ];
 
-pub(super) fn register(env: &mut Environment<'_>) {
+pub fn register(env: &mut Environment<'_>) {
     env.add_filter("displayline", displayline);
     env.add_filter("mdsafe", hololive_shared::kakaotext::markdown_literal);
     env.add_filter("mdescape", mdescape);

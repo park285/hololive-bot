@@ -33,6 +33,7 @@ cd "$root"
 umask 077
 evidence=$(mktemp -d /tmp/c3-hololive-proof.XXXXXXXX)
 fixture=$(mktemp -d /tmp/c3-hololive-data.XXXXXXXX)
+template_root=$(mktemp -d /tmp/c3-hololive-templates.XXXXXXXX)
 name=c3-hololive-${fixture##*.}
 network=
 db=
@@ -60,7 +61,7 @@ cleanup() {
     if [[ -n $cache ]]; then podman rm -fv "$cache" >>"$evidence/cleanup" 2>&1 || rc=1; fi
     if [[ -n $db ]]; then podman rm -fv "$db" >>"$evidence/cleanup" 2>&1 || rc=1; fi
     if [[ -n $network ]]; then podman network rm "$network" >>"$evidence/cleanup" 2>&1 || rc=1; fi
-    rm -rf -- "$fixture" || rc=1
+    rm -rf -- "$fixture" "$template_root" || rc=1
     printf '%s\n' "$rc" >"$evidence/exit-code"
     printf '%s\n' "$evidence"
     exit "$rc"
@@ -98,7 +99,12 @@ printf '%s\n' basicConstraints=critical,CA:FALSE keyUsage=critical,digitalSignat
 openssl x509 -req -in "$fixture/leaf.csr" -CA "$fixture/ca.pem" -CAkey "$fixture/ca.key" -days 1 -extfile "$fixture/leaf.ext" -out "$fixture/cert.pem" 2>>"$evidence/cert-generation"
 key=$(openssl rand -hex 24)
 pgpass=$(openssl rand -hex 24)
-podman image exists "$base" || podman pull --quiet "$base" >"$evidence/base-pull"
+podman image exists "$base" || podman pull --quiet --platform=linux/amd64 "$base" >"$evidence/base-pull"
+mapfile -t images < <(podman images --no-trunc --quiet "${base%@*}")
+base=$(podman image inspect "${images[@]}" | jq -er --arg ref "$base" '
+    [.[] | select(.Architecture=="amd64" and .Os=="linux" and (.RepoDigests | index($ref))) | .Id]
+    | unique | select(length == 1) | first')
+printf '%s\n' "$base" >"$evidence/runtime-image"
 network=$(podman network create --internal --driver bridge "$name")
 db=$(podman create --pull=never --network "$network" --name "$name-pg" --tmpfs /var/lib/postgresql:rw -e POSTGRES_USER=dbtest -e POSTGRES_DB=dbtest -e "POSTGRES_PASSWORD=$pgpass" -e 'POSTGRES_INITDB_ARGS=--locale-provider=builtin --builtin-locale=C.UTF-8 --encoding=UTF8 --data-checksums' "$postgres" postgres -c listen_addresses=127.0.0.1 -c fsync=off)
 podman start "$db" >"$evidence/started"
@@ -118,8 +124,8 @@ podman exec -i "$db" psql -XAt -v ON_ERROR_STOP=1 -U dbtest -d dbtest <hololive/
 client() { podman run --rm --pull=never --network "container:$db" -v "$fixture:/fixture:ro,z" --entrypoint /fixture/client "$@"; }
 client -e HOLOLIVE_MIGRATIONS_DIR=/fixture/migrations -e "PGPASSWORD=$pgpass" "$base" migrate >"$evidence/migrate" 2>&1
 sql 'SELECT current_database(),current_user,count(*) FROM hololive_dbtest_internal.schema_migrations' >"$evidence/database"
-runtime=(create --pull=never --network "container:$db" -v "$fixture:/fixture:ro,z" -w /tmp
-    -e APP_ENV=development
+runtime=(--pull=never --network "container:$db" -v "$fixture:/fixture:ro,z" -w /tmp
+    -e APP_ENV=development -e HOLOLIVE_TEMPLATE_SNAPSHOT_DIR=/tmp/template-snapshots
     -e HOLOLIVE_H3_CERT_FILE=/fixture/cert.pem -e HOLOLIVE_H3_KEY_FILE=/fixture/key.pem
     -e "API_SECRET_KEY=$key" -e POSTGRES_HOST=127.0.0.1 -e POSTGRES_SSLMODE=disable
     -e POSTGRES_DB=dbtest -e "POSTGRES_PASSWORD=$pgpass" -e CACHE_HOST=127.0.0.1
@@ -128,17 +134,39 @@ runtime=(create --pull=never --network "container:$db" -v "$fixture:/fixture:ro,
     -e HOLODEX_BASE_URL=https://127.0.0.1:3443 -e HOLODEX_API_KEY=disposable)
 iris=$(podman create --pull=never --network "container:$db" -v "$fixture:/fixture:ro,z" --name "$name-iris" --entrypoint /fixture/client "$base" iris)
 podman start "$iris" >>"$evidence/started"
-worker=$(podman "${runtime[@]}" --name "$name-worker" --entrypoint /fixture/worker \
+mkdir -m 0700 "$template_root/private"
+mkdir -m 0750 "$template_root/published"
+api_opts=(--entrypoint /fixture/api
+    -v "$template_root/private:/tmp/bot-durable:z"
+    -v "$template_root/published:/tmp/template-snapshots:z"
+    -e STACK_WORKER_PROFILE_FILE=/fixture/api-profile.json -e POSTGRES_USER=hololive_runtime
+    -e KAKAO_ROOMS=930003 -e IRIS_WEBHOOK_TOKEN=c3-webhook -e PHOTO_SYNC_ENABLED=false
+    -e BOT_DURABLE_STORE_PATH=/tmp/bot-durable/bot-durable.db
+    -e HOLOLIVE_H3_ADDR=127.0.0.1:30001 -e HOLOLIVE_ADMIN_API_H3_ADDR=127.0.0.1:30006
+    -e HOLOLIVE_INTERNAL_H3_SERVER_NAME=127.0.0.1
+    -e HOLOLIVE_INTERNAL_H3_CA_CERT_FILE=/fixture/ca.pem -e ALARM_INTERNAL_URL=https://127.0.0.1:30007)
+podman run --rm "${runtime[@]}" "${api_opts[@]}" "$base" templates init >"$evidence/templates-init" 2>&1
+jq -e '.stored_generation==1 and .applied_generation==1 and .exported_generation==1' "$evidence/templates-init" >/dev/null
+jq -e '.generation==1 and .bundle.contract_id=="hololive/ko/v1"' "$template_root/published/templates.snapshot.json" >/dev/null
+template_probe=(--rm --pull=never --network none --read-only --cap-drop=all
+    -v "$fixture:/fixture:ro,z" -v "$template_root/published:/tmp/template-snapshots:ro,z"
+    -e HOLOLIVE_TEMPLATE_SNAPSHOT_DIR=/tmp/template-snapshots)
+inspect_templates() {
+    podman run "${template_probe[@]}" --entrypoint /fixture/api \
+        -v "$template_root/private:/tmp/bot-durable:ro,z" \
+        -e BOT_DURABLE_STORE_PATH=/tmp/bot-durable/bot-durable.db "$base" templates check >"$evidence/$1"
+    jq -e '.generation == 1' "$evidence/$1" >/dev/null
+}
+inspect_templates templates-offline
+if [[ -z $binary ]]; then
+    podman run "${template_probe[@]}" --entrypoint /fixture/worker "$base" --check-templates >"$evidence/templates-worker" 2>&1
+fi
+worker=$(podman create "${runtime[@]}" --init --name "$name-worker" --entrypoint /fixture/worker \
+    -v "$template_root/published:/tmp/template-snapshots:ro,z" \
     -e STACK_WORKER_PROFILE_FILE=/fixture/profile.json -e POSTGRES_USER=hololive_alarm_worker \
     -e NOTIFICATION_SCHEDULER_ROLE=off -e HOLOLIVE_H3_ADDR=127.0.0.1:30007 "$base")
 podman start "$worker" >>"$evidence/started"
-api=$(podman "${runtime[@]}" --name "$name-api" --entrypoint /fixture/api \
-    -e STACK_WORKER_PROFILE_FILE=/fixture/api-profile.json -e POSTGRES_USER=hololive_runtime \
-    -e KAKAO_ROOMS=930003 -e IRIS_WEBHOOK_TOKEN=c3-webhook -e PHOTO_SYNC_ENABLED=false \
-    -e BOT_DURABLE_STORE_PATH=/tmp/bot-durable/bot-durable.db \
-    -e HOLOLIVE_H3_ADDR=127.0.0.1:30001 -e HOLOLIVE_ADMIN_API_H3_ADDR=127.0.0.1:30006 \
-    -e HOLOLIVE_INTERNAL_H3_SERVER_NAME=127.0.0.1 \
-    -e HOLOLIVE_INTERNAL_H3_CA_CERT_FILE=/fixture/ca.pem -e ALARM_INTERNAL_URL=https://127.0.0.1:30007 "$base")
+api=$(podman create "${runtime[@]}" --name "$name-api" "${api_opts[@]}" "$base")
 podman start "$api" >>"$evidence/started"
 printf 'worker=%s\napi=%s\niris=%s\n' "$worker" "$api" "$iris" >>"$evidence/identity"
 request() {
@@ -173,6 +201,7 @@ request before GET /internal/alarm/room/c3-room/view 200 "$key" ''
 check before '.success == true and (.data | length) == 0'
 memo=/api/holo/schedule-posters/memo
 await_feature memo-before "$memo" "$api"
+inspect_templates templates-live
 check memo-before '.revision == "1" and .body == ""'
 request memo-auth GET "$memo" 401 '' ''
 request doctor-version GET /api/holo/stats 200 "$key" ''

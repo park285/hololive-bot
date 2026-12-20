@@ -1,10 +1,7 @@
-use std::collections::BTreeMap;
-
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_model::contracts::youtube::OutboxKind;
-use minijinja::Value;
-use minijinja::value::{Serde, ValueKind};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use super::TemplateKey;
 
@@ -356,24 +353,16 @@ pub(super) fn probes(key: TemplateKey) -> [Value; 2] {
 }
 
 fn filled(value: &Value) -> Value {
-    match value.kind() {
-        ValueKind::Map => {
-            let entries = value.try_iter().into_iter().flatten().map(|name| {
-                let item = value.get_item(&name).unwrap_or_default();
-                (name.to_string(), filled(&item))
-            });
-            Value::from(entries.collect::<BTreeMap<String, Value>>())
-        }
-        ValueKind::Seq => value
-            .try_iter()
-            .into_iter()
-            .flatten()
-            .map(|item| filled(&item))
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .map(|(name, item)| (name.clone(), filled(item)))
             .collect(),
-        ValueKind::String => Value::from("x"),
-        ValueKind::Bool => Value::from(true),
-        ValueKind::Number => Value::from(1),
-        _ => value.clone(),
+        Value::Array(items) => items.iter().map(filled).collect(),
+        Value::String(_) => Value::from("x"),
+        Value::Bool(_) => Value::from(true),
+        Value::Number(_) => Value::from(1),
+        Value::Null => Value::Null,
     }
 }
 
@@ -384,77 +373,77 @@ fn one<T: Default>() -> Vec<T> {
 fn sample(key: TemplateKey) -> Value {
     match key {
         TemplateKey::OutboxVideo | TemplateKey::OutboxShorts | TemplateKey::OutboxCommunity => {
-            Value::from(Serde(OutboxPost::default()))
+            json!(OutboxPost::default())
         }
         TemplateKey::OutboxVideoGroup
         | TemplateKey::OutboxShortsGroup
-        | TemplateKey::OutboxCommunityGroup => Value::from(Serde(OutboxGroup {
+        | TemplateKey::OutboxCommunityGroup => json!(OutboxGroup {
             items: one(),
             ..OutboxGroup::default()
-        })),
-        TemplateKey::AlarmDispatchNotification => Value::from(Serde(AlarmDispatch::default())),
-        TemplateKey::AlarmDispatchNotificationGroup => Value::from(Serde(AlarmDispatchGroup {
+        }),
+        TemplateKey::AlarmDispatchNotification => json!(AlarmDispatch::default()),
+        TemplateKey::AlarmDispatchNotificationGroup => json!(AlarmDispatchGroup {
             entries: one(),
             ..AlarmDispatchGroup::default()
-        })),
-        TemplateKey::XSpaceStarted => Value::from(Serde(XSpaceStarted::default())),
+        }),
+        TemplateKey::XSpaceStarted => json!(XSpaceStarted::default()),
         TemplateKey::CelebrationBirthday | TemplateKey::CelebrationAnniversary => {
-            Value::from(Serde(Celebration::default()))
+            json!(Celebration::default())
         }
-        TemplateKey::CmdAlarmAdded => Value::from(Serde(AlarmAdded::default())),
-        TemplateKey::CmdAlarmRemoved => Value::from(Serde(AlarmRemoved::default())),
-        TemplateKey::CmdAlarmCleared => Value::from(Serde(AlarmCleared::default())),
-        TemplateKey::CmdHelp => Value::from(Serde(Help::default())),
+        TemplateKey::CmdAlarmAdded => json!(AlarmAdded::default()),
+        TemplateKey::CmdAlarmRemoved => json!(AlarmRemoved::default()),
+        TemplateKey::CmdAlarmCleared => json!(AlarmCleared::default()),
+        TemplateKey::CmdHelp => json!(Help::default()),
         TemplateKey::CmdMemberNotLive | TemplateKey::CmdMemberNotFound => {
-            Value::from(Serde(MemberLookup::default()))
+            json!(MemberLookup::default())
         }
-        TemplateKey::CmdMemberNoUpcoming => Value::from(Serde(MemberNoUpcoming::default())),
+        TemplateKey::CmdMemberNoUpcoming => json!(MemberNoUpcoming::default()),
         _ => command_sample(key),
     }
 }
 
 fn command_sample(key: TemplateKey) -> Value {
     match key {
-        TemplateKey::CmdAlarmList => Value::from(Serde(AlarmList {
+        TemplateKey::CmdAlarmList => json!(AlarmList {
             alarms: one(),
             ..AlarmList::default()
-        })),
-        TemplateKey::CmdAmbiguousMember => Value::from(Serde(AmbiguousMember {
+        }),
+        TemplateKey::CmdAmbiguousMember => json!(AmbiguousMember {
             candidates: one(),
             ..AmbiguousMember::default()
-        })),
-        TemplateKey::CmdCalendar => Value::from(Serde(Calendar {
+        }),
+        TemplateKey::CmdCalendar => json!(Calendar {
             days: vec![CalendarDay {
                 entries: one(),
                 ..CalendarDay::default()
             }],
             ..Calendar::default()
-        })),
-        TemplateKey::CmdMemberDirectory => Value::from(Serde(MemberDirectory {
+        }),
+        TemplateKey::CmdMemberDirectory => json!(MemberDirectory {
             groups: vec![DirectoryGroup {
                 members: one(),
                 ..DirectoryGroup::default()
             }],
             ..MemberDirectory::default()
-        })),
-        TemplateKey::CmdProfile => Value::from(Serde(Profile {
+        }),
+        TemplateKey::CmdProfile => json!(Profile {
             names: one(),
             highlights: one(),
             data_rows: one(),
             social_links: one(),
             ..Profile::default()
-        })),
-        TemplateKey::CmdLiveStreams => Value::from(Serde(LiveStreams {
+        }),
+        TemplateKey::CmdLiveStreams => json!(LiveStreams {
             streams: one(),
             ..LiveStreams::default()
-        })),
-        TemplateKey::CmdUpcomingStreams => Value::from(Serde(UpcomingStreams {
+        }),
+        TemplateKey::CmdUpcomingStreams => json!(UpcomingStreams {
             streams: one(),
             ..UpcomingStreams::default()
-        })),
-        _ => Value::from(Serde(ChannelSchedule {
+        }),
+        _ => json!(ChannelSchedule {
             streams: one(),
             ..ChannelSchedule::default()
-        })),
+        }),
     }
 }

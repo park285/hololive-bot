@@ -528,6 +528,7 @@ class ResolvedPairTest(unittest.TestCase):
         spec.loader.exec_module(self.module)
         self.module.load_collector_slots()
         self.module.QUADLET_DIR = self.units
+        self.module.TEMPLATE_ROOT = self.root / "binds/opt/hololive-bot/compose"
         self.real_run = subprocess.run
         self.volumes = {}
         self.calls = []
@@ -622,7 +623,14 @@ class ResolvedPairTest(unittest.TestCase):
                 self.assertEqual(network, self.module.COLLECTOR_NETWORKS[self.pair["service"]][1])
                 self.assertIn("--entrypoint=./bin/hololive-collector", args)
             else:
-                self.assertEqual(args[-1], "--check-worker-profile")
+                if args[-1] == "check":
+                    self.assertEqual(args[-3:], [IMAGE, "templates", "check"])
+                    self.assertEqual(self.pair["service"], "hololive-api")
+                elif args[-1] == "--check-templates":
+                    self.assertEqual(args[-2], IMAGE)
+                    self.assertEqual(self.pair["service"], "hololive-alarm-worker")
+                else:
+                    self.assertEqual(args[-1], "--check-worker-profile")
                 self.assertEqual(network, "none")
             env = {}
             files = [args[index + 1] for index, arg in enumerate(args) if arg == "--env-file"]
@@ -654,11 +662,11 @@ class ResolvedPairTest(unittest.TestCase):
         self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
         return self.real_run(args, **kwargs)
 
-    def check(self, *, database_check=False):
+    def check(self, *, database_check=False, template_check=False):
         (self.root / "compose.env").write_text("SYNTHETIC_FIXTURE=1\n")
         with mock.patch.dict(os.environ, self.host, clear=True), \
                 mock.patch.object(self.module.subprocess, "run", side_effect=self.lifecycle):
-            self.module.check_resolved_pair(self.directory, self.pair, database_check=database_check)
+            self.module.check_resolved_pair(self.directory, self.pair, database_check=database_check, template_check=template_check)
 
     def test_pooled_probe_uses_only_its_candidate_network_and_slot_environment(self):
         for service, volume, slot in ((SERVICE, "hololive-bot_youtube-po-c-socket", "c"),
@@ -706,6 +714,63 @@ class ResolvedPairTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "collector candidate"):
             self.check(database_check=True)
         self.assertEqual(self.calls, [])
+
+    def test_template_preflight_uses_the_candidate_and_isolated_read_only_mounts(self):
+        for service in ("hololive-api", "hololive-alarm-worker"):
+            fixture = type(self)()
+            try:
+                fixture.setUp()
+                fixture.case(service)
+                fixture.check(template_check=True)
+                args, _, _ = fixture.consumed[-1]
+                self.assertEqual(args[-1], "check" if service == "hololive-api" else "--check-templates")
+                for index, flag in enumerate(args):
+                    if flag == "--volume":
+                        self.assertIn(":ro,bind", args[index + 1])
+            finally:
+                fixture.doCleanups()
+
+    def test_worker_cannot_validate_a_different_publication_directory(self):
+        self.case("hololive-alarm-worker")
+        original = self.record.read_text()
+        other = self.root / "old-publication"
+        other.mkdir()
+        for unit in (
+                original.replace(str(self.module.TEMPLATE_ROOT / "template-snapshots"), str(other)),
+                original.replace("HOLOLIVE_TEMPLATE_SNAPSHOT_DIR=/app/template-snapshots",
+                                 "HOLOLIVE_TEMPLATE_SNAPSHOT_DIR=/app/other"),
+                original.replace("/app/template-snapshots:ro,idmap", "/app/template-snapshots:idmap")):
+            self.record.write_text(unit)
+            with self.assertRaisesRegex(ValueError, "template storage"):
+                self.check(template_check=True)
+            self.assertEqual(self.calls, [])
+
+    def test_template_mounts_cannot_be_shadowed_by_a_second_bind(self):
+        for service, target in (
+                ("hololive-alarm-worker", "/app/template-snapshots/templates.snapshot.json"),
+                ("hololive-api", "/app/bot-durable/templates.db"),
+                ("hololive-api", "/app/template-snapshots/templates.snapshot.json")):
+            with self.subTest(service=service, target=target):
+                fixture = type(self)()
+                try:
+                    fixture.setUp()
+                    fixture.case(service)
+                    old = fixture.root / "old"
+                    old.write_text("{}")
+                    unit = fixture.record.read_text()
+                    for extra in (
+                            f"Volume={fixture.root}:/app:ro,idmap",
+                            f"Volume={old}:{target}:ro,idmap",
+                            f"Volume={old}:/app/../{target.lstrip('/')}:ro,idmap",
+                            f"Tmpfs={target}:size=64m",
+                            f"Mount=type=bind,source={old},target={target}",
+                            f"PodmanArgs=--volume={old}:{target}:ro"):
+                        fixture.record.write_text(unit.replace("[Container]", f"[Container]\n{extra}"))
+                        with self.assertRaisesRegex(ValueError, "template storage"):
+                            fixture.check(template_check=True)
+                        self.assertEqual(fixture.calls, [])
+                finally:
+                    fixture.doCleanups()
 
     def assert_private_inputs(self):
         for args in self.calls:

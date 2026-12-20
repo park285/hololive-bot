@@ -1,24 +1,27 @@
-use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
-use cache::concurrent::ConcurrentSieveCache;
-use cache::sieve::Limits;
-use hololive_db::postgres::{self, Lease, Pool, Querier, Row, Statement};
-use minijinja::Value;
-use minijinja::value::Serde;
+use templates::{RenderRequest, Scope};
+use templates_sqlite::{Snapshot, SnapshotPublisher, SqliteStore};
 
 use super::context::Context;
-use super::engine::{Compiled, Invalid, RenderError};
-use super::{Format, TemplateKey};
+use super::engine::{self, Invalid, RenderError};
+use super::reader::{Reader, validate_snapshot};
+use super::{Format, TemplateKey, strings};
+use crate::messagestrings::{self, MessageStrings};
 
-const RESOLVE: Statement = Statement::asset(include_str!("queries/resolve.sql"));
-const RESOLVE_BATCH: Statement = Statement::asset(include_str!("queries/resolve_batch.sql"));
-const LOAD: Statement = Statement::asset(include_str!("queries/load.sql"));
+pub const SNAPSHOT_DIR_ENV: &str = "HOLOLIVE_TEMPLATE_SNAPSHOT_DIR";
 
-const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
-const RESOLVE_ATTEMPTS: usize = 2;
-const CACHE_CAPACITY: usize = 256;
+pub fn snapshot_directory(path: Option<PathBuf>) -> Result<PathBuf, templates_sqlite::Error> {
+    let path = path.unwrap_or_else(|| PathBuf::from("/app/template-snapshots"));
+    if !path.is_absolute()
+        || path.file_name().is_none()
+        || path.components().any(|c| c == Component::ParentDir)
+    {
+        return Err(templates_sqlite::Error::SnapshotDirectory);
+    }
+    Ok(path)
+}
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
@@ -26,10 +29,6 @@ pub enum Error {
     ContextMismatch { key: TemplateKey },
     #[error("template not found in database: {key}")]
     NotFound { key: TemplateKey },
-    #[error("template {key} source changed after {RESOLVE_ATTEMPTS} attempts")]
-    SourceChanged { key: TemplateKey },
-    #[error("query template: {0}")]
-    Query(#[source] Arc<postgres::Error>),
     #[error("template {key}: {source}")]
     Invalid {
         key: TemplateKey,
@@ -42,23 +41,33 @@ pub enum Error {
         #[source]
         source: Arc<RenderError>,
     },
+    #[error("template render task failed")]
+    Task(#[source] Arc<tokio::task::JoinError>),
 }
 
-fn query(source: postgres::Error) -> Error {
-    Error::Query(Arc::new(source))
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Selector {
-    key: TemplateKey,
-    channel_id: String,
-    format: Format,
+fn render_error(key: TemplateKey, source: templates::Error) -> Error {
+    match source {
+        templates::Error::Template {
+            problem: templates::Problem::UnknownKey,
+            ..
+        } => Error::NotFound { key },
+        other => Error::Render {
+            key,
+            source: Arc::new(other.into()),
+        },
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct Request {
-    selector: Selector,
-    context: Value,
+    key: TemplateKey,
+    message: RenderRequest,
+}
+
+impl From<&Self> for Request {
+    fn from(request: &Self) -> Self {
+        request.clone()
+    }
 }
 
 impl Request {
@@ -71,235 +80,131 @@ impl Request {
         if !C::KEYS.contains(&key) {
             return Err(Error::ContextMismatch { key });
         }
-        Ok(Self {
-            selector: Selector {
-                key,
-                channel_id: channel_id.to_owned(),
-                format,
-            },
-            context: Value::from(Serde(context)),
-        })
+        let message = RenderRequest::new(
+            engine::key(key, format),
+            Scope::Channel(channel_id.to_owned()),
+            context,
+        )
+        .map_err(|error| render_error(key, error))?;
+        Ok(Self { key, message })
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Revision {
-    key: TemplateKey,
-    channel_id: String,
-    id: i64,
-    row_version: i64,
+#[derive(Clone, Debug)]
+enum Source {
+    Published(Arc<Reader>),
+    Pinned(Arc<Snapshot>),
 }
 
-impl Revision {
-    fn from_row(key: TemplateKey, row: &Row, offset: usize) -> Result<Self, Error> {
-        Ok(Self {
-            key,
-            id: column(row, offset)?,
-            row_version: column(row, offset + 1)?,
-            channel_id: column(row, offset + 2)?,
-        })
-    }
-}
-
-fn column<'a, T: postgres::FromSql<'a>>(row: &'a Row, index: usize) -> Result<T, Error> {
-    row.try_get(index)
-        .map_err(|source| query(postgres::Error::Db(source)))
-}
-
-type Lookups = HashMap<Selector, Result<Arc<Compiled>, Error>>;
-
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Renderer {
-    pool: Pool,
-    cache: ConcurrentSieveCache<Revision, Arc<Compiled>>,
+    source: Source,
 }
 
 impl Renderer {
-    pub fn new(pool: Pool) -> Self {
+    pub async fn open_owner(
+        path: &Path,
+        directory: &Path,
+    ) -> Result<SqliteStore, templates_sqlite::Error> {
+        let publisher = SnapshotPublisher::open(directory).await?;
+        let store = SqliteStore::open(path, engine::contract()?).await?;
+        let result = async {
+            validate_snapshot(store.snapshot()).await?;
+            store.attach_publisher(publisher).await
+        }
+        .await;
+        if let Err(error) = result {
+            store.close().await?;
+            return Err(error);
+        }
+        Ok(store)
+    }
+
+    pub async fn reader(directory: &Path) -> Result<Self, templates_sqlite::Error> {
+        let reader = Reader::open(directory).await?;
+        Ok(Self {
+            source: Source::Published(reader),
+        })
+    }
+
+    pub const fn new(snapshot: Arc<Snapshot>) -> Self {
         Self {
-            pool,
-            cache: ConcurrentSieveCache::new(Limits::entries(CACHE_CAPACITY)),
+            source: Source::Pinned(snapshot),
         }
     }
 
-    pub async fn render(&self, request: &Request) -> Result<String, Error> {
-        let lease = self.lease().await?;
-        let template = self.resolve_one(&lease, &request.selector).await?;
-        render(&template, request)
+    pub fn snapshot(&self) -> Arc<Snapshot> {
+        match &self.source {
+            Source::Published(reader) => reader.snapshot(),
+            Source::Pinned(snapshot) => Arc::clone(snapshot),
+        }
+    }
+
+    pub fn refresh_failures(&self) -> u64 {
+        match &self.source {
+            Source::Published(reader) => reader.refresh_failures(),
+            Source::Pinned(_) => 0,
+        }
+    }
+
+    pub async fn refresh(&self) -> Result<i64, templates_sqlite::Error> {
+        match &self.source {
+            Source::Published(reader) => reader.refresh().await,
+            Source::Pinned(snapshot) => Ok(snapshot.generation),
+        }
+    }
+
+    pub fn literal(&self, key: messagestrings::Key) -> Result<String, messagestrings::Error> {
+        Ok(self
+            .snapshot()
+            .for_channel("", "ko", "plain")
+            .render_key(&key.to_string(), &())?)
+    }
+
+    pub fn strings(&self) -> Result<MessageStrings, templates::Error> {
+        let snapshot = self.snapshot();
+        let view = snapshot.for_channel("", "ko", "plain");
+        let mut entries = Vec::with_capacity(strings::KEYS.len());
+        for &key in strings::KEYS {
+            let (namespace, name) = key.split_once('/').expect("namespaced message key");
+            entries.push((
+                namespace.to_owned(),
+                name.to_owned(),
+                view.render_key(key, &())?,
+            ));
+        }
+        Ok(MessageStrings::from_entries(entries))
+    }
+
+    pub async fn render(&self, request: impl Into<Request> + Send) -> Result<String, Error> {
+        self.render_batch([request.into()])
+            .await?
+            .pop()
+            .expect("one result per template request")
     }
 
     pub async fn render_batch(
         &self,
-        requests: &[Request],
+        requests: impl IntoIterator<Item = impl Into<Request>> + Send,
     ) -> Result<Vec<Result<String, Error>>, Error> {
-        if requests.is_empty() {
+        let (keys, messages): (Vec<_>, Vec<_>) = requests
+            .into_iter()
+            .map(|request| {
+                let request: Request = request.into();
+                (request.key, request.message)
+            })
+            .unzip();
+        if messages.is_empty() {
             return Ok(Vec::new());
         }
-        let lease = self.lease().await?;
-        let lookups = self.resolve_many(&lease, requests).await?;
-        Ok(requests
-            .iter()
-            .map(|request| {
-                let template =
-                    lookups
-                        .get(&request.selector)
-                        .cloned()
-                        .unwrap_or(Err(Error::NotFound {
-                            key: request.selector.key,
-                        }))?;
-                render(&template, request)
-            })
+        let snapshot = self.snapshot();
+        let results = tokio::task::spawn_blocking(move || snapshot.render_batch(&messages))
+            .await
+            .map_err(|error| Error::Task(Arc::new(error)))?;
+        Ok(results
+            .into_iter()
+            .zip(keys)
+            .map(|(result, key)| result.map_err(|error| render_error(key, error)))
             .collect())
     }
-
-    async fn lease(&self) -> Result<Lease, Error> {
-        self.pool
-            .acquire_until(Instant::now() + LOAD_TIMEOUT)
-            .await
-            .map_err(query)
-    }
-
-    async fn resolve_one(
-        &self,
-        lease: &Lease,
-        selector: &Selector,
-    ) -> Result<Arc<Compiled>, Error> {
-        for _ in 0..RESOLVE_ATTEMPTS {
-            let row = lease
-                .query_opt(
-                    &RESOLVE,
-                    &[
-                        &selector.key.as_str(),
-                        &selector.channel_id,
-                        &selector.format.as_str(),
-                    ],
-                )
-                .await
-                .map_err(query)?
-                .ok_or(Error::NotFound { key: selector.key })?;
-            let revision = Revision::from_row(selector.key, &row, 0)?;
-            if let Some(template) = self.fetch(lease, revision).await? {
-                return Ok(template);
-            }
-        }
-        Err(Error::SourceChanged { key: selector.key })
-    }
-
-    async fn resolve_many(&self, lease: &Lease, requests: &[Request]) -> Result<Lookups, Error> {
-        let mut pending = distinct(requests);
-        let mut lookups = Lookups::new();
-        for _ in 0..RESOLVE_ATTEMPTS {
-            if pending.is_empty() {
-                break;
-            }
-            pending = self.attempt(lease, pending, &mut lookups).await?;
-        }
-        for selector in pending {
-            let key = selector.key;
-            lookups.insert(selector, Err(Error::SourceChanged { key }));
-        }
-        Ok(lookups)
-    }
-
-    async fn attempt(
-        &self,
-        lease: &Lease,
-        pending: Vec<Selector>,
-        lookups: &mut Lookups,
-    ) -> Result<Vec<Selector>, Error> {
-        let revisions = resolve_batch(lease, &pending).await?;
-        let mut changed = Vec::new();
-        for (selector, revision) in pending.into_iter().zip(revisions) {
-            let outcome = match revision {
-                Some(revision) => self.fetch(lease, revision).await,
-                None => Err(Error::NotFound { key: selector.key }),
-            };
-            match outcome {
-                Ok(None) => changed.push(selector),
-                Ok(Some(template)) => drop(lookups.insert(selector, Ok(template))),
-                Err(error) => drop(lookups.insert(selector, Err(error))),
-            }
-        }
-        Ok(changed)
-    }
-
-    async fn fetch(
-        &self,
-        lease: &Lease,
-        mut revision: Revision,
-    ) -> Result<Option<Arc<Compiled>>, Error> {
-        if let Some(cached) = self.cache.get_cloned(&revision) {
-            return Ok(Some(cached));
-        }
-        let Some(row) = lease
-            .query_opt(
-                &LOAD,
-                &[&revision.id, &revision.key.as_str(), &revision.channel_id],
-            )
-            .await
-            .map_err(query)?
-        else {
-            return Ok(None);
-        };
-        let body: String = column(&row, 0)?;
-        revision.row_version = column(&row, 1)?;
-        let template = Arc::new(Compiled::new(body).map_err(|source| Error::Invalid {
-            key: revision.key,
-            source: Arc::new(source),
-        })?);
-        let _ = self.cache.insert(revision, Arc::clone(&template));
-        Ok(Some(template))
-    }
-}
-
-fn distinct(requests: &[Request]) -> Vec<Selector> {
-    let mut selectors: Vec<Selector> = Vec::new();
-    for request in requests {
-        if !selectors.contains(&request.selector) {
-            selectors.push(request.selector.clone());
-        }
-    }
-    selectors
-}
-
-async fn resolve_batch(
-    lease: &Lease,
-    selectors: &[Selector],
-) -> Result<Vec<Option<Revision>>, Error> {
-    let keys: Vec<&str> = selectors
-        .iter()
-        .map(|selector| selector.key.as_str())
-        .collect();
-    let channels: Vec<&str> = selectors
-        .iter()
-        .map(|selector| selector.channel_id.as_str())
-        .collect();
-    let formats: Vec<&str> = selectors
-        .iter()
-        .map(|selector| selector.format.as_str())
-        .collect();
-    let rows = lease
-        .query(&RESOLVE_BATCH, &[&keys, &channels, &formats])
-        .await
-        .map_err(query)?;
-    let mut revisions = vec![None; selectors.len()];
-    for row in rows {
-        let ordinality: i64 = column(&row, 0)?;
-        let slot = usize::try_from(ordinality - 1)
-            .ok()
-            .and_then(|index| revisions.get_mut(index).zip(selectors.get(index)));
-        if let Some((slot, selector)) = slot {
-            *slot = Some(Revision::from_row(selector.key, &row, 1)?);
-        }
-    }
-    Ok(revisions)
-}
-
-fn render(template: &Compiled, request: &Request) -> Result<String, Error> {
-    template
-        .render(&request.context)
-        .map_err(|source| Error::Render {
-            key: request.selector.key,
-            source: Arc::new(source),
-        })
 }

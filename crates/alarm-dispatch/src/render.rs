@@ -20,7 +20,6 @@ mod tests;
 
 pub use error::Error;
 pub use hololive_store::member::Members;
-pub use strings::Strings;
 
 const MEMBER_NAME_MISSING: Metric<'static> = Metric::counter(
     "hololive_alarm_dispatch_member_name_missing_total",
@@ -54,22 +53,19 @@ impl Variants {
 pub struct Renderer {
     pool: Pool,
     templates: template::Renderer,
-    strings: Strings,
     short_link_origin: Option<String>,
     missing_names: AtomicU64,
 }
 
 impl Renderer {
-    pub async fn load(pool: Pool, short_link_origin: Option<String>) -> Result<Self, Error> {
-        let strings = Strings::load(&pool).await?;
-        Ok(Self::new(pool, strings, short_link_origin))
-    }
-
-    pub fn new(pool: Pool, strings: Strings, short_link_origin: Option<String>) -> Self {
+    pub const fn new(
+        pool: Pool,
+        templates: template::Renderer,
+        short_link_origin: Option<String>,
+    ) -> Self {
         Self {
-            templates: template::Renderer::new(pool.clone()),
+            templates,
             pool,
-            strings,
             short_link_origin,
             missing_names: AtomicU64::new(0),
         }
@@ -85,12 +81,18 @@ impl Renderer {
         members: &mut Members,
         card: bool,
     ) -> Result<Variants, Error> {
+        let templates = template::Renderer::new(self.templates.snapshot());
+        let batch = Batch {
+            templates,
+            short_link_origin: self.short_link_origin.as_deref(),
+            missing_names: &self.missing_names,
+        };
         match events.first().copied() {
             None => Err(Error::Empty),
             Some(Event::EventGrade(grade)) => Ok(Variants::same(grade_message(grade))),
-            Some(Event::XSpace(space)) => self.x_space(space, members).await,
-            Some(Event::Celebration(celebration)) => self.celebration(celebration).await,
-            Some(Event::Broadcast(_)) => self.broadcasts(events, members, card).await,
+            Some(Event::XSpace(space)) => batch.x_space(space, members).await,
+            Some(Event::Celebration(celebration)) => batch.celebration(celebration).await,
+            Some(Event::Broadcast(_)) => batch.broadcasts(events, members, card).await,
         }
     }
 
@@ -101,14 +103,23 @@ impl Renderer {
             self.missing_names.load(Ordering::Relaxed),
         );
     }
+}
 
+struct Batch<'a> {
+    templates: template::Renderer,
+    short_link_origin: Option<&'a str>,
+    missing_names: &'a AtomicU64,
+}
+
+impl Batch<'_> {
     async fn x_space(&self, space: &XSpace, members: &mut Members) -> Result<Variants, Error> {
         let context = XSpaceStarted {
             member_name: self.member_name(members, &space.channel_id).await?,
             title: space.title.clone(),
             url: space.url(),
         };
-        self.variants(TemplateKey::XSpaceStarted, &context).await
+        self.variants(TemplateKey::XSpaceStarted, &space.channel_id, &context)
+            .await
     }
 
     async fn celebration(&self, celebration: &Celebration) -> Result<Variants, Error> {
@@ -129,7 +140,7 @@ impl Renderer {
             years: celebration.years,
             date: celebration.date.clone(),
         };
-        self.variants(key, &context).await
+        self.variants(key, &celebration.channel_id, &context).await
     }
 
     async fn broadcasts(
@@ -148,7 +159,11 @@ impl Renderer {
         if let [single] = broadcasts.as_slice() {
             let context = self.item(single, NO_GROUP_MINUTES, members).await?;
             let mut variants = self
-                .variants(TemplateKey::AlarmDispatchNotification, &context)
+                .variants(
+                    TemplateKey::AlarmDispatchNotification,
+                    notification_channel(single),
+                    &context,
+                )
                 .await?;
             if card {
                 variants.card = card::single(single, &context)?;
@@ -157,10 +172,14 @@ impl Renderer {
         }
         let context = self.group(&broadcasts, members).await?;
         let mut variants = self
-            .variants(TemplateKey::AlarmDispatchNotificationGroup, &context)
+            .variants(
+                TemplateKey::AlarmDispatchNotificationGroup,
+                group_channel(&broadcasts),
+                &context,
+            )
             .await?;
         if card {
-            variants.card = card::group(&broadcasts, &context, self.short_link_origin.as_deref())?;
+            variants.card = card::group(&broadcasts, &context, self.short_link_origin)?;
         }
         Ok(variants)
     }
@@ -202,7 +221,7 @@ impl Renderer {
         };
         Ok(AlarmDispatch {
             member_name: self.broadcast_member(broadcast, members).await?,
-            title: self.title(broadcast),
+            title: self.title(broadcast)?,
             url: watch_url(broadcast),
             collab_members,
             schedule_message: broadcast.schedule_change_message.trim().to_owned(),
@@ -228,26 +247,9 @@ impl Renderer {
         })
     }
 
-    async fn member_name(&self, members: &mut Members, channel_id: &str) -> Result<String, Error> {
-        let name = members.display_name(channel_id).await?;
-        if !name.is_empty() {
-            return Ok(name);
-        }
-        self.missing_names.fetch_add(1, Ordering::Relaxed);
-        Ok(self.strings.vtuber_fallback.clone())
-    }
-
-    fn title(&self, broadcast: &Broadcast) -> String {
-        match &broadcast.stream {
-            None => self.strings.alarm_no_stream.clone(),
-            Some(stream) if stream.title.trim().is_empty() => self.strings.alarm_no_title.clone(),
-            Some(stream) => stream.title.trim().to_owned(),
-        }
-    }
-
     fn group_url(&self, broadcast: &Broadcast) -> String {
         let resolved = watch_url(broadcast);
-        let (Some(stream), Some(origin)) = (&broadcast.stream, &self.short_link_origin) else {
+        let (Some(stream), Some(origin)) = (&broadcast.stream, self.short_link_origin) else {
             return resolved;
         };
         let video = stream.id.trim();
@@ -260,10 +262,11 @@ impl Renderer {
     async fn variants<C: Context + Sync>(
         &self,
         key: TemplateKey,
+        channel: &str,
         context: &C,
     ) -> Result<Variants, Error> {
         let request = |format| {
-            Request::new(key, "", format, context).map_err(|source| Error::Render {
+            Request::new(key, channel, format, context).map_err(|source| Error::Render {
                 key,
                 format: None,
                 source,
@@ -272,7 +275,7 @@ impl Renderer {
         let requests = [request(Format::Plain)?, request(Format::RichText)?];
         let mut rendered = self
             .templates
-            .render_batch(&requests)
+            .render_batch(requests)
             .await
             .map_err(|source| Error::Render {
                 key,
@@ -311,6 +314,21 @@ fn grade_message(grade: &EventGrade) -> String {
         Region::As => "Global",
     };
     format!("{region} 이벤트 · 제출 점수 {}점: {label}", grade.score)
+}
+
+fn group_channel<'a>(broadcasts: &[&'a Broadcast]) -> &'a str {
+    let Some((first, rest)) = broadcasts.split_first() else {
+        return "";
+    };
+    let channel = notification_channel(first);
+    if rest
+        .iter()
+        .all(|item| notification_channel(item) == channel)
+    {
+        channel
+    } else {
+        ""
+    }
 }
 
 fn group_minutes(broadcasts: &[&Broadcast]) -> i64 {

@@ -5,6 +5,8 @@ mod scheduler;
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
+
 use envutil::Env;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{
@@ -17,6 +19,7 @@ use hololive_shared::settings::{
     CacheSettings, IrisSettings, LoadError, LoggingSettings, NotificationSettings,
     PostgresSettings, ServerSettings, Strict, required_positive_int, validate_server_transports,
 };
+use hololive_store::template::{SNAPSHOT_DIR_ENV, snapshot_directory};
 use iris_client::TransportKind;
 
 use crate::ledger::PUBLISH_CHUNK;
@@ -52,6 +55,7 @@ pub struct Ownership {
 
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
+    pub template_snapshot_dir: PathBuf,
     pub environment: String,
     pub server: ServerSettings,
     pub logging: LoggingSettings,
@@ -97,6 +101,8 @@ impl RuntimeConfig {
         .context("load alarm dispatch publish config")?;
         let notification = NotificationSettings::from_env(env).context("load scheduler config")?;
         Ok(Self {
+            template_snapshot_dir: snapshot_directory(env.path(SNAPSHOT_DIR_ENV))
+                .context("resolve template snapshot directory")?,
             environment,
             server: sections.server,
             logging: sections.logging,

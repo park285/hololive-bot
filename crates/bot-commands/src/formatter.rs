@@ -113,6 +113,7 @@ impl Formatter {
     pub const fn reply(&self, format: Format, now: OffsetDateTime) -> Reply<'_> {
         Reply {
             formatter: self,
+            channel: "",
             format,
             now,
         }
@@ -145,11 +146,23 @@ impl Formatter {
 #[derive(Clone, Copy, Debug)]
 pub struct Reply<'a> {
     formatter: &'a Formatter,
+    channel: &'a str,
     format: Format,
     now: OffsetDateTime,
 }
 
-impl Reply<'_> {
+impl<'a> Reply<'a> {
+    pub(crate) const fn for_channel(self, channel: &'a str) -> Self {
+        Self { channel, ..self }
+    }
+
+    pub(crate) fn for_channels(self, channels: &'a [String]) -> Self {
+        match channels {
+            [id] => self.for_channel(id),
+            _ => self,
+        }
+    }
+
     const fn rich(self) -> bool {
         matches!(self.format, Format::RichText)
     }
@@ -167,8 +180,8 @@ impl Reply<'_> {
         key: TemplateKey,
         context: &C,
     ) -> Result<String, view::Error> {
-        let rendered = match Request::new(key, "", self.format, context) {
-            Ok(request) => self.formatter.renderer.render(&request).await,
+        let rendered = match Request::new(key, self.channel, self.format, context) {
+            Ok(request) => self.formatter.renderer.render(request).await,
             Err(error) => Err(error),
         };
         match rendered {

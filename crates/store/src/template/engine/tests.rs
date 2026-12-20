@@ -1,26 +1,47 @@
-use minijinja::{ErrorKind, Value, context};
+use minijinja::ErrorKind;
+use serde_json::{Value, json};
+use templates::{Bundle, Contract, Entry, Scope};
 
-use super::{Compiled, Invalid, OUTPUT_LIMIT, RenderError, SOURCE_LIMIT, validate};
-use crate::template::TemplateKey;
+use super::{
+    CONTRACT, Invalid, OUTPUT_LIMIT, RenderError, SOURCE_LIMIT, filters, notification, validate,
+};
+use crate::template::{Format, TemplateKey};
 
 fn render(body: &str, context: &Value) -> Result<String, RenderError> {
-    Compiled::new(body.to_owned())
-        .expect("compile")
-        .render(context)
+    let key = TemplateKey::CmdMemberNotFound;
+    let spec = notification(key, Format::Plain);
+    let entry = Entry {
+        key: spec.key.clone(),
+        scope: Scope::Base,
+        body: body.into(),
+    };
+    let catalog = Contract::new(CONTRACT, [spec])
+        .unwrap()
+        .with_jinja_filters(filters::register)
+        .validate(Bundle {
+            id: "test".into(),
+            defaults_ref: "tests".into(),
+            contract_id: CONTRACT.into(),
+            entries: vec![entry],
+        })?;
+    catalog
+        .for_channel("", "ko", "plain")
+        .render_key(key.as_str(), context)
+        .map_err(Into::into)
 }
 
 #[test]
 fn output_keeps_trailing_newline_and_is_never_escaped() {
-    let context = context! { value => "<b>&\"" };
+    let context = json!({"member_name": "<b>&\"" });
     assert_eq!(
-        render("{{ value }}\n", &context).expect("render"),
+        render("{{ member_name }}\n", &context).expect("render"),
         "<b>&\"\n"
     );
 }
 
 #[test]
 fn undefined_names_fail_instead_of_rendering_empty() {
-    let error = render("{{ missing }}", &context! {}).expect_err("strict");
+    let error = render("{{ member_name }}", &json!({})).expect_err("strict");
     assert!(
         matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::UndefinedError)
     );
@@ -30,19 +51,19 @@ fn undefined_names_fail_instead_of_rendering_empty() {
 fn output_is_bounded_to_64_kib() {
     let exact = "x".repeat(OUTPUT_LIMIT);
     assert_eq!(
-        render("{{ value }}", &context! { value => exact.clone() }).expect("exact"),
+        render("{{ member_name }}", &json!({"member_name": exact })).expect("exact"),
         exact
     );
     let over = "x".repeat(OUTPUT_LIMIT + 1);
-    let error = render("{{ value }}", &context! { value => over }).expect_err("over");
+    let error = render("{{ member_name }}", &json!({"member_name": over })).expect_err("over");
     assert!(matches!(error, RenderError::OutputTooLarge { bytes } if bytes == OUTPUT_LIMIT + 1));
 }
 
 #[test]
 fn output_stops_growing_once_it_passes_64_kib() {
     let chunk = "x".repeat(1024);
-    let body = "{% for i in range(1000) %}{{ value }}{% endfor %}";
-    let error = render(body, &context! { value => chunk.clone() }).expect_err("over");
+    let body = "{% for i in range(1000) %}{{ member_name }}{% endfor %}";
+    let error = render(body, &json!({"member_name": chunk })).expect_err("over");
     assert!(
         matches!(error, RenderError::OutputTooLarge { bytes } if bytes <= OUTPUT_LIMIT + chunk.len()),
         "{error}"
@@ -57,24 +78,28 @@ fn validate_rejects_templates_that_fail_on_sample_data() {
 
 #[test]
 fn source_is_bounded_to_64_kib() {
-    assert!(Compiled::new("x".repeat(SOURCE_LIMIT)).is_ok());
-    let error = Compiled::new("x".repeat(SOURCE_LIMIT + 1)).expect_err("over");
+    assert!(validate(TemplateKey::CmdMemberNotFound, &"x".repeat(SOURCE_LIMIT)).is_ok());
+    let error = validate(
+        TemplateKey::CmdMemberNotFound,
+        &"x".repeat(SOURCE_LIMIT + 1),
+    )
+    .expect_err("over");
     assert!(matches!(error, Invalid::TooLarge { bytes } if bytes == SOURCE_LIMIT + 1));
 }
 
 #[test]
 fn runaway_loops_run_out_of_fuel() {
     let body = "{% for a in range(1000) %}{% for b in range(1000) %}{% endfor %}{% endfor %}";
-    let error = render(body, &context! {}).expect_err("fuel");
+    let error = render(body, &json!({})).expect_err("fuel");
     assert!(matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::OutOfFuel));
 }
 
 #[test]
 fn format_widths_are_paid_for_before_the_padding_is_allocated() {
-    let error = render("{{ \"%500000000d\"|format(1) }}", &context! {}).expect_err("width");
+    let error = render("{{ \"%500000000d\"|format(1) }}", &json!({})).expect_err("width");
     assert!(matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::OutOfFuel));
     assert_eq!(
-        render("{{ \"%05d|%-3s|\"|format(42, \"a\") }}", &context! {}).expect("small"),
+        render("{{ \"%05d|%-3s|\"|format(42, \"a\") }}", &json!({})).expect("small"),
         "00042|a  |"
     );
 }
