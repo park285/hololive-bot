@@ -471,6 +471,8 @@ def check_resolved_pair(directory, pair, *, database_check=False, template_check
             command.extend(("--security-opt", "label=level:" + expand_unit_value(level)))
         if template_check:
             arguments = {"hololive-api": ("templates", "check"), "hololive-alarm-worker": ("--check-templates",)}[pair["service"]]
+            if pair["service"] == "hololive-api":
+                command.extend(("--tmpfs", "/tmp:rw,size=64m,mode=1777,noexec,nosuid,nodev"))
         else:
             arguments = ("--check-database-endpoint" if database_check else "--check-worker-profile",)
         command.extend(("--user", user + ":" + group,

@@ -724,6 +724,11 @@ class ResolvedPairTest(unittest.TestCase):
                 fixture.check(template_check=True)
                 args, _, _ = fixture.consumed[-1]
                 self.assertEqual(args[-1], "check" if service == "hololive-api" else "--check-templates")
+                if service == "hololive-api":
+                    idx = args.index("--tmpfs")
+                    self.assertEqual(args[idx + 1], "/tmp:rw,size=64m,mode=1777,noexec,nosuid,nodev")
+                else:
+                    self.assertNotIn("--tmpfs", args)
                 for index, flag in enumerate(args):
                     if flag == "--volume":
                         self.assertIn(":ro,bind", args[index + 1])
