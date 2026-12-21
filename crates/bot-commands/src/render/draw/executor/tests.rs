@@ -34,7 +34,7 @@ async fn promotion_unblocks_admission_even_when_the_prewarm_queue_is_full() {
         .expect("fill queue");
     let mut wait = std::pin::pin!(executor.admit(&low));
     super::super::tests::pending(wait.as_mut());
-    low.0.send_replace(Priority::Request);
+    low.promote(Priority::Request);
     let admitted = timeout(WAIT, wait)
         .await
         .expect("promoted")

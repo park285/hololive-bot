@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use cache::flight::{FlightError, FlightOptions, FlightOutcome, SingleFlight};
+use cache::flight::{FlightError, FlightOutcome};
 use hololive_api_shared::scheduleposter::PublishedSchedule;
 use hololive_shared::panicguard;
 use hololive_store::member::Member;
 use tokio::time::Instant;
 
 use super::{CardInput, Inner, ScheduleError, ScheduleKey, card};
-use crate::render::draw::{Demand, Priority};
+use crate::render::draw::{Demand, Priority, RenderFlights};
 use crate::render::generation::Commit;
 use crate::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
 use crate::render::photos::{FETCH_BUDGET, Fetched};
@@ -21,7 +21,7 @@ pub(in crate::render) struct Done {
     stored: bool,
 }
 
-pub(super) type Flights = SingleFlight<String, Result<Done, ScheduleError>>;
+pub(super) type Flights = RenderFlights<String, Result<Done, ScheduleError>>;
 
 #[derive(Clone)]
 pub(in crate::render) struct Job {
@@ -98,16 +98,11 @@ impl Inner {
             self.record(path, Outcome::Hit, started);
             return Ok((image, false));
         }
-        let text = job.key.text();
-        let demand = self.draw.demand(&text, job.priority);
-        let inner = Arc::clone(self);
-        let waited = self
-            .flights
-            .run(text, FlightOptions::detach(), move || async move {
-                inner.run(&job, &demand).await
-            })
-            .await;
-        match waited {
+        let (_, wait) = self.flights.start(job.key.text(), job.priority, |demand| {
+            let inner = Arc::clone(self);
+            async move { inner.run(&job, &demand).await }
+        });
+        match wait.await {
             Ok(FlightOutcome {
                 value: Ok(done),
                 coalesced,

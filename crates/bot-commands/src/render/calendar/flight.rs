@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use cache::flight::{FlightError, FlightOptions, FlightOutcome, SingleFlight};
+use cache::flight::{FlightError, FlightOutcome};
 use hololive_shared::panicguard;
 use tokio::time::Instant;
 
 use super::{CalendarError, CalendarKey, Inner, Plan, Rendered};
-use crate::render::draw::{Demand, Priority};
+use crate::render::draw::{Demand, Priority, RenderFlights};
 use crate::render::generation::Commit;
 use crate::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
 use crate::render::photos::CachePolicy;
@@ -19,7 +19,7 @@ pub(in crate::render) struct Done {
     pub(in crate::render) stored: bool,
 }
 
-pub(super) type Flights = SingleFlight<CalendarKey, Result<Done, CalendarError>>;
+pub(super) type Flights = RenderFlights<CalendarKey, Result<Done, CalendarError>>;
 
 const fn outcome(shared: bool, rendered: bool) -> Outcome {
     if shared {
@@ -50,25 +50,15 @@ impl Inner {
             Path::Request => Priority::Request,
             Path::Prewarm => Priority::Prewarm,
         };
-        let demand = self.draw.demand(&key, priority);
-        let inner = Arc::clone(self);
-        let task_key = key.clone();
-        let waited = self
-            .flights
-            .run(
-                key,
-                FlightOptions::abort_when_abandoned(),
-                move || async move {
-                    panicguard::guard(
-                        "calendar-render",
-                        inner.render_once(&task_key, &plan, &demand),
-                    )
+        let (_, wait) = self.flights.start(key.clone(), priority, |demand| {
+            let inner = Arc::clone(self);
+            async move {
+                panicguard::guard("calendar-render", inner.render_once(&key, &plan, &demand))
                     .await
                     .unwrap_or(Err(CalendarError::Panicked))
-                },
-            )
-            .await;
-        let (done, shared) = match waited {
+            }
+        });
+        let (done, shared) = match wait.await {
             Ok(FlightOutcome {
                 value: Ok(done),
                 coalesced,

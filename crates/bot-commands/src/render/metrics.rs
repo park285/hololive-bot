@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use cache::sieve::EvictionReport;
 use hololive_shared::metrics::{Families, Metric, Observations};
 
 const REQUESTS: Metric<'static> = Metric::counter(
@@ -90,12 +91,21 @@ impl Metrics {
         self.with(|s| *s.requests.entry(labels).or_default() += 1);
     }
 
-    pub(super) fn cache_state(&self, cache: CacheName, entries: usize, bytes: usize) {
-        self.with(|s| s.sizes.insert(cache, (entries, bytes)));
-    }
-
-    pub(super) fn eviction(&self, cache: CacheName, reason: Eviction) {
-        self.with(|s| *s.evictions.entry((cache, reason)).or_default() += 1);
+    pub(super) fn cache_state(
+        &self,
+        cache: CacheName,
+        size: (usize, usize),
+        evicted: EvictionReport,
+    ) {
+        self.with(|s| {
+            s.sizes.insert(cache, size);
+            if evicted.by_bytes > 0 {
+                *s.evictions.entry((cache, Eviction::Bytes)).or_default() += evicted.by_bytes;
+            }
+            if evicted.by_count > 0 {
+                *s.evictions.entry((cache, Eviction::Count)).or_default() += evicted.by_count;
+            }
+        });
     }
 
     pub(super) fn stale_skip(&self, cache: CacheName) {

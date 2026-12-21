@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use cache::flight::FlightOptions;
 use hololive_api_shared::scheduleposter::PublishedSchedule;
 use hololive_store::member::Member;
 use hololive_valkey::Valkey;
@@ -71,7 +72,7 @@ pub(super) struct Inner {
     shared: SharedCache,
     variants: VariantPicker<&'static str>,
     photos: Photos,
-    draw: Drawing<dyn ScheduleDraw, String>,
+    draw: Drawing<dyn ScheduleDraw>,
     metrics: Arc<Metrics>,
 }
 
@@ -105,7 +106,7 @@ impl Schedule {
 
     pub(super) fn with_draw(
         config: ScheduleConfig,
-        draw: Drawing<dyn ScheduleDraw, String>,
+        draw: Drawing<dyn ScheduleDraw>,
         index: IndexFn,
         limits: Limits,
     ) -> Self {
@@ -114,7 +115,7 @@ impl Schedule {
             inner: Arc::new(Inner {
                 cache: ImageCache::new(CacheName::Schedule, limits, Arc::clone(&metrics)),
                 generations: Generations::new(),
-                flights: Flights::new(),
+                flights: Flights::new(FlightOptions::detach()),
                 shared: SharedCache::new(config.store, CACHE_TTL, "schedule_card_cache_failed"),
                 variants: VariantPicker::new(index),
                 photos: config.photos,
