@@ -146,11 +146,16 @@ impl Api {
             .get::<ClientIp>()
             .map_or_else(String::new, |ip| ip.0.clone());
         let query = parts.uri.query().unwrap_or_default().to_owned();
-        let content_type = parts
-            .headers
-            .get(http::header::CONTENT_TYPE)
-            .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
         let endpoint = matched.endpoint;
+        let mut types = parts.headers.get_all(http::header::CONTENT_TYPE).iter();
+        let content_type = types
+            .next()
+            .filter(|_| {
+                endpoint != Endpoint::Poster(router::Poster::Upload)
+                    || (types.next().is_none()
+                        && !parts.headers.contains_key(http::header::CONTENT_ENCODING))
+            })
+            .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
         let param = matched.param;
         Route::streamed(Box::new(move |body: StreamBody| {
             Box::pin(async move {
@@ -188,7 +193,7 @@ impl Api {
             Endpoint::Alarm(route) => alarms::handle(self, route, &call).await,
             Endpoint::Dispatch(route) => dispatch::handle(&self.deps.dispatch, route, &call).await,
             Endpoint::Room(route) => rooms::handle(self, route, &call).await,
-            Endpoint::Poster(route) => posters::handle(self, route, &call).await,
+            Endpoint::Poster(route) => posters::handle(self, route, call).await,
             Endpoint::Stats
             | Endpoint::XSession
             | Endpoint::SubmitXSession

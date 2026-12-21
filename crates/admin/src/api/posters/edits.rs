@@ -1,13 +1,12 @@
 use std::sync::LazyLock;
 
-use base64::Engine as _;
-use base64::alphabet;
-use base64::engine::{GeneralPurpose, GeneralPurposeConfig};
+use bytes::{Buf as _, Bytes};
 use hololive_api_shared::scheduleposter::{
     self, Korean, MAX_CHANGE_ITEMS, MAX_ROWS, ManualUpload, SlotEdit, SlotKey, Store,
 };
-use hololive_http::httpserver::Reply;
+use hololive_http::httpserver::{Payload, Reply};
 use hololive_shared::rfc3339::Timestamp;
+use hololive_shared::strictjson;
 use http::StatusCode;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -21,20 +20,13 @@ use super::{INVALID_BODY, decode, parse_id, poster_id, store_error};
 
 const MAX_IMAGE_BYTES: usize = 750_000;
 const MAX_POST_URL_CHARS: usize = 2048;
-const BASE64: GeneralPurpose = GeneralPurpose::new(
-    &alphabet::STANDARD,
-    GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
-);
+const MAX_METADATA_BYTES: usize = 32 * 1024;
 
 static CHANNEL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("^UC[A-Za-z0-9_-]{22}$").expect("channel pattern compiles"));
 static POST_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[^\x00-\x20\x7F](?:[^\x00-\x1F\x7F]*[^\x00-\x20\x7F])?$")
         .expect("post URL pattern compiles")
-});
-static IMAGE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$")
-        .expect("base64 pattern compiles")
 });
 
 #[derive(Serialize)]
@@ -56,22 +48,33 @@ pub(super) fn collect(collect: Option<&Collect>, call: &Call) -> Reply {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Upload {
     channel_id: String,
     post_url: String,
-    image: String,
 }
 
 impl Upload {
-    fn image(&self) -> Option<Vec<u8>> {
-        let valid = CHANNEL.is_match(&self.channel_id)
-            && self.post_url.chars().count() <= MAX_POST_URL_CHARS
-            && POST_URL.is_match(&self.post_url)
-            && self.image.len() <= MAX_IMAGE_BYTES.div_ceil(3) * 4
-            && IMAGE.is_match(&self.image);
-        valid.then(|| BASE64.decode(&self.image).ok()).flatten()
+    fn parse(mut body: Bytes) -> Option<(Self, Bytes)> {
+        let (size, rest) = body.split_first_chunk::<4>()?;
+        let length = usize::try_from(u32::from_be_bytes(*size)).ok()?;
+        if !(1..=MAX_METADATA_BYTES).contains(&length) {
+            return None;
+        }
+        let (metadata, image) = rest.split_at_checked(length)?;
+        if !(1..=MAX_IMAGE_BYTES).contains(&image.len()) {
+            return None;
+        }
+        let request: Self = strictjson::decode(metadata).ok()?;
+        if !CHANNEL.is_match(&request.channel_id)
+            || request.post_url.chars().count() > MAX_POST_URL_CHARS
+            || !POST_URL.is_match(&request.post_url)
+        {
+            return None;
+        }
+        body.advance(4 + length);
+        Some((request, body))
     }
 }
 
@@ -81,24 +84,33 @@ struct Uploaded {
     created: bool,
 }
 
-pub(super) async fn handle(store: &Store, route: Poster, call: &Call) -> Reply {
+pub(super) async fn handle(store: &Store, route: Poster, call: Call) -> Reply {
     match route {
         Poster::Upload => upload(store, call).await,
         Poster::Memo => memo(store).await,
-        Poster::SaveMemo => save_memo(store, call).await,
-        _ => polish(store, route, call).await,
+        Poster::SaveMemo => save_memo(store, &call).await,
+        _ => polish(store, route, &call).await,
     }
 }
 
-async fn upload(store: &Store, call: &Call) -> Reply {
-    let request = match decode::<Upload>(call) {
-        Ok(request) => request,
-        Err(rejected) => return rejected,
-    };
-    let Some(data) = request.image() else {
+async fn upload(store: &Store, call: Call) -> Reply {
+    if !call
+        .content_type
+        .as_deref()
+        .is_some_and(|media| media.eq_ignore_ascii_case("application/octet-stream"))
+    {
+        return reply::error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "application/octet-stream required",
+        );
+    }
+    let Payload::Read(body) = call.payload else {
         return reply::bad_request(INVALID_BODY);
     };
-    let image = match scheduleposter::sniff_image(data) {
+    let Some((request, data)) = Upload::parse(body) else {
+        return reply::bad_request(INVALID_BODY);
+    };
+    let image = match scheduleposter::sniff_image(data.into()) {
         Ok(image) => image,
         Err(error) => return store_error("upload schedule poster", &error),
     };

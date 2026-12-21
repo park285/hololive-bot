@@ -60,6 +60,14 @@ pub(super) const REPLY_OUTBOX_HANDOFF_SETTLE: &str =
 pub(super) const REPLY_OUTBOX_HANDOFF_TERMINAL: &str =
     include_str!("queries/reply_outbox_handoff_terminal.sql");
 pub(super) const REPLY_OUTBOX_INSERT: &str = include_str!("queries/reply_outbox_insert.sql");
+pub(super) const REPLY_OUTBOX_MEDIA_INSERT: &str =
+    include_str!("queries/reply_outbox_media_insert.sql");
+pub(super) const REPLY_OUTBOX_MEDIA_READ: &str =
+    include_str!("queries/reply_outbox_media_read.sql");
+pub(super) const REPLY_OUTBOX_MEDIA_LEGACY: &str =
+    include_str!("queries/reply_outbox_media_legacy.sql");
+pub(super) const REPLY_OUTBOX_MEDIA_UPGRADE: &str =
+    include_str!("queries/reply_outbox_media_upgrade.sql");
 pub(super) const REPLY_OUTBOX_MANUAL_REVIEW_LIST: &str =
     include_str!("queries/reply_outbox_manual_review_list.sql");
 pub(super) const REPLY_OUTBOX_MANUAL_REVIEW_DELIVERIES: &str =

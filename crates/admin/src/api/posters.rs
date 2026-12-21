@@ -51,10 +51,10 @@ pub(super) const fn body_limit(route: Poster) -> u64 {
     }
 }
 
-pub(super) async fn handle(api: &Api, route: Poster, call: &Call) -> Reply {
+pub(super) async fn handle(api: &Api, route: Poster, call: Call) -> Reply {
     let store = &api.deps.posters;
     match route {
-        Poster::Collect => edits::collect(api.deps.collect.as_ref(), call),
+        Poster::Collect => edits::collect(api.deps.collect.as_ref(), &call),
         Poster::Upload
         | Poster::Memo
         | Poster::SaveMemo
@@ -65,10 +65,10 @@ pub(super) async fn handle(api: &Api, route: Poster, call: &Call) -> Reply {
         | Poster::RequestRows
         | Poster::Reject
         | Poster::Confirm
-        | Poster::Week => mutate(store, route, call).await,
-        Poster::Summary | Poster::List => browse(store, route, call).await,
+        | Poster::Week => mutate(store, route, &call).await,
+        Poster::Summary | Poster::List => browse(store, route, &call).await,
         Poster::Get | Poster::Image | Poster::Changes | Poster::Rows => {
-            read(store, route, call, (api.deps.now)()).await
+            read(store, route, &call, (api.deps.now)()).await
         }
     }
 }

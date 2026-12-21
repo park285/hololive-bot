@@ -476,8 +476,6 @@ async fn repeated_notice_dedupes_and_payload_divergence_stays_outcome_unknown() 
                 file_name: String::new(),
                 kind: StoredReplyKind::Text,
                 message: "mutated payload".to_owned(),
-                image: Vec::new(),
-                images: Vec::new(),
                 thread_id: String::new(),
                 image_content_type: String::new(),
             },

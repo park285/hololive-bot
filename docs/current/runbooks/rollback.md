@@ -100,6 +100,8 @@ Runtime service names:
 소유자의 검증·복구 절차로 처리합니다. 데이터/세션 파괴나 서비스 자동 기동 정책 변경을
 routine rollback에 묶지 않습니다. 호환성이 입증되지 않으면 현재 revision으로 fix-forward합니다.
 
+API는 발송함 원본을 별도로 저장한 DB를 열 수 있는 `io.hololive-bot.reply-media="blob-v1"` 이미지로만 되돌립니다. 기존 두 라벨만 있는 API는 `--check`와 `--apply`에서 모두 거부합니다. 이관 전 복구본은 전환 이후의 접수·발송 내역을 대조하기 전까지 복원하지 마십시오. 알림 워커는 이 SQLite 파일을 열지 않습니다.
+
 ### 접속 경로가 다른 복구점
 
 이전 image/profile만으로는 접속 경로를 복구할 수 없습니다. 중앙·b·native helper는 현재 env/drop-in의 effective host·port와 복구점의 값을 비교하고, 다르면 재기동 전에 거절합니다. 자동 복원 중 교차 경로를 발견한 경우 collector/issuer 정지와 복구 입력을 유지합니다. 이때는 호환 후보로 fix-forward합니다. [상세 계약](../../../deploy/quadlet/README.md#복구와-자격-증명-변경)을 확인합니다.

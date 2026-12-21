@@ -26,20 +26,22 @@ pub(super) fn images_entry(
     images: &[Bytes],
     content_type: Option<&str>,
 ) -> Result<ReplyOutboxEntry, SendError> {
-    if images.is_empty() {
-        return Err(SendError::Failed("send images: slice is empty".to_owned()));
+    if images.is_empty() || images.iter().any(Bytes::is_empty) {
+        return Err(SendError::Failed(
+            "send images: empty image or album".to_owned(),
+        ));
     }
-    if let [single] = images {
+    if images.len() == 1 {
         spec.reply.kind = StoredReplyKind::Image;
-        spec.reply.image = single.to_vec();
         if let Some(mime) = content_type {
             mime.trim().clone_into(&mut spec.reply.image_content_type);
         }
     } else {
         spec.reply.kind = StoredReplyKind::Images;
-        spec.reply.images = images.iter().map(|item| item.to_vec()).collect();
     }
-    stored_entry(&spec)
+    let mut entry = stored_entry(&spec)?;
+    entry.images = images.to_vec();
+    Ok(entry)
 }
 
 pub(super) fn text_file_entry(mut spec: EmissionSpec<'_>) -> Result<ReplyOutboxEntry, SendError> {
@@ -92,6 +94,7 @@ pub(super) fn outbox_entry(
         ordinal,
         room_id: room.to_owned(),
         payload,
+        images: Vec::new(),
         client_request_id,
     })
 }
@@ -101,8 +104,6 @@ pub(super) fn empty_reply(thread_id: &str, message: &str) -> StoredReply {
         file_name: String::new(),
         kind: StoredReplyKind::Text,
         message: message.to_owned(),
-        image: Vec::new(),
-        images: Vec::new(),
         thread_id: thread_id.to_owned(),
         image_content_type: String::new(),
     }

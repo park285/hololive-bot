@@ -626,8 +626,6 @@ fn sample_text_reply_json() -> String {
         file_name: String::new(),
         kind: StoredReplyKind::Text,
         message: "hello".to_owned(),
-        image: Vec::new(),
-        images: Vec::new(),
         thread_id: String::new(),
         image_content_type: String::new(),
     })
@@ -641,6 +639,7 @@ async fn stage_handoff(state: &TestState, stop: &CancellationToken, i: usize) {
         ordinal: 0,
         room_id: (100 + i).to_string(),
         payload: sample_text_reply_json(),
+        images: Vec::new(),
         client_request_id: format!("req_out_{i:04}"),
     };
     state.repos.outbox.insert(&entry).await.expect("insert");
@@ -786,6 +785,7 @@ async fn durable_outbox_and_handoff_cover_dispatch_decisions_and_maintenance() {
         ordinal: 0,
         room_id: "100".to_owned(),
         payload: sample_text_reply_json(),
+        images: Vec::new(),
         client_request_id: "req_out_0001".to_owned(),
     };
     state.repos.outbox.insert(&entry).await.expect("insert");
@@ -983,6 +983,7 @@ async fn stage_official_rows(state: &DurableState<FakeBot, FakeIris>, rows: &[Of
                 ordinal: 0,
                 room_id: (*room_id).to_owned(),
                 payload: official_callback_json(token),
+                images: Vec::new(),
                 client_request_id: format!("hololive:v1:{message_id}:reply:0"),
             })
             .await
@@ -1059,6 +1060,7 @@ async fn stage_official_pushes(state: &DurableState<FakeBot, FakeIris>, rooms: &
                 ordinal: 0,
                 room_id: (*room_id).to_owned(),
                 payload: payload.clone(),
+                images: Vec::new(),
                 client_request_id: format!("hololive:v1:notice-{index}:reply:0"),
             })
             .await

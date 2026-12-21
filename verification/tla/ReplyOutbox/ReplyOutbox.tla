@@ -60,14 +60,16 @@ Touched(r) == [c \in Checks |-> IF chk[c].row = r THEN [chk[c] EXCEPT !.fresh = 
 
 ClaimSafetyReview(r) ==
     /\ Eligible(r)
-    /\ SafetyExpired(r)
+    /\ (SafetyExpired(r) \/ ~Official)
     /\ st' = [st EXCEPT ![r] = "manual_review"]
     /\ tok' = [tok EXCEPT ![r] = 0]
     /\ chk' = Touched(r)
-    /\ UNCHANGED <<att, grants, req, clockVars, sub, iris, ghostVars>>
+    /\ att' = IF Mutation = "ChargeReview" THEN [att EXCEPT ![r] = @ + 1] ELSE att
+    /\ UNCHANGED <<grants, req, clockVars, sub, iris, ghostVars>>
 
 Claim(t, r) ==
     /\ sub[t].ph = "free"
+    /\ \A earlier \in Tokens : earlier < t => sub[earlier].ph # "free"
     /\ Eligible(r)
     /\ ~SafetyExpired(r)
     /\ st' = [st EXCEPT ![r] = "submitting"]
@@ -124,6 +126,7 @@ ReclaimExpired(r) ==
 
 HandoffClaim(c, r) ==
     /\ chk[c].ph = "free"
+    /\ \A earlier \in Checks : earlier < c => chk[earlier].ph # "free"
     /\ st[r] = "accepted"
     /\ tok[r] = 0
     /\ chk' = [d \in Checks |-> IF d = c
@@ -208,6 +211,9 @@ TypeOK ==
     /\ verdict \in [Rows -> Verdicts]
     /\ attAtHorizon \in [Rows -> 0..3]
     /\ attAtCutoff \in [Rows -> 0..3]
+
+AttemptsHaveOwner ==
+    \A r \in Rows : att[r] = Cardinality({t \in Tokens : sub[t].row = r /\ sub[t].ph # "free"})
 
 ClaimHolderKeepsRow ==
     \A t \in Tokens : holding[t] => st[sub[t].row] = "submitting" /\ tok[sub[t].row] = t

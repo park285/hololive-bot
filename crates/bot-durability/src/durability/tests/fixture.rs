@@ -180,6 +180,7 @@ pub(super) fn entry(message_id: &str, ordinal: u64, payload: &str) -> ReplyOutbo
         ordinal,
         room_id: ROOM.to_owned(),
         payload: payload.to_owned(),
+        images: Vec::new(),
         client_request_id: format!("hololive:v1:{message_id}:reply:{ordinal}"),
     }
 }

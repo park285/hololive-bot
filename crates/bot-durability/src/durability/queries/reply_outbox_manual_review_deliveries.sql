@@ -9,6 +9,7 @@ SELECT id,
        END,
        attempts, operator_replay_grants, created_at, updated_at,
        CASE
+           WHEN last_error = 'invalid_reply_media' THEN 'invalid_reply_media'
            WHEN last_error = ?3 THEN 'submit_unconfirmed'
            WHEN last_error = 'kakao_dispatch_deadline_exceeded' THEN 'dispatch_timeout'
            WHEN last_error = 'kakao_dispatch_canceled' THEN 'dispatch_canceled'

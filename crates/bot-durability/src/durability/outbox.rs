@@ -1,9 +1,8 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use hololive_shared::hex::hex;
+use bytes::Bytes;
 use hololive_shared::kakaobot::ROOM_PREFIX;
-use hololive_shared::sha256::sha256;
 use sqlitedb::WriteError;
 use sqlitedb::rusqlite::types::Value;
 use sqlitedb::rusqlite::{params, params_from_iter};
@@ -15,6 +14,7 @@ use super::identity::{self, LAST_ERROR_BYTES};
 use super::{ReadyQueueSnapshot, Store, millis_duration, sql};
 
 mod handoff;
+pub(super) mod media;
 mod operator;
 pub(super) mod reclaim;
 pub(super) mod selection;
@@ -119,6 +119,7 @@ pub struct ReplyOutboxEntry {
     pub ordinal: u64,
     pub room_id: String,
     pub payload: String,
+    pub images: Vec<Bytes>,
     pub client_request_id: String,
 }
 
@@ -130,6 +131,7 @@ pub struct ReplyOutboxClaim {
     pub ordinal: u64,
     pub room_id: String,
     pub payload: String,
+    pub images: Vec<Bytes>,
     pub client_request_id: String,
     pub attempts: u32,
     pub operator_replay_grants: u32,
@@ -336,8 +338,11 @@ fn normalize(entry: &ReplyOutboxEntry) -> Result<Normalized, Invalid> {
     let room_id = identity::room_id(&entry.room_id)?.to_owned();
     let client_request_id = identity::client_request_id(&entry.client_request_id)?.to_owned();
     let ordinal = i64::try_from(entry.ordinal).map_err(|_| Invalid::OrdinalOutOfRange)?;
+    if entry.images.iter().any(Bytes::is_empty) {
+        return Err(Invalid::Empty("reply image"));
+    }
     let payload = identity::payload(&entry.payload)?.to_owned();
-    let payload_hash = hex(&sha256(payload.as_bytes()));
+    let payload_hash = media::fingerprint(&payload, &entry.images);
     Ok(Normalized {
         entry: ReplyOutboxEntry {
             message_id,
@@ -345,6 +350,7 @@ fn normalize(entry: &ReplyOutboxEntry) -> Result<Normalized, Invalid> {
             ordinal: entry.ordinal,
             room_id,
             payload,
+            images: entry.images.clone(),
             client_request_id,
         },
         ordinal,
@@ -368,17 +374,29 @@ fn insert_tx(
             entry.payload,
             normalized.payload_hash,
             entry.client_request_id,
-            now
+            now,
+            media::to_sql_count(entry.images.len())?
         ])?;
     if inserted == 1 {
+        media::insert(tx, tx.last_insert_rowid(), &entry.images)?;
         return Ok(ReplyInsertOutcome::Inserted);
     }
-    let (recorded_hash, recorded_request_id) = tx.query_row(
+    let (recorded_hash, recorded_request_id, legacy_receipt) = tx.query_row(
         sql::REPLY_OUTBOX_CONFLICT,
         params![entry.message_id, entry.phase, normalized.ordinal],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, bool>(2)?,
+            ))
+        },
     )?;
-    if recorded_hash == normalized.payload_hash && recorded_request_id == entry.client_request_id {
+    if recorded_request_id == entry.client_request_id
+        && (recorded_hash == normalized.payload_hash
+            || (legacy_receipt
+                && media::matches_legacy_receipt(&entry.payload, &entry.images, &recorded_hash)))
+    {
         Ok(ReplyInsertOutcome::AlreadyRecorded)
     } else {
         Ok(ReplyInsertOutcome::PayloadDiverged)
@@ -404,7 +422,7 @@ fn claim_tx(
     let Some(id) = selection::candidate(tx, now)? else {
         return Ok(ReplyClaimStep::Empty);
     };
-    let (safety_expired, official_unconfirmed): (bool, bool) = tx.query_row(
+    let candidate = tx.query_row(
         &sql::REPLY_OUTBOX_CLAIM_POLICY,
         params![
             now,
@@ -414,40 +432,84 @@ fn claim_tx(
             ROOM_PREFIX,
             id
         ],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| {
+            let unsafe_attempt: bool = row.get(0)?;
+            let unconfirmed: bool = row.get(1)?;
+            if unsafe_attempt || unconfirmed {
+                return Ok(Err(review_reason(unconfirmed)));
+            }
+            let Some(count) = row.get::<_, Option<i64>>(2)? else {
+                return Ok(Err("invalid_reply_media"));
+            };
+            let media = match count {
+                0 => None,
+                _ => Some((count, row.get::<_, String>(4)?)),
+            };
+            Ok(Ok((row.get::<_, String>(3)?, media)))
+        },
     )?;
-    if safety_expired || official_unconfirmed {
-        let affected = tx.execute(
-            sql::REPLY_OUTBOX_CLAIM_SAFETY_REVIEW,
-            params![id, now, review_reason(official_unconfirmed)],
-        )?;
-        if affected != 1 {
-            return Err(TxError::Changed(Changed::ReplyClaimCandidate));
+    let (payload, media) = match candidate {
+        Ok(value) => value,
+        Err(reason) => return review_candidate(tx, id, now, reason),
+    };
+    let images = if let Some((count, hash)) = media {
+        match media::load(tx, id, count) {
+            Ok(images) if media::fingerprint(&payload, &images) == hash => images,
+            Ok(_) | Err(TxError::InvalidReplyMedia) => {
+                return review_candidate(tx, id, now, "invalid_reply_media");
+            }
+            Err(error) => return Err(error),
         }
-        return Ok(ReplyClaimStep::Reviewed);
-    }
+    } else {
+        Vec::new()
+    };
     let claim = tx.query_row(
         sql::REPLY_OUTBOX_CLAIM,
         params![id, token, now, lease_ms],
-        |row| {
-            Ok(ReplyOutboxClaim {
-                id: row.get(0)?,
-                message_id: row.get(1)?,
-                phase: row.get(2)?,
-                ordinal: u64::try_from(row.get::<_, i64>(3)?).map_err(|error| {
-                    sqlitedb::rusqlite::Error::FromSqlConversionFailure(
-                        3,
-                        sqlitedb::rusqlite::types::Type::Integer,
-                        Box::new(error),
-                    )
-                })?,
-                room_id: row.get(4)?,
-                payload: row.get(5)?,
-                client_request_id: row.get(6)?,
-                attempts: row.get(7)?,
-                operator_replay_grants: row.get(8)?,
-            })
-        },
+        |row| ReplyOutboxClaim::read(row, payload, images),
     )?;
     Ok(ReplyClaimStep::Claimed(claim))
+}
+
+fn review_candidate(
+    tx: &Tx<'_>,
+    id: i64,
+    now: i64,
+    reason: &str,
+) -> Result<ReplyClaimStep, TxError> {
+    if tx.execute(
+        sql::REPLY_OUTBOX_CLAIM_SAFETY_REVIEW,
+        params![id, now, reason],
+    )? != 1
+    {
+        return Err(TxError::Changed(Changed::ReplyClaimCandidate));
+    }
+    Ok(ReplyClaimStep::Reviewed)
+}
+
+impl ReplyOutboxClaim {
+    fn read(
+        row: &sqlitedb::rusqlite::Row<'_>,
+        payload: String,
+        images: Vec<Bytes>,
+    ) -> sqlitedb::rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            message_id: row.get(1)?,
+            phase: row.get(2)?,
+            ordinal: u64::try_from(row.get::<_, i64>(3)?).map_err(|error| {
+                sqlitedb::rusqlite::Error::FromSqlConversionFailure(
+                    3,
+                    sqlitedb::rusqlite::types::Type::Integer,
+                    Box::new(error),
+                )
+            })?,
+            room_id: row.get(4)?,
+            payload,
+            images,
+            client_request_id: row.get(5)?,
+            attempts: row.get(6)?,
+            operator_replay_grants: row.get(7)?,
+        })
+    }
 }
