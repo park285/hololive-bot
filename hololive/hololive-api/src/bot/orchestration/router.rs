@@ -1,3 +1,5 @@
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -151,6 +153,8 @@ impl RouteError {
     }
 }
 
+type Dispatch<'a> = Pin<Box<dyn Future<Output = Result<(), HandlerError>> + Send + 'a>>;
+
 pub struct CommandRouter<B: CommandRuntime, L> {
     handlers: CommandHandlers<B>,
     formatter: Arc<Formatter>,
@@ -205,102 +209,38 @@ impl<B: CommandRuntime, L: AdmissionLimiter> CommandRouter<B, L> {
         finish_route(cmd_ctx, cmd_type, started, outcome)
     }
 
-    async fn dispatch<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        command: &Command,
-    ) -> Result<(), HandlerError> {
+    fn dispatch<'a, R: ReplySink>(
+        &'a self,
+        ctx: &'a DispatchContext<'_, R>,
+        command: &'a Command,
+    ) -> Dispatch<'a> {
+        let handlers = &self.handlers;
         match command {
-            Command::Live { .. }
-            | Command::Upcoming(_)
-            | Command::Schedule(_)
-            | Command::SchedulePoster { .. } => self.dispatch_streams(ctx, command).await,
-            Command::BroadcastHistory(_)
-            | Command::BroadcastThumbnail { .. }
-            | Command::BroadcastTime(_) => self.dispatch_broadcast(ctx, command).await,
-            Command::AlarmAdd(_)
-            | Command::AlarmRemove(_)
-            | Command::AlarmList
-            | Command::AlarmClear
-            | Command::AlarmInvalid => self.dispatch_alarm(ctx, command).await,
-            _ => self.dispatch_misc(ctx, command).await,
-        }
-    }
-
-    async fn dispatch_streams<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        command: &Command,
-    ) -> Result<(), HandlerError> {
-        match command {
-            Command::Live { member } => self.handlers.live.execute(ctx, member).await,
-            Command::Upcoming(params) => self.handlers.upcoming.execute(ctx, params).await,
-            Command::Schedule(params) => self.handlers.schedule.execute(ctx, params).await,
+            Command::Live { member } => Box::pin(handlers.live.execute(ctx, member)),
+            Command::Upcoming(params) => Box::pin(handlers.upcoming.execute(ctx, params)),
+            Command::Schedule(params) => Box::pin(handlers.schedule.execute(ctx, params)),
             Command::SchedulePoster { member } => {
-                self.handlers.schedule_poster.execute(ctx, member).await
+                Box::pin(handlers.schedule_poster.execute(ctx, member))
             }
-            _ => unreachable!(),
-        }
-    }
-
-    async fn dispatch_broadcast<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        command: &Command,
-    ) -> Result<(), HandlerError> {
-        match command {
+            Command::EventGrade(params) => Box::pin(handlers.event_grade.execute(ctx, *params)),
+            Command::Help => Box::pin(handlers.help.execute(ctx)),
+            Command::AlarmAdd(target) => Box::pin(handlers.alarm.add(ctx, target)),
+            Command::AlarmRemove(target) => Box::pin(handlers.alarm.remove(ctx, target)),
+            Command::AlarmList => Box::pin(handlers.alarm.list(ctx)),
+            Command::AlarmClear => Box::pin(handlers.alarm.clear(ctx)),
+            Command::AlarmInvalid => Box::pin(handlers.alarm.invalid(ctx)),
+            Command::MemberInfo { query } => Box::pin(handlers.member_info.execute(ctx, query)),
+            Command::Calendar(params) => Box::pin(handlers.calendar.execute(ctx, *params)),
             Command::BroadcastHistory(params) => {
-                self.handlers.broadcast_history.execute(ctx, params).await
+                Box::pin(handlers.broadcast_history.execute(ctx, params))
             }
             Command::BroadcastThumbnail { video_id } => {
-                self.handlers
-                    .broadcast_thumbnail
-                    .execute(ctx, video_id)
-                    .await
+                Box::pin(handlers.broadcast_thumbnail.execute(ctx, video_id))
             }
             Command::BroadcastTime(params) => {
-                self.handlers.broadcast_time.execute(ctx, params).await
+                Box::pin(handlers.broadcast_time.execute(ctx, params))
             }
-            _ => unreachable!(),
-        }
-    }
-
-    async fn dispatch_alarm<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        command: &Command,
-    ) -> Result<(), HandlerError> {
-        match command {
-            Command::AlarmAdd(target) => self.handlers.alarm.add(ctx, target).await,
-            Command::AlarmRemove(target) => self.handlers.alarm.remove(ctx, target).await,
-            Command::AlarmList => self.handlers.alarm.list(ctx).await,
-            Command::AlarmClear => self.handlers.alarm.clear(ctx).await,
-            Command::AlarmInvalid => self.handlers.alarm.invalid(ctx).await,
-            _ => unreachable!(),
-        }
-    }
-
-    async fn dispatch_misc<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        command: &Command,
-    ) -> Result<(), HandlerError> {
-        match command {
-            Command::EventGrade(params) => self.handlers.event_grade.execute(ctx, *params).await,
-            Command::Help => self.handlers.help.execute(ctx).await,
-            Command::MemberInfo { query } => self.handlers.member_info.execute(ctx, query).await,
-            Command::Calendar(params) => self.handlers.calendar.execute(ctx, *params).await,
-            Command::Unknown => {
-                send_error(
-                    ctx.reply,
-                    ctx.formatter,
-                    &ctx.cmd.room,
-                    ErrorKey::UnknownCommand,
-                )
-                .await?;
-                Err(HandlerError::UnsupportedCommand(CommandType::Unknown))
-            }
-            _ => unreachable!(),
+            Command::Unknown => Box::pin(reject_unknown(ctx)),
         }
     }
 
@@ -327,6 +267,11 @@ impl<B: CommandRuntime, L: AdmissionLimiter> CommandRouter<B, L> {
         .await
         .map_err(|err| RouteError::Handler(HandlerError::Send(err)))
     }
+}
+
+async fn reject_unknown<R: ReplySink>(ctx: &DispatchContext<'_, R>) -> Result<(), HandlerError> {
+    ctx.send_error(ErrorKey::UnknownCommand).await?;
+    Err(HandlerError::UnsupportedCommand(CommandType::Unknown))
 }
 
 fn finish_route(
