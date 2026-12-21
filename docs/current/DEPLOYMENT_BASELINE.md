@@ -129,12 +129,12 @@ timer·service·apply drop-in과 Osaka의 `iris_seoul_standby` physical slot을 
 
 ## PostgreSQL 19.0
 
-2026-11-26 운영 read-only guard(문장 120초·잠금 3초 제한) 아래 관찰한 현재 상태입니다.
+2026-12-20 공식 image 재빌드본으로 교체한 뒤 관찰한 현재 상태입니다.
 
 - 서울 `holo-postgres`는 PostgreSQL 19.0(`aarch64-unknown-linux-musl`)이고, host `compose.env`의 `POSTGRES_IMAGE`가
-  공식 `postgres:19.0-alpine` image ID `sha256:085329dbeb20e68f3eb57a46c47b3b38f9bf912163897e64d1a6dd6fab9c31d0`을 고정합니다.
+  공식 `postgres:19.0-alpine`(2026-12-16 재빌드) image ID `sha256:c726edfe76fa67b7a1dc3f8c1c75d80e6e9c6b2fe8e3cad7ce947072a5fea57c`을 고정합니다.
   revision label은 없습니다(공식 image).
-- postmaster 기동은 2026-11-25 07:19:00 UTC이며 container는 healthy, `NRestarts=0`입니다.
+- postmaster 기동은 2026-12-20 16:34:34 UTC이며 container는 healthy, `NRestarts=0`입니다.
   데이터 volume은 `hololive-bot_holo-pg-data19`이고, 18 volume `hololive-bot_holo-pg-data`는 남아 있지 않습니다.
 - `shared_preload_libraries`는 `pg_stat_statements,auto_explain`이고, 설치된 확장은 `amcheck` 1.5, `pg_buffercache` 1.7,
   `pg_stat_statements` 1.13, `pgstattuple` 1.5, `plpgsql` 1.0입니다.
