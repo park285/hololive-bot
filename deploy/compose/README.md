@@ -144,7 +144,7 @@ release pair, not as extra keys or aliases in the new profile.
 
 ### Build and CLI prerequisites
 
-- 모든 crate는 루트 `Cargo.lock`이 고정한 레지스트리 판본(`iris-client-rs`, `iris-shared-*` 포함)을 씁니다.
+- 루트 `Cargo.lock`에 고정한 `iris-client-rs` Git 리비전과 나머지 외부 crate의 레지스트리 판본을 씁니다.
   운영 빌드는 `--locked`로 그 판본만 사용하며 로컬 형제 소스로 대체하지 않습니다.
   Iris SDK는 H3 `GET /auth/epoch`를 지원하는 Iris와 같은 배포 창에서 교체하며
   롤백할 때도 인증이 호환되는 조합을 씁니다. webhook v3와 inbox 저장 형식은 바꾸지 않습니다.

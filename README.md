@@ -55,7 +55,7 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 
 ## 워크스페이스 구성 (Workspace)
 
-루트 [`Cargo.toml`](Cargo.toml)은 Rust 크레이트 36개를 한 작업공간으로 묶습니다. `hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 27개를 둡니다. 디렉터리 이름에서 `hololive-`를 생략해도 Cargo 명령에서는 기존 패키지 이름을 씁니다. 외부 crate와 `iris-shared-*`·`iris-client-rs`는 레지스트리 판본을 `Cargo.lock`으로 고정하며 형제 저장소 소스를 읽지 않습니다. 운영 산출물과 CI는 `--locked`로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md#1921-의존성-수용-기준)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
+루트 [`Cargo.toml`](Cargo.toml)은 Rust 크레이트 36개를 한 작업공간으로 묶습니다. `hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 27개를 둡니다. 디렉터리 이름에서 `hololive-`를 생략해도 Cargo 명령에서는 기존 패키지 이름을 씁니다. `iris-client-rs`의 Git 리비전과 나머지 외부 crate의 레지스트리 판본을 `Cargo.lock`으로 고정하며 형제 저장소 소스를 읽지 않습니다. 운영 산출물과 CI는 `--locked`로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md#1921-의존성-수용-기준)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
 
 세 runtime의 `--check-worker-profile`은 같은 runtime 환경과 로컬 CA를 받아 profile 관계·DB 옵션·제어 예약을 무접속으로 검증합니다. 출력은 기존 식별 형식을 유지하며 성공이 원격 TLS·권한의 증거는 아닙니다. 로그는 임의 map/slice 대신 승인된 최소 필드와 count를 같은 키 아래 typed group으로 투영합니다.
 
