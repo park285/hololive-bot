@@ -395,7 +395,7 @@ fn stored_official_messages_decode_by_identity_namespace() {
 }
 
 #[tokio::test]
-async fn image_store_keeps_the_bot_durable_ledger_openable_by_older_releases() {
+async fn official_image_store_has_a_separate_ledger_from_reply_media() {
     let dir = tempfile::tempdir().expect("tempdir");
     let durable_path = dir.path().join("durable").join("bot.sqlite");
     let durable = Store::open(durable_path.clone())
@@ -408,10 +408,22 @@ async fn image_store_keeps_the_bot_durable_ledger_openable_by_older_releases() {
         .put(Bytes::from_static(PNG))
         .await
         .expect("put");
-    assert_eq!(migration_names(&durable).await, "0001_bot_plane.sql");
-    assert_eq!(
-        migration_names(&images).await,
-        "0001_kakao_official_images.sql"
+    let replies = migration_names(&durable).await;
+    let official = migration_names(&images).await;
+    assert!(
+        replies
+            .split(',')
+            .any(|name| name == "0002_reply_media.sql")
+    );
+    assert!(
+        official
+            .split(',')
+            .any(|name| name == "0001_kakao_official_images.sql")
+    );
+    assert!(
+        replies
+            .split(',')
+            .all(|name| !official.split(',').any(|other| name == other))
     );
     images.close().await.expect("close images");
     durable.close().await.expect("close durable");
@@ -420,7 +432,7 @@ async fn image_store_keeps_the_bot_durable_ledger_openable_by_older_releases() {
 async fn migration_names(store: &Store) -> String {
     fixture::read(store, |connection| {
         connection.query_row(
-            "SELECT group_concat(name, ',') FROM sqlitedb_migrations",
+            "SELECT group_concat(name, ',' ORDER BY version) FROM sqlitedb_migrations",
             [],
             |row| row.get::<_, String>(0),
         )

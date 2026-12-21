@@ -82,6 +82,18 @@ pub fn assert_request(method: &Method, route: &str, body: &str, accepted: bool) 
     }
 }
 
+pub fn assert_upload(route: &str, metadata: &Value, (size, bytes): (usize, usize), accepted: bool) {
+    let content =
+        &operation(&Method::POST, route)["requestBody"]["content"]["application/octet-stream"];
+    let within = |key, count| {
+        (1..=bound(content, key).expect("upload limit")).contains(&u64::try_from(count).unwrap())
+    };
+    let valid = within("x-image-max-bytes", bytes)
+        && within("x-metadata-max-bytes", size)
+        && check(&content["x-metadata-schema"], metadata, "$").is_ok();
+    assert_eq!(valid, accepted, "{metadata}, {bytes} image bytes");
+}
+
 pub fn project(value: &Value, keys: &[&str]) -> Value {
     Value::Object(
         keys.iter()
@@ -280,18 +292,6 @@ pub fn call(method: Method, path: impl Into<String>, route: &'static str, status
 
 pub fn get(path: impl Into<String>, route: &'static str, status: u16) -> Step {
     call(Method::GET, path, route, status)
-}
-
-pub fn post(
-    path: impl Into<String>,
-    route: &'static str,
-    body: impl Into<String>,
-    status: u16,
-) -> Step {
-    Step {
-        body: Some(body.into()),
-        ..call(Method::POST, path, route, status)
-    }
 }
 
 pub type Row = (

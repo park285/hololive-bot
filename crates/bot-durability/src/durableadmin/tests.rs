@@ -61,6 +61,7 @@ async fn manual_review_reply(store: &Store, ordinal: u64) -> i64 {
         ordinal,
         room_id: "room-1".to_owned(),
         payload: r#"{"kind":"text","message":"answer"}"#.to_owned(),
+        images: Vec::new(),
         client_request_id: client_request_id.clone(),
     };
     outbox.insert(&entry).await.expect("insert");

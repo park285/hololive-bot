@@ -43,7 +43,7 @@ async fn the_migration_ledger_records_the_go_compatible_name_and_digest() {
     let fixture = fixture::open().await;
     let (version, name, digest) = fixture
         .row(
-            "SELECT version, name, hex(sha256) FROM sqlitedb_migrations",
+            "SELECT version, name, hex(sha256) FROM sqlitedb_migrations WHERE version = 1",
             vec![],
             |row| {
                 Ok((

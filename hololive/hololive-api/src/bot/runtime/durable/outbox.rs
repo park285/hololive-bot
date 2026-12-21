@@ -94,7 +94,7 @@ where
         dispatch_stored_reply(
             state.iris.as_ref(),
             &target.claim.room_id,
-            target.claim.payload.as_bytes(),
+            (target.claim.payload.as_bytes(), &target.claim.images),
             &target.claim.client_request_id,
         ),
     );

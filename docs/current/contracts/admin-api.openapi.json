@@ -953,10 +953,13 @@
       "post": {
         "operationId": "holoUploadSchedulePoster",
         "requestBody": {
+          "description": "4바이트 빅엔디언 부호 없는 정수로 UTF-8 JSON 메타데이터의 바이트 수를 적고, 메타데이터와 원본 그림을 이어 보냅니다. 메타데이터는 1~32,768바이트, 그림은 1~750,000바이트입니다. JPEG·PNG·WebP가 아니면 409 unsupported_image입니다. Content-Encoding은 받지 않습니다.",
           "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SchedulePosterUploadRequest"
+            "application/octet-stream": {
+              "x-metadata-max-bytes": 32768,
+              "x-image-max-bytes": 750000,
+              "x-metadata-schema": {
+                "$ref": "#/components/schemas/SchedulePosterUploadMetadata"
               }
             }
           },
@@ -2255,13 +2258,12 @@
         },
         "additionalProperties": false
       },
-      "SchedulePosterUploadRequest": {
+      "SchedulePosterUploadMetadata": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "channelId",
-          "postUrl",
-          "image"
+          "postUrl"
         ],
         "properties": {
           "channelId": {
@@ -2274,15 +2276,9 @@
             "maxLength": 2048,
             "pattern": "^[^\\x00-\\x20\\x7F](?:[^\\x00-\\x1F\\x7F]*[^\\x00-\\x20\\x7F])?$",
             "description": "그림을 본 곳을 적은 글입니다(예: 방송 영상의 시각 지정 주소, \"소피아 방송 2:20:10\"). 2048자 이하이고 앞뒤 공백과 제어 문자는 받지 않습니다."
-          },
-          "image": {
-            "type": "string",
-            "maxLength": 1000000,
-            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$",
-            "description": "포스터 그림 바이트의 표준 base64(패딩 포함, 줄바꿈 없음)입니다. 원본은 750,000바이트 이하이고(공용 서버의 본문 한도 1MiB 안에 들어가도록), 내용이 JPEG·PNG·WebP가 아니면 409 unsupported_image입니다."
           }
         },
-        "description": "관리자가 수집기가 받지 못한 주간 일정 포스터 그림을 직접 올립니다. 업로드한 후보는 자동 검토 없이 바로 관리자 검토 대기가 되며, 확정은 다른 후보와 같이 confirm으로 합니다."
+        "description": "관리자가 직접 올리는 일정 포스터의 채널과 출처입니다. 그림은 이 객체 바로 뒤에 원본 그대로 보냅니다."
       },
       "SchedulePosterUploadResponse": {
         "type": "object",

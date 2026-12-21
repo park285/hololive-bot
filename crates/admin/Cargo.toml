@@ -17,7 +17,6 @@ hololive-store.workspace = true
 hololive-holodex.workspace = true
 hololive-valkey.workspace = true
 hololive-http.workspace = true
-base64.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 hololive-api-shared.workspace = true

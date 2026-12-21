@@ -1,16 +1,16 @@
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use bytes::Bytes;
 use hololive_api_shared::scheduleposter::{Image, ImageType, Store, ThumbnailCandidate};
 use hololive_db::postgres::{Querier, Statement};
-use http::Method;
+use http::{Method, Request};
+use http_body_util::Full;
 use iris_client::RoomSummary;
-use serde_json::json;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
 use super::super::rooms::Joined;
-use super::harness::{Harness, Setup};
-use super::openapi::{self, Row, exchange, get, post, rows, run};
+use super::harness::{Answer, Harness, KEY, Setup};
+use super::openapi::{self, Row, exchange, get, rows, run};
 use super::posters::candidate;
 
 const ROOMS: &str = "/api/holo/rooms";
@@ -329,137 +329,6 @@ const COLLECT_STEPS: &[Row] = &[
     ("POST", COLLECT, COLLECT, "{}", 200, r#"{"queued":true}"#),
 ];
 
-const UPLOAD_STEPS: &[Row] = &[
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"$url"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"$url","image":"abc"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"$url","image":"$too_large"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":" ","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":" 소피아 방송","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"소피아 방송 ","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"소피아\n방송","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"소피아$del방송","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"$too_long","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"소피아 방송 2:20:10","image":"$png"}"#,
-        200,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"$longest","image":"$text"}"#,
-        200,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"UC1","postUrl":"$url","image":"$png"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"$url","image":"$png","note":"x"}"#,
-        400,
-        "",
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa","postUrl":"$url","image":"$png"}"#,
-        409,
-        r#"{"error":"schedule poster member not found","code":"unknown_member"}"#,
-    ),
-    (
-        "POST",
-        UPLOADS,
-        UPLOADS,
-        r#"{"channelId":"$channel","postUrl":"$url","image":"$html"}"#,
-        409,
-        r#"{"error":"schedule poster image must be JPEG, PNG or WebP","code":"unsupported_image"}"#,
-    ),
-];
-
 async fn live_harness() -> Harness {
     Harness::with(Setup {
         now: OffsetDateTime::now_utc,
@@ -550,53 +419,150 @@ async fn schedule_poster_collect_matches_the_admin_contract() {
     harness.stop().await;
 }
 
-fn png(label: &[u8]) -> String {
-    STANDARD.encode([b"\x89PNG\r\n\x1a\n".as_slice(), label].concat())
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\xff\x00manual poster";
+const OCTETS: &str = "application/octet-stream";
+
+fn frame(metadata: &[u8], image: &[u8]) -> Bytes {
+    let size = u32::try_from(metadata.len()).unwrap().to_be_bytes();
+    [size.as_slice(), metadata, image].concat().into()
+}
+
+async fn send_upload(harness: &Harness, raw: Bytes, status: u16) -> Answer {
+    let request = Request::post(UPLOADS)
+        .header("x-api-key", KEY)
+        .header("content-type", OCTETS)
+        .body(Full::new(raw))
+        .unwrap();
+    let answer = harness.request(request).await;
+    assert_eq!(answer.status, status, "{:?}", answer.body);
+    openapi::assert_response(&Method::POST, UPLOADS, &answer);
+    answer
+}
+
+async fn upload(harness: &Harness, info: Value, image: &[u8], status: u16) -> Value {
+    let metadata = serde_json::to_vec(&info).unwrap();
+    openapi::assert_upload(UPLOADS, &info, (metadata.len(), image.len()), status != 400);
+    send_upload(harness, frame(&metadata, image), status)
+        .await
+        .json()
+}
+
+fn source(text: &str) -> Value {
+    json!({"channelId":CHANNEL,"postUrl":text})
 }
 
 #[tokio::test]
 async fn schedule_poster_upload_matches_the_admin_contract() {
     let harness = live_harness().await;
+    for url in [
+        "",
+        " ",
+        " 소피아 방송",
+        "소피아 방송 ",
+        "소피아\n방송",
+        "소피아\u{7f}방송",
+        &"가".repeat(2049),
+    ] {
+        upload(&harness, source(url), PNG, 400).await;
+    }
+    for invalid in [
+        json!({"channelId":"UC1", "postUrl":POST_URL}),
+        json!({"channelId":CHANNEL}),
+        json!({"postUrl":POST_URL}),
+        json!({"channelId":CHANNEL,"postUrl":POST_URL,"note":"x"}),
+        json!({"channelId":CHANNEL,"postUrl":POST_URL,"image":"abc"}),
+    ] {
+        upload(&harness, invalid, PNG, 400).await;
+    }
+    upload(&harness, source(POST_URL), &[], 400).await;
+    upload(&harness, source(POST_URL), &vec![0; 750_001], 400).await;
+    upload(&harness, source("소피아 방송 2:20:10"), PNG, 200).await;
+    upload(
+        &harness,
+        source(&"가".repeat(2048)),
+        b"\xff\xd8\xffjpeg",
+        200,
+    )
+    .await;
+    upload(&harness, source(POST_URL), b"RIFFabcdWEBPVP", 200).await;
+    let unknown = json!({"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa","postUrl":POST_URL});
+    assert_eq!(
+        upload(&harness, unknown, PNG, 409).await["code"],
+        "unknown_member"
+    );
+    assert_eq!(
+        upload(&harness, source(POST_URL), b"<html>", 409).await["code"],
+        "unsupported_image"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn upload_checks_frame_boundaries_before_using_opaque_image_bytes() {
+    let harness = live_harness().await;
     let mut largest = vec![0_u8; 750_000];
-    largest[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
-    let escaped = r"\ud83d\ude00".repeat(2048);
-    let full =
-        json!({"channelId": CHANNEL, "postUrl": "$escaped", "image": STANDARD.encode(&largest)})
-            .to_string()
-            .replace("$escaped", &escaped);
-    assert!(full.len() > 1_000_000 + 12 * 2048);
-    let accepted = harness.send(Method::POST, UPLOADS, Some(&full)).await;
-    assert_eq!(accepted.status, 200, "{:?}", accepted.body);
-    let vars = [
-        ("$channel", CHANNEL.to_owned()),
-        ("$url", POST_URL.to_owned()),
-        ("$png", png(b"manual poster")),
-        ("$text", png(b"text source")),
-        ("$too_large", "A".repeat(1_000_004)),
-        ("$too_long", "가".repeat(2049)),
-        ("$longest", "가".repeat(2048)),
-        ("$del", "\u{7f}".to_owned()),
-        ("$html", STANDARD.encode(b"<html>")),
-    ];
-    run(&harness, rows(UPLOAD_STEPS, &vars)).await;
+    largest[..PNG.len()].copy_from_slice(PNG);
+    let mut escaped = source("$escaped")
+        .to_string()
+        .replace("$escaped", &r"\ud83d\ude00".repeat(2048))
+        .into_bytes();
+    escaped.resize(32 * 1024, b' ');
+    let accepted = send_upload(&harness, frame(&escaped, &largest), 200)
+        .await
+        .json();
+    let url = format!("{POSTERS}/{}/image", accepted["id"].as_str().unwrap());
+    assert_eq!(harness.get(&url).await.body, largest);
+    escaped.push(b' ');
+    let duplicate = format!(r#"{{"channelId":"{CHANNEL}","postUrl":"a","postUrl":"b"}}"#);
+    for invalid in [
+        Bytes::new(),
+        Bytes::from_static(&[0, 0, 1]),
+        Bytes::from_static(&[255; 4]),
+        frame(&[], PNG),
+        frame(b"\xff", PNG),
+        frame(b"{}{}", PNG),
+        frame(&escaped, PNG),
+        frame(duplicate.as_bytes(), PNG),
+    ] {
+        send_upload(&harness, invalid, 400).await;
+    }
+    let rejected = harness
+        .send(
+            Method::POST,
+            UPLOADS,
+            Some(r#"{"channelId":"UC8eitCE9Z6EwUCs-VUi1blg","postUrl":"a","image":"AA=="}"#),
+        )
+        .await;
+    assert_eq!(rejected.status, 415);
+    for (name, value) in [("content-type", OCTETS), ("content-encoding", "gzip")] {
+        let request = Request::post(UPLOADS)
+            .header("x-api-key", KEY)
+            .header("content-type", OCTETS)
+            .header(name, value)
+            .body(Full::new(frame(
+                source(POST_URL).to_string().as_bytes(),
+                PNG,
+            )))
+            .unwrap();
+        assert_eq!(harness.request(request).await.status, 415);
+    }
     harness.stop().await;
 }
 
 #[tokio::test]
 async fn schedule_poster_upload_hands_over_a_matching_poster() {
     let harness = live_harness().await;
-    let body = json!({"channelId": CHANNEL, "postUrl": POST_URL, "image": png(b"manual poster")})
-        .to_string();
-    let created = exchange(&harness, post(UPLOADS, UPLOADS, body.clone(), 200))
-        .await
-        .json();
+    let created = upload(&harness, source(POST_URL), PNG, 200).await;
     assert_eq!(created["created"], true);
     let id = created["id"].as_str().expect("id").to_owned();
     let poster = format!("{POSTERS}/{id}");
+    assert_eq!(
+        upload(&harness, source(POST_URL), PNG, 200).await,
+        json!({"id": id,"created":false})
+    );
     run(
         &harness,
         vec![
-            post(UPLOADS, UPLOADS, body, 200).answers(json!({"id": id, "created": false})),
             get(format!("{POSTERS}?status=pending_review"), POSTERS, 200),
             get(&poster, POSTER, 200),
             get(format!("{poster}/image"), IMAGE, 200),

@@ -298,6 +298,8 @@ pub enum TxError {
     Sqlite(#[from] rusqlite::Error),
     #[error("{0}")]
     Changed(Changed),
+    #[error("invalid reply media in durable outbox")]
+    InvalidReplyMedia,
 }
 
 #[derive(Debug, thiserror::Error)]

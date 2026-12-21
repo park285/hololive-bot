@@ -2,8 +2,6 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use hololive_bot_commands::formatter::Formatter;
 use hololive_bot_commands::handlers::{
@@ -165,25 +163,49 @@ impl ReplyClient for FakeReplyClient {
     }
 }
 
-#[test]
-fn stored_reply_wire_json_uses_go_base64_and_omits_empty_fields() {
-    let reply = StoredReply {
-        file_name: String::new(),
-        kind: StoredReplyKind::Images,
-        message: String::new(),
-        image: Vec::new(),
-        images: vec![vec![1, 2, 3], vec![4, 5]],
-        thread_id: "thread-9".to_owned(),
-        image_content_type: String::new(),
-    };
-    let encoded = serde_json::to_string(&reply).expect("encode");
-    let b64_first = STANDARD.encode([1_u8, 2, 3]);
-    assert!(encoded.contains("\"kind\":\"images\""), "{encoded}");
-    assert!(encoded.contains(&format!("\"{b64_first}\"")), "{encoded}");
-    assert!(!encoded.contains("file_name"), "{encoded}");
-    assert!(!encoded.contains("\"image\":"), "{encoded}");
-    let decoded: StoredReply = serde_json::from_str(&encoded).expect("decode");
-    assert_eq!(decoded, reply);
+#[tokio::test]
+async fn an_album_keeps_its_bytes_outside_json_in_the_original_order() {
+    let outbox = Arc::new(MemoryOutbox::default());
+    let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
+    let sink = RequestReplySink::new(&transport, "message:album", Some("thread-9"), Format::Plain);
+    let images = [
+        Bytes::from_static(&[0xff, 0, 3]),
+        Bytes::from_static(&[4, 5]),
+    ];
+    sink.send_images("room-a", &images, ImageOptions::default())
+        .await
+        .expect("stage album");
+    let entries = outbox
+        .entries
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(entries[0].images, images);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&entries[0].payload).unwrap(),
+        serde_json::json!({"kind":"images", "thread_id":"thread-9"})
+    );
+}
+
+#[tokio::test]
+async fn empty_originals_never_reach_the_outbox() {
+    let outbox = Arc::new(MemoryOutbox::default());
+    let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
+    let sink = RequestReplySink::new(&transport, "message:album", None, Format::Plain);
+    let images = [Bytes::from_static(b"valid"), Bytes::new()];
+    for batch in [&images[..0], &images[1..], &images[..]] {
+        assert!(matches!(
+            sink.send_images("room-a", batch, ImageOptions::default())
+                .await,
+            Err(SendError::Failed(_))
+        ));
+    }
+    assert!(
+        outbox
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    );
 }
 
 #[test]
@@ -224,19 +246,16 @@ async fn dispatch_stored_reply_reissues_on_pre_handoff_conflict_and_flags_unknow
     }))
     .expect("reply accepted");
     let client = FakeReplyClient::with_responses(vec![Err(conflict), Ok(accepted)]);
-    let payload = serde_json::to_vec(&StoredReply {
-        file_name: String::new(),
-        kind: StoredReplyKind::Image,
-        message: String::new(),
-        image: vec![0x89, b'P', b'N', b'G'],
-        images: Vec::new(),
-        thread_id: "th-1".to_owned(),
-        image_content_type: "image/png".to_owned(),
-    })
-    .expect("json");
-    let accepted = dispatch_stored_reply(&client, "room-1", &payload, "hololive:v1:m1:reply:0")
-        .await
-        .expect("reissued accepted");
+    let payload = br#"{"kind":"image","thread_id":"th-1","image_content_type":"image/png"}"#;
+    let images = [Bytes::from_static(&[0x89, b'P', b'N', b'G'])];
+    let accepted = dispatch_stored_reply(
+        &client,
+        "room-1",
+        (payload, &images),
+        "hololive:v1:m1:reply:0",
+    )
+    .await
+    .expect("reissued accepted");
     assert_eq!(accepted, "iris-req-42");
     {
         let calls = client.calls.lock().unwrap_or_else(PoisonError::into_inner);
@@ -250,9 +269,14 @@ async fn dispatch_stored_reply_reissues_on_pre_handoff_conflict_and_flags_unknow
     }
 
     let no_id_client = FakeReplyClient::with_responses(vec![Ok(ReplyAcceptedResponse::default())]);
-    let err = dispatch_stored_reply(&no_id_client, "room-1", &payload, "hololive:v1:m2:reply:0")
-        .await
-        .expect_err("empty request id must be outcome unknown");
+    let err = dispatch_stored_reply(
+        &no_id_client,
+        "room-1",
+        (payload, &images),
+        "hololive:v1:m2:reply:0",
+    )
+    .await
+    .expect_err("empty request id must be outcome unknown");
     assert!(err.is_outcome_unknown(), "{err:?}");
 }
 
@@ -263,6 +287,7 @@ fn assert_sink_ordinals_and_kinds(outbox: &MemoryOutbox) {
         .unwrap_or_else(PoisonError::into_inner);
     assert_eq!(entries.len(), 4);
     assert_eq!((entries[0].ordinal, entries[1].ordinal), (0, 1));
+    assert_eq!(entries[1].images, [Bytes::from_static(b"a")]);
     assert!(
         entries[0].payload.contains("\"kind\":\"text\""),
         "{}",
@@ -445,8 +470,6 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
         file_name: String::new(),
         kind: StoredReplyKind::Text,
         message: "hello".to_owned(),
-        image: Vec::new(),
-        images: Vec::new(),
         thread_id: String::new(),
         image_content_type: String::new(),
     })
@@ -464,7 +487,7 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
     assert!(not_sent.is_not_sent());
 
     let client = FakeReplyClient::with_responses(vec![Err(not_sent)]);
-    let err = dispatch_stored_reply(&client, "room-1", &payload, "hololive:v1:m3:reply:0")
+    let err = dispatch_stored_reply(&client, "room-1", (&payload, &[]), "hololive:v1:m3:reply:0")
         .await
         .expect_err("not_sent transport must fail");
     assert!(!err.is_outcome_unknown(), "{err:?}");
@@ -479,7 +502,7 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
     let unknown_err = dispatch_stored_reply(
         &client_unknown,
         "room-1",
-        &payload,
+        (&payload, &[]),
         "hololive:v1:m4:reply:0",
     )
     .await

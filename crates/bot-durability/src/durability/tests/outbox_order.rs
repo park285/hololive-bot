@@ -1,7 +1,7 @@
 use hololive_shared::kakaobot::ROOM_PREFIX;
 use sqlitedb::rusqlite::{Connection, OptionalExtension, StatementStatus, params};
 
-use crate::durability::{MIGRATION_SQL, outbox::selection, sql};
+use crate::durability::{MEDIA_MIGRATION_SQL, MIGRATION_SQL, outbox::selection, sql};
 
 const REFERENCE: &str = "
     SELECT candidate.id
@@ -18,6 +18,7 @@ const REFERENCE: &str = "
 fn queue() -> Connection {
     let db = Connection::open_in_memory().expect("memory");
     db.execute_batch(MIGRATION_SQL).expect("schema");
+    db.execute_batch(MEDIA_MIGRATION_SQL).expect("media schema");
     db
 }
 

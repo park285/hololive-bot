@@ -25,7 +25,6 @@ hololive-holodex.workspace = true
 hololive-valkey.workspace = true
 hololive-http.workspace = true
 aws-lc-rs.workspace = true
-base64.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 healthprobe.workspace = true
@@ -54,6 +53,7 @@ workercontract.workspace = true
 deployment-only = []
 
 [dev-dependencies]
+base64.workspace = true
 hololive-valkey = { workspace = true, features = ["test-support"] }
 hololive-api-shared = { workspace = true, features = ["test-support"] }
 hololive-bot-commands = { workspace = true, features = ["test-support"] }

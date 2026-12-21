@@ -56,6 +56,7 @@ const JOURNAL_SIZE_LIMIT: i64 = 64 << 20;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_mins(5);
 const MIGRATION_NAME: &str = "0001_bot_plane.sql";
 const MIGRATION_SQL: &str = include_str!("durability/migrations/0001_bot_plane.sql");
+const MEDIA_MIGRATION_SQL: &str = include_str!("durability/migrations/0002_reply_media.sql");
 const IMAGES_MIGRATION_NAME: &str = "0001_kakao_official_images.sql";
 const IMAGES_MIGRATION_SQL: &str =
     include_str!("durability/migrations/official_images/0001_kakao_official_images.sql");
@@ -188,11 +189,29 @@ fn is_clean_absolute(path: &Path) -> bool {
 
 impl Store {
     pub async fn open(path: PathBuf) -> Result<Self, Error> {
-        Self::open_with(
+        let store = Self::open_with(
             path,
-            &[Migration::from_static(MIGRATION_NAME, MIGRATION_SQL)],
+            &[
+                Migration::from_static(MIGRATION_NAME, MIGRATION_SQL),
+                Migration::from_static("0002_reply_media.sql", MEDIA_MIGRATION_SQL),
+                Migration::from_static(
+                    "0003_release_reply_media.sql",
+                    include_str!("durability/migrations/0003_release_reply_media.sql"),
+                ),
+                Migration::from_static(
+                    "0004_legacy_media_fields.sql",
+                    include_str!("durability/migrations/0004_legacy_media_fields.sql"),
+                ),
+            ],
         )
-        .await
+        .await?;
+        if let Err(source) = store.write(|tx, _| outbox::media::migrate(tx)).await {
+            if let Err(error) = store.close().await {
+                tracing::warn!(%error, "durability: close store after a failed media migration");
+            }
+            return Err(Error::write(Operation::MigrateStore, None, source));
+        }
+        Ok(store)
     }
 
     pub async fn open_official_images(path: PathBuf) -> Result<Self, Error> {

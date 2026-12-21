@@ -1,7 +1,5 @@
 use std::future::Future;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use hololive_store::iris::admitted_request_id;
 use iris_client::{
@@ -9,7 +7,6 @@ use iris_client::{
     ReplyAcceptedResponse, ReplyFile, ReplyMeta, TextOptions, send_with_reissue,
 };
 use serde::de::Error as _;
-use serde::ser::SerializeSeq as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::reply_request_id::reissued_reply_client_request_id;
@@ -56,67 +53,18 @@ impl<'de> Deserialize<'de> for StoredReplyKind {
     }
 }
 
-type ByteImages = Vec<Vec<u8>>;
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StoredReply {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub file_name: String,
     pub kind: StoredReplyKind,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub message: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        serialize_with = "serialize_b64",
-        deserialize_with = "deserialize_b64"
-    )]
-    pub image: Vec<u8>,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        serialize_with = "serialize_b64_list",
-        deserialize_with = "deserialize_b64_list"
-    )]
-    pub images: ByteImages,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub thread_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub image_content_type: String,
-}
-
-fn serialize_b64<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(&STANDARD.encode(bytes))
-}
-
-fn deserialize_b64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-    let encoded = Option::<String>::deserialize(deserializer)?.unwrap_or_default();
-    if encoded.is_empty() {
-        return Ok(Vec::new());
-    }
-    STANDARD
-        .decode(encoded.as_bytes())
-        .map_err(D::Error::custom)
-}
-
-fn serialize_b64_list<S: Serializer>(items: &[Vec<u8>], serializer: S) -> Result<S::Ok, S::Error> {
-    let mut seq = serializer.serialize_seq(Some(items.len()))?;
-    for item in items {
-        seq.serialize_element(&STANDARD.encode(item))?;
-    }
-    seq.end()
-}
-
-fn deserialize_b64_list<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<ByteImages, D::Error> {
-    let Some(items) = Option::<Vec<String>>::deserialize(deserializer)? else {
-        return Ok(Vec::new());
-    };
-    items
-        .into_iter()
-        .map(|item| STANDARD.decode(item.as_bytes()).map_err(D::Error::custom))
-        .collect()
 }
 
 pub trait ReplyClient: Send + Sync {
@@ -224,12 +172,12 @@ impl TransportError {
 pub async fn dispatch_stored_reply<C: ReplyClient>(
     client: &C,
     room: &str,
-    payload: &[u8],
+    (payload, images): (&[u8], &[Bytes]),
     client_request_id: &str,
 ) -> Result<String, TransportError> {
     let reply: StoredReply = serde_json::from_slice(payload)?;
     let base_meta = reply_meta(&reply);
-    let prepared = PreparedPayload::prepare(&reply)?;
+    let prepared = PreparedPayload::prepare(&reply, images)?;
 
     let accepted = send_with_reissue(
         client_request_id,
@@ -273,32 +221,31 @@ enum PreparedPayload<'a> {
         data: Bytes,
         content_type: Option<MediaContentType>,
     },
-    Images(Vec<Bytes>),
+    Images(&'a [Bytes]),
     TextFile(ReplyFile),
 }
 
 impl<'a> PreparedPayload<'a> {
-    fn prepare(reply: &'a StoredReply) -> Result<Self, TransportError> {
+    fn prepare(reply: &'a StoredReply, images: &'a [Bytes]) -> Result<Self, TransportError> {
         let image_type = parse_image_content_type(&reply.image_content_type)?;
-        Ok(match reply.kind {
-            StoredReplyKind::Text => Self::Text(&reply.message),
-            StoredReplyKind::RichText => Self::RichText(&reply.message),
-            StoredReplyKind::Image => Self::Image {
-                data: Bytes::copy_from_slice(&reply.image),
+        Ok(match (reply.kind, images) {
+            (StoredReplyKind::Text, []) => Self::Text(&reply.message),
+            (StoredReplyKind::RichText, []) => Self::RichText(&reply.message),
+            (StoredReplyKind::Image, [data]) => Self::Image {
+                data: data.clone(),
                 content_type: image_type,
             },
-            StoredReplyKind::Images => Self::Images(
-                reply
-                    .images
-                    .iter()
-                    .map(|item| Bytes::copy_from_slice(item))
-                    .collect(),
-            ),
-            StoredReplyKind::TextFile => Self::TextFile(ReplyFile::new(
+            (StoredReplyKind::Images, [_, ..]) => Self::Images(images),
+            (StoredReplyKind::TextFile, []) => Self::TextFile(ReplyFile::new(
                 reply.file_name.clone(),
                 "text/plain",
                 Bytes::copy_from_slice(reply.message.as_bytes()),
             )?),
+            _ => {
+                return Err(TransportError::InvalidPayload(serde_json::Error::custom(
+                    "stored reply media count mismatch",
+                )));
+            }
         })
     }
 }

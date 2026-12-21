@@ -44,8 +44,10 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
   200건과 나머지 상태의 글 최근 50건이라 최대 250건입니다. 관리자 그림 업로드는 원본 주소가 없는 포스터를 검토 대기로
   만들고 `{"id","created"}`를 돌려줍니다. 같은 멤버의 같은 그림은 같은 id라 `created:false`이며, 형식이 아닌 그림은 409
   `unsupported_image`, 멤버 목록에 없는 채널은 409 `unknown_member`입니다. 업로드한 포스터의 `imageUrl`은 빈 문자열이고
-  `postUrl`은 올릴 때 적은 출처 글(2048자 이하, 앞뒤 공백과 제어 문자 없음)이라 주소가 아닐 수 있으며, 이 두 필드의 응답 pattern이 넓어졌습니다. 이 revision은 gateway와 Android 앱을 먼저 배포한 뒤
-  hololive-api를 배포합니다. 옛 gateway는 업로드한 포스터가 든 목록을 502로 거절합니다. 철회와 되살리기는 확정본 포스터에만 되고(아니면 409
+  `postUrl`은 올릴 때 적은 출처 글(2048자 이하, 앞뒤 공백과 제어 문자 없음)이라 주소가 아닐 수 있습니다.
+  `POST /uploads`는 `application/octet-stream`만 받습니다. 첫 4바이트는 빅엔디언 부호 없는 정수로 표시한 메타데이터 길이입니다.
+  이어서 `channelId`·`postUrl`만 있는 UTF-8 JSON(1~32,768바이트), 그림 원본(1~750,000바이트)을 보냅니다.
+  생산자와 gateway·Android 앱을 함께 전환합니다. 이전 JSON 요청은 415입니다. 철회와 되살리기는 확정본 포스터에만 되고(아니면 409
   `invalid_state`), 되살린 글은 다음 변경 감지 주기에 다시 대응합니다. 상태 조건과 409 `code`는 [admin-api.openapi.json](admin-api.openapi.json)의 schema 설명을 따릅니다.
 - 글 목록의 `postUrl`은 X 글이면 `https://x.com/i/status/<글 ID>`, 공식 일정 출연 글이면 출연하는 방송의
   `https://www.youtube.com/watch?v=<영상 ID>`입니다. 영상 주소를 받는 gateway와 Android 앱을 먼저 배포한 뒤 이 revision의
@@ -71,7 +73,7 @@ iris-console `contracts/hololive/openapi.json`이 소유합니다.
 
 - `crates/admin/src/api/tests/contract.rs`·`contract_changes.rs`·`contract_rows.rs`(`cargo test -p hololive-admin --lib -- api::tests::contract`)가 `harness.rs`의 `router`, 곧 process 조립과 같은 `Mount`의 router로 실제
   handler를 호출하고 `openapi.rs`가 응답과 요청을 이 파일의 schema로 검사합니다. 응답 본문은 그 status의 응답 schema를 지켜야 하고(그림 응답은 Content-Type이 계약의 그림 형식 가운데 하나여야 하고), 요청 본문은 생산자가 받아들였으면
-  requestBody schema를 지키고 400으로 거절했으면 schema도 거절해야 합니다.
+  requestBody schema를 지키고 400으로 거절했으면 schema도 거절해야 합니다. 업로드는 미디어 타입의 `x-metadata-schema`와 메타데이터·원본의 바이트 한도를 각각 확인합니다.
 - operation을 이 파일에 추가할 때는 같은 커밋에서 생산자 원본 응답(정규화 전)으로 이 시험을 넓힙니다.
 
 ## Generated copy (iris-console)

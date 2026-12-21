@@ -32,6 +32,7 @@ async fn reviewing_a_legacy_submission_keeps_the_worker_busy_until_the_queue_is_
             ordinal: 0,
             room_id: room.to_owned(),
             payload: sample_text_reply_json(),
+            images: Vec::new(),
             client_request_id: format!("req_out_{id}"),
         };
         state.repos.outbox.insert(&entry).await.expect("insert");
@@ -99,6 +100,7 @@ async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Sto
         ordinal: 0,
         room_id: "100".to_owned(),
         payload: sample_text_reply_json(),
+        images: Vec::new(),
         client_request_id: "req_granted_0001".to_owned(),
     };
     state.repos.outbox.insert(&entry).await.expect("insert");
