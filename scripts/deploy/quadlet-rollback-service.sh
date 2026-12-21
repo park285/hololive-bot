@@ -59,6 +59,11 @@ compatible="$(podman image inspect --format '{{and (eq (index .Config.Labels "io
   die "cannot inspect the retained image's outbox and template contracts"
 [[ "$compatible" == true ]] ||
   die "retained image does not declare the text-file-v1 outbox and minijinja-v1 template contracts; recovery pair retained"
+if [[ "$service" == hololive-api ]]; then
+  media="$(podman image inspect --format '{{index .Config.Labels "io.hololive-bot.reply-media"}}' "$previous_image")" ||
+    die "cannot inspect the retained reply media contract"
+  [[ "$media" == blob-v1 ]] || die "retained API cannot reopen the binary reply outbox; recovery pair retained"
+fi
 python3 "$pair_tool" check "$service" "$previous"
 overlay="$previous/50-worker-profile.conf"
 if [[ "${release##*/}" == "$service-v2-"* ]]; then

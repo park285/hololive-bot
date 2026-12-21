@@ -696,10 +696,18 @@ fn legacy_release_restores_only_with_its_overlay() {
         ("absent", ""),
         ("incompatible", "schema=other\ntemplate=minijinja-v1\n"),
         ("go-template", "schema=text-file-v1\n"),
+        (
+            "inline-media",
+            "schema=text-file-v1\ntemplate=minijinja-v1\n",
+        ),
     ] {
         let kept: String = read(&image)
             .split_inclusive('\n')
-            .filter(|line| !line.starts_with("schema=") && !line.starts_with("template="))
+            .filter(|line| {
+                !line.starts_with("schema=")
+                    && !line.starts_with("template=")
+                    && !line.starts_with("media=")
+            })
             .collect();
         put(&image, kept + labels);
         for mode in ["--check", "--apply"] {

@@ -302,6 +302,12 @@ impl<'h> DeployCase<'h> {
             self.at(&format!("state/images/sha256_{}", zeros(8))),
             "schema=text-file-v1\ntemplate=minijinja-v1\n",
         );
+        if service == API {
+            append_text(
+                self.at(&format!("state/images/sha256_{}", zeros(8))),
+                "media=blob-v1\n",
+            );
+        }
         self.add_image(API_CANDIDATE, &api_hex(), (API, api_revision));
         self.add_image(WORKER_IMAGE, &worker_hex(), (WORKER, REVISION));
         for (name, value) in [
