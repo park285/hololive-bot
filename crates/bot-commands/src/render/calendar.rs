@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use cache::flight::FlightOptions;
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_render_calendar::{PageKind, Theme};
 use hololive_store::member::CalendarEntry;
@@ -58,7 +59,7 @@ pub(super) struct Inner {
     variants: VariantPicker<Theme>,
     strings: Option<Arc<MessageStrings>>,
     photos: Photos,
-    draw: Drawing<dyn CalendarDraw, CalendarKey>,
+    draw: Drawing<dyn CalendarDraw>,
     metrics: Arc<Metrics>,
 }
 
@@ -111,7 +112,7 @@ impl Calendar {
 
     pub(super) fn with_draw(
         config: CalendarConfig,
-        draw: Drawing<dyn CalendarDraw, CalendarKey>,
+        draw: Drawing<dyn CalendarDraw>,
         index: IndexFn,
     ) -> Self {
         let (entries, bytes) = CACHE_LIMITS;
@@ -124,7 +125,7 @@ impl Calendar {
                     Arc::clone(&metrics),
                 ),
                 generations: Generations::new(),
-                flights: Flights::new(),
+                flights: Flights::new(FlightOptions::abort_when_abandoned()),
                 shared: SharedCache::new(config.store, CACHE_TTL, "calendar_image_cache_failed"),
                 variants: VariantPicker::new(index),
                 strings: config.strings,

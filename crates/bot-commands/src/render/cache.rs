@@ -6,7 +6,7 @@ use bytes::Bytes;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::sieve::{EvictionReport, InsertOptions, Limits as SieveLimits, SieveCache};
 
-use super::metrics::{CacheName, Eviction, Lookup, Metrics, Path, Tier};
+use super::metrics::{CacheName, Lookup, Metrics, Path, Tier};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheStats {
@@ -155,8 +155,11 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         }
         if put.image.len() > self.limits.bytes {
             if cache.remove(put.key).is_some() {
-                self.metrics
-                    .cache_state(self.name, cache.len(), cache.bytes());
+                self.metrics.cache_state(
+                    self.name,
+                    (cache.len(), cache.bytes()),
+                    EvictionReport::default(),
+                );
             }
             return false;
         }
@@ -185,14 +188,8 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
                 .evictions_count
                 .fetch_add(evicted.by_count, Ordering::Relaxed);
         }
-        for _ in 0..evicted.by_bytes {
-            self.metrics.eviction(self.name, Eviction::Bytes);
-        }
-        for _ in 0..evicted.by_count {
-            self.metrics.eviction(self.name, Eviction::Count);
-        }
         self.metrics
-            .cache_state(self.name, cache.len(), cache.bytes());
+            .cache_state(self.name, (cache.len(), cache.bytes()), evicted);
     }
 
     pub(super) fn stats(&self) -> CacheStats {

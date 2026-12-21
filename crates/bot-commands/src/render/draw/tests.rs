@@ -4,26 +4,27 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::task::{Context, Waker};
 use std::time::Duration;
 
+use cache::flight::FlightOptions;
 use hololive_shared::panicguard::Offloaded;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use super::{Drawing, Priority, RenderExecutor};
+use super::{Demand, Drawing, Priority, RenderExecutor, RenderFlights};
 
 const WAIT: Duration = Duration::from_secs(5);
 
-struct Blocked {
-    release: mpsc::Sender<()>,
-    thread: JoinHandle<Result<(), Offloaded>>,
+pub(in crate::render) struct Blocked {
+    pub(in crate::render) release: mpsc::Sender<()>,
+    pub(in crate::render) thread: JoinHandle<Result<(), Offloaded>>,
 }
 
-async fn block(executor: RenderExecutor) -> Blocked {
+pub(in crate::render) async fn block(executor: RenderExecutor) -> Blocked {
     let (entered, started) = oneshot::channel();
     let (release, hold) = mpsc::channel();
     let thread = tokio::spawn(async move {
         let draw = Drawing::new(Arc::new(()), executor);
-        let demand = draw.demand(&0, Priority::Request);
+        let demand = Demand::new(Priority::Request);
         draw.run("test-block", &demand, move |()| {
             entered.send(()).expect("notify test");
             hold.recv_timeout(WAIT).expect("release draw");
@@ -37,7 +38,7 @@ async fn block(executor: RenderExecutor) -> Blocked {
     Blocked { release, thread }
 }
 
-pub(super) fn pending<T: Future>(work: Pin<&mut T>) {
+pub(in crate::render) fn pending<T: Future>(work: Pin<&mut T>) {
     let mut cx = Context::from_waker(Waker::noop());
     assert!(work.poll(&mut cx).is_pending());
 }
@@ -51,8 +52,7 @@ async fn orders_by_priority_then_arrival_and_promotes_a_shared_prewarm() {
     let draw = Drawing::new(Arc::clone(&log), executor);
     let demands = [Prewarm, Notice, Prewarm, Request, Request, Notice]
         .into_iter()
-        .enumerate()
-        .map(|(i, priority)| draw.demand(&i, priority))
+        .map(Demand::new)
         .collect::<Vec<_>>();
     let mut tasks = Vec::new();
     for (i, demand) in demands.iter().enumerate() {
@@ -62,8 +62,8 @@ async fn orders_by_priority_then_arrival_and_promotes_a_shared_prewarm() {
         pending(task.as_mut());
         tasks.push(task);
     }
-    let _request = draw.demand(&2, Request);
-    let _prewarm = draw.demand(&2, Prewarm);
+    demands[2].promote(Request);
+    demands[2].promote(Prewarm);
     assert_eq!(demands[2].current(), Request);
     held.release.send(()).expect("release");
     for task in tasks {
@@ -83,7 +83,7 @@ async fn abandoning_running_work_does_not_free_its_thread_and_queued_work_is_can
     held.thread.abort();
     assert!(held.thread.await.expect_err("aborted").is_cancelled());
     let draw = Drawing::new(Arc::new(()), executor);
-    let demand = draw.demand(&1, Priority::Request);
+    let demand = Demand::new(Priority::Request);
     let (tx, mut rx) = oneshot::channel();
     let mut skipped = Box::pin(draw.run("skipped", &demand, move |()| tx.send(())));
     pending(skipped.as_mut());
@@ -98,9 +98,42 @@ async fn abandoning_running_work_does_not_free_its_thread_and_queued_work_is_can
 }
 
 #[tokio::test]
+async fn a_worker_skips_abandoned_work_before_tokio_can_drop_the_receiver() {
+    let executor = RenderExecutor::new(1);
+    let held = block(executor.clone()).await;
+    let flights = RenderFlights::new(FlightOptions::abort_when_abandoned());
+    let (ran, received) = mpsc::channel();
+    let pool = executor.clone();
+    let skipped = ran.clone();
+    let (_, wait) = flights.start("photo", Priority::Request, |demand| async move {
+        pool.run("decode", &demand, move || {
+            skipped.send("decode").expect("log");
+        })
+        .await
+    });
+    timeout(WAIT, async {
+        while executor.queued() != [Priority::Request] {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("decode queued");
+    drop(wait);
+    let low = Demand::new(Priority::Prewarm);
+    let mut sentinel = Box::pin(executor.run("sentinel", &low, move || {
+        ran.send("sentinel").expect("log");
+    }));
+    pending(sentinel.as_mut());
+    held.release.send(()).expect("release");
+    assert_eq!(received.recv_timeout(WAIT).expect("worker"), "sentinel");
+    sentinel.await.expect("sentinel");
+    held.thread.await.expect("blocker").expect("run");
+}
+
+#[tokio::test]
 async fn a_panicking_job_does_not_kill_the_render_thread() {
     let draw = Drawing::new(Arc::new(()), RenderExecutor::new(1));
-    let demand = draw.demand(&0, Priority::Notice);
+    let demand = Demand::new(Priority::Notice);
     let result = draw.run("panicking", &demand, |()| panic!("draw")).await;
     assert!(matches!(result, Err(Offloaded::Panicked(_))));
     let next = draw.run("next", &demand, |()| 42);
@@ -123,7 +156,7 @@ fn draws_while_the_tokio_blocking_pool_is_saturated() {
         });
         ready.await.expect("entered");
         let draw = Drawing::new(Arc::new(()), RenderExecutor::new(1));
-        let demand = draw.demand(&0, Priority::Request);
+        let demand = Demand::new(Priority::Request);
         let result = draw.run("isolated", &demand, |()| {
             std::thread::current().name().map(str::to_owned)
         });

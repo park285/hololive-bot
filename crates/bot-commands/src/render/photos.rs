@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use cache::concurrent::ConcurrentSieveCache;
+use cache::flight::{FlightError, FlightOptions};
 use cache::sieve::{InsertOptions, Limits};
 use hololive_api_shared::netguard::{self, Options, Policy, Redirects, Resolver};
 use hololive_render::Photo;
@@ -16,8 +17,8 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
-use super::draw::{Demand, Priority, RenderExecutor};
-use super::metrics::{CacheName, Eviction, Lookup, Metrics, Path, Tier};
+use super::draw::{Demand, Priority, RenderExecutor, RenderFlights};
+use super::metrics::{CacheName, Lookup, Metrics, Path, Tier};
 use crate::imagehost;
 
 pub(super) const FETCH_BUDGET: Duration = Duration::from_secs(15);
@@ -77,6 +78,8 @@ pub(super) enum FetchError {
     Size(#[source] hololive_render::PhotoError),
     #[error("decode calendar photo")]
     Offload(#[source] panicguard::Offloaded),
+    #[error("load calendar photo")]
+    Flight(#[source] FlightError),
 }
 
 #[derive(Clone)]
@@ -85,11 +88,28 @@ struct Source {
     format: Format,
 }
 
-#[derive(Clone, Debug)]
+type Loaded = Result<Arc<Photo>, Arc<FetchError>>;
+
+struct PhotoCache {
+    sources: ConcurrentSieveCache<Arc<str>, Source>,
+    flights: RenderFlights<Arc<str>, Loaded>,
+}
+
+#[derive(Clone)]
 pub struct Photos {
     client: netguard::Client,
     budget: Duration,
-    sources: Arc<ConcurrentSieveCache<String, Source>>,
+    cache: Arc<PhotoCache>,
+}
+
+impl std::fmt::Debug for Photos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Photos")
+            .field("budget", &self.budget)
+            .field("sources", &self.cache.sources)
+            .field("flights", &self.cache.flights)
+            .finish_non_exhaustive()
+    }
 }
 
 enum Slot {
@@ -103,7 +123,10 @@ impl Photos {
         Self {
             client,
             budget: FETCH_BUDGET,
-            sources: Arc::new(ConcurrentSieveCache::new(SOURCE_LIMITS)),
+            cache: Arc::new(PhotoCache {
+                sources: ConcurrentSieveCache::new(SOURCE_LIMITS),
+                flights: RenderFlights::new(FlightOptions::abort_when_abandoned()),
+            }),
         }
     }
 
@@ -170,7 +193,7 @@ impl PhotoLoader {
             self.fetch_one(url).await
         };
         match tokio::time::timeout_at(deadline, attempt).await {
-            Ok(Ok(photo)) => Slot::Fetched(Arc::new(photo)),
+            Ok(Ok(photo)) => Slot::Fetched(photo),
             Ok(Err(error)) => {
                 tracing::debug!(photo_host = %photo_host(url), err = %error, "calendar photo fetch skipped");
                 if Instant::now() >= deadline {
@@ -183,9 +206,31 @@ impl PhotoLoader {
         }
     }
 
-    pub(super) async fn fetch_one(&self, url: &str) -> Result<Photo, FetchError> {
-        let target = thumbnail_url(url, THUMBNAIL_SIZE);
-        let cached = self.photos.sources.get_with(&target, Source::clone);
+    pub(super) async fn fetch_one(&self, url: &str) -> Loaded {
+        let target: Arc<str> = thumbnail_url(url, THUMBNAIL_SIZE).into();
+        let (demand, work) = self.photos.cache.flights.start(
+            Arc::clone(&target),
+            self.demand.current(),
+            |priority| {
+                let loader = self.clone();
+                async move {
+                    loader
+                        .load(target, &priority)
+                        .await
+                        .map(Arc::new)
+                        .map_err(Arc::new)
+                }
+            },
+        );
+        demand
+            .follow(&self.demand, work)
+            .await
+            .map_err(|error| Arc::new(FetchError::Flight(error)))?
+            .value
+    }
+
+    async fn load(&self, target: Arc<str>, demand: &Demand) -> Result<Photo, FetchError> {
+        let cached = self.photos.cache.sources.get_with(&target, Source::clone);
         let fresh = cached.is_none();
         self.lookup(if fresh { Lookup::Miss } else { Lookup::Hit });
         let source = match cached {
@@ -195,7 +240,7 @@ impl PhotoLoader {
         let encoded = source.clone();
         let photo = self
             .executor
-            .run("calendar-photo-decode", &self.demand, move || {
+            .run("calendar-photo-decode", demand, move || {
                 decode_photo(&encoded.data, encoded.format)
             })
             .await
@@ -250,18 +295,16 @@ impl PhotoLoader {
             .lookup((CacheName::Photo, Tier::Memory, path, result));
     }
 
-    fn remember(&self, target: String, source: Source) {
+    fn remember(&self, target: Arc<str>, source: Source) {
         let weight = source.data.len();
-        let sources = &self.photos.sources;
-        let outcome = sources.insert_with(target, source, InsertOptions::weighted(weight));
-        for _ in 0..outcome.evicted.by_bytes {
-            self.metrics.eviction(CacheName::Photo, Eviction::Bytes);
-        }
-        for _ in 0..outcome.evicted.by_count {
-            self.metrics.eviction(CacheName::Photo, Eviction::Count);
-        }
-        self.metrics
-            .cache_state(CacheName::Photo, sources.len(), sources.bytes());
+        self.photos.cache.sources.with_write(|sources| {
+            let outcome = sources.insert_with(target, source, InsertOptions::weighted(weight));
+            self.metrics.cache_state(
+                CacheName::Photo,
+                (sources.len(), sources.bytes()),
+                outcome.evicted,
+            );
+        });
     }
 }
 

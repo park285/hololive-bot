@@ -79,7 +79,7 @@ impl RenderExecutor {
     }
 
     async fn admit(&self, demand: &Demand) -> Result<SemaphorePermit<'_>, Offloaded> {
-        let mut changes = demand.0.subscribe();
+        let mut changes = demand.signal().subscribe();
         loop {
             let index = *changes.borrow_and_update() as usize;
             tokio::select! {
@@ -101,7 +101,7 @@ impl RenderExecutor {
         let _admitted = self.admit(demand).await?;
         let (tx, rx) = oneshot::channel();
         let task: Work = Box::new(move |priority| {
-            if tx.is_closed() {
+            if tx.is_closed() || priority.abandoned() {
                 return;
             }
             let started = Instant::now();
