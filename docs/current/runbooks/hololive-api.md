@@ -295,6 +295,10 @@ Rollback:
 
 재시도 시각은 SQLite의 `available_at`에 저장합니다. 발송과 인계 확인을 깨우는 보조 타이머는 런타임당 합계 1,024개까지 허용합니다. 한도에 닿거나 재시작으로 타이머가 사라져도 주기 조회는 계속됩니다. 종료하면 남은 타이머를 취소합니다.
 
+`0002_reply_media.sql`을 적용하기 전에 같은 SQLite 파일을 쓰는 프로세스를 모두 중지하고 일관된 복구본과 이관에 필요한 여유 공간을 확보합니다. 최초 기동 시 미정산 이미지와 앨범을 `bot_reply_outbox_media`로 옮깁니다. 원본 검증이 실패하면 데이터 변환을 롤백하고 기동을 중단합니다. 스키마 이관과 본문 변환은 별개이므로 원인을 해결한 뒤 새 버전으로 다시 시작합니다. 구버전은 이관 전 복구본과 함께만 사용하며 그 이후의 발송 여부가 불확실한 건은 임의로 재발송하지 않습니다. `accepted`와 `manual_review`에서는 원본을 유지하고 본문이 제거되면 이미지도 함께 제거합니다.
+
+4번 이관부터는 저장된 종류만 보고 구 이미지 본문을 건너뛰지 않습니다. `image` 또는 `images`가 남았는데 종류나 해시가 맞지 않거나 원본이 하나라도 비어 있으면 백업과 대조해 격리 사본에서 원문을 복구하십시오. 발송 시도 횟수나 재발송 허가를 바꾸지 마십시오. 기동 후 선점 단계에서 발견한 불일치는 원본을 보존해 `invalid_reply_media`로 분리합니다.
+
 `bot_webhook_inbox`의 `pending`/`retry`와 `bot_reply_outbox`의 `pending`/`retryable_pre_dispatch`가 지속 증가하면 SQLite 저장소, command handler, Iris 상태를 함께 확인합니다. `dead`는 poison payload 또는 bounded retry 소진, `outcome_unknown`은 부수 효과 결과를 확정할 수 없어 자동 재실행하지 않은 상태입니다. `accepted`는 Iris `202` admission과 `requestId` 저장을 마치고 lease 없이 handoff 확인을 기다리는 상태입니다. lease heartbeat가 살아 있는 command는 reclaim 대상이 아닙니다.
 
 Reply 발송은 admission(`202`)에서 끝나고 `/reply-status`를 polling하지 않습니다. 같은 API process의 `durable-reply-handoff-reconciler`가 `accepted` 행을 단일 writer 트랜잭션에서 batch로 골라 저장된 `iris_request_id`의 `/reply-status`를 조회합니다. 확인 간격은 봇 전용 250ms→500ms→1s→2s→5s→15s→60s이며 지평은 `bot_reply_outbox` executor `attempt_timeout`입니다(새 설정 key 없음). 알림 워커의 5s→15s→60s→5min과 다른 이유는 같은 방 순서(`accepted` 선행 행이 후속 응답을 막는 권고안 A)를 유지하기 때문입니다. 5초부터 확인하면 대화형 후속 응답이 매번 최소 5초 막힙니다. 결과는 다음과 같습니다.
@@ -318,6 +322,8 @@ Iris 방의 `outcome_unknown`은 같은 `client_request_id`로 최대 5회, 최�
 Command claim이 만료되어 `outcome_unknown`으로 닫히면 `bot_durable_command_outcome_unknown_total`이 증가하고 `inspect bot_command_executions status=outcome_unknown` action log가 기록됩니다. 자동 재실행하지 말고 해당 시점의 부수 효과를 조사합니다. Inbox reclaim이 아직 살아 있는 command claim과 만난 경우에는 inbox payload를 완료·scrub하지 않고 command stale cutoff 이후로 미룹니다.
 
 먼저 `list-manual-review --view=delivery`로 발송 경로를 확인합니다. 오래 멈춘 순서로 원장 번호, 공급자, 발송 형태, 시도와 허가 횟수, 생성·변경 시각 및 분류된 검토 사유를 표시합니다. 방·요청 식별자, 본문, 원래 오류문은 표시하지 않습니다. `--limit`의 기본값은 50이고 최대 1,000입니다.
+
+`invalid_reply_media`는 본문 종류와 원본 개수 불일치·이미지 누락·순서 오류·내용 불일치로 발송하지 않은 건입니다. 시도 횟수와 재발송 허가를 소모하지 않고 원본을 남겨 다른 답장부터 처리합니다. 손상 원인을 확인하기 전에 재발송하지 마십시오. `0003_release_reply_media.sql`부터 본문을 지울 때 이미지 개수와 무관하게 원본을 지우며 이미 본문이 제거된 건의 잔여 원본도 정리합니다.
 
 - `iris reply`는 Iris의 접수·상태 조회 절차를 따릅니다.
 - `kakao callback`과 `kakao push`는 저장된 JSON의 형식으로 구분합니다. 해석할 수 없는 형태는 `kakao unknown`입니다. `submit_unconfirmed`, `dispatch_timeout`, `dispatch_canceled`는 발송 성공의 증거가 아닙니다. 미발송 여부를 확인할 수 없으면 수동 검토 상태를 유지합니다.
