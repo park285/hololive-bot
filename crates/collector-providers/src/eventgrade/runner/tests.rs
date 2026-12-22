@@ -28,6 +28,16 @@ const WORKER_CHAPTER: Statement = Statement::asset(
 );
 const OBSERVATIONS: Statement =
     Statement::asset("SELECT kind FROM public.event_grade_observations ORDER BY region, seq");
+const SEED_RETAINED: &str = "
+    UPDATE public.event_grade_regions SET published_seq = 3 WHERE region = 'jp';
+    UPDATE public.event_grade_consumer_offsets SET applied_seq = 2 WHERE region = 'jp';
+    INSERT INTO public.event_grade_observations(region, seq, schema_version, kind, job_key, scheduled_for, owner_instance,
+        fence_epoch, started_at, observed_at, published_at, payload)
+    SELECT 'jp', seq, 1, 'catalog', 'retained:' || seq, at, 'collector-c:retained', 1, at, at, at, '{}'
+    FROM (VALUES (1, now() - interval '31 days'), (2, now() - interval '29 days'), (3, now() - interval '31 days')) AS aged(seq, at)";
+const RETAINED: Statement = Statement::asset(
+    "SELECT seq FROM public.event_grade_observations WHERE region = 'jp' ORDER BY seq",
+);
 const HELD_CUTOFFS: Statement = Statement::asset(
     "SELECT count(*) FROM public.event_grade_collection_leases WHERE kind = 'cutoff' AND owner_instance IS NOT NULL",
 );
@@ -215,6 +225,30 @@ async fn publishes_catalog_then_cutoff_and_acknowledges_after_publish() {
     );
     runner.cycle(&CancellationToken::new()).await;
     assert_eq!(observations(&db).await.len(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn publishing_deletes_only_applied_observations_past_the_retention() {
+    let db = TestDatabase::new().await;
+    let game = Fake::new(&[]);
+    let admin = db.pool().acquire().await.expect("admin lease");
+    admin
+        .batch_execute(SEED_RETAINED)
+        .await
+        .expect("seed observations");
+    let runner = Runner::new(session(&db).await, &game, INSTANCE);
+    runner
+        .collect_catalog("jp", &CancellationToken::new())
+        .await
+        .expect("publish");
+    let retained: Vec<i64> = admin
+        .query(&RETAINED, &[])
+        .await
+        .expect("retained observations")
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(retained, [2, 3, 4]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

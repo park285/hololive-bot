@@ -98,10 +98,6 @@ fn a_stable_identity_becomes_canonical_once_it_is_seen_twice_over_the_window() {
     );
     assert_eq!(avatar.effective_at, Some(t1() + Duration::from_hours(2)));
     assert_eq!(avatar.candidate_slots, 0);
-    assert_eq!(
-        decision.write_product.keys().collect::<Vec<_>>(),
-        [&PhotoKind::Avatar]
-    );
     assert_eq!(decision.applications, [app("avatar", Outcome::Applied)]);
 }
 
@@ -112,7 +108,6 @@ fn the_same_identity_at_a_new_url_changes_nothing() {
     larger.width = 800;
     evidence.push(photo(2, t2(), vec![larger]));
     let decision = reduce_all(evidence, enabled());
-    assert_eq!(decision.write_product.len(), 0);
     assert_eq!(
         decision.applications,
         [app("avatar", Outcome::CanonicalUnchanged)]

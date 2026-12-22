@@ -14,8 +14,6 @@ const WRITE_APPLICATIONS: Statement =
     Statement::asset(include_str!("queries/write_finalize_applications.sql"));
 const COMPLETE: Statement =
     Statement::asset(include_str!("queries/complete_finalize_observation.sql"));
-const UPDATE_OFFSET: Statement =
-    Statement::asset(include_str!("queries/complete_finalize_observation_2.sql"));
 const LOCK_RUNTIME: Statement =
     Statement::asset(include_str!("queries/repository_live_runtime_lock.sql"));
 const REFRESH_RUNTIME: Statement =
@@ -61,7 +59,7 @@ impl Repository {
         };
         let reconciled = reconcile.reconcile(tx, &observation).await?;
         write_applications(tx, observation.id, &reconciled.applications).await?;
-        complete(tx, claim, &observation).await?;
+        complete(tx, &observation).await?;
         refresh_live_runtime(tx, &reconciled.live_runtime_video_ids).await?;
         Ok(reconciled)
     }
@@ -145,26 +143,13 @@ pub async fn write_applications(
     Ok(())
 }
 
-async fn complete(tx: &Tx<'_>, claim: &Claim, observation: &Observation) -> Result<(), Error> {
+async fn complete(tx: &Tx<'_>, observation: &Observation) -> Result<(), Error> {
     tx.query_opt(&COMPLETE, &[&observation.id, &observation.lease_token])
         .await
         .map_err(Error::query(
             "finalize source observation: complete queue item",
         ))?
         .ok_or(Error::ClaimLost)?;
-    tx.execute(
-        &UPDATE_OFFSET,
-        &[
-            &claim.consumer_name,
-            &observation.kind().as_str(),
-            &observation.id,
-            &observation.effective_at,
-        ],
-    )
-    .await
-    .map_err(Error::query(
-        "finalize source observation: update consumer offset",
-    ))?;
     Ok(())
 }
 

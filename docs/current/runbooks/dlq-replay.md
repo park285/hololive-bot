@@ -40,7 +40,7 @@ sudo journalctl -u hololive-alarm-worker.service -n 300
 
 ## Replay
 
-재처리는 [admin dispatch operations](admin-dispatch-operations.md)의 감사되는 requeue만 사용합니다. 같은 send unit 전체를 한 번만 `retry`로 등록하며, 성공은 발송 완료가 아니라 retry 등록입니다. Valkey `LPUSH`나 감사 없는 SQL `UPDATE`로 재처리하지 않습니다.
+재처리는 [admin dispatch operations](admin-dispatch-operations.md)의 감사되는 requeue를 사용합니다. 관리자 API를 쓸 수 없을 때만 감사 행을 함께 남기는 [수동 requeue SQL](alarm-worker.md#alarm-dispatch-pg-ledger)을 씁니다. 두 방법 모두 같은 send unit 전체를 한 번만 `retry`로 등록하며, 성공은 발송 완료가 아니라 retry 등록입니다. Valkey `LPUSH`나 감사 없는 SQL `UPDATE`로 재처리하지 않습니다.
 
 ## Related contracts
 

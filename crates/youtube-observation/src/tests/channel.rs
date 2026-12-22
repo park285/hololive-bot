@@ -168,16 +168,14 @@ async fn photo_same_identity_new_url_writes_no_change() {
     channel
         .consume(|proof| photo(proof, "https://img.test/a.jpg?s=800", 800, "media-1"))
         .await;
-    assert_eq!(channel.fixture.count("youtube_channel_profiles").await, 1);
-    let avatar: String = channel
+    let head: String = channel
         .fixture
         .scalar(
-            "SELECT avatar::text FROM youtube_channel_profiles WHERE channel_id = 'UC_TEST'",
+            "SELECT string_agg(concat_ws('|', identity, url), ',') FROM youtube_channel_photo_heads WHERE channel_id = 'UC_TEST'",
             &[],
         )
         .await;
-    assert!(avatar.contains("s=88"), "{avatar}");
-    assert!(!avatar.contains("s=800"), "{avatar}");
+    assert_eq!(head, "id:media-1|https://img.test/a.jpg?s=88");
 }
 
 #[tokio::test]
@@ -189,7 +187,10 @@ async fn photo_different_identity_requires_stability_and_keeps_variants() {
     channel
         .consume(|proof| photo(proof, "https://img.test/b.jpg", 88, "media-2"))
         .await;
-    assert_eq!(channel.fixture.count("youtube_channel_profiles").await, 0);
+    assert_eq!(
+        channel.fixture.count("youtube_channel_photo_heads").await,
+        0
+    );
     assert_eq!(
         channel
             .fixture
@@ -286,7 +287,7 @@ async fn photo_without_identity_cannot_change_canonical() {
             .fixture
             .count("youtube_channel_photo_variants")
             .await,
-        channel.fixture.count("youtube_channel_profiles").await,
+        channel.fixture.count("youtube_channel_photo_heads").await,
     );
     assert_eq!(counts, (1, 0));
 }

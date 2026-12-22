@@ -1,7 +1,4 @@
-use std::time::SystemTime;
-
 use hololive_db::postgres::{self, FromSql, Querier, Row};
-use hololive_model::youtube::timestamp::canonical;
 
 use crate::model::{CommunityPost, Notification, Tracking, Video, Watermark};
 
@@ -53,9 +50,6 @@ pub async fn persist_videos(querier: &impl Querier, batch: VideoBatch) -> Result
     outbox::drop_known_shorts(querier, &mut notifications, &mut tracking).await?;
     content::upsert_videos(querier, &videos).await?;
     derive::canonicalize_shorts(&mut notifications, &mut tracking);
-    let detected_at = canonical(SystemTime::now());
-    let sources = derive::short_source_posts(&videos, &tracking, detected_at);
-    tracking::upsert_source_posts(querier, &sources).await?;
     let artifacts = Artifacts {
         notifications: &notifications,
         tracking,
@@ -76,9 +70,6 @@ pub async fn persist_community_posts(
     } = batch;
     validate::community(&posts, &notifications)?;
     content::upsert_posts(querier, &posts).await?;
-    let detected_at = canonical(SystemTime::now());
-    let sources = derive::community_source_posts(&posts, &tracking, detected_at);
-    tracking::upsert_source_posts(querier, &sources).await?;
     let artifacts = Artifacts {
         notifications: &notifications,
         tracking,

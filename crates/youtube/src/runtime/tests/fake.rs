@@ -74,12 +74,9 @@ impl Store for Fake {
         call(&self.probe, (), Ok(())).await
     }
 
-    async fn claim(&self, options: &ClaimOptions, _: Instant) -> SourceResult<ClaimedBatch> {
+    async fn claim(&self, _: &ClaimOptions, _: Instant) -> SourceResult<ClaimedBatch> {
         let claims = call(&self.claim, (), Ok(Vec::new())).await?;
-        Ok(ClaimedBatch {
-            consumer_name: options.consumer_name.clone(),
-            claims,
-        })
+        Ok(ClaimedBatch { claims })
     }
 
     async fn consume(&self, claim: &Claim, _: Duration, _: Instant) -> SourceResult<()> {

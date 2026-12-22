@@ -6,9 +6,9 @@ use hololive_api_shared::acl::Acl;
 use hololive_api_shared::officialidentity::Directory;
 use hololive_db::database::{self, RuntimePool};
 use hololive_db::postgres::Pool;
-use hololive_holodex::{Coordination, official};
+use hololive_holodex::{Coordination, DistributedRateLimit, official};
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::settings::{HolodexSettings, OfficialScheduleSettings, PostgresSettings};
+use hololive_shared::settings::{OfficialScheduleSettings, PostgresSettings};
 use hololive_store::member::Roster;
 use hololive_valkey::{SlidingWindow, Valkey};
 use tokio::time::Instant;
@@ -123,14 +123,18 @@ async fn build_holodex_provider(
     valkey: &Arc<Valkey>,
 ) -> Result<Arc<hololive_holodex::Provider>, Failure> {
     let settings = &config.bot.holodex;
-    let holodex_cfg = to_holodex_config(settings)?;
-    let coordination = build_coordination(settings, valkey);
+    let coordination = build_coordination(&settings.config.distributed, valkey);
     let tls = hololive_holodex::platform_tls().context("build Holodex TLS config")?;
     let client = Arc::new(
-        hololive_holodex::Client::new(holodex_cfg, &settings.api_key, tls, coordination)
-            .context("build Holodex client")?,
+        hololive_holodex::Client::new(
+            settings.config.clone(),
+            &settings.api_key,
+            tls,
+            coordination,
+        )
+        .context("build Holodex client")?,
     );
-    let parallelism = usize::try_from(settings.concurrency.org_all_parallelism)
+    let parallelism = usize::try_from(config.bot.holodex_org_parallelism)
         .unwrap_or(1)
         .max(1);
     let roster = Roster::load(bot_pool)
@@ -148,39 +152,10 @@ async fn build_holodex_provider(
     ))
 }
 
-fn build_coordination(settings: &HolodexSettings, valkey: &Valkey) -> Option<Coordination> {
-    let distributed = &settings.distributed_rate_limit;
+fn build_coordination(distributed: &DistributedRateLimit, valkey: &Valkey) -> Option<Coordination> {
     distributed.enabled.then(|| Coordination {
         limiter: Arc::new(SlidingWindow::new(valkey, &distributed.key_prefix)),
         state: Arc::new(valkey.clone()),
-    })
-}
-
-fn to_holodex_config(settings: &HolodexSettings) -> Result<hololive_holodex::Config, Failure> {
-    let defaults = hololive_holodex::Config::default();
-    let max_retry_attempts = u32::try_from(settings.max_retry_attempts)
-        .map_err(|_| Failure::new("HOLODEX_MAX_RETRY_ATTEMPTS must be non-negative"))?;
-    let max_idle_conns_per_host = usize::try_from(settings.transport.max_idle_conns_per_host)
-        .map_err(|_| Failure::new("HOLODEX_MAX_IDLE_CONNS_PER_HOST must be non-negative"))?;
-    let max_concurrent_requests = usize::try_from(settings.concurrency.max_concurrent_requests)
-        .map_err(|_| Failure::new("HOLODEX_MAX_CONCURRENT_REQUESTS must be non-negative"))?;
-    Ok(hololive_holodex::Config {
-        base_url: settings.base_url.clone(),
-        timeout: settings.timeout,
-        per_attempt_timeout: settings.per_attempt_timeout,
-        max_retry_attempts,
-        max_idle_conns_per_host,
-        idle_conn_timeout: settings.transport.idle_conn_timeout,
-        max_concurrent_requests,
-        request_delay: settings.concurrency.request_delay,
-        distributed: hololive_holodex::DistributedRateLimit {
-            enabled: settings.distributed_rate_limit.enabled,
-            limit: settings.distributed_rate_limit.limit,
-            window: settings.distributed_rate_limit.window,
-            key_prefix: settings.distributed_rate_limit.key_prefix.clone(),
-            bucket_base: settings.distributed_rate_limit.bucket_base.clone(),
-        },
-        max_response_body_bytes: defaults.max_response_body_bytes,
     })
 }
 

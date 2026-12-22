@@ -5,4 +5,5 @@ mod official;
 mod orgs;
 mod provider;
 mod server;
+mod settings;
 mod units;

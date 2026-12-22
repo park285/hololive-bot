@@ -134,11 +134,7 @@ async fn publish_finalized(
             .expect("claim");
         assert_eq!(batch.claims.len(), 1);
         repository
-            .finalize(
-                &batch.claims[0].claim(&batch.consumer_name),
-                &reconcile,
-                deadline(),
-            )
+            .finalize(&batch.claims[0].claim(), &reconcile, deadline())
             .await
             .expect("finalize");
         out.push(id);

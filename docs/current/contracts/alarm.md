@@ -78,6 +78,15 @@ handoff 결과(`handoff_completed`, `failed`, `outcome_unknown`, 진행 중)는 
 reconciler만 각자의 원장(alarm dispatch send unit, YouTube 고정 요청)에서 관측하며, 발송
 경로는 handoff 결과를 갖지 않습니다.
 
+Iris의 `502`·`503`은 받지 않았다는 증거가 아닙니다. Iris는 답장을 저장하는 commit이 실패하면 `503`을 돌려주지만, 그때도
+요청이 이미 대기열에 들어 있을 수 있습니다. 두 발송 경로는 이 응답을 다르게 처리합니다.
+
+- alarm dispatch는 고정 요청을 같은 `client_request_id`로 다시 보냅니다(`crates/alarm-dispatch/src/runner/cause.rs`의
+  `not_admitted_retryable`). 첫 요청이 저장됐더라도 Iris가 같은 ID로 중복을 막습니다.
+- YouTube는 결과 불명으로 두고 다시 보내지 않습니다(`crates/alarm-youtube/src/youtube/engine/classify.rs`의 `provider`).
+  `PENDING`으로 되돌리면 [묶음 멤버를 떼어 새 ID로 보내는 경로](../services/alarm-worker.md#발행복구-계약)가 같은 알림을 한 번 더 보낼 수
+  있기 때문입니다. Iris가 정말 받지 않은 `503`도 격리되므로 그 알림은 자동으로 다시 나가지 않습니다.
+
 alarm-worker는 Karing 템플릿을 보내지 않습니다.
 The Karing chunk planner,
 per-chunk request IDs, and the `karing.kakaolink` contract were removed with it.
@@ -347,15 +356,15 @@ migration 269가 컬럼과 읽지 않는 `misc/alarm_unknown_member` 문구를 �
 
 ### Live catchup 억제 marker의 실패 처리
 
-upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 증거입니다. marker를 읽지 못한 사실을 이미 알림을 받았다는 증거로 쓰지 않습니다. 다음은 기존 동작과 `crates/alarm-youtube/src/youtube/payload/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`가 재현하는 예외입니다.
+upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 증거입니다. marker를 읽지 못한 사실을 이미 알림을 받았다는 증거로 쓰지 않습니다. 이 규칙은 YouTube outbox와 live checker에 함께 적용합니다. 다음 예외는 `crates/alarm-youtube/src/youtube/payload/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`와 `crates/alarm-checker/src/build/tests.rs`의 `live_catchup_skips_only_recent_markers_until_markers_can_be_read`가 재현합니다.
 
 | 항목 | 계약 |
 |---|---|
-| Trigger | upcoming 억제 marker의 캐시 조회 오류 또는 `notified_at` 형식 오류 |
-| 한도 | 해당 LIVE_STREAM outbox의 기존 구독 방에만 적용합니다. 정상 marker의 억제 창은 `LIVE_CATCHUP_SUPPRESS_WINDOW` 15분이며, 이 예외가 새 수집·재시도·수신 방을 만들지 않습니다. |
-| 종단 동작 | 억제를 적용하지 않고 기존 delivery 원장·멱등성·발송 상태 전이를 따릅니다. 별도 upcoming 알림 뒤 catchup 알림이 추가될 수 있습니다. |
-| Telemetry | `hololive_youtube_outbox_live_catchup_suppression_total{result="cache_error"}` 또는 `result="invalid_marker"`와 기존 Warn 로그 |
-| Owner | alarm-worker의 YouTube outbox 그룹 포맷(`crates/alarm-youtube/src/youtube/engine/format.rs`의 `group`) |
+| Trigger | upcoming 억제 marker의 캐시 조회 오류, JSON 해석 오류 또는 `notified_at` 형식 오류 |
+| 한도 | 해당 LIVE_STREAM outbox의 기존 구독 방과 live checker가 이번 주기에 고른 catchup 대상 방에만 적용합니다. 정상 marker의 억제 창은 `LIVE_CATCHUP_SUPPRESS_WINDOW` 15분이며, 이 예외가 새 수집·재시도·수신 방을 만들지 않습니다. |
+| 종단 동작 | YouTube outbox는 세 오류 모두 억제를 적용하지 않고 기존 delivery 원장·멱등성·발송 상태 전이를 따릅니다. live checker는 JSON 해석 오류와 `notified_at` 형식 오류에서만 억제를 적용하지 않습니다. 캐시 조회 오류에서는 발송에 필요한 claim도 같은 Valkey에 써야 하므로 그 주기의 해당 방송을 건너뛰고, catchup 대상 기간 안의 다음 주기에 다시 판정합니다. 별도 upcoming 알림 뒤 catchup 알림이 추가될 수 있습니다. |
+| Telemetry | `hololive_youtube_outbox_live_catchup_suppression_total{result="cache_error"}` 또는 `result="invalid_marker"`와 기존 Warn 로그. live checker는 해석 오류를 Warn 로그 "upcoming event marker undecodable, treating as not notified", 형식 오류를 "upcoming event notified timestamp corrupted, treating as not notified", 조회 오류를 "live catchup dedup check failed, skipping room"으로 남깁니다. |
+| Owner | alarm-worker의 YouTube outbox fanout(`crates/alarm-youtube/src/youtube/engine/fanout.rs`의 `suppressed`)과 live checker(`crates/alarm-checker/src/dedup.rs`의 `upcoming_markers`) |
 | 재검토 조건 | 억제 증거 저장소 변경, 중복 upcoming/catchup 사례 확인, 또는 delivery 원장만으로 억제를 판정할 수 있게 될 때 이 예외를 재검토합니다. |
 
 2026-10-02 운영 조회에서 이 metric의 시계열이 30일 동안 없었습니다(억제·오류 모두 0회). 같은 기간 관련 Warn 로그도 0건이었습니다.
@@ -402,7 +411,7 @@ Dispatch publish has no response body; delivery outcome is represented by delive
 - stale `sending` 격리: `quarantine_threshold_ms`는 `lease_ms` 이상이어야 합니다. 프로필 검증이 더 작은 값을 기동 시 거부하고, dispatch consumer도 생략·0·음수를 포함해 lease보다 작은 기준을 lease에서 계산한 값으로 바꾸지 않고 생성 오류로 거부합니다.
 - Retry: a failed delivery returns to `retry` with `next_attempt_at` set from the transition's single database clock plus `retry_after_ms` (members of one send unit share it); the claimed delivery carries only `attempt` as retry metadata, while `last_error` and optional `last_error_code` stay in the delivery row.
 - `last_error_code` is one of `timeout`, `canceled`, `http_4xx`, `http_5xx`, `network`, `pg`, `payload`, `unknown`, the recovery codes `lease_expired`, `stale_sending`, and `lease_released`, the handoff reconciliation codes `handoff_failed`, `handoff_room_not_joined`, `handoff_outcome_unknown`, `handoff_status_missing`, and `handoff_unconfirmed`, or `room_paused` for a delivery inserted `cancelled` because its room was paused. The handoff codes are `Code` in `crates/store/src/iris/handoff.rs`, shared by the alarm dispatch and YouTube ledgers and the hololive-api bot reply outbox (`last_error`). The three ledgers share the verdict table `decide` in the same file. Alarm dispatch and YouTube also share one reconciler (`Reconciler` in `crates/alarm-youtube/src/handoff.rs`) and its check ladder (`next_step`), while the bot plane has its own reconciler and ladder. Each ledger keeps its own retry budget and settlement. Existing consumers may ignore this optional field.
-- DLQ and quarantine are delivery states (`dlq`, `quarantined`) in `alarm_dispatch_deliveries`; the event payload stays in `alarm_dispatch_events`. Replay uses the audited requeue in [admin dispatch operations](../runbooks/admin-dispatch-operations.md).
+- DLQ and quarantine are delivery states (`dlq`, `quarantined`) in `alarm_dispatch_deliveries`; the event payload stays in `alarm_dispatch_events`. Replay uses the audited requeue in [admin dispatch operations](../runbooks/admin-dispatch-operations.md). Only while the admin API is unavailable may an operator run the audited requeue SQL in the [alarm-worker runbook](../runbooks/alarm-worker.md#alarm-dispatch-pg-ledger).
 
 ## Compatibility policy
 

@@ -6,9 +6,9 @@ use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::ENVIRONMENT_PRODUCTION;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::{
-    BotSettings, CacheSettings, HolodexSettings, IrisSettings, LoggingSettings,
-    NotificationSettings, OfficialScheduleSettings, PostgresSettings, ServerSettings, Strict,
-    comma_separated, settings_file_path,
+    BotSettings, CacheSettings, IrisSettings, LoggingSettings, NotificationSettings,
+    OfficialScheduleSettings, PostgresSettings, ServerSettings, Strict, comma_separated,
+    settings_file_path,
 };
 
 use super::worker_profile::load_api_worker_profile;
@@ -56,6 +56,7 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
     let alarm_service_url = strict.string("ALARM_INTERNAL_URL", "");
     let internal_h3 = load_internal_h3_options(&mut strict);
     let gemini_key_file = strict.raw("BROADCAST_TYPE_GEMINI_API_KEY_FILE");
+    let holodex_org_parallelism = strict.int64("HOLODEX_ORG_ALL_PARALLELISM", 2);
     strict
         .finish("load bot plane env")
         .map_err(|error| Failure::wrap("load bot plane env", error))?;
@@ -63,12 +64,11 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
     let server = ServerSettings::from_env(env, api_key).context("load server config")?;
     let iris = IrisSettings::from_env(env).context("load iris config")?;
     let kakao = acl::Settings::from_env(env)?;
-    let holodex = HolodexSettings::from_env(env).context("load holodex config")?;
+    let holodex = hololive_holodex::Settings::from_env(env).context("load holodex config")?;
     let official_schedule =
         OfficialScheduleSettings::from_env(env).context("load official schedule config")?;
     let valkey = CacheSettings::from_env(env).context("load valkey config")?;
     let postgres = PostgresSettings::endpoint_from_env(env).context("load postgres endpoint")?;
-    let bot = BotSettings::from_env(env).context("load bot settings")?;
     let api_worker_profile = load_api_worker_profile(env)?;
     let inbox = api_worker_profile.bot_webhook_inbox;
     let max_body_bytes = usize::try_from(inbox.max_body_bytes)
@@ -86,10 +86,11 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
         kakao_bot_image_base_url,
         kakao,
         holodex,
+        holodex_org_parallelism,
         official_schedule,
         valkey,
         postgres,
-        bot,
+        bot: BotSettings::from_env(env).context("load bot settings")?,
         webhook: WebhookConfig {
             max_body_bytes,
             dedup_timeout,

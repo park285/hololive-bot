@@ -71,7 +71,6 @@ async fn seeded_queue(content: &Content) -> Vec<i64> {
 
 async fn claim_two(content: &Content) -> Vec<i64> {
     let mut options = claim_options(&CONTENT_KINDS);
-    options.consumer_name = "youtube-content-processor".to_owned();
     options.limit = 2;
     content
         .consumer
@@ -313,11 +312,7 @@ async fn replay_epoch_allows_a_post_epoch_observation() {
     assert_eq!(batch.claims.len(), 1);
     let called = Called(AtomicBool::new(false));
     repository
-        .finalize(
-            &batch.claims[0].claim(&batch.consumer_name),
-            &called,
-            deadline(),
-        )
+        .finalize(&batch.claims[0].claim(), &called, deadline())
         .await
         .expect("finalize post-epoch observation");
     let outcome = (

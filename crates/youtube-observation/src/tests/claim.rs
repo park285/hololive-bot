@@ -86,11 +86,11 @@ fn claim_options_reject_bad_kinds_and_names() {
     options.kinds.clear();
     assert_eq!(options.validate(), Err(Invalid::KindsEmpty));
     options.kinds = vec![ObservationKind::VideoList];
-    options.consumer_name = " padded".to_owned();
+    options.lease_owner = " padded".to_owned();
     assert_eq!(
         options.validate(),
         Err(Invalid::Text {
-            field: "consumer name",
+            field: "lease owner",
             problem: TextProblem::Padded
         })
     );
@@ -277,7 +277,7 @@ async fn retry_rejects_mismatched_attempt_without_changing_claim() {
 }
 
 fn claim_of(batch: &ClaimedBatch) -> Claim {
-    batch.claims[0].claim(&batch.consumer_name)
+    batch.claims[0].claim()
 }
 
 async fn lease_row(fixture: &Fixture, id: i64) -> (String, String) {

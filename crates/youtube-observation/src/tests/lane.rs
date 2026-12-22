@@ -31,7 +31,7 @@ fn reserved_control_options() -> Options {
     }
 }
 
-async fn claim(repository: &Repository) -> (String, ClaimWork) {
+async fn claim(repository: &Repository) -> ClaimWork {
     let mut batch = repository
         .claim_batch(
             &claim_options(&[ObservationKind::CommunityPage]),
@@ -40,7 +40,7 @@ async fn claim(repository: &Repository) -> (String, ClaimWork) {
         .await
         .expect("claim");
     assert_eq!(batch.claims.len(), 1);
-    (batch.consumer_name, batch.claims.remove(0))
+    batch.claims.remove(0)
 }
 
 fn short() -> Instant {
@@ -58,13 +58,13 @@ async fn settlement_operations_use_the_control_lane_while_ordinary_work_is_satur
     fixture
         .publish(&community_envelope(&proof, &["finalized"]))
         .await;
-    let (consumer, work) = claim(&repository).await;
+    let work = claim(&repository).await;
     let held = pool.acquire().await.expect("saturate ordinary lane");
     repository
         .claim_batch(&claim_options(&[ObservationKind::CommunityPage]), short())
         .await
         .expect_err("ordinary lane is saturated");
-    let claimed = work.claim(&consumer);
+    let claimed = work.claim();
     repository
         .ensure_claim_budget(&claimed, Duration::from_secs(10), short())
         .await
@@ -87,7 +87,7 @@ async fn retry_and_dead_letter_on_control_lane(
     fixture
         .publish(&community_envelope(&proof, &["retried"]))
         .await;
-    let (_, work) = claim(repository).await;
+    let work = claim(repository).await;
     let held = pool.acquire().await.expect("saturate ordinary lane");
     repository
         .retry(
@@ -108,7 +108,7 @@ async fn retry_and_dead_letter_on_control_lane(
 }
 
 async fn dead_letter_on_control_lane(pool: &Pool, repository: &Repository) {
-    let (_, work) = claim(repository).await;
+    let work = claim(repository).await;
     let held = pool.acquire().await.expect("saturate ordinary lane");
     repository
         .dead_letter(
@@ -170,7 +170,7 @@ async fn consume_claim_settles_on_the_control_lane_including_dead_letters() {
     for work in &batch.claims {
         let held = pool.acquire().await.expect("saturate ordinary lane");
         consumer
-            .consume_claim(&work.claim(&batch.consumer_name), short())
+            .consume_claim(&work.claim(), short())
             .await
             .expect("consume on control lane");
         drop(held);

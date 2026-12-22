@@ -410,10 +410,7 @@ impl Content {
         assert_eq!(batch.claims.len(), 1);
         let work = &batch.claims[0];
         self.consumer
-            .consume_claim(
-                &work.claim(&batch.consumer_name),
-                super::support::deadline(),
-            )
+            .consume_claim(&work.claim(), super::support::deadline())
             .await
             .expect("consume claim");
         work.observation_id

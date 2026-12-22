@@ -35,11 +35,7 @@ pub async fn finalize_next(fixture: &Fixture, proof: &LeaseProof) -> i64 {
         .expect("claim");
     assert_eq!(batch.claims.len(), 1);
     repository
-        .finalize(
-            &batch.claims[0].claim(&batch.consumer_name),
-            &Noop,
-            deadline(),
-        )
+        .finalize(&batch.claims[0].claim(), &Noop, deadline())
         .await
         .expect("finalize");
     id

@@ -121,6 +121,25 @@ async fn a_sequence_gap_stops_the_region() {
 }
 
 #[tokio::test]
+async fn deleting_applied_observations_does_not_interrupt_consumption() {
+    let fixture = Fixture::new().await;
+    let now = now();
+    let first = fixture.catalog(now - Duration::seconds(2), &empty()).await;
+    let second = fixture.catalog(now - Duration::SECOND, &empty()).await;
+    assert_eq!(counts(&run(&fixture, 10).await), (2, 0));
+    fixture.exec(DELETE, &[&first]).await;
+    fixture.exec(DELETE, &[&second]).await;
+    let idle = run(&fixture, 10).await;
+    assert_eq!(counts(&idle), (0, 0));
+    assert!(idle.stopped.is_none(), "{:?}", idle.stopped);
+    let third = fixture.catalog(now, &empty()).await;
+    let resumed = run(&fixture, 10).await;
+    assert_eq!(counts(&resumed), (1, 0));
+    assert!(resumed.stopped.is_none(), "{:?}", resumed.stopped);
+    assert_eq!(fixture.applied().await, third);
+}
+
+#[tokio::test]
 async fn a_missing_published_tail_stops_the_region() {
     let fixture = Fixture::new().await;
     let now = now();

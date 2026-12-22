@@ -1072,20 +1072,9 @@ CREATE TABLE source_observation_collisions (
 
 collision candidate의 전체 payload를 중복 보관하지 않는다. hash와 provenance만 보관해 PII·payload amplification을 막는다.
 
-### 9.5 Consumer offset, application audit
+### 9.5 Application audit
 
 ```sql
-CREATE TABLE source_observation_consumer_offsets (
-    consumer_name TEXT NOT NULL,
-    observation_kind TEXT NOT NULL,
-    last_processed_id BIGINT NOT NULL DEFAULT 0,
-    last_effective_at TIMESTAMPTZ,
-    last_processed_at TIMESTAMPTZ,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (consumer_name, observation_kind)
-);
-
-
 CREATE TABLE source_observation_applications (
     id BIGSERIAL PRIMARY KEY,
     observation_id BIGINT NOT NULL
@@ -1099,6 +1088,8 @@ CREATE UNIQUE INDEX uq_source_observation_application_active
     ON source_observation_applications (observation_id, entity_kind, entity_key)
     WHERE observation_id IS NOT NULL;
 ```
+
+`source_observation_consumer_offsets`는 2026-12-23부터 쓰지 않습니다. 이 표를 읽는 코드가 없어 finalize에서 갱신을 뺐고, 표와 기존 행은 남아 있습니다. 이 표의 `last_processed_at`이 멈춰 있어도 소비가 멈췄다는 뜻이 아닙니다. 소비 진행은 `source_observation_queue`의 상태로 확인합니다.
 
 초기 설계의 `source_observation_replay_requests`와 queue 재활성화 경로는 2026-10-28 삭제했다(migration 351). terminal queue 행을 다시 `PENDING`으로 돌리는 현행 경로는 없다.
 
@@ -1415,9 +1406,8 @@ transaction 순서는 다음과 같다.
 7. canonical state와 notification intent를 멱등 key로 write한다.
 8. 정본 상태를 바꾼 결정만 `source_observation_applications`에 insert한다. 값이 같은 더 새 영상 관측, 바뀐 것이 없는 `REPLAY`, 채널 프로필·사진의 `RAW_RETAINED`는 남기지 않는다. 같은 단계에서 provider·kind·subject·scope별 직전 관측 head(`source_observation_repeat_heads`)를 갱신한다. head보다 새 관측의 payload, `schedule_observed_at`, completeness, continuity, `source_event_at`, contract generation과 결정 집합(entity kind·key·decision)이 모두 head와 같으면 반복 관측으로 보고 `community_window` 결정만 남긴다. 커뮤니티·영상·쇼츠·라이브 스냅샷·채널/영상 live check의 반복 관측은 §12.2 압축 대상으로 `source_observation_repeats`에도 기록한다. 커뮤니티 알림 준비 판정이 head 관측의 이 행을 읽기 때문이다. head보다 오래된 관측은 head를 바꾸지 않고 반복으로 보지 않는다. `youtube_live_session_application_heads`는 반복 여부와 관계없이 모든 `youtube_live_session` 결정으로 갱신한다. 반복 판정은 처리 완료 순서를 따르므로, 가운데 관측이 재시도로 늦게 처리되면 그 뒤 관측이 반복으로 기록될 수 있다. 결정 이름이 같으면 정본 시계만 갱신한 결정과 상태를 바꾼 결정을 구분하지 않는다. 어떤 결정도 남지 않은 관측도 `PROCESSED`가 된다.
 9. queue를 `PROCESSED`로 전환한다.
-10. consumer offset을 upsert한다.
-11. commit한다.
-12. AfterCommit metric/log만 실행한다. 필수 correctness side effect를 AfterCommit에 두지 않는다.
+10. commit한다.
+11. AfterCommit metric/log만 실행한다. 필수 correctness side effect를 AfterCommit에 두지 않는다.
 
 ## 12. Retention
 

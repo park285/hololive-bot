@@ -130,7 +130,7 @@ collector c는 `!이벤트등급` 판정에 쓰는 게임 자료를 수집해 `e
 
 helper(`eventgrade/server.mjs`)는 이미지의 `/app/eventgrade`에 들어가며, collector가 Unix socket으로 부르는 별도 Node 프로세스입니다. 고정된 JP·US·AS HTTPS origin만 호출하고 계정 발급 요청은 하지 않습니다. 지역 요청은 한 번에 하나씩 처리합니다. helper가 종료되면 collector도 종료되고 systemd가 다시 시작합니다.
 
-1분마다 지역별로 catalog 한 건과 cutoff 최대 3건을 수집합니다. 각 수집은 먼저 DB 함수(`event_grade_claim_catalog`·`event_grade_claim_cutoffs`)로 60초 lease를 잡고, helper 응답을 `event_grade_publish`로 발행합니다. 발행 함수는 lease 소유자(`<instance>:<process token>`), fence epoch, 만료, 대상 세대를 지역 잠금 아래에서 다시 검사합니다. 실패하면 lease를 바로 반납합니다. catalog 충돌 chapter의 helper 격리 해제는 발행이 커밋된 뒤에만 요청합니다. collector는 방·사용자·요청을 읽지 않으며, 판정과 알림은 alarm-worker가 맡습니다.
+1분마다 지역별로 catalog 한 건과 cutoff 최대 3건을 수집합니다. 각 수집은 먼저 DB 함수(`event_grade_claim_catalog`·`event_grade_claim_cutoffs`)로 60초 lease를 잡고, helper 응답을 `event_grade_publish`로 발행합니다. 발행 함수는 lease 소유자(`<instance>:<process token>`), fence epoch, 만료, 대상 세대를 지역 잠금 아래에서 다시 검사합니다. 발행할 때마다 그 지역에서 가장 오래된 관측 100건을 살펴, worker가 적용했고 발행한 지 30일이 지난 행을 지웁니다(epoch 4 migration 023). 삭제가 실패하면 그 발행도 함께 취소됩니다. 실패하면 lease를 바로 반납합니다. catalog 충돌 chapter의 helper 격리 해제는 발행이 커밋된 뒤에만 요청합니다. collector는 방·사용자·요청을 읽지 않으며, 판정과 알림은 alarm-worker가 맡습니다.
 
 인증 파일은 JSON(`app_version`, `api_secret`, `credentials.jp/us/as`, 세 값은 서로 달라야 함)이고 읽기 전용 일반 파일(0400 또는 0440)이어야 합니다. 중앙 배포는 `compose.env`의 `HOLOLIVE_EVENT_GRADE_ENABLED=1`일 때 `optional/event-grade` drop-in으로 `/etc/stack-secrets/hololive-bot/event-grade/secret.json`을 collector c에 mount합니다. 값은 환경 변수·로그·이미지·명령 인자에 넣지 않습니다. 앱 갱신 때는 기존 세 지역 인증 값을 유지한 채 승인된 출처의 `app_version`과 필요하면 `api_secret`을 새 읽기 전용 파일로 원자 교체하고 collector c를 재시작합니다.
 

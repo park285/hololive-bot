@@ -269,11 +269,7 @@ async fn upcoming_markers_classify_rooms() {
         )
         .await
         .expect("markers");
-    let suppressed: Vec<Option<bool>> = markers.into_iter().map(Result::ok).collect();
-    assert_eq!(
-        suppressed,
-        [Some(true), Some(false), Some(false), None, Some(false)]
-    );
+    assert_eq!(markers, [true, false, false, false, false]);
 }
 
 #[tokio::test]

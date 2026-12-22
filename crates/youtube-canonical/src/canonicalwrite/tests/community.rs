@@ -54,7 +54,7 @@ fn with_tracking(post: &CommunityPost, detected: SystemTime) -> CommunityBatch {
 }
 
 #[tokio::test]
-async fn a_new_post_writes_outbox_tracking_alarm_state_source_post_and_watermark() {
+async fn a_new_post_writes_outbox_tracking_alarm_state_and_watermark() {
     let fixture = Fixture::new().await;
     let detected = published() + Duration::from_secs(20);
     let fresh = post("post-1", Some(published()), 10);
@@ -88,11 +88,6 @@ async fn a_new_post_writes_outbox_tracking_alarm_state_source_post_and_watermark
             alarm_sent_at: None,
             delivery_status: "DETECTED".to_owned(),
         }]
-    );
-    let sources = fixture.source_posts().await;
-    assert_eq!(
-        (sources[0].post_id.as_str(), sources[0].detected_at),
-        ("community:post-1", detected)
     );
     assert_eq!(
         fixture.watermark(WatermarkType::CommunityPost).await,

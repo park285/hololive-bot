@@ -1306,6 +1306,7 @@ dependencies = [
  "httpdate",
  "hyper",
  "hyper-util",
+ "iris-shared-envutil",
  "iris-shared-httputil",
  "rcgen",
  "reqwest",

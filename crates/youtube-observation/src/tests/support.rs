@@ -340,7 +340,6 @@ pub async fn community_lease(fixture: &Fixture) -> LeaseProof {
 
 pub fn claim_options(kinds: &[ObservationKind]) -> ClaimOptions {
     ClaimOptions {
-        consumer_name: "youtube-community-processor".to_owned(),
         lease_owner: LEASE_OWNER.to_owned(),
         kinds: kinds.to_vec(),
         limit: 10,
@@ -358,7 +357,7 @@ impl Fixture {
             .expect("claim");
         assert_eq!(batch.claims.len(), 1);
         consumer
-            .consume_claim(&batch.claims[0].claim(&batch.consumer_name), deadline())
+            .consume_claim(&batch.claims[0].claim(), deadline())
             .await
             .expect("consume");
         id
@@ -453,10 +452,7 @@ impl Fixture {
             .expect("claim");
         let mut errors = Vec::new();
         for work in &batch.claims {
-            if let Err(error) = consumer
-                .consume_claim(&work.claim(&batch.consumer_name), deadline())
-                .await
-            {
+            if let Err(error) = consumer.consume_claim(&work.claim(), deadline()).await {
                 errors.push(error);
             }
         }

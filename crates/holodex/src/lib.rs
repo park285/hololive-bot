@@ -10,6 +10,7 @@ pub mod official;
 mod org;
 mod provider;
 mod retryafter;
+mod settings;
 mod streams;
 
 #[cfg(test)]
@@ -26,3 +27,4 @@ pub use live::{Channel, Stream};
 pub use metrics::export;
 pub use org::{InvalidOrg, Org, SUPPORTED_ORG_PARAMS};
 pub use provider::{Operation, OrgFailure, Provider, StreamsError};
+pub use settings::Settings;

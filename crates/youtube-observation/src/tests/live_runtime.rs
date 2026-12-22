@@ -95,7 +95,7 @@ pub async fn claim_community(fixture: &Fixture) -> Claim {
         .await
         .expect("claim");
     assert_eq!(batch.claims.len(), 1);
-    batch.claims[0].claim(&batch.consumer_name)
+    batch.claims[0].claim()
 }
 
 async fn finalize_reported(reported: &Reported) -> (Fixture, Result<(), Error>) {

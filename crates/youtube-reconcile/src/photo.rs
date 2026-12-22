@@ -176,7 +176,6 @@ impl Conflict {
 pub struct Decision {
     pub sample: Sample,
     pub head: Head,
-    pub write_product: BTreeMap<PhotoKind, Canonical>,
     pub conflicts: Vec<Conflict>,
     pub applications: Vec<Application>,
 }
@@ -247,31 +246,31 @@ impl Run<'_> {
         self.conflicts.push(conflict);
     }
 
-    fn kind(&mut self, current: &mut Canonical, kind: PhotoKind, variants: &[Variant]) -> bool {
+    fn kind(&mut self, current: &mut Canonical, kind: PhotoKind, variants: &[Variant]) {
         let chosen = match choose(kind, variants) {
             Ok(Some(chosen)) => chosen,
-            Ok(None) => return false,
+            Ok(None) => return,
             Err(conflict) => {
                 self.conflict(conflict);
-                return false;
+                return;
             }
         };
         if let Some(settled_at) = current.settled_at() {
             if self.sample.effective_at < settled_at {
                 self.record(kind, Outcome::OlderRetained);
-                return false;
+                return;
             }
             if self.sample.effective_at == settled_at && current.identity != chosen.identity {
                 self.conflict(Conflict::new(kind, &current.identity, &chosen.identity));
-                return false;
+                return;
             }
         }
         if current.identity == chosen.identity {
             current.reset_candidate();
             self.record(kind, Outcome::CanonicalUnchanged);
-            return false;
+            return;
         }
-        self.change(current, kind, chosen)
+        self.change(current, kind, chosen);
     }
 
     fn pending(&self, current: &Canonical) -> bool {
@@ -281,25 +280,25 @@ impl Run<'_> {
                 .is_none_or(|first| self.sample.received_at < first + self.policy.change_stability)
     }
 
-    fn change(&mut self, current: &mut Canonical, kind: PhotoKind, chosen: Chosen) -> bool {
+    fn change(&mut self, current: &mut Canonical, kind: PhotoKind, chosen: Chosen) {
         if !self.policy.change_enabled() {
             self.record(kind, Outcome::ChangeDisabled);
-            return false;
+            return;
         }
         if !self.sample.complete {
             self.record(kind, Outcome::ChangePending);
-            return false;
+            return;
         }
         let replayed = current.candidate_last_scheduled_for == Some(self.sample.scheduled_for)
             && current.candidate_identity == chosen.identity;
         if replayed {
-            return false;
+            return;
         }
         let Chosen { variant, identity } = chosen;
         current.track(&variant, identity, self.sample);
         if self.pending(current) {
             self.record(kind, Outcome::ChangePending);
-            return false;
+            return;
         }
         current.identity = std::mem::take(&mut current.candidate_identity);
         current.url = variant.url;
@@ -308,7 +307,6 @@ impl Run<'_> {
         current.effective_at = Some(self.sample.effective_at);
         current.reset_candidate();
         self.record(kind, Outcome::Applied);
-        true
     }
 }
 
@@ -334,7 +332,6 @@ pub fn reduce(
         applications: Vec::with_capacity(4),
         conflicts: Vec::with_capacity(2),
     };
-    let mut write_product = BTreeMap::new();
     for kind in PhotoKind::ALL {
         let variants: Vec<Variant> = sample
             .variants
@@ -346,9 +343,7 @@ pub fn reduce(
             continue;
         }
         let current = head.kinds.entry(kind).or_default();
-        if run.kind(current, kind, &variants) {
-            write_product.insert(kind, current.clone());
-        }
+        run.kind(current, kind, &variants);
     }
     let Run {
         applications,
@@ -358,7 +353,6 @@ pub fn reduce(
     Ok(Decision {
         sample,
         head,
-        write_product,
         conflicts,
         applications,
     })
