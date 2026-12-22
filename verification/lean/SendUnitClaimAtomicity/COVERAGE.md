@@ -43,4 +43,4 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 cargo test --locked -p hololive-alarm-core --lib -- ledger::tests::claim:: claim_due_never_splits_multi_member_send_units
 ```
 
-동기화 커밋: 419d09b1e (직전 동기화 bf90a00a3)
+동기화 커밋: 57b482e34 (직전 동기화 419d09b1e)

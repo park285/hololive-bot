@@ -2,7 +2,7 @@
 
 같은 방 답장 2개, 발송 선점 3번, handoff 확인 선점 2번, 기본 최대 시도 2번, 운영자 재발송 허가 1번으로 두 경로를 따로 검사했습니다. Iris 방은 접수·상태 조회와 재발송 한도를 확인합니다. 공식 카카오 방은 미발송이 확인됐거나 운영자가 새로 허가했을 때만 다시 발송할 수 있습니다. 결과를 확정하지 못한 발송과 회수한 발송은 `manual_review`에 보존합니다.
 
-동기화 커밋: 4cce8f5b0bdf9625c1b3fc763f1a5db461aaaf72
+동기화 커밋: 57b482e34d32f06ac357deb5db58ce29ac6baca0
 
  재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다. handoff 판정표를 소유하는 `crates/store/src/iris/handoff.rs`도 봉인한다.
 
