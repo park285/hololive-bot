@@ -1,6 +1,6 @@
 # YouTube 수집 작업: 같은 슬롯을 다시 시작해도 되는 때
 
-동기화 커밋: 419d09b1e (직전 동기화 aec246a6b)
+동기화 커밋: 57b482e34 (직전 동기화 419d09b1e)
 
 epoch 4 기준선에서도 `job_key` PK, `fence_epoch`와 슬롯 제약, 만료 전 owner 교체를 막는 트리거가 유지된다. `419d09b1e`부터 작업 트리까지 대상 리스 SQL과 호출 경로에 차이가 없었다. 일회용 PostgreSQL 19의 `cargo test --locked -p hololive-collector-lease --lib -- tests::lease::`에서 인계·갱신·완료·반환을 포함해 12건을 통과했다.
 
