@@ -36,7 +36,7 @@ scripttest_packages_for() {
     case "$1" in
         scripts/deploy/lib/compose-env.sh|scripts/deploy/lib/compose-services.sh|scripts/deploy/lib/collector-slots.sh|\
         scripts/deploy/lib/collector-slots.tsv|scripts/deploy/lib/require-quic-udp-buffer.sh|scripts/deploy/lib/public-bind-mounts.sh|\
-        deploy/nginx/*|scripts/deploy/lib/youtubejs-node-version.sh|scripts/deploy/lib/source-revision.sh|hololive/hololive-api/scripts/bot.sh)
+        deploy/nginx/*|scripts/deploy/lib/youtubejs-node-version.sh|scripts/deploy/lib/source-revision.sh)
             SCRIPTTEST_MATCHES+=(deployenv) ;;
     esac
     case "$1" in

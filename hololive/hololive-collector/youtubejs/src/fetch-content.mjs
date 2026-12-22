@@ -71,10 +71,6 @@ export async function fetchContentFeed({
   return paged;
 }
 
-export function mapContentItems(feed, channelId, kind = "shorts") {
-  return Array.from(contentRows(feed), (row) => mapContentRow(row, channelId, kind));
-}
-
 function contentRows(feed) {
   const videos = readUpstream(() => feed?.videos);
   if (!Array.isArray(videos)) {

@@ -37,16 +37,12 @@ PR/릴리스 전 제품 결함 게이트와 운영 검증 기록 렌더링 도�
 - Quadlet collector b(iris-seoul)·c(중앙): `PO_<B|C>_SSH_TARGET=<host> APPROVE_PO_<B|C>_DEPLOY=true ./scripts/deploy/po-central-cutover.sh <b|c> deploy`, `check|rollback <backup>`
 
 ## 4. logs/
-Compose 로그 조회/테일/보조 미러링 단일 진입점입니다.
+중앙 컨테이너 로그의 조회·테일·스냅샷 저장·정리와 AP 로그 조회에 사용합니다.
 
 - `./scripts/logs/logs.sh query <service>`
 - `./scripts/logs/logs.sh tail <service>`
 - `ENABLE_LOG_AUX_FILES=1 ./scripts/logs/logs.sh backfill <service>`
-- `ENABLE_LOG_MIRROR=1 ./scripts/logs/logs.sh stream start`
-- `ENABLE_LOG_MIRROR=1 ./scripts/logs/logs.sh dump`
 - `./scripts/logs/logs.sh prune`
-- `./scripts/logs/logs.sh canary`
-- `ENABLE_LOG_AUX_FILES=1 ./scripts/logs/logs.sh canary-cron`
 - `./scripts/logs/ap-logs.sh <host> [collector|all]`
 
 ## 5. review/

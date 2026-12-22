@@ -4,7 +4,7 @@ DB와 공개 YouTube 제목을 합쳐 문자 TF-IDF + LogisticRegression을 실�
 오프라인 실험이다. 각 유닛의 세 멤버를 분류하며 원문과 이름·태그 제거 변형을 별도로 학습한다.
 서비스 runtime이나 DB에 결과를 쓰지 않는다.
 
-## 입력과 수집
+## 입력
 
 - `hololive/hololive-shared/src/mekparkhost/testdata/title_corpus.json`: 현재 DB 제목 회귀
   표본 226건이다. 2026-09-06 실험 당시에는 195건이었으며 9월 11일에 26건, 9월 26일에 5건을 추가했다.
@@ -15,17 +15,10 @@ DB와 공개 YouTube 제목을 합쳐 문자 TF-IDF + LogisticRegression을 실�
 - `review-labels.json`: 모델을 보기 전에 정리한 평가 전용 사례다. 제목·개별 설명 태그에서
   식별한 두 개인 사례, 전체/릴레이 방송, 끝내 확인하지 못한 사례를 구분한다.
 
-공개 수집은 collector-owned YouTube.js 18.1.0을 사용한다. Node 26.12.0이 필요하고 해당 모듈의
-의존성이 설치돼 있어야 한다. 저장소 루트에서 실행한다.
-
-```bash
-node scripts/experiments/mekpark-host/fetch-public-titles.mjs
-```
-
-이 명령은 `public-titles.json`의 스냅샷을 새로 쓰므로, 과거 결과를 재현할 때는 다시 수집하지 않는다.
-로그인·쿠키·운영 helper를 사용하지 않으며 각 탭은 20페이지/1,000건, 개별 요청은 20초로 제한한다.
-완료와 부분 수집을 구분하고 부분 수집이면 실패로 종료한다. 설명은 수동 라벨 검토에만 사용하며
-학습 입력에 포함하지 않는다. 공개 메타데이터에도 정확한 시각이 없으면 미상으로 남긴다.
+`public-titles.json`은 2026-09-06에 YouTube.js 18.0.0으로 수집한 고정 스냅샷입니다. 수집 스크립트는
+삭제했으며 이 파일을 다시 수집하거나 고치지 않습니다. 수집할 때 로그인·쿠키·운영 helper를 사용하지
+않았고 각 탭은 20페이지/1,000건, 개별 요청은 20초로 제한했습니다. 설명은 수동 라벨 검토에만 사용했으며
+학습 입력에 포함하지 않습니다. 공개 메타데이터에도 정확한 시각이 없는 영상은 미상으로 남겼습니다.
 
 ## 학습과 재현
 
@@ -40,7 +33,7 @@ cmp .tmp/mekpark-host-ml/dataset.json .tmp/mekpark-host-ml-reproduce/dataset.jso
 간접 의존성까지 버전을 고정한다. 규칙 기준선은 `hololive-shared`의 `classify_titles` 예제로 실제 판별기를 호출한다.
 
 9월 6일 보고서는 당시 입력과 규칙으로 고정된 결과다. 현재 규칙·제목 표본으로 실행하면 결과와
-입력 hash가 달라진다. 신규 표본의 시각을 `event-times.json`이나 공개 metadata에 반영하기
+입력 hash가 달라진다. 신규 표본의 시각을 `event-times.json`에 반영하기
 전까지 기존 실험은 정확한 시각이 없는 신규 영상을 시간 분할에서 제외한다.
 
 2026-08-28 00:00 KST를 경계로 과거를 학습, 이후를 holdout으로 둔다. 두 유닛별로 같은

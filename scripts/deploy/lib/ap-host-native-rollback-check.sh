@@ -3,7 +3,7 @@
 native_profile_pair_validate() {
   local release="$1" env_file="$2"
   sudo -n test -f "$release/worker-profile.json" || {
-    echo 'native release has no paired profile; approved --prepare-profile must precede mirror changes or maintenance stop' >&2
+    echo 'native release has no paired profile and cannot be used for cutover or rollback' >&2
     return 1
   }
   sudo -n test ! -L "$release/worker-profile.json" || return 1

@@ -102,6 +102,11 @@ const NATIVE_REVISIONS_SCRIPT: &str = r#"(
   grep -Fxq ': fixture-tool-window' "$fixture/bundle"
   if grep -Fxq ': fixture-product-window' "$fixture/bundle"; then exit 1; fi
   rm "$fixture/request" "$fixture/bundle"
+  rc=0
+  "$fixture/deploy" osaka --prepare-profile 2>"$fixture/result" || rc=$?
+  [[ "$rc" == 2 ]] || { echo "retired --prepare-profile exited $rc instead of 2" >&2; exit 1; }
+  grep -Fq 'Usage:' "$fixture/result"
+  [[ ! -e "$fixture/request" ]]
   for pin in AP_NATIVE_TOOL_REVISION AP_NATIVE_PRODUCT_REVISION; do
     if env "$pin=0000000000000000000000000000000000000000" "$fixture/deploy" osaka --apply 2>"$fixture/result"; then exit 1; fi
     grep -Fq 'two approved full revisions' "$fixture/result"
@@ -468,6 +473,14 @@ else
   pass "native rollback validation rejects a missing healthcheck"
 fi
 mv "${rollback_fixture}/bin/healthcheck.missing" "${rollback_fixture}/bin/healthcheck"
+
+mv "${rollback_fixture}/worker-profile.json" "${rollback_fixture}/worker-profile.missing"
+if PATH="${tmp}/rollback-bin:${PATH}" native_profile_pair_validate "${rollback_fixture}" "${rollback_fixture}/rollback-contract/${native_host_env}" 2>"${tmp}/unpaired.err"; then
+  record_fail "native release without a paired profile must be rejected"
+elif ! grep -Fxq 'native release has no paired profile and cannot be used for cutover or rollback' "${tmp}/unpaired.err"; then
+  record_fail "unpaired native release reported: $(cat "${tmp}/unpaired.err")"
+fi
+mv "${rollback_fixture}/worker-profile.missing" "${rollback_fixture}/worker-profile.json"
 
 printf 'corrupt\n' >> "${rollback_fixture}/bin/hololive-collector"
 if PATH="${tmp}/rollback-bin:${PATH}" native_rollback_validate "${rollback_fixture}" >"${tmp}/corrupt.out" 2>"${tmp}/corrupt.err"; then

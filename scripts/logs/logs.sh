@@ -3,8 +3,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-# shellcheck disable=SC2034
-SCRIPT_PATH="${BASH_SOURCE[0]}"
 
 usage() {
   cat <<USAGE
@@ -14,11 +12,7 @@ Commands:
   query <service> [--since 1h] [--limit 1000] [--grep pattern] [--quiet]
   tail <service> [--since 1h] [--tail 200]
   backfill <service> [--since 24h] [--limit 5000] [--output path] [--stdout]
-  dump
-  stream <start|stop|status|daemon>
   prune
-  canary [options]
-  canary-cron
   help
 USAGE
 }
@@ -26,8 +20,7 @@ USAGE
 source "${REPO_ROOT}/scripts/deploy/lib/compose-services.sh"
 source "${SCRIPT_DIR}/lib/compose.sh"
 source "${SCRIPT_DIR}/lib/query.sh"
-source "${SCRIPT_DIR}/lib/stream.sh"
-source "${SCRIPT_DIR}/lib/canary.sh"
+source "${SCRIPT_DIR}/lib/prune.sh"
 
 main() {
   local command="${1:-help}"
@@ -45,30 +38,9 @@ main() {
       shift
       cmd_backfill "$@"
       ;;
-    dump)
-      shift
-      cmd_dump "$@"
-      ;;
-    stream)
-      shift
-      cmd_stream "$@"
-      ;;
     prune)
       shift
       cmd_prune "$@"
-      ;;
-    canary)
-      shift
-      cmd_canary "$@"
-      ;;
-    canary-cron)
-      shift
-      cmd_canary_cron "$@"
-      ;;
-    _stream-worker)
-      shift
-      ensure_mirror_enabled
-      run_stream_service_worker "${1:-}"
       ;;
     help|-h|--help)
       usage

@@ -84,13 +84,10 @@ the original container identity in the receipt, retains its image, and does not 
 The ordinary deployment can also perform this first capture while the original bytes are
 still available. Before a maintenance-stopped deployment, preparation must already exist.
 
-Native a uses `ap-host-native-deploy.sh <host> --prepare-profile` from kapu with the
-host's existing deploy approval variable. This does not build or stop a service. It proves
-the running executable and loaded hash, validates the old binary, then freezes
-`worker-profile.json` and `SHA256SUMS` inside that release and updates only the host-owned
-`collector-host.env` to its release path plus canonical source path. Normal native
-deployment freezes each candidate the same way; manual and automatic rollback validate
-the previous release's checksums and binary/profile pair before starting it.
+Native a has no separate preparation command. Every native deployment freezes
+`worker-profile.json` and `SHA256SUMS` inside its release and points the host-owned
+`collector-host.env` at its release path plus canonical source path. Manual and automatic
+rollback validate the previous release's checksums and binary/profile pair before starting it.
 `worker-profile-pair.py` and the `ap-host-native-*` scripts handle only a. kapu d uses the
 `SHA256SUMS`-verified release profile and `runtime-before-<date>` image tag rollback in
 [deploy/podman/kapu](../podman/kapu/README.md).
@@ -173,10 +170,9 @@ release pair, not as extra keys or aliases in the new profile.
    the bounded `/diagnostics/workers` v1 `profile.hash`, compares exact bytes, rechecks process identity and
    runs the old image CLI with no network. Missing/mutated bytes or an unpaired
    stopped process fail closed; do not reconstruct a profile from defaults.
-2. For native a, use the approved
-   `scripts/deploy/ap-host-native-deploy.sh HOST --prepare-profile` before any
-   mirror update or maintenance stop. It freezes the old binary/profile checksums
-   and changes only the host-owned effective/source paths, without restarting.
+2. For native a, confirm that the current and previous releases on the host both
+   contain `worker-profile.json` before any mirror update or maintenance stop.
+   Cutover and rollback refuse a release without it.
 3. After 10.2.1 acceptance and retention of each previous pair, sync the approved
    final desired profiles and transfer verified 11.0.0 candidate artifacts.
    Pipe the installed unit to `worker-profile-pair.py candidate SERVICE
