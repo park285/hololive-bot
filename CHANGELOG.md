@@ -22,6 +22,13 @@
 - `hololive-po-broker`는 연결 수신이나 처리에 실패해 종료할 때 기존 종료 줄 앞에 `cause=`로 원인을 남깁니다.
 - 일일 로그 정리는 디스크가 가득 차 사본을 다 쓰지 못하면 원본 로그를 비우지 않고 실패합니다. 원본을 비우기 시작한 뒤 복사나 압축이 실패하거나 복사가 강제 종료되면 사본을 남기고 그 위치를 출력합니다. 강제 종료된 실행이 남긴 잠금 디렉터리는 다음 실행을 막지 않습니다. 새 스크립트는 정상 종료해도 이 디렉터리를 남기므로, r1.2.92 이하로 되돌릴 때는 실행 중인 로그 정리가 없는지 확인한 뒤 `.tmp/daily-rollup/lock`(`LOG_ROLLUP_STATE_DIR`을 지정했다면 그 아래의 `lock`, `LOG_ROLLUP_LOCK_DIR`을 지정했다면 그 경로)을 한 번 지우세요. 지우지 않으면 이전 스크립트가 `already running` 오류로 계속 실패합니다.
 - 쓰지 않는 코드와 중복 구현을 정리했습니다. handoff 판정, 준비 상태 검사, 수집 대상 조회 SQL, 알람 서비스 연결은 각각 한 구현을 함께 씁니다. 정리한 부분의 동작은 같습니다.
+- `hololive/hololive-api/scripts/bot.sh`를 삭제했습니다. 이 스크립트는 저장소에 정의가 없는 `holo-valkey` 컨테이너를 요구해 현재 구성에서는 봇을 시작하지 못했습니다. 중앙 API의 상태는 `systemctl status hololive-api`로 확인하고, 이미지는 `scripts/deploy/quadlet-redeploy-service.sh`로 교체하세요.
+- `scripts/logs/logs.sh`에서 `dump`, `stream`, `canary`, `canary-cron` 명령을 삭제했습니다. 기본 서비스 이름을 스크립트가 스스로 거부해 제대로 동작하지 않던 명령입니다. `ENABLE_LOG_MIRROR`는 더 이상 읽지 않습니다. `query`, `tail`, `backfill`, `prune`은 그대로이며, `prune`은 삭제한 명령이 `logs/mirror`, `logs/canary`, `logs/runtime/pids`에 남긴 파일도 전과 같은 기준으로 정리합니다.
+  - 대신 쓸 명령: 로그를 계속 복사하려면 `hololive-main-log-mirror@<central|osaka|seoul>.timer`를, 한 번 저장하려면 `ENABLE_LOG_AUX_FILES=1 ./scripts/logs/logs.sh backfill <service>`를 사용하세요. canary가 읽던 발송 요약은 `./scripts/logs/logs.sh query hololive-alarm-worker --since 30m --limit 5000 --grep 'Outbox per-room'`으로 확인합니다. 실패율을 기준값과 비교해 종료 코드로 알려 주는 명령은 없습니다.
+  - 호스트를 올리기 전 확인: `pgrep -af 'logs\.sh (stream|_stream-worker)'`에 나오는 프로세스가 없고, 각 사용자의 crontab, `/etc/cron.d`, systemd 유닛에 `logs.sh dump`, `logs.sh stream`, `logs.sh canary`, `logs.sh canary-cron`을 실행하는 항목이 없어야 합니다. 프로세스가 남아 있으면 `stream daemon`을 먼저 종료한 뒤 이전 버전의 `logs.sh stream stop`을 실행하고, 예약 항목은 지우세요.
+- `ap-host-native-deploy.sh`의 `--prepare-profile`과 `worker-profile-pair.py`의 `prepare-native`를 삭제했습니다. `--apply`로 배포하면 릴리스마다 `worker-profile.json`과 `SHA256SUMS`를 함께 고정하므로 별도 준비가 필요 없습니다. `verify-native`와 Quadlet용 `prepare`, `capture`는 그대로입니다.
+  - 호스트를 올리기 전 확인: 오사카 호스트의 `/opt/hololive-bot/collector/current`와 `/opt/hololive-bot/collector/previous`가 가리키는 릴리스에 `worker-profile.json`이 모두 있어야 합니다. 이 파일이 없는 릴리스는 전환과 복구 단계에서 거부합니다. `current`에 없다면 r1.2.92 도구의 `--prepare-profile`을 먼저 실행하세요.
+- mekPark 방송자 실험의 공개 제목 수집 스크립트 `fetch-public-titles.mjs`를 삭제했습니다. 옮겨진 모듈 경로를 참조해 실행되지 않던 스크립트입니다. `public-titles.json`은 2026-09-06에 수집한 고정 스냅샷으로 유지하므로 다시 수집하지 말고 저장된 파일로 실험을 재현하세요.
 
 ## r1.2.92 - 2026-12-21
 

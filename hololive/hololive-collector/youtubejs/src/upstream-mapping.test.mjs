@@ -1,9 +1,10 @@
+import { channelFixture } from "../test-fixtures/channel.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Mixins, Parser, YTNodes } from "youtubei.js";
 
 import { fetchChannelFeed, mapPhoto, mapProfile } from "./fetch-channel.mjs";
-import { mapContentItems } from "./fetch-content.mjs";
+import { fetchContentFeed } from "./fetch-content.mjs";
 import { mapPost } from "./map-posts.mjs";
 import { continuationToken, paginate, paginationEnvelopeReserve } from "./pagination.mjs";
 
@@ -150,7 +151,7 @@ test("real single-image attachments preserve their existing representation", () 
   assert.deepEqual(mapPost(post).images, [{ url: "https://img.test/single.jpg", width: 640, height: 480 }]);
 });
 
-test("real Video lockups map to videos items without list-derived times", () => {
+test("real Video lockups map to videos items without list-derived times", async () => {
   const video = (videoId, extra = {}) => new YTNodes.Video({ videoId, title: { simpleText: videoId }, ...extra });
   const feed = { videos: [
     video("future-premiere", { upcomingEventData: { startTime: "4102444800" }, publishedTimeText: { simpleText: "Premieres Jan 1, 2100" } }),
@@ -158,7 +159,10 @@ test("real Video lockups map to videos items without list-derived times", () => 
     video("relative", { publishedTimeText: { simpleText: "3 hours ago" } }),
     video("absolute-text", { publishedTimeText: { simpleText: "Premiered Sep 20, 2026" } }),
   ] };
-  assert.deepEqual(mapContentItems(feed, channelId, "videos"), [
+  const { items } = await fetchContentFeed({ channelId, kind: "videos", maxResults: 10, maxPages: 1, innertube: {
+    getChannel: async () => channelFixture({ getVideos: async () => channelFixture(feed) }),
+  } });
+  assert.deepEqual(items, [
     { video_id: "future-premiere", channel_id: channelId, title: "future-premiere", is_upcoming: true },
     { video_id: "stale-premiere", channel_id: channelId, title: "stale-premiere", is_upcoming: true },
     { video_id: "relative", channel_id: channelId, title: "relative" },
@@ -166,7 +170,7 @@ test("real Video lockups map to videos items without list-derived times", () => 
   ]);
 });
 
-test("real shorts rows map to shorts items without list-derived times", () => {
+test("real shorts rows map to shorts items without list-derived times", async () => {
   const shortsLockup = new YTNodes.ShortsLockupView({
     entityId: "shorts-entity",
     onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: "short-lockup" } } },
@@ -176,7 +180,10 @@ test("real shorts rows map to shorts items without list-derived times", () => {
   const reel = new YTNodes.ReelItem({ videoId: "short-reel", headline: { simpleText: "short-reel" } });
   const dated = new YTNodes.Video({ videoId: "short-dated", title: { simpleText: "short-dated" },
     publishedTimeText: { simpleText: "Sep 20, 2026" }, upcomingEventData: { startTime: "4102444800" } });
-  assert.deepEqual(mapContentItems({ videos: [shortsLockup, reel, dated] }, channelId, "shorts"), [
+  const { items } = await fetchContentFeed({ channelId, kind: "shorts", maxResults: 10, maxPages: 1, innertube: {
+    getChannel: async () => channelFixture({ getShorts: async () => channelFixture({ videos: [shortsLockup, reel, dated] }) }),
+  } });
+  assert.deepEqual(items, [
     { video_id: "short-lockup", channel_id: channelId, title: "short-lockup" },
     { video_id: "short-reel", channel_id: channelId, title: "short-reel" },
     { video_id: "short-dated", channel_id: channelId, title: "short-dated" },

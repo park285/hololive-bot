@@ -6,6 +6,6 @@
 #[cfg(test)]
 mod daily_rollup;
 #[cfg(test)]
-mod remote_sync_main_logs;
+mod logs_commands;
 #[cfg(test)]
-mod stream_mirror;
+mod remote_sync_main_logs;

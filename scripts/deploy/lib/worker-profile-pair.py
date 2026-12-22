@@ -494,63 +494,6 @@ def native_release(service, path, unit):
     return release
 
 
-def prepare_native(service, current, host_env, unit):
-    release = native_release(service, current, unit)
-    pid = run("systemctl", "show", unit, "-p", "MainPID", "--value")
-    if not pid.isdigit() or int(pid) == 0:
-        raise ValueError("prepare native profile before stopping the collector")
-    process = Path("/proc") / pid
-    if not os.path.samefile(process / "exe", release / "bin/hololive-collector"):
-        raise ValueError("native process does not execute this release")
-    start = (process / "stat").read_text().split(")", 1)[1].split()[19]
-    environment = dict(item.decode().split("=", 1) for item in (process / "environ").read_bytes().split(b"\0") if item)
-    source = Path(SOURCE) / (service + ".json")
-    if environment.get("STACK_WORKER_PROFILE_FILE") != str(source):
-        raise ValueError("native process does not use the canonical slot")
-    address = environment["HOLOLIVE_METRICS_ADDR"]
-    diagnostics = subprocess.run([str(release / "bin/healthcheck"), "--body-api-key-env", "METRICS_API_KEY",
-                                  "http://" + address + "/diagnostics/workers"], env=environment, check=True,
-                                 text=True, stdout=subprocess.PIPE, timeout=10).stdout
-    temporary = release / "worker-profile.preparing.json"
-    raw = profile_bytes(source)
-    with temporary.open("xb") as output:
-        output.write(raw)
-    temporary.chmod(0o444)
-    if loaded_hash(diagnostics) != digest(temporary):
-        raise ValueError("native loaded profile does not match available bytes")
-    subprocess.run(["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-                    "--property=User=hololive", "--property=Group=opc", "--property=PrivateNetwork=yes",
-                    "--property=NoNewPrivileges=yes", "--property=RuntimeMaxSec=30s",
-                    "--property=WorkingDirectory=" + str(release), "--property=ProtectHome=yes",
-                    "--property=ProtectSystem=strict", "--property=PrivateTmp=yes",
-                    "--property=EnvironmentFile=/etc/stack-secrets/hololive-bot/collector.env",
-                    "--property=EnvironmentFile=" + str(host_env),
-                    "/usr/bin/env", "STACK_WORKER_PROFILE_FILE=" + str(temporary),
-                    str(release / "bin/hololive-collector-wrapper"),
-                    str(release / "bin/hololive-collector"), "--check-worker-profile"], check=True, timeout=35)
-    if run("systemctl", "show", unit, "-p", "MainPID", "--value") != pid or (process / "stat").read_text().split(")", 1)[1].split()[19] != start:
-        raise ValueError("native process changed during preparation")
-    final = release / "worker-profile.json"
-    if final.exists() or (release / "SHA256SUMS").exists():
-        raise ValueError("native release already has profile artifacts")
-    temporary.rename(final)
-    sums = release / "SHA256SUMS"
-    binary_hash = hashlib.sha256((release / "bin/hololive-collector").read_bytes()).hexdigest()
-    sums.write_text(f'{binary_hash}  bin/hololive-collector\n{digest(final)}  worker-profile.json\n')
-    sums.chmod(0o444)
-    lines = host_env.read_text().splitlines()
-    if sum(line.startswith("STACK_WORKER_PROFILE_FILE=") for line in lines) != 1:
-        raise ValueError("native host env must have one profile path")
-    lines = [line for line in lines if not line.startswith("STACK_WORKER_PROFILE_SOURCE_FILE=")]
-    lines = ["STACK_WORKER_PROFILE_FILE=" + str(final) if line.startswith("STACK_WORKER_PROFILE_FILE=") else line for line in lines]
-    lines.append("STACK_WORKER_PROFILE_SOURCE_FILE=" + str(source))
-    staged_env = host_env.with_suffix(".profile-prepared")
-    with staged_env.open("x") as output:
-        output.write("\n".join(lines) + "\n")
-    staged_env.chmod(0o640)
-    staged_env.replace(host_env)
-
-
 def verify_native(service, current, unit):
     release = native_release(service, current, unit)
     subprocess.run(["sha256sum", "--check", "--strict", "SHA256SUMS"], cwd=release,
@@ -818,9 +761,6 @@ def verify_retained(directory, service, candidate, root):
 
 def main():
     action, service, raw_directory, *rest = sys.argv[1:]
-    if action == "prepare-native":
-        prepare_native(service, Path(raw_directory), Path(rest[0]), rest[1])
-        return
     if action == "verify-native":
         verify_native(service, Path(raw_directory), rest[0])
         return

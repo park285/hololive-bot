@@ -61,10 +61,10 @@ while IFS='=' read -r host_name host_address; do
 done < "$REPO_ROOT/deploy/topology/hosts.conf"
 [[ -n "$AP_POSTGRES_HOST" ]] || { echo 'topology central address missing' >&2; exit 1; }
 case "$MODE" in
-  --dry-run|--apply|--prepare-profile) [[ $# -le 2 ]] || exit 2 ;;
+  --dry-run|--apply) [[ $# -le 2 ]] || exit 2 ;;
   --recover) [[ $# == 3 && "$3" =~ ^[0-9a-f-]{36}$ && -n "${RELEASE_ID:-}" ]] || exit 2 ;;
   *)
-    echo "Usage: $0 <ap-host> [--dry-run|--apply|--prepare-profile] | RELEASE_ID=<current-release> $0 osaka --recover <failed-claim>" >&2
+    echo "Usage: $0 <ap-host> [--dry-run|--apply] | RELEASE_ID=<current-release> $0 osaka --recover <failed-claim>" >&2
     exit 2
     ;;
 esac
@@ -107,12 +107,6 @@ fi
 if [[ "$MODE" != "--dry-run" && "${!AP_APPROVE_DEPLOY_VAR:-}" != "true" ]]; then
   echo "Refusing apply without $AP_APPROVE_DEPLOY_VAR=true" >&2
   exit 2
-fi
-if [[ "$MODE" == --prepare-profile ]]; then
-  service="${AP_SERVICES[0]}"
-  native_tool_blob scripts/deploy/lib/worker-profile-pair.py |
-    "${AP_SSH[@]}" "sudo -n python3 - prepare-native '$service' '$slot_root/current' '$slot_host_env' '$slot_collector_unit'"
-  exit 0
 fi
 
 release_id="${RELEASE_ID:-$(date -u +%Y%m%dT%H%M%SZ)-${native_revision:0:12}-$AP_NAME}"

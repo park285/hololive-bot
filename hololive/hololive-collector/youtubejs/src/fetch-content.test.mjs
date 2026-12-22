@@ -2,7 +2,15 @@ import { channelFixture } from "../test-fixtures/channel.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fetchContentFeed, mapContentItems } from "./fetch-content.mjs";
+import { fetchContentFeed } from "./fetch-content.mjs";
+
+function fetchRows(kind, videos) {
+  const loader = kind === "shorts" ? "getShorts" : "getVideos";
+  const innertube = {
+    getChannel: async () => channelFixture({ [loader]: async () => channelFixture({ videos }) }),
+  };
+  return fetchContentFeed({ channelId: "UC_TEST", kind, maxResults: 10, maxPages: 1, innertube });
+}
 
 test("PAG-001 first page transport failure is fatal", async () => {
   const expected = new Error("connection reset");
@@ -52,37 +60,27 @@ test("an unvalidated content kind is a helper invariant failure, not upstream pa
   assert.equal(calls, 0);
 });
 
-test("mapContentItems fail-closes when a row is missing video id", () => {
-  assert.throws(
-    () =>
-      mapContentItems(
-        { videos: [{ id: "vid-1", title: "One" }, { title: "missing" }] },
-        "UC_TEST",
-      ),
+test("fetchContentFeed fail-closes when a row is missing video id", async () => {
+  await assert.rejects(
+    () => fetchRows("videos", [{ id: "vid-1", title: "One" }, { title: "missing" }]),
     (err) => err.code === "parser_drift",
   );
 });
 
-test("mapContentItems maps current YouTube.js LockupView rows", () => {
-  const items = mapContentItems(
-    { videos: [{ type: "LockupView", content_type: "VIDEO", content_id: "video-1", metadata: { title: "Title" } }] },
-    "UC_TEST",
-  );
+test("fetchContentFeed maps current YouTube.js LockupView rows", async () => {
+  const { items } = await fetchRows("videos", [
+    { type: "LockupView", content_type: "VIDEO", content_id: "video-1", metadata: { title: "Title" } },
+  ]);
   assert.equal(items[0].video_id, "video-1");
   assert.equal(items[0].title, "Title");
 });
 
-test("mapContentItems maps current YouTube.js ShortsLockupView rows", () => {
-  const items = mapContentItems(
-    {
-      videos: [{
-        type: "ShortsLockupView",
-        on_tap_endpoint: { payload: { videoId: "short-1" } },
-        overlay_metadata: { primary_text: { text: "Short title" } },
-      }],
-    },
-    "UC_TEST",
-  );
+test("fetchContentFeed maps current YouTube.js ShortsLockupView rows", async () => {
+  const { items } = await fetchRows("shorts", [{
+    type: "ShortsLockupView",
+    on_tap_endpoint: { payload: { videoId: "short-1" } },
+    overlay_metadata: { primary_text: { text: "Short title" } },
+  }]);
   assert.equal(items[0].video_id, "short-1");
   assert.equal(items[0].title, "Short title");
 });
@@ -192,7 +190,7 @@ test("shorts result budget skips unselected normalization without metadata reque
   assert.equal(result.termination_reason, "max_results");
 });
 
-test("mapContentItems preserves fail-closed validation for sparse rows", () => {
-  assert.throws(() => mapContentItems({ videos: new Array(1) }, "UC_TEST"),
+test("fetchContentFeed preserves fail-closed validation for sparse rows", async () => {
+  await assert.rejects(() => fetchRows("shorts", new Array(1)),
     (error) => error.code === "parser_drift");
 });

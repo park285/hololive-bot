@@ -4,8 +4,6 @@
 )]
 
 #[cfg(test)]
-mod bot_env_loader;
-#[cfg(test)]
 mod collector_slots;
 #[cfg(test)]
 mod compose_env;
