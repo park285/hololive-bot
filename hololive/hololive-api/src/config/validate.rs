@@ -6,7 +6,7 @@ use hololive_api_shared::alarmhttp::{self, InternalH3Options};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::runtimepolicy::{
     NOTIFICATION_EGRESS_ROLE_ENV, NOTIFICATION_SCHEDULER_ROLE_ENV, POSTGRES_RUNTIME_ROLE_USER,
-    RUNTIME_ADMIN_API, RUNTIME_BOT, validate_api_secret_key, validate_holodex_api_key,
+    RUNTIME_ADMIN_API, RUNTIME_BOT, validate_api_secret_key,
     validate_no_notification_egress_ownership, validate_postgres_ssl_mode,
 };
 use hololive_shared::settings::{PostgresSettings, ServerSettings, validate_server_transports};
@@ -27,7 +27,6 @@ impl BotPlaneConfig {
         }
         self.validate_kakao_official()?;
         self.iris.validate()?;
-        validate_holodex_api_key(self.holodex.api_key.expose())?;
         validate_postgres_ssl_mode(
             &self.environment,
             &self.postgres.ssl_mode,

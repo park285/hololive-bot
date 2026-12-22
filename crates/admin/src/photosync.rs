@@ -30,6 +30,8 @@ pub enum Error {
     },
     #[error("fetch hololive channel photos")]
     Photos(#[source] hololive_holodex::Error),
+    #[error("update photos for {failed} of {total} targets")]
+    Updates { failed: usize, total: usize },
 }
 
 pub trait Photos: Sync {
@@ -62,7 +64,6 @@ impl PhotosUpdated for () {
 pub struct Synced {
     pub targets: usize,
     pub updated: Vec<String>,
-    pub failed: usize,
 }
 
 pub struct Service<P, U> {
@@ -117,21 +118,28 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
         }
         tracing::info!(target_count = targets.len(), "Syncing photos from Holodex");
         let photos = self.photos.channel_photos().await.map_err(Error::Photos)?;
-        let synced = self.store(targets, &photos, now).await;
-        if !synced.updated.is_empty() {
-            self.updated.photos_updated(&synced.updated).await;
+        let (updated, failed) = self.store(&targets, &photos, now).await;
+        if !updated.is_empty() {
+            self.updated.photos_updated(&updated).await;
         }
-        Ok(synced)
+        let total = targets.len();
+        if failed > 0 {
+            return Err(Error::Updates { failed, total });
+        }
+        Ok(Synced {
+            targets: total,
+            updated,
+        })
     }
 
     async fn store(
         &self,
-        targets: Vec<String>,
+        targets: &[String],
         photos: &HashMap<String, String>,
         now: OffsetDateTime,
-    ) -> Synced {
+    ) -> (Vec<String>, usize) {
         let members = &self.members;
-        let (updated, failed) = update_each(&targets, photos, |channel_id, photo| async move {
+        let (updated, failed) = update_each(targets, photos, |channel_id, photo| async move {
             members.update_photo(channel_id, &photo, now).await
         })
         .await;
@@ -141,11 +149,7 @@ impl<P: Photos, U: PhotosUpdated> Service<P, U> {
             total = targets.len(),
             "Photo sync completed"
         );
-        Synced {
-            targets: targets.len(),
-            updated,
-            failed,
-        }
+        (updated, failed)
     }
 }
 

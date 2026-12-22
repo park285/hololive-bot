@@ -34,10 +34,7 @@ impl Repository {
         let tx = begin(&mut lease, CLAIM).await?;
         let claims = claim_observations(&tx, options, &token).await;
         let claims = finish(tx, CLAIM, claims).await?;
-        Ok(ClaimedBatch {
-            consumer_name: options.consumer_name.clone(),
-            claims,
-        })
+        Ok(ClaimedBatch { claims })
     }
 
     pub async fn probe_claim(

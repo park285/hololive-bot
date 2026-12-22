@@ -102,7 +102,7 @@ async fn replay_epoch_fences_already_claimed_pre_epoch_observation() {
         .await
         .expect("activate");
     consumer
-        .consume_claim(&batch.claims[0].claim(&batch.consumer_name), deadline())
+        .consume_claim(&batch.claims[0].claim(), deadline())
         .await
         .expect("finalize fenced claim");
     assert_eq!(
@@ -288,7 +288,7 @@ async fn consume_claim_runs_on_a_spawned_task() {
         )
         .await
         .expect("claim");
-    let claim: Claim = batch.claims[0].claim(&batch.consumer_name);
+    let claim: Claim = batch.claims[0].claim();
     tokio::spawn(async move { consumer.consume_claim(&claim, deadline()).await })
         .await
         .expect("join")

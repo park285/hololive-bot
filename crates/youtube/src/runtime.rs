@@ -30,7 +30,6 @@ use store::{Postgres, Project, Projector, Store};
 use supervisor::{SampleSource, Settings, Shared, Supervisor};
 
 pub const WORKER_ID: &str = "source_observation";
-const CONSUMER_NAME: &str = "hololive-api-youtube";
 const LEASE_OWNER: &str = "hololive-api";
 const QUEUE_SAMPLE_TIMEOUT: Duration = Duration::from_secs(2);
 const CLAIM_KINDS: [ObservationKind; 9] = [
@@ -149,7 +148,6 @@ impl Handle {
 
 fn claim_options(config: &Config) -> ClaimOptions {
     ClaimOptions {
-        consumer_name: CONSUMER_NAME.to_owned(),
         lease_owner: LEASE_OWNER.to_owned(),
         kinds: CLAIM_KINDS.to_vec(),
         limit: config.claim_batch_size,

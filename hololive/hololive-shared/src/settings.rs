@@ -1,7 +1,6 @@
 mod bot;
 mod cache;
 mod envload;
-mod holodex;
 mod iris;
 mod logging;
 mod notification;
@@ -18,10 +17,6 @@ pub use bot::{BotSettings, BotSettingsError};
 pub use cache::CacheSettings;
 pub use envload::{
     comma_separated, dot_env, required_millis, required_positive_int, required_seconds,
-};
-pub use holodex::{
-    HOLODEX_MAX_RETRY_ATTEMPTS, HolodexConcurrencySettings, HolodexDistributedRateLimitSettings,
-    HolodexSettings, HolodexSettingsError, HolodexTransportSettings, HolodexValidationError,
 };
 pub use iris::IrisSettings;
 pub use notification::{NotificationSettings, NotificationSettingsError, settings_file_path};

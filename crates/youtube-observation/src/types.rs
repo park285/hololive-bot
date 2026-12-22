@@ -90,7 +90,6 @@ impl SupportedContracts {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaimOptions {
-    pub consumer_name: String,
     pub lease_owner: String,
     pub kinds: Vec<ObservationKind>,
     pub limit: usize,
@@ -99,7 +98,6 @@ pub struct ClaimOptions {
 
 impl ClaimOptions {
     pub(super) fn validate(&self) -> Result<(), Invalid> {
-        validate_text("consumer name", &self.consumer_name, 128)?;
         validate_text("lease owner", &self.lease_owner, 128)?;
         validate_kinds(&self.kinds)?;
         if !(1..=MAX_CLAIM_BATCH_SIZE).contains(&self.limit) {
@@ -125,7 +123,6 @@ fn validate_kinds(kinds: &[ObservationKind]) -> Result<(), Invalid> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaimedBatch {
-    pub consumer_name: String,
     pub claims: Vec<ClaimWork>,
 }
 
@@ -145,9 +142,8 @@ pub struct ClaimKey {
 }
 
 impl ClaimWork {
-    pub fn claim(&self, consumer_name: &str) -> Claim {
+    pub fn claim(&self) -> Claim {
         Claim {
-            consumer_name: consumer_name.to_owned(),
             observation_id: self.observation_id,
             lease_token: self.lease_token.clone(),
         }
@@ -163,14 +159,12 @@ impl ClaimWork {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Claim {
-    pub consumer_name: String,
     pub observation_id: i64,
     pub lease_token: String,
 }
 
 impl Claim {
     pub(super) fn validate(&self) -> Result<(), Invalid> {
-        validate_text("consumer name", &self.consumer_name, 128)?;
         if self.observation_id <= 0 {
             return Err(Invalid::ObservationId);
         }

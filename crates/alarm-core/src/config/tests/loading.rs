@@ -114,6 +114,22 @@ const LOAD_FAILURES: &[(Overrides<'_>, &str)] = &[
         "HOLODEX_TIMEOUT_SECONDS must be positive",
     ),
     (&[("HOLODEX_API_KEY", " ")], "HOLODEX_API_KEY is required"),
+    (
+        &[("HOLODEX_MAX_CONNS_PER_HOST", "50")],
+        "HOLODEX_MAX_CONNS_PER_HOST is not supported by the Rust runtime; unset it",
+    ),
+    (
+        &[("HOLODEX_DISTRIBUTED_RATELIMIT_ENABLED", "maybe")],
+        "HOLODEX_DISTRIBUTED_RATELIMIT_ENABLED",
+    ),
+    (
+        &[("HOLODEX_DISTRIBUTED_RATELIMIT_LIMIT", "0")],
+        "HOLODEX_DISTRIBUTED_RATELIMIT_LIMIT must be positive",
+    ),
+    (
+        &[("HOLODEX_DISTRIBUTED_RATELIMIT_WINDOW_MS", "0")],
+        "HOLODEX_DISTRIBUTED_RATELIMIT_WINDOW_MS must be positive",
+    ),
     (&[("CACHE_PORT", "abc")], "CACHE_PORT"),
     (
         &[
@@ -255,8 +271,6 @@ fn unknown_settings_are_ignored() {
         ("CELEBRATION_RUNNER_ENABLED", "true"),
         ("CELEBRATION_RUN_INTERVAL_MS", "hourly"),
         ("HOLODEX_ORG_ALL_PARALLELISM", "x"),
-        ("HOLODEX_MAX_CONNS_PER_HOST", "x"),
-        ("HOLODEX_DISTRIBUTED_RATELIMIT_ENABLED", "maybe"),
         ("SOMETHING_UNRELATED", "1"),
     ])
     .expect("unknown settings are ignored");
@@ -317,6 +331,14 @@ fn holodex_values_reach_the_client_config() {
         ("HOLODEX_IDLE_CONN_TIMEOUT_SECONDS", "0"),
         ("HOLODEX_MAX_CONCURRENT_REQUESTS", "6"),
         ("HOLODEX_REQUEST_DELAY_MS", "0"),
+        ("HOLODEX_DISTRIBUTED_RATELIMIT_ENABLED", "false"),
+        ("HOLODEX_DISTRIBUTED_RATELIMIT_LIMIT", "7"),
+        ("HOLODEX_DISTRIBUTED_RATELIMIT_WINDOW_MS", "1500"),
+        ("HOLODEX_DISTRIBUTED_RATELIMIT_KEY_PREFIX", "limits"),
+        (
+            "HOLODEX_DISTRIBUTED_RATELIMIT_BUCKET_BASE",
+            "holodex:shared",
+        ),
     ])
     .expect("explicit holodex config");
     let want = hololive_holodex::Config {
@@ -327,6 +349,13 @@ fn holodex_values_reach_the_client_config() {
         idle_conn_timeout: Duration::ZERO,
         max_concurrent_requests: 6,
         request_delay: Duration::ZERO,
+        distributed: hololive_holodex::DistributedRateLimit {
+            enabled: false,
+            limit: 7,
+            window: Duration::from_millis(1500),
+            key_prefix: "limits".to_owned(),
+            bucket_base: "holodex:shared".to_owned(),
+        },
         ..hololive_holodex::Config::default()
     };
     assert_eq!(config.holodex.config, want);

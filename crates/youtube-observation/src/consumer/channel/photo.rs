@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
-use hololive_db::postgres::{Json, Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_model::contracts::sourceobservation::{ChannelPhotoV1, Completeness, PhotoVariantV1};
-use hololive_model::contracts::youtube::Thumbnail;
 use hololive_youtube_reconcile::photo::{
     self, Canonical, Decision, Evidence, Head, PhotoKind, Policy, Sample, State, Variant,
 };
@@ -20,8 +19,6 @@ const PERSIST_VARIANT: Statement =
     Statement::asset(include_str!("../../queries/persist_photo_variant.sql"));
 const PERSIST_HEAD: Statement =
     Statement::asset(include_str!("../../queries/persist_photo_head.sql"));
-const PERSIST_PRODUCT: Statement =
-    Statement::asset(include_str!("../../queries/persist_photo_product.sql"));
 const SCAN_HEAD: &str = "scan channel photo head";
 
 fn kind(label: &str) -> Result<PhotoKind, Error> {
@@ -138,7 +135,6 @@ async fn persist(
     for (kind, canonical) in tracked {
         persist_head(querier, &decision.head.channel_id, *kind, canonical).await?;
     }
-    persist_product(querier, decision).await?;
     for item in &decision.conflicts {
         let field = (
             item.field.label(),
@@ -208,34 +204,5 @@ async fn persist_head(
         )
         .await
         .map_err(Error::query("upsert channel photo head"))?;
-    Ok(())
-}
-
-fn thumbnails(decision: &Decision, kind: PhotoKind) -> Option<Json<Vec<Thumbnail>>> {
-    decision.write_product.get(&kind).map(|item| {
-        Json(vec![Thumbnail {
-            url: item.url.clone(),
-            width: i64::from(item.width),
-            height: i64::from(item.height),
-        }])
-    })
-}
-
-async fn persist_product(querier: &impl Querier, decision: &Decision) -> Result<(), Error> {
-    if decision.write_product.is_empty() {
-        return Ok(());
-    }
-    querier
-        .execute(
-            &PERSIST_PRODUCT,
-            &[
-                &decision.sample.channel_id,
-                &thumbnails(decision, PhotoKind::Avatar),
-                &thumbnails(decision, PhotoKind::Banner),
-                &decision.sample.effective_at,
-            ],
-        )
-        .await
-        .map_err(Error::query("upsert channel photo product"))?;
     Ok(())
 }

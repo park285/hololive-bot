@@ -97,7 +97,7 @@ async fn consume_id(consumer: &Consumer, batch: &ClaimedBatch, observation_id: i
         .find(|work| work.observation_id == observation_id)
         .unwrap_or_else(|| panic!("missing claim for observation {observation_id}"));
     consumer
-        .consume_claim(&work.claim(&batch.consumer_name), deadline())
+        .consume_claim(&work.claim(), deadline())
         .await
         .expect("consume live claim");
 }

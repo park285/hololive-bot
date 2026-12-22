@@ -462,7 +462,7 @@ impl<K: Kv + Hashes> Dedup<K> {
         rooms: &[String],
         (subject, start): (Subject<'_>, OffsetDateTime),
         now: OffsetDateTime,
-    ) -> Result<Vec<Result<bool, serde_json::Error>>, DedupError> {
+    ) -> Result<Vec<bool>, DedupError> {
         let marker_keys: Vec<String> = rooms
             .iter()
             .map(|room| subject.event(room).upcoming(start))
@@ -492,18 +492,14 @@ fn logical_change(
     Ok(ScheduleChange::between(&data.start_scheduled, current))
 }
 
-fn suppresses_catchup(
-    key: &str,
-    marker: Option<&str>,
-    now: OffsetDateTime,
-) -> Result<bool, serde_json::Error> {
+fn suppresses_catchup(key: &str, marker: Option<&str>, now: OffsetDateTime) -> bool {
     let Some(marker) = marker else {
-        return Ok(false);
+        return false;
     };
-    Ok(match marker_verdict(marker.as_bytes(), now)? {
-        MarkerVerdict::Suppressed => true,
-        MarkerVerdict::Stale => false,
-        MarkerVerdict::InvalidTime(notified_at) => {
+    match marker_verdict(marker.as_bytes(), now) {
+        Ok(MarkerVerdict::Suppressed) => true,
+        Ok(MarkerVerdict::Stale) => false,
+        Ok(MarkerVerdict::InvalidTime(notified_at)) => {
             tracing::warn!(
                 upcoming_key_token = %pseudonym(key),
                 notified_at = %notified_at,
@@ -511,7 +507,15 @@ fn suppresses_catchup(
             );
             false
         }
-    })
+        Err(error) => {
+            tracing::warn!(
+                upcoming_key_token = %pseudonym(key),
+                %error,
+                "upcoming event marker undecodable, treating as not notified"
+            );
+            false
+        }
+    }
 }
 
 fn unique_trimmed(values: &[String]) -> Vec<String> {

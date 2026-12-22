@@ -96,7 +96,7 @@ impl<S: Store> Supervisor<S> {
     }
 
     async fn consume(&self, work: &ClaimWork) -> Result<(), Fault> {
-        let claim = work.claim(&self.settings.claim.consumer_name);
+        let claim = work.claim();
         let transaction_timeout = self.shared.config.transaction_timeout;
         self.with_budget(Operation::Consume, |deadline| {
             self.store.consume(&claim, transaction_timeout, deadline)

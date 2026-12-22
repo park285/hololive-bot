@@ -271,11 +271,10 @@ impl<K: Kv + Hashes> Shared<K> {
         let mut notifications = Vec::new();
         let mut suppressed = 0;
         for (index, room) in rooms.iter().enumerate() {
-            match markers.as_ref().map(|markers| &markers[index]) {
+            match markers.as_ref().map(|markers| markers[index]) {
                 Err(error) => warn_marker(room, channel, error),
-                Ok(Err(error)) => warn_marker(room, channel, error),
-                Ok(Ok(true)) => suppressed += 1,
-                Ok(Ok(false)) => notifications.push(notification(room, stream, minutes, None)),
+                Ok(true) => suppressed += 1,
+                Ok(false) => notifications.push(notification(room, stream, minutes, None)),
             }
         }
         (notifications, suppressed)

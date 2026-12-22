@@ -56,7 +56,7 @@ async fn publish_and_claim(fixture: &Fixture, envelope: &Envelope) -> Claim {
         .await
         .expect("claim");
     assert_eq!(batch.claims.len(), 1);
-    batch.claims[0].claim(&batch.consumer_name)
+    batch.claims[0].claim()
 }
 
 async fn community_claim(fixture: &Fixture) -> Claim {
@@ -87,11 +87,7 @@ async fn claim_does_not_strand_a_supported_old_generation_after_a_current_bump()
     let generation = Generation(AtomicI64::new(0));
     fixture
         .repository()
-        .finalize(
-            &batch.claims[0].claim(&batch.consumer_name),
-            &generation,
-            deadline(),
-        )
+        .finalize(&batch.claims[0].claim(), &generation, deadline())
         .await
         .expect("finalize old supported generation");
     assert_eq!(generation.0.load(Ordering::SeqCst), 1);
@@ -199,7 +195,7 @@ async fn hold_lease(fixture: &Fixture, claim: &Claim) {
     assert_eq!(held, 1);
 }
 
-async fn claim_intact(fixture: &Fixture, claim: &Claim) -> (String, [i64; 3]) {
+async fn claim_intact(fixture: &Fixture, claim: &Claim) -> (String, [i64; 2]) {
     let queue: String = fixture
         .scalar(
             "SELECT concat_ws('|', status, COALESCE(last_error_code, ''), COALESCE(lease_token, '') = $2)
@@ -210,7 +206,6 @@ async fn claim_intact(fixture: &Fixture, claim: &Claim) -> (String, [i64; 3]) {
     let side_effects = [
         fixture.count("youtube_community_posts").await,
         fixture.count("source_observation_applications").await,
-        fixture.count("source_observation_consumer_offsets").await,
     ];
     (queue, side_effects)
 }
@@ -259,7 +254,7 @@ async fn lease_expiry_at_the_terminal_update_rolls_back_every_side_effect() {
     assert!(matches!(result, Err(Error::ClaimLost)), "{result:?}");
     assert_eq!(
         claim_intact(&fixture, &claim).await,
-        ("PROCESSING||t".to_owned(), [0, 0, 0])
+        ("PROCESSING||t".to_owned(), [0, 0])
     );
 }
 
@@ -327,7 +322,7 @@ async fn unsupported_contract_expiry_at_the_dead_letter_rolls_back_state() {
     assert!(matches!(result, Err(Error::ClaimLost)), "{result:?}");
     assert_eq!(
         claim_intact(&fixture, &claim).await,
-        ("PROCESSING||t".to_owned(), [0, 0, 0])
+        ("PROCESSING||t".to_owned(), [0, 0])
     );
 }
 

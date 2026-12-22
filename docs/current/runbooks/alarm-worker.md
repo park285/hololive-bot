@@ -36,6 +36,7 @@ proactive notification egress의 배타성은 별도 lease가 아니라 PostgreS
 | `BOT_SEE_MORE_FOLD` | worker 렌더에는 쓰지 않음. 공통 설정 로딩이 bool로 검증하므로 잘못된 값이면 worker도 기동 실패; 기본 `true` | no |
 | `ALARM_SHORT_LINK_BASE_URL` | grouped message path의 YouTube short-link origin | no |
 | `CACHE_*` | Valkey connection | yes |
+| `HOLODEX_DISTRIBUTED_RATELIMIT_ENABLED`, `_LIMIT`, `_WINDOW_MS`, `_KEY_PREFIX`, `_BUCKET_BASE` | hololive-api와 함께 쓰는 Holodex 요청 한도; 기본값은 켜짐, 1000ms에 10회. API와 값이 같아야 하며, 형식이 잘못됐거나 켜진 상태에서 한도나 창이 양수가 아니면 기동에 실패합니다. 지원하지 않는 `HOLODEX_MAX_CONNS_PER_HOST`에 값이 있어도 기동에 실패합니다 | no |
 | `POSTGRES_USER=hololive_alarm_worker` | API와 분리된 worker DB identity; 다른 role이면 기동 거부 | yes |
 | `POSTGRES_PASSWORD` | prestart가 `HOLOLIVE_ALARM_WORKER_PASSWORD`에서 만든 worker 전용 비밀번호 | yes |
 
@@ -157,8 +158,9 @@ PG dispatch outbox(`alarm_dispatch_events`·`alarm_dispatch_deliveries`)가 유�
   임계·batch·recovery·retention 주기는 worker profile `alarm_dispatch`가 소유합니다(`quarantine_threshold_ms ≥ lease_ms`).
 - 발송 전 실패(렌더·요청 준비·send unit 불변식 위반)는 `route_failures`(`crates/alarm-core/src/ledger/transition.rs`)로 재시도 시도를 하나 쓰고 상한에서 DLQ로 갑니다.
 - 발송 뒤 실패는 다음 순서로 분류합니다. 명시적 결과 불명은 재시도 없이 격리합니다. pre-handoff client_request_id 충돌은
-  재발급 세대가 남아 있을 때만 다시 발급합니다. 미수락(Iris 429·502·503) 실패와, 저장된 최종 요청과 send-unit
-  `client_request_id`로 같은 요청을 다시 보낼 수 있는 transport 모호 실패만 같은 요청으로 재시도합니다. 그 밖은 격리합니다.
+  재발급 세대가 남아 있을 때만 다시 발급합니다. Iris 429·502·503 응답과 transport 모호 실패만 저장된 최종 요청을 같은
+  send-unit `client_request_id`로 다시 보냅니다. 502·503은 Iris가 요청을 받지 않았다는 증거가 아니며, 같은 ID로 보내므로
+  Iris가 중복을 막습니다([계약](../contracts/alarm.md#iris-richtext-admission)). 그 밖은 격리합니다.
   `mark_sent`(`crates/alarm-core/src/ledger/request.rs`) 실패는 외부 발송 뒤이므로 재시도하지 않습니다.
 
 상태 점검(읽기 전용):
@@ -190,14 +192,30 @@ event payload는 `alarm_dispatch_events`에 한 번 저장되고 방별 상태�
 
 - 오래된 `leased` 행은 외부 발송 전이므로 다시 claim될 수 있습니다. 오래된 `sending` 행은 결과가 모호하므로 격리되며,
   격리 행은 [closeout 절차](alarm-dispatch-quarantine-closeout.md)로 검토하기 전에는 재처리하지 않습니다.
-- 재처리는 [admin dispatch operations](admin-dispatch-operations.md)의 requeue를 사용합니다. 아래 수동 requeue는 admin API를 쓸 수 없을 때만 씁니다.
+- 재처리는 [admin dispatch operations](admin-dispatch-operations.md)의 requeue를 사용합니다. 아래 수동 requeue SQL은 admin API를 쓸 수 없을 때만 씁니다.
   지정한 delivery의 send unit 전체를 `retry`로 등록하고, 멤버 중 하나라도 `dlq`·`quarantined`가 아니거나 `sent_at`·`cancelled_at`이 있으면
-  아무것도 바꾸지 않고 실패합니다. 중복 위험 확인을 명시해야 하고 멤버마다 감사 행을 남깁니다.
+  아무것도 바꾸지 않습니다. 멤버마다 중복 위험을 확인했다는 감사 행을 남깁니다.
+- 수동 requeue는 관리자 API와 달리 조회한 뒤 상태가 바뀌었는지 비교하지 않습니다. 실행 직전에 같은 send unit의 상태와
+  `alarm_dispatch_admin_actions` 감사 행을 다시 읽고 한 번만 실행합니다. 결과를 확인하지 못하면 다시 실행하지 말고 상태와 감사
+  행부터 조회합니다. 두 표에 쓸 수 있는 `hololive_runtime`을 사용합니다. `hololive_alarm_worker` 로그인은 감사 테이블에 쓸 권한이
+  없으므로 사용하지 않습니다.
+- 중앙 호스트에는 `psql`이 없으므로 `holo-postgres` 컨테이너의 `psql`에 SQL을 표준 입력으로 넘깁니다. 이 형태는 중복 위험을 다시
+  묻지 않고 감사 행에 확인한 것으로 기록합니다. 같은 알림이 한 번 더 갈 수 있음을 먼저 확인하고 승인받은 뒤, 중앙 호스트의 배포 트리에서
+  실행합니다.
 
 ```bash
-DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-requeue.sh \
-  <delivery-id> <operator-id> "<reason>" force_duplicate_risk_ack=true
+cd /opt/hololive-bot/compose/current
+sudo podman exec -i holo-postgres psql -U hololive_runtime -d hololive -XAtq -v ON_ERROR_STOP=1 \
+  -v id='<delivery-id>' -v operator_id='<operator-id>' -v reason='<reason>' \
+  < scripts/runtime/sql/alarm-dispatch/requeue.sql
 ```
+
+  출력은 `retry`로 등록한 delivery 수입니다. `0`이면 delivery가 없거나 send unit이 위 조건을 만족하지 않아 거부된 것이며, 바뀐 행과
+  감사 행이 없습니다. 이때도 종료 코드는 0이므로 출력값으로 판단합니다.
+
+  `scripts/runtime/alarm-dispatch-outbox-requeue.sh`는 같은 SQL을 쓰지만 로컬 `psql`과 `DATABASE_URL` 접속이 필요합니다. 운영
+  PostgreSQL의 [접속 규칙](../../../deploy/postgres/pg_hba.conf)은 `hololive_runtime`의 TCP 접속을 중앙 호스트와 그 컨테이너 대역에서만
+  받으므로 다른 호스트에서도 운영 DB에 쓸 수 없습니다. 이 스크립트는 로컬 `psql`로 접속할 수 있는 개발·검증용 DB에서만 씁니다.
 
 - retention은 `ALARM_DISPATCH_RETENTION_ENABLED=true`일 때 maintenance runner가 chunk·조회 시한·advisory lock으로
   수행합니다. 비상 수동 정리도 worker의 삭제 쿼리를 그대로 실행하므로 handoff 확인이 남은 `sent` 행은 건너뜁니다.
@@ -208,6 +226,9 @@ DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-retention.sh sent 90 10
 DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-retention.sh dlq 180 500
 DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-retention.sh quarantined 180 500
 ```
+
+  이 스크립트도 로컬 `psql`과 `DATABASE_URL` 접속이 필요하므로 `psql`이 없는 중앙 호스트에서는 실행할 수 없습니다. 운영 DB의
+  정리는 maintenance runner에 맡기고, 이 스크립트는 로컬 `psql`로 접속할 수 있는 개발·검증용 DB에서만 씁니다.
 
 - 자동으로 `sending` 행을 재시도하지 않고, 중복 위험 확인 없이 `quarantined` 행을 재처리하지 않습니다.
 

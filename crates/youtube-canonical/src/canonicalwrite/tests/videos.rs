@@ -4,8 +4,7 @@ use hololive_db::postgres::Statement;
 use hololive_model::contracts::youtube::OutboxKind;
 
 use super::{
-    COUNT_VIDEOS, Fixture, Seed, SourcePostRow, TrackingRow, at, new_short, new_video, tracked,
-    video, watermark,
+    COUNT_VIDEOS, Fixture, Seed, TrackingRow, at, new_short, new_video, tracked, video, watermark,
 };
 use crate::canonicalwrite::{PayloadProblem, Subject, VideoBatch, WriteError};
 use crate::model::{Notification, Payload, Video, WatermarkType};
@@ -295,31 +294,6 @@ async fn shorts_are_stored_under_their_canonical_content_id() {
         fixture.watermark(WatermarkType::Short).await,
         (true, "short:short-1".to_owned())
     );
-}
-
-#[tokio::test]
-async fn short_videos_without_tracking_still_record_their_source_post() {
-    let fixture = Fixture::new().await;
-    let published = at("2026-04-10T01:11:12Z");
-    let short = video("short-1", true, Some(published));
-    fixture
-        .videos(batch(vec![short], Vec::new()))
-        .await
-        .expect("persist");
-    let rows = fixture.source_posts().await;
-    assert_eq!(rows.len(), 1);
-    let SourcePostRow {
-        kind,
-        post_id,
-        channel_id,
-        actual_published_at,
-        ..
-    } = &rows[0];
-    assert_eq!(
-        (kind.as_str(), post_id.as_str(), channel_id.as_str()),
-        ("NEW_SHORT", "short:short-1", super::CHANNEL)
-    );
-    assert_eq!(*actual_published_at, Some(published));
 }
 
 #[tokio::test]

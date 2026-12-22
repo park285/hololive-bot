@@ -46,10 +46,6 @@ const ALARM_STATES: Statement = Statement::asset(
     "SELECT kind, post_id, content_id, channel_id, actual_published_at, detected_at, alarm_sent_at, delivery_status
      FROM youtube_community_shorts_alarm_states ORDER BY kind, post_id",
 );
-const SOURCE_POSTS: Statement = Statement::asset(
-    "SELECT kind, post_id, channel_id, actual_published_at, detected_at
-     FROM youtube_community_shorts_source_posts ORDER BY kind, post_id",
-);
 const WATERMARK: Statement = Statement::asset(
     "SELECT initialized, last_content_id FROM youtube_content_watermarks
      WHERE channel_id = $1 AND watermark_type = $2",
@@ -93,15 +89,6 @@ struct AlarmStateRow {
     detected_at: SystemTime,
     alarm_sent_at: Option<SystemTime>,
     delivery_status: String,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct SourcePostRow {
-    kind: String,
-    post_id: String,
-    channel_id: String,
-    actual_published_at: Option<SystemTime>,
-    detected_at: SystemTime,
 }
 
 struct Seed<'a> {
@@ -250,19 +237,6 @@ impl Fixture {
                 detected_at: row.get(5),
                 alarm_sent_at: row.get(6),
                 delivery_status: row.get(7),
-            })
-            .collect()
-    }
-
-    async fn source_posts(&self) -> Vec<SourcePostRow> {
-        let rows = self.rows(&SOURCE_POSTS, &[]).await;
-        rows.iter()
-            .map(|row| SourcePostRow {
-                kind: row.get(0),
-                post_id: row.get(1),
-                channel_id: row.get(2),
-                actual_published_at: row.get(3),
-                detected_at: row.get(4),
             })
             .collect()
     }

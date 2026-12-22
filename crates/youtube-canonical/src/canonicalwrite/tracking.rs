@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use hololive_db::postgres::{Querier, Statement, Template};
+use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::youtube::OutboxKind;
 use hololive_model::youtube::contentid::logical_id;
 use hololive_model::youtube::timestamp::canonical;
@@ -9,24 +9,11 @@ use hololive_model::youtube::tracking::{LATENCY_EXCEEDED_MILLIS, timing};
 
 use super::error::{RecordProblem, WriteError};
 use crate::model::Tracking;
-use crate::rows::{PLACEHOLDER, Rows};
 
 const UPSERT_TRACKING: Statement =
     Statement::asset(include_str!("queries/upsert_tracking_batch.sql"));
 const UPSERT_ALARM_STATES: Statement =
     Statement::asset(include_str!("queries/upsert_alarm_state_batch.sql"));
-const UPSERT_SOURCE_POSTS: Template =
-    Template::asset(include_str!("queries/upsert_source_posts.sql"));
-const SOURCE_POST_COLUMNS: usize = 7;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct SourcePost {
-    pub kind: OutboxKind,
-    pub post_id: String,
-    pub channel_id: String,
-    pub actual_published_at: Option<SystemTime>,
-    pub detected_at: SystemTime,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct AlarmState {
@@ -288,57 +275,5 @@ pub(super) async fn upsert_alarm_states(
         )
         .await
         .map_err(WriteError::query("upsert alarm state batch"))?;
-    Ok(())
-}
-
-fn source_post_row(record: &SourcePost) -> Result<SourcePost, RecordProblem> {
-    Ok(SourcePost {
-        kind: record.kind,
-        post_id: source_identity(record.kind, &record.post_id)?,
-        channel_id: channel(&record.channel_id)?,
-        actual_published_at: record.actual_published_at,
-        detected_at: record.detected_at,
-    })
-}
-
-pub(super) async fn upsert_source_posts(
-    querier: &impl Querier,
-    records: &[SourcePost],
-) -> Result<(), WriteError> {
-    if records.is_empty() {
-        return Ok(());
-    }
-    let rows = records
-        .iter()
-        .enumerate()
-        .map(|(index, record)| {
-            source_post_row(record).map_err(|problem| WriteError::Record {
-                action: "upsert source posts batch",
-                index,
-                problem,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let now = canonical(SystemTime::now());
-    let kinds: Vec<&str> = rows.iter().map(|row| row.kind.label()).collect();
-    let mut params: Vec<&(dyn hololive_db::postgres::ToSql + Sync)> =
-        Vec::with_capacity(rows.len() * SOURCE_POST_COLUMNS);
-    for (row, kind) in rows.iter().zip(&kinds) {
-        params.extend_from_slice(&[
-            kind,
-            &row.post_id,
-            &row.channel_id,
-            &row.actual_published_at,
-            &row.detected_at,
-            &now,
-            &now,
-        ]);
-    }
-    let statement =
-        UPSERT_SOURCE_POSTS.fill(PLACEHOLDER, &Rows::new(rows.len(), SOURCE_POST_COLUMNS));
-    querier
-        .execute(&statement, &params)
-        .await
-        .map_err(WriteError::query("upsert source posts batch"))?;
     Ok(())
 }

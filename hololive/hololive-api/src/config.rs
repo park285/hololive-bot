@@ -5,8 +5,8 @@ use hololive_api_shared::acl;
 use hololive_api_shared::alarmhttp::InternalH3Options;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::{
-    BotSettings, CacheSettings, HolodexSettings, IrisSettings, LoggingSettings,
-    OfficialScheduleSettings, PostgresSettings, ServerSettings,
+    BotSettings, CacheSettings, IrisSettings, LoggingSettings, OfficialScheduleSettings,
+    PostgresSettings, ServerSettings,
 };
 use hololive_youtube::runtime::config::Config as YouTubePlaneConfig;
 
@@ -52,7 +52,8 @@ pub struct BotPlaneConfig {
     pub kakao_bot_token: Secret,
     pub kakao_bot_image_base_url: String,
     pub kakao: acl::Settings,
-    pub holodex: HolodexSettings,
+    pub holodex: hololive_holodex::Settings,
+    pub holodex_org_parallelism: i64,
     pub official_schedule: OfficialScheduleSettings,
     pub valkey: CacheSettings,
     pub postgres: PostgresSettings,

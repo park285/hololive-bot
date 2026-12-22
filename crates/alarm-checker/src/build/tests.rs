@@ -78,7 +78,7 @@ fn a_live_stream_counts_as_recently_observed_only_within_six_minutes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn live_catchup_skips_rooms_with_a_recent_or_undecodable_upcoming_marker() {
+async fn live_catchup_skips_only_recent_markers_until_markers_can_be_read() {
     let database = Database::new().await;
     let kv = Arc::new(TestKv::default());
     let state = shared(&database.pool, Arc::clone(&kv));
@@ -120,5 +120,7 @@ async fn live_catchup_skips_rooms_with_a_recent_or_undecodable_upcoming_marker()
         .into_iter()
         .map(|notification| notification.room_id)
         .collect();
-    assert_eq!(notified, ["corrupt-time", "stale", "absent"]);
+    assert_eq!(notified, ["undecodable", "corrupt-time", "stale", "absent"]);
+    kv.fail(true);
+    assert_eq!(state.build(&work, &context).await.expect("build"), []);
 }

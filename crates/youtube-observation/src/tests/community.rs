@@ -5,7 +5,7 @@ use super::support::{
 };
 
 #[tokio::test]
-async fn community_claim_finalizes_canonical_posts_applications_and_offset() {
+async fn community_claim_finalizes_canonical_posts_and_applications() {
     let fixture = Fixture::new().await;
     let proof = community_lease(&fixture).await;
     let id = fixture
@@ -21,7 +21,7 @@ async fn community_claim_finalizes_canonical_posts_applications_and_offset() {
         .await
         .expect("claim");
     consumer
-        .consume_claim(&batch.claims[0].claim(&batch.consumer_name), deadline())
+        .consume_claim(&batch.claims[0].claim(), deadline())
         .await
         .expect("consume");
     let status: String = fixture
@@ -41,12 +41,4 @@ async fn community_claim_finalizes_canonical_posts_applications_and_offset() {
             format!("community_window:{CHANNEL}:CANONICALIZED"),
         ]
     );
-    let offset: i64 = fixture
-        .scalar(
-            "SELECT last_processed_id FROM source_observation_consumer_offsets
-             WHERE consumer_name = 'youtube-community-processor' AND observation_kind = 'community_page'",
-            &[],
-        )
-        .await;
-    assert_eq!(offset, id);
 }

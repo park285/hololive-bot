@@ -75,7 +75,7 @@ async fn payload_dictionary_keeps_independent_observation_slots() {
     let reconcile = SamePayload(first);
     for work in &batch.claims {
         repository
-            .finalize(&work.claim(&batch.consumer_name), &reconcile, deadline())
+            .finalize(&work.claim(), &reconcile, deadline())
             .await
             .expect("finalize");
     }
@@ -109,11 +109,7 @@ async fn payload_digest_collision_and_corruption_fail_closed() {
         .expect("claim");
     assert_eq!(batch.claims.len(), 1);
     let error = repository
-        .finalize(
-            &batch.claims[0].claim(&batch.consumer_name),
-            &Unreachable,
-            deadline(),
-        )
+        .finalize(&batch.claims[0].claim(), &Unreachable, deadline())
         .await
         .expect_err("corrupt payload");
     assert!(matches!(error, Error::PayloadCorrupt), "{error}");

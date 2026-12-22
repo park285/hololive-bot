@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use super::Env;
 use crate::settings::{
-    BotSettings, DEFAULT_MAX_RESPONSE_BODY_BYTES, HolodexSettings, NotificationSettings,
-    OfficialScheduleSettings, settings_file_path,
+    BotSettings, DEFAULT_MAX_RESPONSE_BODY_BYTES, NotificationSettings, OfficialScheduleSettings,
+    settings_file_path,
 };
 
 #[test]
@@ -33,65 +33,6 @@ fn bot_settings_overrides() {
     assert_eq!(loaded.calendar_entry_cache_ttl, Duration::from_secs(3600));
     assert!(!loaded.see_more_fold);
     assert!(loaded.markdown_replies);
-}
-
-#[test]
-fn holodex_settings_defaults_and_overrides() {
-    let empty = Env::default();
-    let defaults = HolodexSettings::from_env(&empty).expect("default holodex settings");
-    assert_eq!(defaults.timeout, Duration::from_secs(25));
-    assert_eq!(defaults.concurrency.org_all_parallelism, 2);
-    defaults.validate().expect("default holodex validates");
-
-    let env = Env::from_pairs([
-        ("HOLODEX_API_KEY", " primary-key "),
-        ("HOLODEX_TIMEOUT_SECONDS", "45"),
-        ("HOLODEX_MAX_RETRY_ATTEMPTS", "9"),
-        ("HOLODEX_MAX_CONCURRENT_REQUESTS", "4"),
-    ]);
-    let loaded = HolodexSettings::from_env(&env).expect("overridden holodex");
-    assert_eq!(loaded.api_key.expose(), "primary-key");
-    assert_eq!(loaded.timeout, Duration::from_secs(45));
-    loaded.validate().expect("overridden holodex validates");
-}
-
-#[test]
-fn holodex_settings_reject_the_retired_connection_cap() {
-    let env = Env::from_pairs([("HOLODEX_MAX_CONNS_PER_HOST", "50")]);
-    let error = HolodexSettings::from_env(&env).expect_err("retired key");
-    assert!(
-        error
-            .to_string()
-            .contains("HOLODEX_MAX_CONNS_PER_HOST is not supported by the Rust runtime; unset it"),
-        "{error}"
-    );
-}
-
-#[test]
-fn holodex_settings_rejects_invalid_values() {
-    let bad_timeout = HolodexSettings {
-        timeout: Duration::ZERO,
-        ..HolodexSettings::default()
-    };
-    assert!(
-        bad_timeout
-            .validate()
-            .expect_err("zero timeout")
-            .to_string()
-            .contains("HOLODEX_TIMEOUT_SECONDS must be positive")
-    );
-
-    let bad_retries = HolodexSettings {
-        max_retry_attempts: 10,
-        ..HolodexSettings::default()
-    };
-    assert!(
-        bad_retries
-            .validate()
-            .expect_err("excess retries")
-            .to_string()
-            .contains("MaxRetryAttempts")
-    );
 }
 
 #[test]

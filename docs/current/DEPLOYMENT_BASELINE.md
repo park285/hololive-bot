@@ -26,7 +26,7 @@ unit의 `HealthOnFailure=stop`과 `Restart=always`가 자동 복구를 맡습니
 | 역할 | 호스트 | 내용 |
 |---|---|---|
 | 서울 중앙 런타임 (primary) | `<tailnet-central>` (`aarch64`) | 서울의 별도 A1 2 OCPU·12GB·50GB VM. rootful Podman Quadlet의 `hololive-api`, `hololive-alarm-worker`, `holo-postgres`, `valkey-cache`, shortlink ingress(`admin-dashboard-ingress`), collector fleet member `hololive-collector-c.service` (`c` on 30025)와 격리 issuer `hololive-youtube-po-c.service`. 권위 PostgreSQL이 여기 있습니다. |
-| 서울 AP·관리 웹 | `<tailnet-seoul-ap>` (`aarch64`) | Podman Quadlet의 `hololive-collector-b.service`와 격리 issuer `hololive-youtube-po-b.service`, Iris Android 게스트(Waydroid 16; Docker의 Redroid 13은 롤백 상태로만 정지 보존), host service `iris-console.service`의 통합 관리자 웹. PostgreSQL standby나 자동 failover 대상으로 사용하지 않습니다. |
+| 서울 AP·관리 웹 | `<tailnet-seoul-ap>` (`aarch64`) | Podman Quadlet의 `hololive-collector-b.service`와 격리 issuer `hololive-youtube-po-b.service`, Iris Android 게스트(Waydroid 16), host service `iris-console.service`의 통합 관리자 웹. PostgreSQL standby나 자동 failover 대상으로 사용하지 않습니다. |
 | Osaka AP `a` | `<tailnet-osaka-a>` (`x86_64`) | host-native `hololive-collector@collector-a.service`와 격리 issuer `hololive-youtube-po.service`. |
 | kapu AP `d` | `<tailnet-kapu>` (`x86_64`) | rootful Podman Quadlet `hololive-collector-d.service`와 격리 issuer `hololive-youtube-po-d.service`. osaka2는 2026-11-04부터 공개 진입점만 맡습니다. |
 | 빌드/제어 | `<build-control-host>` (`x86_64`) | 모든 컴파일·이미지 빌드·테스트. 런타임 호스트는 검증된 배포 파일과 이미지만 받습니다. |
@@ -123,7 +123,7 @@ timer·service·apply drop-in과 Osaka의 `iris_seoul_standby` physical slot을 
 
 | Boundary | Used by | Contract doc |
 |---|---|---|
-| Iris (Waydroid 16; Redroid 13 롤백 상태 보존) KakaoTalk automation | `hololive-api`, `alarm-worker` | `contracts/iris-boundary.md` |
+| Iris (Waydroid 16) KakaoTalk automation | `hololive-api`, `alarm-worker` | `contracts/iris-boundary.md` |
 | PostgreSQL | Most runtime services | schema/migration files under `hololive/hololive-api/scripts/migrations` |
 | Valkey | cache, rate limit, alarm dispatch and YouTube delivery outbox wakeup, member epoch Pub/Sub, job locks (no settings/ACL Pub/Sub) | `contracts/valkey_ephemeral_contract.md`, `QUEUE_AND_PUBSUB_CONTRACTS.md` |
 

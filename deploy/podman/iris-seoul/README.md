@@ -1,7 +1,7 @@
 # iris-seoul Podman collector b
 
 2026-11-06 `collector-b`와 PO issuer b를 iris-seoul(Ubuntu 26.04 arm64)의 Docker Compose `oracle` profile에서
-rootful Podman Quadlet으로 옮겼다. 같은 호스트의 Redroid만 Docker에 남는다. 배포·롤백·완료 검사는 중앙 collector c와
+rootful Podman Quadlet으로 옮겼다. 배포·롤백·완료 검사는 중앙 collector c와
 같은 `scripts/deploy/po-central-cutover.sh`의 slot `b`가 소유한다.
 
 ## 설치

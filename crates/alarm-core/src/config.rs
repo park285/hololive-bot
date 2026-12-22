@@ -1,4 +1,3 @@
-mod holodex;
 mod profile;
 mod runners;
 mod scheduler;
@@ -24,7 +23,6 @@ use iris_client::TransportKind;
 
 use crate::ledger::PUBLISH_CHUNK;
 
-pub use holodex::Holodex;
 pub use profile::{
     AlarmDispatchPolicy, AlarmDispatchSettings, AlarmWorkerProfile, IDENTITY,
     WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY, YouTubeDeliverySettings,
@@ -63,7 +61,7 @@ pub struct RuntimeConfig {
     pub cache: CacheSettings,
     pub iris: IrisSettings,
     pub kakao_bot_token: Secret,
-    pub holodex: Holodex,
+    pub holodex: hololive_holodex::Settings,
     pub ownership: Ownership,
     pub profile: AlarmWorkerProfile,
     pub scheduler: Scheduler,
@@ -221,7 +219,7 @@ struct Sections {
     postgres: PostgresSettings,
     cache: CacheSettings,
     iris: IrisSettings,
-    holodex: Holodex,
+    holodex: hololive_holodex::Settings,
 }
 
 impl Sections {
@@ -232,7 +230,7 @@ impl Sections {
             loaded(PostgresSettings::from_env(env)),
             CacheSettings::from_env(env),
             loaded(IrisSettings::from_env(env)),
-            Holodex::from_env(env),
+            hololive_holodex::Settings::from_env(env),
         );
         match parts {
             (Ok(server), Ok(logging), Ok(postgres), Ok(cache), Ok(iris), Ok(holodex)) => Ok(Self {
