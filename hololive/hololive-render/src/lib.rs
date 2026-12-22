@@ -6,7 +6,7 @@ pub mod golden;
 pub mod help;
 mod photo;
 
-pub use photo::{Photo, PhotoError, Premultiplied16};
+pub use photo::{Photo, PhotoError};
 
 pub const OUTPUT_WIDTH: usize = 2880;
 pub const OUTPUT_HEIGHT: usize = 3840;

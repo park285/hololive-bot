@@ -19,7 +19,7 @@
 
 - SQL의 `FOR UPDATE OF u SKIP LOCKED` 단위 잠금과 `READ COMMITTED` 문장 실행이 한 단위 멤버들의 `eligible` 판정과 `UPDATE`를 원자적으로 커밋한다고 가정한다.
 - PostgreSQL 락 획득 순서, 시계 샘플링, 만료 회수 및 `sending` 정산 인터리빙은 TLA+(`verification/tla/AlarmDispatchClaim/`의 `AlarmDispatchClaimUnitAtomicity.cfg`)와 PostgreSQL 19 `proptest` 통합 시험이 검증한다.
-- `ledger/claim.rs`의 `claimed`가 해석하는 결과 중 행 식별자와 `leased` 상태, 재시도 시각을 다룬다. 버전은 과거 행별 조건의 반례용 입력이며 PostgreSQL이 UPDATE 후 부여하는 실제 새 행 버전은 모델에 없다. 소유자·만료 시각은 TLA+가 다룬다. 목록 순서는 원자성 비교용이며 최종 SELECT의 정렬 순서가 아니다.
+- 행 식별자와 `leased` 상태는 `ledger/claim.rs`의 `claimed`가 해석하는 결과에 대응한다. 재시도 시각은 `claim_due.sql`이 판정하고 반환하는 `next_attempt_at` 열에 대응하며 `claimed`는 이 열을 해석하지 않는다. 버전은 과거 행별 조건의 반례용 입력이며 PostgreSQL이 UPDATE 후 부여하는 실제 새 행 버전은 모델에 없다. 소유자·만료 시각은 TLA+가 다룬다. 목록 순서는 원자성 비교용이며 최종 SELECT의 정렬 순서가 아니다.
 
 ## 반증 실험
 

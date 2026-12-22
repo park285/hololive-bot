@@ -1,3 +1,4 @@
+use hololive_shared::failure;
 use hololive_store::member::{Member, normalize};
 
 use std::collections::HashMap;
@@ -96,8 +97,14 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
                 return Ok(());
             }
         };
-        let Ok(collabs) = self.collabs.display_names(&collab_videos(&raw)).await else {
-            tracing::error!("schedule collab lookup failed");
+        let Ok(collabs) = self
+            .collabs
+            .display_names(&collab_videos(&raw))
+            .await
+            .inspect_err(|error| {
+                tracing::error!(error = %failure::render(error), "schedule collab lookup failed");
+            })
+        else {
             ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
             return Ok(());
         };
@@ -182,8 +189,9 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
                 host_channel_id: stream.channel_id.clone(),
             })
             .collect();
-        let Ok(collabs) = self.collabs.display_names(&videos).await else {
-            tracing::error!("group schedule collab lookup failed");
+        let Ok(collabs) = self.collabs.display_names(&videos).await.inspect_err(|error| {
+            tracing::error!(error = %failure::render(error), "group schedule collab lookup failed");
+        }) else {
             ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
             return Ok(());
         };

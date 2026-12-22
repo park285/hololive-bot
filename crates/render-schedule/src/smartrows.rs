@@ -3,8 +3,8 @@ use hololive_render::draw::text::{Fonts, Txt};
 
 use super::Status;
 use super::layout::{
-    K_FLOOR, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, compact_scale, day_limits,
-    k_step, layout_title, settle_floor, time_label,
+    Attempt, RowStyle, SOFT_MIN, SlotBox, Spec, TimeKind, compact_scale, day_limits, fit_scale,
+    layout_title, time_label,
 };
 use super::prepare::{Day, Slot};
 
@@ -16,29 +16,11 @@ pub struct Cell {
     pub content: f64,
 }
 
-#[derive(Clone, Copy)]
-pub struct Spec<'s> {
-    pub st: &'s RowStyle,
-    pub inner_w: f64,
-    pub avail: f64,
-    pub gap: f64,
-    pub min_row: f64,
-    pub pad: f64,
-}
-
 pub struct Fit {
     pub cells: Vec<Cell>,
     pub k: f64,
     pub time_w: f64,
     pub title_x: f64,
-}
-
-struct Build {
-    cells: Vec<Cell>,
-    lines: usize,
-    ok: bool,
-    time_w: f64,
-    title_x: f64,
 }
 
 fn slot_cap(f: &Fonts<'_>, st: &RowStyle, s: &Slot, k: f64) -> (TimeKind, f64) {
@@ -110,7 +92,7 @@ fn measure_cell(f: &Fonts<'_>, spec: &Spec<'_>, d: &Day, state: State) -> (Cell,
     (cell, lines, ok)
 }
 
-fn build(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, mode: (f64, bool)) -> Build {
+fn build(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, mode: (f64, bool)) -> Attempt<Fit> {
     let (k, tight) = mode;
     let (bpw, time_w) = col_widths(f, days, spec.st, k);
     let title_x = time_w + spec.st.gutter * k;
@@ -130,56 +112,20 @@ fn build(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, mode: (f64, bool)) -> Bui
         ok = ok && cell_ok;
         cells.push(cell);
     }
-    Build {
-        cells,
+    Attempt {
+        value: Fit {
+            cells,
+            k,
+            time_w,
+            title_x,
+        },
         lines,
-        ok: ok && total <= spec.avail,
-        time_w,
-        title_x,
+        fits: ok && total <= spec.avail,
     }
 }
 
-fn fit_scale(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, k_max: f64) -> Fit {
-    let mut base: Option<usize> = None;
-    let mut k = k_max;
-    loop {
-        let l = build(f, days, spec, (k, false));
-        let mut ok = l.ok;
-        if k > 1.0 {
-            let base = *base.get_or_insert_with(|| build(f, days, spec, (1.0, false)).lines);
-            ok = ok && l.lines <= base;
-        }
-        if ok {
-            return Fit {
-                cells: l.cells,
-                k,
-                time_w: l.time_w,
-                title_x: l.title_x,
-            };
-        }
-        if k <= K_MIN {
-            break;
-        }
-        k -= k_step(k);
-    }
-    let mut k = TIGHT_START;
-    loop {
-        let l = build(f, days, spec, (k, true));
-        if l.ok || k <= K_FLOOR {
-            settle_floor(l.ok);
-            return Fit {
-                cells: l.cells,
-                k,
-                time_w: l.time_w,
-                title_x: l.title_x,
-            };
-        }
-        k -= 0.02;
-    }
-}
-
-pub fn fit_rows(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, k_max: f64) -> Fit {
-    let mut fit = fit_scale(f, days, spec, k_max);
+pub fn fit_rows(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>) -> Fit {
+    let (mut fit, _) = fit_scale(|k, tight| build(f, days, spec, (k, tight)));
     let mut total = spec.gap * (float(fit.cells.len()) - 1.0);
     for c in &fit.cells {
         total += c.h;

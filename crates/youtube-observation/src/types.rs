@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use hololive_model::contracts::sourceobservation::{
     LIVE_CHECK_CONTRACT_GENERATION, LIVE_SNAPSHOT_METADATA_CONTRACT_GENERATION,
@@ -186,25 +186,6 @@ pub struct Reconciled {
     pub applications: Vec<Application>,
     pub live_runtime_video_ids: Vec<String>,
     pub notifications_queued: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Finalized {
-    pub reconciled: Reconciled,
-    pub unsupported: bool,
-    pub effective_at: SystemTime,
-    pub source_event_fallback: bool,
-}
-
-impl Default for Finalized {
-    fn default() -> Self {
-        Self {
-            reconciled: Reconciled::default(),
-            unsupported: false,
-            effective_at: UNIX_EPOCH,
-            source_event_fallback: false,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

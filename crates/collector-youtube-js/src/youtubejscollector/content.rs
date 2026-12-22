@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use hololive_collector_core::collecterr::CollectError;
 use hololive_collector_core::collection::{
-    CollectResult, JobKind, JobRunner, RunInput, RunOutput, clamp_latency,
+    CollectResult, CursorReader, JobKind, JobRunner, RunInput, RunOutput, clamp_latency,
     partial_failure_class_allowed,
 };
 use hololive_model::contracts::sourceobservation::{
@@ -11,13 +11,11 @@ use hololive_model::contracts::sourceobservation::{
 };
 use tokio::time::{Instant, timeout_at};
 
-use super::client::{ContentClient, CursorReader};
+use super::client::ContentClient;
 use super::livecheck::{request_failed, same_subject};
 use super::publication::{self, CONTENT_PUBLICATION_MAX_CALLS, Candidate, Entry, Plan, Stored};
 use super::validation::content_identity;
-use super::{
-    MAX_RESULTS_PER_PAGE, Quality, configuration, emit, mapper, page_limits, pagination_of,
-};
+use super::{MAX_RESULTS_PER_PAGE, Quality, configuration, emit, mapper, max_pages, pagination_of};
 use crate::{ContentKind, ContentRequest, ContentResult, VideoLiveCheckRequest};
 
 pub struct ContentRunner<C, R> {
@@ -162,13 +160,11 @@ impl<C: ContentClient, R: CursorReader> ContentRunner<C, R> {
                 "video list collector requires publication contract generation 2",
             ));
         }
-        let (max_pages, max_success_response_bytes) = page_limits(input);
         let request = ContentRequest {
             channel_id: input.subject().to_owned(),
             kind: tab,
             max_results: MAX_RESULTS_PER_PAGE,
-            max_pages,
-            max_success_response_bytes,
+            max_pages: max_pages(input),
         };
         let result = self.client.fetch_content(&request).await?;
         content_identity(input.subject(), &result.items)?;
@@ -239,7 +235,6 @@ impl<C: ContentClient, R: CursorReader> ContentRunner<C, R> {
     ) -> Result<Entry, CollectError> {
         let request = VideoLiveCheckRequest {
             video_id: video_id.to_owned(),
-            max_success_response_bytes: page_limits(input).1,
         };
         let call = self.client.fetch_video_live_check(&request);
         let fetched = match budget {

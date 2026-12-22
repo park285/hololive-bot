@@ -1,11 +1,10 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use std::future::Future;
 use std::pin::Pin;
 
-use hololive_admin::runtime::CardDataChange;
 use hololive_shared::failure::{Failure, render};
 use hololive_shared::lifecycle::{Reporter, ShutdownReport};
 use hololive_youtube::runtime::{self as youtube_runtime, config::PoolBounds};
@@ -24,52 +23,7 @@ use super::infra::youtube_postgres_settings;
 use super::planes::{spawn_youtube, stop_planes};
 use super::workers::build_registry;
 
-type ProfileDirtyRecord = (i32, Vec<String>);
-
-#[derive(Default)]
-struct CardChangeRecording {
-    prerenders: usize,
-    profile_dirty: Vec<ProfileDirtyRecord>,
-    schedule_channels: Vec<String>,
-}
-
-fn dispatch_recording(rec: &Mutex<CardChangeRecording>, change: &CardDataChange) {
-    let mut state = rec.lock().unwrap_or_else(PoisonError::into_inner);
-    if change.all {
-        state.prerenders += 1;
-    } else if change.profile_member_id > 0 || !change.profile_channel_ids.is_empty() {
-        state
-            .profile_dirty
-            .push((change.profile_member_id, change.profile_channel_ids.clone()));
-    } else if !change.schedule_channel_id.is_empty() {
-        state
-            .schedule_channels
-            .push(change.schedule_channel_id.clone());
-    } else {
-        state.prerenders += 1;
-    }
-}
-
-#[test]
-fn card_data_change_routing_matches_all_branches() {
-    let recorded = Mutex::new(CardChangeRecording::default());
-    dispatch_recording(&recorded, &CardDataChange::all());
-    dispatch_recording(&recorded, &CardDataChange::profile_member(7));
-    dispatch_recording(
-        &recorded,
-        &CardDataChange::profile_channels(vec!["UC1".to_owned()]),
-    );
-    dispatch_recording(&recorded, &CardDataChange::schedule("UC2".to_owned()));
-    dispatch_recording(&recorded, &CardDataChange::default());
-
-    let state = recorded.into_inner().expect("lock");
-    assert_eq!(state.prerenders, 2);
-    assert_eq!(
-        state.profile_dirty,
-        vec![(7, vec![]), (0, vec!["UC1".to_owned()])]
-    );
-    assert_eq!(state.schedule_channels, vec!["UC2".to_owned()]);
-}
+mod shared_directory;
 
 async fn stop_with_youtube(
     run: impl FnOnce(youtube_runtime::Stop) -> BoxedYouTube + Send + 'static,
@@ -263,7 +217,7 @@ fn dummy_runtime_config() -> RuntimeConfig {
         ("IRIS_H3_CA_CERT_FILE", "/tmp/iris-ca.pem"),
         ("IRIS_BOT_TOKEN", "bot-token"),
         ("IRIS_WEBHOOK_TOKEN", "webhook-token"),
-        ("KAKAO_ROOMS", "room-1"),
+        ("KAKAO_ROOMS", "1001"),
         ("HOLODEX_API_KEY", "holodex-key"),
         ("ALARM_INTERNAL_URL", "https://127.0.0.1:30007"),
         ("HOLOLIVE_INTERNAL_H3_CA_CERT_FILE", "/tmp/internal-ca.pem"),

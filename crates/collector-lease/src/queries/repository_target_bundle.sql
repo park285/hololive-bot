@@ -19,4 +19,4 @@ FROM youtube_collection_targets
 WHERE projection_generation = (SELECT generation FROM current_projection)
   AND observation_kind = ANY($2::text[] || $3::text[])
   AND enabled = TRUE
-  AND subject_key = $4
+  AND {{subject_filter}}

@@ -1,4 +1,4 @@
-use super::{Image, PixelRect, approx_bilinear, bilinear};
+use super::{Image, PixelRect};
 use crate::draw::num::int;
 
 fn pixels(w: usize, h: usize) -> Image {
@@ -10,19 +10,6 @@ fn pixels(w: usize, h: usize) -> Image {
         *px = [r.min(a), g.min(a), b.min(a), a];
     }
     image
-}
-
-#[test]
-fn doubled_bilinear_matches_the_general_filter_on_every_channel() {
-    for (w, h) in [(1, 1), (1, 7), (7, 1), (2, 2), (13, 31), (105, 82)] {
-        let src = pixels(w, h);
-        let mut output = Image::sized(2 * w, 2 * h);
-        output.pixels.fill(0xff);
-        let mut expected = Image::sized(2 * w, 2 * h);
-        approx_bilinear(&mut output, &src);
-        bilinear::interpolate_image(&mut expected, &src);
-        assert_eq!(output.pixels, expected.pixels);
-    }
 }
 
 #[test]

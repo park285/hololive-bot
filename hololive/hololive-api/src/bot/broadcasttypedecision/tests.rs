@@ -14,6 +14,7 @@ use hololive_api_shared::gemini;
 use hololive_api_shared::gemini::fixture::{Reply, serve};
 use hololive_api_shared::netguard;
 use hololive_bot_commands::broadcasttype::{Decision, Type};
+use hololive_bot_commands::handlers::ThumbnailDownloader;
 use hololive_bot_commands::thumbnails::{Thumbnail, ThumbnailError};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -23,8 +24,8 @@ use super::worker::{
     PASS_INTERVAL, RECENT_WINDOW,
 };
 use super::{
-    BadAnswerError, Candidate, CandidateQuery, GeminiJudge, Judge, Outcome, QUESTION_KEY, Store,
-    StoreError, StoredDecision, TYPE_CRITERIA, Thumbnails, Worker, WorkerError, parse_answer,
+    BadAnswerError, Candidate, CandidateQuery, Judge, Outcome, QUESTION_KEY, Store, StoreError,
+    StoredDecision, TYPE_CRITERIA, Worker, WorkerError, parse_answer,
 };
 
 const UNKNOWN_0001: &str = "unknown0001";
@@ -204,7 +205,7 @@ struct FakeThumbnails {
     downloads: DownloadCounts,
 }
 
-impl Thumbnails for FakeThumbnails {
+impl ThumbnailDownloader for FakeThumbnails {
     fn download(
         &self,
         video_id: &str,
@@ -280,11 +281,7 @@ async fn worker_sends_broadcast_decision_request() {
     )
     .expect("client");
     let store = FakeStore::default();
-    let mut worker = test_worker(
-        store,
-        GeminiJudge::from_client(client),
-        FakeThumbnails::default(),
-    );
+    let mut worker = test_worker(store, client, FakeThumbnails::default());
     let cancel = CancellationToken::new();
     let item = candidate("talk0000001", "星の歌 <live> & 雑談", "Music", test_now());
     worker.decide(&cancel, &item).await.expect("decide");

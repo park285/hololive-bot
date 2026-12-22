@@ -1,13 +1,10 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use hololive_model::contracts::youtube::OutboxKind;
 use hololive_model::youtube::contentid::LogicalKey;
 use hololive_model::youtube::timestamp::canonical;
-use thiserror::Error;
 
-use super::lifecycle::RowSnapshot;
 use super::{DeliveryStatus, LedgerStatus};
 
 #[cfg(test)]
@@ -17,10 +14,6 @@ mod tests;
 pub struct DeliverySnapshot {
     pub id: i64,
     pub outbox_id: i64,
-    pub kind: OutboxKind,
-    pub content_id: String,
-    pub payload: String,
-    pub room_id: String,
     pub status: DeliveryStatus,
     pub attempt_count: i32,
     pub next_attempt_at: SystemTime,
@@ -31,24 +24,6 @@ pub struct DeliverySnapshot {
 }
 
 impl DeliverySnapshot {
-    pub const fn row(&self) -> RowSnapshot {
-        RowSnapshot {
-            id: self.id,
-            status: self.status,
-            attempt_count: self.attempt_count,
-            next_attempt_at: self.next_attempt_at,
-            locked_at: self.locked_at,
-            row_version: self.row_version,
-            created_at: self.created_at,
-        }
-    }
-
-    pub fn logical_key(
-        &self,
-    ) -> Result<LogicalKey, hololive_model::youtube::contentid::IdentityError> {
-        LogicalKey::for_delivery(self.kind, &self.content_id, &self.payload, &self.room_id)
-    }
-
     fn invalid(&self) -> Option<&'static str> {
         [
             (self.id <= 0, "delivery id must be positive"),
@@ -63,27 +38,10 @@ impl DeliverySnapshot {
         .into_iter()
         .find_map(|(invalid, detail)| invalid.then_some(detail))
     }
-
-    fn same_ignoring_batch(&self, other: &Self) -> bool {
-        Self {
-            in_current_batch: false,
-            ..self.clone()
-        } == Self {
-            in_current_batch: false,
-            ..other.clone()
-        }
-    }
 }
 
 fn owner_order(left: &DeliverySnapshot, right: &DeliverySnapshot) -> std::cmp::Ordering {
     (left.created_at, left.id).cmp(&(right.created_at, right.id))
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LedgerEvidence {
-    pub key: LogicalKey,
-    pub status: LedgerStatus,
-    pub recorded_at: SystemTime,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -114,10 +72,6 @@ impl ResolutionKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum InvariantReason {
     InvalidSnapshot,
-    InvalidLogicalIdentity,
-    PhysicalKeyConflict,
-    DuplicateSnapshot,
-    GroupScanOverflow,
     QuarantinedAndSending,
     MultipleSending,
     LedgerQuarantineSending,
@@ -129,10 +83,6 @@ impl InvariantReason {
     pub const fn label(self) -> &'static str {
         match self {
             Self::InvalidSnapshot => "invalid_snapshot",
-            Self::InvalidLogicalIdentity => "invalid_logical_identity",
-            Self::PhysicalKeyConflict => "physical_key_conflict",
-            Self::DuplicateSnapshot => "duplicate_snapshot_conflict",
-            Self::GroupScanOverflow => "group_scan_overflow",
             Self::QuarantinedAndSending => "quarantined_and_sending",
             Self::MultipleSending => "multiple_sending",
             Self::LedgerQuarantineSending => "ledger_quarantine_and_sending",
@@ -258,70 +208,44 @@ impl Resolution {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-pub enum ResolverError {
-    #[error("new logical resolver: scan limit must be positive")]
-    ScanLimit,
-    #[error("new logical resolver: lock timeout must be positive")]
-    LockTimeout,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resolver {
-    scan_limit: usize,
     lock_timeout: Duration,
 }
 
-type Ledger = HashMap<LogicalKey, LedgerEvidence>;
-
 impl Resolver {
-    pub const fn new(scan_limit: usize, lock_timeout: Duration) -> Result<Self, ResolverError> {
-        if scan_limit == 0 {
-            return Err(ResolverError::ScanLimit);
-        }
-        if lock_timeout.is_zero() {
-            return Err(ResolverError::LockTimeout);
-        }
-        Ok(Self {
-            scan_limit,
-            lock_timeout,
-        })
+    pub const fn new(lock_timeout: Duration) -> Self {
+        Self { lock_timeout }
     }
 
     pub fn resolve(
         &self,
-        rows: &[DeliverySnapshot],
-        ledger: &[LedgerEvidence],
-        requested: &[LogicalKey],
+        groups: BTreeMap<LogicalKey, Vec<DeliverySnapshot>>,
+        status: impl Fn(&LogicalKey) -> Option<LedgerStatus>,
     ) -> Vec<Resolution> {
-        let ledger = match index_ledger(ledger) {
-            Ok(ledger) => ledger,
-            Err(key) => {
-                return vec![Resolution::breach(
-                    Some(key),
-                    InvariantReason::DuplicateSnapshot,
-                    "conflicting ledger evidence",
-                    Vec::new(),
-                )];
-            }
-        };
-        let rows = match index_rows(rows) {
-            Ok(rows) => rows,
-            Err(breaches) => return breaches,
-        };
-        let mut groups: BTreeMap<LogicalKey, Vec<DeliverySnapshot>> = BTreeMap::new();
-        for (key, row) in rows.into_values() {
-            groups.entry(key).or_default().push(row);
-        }
-        for key in requested.iter().chain(ledger.keys()) {
-            groups.entry(key.clone()).or_default();
+        let breaches: Vec<_> = groups
+            .values()
+            .flatten()
+            .filter_map(|row| {
+                row.invalid().map(|detail| {
+                    Resolution::breach(
+                        None,
+                        InvariantReason::InvalidSnapshot,
+                        detail,
+                        vec![row.clone()],
+                    )
+                })
+            })
+            .collect();
+        if !breaches.is_empty() {
+            return breaches;
         }
         groups
             .into_iter()
             .map(|(key, mut members)| {
                 members.sort_by(owner_order);
-                let evidence = ledger.get(&key).map(|evidence| evidence.status);
-                self.resolve_group(key, members, evidence)
+                let ledger = status(&key);
+                self.resolve_group(key, members, ledger)
             })
             .collect()
     }
@@ -332,14 +256,6 @@ impl Resolver {
         members: Vec<DeliverySnapshot>,
         ledger: Option<LedgerStatus>,
     ) -> Resolution {
-        if members.len() > self.scan_limit {
-            return Resolution::breach(
-                Some(key),
-                InvariantReason::GroupScanOverflow,
-                "logical group exceeds scan limit",
-                members,
-            );
-        }
         if ledger == Some(LedgerStatus::Sent) {
             return Resolution::Group {
                 key,
@@ -370,78 +286,6 @@ impl Resolver {
         };
         Resolution::Group { key, outcome }
     }
-}
-
-fn index_ledger(ledger: &[LedgerEvidence]) -> Result<Ledger, LogicalKey> {
-    let mut by_key = Ledger::with_capacity(ledger.len());
-    for evidence in ledger {
-        if let Some(existing) = by_key.get(&evidence.key)
-            && existing.status != evidence.status
-        {
-            return Err(evidence.key.clone());
-        }
-        by_key.insert(evidence.key.clone(), evidence.clone());
-    }
-    Ok(by_key)
-}
-
-type ById = HashMap<i64, (LogicalKey, DeliverySnapshot)>;
-
-fn index_rows(rows: &[DeliverySnapshot]) -> Result<ById, Vec<Resolution>> {
-    let mut by_id = ById::with_capacity(rows.len());
-    let mut breaches = Vec::new();
-    for row in rows {
-        let breach = match keyed(row) {
-            Ok(key) => merge(&mut by_id, key, row),
-            Err((reason, detail)) => {
-                Some(Resolution::breach(None, reason, detail, vec![row.clone()]))
-            }
-        };
-        breaches.extend(breach);
-    }
-    if breaches.is_empty() {
-        Ok(by_id)
-    } else {
-        Err(breaches)
-    }
-}
-
-fn keyed(row: &DeliverySnapshot) -> Result<LogicalKey, (InvariantReason, String)> {
-    if let Some(detail) = row.invalid() {
-        return Err((InvariantReason::InvalidSnapshot, detail.to_owned()));
-    }
-    row.logical_key().map_err(|error| {
-        (
-            InvariantReason::InvalidLogicalIdentity,
-            format!("delivery {} logical identity: {error}", row.id),
-        )
-    })
-}
-
-fn merge(by_id: &mut ById, key: LogicalKey, row: &DeliverySnapshot) -> Option<Resolution> {
-    let Some((existing_key, existing)) = by_id.get_mut(&row.id) else {
-        by_id.insert(row.id, (key, row.clone()));
-        return None;
-    };
-    let pair = vec![existing.clone(), row.clone()];
-    if *existing_key != key {
-        return Some(Resolution::breach(
-            Some(key),
-            InvariantReason::PhysicalKeyConflict,
-            "one delivery resolved to multiple logical keys",
-            pair,
-        ));
-    }
-    if !existing.same_ignoring_batch(row) {
-        return Some(Resolution::breach(
-            Some(key),
-            InvariantReason::DuplicateSnapshot,
-            "duplicate delivery snapshots disagree",
-            pair,
-        ));
-    }
-    existing.in_current_batch |= row.in_current_batch;
-    None
 }
 
 #[derive(Default)]

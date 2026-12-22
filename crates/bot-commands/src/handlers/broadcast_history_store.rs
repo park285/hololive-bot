@@ -13,38 +13,41 @@ pub const MAX_HISTORY_LIMIT: usize = 20;
 pub const MAX_HISTORY_QUERY_LIMIT: usize = 50;
 pub const HISTORY_PAGE_SIZE: usize = 100;
 pub const MAX_HISTORY_PAGES: usize = 5;
-pub const MAX_HISTORY_SCANNED_ROWS: usize = (HISTORY_PAGE_SIZE + 1) * MAX_HISTORY_PAGES;
 pub const HISTORY_QUERY_BUDGET: Duration = Duration::from_secs(2);
 pub const MAX_HISTORY_DAYS: i64 = 365;
 
-const PAGE_TEMPLATE: &str = include_str!("queries/broadcast_history_list_page_template.sql");
-static ALL_CHANNELS_PAGE: LazyLock<Statement> = LazyLock::new(|| {
-    Template::asset(PAGE_TEMPLATE).fill(
-        "/* fragment:channel_predicate */",
-        &Template::asset("$1::text = ''"),
+const ENDED_BROADCAST_SELECT: Template =
+    Template::asset(include_str!("queries/ended_broadcast_select.sql"));
+static ALL_CHANNELS_PAGE: LazyLock<Statement> =
+    LazyLock::new(|| page_statement(&Template::asset("$1::text = ''")));
+static SINGLE_CHANNEL_PAGE: LazyLock<Statement> =
+    LazyLock::new(|| page_statement(&Template::asset("s.channel_id = $1")));
+static MULTI_CHANNEL_PAGE: LazyLock<Statement> =
+    LazyLock::new(|| page_statement(&Template::asset("s.channel_id = ANY($1::text[])")));
+static GET_ENDED_BROADCAST: LazyLock<Statement> = LazyLock::new(|| {
+    ENDED_BROADCAST_SELECT.fill(
+        "/* fragment:tail */",
+        &Template::asset(include_str!("queries/get_ended_broadcast.sql")),
     )
 });
-static SINGLE_CHANNEL_PAGE: LazyLock<Statement> = LazyLock::new(|| {
-    Template::asset(PAGE_TEMPLATE).fill(
-        "/* fragment:channel_predicate */",
-        &Template::asset("s.channel_id = $1"),
-    )
-});
-static MULTI_CHANNEL_PAGE: LazyLock<Statement> = LazyLock::new(|| {
-    Template::asset(PAGE_TEMPLATE).fill(
-        "/* fragment:channel_predicate */",
-        &Template::asset("s.channel_id = ANY($1::text[])"),
-    )
-});
-const GET_ENDED_BROADCAST: Statement =
-    Statement::asset(include_str!("queries/get_ended_broadcast.sql"));
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+fn page_statement(channel_predicate: &Template) -> Statement {
+    ENDED_BROADCAST_SELECT
+        .with(
+            "/* fragment:tail */",
+            &Template::asset(include_str!(
+                "queries/broadcast_history_list_page_template.sql"
+            )),
+        )
+        .fill("/* fragment:channel_predicate */", channel_predicate)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BroadcastHistoryQuery {
     pub channel_ids: Vec<String>,
     pub broadcast_type: Option<Type>,
     pub topic_id: String,
-    pub since: Option<OffsetDateTime>,
+    pub since: OffsetDateTime,
     pub limit: usize,
 }
 
@@ -80,8 +83,6 @@ pub enum BroadcastHistoryStoreError {
     Query(#[source] postgres::Error),
     #[error("decode broadcast history row: {0}")]
     Decode(#[source] postgres::Error),
-    #[error("broadcast history scan budget exceeded: {0} rows")]
-    ScanBudgetExceeded(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -108,11 +109,8 @@ impl PgBroadcastHistoryStore {
         query: &BroadcastHistoryQuery,
     ) -> Result<BroadcastHistoryResult, BroadcastHistoryStoreError> {
         let limit = clamp_query_limit(query.limit);
-        let since = query
-            .since
-            .unwrap_or_else(|| OffsetDateTime::now_utc() - time::Duration::days(MAX_HISTORY_DAYS));
         let deadline = Instant::now() + self.query_budget;
-        let mut collector = Collector::new(query, since, limit, deadline);
+        let mut collector = Collector::new(query, limit, deadline);
         let outcome = tokio::time::timeout_at(
             tokio::time::Instant::from_std(deadline),
             collector.collect(&self.pool),
@@ -166,7 +164,6 @@ impl PgBroadcastHistoryStore {
 struct Collector<'a> {
     query: &'a BroadcastHistoryQuery,
     topic_filter: String,
-    since: OffsetDateTime,
     limit: usize,
     page_size: usize,
     deadline: Instant,
@@ -174,16 +171,10 @@ struct Collector<'a> {
     cursor_at: Option<OffsetDateTime>,
     cursor_video_id: String,
     pages: usize,
-    scanned_rows: usize,
 }
 
 impl<'a> Collector<'a> {
-    fn new(
-        query: &'a BroadcastHistoryQuery,
-        since: OffsetDateTime,
-        limit: usize,
-        deadline: Instant,
-    ) -> Self {
+    fn new(query: &'a BroadcastHistoryQuery, limit: usize, deadline: Instant) -> Self {
         let page_size = if query.broadcast_type.is_none() && query.topic_id.is_empty() {
             limit
         } else {
@@ -192,7 +183,6 @@ impl<'a> Collector<'a> {
         Self {
             query,
             topic_filter: sql_topic_filter(&query.topic_id),
-            since,
             limit,
             page_size,
             deadline,
@@ -203,7 +193,6 @@ impl<'a> Collector<'a> {
             cursor_at: None,
             cursor_video_id: String::new(),
             pages: 0,
-            scanned_rows: 0,
         }
     }
 
@@ -226,12 +215,6 @@ impl<'a> Collector<'a> {
     ) -> Result<bool, BroadcastHistoryStoreError> {
         let mut page = self.fetch_page(lease).await?;
         self.pages += 1;
-        self.scanned_rows += page.len();
-        if self.scanned_rows > MAX_HISTORY_SCANNED_ROWS {
-            return Err(BroadcastHistoryStoreError::ScanBudgetExceeded(
-                self.scanned_rows,
-            ));
-        }
         if page.is_empty() {
             return Ok(true);
         }
@@ -244,7 +227,7 @@ impl<'a> Collector<'a> {
         if self.result.entries.len() >= self.limit || !has_more {
             return Ok(true);
         }
-        if self.pages >= MAX_HISTORY_PAGES || self.scanned_rows >= MAX_HISTORY_SCANNED_ROWS {
+        if self.pages >= MAX_HISTORY_PAGES {
             self.result.truncated = true;
             return Ok(true);
         }
@@ -260,12 +243,11 @@ impl<'a> Collector<'a> {
         lease: &impl Querier,
     ) -> Result<Vec<EndedBroadcast>, BroadcastHistoryStoreError> {
         let page_limit = i64::try_from(self.page_size + 1).unwrap_or(i64::MAX);
-        let since = Some(self.since);
         let rows = query_page_rows(
             lease,
             &self.query.channel_ids,
             &[
-                &since,
+                &self.query.since,
                 &self.cursor_at,
                 &self.cursor_video_id,
                 &self.topic_filter,
@@ -378,7 +360,7 @@ fn decode_broadcast_row(row: &Row) -> Result<EndedBroadcast, BroadcastHistorySto
                 })
             }),
     };
-    let classification = classify_video(
+    let broadcast_type = classify_video(
         VideoInput {
             video_id: &video_id,
             channel_id: &channel_id,
@@ -394,7 +376,7 @@ fn decode_broadcast_row(row: &Row) -> Result<EndedBroadcast, BroadcastHistorySto
         title,
         topic_id,
         thumbnail_url: col(row, 5)?,
-        broadcast_type: classification.kind,
+        broadcast_type,
         scheduled_start_time: col(row, 6)?,
         started_at: col(row, 7)?,
         ended_at: col(row, 8)?,

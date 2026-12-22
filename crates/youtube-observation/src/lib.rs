@@ -30,7 +30,7 @@ pub use retention::{
 };
 pub use types::{
     Claim, ClaimKey, ClaimOptions, ClaimWork, ClaimedBatch, ContractVersion, DeadLetterInput,
-    Finalized, MAX_ATTEMPTS, MAX_CLAIM_BATCH_SIZE, Reconciled, ReleaseInput, ReplayEpoch,
+    MAX_ATTEMPTS, MAX_CLAIM_BATCH_SIZE, Reconciled, ReleaseInput, ReplayEpoch,
     ReplayEpochActivation, ReplayEpochInput, RetryInput, SupportedContracts, bounded_error_detail,
 };
 

@@ -37,7 +37,7 @@ pub fn headless(video_id: &str, status: LiveStatus) -> SessionState {
     session
 }
 
-pub fn session_row(row: &Row) -> Result<SessionState, Error> {
+fn session_row(row: &Row) -> Result<SessionState, Error> {
     let action = SCAN_SESSION;
     let mut session = SessionState::new(
         column::<String>(row, 0, action)?,
@@ -73,7 +73,6 @@ struct Head {
     first_absence_scheduled_for: Option<SystemTime>,
     second_absence_scheduled_for: Option<SystemTime>,
     last_absence_observation_id: i64,
-    ignored: Option<Vec<SystemTime>>,
 }
 
 fn clock(row: &Row) -> Result<Clock, Error> {
@@ -120,11 +119,10 @@ fn head_row(row: &Row) -> Result<Head, Error> {
         first_absence_scheduled_for: column(row, 15, action)?,
         second_absence_scheduled_for: column(row, 16, action)?,
         last_absence_observation_id: column(row, 17, action)?,
-        ignored: column(row, 19, action)?,
     })
 }
 
-fn apply_head(state: &mut State, head: Head) {
+fn apply_head(state: &mut State, head: &Head) {
     let session = state
         .sessions
         .entry(head.video_id.clone())
@@ -136,7 +134,6 @@ fn apply_head(state: &mut State, head: Head) {
     session.first_absence_scheduled_for = head.first_absence_scheduled_for;
     session.second_absence_scheduled_for = head.second_absence_scheduled_for;
     session.last_absence_observation_id = head.last_absence_observation_id;
-    session.ignored_absences = head.ignored;
     if session.clock.consecutive_absence_slots == 1 && session.first_absence_scheduled_for.is_none()
     {
         session.first_absence_scheduled_for = session.last_absence_scheduled_for;
@@ -177,7 +174,7 @@ pub async fn load(
     let mut ids: Vec<String> = state.sessions.keys().cloned().collect();
     let seen: BTreeSet<String> = ids.iter().cloned().collect();
     ids.extend(video_ids.iter().filter(|id| !seen.contains(*id)).cloned());
-    load_heads(querier, &mut state, (&ids, &ids)).await?;
+    load_heads(querier, &mut state, &ids).await?;
     for session in state
         .sessions
         .values_mut()
@@ -200,22 +197,22 @@ fn frozen_ended(session: &SessionState) -> bool {
 pub async fn load_heads(
     querier: &impl Querier,
     state: &mut State,
-    (ids, omit_ignored): (&[String], &[String]),
+    ids: &[String],
 ) -> Result<(), Error> {
     if ids.is_empty() {
         return Ok(());
     }
     let rows = querier
-        .query(&LOAD_HEADS, &[&ids, &omit_ignored])
+        .query(&LOAD_HEADS, &[&ids])
         .await
         .map_err(Error::query("load live heads"))?;
     for row in &rows {
-        apply_head(state, head_row(row)?);
+        apply_head(state, &head_row(row)?);
     }
     Ok(())
 }
 
-pub(super) async fn load_ignored(
+pub async fn load_ignored(
     querier: &impl Querier,
     state: &mut State,
     ids: &[String],

@@ -6,9 +6,8 @@ use hololive_db::postgres::{self, Interval, Pool, Querier, Statement};
 use hololive_model::contracts::sourceobservation::{ObservationKind, Status};
 use hololive_valkey::Signaler;
 use hololive_youtube_observation::{
-    Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, MAX_ATTEMPTS, ReleaseInput,
-    Repository, RetentionBudget, RetentionConfig, RetentionResult, RetryInput,
-    TIME_FINALIZATION_NEW_WINDOW,
+    Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, ReleaseInput, Repository,
+    RetentionBudget, RetentionConfig, RetentionResult, RetryInput, TIME_FINALIZATION_NEW_WINDOW,
 };
 use hololive_youtube_projection::{
     PolicyBuilder, Refreshed, Refresher, Retainer, RetentionRequest, default_policy_schedules,
@@ -295,9 +294,7 @@ impl Store for Postgres {
         kinds: &[ObservationKind],
         deadline: Instant,
     ) -> Result<QueueValues, hololive_youtube_observation::Error> {
-        self.repository
-            .ready_snapshot(kinds, MAX_ATTEMPTS, deadline)
-            .await
+        self.repository.ready_snapshot(kinds, deadline).await
     }
 }
 

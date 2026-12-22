@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use hololive_db::postgres::{Querier, Row, Statement};
@@ -107,7 +107,7 @@ pub(super) struct Scope<'a> {
 
 struct Members {
     rows: HashMap<i64, Member>,
-    snapshots: Vec<DeliverySnapshot>,
+    groups: BTreeMap<LogicalKey, Vec<DeliverySnapshot>>,
 }
 
 #[derive(Debug, Default)]
@@ -134,15 +134,11 @@ impl Resolved {
     }
 }
 
-pub(super) fn snapshot(member: &Member, current: bool) -> DeliverySnapshot {
+pub(super) const fn snapshot(member: &Member, current: bool) -> DeliverySnapshot {
     let delivery = &member.delivery;
     DeliverySnapshot {
         id: delivery.id,
         outbox_id: delivery.outbox_id,
-        kind: member.kind,
-        content_id: member.content_id.clone(),
-        payload: member.payload.clone(),
-        room_id: delivery.room_id.clone(),
         status: delivery.status,
         attempt_count: delivery.attempt_count,
         next_attempt_at: delivery.next_attempt_at,
@@ -289,9 +285,10 @@ impl Store {
             claim_fence(fence.action, fence.claimed, &loaded)?;
         }
         let ledger = load_ledger(querier, &keys).await?;
-        let evidence: Vec<_> = ledger.values().map(LedgerRecord::evidence).collect();
         Ok(Resolved {
-            resolutions: self.resolver.resolve(&members.snapshots, &evidence, &keys),
+            resolutions: self.resolver.resolve(members.groups, |key| {
+                ledger.get(key).map(|record| record.status)
+            }),
             rows: members.rows,
             ledger,
         })
@@ -303,10 +300,9 @@ impl Store {
         current: Option<&HashSet<i64>>,
         keys: &[LogicalKey],
     ) -> Result<Members, StoreError> {
-        let wanted: HashSet<&LogicalKey> = keys.iter().collect();
-        let mut counts: HashMap<LogicalKey, usize> = HashMap::new();
+        let mut groups: BTreeMap<LogicalKey, Vec<DeliverySnapshot>> =
+            keys.iter().map(|key| (key.clone(), Vec::new())).collect();
         let mut members = HashMap::new();
-        let mut snapshots = Vec::new();
         for member in rows {
             let is_current = current.is_some_and(|ids| ids.contains(&member.delivery.id));
             let key = match member_key(&member) {
@@ -314,24 +310,22 @@ impl Store {
                 Err(error) if is_current => return Err(error),
                 Err(_) => continue,
             };
-            if !wanted.contains(&key) {
+            let Some(group) = groups.get_mut(&key) else {
                 continue;
-            }
-            let count = counts.entry(key.clone()).or_default();
-            *count += 1;
-            if *count > self.config.logical_group_limit {
+            };
+            if group.len() >= self.config.logical_group_limit {
                 return Err(StoreError::Invalid(format!(
                     "logical group {} exceeds limit {}",
                     key.hash(),
                     self.config.logical_group_limit
                 )));
             }
-            snapshots.push(snapshot(&member, is_current));
+            group.push(snapshot(&member, is_current));
             members.insert(member.delivery.id, member);
         }
         Ok(Members {
             rows: members,
-            snapshots,
+            groups,
         })
     }
 }

@@ -137,6 +137,23 @@ async fn a_final_snapshot_grades_every_request() {
 }
 
 #[tokio::test]
+async fn an_expired_chapter_with_only_a_provisional_border_is_unavailable() {
+    let fixture = Fixture::new().await;
+    let c = chapter("provisional", now() - Duration::hours(26));
+    fixture
+        .catalog(now(), &catalog(std::slice::from_ref(&c)))
+        .await;
+    consumed(&fixture).await;
+    let id = fixture.request("1", 90, &c).await;
+    let collected = c.reveals_at.get() + Duration::hours(23);
+    fixture.cutoff(collected, &cutoff(&c, false, &LADDER)).await;
+    consumed(&fixture).await;
+    assert_eq!(fixture.snapshot(&c, false).await.0.len(), LADDER.len());
+    assert!(decided(&fixture, GradeRegion::Jp).await);
+    assert_eq!(fixture.outcome(id).await.0, "unavailable");
+}
+
+#[tokio::test]
 async fn decisions_wait_for_a_published_final_to_be_consumed() {
     let fixture = Fixture::new().await;
     let c = chapter("late-consumed", now() - Duration::hours(26));

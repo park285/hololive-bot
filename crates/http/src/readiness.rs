@@ -1,88 +1,134 @@
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use hololive_db::postgres::Pool;
 use hololive_shared::health::Health;
 use hololive_valkey::Valkey;
 use http::StatusCode;
-use http::header::{CONTENT_TYPE, HeaderValue};
 use serde::Serialize;
+use tokio::task::JoinSet;
 
-use crate::httpserver::Reply;
+use crate::httpserver::{Reply, Responder, json};
 
 #[cfg(test)]
 mod tests;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-const JSON: &str = "application/json; charset=utf-8";
-const READY: &str = "ready";
-const NOT_READY: &str = "not_ready";
 
-pub type Dependencies = BTreeMap<&'static str, bool>;
+type Dependencies = BTreeMap<&'static str, bool>;
+type CheckFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct Body<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dependencies: Option<Dependencies>,
-    pub tasks: usize,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub runtime: &'a str,
-    pub status: &'static str,
-    pub uptime: String,
-    pub version: &'a str,
+#[derive(Clone)]
+pub struct Check {
+    name: &'static str,
+    run: Arc<dyn Fn() -> CheckFuture + Send + Sync>,
 }
 
-#[derive(Clone, Default)]
+impl Check {
+    pub fn new<F, Fut>(name: &'static str, check: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = bool> + Send + 'static,
+    {
+        Self {
+            name,
+            run: Arc::new(move || Box::pin(check())),
+        }
+    }
+}
+
+pub fn postgres_check(pool: Pool) -> Check {
+    Check::new("postgres", move || {
+        let pool = pool.clone();
+        async move { pool.ping().await.is_ok() }
+    })
+}
+
+pub fn valkey_check(valkey: Valkey) -> Check {
+    Check::new("valkey", move || {
+        let valkey = valkey.clone();
+        async move { valkey.ping().await.is_ok() }
+    })
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Identity {
+    Plane(&'static str),
+    Runtime(&'static str),
+}
+
+#[derive(Clone)]
 pub struct Probe {
-    pub runtime: &'static str,
-    pub postgres: Option<Pool>,
-    pub valkey: Option<Valkey>,
+    pub identity: Identity,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Serialize)]
+struct Body {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dependencies: Option<Dependencies>,
+    tasks: usize,
+    #[serde(flatten)]
+    identity: Identity,
+    status: &'static str,
+    uptime: String,
+    version: String,
 }
 
 impl Probe {
-    pub async fn evaluate(&self) -> (bool, Dependencies) {
-        let mut checked = Dependencies::new();
-        if let Some(pool) = &self.postgres {
-            let pinged = tokio::time::timeout(PROBE_TIMEOUT, pool.ping()).await;
-            checked.insert("postgres", matches!(pinged, Ok(Ok(()))));
+    async fn evaluate(&self) -> (bool, Dependencies) {
+        let mut tasks = JoinSet::new();
+        for check in &self.checks {
+            let name = check.name;
+            let run = (check.run)();
+            tasks.spawn(async move {
+                let healthy = matches!(tokio::time::timeout(PROBE_TIMEOUT, run).await, Ok(true));
+                (name, healthy)
+            });
         }
-        if let Some(valkey) = &self.valkey {
-            let pinged = tokio::time::timeout(PROBE_TIMEOUT, valkey.ping()).await;
-            checked.insert("valkey", matches!(pinged, Ok(Ok(()))));
+        let mut ready = true;
+        let mut dependencies = Dependencies::new();
+        while let Some(joined) = tasks.join_next().await {
+            if let Ok((name, healthy)) = joined {
+                ready &= healthy;
+                dependencies.insert(name, healthy);
+            } else {
+                ready = false;
+            }
         }
-        (checked.values().all(|healthy| *healthy), checked)
+        (ready, dependencies)
     }
 
-    pub async fn reply(&self, health: &Health, detailed: bool) -> Reply {
+    async fn reply(&self, health: &Health, detailed: bool) -> Reply {
         let (ready, dependencies) = self.evaluate().await;
-        let base = health.response();
-        let body = Body {
-            dependencies: detailed.then_some(dependencies),
-            tasks: base.tasks,
-            runtime: self.runtime,
-            status: if ready { READY } else { NOT_READY },
-            uptime: base.uptime,
-            version: health.version(),
+        let snapshot = health.response();
+        let (status, text) = if ready {
+            (StatusCode::OK, "ready")
+        } else {
+            (StatusCode::SERVICE_UNAVAILABLE, "not_ready")
         };
-        respond(&body, ready)
+        json(
+            status,
+            &Body {
+                dependencies: detailed.then_some(dependencies),
+                tasks: snapshot.tasks,
+                identity: self.identity,
+                status: text,
+                uptime: snapshot.uptime,
+                version: snapshot.version,
+            },
+        )
     }
 }
 
-pub fn respond(body: &Body<'_>, ready: bool) -> Reply {
-    let mut reply = http::Response::new(Bytes::new());
-    let Ok(encoded) = serde_json::to_vec(body) else {
-        *reply.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
-        return reply;
-    };
-    *reply.status_mut() = if ready {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    };
-    *reply.body_mut() = Bytes::from(encoded);
-    reply
-        .headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_static(JSON));
-    reply
+pub fn responder(probe: Probe, health: Arc<Health>, detailed: bool) -> Responder {
+    Arc::new(move || {
+        let probe = probe.clone();
+        let health = Arc::clone(&health);
+        Box::pin(async move { probe.reply(&health, detailed).await })
+    })
 }

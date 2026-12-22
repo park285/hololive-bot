@@ -1,6 +1,6 @@
 use hololive_api_shared::alarmhttp::{Advance, Error};
 
-use crate::settings::{Applied, Applier, ApplyError, Outcome, Runtime};
+use crate::settings::{Applied, ApplyError, Runtime};
 
 fn lost() -> Error {
     Error::Timeout {
@@ -17,7 +17,7 @@ fn assert_unapplied(applied: &Applied) {
     assert_eq!(applied.requested, 15);
     assert_eq!(applied.target_minutes(), &[] as &[u16]);
     let error = applied.error().expect("error");
-    assert!(matches!(error, ApplyError::Worker(Error::Timeout { .. })));
+    assert!(matches!(error, ApplyError(Error::Timeout { .. })));
     assert!(std::error::Error::source(&error).is_some());
 }
 
@@ -48,24 +48,6 @@ fn confirmed_outcomes_report_the_worker_targets_without_a_reason() {
         encode(&applied),
         r#"{"alarm_requested_advance_minutes":15,"alarm_applied":true,"alarm_target_minutes":[15,3,1]}"#
     );
-}
-
-#[tokio::test]
-async fn a_missing_alarm_service_is_reported_and_has_no_runtime_state() {
-    let missing = Applier::new(None);
-
-    let applied = missing.apply(15, std::time::Instant::now()).await;
-
-    assert!(matches!(applied.outcome, Outcome::NotConfigured));
-    assert_eq!(
-        applied.error().map(|error| error.to_string()).as_deref(),
-        Some("apply alarm advance minutes: alarm service not configured")
-    );
-    assert_eq!(
-        encode(&applied),
-        r#"{"alarm_requested_advance_minutes":15,"alarm_applied":false,"alarm_reason":"alarm service not configured"}"#
-    );
-    assert_eq!(encode(&missing.runtime()), "{}");
 }
 
 #[test]

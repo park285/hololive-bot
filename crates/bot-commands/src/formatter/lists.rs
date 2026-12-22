@@ -1,5 +1,5 @@
 use hololive_model::contracts::alarm::{AlarmKind, CelebrationKind};
-use hololive_store::member::Member;
+use hololive_store::member::{CalendarEntry, Member};
 use hololive_store::messagestrings;
 use hololive_store::template::{self as view, TemplateKey};
 
@@ -12,14 +12,6 @@ const OTHER_GROUP: &str = "기타";
 pub struct AlarmListEntry {
     pub member_name: String,
     pub kinds: Vec<AlarmKind>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CalendarEntry<'a> {
-    pub member: &'a Member,
-    pub day: u8,
-    pub kind: CelebrationKind,
-    pub ordinal: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,7 +30,7 @@ const fn all_kinds(kinds: &[AlarmKind]) -> bool {
     kinds.is_empty() || kinds.len() == AlarmKind::SUBSCRIBABLE.len()
 }
 
-fn calendar_days(month: u8, entries: &[CalendarEntry<'_>]) -> Vec<view::CalendarDay> {
+fn calendar_days(month: u8, entries: &[CalendarEntry]) -> Vec<view::CalendarDay> {
     let mut days: Vec<view::CalendarDay> = Vec::new();
     for entry in entries {
         let day = i64::from(entry.day);
@@ -53,7 +45,7 @@ fn calendar_days(month: u8, entries: &[CalendarEntry<'_>]) -> Vec<view::Calendar
             last.entries.push(view::CalendarEntry {
                 name: entry.member.display_name().to_owned(),
                 is_birthday: entry.kind == CelebrationKind::Birthday,
-                years: entry.ordinal,
+                years: i64::from(entry.ordinal),
             });
         }
     }
@@ -174,7 +166,7 @@ impl Reply<'_> {
             .await
     }
 
-    pub async fn calendar(self, month: u8, year: i32, entries: &[CalendarEntry<'_>]) -> String {
+    pub async fn calendar(self, month: u8, year: i32, entries: &[CalendarEntry]) -> String {
         let days = calendar_days(month, entries);
         let total: usize = days.iter().map(|day| day.entries.len()).sum();
         let context = view::Calendar {

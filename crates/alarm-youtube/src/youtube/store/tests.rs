@@ -1,9 +1,10 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{AcquirePolicy, Pool, Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::youtube::OutboxKind;
 
+use super::ledger::{LedgerWrite, record_ledger};
 use super::{
     ApplyOutcome, Config, Delivery, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
     RequestDraft, Route, Store, StoreError,
@@ -451,6 +452,35 @@ async fn request_generations_stop_at_two_and_reissue_suffixes_the_base_id() {
     assert_eq!(state.send_request_id.as_deref(), Some("base-request-1"));
 }
 
+#[test]
+fn a_reissue_rejects_a_corrupt_base_id_and_a_generation_out_of_range() {
+    let request = |base_id: &str, generation| FrozenRequest {
+        generation,
+        ..FrozenRequest::from(RequestDraft {
+            base_id: base_id.to_owned(),
+            room_id: ROOM.to_owned(),
+            message: "message".to_owned(),
+            route: Route::Text,
+            dedupe_keys: Vec::new(),
+        })
+    };
+    let oversized = "b".repeat(158);
+    for base_id in ["", "abc", "base-request-1:r1", &oversized] {
+        std::assert_matches!(
+            request(base_id, 1).client_request_id(),
+            Err(StoreError::Invalid(_)),
+            "{base_id:?}"
+        );
+    }
+    for generation in [-1, 3] {
+        std::assert_matches!(
+            request("base-request-1", generation).client_request_id(),
+            Err(StoreError::GenerationExhausted),
+            "{generation}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_tampered_request_body_is_rejected_by_its_message_hash() {
     let fx = Fixture::new().await;
@@ -540,6 +570,88 @@ async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
         .expect("revive");
     assert_eq!(revived.revived_deliveries, 0);
     assert_eq!(fx.state(old).await.status, "FAILED");
+}
+
+#[tokio::test]
+async fn a_failed_row_with_a_sent_ledger_is_never_revived() {
+    let fx = Fixture::new().await;
+    let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
+    let group = &operation.groups()[0];
+    let cause = FailureCause {
+        failure: Failure::Permanent,
+        reason: "provider_rejected",
+    };
+    fx.store
+        .apply_started_failure(&operation, cause)
+        .await
+        .expect("fail");
+    let lease = fx.admin().acquire().await.expect("lease");
+    let write = LedgerWrite {
+        key: group.key.clone(),
+        observed_at: SystemTime::now(),
+        source_delivery_id: group.owner.id,
+    };
+    record_ledger(&lease, LedgerStatus::Sent, &[write])
+        .await
+        .expect("record ledger");
+
+    let report = fx
+        .store
+        .revive_failed(Duration::from_hours(1), 10)
+        .await
+        .expect("revive");
+
+    assert_eq!((report.revived_groups, report.revived_deliveries), (0, 0));
+    assert_eq!(report.blocked, []);
+    assert_eq!(fx.state(group.owner.id).await.status, "FAILED");
+}
+
+#[tokio::test]
+async fn a_logical_group_over_the_limit_is_refused_before_it_is_prepared() {
+    let fx = Fixture::new().await;
+    let store = Store::new(
+        fx.db.open_role_pool(ROLE).await,
+        Config {
+            logical_group_limit: 1,
+            ..config()
+        },
+    )
+    .expect("store");
+    fx.pending("video-0001").await;
+    fx.pending(" video-0001 ").await;
+    let claimed = store.claim_pending(16).await.expect("claim");
+    assert_eq!(claimed.len(), 2);
+    let outbox_ids: Vec<i64> = claimed.iter().map(|row| row.outbox_id).collect();
+    let outboxes = store.load_outboxes(&outbox_ids).await.expect("outboxes");
+
+    let refused = store.prepare_claimed(&claimed, &outboxes).await;
+
+    assert!(
+        matches!(&refused, Err(StoreError::Invalid(detail)) if detail.contains("exceeds limit 1")),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_store_requires_a_positive_group_limit_and_lock_timeout() {
+    let fx = Fixture::new().await;
+    for invalid in [
+        Config {
+            logical_group_limit: 0,
+            ..config()
+        },
+        Config {
+            lock_timeout: Duration::ZERO,
+            ..config()
+        },
+    ] {
+        std::assert_matches!(
+            Store::new(fx.admin().clone(), invalid),
+            Err(StoreError::Config(
+                "logical group limit and lock timeout must be positive"
+            ))
+        );
+    }
 }
 
 #[tokio::test]

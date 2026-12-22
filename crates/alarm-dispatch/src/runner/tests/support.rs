@@ -70,7 +70,7 @@ impl Fixture {
         let renderer = Renderer::new(pool, templates, None);
         let runner = Runner::new(Parts {
             worker: store.worker("alarm-dispatch-test"),
-            sender: Sender::new(iris.client(), None),
+            sender: Sender::new(iris.client(), None).with_kakao(Some(iris.kakao())),
             renderer,
             kv: Arc::clone(&kv),
             policy,

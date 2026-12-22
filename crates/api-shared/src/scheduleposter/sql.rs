@@ -44,7 +44,6 @@ pub(super) const HAS_OFFICIAL_WEEK_POSTER: Statement = asset!("has_official_week
 pub(super) const IMAGE: Statement = asset!("image");
 pub(super) const INSERT_CANDIDATES: Statement = asset!("insert_candidates");
 pub(super) const INSERT_CHANGES: Statement = asset!("insert_changes");
-pub(super) const INSERT_COLLECTED_ROWS: Statement = asset!("insert_collected_rows");
 pub(super) const INSERT_COMMUNITY_CANDIDATES: Statement = asset!("insert_community_candidates");
 pub(super) const INSERT_MANUAL: Statement = asset!("insert_manual");
 pub(super) const INSERT_NOTICE: Statement = asset!("insert_notice");

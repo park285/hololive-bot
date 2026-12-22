@@ -7,7 +7,6 @@ use super::flight::Job;
 use super::{Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::render::PrewarmError;
 use crate::render::draw::{Demand, Priority};
-use crate::render::metrics::{CacheName, Lookup, Path, Tier};
 use crate::render::shared::Kept;
 
 impl Schedule {
@@ -46,24 +45,16 @@ impl Inner {
 
     async fn is_warm(&self, key: &ScheduleKey, channel: &String) -> bool {
         let (shared_key, hash) = key.shared();
-        if self.cache.has(key, Path::Prewarm) {
-            let kept = Kept {
-                key,
-                scope: channel,
-                shared_key: &shared_key,
-                hash: &hash,
-                content_version: key.content_version(),
-            };
-            return self.shared.keep(&self.cache, &self.generations, kept).await;
-        }
-        if !self.shared.enabled() {
-            return false;
-        }
-        let held = self.shared.holds(&shared_key, &hash).await;
-        let result = if held { Lookup::Hit } else { Lookup::Miss };
-        self.metrics
-            .lookup((CacheName::Schedule, Tier::Shared, Path::Prewarm, result));
-        held
+        let kept = Kept {
+            key,
+            scope: channel,
+            shared_key: &shared_key,
+            hash: &hash,
+            content_version: key.content_version(),
+        };
+        self.shared
+            .is_warm(&self.cache, &self.generations, kept)
+            .await
     }
 
     async fn prewarm_variants(

@@ -29,13 +29,9 @@ use crate::bot::orchestration::ingress::MessageIngress;
 use crate::bot::orchestration::lifecycle::{BotLifecycle, IrisReady, ReadyCache};
 use crate::bot::orchestration::notice_runner::NoticeRunner;
 use crate::bot::orchestration::prerender_sources::BotPrerenderSources;
-use crate::bot::orchestration::router::{
-    CollabHandlers, CommandHandlers, CommandRouter, HandlersInit,
-};
-use crate::bot::orchestration::transport::{NoticeReplySink, OutboxTransport};
-use crate::bot::orchestration::{
-    Bot, BotConfig, BotDependencies, BotInfra, BotParts, ProcessError, ProdBot,
-};
+use crate::bot::orchestration::router::{CommandHandlers, CommandRouter, HandlersInit};
+use crate::bot::orchestration::transport::{NoticeReplySink, ObservedReplyOutbox, OutboxTransport};
+use crate::bot::orchestration::{Bot, BotConfig, BotDependencies, BotInfra, ProcessError, ProdBot};
 
 struct TestInfra;
 
@@ -114,29 +110,21 @@ fn stub_command_handlers(
     stub: &StubService,
     metrics: &Arc<FallbackMetrics>,
 ) -> CommandHandlers<StubRuntime> {
-    CommandHandlers::new(
-        HandlersInit {
-            streams: stub.clone(),
-            live_query: stub.clone(),
-            collab_members: stub.clone(),
-            alarms: stub.clone(),
-            event_grades: Some(stub.clone()),
-            lookup: stub.clone(),
-            broadcast_history: stub.clone(),
-            thumbnails: stub.clone(),
-            help_images: stub.clone(),
-            schedule_posters: stub.clone(),
-            schedule_cards: stub.clone(),
-            celebrations: stub.clone(),
-            calendar_cards: stub.clone(),
-            fallback_metrics: Arc::clone(metrics),
-        },
-        CollabHandlers {
-            upcoming_streams: stub.clone(),
-            upcoming_collabs: stub.clone(),
-            schedule_collabs: stub.clone(),
-        },
-    )
+    CommandHandlers::new(HandlersInit {
+        streams: stub.clone(),
+        live_query: stub.clone(),
+        collab_members: stub.clone(),
+        alarms: stub.clone(),
+        event_grades: stub.clone(),
+        lookup: stub.clone(),
+        broadcast_history: stub.clone(),
+        thumbnails: stub.clone(),
+        schedule_posters: stub.clone(),
+        schedule_cards: stub.clone(),
+        celebrations: stub.clone(),
+        calendar_cards: stub.clone(),
+        fallback_metrics: Arc::clone(metrics),
+    })
 }
 
 fn stub_renderers(render_metrics: &Arc<RenderMetrics>) -> (Calendar, Schedule) {
@@ -158,14 +146,14 @@ fn stub_renderers(render_metrics: &Arc<RenderMetrics>) -> (Calendar, Schedule) {
 }
 
 async fn test_bot(
-    panic_help: bool,
+    panic_live_query: bool,
     fail_lookup: bool,
     outbox: Arc<MemoryOutbox>,
 ) -> (hololive_dbtest::TestDatabase, Bot<StubRuntime, TestInfra>) {
     let (db, formatter) = seeded_formatter().await;
     let formatter = Arc::new(formatter);
     let stub = StubService {
-        panic_help,
+        panic_live_query,
         fail_lookup,
     };
     let metrics = Arc::new(FallbackMetrics::new());
@@ -174,7 +162,7 @@ async fn test_bot(
     let transport = Arc::new(OutboxTransport::new(outbox, Some(rooms.clone()), false));
     let render_metrics = Arc::new(RenderMetrics::default());
     let (calendar, schedule) = stub_renderers(&render_metrics);
-    let bot = Bot::from_parts(BotParts {
+    let bot = Bot {
         formatter: Arc::clone(&formatter),
         transport: Arc::clone(&transport),
         ingress: MessageIngress::new(Adapter::new("!"), rooms.clone(), "HoloBot", Some(rooms)),
@@ -203,7 +191,8 @@ async fn test_bot(
         ),
         render_metrics,
         fallback_metrics: metrics,
-    });
+        official_images: None,
+    };
     (db, bot)
 }
 
@@ -215,7 +204,7 @@ async fn bot_recovers_panics_and_suppresses_error_reply_on_unknown_outcome() {
         "room-1",
         "u1",
         Some("Alice"),
-        "!도움말",
+        "!라이브",
     )))
     .await
     .expect_err("panic must return outcome unknown");
@@ -334,7 +323,10 @@ async fn prod_bot_deps(
                 .build()
                 .expect("iris client"),
         ),
-        reply_outbox: ReplyOutboxRepository::new(sqlite, policy).into(),
+        reply_outbox: ObservedReplyOutbox::new(
+            ReplyOutboxRepository::new(sqlite, policy),
+            Arc::new(|_| {}),
+        ),
         adapter: Adapter::new("!"),
         formatter,
         message_strings: strings,
@@ -343,7 +335,6 @@ async fn prod_bot_deps(
         directory: Arc::new(Directory::new(pool)),
         holodex: test_holodex_provider(),
         alarm,
-        event_grades: None,
         acl,
         official_images: None,
     }
@@ -389,6 +380,5 @@ async fn prod_bot_constructs_and_accepts_dirty_hooks() {
     harness
         .bot
         .mark_member_profile_dirty(1, &["UC-1".to_owned()]);
-    harness.bot.mark_calendar_month_dirty(2026, 11);
     let _ = (harness.bot.render_metrics(), harness.bot.fallback_metrics());
 }

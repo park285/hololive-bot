@@ -88,6 +88,31 @@ pub fn hsl(h: f64, s: f64, l: f64) -> Rgba {
     }
 }
 
+#[expect(
+    clippy::float_cmp,
+    reason = "the maximum is one of the three channels, so equality picks that channel exactly"
+)]
+pub fn rgb_to_hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let mx = r.max(g).max(b);
+    let mn = r.min(g).min(b);
+    if mx == 0.0 || mx == mn {
+        return (0.0, 0.0, mx);
+    }
+    let d = mx - mn;
+    let mut h = if mx == r {
+        ((g - b) / d) % 6.0
+    } else if mx == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    h *= 60.0;
+    if h < 0.0 {
+        h += 360.0;
+    }
+    (h, d / mx, mx)
+}
+
 pub const fn normalize_blend(sum: u16) -> u8 {
     let wide = sum + (sum >> 8);
     (wide + 1 + (wide >> 8)).to_le_bytes()[1]

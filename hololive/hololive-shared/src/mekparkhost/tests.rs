@@ -49,11 +49,7 @@ fn assert_identified(case: &TitleCase) {
     assert_eq!(ids(&identity.hosts), case.hosts, "{}", case.title);
     assert_eq!(ids(&identity.guests), case.guests, "{}", case.title);
     let people = identity.hosts.iter().chain(&identity.guests);
-    assert!(
-        people
-            .into_iter()
-            .all(|person| !person.name.is_empty() && !person.evidence.is_empty())
-    );
+    assert!(people.into_iter().all(|person| !person.name.is_empty()));
 }
 
 #[test]
@@ -260,7 +256,6 @@ fn explicit_host_evidence_excludes_mentioned_guests() {
     let identity = identify(UNIT_B, "墨汐さやなと清澄ライラへ【#玲銘ミラ】");
     assert_eq!(ids(&identity.hosts), ["reimei-mira"]);
     assert_eq!(identity.guests, Vec::<Participant>::new());
-    assert_eq!(identity.hosts[0].evidence, ["玲銘ミラ"]);
 }
 
 #[test]

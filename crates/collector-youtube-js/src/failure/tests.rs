@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use hololive_collector_core::collecterr::RetryHintKind;
 use serde::Deserialize;
@@ -122,11 +123,11 @@ fn retry_hints_keep_the_mapped_failure() {
         (json!({"kind": "default"}), RetryHintKind::Default),
         (
             json!({"kind": "after", "after_ms": 15000}),
-            RetryHintKind::After,
+            RetryHintKind::After(Duration::from_secs(15)),
         ),
         (
             json!({"kind": "at", "at": "2026-10-02T01:02:03Z"}),
-            RetryHintKind::At,
+            RetryHintKind::At("2026-10-02T01:02:03Z".parse().expect("timestamp")),
         ),
     ];
     for (retry, kind) in cases {

@@ -9,8 +9,7 @@ use workercontract::AdmissionResult;
 
 use crate::durability::{InboxRepository, Operation, WriteOptions};
 use crate::durability::{
-    MESSAGE_IDENTITY_PREFIX, STORE_PATH_ENV, Store, StorePathError, message_identity,
-    store_options, store_path,
+    MESSAGE_IDENTITY_PREFIX, STORE_PATH_ENV, Store, StorePathError, message_identity, store_path,
 };
 
 const MIGRATION_SHA256: &str = "67B2EB8442BB7975A67ED1C91560DD119FA89B5D311FD24C70FFEBE3269C23A6";
@@ -124,16 +123,6 @@ async fn an_expired_write_deadline_maps_to_a_failed_admission() {
 }
 
 #[test]
-fn store_options_match_the_go_store() {
-    let options = store_options();
-    assert_eq!(options.read_connections, 4);
-    assert_eq!(options.connection_max_idle, Duration::from_secs(30));
-    assert_eq!(options.busy_timeout, Duration::from_secs(5));
-    assert_eq!(options.journal_size_limit, 64 * 1024 * 1024);
-    assert_eq!(options.checkpoint_interval, Duration::from_mins(5));
-}
-
-#[test]
 fn store_path_requires_a_clean_absolute_path() {
     let env = |value: &str| Env::from_pairs([(STORE_PATH_ENV, value)]);
     assert_eq!(
@@ -142,6 +131,7 @@ fn store_path_requires_a_clean_absolute_path() {
     );
     for invalid in [
         "",
+        "/",
         "relative.db",
         "/srv/../bot.db",
         "/srv/./bot.db",

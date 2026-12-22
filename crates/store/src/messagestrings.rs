@@ -67,12 +67,6 @@ pub const NOTIFY_GRADUATED_MEMBER_WARNING: Key =
 
 pub const ALARM_TYPE_ALL: Key = Key::new(NAMESPACE_ALARM_TYPE, "ALL", 0);
 
-pub const TIME_FMT_KEYS: [Key; 3] = [
-    TIME_FMT_STREAM_TIME_DAYS,
-    TIME_FMT_STREAM_TIME_HOURS_MINUTES,
-    TIME_FMT_STREAM_TIME_MINUTES,
-];
-
 pub const CALENDAR_KEYS: [Key; 7] = [
     CALENDAR_HEADER_MONTH,
     CALENDAR_SUMMARY,
@@ -83,22 +77,11 @@ pub const CALENDAR_KEYS: [Key; 7] = [
     CALENDAR_UNKNOWN,
 ];
 
-pub const NOTIFY_KEYS: [Key; 1] = [NOTIFY_GRADUATED_MEMBER_WARNING];
-
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Requirements<'a> {
     pub keys: &'a [Key],
     pub namespaces: &'a [&'a str],
 }
-
-pub const ALARM_WORKER_EGRESS: Requirements<'static> = Requirements {
-    keys: &[
-        MISC_VTUBER_FALLBACK,
-        MISC_ALARM_NO_TITLE,
-        MISC_ALARM_NO_STREAM,
-    ],
-    namespaces: &[],
-};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

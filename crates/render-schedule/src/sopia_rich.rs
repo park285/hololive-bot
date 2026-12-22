@@ -3,10 +3,10 @@ pub mod cyber;
 pub mod hud;
 pub mod pastel;
 
-use super::layout::{RowStyle, TimeKind, layout_off, text_struck, time_label};
+use super::layout::{RowStyle, Spec, TimeKind, layout_off, text_struck, time_label};
 use super::prepare::{DOW_EN, Day, View, weekday};
 use super::shapes::{SaturnStyle, crescent, dots, draw_saturn, pose, puffy_star, scallop, sparkle};
-use super::smartrows::{Cell, Spec, fit_rows};
+use super::smartrows::{Cell, fit_rows};
 use super::sopia::{BADGE_R, COLORS, Pal};
 use hololive_render::draw::canvas::{Canvas, Linear, stop};
 use hololive_render::draw::color::{Rgba, hex, rgba};
@@ -245,7 +245,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
         min_row: 2.0 * BADGE_R - 2.0,
         pad: 12.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, super::layout::K_MAX);
+    let fit = fit_rows(c.f, &v.days, &spec);
     if fit.cells.len() >= 2 {
         let y_first = t.y + fit.cells[0].h / 2.0;
         let y_last = t.y + (t.h - 46.0) - fit.cells[fit.cells.len() - 1].h / 2.0;

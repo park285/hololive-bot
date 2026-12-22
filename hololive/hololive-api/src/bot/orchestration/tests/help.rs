@@ -3,7 +3,6 @@ use std::sync::Arc;
 use hololive_bot_commands::command;
 use hololive_bot_commands::handlers::{
     DispatchContext, FallbackCommand, FallbackMetrics, FallbackReason, HelpHandler,
-    StaticHelpImages,
 };
 use kakaotalk_bot::Component;
 use time::macros::datetime;
@@ -29,7 +28,7 @@ async fn help_sends_text_to_sinks_without_images_and_records_no_fallback() {
         now: datetime!(2026 - 11 - 14 12:00:00 UTC),
     };
 
-    HelpHandler::new(StaticHelpImages, Arc::clone(&metrics))
+    HelpHandler::new(Arc::clone(&metrics))
         .execute(&ctx)
         .await
         .expect("help text");

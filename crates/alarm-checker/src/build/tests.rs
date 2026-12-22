@@ -1,10 +1,17 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use hololive_alarm_core::ledger::Notification;
 use hololive_alarm_core::payload::Broadcast;
+use hololive_alarm_youtube::kv::Kv;
 use time::Duration;
 
-use super::{live_start, notification, observed_recently, selection_label};
-use crate::dedup::ScheduleChange;
-use crate::testing::{at, stream, upcoming};
+use super::{live_start, notification, observed_recently, selection_label, subject};
+use crate::dedup::{NOTIFICATION_TTL, ScheduleChange};
+use crate::policy::{Policy, Window};
+use crate::scan::{Context, Work};
+use crate::targets::ChannelRooms;
+use crate::testing::{Database, TestKv, at, shared, stream, upcoming};
 
 #[test]
 fn selection_labels_match_the_go_metric_values() {
@@ -68,4 +75,50 @@ fn a_live_stream_counts_as_recently_observed_only_within_six_minutes() {
     ));
     assert!(!observed_recently(Some(now + Duration::SECOND), now));
     assert!(!observed_recently(None, now));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_catchup_skips_rooms_with_a_recent_or_undecodable_upcoming_marker() {
+    let database = Database::new().await;
+    let kv = Arc::new(TestKv::default());
+    let state = shared(&database.pool, Arc::clone(&kv));
+    let start = at("2026-05-24T10:00:00Z");
+    let now = start + Duration::minutes(2);
+    let live = stream("v1", "live", start);
+    for (room, marker) in [
+        ("recent", r#"{"notified_at":"2026-05-24T09:55:00Z"}"#),
+        ("undecodable", "{"),
+        ("corrupt-time", r#"{"notified_at":"yesterday"}"#),
+        ("stale", r#"{"notified_at":"2026-05-24T09:46:59Z"}"#),
+    ] {
+        let key = subject(&live).event(room).upcoming(start);
+        kv.set(&key, marker, NOTIFICATION_TTL).await.expect(room);
+    }
+    let rooms = ["recent", "undecodable", "corrupt-time", "stale", "absent"];
+    let work = Work {
+        channel: live.channel_id.clone(),
+        streams: vec![live],
+        rooms: ChannelRooms::All(rooms.map(str::to_owned).to_vec()),
+        window: Window {
+            start: now - Duration::MINUTE,
+            end: now,
+            recent: now - Duration::MINUTE,
+            capped: false,
+            initial: false,
+        },
+    };
+    let context = Context {
+        policy: Policy::default(),
+        now,
+        observed: HashMap::new(),
+        settled: HashMap::new(),
+    };
+    let notified: Vec<String> = state
+        .build(&work, &context)
+        .await
+        .expect("build")
+        .into_iter()
+        .map(|notification| notification.room_id)
+        .collect();
+    assert_eq!(notified, ["corrupt-time", "stale", "absent"]);
 }

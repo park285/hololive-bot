@@ -12,7 +12,9 @@ if [[ "${APPROVE_COLLECTOR_PAUSE:-}" != true ]]; then
   exit 2
 fi
 
-unit="$(awk -F'\t' -v slot="$slot" 'NR > 1 && $1 == slot { print $9 }' "$tool_root/scripts/deploy/lib/collector-slots.tsv")"
+# shellcheck source=scripts/deploy/lib/collector-slots.sh
+. "$tool_root/scripts/deploy/lib/collector-slots.sh"
+unit="$(collector_slot "$slot" collector_unit "$tool_root/scripts/deploy/lib/collector-slots.tsv")" || unit=""
 [[ "$unit" =~ ^hololive-collector[@a-z-]*\.service$ ]] || { echo "collector unit for slot $slot not found" >&2; exit 2; }
 
 recovery=""

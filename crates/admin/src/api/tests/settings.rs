@@ -16,7 +16,6 @@ const UNKNOWN: &str =
 async fn with_worker(worker: &Arc<Worker>, budget: Duration) -> Harness {
     Harness::with(Setup {
         alarms: worker.responder(),
-        worker: true,
         budget,
         ..Setup::default()
     })
@@ -91,7 +90,6 @@ async fn worker_failure_is_reported_once_without_retry() {
             500,
             r#"{"success":false,"error":"worker down"}"#,
         )]),
-        worker: true,
         ..Setup::default()
     })
     .await;

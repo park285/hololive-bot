@@ -4,7 +4,7 @@
 
 동기화 커밋: 4cce8f5b0bdf9625c1b3fc763f1a5db461aaaf72
 
- 재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다.
+ 재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다. handoff 판정표를 소유하는 `crates/store/src/iris/handoff.rs`도 봉인한다.
 
 상태 확인 작업은 최대 32개를 실행합니다. 모두 찬 경우 절반이 끝나거나 첫 확인 간격이 지난 뒤 비어 있는 수만큼 다시 선점합니다. 실행 중인 조회의 다음 확인 시각 중 가장 이른 시각보다 앞선 행만 추가로 선점합니다. 조회가 끝나면 해당 시각을 제외하고, 가장 이른 시각이 달라지면 남은 자리를 다시 채웁니다. 한 행의 임시 점유가 만료된 경우에도 새 작업자가 인수하면 이전 작업자의 정산은 기존 시각·요청 ID·버전 검사로 거절됩니다. 추가 선점마다 DB 쓰기 기한을 새로 계산합니다. Rust 시험에서는 시계 이동, 첫 쓰기 기한이 지난 뒤 33번째 요청의 진행, 알림 없이 한 자리가 빈 경우, 이전 확인이 끝나고 다른 확인이 남은 동안 새로운 방의 처리, 연속 알림과 완료의 순서를 확인합니다. 처리량과 스케줄링은 모델 밖입니다.
 
@@ -69,11 +69,17 @@ done
 | `SettleSubmit` | `RT/outbox.rs` `settle_claim`·`settle_accepted` → `D/outbox.rs` `settle_accepted`(`reply_outbox_settle_accepted.sql`) 또는 `settle`(`reply_outbox_settle.sql`, `_retry`, `_terminal`)이다. 정산 쓰기가 시작조차 못 하면 결과 불명으로 남고 lease 회수가 처리한다. 모두 `claim_token = ?2 AND status = 'submitting'`일 때만 바꾼다. 접수되면 `iris_request_id`를 적는다. 행의 `client_request_id`는 바뀌지 않으므로, 이전 요청이 Iris에서 대기나 완료면 같은 ID를 다시 받고 실패면 새 ID를 받는다(Iris `verification/tla/ReplyAdmission/COVERAGE.md`의 `DuplicateOrConflict`: queued·handoff_completed는 같은 ID의 중복 성공, failed는 재발급 가능 충돌). 모델은 이전 요청이 대기·완료면 `req`를 그대로 두고, 아니면 실행 토큰을 새 요청 ID로 쓴다. |
 | `ReclaimExpired` | `D/outbox/reclaim.rs` `reclaim_expired`의 트랜잭션 하나다. `reply_outbox_reclaim_candidates.sql`로 lease가 지난 `submitting` 행을 고르고, Iris 방이고 시간·시도 한도 안이면 `reply_outbox_reclaim_requeue.sql`로 `pending`, 아니면 `reply_outbox_reclaim_review.sql`로 `manual_review`로 보낸다. 공식 카카오 방은 미발송을 증명할 수 없으므로 허가 이력과 관계없이 수동 검토로 갑니다. 한 행이라도 바뀌었으면 `Changed::ReplyReclaimSnapshot`으로 되돌린다. lease 만료는 처리 중 언제든 일어나게 두었다. |
 | `HandoffClaim` | `D/outbox/handoff.rs` `claim_handoff_due`(`reply_outbox_handoff_claim.sql`)다. `accepted` 행의 `handoff_next_check_at`과 `row_version`을 올리고 그 값과 `iris_request_id`, 시도 수, 허가 수, 시간 한도 여부를 가져간다. 소프트 선점 시간이 지나면 다른 확인이 같은 행을 다시 선점할 수 있으므로 확인 2개가 겹칠 수 있다. |
-| `HandoffSettle` | `RT/handoff.rs` `reconcile_one`이다. Iris `get_reply_status`는 트랜잭션 밖이고, `decide_handoff`는 선점 때 가져간 값만 쓴다. 그 뒤 `D/outbox/handoff.rs`의 `settle_handoff`(`reply_outbox_handoff_terminal.sql`, `_settle`, `_requeue`) 또는 `reschedule_handoff`(`reply_outbox_handoff_reschedule.sql`)가 id, `accepted`, `claim_token IS NULL`, `handoff_next_check_at`, `iris_request_id`, `row_version`이 모두 같을 때만 바꾼다. 모델의 `fresh` 표시는 `row_version`과 `handoff_next_check_at`을 함께 나타내며, 그 행에 다른 쓰기가 있으면 거짓이 된다. 확인 결과는 선점 때 가져간 요청의 Iris 상태(대기, 완료, 실패)나 조회 실패다. 404·요청 ID 불일치·영구 전송 오류·대기 시간 초과는 `manual_review`라 조회 실패로 묶었다. Iris 조회와 정산을 한 동작으로 합쳤으므로 조회 뒤 정산 전의 Iris 상태 변화는 따로 나누지 않는다. 완료와 실패는 끝 상태라 결과가 같다. `room_not_joined`는 시도 수와 관계없이 `dead`가 되는 비활성 종료라 모델에 넣지 않았다. 그래서 시도 한도 전의 `accepted` → `dead`는 탐색하지 않는다. |
+| `HandoffSettle` | `RT/handoff.rs` `reconcile_one`이다. Iris `get_reply_status`는 트랜잭션 밖이고, `decide_handoff`는 선점 때 가져간 값과 조회 결과만 `crates/store/src/iris/handoff.rs`의 `decide`에 넘긴다. 판정표는 그 파일이 소유하고, `decide_handoff`는 시도 수·허가 수·`replay_window_closed`로 재시도 가능 여부를 계산한 뒤 판정을 행의 상태로 옮긴다. 그 뒤 `D/outbox/handoff.rs`의 `settle_handoff`(`reply_outbox_handoff_terminal.sql`, `_settle`, `_requeue`) 또는 `reschedule_handoff`(`reply_outbox_handoff_reschedule.sql`)가 id, `accepted`, `claim_token IS NULL`, `handoff_next_check_at`, `iris_request_id`, `row_version`이 모두 같을 때만 바꾼다. 모델의 `fresh` 표시는 `row_version`과 `handoff_next_check_at`을 함께 나타내며, 그 행에 다른 쓰기가 있으면 거짓이 된다. 확인 결과는 선점 때 가져간 요청의 Iris 상태(대기, 완료, 실패)나 조회 실패다. 404·요청 ID 불일치·영구 전송 오류·대기 시간 초과는 `manual_review`라 조회 실패로 묶었다. Iris 조회와 정산을 한 동작으로 합쳤으므로 조회 뒤 정산 전의 Iris 상태 변화는 따로 나누지 않는다. 완료와 실패는 끝 상태라 결과가 같다. `room_not_joined`는 시도 수와 관계없이 `dead`가 되는 비활성 종료라 모델에 넣지 않았다. 그래서 시도 한도 전의 `accepted` → `dead`는 탐색하지 않는다. |
 | `IrisFinishes` | Iris가 접수한 답장을 처리해 그 요청이 완료나 실패가 되는 시점이다. 한 번만 일어나고 되돌아가지 않는다. |
 | `GrantReplay` | `D/outbox/operator.rs` `Store::grant_manual_replay`에서 `reply_outbox_operator_target.sql`로 검토 상태·생성 시각·기존 허가 수를 읽고 `reply_outbox_replay_grant.sql`과 감사 기록을 함께 반영합니다. 공급자 표시는 별도 폐기 검증용이며 허가 전이에는 관여하지 않습니다. 코드는 cutoff 뒤 허가를 거부하지만 모델은 허가를 언제든 허용해 더 넓게 본다. 폐기(`discard_manual_review`)는 `manual_review`처럼 비활성 상태라 위 규칙에 영향이 없고 허가 가능성만 없애므로 뺐다. |
 | `HorizonPasses` | 시간이 흘러 `first_attempt_at <= now - automatic_replay_horizon`이 참이 되는 시점이다. 첫 시도 뒤 언제든 한 번 일어난다. |
 | `CutoffPasses` | 시간이 흘러 `created_at <= now - MANUAL_REPLAY_CUTOFF`가 참이 되는 시점이다. cutoff는 허가한 행의 창만 바꾸므로 허가 뒤 언제든 한 번 일어나게 둔다. 허가보다 cutoff가 먼저 지나는 실행은 허가 직후 cutoff가 지나는 실행과 같은 상태를 거친다. 자동 한도는 첫 시도부터 재므로 cutoff와 어느 쪽이 먼저 지날지 정해져 있지 않다. 기본값 144시간에서는 cutoff가 먼저이며 그 뒤의 자동 재발송은 정상이다. |
+
+### 모델 전이를 바꾸지 않은 소스 변경
+
+- `RT/outbox.rs`: 접수된 답장이 도달할 수 없던 실패 분류 분기와 중복된 결과 불명 분기를 없앴습니다. 발송 결과별 정산 상태는 같습니다.
+- `RT/handoff.rs`: 자체 판정표 대신 `crates/store/src/iris/handoff.rs`의 `decide`를 씁니다. 재발급 세대는 발송 쪽이 관리하므로 0을 넘기고, 시도 한도는 이전처럼 행의 시도 수와 허가 수로 계산합니다. 상태와 오류 코드는 같습니다.
+- `D/sql.rs`: 새 inbox 소유자가 이전 소유자의 끝나지 않은 명령을 `outcome_unknown`으로 닫는 문장을 추가했습니다. 이 문장은 `bot_command_executions`만 바꾸며 답장 outbox에는 접근하지 않습니다.
 
 ## 검출력 확인
 

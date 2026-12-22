@@ -77,7 +77,6 @@ fn tier_constants_match_go() {
         ]
     );
     assert_eq!(super::LIVE_CATCHUP_WINDOW, Duration::minutes(6));
-    assert_eq!(super::LIVE_CATCHUP_SUPPRESS_WINDOW, Duration::minutes(15));
 }
 
 #[test]

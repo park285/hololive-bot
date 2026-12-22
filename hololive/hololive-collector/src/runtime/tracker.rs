@@ -1,7 +1,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use hololive_collector_core::collecterr::CollectError;
-use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
+use hololive_collector_core::collecterr::{CollectError, invariant};
+use hololive_model::contracts::sourceobservation::Status;
 use serde::Serialize;
 
 pub const MAX_HANDOFF_CANDIDATES: usize = 32;
@@ -15,17 +15,6 @@ pub enum HandoffState {
     Pending,
     Processing,
     Processed,
-}
-
-impl HandoffState {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "NONE",
-            Self::Pending => "PENDING",
-            Self::Processing => "PROCESSING",
-            Self::Processed => "PROCESSED",
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -128,12 +117,4 @@ const fn state(status: Option<Status>) -> HandoffState {
         Some(Status::Processed) => HandoffState::Processed,
         Some(Status::DeadLetter) | None => HandoffState::None,
     }
-}
-
-fn invariant(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::InternalInvariant,
-        FailureClass::Internal,
-        message,
-    )
 }

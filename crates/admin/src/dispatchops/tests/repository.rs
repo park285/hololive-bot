@@ -7,6 +7,8 @@ use super::super::{
 };
 
 const ROLE: &str = "hololive_runtime";
+const OPERATOR_REQUEUE: &str =
+    include_str!("../../../../../scripts/runtime/sql/alarm-dispatch/requeue.sql");
 
 const EVENT: Statement = Statement::asset(
     "INSERT INTO alarm_dispatch_events (event_key, payload_hash, alarm_type, payload) VALUES ('test-event', repeat('a', 64), 'LIVE', '{}') RETURNING id",
@@ -40,13 +42,21 @@ async fn fixture() -> Fixture {
     }
 }
 
-async fn exec(pool: &Pool, sql: &'static str) {
+async fn exec(pool: &Pool, sql: &str) {
     pool.acquire()
         .await
         .expect("lease")
         .batch_execute(sql)
         .await
         .expect(sql);
+}
+
+async fn operator_requeue(pool: &Pool, delivery: &str) {
+    let sql = OPERATOR_REQUEUE
+        .replace(":'id'", &format!("'{delivery}'"))
+        .replace(":'operator_id'", "'operator-1'")
+        .replace(":'reason'", "'runbook'");
+    exec(pool, &sql).await;
 }
 
 async fn unit(lease: &Lease, key: &str, group: &str, request: &str) -> i64 {
@@ -429,4 +439,41 @@ async fn settlement_cancels_or_quarantines_the_group() {
             row("manual_cancel", "quarantined", "cancelled")
         ]
     );
+}
+
+#[tokio::test]
+async fn operator_requeue_moves_the_whole_send_unit() {
+    let fx = fixture().await;
+    let ids = seed(&fx.admin, 2, true).await;
+    operator_requeue(&fx.admin, &ids[0]).await;
+    assert_eq!(statuses(&fx.admin).await, ["retry", "retry"]);
+    let row = || -> AuditRow {
+        (
+            "manual_requeue".to_owned(),
+            "dlq".to_owned(),
+            "retry".to_owned(),
+            true,
+        )
+    };
+    assert_eq!(audits(&fx.admin).await, [row(), row()]);
+}
+
+#[tokio::test]
+async fn operator_requeue_refuses_a_unit_with_a_sent_sibling() {
+    let fx = fixture().await;
+    let ids = seed(&fx.admin, 2, true).await;
+    exec(&fx.admin, "UPDATE alarm_dispatch_deliveries SET status = 'sent', sent_at = now() WHERE id = (SELECT max(id) FROM alarm_dispatch_deliveries)").await;
+    operator_requeue(&fx.admin, &ids[0]).await;
+    assert_eq!(statuses(&fx.admin).await, ["dlq", "sent"]);
+    assert_eq!(audits(&fx.admin).await, []);
+}
+
+#[tokio::test]
+async fn operator_requeue_refuses_an_admitted_delivery() {
+    let fx = fixture().await;
+    let ids = seed(&fx.admin, 1, true).await;
+    exec(&fx.admin, "UPDATE alarm_dispatch_deliveries SET status = 'quarantined', quarantined_at = now(), sent_at = now()").await;
+    operator_requeue(&fx.admin, &ids[0]).await;
+    assert_eq!(statuses(&fx.admin).await, ["quarantined"]);
+    assert_eq!(audits(&fx.admin).await, []);
 }

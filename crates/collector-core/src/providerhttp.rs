@@ -19,7 +19,7 @@ use reqwest::Url;
 use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::sync::Semaphore;
 
-use crate::collecterr::{self, CollectError};
+use crate::collecterr::{self, CollectError, configuration};
 
 pub use url::BaseUrl;
 
@@ -130,7 +130,7 @@ impl ProviderHttpClient {
             .pool_max_idle_per_host(config.max_idle_conns)
             .tcp_keepalive(TCP_KEEPALIVE)
             .build()
-            .map_err(|error| configuration(&format!("build provider HTTP client: {error}")))?;
+            .map_err(|error| configuration(format!("build provider HTTP client: {error}")))?;
         Ok(Self {
             http,
             permits: Semaphore::new(config.max_conns),
@@ -185,15 +185,7 @@ fn tls_config() -> Result<rustls::ClientConfig, CollectError> {
         .with_safe_default_protocol_versions()
         .and_then(BuilderVerifierExt::with_platform_verifier)
         .map(rustls::ConfigBuilder::<rustls::ClientConfig, rustls::client::WantsClientCert>::with_no_client_auth)
-        .map_err(|error| configuration(&format!("load provider TLS trust roots: {error}")))
-}
-
-pub fn configuration(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::Configuration,
-        FailureClass::Configuration,
-        message,
-    )
+        .map_err(|error| configuration(format!("load provider TLS trust roots: {error}")))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

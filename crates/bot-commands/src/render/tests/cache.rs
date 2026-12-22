@@ -6,7 +6,7 @@ use bytes::Bytes;
 use super::support::{image, png};
 use crate::render::cache::{ImageCache, Limits};
 use crate::render::generation::{COMMIT_STRIPES, Commit, Generations, stripe};
-use crate::render::metrics::{CacheName, Lookup, Metrics, Path, Tier};
+use crate::render::metrics::{CacheName, Eviction, Lookup, Metrics, Path, Tier};
 use crate::render::{calendar, schedule};
 
 fn cache(entries: usize, bytes: usize) -> (ImageCache<String>, Arc<Metrics>) {
@@ -23,9 +23,14 @@ fn key(name: &str) -> String {
     name.to_owned()
 }
 
+fn hits_and_misses(metrics: &Metrics, path: Path) -> (u64, u64) {
+    let count = |result| metrics.lookups((CacheName::Schedule, Tier::Memory, path, result));
+    (count(Lookup::Hit), count(Lookup::Miss))
+}
+
 #[test]
 fn byte_limit_evicts_least_recently_used_and_rejects_oversized_entries() {
-    let (cache, _) = cache(10, 250);
+    let (cache, metrics) = cache(10, 250);
     assert!(cache.put(&key("a"), &image(100, b'A'), 1));
     assert!(cache.put(&key("b"), &image(100, b'B'), 1));
     assert!(cache.has(&key("a"), Path::Request));
@@ -33,40 +38,41 @@ fn byte_limit_evicts_least_recently_used_and_rejects_oversized_entries() {
     assert!(!cache.has(&key("b"), Path::Request));
     assert!(cache.has(&key("a"), Path::Request) && cache.has(&key("c"), Path::Request));
     oversized_entries_are_rejected(&cache);
+    assert_eq!(
+        (
+            metrics.evictions(CacheName::Schedule, Eviction::Bytes),
+            hits_and_misses(&metrics, Path::Request),
+        ),
+        (1, (3, 2))
+    );
 }
 
 fn oversized_entries_are_rejected(cache: &ImageCache<String>) {
     assert!(!cache.put(&key("x"), &image(300, b'X'), 1));
     assert!(!cache.put(&key("a"), &image(300, b'A'), 2));
     assert!(!cache.has(&key("a"), Path::Request));
-
-    let stats = cache.stats();
-    assert_eq!(
-        (stats.entries, stats.bytes, stats.evictions_bytes),
-        (1, 100, 1)
-    );
-    assert!(stats.hit_ratio() > 0.0);
+    assert_eq!(cache.size(), (1, 100));
 }
 
 #[test]
 fn entry_limit_evicts_the_oldest_entry() {
-    let (cache, _) = cache(2, 1 << 20);
+    let (cache, metrics) = cache(2, 1 << 20);
     for name in ["1", "2", "3"] {
         assert!(cache.put(&key(name), &image(16, b'x'), 1));
     }
     assert!(cache.get_quiet(&key("1")).is_none());
     assert!(cache.get_quiet(&key("2")).is_some() && cache.get_quiet(&key("3")).is_some());
-    assert_eq!(cache.stats().evictions_count, 1);
+    assert_eq!(metrics.evictions(CacheName::Schedule, Eviction::Count), 1);
 }
 
 #[test]
 fn an_older_generation_never_overwrites_a_newer_entry() {
-    let (cache, _) = cache(8, 4096);
+    let (cache, metrics) = cache(8, 4096);
     let fresh = image(32, b'N');
     assert!(cache.put(&key("k"), &fresh, 5));
     assert!(!cache.put(&key("k"), &image(32, b'O'), 4));
     assert_eq!(cache.get_quiet(&key("k")), Some(fresh));
-    assert_eq!(cache.stats().stale_skips, 1);
+    assert_eq!(metrics.stale_skips(CacheName::Schedule), 1);
 }
 
 #[test]
@@ -75,16 +81,10 @@ fn quiet_lookups_do_not_count_hits_or_metrics() {
     assert!(cache.put(&key("k"), &image(8, 1), 1));
     assert!(cache.get_quiet(&key("k")).is_some());
     assert!(cache.get_quiet(&key("missing")).is_none());
-    assert_eq!((cache.stats().hits, cache.stats().misses), (0, 0));
+    assert_eq!(hits_and_misses(&metrics, Path::Request), (0, 0));
+    assert_eq!(hits_and_misses(&metrics, Path::Prewarm), (0, 0));
     assert!(cache.get(&key("missing"), Path::Prewarm).is_none());
-    let miss = (
-        CacheName::Schedule,
-        Tier::Memory,
-        Path::Prewarm,
-        Lookup::Miss,
-    );
-    assert_eq!(metrics.lookups(miss), 1);
-    assert_eq!(cache.stats().misses, 1);
+    assert_eq!(hits_and_misses(&metrics, Path::Prewarm), (0, 1));
 }
 
 #[test]
@@ -95,11 +95,11 @@ fn has_records_hits_and_misses_and_get_quiet_stays_silent() {
         (
             cache.get_quiet(&key("k")).is_some(),
             cache.get_quiet(&key("missing")).is_some(),
-            cache.stats().hits,
-            cache.stats().misses,
         ),
-        (true, false, 0, 0)
+        (true, false)
     );
+    assert_eq!(hits_and_misses(&metrics, Path::Request), (0, 0));
+    assert_eq!(hits_and_misses(&metrics, Path::Prewarm), (0, 0));
     assert_eq!(
         (
             cache.has(&key("k"), Path::Prewarm),
@@ -107,27 +107,7 @@ fn has_records_hits_and_misses_and_get_quiet_stays_silent() {
         ),
         (true, false)
     );
-    let hit = (
-        CacheName::Schedule,
-        Tier::Memory,
-        Path::Prewarm,
-        Lookup::Hit,
-    );
-    let miss = (
-        CacheName::Schedule,
-        Tier::Memory,
-        Path::Prewarm,
-        Lookup::Miss,
-    );
-    assert_eq!(
-        (
-            metrics.lookups(hit),
-            metrics.lookups(miss),
-            cache.stats().hits,
-            cache.stats().misses,
-        ),
-        (1, 1, 1, 1)
-    );
+    assert_eq!(hits_and_misses(&metrics, Path::Prewarm), (1, 1));
 }
 
 #[test]

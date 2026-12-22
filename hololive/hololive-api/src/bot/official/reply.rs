@@ -2,7 +2,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
-use hololive_bot_commands::handlers::{ImageOptions, ListEntry, ListReply, ReplySink, SendError};
+use hololive_bot_commands::handlers::{
+    ImageOptions, ListEntry, ListReply, ReplySink, SendError, TextFile,
+};
 use hololive_shared::kakaobot::{cap_outputs, push_text};
 use hololive_store::template::Format;
 use kakaotalk_bot::model::limits::{MAX_CAROUSEL_ITEMS, MAX_LIST_CARD_ITEMS, MAX_OUTPUTS};
@@ -175,12 +177,11 @@ impl ReplySink for ReplyBuffer {
     fn send_text_file(
         &self,
         room: &str,
-        _file_name: &str,
-        text: &str,
+        file: TextFile<'_>,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         let pushed = self
             .check_room(room)
-            .map(|()| self.push(Item::Text(text.to_owned())));
+            .map(|()| self.push(Item::Text(file.text.to_owned())));
         std::future::ready(pushed)
     }
 

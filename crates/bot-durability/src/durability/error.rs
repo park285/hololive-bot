@@ -1,6 +1,5 @@
 use std::error::Error as StdError;
 use std::fmt;
-use std::time::Duration;
 
 use hololive_shared::privacylog;
 use sqlitedb::WriteError;
@@ -25,8 +24,6 @@ pub enum Invalid {
     OrdinalOutOfRange,
     #[error("manual review retention must not be shorter than terminal retention")]
     RetentionOrder,
-    #[error("unsupported webhook nonce replay window {0:?}")]
-    NonceWindow(Duration),
     #[error("image bytes are not PNG, JPEG, GIF or WebP")]
     UnsupportedImage,
 }
@@ -176,13 +173,6 @@ impl Error {
         match self {
             Self::InvalidArgument(_) => None,
             Self::Database(failure) => Some(failure.operation),
-        }
-    }
-
-    pub fn message_token(&self) -> Option<&str> {
-        match self {
-            Self::InvalidArgument(_) => None,
-            Self::Database(failure) => failure.message_token.as_deref(),
         }
     }
 

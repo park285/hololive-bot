@@ -5,49 +5,50 @@ use serde::Deserialize;
 
 use super::Type;
 use super::classify::normalize_text;
-use super::review::{ReviewError, VideoReview, validate_video_reviews};
 
-const RULES_JSON: &str = include_str!("rules.json");
+pub(super) const RULES_JSON: &str = include_str!("rules.json");
 
-static EMBEDDED: LazyLock<Rules> = LazyLock::new(|| {
-    Rules::from_json(RULES_JSON).expect("embedded broadcast type rules are valid")
-});
+static EMBEDDED: LazyLock<Rules> =
+    LazyLock::new(|| parse(RULES_JSON).expect("embedded broadcast type rules are valid"));
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawTitleRule {
+pub(super) struct RawTitleRule {
     #[serde(rename = "type")]
-    kind: String,
-    keywords: Vec<String>,
+    kind: Type,
+    pub(super) keywords: Vec<String>,
     #[serde(default)]
-    exact_tags: Vec<String>,
+    pub(super) exact_tags: Vec<String>,
     #[serde(default)]
     reject_keywords: Vec<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawGameTagRules {
+pub(super) struct RawGameTagRules {
     reject_keywords: Vec<String>,
     exact: Vec<String>,
-    contains: Vec<String>,
+    pub(super) contains: Vec<String>,
     #[serde(default)]
     tag_only: Vec<String>,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RawRules {
-    version: String,
-    #[serde(default)]
-    source_notes: Vec<String>,
-    topics: BTreeMap<String, String>,
+    topics: BTreeMap<String, Type>,
     title_rules: Vec<RawTitleRule>,
     #[serde(default)]
     generic_title_rules: Vec<RawTitleRule>,
     game_title_tag: RawGameTagRules,
     #[serde(default)]
-    reviewed_videos: BTreeMap<String, VideoReview>,
+    reviewed_videos: HashMap<String, ReviewEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct ReviewEntry {
+    pub(super) channel_id: String,
+    #[serde(rename = "type")]
+    pub(super) kind: Type,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,100 +68,54 @@ pub(super) struct GameTagRules {
 }
 
 #[derive(Clone, Debug)]
-pub struct Rules {
+pub(super) struct Rules {
     pub(super) topics: HashMap<String, Type>,
     pub(super) title: Vec<TitleRule>,
     pub(super) generic: Vec<TitleRule>,
     pub(super) game_tag: GameTagRules,
-    pub(super) reviewed_videos: HashMap<String, (Type, VideoReview)>,
+    pub(super) reviewed_videos: HashMap<String, ReviewEntry>,
     pub(super) game_topic_tags: Vec<String>,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum RulesError {
-    #[error("decode broadcast type rules: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("missing version")]
-    MissingVersion,
-    #[error("topic {topic:?} uses unknown type {kind:?}")]
-    UnknownTopicType { topic: String, kind: String },
-    #[error("{section} uses unknown type {kind:?}")]
-    UnknownRuleType { section: &'static str, kind: String },
-    #[error("{section} {kind:?} has no keywords or exact tags")]
-    EmptyRule { section: &'static str, kind: String },
-    #[error("validate broadcast video reviews: {0}")]
-    Review(#[from] ReviewError),
 }
 
 impl Rules {
     pub(super) fn embedded() -> &'static Self {
         &EMBEDDED
     }
-
-    pub fn from_json(raw: &str) -> Result<Self, RulesError> {
-        let parsed: RawRules = serde_json::from_str(raw)?;
-        let _ = &parsed.source_notes;
-        if parsed.version.trim().is_empty() {
-            return Err(RulesError::MissingVersion);
-        }
-        let topics = parse_topics(parsed.topics)?;
-        let title_rules = parse_rule_set("title rule", parsed.title_rules)?;
-        let generic = parse_rule_set("generic title rule", parsed.generic_title_rules)?;
-        let reviews = validate_video_reviews(&parsed.reviewed_videos)?;
-        let game_topic_tags = build_game_topic_tags(&topics);
-        let game_tag = GameTagRules {
-            reject_keywords: normalize_keywords(&parsed.game_title_tag.reject_keywords),
-            exact: normalize_title_tags(&parsed.game_title_tag.exact),
-            contains: normalize_keywords(&parsed.game_title_tag.contains),
-            tag_only: normalize_keywords(&parsed.game_title_tag.tag_only),
-        };
-        Ok(Self {
-            topics,
-            title: title_rules,
-            generic,
-            game_tag,
-            reviewed_videos: reviews.into_iter().collect(),
-            game_topic_tags,
-        })
-    }
 }
 
-fn parse_topics(raw: BTreeMap<String, String>) -> Result<HashMap<String, Type>, RulesError> {
-    let mut topics = HashMap::with_capacity(raw.len());
-    for (topic, kind_code) in raw {
-        let kind = Type::from_code(&kind_code).ok_or_else(|| RulesError::UnknownTopicType {
-            topic: topic.clone(),
-            kind: kind_code,
-        })?;
-        topics.insert(normalize_topic(&topic), kind);
-    }
-    Ok(topics)
+fn parse(raw: &str) -> Result<Rules, serde_json::Error> {
+    let parsed: RawRules = serde_json::from_str(raw)?;
+    let topics: HashMap<String, Type> = parsed
+        .topics
+        .into_iter()
+        .map(|(topic, kind)| (normalize_topic(&topic), kind))
+        .collect();
+    let game_tag = parsed.game_title_tag;
+    Ok(Rules {
+        title: title_rules(&parsed.title_rules),
+        generic: title_rules(&parsed.generic_title_rules),
+        game_tag: GameTagRules {
+            reject_keywords: normalize_keywords(&game_tag.reject_keywords),
+            exact: normalize_keywords(&game_tag.exact),
+            contains: normalize_keywords(&game_tag.contains),
+            tag_only: normalize_keywords(&game_tag.tag_only),
+        },
+        reviewed_videos: parsed.reviewed_videos,
+        game_topic_tags: build_game_topic_tags(&topics),
+        topics,
+    })
 }
 
-fn parse_rule_set(
-    section: &'static str,
-    rules: Vec<RawTitleRule>,
-) -> Result<Vec<TitleRule>, RulesError> {
-    let mut out = Vec::with_capacity(rules.len());
-    for rule in rules {
-        let kind = Type::from_code(&rule.kind).ok_or_else(|| RulesError::UnknownRuleType {
-            section,
-            kind: rule.kind.clone(),
-        })?;
-        if rule.keywords.is_empty() && rule.exact_tags.is_empty() {
-            return Err(RulesError::EmptyRule {
-                section,
-                kind: rule.kind,
-            });
-        }
-        out.push(TitleRule {
-            kind,
+fn title_rules(rules: &[RawTitleRule]) -> Vec<TitleRule> {
+    rules
+        .iter()
+        .map(|rule| TitleRule {
+            kind: rule.kind,
             keywords: normalize_keywords(&rule.keywords),
-            exact_tags: normalize_title_tags(&rule.exact_tags),
+            exact_tags: normalize_keywords(&rule.exact_tags),
             reject_keywords: normalize_keywords(&rule.reject_keywords),
-        });
-    }
-    Ok(out)
+        })
+        .collect()
 }
 
 fn build_game_topic_tags(topics: &HashMap<String, Type>) -> Vec<String> {
@@ -182,14 +137,6 @@ fn normalize_keywords(values: &[String]) -> Vec<String> {
         }
     }
     out
-}
-
-fn normalize_title_tags(values: &[String]) -> Vec<String> {
-    values
-        .iter()
-        .map(|value| normalize_text(value))
-        .filter(|value| !value.is_empty())
-        .collect()
 }
 
 pub(super) fn normalize_topic(value: &str) -> String {

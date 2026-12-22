@@ -6,7 +6,7 @@ use hololive_model::contracts::sourceobservation::ObservationKind as Kind;
 
 use super::client::CommunityClient;
 use super::validation::community_rows;
-use super::{MAX_RESULTS_PER_PAGE, Quality, emit, mapper, page_limits, pagination_of};
+use super::{MAX_RESULTS_PER_PAGE, Quality, emit, mapper, max_pages, pagination_of};
 use crate::CommunityRequest;
 
 pub struct CommunityRunner<C> {
@@ -26,12 +26,10 @@ impl<C: CommunityClient> JobRunner for CommunityRunner<C> {
 
     async fn collect(&self, input: &RunInput) -> Result<CollectResult, CollectError> {
         let started = Instant::now();
-        let (max_pages, max_success_response_bytes) = page_limits(input);
         let request = CommunityRequest {
             channel_id: input.subject().to_owned(),
             max_results: MAX_RESULTS_PER_PAGE,
-            max_pages,
-            max_success_response_bytes,
+            max_pages: max_pages(input),
         };
         let result = self.client.fetch_community(&request).await?;
         let page = result.pagination();

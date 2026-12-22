@@ -34,7 +34,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
             c,
             30.0,
             (hex(0x86E2DA), rgba(0xFFFFFF, 0.55), 1.0),
-            (rgba(0x1B3D92, 0.24), 0.0),
+            rgba(0x1B3D92, 0.24),
         );
     });
     let (vb, tb) = boxes(c);

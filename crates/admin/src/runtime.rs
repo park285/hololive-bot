@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use envutil::Env;
 use hololive_api_shared::acl::Acl;
+use hololive_api_shared::alarmhttp;
 use hololive_api_shared::officialidentity::Directory;
 use hololive_db::postgres::Pool;
 use hololive_http::exposition::Gather;
@@ -11,16 +12,19 @@ use hololive_schedule_poster as poster;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
 use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
+use hololive_store::kakaoroom::DeliveryPauses;
 use hololive_store::member::Roster;
 use hololive_valkey::Valkey;
+use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::api::{Mount, RateLimit};
+use crate::api::{self, Mount, RateLimit};
 use crate::config::AdminPlaneConfig;
-use crate::settings as adminsettings;
+use crate::dispatchops;
+use crate::settings::Applier;
 
 pub mod foundation;
 pub mod posters;
@@ -29,42 +33,12 @@ pub mod tasks;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CardDataChange {
-    pub all: bool,
-    pub schedule_channel_id: String,
-    pub profile_member_id: i32,
-    pub profile_channel_ids: Vec<String>,
-}
-
-impl CardDataChange {
-    pub fn all() -> Self {
-        Self {
-            all: true,
-            ..Self::default()
-        }
-    }
-
-    pub fn schedule(channel_id: String) -> Self {
-        Self {
-            schedule_channel_id: channel_id,
-            ..Self::default()
-        }
-    }
-
-    pub fn profile_member(member_id: i32) -> Self {
-        Self {
-            profile_member_id: member_id,
-            ..Self::default()
-        }
-    }
-
-    pub fn profile_channels(channel_ids: Vec<String>) -> Self {
-        Self {
-            profile_channel_ids: channel_ids,
-            ..Self::default()
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardDataChange {
+    All,
+    Schedule(String),
+    ProfileMember(i32),
+    ProfileChannels(Vec<String>),
 }
 
 pub type OnCardDataChanged = Arc<dyn Fn(CardDataChange) + Send + Sync>;
@@ -73,6 +47,7 @@ pub struct Dependencies {
     pub pool: Pool,
     pub valkey: Valkey,
     pub acl: Arc<Acl>,
+    pub directory: Arc<Directory>,
     pub holodex: Arc<hololive_holodex::Provider>,
     pub iris_rooms: Option<iris_client::Client>,
     pub health: Arc<Health>,
@@ -173,11 +148,10 @@ impl AdminPlane {
                 "API_SECRET_KEY is required for admin API runtime",
             ));
         }
-        let directory = Arc::new(Directory::new(deps.pool.clone()));
         let (roster_tx, roster_rx) = watch::channel::<Option<Arc<Roster>>>(None);
         let roster_notify = Arc::new(Notify::new());
         let roster_bridge = tasks::RosterBridge::new(
-            Arc::clone(&directory),
+            Arc::clone(&deps.directory),
             roster_tx,
             Arc::clone(&roster_notify),
         );
@@ -195,14 +169,13 @@ impl AdminPlane {
         let mounted = mount_http(
             config,
             &deps,
-            &directory,
             HttpMountExtras {
                 poster_store: &poster_store,
                 poster_service: poster_service.as_ref(),
                 roster_notify: &roster_notify,
             },
         )?;
-        let photo_sync = tasks::build_photo_sync(config, &deps, directory, roster_notify);
+        let photo_sync = tasks::build_photo_sync(config, &deps, roster_notify);
 
         Ok(Self {
             config: config.clone(),
@@ -247,29 +220,37 @@ struct HttpMountExtras<'a> {
 fn mount_http(
     config: &AdminPlaneConfig,
     deps: &Dependencies,
-    directory: &Arc<Directory>,
     extras: HttpMountExtras<'_>,
 ) -> Result<Mount, Failure> {
-    let alarms = Arc::new(foundation::build_alarm_provider(config)?);
+    let alarms = Arc::new(alarmhttp::connect_provider(
+        &config.alarm_service_url,
+        config.server.api_key.expose(),
+        &config.internal_h3,
+    )?);
     let settings = Arc::new(foundation::build_settings(config)?);
-    let applier = Arc::new(adminsettings::Applier::new(Some(Arc::clone(&alarms))));
-    let x_spaces = foundation::load_x_spaces(deps.pool.clone(), &config.x_spaces_key_file)?;
-    let rate_limit = RateLimit::sliding(&deps.valkey)
-        .map_err(|error| Failure::wrap("build admin rate limit", error))?;
+    let sessions = foundation::load_x_spaces(deps.pool.clone(), &config.x_spaces_key_file)?;
+    let rate_limit = RateLimit::sliding(&deps.valkey);
     let collect = extras.poster_service.map(|svc| {
         let trigger = svc.trigger();
-        Arc::new(move || trigger.request()) as crate::api::Collect
+        Arc::new(move || trigger.request()) as api::Collect
     });
-    Ok(server::mount_api(server::MountInput {
-        deps,
-        directory: Arc::clone(directory),
+    let deps = api::Deps {
+        pool: deps.pool.clone(),
+        directory: Arc::clone(&deps.directory),
+        applier: Arc::new(Applier::new(Arc::clone(&alarms))),
         alarms,
-        settings,
-        applier,
-        x_spaces,
+        acl: Arc::clone(&deps.acl),
+        rooms: deps.iris_rooms.clone(),
+        pauses: DeliveryPauses::new(deps.pool.clone()),
+        dispatch: dispatchops::Repository::new(deps.pool.clone()),
+        sessions,
         posters: extras.poster_store.clone(),
         collect,
-        rate_limit,
-        roster_notify: Arc::clone(extras.roster_notify),
-    }))
+        health: Arc::clone(&deps.health),
+        settings,
+        streams: Arc::clone(&deps.holodex),
+        on_member_changed: server::member_changed(deps, Arc::clone(extras.roster_notify)),
+        now: OffsetDateTime::now_utc,
+    };
+    Ok(api::mount(deps, rate_limit))
 }

@@ -89,15 +89,17 @@ impl ScheduleCardRenderer for FakeRenderer {
             .unwrap_or_else(|| Ok(Bytes::from_static(b"page")))
     }
 
-    fn render_changes(
+    fn render_notice(
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
     ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
-        self.seen_highlights
-            .lock()
-            .expect("highlights")
-            .push(post_ids.to_vec());
+        if !post_ids.is_empty() {
+            self.seen_highlights
+                .lock()
+                .expect("highlights")
+                .push(post_ids.to_vec());
+        }
         self.render_schedule(request)
     }
 }

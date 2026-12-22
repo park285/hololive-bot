@@ -12,7 +12,7 @@ use super::schedule::until;
 use super::support::{
     FakeCalendar, FakeSchedule, Rig, card_schedule, extracted_page, member, photos,
 };
-use crate::render::calendar::{Calendar, CalendarMonth};
+use crate::render::calendar::CalendarMonth;
 use crate::render::metrics::{Mode, PrerenderKind};
 use crate::render::prerender::{Prerenderer, Sources};
 use crate::render::schedule::Schedule;
@@ -92,7 +92,6 @@ const fn kst_evening() -> OffsetDateTime {
 
 struct Setup {
     prerenderer: Arc<Prerenderer<Arc<Stub>>>,
-    calendar: Calendar,
     schedule: Schedule,
     stub: Arc<Stub>,
     rig: Rig,
@@ -105,14 +104,13 @@ fn setup(stub: Stub) -> Setup {
     let schedule = rig.schedule(FakeSchedule::new(extracted_page), 64);
     let prerenderer = Prerenderer::new(
         Arc::clone(&stub),
-        calendar.clone(),
+        calendar,
         schedule.clone(),
         Arc::clone(&rig.metrics),
     )
     .with_clock(kst_evening);
     Setup {
         prerenderer: Arc::new(prerenderer),
-        calendar,
         schedule,
         stub,
         rig,
@@ -240,37 +238,10 @@ async fn a_dirty_channel_refreshes_only_that_channel() {
 }
 
 #[tokio::test]
-async fn a_dirty_month_refreshes_only_that_month_and_member_work_is_requeued() {
+async fn member_work_is_requeued_after_a_failed_member_load() {
     let s = setup(two_active());
     s.prerenderer.run_once().await;
-    s.stub.take_months();
     s.stub.take_channels();
-    let (december, january) = (
-        CalendarMonth {
-            year: 2026,
-            month: 12,
-        },
-        CalendarMonth {
-            year: 2027,
-            month: 1,
-        },
-    );
-    let before = (
-        s.calendar.generation(december),
-        s.calendar.generation(january),
-    );
-    s.prerenderer.mark_calendar_month_dirty(2026, 12);
-    assert_eq!(
-        (
-            s.calendar.generation(december),
-            s.calendar.generation(january)
-        ),
-        (before.0 + 1, before.1)
-    );
-    assert_eq!(s.prerenderer.run_once().await, (0, 0));
-    assert_eq!(s.stub.take_months(), ["2026-12"]);
-    assert_eq!(s.stub.take_channels(), Vec::<String>::new());
-
     s.stub.members_fail.store(true, Ordering::SeqCst);
     s.prerenderer.mark_schedule_channel_dirty("UCactive1");
     s.prerenderer.run_once().await;
@@ -278,16 +249,6 @@ async fn a_dirty_month_refreshes_only_that_month_and_member_work_is_requeued() {
     s.stub.members_fail.store(false, Ordering::SeqCst);
     s.prerenderer.run_once().await;
     assert_eq!(s.stub.take_channels(), ["UCactive1"]);
-}
-
-#[tokio::test]
-async fn an_invalid_dirty_month_refreshes_every_adjacent_month() {
-    let s = setup(Stub::default());
-    s.prerenderer.run_once().await;
-    s.stub.take_months();
-    s.prerenderer.mark_calendar_month_dirty(2026, 13);
-    s.prerenderer.run_once().await;
-    assert_eq!(s.stub.take_months(), ["2026-12", "2027-01", "2026-11"]);
 }
 
 #[tokio::test]
@@ -322,4 +283,16 @@ async fn a_profile_change_refreshes_the_member_and_its_celebration_months() {
     s.prerenderer.mark_member_profile_dirty(99, &[]);
     s.prerenderer.run_once().await;
     assert_eq!(s.stub.take_months(), ["2026-12", "2027-01", "2026-11"]);
+}
+
+#[tokio::test]
+async fn a_photo_change_without_channels_refreshes_every_month_and_active_member() {
+    let s = setup(two_active());
+    s.prerenderer.run_once().await;
+    s.stub.take_months();
+    s.stub.take_channels();
+    s.prerenderer.mark_member_profile_dirty(0, &[]);
+    s.prerenderer.run_once().await;
+    assert_eq!(s.stub.take_months(), ["2026-12", "2027-01", "2026-11"]);
+    assert_eq!(s.stub.take_channels(), ["UCactive1", "UCactive2"]);
 }

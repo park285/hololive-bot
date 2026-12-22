@@ -1,3 +1,5 @@
+use hololive_shared::failure;
+
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
 use super::ports::{CollabMembersReader, LiveQueryReader, MemberLookup};
@@ -44,8 +46,14 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
         };
         log_diagnostics(&snapshot);
         let videos = live_collab_videos(&snapshot.items);
-        let Ok(collabs) = self.collabs.display_names(&videos).await else {
-            tracing::error!("live collab lookup failed");
+        let Ok(collabs) = self
+            .collabs
+            .display_names(&videos)
+            .await
+            .inspect_err(|error| {
+                tracing::error!(error = %failure::render(error), "live collab lookup failed");
+            })
+        else {
             ctx.send_error(ErrorKey::LiveStreamQueryFailed).await?;
             return Ok(());
         };
@@ -70,27 +78,21 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
         if member.is_empty() {
             return Ok(Some((livequery::Scope::All, String::new())));
         }
-        if let Some(group) = self.lookup.find_group(member).await?
-            && !group.members.is_empty()
-        {
-            let channel_ids = group.channel_ids().into_iter().map(str::to_owned).collect();
-            let scope = livequery::Scope::Member {
-                channel_ids,
-                member_name: String::new(),
-            };
-            return Ok(Some((scope, group.name)));
-        }
-        let lookup_ctx = ctx.lookup(&self.lookup);
-        match lookup::find_active_member_with_candidates(&lookup_ctx, member, "라이브").await? {
-            LookupOutcome::Resolved(channel) => {
-                let scope = livequery::Scope::Member {
-                    channel_ids: vec![channel.id],
-                    member_name: channel.name.clone(),
-                };
-                Ok(Some((scope, channel.name)))
-            }
-            LookupOutcome::Handled => Ok(None),
-        }
+        let LookupOutcome::Resolved(target) =
+            lookup::resolve_target(&ctx.lookup(&self.lookup), member, "라이브").await?
+        else {
+            return Ok(None);
+        };
+        let member_name = if target.group {
+            String::new()
+        } else {
+            target.name.clone()
+        };
+        let scope = livequery::Scope::Member {
+            channel_ids: target.channel_ids,
+            member_name,
+        };
+        Ok(Some((scope, target.name)))
     }
 }
 

@@ -8,10 +8,10 @@ use hololive_render::draw::geom::{Pt, Rect, Shape, circle, dash, deg, line, pt};
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::Status;
-use super::layout::{RowStyle, TimeKind, layout_off, text_struck, time_label};
+use super::layout::{RowStyle, Spec, TimeKind, layout_off, text_struck, time_label};
 use super::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use super::shapes::{EnvelopeStyle, crescent, draw_envelope, heart, pose};
-use super::smartrows::{Cell, Spec, fit_rows};
+use super::smartrows::{Cell, fit_rows};
 
 pub struct Style {
     pub row_fill: Rgba,
@@ -133,7 +133,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
         min_row: 80.0,
         pad: 11.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, super::layout::K_MAX);
+    let fit = fit_rows(c.f, &v.days, &spec);
     let ctx = Ctx {
         k: fit.k,
         time_x,

@@ -23,7 +23,7 @@ alarm-worker는 발송 시도마다 DB 행을 쓰지 않습니다. 전이 트랜
 - 최종 결과 줄의 `send_result = success`는 Iris가 요청을 접수(202)해 delivery가 SENT로 바뀐 시점의 판정입니다. 그 뒤 handoff 확인(`youtube-delivery-handoff-reconciler`)이 정산하면 delivery·outbox 상태와 SENT 원장이 바뀝니다. 재발급이면 outbox가 PENDING으로 돌아가 다시 발송한 뒤 같은 `outbox_id`의 최종 결과 줄이 한 번 더 남으므로, 같은 `outbox_id`의 마지막 줄이 최신 판정입니다. 재시도 소진·격리로 정산되면 최종 결과 줄은 다시 남지 않습니다.
 - 결과 불명 시도(오래 남은 SENDING)는 stale sweep이 `QUARANTINED`로 격리하고 건수를 로그로 남깁니다. 재발송하지 않으며, 운영자는 해당 delivery를 전송 증거로 검토합니다.
 - 시도 단위 결과를 게시물과 잇는 공통 식별자는 없습니다. attempt started 줄에는 `delivery_id`·`outbox_id`·`post_id`·`room_id`·`attempt_started_at`이 있고, delivery result 줄에는 발송 한 번의 room(대상 room이 하나일 때 `room_id`)과 결과만 있습니다. grouped 발송은 한 room의 여러 게시물을 요청 하나로 보내므로 같은 결과를 공유합니다. 그래서 같은 `room_id`와 시각으로 두 줄을 대조하고, 게시물별 최종 결과는 최종 결과 줄과 delivery의 현재 상태로 확인합니다.
-- 결과 줄이 남지 않는 경로가 있습니다. per-room 메시지 누락은 지표만, 발송 전 식별자 오류는 `Failed to resolve delivery logical identity before send` Warn 줄과 지표만 남기고, stale sweep 격리는 건수만 남깁니다. 이때는 delivery의 `status`와 마지막 실패 사유 `error`(시도마다 덮어씀)로 확인합니다.
+- 결과 줄이 남지 않는 경로가 있습니다. per-room 메시지 누락은 지표만, stale sweep 격리는 건수만 남깁니다. 이때는 delivery의 `status`와 마지막 실패 사유 `error`(시도마다 덮어씀)로 확인합니다. 발송 전 식별자 오류는 claim한 batch 전체의 준비를 중단하고 `Failed to prepare logical delivery groups; preserving exact claims` Error 줄만 남깁니다. 이때 행은 잠금이 걸린 PENDING으로 남고 `error`는 기록하지 않습니다.
 - `post_id`는 content_id와 payload `canonical_post_id`가 일치함을 검증한 logical key(`short:…`, `community:…`)입니다. 식별자가 잘못되면 대체 ID 없이 `invalid:<kind>:<reason>` 라벨을 남깁니다.
 
 ## Canonical Validation Log

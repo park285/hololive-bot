@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
 
 use bytes::Bytes;
-use hololive_db::postgres::{Pool, Querier, Statement};
+use hololive_db::postgres::{self, Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
 use hololive_store::member::Member;
 use time::Duration;
@@ -44,7 +44,9 @@ impl BroadcastHistoryStore for FakeHistoryStore {
         let mut guard = self.state.lock().expect("history");
         guard.queries.push(query.clone());
         let out = if guard.fail {
-            Err(BroadcastHistoryStoreError::ScanBudgetExceeded(506))
+            Err(BroadcastHistoryStoreError::Query(
+                postgres::Error::DeadlineExceeded,
+            ))
         } else {
             Ok(guard.result.clone())
         };
@@ -58,7 +60,9 @@ impl BroadcastHistoryStore for FakeHistoryStore {
     {
         let guard = self.state.lock().expect("history");
         let out = if guard.fail {
-            Err(BroadcastHistoryStoreError::ScanBudgetExceeded(1))
+            Err(BroadcastHistoryStoreError::Query(
+                postgres::Error::DeadlineExceeded,
+            ))
         } else {
             Ok(guard.state_single())
         };
@@ -117,6 +121,16 @@ fn sample_broadcast(video_id: &str) -> EndedBroadcast {
     }
 }
 
+fn last_week() -> BroadcastHistoryQuery {
+    BroadcastHistoryQuery {
+        channel_ids: Vec::new(),
+        broadcast_type: None,
+        topic_id: String::new(),
+        since: test_now() - Duration::days(7),
+        limit: 10,
+    }
+}
+
 async fn seed_pg_sessions(pool: &Pool) {
     let lease = pool.acquire().await.expect("lease");
     let now = test_now();
@@ -144,11 +158,7 @@ async fn pg_broadcast_history_store_pages_filters_and_gets_single() {
     let store = PgBroadcastHistoryStore::new(pool.clone());
 
     let all = store
-        .list_ended_broadcasts(&BroadcastHistoryQuery {
-            since: Some(test_now() - Duration::days(7)),
-            limit: 10,
-            ..BroadcastHistoryQuery::default()
-        })
+        .list_ended_broadcasts(&last_week())
         .await
         .expect("list all");
     let ids: Vec<&str> = all.entries.iter().map(|e| e.video_id.as_str()).collect();
@@ -158,9 +168,7 @@ async fn pg_broadcast_history_store_pages_filters_and_gets_single() {
         .list_ended_broadcasts(&BroadcastHistoryQuery {
             channel_ids: vec!["UC-hist-1".to_owned()],
             topic_id: "minecraft".to_owned(),
-            since: Some(test_now() - Duration::days(7)),
-            limit: 10,
-            ..BroadcastHistoryQuery::default()
+            ..last_week()
         })
         .await
         .expect("list filtered");
@@ -182,9 +190,7 @@ async fn pg_broadcast_history_store_pages_filters_and_gets_single() {
     );
 
     let zero_budget = PgBroadcastHistoryStore::with_budget(pool, StdDuration::ZERO);
-    let timed_out = zero_budget
-        .list_ended_broadcasts(&BroadcastHistoryQuery::default())
-        .await;
+    let timed_out = zero_budget.list_ended_broadcasts(&last_week()).await;
     assert!(
         matches!(timed_out, Err(BroadcastHistoryStoreError::Query(_))),
         "a timeout before the first page is an error, not an empty history: {timed_out:?}"
@@ -231,9 +237,8 @@ async fn pg_broadcast_history_store_multi_channel_paging_and_dispatch_fallback()
         .list_ended_broadcasts(&BroadcastHistoryQuery {
             channel_ids: vec!["UC-page".to_owned(), "UC-other".to_owned()],
             topic_id: "minecraft".to_owned(),
-            since: Some(test_now() - Duration::days(7)),
             limit: 5,
-            ..BroadcastHistoryQuery::default()
+            ..last_week()
         })
         .await
         .expect("multi-page query");

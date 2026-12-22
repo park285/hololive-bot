@@ -31,20 +31,14 @@ impl InboxReleaseOutcome {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InboxFailure {
-    ProcessingFailed,
-    CommandAlreadyClaimed,
     CommandClaimFailed,
-    CommandClaimContextCanceled,
     CommandClaimContextDeadline,
 }
 
 impl InboxFailure {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::ProcessingFailed => "processing_failed",
-            Self::CommandAlreadyClaimed => "command_already_claimed",
             Self::CommandClaimFailed => "command_claim_failed",
-            Self::CommandClaimContextCanceled => "command_claim_context_canceled",
             Self::CommandClaimContextDeadline => "command_claim_context_deadline_exceeded",
         }
     }

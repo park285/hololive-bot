@@ -24,12 +24,8 @@ fn empty_observation() -> Observation {
             item("x"),
         ),
         received_at: UNIX_EPOCH,
-        attempt_count: 0,
-        lease_owner: String::new(),
         lease_token: String::new(),
-        lease_expires_at: UNIX_EPOCH,
         effective_at: UNIX_EPOCH,
-        source_event_fallback: false,
     }
 }
 

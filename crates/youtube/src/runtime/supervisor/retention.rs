@@ -16,13 +16,6 @@ const PROJECTION_RETENTION_MAX_BATCHES: usize = 64;
 
 type ProjectionTotal = hololive_youtube_projection::RetentionResult;
 
-const fn accumulate(total: &mut ProjectionTotal, part: &ProjectionTotal) {
-    total.leases_deleted += part.leases_deleted;
-    total.reasons_deleted += part.reasons_deleted;
-    total.targets_deleted += part.targets_deleted;
-    total.generations_deleted += part.generations_deleted;
-}
-
 fn partial_projection(error: &hololive_youtube_projection::Error) -> ProjectionTotal {
     match error {
         hololive_youtube_projection::Error::Retention { partial, .. } => *partial,
@@ -182,10 +175,10 @@ impl<S: Store> Supervisor<S> {
                 .retain_projection(request, deadline.into_std())
                 .await;
             match batch {
-                Ok(part) if part == ProjectionTotal::default() => break,
-                Ok(part) => accumulate(&mut total, &part),
+                Ok(part) if part.is_empty() => break,
+                Ok(part) => total.add(&part),
                 Err(error) => {
-                    accumulate(&mut total, &partial_projection(&error));
+                    total.add(&partial_projection(&error));
                     return (
                         total,
                         Some(error.wrap(Operation::RetentionProjection.action())),

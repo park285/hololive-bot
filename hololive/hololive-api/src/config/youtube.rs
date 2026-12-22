@@ -11,121 +11,100 @@ use hololive_youtube_observation::{ChannelPolicy, Graces};
 
 use super::worker_profile::{ApiWorkerProfile, WORKER_SOURCE_OBSERVATION};
 
-type RetentionEntry = (&'static str, &'static str, i64);
+type RetentionEntry = (
+    &'static str,
+    &'static str,
+    fn(&mut RetentionAges) -> &mut Duration,
+);
 
-const RETENTION_ENV_KEYS: [RetentionEntry; 17] = [
+const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
+const RETENTION_ENTRIES: [RetentionEntry; 17] = [
     (
         "YOUTUBE_PLANE_RETENTION_QUEUE_PROCESSED_DAYS",
         "queue processed",
-        1,
+        |ages| &mut ages.queue_processed,
     ),
-    ("YOUTUBE_PLANE_RETENTION_QUEUE_DLQ_DAYS", "queue dlq", 14),
-    ("YOUTUBE_PLANE_RETENTION_COLLISION_DAYS", "collision", 30),
+    (
+        "YOUTUBE_PLANE_RETENTION_QUEUE_DLQ_DAYS",
+        "queue dlq",
+        |ages| &mut ages.queue_dlq,
+    ),
+    (
+        "YOUTUBE_PLANE_RETENTION_COLLISION_DAYS",
+        "collision",
+        |ages| &mut ages.collision,
+    ),
     (
         "YOUTUBE_PLANE_RETENTION_LIVE_ABSENCE_SLOTS_DAYS",
         "live absence slots",
-        14,
+        |ages| &mut ages.live_absence_slots,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_CONTENT_ABSENCE_SLOTS_DAYS",
         "content absence slots",
-        14,
+        |ages| &mut ages.content_absence_slots,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_CHECKPOINT_HISTORY_DAYS",
         "checkpoint history",
-        2,
+        |ages| &mut ages.checkpoint_history,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_PROJECTION_RETIRED_DAYS",
         "retired projection",
-        2,
+        |ages| &mut ages.projection_retired,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_COMMUNITY_PAGE_DAYS",
         "community page",
-        7,
+        |ages| &mut ages.community_page,
     ),
-    ("YOUTUBE_PLANE_RETENTION_VIDEO_LIST_DAYS", "video list", 7),
-    ("YOUTUBE_PLANE_RETENTION_SHORTS_LIST_DAYS", "shorts list", 7),
+    (
+        "YOUTUBE_PLANE_RETENTION_VIDEO_LIST_DAYS",
+        "video list",
+        |ages| &mut ages.video_list,
+    ),
+    (
+        "YOUTUBE_PLANE_RETENTION_SHORTS_LIST_DAYS",
+        "shorts list",
+        |ages| &mut ages.shorts_list,
+    ),
     (
         "YOUTUBE_PLANE_RETENTION_LIVE_SNAPSHOT_DAYS",
         "live snapshot",
-        7,
+        |ages| &mut ages.live_snapshot,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_CHANNEL_PROFILE_DAYS",
         "channel profile",
-        30,
+        |ages| &mut ages.channel_profile,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_CHANNEL_PHOTO_DAYS",
         "channel photo",
-        30,
+        |ages| &mut ages.channel_photo,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_SCHEDULE_SNAPSHOT_DAYS",
         "schedule snapshot",
-        14,
+        |ages| &mut ages.schedule_snapshot,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_CHANNEL_LIVE_CHECK_DAYS",
         "channel live check",
-        2,
+        |ages| &mut ages.channel_live_check,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_VIDEO_LIVE_CHECK_DAYS",
         "video live check",
-        2,
+        |ages| &mut ages.video_live_check,
     ),
     (
         "YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS",
         "repeat observation",
-        1,
+        |ages| &mut ages.repeat_observation,
     ),
 ];
-
-pub fn default_youtube_plane_config() -> Config {
-    Config {
-        enabled: true,
-        pool: PoolBounds {
-            min_conns: 1,
-            max_conns: 4,
-        },
-        consumer_workers: 2,
-        db_operation_concurrency: 3,
-        claim_batch_size: 4,
-        claim_lease: Duration::from_mins(1),
-        claim_interval: Duration::from_secs(2),
-        transaction_timeout: Duration::from_secs(10),
-        shutdown_timeout: Duration::from_secs(30),
-        target_projection: TargetProjection {
-            interval: Duration::from_secs(5),
-            validity: Duration::from_hours(1),
-        },
-        live_end_finalizer: LiveEndFinalizer {
-            enabled: true,
-            interval: Duration::from_mins(1),
-        },
-        graces: Graces {
-            content: Duration::ZERO,
-            live: Duration::from_mins(2),
-            live_unresolvable: Duration::from_mins(10),
-        },
-        time_finalization_backlog_batch_size: 0,
-        channel_policy: ChannelPolicy {
-            profile_clear_min_observations: 0,
-            profile_clear_stability: Duration::ZERO,
-            photo_change_min_observations: 0,
-            photo_change_stability: Duration::ZERO,
-        },
-        retention: Retention {
-            interval: Duration::from_mins(2),
-            batch_size: 1000,
-            ages: RetentionAges::default(),
-        },
-    }
-}
 
 #[derive(Clone, Copy)]
 struct CoreRaw {
@@ -148,12 +127,26 @@ pub fn load_youtube_plane_config(env: &Env) -> Result<Config, Failure> {
         .finish("load youtube plane config")
         .map_err(|error| Failure::wrap("load youtube plane config", error))?;
 
-    let mut cfg = default_youtube_plane_config();
-    apply_core(&mut cfg, core)?;
-    cfg.graces = build_graces(graces)?;
-    cfg.channel_policy = build_stability(policy)?;
-    cfg.retention = build_retention(retention)?;
-    Ok(cfg)
+    Ok(Config {
+        enabled: true,
+        consumer_workers: 2,
+        db_operation_concurrency: 3,
+        claim_batch_size: 4,
+        claim_lease: Duration::from_mins(1),
+        claim_interval: Duration::from_secs(2),
+        transaction_timeout: Duration::from_secs(10),
+        shutdown_timeout: Duration::from_secs(30),
+        pool: build_pool(core)?,
+        target_projection: build_target_projection(core)?,
+        live_end_finalizer: build_live_end_finalizer(core)?,
+        time_finalization_backlog_batch_size: non_neg_usize(
+            core.backlog_batch,
+            "youtube plane time finalization backlog batch size must be between 0 and 1000",
+        )?,
+        graces: build_graces(graces)?,
+        channel_policy: build_stability(policy)?,
+        retention: build_retention(retention)?,
+    })
 }
 
 fn load_core(strict: &mut Strict<'_>) -> CoreRaw {
@@ -177,8 +170,8 @@ fn load_core(strict: &mut Strict<'_>) -> CoreRaw {
     }
 }
 
-fn apply_core(cfg: &mut Config, core: CoreRaw) -> Result<(), Failure> {
-    cfg.pool = PoolBounds {
+fn build_pool(core: CoreRaw) -> Result<PoolBounds, Failure> {
+    Ok(PoolBounds {
         min_conns: non_neg_usize(
             core.pool_min,
             "youtube plane postgres pool bounds are invalid",
@@ -187,8 +180,11 @@ fn apply_core(cfg: &mut Config, core: CoreRaw) -> Result<(), Failure> {
             core.pool_max,
             "youtube plane postgres pool bounds are invalid",
         )?,
-    };
-    cfg.target_projection = TargetProjection {
+    })
+}
+
+fn build_target_projection(core: CoreRaw) -> Result<TargetProjection, Failure> {
+    Ok(TargetProjection {
         interval: non_neg_dur(
             core.proj_interval,
             "youtube plane target projection interval must be positive",
@@ -197,19 +193,17 @@ fn apply_core(cfg: &mut Config, core: CoreRaw) -> Result<(), Failure> {
             core.proj_validity,
             "youtube plane target projection validity must be between 5s and 24h",
         )?,
-    };
-    cfg.live_end_finalizer = LiveEndFinalizer {
+    })
+}
+
+fn build_live_end_finalizer(core: CoreRaw) -> Result<LiveEndFinalizer, Failure> {
+    Ok(LiveEndFinalizer {
         enabled: core.finalizer_enabled,
         interval: non_neg_dur(
             core.finalizer_interval,
             "youtube plane live end finalizer interval must be positive when enabled",
         )?,
-    };
-    cfg.time_finalization_backlog_batch_size = non_neg_usize(
-        core.backlog_batch,
-        "youtube plane time finalization backlog batch size must be between 0 and 1000",
-    )?;
-    Ok(())
+    })
 }
 
 pub fn apply_source_observation_worker_profile(config: &mut Config, profile: &ApiWorkerProfile) {
@@ -243,9 +237,9 @@ pub fn validate_youtube_production_retention(
     if !is_production(environment) || !config.enabled {
         return Ok(());
     }
-    let ages = retention_days_values(&config.retention.ages);
-    for (idx, (env_key, _, _)) in RETENTION_ENV_KEYS.iter().enumerate() {
-        if ages[idx].is_zero() {
+    let mut ages = config.retention.ages.clone();
+    for (env_key, _, age) in RETENTION_ENTRIES {
+        if age(&mut ages).is_zero() {
             return Err(Failure::new(format!(
                 "{env_key} must be positive in production"
             )));
@@ -292,10 +286,11 @@ fn load_retention(strict: &mut Strict<'_>) -> (time::Duration, i64, [i64; 17]) {
         time::Duration::seconds(120),
     );
     let batch_size = strict.int64("YOUTUBE_PLANE_RETENTION_BATCH_SIZE", 1000);
-    let mut days = [0_i64; 17];
-    for (idx, (env_key, _, default_days)) in RETENTION_ENV_KEYS.iter().enumerate() {
-        days[idx] = strict.int64(env_key, *default_days);
-    }
+    let mut defaults = RetentionAges::default();
+    let days = RETENTION_ENTRIES.map(|(env_key, _, age)| {
+        let default_days = age(&mut defaults).as_secs() / SECONDS_PER_DAY;
+        strict.int64(env_key, i64::try_from(default_days).unwrap_or(i64::MAX))
+    });
     (interval, batch_size, days)
 }
 
@@ -345,60 +340,20 @@ fn build_retention(raw: (time::Duration, i64, [i64; 17])) -> Result<Retention, F
         raw.1,
         "youtube plane retention batch size must be between 1 and 1000",
     )?;
-    let mut ages = [Duration::ZERO; 17];
-    for (idx, (_, label, _)) in RETENTION_ENV_KEYS.iter().enumerate() {
-        let days = u64::try_from(raw.2[idx]).map_err(|_| {
+    let mut ages = RetentionAges::default();
+    for ((_, label, age), days) in RETENTION_ENTRIES.into_iter().zip(raw.2) {
+        let days = u64::try_from(days).map_err(|_| {
             Failure::new(format!(
                 "youtube plane {label} retention must be between 0 and 3650 days"
             ))
         })?;
-        ages[idx] = Duration::from_hours(days.saturating_mul(24));
+        *age(&mut ages) = Duration::from_hours(days.saturating_mul(24));
     }
     Ok(Retention {
         interval,
         batch_size,
-        ages: RetentionAges {
-            queue_processed: ages[0],
-            queue_dlq: ages[1],
-            collision: ages[2],
-            live_absence_slots: ages[3],
-            content_absence_slots: ages[4],
-            checkpoint_history: ages[5],
-            projection_retired: ages[6],
-            community_page: ages[7],
-            video_list: ages[8],
-            shorts_list: ages[9],
-            live_snapshot: ages[10],
-            channel_profile: ages[11],
-            channel_photo: ages[12],
-            schedule_snapshot: ages[13],
-            channel_live_check: ages[14],
-            video_live_check: ages[15],
-            repeat_observation: ages[16],
-        },
+        ages,
     })
-}
-
-const fn retention_days_values(ages: &RetentionAges) -> [Duration; 17] {
-    [
-        ages.queue_processed,
-        ages.queue_dlq,
-        ages.collision,
-        ages.live_absence_slots,
-        ages.content_absence_slots,
-        ages.checkpoint_history,
-        ages.projection_retired,
-        ages.community_page,
-        ages.video_list,
-        ages.shorts_list,
-        ages.live_snapshot,
-        ages.channel_profile,
-        ages.channel_photo,
-        ages.schedule_snapshot,
-        ages.channel_live_check,
-        ages.video_live_check,
-        ages.repeat_observation,
-    ]
 }
 
 fn non_neg_usize(raw: i64, message: &'static str) -> Result<usize, Failure> {

@@ -3,6 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_model::contracts::youtube::OutboxKind;
+use hololive_shared::mekparkhost::Identity;
 
 use super::apply::RETRY_LIMIT;
 use super::{
@@ -29,44 +30,11 @@ const SUBSCRIBERS: Statement = Statement::asset(include_str!("../queries/fanout_
 const MATERIALIZE: &str = "materialize fanout";
 const FAIL_ACTION: &str = "apply fanout failure";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Audience<'a> {
-    Channel,
-    Members {
-        unit_matched: bool,
-        hosts: &'a [String],
-    },
-}
-
-impl Audience<'_> {
-    fn admits(self, host_id: &str) -> bool {
-        match self {
-            Self::Channel => true,
-            Self::Members {
-                unit_matched,
-                hosts,
-            } => {
-                host_id.is_empty()
-                    || (unit_matched
-                        && (hosts.is_empty() || hosts.iter().any(|host| host == host_id)))
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FanoutTargets {
-    pub rooms: Vec<String>,
-    pub suppressed: HashSet<String>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FanoutReport {
     pub result: ApplyResult,
     pub delivery_count: usize,
     pub no_targets: bool,
-    pub paused: usize,
-    pub suppressed: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -446,7 +414,7 @@ impl Store {
         &self,
         channel_id: &str,
         kind: OutboxKind,
-        audience: Audience<'_>,
+        identity: Option<&Identity>,
     ) -> Result<Vec<String>, StoreError> {
         let channel_id = channel_id.trim();
         let rows = self
@@ -460,7 +428,8 @@ impl Store {
             let room: String = column(row, 0)?;
             let host: String = column(row, 1)?;
             let room = room.trim();
-            if audience.admits(&host) && !room.is_empty() && seen.insert(room.to_owned()) {
+            let admitted = identity.is_none_or(|identity| identity.matches_subscription(&host));
+            if admitted && !room.is_empty() && seen.insert(room.to_owned()) {
                 rooms.push(room.to_owned());
             }
         }
@@ -550,7 +519,7 @@ impl Store {
     pub async fn materialize_fanout(
         &self,
         outbox: &Outbox,
-        targets: &FanoutTargets,
+        rooms: &[String],
     ) -> Result<FanoutReport, ApplyError> {
         let conflict = |error| ApplyError::of(ApplyOutcome::Conflict, error);
         if outbox.id <= 0 {
@@ -559,34 +528,12 @@ impl Store {
             )));
         }
         locked_at(outbox).map_err(conflict)?;
-        let canonical = canonical_targets(&targets.rooms).map_err(conflict)?;
-        let hidden: HashSet<String> = targets
-            .suppressed
-            .iter()
-            .map(|room| room.trim().to_owned())
-            .collect();
-        let total = canonical.len();
-        let unsuppressed: Vec<String> = canonical
-            .into_iter()
-            .filter(|room| !hidden.contains(room))
-            .collect();
-        let suppressed = total - unsuppressed.len();
-        let paused = self
-            .paused_rooms(&unsuppressed)
-            .await
-            .map_err(|error| ApplyError::of(ApplyOutcome::Indeterminate, error))?;
-        let rooms: Vec<String> = unsuppressed
-            .iter()
-            .filter(|room| !paused.contains(*room))
-            .cloned()
-            .collect();
+        let rooms = canonical_targets(rooms).map_err(conflict)?;
         let result = self.applied_targets(outbox, &rooms).await?;
         Ok(FanoutReport {
             result,
             delivery_count: rooms.len(),
             no_targets: rooms.is_empty(),
-            paused: unsuppressed.len() - rooms.len(),
-            suppressed,
         })
     }
 

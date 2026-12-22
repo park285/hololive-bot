@@ -31,8 +31,6 @@ fn remote_sync_defaults() {
             "/var/log/hololive-bot",
         ),
         (r#"printf '%s\n' "$OSAKA_SERVICES""#, "collector-a"),
-        ("remote_log_service_name osaka collector-a", "collector-a"),
-        ("remote_log_service_name seoul collector-b", "collector-b"),
     ] {
         assert_eq!(remote_sync_lines(&h, body).join("\n"), want, "{body}");
     }
@@ -42,10 +40,10 @@ fn remote_sync_defaults() {
 fn remote_sync_includes_rotated_and_archived_logs() {
     let h = Harness::new();
     for (args, want) in [
-        ("central hololive-api", &["hololive-api.log.*"][..]),
-        ("central collector-c", &["archive/collector-c*"][..]),
+        ("hololive-api", &["hololive-api.log.*"][..]),
+        ("collector-c", &["archive/collector-c*"][..]),
         (
-            "osaka collector-a",
+            "collector-a",
             &["collector-a.log.*", "archive/collector-a*"][..],
         ),
     ] {

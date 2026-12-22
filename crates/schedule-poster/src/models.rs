@@ -91,7 +91,7 @@ impl Models {
         &self,
         model: &str,
         request: &(Vec<Content>, GenerationConfig),
-        stage: (std::time::Duration, Option<Instant>),
+        stage: (std::time::Duration, Instant),
     ) -> (Result<Response, VertexError>, Usage) {
         self.vertex
             .generate(&Call {
@@ -108,7 +108,7 @@ impl Models {
         &self,
         image: &Image,
         prompt: &str,
-        deadline: Option<Instant>,
+        deadline: Instant,
     ) -> Spent<Vec<ExtractedRow>> {
         let stage = &self.rows.extract;
         let request = requests::extract_request(stage, image, prompt);
@@ -124,7 +124,7 @@ impl Models {
     pub(super) async fn translate_rows(
         &self,
         prompt: &str,
-        deadline: Option<Instant>,
+        deadline: Instant,
     ) -> Spent<Vec<TranslatedRow>> {
         let stage = &self.rows.translate;
         let request = requests::translate_request(stage, prompt);
@@ -140,7 +140,7 @@ impl Models {
     pub(super) async fn match_post(
         &self,
         prompt: &str,
-        deadline: Option<Instant>,
+        deadline: Instant,
     ) -> Spent<Vec<MatchItem>> {
         let stage = &self.rows.matching;
         let request = requests::match_request(stage, prompt);

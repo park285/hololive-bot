@@ -103,21 +103,16 @@ pub struct HandlerParams<'a> {
 
 pub fn build_handler(params: HandlerParams<'_>) -> Result<Arc<WebhookHandler>, Failure> {
     let limit = u64::try_from(params.webhook.max_body_bytes).unwrap_or(1 << 20);
-    let budget = params.webhook.dedup_timeout;
-    let nonce_store = if budget.is_zero() {
-        params.nonce_store
-    } else {
-        params.nonce_store.within(budget)
-    };
-    let mut builder = Handler::builder(params.admitter, nonce_store)
+    let nonce_store = params.nonce_store.within(params.webhook.dedup_timeout);
+    let handler = Handler::builder(params.admitter, nonce_store)
         .token(params.token)
         .metrics(WebhookMetricsHandle(Arc::clone(params.metrics)))
         .without_admit_timeout()
-        .max_body_bytes(limit);
-    if !budget.is_zero() {
-        builder = builder.without_nonce_timeout();
-    }
-    let handler = Arc::new(builder.build().context("build durable webhook handler")?);
+        .without_nonce_timeout()
+        .max_body_bytes(limit)
+        .build()
+        .context("build durable webhook handler")?;
+    let handler = Arc::new(handler);
     let source = Arc::clone(&handler);
     params
         .metrics

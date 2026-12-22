@@ -4,7 +4,7 @@ use hololive_alarm_youtube::keys::{self, Category};
 use hololive_alarm_youtube::kv::Kv;
 use time::{Duration, OffsetDateTime};
 
-use super::{Dedup, Marker, Subject, format_scheduled};
+use super::{Dedup, Outstanding, Subject, format_scheduled};
 use crate::testing::{TestKv, at};
 
 const GO_UPCOMING_MARKER: &str = r#"{"notified_at":"2026-04-14T03:00:07Z"}"#;
@@ -62,9 +62,10 @@ async fn racing_checkers_claim_a_pair_once() {
     let second = Dedup::new(Arc::clone(&kv));
     let notify = keys::claim(ROOM, "vid-1", Some(start()), Category::Target);
     let logical = subject().event(ROOM).claim(Some(start()), Category::Target);
+    let outstanding = [Outstanding::default(), Outstanding::default()];
     let (left, right) = tokio::join!(
-        first.claim_pair(&notify, &logical),
-        second.claim_pair(&notify, &logical)
+        first.claim_pair(&notify, &logical, &outstanding[0]),
+        second.claim_pair(&notify, &logical, &outstanding[1])
     );
     let mut outcomes = [left.expect("left claim"), right.expect("right claim")];
     outcomes.sort_unstable();
@@ -81,19 +82,34 @@ async fn logical_skip_releases_notify_claim() {
     kv.set(&logical, "1", super::NOTIFICATION_TTL)
         .await
         .expect("seed");
-    assert!(!dedup.claim_pair(&notify, &logical).await.expect("claim"));
+    assert!(
+        !dedup
+            .claim_pair(&notify, &logical, &Outstanding::default())
+            .await
+            .expect("claim")
+    );
     assert_eq!(kv.value(&notify), None);
     dedup
         .release(std::slice::from_ref(&logical), "release")
         .await;
-    assert!(dedup.claim_pair(&notify, &logical).await.expect("reclaim"));
+    assert!(
+        dedup
+            .claim_pair(&notify, &logical, &Outstanding::default())
+            .await
+            .expect("reclaim")
+    );
 }
 
 #[tokio::test]
 async fn claim_errors_surface() {
     let (kv, dedup) = dedup();
     kv.fail(true);
-    assert!(dedup.claim_pair("a", "b").await.is_err());
+    assert!(
+        dedup
+            .claim_pair("a", "b", &Outstanding::default())
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -182,9 +198,10 @@ async fn schedule_transition_is_claimed_once() {
     let event = subject().event(ROOM);
     let previous = format_scheduled(start());
     let first = Dedup::clone(&dedup);
+    let outstanding = [Outstanding::default(), Outstanding::default()];
     let (left, right) = tokio::join!(
-        first.claim_schedule_change(event, later, &previous),
-        dedup.claim_schedule_change(event, later, &previous)
+        first.claim_schedule_change(event, (later, &previous), &outstanding[0]),
+        dedup.claim_schedule_change(event, (later, &previous), &outstanding[1])
     );
     let claimed: Vec<Vec<String>> = <[_; 2]>::from((left, right))
         .into_iter()
@@ -200,7 +217,7 @@ async fn schedule_transition_is_claimed_once() {
         ]]
     );
     let unchanged = dedup
-        .claim_schedule_change(event, start(), &previous)
+        .claim_schedule_change(event, (start(), &previous), &Outstanding::default())
         .await
         .expect("unchanged");
     assert_eq!(unchanged, None);
@@ -210,7 +227,11 @@ async fn schedule_transition_is_claimed_once() {
 async fn schedule_transition_without_history_is_skipped() {
     let (_, dedup) = dedup();
     let outcome = dedup
-        .claim_schedule_change(subject().event(ROOM), start(), "")
+        .claim_schedule_change(
+            subject().event(ROOM),
+            (start(), ""),
+            &Outstanding::default(),
+        )
         .await
         .expect("claim");
     assert_eq!(outcome, None);
@@ -219,7 +240,6 @@ async fn schedule_transition_without_history_is_skipped() {
 #[tokio::test]
 async fn upcoming_markers_classify_rooms() {
     let (kv, dedup) = dedup();
-    let window = (Duration::minutes(15), now());
     dedup
         .mark_upcoming(subject().event("recent"), start(), now())
         .await
@@ -245,22 +265,14 @@ async fn upcoming_markers_classify_rooms() {
         .upcoming_markers(
             &rooms(&["recent", "stale", "corrupt", "broken", "absent"]),
             (subject(), start()),
-            window,
+            now(),
         )
         .await
         .expect("markers");
-    let labels: Vec<&str> = markers
-        .iter()
-        .map(|marker| match marker {
-            Marker::Absent => "absent",
-            Marker::Recent => "recent",
-            Marker::Stale => "stale",
-            Marker::Undecodable(_) => "undecodable",
-        })
-        .collect();
+    let suppressed: Vec<Option<bool>> = markers.into_iter().map(Result::ok).collect();
     assert_eq!(
-        labels,
-        ["recent", "stale", "stale", "undecodable", "absent"]
+        suppressed,
+        [Some(true), Some(false), Some(false), None, Some(false)]
     );
 }
 

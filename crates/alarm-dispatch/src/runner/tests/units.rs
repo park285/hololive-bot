@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use hololive_alarm_core::ledger::{Claim, Claimed, Disposition, Leased, Unit};
 use hololive_alarm_core::payload::{Event, Stream};
@@ -22,19 +22,12 @@ fn leased(id: i64, unit: i64, attempt: i32, event: Event) -> Leased {
             claim: Claim { id, attempt },
             event_id: id,
             room_id: "room-a".to_owned(),
-            dedupe_key: format!("dedupe-{id}"),
             claim_keys: vec![format!("notified:claim:{id}")],
-            group_key: format!("group-{unit}"),
             unit: Unit {
                 id: unit,
                 client_request_id: format!("hololive-alarm:{unit:08}"),
             },
             unpinned: true,
-            next_attempt_at: SystemTime::UNIX_EPOCH,
-            lock_expires_at: None,
-            last_error: String::new(),
-            last_error_code: String::new(),
-            created_at: SystemTime::UNIX_EPOCH,
         },
         event,
         context: delivery("unused", &[]).context,

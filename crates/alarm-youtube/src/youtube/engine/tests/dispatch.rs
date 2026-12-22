@@ -40,6 +40,18 @@ async fn same_room_same_kind_outboxes_go_out_as_one_grouped_message() {
 }
 
 #[tokio::test]
+async fn a_delivery_without_a_logical_identity_never_reaches_the_provider() {
+    let fx = Fixture::new().await;
+    fx.subscribe("room-a", OutboxKind::NewShort).await;
+    let outbox = fx.outbox(OutboxKind::NewShort, "shrtbad0001", "{}").await;
+
+    fx.process().await;
+
+    assert_eq!(fx.iris.sent(), []);
+    assert_eq!(fx.deliveries(outbox).await, ["room-a:PENDING"]);
+}
+
+#[tokio::test]
 async fn different_kinds_for_one_room_are_sent_separately() {
     let fx = Fixture::new().await;
     fx.subscribe_all("room-a", &[OutboxKind::NewShort, OutboxKind::CommunityPost])

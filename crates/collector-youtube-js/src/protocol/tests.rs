@@ -1,5 +1,3 @@
-use std::num::NonZeroU64;
-
 use hololive_collector_core::collecterr::CollectError;
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, Completeness, Continuity, FailureClass,
@@ -15,49 +13,37 @@ use super::{
 use crate::DEFAULT_RESPONSE_BODY_LIMIT;
 use crate::testkit::{PAGINATION_TUPLES, WIRE_CONTRACT, decode_path};
 
-fn limit(bytes: u64) -> Option<NonZeroU64> {
-    NonZeroU64::new(bytes)
-}
-
 fn slot(text: &str) -> Timestamp {
     text.parse().expect("slot")
 }
 
-fn community(max_results: u32, max_pages: u32, bytes: u64) -> CommunityRequest {
+fn community(max_results: u32, max_pages: u32) -> CommunityRequest {
     CommunityRequest {
         channel_id: "UC1".to_owned(),
         max_results,
         max_pages,
-        max_success_response_bytes: limit(bytes),
     }
 }
 
-fn content(bytes: u64) -> ContentRequest {
+fn content() -> ContentRequest {
     ContentRequest {
         channel_id: "UC1".to_owned(),
         kind: ContentKind::Videos,
         max_results: 10,
         max_pages: 1,
-        max_success_response_bytes: limit(bytes),
     }
 }
 
-fn channel_check(bytes: u64) -> ChannelLiveCheckRequest {
+fn channel_check() -> ChannelLiveCheckRequest {
     ChannelLiveCheckRequest {
         channel_id: "UC1".to_owned(),
-        max_success_response_bytes: limit(bytes),
     }
 }
 
-fn video_check(bytes: u64) -> VideoLiveCheckRequest {
+fn video_check() -> VideoLiveCheckRequest {
     VideoLiveCheckRequest {
         video_id: "vid1".to_owned(),
-        max_success_response_bytes: limit(bytes),
     }
-}
-
-fn prepare(request: &impl Endpoint) -> Result<Prepared, CollectError> {
-    request.prepare(DEFAULT_RESPONSE_BODY_LIMIT)
 }
 
 fn assert_prepared(name: &str, result: Result<Prepared, CollectError>, expected: &Value) {
@@ -70,7 +56,7 @@ fn assert_prepared(name: &str, result: Result<Prepared, CollectError>, expected:
 fn community_and_content_requests_encode_expected_wire_payloads() {
     assert_prepared(
         "community default",
-        prepare(&community(10, 1, 0)),
+        community(10, 1).prepare(DEFAULT_RESPONSE_BODY_LIMIT),
         &json!({
             "protocol_version": 1,
             "channel_id": "UC1",
@@ -81,7 +67,7 @@ fn community_and_content_requests_encode_expected_wire_payloads() {
     );
     assert_prepared(
         "community limit",
-        prepare(&community(5, 3, 2000)),
+        community(5, 3).prepare(2000),
         &json!({
             "protocol_version": 1,
             "channel_id": "UC1",
@@ -92,7 +78,7 @@ fn community_and_content_requests_encode_expected_wire_payloads() {
     );
     assert_prepared(
         "content",
-        prepare(&content(0)),
+        content().prepare(DEFAULT_RESPONSE_BODY_LIMIT),
         &json!({
             "protocol_version": 1,
             "channel_id": "UC1",
@@ -127,13 +113,14 @@ fn channel_requests_encode_expected_wire_payloads() {
         }
         assert_prepared(
             name,
-            prepare(&ChannelRequest::live("UC1", scheduled_for.map(slot))),
+            ChannelRequest::live("UC1", scheduled_for.map(slot))
+                .prepare(DEFAULT_RESPONSE_BODY_LIMIT),
             &expected,
         );
     }
     assert_prepared(
         "channel metadata",
-        prepare(&ChannelRequest::metadata("UC1")),
+        ChannelRequest::metadata("UC1").prepare(DEFAULT_RESPONSE_BODY_LIMIT),
         &json!({
             "protocol_version": 1,
             "channel_id": "UC1",
@@ -147,7 +134,7 @@ fn channel_requests_encode_expected_wire_payloads() {
 fn check_requests_encode_payloads_and_enforce_response_limits() {
     assert_prepared(
         "channel live check",
-        prepare(&channel_check(0)),
+        channel_check().prepare(DEFAULT_RESPONSE_BODY_LIMIT),
         &json!({
             "protocol_version": 1,
             "channel_id": "UC1",
@@ -156,7 +143,7 @@ fn check_requests_encode_payloads_and_enforce_response_limits() {
     );
     assert_prepared(
         "channel live check limit",
-        prepare(&channel_check(300)),
+        channel_check().prepare(300),
         &json!({
             "protocol_version": 1,
             "channel_id": "UC1",
@@ -165,7 +152,7 @@ fn check_requests_encode_payloads_and_enforce_response_limits() {
     );
     assert_prepared(
         "video live check",
-        prepare(&video_check(0)),
+        video_check().prepare(DEFAULT_RESPONSE_BODY_LIMIT),
         &json!({
             "protocol_version": 1,
             "video_id": "vid1",
@@ -174,7 +161,7 @@ fn check_requests_encode_payloads_and_enforce_response_limits() {
     );
     assert_prepared(
         "video live check above cap",
-        prepare(&video_check(10_000)),
+        video_check().prepare(10_000),
         &json!({
             "protocol_version": 1,
             "video_id": "vid1",
@@ -184,16 +171,8 @@ fn check_requests_encode_payloads_and_enforce_response_limits() {
 }
 
 #[test]
-fn requests_reject_response_limits_outside_protocol_bounds() {
-    let over_bootstrap = prepare(&community(0, 0, 2 << 20)).expect_err("community over bootstrap");
-    let under_minimum = prepare(&content(50)).expect_err("content under minimum");
-    assert_eq!(
-        (over_bootstrap.code(), over_bootstrap.class()),
-        (
-            CollectionErrorCode::HelperProtocolMismatch,
-            FailureClass::Protocol
-        )
-    );
+fn requests_reject_response_limits_below_the_endpoint_minimum() {
+    let under_minimum = content().prepare(50).expect_err("content under minimum");
     assert_eq!(
         (under_minimum.code(), under_minimum.class()),
         (
@@ -204,17 +183,21 @@ fn requests_reject_response_limits_outside_protocol_bounds() {
 }
 
 #[test]
-fn success_limits_follow_the_request() {
-    let prepared = prepare(&channel_check(300)).expect("prepared");
+fn success_limits_follow_the_configured_limit() {
+    let prepared = channel_check().prepare(300).expect("prepared");
     assert_eq!(prepared.success_limit, 300);
     assert_eq!(
-        prepare(&video_check(10_000))
+        video_check()
+            .prepare(10_000)
             .expect("prepared")
             .success_limit,
         4096
     );
     assert_eq!(
-        prepare(&content(0)).expect("prepared").success_limit,
+        content()
+            .prepare(DEFAULT_RESPONSE_BODY_LIMIT)
+            .expect("prepared")
+            .success_limit,
         DEFAULT_RESPONSE_BODY_LIMIT
     );
     assert_eq!(ChannelRequest::live("UC1", None).schedule_budget(), 32);

@@ -7,8 +7,6 @@ use super::card;
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("load alarm dispatch render data: {0}")]
-    Query(#[source] postgres::Error),
     #[error("alarm dispatch message strings: {0}")]
     Strings(#[source] messagestrings::Error),
     #[error("alarm dispatch members: {0}")]
@@ -38,8 +36,7 @@ fn format_render(key: TemplateKey, format: Option<Format>, source: &template::Er
 impl Error {
     pub const fn database(&self) -> Option<&postgres::Error> {
         match self {
-            Self::Query(error)
-            | Self::Strings(messagestrings::Error::Query(error))
+            Self::Strings(messagestrings::Error::Query(error))
             | Self::Members(member::Error::Query(error)) => Some(error),
             _ => None,
         }

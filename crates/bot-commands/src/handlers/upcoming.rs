@@ -44,13 +44,15 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         ctx: &DispatchContext<'_, R>,
         member_query: &str,
     ) -> Result<(), HandlerError> {
-        let Some((label, channel_ids)) = self.resolve_channels(ctx, member_query).await? else {
+        let LookupOutcome::Resolved(target) =
+            lookup::resolve_target(&ctx.lookup(&self.lookup), member_query, "예정").await?
+        else {
             return Ok(());
         };
         let Some(raw) = self.fetch_upcoming(ctx).await? else {
             return Ok(());
         };
-        let wanted: HashSet<&str> = channel_ids.iter().map(String::as_str).collect();
+        let wanted: HashSet<&str> = target.channel_ids.iter().map(String::as_str).collect();
         let filtered: Vec<hololive_holodex::Stream> = raw
             .into_iter()
             .filter(|stream| wanted.contains(stream.channel_id.as_str()))
@@ -59,8 +61,8 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         if filtered.is_empty() {
             let message = ctx
                 .reply()
-                .for_channels(&channel_ids)
-                .member_no_upcoming(&label, hours)
+                .for_channels(&target.channel_ids)
+                .member_no_upcoming(&target.name, hours)
                 .await;
             ctx.send_message(&message).await?;
             return Ok(());
@@ -71,8 +73,8 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         send_upcoming(
             ctx,
             &formatted,
-            formatter::upcoming_page_path(&channel_ids),
-            &channel_ids,
+            formatter::upcoming_page_path(&target.channel_ids),
+            &target.channel_ids,
         )
         .await
     }
@@ -95,25 +97,6 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
             return Ok(());
         };
         send_upcoming(ctx, &formatted, formatter::upcoming_page_path(&[]), &[]).await
-    }
-
-    async fn resolve_channels<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        member_query: &str,
-    ) -> Result<Option<(String, Vec<String>)>, HandlerError> {
-        if let Some(group) = self.lookup.find_group(member_query).await?
-            && !group.members.is_empty()
-        {
-            let channel_ids = group.channel_ids().into_iter().map(str::to_owned).collect();
-            return Ok(Some((group.name, channel_ids)));
-        }
-        let lookup_ctx = ctx.lookup(&self.lookup);
-        match lookup::find_active_member_with_candidates(&lookup_ctx, member_query, "예정").await?
-        {
-            LookupOutcome::Resolved(channel) => Ok(Some((channel.name, vec![channel.id]))),
-            LookupOutcome::Handled => Ok(None),
-        }
     }
 
     async fn fetch_upcoming<R: ReplySink>(

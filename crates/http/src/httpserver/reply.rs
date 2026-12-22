@@ -12,7 +12,6 @@ use serde::Serialize;
 use super::Reply;
 
 const JSON: &str = "application/json; charset=utf-8";
-const RAW_JSON: &str = "application/json";
 const TEXT: &str = "text/plain";
 const PLAIN_ERROR: &str = "text/plain; charset=utf-8";
 const METRICS: &str = "text/plain; version=0.0.4; charset=utf-8; escaping=underscores";
@@ -55,10 +54,6 @@ struct ErrorBody<'a> {
     error: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     message: &'a str,
-}
-
-pub fn raw_json(status: StatusCode, body: Vec<u8>) -> Reply {
-    build(status, Some(RAW_JSON), body)
 }
 
 pub fn error(status: StatusCode, code: &str, message: &str) -> Reply {

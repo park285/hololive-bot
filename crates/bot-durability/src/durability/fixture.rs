@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use sqlitedb::WriteError;
-use sqlitedb::rusqlite::{self, Connection};
+use sqlitedb::rusqlite::{self, Connection, params};
 
 use super::error::{ReadError, TxError};
-use super::{ReplyHandoffClaim, Store};
+use super::{ReplyHandoffClaim, Store, sql};
 
 pub async fn write<T, F>(store: &Store, apply: F) -> Result<T, WriteError<TxError>>
 where
@@ -22,6 +22,21 @@ where
     T: Send + 'static,
 {
     store.read(move |connection, _| query(connection)).await
+}
+
+pub async fn seed_command(
+    store: &Store,
+    message_id: &str,
+    claim_token: &str,
+) -> Result<usize, WriteError<TxError>> {
+    let (id, token) = (message_id.to_owned(), claim_token.to_owned());
+    write(store, move |tx, now| {
+        tx.execute(
+            sql::COMMAND_EXECUTION_CLAIM,
+            params![id, "webhook", token, now],
+        )
+    })
+    .await
 }
 
 pub fn handoff_claim(

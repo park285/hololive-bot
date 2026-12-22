@@ -182,14 +182,11 @@ impl<S: Store> Supervisor<S> {
         let capacity = self.work.sender.max_capacity();
         let queued = capacity - self.work.sender.capacity();
         self.shared.metrics.utilization(ratio(queued, capacity));
-        let deadline = Instant::now() + OBSERVATION_TIMEOUT;
         let observed = self
-            .with_slot(Operation::QueueSnapshot, deadline, |deadline| {
+            .observed(Operation::QueueSnapshot, |deadline| {
                 self.store.queue_snapshot(deadline)
             })
-            .await
-            .ok()
-            .and_then(Result::ok);
+            .await;
         self.shared.metrics.queue(observed, now());
         if let Some(observation) = observed {
             self.shared
@@ -212,16 +209,36 @@ impl<S: Store> Supervisor<S> {
     }
 
     async fn observe_collection(&self) {
-        let deadline = Instant::now() + OBSERVATION_TIMEOUT;
         let budget = self.settings.live_freshness_budget;
         let snapshot = self
-            .with_slot(Operation::CollectionSnapshot, deadline, |deadline| {
+            .observed(Operation::CollectionSnapshot, |deadline| {
                 self.store.collection_snapshot(budget, deadline)
             })
-            .await
-            .ok()
-            .and_then(Result::ok);
+            .await;
         self.shared.collection.observe(snapshot.as_ref(), now());
+    }
+
+    async fn observed<T, F>(
+        &self,
+        operation: Operation,
+        call: impl FnOnce(std::time::Instant) -> F + Send,
+    ) -> Option<T>
+    where
+        F: Future<Output = Result<T, Fault>> + Send,
+        T: Send,
+    {
+        let deadline = Instant::now() + OBSERVATION_TIMEOUT;
+        self.with_slot(operation, deadline, call)
+            .await
+            .flatten()
+            .inspect_err(|fault| {
+                tracing::warn!(
+                    operation = operation.label(),
+                    error = %render(fault),
+                    "youtube plane observation failed"
+                );
+            })
+            .ok()
     }
 }
 

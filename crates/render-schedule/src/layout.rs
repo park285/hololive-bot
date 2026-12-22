@@ -83,10 +83,9 @@ pub struct TitleBlock {
 
 #[derive(Clone, Copy, Debug)]
 pub struct TitleLimits {
-    pub max_w: f64,
+    pub width: f64,
     pub max_main: usize,
     pub max_sub: usize,
-    pub with_tags: bool,
 }
 
 const fn main_line_height(t: Txt) -> f64 {
@@ -221,21 +220,19 @@ pub fn layout_title(f: &Fonts<'_>, s: &Slot, ts: (Txt, Txt), lim: TitleLimits) -
     let (main_t, sub_t) = ts;
     let mut b = TitleBlock::new(s, main_t, sub_t);
     if !s.sub.is_empty()
-        && f.width(main_t, &s.main) + main_t.size * 0.35 + f.width(sub_t, &s.sub) <= lim.max_w
+        && f.width(main_t, &s.main) + main_t.size * 0.35 + f.width(sub_t, &s.sub) <= lim.width
     {
         b.main = vec![s.main.clone()];
         b.inline.clone_from(&s.sub);
     } else {
-        (b.main, b.cut) = f.wrap(main_t, &s.main, (lim.max_w, lim.max_main));
+        (b.main, b.cut) = f.wrap(main_t, &s.main, (lim.width, lim.max_main));
         if !s.sub.is_empty() {
-            let (sub, cut) = f.wrap(sub_t, &s.sub, (lim.max_w, lim.max_sub));
+            let (sub, cut) = f.wrap(sub_t, &s.sub, (lim.width, lim.max_sub));
             b.sub = sub;
             b.cut = b.cut || cut;
         }
     }
-    if lim.with_tags {
-        b.place_chips(f, &s.tags, lim.max_w);
-    }
+    b.place_chips(f, &s.tags, lim.width);
     b
 }
 
@@ -340,24 +337,23 @@ pub struct TableFit {
     pub totals: Vec<f64>,
     pub time_w: f64,
     pub title_w: f64,
-    pub lines: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct TableSpec {
+#[derive(Clone, Copy)]
+pub struct Spec<'s> {
+    pub st: &'s RowStyle,
     pub inner_w: f64,
     pub avail: f64,
     pub gap: f64,
     pub min_row: f64,
     pub pad: f64,
-    pub k_max: f64,
 }
 
 pub const SOFT_MIN: f64 = 0.86;
 pub const K_MAX: f64 = 1.24;
-pub const K_MIN: f64 = 0.46;
-pub const K_FLOOR: f64 = 0.16;
-pub const TIGHT_START: f64 = 0.62;
+const K_MIN: f64 = 0.46;
+const K_FLOOR: f64 = 0.16;
+const TIGHT_START: f64 = 0.62;
 
 pub fn compact_scale(k: f64) -> f64 {
     if k < SOFT_MIN {
@@ -373,17 +369,48 @@ thread_local! {
 }
 
 #[cfg(test)]
-pub fn settle_floor(fits: bool) {
+fn settle_floor(fits: bool) {
     if !fits {
         FLOOR_MISSES.with(|misses| misses.set(misses.get() + 1));
     }
 }
 
 #[cfg(not(test))]
-pub const fn settle_floor(_: bool) {}
+const fn settle_floor(_: bool) {}
 
-pub fn k_step(k: f64) -> f64 {
+fn k_step(k: f64) -> f64 {
     if k > TIGHT_START { 0.03 } else { 0.02 }
+}
+
+pub struct Attempt<T> {
+    pub value: T,
+    pub lines: usize,
+    pub fits: bool,
+}
+
+pub fn fit_scale<T>(build: impl Fn(f64, bool) -> Attempt<T>) -> (T, f64) {
+    let mut base = None;
+    let mut k = K_MAX;
+    loop {
+        let attempt = build(k, false);
+        let wraps = k > 1.0 && attempt.lines > *base.get_or_insert_with(|| build(1.0, false).lines);
+        if attempt.fits && !wraps {
+            return (attempt.value, k);
+        }
+        if k <= K_MIN {
+            break;
+        }
+        k -= k_step(k);
+    }
+    let mut k = TIGHT_START;
+    loop {
+        let attempt = build(k, true);
+        if attempt.fits || k <= K_FLOOR {
+            settle_floor(attempt.fits);
+            return (attempt.value, k);
+        }
+        k -= 0.02;
+    }
 }
 
 fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
@@ -403,10 +430,9 @@ fn time_col_w(f: &Fonts<'_>, days: &[Day], st: &RowStyle, k: f64) -> f64 {
 
 pub const fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
     let mut lim = TitleLimits {
-        max_w: title_w,
+        width: title_w,
         max_main: 2,
         max_sub: 1,
-        with_tags: true,
     };
     if d.slots.len() == 1 {
         lim.max_sub = 2;
@@ -416,23 +442,22 @@ pub const fn day_limits(d: &Day, title_w: f64, tight: bool) -> TitleLimits {
     lim
 }
 
-pub struct Table<'d> {
-    pub days: &'d [Day],
-    pub st: &'d RowStyle,
-    pub sp: TableSpec,
-}
-
-fn build_table(f: &Fonts<'_>, tb: &Table<'_>, k: f64, tight: bool) -> (TableFit, f64, bool) {
-    let (st, sp) = (tb.st, tb.sp);
+fn build_table(
+    f: &Fonts<'_>,
+    days: &[Day],
+    spec: &Spec<'_>,
+    mode: (f64, bool),
+) -> Attempt<(TableFit, f64)> {
+    let ((k, tight), st) = (mode, spec.st);
     let mut t = TableFit {
         k,
-        time_w: time_col_w(f, tb.days, st, k),
+        time_w: time_col_w(f, days, st, k),
         ..TableFit::default()
     };
-    t.title_w = sp.inner_w - t.time_w - st.gutter * k;
-    let mut total = sp.gap * (float(tb.days.len()) - 1.0);
-    let mut cut = false;
-    for d in tb.days {
+    t.title_w = spec.inner_w - t.time_w - st.gutter * k;
+    let mut total = spec.gap * (float(days.len()) - 1.0);
+    let (mut cut, mut lines) = (false, 0);
+    for d in days {
         let lim = day_limits(d, t.title_w, tight);
         let (slots, mut h) = st.slots_and_base_height(d, k);
         let mut boxes = Vec::with_capacity(slots.len());
@@ -441,7 +466,7 @@ fn build_table(f: &Fonts<'_>, tb: &Table<'_>, k: f64, tight: bool) -> (TableFit,
             let sh = b.height().max(st.min_slot * k);
             h += sh;
             cut = cut || b.cut;
-            t.lines += b.main.len();
+            lines += b.main.len();
             boxes.push(SlotBox {
                 s: s.clone(),
                 tb: b,
@@ -451,53 +476,24 @@ fn build_table(f: &Fonts<'_>, tb: &Table<'_>, k: f64, tight: bool) -> (TableFit,
         t.slots.push(boxes);
         t.totals.push(h);
         let cs = compact_scale(k);
-        let row = (sp.min_row * cs).max(h + 2.0 * sp.pad * cs);
+        let row = (spec.min_row * cs).max(h + 2.0 * spec.pad * cs);
         t.heights.push(row);
         total += row;
     }
-    (t, total, cut)
+    Attempt {
+        value: (t, total),
+        lines,
+        fits: total <= spec.avail && (!cut || k <= SOFT_MIN),
+    }
 }
 
-pub fn fit_week(f: &Fonts<'_>, days: &[Day], st: &RowStyle, sp: TableSpec) -> TableFit {
-    fit_table(f, &Table { days, st, sp })
-}
-
-fn spread(mut t: TableFit, total: f64, avail: f64) -> TableFit {
+pub fn fit_week(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>) -> TableFit {
+    let ((mut t, total), _) = fit_scale(|k, tight| build_table(f, days, spec, (k, tight)));
     let n = float(t.heights.len());
     for h in &mut t.heights {
-        *h += (avail - total).max(0.0) / n;
+        *h += (spec.avail - total).max(0.0) / n;
     }
     t
-}
-
-pub fn fit_table(f: &Fonts<'_>, tb: &Table<'_>) -> TableFit {
-    let avail = tb.sp.avail;
-    let mut base: Option<usize> = None;
-    let mut k = tb.sp.k_max;
-    loop {
-        let (t, total, cut) = build_table(f, tb, k, false);
-        if k > 1.0 {
-            let base = *base.get_or_insert_with(|| build_table(f, tb, 1.0, false).0.lines);
-            if total <= avail && !cut && t.lines <= base {
-                return spread(t, total, avail);
-            }
-        } else if total <= avail && (!cut || k <= SOFT_MIN) {
-            return spread(t, total, avail);
-        }
-        if k <= K_MIN {
-            break;
-        }
-        k -= k_step(k);
-    }
-    let mut k = TIGHT_START;
-    loop {
-        let (t, total, _) = build_table(f, tb, k, true);
-        if total <= avail || k <= K_FLOOR {
-            settle_floor(total <= avail);
-            return spread(t, total, avail);
-        }
-        k -= 0.02;
-    }
 }
 
 #[derive(Clone, Copy)]

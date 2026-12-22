@@ -181,17 +181,13 @@ fn default_is_the_zero_instant_in_any_offset() {
 }
 
 #[test]
-fn json_null_is_the_zero_instant_and_compact_zones_need_their_own_parser() {
+fn json_null_is_the_zero_instant_and_numbers_or_compact_zones_are_rejected() {
     assert_eq!(
         serde_json::from_str::<Timestamp>("null").expect("null timestamp"),
         Timestamp::default()
     );
     assert!(serde_json::from_str::<Timestamp>("0").is_err());
     assert!("2026-04-10T10:11:12+0900".parse::<Timestamp>().is_err());
-    let compact =
-        Timestamp::parse_compact_zone("2026-04-10T10:11:12.5-0330").expect("compact zone");
-    assert_eq!(compact.to_string(), "2026-04-10T10:11:12.5-03:30");
-    assert_eq!(Timestamp::parse_compact_zone("2026-04-10T10:11:12Z"), None);
 }
 
 #[test]

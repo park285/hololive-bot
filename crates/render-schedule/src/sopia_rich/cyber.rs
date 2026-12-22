@@ -1,7 +1,6 @@
 use hololive_render::draw::canvas::{Canvas, Linear, Medallion, Tint, stop};
 use hololive_render::draw::color::{Rgba, hex, rgba};
 use hololive_render::draw::geom::{Rect, circle, deg, poly, pt, rect};
-use hololive_render::draw::text::{Face, tracked};
 
 use super::ring_grad;
 use super::{P, Style, WHITE, antenna_pin, signal_bars, table};
@@ -97,16 +96,8 @@ fn header_c(c: &mut Canvas<'_>, v: &View<'_>, vb: Rect) {
     portrait(c, v, (pcx, cy, r));
     let nx = pcx + r + 38.0;
     let nw = vb.right() - 138.0 - nx;
-    sopia_name(c, v, (pt(nx + nw / 2.0, cy - 26.0), nw, 86.0));
-    let pw = c.f.width(tracked(25.0, Face::Round, 1.4), &v.period) + 84.0;
-    let name_t =
-        c.f.fit_size(tracked(86.0, Face::Round, 1.0), &v.name, (nw - 18.0, 34.0));
-    signal_bars(
-        c,
-        pt(nx + nw / 2.0, cy - 26.0 + name_t.size * 0.5 + 42.0),
-        pw,
-        (POP_CYAN, POP_NAVY),
-    );
+    let (at, pw) = sopia_name(c, v, (pt(nx + nw / 2.0, cy - 26.0), nw, 86.0));
+    signal_bars(c, at, pw, (POP_CYAN, POP_NAVY));
     draw_rocket(
         c,
         pose(vb.right() - 78.0, cy + 6.0, 1.15, deg(28.0)),

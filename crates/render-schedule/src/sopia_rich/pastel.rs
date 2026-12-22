@@ -137,16 +137,8 @@ fn header_content_a(c: &mut Canvas<'_>, v: &View<'_>, vb: Rect) {
         rgba(0x5CEAD8, 0.24),
         hex(0x96FAF0),
     );
-    sopia_name(c, v, (pt(nx + nw / 2.0, vb.cy() - 14.0), nw, 86.0));
-    let pw = c.f.width(tracked(25.0, Face::Round, 1.4), &v.period) + 84.0;
-    let name_t =
-        c.f.fit_size(tracked(86.0, Face::Round, 1.0), &v.name, (nw - 18.0, 34.0));
-    signal_bars(
-        c,
-        pt(nx + nw / 2.0, vb.cy() - 14.0 + name_t.size * 0.5 + 42.0),
-        pw,
-        (P.yel, P.white),
-    );
+    let (at, pw) = sopia_name(c, v, (pt(nx + nw / 2.0, vb.cy() - 14.0), nw, 86.0));
+    signal_bars(c, at, pw, (P.yel, P.white));
     draw_rocket(
         c,
         pose(vb.right() - 86.0, vb.cy() + 8.0, 1.22, deg(30.0)),

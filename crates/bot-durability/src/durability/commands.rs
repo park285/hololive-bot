@@ -74,7 +74,8 @@ pub struct CommandExecutionState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WebhookClaim {
     Acquired,
-    Existing(CommandExecutionState),
+    Interrupted,
+    Settled,
     NotOwned,
 }
 
@@ -90,23 +91,6 @@ pub struct CommandExecutionRepository {
 impl CommandExecutionRepository {
     pub const fn new(store: Store) -> Self {
         Self { store }
-    }
-
-    pub async fn claim(
-        &self,
-        message_id: &str,
-        command_kind: &str,
-        claim_token: &str,
-    ) -> Result<bool, Error> {
-        let id = identity::message_id(message_id)?;
-        let token = identity::claim_token(claim_token)?.to_owned();
-        let kind = identity::command_kind(command_kind)?.to_owned();
-        self.exec_one(
-            sql::COMMAND_EXECUTION_CLAIM,
-            vec![id.clone().into(), kind.into(), token.into()],
-        )
-        .await
-        .map_err(|source| Error::write(Operation::ClaimCommand, Some(&id), source))
     }
 
     pub async fn claim_webhook(
@@ -131,9 +115,10 @@ impl CommandExecutionRepository {
                 {
                     return Ok(WebhookClaim::Acquired);
                 }
-                tx.query_row(sql::COMMAND_EXECUTION_STATE, [key], state_row)
-                    .map(WebhookClaim::Existing)
-                    .map_err(TxError::from)
+                if tx.execute(sql::COMMAND_EXECUTION_INTERRUPT, params![key, now])? == 1 {
+                    return Ok(WebhookClaim::Interrupted);
+                }
+                Ok(WebhookClaim::Settled)
             })
             .await
             .map_err(|source| Error::write(Operation::ClaimCommand, Some(&id), source))

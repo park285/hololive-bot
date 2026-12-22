@@ -1,19 +1,22 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_render_calendar::{PageKind, Theme};
+use hololive_model::contracts::alarm::CelebrationKind;
+use hololive_render_calendar::{Page, PageKind, RenderError, Theme};
 use hololive_store::member::CalendarEntry;
 use hololive_valkey::Valkey;
 use hololive_valkey::testvalkey;
 
 use super::support::{
-    FakeCalendar, Hold, PhotoServer, Reply, Rig, Route, always, birthday, unique_year,
+    FakeCalendar, Hold, PhotoServer, Reply, Rig, Route, always, birthday, entry, member, png,
+    unique_year,
 };
 use crate::render::calendar::{
     Calendar, CalendarConfig, CalendarError, CalendarKey, CalendarMonth,
 };
+use crate::render::draw::CalendarDraw;
 use crate::render::metrics::{CacheName, Lookup, Path, Tier};
 use crate::render::record;
 use crate::render::shared::SharedCache;
@@ -222,7 +225,7 @@ async fn a_render_started_before_a_generation_bump_never_overwrites_the_newer_mo
         tokio::spawn(async move { calendar.render_with_theme(month, THEME, &v1).await })
     };
     server.traffic.wait_for(1).await;
-    calendar.advance_month_generation(month);
+    calendar.advance_all_generations();
     assert_eq!(
         calendar
             .render_with_theme(month, THEME, &v2)
@@ -268,6 +271,67 @@ async fn a_dropped_render_neither_stores_nor_blocks_the_next_one() {
         .expect("render");
     assert_eq!(pages.len(), 1);
     assert_eq!((server.traffic.requests(), fake.calls()), (2, 1));
+}
+
+type DrawnPage = (PageKind, Vec<i32>);
+
+#[derive(Default)]
+struct PageRecorder {
+    drawn: Mutex<Vec<DrawnPage>>,
+}
+
+impl CalendarDraw for PageRecorder {
+    fn draw(&self, page: &Page) -> Result<Vec<u8>, RenderError> {
+        let days = page.entries.iter().map(|e| e.day).collect();
+        self.drawn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((page.kind, days));
+        Ok(png(64, 0))
+    }
+}
+
+async fn drawn_pages(celebrations: &[(CelebrationKind, i32)]) -> Vec<DrawnPage> {
+    let recorder = Arc::new(PageRecorder::default());
+    let calendar = Rig::new(super::support::photos()).calendar(recorder.clone());
+    let entries: Vec<CalendarEntry> = celebrations
+        .iter()
+        .map(|&(kind, day)| entry(kind, day, member(day, "UCpage", "Page")))
+        .collect();
+    let pages = calendar
+        .render_with_theme(month(), THEME, &entries)
+        .await
+        .expect("render");
+    let drawn = std::mem::take(
+        &mut *recorder
+            .drawn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+    );
+    assert_eq!(pages.len(), drawn.len());
+    drawn
+}
+
+#[tokio::test]
+async fn pages_split_birthdays_first_and_keep_entry_order() {
+    let mixed = [
+        (CelebrationKind::Anniversary, 9),
+        (CelebrationKind::Birthday, 4),
+        (CelebrationKind::Anniversary, 1),
+        (CelebrationKind::Birthday, 2),
+    ];
+    assert_eq!(
+        drawn_pages(&mixed).await,
+        [
+            (PageKind::Birthday, vec![4, 2]),
+            (PageKind::Anniversary, vec![9, 1]),
+        ]
+    );
+    assert_eq!(drawn_pages(&[]).await, [(PageKind::Empty, Vec::new())]);
+    assert_eq!(
+        drawn_pages(&[(CelebrationKind::Anniversary, 3)]).await,
+        [(PageKind::Anniversary, vec![3])]
+    );
 }
 
 #[tokio::test]
@@ -322,7 +386,7 @@ async fn prewarm_confirms_shared_albums_without_loading_them_into_memory() {
         .expect("prewarm");
     let cold = rig.calendar(fake.clone());
     assert_eq!(cold.prewarm(month, &entries).await.expect("cold"), 0);
-    assert_eq!(cold.cache_stats().entries, 0);
+    assert_eq!(cold.cache_size(), (0, 0));
     let shared_hits = rig.metrics.lookups((
         CacheName::Calendar,
         Tier::Shared,

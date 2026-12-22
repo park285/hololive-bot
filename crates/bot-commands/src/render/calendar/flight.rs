@@ -8,7 +8,7 @@ use tokio::time::Instant;
 use super::{CalendarError, CalendarKey, Inner, Plan, Rendered};
 use crate::render::draw::{Demand, Priority, RenderFlights};
 use crate::render::generation::Commit;
-use crate::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
+use crate::render::metrics::{CacheName, Outcome, Path};
 use crate::render::photos::CachePolicy;
 use crate::render::record;
 
@@ -123,22 +123,9 @@ impl Inner {
         key: &CalendarKey,
         path: Path,
     ) -> Option<Bytes> {
-        if !self.shared.enabled() {
-            return None;
-        }
-        let image = self
-            .shared
-            .read(&key.album_key())
+        self.shared
+            .open(&self.cache, (&key.album_key(), &key.record_hash()), path)
             .await
-            .and_then(|r| record::open(r, &key.record_hash()));
-        let result = if image.is_some() {
-            Lookup::Hit
-        } else {
-            Lookup::Miss
-        };
-        self.metrics
-            .lookup((CacheName::Calendar, Tier::Shared, path, result));
-        image
     }
 
     async fn render_page(

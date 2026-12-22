@@ -106,7 +106,6 @@ struct Wiring<'a> {
     changed: &'a Arc<Mutex<Vec<MemberChange>>>,
     now: fn() -> OffsetDateTime,
     settings: &'a Path,
-    worker: bool,
     streams: Option<Arc<Provider>>,
 }
 
@@ -149,7 +148,6 @@ pub struct Setup {
     pub limiter: Arc<dyn Limiter>,
     pub alarms: Responder,
     pub now: fn() -> OffsetDateTime,
-    pub worker: bool,
     pub budget: Duration,
     pub streams: Option<Arc<Provider>>,
 }
@@ -160,7 +158,6 @@ impl Default for Setup {
             limiter: Arc::new(Allow),
             alarms: alarm::scripted(&ALARMS),
             now,
-            worker: false,
             budget: Duration::from_secs(10),
             streams: None,
         }
@@ -172,7 +169,6 @@ async fn deps(pool: &Pool, client: &Arc<Client>, wiring: &Wiring<'_>) -> Deps {
         changed,
         now,
         settings,
-        worker,
         ref streams,
     } = *wiring;
     let defaults = acl::Settings {
@@ -206,14 +202,14 @@ async fn deps(pool: &Pool, client: &Arc<Client>, wiring: &Wiring<'_>) -> Deps {
             )
             .expect("settings"),
         ),
-        applier: Arc::new(Applier::new(worker.then(|| Arc::clone(client)))),
+        applier: Arc::new(Applier::new(Arc::clone(client))),
         streams: streams.clone().unwrap_or_else(|| Arc::new(self::streams())),
-        on_member_changed: Some(Arc::new(move |change| {
+        on_member_changed: Arc::new(move |change| {
             recorded
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(change);
-        })),
+        }),
         now,
     }
 }
@@ -258,7 +254,6 @@ impl Harness {
                     changed: &changed,
                     now: setup.now,
                     settings: settings.path(),
-                    worker: setup.worker,
                     streams: setup.streams,
                 },
             )

@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use hololive_collector_core::collection::RunOutput;
 use hololive_collector_lease::publish::{self, Prepared, PublishResult, Terminal};
@@ -9,8 +9,12 @@ use hololive_model::contracts::sourceobservation::{
     Envelope, LeaseProof, ObservationKind, Provider, SCHEMA_VERSION_V1, marshal_payload_v1,
 };
 use hololive_shared::rfc3339::Timestamp;
+use tokio_util::sync::CancellationToken;
 
-use super::super::{ClaimOptions, Consumer, Graces, Repository};
+use super::super::{
+    ClaimOptions, Consumer, Error, Graces, Repository, RetentionBudget, RetentionConfig,
+    RetentionResult,
+};
 
 pub const ROLE: &str = "hololive_runtime";
 pub const CHANNEL: &str = "UC_TEST";
@@ -55,6 +59,26 @@ const LIVE_GENERATION: Statement = Statement::asset(
 
 pub fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(30)
+}
+
+impl Repository {
+    pub async fn run_retention_tick(
+        &self,
+        config: &RetentionConfig,
+        now: SystemTime,
+        deadline: Instant,
+    ) -> Result<RetentionResult, Error> {
+        let stop = CancellationToken::new();
+        self.run_retention_tick_until(
+            config,
+            &RetentionBudget {
+                now,
+                deadline,
+                stop: &stop,
+            },
+        )
+        .await
+    }
 }
 
 pub fn at(text: &str) -> Timestamp {
@@ -421,7 +445,7 @@ impl Fixture {
         &self,
         consumer: &Consumer,
         kinds: &[ObservationKind],
-    ) -> Vec<super::super::Error> {
+    ) -> Vec<Error> {
         let batch = consumer
             .repository()
             .claim_batch(&claim_options(kinds), deadline())

@@ -14,7 +14,7 @@ use hololive_api_shared::scheduleposter::{
 };
 use hololive_bot_commands::handlers::{
     LiveRoomLister, MemberLookup, NoticeDeps, ReplySink, ScheduleCardRenderer, ScheduleNoticeRepo,
-    SchedulePosterNotifier, ScopedReplySink, SendError,
+    SchedulePosterNotifier, SendError,
 };
 use hololive_bot_commands::matcher::{Group, Lookup};
 use hololive_bot_commands::render::{ScheduleError, ScheduleRequest};
@@ -31,8 +31,8 @@ use time::macros::{date, datetime};
 use super::support::{FakeRoomDir, Shared};
 use crate::bot::orchestration::transport::outbox_sink::EmissionSpec;
 use crate::bot::orchestration::transport::{
-    NoticeOutboxWriter, NoticeReplySink, OutboxTransport, ReplyOutboxWriter, StoredReply,
-    StoredReplyKind, reply_client_request_id,
+    NoticeOutboxWriter, NoticeReplySink, OutboxTransport, ReplyOutboxWriter, RequestReplySink,
+    StoredReply, StoredReplyKind, reply_client_request_id,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -201,7 +201,7 @@ impl ScheduleCardRenderer for DeterministicCard {
         )))
     }
 
-    fn render_changes(
+    fn render_notice(
         &self,
         request: ScheduleRequest<'_>,
         _post_ids: &[i64],
@@ -375,13 +375,9 @@ async fn a_legacy_headline_without_a_card_recovers_ordinals_zero_and_one() {
             hololive_bot_commands::matcher::display_name(&member),
             &card,
         );
-    let sink = NoticeReplySink::new(Arc::new(OutboxTransport::new(
-        Arc::clone(&writer),
-        None::<FakeRoomDir>,
-        false,
-    )));
-    sink.delivery_scope()
-        .send_message_with_identity("room-1", &headline, Some("schedule-notice:42:room-1"))
+    let transport = OutboxTransport::new(Arc::clone(&writer), None::<FakeRoomDir>, false);
+    RequestReplySink::new(&transport, "schedule-notice:42:room-1", None, Format::Plain)
+        .send_message("room-1", &headline)
         .await
         .expect("seed legacy headline");
     let notifier = build_notifier(Arc::clone(&writer), vec![notice], vec!["room-1".to_owned()]);

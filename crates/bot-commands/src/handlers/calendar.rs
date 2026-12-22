@@ -10,7 +10,6 @@ use super::metrics::{FallbackCommand, FallbackMetrics, FallbackReason};
 use super::ports::{CalendarImageRenderer, CelebrationFinder};
 use super::reply::{DispatchContext, ImageOptions, ReplySink};
 use crate::command::Calendar;
-use crate::formatter;
 use crate::messaging::ErrorKey;
 use crate::render::calendar::CalendarMonth;
 
@@ -50,18 +49,9 @@ impl<F: CelebrationFinder, C: CalendarImageRenderer> CalendarHandler<F, C> {
         if self.try_send_images(ctx, month, &entries).await? {
             return Ok(());
         }
-        let formatted: Vec<formatter::CalendarEntry<'_>> = entries
-            .iter()
-            .map(|entry| formatter::CalendarEntry {
-                member: &entry.member,
-                day: u8::try_from(entry.day).unwrap_or(0),
-                kind: entry.kind,
-                ordinal: i64::from(entry.ordinal),
-            })
-            .collect();
         let message = ctx
             .reply()
-            .calendar(month.month, month.year, &formatted)
+            .calendar(month.month, month.year, &entries)
             .await;
         ctx.send_message(&message).await?;
         Ok(())
@@ -93,7 +83,6 @@ impl<F: CelebrationFinder, C: CalendarImageRenderer> CalendarHandler<F, C> {
         };
         let options = ImageOptions {
             content_type: (pages.len() == 1).then_some(hololive_render::CARD_CONTENT_TYPE),
-            reply_identity: None,
         };
         if let Err(error) = ctx.send_images(&pages, options).await {
             if error.is_outcome_unknown() {

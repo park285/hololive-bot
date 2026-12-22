@@ -1,18 +1,13 @@
 use std::sync::Arc;
 
-use bytes::Bytes;
 use hololive_bot_commands::handlers::{
-    ImageOptions, NoticeReply, NoticeStage, NoticeStageError, NoticeStager, ReplyAttachment,
-    ReplySink, ScopedReplySink, SendError, TextFile,
+    NoticeReply, NoticeStage, NoticeStageError, NoticeStager, ReplyAttachment, ReplySink, SendError,
 };
 use hololive_bot_durability::durability::{ReplyInsertOutcome, ReplyOutboxEntry};
 use hololive_store::template::Format;
 
 use super::entries::{empty_reply, images_entry, push_entry, text_entry, text_file_entry};
-use super::{
-    COMMAND_TIMEOUT, EmissionSpec, NoticeOutboxWriter, OrdinalTracker, OutboxTransport,
-    ReplyOutboxWriter, RoomChatLookup,
-};
+use super::{COMMAND_TIMEOUT, EmissionSpec, NoticeOutboxWriter, OutboxTransport, RoomChatLookup};
 use crate::bot::official::{self, ImageHost, PushReply, ReplyBuffer};
 
 pub struct NoticeReplySink<W, L> {
@@ -32,24 +27,6 @@ impl<W, L> NoticeReplySink<W, L> {
     pub fn with_official_images(mut self, images: Option<Arc<ImageHost>>) -> Self {
         self.official_images = images;
         self
-    }
-}
-
-impl<W, L> ScopedReplySink for NoticeReplySink<W, L>
-where
-    W: ReplyOutboxWriter,
-    L: RoomChatLookup,
-{
-    type Scope<'a>
-        = NoticeReplyScope<'a, W, L>
-    where
-        Self: 'a;
-
-    fn delivery_scope(&self) -> Self::Scope<'_> {
-        NoticeReplyScope {
-            sink: self,
-            ordinals: OrdinalTracker::default(),
-        }
     }
 }
 
@@ -74,24 +51,6 @@ impl<W: NoticeOutboxWriter, L: RoomChatLookup> NoticeStager for NoticeReplySink<
         } else {
             NoticeStage::Recorded
         })
-    }
-}
-
-pub struct NoticeReplyScope<'a, W, L> {
-    sink: &'a NoticeReplySink<W, L>,
-    ordinals: OrdinalTracker,
-}
-
-impl<W, L> NoticeReplyScope<'_, W, L> {
-    fn require_identity<'b>(
-        &self,
-        reply_identity: Option<&'b str>,
-    ) -> Result<(&'b str, u64), SendError> {
-        let identity = reply_identity
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| SendError::Failed("reply identity is not configured".to_owned()))?;
-        Ok((identity, self.ordinals.next(identity)))
     }
 }
 
@@ -158,76 +117,5 @@ impl<W: Sync, L: RoomChatLookup> NoticeReplySink<W, L> {
                 text_file_entry(spec)
             }
         }
-    }
-}
-
-impl<W, L> ReplySink for NoticeReplyScope<'_, W, L>
-where
-    W: ReplyOutboxWriter,
-    L: RoomChatLookup,
-{
-    fn format(&self) -> Format {
-        Format::Plain
-    }
-
-    async fn send_message(&self, room: &str, message: &str) -> Result<(), SendError> {
-        self.send_message_with_identity(room, message, None).await
-    }
-
-    async fn send_message_with_identity(
-        &self,
-        room: &str,
-        message: &str,
-        reply_identity: Option<&str>,
-    ) -> Result<(), SendError> {
-        let slot = self.require_identity(reply_identity)?;
-        self.sink
-            .transport
-            .write(self.sink.message_entry(room, slot, message).await?)
-            .await
-    }
-
-    async fn send_images(
-        &self,
-        room: &str,
-        images: &[Bytes],
-        options: ImageOptions<'_>,
-    ) -> Result<(), SendError> {
-        let slot = self.require_identity(options.reply_identity)?;
-        let entry = self
-            .sink
-            .attachment_entry(room, slot, ReplyAttachment::Images(images, options))
-            .await?;
-        self.sink.transport.write(entry).await
-    }
-
-    async fn send_text_file(
-        &self,
-        room: &str,
-        file_name: &str,
-        text: &str,
-    ) -> Result<(), SendError> {
-        self.send_text_file_with_options(
-            room,
-            TextFile {
-                name: file_name,
-                text,
-                reply_identity: None,
-            },
-        )
-        .await
-    }
-
-    async fn send_text_file_with_options(
-        &self,
-        room: &str,
-        file: TextFile<'_>,
-    ) -> Result<(), SendError> {
-        let slot = self.require_identity(file.reply_identity)?;
-        let entry = self
-            .sink
-            .attachment_entry(room, slot, ReplyAttachment::File(file))
-            .await?;
-        self.sink.transport.write(entry).await
     }
 }

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, invariant};
 use hololive_collector_core::collection::JobKind;
 use hololive_collector_lease::{CandidatePage, CandidateRequest, JobSpec};
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
@@ -66,17 +66,6 @@ pub enum SchedulerState {
     Running,
     Stopping,
     Stopped,
-}
-
-impl SchedulerState {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::New => "NEW",
-            Self::Running => "RUNNING",
-            Self::Stopping => "STOPPING",
-            Self::Stopped => "STOPPED",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,14 +153,6 @@ pub struct Scheduler<S = hololive_collector_lease::Repository> {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn invariant(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::InternalInvariant,
-        FailureClass::Internal,
-        message,
-    )
 }
 
 const ABORT_SETTLE_LIMIT: Duration = Duration::from_secs(1);

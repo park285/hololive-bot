@@ -16,9 +16,12 @@ pub const INDIE_CHANNELS: [&str; 3] = [
 const INDIE_ORG_OVERRIDES: [(&str, &str); 1] = [("UCt30jJgChL8qeT9VPadidSw", "Hololive")];
 const HOLOSTARS: &str = "HOLOSTARS";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Channel {
+    #[serde(deserialize_with = "nullable")]
     pub id: String,
+    #[serde(deserialize_with = "nullable")]
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub english_name: Option<String>,
@@ -34,36 +37,29 @@ pub struct Channel {
     pub group: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
 pub struct Stream {
+    #[serde(deserialize_with = "nullable")]
     pub id: String,
+    #[serde(deserialize_with = "nullable")]
     pub title: String,
+    #[serde(deserialize_with = "nullable")]
     pub channel_id: String,
+    #[serde(deserialize_with = "nullable")]
     pub channel_name: String,
+    #[serde(deserialize_with = "nullable")]
     pub status: String,
     pub start_scheduled: Option<Timestamp>,
     pub start_actual: Option<Timestamp>,
     pub duration: Option<i64>,
+    #[serde(deserialize_with = "nullable")]
     pub thumbnail: String,
+    #[serde(deserialize_with = "nullable")]
     pub link: String,
     pub topic_id: Option<String>,
     pub viewer_count: Option<i64>,
     pub channel: Option<Channel>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ChannelWire {
-    #[serde(deserialize_with = "nullable")]
-    id: String,
-    #[serde(deserialize_with = "nullable")]
-    name: String,
-    english_name: Option<String>,
-    photo: Option<String>,
-    twitter: Option<String>,
-    org: Option<String>,
-    suborg: Option<String>,
-    group: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -83,22 +79,7 @@ struct StreamWire {
     thumbnail: Option<String>,
     topic_id: Option<String>,
     live_viewers: Option<i64>,
-    channel: Option<ChannelWire>,
-}
-
-impl From<ChannelWire> for Channel {
-    fn from(wire: ChannelWire) -> Self {
-        Self {
-            id: wire.id,
-            name: wire.name,
-            english_name: wire.english_name,
-            photo: wire.photo,
-            twitter: wire.twitter,
-            org: wire.org,
-            suborg: wire.suborg,
-            group: wire.group,
-        }
-    }
+    channel: Option<Channel>,
 }
 
 impl Client {
@@ -143,10 +124,7 @@ pub fn decode_streams(body: &[u8]) -> Result<Vec<Stream>, Error> {
 }
 
 pub fn decode_channels(body: &[u8]) -> Result<Vec<Channel>, Error> {
-    Ok(decode::<ChannelWire>(body)?
-        .into_iter()
-        .map(Channel::from)
-        .collect())
+    decode::<Channel>(body)
 }
 
 pub fn hydrate_requested<S: AsRef<str>>(streams: &mut [Stream], requested: &[S]) {
@@ -198,7 +176,7 @@ fn stream(wire: StreamWire) -> Option<Stream> {
         link,
         topic_id: wire.topic_id,
         viewer_count: wire.live_viewers,
-        channel: wire.channel.map(Channel::from),
+        channel: wire.channel,
     })
 }
 
@@ -251,57 +229,12 @@ fn holostars(channel: &Channel) -> bool {
         || named(channel.english_name.as_deref())
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct StoredWire {
-    #[serde(deserialize_with = "nullable")]
-    id: String,
-    #[serde(deserialize_with = "nullable")]
-    title: String,
-    #[serde(deserialize_with = "nullable")]
-    channel_id: String,
-    #[serde(deserialize_with = "nullable")]
-    channel_name: String,
-    #[serde(deserialize_with = "nullable")]
-    status: String,
-    start_scheduled: Option<Timestamp>,
-    start_actual: Option<Timestamp>,
-    duration: Option<i64>,
-    thumbnail: Option<String>,
-    link: Option<String>,
-    topic_id: Option<String>,
-    viewer_count: Option<i64>,
-    channel: Option<ChannelWire>,
-}
-
-impl From<StoredWire> for Stream {
-    fn from(wire: StoredWire) -> Self {
-        Self {
-            id: wire.id,
-            title: wire.title,
-            channel_id: wire.channel_id,
-            channel_name: wire.channel_name,
-            status: wire.status,
-            start_scheduled: wire.start_scheduled,
-            start_actual: wire.start_actual,
-            duration: wire.duration,
-            thumbnail: wire.thumbnail.unwrap_or_default(),
-            link: wire.link.unwrap_or_default(),
-            topic_id: wire.topic_id,
-            viewer_count: wire.viewer_count,
-            channel: wire.channel.map(Channel::from),
-        }
-    }
-}
-
 pub fn cached_streams(body: &[u8]) -> Option<Vec<Stream>> {
-    let wires = strictjson::decode::<Option<Vec<StoredWire>>>(body).ok()??;
-    Some(wires.into_iter().map(Stream::from).collect())
+    strictjson::decode::<Option<Vec<_>>>(body).ok()?
 }
 
 pub fn cached_channels(body: &[u8]) -> Option<Vec<Channel>> {
-    let wires = strictjson::decode::<Option<Vec<ChannelWire>>>(body).ok()??;
-    Some(wires.into_iter().map(Channel::from).collect())
+    strictjson::decode::<Option<Vec<_>>>(body).ok()?
 }
 
 impl Serialize for Stream {

@@ -11,6 +11,7 @@ use super::support::{
     FakeSchedule, LATE23, Rig, card_schedule, extracted_page, november, photos, png_page, recorded,
     schedule_member,
 };
+use crate::render::metrics::{CacheName, Lookup, Path, Tier};
 use crate::render::schedule::{Schedule, ScheduleError, ScheduleRequest};
 
 pub(super) const fn req<'a>(
@@ -450,7 +451,8 @@ async fn prewarm_and_requests_share_one_draw_in_either_order() {
 #[tokio::test]
 async fn warm_requests_hit_memory_quickly() {
     let fake = FakeSchedule::new(|_, _| Ok(super::support::png(128 << 10, 1)));
-    let renderer = Rig::new(photos()).schedule(fake, 64);
+    let rig = Rig::new(photos());
+    let renderer = rig.schedule(fake, 64);
     let members: Vec<Member> = (1..=8)
         .map(|i| super::support::member(i, &format!("UCperf{i:02}"), &format!("Perf {i:02}")))
         .collect();
@@ -468,9 +470,13 @@ async fn warm_requests_hit_memory_quickly() {
         assert_eq!(image.expect("render").len(), 128 << 10);
     }
     took.sort_unstable();
-    let stats = renderer.cache_stats();
-    assert_eq!(stats.misses, 8);
-    assert!(stats.hit_ratio() >= 0.98);
+    let count = |path, result| {
+        rig.metrics
+            .lookups((CacheName::Schedule, Tier::Memory, path, result))
+    };
+    assert_eq!(count(Path::Prewarm, Lookup::Miss), 8);
+    assert_eq!(count(Path::Request, Lookup::Hit), 400);
+    assert_eq!(count(Path::Request, Lookup::Miss), 0);
     assert!(
         took[396] <= Duration::from_millis(50),
         "p99 {:?}",

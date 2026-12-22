@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 
 use aws_lc_rs::error::Unspecified;
 use hololive_bot_durability::durability::{
-    CommandExecutionRepository, CommandExecutionStatus, CommandOutcome, DurableLedgerRepository,
-    Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome,
-    InboxRepository, ReplyOutboxRepository, ReplyPolicy, Store,
+    CommandExecutionRepository, CommandOutcome, DurableLedgerRepository, Error as DurabilityError,
+    InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome, InboxRepository,
+    ReplyOutboxRepository, ReplyPolicy, Store,
 };
 use hololive_shared::hex::hex;
-use hololive_shared::lifecycle::{Reporter, Supervisor};
+use hololive_shared::lifecycle::{Reporter, Supervisor, join_by};
 use iris_client::Error as IrisError;
 use iris_client::webhook::{Message, decode_message};
 use kakaotalk_bot_runtime::Sender as OfficialSender;
@@ -333,6 +333,7 @@ where
 
     pub fn start(&self, reporter: &Reporter) -> RunningDurable {
         let shutdown = CancellationToken::new();
+        let commands = CancellationToken::new();
         let supervisor = Supervisor::new(&shutdown, reporter);
         let mut tasks = JoinSet::new();
         let sampled = [
@@ -343,7 +344,11 @@ where
             spawn_sampler(&mut tasks, name, Arc::clone(sampler), &supervisor);
         }
         if self.state.config.inbox_enabled {
-            let pool = run_inbox_pool(Arc::clone(&self.state), supervisor.clone());
+            let pool = run_inbox_pool(
+                Arc::clone(&self.state),
+                supervisor.clone(),
+                commands.clone(),
+            );
             supervisor.spawn(&mut tasks, "bot-durable-inbox-pool", async move {
                 pool.await;
                 Ok(())
@@ -363,19 +368,41 @@ where
             maintenance::run_loop(&maint_state, maint_stop).await;
             Ok(())
         });
-        RunningDurable { shutdown, tasks }
+        RunningDurable {
+            shutdown,
+            commands,
+            settlement: self.state.config.settlement_timeout.saturating_mul(2),
+            tasks,
+        }
     }
 }
 
 pub struct RunningDurable {
     shutdown: CancellationToken,
+    commands: CancellationToken,
+    settlement: Duration,
     tasks: JoinSet<()>,
 }
 
 impl RunningDurable {
-    pub async fn stop(mut self, deadline: tokio::time::Instant) -> bool {
-        self.shutdown.cancel();
-        hololive_shared::lifecycle::join_by(&mut self.tasks, deadline).await
+    pub async fn stop(self, deadline: tokio::time::Instant) -> bool {
+        let Self {
+            shutdown,
+            commands,
+            settlement,
+            mut tasks,
+        } = self;
+        shutdown.cancel();
+        let last_call = deadline
+            .checked_sub(settlement)
+            .unwrap_or_else(tokio::time::Instant::now);
+        let join = join_by(&mut tasks, deadline);
+        tokio::pin!(join);
+        if let Ok(joined) = tokio::time::timeout_at(last_call, &mut join).await {
+            return joined;
+        }
+        commands.cancel();
+        join.await
     }
 }
 
@@ -392,8 +419,11 @@ fn spawn_sampler(
     });
 }
 
-async fn run_inbox_worker<B, I>(state: Arc<DurableState<B, I>>, stop: CancellationToken)
-where
+async fn run_inbox_worker<B, I>(
+    state: Arc<DurableState<B, I>>,
+    stop: CancellationToken,
+    commands: CancellationToken,
+) where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
@@ -404,16 +434,19 @@ where
         poll_interval: state.config.inbox_poll_every,
         metrics: Arc::clone(&state.metrics),
     };
-    run_durable_worker(ctx, stop.clone(), move |wake| {
+    run_durable_worker(ctx, stop, move |wake| {
         let state = Arc::clone(&state);
-        let stop = stop.clone();
-        async move { inbox::process_next(&state, &stop, &wake).await }
+        let commands = commands.clone();
+        async move { inbox::process_next(&state, &commands, &wake).await }
     })
     .await;
 }
 
-async fn run_inbox_pool<B, I>(state: Arc<DurableState<B, I>>, supervisor: Supervisor)
-where
+async fn run_inbox_pool<B, I>(
+    state: Arc<DurableState<B, I>>,
+    supervisor: Supervisor,
+    commands: CancellationToken,
+) where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
@@ -423,7 +456,11 @@ where
         .start_workers(u64::try_from(workers).unwrap_or(0));
     let mut set = JoinSet::new();
     for _ in 0..workers {
-        let worker = run_inbox_worker(Arc::clone(&state), supervisor.stop().clone());
+        let worker = run_inbox_worker(
+            Arc::clone(&state),
+            supervisor.stop().clone(),
+            commands.clone(),
+        );
         supervisor.spawn(&mut set, "bot-durable-inbox-worker", async move {
             worker.await;
             Ok(())

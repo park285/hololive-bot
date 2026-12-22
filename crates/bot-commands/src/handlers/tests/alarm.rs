@@ -6,7 +6,7 @@ use hololive_model::contracts::alarm::AlarmKind;
 use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
 use hololive_store::member::Member;
 
-use super::{FakeReply, cmd, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, test_formatter, test_now};
 use crate::command::{AlarmSelection, AlarmTarget};
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{AlarmHandler, AlarmService, DispatchContext};
@@ -211,5 +211,39 @@ async fn alarm_handles_list_clear_invalid_and_empty_member_errors() {
     assert_eq!(
         messages[4],
         formatter.resolve_error(ErrorKey::AlarmRemoveFailed)
+    );
+}
+
+#[tokio::test]
+async fn alarm_list_failure_replies_and_logs_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let alarms = FakeAlarms::default();
+    alarms.state.lock().expect("state").fail = true;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-alarm-3");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+
+    AlarmHandler::new(alarms, FakeLookup::new(vec![pekora()]))
+        .list(&ctx)
+        .await
+        .expect("list err");
+
+    assert_eq!(
+        reply.messages(),
+        [formatter.resolve_error(ErrorKey::AlarmListFailed)]
+    );
+    assert_eq!(
+        log.events(),
+        [error_event(
+            "Failed to list alarms",
+            "alarm-api: request deadline exceeded"
+        )]
     );
 }

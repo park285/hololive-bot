@@ -1,23 +1,23 @@
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use hololive_collector_core::collection::{
     DeferCollectionInput, JobContract, JobKind, JobMembership, Revoked,
 };
 use hololive_collector_core::pgrow::column;
-use hololive_db::postgres::{self, Json, Lease, Pool, Querier, Row, Statement, Tx};
+use hololive_db::postgres::{self, Json, Pool, Querier, Row, Statement, Tx};
 use hololive_model::contracts::sourceobservation::{
     DurableTuple, FailureDiagnostic, LeaseProof, ObservationKind, Provider,
 };
 use serde_json::value::RawValue;
-use tokio::time::timeout_at;
 
 use super::{Error, Prepared};
+use crate::repository::{Lane, connect};
 use crate::{
     VerifiedFence, complete_lease, complete_lease_with_error, defer_lease, verify_membership,
 };
 
 const LOCK_PROJECTION: Statement =
-    Statement::asset(include_str!("queries/publish_verification_batch.sql"));
+    Statement::asset(include_str!("../queries/lock_projection_guard_share.sql"));
 const LOCK_FENCE: Statement =
     Statement::asset(include_str!("queries/publish_verification_batch_2.sql"));
 const TARGETS_ENABLED: Statement =
@@ -29,6 +29,7 @@ const PUBLISH_SET: Statement =
 const LATEST_CURSOR: Statement =
     Statement::asset(include_str!("queries/latest_checkpoint_cursor.sql"));
 
+pub(super) const CONNECT_OPERATION: &str = "acquire database connection";
 const PUBLISH_OPERATION: &str = "publish source observation batch";
 const COLLISION_DETAIL: &str = "observation identity collided with existing evidence";
 
@@ -96,7 +97,9 @@ impl Repository {
         let contract = JobKind::lookup(prepared.provider(), &prepared.lease().collection_job_kind)
             .ok_or(Error::Revoked(Revoked::FenceLost))?
             .contract();
-        let mut lease = connect(&self.pool, budget).await?;
+        let mut lease = connect(&self.pool, Lane::Control, budget, PUBLISH_OPERATION)
+            .await
+            .map_err(Error::Lease)?;
         let tx = lease.transaction().await.map_err(db(PUBLISH_OPERATION))?;
         let published = publish_tx(&tx, prepared, contract, terminal).await;
         let mut result = finish(tx, published).await?;
@@ -114,7 +117,14 @@ impl Repository {
         if subject.trim().is_empty() || subject.trim() != subject || subject.len() > 256 {
             return Err(Error::Invalid("subject key is outside bounds".to_owned()));
         }
-        let lease = connect_ordinary(&self.pool, self.db_timeout).await?;
+        let lease = connect(
+            &self.pool,
+            Lane::Ordinary,
+            self.db_timeout,
+            CONNECT_OPERATION,
+        )
+        .await
+        .map_err(Error::Lease)?;
         let row = lease
             .query_opt(
                 &LATEST_CURSOR,
@@ -128,26 +138,6 @@ impl Repository {
         };
         Ok(cursor.map(|Json(raw)| raw.get().to_owned()))
     }
-}
-
-pub(super) async fn connect_ordinary(pool: &Pool, budget: Duration) -> Result<Lease, Error> {
-    let deadline = Instant::now() + budget;
-    let mut lease = timeout_at(deadline.into(), pool.acquire())
-        .await
-        .map_err(|_| Error::Timeout("acquire database connection"))?
-        .map_err(db("acquire database connection"))?;
-    lease.set_deadline(deadline);
-    Ok(lease)
-}
-
-async fn connect(pool: &Pool, budget: Duration) -> Result<Lease, Error> {
-    let deadline = Instant::now() + budget;
-    let mut lease = timeout_at(deadline.into(), pool.acquire_control())
-        .await
-        .map_err(|_| Error::Timeout(PUBLISH_OPERATION))?
-        .map_err(db(PUBLISH_OPERATION))?;
-    lease.set_deadline(deadline);
-    Ok(lease)
 }
 
 async fn finish<T>(tx: Tx<'_>, result: Result<T, Error>) -> Result<T, Error> {

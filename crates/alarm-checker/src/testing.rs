@@ -12,6 +12,7 @@ use hololive_db::postgres::{Pool, Querier, Row, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
+use tokio::sync::Notify;
 
 use super::dedup::Dedup;
 use super::holodex::LiveSource;
@@ -54,6 +55,12 @@ pub struct TestKv {
     hashes: Mutex<HashMap<String, Hash>>,
     failing: AtomicBool,
     stalled: AtomicBool,
+    delayed_claim: Mutex<Option<DelayedClaim>>,
+}
+
+struct DelayedClaim {
+    earlier_calls: usize,
+    reply: Arc<Notify>,
 }
 
 impl TestKv {
@@ -73,6 +80,24 @@ impl TestKv {
                 std::future::pending::<()>().await;
             }
         }
+    }
+
+    pub fn delay_claim_reply(&self, earlier_calls: usize) -> Arc<Notify> {
+        let reply = Arc::new(Notify::new());
+        *guard(&self.delayed_claim) = Some(DelayedClaim {
+            earlier_calls,
+            reply: Arc::clone(&reply),
+        });
+        reply
+    }
+
+    fn delayed_reply(&self) -> Option<Arc<Notify>> {
+        let mut delayed = guard(&self.delayed_claim);
+        if let Some(claim) = delayed.as_mut().filter(|claim| claim.earlier_calls > 0) {
+            claim.earlier_calls -= 1;
+            return None;
+        }
+        delayed.take().map(|claim| claim.reply)
     }
 
     pub fn hash(&self, key: &str) -> Hash {
@@ -102,7 +127,15 @@ impl Kv for TestKv {
         value: &str,
         ttl: Duration,
     ) -> impl Future<Output = Result<bool, KvError>> + Send {
-        self.kv.set_nx(key, value, ttl)
+        let delayed = self.delayed_reply();
+        let written = self.kv.set_nx(key, value, ttl);
+        async move {
+            let acquired = written.await;
+            if let Some(reply) = delayed {
+                reply.notified().await;
+            }
+            acquired
+        }
     }
 
     fn set(

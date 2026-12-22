@@ -103,8 +103,8 @@ dbtest와 진단은 `scripts/maintenance/queries/*_drift.sql`의 독립 오라�
 테스트 전용 설정이며 컨테이너 중지 시 데이터가 사라지고 crash durability 검증에는 사용할 수 없습니다.
 외부 `TEST_DATABASE_URL`과 운영 PostgreSQL 설정은 변경하지 않습니다.
 
-DB 기준선은 epoch-3입니다. 기존 epoch-2 DB는 372 head의 233개 파일명·checksum 원장이 모두 일치할 때만 전환합니다.
-부분 적용 백업은 이전 릴리스로 먼저 올려야 하며 신규 migrator 실행 후의 롤백은 전환 전 백업의 별도 복원이 필요합니다.
+DB 기준선은 epoch-4입니다. 현재 migrator는 완료된 epoch-3 DB와 epoch-4 DB만 받으며 epoch-2 DB와 부분 적용 백업은 거부합니다.
+거부된 DB는 이전 릴리스로 먼저 올려야 하며, 신규 migrator 실행 후의 롤백은 실행 전 백업의 별도 복원이 필요합니다.
 [적용·복구 규약](hololive/hololive-api/scripts/migrations/CONVENTIONS.md)을 먼저 확인합니다.
 
 ```bash

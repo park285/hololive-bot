@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, drift};
 use hololive_collector_core::collection::SCHEDULE_SUBJECT;
 use hololive_collector_core::providerhttp::JsonDocument;
 use hololive_holodex::official::{scheduled_at, video_id};
 use hololive_model::contracts::sourceobservation::{
-    CollectionErrorCode, FailureClass, HttpsUrl, MAX_SCHEDULE_COLLABO_TALENT_NAME_BYTES,
-    MAX_SCHEDULE_COLLABO_TALENT_NAMES, ScheduleCoverageV1, ScheduleItemV1, ScheduleSnapshotV1,
+    HttpsUrl, MAX_SCHEDULE_COLLABO_TALENT_NAME_BYTES, MAX_SCHEDULE_COLLABO_TALENT_NAMES,
+    ScheduleCoverageV1, ScheduleItemV1, ScheduleSnapshotV1,
 };
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
@@ -44,20 +44,12 @@ struct Talent {
     name: String,
 }
 
-fn drift(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::ParserDrift,
-        FailureClass::DataContract,
-        message,
-    )
-}
-
 fn decode<'a, T: Deserialize<'a>>(text: &'a str, context: &str) -> Result<T, CollectError> {
-    serde_json::from_str(text).map_err(|error| drift(&format!("{context}: {error}")))
+    serde_json::from_str(text).map_err(|error| drift(format!("{context}: {error}")))
 }
 
 fn decode_object<'a, T: Deserialize<'a>>(text: &'a str, context: &str) -> Result<T, CollectError> {
-    crate::decode_object(text).map_err(|error| drift(&format!("{context}: {error}")))
+    crate::decode_object(text).map_err(|error| drift(format!("{context}: {error}")))
 }
 
 pub struct Parsed {

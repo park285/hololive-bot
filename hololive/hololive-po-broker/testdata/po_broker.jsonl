@@ -26,14 +26,14 @@
 {"kind":"args","args":["-listen-fd","5","-socket","/nonexistent/x.sock"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-listen-fd=-0"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-listen-fd","3","-socket","/nonexistent/x.sock"],"exit":2,"stdout":"","stderr":""}
-{"kind":"args","args":["-listen-fd","3"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-listen-fd=03"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-listen-fd=0_3"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-listen-fd=0x3"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-listen-fd=0X_3"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-listen-fd=0b11"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-listen-fd=0o3"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-listen-fd=+3"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd","3"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd=03"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd=0_3"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd=0x3"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd=0X_3"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd=0b11"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd=0o3"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-listen-fd=+3"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"invalid inherited listener descriptor\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
 {"kind":"args","args":["-listen-fd=3_"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-listen-fd=_3"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-listen-fd=0x"],"exit":2,"stdout":"","stderr":""}
@@ -41,14 +41,14 @@
 {"kind":"args","args":["-listen-fd=3.0"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-socket",""],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-socket="],"exit":2,"stdout":"","stderr":""}
-{"kind":"args","args":["-socket","/dev/null"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["-socket","/nonexistent/x.sock"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
-{"kind":"args","args":["--socket=/nonexistent/x.sock","--node","/bin/false"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-socket","/dev/null"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"socket path is not a socket\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-socket","/nonexistent/x.sock"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"No such file or directory (os error 2)\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["--socket=/nonexistent/x.sock","--node","/bin/false"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"No such file or directory (os error 2)\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
 {"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","0s"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","-1s"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","91s"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","90.000000001s"],"exit":2,"stdout":"","stderr":""}
-{"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","1.5m"],"exit":1,"stdout":"","stderr":"po-broker exit reason=listener_failed generation={{generation}}\n"}
+{"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","1.5m"],"exit":1,"stdout":"","stderr":"po-broker listener_failure cause=\"No such file or directory (os error 2)\"\npo-broker exit reason=listener_failed generation={{generation}}\n"}
 {"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","30"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","1h"],"exit":2,"stdout":"","stderr":""}
 {"kind":"args","args":["-socket","/nonexistent/x.sock","-startup-timeout","-0s"],"exit":2,"stdout":"","stderr":""}

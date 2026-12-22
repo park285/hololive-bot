@@ -7,6 +7,7 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::io;
 
+use hololive_db::postgres;
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, DurableTuple, FailureClass, FailureDiagnostic,
 };
@@ -203,6 +204,30 @@ impl CollectError {
     }
 }
 
+pub fn invariant(message: impl Into<String>) -> CollectError {
+    CollectError::new(
+        CollectionErrorCode::InternalInvariant,
+        FailureClass::Internal,
+        message,
+    )
+}
+
+pub fn configuration(message: impl Into<String>) -> CollectError {
+    CollectError::new(
+        CollectionErrorCode::Configuration,
+        FailureClass::Configuration,
+        message,
+    )
+}
+
+pub fn drift(message: impl Into<String>) -> CollectError {
+    CollectError::new(
+        CollectionErrorCode::ParserDrift,
+        FailureClass::DataContract,
+        message,
+    )
+}
+
 impl fmt::Display for CollectError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.cause.fmt(formatter)
@@ -244,13 +269,25 @@ fn classify_chain(error: &(dyn StdError + 'static)) -> Kind {
     if let Some(typed) = chain(error).find_map(|current| current.downcast_ref::<CollectError>()) {
         return typed.kind;
     }
-    if chain(error).any(<dyn StdError>::is::<tokio::time::error::Elapsed>) {
+    if chain(error).any(timed_out) {
         return Kind::explicit(DurableTuple::COLLECTION_TIMEOUT);
     }
     if chain(error).any(transient) {
         return Kind::explicit(DurableTuple::COLLECTION_TRANSIENT);
     }
     Kind::UNCLASSIFIED
+}
+
+fn timed_out(error: &(dyn StdError + 'static)) -> bool {
+    error.is::<tokio::time::error::Elapsed>()
+        || matches!(
+            error.downcast_ref::<postgres::Error>(),
+            Some(
+                postgres::Error::AcquireTimeout
+                    | postgres::Error::ConnectTimeout
+                    | postgres::Error::DeadlineExceeded
+            )
+        )
 }
 
 fn transient(error: &(dyn StdError + 'static)) -> bool {
@@ -267,8 +304,8 @@ fn transient(error: &(dyn StdError + 'static)) -> bool {
         );
     }
     error
-        .downcast_ref::<hololive_db::postgres::Error>()
-        .and_then(hololive_db::postgres::Error::code)
+        .downcast_ref::<postgres::Error>()
+        .and_then(postgres::Error::code)
         .is_some_and(|state| transient_sqlstate(state.code()))
 }
 

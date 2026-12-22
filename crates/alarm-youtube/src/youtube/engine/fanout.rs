@@ -14,7 +14,7 @@ use super::Engine;
 use super::metrics::{Enqueue, Suppression};
 use crate::kv::Kv;
 use crate::youtube::payload::{LiveCatchup, MarkerVerdict, marker_verdict};
-use crate::youtube::store::{ApplyOutcome, Audience, FanoutTargets, Outbox};
+use crate::youtube::store::{ApplyOutcome, Outbox};
 
 const LOOKUP_FAILED: &str = "subscriber lookup failed";
 const PAUSED_LOOKUP_FAILED: &str = "paused room lookup failed";
@@ -26,16 +26,10 @@ struct Target {
 }
 
 #[derive(Clone, Debug)]
-struct Hosts {
-    unit_matched: bool,
-    ids: Vec<String>,
-}
-
-#[derive(Clone, Debug)]
 struct Lookup {
     target: Target,
     outbox: Outbox,
-    members: Option<Hosts>,
+    identity: Option<mekparkhost::Identity>,
 }
 
 #[derive(Clone, Copy)]
@@ -56,28 +50,21 @@ fn lookup(outbox: &Outbox) -> Result<Lookup, String> {
                 alarm,
             },
             outbox: outbox.clone(),
-            members: None,
+            identity: None,
         });
     }
     let video = serde_json::from_str::<Option<Video>>(&outbox.payload)
         .map_err(|error| format!("decode member subscription title: {error}"))?
         .ok_or_else(|| "member subscription payload must be an object".to_owned())?;
     let identity = mekparkhost::identify(&outbox.channel_id, &video.fields.title);
-    let hosts: Vec<String> = identity
-        .hosts
-        .iter()
-        .map(|host| host.id.to_owned())
-        .collect();
+    let hosts: Vec<&str> = identity.hosts.iter().map(|host| host.id).collect();
     Ok(Lookup {
         target: Target {
             key: format!("{}|{}", outbox.channel_id, hosts.join(",")),
             alarm,
         },
         outbox: outbox.clone(),
-        members: Some(Hosts {
-            unit_matched: identity.unit.is_some(),
-            ids: hosts,
-        }),
+        identity: Some(identity),
     })
 }
 
@@ -154,19 +141,11 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
     }
 
     async fn subscriber_rooms(&self, entry: &Lookup) -> Option<Vec<String>> {
-        let audience =
-            entry
-                .members
-                .as_ref()
-                .map_or(Audience::Channel, |hosts| Audience::Members {
-                    unit_matched: hosts.unit_matched,
-                    hosts: &hosts.ids,
-                });
         let outbox = &entry.outbox;
         match self
             .inner
             .store
-            .subscriber_rooms(&outbox.channel_id, outbox.kind, audience)
+            .subscriber_rooms(&outbox.channel_id, outbox.kind, entry.identity.as_ref())
             .await
         {
             Ok(rooms) => Some(rooms),
@@ -210,11 +189,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
 
     async fn apply_fanout(&self, outbox: &Outbox, rooms: Vec<String>, paused: usize) -> Enqueue {
         let target_room_count = rooms.len();
-        let targets = FanoutTargets {
-            rooms,
-            suppressed: HashSet::new(),
-        };
-        let report = self.inner.store.materialize_fanout(outbox, &targets).await;
+        let report = self.inner.store.materialize_fanout(outbox, &rooms).await;
         let metrics = &self.inner.metrics;
         match report {
             Ok(report) if report.result.outcome == ApplyOutcome::Applied => {
@@ -316,12 +291,16 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
                     channel_id: &outbox.channel_id,
                     video_id: &catchup.video_id,
                 };
-                self.observe_marker(site, verdict).then(|| room.clone())
+                self.observe_marker(site, &verdict).then(|| room.clone())
             })
             .collect()
     }
 
-    fn observe_marker(&self, site: Marker<'_>, verdict: MarkerVerdict) -> bool {
+    fn observe_marker(
+        &self,
+        site: Marker<'_>,
+        verdict: &Result<MarkerVerdict, serde_json::Error>,
+    ) -> bool {
         let metrics = &self.inner.metrics;
         let room_id = hololive_shared::privacylog::identifier_token(site.room);
         let Marker {
@@ -330,12 +309,12 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             ..
         } = site;
         match verdict {
-            MarkerVerdict::Suppressed => {
+            Ok(MarkerVerdict::Suppressed) => {
                 metrics.suppression(Suppression::Suppressed);
                 true
             }
-            MarkerVerdict::Stale => false,
-            MarkerVerdict::Unreadable => {
+            Ok(MarkerVerdict::Stale) => false,
+            Err(_) => {
                 tracing::warn!(
                     room_id,
                     channel_id,
@@ -345,7 +324,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
                 metrics.suppression(Suppression::CacheError);
                 false
             }
-            MarkerVerdict::InvalidTime => {
+            Ok(MarkerVerdict::InvalidTime(_)) => {
                 tracing::warn!(
                     room_id,
                     channel_id,

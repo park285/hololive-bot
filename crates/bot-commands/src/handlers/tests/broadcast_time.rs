@@ -1,6 +1,7 @@
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
+use hololive_db::postgres::Error as PgError;
 use hololive_store::member::Member;
 use time::Duration;
 
@@ -36,7 +37,7 @@ impl BroadcastHistoryStore for FakeTimeStore {
         let mut guard = self.state.lock().expect("time");
         guard.queries.push(query.clone());
         let out = if guard.fail {
-            Err(BroadcastHistoryStoreError::ScanBudgetExceeded(506))
+            Err(BroadcastHistoryStoreError::Query(PgError::DeadlineExceeded))
         } else {
             Ok(BroadcastHistoryResult {
                 entries: guard.entries.clone(),

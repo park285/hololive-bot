@@ -111,7 +111,7 @@ async function readWatchPlayer(innertube, videoId) {
   } catch (error) {
     const failure = requestFailure(error);
     if (currentRequestSignal()?.aborted ||
-        ["CANCELED", "CONFIGURATION", "INTERNAL", "SUPERSEDED", "PROTOCOL"].includes(failure?.failureClass)) {
+        ["CANCELED", "CONFIGURATION", "INTERNAL", "PROTOCOL"].includes(failure?.failureClass)) {
       throw failure;
     }
     return undefined;

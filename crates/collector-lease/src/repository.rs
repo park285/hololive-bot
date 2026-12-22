@@ -35,10 +35,7 @@ const RELEASE_SUPERSEDED: Statement = Statement::asset(include_str!(
 ));
 const INITIALIZE: Statement =
     Statement::asset(include_str!("queries/repository_lease_initialize.sql"));
-const BUNDLE_KINDS: Statement =
-    Statement::asset(include_str!("queries/repository_target_bundle_kinds.sql"));
-const BUNDLE_EXACT: Statement =
-    Statement::asset(include_str!("queries/repository_target_bundle_exact.sql"));
+const BUNDLE: Template = Template::asset(include_str!("queries/repository_target_bundle.sql"));
 const ACQUIRE: Template = Template::asset(include_str!("queries/repository_lease_acquire.sql.tpl"));
 
 const ACQUIRE_OPERATION: &str = "acquire collection job lease";
@@ -66,11 +63,15 @@ pub struct Repository(Arc<Inner>);
 impl Repository {
     pub fn new(pool: Pool, config: Config) -> Result<Self, Error> {
         config.validate()?;
+        let acquire = |filter: &'static str| {
+            let bundle = BUNDLE.with_token("{{subject_filter}}", filter).finish();
+            ACQUIRE.fill("{{bundle}}", &bundle)
+        };
         Ok(Self(Arc::new(Inner {
             pool,
             config,
-            acquire_kinds: ACQUIRE.fill("{{bundle}}", &BUNDLE_KINDS),
-            acquire_exact: ACQUIRE.fill("{{bundle}}", &BUNDLE_EXACT),
+            acquire_kinds: acquire("TRUE"),
+            acquire_exact: acquire("subject_key = $4"),
         })))
     }
 
@@ -78,22 +79,13 @@ impl Repository {
         &self.0.config
     }
 
-    pub(super) async fn connect(
+    pub(super) fn connect(
         &self,
         lane: Lane,
         budget: Duration,
         operation: &'static str,
-    ) -> Result<Lease, Error> {
-        let deadline = Instant::now() + budget;
-        let acquired = match lane {
-            Lane::Ordinary => timeout_at(deadline.into(), self.0.pool.acquire()).await,
-            Lane::Control => timeout_at(deadline.into(), self.0.pool.acquire_control()).await,
-        };
-        let mut lease = acquired
-            .map_err(|_| Error::Timeout(operation))?
-            .map_err(Error::db(operation))?;
-        lease.set_deadline(deadline);
-        Ok(lease)
+    ) -> impl Future<Output = Result<Lease, Error>> {
+        connect(&self.0.pool, lane, budget, operation)
     }
 
     pub async fn acquire(&self, spec: &JobSpec, owner: &str) -> Result<JobLease, Error> {
@@ -159,6 +151,24 @@ impl Repository {
         acquired.identity.verify(&request)?;
         Ok(proof)
     }
+}
+
+pub async fn connect(
+    pool: &Pool,
+    lane: Lane,
+    budget: Duration,
+    operation: &'static str,
+) -> Result<Lease, Error> {
+    let deadline = Instant::now() + budget;
+    let acquired = match lane {
+        Lane::Ordinary => timeout_at(deadline.into(), pool.acquire()).await,
+        Lane::Control => timeout_at(deadline.into(), pool.acquire_control()).await,
+    };
+    let mut lease = acquired
+        .map_err(|_| Error::Timeout(operation))?
+        .map_err(Error::db(operation))?;
+    lease.set_deadline(deadline);
+    Ok(lease)
 }
 
 struct AcquireRequest<'a> {

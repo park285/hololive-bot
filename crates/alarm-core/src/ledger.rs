@@ -22,7 +22,7 @@ mod upcoming;
 #[cfg(test)]
 mod tests;
 
-pub use claim::{Claimed, Drained, Leased, Ready, Rejected, StoredEvent};
+pub use claim::{Claimed, Drained, Leased, Ready, Rejected};
 pub use fence::{Action, Miss, Reason, RowMiss};
 pub use handoff::HandoffClaim;
 pub use maintenance::{Backlog, RETENTION_LOCK_KEY, Retention, Swept};
@@ -40,6 +40,10 @@ pub use upcoming::{Candidate, CandidateOutcome, Notification, UPCOMING_LIMIT};
 const STORE_DEADLINE: Duration = Duration::from_secs(10);
 const MAX_PER_SEND_UNIT: i32 = 10;
 const MAX_GENERATION: i32 = 2;
+const _: () = assert!(
+    MAX_GENERATION.cast_unsigned() == iris_client::REPLY_REISSUE_MAX_GENERATIONS,
+    "the database caps the request generation"
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Status {

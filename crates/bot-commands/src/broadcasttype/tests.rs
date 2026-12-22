@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, HashSet};
 
+use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
 
-use super::review::VideoReview;
-use super::rules::Rules;
-use super::{
-    Classification, ClassificationSource, Decision, MIN_DECISION_CONFIDENCE, Signals, Type,
-    VideoInput, classify, classify_video, classify_with_source, validate_video_reviews,
-};
+use super::classify::classify_text;
+use super::rules::{RULES_JSON, RawGameTagRules, RawTitleRule, Rules};
+use super::{Decision, MIN_DECISION_CONFIDENCE, Signals, Type, VideoInput, classify_video};
+use crate::thumbnails::is_valid_youtube_video_id;
 
 const CORPUS_JSON: &str = include_str!("corpus.json");
 
@@ -62,6 +61,15 @@ fn codes_round_trip_and_labels_match_go() {
     assert_eq!(Type::News.label(), "뉴스/공지");
     assert_eq!(Type::Unknown.label(), "미분류");
     assert_eq!(Type::HorseRacing.code(), "horse_racing");
+}
+
+#[test]
+fn json_names_are_the_codes() {
+    let parse = |code: &str| serde_json::from_value::<Type>(code.into()).ok();
+    for kind in Type::ALL {
+        assert_eq!(parse(kind.code()), Some(kind));
+    }
+    assert_eq!(parse("unsupported"), None);
 }
 
 #[test]
@@ -124,134 +132,65 @@ fn classifies_observed_topics_and_ambiguous_topic_fallbacks() {
         ("morning", "【雑談】朝のんびり話す", Type::Talk),
         ("morning", "【緊急ゲリラ】ありがとう", Type::Unknown),
     ] {
-        assert_eq!(classify(topic, title), want, "{topic:?} / {title:?}");
+        assert_eq!(classify_text(topic, title), want, "{topic:?} / {title:?}");
     }
 }
 
-type TitleCase = (&'static str, &'static str, Type, ClassificationSource);
+type TitleCase = (&'static str, &'static str, Type);
 
 const TITLE_CASES: [TitleCase; 18] = [
     (
         "",
         "【Members Only】 yuru camp △ s1 ep.7-12 ゆるキャン",
         Type::Membership,
-        ClassificationSource::Title,
     ),
     (
         "",
         "【member's only】we do be hanging out",
         Type::Membership,
-        ClassificationSource::Title,
     ),
     (
         "",
         "【同時視聴】脳がとろける♡「ゼットンの甘々ASMR」みんなで観よ♩",
         Type::Watchalong,
-        ClassificationSource::Title,
     ),
-    (
-        "",
-        "【ウマ娘】有馬記念を勝ちたい！！",
-        Type::Game,
-        ClassificationSource::Title,
-    ),
-    (
-        "",
-        "【生誕祭】ウマ娘やる！",
-        Type::Event,
-        ClassificationSource::Title,
-    ),
+    ("", "【ウマ娘】有馬記念を勝ちたい！！", Type::Game),
+    ("", "【生誕祭】ウマ娘やる！", Type::Event),
     (
         "",
         "【有馬記念】ウマ娘声優さんと予想する",
         Type::HorseRacing,
-        ClassificationSource::Title,
     ),
-    (
-        "",
-        "【NTE】Neverness to Evernessを遊ぶ",
-        Type::Game,
-        ClassificationSource::Title,
-    ),
-    (
-        "",
-        "NEXT CONTENT PLANNING",
-        Type::Unknown,
-        ClassificationSource::Unknown,
-    ),
+    ("", "【NTE】Neverness to Evernessを遊ぶ", Type::Game),
+    ("", "NEXT CONTENT PLANNING", Type::Unknown),
     (
         "",
         "【Portal2】協力するぞ！ #ポルーナ のポータル2！",
         Type::Game,
-        ClassificationSource::Title,
     ),
-    (
-        "",
-        "【Forza Horizon 6】夜のドライブ",
-        Type::Game,
-        ClassificationSource::Title,
-    ),
-    (
-        "",
-        "【RUSTY】",
-        Type::Unknown,
-        ClassificationSource::Unknown,
-    ),
-    (
-        "",
-        "【 RUST DAY2 】",
-        Type::Game,
-        ClassificationSource::Title,
-    ),
-    (
-        "singing",
-        "【雑談】",
-        Type::Singing,
-        ClassificationSource::Topic,
-    ),
-    (
-        "endurance",
-        "【雑談】",
-        Type::Talk,
-        ClassificationSource::Title,
-    ),
+    ("", "【Forza Horizon 6】夜のドライブ", Type::Game),
+    ("", "【RUSTY】", Type::Unknown),
+    ("", "【 RUST DAY2 】", Type::Game),
+    ("singing", "【雑談】", Type::Singing),
+    ("endurance", "【雑談】", Type::Talk),
     (
         "minecraft",
         "【Members Only】 yuru camp △ s1 ep.7-12 ゆるキャン",
         Type::Membership,
-        ClassificationSource::Title,
     ),
-    (
-        "minecraft",
-        "【Minecraft】雑談しながら整地",
-        Type::Game,
-        ClassificationSource::Topic,
-    ),
-    (
-        "ark",
-        "【ARK】打ち上げ&振り返り配信!",
-        Type::Talk,
-        ClassificationSource::Title,
-    ),
+    ("minecraft", "【Minecraft】雑談しながら整地", Type::Game),
+    ("ark", "【ARK】打ち上げ&振り返り配信!", Type::Talk),
     (
         "hololive_Dreams",
         "【#第1回ポカジャン王決定戦】hololive Dreams",
         Type::Event,
-        ClassificationSource::Title,
     ),
 ];
 
 #[test]
-fn classifies_title_fallbacks_and_override_sources() {
-    for (topic, title, want_kind, want_source) in TITLE_CASES {
-        assert_eq!(
-            classify_with_source(topic, title),
-            Classification {
-                kind: want_kind,
-                source: want_source,
-            },
-            "{topic:?} / {title:?}"
-        );
+fn classifies_title_fallbacks_and_overrides() {
+    for (topic, title, want) in TITLE_CASES {
+        assert_eq!(classify_text(topic, title), want, "{topic:?} / {title:?}");
     }
 }
 
@@ -262,7 +201,6 @@ struct PrecedenceCase {
     title: &'static str,
     signals: Signals,
     kind: Type,
-    source: ClassificationSource,
 }
 
 fn review_cases() -> [PrecedenceCase; 3] {
@@ -274,7 +212,6 @@ fn review_cases() -> [PrecedenceCase; 3] {
             title: REVIEWED_TALK_TITLE,
             signals: Signals::default(),
             kind: Type::Talk,
-            source: ClassificationSource::Reviewed,
         },
         PrecedenceCase {
             video_id: REVIEWED_TALK_VIDEO_ID,
@@ -283,7 +220,6 @@ fn review_cases() -> [PrecedenceCase; 3] {
             title: REVIEWED_TALK_TITLE,
             signals: Signals::default(),
             kind: Type::Unknown,
-            source: ClassificationSource::Unknown,
         },
         PrecedenceCase {
             video_id: "raD2SDEffE8",
@@ -292,17 +228,11 @@ fn review_cases() -> [PrecedenceCase; 3] {
             title: "",
             signals: Signals::default(),
             kind: Type::Membership,
-            source: ClassificationSource::Reviewed,
         },
     ]
 }
 
-fn signal_case(
-    title: &'static str,
-    signals: Signals,
-    kind: Type,
-    source: ClassificationSource,
-) -> PrecedenceCase {
+fn signal_case(title: &'static str, signals: Signals, kind: Type) -> PrecedenceCase {
     PrecedenceCase {
         video_id: "00000000000",
         channel_id: "",
@@ -310,7 +240,6 @@ fn signal_case(
         title,
         signals,
         kind,
-        source,
     }
 }
 
@@ -321,17 +250,11 @@ fn signal_cases() -> [PrecedenceCase; 4] {
         decision: Some(Decision { kind, confidence }),
     };
     [
-        signal_case(
-            REVIEWED_TALK_TITLE,
-            decided(Type::Talk, 0.8),
-            Type::Talk,
-            ClassificationSource::Gemini,
-        ),
+        signal_case(REVIEWED_TALK_TITLE, decided(Type::Talk, 0.8), Type::Talk),
         signal_case(
             REVIEWED_TALK_TITLE,
             decided(Type::Talk, low_conf),
             Type::Unknown,
-            ClassificationSource::Unknown,
         ),
         signal_case(
             REVIEWED_TALK_TITLE,
@@ -343,7 +266,6 @@ fn signal_cases() -> [PrecedenceCase; 4] {
                 }),
             },
             Type::Membership,
-            ClassificationSource::Player,
         ),
         signal_case(
             "【歌枠】",
@@ -352,7 +274,6 @@ fn signal_cases() -> [PrecedenceCase; 4] {
                 decision: None,
             },
             Type::Singing,
-            ClassificationSource::Title,
         ),
     ]
 }
@@ -370,10 +291,7 @@ fn classifies_video_with_review_and_signal_precedence() {
                 },
                 case.signals,
             ),
-            Classification {
-                kind: case.kind,
-                source: case.source,
-            },
+            case.kind,
             "{} / {:?}",
             case.video_id,
             case.title,
@@ -381,44 +299,117 @@ fn classifies_video_with_review_and_signal_precedence() {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StrictRules {
+    version: String,
+    source_notes: Vec<String>,
+    topics: BTreeMap<String, Type>,
+    title_rules: Vec<RawTitleRule>,
+    generic_title_rules: Vec<RawTitleRule>,
+    game_title_tag: RawGameTagRules,
+    reviewed_videos: BTreeMap<String, VideoReview>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VideoReview {
+    channel_id: String,
+    #[serde(rename = "type")]
+    kind: Type,
+    reviewed_at: String,
+    source_url: String,
+    evidence_kind: String,
+    evidence: String,
+}
+
+fn validate_review(video_id: &str, review: &VideoReview) -> Result<(), &'static str> {
+    let source_url = format!("https://www.youtube.com/watch?v={video_id}");
+    let checks = [
+        (
+            is_valid_youtube_video_id(video_id) && video_id == video_id.trim(),
+            "video ID",
+        ),
+        (
+            review.channel_id.len() == 24 && review.channel_id.starts_with("UC"),
+            "channel ID",
+        ),
+        (review.kind != Type::Unknown, "type"),
+        (
+            review.reviewed_at.parse::<Timestamp>().is_ok(),
+            "review time",
+        ),
+        (review.source_url == source_url, "source URL"),
+        (!review.evidence_kind.trim().is_empty(), "evidence kind"),
+        (!review.evidence.trim().is_empty(), "evidence"),
+    ];
+    match checks.into_iter().find(|(valid, _)| !valid) {
+        Some((_, field)) => Err(field),
+        None => Ok(()),
+    }
+}
+
+fn strict_rules() -> StrictRules {
+    serde_json::from_str(RULES_JSON).expect("strict rules")
+}
+
+#[test]
+fn embedded_rules_have_a_version_and_no_empty_section_or_rule() {
+    let rules = strict_rules();
+    assert_ne!(rules.version.trim(), "");
+    let sections = [
+        rules.source_notes.len(),
+        rules.topics.len(),
+        rules.game_title_tag.contains.len(),
+        rules.reviewed_videos.len(),
+    ];
+    assert!(!sections.contains(&0), "{sections:?}");
+    for rule in rules.title_rules.iter().chain(&rules.generic_title_rules) {
+        assert!(!rule.keywords.is_empty() || !rule.exact_tags.is_empty());
+    }
+}
+
+#[test]
+fn every_embedded_review_is_valid() {
+    for (video_id, review) in &strict_rules().reviewed_videos {
+        assert_eq!(validate_review(video_id, review), Ok(()), "{video_id}");
+    }
+}
+
+type ReviewMutation = (fn(&mut VideoReview), &'static str);
+
 #[test]
 fn validates_video_review_constraints() {
     let valid = VideoReview {
         channel_id: REVIEWED_TALK_CHANNEL_ID.to_owned(),
-        kind: "talk".to_owned(),
+        kind: Type::Talk,
         reviewed_at: "2026-09-11T08:25:39Z".to_owned(),
         source_url: format!("https://www.youtube.com/watch?v={REVIEWED_TALK_VIDEO_ID}"),
         evidence_kind: "creator_tags".to_owned(),
         evidence: "creator tagged this video as free talk".to_owned(),
     };
-    assert!(
-        validate_video_reviews(&BTreeMap::from([(
-            REVIEWED_TALK_VIDEO_ID.to_owned(),
-            valid.clone()
-        )]))
-        .is_ok()
-    );
-    assert!(
-        validate_video_reviews(&BTreeMap::from([("bad-id".to_owned(), valid.clone())])).is_err()
-    );
+    assert_eq!(validate_review(REVIEWED_TALK_VIDEO_ID, &valid), Ok(()));
+    for video_id in ["bad-id", " JstSA5yRsj8"] {
+        assert_eq!(validate_review(video_id, &valid), Err("video ID"));
+    }
 
-    for mutate in [
-        (|r: &mut VideoReview| r.channel_id.clear()) as fn(&mut VideoReview),
-        |r| r.kind = "unknown".to_owned(),
-        |r| r.kind = "unsupported".to_owned(),
-        |r| r.reviewed_at = "yesterday".to_owned(),
-        |r| r.source_url = "https://www.youtube.com/watch?v=00000000000".to_owned(),
-        |r| r.evidence = " ".to_owned(),
-        |r| r.evidence_kind.clear(),
-    ] {
+    let mutations: [ReviewMutation; 6] = [
+        (|r| r.channel_id.clear(), "channel ID"),
+        (|r| r.kind = Type::Unknown, "type"),
+        (|r| r.reviewed_at = "yesterday".to_owned(), "review time"),
+        (
+            |r| r.source_url = "https://www.youtube.com/watch?v=00000000000".to_owned(),
+            "source URL",
+        ),
+        (|r| r.evidence_kind.clear(), "evidence kind"),
+        (|r| r.evidence = " ".to_owned(), "evidence"),
+    ];
+    for (mutate, field) in mutations {
         let mut mutated = valid.clone();
         mutate(&mut mutated);
-        assert!(
-            validate_video_reviews(&BTreeMap::from([(
-                REVIEWED_TALK_VIDEO_ID.to_owned(),
-                mutated
-            )]))
-            .is_err()
+        assert_eq!(
+            validate_review(REVIEWED_TALK_VIDEO_ID, &mutated),
+            Err(field)
         );
     }
 }
@@ -442,7 +433,7 @@ fn classifies_full_go_corpus_identically() {
             Signals::default(),
         );
         assert_eq!(
-            got.kind, want,
+            got, want,
             "{}: {:?} / {:?}",
             case.video_id, case.topic_id, case.title
         );

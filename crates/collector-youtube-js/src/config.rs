@@ -4,8 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hololive_collector_core::collecterr::CollectError;
-use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_collector_core::collecterr::{CollectError, configuration};
 
 use super::control::Limits;
 use super::limiter::RateLimiter;
@@ -53,14 +52,6 @@ pub struct Resolved {
     pub limiter: Option<Arc<RateLimiter>>,
 }
 
-pub fn invalid(message: impl Into<String>) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::Configuration,
-        FailureClass::Configuration,
-        message,
-    )
-}
-
 fn clean(path: &Path) -> bool {
     path.is_absolute()
         && !path.components().any(|part| part == Component::ParentDir)
@@ -69,17 +60,19 @@ fn clean(path: &Path) -> bool {
 
 fn canonical_file(path: &Path, name: &str) -> Result<PathBuf, CollectError> {
     if path.as_os_str().is_empty() {
-        return Err(invalid(format!("{name} is not configured")));
+        return Err(configuration(format!("{name} is not configured")));
     }
     if !clean(path) {
-        return Err(invalid(format!("{name} path must be absolute and clean")));
+        return Err(configuration(format!(
+            "{name} path must be absolute and clean"
+        )));
     }
-    let resolved =
-        fs::canonicalize(path).map_err(|error| invalid(format!("resolve {name} path: {error}")))?;
+    let resolved = fs::canonicalize(path)
+        .map_err(|error| configuration(format!("resolve {name} path: {error}")))?;
     let metadata = fs::metadata(&resolved)
-        .map_err(|error| invalid(format!("inspect {name} path: {error}")))?;
+        .map_err(|error| configuration(format!("inspect {name} path: {error}")))?;
     if !metadata.is_file() {
-        return Err(invalid(format!("{name} path is not a regular file")));
+        return Err(configuration(format!("{name} path is not a regular file")));
     }
     Ok(resolved)
 }
@@ -87,35 +80,35 @@ fn canonical_file(path: &Path, name: &str) -> Result<PathBuf, CollectError> {
 fn base_dir(configured: Option<&Path>) -> Result<PathBuf, CollectError> {
     let path = match configured {
         Some(path) if !path.as_os_str().is_empty() => std::path::absolute(path)
-            .map_err(|error| invalid(format!("resolve runtime base dir: {error}")))?,
+            .map_err(|error| configuration(format!("resolve runtime base dir: {error}")))?,
         _ => std::env::temp_dir(),
     };
     let path: PathBuf = path.components().collect();
     if !clean(&path) {
-        return Err(invalid("runtime base dir path must be clean"));
+        return Err(configuration("runtime base dir path must be clean"));
     }
     let metadata = fs::symlink_metadata(&path)
-        .map_err(|error| invalid(format!("inspect runtime base dir: {error}")))?;
+        .map_err(|error| configuration(format!("inspect runtime base dir: {error}")))?;
     if metadata.is_symlink() {
-        return Err(invalid("runtime base dir must not be a symlink"));
+        return Err(configuration("runtime base dir must not be a symlink"));
     }
     if !metadata.is_dir() {
-        return Err(invalid("runtime base dir must be a directory"));
+        return Err(configuration("runtime base dir must be a directory"));
     }
     Ok(path)
 }
 
 fn check_bounds(config: &Config) -> Result<(), CollectError> {
     if !(1..=MAX_INFLIGHT).contains(&config.max_inflight) {
-        return Err(invalid(format!(
+        return Err(configuration(format!(
             "max inflight must be between 1 and {MAX_INFLIGHT}"
         )));
     }
     if config.request_body_limit == 0 || config.response_body_limit == 0 {
-        return Err(invalid("body limits must be positive"));
+        return Err(configuration("body limits must be positive"));
     }
     if config.request_timeout < Duration::from_millis(1) {
-        return Err(invalid("request timeout must be at least 1ms"));
+        return Err(configuration("request timeout must be at least 1ms"));
     }
     if [
         config.startup_timeout,
@@ -124,7 +117,7 @@ fn check_bounds(config: &Config) -> Result<(), CollectError> {
     ]
     .contains(&Duration::ZERO)
     {
-        return Err(invalid(
+        return Err(configuration(
             "startup, health and shutdown timeouts must be positive",
         ));
     }

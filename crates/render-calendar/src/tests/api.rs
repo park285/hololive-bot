@@ -6,7 +6,7 @@ use super::renderer;
 use crate::model::{Spec, group_by_day};
 use crate::{
     DEFAULT_EMPTY_TEXT, DEFAULT_UNKNOWN_NAME, Entry, Kind, Member, Page, PageKind, RenderError,
-    Theme, split_pages,
+    Theme,
 };
 use std::sync::Arc;
 
@@ -28,27 +28,14 @@ fn themes_keep_their_stored_names_and_pool_order() {
             "holo_stage",
         ]
     );
-    for theme in Theme::POOL {
-        assert_eq!(theme.as_str().parse::<Theme>(), Ok(theme));
-        assert_eq!(Theme::normalize(theme.as_str()), theme);
-    }
-    assert!("Prism_Daylight".parse::<Theme>().is_err());
-    assert_eq!(Theme::normalize(""), Theme::PrismDaylight);
-    assert_eq!(Theme::normalize("neon"), Theme::PrismDaylight);
 }
 
 #[test]
-fn kinds_keep_their_stored_names() {
-    for kind in [Kind::Birthday, Kind::Anniversary] {
-        assert_eq!(kind.as_str().parse::<Kind>(), Ok(kind));
-    }
-    assert!("debut".parse::<Kind>().is_err());
+fn page_kinds_keep_their_stored_names() {
     assert_eq!(PageKind::Empty.as_str(), "empty");
     assert_eq!(PageKind::Birthday.as_str(), "birthday");
     assert_eq!(PageKind::Anniversary.as_str(), "anniversary");
 }
-
-type PageShape = (PageKind, Vec<i32>);
 
 fn entry(day: i32, kind: Kind) -> Entry {
     Entry {
@@ -57,34 +44,6 @@ fn entry(day: i32, kind: Kind) -> Entry {
         ordinal: day,
         member: None,
     }
-}
-
-#[test]
-fn pages_split_birthdays_first_and_keep_entry_order() {
-    let empty = split_pages(Vec::new());
-    assert_eq!(empty.len(), 1);
-    assert_eq!(empty[0].kind, PageKind::Empty);
-    assert_eq!(empty[0].entries, []);
-    let mixed = split_pages(vec![
-        entry(9, Kind::Anniversary),
-        entry(4, Kind::Birthday),
-        entry(1, Kind::Anniversary),
-        entry(2, Kind::Birthday),
-    ]);
-    let shape: Vec<PageShape> = mixed
-        .iter()
-        .map(|p| (p.kind, p.entries.iter().map(|e| e.day).collect()))
-        .collect();
-    assert_eq!(
-        shape,
-        [
-            (PageKind::Birthday, vec![4, 2]),
-            (PageKind::Anniversary, vec![9, 1]),
-        ]
-    );
-    let only = split_pages(vec![entry(3, Kind::Anniversary)]);
-    assert_eq!(only.len(), 1);
-    assert_eq!(only[0].kind, PageKind::Anniversary);
 }
 
 fn page(entries: Vec<Entry>, empty_text: &str, unknown_name: &str) -> Page {

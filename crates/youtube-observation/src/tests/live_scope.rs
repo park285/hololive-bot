@@ -13,7 +13,9 @@ use hololive_youtube_reconcile::live::{
 
 use super::super::consumer::live::absence::{load_for_positive, load_slots};
 use super::super::consumer::live::persist_decision;
-use super::super::consumer::live::state::{load, load_heads, load_pending, load_sessions};
+use super::super::consumer::live::state::{
+    load, load_heads, load_ignored, load_pending, load_sessions,
+};
 use super::support::{Fixture, at};
 
 pub const SCOPE: &str = "UC_SCOPE";
@@ -26,9 +28,12 @@ pub async fn load_unscoped(querier: &impl Querier, ids: &[String]) -> State {
     let mut state = load_sessions(querier, &[], ids)
         .await
         .expect("unscoped sessions");
-    load_heads(querier, &mut state, (ids, &[]))
+    load_heads(querier, &mut state, ids)
         .await
         .expect("unscoped heads");
+    load_ignored(querier, &mut state, ids)
+        .await
+        .expect("unscoped ignored absences");
     for session in state
         .sessions
         .values_mut()

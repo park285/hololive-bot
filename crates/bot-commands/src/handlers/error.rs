@@ -21,10 +21,6 @@ impl SendError {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("load help images: {0}")]
-pub struct HelpImageError(pub String);
-
 #[derive(Debug, thiserror::Error)]
 pub enum NoticeStageError {
     #[error("prepare notice: {0}")]

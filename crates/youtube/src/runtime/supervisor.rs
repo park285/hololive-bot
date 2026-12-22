@@ -34,7 +34,6 @@ pub(super) type Sampler = QueueSampler<SampleSource>;
 #[derive(Debug, Default)]
 struct Flags {
     started: AtomicBool,
-    claiming: AtomicBool,
     ready: AtomicBool,
     retention_failed: AtomicBool,
     projection_degraded: AtomicBool,
@@ -123,7 +122,6 @@ impl Shared {
     pub(in crate::runtime) fn begin(&self) {
         self.flags.started.store(true, Ordering::SeqCst);
         if self.config.enabled {
-            self.flags.claiming.store(true, Ordering::SeqCst);
             self.flags.ready.store(true, Ordering::SeqCst);
             self.publish();
         }
@@ -131,13 +129,12 @@ impl Shared {
 
     pub(in crate::runtime) fn halt(&self) {
         self.flags.started.store(false, Ordering::SeqCst);
-        self.flags.claiming.store(false, Ordering::SeqCst);
         self.flags.ready.store(false, Ordering::SeqCst);
         self.publish();
     }
 
     fn claiming(&self) -> bool {
-        self.flags.claiming.load(Ordering::SeqCst)
+        self.flags.ready.load(Ordering::SeqCst)
     }
 
     fn retention_recovered(&self) {
@@ -225,8 +222,6 @@ impl<S> Supervisor<S> {
     }
 
     fn fail(&self, error: Error) {
-        self.shared.flags.ready.store(false, Ordering::SeqCst);
-        self.shared.publish();
         self.shared.halt();
         locked(&self.failures).push(error);
         self.stop.cancel();

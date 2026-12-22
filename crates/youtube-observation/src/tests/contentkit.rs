@@ -423,11 +423,7 @@ impl Content {
         let values = self
             .consumer
             .repository()
-            .ready_snapshot(
-                &CONTENT_KINDS,
-                super::super::MAX_ATTEMPTS,
-                super::support::deadline(),
-            )
+            .ready_snapshot(&CONTENT_KINDS, super::support::deadline())
             .await
             .expect("ready snapshot");
         i64::try_from(values.depth).expect("depth")

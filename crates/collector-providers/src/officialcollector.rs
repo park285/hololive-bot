@@ -5,12 +5,12 @@ mod mapper;
 
 use std::time::Instant;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, configuration};
 use hololive_collector_core::collection::{
     CollectResult, EnvelopeSpec, JobKind, JobRunner, RunInput, SCHEDULE_SUBJECT, envelope,
 };
 use hololive_collector_core::providerhttp::{
-    BaseUrl, Fetch, JsonDocument, JsonRequest, ProviderHttpClient, configuration,
+    BaseUrl, Fetch, JsonDocument, JsonRequest, ProviderHttpClient,
 };
 use hololive_model::contracts::sourceobservation::{
     Completeness, Continuity, ObservationKind as Kind, Provider,

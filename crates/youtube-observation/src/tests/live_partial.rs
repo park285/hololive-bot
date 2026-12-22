@@ -199,12 +199,8 @@ impl Holodex {
             id,
             envelope,
             received_at: row.get(1),
-            attempt_count: 0,
-            lease_owner: String::new(),
             lease_token: String::new(),
-            lease_expires_at: UNIX_EPOCH,
             effective_at: row.get(0),
-            source_event_fallback: false,
         };
         evidence(&observation).expect("live evidence")
     }

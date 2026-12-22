@@ -10,10 +10,9 @@ mod target;
 
 use std::time::Duration;
 
-use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use thiserror::Error;
 
-use crate::collecterr::CollectError;
+use crate::collecterr::invariant;
 
 pub use envelope::{EnvelopeSpec, clamp_latency, envelope, envelope_with_schedule_observations};
 pub use job::{JobClass, JobContract, JobKind, JobMembership, ParseJobKindError};
@@ -21,7 +20,7 @@ pub use output::{
     CollectResult, CollectResultKind, PartialFailure, RunOutput, partial_failure_class_allowed,
 };
 pub use retry::{DeferCollectionInput, RetryBounds, RetrySchedule};
-pub use run::{ContractSnapshot, JobRunner, RunInput, RunPlan};
+pub use run::{ContractSnapshot, CursorReader, JobRunner, RunInput, RunPlan};
 pub use target::TargetSnapshot;
 
 pub const MAX_PUBLISH_BATCH_SIZE: usize = 1024;
@@ -36,12 +35,4 @@ pub enum Revoked {
     ProjectionStale,
     #[error("collection target is disabled")]
     TargetDisabled,
-}
-
-fn invariant(message: impl Into<String>) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::InternalInvariant,
-        FailureClass::Internal,
-        message,
-    )
 }

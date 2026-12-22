@@ -12,7 +12,7 @@ use hololive_api_shared::scheduleposter::PublishedSchedule;
 use hololive_store::member::Member;
 use hololive_valkey::Valkey;
 
-use super::cache::{CacheStats, ImageCache, Limits};
+use super::cache::{ImageCache, Limits};
 use super::draw::{Drawing, Priority, RenderExecutor, ScheduleDraw};
 use super::generation::Generations;
 use super::metrics::{CacheName, Metrics};
@@ -141,10 +141,6 @@ impl Schedule {
         self.inner.generations.current(&channel_id.to_owned())
     }
 
-    pub fn cache_stats(&self) -> CacheStats {
-        self.inner.cache.stats()
-    }
-
     pub async fn render(&self, request: ScheduleRequest<'_>) -> Result<Bytes, ScheduleError> {
         self.inner
             .render(request, Vec::new(), Priority::Request)
@@ -165,7 +161,7 @@ impl Schedule {
         }
     }
 
-    pub async fn render_changes(
+    pub(crate) async fn render_changes(
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],

@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use super::fixture::{self, LEASE, TOKEN, admit_one, claim_one, entry, message, nonzero};
 use super::store::{query_plan, uses_index};
+use crate::durability::fixture::seed_command;
 use crate::durability::{
     CommandExecutionRepository, CommandOutcome, DurableLedgerMaintenance, DurableLedgerRepository,
-    Invalid, ReplyOutboxSettlement, SubmitStatus, sql,
+    Invalid, ReplyOutboxSettlement, SubmitStatus, WebhookClaim, sql,
 };
 
 const DAY: Duration = Duration::from_hours(24);
@@ -34,12 +35,9 @@ async fn aged_terminal_inbox_and_command_rows_are_pruned_and_fresh_rows_kept() {
             vec![aged.into()],
         )
         .await;
-    assert!(
-        commands
-            .claim("message:retained-command", "webhook", "retained")
-            .await
-            .expect("claim")
-    );
+    seed_command(&fixture.store, "message:retained-command", "retained")
+        .await
+        .expect("seed command");
     assert!(
         commands
             .complete(
@@ -83,16 +81,20 @@ async fn settle_inbox_and_command(
         .await
         .expect("claim")
         .expect("claimable");
-    let settled = [
+    assert_eq!(
         commands
-            .claim(&claimed.message_id, "webhook", "inbox-token")
-            .await,
+            .claim_webhook(&claimed.message_id, "inbox-token")
+            .await
+            .expect("claim command"),
+        WebhookClaim::Acquired
+    );
+    let settled = [
         commands
             .complete(&claimed.message_id, "inbox-token", CommandOutcome::Failed)
             .await,
         inbox.complete(&claimed.message_id, "inbox-token").await,
     ];
-    assert_eq!(settled.map(|applied| applied.expect("settle")), [true; 3]);
+    assert_eq!(settled.map(|applied| applied.expect("settle")), [true; 2]);
 }
 
 #[tokio::test]

@@ -4,7 +4,6 @@ mod tests;
 use hololive_shared::rfc3339::Timestamp;
 
 use super::coverage::{ChannelListCoverageV1, ShortsListCoverageV1, VideoListFiltersV1};
-use super::lists::VideoListItemV1;
 use super::model::ObservationKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,10 +107,6 @@ impl ChannelListCoverageV1 {
         CoverageRelation::Disjoint
     }
 
-    pub fn covers_video(&self, video: &VideoListItemV1) -> bool {
-        self.covers_publication(&video.channel_id, video.published_at, video.scheduled_for)
-    }
-
     pub fn covers_publication(
         &self,
         channel_id: &str,
@@ -157,10 +152,6 @@ impl ShortsListCoverageV1 {
             }
             (false, false) => CoverageRelation::Disjoint,
         }
-    }
-
-    pub fn covers_video(&self, video: &VideoListItemV1) -> bool {
-        self.covers_channel(&video.channel_id)
     }
 
     pub fn covers_channel(&self, channel_id: &str) -> bool {

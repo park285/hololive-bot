@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+pub use hololive_alarm_youtube::youtube::fence::Reason;
 use hololive_db::postgres::{Querier, Row, Statement, ToSql};
 
 use super::{Error, Status, column, status};
@@ -47,45 +48,6 @@ impl Action {
             Self::HandoffQuarantine => "handoff_quarantine",
             Self::HandoffRoomPause => "handoff_room_pause",
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    Missing,
-    StatusChanged,
-    OwnerChanged,
-    VersionChanged,
-    LeaseExpired,
-    MemberTerminal,
-    MembershipChanged,
-    RequestChanged,
-    PeerMissed,
-}
-
-impl Reason {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Missing => "missing",
-            Self::StatusChanged => "status_changed",
-            Self::OwnerChanged => "owner_changed",
-            Self::VersionChanged => "version_changed",
-            Self::LeaseExpired => "lease_expired",
-            Self::MemberTerminal => "member_terminal",
-            Self::MembershipChanged => "membership_changed",
-            Self::RequestChanged => "request_changed",
-            Self::PeerMissed => "peer_missed",
-        }
-    }
-
-    pub const fn ownership_held(self) -> bool {
-        matches!(
-            self,
-            Self::MemberTerminal
-                | Self::MembershipChanged
-                | Self::RequestChanged
-                | Self::PeerMissed
-        )
     }
 }
 

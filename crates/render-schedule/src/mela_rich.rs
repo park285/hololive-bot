@@ -150,8 +150,7 @@ const DAY_GAP: f64 = 11.0;
 fn table(c: &mut Canvas<'_>, t: Rect, v: (&[Day], &str, f64), st: &Style) {
     let (all, updated, h) = v;
     let usable = Rect::new(t.x, t.y, t.w, t.h - DAY_GAP * gaps(all.len()));
-    let k_max = super::layout::K_MAX;
-    let rows = lines(c.f, k_max, all, usable);
+    let rows = lines(c.f, all, usable);
     let days = all;
     let lane = Lane {
         x0: t.x + PLATE_W + 38.0,
@@ -659,14 +658,14 @@ fn dark_title(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64), k: DarkInks)
     c.fill(&xf(&c.text_mid_shape(per_t, &v.period), tm), k.pill_fg);
 }
 
-fn top_band(c: &mut Canvas<'_>, h: f64, cols: (Rgba, Rgba, f64), rule: (Rgba, f64)) {
+fn top_band(c: &mut Canvas<'_>, h: f64, cols: (Rgba, Rgba, f64), rule: Rgba) {
     let w = c.w;
     let (base, check, opacity) = cols;
     c.clip(&rect(0.0, 0.0, w, h), opacity, |l| {
         l.fill(&rect(0.0, 0.0, w, h), base);
         checker(l, Rect::new(0.0, 0.0, w, h), h / 2.0, check);
     });
-    c.fill(&rect(0.0, h, w, 3.0), rule.0);
+    c.fill(&rect(0.0, h, w, 3.0), rule);
 }
 
 fn sparkles(c: &mut Canvas<'_>, at: &[[f64; 3]], ring: f64, fill: Rgba) {

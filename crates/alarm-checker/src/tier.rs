@@ -22,7 +22,6 @@ const FULL_REFRESH_INTERVAL: Duration = Duration::minutes(5);
 const DUE_CHECK_SLACK: Duration = Duration::seconds(15);
 
 pub const LIVE_CATCHUP_WINDOW: Duration = Duration::minutes(6);
-pub const LIVE_CATCHUP_SUPPRESS_WINDOW: Duration = Duration::minutes(15);
 
 fn reached(now: OffsetDateTime, at: Option<OffsetDateTime>) -> bool {
     at.is_none_or(|at| now + DUE_CHECK_SLACK >= at)

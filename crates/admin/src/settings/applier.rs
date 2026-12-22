@@ -8,14 +8,12 @@ use serde::ser::{Serialize, SerializeMap, Serializer};
 const UNKNOWN: &str =
     "alarm worker outcome_unknown: alarm advance minutes application could not be confirmed";
 const REJECTED: &str = "alarm worker did not apply alarm advance minutes";
-const NOT_CONFIGURED: &str = "alarm service not configured";
 
 #[derive(Debug)]
 pub enum Outcome {
     Confirmed(Vec<u16>),
     Rejected(alarmhttp::Error),
     Unknown(alarmhttp::Error),
-    NotConfigured,
 }
 
 #[derive(Debug)]
@@ -25,28 +23,17 @@ pub struct Applied {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum ApplyError<'a> {
-    NotConfigured,
-    Worker(&'a alarmhttp::Error),
-}
+pub struct ApplyError<'a>(pub &'a alarmhttp::Error);
 
 impl fmt::Display for ApplyError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotConfigured => {
-                f.write_str("apply alarm advance minutes: alarm service not configured")
-            }
-            Self::Worker(_) => f.write_str("apply alarm advance minutes"),
-        }
+        f.write_str("apply alarm advance minutes")
     }
 }
 
 impl std::error::Error for ApplyError<'_> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::NotConfigured => None,
-            Self::Worker(source) => Some(*source),
-        }
+        Some(self.0)
     }
 }
 
@@ -69,7 +56,6 @@ impl Applied {
             Outcome::Confirmed(_) => None,
             Outcome::Rejected(_) => Some(REJECTED),
             Outcome::Unknown(_) => Some(UNKNOWN),
-            Outcome::NotConfigured => Some(NOT_CONFIGURED),
         }
     }
 
@@ -83,8 +69,7 @@ impl Applied {
     pub const fn error(&self) -> Option<ApplyError<'_>> {
         match &self.outcome {
             Outcome::Confirmed(_) => None,
-            Outcome::Rejected(error) | Outcome::Unknown(error) => Some(ApplyError::Worker(error)),
-            Outcome::NotConfigured => Some(ApplyError::NotConfigured),
+            Outcome::Rejected(error) | Outcome::Unknown(error) => Some(ApplyError(error)),
         }
     }
 }
@@ -123,32 +108,23 @@ impl Serialize for Runtime {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Applier {
-    alarm: Option<Arc<alarmhttp::Client>>,
+    alarm: Arc<alarmhttp::Client>,
 }
 
 impl Applier {
-    pub const fn new(alarm: Option<Arc<alarmhttp::Client>>) -> Self {
+    pub const fn new(alarm: Arc<alarmhttp::Client>) -> Self {
         Self { alarm }
     }
 
     pub async fn apply(&self, minutes: u16, deadline: Instant) -> Applied {
-        match &self.alarm {
-            Some(alarm) => Applied::new(minutes, alarm.advance(minutes, deadline).await),
-            None => Applied {
-                requested: minutes,
-                outcome: Outcome::NotConfigured,
-            },
-        }
+        Applied::new(minutes, self.alarm.advance(minutes, deadline).await)
     }
 
     pub fn runtime(&self) -> Runtime {
         Runtime {
-            alarm_target_minutes: self
-                .alarm
-                .as_ref()
-                .map_or_else(Vec::new, |alarm| alarm.target_minutes()),
+            alarm_target_minutes: self.alarm.target_minutes(),
         }
     }
 }

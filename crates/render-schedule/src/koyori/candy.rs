@@ -8,10 +8,10 @@ use super::{
     benzene_ring, draw_off_inline, draw_slot_list, draw_sticker_name, empty_dash, fit_name,
     isw_round_flask, isw_test_tube, kokoro, std_row_style, wave_top,
 };
-use crate::layout::{K_MAX, RowStyle};
+use crate::layout::{RowStyle, Spec};
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{pose, sparkle};
-use crate::smartrows::{Spec, fit_rows};
+use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const PINK: Rgba = hex(0xFE5586);
@@ -170,7 +170,7 @@ fn rows(c: &mut Canvas<'_>, sheet: Rect, v: &View<'_>) {
         min_row: 76.0,
         pad: 12.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, K_MAX);
+    let fit = fit_rows(c.f, &v.days, &spec);
     let ctx = RowCtx {
         k: fit.k,
         time_x,

@@ -116,16 +116,6 @@ impl Snapshot {
         self.exact_aliases.get(key).map_or(&[], Vec::as_slice)
     }
 
-    fn preferred(&self, entries: &[usize]) -> Option<&Member> {
-        let first = *entries.first()?;
-        let preferred = entries
-            .iter()
-            .copied()
-            .find(|&entry| self.member(entry).org() == PREFERRED_ORG)
-            .filter(|_| entries.len() > 1);
-        Some(self.member(preferred.unwrap_or(first)))
-    }
-
     fn partial(
         &self,
         query: &str,
@@ -158,25 +148,6 @@ impl Snapshot {
 
     fn in_org(&self, entry: usize, org: Option<&str>) -> bool {
         org.is_none_or(|org| self.member(entry).org().eq_ignore_ascii_case(org))
-    }
-
-    fn exact_in_org(&self, entries: &[usize], org: Option<&str>) -> Option<&Member> {
-        let entries: Vec<usize> = entries
-            .iter()
-            .copied()
-            .filter(|&entry| self.in_org(entry, org))
-            .collect();
-        self.preferred(&entries)
-    }
-
-    pub(super) fn resolve(&self, query: &str, org: Option<&str>) -> Option<&Member> {
-        self.exact_in_org(self.exact_aliases(query), org)
-            .or_else(|| self.exact_in_org(self.exact_names(query), org))
-            .or_else(|| {
-                self.partial_matches(query, org)
-                    .first()
-                    .map(|&entry| self.member(entry))
-            })
     }
 
     pub(super) fn lookup(&self, query: &str, org: Option<&str>) -> Lookup<Member> {

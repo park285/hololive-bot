@@ -1,22 +1,12 @@
-use std::future::{self, Future};
 use std::sync::Arc;
 
-use bytes::Bytes;
 use hololive_shared::metrics::Families;
 
 use super::{FakeReply, cmd, test_formatter, test_now};
 use crate::handlers::{
     DispatchContext, FallbackCommand, FallbackMetrics, FallbackReason, HandlerError, HelpHandler,
-    HelpImageError, HelpImageProvider, SendError, StaticHelpImages,
+    SendError,
 };
-
-struct StubHelpImages(Result<Vec<Bytes>, HelpImageError>);
-
-impl HelpImageProvider for StubHelpImages {
-    fn help_images(&self) -> impl Future<Output = Result<Vec<Bytes>, HelpImageError>> + Send {
-        future::ready(self.0.clone())
-    }
-}
 
 #[tokio::test]
 async fn help_sends_static_help_album_without_text_fallback() {
@@ -31,7 +21,7 @@ async fn help_sends_static_help_album_without_text_fallback() {
         now: test_now(),
     };
 
-    HelpHandler::new(StaticHelpImages, Arc::clone(&metrics))
+    HelpHandler::new(Arc::clone(&metrics))
         .execute(&ctx)
         .await
         .expect("help");
@@ -47,7 +37,7 @@ async fn help_sends_static_help_album_without_text_fallback() {
 }
 
 #[tokio::test]
-async fn help_falls_back_to_text_when_images_fail_or_are_empty() {
+async fn help_falls_back_to_text_when_the_album_is_not_sent() {
     let (_db, formatter) = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
@@ -59,22 +49,13 @@ async fn help_falls_back_to_text_when_images_fail_or_are_empty() {
         now: test_now(),
     };
 
-    HelpHandler::new(StubHelpImages(Ok(vec![Bytes::new()])), Arc::clone(&metrics))
-        .execute(&ctx)
-        .await
-        .expect("empty image falls back");
-
     reply.fail_next_image(SendError::Failed("album error".to_owned()));
-    HelpHandler::new(StaticHelpImages, Arc::clone(&metrics))
+    HelpHandler::new(Arc::clone(&metrics))
         .execute(&ctx)
         .await
         .expect("send error falls back");
 
-    assert_eq!(reply.messages().len(), 2);
-    assert_eq!(
-        metrics.count(FallbackCommand::Help, FallbackReason::RenderFailed),
-        1
-    );
+    assert_eq!(reply.messages().len(), 1);
     assert_eq!(
         metrics.count(FallbackCommand::Help, FallbackReason::SendFailed),
         1
@@ -95,7 +76,7 @@ async fn help_suppresses_text_fallback_when_image_outcome_is_unknown() {
         now: test_now(),
     };
 
-    let err = HelpHandler::new(StaticHelpImages, Arc::clone(&metrics))
+    let err = HelpHandler::new(Arc::clone(&metrics))
         .execute(&ctx)
         .await
         .expect_err("outcome unknown must return err");

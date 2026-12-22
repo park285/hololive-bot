@@ -6,19 +6,21 @@ use envutil::Env;
 use hololive_admin::config::AdminPlaneConfig;
 use hololive_api_shared::alarmhttp::InternalH3Options;
 use hololive_shared::settings::{PostgresSettings, ServerSettings};
+use hololive_youtube::runtime::config::RetentionAges;
 
 use super::listeners::validate_listener_ports;
-use super::load::{load_admin_plane_runtime, load_bot_plane_runtime, load_runtime_config};
+use super::load::{load_admin_plane_section, load_bot_plane_runtime, load_runtime_config};
 use super::validate::{
-    validate_alarm_provider_url, validate_plane_pool, validate_youtube_plane_database_role,
+    validate_admin_plane, validate_alarm_provider_url, validate_plane_pool,
+    validate_youtube_plane_database_role,
 };
 use super::worker_profile::{
     API_WORKER_IDENTITY, ApiWorkerProfile, WORKER_BOT_REPLY_OUTBOX, WORKER_BOT_WEBHOOK_INBOX,
     WORKER_SOURCE_OBSERVATION, load_api_worker_profile,
 };
 use super::youtube::{
-    apply_source_observation_worker_profile, default_youtube_plane_config,
-    load_youtube_plane_config, validate_youtube_production_retention,
+    apply_source_observation_worker_profile, load_youtube_plane_config,
+    validate_youtube_production_retention,
 };
 use super::{BotPlaneConfig, RuntimeConfig};
 
@@ -183,7 +185,8 @@ fn admin_plane_loads_without_bot_or_collector_env() {
         ("HOLOLIVE_H3_KEY_FILE", "/tmp/key.pem"),
     ]);
     let admin: AdminPlaneConfig =
-        load_admin_plane_runtime(&env).expect("admin plane loads independently");
+        load_admin_plane_section(&env).expect("admin plane loads independently");
+    validate_admin_plane(&admin, &env).expect("admin plane validates independently");
     assert!(admin.ingestion.photo_sync_enabled);
 }
 
@@ -359,9 +362,10 @@ fn api_worker_profile_fixture_and_boundary_checks() {
     let env = Env::from_pairs([("STACK_WORKER_PROFILE_FILE", path.as_str())]);
     let profile: ApiWorkerProfile = load_api_worker_profile(&env).expect("fixture valid");
 
-    let mut yt = default_youtube_plane_config();
+    let mut yt = load_youtube_plane_config(&Env::default()).expect("youtube defaults");
     apply_source_observation_worker_profile(&mut yt, &profile);
     yt.validate().expect("youtube default with profile valid");
+    assert_eq!(yt.retention.ages, RetentionAges::default());
     assert_eq!(yt.graces.live_unresolvable, Duration::from_mins(10));
 
     let dir = tempfile::tempdir().expect("tempdir");
@@ -412,6 +416,55 @@ fn api_worker_profile_rejects_an_automatic_replay_horizon_past_iris_dedup() {
             }
         }
     }
+}
+
+#[test]
+fn youtube_plane_retention_variables_set_their_own_age() {
+    let env = Env::from_pairs([
+        ("YOUTUBE_PLANE_RETENTION_QUEUE_PROCESSED_DAYS", "101"),
+        ("YOUTUBE_PLANE_RETENTION_QUEUE_DLQ_DAYS", "102"),
+        ("YOUTUBE_PLANE_RETENTION_COLLISION_DAYS", "103"),
+        ("YOUTUBE_PLANE_RETENTION_LIVE_ABSENCE_SLOTS_DAYS", "104"),
+        ("YOUTUBE_PLANE_RETENTION_CONTENT_ABSENCE_SLOTS_DAYS", "105"),
+        ("YOUTUBE_PLANE_RETENTION_CHECKPOINT_HISTORY_DAYS", "106"),
+        ("YOUTUBE_PLANE_RETENTION_PROJECTION_RETIRED_DAYS", "107"),
+        ("YOUTUBE_PLANE_RETENTION_COMMUNITY_PAGE_DAYS", "108"),
+        ("YOUTUBE_PLANE_RETENTION_VIDEO_LIST_DAYS", "109"),
+        ("YOUTUBE_PLANE_RETENTION_SHORTS_LIST_DAYS", "110"),
+        ("YOUTUBE_PLANE_RETENTION_LIVE_SNAPSHOT_DAYS", "111"),
+        ("YOUTUBE_PLANE_RETENTION_CHANNEL_PROFILE_DAYS", "112"),
+        ("YOUTUBE_PLANE_RETENTION_CHANNEL_PHOTO_DAYS", "113"),
+        ("YOUTUBE_PLANE_RETENTION_SCHEDULE_SNAPSHOT_DAYS", "114"),
+        ("YOUTUBE_PLANE_RETENTION_CHANNEL_LIVE_CHECK_DAYS", "115"),
+        ("YOUTUBE_PLANE_RETENTION_VIDEO_LIVE_CHECK_DAYS", "116"),
+        ("YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS", "117"),
+    ]);
+    let days = |count: u64| Duration::from_hours(24 * count);
+
+    let loaded = load_youtube_plane_config(&env).expect("retention overrides");
+
+    assert_eq!(
+        loaded.retention.ages,
+        RetentionAges {
+            queue_processed: days(101),
+            queue_dlq: days(102),
+            collision: days(103),
+            live_absence_slots: days(104),
+            content_absence_slots: days(105),
+            checkpoint_history: days(106),
+            projection_retired: days(107),
+            community_page: days(108),
+            video_list: days(109),
+            shorts_list: days(110),
+            live_snapshot: days(111),
+            channel_profile: days(112),
+            channel_photo: days(113),
+            schedule_snapshot: days(114),
+            channel_live_check: days(115),
+            video_live_check: days(116),
+            repeat_observation: days(117),
+        }
+    );
 }
 
 #[test]

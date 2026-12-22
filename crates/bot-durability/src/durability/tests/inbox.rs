@@ -31,7 +31,7 @@ fn release<'a>(
         attempts,
         max_attempts: nonzero(max_attempts),
         retry_after: Duration::from_millis(1),
-        failure: InboxFailure::ProcessingFailed,
+        failure: InboxFailure::CommandClaimFailed,
     }
 }
 

@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hololive_api_shared::officialidentity::Directory;
-use hololive_shared::privacylog;
 use hololive_store::member::{self, Member, Roster};
 use snapshot::Snapshot;
 
@@ -79,23 +78,8 @@ impl Matcher {
         Ok(snapshot)
     }
 
-    pub async fn find_best_match(&self, query: &str) -> Result<Option<Channel>, member::Error> {
-        Ok(best_match(&*self.snapshot().await?, query))
-    }
-
     pub async fn find_member_profile(&self, query: &str) -> Result<Lookup<Member>, member::Error> {
         Ok(member_profile(&*self.snapshot().await?, query))
-    }
-
-    pub async fn find_best_match_with_candidates(
-        &self,
-        query: &str,
-    ) -> Result<Lookup<Channel>, member::Error> {
-        Ok(match self.find_member_profile(query).await? {
-            Lookup::Found(member) => Lookup::Found(Channel::of_member(&member)),
-            Lookup::Ambiguous(members) => Lookup::Ambiguous(members),
-            Lookup::NotFound => Lookup::NotFound,
-        })
     }
 
     pub async fn member_by_channel_id(
@@ -122,18 +106,6 @@ impl Matcher {
     pub async fn roster(&self) -> Result<Arc<Roster>, member::Error> {
         self.directory.roster().await
     }
-}
-
-fn best_match(snapshot: &Snapshot, query: &str) -> Option<Channel> {
-    let query_norm = normalize_suffix(query);
-    let channel = snapshot.resolve(&query_norm, None).map(Channel::of_member);
-    if channel.is_none() {
-        tracing::debug!(
-            query_token = %privacylog::pseudonym(&query_norm),
-            "No match found in internal data"
-        );
-    }
-    channel
 }
 
 fn member_profile(snapshot: &Snapshot, query: &str) -> Lookup<Member> {

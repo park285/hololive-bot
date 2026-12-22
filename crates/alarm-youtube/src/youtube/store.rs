@@ -36,9 +36,9 @@ pub use claim::{HandoffAdmission, Prepared, StartedGroup, StartedOperation};
 pub use cleanup::{CleanupCursor, CleanupGuard, CleanupReport};
 pub use complete::{FIRST_CHECK_DELAY, RequestState};
 pub use failure::FailureCause;
-pub use fanout::{Audience, FanoutReport, FanoutTargets};
+pub use fanout::FanoutReport;
 pub use handoff::{HandoffClaim, HandoffFailure, HandoffReason};
-pub use ledger::{LedgerRecord, LedgerWrite};
+pub use ledger::LedgerRecord;
 pub use send_request::{FrozenRequest, MAX_GENERATION, RequestDraft, Route, message_hash};
 pub(super) use sweep::ReviveCursor;
 pub use sweep::{
@@ -295,10 +295,12 @@ impl Store {
         }
         let retry = RetryPolicy::new(config.max_retries, config.retry_backoff)
             .map_err(|_| StoreError::Config("max retries and retry backoff must be positive"))?;
-        let resolver =
-            Resolver::new(config.logical_group_limit, config.lock_timeout).map_err(|_| {
-                StoreError::Config("logical group limit and lock timeout must be positive")
-            })?;
+        if config.logical_group_limit == 0 || config.lock_timeout.is_zero() {
+            return Err(StoreError::Config(
+                "logical group limit and lock timeout must be positive",
+            ));
+        }
+        let resolver = Resolver::new(config.lock_timeout);
         Ok(Self {
             pool,
             config,

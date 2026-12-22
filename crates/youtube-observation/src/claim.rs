@@ -57,13 +57,12 @@ impl Repository {
     pub async fn ready_snapshot(
         &self,
         kinds: &[ObservationKind],
-        max_attempts: i16,
         deadline: Instant,
     ) -> Result<QueueValues, Error> {
         let names: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
         let lease = self.lease(deadline, SNAPSHOT).await?;
         let row = lease
-            .query_one(&READY_SNAPSHOT, &[&names, &max_attempts])
+            .query_one(&READY_SNAPSHOT, &[&names, &MAX_ATTEMPTS])
             .await
             .map_err(Error::query(SNAPSHOT))?;
         let depth: i64 = column(&row, 0, SNAPSHOT)?;

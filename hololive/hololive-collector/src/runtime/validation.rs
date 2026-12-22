@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{self, CollectError};
 use hololive_collector_core::collection::{CollectResult, JobMembership, RunInput};
-use hololive_model::contracts::sourceobservation::{CollectionErrorCode, Envelope, FailureClass};
+use hololive_model::contracts::sourceobservation::Envelope;
 
 pub fn validate_result(input: &RunInput, result: &CollectResult) -> Result<(), CollectError> {
     let mut seen = HashSet::new();
@@ -63,9 +63,5 @@ fn lease_bound(input: &RunInput, envelope: &Envelope) -> bool {
 }
 
 fn invariant(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::InternalInvariant,
-        FailureClass::Internal,
-        format!("collection_internal_invariant: {message}"),
-    )
+    collecterr::invariant(format!("collection_internal_invariant: {message}"))
 }

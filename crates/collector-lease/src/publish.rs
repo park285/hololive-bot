@@ -29,8 +29,6 @@ pub enum Error {
     InvalidResult(&'static str),
     #[error("{0}")]
     Revoked(#[source] Revoked),
-    #[error("{0}: timed out")]
-    Timeout(&'static str),
     #[error("{0}")]
     Lease(#[source] crate::Error),
     #[error("{operation}: {source}")]

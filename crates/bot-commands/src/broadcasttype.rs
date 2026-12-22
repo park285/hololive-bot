@@ -1,19 +1,18 @@
 use icu_normalizer::ComposingNormalizerBorrowed;
+use serde::Deserialize;
 
 mod classify;
-mod review;
 mod rules;
 #[cfg(test)]
 mod tests;
 
 pub use classify::{
-    Classification, ClassificationSource, Decision, MIN_DECISION_CONFIDENCE, Signals, VideoInput,
-    classify, classify_video, classify_with_source, normalize_topic_id, topic_matches,
+    Decision, MIN_DECISION_CONFIDENCE, Signals, VideoInput, classify_video, normalize_topic_id,
+    topic_matches,
 };
-pub use review::{ReviewError, VideoReview, validate_video_reviews};
-pub use rules::{Rules, RulesError};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Type {
     Game,
     Talk,

@@ -23,12 +23,17 @@ fn hooks(retry: bool) -> TestHooks {
 async fn retries_with_doubling_delay_until_attempts_run_out() {
     let calls = Cell::new(0);
     let start = Instant::now();
-    let result: Result<(), _> = retry(&POLICY, None, hooks(true), || {
-        calls.set(calls.get() + 1);
-        async { Err("transient") }
-    })
+    let result: Result<(), _> = retry(
+        &POLICY,
+        Instant::now() + Duration::from_hours(1),
+        hooks(true),
+        || {
+            calls.set(calls.get() + 1);
+            async { Err("transient") }
+        },
+    )
     .await;
-    assert_eq!(result, Err(Failure::Exhausted("transient")));
+    assert_eq!(result, Err("transient"));
     assert_eq!(calls.get(), 3);
     assert_eq!(start.elapsed(), Duration::from_secs(15));
 }
@@ -36,12 +41,17 @@ async fn retries_with_doubling_delay_until_attempts_run_out() {
 #[tokio::test(start_paused = true)]
 async fn stops_at_once_when_the_error_is_not_retryable() {
     let calls = Cell::new(0);
-    let result: Result<(), _> = retry(&POLICY, None, hooks(false), || {
-        calls.set(calls.get() + 1);
-        async { Err("fatal") }
-    })
+    let result: Result<(), _> = retry(
+        &POLICY,
+        Instant::now() + Duration::from_hours(1),
+        hooks(false),
+        || {
+            calls.set(calls.get() + 1);
+            async { Err("fatal") }
+        },
+    )
     .await;
-    assert_eq!(result, Err(Failure::Aborted("fatal")));
+    assert_eq!(result, Err("fatal"));
     assert_eq!(calls.get(), 1);
 }
 
@@ -50,12 +60,12 @@ async fn waits_out_the_deadline_instead_of_sleeping_past_it() {
     let start = Instant::now();
     let result: Result<(), _> = retry(
         &POLICY,
-        Some(start + Duration::from_secs(2)),
+        start + Duration::from_secs(2),
         hooks(true),
         || async { Err("slow") },
     )
     .await;
-    assert_eq!(result, Err(Failure::Expired("slow")));
+    assert_eq!(result, Err("slow"));
     assert_eq!(start.elapsed(), Duration::from_secs(2));
 }
 

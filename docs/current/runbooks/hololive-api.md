@@ -95,7 +95,7 @@ RichText 활성화는 코드·DB 배포와 별도입니다. 기본 템플릿은 
 
 `hololive_youtube_plane_retention_backlog_age_seconds`는 삭제 후 `source_observations`의 가장 오래된 삭제 가능 행 나이를 초로 표시합니다. 보존기간을 초과한 시간은 아닙니다. 종류별 인덱스 선두 1,000행에 큐·종료 근거, CURRENT/STAGING generation·ACTIVE lease·활성 세션 보호를 적용합니다. application은 원본과 CASCADE 삭제되므로 별도 backlog/delete counter 대상이 아닙니다. 적격 후보가 없다고 확정하면 0으로 갱신합니다. 보호된 행이 조회 한도를 채우거나 조회가 실패하면 시계열을 생략하므로 지표 없음은 적체 없음이 아닙니다. 뒤 단계가 실패해도 앞 단계의 커밋된 삭제량은 counter에 남고 오류 counter는 실패한 테이블에만 증가합니다.
 
-`hololive_youtube_plane_pending_queue`·`hololive_youtube_plane_processing_queue`·`hololive_youtube_plane_queue_oldest_age_seconds`는 5초마다 `source_observation_queue`를 조회해 갱신합니다. 조회가 실패하면 세 값은 마지막 성공 값을 유지하고 `hololive_youtube_plane_queue_snapshot_success`가 0이 되며, `hololive_youtube_plane_queue_snapshot_last_success_timestamp_seconds`는 마지막 성공 시각에 머뭅니다. success가 0이거나 마지막 성공 시각이 오래됐으면 세 값을 현재 적체로 해석하지 않습니다.
+`hololive_youtube_plane_pending_queue`·`hololive_youtube_plane_processing_queue`·`hololive_youtube_plane_queue_oldest_age_seconds`는 5초마다 `source_observation_queue`를 조회해 갱신합니다. 조회가 실패하면 세 값은 마지막 성공 값을 유지하고 `hololive_youtube_plane_queue_snapshot_success`가 0이 되며, `hololive_youtube_plane_queue_snapshot_last_success_timestamp_seconds`는 마지막 성공 시각에 머뭅니다. 실패 원인은 Warn 로그 `youtube plane observation failed`(`operation`, `error`)에 남습니다. success가 0이거나 마지막 성공 시각이 오래됐으면 세 값을 현재 적체로 해석하지 않습니다.
 
 기본 보관 정책은 일반 원본(live/community/video/shorts) 7일, schedule 14일, profile/photo 30일, live-check 2일입니다. 그 가운데 live/community/video/shorts/live-check의 반복 관측(직전 관측과 payload·결정이 같은 관측)은 `YOUTUBE_PLANE_RETENTION_REPEAT_OBSERVATION_DAYS`(기본 1일) 뒤 지웁니다. 삭제량은 `hololive_youtube_plane_retention_deleted_total{table="source_observation_repeats"}`로 보며, 반복 관측 순회는 아래 source scanned·traversals 지표에 넣지 않습니다. terminal queue는 PROCESSED 1일·DEAD_LETTER 14일, collision audit 30일, 과거 checkpoint 2일, RETIRED projection 2일입니다. application은 원본 삭제와 동시에 CASCADE 삭제되며 추가 고아 유예가 없습니다. 큐·live head/end candidate·CURRENT/STAGING generation·ACTIVE lease·LIVE/UPCOMING 세션별 최신 application 근거와 pending-end 근거·최신 checkpoint 보호는 유지합니다(같은 세션의 더 새 application이 있는 과거 원본은 보호하지 않습니다, migration 361). tick 120초와 배치당 1000행은 유지합니다. 원본은 한 tick에서 만료 후보 창(최대 1,000건)을 최대 8개까지 이어서 처리합니다. 삭제 0건이어도 커서가 전진하면 다음 창으로 넘어가고, 순회 완료·진척 없음·창 상한·오류에서 멈춥니다. 첫 창 뒤에는 남은 DB 작업 시한의 절반 안에 끝날 것으로 보이는 창만 시작합니다. `hololive_youtube_plane_retention_source_scanned_total`은 커서가 지난 후보 수(삭제분 포함)이고, 여기서 `deleted_total{table="source_observations"}`를 빼면 보호·잠금으로 남긴 수입니다. `hololive_youtube_plane_retention_source_traversals_total`의 증가 간격이 만료 원본 한 번의 전체 순회 시간입니다. RETIRED projection은 한 tick에서 최대 64개 배치를 독립 commit하며 전체는 기존 DB 작업 시한(기본 10초)을 공유합니다. 배치마다 reasons+targets 합계 최대 1000행, lease 최대 1000행이며 CURRENT/STAGING과 lease 참조 세대는 보존합니다. 진척 없음·오류·취소에서 중단하고 실패한 문장을 재시도하지 않습니다. 뒤 배치 오류에도 확정된 삭제 계수와 오류를 함께 기록하며 source retention은 독립 실행합니다. 소스 기본값은 운영 master에 지정된 값을 자동으로 바꾸지 않습니다.
 
@@ -319,7 +319,7 @@ Iris 방의 `outcome_unknown`은 같은 `client_request_id`로 최대 5회, 최�
 
 공식 카카오 방에서 callback과 push를 발송하던 중 `submitting` 임차가 만료되면 시도 횟수와 관계없이 `manual_review`로 보냅니다. 이전 버전에서 다시 대기 중인 발송도 이미 시도했고 미사용 허가가 없으면 선점 단계에서 보류합니다. 이때 `last_error`는 `kakao_submit_outcome_unknown`입니다. 공식 카카오는 Iris의 요청 중복 제거와 상태 조회를 지원하지 않습니다. 기존 발송의 성공 여부를 확인할 수 없으면 재발송을 허가하지 않습니다. `retryable_pre_dispatch`는 발송 전에 실패한 건으로, 기존 한도 안에서 자동으로 재시도합니다. 운영자 허가로 발송한 건의 결과가 다시 불명확할 때도 새 판단이 필요합니다.
 
-Command claim이 만료되어 `outcome_unknown`으로 닫히면 `bot_durable_command_outcome_unknown_total`이 증가하고 `inspect bot_command_executions status=outcome_unknown` action log가 기록됩니다. 자동 재실행하지 말고 해당 시점의 부수 효과를 조사합니다. Inbox reclaim이 아직 살아 있는 command claim과 만난 경우에는 inbox payload를 완료·scrub하지 않고 command stale cutoff 이후로 미룹니다.
+Command claim이 만료되어 `outcome_unknown`으로 닫히면 `bot_durable_command_outcome_unknown_total`이 증가하고 `inspect bot_command_executions status=outcome_unknown` action log가 기록됩니다. 자동 재실행하지 말고 해당 시점의 부수 효과를 조사합니다. Inbox 임차가 만료되어 새 소유자가 아직 `claimed`인 command를 만나면 같은 트랜잭션에서 그 command를 `outcome_unknown`으로 닫습니다. 이 건은 위 지표에 한 번만 세고 다시 실행하지 않으며, inbox 행을 완료해 같은 방의 다음 메시지를 계속 처리합니다.
 
 먼저 `list-manual-review --view=delivery`로 발송 경로를 확인합니다. 오래 멈춘 순서로 원장 번호, 공급자, 발송 형태, 시도와 허가 횟수, 생성·변경 시각 및 분류된 검토 사유를 표시합니다. 방·요청 식별자, 본문, 원래 오류문은 표시하지 않습니다. `--limit`의 기본값은 50이고 최대 1,000입니다.
 
@@ -359,7 +359,7 @@ sudo podman exec hololive-api ./bin/bot-durable-admin discard \
 
 Bot plane 내구 스키마(`bot_webhook_inbox`·`bot_webhook_heads`·`bot_command_executions`·`bot_reply_outbox`·감사 두 표·`bot_webhook_nonces`)는 `crates/bot-durability/src/durability/migrations/`의 SQLite migration이 정의합니다. `hololive-api`가 기동할 때 소유 잠금을 잡은 뒤 적용하며, 적용한 파일의 sha256이 원장과 다르면 기동하지 않습니다. 스키마 변경은 새 forward migration 파일로만 진행합니다. Outbox는 같은 room의 active 선행 행을 직렬화하지만 `manual_review`는 operator 보류 상태이므로 후속 room reply를 막지 않습니다. 종결 행의 payload는 writer가 직접 비우고, 비종결 행에 payload가 없으면 CHECK가 거부합니다.
 
-기존 DB는 032 완료 원본 32쌍이나 신규 실적용 1쌍만 수용합니다. 부분 DB를 추정하거나 원장을 교체하지 않습니다. [migration 규약](../../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md)을 따릅니다.
+기존 DB는 epoch-3 032 완료 원본 32쌍이나 epoch-4 기준선 1쌍에, manifest 순서로 빠짐없이 적용한 후속 migration이 이어진 원장만 수용합니다. 부분 DB를 추정하거나 원장을 교체하지 않습니다. [migration 규약](../../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md)을 따릅니다.
 
 DB maintenance 명령은 libpq service와 password file로 실행하며 운영 쓰기에는 별도 승인이 필요합니다.
 `PGPASSWORD`나 connection URI 대신 file-only 접속을 사용하고 `psql -w`로 대화형 입력을 막습니다.

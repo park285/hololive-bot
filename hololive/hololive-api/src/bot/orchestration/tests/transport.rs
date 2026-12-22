@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use bytes::Bytes;
 use hololive_bot_commands::formatter::Formatter;
 use hololive_bot_commands::handlers::{
-    ImageOptions, ReplySink, ScopedReplySink, SendError, TextFile, send_error,
+    ImageOptions, NoticeReply, NoticeStage, NoticeStager, ReplyAttachment, ReplySink, SendError,
+    TextFile, send_error,
 };
 use hololive_bot_commands::messaging::ErrorKey;
 use hololive_dbtest::TestDatabase;
@@ -21,8 +22,8 @@ use super::support::{FakeRoomDir, MemoryOutbox};
 use crate::bot::official::PushReply;
 use crate::bot::orchestration::transport::{
     MAX_TEXT_FILE_BYTES, NoticeReplySink, OutboxTransport, ReplyClient, RequestReplySink,
-    RoomChatHint, StoredReply, StoredReplyKind, dispatch_stored_reply,
-    reissued_reply_client_request_id, reply_client_request_id,
+    RoomChatHint, StoredReply, StoredReplyKind, TransportError as StoredReplyError,
+    dispatch_stored_reply, reissued_reply_client_request_id, reply_client_request_id,
 };
 
 type ResponseQueue = Mutex<VecDeque<Result<ReplyAcceptedResponse, IrisError>>>;
@@ -277,7 +278,10 @@ async fn dispatch_stored_reply_reissues_on_pre_handoff_conflict_and_flags_unknow
     )
     .await
     .expect_err("empty request id must be outcome unknown");
-    assert!(err.is_outcome_unknown(), "{err:?}");
+    assert!(
+        matches!(err, StoredReplyError::OutcomeUnknown(_)),
+        "{err:?}"
+    );
 }
 
 fn assert_sink_ordinals_and_kinds(outbox: &MemoryOutbox) {
@@ -330,54 +334,23 @@ async fn request_and_notice_sinks_track_ordinals_and_markdown_mode() {
     .await
     .expect("image");
 
-    let holder = NoticeReplySink::new(Arc::clone(&transport));
-    let notice = holder.delivery_scope();
-    assert!(notice.send_message("open-room", "no id").await.is_err());
-    notice
-        .send_message_with_identity("open-room", "headline", Some("schedule-notice:1:open-room"))
+    let notices = NoticeReplySink::new(Arc::clone(&transport));
+    let notice = |identity| NoticeReply {
+        identity,
+        headline: "headline",
+        attachment: ReplyAttachment::File(TextFile {
+            name: "s.txt",
+            text: "body",
+        }),
+    };
+    assert!(notices.stage_notice("open-room", notice("")).await.is_err());
+    let stage = notices
+        .stage_notice("open-room", notice("schedule-notice:1:open-room"))
         .await
-        .expect("notice 0");
-    notice
-        .send_text_file_with_options(
-            "open-room",
-            TextFile {
-                name: "s.txt",
-                text: "body",
-                reply_identity: Some("schedule-notice:1:open-room"),
-            },
-        )
-        .await
-        .expect("notice 1");
+        .expect("notice");
+    assert_eq!(stage, NoticeStage::Recorded);
 
     assert_sink_ordinals_and_kinds(&outbox);
-}
-
-#[tokio::test]
-async fn a_notice_scope_keeps_every_identity_ordinal() {
-    let outbox = Arc::new(MemoryOutbox::default());
-    let transport = Arc::new(OutboxTransport::new(
-        Arc::clone(&outbox),
-        Some(FakeRoomDir::default()),
-        true,
-    ));
-    let holder = NoticeReplySink::new(Arc::clone(&transport));
-    let notice = holder.delivery_scope();
-    for index in 0..=512 {
-        let identity = format!("notice:{index}");
-        notice
-            .send_message_with_identity("room-a", "headline", Some(&identity))
-            .await
-            .expect("notice");
-    }
-    notice
-        .send_message_with_identity("room-a", "again", Some("notice:0"))
-        .await
-        .expect("repeat");
-    let entries = outbox
-        .entries
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    assert_eq!(entries.last().map(|entry| entry.ordinal), Some(1));
 }
 
 fn staged_pushes(outbox: &MemoryOutbox) -> Vec<(String, u64, String)> {
@@ -407,33 +380,24 @@ async fn notices_to_official_rooms_stage_push_replies_in_order() {
         Some(FakeRoomDir::default()),
         true,
     ));
-    let holder = NoticeReplySink::new(Arc::clone(&transport));
-    let notice = holder.delivery_scope();
+    let notices = NoticeReplySink::new(Arc::clone(&transport));
     let room = "kakao:group-1";
-    let identity = Some("schedule-notice:1:kakao:group-1");
-    notice
-        .send_message_with_identity(room, "**페코라** 새 일정", identity)
-        .await
-        .expect("headline");
-    notice
-        .send_text_file_with_options(
-            room,
-            TextFile {
-                name: "schedule.txt",
-                text: "월 21:00 방송",
-                reply_identity: identity,
-            },
-        )
-        .await
-        .expect("schedule text");
-    let image = ImageOptions {
-        content_type: None,
-        reply_identity: identity,
+    let notice = |attachment| NoticeReply {
+        identity: "schedule-notice:1:kakao:group-1",
+        headline: "**페코라** 새 일정",
+        attachment,
     };
-    let unhosted = notice
-        .send_images(room, &[Bytes::from_static(b"png")], image)
-        .await;
-    assert!(unhosted.is_err());
+    let schedule = ReplyAttachment::File(TextFile {
+        name: "schedule.txt",
+        text: "월 21:00 방송",
+    });
+    notices
+        .stage_notice(room, notice(schedule))
+        .await
+        .expect("notice");
+    let images = [Bytes::from_static(b"png")];
+    let unhosted = ReplyAttachment::Images(&images, ImageOptions::default());
+    assert!(notices.stage_notice(room, notice(unhosted)).await.is_err());
 
     assert_eq!(
         staged_pushes(&outbox),
@@ -449,9 +413,14 @@ async fn text_file_bounds_and_outbox_failures_produce_expected_errors() {
     let outbox = Arc::new(MemoryOutbox::default());
     let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
     let sink = RequestReplySink::new(&transport, "message:m1", None, Format::Plain);
-    assert!(sink.send_text_file("r", "a.txt", "").await.is_err());
     let oversized = "x".repeat(MAX_TEXT_FILE_BYTES + 1);
-    assert!(sink.send_text_file("r", "a.txt", &oversized).await.is_err());
+    for text in ["", &oversized] {
+        let file = TextFile {
+            name: "a.txt",
+            text,
+        };
+        assert!(sink.send_text_file("r", file).await.is_err());
+    }
 
     *outbox
         .fail_next
@@ -462,6 +431,16 @@ async fn text_file_bounds_and_outbox_failures_produce_expected_errors() {
         .await
         .expect_err("outbox error -> outcome unknown");
     assert!(matches!(err, SendError::OutcomeUnknown(_)), "{err:?}");
+
+    sink.send_message("r", "next").await.expect("next reply");
+    let ordinals: Vec<u64> = outbox
+        .entries
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|entry| entry.ordinal)
+        .collect();
+    assert_eq!(ordinals, [3], "failed stagings must consume their ordinals");
 }
 
 #[tokio::test]
@@ -490,7 +469,10 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
     let err = dispatch_stored_reply(&client, "room-1", (&payload, &[]), "hololive:v1:m3:reply:0")
         .await
         .expect_err("not_sent transport must fail");
-    assert!(!err.is_outcome_unknown(), "{err:?}");
+    assert!(
+        !matches!(err, StoredReplyError::OutcomeUnknown(_)),
+        "{err:?}"
+    );
 
     let sent_transport = IrisError::transport(TransportError::new(
         "post",
@@ -507,7 +489,10 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
     )
     .await
     .expect_err("transport without not_sent must be unknown");
-    assert!(unknown_err.is_outcome_unknown(), "{unknown_err:?}");
+    assert!(
+        matches!(unknown_err, StoredReplyError::OutcomeUnknown(_)),
+        "{unknown_err:?}"
+    );
 }
 
 #[tokio::test]

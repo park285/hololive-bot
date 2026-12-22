@@ -149,7 +149,7 @@ fn terminal_code_sets_partition_the_vocabulary() {
 }
 
 #[test]
-fn diagnostics_reject_non_durable_tuples() {
+fn undeclared_code_class_pairs_have_no_durable_tuple() {
     let cases = [
         (CollectionErrorCode::CollectionFailed, FailureClass::Timeout),
         (CollectionErrorCode::ShutdownRelease, FailureClass::Canceled),
@@ -159,59 +159,21 @@ fn diagnostics_reject_non_durable_tuples() {
         ),
     ];
     for (code, class) in cases {
-        assert_eq!(
-            FailureDiagnostic::new(code, class, "x"),
-            Err(FailureError::InvalidTuple)
-        );
+        assert_eq!(DurableTuple::new(code, class), None);
     }
 }
 
 #[test]
-fn diagnostics_trim_and_bound_details() {
-    let new = |detail: &str| {
-        FailureDiagnostic::new(
-            CollectionErrorCode::Cooldown,
-            FailureClass::Cooldown,
-            detail,
-        )
-    };
-    assert_eq!(new("  "), Err(FailureError::EmptyOrLongDetail));
-    assert_eq!(new("bad\0detail"), Err(FailureError::NulDetail));
-    assert_eq!(new(&"a".repeat(2049)), Err(FailureError::EmptyOrLongDetail));
-    assert!(new(&"가".repeat(682)).is_ok());
-    assert_eq!(
-        new("  retry later  ")
-            .as_ref()
-            .map(FailureDiagnostic::detail),
-        Ok("retry later")
-    );
-}
-
-#[test]
 fn transitions_follow_the_code_partition() {
-    let transient = FailureDiagnostic::new(
-        CollectionErrorCode::CollectionFailed,
-        FailureClass::Transient,
-        "ok",
-    )
-    .expect("durable tuple");
+    let transient = FailureDiagnostic::storable(DurableTuple::COLLECTION_TRANSIENT, "ok");
     assert_eq!(transient.validate_for(TerminalTransition::Defer), Ok(()));
-    assert_eq!(
-        transient.validate_for(TerminalTransition::Release),
-        Err(FailureError::ReleaseTransition)
-    );
     assert_eq!(
         transient.validate_for(TerminalTransition::CompleteWithError),
         Err(FailureError::NotCompleteWithError(
             CollectionErrorCode::CollectionFailed
         ))
     );
-    let collision = FailureDiagnostic::new(
-        CollectionErrorCode::ObservationCollision,
-        FailureClass::DataContract,
-        "x",
-    )
-    .expect("durable tuple");
+    let collision = FailureDiagnostic::storable(DurableTuple::OBSERVATION_COLLISION, "x");
     assert_eq!(
         collision.validate_for(TerminalTransition::CompleteWithError),
         Ok(())
@@ -242,6 +204,10 @@ fn storable_diagnostics_keep_the_durable_tuple() {
     assert_eq!(
         FailureDiagnostic::storable(tuple, "  ").detail(),
         "collection_failed"
+    );
+    assert_eq!(
+        FailureDiagnostic::storable(tuple, "  retry later  ").detail(),
+        "retry later"
     );
     let long = FailureDiagnostic::storable(tuple, &format!("a{}", "가".repeat(700)));
     assert_eq!(long.detail().len(), 2047);

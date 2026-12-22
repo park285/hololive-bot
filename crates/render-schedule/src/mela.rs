@@ -192,12 +192,11 @@ pub struct Rows {
     shared_tag: bool,
 }
 
-pub fn lines(f: &Fonts<'_>, k_max: f64, days: &[Day], t: Rect) -> Rows {
-    build_rows(f, (k_max, false), days, t)
+pub fn lines(f: &Fonts<'_>, days: &[Day], t: Rect) -> Rows {
+    build_rows(f, false, days, t)
 }
 
-fn build_rows(f: &Fonts<'_>, mode: (f64, bool), days: &[Day], t: Rect) -> Rows {
-    let (k_max, shared_tag) = mode;
+fn build_rows(f: &Fonts<'_>, shared_tag: bool, days: &[Day], t: Rect) -> Rows {
     let mut r = Rows {
         days: days.to_vec(),
         day_units: days.iter().map(|d| float(d.slots.len().max(1))).collect(),
@@ -214,7 +213,7 @@ fn build_rows(f: &Fonts<'_>, mode: (f64, bool), days: &[Day], t: Rect) -> Rows {
     }
     for _ in 0..FIT_ROUNDS {
         let mut next = r.clone();
-        if !next.grow(f, k_max, t) {
+        if !next.grow(f, t) {
             break;
         }
         next.measure(f, t);
@@ -240,10 +239,9 @@ impl Rows {
         }
     }
 
-    fn grow(&mut self, f: &Fonts<'_>, k_max: f64, t: Rect) -> bool {
+    fn grow(&mut self, f: &Fonts<'_>, t: Rect) -> bool {
         let mut grew = false;
         let unit = UnitSpec {
-            k_max,
             t,
             pitch: self.pitch,
             cap_h: self.cap_h,
@@ -269,7 +267,6 @@ impl Rows {
 
 #[derive(Clone, Copy)]
 struct UnitSpec {
-    k_max: f64,
     t: Rect,
     pitch: f64,
     cap_h: f64,
@@ -288,7 +285,7 @@ struct Fits {
 
 fn slot_units(f: &Fonts<'_>, s: &Slot, u: UnitSpec) -> f64 {
     let cap_h = u.cap_h;
-    let k_top = u.k_max.min((cap_h / 84.0).max(1.0));
+    let k_top = super::layout::K_MAX.min((cap_h / 84.0).max(1.0));
     if fits(
         f,
         s,
@@ -340,7 +337,6 @@ fn fits(f: &Fonts<'_>, s: &Slot, x: Fits) -> bool {
         k_top: x.k_top,
         k_min: x.k_min,
         max_main: 2,
-        with_tags: true,
     };
     fit_title(f, s, ft).is_some()
 }
@@ -350,8 +346,7 @@ fn capsule_w(t: Rect) -> f64 {
 }
 
 fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day]) {
-    let k_max = super::layout::K_MAX;
-    let rows = build_rows(c.f, (k_max, true), all, t);
+    let rows = build_rows(c.f, true, all, t);
     let days = all;
     let (pitch, cap_h) = (rows.pitch, rows.cap_h);
     let pcx = t.x + PLATE_W / 2.0;
@@ -466,15 +461,13 @@ struct TitleFit {
     k_top: f64,
     k_min: f64,
     max_main: usize,
-    with_tags: bool,
 }
 
 fn fit_title(f: &Fonts<'_>, s: &Slot, x: TitleFit) -> Option<TitleBlock> {
     let lim = TitleLimits {
-        max_w: x.w,
+        width: x.w,
         max_main: x.max_main,
         max_sub: if x.max_main == 1 { 1 } else { 2 },
-        with_tags: x.with_tags,
     };
     let base = layout_title(f, s, style(1.0), lim);
     let mut k = x.k_top;
@@ -492,10 +485,9 @@ fn fit_title(f: &Fonts<'_>, s: &Slot, x: TitleFit) -> Option<TitleBlock> {
 fn fallback_title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64)) -> TitleBlock {
     let (w, max_h) = wh;
     let lim = TitleLimits {
-        max_w: w,
+        width: w,
         max_main: 1,
         max_sub: 1,
-        with_tags: true,
     };
     let mut k = 0.62;
     while k >= 0.20 {
@@ -532,7 +524,6 @@ pub fn title(f: &Fonts<'_>, s: &Slot, wh: (f64, f64), k_top: f64) -> TitleBlock 
         k_top: k_top.max(k_min),
         k_min,
         max_main: 2,
-        with_tags: true,
     };
     if let Some(tb) = fit_title(f, s, ft) {
         return tb;

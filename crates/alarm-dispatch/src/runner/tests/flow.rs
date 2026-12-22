@@ -132,6 +132,20 @@ async fn an_attempt_timeout_is_retried_as_ambiguous() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_official_room_attempt_timeout_is_quarantined_without_a_resend() {
+    let mut policy = policy();
+    policy.attempt_timeout = Duration::from_millis(200);
+    let fixture = Fixture::with_policy([Reply::Hang], policy).await;
+    let mut official = delivery("vecTimeout2", &[]);
+    official.room_id = "kakao:group".to_owned();
+    fixture.publish(official).await;
+    dispatched(&fixture).await;
+    assert_eq!(fixture.row().await, row("quarantined", 0, "timeout"));
+    assert_eq!(fixture.runner.metrics.post_send_quarantined.get(), 1);
+    assert!(fixture.iris.requests().len() <= 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn exhausted_timeout_quarantines_instead_of_dlq_and_holds_claim_key() {
     let mut policy = policy();
     policy.attempt_timeout = Duration::from_millis(200);

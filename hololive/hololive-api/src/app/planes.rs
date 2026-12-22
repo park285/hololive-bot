@@ -43,13 +43,7 @@ impl AssembledPlanes {
         let bot_plane = match Box::pin(BotPlane::build(
             &config.bot,
             env,
-            bot_runtime::Dependencies {
-                pool: infra.bot_pool.clone(),
-                valkey: Arc::clone(&infra.valkey),
-                acl: Arc::clone(&infra.acl),
-                holodex: Arc::clone(&infra.holodex),
-                health: Arc::clone(health),
-            },
+            bot_dependencies(&infra, health),
         ))
         .await
         {
@@ -80,6 +74,37 @@ impl AssembledPlanes {
             admin,
             youtube,
         }
+    }
+}
+
+pub(super) fn bot_dependencies(
+    infra: &Infrastructure,
+    health: &Arc<Health>,
+) -> bot_runtime::Dependencies {
+    bot_runtime::Dependencies {
+        pool: infra.bot_pool.clone(),
+        valkey: Arc::clone(&infra.valkey),
+        acl: Arc::clone(&infra.acl),
+        directory: Arc::clone(&infra.directory),
+        holodex: Arc::clone(&infra.holodex),
+        health: Arc::clone(health),
+    }
+}
+
+pub(super) fn admin_dependencies(
+    infra: &Infrastructure,
+    health: &Arc<Health>,
+    bot_plane: &BotPlane,
+) -> admin_runtime::Dependencies {
+    admin_runtime::Dependencies {
+        pool: infra.admin_pool.clone(),
+        valkey: (*infra.valkey).clone(),
+        acl: Arc::clone(&infra.acl),
+        directory: Arc::clone(&infra.directory),
+        holodex: Arc::clone(&infra.holodex),
+        iris_rooms: Some((*bot_plane.iris_client()).clone()),
+        health: Arc::clone(health),
+        on_card_data_changed: Some(card_data_callback(bot_plane.bot())),
     }
 }
 
@@ -174,7 +199,7 @@ async fn finalize_planes(built: BuiltPlanes<'_>) -> Result<AssembledPlanes, Fail
             return Err(abandon(error, Some(bot_plane), infra).await);
         }
     };
-    let bot = match bot_plane.bind_http(metrics, Some(workers.checker)).await {
+    let bot = match bot_plane.bind_http(metrics, workers.checker).await {
         Ok(runtime) => runtime,
         Err(error) => {
             drop((admin, youtube));
@@ -213,16 +238,7 @@ async fn build_admin(
     infra: &Infrastructure,
     bot_plane: &BotPlane,
 ) -> Result<AdminPlane, Failure> {
-    let on_changed = card_data_callback(bot_plane.bot());
-    let deps = admin_runtime::Dependencies {
-        pool: infra.admin_pool.clone(),
-        valkey: (*infra.valkey).clone(),
-        acl: Arc::clone(&infra.acl),
-        holodex: Arc::clone(&infra.holodex),
-        iris_rooms: Some((*bot_plane.iris_client()).clone()),
-        health: Arc::clone(ctx.health),
-        on_card_data_changed: Some(on_changed),
-    };
+    let deps = admin_dependencies(infra, ctx.health, bot_plane);
     Box::pin(AdminPlane::build(&ctx.config.admin, ctx.env, deps)).await
 }
 
@@ -287,14 +303,13 @@ pub fn card_data_callback(bot: Arc<ProdBot>) -> OnCardDataChanged {
 }
 
 pub fn dispatch_card_data_change(bot: &ProdBot, change: &CardDataChange) {
-    if change.all {
-        bot.trigger_card_prerender();
-    } else if change.profile_member_id > 0 || !change.profile_channel_ids.is_empty() {
-        bot.mark_member_profile_dirty(change.profile_member_id, &change.profile_channel_ids);
-    } else if !change.schedule_channel_id.is_empty() {
-        bot.mark_schedule_channel_dirty(&change.schedule_channel_id);
-    } else {
-        bot.trigger_card_prerender();
+    match change {
+        CardDataChange::All => bot.trigger_card_prerender(),
+        CardDataChange::Schedule(channel_id) => bot.mark_schedule_channel_dirty(channel_id),
+        CardDataChange::ProfileMember(member_id) => bot.mark_member_profile_dirty(*member_id, &[]),
+        CardDataChange::ProfileChannels(channel_ids) => {
+            bot.mark_member_profile_dirty(0, channel_ids);
+        }
     }
 }
 

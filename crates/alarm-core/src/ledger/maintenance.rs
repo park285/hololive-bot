@@ -44,18 +44,6 @@ pub struct Swept {
     pub upcoming_candidates: u64,
 }
 
-impl Swept {
-    pub const fn terminal(&self, status: Status) -> Option<u64> {
-        match status {
-            Status::Sent => Some(self.sent),
-            Status::Dlq => Some(self.dlq),
-            Status::Quarantined => Some(self.quarantined),
-            Status::Cancelled => Some(self.cancelled),
-            Status::Pending | Status::Leased | Status::Retry | Status::Sending => None,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Backlog {
     pub pending: u64,

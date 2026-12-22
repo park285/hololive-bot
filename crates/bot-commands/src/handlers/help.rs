@@ -2,24 +2,17 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use super::error::{HandlerError, HelpImageError};
+use super::error::{HandlerError, SendError};
 use super::metrics::{FallbackCommand, FallbackMetrics, FallbackReason};
-use super::ports::HelpImageProvider;
 use super::reply::{DispatchContext, ImageOptions, ReplySink};
 
-struct FallbackNotice<'a> {
-    reason: FallbackReason,
-    error: &'a str,
-}
-
-pub struct HelpHandler<P> {
-    provider: P,
+pub struct HelpHandler {
     metrics: Arc<FallbackMetrics>,
 }
 
-impl<P: HelpImageProvider> HelpHandler<P> {
-    pub const fn new(provider: P, metrics: Arc<FallbackMetrics>) -> Self {
-        Self { provider, metrics }
+impl HelpHandler {
+    pub const fn new(metrics: Arc<FallbackMetrics>) -> Self {
+        Self { metrics }
     }
 
     pub async fn execute<R: ReplySink>(
@@ -39,21 +32,7 @@ impl<P: HelpImageProvider> HelpHandler<P> {
         &self,
         ctx: &DispatchContext<'_, R>,
     ) -> Result<(), HandlerError> {
-        let images = match self.load_images().await {
-            Ok(images) => images,
-            Err(error) => {
-                let image_error = error.to_string();
-                self.fallback_text(
-                    ctx,
-                    FallbackNotice {
-                        reason: FallbackReason::RenderFailed,
-                        error: &image_error,
-                    },
-                )
-                .await?;
-                return Ok(());
-            }
-        };
+        let images = hololive_render::help::images().map(Bytes::from_static);
         if let Err(error) = ctx.send_images(&images, ImageOptions::default()).await {
             if error.is_outcome_unknown() {
                 self.metrics
@@ -61,48 +40,24 @@ impl<P: HelpImageProvider> HelpHandler<P> {
                 tracing::warn!(error = %error, "help_image_fallback");
                 return Err(HandlerError::ReplyOutcomeUnknown(error));
             }
-            let image_error = error.to_string();
-            self.fallback_text(
-                ctx,
-                FallbackNotice {
-                    reason: FallbackReason::SendFailed,
-                    error: &image_error,
-                },
-            )
-            .await?;
+            self.fallback_text(ctx, &error).await?;
         }
         Ok(())
-    }
-
-    async fn load_images(&self) -> Result<Vec<Bytes>, HelpImageError> {
-        let images = self.provider.help_images().await?;
-        if images.is_empty() {
-            return Err(HelpImageError("empty result".to_owned()));
-        }
-        for (index, image) in images.iter().enumerate() {
-            if image.is_empty() {
-                return Err(HelpImageError(format!(
-                    "empty payload at {}/{}",
-                    index + 1,
-                    images.len()
-                )));
-            }
-        }
-        Ok(images)
     }
 
     async fn fallback_text<R: ReplySink>(
         &self,
         ctx: &DispatchContext<'_, R>,
-        notice: FallbackNotice<'_>,
+        image: &SendError,
     ) -> Result<(), HandlerError> {
-        self.metrics.observe(FallbackCommand::Help, notice.reason);
-        tracing::warn!(error = %notice.error, "help_image_fallback");
+        self.metrics
+            .observe(FallbackCommand::Help, FallbackReason::SendFailed);
+        tracing::warn!(error = %image, "help_image_fallback");
         let text = ctx.reply().help_content().await?;
         ctx.send_message(&text)
             .await
             .map_err(|fallback| HandlerError::ImageAndFallbackFailed {
-                image: notice.error.to_owned(),
+                image: image.to_string(),
                 fallback,
             })?;
         Ok(())

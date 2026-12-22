@@ -1,21 +1,20 @@
-use std::f64::consts::PI;
-
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::color::{Rgba, hex, rgba};
-use hololive_render::draw::geom::{Arc, Rect, Shape, circle, dash, deg, line, poly, pt, rect};
+use hololive_render::draw::geom::{Rect, Shape, circle, dash, deg, line, poly, pt, rect};
 use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, Fonts, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, OffInks, SlotPalette, TagMode, TimeMode, benzene_ring, draw_off_inline,
+    HASHTAG, OffInks, SlotPalette, TagMode, TimeMode, arch_shape, benzene_ring, draw_off_inline,
     draw_photo_clipped, draw_time_mark, draw_title_block, empty_dash, fit_name, necktie_charm,
 };
 use crate::layout::{
-    K_FLOOR, K_MAX, K_MIN, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, compact_scale,
-    day_limits, k_step, layout_title, settle_floor, time_label,
+    Attempt, RowStyle, SOFT_MIN, SlotBox, TimeKind, compact_scale, day_limits, fit_scale,
+    layout_title, time_label,
 };
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{heart, pose};
+use crate::smartrows::Cell;
 use crate::theme::Background;
 
 const BLUSH: Rgba = hex(0xF6DCE6);
@@ -64,24 +63,6 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
     header(c, v);
     rows(c, Rect::new(68.0, 318.0, 936.0, 1024.0), v);
     footer(c, &v.updated);
-}
-
-fn arch_shape(x0: f64, y_top: f64, r: f64, bot: f64) -> Shape {
-    let mut s = Shape::default();
-    let cy = y_top + r;
-    s.move_to(x0, cy);
-    s.arc(Arc {
-        cx: x0 + r,
-        cy,
-        rx: r,
-        ry: r,
-        a0: PI,
-        a1: 2.0 * PI,
-    });
-    s.line_to(x0 + 2.0 * r, bot);
-    s.line_to(x0, bot);
-    s.close();
-    s
 }
 
 fn backdrop(c: &mut Canvas<'_>) {
@@ -173,19 +154,6 @@ fn header(c: &mut Canvas<'_>, v: &View<'_>) {
     );
 }
 
-struct RightCell {
-    d: Day,
-    slots: Vec<SlotBox>,
-    cap_w: Vec<f64>,
-    h: f64,
-    content: f64,
-}
-
-struct RightFit {
-    cells: Vec<RightCell>,
-    k: f64,
-}
-
 fn slot_cap_w(f: &Fonts<'_>, s: &crate::prepare::Slot, k: f64, base_w: f64) -> f64 {
     let (lbl, kind) = time_label(s);
     match kind {
@@ -195,12 +163,7 @@ fn slot_cap_w(f: &Fonts<'_>, s: &crate::prepare::Slot, k: f64, base_w: f64) -> f
     }
 }
 
-fn build_right(
-    f: &Fonts<'_>,
-    days: &[Day],
-    area: Rect,
-    mode: (f64, bool),
-) -> (Vec<RightCell>, usize, bool) {
+fn build_right(f: &Fonts<'_>, days: &[Day], area: Rect, mode: (f64, bool)) -> Attempt<Vec<Cell>> {
     let (k, tight) = mode;
     let inner_w = area.right() - 4.0 - 206.0;
     let base_w = 72.0 * k;
@@ -213,7 +176,11 @@ fn build_right(
         ok = ok && cell_ok;
         cells.push(cell);
     }
-    (cells, lines, ok && total <= area.h)
+    Attempt {
+        value: cells,
+        lines,
+        fits: ok && total <= area.h,
+    }
 }
 
 fn measure_right_day(
@@ -221,7 +188,7 @@ fn measure_right_day(
     d: &Day,
     widths: (f64, f64),
     mode: (f64, bool),
-) -> (RightCell, usize, bool) {
+) -> (Cell, usize, bool) {
     let ((inner_w, base_w), (k, tight)) = (widths, mode);
     let (row_slots, mut content) = ROW.slots_and_base_height(d, k);
     let mut slots = Vec::with_capacity(row_slots.len());
@@ -246,7 +213,7 @@ fn measure_right_day(
     let cs = compact_scale(k);
     let h = (76.0 * cs).max(content + 24.0 * cs);
     (
-        RightCell {
+        Cell {
             d: d.clone(),
             slots,
             cap_w,
@@ -258,61 +225,32 @@ fn measure_right_day(
     )
 }
 
-fn fit_right_rows(f: &Fonts<'_>, days: &[Day], area: Rect) -> RightFit {
-    let mut fit = fit_right_scale(f, days, area);
-    let total: f64 = fit.cells.iter().map(|c| c.h).sum();
-    let extra = (area.h - total).max(0.0) / float(fit.cells.len());
-    for cell in &mut fit.cells {
+fn fit_right_rows(f: &Fonts<'_>, days: &[Day], area: Rect) -> (Vec<Cell>, f64) {
+    let (mut cells, k) = fit_scale(|k, tight| build_right(f, days, area, (k, tight)));
+    let total: f64 = cells.iter().map(|c| c.h).sum();
+    let extra = (area.h - total).max(0.0) / float(cells.len());
+    for cell in &mut cells {
         cell.h += extra;
     }
-    fit
-}
-
-fn fit_right_scale(f: &Fonts<'_>, days: &[Day], area: Rect) -> RightFit {
-    let mut base: Option<usize> = None;
-    let mut k = K_MAX;
-    loop {
-        let (cells, lines, raw_ok) = build_right(f, days, area, (k, false));
-        let mut ok = raw_ok;
-        if k > 1.0 {
-            let b = *base.get_or_insert_with(|| build_right(f, days, area, (1.0, false)).1);
-            ok = ok && lines <= b;
-        }
-        if ok {
-            return RightFit { cells, k };
-        }
-        if k <= K_MIN {
-            break;
-        }
-        k -= k_step(k);
-    }
-    let mut k = TIGHT_START;
-    loop {
-        let (cells, _, raw_ok) = build_right(f, days, area, (k, true));
-        if raw_ok || k <= K_FLOOR {
-            settle_floor(raw_ok);
-            return RightFit { cells, k };
-        }
-        k -= 0.02;
-    }
+    (cells, k)
 }
 
 fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
-    let fit = fit_right_rows(c.f, &v.days, area);
+    let (cells, k) = fit_right_rows(c.f, &v.days, area);
     let mut ry = area.y;
-    for (i, cell) in fit.cells.iter().enumerate() {
+    for (i, cell) in cells.iter().enumerate() {
         if cell.d.off() {
             c.fill(&rect(area.x, ry, area.w, cell.h), hex(0xFAF1F5));
         }
         if i > 0 {
             c.stroke(&line(&[area.x, ry, area.right(), ry]), 1.3, hex(0xE6C9D6));
         }
-        day_row(c, cell, (ry, area.right() - 4.0), fit.k);
+        day_row(c, cell, (ry, area.right() - 4.0), k);
         ry += cell.h;
     }
 }
 
-fn day_row(c: &mut Canvas<'_>, cell: &RightCell, span: (f64, f64), k: f64) {
+fn day_row(c: &mut Canvas<'_>, cell: &Cell, span: (f64, f64), k: f64) {
     let (ry, xr) = span;
     let cy = ry + cell.h / 2.0;
     date_margin(c, &cell.d, (ry, cell.h, cy));
@@ -382,7 +320,7 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (f64, f64), k: f64) {
     );
 }
 
-fn draw_right_slots(c: &mut Canvas<'_>, cell: &RightCell, at: (f64, f64), k: f64) {
+fn draw_right_slots(c: &mut Canvas<'_>, cell: &Cell, at: (f64, f64), k: f64) {
     let pal = slot_pal();
     let (mut sy, xr) = at;
     for (j, sb) in cell.slots.iter().enumerate() {

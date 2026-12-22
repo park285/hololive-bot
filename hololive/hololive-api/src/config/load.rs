@@ -11,7 +11,6 @@ use hololive_shared::settings::{
     comma_separated, settings_file_path,
 };
 
-use super::validate::validate_admin_plane;
 use super::worker_profile::load_api_worker_profile;
 use super::youtube::{apply_source_observation_worker_profile, load_youtube_plane_config};
 use super::{BotPlaneConfig, DEFAULT_ADMIN_API_PORT, RuntimeConfig, WebhookConfig};
@@ -45,12 +44,6 @@ pub fn load_bot_plane_runtime(env: &Env) -> Result<BotPlaneConfig, Failure> {
     let bot = load_bot_plane_section(env)?;
     bot.validate(env)?;
     Ok(bot)
-}
-
-pub fn load_admin_plane_runtime(env: &Env) -> Result<AdminPlaneConfig, Failure> {
-    let admin = load_admin_plane_section(env)?;
-    validate_admin_plane(&admin, env)?;
-    Ok(admin)
 }
 
 fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
@@ -107,7 +100,7 @@ fn load_bot_plane_section(env: &Env) -> Result<BotPlaneConfig, Failure> {
     })
 }
 
-fn load_admin_plane_section(env: &Env) -> Result<AdminPlaneConfig, Failure> {
+pub(super) fn load_admin_plane_section(env: &Env) -> Result<AdminPlaneConfig, Failure> {
     let mut strict = Strict::new(env);
     let environment = strict.string("APP_ENV", ENVIRONMENT_PRODUCTION);
     let api_key = Secret::new(strict.string("API_SECRET_KEY", ""));

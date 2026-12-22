@@ -2,16 +2,14 @@ use std::collections::HashMap;
 
 use aws_lc_rs::digest::{SHA256, digest};
 use hololive_db::postgres::{Json, Querier, Row as PgRow, TxOptions};
-use serde::Serialize;
-use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 
 use super::pg::Columns;
 use super::review::delete_rows;
-use super::rows::{card_row, iso_date, list, validate_rows};
+use super::rows::{card_row, encode_rows, iso_date, list};
 use super::sql::{
     COLLECTED_GUEST_STREAMS, COLLECTED_MEMBER_STREAMS, COLLECTED_POSTER_ROWS, COLLECTED_WEEK_STATE,
-    EXPIRE_COLLECTED_POSTER, HAS_OFFICIAL_WEEK_POSTER, INSERT_COLLECTED_ROWS, LOCK_CHANNEL_NAME,
+    EXPIRE_COLLECTED_POSTER, HAS_OFFICIAL_WEEK_POSTER, INSERT_ROWS, LOCK_CHANNEL_NAME,
     LOCK_COLLECTED_POSTER, RECORD_COLLECTED_ROWS_FAILURE, UPSERT_COLLECTED_POSTER,
 };
 use super::types::{ChangeTarget, ReviewStatus, Row, RowsStatus, Term, Week};
@@ -143,61 +141,6 @@ pub fn collected_poster_id(channel_id: &str, week: Week) -> i64 {
         .expect("SHA-256 digest is 32 bytes");
     let top = u64::from_be_bytes(head) >> 4;
     i64::try_from(top).expect("60-bit digest fits in i64") + 1
-}
-
-#[derive(Serialize)]
-struct CollectedRowRecord<'a> {
-    ordinal: usize,
-    start_time: &'a str,
-    end_time: &'a str,
-    tz: &'a str,
-    source_zone: &'a str,
-    status: &'static str,
-    source_text: &'a str,
-    badges: &'a [String],
-    title_ko: &'a str,
-    with_ko: &'a [String],
-    place_ko: &'a str,
-    tags_ko: &'a [String],
-    note_ko: &'a str,
-    terms: &'a [Term],
-    doubt_ko: &'a str,
-    warnings: &'a [String],
-    day: String,
-    edited_at: Option<String>,
-}
-
-fn encode_collected_rows(rows: &[Row]) -> Result<serde_json::Value, Error> {
-    validate_rows(rows)?;
-    let mut records = Vec::with_capacity(rows.len());
-    for (index, row) in rows.iter().enumerate() {
-        let edited_at = row
-            .edited_at
-            .map(|at| at.format(&Rfc3339))
-            .transpose()
-            .map_err(|_| Error::Invalid("encode collected row edited_at".to_owned()))?;
-        records.push(CollectedRowRecord {
-            ordinal: index + 1,
-            start_time: &row.start,
-            end_time: &row.end,
-            tz: &row.tz,
-            source_zone: &row.source_zone,
-            status: row.status.as_str(),
-            source_text: &row.source_text,
-            badges: &row.badges,
-            title_ko: &row.title_ko,
-            with_ko: &row.with_ko,
-            place_ko: &row.place_ko,
-            tags_ko: &row.tags_ko,
-            note_ko: &row.note_ko,
-            terms: &row.terms,
-            doubt_ko: &row.doubt_ko,
-            warnings: &row.warnings,
-            day: iso_date(row.day),
-            edited_at,
-        });
-    }
-    serde_json::to_value(&records).map_err(|_| Error::Invalid("encode collected rows".to_owned()))
 }
 
 fn parse_label<T: std::str::FromStr>(action: &'static str, raw: String) -> Result<T, Error> {
@@ -424,12 +367,9 @@ async fn save_collected_in_tx(
         return Ok((CollectedSaveOutcome::Stale, false));
     }
     delete_rows(tx, request.poster_id).await?;
-    tx.execute(
-        &INSERT_COLLECTED_ROWS,
-        &[&request.poster_id, &Json(payload)],
-    )
-    .await
-    .map_err(db("insert collected schedule poster rows"))?;
+    tx.execute(&INSERT_ROWS, &[&request.poster_id, &Json(payload)])
+        .await
+        .map_err(db("insert collected schedule poster rows"))?;
     Ok((CollectedSaveOutcome::Saved, true))
 }
 
@@ -464,7 +404,7 @@ impl Store {
         &self,
         request: &CollectedSaveRequest<'_>,
     ) -> Result<CollectedSaveOutcome, Error> {
-        let payload = encode_collected_rows(request.rows)?;
+        let payload = encode_rows(request.rows)?;
         let mut lease = self.lease().await?;
         let tx = begin(&mut lease, TxOptions::default()).await?;
         let result = save_collected_in_tx(&tx, request, &payload).await;

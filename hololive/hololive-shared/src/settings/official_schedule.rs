@@ -27,8 +27,8 @@ pub enum OfficialScheduleSettingsError {
 pub enum OfficialScheduleValidationError {
     #[error(transparent)]
     Policy(#[from] Failure),
-    #[error("OFFICIAL_SCHEDULE_TIMEOUT_SECONDS exceeds supported range")]
-    TimeoutOverflow,
+    #[error("OFFICIAL_SCHEDULE_TIMEOUT_SECONDS must be positive")]
+    NonPositiveTimeout,
     #[error("MAX_RESPONSE_BODY_BYTES must be positive")]
     NonPositiveMaxResponseBodyBytes,
 }
@@ -84,9 +84,9 @@ impl OfficialScheduleSettings {
 
     pub fn validate(&self) -> Result<(), OfficialScheduleValidationError> {
         runtimepolicy::validate_official_schedule_base_url(&self.base_url)?;
-        let timeout = time::Duration::try_from(self.timeout)
-            .map_err(|_| OfficialScheduleValidationError::TimeoutOverflow)?;
-        runtimepolicy::validate_official_schedule_timeout(timeout)?;
+        if self.timeout.is_zero() {
+            return Err(OfficialScheduleValidationError::NonPositiveTimeout);
+        }
         if self.max_response_body_bytes <= 0 {
             return Err(OfficialScheduleValidationError::NonPositiveMaxResponseBodyBytes);
         }

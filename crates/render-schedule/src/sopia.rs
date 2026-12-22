@@ -10,9 +10,7 @@ use hololive_render::draw::text::{Face, center, right, tracked, txt};
 use crate::theme::Background;
 use std::f64::consts::PI;
 
-use super::layout::{
-    RowStyle, SlotPaint, TableRow, TableSpec, draw_table_slots, fit_week, layout_off,
-};
+use super::layout::{RowStyle, SlotPaint, Spec, TableRow, draw_table_slots, fit_week, layout_off};
 use super::prepare::{DOW_EN, Day, View, weekday};
 use super::shapes::{
     SaturnStyle, checker, draw_rocket, draw_saturn, pose, puffy_star, scallop, sparkle,
@@ -253,7 +251,7 @@ pub fn porthole(c: &mut Canvas<'_>, photo: Option<&Photo>, at: Pt, r: f64) {
     );
 }
 
-pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
+pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) -> (Pt, f64) {
     let (Pt { x: cx, y: cy }, max_w, max_size) = at;
     let name_t = c.f.fit_size(
         tracked(max_size, Face::Round, 1.0),
@@ -281,6 +279,7 @@ pub fn name(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64)) {
     c.text_mid(center(per_t, &v.period, cx, py), P.white);
     c.fill(&sparkle(cx - pw / 2.0 + 24.0, py, 8.5), P.yel);
     c.fill(&sparkle(cx + pw / 2.0 - 24.0, py, 8.5), P.yel);
+    (pt(cx, py), pw)
 }
 
 const fn row_style() -> RowStyle {
@@ -304,15 +303,15 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>) {
     let bcx = t.x + BADGE_R + 4.0;
     let sx = bcx + 14.0;
     let time_x = t.x + 2.0 * BADGE_R + 34.0;
-    let spec = TableSpec {
+    let spec = Spec {
+        st: &st,
         inner_w: t.right() - 28.0 - time_x,
         avail: t.h - 34.0,
         gap: GAP,
         min_row: 2.0 * BADGE_R - 2.0,
         pad: 12.0,
-        k_max: super::layout::K_MAX,
     };
-    let fit = fit_week(c.f, &v.days, &st, spec);
+    let fit = fit_week(c.f, &v.days, &spec);
     let mut row_y = t.y;
     for (i, d) in v.days.iter().enumerate() {
         let (rh, y) = (fit.heights[i], row_y);

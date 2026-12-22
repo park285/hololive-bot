@@ -18,7 +18,6 @@ fn content() -> ContentRequest {
         kind: ContentKind::Videos,
         max_results: 10,
         max_pages: 1,
-        max_success_response_bytes: None,
     }
 }
 

@@ -33,15 +33,12 @@ async fn startup_ping_waits_for_a_slow_first_connection_past_the_acquire_timeout
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ordinary_acquires_leave_reserved_capacity_for_control() {
-    let mut options = fixture::options();
-    options.pool.max_conns = 2;
-    options.acquire = Some(AcquirePolicy {
-        reserved_conns: 1,
-        timeout: Duration::from_millis(300),
-    });
+    let mut options = reserved_lane_options(Duration::from_millis(300));
+    options.pool.min_conns = 2;
     let pool = Pool::open(&fixture::server().config(), &options)
         .await
         .expect("open pool");
+    settles(&pool, 2.0, 2.0).await;
     let ordinary = pool.acquire().await.expect("ordinary");
     let started = Instant::now();
     assert!(matches!(pool.acquire().await, Err(Error::AcquireTimeout)));

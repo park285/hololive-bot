@@ -194,10 +194,6 @@ impl Lease {
         self.retirement_pins = self.retirement_pins.saturating_sub(1);
     }
 
-    pub fn discard(self) {
-        self.control.tainted.store(true, Ordering::Release);
-    }
-
     pub async fn ping(&self) -> Result<(), Error> {
         let client = self.client();
         self.control

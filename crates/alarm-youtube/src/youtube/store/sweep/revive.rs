@@ -90,7 +90,6 @@ impl ReviveScan<'_> {
                         .map(|member| row_snapshot(&member.delivery))
                 })
                 .collect::<Result<_, _>>()?,
-            ledger_present: false,
             outbox_never_sent: rows.iter().all(|row| row.outbox_sent_at.is_none()),
             source_observed_at: lead.outbox_created_at,
             active_lock: rows
@@ -282,7 +281,7 @@ impl Store {
                 StoreError::Invalid(format!("revive failed logical groups: {detail}")),
             )
         };
-        let policy = RevivePolicy::new(true, freshness, self.config.logical_group_limit)
+        let policy = RevivePolicy::new(freshness, self.config.logical_group_limit)
             .map_err(|error| conflict(&error.to_string()))?;
         if limit == 0 {
             return Err(conflict("limit must be positive"));

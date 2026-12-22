@@ -1,8 +1,8 @@
-use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_collector_core::collecterr::RetryHintKind;
 use tokio::time::{Instant, timeout};
 
 use super::{Debt, Rpc};
@@ -42,14 +42,13 @@ fn community() -> CommunityRequest {
         channel_id: "UC_TEST".to_owned(),
         max_results: 10,
         max_pages: 1,
-        max_success_response_bytes: None,
     }
 }
 
 #[tokio::test]
-async fn community_posts_decode_and_take_their_published_text() {
+async fn community_posts_keep_their_published_label_without_an_instant() {
     let stub = serve(|_, _| {
-        Answer::Json(200, r#"{"protocol_version":1,"posts":[{"postId":"post-1","authorId":"UC_TEST","publishedText":"2026-04-10T10:11:12+09:00","likeCount":1200}],"page_count":1,"exhausted":true,"continuity":"CONTIGUOUS","termination_reason":"exhausted"}"#.to_owned())
+        Answer::Json(200, r#"{"protocol_version":1,"posts":[{"postId":"post-1","authorId":"UC_TEST","publishedText":"1 hour ago","likeCount":1200}],"page_count":1,"exhausted":true,"continuity":"CONTIGUOUS","termination_reason":"exhausted"}"#.to_owned())
     });
     let result = rpc(&stub, None)
         .fetch_community(&community())
@@ -57,10 +56,8 @@ async fn community_posts_decode_and_take_their_published_text() {
         .expect("community");
     let post = result.posts[0].as_ref().expect("post");
     assert_eq!(post.post_id, "post-1");
-    assert_eq!(
-        post.published_at.expect("published").to_string(),
-        "2026-04-10T01:11:12Z"
-    );
+    assert_eq!(post.published_text, "1 hour ago");
+    assert_eq!(post.published_at, None);
     let requests = stub.requests();
     assert_eq!(
         (requests[0].method.as_str(), requests[0].path.as_str()),
@@ -82,7 +79,7 @@ async fn helper_failures_keep_their_tuple_and_retry() {
         .await
         .expect_err("cooldown");
     assert_eq!(error.code().as_str(), "cooldown");
-    assert_eq!(error.retry().delay(), Some(SECOND * 30));
+    assert_eq!(error.retry().kind(), RetryHintKind::After(SECOND * 30));
 }
 
 #[tokio::test]
@@ -118,7 +115,6 @@ async fn oversized_success_is_a_resource_limit() {
     });
     let request = VideoLiveCheckRequest {
         video_id: "v".to_owned(),
-        max_success_response_bytes: NonZeroU64::new(1 << 20),
     };
     let error = rpc(&stub, None)
         .fetch_video_live_check(&request)
@@ -145,7 +141,6 @@ async fn live_checks_send_the_bounded_budget_and_keep_absent_facts() {
     let client = rpc(&stub, None);
     let channel = ChannelLiveCheckRequest {
         channel_id: "UC_TEST".to_owned(),
-        max_success_response_bytes: NonZeroU64::new(1 << 20),
     };
     let checked = client
         .fetch_channel_live_check(&channel)
@@ -154,7 +149,6 @@ async fn live_checks_send_the_bounded_budget_and_keep_absent_facts() {
     assert_eq!(checked.selected_video_id, "upcoming-a");
     let video = VideoLiveCheckRequest {
         video_id: "ended-a".to_owned(),
-        max_success_response_bytes: None,
     };
     let video = client.fetch_video_live_check(&video).await.expect("video");
     assert_eq!((video.is_live, video.is_live_now), (None, Some(false)));

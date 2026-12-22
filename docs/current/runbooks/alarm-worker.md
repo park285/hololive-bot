@@ -190,7 +190,9 @@ event payload는 `alarm_dispatch_events`에 한 번 저장되고 방별 상태�
 
 - 오래된 `leased` 행은 외부 발송 전이므로 다시 claim될 수 있습니다. 오래된 `sending` 행은 결과가 모호하므로 격리되며,
   격리 행은 [closeout 절차](alarm-dispatch-quarantine-closeout.md)로 검토하기 전에는 재처리하지 않습니다.
-- 수동 requeue는 중복 위험 확인을 명시해야 하고 감사 행을 남깁니다.
+- 재처리는 [admin dispatch operations](admin-dispatch-operations.md)의 requeue를 사용합니다. 아래 수동 requeue는 admin API를 쓸 수 없을 때만 씁니다.
+  지정한 delivery의 send unit 전체를 `retry`로 등록하고, 멤버 중 하나라도 `dlq`·`quarantined`가 아니거나 `sent_at`·`cancelled_at`이 있으면
+  아무것도 바꾸지 않고 실패합니다. 중복 위험 확인을 명시해야 하고 멤버마다 감사 행을 남깁니다.
 
 ```bash
 DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-requeue.sh \
@@ -198,7 +200,8 @@ DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-requeue.sh \
 ```
 
 - retention은 `ALARM_DISPATCH_RETENTION_ENABLED=true`일 때 maintenance runner가 chunk·조회 시한·advisory lock으로
-  수행합니다. 비상 수동 정리는 status 하나씩, 반환 행 수가 limit과 같을 때만 반복합니다.
+  수행합니다. 비상 수동 정리도 worker의 삭제 쿼리를 그대로 실행하므로 handoff 확인이 남은 `sent` 행은 건너뜁니다.
+  status 하나씩 실행하고, 첫 번째 `DELETE n`의 n이 limit과 같을 때만 반복합니다.
 
 ```bash
 DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-retention.sh sent 90 1000

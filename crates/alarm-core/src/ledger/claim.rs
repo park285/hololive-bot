@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use hololive_db::postgres::{Querier, Row, Statement, Template};
 use serde::Deserialize;
@@ -40,16 +40,9 @@ pub struct Claimed {
     pub claim: Claim,
     pub event_id: i64,
     pub room_id: String,
-    pub dedupe_key: String,
     pub claim_keys: Vec<String>,
-    pub group_key: String,
     pub unit: super::Unit,
     pub unpinned: bool,
-    pub next_attempt_at: SystemTime,
-    pub lock_expires_at: Option<SystemTime>,
-    pub last_error: String,
-    pub last_error_code: String,
-    pub created_at: SystemTime,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,22 +64,7 @@ pub struct Ready {
     pub oldest: Duration,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredEvent {
-    pub id: i64,
-    pub event_key: String,
-    pub payload_hash: String,
-    pub channel_id: String,
-    pub stream_id: String,
-    pub category: String,
-    pub schema_version: i16,
-    pub payload: Value,
-    pub created_at: SystemTime,
-    pub updated_at: SystemTime,
-}
-
 fn claimed(row: &Row) -> Result<(Claimed, Value), Error> {
-    let group_key: Option<String> = column(row, 6)?;
     if status(row, 10)? != Status::Leased {
         return Err(Error::Inconsistent(
             "claimed delivery is not leased".to_owned(),
@@ -100,48 +78,26 @@ fn claimed(row: &Row) -> Result<(Claimed, Value), Error> {
             },
             event_id: column(row, 1)?,
             room_id: column(row, 2)?,
-            dedupe_key: column(row, 3)?,
             claim_keys: column(row, 4)?,
-            group_key: group_key.unwrap_or_default(),
             unit: super::Unit {
                 id: column(row, 7)?,
                 client_request_id: column(row, 8)?,
             },
             unpinned: column(row, 9)?,
-            next_attempt_at: column(row, 12)?,
-            lock_expires_at: column(row, 15)?,
-            last_error_code: column(row, 21)?,
-            last_error: column(row, 22)?,
-            created_at: column(row, 23)?,
         },
         column(row, 5)?,
     ))
 }
 
-fn stored_event(row: &Row) -> Result<StoredEvent, Error> {
-    Ok(StoredEvent {
-        id: column(row, 0)?,
-        event_key: column(row, 1)?,
-        payload_hash: column(row, 2)?,
-        channel_id: column(row, 4)?,
-        stream_id: column(row, 5)?,
-        category: column(row, 6)?,
-        schema_version: column(row, 7)?,
-        payload: column(row, 8)?,
-        created_at: column(row, 9)?,
-        updated_at: column(row, 10)?,
-    })
-}
-
 fn decode(
     delivery: &Claimed,
     context: &Value,
-    events: &HashMap<i64, StoredEvent>,
+    events: &HashMap<i64, Value>,
 ) -> Result<(Event, DeliveryContext), StoredError> {
-    let stored = events
+    let payload = events
         .get(&delivery.event_id)
         .ok_or_else(|| StoredError::new(PAYLOAD_ERROR, "missing event payload"))?;
-    let event = Event::deserialize(&stored.payload)
+    let event = Event::deserialize(payload)
         .map_err(|error| StoredError::new(PAYLOAD_ERROR, &format!("invalid payload: {error}")))?;
     let context = DeliveryContext::deserialize(context).map_err(|error| {
         StoredError::new(PAYLOAD_ERROR, &format!("invalid delivery context: {error}"))
@@ -211,7 +167,7 @@ impl Worker {
 
 fn partition_claimed(
     claimed: Vec<(Claimed, Value)>,
-    events: &HashMap<i64, StoredEvent>,
+    events: &HashMap<i64, Value>,
 ) -> (Drained, Vec<Terminal>) {
     type UnitItems = Vec<(Claimed, Value)>;
     let mut by_unit: HashMap<i64, UnitItems> = HashMap::new();
@@ -234,7 +190,7 @@ fn partition_claimed(
 
 fn partition_unit(
     items: Vec<(Claimed, Value)>,
-    events: &HashMap<i64, StoredEvent>,
+    events: &HashMap<i64, Value>,
     drained: &mut Drained,
     terminals: &mut Vec<Terminal>,
 ) {
@@ -277,13 +233,13 @@ fn reject_unit(
 }
 
 impl Store {
-    pub async fn load_events(&self, ids: &[i64]) -> Result<HashMap<i64, StoredEvent>, Error> {
+    async fn load_events(&self, ids: &[i64]) -> Result<HashMap<i64, Value>, Error> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
         let rows = self.lease().await?.query(&LOAD_EVENTS, &[&ids]).await?;
         rows.iter()
-            .map(|row| stored_event(row).map(|event| (event.id, event)))
+            .map(|row| Ok((column(row, 0)?, column(row, 1)?)))
             .collect()
     }
 

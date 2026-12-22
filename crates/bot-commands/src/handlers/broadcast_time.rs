@@ -30,17 +30,17 @@ impl<H: BroadcastHistoryStore, L: MemberLookup> BroadcastTimeHandler<H, L> {
             ctx.send_message(&usage).await?;
             return Ok(());
         }
-        let Some((name, channel_ids, show_members)) =
-            self.resolve_target(ctx, &params.member).await?
+        let LookupOutcome::Resolved(target) =
+            lookup::resolve_target(&ctx.lookup(&self.lookup), &params.member, "방송시간").await?
         else {
             return Ok(());
         };
         let days = normalize_history_days(params.days);
         let query = BroadcastHistoryQuery {
-            channel_ids,
+            channel_ids: target.channel_ids,
             broadcast_type: None,
             topic_id: String::new(),
-            since: Some(ctx.now - Duration::days(days)),
+            since: ctx.now - Duration::days(days),
             limit: MAX_HISTORY_QUERY_LIMIT,
         };
         let result = match self.store.list_ended_broadcasts(&query).await {
@@ -53,8 +53,8 @@ impl<H: BroadcastHistoryStore, L: MemberLookup> BroadcastTimeHandler<H, L> {
         };
         let partial = result.truncated || result.entries.len() >= MAX_HISTORY_QUERY_LIMIT;
         let summary = BroadcastTimeSummary {
-            member_name: name,
-            show_members,
+            member_name: target.name,
+            show_members: target.group,
             days,
             entries: to_formatter_entries(&result.entries),
             partial,
@@ -62,25 +62,5 @@ impl<H: BroadcastHistoryStore, L: MemberLookup> BroadcastTimeHandler<H, L> {
         let message = ctx.reply().broadcast_time(&summary);
         ctx.send_message(&message).await?;
         Ok(())
-    }
-
-    async fn resolve_target<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        member_query: &str,
-    ) -> Result<Option<(String, Vec<String>, bool)>, HandlerError> {
-        if let Some(group) = self.lookup.find_group(member_query).await?
-            && !group.members.is_empty()
-        {
-            let channel_ids = group.channel_ids().into_iter().map(str::to_owned).collect();
-            return Ok(Some((group.name, channel_ids, true)));
-        }
-        let lookup_ctx = ctx.lookup(&self.lookup);
-        match lookup::find_active_member_with_candidates(&lookup_ctx, member_query, "방송시간")
-            .await?
-        {
-            LookupOutcome::Resolved(channel) => Ok(Some((channel.name, vec![channel.id], false))),
-            LookupOutcome::Handled => Ok(None),
-        }
     }
 }

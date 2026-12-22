@@ -2,14 +2,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use envutil::Env;
+use hololive_collector_lease::{MAX_ACQUISITION_BATCH, MAX_QUEUE_CAPACITY};
 use hololive_process::duration;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::settings::{Strict, required_positive_int, required_seconds};
 use workercontract::MAX_FIXED_DURATION_MS;
 
-const MAX_ACQUISITION_BATCH: usize = 100;
 const MAX_WORKER_COUNT: usize = 64;
-const MAX_QUEUE_CAPACITY: usize = 10_000;
 const MAX_PAGES: usize = 100;
 const MAX_SUCCESS_RESPONSE_BYTES: usize = 1 << 20;
 const MAX_TARGET_ROSTER_ROWS: usize = 100_000;

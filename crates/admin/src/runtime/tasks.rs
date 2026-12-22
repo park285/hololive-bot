@@ -25,7 +25,7 @@ impl PhotosUpdated for AdminPhotosUpdated {
         self.directory.invalidate().await;
         self.roster_notify.notify_one();
         if let Some(callback) = &self.on_card_data_changed {
-            callback(CardDataChange::profile_channels(channel_ids.to_vec()));
+            callback(CardDataChange::ProfileChannels(channel_ids.to_vec()));
         }
     }
 }
@@ -89,14 +89,13 @@ pub type AdminPhotoSync = photosync::Service<Arc<hololive_holodex::Provider>, Ad
 pub fn build_photo_sync(
     config: &AdminPlaneConfig,
     deps: &Dependencies,
-    directory: Arc<Directory>,
     roster_notify: Arc<Notify>,
 ) -> Option<AdminPhotoSync> {
     if !config.ingestion.photo_sync_enabled {
         return None;
     }
     let updated = AdminPhotosUpdated {
-        directory,
+        directory: Arc::clone(&deps.directory),
         roster_notify,
         on_card_data_changed: deps.on_card_data_changed.clone(),
     };

@@ -11,10 +11,10 @@ use super::{
     HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, benzene_ring, chalk_kokoro,
     chalk_stroke, draw_off_inline, draw_slot_list, fit_name,
 };
-use crate::layout::{K_MAX, RowStyle};
+use crate::layout::{RowStyle, Spec};
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{Tape, pose, washi};
-use crate::smartrows::{Spec, fit_rows};
+use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const BOARD_0: Rgba = hex(0x1E3931);
@@ -356,7 +356,7 @@ fn rows(c: &mut Canvas<'_>, grid: Rect, v: &View<'_>) {
         min_row: 76.0,
         pad: 12.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, K_MAX);
+    let fit = fit_rows(c.f, &v.days, &spec);
     let ctx = RowCtx {
         k: fit.k,
         time_x,

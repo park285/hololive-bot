@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
-use std::num::NonZeroU64;
 use std::sync::Mutex;
 
 use hololive_collector_core::collecterr::CollectError;
@@ -20,8 +19,8 @@ use crate::youtubejscollector::{
 };
 use crate::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelRequest, ChannelResult,
-    CommunityRequest, CommunityResult, Endpoint, VideoLiveCheckRequest, VideoLiveCheckResult,
-    decode_success,
+    CommunityRequest, CommunityResult, DEFAULT_RESPONSE_BODY_LIMIT, Endpoint,
+    VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
 };
 
 pub const SLOT: &str = "2026-08-14T01:00:00Z";
@@ -91,7 +90,6 @@ pub fn input_with(
         targets: TargetSnapshot::exact(1, subject, contract.requested_kinds(), &enabled)
             .expect("targets"),
         max_pages: 1,
-        max_success_response_bytes: 1 << 20,
     })
     .expect("run input")
 }
@@ -113,9 +111,8 @@ const REQUEST_FIELDS: [&str; 7] = [
 ];
 
 pub fn wire<E: Endpoint>(request: &E) -> Value {
-    let limit = request.requested_limit().map_or(0, NonZeroU64::get);
-    let Value::Object(encoded) = serde_json::from_slice(&request.encode(limit)).expect("wire")
-    else {
+    let body = request.encode(DEFAULT_RESPONSE_BODY_LIMIT);
+    let Value::Object(encoded) = serde_json::from_slice(&body).expect("wire") else {
         panic!("wire request is not an object");
     };
     let mut fields: Map<String, Value> = encoded

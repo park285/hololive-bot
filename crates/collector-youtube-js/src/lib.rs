@@ -8,7 +8,6 @@ mod protocol;
 mod rpc;
 mod transport;
 pub mod youtubejscollector;
-pub mod yttimestamp;
 
 pub use config::Config;
 pub use control::{HealthResponse, HelperSocket, Limits, ProofStatus};
@@ -21,8 +20,8 @@ pub use protocol::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelPhotoVariant, ChannelProfileItem,
     ChannelRequest, ChannelResult, CommunityPost, CommunityRequest, CommunityResult,
     CommunityThumbnail, ContentItem, ContentKind, ContentRequest, ContentResult, Endpoint,
-    LiveSessionItem, Pagination, PaginationError, Prepared, Success, TerminationReason,
-    UnavailableLiveSession, VideoLiveCheckRequest, VideoLiveCheckResult,
+    LiveSessionItem, Pagination, Prepared, Success, TerminationReason, UnavailableLiveSession,
+    VideoLiveCheckRequest, VideoLiveCheckResult,
 };
 pub use rpc::Rpc;
 

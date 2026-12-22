@@ -568,7 +568,7 @@ export function createGradeServer() {
         return reply(200, result);
       } catch (error) {
         const allowed = ['transport', 'response_limit', 'http', 'grpc', 'protocol', 'session', 'authentication', 'master',
-          'timestamp', 'chapter_contract', 'chapter_ambiguous', 'chapter_unavailable', 'catalog_limit', 'grade_result', 'grade_range', 'grade_cutoffs'];
+          'timestamp', 'chapter_contract', 'chapter_unavailable', 'catalog_limit', 'grade_result', 'grade_range', 'grade_cutoffs'];
         const kind = error instanceof Error && allowed.includes(error.message) ? error.message : 'protocol';
         const status = kind === 'http' && error instanceof UpstreamError && error.httpStatus ? `http_${error.httpStatus}` : kind;
         return reply(502, { version: 1, status: `upstream_${status}` });

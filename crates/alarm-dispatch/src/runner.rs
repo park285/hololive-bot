@@ -106,10 +106,6 @@ pub struct Runner<L, K> {
     metrics: Metrics,
 }
 
-pub async fn run<L: RoomLister, K: Kv>(runner: &Runner<L, K>, shutdown: &CancellationToken) {
-    runner.run(shutdown).await;
-}
-
 impl<L: RoomLister, K: Kv> Runner<L, K> {
     pub fn new(parts: Parts<L, K>) -> Self {
         let state = parts
@@ -468,7 +464,8 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
         request: &SendRequest,
         cause: &Cause,
     ) -> Result<(), Error> {
-        if cause.outcome() == Outcome::OutcomeUnknown {
+        let official = kakaobot::is_room(&request.room_id);
+        if cause.outcome() == Outcome::OutcomeUnknown || (official && cause.ambiguous_retryable()) {
             return self.post_send_quarantine(group, &cause.stored()).await;
         }
         if cause.reissuable() {

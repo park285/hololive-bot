@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::alarm::CelebrationKind;
-use hololive_store::member::Member;
+use hololive_store::member::{CalendarEntry, Member};
 use hololive_store::template::Format;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -187,9 +187,9 @@ struct AlarmArgs {
 #[derive(Deserialize)]
 struct CalendarEntryArgs {
     member: MemberArgs,
-    day: u8,
+    day: i32,
     kind: String,
-    ordinal: i64,
+    ordinal: i32,
 }
 
 #[derive(Deserialize)]
@@ -252,28 +252,19 @@ async fn lists(reply: Reply<'_>, case: &Case) -> Option<Value> {
     }))
 }
 
-type CalendarRow = (Member, CelebrationKind, u8, i64);
-
 async fn calendar(reply: Reply<'_>, calendar: CalendarArgs) -> String {
-    let rows: Vec<CalendarRow> = calendar
+    let entries: Vec<CalendarEntry> = calendar
         .entries
         .into_iter()
-        .map(|entry| {
-            let kind = if entry.kind == "birthday" {
+        .map(|entry| CalendarEntry {
+            kind: if entry.kind == "birthday" {
                 CelebrationKind::Birthday
             } else {
                 CelebrationKind::Anniversary
-            };
-            (entry.member.member(), kind, entry.day, entry.ordinal)
-        })
-        .collect();
-    let entries: Vec<CalendarEntry<'_>> = rows
-        .iter()
-        .map(|(member, kind, day, ordinal)| CalendarEntry {
-            member,
-            day: *day,
-            kind: *kind,
-            ordinal: *ordinal,
+            },
+            member: entry.member.member(),
+            day: entry.day,
+            ordinal: entry.ordinal,
         })
         .collect();
     reply

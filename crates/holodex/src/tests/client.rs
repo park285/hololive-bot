@@ -94,7 +94,6 @@ async fn server_errors_retry_until_the_circuit_opens_and_then_reject_locally() {
         "{first:?}"
     );
     assert!(matches!(second, Error::CircuitOpen), "{second:?}");
-    assert!(client.is_circuit_open());
     assert_eq!(server.seen().len(), 3);
 }
 

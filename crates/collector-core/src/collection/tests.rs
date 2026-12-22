@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hololive_model::contracts::sourceobservation::{
-    CollectionErrorCode, FailureClass, FailureDiagnostic, ObservationKind as Kind, Provider,
+    CollectionErrorCode, DurableTuple, FailureClass, FailureDiagnostic, ObservationKind as Kind,
+    Provider,
 };
 use hololive_shared::rfc3339::Timestamp;
 
@@ -99,24 +100,11 @@ fn defer_inputs_enforce_retry_schedule_and_failure_class_rules() {
     let bounds =
         RetryBounds::new(Duration::from_secs(1), Duration::from_secs(300)).expect("bounds");
 
-    let transient = FailureDiagnostic::new(
-        CollectionErrorCode::CollectionFailed,
-        FailureClass::Transient,
-        "retry",
-    )
-    .expect("diagnostic");
-    let cooldown = FailureDiagnostic::new(
-        CollectionErrorCode::Cooldown,
-        FailureClass::Cooldown,
-        "retry",
-    )
-    .expect("diagnostic");
-    let collision = FailureDiagnostic::new(
-        CollectionErrorCode::ObservationCollision,
-        FailureClass::DataContract,
-        "collision",
-    )
-    .expect("diagnostic");
+    let cooldown_tuple = DurableTuple::new(CollectionErrorCode::Cooldown, FailureClass::Cooldown)
+        .expect("durable tuple");
+    let transient = FailureDiagnostic::storable(DurableTuple::COLLECTION_TRANSIENT, "retry");
+    let cooldown = FailureDiagnostic::storable(cooldown_tuple, "retry");
+    let collision = FailureDiagnostic::storable(DurableTuple::OBSERVATION_COLLISION, "collision");
 
     for (diagnostic, schedule, allowed) in [
         (transient.clone(), exact, true),
@@ -139,21 +127,9 @@ fn sorted_unique(kinds: &[Kind]) -> bool {
 
 fn check_kind_lists(kind: JobKind) {
     let job = kind.contract();
-    let lists = [
-        job.emissions(),
-        job.cadence_kinds(),
-        job.roster_kinds(),
-        job.requested_kinds(),
-    ];
+    let lists = [job.emissions(), job.roster_kinds(), job.requested_kinds()];
     assert!(lists.into_iter().all(sorted_unique), "{kind}");
-    let cadence = job.cadence_kinds();
-    assert!(
-        job.emissions()
-            .iter()
-            .all(|emitted| cadence.contains(emitted)),
-        "{kind}"
-    );
-    let mut union: Vec<Kind> = [cadence, job.roster_kinds()].concat();
+    let mut union: Vec<Kind> = [job.emissions(), job.roster_kinds()].concat();
     union.sort_unstable_by_key(|kind| kind.as_str());
     union.dedup();
     assert_eq!(union, job.requested_kinds(), "{kind}");

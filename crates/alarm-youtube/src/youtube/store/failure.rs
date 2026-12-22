@@ -20,10 +20,7 @@ pub(super) const fn row_snapshot(row: &Delivery) -> RowSnapshot {
         id: row.id,
         status: row.status,
         attempt_count: row.attempt_count,
-        next_attempt_at: row.next_attempt_at,
-        locked_at: row.locked_at,
         row_version: row.row_version,
-        created_at: row.created_at,
     }
 }
 

@@ -30,8 +30,11 @@ const RELEASE_DEAD: Statement =
     Statement::asset(include_str!("../queries/send_request_release_dead.sql"));
 
 pub const MAX_GENERATION: i32 = 2;
+const _: () = assert!(
+    MAX_GENERATION.cast_unsigned() == iris_client::REPLY_REISSUE_MAX_GENERATIONS,
+    "the database caps the request generation"
+);
 const ADVANCE_REASON: &str = "provider_transport";
-const CLIENT_REQUEST_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=160;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -103,19 +106,6 @@ pub fn message_hash(message: &str) -> String {
     hex(&sha256(message.as_bytes()))
 }
 
-fn valid_client_request_id(id: &str) -> bool {
-    CLIENT_REQUEST_ID_BYTES.contains(&id.len())
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
-
-fn reissued(base: &str) -> bool {
-    base.rsplit_once(":r").is_some_and(|(_, digits)| {
-        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-    })
-}
-
 impl FrozenRequest {
     pub fn client_request_id(&self) -> Result<String, StoreError> {
         if self.generation == 0 {
@@ -124,20 +114,13 @@ impl FrozenRequest {
         if !(1..=MAX_GENERATION).contains(&self.generation) {
             return Err(StoreError::GenerationExhausted);
         }
-        let base = self.base_id.trim();
-        if base.is_empty() || reissued(base) {
-            return Err(StoreError::Invalid(format!(
-                "frozen youtube request: base {base:?} cannot be reissued"
-            )));
-        }
-        let id = format!("{base}:r{}", self.generation);
-        if valid_client_request_id(&id) {
-            Ok(id)
-        } else {
-            Err(StoreError::Invalid(format!(
-                "frozen youtube request: reissued id {id:?} is not a valid clientRequestId"
-            )))
-        }
+        iris_client::reissued_client_request_id(&self.base_id, self.generation.cast_unsigned())
+            .map_err(|error| {
+                StoreError::Invalid(format!(
+                    "frozen youtube request {:?}: {error}",
+                    self.base_id
+                ))
+            })
     }
 
     fn decode(row: &Row) -> Result<Self, StoreError> {

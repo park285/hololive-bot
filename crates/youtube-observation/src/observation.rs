@@ -23,12 +23,8 @@ pub struct Observation {
     pub id: i64,
     pub envelope: Envelope,
     pub received_at: SystemTime,
-    pub attempt_count: i16,
-    pub lease_owner: String,
     pub lease_token: String,
-    pub lease_expires_at: SystemTime,
     pub effective_at: SystemTime,
-    pub source_event_fallback: bool,
 }
 
 impl Observation {
@@ -72,8 +68,6 @@ pub struct Locked {
     pub id: i64,
     pub lease_token: String,
     pub replay_epoch_rejected: bool,
-    pub effective_at: SystemTime,
-    pub source_event_fallback: bool,
     pub vocabulary: Vocabulary,
 }
 
@@ -93,12 +87,6 @@ struct Clock {
     observed_at: Timestamp,
     source_event_at: Option<Timestamp>,
     received_at: Timestamp,
-}
-
-struct Loaded {
-    clock: Clock,
-    effective_at: SystemTime,
-    source_event_fallback: bool,
 }
 
 type ScheduleObservedAt = Option<Json<BTreeMap<String, Timestamp>>>;
@@ -128,27 +116,12 @@ impl Columns<'_> {
         let clock = self.clock()?;
         let provider: String = self.get(1)?;
         let kind: String = self.get(2)?;
-        let parsed_kind = vocabulary::<ObservationKind>(&kind);
-        let (effective_at, source_event_fallback) = parsed_kind.map_or_else(
-            || (clock.scheduled_for.utc(), clock.source_event_at.is_some()),
-            |kind| {
-                ObservationClock {
-                    kind,
-                    scheduled_for: clock.scheduled_for,
-                    source_event_at: clock.source_event_at,
-                    received_at: clock.received_at,
-                }
-                .effective_at(DEFAULT_MAX_SOURCE_EVENT_FUTURE_SKEW)
-            },
-        );
         let payload = self.stored_payload()?;
-        let loaded = Loaded {
-            clock,
-            effective_at: model::system_time(effective_at),
-            source_event_fallback,
-        };
-        let vocabulary = match (vocabulary::<Provider>(&provider), parsed_kind) {
-            (Some(provider), Some(kind)) => self.shaped((provider, kind), payload, &loaded)?,
+        let vocabulary = match (
+            vocabulary::<Provider>(&provider),
+            vocabulary::<ObservationKind>(&kind),
+        ) {
+            (Some(provider), Some(kind)) => self.shaped((provider, kind), payload, &clock)?,
             _ => Vocabulary::UnknownContract(format!(
                 "provider={provider} kind={kind} schema={} generation={}",
                 self.get::<i16>(5)?,
@@ -157,10 +130,8 @@ impl Columns<'_> {
         };
         Ok(Locked {
             id: self.get(0)?,
-            lease_token: self.get(25)?,
-            replay_epoch_rejected: self.get(27)?,
-            effective_at: model::system_time(effective_at),
-            source_event_fallback,
+            lease_token: self.get(23)?,
+            replay_epoch_rejected: self.get(24)?,
             vocabulary,
         })
     }
@@ -186,9 +157,8 @@ impl Columns<'_> {
         &self,
         (provider, kind): (Provider, ObservationKind),
         payload: String,
-        loaded: &Loaded,
+        clock: &Clock,
     ) -> Result<Vocabulary, Error> {
-        let clock = &loaded.clock;
         let schema_version: i16 = self.get(5)?;
         let contract_generation: i64 = self.get(6)?;
         let completeness: String = self.get(12)?;
@@ -231,7 +201,7 @@ impl Columns<'_> {
             lease: self.lease(clock.scheduled_for)?,
         };
         Ok(Vocabulary::Known(Box::new(
-            self.observation(envelope, loaded)?,
+            self.observation(envelope, clock)?,
         )))
     }
 
@@ -251,17 +221,20 @@ impl Columns<'_> {
         })
     }
 
-    fn observation(&self, envelope: Envelope, loaded: &Loaded) -> Result<Observation, Error> {
+    fn observation(&self, envelope: Envelope, clock: &Clock) -> Result<Observation, Error> {
+        let (effective_at, _) = ObservationClock {
+            kind: envelope.observation_kind,
+            scheduled_for: clock.scheduled_for,
+            source_event_at: clock.source_event_at,
+            received_at: clock.received_at,
+        }
+        .effective_at(DEFAULT_MAX_SOURCE_EVENT_FUTURE_SKEW);
         Ok(Observation {
             id: self.get(0)?,
             envelope,
-            received_at: model::system_time(loaded.clock.received_at),
-            attempt_count: self.get(23)?,
-            lease_owner: self.get(24)?,
-            lease_token: self.get(25)?,
-            lease_expires_at: self.get(26)?,
-            effective_at: loaded.effective_at,
-            source_event_fallback: loaded.source_event_fallback,
+            received_at: model::system_time(clock.received_at),
+            lease_token: self.get(23)?,
+            effective_at: model::system_time(effective_at),
         })
     }
 }

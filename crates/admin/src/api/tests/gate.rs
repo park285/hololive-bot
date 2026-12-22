@@ -58,7 +58,7 @@ fn bench(held: &[u16]) -> Bench {
     } = fixture_with(worker.responder());
     let gate = Arc::new(Gate::new(
         Arc::clone(&service),
-        Arc::new(Applier::new(Some(Arc::new(client)))),
+        Arc::new(Applier::new(Arc::new(client))),
     ));
     Bench {
         gate,

@@ -194,7 +194,7 @@ pub async fn upsert_head(querier: &impl Querier, session: &SessionState) -> Resu
         .map_err(Error::query("upsert live head"))
 }
 
-pub(super) async fn decision(
+pub async fn persist_decision(
     querier: &impl Querier,
     stored: &BTreeMap<String, SessionState>,
     decision: &mut Decision,

@@ -9,10 +9,10 @@ use hololive_bot_commands::handlers::{
     AlarmHandler, AlarmService, BroadcastHistoryHandler, BroadcastHistoryStore,
     BroadcastThumbnailHandler, BroadcastTimeHandler, CalendarHandler, CalendarImageRenderer,
     CelebrationFinder, CollabMembersReader, DispatchContext, EventGradeHandler,
-    EventGradeRegistrar, FallbackMetrics, HandlerError, HelpHandler, HelpImageProvider,
-    LiveHandler, LiveQueryReader, MemberInfoHandler, MemberLookup, ReplySink, ScheduleCardRenderer,
-    ScheduleHandler, SchedulePosterHandler, SchedulePosterReader, SendError, StreamProvider,
-    ThumbnailDownloader, UpcomingHandler, send_error,
+    EventGradeRegistrar, FallbackMetrics, HandlerError, HelpHandler, LiveHandler, LiveQueryReader,
+    MemberInfoHandler, MemberLookup, ReplySink, ScheduleCardRenderer, ScheduleHandler,
+    SchedulePosterHandler, SchedulePosterReader, SendError, StreamProvider, ThumbnailDownloader,
+    UpcomingHandler, send_error,
 };
 use hololive_bot_commands::messaging::ErrorKey;
 use hololive_shared::privacylog;
@@ -21,15 +21,14 @@ use time::OffsetDateTime;
 use super::admission::{AdmissionError, AdmissionLimiter, CommandAdmission};
 
 pub trait CommandRuntime: Send + Sync {
-    type Streams: StreamProvider;
+    type Streams: StreamProvider + Clone;
     type LiveQuery: LiveQueryReader;
-    type CollabMembers: CollabMembersReader;
+    type CollabMembers: CollabMembersReader + Clone;
     type Alarms: AlarmService;
     type EventGrades: EventGradeRegistrar;
     type Lookup: MemberLookup + Clone;
     type BroadcastHistory: BroadcastHistoryStore + Clone;
     type Thumbnails: ThumbnailDownloader;
-    type HelpImages: HelpImageProvider;
     type SchedulePosters: SchedulePosterReader;
     type ScheduleCards: ScheduleCardRenderer;
     type Celebrations: CelebrationFinder;
@@ -41,11 +40,10 @@ pub struct HandlersInit<B: CommandRuntime> {
     pub live_query: B::LiveQuery,
     pub collab_members: B::CollabMembers,
     pub alarms: B::Alarms,
-    pub event_grades: Option<B::EventGrades>,
+    pub event_grades: B::EventGrades,
     pub lookup: B::Lookup,
     pub broadcast_history: B::BroadcastHistory,
     pub thumbnails: B::Thumbnails,
-    pub help_images: B::HelpImages,
     pub schedule_posters: B::SchedulePosters,
     pub schedule_cards: B::ScheduleCards,
     pub celebrations: B::Celebrations,
@@ -75,7 +73,7 @@ type RouterSchedulePosterHandler<B> = SchedulePosterHandler<
 >;
 
 pub struct CommandHandlers<B: CommandRuntime> {
-    help: HelpHandler<B::HelpImages>,
+    help: HelpHandler,
     live: RouterLiveHandler<B>,
     upcoming: RouterUpcomingHandler<B>,
     schedule: RouterScheduleHandler<B>,
@@ -90,20 +88,20 @@ pub struct CommandHandlers<B: CommandRuntime> {
 }
 
 impl<B: CommandRuntime> CommandHandlers<B> {
-    pub fn new(init: HandlersInit<B>, collab_extra: CollabHandlers<B>) -> Self {
+    pub fn new(init: HandlersInit<B>) -> Self {
         Self {
-            help: HelpHandler::new(init.help_images, Arc::clone(&init.fallback_metrics)),
-            live: LiveHandler::new(init.live_query, init.collab_members, init.lookup.clone()),
+            help: HelpHandler::new(Arc::clone(&init.fallback_metrics)),
+            live: LiveHandler::new(
+                init.live_query,
+                init.collab_members.clone(),
+                init.lookup.clone(),
+            ),
             upcoming: UpcomingHandler::new(
-                collab_extra.upcoming_streams,
-                collab_extra.upcoming_collabs,
+                init.streams.clone(),
+                init.collab_members.clone(),
                 init.lookup.clone(),
             ),
-            schedule: ScheduleHandler::new(
-                init.streams,
-                collab_extra.schedule_collabs,
-                init.lookup.clone(),
-            ),
+            schedule: ScheduleHandler::new(init.streams, init.collab_members, init.lookup.clone()),
             schedule_poster: SchedulePosterHandler::new(
                 init.schedule_posters,
                 init.schedule_cards,
@@ -128,12 +126,6 @@ impl<B: CommandRuntime> CommandHandlers<B> {
             ),
         }
     }
-}
-
-pub struct CollabHandlers<B: CommandRuntime> {
-    pub upcoming_streams: B::Streams,
-    pub upcoming_collabs: B::CollabMembers,
-    pub schedule_collabs: B::CollabMembers,
 }
 
 #[derive(Debug, thiserror::Error)]

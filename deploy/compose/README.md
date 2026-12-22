@@ -152,7 +152,7 @@ release pair, not as extra keys or aliases in the new profile.
   production builds (`build-all.sh`). Use root/API/alarm version `11.0.0`, a clean full
   40-character source revision, and the architecture/Node/issuer manifests.
   Runtime hosts never build.
-- Preserve the full current migration manifest (epoch-3,
+- Preserve the full current migration manifest (epoch-4,
   [`CONVENTIONS.md`](../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md)), including
   stream-duration, time-finalization and membership behavior. This worker/DB
   operations cutover adds no data migration. Never run an older manifest or roll

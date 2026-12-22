@@ -5,9 +5,7 @@ SELECT video_id, status,
     consecutive_absence_slots, end_candidate_kind, end_candidate_observation_id,
     next_end_check_at, ended_at, end_reason,
     first_absence_scheduled_for, second_absence_scheduled_for,
-    last_absence_observation_id, unresolvable_since,
-    CASE WHEN video_id = ANY($2::text[]) THEN NULL ELSE ignored_absence_scheduled_for END
-        AS ignored_absence_scheduled_for
+    last_absence_observation_id, unresolvable_since
 FROM youtube_live_reconciliation_heads
 WHERE video_id = ANY($1::text[])
 ORDER BY video_id

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::future::{self, Future};
+use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,6 @@ use super::broadcast_history_store::{
     BroadcastHistoryQuery, BroadcastHistoryResult, BroadcastHistoryStoreError, EndedBroadcast,
     PgBroadcastHistoryStore,
 };
-use super::error::HelpImageError;
 use crate::collabmembers;
 use crate::livequery;
 use crate::matcher::{Group, Lookup, Matcher};
@@ -179,23 +178,6 @@ impl EventGradeRegistrar for Arc<alarmhttp::Client> {
         request: &EventGradeRequest,
     ) -> impl Future<Output = Result<EventGradeResponse, alarmhttp::Error>> + Send {
         self.event_grade(request)
-    }
-}
-
-pub trait HelpImageProvider: Send + Sync {
-    fn help_images(&self) -> impl Future<Output = Result<Vec<Bytes>, HelpImageError>> + Send;
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct StaticHelpImages;
-
-impl HelpImageProvider for StaticHelpImages {
-    fn help_images(&self) -> impl Future<Output = Result<Vec<Bytes>, HelpImageError>> + Send {
-        let images = hololive_render::help::images()
-            .into_iter()
-            .map(Bytes::from_static)
-            .collect();
-        future::ready(Ok(images))
     }
 }
 
@@ -402,25 +384,11 @@ pub trait ScheduleCardRenderer: Send + Sync {
         request: ScheduleRequest<'_>,
     ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send;
 
-    fn render_changes(
-        &self,
-        request: ScheduleRequest<'_>,
-        post_ids: &[i64],
-    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send;
-
     fn render_notice(
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
-    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
-        async move {
-            if post_ids.is_empty() {
-                self.render_schedule(request).await
-            } else {
-                self.render_changes(request, post_ids).await
-            }
-        }
-    }
+    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send;
 }
 
 impl ScheduleCardRenderer for Schedule {
@@ -429,14 +397,6 @@ impl ScheduleCardRenderer for Schedule {
         request: ScheduleRequest<'_>,
     ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
         self.render(request)
-    }
-
-    fn render_changes(
-        &self,
-        request: ScheduleRequest<'_>,
-        post_ids: &[i64],
-    ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
-        Self::render_changes(self, request, post_ids)
     }
 
     fn render_notice(

@@ -35,7 +35,6 @@ fn input() -> RunInput {
         targets: TargetSnapshot::exact(7, SUBJECT, contract.requested_kinds(), &BTreeMap::new())
             .expect("targets"),
         max_pages: 1,
-        max_success_response_bytes: 1,
     })
     .expect("input")
 }

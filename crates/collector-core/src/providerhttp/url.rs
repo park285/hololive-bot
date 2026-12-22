@@ -31,7 +31,7 @@ impl BaseUrl {
 }
 
 fn reject(name: &str, problem: &str) -> CollectError {
-    configuration(&format!("{name} base URL {problem}"))
+    configuration(format!("{name} base URL {problem}"))
 }
 
 fn parse(raw: &str, name: &str, shape: Shape) -> Result<BaseUrl, CollectError> {

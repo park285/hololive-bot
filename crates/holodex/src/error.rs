@@ -18,8 +18,6 @@ pub enum Error {
     RateLimiter(String),
     #[error("unmarshal holodex response: {0}")]
     Decode(String),
-    #[error("holodex request failed after {0} attempts")]
-    Exhausted(u32),
 }
 
 impl Error {

@@ -3,9 +3,9 @@ use std::time::Duration;
 use hololive_shared::sha256::sha256;
 
 use super::fixture::{self, ManualClock};
-use crate::durability::{
-    Invalid, Priority, WEBHOOK_NONCE_REPLAY_WINDOW, WebhookNonceStore, WriteOptions,
-};
+use crate::durability::{Invalid, Priority, WebhookNonceStore, WriteOptions};
+
+const TTL: Duration = Duration::from_mins(10);
 
 #[tokio::test]
 async fn a_nonce_is_reserved_once_per_window() {
@@ -30,18 +30,30 @@ async fn a_nonce_is_reserved_once_per_window() {
     );
     assert!(check(&nonces).await);
     let rejected = nonces
-        .is_duplicate("signed-request", Duration::from_mins(1))
+        .is_duplicate("signed-request", Duration::ZERO)
         .await
-        .expect_err("window");
+        .expect_err("ttl");
     assert_eq!(
         rejected.invalid(),
-        Some(Invalid::NonceWindow(Duration::from_mins(1)))
+        Some(Invalid::Duration("webhook nonce ttl"))
+    );
+    assert!(
+        !nonces
+            .is_duplicate("short-lived", Duration::from_mins(1))
+            .await
+            .expect("nonce check")
+    );
+    let short = sha256(b"short-lived").to_vec();
+    assert_eq!(
+        fixture.int(expiry_sql, vec![short.into()]).await,
+        clock.now() + 60_000,
+        "the store keeps the ttl it receives"
     );
 }
 
 async fn check(nonces: &WebhookNonceStore) -> bool {
     nonces
-        .is_duplicate("signed-request", WEBHOOK_NONCE_REPLAY_WINDOW)
+        .is_duplicate("signed-request", TTL)
         .await
         .expect("nonce check")
 }
@@ -76,17 +88,9 @@ async fn a_priority_nonce_write_runs_before_a_queued_normal_write() {
         priority: Priority::High,
         deadline: None,
     }));
-    let normal = tokio::spawn(async move {
-        normal
-            .is_duplicate("settlement", WEBHOOK_NONCE_REPLAY_WINDOW)
-            .await
-    });
+    let normal = tokio::spawn(async move { normal.is_duplicate("settlement", TTL).await });
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let priority = tokio::spawn(async move {
-        priority
-            .is_duplicate("settlement", WEBHOOK_NONCE_REPLAY_WINDOW)
-            .await
-    });
+    let priority = tokio::spawn(async move { priority.is_duplicate("settlement", TTL).await });
     tokio::time::sleep(Duration::from_millis(100)).await;
     release.send(()).expect("release the writer");
     holder.await.expect("holder task");
@@ -111,11 +115,7 @@ async fn a_nonce_write_that_misses_its_budget_leaves_no_nonce_behind() {
         };
         let caller = nonces.clone();
         let probe = key.clone();
-        let late = tokio::spawn(async move {
-            caller
-                .is_duplicate(&probe, WEBHOOK_NONCE_REPLAY_WINDOW)
-                .await
-        });
+        let late = tokio::spawn(async move { caller.is_duplicate(&probe, TTL).await });
         tokio::time::sleep(Duration::from_millis(300)).await;
         release.send(()).expect("release the writer");
         holder.await.expect("holder task");
@@ -123,7 +123,7 @@ async fn a_nonce_write_that_misses_its_budget_leaves_no_nonce_behind() {
         assert_eq!(first.is_err(), budgeted, "{first:?}");
 
         let again = WebhookNonceStore::new(fixture.store.clone())
-            .is_duplicate(&key, WEBHOOK_NONCE_REPLAY_WINDOW)
+            .is_duplicate(&key, TTL)
             .await
             .expect("check");
         assert_eq!(again, stored, "budgeted={budgeted}");

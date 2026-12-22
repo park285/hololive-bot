@@ -8,9 +8,8 @@ mod publication;
 mod validation;
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, configuration, drift};
 use hololive_collector_core::collection::{
     EnvelopeSpec, RunInput, envelope_with_schedule_observations,
 };
@@ -25,8 +24,7 @@ use crate::Pagination;
 
 pub use channel::{ChannelLiveRunner, ChannelMetadataRunner};
 pub use client::{
-    ChannelClient, ChannelLiveCheckClient, CommunityClient, ContentClient, CursorReader,
-    VideoLiveCheckClient,
+    ChannelClient, ChannelLiveCheckClient, CommunityClient, ContentClient, VideoLiveCheckClient,
 };
 pub use community::CommunityRunner;
 pub use content::ContentRunner;
@@ -40,31 +38,13 @@ pub fn pagination_of(page: Pagination) -> Result<(Completeness, Continuity), Col
         CollectError::new(
             CollectionErrorCode::HelperProtocolMismatch,
             FailureClass::Protocol,
-            error.as_str(),
+            error,
         )
     })
 }
 
-fn drift(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::ParserDrift,
-        FailureClass::DataContract,
-        message,
-    )
-}
-
-fn configuration(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::Configuration,
-        FailureClass::Configuration,
-        message,
-    )
-}
-
-fn page_limits(input: &RunInput) -> (u32, Option<NonZeroU64>) {
-    let pages = u32::try_from(input.max_pages()).unwrap_or(u32::MAX);
-    let bytes = u64::try_from(input.max_success_response_bytes()).unwrap_or(u64::MAX);
-    (pages, NonZeroU64::new(bytes))
+fn max_pages(input: &RunInput) -> u32 {
+    u32::try_from(input.max_pages()).unwrap_or(u32::MAX)
 }
 
 struct Quality {

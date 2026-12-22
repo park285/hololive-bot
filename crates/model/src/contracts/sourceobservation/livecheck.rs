@@ -197,14 +197,6 @@ const fn is_true(value: Option<bool>) -> bool {
 }
 
 impl ChannelLiveCheckV1 {
-    pub const fn negative_live_evidence(&self) -> bool {
-        self.channel_identity_confirmed
-            && matches!(
-                self.outcome,
-                Some(ChannelLiveCheckOutcome::UpcomingVideo | ChannelLiveCheckOutcome::ChannelPage)
-            )
-    }
-
     pub(super) fn normalize(&self, subject: &str, completeness: Completeness) -> Checked<()> {
         if self.channel_id != subject {
             return reject("channel live check channel does not match subject");

@@ -12,7 +12,6 @@ use crate::youtube::store::{GENERATIONS_EXHAUSTED_REASON, StoreError};
 pub const MAX_RETRY_AFTER: Duration = Duration::from_mins(5);
 pub const UNKNOWN_TRANSPORT: &str = "provider_outcome_unknown";
 
-pub const REASON_PRE_SEND_CLAIM: &str = "pre_send_claim";
 pub const REASON_FORMAT: &str = "format_message";
 pub const REASON_MESSAGE: &str = "message_missing";
 pub const REASON_REQUEST: &str = "invalid_send_request";
