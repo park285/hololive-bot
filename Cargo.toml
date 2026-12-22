@@ -44,11 +44,11 @@ cache = { package = "iris-shared-cache", version = "0.1.2" }
 envutil = { package = "iris-shared-envutil", version = "0.2.1" }
 workercontract = { package = "iris-shared-workercontract", version = "0.2.2" }
 iris-h3 = { package = "iris-shared-h3", version = "0.3.4" }
-iris-client = { package = "iris-client-rs", git = "https://github.com/park285/iris-client-rs.git", rev = "5a5017f687f0eab424f12ead36ddd3a16ff05270" }
+iris-client = { package = "iris-client-rs", git = "https://github.com/park285/iris-client-rs.git", rev = "4f90005e602354666a89849c82cf1f4fea38f81a" }
 healthprobe = { package = "iris-shared-healthprobe", version = "0.3.4" }
 httputil = { package = "iris-shared-httputil", version = "0.2.2" }
 jsonv = { package = "iris-shared-jsonv", version = "0.2.1" }
-kakaoformat = { package = "iris-shared-kakaoformat", version = "0.2.1" }
+kakaoformat = { package = "iris-shared-kakaoformat", version = "0.2.2" }
 logging = { package = "iris-shared-logging", version = "0.2.3" }
 sqlitedb = { package = "iris-shared-sqlitedb", version = "0.3.2" }
 templates = { package = "iris-shared-templates", version = "0.1.0", features = ["minijinja"] }
