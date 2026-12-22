@@ -34,6 +34,7 @@
 - `ap-host-native-deploy.sh`의 `--prepare-profile`과 `worker-profile-pair.py`의 `prepare-native`를 삭제했습니다. `--apply`로 배포하면 릴리스마다 `worker-profile.json`과 `SHA256SUMS`를 함께 고정하므로 별도 준비가 필요 없습니다. `verify-native`와 Quadlet용 `prepare`, `capture`는 그대로입니다.
   - 호스트를 올리기 전 확인: 오사카 호스트의 `/opt/hololive-bot/collector/current`와 `/opt/hololive-bot/collector/previous`가 가리키는 릴리스에 `worker-profile.json`이 모두 있어야 합니다. 이 파일이 없는 릴리스는 전환과 복구 단계에서 거부합니다. `current`에 없다면 r1.2.92 도구의 `--prepare-profile`을 먼저 실행하세요.
 - mekPark 방송자 실험의 공개 제목 수집 스크립트 `fetch-public-titles.mjs`를 삭제했습니다. 옮겨진 모듈 경로를 참조해 실행되지 않던 스크립트입니다. `public-titles.json`은 2026-09-06에 수집한 고정 스냅샷으로 유지하므로 다시 수집하지 말고 저장된 파일로 실험을 재현하세요.
+- `iris-shared-healthprobe`를 0.3.5로 올려 컨테이너 점검 리스너가 연결 수락에 실패해도 끝나지 않고 1초 뒤 다시 받습니다. 이전에는 열린 파일 한도에 한 번만 걸려도 리스너가 끝나, 서비스가 정상이어도 이후 컨테이너 점검이 모두 실패했습니다. 표준 오류 메시지는 `container healthcheck listener stopped`에서 `container healthcheck accept failed`로 바뀝니다.
 - `iris-shared-kakaoformat`을 0.2.2로, `iris-client-rs`의 고정 커밋을 `4f90005`로 올렸습니다. 마크다운 이스케이프, 답장 종류와 상태 문자열 변환, 응답 JSON의 끝을 찾는 내부 구현만 바뀌었으며 메시지 출력과 동작은 같습니다.
 
 ## r1.2.92 - 2026-12-21

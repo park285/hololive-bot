@@ -227,6 +227,9 @@ DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-retention.sh dlq 180 50
 DATABASE_URL=... ./scripts/runtime/alarm-dispatch-outbox-retention.sh quarantined 180 500
 ```
 
+  이 스크립트도 로컬 `psql`과 `DATABASE_URL` 접속이 필요하므로 `psql`이 없는 중앙 호스트에서는 실행할 수 없습니다. 운영 DB의
+  정리는 maintenance runner에 맡기고, 이 스크립트는 로컬 `psql`로 접속할 수 있는 개발·검증용 DB에서만 씁니다.
+
 - 자동으로 `sending` 행을 재시도하지 않고, 중복 위험 확인 없이 `quarantined` 행을 재처리하지 않습니다.
 
 ## Common failure modes
