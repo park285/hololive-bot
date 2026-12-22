@@ -133,10 +133,6 @@ impl Error {
     pub const fn is_blocked(&self) -> bool {
         matches!(self, Self::Blocked(_))
     }
-
-    pub const fn is_rejected(&self) -> bool {
-        matches!(self, Self::Rejected(_))
-    }
 }
 
 fn known(value: Option<&str>, candidates: &[&'static str]) -> Option<&'static str> {

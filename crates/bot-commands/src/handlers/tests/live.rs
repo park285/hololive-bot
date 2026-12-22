@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use hololive_db::postgres::Error as PgError;
 use hololive_store::member::Member;
 
-use super::{FakeReply, cmd, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, test_formatter, test_now};
 use crate::collabmembers;
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{CollabMembersReader, DispatchContext, LiveHandler, LiveQueryReader};
@@ -154,8 +154,12 @@ async fn live_sends_text_with_collabs_for_all_group_and_member() {
     assert!(reply.messages()[0].contains("마린"));
     let seen = &live.state.lock().expect("seen").seen;
     assert_eq!(seen[0].scope, Scope::All);
-    assert!(matches!(seen[1].scope, Scope::Member { .. }));
-    assert!(matches!(seen[2].scope, Scope::Member { .. }));
+    let scope = |member_name: &str| Scope::Member {
+        channel_ids: vec!["UC1".to_owned()],
+        member_name: member_name.to_owned(),
+    };
+    assert_eq!(seen[1].scope, scope(""));
+    assert_eq!(seen[2].scope, scope("페코라"));
 }
 
 fn live_item(index: usize) -> Item {
@@ -219,7 +223,7 @@ async fn live_lists_the_first_streams_up_to_the_sink_capacity() {
 }
 
 #[tokio::test]
-async fn live_reports_query_and_collab_failures_and_partial_unavailable() {
+async fn live_reports_query_failure_and_partial_unavailable() {
     let (_db, formatter) = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-live-2");
@@ -229,7 +233,6 @@ async fn live_reports_query_and_collab_failures_and_partial_unavailable() {
         formatter: &formatter,
         now: test_now(),
     };
-    let lookup = FakeLookup::new(vec![member(1, "UC1", "Pekora", "페코라")]);
     LiveHandler::new(
         FakeLiveReader::failing(),
         FakeCollabs::default(),
@@ -238,17 +241,6 @@ async fn live_reports_query_and_collab_failures_and_partial_unavailable() {
     .execute(&ctx, "")
     .await
     .expect("query err");
-    LiveHandler::new(
-        FakeLiveReader::ok(live_snapshot(Status::Partial, vec![])),
-        FakeCollabs {
-            fail: true,
-            ..FakeCollabs::default()
-        },
-        lookup,
-    )
-    .execute(&ctx, "페코라")
-    .await
-    .expect("collab err");
     LiveHandler::new(
         FakeLiveReader::ok(live_snapshot(Status::Partial, vec![])),
         FakeCollabs::default(),
@@ -262,11 +254,45 @@ async fn live_reports_query_and_collab_failures_and_partial_unavailable() {
         reply.messages()[0],
         formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)
     );
+    assert_eq!(reply.messages()[1], "현재 방송 상태를 확인할 수 없습니다.");
+}
+
+#[tokio::test]
+async fn live_collab_failure_logs_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-live-collab");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+    LiveHandler::new(
+        FakeLiveReader::ok(live_snapshot(Status::Complete, vec![])),
+        FakeCollabs {
+            fail: true,
+            ..FakeCollabs::default()
+        },
+        FakeLookup::new(vec![]),
+    )
+    .execute(&ctx, "")
+    .await
+    .expect("collab err");
+
     assert_eq!(
-        reply.messages()[1],
-        formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)
+        reply.messages(),
+        [formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)]
     );
-    assert_eq!(reply.messages()[2], "현재 방송 상태를 확인할 수 없습니다.");
+    assert_eq!(
+        log.events(),
+        [error_event(
+            "live collab lookup failed",
+            "query official collab members: postgres: pool is closed",
+        )]
+    );
 }
 
 #[tokio::test]

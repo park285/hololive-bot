@@ -3,13 +3,14 @@ use std::time::Duration;
 
 use envutil::Env;
 use hololive_api_shared::acl::Acl;
+use hololive_api_shared::officialidentity::Directory;
 use hololive_db::database::{self, RuntimePool};
 use hololive_db::postgres::Pool;
 use hololive_holodex::{Coordination, official};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::settings::{HolodexSettings, OfficialScheduleSettings, PostgresSettings};
 use hololive_store::member::Roster;
-use hololive_valkey::{SharedDeadline, SlidingWindow, Valkey};
+use hololive_valkey::{SlidingWindow, Valkey};
 use tokio::time::Instant;
 
 use crate::config::RuntimeConfig;
@@ -36,6 +37,7 @@ pub struct Infrastructure {
     pub youtube_pool: Pool,
     pub valkey: Arc<Valkey>,
     pub acl: Arc<Acl>,
+    pub directory: Arc<Directory>,
     pub holodex: Arc<hololive_holodex::Provider>,
 }
 
@@ -43,12 +45,13 @@ impl Infrastructure {
     pub async fn open(config: &RuntimeConfig, env: &Env) -> Result<Self, Failure> {
         let (bot_pool, admin_pool, youtube_pool) = open_pools(config, env).await?;
         match connect_shared(config, &bot_pool).await {
-            Ok((valkey, acl, holodex)) => Ok(Self {
+            Ok((valkey, acl, directory, holodex)) => Ok(Self {
                 bot_pool,
                 admin_pool,
                 youtube_pool,
                 valkey,
                 acl,
+                directory,
                 holodex,
             }),
             Err(error) => {
@@ -88,7 +91,15 @@ pub fn youtube_postgres_settings(config: &RuntimeConfig) -> Result<PostgresSetti
 async fn connect_shared(
     config: &RuntimeConfig,
     bot_pool: &Pool,
-) -> Result<(Arc<Valkey>, Arc<Acl>, Arc<hololive_holodex::Provider>), Failure> {
+) -> Result<
+    (
+        Arc<Valkey>,
+        Arc<Acl>,
+        Arc<Directory>,
+        Arc<hololive_holodex::Provider>,
+    ),
+    Failure,
+> {
     let cache_cfg = hololive_valkey::Config::try_from(&config.bot.valkey)
         .context("build valkey cache config")?;
     let valkey = Arc::new(
@@ -101,8 +112,9 @@ async fn connect_shared(
             .await
             .context("load ACL service")?,
     );
+    let directory = Arc::new(Directory::new(bot_pool.clone()));
     let holodex = build_holodex_provider(config, bot_pool, &valkey).await?;
-    Ok((valkey, acl, holodex))
+    Ok((valkey, acl, directory, holodex))
 }
 
 async fn build_holodex_provider(
@@ -112,7 +124,7 @@ async fn build_holodex_provider(
 ) -> Result<Arc<hololive_holodex::Provider>, Failure> {
     let settings = &config.bot.holodex;
     let holodex_cfg = to_holodex_config(settings)?;
-    let coordination = build_coordination(settings, valkey)?;
+    let coordination = build_coordination(settings, valkey);
     let tls = hololive_holodex::platform_tls().context("build Holodex TLS config")?;
     let client = Arc::new(
         hololive_holodex::Client::new(holodex_cfg, &settings.api_key, tls, coordination)
@@ -136,19 +148,12 @@ async fn build_holodex_provider(
     ))
 }
 
-fn build_coordination(
-    settings: &HolodexSettings,
-    valkey: &Valkey,
-) -> Result<Option<Coordination>, Failure> {
-    if !settings.distributed_rate_limit.enabled {
-        return Ok(None);
-    }
-    let limiter = SlidingWindow::new(valkey, &settings.distributed_rate_limit.key_prefix)
-        .context("create Holodex distributed rate limiter")?;
-    Ok(Some(Coordination {
-        limiter: Arc::new(limiter),
-        state: Arc::new(SharedDeadline::new(valkey)),
-    }))
+fn build_coordination(settings: &HolodexSettings, valkey: &Valkey) -> Option<Coordination> {
+    let distributed = &settings.distributed_rate_limit;
+    distributed.enabled.then(|| Coordination {
+        limiter: Arc::new(SlidingWindow::new(valkey, &distributed.key_prefix)),
+        state: Arc::new(valkey.clone()),
+    })
 }
 
 fn to_holodex_config(settings: &HolodexSettings) -> Result<hololive_holodex::Config, Failure> {

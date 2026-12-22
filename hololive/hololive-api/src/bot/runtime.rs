@@ -21,6 +21,7 @@ use hololive_api_shared::gemini;
 use hololive_api_shared::officialidentity::Directory;
 use hololive_bot_commands::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use hololive_bot_commands::messaging::{Adapter, ErrorKey};
+use hololive_bot_commands::thumbnails::Downloader;
 use hololive_bot_durability::durability::{
     OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
     WebhookNonceStore, official_images_path, store_path,
@@ -47,7 +48,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use workercontract::{Counters, ProfileFileChecker, Registration};
 
-use crate::bot::broadcasttypedecision::{self, GeminiJudge, PgStore, ThumbnailDownloader};
+use crate::bot::broadcasttypedecision::{self, PgStore};
 use crate::bot::official;
 use crate::bot::orchestration::transport::{ObservedReplyOutbox, OutboxWriteObserver};
 use crate::bot::orchestration::{BotConfig, BotDependencies, ProdBot};
@@ -64,19 +65,20 @@ pub struct Dependencies {
     pub pool: Pool,
     pub valkey: Arc<Valkey>,
     pub acl: Arc<Acl>,
+    pub directory: Arc<Directory>,
     pub holodex: Arc<hololive_holodex::Provider>,
     pub health: Arc<Health>,
 }
 
 type ProdDurableState = DurableState<ProdBot, IrisClient>;
 type ProdDurableRuntime = DurableRuntime<ProdBot, IrisClient>;
-type BroadcastDecisionWorker =
-    broadcasttypedecision::Worker<PgStore, GeminiJudge, ThumbnailDownloader>;
+type BroadcastDecisionWorker = broadcasttypedecision::Worker<PgStore, gemini::Client, Downloader>;
 
 pub struct BotPlane {
     config: BotPlaneConfig,
     pool: Pool,
     valkey: Arc<Valkey>,
+    directory: Arc<Directory>,
     holodex: Arc<hololive_holodex::Provider>,
     health: Arc<Health>,
     iris_client: Arc<IrisClient>,
@@ -116,13 +118,6 @@ impl BotPlane {
         self.durable.worker_registrations()
     }
 
-    pub fn export_metrics(&self, families: &mut Families) {
-        self.bot.render_metrics().export(families);
-        self.bot.fallback_metrics().export(families);
-        self.durable_metrics.export(families);
-        self.webhook_metrics.export(families);
-    }
-
     pub fn metrics_gatherer(&self) -> Gather {
         let render = self.bot.render_metrics();
         let fallback = self.bot.fallback_metrics();
@@ -143,26 +138,27 @@ impl BotPlane {
         })
     }
 
+    pub fn server_inputs(&self) -> ServerInputs {
+        ServerInputs {
+            config: self.config.clone(),
+            pool: self.pool.clone(),
+            valkey: Arc::clone(&self.valkey).as_ref().clone(),
+            directory: Arc::clone(&self.directory),
+            holodex: Arc::clone(&self.holodex),
+            durable: self.stores.durable.clone(),
+            images: self.stores.images.clone().map(OfficialImageRepository::new),
+            health: Arc::clone(&self.health),
+            webhook: Arc::clone(&self.webhook),
+            closing: Arc::clone(&self.closing),
+        }
+    }
+
     pub async fn bind_http(
         self,
         metrics: httpserver::Metrics,
-        checker: Option<Arc<ProfileFileChecker>>,
+        checker: Arc<ProfileFileChecker>,
     ) -> Result<BotRuntime, Failure> {
-        let bound = server::bind_servers(
-            &ServerInputs {
-                config: self.config.clone(),
-                pool: self.pool.clone(),
-                valkey: Arc::clone(&self.valkey).as_ref().clone(),
-                holodex: Arc::clone(&self.holodex),
-                durable: self.stores.durable.clone(),
-                images: self.stores.images.clone().map(OfficialImageRepository::new),
-                health: Arc::clone(&self.health),
-                webhook: Arc::clone(&self.webhook),
-                closing: Arc::clone(&self.closing),
-            },
-            metrics,
-        );
-        match bound {
+        match server::bind_servers(&self.server_inputs(), metrics) {
             Ok(bound) => Ok(BotRuntime {
                 plane: self,
                 bound,
@@ -282,7 +278,6 @@ fn build_inner(
         .images
         .as_ref()
         .map(|store| official_image_host(config, store));
-    let alarm = Arc::new(connect_alarm_client(config)?);
     let broadcast_decisions = build_broadcast_worker(&deps.pool, config)?;
     let renderer = Renderer::new(stores.templates.snapshot());
     let strings = Arc::new(load_message_strings(&renderer)?);
@@ -294,7 +289,6 @@ fn build_inner(
         config,
         deps: &deps,
         iris_client: &iris_client,
-        alarm: &alarm,
         strings: &strings,
         renderer,
         observed_outbox,
@@ -360,6 +354,7 @@ fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
         config: input.config.clone(),
         pool: input.deps.pool,
         valkey: input.deps.valkey,
+        directory: input.deps.directory,
         holodex: input.deps.holodex,
         health: input.deps.health,
         iris_client: input.iris_client,
@@ -400,24 +395,6 @@ fn official_sender(token: Option<&BotToken>) -> Result<Option<OfficialSender>, F
                 .map_err(|error| Failure::wrap("build kakao official client", error))
         })
         .transpose()
-}
-
-fn connect_alarm_client(config: &BotPlaneConfig) -> Result<alarmhttp::Client, Failure> {
-    let url = config.alarm_service_url.trim();
-    if url.is_empty() {
-        return Err(Failure::new(
-            "alarm provider URL (ALARM_INTERNAL_URL) is required",
-        ));
-    }
-    alarmhttp::Client::connect(
-        url,
-        config.server.api_key.expose(),
-        alarmhttp::Trust {
-            ca_cert_file: Path::new(&config.internal_h3.ca_cert_file),
-            server_name: &config.internal_h3.server_name,
-        },
-    )
-    .map_err(|error| Failure::wrap("configure alarm worker client", error))
 }
 
 fn build_broadcast_worker(
@@ -486,7 +463,7 @@ fn build_observed_outbox(
             totals.record_admission(error.admission());
         }
     });
-    let observed = ObservedReplyOutbox::with_observer(repo.clone(), on_write);
+    let observed = ObservedReplyOutbox::new(repo.clone(), on_write);
     Ok((repo, observed))
 }
 
@@ -494,7 +471,6 @@ struct BotBuildInput<'a> {
     config: &'a BotPlaneConfig,
     deps: &'a Dependencies,
     iris_client: &'a Arc<IrisClient>,
-    alarm: &'a Arc<alarmhttp::Client>,
     strings: &'a Arc<MessageStrings>,
     renderer: Renderer,
     observed_outbox: ObservedReplyOutbox,
@@ -502,6 +478,11 @@ struct BotBuildInput<'a> {
 }
 
 fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
+    let alarm = Arc::new(alarmhttp::connect_provider(
+        &input.config.alarm_service_url,
+        input.config.server.api_key.expose(),
+        &input.config.internal_h3,
+    )?);
     let formatter = Arc::new(Formatter::new(
         &input.config.bot.prefix,
         input.renderer,
@@ -523,10 +504,9 @@ fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
         message_strings: Arc::clone(input.strings),
         cache: Arc::clone(&input.deps.valkey),
         pool: input.deps.pool.clone(),
-        directory: Arc::new(Directory::new(input.deps.pool.clone())),
+        directory: Arc::clone(&input.deps.directory),
         holodex: Arc::clone(&input.deps.holodex),
-        alarm: Arc::clone(input.alarm),
-        event_grades: Some(Arc::clone(input.alarm)),
+        alarm,
         acl: Arc::clone(&input.deps.acl),
         official_images: input.official_images,
     })
@@ -631,7 +611,7 @@ type InboxRepositoryAlias = hololive_bot_durability::durability::InboxRepository
 pub struct BotRuntime {
     plane: BotPlane,
     bound: Bound,
-    checker: Option<Arc<ProfileFileChecker>>,
+    checker: Arc<ProfileFileChecker>,
 }
 
 impl BotRuntime {
@@ -640,13 +620,12 @@ impl BotRuntime {
         let supervisor = Supervisor::new(&shutdown, reporter);
         let mut tasks = JoinSet::new();
         let durable = self.plane.durable.start(reporter);
-        if let Some(checker) = self.checker {
-            let stop = shutdown.clone();
-            supervisor.spawn(&mut tasks, "bot-worker-profile-checker", async move {
-                let _ = stop.run_until_cancelled(checker.run()).await;
-                Ok(())
-            });
-        }
+        let checker = self.checker;
+        let stop = shutdown.clone();
+        supervisor.spawn(&mut tasks, "bot-worker-profile-checker", async move {
+            let _ = stop.run_until_cancelled(checker.run()).await;
+            Ok(())
+        });
         spawn_bot_tasks(&mut tasks, &self.plane.bot, &supervisor);
         if let Some(gateway) = self.plane.official_gateway {
             let stop = shutdown.clone();
@@ -668,7 +647,7 @@ impl BotRuntime {
         RunningBotRuntime {
             closing: self.plane.closing,
             webhook: self.plane.webhook,
-            durable: Some(durable),
+            durable,
             stores: self.plane.stores,
             iris_client: self.plane.iris_client,
             shutdown,
@@ -704,7 +683,7 @@ fn spawn_bot_tasks(tasks: &mut JoinSet<()>, bot: &Arc<ProdBot>, supervisor: &Sup
 pub struct RunningBotRuntime {
     closing: Arc<AtomicBool>,
     webhook: Arc<WebhookHandler>,
-    durable: Option<RunningDurable>,
+    durable: RunningDurable,
     stores: BotStores,
     iris_client: Arc<IrisClient>,
     shutdown: CancellationToken,
@@ -739,14 +718,8 @@ impl RunningBotRuntime {
                 .context("close Iris webhook handler");
             (http_res, webhook_res)
         };
-        let durable_stop = async {
-            match durable {
-                Some(durable) => durable.stop(deadline).await,
-                None => true,
-            }
-        };
         let ((http_res, webhook_res), durable_ok, tasks_ok) =
-            tokio::join!(front, durable_stop, join_by(&mut tasks, deadline));
+            tokio::join!(front, durable.stop(deadline), join_by(&mut tasks, deadline));
         let joined = http_res.is_ok() && webhook_res.is_ok() && durable_ok && tasks_ok;
         let mut errors = Vec::new();
         errors.extend(http_res.err());

@@ -9,7 +9,7 @@ use hololive_store::member::Member;
 use time::Duration;
 use tokio::sync::Notify;
 
-use super::{FakeReply, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, error_event, test_formatter, test_now};
 use crate::collabmembers;
 use crate::command::{self, Schedule};
 use crate::handlers::fixture::FakeLookup;
@@ -220,6 +220,45 @@ async fn schedule_handles_single_group_idle_and_errors() {
     assert_eq!(
         reply.messages()[1],
         formatter.resolve_error(ErrorKey::ScheduleQueryFailed)
+    );
+}
+
+#[tokio::test]
+async fn schedule_collab_failures_reply_and_log_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let streams = FakeScheduleStreams {
+        by_channel: HashMap::from([("UC1".to_owned(), Ok(vec![scheduled("s1", "UC1")]))]),
+        ..FakeScheduleStreams::default()
+    };
+    let handler = ScheduleHandler::new(streams, FakeCollabs { fail: true }, group_lookup());
+    let reply = FakeReply::plain();
+    let command_ctx = super::cmd("room-sch-collab");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+    for member in ["페코라", "3기생"] {
+        let command = Schedule {
+            member: member.to_owned(),
+            days: 3,
+            raw_command: String::new(),
+        };
+        handler.execute(&ctx, &command).await.expect("collab err");
+    }
+
+    let expected = formatter.resolve_error(ErrorKey::ScheduleQueryFailed);
+    assert_eq!(reply.messages(), [expected, expected]);
+    let cause = "query official collab members: postgres: pool is closed";
+    assert_eq!(
+        log.events(),
+        [
+            error_event("schedule collab lookup failed", cause),
+            error_event("group schedule collab lookup failed", cause),
+        ]
     );
 }
 

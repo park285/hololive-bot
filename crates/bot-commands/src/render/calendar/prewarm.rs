@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use super::{Calendar, CalendarError, CalendarKey, CalendarMonth, Inner, Plan, plan_pages, valid};
 use crate::render::PrewarmError;
 use crate::render::draw::{Demand, Priority};
-use crate::render::metrics::{CacheName, Lookup, Path, Tier};
+use crate::render::metrics::Path;
 use crate::render::shared::Kept;
 
 struct Missing {
@@ -66,26 +66,16 @@ impl Inner {
     }
 
     async fn is_warm(&self, key: &CalendarKey) -> bool {
-        let shared_key = key.album_key();
-        let hash = key.record_hash();
-        if self.cache.has(key, Path::Prewarm) {
-            let kept = Kept {
-                key,
-                scope: &key.scope,
-                shared_key: &shared_key,
-                hash: &hash,
-                content_version: 0,
-            };
-            return self.shared.keep(&self.cache, &self.generations, kept).await;
-        }
-        if !self.shared.enabled() {
-            return false;
-        }
-        let held = self.shared.holds(&shared_key, &hash).await;
-        let result = if held { Lookup::Hit } else { Lookup::Miss };
-        self.metrics
-            .lookup((CacheName::Calendar, Tier::Shared, Path::Prewarm, result));
-        held
+        let kept = Kept {
+            key,
+            scope: &key.scope,
+            shared_key: &key.album_key(),
+            hash: &key.record_hash(),
+            content_version: 0,
+        };
+        self.shared
+            .is_warm(&self.cache, &self.generations, kept)
+            .await
     }
 
     async fn prewarm_kind(

@@ -56,10 +56,6 @@ impl RunOutput {
         &self.observations
     }
 
-    pub fn into_observations(self) -> Vec<Envelope> {
-        self.observations
-    }
-
     pub const fn collection_latency(&self) -> Duration {
         self.latency
     }

@@ -52,7 +52,6 @@ fn plan(job: JobKind, subject: &str, targets: TargetSnapshot) -> RunPlan {
         contracts: contracts(job.contract().emissions(), 1),
         targets,
         max_pages: 1,
-        max_success_response_bytes: 1,
     }
 }
 
@@ -132,7 +131,6 @@ fn run_input_cases() -> Vec<Case> {
             plan.lease.projection_generation = 4;
         }),
         content_case("page limit", |plan| plan.max_pages = 0),
-        content_case("byte limit", |plan| plan.max_success_response_bytes = 0),
         content_case("emission contract", |plan| {
             plan.contracts = contracts(&[Kind::VideoList], 1);
         }),

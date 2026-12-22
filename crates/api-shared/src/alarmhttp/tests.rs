@@ -4,7 +4,7 @@ use hololive_model::contracts::alarm::subscription::{
 use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse, GradeRegion};
 
 use super::fixture::{KEY, Script, fixture};
-use super::{Advance, Client, Error, Trust};
+use super::{Advance, Client, Error, InternalH3Options, Trust, connect_provider};
 
 fn later() -> std::time::Instant {
     std::time::Instant::now() + std::time::Duration::from_secs(10)
@@ -37,6 +37,16 @@ const SCRIPTS: [Script; 5] = [
         r#"{"success":false,"error":"alarm_store_unavailable"}"#,
     ),
 ];
+
+#[test]
+fn the_alarm_provider_requires_its_url() {
+    let error = connect_provider("  ", KEY, &InternalH3Options::default())
+        .expect_err("blank alarm url must fail");
+    assert_eq!(
+        error.to_string(),
+        "alarm provider URL (ALARM_INTERNAL_URL) is required"
+    );
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn inconsistent_subscription_pages_do_not_advance_or_restart_a_cursor() {

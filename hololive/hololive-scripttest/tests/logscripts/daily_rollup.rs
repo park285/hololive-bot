@@ -1,12 +1,81 @@
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use hololive_scripttest::{
-    Cmd, Harness, Output, exists, fails, perm, read, succeeds, symlink, write,
+    Cmd, Harness, Output, executable, exists, fails, perm, read, succeeds, symlink, write,
 };
 
 const DAILY_ROLLUP_SOURCE: &str = r#". "$SCRIPTTEST_ROOT/scripts/logs/daily-rollup-logs.sh"
 "#;
+
+const SHORT_THEN_FULL_DISK: &str = r"import errno
+import os
+
+real_write = os.write
+calls = 0
+
+
+def write(fd, data):
+    global calls
+    calls += 1
+    if calls > 1:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    return real_write(fd, data[: len(data) // 2])
+
+
+os.write = write
+";
+
+const HALF_WRITES_WITH_A_LATE_LINE: &str = r#"import os
+
+real_write = os.write
+late = [b"late-line\n"]
+
+
+def write(fd, data):
+    if late:
+        with open(os.environ["ROLLUP_TEST_LOG"], "ab") as log:
+            log.write(late.pop())
+    return real_write(fd, data[: (len(data) + 1) // 2])
+
+
+os.write = write
+"#;
+
+const DISK_FILLS_DURING_THE_TAIL_REWRITE: &str = r#"import errno
+import os
+
+real_write = os.write
+calls = []
+
+
+def write(fd, data):
+    calls.append(fd)
+    if len(calls) == 1:
+        with open(os.environ["ROLLUP_TEST_LOG"], "ab") as log:
+            log.write(b"late-line\n")
+        return real_write(fd, data)
+    if len(calls) == 2:
+        return real_write(fd, data[: len(data) // 2])
+    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+
+os.write = write
+"#;
+
+const KILLED_AFTER_TRUNCATION: &str = r"import os
+import signal
+
+real_ftruncate = os.ftruncate
+
+
+def ftruncate(fd, length):
+    real_ftruncate(fd, length)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+os.ftruncate = ftruncate
+";
 
 const SNAPSHOT_INTO_FRESH_STAGE: &str = r#"snapshot_and_truncate_log "$1" "$(mktemp -d "$LOG_ROLLUP_STATE_DIR/.rollup.XXXXXX")/svc.log""#;
 
@@ -38,14 +107,49 @@ impl RollupFixture {
         )
     }
 
-    fn once(&self, h: &Harness, env: &[&str]) -> Output {
-        h.bash(
-            &Cmd::new(r#"exec "$SCRIPTTEST_ROOT/scripts/logs/daily-rollup-logs.sh" once"#)
-                .env("LOG_ROOT", &self.logs)
-                .env("LOG_ROLLUP_STATE_DIR", &self.state)
-                .envs(env.iter().copied()),
-        )
+    fn once_cmd(&self, env: &[&str]) -> Cmd {
+        Cmd::new(r#"exec "$SCRIPTTEST_ROOT/scripts/logs/daily-rollup-logs.sh" once"#)
+            .env("LOG_ROOT", &self.logs)
+            .env("LOG_ROLLUP_STATE_DIR", &self.state)
+            .envs(env.iter().copied())
     }
+
+    fn once(&self, h: &Harness, env: &[&str]) -> Output {
+        h.bash(&self.once_cmd(env))
+    }
+
+    fn once_with_python_patch(&self, h: &Harness, patch: &str, log: &Path) -> Output {
+        let modules = self.tmp.join("python");
+        write(modules.join("sitecustomize.py"), patch);
+        let python_path = format!("PYTHONPATH={}", modules.display());
+        let test_log = format!("ROLLUP_TEST_LOG={}", log.display());
+        self.once(h, &[&python_path, &test_log, "LOG_ROLLUP_DATE=2026-05-25"])
+    }
+}
+
+#[track_caller]
+fn require_snapshot_survives_failure_after_truncation(
+    remaining_log: &str,
+    run: impl FnOnce(&RollupFixture, &Harness, &Path) -> Output,
+) {
+    let h = Harness::new();
+    let f = RollupFixture::new(&h);
+    let log_path = f.logs.join("svc.log");
+    write(&log_path, "first line\nsecond line\n");
+    let r = run(&f, &h, &log_path);
+    fails("rollup that fails after truncation", &r);
+    require_content(&log_path, remaining_log);
+    let published = entries_with_prefix(&f.logs.join("archive"), "svc-");
+    assert!(published.is_empty(), "archive published: {published:?}");
+    let staging = entries_with_prefix(&f.state, "stage-");
+    assert_eq!(staging.len(), 1, "{r}");
+    let stage = f.state.join(&staging[0]);
+    require_content(&stage.join("svc.log"), "first line\nsecond line\n");
+    assert!(
+        r.stderr
+            .contains(&format!("preserved staging at {}", stage.display())),
+        "{r}"
+    );
 }
 
 #[track_caller]
@@ -317,4 +421,97 @@ fn once_mode_absent_metrics_dir_is_a_no_op() {
         &f.once(&h, &["LOG_ROLLUP_DATE=2026-05-23", &metrics_env]),
     );
     assert!(!exists(&absent), "absent metrics dir was created");
+}
+
+#[test]
+fn short_write_on_a_full_disk_keeps_the_source_log() {
+    let h = Harness::new();
+    let f = RollupFixture::new(&h);
+    let log_path = f.logs.join("svc.log");
+    write(&log_path, "first line\nsecond line\n");
+    let r = f.once_with_python_patch(&h, SHORT_THEN_FULL_DISK, &log_path);
+    fails("rollup on a full disk", &r);
+    require_content(&log_path, "first line\nsecond line\n");
+    let staging = entries_with_prefix(&f.state, "stage-");
+    assert!(
+        staging.is_empty(),
+        "partial snapshot kept although the log is intact: {staging:?}"
+    );
+    let published = entries_with_prefix(&f.logs.join("archive"), "svc-");
+    assert!(
+        published.is_empty(),
+        "partial archive published: {published:?}"
+    );
+}
+
+#[test]
+fn short_writes_still_archive_the_whole_log() {
+    let h = Harness::new();
+    let f = RollupFixture::new(&h);
+    let log_path = f.logs.join("svc.log");
+    write(&log_path, "first line\nsecond line\n");
+    succeeds(
+        "rollup with short writes",
+        &f.once_with_python_patch(&h, HALF_WRITES_WITH_A_LATE_LINE, &log_path),
+    );
+    let archive = f.logs.join("archive").join("svc-2026-05-25.log.tar.gz");
+    assert_eq!(
+        archive_member(&h, &archive, "svc.log"),
+        "first line\nsecond line\n"
+    );
+    require_content(&log_path, "late-line\n");
+}
+
+#[test]
+fn rollup_preserves_the_snapshot_when_the_tail_rewrite_runs_out_of_space() {
+    require_snapshot_survives_failure_after_truncation("late-", |f, h, log| {
+        f.once_with_python_patch(h, DISK_FILLS_DURING_THE_TAIL_REWRITE, log)
+    });
+}
+
+#[test]
+fn rollup_preserves_the_snapshot_when_killed_after_truncation() {
+    require_snapshot_survives_failure_after_truncation("", |f, h, log| {
+        f.once_with_python_patch(h, KILLED_AFTER_TRUNCATION, log)
+    });
+}
+
+#[test]
+fn rollup_preserves_the_snapshot_when_compression_fails() {
+    require_snapshot_survives_failure_after_truncation("", |f, h, _| {
+        let bin = f.tmp.join("bin");
+        executable(bin.join("tar"), "exit 2\n");
+        h.bash(&f.once_cmd(&["LOG_ROLLUP_DATE=2026-05-25"]).bin(bin))
+    });
+}
+
+#[test]
+fn rollup_runs_after_a_killed_run_left_its_lock_directory() {
+    let h = Harness::new();
+    let f = RollupFixture::new(&h);
+    let log_path = f.logs.join("svc.log");
+    write(&log_path, "line\n");
+    fs::create_dir(f.state.join("lock")).expect("leftover lock directory");
+    succeeds(
+        "rollup over a leftover lock directory",
+        &f.once(&h, &["LOG_ROLLUP_DATE=2026-05-27"]),
+    );
+    require_regular(&f.logs.join("archive").join("svc-2026-05-27.log.tar.gz"));
+    require_content(&log_path, "");
+}
+
+#[test]
+fn rollup_is_refused_while_another_run_holds_the_lock() {
+    let h = Harness::new();
+    let f = RollupFixture::new(&h);
+    let log_path = f.logs.join("svc.log");
+    let lock = f.state.join("lock");
+    write(&log_path, "line\n");
+    fs::create_dir(&lock).expect("lock directory");
+    let held = File::open(&lock).expect("open lock directory");
+    held.lock().expect("hold lock");
+    let r = f.once(&h, &["LOG_ROLLUP_DATE=2026-05-28"]);
+    fails("rollup under a held lock", &r);
+    assert!(r.stderr.contains("already running"), "{r}");
+    require_content(&log_path, "line\n");
 }

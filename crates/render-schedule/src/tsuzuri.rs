@@ -7,9 +7,7 @@ use hololive_render::draw::geom::{
 use hololive_render::draw::num::trunc;
 use hololive_render::draw::text::{Face, center, right, tracked, txt};
 
-use super::layout::{
-    RowStyle, SlotPaint, TableRow, TableSpec, draw_table_slots, fit_week, layout_off,
-};
+use super::layout::{RowStyle, SlotPaint, Spec, TableRow, draw_table_slots, fit_week, layout_off};
 use super::prepare::{DOW_EN, Day, View, weekday};
 use super::shapes::{
     EnvelopeStyle, Tape, dots, draw_envelope, heart, perforated, pose, scallop, washi,
@@ -165,7 +163,7 @@ fn band(c: &mut Canvas<'_>, p: &Pal, vb: Rect, v: &View<'_>) {
     c.fill(&heart(vb.right() - 112.0, vb.bottom() - 110.0, 8.0), p.rose);
 }
 
-pub fn name(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>, at: (Pt, f64, f64)) {
+pub fn name(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>, at: (Pt, f64, f64)) -> (Pt, f64) {
     let (Pt { x: cx, y: cy }, max_w, max_size) = at;
     let name_t =
         c.f.fit_size(txt(max_size, Face::Hand), &v.name, (max_w, 34.0));
@@ -184,10 +182,12 @@ pub fn name(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>, at: (Pt, f64, f64)) {
     );
     c.fill(&heart(cx - nw / 2.0 + 2.0, uy, 7.0), p.red);
     c.fill(&heart(cx + nw / 2.0 - 2.0, uy, 7.0), p.red);
-    ribbon(c, p, pt(cx, uy + 44.0), &v.period);
+    let ribbon_at = pt(cx, uy + 44.0);
+    let ribbon_w = ribbon(c, p, ribbon_at, &v.period);
+    (ribbon_at, ribbon_w)
 }
 
-fn ribbon(c: &mut Canvas<'_>, p: &Pal, at: Pt, period: &str) {
+fn ribbon(c: &mut Canvas<'_>, p: &Pal, at: Pt, period: &str) -> f64 {
     let (cx, ry) = (at.x, at.y);
     let per_t = tracked(24.0, Face::XBold, 0.8);
     let pw = c.f.width(per_t, period) + 52.0;
@@ -226,6 +226,7 @@ fn ribbon(c: &mut Canvas<'_>, p: &Pal, at: Pt, period: &str) {
         c.stroke_butt(&dash(&l, 4.0, 4.0), 1.2, rgba(0xFFFFFF, 0.55));
     }
     c.text_mid(center(per_t, period, cx, ry), p.white);
+    pw
 }
 
 const TILT: f64 = -3.5;
@@ -380,20 +381,20 @@ const fn row_style() -> RowStyle {
 
 const DATE_W: f64 = 104.0;
 
-fn spec(t: Rect) -> TableSpec {
-    TableSpec {
+fn spec(t: Rect, st: &RowStyle) -> Spec<'_> {
+    Spec {
+        st,
         inner_w: t.w - DATE_W - 12.0 - 14.0,
         avail: t.h - 34.0,
         gap: 0.0,
         min_row: 66.0,
         pad: 9.0,
-        k_max: super::layout::K_MAX,
     }
 }
 
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
-    let fit = fit_week(c.f, &v.days, &st, spec(t));
+    let fit = fit_week(c.f, &v.days, &spec(t, &st));
     let time_x = t.x + DATE_W + 12.0;
     let mut y = t.y;
     for (i, d) in v.days.iter().enumerate() {

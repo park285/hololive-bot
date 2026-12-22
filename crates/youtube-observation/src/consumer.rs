@@ -102,8 +102,8 @@ impl Consumer {
     }
 
     pub async fn consume_claim(&self, claim: &Claim, deadline: Instant) -> Result<(), Error> {
-        let finalized = self.repository.finalize(claim, self, deadline).await?;
-        if finalized.reconciled.notifications_queued
+        let reconciled = self.repository.finalize(claim, self, deadline).await?;
+        if reconciled.notifications_queued
             && let Some(wakeup) = &self.wakeup
         {
             wakeup.signal().await;

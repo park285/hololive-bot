@@ -207,24 +207,6 @@ struct Tick<'a> {
 type Part = (RetentionResult, Result<(), Error>);
 
 impl Repository {
-    pub async fn run_retention_tick(
-        &self,
-        config: &RetentionConfig,
-        now: SystemTime,
-        deadline: Instant,
-    ) -> Result<RetentionResult, Error> {
-        let stop = CancellationToken::new();
-        self.run_retention_tick_until(
-            config,
-            &RetentionBudget {
-                now,
-                deadline,
-                stop: &stop,
-            },
-        )
-        .await
-    }
-
     pub async fn run_retention_tick_until(
         &self,
         config: &RetentionConfig,

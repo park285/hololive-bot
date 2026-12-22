@@ -19,7 +19,6 @@ use hololive_shared::settings::CacheSettings;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::{ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, TlsCertificates};
 
-pub use deadline::SharedDeadline;
 pub use dual_window::{DualSlidingWindow, DualWindowDecision, DualWindowRequest};
 pub use kv::Refresh;
 pub use queue::Queue;

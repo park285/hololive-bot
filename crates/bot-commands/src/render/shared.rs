@@ -2,11 +2,12 @@ use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use hololive_shared::privacylog::redact_cache_key;
+use bytes::Bytes;
 use hololive_valkey::{Refresh, Valkey};
 
 use super::cache::ImageCache;
 use super::generation::{Commit, Generations};
+use super::metrics::{Path, Tier};
 use super::record;
 
 pub(super) struct SharedCache {
@@ -43,7 +44,24 @@ impl SharedCache {
         }
     }
 
-    pub(super) async fn holds(&self, key: &str, hash: &[u8; 32]) -> bool {
+    pub(super) async fn open<K>(
+        &self,
+        memory: &ImageCache<K>,
+        (key, hash): (&str, &[u8; 32]),
+        path: Path,
+    ) -> Option<Bytes>
+    where
+        K: Clone + Eq + Hash + Send + Sync,
+    {
+        if !self.enabled() {
+            return None;
+        }
+        let image = self.read(key).await.and_then(|r| record::open(r, hash));
+        memory.record_lookup(Tier::Shared, path, image.is_some());
+        image
+    }
+
+    async fn holds(&self, key: &str, hash: &[u8; 32]) -> bool {
         let Some(store) = &self.store else {
             return false;
         };
@@ -70,7 +88,28 @@ impl SharedCache {
         }
     }
 
-    pub(super) async fn keep<K, S>(
+    pub(super) async fn is_warm<K, S>(
+        &self,
+        memory: &ImageCache<K>,
+        generations: &Generations<S>,
+        kept: Kept<'_, K, S>,
+    ) -> bool
+    where
+        K: Clone + Eq + Hash + Send + Sync,
+        S: Eq + Hash + Send + Sync,
+    {
+        if memory.has(kept.key, Path::Prewarm) {
+            return self.keep(memory, generations, kept).await;
+        }
+        if !self.enabled() {
+            return false;
+        }
+        let held = self.holds(kept.shared_key, kept.hash).await;
+        memory.record_lookup(Tier::Shared, Path::Prewarm, held);
+        held
+    }
+
+    async fn keep<K, S>(
         &self,
         memory: &ImageCache<K>,
         generations: &Generations<S>,
@@ -118,7 +157,7 @@ impl SharedCache {
             .await;
         if committed && written.load(Ordering::Relaxed) {
             tracing::info!(
-                key = %redact_cache_key(kept.shared_key),
+                key = %kept.shared_key,
                 "shared render cache restored from memory"
             );
         }
@@ -128,7 +167,7 @@ impl SharedCache {
     fn failed(&self, operation: &str, key: &str, error: &dyn std::error::Error) {
         tracing::warn!(
             operation,
-            key = %redact_cache_key(key),
+            key = %key,
             error = %error,
             "{}",
             self.event

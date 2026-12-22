@@ -38,8 +38,8 @@ pub struct RateLimit {
 }
 
 impl RateLimit {
-    pub fn sliding(valkey: &Valkey) -> Result<Self, hololive_valkey::Error> {
-        Ok(Self::new(Arc::new(SlidingWindow::new(valkey, PREFIX)?)))
+    pub fn sliding(valkey: &Valkey) -> Self {
+        Self::new(Arc::new(SlidingWindow::new(valkey, PREFIX)))
     }
 
     pub(super) fn new(limiter: Arc<dyn Limiter>) -> Self {

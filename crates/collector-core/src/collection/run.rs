@@ -2,15 +2,15 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use hololive_model::contracts::sourceobservation::{
-    CollectionErrorCode, FailureClass, LIVE_SNAPSHOT_METADATA_CONTRACT_GENERATION,
-    LIVE_SNAPSHOT_QUERY_CONTRACT_GENERATION, LeaseProof, ObservationKind as Kind, Provider,
+    LIVE_SNAPSHOT_METADATA_CONTRACT_GENERATION, LIVE_SNAPSHOT_QUERY_CONTRACT_GENERATION,
+    LeaseProof, ObservationKind as Kind, Provider,
 };
 use tokio::time::Instant;
 
 use super::{
     CollectResult, JobClass, JobContract, JobKind, JobMembership, TargetSnapshot, invariant,
 };
-use crate::collecterr::CollectError;
+use crate::collecterr::{CollectError, configuration};
 
 pub trait JobRunner: Send + Sync {
     fn job(&self) -> JobKind;
@@ -19,6 +19,15 @@ pub trait JobRunner: Send + Sync {
         &self,
         input: &RunInput,
     ) -> impl Future<Output = Result<CollectResult, CollectError>> + Send;
+}
+
+pub trait CursorReader: Send + Sync {
+    fn latest_checkpoint_cursor(
+        &self,
+        provider: Provider,
+        kind: Kind,
+        subject: &str,
+    ) -> impl Future<Output = Result<Option<String>, CollectError>> + Send;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -70,7 +79,6 @@ pub struct RunPlan {
     pub contracts: ContractSnapshot,
     pub targets: TargetSnapshot,
     pub max_pages: usize,
-    pub max_success_response_bytes: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,10 +92,7 @@ const INVALID_RUN_INPUT: &str = "collection run input is invalid";
 impl RunInput {
     pub fn new(plan: RunPlan) -> Result<Self, CollectError> {
         let job = plan.job.contract();
-        if plan.lease.collection_job_kind != job.kind().as_str()
-            || plan.max_pages == 0
-            || plan.max_success_response_bytes == 0
-        {
+        if plan.lease.collection_job_kind != job.kind().as_str() || plan.max_pages == 0 {
             return Err(invariant(INVALID_RUN_INPUT));
         }
         plan.contracts.validate_kinds(job.emissions())?;
@@ -134,10 +139,6 @@ impl RunInput {
         self.plan.max_pages
     }
 
-    pub const fn max_success_response_bytes(&self) -> usize {
-        self.plan.max_success_response_bytes
-    }
-
     pub fn generation(&self, kind: Kind) -> Result<i64, CollectError> {
         self.plan.contracts.generation(kind)
     }
@@ -152,7 +153,7 @@ impl RunInput {
             }
         };
         if generation != expected {
-            return Err(configuration(&format!(
+            return Err(configuration(format!(
                 "live snapshot contract generation {generation} is unsupported; collector emits generation {expected}"
             )));
         }
@@ -182,12 +183,4 @@ fn subject_mismatch(job: &JobContract, subject: &str, targets: &TargetSnapshot) 
         return true;
     }
     job.membership() == JobMembership::ExactSubject && Some(subject) != targets.exact_subject()
-}
-
-fn configuration(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::Configuration,
-        FailureClass::Configuration,
-        message,
-    )
 }

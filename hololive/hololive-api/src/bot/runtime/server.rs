@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use hololive_api_shared::officialidentity::Directory;
-use hololive_api_shared::readiness::{Check, Probe, postgres_check, responder, valkey_check};
 use hololive_bot_commands::matcher::Matcher;
 use hololive_bot_commands::{collabmembers, livequery};
 use hololive_bot_durability::durability::{OfficialImageRepository, Store};
 use hololive_db::postgres::Pool;
 use hololive_http::httpserver::{Bound, Extra, Metrics, Router, RuntimeRoutes, Trust};
+use hololive_http::readiness::{Check, Identity, Probe, postgres_check, responder, valkey_check};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
 use hololive_valkey::Valkey;
@@ -22,6 +22,7 @@ pub struct ServerInputs {
     pub config: BotPlaneConfig,
     pub pool: Pool,
     pub valkey: Valkey,
+    pub directory: Arc<Directory>,
     pub holodex: Arc<hololive_holodex::Provider>,
     pub durable: Store,
     pub images: Option<OfficialImageRepository>,
@@ -38,14 +39,14 @@ type ProdStreamPages = StreamPages<
 >;
 
 pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Failure> {
-    let probe = Probe::with_checks(
-        "bot",
-        vec![
-            postgres_check(Some(inputs.pool.clone())),
+    let probe = Probe {
+        identity: Identity::Plane("bot"),
+        checks: vec![
+            postgres_check(inputs.pool.clone()),
             durable_store_check(inputs.durable.clone()),
-            valkey_check(Some(inputs.valkey.clone())),
+            valkey_check(inputs.valkey.clone()),
         ],
-    );
+    };
     let internal_ready = responder(probe, Arc::clone(&inputs.health), true);
     let webhook_route =
         webhook::extra_route(Arc::clone(&inputs.webhook), Arc::clone(&inputs.closing));
@@ -87,13 +88,12 @@ pub fn bind_servers(inputs: &ServerInputs, metrics: Metrics) -> Result<Bound, Fa
         .context("bind bot HTTP servers")
 }
 
-fn stream_pages(inputs: &ServerInputs) -> ProdStreamPages {
-    let directory = Arc::new(Directory::new(inputs.pool.clone()));
+pub fn stream_pages(inputs: &ServerInputs) -> ProdStreamPages {
     StreamPages::new(
         livequery::Repository::new(inputs.pool.clone()),
         Arc::clone(&inputs.holodex),
-        collabmembers::Reader::new(inputs.pool.clone(), Arc::clone(&directory)),
-        Matcher::new(directory),
+        collabmembers::Reader::new(inputs.pool.clone(), Arc::clone(&inputs.directory)),
+        Matcher::new(Arc::clone(&inputs.directory)),
     )
 }
 

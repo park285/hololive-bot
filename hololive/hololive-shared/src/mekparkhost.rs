@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use icu_normalizer::ComposingNormalizerBorrowed;
@@ -71,7 +71,6 @@ pub struct Host {
 pub struct Participant {
     pub id: &'static str,
     pub name: &'static str,
-    pub evidence: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,7 +82,7 @@ pub struct Identity {
 
 #[derive(Default)]
 struct Evidence {
-    tokens: Vec<String>,
+    matched: bool,
     series: bool,
     explicit: bool,
 }
@@ -132,17 +131,17 @@ pub fn identify(channel_id: &str, title: &str) -> Identity {
         return Identity::default();
     };
     let title = normalize_title(title);
-    let mut pairs = rules.pair_evidence(&title);
+    let pairs = rules.pair_evidence(&title);
     let mut primary = None;
     let mut explicit_host = false;
     let mut found = Vec::new();
     for member in &rules.members {
         let mut evidence = member.evidence(&title, &rules.roles, &rules.role_prefixes);
-        if let Some(paired) = pairs.remove(member.id.as_str()) {
-            evidence.explicit = evidence.explicit || !paired.is_empty();
-            evidence.tokens.extend(paired);
+        if pairs.contains(member.id.as_str()) {
+            evidence.matched = true;
+            evidence.explicit = true;
         }
-        if evidence.tokens.is_empty() {
+        if !evidence.matched {
             continue;
         }
         explicit_host = explicit_host || (evidence.explicit && member.unit == unit);
@@ -159,7 +158,7 @@ pub fn identify(channel_id: &str, title: &str) -> Identity {
         if explicit_host && !evidence.explicit {
             continue;
         }
-        let participant = member.participant(evidence.tokens);
+        let participant = member.participant();
         if member.unit == unit && primary.is_none_or(|id| id == member.id) {
             identity.hosts.push(participant);
         } else {
@@ -216,29 +215,23 @@ impl Rules {
         self.members.iter().find(|member| member.id == id)
     }
 
-    fn pair_evidence(&self, title: &str) -> HashMap<&str, Vec<String>> {
-        let mut evidence: HashMap<&str, Vec<String>> = HashMap::new();
+    fn pair_evidence(&self, title: &str) -> HashSet<&str> {
         if !title.contains('×') {
-            return evidence;
+            return HashSet::new();
         }
         let joined = PAIR_SPACE
             .replace_all(&title.replace('#', ""), "×")
             .into_owned();
-        let found: Vec<_> = self
-            .full_name_pairs(&joined)
+        self.full_name_pairs(&joined)
             .chain(self.given_name_pairs(&joined))
-            .collect();
-        for (left, right, token) in found {
-            evidence.entry(left).or_default().push(token.clone());
-            evidence.entry(right).or_default().push(token);
-        }
-        evidence
+            .flatten()
+            .collect()
     }
 
     fn full_name_pairs<'r, 't>(
         &'r self,
         title: &'t str,
-    ) -> impl Iterator<Item = (&'r str, &'r str, String)> + use<'r, 't> {
+    ) -> impl Iterator<Item = [&'r str; 2]> + use<'r, 't> {
         self.members
             .iter()
             .flat_map(move |left| {
@@ -249,26 +242,20 @@ impl Rules {
             })
             .filter_map(move |(left, right)| {
                 let token = format!("{}×{}", left.full_name, right.full_name);
-                contains_token(title, &token, false, &[]).then_some((
-                    left.id.as_str(),
-                    right.id.as_str(),
-                    token,
-                ))
+                contains_token(title, &token, false, &[])
+                    .then_some([left.id.as_str(), right.id.as_str()])
             })
     }
 
     fn given_name_pairs<'r, 't>(
         &'r self,
         title: &'t str,
-    ) -> impl Iterator<Item = (&'r str, &'r str, String)> + use<'r, 't> {
+    ) -> impl Iterator<Item = [&'r str; 2]> + use<'r, 't> {
         self.pairs.iter().filter_map(move |pair| {
             let (left, right) = (self.member(&pair.left)?, self.member(&pair.right)?);
             let token = format!("{}×{}", left.given_name, right.given_name);
-            contains_token(title, &token, true, &[]).then_some((
-                left.id.as_str(),
-                right.id.as_str(),
-                token,
-            ))
+            contains_token(title, &token, true, &[])
+                .then_some([left.id.as_str(), right.id.as_str()])
         })
     }
 }
@@ -281,37 +268,32 @@ impl Member {
         }
     }
 
-    fn participant(&'static self, evidence: Vec<String>) -> Participant {
+    fn participant(&'static self) -> Participant {
         Participant {
             id: &self.id,
             name: &self.name,
-            evidence,
         }
     }
 
     fn evidence(&self, title: &str, roles: &[String], role_prefixes: &[String]) -> Evidence {
         let mut found = Evidence::default();
         if title.contains(&self.full_name) {
-            found.tokens.push(self.full_name.clone());
+            found.matched = true;
             found.explicit = contains_token(title, &format!("#{}", self.full_name), true, &[]);
         }
-        for tag in self.tags.iter().filter(|tag| title.contains(tag.as_str())) {
-            found.tokens.push(tag.clone());
+        if self.tags.iter().any(|tag| title.contains(tag)) {
+            found.matched = true;
             found.explicit = true;
         }
-        for token in self
-            .series_tokens
-            .iter()
-            .filter(|token| title.contains(token.as_str()))
-        {
-            found.tokens.push(token.clone());
+        if self.series_tokens.iter().any(|token| title.contains(token)) {
+            found.matched = true;
             found.series = true;
             found.explicit = true;
         }
         for role in roles {
             let token = format!("{}{role}", self.given_name);
             if contains_token(title, &token, true, role_prefixes) {
-                found.tokens.push(token);
+                found.matched = true;
                 found.explicit = true;
             }
         }

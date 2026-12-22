@@ -130,6 +130,18 @@ fn official_schedule_settings_rejects_invalid_values() {
         assert!(cfg.validate().is_err(), "{invalid_url} must fail");
     }
 
+    let zero_timeout = OfficialScheduleSettings {
+        timeout: Duration::ZERO,
+        ..defaults
+    };
+    assert_eq!(
+        zero_timeout
+            .validate()
+            .expect_err("zero timeout")
+            .to_string(),
+        "OFFICIAL_SCHEDULE_TIMEOUT_SECONDS must be positive"
+    );
+
     let neg = Env::from_pairs([("OFFICIAL_SCHEDULE_PAGE_CACHE_TTL_SECONDS", "-1")]);
     assert!(OfficialScheduleSettings::from_env(&neg).is_err());
 }

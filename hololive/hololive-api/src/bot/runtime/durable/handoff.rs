@@ -7,11 +7,7 @@ use hololive_bot_durability::durability::{
     Error as DurabilityError, HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement,
     SubmitStatus,
 };
-use hololive_store::iris::Code;
-use iris_client::{
-    ErrorKind, ReplyStatusClass, ReplyStatusSnapshot, classify_reply_status,
-    reply_status_room_not_joined,
-};
+use hololive_store::iris::{Check, Code, Decision, Lookup, decide};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 use tokio::task::{Id, JoinSet};
@@ -57,85 +53,32 @@ pub enum HandoffDecision {
     Settle(HandoffOutcome),
 }
 
-impl HandoffDecision {
-    const fn settle(status: HandoffStatus, last_error: &'static str) -> Self {
-        Self::Settle(HandoffOutcome { status, last_error })
-    }
-}
-
 pub fn decide_handoff(
     claim: &ReplyHandoffClaim,
-    result: Result<Option<ReplyStatusSnapshot>, &iris_client::Error>,
+    status: Lookup<'_>,
     horizon: Duration,
     max_attempts: u32,
 ) -> HandoffDecision {
-    match result {
-        Err(error) if is_status_not_found(error) => {
-            HandoffDecision::settle(HandoffStatus::ManualReview, Code::StatusMissing.as_str())
-        }
-        Err(error) if is_identity_mismatch(error) => {
-            HandoffDecision::settle(HandoffStatus::ManualReview, Code::OutcomeUnknown.as_str())
-        }
-        Err(_) => pending_decision(claim.elapsed, horizon),
-        Ok(None) => {
-            HandoffDecision::settle(HandoffStatus::ManualReview, Code::OutcomeUnknown.as_str())
-        }
-        Ok(Some(snapshot)) if snapshot.request_id != claim.iris_request_id => {
-            HandoffDecision::settle(HandoffStatus::ManualReview, Code::OutcomeUnknown.as_str())
-        }
-        Ok(Some(snapshot)) => decide_from_snapshot(claim, &snapshot, horizon, max_attempts),
-    }
-}
-
-fn decide_from_snapshot(
-    claim: &ReplyHandoffClaim,
-    snapshot: &ReplyStatusSnapshot,
-    horizon: Duration,
-    max_attempts: u32,
-) -> HandoffDecision {
-    match classify_reply_status(&snapshot.state) {
-        ReplyStatusClass::HandoffCompleted => {
-            HandoffDecision::settle(HandoffStatus::HandoffCompleted, "")
-        }
-        ReplyStatusClass::Failed if reply_status_room_not_joined(snapshot) => {
-            HandoffDecision::settle(HandoffStatus::Dead, Code::RoomNotJoined.as_str())
-        }
-        ReplyStatusClass::Failed => {
-            let limit = u64::from(max_attempts) + u64::from(claim.operator_replay_grants);
-            let retry = !claim.replay_window_closed && u64::from(claim.attempts) < limit;
-            HandoffDecision::settle(
-                if retry {
-                    HandoffStatus::RetryablePreDispatch
-                } else {
-                    HandoffStatus::Dead
-                },
-                Code::Failed.as_str(),
-            )
-        }
-        ReplyStatusClass::Pending => pending_decision(claim.elapsed, horizon),
-        ReplyStatusClass::Unknown | _ => {
-            HandoffDecision::settle(HandoffStatus::ManualReview, Code::OutcomeUnknown.as_str())
-        }
-    }
-}
-
-fn pending_decision(elapsed: Duration, horizon: Duration) -> HandoffDecision {
-    if elapsed >= horizon {
-        return HandoffDecision::settle(HandoffStatus::ManualReview, Code::Unconfirmed.as_str());
-    }
-    HandoffDecision::Reschedule
-}
-
-fn is_status_not_found(error: &iris_client::Error) -> bool {
-    error.http_error().is_some_and(|http| http.status() == 404)
-}
-
-fn is_identity_mismatch(error: &iris_client::Error) -> bool {
-    error
-        .transport_error()
-        .and_then(iris_client::TransportError::cause)
-        .is_some_and(|cause| matches!(cause.kind(), ErrorKind::ReplyStatusIdentityMismatch))
-        || (error.is_transport() && error.is_permanent())
+    let limit = u64::from(max_attempts) + u64::from(claim.operator_replay_grants);
+    let decision = decide(&Check {
+        request_id: &claim.iris_request_id,
+        status,
+        elapsed: claim.elapsed,
+        horizon,
+        generation: 0,
+        retry_budget_left: !claim.replay_window_closed && u64::from(claim.attempts) < limit,
+    });
+    let status = match decision {
+        Decision::Reschedule => return HandoffDecision::Reschedule,
+        Decision::Complete => HandoffStatus::HandoffCompleted,
+        Decision::Reissue => HandoffStatus::RetryablePreDispatch,
+        Decision::Exhausted | Decision::RoomNotJoined => HandoffStatus::Dead,
+        Decision::Quarantine { .. } => HandoffStatus::ManualReview,
+    };
+    HandoffDecision::Settle(HandoffOutcome {
+        status,
+        last_error: decision.code().map_or("", Code::as_str),
+    })
 }
 
 pub async fn reconcile_batch<B, I>(
@@ -263,29 +206,25 @@ async fn reconcile_one<B, I>(
     let Some(res) = shutdown.run_until_cancelled(query).await else {
         return;
     };
-    let decision = match res {
-        Ok(Ok(snapshot)) => decide_handoff(
-            &claim,
-            Ok(Some(snapshot)),
-            state.config.dispatch_budget,
-            state.config.outbox_max_attempts.get(),
-        ),
-        Ok(Err(ref error)) => {
+    let status = match &res {
+        Ok(Ok(snapshot)) => Lookup::Found(snapshot),
+        Ok(Err(error)) => {
             if let Some(http) = error.http_error() {
                 tracing::warn!(
                     http_status = http.status(),
                     "reply handoff status query failed"
                 );
             }
-            decide_handoff(
-                &claim,
-                Err(error),
-                state.config.dispatch_budget,
-                state.config.outbox_max_attempts.get(),
-            )
+            Lookup::Failed(error)
         }
-        Err(_) => pending_decision(claim.elapsed, state.config.dispatch_budget),
+        Err(_) => Lookup::TimedOut,
     };
+    let decision = decide_handoff(
+        &claim,
+        status,
+        state.config.dispatch_budget,
+        state.config.outbox_max_attempts.get(),
+    );
     apply_decision(state, shutdown, &claim, decision).await;
 }
 

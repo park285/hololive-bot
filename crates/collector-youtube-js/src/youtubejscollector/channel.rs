@@ -8,7 +8,7 @@ use hololive_model::contracts::sourceobservation::{
 
 use super::client::ChannelClient;
 use super::validation::{live_identity, live_schedules, unavailable_sessions};
-use super::{Quality, drift, emit, emit_live_snapshot, mapper, page_limits, pagination_of};
+use super::{Quality, drift, emit, emit_live_snapshot, mapper, pagination_of};
 use crate::{ChannelRequest, ChannelResult};
 
 pub struct ChannelMetadataRunner<C> {
@@ -34,9 +34,8 @@ impl<C> ChannelLiveRunner<C> {
 async fn fetch_page<C: ChannelClient>(
     client: &C,
     input: &RunInput,
-    mut request: ChannelRequest,
+    request: ChannelRequest,
 ) -> Result<(ChannelResult, Quality), CollectError> {
-    request.max_success_response_bytes = page_limits(input).1;
     let live = request.schedule_budget() > 0;
     let result = client.fetch_channel(&request).await?;
     live_identity(input.subject(), &result.live_sessions)?;

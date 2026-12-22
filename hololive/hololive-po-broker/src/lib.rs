@@ -16,7 +16,7 @@ use std::time::Duration;
 use hololive_process::goflag::{self, FlagError, Kind};
 use serde::Serialize;
 
-use crate::pobroker::{Broker, ExitReason, StartupError};
+use crate::pobroker::{Broker, ExitReason, ServeError, StartupError};
 
 pub const REVISION: &str = match option_env!("HOLOLIVE_BUILD_REVISION") {
     Some(revision) => revision,
@@ -223,6 +223,23 @@ fn report_startup_failure(stderr: &Stderr, error: &StartupError) {
     );
 }
 
+fn report_failure(stderr: &Stderr, kind: &str, error: &impl ToString) {
+    write_line(
+        stderr,
+        &format!("po-broker {kind} cause={:?}\n", error.to_string()),
+    );
+}
+
+fn report_serve_error(stderr: &Stderr, exit_reason: Option<ExitReason>, error: &ServeError) {
+    match error.startup() {
+        Some(startup) if exit_reason == Some(ExitReason::StartupFailed) => {
+            report_startup_failure(stderr, startup);
+        }
+        Some(_) => {}
+        None => report_failure(stderr, "serve_failure", error),
+    }
+}
+
 async fn serve(
     options: &Options,
     inherited: Option<io::Result<StdUnixListener>>,
@@ -243,7 +260,9 @@ async fn serve(
         Some(inherited) => listener::inherited(inherited),
         None => listener::bind(&options.socket).await,
     };
-    let Ok(listener) = listener else {
+    let Ok(listener) =
+        listener.inspect_err(|error| report_failure(stderr, "listener_failure", error))
+    else {
         reporter.report(ExitReason::ListenerFailed);
         watcher.finish();
         return FAILURE;
@@ -252,10 +271,8 @@ async fn serve(
         bound_socket.get_or_init(|| options.socket.clone());
     }
     let served = broker.serve(listener, options.startup_timeout).await;
-    if broker.exit_reason() == Some(ExitReason::StartupFailed)
-        && let Some(error) = served.as_ref().err().and_then(|error| error.startup())
-    {
-        report_startup_failure(stderr, error);
+    if let Err(error) = &served {
+        report_serve_error(stderr, broker.exit_reason(), error);
     }
     if let Some(reason) = broker.exit_reason() {
         reporter.report(reason);

@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hololive_alarm_youtube::keys;
 use hololive_alarm_youtube::kv::{Hashes, Kv, KvError};
+use hololive_alarm_youtube::youtube::payload::{MarkerVerdict, marker_verdict};
 use hololive_shared::privacylog::pseudonym;
 use hololive_shared::rfc3339::{self, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -46,9 +47,8 @@ fn store(operation: &'static str) -> impl FnOnce(KvError) -> DedupError {
     move |source| DedupError::Store { operation, source }
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Serialize)]
 struct UpcomingMarker {
-    #[serde(default)]
     notified_at: String,
 }
 
@@ -126,12 +126,38 @@ impl<'a> Subject<'a> {
     }
 }
 
-#[derive(Debug)]
-pub enum Marker {
-    Absent,
-    Recent,
-    Stale,
-    Undecodable(serde_json::Error),
+type HeldUntilTaken = Option<Vec<String>>;
+
+#[derive(Clone)]
+pub struct Outstanding(Arc<Mutex<HeldUntilTaken>>);
+
+impl Default for Outstanding {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Some(Vec::new()))))
+    }
+}
+
+impl Outstanding {
+    fn lock(&self) -> MutexGuard<'_, HeldUntilTaken> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hold(&self, key: &str) -> bool {
+        self.lock()
+            .as_mut()
+            .map(|held| held.push(key.to_owned()))
+            .is_some()
+    }
+
+    pub fn forget(&self, keys: &[String]) {
+        if let Some(held) = self.lock().as_mut() {
+            held.retain(|key| !keys.contains(key));
+        }
+    }
+
+    pub fn take(&self) -> Vec<String> {
+        self.lock().take().unwrap_or_default()
+    }
 }
 
 pub struct Dedup<K> {
@@ -151,11 +177,25 @@ impl<K: Kv + Hashes> Dedup<K> {
         Self { kv }
     }
 
-    async fn claim(&self, key: &str) -> Result<bool, DedupError> {
-        let acquired = self
-            .kv
-            .set_nx(key, CLAIMED, NOTIFICATION_TTL)
+    async fn claim(&self, key: &str, outstanding: &Outstanding) -> Result<bool, DedupError> {
+        let dedup = self.clone();
+        let outstanding = outstanding.clone();
+        let claimed = key.to_owned();
+        let survives_caller = tokio::spawn(async move {
+            let acquired = dedup.kv.set_nx(&claimed, CLAIMED, NOTIFICATION_TTL).await?;
+            if acquired && !outstanding.hold(&claimed) {
+                dedup
+                    .release(
+                        &[claimed],
+                        "failed to release a claim acquired after its dispatch was cancelled",
+                    )
+                    .await;
+            }
+            Ok(acquired)
+        });
+        let acquired = survives_caller
             .await
+            .unwrap_or_else(|error| Err(KvError::new(error)))
             .map_err(|source| DedupError::Claim {
                 key: key.to_owned(),
                 source,
@@ -164,17 +204,24 @@ impl<K: Kv + Hashes> Dedup<K> {
         Ok(acquired)
     }
 
-    pub async fn claim_pair(&self, first: &str, second: &str) -> Result<bool, DedupError> {
-        if !self.claim(first).await? {
+    pub async fn claim_pair(
+        &self,
+        first: &str,
+        second: &str,
+        outstanding: &Outstanding,
+    ) -> Result<bool, DedupError> {
+        if !self.claim(first, outstanding).await? {
             return Ok(false);
         }
-        let second = self.claim(second).await;
+        let second = self.claim(second, outstanding).await;
         if !matches!(second, Ok(true)) {
+            let first = [first.to_owned()];
             self.release(
-                &[first.to_owned()],
+                &first,
                 "release notification claim after logical dedup skip",
             )
             .await;
+            outstanding.forget(&first);
         }
         second
     }
@@ -191,8 +238,8 @@ impl<K: Kv + Hashes> Dedup<K> {
     pub async fn claim_schedule_change(
         &self,
         event: keys::Event<'_>,
-        start: OffsetDateTime,
-        previous: &str,
+        (start, previous): (OffsetDateTime, &str),
+        outstanding: &Outstanding,
     ) -> Result<Option<Vec<String>>, DedupError> {
         let Some(old) = self.previous_schedule(event, start, previous).await? else {
             return Ok(None);
@@ -202,11 +249,11 @@ impl<K: Kv + Hashes> Dedup<K> {
             return Ok(None);
         }
         let room = event.room_transition(old, new);
-        if !self.claim(&room).await? {
+        if !self.claim(&room, outstanding).await? {
             return Ok(None);
         }
         let logical = event.schedule_transition(old, new);
-        match self.claim(&logical).await {
+        match self.claim(&logical, outstanding).await {
             Ok(true) => Ok(Some(vec![room, logical])),
             outcome => {
                 self.release(
@@ -214,6 +261,7 @@ impl<K: Kv + Hashes> Dedup<K> {
                     "failed to release claims after schedule change dedup skip",
                 )
                 .await;
+                outstanding.forget(&[room]);
                 outcome.map(|_| None)
             }
         }
@@ -413,8 +461,8 @@ impl<K: Kv + Hashes> Dedup<K> {
         &self,
         rooms: &[String],
         (subject, start): (Subject<'_>, OffsetDateTime),
-        window: (Duration, OffsetDateTime),
-    ) -> Result<Vec<Marker>, DedupError> {
+        now: OffsetDateTime,
+    ) -> Result<Vec<Result<bool, serde_json::Error>>, DedupError> {
         let marker_keys: Vec<String> = rooms
             .iter()
             .map(|room| subject.event(room).upcoming(start))
@@ -425,7 +473,7 @@ impl<K: Kv + Hashes> Dedup<K> {
         Ok(marker_keys
             .iter()
             .zip(values)
-            .map(|(key, value)| marker(key, value.as_deref(), window))
+            .map(|(key, value)| suppresses_catchup(key, value.as_deref(), now))
             .collect())
     }
 }
@@ -444,30 +492,26 @@ fn logical_change(
     Ok(ScheduleChange::between(&data.start_scheduled, current))
 }
 
-fn marker(key: &str, value: Option<&str>, (window, now): (Duration, OffsetDateTime)) -> Marker {
-    let Some(raw) = value else {
-        return Marker::Absent;
+fn suppresses_catchup(
+    key: &str,
+    marker: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<bool, serde_json::Error> {
+    let Some(marker) = marker else {
+        return Ok(false);
     };
-    let data: UpcomingMarker = match serde_json::from_str(raw) {
-        Ok(data) => data,
-        Err(error) => return Marker::Undecodable(error),
-    };
-    if data.notified_at.is_empty() {
-        return Marker::Absent;
-    }
-    let Ok(notified_at) = data.notified_at.parse::<Timestamp>() else {
-        tracing::warn!(
-            upcoming_key_token = %pseudonym(key),
-            notified_at = %data.notified_at,
-            "upcoming event notified timestamp corrupted, treating as not notified"
-        );
-        return Marker::Stale;
-    };
-    if now - notified_at.get() <= window {
-        Marker::Recent
-    } else {
-        Marker::Stale
-    }
+    Ok(match marker_verdict(marker.as_bytes(), now)? {
+        MarkerVerdict::Suppressed => true,
+        MarkerVerdict::Stale => false,
+        MarkerVerdict::InvalidTime(notified_at) => {
+            tracing::warn!(
+                upcoming_key_token = %pseudonym(key),
+                notified_at = %notified_at,
+                "upcoming event notified timestamp corrupted, treating as not notified"
+            );
+            false
+        }
+    })
 }
 
 fn unique_trimmed(values: &[String]) -> Vec<String> {

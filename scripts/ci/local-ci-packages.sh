@@ -46,9 +46,9 @@ scripttest_packages_for() {
         scripts/logs/*) SCRIPTTEST_MATCHES+=(logscripts) ;;
     esac
     case "$1" in
-        scripts/runtime/*|hololive/hololive-alarm-core/src/ledger/queries/claim_due.sql|crates/alarm-core/src/ledger/queries/claim_due.sql|\
-        hololive/hololive-alarm-core/src/ledger/queries/delivery_ready_predicate.sql|crates/alarm-core/src/ledger/queries/delivery_ready_predicate.sql|\
-        hololive/hololive-alarm-youtube/src/youtube/queries/fanout_claim.sql|crates/alarm-youtube/src/youtube/queries/fanout_claim.sql)
+        scripts/runtime/*|crates/alarm-core/src/ledger/queries/claim_due.sql|crates/alarm-core/src/ledger/queries/delivery_ready_predicate.sql|\
+        crates/alarm-core/src/ledger/queries/alarm_dispatch_retention_delete_*.sql|crates/alarm-core/src/ledger/queries/delete_orphan_events.sql|\
+        crates/alarm-youtube/src/youtube/queries/fanout_claim.sql)
             SCRIPTTEST_MATCHES+=(runtimescripts) ;;
     esac
     case "$1" in

@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::sourceobservation::{LiveSessionV1, LiveSnapshotV1, Provider};
 use hololive_youtube_canonical::model::system_time;
-use hololive_youtube_reconcile::live::{self, Decision, FactStatus, SessionFact, SessionState};
+use hololive_youtube_reconcile::live::{self, Decision, FactStatus, SessionFact};
 
 use super::super::application::reconciled;
 use super::super::error::Error;
@@ -17,8 +16,8 @@ mod finalizer;
 pub mod persist;
 pub mod state;
 
-pub use persist::{upsert_confirmed_premiere, write_session};
-pub use state::{headless, load as load_state, load_sessions, session_row};
+pub use persist::{persist_decision, upsert_confirmed_premiere, write_session};
+pub use state::{headless, load as load_state, load_sessions};
 
 const LOCK_SUBJECT: Statement = Statement::asset(include_str!("../queries/lock_live_subject.sql"));
 
@@ -52,20 +51,12 @@ pub(super) async fn reconcile(
     let stored = state.sessions.clone();
     let mut decision = live::reduce(state, &evidence, grace, observation.received_at)
         .map_err(Error::LiveReduce)?;
-    persist::decision(querier, &stored, &mut decision).await?;
+    persist_decision(querier, &stored, &mut decision).await?;
     Ok(Reconciled {
         live_runtime_video_ids: runtime_video_ids(&decision),
         applications: reconciled(decision.applications),
         notifications_queued: false,
     })
-}
-
-pub async fn persist_decision(
-    querier: &impl Querier,
-    stored: &BTreeMap<String, SessionState>,
-    decision: &mut Decision,
-) -> Result<(), Error> {
-    persist::decision(querier, stored, decision).await
 }
 
 pub(super) fn runtime_video_ids(decision: &Decision) -> Vec<String> {
@@ -113,10 +104,11 @@ fn fact(observation: &Observation, session: &LiveSessionV1) -> SessionFact {
             .get(&session.video_id)
             .copied()
     });
+    let status = FactStatus::parse(&session.status);
     SessionFact {
         video_id: session.video_id.clone(),
         channel_id: session.channel_id.clone(),
-        status: FactStatus::parse(&session.status),
+        status,
         title: session.title.clone(),
         topic_id: session.topic_id.clone(),
         thumbnail_url: session.thumbnail_url.clone(),
@@ -124,18 +116,16 @@ fn fact(observation: &Observation, session: &LiveSessionV1) -> SessionFact {
         schedule_observed_at: schedule_observed_at.map(system_time),
         started_at: session.started_at.map(system_time),
         ended_at: session.ended_at.map(system_time),
-        live_start_confirmed: start_confirmed(observation.provider(), session),
+        live_start_confirmed: status == FactStatus::Live
+            && start_confirmed(observation.provider(), session.started_at.is_some()),
         verified_terminal: false,
     }
 }
 
-pub(super) fn start_confirmed(provider: Provider, session: &LiveSessionV1) -> bool {
-    if session.status != "LIVE" {
-        return false;
-    }
+pub(super) const fn start_confirmed(provider: Provider, started: bool) -> bool {
     match provider {
         Provider::YouTubeJs => true,
-        Provider::Holodex => session.started_at.is_some(),
+        Provider::Holodex => started,
         Provider::HololiveOfficial => false,
     }
 }

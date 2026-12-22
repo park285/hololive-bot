@@ -32,9 +32,7 @@ use crate::bot::orchestration::lifecycle::{
     BotLifecycle, IrisReady, LifecycleConfig, LifecycleError, ReadyCache,
 };
 use crate::bot::orchestration::notice_runner::NoticeRunner;
-use crate::bot::orchestration::transport::{
-    NoticeOutboxWriter, NoticeReplySink, OutboxTransport, ReplyOutboxWriter,
-};
+use crate::bot::orchestration::transport::{NoticeOutboxWriter, NoticeReplySink, OutboxTransport};
 
 type NoticeQueue = Mutex<VecDeque<Result<Option<Notice>, scheduleposter::Error>>>;
 
@@ -227,15 +225,6 @@ struct FailOnceOutboxWriter {
     outcomes: OutcomeLog,
 }
 
-impl ReplyOutboxWriter for Arc<FailOnceOutboxWriter> {
-    async fn record_reply(
-        &self,
-        entry: &ReplyOutboxEntry,
-    ) -> Result<ReplyInsertOutcome, DurabilityError> {
-        self.repo.record_reply(entry).await
-    }
-}
-
 impl NoticeOutboxWriter for Arc<FailOnceOutboxWriter> {
     async fn record_pair(
         &self,
@@ -251,7 +240,7 @@ impl NoticeOutboxWriter for Arc<FailOnceOutboxWriter> {
         if should_fail {
             return Err(DurabilityError::InvalidArgument(Invalid::EmptyPayload));
         }
-        let outcome = self.repo.record_pair(entries).await?;
+        let outcome = self.repo.insert_pair(entries).await?;
         self.outcomes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -370,7 +359,7 @@ impl ScheduleCardRenderer for SeededCards {
         )))
     }
 
-    fn render_changes(
+    fn render_notice(
         &self,
         request: ScheduleRequest<'_>,
         _post_ids: &[i64],
@@ -387,12 +376,12 @@ impl ScheduleCardRenderer for Shared<SeededCards> {
         (**self).render_schedule(request)
     }
 
-    fn render_changes(
+    fn render_notice(
         &self,
         request: ScheduleRequest<'_>,
         post_ids: &[i64],
     ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
-        (**self).render_changes(request, post_ids)
+        (**self).render_notice(request, post_ids)
     }
 }
 
@@ -530,7 +519,7 @@ impl ScheduleCardRenderer for Shared<VaryingCards> {
         future::ready(Ok(Bytes::from(format!("card-v{version}").into_bytes())))
     }
 
-    fn render_changes(
+    fn render_notice(
         &self,
         request: ScheduleRequest<'_>,
         _post_ids: &[i64],

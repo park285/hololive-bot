@@ -120,19 +120,14 @@ fn month_number(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, top_y: f64, scale: f64) 
     c.fill(&placed, p.num_fg);
 }
 
-fn masthead_labels(sh: &Sheet<'_, '_>) -> (String, String) {
-    let spec = sh.spec;
-    let (m, n) = (spec.month_number(), spec.entries.len());
+fn stamp_label(sh: &Sheet<'_, '_>) -> String {
+    let n = sh.spec.entries.len();
     if n == 0 {
-        (format!("{m}월 기념일 달력"), "기념일 없음".to_owned())
-    } else if spec.is_bday {
-        (format!("{m}월 생일 달력"), format!("생일 {n}명"))
+        "기념일 없음".to_owned()
+    } else if sh.spec.is_bday {
+        format!("생일 {n}명")
     } else {
-        let days = sh.active_days();
-        (
-            format!("{m}월 데뷔 기념일 달력"),
-            format!("{days}일 · 총 {n}명"),
-        )
+        format!("{}일 · 총 {n}명", sh.active_days())
     }
 }
 
@@ -149,7 +144,7 @@ fn masthead(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
     );
     let kt = tracked(13.5, Face::Bold, 0.2);
     c.text_mid(left(kt, &kicker, tx, top_y + 31.0 * scale), p.sub_ink);
-    let (title, stamp) = masthead_labels(sh);
+    let (title, stamp) = (spec.title(), stamp_label(sh));
     let tt = tracked(42.0 * scale, Face::Impact, -0.6);
     c.text_mid(left(tt, &title, tx, top_y + 73.0 * scale), p.ink);
     let st = tracked(14.0, Face::XBold, 0.1);

@@ -173,21 +173,6 @@ fn search_roster() -> Snapshot {
 }
 
 #[test]
-fn best_match_follows_strategy_order_and_prefers_hololive() {
-    let snapshot = search_roster();
-    let channel =
-        |query| best_match(&snapshot, query).map(|channel| (channel.id, channel.name, channel.org));
-    let found =
-        |id: &str, name: &str| Some((id.to_owned(), name.to_owned(), "Hololive".to_owned()));
-    assert_eq!(channel("미꼬짱"), found("UC_miko", "미코"));
-    assert_eq!(channel("공유"), found("UC_shared_holo", "Shared Holo"));
-    assert_eq!(channel("sakura"), found("UC_miko", "미코"));
-    assert_eq!(channel("かなた"), found("UC_ja", "かなた"));
-    assert_eq!(channel("uc_bare"), found("UC_bare", "UC_bare"));
-    assert_eq!(channel("없는 이름"), None);
-}
-
-#[test]
 fn member_profile_reports_ambiguity_without_org() {
     let snapshot = search_roster();
     let Lookup::Ambiguous(candidates) = member_profile(&snapshot, "Sakura Miko") else {
@@ -199,10 +184,17 @@ fn member_profile_reports_ambiguity_without_org() {
         Lookup::Found(member) => Some(member.id),
         Lookup::Ambiguous(_) | Lookup::NotFound => None,
     };
-    assert_eq!(id("Sakura Miko (Indie)"), Some(2));
-    assert_eq!(id("Sakura Miko (Hololive)"), Some(1));
-    assert_eq!(id("미코"), Some(1));
-    assert_eq!(id("없는 이름"), None);
+    for (query, want) in [
+        ("Sakura Miko (Indie)", Some(2)),
+        ("Sakura Miko (Hololive)", Some(1)),
+        ("미코", Some(1)),
+        ("미꼬짱", Some(1)),
+        ("sakura", Some(1)),
+        ("uc_bare", Some(6)),
+        ("없는 이름", None),
+    ] {
+        assert_eq!(id(query), want, "{query}");
+    }
     let Lookup::Found(japanese) = member_profile(&snapshot, "かなた") else {
         panic!("expected japanese-only member");
     };

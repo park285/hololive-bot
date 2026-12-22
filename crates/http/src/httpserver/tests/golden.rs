@@ -13,13 +13,13 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::httpserver::{
-    Extra, Handler, Metrics, Reply, ReplyFuture, Responder, Route, Router, RuntimeRoutes, raw_json,
+    Extra, Handler, Metrics, Reply, ReplyFuture, Responder, Route, Router, RuntimeRoutes,
 };
 use logging::Builder;
 
 const READY: &[u8] = br#"{"status":"ready","runtime":"collector","pending_queue":null}"#;
 const EXPOSITION: &[u8] = b"# TYPE fixture_total counter\nfixture_total 1\n";
-const API_KEY: &str = "fixture-key";
+pub(super) const API_KEY: &str = "fixture-key";
 
 #[derive(Clone, Default)]
 pub(super) struct Sink(Arc<Mutex<Vec<u8>>>);
@@ -60,8 +60,17 @@ pub(super) fn settings() -> LoggingSettings {
     }
 }
 
+fn typed(body: &'static [u8], content_type: &'static str) -> Reply {
+    let mut reply = Reply::new(Bytes::from_static(body));
+    reply.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    reply
+}
+
 fn ready() -> Responder {
-    Arc::new(|| -> ReplyFuture { Box::pin(async { raw_json(StatusCode::OK, READY.to_vec()) }) })
+    Arc::new(|| -> ReplyFuture { Box::pin(async { typed(READY, "application/json") }) })
 }
 
 fn fixed(reply: Reply) -> Handler {
@@ -80,14 +89,7 @@ fn fixture(parts: &Parts) -> Option<Handler> {
         "/boom" => Some(Box::new(|_| -> ReplyFuture {
             Box::pin(async { panic!("fixture panic") })
         })),
-        "/plain" => {
-            let mut reply = Reply::new(Bytes::from_static(b"ok"));
-            reply.headers_mut().insert(
-                http::header::CONTENT_TYPE,
-                http::HeaderValue::from_static("text/plain; charset=utf-8"),
-            );
-            Some(fixed(reply))
-        }
+        "/plain" => Some(fixed(typed(b"ok", "text/plain; charset=utf-8"))),
         "/escape" => Some(fixed(crate::httpserver::json(
             StatusCode::BAD_REQUEST,
             &Escaped {
@@ -105,7 +107,7 @@ struct Escaped {
     detail: &'static str,
 }
 
-fn metrics() -> Metrics {
+pub(super) fn metrics() -> Metrics {
     Metrics {
         exposition: Arc::new(|| Box::pin(async { EXPOSITION.to_vec() })),
         workers: None,
@@ -127,7 +129,7 @@ fn custom_runtime() -> Router {
     })
 }
 
-fn send(router: &Router, method: Method, path: &str, headers: &[(&str, &str)]) -> Reply {
+pub(super) fn send(router: &Router, method: Method, path: &str, headers: &[(&str, &str)]) -> Reply {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()
@@ -141,7 +143,7 @@ fn send(router: &Router, method: Method, path: &str, headers: &[(&str, &str)]) -
     runtime.block_on(router.respond(request, peer))
 }
 
-fn body_text(reply: &Reply) -> String {
+pub(super) fn body_text(reply: &Reply) -> String {
     let raw = reply.body().to_vec();
     if reply.headers().get("content-encoding").is_none() {
         return String::from_utf8(raw).expect("utf-8 body");
@@ -153,7 +155,7 @@ fn body_text(reply: &Reply) -> String {
     text
 }
 
-fn header<'a>(reply: &'a Reply, name: &str) -> Option<&'a str> {
+pub(super) fn header<'a>(reply: &'a Reply, name: &str) -> Option<&'a str> {
     reply
         .headers()
         .get(name)

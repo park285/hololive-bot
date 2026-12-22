@@ -15,11 +15,11 @@ const UNCONFIRMED: &str =
     "등록 결과를 확인하지 못했습니다. 같은 이벤트에서 다시 입력하면 점수만 안전하게 갱신됩니다.";
 
 pub struct EventGradeHandler<E> {
-    registrar: Option<E>,
+    registrar: E,
 }
 
 impl<E: EventGradeRegistrar> EventGradeHandler<E> {
-    pub const fn new(registrar: Option<E>) -> Self {
+    pub const fn new(registrar: E) -> Self {
         Self { registrar }
     }
 
@@ -41,16 +41,13 @@ impl<E: EventGradeRegistrar> EventGradeHandler<E> {
         let Some(params) = params.filter(|item| item.score > 0) else {
             return USAGE.to_owned();
         };
-        let Some(registrar) = &self.registrar else {
-            return UNAVAILABLE.to_owned();
-        };
         let request = EventGradeRequest {
             room_id: ctx.cmd.room.clone(),
             user_id: ctx.cmd.user_id.clone(),
             region: params.region,
             score: params.score,
         };
-        match registrar.register(&request).await {
+        match self.registrar.register(&request).await {
             Ok(EventGradeResponse::Registered { region, window }) if region == params.region => {
                 format_registered(region, params.score, window, ctx.now)
             }

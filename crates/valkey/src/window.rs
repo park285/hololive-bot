@@ -8,7 +8,6 @@ use super::{Error, Valkey, command, eval, unix_millis};
 
 const ALLOW: &str = include_str!("scripts/sliding_window.lua");
 const DEFAULT_PREFIX: &str = "ratelimit:sliding";
-const HOSTNAME: &str = "/proc/sys/kernel/hostname";
 
 pub struct SlidingWindow {
     connection: ConnectionManager,
@@ -18,30 +17,18 @@ pub struct SlidingWindow {
 }
 
 impl SlidingWindow {
-    pub fn new(valkey: &Valkey, prefix: &str) -> Result<Self, Error> {
-        let host = std::fs::read_to_string(HOSTNAME)
-            .map_err(|error| Error::Config(format!("resolve instance id: hostname: {error}")))?;
-        Self::with_host(valkey, prefix, &host)
-    }
-
-    pub(super) fn with_host(valkey: &Valkey, prefix: &str, host: &str) -> Result<Self, Error> {
-        let host = host.trim();
-        if host.is_empty() {
-            return Err(Error::Config(
-                "resolve instance id: hostname is empty".to_owned(),
-            ));
-        }
+    pub fn new(valkey: &Valkey, prefix: &str) -> Self {
         let prefix = if prefix.is_empty() {
             DEFAULT_PREFIX
         } else {
             prefix
         };
-        Ok(Self {
+        Self {
             connection: valkey.connection(),
             prefix: prefix.to_owned(),
-            instance: format!("{}:{}", sanitize(host), uuid::Uuid::new_v4()),
+            instance: uuid::Uuid::new_v4().to_string(),
             sequence: AtomicU64::new(0),
-        })
+        }
     }
 
     async fn decide(&self, bucket: &str, limit: i64, window: Duration) -> Result<Decision, Error> {
@@ -123,16 +110,4 @@ pub fn ttl_seconds(window: Duration) -> u64 {
     window
         .as_secs()
         .saturating_add(u64::from(window.subsec_nanos() > 0))
-}
-
-pub fn sanitize(host: &str) -> String {
-    host.chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }

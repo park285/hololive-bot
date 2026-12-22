@@ -45,11 +45,20 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
   exit 2
 fi
 
-sql="$(dirname "${BASH_SOURCE[0]}")/sql/alarm-dispatch/retention.sql"
-[[ -s "$sql" ]] || { echo "missing or empty SQL: $sql" >&2; exit 2; }
-psql "$DATABASE_URL" \
-  -v ON_ERROR_STOP=1 \
-  -v status="$status" \
-  -v timestamp_column="${status}_at" \
-  -v retention_days="$retention_days" \
-  -v limit="$limit" <"$sql"
+queries="$(dirname "${BASH_SOURCE[0]}")/../../crates/alarm-core/src/ledger/queries"
+deliveries="$queries/alarm_dispatch_retention_delete_${status}.sql"
+events="$queries/delete_orphan_events.sql"
+for sql in "$deliveries" "$events"; do
+  [[ -s "$sql" ]] || { echo "missing or empty SQL: $sql" >&2; exit 2; }
+done
+
+execute_worker_query() {
+  printf 'PREPARE %s(int, bigint) AS\n' "$1"
+  cat -- "$2"
+  printf ';\nEXECUTE %s(%s, %s);\n' "$1" "$retention_days" "$limit"
+}
+
+{
+  execute_worker_query delete_deliveries "$deliveries"
+  execute_worker_query delete_events "$events"
+} | psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1

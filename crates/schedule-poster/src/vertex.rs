@@ -69,7 +69,7 @@ pub struct Call<'a> {
     pub contents: &'a [Content],
     pub config: &'a GenerationConfig,
     pub timeout: Option<Duration>,
-    pub deadline: Option<Instant>,
+    pub deadline: Instant,
 }
 
 impl Vertex {
@@ -113,18 +113,14 @@ impl Vertex {
         streamed: &mut stream::Streamed,
     ) -> Result<(), VertexError> {
         let now = Instant::now();
-        let deadline = match (call.timeout.map(|timeout| now + timeout), call.deadline) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let deadline = call
+            .timeout
+            .map_or(call.deadline, |timeout| (now + timeout).min(call.deadline));
         let body = request::encode(call.contents, call.config, token);
         let read = self.send_and_read((call.model, body), deadline, streamed);
-        let outcome = match deadline {
-            Some(deadline) => tokio::time::timeout_at(deadline, read)
-                .await
-                .unwrap_or(Err(VertexError::Timeout)),
-            None => read.await,
-        };
+        let outcome = tokio::time::timeout_at(deadline, read)
+            .await
+            .unwrap_or(Err(VertexError::Timeout));
         streamed.close_hop();
         outcome
     }
@@ -132,7 +128,7 @@ impl Vertex {
     async fn send_and_read(
         &self,
         (model, body): (&str, Vec<u8>),
-        deadline: Option<Instant>,
+        deadline: Instant,
         streamed: &mut stream::Streamed,
     ) -> Result<(), VertexError> {
         let token = self
@@ -154,14 +150,12 @@ impl Vertex {
             )
             .header(CONTENT_TYPE, "application/json")
             .body(body);
-        if let Some(deadline) = deadline {
-            let seconds = deadline
-                .saturating_duration_since(Instant::now())
-                .as_secs_f64()
-                .ceil();
-            if seconds > 0.0 {
-                request = request.header("x-server-timeout", format!("{seconds:.0}"));
-            }
+        let seconds = deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs_f64()
+            .ceil();
+        if seconds > 0.0 {
+            request = request.header("x-server-timeout", format!("{seconds:.0}"));
         }
         let response = request.send().await.map_err(VertexError::from_reqwest)?;
         if !response.status().is_success() {

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, invariant};
 use hololive_collector_core::collection::{
     JobClass, JobContract, JobKind, JobMembership, Revoked, TargetSnapshot,
 };
@@ -200,7 +200,7 @@ impl Candidate {
             ));
         }
         let interval = Duration::from_millis(minimum.unsigned_abs());
-        JobSpec::new(kind, subject, interval).map_err(|error| invariant(&error.to_string()))
+        JobSpec::new(kind, subject, interval).map_err(|error| invariant(error.to_string()))
     }
 }
 
@@ -254,14 +254,6 @@ fn summarize(first: &CollectError, count: usize) -> String {
     } else {
         format!("{first} (and {} more rows)", count - 1)
     }
-}
-
-fn invariant(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::InternalInvariant,
-        FailureClass::Internal,
-        message,
-    )
 }
 
 fn contract_error(message: &str) -> Error {

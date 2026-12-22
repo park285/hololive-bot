@@ -1,11 +1,12 @@
+use std::io;
 use std::time::Duration;
 
 use hololive_collector_core::collecterr::CollectError;
 use hololive_collector_core::collection::{
-    CollectResult, JobKind, RetryBounds, RetrySchedule, Revoked, RunOutput,
+    CollectResult, CursorReader, JobKind, RetryBounds, RetrySchedule, Revoked, RunOutput,
 };
-use hololive_collector_youtubejs::youtubejscollector::CursorReader;
-use hololive_db::postgres::Querier;
+use hololive_db::postgres::{self, AcquirePolicy, Querier};
+use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, ObservationKind as Kind, Provider,
 };
@@ -14,6 +15,7 @@ use time::OffsetDateTime;
 
 use super::repository::{Page, counts, publishing};
 use crate::fixture::{CHANNEL_A, DEFERRED_STATE};
+use crate::publish::publisher::cursor_error;
 use crate::publish::{Error, Outcome, Publisher, PublisherConfig};
 
 const CONFIG: PublisherConfig = PublisherConfig {
@@ -50,7 +52,7 @@ fn publish_failures_keep_their_classification_and_revocation() {
             FailureClass::Transient,
         ),
         (
-            Error::Timeout("publish"),
+            Error::Lease(crate::Error::Timeout("publish")),
             CollectionErrorCode::PublishRejected,
             FailureClass::Transient,
         ),
@@ -102,6 +104,88 @@ async fn contract_snapshots_read_the_current_generation_of_every_emission() {
             .expect("generation"),
         2
     );
+}
+
+#[tokio::test]
+async fn a_cursor_read_without_a_free_connection_is_a_collection_timeout_whichever_limit_fires() {
+    let database = TestDatabase::new().await;
+    let short = Duration::from_millis(100);
+    for (pool_limit, db_timeout) in [
+        (None, short),
+        (Some(short), CONFIG.db_timeout),
+        (Some(short), short),
+    ] {
+        let policy = pool_limit.map(|timeout| AcquirePolicy {
+            reserved_conns: 0,
+            timeout,
+        });
+        let pool = database
+            .open_role_pool_with("hololive_collector_d", 1, policy)
+            .await;
+        let _held = pool.acquire().await.expect("only lease");
+        let publisher = Publisher::new(
+            pool,
+            PublisherConfig {
+                db_timeout,
+                ..CONFIG
+            },
+        );
+        let error = publisher
+            .latest_checkpoint_cursor(Provider::YouTubeJs, Kind::CommunityPage, CHANNEL_A)
+            .await
+            .expect_err("the pool has no free connection");
+        assert_eq!(
+            (error.code(), error.class()),
+            (
+                CollectionErrorCode::CollectionTimeout,
+                FailureClass::Timeout
+            ),
+            "pool {pool_limit:?}, db {db_timeout:?}: {error}"
+        );
+        assert!(
+            error.to_string().starts_with("latest checkpoint cursor: "),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn cursor_read_failures_are_classified_from_their_whole_source_chain() {
+    let refused = || postgres::Error::Dial(io::Error::from(io::ErrorKind::ConnectionRefused));
+    let transient = [
+        Error::Db {
+            operation: "load",
+            source: refused(),
+        },
+        Error::Lease(crate::Error::Db {
+            operation: "connect",
+            source: refused(),
+        }),
+    ];
+    for error in transient {
+        let collected = cursor_error(error);
+        assert_eq!(
+            (collected.code(), collected.class()),
+            (
+                CollectionErrorCode::CollectionFailed,
+                FailureClass::Transient
+            ),
+            "{collected}"
+        );
+        assert!(collected.to_string().contains("latest checkpoint cursor"));
+    }
+    let unclassified = [
+        Error::Lease(crate::Error::Db {
+            operation: "connect",
+            source: postgres::Error::PoolClosed,
+        }),
+        Error::Invalid("subject".to_owned()),
+    ];
+    for error in unclassified {
+        let collected = cursor_error(error);
+        assert!(collected.is_unclassified(), "{collected}");
+        assert!(collected.to_string().contains("latest checkpoint cursor"));
+    }
 }
 
 #[tokio::test]

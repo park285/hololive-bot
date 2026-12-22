@@ -1,6 +1,6 @@
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, invariant};
 use hololive_db::postgres::{Lease, Pool, Querier, Statement};
-use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Status};
+use hololive_model::contracts::sourceobservation::Status;
 use tokio::time::{Instant, timeout_at};
 
 use super::QueueStore;
@@ -29,14 +29,6 @@ pub fn bounded_count(value: usize, cap: usize) -> Result<BoundedCount, CollectEr
         }),
         std::cmp::Ordering::Greater => Err(invariant("pending queue count is outside bounds")),
     }
-}
-
-fn invariant(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::InternalInvariant,
-        FailureClass::Internal,
-        message,
-    )
 }
 
 #[derive(Clone)]

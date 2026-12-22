@@ -599,8 +599,7 @@ fn log_failed(item: &ActiveChannel<'_>, error: &Failure) {
     );
 }
 
-fn classify_translate_fault(failure: super::retry::Failure<StageError>) -> SyncFault {
-    let error = failure.into_error();
+fn classify_translate_fault(error: StageError) -> SyncFault {
     let unavailable = error.service_failure() && !error.rejected();
     let wrapped = Failure::wrap("translate collected schedule rows", error);
     if unavailable {

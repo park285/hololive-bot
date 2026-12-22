@@ -60,21 +60,11 @@ target_value() {
   name="${target^^}_${suffix}"
   printf '%s\n' "${!name}"
 }
-remote_log_service_name() {
-  local target="$1"
-  local service="$2"
-  case "${target}:${service}" in
-    *) printf '%s\n' "${service}" ;;
-  esac
-}
 remote_log_include_patterns() {
-  local target="$1"
-  local service="$2"
-  local remote_service
-  remote_service="$(remote_log_service_name "${target}" "${service}")"
-  printf '%s\n' "${remote_service}.log"
-  printf '%s\n' "${remote_service}.log.*"
-  printf '%s\n' "archive/${remote_service}*"
+  local service="$1"
+  printf '%s\n' "${service}.log"
+  printf '%s\n' "${service}.log.*"
+  printf '%s\n' "archive/${service}*"
 }
 validate_target_service() {
   local target="$1"
@@ -87,31 +77,6 @@ validate_target_service() {
   done
   echo "ERROR: unknown service for ${target}: ${service}" >&2
   exit 1
-}
-is_default_target_service() {
-  local target="$1"
-  local service="$2"
-  local candidate
-  for candidate in $(target_services "${target}"); do
-    if [[ "${candidate}" == "${service}" ]]; then
-      return 0
-    fi
-  done
-  return 1
-}
-ssh_base() {
-  local target="$1"
-  local host_key_alias ssh_key host_key_alias_args=""
-  host_key_alias="$(target_value "${target}" HOST_KEY_ALIAS)"
-  ssh_key="$(target_value "${target}" SSH_KEY)"
-  if [[ -n "${host_key_alias}" ]]; then
-    host_key_alias_args="$(printf -- '-o HostKeyAlias=%q' "${host_key_alias}")"
-  fi
-  if [[ -n "${ssh_key}" ]]; then
-    printf 'ssh -i %q -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 %s' "${ssh_key}" "${host_key_alias_args}"
-  else
-    printf 'ssh -o BatchMode=yes -o ConnectTimeout=10 %s' "${host_key_alias_args}"
-  fi
 }
 rsync_ssh_base() {
   local target="$1"
@@ -141,27 +106,10 @@ normalize_mirror_permissions() {
   find "${dst}" -type d -exec chmod 2750 {} +
   find "${dst}" -type f -exec chmod 0640 {} +
 }
-ensure_service_aliases() {
-  local target="$1"
-  local dst service remote_service
-  dst="$(target_dir "${target}")"
-  for service in $(target_services "${target}"); do
-    remote_service="$(remote_log_service_name "${target}" "${service}")"
-    if [[ "${service}" == "${remote_service}" ]]; then
-      continue
-    fi
-    if [[ -f "${dst}/${remote_service}.log" ]]; then
-      (
-        cd "${dst}"
-        ln -sfn "${remote_service}.log" "${service}.log"
-      )
-    fi
-  done
-}
 sync_once_remote() {
   local target="$1"
   ensure_log_root
-  local dst service remote_service user_host remote_log_dir
+  local dst service user_host remote_log_dir
   dst="$(target_dir "${target}")"
   mkdir -p "${dst}"
   if ! command -v rsync >/dev/null 2>&1; then
@@ -172,7 +120,7 @@ sync_once_remote() {
   for service in $(target_services "${target}"); do
     while IFS= read -r pattern; do
       rsync_includes+=(--include="${pattern}")
-    done < <(remote_log_include_patterns "${target}" "${service}")
+    done < <(remote_log_include_patterns "${service}")
   done
   user_host="$(target_value "${target}" USER_HOST)"
   remote_log_dir="$(target_value "${target}" REMOTE_LOG_DIR)"
@@ -187,7 +135,6 @@ sync_once_remote() {
     -e "$(rsync_ssh_base "${target}")" \
     "${user_host}:${remote_log_dir}/" \
     "${dst}/"
-  ensure_service_aliases "${target}"
   date -Is > "${dst}/.last_sync"
   normalize_mirror_permissions "${dst}"
   echo "synced: ${user_host}:${remote_log_dir} -> ${dst}" >&2
@@ -242,9 +189,7 @@ service_log_path() {
   local main_file mirror_file
   main_file="${LOG_ROOT}/${service}.log"
   mirror_file="$(target_dir "${target}")/${service}.log"
-  if ! is_default_target_service "${target}" "${service}" && [[ -e "${mirror_file}" ]]; then
-    printf '%s\n' "${mirror_file}"
-  elif [[ -e "${main_file}" ]]; then
+  if [[ -e "${main_file}" ]]; then
     printf '%s\n' "${main_file}"
   elif [[ -e "${mirror_file}" ]]; then
     printf '%s\n' "${mirror_file}"

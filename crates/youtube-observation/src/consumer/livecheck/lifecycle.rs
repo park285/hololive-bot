@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::sourceobservation::{
-    LiveCheckUnknownReason, LiveSessionV1, VideoAvailability, VideoLiveCheckV1,
+    LiveCheckUnknownReason, VideoAvailability, VideoLiveCheckV1,
 };
 use hololive_youtube_canonical::model::{LiveStatus, system_time};
 use hololive_youtube_reconcile::live::{
@@ -30,9 +30,6 @@ fn fact(payload: &VideoLiveCheckV1, session: &SessionState, status: FactStatus) 
 }
 
 fn gate(payload: &VideoLiveCheckV1, session: &SessionState) -> Result<(), Decision> {
-    if session.status == LiveStatus::Ended {
-        return Err(Decision::KEEP_ENDED);
-    }
     if !payload.identity_confirmed {
         return Err(Decision::IdentityUnconfirmed);
     }
@@ -70,16 +67,12 @@ impl Check<'_> {
         if payload.availability == Some(VideoAvailability::PublicUnavailable) {
             return Err(Decision::PublicUnavailableNotPositive);
         }
-        let positive = LiveSessionV1 {
-            video_id: payload.video_id.clone(),
-            channel_id: session.channel_id.clone(),
-            status: LiveStatus::Live.label().to_owned(),
-            started_at: payload.started_at,
-            ..LiveSessionV1::default()
-        };
         Ok(SessionFact {
             started_at: payload.started_at.map(system_time),
-            live_start_confirmed: start_confirmed(self.observation.provider(), &positive),
+            live_start_confirmed: start_confirmed(
+                self.observation.provider(),
+                payload.started_at.is_some(),
+            ),
             ..fact(payload, session, FactStatus::Live)
         })
     }

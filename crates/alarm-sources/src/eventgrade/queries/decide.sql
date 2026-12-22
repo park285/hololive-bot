@@ -11,7 +11,7 @@ WITH ready AS MATERIALIZED (
         GROUP BY b.observed_at
         HAVING count(*) BETWEEN 1 AND 32
     ) b ON true
-    WHERE q.region = ANY($1::text[]) AND q.outcome IS NULL AND greatest(c.event_ends_at,c.reveals_at) <= statement_timestamp()
+    WHERE q.region = $1 AND q.outcome IS NULL AND greatest(c.event_ends_at,c.reveals_at) <= statement_timestamp()
       AND (b.ranks IS NOT NULL OR greatest(c.event_ends_at,c.reveals_at)+interval '24 hours' <= statement_timestamp())
     ORDER BY greatest(c.event_ends_at,c.reveals_at),q.id LIMIT 100
     FOR SHARE OF c SKIP LOCKED FOR UPDATE OF q SKIP LOCKED

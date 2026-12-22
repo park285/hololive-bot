@@ -14,6 +14,13 @@ pub enum LookupOutcome<T> {
     Handled,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub name: String,
+    pub channel_ids: Vec<String>,
+    pub group: bool,
+}
+
 pub struct LookupContext<'a, L, R> {
     pub lookup: &'a L,
     pub reply: &'a R,
@@ -82,6 +89,30 @@ pub async fn find_active_member_with_candidates<L: MemberLookup, R: ReplySink>(
 ) -> Result<LookupOutcome<Channel>, HandlerError> {
     match find_active_member_profile(ctx, member_name, command_example).await? {
         LookupOutcome::Resolved(member) => Ok(LookupOutcome::Resolved(Channel::of_member(&member))),
+        LookupOutcome::Handled => Ok(LookupOutcome::Handled),
+    }
+}
+
+pub async fn resolve_target<L: MemberLookup, R: ReplySink>(
+    ctx: &LookupContext<'_, L, R>,
+    query: &str,
+    command_example: &str,
+) -> Result<LookupOutcome<Target>, HandlerError> {
+    if let Some(group) = ctx.lookup.find_group(query).await?
+        && !group.members.is_empty()
+    {
+        return Ok(LookupOutcome::Resolved(Target {
+            channel_ids: group.channel_ids().into_iter().map(str::to_owned).collect(),
+            name: group.name,
+            group: true,
+        }));
+    }
+    match find_active_member_with_candidates(ctx, query, command_example).await? {
+        LookupOutcome::Resolved(channel) => Ok(LookupOutcome::Resolved(Target {
+            name: channel.name,
+            channel_ids: vec![channel.id],
+            group: false,
+        })),
         LookupOutcome::Handled => Ok(LookupOutcome::Handled),
     }
 }

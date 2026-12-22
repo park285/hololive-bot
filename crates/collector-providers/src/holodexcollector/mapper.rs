@@ -1,13 +1,12 @@
 use std::collections::BTreeSet;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, drift};
 use hololive_collector_core::collection::SCHEDULE_SUBJECT;
 use hololive_collector_core::providerhttp::JsonDocument;
 use hololive_model::contracts::sourceobservation::{
-    ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, FailureClass,
-    GlobalChannelCoverageV1, LiveFiltersV1, LiveSessionV1, LiveSnapshotV1,
-    MAX_SCHEDULE_COLLABO_TALENT_NAMES, PhotoVariantV1, ScheduleCoverageV1, ScheduleItemV1,
-    ScheduleSnapshotV1, normalize_https_url,
+    ChannelPhotoCoverageV1, ChannelPhotoV1, GlobalChannelCoverageV1, LiveFiltersV1, LiveSessionV1,
+    LiveSnapshotV1, MAX_SCHEDULE_COLLABO_TALENT_NAMES, PhotoVariantV1, ScheduleCoverageV1,
+    ScheduleItemV1, ScheduleSnapshotV1, normalize_https_url,
 };
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
@@ -64,21 +63,13 @@ pub struct LiveRow {
     mentions: BTreeSet<String>,
 }
 
-fn drift(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::ParserDrift,
-        FailureClass::DataContract,
-        message,
-    )
-}
-
 pub fn parse_live_rows(body: &JsonDocument) -> Result<Vec<LiveRow>, CollectError> {
     let trimmed = body.as_str().trim_ascii();
     if !trimmed.starts_with('[') {
         return Err(drift("holodex live response is not a JSON array"));
     }
     let raw: Vec<&RawValue> = serde_json::from_str(trimmed)
-        .map_err(|error| drift(&format!("decode holodex live: {error}")))?;
+        .map_err(|error| drift(format!("decode holodex live: {error}")))?;
     let mut seen = BTreeSet::new();
     let mut valid = 0_usize;
     let mut rows = Vec::with_capacity(raw.len());

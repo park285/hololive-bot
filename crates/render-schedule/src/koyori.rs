@@ -710,6 +710,24 @@ pub fn cap_left_rounded(b: Rect, r: f64, slant: f64) -> Shape {
     s
 }
 
+pub fn arch_shape(x0: f64, y_top: f64, r: f64, bot: f64) -> Shape {
+    let mut s = Shape::default();
+    let cy = y_top + r;
+    s.move_to(x0, cy);
+    s.arc(Arc {
+        cx: x0 + r,
+        cy,
+        rx: r,
+        ry: r,
+        a0: PI,
+        a1: 2.0 * PI,
+    });
+    s.line_to(x0 + 2.0 * r, bot);
+    s.line_to(x0, bot);
+    s.close();
+    s
+}
+
 pub const fn std_row_style(main_face: Face, sub_face: Face) -> RowStyle {
     RowStyle {
         main: txt(29.5, main_face),

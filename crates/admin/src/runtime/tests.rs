@@ -2,24 +2,29 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
+use bytes::Bytes;
 use envutil::Env;
 use hololive_api_shared::acl::Acl;
 use hololive_api_shared::alarmhttp::InternalH3Options;
 use hololive_api_shared::officialidentity::Directory;
 use hololive_api_shared::scheduleposter::ChangeTarget;
 use hololive_http::exposition::Sources;
+use hololive_http::httpserver;
 use hololive_shared::health::Health;
 use hololive_shared::secret::Secret;
 use hololive_shared::settings::{NotificationSettings, PostgresSettings, ServerSettings};
 use hololive_valkey::Valkey;
+use http_body_util::Full;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, KeyUsagePurpose};
+use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use crate::config::{AdminPlaneConfig, IngestionConfig};
 use crate::photosync::{Photos, PhotosUpdated, Service};
 
-use super::foundation::{build_alarm_provider, build_settings, load_x_spaces};
+use super::foundation::{build_settings, load_x_spaces};
 use super::posters::{build_schedule_poster_service, map_change_target};
+use super::server::build_router;
 use super::tasks::AdminPhotosUpdated;
 use super::{AdminPlane, CardDataChange, Dependencies};
 
@@ -48,15 +53,6 @@ fn sample_admin_config(dir: &tempfile::TempDir) -> AdminPlaneConfig {
 }
 
 #[test]
-fn build_alarm_provider_requires_alarm_url() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mut cfg = sample_admin_config(&dir);
-    cfg.alarm_service_url.clear();
-    let err = build_alarm_provider(&cfg).expect_err("blank alarm url must fail");
-    assert!(err.to_string().contains("ALARM_INTERNAL_URL"));
-}
-
-#[test]
 fn build_settings_rejects_malformed_json_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let cfg = sample_admin_config(&dir);
@@ -66,10 +62,10 @@ fn build_settings_rejects_malformed_json_file() {
 
 #[test]
 fn map_change_target_preserves_variants() {
-    assert_eq!(map_change_target(ChangeTarget::All), CardDataChange::all());
+    assert_eq!(map_change_target(ChangeTarget::All), CardDataChange::All);
     assert_eq!(
         map_change_target(ChangeTarget::Channel("UC1".to_owned())),
-        CardDataChange::schedule("UC1".to_owned())
+        CardDataChange::Schedule("UC1".to_owned())
     );
 }
 
@@ -124,6 +120,7 @@ async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {
             .expect("holodex client"),
     );
     let deps = Dependencies {
+        directory: Arc::new(Directory::new(pool.clone())),
         pool,
         valkey,
         acl,
@@ -179,6 +176,60 @@ async fn admin_plane_metrics_join_the_process_exposition() {
     );
 }
 
+async fn post(router: &httpserver::Router, path: &str, body: &'static str) -> (u16, Value) {
+    let request = http::Request::builder()
+        .method(http::Method::POST)
+        .uri(path)
+        .header("x-api-key", "secret-key")
+        .header("content-type", "application/json")
+        .body(Full::new(Bytes::from_static(body.as_bytes())))
+        .expect("request");
+    let peer = "192.0.2.1:1234".parse().expect("peer");
+    let (parts, body) = router.respond(request, Some(peer)).await.into_parts();
+    (
+        parts.status.as_u16(),
+        serde_json::from_slice(&body).expect("json body"),
+    )
+}
+
+#[tokio::test]
+async fn an_alias_added_by_admin_is_visible_at_once_through_the_shared_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = sample_admin_config(&dir);
+    cfg.internal_h3.ca_cert_file = internal_ca_file(&dir);
+    "alarm.internal".clone_into(&mut cfg.internal_h3.server_name);
+    let (_db, deps) = admin_dependencies().await;
+    let shared = Arc::clone(&deps.directory);
+    let plane = AdminPlane::build(&cfg, &Env::default(), deps)
+        .await
+        .expect("admin plane");
+    let metrics = Sources::default().metrics();
+    let router = build_router(&plane.config, &plane.deps, plane.mounted, metrics);
+
+    let (status, created) = post(
+        &router,
+        "/api/holo/members",
+        r#"{"name":"Shared Directory","channelId":"UCshareddirectory000000a"}"#,
+    )
+    .await;
+    assert_eq!(status, 201, "{created}");
+    let primed = shared.roster().await.expect("primed roster");
+    assert_eq!(primed.resolve("공유별칭"), None);
+
+    let (status, added) = post(
+        &router,
+        &format!("/api/holo/members/{}/aliases", created["memberId"]),
+        r#"{"type":"ko","alias":"공유별칭"}"#,
+    )
+    .await;
+    assert_eq!(status, 200, "{added}");
+    let updated = shared.roster().await.expect("updated roster");
+    assert_eq!(
+        updated.resolve("공유별칭"),
+        Some("UCshareddirectory000000a")
+    );
+}
+
 #[tokio::test]
 async fn photo_sync_arc_photos_and_dual_hook() {
     struct StubPhotos;
@@ -214,6 +265,6 @@ async fn photo_sync_arc_photos_and_dual_hook() {
     let _svc = Service::new(arc_provider, crate::photosync::Repository::new(pool), hook);
     assert_eq!(
         *recorded.lock().expect("lock"),
-        vec![CardDataChange::profile_channels(vec!["UC123".to_owned()])]
+        vec![CardDataChange::ProfileChannels(vec!["UC123".to_owned()])]
     );
 }

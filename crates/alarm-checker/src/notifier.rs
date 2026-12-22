@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use hololive_alarm_core::ledger::Publisher;
 use hololive_alarm_core::ledger::{Delivery, Notification, Publication, PublishOutcome};
@@ -9,7 +9,7 @@ use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_shared::privacylog::identifier_token;
 use time::OffsetDateTime;
 
-use super::dedup::Dedup;
+use super::dedup::{Dedup, Outstanding};
 use super::policy::Policy;
 use super::{Clock, Error, concurrently, ensure_scheduled, is_upcoming};
 
@@ -47,29 +47,6 @@ struct Batch {
     claimed: Vec<Claimed>,
     result: SendResult,
     errors: Vec<Error>,
-}
-
-#[derive(Clone, Default)]
-struct Outstanding(Arc<Mutex<Vec<String>>>);
-
-impl Outstanding {
-    fn hold(&self, keys: &[String]) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend_from_slice(keys);
-    }
-
-    fn forget(&self, keys: &[String]) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|held| !keys.contains(held));
-    }
-
-    fn take(&self) -> Vec<String> {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
-    }
 }
 
 struct ReleaseAbandoned<K: Kv + Hashes> {
@@ -227,16 +204,12 @@ async fn claim<K: Kv + Hashes>(
     outstanding: &Outstanding,
 ) -> Result<Option<Vec<String>>, Error> {
     let (notify, logical) = pair_keys(resolved, policy);
-    if !dedup.claim_pair(&notify, &logical).await? {
+    if !dedup.claim_pair(&notify, &logical, outstanding).await? {
         return Ok(None);
     }
     let pair = vec![notify, logical];
-    outstanding.hold(&pair);
-    match schedule_claim(dedup, resolved).await {
-        Ok(Some(schedule)) => {
-            outstanding.hold(&schedule);
-            Ok(Some([pair, schedule].concat()))
-        }
+    match schedule_claim(dedup, resolved, outstanding).await {
+        Ok(Some(schedule)) => Ok(Some([pair, schedule].concat())),
         outcome => {
             dedup
                 .release(
@@ -253,6 +226,7 @@ async fn claim<K: Kv + Hashes>(
 async fn schedule_claim<K: Kv + Hashes>(
     dedup: &Dedup<K>,
     resolved: &Resolved,
+    outstanding: &Outstanding,
 ) -> Result<Option<Vec<String>>, Error> {
     let broadcast = &resolved.notification.broadcast;
     let Some(stream) = broadcast
@@ -271,8 +245,8 @@ async fn schedule_claim<K: Kv + Hashes>(
     Ok(dedup
         .claim_schedule_change(
             event,
-            resolved.start,
-            &broadcast.schedule_change_previous_start,
+            (resolved.start, &broadcast.schedule_change_previous_start),
+            outstanding,
         )
         .await?)
 }

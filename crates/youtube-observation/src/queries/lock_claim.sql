@@ -25,10 +25,7 @@ SELECT observation.id,
        provenance.collection_job_kind,
        observation.fence_epoch,
        observation.projection_generation,
-       queue.attempt_count,
-       queue.lease_owner,
        queue.lease_token,
-       queue.lease_expires_at,
        EXISTS (
            SELECT 1
            FROM source_observation_replay_epoch AS epoch

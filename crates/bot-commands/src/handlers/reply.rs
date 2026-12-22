@@ -15,14 +15,12 @@ pub const MAX_MESSAGE_CHARS: usize = 16_000;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ImageOptions<'a> {
     pub content_type: Option<&'a str>,
-    pub reply_identity: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextFile<'a> {
     pub name: &'a str,
     pub text: &'a str,
-    pub reply_identity: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,16 +57,6 @@ pub trait ReplySink: Send + Sync {
         message: &str,
     ) -> impl Future<Output = Result<(), SendError>> + Send;
 
-    fn send_message_with_identity(
-        &self,
-        room: &str,
-        message: &str,
-        reply_identity: Option<&str>,
-    ) -> impl Future<Output = Result<(), SendError>> + Send {
-        let _ = reply_identity;
-        self.send_message(room, message)
-    }
-
     fn send_images(
         &self,
         room: &str,
@@ -79,17 +67,8 @@ pub trait ReplySink: Send + Sync {
     fn send_text_file(
         &self,
         room: &str,
-        file_name: &str,
-        text: &str,
-    ) -> impl Future<Output = Result<(), SendError>> + Send;
-
-    fn send_text_file_with_options(
-        &self,
-        room: &str,
         file: TextFile<'_>,
-    ) -> impl Future<Output = Result<(), SendError>> + Send {
-        self.send_text_file(room, file.name, file.text)
-    }
+    ) -> impl Future<Output = Result<(), SendError>> + Send;
 
     fn list_capacity(&self) -> usize {
         0
@@ -116,7 +95,7 @@ impl ReplyAttachment<'_> {
     pub async fn send(self, sink: &impl ReplySink, room: &str) -> Result<(), SendError> {
         match self {
             Self::Images(images, options) => sink.send_images(room, images, options).await,
-            Self::File(file) => sink.send_text_file_with_options(room, file).await,
+            Self::File(file) => sink.send_text_file(room, file).await,
         }
     }
 }
@@ -131,14 +110,6 @@ pub struct NoticeReply<'a> {
 pub enum NoticeStage {
     Recorded,
     EarlierPayload,
-}
-
-pub trait ScopedReplySink: Send + Sync {
-    type Scope<'a>: ReplySink
-    where
-        Self: 'a;
-
-    fn delivery_scope(&self) -> Self::Scope<'_>;
 }
 
 pub trait NoticeStager: Send + Sync {
@@ -198,12 +169,6 @@ impl<'a, R: ReplySink> DispatchContext<'a, R> {
     ) -> Result<(), SendError> {
         self.reply
             .send_images(&self.cmd.room, images, options)
-            .await
-    }
-
-    pub async fn send_text_file(&self, file_name: &str, text: &str) -> Result<(), SendError> {
-        self.reply
-            .send_text_file(&self.cmd.room, file_name, text)
             .await
     }
 

@@ -8,9 +8,9 @@ use super::{
     draw_off_inline, draw_photo_clipped, draw_slot_list, draw_sticker_name, empty_dash, fit_name,
     std_row_style,
 };
-use crate::layout::{K_MAX, RowStyle};
+use crate::layout::{RowStyle, Spec};
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
-use crate::smartrows::{Spec, fit_rows};
+use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const CORAL: Rgba = hex(0xFF5484);
@@ -187,7 +187,7 @@ fn rows(c: &mut Canvas<'_>, board: Rect, v: &View<'_>) {
         min_row: 76.0,
         pad: 12.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, K_MAX);
+    let fit = fit_rows(c.f, &v.days, &spec);
     let ctx = RowCtx {
         k: fit.k,
         time_x,

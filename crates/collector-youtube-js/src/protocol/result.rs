@@ -67,9 +67,7 @@ impl Success for CommunityResult {
     }
 
     fn validate(&self) -> Result<(), String> {
-        self.pagination()
-            .validate()
-            .map_err(|error| error.as_str().to_owned())
+        self.pagination().validate().map_err(str::to_owned)
     }
 }
 
@@ -116,9 +114,7 @@ impl Success for ContentResult {
     }
 
     fn validate(&self) -> Result<(), String> {
-        self.pagination()
-            .validate()
-            .map_err(|error| error.as_str().to_owned())
+        self.pagination().validate().map_err(str::to_owned)
     }
 }
 
@@ -206,9 +202,7 @@ impl Success for ChannelResult {
     }
 
     fn validate(&self) -> Result<(), String> {
-        self.pagination()
-            .validate()
-            .map_err(|error| error.as_str().to_owned())?;
+        self.pagination().validate().map_err(str::to_owned)?;
         if self.live_query.is_some() != self.schedule_lookups.is_some() {
             return Err(
                 "youtube.js helper schedule lookups must accompany the live query".to_owned(),

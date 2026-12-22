@@ -8,7 +8,9 @@ use hololive_bot_commands::command::{
     AlarmTarget, Command, CommandType, Context as CommandContext,
 };
 use hololive_bot_commands::formatter::Formatter;
-use hololive_bot_commands::handlers::{FallbackMetrics, ImageOptions, ReplySink, SendError};
+use hololive_bot_commands::handlers::{
+    FallbackMetrics, ImageOptions, ReplySink, SendError, TextFile,
+};
 use hololive_bot_commands::messaging::ErrorKey;
 use hololive_store::template::Format;
 use hololive_valkey::{DualWindowDecision, Error as ValkeyError};
@@ -16,9 +18,7 @@ use time::OffsetDateTime;
 
 use super::support::{FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter};
 use crate::bot::orchestration::admission::{AdmissionLimiter, CommandAdmission};
-use crate::bot::orchestration::router::{
-    CollabHandlers, CommandHandlers, CommandRouter, HandlersInit,
-};
+use crate::bot::orchestration::router::{CommandHandlers, CommandRouter, HandlersInit};
 use crate::bot::orchestration::transport::{OutboxTransport, RequestReplySink};
 
 struct StubLimiter {
@@ -39,29 +39,21 @@ impl AdmissionLimiter for StubLimiter {
 
 fn stub_handlers() -> CommandHandlers<StubRuntime> {
     let stub = StubService::default();
-    CommandHandlers::new(
-        HandlersInit {
-            streams: stub.clone(),
-            live_query: stub.clone(),
-            collab_members: stub.clone(),
-            alarms: stub.clone(),
-            event_grades: Some(stub.clone()),
-            lookup: stub.clone(),
-            broadcast_history: stub.clone(),
-            thumbnails: stub.clone(),
-            help_images: stub.clone(),
-            schedule_posters: stub.clone(),
-            schedule_cards: stub.clone(),
-            celebrations: stub.clone(),
-            calendar_cards: stub.clone(),
-            fallback_metrics: Arc::new(FallbackMetrics::new()),
-        },
-        CollabHandlers {
-            upcoming_streams: stub.clone(),
-            upcoming_collabs: stub.clone(),
-            schedule_collabs: stub,
-        },
-    )
+    CommandHandlers::new(HandlersInit {
+        streams: stub.clone(),
+        live_query: stub.clone(),
+        collab_members: stub.clone(),
+        alarms: stub.clone(),
+        event_grades: stub.clone(),
+        lookup: stub.clone(),
+        broadcast_history: stub.clone(),
+        thumbnails: stub.clone(),
+        schedule_posters: stub.clone(),
+        schedule_cards: stub.clone(),
+        celebrations: stub.clone(),
+        calendar_cards: stub,
+        fallback_metrics: Arc::new(FallbackMetrics::new()),
+    })
 }
 
 fn router_test_ctx() -> CommandContext {
@@ -118,8 +110,7 @@ impl ReplySink for TextSink {
     fn send_text_file(
         &self,
         _room: &str,
-        _file_name: &str,
-        _text: &str,
+        _file: TextFile<'_>,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
         future::ready(Ok(()))
     }

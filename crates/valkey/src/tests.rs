@@ -8,10 +8,10 @@ use hololive_shared::secret::Secret;
 use crate::testvalkey;
 
 use super::deadline::remaining_millis;
-use super::window::{sanitize, ttl_seconds};
+use super::window::ttl_seconds;
 use super::{
     Channel, Config, DualSlidingWindow, DualWindowDecision, DualWindowRequest, Error, Refresh,
-    SharedDeadline, Signal, Signaler, SlidingWindow, Valkey, unix_millis,
+    Signal, Signaler, SlidingWindow, Valkey, unix_millis,
 };
 
 fn unique(name: &str) -> String {
@@ -43,8 +43,8 @@ fn millis(at: SystemTime) -> i64 {
 async fn connections_use_tls_acl_credentials_and_the_selected_database() {
     let key = unique("db");
     let until = SystemTime::now() + Duration::from_secs(30);
-    let first = SharedDeadline::new(&connect(3).await);
-    let second = SharedDeadline::new(&connect(4).await);
+    let first = connect(3).await;
+    let second = connect(4).await;
 
     first.extend(&key, until).await.expect("extend");
 
@@ -147,22 +147,21 @@ async fn records_are_refreshed_only_when_their_prefix_matches() {
 #[tokio::test]
 async fn shared_deadlines_only_move_forward_and_expire_with_their_deadline() {
     let valkey = connect(0).await;
-    let deadline = SharedDeadline::new(&valkey);
     let key = unique("extend");
     let now = SystemTime::now();
     let later = now + Duration::from_secs(20);
 
-    deadline
+    valkey
         .extend(&key, now + Duration::from_secs(10))
         .await
         .expect("first");
-    deadline
+    valkey
         .extend(&key, now + Duration::from_secs(5))
         .await
         .expect("earlier");
-    let kept = deadline.deadline(&key).await.expect("read");
-    deadline.extend(&key, later).await.expect("later");
-    deadline
+    let kept = valkey.deadline(&key).await.expect("read");
+    valkey.extend(&key, later).await.expect("later");
+    valkey
         .extend(&key, now - Duration::from_secs(1))
         .await
         .expect("past");
@@ -172,7 +171,7 @@ async fn shared_deadlines_only_move_forward_and_expire_with_their_deadline() {
         Some(millis(now + Duration::from_secs(10)))
     );
     assert_eq!(
-        deadline.deadline(&key).await.expect("read").map(millis),
+        valkey.deadline(&key).await.expect("read").map(millis),
         Some(millis(later))
     );
     let redis::Value::Int(ttl) = raw(&valkey, &["PTTL", &key]).await else {
@@ -184,16 +183,15 @@ async fn shared_deadlines_only_move_forward_and_expire_with_their_deadline() {
 #[tokio::test]
 async fn shared_circuits_open_once_and_report_their_deadline() {
     let valkey = connect(0).await;
-    let deadline = SharedDeadline::new(&valkey);
     let key = unique("open");
     let until = SystemTime::now() + Duration::from_secs(30);
 
-    let first = deadline.open_once(&key, until).await.expect("first");
-    let second = deadline
+    let first = valkey.open_once(&key, until).await.expect("first");
+    let second = valkey
         .open_once(&key, until + Duration::from_secs(30))
         .await
         .expect("second");
-    let past = deadline
+    let past = valkey
         .open_once(&unique("past"), SystemTime::now() - Duration::from_secs(1))
         .await
         .expect("past");
@@ -202,7 +200,7 @@ async fn shared_circuits_open_once_and_report_their_deadline() {
     assert!(!second);
     assert!(!past);
     assert_eq!(
-        deadline.deadline(&key).await.expect("read").map(millis),
+        valkey.deadline(&key).await.expect("read").map(millis),
         Some(millis(until))
     );
 }
@@ -213,7 +211,7 @@ async fn unreadable_deadlines_are_errors_not_absent_values() {
     let key = unique("malformed");
     raw(&valkey, &["SET", &key, "soon", "EX", "30"]).await;
 
-    let result = SharedDeadline::new(&valkey).deadline(&key).await;
+    let result = valkey.deadline(&key).await;
 
     assert!(result.is_err());
 }
@@ -222,7 +220,7 @@ async fn unreadable_deadlines_are_errors_not_absent_values() {
 async fn sliding_windows_deny_past_the_limit_until_the_oldest_entry_leaves() {
     let valkey = connect(0).await;
     let prefix = unique("window");
-    let limiter = SlidingWindow::with_host(&valkey, &prefix, "worker host").expect("limiter");
+    let limiter = SlidingWindow::new(&valkey, &prefix);
     let window = Duration::from_millis(400);
 
     let first = limiter
@@ -251,19 +249,32 @@ async fn sliding_windows_deny_past_the_limit_until_the_oldest_entry_leaves() {
     assert!(reopened.allowed);
     let key = format!("{prefix}:holodex:api:users:live");
     assert_eq!(raw(&valkey, &["EXISTS", &key]).await, redis::Value::Int(1));
-    let redis::Value::Array(members) = raw(&valkey, &["ZRANGE", &key, "0", "-1"]).await else {
-        panic!("ZRANGE reply");
-    };
-    assert!(members.iter().all(|member| matches!(
-        member,
-        redis::Value::BulkString(bytes) if String::from_utf8_lossy(bytes).contains(":worker_host:")
-    )));
+}
+
+#[tokio::test]
+async fn sliding_windows_sharing_a_bucket_record_every_simultaneous_request() {
+    let valkey = connect(0).await;
+    let prefix = unique("shared-window");
+    let window = Duration::from_secs(30);
+    let first = SlidingWindow::new(&valkey, &prefix);
+    let second = SlidingWindow::new(&valkey, &prefix);
+
+    for _ in 0..20 {
+        let (one, two) = tokio::join!(
+            first.allow("bucket", 40, window),
+            second.allow("bucket", 40, window),
+        );
+        assert!(one.expect("first").allowed && two.expect("second").allowed);
+    }
+
+    let key = format!("{prefix}:bucket");
+    assert_eq!(raw(&valkey, &["ZCARD", &key]).await, redis::Value::Int(40));
 }
 
 #[tokio::test]
 async fn sliding_windows_reject_invalid_requests_without_touching_valkey() {
     let valkey = connect(0).await;
-    let limiter = SlidingWindow::with_host(&valkey, "", "host").expect("limiter");
+    let limiter = SlidingWindow::new(&valkey, "");
 
     for (bucket, limit, window) in [
         ("", 1, Duration::from_secs(1)),
@@ -272,7 +283,6 @@ async fn sliding_windows_reject_invalid_requests_without_touching_valkey() {
     ] {
         assert!(limiter.allow(bucket, limit, window).await.is_err());
     }
-    assert!(SlidingWindow::with_host(&valkey, "", "  ").is_err());
 }
 
 #[test]
@@ -286,11 +296,6 @@ fn window_ttl_rounds_up_to_whole_seconds() {
             "{window_ms}"
         );
     }
-}
-
-#[test]
-fn instance_ids_replace_disallowed_characters() {
-    assert_eq!(sanitize("pod/\u{3bb} host.local-1"), "pod___host.local-1");
 }
 
 #[test]

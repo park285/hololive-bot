@@ -106,7 +106,6 @@ pub fn run_input(
         contracts: ContractSnapshot::new(contract.emissions(), &values).expect("contracts"),
         targets: targets(job),
         max_pages: 1,
-        max_success_response_bytes: 1 << 20,
     })
     .expect("run input")
 }

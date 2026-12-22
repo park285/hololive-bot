@@ -2,6 +2,7 @@ use hololive_collector_core::collecterr::CollectError;
 use hololive_collector_core::collection::Revoked;
 use hololive_collector_lease::publish;
 use hololive_collector_lease::{Joined, RunOutcome, RunResult};
+use hololive_db::postgres;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 
 use crate::runtime::{
@@ -290,7 +291,7 @@ fn supersession_attempts() -> [AttemptCase; 2] {
     ]
 }
 
-fn failure_attempts() -> [AttemptCase; 3] {
+fn failure_attempts() -> [AttemptCase; 4] {
     [
         (
             run(
@@ -310,6 +311,21 @@ fn failure_attempts() -> [AttemptCase; 3] {
                 failed(RunError::Lease {
                     phase: LeasePhase::Collect,
                     error: hololive_collector_lease::Error::Timeout("load"),
+                }),
+                None,
+                None,
+            ),
+            Attempt::Timeout,
+        ),
+        (
+            run(
+                RunOutcome::CallbackFailed,
+                failed(RunError::Lease {
+                    phase: LeasePhase::Collect,
+                    error: hololive_collector_lease::Error::Db {
+                        operation: "load",
+                        source: postgres::Error::AcquireTimeout,
+                    },
                 }),
                 None,
                 None,

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Lease, Querier, Statement, Tx};
 use hololive_model::contracts::sourceobservation::Provider;
@@ -24,12 +24,8 @@ fn observation(effective_at: SystemTime) -> Observation {
             schedule_item("x"),
         ),
         received_at: effective_at,
-        attempt_count: 0,
-        lease_owner: String::new(),
         lease_token: String::new(),
-        lease_expires_at: UNIX_EPOCH,
         effective_at,
-        source_event_fallback: false,
     }
 }
 

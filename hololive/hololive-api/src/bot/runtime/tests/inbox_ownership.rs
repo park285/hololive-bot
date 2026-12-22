@@ -46,6 +46,23 @@ async fn assert_unconfirmed(state: &Arc<DurableState<FakeBot, FakeIris>>) {
     );
 }
 
+async fn seed_previous_command(store: &Store, message_id: &str) {
+    let seeded = fixture::seed_command(store, message_id, "previous")
+        .await
+        .expect("seed command");
+    assert_eq!(seeded, 1);
+}
+
+fn assert_one_unknown_command(state: &DurableState<FakeBot, FakeIris>) {
+    let mut metrics = Families::default();
+    state.metrics.export(&mut metrics);
+    let text = String::from_utf8(metrics.render()).expect("metrics");
+    assert!(
+        text.lines()
+            .any(|line| line == "bot_durable_command_outcome_unknown_total 1")
+    );
+}
+
 #[tokio::test]
 async fn a_fast_handler_cannot_beat_the_initial_ownership_deadline() {
     let (_dir, store) = open_store().await;
@@ -159,13 +176,7 @@ async fn command_uncertainty_is_recorded_even_when_the_inbox_settlement_loses_ow
     *state.bot.result.lock().expect("fake bot") =
         Some(Err(ProcessError::OutcomeUnknown("timeout".to_owned())));
     assert_unconfirmed(&state).await;
-    let mut metrics = Families::default();
-    state.metrics.export(&mut metrics);
-    let text = String::from_utf8(metrics.render()).expect("metrics");
-    assert!(
-        text.lines()
-            .any(|line| line == "bot_durable_command_outcome_unknown_total 1")
-    );
+    assert_one_unknown_command(&state);
     let id = message_identity("m-fence");
     assert!(
         state
@@ -179,7 +190,37 @@ async fn command_uncertainty_is_recorded_even_when_the_inbox_settlement_loses_ow
 }
 
 #[tokio::test]
-async fn zero_row_completion_and_deferral_of_existing_commands_are_not_successes() {
+async fn a_command_left_claimed_by_a_dead_owner_is_closed_once_and_frees_the_room() {
+    let (_dir, store) = open_store().await;
+    let state = build_state(
+        &store,
+        test_durable_config(),
+        Arc::new(FakeBot::succeed()),
+        Arc::new(FakeIris::new(vec![], vec![])),
+    );
+    admit_test_inbox(&state, "m-fence", "10", PAYLOAD).await;
+    admit_test_inbox(&state, "m-next", "10", PAYLOAD).await;
+    let id = message_identity("m-fence");
+    seed_previous_command(&store, &id).await;
+    assert_unconfirmed(&state).await;
+    assert_eq!(state.bot.calls.load(Ordering::SeqCst), 0);
+    assert_one_unknown_command(&state);
+    let row = state
+        .repos
+        .commands
+        .state(&id)
+        .await
+        .expect("query")
+        .expect("interrupted command");
+    assert_eq!(row.status, CommandExecutionStatus::OutcomeUnknown);
+    assert!(process_next_inbox(&state, &CancellationToken::new(), &state.wakeups.inbox).await);
+    assert_eq!(state.bot.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(state.inbox_totals.snapshot().attempts.success, 1);
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn a_zero_row_completion_behind_an_existing_command_is_not_a_success() {
     for completed in [false, true] {
         let (_dir, store) = open_store().await;
         let state = prepare(
@@ -191,12 +232,7 @@ async fn zero_row_completion_and_deferral_of_existing_commands_are_not_successes
         .await;
         let id = message_identity("m-fence");
         let commands = &state.repos.commands;
-        assert!(
-            commands
-                .claim(&id, "webhook", "previous")
-                .await
-                .expect("seed")
-        );
+        seed_previous_command(&store, &id).await;
         if completed {
             assert!(
                 commands

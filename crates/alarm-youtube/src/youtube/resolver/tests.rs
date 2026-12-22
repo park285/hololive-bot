@@ -1,11 +1,11 @@
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_model::contracts::youtube::OutboxKind::LiveStream;
 use hololive_model::youtube::contentid::LogicalKey;
 
 use super::{
-    DeliverySnapshot, InvariantReason, LedgerEvidence, Outcome, Owned, Resolution, ResolutionKind,
-    Resolver,
+    Breach, DeliverySnapshot, InvariantReason, Outcome, Owned, Resolution, ResolutionKind, Resolver,
 };
 use crate::youtube::DeliveryStatus::{self, Failed, Pending, Quarantined, Sending, Sent};
 use crate::youtube::LedgerStatus;
@@ -16,14 +16,10 @@ fn at(seconds: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_800_000_000 + seconds)
 }
 
-fn snapshot(id: i64, status: DeliveryStatus, room: &str, created: u64) -> DeliverySnapshot {
+fn snapshot(id: i64, status: DeliveryStatus, created: u64) -> DeliverySnapshot {
     DeliverySnapshot {
         id,
         outbox_id: id,
-        kind: LiveStream,
-        content_id: "vid".to_owned(),
-        payload: "{}".to_owned(),
-        room_id: room.to_owned(),
         status,
         attempt_count: 0,
         next_attempt_at: at(1000 + created),
@@ -38,20 +34,9 @@ fn key(room: &str) -> LogicalKey {
     LogicalKey::new(LiveStream, "vid", room).expect("valid key")
 }
 
-fn ledger(room: &str, status: LedgerStatus) -> LedgerEvidence {
-    LedgerEvidence {
-        key: key(room),
-        status,
-        recorded_at: at(10),
-    }
-}
-
-fn resolver(scan_limit: usize) -> Resolver {
-    Resolver::new(scan_limit, LOCK_TIMEOUT).expect("valid resolver")
-}
-
-fn resolve_one(rows: &[DeliverySnapshot], evidence: &[LedgerEvidence]) -> Resolution {
-    let mut resolved = resolver(10).resolve(rows, evidence, &[key("a")]);
+fn resolve_one(rows: &[DeliverySnapshot], ledger: Option<LedgerStatus>) -> Resolution {
+    let groups = BTreeMap::from([(key("a"), rows.to_vec())]);
+    let mut resolved = Resolver::new(LOCK_TIMEOUT).resolve(groups, |_| ledger);
     assert_eq!(resolved.len(), 1, "{resolved:?}");
     resolved.remove(0)
 }
@@ -73,11 +58,11 @@ fn owned(resolution: Resolution) -> Owned {
 #[test]
 fn the_earliest_pending_member_owns_an_active_group() {
     let rows = [
-        snapshot(7, Pending, "a", 5),
-        snapshot(4, Pending, "a", 5),
-        snapshot(2, Pending, "a", 9),
+        snapshot(7, Pending, 5),
+        snapshot(4, Pending, 5),
+        snapshot(2, Pending, 9),
     ];
-    let resolution = resolve_one(&rows, &[]);
+    let resolution = resolve_one(&rows, None);
     assert_eq!(resolution.kind(), ResolutionKind::Active);
     let group = owned(resolution);
     assert_eq!(group.owner.id, 4);
@@ -94,19 +79,16 @@ fn the_earliest_pending_member_owns_an_active_group() {
 
 #[test]
 fn an_owner_outside_the_current_batch_is_pending_elsewhere() {
-    let mut owner = snapshot(1, Pending, "a", 1);
+    let mut owner = snapshot(1, Pending, 1);
     owner.in_current_batch = false;
-    let resolution = resolve_one(&[owner, snapshot(2, Pending, "a", 2)], &[]);
+    let resolution = resolve_one(&[owner, snapshot(2, Pending, 2)], None);
     assert_eq!(resolution.kind(), ResolutionKind::OwnerPendingElsewhere);
     assert_eq!(owned(resolution).owner.id, 1);
 }
 
 #[test]
 fn a_sending_member_holds_the_group_in_flight_until_its_lock_expires() {
-    let resolution = resolve_one(
-        &[snapshot(1, Pending, "a", 1), snapshot(2, Sending, "a", 2)],
-        &[],
-    );
+    let resolution = resolve_one(&[snapshot(1, Pending, 1), snapshot(2, Sending, 2)], None);
     assert_eq!(resolution.kind(), ResolutionKind::InFlight);
     let group = owned(resolution);
     assert_eq!(group.owner.id, 2);
@@ -115,10 +97,7 @@ fn a_sending_member_holds_the_group_in_flight_until_its_lock_expires() {
 
 #[test]
 fn a_failed_first_owner_fails_the_group() {
-    let resolution = resolve_one(
-        &[snapshot(1, Failed, "a", 1), snapshot(2, Pending, "a", 2)],
-        &[],
-    );
+    let resolution = resolve_one(&[snapshot(1, Failed, 1), snapshot(2, Pending, 2)], None);
     assert_eq!(resolution.kind(), ResolutionKind::Failed);
     let group = owned(resolution);
     assert_eq!((group.owner.id, group.due_floor), (1, None));
@@ -126,46 +105,53 @@ fn a_failed_first_owner_fails_the_group() {
 
 #[test]
 fn ledger_and_retained_terminal_rows_settle_the_group() {
-    let pending = snapshot(1, Pending, "a", 1);
-    let sent = snapshot(2, Sent, "a", 2);
-    let quarantined = snapshot(3, Quarantined, "a", 3);
+    let pending = snapshot(1, Pending, 1);
+    let sent = snapshot(2, Sent, 2);
+    let quarantined = snapshot(3, Quarantined, 3);
+    let failed = snapshot(4, Failed, 4);
     let cases = [
         (
+            vec![failed.clone()],
+            Some(LedgerStatus::Sent),
+            ResolutionKind::Fulfilled,
+        ),
+        (
+            vec![failed],
+            Some(LedgerStatus::Quarantined),
+            ResolutionKind::Unresolved,
+        ),
+        (
             vec![pending.clone()],
-            vec![ledger("a", LedgerStatus::Sent)],
+            Some(LedgerStatus::Sent),
             ResolutionKind::Fulfilled,
         ),
         (
             vec![pending.clone(), sent.clone()],
-            vec![ledger("a", LedgerStatus::Sent)],
+            Some(LedgerStatus::Sent),
             ResolutionKind::Fulfilled,
         ),
         (
             vec![pending],
-            vec![ledger("a", LedgerStatus::Quarantined)],
+            Some(LedgerStatus::Quarantined),
             ResolutionKind::Unresolved,
         ),
         (
             vec![sent],
-            vec![ledger("a", LedgerStatus::Quarantined)],
+            Some(LedgerStatus::Quarantined),
             ResolutionKind::Unresolved,
         ),
         (
             vec![quarantined],
-            vec![ledger("a", LedgerStatus::Quarantined)],
+            Some(LedgerStatus::Quarantined),
             ResolutionKind::Unresolved,
         ),
-        (
-            vec![],
-            vec![ledger("a", LedgerStatus::Sent)],
-            ResolutionKind::Fulfilled,
-        ),
+        (vec![], Some(LedgerStatus::Sent), ResolutionKind::Fulfilled),
     ];
-    for (rows, evidence, kind) in cases {
+    for (rows, ledger, kind) in cases {
         assert_eq!(
-            resolve_one(&rows, &evidence).kind(),
+            resolve_one(&rows, ledger).kind(),
             kind,
-            "{rows:?} {evidence:?}"
+            "{rows:?} {ledger:?}"
         );
     }
 }
@@ -174,113 +160,64 @@ fn ledger_and_retained_terminal_rows_settle_the_group() {
 fn contradictory_groups_are_invariant_breaches() {
     let cases = [
         (
-            vec![snapshot(1, Sending, "a", 1)],
-            vec![ledger("a", LedgerStatus::Quarantined)],
+            vec![snapshot(1, Sending, 1)],
+            Some(LedgerStatus::Quarantined),
             InvariantReason::LedgerQuarantineSending,
         ),
         (
-            vec![
-                snapshot(1, Sending, "a", 1),
-                snapshot(2, Quarantined, "a", 2),
-            ],
-            vec![],
+            vec![snapshot(1, Sending, 1), snapshot(2, Quarantined, 2)],
+            None,
             InvariantReason::QuarantinedAndSending,
         ),
         (
-            vec![snapshot(1, Sending, "a", 1), snapshot(2, Sending, "a", 2)],
-            vec![],
+            vec![snapshot(1, Sending, 1), snapshot(2, Sending, 2)],
+            None,
             InvariantReason::MultipleSending,
         ),
         (
-            vec![snapshot(1, Sent, "a", 1)],
-            vec![],
+            vec![snapshot(1, Sent, 1)],
+            None,
             InvariantReason::TerminalLedgerMissing,
         ),
-        (vec![], vec![], InvariantReason::NoResolvableOwner),
+        (vec![], None, InvariantReason::NoResolvableOwner),
     ];
-    for (rows, evidence, reason) in cases {
-        let resolution = resolve_one(&rows, &evidence);
+    for (rows, ledger, reason) in cases {
+        let resolution = resolve_one(&rows, ledger);
         assert_eq!(breach_reason(&resolution), Some(reason), "{rows:?}");
         assert_eq!(resolution.key(), Some(&key("a")));
     }
 }
 
 #[test]
-fn a_group_larger_than_the_scan_limit_overflows() {
-    let rows = [1, 2, 3].map(|id| snapshot(id, Pending, "a", 1));
-    let resolved = resolver(2).resolve(&rows, &[], &[]);
-    assert_eq!(resolved.len(), 1);
-    assert_eq!(
-        breach_reason(&resolved[0]),
-        Some(InvariantReason::GroupScanOverflow)
-    );
-}
-
-#[test]
-fn invalid_rows_return_only_their_breaches() {
-    let mut invalid = snapshot(2, Pending, "a", 1);
+fn an_invalid_row_suppresses_every_group_and_is_the_only_keyless_breach() {
+    let mut invalid = snapshot(2, Pending, 1);
     invalid.attempt_count = -1;
-    let mut unkeyed = snapshot(3, Pending, "a", 1);
-    unkeyed.content_id = " ".to_owned();
-    let resolved =
-        resolver(10).resolve(&[snapshot(1, Pending, "b", 1), invalid, unkeyed], &[], &[]);
-    let reasons: Vec<_> = resolved.iter().map(breach_reason).collect();
+    let groups = BTreeMap::from([
+        (key("a"), vec![snapshot(3, Pending, 1), invalid.clone()]),
+        (key("b"), vec![snapshot(1, Pending, 1)]),
+    ]);
+    let resolved = Resolver::new(LOCK_TIMEOUT).resolve(groups, |_| None);
     assert_eq!(
-        reasons,
-        [
-            Some(InvariantReason::InvalidSnapshot),
-            Some(InvariantReason::InvalidLogicalIdentity)
-        ]
-    );
-    assert!(resolved.iter().all(|resolution| resolution.key().is_none()));
-}
-
-#[test]
-fn duplicate_snapshots_merge_their_batch_flag_or_conflict() {
-    let mut outside = snapshot(1, Pending, "a", 1);
-    outside.in_current_batch = false;
-    let merged = resolve_one(&[outside.clone(), snapshot(1, Pending, "a", 1)], &[]);
-    assert_eq!(merged.kind(), ResolutionKind::Active);
-    let mut moved = outside.clone();
-    moved.row_version = 9;
-    let conflict = resolver(10).resolve(&[outside.clone(), moved], &[], &[]);
-    assert_eq!(
-        breach_reason(&conflict[0]),
-        Some(InvariantReason::DuplicateSnapshot)
-    );
-    let mut rehomed = outside.clone();
-    rehomed.room_id = "b".to_owned();
-    let conflict = resolver(10).resolve(&[outside, rehomed], &[], &[]);
-    assert_eq!(
-        breach_reason(&conflict[0]),
-        Some(InvariantReason::PhysicalKeyConflict)
-    );
-}
-
-#[test]
-fn conflicting_ledger_evidence_is_a_single_breach() {
-    let resolved = resolver(10).resolve(
-        &[snapshot(1, Pending, "a", 1)],
-        &[
-            ledger("a", LedgerStatus::Sent),
-            ledger("a", LedgerStatus::Quarantined),
-        ],
-        &[],
-    );
-    assert_eq!(resolved.len(), 1);
-    assert_eq!(
-        breach_reason(&resolved[0]),
-        Some(InvariantReason::DuplicateSnapshot)
+        resolved,
+        [Resolution::Breach(Breach {
+            key: None,
+            reason: InvariantReason::InvalidSnapshot,
+            detail: "attempt count is negative".to_owned(),
+            members: vec![invalid],
+        })]
     );
 }
 
 #[test]
 fn groups_come_back_ordered_by_logical_key() {
-    let resolved = resolver(10).resolve(
-        &[snapshot(1, Pending, "c", 1), snapshot(2, Pending, "a", 1)],
-        &[ledger("b", LedgerStatus::Sent)],
-        &[],
-    );
+    let groups = BTreeMap::from([
+        (key("c"), vec![snapshot(1, Pending, 1)]),
+        (key("a"), vec![snapshot(2, Pending, 1)]),
+        (key("b"), Vec::new()),
+    ]);
+    let resolved = Resolver::new(LOCK_TIMEOUT).resolve(groups, |requested| {
+        (*requested == key("b")).then_some(LedgerStatus::Sent)
+    });
     let rooms: Vec<_> = resolved
         .iter()
         .map(|resolution| resolution.key().expect("keyed").room_id.as_str())

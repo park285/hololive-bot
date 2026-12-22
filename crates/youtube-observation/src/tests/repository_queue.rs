@@ -340,7 +340,7 @@ async fn community_observations_for_one_subject_remain_independently_claimable()
         .await;
     let repository = fixture.repository();
     let ready = repository
-        .ready_snapshot(&COMMUNITY, MAX_ATTEMPTS, deadline())
+        .ready_snapshot(&COMMUNITY, deadline())
         .await
         .expect("snapshot");
     assert_eq!(ready.depth, 2);

@@ -40,7 +40,6 @@ pub struct JobContract {
     membership: JobMembership,
     lease_subject: Option<&'static str>,
     emissions: &'static [Kind],
-    cadence: &'static [Kind],
     roster: &'static [Kind],
     requested: &'static [Kind],
 }
@@ -53,7 +52,6 @@ const fn youtube(kind: JobKind, kinds: &'static [Kind]) -> JobContract {
         membership: JobMembership::ExactSubject,
         lease_subject: None,
         emissions: kinds,
-        cadence: kinds,
         roster: &[],
         requested: kinds,
     }
@@ -67,7 +65,6 @@ const fn holodex(kind: JobKind, subject: &'static str, kinds: &'static [Kind]) -
         membership: JobMembership::CurrentProjection,
         lease_subject: Some(subject),
         emissions: kinds,
-        cadence: kinds,
         roster: kinds,
         requested: kinds,
     }
@@ -107,7 +104,6 @@ static HOLODEX_SCHEDULE: JobContract = JobContract {
     membership: JobMembership::CurrentProjection,
     lease_subject: Some("global:holodex_schedule"),
     emissions: &[Kind::Schedule],
-    cadence: &[Kind::Schedule],
     roster: &[Kind::LiveSnapshot],
     requested: &[Kind::LiveSnapshot, Kind::Schedule],
 };
@@ -118,7 +114,6 @@ static OFFICIAL_SCHEDULE: JobContract = JobContract {
     membership: JobMembership::ExactSubject,
     lease_subject: Some(SCHEDULE_SUBJECT),
     emissions: &[Kind::Schedule],
-    cadence: &[Kind::Schedule],
     roster: &[],
     requested: &[Kind::Schedule],
 };
@@ -209,15 +204,6 @@ impl JobClass {
     }
 }
 
-impl JobMembership {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ExactSubject => "EXACT_SUBJECT",
-            Self::CurrentProjection => "CURRENT_PROJECTION",
-        }
-    }
-}
-
 impl JobContract {
     pub const fn kind(&self) -> JobKind {
         self.kind
@@ -241,10 +227,6 @@ impl JobContract {
 
     pub const fn emissions(&self) -> &'static [Kind] {
         self.emissions
-    }
-
-    pub const fn cadence_kinds(&self) -> &'static [Kind] {
-        self.cadence
     }
 
     pub const fn roster_kinds(&self) -> &'static [Kind] {

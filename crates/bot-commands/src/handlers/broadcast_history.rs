@@ -18,11 +18,6 @@ const DEFAULT_HISTORY_DAYS: i64 = 7;
 const MAX_END_UNCERTAINTY: Duration = Duration::minutes(5);
 const LEGACY_LIFECYCLE_ORIGIN: &str = "legacy_unknown";
 
-struct HistoryQueryTarget<'a> {
-    query: &'a mut BroadcastHistoryQuery,
-    filter: &'a mut BroadcastHistoryFilter,
-}
-
 pub struct BroadcastHistoryHandler<H, L> {
     store: H,
     lookup: L,
@@ -68,7 +63,7 @@ impl<H: BroadcastHistoryStore, L: MemberLookup> BroadcastHistoryHandler<H, L> {
             channel_ids: Vec::new(),
             broadcast_type: None,
             topic_id: params.topic.clone(),
-            since: Some(ctx.now - Duration::days(days)),
+            since: ctx.now - Duration::days(days),
             limit,
         };
         let mut filter = BroadcastHistoryFilter {
@@ -87,43 +82,17 @@ impl<H: BroadcastHistoryStore, L: MemberLookup> BroadcastHistoryHandler<H, L> {
             query.broadcast_type = Some(kind);
             kind.label().clone_into(&mut filter.type_label);
         }
-        let mut target = HistoryQueryTarget {
-            query: &mut query,
-            filter: &mut filter,
-        };
-        if !self.apply_member(ctx, &params.member, &mut target).await? {
-            return Ok(None);
+        if !params.member.is_empty() {
+            let LookupOutcome::Resolved(target) =
+                lookup::resolve_target(&ctx.lookup(&self.lookup), &params.member, "방송 이력")
+                    .await?
+            else {
+                return Ok(None);
+            };
+            query.channel_ids = target.channel_ids;
+            filter.member_name = target.name;
         }
         Ok(Some((query, filter)))
-    }
-
-    async fn apply_member<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        member_name: &str,
-        target: &mut HistoryQueryTarget<'_>,
-    ) -> Result<bool, HandlerError> {
-        if member_name.is_empty() {
-            return Ok(true);
-        }
-        if let Some(group) = self.lookup.find_group(member_name).await?
-            && !group.members.is_empty()
-        {
-            target.query.channel_ids = group.channel_ids().into_iter().map(str::to_owned).collect();
-            target.filter.member_name = group.name;
-            return Ok(true);
-        }
-        let lookup_ctx = ctx.lookup(&self.lookup);
-        match lookup::find_active_member_with_candidates(&lookup_ctx, member_name, "방송 이력")
-            .await?
-        {
-            LookupOutcome::Resolved(channel) => {
-                target.query.channel_ids = vec![channel.id];
-                target.filter.member_name = channel.name;
-                Ok(true)
-            }
-            LookupOutcome::Handled => Ok(false),
-        }
     }
 }
 
@@ -191,7 +160,6 @@ impl<H: BroadcastHistoryStore, T: ThumbnailDownloader> BroadcastThumbnailHandler
         };
         let options = ImageOptions {
             content_type: Some(thumb.content_type),
-            reply_identity: None,
         };
         ctx.send_images(&[thumb.data], options).await?;
         Ok(())

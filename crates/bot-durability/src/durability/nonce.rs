@@ -4,10 +4,8 @@ use hololive_shared::sha256::sha256;
 use iris_client::webhook::{BoxError, SetOnceNonceStore};
 use sqlitedb::rusqlite::params;
 
-use super::error::{Error, Invalid, Operation, TxError};
-use super::{Store, sql};
-
-pub const WEBHOOK_NONCE_REPLAY_WINDOW: Duration = Duration::from_mins(10);
+use super::error::{Error, Operation, TxError};
+use super::{Store, identity, sql};
 
 #[derive(Clone, Debug)]
 pub struct WebhookNonceStore {
@@ -30,10 +28,7 @@ impl WebhookNonceStore {
     }
 
     pub async fn is_duplicate(&self, key: &str, ttl: Duration) -> Result<bool, Error> {
-        if ttl != WEBHOOK_NONCE_REPLAY_WINDOW {
-            return Err(Invalid::NonceWindow(ttl).into());
-        }
-        let ttl_ms = i64::try_from(ttl.as_millis()).map_err(|_| Invalid::NonceWindow(ttl))?;
+        let ttl_ms = identity::millis("webhook nonce ttl", ttl)?;
         let digest = sha256(key.as_bytes()).to_vec();
         let store = self
             .budget

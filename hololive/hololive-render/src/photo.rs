@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use crate::decode::Rgba8;
-use crate::draw::color::normalize_blend;
+use crate::draw::color::{Rgba, normalize_blend};
 use crate::draw::image::{Image, PixelRect};
 
 const MAX_PHOTO_DIMENSION: u16 = 4096;
@@ -19,14 +19,6 @@ pub enum PhotoError {
     DimensionsTooLarge { width: u16, height: u16, max: u16 },
     #[error("photo has {actual} bytes, want {expected}")]
     InvalidSize { expected: usize, actual: usize },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Premultiplied16 {
-    pub r: u16,
-    pub g: u16,
-    pub b: u16,
-    pub a: u16,
 }
 
 fn validate_size(width: u16, height: u16, actual: usize) -> Result<(), PhotoError> {
@@ -92,14 +84,14 @@ impl Photo {
         (self.img.rect.width(), self.img.rect.height())
     }
 
-    pub fn premultiplied16(&self, x: i32, y: i32) -> Premultiplied16 {
+    pub fn pixel(&self, x: i32, y: i32) -> Rgba {
         let o = self.img.offset(self.img.rect.x0 + x, self.img.rect.y0 + y);
-        let wide = |channel: usize| u16::from(self.img.pixels[o + channel]) * 0x101;
-        Premultiplied16 {
-            r: wide(0),
-            g: wide(1),
-            b: wide(2),
-            a: wide(3),
+        let channel = |k: usize| self.img.pixels[o + k];
+        Rgba {
+            r: channel(0),
+            g: channel(1),
+            b: channel(2),
+            a: channel(3),
         }
     }
 }

@@ -209,7 +209,7 @@ async fn cooperative_release_reaches_terminal_and_unblocks_the_room() {
             attempts: claim.attempts,
             max_attempts: nonzero(3),
             retry_after: Duration::from_millis(1),
-            failure: InboxFailure::ProcessingFailed,
+            failure: InboxFailure::CommandClaimFailed,
         };
         outcome = inbox.release(&release).await.expect("release");
         if outcome == InboxReleaseOutcome::Abandoned {

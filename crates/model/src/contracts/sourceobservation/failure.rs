@@ -49,7 +49,6 @@ pub enum FailureClass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TerminalTransition {
     Defer,
-    Release,
     CompleteWithError,
 }
 
@@ -282,14 +281,6 @@ pub fn valid_durable_failure_tuple(code: CollectionErrorCode, class: FailureClas
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum FailureError {
-    #[error("validate failure diagnostic: invalid code/class")]
-    InvalidTuple,
-    #[error("validate failure diagnostic: detail must be 1..{MAX_FAILURE_DETAIL_BYTES} bytes")]
-    EmptyOrLongDetail,
-    #[error("validate failure diagnostic: detail contains NUL")]
-    NulDetail,
-    #[error("validate failure diagnostic: release does not persist a diagnostic")]
-    ReleaseTransition,
     #[error("validate failure diagnostic: code {:?} is not deferable", .0.as_str())]
     NotDeferable(CollectionErrorCode),
     #[error("validate failure diagnostic: code {:?} does not complete with error", .0.as_str())]
@@ -304,28 +295,6 @@ pub struct FailureDiagnostic {
 }
 
 impl FailureDiagnostic {
-    pub fn new(
-        code: CollectionErrorCode,
-        class: FailureClass,
-        detail: &str,
-    ) -> Result<Self, FailureError> {
-        if !valid_durable_failure_tuple(code, class) {
-            return Err(FailureError::InvalidTuple);
-        }
-        let detail = detail.trim();
-        if detail.contains('\0') {
-            return Err(FailureError::NulDetail);
-        }
-        if detail.is_empty() || detail.len() > MAX_FAILURE_DETAIL_BYTES {
-            return Err(FailureError::EmptyOrLongDetail);
-        }
-        Ok(Self {
-            code,
-            class,
-            detail: detail.to_owned(),
-        })
-    }
-
     pub fn storable(tuple: DurableTuple, detail: &str) -> Self {
         let cleaned = detail.replace('\0', "\u{FFFD}");
         let mut cut = cleaned.len().min(MAX_FAILURE_DETAIL_BYTES);
@@ -359,7 +328,6 @@ impl FailureDiagnostic {
 
     pub fn validate_for(&self, transition: TerminalTransition) -> Result<(), FailureError> {
         match transition {
-            TerminalTransition::Release => Err(FailureError::ReleaseTransition),
             TerminalTransition::Defer if !self.code.deferable() => {
                 Err(FailureError::NotDeferable(self.code))
             }

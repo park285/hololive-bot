@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_db::database::{self, RuntimePool};
+use hololive_db::database;
 use hololive_process::duration;
 use hololive_process::goflag::{self, FlagError, Kind};
 use hololive_shared::entrypoint;
@@ -29,10 +29,6 @@ const USAGE: u8 = 2;
 const USAGE_LINE: &str =
     "usage: hololive-collector [-startup-timeout=<duration, at most 90s>] [-wait-for-database]";
 const RUNTIME_NAME: &str = "collector";
-const DATABASE_POOL: RuntimePool<'static> = RuntimePool {
-    name: "collector",
-    reserved_conns: 1,
-};
 const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
 const LOG_FILE_ENV: &str = "COLLECTOR_LOG_FILE_NAME";
@@ -142,7 +138,7 @@ fn check_endpoint(
 
 fn load(env: &Env) -> Result<RuntimeConfig, Failure> {
     let config = RuntimeConfig::load(env).context("load collector runtime config")?;
-    database::preflight(&config.postgres, DATABASE_POOL, env)
+    database::preflight(&config.postgres, infra::DATABASE_POOL, env)
         .context("preflight collector database")?;
     Ok(config)
 }

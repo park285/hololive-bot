@@ -7,7 +7,7 @@ use hololive_db::postgres::Pool;
 use hololive_holodex::Coordination;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::kakaobot;
-use hololive_valkey::{SharedDeadline, SlidingWindow, Valkey};
+use hololive_valkey::{SlidingWindow, Valkey};
 use iris_client::Client;
 use tokio::time::Instant;
 
@@ -75,16 +75,10 @@ fn holodex_client(
 ) -> Result<hololive_holodex::Client, Failure> {
     let settings = &config.holodex;
     let distributed = &settings.config.distributed;
-    let coordination = if distributed.enabled {
-        let limiter = SlidingWindow::new(valkey, &distributed.key_prefix)
-            .context("provide holodex service: distributed rate limiter")?;
-        Some(Coordination {
-            limiter: Arc::new(limiter),
-            state: Arc::new(SharedDeadline::new(valkey)),
-        })
-    } else {
-        None
-    };
+    let coordination = distributed.enabled.then(|| Coordination {
+        limiter: Arc::new(SlidingWindow::new(valkey, &distributed.key_prefix)),
+        state: Arc::new(valkey.clone()),
+    });
     let tls = hololive_holodex::platform_tls().context("provide holodex service: TLS")?;
     hololive_holodex::Client::new(
         settings.config.clone(),

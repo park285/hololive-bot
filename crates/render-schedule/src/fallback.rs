@@ -1,12 +1,12 @@
 use hololive_render::Photo;
 use hololive_render::draw::canvas::{Canvas, Medallion, Tint};
-use hololive_render::draw::color::{Rgba, hex, hsl, rgba};
+use hololive_render::draw::color::{Rgba, hex, hsl, rgb_to_hsv, rgba};
 use hololive_render::draw::geom::{Pt, Rect, circle, rect};
 use hololive_render::draw::num::trunc;
 use hololive_render::draw::text::{Face, left, right, tracked, txt};
 
 use super::layout::{
-    Pill, RowStyle, SlotPaint, TableRow, TableSpec, draw_table_slots, fit_week, layout_off, pill,
+    Pill, RowStyle, SlotPaint, Spec, TableRow, draw_table_slots, fit_week, layout_off, pill,
 };
 use super::prepare::{DOW_KO, Day, View, weekday};
 
@@ -113,14 +113,14 @@ const fn row_style() -> RowStyle {
 const GAP: f64 = 10.0;
 const DATE_W: f64 = 118.0;
 
-fn spec(t: Rect) -> TableSpec {
-    TableSpec {
+fn spec(t: Rect, st: &RowStyle) -> Spec<'_> {
+    Spec {
+        st,
         inner_w: t.right() - 26.0 - (t.x + DATE_W + 26.0),
         avail: t.h - 34.0,
         gap: GAP,
         min_row: 78.0,
         pad: 13.0,
-        k_max: super::layout::K_MAX,
     }
 }
 
@@ -149,7 +149,7 @@ const fn slot_paint(p: &Pal) -> SlotPaint<'static> {
 fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     let st = row_style();
     let time_x = t.x + DATE_W + 26.0;
-    let fit = fit_week(c.f, &v.days, &st, spec(t));
+    let fit = fit_week(c.f, &v.days, &spec(t, &st));
     let mut row_y = t.y;
     for (i, d) in v.days.iter().enumerate() {
         let (rh, y) = (fit.heights[i], row_y);
@@ -217,15 +217,14 @@ fn date(c: &mut Canvas<'_>, p: &Pal, d: &Day, at: (f64, f64)) {
 }
 
 fn dominant_hue(photo: &Photo) -> f64 {
-    let img = photo.image();
     let mut hist = [0.0f64; 36];
-    let (w, h) = (img.rect.width(), img.rect.height());
+    let (w, h) = photo.size();
     let step = usize::try_from((w / 96).max(h / 96).max(1)).unwrap_or(1);
     for y in (0..h).step_by(step) {
         for x in (0..w).step_by(step) {
-            let o = img.offset(x, y);
-            let ch = |k: usize| f64::from(u32::from(img.pixels[o + k]) * 0x101) / 65535.0;
-            let (hue, s, val) = rgb_to_hsv(ch(0), ch(1), ch(2));
+            let px = photo.pixel(x, y);
+            let ch = |v: u8| f64::from(v) / 255.0;
+            let (hue, s, val) = rgb_to_hsv(ch(px.r), ch(px.g), ch(px.b));
             if s < 0.35 || val < 0.35 {
                 continue;
             }
@@ -243,26 +242,4 @@ fn dominant_hue(photo: &Photo) -> f64 {
         }
     }
     f64::from(u8::try_from(best).unwrap_or(0)) * 10.0 + 10.0
-}
-
-fn rgb_to_hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
-    let mx = r.max(g).max(b);
-    let mn = r.min(g).min(b);
-    if mx <= 0.0 || mx - mn <= 0.0 {
-        return (0.0, 0.0, mx);
-    }
-    let d = mx - mn;
-    let s = d / mx;
-    let mut h = if (mx - r).abs() <= 0.0 {
-        ((g - b) / d) % 6.0
-    } else if (mx - g).abs() <= 0.0 {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    h *= 60.0;
-    if h < 0.0 {
-        h += 360.0;
-    }
-    (h, s, mx)
 }

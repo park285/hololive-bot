@@ -4,7 +4,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use hololive_collector_core::collecterr::CollectError;
-use hololive_collector_core::collection::{CollectResult, JobKind, JobRunner, RunInput};
+use hololive_collector_core::collection::{
+    CollectResult, CursorReader, JobKind, JobRunner, RunInput,
+};
 use hololive_collector_core::testkit::{Failure, Observed, observed};
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, ObservationKind as Kind, Provider,
@@ -15,7 +17,7 @@ use tokio::time::Instant;
 
 use super::ContentRunner;
 use crate::youtubejscollector::testkit::{Fail, Generations, input_with, wire};
-use crate::youtubejscollector::{ContentClient, CursorReader, VideoLiveCheckClient};
+use crate::youtubejscollector::{ContentClient, VideoLiveCheckClient};
 use crate::{
     ContentRequest, ContentResult, VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
 };

@@ -19,7 +19,7 @@
 
 초기화는 기존 SQLite 파일을 덮어쓰지 않습니다. 알 수 없는 키, 잘못된 변수, 누락된 기본 서식이나 빈 단문이 있으면 원본과 [문구 명세](../architecture/MESSAGE_STYLE_GUIDE.md)를 대조하십시오. 채널별로 한쪽 서식만 수정했던 행도 그대로 이관합니다. 해당 채널에 없는 서식은 같은 서식의 전역, 기본 순으로 선택합니다.
 
-이관 전후를 대조할 때는 PostgreSQL 백업에서 기존 [단건 선택](../../../hololive/hololive-store/src/template/queries/resolve.sql)이나 [일괄 선택](../../../hololive/hololive-store/src/template/queries/resolve_batch.sql)에 키·채널 ID·서식을 순서대로 바인딩합니다. 일괄 선택에는 길이가 같은 배열 세 개를 사용합니다. 반환한 채널 ID가 비어 있으면 첫 게시본의 `base`와, 값이 있으면 해당 `channel`과 비교합니다. [기존 단문](../../../hololive/hololive-alarm-youtube/src/youtube/engine/queries/message_strings.sql)의 `namespace/key`와 `value`는 각각 게시본의 `key.name`과 `body`에 대응합니다. 이 세 쿼리는 이관 대조용입니다.
+이관 전후를 대조할 때는 PostgreSQL 백업에서 기존 [단건 선택](sql/template_resolve.sql)이나 [일괄 선택](sql/template_resolve_batch.sql)에 키·채널 ID·서식을 순서대로 바인딩합니다. 일괄 선택에는 길이가 같은 배열 세 개를 사용합니다. 반환한 채널 ID가 비어 있으면 첫 게시본의 `base`와, 값이 있으면 해당 `channel`과 비교합니다. 기존 단문(`SELECT namespace, key, value FROM message_strings`)의 `namespace/key`와 `value`는 각각 게시본의 `key.name`과 `body`에 대응합니다. 이 세 쿼리는 이관 대조용입니다.
 
 ## 기동 전 검사
 

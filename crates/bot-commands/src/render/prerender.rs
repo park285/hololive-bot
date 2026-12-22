@@ -94,23 +94,6 @@ impl<Src: Sources> Prerenderer<Src> {
         self.wake.notify_one();
     }
 
-    pub fn mark_calendar_month_dirty(&self, year: i32, month: i32) {
-        match u8::try_from(month) {
-            Ok(month @ 1..=12) if year > 0 => {
-                let target = CalendarMonth { year, month };
-                self.update(|d| {
-                    d.calendar_months.insert(target);
-                });
-                self.calendar.advance_month_generation(target);
-            }
-            _ => {
-                self.update(|d| d.full_calendar = true);
-                self.calendar.advance_all_generations();
-            }
-        }
-        self.wake.notify_one();
-    }
-
     pub fn mark_schedule_channel_dirty(&self, channel_id: &str) {
         if channel_id.is_empty() {
             self.mark_all_schedule_dirty();

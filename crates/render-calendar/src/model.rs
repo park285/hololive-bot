@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use hololive_render::draw::color::{Rgba, hex, mix};
-use hololive_render::{Photo, Premultiplied16};
+use hololive_render::Photo;
+use hololive_render::draw::color::{Rgba, hex, mix, rgb_to_hsv};
 use time::{Date, Duration, Month};
 
 use super::{DEFAULT_EMPTY_TEXT, DEFAULT_UNKNOWN_NAME, Entry, Page, PageKind};
@@ -84,6 +84,17 @@ impl<'p> Spec<'p> {
     pub fn month_number(&self) -> i32 {
         i32::from(u8::from(self.month))
     }
+
+    pub fn title(&self) -> String {
+        let m = self.month_number();
+        if self.entries.is_empty() {
+            format!("{m}월 기념일 달력")
+        } else if self.is_bday {
+            format!("{m}월 생일 달력")
+        } else {
+            format!("{m}월 데뷔 기념일 달력")
+        }
+    }
 }
 
 pub fn group_by_day<'p>(entries: &'p [Celebrant<'p>]) -> BTreeMap<i32, Vec<&'p Celebrant<'p>>> {
@@ -145,31 +156,6 @@ pub fn col_alpha(c: Rgba, a: f64) -> Rgba {
     hololive_render::draw::color::rgba(c.rgb24(), a)
 }
 
-#[expect(
-    clippy::float_cmp,
-    reason = "the maximum is one of the three channels, so equality picks that channel exactly"
-)]
-fn rgb_to_hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
-    let mx = r.max(g).max(b);
-    let mn = r.min(g).min(b);
-    if mx == 0.0 || mx == mn {
-        return (0.0, 0.0, mx);
-    }
-    let d = mx - mn;
-    let mut h = if mx == r {
-        ((g - b) / d) % 6.0
-    } else if mx == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    h *= 60.0;
-    if h < 0.0 {
-        h += 360.0;
-    }
-    (h, d / mx, mx)
-}
-
 pub fn hsl(h: f64, s: f64, l: f64) -> Rgba {
     let mut h = h % 360.0;
     if h < 0.0 {
@@ -178,11 +164,11 @@ pub fn hsl(h: f64, s: f64, l: f64) -> Rgba {
     hololive_render::draw::color::hsl(h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
 }
 
-fn sample_hue(px: Premultiplied16, rad: f64) -> Option<(f64, f64)> {
-    if px.a < 16384 {
+fn sample_hue(px: Rgba, rad: f64) -> Option<(f64, f64)> {
+    if px.a < 64 {
         return None;
     }
-    let ch = |v: u16| f64::from(v) / 65535.0;
+    let ch = |v: u8| f64::from(v) / 255.0;
     let (h, s, v) = rgb_to_hsv(ch(px.r), ch(px.g), ch(px.b));
     if s < 0.24 || v < 0.22 {
         return None;
@@ -215,7 +201,7 @@ fn hue_histogram(photo: &Photo) -> ([f64; 36], f64, f64) {
         for x in (0..w).step_by(step) {
             samples += 1.0;
             let rad = ((f64::from(x) - cx) / w_span).hypot((f64::from(y) - cy) / h_span);
-            if let Some((hue, weight)) = sample_hue(photo.premultiplied16(x, y), rad) {
+            if let Some((hue, weight)) = sample_hue(photo.pixel(x, y), rad) {
                 hist[bucket(hue)] += weight;
                 total += weight;
             }

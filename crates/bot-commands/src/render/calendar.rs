@@ -15,7 +15,7 @@ use hololive_valkey::Valkey;
 use time::Month;
 use tokio::time::Instant;
 
-use super::cache::{CacheStats, ImageCache, Limits};
+use super::cache::{ImageCache, Limits};
 use super::draw::{CalendarDraw, Drawing, RenderExecutor};
 use super::generation::Generations;
 use super::metrics::{CacheName, Metrics, Outcome, Path};
@@ -136,21 +136,13 @@ impl Calendar {
         }
     }
 
-    pub fn advance_month_generation(&self, month: CalendarMonth) -> u64 {
-        self.inner.generations.advance_scope(month)
-    }
-
     pub fn advance_all_generations(&self) -> u64 {
         self.inner.generations.advance_all()
     }
 
     #[cfg(test)]
-    pub(super) fn generation(&self, month: CalendarMonth) -> u64 {
-        self.inner.generations.current(&month)
-    }
-
-    pub fn cache_stats(&self) -> CacheStats {
-        self.inner.cache.stats()
+    pub(super) fn cache_size(&self) -> (usize, usize) {
+        self.inner.cache.size()
     }
 
     pub async fn render(

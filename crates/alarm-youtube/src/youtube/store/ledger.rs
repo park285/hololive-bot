@@ -6,7 +6,6 @@ use hololive_model::youtube::contentid::LogicalKey;
 
 use super::{StoreError, column, parsed};
 use crate::youtube::LedgerStatus;
-use crate::youtube::resolver::LedgerEvidence;
 
 const LEDGER_ROWS: Statement =
     Statement::asset(include_str!("../queries/transition_ledger_rows.sql"));
@@ -43,18 +42,10 @@ impl LedgerRecord {
             source_delivery_id: column(row, 8)?,
         })
     }
-
-    pub fn evidence(&self) -> LedgerEvidence {
-        LedgerEvidence {
-            key: self.key.clone(),
-            status: self.status,
-            recorded_at: self.first_recorded_at,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LedgerWrite {
+pub(super) struct LedgerWrite {
     pub key: LogicalKey,
     pub observed_at: SystemTime,
     pub source_delivery_id: i64,
@@ -139,17 +130,6 @@ pub(super) async fn record_ledger(
 }
 
 impl super::Store {
-    pub async fn record_ledger(
-        &self,
-        status: LedgerStatus,
-        writes: &[LedgerWrite],
-    ) -> Result<(), StoreError> {
-        let mut lease = self.lease().await?;
-        let tx = lease.transaction().await?;
-        record_ledger(&tx, status, writes).await?;
-        tx.commit().await.map_err(StoreError::Commit)
-    }
-
     pub async fn ledger(
         &self,
         keys: &[LogicalKey],

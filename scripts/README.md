@@ -62,7 +62,7 @@ verifier의 `legacy` 명칭 분기는 이 현행 생산 형식이며 제거하�
 source exporter의 `hololive-review-bundle-v1`도 같은 verifier로 검증합니다.
 
 ## 6. runtime/
-운영 중 런타임 상태 조회와 보정 작업에 사용하는 스크립트입니다. 알림 관리 명령은 `sql/alarm-dispatch/`를 읽습니다. PostgreSQL 진단은 `sql/pg-hotpath/`와 알림 워커의 실제 쿼리를 읽으므로 저장소 구조를 유지해야 합니다.
+운영 중 런타임 상태 조회와 보정 작업에 사용하는 스크립트입니다. 알림 상태 조회와 requeue는 `sql/alarm-dispatch/`를, retention은 알림 워커의 삭제 쿼리를 읽습니다. PostgreSQL 진단은 `sql/pg-hotpath/`와 알림 워커의 실제 쿼리를 읽습니다. 워커 쿼리를 상대 경로로 찾으므로 저장소 구조를 유지해야 합니다.
 
 - `./scripts/runtime/pg-hotpath-explain-snapshot.sh --print-sql`로 DB에 연결하지 않고 실행할 SQL을 확인합니다. [실행 절차](../docs/current/runbooks/release.md#postgresql-hot-path-plan-gate)를 따릅니다.
 

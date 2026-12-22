@@ -72,7 +72,6 @@ impl Executor {
             contracts,
             targets,
             max_pages: self.settings.max_pages,
-            max_success_response_bytes: self.settings.max_success_response_bytes,
         })
         .map_err(RunError::Collect)
     }

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use hololive_db::postgres::{Json, Querier, Row as PgRow, Statement, ToSql, TxOptions};
 use serde::Serialize;
+use time::format_description::well_known::Rfc3339;
 use time::{Date, Duration, OffsetDateTime};
 
 use super::apply::{
@@ -145,14 +146,19 @@ struct RowRecord<'a> {
     doubt_ko: &'a str,
     warnings: &'a [String],
     day: String,
+    edited_at: Option<String>,
 }
 
 pub(super) fn encode_rows(rows: &[Row]) -> Result<serde_json::Value, Error> {
     validate_rows(rows)?;
-    let records: Vec<RowRecord<'_>> = rows
-        .iter()
-        .enumerate()
-        .map(|(index, row)| RowRecord {
+    let mut records = Vec::with_capacity(rows.len());
+    for (index, row) in rows.iter().enumerate() {
+        let edited_at = row
+            .edited_at
+            .map(|at| at.format(&Rfc3339))
+            .transpose()
+            .map_err(|_| Error::Invalid("encode row edited_at".to_owned()))?;
+        records.push(RowRecord {
             ordinal: index + 1,
             start_time: &row.start,
             end_time: &row.end,
@@ -170,8 +176,9 @@ pub(super) fn encode_rows(rows: &[Row]) -> Result<serde_json::Value, Error> {
             doubt_ko: &row.doubt_ko,
             warnings: &row.warnings,
             day: iso_date(row.day),
-        })
-        .collect();
+            edited_at,
+        });
+    }
     serde_json::to_value(&records).map_err(|_| Error::Invalid("encode rows".to_owned()))
 }
 

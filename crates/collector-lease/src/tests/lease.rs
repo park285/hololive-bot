@@ -7,7 +7,7 @@ use hololive_collector_core::collection::{
 use hololive_db::postgres::{Pool, Querier};
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::sourceobservation::{
-    CollectionErrorCode, FailureClass, FailureDiagnostic,
+    CollectionErrorCode, DurableTuple, FailureClass, FailureDiagnostic,
 };
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
@@ -16,7 +16,7 @@ use crate::fixture::test_config;
 use crate::fixture::{
     ACTIVE_LEASE_COUNT, CHANNEL_A, DATABASE_NOW, DEFERRED_STATE, DISABLE_TARGETS, EXPIRE_LEASE,
     EXPIRE_PROJECTION, HOLD_ROW, LEASE_ROW, MAKE_RETRY_DUE, RENAME_SUBJECT, SCHEDULE, Target,
-    community, exec, fixture, official, seed,
+    community, exec, fixture, fixture_with, official, seed,
 };
 use crate::{
     Error, JobLease, ReleaseReason, Repository, complete_lease_with_error, verify_membership,
@@ -41,7 +41,10 @@ fn defer_input(
     detail: &str,
 ) -> DeferCollectionInput {
     DeferCollectionInput::new(
-        FailureDiagnostic::new(code, class, detail).expect("diagnostic"),
+        FailureDiagnostic::storable(
+            DurableTuple::new(code, class).expect("durable tuple"),
+            detail,
+        ),
         RetryBounds::new(Duration::from_millis(100), Duration::from_secs(1)).expect("bounds"),
         RetrySchedule::at(retry_at).expect("schedule"),
     )
@@ -113,6 +116,23 @@ async fn takeover_increments_the_epoch_and_keeps_the_slot() {
     assert_eq!(second.proof().scheduled_for, first.proof().scheduled_for);
     assert_eq!(revoked(first.renew().await), Some(Revoked::FenceLost));
     second.renew().await.expect("current renew");
+}
+
+#[tokio::test]
+async fn an_exact_acquire_ignores_the_cadence_of_other_subjects() {
+    let target = |subject, interval_ms| Target {
+        subject,
+        kind: "community_page",
+        interval_ms,
+        enabled: true,
+    };
+    let fixture = fixture_with(&[target(CHANNEL_A, 60_000), target("channel:b", 120_000)]).await;
+    let lease = fixture
+        .repository
+        .acquire(&community(), "collector-a")
+        .await
+        .expect("acquire");
+    assert_eq!(lease.proof().fence_epoch, 1);
 }
 
 #[tokio::test]
@@ -385,12 +405,10 @@ async fn completion_with_a_collision_records_the_failure() {
         .acquire(&spec, "collector-a")
         .await
         .expect("acquire");
-    let diagnostic = FailureDiagnostic::new(
-        CollectionErrorCode::ObservationCollision,
-        FailureClass::DataContract,
+    let diagnostic = FailureDiagnostic::storable(
+        DurableTuple::OBSERVATION_COLLISION,
         "two payloads for one slot",
-    )
-    .expect("diagnostic");
+    );
     let mut connection = fixture.pool.acquire().await.expect("lease");
     let tx = connection.transaction().await.expect("begin");
     let fence = verify_membership(&tx, lease.proof(), spec.contract())

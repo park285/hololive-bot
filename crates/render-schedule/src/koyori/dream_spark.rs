@@ -6,13 +6,13 @@ use hololive_render::draw::geom::{Arc, Rect, Shape, dash, deg, line, poly, pt, r
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, draw_off_inline, draw_photo_clipped,
-    draw_slot_list, empty_dash, fit_name, necktie_charm,
+    HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, arch_shape, draw_off_inline,
+    draw_photo_clipped, draw_slot_list, empty_dash, fit_name, necktie_charm, std_row_style,
 };
-use crate::layout::{K_MAX, RowStyle};
+use crate::layout::{RowStyle, Spec};
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{crescent, pose};
-use crate::smartrows::{Spec, fit_rows};
+use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const STAGE_BG_0: Rgba = hex(0x161024);
@@ -26,16 +26,7 @@ const MUTED: Rgba = hex(0x7B6C8D);
 const ROSE: Rgba = hex(0xFF5C8D);
 const ROSE_SOFT: Rgba = hex(0xFF94B5);
 const AQUA: Rgba = hex(0x70D8DC);
-const ROW: RowStyle = RowStyle {
-    main: txt(29.5, Face::XBold),
-    sub: txt(18.8, Face::Bold),
-    time: tracked(22.0, Face::XBold, 0.3),
-    pill: tracked(21.0, Face::Sign, 0.4),
-    cap_pad: 4.0,
-    gutter: 16.0,
-    min_slot: 38.0,
-    slot_gap: 8.8,
-};
+const ROW: RowStyle = std_row_style(Face::XBold, Face::Bold);
 
 const NOTCH_Y: f64 = 296.0;
 const NOTCH_R: f64 = 16.0;
@@ -120,24 +111,6 @@ fn deco_rect(b: Rect, cut: f64) -> Shape {
         b.x,
         b.y + cut,
     ])
-}
-
-fn arch_frame(x0: f64, y0: f64, r: f64, bot: f64) -> Shape {
-    let mut s = Shape::default();
-    let cy = y0 + r;
-    s.move_to(x0, cy);
-    s.arc(Arc {
-        cx: x0 + r,
-        cy,
-        rx: r,
-        ry: r,
-        a0: PI,
-        a1: 2.0 * PI,
-    });
-    s.line_to(x0 + 2.0 * r, bot);
-    s.line_to(x0, bot);
-    s.close();
-    s
 }
 
 fn backdrop(c: &mut Canvas<'_>, sheet: Rect) {
@@ -265,8 +238,8 @@ fn header(c: &mut Canvas<'_>, v: &View<'_>) {
 }
 
 fn stage_portrait(c: &mut Canvas<'_>, v: &View<'_>) {
-    let outer = arch_frame(786.0, 62.0, 94.0, 272.0);
-    let inner = arch_frame(795.0, 71.0, 85.0, 263.0);
+    let outer = arch_shape(786.0, 62.0, 94.0, 272.0);
+    let inner = arch_shape(795.0, 71.0, 85.0, 263.0);
     c.fill(&outer, hex(0x130D20));
     c.stroke(&outer, 2.2, GOLD);
     draw_photo_clipped(
@@ -291,7 +264,7 @@ fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
         min_row: 76.0,
         pad: 12.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, K_MAX);
+    let fit = fit_rows(c.f, &v.days, &spec);
     let ctx = RowCtx {
         k: fit.k,
         time_x,

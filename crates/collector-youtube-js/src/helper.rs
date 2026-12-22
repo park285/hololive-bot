@@ -10,7 +10,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, configuration};
 use hololive_collector_core::helperproc::{
     Process, RuntimeDir, RuntimeError, grace_before, socket_ready,
 };
@@ -23,7 +23,7 @@ use tokio::sync::{Mutex, OnceCell};
 use tokio::time::{Instant, sleep, timeout};
 
 use super::PROTOCOL_VERSION;
-use super::config::{Config, Resolved, helper_env, invalid};
+use super::config::{Config, Resolved, helper_env};
 use super::control::{HealthResponse, HelperSocket};
 use super::metrics::export_proof;
 use super::rpc::Rpc;
@@ -36,7 +36,9 @@ const LABEL: &str = "youtube.js helper";
 
 fn runtime(base: &Path) -> Result<RuntimeDir, CollectError> {
     RuntimeDir::create(base, RUNTIME_DIR_PREFIX, SOCKET_NAME).map_err(|error| match error {
-        RuntimeError::SocketPathTooLong | RuntimeError::Symlink => invalid(error.describe(LABEL)),
+        RuntimeError::SocketPathTooLong | RuntimeError::Symlink => {
+            configuration(error.describe(LABEL))
+        }
         RuntimeError::Create(_) | RuntimeError::Resolve(_) => {
             CollectError::unclassified(error.describe(LABEL))
         }

@@ -1,6 +1,7 @@
 use std::io;
 use std::time::Duration;
 
+use hololive_db::postgres;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 
 use super::{CollectError, RetryHint, RetryHintKind, sanitize_detail, transient_sqlstate};
@@ -143,12 +144,17 @@ const RETRY_AFTER: [RetryCase; 17] = [
 fn retry_after_reads_delay_seconds_or_an_http_date() {
     for (input, kind, after_ms, at) in RETRY_AFTER {
         let hint = RetryHint::parse_retry_after(input);
-        let got_at = hint.instant().map_or_else(String::new, |at| at.to_string());
-        let got_after = hint.delay().map_or(0, |delay| {
-            u64::try_from(delay.as_millis()).expect("bounded delay")
-        });
+        let (got_kind, got_after, got_at) = match hint.kind() {
+            RetryHintKind::Default => ("DEFAULT", 0, String::new()),
+            RetryHintKind::After(delay) => (
+                "AFTER",
+                u64::try_from(delay.as_millis()).expect("bounded delay"),
+                String::new(),
+            ),
+            RetryHintKind::At(at) => ("AT", 0, at.to_string()),
+        };
         assert_eq!(
-            (hint.kind().as_str(), got_after, got_at.as_str()),
+            (got_kind, got_after, got_at.as_str()),
             (kind, after_ms, at),
             "{input:?}"
         );
@@ -160,8 +166,11 @@ fn retry_hints_reject_unaligned_and_empty_payloads() {
     assert_eq!(RetryHint::after(Duration::ZERO), None);
     assert_eq!(RetryHint::after(Duration::from_micros(1500)), None);
     let hint = RetryHint::after(Duration::from_millis(1500)).expect("aligned");
-    assert_eq!(hint.kind(), RetryHintKind::After);
-    assert_eq!(RetryHint::DEFAULT.kind().as_str(), "DEFAULT");
+    assert_eq!(
+        hint.kind(),
+        RetryHintKind::After(Duration::from_millis(1500))
+    );
+    assert_eq!(RetryHint::DEFAULT.kind(), RetryHintKind::Default);
 }
 
 #[test]
@@ -202,6 +211,33 @@ async fn elapsed_timers_classify_as_timeouts() {
             FailureClass::Timeout
         )
     );
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("acquire collection job lease")]
+struct Database(#[source] postgres::Error);
+
+#[test]
+fn postgres_limits_classify_as_timeouts_and_lost_connections_stay_unclassified() {
+    for source in [
+        postgres::Error::AcquireTimeout,
+        postgres::Error::ConnectTimeout,
+        postgres::Error::DeadlineExceeded,
+    ] {
+        let timeout = CollectError::describe(&Database(source));
+        assert_eq!(
+            (timeout.code(), timeout.class()),
+            (
+                CollectionErrorCode::CollectionTimeout,
+                FailureClass::Timeout
+            ),
+            "{timeout}"
+        );
+    }
+    for source in [postgres::Error::PoolClosed, postgres::Error::Discarded] {
+        let other = CollectError::describe(&Database(source));
+        assert!(other.is_unclassified(), "{other}");
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -18,7 +18,7 @@ Feature libraries live in `crates/` without the `hololive-` prefix. For example,
 | `hololive-api` | Rust (edition 2024) | `hololive/hololive-api/` | Unified runtime hosting bot/admin planes and the YouTube consume plane | 30001/30006 |
 | `hololive-admin` | Rust (edition 2024) | `crates/admin/` | Admin plane library linked by `hololive-api`: `/api/holo/*` router, dispatch operations, PhotoSync, settings apply | - |
 | `hololive-schedule-poster` | Rust (edition 2024) | `crates/schedule-poster/` | Schedule poster pipeline library linked by `hololive-admin`: X poster collection, Vertex AI row extraction and translation, row checks, schedule change detection | - |
-| `hololive-api-shared` | Rust (edition 2024) | `crates/api-shared/` | Library shared by the admin and bot planes: ACL, alarm HTTP client, Gemini decisions client, outbound request guard, readiness checks, schedule poster store | - |
+| `hololive-api-shared` | Rust (edition 2024) | `crates/api-shared/` | Library shared by the admin and bot planes: ACL, alarm HTTP client, Gemini decisions client, outbound request guard, schedule poster store | - |
 | `hololive-bot-commands` | Rust (edition 2024) | `crates/bot-commands/` | Bot command library linked by `hololive-api`: message parser, member matching, command handlers, text formatting, calendar and schedule image rendering, live queries, thumbnails | - |
 | `hololive-bot-durability` | Rust (edition 2024) | `crates/bot-durability/` | Bot durable store linked by `hololive-api`: SQLite inbox, reply outbox, command ledger, webhook nonces, official image store, and the operator console behind `bot-durable-admin` | - |
 | `hololive-youtube` | Rust (edition 2024) | `crates/youtube/` | YouTube consume plane library linked by `hololive-api`: observation consume, canonical write, reconcile, target projection, retention | - |
@@ -89,7 +89,7 @@ deployment baseline for the terminated Osaka VM (its boot volume was deleted on
 |---|---|---|
 | API composition | Rust `hololive/hololive-api/src/config` | API plane 설정·profile 적재와 검증 |
 | API admin HTTP | Rust `crates/admin/src` | admin 조립·수명과 router·admin 전용 Stream handler. 제품 API handler는 `crates/admin/src/api` |
-| API plane 조립 | Rust `hololive/hololive-api/src/app`, `src/cmd` | process 자원(`bot`·`admin`·`youtube_plane` pool, Valkey client 1개, bot·admin plane이 빌려 쓰는 단일 ACL Service·Holodex·공식 일정 서비스)의 생성·borrower join·최종 close, plane 사이 in-process 주입(admin→bot Iris 방 목록). |
+| API plane 조립 | Rust `hololive/hololive-api/src/app`, `src/cmd` | process 자원(`bot`·`admin`·`youtube_plane` pool, Valkey client 1개, bot·admin plane이 빌려 쓰는 단일 ACL Service·멤버 `Directory`·Holodex·공식 일정 서비스)의 생성·borrower join·최종 close, plane 사이 in-process 주입(admin→bot Iris 방 목록). |
 | API bot runtime | Rust `hololive/hololive-api/src/bot` | Bot inbox/outbox/handoff 루프, Iris 웹훅 ingress, 명령 라우팅, short-link 및 `:30091/metrics` |
 | API bot 명령 | Rust `crates/bot-commands/src` | 메시지 해석, 멤버 조회, 명령 handler와 답장 문구 |
 | 메시지 템플릿 | Rust `crates/store/src/template`, `hololive/hololive-api/src/cmd/templates.rs` | [SQLite 게시 이력과 워커 스냅샷](runbooks/message-templates.md), 채널별 두 서식과 단문 검증 |
@@ -105,8 +105,10 @@ Alarm HTTP provider는 worker이며 API bot·admin plane은 `ALARM_INTERNAL_URL`
 
 API planes borrow one process-owned Valkey client. Their PostgreSQL pools remain
 separate and stay open until every borrower joins; a failed join does not authorize
-closing a resource still in use. There is no process-wide member cache. Valkey timeout configuration belongs to `ValkeyConfig`,
-not a parallel MQ configuration type.
+closing a resource still in use. The process also owns one member `Directory`, a
+5-minute roster cache loaded through the `bot` pool and shared by the bot and admin
+planes; admin member mutations and photo sync invalidate it. Valkey timeout
+configuration belongs to `ValkeyConfig`, not a parallel MQ configuration type.
 
 ## Maintenance
 

@@ -12,7 +12,6 @@ use super::protocol::{
     VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
 };
 use super::transport::{Exchange, Reading, UnixHttp};
-use crate::yttimestamp;
 
 #[derive(Debug)]
 pub struct Rpc {
@@ -92,13 +91,7 @@ impl Rpc {
         &self,
         request: &CommunityRequest,
     ) -> Result<CommunityResult, CollectError> {
-        let mut result = self.fetch(request, || ()).await.map_err(outside_channel)?;
-        for post in result.posts.iter_mut().flatten() {
-            if post.published_at.is_none() && !post.published_text.is_empty() {
-                post.published_at = yttimestamp::parse_published_at(&post.published_text);
-            }
-        }
-        Ok(result)
+        self.fetch(request, || ()).await.map_err(outside_channel)
     }
 
     pub async fn fetch_content(

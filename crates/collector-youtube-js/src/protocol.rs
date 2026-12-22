@@ -1,7 +1,5 @@
 mod result;
 
-use std::num::NonZeroU64;
-
 use hololive_collector_core::collecterr::CollectError;
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, Completeness, Continuity, FailureClass,
@@ -39,41 +37,10 @@ pub struct Pagination {
     pub termination_reason: TerminationReason,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PaginationError {
-    PageCount,
-    ExhaustedWithoutExhaustion,
-    ExhaustedContinuity,
-    PartialWithExhaustion,
-    PartialContinuity,
-    InterruptedContinuity,
-}
-
-impl PaginationError {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PageCount => "validate pagination: page_count must be between 1 and 100",
-            Self::ExhaustedWithoutExhaustion => {
-                "validate pagination: exhausted reason requires exhausted=true"
-            }
-            Self::ExhaustedContinuity => {
-                "validate pagination: exhausted reason has invalid continuity"
-            }
-            Self::PartialWithExhaustion => {
-                "validate pagination: partial reason requires exhausted=false"
-            }
-            Self::PartialContinuity => "validate pagination: partial reason has invalid continuity",
-            Self::InterruptedContinuity => {
-                "validate pagination: interrupted reason requires unresolved continuity"
-            }
-        }
-    }
-}
-
 impl Pagination {
-    pub const fn validate(self) -> Result<(), PaginationError> {
+    pub const fn validate(self) -> Result<(), &'static str> {
         if self.page_count < 1 || self.page_count > 100 {
-            return Err(PaginationError::PageCount);
+            return Err("validate pagination: page_count must be between 1 and 100");
         }
         match self.termination_reason {
             TerminationReason::Exhausted => self.exhausted_tuple(),
@@ -86,35 +53,39 @@ impl Pagination {
         }
     }
 
-    const fn exhausted_tuple(self) -> Result<(), PaginationError> {
+    const fn exhausted_tuple(self) -> Result<(), &'static str> {
         if !self.exhausted {
-            return Err(PaginationError::ExhaustedWithoutExhaustion);
+            return Err("validate pagination: exhausted reason requires exhausted=true");
         }
         match self.continuity {
             Continuity::Contiguous | Continuity::NotApplicable => Ok(()),
-            Continuity::GapUnresolved => Err(PaginationError::ExhaustedContinuity),
+            Continuity::GapUnresolved => {
+                Err("validate pagination: exhausted reason has invalid continuity")
+            }
         }
     }
 
-    const fn partial_tuple(self) -> Result<(), PaginationError> {
+    const fn partial_tuple(self) -> Result<(), &'static str> {
         if self.exhausted {
-            return Err(PaginationError::PartialWithExhaustion);
+            return Err("validate pagination: partial reason requires exhausted=false");
         }
         match self.continuity {
             Continuity::GapUnresolved | Continuity::NotApplicable => Ok(()),
-            Continuity::Contiguous => Err(PaginationError::PartialContinuity),
+            Continuity::Contiguous => {
+                Err("validate pagination: partial reason has invalid continuity")
+            }
         }
     }
 
-    const fn interrupted_tuple(self) -> Result<(), PaginationError> {
+    const fn interrupted_tuple(self) -> Result<(), &'static str> {
         if !self.exhausted && matches!(self.continuity, Continuity::GapUnresolved) {
             Ok(())
         } else {
-            Err(PaginationError::InterruptedContinuity)
+            Err("validate pagination: interrupted reason requires unresolved continuity")
         }
     }
 
-    pub const fn quality(self) -> Result<(Completeness, Continuity), PaginationError> {
+    pub const fn quality(self) -> Result<(Completeness, Continuity), &'static str> {
         if let Err(error) = self.validate() {
             return Err(error);
         }
@@ -159,20 +130,10 @@ pub trait Endpoint {
     const SUCCESS_CAP: u64 = u64::MAX;
     type Success: Success;
 
-    fn requested_limit(&self) -> Option<NonZeroU64>;
     fn encode(&self, success_limit: u64) -> Vec<u8>;
 
     fn prepare(&self, configured: u64) -> Result<Prepared, CollectError> {
-        let success_limit = match self.requested_limit() {
-            None => configured,
-            Some(requested) if requested.get() <= configured => requested.get(),
-            Some(_) => {
-                return Err(protocol_mismatch(
-                    "youtube.js helper success response limit exceeds bootstrap limit",
-                ));
-            }
-        }
-        .min(Self::SUCCESS_CAP);
+        let success_limit = configured.min(Self::SUCCESS_CAP);
         if success_limit < Self::MINIMUM_SUCCESS_BYTES {
             return Err(CollectError::new(
                 CollectionErrorCode::ResponseTooLarge,
@@ -207,17 +168,12 @@ pub struct CommunityRequest {
     pub channel_id: String,
     pub max_results: u32,
     pub max_pages: u32,
-    pub max_success_response_bytes: Option<NonZeroU64>,
 }
 
 impl Endpoint for CommunityRequest {
     const PATH: &'static str = "/v1/community";
     const MINIMUM_SUCCESS_BYTES: u64 = 124;
     type Success = CommunityResult;
-
-    fn requested_limit(&self) -> Option<NonZeroU64> {
-        self.max_success_response_bytes
-    }
 
     fn encode(&self, success_limit: u64) -> Vec<u8> {
         encode(&PagedWire {
@@ -244,17 +200,12 @@ pub struct ContentRequest {
     pub kind: ContentKind,
     pub max_results: u32,
     pub max_pages: u32,
-    pub max_success_response_bytes: Option<NonZeroU64>,
 }
 
 impl Endpoint for ContentRequest {
     const PATH: &'static str = "/v1/content";
     const MINIMUM_SUCCESS_BYTES: u64 = 124;
     type Success = ContentResult;
-
-    fn requested_limit(&self) -> Option<NonZeroU64> {
-        self.max_success_response_bytes
-    }
 
     fn encode(&self, success_limit: u64) -> Vec<u8> {
         encode(&PagedWire {
@@ -278,7 +229,6 @@ enum ChannelKind {
 pub struct ChannelRequest {
     channel_id: String,
     kind: ChannelKind,
-    pub max_success_response_bytes: Option<NonZeroU64>,
 }
 
 impl ChannelRequest {
@@ -286,7 +236,6 @@ impl ChannelRequest {
         Self {
             channel_id: channel_id.into(),
             kind: ChannelKind::Live { scheduled_for },
-            max_success_response_bytes: None,
         }
     }
 
@@ -294,7 +243,6 @@ impl ChannelRequest {
         Self {
             channel_id: channel_id.into(),
             kind: ChannelKind::Metadata,
-            max_success_response_bytes: None,
         }
     }
 
@@ -327,10 +275,6 @@ impl Endpoint for ChannelRequest {
     const MINIMUM_SUCCESS_BYTES: u64 = 160;
     type Success = ChannelResult;
 
-    fn requested_limit(&self) -> Option<NonZeroU64> {
-        self.max_success_response_bytes
-    }
-
     fn encode(&self, success_limit: u64) -> Vec<u8> {
         let (kind, max_schedule_lookups, scheduled_for) = match self.kind {
             ChannelKind::Live { scheduled_for } => (
@@ -361,7 +305,6 @@ struct ChannelLiveCheckWire<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChannelLiveCheckRequest {
     pub channel_id: String,
-    pub max_success_response_bytes: Option<NonZeroU64>,
 }
 
 impl Endpoint for ChannelLiveCheckRequest {
@@ -369,10 +312,6 @@ impl Endpoint for ChannelLiveCheckRequest {
     const MINIMUM_SUCCESS_BYTES: u64 = 97;
     const SUCCESS_CAP: u64 = MAX_LIVE_CHECK_RESPONSE_BYTES;
     type Success = ChannelLiveCheckResult;
-
-    fn requested_limit(&self) -> Option<NonZeroU64> {
-        self.max_success_response_bytes
-    }
 
     fn encode(&self, success_limit: u64) -> Vec<u8> {
         encode(&ChannelLiveCheckWire {
@@ -393,7 +332,6 @@ struct VideoLiveCheckWire<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoLiveCheckRequest {
     pub video_id: String,
-    pub max_success_response_bytes: Option<NonZeroU64>,
 }
 
 impl Endpoint for VideoLiveCheckRequest {
@@ -401,10 +339,6 @@ impl Endpoint for VideoLiveCheckRequest {
     const MINIMUM_SUCCESS_BYTES: u64 = 123;
     const SUCCESS_CAP: u64 = MAX_LIVE_CHECK_RESPONSE_BYTES;
     type Success = VideoLiveCheckResult;
-
-    fn requested_limit(&self) -> Option<NonZeroU64> {
-        self.max_success_response_bytes
-    }
 
     fn encode(&self, success_limit: u64) -> Vec<u8> {
         encode(&VideoLiveCheckWire {

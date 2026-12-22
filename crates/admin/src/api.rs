@@ -70,7 +70,7 @@ pub struct Deps {
     pub settings: Arc<adminsettings::Service>,
     pub applier: Arc<adminsettings::Applier>,
     pub streams: Arc<Provider>,
-    pub on_member_changed: Option<OnMemberChanged>,
+    pub on_member_changed: OnMemberChanged,
     pub now: fn() -> OffsetDateTime,
 }
 

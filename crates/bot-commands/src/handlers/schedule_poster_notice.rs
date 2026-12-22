@@ -212,7 +212,7 @@ where
             let notice = NoticeReply {
                 identity: &identity,
                 headline,
-                attachment: reply.attachment(Some(&identity)),
+                attachment: reply.attachment(),
             };
             match self.sink.stage_notice(room, notice).await {
                 Ok(NoticeStage::EarlierPayload) => {

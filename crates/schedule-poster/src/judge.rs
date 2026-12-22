@@ -335,7 +335,7 @@ impl Judge {
                 contents: &request.0,
                 config: &request.1,
                 timeout: None,
-                deadline: Some(Instant::now() + REVIEW_TIMEOUT),
+                deadline: Instant::now() + REVIEW_TIMEOUT,
             })
             .await;
         let period = response.map_err(period_failure).and_then(|response| {

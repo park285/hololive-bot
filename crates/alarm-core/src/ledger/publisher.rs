@@ -5,7 +5,7 @@ use hololive_shared::metrics::{Families, Metric, Observations};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use super::{Delivery, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, Receipt, Store};
+use super::{Delivery, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, Store};
 
 const PUBLISH_DURATION: Metric<'static> = Metric::histogram(
     "alarm_dispatch_publish_batch_duration_seconds",
@@ -83,28 +83,6 @@ fn count(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
-fn absorb(total: &mut Publication, chunk: Publication, offset: usize) {
-    let (sum, part) = (&mut total.counts, chunk.counts);
-    *sum = PublishCounts {
-        requested_events: sum.requested_events + part.requested_events,
-        inserted_events: sum.inserted_events + part.inserted_events,
-        duplicate_events: sum.duplicate_events + part.duplicate_events,
-        hash_conflict_events: sum.hash_conflict_events + part.hash_conflict_events,
-        requested_deliveries: sum.requested_deliveries + part.requested_deliveries,
-        processed_deliveries: sum.processed_deliveries + part.processed_deliveries,
-        inserted_deliveries: sum.inserted_deliveries + part.inserted_deliveries,
-        paused_room_deliveries: sum.paused_room_deliveries + part.paused_room_deliveries,
-        duplicate_deliveries: sum.duplicate_deliveries + part.duplicate_deliveries,
-        terminal_duplicates: sum.terminal_duplicates + part.terminal_duplicates,
-    };
-    total
-        .receipts
-        .extend(chunk.receipts.into_iter().map(|receipt| Receipt {
-            ordinal: receipt.ordinal + offset,
-            ..receipt
-        }));
-}
-
 impl Publisher {
     pub fn new(store: Store, wake: Arc<Notify>, batch: usize) -> Self {
         Self {
@@ -141,11 +119,7 @@ impl Publisher {
             Err(error) => &error.published,
         };
         self.record(started.elapsed(), &published.counts);
-        if self.wakeup
-            && outcome
-                .as_ref()
-                .is_ok_and(|published| published.counts.inserted_deliveries > 0)
-        {
+        if self.wakeup && published.counts.inserted_deliveries > 0 {
             self.wake.notify_one();
             self.lock().wakeups += 1;
         }
@@ -193,15 +167,11 @@ impl Publisher {
         for (index, chunk) in deliveries.chunks(self.batch).enumerate() {
             match self.store.publish(chunk).await {
                 Ok(published) => {
-                    absorb(&mut total, published, index * self.batch);
+                    total.absorb(published, index * self.batch);
                     committed(&total);
                 }
                 Err(mut error) => {
-                    absorb(
-                        &mut total,
-                        std::mem::take(&mut error.published),
-                        index * self.batch,
-                    );
+                    total.absorb(std::mem::take(&mut error.published), index * self.batch);
                     committed(&total);
                     total.counts.requested_deliveries = deliveries.len();
                     error.published = total;

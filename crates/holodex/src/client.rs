@@ -46,36 +46,7 @@ struct Call<'a> {
 
 enum Step {
     Done(Result<Bytes, Error>),
-    Retry(Option<Error>),
-}
-
-#[derive(Default)]
-struct Retries {
-    timeouts: u32,
-    last: Option<Error>,
-}
-
-impl Retries {
-    fn record(&mut self, error: Option<Error>, path: &str) -> bool {
-        let Some(error) = error else {
-            return false;
-        };
-        let timed_out = error.is_timeout();
-        self.last = Some(error);
-        if !timed_out {
-            return false;
-        }
-        self.timeouts += 1;
-        if self.timeouts < MAX_TIMEOUT_RETRIES {
-            return false;
-        }
-        tracing::warn!(
-            timeout_count = self.timeouts,
-            path,
-            "Timeout retry limit reached"
-        );
-        true
-    }
+    Retry(Error),
 }
 
 pub struct Client {
@@ -134,33 +105,36 @@ impl Client {
         })
     }
 
-    pub fn is_circuit_open(&self) -> bool {
-        self.breaker.is_open()
-    }
-
     pub async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Bytes, Error> {
         self.reject_if_open().await?;
         let url = self.url(path, query)?;
-        let attempts = 1 + self.config.max_retry_attempts;
-        let mut retries = Retries::default();
-        for attempt in 0..attempts {
+        let mut timeouts = 0;
+        let mut attempt = 0;
+        loop {
             let call = Call {
                 path,
                 url: &url,
-                last: attempt + 1 == attempts,
+                last: attempt == self.config.max_retry_attempts,
             };
             let error = match self.attempt(call, attempt).await {
                 Step::Done(result) => return self.finish(result),
                 Step::Retry(error) => error,
             };
-            if retries.record(error, path) {
-                break;
+            timeouts += u32::from(error.is_timeout());
+            if timeouts >= MAX_TIMEOUT_RETRIES {
+                tracing::warn!(
+                    timeout_count = timeouts,
+                    path,
+                    "Timeout retry limit reached"
+                );
+                return Err(error);
             }
-            if !call.last {
-                sleep(backoff(attempt)).await;
+            if call.last {
+                return Err(error);
             }
+            sleep(backoff(attempt)).await;
+            attempt += 1;
         }
-        Err(retries.last.unwrap_or(Error::Exhausted(attempts)))
     }
 
     fn finish(&self, result: Result<Bytes, Error>) -> Result<Bytes, Error> {
@@ -223,8 +197,8 @@ impl Client {
             Ok(Err(error @ httputil::ReadError::TooLarge { .. })) => {
                 return Step::Done(Err(Error::Body(render(&error))));
             }
-            Ok(Err(error)) => return Step::Retry(Some(Error::Body(render(&error)))),
-            Err(_) => return Step::Retry(Some(timed_out(url, "read response"))),
+            Ok(Err(error)) => return Step::Retry(Error::Body(render(&error))),
+            Err(_) => return Step::Retry(timed_out(url, "read response")),
         };
         self.classify(status, body, call).await
     }
@@ -255,7 +229,7 @@ impl Client {
             return Step::Done(Err(error));
         }
         tracing::debug!(%error, timeout = error.is_timeout(), "Request failed, retrying");
-        Step::Retry(Some(error))
+        Step::Retry(error)
     }
 
     async fn classify(&self, status: StatusCode, body: Bytes, call: Call<'_>) -> Step {
@@ -271,7 +245,7 @@ impl Client {
                 if last {
                     Step::Done(Err(rejected()))
                 } else {
-                    Step::Retry(None)
+                    Step::Retry(rejected())
                 }
             }
             403 => {
@@ -290,7 +264,7 @@ impl Client {
         if self.breaker.is_open() || last {
             Step::Done(Err(Error::Server(status)))
         } else {
-            Step::Retry(Some(Error::Server(status)))
+            Step::Retry(Error::Server(status))
         }
     }
 

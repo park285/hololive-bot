@@ -1042,7 +1042,6 @@ dependencies = [
  "hololive-render-schedule",
  "hololive-shared",
  "hololive-store",
- "hololive-valkey",
  "http",
  "http-body-util",
  "hyper",
@@ -1186,7 +1185,6 @@ name = "hololive-collector-lease"
 version = "0.1.0"
 dependencies = [
  "hololive-collector-core",
- "hololive-collector-youtubejs",
  "hololive-db",
  "hololive-dbtest",
  "hololive-model",

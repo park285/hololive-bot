@@ -23,14 +23,12 @@ fn map_status_classifies_cooldown_and_retry_headers() {
             cooldown.code(),
             cooldown.class(),
             cooldown.retry().kind(),
-            cooldown.retry().delay(),
             cooldown.to_string(),
         ),
         (
             CollectionErrorCode::Cooldown,
             FailureClass::Cooldown,
-            RetryHintKind::After,
-            Some(Duration::from_secs(12)),
+            RetryHintKind::After(Duration::from_secs(12)),
             "holodex status 429: slow down".to_owned(),
         )
     );
@@ -42,14 +40,9 @@ fn map_status_classifies_cooldown_and_retry_headers() {
         "",
     );
     assert_eq!(
+        (dated.retry().kind(), dated.to_string()),
         (
-            dated.retry().kind(),
-            dated.retry().instant().map(|at| at.to_string()),
-            dated.to_string(),
-        ),
-        (
-            RetryHintKind::At,
-            Some("2026-08-16T12:00:30Z".to_owned()),
+            RetryHintKind::At("2026-08-16T12:00:30Z".parse().expect("timestamp")),
             "hololive_official status 429".to_owned(),
         )
     );
@@ -314,7 +307,10 @@ async fn cooldown_and_redirect_statuses_map_to_expected_errors() {
     let cooldown = fetch(&client, &server.base).await.expect_err("429");
     assert_eq!(
         (cooldown.code(), cooldown.retry().kind()),
-        (CollectionErrorCode::Cooldown, RetryHintKind::After)
+        (
+            CollectionErrorCode::Cooldown,
+            RetryHintKind::After(Duration::from_secs(12))
+        )
     );
     let redirect = fetch(&client, &server.base).await.expect_err("302");
     assert_eq!(

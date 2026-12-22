@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use hololive_model::contracts::sourceobservation::LeaseProof;
 use hololive_model::contracts::sourceobservation::{
@@ -64,12 +64,8 @@ fn observe(provider: Provider, slot: Timestamp, sessions: Vec<LiveSessionV1>) ->
         id: 1,
         envelope,
         received_at: slot,
-        attempt_count: 0,
-        lease_owner: String::new(),
         lease_token: String::new(),
-        lease_expires_at: UNIX_EPOCH,
         effective_at: slot,
-        source_event_fallback: false,
     }
 }
 

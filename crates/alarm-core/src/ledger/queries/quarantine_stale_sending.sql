@@ -34,15 +34,6 @@ WITH clock AS MATERIALIZED (
     FROM unit_members um
     WHERE um.send_unit_id IN (SELECT id FROM eligible_units)
       AND um.status = 'sending'
-), picked_unassigned AS MATERIALIZED (
-    SELECT d.id
-    FROM alarm_dispatch_deliveries d
-    WHERE d.send_unit_id IS NULL
-      AND d.status = 'sending'
-      AND d.sending_started_at < (SELECT clock.now FROM clock) - ($2::BIGINT * INTERVAL '1 millisecond')
-    ORDER BY d.id
-    LIMIT $1
-    FOR UPDATE OF d SKIP LOCKED
 )
 UPDATE alarm_dispatch_deliveries d
 SET status = 'quarantined',
@@ -53,10 +44,6 @@ SET status = 'quarantined',
     last_error = 'stale sending; external send outcome unknown',
     last_error_code = 'stale_sending',
     updated_at = clock.now
-FROM (
-    SELECT id FROM picked_unit_members
-    UNION ALL
-    SELECT id FROM picked_unassigned
-) AS picked
+FROM picked_unit_members AS picked
 CROSS JOIN clock
 WHERE d.id = picked.id

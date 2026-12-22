@@ -1,84 +1,61 @@
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::coordination::{CoordinationFuture, SharedState};
-use redis::aio::ConnectionManager;
 
 use super::{Error, Valkey, command, eval, from_unix_millis, unix_millis};
 
 const EXTEND: &str = include_str!("scripts/extend_deadline.lua");
 
-pub struct SharedDeadline {
-    connection: ConnectionManager,
-}
-
-impl SharedDeadline {
-    pub fn new(valkey: &Valkey) -> Self {
-        Self {
-            connection: valkey.connection(),
-        }
-    }
-
-    async fn extend_to(&self, key: &str, until: SystemTime) -> Result<(), Error> {
-        let Some(ttl) = remaining_millis(until, SystemTime::now()) else {
-            return Ok(());
-        };
-        let mut connection = self.connection.clone();
-        eval(EXTEND, &[key])
-            .arg(unix_millis(until))
-            .arg(ttl)
-            .query_async::<i64>(&mut connection)
-            .await
-            .map_err(command("extend shared deadline"))?;
-        Ok(())
-    }
-
-    async fn open(&self, key: &str, until: SystemTime) -> Result<bool, Error> {
-        let Some(ttl) = remaining_millis(until, SystemTime::now()) else {
-            return Ok(false);
-        };
-        let mut connection = self.connection.clone();
-        let reply: Option<String> = redis::cmd("SET")
-            .arg(key)
-            .arg(unix_millis(until))
-            .arg("NX")
-            .arg("PX")
-            .arg(ttl)
-            .query_async(&mut connection)
-            .await
-            .map_err(command("open shared deadline"))?;
-        Ok(reply.is_some())
-    }
-
-    async fn read(&self, key: &str) -> Result<Option<SystemTime>, Error> {
-        let mut connection = self.connection.clone();
-        let raw: Option<String> = redis::cmd("GET")
-            .arg(key)
-            .query_async(&mut connection)
-            .await
-            .map_err(command("read shared deadline"))?;
-        raw.map(|raw| {
-            raw.parse::<i64>()
-                .map(from_unix_millis)
-                .map_err(|error| Error::Reply {
-                    operation: "parse shared deadline",
-                    detail: format!("{raw:?}: {error}"),
-                })
-        })
-        .transpose()
-    }
-}
-
-impl SharedState for SharedDeadline {
+impl SharedState for Valkey {
     fn extend<'a>(&'a self, key: &'a str, until: SystemTime) -> CoordinationFuture<'a, ()> {
-        Box::pin(async move { Ok(self.extend_to(key, until).await?) })
+        Box::pin(async move {
+            let Some(ttl) = remaining_millis(until, SystemTime::now()) else {
+                return Ok(());
+            };
+            eval(EXTEND, &[key])
+                .arg(unix_millis(until))
+                .arg(ttl)
+                .query_async::<i64>(&mut self.connection())
+                .await
+                .map_err(command("extend shared deadline"))?;
+            Ok(())
+        })
     }
 
     fn open_once<'a>(&'a self, key: &'a str, until: SystemTime) -> CoordinationFuture<'a, bool> {
-        Box::pin(async move { Ok(self.open(key, until).await?) })
+        Box::pin(async move {
+            let Some(ttl) = remaining_millis(until, SystemTime::now()) else {
+                return Ok(false);
+            };
+            let reply: Option<String> = redis::cmd("SET")
+                .arg(key)
+                .arg(unix_millis(until))
+                .arg("NX")
+                .arg("PX")
+                .arg(ttl)
+                .query_async(&mut self.connection())
+                .await
+                .map_err(command("open shared deadline"))?;
+            Ok(reply.is_some())
+        })
     }
 
     fn deadline<'a>(&'a self, key: &'a str) -> CoordinationFuture<'a, Option<SystemTime>> {
-        Box::pin(async move { Ok(self.read(key).await?) })
+        Box::pin(async move {
+            let raw: Option<String> = redis::cmd("GET")
+                .arg(key)
+                .query_async(&mut self.connection())
+                .await
+                .map_err(command("read shared deadline"))?;
+            let Some(raw) = raw else {
+                return Ok(None);
+            };
+            let millis = raw.parse::<i64>().map_err(|error| Error::Reply {
+                operation: "parse shared deadline",
+                detail: format!("{raw:?}: {error}"),
+            })?;
+            Ok(Some(from_unix_millis(millis)))
+        })
     }
 }
 

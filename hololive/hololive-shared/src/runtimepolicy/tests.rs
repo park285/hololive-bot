@@ -1,10 +1,8 @@
-use std::time::Duration;
-
 use super::{
     SslModeError, join_worker_profile_problems, positive_value_problems,
     postgres_collector_role_user, require_notification_role_env,
     validate_no_notification_egress_ownership, validate_official_schedule_base_url,
-    validate_official_schedule_timeout, validate_postgres_ssl_mode,
+    validate_postgres_ssl_mode,
 };
 
 fn message<T>(result: Result<T, impl std::fmt::Display>) -> String {
@@ -141,20 +139,6 @@ fn official_schedule_base_url_must_be_a_bare_https_origin() {
             message(validate_official_schedule_base_url(rejected)),
             format!("OFFICIAL_SCHEDULE_BASE_URL {text}"),
             "{rejected}"
-        );
-    }
-}
-
-#[test]
-fn provider_timeouts_must_be_positive() {
-    assert_eq!(
-        validate_official_schedule_timeout(time::Duration::seconds(7)).ok(),
-        Some(Duration::from_secs(7))
-    );
-    for invalid in [time::Duration::ZERO, time::Duration::seconds(-1)] {
-        assert_eq!(
-            message(validate_official_schedule_timeout(invalid)),
-            "OFFICIAL_SCHEDULE_TIMEOUT_SECONDS must be positive"
         );
     }
 }

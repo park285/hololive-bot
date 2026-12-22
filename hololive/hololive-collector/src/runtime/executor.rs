@@ -30,7 +30,6 @@ pub struct Settings {
     pub cleanup_timeout: Duration,
     pub queue_max_age: Duration,
     pub max_pages: usize,
-    pub max_success_response_bytes: usize,
     pub max_target_roster_rows: usize,
     pub retry: RetryBounds,
 }

@@ -6,9 +6,9 @@ use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
 use crate::fill::Fills;
-use crate::live::decode_streams;
+use crate::live::{cached_streams, decode_streams};
 use crate::provider::run_orgs;
-use crate::{Error, InvalidOrg, Org, OrgFailure, SUPPORTED_ORG_PARAMS, Stream};
+use crate::{Channel, Error, InvalidOrg, Org, OrgFailure, SUPPORTED_ORG_PARAMS, Stream};
 
 const GO_RAW: &str = r#"[{"id":"v1","title":"t","channel_id":"UC1","status":"live","start_scheduled":"2024-01-02T03:04:05.000Z","start_actual":"2024-01-02T12:04:05.123+09:00","duration":0,"thumbnail":"","link":null,"topic_id":"singing","live_viewers":12,"channel":{"id":"UC1","name":"N","english_name":"E","photo":"p","org":"Hololive","suborg":"s","group":"g"}},
 {"id":"v2","title":"","status":"upcoming","channel":{"id":"UC2","name":""}},
@@ -108,6 +108,32 @@ fn null_strings_and_null_bodies_decode_to_zero_values_like_go() {
     ] {
         assert!(decode_streams(rejected).is_err());
     }
+}
+
+#[test]
+fn cached_streams_round_trip_and_decode_null_strings_as_empty() {
+    let cached = cached_streams(GO_STREAMS.as_bytes()).expect("cached");
+    assert_eq!(serde_json::to_string(&cached).expect("encode"), GO_STREAMS);
+
+    let nulls = cached_streams(
+        br#"[{"id":"v","title":null,"channel_id":"U","thumbnail":null,"link":null,"channel":{"id":"U","name":null},"is_premiere":false}]"#,
+    )
+    .expect("cached");
+    assert_eq!(nulls.len(), 1);
+    assert_eq!(
+        [&nulls[0].title, &nulls[0].thumbnail, &nulls[0].link],
+        ["", "", ""]
+    );
+    assert_eq!(
+        nulls[0].channel,
+        Some(Channel {
+            id: "U".to_owned(),
+            ..Channel::default()
+        })
+    );
+
+    assert_eq!(cached_streams(b"null"), None);
+    assert_eq!(cached_streams(br#"[{"id":"v""#), None);
 }
 
 fn stream(id: &str) -> Stream {

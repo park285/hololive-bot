@@ -1,12 +1,9 @@
 use hololive_shared::rfc3339::format;
 use serde::Deserialize;
 
-use super::{
-    ChannelLiveCheckOutcome, ChannelLiveCheckV1, LiveCheckUnknownReason, VideoLiveCheckV1,
-};
+use super::{LiveCheckUnknownReason, VideoLiveCheckV1};
 
 const VIDEOS: &str = include_str!("testdata/videos.jsonl");
-const CHANNELS: &str = include_str!("testdata/channels.jsonl");
 
 #[derive(Deserialize)]
 struct VideoRow {
@@ -24,14 +21,6 @@ struct VideoVerdict {
     trusted: bool,
     currently_live: bool,
     verified_ended: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ChannelRow {
-    identity: bool,
-    outcome: ChannelLiveCheckOutcome,
-    negative: bool,
 }
 
 fn reason(text: &str) -> Option<LiveCheckUnknownReason> {
@@ -58,18 +47,5 @@ fn video_lifecycle_helpers_match_go() {
             verified_ended: check.verified_ended_at().map(|at| format(at.get())),
         };
         assert_eq!(got, row.expected, "{line}");
-    }
-}
-
-#[test]
-fn channel_negative_evidence_matches_go() {
-    for line in CHANNELS.lines() {
-        let row: ChannelRow = serde_json::from_str(line).expect("channel row");
-        let check = ChannelLiveCheckV1 {
-            channel_identity_confirmed: row.identity,
-            outcome: Some(row.outcome),
-            ..ChannelLiveCheckV1::default()
-        };
-        assert_eq!(check.negative_live_evidence(), row.negative, "{line}");
     }
 }

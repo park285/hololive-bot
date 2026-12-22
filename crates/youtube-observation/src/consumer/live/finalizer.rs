@@ -6,7 +6,7 @@ use hololive_youtube_reconcile::live::finalize_due;
 use super::super::super::error::Error;
 use super::super::super::finalize::{lock_live_runtime, refresh_live_runtime};
 use super::super::super::{Repository, begin, column, finish};
-use super::{persist, runtime_video_ids, state};
+use super::{persist_decision, runtime_video_ids, state};
 
 const NEXT_DUE: Statement = Statement::asset(include_str!(
     "../../queries/finalize_next_due_live_end_tx.sql"
@@ -59,7 +59,7 @@ async fn finalize_next(querier: &impl Querier, grace: Duration) -> Result<bool, 
     }
     let stored = state.sessions.clone();
     let mut decision = finalize_due(state, now, grace);
-    persist::decision(querier, &stored, &mut decision).await?;
+    persist_decision(querier, &stored, &mut decision).await?;
     refresh_live_runtime(querier, &runtime_video_ids(&decision)).await?;
     Ok(true)
 }

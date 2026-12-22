@@ -10,7 +10,7 @@ use tokio::time::Instant;
 use super::{CardInput, Inner, ScheduleError, ScheduleKey, card};
 use crate::render::draw::{Demand, Priority, RenderFlights};
 use crate::render::generation::Commit;
-use crate::render::metrics::{CacheName, Lookup, Outcome, Path, Tier};
+use crate::render::metrics::{CacheName, Outcome, Path};
 use crate::render::photos::{FETCH_BUDGET, Fetched};
 use crate::render::record;
 
@@ -167,23 +167,11 @@ impl Inner {
         key: &ScheduleKey,
         at: &At<'_>,
     ) -> Option<Bytes> {
-        if !self.shared.enabled() {
-            return None;
-        }
         let (shared_key, hash) = key.shared();
         let image = self
             .shared
-            .read(&shared_key)
-            .await
-            .and_then(|r| record::open(r, &hash));
-        let result = if image.is_some() {
-            Lookup::Hit
-        } else {
-            Lookup::Miss
-        };
-        self.metrics
-            .lookup((CacheName::Schedule, Tier::Shared, at.path, result));
-        let image = image?;
+            .open(&self.cache, (&shared_key, &hash), at.path)
+            .await?;
         if !self.generations.is_stale(at.channel, at.start) {
             self.cache.put(key, &image, at.start);
         }

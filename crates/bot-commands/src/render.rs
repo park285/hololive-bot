@@ -13,7 +13,6 @@ mod variant;
 #[cfg(test)]
 mod tests;
 
-pub use cache::CacheStats;
 pub use calendar::{Calendar, CalendarConfig, CalendarError};
 pub use draw::RenderExecutor;
 pub use draw::{CalendarDraw, ScheduleDraw};

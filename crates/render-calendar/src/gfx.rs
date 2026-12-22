@@ -1,10 +1,10 @@
 use std::f64::consts::PI;
 
+use hololive_render::Photo;
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::color::Rgba;
 use hololive_render::draw::geom::{Affine, Pt, Rect, Shape, poly, pt, rect};
 use hololive_render::draw::text::{Fonts, Txt};
-use hololive_render::{Photo, Premultiplied16};
 
 pub fn sparkle(cx: f64, cy: f64, r: f64) -> Shape {
     let k = r * 0.19;
@@ -87,23 +87,9 @@ pub fn fill_hatch(c: &mut Canvas<'_>, b: Rect, h: &Hatch) {
     });
 }
 
-fn photo_span(src: &Photo) -> (f64, f64, i32) {
-    let (w, h) = src.size();
-    (f64::from(w.max(1)), f64::from(h.max(1)), h)
-}
-
-pub fn photo(c: &mut Canvas<'_>, src: &Photo, clip: &Shape, b: Rect) {
-    let (sw, sh, _) = photo_span(src);
-    let k = (b.w * c.s / sw).max(b.h * c.s / sh);
-    let (scx, scy) = (sw / 2.0, sh / 2.0);
-    let (cx, cy) = (b.cx() * c.s, b.cy() * c.s);
-    let aff = Affine::from_rows([k, 0.0, cx - k * scx], [0.0, k, cy - k * scy]);
-    c.photo_affine(src.image(), clip, &aff);
-}
-
 fn white_matte(src: &Photo, x: i32, y: i32) -> bool {
-    let Premultiplied16 { r, g, b, a } = src.premultiplied16(x, y);
-    a < 32768 || (r > 60000 && g > 60000 && b > 60000)
+    let Rgba { r, g, b, a } = src.pixel(x, y);
+    a < 128 || (r > 233 && g > 233 && b > 233)
 }
 
 fn edge_radius(src: &Photo, center: Pt, dir: (f64, f64)) -> Option<f64> {
@@ -139,7 +125,8 @@ fn circular_safe_radius(src: &Photo) -> Option<f64> {
 }
 
 pub fn photo_focus(c: &mut Canvas<'_>, src: &Photo, b: Rect, bias_y: f64) {
-    let (sw, sh, h) = photo_span(src);
+    let (w, h) = src.size();
+    let (sw, sh) = (f64::from(w), f64::from(h));
     let mut k = (b.w * c.s / sw).max(b.h * c.s / sh);
     let safe = circular_safe_radius(src).filter(|&r| r > 8.0);
     if let Some(r) = safe {
@@ -155,7 +142,7 @@ pub fn photo_focus(c: &mut Canvas<'_>, src: &Photo, b: Rect, bias_y: f64) {
         scy = (center - max_off).max((center + max_off).min(scy));
     } else {
         let half_vis = (b.h * c.s / k) / 2.0;
-        scy = half_vis.max((f64::from(h) - half_vis).min(scy));
+        scy = half_vis.max((sh - half_vis).min(scy));
     }
     let (cx, cy) = (b.cx() * c.s, b.cy() * c.s);
     let aff = Affine::from_rows([k, 0.0, cx - k * scx], [0.0, k, cy - k * scy]);

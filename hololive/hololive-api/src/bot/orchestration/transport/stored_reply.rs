@@ -163,12 +163,6 @@ pub enum TransportError {
     OutcomeUnknown(String),
 }
 
-impl TransportError {
-    pub const fn is_outcome_unknown(&self) -> bool {
-        matches!(self, Self::OutcomeUnknown(_))
-    }
-}
-
 pub async fn dispatch_stored_reply<C: ReplyClient>(
     client: &C,
     room: &str,

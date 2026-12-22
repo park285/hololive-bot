@@ -351,8 +351,8 @@ impl Shared {
                 retry_warning(poster_id, STAGE_CHANGE_MATCH, attempt, e);
             },
         };
-        let outcome = retry::retry(&self.retry, Some(deadline), hooks, || async {
-            let (items, spent) = self.models.match_post(prompt, Some(deadline)).await;
+        let outcome = retry::retry(&self.retry, deadline, hooks, || async {
+            let (items, spent) = self.models.match_post(prompt, deadline).await;
             log_usage(poster_id, STAGE_CHANGE_MATCH, &spent);
             attempts.fetch_add(1, Ordering::Relaxed);
             if items.as_ref().is_err_and(StageError::bad_answer) {
@@ -361,12 +361,11 @@ impl Shared {
             items
         })
         .await;
-        let failure = match outcome {
+        let error = match outcome {
             Ok(items) => return Ok(items),
-            Err(failure) => failure,
+            Err(error) => error,
         };
-        let expired = matches!(failure, retry::Failure::Expired(_)) || Instant::now() >= deadline;
-        let error = failure.into_error();
+        let expired = Instant::now() >= deadline;
         Err(if expired {
             ChangeError::OutcomeUnknown(Failure::wrap("match post", error))
         } else if error.blocked() {

@@ -19,7 +19,7 @@ pub mod worker_profile;
 pub mod youtube;
 
 pub use listeners::validate_listener_ports;
-pub use load::{load_admin_plane_runtime, load_bot_plane_runtime, load_runtime_config};
+pub use load::{load_bot_plane_runtime, load_runtime_config};
 pub use validate::{
     validate_alarm_provider_url, validate_plane_pool, validate_youtube_plane_database_role,
 };
@@ -29,8 +29,8 @@ pub use worker_profile::{
     WORKER_BOT_WEBHOOK_INBOX, WORKER_SOURCE_OBSERVATION, load_api_worker_profile,
 };
 pub use youtube::{
-    apply_source_observation_worker_profile, default_youtube_plane_config,
-    load_youtube_plane_config, validate_youtube_production_retention,
+    apply_source_observation_worker_profile, load_youtube_plane_config,
+    validate_youtube_production_retention,
 };
 
 pub const DEFAULT_ADMIN_API_PORT: i64 = 30006;

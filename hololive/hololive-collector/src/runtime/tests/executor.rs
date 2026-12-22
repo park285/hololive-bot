@@ -92,7 +92,6 @@ pub(super) fn settings() -> Settings {
         cleanup_timeout: BUDGET,
         queue_max_age: Duration::from_mins(1),
         max_pages: 1,
-        max_success_response_bytes: 1 << 20,
         max_target_roster_rows: 100,
         retry: RetryBounds::new(Duration::from_secs(30), Duration::from_mins(15)).expect("retry"),
     }

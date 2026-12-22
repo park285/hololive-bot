@@ -1,6 +1,6 @@
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
 
-use crate::collecterr::{CollectError, RetryHint, RetryHintKind, sanitize_detail};
+use crate::collecterr::{CollectError, RetryHint, sanitize_detail};
 
 const REDACTED: &str = "[redacted]";
 
@@ -43,7 +43,7 @@ pub(super) fn map_status(
     };
     match status {
         429 => cooldown(),
-        503 if hint.kind() != RetryHintKind::Default => cooldown(),
+        503 if hint != RetryHint::DEFAULT => cooldown(),
         _ => {
             let (code, class) = classification(status);
             CollectError::new(code, class, message)

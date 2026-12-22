@@ -13,10 +13,8 @@ use super::super::error::Error;
 use super::super::observation::Observation;
 use super::super::types::Reconciled;
 use super::decode;
-use super::live::{headless, lock_subject, session_row, write_session};
+use super::live::{headless, load_sessions, lock_subject, write_session};
 
-const LOAD_SESSIONS: Statement =
-    Statement::asset(include_str!("../queries/repository_schedule_sessions.sql"));
 const LOAD_HEADS: Statement =
     Statement::asset(include_str!("../queries/repository_schedule_heads.sql"));
 const UPSERT_ITEM: Statement =
@@ -107,29 +105,23 @@ fn scheduled(session: &SessionState) -> Session {
 
 pub async fn load(querier: &impl Querier, items: &[Item]) -> Result<(State, Stored), Error> {
     let mut state = State::default();
-    let mut stored = Stored::new();
-    let video_ids: Vec<&str> = items
+    let video_ids: Vec<String> = items
         .iter()
         .filter(|item| !item.video_id.is_empty())
-        .map(|item| item.video_id.as_str())
+        .map(|item| item.video_id.clone())
         .collect();
     if video_ids.is_empty() {
-        return Ok((state, stored));
+        return Ok((state, Stored::new()));
     }
-    let rows = querier
-        .query(&LOAD_SESSIONS, &[&video_ids])
-        .await
-        .map_err(Error::query("load schedule sessions"))?;
-    for row in &rows {
-        let session = session_row(row)?;
-        state
-            .sessions
-            .insert(session.video_id.clone(), scheduled(&session));
-        stored.insert(session.video_id.clone(), session);
-    }
+    let stored = load_sessions(querier, &[], &video_ids).await?.sessions;
+    state.sessions = stored
+        .iter()
+        .map(|(video_id, session)| (video_id.clone(), scheduled(session)))
+        .collect();
     let missing: Vec<&str> = video_ids
-        .into_iter()
-        .filter(|video_id| !state.sessions.contains_key(*video_id))
+        .iter()
+        .map(String::as_str)
+        .filter(|video_id| !stored.contains_key(*video_id))
         .collect();
     load_heads(querier, &mut state, &missing).await?;
     Ok((state, stored))

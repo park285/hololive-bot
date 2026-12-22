@@ -2,6 +2,9 @@ use std::time::Duration;
 
 use super::error::Invalid;
 
+#[cfg(test)]
+mod tests;
+
 pub const MESSAGE_IDENTITY_PREFIX: &str = "message:";
 
 const ROOM_ID_RUNES: usize = 256;
@@ -9,8 +12,6 @@ const MESSAGE_ID_RUNES: usize = 512;
 const ORDERING_KEY_RUNES: usize = 512;
 const PHASE_RUNES: usize = 32;
 const CLAIM_TOKEN_RUNES: usize = 256;
-const COMMAND_KIND_RUNES: usize = 128;
-const CLIENT_REQUEST_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=160;
 pub(super) const TERMINAL_REASON_BYTES: usize = 512;
 pub(super) const LAST_ERROR_BYTES: usize = 8192;
 
@@ -68,26 +69,11 @@ pub(super) fn claim_token(value: &str) -> Result<&str, Invalid> {
     bounded("claim token", value, CLAIM_TOKEN_RUNES)
 }
 
-pub(super) fn command_kind(value: &str) -> Result<&str, Invalid> {
-    let trimmed = value.trim();
-    if trimmed.chars().count() > COMMAND_KIND_RUNES {
-        return Err(Invalid::TooLong {
-            name: "command kind",
-            limit: COMMAND_KIND_RUNES,
-        });
-    }
-    Ok(trimmed)
-}
-
 pub(super) fn client_request_id(value: &str) -> Result<&str, Invalid> {
     let trimmed = required("client request id", value)?;
-    let allowed =
-        |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-');
-    if CLIENT_REQUEST_ID_BYTES.contains(&trimmed.len()) && trimmed.bytes().all(allowed) {
-        Ok(trimmed)
-    } else {
-        Err(Invalid::ClientRequestId)
-    }
+    iris_client::validate_client_request_id(trimmed)
+        .map(|()| trimmed)
+        .map_err(|_| Invalid::ClientRequestId)
 }
 
 pub(super) const fn payload(value: &str) -> Result<&str, Invalid> {

@@ -69,7 +69,7 @@ async fn call(
             contents: &request.0,
             config: &request.1,
             timeout,
-            deadline: None,
+            deadline: Instant::now() + Duration::from_hours(1),
         })
         .await
 }
@@ -131,7 +131,7 @@ async fn period_request_matches_its_recording_and_takes_the_caller_deadline() {
             contents: &request.0,
             config: &request.1,
             timeout: None,
-            deadline: Some(Instant::now() + Duration::from_mins(2)),
+            deadline: Instant::now() + Duration::from_mins(2),
         })
         .await;
     result.expect("response");

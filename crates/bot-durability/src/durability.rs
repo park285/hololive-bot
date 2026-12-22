@@ -1,5 +1,5 @@
 use std::fmt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,7 +34,7 @@ pub use inbox::{
     InboxRepository,
 };
 pub use ledger::{DurableLedgerMaintenance, DurableLedgerRepository};
-pub use nonce::{WEBHOOK_NONCE_REPLAY_WINDOW, WebhookNonceStore};
+pub use nonce::WebhookNonceStore;
 pub(crate) use outbox::ManualReviewDelivery;
 pub use outbox::{
     HandoffStatus, MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow, OperatorDecision,
@@ -49,11 +49,6 @@ pub(crate) use error::TxError;
 
 pub const STORE_PATH_ENV: &str = "BOT_DURABLE_STORE_PATH";
 
-const READ_CONNECTIONS: usize = 4;
-const CONNECTION_MAX_IDLE: Duration = Duration::from_secs(30);
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-const JOURNAL_SIZE_LIMIT: i64 = 64 << 20;
-const CHECKPOINT_INTERVAL: Duration = Duration::from_mins(5);
 const MIGRATION_NAME: &str = "0001_bot_plane.sql";
 const MIGRATION_SQL: &str = include_str!("durability/migrations/0001_bot_plane.sql");
 const MEDIA_MIGRATION_SQL: &str = include_str!("durability/migrations/0002_reply_media.sql");
@@ -152,39 +147,19 @@ impl fmt::Debug for Store {
     }
 }
 
-pub const fn store_options() -> Options {
-    Options {
-        read_connections: READ_CONNECTIONS,
-        connection_max_idle: CONNECTION_MAX_IDLE,
-        busy_timeout: BUSY_TIMEOUT,
-        journal_size_limit: JOURNAL_SIZE_LIMIT,
-        checkpoint_interval: CHECKPOINT_INTERVAL,
-    }
-}
-
 pub fn store_path(env: &Env) -> Result<PathBuf, StorePathError> {
     let path = match env.require(STORE_PATH_ENV) {
         Ok(path) => path.to_owned(),
         Err(envutil::Error::Missing { .. }) => String::new(),
         Err(error) => return Err(StorePathError::Env(error)),
     };
-    if is_clean_absolute(Path::new(&path)) {
-        Ok(PathBuf::from(path))
-    } else {
-        Err(StorePathError::NotCleanAbsolute(path))
-    }
+    DbPath::try_from(Path::new(&path))
+        .map(PathBuf::from)
+        .map_err(|_| StorePathError::NotCleanAbsolute(path))
 }
 
 pub fn official_images_path(store_path: &Path) -> PathBuf {
     store_path.with_file_name(OFFICIAL_IMAGES_FILE)
-}
-
-fn is_clean_absolute(path: &Path) -> bool {
-    path.is_absolute()
-        && !path
-            .components()
-            .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
-        && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str()
 }
 
 impl Store {
@@ -228,7 +203,7 @@ impl Store {
     async fn open_with(path: PathBuf, migrations: &[Migration]) -> Result<Self, Error> {
         let db_path =
             DbPath::try_from(path).map_err(|source| Error::store(Operation::OpenStore, source))?;
-        let db = Db::open(db_path, store_options())
+        let db = Db::open(db_path, Options::default())
             .await
             .map_err(|source| Error::store(Operation::OpenStore, source))?;
         if let Err(source) = db.migrate(migrations).await {
@@ -243,7 +218,7 @@ impl Store {
     pub async fn attach(path: PathBuf) -> Result<Self, Error> {
         let db_path = DbPath::try_from(path)
             .map_err(|source| Error::store(Operation::AttachStore, source))?;
-        let db = Db::attach(db_path, store_options())
+        let db = Db::attach(db_path, Options::default())
             .await
             .map_err(|source| Error::store(Operation::AttachStore, source))?;
         Ok(Self::new(Handle::Attached(Arc::new(db))))

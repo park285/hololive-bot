@@ -7,9 +7,7 @@ use super::application::Application;
 use super::error::{Error, Invalid};
 use super::failure::{REPLAY_EPOCH_EXPIRED, persist_dead_letter};
 use super::observation::{Locked, Observation, Vocabulary, lock_claim};
-use super::types::{
-    Claim, DeadLetterInput, Finalized, Reconciled, bounded_error_detail, validate_text,
-};
+use super::types::{Claim, DeadLetterInput, Reconciled, bounded_error_detail, validate_text};
 use super::{Repository, begin, finish};
 
 const WRITE_APPLICATIONS: Statement =
@@ -40,7 +38,7 @@ impl Repository {
         claim: &Claim,
         reconcile: &impl Reconcile,
         deadline: Instant,
-    ) -> Result<Finalized, Error> {
+    ) -> Result<Reconciled, Error> {
         claim
             .validate()
             .map_err(Error::invalid("validate source observation claim"))?;
@@ -55,39 +53,33 @@ impl Repository {
         tx: &Tx<'_>,
         claim: &Claim,
         reconcile: &impl Reconcile,
-    ) -> Result<Finalized, Error> {
+    ) -> Result<Reconciled, Error> {
         lock_live_runtime(tx).await?;
         let locked = lock_claim(tx, claim).await?;
-        let observation = match self.admit(tx, locked).await? {
-            Admission::Rejected(finalized) => return Ok(finalized),
-            Admission::Admitted(observation) => observation,
+        let Some(observation) = self.admit(tx, locked).await? else {
+            return Ok(Reconciled::default());
         };
         let reconciled = reconcile.reconcile(tx, &observation).await?;
         write_applications(tx, observation.id, &reconciled.applications).await?;
         complete(tx, claim, &observation).await?;
         refresh_live_runtime(tx, &reconciled.live_runtime_video_ids).await?;
-        Ok(Finalized {
-            reconciled,
-            unsupported: false,
-            effective_at: observation.effective_at,
-            source_event_fallback: observation.source_event_fallback,
-        })
+        Ok(reconciled)
     }
 
-    async fn admit(&self, tx: &Tx<'_>, locked: Locked) -> Result<Admission, Error> {
-        let (code, detail, unsupported) = match locked.vocabulary {
-            _ if locked.replay_epoch_rejected => (REPLAY_EPOCH_EXPIRED, String::new(), false),
-            Vocabulary::UnknownContract(detail) => ("unsupported_contract", detail, true),
+    async fn admit(&self, tx: &Tx<'_>, locked: Locked) -> Result<Option<Box<Observation>>, Error> {
+        let (code, detail) = match locked.vocabulary {
+            _ if locked.replay_epoch_rejected => (REPLAY_EPOCH_EXPIRED, String::new()),
+            Vocabulary::UnknownContract(detail) => ("unsupported_contract", detail),
             Vocabulary::UnknownShape(version, detail) => {
                 if self.supported.supports(&version) {
-                    ("invalid_payload", detail, false)
+                    ("invalid_payload", detail)
                 } else {
-                    ("unsupported_contract", contract_detail(&version), true)
+                    ("unsupported_contract", contract_detail(&version))
                 }
             }
             Vocabulary::Known(observation) => match self.rejection(&observation) {
-                Some(Rejection(code, detail, unsupported)) => (code, detail, unsupported),
-                None => return Ok(Admission::Admitted(observation)),
+                Some(rejection) => rejection,
+                None => return Ok(Some(observation)),
             },
         };
         let input = DeadLetterInput {
@@ -97,28 +89,19 @@ impl Repository {
             error_detail: bounded_error_detail(&detail).to_owned(),
         };
         persist_dead_letter(tx, &input).await?;
-        Ok(Admission::Rejected(Finalized {
-            reconciled: Reconciled::default(),
-            unsupported,
-            effective_at: locked.effective_at,
-            source_event_fallback: locked.source_event_fallback,
-        }))
+        Ok(None)
     }
 
-    fn rejection(&self, observation: &Observation) -> Option<Rejection> {
+    fn rejection(&self, observation: &Observation) -> Option<(&'static str, String)> {
         let version = observation.contract_version();
         if !self.supported.supports(&version) {
-            return Some(Rejection(
-                "unsupported_contract",
-                contract_detail(&version),
-                true,
-            ));
+            return Some(("unsupported_contract", contract_detail(&version)));
         }
         observation
             .envelope
             .validate_and_canonical_payload()
             .err()
-            .map(|error| Rejection("invalid_payload", error.to_string(), false))
+            .map(|error| ("invalid_payload", error.to_string()))
     }
 }
 
@@ -130,13 +113,6 @@ fn contract_detail(version: &super::types::ContractVersion) -> String {
         version.schema,
         version.generation
     )
-}
-
-struct Rejection(&'static str, String, bool);
-
-enum Admission {
-    Rejected(Finalized),
-    Admitted(Box<Observation>),
 }
 
 pub async fn write_applications(

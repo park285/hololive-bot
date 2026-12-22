@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::support::{CHANNEL, Fixture, broadcast, delivery, live};
+use crate::ledger::upcoming::cleanup;
 use crate::ledger::{CandidateOutcome, Error, Invalid, Notification};
 use crate::payload::Event;
 
@@ -233,22 +234,9 @@ async fn finished_candidates_are_terminal_and_cleaned_up_after_retention() {
         .await
         .expect("finish");
     assert_eq!(outcomes(&fixture).await[0].1, "subscription_removed");
-    assert_eq!(
-        fixture
-            .store
-            .cleanup_candidates(30, 100)
-            .await
-            .expect("keep"),
-        0
-    );
-    assert_eq!(
-        fixture
-            .store
-            .cleanup_candidates(7, 100)
-            .await
-            .expect("cleanup"),
-        1
-    );
+    let lease = fixture.store.lease().await.expect("lease");
+    assert_eq!(cleanup(&lease, 30, 100).await.expect("keep"), 0);
+    assert_eq!(cleanup(&lease, 7, 100).await.expect("cleanup"), 1);
 }
 
 async fn stage(fixture: &Fixture, now: SystemTime, item: &Notification) {

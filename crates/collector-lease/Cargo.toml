@@ -12,7 +12,6 @@ test-support = ["dep:hololive-dbtest"]
 [dependencies]
 hololive-dbtest = { workspace = true, optional = true }
 hololive-collector-core.workspace = true
-hololive-collector-youtubejs.workspace = true
 hololive-db.workspace = true
 hololive-model.workspace = true
 hololive-shared.workspace = true

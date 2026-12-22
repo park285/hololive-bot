@@ -58,7 +58,7 @@ async fn minimal_formatter(db_pool: hololive_db::postgres::Pool) -> crate::forma
 }
 
 #[tokio::test]
-async fn event_grade_validates_inputs_and_handles_missing_registrar() {
+async fn event_grade_rejects_missing_and_zero_scores_without_a_request() {
     let db = hololive_dbtest::TestDatabase::new().await;
     let formatter = minimal_formatter(db.pool().clone()).await;
     let reply = FakeReply::plain();
@@ -70,9 +70,10 @@ async fn event_grade_validates_inputs_and_handles_missing_registrar() {
         now: test_now(),
     };
 
-    let none_handler: EventGradeHandler<FakeRegistrar> = EventGradeHandler::new(None);
-    none_handler.execute(&ctx, None).await.expect("usage");
-    none_handler
+    let registrar = FakeRegistrar::default();
+    let handler = EventGradeHandler::new(registrar.clone());
+    handler.execute(&ctx, None).await.expect("usage");
+    handler
         .execute(
             &ctx,
             Some(EventGrade {
@@ -82,25 +83,15 @@ async fn event_grade_validates_inputs_and_handles_missing_registrar() {
         )
         .await
         .expect("zero score");
-    none_handler
-        .execute(
-            &ctx,
-            Some(EventGrade {
-                score: 1200,
-                region: GradeRegion::Jp,
-            }),
-        )
-        .await
-        .expect("unavailable");
 
     assert_eq!(
         reply.messages(),
         vec![
             "사용법: !이벤트등급 <점수> [jp|us|global] (기본: jp)".to_owned(),
             "사용법: !이벤트등급 <점수> [jp|us|global] (기본: jp)".to_owned(),
-            "현재 이벤트 등급 알림을 등록할 수 없습니다.".to_owned(),
         ]
     );
+    assert!(registrar.requests.lock().expect("requests").is_empty());
 }
 
 fn grade(score: i64, region: GradeRegion) -> EventGrade {
@@ -133,19 +124,19 @@ async fn event_grade_formats_registered_window_and_error_outcomes() {
     };
 
     let relay_reg = relay_registrar(now);
-    EventGradeHandler::new(Some(relay_reg.clone()))
+    EventGradeHandler::new(relay_reg.clone())
         .execute(&ctx, Some(grade(42000, GradeRegion::As)))
         .await
         .expect("registered relay");
 
-    EventGradeHandler::new(Some(FakeRegistrar::failing()))
+    EventGradeHandler::new(FakeRegistrar::failing())
         .execute(&ctx, Some(grade(500, GradeRegion::Us)))
         .await
         .expect("failing");
 
-    EventGradeHandler::new(Some(FakeRegistrar::ok(EventGradeResponse::Unavailable {
+    EventGradeHandler::new(FakeRegistrar::ok(EventGradeResponse::Unavailable {
         region: GradeRegion::Jp,
-    })))
+    }))
     .execute(&ctx, Some(grade(500, GradeRegion::Jp)))
     .await
     .expect("inactive");
@@ -176,24 +167,24 @@ async fn event_grade_rejects_mismatched_region_and_rounds_subsecond() {
         now,
     };
 
-    EventGradeHandler::new(Some(relay_registrar(now)))
+    EventGradeHandler::new(relay_registrar(now))
         .execute(&ctx, Some(grade(100, GradeRegion::Jp)))
         .await
         .expect("registered region mismatch");
-    EventGradeHandler::new(Some(FakeRegistrar::ok(EventGradeResponse::Unavailable {
+    EventGradeHandler::new(FakeRegistrar::ok(EventGradeResponse::Unavailable {
         region: GradeRegion::Us,
-    })))
+    }))
     .execute(&ctx, Some(grade(100, GradeRegion::Jp)))
     .await
     .expect("unavailable region mismatch");
-    EventGradeHandler::new(Some(FakeRegistrar::ok(EventGradeResponse::Registered {
+    EventGradeHandler::new(FakeRegistrar::ok(EventGradeResponse::Registered {
         region: GradeRegion::Us,
         window: Window {
             event_type: EventType::Normal,
             ends_at: Timestamp::new(now + Duration::milliseconds(6500)).expect("ends"),
             reveals_at: Timestamp::new(now + Duration::hours(12)).expect("reveals"),
         },
-    })))
+    }))
     .execute(&ctx, Some(grade(900, GradeRegion::Us)))
     .await
     .expect("normal rounding");

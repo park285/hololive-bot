@@ -31,7 +31,7 @@ pub use broadcast_history_store::{
 };
 pub use broadcast_time::BroadcastTimeHandler;
 pub use calendar::CalendarHandler;
-pub use error::{HandlerError, HelpImageError, NoticeStageError, SendError};
+pub use error::{HandlerError, NoticeStageError, SendError};
 pub use event_grade::EventGradeHandler;
 pub use help::HelpHandler;
 pub use live::LiveHandler;
@@ -40,13 +40,13 @@ pub use member_info::MemberInfoHandler;
 pub use metrics::{FallbackCommand, FallbackMetrics, FallbackReason};
 pub use ports::{
     AlarmService, BroadcastHistoryStore, CalendarImageRenderer, CelebrationFinder,
-    CollabMembersReader, EventGradeRegistrar, HelpImageProvider, LiveQueryReader, LiveRoomLister,
-    MemberLookup, PgCelebrationFinder, ScheduleCardRenderer, ScheduleNoticeRepo,
-    SchedulePosterReader, StaticHelpImages, StreamProvider, ThumbnailDownloader,
+    CollabMembersReader, EventGradeRegistrar, LiveQueryReader, LiveRoomLister, MemberLookup,
+    PgCelebrationFinder, ScheduleCardRenderer, ScheduleNoticeRepo, SchedulePosterReader,
+    StreamProvider, ThumbnailDownloader,
 };
 pub use reply::{
     DispatchContext, ImageOptions, ListEntry, ListReply, ListSpace, MAX_MESSAGE_CHARS, NoticeReply,
-    NoticeStage, NoticeStager, ReplyAttachment, ReplySink, ScopedReplySink, TextFile, send_error,
+    NoticeStage, NoticeStager, ReplyAttachment, ReplySink, TextFile, send_error,
 };
 pub use schedule::ScheduleHandler;
 pub use schedule_poster::SchedulePosterHandler;

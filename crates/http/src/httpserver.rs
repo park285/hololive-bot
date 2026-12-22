@@ -24,7 +24,7 @@ use hyper::body::Body;
 use workercontract::{Registry, SampleTime};
 
 pub use self::client::{ClientIp, Trust};
-pub use self::reply::{error, json, not_found, raw_json};
+pub use self::reply::{error, json, not_found};
 pub use self::serve::{Bound, Running};
 
 pub type Reply = http::Response<Bytes>;
@@ -344,15 +344,8 @@ impl Router {
         let Some(registry) = &self.metrics.workers else {
             return not_found();
         };
-        let envelope = registry.diagnostics(SampleTime::now());
-        let status = if envelope.complete {
-            StatusCode::OK
-        } else {
-            StatusCode::SERVICE_UNAVAILABLE
-        };
-        serde_json::to_vec(&envelope).map_or_else(
-            |_| reply::plain_error(StatusCode::INTERNAL_SERVER_ERROR),
-            |body| raw_json(status, body),
-        )
+        registry
+            .response(SampleTime::now())
+            .unwrap_or_else(|_| reply::plain_error(StatusCode::INTERNAL_SERVER_ERROR))
     }
 }

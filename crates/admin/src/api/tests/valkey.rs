@@ -25,7 +25,7 @@ async fn sliding_limit_uses_the_go_key_prefix_limit_and_window_on_valkey() {
         .expect("clock")
         .as_nanos();
     let ip = format!("192.0.2.{}-{nanos}", nanos % 200);
-    let limit = RateLimit::sliding(&valkey).expect("limiter");
+    let limit = RateLimit::sliding(&valkey);
     for admitted in 1..=60_i64 {
         let Ok(quota) = limit.admit(&ip).await else {
             panic!("request {admitted} was denied");
@@ -45,10 +45,10 @@ async fn sliding_limit_uses_the_go_key_prefix_limit_and_window_on_valkey() {
     assert_eq!(header(&denied, "x-ratelimit-remaining"), "0");
     let retry: u64 = header(&denied, "retry-after").parse().expect("retry-after");
     assert!((1..=60).contains(&retry), "{retry}");
-    let same = SlidingWindow::new(&valkey, "api:holo:ip").expect("same prefix");
+    let same = SlidingWindow::new(&valkey, "api:holo:ip");
     let seen = same.allow(&ip, 60, WINDOW).await.expect("same bucket");
     assert_eq!((seen.allowed, seen.current), (false, 60));
-    let other = SlidingWindow::new(&valkey, "api:holo:other").expect("other prefix");
+    let other = SlidingWindow::new(&valkey, "api:holo:other");
     let fresh = other.allow(&ip, 60, WINDOW).await.expect("other bucket");
     assert_eq!((fresh.allowed, fresh.current), (true, 1));
 }

@@ -77,7 +77,6 @@ pub struct Receipt {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PublishCounts {
-    pub requested_events: usize,
     pub inserted_events: usize,
     pub duplicate_events: usize,
     pub hash_conflict_events: usize,
@@ -86,12 +85,10 @@ pub struct PublishCounts {
     pub inserted_deliveries: usize,
     pub paused_room_deliveries: usize,
     pub duplicate_deliveries: usize,
-    pub terminal_duplicates: usize,
 }
 
 impl PublishCounts {
     const fn add(&mut self, other: &Self) {
-        self.requested_events += other.requested_events;
         self.inserted_events += other.inserted_events;
         self.duplicate_events += other.duplicate_events;
         self.hash_conflict_events += other.hash_conflict_events;
@@ -100,21 +97,17 @@ impl PublishCounts {
         self.inserted_deliveries += other.inserted_deliveries;
         self.paused_room_deliveries += other.paused_room_deliveries;
         self.duplicate_deliveries += other.duplicate_deliveries;
-        self.terminal_duplicates += other.terminal_duplicates;
     }
 
     fn settle(&mut self, receipts: &[Receipt]) {
         self.processed_deliveries = receipts.len();
         self.duplicate_deliveries = 0;
-        self.terminal_duplicates = 0;
         for receipt in receipts {
             match receipt.outcome {
                 PublishOutcome::Inserted | PublishOutcome::RejectedCollision => {}
-                PublishOutcome::DuplicateActive => self.duplicate_deliveries += 1,
-                PublishOutcome::DuplicateSent | PublishOutcome::RejectedTerminal => {
-                    self.duplicate_deliveries += 1;
-                    self.terminal_duplicates += 1;
-                }
+                PublishOutcome::DuplicateActive
+                | PublishOutcome::DuplicateSent
+                | PublishOutcome::RejectedTerminal => self.duplicate_deliveries += 1,
             }
         }
     }
@@ -137,7 +130,7 @@ impl Publication {
         }
     }
 
-    fn absorb(&mut self, chunk: Self, offset: usize) {
+    pub(super) fn absorb(&mut self, chunk: Self, offset: usize) {
         self.counts.add(&chunk.counts);
         self.receipts
             .extend(chunk.receipts.into_iter().map(|receipt| Receipt {
@@ -294,7 +287,6 @@ fn prepare(deliveries: &[Delivery]) -> Result<Batch, Error> {
             None => {
                 events.insert(event.event_key.clone(), batch.events.len());
                 batch.events.push(event);
-                batch.counts.requested_events += 1;
             }
         }
         if seen.insert((row.dedupe_key.clone(), row.payload_hash.clone())) {
@@ -608,25 +600,9 @@ fn deadlocked(error: &PublishError) -> bool {
 
 impl Store {
     pub async fn publish(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {
-        let mut total = Publication::default();
-        for (index, chunk) in deliveries.chunks(PUBLISH_CHUNK).enumerate() {
-            let offset = index * PUBLISH_CHUNK;
-            match self.publish_chunk(chunk).await {
-                Ok(published) => total.absorb(published, offset),
-                Err(mut error) => {
-                    total.absorb(std::mem::take(&mut error.published), offset);
-                    error.published = total;
-                    return Err(error);
-                }
-            }
+        if deliveries.is_empty() {
+            return Ok(Publication::default());
         }
-        Ok(total)
-    }
-
-    async fn publish_chunk(
-        &self,
-        deliveries: &[Delivery],
-    ) -> Result<Publication, Box<PublishError>> {
         let batch = prepare(deliveries).map_err(|cause| {
             Box::new(PublishError {
                 published: Publication::requested(deliveries.len()),

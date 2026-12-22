@@ -9,7 +9,7 @@ use hololive_model::contracts::sourceobservation::{
 use serde::Serialize;
 
 use super::client::{ChannelLiveCheckClient, VideoLiveCheckClient};
-use super::{Quality, configuration, drift, emit, mapper, page_limits};
+use super::{Quality, configuration, drift, emit, mapper};
 use crate::{ChannelLiveCheckRequest, VideoLiveCheckRequest};
 
 pub struct ChannelLiveCheckRunner<C> {
@@ -53,7 +53,7 @@ pub(super) fn same_subject(
     if requested == returned {
         Ok(())
     } else {
-        Err(drift(&format!(
+        Err(drift(format!(
             "youtube.js {field} live check response identity does not match request"
         )))
     }
@@ -97,7 +97,6 @@ impl<C: ChannelLiveCheckClient> JobRunner for ChannelLiveCheckRunner<C> {
         }
         let request = ChannelLiveCheckRequest {
             channel_id: subject.to_owned(),
-            max_success_response_bytes: page_limits(input).1,
         };
         let checked = self
             .client
@@ -138,7 +137,6 @@ impl<C: VideoLiveCheckClient> JobRunner for VideoLiveCheckRunner<C> {
         }
         let request = VideoLiveCheckRequest {
             video_id: subject.to_owned(),
-            max_success_response_bytes: page_limits(input).1,
         };
         let checked = self
             .client

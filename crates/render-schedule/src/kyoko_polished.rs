@@ -9,8 +9,8 @@ use hololive_render::draw::text::{Face, Fonts, Txt, center, left, right, tracked
 use super::Status;
 use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style, time_widths};
 use super::layout::{
-    K_FLOOR, K_MIN, Pill, RowStyle, SOFT_MIN, SlotBox, TIGHT_START, TimeKind, TitleLimits,
-    compact_scale, k_step, layout_off, layout_title, pill, settle_floor, text_struck, time_label,
+    Attempt, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, compact_scale, fit_scale,
+    layout_off, layout_title, pill, text_struck, time_label,
 };
 use super::prepare::{DOW_EN, Day, Slot, View, weekday};
 use super::shapes::{paw_unit, shield_unit, stripes};
@@ -277,8 +277,6 @@ struct Cell {
 
 struct Layout {
     cells: Vec<Cell>,
-    lines: usize,
-    ok: bool,
     base_pw: f64,
     time_w: f64,
 }
@@ -334,10 +332,9 @@ fn slot_box(f: &Fonts<'_>, d: &Day, s: Slot, m: &Measure) -> SlotBox {
         tw -= lang_w(f, k) + 9.0 * k;
     }
     let lim = TitleLimits {
-        max_w: tw,
+        width: tw,
         max_main: if m.tight && d.slots.len() > 1 { 1 } else { 2 },
         max_sub: 1,
-        with_tags: true,
     };
     let tb = layout_title(f, &s, (ROW.main.scaled(k), ROW.sub.scaled(k)), lim);
     let h = tb.height().max(ROW.min_slot * k);
@@ -368,7 +365,7 @@ fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
     (cell, lines, ok)
 }
 
-fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Layout {
+fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Attempt<Layout> {
     let (k, has_lang, tight) = mode;
     let (base_pw, time_w) = time_widths(f, days, k);
     let m = Measure {
@@ -388,48 +385,20 @@ fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Layou
         ok = ok && cell_ok;
         cells.push(cell);
     }
-    Layout {
-        cells,
+    Attempt {
+        value: Layout {
+            cells,
+            base_pw,
+            time_w,
+        },
         lines,
-        ok: ok && total <= g.h,
-        base_pw,
-        time_w,
-    }
-}
-
-fn fit(f: &Fonts<'_>, g: Rect, days: &[Day], kl: (f64, bool)) -> (Layout, f64) {
-    let (k_max, has_lang) = kl;
-    let mut base: Option<usize> = None;
-    let mut k = k_max;
-    loop {
-        let l = build(f, g, days, (k, has_lang, false));
-        let mut ok = l.ok;
-        if k > 1.0 {
-            let base = *base.get_or_insert_with(|| build(f, g, days, (1.0, has_lang, false)).lines);
-            ok = ok && l.lines <= base;
-        }
-        if ok {
-            return (l, k);
-        }
-        if k <= K_MIN {
-            break;
-        }
-        k -= k_step(k);
-    }
-    let mut k = TIGHT_START;
-    loop {
-        let l = build(f, g, days, (k, has_lang, true));
-        if l.ok || k <= K_FLOOR {
-            settle_floor(l.ok);
-            return (l, k);
-        }
-        k -= 0.02;
+        fits: ok && total <= g.h,
     }
 }
 
 fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
     let hl = has_lang(days);
-    let (l, k) = fit(c.f, g, days, (super::layout::K_MAX, hl));
+    let (l, k) = fit_scale(|k, tight| build(c.f, g, days, (k, hl, tight)));
     let wt = |cell: &Cell| float(cell.slots.len().max(1));
     let mut total = CELL_GAP * (float(l.cells.len()) - 1.0);
     let mut weight = 0.0;

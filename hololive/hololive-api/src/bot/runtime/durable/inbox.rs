@@ -9,15 +9,15 @@ use tokio_util::sync::CancellationToken;
 use workercontract::AttemptOutcome;
 
 use super::{
-    BOT_COMMAND_STALE_AFTER, CommandExecutionStatus, CommandOutcome, DurableState, Inbound,
-    InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome, MessageProcessor, OwnershipReason,
-    ReplyDeliveryClient, decode_stored_message, random_token,
+    CommandOutcome, DurableState, Inbound, InboxClaim, InboxFailure, InboxRelease,
+    InboxReleaseOutcome, MessageProcessor, OwnershipReason, ReplyDeliveryClient,
+    decode_stored_message, random_token,
 };
 use crate::bot::orchestration::ProcessError;
 
 pub async fn process_next<B, I>(
     state: &Arc<DurableState<B, I>>,
-    shutdown: &CancellationToken,
+    cancel: &CancellationToken,
     wake: &Notify,
 ) -> bool
 where
@@ -43,7 +43,7 @@ where
     };
     wake.notify_one();
     let _attempt = state.inbox_tracker.begin_attempt(Instant::now());
-    let outcome = process_claim(state, shutdown, &claim, &token).await;
+    let outcome = process_claim(state, cancel, &claim, &token).await;
     state.inbox_totals.record_attempt(outcome);
     true
 }
@@ -84,7 +84,7 @@ struct ClaimLease<'a> {
 
 async fn process_claim<B, I>(
     state: &Arc<DurableState<B, I>>,
-    shutdown: &CancellationToken,
+    cancel: &CancellationToken,
     claim: &InboxClaim,
     token: &str,
 ) -> AttemptOutcome
@@ -123,13 +123,13 @@ where
         Err(outcome) => return outcome,
     }
     let lease = ClaimLease { claim, token };
-    let exec = execute_with_heartbeat(state, shutdown, &lease, &message).await;
+    let exec = execute_with_heartbeat(state, cancel, &lease, &message).await;
     complete_command_and_inbox(state, &claim.message_id, token, exec).await
 }
 
 async fn execute_with_heartbeat<B, I>(
     state: &Arc<DurableState<B, I>>,
-    shutdown: &CancellationToken,
+    cancel: &CancellationToken,
     lease: &ClaimLease<'_>,
     message: &Inbound,
 ) -> ExecOutcome
@@ -137,7 +137,7 @@ where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
-    let command_cancel = shutdown.child_token();
+    let command_cancel = cancel.child_token();
     let initial_lease = lease.claim.lease_until;
     if (state.now)() >= ownership_deadline(initial_lease, state.config.ownership_safety_margin) {
         cancel_ownership(
@@ -216,7 +216,7 @@ async fn claim_command<B: Send + Sync, I: Send + Sync>(
     claim: &InboxClaim,
     token: &str,
 ) -> Result<bool, AttemptOutcome> {
-    let existing = match state
+    let interrupted = match state
         .repos
         .commands
         .claim_webhook(&claim.message_id, token)
@@ -224,15 +224,16 @@ async fn claim_command<B: Send + Sync, I: Send + Sync>(
     {
         Ok(WebhookClaim::Acquired) => return Ok(true),
         Ok(WebhookClaim::NotOwned) => return Err(lost_inbox(&claim.message_id, "claim_command")),
-        Ok(WebhookClaim::Existing(row)) => row,
+        Ok(WebhookClaim::Interrupted) => true,
+        Ok(WebhookClaim::Settled) => false,
         Err(error) => return Err(release_inbox_on_error(state, claim, token, &error).await),
     };
-    if existing.status == CommandExecutionStatus::Claimed {
-        defer_for_claimed_command(state, claim, token, existing.claimed_at).await?;
-        return Ok(false);
+    if interrupted {
+        report_unknown_command(state, &claim.message_id);
     }
     let inbox = state.repos.inbox_high(state.config.settlement_timeout);
     match inbox.complete(&claim.message_id, token).await {
+        Ok(true) if interrupted => Err(AttemptOutcome::OutcomeUnknown),
         Ok(true) => Ok(false),
         Ok(false) => Err(lost_inbox(&claim.message_id, "complete_existing")),
         Err(error) => {
@@ -242,45 +243,12 @@ async fn claim_command<B: Send + Sync, I: Send + Sync>(
     }
 }
 
-async fn defer_for_claimed_command<B: Send + Sync, I: Send + Sync>(
-    state: &Arc<DurableState<B, I>>,
-    claim: &InboxClaim,
-    token: &str,
-    claimed_at: OffsetDateTime,
-) -> Result<(), AttemptOutcome> {
-    let stale_after = time_duration(BOT_COMMAND_STALE_AFTER);
-    let maint = time_duration(state.config.maintenance_every);
-    let wake_at = claimed_at + stale_after + maint;
-    let remaining = wake_at - (state.now)();
-    let retry_after = Duration::try_from(remaining)
-        .unwrap_or(Duration::ZERO)
-        .max(state.config.maintenance_every);
-    let inbox = state.repos.inbox_high(state.config.settlement_timeout);
-    let outcome = inbox
-        .release(&InboxRelease {
-            message_id: &claim.message_id,
-            claim_token: token,
-            attempts: claim.attempts,
-            max_attempts: state.config.inbox_max_attempts,
-            retry_after,
-            failure: InboxFailure::CommandAlreadyClaimed,
-        })
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "defer webhook behind active command claim failed");
-            attempt_for_db_error(&error)
-        })?;
-    match outcome {
-        InboxReleaseOutcome::Retried => Ok(()),
-        InboxReleaseOutcome::NotOwned => Err(lost_inbox(&claim.message_id, "defer")),
-        InboxReleaseOutcome::Abandoned => {
-            tracing::error!(
-                message_token = %privacylog::pseudonym(&claim.message_id),
-                "webhook exhausted retries behind active command claim"
-            );
-            Err(AttemptOutcome::Failed)
-        }
-    }
+fn report_unknown_command<B, I>(state: &Arc<DurableState<B, I>>, message_id: &str) {
+    state.metrics.inc_command_outcome_unknown(1);
+    tracing::error!(
+        message_token = %privacylog::pseudonym(message_id),
+        "durable command outcome requires manual review"
+    );
 }
 
 async fn complete_command_and_inbox<B: Send + Sync, I: Send + Sync>(
@@ -294,11 +262,7 @@ async fn complete_command_and_inbox<B: Send + Sync, I: Send + Sync>(
         return AttemptOutcome::OutcomeUnknown;
     }
     if command_outcome == CommandOutcome::OutcomeUnknown {
-        state.metrics.inc_command_outcome_unknown(1);
-        tracing::error!(
-            message_token = %privacylog::pseudonym(message_id),
-            "durable command outcome requires manual review"
-        );
+        report_unknown_command(state, message_id);
     }
     let inbox = state.repos.inbox_high(state.config.settlement_timeout);
     match inbox.complete(message_id, token).await {
@@ -514,12 +478,7 @@ fn remaining_budget<B, I>(
     let Ok(remaining) = Duration::try_from(ownership_deadline - (state.now)()) else {
         return Duration::ZERO;
     };
-    let configured = if state.config.heartbeat_attempt_budget.is_zero() {
-        Duration::from_secs(5)
-    } else {
-        state.config.heartbeat_attempt_budget
-    };
-    configured.min(remaining)
+    state.config.heartbeat_attempt_budget.min(remaining)
 }
 
 fn cancel_ownership<B, I>(

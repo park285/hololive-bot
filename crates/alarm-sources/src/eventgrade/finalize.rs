@@ -11,7 +11,6 @@ mod tests;
 
 const REGION_FENCE: Statement = Statement::asset(include_str!("queries/region_fence.sql"));
 const REGION_STATE: Statement = Statement::asset(include_str!("queries/region_state.sql"));
-const EXPIRE: Statement = Statement::asset(include_str!("queries/expire.sql"));
 const DECIDE: Statement = Statement::asset(include_str!("queries/decide.sql"));
 const PENDING: Statement = Statement::asset(include_str!("queries/pending.sql"));
 const SETTLE: Statement = Statement::asset(include_str!("queries/settle_dispatch.sql"));
@@ -61,8 +60,7 @@ pub async fn decide(pool: &Pool, region: GradeRegion) -> Result<bool, postgres::
         tx.rollback().await?;
         return Ok(false);
     }
-    tx.execute(&EXPIRE, &[&code]).await?;
-    tx.execute(&DECIDE, &[&[code].as_slice()]).await?;
+    tx.execute(&DECIDE, &[&code]).await?;
     tx.commit().await?;
     Ok(true)
 }

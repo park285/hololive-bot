@@ -22,7 +22,7 @@ use hololive_bot_commands::formatter::Formatter;
 use hololive_bot_commands::handlers::{
     FallbackMetrics, HandlerError, LiveRoomLister, MemberLookup, NoticeDeps,
     PgBroadcastHistoryStore, PgCelebrationFinder, ReplySink, ScheduleCardRenderer,
-    ScheduleNoticeRepo, SchedulePosterNotifier, SendError, StaticHelpImages, send_error,
+    ScheduleNoticeRepo, SchedulePosterNotifier, SendError, send_error,
 };
 use hololive_bot_commands::livequery;
 use hololive_bot_commands::matcher::Matcher;
@@ -49,9 +49,7 @@ use ingress::{MessageIngress, PreparedCommand, RoomAccess, RoomObserver};
 use lifecycle::{BotLifecycle, IrisReady, LifecycleError, ReadyCache};
 use notice_runner::NoticeRunner;
 use prerender_sources::BotPrerenderSources;
-use router::{
-    CollabHandlers, CommandHandlers, CommandRouter, CommandRuntime, HandlersInit, RouteError,
-};
+use router::{CommandHandlers, CommandRouter, CommandRuntime, HandlersInit, RouteError};
 use transport::{
     NoticeOutboxWriter, NoticeReplySink, ObservedReplyOutbox, OutboxTransport, ReplyOutboxWriter,
     RequestReplySink, RoomChatHint, RoomChatLookup,
@@ -122,7 +120,6 @@ pub struct BotDependencies {
     pub directory: Arc<Directory>,
     pub holodex: Arc<hololive_holodex::Provider>,
     pub alarm: Arc<alarmhttp::Client>,
-    pub event_grades: Option<Arc<alarmhttp::Client>>,
     pub acl: Arc<acl::Acl>,
     pub official_images: Option<Arc<official::ImageHost>>,
 }
@@ -138,7 +135,6 @@ impl CommandRuntime for ProdRuntime {
     type Lookup = Arc<Matcher>;
     type BroadcastHistory = PgBroadcastHistoryStore;
     type Thumbnails = thumbnails::Downloader;
-    type HelpImages = StaticHelpImages;
     type SchedulePosters = scheduleposter::Store;
     type ScheduleCards = Schedule;
     type Celebrations = CachedCelebrationFinder<PgCelebrationFinder, Valkey>;
@@ -176,18 +172,6 @@ type BotNoticeRunner<G> = NoticeRunner<
     <G as BotInfra>::NoticeRooms,
     NoticeReplySink<<G as BotInfra>::Outbox, <G as BotInfra>::RoomChat>,
 >;
-
-pub struct BotParts<C: CommandRuntime, G: BotInfra> {
-    pub formatter: Arc<Formatter>,
-    pub transport: TransportArc<G>,
-    pub ingress: MessageIngress<G::Access, G::Observer>,
-    pub router: CommandRouter<C, G::Limiter>,
-    pub lifecycle: BotLifecycle<G::CachePing, G::IrisPing>,
-    pub notices: BotNoticeRunner<G>,
-    pub prerenderer: Prerenderer<G::PrerenderSources>,
-    pub render_metrics: Arc<RenderMetrics>,
-    pub fallback_metrics: Arc<FallbackMetrics>,
-}
 
 pub struct Bot<C: CommandRuntime, G: BotInfra> {
     formatter: Arc<Formatter>,
@@ -236,7 +220,7 @@ impl ProdBot {
             Arc::clone(&render_metrics),
         );
         let lifecycle = BotLifecycle::new(deps.cache, deps.iris_client, deps.config.iris_base_url);
-        Ok(Self::from_parts(BotParts {
+        Ok(Self {
             formatter: deps.formatter,
             transport,
             ingress,
@@ -246,8 +230,8 @@ impl ProdBot {
             prerenderer,
             render_metrics,
             fallback_metrics,
+            official_images: deps.official_images,
         })
-        .with_official_images(deps.official_images))
     }
 }
 
@@ -340,27 +324,6 @@ fn build_notice_runner(init: &NoticeInit<'_>) -> BotNoticeRunner<ProdRuntime> {
 }
 
 impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
-    pub fn from_parts(parts: BotParts<C, G>) -> Self {
-        Self {
-            formatter: parts.formatter,
-            transport: parts.transport,
-            ingress: parts.ingress,
-            router: parts.router,
-            lifecycle: parts.lifecycle,
-            notices: parts.notices,
-            prerenderer: parts.prerenderer,
-            render_metrics: parts.render_metrics,
-            fallback_metrics: parts.fallback_metrics,
-            official_images: None,
-        }
-    }
-
-    #[must_use]
-    pub fn with_official_images(mut self, images: Option<Arc<official::ImageHost>>) -> Self {
-        self.official_images = images;
-        self
-    }
-
     pub fn accepts_message(&self, message: &Message) -> bool {
         self.ingress.accepts(message)
     }
@@ -548,10 +511,6 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
             .mark_member_profile_dirty(member_id, channel_ids);
     }
 
-    pub fn mark_calendar_month_dirty(&self, year: i32, month: i32) {
-        self.prerenderer.mark_calendar_month_dirty(year, month);
-    }
-
     pub fn render_metrics(&self) -> Arc<RenderMetrics> {
         Arc::clone(&self.render_metrics)
     }
@@ -574,30 +533,19 @@ fn build_handlers(
     deps: &BotDependencies,
     refs: &HandlerRefs<'_>,
 ) -> Result<CommandHandlers<ProdRuntime>, OrchestrationError> {
-    let collab = collabmembers::Reader::new(deps.pool.clone(), Arc::clone(&deps.directory));
-    let thumbnails = thumbnails::Downloader::new()?;
-    let streams = Arc::clone(&deps.holodex);
-    Ok(CommandHandlers::new(
-        HandlersInit {
-            streams: Arc::clone(&streams),
-            live_query: livequery::Repository::new(deps.pool.clone()),
-            collab_members: collab.clone(),
-            alarms: Arc::clone(&deps.alarm),
-            event_grades: deps.event_grades.clone(),
-            lookup: Arc::clone(refs.matcher),
-            broadcast_history: PgBroadcastHistoryStore::new(deps.pool.clone()),
-            thumbnails,
-            help_images: StaticHelpImages,
-            schedule_posters: refs.posters.clone(),
-            schedule_cards: refs.schedule.clone(),
-            celebrations: refs.calendar_finder.as_ref().clone(),
-            calendar_cards: refs.calendar.clone(),
-            fallback_metrics: Arc::clone(refs.fallback_metrics),
-        },
-        CollabHandlers {
-            upcoming_streams: streams,
-            upcoming_collabs: collab.clone(),
-            schedule_collabs: collab,
-        },
-    ))
+    Ok(CommandHandlers::new(HandlersInit {
+        streams: Arc::clone(&deps.holodex),
+        live_query: livequery::Repository::new(deps.pool.clone()),
+        collab_members: collabmembers::Reader::new(deps.pool.clone(), Arc::clone(&deps.directory)),
+        alarms: Arc::clone(&deps.alarm),
+        event_grades: Arc::clone(&deps.alarm),
+        lookup: Arc::clone(refs.matcher),
+        broadcast_history: PgBroadcastHistoryStore::new(deps.pool.clone()),
+        thumbnails: thumbnails::Downloader::new()?,
+        schedule_posters: refs.posters.clone(),
+        schedule_cards: refs.schedule.clone(),
+        celebrations: refs.calendar_finder.as_ref().clone(),
+        calendar_cards: refs.calendar.clone(),
+        fallback_metrics: Arc::clone(refs.fallback_metrics),
+    }))
 }

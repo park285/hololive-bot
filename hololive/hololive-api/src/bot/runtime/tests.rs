@@ -17,6 +17,7 @@ use hololive_http::httpserver::{Extra, Router, RuntimeRoutes, Trust};
 use hololive_shared::health::Health;
 use hololive_shared::metrics::Families;
 use hololive_shared::secret::Secret;
+use hololive_store::iris::Lookup;
 use http::header::{CONTENT_TYPE, LOCATION, REFERER, USER_AGENT, VARY};
 use http::{Method, Request, StatusCode};
 use http_body_util::Empty;
@@ -58,6 +59,7 @@ mod inbox_ownership;
 mod official_images;
 mod outbox_grants;
 mod shortlink_scrapers;
+mod shutdown_drain;
 mod stream_pages;
 
 fn temp_store_path(dir: &TempDir) -> std::path::PathBuf {
@@ -83,7 +85,7 @@ type StatusResultQueue = Mutex<VecDeque<Result<ReplyStatusSnapshot, IrisError>>>
 
 struct FakeBot {
     calls: AtomicUsize,
-    wait_for_cancel: bool,
+    hold: Option<Notify>,
     result: BotResultQueue,
 }
 
@@ -91,14 +93,14 @@ impl FakeBot {
     fn succeed() -> Self {
         Self {
             calls: AtomicUsize::new(0),
-            wait_for_cancel: false,
+            hold: None,
             result: Mutex::new(Some(Ok(()))),
         }
     }
 
-    fn waiting_for_cancel() -> Self {
+    fn held() -> Self {
         Self {
-            wait_for_cancel: true,
+            hold: Some(Notify::new()),
             ..Self::succeed()
         }
     }
@@ -107,8 +109,8 @@ impl FakeBot {
 impl MessageProcessor for FakeBot {
     async fn process(&self, _message: &Inbound) -> Result<(), ProcessError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        if self.wait_for_cancel {
-            std::future::pending::<()>().await;
+        if let Some(hold) = &self.hold {
+            hold.notified().await;
         }
         self.result
             .lock()
@@ -567,7 +569,7 @@ async fn durable_inbox_cancels_when_ownership_unconfirmed() {
     let (_dir, store) = open_store().await;
     let config = test_durable_config();
     let lease = config.claim_lease;
-    let bot = Arc::new(FakeBot::waiting_for_cancel());
+    let bot = Arc::new(FakeBot::held());
     let mut state = build_state(
         &store,
         config,
@@ -841,7 +843,12 @@ fn handoff_decision_covers_iris_errors_and_failed_statuses() {
     let base_claim = fixture::handoff_claim(1, Duration::from_secs(1), false);
     let not_found = IrisError::http(HttpError::new(404, "/status", "not found"));
     assert_eq!(
-        decide_handoff(&base_claim, Err(&not_found), Duration::from_secs(30), 3),
+        decide_handoff(
+            &base_claim,
+            Lookup::Failed(&not_found),
+            Duration::from_secs(30),
+            3
+        ),
         HandoffDecision::Settle(HandoffOutcome {
             status: HandoffStatus::ManualReview,
             last_error: "handoff_status_missing",
@@ -854,7 +861,12 @@ fn handoff_decision_covers_iris_errors_and_failed_statuses() {
         Some(IrisError::from_kind(ErrorKind::ReplyStatusIdentityMismatch)),
     ));
     assert_eq!(
-        decide_handoff(&base_claim, Err(&mismatch), Duration::from_secs(30), 3),
+        decide_handoff(
+            &base_claim,
+            Lookup::Failed(&mismatch),
+            Duration::from_secs(30),
+            3
+        ),
         HandoffDecision::Settle(HandoffOutcome {
             status: HandoffStatus::ManualReview,
             last_error: "handoff_outcome_unknown",
@@ -864,7 +876,7 @@ fn handoff_decision_covers_iris_errors_and_failed_statuses() {
     assert_eq!(
         decide_handoff(
             &base_claim,
-            Ok(Some(room_not_joined)),
+            Lookup::Found(&room_not_joined),
             Duration::from_secs(30),
             3
         ),
@@ -882,7 +894,7 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
     assert_eq!(
         decide_handoff(
             &base_claim,
-            Ok(Some(failed_retry.clone())),
+            Lookup::Found(&failed_retry),
             Duration::from_secs(30),
             3
         ),
@@ -895,7 +907,7 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
     assert_eq!(
         decide_handoff(
             &exhausted,
-            Ok(Some(failed_retry)),
+            Lookup::Found(&failed_retry),
             Duration::from_secs(30),
             3
         ),
@@ -908,7 +920,7 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
     assert_eq!(
         decide_handoff(
             &base_claim,
-            Ok(Some(pending.clone())),
+            Lookup::Found(&pending),
             Duration::from_secs(30),
             3
         ),
@@ -916,12 +928,39 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
     );
     let past_horizon = fixture::handoff_claim(1, Duration::from_secs(30), false);
     assert_eq!(
-        decide_handoff(&past_horizon, Ok(Some(pending)), Duration::from_secs(30), 3),
+        decide_handoff(
+            &past_horizon,
+            Lookup::Found(&pending),
+            Duration::from_secs(30),
+            3
+        ),
         HandoffDecision::Settle(HandoffOutcome {
             status: HandoffStatus::ManualReview,
             last_error: "handoff_unconfirmed",
         })
     );
+}
+
+#[test]
+fn handoff_decision_counts_replay_grants_and_stops_after_the_replay_window() {
+    let failed = status_snapshot("req-1", ReplyState::Failed, None);
+    for (attempts, replay_window_closed, grants, status) in [
+        (1, true, 0, HandoffStatus::Dead),
+        (3, false, 1, HandoffStatus::RetryablePreDispatch),
+        (4, false, 1, HandoffStatus::Dead),
+    ] {
+        let mut claim =
+            fixture::handoff_claim(attempts, Duration::from_secs(1), replay_window_closed);
+        claim.operator_replay_grants = grants;
+        assert_eq!(
+            decide_handoff(&claim, Lookup::Found(&failed), Duration::from_secs(30), 3),
+            HandoffDecision::Settle(HandoffOutcome {
+                status,
+                last_error: "handoff_failed",
+            }),
+            "attempts={attempts} grants={grants}"
+        );
+    }
 }
 
 fn official_callback_json(token: &str) -> String {

@@ -291,20 +291,6 @@ impl Policy {
         Ok(url)
     }
 
-    pub async fn validate(&self, url: &Url) -> Result<Vec<IpAddr>, Error> {
-        self.check(url)?;
-        let host = url.host_str().unwrap_or_default();
-        match literal(host) {
-            Some(ip) => Ok(vec![ip]),
-            None => Ok(self
-                .resolve(&normalize_host(host))
-                .await?
-                .iter()
-                .map(SocketAddr::ip)
-                .collect()),
-        }
-    }
-
     async fn lookup(&self, host: &str) -> Result<Vec<SocketAddr>, Error> {
         if let Resolver::Static(answers) = &self.resolver {
             let ips = answers.get(host).cloned().unwrap_or_default();

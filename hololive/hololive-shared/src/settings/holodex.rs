@@ -3,8 +3,6 @@ use std::time::Duration;
 use envutil::Env;
 use thiserror::Error;
 
-use crate::failure::Failure;
-use crate::runtimepolicy;
 use crate::secret::Secret;
 
 use super::{HOLODEX_DEFAULT_BASE_URL, HOLODEX_DEFAULT_TIMEOUT, LoadError, Strict};
@@ -21,10 +19,8 @@ pub enum HolodexSettingsError {
 
 #[derive(Debug, Error)]
 pub enum HolodexValidationError {
-    #[error(transparent)]
-    Policy(#[from] Failure),
-    #[error("HOLODEX_TIMEOUT_SECONDS exceeds supported range")]
-    TimeoutOverflow,
+    #[error("HOLODEX_TIMEOUT_SECONDS must be positive")]
+    NonPositiveTimeout,
     #[error("Holodex.Concurrency.MaxConcurrentRequests must be positive")]
     NonPositiveConcurrency,
     #[error("Holodex.MaxRetryAttempts must be between 0 and {HOLODEX_MAX_RETRY_ATTEMPTS}")]
@@ -136,9 +132,9 @@ impl HolodexSettings {
     }
 
     pub fn validate(&self) -> Result<(), HolodexValidationError> {
-        let timeout = time::Duration::try_from(self.timeout)
-            .map_err(|_| HolodexValidationError::TimeoutOverflow)?;
-        runtimepolicy::validate_holodex_timeout(timeout)?;
+        if self.timeout.is_zero() {
+            return Err(HolodexValidationError::NonPositiveTimeout);
+        }
         self.validate_request()
     }
 

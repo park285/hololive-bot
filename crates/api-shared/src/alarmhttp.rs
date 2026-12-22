@@ -12,6 +12,7 @@ use hololive_model::contracts::alarm::subscription::{
 use hololive_model::contracts::alarm::{
     EVENT_GRADE_PATH, Envelope, EventGradeRequest, EventGradeResponse,
 };
+use hololive_shared::failure::Failure;
 use hololive_shared::secret::Secret;
 use http::{Method, Request, StatusCode};
 use http_body_util::Full;
@@ -157,6 +158,25 @@ pub fn check_endpoint(base_url: &str, trust: &Trust<'_>) -> Result<String, Error
         ));
     }
     Ok(base)
+}
+
+pub fn connect_provider(
+    url: &str,
+    api_key: &str,
+    internal_h3: &InternalH3Options,
+) -> Result<Client, Failure> {
+    let url = url.trim();
+    if url.is_empty() {
+        return Err(Failure::new(
+            "alarm provider URL (ALARM_INTERNAL_URL) is required",
+        ));
+    }
+    let trust = Trust {
+        ca_cert_file: Path::new(&internal_h3.ca_cert_file),
+        server_name: &internal_h3.server_name,
+    };
+    Client::connect(url, api_key, trust)
+        .map_err(|error| Failure::wrap("configure alarm worker client", error))
 }
 
 pub async fn within<T>(

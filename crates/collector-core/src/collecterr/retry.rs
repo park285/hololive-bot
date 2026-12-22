@@ -6,62 +6,27 @@ use time::OffsetDateTime;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RetryHintKind {
     Default,
-    After,
-    At,
-}
-
-impl RetryHintKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Default => "DEFAULT",
-            Self::After => "AFTER",
-            Self::At => "AT",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hint {
-    Default,
     After(Duration),
     At(Timestamp),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RetryHint(Hint);
+pub struct RetryHint(RetryHintKind);
 
 impl RetryHint {
-    pub const DEFAULT: Self = Self(Hint::Default);
+    pub const DEFAULT: Self = Self(RetryHintKind::Default);
 
     pub fn after(delay: Duration) -> Option<Self> {
         (!delay.is_zero() && delay.subsec_nanos().is_multiple_of(1_000_000))
-            .then_some(Self(Hint::After(delay)))
+            .then_some(Self(RetryHintKind::After(delay)))
     }
 
     pub fn at(at: Timestamp) -> Option<Self> {
-        (!at.is_zero()).then_some(Self(Hint::At(at.utc())))
+        (!at.is_zero()).then_some(Self(RetryHintKind::At(at.utc())))
     }
 
     pub const fn kind(self) -> RetryHintKind {
-        match self.0 {
-            Hint::Default => RetryHintKind::Default,
-            Hint::After(_) => RetryHintKind::After,
-            Hint::At(_) => RetryHintKind::At,
-        }
-    }
-
-    pub const fn delay(self) -> Option<Duration> {
-        match self.0 {
-            Hint::After(delay) => Some(delay),
-            Hint::Default | Hint::At(_) => None,
-        }
-    }
-
-    pub const fn instant(self) -> Option<Timestamp> {
-        match self.0 {
-            Hint::At(at) => Some(at),
-            Hint::Default | Hint::After(_) => None,
-        }
+        self.0
     }
 
     pub fn parse_retry_after(value: &str) -> Self {

@@ -22,7 +22,6 @@ mod prism;
 mod prism_grid;
 mod prism_index;
 
-use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
 
 use hololive_render::Photo;
@@ -78,58 +77,12 @@ impl Theme {
             Self::HoloStage => "holo_stage",
         }
     }
-
-    #[must_use]
-    pub fn normalize(value: &str) -> Self {
-        value.parse().unwrap_or(Self::PrismDaylight)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown calendar theme")]
-pub struct ParseThemeError;
-
-impl FromStr for Theme {
-    type Err = ParseThemeError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        Self::POOL
-            .into_iter()
-            .find(|t| t.as_str() == value)
-            .ok_or(ParseThemeError)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Birthday,
     Anniversary,
-}
-
-impl Kind {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Birthday => "birthday",
-            Self::Anniversary => "anniversary",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown calendar entry kind")]
-pub struct ParseKindError;
-
-impl FromStr for Kind {
-    type Err = ParseKindError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "birthday" => Ok(Self::Birthday),
-            "anniversary" => Ok(Self::Anniversary),
-            _ => Err(ParseKindError),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -176,37 +129,6 @@ pub struct Page {
     pub entries: Vec<Entry>,
     pub empty_text: String,
     pub unknown_name: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PageEntries {
-    pub kind: PageKind,
-    pub entries: Vec<Entry>,
-}
-
-#[must_use]
-pub fn split_pages(entries: Vec<Entry>) -> Vec<PageEntries> {
-    if entries.is_empty() {
-        return vec![PageEntries {
-            kind: PageKind::Empty,
-            entries: Vec::new(),
-        }];
-    }
-    let (birthdays, anniversaries): (Vec<_>, Vec<_>) =
-        entries.into_iter().partition(|e| e.kind == Kind::Birthday);
-    [
-        PageEntries {
-            kind: PageKind::Birthday,
-            entries: birthdays,
-        },
-        PageEntries {
-            kind: PageKind::Anniversary,
-            entries: anniversaries,
-        },
-    ]
-    .into_iter()
-    .filter(|p| !p.entries.is_empty())
-    .collect()
 }
 
 #[derive(Debug, Error)]

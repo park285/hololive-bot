@@ -1,4 +1,4 @@
-use super::{Photo, PhotoError, Rgba8};
+use super::{Photo, PhotoError, Rgba, Rgba8};
 
 #[test]
 fn owned_photo_reuses_storage_and_matches_wide_alpha_for_all_bytes() {
@@ -94,28 +94,24 @@ fn byte_length_mismatch_reports_both_lengths() {
 }
 
 #[test]
-fn premultiplied_lookup_widens_each_channel() {
+fn pixel_lookup_returns_the_stored_premultiplied_bytes() {
     let photo = Photo::from_rgba8(2, 1, &[10, 20, 30, 255, 255, 255, 255, 128]).expect("photo");
     assert_eq!(
-        photo.premultiplied16(0, 0),
-        super::Premultiplied16 {
-            r: 10 * 0x101,
-            g: 20 * 0x101,
-            b: 30 * 0x101,
-            a: 0xffff
+        photo.pixel(0, 0),
+        Rgba {
+            r: 10,
+            g: 20,
+            b: 30,
+            a: 255
         }
     );
-    let [r, g, b, a] = photo.image().pixels[4..8] else {
-        unreachable!("two pixels")
-    };
     assert_eq!(
-        photo.premultiplied16(1, 0),
-        super::Premultiplied16 {
-            r: u16::from(r) * 0x101,
-            g: u16::from(g) * 0x101,
-            b: u16::from(b) * 0x101,
-            a: u16::from(a) * 0x101
+        photo.pixel(1, 0),
+        Rgba {
+            r: 128,
+            g: 128,
+            b: 128,
+            a: 128
         }
     );
-    assert_eq!(a, 128);
 }

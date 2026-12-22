@@ -6,14 +6,13 @@ use hololive_api_shared::alarmhttp;
 use hololive_api_shared::scheduleposter::{self, CardRequest, PublishedSchedule};
 use hololive_bot_commands::collabmembers;
 use hololive_bot_commands::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
-use hololive_bot_commands::handlers::HelpImageError;
 use hololive_bot_commands::handlers::broadcast_history_store::{
     BroadcastHistoryQuery, BroadcastHistoryResult, BroadcastHistoryStoreError, EndedBroadcast,
 };
 use hololive_bot_commands::handlers::ports::{
     AlarmService, BroadcastHistoryStore, CalendarImageRenderer, CelebrationFinder, CollabMap,
-    CollabMembersReader, EventGradeRegistrar, HelpImageProvider, LiveQueryReader, LiveRoomLister,
-    MemberLookup, ScheduleCardRenderer, SchedulePosterReader, StreamProvider, ThumbnailDownloader,
+    CollabMembersReader, EventGradeRegistrar, LiveQueryReader, LiveRoomLister, MemberLookup,
+    ScheduleCardRenderer, SchedulePosterReader, StreamProvider, ThumbnailDownloader,
 };
 use hololive_bot_commands::livequery;
 use hololive_bot_commands::matcher::{Group, Lookup};
@@ -188,15 +187,8 @@ impl RoomAccess for FakeRoomDir {
 
 #[derive(Clone, Default)]
 pub struct StubService {
-    pub panic_help: bool,
+    pub panic_live_query: bool,
     pub fail_lookup: bool,
-}
-
-impl HelpImageProvider for StubService {
-    fn help_images(&self) -> impl Future<Output = Result<Vec<Bytes>, HelpImageError>> + Send {
-        assert!(!self.panic_help, "help provider exploded");
-        future::ready(Ok(vec![Bytes::from_static(b"png-bytes")]))
-    }
 }
 
 impl StreamProvider for StubService {
@@ -224,6 +216,7 @@ impl LiveQueryReader for StubService {
         &self,
         _request: &livequery::Request,
     ) -> impl Future<Output = Result<livequery::Snapshot, livequery::Error>> + Send {
+        assert!(!self.panic_live_query, "live query exploded");
         future::ready(Err(livequery::Error::InvalidLimit))
     }
 }
@@ -360,12 +353,12 @@ impl ScheduleCardRenderer for StubService {
         future::ready(Ok(Bytes::new()))
     }
 
-    fn render_changes(
+    fn render_notice(
         &self,
-        _request: ScheduleRequest<'_>,
+        request: ScheduleRequest<'_>,
         _post_ids: &[i64],
     ) -> impl Future<Output = Result<Bytes, ScheduleError>> + Send {
-        future::ready(Ok(Bytes::new()))
+        self.render_schedule(request)
     }
 }
 
@@ -419,7 +412,6 @@ impl CommandRuntime for StubRuntime {
     type Lookup = StubService;
     type BroadcastHistory = StubService;
     type Thumbnails = StubService;
-    type HelpImages = StubService;
     type SchedulePosters = StubService;
     type ScheduleCards = StubService;
     type Celebrations = StubService;

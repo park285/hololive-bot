@@ -31,7 +31,6 @@ class BodyLimitError extends Error {
 }
 
 class InvalidRequestError extends Error {}
-class RequestTimeoutError extends Error {}
 
 const jsonContentTypePattern = /^application\/json(?:\s*;|$)/i;
 const contentLengthPattern = /^(0|[1-9][0-9]*)$/;
@@ -184,11 +183,6 @@ async function handleIncoming(req, res, runtime, server, requestReadTimeoutMs) {
       send(invalid.status, invalid.body);
       return;
     }
-    if (err instanceof RequestTimeoutError) {
-      const timedOut = rpcErrorResult(408, "collection_timeout", "TIMEOUT", "request body timed out");
-      send(timedOut.status, timedOut.body);
-      return;
-    }
     const failure = rpcErrorResultFor(err);
     send(failure.status, failure.body);
   }
@@ -303,23 +297,16 @@ function readBody(req, maxBytes) {
       req.pause();
       reject(new DOMException("aborted", "AbortError"));
     };
-    const onTimeout = () => {
-      cleanup();
-      req.pause();
-      reject(new RequestTimeoutError("request body timed out"));
-    };
     const cleanup = () => {
       req.off("data", onData);
       req.off("end", onEnd);
       req.off("error", onError);
       req.off("aborted", onAborted);
-      req.off("timeout", onTimeout);
     };
     req.on("data", onData);
     req.on("end", onEnd);
     req.on("error", onError);
     req.on("aborted", onAborted);
-    req.on("timeout", onTimeout);
   });
 }
 
@@ -346,9 +333,7 @@ function bindSignals(server, runtime) {
   const shutdown = () => {
     runtime.beginDrain();
     server.close();
-    if (typeof server.closeIdleConnections === "function") {
-      server.closeIdleConnections();
-    }
+    server.closeIdleConnections();
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);

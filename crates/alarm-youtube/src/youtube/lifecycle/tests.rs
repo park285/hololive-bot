@@ -17,10 +17,7 @@ fn row(id: i64, status: DeliveryStatus, attempt_count: i32) -> RowSnapshot {
         id,
         status,
         attempt_count,
-        next_attempt_at: at(0),
-        locked_at: None,
         row_version: id * 10,
-        created_at: at(0),
     }
 }
 
@@ -139,16 +136,14 @@ fn failure_refuses_terminal_owners_sending_followers_and_duplicates() {
 fn policies_reject_zero_bounds() {
     assert!(RetryPolicy::new(0, BACKOFF).is_err());
     assert!(RetryPolicy::new(1, Duration::ZERO).is_err());
-    assert!(RevivePolicy::new(true, Duration::ZERO, 1).is_err());
-    assert!(RevivePolicy::new(false, Duration::ZERO, 1).is_ok());
-    assert!(RevivePolicy::new(true, BACKOFF, 0).is_err());
+    assert!(RevivePolicy::new(Duration::ZERO, 1).is_err());
+    assert!(RevivePolicy::new(BACKOFF, 0).is_err());
 }
 
 fn revive_input() -> ReviveInput {
     ReviveInput {
         owner: row(1, Failed, 3),
         followers: vec![row(2, Failed, 0)],
-        ledger_present: false,
         outbox_never_sent: true,
         source_observed_at: at(100),
         active_lock: false,
@@ -156,7 +151,7 @@ fn revive_input() -> ReviveInput {
 }
 
 fn revive_policy() -> RevivePolicy {
-    RevivePolicy::new(true, Duration::from_secs(60), 2).expect("valid revive policy")
+    RevivePolicy::new(Duration::from_secs(60), 2).expect("valid revive policy")
 }
 
 #[test]
@@ -176,12 +171,7 @@ type Change = fn(&mut ReviveInput);
 
 #[test]
 fn revive_refuses_evidence_locks_stale_sources_and_oversized_groups() {
-    let cases: [(Change, u64, DecisionError); 8] = [
-        (
-            |input| input.ledger_present = true,
-            100,
-            DecisionError::LedgerPresent,
-        ),
+    let cases: [(Change, u64, DecisionError); 7] = [
         (
             |input| input.outbox_never_sent = false,
             100,
@@ -218,9 +208,4 @@ fn revive_refuses_evidence_locks_stale_sources_and_oversized_groups() {
             Err(expected)
         );
     }
-    let disabled = RevivePolicy::new(false, Duration::ZERO, 2).expect("valid");
-    assert_eq!(
-        evaluate_revive(disabled, &revive_input(), at(100)),
-        Err(DecisionError::ReviveDisabled)
-    );
 }

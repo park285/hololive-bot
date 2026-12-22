@@ -307,11 +307,7 @@ impl Shared {
             self.extract_once(poster, deadline),
         );
         let runs = [runs.0, runs.1, runs.2];
-        let errors = || {
-            runs.iter()
-                .filter_map(|run| run.as_ref().err())
-                .map(retry::Failure::error)
-        };
+        let errors = || runs.iter().filter_map(|run| run.as_ref().err());
         let unsupported = errors().any(StageError::unsupported_zone);
         let service = service_failure(errors());
         let rejected = any_rejected(errors());
@@ -322,7 +318,7 @@ impl Shared {
             let causes = failed
                 .into_iter()
                 .filter_map(Result::err)
-                .map(|e| Failure::wrap("extract poster rows run", e.into_error()));
+                .map(|e| Failure::wrap("extract poster rows run", e));
             let detail = format!(
                 "extract checked poster rows: {} of {EXTRACT_RUNS} runs succeeded",
                 succeeded.len()
@@ -354,7 +350,7 @@ impl Shared {
         &self,
         poster: &Poster<'_>,
         deadline: Instant,
-    ) -> Result<Vec<ExtractedRow>, retry::Failure<StageError>> {
+    ) -> Result<Vec<ExtractedRow>, StageError> {
         let poster_id = poster.id;
         let hooks = Hooks {
             should_retry: |e: &StageError| !e.unsupported_zone() && e.retryable(),
@@ -362,10 +358,10 @@ impl Shared {
                 retry_warning(poster_id, STAGE_EXTRACT, attempt, e);
             },
         };
-        retry::retry(&self.retry, Some(deadline), hooks, || async {
+        retry::retry(&self.retry, deadline, hooks, || async {
             let (rows, spent) = self
                 .models
-                .extract_rows(poster.image, poster.prompt, Some(deadline))
+                .extract_rows(poster.image, poster.prompt, deadline)
                 .await;
             log_usage(poster_id, STAGE_EXTRACT, &spent);
             let rows = rows?;
@@ -380,7 +376,7 @@ impl Shared {
         (poster_id, stage, prompt): (i64, &'static str, &str),
         deadline: Instant,
         accept: impl Fn(Vec<TranslatedRow>) -> Result<T, StageError> + Sync,
-    ) -> Result<T, retry::Failure<StageError>> {
+    ) -> Result<T, StageError> {
         let hooks = Hooks {
             should_retry: |e: &StageError| {
                 (!e.unreachable() || matches!(stage, STAGE_TRANSLATE | STAGE_COLLECTED_TRANSLATE))
@@ -390,8 +386,8 @@ impl Shared {
                 retry_warning(poster_id, stage, attempt, e);
             },
         };
-        retry::retry(&self.retry, Some(deadline), hooks, || async {
-            let (translated, spent) = self.models.translate_rows(prompt, Some(deadline)).await;
+        retry::retry(&self.retry, deadline, hooks, || async {
+            let (translated, spent) = self.models.translate_rows(prompt, deadline).await;
             log_usage(poster_id, stage, &spent);
             accept(translated?)
         })
@@ -430,8 +426,7 @@ impl Shared {
         };
         self.translate_attempts((item.id, STAGE_TRANSLATE, &prompt), deadline, accept)
             .await
-            .map_err(|e| {
-                let error = e.into_error();
+            .map_err(|error| {
                 let unavailable = error.service_failure() && !error.rejected();
                 let failure = Failure::wrap("translate checked poster rows", error);
                 if unavailable {

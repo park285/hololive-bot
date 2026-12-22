@@ -3,11 +3,10 @@ use std::time::Duration;
 
 use hololive_db::postgres::{Json, Querier, Row, Statement, ToSql};
 
-use super::fence::{self, Action, Checks, Observation, Step};
+use super::fence::{self, Action, Step};
 use super::transition::RouteRow;
 use super::{
-    Claim, Error, Invalid, MAX_GENERATION, Reissue, Status, Worker, column, millis, sha256_hex,
-    unique_ids,
+    Claim, Error, Invalid, MAX_GENERATION, Reissue, Worker, column, millis, sha256_hex, unique_ids,
 };
 
 const LOCK: Statement = Statement::asset(include_str!("queries/send_request_lock.sql"));
@@ -16,9 +15,6 @@ const PIN: Statement = Statement::asset(include_str!("queries/send_request_pin.s
 const BEGIN: Statement = Statement::asset(include_str!("queries/send_request_begin.sql"));
 const REISSUE: Statement = Statement::asset(include_str!("queries/send_request_reissue.sql"));
 const MARK_SENT: Statement = Statement::asset(include_str!("queries/mark_sent.sql"));
-
-const REISSUE_SUFFIX: &str = ":r";
-const REQUEST_ID_BYTES: std::ops::RangeInclusive<usize> = 8..=160;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -115,47 +111,10 @@ impl Locked {
     }
 }
 
-fn valid_request_id(id: &str) -> bool {
-    REQUEST_ID_BYTES.contains(&id.len())
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
-
 pub fn reissued_client_request_id(base: &str, generation: i32) -> Option<String> {
-    let base = base.trim();
-    let reissued = base.rsplit_once(REISSUE_SUFFIX).is_some_and(|(_, digits)| {
-        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
-    });
-    if base.is_empty() || !(1..=MAX_GENERATION).contains(&generation) || reissued {
-        return None;
-    }
-    let candidate = format!("{base}{REISSUE_SUFFIX}{generation}");
-    valid_request_id(&candidate).then_some(candidate)
-}
-
-fn pin_miss(claims: &[Claim]) -> Error {
-    let observed: Vec<Observation> = claims
-        .iter()
-        .map(|claim| Observation {
-            id: claim.id,
-            status: Status::Leased,
-            checks: Checks {
-                status: true,
-                owner: true,
-                version: true,
-                lease: true,
-                membership: true,
-                members_live: true,
-                request: false,
-            },
-            applied: false,
-        })
-        .collect();
-    let ids: Vec<i64> = claims.iter().map(|claim| claim.id).collect();
-    fence::check(Action::PinSendRequest, &ids, &observed).map_or_else(Error::Fence, |()| {
-        Error::Inconsistent("pin send request: no pinned row".to_owned())
-    })
+    u32::try_from(generation)
+        .ok()
+        .and_then(|generation| iris_client::reissued_client_request_id(base, generation).ok())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,7 +143,7 @@ fn pinned_request(locked: Locked, draft: &Draft, mut delivery_ids: Vec<i64>) -> 
     }
 }
 
-async fn pin(querier: &impl Querier, unit: &Unit, request: &SendRequest) -> Result<bool, Error> {
+async fn pin(querier: &impl Querier, unit: &Unit, request: &SendRequest) -> Result<(), Error> {
     let pinned = querier
         .query(
             &PIN,
@@ -198,7 +157,13 @@ async fn pin(querier: &impl Querier, unit: &Unit, request: &SendRequest) -> Resu
             ],
         )
         .await?;
-    Ok(pinned.len() == 1)
+    if pinned.len() == 1 {
+        Ok(())
+    } else {
+        Err(Error::Inconsistent(
+            "pin send request: no pinned row".to_owned(),
+        ))
+    }
 }
 
 impl Worker {
@@ -253,9 +218,7 @@ impl Worker {
             return Ok(pinned);
         };
         let request = pinned_request(locked, draft, ids);
-        if !pin(&tx, unit, &request).await? {
-            return Err(pin_miss(claims));
-        }
+        pin(&tx, unit, &request).await?;
         tx.commit().await?;
         Ok(Some(request))
     }

@@ -135,9 +135,13 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
         ctx: &DispatchContext<'_, R>,
     ) -> Result<(), HandlerError> {
         tracing::debug!("Alarm list requested");
-        let Ok(subscriptions) = self.alarms.room_view(&ctx.cmd.room).await else {
-            ctx.send_error(ErrorKey::AlarmListFailed).await?;
-            return Ok(());
+        let subscriptions = match self.alarms.room_view(&ctx.cmd.room).await {
+            Ok(subscriptions) => subscriptions,
+            Err(error) => {
+                tracing::error!(error = %error, "Failed to list alarms");
+                ctx.send_error(ErrorKey::AlarmListFailed).await?;
+                return Ok(());
+            }
         };
         let entries: Vec<AlarmListEntry> = subscriptions
             .into_iter()

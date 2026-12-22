@@ -7,10 +7,10 @@ use super::{
     HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, draw_off_inline, draw_photo_clipped,
     draw_slot_list, empty_dash, fit_name, necktie_charm, std_row_style,
 };
-use crate::layout::{K_MAX, RowStyle};
+use crate::layout::{RowStyle, Spec};
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::pose;
-use crate::smartrows::{Spec, fit_rows};
+use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const OBS: Rgba = hex(0x14141C);
@@ -111,7 +111,7 @@ fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
         min_row: 76.0,
         pad: 12.0,
     };
-    let fit = fit_rows(c.f, &v.days, &spec, K_MAX);
+    let fit = fit_rows(c.f, &v.days, &spec);
     let ctx = RowCtx {
         k: fit.k,
         time_x,

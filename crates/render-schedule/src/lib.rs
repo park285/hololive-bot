@@ -31,8 +31,6 @@ mod theme;
 mod tsuzuri;
 mod tsuzuri_rich;
 
-use std::str::FromStr;
-
 use hololive_render::Photo;
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::encode_png;
@@ -68,24 +66,6 @@ impl Status {
             Self::Tentative => "tentative",
             Self::Cancelled => "cancelled",
             Self::Off => "off",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown schedule card status")]
-pub struct ParseStatusError;
-
-impl FromStr for Status {
-    type Err = ParseStatusError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "planned" => Ok(Self::Planned),
-            "tentative" => Ok(Self::Tentative),
-            "cancelled" => Ok(Self::Cancelled),
-            "off" => Ok(Self::Off),
-            _ => Err(ParseStatusError),
         }
     }
 }

@@ -30,27 +30,6 @@ pub const X_TIMELINE: Policy = Policy {
     jitter: Duration::from_secs(2),
 };
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Failure<E> {
-    Aborted(E),
-    Exhausted(E),
-    Expired(E),
-}
-
-impl<E> Failure<E> {
-    pub(super) const fn error(&self) -> &E {
-        match self {
-            Self::Aborted(error) | Self::Exhausted(error) | Self::Expired(error) => error,
-        }
-    }
-
-    pub(super) fn into_error(self) -> E {
-        match self {
-            Self::Aborted(error) | Self::Exhausted(error) | Self::Expired(error) => error,
-        }
-    }
-}
-
 impl Policy {
     fn delay(&self, attempt: u32) -> Duration {
         let mut delay = self.base;
@@ -73,10 +52,10 @@ pub struct Hooks<S, R> {
 
 pub async fn retry<T, E, F, Fut, S, R>(
     policy: &Policy,
-    deadline: Option<Instant>,
+    deadline: Instant,
     mut hooks: Hooks<S, R>,
     mut attempt: F,
-) -> Result<T, Failure<E>>
+) -> Result<T, E>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, E>> + Send,
@@ -90,16 +69,16 @@ where
             Err(error) => error,
         };
         if !(hooks.should_retry)(&error) {
-            return Err(Failure::Aborted(error));
+            return Err(error);
         }
         if number + 1 >= policy.max_attempts.max(1) {
-            return Err(Failure::Exhausted(error));
+            return Err(error);
         }
         let wake = Instant::now() + policy.delay(number);
         (hooks.on_retry)(number + 1, &error);
-        if let Some(deadline) = deadline.filter(|&deadline| deadline <= wake) {
+        if deadline <= wake {
             tokio::time::sleep_until(deadline).await;
-            return Err(Failure::Expired(error));
+            return Err(error);
         }
         tokio::time::sleep_until(wake).await;
         number += 1;

@@ -351,15 +351,14 @@ fn numeral(c: &mut Canvas<'_>, px: &Prism<'_, '_>, hb: Rect, scale: f64) -> Ink 
     }
 }
 
-fn header_labels(spec: &Spec<'_>) -> (String, String) {
-    let (n, m) = (spec.entries.len(), spec.month_number());
-    if spec.is_bday {
-        (format!("생일 {n}명"), format!("{m}월 생일 달력"))
+fn count_label(spec: &Spec<'_>) -> String {
+    let n = spec.entries.len();
+    if n == 0 {
+        "기념일 없음".to_owned()
+    } else if spec.is_bday {
+        format!("생일 {n}명")
     } else {
-        (
-            format!("데뷔 기념일 {n}명"),
-            format!("{m}월 데뷔 기념일 달력"),
-        )
+        format!("데뷔 기념일 {n}명")
     }
 }
 
@@ -370,7 +369,7 @@ fn lockup(c: &mut Canvas<'_>, px: &Prism<'_, '_>, tx: f64, ink: &Ink) {
     let pill_h = 25.0 * s;
     let pill_cy = ink.top + pill_h / 2.0 + 1.0;
     c.text_mid(left(kicker_t, &kicker, tx, pill_cy), th.sub_ink);
-    let (count, title) = header_labels(spec);
+    let (count, title) = (count_label(spec), spec.title());
     let kw = c.f.width(kicker_t, &kicker);
     let pill_t = txt(13.2 * s, Face::XBold);
     let pill_w = c.f.width(pill_t, &count) + 26.0;

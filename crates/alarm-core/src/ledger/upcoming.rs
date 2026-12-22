@@ -329,8 +329,4 @@ impl Store {
         }
         apply(&self.lease().await?, outcome, keys, now).await
     }
-
-    pub async fn cleanup_candidates(&self, days: i32, max: i64) -> Result<u64, Error> {
-        cleanup(&self.lease().await?, days, max).await
-    }
 }

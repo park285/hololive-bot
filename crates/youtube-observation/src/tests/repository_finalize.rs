@@ -1,10 +1,12 @@
 use std::future::ready;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
 use hololive_db::postgres::{Querier, Statement, Tx};
 use hololive_model::contracts::sourceobservation::{Envelope, ObservationKind};
 use hololive_shared::rfc3339::Timestamp;
+use hololive_youtube_canonical::model::system_time;
 use time::OffsetDateTime;
 
 use super::super::application::{Application, Decision, EntityKind};
@@ -13,7 +15,7 @@ use super::super::{
     Claim, Error, Observation, Reconcile, Reconciled, Repository, SupportedContracts,
 };
 use super::live_evidence::wait_blocked_by;
-use super::support::{Fixture, claim_options, community_envelope, community_lease, deadline};
+use super::support::{Fixture, at, claim_options, community_envelope, community_lease, deadline};
 
 const KINDS: [ObservationKind; 1] = [ObservationKind::CommunityPage];
 
@@ -102,7 +104,7 @@ async fn unsupported_contract_dead_letters_with_a_bounded_audit() {
     let repository =
         Repository::with_contracts(fixture.runtime.clone(), SupportedContracts::default());
     let forbidden = Forbidden(AtomicBool::new(false));
-    let finalized = repository
+    repository
         .finalize(&claim, &forbidden, deadline())
         .await
         .expect("finalize unsupported");
@@ -113,61 +115,75 @@ async fn unsupported_contract_dead_letters_with_a_bounded_audit() {
             &[&claim.observation_id, &i32::try_from(MAX_ERROR_TEXT_BYTES).expect("bound")],
         )
         .await;
-    let outcome = (
-        finalized.unsupported,
-        forbidden.0.load(Ordering::SeqCst),
-        audit,
-    );
     assert_eq!(
-        outcome,
-        (true, false, "DEAD_LETTER|unsupported_contract|t".to_owned())
+        (forbidden.0.load(Ordering::SeqCst), audit),
+        (false, "DEAD_LETTER|unsupported_contract|t".to_owned())
     );
 }
 
-struct Fallback<'a>(&'a Envelope);
+struct Captured(OnceLock<Observation>);
 
-impl Reconcile for Fallback<'_> {
+impl Reconcile for Captured {
     fn reconcile(
         &self,
         _tx: &Tx<'_>,
-        claimed: &Observation,
+        observation: &Observation,
     ) -> impl Future<Output = Result<Reconciled, Error>> + Send {
-        let clock =
-            claimed.source_event_fallback && claimed.effective_at == claimed.scheduled_for();
-        let hashes = claimed.envelope.scope_sha256 == self.0.scope_sha256
-            && claimed.envelope.evidence_sha256 == self.0.evidence_sha256;
-        ready(if clock && hashes {
-            Ok(Reconciled::default())
-        } else {
-            Err(Error::Inconsistent(
-                "claimed clock or public hashes changed",
-            ))
-        })
+        ready(
+            self.0
+                .set(observation.clone())
+                .map(|()| Reconciled::default())
+                .map_err(|_| Error::Inconsistent("observation reconciled twice")),
+        )
     }
+}
+
+async fn reconciled_with_source_event(source_event_at: Timestamp) -> Observation {
+    let fixture = Fixture::new().await;
+    let proof = community_lease(&fixture).await;
+    let mut envelope = community_envelope(&proof, &["post-1"]);
+    envelope.source_event_at = Some(source_event_at);
+    let prepared = envelope.prepare().expect("prepare source event");
+    let claim = publish_and_claim(&fixture, &prepared).await;
+    let captured = Captured(OnceLock::new());
+    fixture
+        .repository()
+        .finalize(&claim, &captured, deadline())
+        .await
+        .expect("finalize source event");
+    let observation = captured.0.into_inner().expect("reconciler must run");
+    let stored = &observation.envelope;
+    assert_eq!(
+        (
+            stored.source_event_at,
+            &stored.scope_sha256,
+            &stored.evidence_sha256
+        ),
+        (
+            prepared.source_event_at,
+            &prepared.scope_sha256,
+            &prepared.evidence_sha256
+        )
+    );
+    observation
 }
 
 #[tokio::test]
 async fn future_source_event_falls_back_to_the_scheduled_slot() {
-    let fixture = Fixture::new().await;
-    let proof = community_lease(&fixture).await;
-    let mut envelope = community_envelope(&proof, &["post-1"]);
     let future = OffsetDateTime::now_utc()
         .replace_nanosecond(0)
         .expect("truncate")
         + Duration::from_hours(1);
-    envelope.source_event_at = Some(Timestamp::new(future).expect("future"));
-    let prepared = envelope.prepare().expect("prepare future source event");
-    let claim = publish_and_claim(&fixture, &prepared).await;
-    let finalized = fixture
-        .repository()
-        .finalize(&claim, &Fallback(&prepared), deadline())
-        .await
-        .expect("finalize future source event");
-    let scheduled = hololive_youtube_canonical::model::system_time(prepared.scheduled_for);
-    assert_eq!(
-        (finalized.source_event_fallback, finalized.effective_at),
-        (true, scheduled)
-    );
+    let observation = reconciled_with_source_event(Timestamp::new(future).expect("future")).await;
+    assert_eq!(observation.effective_at, observation.scheduled_for());
+}
+
+#[tokio::test]
+async fn allowed_source_event_sets_the_effective_time() {
+    let source_event_at = at("2026-08-14T00:59:30Z");
+    let observation = reconciled_with_source_event(source_event_at).await;
+    assert_ne!(observation.scheduled_for(), system_time(source_event_at));
+    assert_eq!(observation.effective_at, system_time(source_event_at));
 }
 
 async fn hold_lease(fixture: &Fixture, claim: &Claim) {
@@ -335,8 +351,9 @@ async fn finalize_unknown_shape(supported: bool) -> (bool, String) {
     } else {
         Repository::with_contracts(fixture.runtime.clone(), SupportedContracts::default())
     };
-    let finalized = repository
-        .finalize(&claim, &Forbidden(AtomicBool::new(false)), deadline())
+    let forbidden = Forbidden(AtomicBool::new(false));
+    repository
+        .finalize(&claim, &forbidden, deadline())
         .await
         .expect("finalize unknown shape");
     let code: String = fixture
@@ -345,14 +362,14 @@ async fn finalize_unknown_shape(supported: bool) -> (bool, String) {
             &[&claim.observation_id],
         )
         .await;
-    (finalized.unsupported, code)
+    (forbidden.0.load(Ordering::SeqCst), code)
 }
 
 #[tokio::test]
 async fn unknown_shape_prefers_unsupported_contract_over_invalid_payload() {
     assert_eq!(
         finalize_unknown_shape(false).await,
-        (true, "unsupported_contract".to_owned())
+        (false, "unsupported_contract".to_owned())
     );
     assert_eq!(
         finalize_unknown_shape(true).await,

@@ -12,7 +12,7 @@ use super::support::{
     kyoko_member, photos, png_page, schedule_member, unique_poster,
 };
 use crate::render::ScheduleRequest;
-use crate::render::metrics::{CacheName, Lookup, Path, Tier};
+use crate::render::metrics::{CacheName, Eviction, Lookup, Path, Tier};
 use crate::render::schedule::ScheduleKey;
 
 pub(super) async fn stored(
@@ -247,11 +247,12 @@ async fn prewarm_checks_cards_beyond_the_memory_budget_without_reloading_them() 
     for (member, schedule) in &cards {
         assert_eq!(renderer.prewarm(member, schedule).await.expect("cold"), 1);
     }
-    let evictions = renderer.cache_stats().evictions_count;
+    let evictions = || rig.metrics.evictions(CacheName::Schedule, Eviction::Count);
+    assert_eq!(evictions(), 1);
     for (member, schedule) in &cards {
         assert_eq!(renderer.prewarm(member, schedule).await.expect("warm"), 0);
     }
-    assert_eq!(renderer.cache_stats().evictions_count, evictions);
+    assert_eq!(evictions(), 1);
     assert_eq!(fake.calls(), 2);
 }
 

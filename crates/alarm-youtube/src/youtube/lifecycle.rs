@@ -64,7 +64,7 @@ pub enum PolicyError {
     Backoff,
     #[error("revive policy batch limit must be positive")]
     BatchLimit,
-    #[error("enabled revive policy freshness window must be positive")]
+    #[error("revive policy freshness window must be positive")]
     Freshness,
 }
 
@@ -99,32 +99,22 @@ impl RetryPolicy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RevivePolicy {
-    enabled: bool,
     freshness: Duration,
     batch_limit: usize,
 }
 
 impl RevivePolicy {
-    pub const fn new(
-        enabled: bool,
-        freshness: Duration,
-        batch_limit: usize,
-    ) -> Result<Self, PolicyError> {
+    pub const fn new(freshness: Duration, batch_limit: usize) -> Result<Self, PolicyError> {
         if batch_limit == 0 {
             return Err(PolicyError::BatchLimit);
         }
-        if enabled && freshness.is_zero() {
+        if freshness.is_zero() {
             return Err(PolicyError::Freshness);
         }
         Ok(Self {
-            enabled,
             freshness,
             batch_limit,
         })
-    }
-
-    pub const fn enabled(self) -> bool {
-        self.enabled
     }
 
     pub const fn freshness(self) -> Duration {
@@ -137,10 +127,7 @@ pub struct RowSnapshot {
     pub id: i64,
     pub status: DeliveryStatus,
     pub attempt_count: i32,
-    pub next_attempt_at: SystemTime,
-    pub locked_at: Option<SystemTime>,
     pub row_version: i64,
-    pub created_at: SystemTime,
 }
 
 impl RowSnapshot {
@@ -198,12 +185,8 @@ pub enum DecisionError {
     Immutable(Role, DeliveryStatus),
     #[error("duplicate delivery id {0}")]
     DuplicateDelivery(i64),
-    #[error("revive is disabled")]
-    ReviveDisabled,
     #[error("deterministic owner is not failed")]
     OwnerNotFailed,
-    #[error("logical ledger evidence exists")]
-    LedgerPresent,
     #[error("outbox has sent evidence")]
     OutboxSent,
     #[error("logical group has an active lock")]
@@ -276,7 +259,6 @@ fn validate_failure_group(
 pub struct ReviveInput {
     pub owner: RowSnapshot,
     pub followers: Vec<RowSnapshot>,
-    pub ledger_present: bool,
     pub outbox_never_sent: bool,
     pub source_observed_at: SystemTime,
     pub active_lock: bool,
@@ -321,16 +303,12 @@ fn validate_revive(
     input: &ReviveInput,
     checked_at: SystemTime,
 ) -> Result<(), DecisionError> {
-    if !policy.enabled {
-        return Err(DecisionError::ReviveDisabled);
-    }
     input.owner.validate(Role::Owner)?;
     let refusal = [
         (
             input.owner.status != DeliveryStatus::Failed,
             DecisionError::OwnerNotFailed,
         ),
-        (input.ledger_present, DecisionError::LedgerPresent),
         (!input.outbox_never_sent, DecisionError::OutboxSent),
         (input.active_lock, DecisionError::ActiveLock),
     ]

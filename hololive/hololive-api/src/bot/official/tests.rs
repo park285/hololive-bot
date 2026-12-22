@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use hololive_bot_commands::command::Command;
-use hololive_bot_commands::handlers::{ImageOptions, ListEntry, ListReply, ReplySink};
+use hololive_bot_commands::handlers::{ImageOptions, ListEntry, ListReply, ReplySink, TextFile};
 use hololive_bot_commands::messaging::Adapter;
 use hololive_bot_durability::durability::fixture;
 use hololive_bot_durability::durability::{
@@ -306,7 +306,13 @@ async fn reply_buffer_without_image_hosting_rejects_images() {
     assert!(!buffer.supports_images());
     buffer.send_message(ROOM, "**안녕**").await.expect("text");
     buffer
-        .send_text_file(ROOM, "schedule.txt", "일정")
+        .send_text_file(
+            ROOM,
+            TextFile {
+                name: "schedule.txt",
+                text: "일정",
+            },
+        )
         .await
         .expect("text file");
     assert!(

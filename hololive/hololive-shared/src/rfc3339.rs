@@ -15,20 +15,10 @@ const YEARS: std::ops::RangeInclusive<i32> = 0..=9999;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timestamp(OffsetDateTime);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Zone {
-    Colon,
-    Compact,
-}
-
 impl Timestamp {
     pub fn new(at: OffsetDateTime) -> Option<Self> {
         let utc = at.checked_to_offset(UtcOffset::UTC)?;
         (YEARS.contains(&at.year()) && YEARS.contains(&utc.year())).then_some(Self(at))
-    }
-
-    pub fn parse_compact_zone(text: &str) -> Option<Self> {
-        parse(text, Zone::Compact)
     }
 
     pub const fn get(self) -> OffsetDateTime {
@@ -68,7 +58,7 @@ impl FromStr for Timestamp {
     type Err = ParseTimestampError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        parse(text, Zone::Colon).ok_or(ParseTimestampError)
+        parse(text).ok_or(ParseTimestampError)
     }
 }
 
@@ -119,11 +109,11 @@ pub fn format(at: OffsetDateTime) -> String {
     text
 }
 
-fn parse(text: &str, zone: Zone) -> Option<Timestamp> {
+fn parse(text: &str) -> Option<Timestamp> {
     let bytes = text.as_bytes();
     let civil = civil(bytes.get(..19)?)?;
     let (nanosecond, rest) = fraction(&bytes[19..]);
-    let offset = offset(rest, zone)?;
+    let offset = offset(rest)?;
     Timestamp::new(
         civil
             .replace_nanosecond(nanosecond)
@@ -168,14 +158,10 @@ fn fraction(rest: &[u8]) -> (u32, &[u8]) {
     (nanos, &rest[end..])
 }
 
-fn offset(rest: &[u8], zone: Zone) -> Option<UtcOffset> {
-    if zone == Zone::Colon && rest == b"Z" {
-        return Some(UtcOffset::UTC);
-    }
-    let (sign, hours, minutes) = match (zone, rest) {
-        (Zone::Colon, [sign, h1, h2, b':', m1, m2]) | (Zone::Compact, [sign, h1, h2, m1, m2]) => {
-            (*sign, [*h1, *h2], [*m1, *m2])
-        }
+fn offset(rest: &[u8]) -> Option<UtcOffset> {
+    let (sign, hours, minutes) = match rest {
+        b"Z" => return Some(UtcOffset::UTC),
+        [sign, h1, h2, b':', m1, m2] => (*sign, [*h1, *h2], [*m1, *m2]),
         _ => return None,
     };
     let hours = i8::try_from(number(&hours)?)

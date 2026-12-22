@@ -67,7 +67,7 @@ pub(super) fn load(raw: Option<&str>) -> Result<Stored, CollectError> {
         return Ok(Stored::default());
     };
     let cursor: Cursor = strictjson::decode(raw.as_bytes())
-        .map_err(|error| drift(&format!("decode publication cursor: {error}")))?;
+        .map_err(|error| drift(format!("decode publication cursor: {error}")))?;
     let next_position = usize::try_from(cursor.next_position).ok();
     let shaped = raw.len() <= MAX_CURSOR_BYTES
         && cursor.version == CURSOR_VERSION
@@ -101,7 +101,7 @@ fn stored_entries(
         if let Some(publication) = &entry.publication {
             publication
                 .validate(now)
-                .map_err(|error| drift(&format!("validate cached publication: {error}")))?;
+                .map_err(|error| drift(format!("validate cached publication: {error}")))?;
         }
         if entries.contains_key(&entry.video_id) {
             return Err(drift("publication cursor repeats a video"));

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV6};
 use std::time::Duration;
 
-use super::{Error, Policy, Prefix, Resolver, is_blocked};
+use super::{Error, Policy, Prefix, Resolver, is_blocked, literal, normalize_host};
 
 const BLOCKED_CASES: [(&str, bool); 28] = [
     ("0.0.0.0", true),
@@ -94,11 +94,10 @@ async fn targets_are_checked_for_scheme_host_port_and_userinfo() {
         lookup_timeout: Some(Duration::from_secs(1)),
         ..Policy::default()
     };
-    let url = policy
-        .check_str("https://example.com/path")
-        .expect("allowed");
     assert_eq!(
-        policy.validate(&url).await.expect("validated"),
+        validated(&policy, "https://example.com/path")
+            .await
+            .expect("validated"),
         [ip("93.184.216.34")]
     );
     let rejected = [
@@ -125,9 +124,14 @@ async fn targets_are_checked_for_scheme_host_port_and_userinfo() {
 }
 
 async fn validated(policy: &Policy, raw: &str) -> Result<Vec<IpAddr>, Error> {
-    policy
-        .validate(&reqwest::Url::parse(raw).expect("url"))
-        .await
+    let url = reqwest::Url::parse(raw).expect("url");
+    policy.check(&url)?;
+    let host = url.host_str().expect("host");
+    if let Some(ip) = literal(host) {
+        return Ok(vec![ip]);
+    }
+    let resolved = policy.resolve(&normalize_host(host)).await?;
+    Ok(resolved.iter().map(SocketAddr::ip).collect())
 }
 
 #[tokio::test]

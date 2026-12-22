@@ -89,6 +89,18 @@ fn expected_keys(room: &str, video: &str) -> Vec<String> {
     ]
 }
 
+async fn expect_released(kv: &TestKv, claimed: &[String]) {
+    for _ in 0..100 {
+        if claimed.iter().all(|key| kv.value(key).is_none()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    for key in claimed {
+        assert_eq!(kv.value(key), None, "{key}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn claims_held_by_a_cancelled_send_are_released() {
     let harness = Harness::new().await;
@@ -115,16 +127,7 @@ async fn claims_held_by_a_cancelled_send_are_released() {
     .await;
     assert!(sent.is_err(), "publish must still be blocked: {sent:?}");
     tx.rollback().await.expect("rollback");
-    let claimed = expected_keys("room-a", "v1");
-    for _ in 0..100 {
-        if claimed.iter().all(|key| harness.kv.value(key).is_none()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    for key in &claimed {
-        assert_eq!(harness.kv.value(key), None, "{key}");
-    }
+    expect_released(&harness.kv, &expected_keys("room-a", "v1")).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -263,6 +266,38 @@ async fn a_send_cancelled_between_its_claims_releases_the_first_pair() {
     for key in &expected_keys("room-a", "v1") {
         assert_eq!(harness.kv.value(key), None, "{key}");
     }
+}
+
+async fn cancel_send_awaiting_a_claim_reply(earlier_claims: usize) {
+    let harness = Harness::new().await;
+    let notifier = harness.notifier(at(NOW));
+    let reply = harness.kv.delay_claim_reply(earlier_claims);
+    let item = notification("room-a", upcoming("v1", at(START)), 5);
+
+    let sent = tokio::time::timeout(
+        Duration::from_millis(500),
+        notifier.send(vec![item], &Policy::default()),
+    )
+    .await;
+    assert!(sent.is_err(), "claim reply must still be pending: {sent:?}");
+    let claimed = expected_keys("room-a", "v1");
+    assert_eq!(
+        harness.kv.value(&claimed[earlier_claims]).as_deref(),
+        Some("1")
+    );
+
+    reply.notify_one();
+    expect_released(&harness.kv, &claimed).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_cancelled_while_the_first_claim_reply_is_in_flight_releases_it() {
+    cancel_send_awaiting_a_claim_reply(0).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_cancelled_while_a_claim_reply_is_in_flight_releases_both_keys() {
+    cancel_send_awaiting_a_claim_reply(1).await;
 }
 
 #[test]

@@ -84,7 +84,7 @@ async fn dispatch_iris<B, I>(
     state: &Arc<DurableState<B, I>>,
     shutdown: &CancellationToken,
     target: &OutboxTarget<'_>,
-) -> DispatchResult
+) -> Result<String, DispatchFailure>
 where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
@@ -100,11 +100,10 @@ where
     );
     tokio::select! {
         biased;
-        () = shutdown.cancelled() => DispatchResult::Canceled,
+        () = shutdown.cancelled() => Err(DispatchFailure::Canceled),
         res = dispatch => match res {
-            Err(_) => DispatchResult::TimedOut,
-            Ok(Ok(request_id)) => DispatchResult::Accepted(request_id),
-            Ok(Err(error)) => DispatchResult::Failed(error),
+            Err(_) => Err(DispatchFailure::TimedOut),
+            Ok(dispatched) => dispatched.map_err(DispatchFailure::Transport),
         },
     }
 }
@@ -189,9 +188,8 @@ const fn max_attempts<B, I>(state: &DurableState<B, I>, target: &OutboxTarget<'_
         .saturating_add(target.claim.operator_replay_grants)
 }
 
-enum DispatchResult {
-    Accepted(String),
-    Failed(TransportError),
+enum DispatchFailure {
+    Transport(TransportError),
     TimedOut,
     Canceled,
 }
@@ -200,14 +198,19 @@ async fn settle_claim<B: Send + Sync, I: Send + Sync>(
     state: &Arc<DurableState<B, I>>,
     shutdown: &CancellationToken,
     target: &OutboxTarget<'_>,
-    result: DispatchResult,
+    result: Result<String, DispatchFailure>,
 ) -> AttemptOutcome {
-    if let DispatchResult::Accepted(request_id) = result {
-        return settle_accepted(state, shutdown, target, &request_id).await;
+    match result {
+        Ok(request_id) => settle_accepted(state, shutdown, target, &request_id).await,
+        Err(failure) => {
+            let settlement = classify_dispatch_failure(
+                target.claim.attempts,
+                max_attempts(state, target),
+                &failure,
+            );
+            write_settlement(state, shutdown, target, settlement).await
+        }
     }
-    let settlement =
-        classify_dispatch_failure(target.claim.attempts, max_attempts(state, target), &result);
-    write_settlement(state, shutdown, target, settlement).await
 }
 
 async fn write_settlement<B: Send + Sync, I: Send + Sync>(
@@ -285,25 +288,22 @@ async fn settle_accepted<B: Send + Sync, I: Send + Sync>(
 fn classify_dispatch_failure(
     attempts: u32,
     max_attempts: u32,
-    result: &DispatchResult,
+    failure: &DispatchFailure,
 ) -> Settlement {
-    match result {
-        DispatchResult::Canceled => (
+    match failure {
+        DispatchFailure::Canceled => (
             retry_or_review(attempts, max_attempts),
             "dispatch_context_canceled".to_owned(),
             AttemptOutcome::Canceled,
         ),
-        DispatchResult::TimedOut => (
+        DispatchFailure::TimedOut => (
             retry_or_review(attempts, max_attempts),
             "dispatch_context_deadline_exceeded".to_owned(),
             AttemptOutcome::Timeout,
         ),
-        DispatchResult::Failed(error) => classify_transport_error(attempts, max_attempts, error),
-        DispatchResult::Accepted(_) => (
-            SubmitStatus::Dead,
-            "unexpected".to_owned(),
-            AttemptOutcome::Failed,
-        ),
+        DispatchFailure::Transport(error) => {
+            classify_transport_error(attempts, max_attempts, error)
+        }
     }
 }
 
@@ -312,13 +312,6 @@ fn classify_transport_error(
     max_attempts: u32,
     error: &TransportError,
 ) -> Settlement {
-    if error.is_outcome_unknown() {
-        return (
-            retry_or_review(attempts, max_attempts),
-            iris_or_reason(error, "dispatch_failed"),
-            AttemptOutcome::OutcomeUnknown,
-        );
-    }
     match error {
         TransportError::InvalidPayload(_) | TransportError::InvalidInput(_) => (
             SubmitStatus::ManualReview,

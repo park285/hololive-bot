@@ -370,11 +370,10 @@ pub fn retry_schedule(
 ) -> Result<RetrySchedule, CollectError> {
     let minimum = now + bounds.minimum();
     let maximum = now + bounds.maximum();
-    let hint = cause.retry();
-    let requested = match hint.kind() {
-        RetryHintKind::At => hint.instant().map(Timestamp::get),
-        RetryHintKind::After => hint.delay().map(|delay| now + delay),
+    let requested = match cause.retry().kind() {
         RetryHintKind::Default => None,
+        RetryHintKind::After(delay) => Some(now + delay),
+        RetryHintKind::At(at) => Some(at.get()),
     };
     let cooldown =
         cause.code() == CollectionErrorCode::Cooldown && cause.class() == FailureClass::Cooldown;

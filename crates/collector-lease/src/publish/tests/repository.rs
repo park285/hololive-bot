@@ -6,8 +6,8 @@ use hololive_collector_core::collection::{
 use hololive_collector_core::collection::{EnvelopeSpec, JobKind, envelope};
 use hololive_db::postgres::{Pool, Querier, Statement, ToSql};
 use hololive_model::contracts::sourceobservation::{
-    ChannelPhotoCoverageV1, ChannelPhotoV1, CollectionErrorCode, Completeness, Continuity,
-    Envelope, FailureClass, FailureDiagnostic, LeaseProof, ObservationKind as Kind, Provider,
+    ChannelPhotoCoverageV1, ChannelPhotoV1, Completeness, Continuity, DurableTuple, Envelope,
+    FailureDiagnostic, LeaseProof, ObservationKind as Kind, Provider,
 };
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
@@ -373,12 +373,7 @@ async fn a_failed_queue_insert_rolls_back_evidence_checkpoint_and_terminal() {
 fn defer_input(detail: &str) -> DeferCollectionInput {
     let retry_at =
         Timestamp::new(OffsetDateTime::now_utc() + time::Duration::minutes(5)).expect("retry");
-    let diagnostic = FailureDiagnostic::new(
-        CollectionErrorCode::CollectionTimeout,
-        FailureClass::Timeout,
-        detail,
-    )
-    .expect("diagnostic");
+    let diagnostic = FailureDiagnostic::storable(DurableTuple::COLLECTION_TIMEOUT, detail);
     let bounds = RetryBounds::new(Duration::from_secs(1), Duration::from_hours(1)).expect("bounds");
     DeferCollectionInput::new(
         diagnostic,

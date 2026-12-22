@@ -215,7 +215,7 @@ async fn send_schedule_replies<R: ReplySink>(
             ScheduleReply::Text(text) => texts.push(text),
             ScheduleReply::Image(image) => {
                 if starts_new_album(album.len(), size, image.len()) {
-                    schedule_images(&album, None).send(sink, room).await?;
+                    schedule_images(&album).send(sink, room).await?;
                     album.clear();
                     size = 0;
                 }
@@ -225,7 +225,7 @@ async fn send_schedule_replies<R: ReplySink>(
         }
     }
     if !album.is_empty() {
-        schedule_images(&album, None).send(sink, room).await?;
+        schedule_images(&album).send(sink, room).await?;
     }
     send_schedule_texts(sink, room, &texts).await
 }
@@ -238,7 +238,7 @@ async fn send_schedule_texts<R: ReplySink>(
     if !texts.is_empty() {
         let joined = texts.join("\n\n");
         ScheduleReply::Text(joined)
-            .attachment(None)
+            .attachment()
             .send(sink, room)
             .await?;
     }
@@ -246,27 +246,22 @@ async fn send_schedule_texts<R: ReplySink>(
 }
 
 impl ScheduleReply {
-    pub(super) fn attachment<'a>(&'a self, reply_identity: Option<&'a str>) -> ReplyAttachment<'a> {
+    pub(super) fn attachment(&self) -> ReplyAttachment<'_> {
         match self {
             Self::Text(text) => ReplyAttachment::File(TextFile {
                 name: "schedule.txt",
                 text,
-                reply_identity,
             }),
-            Self::Image(image) => schedule_images(std::slice::from_ref(image), reply_identity),
+            Self::Image(image) => schedule_images(std::slice::from_ref(image)),
         }
     }
 }
 
-fn schedule_images<'a>(
-    images: &'a [Bytes],
-    reply_identity: Option<&'a str>,
-) -> ReplyAttachment<'a> {
+fn schedule_images(images: &[Bytes]) -> ReplyAttachment<'_> {
     ReplyAttachment::Images(
         images,
         ImageOptions {
             content_type: (images.len() == 1).then_some(hololive_render::CARD_CONTENT_TYPE),
-            reply_identity,
         },
     )
 }

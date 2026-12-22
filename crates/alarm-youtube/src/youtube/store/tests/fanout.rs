@@ -1,15 +1,12 @@
-use std::collections::HashSet;
 use std::time::Duration;
 
 use hololive_db::postgres::Statement;
 use hololive_model::contracts::youtube::OutboxKind;
+use hololive_shared::mekparkhost::identify;
 
 use super::{Fixture, ROOM};
-use crate::youtube::store::{ApplyOutcome, Audience, FanoutTargets, Outbox, StoreError};
+use crate::youtube::store::{ApplyOutcome, Outbox, StoreError};
 
-const PAUSE: Statement = Statement::asset(
-    "INSERT INTO kakao_room_delivery_pauses (room_id, reason, paused_at) VALUES ($1, 'room_not_joined', now())",
-);
 const ROOMS: Statement = Statement::asset(
     "SELECT COALESCE(array_agg(room_id::text ORDER BY room_id), '{}') FROM youtube_notification_delivery WHERE outbox_id = $1",
 );
@@ -26,14 +23,8 @@ const SUBSCRIBE: Statement = Statement::asset(
 );
 const MEKPARK: &str = "UC3OH5FKQ3qtl4uRme_vZTgA";
 
-fn targets(rooms: &[&str], suppressed: &[&str]) -> FanoutTargets {
-    FanoutTargets {
-        rooms: rooms.iter().map(|room| (*room).to_owned()).collect(),
-        suppressed: suppressed
-            .iter()
-            .map(|room| (*room).to_owned())
-            .collect::<HashSet<_>>(),
-    }
+fn targets(rooms: &[&str]) -> Vec<String> {
+    rooms.iter().map(|room| (*room).to_owned()).collect()
 }
 
 async fn claimed(fx: &Fixture, content_id: &str) -> Outbox {
@@ -55,14 +46,10 @@ async fn outbox_state(fx: &Fixture, outbox_id: i64) -> String {
 }
 
 #[tokio::test]
-async fn fanout_creates_one_child_per_room_and_skips_paused_and_suppressed_rooms() {
+async fn fanout_creates_one_child_per_room() {
     let fx = Fixture::new().await;
     let outbox = claimed(&fx, "video-0001").await;
-    fx.run(&PAUSE, &[&"room-paused"]).await;
-    let wanted = targets(
-        &[ROOM, " room-2 ", "room-2", "room-paused", "room-live"],
-        &["room-live"],
-    );
+    let wanted = targets(&[ROOM, " room-2 ", "room-2"]);
 
     let report = fx
         .store
@@ -71,10 +58,7 @@ async fn fanout_creates_one_child_per_room_and_skips_paused_and_suppressed_rooms
         .expect("materialize");
 
     assert_eq!(report.result.outcome, ApplyOutcome::Applied);
-    assert_eq!(
-        (report.delivery_count, report.paused, report.suppressed),
-        (2, 1, 1)
-    );
+    assert_eq!(report.delivery_count, 2);
     assert!(!report.no_targets);
     assert_eq!(rooms(&fx, outbox.id).await, [ROOM, "room-2"]);
     assert_eq!(fx.store.claim_fanout(8).await.expect("claim again"), []);
@@ -96,7 +80,7 @@ async fn fanout_refuses_a_claimed_outbox_that_already_has_a_child_subset() {
 
     let breach = fx
         .store
-        .materialize_fanout(&outbox, &targets(&[ROOM, "room-2"], &[]))
+        .materialize_fanout(&outbox, &targets(&[ROOM, "room-2"]))
         .await
         .expect_err("partial child set");
 
@@ -112,16 +96,14 @@ async fn fanout_refuses_a_claimed_outbox_that_already_has_a_child_subset() {
 async fn fanout_without_targets_completes_the_outbox() {
     let fx = Fixture::new().await;
     let outbox = claimed(&fx, "video-0001").await;
-    fx.run(&PAUSE, &[&"room-paused"]).await;
 
     let report = fx
         .store
-        .materialize_fanout(&outbox, &targets(&["room-paused"], &[]))
+        .materialize_fanout(&outbox, &[])
         .await
         .expect("materialize");
 
     assert!(report.no_targets);
-    assert_eq!(report.paused, 1);
     assert_eq!(rooms(&fx, outbox.id).await, Vec::<String>::new());
     assert_eq!(outbox_state(&fx, outbox.id).await, "SENT:0:true:true");
 }
@@ -170,27 +152,32 @@ async fn subscribers_are_resolved_from_alarm_rows_by_kind_and_mekpark_host() {
 
     let live = fx
         .store
-        .subscriber_rooms("UCchannel", OutboxKind::NewVideo, Audience::Channel)
+        .subscriber_rooms("UCchannel", OutboxKind::NewVideo, None)
         .await
         .expect("channel");
     assert_eq!(live, ["room-live"]);
     let shorts = fx
         .store
-        .subscriber_rooms("UCchannel", OutboxKind::NewShort, Audience::Channel)
+        .subscriber_rooms("UCchannel", OutboxKind::NewShort, None)
         .await
         .expect("shorts");
     assert_eq!(shorts, ["room-shorts"]);
 
-    let hosts = ["kiyosumi-lyra".to_owned()];
-    let members = Audience::Members {
-        unit_matched: true,
-        hosts: &hosts,
-    };
+    let identity = identify(MEKPARK, "#清澄ライラ");
     let mut lyra = fx
         .store
-        .subscriber_rooms(MEKPARK, OutboxKind::LiveStream, members)
+        .subscriber_rooms(MEKPARK, OutboxKind::LiveStream, Some(&identity))
         .await
         .expect("members");
     lyra.sort();
     assert_eq!(lyra, ["room-all", "room-lyra"]);
+
+    let identity = identify(MEKPARK, "メンバーシップ解禁 #UNIT_B");
+    let mut unidentified = fx
+        .store
+        .subscriber_rooms(MEKPARK, OutboxKind::LiveStream, Some(&identity))
+        .await
+        .expect("unidentified host");
+    unidentified.sort();
+    assert_eq!(unidentified, ["room-all", "room-lyra", "room-mira"]);
 }

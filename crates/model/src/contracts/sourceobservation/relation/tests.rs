@@ -106,7 +106,7 @@ fn channel_list_relations_compare_channel_upcoming_time_range_and_exhaustion() {
 }
 
 #[test]
-fn channel_list_covers_video_respects_channel_upcoming_and_bounds() {
+fn channel_list_covers_publication_respects_channel_upcoming_and_bounds() {
     let full = channel("UC_A", true, None, true);
     let no_upcoming = channel("UC_A", false, None, true);
     let bounded = channel(
@@ -130,7 +130,10 @@ fn channel_list_covers_video_respects_channel_upcoming_and_bounds() {
         (&bounded, &published_after, false),
         (&full, &other, false),
     ] {
-        assert_eq!(coverage.covers_video(item), expected);
+        assert_eq!(
+            coverage.covers_publication(&item.channel_id, item.published_at, item.scheduled_for),
+            expected
+        );
     }
 }
 
@@ -155,7 +158,7 @@ fn shorts_list_relations_compare_channel_exhaustion_and_cursors() {
 
     let item = video("UC_A", Some("2026-08-05T00:00:00Z"), None);
     for (coverage, expected) in [(&exhausted, true), (&partial_ab, true), (&other, false)] {
-        assert_eq!(coverage.covers_video(&item), expected);
+        assert_eq!(coverage.covers_channel(&item.channel_id), expected);
     }
 }
 

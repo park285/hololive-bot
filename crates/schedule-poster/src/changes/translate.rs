@@ -180,8 +180,7 @@ impl Shared {
                 accept,
             )
             .await;
-        outcome.map_err(|failure| {
-            let error = failure.into_error();
+        outcome.map_err(|error| {
             let service = error.service_failure();
             let wrapped = Failure::wrap("translate checked schedule poster changes", error);
             if service {

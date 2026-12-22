@@ -3,9 +3,7 @@ use std::time::{Duration, SystemTime};
 use hololive_db::postgres::Querier;
 use hololive_model::contracts::sourceobservation::ObservationKind;
 
-use super::super::{
-    Claim, Consumer, DeadLetterInput, MAX_ATTEMPTS, ReplayEpochInput, RetentionConfig,
-};
+use super::super::{Claim, Consumer, DeadLetterInput, ReplayEpochInput, RetentionConfig};
 use super::support::{Fixture, claim_options, community_envelope, community_lease, deadline};
 
 fn epoch(by: &str) -> ReplayEpochInput {
@@ -230,7 +228,7 @@ async fn ready_snapshot_ages_by_scheduling_threshold_not_receipt() {
         .await;
     let values = fixture
         .repository()
-        .ready_snapshot(&[ObservationKind::CommunityPage], MAX_ATTEMPTS, deadline())
+        .ready_snapshot(&[ObservationKind::CommunityPage], deadline())
         .await
         .expect("snapshot");
     assert_eq!(values.depth, 1);
@@ -259,7 +257,7 @@ async fn replay_cutoff_equality_remains_ready_and_claimable() {
         )
         .await;
     let values = repository
-        .ready_snapshot(&[ObservationKind::CommunityPage], MAX_ATTEMPTS, deadline())
+        .ready_snapshot(&[ObservationKind::CommunityPage], deadline())
         .await
         .expect("snapshot");
     assert_eq!(values.depth, 1);

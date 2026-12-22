@@ -36,7 +36,7 @@ X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한
 - Dispatch outbox consumer: `alarm-worker` (`crates/alarm-dispatch/src/runner.rs`, claim in `crates/alarm-core/src/ledger/claim.rs`).
 - `alarm_state` read consumer: `hololive-api` — `alarms` 테이블을 다음 경로로 직접 읽습니다.
   - YouTube plane: `crates/youtube/src/runtime/queries/notification_channel_ids.sql`을 projection transaction 안에서 실행합니다. `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`crates/youtube-projection/src/lib.rs`)로 상한을 둡니다.
-  - bot/admin plane은 `alarm.http`를 사용합니다. 통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane의 builder가 빈 `ALARM_INTERNAL_URL`을 거부합니다. `--check-config`와 기동은 같은 `alarmhttp::check_endpoint`를 써서, 자격 증명·경로·쿼리 없는 `https` origin과 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`·`HOLOLIVE_INTERNAL_H3_SERVER_NAME`을 환경과 관계없이 요구합니다. URL 미설정 시 in-process service/repository를 주입하는 분기는 없습니다.
+  - bot/admin plane은 `alarm.http`를 사용합니다. 통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane이 함께 쓰는 `alarmhttp::connect_provider`가 빈 `ALARM_INTERNAL_URL`을 거부합니다. `--check-config`와 기동은 같은 `alarmhttp::check_endpoint`를 써서, 자격 증명·경로·쿼리 없는 `https` origin과 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`·`HOLOLIVE_INTERNAL_H3_SERVER_NAME`을 환경과 관계없이 요구합니다. URL 미설정 시 in-process service/repository를 주입하는 분기는 없습니다.
   - `subscribe`/`unsubscribe`/`clear_room`을 함께 노출하는 alarms 저장소 `Store`는 alarm-worker의 `crates/alarm-sources/src/subscription.rs`에 있고 어떤 crate도 `hololive-alarm-worker`에 의존하지 않으므로, collector와 hololive-api는 import할 수 없습니다.
 - Usage: alarm CRUD/query, next stream lookup, settings updates, dispatch delivery
 
@@ -70,8 +70,8 @@ Iris를 호출하지 않고 지원하지 않는 route로 거절합니다. 아래
 
 공유 sender는 Markdown·텍스트 모두 Iris `202`가 durable admission을 증명하면 바로 반환하며 `/reply-status`를 조회하지
 않습니다. 따라서 sender 성공(`Sender`가 돌려주는 `Ok`)은 durable admission만 뜻하고, 돌려준 Iris request ID가 이후
-handoff 확인 대상입니다. Markdown `202`는 `success`, `delivery=queued`, 비어 있지 않은 request ID를 모두 갖춰야 하고,
-텍스트 `202`는 비어 있지 않은 request ID만 요구합니다(아래 참고). admission을 증명하지 못한 `202`는
+handoff 확인 대상입니다. `text`·`richtext` `202` 모두 `success`, `delivery=queued`, 비어 있지 않은 request ID를 갖춰야 하며,
+이 조건은 `crates/store/src/iris/sender.rs`의 `admitted_request_id`가 검사합니다. admission을 증명하지 못한 `202`는
 `SendError::NotQueued`/`SendError::NoRequestId`(`Outcome::OutcomeUnknown`)이며 구조화된 `409 CLIENT_REQUEST_ID_OUTCOME_UNKNOWN`과 같은
 `OutcomeUnknown`입니다. alarm dispatch는 격리하고, YouTube는 결과 불명으로 행을 `SENDING`에 둡니다.
 handoff 결과(`handoff_completed`, `failed`, `outcome_unknown`, 진행 중)는 아래 두 handoff
@@ -83,18 +83,18 @@ The Karing chunk planner,
 per-chunk request IDs, and the `karing.kakaolink` contract were removed with it.
 Alarm dispatch는 `begin_request`(`crates/alarm-core/src/ledger/request.rs`) 전에 최종 본문·text/richtext 경로·멤버·base ID·generation을 고정합니다.
 재시도와 재시작은 고정 요청을 그대로 재사용합니다.
-Transport ambiguity may retry with the stored ID and identical request for every
-source kind; structured `OUTCOME_UNKNOWN` and unknown handoff remain quarantined.
+In Iris rooms, alarm dispatch may retry transport ambiguity, including an attempt timeout, with the stored ID and
+identical request for every source kind. In official Kakao rooms, an ambiguous send is quarantined without a resend.
+A send that shutdown cancels in flight, structured `OUTCOME_UNKNOWN` and unknown handoff are quarantined in every room.
 Only confirmed pre-handoff `CLIENT_REQUEST_ID_FAILED` or a reconciled `failed` reply status (see below) permits
 atomic generation/retry advance to SDK r1/r2 within the existing retry budget. Past Karing `SENDING`/`outcome_unknown`
 rows keep the existing quarantine and stale-sweeper contract (T18 2026-09-26: 0 non-terminal rows).
 
 ### Iris handoff reconciliation
 
-Text and Markdown admission both retain the 202 Iris request ID. A text 202 needs only a non-empty request ID, the same
-rule as the bot plane text path, because the Iris contract does not define the text 202 `delivery` value; this applies
-to every text send through the shared sender (alarm dispatch, YouTube). A Markdown 202 still needs
-`success`, `delivery=queued` and a request ID. Anything less is `SendError::NotQueued`/`SendError::NoRequestId` (`Outcome::OutcomeUnknown`). `mark_sent` stores
+Text and Markdown admission both retain the 202 Iris request ID. Every 202 needs `success`, `delivery=queued` and a
+non-empty request ID, whichever route it used; alarm dispatch, YouTube and the bot plane share this check
+(`admitted_request_id`). Anything less is `SendError::NotQueued`/`SendError::NoRequestId` (`Outcome::OutcomeUnknown`). `mark_sent` stores
 the ID on the send unit (`handoff_request_id`) in the same
 statement that moves every member to `sent`, and schedules the first check (`handoff_next_check_at`) min(5s, horizon)
 after admission on that statement's database clock, so even a horizon shorter than 5s is never passed by the first
@@ -109,9 +109,10 @@ recheck policy; a 404 keeps `handoff_status_missing`.
 15s ahead as a soft-claim token. It queries `/reply-status` outside any transaction, then applies the observation in
 one statement that locks the unit before its members and rechecks the token, `client_request_id`,
 `handoff_request_id` and that every pinned member is still `sent`. The horizon is the `alarm_dispatch` worker
-setting `handoff_horizon_ms`, which must be at least the executor `attempt_timeout`. Iris hands replies to KakaoTalk
-one at a time at its minimum send interval (2.5s), so a burst's last handoff can complete well after the admission
-attempt; the horizon must cover that queue drain. Production uses 300000 (about 120 queued sends).
+setting `handoff_horizon_ms`, which must be at least the executor `attempt_timeout`. All Iris reply workers share one
+send slot spaced by the Iris setting `messageSendRate`; images use at least 1000 ms, and the slot after a text is
+counted from that text's completion. A burst's last handoff can therefore complete well after the admission attempt,
+so the horizon must cover that queue drain plus the bridge's terminal wait. Production uses 300000.
 
 | Observation | Ledger action |
 |---|---|
@@ -193,8 +194,9 @@ entries matching the committed event payload; matching entries in the same batch
 remain eligible. Rejected entries do not affect send-unit boundaries or request
 IDs. `Store::publish` exposes `PublishCounts.hash_conflict_events` and per-input `Receipt`s with ordinal,
 delivery key and committed outcome. Only inserted, duplicate-active and duplicate-SENT
-receipts satisfy publishing; collision and other terminal outcomes do not. A later chunk
-failure preserves earlier committed receipts. A conflicting input gets a
+receipts satisfy publishing; collision and other terminal outcomes do not. `Publisher` splits
+a publication into chunks, one `Store::publish` transaction each, and keeps the earlier
+committed receipts when a later chunk fails. A conflicting input gets a
 `rejected_collision` receipt and creates no delivery.
 The canonical event payload omits per-observation metrics (`stream.viewer_count`): they
 change between selections without changing the rendered message, so a later room joining
@@ -334,7 +336,7 @@ migration 269가 컬럼과 읽지 않는 `misc/alarm_unknown_member` 문구를 �
 봇 명령 응답(`!라이브`, `!예정`, `!일정`, 알람 추가·해제, 방송기록, 동명이인 후보, 캘린더)은 members 정본
 `short_korean_name`→`korean_name`→`english_name` 순서로 멤버 이름을 표시한다(2026-10-05). 알림의 위 예외 계약과 달리
 `english_name`까지 쓰며 종단 문구는 없다. 담당은 `Member::display_name`(`crates/store/src/member.rs`)이고, SQL로 이름을 만드는 `!라이브` 목록
-(`crates/bot-commands/src/livequery/queries/snapshot.sql`)과 방송기록(`crates/bot-commands/src/handlers/queries/broadcast_history_list_page_template.sql`)이 같은 순서를 쓴다.
+(`crates/bot-commands/src/livequery/queries/snapshot.sql`)과 방송기록(`crates/bot-commands/src/handlers/queries/ended_broadcast_select.sql`)이 같은 순서를 쓴다.
 
 - 식별·검색·dedup은 `channel_id`와 matcher 검색 키로 한다. 동명이인 안내의 복사 예시는 검색 키 형식
   `english_name (그룹)`(`Member::qualified_name`, `crates/store/src/member.rs`)을 유지한다.
@@ -394,12 +396,12 @@ Dispatch publish has no response body; delivery outcome is represented by delive
 - HTTP client timeout: 10 seconds for alarm client.
 - HTTP/H3 options are passed explicitly from the consuming plane's loaded config's `internal_h3` (`hololive/hololive-api/src/config/load.rs`, `load_internal_h3_options`). The client constructor does not reread the environment, and failed HTTPS/H3 configuration is a startup error. Each plane owns transport cleanup.
 - Dispatch claim: consumer는 row lease로 due `pending`/`retry` delivery를 claim합니다. 빈 claim 뒤에는 publisher의 프로세스 내 신호를 기다립니다. 대기 상한은 worker profile `alarm_dispatch.idle_backoff_min_ms`에서 시작해 시간 초과마다 `idle_backoff_max_ms`까지 두 배로 늘고, 처리한 행이 있거나 깨워지면 다시 `idle_backoff_min_ms`로 돌아갑니다. `wakeup_enabled`가 false이면 `poll_interval_ms`만큼 잠듭니다([Delivery Outbox Wakeup](../QUEUE_AND_PUBSUB_CONTRACTS.md#delivery-outbox-wakeup)).
-- 발송 시도: `alarm_dispatch` executor `attempt_timeout`은 Iris admission 호출(SDK admission 재시도 포함)에만 걸립니다. `lease_ms`보다 짧아야 합니다.
-- handoff 확인 기한: `handoff_horizon_ms`(필수, `attempt_timeout` 이상)가 발송 정산의 첫 확인 예약과 handoff reconciler 지평을 정합니다. Iris가 발송을 최소 2.5초 간격으로 차례로 넘기므로 일괄 발송의 대기열 소진 시간보다 길어야 합니다.
+- 발송 시도: `alarm_dispatch` executor `attempt_timeout`은 Iris admission 호출(SDK admission 재시도 포함)과 공식 봇 발송에 걸립니다. `lease_ms`보다 짧아야 합니다. 공식 봇 발송이 시한 안에 읽을 수 있는 결과를 돌려주지 않으면 다시 보내지 않고 격리합니다.
+- handoff 확인 기한: `handoff_horizon_ms`(필수, `attempt_timeout` 이상)가 발송 정산의 첫 확인 예약과 handoff reconciler 지평을 정합니다. Iris의 모든 답장 작업자는 발송 슬롯 하나를 `messageSendRate` 간격으로 나눠 씁니다. 이미지는 간격이 최소 1000ms이고, 텍스트 다음 슬롯은 그 텍스트의 완료 시각부터 셉니다. 따라서 이 기한은 일괄 발송의 대기열 소진 시간과 bridge의 종결 대기를 더한 것보다 길어야 합니다.
 - handoff 확인: handoff를 확인하지 못한 `sent` 단위는 `alarm-dispatch-handoff-reconciler`가 [Iris handoff reconciliation](#iris-handoff-reconciliation) 규칙으로 확인합니다. sender는 handoff를 기다리지 않습니다.
 - stale `sending` 격리: `quarantine_threshold_ms`는 `lease_ms` 이상이어야 합니다. 프로필 검증이 더 작은 값을 기동 시 거부하고, dispatch consumer도 생략·0·음수를 포함해 lease보다 작은 기준을 lease에서 계산한 값으로 바꾸지 않고 생성 오류로 거부합니다.
-- Retry: a failed delivery returns to `retry` with `next_attempt_at` set from the transition's single database clock plus `retry_after_ms` (members of one send unit share it); the claimed envelope carries retry metadata (`attempt`, `last_error`, optional `last_error_code`) from the delivery row.
-- `last_error_code` is one of `timeout`, `canceled`, `http_4xx`, `http_5xx`, `network`, `pg`, `payload`, `unknown`, the recovery codes `lease_expired`, `stale_sending`, and `lease_released`, the handoff reconciliation codes `handoff_failed`, `handoff_room_not_joined`, `handoff_outcome_unknown`, `handoff_status_missing`, and `handoff_unconfirmed`, or `room_paused` for a delivery inserted `cancelled` because its room was paused. The handoff codes are `Code` in `crates/store/src/iris/handoff.rs`, shared by the alarm dispatch and YouTube ledgers and the hololive-api bot reply outbox (`last_error`); each ledger keeps its own decision table and budget. Existing consumers may ignore this optional field.
+- Retry: a failed delivery returns to `retry` with `next_attempt_at` set from the transition's single database clock plus `retry_after_ms` (members of one send unit share it); the claimed delivery carries only `attempt` as retry metadata, while `last_error` and optional `last_error_code` stay in the delivery row.
+- `last_error_code` is one of `timeout`, `canceled`, `http_4xx`, `http_5xx`, `network`, `pg`, `payload`, `unknown`, the recovery codes `lease_expired`, `stale_sending`, and `lease_released`, the handoff reconciliation codes `handoff_failed`, `handoff_room_not_joined`, `handoff_outcome_unknown`, `handoff_status_missing`, and `handoff_unconfirmed`, or `room_paused` for a delivery inserted `cancelled` because its room was paused. The handoff codes are `Code` in `crates/store/src/iris/handoff.rs`, shared by the alarm dispatch and YouTube ledgers and the hololive-api bot reply outbox (`last_error`). The three ledgers share the verdict table `decide` in the same file. Alarm dispatch and YouTube also share one reconciler (`Reconciler` in `crates/alarm-youtube/src/handoff.rs`) and its check ladder (`next_step`), while the bot plane has its own reconciler and ladder. Each ledger keeps its own retry budget and settlement. Existing consumers may ignore this optional field.
 - DLQ and quarantine are delivery states (`dlq`, `quarantined`) in `alarm_dispatch_deliveries`; the event payload stays in `alarm_dispatch_events`. Replay uses the audited requeue in [admin dispatch operations](../runbooks/admin-dispatch-operations.md).
 
 ## Compatibility policy

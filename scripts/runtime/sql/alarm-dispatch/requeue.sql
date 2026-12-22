@@ -1,18 +1,24 @@
-WITH target AS (
-    SELECT id, status
+WITH members AS MATERIALIZED (
+    SELECT id, status, sent_at, cancelled_at
     FROM alarm_dispatch_deliveries
-    WHERE id = :'id'
-      AND status IN ('dlq', 'quarantined')
+    WHERE send_unit_id = (SELECT send_unit_id FROM alarm_dispatch_deliveries WHERE id = :'id')
+    ORDER BY id
     FOR UPDATE
+), target AS (
+    SELECT id, status
+    FROM members
+    WHERE (
+        SELECT bool_and(status IN ('dlq', 'quarantined') AND sent_at IS NULL AND cancelled_at IS NULL)
+        FROM members
+    )
 ), updated AS (
     UPDATE alarm_dispatch_deliveries d
     SET status = 'retry',
-        next_attempt_at = now(),
+        next_attempt_at = clock_timestamp(),
         locked_by = NULL,
         locked_at = NULL,
         lock_expires_at = NULL,
-        last_error = concat('[manual requeue] ', d.last_error),
-        updated_at = now()
+        updated_at = GREATEST(clock_timestamp(), d.updated_at + interval '1 microsecond')
     FROM target
     WHERE d.id = target.id
     RETURNING d.id, target.status AS from_status, d.status AS to_status

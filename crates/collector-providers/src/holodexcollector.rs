@@ -16,12 +16,12 @@ use http::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Url;
 use serde::Serialize;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, configuration};
 use hololive_collector_core::collection::{
     CollectResult, EnvelopeSpec, JobKind, JobRunner, RunInput, SCHEDULE_SUBJECT, envelope,
 };
 use hololive_collector_core::providerhttp::{
-    BaseUrl, Fetch, JsonDocument, JsonRequest, ProviderHttpClient, configuration,
+    BaseUrl, Fetch, JsonDocument, JsonRequest, ProviderHttpClient,
 };
 use mapper::{LiveRow, live_payload, parse_live_rows, photo_payload, schedule_payload};
 

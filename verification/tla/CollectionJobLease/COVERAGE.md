@@ -6,6 +6,8 @@ epoch 4 기준선에서도 `job_key` PK, `fence_epoch`와 슬롯 제약, 만료 
 
 Rust 이식(squash `1af1bb8df`)은 같은 SQL 파일을 `include_str!`로 읽고 트랜잭션 경계를 유지하며, `JobLease::release`의 `StoppedCallback` typestate와 `JobLease::complete_lease`의 `VerifiedFence<'tx>` typestate로 콜백 정지 후 반환 및 fence 검증 후 완료 불변식을 컴파일 타임에 강제하고 `joblease/run.rs` `Supervisor`는 콜백 성공 뒤 fence 상실을 `CallbackCompleted`로 분류한다(`runtime/failure.rs`의 `run_cause`는 `CallbackCompleted`를 오류 원인에서 제외한다. 콜백이 오류 없이 끝나 `CallbackCompleted`이면 fence 상실이나 `ProjectionStale`·`TargetDisabled` 갱신 철회가 있어도 `Attempt::Success`이고, 콜백이 끝나지 않은 채 갱신이 철회됐을 때만 `Attempt::Superseded`로 센다. 이 경우들은 `runtime/tests/decision.rs`의 `lifecycle_attempts`와 `supersession_attempts`가 고정한다). 연결 차선과 클라이언트 쪽 결과 분류는 모델 밖이다.
 
+리스 저장소와 발행 저장소의 연결 획득은 `repository.rs`의 `connect` 하나를 함께 쓰고, 대상 묶음 조회 SQL은 `queries/repository_target_bundle.sql` 한 파일에서 주제 조건만 바꿔 만든다. `runtime/failure.rs`는 재시도 힌트를 값이 든 열거형으로 읽는다. 발행은 계속 control 차선을, 일반 조회는 ordinary 차선을 쓰며, 모델이 다루는 행 전이·잠금 순서·fence 판정은 바뀌지 않았다.
+
 여러 AP가 하나의 `job_key`를 순회한다. 작업을 빼앗긴 AP가 뒤늦게 반환하거나 같은 인스턴스 이름으로 재획득할 수 있으므로, 작업자의 이름과 현재 실행 권한은 같지 않다. 이 검사는 실제 네트워크 호출 수가 아니라 **DB가 인정한 권한과 슬롯 완료 경계**를 검사한다.
 
 | 속성 | 검증하는 약속 | 깨질 때의 피해 |

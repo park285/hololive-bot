@@ -1,6 +1,6 @@
-use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -11,16 +11,14 @@ use hololive_bot_durability::durability::{
 use hololive_store::kakaoroom::{Catalog, RoomLister};
 use hololive_store::template::Format;
 
-use self::entries::{
-    empty_reply, images_entry, outbox_entry, push_entry, text_entry, text_file_entry,
-};
+use self::entries::{empty_reply, images_entry, outbox_entry, text_entry, text_file_entry};
 use super::stored_reply::StoredReply;
-use crate::bot::official::{CallbackReply, PushReply};
+use crate::bot::official::CallbackReply;
 
 mod entries;
 mod notice;
 
-pub use notice::{NoticeReplyScope, NoticeReplySink};
+pub use notice::NoticeReplySink;
 
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
@@ -39,53 +37,18 @@ pub trait NoticeOutboxWriter: Send + Sync {
     ) -> impl Future<Output = Result<[ReplyInsertOutcome; 2], DurabilityError>> + Send;
 }
 
-impl ReplyOutboxWriter for ReplyOutboxRepository {
-    fn record_reply(
-        &self,
-        entry: &ReplyOutboxEntry,
-    ) -> impl Future<Output = Result<ReplyInsertOutcome, DurabilityError>> + Send {
-        self.insert(entry)
-    }
-}
-
-impl NoticeOutboxWriter for ReplyOutboxRepository {
-    fn record_pair(
-        &self,
-        entries: &[ReplyOutboxEntry; 2],
-    ) -> impl Future<Output = Result<[ReplyInsertOutcome; 2], DurabilityError>> + Send {
-        self.insert_pair(entries)
-    }
-}
-
 pub type OutboxWriteObserver =
     Arc<dyn Fn(Result<ReplyInsertOutcome, &DurabilityError>) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct ObservedReplyOutbox {
     inner: ReplyOutboxRepository,
-    on_write: Option<OutboxWriteObserver>,
+    on_write: OutboxWriteObserver,
 }
 
 impl ObservedReplyOutbox {
-    pub const fn new(inner: ReplyOutboxRepository) -> Self {
-        Self {
-            inner,
-            on_write: None,
-        }
-    }
-
-    #[must_use]
-    pub fn with_observer(inner: ReplyOutboxRepository, observer: OutboxWriteObserver) -> Self {
-        Self {
-            inner,
-            on_write: Some(observer),
-        }
-    }
-}
-
-impl From<ReplyOutboxRepository> for ObservedReplyOutbox {
-    fn from(inner: ReplyOutboxRepository) -> Self {
-        Self::new(inner)
+    pub const fn new(inner: ReplyOutboxRepository, on_write: OutboxWriteObserver) -> Self {
+        Self { inner, on_write }
     }
 }
 
@@ -95,11 +58,9 @@ impl ReplyOutboxWriter for ObservedReplyOutbox {
         entry: &ReplyOutboxEntry,
     ) -> Result<ReplyInsertOutcome, DurabilityError> {
         let outcome = self.inner.insert(entry).await;
-        if let Some(observer) = &self.on_write {
-            match &outcome {
-                Ok(inserted) => observer(Ok(*inserted)),
-                Err(error) => observer(Err(error)),
-            }
+        match &outcome {
+            Ok(inserted) => (self.on_write)(Ok(*inserted)),
+            Err(error) => (self.on_write)(Err(error)),
         }
         outcome
     }
@@ -111,11 +72,11 @@ impl NoticeOutboxWriter for ObservedReplyOutbox {
         entries: &[ReplyOutboxEntry; 2],
     ) -> Result<[ReplyInsertOutcome; 2], DurabilityError> {
         let outcome = self.inner.insert_pair(entries).await;
-        if let Some(observer) = &self.on_write {
-            match &outcome {
-                Ok(results) => results.iter().for_each(|result| observer(Ok(*result))),
-                Err(error) => observer(Err(error)),
-            }
+        match &outcome {
+            Ok(results) => results
+                .iter()
+                .for_each(|result| (self.on_write)(Ok(*result))),
+            Err(error) => (self.on_write)(Err(error)),
         }
         outcome
     }
@@ -224,15 +185,6 @@ impl<W: ReplyOutboxWriter, L: Sync> OutboxTransport<W, L> {
         self.write(outbox_entry(room, identity, 0, payload)?).await
     }
 
-    pub async fn stage_kakao_push(
-        &self,
-        room: &str,
-        slot: (&str, u64),
-        reply: &PushReply,
-    ) -> Result<(), SendError> {
-        self.write(push_entry(room, slot, reply)?).await
-    }
-
     async fn write(&self, entry: ReplyOutboxEntry) -> Result<(), SendError> {
         let write = tokio::time::timeout(COMMAND_TIMEOUT, self.writer.record_reply(&entry)).await;
         match write {
@@ -250,30 +202,12 @@ impl<W: ReplyOutboxWriter, L: Sync> OutboxTransport<W, L> {
     }
 }
 
-#[derive(Default)]
-struct OrdinalTracker {
-    per_identity: Mutex<HashMap<String, u64>>,
-}
-
-impl OrdinalTracker {
-    fn next(&self, identity: &str) -> u64 {
-        let mut map = self
-            .per_identity
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let entry = map.entry(identity.to_owned()).or_insert(0);
-        let ordinal = *entry;
-        *entry += 1;
-        ordinal
-    }
-}
-
 pub struct RequestReplySink<'a, W, L> {
     transport: &'a OutboxTransport<W, L>,
     identity: &'a str,
     thread_id: &'a str,
     format: Format,
-    ordinals: OrdinalTracker,
+    ordinal: AtomicU64,
 }
 
 impl<'a, W, L> RequestReplySink<'a, W, L> {
@@ -288,25 +222,15 @@ impl<'a, W, L> RequestReplySink<'a, W, L> {
             identity: identity.trim(),
             thread_id: thread_id.map_or_default(str::trim),
             format,
-            ordinals: OrdinalTracker::default(),
+            ordinal: AtomicU64::new(0),
         }
     }
 
-    fn spec<'b>(
-        &'b self,
-        room: &'b str,
-        override_identity: Option<&'b str>,
-        reply: StoredReply,
-    ) -> EmissionSpec<'b> {
-        let identity = override_identity
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(self.identity);
-        let ordinal = self.ordinals.next(identity);
+    fn spec<'b>(&'b self, room: &'b str, reply: StoredReply) -> EmissionSpec<'b> {
         EmissionSpec {
             room,
-            identity,
-            ordinal,
+            identity: self.identity,
+            ordinal: self.ordinal.fetch_add(1, Ordering::Relaxed),
             format: self.format,
             reply,
         }
@@ -323,19 +247,8 @@ where
     }
 
     async fn send_message(&self, room: &str, message: &str) -> Result<(), SendError> {
-        self.send_message_with_identity(room, message, None).await
-    }
-
-    async fn send_message_with_identity(
-        &self,
-        room: &str,
-        message: &str,
-        reply_identity: Option<&str>,
-    ) -> Result<(), SendError> {
         let reply = empty_reply(self.thread_id, message);
-        self.transport
-            .stage_text(self.spec(room, reply_identity, reply))
-            .await
+        self.transport.stage_text(self.spec(room, reply)).await
     }
 
     async fn send_images(
@@ -346,40 +259,13 @@ where
     ) -> Result<(), SendError> {
         let reply = empty_reply(self.thread_id, "");
         self.transport
-            .stage_images(
-                self.spec(room, options.reply_identity, reply),
-                images,
-                options.content_type,
-            )
+            .stage_images(self.spec(room, reply), images, options.content_type)
             .await
     }
 
-    async fn send_text_file(
-        &self,
-        room: &str,
-        file_name: &str,
-        text: &str,
-    ) -> Result<(), SendError> {
-        self.send_text_file_with_options(
-            room,
-            TextFile {
-                name: file_name,
-                text,
-                reply_identity: None,
-            },
-        )
-        .await
-    }
-
-    async fn send_text_file_with_options(
-        &self,
-        room: &str,
-        file: TextFile<'_>,
-    ) -> Result<(), SendError> {
+    async fn send_text_file(&self, room: &str, file: TextFile<'_>) -> Result<(), SendError> {
         let mut reply = empty_reply(self.thread_id, file.text);
         reply.file_name = file.name.to_owned();
-        self.transport
-            .stage_text_file(self.spec(room, file.reply_identity, reply))
-            .await
+        self.transport.stage_text_file(self.spec(room, reply)).await
     }
 }

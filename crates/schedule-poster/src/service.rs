@@ -561,13 +561,13 @@ impl Shared {
                     );
                 },
             };
-            let result = retry::retry(&policy, Some(deadline), hooks, || {
+            let result = retry::retry(&policy, deadline, hooks, || {
                 self.statuses(target, &cursor, deadline)
             })
             .await;
             let page = match result {
                 Ok(page) => page,
-                Err(failure) => return PageEnd::SourceError(failure.into_error().source),
+                Err(error) => return PageEnd::SourceError(error.source),
             };
             if page_retries > 0 {
                 retries_left -= page_retries;

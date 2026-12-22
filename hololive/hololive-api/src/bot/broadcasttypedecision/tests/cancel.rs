@@ -3,11 +3,12 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_api_shared::gemini;
+use hololive_bot_commands::handlers::ThumbnailDownloader;
 use hololive_bot_commands::thumbnails::{Thumbnail, ThumbnailError};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::super::{Judge, Thumbnails, Worker, WorkerError};
+use super::super::{Judge, Worker, WorkerError};
 use super::{FakeJudge, FakeStore, FakeThumbnails, test_now, unknown_rows};
 
 #[derive(Clone, Default)]
@@ -15,7 +16,7 @@ struct BlockingThumbnails {
     started: Arc<Notify>,
 }
 
-impl Thumbnails for BlockingThumbnails {
+impl ThumbnailDownloader for BlockingThumbnails {
     async fn download(
         &self,
         _video_id: &str,

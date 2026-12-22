@@ -24,7 +24,7 @@ Consumer behavior:
 - The publisher always writes payload `VERSION` (`crates/alarm-core/src/payload.rs`); the consumer does not read the field.
 - YouTube live/video/community/shorts proactive notifications do not use this dispatch outbox in the current production split; `alarm-worker` consumes `youtube_notification_outbox` directly.
 - An undecodable event payload, delivery context, or missing event row moves the delivery to `dlq` with the decode error; the event payload stays in `alarm_dispatch_events`.
-- Retry returns the delivery to `retry` with `next_attempt_at`; the claimed delivery (`Claimed` in `crates/alarm-core/src/ledger/claim.rs`) carries the delivery `attempt` (`Claim.attempt` in `crates/alarm-core/src/ledger.rs`), `last_error` and optional `last_error_code` from the delivery row.
+- Retry returns the delivery to `retry` with `next_attempt_at`; the claimed delivery (`Claimed` in `crates/alarm-core/src/ledger/claim.rs`) carries only the delivery `attempt` (`Claim.attempt` in `crates/alarm-core/src/ledger.rs`) as retry metadata, while `last_error` and optional `last_error_code` stay in the delivery row.
 - Replay of `dlq`/`quarantined` deliveries uses the audited requeue in `runbooks/admin-dispatch-operations.md`.
 - The retired Redis queue keys `alarm:dispatch:queue`, `alarm:dispatch:retry`, and `alarm:dispatch:dlq` have no reader or writer; their reserved constants were removed in stack-audit 2026-09-26 T11.
 - The `last_error_code` vocabulary (send error classes, recovery codes, and Iris handoff reconciliation codes) is defined once in `contracts/alarm.md` under "Timeout and retry policy".

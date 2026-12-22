@@ -5,7 +5,8 @@ use std::time::{Duration, SystemTime};
 use hololive_api_shared::gemini::{self, ApiKey};
 use hololive_api_shared::netguard;
 use hololive_bot_commands::broadcasttype::{Decision, Signals, Type, VideoInput, classify_video};
-use hololive_bot_commands::thumbnails::{Downloader, Thumbnail, ThumbnailError};
+use hololive_bot_commands::handlers::ThumbnailDownloader;
+use hololive_bot_commands::thumbnails::{Downloader, ThumbnailError};
 use hololive_db::postgres::Pool;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -72,53 +73,9 @@ pub trait Judge: Send + Sync {
     ) -> impl Future<Output = Result<gemini::Response, gemini::Error>> + Send;
 }
 
-pub trait Thumbnails: Send + Sync {
-    fn download(
-        &self,
-        video_id: &str,
-        thumbnail_url: &str,
-    ) -> impl Future<Output = Result<Thumbnail, ThumbnailError>> + Send;
-}
-
-#[derive(Clone, Debug)]
-pub struct GeminiJudge(gemini::Client);
-
-impl GeminiJudge {
-    pub fn new(api_key: ApiKey) -> Result<Self, gemini::Error> {
-        gemini::Client::new(api_key).map(Self)
-    }
-
-    pub const fn from_client(client: gemini::Client) -> Self {
-        Self(client)
-    }
-}
-
-impl Judge for GeminiJudge {
+impl Judge for gemini::Client {
     async fn decide(&self, request: &gemini::Request) -> Result<gemini::Response, gemini::Error> {
-        self.0.decide(request).await
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct ThumbnailDownloader(Downloader);
-
-impl ThumbnailDownloader {
-    pub fn new() -> Result<Self, netguard::Error> {
-        Downloader::new().map(Self)
-    }
-
-    pub const fn from_downloader(downloader: Downloader) -> Self {
-        Self(downloader)
-    }
-}
-
-impl Thumbnails for ThumbnailDownloader {
-    async fn download(
-        &self,
-        video_id: &str,
-        thumbnail_url: &str,
-    ) -> Result<Thumbnail, ThumbnailError> {
-        self.0.download(video_id, thumbnail_url).await
+        Self::decide(self, request).await
     }
 }
 
@@ -139,12 +96,12 @@ pub struct Worker<S, J, T> {
     pub(super) failed: HashSet<String>,
 }
 
-impl Worker<PgStore, GeminiJudge, ThumbnailDownloader> {
+impl Worker<PgStore, gemini::Client, Downloader> {
     pub fn new(pool: Pool, api_key: ApiKey) -> Result<Self, WorkerBuildError> {
         Ok(Self::with_parts(
             PgStore::new(pool),
-            GeminiJudge::new(api_key)?,
-            ThumbnailDownloader::new()?,
+            gemini::Client::new(api_key)?,
+            Downloader::new()?,
         ))
     }
 }
@@ -153,7 +110,7 @@ impl<S, J, T> Worker<S, J, T>
 where
     S: Store,
     J: Judge,
-    T: Thumbnails,
+    T: ThumbnailDownloader,
 {
     pub fn with_parts(store: S, judge: J, thumbnails: T) -> Self {
         Self {
@@ -297,9 +254,7 @@ where
                     title: &candidate.title,
                 },
                 Signals::default(),
-            )
-            .kind
-                != Type::Unknown
+            ) != Type::Unknown
     }
 
     async fn handle_candidate(

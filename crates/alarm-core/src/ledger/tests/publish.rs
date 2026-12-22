@@ -146,23 +146,6 @@ async fn an_unknown_stored_status_fails_the_publish() {
     assert!(republished.is_err(), "{republished:?}");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn receipts_follow_input_order_across_chunks() {
-    let fixture = Fixture::new().await;
-    let deliveries: Vec<_> = (0..1001)
-        .map(|index| simple(&format!("room-{index:04}"), "v1"))
-        .collect();
-    let published = fixture.store.publish(&deliveries).await.expect("publish");
-    let ordinals: Vec<usize> = published
-        .receipts
-        .iter()
-        .map(|receipt| receipt.ordinal)
-        .collect();
-    assert_eq!(ordinals, (0..1001).collect::<Vec<_>>());
-    assert_eq!(published.counts.inserted_deliveries, 1001);
-    assert_eq!(published.counts.inserted_events, 1);
-}
-
 async fn woken(wake: &Notify) -> bool {
     tokio::time::timeout(Duration::ZERO, wake.notified())
         .await
@@ -204,6 +187,35 @@ async fn the_publisher_keeps_ordinals_across_chunks_and_wakes_only_on_inserts() 
             "missing {line}\n{rendered}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_later_chunk_failure_still_wakes_for_rows_already_committed() {
+    let fixture = Fixture::new().await;
+    let wake = Arc::new(Notify::new());
+    let publisher = Publisher::new(fixture.store.clone(), Arc::clone(&wake), 1);
+    let mut missing = live("v2", 5, "title");
+    missing.stream = None;
+
+    let failed = publisher
+        .publish(&[
+            simple("room-a", "v1"),
+            delivery("room-a", Event::Broadcast(Box::new(missing)), &[]),
+        ])
+        .await
+        .expect_err("the second chunk is not canonical");
+
+    assert_eq!(failed.published.counts.inserted_deliveries, 1);
+    assert!(woken(&wake).await);
+    let mut families = Families::default();
+    publisher.export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf-8 exposition");
+    assert!(
+        rendered
+            .lines()
+            .any(|line| line == "alarm_dispatch_wakeup_sent_total 1"),
+        "{rendered}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -270,12 +282,20 @@ async fn a_publisher_batch_larger_than_a_store_chunk_still_reports_each_commit()
     let deliveries: Vec<_> = rooms.iter().map(|room| simple(room, "v1")).collect();
     let mut seen = Vec::new();
 
-    publisher
+    let total = publisher
         .publish_committed(&deliveries, |published| seen.push(published.receipts.len()))
         .await
         .expect("publish");
 
     assert_eq!(seen, [PUBLISH_CHUNK, PUBLISH_CHUNK + 1]);
+    let ordinals: Vec<usize> = total
+        .receipts
+        .iter()
+        .map(|receipt| receipt.ordinal)
+        .collect();
+    assert_eq!(ordinals, (0..=PUBLISH_CHUNK).collect::<Vec<_>>());
+    assert_eq!(total.counts.inserted_deliveries, PUBLISH_CHUNK + 1);
+    assert_eq!(total.counts.inserted_events, 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

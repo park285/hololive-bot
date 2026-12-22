@@ -1,7 +1,7 @@
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::color::{hex, rgba};
 use hololive_render::draw::geom::{Rect, dash, deg, line, place, pt, rect, xf};
-use hololive_render::draw::text::{Face, tracked, txt};
+use hololive_render::draw::text::Face;
 
 use super::{PAGE_X, Style, table, wavy_cancel_lines};
 use crate::prepare::View;
@@ -118,22 +118,9 @@ fn header_a(c: &mut Canvas<'_>, p: &Pal, v: &View<'_>, vb: Rect) {
     draw_bell(c, pose(vb.x + SW + 2.0, vb.y + 54.0, 0.56, deg(16.0)), bell);
     let nx = vb.x + SW + 44.0;
     let nw = vb.right() - nx - 122.0;
-    tsuzuri_name(c, p, v, (pt(nx + nw / 2.0, vb.y + 108.0), nw, 94.0));
-    let pw = c.f.width(tracked(24.0, Face::XBold, 0.8), &v.period) + 52.0;
-    let name_t = c.f.fit_size(txt(94.0, Face::Hand), &v.name, (nw, 34.0));
-    let ry = vb.y + 108.0 + name_t.size * 0.56 + 44.0;
-    draw_leaf_sprig(
-        c,
-        pt(nx + nw / 2.0 - pw / 2.0 - 34.0, ry + 4.0),
-        true,
-        p.rose,
-    );
-    draw_leaf_sprig(
-        c,
-        pt(nx + nw / 2.0 + pw / 2.0 + 34.0, ry + 4.0),
-        false,
-        p.rose,
-    );
+    let (at, pw) = tsuzuri_name(c, p, v, (pt(nx + nw / 2.0, vb.y + 108.0), nw, 94.0));
+    draw_leaf_sprig(c, pt(at.x - pw / 2.0 - 34.0, at.y + 4.0), true, p.rose);
+    draw_leaf_sprig(c, pt(at.x + pw / 2.0 + 34.0, at.y + 4.0), false, p.rose);
     goat_postmark(
         c,
         pt(vb.right() - 156.0, vb.y + 58.0),

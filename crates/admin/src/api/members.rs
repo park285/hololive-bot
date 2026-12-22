@@ -289,8 +289,8 @@ async fn mutate(api: &Api, id: MemberId, change: Change<'_>) -> Reply {
 
 async fn committed(api: &Api, change: MemberChange, replayed: bool) {
     api.deps.directory.invalidate().await;
-    if !replayed && let Some(changed) = &api.deps.on_member_changed {
-        changed(change);
+    if !replayed {
+        (api.deps.on_member_changed)(change);
     }
 }
 

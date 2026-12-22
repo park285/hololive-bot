@@ -7,10 +7,10 @@ use hololive_shared::privacylog::identifier_token;
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
-use super::dedup::{Marker, ScheduleChange, Subject};
+use super::dedup::{ScheduleChange, Subject};
 use super::policy::{Window, minutes_until};
 use super::scan::{Context, Shared, Work};
-use super::tier::{LIVE_CATCHUP_SUPPRESS_WINDOW, LIVE_CATCHUP_WINDOW};
+use super::tier::LIVE_CATCHUP_WINDOW;
 use super::{Error, channel_of, ensure_scheduled, is_upcoming};
 
 #[cfg(test)]
@@ -265,11 +265,7 @@ impl<K: Kv + Hashes> Shared<K> {
         };
         let markers = self
             .dedup
-            .upcoming_markers(
-                rooms,
-                (scope, start),
-                (LIVE_CATCHUP_SUPPRESS_WINDOW, context.now),
-            )
+            .upcoming_markers(rooms, (scope, start), context.now)
             .await;
         let minutes = context.policy.primary();
         let mut notifications = Vec::new();
@@ -277,11 +273,9 @@ impl<K: Kv + Hashes> Shared<K> {
         for (index, room) in rooms.iter().enumerate() {
             match markers.as_ref().map(|markers| &markers[index]) {
                 Err(error) => warn_marker(room, channel, error),
-                Ok(Marker::Undecodable(error)) => warn_marker(room, channel, error),
-                Ok(Marker::Recent) => suppressed += 1,
-                Ok(Marker::Absent | Marker::Stale) => {
-                    notifications.push(notification(room, stream, minutes, None));
-                }
+                Ok(Err(error)) => warn_marker(room, channel, error),
+                Ok(Ok(true)) => suppressed += 1,
+                Ok(Ok(false)) => notifications.push(notification(room, stream, minutes, None)),
             }
         }
         (notifications, suppressed)

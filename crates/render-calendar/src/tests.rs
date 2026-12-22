@@ -5,6 +5,7 @@ use super::Renderer;
 mod api;
 mod cases;
 mod golden;
+mod labels;
 
 fn renderer() -> &'static Renderer {
     static RENDERER: OnceLock<Renderer> = OnceLock::new();

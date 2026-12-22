@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Stderr, run};
+use super::{Stderr, report_serve_error, run};
+use crate::pobroker::{ExitReason, ServeError};
 
 const COMMAND_HELPER: &str = "PO_BROKER_COMMAND_HELPER";
 const COMMAND_HELPER_TEST: &str = "tests::command_helper";
@@ -173,5 +174,24 @@ fn startup_failure_with_worker_stderr_serializes_diagnostic_and_exit_lines_to_in
             "po-broker startup_failure=unclassified cause=\"worker failed\"",
             "po-broker exit reason=startup_failed generation={{generation}}".to_owned(),
         )
+    );
+}
+
+#[test]
+fn serve_failure_reports_the_accept_error_on_one_line() {
+    let buffer = Arc::new(Mutex::new(Vec::new()));
+    let stderr: Stderr = buffer.clone();
+    let error = ServeError::Serve {
+        accept: Some(std::io::Error::other("first\nsecond")),
+        retire: None,
+    };
+    report_serve_error(&stderr, Some(ExitReason::ListenerFailed), &error);
+    let written = buffer
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(
+        String::from_utf8(written).expect("stderr is UTF-8"),
+        "po-broker serve_failure cause=\"accept: first\\nsecond\"\n"
     );
 }

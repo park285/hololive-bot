@@ -229,7 +229,7 @@ fn membership_kinds(contract: &JobContract) -> Vec<&'static str> {
 
 fn cadence_kinds(contract: &JobContract) -> Vec<&'static str> {
     contract
-        .cadence_kinds()
+        .emissions()
         .iter()
         .map(|kind| kind.as_str())
         .collect()

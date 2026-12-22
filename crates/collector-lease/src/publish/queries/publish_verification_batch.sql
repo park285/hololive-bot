@@ -1,2 +1,0 @@
-SELECT generation
-FROM lock_current_youtube_collection_projection()

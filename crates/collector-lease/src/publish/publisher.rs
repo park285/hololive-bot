@@ -1,19 +1,20 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, invariant};
 use hololive_collector_core::collection::{
-    CollectResult, ContractSnapshot, DeferCollectionInput, JobContract, RetryBounds, RetrySchedule,
-    RunOutput,
+    CollectResult, ContractSnapshot, CursorReader, DeferCollectionInput, JobContract, RetryBounds,
+    RetrySchedule, RunOutput,
 };
 use hololive_collector_core::pgrow::column;
-use hololive_collector_youtubejs::youtubejscollector::CursorReader;
 use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, LeaseProof, ObservationKind as Kind, Provider,
 };
 
+use super::repository::CONNECT_OPERATION;
 use super::{Error, Prepared, PublishResult, Repository, Terminal};
+use crate::repository::{Lane, connect};
 
 const LOAD_CONTRACT_GENERATIONS: Statement =
     Statement::asset(include_str!("queries/load_contract_generations.sql"));
@@ -46,9 +47,14 @@ impl Publisher {
     ) -> Result<ContractSnapshot, CollectError> {
         let kinds = job.emissions();
         let names: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
-        let lease = super::repository::connect_ordinary(&self.pool, self.config.db_timeout)
-            .await
-            .map_err(|error| transient(&error))?;
+        let lease = connect(
+            &self.pool,
+            Lane::Ordinary,
+            self.config.db_timeout,
+            CONNECT_OPERATION,
+        )
+        .await
+        .map_err(|error| transient(&error))?;
         let rows = lease
             .query(
                 &LOAD_CONTRACT_GENERATIONS,
@@ -119,10 +125,23 @@ impl CursorReader for Publisher {
         self.repository
             .latest_checkpoint_cursor(provider, kind, subject)
             .await
-            .map_err(|error| {
-                CollectError::unclassified(format!("latest checkpoint cursor: {error}"))
-            })
+            .map_err(cursor_error)
     }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("latest checkpoint cursor")]
+struct CursorRead(#[source] Error);
+
+pub(super) fn cursor_error(error: Error) -> CollectError {
+    if matches!(error, Error::Lease(crate::Error::Timeout(_))) {
+        return CollectError::new(
+            CollectionErrorCode::CollectionTimeout,
+            FailureClass::Timeout,
+            format!("latest checkpoint cursor: {error}"),
+        );
+    }
+    CollectError::describe(&CursorRead(error))
 }
 
 impl Error {
@@ -151,13 +170,5 @@ fn transient(error: &dyn std::fmt::Display) -> CollectError {
         CollectionErrorCode::CollectionFailed,
         FailureClass::Transient,
         format!("load observation contract generations: {error}"),
-    )
-}
-
-fn invariant(message: &str) -> CollectError {
-    CollectError::new(
-        CollectionErrorCode::InternalInvariant,
-        FailureClass::Internal,
-        message,
     )
 }

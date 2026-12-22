@@ -92,3 +92,78 @@ claim_query_matches_target "$1" "$2""#,
         );
     }
 }
+
+#[cfg(test)]
+mod alarm_dispatch {
+    use hololive_scripttest::{Cmd, Harness, Output, executable, path, read, succeeds};
+
+    fn retention(h: &Harness, status: &str) -> Output {
+        let bin = h.temp_dir();
+        executable(bin.join("psql"), "cat\n");
+        h.bash(
+            &Cmd::new(
+                r#""$SCRIPTTEST_ROOT/scripts/runtime/alarm-dispatch-outbox-retention.sh" "$1" 90 1000"#,
+            )
+            .arg(status)
+            .env("DATABASE_URL", "stub")
+            .bin(bin),
+        )
+    }
+
+    #[test]
+    fn retention_runs_the_worker_queries() {
+        let h = Harness::new();
+        let queries = path("crates/alarm-core/src/ledger/queries");
+        let orphans = read(queries.join("delete_orphan_events.sql"));
+        for status in ["sent", "dlq", "quarantined", "cancelled"] {
+            let out = retention(&h, status);
+            succeeds(status, &out);
+            let deliveries =
+                read(queries.join(format!("alarm_dispatch_retention_delete_{status}.sql")));
+            for query in [&deliveries, &orphans] {
+                assert!(
+                    out.stdout.contains(query.as_str()),
+                    "{status} does not run the worker query {query}: {out}"
+                );
+            }
+            assert_eq!(
+                out.stdout.matches("(90, 1000);").count(),
+                2,
+                "{status}: {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn retention_rejects_an_unknown_status() {
+        let out = retention(&Harness::new(), "pending");
+        assert_eq!((out.exit_code, out.stdout.as_str()), (2, ""), "{out}");
+    }
+
+    fn requeue(h: &Harness, count: &str) -> Output {
+        h.bash(
+            &Cmd::new(
+                r#"psql() { printf '%s\n' "$REQUEUED"; }
+export -f psql
+"$SCRIPTTEST_ROOT/scripts/runtime/alarm-dispatch-outbox-requeue.sh" 7 operator reason force_duplicate_risk_ack=true"#,
+            )
+            .env("DATABASE_URL", "stub")
+            .env("REQUEUED", count),
+        )
+    }
+
+    #[test]
+    fn requeue_fails_when_no_delivery_was_requeued() {
+        let h = Harness::new();
+        let refused = requeue(&h, "0");
+        assert_eq!(
+            (refused.exit_code, refused.stdout.as_str()),
+            (1, "requeued_rows=0\n"),
+            "{refused}"
+        );
+        assert!(refused.stderr.contains("send unit"), "{refused}");
+        let done = requeue(&h, "2");
+        succeeds("requeue", &done);
+        assert_eq!(done.stdout, "requeued_rows=2\n");
+    }
+}

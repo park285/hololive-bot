@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use hololive_model::youtube::contentid::LogicalKey;
 use hololive_shared::privacylog::identifier_token;
 use hololive_store::iris::{self, Prepared};
 use hololive_store::kakaoroom::RoomLister;
@@ -14,7 +13,7 @@ use crate::kv::Kv;
 use crate::requestid::outbox_request_id;
 use crate::youtube::engine::audit::{self, Mode};
 use crate::youtube::engine::classify::{
-    AuditReason, REASON_FORMAT, REASON_MESSAGE, REASON_PRE_SEND_CLAIM, REASON_REQUEST, SendFailure,
+    AuditReason, REASON_FORMAT, REASON_MESSAGE, REASON_REQUEST, SendFailure,
 };
 use crate::youtube::engine::format::Message;
 use crate::youtube::engine::{Claimed, Engine};
@@ -41,21 +40,14 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     pub(super) async fn group(&mut self, frozen: Option<FrozenRequest>, claimed: Claimed) {
         match frozen {
             Some(frozen) => self.frozen(frozen, claimed).await,
-            None if claimed.len() == 1 => self.row(claimed).await,
+            None if claimed.len() == 1 => self.single(claimed).await,
             None => self.unfrozen(claimed).await,
         }
     }
 
     async fn unfrozen(&mut self, claimed: Claimed) {
         let valid = self.deliverable_members(claimed).await;
-        if valid.len() <= 1 {
-            for single in valid.singles() {
-                self.row(single).await;
-            }
-            return;
-        }
-        let members = self.select(valid).await;
-        self.claimed_group(members).await;
+        self.claimed_group(valid).await;
     }
 
     async fn deliverable_members(&mut self, claimed: Claimed) -> Claimed {
@@ -65,7 +57,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             if deliverable(outbox.kind, &outbox.content_id, &outbox.payload) {
                 valid.push(single.rows[0].clone(), single.outboxes[0].clone());
             } else {
-                self.row(single).await;
+                self.single(single).await;
             }
         }
         valid
@@ -101,42 +93,6 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         }
     }
 
-    async fn row(&mut self, claimed: Claimed) {
-        let members = self.select(claimed).await;
-        if members.len() == 1 {
-            self.single(members).await;
-        }
-    }
-
-    async fn select(&mut self, claimed: Claimed) -> Claimed {
-        let mut resolved = Claimed::default();
-        let mut unresolved = Claimed::default();
-        for (row, outbox) in claimed.rows.into_iter().zip(claimed.outboxes) {
-            match LogicalKey::for_delivery(
-                outbox.kind,
-                &outbox.content_id,
-                &outbox.payload,
-                &row.room_id,
-            ) {
-                Ok(_) => resolved.push(row, outbox),
-                Err(error) => {
-                    tracing::warn!(delivery_id = row.id, outbox_id = outbox.id, room_id = %identifier_token(&row.room_id), channel_id = %outbox.channel_id, %error, "Failed to resolve delivery logical identity before send");
-                    unresolved.push(row, outbox);
-                }
-            }
-        }
-        if unresolved.len() > 0
-            && self
-                .prepared_failure(&unresolved, (RETRY_NOW, REASON_PRE_SEND_CLAIM))
-                .await
-        {
-            for outbox in &unresolved.outboxes {
-                self.tally.fail(outbox.id);
-            }
-        }
-        resolved
-    }
-
     async fn single(&mut self, claimed: Claimed) {
         if let Some(draft) = self.per_room_draft(&claimed).await {
             self.launch(claimed, draft, Mode::PerRoom).await;
@@ -168,20 +124,11 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         }
     }
 
-    async fn frozen_members(
-        &mut self,
-        frozen: &FrozenRequest,
-        claimed: Claimed,
-    ) -> Option<Claimed> {
-        if claimed.len() != frozen.member_ids.len() {
-            self.defer(&claimed.rows).await;
-            return None;
+    async fn frozen_members(&self, frozen: &FrozenRequest, claimed: Claimed) -> Option<Claimed> {
+        if same_members(&claimed, &frozen.member_ids) {
+            return Some(claimed);
         }
-        let selected = self.select(claimed).await;
-        if same_members(&selected, &frozen.member_ids) {
-            return Some(selected);
-        }
-        self.defer(&selected.rows).await;
+        self.defer(&claimed.rows).await;
         None
     }
 

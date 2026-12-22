@@ -7,35 +7,6 @@ pub const MIN_DECISION_CONFIDENCE: f64 = 0.3;
 
 const TITLE_TAG_DELIMS: [(&str, &str); 4] = [("【", "】"), ("〖", "〗"), ("≪", "≫"), ("◤", "◢")];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClassificationSource {
-    Title,
-    Topic,
-    Reviewed,
-    Player,
-    Gemini,
-    Unknown,
-}
-
-impl ClassificationSource {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Title => "title",
-            Self::Topic => "topic",
-            Self::Reviewed => "reviewed",
-            Self::Player => "player",
-            Self::Gemini => "gemini",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Classification {
-    pub kind: Type,
-    pub source: ClassificationSource,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decision {
     pub kind: Type,
@@ -70,36 +41,15 @@ struct TitleMatch {
     strength: Strength,
 }
 
-pub fn classify_with_source(topic_id: &str, title: &str) -> Classification {
+pub(super) fn classify_text(topic_id: &str, title: &str) -> Type {
     let rules = Rules::embedded();
     let topic_type = classify_topic(rules, topic_id);
     let title_match = classify_title(rules, title);
-    if title_overrides_topic(title_match, topic_type) {
-        return Classification {
-            kind: title_match.kind,
-            source: ClassificationSource::Title,
-        };
+    if topic_type == Type::Unknown || title_overrides_topic(title_match, topic_type) {
+        title_match.kind
+    } else {
+        topic_type
     }
-    if topic_type != Type::Unknown {
-        return Classification {
-            kind: topic_type,
-            source: ClassificationSource::Topic,
-        };
-    }
-    if title_match.kind != Type::Unknown {
-        return Classification {
-            kind: title_match.kind,
-            source: ClassificationSource::Title,
-        };
-    }
-    Classification {
-        kind: Type::Unknown,
-        source: ClassificationSource::Unknown,
-    }
-}
-
-pub fn classify(topic_id: &str, title: &str) -> Type {
-    classify_with_source(topic_id, title).kind
 }
 
 pub fn normalize_topic_id(value: &str) -> String {
@@ -117,38 +67,24 @@ pub fn topic_matches(topic_id: &str, wanted: &str) -> bool {
         .any(|part| !part.is_empty() && part == wanted)
 }
 
-pub fn classify_video(video: VideoInput<'_>, signals: Signals) -> Classification {
-    let rules = Rules::embedded();
-    let classification = classify_with_source(video.topic_id, video.title);
-    if let Some(&(review_kind, ref review)) = rules.reviewed_videos.get(video.video_id)
+pub fn classify_video(video: VideoInput<'_>, signals: Signals) -> Type {
+    let kind = classify_text(video.topic_id, video.title);
+    if let Some(review) = Rules::embedded().reviewed_videos.get(video.video_id)
         && review.channel_id == video.channel_id
-        && (classification.kind == Type::Unknown
-            || (review_kind == Type::Membership && classification.kind != Type::Membership))
+        && (kind == Type::Unknown || review.kind == Type::Membership)
     {
-        return Classification {
-            kind: review_kind,
-            source: ClassificationSource::Reviewed,
-        };
+        return review.kind;
     }
-    if classification.kind != Type::Unknown {
-        return classification;
+    if kind != Type::Unknown {
+        return kind;
     }
     if signals.player_members_only {
-        return Classification {
-            kind: Type::Membership,
-            source: ClassificationSource::Player,
-        };
+        return Type::Membership;
     }
-    if let Some(decision) = signals.decision
-        && decision.kind != Type::Unknown
-        && decision.confidence >= MIN_DECISION_CONFIDENCE
-    {
-        return Classification {
-            kind: decision.kind,
-            source: ClassificationSource::Gemini,
-        };
-    }
-    classification
+    signals
+        .decision
+        .filter(|decision| decision.confidence >= MIN_DECISION_CONFIDENCE)
+        .map_or(Type::Unknown, |decision| decision.kind)
 }
 
 const fn title_overrides_topic(title_match: TitleMatch, topic_type: Type) -> bool {

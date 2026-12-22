@@ -13,8 +13,8 @@ use hololive_alarm_youtube::kv::ValkeyKv;
 use hololive_alarm_youtube::youtube::engine::{self, Engine};
 use hololive_db::postgres::Pool;
 use hololive_http::exposition::{Gather, Sources};
-use hololive_http::httpserver::{Bound, Extra, Metrics, Responder, Router, Running, RuntimeRoutes};
-use hololive_http::readiness::Probe;
+use hololive_http::httpserver::{Bound, Extra, Metrics, Router, Running, RuntimeRoutes};
+use hololive_http::readiness::{Identity, Probe, postgres_check, responder, valkey_check};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
 use hololive_shared::kakaobot;
@@ -204,14 +204,6 @@ fn internal_routes(
     Arc::new(move |parts| subscriptions(parts).or_else(|| grades(parts)))
 }
 
-fn responder(probe: &Arc<Probe>, health: &Arc<Health>, detailed: bool) -> Responder {
-    let (probe, health) = (Arc::clone(probe), Arc::clone(health));
-    Arc::new(move || {
-        let (probe, health) = (Arc::clone(&probe), Arc::clone(&health));
-        Box::pin(async move { probe.reply(&health, detailed).await })
-    })
-}
-
 fn serve(
     config: &RuntimeConfig,
     health: Arc<Health>,
@@ -224,15 +216,17 @@ fn serve(
         extra: vec![served.gather],
     }
     .metrics();
-    let probe = Arc::new(Probe {
-        runtime: RUNTIME_NAME,
-        postgres: Some(served.pool.clone()),
-        valkey: Some(served.valkey),
-    });
+    let probe = Probe {
+        identity: Identity::Runtime(RUNTIME_NAME),
+        checks: vec![
+            postgres_check(served.pool.clone()),
+            valkey_check(served.valkey),
+        ],
+    };
     let runtime_routes = RuntimeRoutes {
         api_key: config.server.api_key.clone(),
-        ready: Some(responder(&probe, &health, false)),
-        internal_ready: Some(responder(&probe, &health, true)),
+        ready: Some(responder(probe.clone(), Arc::clone(&health), false)),
+        internal_ready: Some(responder(probe, Arc::clone(&health), true)),
         internal: Some(served.internal),
         ..RuntimeRoutes::default()
     };

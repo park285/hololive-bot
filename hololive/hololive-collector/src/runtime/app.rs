@@ -122,11 +122,12 @@ struct Served {
 type Assembled = (Arc<Scheduler>, Served);
 
 fn assemble(config: &RuntimeConfig, infra: &Infrastructure) -> Result<Assembled, Failure> {
-    let executor = Arc::new(executor(config, infra)?);
+    let repository = executor_repository(config, infra)?;
+    let executor = Arc::new(executor(config, infra, repository.clone())?);
     let policy = &config.collector.policy;
     let scheduler = Arc::new(Scheduler::new(
         Arc::clone(&executor),
-        executor_repository(config, infra)?,
+        repository,
         SchedulerConfig {
             workers: policy.total_workers,
             queue_capacity: policy.queue_capacity,
@@ -208,7 +209,11 @@ fn executor_repository(
     .context("build collector: collection lease repository")
 }
 
-fn executor(config: &RuntimeConfig, infra: &Infrastructure) -> Result<Executor, Failure> {
+fn executor(
+    config: &RuntimeConfig,
+    infra: &Infrastructure,
+    repository: hololive_collector_lease::Repository,
+) -> Result<Executor, Failure> {
     let collector = &config.collector;
     let (policy, limits) = (&collector.policy, &collector.limits);
     let publisher = Publisher::new(
@@ -231,7 +236,7 @@ fn executor(config: &RuntimeConfig, infra: &Infrastructure) -> Result<Executor, 
     )
     .context("build collector: job registry")?;
     let parts = Parts {
-        repository: executor_repository(config, infra)?,
+        repository,
         registry,
         publisher,
         owner: format!(
@@ -246,7 +251,6 @@ fn executor(config: &RuntimeConfig, infra: &Infrastructure) -> Result<Executor, 
             cleanup_timeout: policy.cleanup_timeout,
             queue_max_age: policy.queue_max_age,
             max_pages: limits.max_pages,
-            max_success_response_bytes: limits.max_success_response_bytes,
             max_target_roster_rows: limits.max_target_roster_rows,
             retry: RetryBounds::new(policy.retry_min, policy.retry_max)
                 .context("build collector: retry bounds")?,

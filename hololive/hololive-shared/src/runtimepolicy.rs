@@ -1,8 +1,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::time::Duration;
-
 use thiserror::Error;
 
 use crate::failure::Failure;
@@ -179,24 +177,6 @@ pub fn validate_holodex_api_key(api_key: &str) -> Result<(), Failure> {
         return Err(Failure::new("HOLODEX_API_KEY is required"));
     }
     Ok(())
-}
-
-pub fn validate_holodex_timeout(timeout: time::Duration) -> Result<Duration, Failure> {
-    positive(timeout, "HOLODEX_TIMEOUT_SECONDS must be positive")
-}
-
-pub fn validate_official_schedule_timeout(timeout: time::Duration) -> Result<Duration, Failure> {
-    positive(
-        timeout,
-        "OFFICIAL_SCHEDULE_TIMEOUT_SECONDS must be positive",
-    )
-}
-
-fn positive(value: time::Duration, message: &'static str) -> Result<Duration, Failure> {
-    Duration::try_from(value)
-        .ok()
-        .filter(|value| !value.is_zero())
-        .ok_or_else(|| Failure::new(message))
 }
 
 pub fn validate_official_schedule_base_url(raw: &str) -> Result<(), Failure> {

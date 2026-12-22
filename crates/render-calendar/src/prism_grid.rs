@@ -4,7 +4,7 @@ use hololive_render::draw::geom::{Rect, circle, pt, rect};
 use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, center, left, tracked, txt};
 
-use super::gfx::{clamp, photo, sparkle};
+use super::gfx::{clamp, sparkle};
 use super::layout::{GRID_CELL_GAP, GRID_CELL_W};
 use super::model::{
     Celebrant, MemberColors, col_alpha, initial, member_palette, shared_group_info,
@@ -327,12 +327,8 @@ fn cutout_portrait(c: &mut Canvas<'_>, th: &Look, d: Disc, e: &Celebrant<'_>) {
 fn portrait_fill(c: &mut Canvas<'_>, d: Disc, e: &Celebrant<'_>, fallback: Rgba) {
     let clip = circle(d.cx, d.cy, d.r);
     if let Some(p) = e.photo {
-        photo(
-            c,
-            p,
-            &clip,
-            Rect::new(d.cx - d.r, d.cy - d.r, 2.0 * d.r, 2.0 * d.r),
-        );
+        let frame = Rect::new(d.cx - d.r, d.cy - d.r, 2.0 * d.r, 2.0 * d.r);
+        c.photo(p, &clip, (frame, 0.0));
         return;
     }
     c.fill(&clip, fallback);

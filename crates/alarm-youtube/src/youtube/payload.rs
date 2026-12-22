@@ -81,31 +81,26 @@ impl LiveCatchup {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MarkerVerdict {
     Suppressed,
     Stale,
-    Unreadable,
-    InvalidTime,
+    InvalidTime(String),
 }
 
-pub fn marker_verdict(marker: &[u8], now: OffsetDateTime) -> MarkerVerdict {
-    let Ok(marker) = serde_json::from_slice::<Option<Marker>>(marker) else {
-        return MarkerVerdict::Unreadable;
-    };
-    let notified = marker
+pub fn marker_verdict(
+    marker: &[u8],
+    now: OffsetDateTime,
+) -> Result<MarkerVerdict, serde_json::Error> {
+    let notified = serde_json::from_slice::<Option<Marker>>(marker)?
         .and_then(|marker| marker.notified_at)
         .unwrap_or_default();
     if notified.is_empty() {
-        return MarkerVerdict::Stale;
+        return Ok(MarkerVerdict::Stale);
     }
-    match notified.parse::<Timestamp>() {
-        Err(_) => MarkerVerdict::InvalidTime,
+    Ok(match notified.parse::<Timestamp>() {
+        Err(_) => MarkerVerdict::InvalidTime(notified),
         Ok(at) if now - at.get() <= LIVE_CATCHUP_SUPPRESS_WINDOW => MarkerVerdict::Suppressed,
         Ok(_) => MarkerVerdict::Stale,
-    }
-}
-
-pub fn marker_suppresses(marker: &[u8], now: OffsetDateTime) -> bool {
-    marker_verdict(marker, now) == MarkerVerdict::Suppressed
+    })
 }

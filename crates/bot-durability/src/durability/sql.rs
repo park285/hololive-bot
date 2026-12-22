@@ -9,6 +9,8 @@ pub(super) const COMMAND_EXECUTION_EXPIRE_STALE: &str =
     include_str!("queries/command_execution_expire_stale.sql");
 pub(super) const COMMAND_EXECUTION_HEARTBEAT: &str =
     include_str!("queries/command_execution_heartbeat.sql");
+pub(super) const COMMAND_EXECUTION_INTERRUPT: &str =
+    include_str!("queries/command_execution_interrupt.sql");
 pub(super) const COMMAND_EXECUTION_STATE: &str =
     include_str!("queries/command_execution_state.sql");
 pub(super) const DURABLE_PRUNE_COMMAND: &str = include_str!("queries/durable_prune_command.sql");

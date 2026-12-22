@@ -5,25 +5,13 @@ use std::sync::LazyLock;
 
 use aws_lc_rs::{hmac, rand};
 
-pub const KEY_ROOM_ID: &str = "room_id";
 pub const KEY_CHAT_ID: &str = "chat_id";
-pub const KEY_CACHE_KEY: &str = "key";
-pub const KEY_CACHE_FIELD: &str = "field";
 pub const UNKNOWN_TOKEN: &str = "unknown";
 pub const PSEUDONYM_PREFIX: &str = "anon:";
 pub const LOGGER_PRIVACY_KEYS: [&str; 5] =
     ["room", "room_name", KEY_CHAT_ID, "user_name", "thread_id"];
 
 const PSEUDONYM_BYTES: usize = 8;
-const SEGMENT_SEPARATOR: char = ':';
-const IDENTIFIER_KEY_RULES: [(&str, usize); 6] = [
-    ("notified:schedule:transition:event:", 4),
-    ("notified:schedule:transition:room:", 3),
-    ("notified:schedule:index:", 2),
-    ("notified:upcoming:event:", 3),
-    ("notified:claim:event:", 4),
-    ("notified:claim:", 3),
-];
 
 static PSEUDONYM_KEY: LazyLock<hmac::Key> = LazyLock::new(|| {
     hmac::Key::generate(hmac::HMAC_SHA256, &rand::SystemRandom::new())
@@ -53,35 +41,4 @@ pub fn identifier_token(value: &str) -> String {
     } else {
         pseudonym(trimmed)
     }
-}
-
-pub fn redact_cache_key(key: &str) -> String {
-    let rule = IDENTIFIER_KEY_RULES
-        .iter()
-        .filter(|(prefix, _)| key.starts_with(prefix))
-        .max_by_key(|(prefix, _)| prefix.len());
-    let Some((prefix, keep_trailing)) = rule else {
-        return key.to_owned();
-    };
-    let remainder = &key[prefix.len()..];
-    format!(
-        "{prefix}{}",
-        pseudonymize_leading(remainder, *keep_trailing)
-    )
-}
-
-fn pseudonymize_leading(remainder: &str, keep_trailing: usize) -> String {
-    let segments = remainder.split(SEGMENT_SEPARATOR).count();
-    if segments <= keep_trailing {
-        return identifier_token(remainder);
-    }
-    let boundary = remainder
-        .match_indices(SEGMENT_SEPARATOR)
-        .nth(segments - keep_trailing - 1)
-        .map_or(remainder.len(), |(index, _)| index);
-    format!(
-        "{}{}",
-        identifier_token(&remainder[..boundary]),
-        &remainder[boundary..]
-    )
 }

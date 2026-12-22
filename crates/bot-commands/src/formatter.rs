@@ -19,7 +19,7 @@ pub use group::{GroupSchedule, MemberStreams};
 pub use history::{
     BroadcastHistoryEntry, BroadcastHistoryFilter, BroadcastTimeSummary, broadcast_history_empty,
 };
-pub use lists::{AlarmListEntry, CalendarEntry, DirectoryEntry, DirectoryGroup};
+pub use lists::{AlarmListEntry, DirectoryEntry, DirectoryGroup};
 pub use streams::{
     LIVE_PAGE_PATH, MAX_PAGE_CHANNELS, PAGE_CHANNEL_PARAM, PAGE_DAYS_PARAM, SCHEDULE_PAGE_PATH,
     Stream, StreamPageView, StreamRow, UPCOMING_PAGE_PATH, is_page_channel_id, live_list,
