@@ -41,4 +41,4 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 cargo test --locked -p hololive-alarm-youtube --lib -- settle_unknown_requires_matching_action_and_claim_xid a_completion_settled_by_a_later_handoff_check_is_still_confirmed
 ```
 
-동기화 커밋: 419d09b1e (직전 동기화 bf90a00a3)
+동기화 커밋: fa1300c73 (직전 동기화 419d09b1e)
