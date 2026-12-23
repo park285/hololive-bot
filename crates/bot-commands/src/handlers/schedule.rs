@@ -93,8 +93,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
             Ok(raw) => raw,
             Err(error) => {
                 tracing::error!(channel_id = channel.id, error = %error, "schedule query failed");
-                ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
-                return Ok(());
+                return Err(ctx.report_failure(ErrorKey::ScheduleQueryFailed).await);
             }
         };
         let Ok(collabs) = self
@@ -105,8 +104,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
                 tracing::error!(error = %failure::render(error), "schedule collab lookup failed");
             })
         else {
-            ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
-            return Ok(());
+            return Err(ctx.report_failure(ErrorKey::ScheduleQueryFailed).await);
         };
         let streams = to_formatter_streams(&raw, &HashMap::new(), &collabs);
         let reply = ctx.reply().for_channel(&channel.id);
@@ -129,8 +127,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
         days: i64,
     ) -> Result<(), HandlerError> {
         let Ok(data) = self.group_schedule(group, days).await else {
-            ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
-            return Ok(());
+            return Err(ctx.report_failure(ErrorKey::ScheduleQueryFailed).await);
         };
         self.send_group_reply(ctx, data).await
     }
@@ -192,8 +189,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
         let Ok(collabs) = self.collabs.display_names(&videos).await.inspect_err(|error| {
             tracing::error!(error = %failure::render(error), "group schedule collab lookup failed");
         }) else {
-            ctx.send_error(ErrorKey::ScheduleQueryFailed).await?;
-            return Ok(());
+            return Err(ctx.report_failure(ErrorKey::ScheduleQueryFailed).await);
         };
         let empty = HashMap::new();
         let members = data

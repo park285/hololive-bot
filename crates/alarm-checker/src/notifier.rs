@@ -382,10 +382,9 @@ impl<K: Kv + Hashes> Notifier<K> {
                 resolve(notification, now),
                 outstanding.clone(),
             );
-            async move { Ok::<_, std::convert::Infallible>((route, task.await)) }
+            async move { (route, task.await) }
         })
-        .await
-        .unwrap_or_else(|never| match never {});
+        .await;
         let mut batch = Batch {
             claimed: Vec::with_capacity(prepared.len()),
             result: SendResult::default(),

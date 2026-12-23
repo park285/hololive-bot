@@ -129,7 +129,7 @@ async fn weekly_attachment_checks_channel_year_and_week_and_preserves_text_chang
         };
         let outcome = fx
             .shared
-            .judge_weekly_poster(&work, (body, &photo), &[])
+            .judge_weekly_poster(&work, (body, &photo), (&[], &mut None))
             .await
             .expect("attachment");
         assert_eq!(outcome, expected);

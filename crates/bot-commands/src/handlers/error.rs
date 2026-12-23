@@ -2,7 +2,9 @@ use hololive_api_shared::{alarmhttp, scheduleposter};
 use hololive_store::member;
 
 use crate::command::CommandType;
+use crate::failuretext::distinct_causes;
 use crate::formatter::HelpError;
+use crate::messaging::ErrorKey;
 use crate::render::ScheduleError;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -81,6 +83,8 @@ pub enum HandlerError {
     },
     #[error("unsupported command: {0}")]
     UnsupportedCommand(CommandType),
+    #[error("command failed after error reply: {0:?}")]
+    Reported(ErrorKey),
 }
 
 impl HandlerError {
@@ -91,6 +95,14 @@ impl HandlerError {
             Self::NoticeRooms { source, .. } => source.is_outcome_unknown(),
             Self::NoticeTimeout { .. } => true,
             _ => false,
+        }
+    }
+
+    pub fn log_text(&self) -> String {
+        match self {
+            Self::ScheduleRender(error @ ScheduleError::Timeout) => error.to_string(),
+            Self::Member(_) | Self::ScheduleRender(_) => distinct_causes(self),
+            _ => self.to_string(),
         }
     }
 }

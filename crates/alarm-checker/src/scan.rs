@@ -17,7 +17,7 @@ use super::recovery::Unstaged;
 use super::sessions::{Session, Sessions};
 use super::targets::{ChannelRooms, Subscribers};
 use super::tier::{Tiers, scheduled_check};
-use super::{Error, channel_of, concurrently, is_upcoming};
+use super::{Error, channel_of, concurrently};
 
 #[cfg(test)]
 mod tests;
@@ -65,6 +65,12 @@ struct Inputs {
     observed: HashMap<String, OffsetDateTime>,
     rooms: HashMap<String, ChannelRooms>,
     settled: Rooms,
+}
+
+#[derive(Default)]
+struct Collected {
+    notifications: Vec<Notification>,
+    errors: Vec<Error>,
 }
 
 #[derive(Debug, Default)]
@@ -167,19 +173,6 @@ fn merge_sessions(streams: &mut Streams, sessions: &[Session]) -> HashMap<String
     observed
 }
 
-fn without_upcoming(notifications: Vec<Notification>) -> Vec<Notification> {
-    notifications
-        .into_iter()
-        .filter(|notification| {
-            !notification
-                .broadcast
-                .stream
-                .as_ref()
-                .is_some_and(is_upcoming)
-        })
-        .collect()
-}
-
 impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
     pub const fn new(source: S, shared: Arc<Shared<K>>, lookback: time::Duration) -> Self {
         Self {
@@ -192,7 +185,7 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
     pub async fn check(&self, policy: &Policy, now: OffsetDateTime) -> Checked {
         let (current, collected) = self.gather(policy, now).await;
         match collected {
-            Ok(found) => self.finish(found, current.as_ref(), now).await,
+            Ok(collected) => self.finish(collected, current.as_ref(), now).await,
             Err(error) => self.recover_after(current.as_ref(), now, error).await,
         }
     }
@@ -201,7 +194,7 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
         &self,
         policy: &Policy,
         now: OffsetDateTime,
-    ) -> (Option<Streams>, Result<Vec<Notification>, Error>) {
+    ) -> (Option<Streams>, Result<Collected, Error>) {
         let due = match self.ready(now).await {
             Ok(due) => due,
             Err(error) => return (None, Err(error)),
@@ -209,7 +202,7 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
         let fetched = fetch(&self.source, &due, HOLODEX_BUDGET).await;
         let current = fetched.as_ref().ok().cloned();
         let collected = match self.load(due, fetched, now).await {
-            Ok(inputs) => self.collect(policy, inputs, now).await,
+            Ok(inputs) => Ok(self.collect(policy, inputs, now).await),
             Err(error) => Err(error),
         };
         (current, collected)
@@ -222,23 +215,21 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
 
     async fn finish(
         &self,
-        found: Vec<Notification>,
+        collected: Collected,
         current: Option<&Streams>,
         now: OffsetDateTime,
     ) -> Checked {
-        let mut notifications = without_upcoming(found);
+        let Collected {
+            mut notifications,
+            mut errors,
+        } = collected;
         match self.shared.recover(current, now).await {
-            Ok(recovered) => {
-                notifications.extend(recovered);
-                Checked {
-                    notifications,
-                    error: None,
-                }
-            }
-            Err(error) => Checked {
-                notifications,
-                error: Some(error),
-            },
+            Ok(recovered) => notifications.extend(recovered),
+            Err(error) => errors.push(error),
+        }
+        Checked {
+            notifications,
+            error: Error::join(errors),
         }
     }
 
@@ -362,12 +353,7 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
         Ok(())
     }
 
-    async fn collect(
-        &self,
-        policy: &Policy,
-        mut inputs: Inputs,
-        now: OffsetDateTime,
-    ) -> Result<Vec<Notification>, Error> {
+    async fn collect(&self, policy: &Policy, mut inputs: Inputs, now: OffsetDateTime) -> Collected {
         let mut works = Vec::new();
         {
             let mut tiers = self.shared.tiers();
@@ -390,24 +376,31 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
             observed: inputs.observed,
             settled: inputs.settled,
         });
-        let batches = concurrently(CHANNEL_CONCURRENCY, works, |work| {
+        let outcomes = concurrently(CHANNEL_CONCURRENCY, works, |work| {
             let shared = Arc::clone(&self.shared);
             let context = Arc::clone(&context);
             async move { shared.channel(work, &context).await }
         })
-        .await?;
-        Ok(batches.into_iter().flatten().collect())
+        .await;
+        let mut collected = Collected::default();
+        for outcome in outcomes {
+            match outcome {
+                Ok(notifications) => collected.notifications.extend(notifications),
+                Err(error) => collected.errors.push(error),
+            }
+        }
+        collected
     }
 }
 
 impl<K: Kv + Hashes> Shared<K> {
     async fn channel(&self, work: Work, context: &Context) -> Result<Vec<Notification>, Error> {
-        let notifications = self.build(&work, context).await?;
-        self.stage(&work.channel, context.now, &notifications)
+        let built = self.build(&work, context).await?;
+        self.stage(&work.channel, context.now, &built.staged)
             .await?;
         let next_check_at = scheduled_check(context.now, &work.streams, &context.policy);
         self.tiers()
             .update(context.now, &work.channel, next_check_at);
-        Ok(notifications)
+        Ok(built.direct)
     }
 }

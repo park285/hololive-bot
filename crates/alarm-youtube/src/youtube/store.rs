@@ -48,6 +48,7 @@ pub use sweep::{
 pub use terminal::{TerminalResult, Tracking};
 
 const STORE_DEADLINE: Duration = Duration::from_secs(30);
+const SETTLEMENT_DEADLINE: Duration = Duration::from_secs(5);
 const ERROR_CHARS: usize = 500;
 
 fn compose(template: &'static str, placeholder: &str, fragment: &'static str) -> Statement {
@@ -321,10 +322,12 @@ impl Store {
     }
 
     async fn settlement_lease(&self) -> Result<Lease, StoreError> {
-        Ok(self
-            .pool
-            .acquire_control_until(Instant::now() + STORE_DEADLINE)
-            .await?)
+        self.settlement_lease_until(Instant::now() + STORE_DEADLINE)
+            .await
+    }
+
+    async fn settlement_lease_until(&self, deadline: Instant) -> Result<Lease, StoreError> {
+        Ok(self.pool.acquire_control_until(deadline).await?)
     }
 }
 

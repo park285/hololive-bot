@@ -16,7 +16,7 @@ mod streams;
 #[cfg(test)]
 mod tests;
 
-pub use client::{Client, platform_tls};
+pub use client::Client;
 pub use config::{Config, DistributedRateLimit, MAX_RETRY_ATTEMPTS};
 pub use coordination::Coordination;
 pub use error::Error;

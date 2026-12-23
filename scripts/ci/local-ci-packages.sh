@@ -18,11 +18,6 @@ checkout_changed_paths() {
         git ls-files --others --exclude-standard -z
 }
 
-load_changed_files() {
-    mapfile -d '' -t changed_files < <(checkout_changed_paths "$1")
-    wait "$!"
-}
-
 is_metadata_path() {
     case "$1" in
         hololive/*/queries/*|hololive/*/testqueries/*|hololive/*/testdata/*|crates/*/queries/*|crates/*/testqueries/*|crates/*/testdata/*) return 1 ;;
@@ -111,35 +106,23 @@ scripttest_packages_for() {
 }
 
 configure_scripttest_packages() {
-    local file package require_mapping=false
+    local file package
     local -A scripttest=()
     SCRIPTTEST_PACKAGES=(--tests)
-    if [[ "${1:-}" == --pull-request ]]; then
-        require_mapping=true
-        shift
-    else
-        case "${LOCAL_CI_SCRIPTTEST_SCOPE}" in
-            all) return 0 ;;
-            changed) set -- "${changed_files[@]}" ;;
-            *)
-                echo "unsupported LOCAL_CI_SCRIPTTEST_SCOPE=${LOCAL_CI_SCRIPTTEST_SCOPE}; expected all or changed" >&2
-                return 1
-                ;;
-        esac
-    fi
+    [[ "${1:-}" == --pull-request ]] || return 0
+    shift
     for file in "$@"; do
-        if [[ "$require_mapping" == true && ( ! -f "$file" || "$file" == scripts/ci/* || "$file" == .github/* ) ]]; then
+        if [[ ! -f "$file" || "$file" == scripts/ci/* || "$file" == .github/* ]]; then
             return 0
         fi
         if is_metadata_path "${file}"; then
-            if [[ "$require_mapping" == true && "$file" != *.md ]]; then
+            if [[ "$file" != *.md ]]; then
                 return 0
             fi
             continue
         fi
         case "${file}" in
-            hololive/hololive-scripttest/src/*|hololive/hololive-scripttest/Cargo.toml|Cargo.toml|Cargo.lock|rust-toolchain.toml|\
-            scripts/ci/local-ci*.sh|scripts/ci/run-script-tests.sh|scripts/ci/pre-push-gate.sh)
+            hololive/hololive-scripttest/src/*|hololive/hololive-scripttest/Cargo.toml|Cargo.toml|Cargo.lock|rust-toolchain.toml)
                 return 0
                 ;;
             hololive/hololive-scripttest/tests/*)
@@ -155,7 +138,7 @@ configure_scripttest_packages() {
                 ;;
         esac
         scripttest_packages_for "${file}"
-        if [[ "$require_mapping" == true && ${#SCRIPTTEST_MATCHES[@]} == 0 ]]; then
+        if (( ${#SCRIPTTEST_MATCHES[@]} == 0 )); then
             return 0
         fi
         for package in "${SCRIPTTEST_MATCHES[@]}"; do

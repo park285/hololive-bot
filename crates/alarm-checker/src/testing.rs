@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use hololive_alarm_core::ledger::Store;
 use hololive_alarm_core::payload::{Channel, Stream};
+use hololive_alarm_youtube::keys;
 use hololive_alarm_youtube::kv::memory::MemoryKv;
 use hololive_alarm_youtube::kv::{Hashes, Kv, KvError};
 use hololive_db::postgres::{Pool, Querier, Row, Statement, ToSql};
@@ -14,7 +15,7 @@ use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
-use super::dedup::Dedup;
+use super::dedup::{Dedup, NOTIFICATION_TTL};
 use super::holodex::LiveSource;
 use super::metrics::Metrics;
 use super::scan::Shared;
@@ -49,6 +50,14 @@ pub fn upcoming(id: &str, start: OffsetDateTime) -> Stream {
     stream(id, "upcoming", start)
 }
 
+pub fn on_channel(id: &str, mut stream: Stream) -> Stream {
+    id.clone_into(&mut stream.channel_id);
+    if let Some(channel) = stream.channel.as_mut() {
+        id.clone_into(&mut channel.id);
+    }
+    stream
+}
+
 #[derive(Default)]
 pub struct TestKv {
     pub kv: MemoryKv,
@@ -71,6 +80,19 @@ impl TestKv {
 
     pub fn stall_hashes(&self, stalled: bool) {
         self.stalled.store(stalled, Ordering::SeqCst);
+    }
+
+    pub async fn corrupt_schedule(&self, room: &str, stream: &Stream) {
+        let index = keys::Event {
+            room_id: room,
+            channel_id: &stream.channel_id,
+            stream_id: &stream.id,
+            title: &stream.title,
+        }
+        .schedule_index();
+        self.set(&index, "{", NOTIFICATION_TTL)
+            .await
+            .expect("corrupt schedule index");
     }
 
     fn stall(&self) -> impl Future<Output = ()> + Send + use<> {

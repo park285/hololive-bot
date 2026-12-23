@@ -195,7 +195,7 @@ pub enum Error {
     #[error("netguard: too many redirects")]
     TooManyRedirects,
     #[error("netguard: load platform tls")]
-    Tls(#[source] hololive_holodex::Error),
+    Tls(#[source] rustls::Error),
     #[error("netguard: build http client")]
     Build(#[source] reqwest::Error),
 }
@@ -386,7 +386,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(options: Options) -> Result<Self, Error> {
-        let tls = hololive_holodex::platform_tls().map_err(Error::Tls)?;
+        let tls = hololive_shared::tls::platform_client_config().map_err(Error::Tls)?;
         let policy = Arc::new(options.policy);
         let https_only = policy.check_scheme("http").is_err();
         let redirect_policy = Arc::clone(&policy);

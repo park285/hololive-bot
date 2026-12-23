@@ -1,11 +1,10 @@
 use std::time::SystemTime;
 
 use hololive_db::postgres::{Json, Querier, Row, Statement};
-use hololive_model::contracts::sourceobservation::{AbsenceCapability, negative_eligible};
 use hololive_shared::strictjson;
 use hololive_youtube_canonical::model::LiveStatus;
 use hololive_youtube_reconcile::live::{
-    AbsenceSlot, Evidence, FactStatus, LifecycleOrigin, SessionState, State,
+    AbsenceSlot, Evidence, FactStatus, State, ignored_history_required,
 };
 use serde_json::value::RawValue;
 
@@ -41,10 +40,10 @@ pub async fn load_for_positive(
             before_positive |= fact.status == FactStatus::Upcoming || !fact.live_start_confirmed;
         }
     }
-    if channels.is_empty() && !scoped_negative(evidence) {
+    if channels.is_empty() && !evidence.scoped_negative() {
         return load_current(querier, state, evidence).await;
     }
-    let ids = ignored_load_ids(state, evidence);
+    let ids = ignored_history_required(state, evidence);
     load_ignored(querier, state, &ids).await?;
     channels.sort();
     channels.dedup();
@@ -61,45 +60,9 @@ async fn load_current(
     if state.absence_slots.is_empty() {
         return Ok(());
     }
-    let mut ids = ignored_load_ids(state, evidence);
+    let mut ids = ignored_history_required(state, evidence);
     ids.retain(|id| !evidence.sessions.iter().any(|fact| &fact.video_id == id));
     load_ignored(querier, state, &ids).await
-}
-
-fn scoped_negative(evidence: &Evidence) -> bool {
-    negative_eligible(evidence.completeness, evidence.continuity)
-        && evidence.kind.absence_capability() == AbsenceCapability::Scoped
-}
-
-fn ignored_load_ids(state: &State, evidence: &Evidence) -> Vec<String> {
-    state
-        .sessions
-        .iter()
-        .filter(|(video_id, session)| needs_ignored(video_id, session, evidence))
-        .map(|(video_id, _)| video_id.clone())
-        .collect()
-}
-
-fn needs_ignored(video_id: &str, session: &SessionState, evidence: &Evidence) -> bool {
-    if !session.head_present
-        || session.status == LiveStatus::Ended
-        || session.ignored_absences.is_some()
-    {
-        return false;
-    }
-    let unpromoted_metadata = session.present
-        && matches!(
-            session.lifecycle_origin,
-            LifecycleOrigin::MetadataOnly | LifecycleOrigin::LegacyUnknown
-        )
-        && session.clock.last_upcoming_positive_at.is_none()
-        && session.clock.last_live_positive_at.is_none();
-    !unpromoted_metadata
-        || evidence.sessions.iter().any(|fact| {
-            fact.video_id == video_id
-                && ((fact.status == FactStatus::Upcoming && session.status != LiveStatus::Live)
-                    || (fact.status == FactStatus::Live && fact.live_start_confirmed))
-        })
 }
 
 pub async fn load_slots(

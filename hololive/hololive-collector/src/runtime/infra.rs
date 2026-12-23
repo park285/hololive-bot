@@ -11,7 +11,7 @@ use hololive_collector_youtubejs::{
     DEFAULT_REQUEST_BODY_LIMIT, Helper, RateLimiter, Rpc, RpcMetrics,
 };
 use hololive_db::database::{self, DatabaseError, RuntimePool};
-use hololive_db::postgres::{self, Pool};
+use hololive_db::postgres::Pool;
 use hololive_model::contracts::sourceobservation::Provider;
 use hololive_shared::failure::{Context, Failure};
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -178,15 +178,7 @@ pub async fn open_database(
 }
 
 const fn timed_out(error: &DatabaseError) -> bool {
-    matches!(
-        error,
-        DatabaseError::Pool(
-            postgres::Error::ConnectTimeout
-                | postgres::Error::StartupPingTimeout
-                | postgres::Error::AcquireTimeout
-                | postgres::Error::DeadlineExceeded
-        )
-    )
+    matches!(error, DatabaseError::Pool(error) if error.is_timeout())
 }
 
 type Started = (Arc<Helper>, Arc<Rpc>, Arc<RpcMetrics>);

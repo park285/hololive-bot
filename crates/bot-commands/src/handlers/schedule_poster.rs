@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use hololive_api_shared::scheduleposter::{CardRequest, PublishedSchedule};
+use hololive_shared::failure;
 use hololive_store::member::Member;
 use time::OffsetDateTime;
 use time::macros::offset;
@@ -89,9 +90,7 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
         ctx: &DispatchContext<'_, R>,
         members: &[Member],
     ) -> Result<(), HandlerError> {
-        let Some(published) = self.load_published(ctx, members).await? else {
-            return Ok(());
-        };
+        let published = self.load_published(ctx, members).await?;
         if published.is_empty() {
             let text = ctx.formatter.schedule_poster_not_found();
             if text.is_empty() {
@@ -117,7 +116,7 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
         &self,
         ctx: &DispatchContext<'_, R>,
         members: &[Member],
-    ) -> Result<Option<Vec<LoadedMemberSchedule>>, HandlerError> {
+    ) -> Result<Vec<LoadedMemberSchedule>, HandlerError> {
         let day = jst_day(ctx.now);
         let mut published = Vec::with_capacity(members.len());
         for member in members {
@@ -132,13 +131,14 @@ impl<P: SchedulePosterReader, C: ScheduleCardRenderer, L: MemberLookup>
                 }),
                 Ok(None) => {}
                 Err(error) => {
-                    tracing::error!(channel_id = member.channel_id, error = %error, "failed to load schedule poster");
-                    ctx.send_error(ErrorKey::SchedulePosterQueryFailed).await?;
-                    return Ok(None);
+                    tracing::error!(channel_id = member.channel_id, error = %failure::render(&error), "failed to load schedule poster");
+                    return Err(ctx
+                        .report_failure(ErrorKey::SchedulePosterQueryFailed)
+                        .await);
                 }
             }
         }
-        Ok(Some(published))
+        Ok(published)
     }
 }
 

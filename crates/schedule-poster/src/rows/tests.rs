@@ -314,24 +314,40 @@ async fn a_rejected_model_request_fails_the_poster() {
     assert_eq!(fx.server.requests(":streamGenerateContent").len(), 3);
 }
 
-fn api_stage_error(code: i64) -> StageError {
+type RunCase = (&'static [Option<i64>], (bool, bool));
+
+fn run_failure(code: Option<i64>) -> StageError {
     StageError::Vertex {
         action: "extract poster rows",
-        source: VertexError::Api(ApiError {
-            code,
-            ..ApiError::default()
-        }),
+        source: code.map_or_else(
+            || VertexError::Unreachable(Box::from("connection refused")),
+            |code| {
+                VertexError::Api(ApiError {
+                    code,
+                    ..ApiError::default()
+                })
+            },
+        ),
     }
 }
 
 #[test]
 fn extract_run_failures_are_classified_regardless_of_their_order() {
-    for codes in [[500, 503], [503, 500]] {
-        let errors = codes.map(api_stage_error);
-        assert!(service_failure(errors.iter()), "{codes:?}");
-    }
-    for codes in [[400, 503], [503, 400]] {
-        let errors = codes.map(api_stage_error);
-        assert!(any_rejected(errors.iter()), "{codes:?}");
+    let cases: [RunCase; 10] = [
+        (&[Some(500), Some(503)], (true, false)),
+        (&[Some(503), Some(500)], (true, false)),
+        (&[Some(400), Some(503)], (true, true)),
+        (&[Some(503), Some(400)], (true, true)),
+        (&[None, None, Some(500)], (true, false)),
+        (&[None, Some(500), None], (true, false)),
+        (&[Some(500), None, None], (true, false)),
+        (&[None, Some(400)], (true, true)),
+        (&[Some(400), None], (true, true)),
+        (&[Some(500), Some(500), Some(500)], (false, false)),
+    ];
+    for (codes, expected) in cases {
+        let errors: Vec<StageError> = codes.iter().copied().map(run_failure).collect();
+        let classified = (service_failure(errors.iter()), any_rejected(errors.iter()));
+        assert_eq!(classified, expected, "{codes:?}");
     }
 }

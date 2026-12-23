@@ -6,6 +6,7 @@ use hololive_db::postgres::{self, Pool, Querier, Statement};
 use hololive_model::contracts::sourceobservation::Status;
 use hololive_shared::failure::render;
 use hololive_youtube_observation::DeadLetterInput;
+use workercontract::AttemptTotals;
 
 use super::super::error::{Fault, retryable, transient_sql_state};
 use super::super::metrics::QueueObservation;
@@ -279,6 +280,29 @@ async fn connection_loss_during_consume_is_retried() {
         (1, 0)
     );
     assert!(!harness.supervisor.shared.degraded());
+}
+
+#[tokio::test]
+async fn a_connect_timeout_during_consume_counts_as_a_timed_out_attempt() {
+    let (letters, retries) = (Recorder::default(), Arc::new(AtomicUsize::new(0)));
+    let connect_timeout = || query(postgres::Error::ConnectTimeout);
+    let harness = harness(dead_letter_fake(connect_timeout, &letters, &retries));
+    harness
+        .supervisor
+        .process(&work(36, "ab", "UC_CONNECT_TIMEOUT"))
+        .await
+        .expect("process");
+    assert_eq!(
+        harness.supervisor.shared.totals.snapshot().attempts,
+        AttemptTotals {
+            timeout: 1,
+            ..AttemptTotals::default()
+        }
+    );
+    assert_eq!(
+        (retries.load(Ordering::SeqCst), letters.take().len()),
+        (1, 0)
+    );
 }
 
 #[tokio::test]

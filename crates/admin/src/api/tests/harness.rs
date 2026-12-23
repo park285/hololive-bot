@@ -91,7 +91,7 @@ fn streams() -> Provider {
         },
         ..defaults
     };
-    let tls = hololive_holodex::platform_tls().expect("tls");
+    let tls = hololive_shared::tls::platform_client_config().expect("tls");
     let client =
         hololive_holodex::Client::new(config, &Secret::new("key"), tls, None).expect("holodex");
     Provider::new(Arc::new(client), 2)

@@ -5,15 +5,16 @@ use hololive_model::contracts::sourceobservation::{Completeness, Continuity};
 use hololive_youtube_canonical::model::LiveStatus;
 
 use super::super::{
-    AbsenceSlot, Decision, EndEvidenceKind, Evidence, FactStatus, PendingEnd, ReduceError,
-    SessionFact, SessionState, State, finalize_due, reduce,
+    AbsenceSlot, Decision, EndEvidenceKind, Evidence, FactStatus, LifecycleOrigin, PendingEnd,
+    ReduceError, SessionFact, SessionState, State, finalize_due, ignored_history_required, reduce,
 };
 use super::{
     CHANNEL, Grade, at, channel_coverage, complete, hours, minutes, pending_end, snapshot, sorted,
-    stored, video_check,
+    stored, video_check, with_session,
 };
 
 const DUE: &str = "end-due";
+const HEAD: &str = "head-1";
 
 pub(super) fn base() -> SystemTime {
     at("2026-08-14T00:00:00Z")
@@ -340,6 +341,158 @@ fn ignored_absence_history_is_required_only_when_read() {
     let (narrowed, _) = narrow(&full, &[], true);
     assert!(reduce(narrowed, &evidence, hours(1), evidence.received_at).is_ok());
     assert_eq!(Duration::ZERO, Duration::from_secs(0));
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Head {
+    origin: LifecycleOrigin,
+    positive: Option<LiveStatus>,
+    status: LiveStatus,
+    present: bool,
+}
+
+impl Head {
+    fn all() -> Vec<Self> {
+        let origins = [
+            LifecycleOrigin::MetadataOnly,
+            LifecycleOrigin::Observed,
+            LifecycleOrigin::LegacyUnknown,
+        ];
+        let positives = [None, Some(LiveStatus::Upcoming), Some(LiveStatus::Live)];
+        let statuses = [LiveStatus::Upcoming, LiveStatus::Live, LiveStatus::Ended];
+        origins
+            .into_iter()
+            .flat_map(|origin| positives.map(move |positive| (origin, positive)))
+            .flat_map(|(origin, positive)| statuses.map(move |status| (origin, positive, status)))
+            .flat_map(|(origin, positive, status)| {
+                [true, false].map(move |present| Self {
+                    origin,
+                    positive,
+                    status,
+                    present,
+                })
+            })
+            .collect()
+    }
+
+    fn session(self) -> SessionState {
+        let mut session = observed(HEAD, self.status);
+        session.lifecycle_origin = self.origin;
+        session.present = self.present;
+        session.ignored_absences = None;
+        match self.positive {
+            Some(LiveStatus::Upcoming) => session.clock.last_upcoming_positive_at = Some(base()),
+            Some(LiveStatus::Live) => session.clock.last_live_positive_at = Some(base()),
+            Some(LiveStatus::Ended) | None => {}
+        }
+        session
+    }
+
+    const fn required(self) -> [bool; 5] {
+        match (self.status, self.origin, self.positive, self.present) {
+            (LiveStatus::Ended, ..) => [false; 5],
+            (_, LifecycleOrigin::Observed, ..) | (_, _, Some(_), _) | (.., false) => [true; 5],
+            (LiveStatus::Upcoming, _, None, true) => [false, true, true, false, false],
+            (LiveStatus::Live, _, None, true) => [false, false, true, false, false],
+        }
+    }
+}
+
+fn head_evidence() -> [Evidence; 5] {
+    let unconfirmed = SessionFact {
+        live_start_confirmed: false,
+        ..session_fact(HEAD, FactStatus::Live)
+    };
+    [
+        Vec::new(),
+        vec![session_fact(HEAD, FactStatus::Upcoming)],
+        vec![session_fact(HEAD, FactStatus::Live)],
+        vec![unconfirmed],
+        vec![session_fact(HEAD, FactStatus::Ended)],
+    ]
+    .map(|facts| complete(3001, base() + hours(2), facts))
+}
+
+fn head_cases() -> Vec<(Head, Evidence, bool)> {
+    Head::all()
+        .into_iter()
+        .flat_map(|head| {
+            head_evidence()
+                .into_iter()
+                .zip(head.required())
+                .map(move |(evidence, required)| (head, evidence, required))
+        })
+        .collect()
+}
+
+#[test]
+fn ignored_history_is_required_for_confirmed_head_only_and_promoted_sessions() {
+    for (head, evidence, required) in head_cases() {
+        let want: &[&str] = if required { &[HEAD] } else { &[] };
+        assert_eq!(
+            ignored_history_required(&with_session(head.session()), &evidence),
+            want,
+            "{head:?} {:?}",
+            evidence.sessions
+        );
+    }
+}
+
+#[test]
+fn ignored_history_is_not_required_without_a_head_or_when_already_loaded() {
+    for (head, evidence, _) in head_cases() {
+        let headless = SessionState {
+            head_present: false,
+            ..head.session()
+        };
+        let loaded = SessionState {
+            ignored_absences: Some(Vec::new()),
+            ..head.session()
+        };
+        for session in [headless, loaded] {
+            assert_eq!(
+                ignored_history_required(&with_session(session), &evidence),
+                [""; 0]
+            );
+        }
+    }
+}
+
+#[test]
+fn required_ignored_history_is_all_that_reduce_reads() {
+    for (head, evidence, _) in head_cases() {
+        let mut state = with_session(head.session());
+        state.absence_slots = full_state().absence_slots;
+        for video_id in ignored_history_required(&state, &evidence) {
+            let session = state.sessions.get_mut(&video_id).expect("required session");
+            session.ignored_absences = Some(Vec::new());
+        }
+        let reduced = reduce(state, &evidence, hours(1), evidence.received_at);
+        assert!(
+            reduced.is_ok(),
+            "{head:?} {:?} {reduced:?}",
+            evidence.sessions
+        );
+    }
+}
+
+#[test]
+fn required_ignored_history_lists_only_matching_sessions_in_id_order() {
+    let mut state = full_state();
+    for video_id in ["meta-1", "meta-2"] {
+        let mut metadata = observed(video_id, LiveStatus::Upcoming);
+        metadata.lifecycle_origin = LifecycleOrigin::MetadataOnly;
+        insert(&mut state, metadata);
+    }
+    for session in state.sessions.values_mut() {
+        session.ignored_absences = None;
+    }
+    let promoting = vec![session_fact("meta-2", FactStatus::Upcoming)];
+    let evidence = complete(3002, base() + hours(2), promoting);
+    assert_eq!(
+        ignored_history_required(&state, &evidence),
+        ["live-1", "live-2", "meta-2", "up-1"]
+    );
 }
 
 #[test]

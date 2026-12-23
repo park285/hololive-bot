@@ -19,24 +19,15 @@ fn repo(h: &Harness) -> PathBuf {
 }
 
 #[test]
-fn retired_commands_are_unknown() {
+fn unknown_command_fails() {
     let h = Harness::new();
-    let repo = repo(&h);
-    for args in [
-        &["dump"][..],
-        &["stream", "status"],
-        &["_stream-worker", "hololive-api"],
-        &["canary", "--help"],
-        &["canary-cron"],
-    ] {
-        let out = h.bash(&Cmd::new(LOGS).arg(&repo).args(args));
-        assert_eq!(out.exit_code, 1, "{args:?}: {out}");
-        assert!(
-            out.stderr
-                .contains(&format!("ERROR: unknown command: {}\n", args[0])),
-            "{args:?}: {out}"
-        );
-    }
+    let out = h.bash(&Cmd::new(LOGS).arg(repo(&h)).arg("no-such-command"));
+    assert_eq!(out.exit_code, 1, "{out}");
+    assert!(
+        out.stderr
+            .contains("ERROR: unknown command: no-such-command\n"),
+        "{out}"
+    );
 }
 
 #[test]

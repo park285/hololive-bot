@@ -11,7 +11,10 @@ pass, 2026-09-28).
 - ACL changes: admin ACL routes (`POST/DELETE /api/holo/rooms`, `POST /api/holo/rooms/acl`) write PostgreSQL and then
   the in-memory snapshot of the single process-owned `Acl`(`crates/api-shared/src/acl.rs`). The bot plane reads the same instance, so the
   change is visible to bot ingress decisions before the admin response returns; there is no reload or propagation
-  step. `POST /api/holo/rooms/acl` with both `enabled` and `mode` applies them as two steps without a transaction: if
+  step. A repeated change always runs its PostgreSQL statement, even when the snapshot already holds the requested
+  value: after a failed or unknown write it brings the stored rows to the requested state, and a database failure
+  answers 500.
+  `POST /api/holo/rooms/acl` with both `enabled` and `mode` applies them as two steps without a transaction: if
   the second step fails, the first may already be committed; a committed partial change is recorded as `acl_update`
   activity with `partial=true`. No Valkey ACL mirror exists. The ACL instance uses the bot pool and the bot-plane
   `KAKAO_ROOMS`/`KAKAO_ACL_*` seed (`Infrastructure::open`, `hololive/hololive-api/src/app/infra.rs`).
@@ -19,8 +22,8 @@ pass, 2026-09-28).
   are required. `mode` is the ACL mode the caller read; when it differs from the current mode the change is rejected
   with `409 {"error":"ACL mode changed","code":"acl_mode_changed"}` and nothing is written. A change that is already in
   the requested state (adding a listed room, removing an unlisted one) returns `200 {"status":"ok","message":...,
-  "changed":false}` without a write; an applied change returns `changed:true`. A non-chatID or empty `room` and a
-  missing or unknown `mode` return 400. Room changes no longer answer 404 or 409 for the no-op case.
+  "changed":false}` and leaves the stored rows unchanged; an applied change returns `changed:true`. A non-chatID or
+  empty `room` and a missing or unknown `mode` return 400. Room changes no longer answer 404 or 409 for the no-op case.
 
 ## Contract ID
 
@@ -119,6 +122,7 @@ application, preserving the distinction from a confirmed worker rejection.
 - Persist-before-publish: `crates/admin/src/settings/tests/service.rs` (`cargo test -p hololive-admin --lib -- settings::tests`).
 - Stored-file validation: `crates/admin/src/settings/tests/service.rs` (`unsupported_or_unreadable_stored_files_fail_construction`).
 - ACL concurrent mutations and committed snapshot: `crates/api-shared/src/acl/tests.rs` (`a_pending_add_is_invisible_and_later_mutations_wait_for_it`, `rooms_written_by_another_instance_converge`)
+- Repeated ACL changes against diverged rows and a failed database: `crates/api-shared/src/acl/tests.rs` (`repeating_the_state_in_memory_repairs_diverged_rows`, `an_unreachable_database_fails_repeated_changes_but_not_rejections`)
 - Single process ACL instance: `hololive/hololive-api/src/app/planes.rs` (`Arc::clone(&infra.acl)`로 한 인스턴스를 공유하며 전용 시험은 없음)
 
 ## Known gaps

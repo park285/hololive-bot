@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use hololive_db::postgres::Error as PgError;
 use hololive_store::member::Member;
 
-use super::{ErrorLog, FakeReply, cmd, error_event, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, reported_key, test_formatter, test_now};
 use crate::collabmembers;
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{CollabMembersReader, DispatchContext, LiveHandler, LiveQueryReader};
@@ -233,14 +233,15 @@ async fn live_reports_query_failure_and_partial_unavailable() {
         formatter: &formatter,
         now: test_now(),
     };
-    LiveHandler::new(
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+    let failed = LiveHandler::new(
         FakeLiveReader::failing(),
         FakeCollabs::default(),
         FakeLookup::new(vec![]),
     )
     .execute(&ctx, "")
-    .await
-    .expect("query err");
+    .await;
     LiveHandler::new(
         FakeLiveReader::ok(live_snapshot(Status::Partial, vec![])),
         FakeCollabs::default(),
@@ -250,6 +251,14 @@ async fn live_reports_query_failure_and_partial_unavailable() {
     .await
     .expect("partial empty");
 
+    assert_eq!(reported_key(failed), ErrorKey::LiveStreamQueryFailed);
+    assert_eq!(
+        log.events(),
+        [error_event(
+            "live stream query failed",
+            "read live query snapshot: postgres: pool is closed",
+        )]
+    );
     assert_eq!(
         reply.messages()[0],
         formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)
@@ -270,7 +279,7 @@ async fn live_collab_failure_logs_the_cause() {
     };
     let log = ErrorLog::default();
     let _logging = tracing::subscriber::set_default(log.clone());
-    LiveHandler::new(
+    let failed = LiveHandler::new(
         FakeLiveReader::ok(live_snapshot(Status::Complete, vec![])),
         FakeCollabs {
             fail: true,
@@ -279,9 +288,9 @@ async fn live_collab_failure_logs_the_cause() {
         FakeLookup::new(vec![]),
     )
     .execute(&ctx, "")
-    .await
-    .expect("collab err");
+    .await;
 
+    assert_eq!(reported_key(failed), ErrorKey::LiveStreamQueryFailed);
     assert_eq!(
         reply.messages(),
         [formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)]

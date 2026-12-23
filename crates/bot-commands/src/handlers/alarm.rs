@@ -1,6 +1,6 @@
 use hololive_model::contracts::alarm::AlarmKind;
 use hololive_model::contracts::alarm::subscription::{Subscribe, Unsubscribe};
-use hololive_shared::{mekparkhost, privacylog};
+use hololive_shared::{failure, mekparkhost, privacylog};
 
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
@@ -72,9 +72,8 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
         let added = match self.alarms.subscribe(&request).await {
             Ok(added) => added,
             Err(error) => {
-                tracing::error!(channel = channel.name, error = %error, "Failed to add alarm");
-                ctx.send_error(ErrorKey::AlarmAddFailed).await?;
-                return Ok(());
+                tracing::error!(channel = channel.name, error = %failure::render(&error), "Failed to add alarm");
+                return Err(ctx.report_failure(ErrorKey::AlarmAddFailed).await);
             }
         };
         let message = ctx
@@ -116,9 +115,8 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
         let removed = match self.alarms.unsubscribe(&request).await {
             Ok(removed) => removed,
             Err(error) => {
-                tracing::error!(channel = channel.name, error = %error, "Failed to remove alarm");
-                ctx.send_error(ErrorKey::AlarmRemoveFailed).await?;
-                return Ok(());
+                tracing::error!(channel = channel.name, error = %failure::render(&error), "Failed to remove alarm");
+                return Err(ctx.report_failure(ErrorKey::AlarmRemoveFailed).await);
             }
         };
         let message = ctx
@@ -138,9 +136,8 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
         let subscriptions = match self.alarms.room_view(&ctx.cmd.room).await {
             Ok(subscriptions) => subscriptions,
             Err(error) => {
-                tracing::error!(error = %error, "Failed to list alarms");
-                ctx.send_error(ErrorKey::AlarmListFailed).await?;
-                return Ok(());
+                tracing::error!(error = %failure::render(&error), "Failed to list alarms");
+                return Err(ctx.report_failure(ErrorKey::AlarmListFailed).await);
             }
         };
         let entries: Vec<AlarmListEntry> = subscriptions
@@ -162,9 +159,8 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
         let cleared = match self.alarms.clear(&ctx.cmd.room).await {
             Ok(cleared) => cleared,
             Err(error) => {
-                tracing::error!(error = %error, "Failed to clear alarms");
-                ctx.send_error(ErrorKey::AlarmClearFailed).await?;
-                return Ok(());
+                tracing::error!(error = %failure::render(&error), "Failed to clear alarms");
+                return Err(ctx.report_failure(ErrorKey::AlarmClearFailed).await);
             }
         };
         let count = usize::try_from(cleared).unwrap_or(usize::MAX);

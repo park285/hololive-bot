@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use hololive_db::postgres::{Querier, Row, Statement};
 use thiserror::Error;
@@ -100,6 +100,18 @@ impl ApplyError {
     pub(super) fn of(outcome: ApplyOutcome, error: StoreError) -> Self {
         Self {
             result: ApplyResult::new(outcome, [], &[]),
+            error,
+        }
+    }
+
+    pub(super) fn unconfirmed(error: StoreError) -> Self {
+        let commit = if matches!(error, StoreError::Atomicity { .. }) {
+            CommitAdjudication::Mixed
+        } else {
+            CommitAdjudication::Indeterminate
+        };
+        Self {
+            result: ApplyResult::new(ApplyOutcome::Indeterminate, [], &[]).committed(Some(commit)),
             error,
         }
     }
@@ -386,6 +398,7 @@ struct Attempt<'a> {
     rules: &'a [Rule],
     prior: Option<CommitAdjudication>,
     index: usize,
+    deadline: Option<Instant>,
 }
 
 impl Attempt<'_> {
@@ -448,12 +461,20 @@ impl Attempt<'_> {
 }
 
 impl Store {
-    async fn envelope(&self, transitions: &[Transition]) -> Result<Envelope, StoreError> {
+    async fn envelope(
+        &self,
+        transitions: &[Transition],
+        deadline: Option<Instant>,
+    ) -> Result<Envelope, StoreError> {
         let ids: Vec<i64> = transitions
             .iter()
             .map(|transition| transition.before.id)
             .collect();
-        let actual = read_rows(&self.lease().await?, &ids).await?;
+        let lease = match deadline {
+            Some(deadline) => self.settlement_lease_until(deadline).await?,
+            None => self.lease().await?,
+        };
+        let actual = read_rows(&lease, &ids).await?;
         Ok(if actual.len() == ids.len() {
             classify(transitions, &actual)
         } else {
@@ -476,7 +497,7 @@ impl Store {
         if transitions.is_empty() {
             return attempt.failed(ApplyOutcome::Indeterminate, None, error);
         }
-        if let Ok(envelope) = self.envelope(transitions).await {
+        if let Ok(envelope) = self.envelope(transitions, attempt.deadline).await {
             return attempt.verdict(envelope, transitions, error);
         }
         let commit =
@@ -489,6 +510,7 @@ impl Store {
     pub(super) async fn drive<T, F: Future<Output = Attempted<T>> + Send>(
         &self,
         plan: &Plan,
+        deadline: Option<Instant>,
         mut run: impl FnMut() -> F,
     ) -> Result<Driven<T>, ApplyError> {
         let mut prior = None;
@@ -511,6 +533,7 @@ impl Store {
                 rules: &attempted.rules,
                 prior,
                 index,
+                deadline,
             };
             match self
                 .adjudicate(&attempt, &attempted.transitions, error)

@@ -284,11 +284,15 @@ fn finish_route(
             tracing::warn!(%chat_id, %user_id, command = kind.as_str(), duration_ms, "unknown command");
             Ok(())
         }
+        Err(HandlerError::Reported(key)) => {
+            tracing::warn!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error_key = ?key, "command failed after error reply");
+            Ok(())
+        }
         Err(error) => {
             if error.is_outcome_unknown() {
-                tracing::warn!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error = %error, "command reply outcome unknown");
+                tracing::warn!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command reply outcome unknown");
             } else {
-                tracing::error!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error = %error, "command execution failed");
+                tracing::error!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command execution failed");
             }
             Err(RouteError::Handler(error))
         }

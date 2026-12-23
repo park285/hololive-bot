@@ -1,11 +1,15 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use hololive_db::postgres::Querier;
 
 use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::claim::{StartedGroup, StartedOperation, active_group};
 use super::groups::{ClaimFence, Scope, requested_for};
-use super::{ApplyError, ApplyOutcome, ApplyResult, Delivery, Outbox, Store, StoreError, by_id};
+use super::{
+    ApplyError, ApplyOutcome, ApplyResult, Delivery, Outbox, SETTLEMENT_DEADLINE, Store,
+    StoreError, by_id,
+};
 use crate::youtube::lifecycle::{
     Failure, RetryPolicy, RowMutation, RowSnapshot, Rule, evaluate_failure,
 };
@@ -124,8 +128,8 @@ impl Store {
         (plan, applied.map(|applied| applied.outbox_ids))
     }
 
-    async fn failure_tx(&self, call: FailureCall<'_>) -> Attempted<()> {
-        let (plan, outcome) = match self.failure_in_tx(call).await {
+    async fn failure_tx(&self, call: FailureCall<'_>, deadline: Instant) -> Attempted<()> {
+        let (plan, outcome) = match self.failure_in_tx(call, deadline).await {
             Ok(done) => done,
             Err(error) => {
                 return Attempted {
@@ -147,8 +151,9 @@ impl Store {
     async fn failure_in_tx(
         &self,
         call: FailureCall<'_>,
+        deadline: Instant,
     ) -> Result<(FailurePlan, Result<Vec<i64>, StoreError>), StoreError> {
-        let mut lease = self.settlement_lease().await?;
+        let mut lease = self.settlement_lease_until(deadline).await?;
         let tx = lease.transaction().await?;
         let loaded = match call.claimed {
             Some(claimed) => Some(self.prepared_operation(&tx, claimed).await?),
@@ -193,11 +198,11 @@ impl Store {
     }
 
     async fn apply_failure(&self, call: FailureCall<'_>) -> Result<ApplyResult, ApplyError> {
+        let deadline = Instant::now() + SETTLEMENT_DEADLINE;
         let driven = self
-            .drive(
-                &FAILURE_PLAN,
-                move || async move { self.failure_tx(call).await },
-            )
+            .drive(&FAILURE_PLAN, Some(deadline), move || async move {
+                self.failure_tx(call, deadline).await
+            })
             .await?;
         Ok(driven.result)
     }

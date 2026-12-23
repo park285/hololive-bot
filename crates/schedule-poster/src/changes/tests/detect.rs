@@ -1,9 +1,9 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use super::super::ChangesLoop;
 use crate::metrics::CollectionResult;
-use crate::tests::pipeline::{Pipeline, model_reply, now};
+use crate::tests::pipeline::{Pipeline, jpeg, model_reply, now};
 use crate::tests::server::{Reply, Seen};
 
 const POSTS_PAGE: &str = r#"{"results":[{"id":"3000000000000000001","text":"明日の配信は22時からに変更します！","created_timestamp":1794366000,"author":{"id":"2054825907916054528","name":"Sophia"}}],"cursor":{"bottom":""}}"#;
@@ -236,6 +236,290 @@ async fn a_failed_translation_keeps_the_post_for_the_next_cycle() {
         ["잡담"]
     );
     assert_eq!(fx.server.requests("/v1beta/decisions").len(), 1);
+}
+
+#[tokio::test]
+async fn an_incomplete_timeline_does_not_restart_the_give_up_clock() {
+    let interrupted = Arc::new(AtomicBool::new(false));
+    let down = Arc::clone(&interrupted);
+    let mut fx = Pipeline::new(true, move |seen| {
+        if seen.path().starts_with("/api.fxtwitter.com/") && down.load(Ordering::Relaxed) {
+            return Reply::json(503, "");
+        }
+        routed(seen, (500, r#"{"error":{"code":500,"status":"INTERNAL"}}"#))
+    })
+    .await;
+    fx.publish_rows().await;
+    let offset = Arc::new(AtomicI64::new(0));
+    let shifted = Arc::clone(&offset);
+    fx.shared.clock =
+        Arc::new(move || now() + time::Duration::seconds(shifted.load(Ordering::Relaxed)));
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    fx.exec("UPDATE schedule_poster_posts SET created_at = $1", now())
+        .await;
+    interrupted.store(true, Ordering::Relaxed);
+    offset.store(3600, Ordering::Relaxed);
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("incomplete cycle");
+    assert!(state.incomplete);
+    assert_eq!(fx.texts(STATUS).await, ["unjudged:"]);
+    interrupted.store(false, Ordering::Relaxed);
+    offset.store(6 * 3600 + 60, Ordering::Relaxed);
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(fx.texts(STATUS).await, ["judge_failed:unavailable"]);
+}
+
+#[derive(Default)]
+struct Faults {
+    timeline: AtomicBool,
+    translation: AtomicBool,
+}
+
+impl Faults {
+    fn reply(&self, seen: &Seen) -> Reply {
+        let path = seen.path();
+        let translating = path.contains(":streamGenerateContent")
+            && !seen.text().contains("Current schedule rows:");
+        if path.starts_with("/api.fxtwitter.com/") && self.timeline.load(Ordering::Relaxed) {
+            Reply::json(503, "")
+        } else if path == "/v1beta/decisions" && seen.text().contains("おはよう") {
+            Reply::json(
+                200,
+                r#"{"answers":{"schedule_info":{"noul":0.1},"kind":{"choice":"other"}}}"#,
+            )
+        } else if translating && self.translation.load(Ordering::Relaxed) {
+            model_reply(UNTRANSLATED)
+        } else {
+            routed(seen, (200, RELEVANT))
+        }
+    }
+}
+
+async fn untranslated_match() -> (Pipeline, Arc<Faults>, ChangesLoop) {
+    let faults = Arc::new(Faults::default());
+    faults.translation.store(true, Ordering::Relaxed);
+    let answers = Arc::clone(&faults);
+    let fx = Pipeline::new(true, move |seen| answers.reply(seen)).await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(fx.texts(STATUS).await, ["relevant:"]);
+    assert_eq!(match_calls(&fx), 1);
+    (fx, faults, state)
+}
+
+fn model_calls(fx: &Pipeline, part: &str) -> usize {
+    fx.server
+        .requests(":streamGenerateContent")
+        .iter()
+        .filter(|seen| seen.text().contains(part))
+        .count()
+}
+
+fn match_calls(fx: &Pipeline) -> usize {
+    model_calls(fx, "Current schedule rows:")
+}
+
+#[tokio::test]
+async fn an_incomplete_timeline_keeps_a_finished_match_for_the_next_cycle() {
+    let (fx, faults, mut state) = untranslated_match().await;
+    faults.timeline.store(true, Ordering::Relaxed);
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("incomplete cycle");
+    assert!(state.incomplete);
+    faults.timeline.store(false, Ordering::Relaxed);
+    faults.translation.store(false, Ordering::Relaxed);
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(fx.texts(STATUS).await, ["matched:"]);
+    assert_eq!(match_calls(&fx), 1);
+}
+
+#[tokio::test]
+async fn a_match_behind_a_full_batch_is_kept_until_its_turn() {
+    let (fx, faults, mut state) = untranslated_match().await;
+    let earlier: Vec<_> = (1..=super::super::CHANGE_BATCH)
+        .map(|id| {
+            let posted_at = now() - time::Duration::hours(12) + time::Duration::seconds(id);
+            super::post(id, posted_at, "おはよう")
+        })
+        .collect();
+    fx.shared
+        .store
+        .insert_posts(7, &earlier)
+        .await
+        .expect("earlier posts");
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("full batch");
+    assert_eq!(
+        fx.server.requests("/v1beta/decisions").len(),
+        1 + earlier.len()
+    );
+    faults.translation.store(false, Ordering::Relaxed);
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(
+        fx.texts("SELECT status FROM schedule_poster_posts WHERE status <> 'not_relevant'")
+            .await,
+        ["matched"]
+    );
+    assert_eq!(match_calls(&fx), 1);
+}
+
+#[tokio::test]
+async fn a_superseded_row_set_drops_its_match_even_while_the_timeline_is_incomplete() {
+    let (fx, faults, mut state) = untranslated_match().await;
+    assert_eq!(state.matches.len(), 1);
+    fx.exec(
+        "UPDATE schedule_posters SET rows_extracted_at = $1 WHERE id = 7",
+        now(),
+    )
+    .await;
+    faults.timeline.store(true, Ordering::Relaxed);
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("incomplete cycle");
+    assert!(state.matches.is_empty());
+}
+
+const POSTER_PAGE: &str = r#"{"results":[{"id":"3000000000000000001","text":"今週のスケジュール更新！明日の配信は22時からに変更します","created_timestamp":1794366000,"author":{"id":"2054825907916054528","name":"Sophia"},"media":{"photos":[{"url":"https://pbs.twimg.com/media/weekly.jpg"}]}}],"cursor":{"bottom":""}}"#;
+const POSTER_AND_EARLIER_PAGE: &str = r#"{"results":[{"id":"3000000000000000001","text":"今週のスケジュール更新！明日の配信は22時からに変更します","created_timestamp":1794366000,"author":{"id":"2054825907916054528","name":"Sophia"},"media":{"photos":[{"url":"https://pbs.twimg.com/media/weekly.jpg"}]}},{"id":"3000000000000000000","text":"明日の配信は22時からに変更します！","created_timestamp":1794365000,"author":{"id":"2054825907916054528","name":"Sophia"}}],"cursor":{"bottom":""}}"#;
+const POSTER_SCORES: &str = r#"{"answers":{"is_schedule":{"noul":0.99},"one_week":{"noul":0.99},"one_streamer":{"noul":0.99},"year_mismatch":{"noul":0.01}}}"#;
+const POSTER_ROWS: &str = r#"{"rows":[{"date":"2026-11-12","start":"22:00","end":null,"tz":"JST","status":"planned","text":"雑談","badges":[]}]}"#;
+const THIS_WEEK: &str = r#"{"first_month":11,"first_day":9,"first_weekday":1,"last_month":11,"last_day":15,"last_weekday":7}"#;
+const NEXT_WEEK: &str = r#"{"first_month":11,"first_day":16,"first_weekday":1,"last_month":11,"last_day":22,"last_weekday":7}"#;
+const PERIOD_FIELD: &str = "first_weekday";
+
+struct PosterModels {
+    page: Mutex<&'static str>,
+    period: &'static str,
+    down: Mutex<Option<&'static str>>,
+}
+
+impl PosterModels {
+    fn set_down(&self, prompt_part: Option<&'static str>) {
+        *self.down.lock().expect("down") = prompt_part;
+    }
+
+    fn reply(&self, seen: &Seen) -> Reply {
+        let text = seen.text();
+        if self
+            .down
+            .lock()
+            .expect("down")
+            .is_some_and(|part| text.contains(part))
+        {
+            return Reply::json(503, "");
+        }
+        match seen.path() {
+            path if path.starts_with("/api.fxtwitter.com/") => {
+                Reply::json(200, *self.page.lock().expect("page"))
+            }
+            "/pbs.twimg.com/media/weekly.jpg" => Reply::bytes(jpeg("weekly")),
+            "/v1beta/decisions" if text.contains("is_schedule") => Reply::json(200, POSTER_SCORES),
+            path if path.contains(":streamGenerateContent") && text.contains(PERIOD_FIELD) => {
+                model_reply(self.period)
+            }
+            path if path.contains(":streamGenerateContent") && text.contains("inlineData") => {
+                model_reply(POSTER_ROWS)
+            }
+            _ => routed(seen, (200, RELEVANT)),
+        }
+    }
+}
+
+async fn weekly_photo(period: &'static str) -> (Pipeline, Arc<PosterModels>) {
+    let models = Arc::new(PosterModels {
+        page: Mutex::new(POSTER_PAGE),
+        period,
+        down: Mutex::new(None),
+    });
+    let answers = Arc::clone(&models);
+    let fx = Pipeline::new(true, move |seen| answers.reply(seen)).await;
+    fx.publish_rows().await;
+    (fx, models)
+}
+
+fn reading_calls(fx: &Pipeline) -> (usize, usize, usize) {
+    let judged = fx
+        .server
+        .requests("/v1beta/decisions")
+        .iter()
+        .filter(|seen| seen.text().contains("is_schedule"))
+        .count();
+    let periods = model_calls(fx, PERIOD_FIELD);
+    (judged, periods, model_calls(fx, "inlineData") - periods)
+}
+
+async fn readings_after_a_cycle(
+    fx: &Pipeline,
+    (models, down): (&PosterModels, Option<&'static str>),
+    state: &mut ChangesLoop,
+) -> (usize, usize, usize) {
+    models.set_down(down);
+    fx.shared.detect_changes(state).await.expect("cycle");
+    reading_calls(fx)
+}
+
+async fn readings_across_outages(
+    fx: &Pipeline,
+    models: &PosterModels,
+    outages: [Option<&'static str>; 3],
+) -> Vec<(usize, usize, usize)> {
+    let mut state = ChangesLoop::default();
+    let mut readings = Vec::new();
+    for down in outages {
+        readings.push(readings_after_a_cycle(fx, (models, down), &mut state).await);
+    }
+    readings
+}
+
+async fn match_outage_reuses_the_reading(period: &'static str, extractions: usize) {
+    let (fx, models) = weekly_photo(period).await;
+    let outages = [Some(PERIOD_FIELD), Some("Current schedule rows:"), None];
+    assert_eq!(
+        readings_across_outages(&fx, &models, outages).await,
+        [(1, 1, 0), (2, 2, extractions), (2, 2, extractions)]
+    );
+    assert_eq!(fx.texts(STATUS).await, ["matched:"]);
+    assert_eq!(
+        fx.texts("SELECT kind || ' ' || start_time FROM schedule_poster_changes")
+            .await,
+        ["time_changed 22:00"]
+    );
+}
+
+#[tokio::test]
+async fn a_match_outage_does_not_read_the_weekly_poster_again() {
+    Box::pin(match_outage_reuses_the_reading(THIS_WEEK, 3)).await;
+}
+
+#[tokio::test]
+async fn a_match_outage_does_not_judge_a_photo_of_another_week_again() {
+    Box::pin(match_outage_reuses_the_reading(NEXT_WEEK, 0)).await;
+}
+
+#[tokio::test]
+async fn an_earlier_change_rematches_the_weekly_poster_without_reading_it_again() {
+    let (fx, models) = weekly_photo(THIS_WEEK).await;
+    let mut state = ChangesLoop::default();
+    let untranslated = (&*models, Some("title_ko"));
+    let first = readings_after_a_cycle(&fx, untranslated, &mut state).await;
+    assert_eq!((match_calls(&fx), first), (1, (1, 1, 3)));
+    *models.page.lock().expect("page") = POSTER_AND_EARLIER_PAGE;
+    let second = readings_after_a_cycle(&fx, (&models, None), &mut state).await;
+    assert_eq!((match_calls(&fx), second), (3, (1, 1, 3)));
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_changes ORDER BY post_id")
+            .await,
+        ["time_changed", "same"]
+    );
 }
 
 #[tokio::test]

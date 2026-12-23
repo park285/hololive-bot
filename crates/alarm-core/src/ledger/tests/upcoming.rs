@@ -116,6 +116,33 @@ async fn staging_rejects_a_foreign_channel_and_skips_non_upcoming_streams() {
     assert_eq!(outcomes(&fixture).await.len(), 0);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repeated_notification_is_staged_once_per_room_and_minute() {
+    let fixture = Fixture::new().await;
+    let now = epoch(SCHEDULED - 86_400);
+    let item = notification("repeated");
+    let other_room = Notification {
+        room_id: "room-b".to_owned(),
+        ..item.clone()
+    };
+    let mut other_minute = item.clone();
+    other_minute.broadcast.minutes_until = 3;
+    let selected = [item.clone(), other_room.clone(), other_minute.clone(), item];
+    fixture
+        .store
+        .stage_candidates(CHANNEL, now, &selected)
+        .await
+        .expect("stage");
+    let mut staged: Vec<_> = pending(&fixture, now)
+        .await
+        .into_iter()
+        .map(|candidate| candidate.notification)
+        .collect();
+    staged.sort_by_key(|staged| (staged.room_id.clone(), staged.broadcast.minutes_until));
+    let [item, ..] = selected;
+    assert_eq!(staged, [other_minute, item, other_room]);
+}
+
 async fn seed_outcomes(fixture: &Fixture, now: SystemTime) -> Vec<Notification> {
     let videos = ["accept", "collide", "dead", "ended", "moved", "waiting"];
     let staged: Vec<_> = videos.iter().map(|video| notification(video)).collect();

@@ -20,4 +20,5 @@ pub mod settings;
 pub mod sha256;
 pub mod streampage;
 pub mod strictjson;
+pub mod tls;
 pub mod useragent;

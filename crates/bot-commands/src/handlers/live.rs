@@ -39,9 +39,8 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
         let snapshot = match self.live.query(&request).await {
             Ok(snapshot) => snapshot.without_always_on(),
             Err(error) => {
-                tracing::error!(error = %error, "live stream query failed");
-                ctx.send_error(ErrorKey::LiveStreamQueryFailed).await?;
-                return Ok(());
+                tracing::error!(error = %failure::render(&error), "live stream query failed");
+                return Err(ctx.report_failure(ErrorKey::LiveStreamQueryFailed).await);
             }
         };
         log_diagnostics(&snapshot);
@@ -54,8 +53,7 @@ impl<Q: LiveQueryReader, C: CollabMembersReader, L: MemberLookup> LiveHandler<Q,
                 tracing::error!(error = %failure::render(error), "live collab lookup failed");
             })
         else {
-            ctx.send_error(ErrorKey::LiveStreamQueryFailed).await?;
-            return Ok(());
+            return Err(ctx.report_failure(ErrorKey::LiveStreamQueryFailed).await);
         };
         let channels = match &request.scope {
             livequery::Scope::All => &[][..],

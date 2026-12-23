@@ -15,6 +15,19 @@
 - alarm-worker의 `/ready`와 `/internal/ready`가 PostgreSQL과 Valkey를 동시에 확인합니다. 두 곳이 모두 응답하지 않을 때 걸리는 시간이 최대 4초에서 2초로 줄고 응답 본문은 같습니다.
 - 유튜브 수집에서 DB 연결 대기나 접속 시간이 초과되면 `collection_timeout`으로, 커서를 읽을 때 연결이 거부되거나 끊기면 `collection_failed`로 기록합니다. 이전에는 모두 `collection_internal_invariant`였습니다.
 - 유튜브 plane의 상태 관측이 실패하면 `youtube plane observation failed` 경고에 작업 이름과 원인을 남깁니다. 합방 멤버 조회 실패 로그에도 원인을 남기고, 알람 목록 조회 실패는 오류 로그로 남깁니다.
+- 라이브, 예정, 일정, 일정표, 기념일 달력, 방송 이력, 방송 시간, 방송 썸네일, 알람 명령이 조회, 변경, 내려받기에 실패해 오류 답장을 보내면 `command execution succeeded` 대신 `command failed after error reply` 경고를 남기고 `error_key`에 답장 종류를 적습니다. 이름 누락처럼 입력을 안내하는 답장은 전과 같이 성공으로 기록합니다. 사용자가 받는 답장은 같습니다.
+- 라이브, 예정, 알람, 기념일 달력, 일정표, 이벤트 등급 명령과 달력 미리 렌더링의 실패 로그가 `error` 필드에 `postgres: pool is closed` 같은 실제 원인까지 남깁니다. 멤버 조회나 일정표 그리기에 실패한 명령의 `command execution failed` 로그도 같습니다. 이전에는 `read live query snapshot`처럼 실패한 단계만 남았습니다.
+- 일정표를 제한 시간 안에 그리지 못한 명령의 로그는 `render schedule card: deadline exceeded`로 적습니다. 이전에는 앞의 `render schedule card`가 두 번 들어갔습니다.
+- 시작할 때 운영체제의 신뢰 인증서를 읽지 못하면 hololive-api와 alarm-worker가 남기는 오류에서 `holodex: config: load Holodex TLS trust roots:` 부분이 빠집니다. 그 앞의 단계 이름(hololive-api의 `build Holodex TLS config`, `build official schedule TLS config`, `build schedule poster TLS config`, `netguard: load platform tls`와 alarm-worker의 `provide holodex service: TLS`)과 그 뒤의 실제 원인은 그대로입니다. collector의 `load provider TLS trust roots:`도 바뀌지 않습니다.
+- alarm-worker가 YouTube 알림을 보낸 뒤 결과를 DB에 기록하는 작업(발송 완료, 발송 실패, 요청 재발급)은 재시도와 결과 재조회를 합쳐 5초 안에 끝냅니다. 이전에는 단계마다 30초씩 따로 기다려, DB가 느리면 다음 YouTube 알림 발송까지 2분 넘게 밀릴 수 있었습니다. 5초 안에 기록하지 못한 알림은 `SENDING`으로 남고 `youtube_delivery.lock_timeout_ms`가 지나면 격리되며 다시 보내지 않습니다. 재시도할 수 있는 발송 실패도 기록하지 못하면 같은 방식으로 격리됩니다. 본문을 만들지 못한 것처럼 보내기 전에 난 실패의 기록도 5초 안에 끝냅니다. 이 실패를 기록하지 못한 알림은 보낸 적이 없으므로 선점된 `PENDING`으로 남고, `youtube_delivery.lock_timeout_ms`가 지나 선점이 풀리면 다시 처리합니다.
+- alarm-worker가 YouTube 발송 완료나 `SENDING`에 오래 머문 알림의 격리를 커밋했는지 알 수 없어 DB를 다시 읽다가 시간 초과나 DB 오류로 확인하지 못하면 `hololive_youtube_delivery_commit_adjudication_total`의 `result`를 `mixed`가 아니라 `indeterminate`로 집계합니다. 발송 완료와 이 격리의 `mixed`는 다시 읽은 기록이 서로 맞지 않을 때만 셉니다.
+- alarm-worker가 방송을 확인할 때 한 채널에서 오류가 나도 다른 채널의 방송 시작 알림은 그 주기에 보냅니다. 이전에는 한 채널만 실패해도 그 주기에 고른 시작 알림을 모두 버렸습니다. 여러 채널이 실패하면 `alarm scheduler loop iteration failed` 경고의 `error`에 채널마다 한 줄씩 원인을 남깁니다. 또 Holodex 응답에 같은 예정 방송이 두 번 들어 있거나 예정 알림의 채널이 맞지 않아 저장할 수 없어도 다음 주기의 확인이 멈추지 않습니다. 이전에는 워커를 다시 시작할 때까지 모든 채널의 확인이 멈췄습니다.
+- YouTube 관측을 처리하다가 DB 접속 시간이 초과되면 `source_observation` 워커의 시도 결과를 `failed`가 아니라 `timeout`으로 집계합니다. 재시도 규칙은 같습니다.
+- 주간 일정표 사진이 붙은 변경 글은 사진을 끝까지 읽고 나면 대응 모델이 실패해도 다음 주기에 사진을 다시 읽지 않습니다. 이전에는 대응이 성공할 때까지 주기마다 그림 판정, 기간 읽기, 행 추출을 다시 호출했습니다.
+- X 게시물 수집이 도중에 끊긴 주기에도 일정 변경 글의 첫 시도 시각과 계산해 둔 대응 결과를 유지합니다. 이전에는 이 기록을 지워 모델을 다시 호출하고 6시간 종단 기준도 처음부터 다시 셌습니다.
+- 수집 일정을 번역한 뒤 저장이 실패하면 다음 주기에 저장만 다시 합니다. 이전에는 저장에 성공할 때까지 1분마다 번역 모델을 다시 호출했습니다. 관리자가 다시 뽑기를 새로 누르면 전과 같이 다시 번역합니다.
+- 일정표 행 추출 세 번 중 일부가 Vertex에 닿지 못하고 나머지가 500 같은 오류로 끝나면, HTTP 400이 없는 한 `extraction_failed`로 닫지 않고 다음 주기에 다시 추출합니다. 변경 글에 붙은 주간 일정표 사진도 같은 경우에 그 주기를 멈추고 6시간 종단 없이 다시 시도합니다.
+- 관리자 화면에서 방 접근 제어를 이미 적용된 값으로 다시 저장하거나 이미 있는 방을 다시 추가해도 DB에 기록합니다. 저장 결과를 확인하지 못했을 때 원하는 값으로 다시 저장하면 DB도 그 상태로 맞춰집니다. 이전에는 메모리 값이 같으면 DB에 쓰지 않고 성공으로 응답해, 재시작한 뒤 다른 설정이 적용될 수 있었습니다. 이제 DB 기록이 실패하면 같은 값을 저장하는 요청도 500으로 응답합니다.
 - 기념일이 없는 달의 `prism_daylight` 달력은 제목을 `{월}월 기념일 달력`으로, 표시를 `기념일 없음`으로 씁니다. 이미 캐시된 달력은 그 달의 항목이 바뀌거나 캐시가 만료될 때까지 이전 문구를 유지합니다.
 - `BOT_DURABLE_STORE_PATH=/`는 시작할 때 거부합니다.
 - `alarm-dispatch-outbox-retention.sh`가 워커와 같은 삭제 SQL을 씁니다. handoff 확인이 남은 발송 묶음은 지우지 않으며, 실행하려면 `scripts`와 함께 `crates/alarm-core/src/ledger/queries`가 있어야 합니다.

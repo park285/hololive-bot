@@ -124,7 +124,7 @@ async fn build_holodex_provider(
 ) -> Result<Arc<hololive_holodex::Provider>, Failure> {
     let settings = &config.bot.holodex;
     let coordination = build_coordination(&settings.config.distributed, valkey);
-    let tls = hololive_holodex::platform_tls().context("build Holodex TLS config")?;
+    let tls = hololive_shared::tls::platform_client_config().context("build Holodex TLS config")?;
     let client = Arc::new(
         hololive_holodex::Client::new(
             settings.config.clone(),
@@ -141,8 +141,8 @@ async fn build_holodex_provider(
         .await
         .context("load roster for official schedule source")?;
     let official_cfg = to_official_config(&config.bot.official_schedule)?;
-    let official_tls =
-        hololive_holodex::platform_tls().context("build official schedule TLS config")?;
+    let official_tls = hololive_shared::tls::platform_client_config()
+        .context("build official schedule TLS config")?;
     let official = official::Official::new(official_cfg, roster, official_tls)
         .context("build official schedule source")?;
     Ok(Arc::new(

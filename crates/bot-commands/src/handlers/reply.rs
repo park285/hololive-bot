@@ -4,7 +4,7 @@ use bytes::Bytes;
 use hololive_store::template::Format;
 use time::OffsetDateTime;
 
-use super::error::{NoticeStageError, SendError};
+use super::error::{HandlerError, NoticeStageError, SendError};
 use super::lookup::LookupContext;
 use crate::command;
 use crate::formatter::{self, Formatter};
@@ -174,6 +174,13 @@ impl<'a, R: ReplySink> DispatchContext<'a, R> {
 
     pub async fn send_error(&self, key: ErrorKey) -> Result<(), SendError> {
         send_error(self.reply, self.formatter, &self.cmd.room, key).await
+    }
+
+    pub async fn report_failure(&self, key: ErrorKey) -> HandlerError {
+        match self.send_error(key).await {
+            Ok(()) => HandlerError::Reported(key),
+            Err(error) => HandlerError::Send(error),
+        }
     }
 
     pub fn lookup<'b, L>(&'b self, service: &'b L) -> LookupContext<'b, L, R> {

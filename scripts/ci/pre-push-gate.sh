@@ -26,6 +26,11 @@ cd "${ROOT_DIR}"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 source "${SCRIPT_DIR}/local-ci-packages.sh"
 
+load_changed_files() {
+  mapfile -d '' -t changed_files < <(checkout_changed_paths "$1")
+  wait "$!"
+}
+
 resolve_route() {
   local base_commit
   route_exact=false
@@ -49,9 +54,6 @@ resolve_route() {
     base_commit="$(git rev-parse --verify --end-of-options "${BASE_SHA}^{commit}")" || return 1
     load_changed_files "${base_commit}..HEAD" || return 1
     route_exact=true
-    LOCAL_CI_SCRIPTTEST_SCOPE="${LOCAL_CI_SCRIPTTEST_SCOPE:-changed}"
-  else
-    LOCAL_CI_SCRIPTTEST_SCOPE=all
   fi
 }
 
@@ -77,37 +79,14 @@ inputs_changed() {
   return 1
 }
 
-test_required() {
-  local test="$1" input inputs_valid=true
-  shift
-  for input in "${test}" "$@"; do
-    if [[ ! -e "${input}" ]]; then
-      echo "[pre-push] test input missing: ${input} (declared for ${test})" >&2
-      inputs_valid=false
-    fi
-  done
-  if [[ "${inputs_valid}" == true ]] && ! inputs_changed "${test}" "$@"; then
-    echo "[pre-push] test skipped (inputs unchanged): ${test}"
-    return 1
-  fi
-  return 0
-}
-
-queue_test() {
-  if test_required "$@"; then
-    tests+=("$1")
-  fi
-}
-
 run_script_checks() {
-  local -a tests=()
-  queue_test scripts/ci/check-recurring-security-scan-contract.sh scripts/ci/final-image-scan-manifest.txt deploy/quadlet
-  queue_test scripts/deploy/lib/worker-profile-pair_test.py scripts/deploy/lib/worker-profile-pair.py \
-    scripts/deploy/lib/collector-slots.tsv deploy/quadlet/hololive-bot
-  queue_test scripts/build/po-sandbox-manifest_test.py scripts/build/po-sandbox-manifest.py scripts/deploy/lib/po-sandbox-image.sh
+  local -a tests=(
+    scripts/ci/check-recurring-security-scan-contract.sh
+    scripts/deploy/lib/worker-profile-pair_test.py
+    scripts/build/po-sandbox-manifest_test.py
+  )
   local logs test index status
   local -a pids=() failed=()
-  (( ${#tests[@]} )) || return 0
   logs="$(mktemp -d)"
   echo "[pre-push] running ${#tests[@]} script tests in parallel"
   for test in "${tests[@]}"; do
@@ -138,15 +117,14 @@ run_content_gates() {
   local -x RUST_GATE_PACKAGES=all
   echo "[pre-push] stack lint rules and comment ban (ast-grep, SQL, TLA+, Lean)"
   bash scripts/ci/verify-tools.sh scan
+  QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
+  run_script_checks
+
   echo "[pre-push] formal verification (TLC, Lean)"
   bash scripts/ci/verify-tools.sh formal --require tla/ReplyOutbox --require tla/CollectionJobLease --require tla/AlarmDispatchClaim --require lean/SendUnitClaimAtomicity --require lean/HandoffSettleInjectivity --require lean/JSONNameOrder
   echo "[pre-push] Rust workspace (fmt, clippy, tests against ephemeral PostgreSQL and Valkey)"
   bash scripts/ci/rust-gate.sh
 
-  QUADLET_UNIT_DIRS="${ROOT_DIR}/deploy/quadlet/hololive-bot" /usr/libexec/podman/quadlet -dryrun >/dev/null
-  run_script_checks
-
-  echo "[pre-push] mode=${PRE_PUSH_MODE} local_ci_scripttest_scope=${LOCAL_CI_SCRIPTTEST_SCOPE}"
   source "${SCRIPT_DIR}/local-ci.sh"
   run_local_ci true false
 }
@@ -173,7 +151,7 @@ echo "════════════════════════�
 echo "  pre-push quality gate"
 echo "════════════════════════════════════════"
 resolve_route
-if test_required scripts/check-release-version.sh VERSION hololive/hololive-api/VERSION \
+if inputs_changed scripts/check-release-version.sh VERSION hololive/hololive-api/VERSION \
   hololive/hololive-alarm-worker/VERSION; then
   bash scripts/check-release-version.sh
 fi
@@ -184,8 +162,8 @@ elif [[ "${PRE_PUSH_MODE}" != "full" ]]; then
 else
   . "${SCRIPT_DIR}/python-runtime.sh"
   repo_python_init
-  run_content_gates
   run_dependency_hygiene
+  run_content_gates
 fi
 echo "════════════════════════════════════════"
 echo "  pre-push quality gate passed"

@@ -68,6 +68,15 @@ struct ActiveChannel<'a> {
     state: CollectedWeekState,
 }
 
+impl ActiveChannel<'_> {
+    fn rows_revision(&self) -> Option<i64> {
+        self.state
+            .poster
+            .as_ref()
+            .map(|poster| poster.rows_revision)
+    }
+}
+
 struct SyncContext<'a> {
     week: Week,
     now: OffsetDateTime,
@@ -90,6 +99,13 @@ enum ResolvedBatch {
 struct RowPlan {
     resolved: Vec<Option<Row>>,
     pending: Vec<usize>,
+}
+
+impl RowPlan {
+    fn fill(&mut self, entries: &[dedup::PreparedEntry], held: &[Row]) {
+        reuse_rows(entries, held, &mut self.resolved);
+        self.pending.retain(|&idx| self.resolved[idx].is_none());
+    }
 }
 
 enum IsolateOutcome {
@@ -201,6 +217,7 @@ impl Shared {
         channel_id: &str,
     ) -> Result<(), Failure> {
         self.backoff().clear_poster(state.poster_id);
+        self.backoff().release(state.poster_id);
         if !is_confirmed(state.poster.as_ref()) {
             return Ok(());
         }
@@ -304,6 +321,9 @@ impl Shared {
                     e,
                 )
             })?;
+        if outcome != CollectedSaveOutcome::Stale {
+            self.backoff().release(item.state.poster_id);
+        }
         log_sync(
             item.state.poster_id,
             item.channel_id,
@@ -328,7 +348,12 @@ impl Shared {
             poster.review_status == ReviewStatus::Confirmed
                 && poster.rows_status == RowsStatus::Pending
         });
-        let plan = plan_rows(entries, existing_rows, force_retranslate);
+        let mut plan = plan_rows(entries, existing_rows, force_retranslate);
+        plan.fill(
+            entries,
+            self.backoff()
+                .held(item.state.poster_id, item.rows_revision()),
+        );
         if force_retranslate {
             self.backoff().clear_poster(item.state.poster_id);
             return self.resolve_forced(ctx, item, (entries, plan)).await;
@@ -571,13 +596,17 @@ impl Shared {
                 &checker,
             )?)
         };
-        self.translate_attempts(
-            (item.state.poster_id, STAGE_COLLECTED_TRANSLATE, &prompt),
-            deadline,
-            accept,
-        )
-        .await
-        .map_err(classify_translate_fault)
+        let rows = self
+            .translate_attempts(
+                (item.state.poster_id, STAGE_COLLECTED_TRANSLATE, &prompt),
+                deadline,
+                accept,
+            )
+            .await
+            .map_err(classify_translate_fault)?;
+        self.backoff()
+            .hold(item.state.poster_id, item.rows_revision(), &rows);
+        Ok(rows)
     }
 }
 
@@ -721,21 +750,25 @@ fn reuse_shared_content(
     }
 }
 
+fn reuse_rows(entries: &[dedup::PreparedEntry], stored: &[Row], resolved: &mut [Option<Row>]) {
+    let mut used = vec![false; stored.len()];
+    let mut slots = ReuseSlots {
+        resolved,
+        used: &mut used,
+    };
+    reuse_unique((entries, stored), &mut slots, matches_slot);
+    reuse_unique((entries, stored), &mut slots, matches_content);
+    reuse_shared_content(entries, stored, slots.resolved);
+}
+
 fn plan_rows(
     entries: &[dedup::PreparedEntry],
     existing: &[Row],
     force_retranslate: bool,
 ) -> RowPlan {
     let mut resolved: Vec<Option<Row>> = vec![None; entries.len()];
-    if !force_retranslate && !existing.is_empty() {
-        let mut used = vec![false; existing.len()];
-        let mut slots = ReuseSlots {
-            resolved: &mut resolved,
-            used: &mut used,
-        };
-        reuse_unique((entries, existing), &mut slots, matches_slot);
-        reuse_unique((entries, existing), &mut slots, matches_content);
-        reuse_shared_content(entries, existing, &mut resolved);
+    if !force_retranslate {
+        reuse_rows(entries, existing, &mut resolved);
     }
     for (idx, entry) in entries.iter().enumerate() {
         if resolved[idx].is_none() && entry.upgraded {

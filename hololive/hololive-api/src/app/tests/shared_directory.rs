@@ -33,7 +33,7 @@ async fn execute(pool: &Pool, sql: &str) {
 fn holodex() -> Arc<hololive_holodex::Provider> {
     let mut config = hololive_holodex::Config::default();
     config.distributed.enabled = false;
-    let tls = hololive_holodex::platform_tls().expect("tls");
+    let tls = hololive_shared::tls::platform_client_config().expect("tls");
     let client = hololive_holodex::Client::new(config, &Secret::new("holodex-key"), tls, None)
         .expect("holodex client");
     Arc::new(hololive_holodex::Provider::new(Arc::new(client), 2))

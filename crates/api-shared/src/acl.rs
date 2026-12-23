@@ -205,9 +205,7 @@ impl Acl {
 
     pub async fn set_enabled(&self, enabled: bool) -> Result<(), Error> {
         let _serial = self.mutation.lock().await;
-        if self.read().enabled == enabled {
-            return Ok(());
-        }
+        let changed = self.read().enabled != enabled;
         let value = if enabled { "true" } else { "false" };
         lease(&self.pool)
             .await?
@@ -215,22 +213,24 @@ impl Acl {
             .await
             .map_err(db("save ACL enabled setting"))?;
         self.write().enabled = enabled;
-        tracing::info!(enabled, "ACL enabled status updated");
+        if changed {
+            tracing::info!(enabled, "ACL enabled status updated");
+        }
         Ok(())
     }
 
     pub async fn set_mode(&self, mode: Mode) -> Result<(), Error> {
         let _serial = self.mutation.lock().await;
-        if self.read().mode == mode {
-            return Ok(());
-        }
+        let changed = self.read().mode != mode;
         lease(&self.pool)
             .await?
             .execute(&UPSERT_SETTING, &[&KEY_MODE, &mode.as_str()])
             .await
             .map_err(db("save ACL mode setting"))?;
         self.write().mode = mode;
-        tracing::info!(mode = mode.as_str(), "ACL mode updated");
+        if changed {
+            tracing::info!(mode = mode.as_str(), "ACL mode updated");
+        }
         Ok(())
     }
 
@@ -241,9 +241,6 @@ impl Acl {
             return Err(Error::InvalidRoom);
         }
         let mode = self.current(expected)?;
-        if self.read().rooms(mode).contains(room) {
-            return Ok(false);
-        }
         let created = lease(&self.pool)
             .await?
             .execute(&CREATE_ROOM, &[&room, &mode.as_str()])

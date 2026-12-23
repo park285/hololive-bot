@@ -280,14 +280,9 @@ fn classify_chain(error: &(dyn StdError + 'static)) -> Kind {
 
 fn timed_out(error: &(dyn StdError + 'static)) -> bool {
     error.is::<tokio::time::error::Elapsed>()
-        || matches!(
-            error.downcast_ref::<postgres::Error>(),
-            Some(
-                postgres::Error::AcquireTimeout
-                    | postgres::Error::ConnectTimeout
-                    | postgres::Error::DeadlineExceeded
-            )
-        )
+        || error
+            .downcast_ref::<postgres::Error>()
+            .is_some_and(postgres::Error::is_timeout)
 }
 
 fn transient(error: &(dyn StdError + 'static)) -> bool {

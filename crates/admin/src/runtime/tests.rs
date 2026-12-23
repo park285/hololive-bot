@@ -112,7 +112,7 @@ async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {
         .await
         .expect("acl"),
     );
-    let tls = hololive_holodex::platform_tls().expect("tls");
+    let tls = hololive_shared::tls::platform_client_config().expect("tls");
     let mut holodex_cfg = hololive_holodex::Config::default();
     holodex_cfg.distributed.enabled = false;
     let client = Arc::new(

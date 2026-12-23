@@ -58,11 +58,16 @@ fn remote_sync_includes_rotated_and_archived_logs() {
 }
 
 #[test]
-fn remote_sync_status_exposes_only_mirror_namespace() {
+fn remote_sync_status_reports_each_mirror_log() {
     let h = Harness::new();
-    let got = remote_sync_lines(&h, "status_remote central").join("\n");
-    assert!(
-        !got.contains("main="),
-        "status_remote central exposed the live runtime namespace: {got:?}"
-    );
+    let got = remote_sync_lines(&h, "status_remote central");
+    for service in ["hololive-api", "alarm-worker", "collector-c"] {
+        assert!(
+            got.iter().any(|line| {
+                line.starts_with(&format!("{service}: mirror="))
+                    && line.contains(&format!("/central/{service}.log"))
+            }),
+            "status_remote central = {got:?}, missing the {service} mirror line"
+        );
+    }
 }

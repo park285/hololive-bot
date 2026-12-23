@@ -10,8 +10,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Checker, Parts, Settings, first_aligned, lookback, next_delay, repeat};
 use crate::policy::Policy;
-use crate::testing::{Alarm, Database, FakeHolodex, TestKv, at, upcoming};
-use crate::{Clock, Error};
+use crate::testing::{Alarm, Database, FakeHolodex, TestKv, at, on_channel, stream, upcoming};
+use crate::{Clock, DedupError, Error};
 
 #[test]
 fn the_first_run_waits_for_the_next_aligned_boundary() {
@@ -105,6 +105,7 @@ async fn the_loop_ticks_on_aligned_boundaries_until_cancelled() {
 struct Harness {
     database: Database,
     holodex: Arc<FakeHolodex>,
+    kv: Arc<TestKv>,
     wake: Arc<Notify>,
     publisher: ledger::Publisher,
 }
@@ -127,6 +128,7 @@ impl Harness {
         Self {
             database,
             holodex: Arc::new(FakeHolodex::default()),
+            kv: Arc::new(TestKv::default()),
             wake,
             publisher,
         }
@@ -136,7 +138,7 @@ impl Harness {
         let parts = Parts {
             pool: self.database.pool.clone(),
             holodex: Arc::clone(&self.holodex),
-            kv: Arc::new(TestKv::default()),
+            kv: Arc::clone(&self.kv),
             publisher: self.publisher.clone(),
             targets: watch::channel(Targets::default()).1,
         };
@@ -224,6 +226,38 @@ fn both_rooms(stream: &str) -> Vec<(String, String)> {
         ("room-a".to_owned(), stream.to_owned()),
         ("room-b".to_owned(), stream.to_owned()),
     ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failing_channel_stays_due_without_silencing_another_channels_catchup() {
+    let harness = Harness::new().await;
+    harness
+        .database
+        .subscribe(&[Alarm::live("room-c", "UCother")])
+        .await;
+    let now = at("2026-05-24T10:02:00Z");
+    let unreadable = on_channel("UCother", upcoming("far", at("2026-05-24T15:00:00Z")));
+    harness.kv.corrupt_schedule("room-c", &unreadable).await;
+    let started = stream("started", "live", at("2026-05-24T10:01:00Z"));
+    harness.holodex.set(vec![started, unreadable]);
+    let mut checker = harness.checker(now);
+    let policy = Policy::default();
+    for seconds in [0, 30] {
+        checker.clock = Clock::paused(now + time::Duration::seconds(seconds));
+        let outcome = checker.iteration(&policy).await;
+        assert!(
+            matches!(outcome, Err(Error::Dedup(DedupError::Decode { .. }))),
+            "{outcome:?}"
+        );
+        assert_eq!(harness.deliveries().await, both_rooms("started"));
+    }
+    assert_eq!(
+        harness.holodex.calls(),
+        [
+            vec!["UCchannel".to_owned(), "UCother".to_owned()],
+            vec!["UCother".to_owned()],
+        ]
+    );
 }
 
 async fn tick(

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{MutexGuard, PoisonError};
 use std::time::SystemTime;
 
-use hololive_alarm_core::ledger::{Candidate, CandidateOutcome, Notification};
+use hololive_alarm_core::ledger::{self, Candidate, CandidateOutcome, Notification};
 use hololive_alarm_youtube::kv::{Hashes, Kv};
 use time::OffsetDateTime;
 
@@ -94,14 +94,16 @@ impl<K: Kv + Hashes> Shared<K> {
             unstaged.batches.insert(channel.to_owned(), batch);
             id
         };
-        self.ledger
+        let staged = self
+            .ledger
             .stage_candidates(channel, SystemTime::from(now), notifications)
-            .await
-            .map_err(ledger_error(
-                "stage selected candidates: stage upcoming channel",
-            ))?;
-        self.forget(channel, id);
-        Ok(())
+            .await;
+        if matches!(staged, Ok(()) | Err(ledger::Error::Invalid(_))) {
+            self.forget(channel, id);
+        }
+        staged.map_err(ledger_error(
+            "stage selected candidates: stage upcoming channel",
+        ))
     }
 
     pub async fn flush(&self) -> Result<(), Error> {

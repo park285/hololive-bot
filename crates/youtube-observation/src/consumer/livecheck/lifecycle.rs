@@ -1,12 +1,11 @@
-use std::time::SystemTime;
-
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::sourceobservation::{
     LiveCheckUnknownReason, VideoAvailability, VideoLiveCheckV1,
 };
 use hololive_youtube_canonical::model::{LiveStatus, system_time};
 use hololive_youtube_reconcile::live::{
-    FactStatus, SessionFact, SessionState, terminal_end_blocked_by_positive, unresolvable_trackable,
+    FactStatus, SessionFact, SessionState, any_positive_at_or_after,
+    terminal_end_blocked_by_positive, unresolvable_trackable,
 };
 
 use super::super::super::application::Decision;
@@ -42,16 +41,6 @@ fn gate(payload: &VideoLiveCheckV1, session: &SessionState) -> Result<(), Decisi
     Ok(())
 }
 
-fn positive_at_or_after(session: &SessionState, at: SystemTime) -> bool {
-    [
-        session.clock.last_upcoming_positive_at,
-        session.clock.last_live_positive_at,
-    ]
-    .into_iter()
-    .flatten()
-    .any(|positive| positive >= at)
-}
-
 fn verified_waiting(payload: &VideoLiveCheckV1) -> bool {
     payload.waiting_state_confirmed == Some(true)
         && payload.is_upcoming == Some(true)
@@ -81,7 +70,7 @@ impl Check<'_> {
         let payload = &self.payload;
         let observation = self.observation;
         gate(payload, session)?;
-        if positive_at_or_after(session, observation.effective_at) {
+        if any_positive_at_or_after(&session.clock, observation.effective_at) {
             return Err(Decision::NewerEndEvidenceRetained);
         }
         if payload.currently_live() {

@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::future::{self, Future};
 
 use hololive_db::postgres::Error as PgError;
-use hololive_holodex::{Operation, StreamsError};
+use hololive_holodex::{Operation, StreamsError, official};
 use hololive_shared::rfc3339::Timestamp;
 use hololive_store::member::Member;
 use time::Duration;
 
-use super::{FakeReply, cmd, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, reported_key, test_formatter, test_now};
 use crate::collabmembers;
 use crate::command::Upcoming;
 use crate::handlers::fixture::FakeLookup;
@@ -31,7 +31,7 @@ impl StreamProvider for FakeStreams {
             Err(_) => Err(StreamsError::Failed {
                 operation: Operation::UpcomingStreams,
                 failures: Vec::new(),
-                fallback: None,
+                fallback: Some(official::Error::Timeout),
             }),
         };
         future::ready(out)
@@ -153,7 +153,7 @@ async fn upcoming_replaces_member_names_keeps_unregistered_and_applies_limit() {
 }
 
 #[tokio::test]
-async fn upcoming_handles_member_empty_and_provider_or_display_errors() {
+async fn upcoming_reports_a_member_without_upcoming_streams() {
     let (_db, formatter) = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-up-2");
@@ -177,32 +177,60 @@ async fn upcoming_handles_member_empty_and_provider_or_display_errors() {
     .execute(&ctx, &member_param)
     .await
     .expect("no upcoming");
-    UpcomingHandler::new(
-        FakeStreams {
-            upcoming: Err(true),
-        },
-        FakeCollabs::default(),
-        FakeLookup::new(vec![pekora()]),
-    )
-    .execute(&ctx, &Upcoming::default())
-    .await
-    .expect("provider fail");
-    let one = FakeStreams {
-        upcoming: Ok(vec![stream("v1", "UC1", "Raw", 2)]),
-    };
-    UpcomingHandler::new(
-        one,
-        FakeCollabs::default(),
-        FakeLookup::new(vec![pekora()]).with_display_names_error(),
-    )
-    .execute(&ctx, &Upcoming::default())
-    .await
-    .expect("display name fail");
 
     assert!(reply.messages()[0].contains("페코라"));
-    let expected = formatter.resolve_error(ErrorKey::UpcomingStreamQueryFailed);
-    assert_eq!(reply.messages()[1], expected);
-    assert_eq!(reply.messages()[2], expected);
+}
+
+#[tokio::test]
+async fn upcoming_dependency_failures_reply_once_and_log_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let streams = FakeStreams {
+        upcoming: Ok(vec![stream("v1", "UC1", "Raw", 2)]),
+    };
+    let broken = FakeStreams {
+        upcoming: Err(true),
+    };
+    let failing_collabs = FakeCollabs {
+        fail: true,
+        ..FakeCollabs::default()
+    };
+    let lookup = || FakeLookup::new(vec![pekora()]);
+    let unnamed = lookup().with_display_names_error();
+    let command_ctx = cmd("room-up-fail");
+    for (handler, message, cause) in [
+        (
+            UpcomingHandler::new(broken, FakeCollabs::default(), lookup()),
+            "upcoming stream query failed",
+            "holodex upcoming_streams primary failed; official schedule fallback failed: request official schedule API: deadline exceeded",
+        ),
+        (
+            UpcomingHandler::new(streams.clone(), FakeCollabs::default(), unnamed),
+            "upcoming member display names failed",
+            "load members: postgres: pool is closed",
+        ),
+        (
+            UpcomingHandler::new(streams, failing_collabs, lookup()),
+            "upcoming collab lookup failed",
+            "query official collab members: postgres: pool is closed",
+        ),
+    ] {
+        let reply = FakeReply::plain();
+        let ctx = DispatchContext {
+            cmd: &command_ctx,
+            reply: &reply,
+            formatter: &formatter,
+            now: test_now(),
+        };
+        let log = ErrorLog::default();
+        let _logging = tracing::subscriber::set_default(log.clone());
+        let failed = handler.execute(&ctx, &Upcoming::default()).await;
+        assert_eq!(reported_key(failed), ErrorKey::UpcomingStreamQueryFailed);
+        assert_eq!(
+            reply.messages(),
+            [formatter.resolve_error(ErrorKey::UpcomingStreamQueryFailed)]
+        );
+        assert_eq!(log.events(), [error_event(message, cause)]);
+    }
 }
 
 #[test]
@@ -214,7 +242,7 @@ fn upcoming_normalizes_display_limit() {
 }
 
 #[tokio::test]
-async fn upcoming_handles_group_member_streams_and_collab_failure() {
+async fn upcoming_handles_group_member_streams() {
     let (_db, formatter) = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-up-3");
@@ -235,7 +263,7 @@ async fn upcoming_handles_group_member_streams_and_collab_failure() {
     let provider = FakeStreams {
         upcoming: Ok(vec![stream("v1", "UC1", "Raw", 2)]),
     };
-    UpcomingHandler::new(provider.clone(), FakeCollabs::default(), lookup)
+    UpcomingHandler::new(provider, FakeCollabs::default(), lookup)
         .execute(
             &ctx,
             &Upcoming {
@@ -245,23 +273,8 @@ async fn upcoming_handles_group_member_streams_and_collab_failure() {
         )
         .await
         .expect("group upcoming");
-    UpcomingHandler::new(
-        provider,
-        FakeCollabs {
-            fail: true,
-            ..FakeCollabs::default()
-        },
-        FakeLookup::new(vec![pekora()]),
-    )
-    .execute(&ctx, &Upcoming::default())
-    .await
-    .expect("collab fail");
 
     assert!(reply.messages()[0].contains("페코라"));
-    assert_eq!(
-        reply.messages()[1],
-        formatter.resolve_error(ErrorKey::UpcomingStreamQueryFailed)
-    );
 }
 
 #[tokio::test]

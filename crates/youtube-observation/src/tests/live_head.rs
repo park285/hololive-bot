@@ -1,11 +1,12 @@
 use std::time::{Duration, SystemTime};
 
-use hololive_db::postgres::{Lease, Querier, Statement};
+use hololive_db::postgres::{Lease, Querier, SqlState, Statement};
 use hololive_youtube_canonical::model::{LiveStatus, system_time};
-use hololive_youtube_reconcile::live::SessionState;
+use hololive_youtube_reconcile::live::{EndEvidenceKind, SessionState};
 
 use super::super::consumer::live::headless;
 use super::super::consumer::live::persist::upsert_head;
+use super::super::error::Error;
 use super::support::{Fixture, at};
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -143,4 +144,20 @@ async fn ended_head_clears_loaded_and_omitted_history() {
     fresh.status = LiveStatus::Ended;
     assert_eq!(write(&lease, &fresh).await, 1);
     assert!(stored_ignored(&fixture, "head-ended-fresh", &[]).await);
+}
+
+#[tokio::test]
+async fn a_partial_end_candidate_is_rejected() {
+    let fixture = Fixture::new().await;
+    let lease = fixture.runtime.acquire().await.expect("runtime lease");
+    let mut state = upcoming("head-partial", Some(Vec::new()));
+    state.clock.end_candidate_kind = Some(EndEvidenceKind::ExplicitEnd);
+    state.clock.end_candidate_observation_id = Some(900);
+    let error = upsert_head(&lease, &state)
+        .await
+        .expect_err("end candidate without a recheck time");
+    assert!(
+        matches!(&error, Error::Query { source, .. } if source.code() == Some(&SqlState::CHECK_VIOLATION)),
+        "{error:?}"
+    );
 }

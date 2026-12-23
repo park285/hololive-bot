@@ -79,7 +79,8 @@ fn holodex_client(
         limiter: Arc::new(SlidingWindow::new(valkey, &distributed.key_prefix)),
         state: Arc::new(valkey.clone()),
     });
-    let tls = hololive_holodex::platform_tls().context("provide holodex service: TLS")?;
+    let tls =
+        hololive_shared::tls::platform_client_config().context("provide holodex service: TLS")?;
     hololive_holodex::Client::new(
         settings.config.clone(),
         &settings.api_key,

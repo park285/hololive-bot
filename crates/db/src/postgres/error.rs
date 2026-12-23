@@ -122,6 +122,22 @@ impl Error {
         }
     }
 
+    pub const fn is_timeout(&self) -> bool {
+        match self {
+            Self::AcquireTimeout
+            | Self::ConnectTimeout
+            | Self::StartupPingTimeout
+            | Self::DeadlineExceeded => true,
+            Self::Config(_)
+            | Self::Connect(_)
+            | Self::Resolve(_)
+            | Self::Dial(_)
+            | Self::Db(_)
+            | Self::Discarded
+            | Self::PoolClosed => false,
+        }
+    }
+
     pub(super) fn from_pool(error: PoolError<tokio_postgres::Error>) -> Self {
         match error {
             PoolError::Backend(error) => Self::Connect(error),

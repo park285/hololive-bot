@@ -26,6 +26,7 @@ hololive-valkey.workspace = true
 hololive-http.workspace = true
 aws-lc-rs.workspace = true
 bytes.workspace = true
+cache = { workspace = true, features = ["tokio"] }
 envutil.workspace = true
 healthprobe.workspace = true
 hololive-admin.workspace = true

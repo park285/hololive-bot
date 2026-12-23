@@ -6,7 +6,7 @@ use super::end::Termination;
 use super::{Clock, EndReason, Evidence, LifecycleOrigin, Session, SessionFact, SessionState};
 use crate::Outcome;
 
-pub(super) fn any_positive_at_or_after(clock: &Clock, at: SystemTime) -> bool {
+pub fn any_positive_at_or_after(clock: &Clock, at: SystemTime) -> bool {
     [clock.last_upcoming_positive_at, clock.last_live_positive_at]
         .into_iter()
         .flatten()

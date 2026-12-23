@@ -4,11 +4,14 @@ use std::time::Duration;
 use hololive_alarm_core::payload::Stream;
 use hololive_shared::rfc3339::Timestamp;
 
-use super::{HOLODEX_BUDGET, Streams, fetch, merge_sessions, merge_sorted, without_upcoming};
-use crate::Error;
+use super::{Checked, HOLODEX_BUDGET, Scan, Streams, fetch, merge_sessions, merge_sorted};
 use crate::build::notification;
+use crate::policy::Policy;
 use crate::sessions::Session;
-use crate::testing::{FakeHolodex, at, stream, upcoming};
+use crate::testing::{
+    Alarm, Database, FakeHolodex, TestKv, at, on_channel, shared, stream, upcoming,
+};
+use crate::{DedupError, Error};
 
 fn owned(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -107,10 +110,79 @@ fn due_channels_are_trimmed_unique_and_sorted() {
     );
 }
 
-#[test]
-fn freshly_selected_upcoming_notifications_wait_for_recovery() {
-    let start = at("2026-05-24T10:05:00Z");
-    let live = notification("room-a", &stream("v1", "live", start), 5, None);
-    let soon = notification("room-a", &upcoming("v2", start), 5, None);
-    assert_eq!(without_upcoming(vec![live.clone(), soon]), vec![live]);
+const CHECKED_AT: &str = "2026-05-24T10:02:00Z";
+
+fn started() -> Stream {
+    stream("started", "live", at("2026-05-24T10:01:00Z"))
+}
+
+async fn check(database: &Database, kv: TestKv, streams: Vec<Stream>) -> Checked {
+    let source = FakeHolodex::default();
+    source.set(streams);
+    let state = Arc::new(shared(&database.pool, Arc::new(kv)));
+    Scan::new(source, state, time::Duration::seconds(75))
+        .check(&Policy::default(), at(CHECKED_AT))
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_upcoming_selection_is_returned_only_by_its_recovery() {
+    let database = Database::new().await;
+    database
+        .subscribe(&[Alarm::live("room-a", "UCchannel")])
+        .await;
+    let soon = upcoming("soon", at("2026-05-24T10:07:30Z"));
+    let checked = check(&database, TestKv::default(), vec![soon.clone(), started()]).await;
+    assert!(checked.error.is_none(), "{:?}", checked.error);
+    assert_eq!(
+        checked.notifications,
+        [
+            notification("room-a", &started(), 5, None),
+            notification("room-a", &soon, 5, None),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_channel_and_recovery_failure_is_reported_beside_the_catchup() {
+    let database = Database::new().await;
+    database
+        .subscribe(&[
+            Alarm::live("room-a", "UCchannel"),
+            Alarm::live("room-b", "UCfirst"),
+            Alarm::live("room-c", "UCsecond"),
+        ])
+        .await;
+    let later = at("2026-05-24T15:00:00Z");
+    let first = on_channel("UCfirst", upcoming("first", later));
+    let second = on_channel("UCsecond", upcoming("second", later));
+    let kv = TestKv::default();
+    kv.corrupt_schedule("room-b", &first).await;
+    kv.corrupt_schedule("room-c", &second).await;
+    database
+        .exec(
+            "ALTER TABLE alarm_upcoming_candidates RENAME TO unavailable_candidates",
+            &[],
+        )
+        .await;
+    let checked = check(&database, kv, vec![first, started(), second]).await;
+    assert_eq!(
+        checked.notifications,
+        [notification("room-a", &started(), 5, None)]
+    );
+    assert!(
+        matches!(
+            &checked.error,
+            Some(Error::Joined(errors)) if matches!(
+                errors.as_slice(),
+                [
+                    Error::Dedup(DedupError::Decode { .. }),
+                    Error::Dedup(DedupError::Decode { .. }),
+                    Error::Ledger { .. },
+                ]
+            )
+        ),
+        "{:?}",
+        checked.error
+    );
 }
