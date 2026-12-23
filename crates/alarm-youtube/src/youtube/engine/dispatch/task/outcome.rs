@@ -8,7 +8,7 @@ use super::Task;
 use crate::kv::Kv;
 use crate::youtube::engine::Claimed;
 use crate::youtube::engine::audit::{self, Mode, Sent};
-use crate::youtube::engine::classify::{SendFailure, Verdict};
+use crate::youtube::engine::classify::{SendFailure, SendState, Verdict};
 use crate::youtube::engine::dispatch::Started;
 use crate::youtube::engine::metrics::Fallback;
 use crate::youtube::lifecycle::Failure;
@@ -22,6 +22,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         mode: Mode,
     ) {
         let inner = &self.engine.inner;
+        let unit = started.unit(SendState::admitted(&iris_request_id));
         let admission = HandoffAdmission {
             base_id: started.request.base_id.clone(),
             generation: started.request.generation,
@@ -32,11 +33,11 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             .store
             .complete_sent(&started.operation, &admission)
             .await;
-        let owners = started.operation.owner_ids().len();
+        let owners = unit.delivery_ids.len();
         let outcome = applied
             .as_ref()
             .map_or_else(|error| error.result.outcome, |result| result.outcome);
-        if !self.confirmed("complete_sent", applied, owners) {
+        if !self.confirmed("complete_sent", applied, &unit) {
             return;
         }
         self.engine
@@ -73,7 +74,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         }
     }
 
-    fn record_send_failure(&mut self, started: &Started, mode: Mode, failure: &SendFailure) {
+    fn log_send_failure(&self, started: &Started, mode: Mode, failure: &SendFailure) {
         let room_id = identifier_token(&self.meta.room_id);
         let dedupe_keys = started.request.dedupe_keys.len();
         match mode {
@@ -84,6 +85,9 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(room_id, channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send grouped delivery");
             }
         }
+    }
+
+    fn record_send_failure(&mut self, started: &Started, mode: Mode, failure: &SendFailure) {
         self.record_failure(&started.claimed, mode, failure.audit_reason().label());
     }
 
@@ -97,6 +101,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             self.tally
                 .touched
                 .extend(started.operation.touched_outbox_ids());
+            self.log_send_failure(started, mode, failure);
             self.record_send_failure(started, mode, failure);
             return None;
         }
@@ -139,8 +144,10 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         cause: (Failure, &'static str),
         sent: (Mode, &SendFailure),
     ) {
-        if self.started_failure(&started.operation, cause).await {
-            self.record_send_failure(started, sent.0, sent.1);
+        let (mode, failure) = sent;
+        self.log_send_failure(started, mode, failure);
+        if self.started_failure(started, cause, failure.state()).await {
+            self.record_send_failure(started, mode, failure);
         }
     }
 

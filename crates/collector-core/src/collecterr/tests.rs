@@ -4,7 +4,9 @@ use std::time::Duration;
 use hololive_db::postgres;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 
-use super::{CollectError, RetryHint, RetryHintKind, sanitize_detail, transient_sqlstate};
+use super::{
+    CollectError, RetryHint, RetryHintKind, chain_text, sanitize_detail, transient_sqlstate,
+};
 
 #[test]
 fn sanitize_detail_redacts_secrets_and_replaces_nul() {
@@ -294,6 +296,97 @@ fn redaction_replaces_the_whole_chain_and_keeps_the_kind() {
         CollectError::unclassified("tls secret").redacted(|text| text.replace("secret", "x"));
     assert!(unclassified.is_unclassified());
     assert_eq!(unclassified.diagnostic().detail(), "tls x");
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct ServerReport(&'static str);
+
+#[derive(Debug, thiserror::Error)]
+#[error("db error")]
+struct Driver(#[source] ServerReport);
+
+#[derive(Debug, thiserror::Error)]
+#[error("postgres: ERROR: duplicate key (SQLSTATE 23505)")]
+struct Rejected(#[source] Driver);
+
+#[derive(Debug, thiserror::Error)]
+enum Layered {
+    #[error("{0}")]
+    Lost(#[source] ServerReport),
+    #[error("{operation}: {source}")]
+    Db {
+        operation: &'static str,
+        #[source]
+        source: Rejected,
+    },
+    #[error("{cause}; roll back: {rollback}")]
+    Rollback {
+        #[source]
+        cause: Box<Self>,
+        rollback: postgres::Error,
+    },
+}
+
+fn rejected(report: &'static str) -> Layered {
+    Layered::Db {
+        operation: "publish batch",
+        source: Rejected(Driver(ServerReport(report))),
+    }
+}
+
+fn assert_chain(error: Layered, want: &str) {
+    assert_eq!(chain_text(&error), want);
+    assert_eq!(CollectError::describe(&error).to_string(), want);
+    assert_eq!(CollectError::classify(error).diagnostic().detail(), want);
+}
+
+#[test]
+fn a_transparent_wrapper_names_its_cause_once() {
+    assert_chain(
+        Layered::Lost(ServerReport("collection job fence was lost")),
+        "collection job fence was lost",
+    );
+}
+
+#[test]
+fn a_database_rejection_names_its_cause_once() {
+    assert_chain(
+        rejected("ERROR: duplicate key"),
+        "publish batch: postgres: ERROR: duplicate key (SQLSTATE 23505): db error",
+    );
+}
+
+#[test]
+fn a_failed_rollback_names_the_cause_and_the_rollback_once() {
+    assert_chain(
+        Layered::Rollback {
+            cause: Box::new(rejected("ERROR: duplicate key")),
+            rollback: postgres::Error::PoolClosed,
+        },
+        "publish batch: postgres: ERROR: duplicate key (SQLSTATE 23505); \
+         roll back: postgres: pool is closed: db error",
+    );
+}
+
+#[test]
+fn a_deeper_source_adds_only_what_follows_the_known_lines() {
+    assert_chain(
+        rejected("ERROR: duplicate key\nDETAIL: Key (id)=(1) already exists.\nHINT: Use upsert."),
+        "publish batch: postgres: ERROR: duplicate key (SQLSTATE 23505): db error: \
+         DETAIL: Key (id)=(1) already exists.\nHINT: Use upsert.",
+    );
+}
+
+#[test]
+fn a_multi_line_detail_is_kept_whole() {
+    assert_chain(
+        rejected(
+            "ERROR: duplicate key\nDETAIL: Failing row contains (1, first line\nkey\n\nlast line).\nHINT: h",
+        ),
+        "publish batch: postgres: ERROR: duplicate key (SQLSTATE 23505): db error: \
+         DETAIL: Failing row contains (1, first line\nkey\n\nlast line).\nHINT: h",
+    );
 }
 
 #[test]

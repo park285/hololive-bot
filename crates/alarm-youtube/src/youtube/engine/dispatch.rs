@@ -10,6 +10,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::audit::{self, Mode};
+use super::classify::SendState;
 use super::format::{Batch, Message};
 use super::{Claimed, Engine};
 use crate::kv::Kv;
@@ -71,6 +72,22 @@ struct Started {
     request: FrozenRequest,
     operation: StartedOperation,
     at: Instant,
+}
+
+struct Unit<'a> {
+    delivery_ids: Vec<i64>,
+    request: Option<&'a FrozenRequest>,
+    send_state: SendState,
+}
+
+impl Started {
+    fn unit(&self, send_state: SendState) -> Unit<'_> {
+        Unit {
+            delivery_ids: self.operation.owner_ids(),
+            request: Some(&self.request),
+            send_state,
+        }
+    }
 }
 
 pub fn dedupe_keys(outboxes: &[Outbox]) -> Result<Vec<String>, &'static str> {
