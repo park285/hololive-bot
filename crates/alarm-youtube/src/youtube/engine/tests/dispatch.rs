@@ -2,14 +2,19 @@ use std::time::Duration;
 
 use hololive_db::postgres::Statement;
 use hololive_model::contracts::youtube::OutboxKind;
+use hololive_shared::kakaobot::Receipt;
+use hololive_store::iris::{Prepared, Route, Sender};
+use iris_client::Client;
 
-use super::iris::Reply;
+use super::iris::{FakeIris, Reply};
 use super::{Fixture, community, config};
+use crate::youtube::engine::classify::{SendFailure, SendState};
 use crate::youtube::store::ReviveCursor;
 
 const RATE_LIMITED: &str = r#"{"message":"slow down"}"#;
 const REJECTED: &str = r#"{"message":"bad request"}"#;
 const PRE_HANDOFF: &str = r#"{"message":"x","code":"CLIENT_REQUEST_ID_FAILED"}"#;
+const ALREADY_EXISTS: &str = r#"{"message":"x","code":"CLIENT_REQUEST_ID_ALREADY_EXISTS"}"#;
 const RESUME: Statement =
     Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
 const AGE_OUTBOX: Statement = Statement::asset(
@@ -234,6 +239,69 @@ async fn a_pre_handoff_conflict_reissues_a_new_client_request_id() {
     let sent = fx.iris.sent();
     assert_eq!(sent.len(), 2);
     assert_ne!(sent[0].client_request_id, sent[1].client_request_id);
+}
+
+async fn answered(room: &str, reply: Reply) -> SendState {
+    let iris = FakeIris::start().await;
+    iris.script([reply]);
+    let sent = Sender::<Client>::new(iris.client(), None)
+        .with_kakao(Some(iris.kakao()))
+        .send(
+            room,
+            &Prepared {
+                route: Route::Text,
+                body: "hello".to_owned(),
+            },
+            "hololive-outbox:state",
+        )
+        .await;
+    match sent {
+        Ok(request_id) => SendState::admitted(&request_id),
+        Err(error) => SendFailure::Provider(error).state(),
+    }
+}
+
+#[tokio::test]
+async fn a_refused_send_counts_as_unsent_only_when_nothing_can_have_arrived() {
+    for (room, reply, want) in [
+        ("room-a", Reply::Accept, SendState::Accepted),
+        ("room-a", Reply::Json(400, REJECTED), SendState::NotSent),
+        ("room-a", Reply::Json(429, RATE_LIMITED), SendState::NotSent),
+        ("room-a", Reply::Json(409, PRE_HANDOFF), SendState::NotSent),
+        (
+            "room-a",
+            Reply::Json(409, ALREADY_EXISTS),
+            SendState::Uncertain,
+        ),
+        ("room-a", Reply::Json(409, REJECTED), SendState::Uncertain),
+        ("room-a", Reply::Json(500, REJECTED), SendState::Uncertain),
+        (
+            "kakao:group",
+            Reply::Json(400, r#"{"code":-879,"msg":"notifications off"}"#),
+            SendState::NotSent,
+        ),
+        (
+            "kakao:group",
+            Reply::Json(200, r#"{"totalCount":2,"sendCount":1,"errorCount":1}"#),
+            SendState::Uncertain,
+        ),
+        (
+            "kakao:group",
+            Reply::Json(200, r#"{"totalCount":2,"sendCount":0,"errorCount":2}"#),
+            SendState::NotSent,
+        ),
+        (
+            "kakao:group",
+            Reply::Json(200, "malformed"),
+            SendState::Uncertain,
+        ),
+    ] {
+        assert_eq!(answered(room, reply).await, want, "{room} {reply:?}");
+    }
+    let absent = Receipt::BotNotInRoom.request_id("hololive-outbox:state");
+    assert_eq!(SendState::admitted(&absent), SendState::NotSent);
+    let stalled = SendFailure::TimedOut(Duration::from_secs(5));
+    assert_eq!(stalled.state(), SendState::Uncertain);
 }
 
 #[tokio::test]

@@ -243,8 +243,15 @@ impl StdError for CollectError {
 pub fn chain_text(error: &(dyn StdError + 'static)) -> String {
     let mut text = error.to_string();
     for source in std::iter::successors(error.source(), |&current| current.source()) {
-        text.push_str(": ");
-        text.push_str(&source.to_string());
+        let rendered = source.to_string();
+        let missing: Vec<&str> = rendered
+            .lines()
+            .skip_while(|line| text.contains(*line))
+            .collect();
+        if !missing.is_empty() {
+            text.push_str(": ");
+            text.push_str(&missing.join("\n"));
+        }
     }
     text
 }
