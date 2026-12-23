@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::youtube::OutboxKind;
@@ -7,7 +7,7 @@ use hololive_model::contracts::youtube::OutboxKind;
 use super::{Fixture, HANDOFF, ROOM, SET_STATUS, admission, started};
 use crate::youtube::store::{
     AGGREGATE_FAILED_ERROR, ApplyOutcome, CleanupCursor, CleanupGuard, HandoffClaim,
-    HandoffFailure, HandoffReason, StoreError,
+    HandoffFailure, HandoffReason, SETTLEMENT_DEADLINE, StoreError,
 };
 
 const DUE: Statement = Statement::asset(
@@ -475,7 +475,7 @@ async fn a_completion_settled_by_a_later_handoff_check_is_still_confirmed() {
             .expect("settle");
 
         fx.store
-            .confirm_sent(&operation, &admitted)
+            .confirm_sent(&operation, &admitted, Instant::now() + SETTLEMENT_DEADLINE)
             .await
             .unwrap_or_else(|error| panic!("{failure:?}: {error}"));
     }

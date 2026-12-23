@@ -26,11 +26,12 @@ use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
 
 use super::{
-    ImageOptions, ListReply, NoticeReply, NoticeStage, NoticeStageError, NoticeStager,
-    ReplyAttachment, ReplySink, SendError, TextFile,
+    HandlerError, ImageOptions, ListReply, NoticeReply, NoticeStage, NoticeStageError,
+    NoticeStager, ReplyAttachment, ReplySink, SendError, TextFile,
 };
 use crate::command;
 use crate::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
+use crate::messaging::ErrorKey;
 
 const ROLE: &str = "hololive_runtime";
 
@@ -86,7 +87,7 @@ impl ErrorLog {
 
 impl Subscriber for ErrorLog {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        *metadata.level() == Level::ERROR
+        *metadata.level() <= Level::WARN
     }
 
     fn new_span(&self, _: &Attributes<'_>) -> Id {
@@ -112,6 +113,13 @@ pub fn error_event(message: &str, error: &str) -> ErrorEvent {
     ErrorEvent {
         message: message.to_owned(),
         error: error.to_owned(),
+    }
+}
+
+pub fn reported_key(outcome: Result<(), HandlerError>) -> ErrorKey {
+    match outcome {
+        Err(HandlerError::Reported(key)) => key,
+        other => panic!("expected a reported failure, got {other:?}"),
     }
 }
 

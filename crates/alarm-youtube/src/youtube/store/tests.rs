@@ -15,6 +15,7 @@ use crate::youtube::{DeliveryStatus, LedgerStatus};
 
 mod fanout;
 mod handoff;
+mod settlement;
 
 const ROLE: &str = "hololive_alarm_worker";
 const OWNER: &str = "worker-a";

@@ -4,7 +4,7 @@ use std::time::SystemTime;
 use hololive_db::postgres::{self, Json, Querier, Statement, ToSql};
 use hololive_youtube_canonical::model::LiveStatus;
 use hololive_youtube_reconcile::live::{
-    Decision, EndReason, LifecycleOrigin, PendingEnd, SessionState,
+    Decision, EndEvidenceKind, EndReason, LifecycleOrigin, PendingEnd, SessionState,
 };
 
 use super::super::super::error::Error;
@@ -149,14 +149,6 @@ pub async fn upsert_confirmed_premiere(
 
 pub async fn upsert_head(querier: &impl Querier, session: &SessionState) -> Result<u64, Error> {
     let clock = &session.clock;
-    let (kind, observation_id, next_check) = match (
-        clock.end_candidate_kind,
-        clock.end_candidate_observation_id,
-        clock.next_end_check_at,
-    ) {
-        (Some(kind), Some(id), Some(at)) => (Some(kind.label()), Some(id), Some(at)),
-        _ => (None, None, None),
-    };
     let slots = i16::try_from(clock.consecutive_absence_slots)
         .map_err(|_| Error::Inconsistent("consecutive absence slots exceed smallint"))?;
     let ignored = if session.status == LiveStatus::Ended {
@@ -178,9 +170,9 @@ pub async fn upsert_head(querier: &impl Querier, session: &SessionState) -> Resu
                 &clock.last_complete_absence_at,
                 &session.last_absence_scheduled_for,
                 &slots,
-                &kind,
-                &observation_id,
-                &next_check,
+                &clock.end_candidate_kind.map(EndEvidenceKind::label),
+                &clock.end_candidate_observation_id,
+                &clock.next_end_check_at,
                 &clock.ended_at,
                 &session.end_reason.map(EndReason::label),
                 &session.first_absence_scheduled_for,

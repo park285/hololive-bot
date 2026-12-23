@@ -42,6 +42,14 @@ impl MatchKey {
             rows_at: schedule.extracted_at.unix_timestamp_nanos(),
         }
     }
+
+    pub(super) fn covers_rows(&self, schedule: &PublishedSchedule) -> bool {
+        (self.poster_id, self.rows_at)
+            == (
+                schedule.poster_id,
+                schedule.extracted_at.unix_timestamp_nanos(),
+            )
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -94,10 +102,17 @@ impl MatchDone {
     }
 }
 
+#[derive(Debug)]
+pub(super) enum PosterReading {
+    NotThisWeek,
+    Block(String),
+}
+
 #[derive(Debug, Default)]
 pub(super) struct MatchEntry {
     first_tried: Option<OffsetDateTime>,
     done: MatchDone,
+    poster: Option<PosterReading>,
 }
 
 impl MatchEntry {
@@ -165,7 +180,7 @@ impl Shared {
             entry.done = MatchDone::matched(prior, changes, Report::default());
         } else if !matches!(entry.done, MatchDone::Ready { .. }) {
             match self
-                .compute_match(case, (prior, deadline), &mut entry.done)
+                .compute_match(case, (prior, deadline), &mut entry)
                 .await
             {
                 Ok(done) => entry.done = done,
@@ -237,7 +252,7 @@ impl Shared {
         &self,
         case: &Case<'_>,
         (prior, deadline): (Vec<Change>, OffsetDateTime),
-        done: &mut MatchDone,
+        entry: &mut MatchEntry,
     ) -> Result<MatchDone, ChangeError> {
         let roster = self.roster().map_err(|error| {
             ChangeError::failed("load members for schedule poster changes", error)
@@ -251,7 +266,7 @@ impl Shared {
                     deadline: post_deadline,
                 },
                 &prior,
-                done,
+                entry,
             )
             .await;
         let error = match outcome {
@@ -285,10 +300,10 @@ impl Shared {
         &self,
         work: &Work<'_>,
         prior: &[Change],
-        done: &mut MatchDone,
+        MatchEntry { done, poster, .. }: &mut MatchEntry,
     ) -> Result<MatchDone, ChangeError> {
         if matches!(done, MatchDone::Unjudged) {
-            let changes = self.judge_changes(work, prior).await?;
+            let changes = self.judge_changes(work, prior, poster).await?;
             *done = MatchDone::Judged {
                 prior: prior.to_vec(),
                 changes,
@@ -306,12 +321,13 @@ impl Shared {
         &self,
         work: &Work<'_>,
         prior: &[Change],
+        poster: &mut Option<PosterReading>,
     ) -> Result<Vec<Change>, ChangeError> {
         let (case, deadline) = (work.case, work.deadline);
         let (body, photo) = split_post_photo(&case.post.body);
         if let Some(photo) = photo
             && let Some(changes) = self
-                .judge_weekly_poster(work, (&body, &photo), prior)
+                .judge_weekly_poster(work, (&body, &photo), (prior, poster))
                 .await?
         {
             return Ok(changes);

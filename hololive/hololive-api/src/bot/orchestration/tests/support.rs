@@ -22,6 +22,7 @@ use hololive_bot_commands::thumbnails::{Thumbnail, ThumbnailError};
 use hololive_bot_durability::durability::{
     Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry,
 };
+use hololive_db::postgres::Error as PgError;
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
 use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse};
@@ -31,6 +32,7 @@ use crate::bot::orchestration::ingress::{RoomAccess, RoomObserver};
 use crate::bot::orchestration::prerender_sources::CelebrationRefresher;
 use crate::bot::orchestration::router::CommandRuntime;
 use crate::bot::orchestration::transport::{NoticeOutboxWriter, ReplyOutboxWriter, RoomChatLookup};
+use crate::db_migrate::TextLog;
 use bytes::Bytes;
 
 pub struct Shared<T> {
@@ -185,6 +187,31 @@ impl RoomAccess for FakeRoomDir {
     }
 }
 
+pub struct EventLog {
+    file: tempfile::NamedTempFile,
+    _default: tracing::subscriber::DefaultGuard,
+}
+
+impl EventLog {
+    pub fn start() -> Self {
+        let file = tempfile::NamedTempFile::new().expect("log file");
+        let writer = file.reopen().expect("log writer");
+        Self {
+            file,
+            _default: tracing::subscriber::set_default(TextLog::new(writer)),
+        }
+    }
+
+    pub fn lines_with(&self, marker: &str) -> Vec<String> {
+        std::fs::read_to_string(self.file.path())
+            .expect("event log")
+            .lines()
+            .filter(|line| line.contains(marker))
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct StubService {
     pub panic_live_query: bool,
@@ -288,7 +315,7 @@ impl MemberLookup for StubService {
         _query: &str,
     ) -> impl Future<Output = Result<Option<Group>, member::Error>> + Send {
         if self.fail_lookup {
-            return future::ready(Err(member::Error::NotFound(1)));
+            return future::ready(Err(member::Error::Query(PgError::PoolClosed)));
         }
         future::ready(Ok(None))
     }
@@ -378,6 +405,9 @@ impl CelebrationRefresher for StubService {
         _month: u8,
         _reference_year: i32,
     ) -> impl Future<Output = Result<Vec<CalendarEntry>, member::Error>> + Send {
+        if self.fail_lookup {
+            return future::ready(Err(member::Error::Query(PgError::PoolClosed)));
+        }
         future::ready(Ok(Vec::new()))
     }
 }

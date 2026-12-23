@@ -26,6 +26,8 @@ kakaotalk-bot.workspace = true
 regex.workspace = true
 ryu.workspace = true
 rustix = { workspace = true, features = ["net", "param", "process"] }
+rustls-platform-verifier.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true

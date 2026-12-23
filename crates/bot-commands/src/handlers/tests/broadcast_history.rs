@@ -8,7 +8,7 @@ use hololive_dbtest::TestDatabase;
 use hololive_store::member::Member;
 use time::Duration;
 
-use super::{FakeReply, cmd, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, reported_key, test_formatter, test_now};
 use crate::broadcasttype::Type;
 use crate::command::BroadcastHistory;
 use crate::handlers::broadcast_history::{to_formatter_entries, verified_ended_at};
@@ -302,6 +302,40 @@ async fn broadcast_history_handler_validates_type_and_formats_entries() {
 }
 
 #[tokio::test]
+async fn broadcast_history_query_failure_replies_once_and_logs_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let store = FakeHistoryStore::default();
+    store.state.lock().expect("state").fail = true;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-bh-fail");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+
+    let failed = BroadcastHistoryHandler::new(store, FakeLookup::new(vec![]))
+        .execute(&ctx, &BroadcastHistory::default())
+        .await;
+
+    assert_eq!(reported_key(failed), ErrorKey::BroadcastHistoryQueryFailed);
+    assert_eq!(
+        reply.messages(),
+        [formatter.resolve_error(ErrorKey::BroadcastHistoryQueryFailed)]
+    );
+    assert_eq!(
+        log.events(),
+        [error_event(
+            "broadcast history query failed",
+            "query broadcast history: postgres: operation deadline exceeded",
+        )]
+    );
+}
+
+#[tokio::test]
 async fn broadcast_thumbnail_handler_handles_usage_and_success() {
     let (_db, formatter) = test_formatter().await;
     let store = FakeHistoryStore::default();
@@ -361,16 +395,22 @@ async fn broadcast_thumbnail_handler_matches_go_error_paths() {
         .await
         .expect("not found");
     store.state.lock().expect("state").single = Some(sample_broadcast("dQw4w9WgXcQ"));
-    BroadcastThumbnailHandler::new(store.clone(), FakeThumbDownloader { fail: Some(true) })
-        .execute(&ctx, "dQw4w9WgXcQ")
-        .await
-        .expect("invalid id download fails as download error");
+    let undownloaded =
+        BroadcastThumbnailHandler::new(store.clone(), FakeThumbDownloader { fail: Some(true) })
+            .execute(&ctx, "dQw4w9WgXcQ")
+            .await;
     store.state.lock().expect("state").fail = true;
-    BroadcastThumbnailHandler::new(store, FakeThumbDownloader::default())
+    let unread = BroadcastThumbnailHandler::new(store, FakeThumbDownloader::default())
         .execute(&ctx, "dQw4w9WgXcQ")
-        .await
-        .expect("store query failed");
+        .await;
 
+    assert_eq!(
+        [undownloaded, unread].map(reported_key),
+        [
+            ErrorKey::BroadcastThumbnailDownloadFailed,
+            ErrorKey::BroadcastHistoryQueryFailed,
+        ]
+    );
     assert_eq!(
         reply.messages(),
         vec![

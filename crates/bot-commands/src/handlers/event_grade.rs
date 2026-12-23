@@ -1,6 +1,7 @@
 use hololive_model::contracts::alarm::{
     EventGradeRequest, EventGradeResponse, EventType, GradeRegion, Window,
 };
+use hololive_shared::failure;
 use time::OffsetDateTime;
 use time::macros::offset;
 
@@ -59,7 +60,7 @@ impl<E: EventGradeRegistrar> EventGradeHandler<E> {
                 UNCONFIRMED.to_owned()
             }
             Err(error) => {
-                tracing::warn!(error = %error, "event grade registration failed");
+                tracing::warn!(error = %failure::render(&error), "event grade registration failed");
                 UNCONFIRMED.to_owned()
             }
         }

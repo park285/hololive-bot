@@ -292,7 +292,7 @@ impl Store {
             after: *cursor,
         };
         let driven = self
-            .drive(&REVIVE_PLAN, || self.revive_attempt(batch))
+            .drive(&REVIVE_PLAN, None, || self.revive_attempt(batch))
             .await?;
         let (mut report, next) = driven.value.unwrap_or_else(|| {
             (

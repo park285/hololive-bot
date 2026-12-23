@@ -342,8 +342,8 @@ impl TokenSource {
         if !trusted_token_uri(&account.token_uri) {
             return Err(AdcError::UntrustedTokenUri);
         }
-        let tls =
-            hololive_holodex::platform_tls().map_err(|error| AdcError::Build(Box::new(error)))?;
+        let tls = hololive_shared::tls::platform_client_config()
+            .map_err(|error| AdcError::Build(Box::new(error)))?;
         let http = reqwest::Client::builder()
             .tls_backend_preconfigured(tls)
             .https_only(true)

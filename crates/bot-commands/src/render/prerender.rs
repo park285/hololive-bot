@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::PublishedSchedule;
+use hololive_shared::failure;
 use hololive_store::member::{CalendarEntry, Member};
 use time::{Date, OffsetDateTime};
 use tokio::sync::Notify;
@@ -13,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::calendar::{Calendar, CalendarMonth};
 use super::metrics::{Metrics, Mode, PrerenderKind};
 use super::schedule::Schedule;
+use crate::failuretext::distinct_causes;
 
 pub(super) use dirty::{Dirty, adjacent_months, jst_day};
 
@@ -254,7 +256,7 @@ impl<Src: Sources> Prerenderer<Src> {
         let entries = match self.sources.calendar_entries(month).await {
             Ok(entries) => entries,
             Err(error) => {
-                tracing::warn!(year = month.year, month = month.month, error = %error, "Calendar prerender query failed");
+                tracing::warn!(year = month.year, month = month.month, error = %distinct_causes(&error), "Calendar prerender query failed");
                 return Err(0);
             }
         };
@@ -266,7 +268,7 @@ impl<Src: Sources> Prerenderer<Src> {
                     year = month.year,
                     month = month.month,
                     warmed = error.warmed,
-                    error = %error.source,
+                    error = %failure::render(&error.source),
                     "Calendar prerender failed"
                 );
                 error.warmed

@@ -7,10 +7,9 @@ use hololive_model::youtube::contentid::LogicalKey;
 use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::claim::{blocked, fulfilled, key_hash, unresolved};
 use super::groups::{Requested, Resolved, UNSCOPED};
-use super::ledger::{LedgerWrite, load_ledger, record_ledger};
+use super::ledger::{LedgerWrite, record_ledger};
 use super::{
-    ApplyError, ApplyOutcome, ApplyResult, Blocked, CommitAdjudication, Member, Store, StoreError,
-    column, millis,
+    ApplyError, ApplyOutcome, ApplyResult, Blocked, Member, Store, StoreError, column, millis,
 };
 use crate::youtube::resolver::{DeliverySnapshot, InvariantReason, Outcome, Owned, Resolution};
 use crate::youtube::{DeliveryStatus, LedgerStatus};
@@ -264,13 +263,13 @@ impl Store {
         }
     }
 
-    async fn confirm_quarantine(&self, keys: &[LogicalKey]) -> Result<(), StoreError> {
-        let ledger = load_ledger(&self.lease().await?, keys).await?;
+    pub(super) async fn confirm_quarantine(&self, keys: &[LogicalKey]) -> Result<(), ApplyError> {
+        let ledger = self.ledger(keys).await.map_err(ApplyError::unconfirmed)?;
         match keys.iter().find(|key| !ledger.contains_key(*key)) {
-            Some(key) => Err(StoreError::Atomicity {
+            Some(key) => Err(ApplyError::unconfirmed(StoreError::Atomicity {
                 action: QUARANTINE_PLAN.action,
                 detail: format!("terminal ledger is absent for key {}", key.hash()),
-            }),
+            })),
             None => Ok(()),
         }
     }
@@ -285,7 +284,7 @@ impl Store {
             ));
         }
         let driven = self
-            .drive(&QUARANTINE_PLAN, move || async move {
+            .drive(&QUARANTINE_PLAN, None, move || async move {
                 self.quarantine_attempt(limit).await
             })
             .await?;
@@ -300,14 +299,8 @@ impl Store {
             )
         });
         report.result = driven.result;
-        if driven.adjudicated
-            && let Err(error) = self.confirm_quarantine(&keys).await
-        {
-            return Err(ApplyError {
-                result: ApplyResult::new(ApplyOutcome::Indeterminate, [], &[])
-                    .committed(Some(CommitAdjudication::Mixed)),
-                error,
-            });
+        if driven.adjudicated {
+            self.confirm_quarantine(&keys).await?;
         }
         Ok(report)
     }

@@ -54,7 +54,7 @@ pub fn build_schedule_poster_service(
         gemini::adc::TokenSource::new(account)
             .map_err(|error| Failure::wrap("create schedule poster token source", error))?,
     );
-    let tls = hololive_holodex::platform_tls()
+    let tls = hololive_shared::tls::platform_client_config()
         .map_err(|error| Failure::wrap("build schedule poster TLS config", error))?;
     let http = reqwest::Client::builder()
         .tls_backend_preconfigured(tls)

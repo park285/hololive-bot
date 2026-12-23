@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use hololive_alarm_core::ledger::Notification;
-use hololive_alarm_core::payload::Broadcast;
+use hololive_alarm_core::payload::{Broadcast, Stream};
 use hololive_alarm_youtube::kv::Kv;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 
 use super::{live_start, notification, observed_recently, selection_label, subject};
 use crate::dedup::{NOTIFICATION_TTL, ScheduleChange};
@@ -77,6 +77,42 @@ fn a_live_stream_counts_as_recently_observed_only_within_six_minutes() {
     assert!(!observed_recently(None, now));
 }
 
+fn evaluation(now: OffsetDateTime, streams: Vec<Stream>, rooms: &[&str]) -> (Work, Context) {
+    let rooms = rooms.iter().map(|room| (*room).to_owned()).collect();
+    let work = Work {
+        channel: "UCchannel".to_owned(),
+        streams,
+        rooms: ChannelRooms::All(rooms),
+        window: Window {
+            start: now - Duration::MINUTE,
+            end: now,
+            recent: now - Duration::MINUTE,
+            capped: false,
+            initial: false,
+        },
+    };
+    let context = Context {
+        policy: Policy::default(),
+        now,
+        observed: HashMap::new(),
+        settled: HashMap::new(),
+    };
+    (work, context)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn upcoming_selections_are_staged_and_live_catchups_are_sent_directly() {
+    let database = Database::new().await;
+    let state = shared(&database.pool, Arc::new(TestKv::default()));
+    let now = at("2026-05-24T10:00:00Z");
+    let live = stream("live", "live", now - Duration::MINUTE);
+    let soon = upcoming("soon", now + Duration::seconds(330));
+    let (work, context) = evaluation(now, vec![live.clone(), soon.clone()], &["room-a"]);
+    let built = state.build(&work, &context).await.expect("build");
+    assert_eq!(built.staged, [notification("room-a", &soon, 5, None)]);
+    assert_eq!(built.direct, [notification("room-a", &live, 5, None)]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_catchup_skips_only_recent_markers_until_markers_can_be_read() {
     let database = Database::new().await;
@@ -95,32 +131,17 @@ async fn live_catchup_skips_only_recent_markers_until_markers_can_be_read() {
         kv.set(&key, marker, NOTIFICATION_TTL).await.expect(room);
     }
     let rooms = ["recent", "undecodable", "corrupt-time", "stale", "absent"];
-    let work = Work {
-        channel: live.channel_id.clone(),
-        streams: vec![live],
-        rooms: ChannelRooms::All(rooms.map(str::to_owned).to_vec()),
-        window: Window {
-            start: now - Duration::MINUTE,
-            end: now,
-            recent: now - Duration::MINUTE,
-            capped: false,
-            initial: false,
-        },
-    };
-    let context = Context {
-        policy: Policy::default(),
-        now,
-        observed: HashMap::new(),
-        settled: HashMap::new(),
-    };
+    let (work, context) = evaluation(now, vec![live], &rooms);
     let notified: Vec<String> = state
         .build(&work, &context)
         .await
         .expect("build")
+        .direct
         .into_iter()
         .map(|notification| notification.room_id)
         .collect();
     assert_eq!(notified, ["undecodable", "corrupt-time", "stale", "absent"]);
     kv.fail(true);
-    assert_eq!(state.build(&work, &context).await.expect("build"), []);
+    let unread = state.build(&work, &context).await.expect("build");
+    assert_eq!((unread.staged, unread.direct), (Vec::new(), Vec::new()));
 }

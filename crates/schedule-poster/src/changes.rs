@@ -14,7 +14,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::{
-    Post, PostSources, PostStatus, PublishedSchedule, WeeklyPost,
+    Post, PostSources, PostStatus, PublishedSchedule, WEEKLY_POST_MIN, WeeklyPost,
 };
 use hololive_shared::failure::{Failure, render};
 use time::{Date, OffsetDateTime};
@@ -123,6 +123,45 @@ pub struct ChangesLoop {
     staged: HashMap<JudgeKey, Vec<GuestMention>>,
 }
 
+impl ChangesLoop {
+    fn evict(&mut self, target: &Target, view: &PendingView<'_>) {
+        self.judging.retain(|key, _| {
+            key.channel_id != target.channel_id
+                || view.keeps(key.post_id, |post| post.status == PostStatus::Unjudged)
+        });
+        self.matches.retain(|key, _| {
+            key.channel_id != target.channel_id
+                || key.covers_rows(view.schedule)
+                    && view.keeps(key.post_id, |post| post.status != PostStatus::Unjudged)
+        });
+    }
+}
+
+struct PendingView<'a> {
+    schedule: &'a PublishedSchedule,
+    posts: &'a [Post],
+    sources: PostSources,
+    limit: i64,
+}
+
+impl PendingView<'_> {
+    fn keeps(&self, post_id: i64, waiting: impl FnOnce(&Post) -> bool) -> bool {
+        self.posts
+            .iter()
+            .find(|post| post.id == post_id)
+            .map_or_else(|| self.may_omit(post_id), waiting)
+    }
+
+    fn may_omit(&self, post_id: i64) -> bool {
+        let included = if post_id >= WEEKLY_POST_MIN {
+            self.sources.include_weekly
+        } else {
+            self.sources.include_x
+        };
+        !included || i64::try_from(self.posts.len()).is_ok_and(|shown| shown >= self.limit)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Scope<'a> {
     target: &'a Target,
@@ -141,6 +180,15 @@ impl<'a> Scope<'a> {
 struct Budget {
     remaining: i64,
     complete: bool,
+}
+
+impl Budget {
+    const fn sources(&self, scope: Scope<'_>) -> PostSources {
+        PostSources {
+            include_x: self.complete,
+            include_weekly: scope.weekly.is_some(),
+        }
+    }
 }
 
 struct PostBatch<'a> {
@@ -400,21 +448,15 @@ impl Shared {
             .pending_change_posts(&schedule, budget, scope)
             .await
             .map_err(|e| Stopped::store("load pending schedule poster posts", e))?;
-        state.judging.retain(|key, _| {
-            key.channel_id != target.channel_id
-                || pending
-                    .iter()
-                    .any(|post| post.id == key.post_id && post.status == PostStatus::Unjudged)
-        });
-        state.matches.retain(|key, _| {
-            key.channel_id != target.channel_id
-                || (scope.weekly.is_none()
-                    && key.post_id >= hololive_api_shared::scheduleposter::WEEKLY_POST_MIN)
-                || pending.iter().any(|post| {
-                    post.status != PostStatus::Unjudged
-                        && MatchKey::new(target, &schedule, post) == *key
-                })
-        });
+        state.evict(
+            target,
+            &PendingView {
+                schedule: &schedule,
+                posts: &pending,
+                sources: budget.sources(scope),
+                limit: budget.remaining,
+            },
+        );
         let batch = PostBatch {
             schedule,
             pending: pending.into(),
@@ -429,12 +471,8 @@ impl Shared {
         budget: &Budget,
         scope: Scope<'_>,
     ) -> Result<Vec<Post>, hololive_api_shared::scheduleposter::Error> {
-        let sources = PostSources {
-            include_x: budget.complete,
-            include_weekly: scope.weekly.is_some(),
-        };
         self.store
-            .pending_posts_filtered(schedule, budget.remaining, sources)
+            .pending_posts_filtered(schedule, budget.remaining, budget.sources(scope))
             .await
     }
 

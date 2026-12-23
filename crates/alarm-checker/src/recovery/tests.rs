@@ -1,9 +1,11 @@
 use std::sync::Arc;
+use std::time::SystemTime;
 
-use hololive_alarm_core::ledger::{Candidate, CandidateOutcome};
+use hololive_alarm_core::ledger::{self, Candidate, CandidateOutcome};
 use time::{Duration, OffsetDateTime};
 
 use super::terminated;
+use crate::Error;
 use crate::build::notification;
 use crate::scan::Streams;
 use crate::testing::{Alarm, Database, TestKv, at, shared, stream, upcoming};
@@ -131,22 +133,60 @@ async fn a_failed_stage_is_flushed_before_the_next_check() {
         5,
         None,
     )];
+    database
+        .exec(
+            "ALTER TABLE alarm_upcoming_candidates RENAME TO unavailable_candidates",
+            &[],
+        )
+        .await;
+    let failed = state.stage("UCchannel", now, &selected).await;
+    assert!(
+        matches!(
+            failed,
+            Err(Error::Ledger {
+                source: ledger::Error::Db(_),
+                ..
+            })
+        ),
+        "{failed:?}"
+    );
+    state.flush().await.expect_err("table still unavailable");
+    database
+        .exec(
+            "ALTER TABLE unavailable_candidates RENAME TO alarm_upcoming_candidates",
+            &[],
+        )
+        .await;
+    state.flush().await.expect("flush");
+    assert_eq!(outcomes(&database).await, pairs(&[("room-a", "pending")]));
+    let selected_at: SystemTime = database
+        .rows("SELECT selected_at FROM alarm_upcoming_candidates", &[])
+        .await[0]
+        .get(0);
+    assert_eq!(selected_at, SystemTime::from(now));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_foreign_channel_stage_is_rejected_without_a_replay() {
+    let database = Database::new().await;
+    let state = shared(&database.pool, Arc::new(TestKv::default()));
+    let now = at(NOW);
+    let selected = [notification(
+        "room-a",
+        &upcoming("v1", now + Duration::minutes(30)),
+        5,
+        None,
+    )];
     let error = state
         .stage("UCother", now, &selected)
         .await
         .expect_err("foreign channel");
-    assert!(
-        error.to_string().starts_with("stage selected candidates"),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "stage selected candidates: stage upcoming channel: alarm dispatch ledger: upcoming candidate channel identity mismatch"
     );
-    assert!(state.flush().await.is_err());
-    state.unstaged().batches.clear();
-    state
-        .stage("UCchannel", now, &selected)
-        .await
-        .expect("stage");
-    state.flush().await.expect("nothing left");
-    assert_eq!(outcomes(&database).await, pairs(&[("room-a", "pending")]));
+    state.flush().await.expect("nothing to replay");
+    assert_eq!(outcomes(&database).await, pairs(&[]));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

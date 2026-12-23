@@ -4,14 +4,16 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use hololive_db::postgres::Error as PgError;
 use hololive_model::contracts::alarm::CelebrationKind;
+use hololive_render_calendar::RenderError;
 use hololive_store::member::{self, CalendarEntry, Member};
 
-use super::{FakeReply, cmd, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, reported_key, test_formatter, test_now};
 use crate::command::Calendar;
 use crate::handlers::{
     CalendarHandler, CalendarImageRenderer, CelebrationFinder, DispatchContext, FallbackCommand,
     FallbackMetrics, FallbackReason, HandlerError, SendError,
 };
+use crate::messaging::ErrorKey;
 use crate::render::CalendarError;
 use crate::render::calendar::CalendarMonth;
 
@@ -63,10 +65,7 @@ impl CalendarImageRenderer for FakeRenderer {
         _month: CalendarMonth,
         _entries: &[CalendarEntry],
     ) -> impl Future<Output = Result<Vec<Bytes>, CalendarError>> + Send {
-        future::ready(match &self.result {
-            Ok(pages) => Ok(pages.clone()),
-            Err(_) => Err(CalendarError::InvalidMonth(99)),
-        })
+        future::ready(self.result.clone())
     }
 }
 
@@ -122,7 +121,7 @@ async fn calendar_resolves_month_offsets_and_single_page_content_type() {
 }
 
 #[tokio::test]
-async fn calendar_falls_back_on_render_failure_and_reports_query_error() {
+async fn calendar_falls_back_on_render_failure_and_logs_the_cause() {
     let (_db, formatter) = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
@@ -133,11 +132,14 @@ async fn calendar_falls_back_on_render_failure_and_reports_query_error() {
         formatter: &formatter,
         now: test_now(),
     };
+    let undrawn = RenderError::Encode(std::io::Error::other("disk full").into());
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
 
     CalendarHandler::new(
         FakeFinder::ok(vec![sample_entry()]),
         FakeRenderer {
-            result: Err(CalendarError::InvalidMonth(13)),
+            result: Err(CalendarError::Draw(Arc::new(undrawn))),
         },
         Arc::clone(&metrics),
     )
@@ -145,20 +147,54 @@ async fn calendar_falls_back_on_render_failure_and_reports_query_error() {
     .await
     .expect("fallback text");
 
-    CalendarHandler::new(
-        FakeFinder::err("db down"),
-        FakeRenderer { result: Ok(vec![]) },
-        Arc::clone(&metrics),
-    )
-    .execute(&ctx, Calendar::default())
-    .await
-    .expect("query error message");
-
-    assert_eq!(reply.messages().len(), 2);
+    assert_eq!(reply.messages().len(), 1);
     assert!(reply.messages()[0].contains("토키노 소라"));
     assert_eq!(
         metrics.count(FallbackCommand::Calendar, FallbackReason::RenderFailed),
         1
+    );
+    assert_eq!(
+        log.events(),
+        [error_event(
+            "calendar image render failed, falling back to text",
+            "render calendar album: encode calendar png: disk full",
+        )]
+    );
+}
+
+#[tokio::test]
+async fn calendar_query_failure_replies_once_and_logs_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-cal-5");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+
+    let failed = CalendarHandler::new(
+        FakeFinder::err("db down"),
+        FakeRenderer { result: Ok(vec![]) },
+        Arc::new(FallbackMetrics::new()),
+    )
+    .execute(&ctx, Calendar::default())
+    .await;
+
+    assert_eq!(reported_key(failed), ErrorKey::CalendarQueryFailed);
+    assert_eq!(
+        reply.messages(),
+        [formatter.resolve_error(ErrorKey::CalendarQueryFailed)]
+    );
+    assert_eq!(
+        log.events(),
+        [error_event(
+            "calendar query failed",
+            "load members: postgres: pool is closed",
+        )]
     );
 }
 

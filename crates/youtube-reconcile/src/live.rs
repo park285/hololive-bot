@@ -18,11 +18,12 @@ mod premiere;
 mod tests;
 mod unresolvable;
 
+pub use absence::ignored_history_required;
 pub use end::terminal_end_blocked_by_positive;
 pub use premiere::{
     ConfirmedPremiereFact, PremiereConflict, PremiereDecision, merge_confirmed_premieres,
 };
-pub use unresolvable::unresolvable_trackable;
+pub use unresolvable::{any_positive_at_or_after, unresolvable_trackable};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LifecycleOrigin {
@@ -302,7 +303,7 @@ pub struct Evidence {
 }
 
 impl Evidence {
-    fn scoped_negative(&self) -> bool {
+    pub fn scoped_negative(&self) -> bool {
         negative_eligible(self.completeness, self.continuity)
             && self.kind.absence_capability() == AbsenceCapability::Scoped
     }

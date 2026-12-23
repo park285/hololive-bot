@@ -40,9 +40,9 @@ impl<H: BroadcastHistoryStore, L: MemberLookup> BroadcastHistoryHandler<H, L> {
             Ok(result) => result,
             Err(error) => {
                 tracing::error!(error = %error, "broadcast history query failed");
-                ctx.send_error(ErrorKey::BroadcastHistoryQueryFailed)
-                    .await?;
-                return Ok(());
+                return Err(ctx
+                    .report_failure(ErrorKey::BroadcastHistoryQueryFailed)
+                    .await);
             }
         };
         filter.truncated = result.truncated;
@@ -132,9 +132,9 @@ impl<H: BroadcastHistoryStore, T: ThumbnailDownloader> BroadcastThumbnailHandler
                     error = %error,
                     "broadcast thumbnail lookup failed"
                 );
-                ctx.send_error(ErrorKey::BroadcastHistoryQueryFailed)
-                    .await?;
-                return Ok(());
+                return Err(ctx
+                    .report_failure(ErrorKey::BroadcastHistoryQueryFailed)
+                    .await);
             }
         };
         self.download_and_send(ctx, &entry).await
@@ -153,9 +153,9 @@ impl<H: BroadcastHistoryStore, T: ThumbnailDownloader> BroadcastThumbnailHandler
             Ok(thumb) => thumb,
             Err(error) => {
                 tracing::error!(video_id = entry.video_id, error = %error, "broadcast thumbnail download failed");
-                ctx.send_error(ErrorKey::BroadcastThumbnailDownloadFailed)
-                    .await?;
-                return Ok(());
+                return Err(ctx
+                    .report_failure(ErrorKey::BroadcastThumbnailDownloadFailed)
+                    .await);
             }
         };
         let options = ImageOptions {

@@ -25,15 +25,23 @@ struct Entry {
 }
 
 #[derive(Default)]
+struct HeldRows {
+    rows_revision: Option<i64>,
+    rows: Vec<Row>,
+}
+
+#[derive(Default)]
 pub struct CollectedBackoff {
     week_start: Option<Date>,
     entries: HashMap<RowKey, Entry>,
+    held: HashMap<i64, HeldRows>,
 }
 
 impl CollectedBackoff {
     pub(super) fn prune_week(&mut self, week_start: Date) {
         if self.week_start != Some(week_start) {
             self.entries.clear();
+            self.held.clear();
             self.week_start = Some(week_start);
         }
     }
@@ -75,6 +83,26 @@ impl CollectedBackoff {
 
     pub(super) fn clear_poster(&mut self, poster_id: i64) {
         self.entries.retain(|key, _| key.poster_id != poster_id);
+    }
+
+    pub(super) fn hold(&mut self, poster_id: i64, rows_revision: Option<i64>, rows: &[Row]) {
+        let held = self.held.entry(poster_id).or_default();
+        if held.rows_revision != rows_revision || held.rows.len() + rows.len() > MAX_ENTRIES {
+            held.rows.clear();
+        }
+        held.rows_revision = rows_revision;
+        held.rows.extend_from_slice(rows);
+    }
+
+    pub(super) fn held(&self, poster_id: i64, rows_revision: Option<i64>) -> &[Row] {
+        self.held
+            .get(&poster_id)
+            .filter(|held| held.rows_revision == rows_revision)
+            .map_or(&[], |held| held.rows.as_slice())
+    }
+
+    pub(super) fn release(&mut self, poster_id: i64) {
+        self.held.remove(&poster_id);
     }
 }
 

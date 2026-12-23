@@ -2205,6 +2205,164 @@ async fn collected_sync_isolates_failing_row_and_backs_off_until_cooldown_expire
     assert_eq!(rows[1].title_ko, "복구된 방송");
 }
 
+async fn refuse_row_inserts(db: &TestDatabase) {
+    let admin = db.pool().acquire().await.expect("admin");
+    admin
+        .batch_execute(
+            "CREATE FUNCTION refuse_schedule_rows() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'injected save failure'; END $$;
+             CREATE TRIGGER refuse_schedule_rows BEFORE INSERT ON schedule_poster_rows
+             FOR EACH ROW EXECUTE FUNCTION refuse_schedule_rows();",
+        )
+        .await
+        .expect("refuse row inserts");
+}
+
+async fn allow_row_inserts(db: &TestDatabase) {
+    let admin = db.pool().acquire().await.expect("admin");
+    admin
+        .batch_execute("DROP TRIGGER refuse_schedule_rows ON schedule_poster_rows;")
+        .await
+        .expect("allow row inserts");
+}
+
+async fn sync_twice_with_refused_saves(pipeline: &Pipeline) {
+    for _ in 0..2 {
+        pipeline
+            .shared
+            .sync_collected_schedules()
+            .await
+            .expect_err("the save is refused");
+    }
+}
+
+async fn stored_titles(pipeline: &Pipeline, id: i64, on: time::Date) -> Vec<String> {
+    let rows = poster_rows_at(pipeline, id, on).await.rows;
+    rows.into_iter().map(|row| row.title_ko).collect()
+}
+
+#[tokio::test]
+async fn collected_sync_retries_a_refused_save_without_translating_again() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let replies: &'static [&'static str] = &[
+        r#"{"rows":[{"index":1,"title_ko":"첫 잡담","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""},{"index":2,"title_ko":"둘째 잡담","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
+    ];
+    let pipeline = Pipeline::new(false, sequential_vertex_handler(&calls, replies)).await;
+    let week = Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week");
+    let id = collected_poster_id(SOPHIA_CHANNEL, week);
+    for (video, at) in [
+        ("sav00000001", "2026-11-11 12:00:00+00"),
+        ("sav00000002", "2026-11-12 12:00:00+00"),
+    ] {
+        seed_session(&pipeline.db, (video, SOPHIA_CHANNEL), ("雑談", at)).await;
+    }
+
+    refuse_row_inserts(&pipeline.db).await;
+    sync_twice_with_refused_saves(&pipeline).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    allow_row_inserts(&pipeline.db).await;
+    run_collected_sync(&pipeline).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        stored_titles(&pipeline, id, date!(2026 - 11 - 11)).await,
+        ["첫 잡담", "둘째 잡담"]
+    );
+}
+
+#[tokio::test]
+async fn each_requested_retranslation_calls_the_model_once_despite_refused_saves() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let replies: &'static [&'static str] = &[
+        r#"{"rows":[{"index":1,"title_ko":"초기 잡담","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
+        r#"{"rows":[{"index":1,"title_ko":"신규 노래방","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
+        r#"{"rows":[{"index":1,"title_ko":"재번역 잡담","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""},{"index":2,"title_ko":"재번역 노래방","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
+        r#"{"rows":[{"index":1,"title_ko":"최종 잡담","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""},{"index":2,"title_ko":"최종 노래방","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
+    ];
+    let mut pipeline = Pipeline::new(false, sequential_vertex_handler(&calls, replies)).await;
+    pipeline.shared.clock = Arc::new(|| datetime!(2099-11-11 12:00 UTC));
+    let week = Week::new(date!(2099 - 11 - 09), date!(2099 - 11 - 15)).expect("week");
+    let id = collected_poster_id(SOPHIA_CHANNEL, week);
+    let on = date!(2099 - 11 - 11);
+    let first = ("req00000001", SOPHIA_CHANNEL);
+    seed_session(&pipeline.db, first, ("雑談1", "2099-11-11 12:00:00+00")).await;
+    run_collected_sync(&pipeline).await;
+
+    let second = ("req00000002", SOPHIA_CHANNEL);
+    seed_session(&pipeline.db, second, ("歌枠2", "2099-11-12 12:00:00+00")).await;
+    refuse_row_inserts(&pipeline.db).await;
+    sync_twice_with_refused_saves(&pipeline).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    request_retranslate(&pipeline, id).await;
+    sync_twice_with_refused_saves(&pipeline).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+    allow_row_inserts(&pipeline.db).await;
+    run_collected_sync(&pipeline).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        stored_titles(&pipeline, id, on).await,
+        ["재번역 잡담", "재번역 노래방"]
+    );
+
+    request_retranslate(&pipeline, id).await;
+    run_collected_sync(&pipeline).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    assert_eq!(
+        stored_titles(&pipeline, id, on).await,
+        ["최종 잡담", "최종 노래방"]
+    );
+}
+
+#[tokio::test]
+async fn collected_sync_keeps_isolated_translations_when_the_model_pauses() {
+    let available = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let answers = Arc::clone(&available);
+    let pipeline = Pipeline::new(false, move |seen| {
+        if !seen.path().ends_with(":streamGenerateContent") {
+            return Reply::json(404, "");
+        }
+        let body = seen.text();
+        match (body.contains("通常雑談"), body.contains("POISON_TITLE")) {
+            (true, true) => Reply::json(400, r#"{"error":{"code":400,"message":"blocked"}}"#),
+            (true, false) => model_reply(
+                r#"{"rows":[{"index":1,"title_ko":"정상 방송","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
+            ),
+            (false, _) if answers.load(Ordering::SeqCst) => model_reply(
+                r#"{"rows":[{"index":1,"title_ko":"복구된 방송","with_ko":[],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#,
+            ),
+            (false, _) => {
+                Reply::json(503, r#"{"error":{"code":503,"message":"unavailable"}}"#)
+            }
+        }
+    })
+    .await;
+    let week = Week::new(date!(2026 - 11 - 09), date!(2026 - 11 - 15)).expect("week");
+    let id = collected_poster_id(SOPHIA_CHANNEL, week);
+    for (video, title, at) in [
+        ("ok000000001", "通常雑談", "2026-11-11 12:00:00+00"),
+        ("bad00000001", "POISON_TITLE", "2026-11-12 12:00:00+00"),
+    ] {
+        seed_session(&pipeline.db, (video, SOPHIA_CHANNEL), (title, at)).await;
+    }
+
+    run_collected_sync(&pipeline).await;
+    assert!(pipeline.shared.store.get(id).await.is_err());
+    available.store(true, Ordering::SeqCst);
+    run_collected_sync(&pipeline).await;
+    let normal_calls = pipeline
+        .server
+        .requests(":streamGenerateContent")
+        .iter()
+        .filter(|seen| seen.text().contains("通常雑談"))
+        .count();
+    assert_eq!(normal_calls, 2);
+    assert_eq!(
+        stored_titles(&pipeline, id, date!(2026 - 11 - 11)).await,
+        ["정상 방송", "복구된 방송"]
+    );
+}
+
 fn pausable_vertex_handler(
     calls: &Arc<AtomicUsize>,
     pause: &Arc<std::sync::atomic::AtomicBool>,

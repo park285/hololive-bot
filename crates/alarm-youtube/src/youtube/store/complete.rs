@@ -1,7 +1,7 @@
 use std::collections::HashMap;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
-use hololive_db::postgres::{Querier, Statement};
+use hololive_db::postgres::{Lease, Querier, Statement};
 use hololive_model::contracts::youtube::OutboxKind;
 use hololive_model::youtube::contentid::logical_id;
 use hololive_model::youtube::timestamp::canonical;
@@ -11,7 +11,7 @@ use super::apply::{Attempted, Plan, Transition, apply_rows};
 use super::claim::{HandoffAdmission, StartedOperation, completion_transitions, transitioned_at};
 use super::ledger::{LedgerWrite, load_ledger, record_ledger};
 use super::{
-    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Store, StoreError, column, millis,
+    ApplyError, ApplyOutcome, ApplyResult, SETTLEMENT_DEADLINE, Store, StoreError, column, millis,
     parsed,
 };
 use crate::youtube::LedgerStatus;
@@ -188,28 +188,28 @@ async fn record_completion(
     record_admission(querier, admission, sent_at).await
 }
 
-impl Store {
-    async fn complete_once(
-        &self,
-        operation: &StartedOperation,
-        transitions: &[Transition],
-        admission: &HandoffAdmission,
-    ) -> Result<Vec<i64>, StoreError> {
-        let mut lease = self.settlement_lease().await?;
-        let tx = lease.transaction().await?;
-        lock_admission(&tx, operation, admission).await?;
-        let applied = apply_rows(&tx, "complete sent", transitions, None).await?;
-        record_completion(&tx, operation, admission, transitioned_at(applied.at)?).await?;
-        tx.commit().await.map_err(StoreError::Commit)?;
-        Ok(applied.outbox_ids)
-    }
+async fn complete_once(
+    lease: &mut Lease,
+    operation: &StartedOperation,
+    transitions: &[Transition],
+    admission: &HandoffAdmission,
+) -> Result<Vec<i64>, StoreError> {
+    let tx = lease.transaction().await?;
+    lock_admission(&tx, operation, admission).await?;
+    let applied = apply_rows(&tx, "complete sent", transitions, None).await?;
+    record_completion(&tx, operation, admission, transitioned_at(applied.at)?).await?;
+    tx.commit().await.map_err(StoreError::Commit)?;
+    Ok(applied.outbox_ids)
+}
 
-    pub(super) async fn confirm_sent(
+impl Store {
+    async fn read_sent(
         &self,
         operation: &StartedOperation,
         admission: &HandoffAdmission,
+        deadline: Instant,
     ) -> Result<(), StoreError> {
-        let lease = self.settlement_lease().await?;
+        let lease = self.settlement_lease_until(deadline).await?;
         let keys: Vec<_> = operation
             .groups()
             .iter()
@@ -243,6 +243,17 @@ impl Store {
         }
     }
 
+    pub(super) async fn confirm_sent(
+        &self,
+        operation: &StartedOperation,
+        admission: &HandoffAdmission,
+        deadline: Instant,
+    ) -> Result<(), ApplyError> {
+        self.read_sent(operation, admission, deadline)
+            .await
+            .map_err(ApplyError::unconfirmed)
+    }
+
     pub async fn complete_sent(
         &self,
         operation: &StartedOperation,
@@ -256,26 +267,27 @@ impl Store {
         }
         admission.validate().map_err(invalid)?;
         let transitions = &completion_transitions(operation).map_err(invalid)?;
+        let deadline = Instant::now() + SETTLEMENT_DEADLINE;
         let driven = self
-            .drive(&COMPLETE_PLAN, move || async move {
+            .drive(&COMPLETE_PLAN, Some(deadline), move || async move {
                 Attempted {
                     value: Some(()),
                     transitions: transitions.clone(),
                     rules: Vec::new(),
-                    outcome: self.complete_once(operation, transitions, admission).await,
+                    outcome: match self.settlement_lease_until(deadline).await {
+                        Ok(mut lease) => {
+                            complete_once(&mut lease, operation, transitions, admission).await
+                        }
+                        Err(error) => Err(error),
+                    },
                 }
             })
             .await?;
         if !driven.adjudicated {
             return Ok(driven.result);
         }
-        self.confirm_sent(operation, admission)
+        self.confirm_sent(operation, admission, deadline)
             .await
             .map(|()| driven.result)
-            .map_err(|error| ApplyError {
-                result: ApplyResult::new(ApplyOutcome::Indeterminate, [], &[])
-                    .committed(Some(CommitAdjudication::Mixed)),
-                error,
-            })
     }
 }

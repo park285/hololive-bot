@@ -551,7 +551,7 @@ impl Store {
         }
         let outboxes = &by_id(outboxes.to_vec(), |outbox| outbox.id);
         let driven = self
-            .drive(&BEGIN_PLAN, move || async move {
+            .drive(&BEGIN_PLAN, None, move || async move {
                 let mut attempt = BeginAttempt::default();
                 let outcome = self.begin_once(rows, outboxes, &mut attempt).await;
                 Attempted {

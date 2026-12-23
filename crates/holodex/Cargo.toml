@@ -16,7 +16,6 @@ http.workspace = true
 httpdate.workspace = true
 httputil.workspace = true
 reqwest.workspace = true
-rustls-platform-verifier.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

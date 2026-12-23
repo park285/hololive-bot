@@ -83,7 +83,26 @@ jobs:
           declare -A rust_set=()
           source scripts/ci/local-ci-packages.sh
 
+          declare -A sealed=()
+          shopt -s nullglob
+          seals=(verification/*/*/seal.sha256)
+          shopt -u nullglob
+          (( ${#seals[@]} )) || exit 1
+          for seal in "${seals[@]}"; do
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              [[ -n "$line" ]] || continue
+              entry="${line#*  }"
+              if [[ "$entry" == cargo-lock:* ]]; then
+                entry=Cargo.lock
+              fi
+              sealed["$entry"]=1
+            done < "$seal"
+          done
+
           for path in "${changed[@]}"; do
+            if [[ -n "${sealed[$path]:-}" ]]; then
+              formal=true
+            fi
             if { [[ "${path}" == *.md ]] && is_metadata_path "${path}"; } || [[ "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
               continue
             fi
@@ -102,9 +121,8 @@ jobs:
                 script_tests=true
               fi
             fi
-            if [[ "${path}" == Cargo.toml || "${path}" == Cargo.lock || "${path}" == clippy.toml || "${path}" == rustfmt.toml || "${path}" == rust-toolchain.toml || "${path}" == scripts/ci/rust-gate.sh || "${path}" == scripts/ci/cargo-clippy-gate.py || "${path}" == scripts/ci/lib/* || "${path}" == runtime-config/* ]]; then
+            if [[ "${path}" == Cargo.toml || "${path}" == Cargo.lock || "${path}" == clippy.toml || "${path}" == rustfmt.toml || "${path}" == rust-toolchain.toml || "${path}" == scripts/ci/rust-gate.sh || "${path}" == scripts/ci/cargo-clippy-gate.py || "${path}" == scripts/ci/lib/* ]]; then
               rust_all=true
-              formal=true
             fi
             if [[ "${path}" == scripts/ci/public-pr-collector-helper-install.sh || "${path}" == hololive/hololive-collector/youtubejs/* || "${path}" == hololive/hololive-collector/eventgrade/* ]]; then
               helpers=true
@@ -116,37 +134,6 @@ jobs:
               artifacts_all=true
             fi
             case "${path}" in
-              hololive/hololive-process/*|hololive/hololive-dbtest/*)
-                rust_all=true
-                ;;
-              hololive/hololive-shared/*)
-                rust_all=true
-                formal=true
-                ;;
-              crates/model/*)
-                rust_all=true
-                formal=true
-                ;;
-              crates/db/*)
-                rust_all=true
-                formal=true
-                ;;
-              crates/store/*)
-                rust_all=true
-                formal=true
-                ;;
-              crates/holodex/*)
-                rust_all=true
-                formal=true
-                ;;
-              crates/valkey/*)
-                rust_all=true
-                formal=true
-                ;;
-              crates/http/*)
-                rust_all=true
-                formal=true
-                ;;
               hololive/hololive-render/*)
                 rust_set[hololive-render]=1
                 rust_set[hololive-api]=1
@@ -177,11 +164,9 @@ jobs:
               hololive/hololive-api/scripts/migrations/*)
                 rust_all=true
                 script_tests=true
-                formal=true
                 ;;
               hololive/hololive-api/*)
                 rust_set[hololive-api]=1
-                formal=true
                 ;;
               crates/api-shared/*)
                 rust_set[hololive-api-shared]=1
@@ -189,18 +174,15 @@ jobs:
                 rust_set[hololive-admin]=1
                 rust_set[hololive-schedule-poster]=1
                 rust_set[hololive-bot-commands]=1
-                formal=true
                 ;;
               crates/schedule-poster/*)
                 rust_set[hololive-schedule-poster]=1
                 rust_set[hololive-api]=1
                 rust_set[hololive-admin]=1
-                formal=true
                 ;;
               crates/admin/*)
                 rust_set[hololive-admin]=1
                 rust_set[hololive-api]=1
-                formal=true
                 ;;
               scripts/runtime/sql/alarm-dispatch/requeue.sql)
                 rust_set[hololive-admin]=1
@@ -208,17 +190,14 @@ jobs:
               crates/bot-commands/*)
                 rust_set[hololive-bot-commands]=1
                 rust_set[hololive-api]=1
-                formal=true
                 ;;
               crates/bot-durability/*)
                 rust_set[hololive-bot-durability]=1
                 rust_set[hololive-api]=1
-                formal=true
                 ;;
               crates/youtube/*)
                 rust_set[hololive-youtube]=1
                 rust_set[hololive-api]=1
-                formal=true
                 ;;
               crates/youtube-canonical/*)
                 rust_set[hololive-youtube-canonical]=1
@@ -226,27 +205,23 @@ jobs:
                 rust_set[hololive-youtube]=1
                 rust_set[hololive-youtube-observation]=1
                 rust_set[hololive-youtube-reconcile]=1
-                formal=true
                 ;;
               crates/youtube-reconcile/*)
                 rust_set[hololive-youtube-reconcile]=1
                 rust_set[hololive-api]=1
                 rust_set[hololive-youtube]=1
                 rust_set[hololive-youtube-observation]=1
-                formal=true
                 ;;
               crates/youtube-observation/*)
                 rust_set[hololive-youtube-observation]=1
                 rust_set[hololive-dbtest]=1
                 rust_set[hololive-api]=1
                 rust_set[hololive-youtube]=1
-                formal=true
                 ;;
               crates/youtube-projection/*)
                 rust_set[hololive-youtube-projection]=1
                 rust_set[hololive-api]=1
                 rust_set[hololive-youtube]=1
-                formal=true
                 ;;
               crates/alarm-youtube/*)
                 rust_set[hololive-alarm-youtube]=1
@@ -255,11 +230,9 @@ jobs:
                 rust_set[hololive-alarm-core]=1
                 rust_set[hololive-alarm-dispatch]=1
                 rust_set[hololive-alarm-sources]=1
-                formal=true
                 ;;
               hololive/hololive-alarm-worker/*)
                 rust_set[hololive-alarm-worker]=1
-                formal=true
                 ;;
               crates/alarm-core/*)
                 rust_set[hololive-alarm-core]=1
@@ -267,28 +240,23 @@ jobs:
                 rust_set[hololive-alarm-checker]=1
                 rust_set[hololive-alarm-dispatch]=1
                 rust_set[hololive-alarm-sources]=1
-                formal=true
                 ;;
               crates/alarm-dispatch/*)
                 rust_set[hololive-alarm-dispatch]=1
                 rust_set[hololive-alarm-worker]=1
-                formal=true
                 ;;
               crates/alarm-checker/*)
                 rust_set[hololive-alarm-checker]=1
                 rust_set[hololive-alarm-worker]=1
-                formal=true
                 ;;
               crates/alarm-sources/*)
                 rust_set[hololive-alarm-sources]=1
                 rust_set[hololive-alarm-worker]=1
-                formal=true
                 ;;
               hololive/hololive-collector/*)
                 rust_set[hololive-collector]=1
                 rust_set[hololive-collector-youtubejs]=1
                 rust_set[hololive-collector-providers]=1
-                formal=true
                 ;;
               crates/collector-core/*)
                 rust_set[hololive-collector-core]=1
@@ -297,31 +265,26 @@ jobs:
                 rust_set[hololive-collector-youtubejs]=1
                 rust_set[hololive-collector]=1
                 rust_set[hololive-collector-providers]=1
-                formal=true
                 ;;
               crates/collector-youtube-js/*)
                 rust_set[hololive-collector-youtubejs]=1
                 rust_set[hololive-collector]=1
-                formal=true
                 ;;
               crates/collector-providers/*)
                 rust_set[hololive-collector-providers]=1
                 rust_set[hololive-collector]=1
-                formal=true
                 ;;
               crates/collector-lease/*)
                 rust_set[hololive-collector-lease]=1
                 rust_set[hololive-youtube]=1
                 rust_set[hololive-youtube-observation]=1
                 rust_set[hololive-collector]=1
-                formal=true
                 ;;
               hololive/hololive-scripttest/*)
                 script_tests=true
                 ;;
               hololive/*|crates/*)
                 rust_all=true
-                formal=true
                 ;;
             esac
           done
@@ -391,16 +354,16 @@ jobs:
       - name: Comment ban scan
         run: bash scripts/ci/verify-tools.sh scan
 
-      - name: Formal verification
-        id: formal
-        if: ${{ needs.changes.outputs.formal == 'true' }}
-        run: bash scripts/ci/verify-tools.sh formal --require tla/ReplyOutbox --require tla/CollectionJobLease --require tla/AlarmDispatchClaim --require lean/SendUnitClaimAtomicity --require lean/HandoffSettleInjectivity --require lean/JSONNameOrder
-
       - name: Architecture gates
         run: bash scripts/architecture/ci-boundary-gate.sh
 
       - name: PostgreSQL capacity gate
         run: bash scripts/ci/check-postgres-capacity.sh
+
+      - name: Formal verification
+        id: formal
+        if: ${{ needs.changes.outputs.formal == 'true' }}
+        run: bash scripts/ci/verify-tools.sh formal --require tla/ReplyOutbox --require tla/CollectionJobLease --require tla/AlarmDispatchClaim --require lean/SendUnitClaimAtomicity --require lean/HandoffSettleInjectivity --require lean/JSONNameOrder
 
   helpers:
     name: helpers

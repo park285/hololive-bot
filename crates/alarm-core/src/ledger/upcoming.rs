@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::SystemTime;
 
 use hololive_db::postgres::{Json, Querier, Row, Statement};
@@ -286,9 +286,14 @@ impl Store {
         now: SystemTime,
         notifications: &[Notification],
     ) -> Result<(), Error> {
+        let mut selected: HashSet<String> = HashSet::new();
         let mut rows = Vec::new();
         for notification in notifications {
-            rows.extend(stage_row(channel_id, notification)?);
+            if let Some(row) = stage_row(channel_id, notification)?
+                && selected.insert(row.dedupe_key.clone())
+            {
+                rows.push(row);
+            }
         }
         if rows.is_empty() {
             return Ok(());

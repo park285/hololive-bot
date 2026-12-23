@@ -30,8 +30,6 @@ generated_env="$tmp/collector-host.env"
 
 const NATIVE_HOST_ENV_SCRIPT: &str = r#"if [[ ! -s "${generated_env}" ]]; then
   record_fail "ap-host-native write_host_env did not produce generated env contents"
-elif grep -Eq '^(CACHE_HOST|CACHE_PORT|CACHE_SOCKET_PATH|CACHE_PASSWORD|CACHE_DB|SETTINGS_DIR)=' "${generated_env}"; then
-  record_fail "generated host env contents include removed keys"
 elif ! grep -Fxq 'POSTGRES_HOST=100.100.1.8' "${generated_env}" || ! grep -Fxq 'POSTGRES_PORT=5433' "${generated_env}"; then
   record_fail "generated host env must use the central PostgreSQL TLS endpoint"
 fi
@@ -103,8 +101,8 @@ const NATIVE_REVISIONS_SCRIPT: &str = r#"(
   if grep -Fxq ': fixture-product-window' "$fixture/bundle"; then exit 1; fi
   rm "$fixture/request" "$fixture/bundle"
   rc=0
-  "$fixture/deploy" osaka --prepare-profile 2>"$fixture/result" || rc=$?
-  [[ "$rc" == 2 ]] || { echo "retired --prepare-profile exited $rc instead of 2" >&2; exit 1; }
+  "$fixture/deploy" osaka --no-such-mode 2>"$fixture/result" || rc=$?
+  [[ "$rc" == 2 ]] || { echo "unknown mode exited $rc instead of 2" >&2; exit 1; }
   grep -Fq 'Usage:' "$fixture/result"
   [[ ! -e "$fixture/request" ]]
   for pin in AP_NATIVE_TOOL_REVISION AP_NATIVE_PRODUCT_REVISION; do

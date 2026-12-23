@@ -16,7 +16,6 @@ use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureC
 use hololive_shared::{httpclientmetrics, mediatype};
 use http::{HeaderMap, Method};
 use reqwest::Url;
-use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::sync::Semaphore;
 
 use crate::collecterr::{self, CollectError, configuration};
@@ -113,7 +112,9 @@ pub struct ProviderHttpClient {
 impl ProviderHttpClient {
     pub fn new(config: &TransportConfig) -> Result<Self, CollectError> {
         config.validate()?;
-        Self::with_tls(config, tls_config()?)
+        let tls = hololive_shared::tls::platform_client_config()
+            .map_err(|error| configuration(format!("load provider TLS trust roots: {error}")))?;
+        Self::with_tls(config, tls)
     }
 
     fn with_tls(
@@ -178,14 +179,6 @@ impl ProviderHttpClient {
         };
         self.metrics.send(&Method::GET, headers).await
     }
-}
-
-fn tls_config() -> Result<rustls::ClientConfig, CollectError> {
-    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()
-        .and_then(BuilderVerifierExt::with_platform_verifier)
-        .map(rustls::ConfigBuilder::<rustls::ClientConfig, rustls::client::WantsClientCert>::with_no_client_auth)
-        .map_err(|error| configuration(format!("load provider TLS trust roots: {error}")))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

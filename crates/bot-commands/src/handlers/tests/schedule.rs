@@ -9,7 +9,7 @@ use hololive_store::member::Member;
 use time::Duration;
 use tokio::sync::Notify;
 
-use super::{ErrorLog, FakeReply, error_event, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, error_event, reported_key, test_formatter, test_now};
 use crate::collabmembers;
 use crate::command::{self, Schedule};
 use crate::handlers::fixture::FakeLookup;
@@ -206,21 +206,18 @@ async fn schedule_handles_single_group_idle_and_errors() {
     assert_eq!(streams.seen.lock().expect("seen")[0].1, 72);
 
     streams.by_channel.insert("UC2".to_owned(), Err(true));
-    ScheduleHandler::new(streams, FakeCollabs::default(), group_lookup())
-        .execute(
-            &ctx,
-            &Schedule {
-                member: "3기생".to_owned(),
-                days: 1,
-                raw_command: String::new(),
-            },
-        )
-        .await
-        .expect("group fail");
-    assert_eq!(
-        reply.messages()[1],
-        formatter.resolve_error(ErrorKey::ScheduleQueryFailed)
-    );
+    let handler = ScheduleHandler::new(streams, FakeCollabs::default(), group_lookup());
+    for member in ["3기생", "마린"] {
+        let command = Schedule {
+            member: member.to_owned(),
+            days: 1,
+            raw_command: String::new(),
+        };
+        let failed = handler.execute(&ctx, &command).await;
+        assert_eq!(reported_key(failed), ErrorKey::ScheduleQueryFailed);
+    }
+    let expected = formatter.resolve_error(ErrorKey::ScheduleQueryFailed);
+    assert_eq!(reply.messages()[1..], [expected, expected]);
 }
 
 #[tokio::test]
@@ -247,7 +244,8 @@ async fn schedule_collab_failures_reply_and_log_the_cause() {
             days: 3,
             raw_command: String::new(),
         };
-        handler.execute(&ctx, &command).await.expect("collab err");
+        let failed = handler.execute(&ctx, &command).await;
+        assert_eq!(reported_key(failed), ErrorKey::ScheduleQueryFailed);
     }
 
     let expected = formatter.resolve_error(ErrorKey::ScheduleQueryFailed);
@@ -353,13 +351,13 @@ async fn group_failure_cancels_its_peer_and_never_queries_another_pair() {
         };
         let seen = Arc::clone(&streams.seen);
         let handler = ScheduleHandler::new(streams, FakeCollabs::default(), group_with_tail());
-        tokio::time::timeout(
+        let outcome = tokio::time::timeout(
             std::time::Duration::from_secs(2),
             handler.execute(&ctx, &team_schedule()),
         )
         .await
-        .expect("pending peer cancelled")
-        .expect("failure reply");
+        .expect("pending peer cancelled");
+        assert_eq!(reported_key(outcome), ErrorKey::ScheduleQueryFailed);
         assert_eq!(seen.lock().expect("seen").len(), calls);
         assert_eq!(
             reply.messages(),

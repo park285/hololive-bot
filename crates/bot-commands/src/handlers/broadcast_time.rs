@@ -47,8 +47,7 @@ impl<H: BroadcastHistoryStore, L: MemberLookup> BroadcastTimeHandler<H, L> {
             Ok(result) => result,
             Err(error) => {
                 tracing::error!(error = %error, "broadcast time query failed");
-                ctx.send_error(ErrorKey::BroadcastTimeQueryFailed).await?;
-                return Ok(());
+                return Err(ctx.report_failure(ErrorKey::BroadcastTimeQueryFailed).await);
             }
         };
         let partial = result.truncated || result.entries.len() >= MAX_HISTORY_QUERY_LIMIT;

@@ -9,16 +9,18 @@ use hololive_bot_commands::command::{
 };
 use hololive_bot_commands::formatter::Formatter;
 use hololive_bot_commands::handlers::{
-    FallbackMetrics, ImageOptions, ReplySink, SendError, TextFile,
+    FallbackMetrics, HandlerError, ImageOptions, ReplySink, SendError, TextFile,
 };
 use hololive_bot_commands::messaging::ErrorKey;
 use hololive_store::template::Format;
 use hololive_valkey::{DualWindowDecision, Error as ValkeyError};
 use time::OffsetDateTime;
 
-use super::support::{FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter};
+use super::support::{
+    EventLog, FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter,
+};
 use crate::bot::orchestration::admission::{AdmissionLimiter, CommandAdmission};
-use crate::bot::orchestration::router::{CommandHandlers, CommandRouter, HandlersInit};
+use crate::bot::orchestration::router::{CommandHandlers, CommandRouter, HandlersInit, RouteError};
 use crate::bot::orchestration::transport::{OutboxTransport, RequestReplySink};
 
 struct StubLimiter {
@@ -37,8 +39,7 @@ impl AdmissionLimiter for StubLimiter {
     }
 }
 
-fn stub_handlers() -> CommandHandlers<StubRuntime> {
-    let stub = StubService::default();
+fn stub_handlers(stub: StubService) -> CommandHandlers<StubRuntime> {
     CommandHandlers::new(HandlersInit {
         streams: stub.clone(),
         live_query: stub.clone(),
@@ -69,12 +70,17 @@ fn router_with_limiter(
     formatter: Arc<Formatter>,
     limiter: Option<StubLimiter>,
 ) -> CommandRouter<StubRuntime, StubLimiter> {
-    CommandRouter::new(stub_handlers(), formatter, CommandAdmission::new(limiter))
+    CommandRouter::new(
+        stub_handlers(StubService::default()),
+        formatter,
+        CommandAdmission::new(limiter),
+    )
 }
 
 #[derive(Default)]
 struct TextSink {
     messages: Mutex<Vec<String>>,
+    failure: Option<SendError>,
 }
 
 impl ReplySink for TextSink {
@@ -95,7 +101,7 @@ impl ReplySink for TextSink {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(message.to_owned());
-        future::ready(Ok(()))
+        future::ready(self.failure.clone().map_or(Ok(()), Err))
     }
 
     fn send_images(
@@ -242,6 +248,119 @@ async fn router_executes_help_sends_rate_limit_and_propagates_outcome_unknown() 
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .len();
     assert_eq!(entries_len, 3);
+}
+
+const COMMAND_OUTCOME: &str = " command=";
+
+fn assert_outcome(line: &str, event: &str, detail: &str) {
+    assert!(
+        line.starts_with(event) && line.ends_with(detail),
+        "expected {event:?} with {detail:?}, got {line:?}"
+    );
+}
+
+const fn live_for_all() -> Command {
+    Command::Live {
+        member: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn dependency_failures_reply_once_and_are_not_logged_as_succeeded() {
+    let (_db, formatter) = seeded_formatter().await;
+    let formatter = Arc::new(formatter);
+    let router = router_with_limiter(Arc::clone(&formatter), Some(StubLimiter { allowed: true }));
+    let log = EventLog::start();
+
+    let failed = routed_messages(&router, &live_for_all()).await;
+    let usage = routed_messages(&router, &Command::AlarmAdd(AlarmTarget::default())).await;
+
+    assert_eq!(
+        failed,
+        [formatter.resolve_error(ErrorKey::LiveStreamQueryFailed)]
+    );
+    assert_eq!(
+        usage,
+        [formatter.resolve_error(ErrorKey::AlarmNeedMemberNameAdd)]
+    );
+    let outcomes = log.lines_with(COMMAND_OUTCOME);
+    let [failed, usage] = outcomes.as_slice() else {
+        panic!("expected one outcome per command, got {outcomes:?}");
+    };
+    assert_outcome(
+        failed,
+        "WARN command failed after error reply ",
+        " error_key=LiveStreamQueryFailed",
+    );
+    assert_outcome(usage, "INFO command execution succeeded ", "");
+}
+
+#[tokio::test]
+async fn failed_error_replies_keep_their_send_outcome() {
+    let (_db, formatter) = seeded_formatter().await;
+    let router = router_with_limiter(Arc::new(formatter), Some(StubLimiter { allowed: true }));
+    for (failure, unknown, event, detail) in [
+        (
+            SendError::OutcomeUnknown("no ack".to_owned()),
+            true,
+            "WARN command reply outcome unknown ",
+            " error=\"iris reply outcome unknown: no ack\"",
+        ),
+        (
+            SendError::Failed("reply rejected".to_owned()),
+            false,
+            "ERROR command execution failed ",
+            " error=\"reply rejected\"",
+        ),
+    ] {
+        let log = EventLog::start();
+        let sink = TextSink {
+            failure: Some(failure.clone()),
+            ..TextSink::default()
+        };
+        let error = router
+            .execute(&router_test_ctx(), &live_for_all(), &sink)
+            .await
+            .expect_err("error reply failed");
+        assert_eq!(error.is_outcome_unknown(), unknown);
+        assert!(
+            matches!(&error, RouteError::Handler(HandlerError::Send(sent)) if *sent == failure),
+            "{error:?}"
+        );
+        let outcomes = log.lines_with(COMMAND_OUTCOME);
+        assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+        assert_outcome(&outcomes[0], event, detail);
+    }
+}
+
+#[tokio::test]
+async fn member_lookup_failures_log_each_cause_once() {
+    let (_db, formatter) = seeded_formatter().await;
+    let stub = StubService {
+        fail_lookup: true,
+        ..StubService::default()
+    };
+    let router = CommandRouter::new(
+        stub_handlers(stub),
+        Arc::new(formatter),
+        CommandAdmission::new(Some(StubLimiter { allowed: true })),
+    );
+    let log = EventLog::start();
+    let command = Command::Live {
+        member: "페코라".to_owned(),
+    };
+    router
+        .execute(&router_test_ctx(), &command, &TextSink::default())
+        .await
+        .expect_err("member lookup failed");
+
+    let outcomes = log.lines_with(COMMAND_OUTCOME);
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_outcome(
+        &outcomes[0],
+        "ERROR command execution failed ",
+        " error=\"member lookup: load members: postgres: pool is closed\"",
+    );
 }
 
 #[test]

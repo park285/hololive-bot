@@ -421,6 +421,95 @@ async fn stale_concurrent_refresh_does_not_overwrite_newer_refresh() {
     assert_eq!(cached, v2);
 }
 
+#[tokio::test]
+async fn a_miss_after_a_refresh_does_not_join_the_older_inflight_lookup() {
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let old = vec![entry_for(1, "OldInFlight")];
+    let refreshed = vec![entry_for(2, "FreshRefresh")];
+    let reloaded = vec![entry_for(3, "NewMiss")];
+    let base = Arc::new(ScriptedFinder {
+        calls: AtomicUsize::new(0),
+        outcomes: Mutex::new(VecDeque::from([
+            Ok(refreshed.clone()),
+            Ok(reloaded.clone()),
+            Ok(old.clone()),
+        ])),
+        started: Arc::clone(&started),
+        release: Arc::clone(&release),
+    });
+    let snapshotless = Arc::new(MemoryCache {
+        fail_writes: true,
+        ..MemoryCache::default()
+    });
+    let finder =
+        CachedCelebrationFinder::new(Arc::clone(&base), snapshotless, Duration::from_hours(1));
+
+    let old_finder = finder.clone();
+    let old_miss = tokio::spawn(async move { old_finder.celebrations_in_month(8, 2026).await });
+    started.notified().await;
+
+    assert_eq!(
+        finder
+            .refresh_celebrations_in_month(8, 2026)
+            .await
+            .expect("refresh succeeds"),
+        refreshed
+    );
+    assert_eq!(
+        finder
+            .celebrations_in_month(8, 2026)
+            .await
+            .expect("new miss loads"),
+        reloaded
+    );
+    assert_eq!(base.calls.load(Ordering::SeqCst), 3);
+
+    release.notify_one();
+    assert_eq!(
+        old_miss
+            .await
+            .expect("old miss finishes")
+            .expect("old entries"),
+        old
+    );
+}
+
+#[tokio::test]
+async fn a_load_dropped_with_its_runtime_reports_cancelled_to_joined_waiters() {
+    let started = Arc::new(Notify::new());
+    let base = Arc::new(ScriptedFinder {
+        calls: AtomicUsize::new(0),
+        outcomes: Mutex::new(VecDeque::new()),
+        started: Arc::clone(&started),
+        release: Arc::new(Notify::new()),
+    });
+    let finder = CachedCelebrationFinder::new(
+        base,
+        Arc::new(MemoryCache::default()),
+        Duration::from_hours(1),
+    );
+    let loading_runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_time()
+        .build()
+        .expect("loading runtime");
+    let loading_finder = finder.clone();
+    let _loading =
+        loading_runtime.spawn(async move { loading_finder.celebrations_in_month(6, 2026).await });
+    started.notified().await;
+
+    let joined = tokio::spawn(async move { finder.celebrations_in_month(6, 2026).await });
+    tokio::task::yield_now().await;
+    loading_runtime.shutdown_background();
+
+    let outcome = joined.await.expect("joined waiter finishes");
+    assert!(
+        matches!(outcome, Err(member::Error::Cancelled)),
+        "{outcome:?}"
+    );
+}
+
 struct ModeFinder {
     mode: &'static str,
 }

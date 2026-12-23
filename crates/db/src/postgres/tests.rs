@@ -6,6 +6,7 @@ mod scram;
 mod statement;
 mod tls;
 
+use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -64,6 +65,33 @@ fn downgrade_capable_ssl_modes_are_rejected() {
             Tls::parse(mode, "/etc/ca.pem"),
             Err(ConfigError::SslModeUnsupported(mode))
         );
+    }
+}
+
+#[test]
+fn only_expired_limits_are_timeouts() {
+    use super::Error;
+
+    let driver = || {
+        "port=invalid"
+            .parse::<tokio_postgres::Config>()
+            .expect_err("invalid port")
+    };
+    let refused = || io::Error::from(io::ErrorKind::ConnectionRefused);
+    for (error, timeout) in [
+        (Error::AcquireTimeout, true),
+        (Error::ConnectTimeout, true),
+        (Error::StartupPingTimeout, true),
+        (Error::DeadlineExceeded, true),
+        (Error::Config(ConfigError::HostRequired), false),
+        (Error::Connect(driver()), false),
+        (Error::Resolve(refused()), false),
+        (Error::Dial(refused()), false),
+        (Error::Db(driver()), false),
+        (Error::Discarded, false),
+        (Error::PoolClosed, false),
+    ] {
+        assert_eq!(error.is_timeout(), timeout, "{error:?}");
     }
 }
 

@@ -18,6 +18,10 @@ const PUT_SETTING: Statement =
     Statement::asset("INSERT INTO acl_settings (key, value) VALUES ($1, $2)");
 const PUT_ROOM: Statement =
     Statement::asset("INSERT INTO acl_rooms (room_id, list_type) VALUES ($1, $2)");
+const CHANGE_SETTING: Statement =
+    Statement::asset("UPDATE acl_settings SET value = $2 WHERE key = $1");
+const DROP_ROOM: Statement =
+    Statement::asset("DELETE FROM acl_rooms WHERE room_id = $1 AND list_type = $2");
 const BACKEND_PID: Statement = Statement::asset("SELECT pg_backend_pid()");
 const BLOCKED_BY: Statement = Statement::asset(
     "SELECT count(*) FROM pg_stat_activity
@@ -278,6 +282,71 @@ async fn rooms_written_by_another_instance_converge() {
             .expect("remove")
     );
     assert_eq!(rooms(db.pool()).await, pairs(&[("1099", "whitelist")]));
+}
+
+#[tokio::test]
+async fn repeating_the_state_in_memory_repairs_diverged_rows() {
+    let db = TestDatabase::new().await;
+    let acl = Acl::load(
+        db.open_role_pool(ROLE).await,
+        &defaults(true, Mode::Whitelist, &["1099"]),
+    )
+    .await
+    .expect("load");
+    let lease = db.pool().acquire().await.expect("lease");
+    for (key, value) in [("enabled", "false"), ("mode", "blacklist")] {
+        let changed = lease
+            .execute(&CHANGE_SETTING, &[&key, &value])
+            .await
+            .expect("diverge setting");
+        assert_eq!(changed, 1, "{key}");
+    }
+    let dropped = lease
+        .execute(&DROP_ROOM, &[&"1099", &"whitelist"])
+        .await
+        .expect("diverge room");
+    assert_eq!(dropped, 1);
+    drop(lease);
+
+    acl.set_mode(Mode::Whitelist).await.expect("mode");
+    acl.set_enabled(true).await.expect("enable");
+    assert_eq!(
+        settings(db.pool()).await,
+        stored(&[("enabled", "true"), ("mode", "whitelist")])
+    );
+    assert!(acl.add_room(Mode::Whitelist, "1099").await.expect("add"));
+    assert_eq!(rooms(db.pool()).await, pairs(&[("1099", "whitelist")]));
+    assert!(acl.is_room_allowed("1099"));
+}
+
+#[tokio::test]
+async fn an_unreachable_database_fails_repeated_changes_but_not_rejections() {
+    let db = TestDatabase::new().await;
+    let pool = db.open_role_pool(ROLE).await;
+    let acl = Acl::load(pool.clone(), &defaults(true, Mode::Whitelist, &["1099"]))
+        .await
+        .expect("load");
+    let before = acl.status();
+    pool.close();
+
+    assert!(matches!(acl.set_enabled(true).await, Err(Error::Db { .. })));
+    assert!(matches!(
+        acl.set_mode(Mode::Whitelist).await,
+        Err(Error::Db { .. })
+    ));
+    assert!(matches!(
+        acl.add_room(Mode::Whitelist, "1099").await,
+        Err(Error::Db { .. })
+    ));
+    assert!(matches!(
+        acl.add_room(Mode::Blacklist, "1099").await,
+        Err(Error::ModeChanged)
+    ));
+    assert!(matches!(
+        acl.add_room(Mode::Whitelist, "room-a").await,
+        Err(Error::InvalidRoom)
+    ));
+    assert_eq!(acl.status(), before);
 }
 
 #[tokio::test]

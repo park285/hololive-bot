@@ -96,24 +96,12 @@ impl ExtractFailure {
     }
 }
 
-fn api_codes<'a>(errors: impl Iterator<Item = &'a StageError>) -> impl Iterator<Item = i64> {
-    errors.filter_map(|error| {
-        error
-            .vertex()
-            .and_then(super::vertex::VertexError::api_code)
-    })
+fn service_failure<'a>(mut errors: impl Iterator<Item = &'a StageError>) -> bool {
+    errors.any(StageError::service_failure)
 }
 
-fn service_failure<'a>(errors: impl Iterator<Item = &'a StageError> + Clone) -> bool {
-    let mut codes = api_codes(errors.clone()).peekable();
-    if codes.peek().is_none() {
-        return errors.into_iter().any(StageError::unreachable);
-    }
-    codes.any(|code| super::models::CHANGE_SERVICE_CODES.contains(&code))
-}
-
-fn any_rejected<'a>(errors: impl Iterator<Item = &'a StageError>) -> bool {
-    api_codes(errors).any(|code| code == super::models::REQUEST_REJECTED_CODE)
+fn any_rejected<'a>(mut errors: impl Iterator<Item = &'a StageError>) -> bool {
+    errors.any(StageError::rejected)
 }
 
 impl Shared {

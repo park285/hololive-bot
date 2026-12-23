@@ -3,10 +3,12 @@ use std::sync::{Arc, Mutex};
 
 use hololive_api_shared::alarmhttp;
 use hololive_model::contracts::alarm::AlarmKind;
-use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
+use hololive_model::contracts::alarm::subscription::{
+    CLEAR_PATH, RoomSubscription, SUBSCRIBE_PATH, Subscribe, UNSUBSCRIBE_PATH, Unsubscribe,
+};
 use hololive_store::member::Member;
 
-use super::{ErrorLog, FakeReply, cmd, error_event, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, reported_key, test_formatter, test_now};
 use crate::command::{AlarmSelection, AlarmTarget};
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{AlarmHandler, AlarmService, DispatchContext};
@@ -26,6 +28,13 @@ struct FakeAlarms {
     state: Arc<Mutex<AlarmState>>,
 }
 
+fn undecodable(path: &str) -> alarmhttp::Error {
+    alarmhttp::Error::Decode {
+        path: path.to_owned(),
+        source: serde_json::from_str::<bool>("").expect_err("empty response"),
+    }
+}
+
 impl AlarmService for FakeAlarms {
     fn subscribe(
         &self,
@@ -36,7 +45,7 @@ impl AlarmService for FakeAlarms {
         future::ready(
             (!guard.fail)
                 .then_some(true)
-                .ok_or(alarmhttp::Error::Deadline),
+                .ok_or_else(|| undecodable(SUBSCRIBE_PATH)),
         )
     }
 
@@ -49,7 +58,7 @@ impl AlarmService for FakeAlarms {
         future::ready(
             (!guard.fail)
                 .then_some(true)
-                .ok_or(alarmhttp::Error::Deadline),
+                .ok_or_else(|| undecodable(UNSUBSCRIBE_PATH)),
         )
     }
 
@@ -68,7 +77,11 @@ impl AlarmService for FakeAlarms {
     fn clear(&self, room_id: &str) -> impl Future<Output = Result<u64, alarmhttp::Error>> + Send {
         let mut guard = self.state.lock().expect("alarms");
         guard.cleared.push(room_id.to_owned());
-        future::ready((!guard.fail).then_some(2).ok_or(alarmhttp::Error::Deadline))
+        future::ready(
+            (!guard.fail)
+                .then_some(2)
+                .ok_or_else(|| undecodable(CLEAR_PATH)),
+        )
     }
 }
 
@@ -167,7 +180,7 @@ async fn alarm_handles_list_clear_invalid_and_empty_member_errors() {
         member_name: "페코라".to_owned(),
         alarm_types: vec![AlarmKind::Live],
     }];
-    let handler = AlarmHandler::new(alarms.clone(), FakeLookup::new(vec![pekora()]));
+    let handler = AlarmHandler::new(alarms, FakeLookup::new(vec![pekora()]));
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-alarm-2");
     let ctx = DispatchContext {
@@ -185,18 +198,6 @@ async fn alarm_handles_list_clear_invalid_and_empty_member_errors() {
         .await
         .expect("missing add member");
 
-    alarms.state.lock().expect("state").fail = true;
-    handler
-        .remove(
-            &ctx,
-            &AlarmTarget {
-                member: "페코라".to_owned(),
-                selection: None,
-            },
-        )
-        .await
-        .expect("remove err");
-
     let messages = reply.messages();
     assert!(messages[0].contains("페코라"));
     assert!(messages[1].contains('2'));
@@ -208,9 +209,50 @@ async fn alarm_handles_list_clear_invalid_and_empty_member_errors() {
         messages[3],
         formatter.resolve_error(ErrorKey::AlarmNeedMemberNameAdd)
     );
+}
+
+#[tokio::test]
+async fn alarm_change_failures_reply_once_and_log_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let alarms = FakeAlarms::default();
+    alarms.state.lock().expect("state").fail = true;
+    let handler = AlarmHandler::new(alarms, FakeLookup::new(vec![pekora()]));
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-alarm-4");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let target = alarm_target("페코라", None);
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+
+    let added = handler.add(&ctx, &target).await;
+    let removed = handler.remove(&ctx, &target).await;
+    let cleared = handler.clear(&ctx).await;
+
+    let keys = [
+        ErrorKey::AlarmAddFailed,
+        ErrorKey::AlarmRemoveFailed,
+        ErrorKey::AlarmClearFailed,
+    ];
+    assert_eq!([added, removed, cleared].map(reported_key), keys);
     assert_eq!(
-        messages[4],
-        formatter.resolve_error(ErrorKey::AlarmRemoveFailed)
+        reply.messages(),
+        keys.map(|key| formatter.resolve_error(key))
+    );
+    let cause = |path| {
+        format!("alarm-api: {path}: decode envelope: EOF while parsing a value at line 1 column 0")
+    };
+    assert_eq!(
+        log.events(),
+        [
+            error_event("Failed to add alarm", &cause(SUBSCRIBE_PATH)),
+            error_event("Failed to remove alarm", &cause(UNSUBSCRIBE_PATH)),
+            error_event("Failed to clear alarms", &cause(CLEAR_PATH)),
+        ]
     );
 }
 
@@ -230,11 +272,11 @@ async fn alarm_list_failure_replies_and_logs_the_cause() {
     let log = ErrorLog::default();
     let _logging = tracing::subscriber::set_default(log.clone());
 
-    AlarmHandler::new(alarms, FakeLookup::new(vec![pekora()]))
+    let failed = AlarmHandler::new(alarms, FakeLookup::new(vec![pekora()]))
         .list(&ctx)
-        .await
-        .expect("list err");
+        .await;
 
+    assert_eq!(reported_key(failed), ErrorKey::AlarmListFailed);
     assert_eq!(
         reply.messages(),
         [formatter.resolve_error(ErrorKey::AlarmListFailed)]

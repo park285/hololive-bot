@@ -1,11 +1,15 @@
-use hololive_store::member::Member;
+use hololive_db::postgres::{self, Querier, Statement};
+use hololive_dbtest::TestDatabase;
+use hololive_store::member::{self, Member};
 
-use super::{FakeReply, test_formatter, test_now};
+use super::{FakeReply, ROLE, test_formatter, test_now};
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::lookup::{Target, resolve_target};
-use crate::handlers::{LookupContext, LookupOutcome};
+use crate::handlers::{HandlerError, LookupContext, LookupOutcome};
 use crate::matcher::Group;
 use crate::messaging::ErrorKey;
+
+const REJECTED_QUERY: Statement = Statement::asset("SELECT 1 / 0");
 
 fn member(id: i32, channel_id: &str, name: &str) -> Member {
     Member {
@@ -61,4 +65,34 @@ async fn a_target_is_a_group_with_members_or_an_active_member() {
         reply.messages(),
         [formatter.resolve_error(ErrorKey::GraduatedMemberBlocked)]
     );
+}
+
+#[tokio::test]
+async fn member_lookup_failures_log_the_database_cause_once() {
+    let db = TestDatabase::new().await;
+    let pool = db.open_role_pool(ROLE).await;
+    let rejected = pool
+        .acquire()
+        .await
+        .expect("connection")
+        .query_one(&REJECTED_QUERY, &[])
+        .await
+        .expect_err("rejected query");
+    let refused = postgres::Error::Dial(std::io::Error::other("connection refused"));
+
+    for (error, want) in [
+        (
+            rejected,
+            "member lookup: load members: postgres: ERROR: division by zero (SQLSTATE 22012)",
+        ),
+        (
+            refused,
+            "member lookup: load members: postgres: dial: connection refused",
+        ),
+    ] {
+        assert_eq!(
+            HandlerError::Member(member::Error::Query(error)).log_text(),
+            want
+        );
+    }
 }

@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use hololive_shared::failure;
+
 use super::error::HandlerError;
 use super::lookup::{self, LookupOutcome};
 use super::ports::{CollabMembersReader, MemberLookup, StreamProvider};
@@ -49,9 +51,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         else {
             return Ok(());
         };
-        let Some(raw) = self.fetch_upcoming(ctx).await? else {
-            return Ok(());
-        };
+        let raw = self.fetch_upcoming(ctx).await?;
         let wanted: HashSet<&str> = target.channel_ids.iter().map(String::as_str).collect();
         let filtered: Vec<hololive_holodex::Stream> = raw
             .into_iter()
@@ -67,9 +67,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
             ctx.send_message(&message).await?;
             return Ok(());
         }
-        let Some(formatted) = self.enrich_streams(ctx, &filtered).await? else {
-            return Ok(());
-        };
+        let formatted = self.enrich_streams(ctx, &filtered).await?;
         send_upcoming(
             ctx,
             &formatted,
@@ -84,31 +82,28 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         ctx: &DispatchContext<'_, R>,
         display_limit: usize,
     ) -> Result<(), HandlerError> {
-        let Some(mut raw) = self.fetch_upcoming(ctx).await? else {
-            return Ok(());
-        };
+        let mut raw = self.fetch_upcoming(ctx).await?;
         if display_limit > 0 && raw.len() > display_limit {
             raw.truncate(display_limit);
         }
         if raw.is_empty() {
             return send_upcoming(ctx, &[], None, &[]).await;
         }
-        let Some(formatted) = self.enrich_streams(ctx, &raw).await? else {
-            return Ok(());
-        };
+        let formatted = self.enrich_streams(ctx, &raw).await?;
         send_upcoming(ctx, &formatted, formatter::upcoming_page_path(&[]), &[]).await
     }
 
     async fn fetch_upcoming<R: ReplySink>(
         &self,
         ctx: &DispatchContext<'_, R>,
-    ) -> Result<Option<Vec<hololive_holodex::Stream>>, HandlerError> {
+    ) -> Result<Vec<hololive_holodex::Stream>, HandlerError> {
         match self.streams.upcoming_streams(UPCOMING_HOURS).await {
-            Ok(streams) => Ok(Some(streams)),
+            Ok(streams) => Ok(streams),
             Err(error) => {
-                tracing::error!(error = %error, "upcoming stream query failed");
-                ctx.send_error(ErrorKey::UpcomingStreamQueryFailed).await?;
-                Ok(None)
+                tracing::error!(error = %failure::render(&error), "upcoming stream query failed");
+                Err(ctx
+                    .report_failure(ErrorKey::UpcomingStreamQueryFailed)
+                    .await)
             }
         }
     }
@@ -117,7 +112,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         &self,
         ctx: &DispatchContext<'_, R>,
         streams: &[hololive_holodex::Stream],
-    ) -> Result<Option<Vec<formatter::Stream>>, HandlerError> {
+    ) -> Result<Vec<formatter::Stream>, HandlerError> {
         let channel_ids = unique_channel_ids(streams);
         let videos = collab_videos(streams);
         let (names_res, collabs_res) = tokio::join!(
@@ -127,24 +122,22 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> UpcomingHandler
         let display_names = match names_res {
             Ok(names) => names,
             Err(error) => {
-                tracing::error!(error = %error, "upcoming member display names failed");
-                ctx.send_error(ErrorKey::UpcomingStreamQueryFailed).await?;
-                return Ok(None);
+                tracing::error!(error = %failure::render(&error), "upcoming member display names failed");
+                return Err(ctx
+                    .report_failure(ErrorKey::UpcomingStreamQueryFailed)
+                    .await);
             }
         };
         let collabs = match collabs_res {
             Ok(collabs) => collabs,
             Err(error) => {
-                tracing::error!(error = %error, "upcoming collab lookup failed");
-                ctx.send_error(ErrorKey::UpcomingStreamQueryFailed).await?;
-                return Ok(None);
+                tracing::error!(error = %failure::render(&error), "upcoming collab lookup failed");
+                return Err(ctx
+                    .report_failure(ErrorKey::UpcomingStreamQueryFailed)
+                    .await);
             }
         };
-        Ok(Some(to_formatter_streams(
-            streams,
-            &display_names,
-            &collabs,
-        )))
+        Ok(to_formatter_streams(streams, &display_names, &collabs))
     }
 }
 

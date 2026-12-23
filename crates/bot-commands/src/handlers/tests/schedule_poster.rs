@@ -10,10 +10,11 @@ use hololive_api_shared::scheduleposter::{
     Settlement, Week,
 };
 use hololive_db::postgres::Error as PgError;
+use hololive_render_schedule::RenderError;
 use hololive_store::member::Member;
 use time::macros::date;
 
-use super::{FakeReply, cmd, test_formatter, test_now};
+use super::{ErrorLog, FakeReply, cmd, error_event, reported_key, test_formatter, test_now};
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::schedule_poster::{RenderTarget, render_schedule_reply, starts_new_album};
 use crate::handlers::schedule_poster_notice::schedule_notice_headline;
@@ -44,7 +45,10 @@ impl SchedulePosterReader for FakePosters {
             .expect("requests")
             .push(request.clone());
         let out = if self.fail {
-            Err(scheduleposter::Error::NotFound)
+            Err(scheduleposter::Error::Db {
+                action: "load published schedules",
+                source: PgError::PoolClosed,
+            })
         } else {
             Ok(self.cards.get(&request.channel_id).cloned().flatten())
         };
@@ -536,7 +540,7 @@ fn nine_schedules() -> (FakePosters, FakeLookup) {
 }
 
 #[tokio::test]
-async fn schedule_poster_splits_albums_and_validates_empty_or_query_errors() {
+async fn schedule_poster_splits_albums_and_rejects_an_empty_query() {
     let (_db, formatter) = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-sp-split");
@@ -560,22 +564,57 @@ async fn schedule_poster_splits_albums_and_validates_empty_or_query_errors() {
     assert_eq!(reply.images().len(), 2);
     assert_eq!(reply.images()[0].images.len(), 8);
     assert_eq!(reply.images()[1].images.len(), 1);
+}
 
-    let failing_posters = FakePosters {
+#[test]
+fn render_failures_name_the_draw_cause_once() {
+    let undrawn = ScheduleError::Draw(Arc::new(RenderError::Budget));
+    assert_eq!(
+        HandlerError::ScheduleRender(undrawn).log_text(),
+        "render schedule card: draw schedule card: schedule exceeds image budget"
+    );
+    assert_eq!(
+        HandlerError::ScheduleRender(ScheduleError::Timeout).log_text(),
+        "render schedule card: deadline exceeded"
+    );
+}
+
+#[tokio::test]
+async fn schedule_poster_load_failure_replies_once_and_logs_the_cause() {
+    let (_db, formatter) = test_formatter().await;
+    let reply = FakeReply::plain();
+    let command_ctx = cmd("room-sp-load");
+    let ctx = DispatchContext {
+        cmd: &command_ctx,
+        reply: &reply,
+        formatter: &formatter,
+        now: test_now(),
+    };
+    let posters = FakePosters {
         fail: true,
         ..FakePosters::default()
     };
-    SchedulePosterHandler::new(
-        failing_posters,
-        FakeRenderer::default(),
-        group_poster_lookup(),
-    )
-    .execute(&ctx, "후와모코")
-    .await
-    .expect("query fail handled");
+    let log = ErrorLog::default();
+    let _logging = tracing::subscriber::set_default(log.clone());
+
+    let failed =
+        SchedulePosterHandler::new(posters, FakeRenderer::default(), group_poster_lookup())
+            .execute(&ctx, "후와모코")
+            .await;
+
+    assert_eq!(reported_key(failed), ErrorKey::SchedulePosterQueryFailed);
     assert_eq!(
-        reply.messages()[1],
-        formatter.resolve_error(ErrorKey::SchedulePosterQueryFailed)
+        reply.messages(),
+        [formatter.resolve_error(ErrorKey::SchedulePosterQueryFailed)]
+    );
+    assert_eq!(reply.images().len(), 0);
+    assert_eq!(reply.text_files().len(), 0);
+    assert_eq!(
+        log.events(),
+        [error_event(
+            "failed to load schedule poster",
+            "load published schedules: postgres: pool is closed",
+        )]
     );
 }
 

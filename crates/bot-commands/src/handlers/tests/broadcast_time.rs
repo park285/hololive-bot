@@ -5,7 +5,7 @@ use hololive_db::postgres::Error as PgError;
 use hololive_store::member::Member;
 use time::Duration;
 
-use super::{FakeReply, cmd, test_formatter, test_now};
+use super::{FakeReply, cmd, reported_key, test_formatter, test_now};
 use crate::command::BroadcastTime;
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::{
@@ -130,7 +130,7 @@ async fn broadcast_time_handles_usage_group_partial_and_errors() {
         .await
         .expect("group partial");
     store.state.lock().expect("state").fail = true;
-    handler
+    let failed = handler
         .execute(
             &ctx,
             &BroadcastTime {
@@ -138,9 +138,9 @@ async fn broadcast_time_handles_usage_group_partial_and_errors() {
                 days: 0,
             },
         )
-        .await
-        .expect("query fail");
+        .await;
 
+    assert_eq!(reported_key(failed), ErrorKey::BroadcastTimeQueryFailed);
     assert_eq!(reply.messages()[0], formatter.broadcast_time_usage());
     assert!(reply.messages()[1].contains("조회 한도에 도달해 최근 방송 일부만 합산했습니다."));
     assert_eq!(store.state.lock().expect("state").queries[0].limit, 50);

@@ -161,12 +161,11 @@ fn ledger_error(operation: &'static str) -> impl FnOnce(ledger::Error) -> Error 
     move |source| Error::Ledger { operation, source }
 }
 
-async fn concurrently<I, O, E, F, Fut>(limit: usize, inputs: Vec<I>, work: F) -> Result<Vec<O>, E>
+async fn concurrently<I, O, F, Fut>(limit: usize, inputs: Vec<I>, work: F) -> Vec<O>
 where
     O: Send + 'static,
-    E: Send + 'static,
     F: Fn(I) -> Fut,
-    Fut: Future<Output = Result<O, E>> + Send + 'static,
+    Fut: Future<Output = O> + Send + 'static,
 {
     let permits = Arc::new(Semaphore::new(limit.max(1)));
     let mut tasks = JoinSet::new();
@@ -183,7 +182,7 @@ where
     while let Some(joined) = tasks.join_next().await {
         let (index, outcome) =
             joined.unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()));
-        slots[index] = Some(outcome?);
+        slots[index] = Some(outcome);
     }
-    Ok(slots.into_iter().flatten().collect())
+    slots.into_iter().flatten().collect()
 }

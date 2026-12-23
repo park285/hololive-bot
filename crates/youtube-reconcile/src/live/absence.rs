@@ -4,8 +4,8 @@ use hololive_model::contracts::sourceobservation::GlobalChannelCoverageV1;
 use hololive_youtube_canonical::model::LiveStatus;
 
 use super::{
-    AbsenceSlot, EndEvidenceKind, Evidence, LifecycleOrigin, PendingEnd, ReduceError, Session,
-    SessionFact, SessionState,
+    AbsenceSlot, EndEvidenceKind, Evidence, FactStatus, LifecycleOrigin, PendingEnd, ReduceError,
+    Session, SessionFact, SessionState, State,
 };
 
 pub(super) fn pending_from_fact(
@@ -37,7 +37,39 @@ pub(super) fn covers(coverage: &GlobalChannelCoverageV1, session: &SessionState)
                 .any(|status| status == session.status.label()))
 }
 
+pub fn ignored_history_required(state: &State, evidence: &Evidence) -> Vec<String> {
+    state
+        .sessions
+        .iter()
+        .filter(|(video_id, session)| needs_ignored(video_id, session, evidence))
+        .map(|(video_id, _)| video_id.clone())
+        .collect()
+}
+
+fn needs_ignored(video_id: &str, session: &SessionState, evidence: &Evidence) -> bool {
+    if !session.head_present
+        || session.status == LiveStatus::Ended
+        || session.ignored_absences.is_some()
+    {
+        return false;
+    }
+    !(session.present && session.unconfirmed())
+        || evidence.sessions.iter().any(|fact| {
+            fact.video_id == video_id
+                && ((fact.status == FactStatus::Upcoming && session.status != LiveStatus::Live)
+                    || (fact.status == FactStatus::Live && fact.live_start_confirmed))
+        })
+}
+
 impl SessionState {
+    const fn unconfirmed(&self) -> bool {
+        matches!(
+            self.lifecycle_origin,
+            LifecycleOrigin::MetadataOnly | LifecycleOrigin::LegacyUnknown
+        ) && self.clock.last_upcoming_positive_at.is_none()
+            && self.clock.last_live_positive_at.is_none()
+    }
+
     fn replayed(&self, slot: &AbsenceSlot) -> bool {
         (slot.observation_id != 0 && self.last_absence_observation_id == slot.observation_id)
             || self.first_absence_scheduled_for == Some(slot.scheduled_for)
@@ -59,14 +91,9 @@ impl SessionState {
     }
 
     fn absence_applies(&self, slot: &AbsenceSlot) -> bool {
-        let unconfirmed = matches!(
-            self.lifecycle_origin,
-            LifecycleOrigin::MetadataOnly | LifecycleOrigin::LegacyUnknown
-        ) && self.clock.last_upcoming_positive_at.is_none()
-            && self.clock.last_live_positive_at.is_none();
         self.status != LiveStatus::Ended
             && self.present
-            && !unconfirmed
+            && !self.unconfirmed()
             && covers(&slot.coverage, self)
     }
 }

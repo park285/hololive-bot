@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_shared::hex::hex;
@@ -10,7 +10,9 @@ use thiserror::Error;
 use super::apply::apply_rows;
 use super::claim::StartedOperation;
 use super::failure::failure_transitions;
-use super::{Delivery, Store, StoreError, column, millis, parsed, sorted_unique};
+use super::{
+    Delivery, SETTLEMENT_DEADLINE, Store, StoreError, column, millis, parsed, sorted_unique,
+};
 use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::Failure;
 
@@ -381,7 +383,9 @@ impl Store {
                 "advance request generation: retry budget exhausted",
             ));
         }
-        let mut lease = self.settlement_lease().await?;
+        let mut lease = self
+            .settlement_lease_until(Instant::now() + SETTLEMENT_DEADLINE)
+            .await?;
         let tx = lease.transaction().await?;
         verify_owners(&tx, operation, &request.base_id).await?;
         let advanced = tx

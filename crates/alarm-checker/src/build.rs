@@ -83,6 +83,12 @@ struct Catchup {
     suppressed: usize,
 }
 
+#[derive(Default)]
+pub struct Built {
+    pub staged: Vec<Notification>,
+    pub direct: Vec<Notification>,
+}
+
 struct Selection {
     minutes: i64,
     current: i64,
@@ -92,8 +98,8 @@ struct Selection {
 }
 
 impl<K: Kv + Hashes> Shared<K> {
-    pub async fn build(&self, work: &Work, context: &Context) -> Result<Vec<Notification>, Error> {
-        let mut notifications = Vec::new();
+    pub async fn build(&self, work: &Work, context: &Context) -> Result<Built, Error> {
+        let mut built = Built::default();
         for stream in &work.streams {
             let rooms = work.rooms.for_title(&stream.title);
             let target = Target {
@@ -102,10 +108,12 @@ impl<K: Kv + Hashes> Shared<K> {
                 rooms: &rooms,
                 window: &work.window,
             };
-            notifications.extend(self.upcoming(context, target).await?);
-            notifications.extend(self.live_catchup(context, target).await?);
+            built.staged.extend(self.upcoming(context, target).await?);
+            built
+                .direct
+                .extend(self.live_catchup(context, target).await?);
         }
-        Ok(notifications)
+        Ok(built)
     }
 
     async fn upcoming(

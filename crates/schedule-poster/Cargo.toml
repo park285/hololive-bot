@@ -32,7 +32,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 hololive-db.workspace = true
-hololive-holodex.workspace = true
 bytes.workspace = true
 hololive-api-shared = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true

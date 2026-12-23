@@ -22,7 +22,7 @@ use hololive_valkey::testvalkey;
 use iris_client::Client as IrisClient;
 
 use super::support::{
-    FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter, text_msg,
+    EventLog, FakeRoomDir, MemoryOutbox, StubRuntime, StubService, seeded_formatter, text_msg,
 };
 use crate::bot::orchestration::admission::{AdmissionLimiter, CommandAdmission};
 use crate::bot::orchestration::ingress::MessageIngress;
@@ -197,6 +197,36 @@ async fn test_bot(
 }
 
 #[tokio::test]
+async fn calendar_prerender_failures_log_each_cause_once() {
+    let stub = Arc::new(StubService {
+        fail_lookup: true,
+        ..StubService::default()
+    });
+    let metrics = Arc::new(RenderMetrics::default());
+    let (calendar, schedule) = stub_renderers(&metrics);
+    let prerenderer = Prerenderer::new(
+        BotPrerenderSources::new(Arc::clone(&stub), Arc::clone(&stub), stub),
+        calendar,
+        schedule,
+        metrics,
+    );
+    let log = EventLog::start();
+
+    assert_eq!(prerenderer.run_once().await, (0, 0));
+
+    let failures = log.lines_with("Calendar prerender query failed");
+    assert_eq!(failures.len(), 3, "{failures:?}");
+    for failure in failures {
+        assert!(
+            failure.ends_with(
+                " error=\"load calendar entries or members: load members: postgres: pool is closed\""
+            ),
+            "{failure}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn bot_recovers_panics_and_suppresses_error_reply_on_unknown_outcome() {
     let outbox = Arc::new(MemoryOutbox::default());
     let (_db, panicking_bot) = test_bot(true, false, Arc::clone(&outbox)).await;
@@ -263,7 +293,7 @@ fn test_holodex_provider() -> Arc<hololive_holodex::Provider> {
         },
         ..defaults
     };
-    let tls = hololive_holodex::platform_tls().expect("tls");
+    let tls = hololive_shared::tls::platform_client_config().expect("tls");
     let client = hololive_holodex::Client::new(config, &Secret::new("holodex-key"), tls, None)
         .expect("holodex");
     Arc::new(hololive_holodex::Provider::new(Arc::new(client), 2))

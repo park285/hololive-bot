@@ -1,6 +1,7 @@
 pub mod broadcasttype;
 pub mod collabmembers;
 pub mod command;
+mod failuretext;
 pub mod formatter;
 pub mod handlers;
 pub mod imagehost;

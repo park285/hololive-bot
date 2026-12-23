@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
+use hololive_shared::failure;
 use hololive_store::member::CalendarEntry;
 use time::OffsetDateTime;
 use time::macros::offset;
@@ -41,9 +42,8 @@ impl<F: CelebrationFinder, C: CalendarImageRenderer> CalendarHandler<F, C> {
         {
             Ok(entries) => entries,
             Err(error) => {
-                tracing::error!(month = month.month, year = month.year, error = %error, "calendar query failed");
-                ctx.send_error(ErrorKey::CalendarQueryFailed).await?;
-                return Ok(());
+                tracing::error!(month = month.month, year = month.year, error = %failure::render(&error), "calendar query failed");
+                return Err(ctx.report_failure(ErrorKey::CalendarQueryFailed).await);
             }
         };
         if self.try_send_images(ctx, month, &entries).await? {
@@ -77,7 +77,7 @@ impl<F: CelebrationFinder, C: CalendarImageRenderer> CalendarHandler<F, C> {
             Err(error) => {
                 self.metrics
                     .observe(FallbackCommand::Calendar, FallbackReason::RenderFailed);
-                tracing::warn!(error = %error, "calendar image render failed, falling back to text");
+                tracing::warn!(error = %failure::render(&error), "calendar image render failed, falling back to text");
                 return Ok(false);
             }
         };

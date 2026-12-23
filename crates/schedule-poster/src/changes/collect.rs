@@ -22,6 +22,7 @@ use super::super::text::rune_count;
 use super::super::vote::zone_key;
 use super::super::zone::JST_KEY;
 use super::items::{Judged, judge_items};
+use super::matching::PosterReading;
 use super::prompt::{
     PosterMatch, PosterWindow, build_poster_match_prompt, format_extracted_poster_rows, match_rows,
     poster_judge_body,
@@ -333,13 +334,17 @@ impl Shared {
         &self,
         work: &Work<'_>,
         (body, photo): (&str, &str),
-        prior: &[Change],
+        (prior, held): (&[Change], &mut Option<PosterReading>),
     ) -> Result<Option<Vec<Change>>, ChangeError> {
         let (case, deadline) = (work.case, work.deadline);
         if self.judge.is_none() {
             return Ok(None);
         }
-        let Some(block) = self.extract_change_poster_block(work, photo).await? else {
+        let reading = match held {
+            Some(reading) => reading,
+            None => held.insert(self.read_change_poster(work, photo).await?),
+        };
+        let PosterReading::Block(block) = reading else {
             return Ok((case.post.kind == Some(PostKind::Weekly)).then(Vec::new));
         };
         if block.is_empty() {
@@ -350,7 +355,7 @@ impl Shared {
         let prompt = build_poster_match_prompt(&PosterMatch {
             post: case.post,
             body,
-            poster_block: &block,
+            poster_block: block,
             week: schedule.week,
             rows: &rows,
         });
@@ -358,7 +363,7 @@ impl Shared {
             .match_items(schedule.poster_id, &prompt, deadline)
             .await?;
         let mut judge_post = case.post.clone();
-        judge_post.body = poster_judge_body(body, &block);
+        judge_post.body = poster_judge_body(body, block);
         let judged = Judged {
             post: &judge_post,
             week: (schedule.week.start(), schedule.week.end()),
@@ -399,13 +404,13 @@ impl Shared {
         Ok(matches_week(&period, posted, start, end).then_some(original))
     }
 
-    async fn extract_change_poster_block(
+    async fn read_change_poster(
         &self,
         work: &Work<'_>,
         photo: &str,
-    ) -> Result<Option<String>, ChangeError> {
+    ) -> Result<PosterReading, ChangeError> {
         let Some(original) = self.same_week_poster(work, photo).await? else {
-            return Ok(None);
+            return Ok(PosterReading::NotThisWeek);
         };
         let (case, members) = (work.case, work.members);
         let (schedule, post) = (case.schedule, case.post);
@@ -417,14 +422,14 @@ impl Shared {
         };
         let extracted = match self.extract_poster_rows(&poster, work.deadline).await {
             Ok((rows, _)) => rows,
-            Err(failure) if failure.unsupported_zone => return Ok(Some(skip_weekly_diff(case))),
+            Err(failure) if failure.unsupported_zone => return Ok(skip_weekly_diff(case)),
             Err(failure) => return Err(extract_change_error(failure)),
         };
         if extracted
             .iter()
             .any(|row| zone_key(row.tz.as_deref()) != JST_KEY)
         {
-            return Ok(Some(skip_weekly_diff(case)));
+            return Ok(skip_weekly_diff(case));
         }
         let clock = jst_clock(post.posted_at);
         let window = PosterWindow {
@@ -432,7 +437,9 @@ impl Shared {
             lower: posted_date(post.posted_at).max(schedule.week.start()),
             posted: &clock,
         };
-        Ok(Some(format_extracted_poster_rows(&extracted, &window)))
+        Ok(PosterReading::Block(format_extracted_poster_rows(
+            &extracted, &window,
+        )))
     }
 }
 
@@ -445,12 +452,12 @@ fn extract_change_error(failure: ExtractFailure) -> ChangeError {
     }
 }
 
-fn skip_weekly_diff(case: &Case<'_>) -> String {
+fn skip_weekly_diff(case: &Case<'_>) -> PosterReading {
     tracing::info!(
         post_id = case.post.id,
         poster_id = case.schedule.poster_id,
         reason = REASON_UNSUPPORTED_ZONE,
         "Schedule poster weekly diff skipped"
     );
-    String::new()
+    PosterReading::Block(String::new())
 }

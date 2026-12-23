@@ -141,10 +141,9 @@ pub(super) fn timed_out(error: &(dyn StdError + 'static)) -> bool {
         matches!(
             node.downcast_ref::<Fault>(),
             Some(Fault::SlotTimeout | Fault::Deadline)
-        ) || matches!(
-            node.downcast_ref::<postgres::Error>(),
-            Some(postgres::Error::DeadlineExceeded | postgres::Error::AcquireTimeout)
-        )
+        ) || node
+            .downcast_ref::<postgres::Error>()
+            .is_some_and(postgres::Error::is_timeout)
     })
 }
 
