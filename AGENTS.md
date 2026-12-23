@@ -1,22 +1,23 @@
 # Hololive
 
-In iris-stack, read `../AGENTS.md` once from this root (`../../../AGENTS.md` in `.worktrees/<group>/<repo>`).
+In iris-stack, load the stack rules once if missing: `../AGENTS.md` here or `../../../AGENTS.md` in `.worktrees/<group>/<repo>`.
 
-- Build and test only on kapu from this root. See [ownership](docs/current/PROJECT_MAP.md) and [migrations](hololive/hololive-api/scripts/migrations/CONVENTIONS.md). Management UI belongs in `iris-console`.
-- Apply `use-modern-rust` for Rust, `modern-javascript-typescript` for JS/TS. Only machine directives may be comments.
+- Let's build and test from this root on kapu only. Use the [project map](docs/current/PROJECT_MAP.md) for ownership and [migration conventions](hololive/hololive-api/scripts/migrations/CONVENTIONS.md) for schema changes. `iris-console` owns the management UI.
+- Use `use-modern-rust` for Rust and `modern-javascript-typescript` for JS/TS. Reserve comments for machine directives.
 
 ## Verify
 
-- Products → `RUST_GATE_PACKAGES=hololive-api bash scripts/ci/rust-gate.sh`. Set the selector to `all` for all products. The gate starts disposable PostgreSQL and Valkey as needed.
-- Test deploy/runtime scripts separately. Choose [targets](scripts/ci/local-ci-packages.sh), e.g. `bash scripts/ci/run-script-tests.sh --test collectorpause`, or omit the filter for all. See [helpers](README.md#개발-및-검증-development--test).
+- For products, select affected packages, e.g. `RUST_GATE_PACKAGES=hololive-api bash scripts/ci/rust-gate.sh`. Use `all` for every product. The gate starts disposable PostgreSQL and Valkey as needed.
+- For deployment and runtime scripts, run [script tests](scripts/ci/local-ci-packages.sh) separately, e.g. `bash scripts/ci/run-script-tests.sh --test collectorpause`. Omit the filter for all scripts. See [development helpers](README.md#개발-및-검증-development--test).
 - `./build-all.sh --build-only --no-bump` includes local CI. `FULL_PRE_PUSH=true` adds audits at push. Preserve `fast-gate` and [security scans](.github/workflows/security.yml).
-- Keep [Clippy](scripts/ci/cargo-clippy-gate.py), tests and [product checks](docs/current/architecture/ci-gates.md) blocking. Fix causes or report unresolved commands and findings. Preserve vendor/generated exclusions without hiding tests or directories. Bypasses need a named false positive or approved emergency, minimal scope, reason, linter and regression coverage.
+- [Clippy](scripts/ci/cargo-clippy-gate.py), tests and [product checks](docs/current/architecture/ci-gates.md) block success. Fix root causes or report the failing commands and unresolved findings. Keep exclusions limited to vendor and generated code; retain test and directory coverage.
+- Scope a bypass to a named false positive or approved emergency. Record the reason and linter, minimize the exception and cover it with a regression test.
 
 ## Code Review Rules
 
-- Preserve error `source` chains, structured `tracing` fields and `hololive_shared::secret::Secret`. Retired names alone are not defects.
-- [Quarantine closeout](docs/current/runbooks/alarm-dispatch-quarantine-closeout.md) records a decision against replay. Preserve delivery evidence and provider outcome.
+- Preserve error `source` chains, structured `tracing` fields and `hololive_shared::secret::Secret`. Flag a retired name only when it causes a defect.
+- [Quarantine closeout](docs/current/runbooks/alarm-dispatch-quarantine-closeout.md) closes the case without replay. Preserve the decision, delivery evidence and provider outcome.
 
 ## Release
 
-For authorized [GitHub releases](docs/current/runbooks/release.md) use only `scripts/publish-release.sh`. Preview GitHub-generated notes first. Deploy verified artifacts via `hololive-bot-ops` and [runbooks](docs/current/runbooks/README.md) without remote rebuilds. Host `compose.env` owns bind addresses.
+For an approved [GitHub release](docs/current/runbooks/release.md), preview GitHub-generated notes, then publish only through `scripts/publish-release.sh`. For approved deployments, use `hololive-bot-ops` and the [runbooks](docs/current/runbooks/README.md) to deploy the same verified artifacts built on kapu. Host `compose.env` owns bind addresses.
