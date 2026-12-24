@@ -6,6 +6,10 @@
 
 ## 미출시
 
+## r1.2.93 - 2026-12-24
+
+- r1.2.91의 DB와 미디어 계약을 유지하고 알림 워커만 교체하는 운영 호환 패치입니다. YouTube 묶음 발송과 요청 오류 로그에 전달 행 ID와 방 식별자를 남깁니다. 요청을 고정한 뒤에는 요청 ID와 세대, 발송 시작을 확인한 뒤에는 별칭 행 ID도 기록합니다. [알림 워커 런북](docs/current/runbooks/alarm-worker.md#4-iris-admission-이후-handoff가-확인되지-않음)에 상태 전이 오류와 발송 결과를 대조하는 방법을 정리했습니다.
+
 ## r1.2.91 - 2026-12-21
 
 - 채팅 명령 라우터가 명령 17개를 포괄 분기 없는 한 `match`에서 각 핸들러로 연결합니다. 그룹별 하위 분배 함수 네 개와 `unreachable!` 분기를 지워 새 명령의 처리 누락을 컴파일러가 검출합니다. 응답과 오류 처리는 같습니다.
@@ -14,10 +18,3 @@
 ## r1.2.90 - 2026-12-20
 
 - `worker-profile-pair.py`의 `hololive-api templates check` 사전 검사 컨테이너에 비공개 쓰기 가능 `/tmp` tmpfs(`--tmpfs /tmp:rw,size=64m,mode=1777,noexec,nosuid,nodev`)를 연결해 실행 중인 `hololive-api`가 WAL 모드로 열어 둔 `templates.db`를 읽기 전용 마운트에서 검사할 때 `Read-only file system`으로 실패하던 문제를 고쳤습니다.
-
-## r1.2.89 - 2026-12-20
-
-- 메시지 템플릿 저장소를 PostgreSQL에서 SQLite(`templates.db`)와 읽기 전용 워커 스냅샷(`templates.snapshot.json`) 구조로 전환하고, `hololive-api templates` 관리 명령·읽기 전용 배포 전 검사·라이브 WAL 무결성 사본 조회를 추가했습니다.
-- 기능별 라이브러리 27개를 `crates/`로 옮겨 의존성 그래프 팬아웃을 줄였습니다. Holodex와 Valkey가 공유하는 캐시와 호출 제한 인터페이스를 `hololive-shared`에 두어 Valkey가 Holodex 구현에 의존하지 않습니다. 기존 패키지명과 실행 파일 경로는 유지했습니다.
-- durable reply handoff 재조정 루프의 부분 배치 자동 보충과 정산 오류 시 작업 기록 보존을 고치고, 알림 묶음 발송·일정 포스터 검증·YouTube/Holodex/Valkey 런타임 핫패스를 정리했습니다.
-- `iris-client-rs 0.3.6`, `iris-shared-h3 0.3.4`, `iris-shared-healthprobe 0.3.4`, `iris-shared-templates 0.1.0`, `iris-shared-templates-sqlite 0.1.0` 등 워크스페이스 의존성을 게시된 crates.io 버전으로 갱신했습니다.
