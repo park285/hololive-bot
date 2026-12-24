@@ -37,7 +37,9 @@ HTTP 401 또는 X 오류 번호 32/89는 인증 거부다. 일반 403은 접근 
 
 ## 발송과 실패 경계
 
-관측은 `avatar_content` → `AudioSpaceById` 한 경로다. 쿠키를 보내는 요청은 `https://x.com/i/api/`의 두 읽기 경로로 고정한다. 요청 ID 생성은 `x-client-transaction-id` 0.3.2를 재사용하며 인증 없이 공개 앱 셸 `https://x.com/i/jf/`·정적 JS만 추가 조회한다. 2026-09-24부터 X가 로그아웃 상태의 `/home`을 로그인 화면으로 redirect하여 0.3.1의 요청 ID 초기화가 `collector_failed`로 실패했으므로, 허용 목록은 라이브러리의 앱 셸 주소 하나와 일치해야 한다. redirect와 임의 대상·쓰기 메서드는 거부한다. 개별 요청은 10초, helper 전체는 90초이고 외부 응답은 2 MiB를 넘지 못한다. API 형식 변경은 오류이며 빈 목록으로 대체하지 않는다.
+관측은 `avatar_content` → `AudioSpaceById` 한 경로다. 쿠키를 보내는 요청은 `https://x.com/i/api/`의 두 읽기 경로로 고정한다. 요청 ID 생성은 `x-client-transaction-id` 0.3.3을 사용하며 인증 없이 공개 앱 셸 `https://x.com/i/jf/`·정적 JS만 추가 조회한다. 2026-09-24부터 X가 로그아웃 상태의 `/home`을 로그인 화면으로 redirect하여 0.3.1의 요청 ID 초기화가 `collector_failed`로 실패했으므로, 허용 목록은 라이브러리의 앱 셸 주소 하나와 일치해야 한다. redirect와 임의 대상·쓰기 메서드는 거부한다. 개별 요청은 10초, helper 전체는 90초이고 외부 응답은 2 MiB를 넘지 못한다. API 형식 변경은 오류이며 빈 목록으로 대체하지 않는다.
+
+`linkedom` 0.18.15의 기본 파서인 `htmlparser2` 10은 `domutils` 3.x를 설치한다. X 스페이스 수집기에서만 이 파서를 12.0.0으로 고정한다. `linkedom` 갱신 시에는 별도 지정 없이도 `npm ci`로 설치한 모든 `domutils`가 4.1.0 이상이고 앱 셸의 메타데이터·스크립트·SVG 파싱 시험이 통과하면 `overrides`를 제거한다.
 
 helper 실패는 고정 오류 코드와 함께 실패 단계 `input`·`library`·`app_shell`·`transaction`·`collect`를 보고한다. 분류되지 않은 예외는 `collector_failed`로 유지하되, JavaScript 내장 오류 종류(그 밖의 이름은 `other`)와 `ENOTFOUND`처럼 Node 오류 코드 형식에 맞는 값만 덧붙인다. 예외 메시지·stack·요청 객체·stderr는 인증 정보를 포함할 수 있으므로 버린다. helper가 결과 문서를 끝내지 못하면 worker가 관측한 종료 상태(예: `signal: killed`)를 `helper_output` 단계로 남긴다. worker는 형식이나 허용 목록을 벗어난 진단을 `invalid_response`로 처리한다. 이 진단은 `X spaces cycle failed` 로그에만 쓰며 세션 상태에 저장하는 오류 코드와 재시도 간격은 바꾸지 않는다. 2026-09-24 요청 ID 초기화 장애는 모든 예외가 같은 `collector_failed`로 보여 로그만으로 실패 단계를 알 수 없었다.
 
