@@ -81,6 +81,30 @@ pub enum Verdict {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendState {
+    Accepted,
+    NotSent,
+    Uncertain,
+}
+
+impl SendState {
+    pub fn admitted(request_id: &str) -> Self {
+        match kakaobot::Receipt::parse(request_id) {
+            Some(kakaobot::Receipt::BotNotInRoom) => Self::NotSent,
+            Some(kakaobot::Receipt::Delivered) | None => Self::Accepted,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::NotSent => "not_sent",
+            Self::Uncertain => "uncertain",
+        }
+    }
+}
+
 const fn fail(failure: Failure, reason: &'static str) -> Verdict {
     Verdict::Fail { failure, reason }
 }
@@ -93,6 +117,26 @@ const fn iris(error: &SendError) -> Option<&IrisError> {
     match error {
         SendError::Iris(error) => Some(error),
         SendError::NotQueued | SendError::NoRequestId | SendError::Kakao(_) => None,
+    }
+}
+
+fn conflicted(error: &IrisError) -> bool {
+    error.http_error().is_some_and(|http| http.status() == 409)
+}
+
+fn known_unsent(error: &SendError) -> bool {
+    match error {
+        SendError::NotQueued | SendError::NoRequestId => false,
+        SendError::Kakao(error) => {
+            !error.outcome_unknown()
+                && !matches!(error, kakaobot::SendError::Incomplete(receipt) if receipt.sent > 0)
+        }
+        SendError::Iris(error) => {
+            error.is_not_sent()
+                || error.is_rate_limited()
+                || error.is_pre_handoff_client_request_id_conflict()
+                || (error.is_permanent() && !conflicted(error))
+        }
     }
 }
 
@@ -171,6 +215,23 @@ impl SendFailure {
         }
     }
 
+    pub fn state(&self) -> SendState {
+        let unsent = match self {
+            Self::TimedOut(_) => false,
+            Self::Provider(error) => known_unsent(error),
+            Self::Invalid(_)
+            | Self::LeaseBudget { .. }
+            | Self::Reissued(_)
+            | Self::GenerationsExhausted(_)
+            | Self::Unsaved { .. } => true,
+        };
+        if unsent {
+            SendState::NotSent
+        } else {
+            SendState::Uncertain
+        }
+    }
+
     const fn provider_error(&self) -> Option<&IrisError> {
         match self {
             Self::Provider(error)
@@ -204,10 +265,7 @@ impl SendFailure {
     }
 
     pub fn falls_back(&self) -> bool {
-        let conflict = self
-            .provider_error()
-            .and_then(IrisError::http_error)
-            .is_some_and(|http| http.status() == 409);
+        let conflict = self.provider_error().is_some_and(conflicted);
         !conflict && !self.unknown() && self.audit_reason() == AuditReason::HttpPermanent
     }
 }

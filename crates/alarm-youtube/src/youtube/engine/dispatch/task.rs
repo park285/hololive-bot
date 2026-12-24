@@ -7,14 +7,15 @@ use hololive_store::iris::{self, Prepared};
 use hololive_store::kakaoroom::RoomLister;
 
 use super::{
-    Formatted, Meta, RETRY_NOW, Started, Tally, dedupe_keys, iris_route, mode_of, same_members,
-    store_route,
+    Formatted, Meta, RETRY_NOW, Rows, Started, Tally, Unit, dedupe_keys, iris_route, mode_of,
+    same_members, store_route,
 };
 use crate::kv::Kv;
 use crate::requestid::outbox_request_id;
 use crate::youtube::engine::audit::{self, Mode};
 use crate::youtube::engine::classify::{
     AuditReason, REASON_FORMAT, REASON_MESSAGE, REASON_PRE_SEND_CLAIM, REASON_REQUEST, SendFailure,
+    SendState,
 };
 use crate::youtube::engine::format::Message;
 use crate::youtube::engine::{Claimed, Engine};
@@ -22,7 +23,7 @@ use crate::youtube::lifecycle::Failure;
 use crate::youtube::payload::deliverable;
 use crate::youtube::store::{
     ApplyError, ApplyOutcome, ApplyResult, Delivery, FailureCause, FrozenRequest, MAX_GENERATION,
-    Outbox, RequestDraft, StartedOperation,
+    Outbox, RequestDraft,
 };
 
 mod attempt;
@@ -94,7 +95,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                     .prepared_failure(&members, (RETRY_NOW, REASON_FORMAT))
                     .await
                 {
-                    tracing::warn!(room_id = %identifier_token(&self.meta.room_id), channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = members.len(), %error, "Failed to format grouped delivery");
+                    rows_event!(warn, self.meta, Rows::claimed(&members, None); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = members.len(), %error, "Failed to format grouped delivery");
                     self.record_failure(&members, Mode::Grouped, "format message");
                 }
             }
@@ -190,7 +191,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             return;
         };
         if let Err(error) = frozen.client_request_id() {
-            tracing::error!(%error, "Invalid persisted provider request");
+            rows_event!(error, self.meta, Rows::claimed(&selected, Some(&frozen)); %error, "Invalid persisted provider request");
             return;
         }
         let mode = mode_of(&selected);
@@ -276,7 +277,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(delivery_id = row.id, outbox_id = claimed.outboxes[0].id, room_id = %identifier_token(&row.room_id), error, "Failed to build per-room delivery request");
             }
             Mode::Grouped => {
-                tracing::warn!(room_id = %identifier_token(&self.meta.room_id), channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = claimed.len(), error, "Failed to build grouped delivery request");
+                rows_event!(warn, self.meta, Rows::claimed(claimed, None); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = claimed.len(), error, "Failed to build grouped delivery request");
             }
         }
         self.record_failure(claimed, mode, AuditReason::DedupeKey.label());
@@ -321,12 +322,12 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         {
             Ok(frozen) => frozen,
             Err(error) => {
-                tracing::error!(%error, "Failed to freeze delivery request; preserving preparation");
+                rows_event!(error, self.meta, Rows::claimed(claimed, None); %error, "Failed to freeze delivery request; preserving preparation");
                 return None;
             }
         };
         if let Err(error) = frozen.client_request_id() {
-            tracing::error!(%error, "Invalid frozen delivery request");
+            rows_event!(error, self.meta, Rows::claimed(claimed, Some(&frozen)); %error, "Invalid frozen delivery request");
             return None;
         }
         Some(frozen)
@@ -339,13 +340,16 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             .store
             .begin_sending(&claimed.rows, &claimed.outboxes)
             .await;
-        let count = claimed.len();
+        let unit = Unit {
+            rows: Rows::claimed(&claimed, Some(&request)),
+            send_state: SendState::NotSent,
+        };
         let operation = match applied {
             Ok(applied) => self
-                .confirmed("begin_sending", Ok(applied.result), count)
+                .confirmed("begin_sending", Ok(applied.result), &unit)
                 .then_some(applied.value),
             Err(error) => {
-                self.confirmed("begin_sending", Err(error), count);
+                self.confirmed("begin_sending", Err(error), &unit);
                 None
             }
         }?;
@@ -361,31 +365,31 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         &mut self,
         operation: &'static str,
         outcome: Result<ApplyResult, ApplyError>,
-        count: usize,
+        unit: &Unit<'_>,
     ) -> bool {
+        let count = unit.rows.claimed.len();
         self.engine
             .inner
             .metrics
             .lifecycle(operation, outcome.as_ref(), count);
-        match outcome {
+        let (outcome, error) = match outcome {
             Ok(result) if result.outcome == ApplyOutcome::Applied => {
                 self.tally.touched.extend(result.touched_outbox_ids);
-                true
+                return true;
             }
-            Ok(result) => {
-                tracing::error!(
-                    operation,
-                    outcome = result.outcome.label(),
-                    delivery_count = count,
-                    "YouTube delivery lifecycle transition was not confirmed"
-                );
-                false
-            }
-            Err(error) => {
-                tracing::error!(operation, outcome = error.result.outcome.label(), delivery_count = count, %error, "YouTube delivery lifecycle transition was not confirmed");
-                false
-            }
-        }
+            Ok(result) => (result.outcome, None),
+            Err(error) => (error.result.outcome, Some(error)),
+        };
+        rows_event!(
+            error, self.meta, unit.rows;
+            operation,
+            outcome = outcome.label(),
+            delivery_count = count,
+            send_state = unit.send_state.label(),
+            error = error.as_ref().map(tracing::field::display),
+            "YouTube delivery lifecycle transition was not confirmed"
+        );
+        false
     }
 
     async fn prepared_failure(
@@ -404,22 +408,27 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 FailureCause { failure, reason },
             )
             .await;
-        self.confirmed("prepared_failure", applied, claimed.len())
+        let unit = Unit {
+            rows: Rows::claimed(claimed, None),
+            send_state: SendState::NotSent,
+        };
+        self.confirmed("prepared_failure", applied, &unit)
     }
 
     async fn started_failure(
         &mut self,
-        operation: &StartedOperation,
+        started: &Started,
         cause: (Failure, &'static str),
+        send_state: SendState,
     ) -> bool {
         let (failure, reason) = cause;
         let applied = self
             .engine
             .inner
             .store
-            .apply_started_failure(operation, FailureCause { failure, reason })
+            .apply_started_failure(&started.operation, FailureCause { failure, reason })
             .await;
-        self.confirmed("provider_failure", applied, operation.owner_ids().len())
+        self.confirmed("provider_failure", applied, &started.unit(send_state))
     }
 
     async fn send(&self, request: &FrozenRequest) -> Result<String, SendFailure> {
