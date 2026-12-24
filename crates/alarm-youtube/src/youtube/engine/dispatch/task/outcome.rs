@@ -9,7 +9,7 @@ use crate::kv::Kv;
 use crate::youtube::engine::Claimed;
 use crate::youtube::engine::audit::{self, Mode, Sent};
 use crate::youtube::engine::classify::{SendFailure, SendState, Verdict};
-use crate::youtube::engine::dispatch::Started;
+use crate::youtube::engine::dispatch::{Rows, Started};
 use crate::youtube::engine::metrics::Fallback;
 use crate::youtube::lifecycle::Failure;
 use crate::youtube::store::{FrozenRequest, HandoffAdmission};
@@ -33,7 +33,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             .store
             .complete_sent(&started.operation, &admission)
             .await;
-        let owners = unit.delivery_ids.len();
+        let owners = unit.rows.claimed.len();
         let outcome = applied
             .as_ref()
             .map_or_else(|error| error.result.outcome, |result| result.outcome);
@@ -44,20 +44,20 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             .inner
             .metrics
             .ledger("record_sent", outcome, owners);
-        self.record_success(&started.claimed, mode);
+        self.record_success(&unit.rows, mode);
     }
 
-    fn record_success(&mut self, claimed: &Claimed, mode: Mode) {
-        let room_id = identifier_token(&self.meta.room_id);
+    fn record_success(&mut self, rows: &Rows<'_>, mode: Mode) {
+        let claimed = rows.claimed;
         match mode {
             Mode::PerRoom => tracing::debug!(
                 delivery_id = claimed.rows[0].id,
                 outbox_id = claimed.rows[0].outbox_id,
-                room_id,
+                room_id = identifier_token(&self.meta.room_id),
                 "Sent per-room delivery"
             ),
             Mode::Grouped => {
-                tracing::info!(room_id, channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = claimed.len(), "Sent grouped delivery");
+                rows_event!(info, self.meta, rows; channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = claimed.len(), "Sent grouped delivery");
             }
         }
         audit::result(claimed, mode, Sent::Success);
@@ -75,14 +75,13 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     }
 
     fn log_send_failure(&self, started: &Started, mode: Mode, failure: &SendFailure) {
-        let room_id = identifier_token(&self.meta.room_id);
         let dedupe_keys = started.request.dedupe_keys.len();
         match mode {
             Mode::PerRoom => {
-                tracing::warn!(delivery_id = started.claimed.rows[0].id, outbox_id = started.claimed.rows[0].outbox_id, room_id, dedupe_key.count = dedupe_keys, error = %failure, "Failed to send per-room delivery");
+                tracing::warn!(delivery_id = started.claimed.rows[0].id, outbox_id = started.claimed.rows[0].outbox_id, room_id = identifier_token(&self.meta.room_id), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send per-room delivery");
             }
             Mode::Grouped => {
-                tracing::warn!(room_id, channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send grouped delivery");
+                rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send grouped delivery");
             }
         }
     }
@@ -159,13 +158,13 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(delivery_id = row.id, outbox_id = row.outbox_id, room_id = %identifier_token(&row.room_id), dedupe_key.count = dedupe_keys, error = %failure, "Per-room delivery send outcome unknown, holding row for stale sending quarantine");
             }
             Mode::Grouped => {
-                tracing::warn!(room_id = %identifier_token(&self.meta.room_id), channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Grouped delivery send outcome unknown, holding rows for stale sending quarantine");
+                rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Grouped delivery send outcome unknown, holding rows for stale sending quarantine");
             }
         }
     }
 
     fn log_fallback(&self, started: &Started, failure: &SendFailure) {
-        tracing::warn!(room_id = %identifier_token(&self.meta.room_id), channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = started.request.dedupe_keys.len(), error = %failure, "Grouped delivery send failed, falling back to version-fenced individual deliveries");
+        rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = started.request.dedupe_keys.len(), error = %failure, "Grouped delivery send failed, falling back to version-fenced individual deliveries");
     }
 
     async fn fallback_requests(
@@ -198,7 +197,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             Ok(requests) => requests,
             Err(error) => {
                 metrics.fallback(Fallback::PrepareFailed);
-                tracing::warn!(error, "Failed to prepare grouped fallback");
+                rows_event!(warn, self.meta, started.rows(); error, "Failed to prepare grouped fallback");
                 return;
             }
         };
@@ -212,7 +211,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             Ok(frozen) => frozen,
             Err(error) => {
                 metrics.fallback(Fallback::FreezeFailed);
-                tracing::error!(%error, "Failed to freeze grouped fallback");
+                rows_event!(error, self.meta, started.rows(); %error, "Failed to freeze grouped fallback");
                 return;
             }
         };

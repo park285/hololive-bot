@@ -16,6 +16,7 @@ mod fanout;
 mod handoff;
 mod instrumentation;
 mod iris;
+mod logs;
 mod loops;
 mod vectors;
 mod wakeup;

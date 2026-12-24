@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
@@ -19,6 +20,21 @@ use crate::youtube::store::{
     Delivery, FrozenRequest, Outbox, Prepared as PreparedClaims, Route, StartedOperation,
     StoreError,
 };
+
+macro_rules! rows_event {
+    ($level:ident, $meta:expr, $rows:expr; $($event:tt)+) => {{
+        use $crate::youtube::engine::dispatch::{FollowerIds, OwnerIds};
+        let rows = &$rows;
+        tracing::$level!(
+            delivery_ids = ?OwnerIds(rows),
+            follower_delivery_ids = rows.operation.map(FollowerIds).map(tracing::field::debug),
+            request_base_id = rows.request.map(|request| request.base_id.as_str()),
+            generation = rows.request.map(|request| request.generation),
+            room_id = identifier_token(&$meta.room_id),
+            $($event)+
+        );
+    }};
+}
 
 mod task;
 
@@ -74,17 +90,62 @@ struct Started {
     at: Instant,
 }
 
-struct Unit<'a> {
-    delivery_ids: Vec<i64>,
+struct Rows<'a> {
+    claimed: &'a Claimed,
+    operation: Option<&'a StartedOperation>,
     request: Option<&'a FrozenRequest>,
+}
+
+struct OwnerIds<'a>(&'a Rows<'a>);
+
+impl fmt::Debug for OwnerIds<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut ids = f.debug_list();
+        if let Some(operation) = self.0.operation {
+            ids.entries(operation.groups().iter().map(|group| group.owner.id));
+        } else {
+            ids.entries(self.0.claimed.rows.iter().map(|row| row.id));
+        }
+        ids.finish()
+    }
+}
+
+struct FollowerIds<'a>(&'a StartedOperation);
+
+impl fmt::Debug for FollowerIds<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let followers = self.0.groups().iter().flat_map(|group| &group.followers);
+        f.debug_list().entries(followers.map(|row| row.id)).finish()
+    }
+}
+
+struct Unit<'a> {
+    rows: Rows<'a>,
     send_state: SendState,
 }
 
+impl<'a> Rows<'a> {
+    const fn claimed(claimed: &'a Claimed, request: Option<&'a FrozenRequest>) -> Self {
+        Self {
+            claimed,
+            operation: None,
+            request,
+        }
+    }
+}
+
 impl Started {
-    fn unit(&self, send_state: SendState) -> Unit<'_> {
-        Unit {
-            delivery_ids: self.operation.owner_ids(),
+    const fn rows(&self) -> Rows<'_> {
+        Rows {
+            claimed: &self.claimed,
+            operation: Some(&self.operation),
             request: Some(&self.request),
+        }
+    }
+
+    const fn unit(&self, send_state: SendState) -> Unit<'_> {
+        Unit {
+            rows: self.rows(),
             send_state,
         }
     }
