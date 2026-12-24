@@ -97,7 +97,7 @@ test('공식 API·유료 공급자·쓰기·credential 유출 경로를 네트�
   await assert.rejects(fetch('https://abs.twimg.com/responsive-web/client-web/main.js', { headers: { cookie: 'secret' } }), { code: 'forbidden_credentials' });
 });
 
-test('고정된 요청 ID 라이브러리의 앱 셸 조회만 인증 없이 허용한다', async () => {
+test('요청 ID 라이브러리가 인증 없이 앱 셸을 받아 메타데이터·스크립트·SVG를 읽는다', async () => {
   const { fetchXDocument } = await import('x-client-transaction-id');
   const original = globalThis.fetch;
   const calls = [];
@@ -105,10 +105,20 @@ test('고정된 요청 ID 라이브러리의 앱 셸 조회만 인증 없이 허
     calls.push(url.href);
     assert.equal(init.redirect, 'error');
     assert.ok(!new Headers(init.headers).has('cookie'));
-    return new Response('<html><head></head><body></body></html>', { status: 200 });
+    return new Response(`<html><head>
+      <meta name="twitter-site-verification" content="a&#43;b">
+      <script>if (a < b && c > d) run();</script>
+    </head><body>
+      <svg id="loading-x-anim-0" viewBox="0 0 8 8"><g><path d="M0 0L8 8"/></g></svg>
+    </body></html>`);
   });
   try {
-    await fetchXDocument();
+    const document = await fetchXDocument();
+    assert.equal(document.querySelector('meta[name="twitter-site-verification"]').getAttribute('content'), 'a+b');
+    assert.equal(document.querySelector('script').textContent, 'if (a < b && c > d) run();');
+    const frame = document.querySelector('[id^="loading-x-anim"]');
+    assert.equal(frame.getAttribute('viewBox'), '0 0 8 8');
+    assert.equal(frame.querySelector('g > path').getAttribute('d'), 'M0 0L8 8');
   } finally {
     globalThis.fetch = original;
   }
