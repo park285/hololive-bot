@@ -7,7 +7,7 @@ In iris-stack, load the stack rules once if missing: `../AGENTS.md` here or `../
 
 ## Verify
 
-- For products, select affected packages, e.g. `RUST_GATE_PACKAGES=hololive-api bash scripts/ci/rust-gate.sh`. Use `all` for every product. The gate starts disposable PostgreSQL and Valkey as needed.
+- Select affected [packages](Cargo.toml) and their consumers, separated by spaces: `RUST_GATE_PACKAGES="hololive-api hololive-alarm-worker" bash scripts/ci/rust-gate.sh`. Selecting `hololive-api` alone does not test workers. Use `all` for every product. The gate starts [disposable PostgreSQL and Valkey](docs/current/runbooks/integration-tests.md) as needed.
 - For deployment and runtime scripts, run [script tests](scripts/ci/local-ci-packages.sh) separately, e.g. `bash scripts/ci/run-script-tests.sh --test collectorpause`. Omit the filter for all scripts. See [development helpers](README.md#개발-및-검증-development--test).
 - `./build-all.sh --build-only --no-bump` includes local CI. `FULL_PRE_PUSH=true` adds audits at push. Preserve `fast-gate` and [security scans](.github/workflows/security.yml).
 - [Clippy](scripts/ci/cargo-clippy-gate.py), tests and [product checks](docs/current/architecture/ci-gates.md) block success. Fix root causes or report the failing commands and unresolved findings. Keep exclusions limited to vendor and generated code; retain test and directory coverage.
@@ -17,6 +17,7 @@ In iris-stack, load the stack rules once if missing: `../AGENTS.md` here or `../
 
 - Preserve error `source` chains, structured `tracing` fields and `hololive_shared::secret::Secret`. Flag a retired name only when it causes a defect.
 - [Quarantine closeout](docs/current/runbooks/alarm-dispatch-quarantine-closeout.md) closes the case without replay. Preserve the decision, delivery evidence and provider outcome.
+- The API publishes [message templates](docs/current/runbooks/message-templates.md) to SQLite. Workers read the published snapshot, not historical PostgreSQL overrides.
 
 ## Release
 
