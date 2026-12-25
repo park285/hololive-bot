@@ -6,7 +6,10 @@
 
 ## 미출시
 
-- X 스페이스 수집기에서 과도한 CPU·메모리 사용과 호출 스택 초과 문제가 보고된 `domutils` 3.2.2를 제거했습니다. 이제 HTML 파싱과 요소 검색 모두 4.1.2를 사용합니다.
+## r1.2.95 - 2026-12-25
+
+- API·수집기·PO 발급기는 1.2.83, 알림 워커는 1.0.34입니다. r1.2.93·r1.2.94의 워커 단독 호환 패치와 달리 중앙 API도 함께 바뀝니다.
+- 발송 대기 중인 이미지와 앨범을 SQLite에 원본 바이트로 옮깁니다. 모든 쓰기를 멈추고 이관 전 복구본을 확보하세요. 이관된 발송함은 `reply-media=blob-v1`을 지원하는 API로만 열 수 있습니다. 수동 일정 포스터는 기존 JSON을 받지 않으므로 Console 게이트웨이와 앱도 함께 전환하세요.
 - 관리자 화면에서 바꾼 멤버 이름, 별칭, 채널 ID, 졸업 여부와 사진 동기화 결과를 봇 명령, 공개 페이지, 카드 미리 렌더링이 다음 조회부터 반영합니다. 이전에는 최대 5분 늦게 보일 수 있었습니다.
 - 종료할 때 새 명령은 바로 받지 않고 실행 중인 명령은 기존 종료 기한 안에서 마칠 시간을 줍니다. 그때까지 끝나지 않은 명령은 `outcome_unknown`으로 기록합니다. 명령이 실행 중이면 종료가 최대 25초쯤 걸릴 수 있습니다.
 - 비정상 종료로 끝나지 않은 명령은 재시작 후 메시지를 다시 넘겨받는 즉시 `outcome_unknown`으로 닫고 다시 실행하지 않습니다. 같은 방의 다음 명령은 약 5분을 기다리지 않습니다. 닫은 명령은 `bot_durable_command_outcome_unknown_total`에 집계합니다.
@@ -22,8 +25,6 @@
 - 일정표를 제한 시간 안에 그리지 못한 명령의 로그는 `render schedule card: deadline exceeded`로 적습니다. 이전에는 앞의 `render schedule card`가 두 번 들어갔습니다.
 - 시작할 때 운영체제의 신뢰 인증서를 읽지 못하면 hololive-api와 alarm-worker가 남기는 오류에서 `holodex: config: load Holodex TLS trust roots:` 부분이 빠집니다. 그 앞의 단계 이름(hololive-api의 `build Holodex TLS config`, `build official schedule TLS config`, `build schedule poster TLS config`, `netguard: load platform tls`와 alarm-worker의 `provide holodex service: TLS`)과 그 뒤의 실제 원인은 그대로입니다. collector의 `load provider TLS trust roots:`도 바뀌지 않습니다.
 - alarm-worker가 YouTube 알림을 보낸 뒤 결과를 DB에 기록하는 작업(발송 완료, 발송 실패)은 재시도와 결과 재조회를 합쳐 5초 안에 끝냅니다. 요청 재발급은 5초 안에 한 번만 기록하고 재시도와 결과 재조회를 하지 않습니다. 이전에는 단계마다 30초씩 따로 기다려, DB가 느리면 다음 YouTube 알림 발송까지 2분 넘게 밀릴 수 있었습니다. 5초 안에 기록하지 못한 알림은 `SENDING`으로 남고 `youtube_delivery.lock_timeout_ms`가 지나면 격리되며 다시 보내지 않습니다. 재시도할 수 있는 발송 실패와 요청 재발급도 기록하지 못하면 같은 방식으로 격리됩니다. 요청 재발급을 커밋했지만 응답만 받지 못한 알림은 이미 재시도 대기로 바뀌어 있어 평소대로 처리합니다. 본문을 만들지 못한 것처럼 보내기 전에 난 실패의 기록도 5초 안에 끝냅니다. 이 실패를 기록하지 못한 알림은 보낸 적이 없으므로 선점된 `PENDING`으로 남고, `youtube_delivery.lock_timeout_ms`가 지나 선점이 풀리면 다시 처리합니다.
-- alarm-worker가 YouTube 알림의 상태 변경을 DB에 기록했는지 확인하지 못할 때 남기는 `YouTube delivery lifecycle transition was not confirmed` 오류에 `delivery_ids`, `request_base_id`, `generation`, `room_id`, `send_state`를 추가합니다. `send_state`는 발송이 받아들여졌으면 `accepted`, 보내지 않은 것이 확실하면 `not_sent`, 거절됐지만 방에 도착했을 수 있으면 `uncertain`입니다. 발송 실패 원인을 적는 `Failed to send per-room delivery`와 `Failed to send grouped delivery` 경고는 실패를 DB에 기록하지 못해도 남깁니다. 이전에는 기록에 성공했을 때만 남겼습니다.
-- alarm-worker의 YouTube grouped 발송 로그에 `delivery_ids`, `follower_delivery_ids`, `request_base_id`, `generation`을 추가합니다. 로그 한 줄로 `youtube_notification_delivery` 행을 바로 찾을 수 있습니다. 이전에는 방, 건수, 시각을 맞춰 추정해야 했습니다. 원인만 적던 `Failed to prepare grouped fallback`, `Failed to freeze grouped fallback`, `Invalid persisted provider request`, `Failed to freeze delivery request; preserving preparation`, `Invalid frozen delivery request`에는 `room_id`도 추가합니다. `follower_delivery_ids`는 같은 게시물·방송과 방의 별칭 행이며, `SENDING`으로 바꾸기 전의 로그에는 없습니다. `request_base_id`와 `generation`은 요청을 고정하기 전의 로그에는 없습니다. `YouTube delivery lifecycle transition was not confirmed` 오류에도 `follower_delivery_ids`를 추가합니다.
 - alarm-worker가 YouTube 발송 완료나 `SENDING`에 오래 머문 알림의 격리를 커밋했는지 알 수 없어 DB를 다시 읽다가 시간 초과나 DB 오류로 확인하지 못하면 `hololive_youtube_delivery_commit_adjudication_total`의 `result`를 `mixed`가 아니라 `indeterminate`로 집계합니다. 발송 완료와 이 격리의 `mixed`는 다시 읽은 기록이 서로 맞지 않을 때만 셉니다.
 - alarm-worker가 방송을 확인할 때 한 채널에서 오류가 나도 다른 채널의 방송 시작 알림은 그 주기에 보냅니다. 이전에는 한 채널만 실패해도 그 주기에 고른 시작 알림을 모두 버렸습니다. 여러 채널이 실패하면 `alarm scheduler loop iteration failed` 경고의 `error`에 채널마다 한 줄씩 원인을 남깁니다. 또 Holodex 응답에 같은 예정 방송이 두 번 들어 있거나 예정 알림의 채널이 맞지 않아 저장할 수 없어도 다음 주기의 확인이 멈추지 않습니다. 이전에는 워커를 다시 시작할 때까지 모든 채널의 확인이 멈췄습니다.
 - YouTube 관측을 처리하다가 DB 접속 시간이 초과되면 `source_observation` 워커의 시도 결과를 `failed`가 아니라 `timeout`으로 집계합니다. 재시도 규칙은 같습니다.
@@ -54,20 +55,10 @@
 - `iris-shared-healthprobe`를 0.3.5로 올려 컨테이너 점검 리스너가 연결 수락에 실패해도 끝나지 않고 1초 뒤 다시 받습니다. 이전에는 열린 파일 한도에 한 번만 걸려도 리스너가 끝나, 서비스가 정상이어도 이후 컨테이너 점검이 모두 실패했습니다. 표준 오류 메시지는 `container healthcheck listener stopped`에서 `container healthcheck accept failed`로 바뀝니다.
 - `iris-shared-kakaoformat`을 0.2.2로, `iris-client-rs`의 고정 커밋을 `4f90005`로 올렸습니다. 마크다운 이스케이프, 답장 종류와 상태 문자열 변환, 응답 JSON의 끝을 찾는 내부 구현만 바뀌었으며 메시지 출력과 동작은 같습니다.
 
-## r1.2.92 - 2026-12-21
+## r1.2.94 - 2026-12-24
 
-- 이미지와 앨범은 발송 대기열에 원본 바이트로 저장합니다. 시작할 때 기존 대기 건을 순서대로 옮기며, 인계 결과를 확인할 때까지 원본을 보관합니다. 이관 뒤에는 이전 바이너리로 DB를 열 수 없습니다.
-- 빈 이미지가 포함된 앨범은 저장하지 않습니다. 기존 발송함의 이미지 종류나 개수, 원본이 손상된 경우 발송 시도나 재발송 허가를 쓰기 전에 차단합니다. 발송 중 발견한 손상 건은 원본을 보존해 수동 검토로 보내고 다른 답장은 계속 처리합니다. 폐기하면 남은 원본도 함께 지웁니다.
-- 일정 포스터를 수동으로 올릴 때 그림 원본을 그대로 보냅니다. 기존 JSON 업로드는 지원하지 않으므로 Console과 함께 전환하세요.
-- 발송함 이관 후 이전 API 이미지로 잘못 되돌리지 않도록 복구 검사와 적용 단계에서 원본 저장 형식 지원 여부를 확인합니다.
-- 달력과 일정표가 같은 썸네일을 동시에 불러올 때 한 번만 내려받고 디코딩합니다. 대기 기한은 요청마다 따로 적용합니다. 마지막 대기자가 취소하면 큐에 남은 디코딩을 건너뜁니다. 이후 같은 사진을 미리 불러와도 취소된 요청의 우선순위를 물려받지 않습니다.
-- 사진 원본과 완성 이미지의 캐시 크기, 용량과 개수 제한으로 밀려난 항목 수를 함께 갱신합니다. 기존 지표 이름과 라벨은 그대로입니다.
+- 알림 워커 1.0.33에서 X 스페이스의 HTML 파서가 설치하던 `domutils` 3.2.2를 제거했습니다. 파서와 CSS 선택기 모두 4.1.2를 사용합니다([#1104](https://github.com/park285/hololive-bot/pull/1104)). r1.2.93의 DB와 미디어 계약은 그대로 유지합니다.
 
-## r1.2.91 - 2026-12-21
+## r1.2.93 - 2026-12-24
 
-- 채팅 명령 라우터가 명령 17개를 포괄 분기 없는 한 `match`에서 각 핸들러로 연결합니다. 그룹별 하위 분배 함수 네 개와 `unreachable!` 분기를 지워 새 명령의 처리 누락을 컴파일러가 검출합니다. 응답과 오류 처리는 같습니다.
-- `libc` 0.2.192와 Rust 빌드 단계 이미지 다이제스트 갱신(#1090)을 함께 반영했습니다. 이번 배포는 `hololive-api`만 교체합니다.
-
-## r1.2.90 - 2026-12-20
-
-- `worker-profile-pair.py`의 `hololive-api templates check` 사전 검사 컨테이너에 비공개 쓰기 가능 `/tmp` tmpfs(`--tmpfs /tmp:rw,size=64m,mode=1777,noexec,nosuid,nodev`)를 연결해 실행 중인 `hololive-api`가 WAL 모드로 열어 둔 `templates.db`를 읽기 전용 마운트에서 검사할 때 `Read-only file system`으로 실패하던 문제를 고쳤습니다.
+- r1.2.91의 DB와 미디어 계약을 유지하고 알림 워커만 교체하는 운영 호환 패치입니다. YouTube 묶음 발송과 요청 오류 로그에 전달 행 ID와 방 식별자를 남깁니다. 요청을 고정한 뒤에는 요청 ID와 세대, 발송 시작을 확인한 뒤에는 별칭 행 ID도 기록합니다. [알림 워커 런북](docs/current/runbooks/alarm-worker.md#4-iris-admission-이후-handoff가-확인되지-않음)에 상태 전이 오류와 발송 결과를 대조하는 방법을 정리했습니다.
