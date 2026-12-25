@@ -58,6 +58,7 @@ crates/*/*
 !scripts/build/cross-toolchain.sh
 !scripts/build/runtime-root.sh
 !scripts/build/build-rust-artifact.sh
+!scripts/build/rust-artifacts.json
 !scripts/build/build-hololive-alarm-worker.sh
 
 **/testdata/

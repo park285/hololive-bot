@@ -9,11 +9,11 @@ GitHub Release 게시·본문 수정: `bash scripts/publish-release.sh <tag> <pr
 
 - `./scripts/ci/local-ci.sh`
 
-기본 게이트는 architecture gates, Rust 워크스페이스 게이트(`scripts/ci/rust-gate.sh`: `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey에 대한 `cargo test --workspace --locked`, 스크립트 시험 크레이트 제외), 스크립트 시험 크레이트의 fmt·clippy, collector·hololive-api·alarm-worker production 빌드와 산출물 검사, X Spaces helper 시험, PostgreSQL 용량 검사를 포함합니다. 스크립트 동작 시험은 `bash scripts/ci/run-script-tests.sh`로 제품 시험과 분리해 실행하며 시험 병렬도 4를 적용합니다. 비경쟁 전용 시험과 게시 전 범위 판정은 [CI 게이트](../docs/current/architecture/ci-gates.md)와 [게시 절차](../docs/current/architecture/self-hosted-ci.md#차단-게이트)를 따릅니다.
+기본 게이트는 아키텍처·PostgreSQL 용량 검사, Rust 작업공간의 fmt·Clippy와 일회용 PostgreSQL·Valkey 시험, 세 서비스의 운영 빌드·산출물 검사, X Spaces 시험을 포함합니다. 스크립트 동작 시험은 `cargo test --locked -p hololive-scripttest --tests -- --test-threads=4`로 제품 시험과 분리합니다. 비경쟁 전용 시험과 게시 전 범위 판정은 [CI 게이트](../docs/current/architecture/ci-gates.md)와 [게시 절차](../docs/current/architecture/self-hosted-ci.md#차단-게이트)를 따릅니다.
 
 `pre-push-gate.sh`는 변경 범위를 확인할 수 있으면 버전 파일이나 검사 스크립트가 바뀔 때 릴리스 버전을 검사합니다. 문서·버전만 바뀌면 Python 준비와 제품 검사를 생략합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 전체 Rust 검사와 배포 스크립트 검사, 로컬 CI, 의존성 감사를 실행합니다.
 
-토폴로지, PostgreSQL 용량, Rust 산출물 검사는 기존 `.sh` 명령으로 실행합니다. 각 명령은 저장소에 고정한 Python으로 같은 이름의 `.py` 파일을 실행합니다. `verify-epoch4-lineage.sh`가 임시 DB에서 사용하는 합성 마이그레이션과 초기화 SQL은 [testdata/epoch4](ci/testdata/epoch4)에 있습니다.
+SQL·토폴로지는 `scripts/architecture/ci-boundary-gate.sh`에서 고정 Python으로 검사합니다. PostgreSQL 용량과 Rust 산출물은 해당 `.sh` 명령으로 검사합니다. `verify-epoch4-lineage.sh`가 임시 DB에서 사용하는 합성 마이그레이션과 초기화 SQL은 [testdata/epoch4](ci/testdata/epoch4)에 있습니다.
 
 ## 2. architecture/
 PR/릴리스 전 제품 결함 게이트와 운영 검증 기록 렌더링 도구입니다. 공개 GitHub Release 본문은 [릴리즈 runbook](../docs/current/runbooks/release.md)의 GitHub 자동 생성 절차를 따릅니다. `render-release-notes.sh`는 별도 운영 기록용입니다.

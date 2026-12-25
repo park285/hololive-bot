@@ -22,10 +22,12 @@ use super::variant::{IndexFn, VariantPicker, random_index};
 
 pub(super) use card::{CardInput, card};
 use flight::Flights;
+#[cfg(test)]
+pub(super) use key::RENDER_REVISION;
 pub(super) use key::{ScheduleKey, highlight_key};
 
 pub const CACHE_LIMITS: (usize, usize) = (128, 64 << 20);
-pub const CACHE_TTL: Duration = Duration::from_hours(7 * 24);
+pub const CACHE_TTL: Duration = Duration::from_hours(3 * 24);
 pub(super) const DRAW_BUDGET: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Debug, thiserror::Error)]

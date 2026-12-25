@@ -163,7 +163,8 @@ async fn holodex_fixture() -> (Fixture, LeaseProof) {
     let fixture = Fixture::new().await;
     let proof = fixture
         .seed_lease(
-            (Provider::Holodex, ObservationKind::LiveSnapshot),
+            Provider::Holodex,
+            ObservationKind::LiveSnapshot,
             HOLODEX_LIVE,
             "holodex_live",
         )
@@ -202,7 +203,8 @@ async fn holodex_live_without_actual_start_stays_upcoming() {
     };
     let envelope = holodex_snapshot(
         &proof,
-        (HOLODEX_LIVE, Completeness::Complete),
+        HOLODEX_LIVE,
+        Completeness::Complete,
         vec![waiting_room],
     );
     let id = fixture.consume(&fixture.consumer(), &envelope).await;
@@ -231,7 +233,8 @@ async fn converge(holodex_first: bool) {
     let youtube = fixture
         .seed_additional_lease(
             &holodex,
-            (ObservationKind::LiveSnapshot, CHANNEL),
+            ObservationKind::LiveSnapshot,
+            CHANNEL,
             "youtubejs_channel_live",
         )
         .await;
@@ -256,7 +259,8 @@ fn provider_order(
 ) -> [Envelope; 2] {
     let from_holodex = holodex_snapshot(
         holodex,
-        (HOLODEX_LIVE, Completeness::Complete),
+        HOLODEX_LIVE,
+        Completeness::Complete,
         vec![session("LIVE")],
     );
     let from_youtube = snapshot(youtube, vec![session("LIVE")]);

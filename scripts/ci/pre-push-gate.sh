@@ -80,37 +80,10 @@ inputs_changed() {
 }
 
 run_script_checks() {
-  local -a tests=(
-    scripts/ci/check-recurring-security-scan-contract.sh
-    scripts/deploy/lib/worker-profile-pair_test.py
-    scripts/build/po-sandbox-manifest_test.py
-  )
-  local logs test index status
-  local -a pids=() failed=()
-  logs="$(mktemp -d)"
-  echo "[pre-push] running ${#tests[@]} script tests in parallel"
-  for test in "${tests[@]}"; do
-    case "${test}" in
-      *.py) "${CI_PYTHON_BIN}" "${test}" ;;
-      *) bash "${test}" ;;
-    esac >"${logs}/${#pids[@]}.log" 2>&1 &
-    pids+=("$!")
-  done
-  for index in "${!tests[@]}"; do
-    status=0
-    wait "${pids[index]}" || status=$?
-    echo "[pre-push] test: ${tests[index]}"
-    cat "${logs}/${index}.log"
-    if (( status != 0 )); then
-      echo "[pre-push] test failed (exit ${status}): ${tests[index]}" >&2
-      failed+=("${tests[index]}")
-    fi
-  done
-  rm -rf -- "${logs}"
-  if (( ${#failed[@]} )); then
-    printf '[pre-push] failed script tests: %s\n' "${failed[*]}" >&2
-    return 1
-  fi
+  local status=0
+  bash scripts/ci/check-recurring-security-scan-contract.sh || status=$?
+  "$CI_PYTHON_BIN" -m unittest scripts/deploy/lib/worker-profile-pair_test.py scripts/build/po-sandbox-manifest_test.py || status=$?
+  return "$status"
 }
 
 run_content_gates() {

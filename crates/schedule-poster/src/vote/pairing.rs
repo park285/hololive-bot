@@ -145,7 +145,7 @@ fn matching_runes(a: &[char], b: &[char]) -> usize {
         bhi: b.len(),
     }];
     while let Some(span) = queue.pop() {
-        let found = longest_match((a, b), &positions, span);
+        let found = longest_match(a, b, &positions, span);
         if found.size == 0 {
             continue;
         }
@@ -187,7 +187,8 @@ fn runs_at(at: &[usize], span: Span, lengths: &HashMap<usize, usize>) -> Vec<(us
 }
 
 fn longest_match(
-    (a, b): (&[char], &[char]),
+    a: &[char],
+    b: &[char],
     positions: &HashMap<char, Vec<usize>>,
     span: Span,
 ) -> Found {

@@ -273,7 +273,7 @@ impl<K: Kv + Hashes> Shared<K> {
         };
         let markers = self
             .dedup
-            .upcoming_markers(rooms, (scope, start), context.now)
+            .upcoming_markers(rooms, scope, start, context.now)
             .await;
         let minutes = context.policy.primary();
         let mut notifications = Vec::new();

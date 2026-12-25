@@ -14,7 +14,7 @@ use super::support::{
     unique_year,
 };
 use crate::render::calendar::{
-    Calendar, CalendarConfig, CalendarError, CalendarKey, CalendarMonth,
+    Calendar, CalendarConfig, CalendarError, CalendarKey, CalendarMonth, RENDER_REVISION,
 };
 use crate::render::draw::CalendarDraw;
 use crate::render::metrics::{CacheName, Lookup, Path, Tier};
@@ -398,13 +398,14 @@ async fn prewarm_confirms_shared_albums_without_loading_them_into_memory() {
 }
 
 #[tokio::test]
-async fn prewarm_redraws_a_mismatched_album_that_memory_does_not_hold() {
+async fn prewarm_overwrites_an_album_of_the_previous_render_revision() {
     let rig = Rig::shared(super::support::photos()).await;
     let fake = Arc::new(FakeCalendar::default());
     let month = month();
     let entries = birthday("테스트", String::new());
     let key = CalendarKey::new(month, PageKind::Birthday, THEME, &entries);
-    let stale = record::encode(&[7; 32], &super::support::png16()).expect("stale record");
+    let previous = record::content_hash(RENDER_REVISION - 1, &key.entries_hash);
+    let stale = record::encode(&previous, &super::support::png16()).expect("stale record");
     rig.store
         .as_ref()
         .expect("store")

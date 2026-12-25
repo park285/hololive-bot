@@ -129,7 +129,8 @@ impl Fixture {
     pub async fn publish(
         &self,
         kind: &str,
-        (started, observed): (OffsetDateTime, OffsetDateTime),
+        started: OffsetDateTime,
+        observed: OffsetDateTime,
         payload: &str,
     ) -> i64 {
         let lease = self.admin.acquire().await.expect("admin lease");
@@ -143,8 +144,7 @@ impl Fixture {
 
     pub async fn catalog(&self, observed: OffsetDateTime, body: &CatalogObservation) -> i64 {
         let payload = serde_json::to_string(body).expect("catalog json");
-        self.publish("catalog", (observed, observed), &payload)
-            .await
+        self.publish("catalog", observed, observed, &payload).await
     }
 
     pub async fn cutoff(&self, observed: OffsetDateTime, body: &CutoffObservation) -> i64 {
@@ -158,7 +158,7 @@ impl Fixture {
         body: &CutoffObservation,
     ) -> i64 {
         let payload = serde_json::to_string(body).expect("cutoff json");
-        self.publish("cutoff", (started, observed), &payload).await
+        self.publish("cutoff", started, observed, &payload).await
     }
 
     pub async fn applied(&self) -> i64 {

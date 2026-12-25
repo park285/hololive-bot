@@ -322,7 +322,7 @@ impl Shared {
                 remaining: CHANGE_BATCH,
                 complete: false,
             };
-            match Box::pin(self.detect_target(state, scope, (schedule, &mut budget))).await {
+            match Box::pin(self.detect_target(state, scope, schedule, &mut budget)).await {
                 Ok(true) => {
                     cycle.budgets.insert(key, budget);
                 }
@@ -372,8 +372,7 @@ impl Shared {
                 today,
                 weekly: Some(weekly),
             };
-            if let Err(stopped) =
-                Box::pin(self.detect_target(state, scope, (schedule, budget))).await
+            if let Err(stopped) = Box::pin(self.detect_target(state, scope, schedule, budget)).await
             {
                 cycle.stopped(target, stopped);
             }
@@ -428,7 +427,8 @@ impl Shared {
         &self,
         state: &mut ChangesLoop,
         scope: Scope<'_>,
-        (schedule, budget): (PublishedSchedule, &mut Budget),
+        schedule: PublishedSchedule,
+        budget: &mut Budget,
     ) -> Result<bool, Stopped> {
         let target = scope.target;
         if let Some(posts) = scope.weekly {
@@ -489,7 +489,7 @@ impl Shared {
         }) = batch.next_post(scope, self.now())
         {
             let outcome = self
-                .prepare_post(state, (target, &batch.schedule), &mut post)
+                .prepare_post(state, target, &batch.schedule, &mut post)
                 .await
                 .map_err(|e| Stopped::model(PAUSE_DECISION, e))?;
             match outcome {

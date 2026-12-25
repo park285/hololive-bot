@@ -42,7 +42,8 @@ async fn call(broker: &Broker, method: Method, path: &str, body: &str) -> (Statu
     call_with(
         broker,
         &Ctx::with_timeout(OPERATION_LIMIT),
-        (method, path),
+        method,
+        path,
         body,
     )
     .await
@@ -51,7 +52,8 @@ async fn call(broker: &Broker, method: Method, path: &str, body: &str) -> (Statu
 async fn call_with(
     broker: &Broker,
     ctx: &Ctx,
-    (method, path): (Method, &str),
+    method: Method,
+    path: &str,
     body: &str,
 ) -> (StatusCode, Value) {
     let mut request = Request::builder().method(method).uri(path);

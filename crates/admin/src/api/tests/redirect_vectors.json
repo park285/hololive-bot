@@ -221,17 +221,8 @@
   "location": "/internal/ready"
  },
  {
-  "method": "GET",
-  "path": "/api/holo/members/12/schedule-card-template/",
-  "prefix": "",
-  "status": 401,
-  "location": "",
-  "content_type": "application/json; charset=utf-8",
-  "body": "{\"error\":\"unauthorized\",\"message\":\"API key required\"}"
- },
- {
   "method": "PATCH",
-  "path": "/api/holo/members/12/schedule-card-template/",
+  "path": "/api/holo/members/12/unknown/",
   "prefix": "",
   "status": 401,
   "location": "",
@@ -352,7 +343,7 @@
  },
  {
   "method": "GET",
-  "path": "/api/holo/members/ab%20c/schedule-card-template/",
+  "path": "/api/holo/members/ab%20c/unknown/",
   "prefix": "",
   "status": 401,
   "location": "",

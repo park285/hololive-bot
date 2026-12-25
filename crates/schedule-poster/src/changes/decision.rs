@@ -58,7 +58,8 @@ impl Shared {
     pub(super) async fn prepare_post(
         &self,
         state: &mut ChangesLoop,
-        (target, schedule): (&Target, &PublishedSchedule),
+        target: &Target,
+        schedule: &PublishedSchedule,
         post: &mut Post,
     ) -> Result<PostOutcome, ChangeError> {
         match post.status {
@@ -73,7 +74,7 @@ impl Shared {
                         },
                     )
                     .await?;
-                Ok(self.settle_decision(state, (target, schedule.poster_id), (post, decision)))
+                Ok(self.settle_decision(state, target, schedule.poster_id, post, decision))
             }
             PostStatus::Relevant | PostStatus::Matched | PostStatus::MatchFailed => {
                 state.promote_mentions(&target.channel_id, post.id);
@@ -136,8 +137,10 @@ impl Shared {
     fn settle_decision(
         &self,
         state: &mut ChangesLoop,
-        (target, poster_id): (&Target, i64),
-        (post, decision): (&mut Post, Option<PostDecision>),
+        target: &Target,
+        poster_id: i64,
+        post: &mut Post,
+        decision: Option<PostDecision>,
     ) -> PostOutcome {
         let Some(decision) = decision else {
             return PostOutcome::Stop;

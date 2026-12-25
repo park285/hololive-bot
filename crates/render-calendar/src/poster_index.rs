@@ -167,13 +167,12 @@ pub fn draw_colophon(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, col: &Colophon<'_>)
             c.text_mid(left(txt(12.5, Face::Bold), &more, ix + 11.0, iy), p.sub_ink);
             continue;
         }
-        colophon_row(c, sh, &g.shown[i], (ix, iy, &g));
+        colophon_row(c, sh, &g.shown[i], ix, iy, &g);
     }
 }
 
-fn colophon_row(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, ln: &Line, at: (f64, f64, &Grid<'_>)) {
+fn colophon_row(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, ln: &Line, ix: f64, iy: f64, g: &Grid<'_>) {
     let (p, spec) = (sh.p, sh.spec);
-    let (ix, iy, g) = at;
     let spot = spot_color(ln.hue, ln.chromatic, p.obi_primary, p.board_spot);
     c.fill(&rect(ix, iy - 4.5, 5.0, 9.0), spot);
     let (date, nx) = if g.compact_date {
@@ -220,7 +219,7 @@ pub fn roster_rows(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, start_y: f64) {
     let mut ry = start_y;
     for d in &lay.multi_days {
         if let Some(list) = sh.by_day.get(d) {
-            roster_row(c, sh, (*d, list), (ry, lay.roster_row_h));
+            roster_row(c, sh, *d, list, ry, lay.roster_row_h);
         }
         ry += lay.roster_row_h;
     }
@@ -246,9 +245,14 @@ fn roster_badge(sh: &Sheet<'_, '_>, n: usize, ord: i32) -> String {
     }
 }
 
-fn roster_head(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, hb: Rect, at: (i32, &[&Celebrant<'_>])) {
+fn roster_head(
+    c: &mut Canvas<'_>,
+    sh: &Sheet<'_, '_>,
+    hb: Rect,
+    day: i32,
+    list: &[&Celebrant<'_>],
+) {
     let (p, spec) = (sh.p, sh.spec);
-    let (day, list) = at;
     c.fill(&hb.shape(), p.roster_head_bg);
     c.fill(&rect(hb.x, hb.y, 6.0, hb.h), p.roster_bar);
     let (mut unit, ord) = shared_group_info(list);
@@ -274,12 +278,13 @@ fn roster_head(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, hb: Rect, at: (i32, &[&Ce
 fn roster_row(
     c: &mut Canvas<'_>,
     sh: &Sheet<'_, '_>,
-    at: (i32, &[&Celebrant<'_>]),
-    span: (f64, f64),
+    day: i32,
+    list: &[&Celebrant<'_>],
+    ry: f64,
+    rh: f64,
 ) {
     let p = sh.p;
-    let (ry, rh) = span;
-    let n = at.1.len().min(6);
+    let n = list.len().min(6);
     if n == 0 {
         return;
     }
@@ -291,9 +296,15 @@ fn roster_row(
     );
     let (body_y, body_h) = (ry + 2.0, rh - 2.0);
     let head_w = f64::from(head_cols) * POSTER_COL_W;
-    roster_head(c, sh, Rect::new(POSTER_GRID_X, body_y, head_w, body_h), at);
+    roster_head(
+        c,
+        sh,
+        Rect::new(POSTER_GRID_X, body_y, head_w, body_h),
+        day,
+        list,
+    );
     let slot_w = f64::from(mem_span) * POSTER_COL_W;
-    for (i, e) in at.1.iter().take(n).enumerate() {
+    for (i, e) in list.iter().take(n).enumerate() {
         let sx = POSTER_GRID_X + head_w + float(i) * slot_w;
         member_slot(c, p, Rect::new(sx, body_y, slot_w, body_h), e);
     }
@@ -334,23 +345,23 @@ fn member_slot(c: &mut Canvas<'_>, p: &Palette, raw: Rect, e: &Celebrant<'_>) {
     };
     if let Some(inner) = inner {
         c.fill(&zone.shape(), p.photo_mat);
-        portrait(c, inner, e, (spot, -0.07));
+        portrait(c, inner, e, spot, -0.07);
         stroke_inset_rect(c, inner, 1.0, p.photo_inner_line);
     } else {
-        portrait(c, zone, e, (spot, -0.07));
+        portrait(c, zone, e, spot, -0.07);
     }
     let cap = Rect::new(sb.x, sb.y + photo_h, sb.w, sb.h - photo_h);
-    member_caption(c, p, (raw, cap), (e, spot));
+    member_caption(c, p, raw, cap, e, spot);
 }
 
 fn member_caption(
     c: &mut Canvas<'_>,
     p: &Palette,
-    boxes: (Rect, Rect),
-    at: (&Celebrant<'_>, Rgba),
+    raw: Rect,
+    cap: Rect,
+    e: &Celebrant<'_>,
+    spot: Rgba,
 ) {
-    let (raw, cap) = boxes;
-    let (e, spot) = at;
     c.fill(&cap.shape(), p.active_cap_bg);
     c.fill(&rect(cap.x, cap.y, cap.w, 1.0), p.photo_inner_line);
     let spot_x = if p.flush_roster { cap.x + 1.0 } else { cap.x };

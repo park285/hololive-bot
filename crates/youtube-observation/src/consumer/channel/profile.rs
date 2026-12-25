@@ -204,12 +204,15 @@ async fn persist_conflicts(
     decision: &Decision,
 ) -> Result<(), Error> {
     for item in &decision.conflicts {
-        let field = (
+        conflict(
+            querier,
+            observation,
+            "youtube_channel_profile",
             item.field.label(),
             item.existing_value_sha256.as_str(),
             item.attempted_value_sha256.as_str(),
-        );
-        conflict(querier, observation, "youtube_channel_profile", field).await?;
+        )
+        .await?;
     }
     Ok(())
 }

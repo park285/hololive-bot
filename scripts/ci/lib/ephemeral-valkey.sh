@@ -7,13 +7,6 @@ DEFAULT_VALKEY_TEST_IMAGE="docker.io/valkey/valkey:9.2.2-alpine3.25@sha256:ae04a
 VALKEY_TEST_CONTAINER=""
 VALKEY_TEST_TLS_DIR=""
 VALKEY_TEST_USER="hololive-rusttest"
-VALKEY_CONNECTION_COMMANDS="auth hello ping select role client|setinfo client|tracking"
-VALKEY_SHARED_KEYS="coord:member-cache:* ratelimit:sliding:* holodex:api:* live_streams* upcoming_streams_* channel_schedule_* hololive_channel_list youtube:delivery:*"
-VALKEY_API_KEYS="${VALKEY_SHARED_KEYS} api:holo:* bot:*"
-VALKEY_WORKER_KEYS="${VALKEY_SHARED_KEYS} alarm:* notified:*"
-VALKEY_API_COMMANDS="del eval evalsha expire get incr lpush ping publish set subscribe zadd zcard zcount zrange zrangebyscore zremrangebyscore"
-VALKEY_WORKER_COMMANDS="brpop del eval evalsha exists expire get hgetall hmget hset incr lpush ping publish sadd scan set smembers srem subscribe zadd zcard zrange zremrangebyscore"
-VALKEY_NOTIFY_CHANNEL="coord:member-cache:v2:epoch-notify"
 
 cleanup_ephemeral_valkey() {
   if [[ -n "${VALKEY_TEST_CONTAINER}" ]]; then
@@ -29,18 +22,6 @@ cleanup_ephemeral_valkey() {
   unset HOLOLIVE_TEST_VALKEY_API_PASSWORD HOLOLIVE_TEST_VALKEY_WORKER_PASSWORD
 }
 
-ephemeral_valkey_service_user() {
-  local -n acl="$1"
-  local name="$2" password="$3" commands="$4" keys="$5" item
-  local -a items
-  acl+=(--user "${name}" on ">${password}" resetkeys resetchannels)
-  read -r -a items <<<"${keys}"
-  for item in "${items[@]}"; do acl+=("~${item}"); done
-  acl+=("&${VALKEY_NOTIFY_CHANNEL}" -@all)
-  read -r -a items <<<"${VALKEY_CONNECTION_COMMANDS} ${commands}"
-  for item in "${items[@]}"; do acl+=("+${item}"); done
-}
-
 valkey_ready() {
   podman exec "$1" valkey-cli --tls --cacert /tls/ca.pem -h localhost -p 6380 \
     --user "${VALKEY_TEST_USER}" --pass "$2" --no-auth-warning ping 2>/dev/null | grep -x PONG >/dev/null
@@ -53,19 +34,33 @@ start_ephemeral_valkey() {
 
   validate_ephemeral_service valkey "$container_prefix" "$ready_timeout"
 
-  local password api_password worker_password
+  local password
   password="$(ephemeral_password valkey)"
-  api_password="$(ephemeral_password valkey)"
-  worker_password="$(ephemeral_password valkey)"
-  local -a service_users=()
-  ephemeral_valkey_service_user service_users hololive-api "${api_password}" "${VALKEY_API_COMMANDS}" "${VALKEY_API_KEYS}"
-  ephemeral_valkey_service_user service_users hololive-worker "${worker_password}" "${VALKEY_WORKER_COMMANDS}" "${VALKEY_WORKER_KEYS}"
+  local -A service_credentials=()
+  local -A test_commands=([+llen]=1 [+pttl]=1 [+ttl]=1)
+  local -a service_users=() rules
+  local name rule
+  while read -r -a rules; do
+    name="${rules[0]}"
+    if [[ "$name" != hololive-api && "$name" != hololive-worker ]] || [[ -v service_credentials[$name] ]]; then
+      echo "unexpected or duplicate Valkey service ACL: $name" >&2
+      return 1
+    fi
+    service_credentials[$name]="$(ephemeral_password valkey)"
+    service_users+=(--user "$name" on ">${service_credentials[$name]}" resetkeys resetchannels "${rules[@]:1}")
+    for rule in "${rules[@]:1}"; do
+      if [[ "$rule" == +* ]]; then test_commands["$rule"]=1; fi
+    done
+  done < "${BASH_SOURCE[0]%/*}/hololive-services.acl"
+  for name in hololive-api hololive-worker; do
+    if [[ ! -v service_credentials[$name] ]]; then
+      echo "missing Valkey service ACL: $name" >&2
+      return 1
+    fi
+  done
 
   VALKEY_TEST_TLS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${container_prefix}-tls.XXXXXX")"
   issue_ephemeral_tls "${VALKEY_TEST_TLS_DIR}" valkey
-
-  local -a valkey_test_commands
-  read -r -a valkey_test_commands <<<"${VALKEY_CONNECTION_COMMANDS} ${VALKEY_API_COMMANDS} ${VALKEY_WORKER_COMMANDS} llen pttl ttl"
 
   VALKEY_TEST_CONTAINER="${container_prefix}-$$-${RANDOM}"
   echo "[rust] starting ephemeral valkey image=${image} container=${VALKEY_TEST_CONTAINER}"
@@ -85,7 +80,7 @@ start_ephemeral_valkey() {
     --tls-cert-file /tls/server.pem --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.pem \
     --save "" --appendonly no \
     --user default off \
-    --user "${VALKEY_TEST_USER}" on ">${password}" '~*' '-@all' "${valkey_test_commands[@]/#/+}" \
+    --user "${VALKEY_TEST_USER}" on ">${password}" '~*' '-@all' "${!test_commands[@]}" \
     "${service_users[@]}" >/dev/null
 
   local port
@@ -96,7 +91,7 @@ start_ephemeral_valkey() {
   export HOLOLIVE_TEST_VALKEY_CA="${VALKEY_TEST_TLS_DIR}/ca.pem"
   export HOLOLIVE_TEST_VALKEY_USER="${VALKEY_TEST_USER}"
   export HOLOLIVE_TEST_VALKEY_PASSWORD="${password}"
-  export HOLOLIVE_TEST_VALKEY_API_PASSWORD="${api_password}"
-  export HOLOLIVE_TEST_VALKEY_WORKER_PASSWORD="${worker_password}"
+  export HOLOLIVE_TEST_VALKEY_API_PASSWORD="${service_credentials[hololive-api]}"
+  export HOLOLIVE_TEST_VALKEY_WORKER_PASSWORD="${service_credentials[hololive-worker]}"
   echo "[rust] valkey ready on localhost:${port} (TLS)"
 }

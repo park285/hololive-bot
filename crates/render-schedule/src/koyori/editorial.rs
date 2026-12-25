@@ -5,8 +5,9 @@ use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, Fonts, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, OffInks, SlotPalette, TagMode, TimeMode, arch_shape, benzene_ring, draw_off_inline,
-    draw_photo_clipped, draw_time_mark, draw_title_block, empty_dash, fit_name, necktie_charm,
+    HASHTAG, OffInks, SlotPalette, TagMode, TimeColumn, TimeMode, arch_shape, benzene_ring,
+    draw_off_inline, draw_photo_clipped, draw_time_mark, draw_title_block, empty_dash, fit_name,
+    necktie_charm,
 };
 use crate::layout::{
     Attempt, RowStyle, SOFT_MIN, SlotBox, TimeKind, compact_scale, day_limits, fit_scale,
@@ -116,7 +117,8 @@ fn header(c: &mut Canvas<'_>, v: &View<'_>) {
         c,
         v.photo,
         &inner,
-        (Rect::new(66.0, 64.0, 186.0, 206.0), hex(0xF8D7E4)),
+        Rect::new(66.0, 64.0, 186.0, 206.0),
+        hex(0xF8D7E4),
     );
     c.stroke(&inner, 1.4, rgba(0xE03A76, 0.52));
     necktie_charm(c, pose(242.0, 254.0, 0.92, deg(-14.0)), ROSE, WHITE);
@@ -163,14 +165,13 @@ fn slot_cap_w(f: &Fonts<'_>, s: &crate::prepare::Slot, k: f64, base_w: f64) -> f
     }
 }
 
-fn build_right(f: &Fonts<'_>, days: &[Day], area: Rect, mode: (f64, bool)) -> Attempt<Vec<Cell>> {
-    let (k, tight) = mode;
+fn build_right(f: &Fonts<'_>, days: &[Day], area: Rect, k: f64, tight: bool) -> Attempt<Vec<Cell>> {
     let inner_w = area.right() - 4.0 - 206.0;
     let base_w = 72.0 * k;
     let mut cells = Vec::with_capacity(days.len());
     let (mut total, mut lines, mut ok) = (0.0, 0usize, true);
     for d in days {
-        let (cell, n, cell_ok) = measure_right_day(f, d, (inner_w, base_w), (k, tight));
+        let (cell, n, cell_ok) = measure_right_day(f, d, inner_w, base_w, k, tight);
         total += cell.h;
         lines += n;
         ok = ok && cell_ok;
@@ -186,10 +187,11 @@ fn build_right(f: &Fonts<'_>, days: &[Day], area: Rect, mode: (f64, bool)) -> At
 fn measure_right_day(
     f: &Fonts<'_>,
     d: &Day,
-    widths: (f64, f64),
-    mode: (f64, bool),
+    inner_w: f64,
+    base_w: f64,
+    k: f64,
+    tight: bool,
 ) -> (Cell, usize, bool) {
-    let ((inner_w, base_w), (k, tight)) = (widths, mode);
     let (row_slots, mut content) = ROW.slots_and_base_height(d, k);
     let mut slots = Vec::with_capacity(row_slots.len());
     let mut cap_w = Vec::with_capacity(row_slots.len());
@@ -226,7 +228,7 @@ fn measure_right_day(
 }
 
 fn fit_right_rows(f: &Fonts<'_>, days: &[Day], area: Rect) -> (Vec<Cell>, f64) {
-    let (mut cells, k) = fit_scale(|k, tight| build_right(f, days, area, (k, tight)));
+    let (mut cells, k) = fit_scale(|k, tight| build_right(f, days, area, k, tight));
     let total: f64 = cells.iter().map(|c| c.h).sum();
     let extra = (area.h - total).max(0.0) / float(cells.len());
     for cell in &mut cells {
@@ -311,8 +313,11 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (f64, f64), k: f64) {
     draw_off_inline(
         c,
         &d.slots[0],
-        (pt(234.0, cy), (xr - 340.0).max(160.0)),
-        (ROW.main.scaled(k), ROW.sub.scaled(k), off_inks),
+        pt(234.0, cy),
+        (xr - 340.0).max(160.0),
+        ROW.main.scaled(k),
+        ROW.sub.scaled(k),
+        off_inks,
     );
     c.text_mid(
         right(tracked(14.0, Face::XBold, 2.0), "OFF DAY", xr, cy),
@@ -332,7 +337,14 @@ fn draw_right_slots(c: &mut Canvas<'_>, cell: &Cell, at: (f64, f64), k: f64) {
         let cw = cell.cap_w[j];
         draw_title_block(c, &sb.tb, pt(206.0, cy - sb.tb.height() / 2.0), &pal);
         if cw > 0.0 {
-            draw_time_mark(c, &sb.s, (xr - cw, cy, cw, true), (&pal, &ROW, k));
+            draw_time_mark(
+                c,
+                &sb.s,
+                TimeColumn::Right(pt(xr - cw, cy), cw),
+                &pal,
+                &ROW,
+                k,
+            );
         }
         sy += sb.h + ROW.slot_gap * k;
     }

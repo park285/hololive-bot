@@ -29,10 +29,15 @@ git -C "$root" ls-files -z --cached --others --exclude-standard |
 future="$work/future/hololive/hololive-api/scripts/migrations"
 target="${EPOCH4_LINEAGE_TARGET_DIR:-$root/target/epoch4-lineage}"
 build_future() {
-  local bin=$1
+  local bin=$1 executable
   shift
-  (cd "$work/future" && CARGO_TARGET_DIR="$target" cargo build --locked --quiet -p hololive-api --bin db-migrate "$@")
-  cp -- "$target/debug/db-migrate" "$work/$bin"
+  executable=$(
+    cd "$work/future" &&
+      CARGO_TARGET_DIR="$target" cargo build --locked --quiet --profile dev -p hololive-api --bin db-migrate "$@" \
+        --message-format=json-render-diagnostics |
+        jq -ner '[inputs | select(.reason == "compiler-artifact" and .target.kind == ["bin"] and .target.name == "db-migrate") | .executable // empty] | select(length == 1) | .[]'
+  )
+  cp -- "$executable" "$work/$bin"
 }
 baseline=001_schema_epoch4_baseline.sql
 find "$future" "$future/contracts" -maxdepth 1 -name '*.sql' ! -name "$baseline" -delete

@@ -14,7 +14,7 @@ use super::super::config::Target;
 use super::super::dates::{add_days, jst_clock, jst_midnight};
 use super::super::service::Shared;
 use super::super::text::rune_count;
-use super::collect::{Collected, MAX_AUTHOR_NAME_RUNES, clean_post_text};
+use super::collect::{Collected, clean_post_text, display_name, one_line};
 use super::{ChangeError, ChangesLoop, ENTRY_HEAD, JudgeKey};
 
 const MAX_POST_VIDEOS: usize = 3;
@@ -43,13 +43,6 @@ pub(super) fn linked_videos(texts: &[&str]) -> Vec<String> {
         }
     }
     ids
-}
-
-pub(super) fn one_line(text: &str, limit: usize) -> String {
-    clean_post_text(text, limit)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 pub(super) struct StreamCast<'a> {
@@ -122,7 +115,7 @@ impl<'a> StreamCast<'a> {
                 continue;
             }
             let shown = self.names.get(name.as_str()).copied().unwrap_or(name);
-            let shown = one_line(shown, MAX_AUTHOR_NAME_RUNES);
+            let shown = display_name(shown);
             if !shown.is_empty() {
                 with.push(shown);
             }
@@ -169,9 +162,11 @@ impl Shared {
 
     fn stream_entries(
         &self,
-        (post, videos): (&Post, &[String]),
+        post: &Post,
+        videos: &[String],
         streams: &HashMap<String, OfficialStream>,
-        (target, cast): (&Target, &StreamCast<'_>),
+        target: &Target,
+        cast: &StreamCast<'_>,
     ) -> Vec<(String, String)> {
         let mut entries: Vec<(String, String)> = Vec::new();
         for stream in videos.iter().filter_map(|id| streams.get(id)) {
@@ -265,8 +260,8 @@ impl Shared {
                 .videos
                 .get(&post.id)
                 .map_or(&[][..], Vec::as_slice);
-            for entry in self.stream_entries((post, videos), &streams, (target, &cast)) {
-                route_entry(&mut mentions, post, entry, (target, author));
+            for (channel_id, text) in self.stream_entries(post, videos, &streams, target, &cast) {
+                route_entry(&mut mentions, post, channel_id, &text, target, author);
             }
         }
         Ok(mentions)
@@ -309,8 +304,10 @@ fn add_entry(entries: &mut Vec<(String, String)>, channel_id: String, text: Stri
 fn route_entry(
     mentions: &mut HashMap<i64, Vec<GuestMention>>,
     post: &mut Post,
-    (channel_id, text): (String, String),
-    (target, author): (&Target, &str),
+    channel_id: String,
+    text: &str,
+    target: &Target,
+    author: &str,
 ) {
     if channel_id != target.channel_id {
         let body = format!("Post by {author} about a stream this streamer joins.\n\n{text}");
@@ -320,9 +317,9 @@ fn route_entry(
             channel_id,
             post: mention,
         });
-    } else if rune_count(&post.body) + 2 + rune_count(&text) <= MAX_POST_CHARS {
+    } else if rune_count(&post.body) + 2 + rune_count(text) <= MAX_POST_CHARS {
         post.body.push_str("\n\n");
-        post.body.push_str(&text);
+        post.body.push_str(text);
     }
 }
 

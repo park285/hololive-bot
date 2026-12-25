@@ -13,7 +13,8 @@ use super::support::{
 };
 use crate::render::ScheduleRequest;
 use crate::render::metrics::{CacheName, Eviction, Lookup, Path, Tier};
-use crate::render::schedule::ScheduleKey;
+use crate::render::record;
+use crate::render::schedule::{RENDER_REVISION, ScheduleKey};
 
 pub(super) async fn stored(
     rig: &Rig,
@@ -228,6 +229,27 @@ async fn prewarm_restores_a_shared_card_that_memory_still_holds() {
         .expect("lose shared card");
     assert_eq!(renderer.prewarm(&member, &schedule).await.expect("warm"), 0);
     assert!(stored(&rig, &member, &schedule).await.is_some());
+    assert_eq!(fake.calls(), 1);
+}
+
+#[tokio::test]
+async fn prewarm_overwrites_a_card_of_the_previous_render_revision() {
+    let rig = Rig::shared(photos()).await;
+    let fake = FakeSchedule::new(|_, _| Ok(png_page("M")));
+    let member = schedule_member();
+    let schedule = card_schedule(unique_poster());
+    let key = ScheduleKey::new(&member, &schedule, "");
+    let previous = record::content_hash(RENDER_REVISION - 1, &key.text());
+    let stale = record::encode(&previous, &png_page("old")).expect("stale record");
+    rig.store
+        .as_ref()
+        .expect("store")
+        .set_bytes(&key.shared().0, &stale, Duration::from_secs(600))
+        .await
+        .expect("plant a stale card");
+    let renderer = rig.schedule(fake.clone(), 16);
+    assert_eq!(renderer.prewarm(&member, &schedule).await.expect("cold"), 1);
+    assert_holds(&rig, &member, &schedule).await;
     assert_eq!(fake.calls(), 1);
 }
 

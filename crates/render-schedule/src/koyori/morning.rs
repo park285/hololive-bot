@@ -157,7 +157,8 @@ fn anchor_portrait(c: &mut Canvas<'_>, v: &View<'_>) {
         c,
         v.photo,
         &av,
-        (Rect::new(834.0, 86.0, 164.0, 164.0), hex(0xFFE0EC)),
+        Rect::new(834.0, 86.0, 164.0, 164.0),
+        hex(0xFFE0EC),
     );
 }
 
@@ -216,31 +217,28 @@ fn rows(c: &mut Canvas<'_>, board: Rect, v: &View<'_>) {
                 hex(0xF0DFCE),
             );
         }
-        day_row(c, (board.x, stub_w, &pal), cell, (ctx, ry));
+        day_row(c, board.x, stub_w, &pal, cell, ctx, ry);
         ry += cell.h;
     }
 }
 
 fn day_row(
     c: &mut Canvas<'_>,
-    stub: (f64, f64, &SlotPalette),
+    bx: f64,
+    stub_w: f64,
+    pal: &SlotPalette,
     cell: &crate::smartrows::Cell,
-    at: (RowCtx, f64),
+    ctx: RowCtx,
+    ry: f64,
 ) {
-    let ((bx, stub_w, pal), (ctx, ry)) = (stub, at);
     let cy = ry + cell.h / 2.0;
     day_stub(c, Rect::new(bx, ry, stub_w, cell.h), &cell.d);
     if cell.d.slots.is_empty() {
         empty_dash(c, ctx.time_x, cy, hex(0xE8C9B5));
     } else if cell.d.off() {
-        off_row(c, &cell.d, (ctx, cy), pal.mark);
+        off_row(c, &cell.d, ctx, cy, pal.mark);
     } else {
-        draw_slot_list(
-            c,
-            cell,
-            ctx,
-            (pal, &ROW, ry + (cell.h - cell.content) / 2.0),
-        );
+        draw_slot_list(c, cell, ctx, pal, &ROW, ry + (cell.h - cell.content) / 2.0);
     }
 }
 
@@ -278,8 +276,7 @@ fn day_stub(c: &mut Canvas<'_>, b: Rect, d: &Day) {
     );
 }
 
-fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
-    let (ctx, cy) = at;
+fn off_row(c: &mut Canvas<'_>, d: &Day, ctx: RowCtx, cy: f64, mark: Rgba) {
     let sx = ctx.time_x + 11.0;
     for k in 0..8u8 {
         let a = deg(f64::from(k) * 45.0);
@@ -305,8 +302,11 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
     draw_off_inline(
         c,
         &d.slots[0],
-        (pt(ctx.time_x + 34.0, cy), max_w),
-        (ROW.main.scaled(ctx.k), ROW.sub.scaled(ctx.k), off_inks),
+        pt(ctx.time_x + 34.0, cy),
+        max_w,
+        ROW.main.scaled(ctx.k),
+        ROW.sub.scaled(ctx.k),
+        off_inks,
     );
 }
 

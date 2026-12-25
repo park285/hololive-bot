@@ -147,8 +147,7 @@ fn matoi(c: &mut Canvas<'_>, cx: f64, top_y: f64, col: Rgba) {
 
 const DAY_GAP: f64 = 11.0;
 
-fn table(c: &mut Canvas<'_>, t: Rect, v: (&[Day], &str, f64), st: &Style) {
-    let (all, updated, h) = v;
+fn table(c: &mut Canvas<'_>, t: Rect, all: &[Day], updated: &str, h: f64, st: &Style) {
     let usable = Rect::new(t.x, t.y, t.w, t.h - DAY_GAP * gaps(all.len()));
     let rows = lines(c.f, all, usable);
     let days = all;
@@ -263,7 +262,7 @@ fn day_body(c: &mut Canvas<'_>, st: &Style, lane: Lane, day: DayRow<'_>) {
             x1 - x0,
             sh,
         );
-        slot(c, st, (s, j == 0), (b, cap_h));
+        slot(c, st, s, j == 0, b, cap_h);
         before += u;
     }
 }
@@ -279,7 +278,9 @@ fn day_plate(c: &mut Canvas<'_>, st: &Style, d: &Day, at: (Pt, f64, f64)) {
         diamond_date(
             c,
             p,
-            (d, (cap_h * 0.52).min(46.0), ((step - 7.0) / 2.0).max(16.0)),
+            d,
+            (cap_h * 0.52).min(46.0),
+            ((step - 7.0) / 2.0).max(16.0),
             [st.diamond_a, st.diamond_b, st.diamond_out],
         );
     }
@@ -376,8 +377,7 @@ fn off_label(c: &mut Canvas<'_>, st: &Style, d: &Day, b: Rect) {
     );
 }
 
-fn slot(c: &mut Canvas<'_>, st: &Style, sf: (&Slot, bool), bc: (Rect, f64)) {
-    let ((s, first), (b, cap_h)) = (sf, bc);
+fn slot(c: &mut Canvas<'_>, st: &Style, s: &Slot, first: bool, b: Rect, cap_h: f64) {
     let r = (b.h / 2.0).min(cap_h / 2.0);
     c.fill(
         &Rect::new(b.x + 5.0, b.y + 6.0, b.w, b.h).rrect(r),
@@ -399,12 +399,12 @@ fn slot(c: &mut Canvas<'_>, st: &Style, sf: (&Slot, bool), bc: (Rect, f64)) {
         1.8,
         st.cap_inset,
     );
-    slot_badge(c, st, (b, cap_h), first);
+    slot_badge(c, st, b, cap_h, first);
     let (label, kind) = time_label(s);
     let reserve = if kind == TimeKind::None {
         40.0
     } else {
-        tag(c, st, (kind, &label), (b, cap_h))
+        tag(c, st, kind, &label, b, cap_h)
     };
     let tx = b.x + 34.0;
     let vpad = (b.h * 0.24).clamp(6.0, 18.0);
@@ -418,8 +418,7 @@ fn slot(c: &mut Canvas<'_>, st: &Style, sf: (&Slot, bool), bc: (Rect, f64)) {
     tb.draw(c, pt(tx, b.cy() - tb.height() / 2.0 - 1.0), (ink, st.sub));
 }
 
-fn slot_badge(c: &mut Canvas<'_>, st: &Style, bc: (Rect, f64), first: bool) {
-    let (b, cap_h) = bc;
+fn slot_badge(c: &mut Canvas<'_>, st: &Style, b: Rect, cap_h: f64, first: bool) {
     if first {
         c.fill(
             &puffy_star(pt(b.x + 20.0, b.y + 4.0), (9.5, 4.8), deg(-12.0)),
@@ -447,8 +446,7 @@ fn slot_badge(c: &mut Canvas<'_>, st: &Style, bc: (Rect, f64), first: bool) {
     }
 }
 
-fn tag(c: &mut Canvas<'_>, st: &Style, what: (TimeKind, &str), bc: (Rect, f64)) -> f64 {
-    let ((kind, label), (b, cap_h)) = (what, bc);
+fn tag(c: &mut Canvas<'_>, st: &Style, kind: TimeKind, label: &str, b: Rect, cap_h: f64) -> f64 {
     let (tag_t, tag_w) = tag_size(c.f, cap_h, label);
     let th = tag_t.size * 1.54;
     let tm = place(
@@ -521,8 +519,8 @@ fn closest_step(cys: &[f64], mut limit: f64) -> f64 {
     limit
 }
 
-fn diamond_date(c: &mut Canvas<'_>, at: Pt, dr: (&Day, f64, f64), cols: [Rgba; 3]) {
-    let ((d, r, max_r), [col_a, col_b, out]) = (dr, cols);
+fn diamond_date(c: &mut Canvas<'_>, at: Pt, d: &Day, r: f64, max_r: f64, cols: [Rgba; 3]) {
+    let [col_a, col_b, out] = cols;
     let (cx, cy) = (at.x, at.y);
     let r = (r + 2.0).clamp(41.0, 48.0).min(max_r);
     c.fill(
@@ -658,9 +656,8 @@ fn dark_title(c: &mut Canvas<'_>, v: &View<'_>, at: (Pt, f64, f64), k: DarkInks)
     c.fill(&xf(&c.text_mid_shape(per_t, &v.period), tm), k.pill_fg);
 }
 
-fn top_band(c: &mut Canvas<'_>, h: f64, cols: (Rgba, Rgba, f64), rule: Rgba) {
+fn top_band(c: &mut Canvas<'_>, h: f64, base: Rgba, check: Rgba, opacity: f64, rule: Rgba) {
     let w = c.w;
-    let (base, check, opacity) = cols;
     c.clip(&rect(0.0, 0.0, w, h), opacity, |l| {
         l.fill(&rect(0.0, 0.0, w, h), base);
         checker(l, Rect::new(0.0, 0.0, w, h), h / 2.0, check);

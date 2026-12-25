@@ -63,7 +63,8 @@ async fn canceled_challenge_before_dispatch_preserves_prepared_worker() {
     let (status, _) = call_with(
         &broker,
         &ctx,
-        (Method::POST, "/v1/challenge"),
+        Method::POST,
+        "/v1/challenge",
         &challenge(&broker),
     )
     .await;

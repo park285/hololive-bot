@@ -350,7 +350,9 @@ async fn race_live_insert(
     let release = commit_when_waited_on(fixture, live_tx, live_pid);
     let result = Box::pin(persist_racing(
         schedule_tx,
-        (&observation, &stored, &decision),
+        &observation,
+        &stored,
+        &decision,
         release,
     ))
     .await;
@@ -359,7 +361,9 @@ async fn race_live_insert(
 
 async fn persist_racing(
     tx: &Tx<'_>,
-    (observation, stored, decision): (&Observation, &Stored, &Decision),
+    observation: &Observation,
+    stored: &Stored,
+    decision: &Decision,
     release: impl Future<Output = ()>,
 ) -> Result<(), Error> {
     let (result, ()) = tokio::join!(persist(tx, observation, stored, decision), release);

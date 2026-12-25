@@ -87,8 +87,12 @@ else
 fi
 artifact hololive-api hololive-api api
 sha256sum "$fixture/api" >"$evidence/api.sha256"
-cargo build --locked --quiet -p hololive-api --example verify_client
-cp -- target/debug/examples/verify_client "$fixture/client"
+client=$(
+    cargo build --locked --quiet --profile dev -p hololive-api --example verify_client \
+        --message-format=json-render-diagnostics |
+        jq -ner '[inputs | select(.reason == "compiler-artifact" and .target.kind == ["example"] and .target.name == "verify_client") | .executable // empty] | select(length == 1) | .[]'
+)
+cp -- "$client" "$fixture/client"
 sha256sum "$fixture/worker" >"$evidence/worker.sha256"
 cp -R hololive/hololive-api/scripts/migrations "$fixture/migrations"
 cp crates/alarm-core/src/config/testdata/stack-worker-profile-alarm-worker.json "$fixture/profile.json"

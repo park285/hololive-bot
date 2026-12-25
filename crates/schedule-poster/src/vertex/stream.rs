@@ -293,7 +293,7 @@ fn split_event(buffer: &[u8]) -> Option<(usize, usize)> {
 }
 
 fn drop_cr(line: &[u8]) -> &[u8] {
-    line.strip_suffix(b"\r").unwrap_or(line)
+    line.trim_suffix(b"\r")
 }
 
 fn handle_event(block: &[u8], streamed: &mut Streamed) -> Result<(), VertexError> {
@@ -302,11 +302,8 @@ fn handle_event(block: &[u8], streamed: &mut Streamed) -> Result<(), VertexError
         if line.is_empty() || line.starts_with(b":") {
             continue;
         }
-        let (field, value) = match line.iter().position(|&b| b == b':') {
-            Some(index) => (&line[..index], &line[index + 1..]),
-            None => (line, &[][..]),
-        };
-        let value = value.strip_prefix(b" ").unwrap_or(value);
+        let (field, value) = line.split_once(|&byte| byte == b':').unwrap_or((line, &[]));
+        let value = value.trim_prefix(b" ");
         match field {
             b"data" => {
                 let data = data.get_or_insert_default();
@@ -350,9 +347,8 @@ pub(super) async fn read(
     let mut buffer: Vec<u8> = Vec::new();
     loop {
         while let Some((end, next)) = split_event(&buffer) {
-            let line = drop_cr(&buffer[..end]).to_vec();
+            handle_event(drop_cr(&buffer[..end]), streamed)?;
             buffer.drain(..next);
-            handle_event(&line, streamed)?;
         }
         match response.chunk().await.map_err(VertexError::from_reqwest)? {
             Some(chunk) => {

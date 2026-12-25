@@ -1,9 +1,11 @@
 use hololive_api_shared::scheduleposter::PublishedSchedule;
-use hololive_shared::sha256::sha256;
 use hololive_store::member::Member;
 use time::OffsetDateTime;
 
-pub(in crate::render) const CACHE_VERSION: &str = "v12";
+use crate::render::record;
+
+pub(in crate::render) const RENDER_REVISION: u32 = 12;
+const SHARED_KEY_PREFIX: &str = "bot:schedule:card:v12";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::render) struct ScheduleKey {
@@ -80,11 +82,8 @@ impl ScheduleKey {
     }
 
     pub(in crate::render) fn shared(&self) -> (String, [u8; 32]) {
-        let key = format!(
-            "bot:schedule:card:{CACHE_VERSION}:{}:{}",
-            self.poster_id, self.variant
-        );
-        (key, sha256(self.text().as_bytes()))
+        let key = format!("{SHARED_KEY_PREFIX}:{}:{}", self.poster_id, self.variant);
+        (key, record::content_hash(RENDER_REVISION, &self.text()))
     }
 
     pub(in crate::render) fn content_version(&self) -> i64 {

@@ -38,7 +38,8 @@ pub fn configured_workers(profile: &AlarmWorkerProfile, worker_id: &str) -> u64 
 pub fn registry<K: Kv, L: RoomLister + 'static>(
     profile: &AlarmWorkerProfile,
     instruments: &Instruments,
-    sampled: (ledger::Store, Engine<K, L>),
+    store: ledger::Store,
+    engine: Engine<K, L>,
     assembly: &mut Assembly,
 ) -> Result<Arc<Registry>, Failure> {
     let checker = Arc::new(ProfileFileChecker::new(&profile.loaded, SystemTime::now()));
@@ -46,7 +47,7 @@ pub fn registry<K: Kv, L: RoomLister + 'static>(
     assembly.run("alarm-worker-profile-checker", move |token| async move {
         token.run_until_cancelled(profile_checker.run()).await;
     });
-    let (alarm_queue, youtube_queue) = queues(sampled, assembly);
+    let (alarm_queue, youtube_queue) = queues(store, engine, assembly);
     let mut builder = RegistryBuilder::new(profile.loaded.clone(), checker);
     for (worker_id, instrumentation, queue) in [
         (
@@ -71,10 +72,10 @@ pub fn registry<K: Kv, L: RoomLister + 'static>(
 }
 
 fn queues<K: Kv, L: RoomLister + 'static>(
-    sampled: (ledger::Store, Engine<K, L>),
+    store: ledger::Store,
+    engine: Engine<K, L>,
     assembly: &mut Assembly,
 ) -> (QueueSource, QueueSource) {
-    let (store, engine) = sampled;
     let alarm_queue = sampled_queue(
         assembly,
         "alarm-worker-queue-sampler-alarm_dispatch",

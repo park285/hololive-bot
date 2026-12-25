@@ -47,7 +47,8 @@ impl SharedCache {
     pub(super) async fn open<K>(
         &self,
         memory: &ImageCache<K>,
-        (key, hash): (&str, &[u8; 32]),
+        key: &str,
+        hash: &[u8; 32],
         path: Path,
     ) -> Option<Bytes>
     where

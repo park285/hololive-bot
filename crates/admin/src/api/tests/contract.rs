@@ -441,7 +441,7 @@ async fn send_upload(harness: &Harness, raw: Bytes, status: u16) -> Answer {
 
 async fn upload(harness: &Harness, info: Value, image: &[u8], status: u16) -> Value {
     let metadata = serde_json::to_vec(&info).unwrap();
-    openapi::assert_upload(UPLOADS, &info, (metadata.len(), image.len()), status != 400);
+    openapi::assert_upload(UPLOADS, &info, metadata.len(), image.len(), status != 400);
     send_upload(harness, frame(&metadata, image), status)
         .await
         .json()

@@ -306,7 +306,8 @@ struct Variant {
 async fn copy_observations(
     fixture: &Fixture,
     source: i64,
-    (key, count): (&str, i32),
+    key: &str,
+    count: i32,
     variant: &Variant,
 ) -> Vec<i64> {
     ids(
@@ -385,7 +386,7 @@ async fn repeat_retention_ends_traversal_at_fresh_repeats() {
     let base = publish_finalized(&fixture, &mut proof, &[], &["post-a"]).await;
     release_protection(&fixture).await;
     let count = i32::try_from(MAX_RETENTION_BATCH_SIZE + 1).expect("count");
-    let fresh = copy_observations(&fixture, base[0], ("fresh", count), &Variant::default()).await;
+    let fresh = copy_observations(&fixture, base[0], "fresh", count, &Variant::default()).await;
     fixture
         .execute(
             "INSERT INTO source_observation_repeats(observation_id) SELECT unnest($1::bigint[])",
@@ -463,7 +464,7 @@ async fn finalize_compares_every_repeat_field() {
         SystemTime::UNIX_EPOCH + Duration::from_micros(u64::try_from(micros).expect("micros"));
     for (index, step) in repeat_steps(event_at).iter().enumerate() {
         let key = format!("variant-{index}");
-        let id = copy_observations(&fixture, base[0], (&key, 1), &step.variant).await[0];
+        let id = copy_observations(&fixture, base[0], &key, 1, &step.variant).await[0];
         finalize_direct(&fixture, id, &applications).await;
         assert_eq!(
             repeats(&fixture).await.contains(&id),
@@ -486,8 +487,7 @@ async fn finalize_keeps_out_of_order_observations_out_of_repeats() {
     let mut proof = community_lease(&fixture).await;
     let applications = [post()];
     let base = publish_finalized(&fixture, &mut proof, &applications, &["post-a"]).await;
-    let copies =
-        copy_observations(&fixture, base[0], ("out-of-order", 2), &Variant::default()).await;
+    let copies = copy_observations(&fixture, base[0], "out-of-order", 2, &Variant::default()).await;
     finalize_direct(&fixture, copies[1], &applications).await;
     finalize_direct(&fixture, copies[0], &applications).await;
     assert_eq!(repeats(&fixture).await, [copies[1]]);
@@ -568,7 +568,7 @@ async fn repeat_retention_resumes_past_protected_prefix() {
     let protected = window_total() + 500;
     seed_protected_prefix(&fixture, protected).await;
     let first = ids(&fixture, "SELECT min(id) FROM source_observations", &[]).await[0];
-    let tail = copy_observations(&fixture, first, ("repeat-tail", 1), &Variant::default()).await;
+    let tail = copy_observations(&fixture, first, "repeat-tail", 1, &Variant::default()).await;
     assert_eq!(tail.len(), 1);
     fixture
         .execute(

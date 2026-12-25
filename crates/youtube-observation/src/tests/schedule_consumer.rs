@@ -173,7 +173,8 @@ async fn temporary_item_does_not_merge_into_a_session() {
         .await;
     let proof = fixture
         .seed_lease(
-            (Provider::Holodex, ObservationKind::Schedule),
+            Provider::Holodex,
+            ObservationKind::Schedule,
             GROUP,
             "holodex_schedule",
         )

@@ -1,12 +1,12 @@
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_render_calendar::{PageKind, Theme};
-use hololive_shared::sha256::sha256;
 use hololive_store::member::{CalendarEntry, Member};
 
 use super::support::{card_schedule, entry, member, schedule_member};
 use crate::render::calendar::{CalendarKey, CalendarMonth, hash_entries, unique_photo_urls};
 use crate::render::photos::thumbnail_url;
-use crate::render::schedule::ScheduleKey;
+use crate::render::record;
+use crate::render::schedule::{RENDER_REVISION, ScheduleKey};
 
 const fn month(year: i32, month: u8) -> CalendarMonth {
     CalendarMonth { year, month }
@@ -180,7 +180,7 @@ fn schedule_key_text_quotes_free_text_fields() {
     assert_eq!(key.text(), format!("{text}:highlight=3,11"));
     let (shared, hash) = key.shared();
     assert_eq!(shared, "bot:schedule:card:v12:42:kyoko-night");
-    assert_eq!(hash, sha256(key.text().as_bytes()));
+    assert_eq!(hash, record::content_hash(RENDER_REVISION, &key.text()));
     assert_eq!(key.content_version(), 1_700_000_000_123_456_789);
 }
 

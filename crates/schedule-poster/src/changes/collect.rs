@@ -68,11 +68,25 @@ pub(super) fn clean_post_text(text: &str, limit: usize) -> String {
         .collect()
 }
 
+pub(super) fn one_line(text: &str, limit: usize) -> String {
+    let mut result = String::with_capacity(text.len().min(limit));
+    let mut space = false;
+    for ch in text.chars().take(limit) {
+        if ch.is_control() || ch.is_whitespace() {
+            space = !result.is_empty();
+        } else {
+            if space {
+                result.push(' ');
+                space = false;
+            }
+            result.push(ch);
+        }
+    }
+    result
+}
+
 pub(super) fn display_name(name: &str) -> String {
-    clean_post_text(name, MAX_AUTHOR_NAME_RUNES)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    one_line(name, MAX_AUTHOR_NAME_RUNES)
 }
 
 pub(super) fn with_quote(body: &str, quote: &Quoted) -> String {
@@ -333,8 +347,10 @@ impl Shared {
     pub(super) async fn judge_weekly_poster(
         &self,
         work: &Work<'_>,
-        (body, photo): (&str, &str),
-        (prior, held): (&[Change], &mut Option<PosterReading>),
+        body: &str,
+        photo: &str,
+        prior: &[Change],
+        held: &mut Option<PosterReading>,
     ) -> Result<Option<Vec<Change>>, ChangeError> {
         let (case, deadline) = (work.case, work.deadline);
         if self.judge.is_none() {

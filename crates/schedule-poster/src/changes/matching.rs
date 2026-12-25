@@ -119,7 +119,7 @@ impl MatchEntry {
     fn prepare(
         &mut self,
         case: &Case<'_>,
-        prior: &[Change],
+        prior: &mut [Change],
         now: OffsetDateTime,
     ) -> OffsetDateTime {
         if self
@@ -150,18 +150,14 @@ pub(super) fn prior_changes(changes: &[Change], post: &Post) -> Vec<Change> {
         .collect()
 }
 
-fn without_recorded(change: &Change) -> Change {
-    let mut change = change.clone();
-    change.recorded_at = None;
-    change
-}
-
-pub(super) fn same_prior(kept: &[Change], prior: &[Change]) -> bool {
+fn same_prior(kept: &[Change], prior: &mut [Change]) -> bool {
     kept.len() == prior.len()
-        && kept
-            .iter()
-            .zip(prior)
-            .all(|(a, b)| without_recorded(a) == without_recorded(b))
+        && kept.iter().zip(prior).all(|(saved, current)| {
+            let recorded = std::mem::replace(&mut current.recorded_at, saved.recorded_at);
+            let same = saved == current;
+            current.recorded_at = recorded;
+            same
+        })
 }
 
 impl Shared {
@@ -171,18 +167,15 @@ impl Shared {
         case: &Case<'_>,
         invitation: Option<&hololive_api_shared::scheduleposter::WeeklyPost>,
     ) -> Result<(bool, bool), ChangeError> {
-        let prior = prior_changes(&case.schedule.changes, case.post);
+        let mut prior = prior_changes(&case.schedule.changes, case.post);
         let key = MatchKey::new(case.target, case.schedule, case.post);
         let mut entry = state.matches.remove(&key).unwrap_or_default();
-        let deadline = entry.prepare(case, &prior, self.now());
+        let deadline = entry.prepare(case, &mut prior, self.now());
         if let Some(invitation) = invitation {
             let changes = super::weekly::match_changes(case, &prior, invitation);
             entry.done = MatchDone::matched(prior, changes, Report::default());
         } else if !matches!(entry.done, MatchDone::Ready { .. }) {
-            match self
-                .compute_match(case, (prior, deadline), &mut entry)
-                .await
-            {
+            match self.compute_match(case, prior, deadline, &mut entry).await {
                 Ok(done) => entry.done = done,
                 Err(error) => {
                     state.matches.insert(key, entry);
@@ -251,7 +244,8 @@ impl Shared {
     async fn compute_match(
         &self,
         case: &Case<'_>,
-        (prior, deadline): (Vec<Change>, OffsetDateTime),
+        prior: Vec<Change>,
+        deadline: OffsetDateTime,
         entry: &mut MatchEntry,
     ) -> Result<MatchDone, ChangeError> {
         let roster = self.roster().map_err(|error| {
@@ -312,7 +306,7 @@ impl Shared {
         let MatchDone::Judged { prior, changes } = &*done else {
             return Ok(done.clone());
         };
-        let (changes, report) = self.translate_changes(work, (prior, changes)).await?;
+        let (changes, report) = self.translate_changes(work, prior, changes).await?;
         validate_changes(&changes).map_err(|e| ChangeError::fault(REASON_INVALID_CHANGES, e))?;
         Ok(MatchDone::matched(prior.clone(), changes, report))
     }
@@ -327,7 +321,7 @@ impl Shared {
         let (body, photo) = split_post_photo(&case.post.body);
         if let Some(photo) = photo
             && let Some(changes) = self
-                .judge_weekly_poster(work, (&body, &photo), (prior, poster))
+                .judge_weekly_poster(work, &body, &photo, prior, poster)
                 .await?
         {
             return Ok(changes);

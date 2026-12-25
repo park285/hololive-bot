@@ -82,7 +82,7 @@ pub fn assert_request(method: &Method, route: &str, body: &str, accepted: bool) 
     }
 }
 
-pub fn assert_upload(route: &str, metadata: &Value, (size, bytes): (usize, usize), accepted: bool) {
+pub fn assert_upload(route: &str, metadata: &Value, size: usize, bytes: usize, accepted: bool) {
     let content =
         &operation(&Method::POST, route)["requestBody"]["content"]["application/octet-stream"];
     let within = |key, count| {

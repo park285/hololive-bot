@@ -52,7 +52,7 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         board.bottom() - 28.0 - vb.bottom() - 18.0,
     );
     header_c(c, v, vb);
-    table(c, tb, (&v.days, &v.updated, h - 16.0), &style_c());
+    table(c, tb, &v.days, &v.updated, h - 16.0, &style_c());
 }
 
 fn header_c(c: &mut Canvas<'_>, v: &View<'_>, vb: Rect) {

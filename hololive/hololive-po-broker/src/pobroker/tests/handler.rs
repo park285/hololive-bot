@@ -81,7 +81,8 @@ async fn active_cancellation_retires_worker() {
     let (status, result) = call_with(
         &broker,
         &ctx,
-        (Method::POST, "/v1/session"),
+        Method::POST,
+        "/v1/session",
         &session(&broker),
     )
     .await;
@@ -106,7 +107,8 @@ async fn client_abort_during_worker_io_records_request_aborted() {
     let (status, _) = call_with(
         &broker,
         &ctx,
-        (Method::POST, "/v1/session"),
+        Method::POST,
+        "/v1/session",
         &session(&broker),
     )
     .await;

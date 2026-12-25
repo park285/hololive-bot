@@ -245,7 +245,8 @@ async fn schedule_claim<K: Kv + Hashes>(
     Ok(dedup
         .claim_schedule_change(
             event,
-            (resolved.start, &broadcast.schedule_change_previous_start),
+            resolved.start,
+            &broadcast.schedule_change_previous_start,
             outstanding,
         )
         .await?)

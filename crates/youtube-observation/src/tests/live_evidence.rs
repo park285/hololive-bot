@@ -28,7 +28,7 @@ fn provider_snapshot(
     sessions: Vec<LiveSessionV1>,
 ) -> Envelope {
     if provider == Provider::Holodex {
-        holodex_snapshot(proof, (CHANNEL, Completeness::Complete), sessions)
+        holodex_snapshot(proof, CHANNEL, Completeness::Complete, sessions)
     } else {
         snapshot(proof, sessions)
     }
@@ -36,7 +36,8 @@ fn provider_snapshot(
 
 pub fn holodex_snapshot(
     proof: &LeaseProof,
-    (subject, completeness): (&str, Completeness),
+    subject: &str,
+    completeness: Completeness,
     sessions: Vec<LiveSessionV1>,
 ) -> Envelope {
     let mut statuses: Vec<String> = Vec::new();
@@ -213,7 +214,7 @@ async fn publish_statuses(fixture: &Fixture, provider: Provider, statuses: &[&st
         "youtubejs_channel_live"
     };
     let mut proof = fixture
-        .seed_lease((provider, ObservationKind::LiveSnapshot), CHANNEL, job_kind)
+        .seed_lease(provider, ObservationKind::LiveSnapshot, CHANNEL, job_kind)
         .await;
     let mut ids = Vec::new();
     for status in statuses {
@@ -321,7 +322,8 @@ async fn same_slot_keeps_first_coverage_across_providers() {
 async fn seed_retained_end(fixture: &Fixture) -> (LeaseProof, i64, i64, SystemTime) {
     let proof = fixture
         .seed_lease(
-            (Provider::Holodex, ObservationKind::LiveSnapshot),
+            Provider::Holodex,
+            ObservationKind::LiveSnapshot,
             CHANNEL,
             "holodex_live",
         )

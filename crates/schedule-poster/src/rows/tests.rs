@@ -60,7 +60,8 @@ fn expected_warnings(poster: &HarnessPoster, expected: &Expectations) -> Vec<Vec
 
 fn translate_prompt(
     poster: &HarnessPoster,
-    (owner, named): (&Member, &[&Member]),
+    owner: &Member,
+    named: &[&Member],
     inputs: &Inputs,
 ) -> String {
     let terms: Vec<Term> = inputs
@@ -98,19 +99,16 @@ fn harness_prompts_and_warnings_match_go() {
     let want_extract = fixture_text("extract_prompt.txt");
     assert_eq!(posters.len(), 4);
     for poster in &posters {
-        check_poster(
-            poster,
-            (&members, &named),
-            (&inputs, &expected),
-            &want_extract,
-        );
+        check_poster(poster, &members, &named, &inputs, &expected, &want_extract);
     }
 }
 
 fn check_poster(
     poster: &HarnessPoster,
-    (members, named): (&[Member], &[&Member]),
-    (inputs, expected): (&Inputs, &Expectations),
+    members: &[Member],
+    named: &[&Member],
+    inputs: &Inputs,
+    expected: &Expectations,
     want_extract: &str,
 ) {
     let week = Week::new(date(&poster.week[0]), date(&poster.week[1])).expect("week");
@@ -123,7 +121,7 @@ fn check_poster(
     let owner = poster_owner(&poster.owner_channel, members).expect("owner is a member");
     let want_prompt = fixture_text(&format!("translate_prompt_{}.txt", poster.name));
     assert_eq!(
-        translate_prompt(poster, (owner, named), inputs),
+        translate_prompt(poster, owner, named, inputs),
         want_prompt,
         "{}",
         poster.name
@@ -131,7 +129,7 @@ fn check_poster(
     let base = validate_extracted(&poster.rows).expect("harness rows are valid");
     let checker = RowChecker::new(owner, named);
     let rows =
-        combine((&base, &poster.rows), &poster.out, week, &checker).expect("harness rows combine");
+        combine(&base, &poster.rows, &poster.out, week, &checker).expect("harness rows combine");
     check_rows(poster, &rows, &expected_warnings(poster, expected));
 }
 

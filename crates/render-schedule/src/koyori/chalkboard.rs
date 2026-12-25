@@ -373,18 +373,20 @@ fn rows(c: &mut Canvas<'_>, grid: Rect, v: &View<'_>) {
                 (1.6, rgba(0xF3F0E4, 0.36)),
             );
         }
-        day_row(c, (grid.x, stub_w, &pal), cell, (ctx, ry));
+        day_row(c, grid.x, stub_w, &pal, cell, ctx, ry);
         ry += cell.h;
     }
 }
 
 fn day_row(
     c: &mut Canvas<'_>,
-    stub: (f64, f64, &SlotPalette),
+    gx: f64,
+    stub_w: f64,
+    pal: &SlotPalette,
     cell: &crate::smartrows::Cell,
-    at: (RowCtx, f64),
+    ctx: RowCtx,
+    ry: f64,
 ) {
-    let ((gx, stub_w, pal), (ctx, ry)) = (stub, at);
     let cy = ry + cell.h / 2.0;
     day_stub(c, gx + stub_w / 2.0, &cell.d, (cy, cell.h));
     if cell.d.slots.is_empty() {
@@ -394,14 +396,9 @@ fn day_row(
             (2.4, rgba(0xF3F0E4, 0.36)),
         );
     } else if cell.d.off() {
-        off_row(c, &cell.d, (ctx, cy), pal.mark);
+        off_row(c, &cell.d, ctx, cy, pal.mark);
     } else {
-        draw_slot_list(
-            c,
-            cell,
-            ctx,
-            (pal, &ROW, ry + (cell.h - cell.content) / 2.0),
-        );
+        draw_slot_list(c, cell, ctx, pal, &ROW, ry + (cell.h - cell.content) / 2.0);
     }
 }
 
@@ -426,8 +423,7 @@ fn day_stub(c: &mut Canvas<'_>, cx: f64, d: &Day, at: (f64, f64)) {
     );
 }
 
-fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
-    let (ctx, cy) = at;
+fn off_row(c: &mut Canvas<'_>, d: &Day, ctx: RowCtx, cy: f64, mark: Rgba) {
     chalk_kokoro(
         c,
         pose(ctx.time_x + 20.0, cy + 1.0, 0.46, 0.0),
@@ -443,8 +439,11 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
     draw_off_inline(
         c,
         &d.slots[0],
-        (pt(ctx.time_x + 50.0, cy), max_w),
-        (ROW.main.scaled(ctx.k), ROW.sub.scaled(ctx.k), off_inks),
+        pt(ctx.time_x + 50.0, cy),
+        max_w,
+        ROW.main.scaled(ctx.k),
+        ROW.sub.scaled(ctx.k),
+        off_inks,
     );
 }
 

@@ -140,7 +140,8 @@ impl Holodex {
         let consumer = Consumer::new(fixture.repository(), graces);
         let proof = fixture
             .seed_lease(
-                (Provider::Holodex, ObservationKind::LiveSnapshot),
+                Provider::Holodex,
+                ObservationKind::LiveSnapshot,
                 HOLODEX_KEY,
                 "holodex_live",
             )
@@ -177,7 +178,7 @@ impl Holodex {
     }
 
     async fn publish_partial(&self, proof: &LeaseProof, sessions: Vec<LiveSessionV1>) -> Evidence {
-        let envelope = holodex_snapshot(proof, (HOLODEX_KEY, Completeness::Partial), sessions);
+        let envelope = holodex_snapshot(proof, HOLODEX_KEY, Completeness::Partial, sessions);
         let id = self.fixture.publish(&envelope).await;
         self.evidence(id, envelope).await
     }
@@ -247,7 +248,7 @@ impl Holodex {
 }
 
 async fn load_current_slot(querier: &impl Querier, full: &mut State, evidence: &Evidence) {
-    load_slots(querier, full, (&[], None), evidence)
+    load_slots(querier, full, &[], None, evidence)
         .await
         .expect("current slot");
     assert_eq!(
@@ -353,14 +354,16 @@ impl Delayed {
         let channel = fixture
             .seed_additional_lease(
                 &holodex.proof,
-                (ObservationKind::LiveSnapshot, CHANNEL),
+                ObservationKind::LiveSnapshot,
+                CHANNEL,
                 "youtubejs_channel_live",
             )
             .await;
         let video = fixture
             .seed_additional_lease(
                 &channel,
-                (ObservationKind::VideoLiveCheck, VIDEO),
+                ObservationKind::VideoLiveCheck,
+                VIDEO,
                 "youtubejs_video_live",
             )
             .await;
@@ -491,7 +494,7 @@ async fn assert_storage_kept(fixture: &Fixture, before: &[i64]) {
     );
 }
 
-async fn assert_absence_end(holodex: &Holodex, (at, last_id): (SystemTime, i64), grace: Duration) {
+async fn assert_absence_end(holodex: &Holodex, at: SystemTime, last_id: i64, grace: Duration) {
     let state = holodex.state(&[VIDEO]).await;
     let session = &state.sessions[VIDEO];
     assert_eq!(
@@ -558,7 +561,7 @@ async fn complete_absence_ends(delayed: &Delayed, at: SystemTime, grace: Duratio
         holodex.fixture.count("youtube_live_absence_slots").await,
     );
     assert_eq!(slots, (2, 2));
-    assert_absence_end(holodex, (at, last_id), grace).await;
+    assert_absence_end(holodex, at, last_id, grace).await;
 }
 
 async fn partial_cannot_add_slot(holodex: &Holodex, at: SystemTime, before: &[i64]) {

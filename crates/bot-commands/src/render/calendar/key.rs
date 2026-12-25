@@ -3,7 +3,10 @@ use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
 use hololive_store::member::{CalendarEntry, Member};
 
-pub(in crate::render) const CACHE_VERSION: &str = "v12";
+use crate::render::record;
+
+pub(in crate::render) const RENDER_REVISION: u32 = 12;
+const SHARED_KEY_PREFIX: &str = "bot:calendar:album:v12";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CalendarMonth {
@@ -36,7 +39,7 @@ impl CalendarKey {
 
     pub(in crate::render) fn album_key(&self) -> String {
         format!(
-            "bot:calendar:album:{CACHE_VERSION}:{:04}-{:02}:{}:{}",
+            "{SHARED_KEY_PREFIX}:{:04}-{:02}:{}:{}",
             self.scope.year,
             self.scope.month,
             self.kind.as_str(),
@@ -45,7 +48,7 @@ impl CalendarKey {
     }
 
     pub(in crate::render) fn record_hash(&self) -> [u8; 32] {
-        sha256(self.entries_hash.as_bytes())
+        record::content_hash(RENDER_REVISION, &self.entries_hash)
     }
 }
 

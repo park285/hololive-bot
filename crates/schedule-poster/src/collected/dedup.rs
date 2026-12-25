@@ -668,7 +668,7 @@ fn stream_participants(
         }
     }
     for raw in &stream.collabo_talent_names {
-        push_guest_name(raw.trim(), roster, &mut seen, (&mut with_ko, &mut channels));
+        push_guest_name(raw.trim(), roster, &mut seen, &mut with_ko, &mut channels);
     }
     StreamCast {
         with_ko,
@@ -682,9 +682,9 @@ fn push_guest_name<'a>(
     trimmed: &str,
     roster: &'a Roster,
     seen: &mut SeenGuests<'a>,
-    out: (&mut Vec<String>, &mut Vec<String>),
+    names: &mut Vec<String>,
+    resolved: &mut Vec<String>,
 ) {
-    let (names, resolved) = out;
     if trimmed.is_empty() {
         return;
     }
@@ -736,14 +736,15 @@ fn reverse_match_tier(
         target_channel,
     );
     let same_slot = shared_cast && gap <= SAME_SLOT_WINDOW;
-    host_match_tier(entry, rev, (target_channel, shared_cast))
+    host_match_tier(entry, rev, target_channel, shared_cast)
         .or_else(|| same_slot.then_some(SAME_SLOT_TIER))
 }
 
 fn host_match_tier(
     entry: &PreparedEntry,
     rev: &ReverseCollab,
-    (target_channel, shared_cast): (&str, bool),
+    target_channel: &str,
+    shared_cast: bool,
 ) -> Option<u8> {
     match &entry.host {
         HostKind::Roster(host_id) if host_id == target_channel => {

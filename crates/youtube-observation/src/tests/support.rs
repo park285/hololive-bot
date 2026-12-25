@@ -137,7 +137,8 @@ impl Fixture {
 
     pub async fn seed_lease(
         &self,
-        (provider, kind): (Provider, ObservationKind),
+        provider: Provider,
+        kind: ObservationKind,
         subject: &str,
         job_kind: &str,
     ) -> LeaseProof {
@@ -158,7 +159,7 @@ impl Fixture {
             .await
             .expect("target");
         let proof = proof(job_kind, subject, generation);
-        insert_lease(&admin, &proof, (provider, kind, subject)).await;
+        insert_lease(&admin, &proof, provider, kind, subject).await;
         proof
     }
 }
@@ -166,7 +167,9 @@ impl Fixture {
 async fn insert_lease(
     admin: &Lease,
     proof: &LeaseProof,
-    (provider, kind, subject): (Provider, ObservationKind, &str),
+    provider: Provider,
+    kind: ObservationKind,
+    subject: &str,
 ) {
     let job_kind = proof.collection_job_kind.as_str();
     let global = job_kind.starts_with("holodex_") || job_kind == "official_schedule";
@@ -264,14 +267,15 @@ pub struct Spec<'a> {
 }
 
 pub fn envelope(spec: &Spec<'_>, proof: &LeaseProof, payload: String, generation: i64) -> Envelope {
-    versioned_envelope(spec, proof, payload, (SCHEMA_VERSION_V1, generation))
+    versioned_envelope(spec, proof, payload, SCHEMA_VERSION_V1, generation)
 }
 
 pub fn versioned_envelope(
     spec: &Spec<'_>,
     proof: &LeaseProof,
     payload: String,
-    (schema_version, generation): (i16, i64),
+    schema_version: i16,
+    generation: i64,
 ) -> Envelope {
     Envelope {
         provider: spec.provider,
@@ -331,7 +335,8 @@ pub fn community_envelope(proof: &LeaseProof, post_ids: &[&str]) -> Envelope {
 pub async fn community_lease(fixture: &Fixture) -> LeaseProof {
     fixture
         .seed_lease(
-            (Provider::YouTubeJs, ObservationKind::CommunityPage),
+            Provider::YouTubeJs,
+            ObservationKind::CommunityPage,
             CHANNEL,
             "community_collect",
         )
@@ -395,7 +400,8 @@ impl Fixture {
     pub async fn seed_additional_lease(
         &self,
         existing: &LeaseProof,
-        (kind, subject): (ObservationKind, &str),
+        kind: ObservationKind,
+        subject: &str,
         job_kind: &str,
     ) -> LeaseProof {
         let admin = self.admin().await;
@@ -409,7 +415,7 @@ impl Fixture {
         let mut proof = existing.clone();
         proof.job_key = format!("job:{job_kind}:{subject}");
         proof.collection_job_kind = job_kind.to_owned();
-        insert_lease(&admin, &proof, (Provider::YouTubeJs, kind, subject)).await;
+        insert_lease(&admin, &proof, Provider::YouTubeJs, kind, subject).await;
         proof
     }
 }

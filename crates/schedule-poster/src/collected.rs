@@ -129,9 +129,17 @@ impl Shared {
         self.backoff().prune_week(week.start());
         let window = jst_week_window(week);
         let mut errors = Vec::new();
-        let active = self
-            .active_collected_channels(&roster, week, &mut errors)
-            .await;
+        let mut active = Vec::new();
+        for channel_id in ALLOWED_CHANNELS {
+            let Some(owner) = poster_owner(channel_id, roster.members()) else {
+                continue;
+            };
+            match self.classify_channel(channel_id, owner, week).await {
+                Ok(Some(channel)) => active.push(channel),
+                Ok(None) => {}
+                Err(error) => errors.push(error),
+            }
+        }
         if active.is_empty() {
             return Failure::join(errors).map_or(Ok(()), Err);
         }
@@ -162,26 +170,6 @@ impl Shared {
             }
         }
         Failure::join(errors).map_or(Ok(()), Err)
-    }
-
-    async fn active_collected_channels<'a>(
-        &self,
-        roster: &'a Roster,
-        week: Week,
-        errors: &mut Vec<Failure>,
-    ) -> Vec<ActiveChannel<'a>> {
-        let mut active = Vec::new();
-        for channel_id in ALLOWED_CHANNELS {
-            let Some(owner) = poster_owner(channel_id, roster.members()) else {
-                continue;
-            };
-            match self.classify_channel(channel_id, owner, week).await {
-                Ok(Some(channel)) => active.push(channel),
-                Ok(None) => {}
-                Err(error) => errors.push(error),
-            }
-        }
-        active
     }
 
     async fn classify_channel<'a>(
@@ -277,16 +265,18 @@ impl Shared {
             ResolvedBatch::Skip => return Ok(ControlFlow::Continue(())),
             ResolvedBatch::Pause => return Ok(ControlFlow::Break(())),
         };
-        self.save_collected_rows((ctx.week, item), &mut rows, (translated, reused))
+        self.save_collected_rows(ctx.week, item, &mut rows, translated, reused)
             .await?;
         Ok(ControlFlow::Continue(()))
     }
 
     async fn save_collected_rows(
         &self,
-        (week, item): (Week, &ActiveChannel<'_>),
+        week: Week,
+        item: &ActiveChannel<'_>,
         rows: &mut [Row],
-        (translated, reused): (usize, usize),
+        translated: usize,
+        reused: usize,
     ) -> Result<(), Failure> {
         for (index, row) in rows.iter_mut().enumerate() {
             row.ordinal = i32::try_from(index + 1).unwrap_or(i32::MAX);
@@ -327,7 +317,9 @@ impl Shared {
         log_sync(
             item.state.poster_id,
             item.channel_id,
-            (rows.len(), translated, reused),
+            rows.len(),
+            translated,
+            reused,
             outcome,
         );
         Ok(())
@@ -356,22 +348,23 @@ impl Shared {
         );
         if force_retranslate {
             self.backoff().clear_poster(item.state.poster_id);
-            return self.resolve_forced(ctx, item, (entries, plan)).await;
+            return self.resolve_forced(ctx, item, entries, plan).await;
         }
-        self.resolve_incremental(ctx, item, (entries, plan)).await
+        self.resolve_incremental(ctx, item, entries, plan).await
     }
 
     async fn resolve_forced(
         &self,
         ctx: &mut SyncContext<'_>,
         item: &ActiveChannel<'_>,
-        (entries, mut plan): (&[dedup::PreparedEntry], RowPlan),
+        entries: &[dedup::PreparedEntry],
+        mut plan: RowPlan,
     ) -> Result<ResolvedBatch, Failure> {
         let translated_count = plan.pending.len();
         let reused_count = entries.len().saturating_sub(translated_count);
         if !plan.pending.is_empty() {
             match self
-                .translate_pending_collected(ctx, item, (entries, &plan.pending))
+                .translate_pending_collected(ctx, item, entries, &plan.pending)
                 .await
             {
                 Ok(translated) => merge_translated(&mut plan.resolved, plan.pending, translated),
@@ -397,15 +390,15 @@ impl Shared {
         &self,
         ctx: &mut SyncContext<'_>,
         item: &ActiveChannel<'_>,
-        (entries, mut plan): (&[dedup::PreparedEntry], RowPlan),
+        entries: &[dedup::PreparedEntry],
+        mut plan: RowPlan,
     ) -> Result<ResolvedBatch, Failure> {
         let reused = plan.resolved.iter().filter(|slot| slot.is_some()).count();
-        let runnable =
-            self.filter_runnable(item.state.poster_id, (entries, &plan.pending), ctx.now);
+        let runnable = self.filter_runnable(item.state.poster_id, entries, &plan.pending, ctx.now);
         let mut translated_count = 0;
         if !runnable.is_empty() {
             match self
-                .translate_pending_collected(ctx, item, (entries, &runnable))
+                .translate_pending_collected(ctx, item, entries, &runnable)
                 .await
             {
                 Ok(translated) => {
@@ -420,7 +413,7 @@ impl Shared {
                 Err(SyncFault::Failed(error)) => {
                     log_failed(item, &error);
                     match self
-                        .isolate_failed_rows((ctx, item), (entries, &runnable), &mut plan.resolved)
+                        .isolate_failed_rows(ctx, item, entries, &runnable, &mut plan.resolved)
                         .await?
                     {
                         IsolateOutcome::Done(count) => translated_count = count,
@@ -443,13 +436,15 @@ impl Shared {
 
     async fn isolate_failed_rows(
         &self,
-        (ctx, item): (&mut SyncContext<'_>, &ActiveChannel<'_>),
-        (entries, runnable): (&[dedup::PreparedEntry], &[usize]),
+        ctx: &mut SyncContext<'_>,
+        item: &ActiveChannel<'_>,
+        entries: &[dedup::PreparedEntry],
+        runnable: &[usize],
         resolved: &mut [Option<Row>],
     ) -> Result<IsolateOutcome, Failure> {
         let poster_id = item.state.poster_id;
         if runnable.len() <= 1 {
-            self.record_rows_backoff(poster_id, (entries, runnable), ctx.now);
+            self.record_rows_backoff(poster_id, entries, runnable, ctx.now);
             return Ok(IsolateOutcome::Done(0));
         }
         let mut groups = Vec::new();
@@ -457,12 +452,12 @@ impl Shared {
         let (mut calls, mut succeeded) = (0, 0);
         while let Some(group) = groups.pop() {
             if calls == MAX_ISOLATE_CALLS {
-                self.record_rows_backoff(poster_id, (entries, group), ctx.now);
+                self.record_rows_backoff(poster_id, entries, group, ctx.now);
                 continue;
             }
             calls += 1;
             match self
-                .translate_pending_collected(ctx, item, (entries, group))
+                .translate_pending_collected(ctx, item, entries, group)
                 .await
             {
                 Ok(translated) => {
@@ -476,7 +471,7 @@ impl Shared {
                 }
                 Err(SyncFault::Failed(error)) if group.len() == 1 => {
                     log_failed(item, &error);
-                    self.record_rows_backoff(poster_id, (entries, group), ctx.now);
+                    self.record_rows_backoff(poster_id, entries, group, ctx.now);
                 }
                 Err(SyncFault::Failed(_)) => push_halves(&mut groups, group),
                 Err(SyncFault::Store(error)) => return Err(error),
@@ -488,7 +483,8 @@ impl Shared {
     fn filter_runnable(
         &self,
         poster_id: i64,
-        (entries, pending): (&[dedup::PreparedEntry], &[usize]),
+        entries: &[dedup::PreparedEntry],
+        pending: &[usize],
         now: OffsetDateTime,
     ) -> Vec<usize> {
         let backoff = self.backoff();
@@ -514,7 +510,8 @@ impl Shared {
     fn record_rows_backoff(
         &self,
         poster_id: i64,
-        (entries, indices): (&[dedup::PreparedEntry], &[usize]),
+        entries: &[dedup::PreparedEntry],
+        indices: &[usize],
         now: OffsetDateTime,
     ) {
         let mut backoff = self.backoff();
@@ -561,7 +558,8 @@ impl Shared {
         &self,
         ctx: &mut SyncContext<'_>,
         item: &ActiveChannel<'_>,
-        (entries, pending): (&[dedup::PreparedEntry], &[usize]),
+        entries: &[dedup::PreparedEntry],
+        pending: &[usize],
     ) -> Result<Vec<Row>, SyncFault> {
         let extracted: Vec<ExtractedRow> = pending
             .iter()
@@ -589,16 +587,13 @@ impl Shared {
         let checker = RowChecker::new(item.owner, ctx.named);
         let deadline = Instant::now() + translate_budget(&self.config.translation.rows);
         let accept = |translated: Vec<TranslatedRow>| -> Result<Vec<Row>, StageError> {
-            Ok(combine(
-                (&base, &extracted),
-                &translated,
-                ctx.week,
-                &checker,
-            )?)
+            Ok(combine(&base, &extracted, &translated, ctx.week, &checker)?)
         };
         let rows = self
             .translate_attempts(
-                (item.state.poster_id, STAGE_COLLECTED_TRANSLATE, &prompt),
+                item.state.poster_id,
+                STAGE_COLLECTED_TRANSLATE,
+                &prompt,
                 deadline,
                 accept,
             )
@@ -712,7 +707,8 @@ struct ReuseSlots<'a> {
 }
 
 fn reuse_unique(
-    (entries, existing): (&[dedup::PreparedEntry], &[Row]),
+    entries: &[dedup::PreparedEntry],
+    existing: &[Row],
     slots: &mut ReuseSlots<'_>,
     matches: fn(&Row, &Row) -> bool,
 ) {
@@ -756,8 +752,8 @@ fn reuse_rows(entries: &[dedup::PreparedEntry], stored: &[Row], resolved: &mut [
         resolved,
         used: &mut used,
     };
-    reuse_unique((entries, stored), &mut slots, matches_slot);
-    reuse_unique((entries, stored), &mut slots, matches_content);
+    reuse_unique(entries, stored, &mut slots, matches_slot);
+    reuse_unique(entries, stored, &mut slots, matches_content);
     reuse_shared_content(entries, stored, slots.resolved);
 }
 
@@ -786,7 +782,9 @@ fn plan_rows(
 fn log_sync(
     poster_id: i64,
     channel_id: &str,
-    (rows, translated, reused): (usize, usize, usize),
+    rows: usize,
+    translated: usize,
+    reused: usize,
     outcome: CollectedSaveOutcome,
 ) {
     let outcome = match outcome {

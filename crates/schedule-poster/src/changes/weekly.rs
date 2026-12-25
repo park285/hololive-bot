@@ -68,7 +68,8 @@ struct Source<'a> {
 impl Source<'_> {
     fn distribute(
         &self,
-        (row, cast): (&Row, &Participants<'_>),
+        row: &Row,
+        cast: &Participants<'_>,
         channels: &HashMap<&str, Week>,
         invitations: &mut Invitations,
     ) {
@@ -183,7 +184,7 @@ impl Shared {
                 ready: *extracted_at == Some(schedule.extracted_at) && ready(schedule),
             };
             for (row, cast) in casts {
-                source.distribute((&row, &cast), &channels, &mut invitations);
+                source.distribute(&row, &cast, &channels, &mut invitations);
             }
         }
         for posts in invitations.values_mut() {

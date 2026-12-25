@@ -11,7 +11,9 @@ step() {
 }
 
 step "tracked local artifacts" "${SCRIPT_DIR}/check-tracked-local-artifacts.sh"
-step "SQL ownership" "${SCRIPT_DIR}/check-sql-ownership.sh"
-step "topology consumer parity" bash "${SCRIPT_DIR}/check-topology-parity.sh"
+source "${SCRIPT_DIR}/../ci/python-runtime.sh"
+repo_python_init
+step "SQL ownership" "$CI_PYTHON_BIN" "$SCRIPT_DIR/check-sql-ownership.py"
+step "topology consumer parity" "$CI_PYTHON_BIN" -I "$SCRIPT_DIR/check-topology-parity.py"
 
 echo "[architecture] passed"

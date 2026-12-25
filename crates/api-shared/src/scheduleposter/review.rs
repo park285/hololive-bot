@@ -246,7 +246,7 @@ impl Store {
         let result = async {
             lock_channel(&tx, id).await?;
             let reviewer = Reviewer::Admin.as_str();
-            change_week(&tx, &CONFIRM, (id, expected_revision, week), &[&reviewer]).await
+            change_week(&tx, &CONFIRM, id, expected_revision, week, &[&reviewer]).await
         }
         .await;
         finish(tx, result).await
@@ -262,8 +262,7 @@ impl Store {
         let tx = begin(&mut lease, TxOptions::default()).await?;
         let result = async {
             let channel = lock_channel(&tx, id).await?;
-            let revision =
-                change_week(&tx, &UPDATE_WEEK, (id, expected_revision, week), &[]).await?;
+            let revision = change_week(&tx, &UPDATE_WEEK, id, expected_revision, week, &[]).await?;
             delete_rows(&tx, id).await?;
             Ok((channel, revision))
         }
@@ -305,8 +304,10 @@ impl Store {
         let lease = self.lease().await?;
         mutate(
             &lease,
-            ("request schedule poster rows", &REQUEST_ROWS),
-            (id, expected_revision),
+            "request schedule poster rows",
+            &REQUEST_ROWS,
+            id,
+            expected_revision,
             &[],
         )
         .await
@@ -331,8 +332,10 @@ async fn auto_confirm(
     if same {
         let revision = mutate(
             tx,
-            ("expire schedule poster", &EXPIRE_CANDIDATE),
-            (id, expected_revision),
+            "expire schedule poster",
+            &EXPIRE_CANDIDATE,
+            id,
+            expected_revision,
             &[],
         )
         .await?;
@@ -342,7 +345,7 @@ async fn auto_confirm(
         return Ok(AutoConfirm::Overlapping);
     }
     let reviewer = Reviewer::Auto.as_str();
-    let revision = change_week(tx, &CONFIRM, (id, expected_revision, week), &[&reviewer]).await?;
+    let revision = change_week(tx, &CONFIRM, id, expected_revision, week, &[&reviewer]).await?;
     Ok(AutoConfirm::Confirmed { revision })
 }
 
@@ -376,7 +379,9 @@ async fn lock_unreviewed(tx: &impl Querier, id: i64) -> Result<(), Error> {
 async fn change_week(
     tx: &impl Querier,
     statement: &hololive_db::postgres::Statement,
-    (id, expected_revision, week): (i64, i64, Week),
+    id: i64,
+    expected_revision: i64,
+    week: Week,
     extra: &[&(dyn ToSql + Sync)],
 ) -> Result<i64, Error> {
     const ACTION: &str = "update schedule poster";
@@ -406,8 +411,10 @@ async fn reject(
     let reviewer = reviewer.as_str();
     let revision = mutate(
         tx,
-        ("update schedule poster", &REJECT),
-        (id, expected_revision),
+        "update schedule poster",
+        &REJECT,
+        id,
+        expected_revision,
         &[&reviewer],
     )
     .await?;
@@ -424,8 +431,10 @@ pub(super) async fn delete_rows(tx: &impl Querier, id: i64) -> Result<(), Error>
 
 pub(super) async fn mutate(
     querier: &impl Querier,
-    (action, statement): (&'static str, &hololive_db::postgres::Statement),
-    (id, expected_revision): (i64, i64),
+    action: &'static str,
+    statement: &hololive_db::postgres::Statement,
+    id: i64,
+    expected_revision: i64,
     extra: &[&(dyn ToSql + Sync)],
 ) -> Result<i64, Error> {
     let mut params: Params<'_> = vec![&id, &expected_revision];

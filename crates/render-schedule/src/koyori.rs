@@ -346,9 +346,9 @@ pub fn draw_photo_clipped(
     c: &mut Canvas<'_>,
     photo: Option<&Photo>,
     clip: &Shape,
-    frame: (Rect, Rgba),
+    bounds: Rect,
+    fallback_bg: Rgba,
 ) {
-    let (bounds, fallback_bg) = frame;
     if let Some(src) = photo {
         c.photo(src, clip, (bounds, 0.0));
         return;
@@ -398,15 +398,16 @@ pub fn draw_slot_list(
     c: &mut Canvas<'_>,
     cell: &Cell,
     ctx: RowCtx,
-    style: (&SlotPalette, &RowStyle, f64),
+    pal: &SlotPalette,
+    rs: &RowStyle,
+    mut sy: f64,
 ) {
-    let (pal, rs, mut sy) = style;
     let k = ctx.k;
     for (j, sb) in cell.slots.iter().enumerate() {
         if j > 0 {
             draw_slot_sep(c, ctx, sy - rs.slot_gap * k / 2.0, pal);
         }
-        draw_single_slot(c, sb, (ctx, sy), (pal, rs));
+        draw_single_slot(c, sb, ctx, sy, pal, rs);
         sy += sb.h + rs.slot_gap * k;
     }
 }
@@ -423,66 +424,100 @@ fn draw_slot_sep(c: &mut Canvas<'_>, ctx: RowCtx, gy: f64, pal: &SlotPalette) {
 fn draw_single_slot(
     c: &mut Canvas<'_>,
     sb: &SlotBox,
-    pos: (RowCtx, f64),
-    style: (&SlotPalette, &RowStyle),
+    ctx: RowCtx,
+    sy: f64,
+    pal: &SlotPalette,
+    rs: &RowStyle,
 ) {
-    let ((ctx, sy), (pal, rs)) = (pos, style);
     let mid_y = sy + sb.h / 2.0;
     let title_top = mid_y - sb.tb.height() / 2.0;
     draw_time_mark(
         c,
         &sb.s,
-        (ctx.time_x, mid_y, ctx.time_w, false),
-        (pal, rs, ctx.k),
+        TimeColumn::Left(pt(ctx.time_x, mid_y), ctx.time_w),
+        pal,
+        rs,
+        ctx.k,
     );
     draw_title_block(c, &sb.tb, pt(ctx.time_x + ctx.title_x, title_top), pal);
 }
 
-pub fn draw_time_mark(
+#[derive(Clone, Copy)]
+enum TimeColumn {
+    Left(Pt, f64),
+    Right(Pt, f64),
+}
+
+impl TimeColumn {
+    const fn origin(self) -> Pt {
+        match self {
+            Self::Left(at, _) | Self::Right(at, _) => at,
+        }
+    }
+
+    fn right_edge(self) -> f64 {
+        match self {
+            Self::Left(at, width) | Self::Right(at, width) => at.x + width,
+        }
+    }
+
+    fn text_x(self, width: f64) -> f64 {
+        match self {
+            Self::Left(at, _) => at.x,
+            Self::Right(..) => self.right_edge() - width,
+        }
+    }
+}
+
+fn draw_time_mark(
     c: &mut Canvas<'_>,
     s: &Slot,
-    box_spec: (f64, f64, f64, bool),
-    style: (&SlotPalette, &RowStyle, f64),
+    column: TimeColumn,
+    pal: &SlotPalette,
+    rs: &RowStyle,
+    k: f64,
 ) {
-    let ((x, cy, w, align_right), (pal, rs, k)) = (box_spec, style);
     let (label, kind) = time_label(s);
     if kind == TimeKind::None {
         return;
     }
-    match pal.time_mode {
-        TimeMode::Chalk => draw_chalk_time(c, (&label, kind), (x, cy), (pal, rs, k)),
-        TimeMode::TypoOnly => {
-            draw_typo_time(c, (&label, kind), (x, cy, w, align_right), (pal, rs, k));
-        }
-        TimeMode::MinimalRule(rule_col) => {
-            draw_typo_time(c, (&label, kind), (x, cy, w, align_right), (pal, rs, k));
-            let rx = x + w + 1.0 * k;
-            c.fill(&rect(rx, cy - 9.0 * k, 1.6, 18.0 * k), rule_col);
-        }
+    if pal.time_mode == TimeMode::Chalk {
+        draw_chalk_time(c, &label, kind, column.origin(), pal, rs, k);
+        return;
+    }
+    draw_typo_time(c, &label, kind, column, pal, rs, k);
+    if let TimeMode::MinimalRule(rule_col) = pal.time_mode {
+        let rx = column.right_edge() + k;
+        c.fill(
+            &rect(rx, column.origin().y - 9.0 * k, 1.6, 18.0 * k),
+            rule_col,
+        );
     }
 }
 
 fn draw_typo_time(
     c: &mut Canvas<'_>,
-    lbl: (&str, TimeKind),
-    box_spec: (f64, f64, f64, bool),
-    style: (&SlotPalette, &RowStyle, f64),
+    label: &str,
+    kind: TimeKind,
+    column: TimeColumn,
+    pal: &SlotPalette,
+    rs: &RowStyle,
+    k: f64,
 ) {
-    let ((label, kind), (x, cy, w, align_right), (pal, rs, k)) = (lbl, box_spec, style);
+    let cy = column.origin().y;
     match kind {
         TimeKind::Plain => {
             let t = rs.time.scaled(k);
-            let l = if align_right {
-                right(t, label, x + w, cy)
-            } else {
-                left(t, label, x, cy)
+            let l = match column {
+                TimeColumn::Right(..) => right(t, label, column.right_edge(), cy),
+                TimeColumn::Left(at, _) => left(t, label, at.x, cy),
             };
             c.text_mid(l, pal.time_fg);
         }
         TimeKind::Unsure => {
             let t = rs.pill.scaled(k);
             let lw = c.f.width(t, label);
-            let lx = if align_right { x + w - lw } else { x };
+            let lx = column.text_x(lw);
             c.text_mid(left(t, label, lx, cy - 1.0 * k), pal.unsure_fg);
             let uy = cy + t.size * 0.54;
             c.stroke_butt(
@@ -494,7 +529,7 @@ fn draw_typo_time(
         TimeKind::Changed => {
             let t = rs.pill.scaled(k);
             let lw = c.f.width(t, label);
-            let lx = if align_right { x + w - lw } else { x };
+            let lx = column.text_x(lw);
             c.text_mid(left(t, label, lx, cy - 1.5 * k), pal.changed_fg);
             let uy = cy + t.size * 0.52;
             c.fill(&rect(lx, uy, lw, 2.4 * k), pal.changed_bg);
@@ -502,7 +537,7 @@ fn draw_typo_time(
         TimeKind::Cancelled => {
             let t = rs.time.scaled(k);
             let lw = c.f.width(t, label);
-            let lx = if align_right { x + w - lw } else { x };
+            let lx = column.text_x(lw);
             text_struck(c, left(t, label, lx, cy), pal.muted);
         }
         TimeKind::None => {}
@@ -511,11 +546,13 @@ fn draw_typo_time(
 
 fn draw_chalk_time(
     c: &mut Canvas<'_>,
-    lbl: (&str, TimeKind),
-    at: (f64, f64),
-    style: (&SlotPalette, &RowStyle, f64),
+    label: &str,
+    kind: TimeKind,
+    Pt { x, y: cy }: Pt,
+    pal: &SlotPalette,
+    rs: &RowStyle,
+    k: f64,
 ) {
-    let ((label, kind), (x, cy), (pal, rs, k)) = (lbl, at, style);
     match kind {
         TimeKind::Plain => {
             c.text_mid(left(rs.time.scaled(k), label, x, cy), pal.time_fg);
@@ -572,7 +609,7 @@ pub fn draw_title_block(c: &mut Canvas<'_>, tb: &TitleBlock, at: Pt, pal: &SlotP
     for (i, line_str) in tb.main.iter().enumerate() {
         last_cy = y + tb.main_lh / 2.0;
         let is_last = i + 1 == tb.main.len();
-        draw_main_line(c, tb, (line_str, is_last, pt(x, last_cy)), (main_col, pal));
+        draw_main_line(c, tb, line_str, is_last, pt(x, last_cy), main_col, pal);
         y += tb.main_lh;
     }
     for sub_str in &tb.sub {
@@ -586,17 +623,19 @@ pub fn draw_title_block(c: &mut Canvas<'_>, tb: &TitleBlock, at: Pt, pal: &SlotP
         } else {
             pt(x + tb.tag_x, last_cy)
         };
-        draw_tag_chips(c, tb.tag_t, &tb.tags, (tag_pt, pal));
+        draw_tag_chips(c, tb.tag_t, &tb.tags, tag_pt, pal);
     }
 }
 
 fn draw_main_line(
     c: &mut Canvas<'_>,
     tb: &TitleBlock,
-    spec: (&str, bool, Pt),
-    inks: (Rgba, &SlotPalette),
+    l: &str,
+    last: bool,
+    at: Pt,
+    main_col: Rgba,
+    pal: &SlotPalette,
 ) {
-    let ((l, last, at), (main_col, pal)) = (spec, inks);
     let main_mid = c.f.mid(tb.main_t);
     let base = at.y + main_mid;
     let lw = c.f.width(tb.main_t, l);
@@ -642,8 +681,13 @@ fn draw_main_line(
     }
 }
 
-fn draw_tag_chips(c: &mut Canvas<'_>, t: Txt, tags: &[String], at: (Pt, &SlotPalette)) {
-    let (Pt { mut x, y: cy }, pal) = at;
+fn draw_tag_chips(
+    c: &mut Canvas<'_>,
+    t: Txt,
+    tags: &[String],
+    Pt { mut x, y: cy }: Pt,
+    pal: &SlotPalette,
+) {
     match pal.tag_mode {
         TagMode::Bracket { fg } => {
             for tag in tags {
@@ -672,8 +716,15 @@ fn draw_tag_chips(c: &mut Canvas<'_>, t: Txt, tags: &[String], at: (Pt, &SlotPal
     }
 }
 
-pub fn draw_off_inline(c: &mut Canvas<'_>, slot: &Slot, at: (Pt, f64), style: (Txt, Txt, OffInks)) {
-    let ((pos, max_w), (main_t, sub_t, inks)) = (at, style);
+pub fn draw_off_inline(
+    c: &mut Canvas<'_>,
+    slot: &Slot,
+    pos: Pt,
+    max_w: f64,
+    main_t: Txt,
+    sub_t: Txt,
+    inks: OffInks,
+) {
     let off = layout_off(c.f, slot, (main_t, sub_t), max_w);
     off.draw_with_inks(c, pos, inks);
 }

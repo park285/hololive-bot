@@ -150,7 +150,8 @@ pub fn fact(video_id: &str, status: FactStatus) -> SessionFact {
 }
 
 pub fn scope_evidence(
-    (at, id): (SystemTime, i64),
+    at: SystemTime,
+    id: i64,
     completeness: Completeness,
     sessions: Vec<SessionFact>,
 ) -> Evidence {
@@ -190,7 +191,8 @@ fn sort_decision(decision: &mut Decision) {
 
 pub fn assert_same_decision(
     full: &State,
-    (mut want, mut got): (Decision, Decision),
+    mut want: Decision,
+    mut got: Decision,
     omitted: &BTreeSet<String>,
 ) {
     sort_decision(&mut want);
@@ -276,7 +278,8 @@ fn started(video_id: &str, started_at: SystemTime) -> SessionFact {
 
 fn complete_with_past_ended(at: SystemTime, ended_at: SystemTime) -> Evidence {
     scope_evidence(
-        (at, 1001),
+        at,
+        1001,
         Completeness::Complete,
         vec![
             ended("end-1", ended_at),
@@ -291,7 +294,8 @@ fn complete_with_past_ended(at: SystemTime, ended_at: SystemTime) -> Evidence {
 
 fn late_live(at: SystemTime, started_at: SystemTime) -> Evidence {
     scope_evidence(
-        (at, 1002),
+        at,
+        1002,
         Completeness::Partial,
         vec![
             fact("up-1", FactStatus::Upcoming),
@@ -325,19 +329,20 @@ fn scenarios(base: SystemTime) -> Vec<Scenario> {
         },
         scenario(
             "complete empty",
-            scope_evidence((at, 1003), Completeness::Complete, Vec::new()),
+            scope_evidence(at, 1003, Completeness::Complete, Vec::new()),
         ),
         Scenario {
             omit_active_history: true,
             ..scenario(
                 "partial existing positives",
-                scope_evidence((at, 1004), Completeness::Partial, positives),
+                scope_evidence(at, 1004, Completeness::Partial, positives),
             )
         },
         scenario(
             "partial new upcoming replays history",
             scope_evidence(
-                (at, 1005),
+                at,
+                1005,
                 Completeness::Partial,
                 vec![fact(NEW_UPCOMING, FactStatus::Upcoming)],
             ),
@@ -345,7 +350,8 @@ fn scenarios(base: SystemTime) -> Vec<Scenario> {
         scenario(
             "partial first live replays history",
             scope_evidence(
-                (at, 1006),
+                at,
+                1006,
                 Completeness::Partial,
                 vec![fact("up-1", FactStatus::Live)],
             ),
@@ -487,7 +493,7 @@ async fn scoped_and_full(
     let ids: Vec<String> = channel_ids.iter().chain(&payload).cloned().collect();
     let mut full = load_unscoped(querier, &ids).await;
     if scenario.omit_active_history {
-        load_slots(querier, &mut full, (&[], None), evidence)
+        load_slots(querier, &mut full, &[], None, evidence)
             .await
             .expect("current slot");
     } else {
@@ -520,7 +526,7 @@ async fn check_scenario(fixture: &Fixture, channel_ids: &[String], scenario: &Sc
     let want = reduce(full.clone(), evidence, HOUR, evidence.received_at).expect("full reduce");
     let mut got =
         reduce(narrowed.clone(), evidence, HOUR, evidence.received_at).expect("scoped reduce");
-    assert_same_decision(&full, (want, got.clone()), &omitted);
+    assert_same_decision(&full, want, got.clone(), &omitted);
     persist_decision(&tx, &narrowed.sessions, &mut got)
         .await
         .expect("persist");
@@ -592,7 +598,7 @@ pub async fn replay_matches_full(
         .collect();
     let want = reduce(full.clone(), evidence, HOUR, evidence.received_at).expect("full reduce");
     let got = reduce(state.clone(), evidence, HOUR, evidence.received_at).expect("scoped reduce");
-    assert_same_decision(&full, (want, got.clone()), &omitted);
+    assert_same_decision(&full, want, got.clone(), &omitted);
     got
 }
 
@@ -604,7 +610,7 @@ fn first_positive_evidence(base: SystemTime, (video_id, status): (&str, FactStat
     if status == FactStatus::Upcoming && video_id != NEW_UPCOMING {
         sessions.push(fact(NEW_UPCOMING, FactStatus::Upcoming));
     }
-    scope_evidence((base + 5 * MINUTE, 1100), Completeness::Partial, sessions)
+    scope_evidence(base + 5 * MINUTE, 1100, Completeness::Partial, sessions)
 }
 
 fn assert_first_positive(session: &SessionState, status: FactStatus, base: SystemTime) {
@@ -715,7 +721,7 @@ async fn head_only_session_loads_history_like_go_empty_origin() {
     let head_only = &state.sessions["head-only"];
     assert_eq!(head_only.lifecycle_origin, LifecycleOrigin::MetadataOnly);
     assert!(!head_only.present && head_only.head_present);
-    let mut evidence = scope_evidence((base, 1200), Completeness::Complete, Vec::new());
+    let mut evidence = scope_evidence(base, 1200, Completeness::Complete, Vec::new());
     evidence.continuity = Continuity::Contiguous;
     load_for_positive(&lease, &mut state, &evidence)
         .await

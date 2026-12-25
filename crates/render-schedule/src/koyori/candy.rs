@@ -197,27 +197,28 @@ fn rows(c: &mut Canvas<'_>, sheet: Rect, v: &View<'_>) {
                 hex(0xECCAD9),
             );
         }
-        day_row(c, (sheet.x, &pal), cell, (ctx, ry));
+        day_row(c, sheet.x, &pal, cell, ctx, ry);
         ry += cell.h;
     }
 }
 
 fn day_row(
     c: &mut Canvas<'_>,
-    sheet: (f64, &SlotPalette),
+    sx: f64,
+    pal: &SlotPalette,
     cell: &crate::smartrows::Cell,
-    at: (RowCtx, f64),
+    ctx: RowCtx,
+    ry: f64,
 ) {
-    let ((sx, pal), (ctx, ry)) = (sheet, at);
     let cy = ry + cell.h / 2.0;
     day_stub(c, sx, &cell.d, (ry, cell.h, cy));
     if cell.d.slots.is_empty() {
         empty_dash(c, ctx.time_x, cy, hex(0xE8C6D5));
     } else if cell.d.off() {
-        off_row(c, &cell.d, (ctx, cy), pal.mark);
+        off_row(c, &cell.d, ctx, cy, pal.mark);
     } else {
         let sy = ry + (cell.h - cell.content) / 2.0;
-        draw_slot_list(c, cell, ctx, (pal, &ROW, sy));
+        draw_slot_list(c, cell, ctx, pal, &ROW, sy);
     }
 }
 
@@ -255,8 +256,7 @@ fn day_stub(c: &mut Canvas<'_>, sx: f64, d: &Day, at: (f64, f64, f64)) {
     );
 }
 
-fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
-    let (ctx, cy) = at;
+fn off_row(c: &mut Canvas<'_>, d: &Day, ctx: RowCtx, cy: f64, mark: Rgba) {
     let inks = KokoroInks {
         line: hex(0x6B4E57),
         body: hex(0xFFFDFD),
@@ -274,8 +274,11 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
     draw_off_inline(
         c,
         &d.slots[0],
-        (pt(ctx.time_x + 54.0, cy), max_w),
-        (ROW.main.scaled(ctx.k), ROW.sub.scaled(ctx.k), off_inks),
+        pt(ctx.time_x + 54.0, cy),
+        max_w,
+        ROW.main.scaled(ctx.k),
+        ROW.sub.scaled(ctx.k),
+        off_inks,
     );
 }
 

@@ -167,7 +167,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
             );
             off.draw(c, pt(time_x + 40.0, cy), (st.sub, st.sub));
         } else {
-            slots(c, (st, &rs), cell, (ctx, y + (rh - cell.content) / 2.0));
+            slots(c, st, &rs, cell, ctx, y + (rh - cell.content) / 2.0);
         }
     }
     footer(c, t, &v.updated, st);
@@ -269,8 +269,7 @@ pub struct Cap {
     pub k: f64,
 }
 
-fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f64)) {
-    let ((st, rs), (ctx, mut sy)) = (sty, at);
+fn slots(c: &mut Canvas<'_>, st: &Style, rs: &RowStyle, cell: &Cell, ctx: Ctx, mut sy: f64) {
     let k = ctx.k;
     let cap_h = 40.0 * k;
     for (j, sb) in cell.slots.iter().enumerate() {
@@ -292,7 +291,7 @@ fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f6
             h: cap_h,
             k,
         };
-        time(c, (st, rs), (&sb.s, kind, &label), cap);
+        time(c, st, rs, &sb.s, kind, &label, cap);
         title(c, st, sb, (pt(ctx.time_x + ctx.title_x, top), pcy, k));
         sy += sb.h + rs.slot_gap * k;
     }
@@ -300,11 +299,13 @@ fn slots(c: &mut Canvas<'_>, sty: (&Style, &RowStyle), cell: &Cell, at: (Ctx, f6
 
 fn time(
     c: &mut Canvas<'_>,
-    sty: (&Style, &RowStyle),
-    what: (&super::prepare::Slot, TimeKind, &str),
+    st: &Style,
+    rs: &RowStyle,
+    s: &super::prepare::Slot,
+    kind: TimeKind,
+    label: &str,
     cap: Cap,
 ) {
-    let ((st, rs), (s, kind, label)) = (sty, what);
     let Cap { x, cy, w, h, k } = cap;
     let sh = Rect::new(x, cy - h / 2.0, w, h).rrect(h / 2.0);
     match kind {

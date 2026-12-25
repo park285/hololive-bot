@@ -74,12 +74,7 @@ async fn single(lease: &Lease, index: usize) -> (String, i64) {
     (group, unit_id)
 }
 
-async fn delivery(
-    lease: &Lease,
-    event: i64,
-    index: usize,
-    (group, unit_id): (&str, i64),
-) -> String {
+async fn delivery(lease: &Lease, event: i64, index: usize, group: &str, unit_id: i64) -> String {
     let dedupe = format!("ops-delivery-{index}");
     lease
         .query_one(&DELIVERY, &[&event, &dedupe, &group, &unit_id])
@@ -116,7 +111,7 @@ async fn seed_one(lease: &Lease, event: i64, index: usize, shared: Option<i64>) 
         Some(unit_id) => ("ops-group".to_owned(), unit_id),
         None => single(lease, index).await,
     };
-    delivery(lease, event, index, (&group, unit_id)).await
+    delivery(lease, event, index, &group, unit_id).await
 }
 
 type AuditRow = (String, String, String, bool);

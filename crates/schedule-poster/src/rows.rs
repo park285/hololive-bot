@@ -167,7 +167,7 @@ impl Shared {
     ) -> Result<Option<Outcome>, Failure> {
         let deadline = Instant::now() + state.budget;
         match self
-            .extract_one(item, roster, (deadline, state.translate_budget))
+            .extract_one(item, roster, deadline, state.translate_budget)
             .await
         {
             Ok(outcome) => Ok(Some(outcome)),
@@ -244,7 +244,8 @@ impl Shared {
         &self,
         item: &PendingRows,
         roster: Option<Arc<Roster>>,
-        (deadline, translate_budget): (Instant, Duration),
+        deadline: Instant,
+        translate_budget: Duration,
     ) -> Result<Outcome, Fault> {
         let (image, terms, memo) = self.load_rows_inputs(item).await?;
         let members: &[Member] = roster.as_deref().map_or(&[], Roster::members);
@@ -361,7 +362,9 @@ impl Shared {
 
     pub(super) async fn translate_attempts<T: Send>(
         &self,
-        (poster_id, stage, prompt): (i64, &'static str, &str),
+        poster_id: i64,
+        stage: &'static str,
+        prompt: &str,
         deadline: Instant,
         accept: impl Fn(Vec<TranslatedRow>) -> Result<T, StageError> + Sync,
     ) -> Result<T, StageError> {
@@ -406,13 +409,14 @@ impl Shared {
         let checker = RowChecker::new(input.owner, input.named);
         let accept = |translated: Vec<TranslatedRow>| -> Result<Vec<Row>, StageError> {
             Ok(combine(
-                (input.base, input.extracted),
+                input.base,
+                input.extracted,
                 &translated,
                 item.week,
                 &checker,
             )?)
         };
-        self.translate_attempts((item.id, STAGE_TRANSLATE, &prompt), deadline, accept)
+        self.translate_attempts(item.id, STAGE_TRANSLATE, &prompt, deadline, accept)
             .await
             .map_err(|error| {
                 let unavailable = error.service_failure() && !error.rejected();
@@ -466,7 +470,8 @@ fn convert_rows(item: &PendingRows, rows: &[Row]) -> Result<Outcome, Fault> {
 }
 
 pub fn combine(
-    (base, extracted): (&[Row], &[ExtractedRow]),
+    base: &[Row],
+    extracted: &[ExtractedRow],
     translated: &[TranslatedRow],
     week: Week,
     checker: &RowChecker<'_>,

@@ -491,7 +491,8 @@ async fn other_published_schedules_carry_every_matched_change() {
 
 async fn save_collected(
     fx: &Fixture,
-    (poster_id, span): (i64, crate::scheduleposter::Week),
+    poster_id: i64,
+    span: crate::scheduleposter::Week,
     expected: Option<crate::scheduleposter::CollectedExpected>,
     rows: &[crate::scheduleposter::Row],
 ) -> CollectedSaveOutcome {
@@ -576,7 +577,7 @@ async fn collected_poster_is_isolated_from_official_paths_and_notices() {
     let span = week("2026-11-09", "2026-11-15");
     let poster_id = collected_poster_id(SOPHIA, span);
     assert_eq!(
-        save_collected(&fx, (poster_id, span), None, &[full_row()]).await,
+        save_collected(&fx, poster_id, span, None, &[full_row()]).await,
         CollectedSaveOutcome::Saved
     );
     assert_eq!(
@@ -643,7 +644,7 @@ async fn collected_poster_detects_concurrent_polish_and_preserves_edit() {
     let poster_id = collected_poster_id(SOPHIA, span);
     let initial = [row("2026-11-10", "초기 번역")];
     assert_eq!(
-        save_collected(&fx, (poster_id, span), None, &initial).await,
+        save_collected(&fx, poster_id, span, None, &initial).await,
         CollectedSaveOutcome::Saved
     );
     let before = collected_snapshot(&fx, span).await;
@@ -651,7 +652,7 @@ async fn collected_poster_detects_concurrent_polish_and_preserves_edit() {
 
     let overwrite = [row("2026-11-10", "덮어쓰기 시도")];
     assert_eq!(
-        save_collected(&fx, (poster_id, span), Some(before.expected()), &overwrite).await,
+        save_collected(&fx, poster_id, span, Some(before.expected()), &overwrite).await,
         CollectedSaveOutcome::Stale
     );
 
@@ -665,7 +666,7 @@ async fn collected_poster_detects_concurrent_polish_and_preserves_edit() {
     let after_second = collected_snapshot(&fx, span).await;
     assert_eq!(after_second.rows_revision, after.rows_revision + 1);
     assert_eq!(
-        save_collected(&fx, (poster_id, span), Some(after.expected()), &overwrite).await,
+        save_collected(&fx, poster_id, span, Some(after.expected()), &overwrite).await,
         CollectedSaveOutcome::Stale
     );
 
@@ -674,7 +675,8 @@ async fn collected_poster_detects_concurrent_polish_and_preserves_edit() {
     assert_eq!(
         save_collected(
             &fx,
-            (poster_id, span),
+            poster_id,
+            span,
             Some(after_second.expected()),
             &refreshed
         )
@@ -693,7 +695,7 @@ async fn collected_poster_is_excluded_from_posts_and_images() {
     let span = week("2026-11-09", "2026-11-15");
     let poster_id = collected_poster_id(SOPHIA, span);
     assert_eq!(
-        save_collected(&fx, (poster_id, span), None, &[full_row()]).await,
+        save_collected(&fx, poster_id, span, None, &[full_row()]).await,
         CollectedSaveOutcome::Saved
     );
     let req = CardRequest {
@@ -740,7 +742,7 @@ async fn collected_poster_does_not_block_official_candidate_coverage() {
     let span = week("2026-11-09", "2026-11-15");
     let poster_id = collected_poster_id(SOPHIA, span);
     assert_eq!(
-        save_collected(&fx, (poster_id, span), None, &[full_row()]).await,
+        save_collected(&fx, poster_id, span, None, &[full_row()]).await,
         CollectedSaveOutcome::Saved
     );
     let thumb = ThumbnailCandidate {
@@ -779,7 +781,8 @@ async fn collected_poster_honors_admin_reject() {
     assert_eq!(
         save_collected(
             &fx,
-            (poster_id, span),
+            poster_id,
+            span,
             None,
             &[row("2026-11-10", "초기 번역")]
         )
@@ -796,7 +799,8 @@ async fn collected_poster_honors_admin_reject() {
     assert_eq!(
         save_collected(
             &fx,
-            (poster_id, span),
+            poster_id,
+            span,
             Some(rejected.expected()),
             &[row("2026-11-12", "부활 시도")],
         )
@@ -812,7 +816,7 @@ async fn official_poster_record_rows_atomically_supersedes_collected_poster() {
     let collected_id = collected_poster_id(SOPHIA, span);
     let initial = [row("2026-11-10", "수집 잡담")];
     assert_eq!(
-        save_collected(&fx, (collected_id, span), None, &initial).await,
+        save_collected(&fx, collected_id, span, None, &initial).await,
         CollectedSaveOutcome::Saved
     );
     let before = collected_snapshot(&fx, span).await;
@@ -846,7 +850,7 @@ async fn official_poster_record_rows_atomically_supersedes_collected_poster() {
     assert_eq!(notices, ["published:101"]);
     let late = [row("2026-11-10", "뒤늦은 수집")];
     assert_eq!(
-        save_collected(&fx, (collected_id, span), Some(before.expected()), &late).await,
+        save_collected(&fx, collected_id, span, Some(before.expected()), &late).await,
         CollectedSaveOutcome::SupersededByOfficial
     );
 }
@@ -859,7 +863,8 @@ async fn partially_overlapping_official_poster_keeps_collected_days_it_does_not_
     assert_eq!(
         save_collected(
             &fx,
-            (collected_id, span),
+            collected_id,
+            span,
             None,
             &[row("2026-11-14", "수집 토요일")]
         )
@@ -893,7 +898,8 @@ async fn partially_overlapping_official_poster_keeps_collected_days_it_does_not_
     assert_eq!(
         save_collected(
             &fx,
-            (collected_id, span),
+            collected_id,
+            span,
             Some(kept.expected()),
             &[row("2026-11-15", "수집 일요일")]
         )

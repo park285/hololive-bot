@@ -459,7 +459,8 @@ fn reading_calls(fx: &Pipeline) -> (usize, usize, usize) {
 
 async fn readings_after_a_cycle(
     fx: &Pipeline,
-    (models, down): (&PosterModels, Option<&'static str>),
+    models: &PosterModels,
+    down: Option<&'static str>,
     state: &mut ChangesLoop,
 ) -> (usize, usize, usize) {
     models.set_down(down);
@@ -475,7 +476,7 @@ async fn readings_across_outages(
     let mut state = ChangesLoop::default();
     let mut readings = Vec::new();
     for down in outages {
-        readings.push(readings_after_a_cycle(fx, (models, down), &mut state).await);
+        readings.push(readings_after_a_cycle(fx, models, down, &mut state).await);
     }
     readings
 }
@@ -509,11 +510,10 @@ async fn a_match_outage_does_not_judge_a_photo_of_another_week_again() {
 async fn an_earlier_change_rematches_the_weekly_poster_without_reading_it_again() {
     let (fx, models) = weekly_photo(THIS_WEEK).await;
     let mut state = ChangesLoop::default();
-    let untranslated = (&*models, Some("title_ko"));
-    let first = readings_after_a_cycle(&fx, untranslated, &mut state).await;
+    let first = readings_after_a_cycle(&fx, &models, Some("title_ko"), &mut state).await;
     assert_eq!((match_calls(&fx), first), (1, (1, 1, 3)));
     *models.page.lock().expect("page") = POSTER_AND_EARLIER_PAGE;
-    let second = readings_after_a_cycle(&fx, (&models, None), &mut state).await;
+    let second = readings_after_a_cycle(&fx, &models, None, &mut state).await;
     assert_eq!((match_calls(&fx), second), (3, (1, 1, 3)));
     assert_eq!(
         fx.texts("SELECT kind FROM schedule_poster_changes ORDER BY post_id")

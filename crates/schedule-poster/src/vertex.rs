@@ -76,9 +76,10 @@ impl Vertex {
     pub fn new(
         http: reqwest::Client,
         tokens: Arc<TokenSource>,
-        (project, location): (&str, &str),
+        project_location: (&str, &str),
         base: &str,
     ) -> Self {
+        let (project, location) = project_location;
         Self {
             http,
             tokens,
@@ -117,7 +118,7 @@ impl Vertex {
             .timeout
             .map_or(call.deadline, |timeout| (now + timeout).min(call.deadline));
         let body = request::encode(call.contents, call.config, token);
-        let read = self.send_and_read((call.model, body), deadline, streamed);
+        let read = self.send_and_read(call.model, body, deadline, streamed);
         let outcome = tokio::time::timeout_at(deadline, read)
             .await
             .unwrap_or(Err(VertexError::Timeout));
@@ -127,7 +128,8 @@ impl Vertex {
 
     async fn send_and_read(
         &self,
-        (model, body): (&str, Vec<u8>),
+        model: &str,
+        body: Vec<u8>,
         deadline: Instant,
         streamed: &mut stream::Streamed,
     ) -> Result<(), VertexError> {

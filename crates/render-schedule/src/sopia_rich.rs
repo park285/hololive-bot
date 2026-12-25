@@ -274,9 +274,9 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
                 st.card_border,
             );
         } else if d.off() {
-            off_row(c, st, (d, fit.k), (r, time_x, cy));
+            off_row(c, st, d, fit.k, r, time_x, cy);
         } else {
-            slots(c, st, (cell, ctx), (r, y + (rh - cell.content) / 2.0));
+            slots(c, st, cell, ctx, r, y + (rh - cell.content) / 2.0);
         }
     }
     footer(c, st, t, &v.updated);
@@ -316,8 +316,7 @@ fn card_frame(c: &mut Canvas<'_>, st: &Style, r: Rect, d: &Day) {
     }
 }
 
-fn off_row(c: &mut Canvas<'_>, st: &Style, dk: (&Day, f64), at: (Rect, f64, f64)) {
-    let ((d, k), (r, time_x, cy)) = (dk, at);
+fn off_row(c: &mut Canvas<'_>, st: &Style, d: &Day, k: f64, r: Rect, time_x: f64, cy: f64) {
     let off_t = tracked(35.0 * k, Face::Round, 3.5);
     let off = layout_off(c.f, &d.slots[0], (off_t, ROW.sub.scaled(k)), r.w - 180.0);
     let ow = off.width(c.f);
@@ -345,8 +344,7 @@ fn off_row(c: &mut Canvas<'_>, st: &Style, dk: (&Day, f64), at: (Rect, f64, f64)
     off.draw(c, pt(start_x + 44.0, cy), (st.sub, st.sub));
 }
 
-fn slots(c: &mut Canvas<'_>, st: &Style, cc: (&Cell, Ctx), at: (Rect, f64)) {
-    let ((cell, ctx), (r, mut sy)) = (cc, at);
+fn slots(c: &mut Canvas<'_>, st: &Style, cell: &Cell, ctx: Ctx, r: Rect, mut sy: f64) {
     let (k, time_x) = (ctx.k, ctx.time_x);
     let cap_h = 42.0 * k;
     for (j, sb) in cell.slots.iter().enumerate() {
@@ -372,8 +370,10 @@ fn slots(c: &mut Canvas<'_>, st: &Style, cc: (&Cell, Ctx), at: (Rect, f64)) {
         time(
             c,
             st,
-            (kind, &label),
-            (Rect::new(time_x, pcy, cell.cap_w[j], cap_h), k),
+            kind,
+            &label,
+            Rect::new(time_x, pcy, cell.cap_w[j], cap_h),
+            k,
         );
         sb.tb
             .draw(c, pt(time_x + ctx.title_x, top), (st.ink, st.sub));
@@ -381,8 +381,7 @@ fn slots(c: &mut Canvas<'_>, st: &Style, cc: (&Cell, Ctx), at: (Rect, f64)) {
     }
 }
 
-fn time(c: &mut Canvas<'_>, st: &Style, what: (TimeKind, &str), at: (Rect, f64)) {
-    let ((kind, label), (cap, k)) = (what, at);
+fn time(c: &mut Canvas<'_>, st: &Style, kind: TimeKind, label: &str, cap: Rect, k: f64) {
     let (x, cy, w, h) = (cap.x, cap.y, cap.w, cap.h);
     let body = Rect::new(x, cy - h / 2.0, w, h).rrect(h / 2.0);
     match kind {

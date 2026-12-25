@@ -1,14 +1,15 @@
 #!/bin/sh
-set -eu
+set -efu
 
 usage() {
-  echo "usage: $0 --package <crate> --bin <cargo-bin>:<artifact>[:<features>]... --output-dir <abs> --version <non-empty> --revision <40-lower-hex> --target <x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu> --target-cpu <cpu>" >&2
+  echo "usage: $0 (--service <name> | --package <crate> [--bin <cargo-bin>:<artifact>[:<features>]]...) --output-dir <abs> --version <non-empty> --revision <40-lower-hex> --target <x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu> --target-cpu <cpu>" >&2
   echo "  optional: --allow-unknown-revision (local/dev only; accepts revision=unknown)" >&2
   echo "  optional: --auditable (embed the dependency list with cargo auditable)" >&2
   exit 2
 }
 
 package=
+service=0
 specs=
 output_dir=
 version=
@@ -20,10 +21,14 @@ auditable=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --package|--bin|--output-dir|--version|--revision|--target|--target-cpu)
+    --package|--service|--bin|--output-dir|--version|--revision|--target|--target-cpu)
       [ $# -ge 2 ] || usage
       case "$1" in
-        --package) package=$2 ;;
+        --package|--service)
+          [ -z "${package}" ] && [ -n "$2" ] || usage
+          package=$2
+          if [ "$1" = --service ]; then service=1; fi
+          ;;
         --bin)
           case "$2" in
             *[!A-Za-z0-9:,_-]*|'') usage ;;
@@ -52,13 +57,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "${package}" ] && [ -n "${specs}" ] && [ -n "${output_dir}" ] && [ -n "${version}" ] && [ -n "${revision}" ] && [ -n "${target}" ] && [ -n "${target_cpu}" ] || usage
+[ -n "${package}" ] && [ -n "${output_dir}" ] && [ -n "${version}" ] && [ -n "${revision}" ] && [ -n "${target}" ] && [ -n "${target_cpu}" ] || usage
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [ -z "${specs}" ]; then
+  specs=$(jq -er --arg package "${package}" '
+    .[$package] | select(type == "array" and length > 0)
+    | select(all(.[]; type == "string" and test("^[A-Za-z0-9_-]+:[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*)?\\z")))
+    | join(" ")' "${script_dir}/rust-artifacts.json") || usage
+elif [ "${service}" -eq 1 ]; then
+  usage
+fi
+[ -n "${specs}" ] || usage
 
 case "${package}" in
   *[!a-z0-9-]*) usage ;;
 esac
 
 spec_fields() {
+  case "$1" in *[!A-Za-z0-9:,_-]*|*:|*:,*|*,,*|*,) usage ;; esac
   spec_bin=${1%%:*}
   spec_rest=${1#*:}
   [ "${spec_rest}" != "$1" ] || usage
@@ -68,9 +84,11 @@ spec_fields() {
     *:*) spec_features=${spec_rest#*:} ;;
   esac
   [ -n "${spec_bin}" ] && [ -n "${spec_artifact}" ] || usage
-  case "${spec_features}" in
-    *:*) usage ;;
-  esac
+  case "${spec_bin}${spec_artifact}" in *,*) usage ;; esac
+  case "${spec_features}" in *:*) usage ;; esac
+  if [ "${package}" = hololive-api ] && [ "${spec_bin}" = db-migrate ]; then
+    [ "${spec_features}" = deployment-only ] || usage
+  fi
 }
 
 artifacts=" "
@@ -137,8 +155,7 @@ case "${target_cpu}" in
     ;;
 esac
 
-script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-root_dir=$(CDPATH='' cd -- "${script_dir}/../.." && pwd)
+root_dir=$(CDPATH='' cd -- "${script_dir}/../.." && pwd -P)
 [ -f "${root_dir}/hololive/${package}/Cargo.toml" ] || {
   echo "${package} crate is missing under ${root_dir}" >&2
   exit 1
@@ -172,7 +189,6 @@ target_dir=${CARGO_TARGET_DIR:-${root_dir}/target}
 lock_sha=$(sha256sum "${root_dir}/Cargo.lock")
 lock_sha=${lock_sha%% *}
 printf '%s\n' "${lock_sha}" >"${tmp_dir}/cargo-lock.sha256"
-release_dir="${target_dir}/${target}/release"
 
 echo "[${package}-build] target=${target} target-cpu=${target_cpu} toolchain=${toolchain} version=${version} revision=${revision}"
 
@@ -192,12 +208,20 @@ run_cargo() {
 }
 
 stamp_binary() {
-  printf '%s/%s\n' "${package}" "${spec_bin}" >"${tmp_dir}/${spec_artifact}.identity"
+  executable=$(jq -ner --arg manifest "${root_dir}/hololive/${package}/Cargo.toml" \
+    --arg bin "${spec_bin}" --arg features "${spec_features}" '
+      [inputs | select(.reason == "compiler-artifact" and .manifest_path == $manifest
+        and .target.kind == ["bin"] and .target.name == $bin and .profile.test == false
+        and .executable != null)] |
+      if length != 1 then error("expected one Cargo executable for \($bin)")
+      elif (.[0].features | sort) != ($features | split(",") | sort) then error("unexpected Cargo features for \($bin)")
+      else .[0].executable end' "${tmp_dir}/cargo.jsonl")
+  printf '%s/%s%s\n' "${package}" "${spec_bin}" "${spec_features:+:${spec_features}}" >"${tmp_dir}/${spec_artifact}.identity"
   "${objcopy_bin}" --add-section ".hololive.cargo-lock=${tmp_dir}/cargo-lock.sha256" \
     --set-section-flags .hololive.cargo-lock=noload,readonly \
     --add-section ".hololive.bin=${tmp_dir}/${spec_artifact}.identity" \
     --set-section-flags .hololive.bin=noload,readonly \
-    "${release_dir}/${spec_bin}" "${tmp_dir}/${spec_artifact}"
+    "${executable}" "${tmp_dir}/${spec_artifact}"
 }
 
 build_feature_set() {
@@ -213,7 +237,7 @@ build_feature_set() {
   if [ -n "${group}" ]; then
     set -- --features "${group}" "$@"
   fi
-  run_cargo --locked --release --target "${target}" -p "${package}" "$@"
+  run_cargo --locked --release --message-format=json-render-diagnostics --target "${target}" -p "${package}" "$@" >"${tmp_dir}/cargo.jsonl"
   for spec in ${specs}; do
     spec_fields "${spec}"
     if [ "${spec_features}" = "${group}" ]; then
@@ -267,7 +291,7 @@ for spec in ${specs}; do
   binaries_json="${binaries_json}${separator}
     \"bin/${spec_artifact}\": {
       \"package\": \"${package}\",
-      \"bin\": \"${spec_bin}\"
+      \"bin\": \"${spec_bin}\"${spec_features:+, \"features\": \"${spec_features}\"}
     }"
   files_json="${files_json}${separator}
     \"bin/${spec_artifact}\": \"${sum}\""

@@ -75,7 +75,7 @@ async fn status(harness: &Harness, method: &str, path: &str, key: Option<&str>) 
 }
 
 #[tokio::test]
-async fn api_key_and_not_found_replies_match_the_go_router() {
+async fn api_key_checks_precede_unknown_route_rejection() {
     let harness = Harness::new().await;
     let unauthorized = r#"{"error":"unauthorized","message":"API key required"}"#;
     let forbidden = r#"{"error":"forbidden","message":"invalid API key"}"#;
@@ -85,6 +85,20 @@ async fn api_key_and_not_found_replies_match_the_go_router() {
         ("GET", "/api/holo/members", Some("wrong"), 403, forbidden),
         ("GET", "/api/holo/members", Some(" "), 403, forbidden),
         ("GET", "/api/holo/unknown", Some(KEY), 404, not_found),
+        (
+            "GET",
+            "/api/holo/members/12/unknown",
+            Some(KEY),
+            404,
+            not_found,
+        ),
+        (
+            "PATCH",
+            "/api/holo/members/12/unknown/",
+            Some(KEY),
+            404,
+            not_found,
+        ),
         ("GET", "/unknown", None, 401, unauthorized),
         ("GET", "/unknown", Some(KEY), 404, not_found),
         ("DELETE", "/api/holo/members", Some(KEY), 404, not_found),
@@ -103,21 +117,6 @@ async fn api_key_and_not_found_replies_match_the_go_router() {
     for (method, path, key, expected, body) in cases {
         let (code, text) = status(&harness, method, path, key).await;
         assert_eq!((code, text.as_str()), (expected, body), "{method} {path}");
-    }
-    harness.stop().await;
-}
-
-#[tokio::test]
-async fn retired_schedule_card_template_is_not_routed_or_redirected() {
-    let harness = Harness::new().await;
-    for path in [
-        "/api/holo/members/12/schedule-card-template",
-        "/api/holo/members/12/schedule-card-template/",
-    ] {
-        for method in ["GET", "PATCH"] {
-            let (code, _) = status(&harness, method, path, Some(KEY)).await;
-            assert_eq!(code, 404, "{method} {path}");
-        }
     }
     harness.stop().await;
 }

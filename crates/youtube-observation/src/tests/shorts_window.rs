@@ -175,7 +175,8 @@ async fn other_channel_window(content: &Content) -> i64 {
     let other = content
         .fixture
         .seed_lease(
-            (Provider::YouTubeJs, ObservationKind::ShortsList),
+            Provider::YouTubeJs,
+            ObservationKind::ShortsList,
             "UC_OTHER",
             "youtubejs_content",
         )
@@ -183,7 +184,9 @@ async fn other_channel_window(content: &Content) -> i64 {
     let payload = shorts_payload("UC_OTHER", Completeness::Partial, &["other"]);
     let envelope = list_envelope(
         &other,
-        (ObservationKind::ShortsList, "UC_OTHER", 1),
+        ObservationKind::ShortsList,
+        "UC_OTHER",
+        1,
         Completeness::Partial,
         payload,
     );

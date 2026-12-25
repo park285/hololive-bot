@@ -274,9 +274,9 @@ impl Formatter {
         renderer: &Renderer,
         outbox: &Outbox,
         name: Option<&String>,
-        context: (OffsetDateTime, &Metrics),
+        now: OffsetDateTime,
+        metrics: &Metrics,
     ) -> Prepared {
-        let (now, metrics) = context;
         let name = name.ok_or(FormatError::NameUnavailable)?;
         let context = post(&Self::display_name(renderer, name, metrics)?, outbox, now)?;
         requests(post_key(outbox.kind), &outbox.channel_id, &context)
@@ -330,7 +330,7 @@ impl Batch {
         let mut batch = Vec::new();
         for (index, outbox) in outboxes.iter().enumerate() {
             let name = self.names.get(&outbox.channel_id).and_then(Option::as_ref);
-            match Formatter::prepare(&self.renderer, outbox, name, (now, metrics)) {
+            match Formatter::prepare(&self.renderer, outbox, name, now, metrics) {
                 Ok(pair) => {
                     batch.extend(pair);
                     pending.push(index);

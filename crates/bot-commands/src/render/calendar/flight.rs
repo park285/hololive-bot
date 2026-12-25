@@ -124,7 +124,7 @@ impl Inner {
         path: Path,
     ) -> Option<Bytes> {
         self.shared
-            .open(&self.cache, (&key.album_key(), &key.record_hash()), path)
+            .open(&self.cache, &key.album_key(), &key.record_hash(), path)
             .await
     }
 

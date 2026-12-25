@@ -22,32 +22,34 @@ fi
 echo "[rust] cargo fmt --check"
 cargo fmt --all -- --check
 
-packages=()
-if [[ -n "${RUST_GATE_PACKAGES:-}" && "${RUST_GATE_PACKAGES}" != "all" ]]; then
-  read -r -a packages <<<"${RUST_GATE_PACKAGES}"
-fi
-
-clippy_args=()
-test_args=(--locked)
-needs_services=true
-if (( ${#packages[@]} > 0 )); then
-  needs_services=false
-  for pkg in "${packages[@]}"; do
-    clippy_args+=(--package "${pkg}")
-    test_args+=(-p "${pkg}")
-    case "${pkg}" in
-      hololive-process | hololive-po-broker | hololive-render | hololive-render-schedule | hololive-render-calendar) ;;
-      *) needs_services=true ;;
-    esac
-  done
+test_args=()
+if [[ "${RUST_GATE_PACKAGES:-all}" == all ]]; then
+  selection=(--workspace)
+  test_args=(--exclude hololive-scripttest)
+  mapfile -t packages < <(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[].name')
+  wait "$!"
 else
-  test_args+=(--workspace --exclude hololive-scripttest)
+  read -r -a packages <<< "${RUST_GATE_PACKAGES//$'\n'/ }"
+  (( ${#packages[@]} )) || usage
+  selection=("${packages[@]/#/--package=}")
 fi
 
-echo "[rust] clippy gate"
-bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . "${clippy_args[@]}"
+needs_postgres=false
+needs_valkey=false
+for pkg in "${packages[@]}"; do
+  cargo clippy --locked --all-targets -p "$pkg" -- -D warnings
+  case "$pkg" in
+    hololive-bot-durability | hololive-process | hololive-po-broker | hololive-render | hololive-render-schedule | hololive-render-calendar) ;;
+    hololive-valkey) needs_valkey=true ;;
+    *) needs_postgres=true; needs_valkey=true ;;
+  esac
+done
+cargo clippy --locked --all-targets "${selection[@]}" --all-features -- -D warnings
 
-if [[ "${needs_services}" == true ]]; then
+if [[ "$needs_valkey" == true ]]; then
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+  fi
   source scripts/ci/lib/ephemeral-postgres.sh
   source scripts/ci/lib/ephemeral-valkey.sh
   cleanup_ephemeral_services() {
@@ -57,8 +59,9 @@ if [[ "${needs_services}" == true ]]; then
   trap '(( ${BASH_SUBSHELL:-0} > 0 )) || cleanup_ephemeral_services' EXIT
   trap 'cleanup_ephemeral_services; exit 130' INT
   trap 'cleanup_ephemeral_services; exit 143' TERM
-  start_ephemeral_postgres "${POSTGRES_TEST_IMAGE:-}" "hololive-rusttest" "${POSTGRES_TEST_READY_TIMEOUT:-90}"
+  if [[ "$needs_postgres" == true ]]; then
+    start_ephemeral_postgres "${POSTGRES_TEST_IMAGE:-}" "hololive-rusttest" "${POSTGRES_TEST_READY_TIMEOUT:-90}"
+  fi
   start_ephemeral_valkey "${VALKEY_TEST_IMAGE:-}" "hololive-rusttest-valkey" "${VALKEY_TEST_READY_TIMEOUT:-60}"
 fi
-echo "[rust] cargo test ${test_args[*]}"
-cargo test "${test_args[@]}"
+cargo test --locked "${selection[@]}" "${test_args[@]}"
