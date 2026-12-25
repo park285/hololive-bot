@@ -2,7 +2,8 @@
 
 ## Role
 
-Alarm dispatch의 DLQ·격리 delivery를 확인하고 재처리 가능성을 판단하기 위한 운영 기준입니다. DLQ와 격리는 PostgreSQL dispatch outbox의 delivery 상태이며, Valkey에는 두지 않습니다([Valkey ephemeral contract](../contracts/valkey_ephemeral_contract.md)).
+Alarm dispatch의 DLQ·격리 delivery를 확인하고 재처리 가능성을 판단하기 위한 운영 기준입니다.
+DLQ와 격리는 PostgreSQL dispatch outbox의 delivery 상태이며, Valkey에는 두지 않습니다([Valkey ephemeral contract](../contracts/valkey_ephemeral_contract.md)).
 
 ## Normal status
 
@@ -21,7 +22,8 @@ Alarm dispatch의 DLQ·격리 delivery를 확인하고 재처리 가능성을 �
 | `alarm_dispatch_events` | room-agnostic event payload (DLQ·격리 뒤에도 보존) |
 | `alarm_dispatch_admin_actions` | 재처리 감사 이력 |
 
-퇴역한 Redis dispatch queue 키(`alarm:dispatch:queue`, `alarm:dispatch:retry`, `alarm:dispatch:dlq`)는 읽거나 쓰는 코드가 없고 예약 상수도 stack-audit 2026-09-26 T11에서 지웠습니다. 이 키로 진단하거나 재처리하지 않습니다.
+퇴역한 Redis dispatch queue 키(`alarm:dispatch:queue`, `alarm:dispatch:retry`, `alarm:dispatch:dlq`)는 읽거나 쓰는 코드가 없고 예약 상수도 stack-audit 2026-09-26 T11에서 지웠습니다.
+이 키로 진단하거나 재처리하지 않습니다.
 
 ## Diagnosis
 
@@ -40,7 +42,10 @@ sudo journalctl -u hololive-alarm-worker.service -n 300
 
 ## Replay
 
-재처리는 [admin dispatch operations](admin-dispatch-operations.md)의 감사되는 requeue를 사용합니다. 관리자 API를 쓸 수 없을 때만 감사 행을 함께 남기는 [수동 requeue SQL](alarm-worker.md#alarm-dispatch-pg-ledger)을 씁니다. 두 방법 모두 같은 send unit 전체를 한 번만 `retry`로 등록하며, 성공은 발송 완료가 아니라 retry 등록입니다. Valkey `LPUSH`나 감사 없는 SQL `UPDATE`로 재처리하지 않습니다.
+재처리는 [admin dispatch operations](admin-dispatch-operations.md)의 감사되는 requeue를 사용합니다.
+관리자 API를 쓸 수 없을 때만 감사 행을 함께 남기는 [수동 requeue SQL](alarm-worker.md#alarm-dispatch-pg-ledger)을 씁니다.
+두 방법 모두 같은 send unit 전체를 한 번만 `retry`로 등록하며, 성공은 발송 완료가 아니라 retry 등록입니다.
+Valkey `LPUSH`나 감사 없는 SQL `UPDATE`로 재처리하지 않습니다.
 
 ## Related contracts
 

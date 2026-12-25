@@ -6,7 +6,9 @@
 
 - 대상은 `COMMUNITY_POST`, `NEW_SHORT` 두 종류만 포함합니다.
 - 최근 24시간 판단 기준은 `youtube_content_alarm_tracking.actual_published_at`이고, 실제 게시 시각이 비어 있으면 `detected_at`로 대체합니다.
-- 발송 경로 값은 행에 저장하지 않습니다. 경로 근거는 alarm-worker 감사 로그의 `delivery_path`이며, 값은 `youtube_outbox_dispatcher` 하나입니다. [Delivery Logs](YOUTUBE_COMMUNITY_SHORTS_DELIVERY_LOGS.md)의 최종 결과 줄에서 읽습니다.
+- 발송 경로 값은 행에 저장하지 않습니다.
+  경로 근거는 alarm-worker 감사 로그의 `delivery_path`이며, 값은 `youtube_outbox_dispatcher` 하나입니다.
+  [Delivery Logs](YOUTUBE_COMMUNITY_SHORTS_DELIVERY_LOGS.md)의 최종 결과 줄에서 읽습니다.
 - 아래 조회는 게시물이 outbox와 room별 delivery로 진입했고 성공했는지를 보여 줍니다. 경로 값 자체는 로그로 대조합니다.
 
 ## Execute
@@ -78,10 +80,17 @@ SQL
 
 ## Readout
 
-- 이 조회는 게시물이 alarm-worker 경로(outbox, room별 delivery, 원장)에 진입했는지를 보여 줍니다. 게시물 단위 발송 판정(성공, 진행 중, 격리, 누락)은 같은 게시물의 [Send Counts](YOUTUBE_COMMUNITY_SHORTS_SEND_COUNTS_LAST_24H.md) `status`와 그 Readout으로만 합니다.
+- 이 조회는 게시물이 alarm-worker 경로(outbox, room별 delivery, 원장)에 진입했는지를 보여 줍니다.
+  게시물 단위 발송 판정(성공, 진행 중, 격리, 누락)은 같은 게시물의 [Send Counts](YOUTUBE_COMMUNITY_SHORTS_SEND_COUNTS_LAST_24H.md) `status`와 그 Readout으로만 합니다.
 - `success_send_count > 0`: outbox delivery 발송이 성공했습니다. 같은 `outbox_id`의 최종 결과 로그에서 `delivery_path = youtube_outbox_dispatcher`를 확인합니다.
 - `delivery_count = 0`이고 원장 room 수(`ledger_sent_room_count`, `ledger_quarantined_room_count`)가 있음: 발송한 outbox와 delivery가 `youtube_delivery.cleanup_after_ms`를 넘겨 지워졌지만, 원장으로 room 진입이 확인됩니다.
 - `pending_outbox_count > 0`이고 `delivery_count = 0`: outbox가 room별 delivery로 아직 fan-out되지 않았습니다.
 - `outbox_count > 0`, `sent_outbox_count = outbox_count`, `delivery_count = 0`, 원장 room 수 0: 구독 room이 없어 outbox가 delivery 없이 SENT로 끝났습니다.
-- `failed_outbox_count > 0`이고 `delivery_count = 0`: 구독 조회 등 fan-out이 재시도 한도까지 실패한 outbox가 있습니다. outbox `error`로 사유를 확인합니다. `youtube_delivery.revive_enabled`가 켜져 있으면 `last_revivable_outbox_created_at`부터 `youtube_delivery.revive_freshness_window_ms`가 지나기 전까지 revive가 다시 fan-out할 수 있습니다. 같은 게시물의 다른 outbox나 원장 room이 있을 수 있으므로 누락인지는 Send Counts `status`로 판정합니다.
-- `outbox_count = 0`: outbox가 없습니다. alarm-worker 경로에 진입하지 않았거나 끝난 outbox가 정리됐습니다. 원장 room이 있으면 정리된 경우이고, 원장 room도 없으면 DB만으로는 구분할 수 없습니다. Send Counts `status`(`quarantined`, `in_progress`, `sent_outbox_cleaned`, `tracking_only_outbox_cleaned`, `outbox_missing`)를 따릅니다.
+- `failed_outbox_count > 0`이고 `delivery_count = 0`: 구독 조회 등 fan-out이 재시도 한도까지 실패한 outbox가 있습니다.
+  outbox `error`로 사유를 확인합니다.
+  `youtube_delivery.revive_enabled`가 켜져 있으면 `last_revivable_outbox_created_at`부터 `youtube_delivery.revive_freshness_window_ms`가 지나기 전까지 revive가 다시 fan-out할 수 있습니다.
+  같은 게시물의 다른 outbox나 원장 room이 있을 수 있으므로 누락인지는 Send Counts `status`로 판정합니다.
+- `outbox_count = 0`: outbox가 없습니다.
+  alarm-worker 경로에 진입하지 않았거나 끝난 outbox가 정리됐습니다.
+  원장 room이 있으면 정리된 경우이고, 원장 room도 없으면 DB만으로는 구분할 수 없습니다.
+  Send Counts `status`(`quarantined`, `in_progress`, `sent_outbox_cleaned`, `tracking_only_outbox_cleaned`, `outbox_missing`)를 따릅니다.

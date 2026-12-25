@@ -14,7 +14,11 @@
 
 ## Services
 
-- `services/hololive-api.md`
+- `services/hololive-api.md` - 서비스 공통 규칙과 주제별 문서 안내
+- `services/schedule-poster.md`, `services/schedule-poster-changes.md` - 주간 일정 포스터와 일정 변경·알림
+- `services/image-rendering.md` - 달력과 일정표 이미지
+- `services/youtube-observation.md` - 유튜브 관측 저장과 보존
+- `services/broadcast-type.md` - 방송 유형 판정
 - `services/alarm-worker.md`
 - `services/collector.md`
 - `services/x-spaces.md`
@@ -53,5 +57,7 @@
 
 ## Active Implementation Plans
 
-- [YouTube 수집 경계 정리와 DB 보존 적체 해소 통합 계획](plans/2026-10-25-youtube-collection-and-retention-remediation.md) - collector·YouTube.js helper 경계 결함과 DB 보존 적체·보호 이력·인덱스 회수의 단계 순서, 의존, 검증·승인 경계. 세부 근거는 [DB 계획](plans/2026-10-25-db-growth-and-retention-remediation.md)과 [경계 리뷰 기록](../review/2026-10-25-youtube-collector-go-js-boundary-review.md)에 있습니다. 1~3단계 운영 적용, 4~6단계 미실행.
+- [YouTube 수집 경계 정리와 DB 보존 적체 해소 통합 계획](plans/2026-10-25-youtube-collection-and-retention-remediation.md) - collector·YouTube.js helper 경계 결함과 DB 보존 적체·보호 이력·인덱스 회수의 단계 순서, 의존, 검증·승인 경계.
+  세부 근거는 [DB 계획](plans/2026-10-25-db-growth-and-retention-remediation.md)과 [경계 리뷰 기록](../review/2026-10-25-youtube-collector-go-js-boundary-review.md)에 있습니다.
+  1~3단계 운영 적용, 4~6단계 미실행.
 - [hololive-api Rust 전환 구현·패키징 및 리뷰 인계](plans/2026-12-08-hololive-api-rust-conversion.md) - H12 보강 및 H13a~H15 Rust 구현·패키징 요약, 모듈 맵, 검증 결과와 컷오버 전 남은 작업.

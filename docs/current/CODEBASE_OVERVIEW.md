@@ -1,10 +1,14 @@
 # Codebase Overview
 
-이 문서는 `hololive-bot` 코드베이스를 처음 보는 개발자가 전체 구조와 주요 실행 경로를 빠르게 파악하기 위한 온보딩 문서입니다. 운영 인벤토리의 정본은 `PROJECT_MAP.md`, 책임 경계의 정본은 `SERVICE_OWNERSHIP.md`, 배포 기준의 정본은 `DEPLOYMENT_BASELINE.md`입니다.
+이 문서는 `hololive-bot` 코드베이스를 처음 보는 개발자가 전체 구조와 주요 실행 경로를 빠르게 파악하기 위한 온보딩 문서입니다.
+운영 인벤토리의 정본은 `PROJECT_MAP.md`, 책임 경계의 정본은 `SERVICE_OWNERSHIP.md`, 배포 기준의 정본은 `DEPLOYMENT_BASELINE.md`입니다.
 
 ## 한 줄 요약
 
-`hololive-bot`은 제품 코드가 Rust인 모노레포입니다(`collector`·`hololive-api`·`alarm-worker`가 모두 Rust 크레이트입니다). Kakao/Iris 봇 ingress, 알람 처리, collector AP fleet, 관리자 API, 공유 라이브러리를 `hololive-api` 통합 런타임(bot/admin/YouTube plane), `alarm-worker`, `collector`가 소유합니다. 중앙은 rootful Podman Quadlet, Seoul collector `b`와 kapu collector `d`도 rootful Podman Quadlet, Osaka collector `a`는 native systemd로 운영합니다. 관리자 웹은 iris-seoul의 `iris-console.service`가 제공합니다.
+`hololive-bot`은 제품 코드가 Rust인 모노레포입니다(`collector`·`hololive-api`·`alarm-worker`가 모두 Rust 크레이트입니다).
+Kakao/Iris 봇 ingress, 알람 처리, collector AP fleet, 관리자 API, 공유 라이브러리를 `hololive-api` 통합 런타임(bot/admin/YouTube plane), `alarm-worker`, `collector`가 소유합니다.
+중앙은 rootful Podman Quadlet, Seoul collector `b`와 kapu collector `d`도 rootful Podman Quadlet, Osaka collector `a`는 native systemd로 운영합니다.
+관리자 웹은 iris-seoul의 `iris-console.service`가 제공합니다.
 
 ## 큰 구조
 
@@ -28,7 +32,11 @@
 └── deploy/compose/                 # shared runtime contracts (README only)
 ```
 
-루트 [`Cargo.toml`](../../Cargo.toml)은 Rust 크레이트 36개를 한 작업공간으로 묶습니다. `hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 27개를 둡니다. 디렉터리 이름에서 `hololive-`를 생략해도 Cargo 명령에서는 기존 패키지 이름을 씁니다. `collector`는 Rust 바이너리이며, `hololive-api`는 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있고, `alarm-worker`도 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있습니다. 웹 구현·자격 증명·SSR·네이티브 배포는 `../iris-console`이 소유합니다.
+루트 [`Cargo.toml`](../../Cargo.toml)은 Rust 크레이트 36개를 한 작업공간으로 묶습니다.
+`hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 27개를 둡니다.
+디렉터리 이름에서 `hololive-`를 생략해도 Cargo 명령에서는 기존 패키지 이름을 씁니다.
+`collector`는 Rust 바이너리이며, `hololive-api`는 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있고, `alarm-worker`도 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있습니다.
+웹 구현·자격 증명·SSR·네이티브 배포는 `../iris-console`이 소유합니다.
 
 ## Runtime Services
 
@@ -51,7 +59,8 @@ The current production runtime set is three runtimes (`collector`, `hololive-api
 - runtime contracts under `crates/model/src/contracts`;
 - PostgreSQL/Valkey clients in `crates/db/src/postgres.rs` and `crates/valkey/src/lib.rs`; the Holodex API client in `crates/holodex/src/`, template sample data in `crates/store/src/template/fixtures/`, worker observability in `crates/alarm-checker/src/metrics.rs`.
 
-실행 구현의 조립은 각 module이 소유합니다. Rust `hololive-api`는 설정 적재의 `src/config`, process 자원과 3-Plane 조립의 `src/app`(및 `src/cmd`, `src/bin/hololive-api.rs`), `src/bot`에, bot 명령과 이미지 렌더링은 `crates/bot-commands`, bot durable 저장소는 `crates/bot-durability`, admin plane은 `crates/admin`, 일정 포스터 수집·행 추출·변경 감지는 `crates/schedule-poster`, YouTube plane은 `crates/youtube`(runtime)와 `crates/youtube-canonical`·`crates/youtube-reconcile`·`crates/youtube-observation`·`crates/youtube-projection`, admin·bot plane이 함께 쓰는 코드는 `crates/api-shared` 크레이트에 구현되어 있습니다.
+실행 구현의 조립은 각 module이 소유합니다.
+Rust `hololive-api`는 설정 적재의 `src/config`, process 자원과 3-Plane 조립의 `src/app`(및 `src/cmd`, `src/bin/hololive-api.rs`), `src/bot`에, bot 명령과 이미지 렌더링은 `crates/bot-commands`, bot durable 저장소는 `crates/bot-durability`, admin plane은 `crates/admin`, 일정 포스터 수집·행 추출·변경 감지는 `crates/schedule-poster`, YouTube plane은 `crates/youtube`(runtime)와 `crates/youtube-canonical`·`crates/youtube-reconcile`·`crates/youtube-observation`·`crates/youtube-projection`, admin·bot plane이 함께 쓰는 코드는 `crates/api-shared` 크레이트에 구현되어 있습니다.
 Observation publish는 Rust `crates/collector-lease/src/publish`, consume와 private reducer는 `hololive-api` YouTube plane이 소유합니다. Worker의 구독 서비스·private cache,
 dedup·queue·dispatch outbox, alarm dispatch runner·formatter는 worker의 `crates/alarm-checker/src/dedup.rs`, `crates/alarm-core/src/ledger.rs`, `crates/alarm-dispatch/src`가 소유합니다.
 공용 strict 환경 파싱은 `iris-shared-envutil` crate, 순수 정책은 shared `hololive/hololive-shared/src/runtimepolicy.rs`, 설정 구획 타입·loader·순수 검증은
@@ -73,7 +82,8 @@ Kakao / Iris
   -> Kakao / Iris response
 ```
 
-The `hololive-api` bot plane owns webhook ingress and user-facing command routing. It must not take over alarm scheduling loops, proactive dispatch consumption, or shift admin responsibilities outside its plane.
+The `hololive-api` bot plane owns webhook ingress and user-facing command routing.
+It must not take over alarm scheduling loops, proactive dispatch consumption, or shift admin responsibilities outside its plane.
 
 ### YouTube Collection Flow
 
@@ -88,7 +98,9 @@ hololive-api YouTube plane
   -> Iris / Kakao egress
 ```
 
-YouTube notifications require the collector fleet and the `hololive-api` YouTube plane consumer. `alarm-worker` owns final delivery. Duplicate suppression depends on observation identity, PostgreSQL collection fences, and the dispatch worker's delivery claims.
+YouTube notifications require the collector fleet and the `hololive-api` YouTube plane consumer.
+`alarm-worker` owns final delivery.
+Duplicate suppression depends on observation identity, PostgreSQL collection fences, and the dispatch worker's delivery claims.
 
 ### Config / Queue / Coordination Flow
 
@@ -119,13 +131,18 @@ Queue and Pub/Sub behavior should be checked against `QUEUE_AND_PUBSUB_CONTRACTS
 | kapu collector `d` | rootful Podman Quadlet `hololive-collector-d.service`와 격리 issuer `hololive-youtube-po-d.service` | 수동 설치(`deploy/podman/kapu/README.md`). osaka2는 2026-11-04 공개 진입점으로 바뀌어 collector를 두지 않습니다. |
 | 통합 관리자 웹 | iris-seoul의 `iris-console.service` | Iris Console 운영 절차; 이 저장소의 [연결 경계](runbooks/admin-dashboard.md) |
 
-`scripts/deploy/ap-hosts/*.conf`의 `AP_RUNTIME_MODE`는 Osaka에 `native`를 지정하며 다른 값은 받지 않습니다. iris-seoul `b`와 kapu `d`는 ap-hosts 대상이 아닙니다. 상태 확인은 `scripts/logs/`, host별 완료 판정은 `scripts/deploy/ap-completion-check.sh`와 collector runbook을 따릅니다.
+`scripts/deploy/ap-hosts/*.conf`의 `AP_RUNTIME_MODE`는 Osaka에 `native`를 지정하며 다른 값은 받지 않습니다.
+iris-seoul `b`와 kapu `d`는 ap-hosts 대상이 아닙니다.
+상태 확인은 `scripts/logs/`, host별 완료 판정은 `scripts/deploy/ap-completion-check.sh`와 collector runbook을 따릅니다.
 
 Live deploy, restart, rollback, secret writes, and production config mutation require explicit operator approval.
 
 ## Collector Fleet Notes
 
-`collector` is the four-member AP fleet: Osaka `a` (host-native, 30005), Seoul `b` (iris-seoul Podman Quadlet, 30015), central unsuffixed `collector` (`c`, Quadlet, 30025), kapu `d` (rootful Podman Quadlet, 30015 loopback·metrics `10.89.15.14:30096`). There is no extra central singleton beyond fleet member `c`. All four members share PostgreSQL collection leases through distinct `hololive_collector_a`/`b`/`c`/`d` logins over `verify-full` TLS. The important invariants are:
+`collector` is the four-member AP fleet: Osaka `a` (host-native, 30005), Seoul `b` (iris-seoul Podman Quadlet, 30015), central unsuffixed `collector` (`c`, Quadlet, 30025), kapu `d` (rootful Podman Quadlet, 30015 loopback·metrics `10.89.15.14:30096`).
+There is no extra central singleton beyond fleet member `c`.
+All four members share PostgreSQL collection leases through distinct `hololive_collector_a`/`b`/`c`/`d` logins over `verify-full` TLS.
+The important invariants are:
 
 - collector owns fetch/normalize/lease/checkpoint/`source_observations` Publish only;
 - `hololive-api` YouTube plane owns claim/finalize, canonical persist, notification intent, live-end finalizer, and retention;
@@ -154,7 +171,8 @@ Live deploy, restart, rollback, secret writes, and production config mutation re
 
 ## Verification Commands
 
-Use the smallest command that matches the change. For Rust workspace changes, run the Rust gate and the release artifact verification of each affected service (`<svc>` is `hololive-api`, `hololive-alarm-worker` or `hololive-collector`):
+Use the smallest command that matches the change.
+For Rust workspace changes, run the Rust gate and the release artifact verification of each affected service (`<svc>` is `hololive-api`, `hololive-alarm-worker` or `hololive-collector`):
 
 ```bash
 RUST_TEST_THREADS=4 bash scripts/ci/rust-gate.sh
@@ -170,9 +188,11 @@ cargo build --locked --workspace
 RUST_TEST_THREADS=4 bash scripts/ci/rust-gate.sh
 ```
 
-`./build-all.sh --no-bump --build-only` only builds Podman images; it never deploys. Central rollout follows the release runbook with explicit operator approval.
+`./build-all.sh --no-bump --build-only` only builds Podman images; it never deploys.
+Central rollout follows the release runbook with explicit operator approval.
 
-For documentation-only changes, review the diff and verify referenced source/command paths. For implementation changes affecting runtime ownership, use the existing product boundary checks:
+For documentation-only changes, review the diff and verify referenced source/command paths.
+For implementation changes affecting runtime ownership, use the existing product boundary checks:
 
 ```bash
 ./scripts/architecture/ci-boundary-gate.sh

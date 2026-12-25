@@ -2,9 +2,12 @@
 
 ## 상태와 소유권
 
-`Holodex`는 live/upcoming/channel identity의 primary source입니다. 공식 일정 source는 `Holodex`가 실패한 경우 org upcoming을 보충하는 secondary source입니다. channel schedule(`Provider::channel_schedule`)은 Holodex만 원천으로 쓰고 실패를 그대로 돌려줍니다.
+`Holodex`는 live/upcoming/channel identity의 primary source입니다.
+공식 일정 source는 `Holodex`가 실패한 경우 org upcoming을 보충하는 secondary source입니다.
+channel schedule(`Provider::channel_schedule`)은 Holodex만 원천으로 쓰고 실패를 그대로 돌려줍니다.
 
-공식 일정 source는 `GET https://schedule.hololive.tv/api/list/2`만 소비합니다. `/lives/hololive` HTML scraper, source mode, API-to-HTML fallback 및 관련 rollback branch는 지원하지 않습니다.
+공식 일정 source는 `GET https://schedule.hololive.tv/api/list/2`만 소비합니다.
+`/lives/hololive` HTML scraper, source mode, API-to-HTML fallback 및 관련 rollback branch는 지원하지 않습니다.
 
 공식 일정 API는 다음 경로에 참여하지 않습니다.
 
@@ -42,7 +45,9 @@ Base URL은 HTTPS origin이어야 하며 userinfo, path, query, fragment를 포�
 
 unknown field는 허용합니다. malformed JSON은 decode 오류, root/container type drift는 schema 오류로 구분합니다.
 
-response body는 모든 status/content-type/read 경로에서 닫습니다. 성공 body와 오류 body의 drain은 bounded입니다. body limit 초과는 `httputil::ReadError::TooLarge` 원인을 `Error::Oversize`로 보존합니다.
+response body는 모든 status/content-type/read 경로에서 닫습니다.
+성공 body와 오류 body의 drain은 bounded입니다.
+body limit 초과는 `httputil::ReadError::TooLarge` 원인을 `Error::Oversize`로 보존합니다.
 
 ## Row 처리 계약
 
@@ -57,9 +62,13 @@ response body는 모든 status/content-type/read 경로에서 닫습니다. 성�
 - `datetime`은 `2006/01/02 15:04:05` 형식이며 `Asia/Tokyo`에서 parse됩니다.
 - `name` 또는 `talent.name`이 non-empty입니다.
 
-일부 invalid row는 skip하고 metric에 기록합니다. non-empty payload의 모든 row가 invalid이면 structure-drift 오류를 반환합니다. schema-valid empty `dateGroupList` 또는 empty `videoList`는 성공-empty입니다.
+일부 invalid row는 skip하고 metric에 기록합니다.
+non-empty payload의 모든 row가 invalid이면 structure-drift 오류를 반환합니다.
+schema-valid empty `dateGroupList` 또는 empty `videoList`는 성공-empty입니다.
 
-video identity는 검증된 `v` query입니다. output link는 `https://www.youtube.com/watch?v={id}`로 canonicalize합니다. 같은 video ID가 반복되면 첫 유효 row를 기준으로 deduplicate하고, 뒤 row의 non-empty provider title/HTTPS thumbnail만 보완합니다.
+video identity는 검증된 `v` query입니다.
+output link는 `https://www.youtube.com/watch?v={id}`로 canonicalize합니다.
+같은 video ID가 반복되면 첫 유효 row를 기준으로 deduplicate하고, 뒤 row의 non-empty provider title/HTTPS thumbnail만 보완합니다.
 
 ## Field mapping
 
@@ -77,7 +86,12 @@ video identity는 검증된 `v` query입니다. output link는 `https://www.yout
 
 `collaboTalents`는 owner 판정에 사용하지 않습니다. talent icon URL도 현재 domain에 저장하지 않습니다.
 
-공식 collector는 `collaboTalents[].name`만 guest evidence로 보존합니다. 빈 배열은 솔로 일정으로 해석하며, 호스트 자신의 이름은 제외합니다. 이 값은 `youtube_schedule_items.collabo_talent_names`에 저장되고, 기존 호스트 live/upcoming Kakao 알림에 표시용 `콜라보:` 한 줄로만 붙습니다. collab 멤버 구독자에게 알림을 팬아웃하지 않습니다. 이 표시는 Holodex mentions를 쓰지 않습니다. Holodex collector는 mentions의 채널 ID를 holodex 행의 `collabo_talent_names`에 따로 담고, 일정 포스터 변경 감지만 이 값을 읽습니다([hololive-api](../services/hololive-api.md)의 2-1).
+공식 collector는 `collaboTalents[].name`만 guest evidence로 보존합니다.
+빈 배열은 솔로 일정으로 해석하며, 호스트 자신의 이름은 제외합니다.
+이 값은 `youtube_schedule_items.collabo_talent_names`에 저장되고, 기존 호스트 live/upcoming Kakao 알림에 표시용 `콜라보:` 한 줄로만 붙습니다.
+collab 멤버 구독자에게 알림을 팬아웃하지 않습니다.
+이 표시는 Holodex mentions를 쓰지 않습니다.
+Holodex collector는 mentions의 채널 ID를 holodex 행의 `collabo_talent_names`에 따로 담고, 일정 포스터 변경 감지만 이 값을 읽습니다([일정 변경 감지](../services/schedule-poster-changes.md)의 2-1).
 
 ## Channel identity
 
@@ -92,7 +106,9 @@ video identity는 검증된 `v` query입니다. output link는 `https://www.yout
 
 하나의 normalized key가 정확히 하나의 distinct ChannelID를 가리킬 때만 매핑합니다. 같은 ChannelID로 수렴하는 중복 alias는 하나로 인정합니다. 서로 다른 ChannelID가 충돌하거나 key가 없으면 `ChannelID`를 비워 둡니다.
 
-unmapped stream은 org upcoming 결과에 유지합니다. partial/contains matching은 사용하지 않습니다. 식별 색인을 만들 멤버 데이터를 적재하지 못하면 빈 색인으로 두지 않고 `Official`(`crates/holodex/src/official.rs`) 생성(기동)이 실패합니다.
+unmapped stream은 org upcoming 결과에 유지합니다.
+partial/contains matching은 사용하지 않습니다.
+식별 색인을 만들 멤버 데이터를 적재하지 못하면 빈 색인으로 두지 않고 `Official`(`crates/holodex/src/official.rs`) 생성(기동)이 실패합니다.
 
 ## Fallback semantics
 
@@ -105,7 +121,11 @@ cache -> Holodex /live
 
 Holodex success-empty는 authoritative empty이며 공식 API를 호출하지 않습니다. API fallback 결과에는 caller의 `hours` window와 기존 list limit을 적용합니다.
 
-모든 대상 org가 성공한 결과만 캐시합니다. `org=all`에서 일부 org만 성공하면 성공한 org의 stream과 함께 `StreamsError::Partial`(실패 org 목록 포함)를 반환하고 캐시하지 않습니다. Stream HTTP API는 이 오류를 500으로 응답하고 부분 목록을 내보내지 않습니다(부분 응답 필드는 별도 결정 전 추가하지 않음). 공식 API fallback이 stream을 하나도 찾지 못하면 빈 성공을 만들지 않고 primary 오류를 반환하며 캐시하지 않습니다. 호출자 context 취소로 끝난 primary는 fallback·재시도·캐시 없이 취소 오류를 반환합니다.
+모든 대상 org가 성공한 결과만 캐시합니다.
+`org=all`에서 일부 org만 성공하면 성공한 org의 stream과 함께 `StreamsError::Partial`(실패 org 목록 포함)를 반환하고 캐시하지 않습니다.
+Stream HTTP API는 이 오류를 500으로 응답하고 부분 목록을 내보내지 않습니다(부분 응답 필드는 별도 결정 전 추가하지 않음).
+공식 API fallback이 stream을 하나도 찾지 못하면 빈 성공을 만들지 않고 primary 오류를 반환하며 캐시하지 않습니다.
+호출자 context 취소로 끝난 primary는 fallback·재시도·캐시 없이 취소 오류를 반환합니다.
 
 workspace 예외 형식에 맞춰 다음을 함께 지킵니다(2026-10-02 보강).
 
@@ -127,27 +147,38 @@ channel cache -> Holodex /live?channel_id=...
               -> 실패는 그대로 오류(보충·캐시 없음)
 ```
 
-Holodex 실패를 YouTube channel source나 공식 API로 보충하던 경로, 그 보충 결과를 5분(`STREAMS_TTL`) 다시 캐시하던 provider 경로는 함께 삭제했습니다. 성공한 Holodex 결과만 `STREAMS_TTL`(`crates/holodex/src/provider.rs`) 동안 캐시합니다. T18(2026-09-26) 30일 로그에서 이 경로의 fallback 경고는 0건이었습니다.
+Holodex 실패를 YouTube channel source나 공식 API로 보충하던 경로, 그 보충 결과를 5분(`STREAMS_TTL`) 다시 캐시하던 provider 경로는 함께 삭제했습니다.
+성공한 Holodex 결과만 `STREAMS_TTL`(`crates/holodex/src/provider.rs`) 동안 캐시합니다.
+T18(2026-09-26) 30일 로그에서 이 경로의 fallback 경고는 0건이었습니다.
 
 ### Live
 
-Holodex live primary가 실패하면 source failure를 반환합니다. 공식 일정의 upcoming-only 결과로 success-empty를 만들지 않습니다. `live_status`의 YouTube live-status scraper fallback은 삭제했으며, alarm-worker는 이 source failure를 받으면 persisted live session으로 판단합니다.
+Holodex live primary가 실패하면 source failure를 반환합니다.
+공식 일정의 upcoming-only 결과로 success-empty를 만들지 않습니다.
+`live_status`의 YouTube live-status scraper fallback은 삭제했으며, alarm-worker는 이 source failure를 받으면 persisted live session으로 판단합니다.
 
 ## Cache와 동시성
 
-공식 API origin fetch는 process-local short TTL cache(`Inner::page`)와 `watch` 채널 기반 in-flight 공유(`Inner::inflight`, `crates/holodex/src/official.rs`)로 deduplicate합니다. shared fetch는 caller cancellation과 분리하되 configured timeout으로 bounded합니다. 각 waiter는 자신의 호출 취소를 즉시 관찰합니다.
+공식 API origin fetch는 process-local short TTL cache(`Inner::page`)와 `watch` 채널 기반 in-flight 공유(`Inner::inflight`, `crates/holodex/src/official.rs`)로 deduplicate합니다.
+shared fetch는 caller cancellation과 분리하되 configured timeout으로 bounded합니다.
+각 waiter는 자신의 호출 취소를 즉시 관찰합니다.
 
 cache에 저장하거나 caller에게 반환할 때 `Stream`을 `Arc<[Stream]>`에서 `to_vec()`으로 복제하여 caller mutation이 다른 요청으로 전파되지 않게 합니다.
 
 ## 관측성
 
-기존 metric 이름과 label set은 유지합니다. 공식 일정 보충 결과(org upcoming, `official_schedule_page`)는 이 metric 하나로만 기록합니다. `operation="channel_schedule"` 시계열은 channel schedule 보충 경로 삭제로 더 생기지 않습니다.
+기존 metric 이름과 label set은 유지합니다.
+공식 일정 보충 결과(org upcoming, `official_schedule_page`)는 이 metric 하나로만 기록합니다.
+`operation="channel_schedule"` 시계열은 channel schedule 보충 경로 삭제로 더 생기지 않습니다.
 
 ```text
 hololive_holodex_official_schedule_fallback_total{operation,outcome,reason}
 ```
 
-`hololive_fallback_primary_total{service="youtube",operation="channel_schedule",outcome}`도 같은 이유로 더 생기지 않습니다. 호출자 취소로 끝난 primary는 실패가 아니라 `outcome="canceled"`입니다. `outcome="canceled"`는 호출자 context 취소만 뜻합니다. 호출자와 분리된 자체 단계 예산이 끝나 못 마친 target은 원천 실패이므로 `failed`/`partial`로 기록합니다.
+`hololive_fallback_primary_total{service="youtube",operation="channel_schedule",outcome}`도 같은 이유로 더 생기지 않습니다.
+호출자 취소로 끝난 primary는 실패가 아니라 `outcome="canceled"`입니다.
+`outcome="canceled"`는 호출자 context 취소만 뜻합니다.
+호출자와 분리된 자체 단계 예산이 끝나 못 마친 target은 원천 실패이므로 `failed`/`partial`로 기록합니다.
 
 API source 관측 metric은 다음과 같습니다.
 
