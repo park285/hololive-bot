@@ -155,8 +155,15 @@ impl TitleBlock {
         self.status == Status::Cancelled
     }
 
-    fn draw_main_line(&self, c: &mut Canvas<'_>, line: (&str, bool, Pt), inks: (Rgba, Rgba)) {
-        let ((l, last, at), (main_col, sub_col)) = (line, inks);
+    fn draw_main_line(
+        &self,
+        c: &mut Canvas<'_>,
+        l: &str,
+        last: bool,
+        at: Pt,
+        main_col: Rgba,
+        sub_col: Rgba,
+    ) {
         let (x, cy) = (at.x, at.y);
         let main_mid = c.f.mid(self.main_t);
         let base = cy + main_mid;
@@ -190,7 +197,7 @@ impl TitleBlock {
         for (i, l) in self.main.iter().enumerate() {
             last_cy = y + self.main_lh / 2.0;
             let last = i + 1 == self.main.len();
-            self.draw_main_line(c, (l, last, Pt { x, y: last_cy }), (main_col, sub_col));
+            self.draw_main_line(c, l, last, Pt { x, y: last_cy }, main_col, sub_col);
             y += self.main_lh;
         }
         for l in &self.sub {
@@ -212,7 +219,7 @@ impl TitleBlock {
                 y: last_cy,
             }
         };
-        draw_chips(c, self.tag_t, &self.tags, (at, sub_col));
+        draw_chips(c, self.tag_t, &self.tags, at, sub_col);
     }
 }
 
@@ -258,8 +265,7 @@ fn fit_chips(f: &Fonts<'_>, t: Txt, tags: &[String], max_w: f64) -> Vec<String> 
     out
 }
 
-fn draw_chips(c: &mut Canvas<'_>, t: Txt, tags: &[String], at: (Pt, Rgba)) {
-    let (Pt { mut x, y: cy }, col) = at;
+fn draw_chips(c: &mut Canvas<'_>, t: Txt, tags: &[String], Pt { mut x, y: cy }: Pt, col: Rgba) {
     let h = t.size * 1.5;
     for tag in tags {
         let w = c.f.width(t, tag) + 2.0 * chip_pad(t);
@@ -446,9 +452,10 @@ fn build_table(
     f: &Fonts<'_>,
     days: &[Day],
     spec: &Spec<'_>,
-    mode: (f64, bool),
+    k: f64,
+    tight: bool,
 ) -> Attempt<(TableFit, f64)> {
-    let ((k, tight), st) = (mode, spec.st);
+    let st = spec.st;
     let mut t = TableFit {
         k,
         time_w: time_col_w(f, days, st, k),
@@ -488,7 +495,7 @@ fn build_table(
 }
 
 pub fn fit_week(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>) -> TableFit {
-    let ((mut t, total), _) = fit_scale(|k, tight| build_table(f, days, spec, (k, tight)));
+    let ((mut t, total), _) = fit_scale(|k, tight| build_table(f, days, spec, k, tight));
     let n = float(t.heights.len());
     for h in &mut t.heights {
         *h += (spec.avail - total).max(0.0) / n;
@@ -643,8 +650,7 @@ pub struct TableRow<'a> {
     pub time_x: f64,
 }
 
-fn draw_time(c: &mut Canvas<'_>, tr: &TableRow<'_>, s: &Slot, at: (f64, &SlotPaint<'_>)) {
-    let (scy, sp) = at;
+fn draw_time(c: &mut Canvas<'_>, tr: &TableRow<'_>, s: &Slot, scy: f64, sp: &SlotPaint<'_>) {
     let (k, time_x, st) = (tr.fit.k, tr.time_x, tr.st);
     let cap_h = sp.cap_h * k;
     let (label, kind) = time_label(s);
@@ -693,7 +699,7 @@ pub fn draw_table_slots(c: &mut Canvas<'_>, tr: &TableRow<'_>, mut sy: f64, sp: 
         {
             sep(c, sy - tr.st.slot_gap * k / 2.0);
         }
-        draw_time(c, tr, &sb.s, (scy, sp));
+        draw_time(c, tr, &sb.s, scy, sp);
         let top = scy - sb.tb.height() / 2.0;
         sb.tb.draw(c, Pt { x: title_x, y: top }, (sp.ink, sp.sub));
         sy += sb.h + tr.st.slot_gap * k;

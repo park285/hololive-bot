@@ -5,7 +5,7 @@ use serde::Deserialize;
 use time::{OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
 use super::super::extracted::{ExtractedRow, MatchItem};
-use super::collect::{clean_post_text, display_name};
+use super::collect::{clean_post_text, display_name, one_line};
 use super::items::fold_item_text;
 use super::items::{Judged, judge_candidates, judge_items};
 use super::own_words;
@@ -13,7 +13,7 @@ use super::prompt::{
     PosterMatch, PosterWindow, build_match_prompt, build_poster_match_prompt,
     format_extracted_poster_rows, match_rows, poster_judge_body,
 };
-use super::streams::{linked_videos, one_line};
+use super::streams::linked_videos;
 use crate::tests::harness::{date, go_testdata};
 use crate::tests::server::{Reply, Seen};
 
@@ -129,7 +129,7 @@ async fn weekly_attachment_checks_channel_year_and_week_and_preserves_text_chang
         };
         let outcome = fx
             .shared
-            .judge_weekly_poster(&work, (body, &photo), (&[], &mut None))
+            .judge_weekly_poster(&work, body, &photo, &[], &mut None)
             .await
             .expect("attachment");
         assert_eq!(outcome, expected);
@@ -252,7 +252,7 @@ impl Sample {
         for recorded in &run.posts {
             let name = format!("{}/{}/{}", run.name, recorded.member, recorded.posted_at);
             let kept = prior.remove(&recorded.member).unwrap_or_default();
-            let next = self.check((&name, recorded, recorded.id), &kept, tails);
+            let next = self.check(&name, recorded, recorded.id, &kept, tails);
             prior.insert(recorded.member.clone(), next);
         }
         prior
@@ -287,9 +287,11 @@ impl Sample {
 
     fn check_tail(
         &self,
-        (name, recorded): (&str, &RecordedPost),
+        name: &str,
+        recorded: &RecordedPost,
         post: &Post,
-        (rows, prior): (&[Row], &[Change]),
+        rows: &[Row],
+        prior: &[Change],
     ) {
         let mut want = recorded.tail.clone();
         for fix in &recorded.tail_fix {
@@ -307,7 +309,9 @@ impl Sample {
 
     fn check(
         &self,
-        (name, recorded, id): (&str, &RecordedPost, i64),
+        name: &str,
+        recorded: &RecordedPost,
+        id: i64,
         prior: &[Change],
         tails: &mut usize,
     ) -> Vec<Change> {
@@ -315,7 +319,7 @@ impl Sample {
         let post = post(id, at(&recorded.posted_at), &recorded.body);
         if !recorded.tail.is_empty() {
             *tails += 1;
-            self.check_tail((name, recorded), &post, (&rows, prior));
+            self.check_tail(name, recorded, &post, &rows, prior);
         }
         let week = self.week();
         let judged = Judged {
@@ -354,7 +358,7 @@ fn candidate_changes_match_the_recorded_harness() {
             .cloned()
             .collect();
         let id = 1000 + i64::try_from(index).expect("index");
-        sample.check((&probe.name, probe, id), &prior, &mut tails);
+        sample.check(&probe.name, probe, id, &prior, &mut tails);
     }
     assert_eq!(tails, 38);
 }
@@ -555,7 +559,7 @@ fn display_names_and_linked_videos_match_go_vectors() {
     );
 }
 
-fn extracted(date: &str, start: Option<&str>, (status, text): (&str, &str)) -> ExtractedRow {
+fn extracted(date: &str, start: Option<&str>, status: &str, text: &str) -> ExtractedRow {
     ExtractedRow {
         date: date.to_owned(),
         start: start.map(str::to_owned),
@@ -566,16 +570,16 @@ fn extracted(date: &str, start: Option<&str>, (status, text): (&str, &str)) -> E
 }
 
 fn poster_rows() -> Vec<ExtractedRow> {
-    let mut badged = extracted("2026-11-10", Some("23:00"), ("planned", "歌枠 [Day Off]"));
+    let mut badged = extracted("2026-11-10", Some("23:00"), "planned", "歌枠 [Day Off]");
     badged.badges = vec!["EN] [x".to_owned(), "メン限".to_owned()];
     vec![
-        extracted("2026-11-08", Some("21:00"), ("planned", "before week")),
-        extracted("2026-11-09", Some("21:00"), ("planned", "before lower")),
-        extracted("2026-11-10", Some("20:00"), ("planned", "before posted")),
+        extracted("2026-11-08", Some("21:00"), "planned", "before week"),
+        extracted("2026-11-09", Some("21:00"), "planned", "before lower"),
+        extracted("2026-11-10", Some("20:00"), "planned", "before posted"),
         badged,
-        extracted("2026-11-11", Some("25:30"), ("tentative", "深夜")),
-        extracted("2026-11-12", None, ("off", "お休み")),
-        extracted("2026-11-16", None, ("planned", "after week")),
+        extracted("2026-11-11", Some("25:30"), "tentative", "深夜"),
+        extracted("2026-11-12", None, "off", "お休み"),
+        extracted("2026-11-16", None, "planned", "after week"),
     ]
 }
 

@@ -5,11 +5,25 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 
 ## 1. 범위와 SSOT
 
-- 문구의 정본은 API 전용 SQLite `templates.db`의 게시본입니다. 첫 설치 때 PostgreSQL `notification_templates`의 MiniJinja 본문과 `message_strings`의 단문을 한 트랜잭션에서 읽습니다. 이후 변경은 [템플릿 게시 절차](../runbooks/message-templates.md)를 따릅니다. 방송 이력처럼 formatter가 구조를 조합하는 표면에도 같은 문자 보호·강조·링크·접기 규칙을 적용합니다.
-- 단문은 `namespace/key` 형식으로 검증하고 본문의 중괄호를 그대로 유지합니다. 시간과 달력 등의 `%d`·`%s` 인자를 검사합니다. 필요한 키가 없으면 게시나 기동이 실패합니다. 명령 렌더링 실패는 `error/command_processing_failed`를 사용하며 예약 알림은 렌더링 실패 시 발송하지 않습니다. 키를 추가할 때는 `crates/store/src/template/strings.rs`와 시드 계약 테스트를 함께 갱신합니다.
-- 소비 plane은 3곳: bot plane formatter(`crates/bot-commands/src/formatter/`), alarm-worker(`crates/alarm-dispatch/src/render.rs`), alarm-worker YouTube outbox formatter(`crates/alarm-youtube/src/youtube/engine/format.rs`). 같은 키를 복수 plane이 렌더하므로 문구 변경 전에 §11 소비자 매트릭스를 확인한다.
-- API는 기동한 게시본을 사용합니다. 워커는 `templates.snapshot.json`에서 읽은 한 게시본을 발송 묶음마다 선택하고 `Renderer::render_batch`로 두 서식을 함께 렌더링합니다. 문구 선택에는 SQL을 실행하지 않습니다. MiniJinja 원문·출력의 한도는 각각 64 KiB이며 실행 예산은 fuel 200,000입니다. 초과하면 부분 결과를 반환하지 않습니다.
-- 프로젝트 필터는 `displayline`·`mdsafe`·`mdescape`·`truncate`·`trustedlink`(`crates/store/src/template/filters.rs`)이고 나머지는 minijinja 기본 필터다. 중간 값 크기는 따로 제한하지 않으며 최종 출력의 64KiB 검사와 fuel이 상한이다. 애플리케이션이 전달한 대형 데이터 자체의 할당은 이 제한의 격리 대상이 아니다.
+- 문구의 정본은 API 전용 SQLite `templates.db`의 게시본입니다.
+  첫 설치 때 PostgreSQL `notification_templates`의 MiniJinja 본문과 `message_strings`의 단문을 한 트랜잭션에서 읽습니다.
+  이후 변경은 [템플릿 게시 절차](../runbooks/message-templates.md)를 따릅니다.
+  방송 이력처럼 formatter가 구조를 조합하는 표면에도 같은 문자 보호·강조·링크·접기 규칙을 적용합니다.
+- 단문은 `namespace/key` 형식으로 검증하고 본문의 중괄호를 그대로 유지합니다.
+  시간과 달력 등의 `%d`·`%s` 인자를 검사합니다.
+  필요한 키가 없으면 게시나 기동이 실패합니다.
+  명령 렌더링 실패는 `error/command_processing_failed`를 사용하며 예약 알림은 렌더링 실패 시 발송하지 않습니다.
+  키를 추가할 때는 `crates/store/src/template/strings.rs`와 시드 계약 테스트를 함께 갱신합니다.
+- 소비 plane은 3곳: bot plane formatter(`crates/bot-commands/src/formatter/`), alarm-worker(`crates/alarm-dispatch/src/render.rs`), alarm-worker YouTube outbox formatter(`crates/alarm-youtube/src/youtube/engine/format.rs`).
+  같은 키를 복수 plane이 렌더하므로 문구 변경 전에 §11 소비자 매트릭스를 확인한다.
+- API는 기동한 게시본을 사용합니다.
+  워커는 `templates.snapshot.json`에서 읽은 한 게시본을 발송 묶음마다 선택하고 `Renderer::render_batch`로 두 서식을 함께 렌더링합니다.
+  문구 선택에는 SQL을 실행하지 않습니다.
+  MiniJinja 원문·출력의 한도는 각각 64 KiB이며 실행 예산은 fuel 200,000입니다.
+  초과하면 부분 결과를 반환하지 않습니다.
+- 프로젝트 필터는 `displayline`·`mdsafe`·`mdescape`·`truncate`·`trustedlink`(`crates/store/src/template/filters.rs`)이고 나머지는 minijinja 기본 필터다.
+  중간 값 크기는 따로 제한하지 않으며 최종 출력의 64KiB 검사와 fuel이 상한이다.
+  애플리케이션이 전달한 대형 데이터 자체의 할당은 이 제한의 격리 대상이 아니다.
 
 ## 2. 톤 원칙
 
@@ -51,13 +65,21 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 
 카카오 일반채팅은 RichText 서식을 표시하지 않습니다. 게시본은 `key.variant`로 `plain`과 `richtext`를 구분합니다. 기본값은 두 서식이 모두 필요합니다. 채널별 문구는 해당 서식이 있을 때만 우선합니다.
 
-- 확인된 오픈채팅(room type이 `O`로 시작하거나 room link가 있음)이고 `BOT_MARKDOWN_REPLIES=true`일 때만 `richtext` 변형을 RichText 경로로 보냅니다. 일반채팅·방 유형 미확인·비활성은 `plain` 변형을 `kakaoformat::render`로 바꿔 텍스트 경로로 보냅니다.
-- 방 유형 판정은 한 곳에서 한 번만 합니다. 알람 워커는 두 변형을 렌더해 `crates/alarm-dispatch/src/render.rs`의 `Variants`로 넘기고 `crates/store/src/iris/sender.rs`의 `Prepared::new`가 하나를 고릅니다. bot plane은 요청 진입 때 `hololive/hololive-api/src/bot/orchestration/transport/outbox_sink.rs`의 `OutboxTransport::reply_format`으로 판정해 `Format`을 `RequestReplySink`에 고정하며, formatter의 변형 선택과 저장되는 답장 종류(`stage_text`)가 같은 값을 씁니다. 판정할 수 없는 경로는 `plain`을 씁니다.
+- 확인된 오픈채팅(room type이 `O`로 시작하거나 room link가 있음)이고 `BOT_MARKDOWN_REPLIES=true`일 때만 `richtext` 변형을 RichText 경로로 보냅니다.
+  일반채팅·방 유형 미확인·비활성은 `plain` 변형을 `kakaoformat::render`로 바꿔 텍스트 경로로 보냅니다.
+- 방 유형 판정은 한 곳에서 한 번만 합니다.
+  알람 워커는 두 변형을 렌더해 `crates/alarm-dispatch/src/render.rs`의 `Variants`로 넘기고 `crates/store/src/iris/sender.rs`의 `Prepared::new`가 하나를 고릅니다.
+  bot plane은 요청 진입 때 `hololive/hololive-api/src/bot/orchestration/transport/outbox_sink.rs`의 `OutboxTransport::reply_format`으로 판정해 `Format`을 `RequestReplySink`에 고정하며, formatter의 변형 선택과 저장되는 답장 종류(`stage_text`)가 같은 값을 씁니다.
+  판정할 수 없는 경로는 `plain`을 씁니다.
 - 요청한 서식에서 채널, 전역, 기본 문구 순으로 찾습니다. 한 서식에만 채널 문구를 지정할 수 있습니다. 두 서식을 함께 바꾸려면 한 번에 게시합니다. 기본값에 필수 서식이 빠지면 게시할 수 없습니다.
 - `plain` 변형은 347 이전 일반 텍스트 본문입니다. 강조 없이 항목을 `N · ` 번호로 구분하고 동적 필드 보호는 아래 규칙을 따릅니다.
 - 두 변형은 같은 줄 구성(머리 문단의 요약 줄, 시간·날짜 위치, 항목 행의 필드 순서)을 가집니다. `plain`은 강조를 빼고 항목 번호 `N · `를 붙이며, 동적 값으로 시작하는 줄 앞에 ZWSP 보호를 둡니다(migration 370). 그 밖의 차이를 두지 않습니다.
 - 방송 알림의 URL은 `trustedlink`로 신뢰 출처(YouTube·짧은 링크·Twitch·치지직)만 링크로 내보내고, 그 밖의 값은 `mdsafe`로 보호해 일반 문자로 표시합니다.
-- `richtext` 변형의 강조는 첫 줄 제목과 여러 줄 항목의 이름(멤버·채널)에만 둡니다. 방송 제목, 서술어, 한 줄 목록 항목은 강조하지 않고, 켜짐·꺼짐 같은 상태 값은 강조합니다. 이모지는 첫 줄에만 두고 항목 번호 없이 `──────────`로 구분합니다. 섹션 머리는 괄호 없이 `🔴 **방송 중** · N개`, 예정 항목은 `**채널** · 시간` 형식입니다. 프로필 한 줄 소개는 `*"…"*` 기울임입니다.
+- `richtext` 변형의 강조는 첫 줄 제목과 여러 줄 항목의 이름(멤버·채널)에만 둡니다.
+  방송 제목, 서술어, 한 줄 목록 항목은 강조하지 않고, 켜짐·꺼짐 같은 상태 값은 강조합니다.
+  이모지는 첫 줄에만 두고 항목 번호 없이 `──────────`로 구분합니다.
+  섹션 머리는 괄호 없이 `🔴 **방송 중** · N개`, 예정 항목은 `**채널** · 시간` 형식입니다.
+  프로필 한 줄 소개는 `*"…"*` 기울임입니다.
 - formatter가 직접 조합하는 문구(방송 이력, 졸업 멤버 경고)도 같은 규칙을 따릅니다. 문자 보호는 두 변형에 같게 적용하고 강조와 번호만 다릅니다.
 
 ### 4.2 공통 규칙
@@ -69,13 +91,19 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 - 여러 줄 항목의 경계는 `──────────` 한 줄이며 앞뒤에 빈 줄을 두지 않는다. 첫 항목 앞과 마지막 항목 뒤에는 넣지 않는다. 한 줄 항목끼리는 구분선 없이 이어 쓴다(예: 알람 목록). `━━━`·`---` 등 다른 구분선은 금지.
 - 빈 결과는 한 줄: `<글리프> <대상>이(가) 없습니다.` (+ 필요 시 사용 안내 1줄).
 - 사용 안내는 글리프 없이 `예) {{ prefix|mdescape }}알람 추가 페코라` 형식, 또는 명령 나열. 안내 예시 멤버명은 `페코라`로 고정.
-- 동적 필드는 `displayline` 등 표시 정규화 후 `mdsafe`로 한 번만 보호합니다. `mdsafe`는 `hololive/hololive-shared/src/kakaotext.rs`의 `markdown_literal`을 사용하며 문자 뒤에 ZWSP를 끼워 넣던 방식은 사용하지 않습니다. 들여쓰기 코드블록은 첫 공백·탭을 문자 참조로 전달하여 복사 시 원래 문자를 보존합니다.
-- 정규화한 표시값이 비어 있으면 강조 구문을 만들지 않습니다. 복사할 명령은 `mdescape`를 유지하고 명령·URL 전체를 강조하지 않습니다. 일반 텍스트 경로는 `kakaoformat::render`로 서식 구문을 제거하고 본문을 보존합니다. 굵기·기울임·취소선은 RichText 경로에서만 적용하며, Unicode 글꼴·강조용 괄호·결합 취소선·코드 박스로 서식을 흉내 내지 않습니다.
+- 동적 필드는 `displayline` 등 표시 정규화 후 `mdsafe`로 한 번만 보호합니다.
+  `mdsafe`는 `hololive/hololive-shared/src/kakaotext.rs`의 `markdown_literal`을 사용하며 문자 뒤에 ZWSP를 끼워 넣던 방식은 사용하지 않습니다.
+  들여쓰기 코드블록은 첫 공백·탭을 문자 참조로 전달하여 복사 시 원래 문자를 보존합니다.
+- 정규화한 표시값이 비어 있으면 강조 구문을 만들지 않습니다.
+  복사할 명령은 `mdescape`를 유지하고 명령·URL 전체를 강조하지 않습니다.
+  일반 텍스트 경로는 `kakaoformat::render`로 서식 구문을 제거하고 본문을 보존합니다.
+  굵기·기울임·취소선은 RichText 경로에서만 적용하며, Unicode 글꼴·강조용 괄호·결합 취소선·코드 박스로 서식을 흉내 내지 않습니다.
 
 ## 5. org 라벨 정책 — unmarked default
 
 - Hololive 소속은 무표기(브래킷 억제). 그 외 org만 `[니지산지] 이름` 형식으로 표기한다.
-- 라벨은 SQLite 게시본의 `org/` 키에서 가져옵니다. Hololive 억제는 `crates/bot-commands/src/formatter/streams.rs`의 `HOLOLIVE_ORG` 비교 단일 헬퍼(도메인 규칙)로 구현하고, org 미등록 값은 raw passthrough(`[VSPO]` 등)한다.
+- 라벨은 SQLite 게시본의 `org/` 키에서 가져옵니다.
+  Hololive 억제는 `crates/bot-commands/src/formatter/streams.rs`의 `HOLOLIVE_ORG` 비교 단일 헬퍼(도메인 규칙)로 구현하고, org 미등록 값은 raw passthrough(`[VSPO]` 등)한다.
 - streams 경로의 `[Holo]` 표기(및 해당 테스트 기대치)는 정책 적용 커밋에서 함께 제거한다.
 
 ## 6. 명령어 표기 canon
@@ -96,30 +124,47 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 
 ## 8. '전체보기' 접기(fold) 정책
 
-- `crates/bot-commands/src/templateview.rs`의 `fold_for_see_more(text)`는 글자 수 임계 없이 머리 문단(첫 빈 줄 앞, 최대 4줄) 끝에 ZWSP 500개를 붙입니다. 4줄 안에 빈 줄이 없으면 첫 줄만 남깁니다. 빈 본문·한 줄 본문·이미 패딩된 본문은 그대로 유지합니다.
+- `crates/bot-commands/src/templateview.rs`의 `fold_for_see_more(text)`는 글자 수 임계 없이 머리 문단(첫 빈 줄 앞, 최대 4줄) 끝에 ZWSP 500개를 붙입니다.
+  4줄 안에 빈 줄이 없으면 첫 줄만 남깁니다.
+  빈 본문·한 줄 본문·이미 패딩된 본문은 그대로 유지합니다.
 - `BOT_SEE_MORE_FOLD`는 bot plane의 기능별 접기 스위치입니다. 기본 `true`이며 `false`이면 프로그램이 자동 패딩을 넣지 않습니다. 카카오톡 자체의 긴 메시지 접기는 제어하지 않습니다.
-- 라이브·예정 방송·채널 일정·방송 이력·알람 목록·멤버 목록·캘린더 텍스트는 표시 결과 0건이면 안내문, 1건이면 펼침, 2건 이상이면 접습니다. 멤버 지정 조회에도 동일하게 적용합니다. 멤버 목록은 정규화 후 유효 멤버 수, 캘린더는 nil 멤버를 제외한 표시 건수를 셉니다. 표시 한도·필터 안내는 별도 항목으로 세지 않습니다.
+- 라이브·예정 방송·채널 일정·방송 이력·알람 목록·멤버 목록·캘린더 텍스트는 표시 결과 0건이면 안내문, 1건이면 펼침, 2건 이상이면 접습니다.
+  멤버 지정 조회에도 동일하게 적용합니다.
+  멤버 목록은 정규화 후 유효 멤버 수, 캘린더는 nil 멤버를 제외한 표시 건수를 셉니다.
+  표시 한도·필터 안내는 별도 항목으로 세지 않습니다.
 - 방송시간은 머리 문단(기간·방송 시간 합계·횟수)이 요약이므로 1건이어도 접고, 방송 목록은 전체보기 뒤에 둡니다.
 - 프로필과 전체 도움말 텍스트는 유효 본문이 있으면 길이와 무관하게 접습니다. 도움말·캘린더 이미지 성공 시 기존 이미지 발송을 유지하며, 텍스트 대체 경로에만 이 정책을 적용합니다.
 - 방송·선행공개·영상·쇼츠·커뮤니티·축하·X 스페이스 알림은 단일·묶음·길이와 무관하게 자동 패딩을 넣지 않습니다. 추가/삭제 결과·후보 선택·사용법·오류·졸업 안내도 펼칩니다.
 - 머리 문단의 개수·기간·표시 한도·일부 결과 안내와 펼친 화면의 가시 문자·URL·순서를 보존합니다. 일반 방의 `kakaoformat::render`도 연속 ZWSP 패딩을 보존합니다.
 - 사용자 template/채널 override에 직접 넣은 패딩은 제거하거나 중복 삽입하지 않습니다. 저장된 요청의 본문·route·ID는 다시 렌더하지 않습니다. 새 정책은 새로 렌더하는 메시지에 적용합니다. 실제 카카오톡 화면은 별도 승인된 테스트 방 수신으로 확인합니다.
 
-`!라이브`의 확인 완료 빈 결과는 '현재 방송 중인 멤버가 없습니다.' 한 문장입니다. 미확인 빈 결과는 '현재 방송 상태를 확인할 수 없습니다.'이며 두 결과를 바꾸어 쓰지 않습니다. 공개 방송 범위 설명·조회 미완료 채널·기준 시각은 붙이지 않고 운영 로그로 남깁니다. 멤버 지정 조회는 기존 `CMD_MEMBER_NOT_LIVE`를 유지합니다. migration 220은 217 표준 전역 본문만 바꾸고 사용자 지정 본문·채널 override를 보존합니다.
+`!라이브`의 확인 완료 빈 결과는 '현재 방송 중인 멤버가 없습니다.' 한 문장입니다.
+미확인 빈 결과는 '현재 방송 상태를 확인할 수 없습니다.'이며 두 결과를 바꾸어 쓰지 않습니다.
+공개 방송 범위 설명·조회 미완료 채널·기준 시각은 붙이지 않고 운영 로그로 남깁니다.
+멤버 지정 조회는 기존 `CMD_MEMBER_NOT_LIVE`를 유지합니다.
+migration 220은 217 표준 전역 본문만 바꾸고 사용자 지정 본문·채널 override를 보존합니다.
 
 ## 9. 에러·알림 단문 규칙
 
-- `error` 네임스페이스: `❌ `/`⚠️ ` 접두와 키셋은 계약(parity 테스트 고정) — 값만 바꾼다. 본문은 한 문장 서술형 + 마침표, 사용 예시는 둘째 줄 `예) ...`. 예외로 명령 한도 초과(`command_rate_limited`)와 방송 이력·방송 시간·썸네일 안내(`broadcast_history_query_failed`, `broadcast_time_query_failed`, `broadcast_type_unknown`, `broadcast_thumbnail_usage`, `broadcast_thumbnail_not_found`, `broadcast_thumbnail_download_failed`)는 접두 없는 값으로 시드되어 있으며(migration 025), parity 테스트도 이 7개 key의 접두를 검사하지 않는다.
+- `error` 네임스페이스: `❌ `/`⚠️ ` 접두와 키셋은 계약(parity 테스트 고정) — 값만 바꾼다.
+  본문은 한 문장 서술형 + 마침표, 사용 예시는 둘째 줄 `예) ...`.
+  예외로 명령 한도 초과(`command_rate_limited`)와 방송 이력·방송 시간·썸네일 안내(`broadcast_history_query_failed`, `broadcast_time_query_failed`, `broadcast_type_unknown`, `broadcast_thumbnail_usage`, `broadcast_thumbnail_not_found`, `broadcast_thumbnail_download_failed`)는 접두 없는 값으로 시드되어 있으며(migration 025), parity 테스트도 이 7개 key의 접두를 검사하지 않는다.
 - `notify` 네임스페이스: 상태 글리프(✅ ℹ️ 🔔 🔕) 접두 + 한 문장. 상태 상세는 `- ` 행.
 - 원인 노출 최소화: 내부 오류는 "무엇이 실패했는지 + 재시도 안내"까지만. 스택·코드·영문 에러 금지.
 
 ## 10. 변경 절차 (시드 재작성 규율)
 
-- 적용된 마이그레이션은 수정하지 않습니다. 새 migration은 이전 표준 본문과 정확히 일치하는 전역 기본값만 갱신합니다. 사용자 지정 전역 본문과 채널 override를 무조건 upsert하거나 덮어쓰지 않습니다. 본문 변경은 변형별로(`format_variant`) 판정하고 갱신합니다.
-- 첫 이관 전에는 승인된 읽기 경로로 `docs/current/runbooks/sql/template_list_overrides.sql`의 결과를 확인합니다. 전환 후에는 검증된 게시본의 `bundle.entries`에서 `scope.channel`과 `key.variant`를 대조합니다. 관리 HTTP 조회 경로는 없습니다.
+- 적용된 마이그레이션은 수정하지 않습니다.
+  새 migration은 이전 표준 본문과 정확히 일치하는 전역 기본값만 갱신합니다.
+  사용자 지정 전역 본문과 채널 override를 무조건 upsert하거나 덮어쓰지 않습니다.
+  본문 변경은 변형별로(`format_variant`) 판정하고 갱신합니다.
+- 첫 이관 전에는 승인된 읽기 경로로 `docs/current/runbooks/sql/template_list_overrides.sql`의 결과를 확인합니다.
+  전환 후에는 검증된 게시본의 `bundle.entries`에서 `scope.channel`과 `key.variant`를 대조합니다.
+  관리 HTTP 조회 경로는 없습니다.
 - `manifest.txt`의 기존 순서를 유지하고 신규 항목을 등록합니다. 반복 적용은 본문·ID·버전·갱신 시각을 다시 변경하지 않아야 합니다.
 - 문구·배치를 복제한 golden이나 템플릿 원문 검사 대신 실제 렌더링의 동적 문자·URL·명령 복사, 빈 상태·상태 전환, 사용자 본문·저장 요청 보존을 검증합니다. 이전 표현만 고정하는 assertions는 새 문구로 재고정하지 않고 제거합니다.
-- 템플릿 `validate` 통과(`crates/store/src/template/engine.rs`)는 Iris 네이티브 서식의 안전성 증명이 아닙니다. `richtext` 변형의 최종 본문을 실제 RichText 변환기로 실행해 UTF-16 서식 범위, literal 기호·코드 경계·빈 강조·접기 패딩을 확인합니다.
+- 템플릿 `validate` 통과(`crates/store/src/template/engine.rs`)는 Iris 네이티브 서식의 안전성 증명이 아닙니다.
+  `richtext` 변형의 최종 본문을 실제 RichText 변환기로 실행해 UTF-16 서식 범위, literal 기호·코드 경계·빈 강조·접기 패딩을 확인합니다.
 - API를 멈추고 CLI로 게시한 뒤 다시 기동합니다. 실행 중인 워커는 30초마다 파일을 확인하며 유효한 이전 게시본이 있으면 손상된 파일을 거부하고 그 게시본을 유지합니다. 필터의 의미를 변경할 때는 두 런타임을 함께 교체합니다.
 - 활성화 시 API·워커의 `BOT_MARKDOWN_REPLIES=true`를 명시하고 확인된 오픈채팅의 신규 RichText 요청을 검증합니다. 일반채팅·방 유형 미확인·명시적 비활성은 `plain` 변형의 텍스트 경로이며, 기존 원장의 본문·route·ID는 변경하지 않습니다.
 

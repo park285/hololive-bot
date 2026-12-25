@@ -74,20 +74,26 @@ async fn assert_unclaimable(fixture: &fixture::Fixture, outbox: &ReplyOutboxRepo
 
 #[tokio::test]
 async fn manual_replay_is_bounded_by_the_cutoff() {
+    let contract: serde_json::Value =
+        serde_json::from_str(include_str!("reply_admission_retention.json"))
+            .expect("Iris reply admission contract");
+    let duration = |key: &str| Duration::from_millis(contract[key].as_u64().expect("milliseconds"));
+    let cutoff = duration("replyAutomaticReplayHorizonMs");
+    assert_eq!(MANUAL_REPLAY_CUTOFF, cutoff);
     for (age, want) in [
         (
-            MANUAL_REPLAY_CUTOFF
+            cutoff
                 .checked_sub(Duration::from_mins(1))
                 .expect("cutoff exceeds a minute"),
             ManualReviewOutcome::Replayed,
         ),
-        (MANUAL_REPLAY_CUTOFF, ManualReviewOutcome::CutoffExpired),
+        (cutoff, ManualReviewOutcome::CutoffExpired),
         (
-            MANUAL_REPLAY_CUTOFF + Duration::from_mins(1),
+            cutoff + Duration::from_mins(1),
             ManualReviewOutcome::CutoffExpired,
         ),
         (
-            Duration::from_hours(168),
+            duration("replyAdmissionRetentionMs"),
             ManualReviewOutcome::CutoffExpired,
         ),
     ] {

@@ -48,7 +48,7 @@ pub async fn load_for_positive(
     channels.sort();
     channels.dedup();
     let after = (!before_positive).then_some(evidence.effective_at);
-    load_slots(querier, state, (&channels, after), evidence).await
+    load_slots(querier, state, &channels, after, evidence).await
 }
 
 async fn load_current(
@@ -56,7 +56,7 @@ async fn load_current(
     state: &mut State,
     evidence: &Evidence,
 ) -> Result<(), Error> {
-    load_slots(querier, state, (&[], None), evidence).await?;
+    load_slots(querier, state, &[], None, evidence).await?;
     if state.absence_slots.is_empty() {
         return Ok(());
     }
@@ -68,7 +68,8 @@ async fn load_current(
 pub async fn load_slots(
     querier: &impl Querier,
     state: &mut State,
-    (channels, after): (&[String], Option<SystemTime>),
+    channels: &[String],
+    after: Option<SystemTime>,
     evidence: &Evidence,
 ) -> Result<(), Error> {
     let current = &evidence.coverage.requested_channel_ids;

@@ -2,7 +2,8 @@
 
 ## Summary
 
-alarm-worker의 grouped message path는 방 유형과 무관하게 YouTube 원본 URL 대신 짧은 고정 목적지 URL을 사용할 수 있습니다(alarm-worker는 Karing template을 보내지 않습니다). `hololive-api` bot plane은 정상 사용자를 YouTube로 리다이렉트하고 KakaoTalk 링크 스크랩 요청은 리다이렉트 전에 거부하여 자동 섬네일 수집을 차단합니다.
+alarm-worker의 grouped message path는 방 유형과 무관하게 YouTube 원본 URL 대신 짧은 고정 목적지 URL을 사용할 수 있습니다(alarm-worker는 Karing template을 보내지 않습니다).
+`hololive-api` bot plane은 정상 사용자를 YouTube로 리다이렉트하고 KakaoTalk 링크 스크랩 요청은 리다이렉트 전에 거부하여 자동 섬네일 수집을 차단합니다.
 
 ## Contract ID
 
@@ -46,7 +47,8 @@ alarm-worker의 grouped message path는 방 유형과 무관하게 YouTube 원�
 
 ## Alarm Rendering
 
-`ALARM_SHORT_LINK_BASE_URL=https://short.holoshi.com`인 경우 두 개 이상의 message-path alarm notification 그룹에서 YouTube URL을 해당 origin의 `/l/<videoID>`로 바꿉니다. 방 유형과 무관하게 모든 방송 알림이 이 grouped message 경로를 씁니다.
+`ALARM_SHORT_LINK_BASE_URL=https://short.holoshi.com`인 경우 두 개 이상의 message-path alarm notification 그룹에서 YouTube URL을 해당 origin의 `/l/<videoID>`로 바꿉니다.
+방 유형과 무관하게 모든 방송 알림이 이 grouped message 경로를 씁니다.
 
 - 활성 값은 `https://short.holoshi.com`이며 trailing slash 하나는 같은 origin으로 정규화합니다.
 - 빈 값은 기능을 비활성화하고 기존 YouTube 원본 URL을 유지합니다.
@@ -74,4 +76,7 @@ Provider-first 순서를 지켜 아래 단계를 앞 단계가 검증된 뒤에�
 
 ## Compatibility
 
-`ALARM_SHORT_LINK_BASE_URL`의 기본값은 빈 값이므로 기존 배포는 동작이 바뀌지 않습니다. Rollback은 consumer의 `ALARM_SHORT_LINK_BASE_URL`을 먼저 비우고 재기동하는 것으로 시작합니다. 이미 발송된 short link의 호환성을 위해 listener와 중앙·Seoul ingress 두 계층은 무기한 유지하며, 별도의 미래 compatibility deprecation이 명시적으로 승인되기 전에는 제거하지 않습니다. Route path, accepted ID alphabet, redirect target, scraper token 또는 status code를 바꾸면 이 문서와 contract map/manifest를 함께 갱신합니다.
+`ALARM_SHORT_LINK_BASE_URL`의 기본값은 빈 값이므로 기존 배포는 동작이 바뀌지 않습니다.
+Rollback은 consumer의 `ALARM_SHORT_LINK_BASE_URL`을 먼저 비우고 재기동하는 것으로 시작합니다.
+이미 발송된 short link의 호환성을 위해 listener와 중앙·Seoul ingress 두 계층은 무기한 유지하며, 별도의 미래 compatibility deprecation이 명시적으로 승인되기 전에는 제거하지 않습니다.
+Route path, accepted ID alphabet, redirect target, scraper token 또는 status code를 바꾸면 이 문서와 contract map/manifest를 함께 갱신합니다.

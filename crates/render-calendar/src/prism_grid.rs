@@ -20,7 +20,6 @@ pub struct Disc {
     pub r: f64,
 }
 
-#[derive(Clone, Copy)]
 struct Cell<'a, 'p> {
     b: Rect,
     day: i32,
@@ -49,30 +48,20 @@ pub fn month_grid(c: &mut Canvas<'_>, px: &Prism<'_, '_>) -> f64 {
             if merged && !px.spec.entries.is_empty() {
                 continue;
             }
-            day_cell(
-                c,
-                px,
-                &Cell {
-                    b,
-                    day,
-                    col,
-                    list: &[],
-                },
-            );
+            if day < 1 || day > cal.days {
+                c.fill(&b.rrect(14.0), px.th.empty_slot);
+                continue;
+            }
+            let list = px.by_day.get(&day).map_or(&[][..], Vec::as_slice);
+            let cell = Cell { b, day, col, list };
+            if list.is_empty() {
+                quiet_cell(c, px.th, &cell);
+            } else {
+                active_cell(c, px, &cell);
+            }
         }
     }
     top + lay.grid_h()
-}
-
-fn day_cell(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>) {
-    if cell.day < 1 || cell.day > px.lay.cal.days {
-        c.fill(&cell.b.rrect(14.0), px.th.empty_slot);
-        return;
-    }
-    match px.by_day.get(&cell.day).filter(|l| !l.is_empty()) {
-        None => quiet_cell(c, px.th, cell),
-        Some(list) => active_cell(c, px, &Cell { list, ..*cell }),
-    }
 }
 
 fn quiet_cell(c: &mut Canvas<'_>, th: &Look, cell: &Cell<'_, '_>) {
@@ -123,36 +112,23 @@ fn card(c: &mut Canvas<'_>, th: &Look, b: Rect, mp: &MemberColors) -> (f64, f64)
     (scale, plate_top)
 }
 
-struct Stage {
-    scale: f64,
-    plate_top: f64,
-}
-
 fn active_cell(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>) {
     let (th, b) = (px.th, cell.b);
-    let e0 = cell.list[0];
-    let mp = colors(th, e0);
-    let (scale, plate_top) = card(c, th, b, &mp);
+    let e = cell.list[0];
+    let mp = colors(th, e);
+    let (s, plate_top) = card(c, th, b, &mp);
     let num_col = match cell.col {
         0 => th.dow_sun_fg,
         6 => th.dow_sat_fg,
         _ => th.ink,
     };
     let label = cell.day.to_string();
-    let t = txt(16.5 * scale, Face::XBold);
-    c.text_mid(left(t, &label, b.x + 11.0, b.y + 17.0 * scale), num_col);
-    let stage = Stage { scale, plate_top };
-    if cell.list.len() == 1 {
-        single_stage(c, px, cell, &stage);
-    } else {
-        multi_stage(c, px, cell, &stage);
+    let t = txt(16.5 * s, Face::XBold);
+    c.text_mid(left(t, &label, b.x + 11.0, b.y + 17.0 * s), num_col);
+    if cell.list.len() > 1 {
+        multi_stage(c, px, cell, s, plate_top);
+        return;
     }
-}
-
-fn single_stage(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>, st: &Stage) {
-    let (th, b, s) = (px.th, cell.b, st.scale);
-    let e = cell.list[0];
-    let mp = colors(th, e);
     if px.spec.is_bday {
         c.fill(&sparkle(b.right() - 14.0, b.y + 17.0 * s, 6.0 * s), mp.bar);
     } else {
@@ -165,31 +141,34 @@ fn single_stage(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>, st:
         );
     }
     let stage_top = b.y + 26.5 * s;
-    let r = (39.0 * s).min((st.plate_top - stage_top) / 2.0 - 7.0);
+    let r = (39.0 * s).min((plate_top - stage_top) / 2.0 - 7.0);
     let disc = Disc {
         cx: b.cx(),
-        cy: f64::midpoint(stage_top, st.plate_top),
+        cy: f64::midpoint(stage_top, plate_top),
         r,
     };
     hero_portrait(c, disc, e, mp.bar);
     let nt = tracked(16.5 * s, Face::XBold, -0.3);
     let name = clamp(c.f, nt, &e.short_name, b.w - 12.0);
     if e.unit.is_empty() {
-        let y = f64::midpoint(st.plate_top, b.bottom());
+        let y = f64::midpoint(plate_top, b.bottom());
         c.text_mid(center(nt, &name, b.cx(), y), th.ink);
         return;
     }
-    c.text_mid(center(nt, &name, b.cx(), st.plate_top + 16.0 * s), th.ink);
+    c.text_mid(center(nt, &name, b.cx(), plate_top + 16.0 * s), th.ink);
     let ut = txt(10.8 * s, Face::Bold);
     let unit = clamp(c.f, ut, &e.unit, b.w - 12.0);
-    c.text_mid(
-        center(ut, &unit, b.cx(), st.plate_top + 34.0 * s),
-        th.sub_ink,
-    );
+    c.text_mid(center(ut, &unit, b.cx(), plate_top + 34.0 * s), th.sub_ink);
 }
 
-fn multi_stage(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>, st: &Stage) {
-    let (th, b, s) = (px.th, cell.b, st.scale);
+fn multi_stage(
+    c: &mut Canvas<'_>,
+    px: &Prism<'_, '_>,
+    cell: &Cell<'_, '_>,
+    s: f64,
+    plate_top: f64,
+) {
+    let (th, b) = (px.th, cell.b);
     let tag = format!("{}명", cell.list.len());
     cell_badge(
         c,
@@ -197,13 +176,37 @@ fn multi_stage(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>, st: 
         (b.right() - 8.0, b.y + 7.5 * s, 19.0 * s),
         &tag,
     );
-    let stage_cy = f64::midpoint(b.y + 27.0 * s, st.plate_top);
-    multi_portraits(c, th, cell, (stage_cy, s));
-    multi_labels(c, px, cell, st);
+    let stage_cy = f64::midpoint(b.y + 27.0 * s, plate_top);
+    multi_portraits(c, th, cell, stage_cy, s);
+    let (mut unit, ordinal) = shared_group_info(cell.list);
+    if unit.is_empty() {
+        unit = format!("{} 외", cell.list[0].short_name);
+    }
+    let ut = txt(13.5 * s, Face::XBold);
+    let unit = clamp(c.f, ut, &unit, b.w - 12.0);
+    c.text_mid(center(ut, &unit, b.cx(), plate_top + 16.0 * s), th.ink);
+    let anniversary;
+    let sub = if px.spec.is_bday {
+        "생일"
+    } else if ordinal > 0 {
+        anniversary = format!("데뷔 {ordinal}주년");
+        &anniversary
+    } else {
+        "데뷔 기념일"
+    };
+    let t = txt(11.0 * s, Face::XBold);
+    c.text_mid(center(t, sub, b.cx(), plate_top + 34.0 * s), th.accent);
 }
 
-fn row_of(c: &mut Canvas<'_>, th: &Look, list: &[&Celebrant<'_>], row: (f64, f64, f64, f64)) {
-    let (start, y, sp, r) = row;
+fn row_of(
+    c: &mut Canvas<'_>,
+    th: &Look,
+    list: &[&Celebrant<'_>],
+    start: f64,
+    y: f64,
+    sp: f64,
+    r: f64,
+) {
     for (i, e) in list.iter().enumerate() {
         cutout_portrait(
             c,
@@ -218,27 +221,16 @@ fn row_of(c: &mut Canvas<'_>, th: &Look, list: &[&Celebrant<'_>], row: (f64, f64
     }
 }
 
-fn multi_portraits(c: &mut Canvas<'_>, th: &Look, cell: &Cell<'_, '_>, at: (f64, f64)) {
-    let (stage_cy, s) = at;
+fn multi_portraits(c: &mut Canvas<'_>, th: &Look, cell: &Cell<'_, '_>, stage_cy: f64, s: f64) {
     let (list, cx) = (cell.list, cell.b.cx());
-    match list.len() {
-        0 | 1 => {}
-        2 => {
-            let sp = 36.0 * s;
-            row_of(c, th, list, (cx - sp / 2.0, stage_cy, sp, 21.5 * s));
-        }
-        3 => {
-            let sp = 29.0 * s;
-            row_of(c, th, list, (cx - sp, stage_cy, sp, 18.0 * s));
-        }
-        _ => crowded_portraits(c, th, cell, at),
+    let n = list.len();
+    if n <= 3 {
+        let (sp, r) = if n == 2 { (36.0, 21.5) } else { (29.0, 18.0) };
+        let pitch = sp * s;
+        let start = cx - float(n - 1) * pitch / 2.0;
+        row_of(c, th, list, start, stage_cy, pitch, r * s);
+        return;
     }
-}
-
-fn crowded_portraits(c: &mut Canvas<'_>, th: &Look, cell: &Cell<'_, '_>, at: (f64, f64)) {
-    let n = cell.list.len();
-    let (stage_cy, s) = at;
-    let (list, cx) = (cell.list, cell.b.cx());
     let shown = n.min(5);
     let top_n = if n == 4 { 2 } else { 3 };
     let bot_n = shown - top_n;
@@ -249,7 +241,10 @@ fn crowded_portraits(c: &mut Canvas<'_>, th: &Look, cell: &Cell<'_, '_>, at: (f6
         c,
         th,
         &list[..top_n],
-        (start_top, stage_cy - 14.5 * s, pitch_top, r),
+        start_top,
+        stage_cy - 14.5 * s,
+        pitch_top,
+        r,
     );
     let pitch_bot = 30.0 * s;
     let start_bot = cx - float(bot_n - 1) * pitch_bot / 2.0;
@@ -274,26 +269,6 @@ fn crowded_portraits(c: &mut Canvas<'_>, th: &Look, cell: &Cell<'_, '_>, at: (f6
             list[top_n + i],
         );
     }
-}
-
-fn multi_labels(c: &mut Canvas<'_>, px: &Prism<'_, '_>, cell: &Cell<'_, '_>, st: &Stage) {
-    let (th, b, s) = (px.th, cell.b, st.scale);
-    let (mut unit, ordinal) = shared_group_info(cell.list);
-    if unit.is_empty() {
-        unit = format!("{} 외", cell.list[0].short_name);
-    }
-    let ut = txt(13.5 * s, Face::XBold);
-    let unit = clamp(c.f, ut, &unit, b.w - 12.0);
-    c.text_mid(center(ut, &unit, b.cx(), st.plate_top + 16.0 * s), th.ink);
-    let sub = if px.spec.is_bday {
-        "생일".to_owned()
-    } else if ordinal > 0 {
-        format!("데뷔 {ordinal}주년")
-    } else {
-        "데뷔 기념일".to_owned()
-    };
-    let t = txt(11.0 * s, Face::XBold);
-    c.text_mid(center(t, &sub, b.cx(), st.plate_top + 34.0 * s), th.accent);
 }
 
 pub fn cell_badge(c: &mut Canvas<'_>, badge: &Badge, anchor: (f64, f64, f64), tag: &str) {

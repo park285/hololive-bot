@@ -4,17 +4,37 @@
 
 Alarm domain currently has HTTP JSON APIs, the PostgreSQL alarm dispatch outbox and the YouTube notification outbox egress path owned by `alarm-worker`.
 
-관리 통계는 인증된 `GET /internal/alarm/count`로 `{"success":true,"data":{"count":3}}`를 받는다. `count`는 `/keys` 목록과 같은 서로 다른 `(room_id, channel_id)` 쌍의 개수이며 host 구독 중복은 한 번만 센다. 누락·null·음수 count는 client가 오류로 거절한다. 이 조회는 멤버 이름 조회와 전체 목록 직렬화를 거치지 않는다. 기존 `/keys`는 관리 목록용으로 유지한다. 새 API를 배포하기 전에 worker의 count route를 먼저 활성화한다.
+관리 통계는 인증된 `GET /internal/alarm/count`로 `{"success":true,"data":{"count":3}}`를 받는다.
+`count`는 `/keys` 목록과 같은 서로 다른 `(room_id, channel_id)` 쌍의 개수이며 host 구독 중복은 한 번만 센다.
+누락·null·음수 count는 client가 오류로 거절한다.
+이 조회는 멤버 이름 조회와 전체 목록 직렬화를 거치지 않는다.
+기존 `/keys`는 관리 목록용으로 유지한다.
+새 API를 배포하기 전에 worker의 count route를 먼저 활성화한다.
 
-YouTube dispatcher는 `Prepared`(`crates/store/src/iris/sender.rs`)를 보내는 `Sender`만 받는다. 새 요청은 최종 본문·text/richtext 경로·client request ID를 고정한다. `markdown` route는 퇴역했으며(#763), 남은 `markdown` 고정 요청은 Iris를 호출하지 않고 지원하지 않는 route로 거절한다. 일반 SendMessage나 ID만 받는 sender로 내려가지 않는다. 결과 불명 증거는 결합된 확정 실패보다 우선하고 알려진 실패 저장 전이를 만들지 않는다. 2026-10-06 중앙 읽기 전용 확인에서 YouTube 저장 요청 40건은 모두 text였다. 과거 요청 증거가 없는 행의 격리는 유지한다.
+YouTube dispatcher는 `Prepared`(`crates/store/src/iris/sender.rs`)를 보내는 `Sender`만 받는다.
+새 요청은 최종 본문·text/richtext 경로·client request ID를 고정한다.
+`markdown` route는 퇴역했으며(#763), 남은 `markdown` 고정 요청은 Iris를 호출하지 않고 지원하지 않는 route로 거절한다.
+일반 SendMessage나 ID만 받는 sender로 내려가지 않는다.
+결과 불명 증거는 결합된 확정 실패보다 우선하고 알려진 실패 저장 전이를 만들지 않는다.
+2026-10-06 중앙 읽기 전용 확인에서 YouTube 저장 요청 40건은 모두 text였다.
+과거 요청 증거가 없는 행의 격리는 유지한다.
 
-X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한다. 기존 `LIVE` 구독을 사용하되 YouTube stream payload와 섞지 않는다. 이벤트 키는 `x-space:start:<space-id>`, delivery는 기존 방별 키이며 최초 관측 스냅샷을 사용해 제목 변경에 따른 payload 충돌을 막는다. 발송은 기존 텍스트 egress와 receipt·미상 결과 계약을 따른다. [인증·관측·보존 경계](../services/x-spaces.md).
+X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한다.
+기존 `LIVE` 구독을 사용하되 YouTube stream payload와 섞지 않는다.
+이벤트 키는 `x-space:start:<space-id>`, delivery는 기존 방별 키이며 최초 관측 스냅샷을 사용해 제목 변경에 따른 payload 충돌을 막는다.
+발송은 기존 텍스트 egress와 receipt·미상 결과 계약을 따른다.
+[인증·관측·보존 경계](../services/x-spaces.md).
 
 ## Contract IDs
 
 `GET /internal/alarm/count` 집계 실패는 HTTP 503과 `alarm_store_unavailable` 코드를 반환하며 개수를 0으로 대체하지 않는다.
 
-일정 알림의 방 목록은 인증된 `GET /internal/alarm/channel/:id/live-rooms`로 `{"success":true,"data":{"room_ids":["…"]}}`를 받는다. 그 채널을 LIVE 알림으로 구독한 서로 다른 방을 정렬해 돌려주며 `kakao_room_delivery_pauses`의 일시 정지 방은 뺀다. 구독 방이 없으면 빈 배열이다. 조회 실패는 HTTP 503과 `alarm_store_unavailable` 코드이며, client는 누락·null `room_ids`를 오류로 거절한다. 카드 발송 자체는 이 계약 밖의 hololive-api bot reply outbox가 한다([일정 알림](../services/hololive-api.md#일정-알림)). worker를 먼저 배포한 뒤 API를 배포한다.
+일정 알림의 방 목록은 인증된 `GET /internal/alarm/channel/:id/live-rooms`로 `{"success":true,"data":{"room_ids":["…"]}}`를 받는다.
+그 채널을 LIVE 알림으로 구독한 서로 다른 방을 정렬해 돌려주며 `kakao_room_delivery_pauses`의 일시 정지 방은 뺀다.
+구독 방이 없으면 빈 배열이다.
+조회 실패는 HTTP 503과 `alarm_store_unavailable` 코드이며, client는 누락·null `room_ids`를 오류로 거절한다.
+카드 발송 자체는 이 계약 밖의 hololive-api bot reply outbox가 한다([일정 알림](../services/schedule-poster-changes.md#일정-알림)).
+worker를 먼저 배포한 뒤 API를 배포한다.
 
 - `alarm.http`
 - `alarm.dispatch`
@@ -23,10 +43,13 @@ X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한
 
 ## Provider
 
-- HTTP provider: `alarm-worker` registers the `/internal/alarm/*` routes in `crates/alarm-sources/src/subscription/routes.rs` (`routes`). The bot/admin client stays in `crates/api-shared/src/alarmhttp.rs`.
+- HTTP provider: `alarm-worker` registers the `/internal/alarm/*` routes in `crates/alarm-sources/src/subscription/routes.rs` (`routes`).
+  The bot/admin client stays in `crates/api-shared/src/alarmhttp.rs`.
 - Domain owner: `alarm-worker`.
-- The actual subscription service is `crates/alarm-sources/src/subscription.rs` (`Store`) and `crates/alarm-sources/src/subscription/routes.rs`. The same instance supplies the local scheduler's target/cache-warm port and the HTTP handler's route-specific ports.
-- `hololive-api` bot/admin planes require `ALARM_INTERNAL_URL` and construct worker clients. They do not register a second `/internal/alarm/*` provider or construct an in-process subscription service.
+- The actual subscription service is `crates/alarm-sources/src/subscription.rs` (`Store`) and `crates/alarm-sources/src/subscription/routes.rs`.
+  The same instance supplies the local scheduler's target/cache-warm port and the HTTP handler's route-specific ports.
+- `hololive-api` bot/admin planes require `ALARM_INTERNAL_URL` and construct worker clients.
+  They do not register a second `/internal/alarm/*` provider or construct an in-process subscription service.
 - Dispatch outbox service: `alarm-worker`
 - Modules: `hololive-api`, `hololive-alarm-worker`, `hololive-shared`
 
@@ -35,16 +58,22 @@ X 스페이스 시작은 `source_kind=x_space`와 `x_space` payload로 저장한
 - HTTP consumers: `hololive-api` bot/admin clients.
 - Dispatch outbox consumer: `alarm-worker` (`crates/alarm-dispatch/src/runner.rs`, claim in `crates/alarm-core/src/ledger/claim.rs`).
 - `alarm_state` read consumer: `hololive-api` — `alarms` 테이블을 다음 경로로 직접 읽습니다.
-  - YouTube plane: `crates/youtube/src/runtime/queries/notification_channel_ids.sql`을 projection transaction 안에서 실행합니다. `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`crates/youtube-projection/src/lib.rs`)로 상한을 둡니다.
-  - bot/admin plane은 `alarm.http`를 사용합니다. 통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane이 함께 쓰는 `alarmhttp::connect_provider`가 빈 `ALARM_INTERNAL_URL`을 거부합니다. `--check-config`와 기동은 같은 `alarmhttp::check_endpoint`를 써서, 자격 증명·경로·쿼리 없는 `https` origin과 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`·`HOLOLIVE_INTERNAL_H3_SERVER_NAME`을 환경과 관계없이 요구합니다. URL 미설정 시 in-process service/repository를 주입하는 분기는 없습니다.
+  - YouTube plane: `crates/youtube/src/runtime/queries/notification_channel_ids.sql`을 projection transaction 안에서 실행합니다.
+    `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`crates/youtube-projection/src/lib.rs`)로 상한을 둡니다.
+  - bot/admin plane은 `alarm.http`를 사용합니다.
+    통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane이 함께 쓰는 `alarmhttp::connect_provider`가 빈 `ALARM_INTERNAL_URL`을 거부합니다.
+    `--check-config`와 기동은 같은 `alarmhttp::check_endpoint`를 써서, 자격 증명·경로·쿼리 없는 `https` origin과 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`·`HOLOLIVE_INTERNAL_H3_SERVER_NAME`을 환경과 관계없이 요구합니다.
+    URL 미설정 시 in-process service/repository를 주입하는 분기는 없습니다.
   - `subscribe`/`unsubscribe`/`clear_room`을 함께 노출하는 alarms 저장소 `Store`는 alarm-worker의 `crates/alarm-sources/src/subscription.rs`에 있고 어떤 crate도 `hololive-alarm-worker`에 의존하지 않으므로, collector와 hololive-api는 import할 수 없습니다.
 - Usage: alarm CRUD/query, next stream lookup, settings updates, dispatch delivery
 
 ## Transport
 
 - HTTP JSON for `/internal/alarm/*`
-- PostgreSQL dispatch outbox (`alarm_dispatch_events`, `alarm_dispatch_deliveries`) for pending, retry, DLQ, quarantine, and terminal state. An in-process wakeup from the publisher only shortens polling; it uses no Valkey key.
-- The retired Redis dispatch queue keys (`alarm:dispatch:queue`, `alarm:dispatch:retry`, `alarm:dispatch:dlq`) have no reader or writer. Their reserved constants were removed in stack-audit 2026-09-26 T11.
+- PostgreSQL dispatch outbox (`alarm_dispatch_events`, `alarm_dispatch_deliveries`) for pending, retry, DLQ, quarantine, and terminal state.
+  An in-process wakeup from the publisher only shortens polling; it uses no Valkey key.
+- The retired Redis dispatch queue keys (`alarm:dispatch:queue`, `alarm:dispatch:retry`, `alarm:dispatch:dlq`) have no reader or writer.
+  Their reserved constants were removed in stack-audit 2026-09-26 T11.
 
 ### 관리자 실패 발송 취소·격리
 
@@ -153,7 +182,8 @@ after the soft claim decides again under the token CAS, so it is logged as a war
 may see a unit whose handoff is still unconfirmed for up to the horizon.
 
 YouTube delivery keeps the check on its pinned request, `youtube_notification_send_request` (migrations 336 and
-339), because one Iris request carries every pinned member of a room. `complete_sent`(`crates/alarm-youtube/src/youtube/store/complete.rs`) locks the pinned request before
+339), because one Iris request carries every pinned member of a room.
+`complete_sent`(`crates/alarm-youtube/src/youtube/store/complete.rs`) locks the pinned request before
 its member deliveries (the claim order), requires the request generation and member set to equal the started
 owners, and in the same transaction as the `SENT` transition, tracking marks and the `SENT` ledger stores
 the 202 Iris request ID in `handoff_request_id` and schedules `handoff_next_check_at` min(5s, `youtube_delivery`
@@ -192,10 +222,6 @@ as `source_delivery_id`, nothing is transitioned, ledger rows from other sources
 for good and the reconciler logs an error (`ledger::Error::CheckClosed`). Post-level tracking and alarm-sent marks
 (`youtube_content_alarm_tracking`, community/shorts alarm state) are not reverted by a reissue, exhaustion or
 quarantine: another room may have delivered the same post.
-
-Community/shorts authorization leases use acquisition wall-clock UTC (PostgreSQL
-microsecond precision). Event detection, creation and next-attempt timestamps do
-not determine the lease epoch. Stale recovery releases only the exact old token.
 
 An existing event key with a different payload hash is a collision, not a content
 substitution. The transaction records the collision and admits only delivery
@@ -263,22 +289,42 @@ the stored target list is absent/empty under the existing settings contract.
 
 ## Request
 
-payload JSON은 `crates/alarm-core/src/payload.rs`의 `Event` 직렬화가 정한다. 최상위 필드는 `notification`(`alarm_type`, `channel`, `stream`, `minutes_until`, 비어 있지 않을 때만 `schedule_change_message`·`schedule_change_previous_start`), 비어 있으면 생략하는 `source_kind`·`celebration`·`x_space`·`event_grade`, 그리고 `version`이다. 정본 예시는 `crates/alarm-core/src/payload/fixtures/*.json`이다. send unit·client request ID·claim key·dispatch group key는 payload가 아니라 `alarm_dispatch_deliveries` 행의 열이다(`crates/alarm-core/src/ledger/publish.rs`의 `Delivery`).
+payload JSON은 `crates/alarm-core/src/payload.rs`의 `Event` 직렬화가 정한다.
+최상위 필드는 `notification`(`alarm_type`, `channel`, `stream`, `minutes_until`, 비어 있지 않을 때만 `schedule_change_message`·`schedule_change_previous_start`), 비어 있으면 생략하는 `source_kind`·`celebration`·`x_space`·`event_grade`, 그리고 `version`이다.
+정본 예시는 `crates/alarm-core/src/payload/fixtures/*.json`이다.
+send unit·client request ID·claim key·dispatch group key는 payload가 아니라 `alarm_dispatch_deliveries` 행의 열이다(`crates/alarm-core/src/ledger/publish.rs`의 `Delivery`).
 
 Live alarm notifications keep using `Notification` and the live-route validation in `TryFrom<WireIn> for Event` (`crates/alarm-core/src/payload.rs`).
-Celebration notifications use `SourceKind=celebration` with `Celebration.Kind` `birthday` or `anniversary` only. Any other kind is rejected by the `TryFrom<WireIn> for Event` validation (`crates/alarm-core/src/payload.rs`) before publish and by the egress envelope check before send, including deliveries whose request body is already pinned, so it ends as a pre-send failure (retry, then DLQ) and is never sent.
-YouTube 예정 최초공개는 발견 시 알리지 않는다. hololive-api는 `UPCOMING_PREMIERE` 영상에 `NEW_VIDEO` outbox를 만들지 않으며, 공개 전환 뒤에도 만들지 않는다. 구독자 알림은 live 세션(`youtube_live_sessions.is_premiere=true`)이 일반 방송과 같은 규칙으로 소유한다: upcoming 분 전 알림(`선행공개 N분 전`)과 일정 변경 알림, 그리고 분 전 target을 모두 지난 뒤 발견돼 분 전 알림을 받지 못한 방의 live catchup 시작 알림(`선행공개 시작`)이다. 이 계약은 기존 `NEW_VIDEO` 소유와 live 후보 제외를 대체한다.
-YouTube live/video/community/shorts rows are produced in `youtube_notification_outbox`; `alarm-worker` claims those rows, resolves rooms, renders with `crates/alarm-youtube/src/youtube/engine/format.rs`, sends through Iris/Kakao, and writes per-room delivery state. After committing rows `hololive-api` sends a payload-free Valkey wakeup (`youtube:delivery:wakeup`); polling still claims rows without it (`QUEUE_AND_PUBSUB_CONTRACTS.md`).
+Celebration notifications use `SourceKind=celebration` with `Celebration.Kind` `birthday` or `anniversary` only.
+Any other kind is rejected by the `TryFrom<WireIn> for Event` validation (`crates/alarm-core/src/payload.rs`) before publish and by the egress envelope check before send, including deliveries whose request body is already pinned, so it ends as a pre-send failure (retry, then DLQ) and is never sent.
+YouTube 예정 최초공개는 발견 시 알리지 않는다.
+hololive-api는 `UPCOMING_PREMIERE` 영상에 `NEW_VIDEO` outbox를 만들지 않으며, 공개 전환 뒤에도 만들지 않는다.
+구독자 알림은 live 세션(`youtube_live_sessions.is_premiere=true`)이 일반 방송과 같은 규칙으로 소유한다: upcoming 분 전 알림(`선행공개 N분 전`)과 일정 변경 알림, 그리고 분 전 target을 모두 지난 뒤 발견돼 분 전 알림을 받지 못한 방의 live catchup 시작 알림(`선행공개 시작`)이다.
+이 계약은 기존 `NEW_VIDEO` 소유와 live 후보 제외를 대체한다.
+YouTube live/video/community/shorts rows are produced in `youtube_notification_outbox`; `alarm-worker` claims those rows, resolves rooms, renders with `crates/alarm-youtube/src/youtube/engine/format.rs`, sends through Iris/Kakao, and writes per-room delivery state.
+After committing rows `hololive-api` sends a payload-free Valkey wakeup (`youtube:delivery:wakeup`); polling still claims rows without it (`QUEUE_AND_PUBSUB_CONTRACTS.md`).
 
-HTTP 요청·응답 wire 타입은 모듈 `crates/model/src/contracts/alarm/subscription.rs` 한 곳(`/count` 응답 `EntryCount` 포함)에 있으며 worker routes와 `alarmhttp` client가 같은 타입을 씁니다. 필수 값 검사는 worker의 `crates/alarm-sources/src/subscription.rs`(`Subscription::parse`, `Removal::parse`, `RoomLabel::parse`)가 합니다.
+HTTP 요청·응답 wire 타입은 모듈 `crates/model/src/contracts/alarm/subscription.rs` 한 곳(`/count` 응답 `EntryCount` 포함)에 있으며 worker routes와 `alarmhttp` client가 같은 타입을 씁니다.
+필수 값 검사는 worker의 `crates/alarm-sources/src/subscription.rs`(`Subscription::parse`, `Removal::parse`, `RoomLabel::parse`)가 합니다.
 
 ### 구독 목록의 페이지 조회
 
-`POST /internal/alarm/keys/page`는 목록을 읽는 요청입니다. 본문은 `{"limit":100}`으로 시작하고, 다음 요청은 응답 `data.next`의 두 키를 그대로 `after`에 넣습니다. 예를 들면 `{"limit":100,"after":{"room_id":"r1","channel_id":"UC1"}}`입니다. `limit`은 1~200입니다. 응답의 `data.entries`는 `GET /internal/alarm/keys`와 동일한 항목을 담습니다. 다음 키가 없으면 `data.next`는 `null`입니다.
+`POST /internal/alarm/keys/page`는 목록을 읽는 요청입니다.
+본문은 `{"limit":100}`으로 시작하고, 다음 요청은 응답 `data.next`의 두 키를 그대로 `after`에 넣습니다.
+예를 들면 `{"limit":100,"after":{"room_id":"r1","channel_id":"UC1"}}`입니다.
+`limit`은 1~200입니다.
+응답의 `data.entries`는 `GET /internal/alarm/keys`와 동일한 항목을 담습니다.
+다음 키가 없으면 `data.next`는 `null`입니다.
 
-워커는 `(room_id, channel_id)` 순으로 커서 다음의 고유 키를 한 건 더 읽어 다음 페이지가 있는지 확인합니다. 방 이름과 멤버 이름은 선택한 키에만 결합합니다. 진행자별 상세는 기존 `GET /internal/alarm/room/:id/view`가 담당합니다. 빈 목록은 `[]`로 응답하며 목록의 누락이나 `null`은 조회 오류로 처리합니다.
+워커는 `(room_id, channel_id)` 순으로 커서 다음의 고유 키를 한 건 더 읽어 다음 페이지가 있는지 확인합니다.
+방 이름과 멤버 이름은 선택한 키에만 결합합니다.
+진행자별 상세는 기존 `GET /internal/alarm/room/:id/view`가 담당합니다.
+빈 목록은 `[]`로 응답하며 목록의 누락이나 `null`은 조회 오류로 처리합니다.
 
-API는 페이지 크기 초과, 직전 커서 재포함, 중복되거나 유효하지 않은 방·채널 키, `next` 누락과 마지막 항목과 다른 다음 키를 조회 오류로 처리합니다. 마지막 페이지에 요청한 건수가 모두 들어 있더라도 `next`가 명시적으로 `null`이면 순회가 끝납니다. 각 페이지는 조회 시점의 구독을 반영합니다. 이미 통과한 키 앞에 새로 생긴 구독은 다음 전체 순회에서 보입니다.
+API는 페이지 크기 초과, 직전 커서 재포함, 중복되거나 유효하지 않은 방·채널 키, `next` 누락과 마지막 항목과 다른 다음 키를 조회 오류로 처리합니다.
+마지막 페이지에 요청한 건수가 모두 들어 있더라도 `next`가 명시적으로 `null`이면 순회가 끝납니다.
+각 페이지는 조회 시점의 구독을 반영합니다.
+이미 통과한 키 앞에 새로 생긴 구독은 다음 전체 순회에서 보입니다.
 
 ### UNIT B member subscriptions
 
@@ -288,9 +334,17 @@ API는 페이지 크기 초과, 직전 커서 재포함, 중복되거나 유효�
 저장 식별자는 `(room_id, channel_id, host_id)`이며 멤버별 `alarm_types`를 따로 보존한다.
 전체 채널 해지는 별도로 등록한 멤버 구독을 삭제하지 않는다.
 
-채널별 구독 방은 해당 방의 전체·멤버별 구독 합집합입니다. `ChannelRooms::for_title`(`crates/alarm-checker/src/targets.rs`)은 방송 제목으로 진행자를 판별합니다. 진행자가 확인되면 해당 멤버와 전체 채널 구독 방을 포함합니다. 공동 진행자는 합집합으로 처리하고, 진행자를 알 수 없으면 해당 알림 종류를 구독한 모든 UNIT B 방을 포함합니다. 외부 유닛의 게스트는 진행자에서 제외합니다. 필터를 통과한 구독만 등록 순서대로 방 ID 중복을 제거합니다. 구독 DB 오류나 손상된 payload는 진행자 미상으로 처리하지 않습니다.
+채널별 구독 방은 해당 방의 전체·멤버별 구독 합집합입니다.
+`ChannelRooms::for_title`(`crates/alarm-checker/src/targets.rs`)은 방송 제목으로 진행자를 판별합니다.
+진행자가 확인되면 해당 멤버와 전체 채널 구독 방을 포함합니다.
+공동 진행자는 합집합으로 처리하고, 진행자를 알 수 없으면 해당 알림 종류를 구독한 모든 UNIT B 방을 포함합니다.
+외부 유닛의 게스트는 진행자에서 제외합니다.
+필터를 통과한 구독만 등록 순서대로 방 ID 중복을 제거합니다.
+구독 DB 오류나 손상된 payload는 진행자 미상으로 처리하지 않습니다.
 
-`alarm-worker` YouTube checker는 채널 registry(`queries/channel_registry.sql`)와 채널별 LIVE 구독 방(`queries/load_channel_subscriber_alarms_by_channels.sql`)을 주기마다 PostgreSQL에서 직접 읽는다(`crates/alarm-checker/src/targets.rs`의 `Subscribers`, 조회 예산 5초). Valkey 구독 set·registry 캐시는 없으므로 구독 추가·종류 변경·삭제·전체 해지는 DB 변경만으로 다음 주기부터 반영된다. 조회 오류는 해당 check 주기 오류로 반환하며, 확정하지 못한 채널을 구독 0으로 기록하지 않는다.
+`alarm-worker` YouTube checker는 채널 registry(`queries/channel_registry.sql`)와 채널별 LIVE 구독 방(`queries/load_channel_subscriber_alarms_by_channels.sql`)을 주기마다 PostgreSQL에서 직접 읽는다(`crates/alarm-checker/src/targets.rs`의 `Subscribers`, 조회 예산 5초).
+Valkey 구독 set·registry 캐시는 없으므로 구독 추가·종류 변경·삭제·전체 해지는 DB 변경만으로 다음 주기부터 반영된다.
+조회 오류는 해당 check 주기 오류로 반환하며, 확정하지 못한 채널을 구독 0으로 기록하지 않는다.
 
 한 검사 주기에서 방송별 알림 구성과 누락 점검은 같은 구독 목록을 사용합니다. 복구 작업은 `Subscribers::event_rooms`로 복구 시점의 구독을 다시 읽습니다. 복구와 주기 검사는 같은 기준으로 진행자를 판정합니다.
 
@@ -300,11 +354,7 @@ UNIT B 구독 스키마(`alarms.host_id`와 그 어휘 CHECK, `(room_id, channel
 
 ### 멤버 표시명 예외 계약
 
-계약 없는 원천·표시 폴백을 오류 반환 단일 경로로 바꾸고,
-알림 멤버 표시명 폴백 하나만 예외로 남겼다. 2026-10-02에 제거 조건을 확인했다. 두 지표(`hololive_alarm_member_name_fallback_channels`,
-`hololive_alarm_member_name_caller_fallback_total`)가 30일 동안 0이었고, 운영 DB 읽기 전용 조회에서 구독 채널 21개 모두
-members 한국어 표시명을 가졌다. 그래서 중간 단계(최신 `alarms.member_name`, alarm cache 기록 때 호출자 값)와 두 지표를 지웠다.
-남은 것은 표시 단계의 종단 문구다.
+알림 멤버 표시명의 종단 문구 하나만 폴백 예외로 둔다. 그 밖의 원천·표시 폴백은 오류를 반환한다.
 
 | 항목 | 계약 |
 |---|---|
@@ -325,20 +375,17 @@ YouTube outbox dispatch의 `member_name`(`crates/alarm-youtube/src/youtube/engin
 
 이 예외는 이름 조회가 성공했으나 값이 없는 경우에만 적용합니다. YouTube 단건·묶음 formatter는 이름 저장소 조회 실패를 포맷 오류로 반환하며 대체 표시명으로 성공을 만들지 않습니다.
 
-방송(live·upcoming) 알림과 X 스페이스 시작 알림도 같은 계약을 따른다(2026-10-05). alarm dispatch 렌더가 `channel_id`로
+방송(live·upcoming) 알림과 X 스페이스 시작 알림도 같은 계약을 따른다. alarm dispatch 렌더가 `channel_id`로
 members를 조회하며, Holodex 채널 제목·X 스페이스 설정의 이름은 쓰지 않는다. 조회 오류는 렌더 실패(발송 전 재시도)다.
 X 스페이스 payload(`x_space_starts`, dispatch 원장)는 이름을 담지 않는다.
 
-`alarms.member_name`은 2026-10-05부터 읽거나 쓰지 않는다. 1단계 배포를 확인한 뒤
-migration 269가 컬럼과 읽지 않는 `misc/alarm_unknown_member` 문구를 지웠다.
-
-알람 목록(`/room/:id/view`) 응답 항목은 `RoomSubscription`(`crates/model/src/contracts/alarm/subscription.rs`)의 `channel_id`·`host_id`(비면 생략)·`member_name`·`alarm_types`입니다. hololive-api와 alarm-worker만 쓰는 내부 응답이라 두 서비스를 함께 배포합니다.
+알람 목록(`/room/:id/view`) 응답 항목은 `RoomSubscription`(`crates/model/src/contracts/alarm/subscription.rs`)의 `channel_id`·`host_id`(비면 생략)·`member_name`·`alarm_types`입니다.
+hololive-api와 alarm-worker만 쓰는 내부 응답이라 두 서비스를 함께 배포합니다.
 
 알람 목록과 관리 목록(`/keys`)의 멤버 이름은 members 정본을 `Member::display_name`(`crates/store/src/member.rs`) 순서
 (`short_korean_name`→`korean_name`→`english_name`)로 읽습니다. 같은 채널은 요청마다 한 번만 조회합니다. members에 없는
 채널은 알람 목록에서 채널 ID, 관리 목록에서 빈 이름으로 보입니다. members 조회 오류는 다른 이름이나 빈 이름으로 덮지 않고
-목록 오류(503 `alarm_store_unavailable`)로 돌려줍니다. Valkey 멤버 이름 hash
-`alarm:member_names`는 2026-11-11에 쓰기·읽기를 모두 없앴습니다.
+목록 오류(503 `alarm_store_unavailable`)로 돌려줍니다.
 
 ### 명령 응답 멤버 표시명
 
@@ -356,7 +403,10 @@ migration 269가 컬럼과 읽지 않는 `misc/alarm_unknown_member` 문구를 �
 
 ### Live catchup 억제 marker의 실패 처리
 
-upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 증거입니다. marker를 읽지 못한 사실을 이미 알림을 받았다는 증거로 쓰지 않습니다. 이 규칙은 YouTube outbox와 live checker에 함께 적용합니다. 다음 예외는 `crates/alarm-youtube/src/youtube/payload/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`와 `crates/alarm-checker/src/build/tests.rs`의 `live_catchup_skips_only_recent_markers_until_markers_can_be_read`가 재현합니다.
+upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 증거입니다.
+marker를 읽지 못한 사실을 이미 알림을 받았다는 증거로 쓰지 않습니다.
+이 규칙은 YouTube outbox와 live checker에 함께 적용합니다.
+다음 예외는 `crates/alarm-youtube/src/youtube/payload/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`와 `crates/alarm-checker/src/build/tests.rs`의 `live_catchup_skips_only_recent_markers_until_markers_can_be_read`가 재현합니다.
 
 | 항목 | 계약 |
 |---|---|
@@ -367,15 +417,11 @@ upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 �
 | Owner | alarm-worker의 YouTube outbox fanout(`crates/alarm-youtube/src/youtube/engine/fanout.rs`의 `suppressed`)과 live checker(`crates/alarm-checker/src/dedup.rs`의 `upcoming_markers`) |
 | 재검토 조건 | 억제 증거 저장소 변경, 중복 upcoming/catchup 사례 확인, 또는 delivery 원장만으로 억제를 판정할 수 있게 될 때 이 예외를 재검토합니다. |
 
-2026-10-02 운영 조회에서 이 metric의 시계열이 30일 동안 없었습니다(억제·오류 모두 0회). 같은 기간 관련 Warn 로그도 0건이었습니다.
-
 ### Holodex 실패 시 persisted live session 계속 예외 계약
 
 live checker는 Holodex live 상태와 collector가 저장한 `youtube_live_sessions`를 매 주기 함께 읽어 합친다. Holodex가
 실패하면 저장된 세션만으로 그 주기를 계속한다. collector가 이미 관측한 방송의 시작 알림을 Holodex 장애 때문에 놓치지 않기
-위한 것이다(2026-10-02 계약화). 2026-09-30 Holodex 장애(요청 timeout과 DNS 조회 timeout) 동안 이 경로가 108회
-실행됐고 그중 101회가 주기 실패로 끝났다. 54회는 Holodex 재시도가 check 주기 예산(45초)을 모두 써서 저장 세션
-조회가 기한을 넘긴 경우였다. 그 뒤로 Holodex 조회는 주기 안에서 자체 한도를 가진다.
+위한 것이다. Holodex 조회는 주기 안에서 자체 한도를 가진다.
 
 | 항목 | 계약 |
 |---|---|
@@ -388,7 +434,8 @@ live checker는 Holodex live 상태와 collector가 저장한 `youtube_live_sess
 
 ## Response
 
-`Envelope`(`crates/model/src/contracts/alarm.rs`)는 성공이면 `{"success":true,"data":…}`, 실패면 `{"success":false,"error":"<code>","message":"<문구>"}`이다. 빈 `error`·`message`와 없는 `data`는 생략한다.
+`Envelope`(`crates/model/src/contracts/alarm.rs`)는 성공이면 `{"success":true,"data":…}`, 실패면 `{"success":false,"error":"<code>","message":"<문구>"}`이다.
+빈 `error`·`message`와 없는 `data`는 생략한다.
 
 Dispatch publish has no response body; delivery outcome is represented by delivery row state, retry metadata, claim release, and dispatcher logs/metrics.
 
@@ -403,21 +450,41 @@ Dispatch publish has no response body; delivery outcome is represented by delive
 ## Timeout and retry policy
 
 - HTTP client timeout: 10 seconds for alarm client.
-- HTTP/H3 options are passed explicitly from the consuming plane's loaded config's `internal_h3` (`hololive/hololive-api/src/config/load.rs`, `load_internal_h3_options`). The client constructor does not reread the environment, and failed HTTPS/H3 configuration is a startup error. Each plane owns transport cleanup.
-- Dispatch claim: consumer는 row lease로 due `pending`/`retry` delivery를 claim합니다. 빈 claim 뒤에는 publisher의 프로세스 내 신호를 기다립니다. 대기 상한은 worker profile `alarm_dispatch.idle_backoff_min_ms`에서 시작해 시간 초과마다 `idle_backoff_max_ms`까지 두 배로 늘고, 처리한 행이 있거나 깨워지면 다시 `idle_backoff_min_ms`로 돌아갑니다. `wakeup_enabled`가 false이면 `poll_interval_ms`만큼 잠듭니다([Delivery Outbox Wakeup](../QUEUE_AND_PUBSUB_CONTRACTS.md#delivery-outbox-wakeup)).
-- 발송 시도: `alarm_dispatch` executor `attempt_timeout`은 Iris admission 호출(SDK admission 재시도 포함)과 공식 봇 발송에 걸립니다. `lease_ms`보다 짧아야 합니다. 공식 봇 발송이 시한 안에 읽을 수 있는 결과를 돌려주지 않으면 다시 보내지 않고 격리합니다.
-- handoff 확인 기한: `handoff_horizon_ms`(필수, `attempt_timeout` 이상)가 발송 정산의 첫 확인 예약과 handoff reconciler 지평을 정합니다. Iris의 모든 답장 작업자는 발송 슬롯 하나를 `messageSendRate` 간격으로 나눠 씁니다. 이미지는 간격이 최소 1000ms이고, 텍스트 다음 슬롯은 그 텍스트의 완료 시각부터 셉니다. 따라서 이 기한은 일괄 발송의 대기열 소진 시간과 bridge의 종결 대기를 더한 것보다 길어야 합니다.
-- handoff 확인: handoff를 확인하지 못한 `sent` 단위는 `alarm-dispatch-handoff-reconciler`가 [Iris handoff reconciliation](#iris-handoff-reconciliation) 규칙으로 확인합니다. sender는 handoff를 기다리지 않습니다.
-- stale `sending` 격리: `quarantine_threshold_ms`는 `lease_ms` 이상이어야 합니다. 프로필 검증이 더 작은 값을 기동 시 거부하고, dispatch consumer도 생략·0·음수를 포함해 lease보다 작은 기준을 lease에서 계산한 값으로 바꾸지 않고 생성 오류로 거부합니다.
+- HTTP/H3 options are passed explicitly from the consuming plane's loaded config's `internal_h3` (`hololive/hololive-api/src/config/load.rs`, `load_internal_h3_options`).
+  The client constructor does not reread the environment, and failed HTTPS/H3 configuration is a startup error.
+  Each plane owns transport cleanup.
+- Dispatch claim: consumer는 row lease로 due `pending`/`retry` delivery를 claim합니다.
+  빈 claim 뒤에는 publisher의 프로세스 내 신호를 기다립니다.
+  대기 상한은 worker profile `alarm_dispatch.idle_backoff_min_ms`에서 시작해 시간 초과마다 `idle_backoff_max_ms`까지 두 배로 늘고, 처리한 행이 있거나 깨워지면 다시 `idle_backoff_min_ms`로 돌아갑니다.
+  `wakeup_enabled`가 false이면 `poll_interval_ms`만큼 잠듭니다([Delivery Outbox Wakeup](../QUEUE_AND_PUBSUB_CONTRACTS.md#delivery-outbox-wakeup)).
+- 발송 시도: `alarm_dispatch` executor `attempt_timeout`은 Iris admission 호출(SDK admission 재시도 포함)과 공식 봇 발송에 걸립니다.
+  `lease_ms`보다 짧아야 합니다.
+  공식 봇 발송이 시한 안에 읽을 수 있는 결과를 돌려주지 않으면 다시 보내지 않고 격리합니다.
+- handoff 확인 기한: `handoff_horizon_ms`(필수, `attempt_timeout` 이상)가 발송 정산의 첫 확인 예약과 handoff reconciler 지평을 정합니다.
+  Iris의 모든 답장 작업자는 발송 슬롯 하나를 `messageSendRate` 간격으로 나눠 씁니다.
+  이미지는 간격이 최소 1000ms이고, 텍스트 다음 슬롯은 그 텍스트의 완료 시각부터 셉니다.
+  따라서 이 기한은 일괄 발송의 대기열 소진 시간과 bridge의 종결 대기를 더한 것보다 길어야 합니다.
+- handoff 확인: handoff를 확인하지 못한 `sent` 단위는 `alarm-dispatch-handoff-reconciler`가 [Iris handoff reconciliation](#iris-handoff-reconciliation) 규칙으로 확인합니다.
+  sender는 handoff를 기다리지 않습니다.
+- stale `sending` 격리: `quarantine_threshold_ms`는 `lease_ms` 이상이어야 합니다.
+  프로필 검증이 더 작은 값을 기동 시 거부하고, dispatch consumer도 생략·0·음수를 포함해 lease보다 작은 기준을 lease에서 계산한 값으로 바꾸지 않고 생성 오류로 거부합니다.
 - Retry: a failed delivery returns to `retry` with `next_attempt_at` set from the transition's single database clock plus `retry_after_ms` (members of one send unit share it); the claimed delivery carries only `attempt` as retry metadata, while `last_error` and optional `last_error_code` stay in the delivery row.
-- `last_error_code` is one of `timeout`, `canceled`, `http_4xx`, `http_5xx`, `network`, `pg`, `payload`, `unknown`, the recovery codes `lease_expired`, `stale_sending`, and `lease_released`, the handoff reconciliation codes `handoff_failed`, `handoff_room_not_joined`, `handoff_outcome_unknown`, `handoff_status_missing`, and `handoff_unconfirmed`, or `room_paused` for a delivery inserted `cancelled` because its room was paused. The handoff codes are `Code` in `crates/store/src/iris/handoff.rs`, shared by the alarm dispatch and YouTube ledgers and the hololive-api bot reply outbox (`last_error`). The three ledgers share the verdict table `decide` in the same file. Alarm dispatch and YouTube also share one reconciler (`Reconciler` in `crates/alarm-youtube/src/handoff.rs`) and its check ladder (`next_step`), while the bot plane has its own reconciler and ladder. Each ledger keeps its own retry budget and settlement. Existing consumers may ignore this optional field.
-- DLQ and quarantine are delivery states (`dlq`, `quarantined`) in `alarm_dispatch_deliveries`; the event payload stays in `alarm_dispatch_events`. Replay uses the audited requeue in [admin dispatch operations](../runbooks/admin-dispatch-operations.md). Only while the admin API is unavailable may an operator run the audited requeue SQL in the [alarm-worker runbook](../runbooks/alarm-worker.md#alarm-dispatch-pg-ledger).
+- `last_error_code` is one of `timeout`, `canceled`, `http_4xx`, `http_5xx`, `network`, `pg`, `payload`, `unknown`, the recovery codes `lease_expired`, `stale_sending`, and `lease_released`, the handoff reconciliation codes `handoff_failed`, `handoff_room_not_joined`, `handoff_outcome_unknown`, `handoff_status_missing`, and `handoff_unconfirmed`, or `room_paused` for a delivery inserted `cancelled` because its room was paused.
+  The handoff codes are `Code` in `crates/store/src/iris/handoff.rs`, shared by the alarm dispatch and YouTube ledgers and the hololive-api bot reply outbox (`last_error`).
+  The three ledgers share the verdict table `decide` in the same file.
+  Alarm dispatch and YouTube also share one reconciler (`Reconciler` in `crates/alarm-youtube/src/handoff.rs`) and its check ladder (`next_step`), while the bot plane has its own reconciler and ladder.
+  Each ledger keeps its own retry budget and settlement.
+  Existing consumers may ignore this optional field.
+- DLQ and quarantine are delivery states (`dlq`, `quarantined`) in `alarm_dispatch_deliveries`; the event payload stays in `alarm_dispatch_events`.
+  Replay uses the audited requeue in [admin dispatch operations](../runbooks/admin-dispatch-operations.md).
+  Only while the admin API is unavailable may an operator run the audited requeue SQL in the [alarm-worker runbook](../runbooks/alarm-worker.md#alarm-dispatch-pg-ledger).
 
 ## Compatibility policy
 
 - A new envelope version requires the dispatch consumer to decode both versions before any producer emits it; the publisher currently writes only `VERSION`.
 - Stored event payloads of `dlq`/`quarantined` deliveries must stay intact before changing replay tooling.
-- Existing `/internal/alarm/*` routes and shared DTOs are preserved with `alarm-worker` as their provider. API bot/admin clients use that provider; admin-facing `/api/holo/*` routes remain API-owned.
+- Existing `/internal/alarm/*` routes and shared DTOs are preserved with `alarm-worker` as their provider.
+  API bot/admin clients use that provider; admin-facing `/api/holo/*` routes remain API-owned.
 
 ## Tests
 

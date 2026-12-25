@@ -49,7 +49,7 @@ jobs:
           emit_all() {
             {
               echo "formal=true"
-              echo "helpers=true"
+              echo "helpers=youtubejs eventgrade xspaces"
               echo "rust_packages=all"
               echo "script_tests=true"
               echo "script_test_packages=all"
@@ -67,20 +67,19 @@ jobs:
           if [[ -z "${base_ref}" || "${base_ref}" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
             emit_all
           fi
-          paths=$(mktemp)
-          trap 'rm -f -- "$paths"' EXIT
           range="${base_ref}...${HEAD_SHA}"
           if [[ "$EVENT_NAME" == push ]]; then
             range="${base_ref}..${HEAD_SHA}"
           fi
-          git diff --no-ext-diff --no-renames --name-only -z "$range" -- > "$paths"
-          mapfile -d '' -t changed < "$paths"
+          mapfile -d '' -t changed < <(git diff --no-ext-diff --no-renames --name-only -z "$range" --)
+          wait "$!"
           formal=false
-          helpers=false
           script_tests=false
           rust_all=false
           artifacts_all=false
-          declare -A rust_set=()
+          rust_dirs=()
+          production_dirs=()
+          declare -A helpers=() test_packages=()
           source scripts/ci/local-ci-packages.sh
 
           declare -A sealed=()
@@ -106,9 +105,9 @@ jobs:
             if { [[ "${path}" == *.md ]] && is_metadata_path "${path}"; } || [[ "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
               continue
             fi
-            if [[ "${path}" == .github/workflows/ci.yml ]]; then
-              emit_all
-            fi
+            case "$path" in
+              .github/workflows/ci.yml|scripts/ci/local-ci-packages.sh|scripts/ci/affected-packages.jq) emit_all ;;
+            esac
             if [[ "${path}" == verification/* || "${path}" == scripts/ci/verify-tools.sh || "${path}" == scripts/ci/lean-axiom-audit.lean ]]; then
               formal=true
             fi
@@ -121,204 +120,83 @@ jobs:
                 script_tests=true
               fi
             fi
-            if [[ "${path}" == Cargo.toml || "${path}" == Cargo.lock || "${path}" == clippy.toml || "${path}" == rustfmt.toml || "${path}" == rust-toolchain.toml || "${path}" == scripts/ci/rust-gate.sh || "${path}" == scripts/ci/cargo-clippy-gate.py || "${path}" == scripts/ci/lib/* ]]; then
-              rust_all=true
-            fi
-            if [[ "${path}" == scripts/ci/public-pr-collector-helper-install.sh || "${path}" == hololive/hololive-collector/youtubejs/* || "${path}" == hololive/hololive-collector/eventgrade/* ]]; then
-              helpers=true
-            fi
-            if [[ "${path}" == scripts/ci/public-pr-x-spaces-helper-*.sh || "${path}" == hololive/hololive-alarm-worker/xspaces/* ]]; then
-              helpers=true
-            fi
-            if [[ "${path}" == scripts/build/* || "${path}" == scripts/ci/check-release-artifact.sh || "${path}" == scripts/deploy/ap-hosts/* ]]; then
-              artifacts_all=true
-            fi
-            case "${path}" in
-              hololive/hololive-render/*)
-                rust_set[hololive-render]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-admin]=1
-                rust_set[hololive-api-shared]=1
-                rust_set[hololive-render-schedule]=1
-                rust_set[hololive-schedule-poster]=1
-                rust_set[hololive-bot-commands]=1
-                rust_set[hololive-render-calendar]=1
-                ;;
-              crates/render-schedule/*)
-                rust_set[hololive-render-schedule]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-admin]=1
-                rust_set[hololive-api-shared]=1
-                rust_set[hololive-schedule-poster]=1
-                rust_set[hololive-bot-commands]=1
-                ;;
-              crates/render-calendar/*)
-                rust_set[hololive-render-calendar]=1
-                rust_set[hololive-render-schedule]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-bot-commands]=1
-                ;;
-              hololive/hololive-po-broker/*)
-                rust_set[hololive-po-broker]=1
-                ;;
+            case "$path" in
+              hololive/hololive-scripttest/*)
+                script_tests=true ;;
+              crates/bot-durability/src/durability/tests/reply_admission_retention.json)
+                test_packages[hololive-bot-durability]=1 ;;
               hololive/hololive-api/scripts/migrations/*)
                 rust_all=true
-                script_tests=true
-                ;;
-              hololive/hololive-api/*)
-                rust_set[hololive-api]=1
-                ;;
-              crates/api-shared/*)
-                rust_set[hololive-api-shared]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-admin]=1
-                rust_set[hololive-schedule-poster]=1
-                rust_set[hololive-bot-commands]=1
-                ;;
-              crates/schedule-poster/*)
-                rust_set[hololive-schedule-poster]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-admin]=1
-                ;;
-              crates/admin/*)
-                rust_set[hololive-admin]=1
-                rust_set[hololive-api]=1
-                ;;
-              scripts/runtime/sql/alarm-dispatch/requeue.sql)
-                rust_set[hololive-admin]=1
-                ;;
-              crates/bot-commands/*)
-                rust_set[hololive-bot-commands]=1
-                rust_set[hololive-api]=1
-                ;;
-              crates/bot-durability/*)
-                rust_set[hololive-bot-durability]=1
-                rust_set[hololive-api]=1
-                ;;
-              crates/youtube/*)
-                rust_set[hololive-youtube]=1
-                rust_set[hololive-api]=1
-                ;;
-              crates/youtube-canonical/*)
-                rust_set[hololive-youtube-canonical]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-youtube]=1
-                rust_set[hololive-youtube-observation]=1
-                rust_set[hololive-youtube-reconcile]=1
-                ;;
-              crates/youtube-reconcile/*)
-                rust_set[hololive-youtube-reconcile]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-youtube]=1
-                rust_set[hololive-youtube-observation]=1
-                ;;
-              crates/youtube-observation/*)
-                rust_set[hololive-youtube-observation]=1
-                rust_set[hololive-dbtest]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-youtube]=1
-                ;;
-              crates/youtube-projection/*)
-                rust_set[hololive-youtube-projection]=1
-                rust_set[hololive-api]=1
-                rust_set[hololive-youtube]=1
-                ;;
-              crates/alarm-youtube/*)
-                rust_set[hololive-alarm-youtube]=1
-                rust_set[hololive-alarm-worker]=1
-                rust_set[hololive-alarm-checker]=1
-                rust_set[hololive-alarm-core]=1
-                rust_set[hololive-alarm-dispatch]=1
-                rust_set[hololive-alarm-sources]=1
-                ;;
-              hololive/hololive-alarm-worker/*)
-                rust_set[hololive-alarm-worker]=1
-                ;;
-              crates/alarm-core/*)
-                rust_set[hololive-alarm-core]=1
-                rust_set[hololive-alarm-worker]=1
-                rust_set[hololive-alarm-checker]=1
-                rust_set[hololive-alarm-dispatch]=1
-                rust_set[hololive-alarm-sources]=1
-                ;;
-              crates/alarm-dispatch/*)
-                rust_set[hololive-alarm-dispatch]=1
-                rust_set[hololive-alarm-worker]=1
-                ;;
-              crates/alarm-checker/*)
-                rust_set[hololive-alarm-checker]=1
-                rust_set[hololive-alarm-worker]=1
-                ;;
-              crates/alarm-sources/*)
-                rust_set[hololive-alarm-sources]=1
-                rust_set[hololive-alarm-worker]=1
-                ;;
-              hololive/hololive-collector/*)
-                rust_set[hololive-collector]=1
-                rust_set[hololive-collector-youtubejs]=1
-                rust_set[hololive-collector-providers]=1
-                ;;
-              crates/collector-core/*)
-                rust_set[hololive-collector-core]=1
-                rust_set[hololive-youtube-observation]=1
-                rust_set[hololive-collector-lease]=1
-                rust_set[hololive-collector-youtubejs]=1
-                rust_set[hololive-collector]=1
-                rust_set[hololive-collector-providers]=1
-                ;;
-              crates/collector-youtube-js/*)
-                rust_set[hololive-collector-youtubejs]=1
-                rust_set[hololive-collector]=1
-                ;;
-              crates/collector-providers/*)
-                rust_set[hololive-collector-providers]=1
-                rust_set[hololive-collector]=1
-                ;;
-              crates/collector-lease/*)
-                rust_set[hololive-collector-lease]=1
-                rust_set[hololive-youtube]=1
-                rust_set[hololive-youtube-observation]=1
-                rust_set[hololive-collector]=1
-                ;;
-              hololive/hololive-scripttest/*)
-                script_tests=true
-                ;;
-              hololive/*|crates/*)
-                rust_all=true
-                ;;
+                script_tests=true ;;
+              Cargo.toml|Cargo.lock|clippy.toml|rustfmt.toml|rust-toolchain.toml|scripts/ci/rust-gate.sh|scripts/ci/lib/*)
+                rust_all=true ;;
+              hololive/*/*|crates/*/*)
+                rest="${path#*/}"
+                dir="${path%%/*}/${rest%%/*}"
+                rust_dirs+=("$dir")
+                if ! is_rust_test_source "${rest#*/}"; then
+                  production_dirs+=("$dir")
+                fi ;;
+              hololive/*|crates/*|*/Cargo.toml)
+                rust_all=true ;;
+            esac
+            case "$path" in
+              hololive/hololive-collector/youtubejs/*)
+                helpers[youtubejs]=1
+                test_packages[hololive-collector-youtubejs]=1 ;;
+              hololive/hololive-collector/eventgrade/*)
+                helpers[eventgrade]=1
+                test_packages[hololive-collector-providers]=1 ;;
+              hololive/hololive-alarm-worker/xspaces/*)
+                helpers[xspaces]=1 ;;
+              scripts/build/*|scripts/ci/check-release-artifact.sh|scripts/deploy/ap-hosts/*)
+                artifacts_all=true ;;
+              scripts/runtime/sql/alarm-dispatch/requeue.sql|docs/current/contracts/admin-api.openapi.json)
+                test_packages[hololive-admin]=1 ;;
+              scripts/maintenance/queries/live_runtime_state_drift.sql)
+                test_packages[hololive-youtube-observation]=1 ;;
+              crates/youtube-observation/src/queries/write_finalize_applications.sql)
+                test_packages[hololive-dbtest]=1 ;;
             esac
           done
 
-          script_test_packages=all
+          script_test_packages=
           if [[ "$EVENT_NAME" == pull_request && "$script_tests" == true ]]; then
-            configure_scripttest_packages --pull-request "${changed[@]}"
-            if [[ "${SCRIPTTEST_PACKAGES[0]:-}" == --test ]]; then
-              selected=()
-              for (( index=1; index<${#SCRIPTTEST_PACKAGES[@]}; index+=2 )); do
-                selected+=("${SCRIPTTEST_PACKAGES[index]}")
-              done
-              script_test_packages="${selected[*]}"
+            script_test_packages="$(select_scripttest_packages "${changed[@]}")"
+          fi
+
+          rust_out=
+          production=
+          if [[ "$rust_all" == true ]]; then
+            rust_out=all
+            artifacts_all=true
+          elif (( ${#rust_dirs[@]} )); then
+            mapfile -t scopes < <(cargo metadata --locked --offline --no-deps --format-version 1 |
+              jq -er -L scripts/ci --argjson n "${#rust_dirs[@]}" --args 'include "affected-packages";
+                affected($ARGS.positional[:$n]; true),
+                (if ($ARGS.positional | length) == $n then "" else affected($ARGS.positional[$n:]; false) end)' \
+                "${rust_dirs[@]}" "${production_dirs[@]}")
+            wait "$!"
+            rust_out="${scopes[0]}"
+            production="${scopes[1]}"
+          fi
+          for pkg in "${!test_packages[@]}"; do
+            if [[ "$rust_out" != all && " $rust_out " != *" $pkg "* ]]; then
+              rust_out+="${rust_out:+ }$pkg"
             fi
-          fi
+          done
 
-          if [[ "${rust_all}" == true ]]; then
-            rust_out="all"
-          elif (( ${#rust_set[@]} == 0 )); then
-            rust_out="none"
-          else
-            rust_out="$(printf '%s\n' "${!rust_set[@]}" | sort | paste -sd' ' -)"
-          fi
-
+          helper_names="${!helpers[*]}"
           {
             echo "formal=${formal}"
-            echo "helpers=${helpers}"
-            echo "rust_packages=${rust_out}"
+            echo "helpers=${helper_names:-none}"
+            echo "rust_packages=${rust_out:-none}"
             echo "script_tests=${script_tests}"
-            echo "script_test_packages=${script_test_packages}"
+            echo "script_test_packages=${script_test_packages:-all}"
           } >> "${GITHUB_OUTPUT}"
           artifacts=()
           for service in hololive-api hololive-alarm-worker hololive-collector; do
-            if [[ "${rust_all}" == true || "${artifacts_all}" == true || -n "${rust_set[${service}]:-}" ]]; then
+            if [[ "$production" == all || "$artifacts_all" == true || " $production " == *" $service "* ]]; then
               artifacts+=("\"${service}\"")
             fi
           done
@@ -347,9 +225,7 @@ jobs:
           python-version-file: .python-version
 
       - name: Provision Python runtime
-        run: |
-          python -m pip install --disable-pip-version-check uv==0.14.0
-          bash scripts/ci/python-runner.sh --print-interpreter
+        run: python -m pip install --disable-pip-version-check uv==0.14.0
 
       - name: Comment ban scan
         run: bash scripts/ci/verify-tools.sh scan
@@ -368,7 +244,7 @@ jobs:
   helpers:
     name: helpers
     needs: [changes]
-    if: ${{ needs.changes.outputs.helpers == 'true' }}
+    if: ${{ needs.changes.outputs.helpers != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -386,26 +262,34 @@ jobs:
         with:
           node-version: "26.15.1"
           cache: npm
-          cache-dependency-path: hololive/hololive-collector/youtubejs/package-lock.json
+          cache-dependency-path: |
+            hololive/hololive-collector/youtubejs/package-lock.json
+            hololive/hololive-alarm-worker/xspaces/package-lock.json
 
       - name: Install collector helper dependencies
-        run: bash scripts/ci/public-pr-collector-helper-install.sh
+        if: contains(needs.changes.outputs.helpers, 'youtubejs')
+        working-directory: hololive/hololive-collector/youtubejs
+        run: node --run ci:install
 
       - name: YouTube.js helper tests
+        if: contains(needs.changes.outputs.helpers, 'youtubejs')
         timeout-minutes: 10
         working-directory: hololive/hololive-collector/youtubejs
-        run: |
-          npm run typecheck
-          npm test
+        run: node --run check
 
       - name: Event Grade helper tests
+        if: contains(needs.changes.outputs.helpers, 'eventgrade')
         timeout-minutes: 5
         working-directory: hololive/hololive-collector/eventgrade
-        run: npm test
+        run: node --run test
 
       - name: X Spaces helper tests
+        if: contains(needs.changes.outputs.helpers, 'xspaces')
         timeout-minutes: 5
-        run: bash scripts/ci/public-pr-x-spaces-helper-gate.sh
+        working-directory: hololive/hololive-alarm-worker/xspaces
+        run: |
+          node --run ci:install
+          node --run test
 
   script-tests:
     name: script-tests
@@ -431,7 +315,6 @@ jobs:
       - name: Provision script test prerequisites
         run: |
           python -m pip install --disable-pip-version-check uv==0.14.0
-          bash scripts/ci/python-runner.sh --print-interpreter
           test -x /usr/libexec/podman/quadlet
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
           podman unshare unshare --mount true
@@ -448,21 +331,20 @@ jobs:
 
       - name: Script test lint
         if: ${{ needs.changes.outputs.rust_packages != 'all' }}
-        run: bash scripts/ci/python-runner.sh -- scripts/ci/cargo-clippy-gate.py . --package hololive-scripttest
+        run: cargo clippy --locked --all-targets --all-features -p hololive-scripttest -- -D warnings
 
       - name: Deploy and runtime script tests
         env:
           SCRIPTTEST_FORBID_SKIP: "1"
           SCRIPT_TEST_PACKAGES: ${{ needs.changes.outputs.script_test_packages }}
         run: |
-          args=()
+          args=(--tests)
           if [[ "$SCRIPT_TEST_PACKAGES" != all ]]; then
             read -r -a packages <<< "$SCRIPT_TEST_PACKAGES"
-            for package in "${packages[@]}"; do
-              args+=(--test "$package")
-            done
+            (( ${#packages[@]} ))
+            args=("${packages[@]/#/--test=}")
           fi
-          bash scripts/ci/run-script-tests.sh "${args[@]}"
+          cargo test --locked -p hololive-scripttest "${args[@]}" -- --test-threads=4
 
   rust:
     name: rust
@@ -480,19 +362,11 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Setup Python for the clippy gate
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version-file: .python-version
+      - name: Install Rust toolchain
+        run: rustup toolchain install
 
-      - name: Provision Rust gate prerequisites
-        run: |
-          python -m pip install --disable-pip-version-check uv==0.14.0
-          bash scripts/ci/python-runner.sh --print-interpreter
-          rustup toolchain install
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-
-      - name: Setup Node for the youtube.js helper tests
+      - name: Setup Node for collector helper tests
+        if: needs.changes.outputs.rust_packages == 'all' || contains(needs.changes.outputs.rust_packages, 'hololive-collector')
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "26.15.1"
@@ -530,7 +404,6 @@ jobs:
       - name: Provision release build prerequisites
         run: |
           python -m pip install --disable-pip-version-check uv==0.14.0
-          bash scripts/ci/python-runner.sh --print-interpreter
           rustup toolchain install
 
       - name: Release artifact build and check
@@ -564,7 +437,12 @@ jobs:
             true/success | false/skipped) ;;
             *) echo "unexpected formal result: $FORMAL_REQUIRED/$FORMAL_RESULT" >&2; exit 1 ;;
           esac
-          [[ "$HELPERS_RESULT" == success || ( "$HELPERS" == false && "$HELPERS_RESULT" == skipped ) ]]
+          if [[ "$HELPERS" == none ]]; then
+            test "$HELPERS_RESULT" = skipped
+          else
+            [[ "$HELPERS" =~ ^(youtubejs|eventgrade|xspaces)([[:space:]](youtubejs|eventgrade|xspaces))*$ ]]
+            test "$HELPERS_RESULT" = success
+          fi
           [[ "$SCRIPT_TESTS_RESULT" == success || ( "$SCRIPT_TESTS" == false && "$SCRIPT_TESTS_RESULT" == skipped ) ]]
           [[ "$RUST_RESULT" == success || ( "$RUST_PACKAGES" == none && "$RUST_RESULT" == skipped ) ]]
           [[ "$ARTIFACTS_RESULT" == success || ( "$ARTIFACTS" == '[]' && "$ARTIFACTS_RESULT" == skipped ) ]]

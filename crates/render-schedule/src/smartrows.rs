@@ -92,8 +92,7 @@ fn measure_cell(f: &Fonts<'_>, spec: &Spec<'_>, d: &Day, state: State) -> (Cell,
     (cell, lines, ok)
 }
 
-fn build(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, mode: (f64, bool)) -> Attempt<Fit> {
-    let (k, tight) = mode;
+fn build(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, k: f64, tight: bool) -> Attempt<Fit> {
     let (bpw, time_w) = col_widths(f, days, spec.st, k);
     let title_x = time_w + spec.st.gutter * k;
     let state = State {
@@ -125,7 +124,7 @@ fn build(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>, mode: (f64, bool)) -> Att
 }
 
 pub fn fit_rows(f: &Fonts<'_>, days: &[Day], spec: &Spec<'_>) -> Fit {
-    let (mut fit, _) = fit_scale(|k, tight| build(f, days, spec, (k, tight)));
+    let (mut fit, _) = fit_scale(|k, tight| build(f, days, spec, k, tight));
     let mut total = spec.gap * (float(fit.cells.len()) - 1.0);
     for c in &fit.cells {
         total += c.h;

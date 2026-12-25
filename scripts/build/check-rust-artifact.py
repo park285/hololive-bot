@@ -9,21 +9,24 @@ import tomllib
 from pathlib import Path
 
 def usage() -> None:
-    print(f"usage: {sys.argv[1]} <output-dir> --package <crate> --bin <cargo-bin>:<artifact>[:<features>]... --version <version> --revision <40-lower-hex> --target <triple> --target-cpu <cpu> [--glibc-max <major.minor>]", file=sys.stderr)
+    print(f"usage: {sys.argv[1]} <output-dir> (--service <name> | --package <crate> [--bin <cargo-bin>:<artifact>[:<features>]]...) --version <version> --revision <40-lower-hex> --target <triple> --target-cpu <cpu> [--glibc-max <major.minor>]", file=sys.stderr)
     raise SystemExit(2)
 
 
-def parse_arguments(args: list[str]) -> tuple[Path, dict[str, str], list[str]]:
+def parse_arguments(args: list[str]) -> tuple[Path, dict[str, str], list[str], bool]:
     options = dict.fromkeys(("--package", "--version", "--revision", "--target", "--target-cpu"), "")
     specs = []
+    service = False
     directory = ""
     tokens = iter(args)
     for arg in tokens:
         if arg == "--bin":
-            spec = next(tokens, "")
-            if not re.fullmatch(r"[A-Za-z0-9,_-]+:[A-Za-z0-9,_-]+(?::[A-Za-z0-9,_-]*)?", spec):
+            specs.append(next(tokens, ""))
+        elif arg in ("--package", "--service"):
+            if options["--package"] or not (package := next(tokens, "")):
                 usage()
-            specs.append(spec)
+            options["--package"] = package
+            service = arg == "--service"
         elif arg in options or arg == "--glibc-max":
             if (value := next(tokens, None)) is None:
                 usage()
@@ -32,15 +35,21 @@ def parse_arguments(args: list[str]) -> tuple[Path, dict[str, str], list[str]]:
             usage()
         else:
             directory = arg
-    if not directory or not specs or any(not v for k, v in options.items() if k != "--glibc-max"):
+    partial = bool(specs)
+    if not partial:
+        with Path(__file__).with_name("rust-artifacts.json").open(encoding="utf-8") as catalog:
+            specs = json.load(catalog).get(options["--package"], [])
+    elif service:
+        usage()
+    if not directory or not isinstance(specs, list) or not specs or any(not v for k, v in options.items() if k != "--glibc-max"):
         usage()
     if not Path(directory).is_absolute():
         print("output-dir must be an absolute path", file=sys.stderr)
         raise SystemExit(2)
-    return Path(directory), options, specs
+    return Path(directory), options, specs, partial
 
 
-output_dir, options, specs = parse_arguments(sys.argv[2:])
+output_dir, options, specs, partial = parse_arguments(sys.argv[2:])
 package = options["--package"]
 expected_version = options["--version"]
 expected_revision = options["--revision"]
@@ -51,8 +60,18 @@ with (Path(__file__).resolve().parents[2] / "rust-toolchain.toml").open("rb") as
     toolchain = tomllib.load(config)["toolchain"]["channel"]
 binaries = {}
 for spec in specs:
-    cargo_bin, artifact = spec.split(":")[:2]
-    binaries[f"bin/{artifact}"] = {"package": package, "bin": cargo_bin}
+    if not isinstance(spec, str) or not re.fullmatch(r"[A-Za-z0-9_-]+:[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+(?:,[A-Za-z0-9_-]+)*)?", spec):
+        usage()
+    cargo_bin, rest = spec.split(":", 1)
+    artifact, _, features = rest.partition(":")
+    if package == "hololive-api" and cargo_bin == "db-migrate" and features != "deployment-only":
+        usage()
+    name = f"bin/{artifact}"
+    if name in binaries:
+        usage()
+    binaries[name] = {"package": package, "bin": cargo_bin}
+    if features:
+        binaries[name]["features"] = features
 artifact_names = tuple(binaries)
 
 for required in ("manifest.json", "sha256sums.txt", *artifact_names):
@@ -118,6 +137,9 @@ if not re.fullmatch(r"[0-9a-f]{40}", expected_revision):
 if glibc_max and not re.fullmatch(r"[0-9]+\.[0-9]+", glibc_max):
     errors.append("glibc-max format")
 rust = manifest.get("rust") if isinstance(manifest.get("rust"), dict) else {}
+declared = manifest.get("binaries")
+if not isinstance(declared, dict):
+    raise SystemExit("invalid binary manifest metadata")
 checks = {
     "schema_version": manifest.get("schema_version") == 2,
     "source_revision": manifest.get("source_revision") == expected_revision,
@@ -126,7 +148,7 @@ checks = {
     "rust toolchain": rust.get("toolchain") == toolchain,
     "rust target": rust.get("target") == expected_target,
     "rust target_cpu": rust.get("target_cpu") == expected_cpu,
-    "binary manifest metadata": manifest.get("binaries") == binaries,
+    "binary manifest metadata": all(declared.get(name) == identity for name, identity in binaries.items()) if partial else declared == binaries,
 }
 errors.extend(name for name, ok in checks.items() if not ok)
 lock_sha = rust.get("cargo_lock_sha256")
@@ -134,7 +156,7 @@ if not isinstance(lock_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", lock_sha):
     errors.append("cargo_lock_sha256 format")
 
 files = manifest.get("files")
-if not isinstance(files, dict) or set(files) != set(artifact_names):
+if not isinstance(files, dict) or files.keys() != declared.keys() or not files.keys() >= binaries.keys():
     errors.append("manifest file set")
     files = {}
 actual_hashes = {name: file_sha256(output_dir / name) for name in artifact_names}
@@ -152,7 +174,10 @@ for name, actual in actual_hashes.items():
     if embedded(sections, LOCK_SECTION) != lock_sha:
         errors.append(f"{name} embedded Cargo.lock hash")
     identity = binaries[name]
-    if embedded(sections, IDENTITY_SECTION) != f"{identity['package']}/{identity['bin']}":
+    expected_identity = f"{identity['package']}/{identity['bin']}"
+    if "features" in identity:
+        expected_identity += f":{identity['features']}"
+    if embedded(sections, IDENTITY_SECTION) != expected_identity:
         errors.append(f"{name} package identity")
     newest = max((version_tuple(need) for need in glibc_needs(output_dir / name)), default=None)
     if newest is None:
@@ -161,7 +186,11 @@ for name, actual in actual_hashes.items():
         errors.append(f"{name} needs GLIBC_{'.'.join(map(str, newest))} above {glibc_max}")
 
 sums_lines = (output_dir / "sha256sums.txt").read_text(encoding="utf-8").splitlines()
-if sums_lines != [f"{actual_hashes[name]}  {name}" for name in artifact_names]:
+if partial:
+    sums_ok = sorted(sums_lines) == sorted(f"{digest}  {name}" for name, digest in files.items())
+else:
+    sums_ok = sums_lines == [f"{actual_hashes[name]}  {name}" for name in artifact_names]
+if not sums_ok:
     errors.append("sha256sums.txt")
 
 if errors:

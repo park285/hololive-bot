@@ -89,7 +89,8 @@ impl Live {
         self.fixture
             .seed_additional_lease(
                 &self.proof,
-                (ObservationKind::VideoLiveCheck, VIDEO),
+                ObservationKind::VideoLiveCheck,
+                VIDEO,
                 "youtubejs_video_live",
             )
             .await
@@ -114,7 +115,8 @@ impl Live {
             .fixture
             .seed_additional_lease(
                 base,
-                (ObservationKind::ChannelLiveCheck, CHANNEL),
+                ObservationKind::ChannelLiveCheck,
+                CHANNEL,
                 "youtubejs_channel_live_check",
             )
             .await;

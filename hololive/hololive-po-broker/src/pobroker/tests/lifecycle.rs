@@ -60,7 +60,8 @@ async fn canceled_unadmitted_request_does_not_retire_generation() {
     let (status, _) = call_with(
         &broker,
         &ctx,
-        (Method::DELETE, "/v1/session"),
+        Method::DELETE,
+        "/v1/session",
         &envelope(&broker, ""),
     )
     .await;
@@ -80,7 +81,8 @@ async fn canceled_available_slot_preserves_ready_generation() {
         let (status, _) = call_with(
             &broker,
             &ctx,
-            (Method::DELETE, "/v1/session"),
+            Method::DELETE,
+            "/v1/session",
             &envelope(&broker, ""),
         )
         .await;

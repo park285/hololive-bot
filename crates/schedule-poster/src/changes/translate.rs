@@ -115,7 +115,8 @@ impl Shared {
     pub(super) async fn translate_changes(
         &self,
         work: &Work<'_>,
-        (prior, changes): (&[Change], &[Change]),
+        prior: &[Change],
+        changes: &[Change],
     ) -> Result<(Vec<Change>, Report), ChangeError> {
         let case = work.case;
         let lines = translation_lines(&case.schedule.rows, prior, changes);
@@ -132,8 +133,9 @@ impl Shared {
             .translation_memo()
             .await
             .map_err(|e| ChangeError::failed("load schedule poster translation memo", e))?;
-        let refs = (terms.as_slice(), memo.body.as_str());
-        let filled = self.translate_lines(work, (&lines, changes), refs).await?;
+        let filled = self
+            .translate_lines(work, &lines, changes, terms.as_slice(), memo.body.as_str())
+            .await?;
         Ok((
             filled,
             Report {
@@ -145,8 +147,10 @@ impl Shared {
     async fn translate_lines(
         &self,
         work: &Work<'_>,
-        (lines, changes): (&[Line], &[Change]),
-        (terms, memo): (&[Term], &str),
+        lines: &[Line],
+        changes: &[Change],
+        terms: &[Term],
+        memo: &str,
     ) -> Result<Vec<Change>, ChangeError> {
         let (case, members, deadline) = (work.case, work.members, work.deadline);
         let owner = poster_owner(&case.target.channel_id, members).ok_or_else(|| {
@@ -175,7 +179,9 @@ impl Shared {
         };
         let outcome = self
             .translate_attempts(
-                (case.schedule.poster_id, STAGE_CHANGE_TRANSLATE, &prompt),
+                case.schedule.poster_id,
+                STAGE_CHANGE_TRANSLATE,
+                &prompt,
                 deadline,
                 accept,
             )

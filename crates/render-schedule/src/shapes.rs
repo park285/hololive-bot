@@ -201,8 +201,7 @@ pub fn shield_unit() -> Shape {
     )
 }
 
-fn perforated_edge(s: &mut Shape, m: Affine, edge: (f64, usize), r: f64) {
-    let (length, n) = edge;
+fn perforated_edge(s: &mut Shape, m: Affine, length: f64, n: usize, r: f64) {
     let step = length / float(n);
     for i in 0..n {
         let cx = step * (float(i) + 0.5);
@@ -225,18 +224,14 @@ fn perforated_edge(s: &mut Shape, m: Affine, edge: (f64, usize), r: f64) {
 pub fn perforated(size: (f64, f64), r: f64, n: (usize, usize)) -> Shape {
     let ((w, h), (nx, ny)) = (size, n);
     let mut s = Shape::default();
-    perforated_edge(&mut s, mv(-w / 2.0, -h / 2.0), (w, nx), r);
-    perforated_edge(
-        &mut s,
-        rot(PI / 2.0).then(mv(w / 2.0, -h / 2.0)),
-        (h, ny),
-        r,
-    );
-    perforated_edge(&mut s, rot(PI).then(mv(w / 2.0, h / 2.0)), (w, nx), r);
+    perforated_edge(&mut s, mv(-w / 2.0, -h / 2.0), w, nx, r);
+    perforated_edge(&mut s, rot(PI / 2.0).then(mv(w / 2.0, -h / 2.0)), h, ny, r);
+    perforated_edge(&mut s, rot(PI).then(mv(w / 2.0, h / 2.0)), w, nx, r);
     perforated_edge(
         &mut s,
         rot(3.0 * PI / 2.0).then(mv(-w / 2.0, h / 2.0)),
-        (h, ny),
+        h,
+        ny,
         r,
     );
     s.close();

@@ -92,14 +92,9 @@ rollback validate the previous release's checksums and binary/profile pair befor
 `SHA256SUMS`-verified release profile and `runtime-before-<date>` image tag rollback in
 [deploy/podman/kapu](../podman/kapu/README.md).
 
-**11.0.0 prerequisite:** deploy and actually accept the old-profile-compatible
-10.2.1 binary with `STACK_WORKER_PROFILE_SOURCE_FILE` before incompatible settings
-changes. Preparation receipts alone do not prove that baseline was accepted.
-
 Local verification ownership: run the existing native and Quadlet cutover behavior tests, and real candidate/previous-binary smoke
 checks for invalid settings, missing/corrupt pairs, profile-only changes, atomic mirror
 replacement, and failed cutover restoration. No live operation is implied by these edits.
-
 
 ## Infra images
 
@@ -109,7 +104,8 @@ replacement, and failed cutover restoration. No live operation is implied by the
 `./build-all.sh --no-bump --build-only` pulls each from the multi-arch index digest pinned in
 `UPSTREAM_BY_SERVICE` for the target platform and prints the pulled image ID. It does not retag the shared
 upstream name, so an arm64 build on kapu leaves the host-platform tag that other repositories' tests run in place.
-The pinned Nginx index resolves to Nginx 1.31.11 on both amd64 and arm64, verified with `nginx -v`. The build and Quadlet pre-start check reject a version mismatch.
+The pinned Nginx index resolves to Nginx 1.31.11 on both amd64 and arm64, verified with `nginx -v`.
+The build and Quadlet pre-start check reject a version mismatch.
 Host `compose.env` pins that ID, and the image moves with `podman save --format docker-archive sha256:<id>`.
 These upstream images are not in the final image scan manifest; security fixes arrive by moving the
 pinned digest to a newer upstream release. ChatBotRs loads the same Valkey image for its host architecture.
@@ -124,102 +120,55 @@ Hololive `valkey-cache`는 AOF로 재생성 뒤에도 키를 복원합니다. Ch
 
 ## Worker settings cutover (11.0.0)
 
-The preceding **10.2.1 acceptance is mandatory**: its API/alarm binaries retain
-the old settings and modes while adding immutable effective/source separation.
-Accept its actual CLI, authenticated loaded hash, atomic desired-file drift and
-paired rollback before changing the profile master or activating new DB policy.
-This source tree does not claim that live acceptance has happened.
+The 11.0.0 cutover is finished. `quadlet-redeploy-service.sh` and `quadlet-rollback-service.sh` prepare, check and
+activate the profile pairs. These rules stay in force:
 
-11.0.0 uses only the final strict API/alarm settings schema and modes. Removed
-settings (`bot_reply_outbox.dispatch_budget_ms`,
-`source_observation.transaction_timeout_ms`,
-`youtube_delivery.claim_freshness_window_ms`, and
-`youtube_delivery.delivery_send_timeout_ms`) must not be supplied to the new
-binary; there is no legacy decoder shim. Collector profile settings retain their
-`per_job`/`bounded`/`fixed` shape. Keep old exact bytes only in the previous
-release pair, not as extra keys or aliases in the new profile.
-
-### Build and CLI prerequisites
-
-- 루트 `Cargo.lock`에 고정한 `iris-client-rs` Git 리비전과 나머지 외부 crate의 레지스트리 판본을 씁니다.
-  운영 빌드는 `--locked`로 그 판본만 사용하며 로컬 형제 소스로 대체하지 않습니다.
-  Iris SDK는 H3 `GET /auth/epoch`를 지원하는 Iris와 같은 배포 창에서 교체하며
-  롤백할 때도 인증이 호환되는 조합을 씁니다. webhook v3와 inbox 저장 형식은 바꾸지 않습니다.
-- On kapu, run the owning release/pre-push gates and the `--locked`
-  production builds (`build-all.sh`). Use root/API/alarm version `11.0.0`, a clean full
-  40-character source revision, and the architecture/Node/issuer manifests.
-  Runtime hosts never build.
-- Preserve the full current migration manifest (epoch-4,
-  [`CONVENTIONS.md`](../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md)), including
-  stream-duration, time-finalization and membership behavior. This worker/DB
-  operations cutover adds no data migration. Never run an older manifest or roll
-  back already-applied migrations to make an old image start.
-- Run each actual candidate binary's `--check-worker-profile` on the final
-  candidate bytes, including invalid enabled and disabled profile cases. The
-  effective file is the only settings input; the separate desired path is
-  observation-only. Disabled source observation retains its queue sampler but
-  performs no claim/projection preparation writes.
-
-### Adoption, activation and rollback
-
-1. While each old process still runs and its exact loaded bytes are available,
-   prepare its pair with the reviewed helper:
-   `python3 scripts/deploy/lib/worker-profile-pair.py prepare SERVICE ABSOLUTE_PAIR_DIR CONTAINER ROOT`.
-   Supported Quadlet services are `hololive-api`, `hololive-alarm-worker`,
-   `collector` (c), and `collector-b`. First adoption authenticates
-   the bounded `/diagnostics/workers` v1 `profile.hash`, compares exact bytes, rechecks process identity and
-   runs the old image CLI with no network. Missing/mutated bytes or an unpaired
-   stopped process fail closed; do not reconstruct a profile from defaults.
-2. For native a, confirm that the current and previous releases on the host both
-   contain `worker-profile.json` before any mirror update or maintenance stop.
-   Cutover and rollback refuse a release without it.
-3. After 10.2.1 acceptance and retention of each previous pair, sync the approved
-   final desired profiles and transfer verified 11.0.0 candidate artifacts.
-   Pipe the installed unit to `worker-profile-pair.py candidate SERVICE
-   ABSOLUTE_PAIR_DIR sha256:<id> < /etc/containers/systemd/hololive-bot/<unit>.container`
-   and run `worker-profile-pair.py check SERVICE ABSOLUTE_PAIR_DIR`, then
-   `worker-profile-pair.py verify-source SERVICE ABSOLUTE_PAIR_DIR`.
-   A CLI check proves no DB/schema compatibility; never implicitly migrate.
-4. Activate using `worker-profile-pair.py activate SERVICE ABSOLUTE_PAIR_DIR ROOT`.
-   Run `systemctl daemon-reload` and restart only the approved units through the release
-   runbook's Quadlet path. Existing collector wrappers
-   retain issuer-first ordering and provenance checks. Native apply also writes
-   host infrastructure, so it is not a read-only CLI preflight.
-5. Verify running image/binary revision and authenticated loaded profile hash.
-   `verify-live SERVICE PAIR_DIR CONTAINER` checks the Podman container; `verify-native SERVICE
-   RELEASE_DIR UNIT` also checks `/proc/PID/exe`, PID/start identity, checksums
-   and effective/source paths. Native deploy/completion invoke this check.
-   Prove atomic desired-file replacement is detected within the 60-second
-   check interval while effective bytes/hash remain unchanged, for collector
-   as well as API/alarm. Use the authorized acceptance procedure; source drift
-   reports bounded `profile_file_changed`, never hot reload. Keep baseline and
-   final acceptance records separate; source integration is not live acceptance.
-
-The desired directory is mounted read-only so atomic replacement remains visible;
-individual file mounts would pin the old inode. Effective profiles live in the
-immutable release mount and `STACK_WORKER_PROFILE_SOURCE_FILE` names only the
-desired service slot. Profiles must contain no passwords, env exports or tokens.
-Active overlays/receipts under `artifacts/worker-profile` and the central `50-worker-profile.conf`
-drop-ins survive deploy-tree sync and boot. Preserve the release directories, retained image tags and deployment
-inputs until acceptance; per-file atomic publication is not a whole-deploy lock.
-
-A prepared pair alone is **not** an API/alarm rollback bundle. Preserve the previous pair
-directory (`previous/{profile.json,pair.json,SHA256SUMS}`), its retained image tag and the unit
-revision it ran under. `worker-profile-pair.py verify SERVICE PREVIOUS_PAIR_DIR` and `check`
-prove the pair; only an approved `rollback`/`activate` plus unit restart restores it. Collector c/b,
-native a and kapu d retain their existing rollback entrypoints.
-Rollback never writes the desired mirror or synthesizes removed keys; verify
-the restored loaded hash, not health alone. A known schema-incompatible old
-writer must stay stopped even when its profile CLI succeeds.
+- Removed settings keys are rejected and there is no legacy decoder. Keep old exact bytes only in the previous
+  release pair, not as extra keys or aliases in the new profile.
+- The Iris SDK needs an Iris that serves H3 `GET /auth/epoch`. Replace both in the same window, and roll back only
+  to an authentication-compatible pair.
+- Production builds run on kapu with `--locked` and a clean full 40-character source revision; runtime hosts never
+  build. Never run an older migration manifest or roll back applied migrations to make an old image start
+  ([`CONVENTIONS.md`](../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md)).
+- The effective file in the immutable release mount is the only settings input. `STACK_WORKER_PROFILE_SOURCE_FILE`
+  names the desired file, which is observation-only: a change is reported as `profile_file_changed` within the
+  60-second check interval and is never hot reloaded.
+- The desired directory is mounted read-only so atomic replacement remains visible; individual file mounts would
+  pin the old inode. Profiles must contain no passwords, env exports or tokens.
+- Disabled source observation retains its queue sampler but performs no claim/projection preparation writes.
+- Active overlays/receipts under `artifacts/worker-profile` and the central `50-worker-profile.conf` drop-ins survive
+  deploy-tree sync and boot.
+- `worker-profile-pair.py verify-live SERVICE PAIR_DIR CONTAINER` checks the Podman container. `verify-native SERVICE
+  RELEASE_DIR UNIT` also checks `/proc/PID/exe`, PID/start identity, checksums and effective/source paths.
+  Missing or mutated bytes fail closed; do not reconstruct a profile from defaults.
+- A CLI check proves no DB/schema compatibility. A known schema-incompatible old writer must stay stopped even when
+  its profile CLI succeeds.
+- Preserve the previous pair directory (`previous/{profile.json,pair.json,SHA256SUMS}`), its retained image tag and
+  the unit revision it ran under. Rollback never writes the desired mirror or synthesizes removed keys; verify the
+  restored loaded hash, not health alone. Collector c/b, native a and kapu d retain their existing rollback entrypoints.
 
 ## 중앙 Valkey
 
 API·alarm-worker는 `100.100.1.8:16379`에 TLS와 기존 개별 자격으로 직접 접속합니다. 먼저 이 주소가 실제 최신 쓰기 primary인지 검증합니다. replica면 중단합니다. 승격이나 `SENTINEL FAILOVER`로 맞추지 않습니다.
 
-중앙 `valkey-cache`는 AOF 단계(`aof`)로 운영합니다. `appendonly yes`·`appendfsync everysec`·`aof-load-truncated yes`이고 자동 RDB는 없습니다. `/data`는 named volume `hololive-bot_valkey-cache-aof`(`o=uid=999,gid=1000`, `idmap`)라 재시작 뒤에도 렌더 앨범 같은 캐시 키가 남습니다. unit의 `ExecStartPre`가 `/opt/iris-stack/valkey-ha/stage.py check hololive`로 선택한 단계, 설정·ACL 해시와 이 볼륨의 driver·소유자 옵션을 확인하므로, podman이 볼륨을 root 소유로 암묵 생성하는 일 없이 기동 전에 멈춥니다. 단계 기록이 없는 새 호스트에서는 `/etc/stack-secrets/valkey/hololive/aof.{conf,acl}`을 정본에서 배치한 뒤 `stage.py aof hololive`로 한 번만 선택합니다. 이 선택이 볼륨이 없으면 위 옵션으로 만듭니다. 옛 영속 볼륨은 마운트하거나 삭제하지 않습니다.
+중앙 `valkey-cache`는 AOF 단계(`aof`)로 운영합니다.
+`appendonly yes`·`appendfsync everysec`·`aof-load-truncated yes`이고 자동 RDB는 없습니다.
+`/data`는 named volume `hololive-bot_valkey-cache-aof`(`o=uid=999,gid=1000`, `idmap`)라 재시작 뒤에도 렌더 앨범 같은 캐시 키가 남습니다.
+unit의 `ExecStartPre`가 `/opt/iris-stack/valkey-ha/stage.py check hololive`로 선택한 단계, 설정·ACL 해시와 이 볼륨의 driver·소유자 옵션을 확인하므로, podman이 볼륨을 root 소유로 암묵 생성하는 일 없이 기동 전에 멈춥니다.
+단계 기록이 없는 새 호스트에서는 `/etc/stack-secrets/valkey/hololive/aof.{conf,acl}`을 정본에서 배치한 뒤 `stage.py aof hololive`로 한 번만 선택합니다.
+이 선택이 볼륨이 없으면 위 옵션으로 만듭니다.
+옛 영속 볼륨은 마운트하거나 삭제하지 않습니다.
 
-- **기존 호스트의 단계 전환:** `stage.py`는 기록이 있으면 선택을 거부합니다. `valkey-cache`를 멈추고 `/var/lib/iris-valkey-standalone/hololive.env`를 같은 디렉터리의 다른 이름으로 옮긴 뒤 새 단계를 선택하고 시작합니다. 그룹마다 허용 단계는 `stage.py`의 `STAGES` 하나이므로, `ephemeral`로 되돌리려면 그 값과 경보 규칙(`ValkeyUnexpectedAOFEnabled`·`ValkeyAOFDisabled`)을 먼저 함께 바꿉니다.
-- **AOF를 읽지 못해 기동하지 못할 때:** 끝이 잘린 AOF는 `aof-load-truncated yes`로 버리고 기동하지만, 중간 손상·manifest 손상·더 새 Valkey가 쓴 AOF는 기동을 거부하고 unit이 5초마다 재시작합니다. 이 동안 alarm 중복 방지 claim이 실패해 알림이 멈춥니다. 수집 주기 5분과 15분 지속 조건 때문에 `ValkeyNodeObservationIncomplete`는 약 15~20분 뒤에 알리므로, 그 전에 의심되면 `journalctl -u valkey-cache`에서 `Bad file format reading the append only file`를 찾습니다. 이 값은 다시 만들 수 있는 캐시이므로 복구는 데이터를 버리는 것입니다. `valkey-cache`를 멈추고 `podman volume rm hololive-bot_valkey-cache-aof`, `podman volume create --opt o=uid=999,gid=1000 hololive-bot_valkey-cache-aof` 뒤 시작합니다. 원인 조사가 필요하면 지우기 전에 `_data/appendonlydir`을 보관합니다. 이미지 다운그레이드가 원인이면 이미지를 되돌리는 쪽을 먼저 택합니다.
+- **기존 호스트의 단계 전환:** `stage.py`는 기록이 있으면 선택을 거부합니다.
+  `valkey-cache`를 멈추고 `/var/lib/iris-valkey-standalone/hololive.env`를 같은 디렉터리의 다른 이름으로 옮긴 뒤 새 단계를 선택하고 시작합니다.
+  그룹마다 허용 단계는 `stage.py`의 `STAGES` 하나이므로, `ephemeral`로 되돌리려면 그 값과 경보 규칙(`ValkeyUnexpectedAOFEnabled`·`ValkeyAOFDisabled`)을 먼저 함께 바꿉니다.
+- **AOF를 읽지 못해 기동하지 못할 때:** 끝이 잘린 AOF는 `aof-load-truncated yes`로 버리고 기동하지만, 중간 손상·manifest 손상·더 새 Valkey가 쓴 AOF는 기동을 거부하고 unit이 5초마다 재시작합니다.
+  이 동안 alarm 중복 방지 claim이 실패해 알림이 멈춥니다.
+  수집 주기 5분과 15분 지속 조건 때문에 `ValkeyNodeObservationIncomplete`는 약 15~20분 뒤에 알리므로, 그 전에 의심되면 `journalctl -u valkey-cache`에서 `Bad file format reading the append only file`를 찾습니다.
+  이 값은 다시 만들 수 있는 캐시이므로 복구는 데이터를 버리는 것입니다.
+  `valkey-cache`를 멈추고 `podman volume rm hololive-bot_valkey-cache-aof`, `podman volume create --opt o=uid=999,gid=1000 hololive-bot_valkey-cache-aof` 뒤 시작합니다.
+  원인 조사가 필요하면 지우기 전에 `_data/appendonlydir`을 보관합니다.
+  이미지 다운그레이드가 원인이면 이미지를 되돌리는 쪽을 먼저 택합니다.
 
 ## Runtime Env Inputs
 
@@ -240,7 +189,7 @@ Application-only env is scoped per service. Quadlet units use the fixed files be
 ### Central endpoint ownership
 
 Collector b on iris-seoul names the central primary in its unit (`POSTGRES_HOST=100.100.1.8`, `POSTGRES_PORT=5433`)
-and reads the dedicated scraper password from `collector.env` (`POSTGRES_PASSWORD`). It has no cache mounts
+and reads its own slot password from `collector.env` (`POSTGRES_PASSWORD`). It has no cache mounts
 or DB/cache dependencies. The non-secret primary address owner is `deploy/topology/hosts.conf`
 (`central=100.100.1.8`). Native generation reads that owner and `scripts/ci/postgres-capacity-policy.tsv`,
 not a second address/pool literal.
@@ -262,8 +211,7 @@ host before any build/start/restart. The approved current IPv4 binding remains
 broad private CIDRs and wildcard source overrides fail preflight.
 
 AP collectors no longer use Valkey (see the collector cache-topology contract).
-The obsolete tailnet 6379 publish is removed; central private Unix socket, internal
-network/password authentication and loopback remain. PostgreSQL AP access retains
+The obsolete tailnet 6379 publish is removed; `valkey-cache` serves TLS on `16379` only. PostgreSQL AP access retains
 TLS with `verify-full`/SCRAM. Role-specific HBA rules remain restrictive even when
 container NAT presents AP traffic as a bridge gateway; source-IP rules alone are not isolation.
 The tracked ingress nftables policy filters both host input and Podman (netavark) DNAT
@@ -273,79 +221,41 @@ An empty source set, stale unit, or unavailable firewall inspection stops cutove
 Applying the firewall or unit/Compose changes requires the
 separately authorized service deployment workflow; source validation activates none of them.
 
-## Prepared database policy (not activated)
+## Database policy
 
-이 절의 연결 수치는 2026-10-25에 `max_connections=61`·exporter 2로 바꾸기 전의 준비안 기록입니다. 현재 서버 한도와 연결 예산은
-[hololive-api runbook](../../docs/current/runbooks/hololive-api.md#postgresql-connections-pg19)과 `scripts/ci/postgres-capacity-policy.tsv`를 따릅니다.
+연결 한도와 pool 예산은 [hololive-api runbook](../../docs/current/runbooks/hololive-api.md#postgresql-connections-pg19)과
+`scripts/ci/postgres-capacity-policy.tsv`를 따릅니다.
 
-PostgreSQL remains `max_connections=60`, with three superuser slots. The old application/
-migrator allocation 55 plus exporter 1 and nightly 2 was 58 against 57 ordinary slots.
-The local uniform collector maximum 7 (minimum 2 unchanged) gives runtime 22 + scraper 28
-+ migrator 1 + exporter 1 + nightly 2 = 54, leaving **three ordinary control slots**.
-Both capacity readers account for external consumers and aggregate all pools by role;
-native max is emitted from the same policy. Role limits are runtime 25 (including bounded
-maintenance control work), each slot-bound collector 7, migrator 1, exporter 2 and nightly 2.
-One migration job at a time is supported. Multiple runtime maintenance commands must share
-the three-slot control allowance, not claim independent three-slot budgets.
-
-**Collector activation prerequisite:** all four observed worker counts are below 7 and
-provider limits do not exceed workers, and minimum 0 remains valid. These do not prove
-contention safety: renewals, readiness/discovery and publish/finalize overlap. Representative
-pool wait/renewal/finalization stress under WAN latency and canceled operations must pass
-before activating 7. Sampled production DB maximum 46 is not a capacity guarantee.
-No increase of `max_connections` is prepared. Only the rollout owner applies
-`postgres/role-limits.sql` through the approved admin socket after **all four**
-collectors are accepted with max 7; capture old limits for rollback. Deployment
-wrappers do not activate role limits. Fresh initialization sets app role limits;
-existing PGDATA does not rerun init-db.
-Existing env overrides of collector maximum 8 must be migrated under separate approval;
-the policy rejects them rather than pretending the new default overrides deployed inputs.
-An old-layout/image rollback must retain a reviewed capacity-safe pool input (including
-native host.env), or stop for a new capacity decision; restoring the old 58-slot allocation
-is not made safe by restoring a valid binary/profile pair.
-
-The central migration job and its admin bootstrap use `/var/run/postgresql` with explicit
-`PGSSLMODE=disable` and `Network=none`. Only DB/migrator mount the private tmpfs volume;
-ordinary runtime containers never do. Operator/health/nightly `podman exec` sockets remain
-available. The `hololive-db-migrate` transport validation (socket `PGHOST` requires `PGSSLMODE=disable`, network `PGHOST` requires `verify-full`) and socket mount must ship **before/with** HBA denying
-admin/migrator SQL and replication TCP. Network clients retain verify-full; do not loosen
-network TLS to repair a socket rollout. The central collector migration-ledger proof also
-uses this socket after proving the collector targets the local primary. Slot/process
-`PGAPPNAME` values are set by deployment; providers append pool identity for multi-pool API.
-Collector identities are fixed to `hololive_collector_a` through `hololive_collector_d`,
-matching each runtime instance and HBA source. They inherit migration grants from the
-non-login `hololive_scraper` group. A differently named existing login requires separately
-approved credential migration; there is no membership alias or automatic role rename.
-There is no active replication TCP allow rule, including the retired `.5` standby route.
-Standby reactivation requires a separately approved standby definition and explicit TLS
-transport/address rule; the standby unit removed from the repository (still present at commit
-`bb000290e`) is not authorization to enable replication access.
-
-Server command flags prepare TCP keepalive 60/10/6, lock waits, all temp files, slow statements
-at 1s, and bind-parameter lengths 0 for normal/error logging. SQL literals/comments can still
-be sensitive; verify synthetic password/payload non-disclosure, retention and access controls.
-No global runtime lock timeout is introduced. Existing WAL settings are explicitly encoded:
-checkpoint 1800s, max WAL 2GB, compression lz4, also in the inactive standby reference.
-Persisted `postgresql.auto.conf` cleanup is a **separately approved operation**: capture old
-values/sources and rollback flags, remove only the three approved entries (never RESET ALL),
-then verify `source='command line'` and `pending_restart` after an approved `holo-postgres.service` restart.
-
-**Valkey activation BLOCKED:** eviction policy and maxmemory are unchanged. There is no real
-Valkey scrape/alert rule and the supplied memory queries were empty. The existing application
-client is not an exporter. Introducing an exporter would require an unapproved new runtime
-dependency; a client-owned INFO collector and matching platform scrape/alerts are not present.
-Before noeviction or a memory increase: install a real authenticated scrape and alerts for
-scrape failure, used/max memory, evictions, rejected writes/OOM and headroom; collect workload
-coverage, budget non-evictable overhead, and explicitly accept write failures at the cap.
-Different logical DB numbers do not isolate instance-wide eviction. Nothing here claims readiness.
-
+- Only the rollout owner applies `postgres/role-limits.sql` through the approved admin socket; capture old limits for
+  rollback. Deployment wrappers do not activate role limits. Fresh initialization sets app role limits; existing
+  PGDATA does not rerun init-db. One migration job at a time is supported.
+- The central migration job and its admin bootstrap use `/var/run/postgresql` with explicit `PGSSLMODE=disable` and
+  `Network=none`. Only DB/migrator mount the private tmpfs volume; ordinary runtime containers never do. Operator,
+  health and nightly `podman exec` sockets remain available. The central collector migration-ledger proof also uses
+  this socket after proving the collector targets the local primary.
+- `hololive-db-migrate` requires `PGSSLMODE=disable` for a socket `PGHOST` and `verify-full` for a network `PGHOST`. HBA
+  denies admin/migrator SQL and replication over TCP. Do not loosen network TLS to repair a socket problem.
+- Collector identities are fixed to `hololive_collector_a` through `hololive_collector_d`, matching each runtime
+  instance and HBA source. They inherit migration grants from the non-login `hololive_scraper` group; there is no
+  membership alias or automatic role rename. Slot/process `PGAPPNAME` values are set by deployment.
+- There is no active replication TCP allow rule. Standby reactivation requires a separately approved standby
+  definition and explicit TLS transport/address rule.
+- `holo-postgres.container` logs lock waits, temp files over 1MB and statements over 1s, with bind-parameter lengths 0.
+  SQL literals and comments can still be sensitive. No global runtime lock timeout is introduced.
+- Command-line settings override entries left in `postgresql.auto.conf`. Cleaning that file is a separately approved
+  operation: remove only the approved entries, never `RESET ALL`.
+- Different Valkey logical DB numbers do not isolate instance-wide eviction. Before `noeviction`, explicitly accept
+  write failures at the memory cap.
 
 Deploy this repo-side contract after `compose.env` (central) plus the per-service env files are
 published to Azure Key Vault and pinned for the target host (iris-stack `tools/ops/vault-publish.py`).
 
 `scripts/deploy/lib/postgres-capacity.sh`는 공통 gate입니다. host env의 PostgreSQL pool override key만 읽고 stack 전체 connection
 budget을 다시 계산합니다. 비슈퍼유저 슬롯은 `max_connections=61`에서 superuser 예약
-3(`@superuser-reserved`)을 뺀 값입니다. Target allocation이 이 슬롯 대비 control reserve를 최소 3개 남기지 않으면 진행하지 않습니다. 이 배포-host preflight는 Bash와 전송된 policy만 사용합니다. CI용 uv/Python runtime은 필요 없습니다.
+3(`@superuser-reserved`)을 뺀 값입니다.
+Target allocation이 이 슬롯 대비 control reserve를 최소 3개 남기지 않으면 진행하지 않습니다.
+이 배포-host preflight는 Bash와 전송된 policy만 사용합니다.
+CI용 uv/Python runtime은 필요 없습니다.
 중앙은 host `compose.env`를 대상으로 이 gate를 실행합니다. `sync-opt-current.sh`는 unit 설치 전에, `quadlet-redeploy-service.sh`는
 API·worker 교체 preflight에서 실행하며 실패하면 아무것도 바꾸지 않습니다. 중앙 unit의 기본 pool 값은
 `scripts/ci/check-postgres-capacity.sh`가 `deploy/quadlet/hololive-bot`을 원본으로 확인하고 같은 lib로 policy 기본값의

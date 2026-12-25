@@ -151,9 +151,9 @@ fn footer(c: &mut Canvas<'_>, p: &Look, b: Rect, updated: &str) {
 fn header(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
     avatar(c, p, b, v);
     let nx = b.x + 280.0;
-    let ny = title(c, p, (b, nx), v);
+    let ny = title(c, p, b, nx, v);
     barcode(c, p, pt(b.right() - 146.0, ny + 44.0));
-    period(c, p, (b, pt(nx, b.y + HEAD_H - 36.0)), &v.period);
+    period(c, p, b, pt(nx, b.y + HEAD_H - 36.0), &v.period);
 }
 
 fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
@@ -192,8 +192,7 @@ fn avatar(c: &mut Canvas<'_>, p: &Look, b: Rect, v: &View<'_>) {
     c.fill(&xf(&paw_unit(), place(0.0, 5.0, 0.60, 0.0).then(pm)), BLACK);
 }
 
-fn title(c: &mut Canvas<'_>, p: &Look, at: (Rect, f64), v: &View<'_>) -> f64 {
-    let (b, nx) = at;
+fn title(c: &mut Canvas<'_>, p: &Look, b: Rect, nx: f64, v: &View<'_>) -> f64 {
     let name_w = b.right() - 178.0 - nx;
     let name_t =
         c.f.fit_size(txt(98.0, Face::Impact), &v.name, (name_w, 40.0));
@@ -235,8 +234,7 @@ fn barcode(c: &mut Canvas<'_>, p: &Look, at: Pt) {
     }
 }
 
-fn period(c: &mut Canvas<'_>, p: &Look, at: (Rect, Pt), s: &str) {
-    let (b, Pt { x: nx, y: py }) = at;
+fn period(c: &mut Canvas<'_>, p: &Look, b: Rect, Pt { x: nx, y: py }: Pt, s: &str) {
     let (bg, fg) = if p.dark {
         (p.lime, BLACK)
     } else {
@@ -365,8 +363,14 @@ fn measure_cell(f: &Fonts<'_>, d: &Day, m: &Measure) -> (Cell, usize, bool) {
     (cell, lines, ok)
 }
 
-fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Attempt<Layout> {
-    let (k, has_lang, tight) = mode;
+fn build(
+    f: &Fonts<'_>,
+    g: Rect,
+    days: &[Day],
+    k: f64,
+    has_lang: bool,
+    tight: bool,
+) -> Attempt<Layout> {
     let (base_pw, time_w) = time_widths(f, days, k);
     let m = Measure {
         gw: g.w,
@@ -398,7 +402,7 @@ fn build(f: &Fonts<'_>, g: Rect, days: &[Day], mode: (f64, bool, bool)) -> Attem
 
 fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
     let hl = has_lang(days);
-    let (l, k) = fit_scale(|k, tight| build(c.f, g, days, (k, hl, tight)));
+    let (l, k) = fit_scale(|k, tight| build(c.f, g, days, k, hl, tight));
     let wt = |cell: &Cell| float(cell.slots.len().max(1));
     let mut total = CELL_GAP * (float(l.cells.len()) - 1.0);
     let mut weight = 0.0;
@@ -419,7 +423,7 @@ fn cells(c: &mut Canvas<'_>, p: &Look, g: Rect, days: &[Day]) {
     let mut y = g.y;
     for cell in &l.cells {
         let h = cell.h + slack * wt(cell) / weight;
-        draw_cell(c, p, Rect::new(g.x, y, g.w, h), (cell, frame));
+        draw_cell(c, p, Rect::new(g.x, y, g.w, h), cell, frame);
         y += h + CELL_GAP;
     }
 }
@@ -439,11 +443,10 @@ fn cell_frame(c: &mut Canvas<'_>, p: &Look, b: Rect, d: &Day) {
         ),
         p.white,
     );
-    dow_tab(c, p, d, (hb, dk));
+    dow_tab(c, p, d, hb, dk);
 }
 
-fn dow_tab(c: &mut Canvas<'_>, p: &Look, d: &Day, at: (Rect, f64)) {
-    let (hb, dk) = at;
+fn dow_tab(c: &mut Canvas<'_>, p: &Look, d: &Day, hb: Rect, dk: f64) {
     let (tab, fg, weekend) = match weekday(d.date) {
         6 => (p.cobalt, p.white, true),
         0 => (p.orange, BLACK, true),
@@ -484,8 +487,7 @@ fn dow_tab(c: &mut Canvas<'_>, p: &Look, d: &Day, at: (Rect, f64)) {
     );
 }
 
-fn draw_cell(c: &mut Canvas<'_>, p: &Look, b: Rect, cf: (&Cell, Frame)) {
-    let (cell, fr) = cf;
+fn draw_cell(c: &mut Canvas<'_>, p: &Look, b: Rect, cell: &Cell, fr: Frame) {
     let (d, k, x0) = (&cell.d, fr.k, fr.x0);
     cell_frame(c, p, b, d);
     if d.slots.is_empty() {
@@ -517,13 +519,12 @@ fn draw_cell(c: &mut Canvas<'_>, p: &Look, b: Rect, cf: (&Cell, Frame)) {
             let gy = sy - ROW.slot_gap * k / 2.0;
             c.fill(&rect(x0, gy - 0.7, b.right() - 14.0 - x0, 1.4), p.rule);
         }
-        slot(c, (p, fr), (sb, cell.langs[j]), sy);
+        slot(c, p, fr, sb, cell.langs[j], sy);
         sy += sb.h + ROW.slot_gap * k;
     }
 }
 
-fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str), sy: f64) {
-    let ((p, fr), (sb, lang)) = (pf, what);
+fn slot(c: &mut Canvas<'_>, p: &Look, fr: Frame, sb: &SlotBox, lang: &str, sy: f64) {
     let (k, x0) = (fr.k, fr.x0);
     let top = sy + (sb.h - sb.tb.height()) / 2.0;
     let pcy = top + sb.tb.main_lh / 2.0;
@@ -533,13 +534,16 @@ fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str), sy: f64)
     time_pill(
         c,
         p,
-        (kind, &label, &body),
-        (pt(x0 + w / 2.0, pcy), ROW.pill.scaled(k)),
+        kind,
+        &label,
+        &body,
+        pt(x0 + w / 2.0, pcy),
+        ROW.pill.scaled(k),
     );
     let canceled = sb.s.status == Status::Cancelled;
     let title_x = if fr.has_lang {
         let lang_x = x0 + fr.time_w + 9.0 * k;
-        lang_tag(c, (p, fr), (lang, canceled), pt(lang_x, pcy));
+        lang_tag(c, p, fr, lang, canceled, pt(lang_x, pcy));
         lang_x + fr.lang_w + ROW.gutter * k
     } else {
         x0 + fr.time_w + ROW.gutter * k
@@ -548,8 +552,15 @@ fn slot(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&SlotBox, &str), sy: f64)
     sb.tb.draw(c, pt(title_x, top), (main, p.sub));
 }
 
-fn time_pill(c: &mut Canvas<'_>, p: &Look, what: (TimeKind, &str, &Shape), at: (Pt, Txt)) {
-    let ((kind, label, body), (Pt { x: cx, y: pcy }, cap_t)) = (what, at);
+fn time_pill(
+    c: &mut Canvas<'_>,
+    p: &Look,
+    kind: TimeKind,
+    label: &str,
+    body: &Shape,
+    Pt { x: cx, y: pcy }: Pt,
+    cap_t: Txt,
+) {
     match kind {
         TimeKind::Unsure => {
             c.fill(body, if p.dark { hex(0x181B26) } else { p.white });
@@ -573,8 +584,7 @@ fn time_pill(c: &mut Canvas<'_>, p: &Look, what: (TimeKind, &str, &Shape), at: (
     }
 }
 
-fn lang_tag(c: &mut Canvas<'_>, pf: (&Look, Frame), what: (&str, bool), at: Pt) {
-    let ((p, fr), (lang, canceled)) = (pf, what);
+fn lang_tag(c: &mut Canvas<'_>, p: &Look, fr: Frame, lang: &str, canceled: bool, at: Pt) {
     if lang.is_empty() {
         return;
     }

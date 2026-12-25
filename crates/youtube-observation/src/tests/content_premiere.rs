@@ -33,7 +33,8 @@ async fn live_lease(content: &Content) -> LeaseProof {
         .fixture
         .seed_additional_lease(
             &content.proof,
-            (ObservationKind::LiveSnapshot, CHANNEL),
+            ObservationKind::LiveSnapshot,
+            CHANNEL,
             "youtubejs_channel_live",
         )
         .await
@@ -296,12 +297,14 @@ fn large_premiere_list(proof: &LeaseProof, count: usize) -> Envelope {
         },
     })
     .expect("large payload");
-    let identity = (
+    list_envelope(
+        proof,
         ObservationKind::VideoList,
         CHANNEL,
         VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION,
-    );
-    list_envelope(proof, identity, Completeness::Complete, payload)
+        Completeness::Complete,
+        payload,
+    )
 }
 
 #[tokio::test]

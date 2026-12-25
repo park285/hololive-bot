@@ -7,6 +7,8 @@
     "node": "^26.12.1"
   },
   "scripts": {
+    "ci:install": "npm_config_engine_strict=true npm exec --yes --package=corepack@0.37.0 -- corepack npm ci --ignore-scripts --no-audit --no-fund",
+    "check": "node --run typecheck && node --run test",
     "test": "node --test --test-concurrency=1 src/*.test.mjs",
     "start": "node src/server.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p jsconfig.json"

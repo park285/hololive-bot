@@ -195,7 +195,7 @@ where
             matcher::display_name(delivery.member),
             &delivery.loaded.schedule,
         );
-        self.stage_rooms(delivery.notice.id, rooms, (&headline, &reply))
+        self.stage_rooms(delivery.notice.id, rooms, &headline, &reply)
             .await
     }
 
@@ -203,7 +203,8 @@ where
         &self,
         notice_id: i64,
         rooms: &[String],
-        (headline, reply): (&str, &ScheduleReply),
+        headline: &str,
+        reply: &ScheduleReply,
     ) -> Result<bool, HandlerError> {
         let mut failures = NoticeFailures::default();
         let mut diverged = false;

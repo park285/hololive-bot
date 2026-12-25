@@ -1,0 +1,17 @@
+{
+  "hololive-api": [
+    "hololive-api:hololive-api",
+    "hololive-api-healthcheck:healthcheck",
+    "db-migrate:db-migrate:deployment-only",
+    "source-observation-replay-epoch:source-observation-replay-epoch",
+    "bot-durable-admin:bot-durable-admin"
+  ],
+  "hololive-alarm-worker": [
+    "hololive-alarm-worker:alarm-worker",
+    "hololive-alarm-worker-healthcheck:healthcheck"
+  ],
+  "hololive-collector": [
+    "hololive-collector:hololive-collector",
+    "hololive-collector-healthcheck:healthcheck"
+  ]
+}

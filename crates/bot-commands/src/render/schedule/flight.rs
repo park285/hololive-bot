@@ -170,7 +170,7 @@ impl Inner {
         let (shared_key, hash) = key.shared();
         let image = self
             .shared
-            .open(&self.cache, (&shared_key, &hash), at.path)
+            .open(&self.cache, &shared_key, &hash, at.path)
             .await?;
         if !self.generations.is_stale(at.channel, at.start) {
             self.cache.put(key, &image, at.start);

@@ -221,13 +221,15 @@ async fn narrow_scope_negative_does_not_mark_missing() {
         },
     })
     .expect("narrow payload");
-    let identity = (
-        ObservationKind::VideoList,
-        CHANNEL,
-        VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION,
-    );
     content
-        .publish(list_envelope(&content.proof, identity, COMPLETE, payload))
+        .publish(list_envelope(
+            &content.proof,
+            ObservationKind::VideoList,
+            CHANNEL,
+            VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION,
+            COMPLETE,
+            payload,
+        ))
         .await;
     content.consume().await;
     content.assert_boundary(false, false).await;
@@ -299,7 +301,9 @@ fn system(at: Timestamp) -> SystemTime {
 
 async fn list_at(
     content: &mut Content,
-    (base, epoch, at): (&LeaseProof, i64, Timestamp),
+    base: &LeaseProof,
+    epoch: i64,
+    at: Timestamp,
     list: Vec<VideoListItemV1>,
 ) {
     content.proof = content
@@ -324,21 +328,21 @@ async fn novelty_baseline_takes_earliest_accepted_list_without_legacy_backfill()
         trusted("legacy-clock", back(middle, half), middle),
         trusted("middle-upload", back(middle, MINUTE), middle),
     ];
-    list_at(&mut content, (&base, 1, middle), first).await;
+    list_at(&mut content, &base, 1, middle, first).await;
     assert_eq!(
         content.video_list_head().await,
         (Some(system(middle)), None)
     );
     assert_eq!(content.new_video_outboxes().await, NONE);
     let second = vec![trusted("early-upload", back(early, MINUTE), early)];
-    list_at(&mut content, (&base, 2, early), second).await;
+    list_at(&mut content, &base, 2, early, second).await;
     assert_eq!(content.video_list_head().await, (Some(system(early)), None));
     assert_eq!(content.new_video_outboxes().await, NONE);
     let third = vec![
         trusted("late-upload", back(late, MINUTE), late),
         unresolved("early-upload"),
     ];
-    list_at(&mut content, (&base, 3, late), third).await;
+    list_at(&mut content, &base, 3, late, third).await;
     assert_eq!(content.video_list_head().await, (Some(system(early)), None));
     assert_eq!(content.new_video_outboxes().await, ["late-upload"]);
 }
@@ -577,7 +581,8 @@ async fn other_channel_claims_first(content: &Content) {
     let other = content
         .fixture
         .seed_lease(
-            (Provider::YouTubeJs, ObservationKind::VideoList),
+            Provider::YouTubeJs,
+            ObservationKind::VideoList,
             "UC_OTHER",
             "youtubejs_content",
         )

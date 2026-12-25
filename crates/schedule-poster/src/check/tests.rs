@@ -146,7 +146,8 @@ fn translations_outside_the_limits_are_rejected() {
     let week = Week::new(date("2026-11-09"), date("2026-11-15")).expect("week");
     let combine = |out: &TranslatedRow| {
         combine(
-            (&base, std::slice::from_ref(&src)),
+            &base,
+            std::slice::from_ref(&src),
             std::slice::from_ref(out),
             week,
             &checker,

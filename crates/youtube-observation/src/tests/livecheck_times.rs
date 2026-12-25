@@ -68,7 +68,8 @@ impl Harness {
             .fixture
             .seed_additional_lease(
                 &live.proof,
-                (ObservationKind::VideoLiveCheck, VIDEO),
+                ObservationKind::VideoLiveCheck,
+                VIDEO,
                 "youtubejs_video_live",
             )
             .await;

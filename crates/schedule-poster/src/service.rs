@@ -179,21 +179,29 @@ impl Service {
     pub fn new(config: Config, deps: Deps) -> Result<Self, SourceError> {
         let translation = &config.translation;
         let base = base_url(&translation.location, deps.vertex_base_url.as_deref());
-        let location = (translation.project.as_str(), translation.location.as_str());
-        let vertex = Vertex::new(deps.http, deps.tokens, location, &base);
+        let vertex = Vertex::new(
+            deps.http,
+            deps.tokens,
+            (&translation.project, &translation.location),
+            &base,
+        );
         Ok(Self::assemble(
             config,
-            (deps.store, Sources::new()?),
+            deps.store,
+            Sources::new()?,
             vertex,
-            (deps.decisions, deps.members),
+            deps.decisions,
+            deps.members,
         ))
     }
 
     fn assemble(
         config: Config,
-        (store, sources): (Store, Sources),
+        store: Store,
+        sources: Sources,
         vertex: Vertex,
-        (decisions, members): (Option<gemini::Client>, Members),
+        decisions: Option<gemini::Client>,
+        members: Members,
     ) -> Self {
         let (trigger, requests) = mpsc::channel(1);
         let judge = decisions.map(|client| Judge::new(client, vertex.clone()));

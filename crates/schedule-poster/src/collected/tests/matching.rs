@@ -238,8 +238,14 @@ async fn collected_build_follows_corrections_on_friend_posters_without_added_slo
         &["소피아", "쿄코"],
     );
     "쿄코 채널".clone_into(&mut planned.place_ko);
-    let meta = (7901, datetime!(2026-12-14 01:00 UTC), week());
-    confirm_friend_poster_row(&store, meta, planned).await;
+    confirm_friend_poster_row(
+        &store,
+        7901,
+        datetime!(2026-12-14 01:00 UTC),
+        week(),
+        planned,
+    )
+    .await;
     seed_official_correction(&db, 7901).await;
 
     let batch = store

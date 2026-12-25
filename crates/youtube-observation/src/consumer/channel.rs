@@ -16,7 +16,9 @@ async fn conflict(
     querier: &impl Querier,
     observation: &Observation,
     entity_kind: &'static str,
-    (field, existing, attempted): (&str, &str, &str),
+    field: &str,
+    existing: &str,
+    attempted: &str,
 ) -> Result<(), Error> {
     let conflict = Conflict {
         entity_kind,

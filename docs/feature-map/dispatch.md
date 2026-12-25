@@ -8,7 +8,9 @@
 
 ## 사용자 경로
 
-[`alarm-worker`](../current/services/alarm-worker.md)는 발송 대기열을 소비해 Iris에 보낸다. YouTube 알림 outbox와 일반 알람 dispatch는 별도 원장이다. Console → `/api/holo/dispatch` 아래 `GET /summary`, `/failures`, `/deliveries`, `/deliveries/:id`, `/deliveries/:id/actions`; `POST /deliveries/:id/requeue`와 `/settle`은 감사 이력에 남는 상태 변경이다.
+[`alarm-worker`](../current/services/alarm-worker.md)는 발송 대기열을 소비해 Iris에 보낸다.
+YouTube 알림 outbox와 일반 알람 dispatch는 별도 원장이다.
+Console → `/api/holo/dispatch` 아래 `GET /summary`, `/failures`, `/deliveries`, `/deliveries/:id`, `/deliveries/:id/actions`; `POST /deliveries/:id/requeue`와 `/settle`은 감사 이력에 남는 상태 변경이다.
 
 ## hololive-runtime.sh로 구동
 
@@ -17,7 +19,9 @@ p=$(scripts/verify/hololive-runtime.sh run --request GET /api/holo/dispatch/summ
 cat "$p/extra-1.json"
 ```
 
-새 DB에서 관리자 집계의 실제 HTTP 응답만 읽는다. 합성 알림·실패 receipt를 만들지 않으므로 발송·재대기·정산의 성공 증거로 사용하지 않는다. 경합은 [AlarmDispatchClaim의 코드 대응과 반례 상태도](../../verification/tla/AlarmDispatchClaim/COVERAGE.md#결함-경로-상태도)를 별도로 본다.
+새 DB에서 관리자 집계의 실제 HTTP 응답만 읽는다.
+합성 알림·실패 receipt를 만들지 않으므로 발송·재대기·정산의 성공 증거로 사용하지 않는다.
+경합은 [AlarmDispatchClaim의 코드 대응과 반례](../../verification/tla/AlarmDispatchClaim/COVERAGE.md#실행과-음성-대조)를 별도로 본다.
 
 ## 함정
 

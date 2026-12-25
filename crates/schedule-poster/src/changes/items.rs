@@ -189,7 +189,7 @@ pub(super) fn judge_candidates(
     let mut candidates = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let (candidate, reason) = judge.check(item);
-        decided.push(reason.map(|reason| judge.reject((post, index), candidate.target, reason)));
+        decided.push(reason.map(|reason| judge.reject(post, index, candidate.target, reason)));
         candidates.push(candidate);
     }
     let open: Vec<usize> = decided
@@ -205,7 +205,7 @@ pub(super) fn judge_candidates(
         .map(|(index, (change, candidate))| {
             change.unwrap_or_else(|| match candidate.target {
                 Some(target) if open.iter().filter(|&&t| t == target).count() > 1 => {
-                    judge.reject((post, index), Some(target), REJECT_DUPLICATE_ROW)
+                    judge.reject(post, index, Some(target), REJECT_DUPLICATE_ROW)
                 }
                 _ => judge.compare(post, index, candidate),
             })
@@ -430,7 +430,7 @@ impl ItemJudge {
         change
     }
 
-    fn reject(&self, (post, index): (&Post, usize), target: Option<usize>, reason: &str) -> Change {
+    fn reject(&self, post: &Post, index: usize, target: Option<usize>, reason: &str) -> Change {
         let mut change = base_change(post, index, ChangeKind::Rejected);
         reason.clone_into(&mut change.reason);
         if let Some(slot) = target
@@ -457,7 +457,8 @@ impl ItemJudge {
             }
             for index in hits {
                 changes[index] = self.reject(
-                    (input.post, index),
+                    input.post,
+                    index,
                     candidates[index].target,
                     REJECT_TIME_COLLISION,
                 );

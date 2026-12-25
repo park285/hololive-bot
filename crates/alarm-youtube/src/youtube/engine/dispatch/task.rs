@@ -83,7 +83,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             Ok(message) => self.grouped(members, message).await,
             Err(error) => {
                 if self
-                    .prepared_failure(&members, (RETRY_NOW, REASON_FORMAT))
+                    .prepared_failure(&members, RETRY_NOW, REASON_FORMAT)
                     .await
                 {
                     rows_event!(warn, self.meta, Rows::claimed(&members, None); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = members.len(), %error, "Failed to format grouped delivery");
@@ -192,7 +192,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         let outbox_id = claimed.outboxes[0].id;
         if formatted.failures.contains(&outbox_id) {
             if self
-                .prepared_failure(claimed, (RETRY_NOW, REASON_FORMAT))
+                .prepared_failure(claimed, RETRY_NOW, REASON_FORMAT)
                 .await
             {
                 self.record_failure(claimed, Mode::PerRoom, "format message");
@@ -202,7 +202,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         let message = formatted.messages.get(&outbox_id);
         if message.is_none()
             && self
-                .prepared_failure(claimed, (RETRY_NOW, REASON_MESSAGE))
+                .prepared_failure(claimed, RETRY_NOW, REASON_MESSAGE)
                 .await
         {
             self.tally.fail(outbox_id);
@@ -212,7 +212,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
 
     async fn draft_failure(&mut self, claimed: &Claimed, mode: Mode, error: &str) {
         if !self
-            .prepared_failure(claimed, (Failure::Permanent, REASON_REQUEST))
+            .prepared_failure(claimed, Failure::Permanent, REASON_REQUEST)
             .await
         {
             return;
@@ -341,9 +341,9 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     async fn prepared_failure(
         &mut self,
         claimed: &Claimed,
-        cause: (Failure, &'static str),
+        failure: Failure,
+        reason: &'static str,
     ) -> bool {
-        let (failure, reason) = cause;
         let applied = self
             .engine
             .inner

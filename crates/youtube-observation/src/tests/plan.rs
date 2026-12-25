@@ -44,7 +44,8 @@ impl Stats {
 
 async fn plan(
     fixture: &Fixture,
-    (mode, budget): (&str, &str),
+    mode: &str,
+    budget: &str,
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
 ) -> Value {
@@ -70,11 +71,12 @@ async fn plan(
 
 async fn explain(
     fixture: &Fixture,
-    (mode, relation): (&str, &str),
+    mode: &str,
+    relation: &str,
     statement: &Statement,
     params: &[&(dyn ToSql + Sync)],
 ) -> Stats {
-    let plan = plan(fixture, (mode, "30s"), statement, params).await;
+    let plan = plan(fixture, mode, "30s", statement, params).await;
     let mut stats = Stats::default();
     stats.collect(&plan, relation);
     stats
@@ -145,7 +147,8 @@ async fn live_absence_current_slot_lookup_reads_the_slot_not_channel_history() {
     for mode in MODES {
         let stats = explain(
             &fixture,
-            (mode, "youtube_live_absence_slots"),
+            mode,
+            "youtube_live_absence_slots",
             &EXPLAIN_CURRENT_SLOT,
             &[&current, &channels],
         )
@@ -226,7 +229,8 @@ async fn queue_retention_delete_reads_only_expired_rows_through_retention_indexe
     for mode in MODES {
         let stats = explain(
             &fixture,
-            (mode, "source_observation_queue"),
+            mode,
+            "source_observation_queue",
             &EXPLAIN_DELETE_QUEUE,
             &[&before, &before, &limit],
         )
@@ -390,7 +394,7 @@ async fn claim_candidate_selection_is_bounded_under_active_backlog() {
             &60_000_i64,
             &MAX_ATTEMPTS,
         ];
-        let plan = plan(&fixture, (mode, "1s"), &statement, &params).await;
+        let plan = plan(&fixture, mode, "1s", &statement, &params).await;
         assert_claim_backlog_plan(&plan, active_rows);
     }
     let wanted = expected_heads(&fixture).await;
@@ -469,7 +473,7 @@ async fn shorts_claim_work_is_bounded_by_active_queue_not_retained_history() {
             &60_000_i64,
             &MAX_ATTEMPTS,
         ];
-        let plan = plan(&fixture, (mode, "30s"), &statement, &params).await;
+        let plan = plan(&fixture, mode, "30s", &statement, &params).await;
         assert!(
             observation_rows(&plan) <= 128.0,
             "{mode}: {}",

@@ -4,13 +4,27 @@
 
 `a7b277970`에서는 `transmit`가 발송 future를 `Box::pin`으로 힙에 둘 뿐, 선점·발송 진입·정산 SQL과 그 순서는 바뀌지 않았다.
 
-그 뒤 봉인 파일 네 개가 바뀌었으나 모델이 다루는 동작은 같다. `claim.rs`는 읽는 곳이 없던 선점 행의 열과 이벤트 열을 더는 디코딩하지 않으며 `claim_due.sql`과 전이 순서는 그대로다. `request.rs`는 요청 ID 재발급 규칙을 `iris-client` 함수로 바꾸고, 도달할 수 없는 본문 고정 실패의 오류 형태만 `Inconsistent`로 바꿨다. 모델은 요청 ID를 고정하고 재발급을 다루지 않는다. `quarantine_stale_sending.sql`은 `send_unit_id`가 `NOT NULL`이라 항상 비어 있던 단위 없는 행의 분기만 지웠고 단위 경로는 그대로다. `runner.rs`는 공식 봇 방의 발송이 `attempt_timeout`을 넘기면 재시도 대신 격리하고, 쓰이지 않던 `run` 함수를 지웠다. 모델은 취소되지 않고 성공한 발송만 다루므로 이 실패 정산은 모델 밖이다.
+그 뒤 봉인 파일 네 개가 바뀌었으나 모델이 다루는 동작은 같다.
+`claim.rs`는 읽는 곳이 없던 선점 행의 열과 이벤트 열을 더는 디코딩하지 않으며 `claim_due.sql`과 전이 순서는 그대로다.
+`request.rs`는 요청 ID 재발급 규칙을 `iris-client` 함수로 바꾸고, 도달할 수 없는 본문 고정 실패의 오류 형태만 `Inconsistent`로 바꿨다.
+모델은 요청 ID를 고정하고 재발급을 다루지 않는다.
+`quarantine_stale_sending.sql`은 `send_unit_id`가 `NOT NULL`이라 항상 비어 있던 단위 없는 행의 분기만 지웠고 단위 경로는 그대로다.
+`runner.rs`는 공식 봇 방의 발송이 `attempt_timeout`을 넘기면 재시도 대신 격리하고, 쓰이지 않던 `run` 함수를 지웠다.
+모델은 취소되지 않고 성공한 발송만 다루므로 이 실패 정산은 모델 밖이다.
 
 실패를 저장할 때 전달한 행 목록을 그대로 지표 집계에 사용합니다. 선점 상태와 발송 상태에 따른 저장 경로와 실패 시 대체 재대기열, 일부만 반영된 경우의 집계·해제 조건은 동일합니다. 메모리 복사와 지표 수치는 모델 밖입니다.
 
-epoch 4 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유일성, 상태 제약을 보존한다. `ClaimDue`의 최종 UPDATE는 단위 잠금(`FOR UPDATE OF u SKIP LOCKED`)과 멤버 행 잠금(`FOR UPDATE OF d`) 아래 대상 단위의 모든 멤버가 `pending`·`retry`이고(전원 준비) 단위 내 최소 한 멤버가 DB 시각 기준 due일 때만 단위 내 전원을 `leased`로 갱신한다. 이로써 다중 소비자 사이의 오래된 스냅샷 경합(H1)과 함께 다중 멤버 단위의 부분 분할 선점 및 전원이 미래 시각으로 재예약된 단위의 조기 선점을 모두 막는다. 기본 설정(`AlarmDispatchClaim.cfg`)과 다중 멤버 대칭 설정(`AlarmDispatchClaimUnitAtomicity.cfg`, `Members = {m1, m2}`, `SYMMETRY Sym`)은 `UnitAtomic`을 포함한 일곱 속성을 모두 검사하며, 상태 수는 아래 실행 결과에 적는다.
+epoch 4 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유일성, 상태 제약을 보존한다.
+`ClaimDue`의 최종 UPDATE는 단위 잠금(`FOR UPDATE OF u SKIP LOCKED`)과 멤버 행 잠금(`FOR UPDATE OF d`) 아래 대상 단위의 모든 멤버가 `pending`·`retry`이고(전원 준비) 단위 내 최소 한 멤버가 DB 시각 기준 due일 때만 단위 내 전원을 `leased`로 갱신한다.
+이로써 다중 소비자 사이의 오래된 스냅샷 경합(H1)과 함께 다중 멤버 단위의 부분 분할 선점 및 전원이 미래 시각으로 재예약된 단위의 조기 선점을 모두 막는다.
+기본 설정(`AlarmDispatchClaim.cfg`)과 다중 멤버 대칭 설정(`AlarmDispatchClaimUnitAtomicity.cfg`, `Members = {m1, m2}`, `SYMMETRY Sym`)은 `UnitAtomic`을 포함한 일곱 속성을 모두 검사하며, 상태 수는 아래 실행 결과에 적는다.
 
-**H1 (해소됨).** 한 소비자가 `ClaimDue`의 조회 스냅샷을 얻고 잠시 멈춘 사이 다른 소비자가 같은 delivery를 선점하고 성공 정산할 수 있다. 재검사 전에는 앞의 소비자가 재개하면서 `sent_at`이 있는 행을 다시 `leased`로 바꾸고 발송 진입까지 할 수 있었다. 배포 구성은 활성 `alarm_dispatch` worker를 하나만 허용하므로 운영에서는 도달하지 않았다. 다만 SQL 자체는 단일 소비자를 강제하지 않는다. 지금은 아래 두 Rust 통합 시험이 일회용 PostgreSQL에서 이 경합을 재현한다. `claim_due.sql`의 `HAVING` 재검사를 `HAVING true`로 바꾼 음성 대조에서는 두 시험 모두 실패했다.
+**H1 (해소됨).** 한 소비자가 `ClaimDue`의 조회 스냅샷을 얻고 잠시 멈춘 사이 다른 소비자가 같은 delivery를 선점하고 성공 정산할 수 있다.
+재검사 전에는 앞의 소비자가 재개하면서 `sent_at`이 있는 행을 다시 `leased`로 바꾸고 발송 진입까지 할 수 있었다.
+배포 구성은 활성 `alarm_dispatch` worker를 하나만 허용하므로 운영에서는 도달하지 않았다.
+다만 SQL 자체는 단일 소비자를 강제하지 않는다.
+지금은 아래 두 Rust 통합 시험이 일회용 PostgreSQL에서 이 경합을 재현한다.
+`claim_due.sql`의 `HAVING` 재검사를 `HAVING true`로 바꾼 음성 대조에서는 두 시험 모두 실패했다.
 
 | 설정 | 속성 | 검증하는 약속과 피해 |
 |---|---|---|
@@ -24,7 +38,11 @@ epoch 4 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유�
 
 ## 코드와 단계
 
-알림 원장 SQL은 `crates/alarm-core/src/ledger/queries/`에 있다. `crates/alarm-core/src/ledger/tests/claim.rs`의 `concurrent_drains_never_lease_the_same_delivery`는 중복 없는 선점을, `claim_due_is_unit_atomic_across_multi_member_send_units`와 `crates/alarm-core/src/ledger/tests/properties.rs`의 `claim_due_never_splits_multi_member_send_units`는 단위 분할이 없음을 확인한다. 같은 `claim.rs`의 `a_stale_snapshot_never_claims_a_delivery_settled_meanwhile`과 `a_stale_snapshot_never_claims_a_retry_rescheduled_meanwhile`은 정산 트랜잭션이 delivery 행을 `sent`(또는 1시간 뒤 `retry`)로 바꾸고 커밋하지 않은 채 B의 선점을 시작한다. B는 문장 스냅샷에서 행을 아직 `pending`으로 보고 시계 샘플과 단위 잠금을 거쳐 `locked_deliveries`의 행 잠금에서 기다린다. 시험은 B가 정산 트랜잭션에 막힌 것을 `pg_blocking_pids`로 확인한 뒤 정산을 커밋하고, B가 아무것도 선점하지 않았으며 행이 정산된 상태 그대로인지 본다.
+알림 원장 SQL은 `crates/alarm-core/src/ledger/queries/`에 있다.
+`crates/alarm-core/src/ledger/tests/claim.rs`의 `concurrent_drains_never_lease_the_same_delivery`는 중복 없는 선점을, `claim_due_is_unit_atomic_across_multi_member_send_units`와 `crates/alarm-core/src/ledger/tests/properties.rs`의 `claim_due_never_splits_multi_member_send_units`는 단위 분할이 없음을 확인한다.
+같은 `claim.rs`의 `a_stale_snapshot_never_claims_a_delivery_settled_meanwhile`과 `a_stale_snapshot_never_claims_a_retry_rescheduled_meanwhile`은 정산 트랜잭션이 delivery 행을 `sent`(또는 1시간 뒤 `retry`)로 바꾸고 커밋하지 않은 채 B의 선점을 시작한다.
+B는 문장 스냅샷에서 행을 아직 `pending`으로 보고 시계 샘플과 단위 잠금을 거쳐 `locked_deliveries`의 행 잠금에서 기다린다.
+시험은 B가 정산 트랜잭션에 막힌 것을 `pg_blocking_pids`로 확인한 뒤 정산을 커밋하고, B가 아무것도 선점하지 않았으며 행이 정산된 상태 그대로인지 본다.
 
 | 모델 단계 | 실제로 끊을 수 있는 지점 |
 |---|---|
@@ -48,7 +66,11 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh tlc "$m.tla" verification/tla/Alar
 TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 ```
 
-고정 TLC 2.19에서 기본 설정은 생성 4,008개, 고유 1,488개, 깊이 15로 통과했다. 다중 멤버 설정은 생성 12,730개, 고유 4,493개, 깊이 17로 통과했다. 두 경우 대기 상태는 0개다. 단위 행을 잠근 뒤의 재예약을 추가하고, 스냅샷부터 전원이 탐색 구간 밖에 예약된 경우를 후보에서 제외했다. 이 기준은 실제 `due_window`의 전원 준비·기한 도래 요건과 대응한다.
+고정 TLC 2.19에서 기본 설정은 생성 4,008개, 고유 1,488개, 깊이 15로 통과했다.
+다중 멤버 설정은 생성 12,730개, 고유 4,493개, 깊이 17로 통과했다.
+두 경우 대기 상태는 0개다.
+단위 행을 잠근 뒤의 재예약을 추가하고, 스냅샷부터 전원이 탐색 구간 밖에 예약된 경우를 후보에서 제외했다.
+이 기준은 실제 `due_window`의 전원 준비·기한 도래 요건과 대응한다.
 
 각 `mutations/*.cfg`는 아래 한 불변식의 위반으로 종료 12를 반환했다. 특히 `SettleWithoutSendingFence`는 상태와 소유자 검사를 함께 제거한다. 이 경로만으로 소유자 조건 단독의 필요성을 주장하지 않는다.
 
@@ -62,12 +84,28 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 | `SplitUnitClaim` | `UnitAtomic` | 행별 판정으로 한 멤버만 선점한다. |
 | `StaleFutureClaim` | `StaleClaimLeavesFutureRetry` | 기한 재검사를 생략해 전원이 미래 시각인 단위를 선점한다. |
 
-일회용 PostgreSQL 19에서 `cargo test --locked -p hololive-alarm-core --lib -- ledger::tests::claim:: claim_due_never_splits_multi_member_send_units`가 통과했다. 특히 혼합 단위는 격리 행이 하나라도 있으면 0건, 기한이 지난 준비 행과 미래 재시도 행이면 2건을 반환했다.
+일회용 PostgreSQL 19에서 `cargo test --locked -p hololive-alarm-core --lib -- ledger::tests::claim:: claim_due_never_splits_multi_member_send_units`가 통과했다.
+특히 혼합 단위는 격리 행이 하나라도 있으면 0건, 기한이 지난 준비 행과 미래 재시도 행이면 2건을 반환했다.
 
 ## 범위와 해석
 
-기본 설정은 단위 1개, 멤버 1개, 다중 멤버 설정은 멤버 2개이고 서로 다른 소비자 2명이며 각자 한 번만 `ClaimDue`를 호출한다. 소비자가 한 번만 선점하므로 `release_leased.sql`의 `attempt_count` 비교와 상태 비교는 소유자 비교 없이 따로 드러나지 않는다(상태 조건만 뺀 변형은 통과한다). SQL 정본은 `crates/alarm-core/src/ledger/queries/`다(`claim_due.sql`의 혼합 상태 단위 `NOT EXISTS` 필터, `mark_sent.sql`의 단위 전체 잠금·멤버십 검증, `quarantine_stale_sending.sql`의 단위 잠금 후 stale 재검사, `handoff_claim_due.sql`의 0건 `'sent'` 단위 정리 포함). 요청·방·attempt·멤버십은 고정하고 `next_attempt_at`은 처음에 due이고 회수가 그 시각으로 다시 예약한다. DB 시각 0~2, TTL과 격리 간격은 각각 1틱이다. 같은 요청과 소유자의 읽기만 수행하는 준비 단계는 발송 진입 직전 성공하는 경우로 투영했다. 단위 행을 선점한 구간을 별도 모델링하며, 나머지 쓰기는 최종 조건 검사·갱신 효과로 표현한다. 읽기 fence 미스·시간 초과·프로세스 중단의 무변화는 대기로도 표현할 수 있다. 이 모델은 모든 PostgreSQL 실행 계획이나 고립 수준의 시뮬레이터가 아니다.
+기본 설정은 단위 1개, 멤버 1개, 다중 멤버 설정은 멤버 2개이고 서로 다른 소비자 2명이며 각자 한 번만 `ClaimDue`를 호출한다.
+소비자가 한 번만 선점하므로 `release_leased.sql`의 `attempt_count` 비교와 상태 비교는 소유자 비교 없이 따로 드러나지 않는다(상태 조건만 뺀 변형은 통과한다).
+SQL 정본은 `crates/alarm-core/src/ledger/queries/`다(`claim_due.sql`의 혼합 상태 단위 `NOT EXISTS` 필터, `mark_sent.sql`의 단위 전체 잠금·멤버십 검증, `quarantine_stale_sending.sql`의 단위 잠금 후 stale 재검사, `handoff_claim_due.sql`의 0건 `'sent'` 단위 정리 포함).
+요청·방·attempt·멤버십은 고정하고 `next_attempt_at`은 처음에 due이고 회수가 그 시각으로 다시 예약한다.
+DB 시각 0~2, TTL과 격리 간격은 각각 1틱이다.
+같은 요청과 소유자의 읽기만 수행하는 준비 단계는 발송 진입 직전 성공하는 경우로 투영했다.
+단위 행을 선점한 구간을 별도 모델링하며, 나머지 쓰기는 최종 조건 검사·갱신 효과로 표현한다.
+읽기 fence 미스·시간 초과·프로세스 중단의 무변화는 대기로도 표현할 수 있다.
+이 모델은 모든 PostgreSQL 실행 계획이나 고립 수준의 시뮬레이터가 아니다.
 
-`sent`는 Iris 요청 수락 정산이지 방 도착 확인이 아니다. `sending` 도중 중단하면 격리할 수 있으므로 무조건적인 최소 한 번 전달도 약속하지 않는다. 발송 실패를 멤버별 처분으로 나누는 `route_failures.sql`·`route_sending_failures.sql`은 모델에 없다. 여러 멤버의 부분 성공, 재발급·handoff, 사용자에게 보인 메시지 수와 공급자 멱등성은 검증하지 않았다. 특히 `crates/alarm-youtube/src/youtube/queries/{transition_claim_pending,delivery_ready_predicate}.sql`은 다른 `youtube_notification_delivery` 테이블의 `row_version`·상태 판정·delivery 자체 행 잠금을 사용하는 별도 경로다. 이 발견이나 통과 결과를 그 코드에 일반화하면 안 된다.
+`sent`는 Iris 요청 수락 정산이지 방 도착 확인이 아니다.
+`sending` 도중 중단하면 격리할 수 있으므로 무조건적인 최소 한 번 전달도 약속하지 않는다.
+발송 실패를 멤버별 처분으로 나누는 `route_failures.sql`·`route_sending_failures.sql`은 모델에 없다.
+여러 멤버의 부분 성공, 재발급·handoff, 사용자에게 보인 메시지 수와 공급자 멱등성은 검증하지 않았다.
+특히 `crates/alarm-youtube/src/youtube/queries/{transition_claim_pending,delivery_ready_predicate}.sql`은 다른 `youtube_notification_delivery` 테이블의 `row_version`·상태 판정·delivery 자체 행 잠금을 사용하는 별도 경로다.
+이 발견이나 통과 결과를 그 코드에 일반화하면 안 된다.
 
-봇 계정이 없는 방의 처리(`handoff_room_not_joined.sql`, `insert_delivery_batch.sql`의 `kakao_room_delivery_pauses` 조회)는 delivery를 `cancelled`로 끝낸다. `claim_due.sql`은 `pending`·`retry`만 선점하므로 이 행은 `sent`와 같이 다시 선점되지 않는다. handoff 정산 자체는 위와 같이 모델 밖이다.
+봇 계정이 없는 방의 처리(`handoff_room_not_joined.sql`, `insert_delivery_batch.sql`의 `kakao_room_delivery_pauses` 조회)는 delivery를 `cancelled`로 끝낸다.
+`claim_due.sql`은 `pending`·`retry`만 선점하므로 이 행은 `sent`와 같이 다시 선점되지 않는다.
+handoff 정산 자체는 위와 같이 모델 밖이다.

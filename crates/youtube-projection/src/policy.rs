@@ -223,7 +223,8 @@ pub fn build_policy_targets(
     builder.target(
         GLOBAL_SCHEDULE_SUBJECT,
         ObservationKind::Schedule,
-        ("fixed_global", GLOBAL_SCHEDULE_SUBJECT),
+        "fixed_global",
+        GLOBAL_SCHEDULE_SUBJECT,
     )?;
     let projection = builder.projection;
     validate_counts(projection.targets.len(), projection.reasons.len())?;
@@ -260,7 +261,7 @@ impl PolicyTargets<'_> {
                 return Err(Invalid::EmptySubject(reason_kind));
             }
             for kind in kinds {
-                self.target(subject, *kind, (reason_kind, subject))?;
+                self.target(subject, *kind, reason_kind, subject)?;
             }
         }
         Ok(())
@@ -283,7 +284,8 @@ impl PolicyTargets<'_> {
             let target = self.target(
                 video_id,
                 ObservationKind::VideoLiveCheck,
-                (LIVE_CHECK_VIDEO_REASON, channel_id),
+                LIVE_CHECK_VIDEO_REASON,
+                channel_id,
             )?;
             target.not_before = video.not_before;
             if video.is_upcoming {
@@ -312,7 +314,8 @@ impl PolicyTargets<'_> {
             let target = self.target(
                 video_id,
                 ObservationKind::VideoLiveCheck,
-                (TIME_FINALIZATION_REASON, channel_id),
+                TIME_FINALIZATION_REASON,
+                channel_id,
             )?;
             target.priority = TIME_FINALIZATION_PRIORITY;
             target.not_before = video.not_before;
@@ -324,7 +327,8 @@ impl PolicyTargets<'_> {
         &mut self,
         subject: &str,
         kind: ObservationKind,
-        (reason_kind, reason_key): (&str, &str),
+        reason_kind: &str,
+        reason_key: &str,
     ) -> Result<&mut TargetSpec, Invalid> {
         let schedule = self
             .schedules

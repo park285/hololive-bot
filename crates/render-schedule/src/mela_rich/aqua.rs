@@ -33,13 +33,15 @@ pub fn render(c: &mut Canvas<'_>, v: &View<'_>, bg: Background<'_>) {
         top_band(
             c,
             30.0,
-            (hex(0x86E2DA), rgba(0xFFFFFF, 0.55), 1.0),
+            hex(0x86E2DA),
+            rgba(0xFFFFFF, 0.55),
+            1.0,
             rgba(0x1B3D92, 0.24),
         );
     });
     let (vb, tb) = boxes(c);
     header_a(c, v, vb);
-    table(c, tb, (&v.days, &v.updated, h), &style_a());
+    table(c, tb, &v.days, &v.updated, h, &style_a());
 }
 
 fn header_a(c: &mut Canvas<'_>, v: &View<'_>, vb: Rect) {

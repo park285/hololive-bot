@@ -238,7 +238,8 @@ impl<K: Kv + Hashes> Dedup<K> {
     pub async fn claim_schedule_change(
         &self,
         event: keys::Event<'_>,
-        (start, previous): (OffsetDateTime, &str),
+        start: OffsetDateTime,
+        previous: &str,
         outstanding: &Outstanding,
     ) -> Result<Option<Vec<String>>, DedupError> {
         let Some(old) = self.previous_schedule(event, start, previous).await? else {
@@ -460,7 +461,8 @@ impl<K: Kv + Hashes> Dedup<K> {
     pub async fn upcoming_markers(
         &self,
         rooms: &[String],
-        (subject, start): (Subject<'_>, OffsetDateTime),
+        subject: Subject<'_>,
+        start: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Vec<bool>, DedupError> {
         let marker_keys: Vec<String> = rooms

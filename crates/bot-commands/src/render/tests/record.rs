@@ -3,7 +3,9 @@ use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
 
 use super::support::png;
-use crate::render::record::{SHARED_MAX_BYTES, encode, encoded_size, is_card_image, open};
+use crate::render::record::{
+    SHARED_MAX_BYTES, content_hash, encode, encoded_size, is_card_image, open,
+};
 
 fn hash() -> [u8; 32] {
     sha256(b"abc")
@@ -45,6 +47,17 @@ fn open_rejects_other_hashes_and_corrupt_bodies() {
     let mut zero_pages = record;
     zero_pages[47] = 0;
     assert_eq!(open(zero_pages, &hash()), None);
+}
+
+#[test]
+fn a_new_render_revision_rejects_records_of_the_same_content() {
+    let image = Bytes::from(png(8, 1));
+    let record = encode(&content_hash(12, "content"), &image).expect("encodable");
+    assert_eq!(
+        open(record.clone(), &content_hash(12, "content")),
+        Some(image)
+    );
+    assert_eq!(open(record, &content_hash(13, "content")), None);
 }
 
 #[test]

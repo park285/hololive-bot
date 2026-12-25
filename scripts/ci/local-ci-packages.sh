@@ -26,6 +26,13 @@ is_metadata_path() {
     esac
 }
 
+is_rust_test_source() {
+    case "$1" in
+        tests/*.rs|benches/*.rs|src/tests.rs|src/*/tests.rs|src/tests/*.rs|src/*/tests/*.rs) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 scripttest_packages_for() {
     SCRIPTTEST_MATCHES=()
     case "$1" in
@@ -87,7 +94,7 @@ scripttest_packages_for() {
     esac
     case "$1" in
         scripts/build/build-hololive-collector.sh|scripts/build/check-hololive-collector-artifact.sh|\
-        scripts/build/build-rust-artifact.sh|scripts/build/check-rust-artifact.sh|scripts/build/check-rust-artifact.py|\
+        scripts/build/rust-artifacts.json|scripts/build/build-rust-artifact.sh|scripts/build/check-rust-artifact.sh|scripts/build/check-rust-artifact.py|\
         scripts/ci/python-runtime.sh|scripts/ci/python-runner.sh|.python-version|rust-toolchain.toml)
             SCRIPTTEST_MATCHES+=(collectorartifact) ;;
     esac
@@ -105,12 +112,9 @@ scripttest_packages_for() {
     esac
 }
 
-configure_scripttest_packages() {
+select_scripttest_packages() {
     local file package
     local -A scripttest=()
-    SCRIPTTEST_PACKAGES=(--tests)
-    [[ "${1:-}" == --pull-request ]] || return 0
-    shift
     for file in "$@"; do
         if [[ ! -f "$file" || "$file" == scripts/ci/* || "$file" == .github/* ]]; then
             return 0
@@ -146,8 +150,5 @@ configure_scripttest_packages() {
         done
     done
 
-    SCRIPTTEST_PACKAGES=()
-    for package in "${!scripttest[@]}"; do
-        SCRIPTTEST_PACKAGES+=(--test "${package}")
-    done
+    printf '%s\n' "${!scripttest[*]}"
 }

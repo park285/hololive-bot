@@ -17,7 +17,8 @@ fn row(
     date: &str,
     start: Option<&str>,
     tz: Option<&str>,
-    (status, text): (&str, &str),
+    status: &str,
+    text: &str,
 ) -> ExtractedRow {
     ExtractedRow {
         date: date.to_owned(),
@@ -30,25 +31,15 @@ fn row(
 }
 
 fn planned() -> ExtractedRow {
-    row(
-        "2026-11-10",
-        Some("21:00"),
-        Some("JST"),
-        ("planned", "雑談"),
-    )
+    row("2026-11-10", Some("21:00"), Some("JST"), "planned", "雑談")
 }
 
 fn song() -> ExtractedRow {
-    row(
-        "2026-11-12",
-        Some("22:00"),
-        Some("JST"),
-        ("planned", "歌枠"),
-    )
+    row("2026-11-12", Some("22:00"), Some("JST"), "planned", "歌枠")
 }
 
 fn off() -> ExtractedRow {
-    row("2026-11-10", None, Some("JST"), ("off", "お休み"))
+    row("2026-11-10", None, Some("JST"), "off", "お休み")
 }
 
 fn with_status(mut row: ExtractedRow, status: &str) -> ExtractedRow {
@@ -282,7 +273,7 @@ fn most_runs_seeing_no_row_vote_for_no_rows() {
 
 #[test]
 fn runs_sharing_no_row_fail() {
-    let other = row("2026-11-14", None, None, ("planned", "マイクラ"));
+    let other = row("2026-11-14", None, None, "planned", "マイクラ");
     assert_eq!(
         vote_extracted(&[vec![planned()], vec![song()], vec![other]]),
         Err(NoSharedRow)

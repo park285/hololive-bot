@@ -12,7 +12,7 @@
 
 `!스케쥴 미코`처럼 멤버 이름으로 이번 주 포스터를 조회합니다. 주간 일정표와 월간 달력은 모두 세로 3:4의 2880×3840 무손실 PNG입니다. 주간 일정표는 멤버별로 Classic 카드 한 장을 그립니다. 쿄코·소피아·메라·츠즈리는 요청마다 직전 디자인을 제외한 시안 중 하나를 선택합니다. `!일정`은 별도의 일정 조회 명령입니다.
 
-변경 감지가 켜져 있고 두 멤버의 확정 일정표가 게시 중이면, 한쪽 포스터에 적힌 합방을 상대의 `!스케쥴`에도 반영합니다. 참여자나 방송 채널이 명확하고 시작 시각이 정해진 경우에만 빈 시간이나 미정 칸을 채웁니다. 본인이 공지한 다른 방송이나 휴방은 유지합니다. [반영 조건과 철회 방법](docs/current/services/hololive-api.md#주간-일정표-간-합방-연동)을 참고하세요.
+변경 감지가 켜져 있고 두 멤버의 확정 일정표가 게시 중이면, 한쪽 포스터에 적힌 합방을 상대의 `!스케쥴`에도 반영합니다. 참여자나 방송 채널이 명확하고 시작 시각이 정해진 경우에만 빈 시간이나 미정 칸을 채웁니다. 본인이 공지한 다른 방송이나 휴방은 유지합니다. [반영 조건과 철회 방법](docs/current/services/schedule-poster-changes.md#주간-일정표-간-합방-연동)을 참고하세요.
 
 `!스케쥴 아소비`처럼 그룹 이름을 쓰면 그 그룹의 졸업하지 않은 멤버 카드를 한 앨범으로 묶어 보냅니다. `!라이브`·`!예정`·`!일정`·`!방송이력`·`!방송시간`도 그룹 이름을 받습니다. 받는 이름과 응답 모양은 [그룹 조회](docs/current/services/hololive-api.md#그룹-조회)에 있습니다.
 
@@ -55,7 +55,7 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 
 ## 워크스페이스 구성 (Workspace)
 
-루트 [`Cargo.toml`](Cargo.toml)은 Rust 크레이트 36개를 한 작업공간으로 묶습니다. `hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 27개를 둡니다. 디렉터리 이름에서 `hololive-`를 생략해도 Cargo 명령에서는 기존 패키지 이름을 씁니다. `iris-client-rs`의 Git 리비전과 나머지 외부 crate의 레지스트리 판본을 `Cargo.lock`으로 고정하며 형제 저장소 소스를 읽지 않습니다. 운영 산출물과 CI는 `--locked`로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md#1921-의존성-수용-기준)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
+루트 [`Cargo.toml`](Cargo.toml)은 Rust 크레이트 36개를 한 작업공간으로 묶습니다. `hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 27개를 둡니다. 디렉터리 이름에서 `hololive-`를 생략해도 Cargo 명령에서는 기존 패키지 이름을 씁니다. `iris-client-rs`의 Git 리비전과 나머지 외부 crate의 레지스트리 판본을 `Cargo.lock`으로 고정하며 형제 저장소 소스를 읽지 않습니다. 운영 산출물과 CI는 `--locked`로 빌드합니다. [릴리스 수용 기준](docs/current/runbooks/release.md)은 Hololive inbox와 공용 pgstore의 전환 조건을 구분합니다.
 
 세 runtime의 `--check-worker-profile`은 같은 runtime 환경과 로컬 CA를 받아 profile 관계·DB 옵션·제어 예약을 무접속으로 검증합니다. 출력은 기존 식별 형식을 유지하며 성공이 원격 TLS·권한의 증거는 아닙니다. 로그는 임의 map/slice 대신 승인된 최소 필드와 count를 같은 키 아래 typed group으로 투영합니다.
 
@@ -80,7 +80,7 @@ cargo build --workspace --locked
 bash scripts/ci/rust-gate.sh
 ```
 
-`rust-gate.sh`는 `cargo fmt --check`, clippy 게이트, 일회용 PostgreSQL·Valkey를 사용하는 `cargo test --locked --workspace --exclude hololive-scripttest`를 차례로 실행합니다. 스크립트 동작은 `bash scripts/ci/run-script-tests.sh`로 별도 검증합니다. `RUST_GATE_PACKAGES="hololive-api hololive-shared"`처럼 crate를 고를 수 있습니다. DB가 필요한 시험은 이 스크립트 밖에서 `HOLOLIVE_TEST_POSTGRES_URL is required`로 실패합니다.
+`rust-gate.sh`는 `cargo fmt --check`, 패키지별 기본 기능과 전체 기능의 `cargo clippy --all-targets --locked -- -D warnings`, 일회용 PostgreSQL·Valkey를 사용하는 `cargo test --locked --workspace --exclude hololive-scripttest`를 차례로 실행합니다. 패키지 목록은 `jq`로 Cargo metadata에서 읽습니다. `RUST_GATE_PACKAGES="hololive-api hololive-shared"`처럼 crate를 고를 수 있습니다. DB가 필요한 시험은 이 스크립트 밖에서 `HOLOLIVE_TEST_POSTGRES_URL is required`로 실패합니다.
 
 * 아키텍처 가드레일 정적 검사:
   ```bash
@@ -88,7 +88,7 @@ bash scripts/ci/rust-gate.sh
   ```
 * 로컬 통합 품질 게이트: `./scripts/ci/local-ci.sh`
 
-`scripts/architecture/check-sql-ownership.sh`는 SQL 소유권과 함께 지정 경로의 시계 선택을 검사합니다.
+`scripts/architecture/check-sql-ownership.py`는 SQL 소유권과 함께 지정 경로의 시계 선택을 검사합니다.
 Collector `crates/collector-lease/src/queries/repository_lease_*`와 alarm의 member fence·sending·실패 전이는
 `clock_timestamp()`를, collector 후보·target·현재 projection 및 API의 collection/live-check/time-finalization
 조회는 `statement_timestamp()`를 사용합니다. 정확한 경로 규칙은 검사기의 `CLOCK_QUERY_POLICIES`가 소유합니다.
@@ -111,7 +111,7 @@ DB 기준선은 epoch-4입니다. 현재 migrator는 완료된 epoch-3 DB와 epo
 RUST_GATE_PACKAGES="hololive-dbtest hololive-api" bash scripts/ci/rust-gate.sh
 ```
 
-[달력과 일정표 렌더링](docs/current/services/hololive-api.md#달력과-일정표-렌더링)은 아래 명령으로 측정합니다. 두 번째 명령처럼 사례 이름을 지정할 수도 있습니다.
+[달력과 일정표 렌더링](docs/current/services/image-rendering.md)은 아래 명령으로 측정합니다. 두 번째 명령처럼 사례 이름을 지정할 수도 있습니다.
 
 ```bash
 cargo bench --locked -p hololive-render-calendar --bench render
@@ -128,7 +128,9 @@ CSV에는 사례별 페이지 수, PNG 바이트 합계, 첫 호출 시간과 �
 
 출력이 유지되어야 하는 변경은 GitHub Actions의 **Render PNG parity**에서 확인합니다. 비교할 브랜치나 태그를 선택하고 `baseline`에 그보다 앞선 커밋의 전체 SHA를 입력합니다. 기준 커밋이 렌더링 크레이트 분리 전이면 그 커밋의 `hololive-render` 비교 테스트로 기준 PNG를 기록하고, 분리 뒤이면 현재 비교 테스트를 넣어 기록합니다. 비교 테스트가 없는 커밋은 기준으로 쓸 수 없습니다. 같은 Rust 도구로 두 버전을 빌드해 일정표 30개, 달력 17개, 반투명 사진을 넣은 일정표 2개를 비교합니다. 사례 목록이나 PNG 바이트가 달라지면 실패하며, 픽셀 차이가 있으면 첫 좌표와 채널별 차이의 최댓값을 출력합니다. 레이아웃을 의도적으로 바꿨다면 그 변경이 들어간 커밋을 기준으로 선택합니다.
 
-`./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`를 실행합니다. 아키텍처 게이트와 Rust 워크스페이스 게이트도 그 안에 있으므로 두 명령을 사전 단계로 연달아 실행할 필요가 없습니다. 배포·로그·빌드 스크립트 동작 시험(`hololive/hololive-scripttest`)은 `local-ci.sh`에서 제품 시험과 별도로 실행합니다. `bash scripts/ci/run-script-tests.sh`로 직접 실행할 수 있으며 시험 병렬도는 4로 제한합니다. 스택 훅이 호출하는 `scripts/ci/pre-push-gate.sh`는 기본적으로 변경 경로에 따라 주석 스캔, Rust 서식, Quadlet 생성을 검사합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 로컬 통합 검사와 함께 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)도 실행합니다. 개발 중에는 변경한 경로의 검사를 선택하고 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
+`./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`로 아키텍처와 Rust 작업공간을 검사합니다. 배포·로그·빌드 스크립트는 제품 시험과 별도로 `cargo test --locked -p hololive-scripttest --tests -- --test-threads=4`로 실행합니다.
+
+스택 훅이 호출하는 `scripts/ci/pre-push-gate.sh`는 기본적으로 변경 경로에 따라 주석 스캔, Rust 서식, Quadlet 생성을 검사합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 로컬 통합 검사와 함께 Python 스크립트 시험, 운영 이미지 스캔 목록 검사와 `rust-gate.sh --audit`(`cargo audit`·`cargo deny`)도 실행합니다. 릴리스에서는 [전체 검증 절차](docs/current/runbooks/release.md#버전-관리)를 따릅니다.
 
 ---
 

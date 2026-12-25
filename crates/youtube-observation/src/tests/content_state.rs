@@ -28,7 +28,7 @@ struct Step {
     ids: &'static [&'static str],
 }
 
-async fn publish_at(content: &Content, (base, epoch): (&LeaseProof, i64), step: &Step) {
+async fn publish_at(content: &Content, base: &LeaseProof, epoch: i64, step: &Step) {
     let slot = shift(at(BASE), Duration::from_hours(step.hours));
     let proof = content
         .fixture
@@ -73,7 +73,7 @@ async fn assert_orders_converge(steps: &[Step; 3], want: &[&str]) {
         let content = Content::new(Duration::ZERO).await;
         let base = content.proof.clone();
         for (offset, index) in (1..).zip(order) {
-            publish_at(&content, (&base, offset), &steps[index]).await;
+            publish_at(&content, &base, offset, &steps[index]).await;
         }
         assert_eq!(convergence(&content).await, want, "order {order:?}");
     }

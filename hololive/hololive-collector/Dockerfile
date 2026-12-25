@@ -44,7 +44,7 @@ COPY --link hololive/hololive-collector ./hololive/hololive-collector
 COPY --link hololive/hololive-po-broker ./hololive/hololive-po-broker
 COPY --link hololive/hololive-render ./hololive/hololive-render
 COPY --link hololive/hololive-scripttest ./hololive/hololive-scripttest
-COPY --link scripts/build/build-rust-artifact.sh scripts/build/build-hololive-collector.sh ./scripts/build/
+COPY --link scripts/build/rust-artifacts.json scripts/build/build-rust-artifact.sh scripts/build/build-hololive-collector.sh ./scripts/build/
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG TARGET_CPU=

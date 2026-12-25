@@ -121,7 +121,7 @@ impl Columns<'_> {
             vocabulary::<Provider>(&provider),
             vocabulary::<ObservationKind>(&kind),
         ) {
-            (Some(provider), Some(kind)) => self.shaped((provider, kind), payload, &clock)?,
+            (Some(provider), Some(kind)) => self.shaped(provider, kind, payload, &clock)?,
             _ => Vocabulary::UnknownContract(format!(
                 "provider={provider} kind={kind} schema={} generation={}",
                 self.get::<i16>(5)?,
@@ -155,7 +155,8 @@ impl Columns<'_> {
 
     fn shaped(
         &self,
-        (provider, kind): (Provider, ObservationKind),
+        provider: Provider,
+        kind: ObservationKind,
         payload: String,
         clock: &Clock,
     ) -> Result<Vocabulary, Error> {

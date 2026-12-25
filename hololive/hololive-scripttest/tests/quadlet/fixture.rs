@@ -297,7 +297,7 @@ impl<'h> DeployCase<'h> {
     }
 
     fn install_state(&self, service: &str, api_revision: &str) {
-        self.add_image("previous-image", &zeros(8), (service, REVISION));
+        self.add_image("previous-image", &zeros(8), service, REVISION);
         append_text(
             self.at(&format!("state/images/sha256_{}", zeros(8))),
             "schema=text-file-v1\ntemplate=minijinja-v1\n",
@@ -308,8 +308,8 @@ impl<'h> DeployCase<'h> {
                 "media=blob-v1\n",
             );
         }
-        self.add_image(API_CANDIDATE, &api_hex(), (API, api_revision));
-        self.add_image(WORKER_IMAGE, &worker_hex(), (WORKER, REVISION));
+        self.add_image(API_CANDIDATE, &api_hex(), API, api_revision);
+        self.add_image(WORKER_IMAGE, &worker_hex(), WORKER, REVISION);
         for (name, value) in [
             ("active", YES),
             ("pg-started", "1794960062300000000"),
@@ -371,7 +371,7 @@ impl<'h> DeployCase<'h> {
         self.at(&format!("opt/hololive-bot/compose/current/{rel}"))
     }
 
-    fn add_image(&self, reference: &str, hex: &str, (title, rev): (&str, &str)) {
+    fn add_image(&self, reference: &str, hex: &str, title: &str, rev: &str) {
         for name in [reference.to_owned(), format!("sha256:{hex}")] {
             let key = name.replace(['/', ':'], "_");
             put(

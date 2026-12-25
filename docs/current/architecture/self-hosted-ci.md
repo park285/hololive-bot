@@ -12,8 +12,9 @@ self-hosted runner를 다시 붙인다면 이미 신뢰된 코드를 checkout하
 
 ## Workflow 분담
 
-- `ci.yml`의 `script-tests`는 `rust`·`lint-formal`·`helpers` job과 병렬로 같은 SHA의 셸 문법, 스크립트 시험 크레이트의 fmt·clippy와 스크립트 동작 시험 전체를 검사하고, 필수 `fast-gate`는 모든 job이 성공했거나 범위 밖이라 건너뛰었는지 판정합니다. `rust` job은 `rust-gate.sh`를, `lint-formal` job은 `verify-tools.sh scan`·`formal`을 실행합니다. 스크립트 시험은 rootless Podman 이미지 빌드·실행과 user/mount namespace의 소유권 fixture를 포함하며, 로컬과 같은 실행기(`run-script-tests.sh`, 시험 병렬도 4)로 실행합니다. 별도의 정책 러너는 없습니다. `helpers` job은 Node 설치 한 번으로 collector YouTube.js 타입 검사·시험과 Event Grade helper 시험을 수행합니다.
-- `security.yml`은 비밀 없이 `main` push·정기·수동 이벤트에서 실행합니다. Rust 의존성은 `rust-dependency-security` job이 `rust-gate.sh --audit`로, npm은 독립적으로 감사합니다. 정기·수동 arm64 이미지 검사는 별도 러너에서 실행되며 새 main push가 취소하지 않습니다.- 무거운 전체 검증은 로컬 pre-push gate의 전체 모드(`FULL_PRE_PUSH=true scripts/ci/pre-push-gate.sh`)가 맡습니다. 기본 fast 모드는 주석 금지 검사, `cargo fmt --check`, Quadlet dry-run만 실행하고 나머지는 `fast-gate`에 맡깁니다.
+- `ci.yml`의 `script-tests`는 `rust`·`lint-formal`·`helpers`와 병렬로 같은 SHA의 셸 문법과 스크립트 동작을 검사합니다. fmt·Clippy는 `rust`가 검사하지 않은 범위만 맡습니다. 스크립트 시험은 rootless Podman 이미지 빌드·실행과 user/mount namespace의 소유권 fixture를 포함하며, 로컬과 동일하게 Cargo로 병렬도 4에서 실행합니다. `helpers`는 Node를 한 번 설치하고 변경된 YouTube.js·Event Grade·X Spaces를 검사합니다. 필수 `fast-gate`는 선택한 작업의 성공을 요구합니다.
+- `security.yml`은 비밀 없이 `main` push·정기·수동 이벤트에서 실행합니다. Rust 의존성은 `rust-dependency-security` job이 `rust-gate.sh --audit`로, npm은 독립적으로 감사합니다. 정기·수동 arm64 이미지 검사는 별도 러너에서 실행되며 새 main push가 취소하지 않습니다.
+- 로컬 pre-push의 전체 모드(`FULL_PRE_PUSH=true scripts/ci/pre-push-gate.sh`)에서는 모든 검사를 실행합니다. 기본 fast 모드는 주석 금지 검사, `cargo fmt --check`, Quadlet dry-run만 실행하고 나머지는 `fast-gate`에 맡깁니다.
 
 ## 차단 게이트
 
@@ -25,7 +26,7 @@ self-hosted runner를 다시 붙인다면 이미 신뢰된 코드를 checkout하
 3. stack lint 규칙·주석 금지 검사(`verify-tools.sh scan`)를 실행하고 중앙 Quadlet 원본을 `quadlet -dryrun`으로 생성합니다.
    이어 운영 이미지 목록 검사와 배포·빌드용 Python 스크립트 시험을 항상 실행합니다.
 4. 형식 검증(`verify-tools.sh formal`)과 `rust-gate.sh`(`hololive-scripttest`를 포함한 fmt·clippy, 일회용 PostgreSQL·Valkey 시험)를 실행합니다.
-   이어 `scripts/ci/local-ci.sh`의 검사를 실행합니다. architecture gate, PostgreSQL 용량 검사, collector·hololive-api·alarm-worker production 빌드와 산출물 검사, X Spaces helper 시험 순서입니다. 배포·runtime 스크립트 시험은 `run-script-tests.sh`로 전부 실행합니다. 바뀐 경로로 시험 대상을 고르는(`scripttest_packages_for`) 것은 원격 `script-tests`의 PR 실행뿐입니다.
+   이어 `scripts/ci/local-ci.sh`에서 아키텍처, PostgreSQL 용량, 세 서비스의 운영 빌드와 산출물, X Spaces를 검사합니다. 배포·런타임 스크립트 시험은 `cargo test --locked -p hololive-scripttest --tests -- --test-threads=4`로 전부 실행합니다. 원격 `script-tests`의 PR 실행에서만 바뀐 경로로 시험을 고릅니다.
 5. YouTube.js helper의 typecheck와 테스트, Event Grade helper 시험을 실행합니다.
 
 pre-push hook이 넘긴 정확한 push 범위(`BASE_SHA..HEAD_SHA`)가 있고 `full` 모드가 아니며, 그 범위의 변경이

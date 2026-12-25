@@ -285,88 +285,53 @@ fn build_inner(
     let outbox_totals = Arc::new(Counters::default());
     let (outbox_repo, observed_outbox) =
         build_observed_outbox(&stores.durable, config, &outbox_wake, &outbox_totals)?;
-    let bot = build_prod_bot(BotBuildInput {
+    let bot = build_prod_bot(
         config,
-        deps: &deps,
-        iris_client: &iris_client,
-        strings: &strings,
+        &deps,
+        &iris_client,
+        strings,
         renderer,
         observed_outbox,
         official_images,
-    })?;
+    )?;
     let durable_metrics = Arc::new(DurableMetrics::default());
     let webhook_metrics = Arc::new(WebhookMetrics::default());
-    let durable = DurableRuntime::new(build_durable_state(DurableBuildInput {
-        config,
-        store: &stores.durable,
-        outbox_repo,
-        bot: &bot,
-        iris_client: &iris_client,
+    let durable = DurableRuntime::new(ProdDurableState::new(DurableStateInit {
+        config: durable_config(config)?,
+        repos: DurableRepos::new(&stores.durable, outbox_repo),
+        bot: Arc::clone(&bot),
+        iris: Arc::clone(&iris_client),
         official: official_sender,
         outbox_wake,
         outbox_totals,
-        metrics: &durable_metrics,
-    })?);
-    assemble_plane(PlaneAssemblyInput {
-        config,
-        deps,
-        stores,
-        iris_client,
-        bot,
-        durable,
-        official_token,
-        broadcast_decisions,
-        durable_metrics,
-        webhook_metrics,
-    })
-}
-
-struct PlaneAssemblyInput<'a> {
-    config: &'a BotPlaneConfig,
-    deps: Dependencies,
-    stores: &'a BotStores,
-    iris_client: Arc<IrisClient>,
-    bot: Arc<ProdBot>,
-    durable: ProdDurableRuntime,
-    official_token: Option<BotToken>,
-    broadcast_decisions: Option<BroadcastDecisionWorker>,
-    durable_metrics: Arc<DurableMetrics>,
-    webhook_metrics: Arc<WebhookMetrics>,
-}
-
-fn assemble_plane(input: PlaneAssemblyInput<'_>) -> Result<BotPlane, Failure> {
-    let webhook = build_bot_webhook(WebhookBuildInput {
-        config: input.config,
-        store: &input.stores.durable,
-        durable: &input.durable,
-        bot: &input.bot,
-        metrics: &input.webhook_metrics,
-    })?;
-    let official_gateway = input.official_token.map(|token| {
+        metrics: Arc::clone(&durable_metrics),
+    }));
+    let webhook = build_bot_webhook(config, &stores.durable, &durable, &bot, &webhook_metrics)?;
+    let official_gateway = official_token.map(|token| {
         let sink = official::InboxSink::new(
-            InboxRepositoryAlias::new(input.stores.durable.clone()),
-            input.durable.inbox_wake(),
-            input.durable.inbox_totals(),
+            InboxRepositoryAlias::new(stores.durable.clone()),
+            durable.inbox_wake(),
+            durable.inbox_totals(),
         );
         official::Gateway::new(token, Arc::new(sink))
     });
     Ok(BotPlane {
-        config: input.config.clone(),
-        pool: input.deps.pool,
-        valkey: input.deps.valkey,
-        directory: input.deps.directory,
-        holodex: input.deps.holodex,
-        health: input.deps.health,
-        iris_client: input.iris_client,
-        bot: input.bot,
-        stores: input.stores.clone(),
-        durable: input.durable,
+        config: config.clone(),
+        pool: deps.pool,
+        valkey: deps.valkey,
+        directory: deps.directory,
+        holodex: deps.holodex,
+        health: deps.health,
+        iris_client,
+        bot,
+        stores: stores.clone(),
+        durable,
         webhook,
         official_gateway,
         closing: Arc::new(AtomicBool::new(false)),
-        broadcast_decisions: input.broadcast_decisions,
-        durable_metrics: input.durable_metrics,
-        webhook_metrics: input.webhook_metrics,
+        broadcast_decisions,
+        durable_metrics,
+        webhook_metrics,
     })
 }
 
@@ -467,67 +432,53 @@ fn build_observed_outbox(
     Ok((repo, observed))
 }
 
-struct BotBuildInput<'a> {
-    config: &'a BotPlaneConfig,
-    deps: &'a Dependencies,
-    iris_client: &'a Arc<IrisClient>,
-    strings: &'a Arc<MessageStrings>,
+fn build_prod_bot(
+    config: &BotPlaneConfig,
+    deps: &Dependencies,
+    iris_client: &Arc<IrisClient>,
+    strings: Arc<MessageStrings>,
     renderer: Renderer,
     observed_outbox: ObservedReplyOutbox,
     official_images: Option<Arc<official::ImageHost>>,
-}
-
-fn build_prod_bot(input: BotBuildInput<'_>) -> Result<Arc<ProdBot>, Failure> {
+) -> Result<Arc<ProdBot>, Failure> {
     let alarm = Arc::new(alarmhttp::connect_provider(
-        &input.config.alarm_service_url,
-        input.config.server.api_key.expose(),
-        &input.config.internal_h3,
+        &config.alarm_service_url,
+        config.server.api_key.expose(),
+        &config.internal_h3,
     )?);
     let formatter = Arc::new(Formatter::new(
-        &input.config.bot.prefix,
-        input.renderer,
-        (**input.strings).clone(),
-        input.config.bot.see_more_fold,
+        &config.bot.prefix,
+        renderer,
+        (*strings).clone(),
+        config.bot.see_more_fold,
     ));
-    let iris_base_url = input.config.iris.base_url()?;
+    let iris_base_url = config.iris.base_url()?;
     let bot = ProdBot::new(BotDependencies {
         config: BotConfig {
-            bot_self_user: input.config.bot.self_user.clone(),
+            bot_self_user: config.bot.self_user.clone(),
             iris_base_url,
-            calendar_entry_cache_ttl: input.config.bot.calendar_entry_cache_ttl,
-            markdown_replies: input.config.bot.markdown_replies,
+            calendar_entry_cache_ttl: config.bot.calendar_entry_cache_ttl,
+            markdown_replies: config.bot.markdown_replies,
         },
-        iris_client: Arc::clone(input.iris_client),
-        reply_outbox: input.observed_outbox,
-        adapter: Adapter::new(&input.config.bot.prefix),
+        iris_client: Arc::clone(iris_client),
+        reply_outbox: observed_outbox,
+        adapter: Adapter::new(&config.bot.prefix),
         formatter,
-        message_strings: Arc::clone(input.strings),
-        cache: Arc::clone(&input.deps.valkey),
-        pool: input.deps.pool.clone(),
-        directory: Arc::clone(&input.deps.directory),
-        holodex: Arc::clone(&input.deps.holodex),
+        message_strings: strings,
+        cache: Arc::clone(&deps.valkey),
+        pool: deps.pool.clone(),
+        directory: Arc::clone(&deps.directory),
+        holodex: Arc::clone(&deps.holodex),
         alarm,
-        acl: Arc::clone(&input.deps.acl),
-        official_images: input.official_images,
+        acl: Arc::clone(&deps.acl),
+        official_images,
     })
     .context("create bot orchestration")?;
     Ok(Arc::new(bot))
 }
 
-struct DurableBuildInput<'a> {
-    config: &'a BotPlaneConfig,
-    store: &'a Store,
-    outbox_repo: ReplyOutboxRepository,
-    bot: &'a Arc<ProdBot>,
-    iris_client: &'a Arc<IrisClient>,
-    official: Option<OfficialSender>,
-    outbox_wake: Arc<Notify>,
-    outbox_totals: Arc<Counters>,
-    metrics: &'a Arc<DurableMetrics>,
-}
-
-fn build_durable_state(input: DurableBuildInput<'_>) -> Result<Arc<ProdDurableState>, Failure> {
-    let workers = &input.config.api_worker_profile.loaded.profile().workers;
+fn durable_config(config: &BotPlaneConfig) -> Result<DurableConfig, Failure> {
+    let workers = &config.api_worker_profile.loaded.profile().workers;
     let inbox_profile = &workers[WORKER_BOT_WEBHOOK_INBOX];
     let outbox_profile = &workers[WORKER_BOT_REPLY_OUTBOX];
     let handler_timeout = inbox_profile
@@ -540,9 +491,9 @@ fn build_durable_state(input: DurableBuildInput<'_>) -> Result<Arc<ProdDurableSt
         .attempt_timeout
         .fixed_duration()
         .unwrap_or_else(|| Duration::from_secs(30));
-    let inbox_cfg = input.config.api_worker_profile.bot_webhook_inbox;
-    let outbox_cfg = input.config.api_worker_profile.bot_reply_outbox;
-    let config = DurableConfig {
+    let inbox_cfg = config.api_worker_profile.bot_webhook_inbox;
+    let outbox_cfg = config.api_worker_profile.bot_reply_outbox;
+    Ok(DurableConfig {
         inbox_workers: inbox_profile.executor.configured_workers,
         outbox_workers: outbox_profile.executor.configured_workers,
         inbox_enabled: inbox_profile.executor.enabled,
@@ -565,44 +516,30 @@ fn build_durable_state(input: DurableBuildInput<'_>) -> Result<Arc<ProdDurableSt
         settlement_timeout: ms(inbox_cfg.settlement_timeout_ms),
         terminal_retention: ms(inbox_cfg.terminal_retention_ms),
         manual_review_retention: ms(outbox_cfg.manual_review_retention_ms),
-    };
-    let repos = DurableRepos::new(input.store, input.outbox_repo);
-    Ok(DurableState::new(DurableStateInit {
-        config,
-        repos,
-        bot: Arc::clone(input.bot),
-        iris: Arc::clone(input.iris_client),
-        official: input.official,
-        outbox_wake: input.outbox_wake,
-        outbox_totals: input.outbox_totals,
-        metrics: Arc::clone(input.metrics),
-    }))
+    })
 }
 
-#[derive(Clone, Copy)]
-struct WebhookBuildInput<'a> {
-    config: &'a BotPlaneConfig,
-    store: &'a Store,
-    durable: &'a ProdDurableRuntime,
-    bot: &'a Arc<ProdBot>,
-    metrics: &'a Arc<WebhookMetrics>,
-}
-
-fn build_bot_webhook(input: WebhookBuildInput<'_>) -> Result<Arc<WebhookHandler>, Failure> {
-    let checker = Arc::clone(input.bot);
+fn build_bot_webhook(
+    config: &BotPlaneConfig,
+    store: &Store,
+    durable: &ProdDurableRuntime,
+    bot: &Arc<ProdBot>,
+    metrics: &Arc<WebhookMetrics>,
+) -> Result<Arc<WebhookHandler>, Failure> {
+    let checker = Arc::clone(bot);
     let accept: AcceptFn = Arc::new(move |message| checker.accepts_message(message));
     let admitter = DurableAdmitter::new(
-        InboxRepositoryAlias::new(input.store.clone()),
-        input.durable.inbox_wake(),
+        InboxRepositoryAlias::new(store.clone()),
+        durable.inbox_wake(),
         Some(accept),
-        input.durable.inbox_totals(),
+        durable.inbox_totals(),
     );
     webhook::build_handler(HandlerParams {
-        token: input.config.iris_webhook_token.expose(),
-        webhook: input.config.webhook,
+        token: config.iris_webhook_token.expose(),
+        webhook: config.webhook,
         admitter,
-        nonce_store: WebhookNonceStore::new(input.store.clone()),
-        metrics: input.metrics,
+        nonce_store: WebhookNonceStore::new(store.clone()),
+        metrics,
     })
 }
 

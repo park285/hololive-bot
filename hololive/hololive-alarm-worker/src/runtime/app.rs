@@ -85,20 +85,21 @@ async fn assemble<S: LiveSource>(
     let templates = Renderer::reader(&config.template_snapshot_dir)
         .await
         .context("open published notification templates")?;
-    let deps = deps(config, pool, &valkey, (iris, kakao));
+    let deps = deps(config, pool, &valkey, iris, kakao);
     let instruments = Instruments::default();
     let engine = youtube_engine(&deps, &instruments, templates.clone())?;
     let mut assembly = Assembly::default();
     let registry = workers::registry(
         &config.profile,
         &instruments,
-        (deps.store(), engine.clone()),
+        deps.store(),
+        engine.clone(),
         &mut assembly,
     )
     .context("worker registry")?;
     let (advance, targets) = watch::channel(config.scheduler.target_minutes.clone());
     egress::scheduler(&deps, &mut assembly, holodex, targets);
-    runners(&deps, &mut assembly, templates, (&engine, &instruments))?;
+    runners(&deps, &mut assembly, templates, &engine, &instruments)?;
     let internal = internal_routes(&deps.pool, advance);
     let (runners, gather) = assembly.into_parts();
     let served = Served {
@@ -115,9 +116,9 @@ fn deps<'a>(
     config: &'a RuntimeConfig,
     pool: Pool,
     valkey: &Valkey,
-    providers: (iris_client::Client, Option<kakaobot::Sender>),
+    iris: iris_client::Client,
+    kakao: Option<kakaobot::Sender>,
 ) -> Deps<'a> {
-    let (iris, kakao) = providers;
     let wake = Arc::new(Notify::new());
     Deps {
         config,
@@ -160,9 +161,9 @@ fn runners(
     deps: &Deps<'_>,
     assembly: &mut Assembly,
     templates: Renderer,
-    youtube: (&Engine<ValkeyKv, iris_client::Client>, &Instruments),
+    engine: &Engine<ValkeyKv, iris_client::Client>,
+    instruments: &Instruments,
 ) -> Result<(), Failure> {
-    let (engine, instruments) = youtube;
     egress::alarm_dispatch(deps, assembly, templates.clone(), instruments)
         .context("notification egress: alarm dispatch")?;
     egress::maintenance(deps, assembly);

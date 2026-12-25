@@ -54,12 +54,12 @@ async fn helper_wire_payloads_decode_quoted_scores() {
     let now = now();
     let c = chapter("wire", now + Duration::HOUR);
     let catalog = serde_json::to_string(&catalog(std::slice::from_ref(&c))).expect("catalog json");
-    fixture.publish("catalog", (now, now), &catalog).await;
+    fixture.publish("catalog", now, now, &catalog).await;
     let cutoff = format!(
         r#"{{"event_id":"{}","chapter_id":"{}","board_kind":"marathon_score","final":false,"ranks":[{{"rank":1,"score":"9007199254740993"}},{{"rank":10,"score":"5"}}]}}"#,
         c.event_id, c.chapter_id
     );
-    fixture.publish("cutoff", (now, now), &cutoff).await;
+    fixture.publish("cutoff", now, now, &cutoff).await;
     assert_eq!(counts(&run(&fixture, 10).await), (2, 0));
     assert_eq!(
         fixture.snapshot(&c, false).await,

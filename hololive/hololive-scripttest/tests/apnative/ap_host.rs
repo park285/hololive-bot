@@ -42,7 +42,7 @@ impl ApHostFixture {
         );
     }
 
-    fn load(&self, h: &Harness, (root, host): (&Path, &str), after: &str) -> Output {
+    fn load(&self, h: &Harness, root: &Path, host: &str, after: &str) -> Output {
         let script = [
             r#". "$SCRIPTTEST_ROOT/scripts/deploy/lib/ap-host.sh"
 SSH_KEY="$KEY" ap_host_load "$1" "$2"
@@ -67,7 +67,7 @@ fn ap_host_load_builds_one_bounded_transport() {
     let f = ApHostFixture::new(&h);
     let r = f.load(
         &h,
-        (&f.root, "osaka"),
+        &f.root, "osaka",
         r#"printf '%s\n' "$AP_SSH_USER" "${AP_SSH[*]}" "$AP_TARGET_CPU" "$(ap_rsync_rsh)" "$(ap_rsync_target ./payload/)""#,
     );
     succeeds("load osaka", &r);
@@ -91,20 +91,18 @@ fn ap_host_load_validates_target_cpu_and_glibc() {
     f.conf("osaka", &format!("{OSAKA_CONF}AP_TARGET_CPU=x86-64-v3\n"));
     let r = f.load(
         &h,
-        (&f.root, "osaka"),
+        &f.root,
+        "osaka",
         r#"printf '%s %s' "$AP_TARGET_CPU" "$AP_GLIBC_MAX""#,
     );
     succeeds("x86-64-v3", &r);
     assert_eq!(r.stdout, "x86-64-v3 2.39", "target");
 
     f.conf("osaka", &format!("{OSAKA_CONF}AP_TARGET_CPU=v3\n"));
-    fails(
-        "unsupported target CPU",
-        &f.load(&h, (&f.root, "osaka"), ""),
-    );
+    fails("unsupported target CPU", &f.load(&h, &f.root, "osaka", ""));
 
     f.conf("osaka", &OSAKA_CONF.replacen("AP_GLIBC_MAX=2.39\n", "", 1));
-    fails("missing glibc ceiling", &f.load(&h, (&f.root, "osaka"), ""));
+    fails("missing glibc ceiling", &f.load(&h, &f.root, "osaka", ""));
 }
 
 #[test]
@@ -127,7 +125,7 @@ fn ap_host_load_rejects_invalid_confs() {
             name,
             &conf.replacen("AP_NAME=osaka", &format!("AP_NAME={name}"), 1),
         );
-        let r = f.load(&h, (&f.root, name), "");
+        let r = f.load(&h, &f.root, name, "");
         fails(name, &r);
         assert!(
             r.stderr.contains(message),
@@ -136,7 +134,7 @@ fn ap_host_load_rejects_invalid_confs() {
         );
     }
 
-    let r = f.load(&h, (&f.root, "nonexistent-host"), "");
+    let r = f.load(&h, &f.root, "nonexistent-host", "");
     fails("unknown host", &r);
     assert!(
         r.stderr.contains("Unknown AP host: nonexistent-host"),
@@ -199,7 +197,7 @@ fn repository_ap_host_confs_load() {
     assert!(!hosts.is_empty(), "no repository AP host confs");
 
     for host in &hosts {
-        let r = f.load(&h, (root(), host), r#"printf '%s' "$AP_SSH_USER""#);
+        let r = f.load(&h, root(), host, r#"printf '%s' "$AP_SSH_USER""#);
         succeeds(host, &r);
         assert!(
             !r.stdout.is_empty(),

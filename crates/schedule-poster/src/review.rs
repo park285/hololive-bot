@@ -100,11 +100,12 @@ impl Shared {
         let (scores, spent) = judge.judge(image, posted_date(item.posted_at)).await;
         log_usage(item.id, STAGE_DECISION, &spent);
         match scores {
-            Ok(scores) => self.review_scores(judge, item, (image, scores)).await,
+            Ok(scores) => self.review_scores(judge, item, image, scores).await,
             Err(error) => {
                 self.unjudged(
                     item,
-                    (Scores::default(), ReviewRequestReason::Unjudgeable),
+                    Scores::default(),
+                    ReviewRequestReason::Unjudgeable,
                     error,
                 )
                 .await
@@ -116,7 +117,8 @@ impl Shared {
         &self,
         judge: &Judge,
         item: &ReviewCandidate,
-        (image, scores): (&Image, Scores),
+        image: &Image,
+        scores: Scores,
     ) -> Reviewed {
         if scores.schedule < REJECT_BELOW {
             let result = self
@@ -128,7 +130,8 @@ impl Shared {
                 item,
                 scores,
                 result,
-                ("reject auto reviewed schedule poster", None),
+                "reject auto reviewed schedule poster",
+                None,
             );
         }
         if !can_read_period(scores) {
@@ -141,7 +144,7 @@ impl Shared {
         match period {
             Ok(period) => self.review_period(item, scores, &period).await,
             Err(error) => {
-                self.unjudged(item, (scores, ReviewRequestReason::PeriodUnread), error)
+                self.unjudged(item, scores, ReviewRequestReason::PeriodUnread, error)
                     .await
             }
         }
@@ -168,7 +171,8 @@ impl Shared {
     async fn unjudged(
         &self,
         item: &ReviewCandidate,
-        (scores, reason): (Scores, ReviewRequestReason),
+        scores: Scores,
+        reason: ReviewRequestReason,
         error: JudgeError,
     ) -> Reviewed {
         if error.unjudgeable() {
@@ -217,15 +221,17 @@ impl Shared {
                 item,
                 scores,
                 Ok(Outcome::Duplicate),
-                ("expire duplicate schedule poster", Some(week)),
+                "expire duplicate schedule poster",
+                Some(week),
             ),
             Ok(AutoConfirm::Confirmed { .. }) => settle(
                 item,
                 scores,
                 Ok(Outcome::Confirmed),
-                (CONFIRM_ACTION, Some(week)),
+                CONFIRM_ACTION,
+                Some(week),
             ),
-            Err(error) => settle(item, scores, Err(error), (CONFIRM_ACTION, Some(week))),
+            Err(error) => settle(item, scores, Err(error), CONFIRM_ACTION, Some(week)),
         }
     }
 
@@ -264,11 +270,12 @@ fn settle(
     item: &ReviewCandidate,
     scores: Scores,
     result: Result<Outcome, StoreError>,
-    (action, week): (&'static str, Option<Week>),
+    action: &'static str,
+    week: Option<Week>,
 ) -> Reviewed {
     match result {
         Ok(outcome) => {
-            log_review(item.id, (outcome, scores), None, week);
+            log_review(item.id, outcome, scores, None, week);
             Ok(())
         }
         Err(
@@ -277,7 +284,8 @@ fn settle(
         ) => {
             log_review(
                 item.id,
-                (Outcome::Superseded, scores),
+                Outcome::Superseded,
+                scores,
                 Some(&render(&error)),
                 None,
             );
@@ -289,7 +297,8 @@ fn settle(
 
 fn log_review(
     poster_id: i64,
-    (outcome, scores): (Outcome, Scores),
+    outcome: Outcome,
+    scores: Scores,
     reason: Option<&str>,
     week: Option<Week>,
 ) {

@@ -77,7 +77,7 @@ deployment baseline for the terminated Osaka VM (its boot volume was deleted on
 - Runtime runbook index: `runbooks/README.md`
 - Deployment baseline: `DEPLOYMENT_BASELINE.md`
 - YouTube notification split: `collector` AP fleet owns external fetch/normalize/collection lease/checkpoint/`source_observation` Publish; `hololive-api` YouTube plane owns observation consume, canonical persist, notification intent, live-end finalizer, and retention/replay; `alarm-worker` owns room resolution, rendering, retry, delivery rows, and Iris/Kakao egress.
-- 일정 포스터 알림: hololive-api admin plane이 행 추출·게시물 대응과 같은 트랜잭션에서 `schedule_poster_notices`를 기록하고, bot plane이 카드를 한 번 그려 bot reply outbox로 LIVE 구독 방에 보낸다. 방 목록만 worker의 `/internal/alarm/channel/:id/live-rooms`가 준다. worker dispatch ledger는 텍스트 전용이라 카드를 실을 수 없어 이 경로만 API가 직접 보낸다. 상세 계약은 `services/hololive-api.md`의 "일정 알림"을 따른다.
+- 일정 포스터 알림: hololive-api admin plane이 행 추출·게시물 대응과 같은 트랜잭션에서 `schedule_poster_notices`를 기록하고, bot plane이 카드를 한 번 그려 bot reply outbox로 LIVE 구독 방에 보낸다. 방 목록만 worker의 `/internal/alarm/channel/:id/live-rooms`가 준다. worker dispatch ledger는 텍스트 전용이라 카드를 실을 수 없어 이 경로만 API가 직접 보낸다. 상세 계약은 `services/schedule-poster-changes.md`의 "일정 알림"을 따른다.
 - X Spaces: alarm-worker의 선택적 Node helper가 무료 웹 내부 API 관측을 수행하고 기존 dispatch ledger로 LIVE 구독 방에 시작 링크를 보낸다. Iris Console은 후보 세션 제출·상태 화면을, hololive-api는 암호화된 후보 저장을, worker는 검증·승격을 소유한다. 상세 계약은 `services/x-spaces.md`를 따른다.
 - X Spaces 연결 복구는 관리 앱의 수동 쿠키 제출과 worker 후보 검증을 사용한다. 연결 상태는 현재 세션과 후보 검증 결과만 제공한다.
 
@@ -94,7 +94,7 @@ deployment baseline for the terminated Osaka VM (its boot volume was deleted on
 | API bot 명령 | Rust `crates/bot-commands/src` | 메시지 해석, 멤버 조회, 명령 handler와 답장 문구 |
 | 메시지 템플릿 | Rust `crates/store/src/template`, `hololive/hololive-api/src/cmd/templates.rs` | [SQLite 게시 이력과 워커 스냅샷](runbooks/message-templates.md), 채널별 두 서식과 단문 검증 |
 | API bot 저장소 | Rust `crates/bot-durability/src` | Bot durable SQLite inbox·reply outbox·명령 원장·웹훅 nonce·공식 이미지 저장과 `bot-durable-admin` 운영 명령 |
-| API 이미지 렌더링 | Rust `crates/bot-commands/src/render`, `hololive/hololive-render`(공용 그리기·사진), `crates/render-calendar`, `crates/render-schedule` | [달력과 일정표](services/hololive-api.md#달력과-일정표-렌더링)의 요청 병합·우선순위·결과 캐시와 CPU 렌더링 |
+| API 이미지 렌더링 | Rust `crates/bot-commands/src/render`, `hololive/hololive-render`(공용 그리기·사진), `crates/render-calendar`, `crates/render-schedule` | [달력과 일정표](services/image-rendering.md)의 요청 병합·우선순위·결과 캐시와 CPU 렌더링 |
 | API 일정 포스터 | Rust `crates/schedule-poster/src`, `crates/api-shared/src/scheduleposter` | 포스터 수집·행 추출·변경 감지는 전자, admin·bot plane이 함께 쓰는 `schedule_poster*` 테이블 SQL과 일정표 행·변경 적용은 후자 |
 | API YouTube | Rust `crates/youtube-observation/src`, `crates/youtube-canonical/src/{canonicalwrite,community}`, `crates/youtube-reconcile/src`, `crates/youtube-projection/src`, `crates/youtube/src/runtime` | observation consume, transaction 전용 canonical persist, replay·retention 및 private reducer |
 | Worker | `crates/alarm-core/src/{config,ledger,payload}`, `crates/alarm-sources/src/{subscription,eventgrade}`, `crates/alarm-checker/src`, `crates/alarm-dispatch/src`, `crates/alarm-youtube/src/{handoff,youtube}`, `crates/store/src/iris/sender.rs` | worker `RuntimeConfig`·`AlarmWorkerProfile`, 구독 서비스, `/internal/alarm/*` HTTP handler·route registrar·요청 필수 값 검사(wire 타입은 shared `crates/model/src/contracts/alarm.rs`), 이벤트 등급 관측 소비·판정, dispatch 저장/발행·runner, Iris 발송 결과 분류, 실제 formatter |
@@ -114,7 +114,7 @@ configuration belongs to `ValkeyConfig`, not a parallel MQ configuration type.
 
 - Non-secret host addresses are owned by `deploy/topology/hosts.conf`. Explicit AP host conf, central Quadlet unit
   (`deploy/quadlet/*/*.container`), collector b·d Podman Quadlet unit (`deploy/podman/*/*.container`), Nginx, nftables,
-  and PostgreSQL HBA consumers are checked by `scripts/architecture/check-topology-parity.sh`;
+  and PostgreSQL HBA consumers are checked by `scripts/architecture/check-topology-parity.py`;
   update the owner and every affected consumer in one change.
 - Collector slot values (service key, deploy kind, host, root, port, host env, collector and issuer units, network,
   images) are owned by `scripts/deploy/lib/collector-slots.tsv`, next to the scripts that read it, so every tool

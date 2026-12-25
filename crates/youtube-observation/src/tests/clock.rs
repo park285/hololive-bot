@@ -114,7 +114,8 @@ async fn sleep_past(fixture: &Fixture, expires: SystemTime) {
 async fn settle_behind_row_lock(
     fixture: &Fixture,
     work: &ClaimWork,
-    (mode, expires): (Settle, SystemTime),
+    mode: Settle,
+    expires: SystemTime,
 ) -> Result<(), Error> {
     let mut blocker = fixture.admin().await;
     let tx = blocker.transaction().await.expect("begin blocker");
@@ -130,7 +131,7 @@ async fn settlement_rejects_expiry_under_unchanged_row_lock(mode: Settle) {
     let fixture = Fixture::new().await;
     let work = claimed(&fixture, mode).await;
     let expires = expire_soon(&fixture, &work).await;
-    let error = settle_behind_row_lock(&fixture, &work, (mode, expires))
+    let error = settle_behind_row_lock(&fixture, &work, mode, expires)
         .await
         .expect_err("settlement after expiry");
     assert!(error.is_claim_lost(), "{mode:?}: {error}");

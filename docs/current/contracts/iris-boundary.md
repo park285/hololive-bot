@@ -18,8 +18,12 @@ Iris / Redroid is an external KakaoTalk automation boundary used for webhook ing
 
 - Service: `hololive-api` bot plane
 - Service: `alarm-worker`
-- Usage: Kakao webhook ingress/reply and alarm dispatch send. Proactive alarm egress is owned by `alarm-worker`; exclusivity comes from PostgreSQL `FOR UPDATE SKIP LOCKED` row claims on the dispatch/delivery/YouTube outboxes plus the single Quadlet alarm-worker instance.
-- `IrisSettings::client` and `IrisSettings::builder` (`hololive/hololive-shared/src/settings/iris.rs`) are low-level Iris client construction helpers, not proactive notification sender ownership. The proactive sender is wired in `hololive/hololive-alarm-worker/src/runtime/egress.rs` (`Deps::sender`, built on `crates/store/src/iris/sender.rs`), and the alarm dispatch runner (`crates/alarm-dispatch/src/`) and the YouTube delivery dispatcher (`crates/alarm-youtube/src/youtube/`) are alarm-worker crates. 소유 규칙상 proactive egress는 `hololive-alarm-dispatch`·`hololive-alarm-youtube`만 수행합니다. 이 dispatcher는 `hololive-api`·`hololive-collector`의 `Cargo.toml`이 `hololive-alarm-dispatch`·`hololive-alarm-youtube`에 의존하지 않아 다른 crate가 import할 수 없으며, helper 사용을 따로 검사하는 CI gate는 없습니다.
+- Usage: Kakao webhook ingress/reply and alarm dispatch send.
+  Proactive alarm egress is owned by `alarm-worker`; exclusivity comes from PostgreSQL `FOR UPDATE SKIP LOCKED` row claims on the dispatch/delivery/YouTube outboxes plus the single Quadlet alarm-worker instance.
+- `IrisSettings::client` and `IrisSettings::builder` (`hololive/hololive-shared/src/settings/iris.rs`) are low-level Iris client construction helpers, not proactive notification sender ownership.
+  The proactive sender is wired in `hololive/hololive-alarm-worker/src/runtime/egress.rs` (`Deps::sender`, built on `crates/store/src/iris/sender.rs`), and the alarm dispatch runner (`crates/alarm-dispatch/src/`) and the YouTube delivery dispatcher (`crates/alarm-youtube/src/youtube/`) are alarm-worker crates.
+  소유 규칙상 proactive egress는 `hololive-alarm-dispatch`·`hololive-alarm-youtube`만 수행합니다.
+  이 dispatcher는 `hololive-api`·`hololive-collector`의 `Cargo.toml`이 `hololive-alarm-dispatch`·`hololive-alarm-youtube`에 의존하지 않아 다른 crate가 import할 수 없으며, helper 사용을 따로 검사하는 CI gate는 없습니다.
 
 ## Transport
 

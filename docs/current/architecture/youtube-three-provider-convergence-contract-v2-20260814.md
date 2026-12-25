@@ -11,7 +11,7 @@
 
 이 문서에서 `MUST`, `MUST NOT`, `SHOULD`는 구현 계약을 뜻한다. production migration, deploy, restart, live data 변경은 별도 승인 없이는 수행하지 않는다.
 
-2026-09-29 채널 통계 퇴역과 저장 구조 변경은 [API runbook](../runbooks/hololive-api.md#youtube-관측-저장-구조-전환)을 따릅니다. 아래 DDL 예시는 초기 설계이며 현행 물리 스키마는 migration manifest와 schema snapshot이 소유합니다. payload는 kind/schema/canonical profile별 공유 JSONB(LZ4), 32바이트 digest와 8바이트 FK로 저장하며 슬롯별 관측·오류·알림 의미는 유지합니다.
+2026-09-29에 채널 통계를 퇴역하고 저장 구조를 바꿨습니다. 공간 회수는 [API runbook](../runbooks/hololive-api.md#youtube-관측-저장-공간-회수)을 따릅니다. 아래 DDL 예시는 초기 설계이며 현행 물리 스키마는 migration manifest와 schema snapshot이 소유합니다. payload는 kind/schema/canonical profile별 공유 JSONB(LZ4), 32바이트 digest와 8바이트 FK로 저장하며 슬롯별 관측·오류·알림 의미는 유지합니다.
 
 2026-10-28 개정: source observation 수동 replay 파이프라인(요청 표 `source_observation_replay_requests`, `RequestReplay`, `ProcessNextReplay` loop, `YOUTUBE_PLANE_REPLAY_*`, replay audit retention, `source_observation_queue.replay_count`)을 migration 351에서 삭제했습니다. 운영 생산자(CLI·route)가 한 번도 생기지 않았기 때문입니다. 이 문서에서 replay 요청·재활성화·replay audit를 서술하는 §9.5·§12와 구현 순서(§18)·시험 표(§19)의 해당 항목은 초기 설계 기록이며 현행 계약이 아닙니다. replay epoch(`source_observation_replay_epoch`)는 claim 시점의 pre-epoch dead-letter 경계로 남습니다.
 

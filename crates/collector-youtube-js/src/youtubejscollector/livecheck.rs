@@ -73,10 +73,11 @@ const fn unknown(completeness: Completeness, known: bool) -> Quality {
 fn emit_or_unknown<T: Serialize>(
     input: &RunInput,
     kind: Kind,
-    checked: (&Quality, &T),
+    quality: &Quality,
+    payload: &T,
     failed: &T,
 ) -> Result<Envelope, CollectError> {
-    match emit(input, kind, checked.0, checked.1) {
+    match emit(input, kind, quality, payload) {
         Err(error) if error.class() == FailureClass::DataContract => {
             emit(input, kind, &unknown(Completeness::Unknown, false), failed)
         }
@@ -113,8 +114,7 @@ impl<C: ChannelLiveCheckClient> JobRunner for ChannelLiveCheckRunner<C> {
         };
         let known = payload.outcome != Some(ChannelLiveCheckOutcome::Unknown);
         let quality = unknown(Completeness::Complete, known);
-        let envelope =
-            emit_or_unknown(input, Kind::ChannelLiveCheck, (&quality, &payload), &failed)?;
+        let envelope = emit_or_unknown(input, Kind::ChannelLiveCheck, &quality, &payload, &failed)?;
         CollectResult::complete_from_envelopes(vec![envelope], started)
     }
 }
@@ -151,7 +151,7 @@ impl<C: VideoLiveCheckClient> JobRunner for VideoLiveCheckRunner<C> {
         };
         let known = payload.availability != Some(VideoAvailability::Unknown);
         let quality = unknown(Completeness::Partial, known);
-        let envelope = emit_or_unknown(input, Kind::VideoLiveCheck, (&quality, &payload), &failed)?;
+        let envelope = emit_or_unknown(input, Kind::VideoLiveCheck, &quality, &payload, &failed)?;
         CollectResult::complete_from_envelopes(vec![envelope], started)
     }
 }

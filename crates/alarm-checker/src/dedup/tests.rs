@@ -200,8 +200,8 @@ async fn schedule_transition_is_claimed_once() {
     let first = Dedup::clone(&dedup);
     let outstanding = [Outstanding::default(), Outstanding::default()];
     let (left, right) = tokio::join!(
-        first.claim_schedule_change(event, (later, &previous), &outstanding[0]),
-        dedup.claim_schedule_change(event, (later, &previous), &outstanding[1])
+        first.claim_schedule_change(event, later, &previous, &outstanding[0]),
+        dedup.claim_schedule_change(event, later, &previous, &outstanding[1])
     );
     let claimed: Vec<Vec<String>> = <[_; 2]>::from((left, right))
         .into_iter()
@@ -217,7 +217,7 @@ async fn schedule_transition_is_claimed_once() {
         ]]
     );
     let unchanged = dedup
-        .claim_schedule_change(event, (start(), &previous), &Outstanding::default())
+        .claim_schedule_change(event, start(), &previous, &Outstanding::default())
         .await
         .expect("unchanged");
     assert_eq!(unchanged, None);
@@ -227,11 +227,7 @@ async fn schedule_transition_is_claimed_once() {
 async fn schedule_transition_without_history_is_skipped() {
     let (_, dedup) = dedup();
     let outcome = dedup
-        .claim_schedule_change(
-            subject().event(ROOM),
-            (start(), ""),
-            &Outstanding::default(),
-        )
+        .claim_schedule_change(subject().event(ROOM), start(), "", &Outstanding::default())
         .await
         .expect("claim");
     assert_eq!(outcome, None);
@@ -264,7 +260,8 @@ async fn upcoming_markers_classify_rooms() {
     let markers = dedup
         .upcoming_markers(
             &rooms(&["recent", "stale", "corrupt", "broken", "absent"]),
-            (subject(), start()),
+            subject(),
+            start(),
             now(),
         )
         .await

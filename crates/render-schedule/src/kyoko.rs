@@ -243,8 +243,7 @@ struct Built {
     time_w: f64,
 }
 
-fn build(f: &Fonts<'_>, days: &[Day], g: Rect, mode: (f64, bool)) -> Attempt<Built> {
-    let (k, tight) = mode;
+fn build(f: &Fonts<'_>, days: &[Day], g: Rect, k: f64, tight: bool) -> Attempt<Built> {
     let (base_pw, time_w) = time_widths(f, days, k);
     let m = Measure {
         cell_w: g.w,
@@ -275,7 +274,7 @@ fn build(f: &Fonts<'_>, days: &[Day], g: Rect, mode: (f64, bool)) -> Attempt<Bui
 }
 
 fn cells(c: &mut Canvas<'_>, g: Rect, days: &[Day]) {
-    let (built, k) = fit_scale(|k, tight| build(c.f, days, g, (k, tight)));
+    let (built, k) = fit_scale(|k, tight| build(c.f, days, g, k, tight));
     let weight = |cell: &Cell| float(cell.slots.len().max(1));
     let wsum: f64 = built.cells.iter().map(weight).sum();
     let slack = (g.h - built.total).max(0.0);

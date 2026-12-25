@@ -60,7 +60,9 @@ pub fn unresolved(video_id: &str) -> VideoListItemV1 {
 
 pub fn list_envelope(
     proof: &LeaseProof,
-    (kind, channel, generation): (ObservationKind, &str, i64),
+    kind: ObservationKind,
+    channel: &str,
+    generation: i64,
     completeness: Completeness,
     payload: String,
 ) -> Envelope {
@@ -91,12 +93,14 @@ pub fn channel_videos(
         },
     })
     .expect("video list payload");
-    let identity = (
+    list_envelope(
+        proof,
         ObservationKind::VideoList,
         channel,
         VIDEO_LIST_PUBLICATION_CONTRACT_GENERATION,
-    );
-    list_envelope(proof, identity, completeness, payload)
+        completeness,
+        payload,
+    )
 }
 
 pub fn items(
@@ -120,7 +124,9 @@ pub fn shorts(proof: &LeaseProof, completeness: Completeness, ids: &[&str]) -> E
     let payload = shorts_payload(CHANNEL, completeness, ids);
     list_envelope(
         proof,
-        (ObservationKind::ShortsList, CHANNEL, 1),
+        ObservationKind::ShortsList,
+        CHANNEL,
+        1,
         completeness,
         payload,
     )
@@ -164,7 +170,7 @@ pub fn shorts_payload(channel: &str, completeness: Completeness, ids: &[&str]) -
     .expect("shorts payload")
 }
 
-pub async fn seed_watermark(fixture: &Fixture, (kind, watermark, last): (&str, &str, &str)) {
+pub async fn seed_watermark(fixture: &Fixture, kind: &str, watermark: &str, last: &str) {
     fixture
         .execute(
             "INSERT INTO youtube_content_watermarks (channel_id, watermark_type, initialized, last_content_id)
@@ -182,11 +188,11 @@ pub async fn seed_watermark(fixture: &Fixture, (kind, watermark, last): (&str, &
 }
 
 pub async fn seed_video_watermark(fixture: &Fixture) {
-    seed_watermark(fixture, ("video_list", "VIDEO", "old-video")).await;
+    seed_watermark(fixture, "video_list", "VIDEO", "old-video").await;
 }
 
 pub async fn seed_shorts_watermark(fixture: &Fixture) {
-    seed_watermark(fixture, ("shorts_list", "SHORT", "old-short")).await;
+    seed_watermark(fixture, "shorts_list", "SHORT", "old-short").await;
 }
 
 pub async fn seed_catalog_with_clock(
@@ -244,7 +250,7 @@ impl Content {
             },
         );
         let proof = fixture
-            .seed_lease((Provider::YouTubeJs, kind), CHANNEL, "youtubejs_content")
+            .seed_lease(Provider::YouTubeJs, kind, CHANNEL, "youtubejs_content")
             .await;
         Self {
             fixture,

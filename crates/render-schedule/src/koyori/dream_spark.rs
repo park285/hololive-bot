@@ -246,7 +246,8 @@ fn stage_portrait(c: &mut Canvas<'_>, v: &View<'_>) {
         c,
         v.photo,
         &inner,
-        (Rect::new(786.0, 72.0, 188.0, 192.0), hex(0x2A1D42)),
+        Rect::new(786.0, 72.0, 188.0, 192.0),
+        hex(0x2A1D42),
     );
     c.stroke(&inner, 1.3, rgba(0xFF5C8D, 0.60));
     necktie_charm(c, pose(788.0, 248.0, 0.92, deg(-12.0)), ROSE, IVORY);
@@ -287,31 +288,27 @@ fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
                 rgba(0xE6C474, 0.22),
             );
         }
-        day_row(c, (area.x, &pal), cell, (ctx, ry));
+        day_row(c, area.x, &pal, cell, ctx, ry);
         ry += cell.h;
     }
 }
 
 fn day_row(
     c: &mut Canvas<'_>,
-    band: (f64, &SlotPalette),
+    ax: f64,
+    pal: &SlotPalette,
     cell: &crate::smartrows::Cell,
-    at: (RowCtx, f64),
+    ctx: RowCtx,
+    ry: f64,
 ) {
-    let ((ax, pal), (ctx, ry)) = (band, at);
     let cy = ry + cell.h / 2.0;
     date_column(c, ax, &cell.d, (ry, cell.h, cy));
     if cell.d.slots.is_empty() {
         empty_dash(c, ctx.time_x, cy, rgba(0xE6C474, 0.30));
     } else if cell.d.off() {
-        off_row(c, &cell.d, (ctx, cy), pal.mark);
+        off_row(c, &cell.d, ctx, cy, pal.mark);
     } else {
-        draw_slot_list(
-            c,
-            cell,
-            ctx,
-            (pal, &ROW, ry + (cell.h - cell.content) / 2.0),
-        );
+        draw_slot_list(c, cell, ctx, pal, &ROW, ry + (cell.h - cell.content) / 2.0);
     }
 }
 
@@ -347,8 +344,7 @@ fn date_column(c: &mut Canvas<'_>, ax: f64, d: &Day, at: (f64, f64, f64)) {
     );
 }
 
-fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
-    let (ctx, cy) = at;
+fn off_row(c: &mut Canvas<'_>, d: &Day, ctx: RowCtx, cy: f64, mark: Rgba) {
     c.fill(&crescent(ctx.time_x + 12.0, cy, 10.5, deg(-22.0)), GOLD);
     let max_w = (ctx.right - ctx.time_x - 42.0).max(120.0);
     let off_inks = OffInks {
@@ -359,8 +355,11 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (RowCtx, f64), mark: Rgba) {
     draw_off_inline(
         c,
         &d.slots[0],
-        (pt(ctx.time_x + 34.0, cy), max_w),
-        (ROW.main.scaled(ctx.k), ROW.sub.scaled(ctx.k), off_inks),
+        pt(ctx.time_x + 34.0, cy),
+        max_w,
+        ROW.main.scaled(ctx.k),
+        ROW.sub.scaled(ctx.k),
+        off_inks,
     );
 }
 

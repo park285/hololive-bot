@@ -8,9 +8,9 @@ In iris-stack, load the stack rules once if missing: `../AGENTS.md` here or `../
 ## Verify
 
 - Select affected [packages](Cargo.toml) and their consumers, separated by spaces: `RUST_GATE_PACKAGES="hololive-api hololive-alarm-worker" bash scripts/ci/rust-gate.sh`. Selecting `hololive-api` alone does not test workers. Use `all` for every product. The gate starts [disposable PostgreSQL and Valkey](docs/current/runbooks/integration-tests.md) as needed.
-- For deployment and runtime scripts, run [script tests](scripts/ci/local-ci-packages.sh) separately, e.g. `bash scripts/ci/run-script-tests.sh --test collectorpause`. Omit the filter for all scripts. See [development helpers](README.md#개발-및-검증-development--test).
+- For deployment and runtime scripts, run [script tests](scripts/ci/local-ci-packages.sh) separately: `cargo test --locked -p hololive-scripttest --test collectorpause -- --test-threads=4`. Use `--tests` instead of `--test collectorpause` for all scripts. See [development helpers](README.md#개발-및-검증-development--test).
 - `./build-all.sh --build-only --no-bump` includes local CI. `FULL_PRE_PUSH=true` adds audits at push. Preserve `fast-gate` and [security scans](.github/workflows/security.yml).
-- [Clippy](scripts/ci/cargo-clippy-gate.py), tests and [product checks](docs/current/architecture/ci-gates.md) block success. Fix root causes or report the failing commands and unresolved findings. Keep exclusions limited to vendor and generated code; retain test and directory coverage.
+- [Clippy](scripts/ci/rust-gate.sh), tests and [product checks](docs/current/architecture/ci-gates.md) block success. Fix root causes or report the failing commands and unresolved findings. Keep exclusions limited to vendor and generated code; retain test and directory coverage.
 - Scope a bypass to a named false positive or approved emergency. Record the reason and linter, minimize the exception and cover it with a regression test.
 
 ## Code Review Rules

@@ -134,8 +134,10 @@ fn append_poster_collabs(
         if let Some(collab) = reverse_collab_from_row(
             ctx.target_channel,
             ctx.week,
-            (owner, ctx.roster),
-            (&slot.row, updated_at),
+            owner,
+            ctx.roster,
+            &slot.row,
+            updated_at,
         ) {
             found.push(collab);
         }
@@ -172,11 +174,11 @@ fn reverse_source_text(row: &Row, title_ko: &str) -> String {
 fn reverse_collab_from_row(
     target_channel: &str,
     week: Week,
-    people: (&hololive_store::member::Member, &Roster),
-    item: (&Row, OffsetDateTime),
+    owner: &hololive_store::member::Member,
+    roster: &Roster,
+    row: &Row,
+    updated_at: OffsetDateTime,
 ) -> Option<ReverseCollab> {
-    let (owner, roster) = people;
-    let (row, updated_at) = item;
     if row.status != RowStatus::Planned || row.start.is_empty() || !row.doubt_ko.is_empty() {
         return None;
     }

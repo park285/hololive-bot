@@ -52,12 +52,40 @@ impl AssembledPlanes {
                 return Err(abandon(Failure::wrap("build bot plane", error), None, infra).await);
             }
         };
-        let ctx = BuildCtx {
-            config,
-            env,
-            health,
+        let deps = admin_dependencies(&infra, health, &bot_plane);
+        let admin = match Box::pin(AdminPlane::build(&config.admin, env, deps)).await {
+            Ok(plane) => plane,
+            Err(error) => {
+                let error = Failure::wrap("build admin plane", error);
+                return Err(abandon(error, Some(bot_plane), infra).await);
+            }
         };
-        Box::pin(assemble_remaining(ctx, infra, bot_plane)).await
+        let wakeup = Arc::new(Signaler::new(
+            &infra.valkey,
+            hololive_valkey::YOUTUBE_DELIVERY,
+        ));
+        let youtube = match Box::pin(youtube_runtime::Runtime::build(
+            youtube_runtime::Parts {
+                pool: infra.youtube_pool.clone(),
+                postgres_user: config.bot.postgres.user.clone(),
+                health: Arc::clone(health),
+                wakeup: Some(Arc::clone(&wakeup)),
+            },
+            config.youtube.clone(),
+        ))
+        .await
+        {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                drop(admin);
+                let error = Failure::wrap("build youtube plane", error);
+                return Err(abandon(error, Some(bot_plane), infra).await);
+            }
+        };
+        Box::pin(finalize_planes(
+            config, infra, bot_plane, admin, youtube, wakeup,
+        ))
+        .await
     }
 
     pub fn start(self, reporter: &Reporter) -> RunningPlanes {
@@ -108,76 +136,19 @@ pub(super) fn admin_dependencies(
     }
 }
 
-#[derive(Clone, Copy)]
-struct BuildCtx<'a> {
-    config: &'a RuntimeConfig,
-    env: &'a Env,
-    health: &'a Arc<Health>,
-}
-
-async fn assemble_remaining(
-    ctx: BuildCtx<'_>,
-    infra: Infrastructure,
-    bot_plane: BotPlane,
-) -> Result<AssembledPlanes, Failure> {
-    let admin = match build_admin(ctx, &infra, &bot_plane).await {
-        Ok(plane) => plane,
-        Err(error) => {
-            let error = Failure::wrap("build admin plane", error);
-            return Err(abandon(error, Some(bot_plane), infra).await);
-        }
-    };
-    let wakeup = Arc::new(Signaler::new(
-        &infra.valkey,
-        hololive_valkey::YOUTUBE_DELIVERY,
-    ));
-    let youtube = match build_youtube(ctx.config, ctx.health, &infra, Arc::clone(&wakeup)).await {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            drop(admin);
-            return Err(abandon(error, Some(bot_plane), infra).await);
-        }
-    };
-    Box::pin(finalize_planes(BuiltPlanes {
-        config: ctx.config,
-        infra,
-        bot_plane,
-        admin,
-        youtube,
-        wakeup,
-    }))
-    .await
-}
-
-struct BuiltPlanes<'a> {
-    config: &'a RuntimeConfig,
+async fn finalize_planes(
+    config: &RuntimeConfig,
     infra: Infrastructure,
     bot_plane: BotPlane,
     admin: AdminPlane,
     youtube: youtube_runtime::Runtime,
     wakeup: Arc<Signaler>,
-}
-
-impl BuiltPlanes<'_> {
-    fn gatherers(&self) -> Vec<Gather> {
-        vec![
-            self.bot_plane.metrics_gatherer(),
-            self.admin.metrics_gatherer(),
-            youtube_gatherer(self.youtube.handle(), Arc::clone(&self.wakeup)),
-        ]
-    }
-}
-
-async fn finalize_planes(built: BuiltPlanes<'_>) -> Result<AssembledPlanes, Failure> {
-    let gatherers = built.gatherers();
-    let BuiltPlanes {
-        config,
-        infra,
-        bot_plane,
-        admin,
-        youtube,
-        ..
-    } = built;
+) -> Result<AssembledPlanes, Failure> {
+    let gatherers = vec![
+        bot_plane.metrics_gatherer(),
+        admin.metrics_gatherer(),
+        youtube_gatherer(youtube.handle(), wakeup),
+    ];
     let workers = match build_registry(
         &config.bot.api_worker_profile.loaded,
         bot_plane.worker_registrations(),
@@ -191,7 +162,11 @@ async fn finalize_planes(built: BuiltPlanes<'_>) -> Result<AssembledPlanes, Fail
         }
     };
     let metrics = build_metrics(&infra, gatherers, &workers.registry);
-    let admin = match admin.bind_http(admin_metrics(&metrics)) {
+    let admin_metrics = httpserver::Metrics {
+        exposition: Arc::clone(&metrics.exposition),
+        workers: None,
+    };
+    let admin = match admin.bind_http(admin_metrics) {
         Ok(runtime) => runtime,
         Err(error) => {
             drop(youtube);
@@ -233,34 +208,6 @@ async fn abandon(error: Failure, bot_plane: Option<BotPlane>, infra: Infrastruct
     Failure::new(lines.join("\n"))
 }
 
-async fn build_admin(
-    ctx: BuildCtx<'_>,
-    infra: &Infrastructure,
-    bot_plane: &BotPlane,
-) -> Result<AdminPlane, Failure> {
-    let deps = admin_dependencies(infra, ctx.health, bot_plane);
-    Box::pin(AdminPlane::build(&ctx.config.admin, ctx.env, deps)).await
-}
-
-async fn build_youtube(
-    config: &RuntimeConfig,
-    health: &Arc<Health>,
-    infra: &Infrastructure,
-    wakeup: Arc<Signaler>,
-) -> Result<youtube_runtime::Runtime, Failure> {
-    youtube_runtime::Runtime::build(
-        youtube_runtime::Parts {
-            pool: infra.youtube_pool.clone(),
-            postgres_user: config.bot.postgres.user.clone(),
-            health: Arc::clone(health),
-            wakeup: Some(wakeup),
-        },
-        config.youtube.clone(),
-    )
-    .await
-    .map_err(|error| Failure::wrap("build youtube plane", error))
-}
-
 fn build_metrics(
     infra: &Infrastructure,
     gatherers: Vec<Gather>,
@@ -276,13 +223,6 @@ fn build_metrics(
         extra: gatherers,
     }
     .metrics()
-}
-
-fn admin_metrics(process: &httpserver::Metrics) -> httpserver::Metrics {
-    httpserver::Metrics {
-        exposition: Arc::clone(&process.exposition),
-        workers: None,
-    }
 }
 
 fn youtube_gatherer(handle: youtube_runtime::Handle, wakeup: Arc<Signaler>) -> Gather {

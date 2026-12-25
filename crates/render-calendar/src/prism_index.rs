@@ -164,14 +164,20 @@ pub fn month_index(c: &mut Canvas<'_>, px: &Prism<'_, '_>, grid_bottom: f64) -> 
             );
             continue;
         }
-        entry_row(c, px, &shown[i], (ix, iy, &g));
+        entry_row(c, px, &shown[i], ix, iy, &g);
     }
     next
 }
 
-fn entry_row(c: &mut Canvas<'_>, px: &Prism<'_, '_>, e: &Celebrant<'_>, at: (f64, f64, &Grid)) {
+fn entry_row(
+    c: &mut Canvas<'_>,
+    px: &Prism<'_, '_>,
+    e: &Celebrant<'_>,
+    ix: f64,
+    iy: f64,
+    g: &Grid,
+) {
     let (spec, th) = (px.spec, px.th);
-    let (ix, iy, g) = at;
     c.fill(&circle(ix + 3.5, iy, 3.3), colors(th, e).bar);
     let (date, date_w) = if g.compact {
         (format!("{:02}일", e.day), 34.0)
@@ -218,7 +224,7 @@ pub fn multi_day_cards(c: &mut Canvas<'_>, px: &Prism<'_, '_>, start_top: f64) {
             continue;
         };
         let sb = Rect::new(GRID_PAD_X, sy, WIDTH - GRID_PAD_X * 2.0, lay.detail_card_h);
-        day_card(c, px, (sb, scale, *d), list);
+        day_card(c, px, sb, scale, *d, list);
         sy += lay.detail_card_h + lay.detail_gap;
     }
 }
@@ -243,9 +249,15 @@ fn card_titles(px: &Prism<'_, '_>, day: i32, list: &[&Celebrant<'_>]) -> (String
     (head, tag)
 }
 
-fn day_card(c: &mut Canvas<'_>, px: &Prism<'_, '_>, at: (Rect, f64, i32), list: &[&Celebrant<'_>]) {
+fn day_card(
+    c: &mut Canvas<'_>,
+    px: &Prism<'_, '_>,
+    sb: Rect,
+    s: f64,
+    day: i32,
+    list: &[&Celebrant<'_>],
+) {
     let th = px.th;
-    let (sb, s, day) = at;
     let sh = sb.rrect(16.0);
     c.shadow(&sh, (0.0, 5.0), th.card_shadow);
     c.fill_linear(
@@ -280,11 +292,10 @@ fn day_card(c: &mut Canvas<'_>, px: &Prism<'_, '_>, at: (Rect, f64, i32), list: 
         (sb.right() - 16.0, sb.y + 9.0 * s, 21.0 * s),
         &tag,
     );
-    card_members(c, th, (sb, s), list);
+    card_members(c, th, sb, s, list);
 }
 
-fn card_members(c: &mut Canvas<'_>, th: &Look, at: (Rect, f64), list: &[&Celebrant<'_>]) {
-    let (sb, s) = at;
+fn card_members(c: &mut Canvas<'_>, th: &Look, sb: Rect, s: f64, list: &[&Celebrant<'_>]) {
     let slot_w = (sb.w - 24.0) / float(list.len());
     let ix = sb.x + 12.0;
     let name_t = txt(14.8 * s, Face::XBold);

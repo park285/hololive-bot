@@ -75,9 +75,9 @@ fn active_cell(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, base: Rect, at: &Cell<'_,
     let cell = Cell { cb, ..*at };
     header(c, sh, &cell, head_h);
     let zone = Rect::new(cb.x, cb.y + head_h, cb.w, photo_h);
-    photo_zone(c, p, zone, (cell.list, spot));
+    photo_zone(c, p, zone, cell.list, spot);
     let cap = Rect::new(cb.x, cap_y, cb.w, cb.bottom() - cap_y);
-    nameplate(c, sh, &cell, (cap, spot));
+    nameplate(c, sh, &cell, cap, spot);
 }
 
 fn day_number(c: &mut Canvas<'_>, p: &Palette, cell: &Cell<'_, '_>, head_h: f64) {
@@ -127,8 +127,7 @@ fn header(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, cell: &Cell<'_, '_>, head_h: f
     );
 }
 
-fn photo_zone(c: &mut Canvas<'_>, p: &Palette, zone: Rect, at: (&[&Celebrant<'_>], Rgba)) {
-    let (list, spot) = at;
+fn photo_zone(c: &mut Canvas<'_>, p: &Palette, zone: Rect, list: &[&Celebrant<'_>], spot: Rgba) {
     let inner = match p.frame {
         PortraitFrame::FullBleed => {
             portrait_or_mosaic(c, zone, list, (p.board_paper, spot));
@@ -149,14 +148,13 @@ fn photo_zone(c: &mut Canvas<'_>, p: &Palette, zone: Rect, at: (&[&Celebrant<'_>
 fn portrait_or_mosaic(c: &mut Canvas<'_>, b: Rect, list: &[&Celebrant<'_>], cols: (Rgba, Rgba)) {
     match list {
         [] => {}
-        [one] => portrait(c, b, one, (cols.1, -0.07)),
+        [one] => portrait(c, b, one, cols.1, -0.07),
         _ => mosaic(c, b, list, cols),
     }
 }
 
-fn nameplate(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, cell: &Cell<'_, '_>, at: (Rect, Rgba)) {
+fn nameplate(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>, cell: &Cell<'_, '_>, cap: Rect, spot: Rgba) {
     let (p, list) = (sh.p, cell.list);
-    let (cap, spot) = at;
     c.fill(&cap.shape(), p.active_cap_bg);
     c.fill(&rect(cap.x, cap.y, cap.w, 1.0), p.photo_inner_line);
     let (spot_x, spot_h) = if p.active_frame.is_some() {
@@ -208,8 +206,7 @@ fn single_caption(c: &mut Canvas<'_>, p: &Palette, e: &Celebrant<'_>, at: (Rect,
     c.text_mid(left(ut, &unit, tx, cap.y + 32.5), p.active_cap_sub);
 }
 
-pub fn portrait(c: &mut Canvas<'_>, b: Rect, e: &Celebrant<'_>, style: (Rgba, f64)) {
-    let (fallback, bias_y) = style;
+pub fn portrait(c: &mut Canvas<'_>, b: Rect, e: &Celebrant<'_>, fallback: Rgba, bias_y: f64) {
     if let Some(src) = e.photo {
         photo_focus(c, src, b, bias_y);
         return;
@@ -227,7 +224,7 @@ fn tile_row(c: &mut Canvas<'_>, row: Rect, list: &[&Celebrant<'_>], fallback: Rg
     let w = (row.w - (n - 1.0) * GAP) / n;
     for (i, e) in list.iter().enumerate() {
         let mb = Rect::new(row.x + float(i) * (w + GAP), row.y, w, row.h);
-        portrait(c, mb, e, (fallback, -0.06));
+        portrait(c, mb, e, fallback, -0.06);
     }
 }
 
@@ -262,6 +259,6 @@ fn mosaic(c: &mut Canvas<'_>, b: Rect, list: &[&Celebrant<'_>], cols: (Rgba, Rgb
             c.text_mid(center(t, &more, mb.cx(), mb.cy()), WHITE);
             continue;
         }
-        portrait(c, mb, list[top_n + i], (fallback, -0.06));
+        portrait(c, mb, list[top_n + i], fallback, -0.06);
     }
 }

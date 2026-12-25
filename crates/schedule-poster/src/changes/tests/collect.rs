@@ -11,7 +11,7 @@ fn status(id: u64, posted: i64, text: &str) -> Value {
     json!({"id": id.to_string(), "text": text, "created_timestamp": posted, "author": {"id": SOPHIA_USER, "name": "Sophia"}})
 }
 
-fn quoted(mut host: Value, (author, name): (&str, &str), posted: i64, text: &str) -> Value {
+fn quoted(mut host: Value, author: &str, name: &str, posted: i64, text: &str) -> Value {
     host["quote"] = json!({"type": "status", "text": text, "created_timestamp": posted, "author": {"id": author, "name": name}});
     host
 }
@@ -64,13 +64,15 @@ async fn collection_appends_another_accounts_quoted_post_within_the_limit() {
     let fx = collected(vec![
         quoted(
             status(211, 1_794_281_400, "明日のコラボはこちら！"),
-            ("3003", " 霧島なぎ\n🌙 "),
+            "3003",
+            " 霧島なぎ\n🌙 ",
             noon,
             "📢明日20時から\t\n#クイズ王決定戦",
         ),
         quoted(
             status(212, 1_794_283_200, "配信開始！"),
-            (SOPHIA_USER, "本人"),
+            SOPHIA_USER,
+            "本人",
             1_794_268_800,
             "このあと13時から雑談",
         ),
@@ -81,13 +83,15 @@ async fn collection_appends_another_accounts_quoted_post_within_the_limit() {
         },
         quoted(
             status(214, 1_794_290_400, &"長".repeat(MAX_POST_CHARS - 10)),
-            ("3003", "霧島なぎ"),
+            "3003",
+            "霧島なぎ",
             noon,
             "入らない引用",
         ),
         quoted(
             status(215, 1_794_294_000, &"長".repeat(MAX_POST_CHARS - 50)),
-            ("3003", "N"),
+            "3003",
+            "N",
             noon,
             &"引".repeat(100),
         ),

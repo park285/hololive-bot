@@ -310,9 +310,10 @@ fn deadline_ttls_round_to_the_nearest_millisecond_with_a_floor_of_one() {
     ];
 
     for (ahead_micros, expected) in cases {
-        let until = ahead_micros.map_or(now - Duration::from_secs(1), |micros| {
-            now + Duration::from_micros(micros)
-        });
+        let until = ahead_micros.map_or_else(
+            || now - Duration::from_secs(1),
+            |micros| now + Duration::from_micros(micros),
+        );
         assert_eq!(remaining_millis(until, now), expected, "{ahead_micros:?}");
     }
 }

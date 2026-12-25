@@ -1,9 +1,14 @@
 use bytes::Bytes;
+use hololive_shared::sha256::sha256;
 
 pub(super) const SHARED_MAX_BYTES: usize = 8 << 20;
 const HASH_BYTES: usize = 32;
 const HEADER_BYTES: usize = HASH_BYTES + 3 * size_of::<u64>();
 const PNG_SIGNATURE: &[u8] = &[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+
+pub(super) fn content_hash(render_revision: u32, content: &str) -> [u8; HASH_BYTES] {
+    sha256(format!("{render_revision}:{content}").as_bytes())
+}
 
 pub(super) fn is_card_image(data: &[u8]) -> bool {
     data.starts_with(PNG_SIGNATURE)

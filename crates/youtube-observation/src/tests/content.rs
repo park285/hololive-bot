@@ -150,7 +150,8 @@ async fn new_video_queues_one_notification_and_signals_only_when_queued() {
     let consumer = fixture.consumer().with_wakeup(Arc::new(wakeup.signaler()));
     let proof = fixture
         .seed_lease(
-            (Provider::YouTubeJs, ObservationKind::VideoList),
+            Provider::YouTubeJs,
+            ObservationKind::VideoList,
             CHANNEL,
             "youtubejs_content",
         )
@@ -206,7 +207,8 @@ async fn premiere_classification_keeps_candidate_last_seen_without_notification(
     seed_watermark(&fixture).await;
     let proof = fixture
         .seed_lease(
-            (Provider::YouTubeJs, ObservationKind::VideoList),
+            Provider::YouTubeJs,
+            ObservationKind::VideoList,
             CHANNEL,
             "youtubejs_content",
         )
@@ -289,7 +291,8 @@ async fn legacy_zero_first_positive_clock_survives_content_rewrite() {
     let consumer = fixture.consumer();
     let proof = fixture
         .seed_lease(
-            (Provider::YouTubeJs, ObservationKind::VideoList),
+            Provider::YouTubeJs,
+            ObservationKind::VideoList,
             CHANNEL,
             "youtubejs_content",
         )

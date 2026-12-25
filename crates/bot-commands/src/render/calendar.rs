@@ -25,12 +25,12 @@ use super::variant::{IndexFn, VariantPicker, random_index};
 
 use flight::Flights;
 pub use key::CalendarMonth;
-#[cfg(test)]
-pub(super) use key::hash_entries;
 pub(super) use key::{CalendarKey, unique_photo_urls};
+#[cfg(test)]
+pub(super) use key::{RENDER_REVISION, hash_entries};
 
 pub const CACHE_LIMITS: (usize, usize) = (64, 96 << 20);
-pub const CACHE_TTL: Duration = Duration::from_hours(30 * 24);
+pub const CACHE_TTL: Duration = Duration::from_hours(3 * 24);
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum CalendarError {

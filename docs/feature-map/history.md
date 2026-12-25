@@ -8,9 +8,12 @@
 
 ## 사용자 경로
 
-- `!방송이력 미코 기간:7` (`방송기록`, `종료방송`, `이전방송`, `history`, `broadcast_history`); `전체` 및 `종류`, `토픽`, `기간`, `개수`, `멤버` 필터. 별칭은 `crates/bot-commands/src/messaging/broadcast.rs`의 `FILTERS`에 있다.
+- `!방송이력 미코 기간:7` (`방송기록`, `종료방송`, `이전방송`, `history`, `broadcast_history`); `전체` 및 `종류`, `토픽`, `기간`, `개수`, `멤버` 필터.
+  별칭은 `crates/bot-commands/src/messaging/broadcast.rs`의 `FILTERS`에 있다.
 - `!방송시간 미코 7일` 또는 `!broadcast_time 미코 7일`.
-- `!방송썸네일 abcdefghijk` 또는 `!방송이력 썸네일 abcdefghijk`. 독립 명령은 `썸네일`, `썸네일다운`, `썸네일다운로드`, `thumbnail`, `thumbnail_download`, `thumbnaildownload`, `broadcast_thumbnail`; 이력 하위 동사는 `썸네일`, `thumbnail`, `thumb`, `다운로드`, `download`. 영상 ID 또는 YouTube URL을 받는다.
+- `!방송썸네일 abcdefghijk` 또는 `!방송이력 썸네일 abcdefghijk`.
+  독립 명령은 `썸네일`, `썸네일다운`, `썸네일다운로드`, `thumbnail`, `thumbnail_download`, `thumbnaildownload`, `broadcast_thumbnail`; 이력 하위 동사는 `썸네일`, `thumbnail`, `thumb`, `다운로드`, `download`.
+  영상 ID 또는 YouTube URL을 받는다.
 
 ## Rust 핸들러 테스트로 구동
 

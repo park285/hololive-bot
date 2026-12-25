@@ -92,7 +92,8 @@ impl Live {
         let consumer = Consumer::new(fixture.repository(), graces);
         let proof = fixture
             .seed_lease(
-                (Provider::YouTubeJs, ObservationKind::LiveSnapshot),
+                Provider::YouTubeJs,
+                ObservationKind::LiveSnapshot,
                 CHANNEL,
                 "youtubejs_channel_live",
             )
@@ -225,11 +226,13 @@ pub fn video_check(proof: &LeaseProof, payload: &VideoLiveCheckV1) -> Envelope {
         continuity: Continuity::NotApplicable,
     };
     let payload = marshal_payload_v1(payload).expect("video live check payload");
-    let version = (
+    versioned_envelope(
+        &spec,
+        proof,
+        payload,
         VIDEO_LIFECYCLE_SCHEMA_VERSION,
         VIDEO_LIFECYCLE_CONTRACT_GENERATION,
-    );
-    versioned_envelope(&spec, proof, payload, version)
+    )
 }
 
 #[tokio::test]
@@ -241,7 +244,8 @@ async fn verified_video_end_uses_upstream_ended_at_and_records_availability() {
         .fixture
         .seed_additional_lease(
             &live.proof,
-            (ObservationKind::VideoLiveCheck, VIDEO),
+            ObservationKind::VideoLiveCheck,
+            VIDEO,
             "youtubejs_video_live",
         )
         .await;
@@ -291,7 +295,8 @@ async fn video_live_check_without_session_creates_nothing() {
         .fixture
         .seed_additional_lease(
             &live.proof,
-            (ObservationKind::VideoLiveCheck, VIDEO),
+            ObservationKind::VideoLiveCheck,
+            VIDEO,
             "youtubejs_video_live",
         )
         .await;

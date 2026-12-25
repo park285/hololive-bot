@@ -179,12 +179,7 @@ fn staged_dirs(remote: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn require_staged_copy(
-    r: &Output,
-    staged: &Path,
-    (tool, pair): (&Path, &Path),
-    payload: &[String],
-) {
+fn require_staged_copy(r: &Output, staged: &Path, tool: &Path, pair: &Path, payload: &[String]) {
     let mut want: Vec<String> = payload
         .iter()
         .cloned()
@@ -247,5 +242,5 @@ fn verified_pair_transfer_stages_exactly_the_payload_and_sealed_pair() {
         "verified pair transfer reaches the remote quiesce with the installed rsync",
         &r,
     );
-    require_staged_copy(&r, &staged[0], (&tool, &pair), &payload);
+    require_staged_copy(&r, &staged[0], &tool, &pair, &payload);
 }

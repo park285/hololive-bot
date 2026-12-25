@@ -72,7 +72,8 @@ pub async fn channel_lease(live: &Live) -> LeaseProof {
     live.fixture
         .seed_additional_lease(
             &live.proof,
-            (ObservationKind::ChannelLiveCheck, CHANNEL),
+            ObservationKind::ChannelLiveCheck,
+            CHANNEL,
             "youtubejs_channel_live_check",
         )
         .await
@@ -196,7 +197,8 @@ impl Finalization {
             .fixture
             .seed_additional_lease(
                 &live.proof,
-                (ObservationKind::VideoLiveCheck, VIDEO),
+                ObservationKind::VideoLiveCheck,
+                VIDEO,
                 "youtubejs_video_live",
             )
             .await;

@@ -127,12 +127,12 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             self.fallback(started).await;
             return;
         }
-        self.fail_started(started, cause, (mode, &failure)).await;
+        self.fail_started(started, cause, mode, &failure).await;
     }
 
     async fn per_room_failure(&mut self, started: &Started, failure: SendFailure) {
         if let Some(cause) = self.failure_cause(started, &failure, Mode::PerRoom) {
-            self.fail_started(started, cause, (Mode::PerRoom, &failure))
+            self.fail_started(started, cause, Mode::PerRoom, &failure)
                 .await;
         }
     }
@@ -141,9 +141,9 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         &mut self,
         started: &Started,
         cause: (Failure, &'static str),
-        sent: (Mode, &SendFailure),
+        mode: Mode,
+        failure: &SendFailure,
     ) {
-        let (mode, failure) = sent;
         self.log_send_failure(started, mode, failure);
         if self.started_failure(started, cause, failure.state()).await {
             self.record_send_failure(started, mode, failure);

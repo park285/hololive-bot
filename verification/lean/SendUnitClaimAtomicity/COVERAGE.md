@@ -19,13 +19,22 @@
 
 - SQL의 `FOR UPDATE OF u SKIP LOCKED` 단위 잠금과 `READ COMMITTED` 문장 실행이 한 단위 멤버들의 `eligible` 판정과 `UPDATE`를 원자적으로 커밋한다고 가정한다.
 - PostgreSQL 락 획득 순서, 시계 샘플링, 만료 회수 및 `sending` 정산 인터리빙은 TLA+(`verification/tla/AlarmDispatchClaim/`의 `AlarmDispatchClaimUnitAtomicity.cfg`)와 PostgreSQL 19 `proptest` 통합 시험이 검증한다.
-- 행 식별자와 `leased` 상태는 `ledger/claim.rs`의 `claimed`가 해석하는 결과에 대응한다. 재시도 시각은 `claim_due.sql`이 판정하고 반환하는 `next_attempt_at` 열에 대응하며 `claimed`는 이 열을 해석하지 않는다. 버전은 과거 행별 조건의 반례용 입력이며 PostgreSQL이 UPDATE 후 부여하는 실제 새 행 버전은 모델에 없다. 소유자·만료 시각은 TLA+가 다룬다. 목록 순서는 원자성 비교용이며 최종 SELECT의 정렬 순서가 아니다.
+- 행 식별자와 `leased` 상태는 `ledger/claim.rs`의 `claimed`가 해석하는 결과에 대응한다.
+  재시도 시각은 `claim_due.sql`이 판정하고 반환하는 `next_attempt_at` 열에 대응하며 `claimed`는 이 열을 해석하지 않는다.
+  버전은 과거 행별 조건의 반례용 입력이며 PostgreSQL이 UPDATE 후 부여하는 실제 새 행 버전은 모델에 없다.
+  소유자·만료 시각은 TLA+가 다룬다.
+  목록 순서는 원자성 비교용이며 최종 SELECT의 정렬 순서가 아니다.
 
 ## 반증 실험
 
-선점된 행끼리의 일치와 선점의 필요조건만으로는 선점이 한 건도 일어나지 않는 오류를 배제할 수 없었다. 적격 행도 원래 상태와 `claimed = false`로 남기는 변형은 기존 증명을 통과했고 새 `eligible_claim_all`에서 실패했다. 부적격 행을 모두 버리면 `ineligible_unchanged`, 기한 비교를 `<`로 바꾸면 `eligibility_exact`가 실패했다. 모두 별도 복사본에서 종료 1을 확인했다.
+선점된 행끼리의 일치와 선점의 필요조건만으로는 선점이 한 건도 일어나지 않는 오류를 배제할 수 없었다.
+적격 행도 원래 상태와 `claimed = false`로 남기는 변형은 기존 증명을 통과했고 새 `eligible_claim_all`에서 실패했다.
+부적격 행을 모두 버리면 `ineligible_unchanged`, 기한 비교를 `<`로 바꾸면 `eligibility_exact`가 실패했다.
+모두 별도 복사본에서 종료 1을 확인했다.
 
-저장소 밖 복사본(`/tmp`)에서 `applyUnitClaim` 본문을 행별 조건(`isReadyStatus m.status && (curVersion = snapVersion || isDue now m)`)으로 바꾼 뒤 `lake build --wfail`를 실행했다. `SendUnitClaimAtomicity.lean:69`의 `unit_claim_atomic`(`rfl` 전술)과 `unit_claim_only_eligible`·`unit_claim_requires_due`가 종료 코드 **1**로 실패했다. 원본은 종료 코드 **0**이다.
+저장소 밖 복사본(`/tmp`)에서 `applyUnitClaim` 본문을 행별 조건(`isReadyStatus m.status && (curVersion = snapVersion || isDue now m)`)으로 바꾼 뒤 `lake build --wfail`를 실행했다.
+`SendUnitClaimAtomicity.lean:69`의 `unit_claim_atomic`(`rfl` 전술)과 `unit_claim_only_eligible`·`unit_claim_requires_due`가 종료 코드 **1**로 실패했다.
+원본은 종료 코드 **0**이다.
 
 ## 실행
 

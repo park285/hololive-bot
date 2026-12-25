@@ -27,7 +27,7 @@ impl Sheet<'_, '_> {
         !self.spec.entries.is_empty()
     }
 
-    pub fn active_days(&self) -> usize {
+    pub const fn active_days(&self) -> usize {
         self.by_day.len()
     }
 

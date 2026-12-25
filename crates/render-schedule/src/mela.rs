@@ -577,7 +577,7 @@ fn capsule(c: &mut Canvas<'_>, b: Rect, dims: (f64, f64, f64), s: &Slot) {
     );
     let (label, kind) = time_label(s);
     if kind != TimeKind::None {
-        tag(c, b, (cap_h, base_tag_w), (&label, kind));
+        tag(c, b, cap_h, base_tag_w, &label, kind);
     }
     let tx = aligned_title_x(b, max_tag_w);
     let vpad = (b.h * 0.24).clamp(6.0, 16.0);
@@ -637,8 +637,7 @@ fn tag_body(c: &mut Canvas<'_>, tm: Affine, size: (f64, f64), fill: Rgba) {
     );
 }
 
-fn tag(c: &mut Canvas<'_>, b: Rect, dims: (f64, f64), what: (&str, TimeKind)) {
-    let ((cap_h, base_tag_w), (label, kind)) = (dims, what);
+fn tag(c: &mut Canvas<'_>, b: Rect, cap_h: f64, base_tag_w: f64, label: &str, kind: TimeKind) {
     let (tag_t, natural_w) = tag_size(c.f, cap_h, label);
     let tag_w = natural_w.max(base_tag_w);
     let th = tag_t.size * 1.56;

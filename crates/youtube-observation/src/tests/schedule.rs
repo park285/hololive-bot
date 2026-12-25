@@ -45,7 +45,8 @@ pub fn schedule(proof: &LeaseProof, item: ScheduleItemV1) -> Envelope {
 pub async fn lease(fixture: &Fixture) -> LeaseProof {
     fixture
         .seed_lease(
-            (Provider::HololiveOfficial, ObservationKind::Schedule),
+            Provider::HololiveOfficial,
+            ObservationKind::Schedule,
             GROUP,
             "official_schedule",
         )

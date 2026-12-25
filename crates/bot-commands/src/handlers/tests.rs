@@ -262,7 +262,8 @@ impl FakeReply {
     fn push_images(
         &self,
         room: &str,
-        (images, options): (&[Bytes], ImageOptions<'_>),
+        images: &[Bytes],
+        options: ImageOptions<'_>,
         reply_identity: Option<&str>,
     ) -> Result<(), SendError> {
         let mut guard = self.state.lock().expect("reply state");
@@ -315,7 +316,7 @@ impl FakeReply {
         };
         let attached = match reply.attachment {
             ReplyAttachment::Images(images, options) => {
-                self.push_images(room, (images, options), identity)
+                self.push_images(room, images, options, identity)
             }
             ReplyAttachment::File(file) => self.push_text_file(room, file, identity),
         };
@@ -346,7 +347,7 @@ impl ReplySink for FakeReply {
         images: &[Bytes],
         options: ImageOptions<'_>,
     ) -> impl Future<Output = Result<(), SendError>> + Send {
-        future::ready(self.push_images(room, (images, options), None))
+        future::ready(self.push_images(room, images, options, None))
     }
 
     fn send_text_file(

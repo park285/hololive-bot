@@ -54,6 +54,14 @@ pub fn multi_days<T>(by_day: &std::collections::BTreeMap<i32, Vec<T>>) -> Vec<i3
         .collect()
 }
 
+fn row_growth(slack: f64, rows: f64, height: f64, limit: f64) -> f64 {
+    if rows <= 0.0 || slack <= 0.0 {
+        return 0.0;
+    }
+    let room = rows * (limit - height).max(0.0);
+    (slack.min(room) / rows).floor()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Board {
     pub head_top: f64,
@@ -149,39 +157,32 @@ impl Board {
         self.total_h = self.total_h.min(MAX_H);
     }
 
-    fn grow_rows(&mut self) {
-        let slack = MAX_H - self.total_h;
-        if self.cal.weeks > 0 && slack > 0.0 {
-            let max_row = if self.cal.weeks <= 4 { 280.0 } else { 236.0 };
-            let room = self.cal.weeks_f() * (max_row - self.row_h).max(0.0);
-            let add = (slack.min(room) / self.cal.weeks_f()).floor();
-            if add > 0.0 {
-                self.row_h += add;
-                self.update();
-            }
-        }
-    }
-
-    fn grow_cards(&mut self) {
-        let slack = MAX_H - self.total_h;
-        if !self.multi_days.is_empty() && slack > 0.0 {
-            let n = float(self.multi_days.len());
-            let room = n * (184.0 - self.detail_card_h).max(0.0);
-            let add = (slack.min(room) / n).floor();
-            if add > 0.0 {
-                self.detail_card_h += add;
-                self.update();
-            }
-        }
-    }
-
     fn expand(&mut self) {
         if self.total_h >= MAX_H {
             self.total_h = MAX_H;
             return;
         }
-        self.grow_rows();
-        self.grow_cards();
+        let max_row = if self.cal.weeks <= 4 { 280.0 } else { 236.0 };
+        let rows = row_growth(
+            MAX_H - self.total_h,
+            self.cal.weeks_f(),
+            self.row_h,
+            max_row,
+        );
+        if rows > 0.0 {
+            self.row_h += rows;
+            self.update();
+        }
+        let cards = row_growth(
+            MAX_H - self.total_h,
+            float(self.multi_days.len()),
+            self.detail_card_h,
+            184.0,
+        );
+        if cards > 0.0 {
+            self.detail_card_h += cards;
+            self.update();
+        }
         let slack = MAX_H - self.total_h;
         if slack > 0.0 {
             let head_add = (slack * 0.28).min(18.0).floor();
@@ -298,39 +299,32 @@ impl Poster {
         self.total_h = self.total_h.min(MAX_H);
     }
 
-    fn grow_rows(&mut self) {
-        let slack = MAX_H - self.total_h;
-        if self.cal.weeks > 0 && slack > 0.0 {
-            let max_row = if self.cal.weeks <= 4 { 296.0 } else { 236.0 };
-            let room = self.cal.weeks_f() * (max_row - self.row_h).max(0.0);
-            let add = (slack.min(room) / self.cal.weeks_f()).floor();
-            if add > 0.0 {
-                self.row_h += add;
-                self.recompute();
-            }
-        }
-    }
-
-    fn grow_roster(&mut self) {
-        let slack = MAX_H - self.total_h;
-        if !self.multi_days.is_empty() && slack > 0.0 {
-            let n = float(self.multi_days.len());
-            let room = n * (176.0 - self.roster_row_h).max(0.0);
-            let add = (slack.min(room) / n).floor();
-            if add > 0.0 {
-                self.roster_row_h += add;
-                self.recompute();
-            }
-        }
-    }
-
     fn expand(&mut self) {
         if self.total_h >= MAX_H {
             self.total_h = MAX_H;
             return;
         }
-        self.grow_rows();
-        self.grow_roster();
+        let max_row = if self.cal.weeks <= 4 { 296.0 } else { 236.0 };
+        let rows = row_growth(
+            MAX_H - self.total_h,
+            self.cal.weeks_f(),
+            self.row_h,
+            max_row,
+        );
+        if rows > 0.0 {
+            self.row_h += rows;
+            self.recompute();
+        }
+        let roster = row_growth(
+            MAX_H - self.total_h,
+            float(self.multi_days.len()),
+            self.roster_row_h,
+            176.0,
+        );
+        if roster > 0.0 {
+            self.roster_row_h += roster;
+            self.recompute();
+        }
         let slack = MAX_H - self.total_h;
         if self.extra_idx_h > 0.0 && slack > 0.0 {
             let add = slack.min(44.0).floor();

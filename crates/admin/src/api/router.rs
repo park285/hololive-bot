@@ -346,10 +346,17 @@ pub(super) enum Resolution {
 }
 
 pub(super) fn resolve(method: &Method, raw_path: &str) -> Resolution {
-    let Some(path) = super::percent_decode(raw_path, b'+') else {
-        return Resolution::BadRequest;
+    let decoded;
+    let path = if raw_path.contains('%') {
+        let Some(bytes) = super::percent_decode(raw_path, b'+') else {
+            return Resolution::BadRequest;
+        };
+        decoded = bytes;
+        decoded.as_slice()
+    } else {
+        raw_path.as_bytes()
     };
-    if let Some(matched) = find(method, &path) {
+    if let Some(matched) = find(method, path) {
         return Resolution::Matched(matched);
     }
     match path.strip_suffix(b"/") {
@@ -386,24 +393,27 @@ fn staticness(pattern: &str) -> impl Iterator<Item = bool> + '_ {
     pattern.split('/').map(|segment| !segment.starts_with(':'))
 }
 
-fn capture<'a>(pattern: &str, path: &'a [u8], empty_tail: bool) -> Option<&'a [u8]> {
-    let wanted: Vec<&str> = pattern.split('/').collect();
-    let given: Vec<&[u8]> = path.split(|byte| *byte == b'/').collect();
-    if wanted.len() != given.len() {
-        return None;
-    }
+fn capture<'a>(pattern: &str, path: &'a [u8], redirect: bool) -> Option<&'a [u8]> {
+    let mut wanted = pattern.split('/');
+    let mut given = path.split(|&byte| byte == b'/').peekable();
     let mut param: &[u8] = &[];
-    for (index, (expected, actual)) in wanted.iter().zip(&given).enumerate() {
+    while let Some(actual) = given.next() {
+        let expected = wanted.next()?;
         if expected.starts_with(':') {
-            if actual.is_empty() && index + 1 == wanted.len() && !empty_tail {
-                return None;
+            if given.peek().is_none() {
+                if redirect {
+                    return Some(actual);
+                }
+                if actual.is_empty() {
+                    return None;
+                }
             }
             param = actual;
-        } else if expected.as_bytes() != *actual {
+        } else if expected.as_bytes() != actual {
             return None;
         }
     }
-    Some(param)
+    wanted.next().is_none().then_some(param)
 }
 
 fn redirects(method: &Method, trimmed: &[u8]) -> bool {
@@ -416,24 +426,5 @@ fn redirects(method: &Method, trimmed: &[u8]) -> bool {
         || ROUTES
             .iter()
             .filter(|(route_method, _, _)| route_method == method)
-            .any(|(_, pattern, _)| {
-                capture(pattern, trimmed, true).is_some() || continues_after_param(pattern, trimmed)
-            })
-}
-
-fn continues_after_param(pattern: &str, path: &[u8]) -> bool {
-    let wanted: Vec<&str> = pattern.split('/').collect();
-    let given: Vec<&[u8]> = path.split(|byte| *byte == b'/').collect();
-    if given.len() >= wanted.len()
-        || !given
-            .len()
-            .checked_sub(1)
-            .is_some_and(|last| wanted[last].starts_with(':'))
-    {
-        return false;
-    }
-    wanted
-        .iter()
-        .zip(&given)
-        .all(|(expected, actual)| expected.starts_with(':') || expected.as_bytes() == *actual)
+            .any(|(_, pattern, _)| capture(pattern, trimmed, true).is_some())
 }

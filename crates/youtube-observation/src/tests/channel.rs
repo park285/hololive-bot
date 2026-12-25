@@ -88,7 +88,8 @@ impl Channel {
         let consumer = fixture.consumer().with_channel_policy(policy);
         let proof = fixture
             .seed_lease(
-                (Provider::YouTubeJs, kind),
+                Provider::YouTubeJs,
+                kind,
                 CHANNEL,
                 "youtubejs_channel_metadata",
             )

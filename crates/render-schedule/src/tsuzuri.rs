@@ -418,7 +418,7 @@ fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
             i,
             time_x,
         };
-        row(c, p, (&tr, d), (y, rh, t.right()));
+        row(c, p, &tr, d, y, rh, t.right());
         y += rh;
     }
     c.text_mid(
@@ -432,8 +432,7 @@ fn table(c: &mut Canvas<'_>, p: &Pal, t: Rect, v: &View<'_>) {
     );
 }
 
-fn row(c: &mut Canvas<'_>, p: &Pal, at: (&TableRow<'_>, &Day), span: (f64, f64, f64)) {
-    let ((tr, d), (y, rh, right_x)) = (at, span);
+fn row(c: &mut Canvas<'_>, p: &Pal, tr: &TableRow<'_>, d: &Day, y: f64, rh: f64, right_x: f64) {
     let (time_x, fit, st) = (tr.time_x, tr.fit, tr.st);
     if d.slots.is_empty() {
         c.fill(
