@@ -24,7 +24,7 @@ ReadOnlyTmpfs=false
 NoNewPrivileges=true
 DropCapability=all
 Sysctl=net.core.somaxconn=1024
-Memory=1g
+Memory=1536m
 PidsLimit=256
 PodmanArgs=--oom-score-adj=-300
 LogDriver=journald
