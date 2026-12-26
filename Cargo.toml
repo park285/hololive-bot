@@ -43,7 +43,7 @@ cache = { package = "iris-shared-cache", version = "0.1.3" }
 envutil = { package = "iris-shared-envutil", version = "0.2.2" }
 workercontract = { package = "iris-shared-workercontract", version = "0.2.3" }
 iris-h3 = { package = "iris-shared-h3", version = "0.3.5" }
-iris-client = { package = "iris-client-rs", git = "https://github.com/park285/iris-client-rs.git", rev = "5b535b698ab8d51add8a9506f5365919a59766ef" }
+iris-client = { package = "iris-client-rs", git = "https://github.com/park285/iris-client-rs.git", rev = "c2edc833baba87dc41b702885a9bac5879980946" }
 healthprobe = { package = "iris-shared-healthprobe", version = "0.3.6" }
 httputil = { package = "iris-shared-httputil", version = "0.2.3" }
 jsonv = { package = "iris-shared-jsonv", version = "0.2.2" }
