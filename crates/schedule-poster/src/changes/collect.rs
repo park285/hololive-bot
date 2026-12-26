@@ -214,7 +214,7 @@ impl Shared {
             .collect_pages(target, MAX_TIMELINE_PAGES, |page| {
                 collected
                     .take(page, target, schedule)
-                    .is_some_and(|last| last <= floor)
+                    .is_some_and(|last| last < floor || last <= schedule.posted_at)
             })
             .await;
         if let PageEnd::SourceError(error) = &end {

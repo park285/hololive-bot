@@ -224,6 +224,39 @@ async fn a_terminal_twentieth_page_advances_the_collection_mark() {
 }
 
 #[tokio::test]
+async fn recovery_reads_past_a_page_ending_at_the_last_completed_second() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let calls = AtomicUsize::new(0);
+    let fx = Pipeline::new(false, move |seen| {
+        if !seen.path().starts_with("/api.fxtwitter.com/") {
+            return Reply::json(503, "");
+        }
+        let at = 1_794_366_000;
+        let page = match calls.fetch_add(1, Ordering::SeqCst) {
+            0 => json!({"results": [status(601, at, "first")]}),
+            1 => json!({
+                "results": [status(603, at + 1, "newer"), status(601, at, "first")],
+                "cursor": {"bottom": "same-second"}
+            }),
+            _ if seen.uri.ends_with("&cursor=same-second") => {
+                json!({"results": [status(602, at, "late")]})
+            }
+            _ => return Reply::json(404, ""),
+        };
+        Reply::json(200, page.to_string())
+    })
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("initial");
+    assert_eq!(fx.texts(BODIES).await, ["first"]);
+    fx.shared.detect_changes(&mut state).await.expect("next");
+    assert_eq!(fx.texts(BODIES).await, ["first", "late", "newer"]);
+    assert!(!state.incomplete);
+}
+
+#[tokio::test]
 async fn next_poll_recovers_older_changes_after_a_second_page_500() {
     use std::sync::atomic::Ordering;
     let (fx, recovered) = interrupted_timeline(
