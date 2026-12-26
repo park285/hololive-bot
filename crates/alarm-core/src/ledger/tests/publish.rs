@@ -84,6 +84,46 @@ async fn a_changed_payload_for_an_existing_event_key_is_rejected_and_recorded() 
     assert_eq!(rooms, ["room-a"]);
 }
 
+#[tokio::test]
+async fn a_collision_cannot_consume_the_first_matching_delivery_receipt() {
+    let fixture = Fixture::new().await;
+    fixture.publish(&[simple("room-a", "v1")]).await;
+    let published = fixture
+        .store
+        .publish(&[
+            delivery("room-b", broadcast("v1", 5, "conflict"), &["wrong"]),
+            delivery("room-b", broadcast("v1", 5, "title"), &["first"]),
+            delivery("room-b", broadcast("v1", 5, "title"), &["later"]),
+        ])
+        .await
+        .expect("publish mixed batch");
+    let receipts: Vec<_> = published
+        .receipts
+        .iter()
+        .map(|receipt| (receipt.ordinal, receipt.outcome))
+        .collect();
+    assert_eq!(
+        receipts,
+        [
+            (0, PublishOutcome::RejectedCollision),
+            (1, PublishOutcome::Inserted),
+            (2, PublishOutcome::DuplicateActive),
+        ]
+    );
+    assert_eq!(published.counts.inserted_deliveries, 1);
+    assert_eq!(published.counts.duplicate_deliveries, 1);
+    assert_eq!(published.counts.hash_conflict_events, 1);
+    let rows = fixture
+        .rows(
+            "SELECT claim_keys, delivery_context->'users'->>0 FROM alarm_dispatch_deliveries WHERE room_id = 'room-b'",
+            &[],
+        )
+        .await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get::<_, Vec<String>>(0), ["first"]);
+    assert_eq!(rows[0].get::<_, &str>(1), "user-1");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn deliveries_for_a_paused_room_are_inserted_cancelled() {
     let fixture = Fixture::new().await;

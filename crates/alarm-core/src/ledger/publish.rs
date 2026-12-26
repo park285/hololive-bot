@@ -179,14 +179,12 @@ struct CollisionRow<'a> {
     payload: &'a Value,
 }
 
-#[derive(Clone, Debug)]
-struct DeliveryRow {
+#[derive(Debug)]
+struct DeliveryRow<'a> {
+    source: &'a Delivery,
     event_key: String,
     payload_hash: String,
-    room_id: String,
     dedupe_key: String,
-    claim_keys: Vec<String>,
-    context: Value,
     group_key: String,
 }
 
@@ -196,7 +194,7 @@ struct DeliveryBatchRow<'a> {
     room_id: &'a str,
     dedupe_key: &'a str,
     claim_keys: &'a [String],
-    delivery_context: &'a Value,
+    delivery_context: &'a DeliveryContext,
     dispatch_group_key: &'a str,
     send_unit_key: &'a str,
     client_request_id: &'a str,
@@ -210,20 +208,16 @@ struct ReceiptInput<'a> {
     dedupe_key: &'a str,
 }
 
-#[derive(Clone, Debug)]
-struct Batch {
+#[derive(Debug)]
+struct Batch<'a> {
     events: Vec<EventRow>,
-    deliveries: Vec<DeliveryRow>,
+    deliveries: Vec<DeliveryRow<'a>>,
+    first_occurrences: Vec<usize>,
     collisions: Vec<Collision>,
-    identities: Vec<DeliveryRow>,
     counts: PublishCounts,
 }
 
-fn encode(value: &impl Serialize) -> Result<Value, Error> {
-    serde_json::to_value(value).map_err(|error| Error::Inconsistent(format!("encode: {error}")))
-}
-
-fn ledger_rows(ordinal: usize, delivery: &Delivery) -> Result<(EventRow, DeliveryRow), Error> {
+fn ledger_rows(ordinal: usize, delivery: &Delivery) -> Result<(EventRow, DeliveryRow<'_>), Error> {
     let payload = delivery.event.payload();
     let canonical = match &delivery.event {
         Event::Broadcast(broadcast) => broadcast
@@ -252,26 +246,23 @@ fn ledger_rows(ordinal: usize, delivery: &Delivery) -> Result<(EventRow, Deliver
         group_key: delivery.event.group_key(room),
         event_key: key,
         payload_hash: payload.hash,
-        room_id: room.clone(),
-        claim_keys: delivery.claim_keys.clone(),
-        context: encode(&delivery.context)?,
+        source: delivery,
     };
     Ok((event, row))
 }
 
-fn prepare(deliveries: &[Delivery]) -> Result<Batch, Error> {
+fn prepare(deliveries: &[Delivery]) -> Result<Batch<'_>, Error> {
     let mut batch = Batch {
         events: Vec::new(),
-        deliveries: Vec::new(),
+        deliveries: Vec::with_capacity(deliveries.len()),
+        first_occurrences: Vec::with_capacity(deliveries.len()),
         collisions: Vec::new(),
-        identities: Vec::with_capacity(deliveries.len()),
         counts: PublishCounts {
             requested_deliveries: deliveries.len(),
             ..PublishCounts::default()
         },
     };
     let mut events: HashMap<String, usize> = HashMap::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
     for (ordinal, delivery) in deliveries.iter().enumerate() {
         let (event, row) = ledger_rows(ordinal, delivery)?;
         match events.get(&event.event_key) {
@@ -289,10 +280,13 @@ fn prepare(deliveries: &[Delivery]) -> Result<Batch, Error> {
                 batch.events.push(event);
             }
         }
-        if seen.insert((row.dedupe_key.clone(), row.payload_hash.clone())) {
-            batch.deliveries.push(row.clone());
+        batch.deliveries.push(row);
+    }
+    let mut seen = HashSet::with_capacity(deliveries.len());
+    for (ordinal, row) in batch.deliveries.iter().enumerate() {
+        if seen.insert((&row.dedupe_key, &row.payload_hash)) {
+            batch.first_occurrences.push(ordinal);
         }
-        batch.identities.push(row);
     }
     Ok(batch)
 }
@@ -429,15 +423,14 @@ fn settle_collisions(
         .collect()
 }
 
-type Accepted = Vec<(i64, DeliveryRow)>;
-
-fn accepted_deliveries(
-    deliveries: &[DeliveryRow],
+fn accepted_deliveries<'a>(
+    batch: &'a Batch<'a>,
     ids: &HashMap<String, i64>,
     winners: &HashMap<String, String>,
-) -> Result<Accepted, Error> {
-    let mut accepted = Vec::with_capacity(deliveries.len());
-    for delivery in deliveries {
+) -> Result<Vec<(i64, &'a DeliveryRow<'a>)>, Error> {
+    let mut accepted = Vec::with_capacity(batch.first_occurrences.len());
+    for &ordinal in &batch.first_occurrences {
+        let delivery = &batch.deliveries[ordinal];
         let id = ids.get(&delivery.event_key).copied().unwrap_or(0);
         let winner = winners.get(&delivery.event_key);
         let Some(winner) = winner.filter(|winner| id > 0 && !winner.is_empty()) else {
@@ -446,7 +439,7 @@ fn accepted_deliveries(
             ));
         };
         if *winner == delivery.payload_hash {
-            accepted.push((id, delivery.clone()));
+            accepted.push((id, delivery));
         }
     }
     Ok(accepted)
@@ -454,7 +447,7 @@ fn accepted_deliveries(
 
 async fn insert_deliveries(
     querier: &impl Querier,
-    accepted: &[(i64, DeliveryRow)],
+    accepted: &[(i64, &DeliveryRow<'_>)],
     counts: &mut PublishCounts,
 ) -> Result<HashSet<String>, Error> {
     if accepted.is_empty() {
@@ -464,11 +457,11 @@ async fn insert_deliveries(
         .iter()
         .map(|(_, row)| (row.group_key.as_str(), row.dedupe_key.as_str()))
         .collect();
-    let mut units = vec![("", String::new()); accepted.len()];
+    let mut units = vec![("", ""); accepted.len()];
     let assigned = send_units(&pairs);
     for unit in &assigned {
         for &member in &unit.members {
-            units[member] = (unit.key.as_str(), unit.client_request_id.clone());
+            units[member] = (unit.key.as_str(), unit.client_request_id.as_str());
         }
     }
     let rows: Vec<DeliveryBatchRow<'_>> = accepted
@@ -477,10 +470,10 @@ async fn insert_deliveries(
         .map(
             |((event_id, row), (unit_key, request_id))| DeliveryBatchRow {
                 event_id: *event_id,
-                room_id: &row.room_id,
+                room_id: &row.source.room_id,
                 dedupe_key: &row.dedupe_key,
-                claim_keys: &row.claim_keys,
-                delivery_context: &row.context,
+                claim_keys: &row.source.claim_keys,
+                delivery_context: &row.source.context,
                 dispatch_group_key: &row.group_key,
                 send_unit_key: unit_key,
                 client_request_id: request_id,
@@ -507,7 +500,7 @@ async fn insert_deliveries(
 
 async fn load_receipts(
     querier: &impl Querier,
-    identities: &[DeliveryRow],
+    identities: &[DeliveryRow<'_>],
     mut inserted: HashSet<String>,
 ) -> Result<Vec<Receipt>, Error> {
     let inputs: Vec<ReceiptInput<'_>> = identities
@@ -533,7 +526,8 @@ async fn load_receipts(
                     Error::Inconsistent(format!("unknown delivery status {known:?}"))
                 })?),
             };
-            let outcome = PublishOutcome::classify(collision, inserted.remove(&dedupe_key), status);
+            let newly_inserted = !collision && inserted.remove(&dedupe_key);
+            let outcome = PublishOutcome::classify(collision, newly_inserted, status);
             Ok(Receipt {
                 ordinal: usize::try_from(ordinal).map_err(|_| {
                     Error::Inconsistent(format!("negative receipt ordinal {ordinal}"))
@@ -573,21 +567,21 @@ async fn record_collisions(querier: &impl Querier, collisions: &[Collision]) -> 
 
 async fn write(
     querier: &impl Querier,
-    batch: &Batch,
+    batch: &Batch<'_>,
     counts: &mut PublishCounts,
 ) -> Result<Vec<Receipt>, Error> {
     let (ids, collisions) = resolve_events(querier, &batch.events, counts).await?;
     let winners = winners(&batch.events, &collisions);
     let collisions = batch.collisions.iter().cloned().chain(collisions).collect();
     let collisions = settle_collisions(collisions, &ids, &winners, counts);
-    let accepted = accepted_deliveries(&batch.deliveries, &ids, &winners)?;
+    let accepted = accepted_deliveries(batch, &ids, &winners)?;
     let inserted = insert_deliveries(querier, &accepted, counts).await?;
-    let receipts = load_receipts(querier, &batch.identities, inserted).await?;
-    if receipts.len() != batch.identities.len() {
+    let receipts = load_receipts(querier, &batch.deliveries, inserted).await?;
+    if receipts.len() != batch.deliveries.len() {
         return Err(Error::Inconsistent(format!(
             "load publish receipts: resolved {} of {} inputs",
             receipts.len(),
-            batch.identities.len()
+            batch.deliveries.len()
         )));
     }
     record_collisions(querier, &collisions).await?;
@@ -615,10 +609,10 @@ impl Store {
         }
     }
 
-    async fn attempt(&self, batch: &Batch) -> Result<Publication, Box<PublishError>> {
+    async fn attempt(&self, batch: &Batch<'_>) -> Result<Publication, Box<PublishError>> {
         let failed = |cause| {
             Box::new(PublishError {
-                published: Publication::requested(batch.identities.len()),
+                published: Publication::requested(batch.deliveries.len()),
                 cause,
             })
         };
@@ -636,10 +630,10 @@ impl Store {
         Ok(Publication { receipts, counts })
     }
 
-    async fn reconcile(&self, batch: &Batch, cause: Error) -> Box<PublishError> {
-        let mut published = Publication::requested(batch.identities.len());
+    async fn reconcile(&self, batch: &Batch<'_>, cause: Error) -> Box<PublishError> {
+        let mut published = Publication::requested(batch.deliveries.len());
         let receipts = match self.lease().await {
-            Ok(lease) => load_receipts(&lease, &batch.identities, HashSet::new()).await,
+            Ok(lease) => load_receipts(&lease, &batch.deliveries, HashSet::new()).await,
             Err(error) => Err(error),
         };
         let cause = match receipts {

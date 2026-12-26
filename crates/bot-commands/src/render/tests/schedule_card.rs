@@ -6,7 +6,7 @@ use time::macros::datetime;
 use super::support::{
     LATE23, LATE25, RowSpec, card_schedule, november, published, recorded, row, schedule_member,
 };
-use crate::render::schedule::{CardInput, card};
+use crate::render::schedule::card;
 
 pub(super) fn item(day: u8, start: &str, status: Status, title: &str) -> Item {
     let mut item = Item::new(november(day), status);
@@ -31,12 +31,7 @@ fn posted(mut item: Item) -> Item {
 }
 
 pub(super) fn plain(schedule: &PublishedSchedule) -> hololive_render_schedule::Card {
-    card(&CardInput {
-        member: &schedule_member(),
-        schedule,
-        photo: None,
-        highlight: &[],
-    })
+    card(&schedule_member(), schedule, None, &[])
 }
 
 pub(super) fn at(day: u8, hour: u8) -> OffsetDateTime {

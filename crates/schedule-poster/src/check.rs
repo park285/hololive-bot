@@ -220,34 +220,28 @@ pub fn extract_warnings(row: &ExtractedRow, week_start: &str, week_end: &str) ->
 
 pub struct RowChecker<'a> {
     owner: &'a Member,
-    members: Vec<&'a Member>,
-    full_to_short: Vec<(String, String)>,
+    members: &'a [&'a Member],
+    full_names: Vec<&'a str>,
 }
 
 impl<'a> RowChecker<'a> {
-    pub(super) fn new(owner: &'a Member, named: &[&'a Member]) -> Self {
-        let mut full_to_short: Vec<(String, String)> = Vec::new();
-        for member in named {
-            let (full, short) = (member.name_ko.clone(), short_ko(member).to_owned());
-            if full == short
-                || full == owner.name_ko
-                || full_to_short.iter().any(|(f, _)| *f == full)
-            {
-                continue;
+    pub(super) fn new(owner: &'a Member, members: &'a [&'a Member]) -> Self {
+        let mut full_names = Vec::new();
+        for member in members {
+            let full = member.name_ko.as_str();
+            if full != short_ko(member) && full != owner.name_ko && !full_names.contains(&full) {
+                full_names.push(full);
             }
-            full_to_short.push((full, short));
         }
         Self {
             owner,
-            members: named.to_vec(),
-            full_to_short,
+            members,
+            full_names,
         }
     }
 
     pub(super) fn warnings(&self, src: &ExtractedRow, out: &TranslatedRow) -> Vec<String> {
         let (source, korean) = row_texts(src, out);
-        let mut people = out.with_ko.clone();
-        people.push(out.place_ko.clone());
         let mut warnings = Vec::new();
         if JAPANESE.is_match(&korean) || out.terms.iter().any(|term| JAPANESE.is_match(&term.ko)) {
             let name = if out.doubt_ko.is_empty() {
@@ -264,8 +258,7 @@ impl<'a> RowChecker<'a> {
         if title_has_marker(&out.title_ko) {
             warnings.push(warning("T4 제목에 표지", &out.title_ko));
         }
-        warnings.extend(self.unlisted_people(&people, &source));
-        self.owner_and_names(out, &people, &mut warnings);
+        self.name_warnings(out, &source, &mut warnings);
         term_warnings(out, &source, &korean, &mut warnings);
         let off = src.row_status() == Some(RowStatus::Off);
         if off != (out.title_ko == OFF_TITLE) {
@@ -275,7 +268,22 @@ impl<'a> RowChecker<'a> {
         warnings
     }
 
-    fn owner_and_names(&self, out: &TranslatedRow, people: &[String], warnings: &mut Vec<String>) {
+    fn name_warnings(&self, out: &TranslatedRow, source: &str, warnings: &mut Vec<String>) {
+        let people = out.with_ko.iter().chain([&out.place_ko]);
+        let low = std::cell::LazyCell::new(|| loose(source));
+        for person in people.clone() {
+            for &member in self.members {
+                if !std::ptr::eq(member, self.owner)
+                    && starts_with_name(person, short_ko(member))
+                    && !listed(member, &low)
+                {
+                    warnings.push(warning(
+                        "T12 이름표에 없는 표기로 정한 사람",
+                        &format!("{person} ← {source}"),
+                    ));
+                }
+            }
+        }
         let owner_short = short_ko(self.owner);
         if out
             .with_ko
@@ -284,42 +292,41 @@ impl<'a> RowChecker<'a> {
         {
             warnings.push(warning("T5 주인이 with에", &out.with_ko.join(",")));
         }
-        let full_names = people
-            .iter()
-            .filter(|person| !person.ends_with("공식 채널"))
-            .flat_map(|person| {
-                self.full_to_short
-                    .iter()
-                    .filter(move |(full, _)| person.contains(full.as_str()))
-                    .map(move |_| warning("T6 전체 이름", person))
-            });
-        warnings.extend(full_names);
-    }
-
-    fn unlisted_people(&self, people: &[String], source: &str) -> Vec<String> {
-        let low = loose(source);
-        people
-            .iter()
-            .flat_map(|person| self.members.iter().map(move |member| (person, *member)))
-            .filter(|(person, member)| {
-                !std::ptr::eq(*member, self.owner) && starts_with_name(person, short_ko(member))
-            })
-            .filter(|(_, member)| !listed(member, &low))
-            .map(|(person, _)| {
-                warning(
-                    "T12 이름표에 없는 표기로 정한 사람",
-                    &format!("{person} ← {source}"),
-                )
-            })
-            .collect()
+        for person in people.filter(|person| !person.ends_with("공식 채널")) {
+            for &full in &self.full_names {
+                if person.contains(full) {
+                    warnings.push(warning("T6 전체 이름", person));
+                }
+            }
+        }
     }
 }
 
 fn listed(member: &Member, low: &str) -> bool {
-    member_forms(member).iter().any(|form| {
+    let mut forms = [member.name_ja.as_str(), &member.name_ko, short_ko(member)]
+        .into_iter()
+        .chain(member.aliases.iter())
+        .chain(
+            NAME_SPLITTER
+                .split(&member.name)
+                .filter(|token| rune_count(token) >= 3),
+        );
+    if forms.any(|form| {
         let form = loose(form);
         !form.is_empty() && low.contains(&form)
-    })
+    }) {
+        return true;
+    }
+    let ja = loose(&member.name_ja);
+    ja.char_indices()
+        .skip(2)
+        .any(|(end, _)| low.contains(&loose(&ja[..end])))
+        || ja
+            .char_indices()
+            .rev()
+            .skip(1)
+            .take_while(|&(start, _)| start > 0)
+            .any(|(start, _)| low.contains(&loose(&ja[start..])))
 }
 
 fn term_warnings(out: &TranslatedRow, source: &str, korean: &str, warnings: &mut Vec<String>) {
@@ -351,32 +358,15 @@ pub fn row_texts(src: &ExtractedRow, out: &TranslatedRow) -> (String, String) {
 }
 
 pub fn verified_terms(src: &ExtractedRow, out: &TranslatedRow) -> Vec<Term> {
+    if out.terms.is_empty() {
+        return Vec::new();
+    }
     let (source, korean) = row_texts(src, out);
     out.terms
         .iter()
         .filter(|term| source.contains(&term.source) && korean.contains(&term.ko))
         .map(super::extracted::TermOut::term)
         .collect()
-}
-
-fn member_forms(member: &Member) -> Vec<String> {
-    let mut forms = vec![
-        member.name_ja.clone(),
-        member.name_ko.clone(),
-        short_ko(member).to_owned(),
-    ];
-    forms.extend(member.aliases.ja.iter().cloned());
-    forms.extend(member.aliases.ko.iter().cloned());
-    forms.extend(
-        NAME_SPLITTER
-            .split(&member.name)
-            .filter(|token| rune_count(token) >= 3)
-            .map(str::to_owned),
-    );
-    let ja: Vec<char> = loose(&member.name_ja).chars().collect();
-    forms.extend((2..ja.len()).map(|k| ja[..k].iter().collect::<String>()));
-    forms.extend((1..ja.len().saturating_sub(1)).map(|k| ja[k..].iter().collect::<String>()));
-    forms
 }
 
 fn starts_with_name(text: &str, name: &str) -> bool {
@@ -418,9 +408,9 @@ fn title_has_marker(title: &str) -> bool {
         return true;
     }
     let runes: Vec<char> = title.chars().map(lower_char).collect();
-    [("with", true), ("w/", false), ("ch.", false)]
-        .iter()
-        .any(|(text, ends_word)| marker_at(&runes, &text.chars().collect::<Vec<_>>(), *ends_word))
+    marker_at(&runes, &['w', 'i', 't', 'h'], true)
+        || marker_at(&runes, &['w', '/'], false)
+        || marker_at(&runes, &['c', 'h', '.'], false)
 }
 
 fn marker_at(runes: &[char], needle: &[char], ends_word: bool) -> bool {

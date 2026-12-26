@@ -609,6 +609,67 @@ async fn formatter_matches_reference_outputs() {
     }
 }
 
+#[tokio::test]
+async fn group_split_counts_unicode_and_padding_at_the_exact_boundary() {
+    let (_db, formatter) = crate::handlers::tests::test_formatter().await;
+    let schedule = GroupSchedule {
+        name: "그룹".to_owned(),
+        days: 3,
+        members: ["첫째", "둘째"]
+            .map(|name| MemberStreams {
+                name: name.to_owned(),
+                streams: vec![Stream {
+                    title: format!("{name} 방송"),
+                    ..Stream::default()
+                }],
+            })
+            .into(),
+        idle: Vec::new(),
+    };
+    for format in [Format::Plain, Format::RichText] {
+        let reply = formatter.reply(format, OffsetDateTime::UNIX_EPOCH);
+        let whole = reply.group_schedule(&schedule, usize::MAX);
+        let limit = whole[0].chars().count();
+        assert!(whole[0].contains("\u{200b}\u{200b}"));
+        assert_eq!(reply.group_schedule(&schedule, limit), whole);
+        let split = reply.group_schedule(&schedule, limit - 1);
+        let [first, second] = split.as_slice() else {
+            panic!("expected separate members: {split:?}");
+        };
+        assert!(first.contains("첫째 방송") && !first.contains("둘째 방송"));
+        assert!(second.contains("둘째 방송") && !second.contains("첫째 방송"));
+        assert!(!first.contains("\u{200b}\u{200b}"));
+        assert!(!second.contains("\u{200b}\u{200b}"));
+    }
+}
+
+#[test]
+fn live_list_counts_all_distinct_channels_even_when_only_one_entry_fits() {
+    let mut snapshot = Snapshot {
+        items: Vec::new(),
+        channels: Vec::new(),
+        as_of: OffsetDateTime::UNIX_EPOCH,
+        status: Status::Complete,
+        truncated: true,
+    };
+    for (index, channel) in ["a", "a", "b"].into_iter().enumerate() {
+        snapshot.items.push(Item {
+            video_id: format!("video{index}"),
+            channel_id: channel.to_owned(),
+            channel_name: channel.to_owned(),
+            title: format!("방송 {index}"),
+            org: String::new(),
+            started_at: None,
+            observed_at: snapshot.as_of,
+        });
+    }
+    let list = live_list(&snapshot, &HashMap::new(), 1).expect("live list");
+    assert_eq!(list.title, "방송 중 2+명");
+    assert_eq!(list.more_path.as_deref(), Some("/live"));
+    assert_eq!(list.entries.len(), 1);
+    assert_eq!(list.entries[0].description, "방송 0");
+}
+
 #[test]
 fn stream_time_templates_substitute_time_and_counters_in_order() {
     assert_eq!(
@@ -625,7 +686,7 @@ fn stream_time_templates_substitute_time_and_counters_in_order() {
 
 #[test]
 fn truncate_counts_characters() {
-    assert_eq!(text::truncate("가나다라", 3), "가나다...");
-    assert_eq!(text::truncate("가나", 3), "가나");
-    assert_eq!(text::truncate("abc", 3), "abc");
+    assert_eq!(text::truncate("가나다라".to_owned(), 3), "가나다...");
+    assert_eq!(text::truncate("가나".to_owned(), 3), "가나");
+    assert_eq!(text::truncate("abc".to_owned(), 3), "abc");
 }

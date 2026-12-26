@@ -59,7 +59,7 @@ pub(super) struct Entry<'a> {
 }
 
 macro_rules! completed_at {
-    ($level:expr, $entry:expr, $fields:expr) => {
+    ($level:expr, $entry:expr, $optional:ident) => {
         tracing::event!(
             $level,
             event = COMPLETED,
@@ -67,46 +67,35 @@ macro_rules! completed_at {
             path = $entry.parts.uri.path(),
             status = $entry.status.as_u16(),
             ip = $entry.ip,
-            remote_addr = $fields.remote.as_str(),
-            ua = $fields.device.as_str(),
-            duration_ms = $fields.millis,
-            x_forwarded_for = $fields.forwarded_for.as_deref(),
-            x_real_ip = $fields.real_ip.as_deref(),
+            remote_addr = $entry
+                .peer
+                .map_or_else(String::new, |peer| peer.to_string())
+                .as_str(),
+            ua = client::device(&$entry.parts.headers).as_str(),
+            duration_ms = u64::try_from($entry.elapsed.as_millis()).unwrap_or(u64::MAX),
+            x_forwarded_for = $optional("x-forwarded-for").as_deref(),
+            x_real_ip = $optional("x-real-ip").as_deref(),
             request_id = $entry.id,
             "HTTP"
         )
     };
 }
 
-struct Fields {
-    remote: String,
-    device: String,
-    millis: u64,
-    forwarded_for: Option<String>,
-    real_ip: Option<String>,
-}
-
 pub(super) fn completed(entry: &Entry<'_>) {
     let headers = &entry.parts.headers;
     let optional = |name: &str| {
         client::header(headers, name)
-            .map(|value| value.trim().to_owned())
+            .as_deref()
+            .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(|value| client::truncate(&value, MAX_HEADER_CHARS))
-    };
-    let fields = Fields {
-        remote: entry.peer.map_or_else(String::new, |peer| peer.to_string()),
-        device: client::device(headers),
-        millis: u64::try_from(entry.elapsed.as_millis()).unwrap_or(u64::MAX),
-        forwarded_for: optional("x-forwarded-for"),
-        real_ip: optional("x-real-ip"),
+            .map(|value| client::truncate(value, MAX_HEADER_CHARS))
     };
     if entry.status.is_server_error() {
-        completed_at!(Level::ERROR, entry, fields);
+        completed_at!(Level::ERROR, entry, optional);
     } else if entry.status.is_client_error() {
-        completed_at!(Level::WARN, entry, fields);
+        completed_at!(Level::WARN, entry, optional);
     } else {
-        completed_at!(Level::DEBUG, entry, fields);
+        completed_at!(Level::DEBUG, entry, optional);
     }
 }
 

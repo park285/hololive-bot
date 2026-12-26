@@ -23,8 +23,8 @@ use hololive_bot_commands::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use hololive_bot_commands::messaging::{Adapter, ErrorKey};
 use hololive_bot_commands::thumbnails::Downloader;
 use hololive_bot_durability::durability::{
-    OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository, ReplyPolicy, Store,
-    WebhookNonceStore, official_images_path, store_path,
+    InboxRepository, OfficialImageRepository, ReplyInsertOutcome, ReplyOutboxRepository,
+    ReplyPolicy, Store, WebhookNonceStore, official_images_path, store_path,
 };
 use hololive_db::postgres::Pool;
 use hololive_http::exposition::Gather;
@@ -309,7 +309,7 @@ fn build_inner(
     let webhook = build_bot_webhook(config, &stores.durable, &durable, &bot, &webhook_metrics)?;
     let official_gateway = official_token.map(|token| {
         let sink = official::InboxSink::new(
-            InboxRepositoryAlias::new(stores.durable.clone()),
+            InboxRepository::new(stores.durable.clone()),
             durable.inbox_wake(),
             durable.inbox_totals(),
         );
@@ -529,7 +529,7 @@ fn build_bot_webhook(
     let checker = Arc::clone(bot);
     let accept: AcceptFn = Arc::new(move |message| checker.accepts_message(message));
     let admitter = DurableAdmitter::new(
-        InboxRepositoryAlias::new(store.clone()),
+        InboxRepository::new(store.clone()),
         durable.inbox_wake(),
         Some(accept),
         durable.inbox_totals(),
@@ -542,8 +542,6 @@ fn build_bot_webhook(
         metrics,
     })
 }
-
-type InboxRepositoryAlias = hololive_bot_durability::durability::InboxRepository;
 
 pub struct BotRuntime {
     plane: BotPlane,

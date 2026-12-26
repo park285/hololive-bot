@@ -126,14 +126,14 @@ impl<'a> Subject<'a> {
     }
 }
 
-type HeldUntilTaken = Option<Vec<String>>;
+type HeldUntilTaken = Option<HashSet<String>>;
 
 #[derive(Clone)]
 pub struct Outstanding(Arc<Mutex<HeldUntilTaken>>);
 
 impl Default for Outstanding {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(Some(Vec::new()))))
+        Self(Arc::new(Mutex::new(Some(HashSet::new()))))
     }
 }
 
@@ -142,20 +142,24 @@ impl Outstanding {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn hold(&self, key: &str) -> bool {
-        self.lock()
-            .as_mut()
-            .map(|held| held.push(key.to_owned()))
-            .is_some()
+    fn hold(&self, key: String) -> Result<(), String> {
+        let mut state = self.lock();
+        let Some(held) = state.as_mut() else {
+            return Err(key);
+        };
+        held.insert(key);
+        Ok(())
     }
 
     pub fn forget(&self, keys: &[String]) {
         if let Some(held) = self.lock().as_mut() {
-            held.retain(|key| !keys.contains(key));
+            for key in keys {
+                held.remove(key);
+            }
         }
     }
 
-    pub fn take(&self) -> Vec<String> {
+    pub fn take(&self) -> HashSet<String> {
         self.lock().take().unwrap_or_default()
     }
 }
@@ -183,7 +187,7 @@ impl<K: Kv + Hashes> Dedup<K> {
         let claimed = key.to_owned();
         let survives_caller = tokio::spawn(async move {
             let acquired = dedup.kv.set_nx(&claimed, CLAIMED, NOTIFICATION_TTL).await?;
-            if acquired && !outstanding.hold(&claimed) {
+            if acquired && let Err(claimed) = outstanding.hold(claimed) {
                 dedup
                     .release(
                         &[claimed],

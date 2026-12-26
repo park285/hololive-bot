@@ -48,28 +48,25 @@ fn item(slot: &Slot, highlight: &[i64]) -> Item {
     item
 }
 
-pub(in crate::render) struct CardInput<'a> {
-    pub(in crate::render) member: &'a Member,
-    pub(in crate::render) schedule: &'a PublishedSchedule,
-    pub(in crate::render) photo: Option<&'a Photo>,
-    pub(in crate::render) highlight: &'a [i64],
-}
-
-pub(in crate::render) fn card(input: &CardInput<'_>) -> Card {
-    let schedule = input.schedule;
+pub(in crate::render) fn card(
+    member: &Member,
+    schedule: &PublishedSchedule,
+    photo: Option<Photo>,
+    highlight: &[i64],
+) -> Card {
     let shift = Duration::days(i64::from(schedule.rows_day_shift));
     Card {
-        channel_id: input.member.channel_id.clone(),
-        member_name: input.member.display_name().to_owned(),
+        channel_id: member.channel_id.clone(),
+        member_name: member.display_name().to_owned(),
         week_start: schedule.week.start() + shift,
         week_end: schedule.week.end() + shift,
         extracted_at: schedule.updated_at(),
         items: schedule
             .slots()
             .iter()
-            .map(|s| item(s, input.highlight))
+            .map(|s| item(s, highlight))
             .collect(),
-        photo: input.photo.cloned(),
+        photo,
         variant: None,
         provisional: schedule.provisional,
     }

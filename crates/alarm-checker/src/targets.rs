@@ -92,18 +92,15 @@ impl Subscribers {
             .query(&REGISTRY, &[])
             .await
             .map_err(db("check youtube streams: read channel registry"))?;
-        let channels: Result<Vec<String>, Error> = rows
-            .iter()
-            .map(|row| text(row, 0).map(str::to_owned))
-            .collect();
-        Ok(unique(channels?))
+        let channels: Result<Vec<_>, Error> = rows.iter().map(|row| text(row, 0)).collect();
+        Ok(unique(channels?).map(str::to_owned).collect())
     }
 
     pub async fn live_rooms(
         &self,
         channels: &[String],
     ) -> Result<HashMap<String, ChannelRooms>, Error> {
-        let channels = unique(channels.iter().cloned());
+        let channels: Vec<_> = unique(channels.iter().map(String::as_str)).collect();
         if channels.is_empty() {
             return Ok(HashMap::new());
         }

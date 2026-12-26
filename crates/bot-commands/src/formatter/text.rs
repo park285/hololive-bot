@@ -36,22 +36,33 @@ pub(super) const fn kst_ordinal(at: OffsetDateTime) -> (i32, u16) {
     (at.year(), at.ordinal())
 }
 
-pub(super) fn truncate(text: &str, max_chars: usize) -> String {
-    if text.len() <= max_chars {
-        return text.to_owned();
+pub(super) fn truncate(mut text: String, max_chars: usize) -> String {
+    if text.len() > max_chars
+        && let Some((index, _)) = text.char_indices().nth(max_chars)
+    {
+        text.truncate(index);
+        text.push_str("...");
     }
-    text.char_indices().nth(max_chars).map_or_else(
-        || text.to_owned(),
-        |(index, _)| format!("{}...", &text[..index]),
-    )
+    text
 }
 
 pub(super) fn collapse(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
 }
 
-pub(super) fn without_zero_width(text: &str) -> String {
-    text.replace(ZERO_WIDTH_SPACE, "")
+pub(super) fn clean_title(text: &str) -> String {
+    if text.contains(ZERO_WIDTH_SPACE) {
+        collapse(&text.replace(ZERO_WIDTH_SPACE, ""))
+    } else {
+        collapse(text)
+    }
 }
 
 pub(super) fn display_line(text: &str) -> String {
@@ -59,9 +70,9 @@ pub(super) fn display_line(text: &str) -> String {
 }
 
 pub(super) fn display_title(title: &str) -> String {
-    let title = collapse(&without_zero_width(title));
-    if title.chars().count() > HISTORY_TITLE_LIMIT {
-        return markdown_literal(&truncate(&title, HISTORY_TITLE_KEEP));
+    let title = clean_title(title);
+    if title.chars().nth(HISTORY_TITLE_LIMIT).is_some() {
+        return markdown_literal(&truncate(title, HISTORY_TITLE_KEEP));
     }
     markdown_literal(&title)
 }
@@ -73,12 +84,16 @@ pub(super) fn duration(elapsed: Duration) -> String {
     }
     let (days, rest) = (minutes / (24 * 60), minutes % (24 * 60));
     let (hours, mins) = (rest / 60, rest % 60);
-    [(days, "일"), (hours, "시간"), (mins, "분")]
-        .into_iter()
-        .filter(|(value, _)| *value > 0)
-        .map(|(value, unit)| format!("{value}{unit}"))
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::new();
+    for (value, unit) in [(days, "일"), (hours, "시간"), (mins, "분")] {
+        if value > 0 {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            let _ = write!(out, "{value}{unit}");
+        }
+    }
+    out
 }
 
 pub(super) fn format_stream_time(template: &str, when: &str, numbers: &[i64]) -> String {

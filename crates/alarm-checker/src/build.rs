@@ -138,7 +138,7 @@ impl<K: Kv + Hashes> Shared<K> {
             self.metrics.upcoming("no_target", None, window);
             return Ok(Vec::new());
         };
-        let notifications = fan_out(rooms, &ensure_scheduled(stream, start), &selection);
+        let notifications = fan_out(rooms, stream, &selection);
         self.metrics.upcoming(
             "selected",
             Some((selection.minutes, selection.label)),
@@ -210,13 +210,15 @@ impl<K: Kv + Hashes> Shared<K> {
         let Some(start) = self.catchup_start(context, stream) else {
             return Ok(Vec::new());
         };
-        let resolved = ensure_scheduled(stream, start);
+        let mut resolved = stream.clone();
+        ensure_scheduled(&mut resolved, start);
         let settled = context.settled.get(&stream.id);
-        let (candidates, settled_rooms): (Vec<String>, Vec<String>) = target
+        let candidates: Vec<String> = target
             .rooms
             .iter()
+            .filter(|room| !settled.is_some_and(|settled| settled.contains(*room)))
             .cloned()
-            .partition(|room| !settled.is_some_and(|settled| settled.contains(room)));
+            .collect();
         let scope = Target {
             stream: &resolved,
             rooms: &candidates,
@@ -226,7 +228,7 @@ impl<K: Kv + Hashes> Shared<K> {
         let catchup = Catchup {
             start,
             notifications,
-            suppressed: suppressed + settled_rooms.len(),
+            suppressed: suppressed + (target.rooms.len() - candidates.len()),
         };
         Ok(self.finalize(stream, context.now, catchup))
     }

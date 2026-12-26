@@ -9,6 +9,7 @@ pub mod router;
 mod tests;
 pub mod transport;
 
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -162,9 +163,6 @@ impl BotInfra for ProdRuntime {
 
 pub type ProdBot = Bot<ProdRuntime, ProdRuntime>;
 
-type TransportArc<G> = Arc<OutboxTransport<<G as BotInfra>::Outbox, <G as BotInfra>::RoomChat>>;
-type ProdIngress = MessageIngress<Arc<acl::Acl>, Arc<kakaoroom::Catalog<IrisClient>>>;
-type ProdRouter = CommandRouter<ProdRuntime, DualSlidingWindow>;
 type BotNoticeRunner<G> = NoticeRunner<
     <G as BotInfra>::Notices,
     <G as BotInfra>::NoticeLookup,
@@ -175,7 +173,7 @@ type BotNoticeRunner<G> = NoticeRunner<
 
 pub struct Bot<C: CommandRuntime, G: BotInfra> {
     formatter: Arc<Formatter>,
-    transport: TransportArc<G>,
+    transport: Arc<OutboxTransport<G::Outbox, G::RoomChat>>,
     ingress: MessageIngress<G::Access, G::Observer>,
     router: CommandRouter<C, G::Limiter>,
     lifecycle: BotLifecycle<G::CachePing, G::IrisPing>,
@@ -191,30 +189,61 @@ impl ProdBot {
         let render_metrics = Arc::new(RenderMetrics::default());
         let fallback_metrics = Arc::new(FallbackMetrics::new());
         let (calendar, schedule) = init_renderers(&deps, &render_metrics)?;
-        let (transport, ingress) = init_messaging(&deps);
+        let rooms = Arc::new(kakaoroom::Catalog::new(
+            deps.pool.clone(),
+            Some(deps.iris_client.as_ref().clone()),
+        ));
+        let transport = Arc::new(OutboxTransport::new(
+            deps.reply_outbox,
+            Some(Arc::clone(&rooms)),
+            deps.config.markdown_replies,
+        ));
+        let ingress = MessageIngress::new(
+            deps.adapter,
+            deps.acl,
+            &deps.config.bot_self_user,
+            Some(rooms),
+        );
+
         let matcher = Arc::new(Matcher::new(Arc::clone(&deps.directory)));
         let posters = scheduleposter::Store::new(deps.pool.clone());
-        let calendar_finder = init_calendar_finder(&deps);
-        let router = init_router(
-            &deps,
-            &HandlerRefs {
-                matcher: &matcher,
-                posters: &posters,
-                calendar_finder: &calendar_finder,
-                calendar: &calendar,
-                schedule: &schedule,
-                fallback_metrics: &fallback_metrics,
-            },
-        )?;
-        let notices = build_notice_runner(&NoticeInit {
-            deps: &deps,
-            matcher: &matcher,
-            posters: &posters,
-            schedule: &schedule,
-            transport: &transport,
+        let calendar_finder = CachedCelebrationFinder::new(
+            Arc::new(PgCelebrationFinder::new(deps.pool.clone())),
+            Arc::clone(&deps.cache),
+            deps.config.calendar_entry_cache_ttl,
+        );
+        let limiter = DualSlidingWindow::new(deps.cache.as_ref(), ADMISSION_KEY_PREFIX)?;
+        let handlers = CommandHandlers::new(HandlersInit {
+            streams: deps.holodex,
+            live_query: livequery::Repository::new(deps.pool.clone()),
+            collab_members: collabmembers::Reader::new(deps.pool.clone(), deps.directory),
+            alarms: Arc::clone(&deps.alarm),
+            event_grades: Arc::clone(&deps.alarm),
+            lookup: Arc::clone(&matcher),
+            broadcast_history: PgBroadcastHistoryStore::new(deps.pool),
+            thumbnails: thumbnails::Downloader::new()?,
+            schedule_posters: posters.clone(),
+            schedule_cards: schedule.clone(),
+            celebrations: calendar_finder.clone(),
+            calendar_cards: calendar.clone(),
+            fallback_metrics: Arc::clone(&fallback_metrics),
         });
+        let router = CommandRouter::new(
+            handlers,
+            Arc::clone(&deps.formatter),
+            CommandAdmission::new(Some(limiter)),
+        );
+
+        let notices = NoticeRunner::new(SchedulePosterNotifier::new(NoticeDeps {
+            notices: posters.clone(),
+            lookup: Arc::clone(&matcher),
+            cards: schedule.clone(),
+            rooms: deps.alarm,
+            sink: NoticeReplySink::new(Arc::clone(&transport))
+                .with_official_images(deps.official_images.clone()),
+        }));
         let prerenderer = Prerenderer::new(
-            BotPrerenderSources::new(calendar_finder, matcher, Arc::new(posters)),
+            BotPrerenderSources::new(Arc::new(calendar_finder), matcher, Arc::new(posters)),
             calendar,
             schedule,
             Arc::clone(&render_metrics),
@@ -233,47 +262,6 @@ impl ProdBot {
             official_images: deps.official_images,
         })
     }
-}
-
-fn init_calendar_finder(
-    deps: &BotDependencies,
-) -> Arc<CachedCelebrationFinder<PgCelebrationFinder, Valkey>> {
-    Arc::new(CachedCelebrationFinder::new(
-        Arc::new(PgCelebrationFinder::new(deps.pool.clone())),
-        Arc::clone(&deps.cache),
-        deps.config.calendar_entry_cache_ttl,
-    ))
-}
-
-fn init_router(
-    deps: &BotDependencies,
-    refs: &HandlerRefs<'_>,
-) -> Result<ProdRouter, OrchestrationError> {
-    let limiter = DualSlidingWindow::new(deps.cache.as_ref(), ADMISSION_KEY_PREFIX)?;
-    Ok(CommandRouter::new(
-        build_handlers(deps, refs)?,
-        Arc::clone(&deps.formatter),
-        CommandAdmission::new(Some(limiter)),
-    ))
-}
-
-fn init_messaging(deps: &BotDependencies) -> (TransportArc<ProdRuntime>, ProdIngress) {
-    let rooms = Arc::new(kakaoroom::Catalog::new(
-        deps.pool.clone(),
-        Some(deps.iris_client.as_ref().clone()),
-    ));
-    let transport = Arc::new(OutboxTransport::new(
-        deps.reply_outbox.clone(),
-        Some(Arc::clone(&rooms)),
-        deps.config.markdown_replies,
-    ));
-    let ingress = MessageIngress::new(
-        deps.adapter.clone(),
-        Arc::clone(&deps.acl),
-        &deps.config.bot_self_user,
-        Some(rooms),
-    );
-    (transport, ingress)
 }
 
 fn init_renderers(
@@ -304,23 +292,9 @@ fn init_renderers(
     Ok((calendar, schedule))
 }
 
-struct NoticeInit<'a> {
-    deps: &'a BotDependencies,
-    matcher: &'a Arc<Matcher>,
-    posters: &'a scheduleposter::Store,
-    schedule: &'a Schedule,
-    transport: &'a TransportArc<ProdRuntime>,
-}
-
-fn build_notice_runner(init: &NoticeInit<'_>) -> BotNoticeRunner<ProdRuntime> {
-    NoticeRunner::new(SchedulePosterNotifier::new(NoticeDeps {
-        notices: init.posters.clone(),
-        lookup: Arc::clone(init.matcher),
-        cards: init.schedule.clone(),
-        rooms: Arc::clone(&init.deps.alarm),
-        sink: NoticeReplySink::new(Arc::clone(init.transport))
-            .with_official_images(init.deps.official_images.clone()),
-    }))
+fn command_panic(panicked: &panicguard::Recovered) -> ProcessError {
+    tracing::error!(panic = %panicked.panic(), "panic in command handler");
+    ProcessError::OutcomeUnknown(panicked.to_string())
 }
 
 impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
@@ -329,14 +303,10 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
     }
 
     pub async fn process_message(&self, message: &Message) -> Result<(), ProcessError> {
-        let guarded = panicguard::guard("bot-message", self.process_inner(message)).await;
-        match guarded {
-            Ok(outcome) => outcome,
-            Err(panicked) => {
-                tracing::error!(panic = %panicked.panic(), "panic in command handler");
-                Err(ProcessError::OutcomeUnknown(panicked.to_string()))
-            }
-        }
+        let process = pin!(self.process_inner(message));
+        panicguard::guard("bot-message", process)
+            .await
+            .map_err(|error| command_panic(&error))?
     }
 
     async fn process_inner(&self, message: &Message) -> Result<(), ProcessError> {
@@ -373,15 +343,10 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
     }
 
     pub async fn process_official(&self, message: &official::Message) -> Result<(), ProcessError> {
-        let guarded =
-            panicguard::guard("bot-official-message", self.process_official_inner(message)).await;
-        match guarded {
-            Ok(outcome) => outcome,
-            Err(panicked) => {
-                tracing::error!(panic = %panicked.panic(), "panic in command handler");
-                Err(ProcessError::OutcomeUnknown(panicked.to_string()))
-            }
-        }
+        let process = pin!(self.process_official_inner(message));
+        panicguard::guard("bot-official-message", process)
+            .await
+            .map_err(|error| command_panic(&error))?
     }
 
     async fn process_official_inner(
@@ -518,34 +483,4 @@ impl<C: CommandRuntime, G: BotInfra> Bot<C, G> {
     pub fn fallback_metrics(&self) -> Arc<FallbackMetrics> {
         Arc::clone(&self.fallback_metrics)
     }
-}
-
-struct HandlerRefs<'a> {
-    matcher: &'a Arc<Matcher>,
-    posters: &'a scheduleposter::Store,
-    calendar_finder: &'a Arc<CachedCelebrationFinder<PgCelebrationFinder, Valkey>>,
-    calendar: &'a Calendar,
-    schedule: &'a Schedule,
-    fallback_metrics: &'a Arc<FallbackMetrics>,
-}
-
-fn build_handlers(
-    deps: &BotDependencies,
-    refs: &HandlerRefs<'_>,
-) -> Result<CommandHandlers<ProdRuntime>, OrchestrationError> {
-    Ok(CommandHandlers::new(HandlersInit {
-        streams: Arc::clone(&deps.holodex),
-        live_query: livequery::Repository::new(deps.pool.clone()),
-        collab_members: collabmembers::Reader::new(deps.pool.clone(), Arc::clone(&deps.directory)),
-        alarms: Arc::clone(&deps.alarm),
-        event_grades: Arc::clone(&deps.alarm),
-        lookup: Arc::clone(refs.matcher),
-        broadcast_history: PgBroadcastHistoryStore::new(deps.pool.clone()),
-        thumbnails: thumbnails::Downloader::new()?,
-        schedule_posters: refs.posters.clone(),
-        schedule_cards: refs.schedule.clone(),
-        celebrations: refs.calendar_finder.as_ref().clone(),
-        calendar_cards: refs.calendar.clone(),
-        fallback_metrics: Arc::clone(refs.fallback_metrics),
-    }))
 }

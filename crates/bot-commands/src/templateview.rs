@@ -10,22 +10,23 @@ pub const fn should_fold_items(display_count: usize) -> bool {
 }
 
 pub fn fold_for_see_more(text: &str) -> String {
-    if text.contains("\u{200b}\u{200b}") {
+    let Some((head, rest)) = fold_parts(text) else {
         return text.to_owned();
+    };
+    let mut folded =
+        String::with_capacity(text.len() + KAKAO_SEE_MORE_PADDING * ZERO_WIDTH_SPACE.len());
+    folded.push_str(head);
+    folded.push_str(&ZERO_WIDTH_SPACE.repeat(KAKAO_SEE_MORE_PADDING));
+    folded.push('\n');
+    folded.push_str(rest);
+    folded
+}
+
+pub(crate) fn fold_parts(text: &str) -> Option<(&str, &str)> {
+    if text.contains("\u{200b}\u{200b}") {
+        return None;
     }
-    match cut_see_more_head(text) {
-        Some((head, rest)) if !rest.trim().is_empty() => {
-            let mut folded = String::with_capacity(
-                text.len() + KAKAO_SEE_MORE_PADDING * ZERO_WIDTH_SPACE.len() + 1,
-            );
-            folded.push_str(head);
-            folded.push_str(&ZERO_WIDTH_SPACE.repeat(KAKAO_SEE_MORE_PADDING));
-            folded.push('\n');
-            folded.push_str(rest);
-            folded
-        }
-        _ => text.to_owned(),
-    }
+    cut_see_more_head(text).filter(|(_, rest)| !rest.trim().is_empty())
 }
 
 fn cut_see_more_head(text: &str) -> Option<(&str, &str)> {

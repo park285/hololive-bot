@@ -63,9 +63,8 @@ impl Assembly {
     }
 
     pub fn into_parts(self) -> (Vec<Runner>, Gather) {
-        let exports = Arc::new(self.exports);
         let gather: Gather = Arc::new(move |mut families: Families| {
-            for export in exports.iter() {
+            for export in &self.exports {
                 export(&mut families);
             }
             Box::pin(async move { families })

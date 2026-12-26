@@ -234,40 +234,24 @@ const fn unless(same: bool, kind: ChangeKind) -> ChangeKind {
     if same { ChangeKind::Same } else { kind }
 }
 
-type Step = fn(&mut ItemJudge, &MatchItem, &mut Candidate) -> Option<&'static str>;
-
 impl ItemJudge {
     fn check(&mut self, item: &MatchItem) -> (Candidate, Option<&'static str>) {
         let mut candidate = Candidate {
             day: Date::MIN,
             start: item.start.clone(),
-            status: item.status.parse().unwrap_or(RowStatus::Planned),
+            status: RowStatus::Planned,
             text: fold_item_text(&item.text),
             target: None,
         };
-        let steps: [Step; 6] = [
-            Self::check_format,
-            Self::check_source,
-            Self::locate,
-            Self::redirect,
-            Self::check_time,
-            Self::place,
-        ];
-        let reason = steps
-            .into_iter()
-            .find_map(|step| step(self, item, &mut candidate));
+        let reason = Self::check_format(item, &mut candidate)
+            .or_else(|| self.check_source(item, &candidate))
+            .or_else(|| self.locate(item, &mut candidate))
+            .or_else(|| self.check_time(item, &candidate))
+            .or_else(|| self.place(&candidate));
         (candidate, reason)
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "every judging step shares the ItemJudge step signature"
-    )]
-    fn check_format(
-        &mut self,
-        item: &MatchItem,
-        candidate: &mut Candidate,
-    ) -> Option<&'static str> {
+    fn check_format(item: &MatchItem, candidate: &mut Candidate) -> Option<&'static str> {
         let day = parse_date(&item.date);
         let status = item.status.parse::<RowStatus>().ok();
         let texts = [
@@ -293,11 +277,7 @@ impl ItemJudge {
         None
     }
 
-    fn check_source(
-        &mut self,
-        item: &MatchItem,
-        candidate: &mut Candidate,
-    ) -> Option<&'static str> {
+    fn check_source(&self, item: &MatchItem, candidate: &Candidate) -> Option<&'static str> {
         let evidence = drop_spaces(&item.evidence);
         if item.tz.as_deref().is_some_and(|tz| !is_jst(tz)) {
             return Some(REJECT_FOREIGN_ZONE);
@@ -308,7 +288,7 @@ impl ItemJudge {
         forges_marker(&candidate.text).then_some(REJECT_TEXT_MARKER)
     }
 
-    fn locate(&mut self, item: &MatchItem, candidate: &mut Candidate) -> Option<&'static str> {
+    fn locate(&self, item: &MatchItem, candidate: &mut Candidate) -> Option<&'static str> {
         if let Some(row) = item.row {
             let Some(index) = usize::try_from(row)
                 .ok()
@@ -327,11 +307,10 @@ impl ItemJudge {
                 .any(|s| s.row.day == candidate.day && airs(s.row.status)),
             RowStatus::Planned | RowStatus::Tentative => false,
         };
-        blocked.then_some(REJECT_NO_SUCH_ROW)
-    }
-
-    fn redirect(&mut self, _: &MatchItem, candidate: &mut Candidate) -> Option<&'static str> {
-        if let (None, Some(start)) = (candidate.target, &candidate.start) {
+        if blocked {
+            return Some(REJECT_NO_SUCH_ROW);
+        }
+        if let Some(start) = &candidate.start {
             candidate.target = self.base.iter().position(|slot| {
                 !slot.row.start.is_empty()
                     && same_moment((slot.row.day, &slot.row.start), (candidate.day, start))
@@ -340,7 +319,7 @@ impl ItemJudge {
         None
     }
 
-    fn check_time(&mut self, item: &MatchItem, candidate: &mut Candidate) -> Option<&'static str> {
+    fn check_time(&self, item: &MatchItem, candidate: &Candidate) -> Option<&'static str> {
         let slot = candidate.target.map(|target| &self.base[target]);
         let start = match (&candidate.start, slot) {
             (None, Some(slot)) if slot.row.day == candidate.day => slot.row.start.as_str(),
@@ -378,7 +357,7 @@ impl ItemJudge {
             && !self.own.contains(&drop_spaces(&item.evidence))
     }
 
-    const fn place(&mut self, _: &MatchItem, candidate: &mut Candidate) -> Option<&'static str> {
+    const fn place(&mut self, candidate: &Candidate) -> Option<&'static str> {
         if candidate.target.is_some() {
             return None;
         }

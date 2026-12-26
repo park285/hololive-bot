@@ -425,11 +425,10 @@ impl Store {
         let mut seen = HashSet::new();
         let mut rooms = Vec::new();
         for row in &rows {
-            let room: String = column(row, 0)?;
-            let host: String = column(row, 1)?;
-            let room = room.trim();
-            let admitted = identity.is_none_or(|identity| identity.matches_subscription(&host));
-            if admitted && !room.is_empty() && seen.insert(room.to_owned()) {
+            let room = column::<&str>(row, 0)?.trim();
+            let host = column::<&str>(row, 1)?;
+            let admitted = identity.is_none_or(|identity| identity.matches_subscription(host));
+            if admitted && !room.is_empty() && seen.insert(room) {
                 rooms.push(room.to_owned());
             }
         }

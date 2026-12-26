@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use hololive_model::contracts::alarm::AlarmKind;
-use hololive_model::contracts::youtube::Video;
+use hololive_model::contracts::youtube::{OutboxKind, Video};
 use hololive_shared::mekparkhost;
 use hololive_store::kakaoroom::RoomLister;
 use time::OffsetDateTime;
@@ -19,86 +19,36 @@ use crate::youtube::store::{ApplyOutcome, Outbox};
 const LOOKUP_FAILED: &str = "subscriber lookup failed";
 const PAUSED_LOOKUP_FAILED: &str = "paused room lookup failed";
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Target {
-    key: String,
+#[derive(PartialEq, Eq, Hash)]
+struct Target<'a> {
+    channel: &'a str,
     alarm: AlarmKind,
+    hosts: Vec<&'static str>,
 }
 
-#[derive(Clone, Debug)]
-struct Lookup {
-    target: Target,
-    outbox: Outbox,
-    identity: Option<mekparkhost::Identity>,
-}
+type Rooms = Vec<Option<Vec<String>>>;
 
-#[derive(Clone, Copy)]
-struct Marker<'a> {
-    room: &'a str,
-    channel_id: &'a str,
-    video_id: &'a str,
-}
-
-type Rooms = HashMap<Target, Vec<String>>;
-
-fn lookup(outbox: &Outbox) -> Result<Lookup, String> {
-    let alarm = outbox.kind.alarm_kind();
+fn lookup(outbox: &Outbox) -> Result<Option<mekparkhost::Identity>, String> {
     if !mekparkhost::supports_hosts(&outbox.channel_id) {
-        return Ok(Lookup {
-            target: Target {
-                key: outbox.channel_id.clone(),
-                alarm,
-            },
-            outbox: outbox.clone(),
-            identity: None,
-        });
+        return Ok(None);
     }
     let video = serde_json::from_str::<Option<Video>>(&outbox.payload)
         .map_err(|error| format!("decode member subscription title: {error}"))?
         .ok_or_else(|| "member subscription payload must be an object".to_owned())?;
-    let identity = mekparkhost::identify(&outbox.channel_id, &video.fields.title);
-    let hosts: Vec<&str> = identity.hosts.iter().map(|host| host.id).collect();
-    Ok(Lookup {
-        target: Target {
-            key: format!("{}|{}", outbox.channel_id, hosts.join(",")),
-            alarm,
-        },
-        outbox: outbox.clone(),
-        identity: Some(identity),
-    })
-}
-
-fn lookups(outboxes: &[Outbox]) -> Vec<Lookup> {
-    let mut seen = HashSet::new();
-    let mut found = Vec::new();
-    for outbox in outboxes {
-        match lookup(outbox) {
-            Ok(entry) => {
-                if seen.insert(entry.target.clone()) {
-                    found.push(entry);
-                }
-            }
-            Err(error) => tracing::warn!(
-                outbox_id = outbox.id,
-                %error,
-                "Failed to read member subscription title"
-            ),
-        }
-    }
-    found
-}
-
-fn target_of(outbox: &Outbox) -> Option<Target> {
-    lookup(outbox).ok().map(|entry| entry.target)
+    Ok(Some(mekparkhost::identify(
+        &outbox.channel_id,
+        &video.fields.title,
+    )))
 }
 
 impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
     pub(super) async fn materialize(&self, outboxes: &[Outbox]) {
         let started = Instant::now();
-        let rooms = self.subscribers(outboxes).await;
+        let (targets, rooms) = self.subscribers(outboxes).await;
         let mut stats = Enqueue::default();
-        for outbox in outboxes {
-            stats.add(self.materialize_one(outbox, &rooms).await);
+        for (outbox, target) in outboxes.iter().zip(targets) {
+            let audience = target.and_then(|index| rooms[index].as_deref());
+            stats.add(self.materialize_one(outbox, audience).await);
         }
         let metrics = &self.inner.metrics;
         metrics.enqueue_duration(started.elapsed());
@@ -115,44 +65,78 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         );
     }
 
-    async fn subscribers(&self, outboxes: &[Outbox]) -> Rooms {
+    async fn subscribers(&self, outboxes: &[Outbox]) -> (Vec<Option<usize>>, Rooms) {
         let slots = Arc::new(Semaphore::new(self.inner.config.lookup_parallelism));
         let mut tasks = JoinSet::new();
-        for entry in lookups(outboxes) {
-            let engine = self.clone();
-            let slots = Arc::clone(&slots);
-            tasks.spawn(async move {
-                let _slot = slots.acquire_owned().await;
-                let rooms = engine.subscriber_rooms(&entry).await;
-                (entry.target, rooms)
+        let mut targets = Vec::with_capacity(outboxes.len());
+        let mut indices = HashMap::new();
+        let mut rooms = Vec::new();
+        for outbox in outboxes {
+            let identity = match lookup(outbox) {
+                Ok(identity) => identity,
+                Err(error) => {
+                    tracing::warn!(
+                        outbox_id = outbox.id,
+                        %error,
+                        "Failed to read member subscription title"
+                    );
+                    targets.push(None);
+                    continue;
+                }
+            };
+            let target = Target {
+                channel: &outbox.channel_id,
+                alarm: outbox.kind.alarm_kind(),
+                hosts: identity
+                    .iter()
+                    .flat_map(|identity| identity.hosts.iter().map(|host| host.id))
+                    .collect(),
+            };
+            let index = indices.entry(target).or_insert_with(|| {
+                let index = rooms.len();
+                rooms.push(None);
+                let channel = outbox.channel_id.clone();
+                let kind = outbox.kind;
+                let engine = self.clone();
+                let slots = Arc::clone(&slots);
+                tasks.spawn(async move {
+                    let _slot = slots.acquire_owned().await;
+                    let audience = engine
+                        .subscriber_rooms(&channel, kind, identity.as_ref())
+                        .await;
+                    (index, audience)
+                });
+                index
             });
+            targets.push(Some(*index));
         }
-        let mut rooms = Rooms::new();
+        drop(indices);
         while let Some(joined) = tasks.join_next().await {
             match joined {
-                Ok((target, Some(found))) => {
-                    rooms.insert(target, found);
-                }
-                Ok((_, None)) => {}
+                Ok((index, audience)) => rooms[index] = audience,
                 Err(error) => tracing::warn!(%error, "Subscriber room lookup worker failed"),
             }
         }
-        rooms
+        (targets, rooms)
     }
 
-    async fn subscriber_rooms(&self, entry: &Lookup) -> Option<Vec<String>> {
-        let outbox = &entry.outbox;
+    async fn subscriber_rooms(
+        &self,
+        channel_id: &str,
+        kind: OutboxKind,
+        identity: Option<&mekparkhost::Identity>,
+    ) -> Option<Vec<String>> {
         match self
             .inner
             .store
-            .subscriber_rooms(&outbox.channel_id, outbox.kind, entry.identity.as_ref())
+            .subscriber_rooms(channel_id, kind, identity)
             .await
         {
             Ok(rooms) => Some(rooms),
             Err(error) => {
                 tracing::warn!(
-                    channel_id = %outbox.channel_id,
-                    alarm_type = outbox.kind.alarm_kind().label(),
+                    channel_id = %channel_id,
+                    alarm_type = kind.alarm_kind().label(),
                     %error,
                     "Failed to get subscribers for channel"
                 );
@@ -161,14 +145,14 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         }
     }
 
-    async fn materialize_one(&self, outbox: &Outbox, rooms: &Rooms) -> Enqueue {
-        let Some(rooms) = target_of(outbox).and_then(|target| rooms.get(&target)) else {
+    async fn materialize_one(&self, outbox: &Outbox, rooms: Option<&[String]>) -> Enqueue {
+        let Some(rooms) = rooms else {
             return self.fanout_failure(outbox, LOOKUP_FAILED).await;
         };
         let suppressed = self.suppressed(outbox, rooms).await;
-        let candidates: Vec<String> = rooms
+        let mut candidates: Vec<String> = rooms
             .iter()
-            .filter(|room| !suppressed.contains(*room))
+            .filter(|room| !suppressed.contains(room.as_str()))
             .cloned()
             .collect();
         let paused = match self.inner.store.paused_rooms(&candidates).await {
@@ -179,17 +163,14 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             }
         };
         let total = candidates.len();
-        let active: Vec<String> = candidates
-            .into_iter()
-            .filter(|room| !paused.contains(room))
-            .collect();
-        let paused = total - active.len();
-        self.apply_fanout(outbox, active, paused).await
+        candidates.retain(|room| !paused.contains(room));
+        self.apply_fanout(outbox, &candidates, total - candidates.len())
+            .await
     }
 
-    async fn apply_fanout(&self, outbox: &Outbox, rooms: Vec<String>, paused: usize) -> Enqueue {
+    async fn apply_fanout(&self, outbox: &Outbox, rooms: &[String], paused: usize) -> Enqueue {
         let target_room_count = rooms.len();
-        let report = self.inner.store.materialize_fanout(outbox, &rooms).await;
+        let report = self.inner.store.materialize_fanout(outbox, rooms).await;
         let metrics = &self.inner.metrics;
         match report {
             Ok(report) if report.result.outcome == ApplyOutcome::Applied => {
@@ -258,7 +239,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         }
     }
 
-    async fn suppressed(&self, outbox: &Outbox, rooms: &[String]) -> HashSet<String> {
+    async fn suppressed<'a>(&self, outbox: &Outbox, rooms: &'a [String]) -> HashSet<&'a str> {
         let Some(catchup) = (!rooms.is_empty())
             .then(|| LiveCatchup::from_outbox(outbox.kind, &outbox.payload))
             .flatten()
@@ -286,28 +267,20 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             .zip(markers)
             .filter_map(|(room, marker)| {
                 let verdict = marker_verdict(marker?.as_bytes(), now);
-                let site = Marker {
-                    room,
-                    channel_id: &outbox.channel_id,
-                    video_id: &catchup.video_id,
-                };
-                self.observe_marker(site, &verdict).then(|| room.clone())
+                self.observe_marker(room, &outbox.channel_id, &catchup.video_id, &verdict)
+                    .then_some(room.as_str())
             })
             .collect()
     }
 
     fn observe_marker(
         &self,
-        site: Marker<'_>,
+        room: &str,
+        channel_id: &str,
+        video_id: &str,
         verdict: &Result<MarkerVerdict, serde_json::Error>,
     ) -> bool {
         let metrics = &self.inner.metrics;
-        let room_id = hololive_shared::privacylog::identifier_token(site.room);
-        let Marker {
-            channel_id,
-            video_id,
-            ..
-        } = site;
         match verdict {
             Ok(MarkerVerdict::Suppressed) => {
                 metrics.suppression(Suppression::Suppressed);
@@ -316,7 +289,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             Ok(MarkerVerdict::Stale) => false,
             Err(_) => {
                 tracing::warn!(
-                    room_id,
+                    room_id = hololive_shared::privacylog::identifier_token(room),
                     channel_id,
                     video_id,
                     "Failed to read live catchup upcoming suppression marker"
@@ -326,7 +299,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             }
             Ok(MarkerVerdict::InvalidTime(_)) => {
                 tracing::warn!(
-                    room_id,
+                    room_id = hololive_shared::privacylog::identifier_token(room),
                     channel_id,
                     video_id,
                     "Invalid live catchup upcoming suppression marker"

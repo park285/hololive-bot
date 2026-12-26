@@ -244,6 +244,40 @@ async fn a_send_cancelled_after_publish_keeps_the_published_claims() {
     }
 }
 
+#[tokio::test]
+async fn cancellation_after_multiple_commits_releases_only_rejected_claims() {
+    let harness = Harness::new().await;
+    let mut notifier = harness.notifier(at(NOW));
+    notifier.publisher = Publisher::new(
+        Store::new(harness.database.pool.clone()),
+        Arc::clone(&harness.wake),
+        1,
+    );
+    let policy = Policy::default();
+    let mut original = upcoming("v3", at(START));
+    original.title.push_str(" original");
+    let (result, error) = notifier
+        .send(vec![notification("seed", original, 5)], &policy)
+        .await;
+    assert_eq!(result.sent, 1, "{error:?}");
+    assert!(harness.woken().await);
+    harness.kv.stall_hashes(true);
+    let notifications =
+        ["v1", "v3", "v2"].map(|video| notification("room-a", upcoming(video, at(START)), 5));
+    tokio::select! {
+        result = notifier.send(Vec::from(notifications), &policy) => panic!("mark should block: {result:?}"),
+        ready = tokio::time::timeout(Duration::from_secs(5), harness.wake.notified()) => {
+            ready.expect("committed chunks");
+        }
+    }
+    expect_released(&harness.kv, &expected_keys("room-a", "v3")).await;
+    for video in ["v1", "v2"] {
+        for key in expected_keys("room-a", video) {
+            assert_eq!(harness.kv.value(&key).as_deref(), Some("1"), "{key}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_send_cancelled_between_its_claims_releases_the_first_pair() {
     let harness = Harness::new().await;

@@ -66,17 +66,14 @@ struct ContractRow {
 
 impl Prepared {
     pub fn new(lease: &LeaseProof, output: &RunOutput) -> Result<Self, Error> {
+        preflight(output)?;
         let observations = output.observations();
-        let cursors: Vec<Option<&str>> = (0..observations.len())
-            .map(|index| output.cursor(index).filter(|cursor| !cursor.is_empty()))
-            .collect();
-        preflight(observations, &cursors)?;
         validate(lease, observations)?;
-        let cursors = cursors
-            .iter()
-            .enumerate()
-            .map(|(index, cursor)| {
-                cursor
+        let cursors = (0..output.len())
+            .map(|index| {
+                output
+                    .cursor(index)
+                    .filter(|cursor| !cursor.is_empty())
                     .map(|cursor| object_cursor(cursor, index))
                     .transpose()
             })
@@ -147,7 +144,8 @@ impl Prepared {
     }
 }
 
-fn preflight(observations: &[Envelope], cursors: &[Option<&str>]) -> Result<(), Error> {
+fn preflight(output: &RunOutput) -> Result<(), Error> {
+    let observations = output.observations();
     if observations.is_empty() || observations.len() > MAX_PUBLISH_BATCH_SIZE {
         return Err(Error::invalid(format!(
             "observation count must be between 1 and {MAX_PUBLISH_BATCH_SIZE}"
@@ -160,8 +158,8 @@ fn preflight(observations: &[Envelope], cursors: &[Option<&str>]) -> Result<(), 
         }
         total = within_batch(total, observation.payload.len())?;
     }
-    for (index, cursor) in cursors.iter().enumerate() {
-        let length = cursor.map_or(0, str::len);
+    for index in 0..output.len() {
+        let length = output.cursor(index).map_or(0, str::len);
         if length > MAX_CURSOR_BYTES {
             return Err(Error::invalid(format!(
                 "checkpoint {index} cursor is too large"

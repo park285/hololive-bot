@@ -3,7 +3,6 @@ use std::sync::Arc;
 use hololive_api_shared::scheduleposter::PublishedSchedule;
 use hololive_store::member::Member;
 
-use super::flight::Job;
 use super::{Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::render::PrewarmError;
 use crate::render::draw::{Demand, Priority};
@@ -71,15 +70,17 @@ impl Inner {
         }
         let mut warmed = 0;
         for key in missing {
-            let job = Job {
-                key,
-                member: member.clone(),
-                schedule: schedule.clone(),
-                highlight: Vec::new(),
-                prefetched: Some(Arc::clone(&fetched)),
-                priority: Priority::Prewarm,
-            };
-            match self.flight(job).await {
+            match self
+                .flight(
+                    key,
+                    member,
+                    schedule,
+                    Vec::new(),
+                    Some(&fetched),
+                    Priority::Prewarm,
+                )
+                .await
+            {
                 Ok((_, true)) => warmed += 1,
                 Ok((_, false)) => {}
                 Err(error) if error.is_budget() => return Ok(warmed),

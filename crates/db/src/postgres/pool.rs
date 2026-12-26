@@ -42,7 +42,7 @@ impl managed::Manager for Connector {
 
     async fn create(&self) -> Result<PgConn, tokio_postgres::Error> {
         let _connecting = self.counters.connecting();
-        let (client, task) = self.transport.connect(&self.config).await?;
+        let (client, task) = Box::pin(self.transport.connect(&self.config)).await?;
         if let Some(statement) = &self.after_connect {
             client.batch_execute(statement.sql()).await?;
         }

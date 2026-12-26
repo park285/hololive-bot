@@ -62,6 +62,24 @@ async fn a_new_video_fans_out_to_each_subscribed_room_and_is_sent() {
 }
 
 #[tokio::test]
+async fn shared_audiences_keep_each_outbox_and_empty_audiences_separate() {
+    let fx = Fixture::new().await;
+    fx.subscribe("room-a", OutboxKind::NewVideo).await;
+    let first = fx.video(OutboxKind::NewVideo, "vid00000010", "first").await;
+    let empty = fx.video(OutboxKind::NewShort, "vid00000011", "empty").await;
+    let second = fx
+        .video(OutboxKind::NewVideo, "vid00000012", "second")
+        .await;
+
+    assert!(fx.process().await);
+
+    assert_eq!(fx.deliveries(first).await, ["room-a:SENT"]);
+    assert_eq!(fx.deliveries(second).await, ["room-a:SENT"]);
+    assert_eq!(fx.deliveries(empty).await, Vec::<String>::new());
+    assert_eq!(fx.outbox_status(empty).await, "SENT");
+}
+
+#[tokio::test]
 async fn an_outbox_without_subscribers_completes_without_deliveries() {
     let fx = Fixture::new().await;
     let outbox = fx

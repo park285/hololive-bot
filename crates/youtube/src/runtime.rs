@@ -212,7 +212,7 @@ impl<S: Store, P: Project> Plane<S, P> {
     }
 
     async fn run(self, stop: Stop) -> Result<(), Error> {
-        Box::pin(Arc::clone(&self.supervisor).run(self.projector, stop)).await
+        Box::pin(self.supervisor.run(self.projector, stop)).await
     }
 }
 

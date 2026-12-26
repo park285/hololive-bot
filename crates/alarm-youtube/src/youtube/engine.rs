@@ -205,13 +205,6 @@ impl Claimed {
         Self::single(self.rows[index].clone(), self.outboxes[index].clone())
     }
 
-    fn singles(self) -> impl Iterator<Item = Self> {
-        self.rows
-            .into_iter()
-            .zip(self.outboxes)
-            .map(|(row, outbox)| Self::single(row, outbox))
-    }
-
     const fn len(&self) -> usize {
         self.rows.len()
     }

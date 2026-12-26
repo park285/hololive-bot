@@ -20,7 +20,7 @@ use super::photos::Photos;
 use super::shared::SharedCache;
 use super::variant::{IndexFn, VariantPicker, random_index};
 
-pub(super) use card::{CardInput, card};
+pub(super) use card::card;
 use flight::Flights;
 #[cfg(test)]
 pub(super) use key::RENDER_REVISION;
@@ -200,15 +200,9 @@ impl Inner {
         let variant = self.pick_variant(&member.channel_id, request.variant_seed);
         let key = ScheduleKey::new(member, request.schedule, variant)
             .with_highlight(highlight_key(&highlight));
-        let job = flight::Job {
-            key,
-            member: member.clone(),
-            schedule: request.schedule.clone(),
-            highlight,
-            prefetched: None,
-            priority,
-        };
-        let (image, _) = self.flight(job).await?;
+        let (image, _) = self
+            .flight(key, member, request.schedule, highlight, None, priority)
+            .await?;
         Ok(image)
     }
 }

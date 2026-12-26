@@ -185,7 +185,10 @@ impl<'a> Reply<'a> {
             Err(error) => Err(error),
         };
         match rendered {
-            Ok(text) => Ok(text.trim_end_matches('\n').to_owned()),
+            Ok(mut text) => {
+                text.truncate(text.trim_end_matches('\n').len());
+                Ok(text)
+            }
             Err(error) => {
                 tracing::error!(template_key = key.as_str(), error = %error, "template render failed");
                 Err(error)

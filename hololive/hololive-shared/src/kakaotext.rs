@@ -6,13 +6,28 @@ const CODE_INDENT_COLUMNS: usize = 4;
 const TAB_STOP: usize = 4;
 
 pub fn markdown_literal(value: &str) -> String {
-    let lines = value.replace("\r\n", "\n").replace('\r', "\n");
-    let escaped = kakaoformat::escape_markdown(&lines.replace(ZERO_WIDTH_SPACE, ""));
-    escaped
-        .split('\n')
-        .map(neutralize_code_indent)
-        .collect::<Vec<_>>()
-        .join("\n")
+    let normalized;
+    let text = if value.contains(['\r', ZERO_WIDTH_SPACE]) {
+        normalized = value
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace(ZERO_WIDTH_SPACE, "");
+        &normalized
+    } else {
+        value
+    };
+    let escaped = kakaoformat::escape_markdown(text);
+    if !escaped.starts_with([' ', '\t']) && !escaped.contains('\n') {
+        return escaped;
+    }
+    let mut out = String::with_capacity(escaped.len());
+    for (index, line) in escaped.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        neutralize_code_indent(&mut out, line);
+    }
+    out
 }
 
 pub fn without_brackets(title: &str) -> String {
@@ -33,7 +48,7 @@ pub fn without_brackets(title: &str) -> String {
     }
 }
 
-fn neutralize_code_indent(line: &str) -> String {
+fn neutralize_code_indent(out: &mut String, line: &str) {
     let mut columns = 0;
     let mut indent = 0;
     for byte in line.bytes() {
@@ -45,12 +60,14 @@ fn neutralize_code_indent(line: &str) -> String {
         indent += 1;
     }
     if columns < CODE_INDENT_COLUMNS || indent == line.len() {
-        return line.to_owned();
+        out.push_str(line);
+        return;
     }
     let entity = if line.starts_with('\t') {
         "&#9;"
     } else {
         "&#32;"
     };
-    format!("{entity}{}", &line[1..])
+    out.push_str(entity);
+    out.push_str(&line[1..]);
 }

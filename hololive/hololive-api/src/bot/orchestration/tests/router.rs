@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_bot_commands::command::{
-    AlarmTarget, Command, CommandType, Context as CommandContext,
+    self, AlarmTarget, Command, CommandType, Context as CommandContext,
 };
 use hololive_bot_commands::formatter::Formatter;
+use hololive_bot_commands::handlers::upcoming::UPCOMING_HOURS;
 use hololive_bot_commands::handlers::{
     FallbackMetrics, HandlerError, ImageOptions, ReplySink, SendError, TextFile,
 };
@@ -136,6 +137,33 @@ async fn owned_replies(formatter: &Formatter) -> Vec<(Command, String)> {
                 member: String::new(),
             },
             error(ErrorKey::LiveStreamQueryFailed),
+        ),
+        (
+            Command::Upcoming(command::Upcoming::default()),
+            reply.upcoming_streams(&[], i64::from(UPCOMING_HOURS)).await,
+        ),
+        (
+            Command::Schedule(command::Schedule::default()),
+            error(ErrorKey::ScheduleNeedMemberName),
+        ),
+        (
+            Command::EventGrade(None),
+            "사용법: !이벤트등급 <점수> [jp|us|global] (기본: jp)".to_owned(),
+        ),
+        (
+            Command::Calendar(command::Calendar::default()),
+            reply.calendar(1, 1970, &[]).await,
+        ),
+        (
+            Command::BroadcastHistory(command::BroadcastHistory {
+                broadcast_type: "invalid".to_owned(),
+                ..command::BroadcastHistory::default()
+            }),
+            error(ErrorKey::BroadcastTypeUnknown),
+        ),
+        (
+            Command::BroadcastTime(command::BroadcastTime::default()),
+            formatter.broadcast_time_usage(),
         ),
         (
             Command::SchedulePoster {
@@ -313,23 +341,25 @@ async fn failed_error_replies_keep_their_send_outcome() {
             " error=\"reply rejected\"",
         ),
     ] {
-        let log = EventLog::start();
-        let sink = TextSink {
-            failure: Some(failure.clone()),
-            ..TextSink::default()
-        };
-        let error = router
-            .execute(&router_test_ctx(), &live_for_all(), &sink)
-            .await
-            .expect_err("error reply failed");
-        assert_eq!(error.is_outcome_unknown(), unknown);
-        assert!(
-            matches!(&error, RouteError::Handler(HandlerError::Send(sent)) if *sent == failure),
-            "{error:?}"
-        );
-        let outcomes = log.lines_with(COMMAND_OUTCOME);
-        assert_eq!(outcomes.len(), 1, "{outcomes:?}");
-        assert_outcome(&outcomes[0], event, detail);
+        for command in [live_for_all(), Command::Unknown] {
+            let log = EventLog::start();
+            let sink = TextSink {
+                failure: Some(failure.clone()),
+                ..TextSink::default()
+            };
+            let error = router
+                .execute(&router_test_ctx(), &command, &sink)
+                .await
+                .expect_err("error reply failed");
+            assert_eq!(error.is_outcome_unknown(), unknown);
+            assert!(
+                matches!(&error, RouteError::Handler(HandlerError::Send(sent)) if *sent == failure),
+                "{command:?}: {error:?}"
+            );
+            let outcomes = log.lines_with(COMMAND_OUTCOME);
+            assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+            assert_outcome(&outcomes[0], event, detail);
+        }
     }
 }
 
