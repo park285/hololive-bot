@@ -10,7 +10,9 @@ mod window;
 #[cfg(test)]
 mod tests;
 
+use std::io::Read as _;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_shared::coordination::CoordinationError;
@@ -28,6 +30,7 @@ pub use window::SlidingWindow;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_CA_FILE_BYTES: u64 = 1 << 20;
 
 #[derive(Clone, Debug, Default)]
 pub struct Config {
@@ -96,10 +99,50 @@ pub(crate) const fn command(operation: &'static str) -> impl Fn(redis::RedisErro
     move |source| Error::Command { operation, source }
 }
 
-pub(crate) fn eval(script: &'static str, keys: &[&str]) -> redis::Cmd {
-    let mut eval = redis::cmd("EVAL");
-    eval.arg(script).arg(keys.len()).arg(keys);
-    eval
+pub(crate) struct CachedScript {
+    source: &'static str,
+    sha1: OnceLock<String>,
+}
+
+impl CachedScript {
+    pub(crate) const fn new(source: &'static str) -> Self {
+        Self {
+            source,
+            sha1: OnceLock::new(),
+        }
+    }
+
+    fn sha1(&self) -> &str {
+        self.sha1.get_or_init(|| {
+            let digest = aws_lc_rs::digest::digest(
+                &aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY,
+                self.source.as_bytes(),
+            );
+            hololive_shared::hex::hex(digest.as_ref())
+        })
+    }
+
+    pub(crate) async fn invoke<T: redis::FromRedisValue>(
+        &self,
+        connection: &mut ConnectionManager,
+        keys: &[&str],
+        configure: impl Fn(&mut redis::Cmd),
+    ) -> redis::RedisResult<T> {
+        let mut evalsha = redis::cmd("EVALSHA");
+        evalsha.arg(self.sha1()).arg(keys.len()).arg(keys);
+        configure(&mut evalsha);
+        match evalsha.query_async(connection).await {
+            Err(error)
+                if error.kind() == redis::ErrorKind::Server(redis::ServerErrorKind::NoScript) =>
+            {
+                let mut eval = redis::cmd("EVAL");
+                eval.arg(self.source).arg(keys.len()).arg(keys);
+                configure(&mut eval);
+                eval.query_async(connection).await
+            }
+            outcome => outcome,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -160,7 +203,14 @@ fn client(config: &Config) -> Result<(redis::Client, &'static str), Error> {
             },
             "tls",
         ),
-        (true, true) => (ConnectionAddr::Tcp(config.host.clone(), config.port), "tcp"),
+        (true, true) => {
+            if !config.password.is_empty() {
+                return Err(Error::Config(
+                    "cache password over unencrypted TCP requires TLS or a Unix socket".to_owned(),
+                ));
+            }
+            (ConnectionAddr::Tcp(config.host.clone(), config.port), "tcp")
+        }
     };
     let mut settings = RedisConnectionInfo::default().set_db(config.db);
     if !config.username.is_empty() {
@@ -190,11 +240,22 @@ fn client(config: &Config) -> Result<(redis::Client, &'static str), Error> {
 }
 
 fn authority(path: &str) -> Result<Vec<u8>, Error> {
-    let pem = std::fs::read(path)
+    const CERT_HEADER: &[u8; 27] = b"-----BEGIN CERTIFICATE-----";
+
+    let file = std::fs::File::open(path)
         .map_err(|error| Error::Config(format!("read cache CA file: {error}")))?;
+    let mut pem = Vec::new();
+    file.take(MAX_CA_FILE_BYTES + 1)
+        .read_to_end(&mut pem)
+        .map_err(|error| Error::Config(format!("read cache CA file: {error}")))?;
+    if pem.len() as u64 > MAX_CA_FILE_BYTES {
+        return Err(Error::Config(format!(
+            "cache CA file exceeds {MAX_CA_FILE_BYTES} bytes"
+        )));
+    }
     if !pem
-        .windows(b"-----BEGIN CERTIFICATE-----".len())
-        .any(|window| window == b"-----BEGIN CERTIFICATE-----")
+        .array_windows::<{ CERT_HEADER.len() }>()
+        .any(|window| window == CERT_HEADER)
     {
         return Err(Error::Config(
             "cache CA file contains no certificates".to_owned(),

@@ -4,8 +4,7 @@ use hololive_db::migration::{File, LockConfig, sha256_hex, with_advisory_lock};
 use hololive_db::postgres::{Lease, Pool, Querier, Quoted, Statement};
 use tokio::sync::OnceCell;
 
-use crate::database::drop_database;
-use crate::migrations::{Error, db, install, migrations_dir, read_migrations};
+use crate::migrations::{Error, db, drop_database, install, migrations_dir, read_migrations};
 use crate::server;
 
 const TEMPLATE_MARKER: Statement = Statement::asset(include_str!("queries/template_marker.sql"));

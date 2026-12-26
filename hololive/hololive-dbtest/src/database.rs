@@ -2,10 +2,10 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_db::postgres::{self, AcquirePolicy, Config, Lease, Pool, Querier, Quoted, Template};
+use hololive_db::postgres::{self, AcquirePolicy, Config, Pool, Querier, Quoted, Template};
 use hololive_shared::secret::Secret;
 
-use crate::migrations::{Error, apply_migrations, db};
+use crate::migrations::{Error, apply_migrations, db, drop_database};
 use crate::{server, template};
 
 const TEST_CONNS: usize = 4;
@@ -196,14 +196,4 @@ pub async fn drop_named(name: &str) -> Result<(), Error> {
         .await
         .map_err(db("acquire base connection"))?;
     drop_database(&lease, name).await
-}
-
-pub async fn drop_database(lease: &Lease, name: &str) -> Result<(), Error> {
-    lease
-        .batch_execute(&format!(
-            "DROP DATABASE IF EXISTS {} WITH (FORCE)",
-            Quoted::identifier(name)
-        ))
-        .await
-        .map_err(db("drop database with force"))
 }

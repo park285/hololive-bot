@@ -504,6 +504,13 @@ async fn shutdown(
         stop_tasks(&tasks, drained_by)
     );
     let infra = match &collection {
+        Some(_) if scheduler.is_some() || servers.is_some() || background.is_some() => {
+            tracing::warn!(
+                runtime = RUNTIME_NAME,
+                "Skipping collector infrastructure close while borrowers are still running"
+            );
+            None
+        }
         Some(collection) => collection
             .infra
             .close(deadline)

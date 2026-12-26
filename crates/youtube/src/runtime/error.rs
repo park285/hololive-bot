@@ -16,7 +16,7 @@ pub enum Fault {
     },
     Projection {
         action: &'static str,
-        source: hololive_youtube_projection::Error,
+        source: crate::projection::Error,
     },
     Query {
         action: &'static str,
@@ -99,7 +99,7 @@ impl Wrap for hololive_youtube_observation::Error {
     }
 }
 
-impl Wrap for hololive_youtube_projection::Error {
+impl Wrap for crate::projection::Error {
     fn wrap(self, action: &'static str) -> Fault {
         Fault::Projection {
             action,
@@ -131,8 +131,8 @@ pub(super) fn claim_lost(error: &(dyn StdError + 'static)) -> bool {
 
 pub(super) fn input_read(error: &(dyn StdError + 'static)) -> bool {
     chain(error).any(|node| {
-        node.downcast_ref::<hololive_youtube_projection::Error>()
-            .is_some_and(hololive_youtube_projection::Error::is_input_read)
+        node.downcast_ref::<crate::projection::Error>()
+            .is_some_and(crate::projection::Error::is_input_read)
     })
 }
 
@@ -197,7 +197,7 @@ pub(in crate::runtime) fn transient_sql_state(code: &str) -> bool {
 pub enum Error {
     Invalid(Invalid),
     Role,
-    Refresher(hololive_youtube_projection::Error),
+    Refresher(crate::projection::Error),
     Prepare {
         step: &'static str,
         source: Fault,

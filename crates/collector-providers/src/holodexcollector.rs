@@ -13,8 +13,8 @@ use hololive_shared::secret::Secret;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
 use http::header::{ACCEPT, USER_AGENT};
 use http::{HeaderMap, HeaderName, HeaderValue};
-use reqwest::Url;
 use serde::Serialize;
+use url::Url;
 
 use hololive_collector_core::collecterr::{CollectError, configuration};
 use hololive_collector_core::collection::{

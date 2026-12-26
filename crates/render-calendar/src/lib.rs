@@ -28,13 +28,13 @@ use hololive_render::Photo;
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::encode_png;
 use hololive_render::draw::image::{Backdrop, Image};
-use hololive_render::draw::text::{Fallback, FontSet, Fonts};
+use hololive_render::draw::text::{Fallback, Fonts};
 use png::EncodingError;
 use thiserror::Error;
 use time::Month;
 
 pub use hololive_render::draw::MAX_CONCURRENT_RENDERS;
-pub use hololive_render::draw::text::FontError;
+pub use hololive_render::draw::text::{FontError, FontSet};
 
 #[cfg(test)]
 mod tests;
@@ -138,16 +138,21 @@ pub enum RenderError {
 }
 
 pub struct Renderer {
-    fonts: FontSet,
+    fonts: Arc<FontSet>,
     skies: [OnceLock<Backdrop>; 2],
 }
 
 impl Renderer {
     pub fn new() -> Result<Self, FontError> {
-        Ok(Self {
-            fonts: FontSet::load()?,
+        Ok(Self::with_fonts(Arc::new(FontSet::load()?)))
+    }
+
+    #[must_use]
+    pub const fn with_fonts(fonts: Arc<FontSet>) -> Self {
+        Self {
+            fonts,
             skies: [const { OnceLock::new() }; 2],
-        })
+        }
     }
 
     pub fn render(&self, page: &Page) -> Result<Vec<u8>, RenderError> {

@@ -4,10 +4,10 @@ use std::time::Duration;
 use hololive_shared::coordination::{Cache, CoordinationFuture};
 
 use super::window::ttl_seconds;
-use super::{Error, Valkey, command, eval};
+use super::{CachedScript, Error, Valkey, command};
 
-const MERGE_HASH: &str = include_str!("scripts/merge_hash.lua");
-const REFRESH_RECORD: &str = include_str!("scripts/refresh_record.lua");
+static MERGE_HASH: CachedScript = CachedScript::new(include_str!("scripts/merge_hash.lua"));
+static REFRESH_RECORD: CachedScript = CachedScript::new(include_str!("scripts/refresh_record.lua"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refresh {
@@ -78,10 +78,11 @@ impl Valkey {
         prefix: &[u8],
         ttl: Duration,
     ) -> Result<Refresh, Error> {
-        let reply: i64 = eval(REFRESH_RECORD, &[key])
-            .arg(prefix)
-            .arg(ttl_seconds(ttl))
-            .query_async(&mut self.connection())
+        let ttl_sec = ttl_seconds(ttl);
+        let reply: i64 = REFRESH_RECORD
+            .invoke(&mut self.connection(), &[key], |cmd| {
+                cmd.arg(prefix).arg(ttl_sec);
+            })
             .await
             .map_err(command("refresh matching record"))?;
         match reply {
@@ -141,10 +142,11 @@ impl Valkey {
         if fields.is_empty() {
             return Ok(());
         }
-        eval(MERGE_HASH, &[key])
-            .arg(ttl_seconds(ttl))
-            .arg(fields)
-            .query_async::<i64>(&mut self.connection())
+        let ttl_sec = ttl_seconds(ttl);
+        MERGE_HASH
+            .invoke::<i64>(&mut self.connection(), &[key], |cmd| {
+                cmd.arg(ttl_sec).arg(fields);
+            })
             .await
             .map(drop)
             .map_err(command("merge hash"))

@@ -39,7 +39,7 @@ needs_valkey=false
 for pkg in "${packages[@]}"; do
   cargo clippy --locked --all-targets -p "$pkg" -- -D warnings
   case "$pkg" in
-    hololive-bot-durability | hololive-process | hololive-po-broker | hololive-render | hololive-render-schedule | hololive-render-calendar) ;;
+    hololive-bot-durability | hololive-process | hololive-po-broker | hololive-render | hololive-render-schedule | hololive-render-calendar | hololive-model | hololive-shared | hololive-youtube-reconcile | hololive-collector-core | hololive-holodex) ;;
     hololive-valkey) needs_valkey=true ;;
     *) needs_postgres=true; needs_valkey=true ;;
   esac

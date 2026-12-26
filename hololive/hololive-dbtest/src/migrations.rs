@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use hololive_db::migration::{self, File, LoadError, load_dir, settle_constraints};
-use hololive_db::postgres::{self, Pool, Querier, Statement, Tx};
+use hololive_db::postgres::{self, Lease, Pool, Querier, Quoted, Statement, Tx};
 use thiserror::Error;
 
 const MIGRATIONS_DIR_ENV: &str = "HOLOLIVE_MIGRATIONS_DIR";
@@ -44,6 +44,16 @@ pub enum Error {
 
 pub fn db(context: &'static str) -> impl Fn(postgres::Error) -> Error {
     move |source| Error::Postgres { context, source }
+}
+
+pub async fn drop_database(lease: &Lease, name: &str) -> Result<(), Error> {
+    lease
+        .batch_execute(&format!(
+            "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+            Quoted::identifier(name)
+        ))
+        .await
+        .map_err(db("drop database with force"))
 }
 
 pub fn migrations_dir() -> PathBuf {

@@ -135,7 +135,7 @@ fn span(started_at: OffsetDateTime, entry: &BroadcastHistoryEntry, start: &str) 
         Some(ended_at) => format!(
             "{start}~{} · {}",
             end_time(started_at, ended_at),
-            text::duration(ended_at - started_at)
+            text::duration((ended_at - started_at).max(Duration::ZERO))
         ),
     }
 }
@@ -153,7 +153,9 @@ fn total_line(entries: &[BroadcastHistoryEntry]) -> String {
     let mut unknown = 0;
     for entry in entries {
         match (entry.started_at, entry.ended_at) {
-            (Some(started_at), Some(ended_at)) => total += ended_at - started_at,
+            (Some(started_at), Some(ended_at)) => {
+                total += (ended_at - started_at).max(Duration::ZERO);
+            }
             _ => unknown += 1,
         }
     }

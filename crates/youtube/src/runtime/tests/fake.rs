@@ -3,13 +3,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::projection::{Refreshed, RetentionRequest};
 use hololive_model::contracts::sourceobservation::{ObservationKind, Status};
 use hololive_shared::health::{Component, Health};
 use hololive_youtube_observation::{
     Claim, ClaimOptions, ClaimWork, ClaimedBatch, DeadLetterInput, ReleaseInput, RetentionBudget,
     RetentionConfig, RetentionResult, RetryInput,
 };
-use hololive_youtube_projection::{Refreshed, RetentionRequest};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use workercontract::QueueValues;
@@ -27,8 +27,7 @@ pub type Handler<I, T> = Box<dyn Fn(I) -> Reply<T> + Send + Sync>;
 type SourceResult<T> = Result<T, hololive_youtube_observation::Error>;
 pub type SourceCall = (SystemTime, Instant);
 pub type ProjectionCall = (RetentionRequest, Instant);
-type ProjectionRetention =
-    Result<hololive_youtube_projection::RetentionResult, hololive_youtube_projection::Error>;
+type ProjectionRetention = Result<crate::projection::RetentionResult, crate::projection::Error>;
 
 pub struct Hook<I, T>(pub Option<Handler<I, T>>);
 
@@ -120,7 +119,7 @@ impl Store for Fake {
         call(
             &self.retain_projection,
             (request, deadline),
-            Ok(hololive_youtube_projection::RetentionResult::default()),
+            Ok(crate::projection::RetentionResult::default()),
         )
         .await
     }
@@ -144,7 +143,7 @@ impl Store for Fake {
 
 #[derive(Default)]
 pub struct FakeProjector {
-    pub refresh: Hook<(), Result<Refreshed, hololive_youtube_projection::Error>>,
+    pub refresh: Hook<(), Result<Refreshed, crate::projection::Error>>,
 }
 
 pub fn refreshed() -> Refreshed {
@@ -161,7 +160,7 @@ impl Project for FakeProjector {
         &mut self,
         _: SystemTime,
         _: Instant,
-    ) -> Result<Refreshed, hololive_youtube_projection::Error> {
+    ) -> Result<Refreshed, crate::projection::Error> {
         call(&self.refresh, (), Ok(refreshed())).await
     }
 }

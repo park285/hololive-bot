@@ -39,6 +39,12 @@ WITH clock AS MATERIALIZED (
 ), picked AS (
     SELECT id FROM ranked_units
     WHERE cumulative_deliveries <= $1::INT OR ordinal = 1
+), locked_deliveries AS MATERIALIZED (
+    SELECT d.id
+    FROM alarm_dispatch_deliveries d
+    WHERE d.send_unit_id IN (SELECT id FROM picked)
+    ORDER BY d.id ASC
+    FOR UPDATE OF d
 )
 UPDATE alarm_dispatch_deliveries d
 SET status = 'retry',
@@ -49,6 +55,6 @@ SET status = 'retry',
     last_error = 'lease expired before external send',
     last_error_code = 'lease_expired',
     updated_at = clock.now
-FROM picked CROSS JOIN clock
-WHERE d.send_unit_id = picked.id
+FROM locked_deliveries ld CROSS JOIN clock
+WHERE d.id = ld.id
   AND d.status = 'leased' AND d.lock_expires_at < clock.now

@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_db::postgres::{Interval, Pool, Querier, Statement};
-use hololive_youtube_observation::TIME_FINALIZATION_FIRST_ATTEMPT_DELAY;
-use hololive_youtube_projection::{
+use crate::projection::{
     InputReader, PolicyBuilder, Refreshed, Refresher, default_policy_schedules,
 };
+use hololive_db::postgres::{Interval, Pool, Querier, Statement};
+use hololive_youtube_observation::TIME_FINALIZATION_FIRST_ATTEMPT_DELAY;
 
 use super::super::collection::CollectionMetrics;
 use super::super::roster::Roster;

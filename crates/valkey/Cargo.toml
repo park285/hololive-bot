@@ -10,6 +10,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+aws-lc-rs.workspace = true
 hololive-shared.workspace = true
 redis.workspace = true
 thiserror.workspace = true

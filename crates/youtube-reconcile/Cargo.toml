@@ -10,11 +10,11 @@ publish.workspace = true
 hololive-model.workspace = true
 hololive-shared.workspace = true
 hololive-youtube-canonical.workspace = true
-reqwest.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 time.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

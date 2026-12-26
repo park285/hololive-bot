@@ -100,14 +100,26 @@ impl Calendar {
         config: CalendarConfig,
         executor: RenderExecutor,
     ) -> Result<Self, hololive_render_calendar::FontError> {
-        Ok(Self::with_draw(
+        Ok(Self::with_fonts_and_executor(
+            config,
+            Arc::new(hololive_render_calendar::FontSet::load()?),
+            executor,
+        ))
+    }
+
+    pub fn with_fonts_and_executor(
+        config: CalendarConfig,
+        fonts: Arc<hololive_render_calendar::FontSet>,
+        executor: RenderExecutor,
+    ) -> Self {
+        Self::with_draw(
             config,
             Drawing::new(
-                Arc::new(hololive_render_calendar::Renderer::new()?),
+                Arc::new(hololive_render_calendar::Renderer::with_fonts(fonts)),
                 executor,
             ),
             random_index,
-        ))
+        )
     }
 
     pub(super) fn with_draw(

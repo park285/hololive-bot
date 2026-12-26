@@ -25,7 +25,6 @@ workercontract.workspace = true
 [dev-dependencies]
 hololive-alarm-youtube = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
-hololive-shared.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile.workspace = true

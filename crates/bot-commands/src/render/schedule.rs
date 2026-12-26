@@ -92,10 +92,22 @@ impl Schedule {
         config: ScheduleConfig,
         executor: RenderExecutor,
     ) -> Result<Self, hololive_render_schedule::FontError> {
-        Ok(Self::with_draw(
+        Ok(Self::with_fonts_and_executor(
+            config,
+            Arc::new(hololive_render_schedule::FontSet::load()?),
+            executor,
+        ))
+    }
+
+    pub fn with_fonts_and_executor(
+        config: ScheduleConfig,
+        fonts: Arc<hololive_render_schedule::FontSet>,
+        executor: RenderExecutor,
+    ) -> Self {
+        Self::with_draw(
             config,
             Drawing::new(
-                Arc::new(hololive_render_schedule::Renderer::new()?),
+                Arc::new(hololive_render_schedule::Renderer::with_fonts(fonts)),
                 executor,
             ),
             random_index,
@@ -103,7 +115,7 @@ impl Schedule {
                 entries: CACHE_LIMITS.0,
                 bytes: CACHE_LIMITS.1,
             },
-        ))
+        )
     }
 
     pub(super) fn with_draw(

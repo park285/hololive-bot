@@ -23,26 +23,7 @@ pub struct TextFile<'a> {
     pub text: &'a str,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListReply {
-    pub title: String,
-    pub entries: Vec<ListEntry>,
-    pub more_path: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListSpace {
-    pub capacity: usize,
-    pub more_path: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListEntry {
-    pub title: String,
-    pub description: String,
-    pub image_url: String,
-    pub link: String,
-}
+pub use crate::formatter::{ListEntry, ListReply, ListSpace};
 
 pub trait ReplySink: Send + Sync {
     fn format(&self) -> Format;

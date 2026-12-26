@@ -21,10 +21,10 @@ pub use history::{
 };
 pub use lists::{AlarmListEntry, DirectoryEntry, DirectoryGroup};
 pub use streams::{
-    LIVE_PAGE_PATH, MAX_PAGE_CHANNELS, PAGE_CHANNEL_PARAM, PAGE_DAYS_PARAM, SCHEDULE_PAGE_PATH,
-    Stream, StreamPageView, StreamRow, UPCOMING_PAGE_PATH, is_page_channel_id, live_list,
-    live_page, live_streams, picked_page, schedule_page, schedule_page_path, upcoming_page,
-    upcoming_page_path,
+    LIVE_PAGE_PATH, ListEntry, ListReply, ListSpace, MAX_PAGE_CHANNELS, PAGE_CHANNEL_PARAM,
+    PAGE_DAYS_PARAM, SCHEDULE_PAGE_PATH, Stream, StreamPageView, StreamRow, UPCOMING_PAGE_PATH,
+    is_page_channel_id, live_list, live_page, live_streams, picked_page, schedule_page,
+    schedule_page_path, upcoming_page, upcoming_page_path,
 };
 
 const DEFAULT_PREFIX: &str = "!";

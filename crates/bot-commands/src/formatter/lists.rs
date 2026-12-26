@@ -187,11 +187,7 @@ impl Reply<'_> {
         let groups: Vec<view::DirectoryGroup> = groups.iter().filter_map(directory_group).collect();
         let shown: usize = groups.iter().map(|group| group.members.len()).sum();
         let context = view::MemberDirectory {
-            total: if total <= 0 {
-                total + count(shown)
-            } else {
-                total
-            },
+            total: if total <= 0 { count(shown) } else { total },
             groups,
         };
         self.render_response(

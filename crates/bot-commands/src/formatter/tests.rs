@@ -690,3 +690,44 @@ fn truncate_counts_characters() {
     assert_eq!(text::truncate("가나".to_owned(), 3), "가나");
     assert_eq!(text::truncate("abc".to_owned(), 3), "abc");
 }
+
+#[tokio::test]
+async fn negative_directory_total_and_inverted_history_duration_are_clamped() {
+    let (_db, formatter) = crate::handlers::tests::test_formatter().await;
+    let reply = formatter.reply(Format::Plain, OffsetDateTime::UNIX_EPOCH);
+    let groups = [DirectoryGroup {
+        group_name: "JP".to_owned(),
+        members: vec![
+            DirectoryEntry {
+                primary_name: "페코라".to_owned(),
+                secondary_name: String::new(),
+            },
+            DirectoryEntry {
+                primary_name: "마린".to_owned(),
+                secondary_name: String::new(),
+            },
+        ],
+    }];
+    let rendered = reply.member_directory(&groups, -5).await;
+    assert!(rendered.contains('2'), "{rendered}");
+    assert!(!rendered.contains("-3"), "{rendered}");
+
+    let started = OffsetDateTime::from_unix_timestamp(2000).expect("ts");
+    let ended = OffsetDateTime::from_unix_timestamp(1000).expect("ts");
+    let summary = BroadcastTimeSummary {
+        member_name: "페코라".to_owned(),
+        show_members: false,
+        days: 7,
+        entries: vec![BroadcastHistoryEntry {
+            member_name: "페코라".to_owned(),
+            type_label: "방송".to_owned(),
+            started_at: Some(started),
+            ended_at: Some(ended),
+            ..BroadcastHistoryEntry::default()
+        }],
+        partial: false,
+    };
+    let time_reply = reply.broadcast_time(&summary);
+    assert!(time_reply.contains("합계 0분 · 1회"), "{time_reply}");
+    assert!(!time_reply.contains('-'), "{time_reply}");
+}

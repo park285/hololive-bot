@@ -6,7 +6,9 @@ use tokio::time::Instant;
 
 use redis::aio::ConnectionManager;
 
-use super::{Error, Valkey, command};
+use super::{CachedScript, Error, Valkey, command};
+
+static SIGNAL_WAKEUP: CachedScript = CachedScript::new(include_str!("scripts/signal_wakeup.lua"));
 
 const GUARD_TTL_SECONDS: u64 = 3;
 const QUEUE_TTL_SECONDS: u64 = 5;
@@ -73,31 +75,21 @@ impl Signaler {
     pub async fn signal(&self) {
         let deadline = Instant::now() + SIGNAL_TIMEOUT;
         let mut connection = self.connection.clone();
-        let mut guard = redis::cmd("SET");
-        guard
-            .arg(self.channel.guard)
-            .arg("1")
-            .arg("NX")
-            .arg("EX")
-            .arg(GUARD_TTL_SECONDS);
-        let guarded = guard.query_async::<Option<String>>(&mut connection);
-        match within(deadline, "acquire wakeup guard", guarded).await {
-            Ok(Some(_)) => {}
-            Ok(None) => return self.observe(Signal::Suppressed),
-            Err(error) => return self.fail(Signal::Failed, &error),
-        }
-        let mut push = redis::cmd("LPUSH");
-        push.arg(self.channel.queue).arg("1");
-        let pushed = push.query_async::<i64>(&mut connection);
-        if let Err(error) = within(deadline, "push wakeup", pushed).await {
-            return self.fail(Signal::Failed, &error);
-        }
-        self.observe(Signal::Sent);
-        let mut expire = redis::cmd("EXPIRE");
-        expire.arg(self.channel.queue).arg(QUEUE_TTL_SECONDS);
-        let expired = expire.query_async::<i64>(&mut connection);
-        if let Err(error) = within(deadline, "expire wakeup", expired).await {
-            self.fail(Signal::ExpireFailed, &error);
+        let keys = [self.channel.guard, self.channel.queue];
+        let signaled = SIGNAL_WAKEUP.invoke::<i64>(&mut connection, &keys, |cmd| {
+            cmd.arg(GUARD_TTL_SECONDS).arg(QUEUE_TTL_SECONDS);
+        });
+        match within(deadline, "signal wakeup", signaled).await {
+            Ok(1) => self.observe(Signal::Sent),
+            Ok(0) => self.observe(Signal::Suppressed),
+            Ok(other) => self.fail(
+                Signal::Failed,
+                &Error::Reply {
+                    operation: "signal wakeup",
+                    detail: format!("unexpected wakeup script result: {other}"),
+                },
+            ),
+            Err(error) => self.fail(Signal::Failed, &error),
         }
     }
 
