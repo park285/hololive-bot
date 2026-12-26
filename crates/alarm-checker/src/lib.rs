@@ -55,24 +55,20 @@ fn channel_of(stream: &Stream) -> &str {
     }
 }
 
-fn ensure_scheduled(stream: &Stream, fallback: OffsetDateTime) -> Stream {
-    let mut resolved = stream.clone();
-    if stream.start_scheduled.is_some_and(|start| !start.is_zero()) {
-        return resolved;
+fn ensure_scheduled(stream: &mut Stream, fallback: OffsetDateTime) {
+    if stream.start_scheduled.is_none_or(Timestamp::is_zero) {
+        stream.start_scheduled = match stream.start_actual.filter(|actual| !actual.is_zero()) {
+            Some(actual) => Some(actual.utc()),
+            None => Timestamp::new(dedup::minute(fallback)),
+        };
     }
-    resolved.start_scheduled = match stream.start_actual.filter(|actual| !actual.is_zero()) {
-        Some(actual) => Some(actual.utc()),
-        None => Timestamp::new(dedup::minute(fallback)),
-    };
-    resolved
 }
 
-fn unique(values: impl IntoIterator<Item = String>) -> Vec<String> {
+fn unique<'a>(values: impl IntoIterator<Item = &'a str>) -> impl Iterator<Item = &'a str> {
     let mut seen = std::collections::HashSet::new();
     values
         .into_iter()
-        .filter(|value| !value.is_empty() && seen.insert(value.clone()))
-        .collect()
+        .filter(move |&value| !value.is_empty() && seen.insert(value))
 }
 
 #[derive(Clone, Copy, Debug)]

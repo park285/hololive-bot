@@ -157,7 +157,9 @@ impl Batch<'_> {
             })
             .collect();
         if let [single] = broadcasts.as_slice() {
-            let context = self.item(single, NO_GROUP_MINUTES, members).await?;
+            let context = self
+                .item(single, NO_GROUP_MINUTES, watch_url(single), members)
+                .await?;
             let mut variants = self
                 .variants(
                     TemplateKey::AlarmDispatchNotification,
@@ -192,9 +194,8 @@ impl Batch<'_> {
         let minutes = group_minutes(broadcasts);
         let mut entries = Vec::with_capacity(broadcasts.len());
         for broadcast in broadcasts {
-            let mut entry = self.item(broadcast, minutes, members).await?;
-            entry.url = self.group_url(broadcast);
-            entries.push(entry);
+            let url = self.group_url(broadcast);
+            entries.push(self.item(broadcast, minutes, url, members).await?);
         }
         Ok(AlarmDispatchGroup {
             minutes_until: minutes,
@@ -209,6 +210,7 @@ impl Batch<'_> {
         &self,
         broadcast: &Broadcast,
         group_minutes: i64,
+        url: String,
         members: &mut Members,
     ) -> Result<AlarmDispatch, Error> {
         let starting = broadcast.is_starting();
@@ -222,7 +224,7 @@ impl Batch<'_> {
         Ok(AlarmDispatch {
             member_name: self.broadcast_member(broadcast, members).await?,
             title: self.title(broadcast)?,
-            url: watch_url(broadcast),
+            url,
             collab_members,
             schedule_message: broadcast.schedule_change_message.trim().to_owned(),
             minutes_until: broadcast.minutes_until,
@@ -248,15 +250,12 @@ impl Batch<'_> {
     }
 
     fn group_url(&self, broadcast: &Broadcast) -> String {
-        let resolved = watch_url(broadcast);
-        let (Some(stream), Some(origin)) = (&broadcast.stream, self.short_link_origin) else {
-            return resolved;
-        };
-        let video = stream.id.trim();
-        if resolved.is_empty() || !streampage::is_video_id(video) {
-            return resolved;
+        if let (Some(stream), Some(origin)) = (&broadcast.stream, self.short_link_origin)
+            && streampage::is_video_id(stream.id.trim())
+        {
+            return format!("{origin}{SHORT_LINK_PATH}{}", stream.id.trim());
         }
-        format!("{origin}{SHORT_LINK_PATH}{video}")
+        watch_url(broadcast)
     }
 
     async fn variants<C: Context + Sync>(

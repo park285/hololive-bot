@@ -163,11 +163,11 @@ impl LiveSummary {
 
     const fn reviews(&self) -> [(&'static str, i64); 5] {
         [
-            ("state_mismatch", self.state_mismatch),
             ("legacy_unreviewed", self.records.legacy_unreviewed),
-            ("unresolved_unreviewed", self.records.unresolved_unreviewed),
             ("scheduled_before_now", self.past_due),
             ("scheduled_overdue_7d", self.past_due_7d),
+            ("state_mismatch", self.state_mismatch),
+            ("unresolved_unreviewed", self.records.unresolved_unreviewed),
         ]
     }
 }
@@ -188,14 +188,14 @@ impl Records {
 
     const fn classified(&self) -> [(&'static str, i64); 8] {
         [
-            ("retained_total", self.retained_total),
-            ("metadata_only", self.metadata_only),
-            ("unresolved_unreviewed", self.unresolved_unreviewed),
-            ("metadata_never_checked", self.metadata_never_checked),
-            ("legacy_unreviewed", self.legacy_unreviewed),
-            ("legacy_not_due", self.legacy_not_due),
             ("closed_unresolved", self.closed_unresolved),
+            ("legacy_not_due", self.legacy_not_due),
+            ("legacy_unreviewed", self.legacy_unreviewed),
+            ("metadata_never_checked", self.metadata_never_checked),
+            ("metadata_only", self.metadata_only),
             ("never_checked", self.never_checked),
+            ("retained_total", self.retained_total),
+            ("unresolved_unreviewed", self.unresolved_unreviewed),
         ]
     }
 }
@@ -312,29 +312,23 @@ impl State {
 }
 
 fn export_live(families: &mut Families, live: &LiveSummary) {
-    let states = BTreeMap::from([
-        ("LIVE", live.states[0]),
-        ("UPCOMING", live.states[1]),
-        ("other", live.states[2]),
-    ]);
-    for (state, value) in states {
+    for (state, value) in ["LIVE", "UPCOMING", "other"].into_iter().zip(live.states) {
         families.add(LIVE_STATES, &[("state", state)], float(value));
     }
-    for (reason, value) in BTreeMap::from(live.reviews()) {
+    for (reason, value) in live.reviews() {
         families.add(LIVE_REVIEW, &[("reason", reason)], float(value));
     }
-    for (classification, value) in BTreeMap::from(live.records.classified()) {
+    for (classification, value) in live.records.classified() {
         families.add(
             LIFECYCLE_RECORDS,
             &[("classification", classification)],
             float(value),
         );
     }
-    let ages = BTreeMap::from([
+    for (classification, age) in [
         ("legacy_unreviewed", live.oldest_check_age),
         ("metadata_only", live.metadata_check_age),
-    ]);
-    for (classification, age) in ages {
+    ] {
         families.add(
             LIFECYCLE_CHECK_AGE,
             &[("classification", classification)],

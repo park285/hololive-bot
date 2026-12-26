@@ -70,7 +70,7 @@ struct Formatted {
     failures: HashSet<i64>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 struct Meta {
     room_id: String,
     channel_id: String,
@@ -235,24 +235,27 @@ fn group_rows(rows: Vec<Delivery>, outboxes: &HashMap<i64, Outbox>) -> (Vec<Grou
 }
 
 fn frozen_groups(
-    rows: &[Delivery],
+    mut rows: Vec<Delivery>,
     outboxes: &HashMap<i64, Outbox>,
     frozen: Vec<FrozenRequest>,
 ) -> (Vec<Group>, Vec<Delivery>) {
-    let mut pending: HashMap<i64, Delivery> =
-        rows.iter().map(|row| (row.id, row.clone())).collect();
-    let mut groups = Vec::new();
+    if frozen.is_empty() {
+        return (Vec::new(), rows);
+    }
+    let mut pending: HashMap<i64, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| (row.id, index))
+        .collect();
+    let mut groups = Vec::with_capacity(frozen.len());
     for request in frozen {
         let mut claimed = Claimed::default();
         for id in &request.member_ids {
-            let Some(row) = pending.remove(id) else {
-                continue;
-            };
-            match outboxes.get(&row.outbox_id) {
-                Some(outbox) => claimed.push(row, outbox.clone()),
-                None => {
-                    pending.insert(row.id, row);
-                }
+            if let Some(&index) = pending.get(id)
+                && let Some(outbox) = outboxes.get(&rows[index].outbox_id)
+            {
+                pending.remove(id);
+                claimed.push(rows[index].clone(), outbox.clone());
             }
         }
         let Some(first) = claimed.outboxes.first() else {
@@ -268,12 +271,8 @@ fn frozen_groups(
             claimed,
         });
     }
-    let remaining = rows
-        .iter()
-        .filter(|row| pending.contains_key(&row.id))
-        .cloned()
-        .collect();
-    (groups, remaining)
+    rows.retain(|row| pending.contains_key(&row.id));
+    (groups, rows)
 }
 
 impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
@@ -326,7 +325,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             tracing::error!(logical_key_hash = %blocked.key_hash, invariant_reason = blocked.reason.label(), "Blocked invalid logical delivery group");
         }
         let mut tally = Tally {
-            touched: prepared.touched_outbox_ids.clone(),
+            touched: prepared.touched_outbox_ids,
             ..Tally::default()
         };
         if !prepared.active.is_empty() {
@@ -444,7 +443,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
                 return Tally::default();
             }
         };
-        let (mut groups, remaining) = frozen_groups(&rows, &outboxes, frozen);
+        let (mut groups, remaining) = frozen_groups(rows, &outboxes, frozen);
         let (unfrozen, orphans) = group_rows(remaining, &outboxes);
         groups.extend(unfrozen);
         let formatted = Arc::new(self.preformat(&groups).await);
@@ -463,7 +462,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             let mut task = Task {
                 engine: self.clone(),
                 formatted: Arc::clone(formatted),
-                meta: group.meta.clone(),
+                meta: group.meta,
                 tally: Tally::default(),
             };
             let slots = Arc::clone(&slots);

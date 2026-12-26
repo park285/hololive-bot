@@ -98,9 +98,13 @@ impl<'a> Participants<'a> {
     }
 
     pub fn has_overflow_marker(row: &Row) -> bool {
-        row.with_ko
-            .iter()
-            .any(|name| normalize_label(name) == OTHERS_MARKER)
+        let normalizer = ComposingNormalizerBorrowed::new_nfkc();
+        row.with_ko.iter().any(|name| {
+            normalizer
+                .normalize(name)
+                .split_whitespace()
+                .eq(OTHERS_MARKER.split_whitespace())
+        })
     }
 
     pub fn external_guests(&self, row: &Row) -> HashSet<String> {

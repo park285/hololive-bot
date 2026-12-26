@@ -102,7 +102,11 @@ pub async fn resolve_target<L: MemberLookup, R: ReplySink>(
         && !group.members.is_empty()
     {
         return Ok(LookupOutcome::Resolved(Target {
-            channel_ids: group.channel_ids().into_iter().map(str::to_owned).collect(),
+            channel_ids: group
+                .members
+                .into_iter()
+                .map(|member| member.channel_id)
+                .collect(),
             name: group.name,
             group: true,
         }));

@@ -74,10 +74,7 @@ pub(super) fn limited(streams: &[Stream]) -> &[Stream] {
 }
 
 fn truncate_title(title: &str) -> String {
-    text::truncate(
-        &text::collapse(&text::without_zero_width(title)),
-        TITLE_MAX_CHARS,
-    )
+    text::truncate(text::clean_title(title), TITLE_MAX_CHARS)
 }
 
 fn live_elapsed(started_at: Option<OffsetDateTime>, as_of: OffsetDateTime) -> String {
@@ -173,13 +170,13 @@ impl Reply<'_> {
     fn schedule_entry(self, stream: &Stream) -> view::ScheduleEntry {
         let label = mekparkhost::identify(&stream.channel_id, &stream.title).label();
         let title = if label.is_empty() {
-            stream.title.clone()
+            truncate_title(&stream.title)
         } else {
-            format!("{label} · {}", stream.title)
+            truncate_title(&format!("{label} · {}", stream.title))
         };
         view::ScheduleEntry {
             is_live: stream.is_live,
-            title: truncate_title(&title),
+            title,
             time_info: if stream.is_live {
                 String::new()
             } else {
@@ -267,13 +264,13 @@ impl Reply<'_> {
                 return self.member_not_live(member_name).await;
             }
         }
-        let streams = live_streams(snapshot, collab_members);
-        let shown = limited(&streams);
         let context = view::LiveStreams {
-            count: count(streams.len()),
-            streams: shown
+            count: count(snapshot.items.len()),
+            streams: snapshot
+                .items
                 .iter()
-                .map(|stream| self.live_view(stream, snapshot.as_of))
+                .take(DISPLAY_LIMIT)
+                .map(|item| self.live_view(&live_stream(item, collab_members), snapshot.as_of))
                 .collect(),
         };
         let Ok(mut rendered) = self.render(TemplateKey::CmdLiveStreams, &context).await else {
@@ -282,7 +279,10 @@ impl Reply<'_> {
         if snapshot.truncated {
             rendered = insert_head_notice(&rendered, LIVE_TRUNCATED);
         }
-        self.fold(rendered, templateview::should_fold_items(shown.len()))
+        self.fold(
+            rendered,
+            templateview::should_fold_items(context.streams.len()),
+        )
     }
 
     pub fn upcoming_list(
@@ -338,21 +338,18 @@ pub fn live_list<S: BuildHasher>(
     if !fits_list(snapshot.items.len(), capacity) {
         return None;
     }
-    let streams = live_streams(snapshot, collab_members);
-    let shown = list_window(&streams, capacity);
-    let more = shown.len() < streams.len() || snapshot.truncated;
+    let shown = list_window(&snapshot.items, capacity);
+    let more = shown.len() < snapshot.items.len() || snapshot.truncated;
     Some(ListReply {
-        title: format!(
-            "{LIVE_LIST_TITLE} {}명",
-            member_count(&streams, snapshot.truncated)
-        ),
+        title: format!("{LIVE_LIST_TITLE} {}명", member_count(snapshot)),
         more_path: more.then(|| LIVE_PAGE_PATH.to_owned()),
         entries: shown
             .iter()
-            .map(|stream| {
+            .map(|item| {
+                let stream = live_stream(item, collab_members);
                 list_entry(
-                    stream,
-                    stream_name(stream),
+                    &stream,
+                    stream_name(&stream),
                     live_elapsed(stream.start_actual, snapshot.as_of),
                 )
             })
@@ -418,7 +415,7 @@ pub fn live_page<S: BuildHasher>(
     let streams = live_streams(snapshot, collab_members);
     StreamPageView {
         heading: LIVE_PAGE_HEADING.to_owned(),
-        count: member_count(&streams, snapshot.truncated),
+        count: member_count(snapshot),
         unit: "명",
         live: true,
         empty: if snapshot.status == Status::Complete {
@@ -475,10 +472,9 @@ pub fn picked_page(
     streams: &[Stream],
     now: OffsetDateTime,
 ) -> StreamPageView {
-    let picked: Vec<Stream> = video_ids
+    let picked: Vec<&Stream> = video_ids
         .iter()
         .filter_map(|id| streams.iter().find(|stream| stream.id == *id))
-        .cloned()
         .collect();
     StreamPageView {
         heading: PICKED_PAGE_HEADING.to_owned(),
@@ -487,13 +483,16 @@ pub fn picked_page(
         live: !picked.is_empty() && picked.iter().all(|stream| stream.is_live),
         empty: NO_PICKED,
         updated_at: text::clock(now),
-        rows: page_rows(&picked, now),
+        rows: page_rows(picked, now),
     }
 }
 
-fn page_rows(streams: &[Stream], now: OffsetDateTime) -> Vec<StreamRow> {
+fn page_rows<'a>(
+    streams: impl IntoIterator<Item = &'a Stream>,
+    now: OffsetDateTime,
+) -> Vec<StreamRow> {
     streams
-        .iter()
+        .into_iter()
         .map(|stream| {
             let (when, note) = if stream.is_live {
                 (live_elapsed(stream.start_actual, now), String::new())
@@ -531,20 +530,21 @@ fn thumbnail_url(stream: &Stream) -> String {
     format!("{THUMBNAIL_URL}{}/mqdefault.jpg", stream.id)
 }
 
-fn member_count(streams: &[Stream], truncated: bool) -> String {
-    let members = streams
+fn member_count(snapshot: &Snapshot) -> String {
+    let members = snapshot
+        .items
         .iter()
-        .map(|stream| stream.channel_id.as_str())
+        .map(|item| item.channel_id.as_str())
         .collect::<std::collections::HashSet<_>>()
         .len();
-    if truncated {
+    if snapshot.truncated {
         format!("{members}+")
     } else {
         members.to_string()
     }
 }
 
-fn list_window(streams: &[Stream], capacity: usize) -> &[Stream] {
+fn list_window<T>(streams: &[T], capacity: usize) -> &[T] {
     &streams[..streams.len().min(capacity.min(LIST_LIMIT))]
 }
 
@@ -554,27 +554,25 @@ const fn fits_list(len: usize, capacity: usize) -> bool {
 
 fn stream_name(stream: &Stream) -> String {
     let name = mekparkhost::display_name(&stream.channel_id, &stream.title, &stream.channel_name);
-    text::collapse(&text::without_zero_width(&name))
+    text::clean_title(&name)
 }
 
 fn list_entry(stream: &Stream, title: String, lead: String) -> ListEntry {
     let collabs = stream.collab_members();
-    let parts = [
-        lead,
-        if collabs.is_empty() {
-            collabs
-        } else {
-            format!("콜라보 {collabs}")
-        },
-        truncate_title(&without_brackets(&stream.title)),
-    ];
+    let mut description = lead;
+    let note = truncate_title(&without_brackets(&stream.title));
+    for (prefix, part) in [("콜라보 ", collabs), ("", note)] {
+        if !part.is_empty() {
+            if !description.is_empty() {
+                description.push_str(" · ");
+            }
+            description.push_str(prefix);
+            description.push_str(&part);
+        }
+    }
     ListEntry {
         title,
-        description: parts
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · "),
+        description,
         image_url: thumbnail_url(stream),
         link: stream.url(),
     }
@@ -587,19 +585,26 @@ pub fn live_streams<S: BuildHasher>(
     snapshot
         .items
         .iter()
-        .map(|item| Stream {
-            id: item.video_id.clone(),
-            channel_id: item.channel_id.clone(),
-            channel_name: item.channel_name.clone(),
-            title: item.title.clone(),
-            is_live: true,
-            start_actual: item.started_at,
-            org: item.org.clone(),
-            collabo_talent_names: collab_members
-                .get(&item.video_id)
-                .cloned()
-                .unwrap_or_default(),
-            ..Stream::default()
-        })
+        .map(|item| live_stream(item, collab_members))
         .collect()
+}
+
+fn live_stream<S: BuildHasher>(
+    item: &crate::livequery::Item,
+    collab_members: &HashMap<String, Vec<String>, S>,
+) -> Stream {
+    Stream {
+        id: item.video_id.clone(),
+        channel_id: item.channel_id.clone(),
+        channel_name: item.channel_name.clone(),
+        title: item.title.clone(),
+        is_live: true,
+        start_actual: item.started_at,
+        org: item.org.clone(),
+        collabo_talent_names: collab_members
+            .get(&item.video_id)
+            .cloned()
+            .unwrap_or_default(),
+        ..Stream::default()
+    }
 }

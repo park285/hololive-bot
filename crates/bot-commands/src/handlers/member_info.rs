@@ -51,14 +51,6 @@ impl<L: MemberLookup> MemberInfoHandler<L> {
         if query.is_empty() {
             return self.render_directory(ctx).await;
         }
-        self.lookup_and_reply(ctx, query).await
-    }
-
-    async fn lookup_and_reply<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        query: &str,
-    ) -> Result<(), HandlerError> {
         let roster = self.lookup.roster().await?;
         let matches = info_candidates(roster.members(), query);
         match matches.len() {

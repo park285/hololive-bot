@@ -160,7 +160,8 @@ fn channel_envelopes(
     allowed: &BTreeSet<&str>,
     out: &mut Vec<Envelope>,
 ) -> Result<(), CollectError> {
-    if input.job().emits(Kind::LiveSnapshot) {
+    let job = input.job();
+    if job.emits(Kind::LiveSnapshot) {
         input.require_live_snapshot_metadata_generation()?;
     }
     let mut by_channel: BTreeMap<&str, Vec<&LiveRow>> = BTreeMap::new();
@@ -170,29 +171,18 @@ fn channel_envelopes(
     {
         by_channel.entry(&row.channel_id).or_default().push(row);
     }
-    for (channel, sessions) in &by_channel {
-        out.extend(channel_kinds(input, channel, sessions)?);
+    for (channel, sessions) in by_channel {
+        if job.emits(Kind::LiveSnapshot) {
+            let payload = live_payload(channel, &sessions);
+            out.extend(emit(input, Kind::LiveSnapshot, channel, &payload)?);
+        }
+        if job.emits(Kind::ChannelPhoto)
+            && let Some(photo) = photo_payload(channel, &sessions)?
+        {
+            out.extend(emit(input, Kind::ChannelPhoto, channel, &photo)?);
+        }
     }
     Ok(())
-}
-
-fn channel_kinds(
-    input: &RunInput,
-    channel: &str,
-    sessions: &[&LiveRow],
-) -> Result<Vec<Envelope>, CollectError> {
-    let job = input.job();
-    let mut out = Vec::new();
-    if job.emits(Kind::LiveSnapshot) {
-        let payload = live_payload(channel, sessions);
-        out.extend(emit(input, Kind::LiveSnapshot, channel, &payload)?);
-    }
-    if job.emits(Kind::ChannelPhoto)
-        && let Some(photo) = photo_payload(channel, sessions)?
-    {
-        out.extend(emit(input, Kind::ChannelPhoto, channel, &photo)?);
-    }
-    Ok(out)
 }
 
 fn emit<T: Serialize>(

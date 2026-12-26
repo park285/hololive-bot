@@ -75,6 +75,7 @@ impl<K: Kv + Hashes> Drop for ReleaseAbandoned<K> {
         };
         let dedup = self.dedup.clone();
         runtime.spawn(async move {
+            let keys: Vec<_> = keys.into_iter().collect();
             dedup
                 .release(
                     &keys,
@@ -99,20 +100,20 @@ pub struct Notifier<K> {
 }
 
 fn resolve(mut notification: Notification, now: OffsetDateTime) -> Option<Resolved> {
-    let stream = ensure_scheduled(notification.broadcast.stream.as_ref()?, now);
+    let stream = notification.broadcast.stream.as_mut()?;
+    ensure_scheduled(stream, now);
     let start = stream
         .start_scheduled
         .filter(|start| !start.is_zero())?
         .get();
-    if is_upcoming(&stream) && start <= now {
+    if is_upcoming(stream) && start <= now {
         return None;
     }
     let stream_id = stream.id.trim().to_owned();
-    let channel_id = resolved_channel(&stream).to_owned();
+    let channel_id = resolved_channel(stream).to_owned();
     if stream_id.is_empty() || channel_id.is_empty() {
         return None;
     }
-    notification.broadcast.stream = Some(stream);
     Some(Resolved {
         notification,
         stream_id,
@@ -207,9 +208,12 @@ async fn claim<K: Kv + Hashes>(
     if !dedup.claim_pair(&notify, &logical, outstanding).await? {
         return Ok(None);
     }
-    let pair = vec![notify, logical];
+    let mut pair = vec![notify, logical];
     match schedule_claim(dedup, resolved, outstanding).await {
-        Ok(Some(schedule)) => Ok(Some([pair, schedule].concat())),
+        Ok(Some(schedule)) => {
+            pair.extend(schedule);
+            Ok(Some(pair))
+        }
         outcome => {
             dedup
                 .release(
@@ -293,29 +297,6 @@ fn expired(item: &Claimed, now: OffsetDateTime) -> bool {
         .stream
         .as_ref()
         .is_some_and(|stream| is_upcoming(stream) && item.start <= now)
-}
-
-fn forget_published(
-    outstanding: &Outstanding,
-    items: &[Claimed],
-    outcomes: &HashMap<usize, PublishOutcome>,
-) {
-    for (index, item) in items.iter().enumerate() {
-        if outcomes.get(&index).is_some_and(|outcome| {
-            outcome.accepted() || *outcome == PublishOutcome::RejectedTerminal
-        }) {
-            outstanding.forget(&item.claim_keys);
-        }
-    }
-}
-
-fn receipts(published: &Publication, items: usize) -> HashMap<usize, PublishOutcome> {
-    published
-        .receipts
-        .iter()
-        .filter(|receipt| receipt.ordinal < items)
-        .map(|receipt| (receipt.ordinal, receipt.outcome))
-        .collect()
 }
 
 impl<K: Kv + Hashes> Notifier<K> {
@@ -411,8 +392,15 @@ impl<K: Kv + Hashes> Notifier<K> {
         outstanding: &Outstanding,
     ) -> (usize, Option<Error>) {
         let deliveries: Vec<Delivery> = items.iter().map(delivery).collect();
+        let mut processed = 0;
         let committed = |published: &Publication| {
-            forget_published(outstanding, items, &receipts(published, items.len()));
+            for receipt in &published.receipts[processed..] {
+                if receipt.outcome.accepted() || receipt.outcome == PublishOutcome::RejectedTerminal
+                {
+                    outstanding.forget(&items[receipt.ordinal].claim_keys);
+                }
+            }
+            processed = published.receipts.len();
         };
         let (published, mut error) = match self
             .publisher
@@ -425,11 +413,14 @@ impl<K: Kv + Hashes> Notifier<K> {
                 Some(Error::Publish(failed)),
             ),
         };
-        let outcomes = receipts(&published, items.len());
+        let mut receipts = published.receipts.into_iter().peekable();
         let mut marked = Marked::new();
         let mut accepted = 0;
         for (index, item) in items.iter().enumerate() {
-            if self.settle(item, outcomes.get(&index), &mut marked).await {
+            let outcome = receipts
+                .next_if(|receipt| receipt.ordinal == index)
+                .map(|receipt| receipt.outcome);
+            if self.settle(item, outcome, &mut marked).await {
                 accepted += 1;
             }
         }
@@ -442,7 +433,7 @@ impl<K: Kv + Hashes> Notifier<K> {
     async fn settle(
         &self,
         item: &Claimed,
-        outcome: Option<&PublishOutcome>,
+        outcome: Option<PublishOutcome>,
         marked: &mut Marked,
     ) -> bool {
         match outcome {

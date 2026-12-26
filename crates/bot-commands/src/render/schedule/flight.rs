@@ -7,7 +7,7 @@ use hololive_shared::panicguard;
 use hololive_store::member::Member;
 use tokio::time::Instant;
 
-use super::{CardInput, Inner, ScheduleError, ScheduleKey, card};
+use super::{Inner, ScheduleError, ScheduleKey, card};
 use crate::render::draw::{Demand, Priority, RenderFlights};
 use crate::render::generation::Commit;
 use crate::render::metrics::{CacheName, Outcome, Path};
@@ -23,24 +23,13 @@ pub(in crate::render) struct Done {
 
 pub(super) type Flights = RenderFlights<String, Result<Done, ScheduleError>>;
 
-#[derive(Clone)]
-pub(in crate::render) struct Job {
-    pub(in crate::render) key: ScheduleKey,
-    pub(in crate::render) member: Member,
-    pub(in crate::render) schedule: PublishedSchedule,
-    pub(in crate::render) highlight: Vec<i64>,
-    pub(in crate::render) prefetched: Option<Arc<Fetched>>,
-    pub(in crate::render) priority: Priority,
-}
-
-impl Job {
-    const fn path(&self) -> Path {
-        if matches!(self.priority, Priority::Prewarm) {
-            Path::Prewarm
-        } else {
-            Path::Request
-        }
-    }
+struct Job {
+    key: ScheduleKey,
+    member: Member,
+    schedule: PublishedSchedule,
+    highlight: Vec<i64>,
+    prefetched: Option<Arc<Fetched>>,
+    path: Path,
 }
 
 pub(in crate::render) struct At<'a> {
@@ -80,26 +69,35 @@ impl Inner {
             .duration((CacheName::Schedule, path, outcome), started.elapsed());
     }
 
-    pub(in crate::render) async fn flight(
+    pub(super) async fn flight(
         self: &Arc<Self>,
-        job: Job,
+        key: ScheduleKey,
+        member: &Member,
+        schedule: &PublishedSchedule,
+        highlight: Vec<i64>,
+        prefetched: Option<&Arc<Fetched>>,
+        priority: Priority,
     ) -> Result<(Bytes, bool), ScheduleError> {
-        let (started, path, prewarm) = (
-            Instant::now(),
-            job.path(),
-            job.priority == Priority::Prewarm,
-        );
-        let cached = if prewarm {
-            self.cache.get_quiet(&job.key)
+        let started = Instant::now();
+        let (path, cached) = if priority == Priority::Prewarm {
+            (Path::Prewarm, self.cache.get_quiet(&key))
         } else {
-            self.cache.get(&job.key, Path::Request)
+            (Path::Request, self.cache.get(&key, Path::Request))
         };
         if let Some(image) = cached {
             self.record(path, Outcome::Hit, started);
             return Ok((image, false));
         }
-        let (_, wait) = self.flights.start(job.key.text(), job.priority, |demand| {
+        let (_, wait) = self.flights.start(key.text(), priority, |demand| {
             let inner = Arc::clone(self);
+            let job = Job {
+                key,
+                member: member.clone(),
+                schedule: schedule.clone(),
+                highlight,
+                prefetched: prefetched.cloned(),
+                path,
+            };
             async move { inner.run(&job, &demand).await }
         });
         match wait.await {
@@ -147,10 +145,10 @@ impl Inner {
         let at = At {
             channel,
             start,
-            path: job.path(),
+            path: job.path,
         };
         if job.highlight.is_empty()
-            && job.priority != Priority::Prewarm
+            && job.path != Path::Prewarm
             && let Some(image) = self.shared_image(&job.key, &at).await
         {
             return Ok(Done {
@@ -185,18 +183,25 @@ impl Inner {
         demand: &Demand,
     ) -> Result<Done, ScheduleError> {
         let member = &job.member;
-        let fetched = match &job.prefetched {
-            Some(fetched) => Arc::clone(fetched),
-            None => Arc::new(self.member_photo(member, demand).await),
+        let (photo, cacheable) = if let Some(fetched) = job.prefetched.as_deref() {
+            (
+                fetched
+                    .photos
+                    .get(&member.photo)
+                    .map(|photo| photo.as_ref().clone()),
+                fetched.policy.memory,
+            )
+        } else {
+            let mut fetched = self.member_photo(member, demand).await;
+            let photo = fetched
+                .photos
+                .remove(&member.photo)
+                .map(Arc::unwrap_or_clone);
+            (photo, fetched.policy.memory)
         };
-        let photo = fetched.photos.get(&member.photo).cloned();
-        let mut card = card(&CardInput {
-            member,
-            schedule: &job.schedule,
-            photo: photo.as_deref(),
-            highlight: &job.highlight,
-        });
-        card.variant = Some(job.key.variant.clone()).filter(|v| !v.is_empty());
+        let photo_missing = !member.photo.is_empty() && photo.is_none();
+        let mut card = card(member, &job.schedule, photo, &job.highlight);
+        card.variant = (!job.key.variant.is_empty()).then(|| job.key.variant.clone());
         let png = self
             .draw
             .run("schedule-card-draw", demand, move |draw| draw.draw(&card))
@@ -210,8 +215,7 @@ impl Inner {
             return Err(ScheduleError::MissingPage);
         }
         let image = Bytes::from(png.into_boxed_slice());
-        let photo_missing = !member.photo.is_empty() && photo.is_none();
-        if !job.highlight.is_empty() || !fetched.policy.memory || photo_missing {
+        if !job.highlight.is_empty() || !cacheable || photo_missing {
             return Ok(Done {
                 image,
                 rendered: true,
@@ -231,13 +235,14 @@ impl Inner {
         member: &Member,
         demand: &Demand,
     ) -> Fetched {
-        let urls: Vec<String> = std::iter::once(&member.photo)
-            .filter(|p| !p.is_empty())
-            .cloned()
-            .collect();
+        let urls = if member.photo.is_empty() {
+            &[]
+        } else {
+            std::slice::from_ref(&member.photo)
+        };
         self.photos
             .on(&self.draw.executor, demand, &self.metrics)
-            .fetch(&urls, false)
+            .fetch(urls, false)
             .await
     }
 

@@ -1,5 +1,3 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -51,33 +49,12 @@ pub struct HandlersInit<B: CommandRuntime> {
     pub fallback_metrics: Arc<FallbackMetrics>,
 }
 
-type RouterLiveHandler<B> = LiveHandler<
-    <B as CommandRuntime>::LiveQuery,
-    <B as CommandRuntime>::CollabMembers,
-    <B as CommandRuntime>::Lookup,
->;
-type RouterUpcomingHandler<B> = UpcomingHandler<
-    <B as CommandRuntime>::Streams,
-    <B as CommandRuntime>::CollabMembers,
-    <B as CommandRuntime>::Lookup,
->;
-type RouterScheduleHandler<B> = ScheduleHandler<
-    <B as CommandRuntime>::Streams,
-    <B as CommandRuntime>::CollabMembers,
-    <B as CommandRuntime>::Lookup,
->;
-type RouterSchedulePosterHandler<B> = SchedulePosterHandler<
-    <B as CommandRuntime>::SchedulePosters,
-    <B as CommandRuntime>::ScheduleCards,
-    <B as CommandRuntime>::Lookup,
->;
-
 pub struct CommandHandlers<B: CommandRuntime> {
     help: HelpHandler,
-    live: RouterLiveHandler<B>,
-    upcoming: RouterUpcomingHandler<B>,
-    schedule: RouterScheduleHandler<B>,
-    schedule_poster: RouterSchedulePosterHandler<B>,
+    live: LiveHandler<B::LiveQuery, B::CollabMembers, B::Lookup>,
+    upcoming: UpcomingHandler<B::Streams, B::CollabMembers, B::Lookup>,
+    schedule: ScheduleHandler<B::Streams, B::CollabMembers, B::Lookup>,
+    schedule_poster: SchedulePosterHandler<B::SchedulePosters, B::ScheduleCards, B::Lookup>,
     event_grade: EventGradeHandler<B::EventGrades>,
     alarm: AlarmHandler<B::Alarms, B::Lookup>,
     member_info: MemberInfoHandler<B::Lookup>,
@@ -145,8 +122,6 @@ impl RouteError {
     }
 }
 
-type Dispatch<'a> = Pin<Box<dyn Future<Output = Result<(), HandlerError>> + Send + 'a>>;
-
 pub struct CommandRouter<B: CommandRuntime, L> {
     handlers: CommandHandlers<B>,
     formatter: Arc<Formatter>,
@@ -191,49 +166,47 @@ impl<B: CommandRuntime, L: AdmissionLimiter> CommandRouter<B, L> {
             command = cmd_type.as_str(),
             "command execution started"
         );
-        let ctx = DispatchContext {
+        let ctx = &DispatchContext {
             cmd: cmd_ctx,
             reply,
             formatter: &self.formatter,
             now: (self.clock)(),
         };
-        let outcome = self.dispatch(&ctx, command).await;
-        finish_route(cmd_ctx, cmd_type, started, outcome)
-    }
-
-    fn dispatch<'a, R: ReplySink>(
-        &'a self,
-        ctx: &'a DispatchContext<'_, R>,
-        command: &'a Command,
-    ) -> Dispatch<'a> {
         let handlers = &self.handlers;
-        match command {
-            Command::Live { member } => Box::pin(handlers.live.execute(ctx, member)),
-            Command::Upcoming(params) => Box::pin(handlers.upcoming.execute(ctx, params)),
-            Command::Schedule(params) => Box::pin(handlers.schedule.execute(ctx, params)),
-            Command::SchedulePoster { member } => {
-                Box::pin(handlers.schedule_poster.execute(ctx, member))
+        let outcome = async {
+            match command {
+                Command::Live { member } => handlers.live.execute(ctx, member).await,
+                Command::Upcoming(params) => handlers.upcoming.execute(ctx, params).await,
+                Command::Schedule(params) => handlers.schedule.execute(ctx, params).await,
+                Command::SchedulePoster { member } => {
+                    handlers.schedule_poster.execute(ctx, member).await
+                }
+                Command::EventGrade(params) => handlers.event_grade.execute(ctx, *params).await,
+                Command::Help => handlers.help.execute(ctx).await,
+                Command::AlarmAdd(target) => handlers.alarm.add(ctx, target).await,
+                Command::AlarmRemove(target) => handlers.alarm.remove(ctx, target).await,
+                Command::AlarmList => handlers.alarm.list(ctx).await,
+                Command::AlarmClear => handlers.alarm.clear(ctx).await,
+                Command::AlarmInvalid => handlers.alarm.invalid(ctx).await,
+                Command::MemberInfo { query } => handlers.member_info.execute(ctx, query).await,
+                Command::Calendar(params) => handlers.calendar.execute(ctx, *params).await,
+                Command::BroadcastHistory(params) => {
+                    handlers.broadcast_history.execute(ctx, params).await
+                }
+                Command::BroadcastThumbnail { video_id } => {
+                    handlers.broadcast_thumbnail.execute(ctx, video_id).await
+                }
+                Command::BroadcastTime(params) => {
+                    handlers.broadcast_time.execute(ctx, params).await
+                }
+                Command::Unknown => {
+                    ctx.send_error(ErrorKey::UnknownCommand).await?;
+                    Err(HandlerError::UnsupportedCommand(CommandType::Unknown))
+                }
             }
-            Command::EventGrade(params) => Box::pin(handlers.event_grade.execute(ctx, *params)),
-            Command::Help => Box::pin(handlers.help.execute(ctx)),
-            Command::AlarmAdd(target) => Box::pin(handlers.alarm.add(ctx, target)),
-            Command::AlarmRemove(target) => Box::pin(handlers.alarm.remove(ctx, target)),
-            Command::AlarmList => Box::pin(handlers.alarm.list(ctx)),
-            Command::AlarmClear => Box::pin(handlers.alarm.clear(ctx)),
-            Command::AlarmInvalid => Box::pin(handlers.alarm.invalid(ctx)),
-            Command::MemberInfo { query } => Box::pin(handlers.member_info.execute(ctx, query)),
-            Command::Calendar(params) => Box::pin(handlers.calendar.execute(ctx, *params)),
-            Command::BroadcastHistory(params) => {
-                Box::pin(handlers.broadcast_history.execute(ctx, params))
-            }
-            Command::BroadcastThumbnail { video_id } => {
-                Box::pin(handlers.broadcast_thumbnail.execute(ctx, video_id))
-            }
-            Command::BroadcastTime(params) => {
-                Box::pin(handlers.broadcast_time.execute(ctx, params))
-            }
-            Command::Unknown => Box::pin(reject_unknown(ctx)),
         }
+        .await;
+        finish_route(cmd_ctx, cmd_type, started, outcome)
     }
 
     async fn handle_admission_error<R: ReplySink>(
@@ -261,11 +234,6 @@ impl<B: CommandRuntime, L: AdmissionLimiter> CommandRouter<B, L> {
     }
 }
 
-async fn reject_unknown<R: ReplySink>(ctx: &DispatchContext<'_, R>) -> Result<(), HandlerError> {
-    ctx.send_error(ErrorKey::UnknownCommand).await?;
-    Err(HandlerError::UnsupportedCommand(CommandType::Unknown))
-}
-
 fn finish_route(
     cmd_ctx: &CommandContext,
     cmd_type: CommandType,
@@ -273,26 +241,26 @@ fn finish_route(
     outcome: Result<(), HandlerError>,
 ) -> Result<(), RouteError> {
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let chat_id = privacylog::pseudonym(&cmd_ctx.room);
-    let user_id = privacylog::pseudonym(&cmd_ctx.user_id);
+    let chat_id = || privacylog::pseudonym(&cmd_ctx.room);
+    let user_id = || privacylog::pseudonym(&cmd_ctx.user_id);
     match outcome {
         Ok(()) => {
-            tracing::info!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, "command execution succeeded");
+            tracing::info!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, "command execution succeeded");
             Ok(())
         }
         Err(HandlerError::UnsupportedCommand(kind)) => {
-            tracing::warn!(%chat_id, %user_id, command = kind.as_str(), duration_ms, "unknown command");
+            tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = kind.as_str(), duration_ms, "unknown command");
             Ok(())
         }
         Err(HandlerError::Reported(key)) => {
-            tracing::warn!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error_key = ?key, "command failed after error reply");
+            tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, error_key = ?key, "command failed after error reply");
             Ok(())
         }
         Err(error) => {
             if error.is_outcome_unknown() {
-                tracing::warn!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command reply outcome unknown");
+                tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command reply outcome unknown");
             } else {
-                tracing::error!(%chat_id, %user_id, command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command execution failed");
+                tracing::error!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command execution failed");
             }
             Err(RouteError::Handler(error))
         }

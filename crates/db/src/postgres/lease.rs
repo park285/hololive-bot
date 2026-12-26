@@ -464,7 +464,10 @@ impl Target<'_> {
         statement: &Statement,
         operation: impl Future<Output = Result<T, tokio_postgres::Error>>,
     ) -> Result<T, Error> {
-        let result = self.control.run(operation, self.control.deadline).await;
+        let result = self
+            .control
+            .run(pin!(operation), self.control.deadline)
+            .await;
         if let Err(error) = &result
             && stale_plan(error)
         {

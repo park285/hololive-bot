@@ -186,16 +186,17 @@ where
             .upcoming_streams(UPCOMING_HOURS)
             .await
             .map_err(|error| unavailable("upcoming", &error))?;
+        let all_channels;
         let names_for = if channels.is_empty() {
-            unique_channel_ids(&raw)
+            all_channels = unique_channel_ids(&raw);
+            all_channels.as_slice()
         } else {
-            let wanted: HashSet<&str> = channels.iter().map(String::as_str).collect();
-            raw.retain(|stream| wanted.contains(stream.channel_id.as_str()));
-            channels.to_vec()
+            raw.retain(|stream| channels.contains(&stream.channel_id));
+            channels
         };
         let videos = collab_videos(&raw);
         let (names, collabs) = tokio::join!(
-            self.lookup.member_display_names(&names_for),
+            self.lookup.member_display_names(names_for),
             self.collabs.display_names(&videos),
         );
         let names = names.map_err(|error| unavailable("upcoming names", &error))?;

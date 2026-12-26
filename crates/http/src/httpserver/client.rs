@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use http::HeaderMap;
@@ -70,10 +71,10 @@ fn real_ip(headers: &HeaderMap) -> Option<IpAddr> {
     value.to_str().ok()?.trim().parse().ok()
 }
 
-pub(super) fn header(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(super) fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<Cow<'a, str>> {
     headers
         .get(name)
-        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
+        .map(|value| String::from_utf8_lossy(value.as_bytes()))
 }
 
 pub(super) fn request_id(headers: &HeaderMap) -> String {
@@ -216,14 +217,16 @@ impl Hints {
     }
 }
 
-fn windows_release(major: &str) -> String {
-    let digits: String = major.chars().take_while(char::is_ascii_digit).collect();
-    let version = digits.parse::<u64>().unwrap_or(0);
-    match version {
-        13.. => "11".to_owned(),
-        1..=10 => "10".to_owned(),
-        0 => "8.1 or older".to_owned(),
-        _ => major.to_owned(),
+fn windows_release(major: &str) -> &str {
+    let digits = major
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .unwrap_or_default();
+    match digits.parse::<u64>().unwrap_or(0) {
+        13.. => "11",
+        1..=10 => "10",
+        0 => "8.1 or older",
+        _ => major,
     }
 }
 

@@ -63,11 +63,21 @@ fn moment(row: &Row, index: usize) -> Result<Option<OffsetDateTime>, Error> {
     Ok(column::<Option<SystemTime>>(row, index)?.map(OffsetDateTime::from))
 }
 
-fn trimmed(row: &Row, index: usize) -> Result<String, Error> {
-    Ok(column::<Option<String>>(row, index)?
+fn trimmed(row: &Row, index: usize) -> Result<&str, Error> {
+    Ok(column::<Option<&str>>(row, index)?
         .unwrap_or_default()
-        .trim()
-        .to_owned())
+        .trim())
+}
+
+fn stream_ids(rows: &[Row]) -> Result<HashSet<String>, Error> {
+    let mut ids = HashSet::with_capacity(rows.len());
+    for row in rows {
+        let id = trimmed(row, 0)?;
+        if !id.is_empty() {
+            ids.insert(id.to_owned());
+        }
+    }
+    Ok(ids)
 }
 
 fn status(label: &str) -> Option<&'static str> {
@@ -81,32 +91,33 @@ fn status(label: &str) -> Option<&'static str> {
 fn session(row: &Row) -> Result<Option<Session>, Error> {
     let video = trimmed(row, 0)?;
     let channel = trimmed(row, 1)?;
-    let label: String = column(row, 2)?;
-    let Some(state) = status(&label).filter(|_| !video.is_empty() && !channel.is_empty()) else {
+    let label: &str = column(row, 2)?;
+    let Some(state) = status(label).filter(|_| !video.is_empty() && !channel.is_empty()) else {
         return Ok(None);
     };
     let title = trimmed(row, 3)?;
     let stream = Stream {
         title: if title.is_empty() {
-            DEFAULT_TITLE.to_owned()
+            DEFAULT_TITLE
         } else {
             title
-        },
+        }
+        .to_owned(),
         link: format!("{WATCH_URL}{video}"),
-        channel_name: channel.clone(),
+        channel_name: channel.to_owned(),
         status: state.to_owned(),
         start_scheduled: moment(row, 4)?.and_then(Timestamp::new),
         start_actual: moment(row, 5)?.and_then(Timestamp::new),
-        topic_id: trimmed(row, 8)?,
-        thumbnail: trimmed(row, 9)?,
+        topic_id: trimmed(row, 8)?.to_owned(),
+        thumbnail: trimmed(row, 9)?.to_owned(),
         is_premiere: column::<Option<bool>>(row, 10)?.unwrap_or(false),
         channel: Some(Channel {
-            id: channel.clone(),
-            name: channel.clone(),
+            id: channel.to_owned(),
+            name: channel.to_owned(),
             ..Channel::default()
         }),
-        channel_id: channel,
-        id: video,
+        channel_id: channel.to_owned(),
+        id: video.to_owned(),
         ..Stream::default()
     };
     let observed = if label == LIVE { 11 } else { 12 };
@@ -117,11 +128,11 @@ fn session(row: &Row) -> Result<Option<Session>, Error> {
     }))
 }
 
-fn sorted(windows: &Windows) -> (Vec<String>, Vec<SystemTime>) {
+fn sorted(windows: &Windows) -> (Vec<&str>, Vec<SystemTime>) {
     windows
         .iter()
         .filter(|(stream, _)| !stream.is_empty())
-        .map(|(stream, since)| (stream.clone(), SystemTime::from(*since)))
+        .map(|(stream, since)| (stream.as_str(), SystemTime::from(*since)))
         .unzip()
 }
 
@@ -147,7 +158,7 @@ impl Sessions {
         channels: &[String],
         now: OffsetDateTime,
     ) -> Result<Vec<Session>, Error> {
-        let channels = unique(channels.iter().cloned());
+        let channels: Vec<_> = unique(channels.iter().map(String::as_str)).collect();
         if channels.is_empty() {
             return Ok(Vec::new());
         }
@@ -175,7 +186,7 @@ impl Sessions {
         channels: &[String],
         now: OffsetDateTime,
     ) -> Result<Vec<String>, Error> {
-        let channels = unique(channels.iter().cloned());
+        let channels: Vec<_> = unique(channels.iter().map(String::as_str)).collect();
         if channels.is_empty() {
             return Ok(Vec::new());
         }
@@ -187,12 +198,12 @@ impl Sessions {
             .query(&LIVE_CHANNELS, &[&channels, &LIVE, &since, &now])
             .await
             .map_err(db("load persisted live channel ids"))?;
-        let ids: Result<Vec<String>, Error> = rows.iter().map(|row| trimmed(row, 0)).collect();
-        Ok(unique(ids?))
+        let ids: Result<Vec<_>, Error> = rows.iter().map(|row| trimmed(row, 0)).collect();
+        Ok(unique(ids?).map(str::to_owned).collect())
     }
 
     pub async fn premieres(&self, ids: &[String]) -> Result<HashSet<String>, Error> {
-        let ids = unique(ids.iter().cloned());
+        let ids: Vec<_> = unique(ids.iter().map(String::as_str)).collect();
         if ids.is_empty() {
             return Ok(HashSet::new());
         }
@@ -202,8 +213,7 @@ impl Sessions {
             .query(&PREMIERES, &[&ids])
             .await
             .map_err(db("load confirmed premiere ids"))?;
-        let found: Result<Vec<String>, Error> = rows.iter().map(|row| trimmed(row, 0)).collect();
-        Ok(unique(found?).into_iter().collect())
+        stream_ids(&rows)
     }
 
     pub async fn dispatched(&self, windows: &Windows) -> Result<HashSet<String>, Error> {
@@ -217,8 +227,7 @@ impl Sessions {
             .query(&DISPATCHED, &[&LIVE, &streams, &sinces])
             .await
             .map_err(db("pg dispatch evidence"))?;
-        let found: Result<Vec<String>, Error> = rows.iter().map(|row| trimmed(row, 0)).collect();
-        Ok(unique(found?).into_iter().collect())
+        stream_ids(&rows)
     }
 
     pub async fn settled(&self, windows: &Windows) -> Result<Settlements, Error> {
@@ -226,7 +235,7 @@ impl Sessions {
         if streams.is_empty() {
             return Ok(Settlements::default());
         }
-        let failed = TERMINAL_FAILED.map(str::to_owned).to_vec();
+        let failed = TERMINAL_FAILED.as_slice();
         let rows = self
             .lease()
             .await?
@@ -245,7 +254,10 @@ impl Sessions {
                 &mut settlements.failed
             };
             if !stream.is_empty() && !room.is_empty() {
-                target.entry(stream).or_default().insert(room);
+                target
+                    .entry(stream.to_owned())
+                    .or_default()
+                    .insert(room.to_owned());
             }
         }
         Ok(settlements)
@@ -253,7 +265,7 @@ impl Sessions {
 }
 
 async fn attach_collabo(lease: &Lease, sessions: &mut [Session]) -> Result<(), Error> {
-    let ids = unique(sessions.iter().map(|session| session.stream.id.clone()));
+    let ids: Vec<_> = unique(sessions.iter().map(|session| session.stream.id.as_str())).collect();
     if ids.is_empty() {
         return Ok(());
     }
@@ -261,7 +273,7 @@ async fn attach_collabo(lease: &Lease, sessions: &mut [Session]) -> Result<(), E
         .query(&COLLABO, &[&ids])
         .await
         .map_err(db("load official collabo talent names"))?;
-    let mut names: HashMap<String, Vec<String>> = HashMap::with_capacity(rows.len());
+    let mut names: HashMap<&str, Vec<String>> = HashMap::with_capacity(rows.len());
     for row in &rows {
         let video = trimmed(row, 0)?;
         if !video.is_empty() {
@@ -269,7 +281,7 @@ async fn attach_collabo(lease: &Lease, sessions: &mut [Session]) -> Result<(), E
         }
     }
     for session in sessions {
-        if let Some(found) = names.get(&session.stream.id) {
+        if let Some(found) = names.get(session.stream.id.as_str()) {
             session.stream.collabo_talent_names.clone_from(found);
         }
     }

@@ -196,7 +196,7 @@ where
                 return Err(WorkerError::Cancelled);
             }
             let ended_before = (self.clock)() - END_GRACE;
-            let page = cancel
+            let mut page = cancel
                 .run_until_cancelled(self.store.candidates(CandidateQuery {
                     since,
                     ended_before,
@@ -206,17 +206,15 @@ where
                 }))
                 .await
                 .ok_or(WorkerError::Cancelled)??;
-            let count = page.len();
-            let last = page.last().map(|row| (row.sort_at, row.video_id.clone()));
             if !self.decide_page(cancel, &page, &mut progress).await? {
                 return Ok(false);
             }
-            if i64::try_from(count).unwrap_or(i64::MAX) < PAGE_SIZE {
+            if i64::try_from(page.len()).unwrap_or(i64::MAX) < PAGE_SIZE {
                 return Ok(true);
             }
-            if let Some((at, id)) = last {
-                cursor_at = Some(at);
-                cursor_id = id;
+            if let Some(last) = page.pop() {
+                cursor_at = Some(last.sort_at);
+                cursor_id = last.video_id;
             }
         }
     }

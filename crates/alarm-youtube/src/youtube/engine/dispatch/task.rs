@@ -46,28 +46,18 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     }
 
     async fn unfrozen(&mut self, claimed: Claimed) {
-        let valid = self.deliverable_members(claimed).await;
-        self.claimed_group(valid).await;
-    }
-
-    async fn deliverable_members(&mut self, claimed: Claimed) -> Claimed {
         let mut valid = Claimed::default();
-        for single in claimed.singles() {
-            let outbox = &single.outboxes[0];
+        for (row, outbox) in claimed.rows.into_iter().zip(claimed.outboxes) {
             if deliverable(outbox.kind, &outbox.content_id, &outbox.payload) {
-                valid.push(single.rows[0].clone(), single.outboxes[0].clone());
+                valid.push(row, outbox);
             } else {
-                self.single(single).await;
+                self.single(Claimed::single(row, outbox)).await;
             }
         }
-        valid
-    }
-
-    async fn claimed_group(&mut self, members: Claimed) {
-        match members.len() {
+        match valid.len() {
             0 => {}
-            1 => self.single(members).await,
-            _ => self.format_group(members).await,
+            1 => self.single(valid).await,
+            _ => self.format_group(valid).await,
         }
     }
 
@@ -100,8 +90,10 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     }
 
     async fn grouped(&mut self, claimed: Claimed, message: Message) {
-        let room = self.meta.room_id.clone();
-        match self.draft(&room, &message, &claimed.outboxes).await {
+        match self
+            .draft(&self.meta.room_id, &message, &claimed.outboxes)
+            .await
+        {
             Ok(draft) => self.launch(claimed, draft, Mode::Grouped).await,
             Err(error) => self.draft_failure(&claimed, Mode::Grouped, error).await,
         }
@@ -172,25 +164,8 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     }
 
     async fn per_room_draft(&mut self, claimed: &Claimed) -> Option<RequestDraft> {
-        let formatted = Arc::clone(&self.formatted);
-        let message = self.per_room_message(&formatted, claimed).await?;
-        let room = claimed.rows[0].room_id.clone();
-        match self.draft(&room, message, &claimed.outboxes).await {
-            Ok(draft) => Some(draft),
-            Err(error) => {
-                self.draft_failure(claimed, Mode::PerRoom, error).await;
-                None
-            }
-        }
-    }
-
-    async fn per_room_message<'f>(
-        &mut self,
-        formatted: &'f Formatted,
-        claimed: &Claimed,
-    ) -> Option<&'f Message> {
         let outbox_id = claimed.outboxes[0].id;
-        if formatted.failures.contains(&outbox_id) {
+        if self.formatted.failures.contains(&outbox_id) {
             if self
                 .prepared_failure(claimed, RETRY_NOW, REASON_FORMAT)
                 .await
@@ -199,15 +174,25 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             }
             return None;
         }
-        let message = formatted.messages.get(&outbox_id);
-        if message.is_none()
-            && self
+        let Some(message) = self.formatted.messages.get(&outbox_id) else {
+            if self
                 .prepared_failure(claimed, RETRY_NOW, REASON_MESSAGE)
                 .await
+            {
+                self.tally.fail(outbox_id);
+            }
+            return None;
+        };
+        match self
+            .draft(&claimed.rows[0].room_id, message, &claimed.outboxes)
+            .await
         {
-            self.tally.fail(outbox_id);
+            Ok(draft) => Some(draft),
+            Err(error) => {
+                self.draft_failure(claimed, Mode::PerRoom, error).await;
+                None
+            }
         }
-        message
     }
 
     async fn draft_failure(&mut self, claimed: &Claimed, mode: Mode, error: &str) {

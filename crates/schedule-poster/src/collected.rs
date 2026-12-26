@@ -367,7 +367,7 @@ impl Shared {
                 .translate_pending_collected(ctx, item, entries, &plan.pending)
                 .await
             {
-                Ok(translated) => merge_translated(&mut plan.resolved, plan.pending, translated),
+                Ok(translated) => merge_translated(&mut plan.resolved, &plan.pending, translated),
                 Err(SyncFault::Unavailable(error)) => {
                     log_paused(item, &error);
                     return Ok(ResolvedBatch::Pause);
@@ -394,7 +394,13 @@ impl Shared {
         mut plan: RowPlan,
     ) -> Result<ResolvedBatch, Failure> {
         let reused = plan.resolved.iter().filter(|slot| slot.is_some()).count();
-        let runnable = self.filter_runnable(item.state.poster_id, entries, &plan.pending, ctx.now);
+        let mut runnable = plan.pending;
+        {
+            let backoff = self.backoff();
+            runnable.retain(|&idx| {
+                !backoff.is_cooling(item.state.poster_id, &entries[idx].row, ctx.now)
+            });
+        }
         let mut translated_count = 0;
         if !runnable.is_empty() {
             match self
@@ -404,7 +410,7 @@ impl Shared {
                 Ok(translated) => {
                     self.clear_rows_backoff(item.state.poster_id, entries, &runnable);
                     translated_count = translated.len();
-                    merge_translated(&mut plan.resolved, runnable, translated);
+                    merge_translated(&mut plan.resolved, &runnable, translated);
                 }
                 Err(SyncFault::Unavailable(error)) => {
                     log_paused(item, &error);
@@ -463,7 +469,7 @@ impl Shared {
                 Ok(translated) => {
                     self.clear_rows_backoff(poster_id, entries, group);
                     succeeded += translated.len();
-                    merge_translated(resolved, group.to_vec(), translated);
+                    merge_translated(resolved, group, translated);
                 }
                 Err(SyncFault::Unavailable(error)) => {
                     log_paused(item, &error);
@@ -478,21 +484,6 @@ impl Shared {
             }
         }
         Ok(IsolateOutcome::Done(succeeded))
-    }
-
-    fn filter_runnable(
-        &self,
-        poster_id: i64,
-        entries: &[dedup::PreparedEntry],
-        pending: &[usize],
-        now: OffsetDateTime,
-    ) -> Vec<usize> {
-        let backoff = self.backoff();
-        pending
-            .iter()
-            .copied()
-            .filter(|&idx| !backoff.is_cooling(poster_id, &entries[idx].row, now))
-            .collect()
     }
 
     fn clear_rows_backoff(
@@ -639,8 +630,8 @@ fn push_halves<'a>(groups: &mut Vec<&'a [usize]>, group: &'a [usize]) {
     groups.push(left);
 }
 
-fn merge_translated(resolved: &mut [Option<Row>], pending: Vec<usize>, translated: Vec<Row>) {
-    for (idx, row) in pending.into_iter().zip(translated) {
+fn merge_translated(resolved: &mut [Option<Row>], pending: &[usize], translated: Vec<Row>) {
+    for (&idx, row) in pending.iter().zip(translated) {
         resolved[idx] = Some(row);
     }
 }

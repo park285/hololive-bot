@@ -51,15 +51,6 @@ impl<A: AlarmService, L: MemberLookup> AlarmHandler<A, L> {
         if lookup::block_graduated_member(&lookup_ctx, &channel.channel_id).await? {
             return Ok(());
         }
-        self.subscribe_alarm(ctx, channel, alarm_types).await
-    }
-
-    async fn subscribe_alarm<R: ReplySink>(
-        &self,
-        ctx: &DispatchContext<'_, R>,
-        channel: TargetChannel,
-        alarm_types: Vec<AlarmKind>,
-    ) -> Result<(), HandlerError> {
         let request = Subscribe {
             room_id: ctx.cmd.room.clone(),
             channel_id: channel.channel_id,
