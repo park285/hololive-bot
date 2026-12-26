@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use crate::projection::{default_policy_schedules, live_freshness_budget};
 use hololive_db::postgres::{Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::sourceobservation::ObservationKind as Kind;
@@ -10,7 +11,6 @@ use hololive_model::contracts::sourceobservation::{
 use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::runtimepolicy::POSTGRES_RUNTIME_ROLE_USER;
 use hololive_youtube_observation::{ChannelPolicy, Graces};
-use hololive_youtube_projection::{default_policy_schedules, live_freshness_budget};
 
 use super::super::config::{
     Config, LiveEndFinalizer, PoolBounds, Retention, RetentionAges, TargetProjection,

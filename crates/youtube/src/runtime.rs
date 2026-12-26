@@ -23,9 +23,9 @@ pub use config::{
 };
 pub use error::{Error, Fault};
 
+use crate::projection::{default_policy_schedules, live_freshness_budget};
 use error::input_read;
 use hololive_youtube_observation::ClaimOptions;
-use hololive_youtube_projection::{default_policy_schedules, live_freshness_budget};
 use store::{Postgres, Project, Projector, Store};
 use supervisor::{SampleSource, Settings, Shared, Supervisor};
 

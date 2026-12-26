@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::projection::{MAX_VALIDITY, MIN_VALIDITY};
 use hololive_model::contracts::sourceobservation::ObservationKind;
 use hololive_youtube_observation::{ChannelPolicy, Graces, RetentionConfig};
-use hololive_youtube_projection::{MAX_VALIDITY, MIN_VALIDITY};
 
 pub const MAX_POOL_CONNS: usize = 16;
 pub const MAX_RETENTION_BATCH_SIZE: usize = 1000;

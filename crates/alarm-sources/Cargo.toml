@@ -26,7 +26,6 @@ zeroize.workspace = true
 [dev-dependencies]
 bytes.workspace = true
 hololive-dbtest.workspace = true
-hololive-shared.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }

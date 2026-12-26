@@ -189,7 +189,7 @@ pub enum ReduceError {
 }
 
 fn stored_url(raw: &str) -> Result<(), ReduceError> {
-    let parsed = reqwest::Url::parse(raw).map_err(|_| ReduceError::InsecureUrl)?;
+    let parsed = url::Url::parse(raw).map_err(|_| ReduceError::InsecureUrl)?;
     let valid = parsed.scheme() == "https"
         && parsed.host_str().is_some_and(|host| !host.is_empty())
         && parsed.username().is_empty()

@@ -15,8 +15,5 @@ serde_json.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["macros", "parsing"] }
 
-[dev-dependencies]
-time = { workspace = true, features = ["macros"] }
-
 [lints]
 workspace = true

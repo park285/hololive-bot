@@ -4,9 +4,9 @@ use std::time::{Duration, SystemTime};
 use hololive_shared::coordination::{CoordinationFuture, Decision, Limiter};
 use redis::aio::ConnectionManager;
 
-use super::{Error, Valkey, command, eval, unix_millis};
+use super::{CachedScript, Error, Valkey, command, unix_millis};
 
-const ALLOW: &str = include_str!("scripts/sliding_window.lua");
+static ALLOW: CachedScript = CachedScript::new(include_str!("scripts/sliding_window.lua"));
 const DEFAULT_PREFIX: &str = "ratelimit:sliding";
 
 pub struct SlidingWindow {
@@ -51,13 +51,15 @@ impl SlidingWindow {
         let member = format!("{now_ms}:{}:{sequence}", self.instance);
         let mut connection = self.connection.clone();
         let key = format!("{}:{bucket}", self.prefix);
-        let reply: Vec<i64> = eval(ALLOW, &[&key])
-            .arg(now_ms)
-            .arg(window_ms)
-            .arg(limit)
-            .arg(member)
-            .arg(ttl_seconds(window))
-            .query_async(&mut connection)
+        let ttl_sec = ttl_seconds(window);
+        let reply: Vec<i64> = ALLOW
+            .invoke(&mut connection, &[&key], |cmd| {
+                cmd.arg(now_ms)
+                    .arg(window_ms)
+                    .arg(limit)
+                    .arg(&member)
+                    .arg(ttl_sec);
+            })
             .await
             .map_err(command("allow: evaluate script"))?;
         decision(&reply, limit)

@@ -93,19 +93,16 @@ impl Recovery {
             .ok();
         let recovered = self.leased.record(leased);
         if self.sending.record(sending) && recovered {
+            *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
             self.last_success.set(unix_seconds());
         }
     }
 
     fn due(&self, now: Instant) -> bool {
-        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        let waiting = last.is_some_and(|at| {
+        let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        !last.is_some_and(|at| {
             !self.interval.is_zero() && now.saturating_duration_since(at) < self.interval
-        });
-        if !waiting {
-            *last = Some(now);
-        }
-        !waiting
+        })
     }
 
     pub fn export(&self, families: &mut Families) {

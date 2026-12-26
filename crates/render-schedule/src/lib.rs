@@ -31,17 +31,19 @@ mod theme;
 mod tsuzuri;
 mod tsuzuri_rich;
 
+use std::sync::Arc;
+
 use hololive_render::Photo;
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::encode_png;
 use hololive_render::draw::image::Image;
-use hololive_render::draw::text::{Fallback, FontSet, Fonts};
+use hololive_render::draw::text::{Fallback, Fonts};
 use png::EncodingError;
 use thiserror::Error;
 use time::{Date, OffsetDateTime};
 
 pub use hololive_render::draw::MAX_CONCURRENT_RENDERS;
-pub use hololive_render::draw::text::FontError;
+pub use hololive_render::draw::text::{FontError, FontSet};
 pub use prepare::same_text;
 
 #[cfg(test)]
@@ -183,16 +185,21 @@ fn classic_theme(card: &Card) -> Result<theme::Theme, RenderError> {
 }
 
 pub struct Renderer {
-    fonts: FontSet,
+    fonts: Arc<FontSet>,
     backgrounds: theme::Backgrounds,
 }
 
 impl Renderer {
     pub fn new() -> Result<Self, FontError> {
-        Ok(Self {
-            fonts: FontSet::load()?,
+        Ok(Self::with_fonts(Arc::new(FontSet::load()?)))
+    }
+
+    #[must_use]
+    pub fn with_fonts(fonts: Arc<FontSet>) -> Self {
+        Self {
+            fonts,
             backgrounds: theme::Backgrounds::new(),
-        })
+        }
     }
 
     pub fn render(&self, card: &Card) -> Result<Vec<u8>, RenderError> {

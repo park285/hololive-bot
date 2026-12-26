@@ -1,11 +1,11 @@
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_db::postgres::{Pool, Querier, Statement};
-use hololive_dbtest::refresh_all_live_runtime_state;
-use hololive_youtube_projection::{
+use crate::projection::{
     InputReader, LiveCheckVideoQuery, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, PolicyBuilder, Refresher,
     default_policy_schedules,
 };
+use hololive_db::postgres::{Pool, Querier, Statement};
+use hololive_dbtest::refresh_all_live_runtime_state;
 
 use super::super::collection::{CollectionMetrics, CollectionSample};
 use super::super::store::{Postgres, Store};
@@ -284,12 +284,12 @@ const CURRENT_VIDEOS: Statement = Statement::asset(
      GROUP BY g.generation",
 );
 
-fn invalid_input(error: &hololive_youtube_projection::Error) -> bool {
+fn invalid_input(error: &crate::projection::Error) -> bool {
     let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(node) = current {
         if matches!(
             node.downcast_ref(),
-            Some(hololive_youtube_projection::Error::Invalid(_))
+            Some(crate::projection::Error::Invalid(_))
         ) {
             return true;
         }

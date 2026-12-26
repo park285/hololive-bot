@@ -29,8 +29,8 @@ use hololive_bot_commands::livequery;
 use hololive_bot_commands::matcher::Matcher;
 use hololive_bot_commands::messaging::{Adapter, ErrorKey};
 use hololive_bot_commands::render::{
-    Calendar, CalendarConfig, Metrics as RenderMetrics, Photos, Prerenderer, RenderExecutor,
-    Schedule, ScheduleConfig, Sources,
+    Calendar, CalendarConfig, FontSet, Metrics as RenderMetrics, Photos, Prerenderer,
+    RenderExecutor, Schedule, ScheduleConfig, Sources,
 };
 use hololive_bot_commands::thumbnails;
 use hololive_bot_durability::durability;
@@ -270,25 +270,26 @@ fn init_renderers(
 ) -> Result<(Calendar, Schedule), OrchestrationError> {
     let photos = Photos::avatar()?;
     let executor = RenderExecutor::for_host();
-    let calendar = Calendar::with_executor(
+    let fonts = Arc::new(FontSet::load().map_err(OrchestrationError::CalendarRenderer)?);
+    let calendar = Calendar::with_fonts_and_executor(
         CalendarConfig {
             store: Some(deps.cache.as_ref().clone()),
             strings: Some(Arc::clone(&deps.message_strings)),
             photos: photos.clone(),
             metrics: Arc::clone(render_metrics),
         },
+        Arc::clone(&fonts),
         executor.clone(),
-    )
-    .map_err(OrchestrationError::CalendarRenderer)?;
-    let schedule = Schedule::with_executor(
+    );
+    let schedule = Schedule::with_fonts_and_executor(
         ScheduleConfig {
             store: Some(deps.cache.as_ref().clone()),
             photos,
             metrics: Arc::clone(render_metrics),
         },
+        fonts,
         executor,
-    )
-    .map_err(OrchestrationError::ScheduleRenderer)?;
+    );
     Ok((calendar, schedule))
 }
 

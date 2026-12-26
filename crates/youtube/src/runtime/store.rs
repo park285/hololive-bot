@@ -2,15 +2,15 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::projection::{
+    PolicyBuilder, Refreshed, Refresher, Retainer, RetentionRequest, default_policy_schedules,
+};
 use hololive_db::postgres::{self, Interval, Pool, Querier, Statement};
 use hololive_model::contracts::sourceobservation::{ObservationKind, Status};
 use hololive_valkey::Signaler;
 use hololive_youtube_observation::{
     Claim, ClaimOptions, ClaimedBatch, Consumer, DeadLetterInput, ReleaseInput, Repository,
     RetentionBudget, RetentionConfig, RetentionResult, RetryInput, TIME_FINALIZATION_NEW_WINDOW,
-};
-use hololive_youtube_projection::{
-    PolicyBuilder, Refreshed, Refresher, Retainer, RetentionRequest, default_policy_schedules,
 };
 use workercontract::QueueValues;
 
@@ -81,12 +81,7 @@ pub(super) trait Store: Send + Sync + 'static {
         &self,
         request: RetentionRequest,
         deadline: Instant,
-    ) -> impl Future<
-        Output = Result<
-            hololive_youtube_projection::RetentionResult,
-            hololive_youtube_projection::Error,
-        >,
-    > + Send;
+    ) -> impl Future<Output = Result<crate::projection::RetentionResult, crate::projection::Error>> + Send;
 
     fn queue_snapshot(
         &self,
@@ -111,7 +106,7 @@ pub(super) trait Project: Send + 'static {
         &mut self,
         now: SystemTime,
         deadline: Instant,
-    ) -> impl Future<Output = Result<Refreshed, hololive_youtube_projection::Error>> + Send;
+    ) -> impl Future<Output = Result<Refreshed, crate::projection::Error>> + Send;
 }
 
 pub(super) struct Postgres {
@@ -220,8 +215,7 @@ impl Store for Postgres {
         &self,
         request: RetentionRequest,
         deadline: Instant,
-    ) -> Result<hololive_youtube_projection::RetentionResult, hololive_youtube_projection::Error>
-    {
+    ) -> Result<crate::projection::RetentionResult, crate::projection::Error> {
         self.retainer.retain(request, deadline).await
     }
 
@@ -304,10 +298,7 @@ pub(super) struct Projector {
 }
 
 impl Projector {
-    pub(super) fn new(
-        pool: Pool,
-        config: &Config,
-    ) -> Result<Self, hololive_youtube_projection::Error> {
+    pub(super) fn new(pool: Pool, config: &Config) -> Result<Self, crate::projection::Error> {
         let backlog =
             i32::try_from(config.time_finalization_backlog_batch_size).unwrap_or(i32::MAX);
         Ok(Self {
@@ -327,7 +318,7 @@ impl Project for Projector {
         &mut self,
         now: SystemTime,
         deadline: Instant,
-    ) -> Result<Refreshed, hololive_youtube_projection::Error> {
+    ) -> Result<Refreshed, crate::projection::Error> {
         self.refresher.refresh(&self.builder, now, deadline).await
     }
 }

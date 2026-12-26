@@ -25,8 +25,8 @@ WITH clock AS MATERIALIZED (
     WHERE request.base_id IN (SELECT send_request_id FROM budgeted WHERE total <= $4)
     ORDER BY request.base_id
     FOR UPDATE SKIP LOCKED
-), claim AS (
-    SELECT delivery.id
+), claim AS MATERIALIZED (
+    SELECT delivery.id, delivery.send_request_id
     FROM youtube_notification_delivery delivery
     WHERE delivery.id IN (SELECT unnest(member_ids) FROM budgeted WHERE total <= $4
       AND (send_request_id IS NULL OR send_request_id IN (SELECT base_id FROM request_locks)))
@@ -39,13 +39,20 @@ WITH clock AS MATERIALIZED (
       )
     ORDER BY delivery.id
     FOR UPDATE OF delivery SKIP LOCKED
+), complete_claim AS (
+    SELECT c.id
+    FROM claim c
+    LEFT JOIN youtube_notification_send_request req ON req.base_id = c.send_request_id
+    WHERE c.send_request_id IS NULL
+       OR (SELECT count(*) FROM claim c2 WHERE c2.send_request_id = c.send_request_id)
+          = cardinality(req.member_ids)
 ), updated AS (
     UPDATE youtube_notification_delivery AS delivery
     SET locked_at = (SELECT at FROM clock),
         locked_by = $5::text,
         row_version = delivery.row_version + 1
-    FROM claim
-    WHERE delivery.id = claim.id
+    FROM complete_claim
+    WHERE delivery.id = complete_claim.id
       AND delivery.status = $1
     RETURNING delivery.id,
               delivery.outbox_id,

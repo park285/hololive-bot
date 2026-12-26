@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::projection::RetentionRequest;
 use hololive_shared::failure::render;
 use hololive_youtube_observation::{RetentionBudget, RetentionResult};
-use hololive_youtube_projection::RetentionRequest;
 use tokio::time::Instant;
 
 use super::super::error::{Error, Fault, Wrap, retryable};
@@ -14,11 +14,11 @@ use super::{Supervisor, now};
 
 const PROJECTION_RETENTION_MAX_BATCHES: usize = 64;
 
-type ProjectionTotal = hololive_youtube_projection::RetentionResult;
+type ProjectionTotal = crate::projection::RetentionResult;
 
-fn partial_projection(error: &hololive_youtube_projection::Error) -> ProjectionTotal {
+fn partial_projection(error: &crate::projection::Error) -> ProjectionTotal {
     match error {
-        hololive_youtube_projection::Error::Retention { partial, .. } => *partial,
+        crate::projection::Error::Retention { partial, .. } => *partial,
         _ => ProjectionTotal::default(),
     }
 }

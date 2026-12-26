@@ -16,6 +16,7 @@ mod tests;
 pub use calendar::{Calendar, CalendarConfig, CalendarError};
 pub use draw::RenderExecutor;
 pub use draw::{CalendarDraw, ScheduleDraw};
+pub use hololive_render_calendar::FontSet;
 pub use metrics::Metrics;
 pub use photos::Photos;
 pub use prerender::{Prerenderer, Sources};

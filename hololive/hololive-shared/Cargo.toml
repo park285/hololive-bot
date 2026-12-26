@@ -44,9 +44,7 @@ http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
 hyper-util.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }
-rustix = { workspace = true, features = ["process"] }
 tempfile.workspace = true
-time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]

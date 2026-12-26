@@ -25,6 +25,7 @@ use zeroize::Zeroizing;
 mod tests;
 
 const HELPER_PROGRAM: &str = "/usr/local/bin/node";
+const HELPER_HEAP_FLAG: &str = "--max-old-space-size=256";
 const HELPER_SCRIPT: &str = "/app/xspaces/src/serve.mjs";
 const EXCHANGE_LIMIT: Duration = Duration::from_secs(90);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
@@ -166,7 +167,7 @@ impl ProcessCollector {
     pub fn node() -> Self {
         Self {
             program: HELPER_PROGRAM.into(),
-            args: vec![HELPER_SCRIPT.into()],
+            args: vec![HELPER_HEAP_FLAG.into(), HELPER_SCRIPT.into()],
             dir: None,
             limit: EXCHANGE_LIMIT,
             resident: Mutex::default(),

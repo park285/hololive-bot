@@ -10,9 +10,29 @@ use time::{Duration, OffsetDateTime};
 
 use super::text;
 use super::{Reply, count};
-use crate::handlers::{ListEntry, ListReply, ListSpace};
 use crate::livequery::{Snapshot, Status};
 use crate::templateview;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListReply {
+    pub title: String,
+    pub entries: Vec<ListEntry>,
+    pub more_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListSpace {
+    pub capacity: usize,
+    pub more_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListEntry {
+    pub title: String,
+    pub description: String,
+    pub image_url: String,
+    pub link: String,
+}
 
 const DISPLAY_LIMIT: usize = 100;
 const TITLE_MAX_CHARS: usize = 100;

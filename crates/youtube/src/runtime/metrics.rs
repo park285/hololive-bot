@@ -411,7 +411,7 @@ impl Metrics {
 
     pub(super) fn projection_retention(
         &self,
-        result: &hololive_youtube_projection::RetentionResult,
+        result: &crate::projection::RetentionResult,
         failed: bool,
     ) {
         let mut state = self.lock();

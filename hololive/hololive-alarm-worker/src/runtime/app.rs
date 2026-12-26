@@ -41,12 +41,14 @@ const ABANDON_CLOSE: Duration = Duration::from_secs(5);
 pub struct Runtime {
     bound: Bound,
     pool: Pool,
+    iris: iris_client::Client,
     runners: Vec<Runner>,
 }
 
 struct Served {
     pool: Pool,
     valkey: Valkey,
+    iris: iris_client::Client,
     registry: Arc<Registry>,
     gather: Gather,
     internal: Extra,
@@ -105,6 +107,7 @@ async fn assemble<S: LiveSource>(
     let served = Served {
         pool: deps.pool,
         valkey,
+        iris: deps.iris,
         registry,
         gather,
         internal,
@@ -236,6 +239,7 @@ fn serve(
     Ok(Runtime {
         bound,
         pool: served.pool,
+        iris: served.iris,
         runners,
     })
 }
@@ -275,6 +279,7 @@ impl Runtime {
         let Self {
             bound,
             pool,
+            iris,
             runners,
         } = self;
         let group = Group::default();
@@ -290,7 +295,7 @@ impl Runtime {
             }),
             on_signal: received,
             shutdown: Box::new(move |deadline: Instant| -> Stopping {
-                Box::pin(shutdown(deadline, pool, running, group))
+                Box::pin(shutdown(deadline, pool, iris, running, group))
             }),
         }
     }
@@ -311,6 +316,7 @@ fn received(signal: &'static str) {
 async fn shutdown(
     deadline: Instant,
     pool: Pool,
+    iris: iris_client::Client,
     running: Slot,
     group: Group,
 ) -> Result<(), Failure> {
@@ -319,7 +325,16 @@ async fn shutdown(
         .unwrap_or(deadline);
     let (servers, runners) =
         tokio::join!(stop_servers(&running, drained_by), group.stop(drained_by));
-    let database = close_pool(&pool, deadline).await.err();
+    iris.close().await;
+    let database = if servers.is_some() || runners.is_some() {
+        tracing::warn!(
+            runtime = RUNTIME_NAME,
+            "Skipping database pool close while alarm worker borrowers are still running"
+        );
+        None
+    } else {
+        close_pool(&pool, deadline).await.err()
+    };
     if let Some(failure) = Failure::join([servers, runners, database].into_iter().flatten()) {
         return Err(Failure::wrap("shut down alarm worker", failure));
     }

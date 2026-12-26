@@ -19,7 +19,6 @@ members = [
     "crates/youtube-canonical",
     "crates/youtube-reconcile",
     "crates/youtube-observation",
-    "crates/youtube-projection",
     "hololive/hololive-collector",
     "crates/collector-core",
     "crates/collector-youtube-js",
@@ -70,7 +69,6 @@ hololive-youtube = { path = "crates/youtube" }
 hololive-youtube-canonical = { path = "crates/youtube-canonical" }
 hololive-youtube-reconcile = { path = "crates/youtube-reconcile" }
 hololive-youtube-observation = { path = "crates/youtube-observation" }
-hololive-youtube-projection = { path = "crates/youtube-projection" }
 hololive-api-shared = { path = "crates/api-shared" }
 hololive-admin = { path = "crates/admin" }
 hololive-schedule-poster = { path = "crates/schedule-poster" }
@@ -100,7 +98,7 @@ icu_normalizer = "2.4.0"
 image-webp = "0.2.5"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 libjpeg-turbo-rs = "0.10.2"
-kakaotalk-bot = { version = "0.1.3", default-features = false, features = ["client", "gateway", "rustls"] }
+kakaotalk-bot = { version = "0.1.3", default-features = false, features = ["client", "rustls"] }
 kakaotalk-bot-runtime = { version = "0.1.3", default-features = false, features = ["client", "gateway", "rustls"] }
 hyper = { version = "1.13.1", default-features = false }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
@@ -130,6 +128,7 @@ tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
 tokio-rustls = { version = "0.26.6", default-features = false }
 tokio-postgres-rustls = { version = "0.14.0", default-features = false, features = ["aws-lc-rs"] }
 tracing = "0.1.45"
+url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4"] }
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 zune-jpeg = "0.5.17"

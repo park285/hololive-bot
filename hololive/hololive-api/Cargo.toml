@@ -38,7 +38,7 @@ hololive-shared.workspace = true
 hololive-youtube.workspace = true
 iris-client.workspace = true
 kakaoformat.workspace = true
-kakaotalk-bot.workspace = true
+kakaotalk-bot = { workspace = true, features = ["gateway"] }
 kakaotalk-bot-runtime.workspace = true
 http.workspace = true
 serde.workspace = true

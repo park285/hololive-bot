@@ -1,7 +1,7 @@
 use std::time::{Instant, SystemTime};
 
+use crate::projection::Retainer;
 use hololive_db::postgres::{Pool, Querier, Statement};
-use hololive_youtube_projection::Retainer;
 
 use super::fake::{Fake, harness, on};
 use super::support::database;

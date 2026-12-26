@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_db::postgres::{Pool, Querier, Statement};
-use hololive_dbtest::refresh_all_live_runtime_state;
-use hololive_shared::rfc3339::Timestamp;
-use hololive_youtube_projection::{
+use crate::projection::{
     InputReader, LiveCheckVideo, LiveCheckVideoQuery, PolicyBuilder, Refreshed, Refresher,
     default_policy_schedules,
 };
+use hololive_db::postgres::{Pool, Querier, Statement};
+use hololive_dbtest::refresh_all_live_runtime_state;
+use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
 use super::super::roster::{Freshness, Roster};

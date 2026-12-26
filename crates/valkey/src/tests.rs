@@ -91,8 +91,22 @@ async fn invalid_endpoint_configuration_is_rejected_before_dialing() {
         tls_ca_file: empty.to_string_lossy().into_owned(),
         ..Config::default()
     };
+    let oversized_path = directory.path().join("oversized.pem");
+    std::fs::write(&oversized_path, vec![b'a'; (1 << 20) + 1]).expect("write oversized");
+    let oversized = Config {
+        host: "localhost".to_owned(),
+        port: 6379,
+        tls_ca_file: oversized_path.to_string_lossy().into_owned(),
+        ..Config::default()
+    };
+    let plaintext_password = Config {
+        host: "localhost".to_owned(),
+        port: 6379,
+        password: Secret::new("secret"),
+        ..Config::default()
+    };
 
-    for config in [both, no_certificates] {
+    for config in [both, no_certificates, oversized, plaintext_password] {
         assert!(matches!(
             Valkey::connect(&config).await,
             Err(Error::Config(_))
