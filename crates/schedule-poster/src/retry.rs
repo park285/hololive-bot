@@ -25,9 +25,9 @@ pub const TRANSLATION: Policy = Policy {
 
 pub const X_TIMELINE: Policy = Policy {
     max_attempts: 3,
-    base: Duration::from_secs(1),
-    max: Duration::from_secs(4),
-    jitter: Duration::from_secs(2),
+    base: Duration::from_millis(2500),
+    max: Duration::from_millis(6500),
+    jitter: Duration::from_millis(1500),
 };
 
 impl Policy {
