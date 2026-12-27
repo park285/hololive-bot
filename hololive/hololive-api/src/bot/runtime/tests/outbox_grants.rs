@@ -130,13 +130,15 @@ async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
             );
         }
         cancel_before_write(&store, &state, &stop, official).await;
+        cancel_after_selection(&state).await;
         let expected = if official { (0, 0, 0) } else { (2, 1, 1) };
         let remaining = fixture::read(&store, |db| {
             db.query_row(
                 "SELECT attempts, operator_replay_grants,
                     (SELECT count(*) FROM bot_reply_outbox_replay_audit WHERE event_type='granted')
                  FROM bot_reply_outbox WHERE status='pending' AND claim_token IS NULL
-                    AND lease_until IS NULL AND first_attempt_at IS NULL AND payload IS NOT NULL",
+                    AND lease_until IS NULL AND first_attempt_at IS NULL AND payload IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM bot_reply_outbox_replay_audit WHERE event_type='replayed')",
                 [],
                 |row| {
                     Ok((
@@ -152,6 +154,29 @@ async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
         assert_eq!(remaining, expected);
         store.close().await.expect("close");
     }
+}
+
+async fn cancel_after_selection(state: &super::TestState) {
+    use hololive_bot_durability::durability::{IrisAvailability, ReplyClaimStep};
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let checks = Arc::new(AtomicUsize::new(0));
+    let available = Arc::clone(&checks);
+    let result = state
+        .repos
+        .outbox
+        .claim_step(
+            "selected-before-stop",
+            state.config.outbox_claim_lease,
+            move || {
+                (available.fetch_add(1, Ordering::Relaxed) == 0).then_some(IrisAvailability::Ready)
+            },
+        )
+        .await
+        .expect("stop between selection and update");
+    assert!(matches!(result, ReplyClaimStep::Empty));
+    assert_eq!(checks.load(Ordering::Relaxed), 2);
 }
 
 async fn cancel_before_write(
