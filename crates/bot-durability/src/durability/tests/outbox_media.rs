@@ -148,7 +148,7 @@ async fn changed_legacy_kind_cannot_spend_a_grant_before_or_during_upgrade() {
     let store = Store::attach(path.clone()).await.unwrap();
     let repo = fixture::outbox_with(&store);
     assert!(matches!(
-        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+        repo.claim_step(TOKEN, LEASE, || Some(IrisAvailability::Ready))
             .await
             .unwrap(),
         ReplyClaimStep::Reviewed
@@ -168,7 +168,7 @@ async fn changed_legacy_kind_cannot_spend_a_grant_before_or_during_upgrade() {
         ManualReviewOutcome::Replayed
     );
     assert!(matches!(
-        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+        repo.claim_step(TOKEN, LEASE, || Some(IrisAvailability::Ready))
             .await
             .unwrap(),
         ReplyClaimStep::Reviewed
@@ -385,7 +385,7 @@ async fn broken_album_is_held_without_spending_attempts_or_blocking_another_room
         repo.insert_pair(&[album(0), next.clone()]).await.unwrap();
         fixture.exec(damage, vec![]).await;
         assert!(matches!(
-            repo.claim_step("unused", LEASE, || IrisAvailability::Ready)
+            repo.claim_step("unused", LEASE, || Some(IrisAvailability::Ready))
                 .await
                 .unwrap(),
             ReplyClaimStep::Reviewed
@@ -440,7 +440,7 @@ async fn damaged_media_counts_cannot_spend_replay_grants_or_prevent_discard() {
         assert!(matches!(
             fixture
                 .outbox()
-                .claim_step("unused", LEASE, || IrisAvailability::Ready)
+                .claim_step("unused", LEASE, || Some(IrisAvailability::Ready))
                 .await
                 .unwrap(),
             ReplyClaimStep::Reviewed
@@ -513,7 +513,7 @@ async fn missing_media_with_an_empty_parent_count_is_not_a_text_reply() {
         )
         .await;
     assert!(matches!(
-        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+        repo.claim_step(TOKEN, LEASE, || Some(IrisAvailability::Ready))
             .await
             .unwrap(),
         ReplyClaimStep::Reviewed
@@ -533,7 +533,7 @@ async fn media_database_failure_is_not_a_review_decision() {
         )
         .await;
     assert!(
-        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+        repo.claim_step(TOKEN, LEASE, || Some(IrisAvailability::Ready))
             .await
             .is_err()
     );

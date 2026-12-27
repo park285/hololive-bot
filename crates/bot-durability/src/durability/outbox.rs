@@ -252,7 +252,7 @@ impl ReplyOutboxRepository {
     ) -> Result<Option<ReplyOutboxClaim>, Error> {
         Ok(
             match self
-                .claim_step(claim_token, lease, || IrisAvailability::Ready)
+                .claim_step(claim_token, lease, || Some(IrisAvailability::Ready))
                 .await?
             {
                 ReplyClaimStep::Claimed(claim) => Some(claim),
@@ -267,7 +267,7 @@ impl ReplyOutboxRepository {
         &self,
         claim_token: &str,
         lease: Duration,
-        iris: impl Fn() -> IrisAvailability + Send + 'static,
+        iris: impl Fn() -> Option<IrisAvailability> + Send + 'static,
     ) -> Result<ReplyClaimStep, Error> {
         let token = identity::claim_token(claim_token)?.to_owned();
         let lease_ms = identity::millis("lease duration", lease)?;
@@ -440,9 +440,11 @@ fn claim_tx(
     policy: ReplyPolicy,
     token: &str,
     [now, lease_ms]: [i64; 2],
-    availability: impl Fn() -> IrisAvailability,
+    availability: impl Fn() -> Option<IrisAvailability>,
 ) -> Result<ReplyClaimStep, TxError> {
-    let iris = availability();
+    let Some(iris) = availability() else {
+        return Ok(ReplyClaimStep::Empty);
+    };
     let Some(id) = selection::candidate(tx, now, iris)? else {
         return Ok(ReplyClaimStep::Empty);
     };
@@ -492,7 +494,10 @@ fn claim_tx(
     } else {
         Vec::new()
     };
-    if !official && availability() != IrisAvailability::Ready {
+    let Some(current) = availability() else {
+        return Ok(ReplyClaimStep::Empty);
+    };
+    if !official && current != IrisAvailability::Ready {
         return Ok(ReplyClaimStep::ProbeIris);
     }
     let claim = tx.query_row(

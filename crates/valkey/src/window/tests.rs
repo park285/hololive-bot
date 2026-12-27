@@ -62,6 +62,50 @@ async fn lost_reply_preserves_one_charge_and_the_last_slot_on_the_api_acl() {
 }
 
 #[tokio::test]
+async fn a_disconnect_before_pruning_only_counts_live_entries_without_charging() {
+    let valkey = Valkey::connect(&testvalkey::service(Service::Api, 11))
+        .await
+        .expect("connect");
+    let mut connection = valkey.connection();
+    let entry = Entry {
+        key: format!("api:holo:ip:{}", uuid::Uuid::new_v4()),
+        member: "unconfirmed".into(),
+        now_ms: 161_000,
+        window_ms: 60_000,
+        limit: 2,
+        ttl_sec: 60,
+    };
+    let mut seed = redis::cmd("ZADD");
+    seed.arg(&entry.key)
+        .arg(101_000)
+        .arg("expired")
+        .arg(150_000)
+        .arg("live");
+    assert_eq!(seed.query_async::<i64>(&mut connection).await.unwrap(), 2);
+    let error = entry
+        .invoke(&connection, true)
+        .await
+        .expect_err("only one live charge");
+    assert_eq!(
+        error.kind(),
+        ErrorKind::Server(ServerErrorKind::ResponseError)
+    );
+    let full = Entry { limit: 1, ..entry };
+    assert_eq!(
+        full.invoke(&connection, true).await.unwrap(),
+        [0, 1, 49_000]
+    );
+    let members: Vec<String> = redis::cmd("ZRANGE")
+        .arg(&full.key)
+        .arg(0)
+        .arg(-1)
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(members, ["expired", "live"]);
+}
+
+#[tokio::test]
 async fn disconnect_before_execution_cannot_deny_using_expired_members() {
     let valkey = Valkey::connect(&testvalkey::service(Service::Api, 11))
         .await

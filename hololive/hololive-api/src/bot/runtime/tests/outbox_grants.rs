@@ -103,6 +103,95 @@ async fn a_granted_reply_keeps_its_extra_attempt_after_a_retryable_dispatch_fail
     store.close().await.expect("close");
 }
 
+#[tokio::test]
+async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
+    use super::{Step, outbox, stage_official_rows};
+
+    for official in [false, true] {
+        let (_dir, store) = open_store().await;
+        let state = build_state(
+            &store,
+            test_durable_config(),
+            Arc::new(FakeBot::succeed()),
+            Arc::new(FakeIris::new(vec![], vec![])),
+        );
+        let stop = CancellationToken::new();
+        if official {
+            stage_official_rows(
+                &state,
+                &[("message:kakao:stopped", "kakao:stopped", "cb-token-0001")],
+            )
+            .await;
+        } else {
+            seed_granted_reply(&state, &store).await;
+            assert_eq!(
+                outbox::process_next(&state, &stop, &state.wakeups.outbox).await,
+                Step::Probing
+            );
+        }
+        cancel_before_write(&store, &state, &stop, official).await;
+        let expected = if official { (0, 0, 0) } else { (2, 1, 1) };
+        let remaining = fixture::read(&store, |db| {
+            db.query_row(
+                "SELECT attempts, operator_replay_grants,
+                    (SELECT count(*) FROM bot_reply_outbox_replay_audit WHERE event_type='granted')
+                 FROM bot_reply_outbox WHERE status='pending' AND claim_token IS NULL
+                    AND lease_until IS NULL AND first_attempt_at IS NULL AND payload IS NOT NULL",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+        })
+        .await
+        .expect("pending with original grant");
+        assert_eq!(remaining, expected);
+        store.close().await.expect("close");
+    }
+}
+
+async fn cancel_before_write(
+    store: &Store,
+    state: &super::TestState,
+    stop: &CancellationToken,
+    official: bool,
+) {
+    use super::{Step, outbox};
+
+    let (entered, held) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let writer = fixture::write(store, move |_, _| {
+        entered.send(()).unwrap();
+        resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        Ok(())
+    });
+    let cancel = async {
+        held.await.unwrap();
+        let pending = outbox::process_next(state, stop, &state.wakeups.outbox);
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            _ = &mut pending => panic!("writer is still occupied"),
+            () = std::future::ready(()) => {}
+        }
+        if !official {
+            state
+                .iris_gate
+                .refresh(state.iris.as_ref(), stop, &state.metrics)
+                .await;
+        }
+        stop.cancel();
+        release.send(()).unwrap();
+        assert_eq!(pending.await, Step::Idle);
+    };
+    let (result, ()) = tokio::join!(writer, cancel);
+    result.expect("release writer");
+}
+
 async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Store) -> i64 {
     let entry = ReplyOutboxEntry {
         message_id: message_identity("m-granted"),
