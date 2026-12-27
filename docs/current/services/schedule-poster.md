@@ -323,6 +323,7 @@ summary의 `pendingCount`와 검토 대기 목록(`status=pending_review`)도 �
 | 관측 | `hololive_schedule_poster_x_pages_total{channel_id,result}`는 실제 페이지 요청을 성공(`succeeded`), 실패(`failed`), 요청 도중 취소(`cancelled`)로 나눠 한 번씩만 셉니다. `hololive_schedule_poster_x_attempts_total{task,result}`는 같은 시도를 요청한 작업별로 셉니다. 재조회 대기 중 취소하거나 다른 작업의 결과를 기다리다 취소하면 두 지표 모두 늘지 않습니다. `task`는 후보 수집(`collect`) 또는 변경 감지(`changes`)입니다. `Schedule poster timeline page eligible for retry`는 재조회 조건 충족을, `Schedule poster timeline page recovered after retry`는 그 페이지의 복구를 뜻합니다. |
 | 담당 및 재검토 | `hololive-api`의 일정 포스터 수집기가 관리합니다. FxTwitter가 장애 해소를 공지하거나 30일 동안 해당 경고가 없으면 재조회 제거 여부를 검토합니다. |
 
+X 수집 대상이 있으면 `hololive_schedule_poster_x_counter_start_timestamp_seconds`에 페이지 계수기를 초기화한 시각을 함께 내보냅니다. 프로세스 시작 시각을 읽지 못해도 수집 재시작 전후의 건수를 구분할 수 있습니다.
 `hololive_schedule_poster_x_page_episodes_total{channel_id,result}`는 재조회를 마친 뒤 페이지마다 최종 결과만 한 번 셉니다. 재조회로 복구하면 성공(`succeeded`), 끝내 받지 못하면 실패(`failed`)입니다. 다른 작업의 결과를 기다린 쪽과 취소된 조회는 세지 않습니다.
 X 수집 정체 경고는 최근 1시간 또는 3시간 동안 같은 채널에서 페이지 조회가 두 번 이상 실패하고 한 번도 성공하지 않은 상태가 15분간 이어질 때 울립니다. 페이지 요청 실패율은 계속 `x_pages_total`의 실제 시도 중 취소를 뺀 값으로 계산합니다.
 

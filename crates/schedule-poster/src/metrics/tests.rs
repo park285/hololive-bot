@@ -67,6 +67,25 @@ fn every_label_value_is_exposed_before_the_first_event() {
 }
 
 #[test]
+fn x_counter_start_is_exposed_with_the_counters_and_survives_collection() {
+    const NAME: &str = "hololive_schedule_poster_x_counter_start_timestamp_seconds ";
+    let metrics = Metrics::new(&targets());
+    let first = rendered(&metrics);
+    let mut starts = first.lines().filter_map(|line| line.strip_prefix(NAME));
+    let start = starts.next().expect("start alongside initial zeros");
+    assert!(start.parse::<f64>().unwrap() > 0.0);
+    assert_eq!(starts.next(), None);
+    metrics.x_page(RADEN, XPage::Failed);
+    metrics.page_episode(RADEN, false);
+    let next = rendered(&metrics);
+    assert_eq!(
+        next.lines().find_map(|line| line.strip_prefix(NAME)),
+        Some(start)
+    );
+    assert!(!rendered(&Metrics::new(&[])).contains(NAME));
+}
+
+#[test]
 fn accounts_sharing_a_channel_export_one_combined_sample_per_result() {
     let mut targets = targets();
     targets.push(Target {
