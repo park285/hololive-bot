@@ -193,7 +193,7 @@ async fn an_ignored_safety_review_does_not_report_queue_progress() {
         .await;
     assert!(matches!(
         outbox
-            .claim_step("owner", LEASE, || IrisAvailability::Ready)
+            .claim_step("owner", LEASE, || Some(IrisAvailability::Ready))
             .await,
         Err(crate::durability::Error::Database(_))
     ));

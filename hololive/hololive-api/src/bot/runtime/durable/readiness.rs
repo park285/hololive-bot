@@ -54,13 +54,12 @@ impl DispatchGate {
         self.status.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(in crate::bot::runtime) fn availability(&self) -> IrisAvailability {
-        let mut status = self.status();
-        let availability = status.availability();
-        if availability == IrisAvailability::Ready {
-            status.demand_until = None;
-        }
-        availability
+    pub(super) fn availability(&self) -> IrisAvailability {
+        self.status().availability()
+    }
+
+    pub(super) fn claimed(&self) {
+        self.status().demand_until = None;
     }
 
     pub(in crate::bot::runtime) fn invalidate_success(&self) {

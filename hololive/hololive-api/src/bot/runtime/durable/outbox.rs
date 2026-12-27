@@ -65,11 +65,12 @@ where
         return Step::Idle;
     }
     let gate = Arc::clone(&state.iris_gate);
+    let stop = shutdown.clone();
     let claim = match state
         .repos
         .outbox
         .claim_step(&token, state.config.outbox_claim_lease, move || {
-            gate.availability()
+            (!stop.is_cancelled()).then(|| gate.availability())
         })
         .await
     {
@@ -134,6 +135,7 @@ where
         let settlement = dispatch_official(state, shutdown, target).await;
         return write_settlement(state, shutdown, target, settlement).await;
     }
+    state.iris_gate.claimed();
     let outcome = dispatch_iris(state, shutdown, target).await;
     settle_claim(state, shutdown, target, outcome).await
 }

@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hololive_api_shared::scheduleposter::PostStatus;
 use hololive_shared::metrics::{Families, Metric};
+use time::OffsetDateTime;
 
 use super::config::Target;
 
@@ -202,6 +203,7 @@ pub struct Metrics {
     last_completed: AtomicU64,
     last_collection_completed: AtomicU64,
     last_collection_stored: AtomicU64,
+    x_counter_start: f64,
     x_pages: Box<[XPages]>,
     timelines: [TimelineCounts; TimelineTask::ALL.len()],
 }
@@ -218,6 +220,8 @@ impl Metrics {
     pub(super) fn new(targets: &[Target]) -> Self {
         let mut channels = std::collections::HashSet::new();
         Self {
+            x_counter_start: (OffsetDateTime::now_utc() - OffsetDateTime::UNIX_EPOCH)
+                .as_seconds_f64(),
             x_pages: targets
                 .iter()
                 .filter(|target| !target.x_user_id.is_empty())
@@ -400,6 +404,17 @@ impl Metrics {
         );
         self.export_collection(families);
         self.export_timelines(families);
+        if self.x_pages.is_empty() {
+            return;
+        }
+        families.add(
+            Metric::gauge(
+                "hololive_schedule_poster_x_counter_start_timestamp_seconds",
+                "Unix time when the current X page counters were initialized.",
+            ),
+            &[],
+            self.x_counter_start,
+        );
         for pages in &self.x_pages {
             for (result, count) in [
                 (XPage::Succeeded, &pages.succeeded_episodes),
