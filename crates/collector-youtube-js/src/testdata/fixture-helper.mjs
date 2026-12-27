@@ -30,6 +30,9 @@ if (args.mode === "ignore-term") {
 let healthReads = 0;
 const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") {
+    if (args.mode === "exit-on-health") {
+      process.exit(7);
+    }
     if (args.mode === "reject-bootstrap") {
       writeJSON(res, 503, healthBody("UNCONFIGURED", 0));
       return;

@@ -121,7 +121,10 @@ async fn denied_requests_are_rejected_before_the_body_is_read() {
 
 #[tokio::test]
 async fn denied_requests_omit_zero_wait_and_truncate_subsecond_wait() {
-    for (retry_after, expected) in [(Duration::ZERO, ""), (Duration::from_millis(999), "0")] {
+    for (retry_after, expected) in [
+        (Duration::ZERO, None),
+        (Duration::from_millis(999), Some("0")),
+    ] {
         let limiter = scripted(Some(Decision {
             allowed: false,
             retry_after,
@@ -135,7 +138,13 @@ async fn denied_requests_omit_zero_wait_and_truncate_subsecond_wait() {
         .await;
         let answer = harness.get("/api/holo/stats").await;
         assert_eq!(answer.status, 429);
-        assert_eq!(answer.header("retry-after"), expected);
+        assert_eq!(
+            answer
+                .headers
+                .get("retry-after")
+                .map(|value| value.to_str().expect("ASCII retry-after")),
+            expected
+        );
         harness.stop().await;
     }
 }

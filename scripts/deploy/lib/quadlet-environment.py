@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import re
@@ -215,17 +216,23 @@ def check_migrator(installed, image):
                 reject_origin(path)
         elif path.name.endswith(".conf") and path != pin and not security_label_only(path):
             reject_origin(path)
-    command = subprocess.run(
-        ["systemctl", "show", "hololive-db-migrate.service", "--property=ExecStart", "--value", "--full"],
-        check=True, capture_output=True, text=True,
-    ).stdout.strip()
-    match = re.fullmatch(
-        r"\{ path=/usr/bin/podman ; argv\[\]=([^;\n]+) ; ignore_errors=no ; [^{}\n]*\}",
-        command,
-    )
-    if not match:
+    bus = "org.freedesktop.systemd1"
+    unit = "/org/freedesktop/systemd1/unit/hololive_2ddb_2dmigrate_2eservice"
+    command = json.loads(subprocess.run(
+        ["busctl", "--system", "--json=short", "get-property", bus, unit, bus + ".Service", "ExecStartEx"],
+        check=True, capture_output=True, timeout=45,
+    ).stdout)
+    if not isinstance(command, dict) or command.get("type") != "a(sasasttttuii)":
+        raise ValueError("unknown loaded migrator command type")
+    rows = command.get("data")
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 10:
+        raise ValueError("expected exactly one loaded migrator command")
+    executable, argv, flags = rows[0][:3]
+    if executable != "/usr/bin/podman" or flags != [] or not isinstance(argv, list) or not all(
+        isinstance(arg, str) for arg in argv
+    ):
         raise ValueError("unknown loaded migrator command")
-    if not matches_migrator(match[1].split(), image):
+    if not matches_migrator(argv, image):
         raise ValueError("loaded migrator command does not match the schema-only API candidate")
 
 
@@ -237,7 +244,7 @@ try:
         sys.exit(0)
 except ValueError as error:
     sys.exit("[postgres-endpoint] " + str(error))
-except (OSError, subprocess.CalledProcessError):
+except (OSError, subprocess.SubprocessError):
     sys.exit("[postgres-endpoint] cannot verify Quadlet/systemd override origins")
 
 if len(sys.argv) == 2:

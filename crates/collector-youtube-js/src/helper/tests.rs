@@ -273,6 +273,20 @@ async fn a_long_waiter_resumes_reaping_after_the_short_initializer_is_cancelled(
 #[tokio::test]
 async fn startup_health_failure_preserves_the_recorded_exit() {
     let base = base();
+    let error = start(base.path(), "exit-on-health")
+        .await
+        .expect_err("health");
+    assert_eq!(error.error().code().as_str(), "collection_failed");
+    assert_eq!(error.to_string().matches("exit status: 7").count(), 1);
+    assert!(!error.cleanup().expect("exit").cleanup_timed_out());
+    assert_clean(base.path());
+}
+
+#[tokio::test]
+async fn a_short_close_preserves_the_exit_when_the_watcher_is_late() {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+
+    let base = base();
     let helper = start(base.path(), "exit-error-on-term")
         .await
         .expect("start");
@@ -280,13 +294,21 @@ async fn startup_health_failure_preserves_the_recorded_exit() {
         .process
         .signal(super::Signal::TERM)
         .expect("terminate");
-    tokio::time::timeout_at(test_deadline(), helper.done())
-        .await
-        .expect("exit");
-    let health = helper.healthy().await.expect_err("exited");
-    let error = helper.start_error(health.into(), test_deadline()).await;
-    assert_eq!(error.error().code().as_str(), "collection_failed");
-    assert_eq!(error.error().to_string(), "youtube.js helper exited");
+    let end = Instant::now() + Duration::from_secs(5);
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT | WaitIdOptions::NOHANG;
+    loop {
+        if let Some(status) = waitid(WaitId::Pid(helper.process.pid), options).expect("waitid") {
+            assert_eq!(status.exit_status(), Some(7));
+            break;
+        }
+        assert!(Instant::now() < end, "helper did not exit");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!helper.exited());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    let error = helper.close_before(deadline).await.expect_err("exit");
+    assert_eq!(helper.forced_kills(), 1);
+    assert!(!error.cleanup_timed_out());
     assert_eq!(error.to_string().matches("exit status: 7").count(), 1);
     assert_clean(base.path());
 }
@@ -315,6 +337,9 @@ async fn startup_failures_clean_up() {
         assert!(error.to_string().contains(message), "{mode}: {error}");
         assert_eq!(error.error().code().as_str(), code, "{mode}: {error}");
         assert!(error.cleanup().is_none(), "{mode}: {error}");
+        if mode == "exit-now" {
+            assert_eq!(error.to_string().matches("exit status: 1").count(), 1);
+        }
         assert_clean(base.path());
     }
 }

@@ -33,7 +33,11 @@ const RESUME_ORDER: &[&str] = &[
     "systemctl daemon-reload",
     "migrator-command",
     "writers-gate",
+    "drain session opened",
     "systemctl start hololive-db-migrate.service",
+    "drain session closed",
+    "journal sync",
+    "journal migration 70",
     "writer-sql hololive_alarm_worker",
     "writer-sql hololive_runtime",
     "pair activate hololive-alarm-worker candidate",
@@ -411,6 +415,9 @@ fn failed_gate_or_migration_keeps_the_pair_held() {
         "sql_failure_hololive_runtime",
         "sql_failure_hololive_alarm_worker",
         "migration_failure",
+        "migration_sync_failure",
+        "skipped_migration",
+        "stale_invocation",
     ] {
         failed_gate_or_migration_case(reason);
     }
@@ -436,13 +443,19 @@ fn failed_gate_or_migration_keeps_the_pair_held() {
 
 #[test]
 fn resume_rejects_stale_migrator_before_writers_gate_and_receipt() {
+    for reason in ["stale_image", "joined_tail", "migrating", "queued_migrator"] {
+        reject_existing_migrator(reason);
+    }
+}
+
+fn reject_existing_migrator(reason: &str) {
     let h = Harness::new();
     let mut c = DeployCase::coordinated(&h);
     let (api_release, worker_release) = c.quiesce();
     c.server_epoch = EPOCH_NEW.to_owned();
     c.clear_calls();
-    let out = c.resume("stale_image", &api_release, &worker_release);
-    fails("stale migrator", &out);
+    let out = c.resume(reason, &api_release, &worker_release);
+    fails(reason, &out);
     c.assert_output(&out, r"^\[OUTCOME\] quiescence_failed .*stage=migration");
     c.assert_order("resume", &["systemctl daemon-reload", "migrator-command"]);
     c.assert_no_call(
@@ -459,6 +472,15 @@ fn failed_gate_or_migration_case(reason: &str) {
     let (api_release, worker_release) = c.quiesce();
     fails(reason, &c.resume(reason, &api_release, &worker_release));
     c.assert_no_call(reason, r"^(pair activate |systemctl (unmask|restart))");
+    if reason == "migration_sync_failure" {
+        assert!(!exists(api_release.join("migration/completed")));
+        c.assert_order(reason, &["writers-gate", "journal sync"]);
+        c.assert_no_call(reason, r"^journal migration ");
+    }
+    if matches!(reason, "skipped_migration" | "stale_invocation") {
+        assert!(!exists(api_release.join("migration/completed")));
+        c.assert_order(reason, &["writers-gate", "journal migration 70"]);
+    }
     if reason == "gate_failure" {
         c.assert_no_call(reason, r"^systemctl start hololive-db-migrate");
     }

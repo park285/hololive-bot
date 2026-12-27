@@ -122,7 +122,7 @@ pub struct Process {
 struct SignalAttempt {
     at: Instant,
     grace: Duration,
-    error: Option<Errno>,
+    sent: Result<bool, Errno>,
 }
 
 impl SignalAttempt {
@@ -164,15 +164,31 @@ impl Process {
     }
 
     pub fn signal(&self, signal: Signal) -> Result<(), Errno> {
+        self.send_signal(signal).map(|_| ())
+    }
+
+    fn send_signal(&self, signal: Signal) -> Result<bool, Errno> {
         if self.exited()
-            || (signal == Signal::KILL && self.kill.get().is_some_and(|kill| kill.error.is_none()))
+            || (signal == Signal::KILL && self.kill.get().is_some_and(|kill| kill.sent.is_ok()))
         {
-            return Ok(());
+            return Ok(false);
         }
         match pidfd_send_signal(&self.pidfd, signal) {
-            Err(errno) if errno != Errno::SRCH => Err(errno),
-            _ => Ok(()),
+            Ok(()) => Ok(true),
+            Err(Errno::SRCH) => Ok(false),
+            Err(errno) => Err(errno),
         }
+    }
+
+    pub fn sent_stop_signal(&self, signal: i32) -> bool {
+        [(Signal::TERM, &self.term), (Signal::KILL, &self.kill)]
+            .into_iter()
+            .any(|(kind, attempt)| {
+                signal == kind.as_raw()
+                    && attempt
+                        .get()
+                        .is_some_and(|attempt| attempt.sent == Ok(true))
+            })
     }
 
     pub fn exited(&self) -> bool {
@@ -194,14 +210,14 @@ impl Process {
     pub fn signal_failures(&self) -> impl Iterator<Item = Errno> {
         [self.term.get(), self.kill.get()]
             .into_iter()
-            .filter_map(|attempt| attempt?.error)
+            .filter_map(|attempt| attempt?.sent.err())
     }
 
     fn attempt(&self, signal: Signal, grace: Duration) -> SignalAttempt {
         SignalAttempt {
             at: Instant::now(),
             grace,
-            error: self.signal(signal).err(),
+            sent: self.send_signal(signal),
         }
     }
 

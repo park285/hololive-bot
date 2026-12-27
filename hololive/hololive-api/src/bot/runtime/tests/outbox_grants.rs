@@ -195,19 +195,20 @@ async fn expired_readiness_during_renewal_preserves_the_unused_grant() {
     };
     resume.notify_one();
     refresh().await;
-    let check = async {
-        tokio::time::sleep(IRIS_PING_INTERVAL).await;
-        assert_eq!(state.iris.probes.load(Ordering::Relaxed), 2);
-        assert_eq!(outbox::process_next(&state, &stop, wake).await, Step::Idle);
-        assert_eq!(pending_grant(&store, Some(first)).await, (2, 1, 1));
-    };
+    tokio::time::pause();
     let renewal = refresh();
     tokio::pin!(renewal);
     tokio::select! {
         biased;
         () = &mut renewal => panic!("renewal completed before the probe was released"),
-        () = check => resume.notify_one(),
+        () = tokio::time::sleep(IRIS_PING_INTERVAL) => {}
     }
+    tokio::time::resume();
+    assert_eq!(state.iris.probes.load(Ordering::Relaxed), 2);
+    state.iris_gate.expire_success_during_renewal();
+    assert_eq!(outbox::process_next(&state, &stop, wake).await, Step::Idle);
+    assert_eq!(pending_grant(&store, Some(first)).await, (2, 1, 1));
+    resume.notify_one();
     renewal.await;
     store.close().await.expect("close");
 }
