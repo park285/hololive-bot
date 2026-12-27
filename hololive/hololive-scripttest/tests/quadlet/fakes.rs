@@ -150,6 +150,22 @@ case "$*" in
   'show --property=UnitPath --value')
     printf '%s\n' "${HOLOLIVE_QUADLET_TEST_ROOT}/etc/systemd/system" "${HOLOLIVE_QUADLET_TEST_ROOT}/custom-systemd"
     exit 0 ;;
+  'show hololive-db-migrate.service --property=ExecStart --value --full')
+    printf 'migrator-command\n' >>"$state/calls"
+    image=$(sed -n 's/^Image=//p' "$FAKE_QUADLET_DIR/hololive-db-migrate.container.d/50-migrator-image.conf")
+    entry=/app/bin/db-migrate mode=--schema-only
+    case "$FAKE_CASE" in
+      earlier_tag) image="localhost/hololive-api:old $image" ;;
+      stale_image) image="$FAKE_WORKER_ID" ;;
+      wrong_entrypoint) entry=/app/bin/hololive-api ;;
+      bootstrap) mode=--configure-login-roles ;;
+      missing_command) exit 1 ;;
+      multiple_commands) echo '{ path=/usr/bin/true ; argv[]=/usr/bin/true ; ignore_errors=no ; pid=0 }' ;;
+    esac
+    cmd="/usr/bin/podman run --name hololive-db-migrate --entrypoint=$entry --env PGUSER=\${HOLOLIVE_MIGRATOR_USER} $image $mode"
+    if [[ -f "$state/generated-command" ]]; then cmd=$(<"$state/generated-command"); fi
+    printf '{ path=/usr/bin/podman ; argv[]=%s ; ignore_errors=no ; pid=0 }\n' "$cmd"
+    exit 0 ;;
   show\ *.service\ --property=NeedDaemonReload\ --value)
     if [[ -e "${state}/manager-reload-required" ]]; then echo yes; else echo no; fi
     exit 0 ;;

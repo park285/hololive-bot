@@ -244,8 +244,12 @@ helper는 다음 순서로 진행하며 어느 단계도 재시도하지 않습�
    image의 `--check-worker-profile`을 확인합니다.
 3. candidate pair, `--check-worker-profile`, `verify-source`를 확인합니다.
 4. 활성화 전에 `hololive-db-migrate.container.d/50-migrator-image.conf`(`Image=sha256:<API id>`)로 migrator를 고정하고
-   `systemctl start hololive-db-migrate.service`를 실행합니다. fence 조건으로 건너뛴 oneshot도 start는 0으로 끝나므로 start
-   전후 모두 fence 표식이 없어야 합니다. 실패하면 활성화하지 않고 `[OUTCOME] not_activated`로 끝납니다.
+   daemon-reload 후 설치된 원본과 추가 설정, systemd가 읽은 실행 명령을 확인합니다. 단일 배포와 `--resume` 모두
+   API 후보 이미지, `/app/bin/db-migrate`, `--schema-only`가 일치해야 `systemctl start hololive-db-migrate.service`를 실행합니다.
+   추가 설정은 기존 Vault 게이트 원본과 SELinux 보안 레이블만 허용합니다. 확인에 실패하면 마이그레이션을 시작하지 않습니다.
+   fence 조건으로 건너뛴 oneshot도 start는 0으로 끝나므로 start 전후 모두 fence 표식이 없어야 합니다.
+   이 단계에서 실패하면 단일 배포는 `[OUTCOME] not_activated`, `--resume`은 `[OUTCOME] quiescence_failed`로 끝납니다.
+   두 경우 모두 후보를 활성화하지 않습니다.
    단일 서비스 배포는 preflight에서 대기 migration이 0건인지 먼저 확인하고, 남아 있으면
    `migration lineage not confirmed; no single-writer migration or new writer activation`으로 거부합니다. 이 단계의
    migrator는 writer drain 가드 없이 실행되므로 migration을 적용하지 않습니다. 대기 migration은

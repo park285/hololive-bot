@@ -68,7 +68,7 @@ def check_origins(installed):
         if loaded("NeedDaemonReload") != "no":
             reject_origin("systemd loaded unit requires daemon-reload")
         load_state = loaded("LoadState")
-        if load_state == "masked":
+        if load_state == "masked" and service != "hololive-db-migrate.service":
             mask = prefix / "etc/systemd/system" / service
             if loaded("FragmentPath") != "/etc/systemd/system/" + service or not (
                 mask.is_symlink() and os.readlink(mask) == "/dev/null"
@@ -161,9 +161,80 @@ def check_origins(installed):
             reject_origin(path)
 
 
+def migrator_vault_gate():
+    gate = "iris-vault-gate@hololive-db-migrate.service"
+    return (
+        f"[Unit]\nWants={gate}\nAfter={gate}\n\n[Service]\n"
+        f"ExecCondition=+/bin/sh -c '/usr/bin/systemctl start --no-ask-password {gate} || exit 255'\n"
+    ).encode()
+
+
+def matches_migrator(args, image):
+    if args[:2] != ["/usr/bin/podman", "run"]:
+        return False
+    options = {
+        "--name", "--log-driver", "--cgroups", "--entrypoint", "--pull", "--stop-timeout",
+        "--pids-limit", "--tmpfs", "--network", "--security-opt", "--cap-drop", "--user",
+        "--userns", "-v", "--volume", "--env", "--env-file",
+    }
+    names, entrypoints = [], []
+    index = 2
+    while index < len(args) and args[index].startswith("-"):
+        option, joined, value = args[index].partition("=")
+        index += 1
+        if option in ("--replace", "--rm", "--read-only", "--read-only-tmpfs"):
+            if joined and value not in ("true", "false"):
+                return False
+            continue
+        if option not in options:
+            return False
+        if not joined:
+            if index == len(args) or args[index].startswith("-"):
+                return False
+            value = args[index]
+            index += 1
+        if option == "--entrypoint":
+            entrypoints.append(value)
+        elif option == "--name":
+            names.append(value)
+    return (names == ["hololive-db-migrate"] and entrypoints == ["/app/bin/db-migrate"]
+            and args[index:] == [image, "--schema-only"])
+
+
+def check_migrator(installed, image):
+    template = pathlib.Path(__file__).resolve().parents[3] / "deploy/quadlet/hololive-bot/hololive-db-migrate.container"
+    if installed.name != template.name or installed.read_bytes() != template.read_bytes():
+        reject_origin(installed)
+    dropins = installed.with_name(installed.name + ".d")
+    pin = dropins / "50-migrator-image.conf"
+    if [line for line in pin.read_text().splitlines() if not line.startswith("#")] != ["[Container]", "Image=" + image]:
+        reject_origin(pin)
+    for path in dropins.iterdir():
+        if path.name == "50-iris-vault-gate.conf":
+            if path.read_bytes() != migrator_vault_gate():
+                reject_origin(path)
+        elif path.name.endswith(".conf") and path != pin and not security_label_only(path):
+            reject_origin(path)
+    command = subprocess.run(
+        ["systemctl", "show", "hololive-db-migrate.service", "--property=ExecStart", "--value", "--full"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    match = re.fullmatch(
+        r"\{ path=/usr/bin/podman ; argv\[\]=([^;\n]+) ; ignore_errors=no ; [^{}\n]*\}",
+        command,
+    )
+    if not match:
+        raise ValueError("unknown loaded migrator command")
+    if not matches_migrator(match[1].split(), image):
+        raise ValueError("loaded migrator command does not match the schema-only API candidate")
+
+
 installed = pathlib.Path(sys.argv[1]).absolute()
 try:
     check_origins(installed)
+    if len(sys.argv) == 4 and sys.argv[2] == "--migrator":
+        check_migrator(installed, sys.argv[3])
+        sys.exit(0)
 except ValueError as error:
     sys.exit("[postgres-endpoint] " + str(error))
 except (OSError, subprocess.CalledProcessError):

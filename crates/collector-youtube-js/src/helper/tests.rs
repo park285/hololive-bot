@@ -271,6 +271,27 @@ async fn a_long_waiter_resumes_reaping_after_the_short_initializer_is_cancelled(
 }
 
 #[tokio::test]
+async fn startup_health_failure_preserves_the_recorded_exit() {
+    let base = base();
+    let helper = start(base.path(), "exit-error-on-term")
+        .await
+        .expect("start");
+    helper
+        .process
+        .signal(super::Signal::TERM)
+        .expect("terminate");
+    tokio::time::timeout_at(test_deadline(), helper.done())
+        .await
+        .expect("exit");
+    let health = helper.healthy().await.expect_err("exited");
+    let error = helper.start_error(health.into(), test_deadline()).await;
+    assert_eq!(error.error().code().as_str(), "collection_failed");
+    assert_eq!(error.error().to_string(), "youtube.js helper exited");
+    assert_eq!(error.to_string().matches("exit status: 7").count(), 1);
+    assert_clean(base.path());
+}
+
+#[tokio::test]
 async fn startup_failures_clean_up() {
     let base = base();
     let cases = [

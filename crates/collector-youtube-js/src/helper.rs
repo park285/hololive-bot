@@ -184,6 +184,17 @@ struct ProofRead {
     health: Option<HealthResponse>,
 }
 
+enum ReadinessError {
+    Exited,
+    Failed(CollectError),
+}
+
+impl From<CollectError> for ReadinessError {
+    fn from(error: CollectError) -> Self {
+        Self::Failed(error)
+    }
+}
+
 impl Helper {
     pub async fn start_before(
         config: &Config,
@@ -220,8 +231,7 @@ impl Helper {
             proof: Mutex::new(None),
         };
         if let Err(error) = helper.wait_ready(&socket, &resolved, deadline).await {
-            let cleanup = helper.close_by(deadline, !helper.exited()).await.err();
-            return Err(StartError { error, cleanup });
+            return Err(helper.start_error(error, deadline).await);
         }
         let rpc = helper
             .socket
@@ -229,15 +239,33 @@ impl Helper {
         Ok((helper, rpc))
     }
 
+    async fn start_error(&self, failure_kind: ReadinessError, deadline: Instant) -> StartError {
+        let (error, report_exit) = match failure_kind {
+            ReadinessError::Exited => {
+                let reason =
+                    failure(&self.process).unwrap_or_else(|| "youtube.js helper exited".to_owned());
+                (
+                    CollectError::unclassified(format!(
+                        "youtube.js helper exited before ready: {reason}"
+                    )),
+                    false,
+                )
+            }
+            ReadinessError::Failed(error) => (error, true),
+        };
+        let cleanup = self.close_by(deadline, report_exit).await.err();
+        StartError { error, cleanup }
+    }
+
     async fn wait_ready(
         &self,
         socket: &Path,
         resolved: &Resolved,
         deadline: Instant,
-    ) -> Result<(), CollectError> {
+    ) -> Result<(), ReadinessError> {
         let started = Instant::now();
         if started >= deadline {
-            return Err(startup_deadline_error());
+            return Err(startup_deadline_error().into());
         }
         let end = started
             .checked_add(resolved.startup_timeout)
@@ -245,7 +273,7 @@ impl Helper {
         match timeout_at(end, self.ready(socket, resolved)).await {
             Ok(Err(error)) => Err(error),
             Ok(Ok(())) if Instant::now() < end => Ok(()),
-            _ if end == deadline => Err(startup_deadline_error()),
+            _ if end == deadline => Err(startup_deadline_error().into()),
             _ => Err(CollectError::new(
                 CollectionErrorCode::CollectionTimeout,
                 FailureClass::Timeout,
@@ -253,17 +281,15 @@ impl Helper {
                     "youtube.js helper startup exceeded {:?}",
                     resolved.startup_timeout
                 ),
-            )),
+            )
+            .into()),
         }
     }
 
-    async fn ready(&self, socket: &Path, resolved: &Resolved) -> Result<(), CollectError> {
+    async fn ready(&self, socket: &Path, resolved: &Resolved) -> Result<(), ReadinessError> {
         loop {
             tokio::select! {
-                () = self.process.done() => {
-                    let reason = failure(&self.process).unwrap_or_else(|| "youtube.js helper exited".to_owned());
-                    return Err(CollectError::unclassified(format!("youtube.js helper exited before ready: {reason}")));
-                }
+                () = self.process.done() => return Err(ReadinessError::Exited),
                 () = sleep(SOCKET_POLL) => {}
             }
             if socket_ready(socket)
@@ -274,7 +300,8 @@ impl Helper {
             }
         }
         self.socket.bootstrap(resolved.limits).await?;
-        self.healthy().await.map(drop)
+        self.healthy().await?;
+        Ok(())
     }
 
     pub async fn healthy(&self) -> Result<HealthResponse, CollectError> {
